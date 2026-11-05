@@ -34,7 +34,8 @@ CALENDAR = ROOT / "core" / "config" / "market_calendar.json"
 RULE_CLASSES = {"TRADING_RULE", "SAFETY_LIMIT"}
 # Primary sources: the regulator, the exchanges, the broker's own docs, RBI (policy rates), and DOI / journal hosts for
 # research. A blog, forum, summary site or a person's statement is not a primary source.
-PRIMARY_HOSTS = ("sebi.gov.in", "nseindia.com", "nsearchives.nseindia.com", "kite.trade", "zerodha.com",
+# T-2786: nseix.com is NSE IX (NSE International Exchange, GIFT City), the exchange of GIFT NIFTY: its own circulars.
+PRIMARY_HOSTS = ("sebi.gov.in", "nseindia.com", "nsearchives.nseindia.com", "nseix.com", "kite.trade", "zerodha.com",
                  "bseindia.com", "rbi.org.in", "doi.org", "ssrn.com", "jstor.org", "sciencedirect.com",
                  "onlinelibrary.wiley.com", "academic.oup.com", "emerald.com", "tandfonline.com", "springer.com",
                  "link.springer.com")

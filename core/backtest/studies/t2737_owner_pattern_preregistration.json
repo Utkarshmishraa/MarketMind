@@ -1,0 +1,73 @@
+{
+  "id": "T-2737 owner vs system: pre-registered rule candidates from the owner's own winning pattern (H1 trend carry, H2 no early target, H3 carry the system's winners, H4 trade with the NIFTY day)",
+  "written": "2026-11-05 ~11:15 IST, Phase 1 (analysis only), BEFORE any backtest run of these variants and before any out-of-sample or holdout read of them",
+  "evidence_it_comes_from": "local-data/reviews/2026-11-05-owner-vs-system.txt (+ .json): the owner's 201 option legs 1 Oct-5 Nov and the system's 834 scored live paper ideas 15 Oct-4 Nov",
+  "module": "backtest.tools.owner_pattern_study (reuses backtest.tools.strategy_matrix_study: data, signals, walk, Pricer, metrics, carry_trades; no new engine)",
+  "research_only": "nothing changes a live rule, card or setting; no Kite call; the backtest cache is read-only; RESEARCH label on every output",
+  "data": "as t2642_strategy_matrix_preregistration.json 'data': NIFTY 50 and NIFTY BANK cached 5-minute index bars (real), MODELLED Black-Scholes option leg (VIX_PATH IV, dated lot, dated strike grid), 1 lot, costs = option_charges.backtest_costs (the paper ledger's 0.9 % of premium per side + dated statutory charges, config/costs.yaml) on every leg",
+  "windows": {
+    "selection": ["2016-10-18", "2021-12-31"],
+    "out_of_sample": ["2022-01-01", "end of development (2024-04-24)"],
+    "holdout": "the S2 holdout and embargo of backtest.splits.embargoed_split (validation.yaml split.holdout_fraction 0.25, from 2024-04-29): dropped from every development computation; read ONCE, only for variants that pass the development bar below, after every development result is written; a holdout-spent marker is written with this file's digest"
+  },
+  "fixed_rules": "as t2642 'fixed_rules' (completed bars only, entry at the next 5-minute bar's open, stop first on ambiguous bars, an open through the stop fills at the open, flat at the plan exit 15:15 via shared.session for intraday trades); changes below are the ONLY differences",
+  "params": {
+    "carry_decision": "15:00",
+    "carry_first_exit": "09:20",
+    "carry_last_exit": "12:30",
+    "carry_gap_pct": 0.3,
+    "carry_gap_partial": 0.6667,
+    "carry_premium_stop_pct": 40,
+    "carry_min_expiry_days": 4,
+    "trend_sma_sessions": 50,
+    "tsmom_sessions": 63,
+    "trend_5d_sessions": 5,
+    "range_pos_min": 0.5,
+    "winner_carry_min_r": 0.5,
+    "with_day_since_open_pct": 0.2,
+    "with_day_m60_against_max_pct": 0.1
+  },
+  "variants": {
+    "H1 TREND_CARRY": {
+      "why": "the owner's 7 NIFTY overnight carries made +73,359 net (6 won); all were bought 14:13-15:17 in a multi-day up-move; the T-2642 matrix found the unconditional 14:15 carry negative over 10 years (-0.58..-1.16 R/trade) and the afternoon-dip carry R1 negative, so the hypothesis is that the carry works ONLY inside a multi-day trend",
+      "decision": "close of the 5-minute bar ending carry_decision (15:00 IST) on a normal session whose next session is a normal session",
+      "conditions_CE": "previous close > SMA(trend_sma_sessions) of daily closes AND tsmom(tsmom_sessions) > 0 AND close(prev) / close(prev - trend_5d_sessions) - 1 > 0 AND since-open at the decision > 0 AND range position of the day so far >= range_pos_min",
+      "conditions_PE": "the mirror (below SMA, tsmom < 0, 5-session return < 0, since-open < 0, range position from the high >= range_pos_min)",
+      "vehicle": "FLOOR (nearest strike at or in the money), nearest expiry >= carry_min_expiry_days calendar days",
+      "stop": "underlying beyond the day's extreme so far (CE: the day's low), or the premium down carry_premium_stop_pct %; an open through it fills at the open (the gap-down loss is measured, never capped)",
+      "exit": "next session: gap in the trade direction >= carry_gap_pct -> carry_gap_partial at the carry_first_exit bar close, the rest at carry_last_exit; gap against <= -carry_gap_pct -> all at carry_first_exit; otherwise all at carry_last_exit",
+      "trials": ["NIFTY 50|TCARRY(CE)", "NIFTY 50|TCARRY(PE)", "NIFTY 50|TCARRY_NOTREND(CE)", "NIFTY BANK|TCARRY(CE)", "NIFTY BANK|TCARRY(PE)", "NIFTY BANK|TCARRY_NOTREND(CE)"],
+      "control": "TCARRY_NOTREND = the same trade with the daily-trend conditions removed (isolates the trend filter)"
+    },
+    "H2 NO_T1": {
+      "why": "the owner never sells at a fixed near target and lets winners run (NIFTY legs held 30+ min intraday +64,467, < 30 min -58,854); the system's T1 at ~0.71 R closes winners early: removing T1 on the live staged CE paper ideas modelled +0.175 R/idea (90% CI +0.04..+0.34)",
+      "rule": "the base family with NO profit target: exit only on the stop or the plan exit 15:15",
+      "bases": "ORB(60) on 15m and PDH break on 15m (the matrix's closest analogues of the INTRADAY_BREAKOUT / STAGED_BREAKOUT entries), ATM, both sides as the base trades them",
+      "trials": ["NIFTY 50|ORB(60)|15m|NOT1", "NIFTY 50|PDH|15m|NOT1", "NIFTY BANK|ORB(60)|15m|NOT1", "NIFTY BANK|PDH|15m|NOT1"]
+    },
+    "H3 WINNER_CARRY": {
+      "why": "the owner carries positions that work into the next session; the system is always flat at 15:15. Modelled on the live paper ideas: carry with no T1 to the next day +0.21 R/idea overall, +0.38 on staged CE, but driven by a 14-session up-move",
+      "rule": "the base trade as H2's bases; at the plan exit 15:15, if still open AND its unrealised underlying move >= winner_carry_min_r R AND the previous close is on the trade's side of SMA(trend_sma_sessions), hold it overnight with the stop moved to the entry price (an open through it fills at the open); exit next session by H1's gap plan; otherwise flat at 15:15 as the base",
+      "trials": ["NIFTY 50|ORB(60)|15m|WCARRY", "NIFTY BANK|ORB(60)|15m|WCARRY", "NIFTY 50|ORB(60)|15m|NOT1|WCARRY", "NIFTY BANK|ORB(60)|15m|NOT1|WCARRY"]
+    },
+    "H4 WITH_DAY": {
+      "why": "the owner's NIFTY legs WITH the since-open move made +85,331 (77 legs) vs AGAINST -6,358 (34); the system's ideas against the NIFTY day lost -174,780 (133 ideas; look-ahead, descriptive); the live 'market_agrees' check reads only since-open",
+      "rule": "take the base signal only if, at the signal bar, the index's since-open move is in the trade direction by >= with_day_since_open_pct % AND its last-60-minute move is not against the trade by more than with_day_m60_against_max_pct %",
+      "trials": ["NIFTY 50|ORB(60)|15m|WITHDAY", "NIFTY 50|PDH|15m|WITHDAY", "NIFTY BANK|ORB(60)|15m|WITHDAY", "NIFTY BANK|PDH|15m|WITHDAY"]
+    }
+  },
+  "not_retested_here": {
+    "ITM strike (owner: ITM +78k vs ATM -15k)": "already tested in T-2642 (ITM05 worse than ATM by 0.013-0.021 R/trade intraday) and in the live counterfactual (-0.015 R/idea); no new trial",
+    "minimum hold 60 min": "T-2642 MINHOLD60 neutral; live counterfactual -0.036 R/idea; no new trial",
+    "wider stop": "live counterfactual -0.005 R (1.5x), 150 of 166 modelled stopped ideas never came back to their entry the same day: the stop is not the problem; no new trial",
+    "no entries after 13:30": "T-2642 CUT1330 mixed; no new trial",
+    "add into profit": "T-2642 ADD: selection only; no new trial"
+  },
+  "metrics": "per variant and window: n, sessions, win %, break-even win %, mean net R, mean net rupees (1 lot), session-bootstrap 90 % CI of mean net R (backtest/baseline style, 2000 resamples, reporting seed), profit factor, max drawdown, worst trade R, 5th percentile R, cost R; for H1/H3 also the carried trades on nights whose gap was against the trade by >= 0.5 % (count, mean R, worst R); for H2/H3/H4 the paired difference vs the same base on the same sessions. DSR (with every trial in core/backtest/research_trials.jsonl), PBO across this study's variants and Benjamini-Hochberg q 0.10 over this study's trials: REPORT ONLY",
+  "success_bar": {
+    "development": "SUPPORTED only if selection mean net R > 0 AND out-of-sample mean net R > 0 AND out-of-sample mean net rupees > 0 AND out-of-sample n >= 30 AND the session-bootstrap 90 % CI of mean net R over the whole development window is above 0 AND >= 50 % of selection years positive; for H2/H3/H4 additionally the paired difference vs its base is > 0 in both selection and out-of-sample. Anything else NOT PROVEN (PROMISING when every point estimate is > 0 but the interval spans 0)",
+    "holdout": "scored once for SUPPORTED variants only: PROVEN (owner 5 Nov rule) only if holdout mean net R > 0 AND mean net rupees > 0 over >= 30 trades; < 30 trades = INSUFFICIENT; a holdout read for a PROMISING variant is NOT made",
+    "never": "no parameter above is changed after a run; a changed parameter is a new pre-registration and new trials"
+  },
+  "trial_register": "every variant above is appended to core/backtest/research_trials.jsonl (ticket T-2737, family OWNER_PATTERN, layer MODELLED, scope RESEARCH) before its development result is reported"
+}

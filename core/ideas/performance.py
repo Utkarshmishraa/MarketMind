@@ -471,7 +471,8 @@ def summary_view(ledger: PaperLedger, kind: str = "daily", period: str | None = 
     body = json.loads(row[0])
     # T-2733: the morning research report of the research loop (same file, table research_loop), beside the summary
     if kind == "daily":
-        from ideas.research_loop import body_of
+        from ideas.research_loop import body_of, current_proof, with_current_proof
         night = body_of(ledger, body.get("session") or "")
-        body["research_loop"] = (night or {}).get("report")
+        # T-2878: the stored report's readiness is re-read with today's one proof verdict (card_readiness.type_proof)
+        body["research_loop"] = with_current_proof((night or {}).get("report"), current_proof(ledger))
     return {**base, "status": "OK", "periods": periods, **body}

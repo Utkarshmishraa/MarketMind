@@ -134,7 +134,8 @@ def test_open_levels_once_events_deduped_and_delivered(setup):
     assert view["underlying_source"] == "SIGNAL_ENGINE"
     assert view["underlying_reason"] is None
     assert view["levels"]["label"] == "Rule levels — decision support, not advice"
-    assert view["risk"]["rupees_to_stop"] == 6300.0 and "one_r" not in view["risk"]   # T-887: no personal 1R
+    assert view["risk"]["rupees_to_stop_at_entry"] == 6300.0 and "one_r" not in view["risk"]   # T-887: no personal 1R
+    assert view["risk"]["rupees_to_stop"] == view["risk_now"]["risk_at_stop"]   # T-2844: one open risk
     assert "within_limit" not in view["risk"] and "per_trade_limit" not in view["risk"]
     # asked once per new position; T-1338: a minute later the young leg only checks whether it is linked to an idea
     levels_calls = [body for _, path, body in upstream.calls if path == "/api/ideas/levels"]

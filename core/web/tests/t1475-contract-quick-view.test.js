@@ -7,7 +7,7 @@ import {environmentManager, QueryClient, QueryObserver} from '@tanstack/react-qu
 import {chartHref, findIdea, findMonitor, findPosition, ltpFreshness, quickFacts, quickLevels, quickLtp, quickViewModel} from '../components/chart/quick-view-model';
 import {quickContract} from '../components/chart/quick-contract';
 import {QUICK_VIEW_TIMEFRAME, quickViewHistoryQuery, quickViewIdeasQuery} from '../hooks/useContractQuickView';
-import {parseChartLink} from '../components/chart/display';
+import {chartLinkTimeframe, parseChartLink} from '../components/chart/display';
 import {resolveView} from '../components/chart/model';
 import {chainLegContract} from '../components/market-insight/OptionChainTab';
 import {alertBox} from '../components/alerts-global/alert-box';
@@ -43,6 +43,13 @@ describe('quickContract: one clean contract shape from every opener', () => {
     expect(parseChartLink('?symbol=NIFTY')).toEqual({kind: 'index', symbol: 'NIFTY'});
     expect(parseChartLink('?symbol=RELIANCE&at=2026-10-23T10:00:00Z')).toBeNull();   // a replay link (the alert link's, lib/alert-chart-link.js)
     expect(parseChartLink('')).toBeNull();
+    // T-2907 (live 5 Nov: /chart?symbol=NIFTY&tf=5minute opened on 15 minutes): a plain link's ?tf= is read, in the one
+    // link reader's words; a timeframe the chart does not draw, none, or an alert link (its own tf) opens as before
+    expect(chartLinkTimeframe('?symbol=NIFTY&tf=5minute')).toBe('5minute');
+    expect(chartLinkTimeframe('?symbol=NIFTY&tf=1h')).toBe('60minute');
+    expect(chartLinkTimeframe('?symbol=NIFTY&tf=3minute')).toBeNull();
+    expect(chartLinkTimeframe('?symbol=NIFTY')).toBeNull();
+    expect(chartLinkTimeframe('?symbol=NIFTY&tf=day&at=2026-10-23T10:00:00Z')).toBeNull();
     // the option keeps its exchange on the Charts page, so its candles resolve (no CAS freeze on a premium)
     expect(resolveView({kind: 'stock', symbol: 'NIFTY26O2025000CE', exchange: 'NFO'}, [])).toMatchObject({chartSymbol: 'NIFTY26O2025000CE', exchange: 'NFO', freezeKind: null});
     expect(resolveView({kind: 'stock', symbol: 'RELIANCE'}, [])).toMatchObject({chartSymbol: 'RELIANCE', freezeKind: 'cas'});
@@ -98,6 +105,19 @@ describe('what the quick view shows', () => {
     expect(v.links.map(l => [l.kind, l.status])).toEqual([['Your trade', 'OPEN'], ['Idea', 'ACTIVE']]);
     expect(v.chartHref).toBe('/chart?trade=O1');
   });
+  // T-2864 (live 5 Nov 09:09 pre-open: '3,010.00 live · Kite stream' with no age, yesterday's candles under 'Today').
+  // Old code: no `at` on the price and the chart line always said 'Today'.
+  it('the price says when it was true and the candles say their own session', () => {
+    const y = {time: Math.floor(Date.parse('2026-10-22T15:25:00+05:30') / 1000), close: 3010};
+    const v = quickViewModel({contract: quickContract({symbol: 'M&M', exchange: 'NSE'}), candles: [y], nowMs: NOW, staleSeconds: 120, closed: true});
+    expect(v.ltp.at).toBe('22 Oct 15:30 IST');
+    expect(v.session).toBe('Thu 22 Oct');
+    const t = {time: sec('11:55:00'), close: 101.5};
+    const today = quickViewModel({contract: quickContract({symbol: 'M&M', exchange: 'NSE'}), candles: [t], nowMs: NOW, staleSeconds: 120});
+    expect(today.ltp.at).toBe('12:00 IST');
+    expect(today.session).toBe('Today');
+    expect(quickViewModel({contract: quickContract({symbol: 'M&M', exchange: 'NSE'}), candles: [], nowMs: NOW}).session).toBe('');
+  });
 });
 
 describe('the openers hand over a contract', () => {
@@ -109,7 +129,7 @@ describe('the openers hand over a contract', () => {
     expect(quickContract(chainLegContract({symbol: 'NIFTY'}, 25000, {lastPrice: 1}, 'PE'))).toBeNull();   // no Kite symbol: not openable
   });
   it('an alert item and a news story name their contract', () => {
-    const monitor = {alerts: [], active: [], alerts_derived: [], queue: {items: [{event_id: 'q1', status: 'PENDING', tradingsymbol: 'NIFTY26O2725000CE', symbol: 'NIFTY'}]}};
+    const monitor = {alerts: [], active: [], alerts_derived: [], queue: {items: [{event_id: 'q1', status: 'PENDING', tradingsymbol: 'NIFTY26O2725000CE', symbol: 'NIFTY', desk_action: 'TAKE'}]}};
     const box = alertBox({monitor, now: NOW});
     expect(box.items.find(i => i.id === 'idea:q1').quick).toEqual({symbol: 'NIFTY26O2725000CE'});
     expect(mapStory({title: 'x', tickers: ['RELIANCE', {symbol: 'tcs'}, 'bad symbol!']}, NOW).symbols).toEqual(['RELIANCE', 'TCS']);

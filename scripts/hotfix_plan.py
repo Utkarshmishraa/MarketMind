@@ -88,6 +88,11 @@ def services_of(path: str) -> set[str]:
     """The deployable services whose image a changed path enters; {'*shared'} = every Python image; set() = none."""
     if _neutral(path):
         return set()
+    if path.startswith("core/tests/") and path.endswith(".js"):
+        # T-2884: core/tests' node tests test the Desk's shared web logic (core/web/lib/desk-logic, T-1745) and run in
+        # the web image; services.json lists core/tests/ under ideas for its Python files, which made a web-only fix
+        # with its node test a two-service change (5 Nov 15:30: the hotfix of bcafcd0f4 was refused)
+        return {"web"}
     hit: set[str] = set()
     for svc, prefixes in OWNED.items():
         if path.startswith(prefixes):
@@ -425,8 +430,19 @@ def plan(service: str, changed: list[str], read, listdir, diff: str = "", held: 
 # (safety every time; integrity when a store schema changed; collector continuity when capture code changed). A
 # changed source file no test reaches runs its whole area suite (fail safe: more tests, never fewer). The guard
 # manifest (tests/guards.txt: architecture lane) is run by the runner itself (scripts/impact-gate.sh), so it is left out
-# here. Playwright specs are never selected: the full suite (with them) runs nightly off-market as a report.
+# here. T-2307 (owner 29 Oct 2026): a change that can alter what the browser draws (web code, styles, the Playwright
+# set, or the UI tokens of core/config/ui/) also runs the Playwright browser set, the list BROWSER_SET of
+# core/web/playwright.config.ts (PLAYWRIGHT line); a change to Vitest files only does not. The nightly full suite runs it too.
 ALWAYS_FILE = "tests/impact-always.txt"
+BROWSER_CONFIG = "core/web/playwright.config.ts"
+BROWSER_INPUTS = ("core/web/", "core/config/ui/")
+
+
+def browser_set_needed(changed: list[str]) -> list[str]:
+    """T-2307: the changed paths that can alter what the browser draws (every core/web path but a Vitest file, and the UI
+    tokens); non-empty = the browser set runs."""
+    return [c for c in changed if c.startswith(BROWSER_INPUTS) and not (
+        c.startswith("core/web/tests/") and not c.startswith("core/web/tests/e2e/") and ".test." in PurePosixPath(c).name)]
 PY_ROOTS = (("core/broker/", ""), ("core/", ""), ("ai/src/", ""))   # repo prefix -> import root (PYTHONPATH order)
 PS_TESTS = "deploy/docker/tests/"
 AREA_PREFIX = (   # path prefix -> area (first match wins); services.json `owns` give the service areas
@@ -552,7 +568,7 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
     """The change-impact plan of one change set. ``read``/``listdir`` as in plan(); ``guards`` = the guard manifest's
     entries (tests/guards.txt, run by the runner first), left out of the selection. Returns
     {areas, pytest: {run_dir: [test files relative to it]}, timing: {run_dir: [...]}, vitest, vitest_all, node, ps,
-     always: {kind: count}, full: [why a whole suite runs], skipped: [...]}."""
+     always: {kind: count}, full: [why a whole suite runs], skipped: [...], playwright: the browser set's config or ''}."""
     changed = [c for c in changed if c]
     areas = sorted({a for a in (area_of(c) for c in changed) if a})
     py_files = [f for f in listdir("core/", (".py",)) + listdir("ai/", (".py",)) + listdir("tests/", (".py",))
@@ -671,9 +687,11 @@ def impact(changed: list[str], read, listdir, diff: str = "", guards: tuple[str,
         d = suite_of(t)
         rel = t if d == "." else t[len(d) + 1:]
         (by_dir_t if t in timing else by_dir).setdefault(d, []).append(rel)
-    skipped = ["Playwright e2e specs and the next build (the deploy builds the images; the full suite runs nightly)"]
+    browser = bool(browser_set_needed(changed))
+    skipped = [] if browser else ["the Playwright browser set and its next build (no change to what the browser draws)"]
     return {"areas": areas, "pytest": by_dir, "timing": by_dir_t, "vitest": sorted(vitest), "vitest_all": vitest_all,
-            "node": sorted(node), "ps": sorted(ps), "always": counts, "full": full, "skipped": skipped}
+            "node": sorted(node), "ps": sorted(ps), "always": counts, "full": full, "skipped": skipped,
+            "playwright": BROWSER_CONFIG if browser else ""}
 
 
 def _fs(root: Path):
@@ -762,7 +780,7 @@ def main_backtest(a) -> int:
 def main_impact(root: Path, a) -> int:
     """Print the impact plan as TAB-separated lines (scripts/impact-gate.sh reads them):
     AREAS / FULL / SKIPPED / ALWAYS lines, PYTEST<TAB><run dir><TAB>files, TIMING<TAB><run dir><TAB>files,
-    VITEST<TAB>files | VITEST<TAB>ALL, NODE<TAB>files, PS<TAB>files."""
+    VITEST<TAB>files | VITEST<TAB>ALL, NODE<TAB>files, PS<TAB>files, PLAYWRIGHT<TAB>the browser set's config | empty."""
     changed = [ln.strip() for ln in Path(a.changed).read_text(encoding="utf-8").splitlines() if ln.strip()]
     diff = Path(a.diff).read_text(encoding="utf-8", errors="replace") if a.diff else ""
     read, listdir = _fs(root)
@@ -784,6 +802,7 @@ def main_impact(root: Path, a) -> int:
     print(f"VITEST\t{'ALL' if r['vitest_all'] else ' '.join(r['vitest'])}")
     print(f"NODE\t{' '.join(r['node'])}")
     print(f"PS\t{' '.join(r['ps'])}")
+    print(f"PLAYWRIGHT\t{r['playwright']}")
     return 0
 
 

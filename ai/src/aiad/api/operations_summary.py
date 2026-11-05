@@ -17,7 +17,9 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
-SCHEMA = "aiad.operations_summary.v1"
+from aiad.providers.ollama_discovery import RUNTIME_DOWN   # T-2883: the one name of "Ollama did not answer"
+
+SCHEMA ="aiad.operations_summary.v1"
 IST = timezone(timedelta(hours=5, minutes=30))
 WINDOW_DAYS = 7                      # requests by day / task / client and the validation rate
 LATENCY_WINDOW_HOURS = 24            # p50 / p95 of model requests
@@ -205,8 +207,8 @@ def usefulness_view(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
 
 TEXT_CAPABILITY = "text/generate"   # admission.CATEGORIES: the capability Ask MarketMind and every text answer need
 # T-2474 (live 30 Oct 21:17: System > Health said "AI Ready" while the night rest had stopped Ollama and Ask got "no
-# installed local model with the required capabilities (text)"): an unreachable model runtime is its own state.
-RUNTIME_DOWN = "NO_RUNTIME"
+# installed local model with the required capabilities (text)"): an unreachable model runtime is its own state,
+# RUNTIME_DOWN (imported above from the discovery module, the one name).
 
 
 def runtime_view(snapshot_fn: Callable[[], Any], discover_fn: Callable[[Any], Any], registry_fn: Callable[[Any], list],

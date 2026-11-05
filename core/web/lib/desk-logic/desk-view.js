@@ -274,6 +274,8 @@
     const ageing=numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds*.5;
     const ageState=closed?'closed':stale?'stale':!numeric(seconds)?'unknown':ageing?'ageing':'fresh';
     const detected=isIdea&&s.event_at?` · detected ${F.stamp(s.event_at).replace(/ IST$/,'')}`:'';
+    /* owner 5 Nov 11:15: the alert's trigger time on the card face (was only in the age tooltip) */
+    const alertAt=s.event_at?`alert ${String(F.istClock?F.istClock(s.event_at):F.stamp(s.event_at)).replace(/ IST$/,'')}`:'';
     const age=closed?`CLOSED · last ${src?.monitor?.as_of?F.stamp(src.monitor.as_of).replace(/ IST$/,''):'UNKNOWN'}`:
       stale?`⏸ ${F.staleAge(seconds)} · alerts paused`:numeric(seconds)?'':premium?.display&&premium.reason?`no quote · ${premium.reason}`:levels?`${levels.sym} price not available`:'UNKNOWN · quote time missing';
     /* T-1445 (owner 23 Oct: no timers running on cards): a fresh card shows NO age chip; the exact time is its tooltip.
@@ -285,15 +287,20 @@
     const rawHorizon=isIdea?M.horizonOf(s,idea,contract):'';
     const horizon=isIdea?(/^OPTION/.test(rawHorizon)?'OPTION · may carry':/^see the notification/.test(rawHorizon)?'HORIZON UNKNOWN':short(rawHorizon,4)):'';
     const current=isIdea||premium?premium?.live:levels?indexQ?.value:s.ltp??s.price?.value;
+    /* owner 5 Nov 11:10: a trigger card showed the underlying level but not where the underlying is now: the live index
+       price from the shell's index read, else the event spot (said so), else 'entry not set yet' as before */
+    const underNow=sym=>{const live=(src?.indices?.indices||[]).find(x=>x&&x.symbol===sym)?.last;
+      const ev=numeric(itemLv?.spot)?itemLv.spot:s.payload?.detail?.spot;
+      return numeric(live)?`${sym} now ${price(live)}`:numeric(ev)?`${sym} ${price(ev)} at the event`:'entry not set yet';};
     const act=actNow({kind,appr,stop,premium,perLot,lv:itemLv});
     /* T-1480: an idea's NOW sub is its distance to the entry (or trigger) in words (act.dist) */
     const nowSub=isIdea&&act&&!appr?act.dist.text:isIdea&&premium?.display?(numeric(premium.live)?`${premium.basis} · ${premium.stale?'STALE':'live'}`:premium.reason||'no quote'):isIdea?'':premium?(numeric(premium.live)?`premium ${premium.basis} · ${premium.stale?'STALE':'live'}`:premium.reason||'no live quote'):levels?(indexQ?`${levels.sym} index · live`:'no index price'):plain?.cards?.find(c=>/Distance/.test(c.label))?.value||'';
     const noSide=!isIdea&&side==='UNKNOWN';
     return {instrument:r.name||UNKNOWN,direction:noSide?'— no side':`${/bearish|SELL|PE/.test(sideLabel)?'▼':'▲'} ${sideLabel}`,glyph:noSide?'':/bearish|SELL|PE/.test(sideLabel)?'▼':'▲',sideLabel,horizonTip:rawHorizon,status:isIdea?r.chip?.text||UNKNOWN:'INFORMATION ONLY',
       horizon,age:age?short(age):'',ageTitle,ageState,test:Boolean(r.test),gone:Boolean(r.gone),kind,
-      entry:appr?{label:'TRIGGER',value:numeric(appr.trigger)?price(appr.trigger):UNKNOWN,sub:`${appr.underlying} ${appr.dir} · entry not set yet`}:
+      entry:appr?{label:'TRIGGER',value:numeric(appr.trigger)?price(appr.trigger):UNKNOWN,sub:[`${appr.underlying} ${appr.dir} · ${underNow(appr.underlying)}`,alertAt].filter(Boolean).join(' · ')}:
         /* T-2394: an index watch's two levels, each with its side */
-        levels?{label:'TRIGGERS',value:[numeric(levels.up)?`above ${price(levels.up)}`:'',numeric(levels.down)?`below ${price(levels.down)}`:''].filter(Boolean).join(' / ')||'no levels in this answer',sub:`${levels.sym} index · calls above, puts below`}:{label:isIdea?`ENTRY ${side==='SELL'?'≤':'≥'}`:'TRIGGER',value:price(entry),sub:unit},
+        levels?{label:'TRIGGERS',value:[numeric(levels.up)?`above ${price(levels.up)}`:'',numeric(levels.down)?`below ${price(levels.down)}`:''].filter(Boolean).join(' / ')||'no levels in this answer',sub:`${levels.sym} index · calls above, puts below`}:{label:isIdea?`ENTRY ${side==='SELL'?'≤':'≥'}`:'TRIGGER',value:price(entry),sub:[unit,isIdea?alertAt:''].filter(Boolean).join(' · ')},
       /* T-1480: the stop cell's sub is the loss at the stop for every near-entry card */
       stop:{label:'STOP',value:numeric(stop)?price(stop):appr?'not set yet':levels?'none':'none set',sub:act?act.loss.text:appr&&!numeric(stop)?'set with the entry':levels?'levels only, not a trade':perLot('SL')},
       act,
@@ -513,6 +520,15 @@
   const KEY_HELP=Object.freeze([['j / ↓, k / ↑','next / previous row'],['Enter','into the case file'],['1 … 9',"bring the case file's card in that place into view (flash): 1 is the first card shown"],['Esc','clear the flash · back to the list · close the chart or a popover'],
     ['a','acknowledge the selected row\'s alert'],['Shift+A','acknowledge all ACTION alerts (never CRITICAL)'],['s','snooze the selected ACTION alert 15 min (never CRITICAL)'],
     ['c','copy the Kite symbol'],['f','open the chart (reference only)'],['g then 1-3','jump to a section: 1 Ready - verified, 2 Being tested on paper, 3 Done today'],['?','this sheet']]);
+  // T-2852 (live 5 Nov: the sheet said only "1 … 9 the card in that place"): the help names the open case file's cards,
+  // one key each, in the order shown (the same cards the keys flash); with no case open it says to select a row first.
+  // cardTitles: the case's card titles in display order. -> the sheet's lines (KEY_HELP with the card keys in words).
+  function keyHelpLines(cardTitles){
+    const titles=(cardTitles||[]).map(t=>String(t||'').trim()).filter(Boolean).slice(0,9);
+    const cards=titles.length?titles.map((t,i)=>[String(i+1),`bring the ${t} card into view (flash)`])
+      :[['1 … 9','with a row selected, bring its case file’s cards into view (flash) in the order shown: select a row first to see their names here']];
+    return KEY_HELP.flatMap(line=>(/^1 … \d$/.test(line[0])?cards:[line]));
+  }
   const SNOOZE_KEY_MIN=15;
   const typingIn=t=>Boolean(t&&(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName||'')||t.isContentEditable));
   function deskKeyOf(k,gPending){
@@ -600,5 +616,5 @@
   }
   return Object.freeze({ticketOf,factCards,wordCount,phraseCut,caseHead,kindLabel,WARN_RANK,levelsCardOf,CARD_ORDER,CARD_NAMES,
     chartSourceOf,chartLevelsOf,chartLevelList,chartStatus,CHART_TFS,chartDefaultTf,chartRequest,testBanner,monitorDownLine,capLineOf,looseTagOf,looseAckRow,alertLineOf,displayMarks,PHONE_TABS,phoneTabOf,phoneTabCounts,
-    KEY_HELP,SNOOZE_KEY_MIN,typingIn,deskKeyOf,ackTargetOf,snoozeTargetOf,ackAllTargets,laneOfKey,BOOT_HOLD_MAX_MS,bootPhase,BELOW_LANES,belowText,DECIDE_NOTE,stateLines,lossLine,alertLoadLine,entriesLine});
+    KEY_HELP,keyHelpLines,SNOOZE_KEY_MIN,typingIn,deskKeyOf,ackTargetOf,snoozeTargetOf,ackAllTargets,laneOfKey,BOOT_HOLD_MAX_MS,bootPhase,BELOW_LANES,belowText,DECIDE_NOTE,stateLines,lossLine,alertLoadLine,entriesLine});
 });

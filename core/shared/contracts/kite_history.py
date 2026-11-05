@@ -10,11 +10,14 @@ the values come from Kite's error text as reported on the Kite forum (secondary)
 T-2166: ``HISTORY_COMPLETE_GRACE_SECONDS`` (kite_limits.yaml ``history_complete_grace_seconds``, UNCALIBRATED) is the one
 margin after a bar's end from which it counts as complete: market-data stores it (market_data/history_days.py) and
 the decisions bar cache counts it as answered (ideas/ideas/barcache.py). Before, each had its own 10 s literal.
-No network, no Kite call, no service imports.
+No network, no Kite call, no service imports (shared.session only: IST and the bar grid's anchor).
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from pathlib import Path
+
+import shared.session
 
 LIMITS_FILE = Path(__file__).resolve().parents[2] / "config" / "kite_limits.yaml"
 HISTORY_INTERVALS = ("minute", "3minute", "5minute", "10minute", "15minute", "30minute", "60minute", "day")
@@ -85,3 +88,34 @@ def moved_closes(stored: list, fresh: list, tol: float = READJUST_TOLERANCE) -> 
         if o is not None and c is not None and close_moved(o, c, tol):
             out.append(f"{r[0]} {o:g}->{c:g}")
     return out
+
+
+# T-2995: the one intraday bar grid of a Kite history read (moved from market_data/history_days.py, which imports it):
+# market-data's day-piece cache serves a window only when its ``from`` is a bar open (edges_are_clear), so a reader
+# that pages from an arbitrary instant (the server chart: ``now`` minus the page cap) starts its read at
+# last_bar_open(from) on the same grid.
+
+
+def naive_ist(value: datetime) -> datetime:
+    return value.astimezone(shared.session.IST).replace(tzinfo=None) if value.tzinfo else value
+
+
+def bar_step(interval: str) -> timedelta:
+    """The length of one bar of ``interval``."""
+    if interval == "day":
+        return timedelta(days=1)
+    if interval not in HISTORY_INTERVALS:
+        raise ValueError(f"unknown Kite interval {interval!r}")
+    return timedelta(minutes=int(interval[:-len("minute")] or 1))
+
+
+def last_bar_open(interval: str, at: datetime) -> datetime:
+    """Open (naive IST) of the bar that contains ``at``: intraday on the session-open grid of ``at``'s day
+    (shared.session.grid_open), day bars at midnight."""
+    at = naive_ist(at)
+    if interval == "day":
+        return at.replace(hour=0, minute=0, second=0, microsecond=0)
+    opened = shared.session.grid_open(at.date())
+    anchor = at.replace(hour=opened.hour, minute=opened.minute, second=0, microsecond=0)
+    step = bar_step(interval)
+    return anchor + step * ((at - anchor) // step)

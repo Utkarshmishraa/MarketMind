@@ -58,7 +58,13 @@ def build_router(repo, idea_store, settings, market_context_service=None) -> API
         else:
             _how, (context, ideas) = await kept.read("card", (versions[0], today), versions[1], build)
         try:
-            insight = await market_context_service.get("NIFTY")
+            # T-2840 (NIFTY context read p95 566 ms, 4 Nov; probe 603-744 ms): once the cached Insight answer was older
+            # than serve_while_refreshing_seconds (a quiet spell without readers, or no good answer off-market), the
+            # card waited for a fresh Insight read (index, chain, analytics) in the request. The card is information
+            # only and labels the answer's age: once this process has any answer it is served at once with ONE
+            # background refresh (market_context.get wait=False); only the very first read waits.
+            insight = await market_context_service.get(
+                "NIFTY", wait=not market_context_service.answered("NIFTY"))
         except Exception:   # noqa: BLE001 - information only; a failed read is shown as unavailable
             insight = {"available": False, "reason": "INSIGHT_UNREACHABLE"}
         return nifty_context.assemble(context, ideas, insight, now,

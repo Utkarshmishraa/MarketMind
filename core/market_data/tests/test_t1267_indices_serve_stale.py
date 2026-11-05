@@ -1,7 +1,7 @@
 """T-1267: GET /api/market/indices never waits for a Kite quote slot while a recent index list exists.
 
 21 Oct session: the index list was cached 3 s with no serve-stale, so every request past the TTL rebuilt it inline and
-queued behind the shared quote budget (p50 1.7 s, p95 5.2 s). Now an expired list up to INDICES_SERVE_STALE s old is
+queued behind the shared quote budget (p50 1.7 s, p95 5.2 s). Now an expired list up to LIVE_MAX_AGE_SECONDS (T-2752; was 30 s) old is
 answered at once (one background rebuild), every row's age and label are judged at serve time from its own Kite
 timestamp, and the payload says how old the build is. SIMULATED Kite only, fixed clock, no network, no orders."""
 from __future__ import annotations
@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 from datetime import timedelta
 
-from market_data.chain import INDICES_SERVE_STALE, LIVE_MAX_AGE_SECONDS
+from market_data.chain import LIVE_MAX_AGE_SECONDS
 from market_data.tests.test_t1175_chain_freshness import NOW, StrikeKite, _router, clock  # noqa: F401 - fixture
 
 
@@ -90,7 +90,7 @@ def test_past_the_serve_stale_window_the_read_rebuilds_as_before(clock, tmp_path
 
     async def run():
         await router.indices()
-        clock.t += INDICES_SERVE_STALE + 1
+        clock.t += LIVE_MAX_AGE_SECONDS + 1           # T-2752: the window is the live limit
         return await router.indices()
 
     rebuilt = asyncio.run(run())

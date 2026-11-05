@@ -37,11 +37,11 @@ export const NEWS_KPI_HELP = Object.freeze({
 });
 
 const IDS = [
-  ['yours', 'Your trades and holdings', NEWS_KPI_HELP.yours, 'news tickers × your Kite positions and holdings'],
-  ['watch', 'Today’s ideas', NEWS_KPI_HELP.watch, 'news tickers × the Desk ideas'],
-  ['market', 'Market-wide', NEWS_KPI_HELP.market, 'news items naming no stock · indiaImpact'],
-  ['newest', 'Newest', NEWS_KPI_HELP.newest, 'max publishedAt'],
-  ['feed', 'Feed', NEWS_KPI_HELP.feed, 'news feed state (ingestion, AI)'],
+  ['yours', 'Your trades and holdings', NEWS_KPI_HELP.yours, 'Stocks named in the news, matched to your Kite positions and holdings'],
+  ['watch', 'Today’s ideas', NEWS_KPI_HELP.watch, 'Stocks named in the news, matched to the Desk’s ideas'],
+  ['market', 'Market-wide', NEWS_KPI_HELP.market, 'News stories that name no single stock, with their impact on India'],
+  ['newest', 'Newest', NEWS_KPI_HELP.newest, 'The publication time of the newest story shown'],
+  ['feed', 'Feed', NEWS_KPI_HELP.feed, 'The news service: when it last read its sources and whether its AI summaries are on'],
 ] as const;
 
 /** "12" "min ago" / "3" "h ago" from a publication time, or null. */

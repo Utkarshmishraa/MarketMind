@@ -290,9 +290,29 @@ def today_figures(side: str | None, status: str | None, realised: float | None, 
     if reason:
         return out(None, None, PNL_TODAY_CARRY_BASIS, reason)
     closed = qty if status == "CLOSED" else min(qty, abs(int(_num(cd.get("closed_quantity")) or 0)))
-    per_unit = (1 if side == "BUY" else -1) * (price - close)
-    return out(round(realised + per_unit * closed, 2), round(unreal + per_unit * (qty - closed), 2),
-               PNL_TODAY_CARRY_BASIS)
+    sign = 1 if side == "BUY" else -1
+    closed_cost, open_cost = carry_costs(cd, closed)
+    return out(round(realised + sign * (closed_cost - close * closed), 2),
+               round(unreal + sign * (open_cost - close * (qty - closed)), 2), PNL_TODAY_CARRY_BASIS)
+
+
+def carry_costs(carry_day: dict, closed: int) -> tuple[float, float]:
+    """T-2810: the entry cost of the carried units closed today and of those still open. FIFO closes the oldest
+    carried lot first, so with the carried quantity's own entry lots (``carry_day['lots']``, T-2809) the closed units
+    are priced lot by lot; a partly closed carried leg no longer prices both parts at the lots' single average. Without
+    lots (or lots that do not add up to the carried quantity) both parts use ``carry_price`` as before."""
+    qty = abs(int(_num(carry_day.get("quantity")) or 0))
+    price = float(carry_day["carry_price"])
+    lots = [(int(l["qty"]), float(l["price"])) for l in carry_day.get("lots") or []
+            if _num(l.get("qty")) and _num(l.get("price")) is not None]
+    if not lots or sum(q for q, _ in lots) != qty:
+        return price * closed, price * (qty - closed)
+    closed_cost, left = 0.0, closed
+    for q, p in lots:
+        take = min(q, left)
+        closed_cost, left = closed_cost + take * p, left - take
+    total = sum(q * p for q, p in lots)
+    return closed_cost, total - closed_cost
 
 
 CHARGE_PARTS = ("brokerage", "stt", "exchange", "sebi", "ipft", "stamp_duty", "gst", "dp")

@@ -111,14 +111,14 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 | Kite session, login, account (holdings, positions, orders, fills) | broker | server env + Kite | ideas, trades, web | - |
 | Kite live ticks (one WebSocket) | collector (`collector/collector.py`) | Parquet bars/ticks, `engine.sqlite3` | server price stream, ideas option quotes | dropped ticks leave no gap: T-1174; a mid-session restart replays the spool on the event loop: T-2067; collector in its own compose project: T-2123 |
 | Kite market REST (quote, instruments, history) | market-data (`market_data/kite.py`) via the shared limiter (`core/kite_limiter.py`) | instrument master, snapshots.db | ideas, server charts, collector warm-up, jobs | server probe goes direct (P3); one market-data owner stage 3+: T-1520; minute Recorder runs inside market-data: T-2105 / T-2123; direct callers: owners.yaml kite_gateway |
-| Candles | target: collector bars + one market-data history endpoint | Parquet `bars_1m`, `minute_history` | all | GAP: 4 builders (ideas ideas/pipeline, server chart cache): T-1176 (owner) |
+| Candles | target: collector bars + one market-data history endpoint | Parquet `bars_1m`, `minute_history` | all | fetch: one path (T-1176 DONE); 1m -> N-min maths still in 7 places (collector bars, ideas bar_source / confirmation / paper_trials, backtest data, server chart cache): T-2988 |
 | Indicators | target: one module per language (T-958) | - | all | remaining copies are the listed exceptions below (T-958 DONE); guard T-1180 stops new ones |
 | Option chain, OI, PCR, walls, max pain | market-data | snapshots.db | ideas, web | - |
-| Signals | collector (observe-only) | `engine.sqlite3` | ideas (copy in `engine_signals`) | GAP: stored twice (ideas keeps a copy in `engine_signals`); no fix ticket yet |
+| Signals | collector (observe-only) | `engine.sqlite3` | ideas (copy in `engine_signals`) | GAP: stored twice (ideas keeps a copy in `engine_signals`: T-2837, next collector deploy); outcomes computed twice (collector signal_outcomes, read by nothing; ideas observed_signal_outcomes): T-2989 |
 | Decisions, ideas, risk and alert gates, approval inbox | ideas (`ideas/`) | orchestrator SQLite | web, Desk, trades | - |
 | Alerts, acks, in-app notifications | ideas (T-911 alert service) | orchestrator SQLite | Desk, web | - |
 | Personal trades (actual fills, P&L) | trades (`trades/fills_basis.py`) | tracker SQLite | Desk (read-only evidence), web | GAP: link stored 3 ways (T-1044, blocked); notes in server `trade_journal.py` |
-| Desk-to-trade association | target: trades, INFERRED/CONFIRMED | tracker SQLite | Desk | T-1044 |
+| Desk-to-trade association | target: trades, INFERRED/CONFIRMED | tracker SQLite | Desk | written by ideas (idea_position_links) and trades (personal_idea_link_events, idea_match): T-1044 (blocked) |
 | Strategy configs, research, certification | jobs (`backtest`, `strategy_lab`) + `core/config` | trial and certification ledgers | ideas (backtest gate) | no single registry; CERTIFIED cell needs owner approval: T-1152 |
 | Settings and risk policy | `core/config/*.yaml` + `settings_registry.yaml` | git | all | client parses YAML itself (T-1161); code constants outside the registry: T-1192 |
 | Market calendar and session schedule | `core/shared/session.py` + `config/session_schedule.yaml` | git | all | read in 15+ client files (T-904) |
@@ -439,14 +439,14 @@ inventory test):
 | Web Next.js pages | 15 | — | web client views |
 | Web Next.js API | 0 pages | 12 across 9 route modules | same-origin controllers |
 | Server FastAPI | — | 116 declarations | Server |
-| Orchestrator FastAPI | — | 157 declarations | Orchestrator |
-| Trade Tracker FastAPI | — | 30 declarations | Tracker |
-| Insight Data FastAPI | — | 40 declarations | Insight Data |
+| Orchestrator FastAPI | — | 159 declarations | Orchestrator |
+| Trade Tracker FastAPI | — | 31 declarations | Tracker |
+| Insight Data FastAPI | — | 42 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.
 2, broker and account routes: All 10 route modules delegate to a shared controller and server service with response
 DTOs.
 The migration remains incomplete: waves 3–6 are still open (portfolio and trades, market insight and charts, the
 remaining pages, the Python routers).
-The migration is complete only when all 15 pages and all 355 declared HTTP handlers are accounted for in their target
+The migration is complete only when all 15 pages and all 360 declared HTTP handlers are accounted for in their target
 layers.

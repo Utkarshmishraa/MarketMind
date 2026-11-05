@@ -97,13 +97,13 @@ def test_a_missed_half_minute_refresh_is_served_at_once_and_rebuilt_in_the_backg
 
 
 def test_a_build_past_the_whole_schedule_window_still_waits(setup):  # noqa: F811
-    """Never older than the Recorder's schedule: past RECORD_EVERY + CHAIN_SERVE_STALE the read builds inline."""
+    """Never older than the live limit (T-2932): past LIVE_MAX_AGE_SECONDS no build can be live, the read builds inline."""
     clock, kite, data, router = setup
 
     async def run():
         await data.option_chain("NIFTY", recorded=True)
         await router.option_chain("NIFTY")
-        clock.t += chain_mod.RECORD_EVERY + chain_mod.CHAIN_SERVE_STALE + 1
+        clock.t += chain_mod.LIVE_MAX_AGE_SECONDS + 1
         return await router.option_chain("NIFTY")
 
     served = asyncio.run(run())
@@ -116,7 +116,7 @@ def test_without_the_recorder_readers_rebuild_as_before(setup):  # noqa: F811
 
     async def run():
         await data.option_chain("NIFTY", recorded=True)
-        clock.t += chain_mod.RECORD_EVERY + chain_mod.CHAIN_SERVE_STALE + 1
+        clock.t += chain_mod.LIVE_MAX_AGE_SECONDS + 1
         await router.option_chain("NIFTY")                     # past the window: built inline (call 2)
         clock.t += 10
         await router.option_chain("NIFTY")                     # served, and the reader's background rebuild starts

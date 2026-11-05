@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from shared.contracts.event_kinds import closes_idea
+from shared.contracts.money import rupee_price
 from ideas import reward_risk
 from ideas.ideas.lifecycle import HORIZONS, INTRADAY_EXIT_LINE, PLAN_EXIT_REASON, TRACKING_ENDED, Idea, IdeaEvent
 from ideas.ideas.series import IST
@@ -44,10 +45,6 @@ def _if_reached(event_price: float, targets: list, stop: float) -> str:
             "Hit rates are not established.")
 
 
-def money(value: float) -> str:
-    return f"₹{value:,.0f}" if float(value).is_integer() else f"₹{value:,.2f}"
-
-
 # T-905 / SSOT-02: every alias form from the one index-name home (shared.contracts.kite_names)
 from shared.contracts.kite_names import INDEX_ALIASES as INDEX_UNDERLYINGS  # noqa: E402
 
@@ -56,7 +53,7 @@ def level(symbol: str, value: float) -> str:
     """T-456 (desk review 7 Oct #6): an index level is in points (no rupee sign); a stock price stays in rupees."""
     if str(symbol).upper() in INDEX_UNDERLYINGS:
         return f"{value:,.0f}" if float(value).is_integer() else f"{value:,.2f}"
-    return money(value)
+    return rupee_price(value)
 
 
 def pct(value: float) -> str:
@@ -113,7 +110,7 @@ def result_line(idea: Idea, event: IdeaEvent, costs: dict | None) -> str:
         hit = len(idea.targets) if d.get("final") else d.get("targets_hit", idea.targets_hit)
         parts.append(f"targets reached {hit} of {len(idea.targets)}")
     res = net_result(idea, event, costs)
-    parts.append(f"net {res['net_r']:+.2f} R after costs (1 lot of {res['lot']}, charges {money(res['charges'])})"
+    parts.append(f"net {res['net_r']:+.2f} R after costs (1 lot of {res['lot']}, charges {rupee_price(res['charges'])})"
                  if res["net_r"] is not None else f"net R after costs: not computed ({res['reason']})")
     return " · ".join(parts)
 
@@ -133,16 +130,16 @@ def _stock_exit(idea: Idea, event: IdeaEvent) -> list[str] | None:
     if event.type not in {"TARGET_HIT", "STOP_HIT", "TIME_EXIT"}:
         return None
     d = event.detail
-    recco = f"Recco. price {money(idea.entry)}"
+    recco = f"Recco. price {rupee_price(idea.entry)}"
     returns = f"Returns {pct(d['return_pct'])}"
     if event.type == "TARGET_HIT":
         return [f"✅ {idea.symbol} hit the target on {_stamp(event)}",
-                f"{recco} · Target {money(event.price)} · {returns}",
-                f"Plan rule: take profit at {money(event.price)}. Your decision. Idea closed."]
+                f"{recco} · Target {rupee_price(event.price)} · {returns}",
+                f"Plan rule: take profit at {rupee_price(event.price)}. Your decision. Idea closed."]
     if event.type == "STOP_HIT":
         return [f"🛑 {idea.symbol} hit stop loss on {_stamp(event)}",
-                f"{recco} · Stoploss {money(event.price)} · {returns}",
-                f"Exit at the stop {money(event.price)}; a gap through the stop can fill worse. Idea closed."]
+                f"{recco} · Stoploss {rupee_price(event.price)} · {returns}",
+                f"Exit at the stop {rupee_price(event.price)}; a gap through the stop can fill worse. Idea closed."]
     if event.type == "TIME_EXIT" and d.get("reason") == "INTRADAY_SQUARE_OFF":   # T-514: a cash short squares off
         if d.get("carried"):
             why = ("CARRIED CASH SHORT: still open on a later session. A cash short is not carried overnight "
@@ -153,10 +150,10 @@ def _stock_exit(idea: Idea, event: IdeaEvent) -> list[str] | None:
             at = (d.get("square_off_at") or "")[11:16]
             why = f"Intraday square-off{f' (by {at} IST)' if at else ''}: a cash short is never carried overnight."
         return [f"⌛ Square-off for {idea.symbol} on {_stamp(event)}",
-                f"{recco} · Exit {money(event.price)} · {returns}", f"{why} Idea closed."]
+                f"{recco} · Exit {rupee_price(event.price)} · {returns}", f"{why} Idea closed."]
     if event.type == "TIME_EXIT":
         return [f"⌛ Time exit for {idea.symbol} on {_stamp(event)}",
-                f"{recco} · Exit {money(event.price)} · {returns}",
+                f"{recco} · Exit {rupee_price(event.price)} · {returns}",
                 f"The {HORIZONS[d['horizon']]} window ended; the idea closed at the session close."]
     return None
 
@@ -168,10 +165,10 @@ def _new_idea(idea: Idea, event: IdeaEvent) -> list[str]:
     if idea.kind == "OPTION":
         c = idea.contract
         lines = ["RULE-MATCH (unproven): options setup — Market Inteli Assist",
-                 f"If you buy: {c['label']} at {money(event.price)} (limit)",
+                 f"If you buy: {c['label']} at {rupee_price(event.price)} (limit)",
                  _if_reached(event.price, targets, stop), INTRADAY_EXIT_LINE]
-        lines += [f"🎯 Target {i}: {money(t)}" for i, t in enumerate(targets, 1)]
-        lines += [f"🛑 Stop loss: {money(stop)}",
+        lines += [f"🎯 Target {i}: {rupee_price(t)}" for i, t in enumerate(targets, 1)]
+        lines += [f"🛑 Stop loss: {rupee_price(stop)}",
                   f"📄 Contract: {c['tradingsymbol']} · expiry {c['expiry_display']} · strike {c['strike_display']}"
                   f" · {c['option_type']} · lot {c['lot_size']}",
                   f"{'📉' if c['option_type'] == 'PE' else '📈'} Why: {why}",
@@ -179,12 +176,12 @@ def _new_idea(idea: Idea, event: IdeaEvent) -> list[str]:
                   f" {level(idea.symbol, d['underlying_invalidation'])}"]
         return lines
     verb = "BUY" if idea.side == "BUY" else "SELL"
-    where = (f"If you {verb.lower()}: {idea.symbol} trigger level {money(event.price)} (check the live price first; "
+    where = (f"If you {verb.lower()}: {idea.symbol} trigger level {rupee_price(event.price)} (check the live price first; "
              "the level may already be passed)")
     if d.get("trigger_level") is not None:   # T-361 (H-003): the price at alert time and the move since the trigger
         moved = d.get("moved_since_trigger") or 0.0
-        where = (f"If you {verb.lower()}: {idea.symbol} near {money(event.price)} (close of the trigger bar; trigger "
-                 f"level {money(d['trigger_level'])}, moved {moved:+,.2f} since the trigger; check the live price first)")
+        where = (f"If you {verb.lower()}: {idea.symbol} near {rupee_price(event.price)} (close of the trigger bar; trigger "
+                 f"level {rupee_price(d['trigger_level'])}, moved {moved:+,.2f} since the trigger; check the live price first)")
     head = [f"RULE-MATCH (unproven): {HORIZONS[horizon].split(' (')[0]} setup — Market Inteli Assist"]
     if d.get("follows_idea_id"):   # user 8 Oct 2026 (panel Q3): a separate new decision, never an update of the Flash idea
         head = _followup_head(idea, event)
@@ -194,10 +191,10 @@ def _new_idea(idea: Idea, event: IdeaEvent) -> list[str]:
         horizon_line.append(f"🕒 Square off by {at or 'the session square-off'} IST today; a cash short is never "
                             "carried overnight (SEBI 5 Jan 2024: no naked short selling, delivery due at settlement)")
     return head + [where, *horizon_line,
-            f"🎯 Target: {money(targets[0])} ({pct(idea.move_pct(targets[0]))})",
-            f"🛑 Stop loss: {money(stop)} ({pct(idea.move_pct(stop))})",
+            f"🎯 Target: {rupee_price(targets[0])} ({pct(idea.move_pct(targets[0]))})",
+            f"🛑 Stop loss: {rupee_price(stop)} ({pct(idea.move_pct(stop))})",
             f"{'📈' if idea.side == 'BUY' else '📉'} Why: {why}",
-            f"❌ Invalidation: price trades {'below' if idea.side == 'BUY' else 'above'} {money(stop)}"]
+            f"❌ Invalidation: price trades {'below' if idea.side == 'BUY' else 'above'} {rupee_price(stop)}"]
 
 
 def _followup_head(idea: Idea, event: IdeaEvent) -> list[str]:
@@ -214,18 +211,18 @@ def _followup_head(idea: Idea, event: IdeaEvent) -> list[str]:
     times = f", {abs(flash_entry - stop) / flash_risk:.1f}x the Flash plan's risk" if flash_risk else ""
     if d.get("flash_exit") == "TIME_EXIT":   # user 9 Oct 2026: the time-limit case gets the same split
         title = f"New positional idea after the Flash idea reached its time limit (result recorded {pct(d['flash_loss_pct'])})"
-        closed = (f"The Flash idea is closed at its time limit {money(d.get('flash_exit_price', event.price))}; this "
+        closed = (f"The Flash idea is closed at its time limit {rupee_price(d.get('flash_exit_price', event.price))}; this "
                   "is a new trade decision with its own entry, stop and target, its own checks and your approval. If you still hold the Flash position, "
                   "its plan has ended.")
     else:
         title = f"New positional idea after the Flash idea stopped out (loss recorded {pct(d['flash_loss_pct'])})"
-        closed = (f"The Flash idea is closed at its stop {money(flash_stop)}; this is a new trade decision with its own "
+        closed = (f"The Flash idea is closed at its stop {rupee_price(flash_stop)}; this is a new trade decision with its own "
                   "entry, stop and target, its own checks and your approval. If you still hold the Flash position, its "
                   "plan stop has already been hit.")
     return [f"{title} — Market Inteli Assist",
             f"RULE-MATCH (unproven): new, separate {HORIZONS['SHORT_TERM']} idea. {closed}",
-            f"Reward:risk from this entry {money(event.price)}: {'unknown' if rr is None else f'{rr:.2f}'} (risk "
-            f"{risk / event.price * 100:.2f}%). From the Flash entry {money(flash_entry)} this stop is "
+            f"Reward:risk from this entry {rupee_price(event.price)}: {'unknown' if rr is None else f'{rr:.2f}'} (risk "
+            f"{risk / event.price * 100:.2f}%). From the Flash entry {rupee_price(flash_entry)} this stop is "
             f"{from_flash:.2f}% away{times}."]
 
 
@@ -257,12 +254,12 @@ def _staged(idea: Idea, event: IdeaEvent) -> list[str] | None:
         targets = d["targets"]
         verb = "at" if d.get("condition") == "at" else "above"
         lines = ["RULE-MATCH (unproven): staged options setup — Market Inteli Assist",
-                 (f"If you buy: {c['label']} at {money(event.price)} (limit)" if verb == "at" else
-                  f"If you buy: {c['label']} only if the premium trades above {money(event.price)} (stop-limit: trigger"
-                  f" {money(event.price)}, limit slightly above the trigger)"),
+                 (f"If you buy: {c['label']} at {rupee_price(event.price)} (limit)" if verb == "at" else
+                  f"If you buy: {c['label']} only if the premium trades above {rupee_price(event.price)} (stop-limit: trigger"
+                  f" {rupee_price(event.price)}, limit slightly above the trigger)"),
                  _if_reached(event.price, targets, d["stop"]), INTRADAY_EXIT_LINE]
-        lines += [f"🎯 Target {i}: {money(t)}" for i, t in enumerate(targets, 1)]
-        lines += [f"🔴 Stoploss: {money(d['stop'])}"]
+        lines += [f"🎯 Target {i}: {rupee_price(t)}" for i, t in enumerate(targets, 1)]
+        lines += [f"🔴 Stoploss: {rupee_price(d['stop'])}"]
         if verb == "above":
             lines.append("⏳ Wait for ENTRY: a plain limit buy above the current premium fills at once, before the trigger;"
                          " the entry level counts as reached only if the premium trades through.")
@@ -271,24 +268,24 @@ def _staged(idea: Idea, event: IdeaEvent) -> list[str] | None:
         return lines
     if event.type == "ACTIVATED":
         targets = d["targets"]
-        return ["ENTRY LEVEL REACHED (paper idea, not your trade)", f"Entry condition met: {c['label']} at {money(event.price)}",
-                "Targets: " + " · ".join(f"T{i} {money(t)}" for i, t in enumerate(targets, 1)),
-                f"Stoploss: {money(d['stop'])}",
+        return ["ENTRY LEVEL REACHED (paper idea, not your trade)", f"Entry condition met: {c['label']} at {rupee_price(event.price)}",
+                "Targets: " + " · ".join(f"T{i} {rupee_price(t)}" for i, t in enumerate(targets, 1)),
+                f"Stoploss: {rupee_price(d['stop'])}",
                 "Rule match, unproven; no statistical edge shown. Your decision; check the live quote first."]
     if event.type == "IDEA_CANCELLED" and d.get("reason") == "PREMIUM_BELOW_STOP":   # T-1350
         return [f"❌ Idea cancelled before entry — {c['label']}",
-                f"The option premium closed at {money(d['premium'])}, at or below the idea's own stop"
-                f" {money(d['stop'])}, before the entry {money(event.price)} traded.",
+                f"The option premium closed at {rupee_price(d['premium'])}, at or below the idea's own stop"
+                f" {rupee_price(d['stop'])}, before the entry {rupee_price(event.price)} traded.",
                 "The idea is no longer a rule match; any pending order for it no longer matches the plan."]
     if event.type == "IDEA_CANCELLED" and d.get("reason") == "LOSS_FILTER":   # T-1006 (staged.loss_filters)
         return [f"❌ Idea not taken at entry — {c['label']}",
-                f"The entry {money(event.price)} traded, but the idea fails a loss filter: {d.get('why') or 'see detail'}.",
+                f"The entry {rupee_price(event.price)} traded, but the idea fails a loss filter: {d.get('why') or 'see detail'}.",
                 "The idea is no longer a rule match; any pending order for it no longer matches the plan."]
     if event.type == "IDEA_CANCELLED":   # T-361 (H-004): the setup failed before the entry traded
         side = "below" if c["option_type"] == "CE" else "above"
         return [f"❌ Idea cancelled before entry — {c['label']}",
-                f"{idea.symbol} closed {side} the idea's invalidation {money(d['invalidation'])} (spot "
-                f"{money(d['underlying'])}) before the entry {money(event.price)} traded.",
+                f"{idea.symbol} closed {side} the idea's invalidation {rupee_price(d['invalidation'])} (spot "
+                f"{rupee_price(d['underlying'])}) before the entry {rupee_price(event.price)} traded.",
                 "The idea is no longer a rule match; any pending order for it no longer matches the plan."]
     if event.type == "IDEA_EXPIRED":
         if event.price is None or event.price <= 0:
@@ -297,7 +294,7 @@ def _staged(idea: Idea, event: IdeaEvent) -> list[str] | None:
                     + (f" {d['reason']}." if d.get("reason") else ""),
                     "No trade was opened by this plan; the idea is closed."]
         return [f"⌛ Entry not triggered — {c['label']}",
-                f"Entry {money(event.price)} did not trade before {event.at.astimezone(IST):%H:%M}; the idea expired.",
+                f"Entry {rupee_price(event.price)} did not trade before {event.at.astimezone(IST):%H:%M}; the idea expired.",
                 "No trade was opened by this plan; any pending order for it no longer matches the plan."]
     return None
 
@@ -345,76 +342,76 @@ def render(idea: Idea, event: IdeaEvent, test: bool = False, costs: dict | None 
         lines = _new_idea(idea, event)
     elif event.type == "TARGET_HIT":
         lines = [f"🎉 Target hit — {label}",
-                 f"Your {label} idea has given {pct(d['return_pct'])} (entry {money(idea.entry)}).",
-                 f"Plan rule: take profit at {money(event.price)}. Your decision."]
+                 f"Your {label} idea has given {pct(d['return_pct'])} (entry {rupee_price(idea.entry)}).",
+                 f"Plan rule: take profit at {rupee_price(event.price)}. Your decision."]
     elif event.type.startswith("TARGET_") and not d.get("final"):
         number = int(event.type.split("_")[1])
         moved = "cost" if number == 1 else f"Target {number - 1}"
         # T-1222: the engine itself moved its stop here (lifecycle.step_option); partial booking is not modelled (T-1224)
-        nxt = (f"Next: Target {number + 1} {money(idea.targets[number])}" if number < len(idea.targets) else "")
+        nxt = (f"Next: Target {number + 1} {rupee_price(idea.targets[number])}" if number < len(idea.targets) else "")
         lines = [f"🎯 Target {number} hit — {label}",
-                 f"Premium {money(event.price)} ({pct(d['return_pct'])} from entry {money(idea.entry)}).",
-                 f"🔒 Stop moved by the engine to {money(d['new_stop'])} ({moved}). "
+                 f"Premium {rupee_price(event.price)} ({pct(d['return_pct'])} from entry {rupee_price(idea.entry)}).",
+                 f"🔒 Stop moved by the engine to {rupee_price(d['new_stop'])} ({moved}). "
                  + (f"{nxt}; the idea stays open." if nxt else "The idea stays open."),
                  WHOLE_PLAN]
     elif event.type.startswith("TARGET_"):
         number = event.type.split("_")[1]
         lines = [f"🏁 Final target {number} hit — {label}",
-                 f"Premium reached {money(event.price)} ({pct(d['return_pct'])} from entry {money(idea.entry)}). "
+                 f"Premium reached {rupee_price(event.price)} ({pct(d['return_pct'])} from entry {rupee_price(idea.entry)}). "
                  "Idea closed."]
     elif event.type == "CONVERTED":
-        cause = (f"Flash stop {money(d['flash_stop'])} was breached" if d["reason"] == "FLASH_STOP_BREACHED"
-                 else f"The 10-session flash horizon ended at {money(event.price)}")
+        cause = (f"Flash stop {rupee_price(d['flash_stop'])} was breached" if d["reason"] == "FLASH_STOP_BREACHED"
+                 else f"The 10-session flash horizon ended at {rupee_price(event.price)}")
         trend = ("uptrend is intact above the 20-session swing low" if idea.side == "BUY"
                  else "downtrend is intact below the 20-session swing high")
         lines = [f"🚨 Important update — {label}",
                  f"We are converting this {HORIZONS['FLASH']} idea to {HORIZONS['SHORT_TERM']}.",
                  f"{cause}; the flash leg is recorded at {pct(d['flash_leg_return_pct'])}. "
-                 f"The daily {trend} {money(d['trend_level'])} (EMA50 {money(d['ema50'])}).",
+                 f"The daily {trend} {rupee_price(d['trend_level'])} (EMA50 {rupee_price(d['ema50'])}).",
                  "Revised levels:",
-                 f"🎯 Updated target: {money(d['new_target'])}",
-                 f"🛑 Updated stop loss: {money(d['new_stop'])}",
+                 f"🎯 Updated target: {rupee_price(d['new_target'])}",
+                 f"🛑 Updated stop loss: {rupee_price(d['new_stop'])}",
                  f"Plan rule: the idea continues as {HORIZONS['SHORT_TERM']}. It is POSITIONAL: on an intraday-only"
                  " desk exit by the session close and do not carry it overnight."]
     elif event.type == "STOP_TRAILED":
         why = ("moved to cost" if d["reason"] == "STOP_TO_COST" else
-               f"trailed after the premium made a new high of {money(d['peak'])}")
+               f"trailed after the premium made a new high of {rupee_price(d['peak'])}")
         # T-1222: only the engine's own move (lifecycle.manage_exits), stated as a fact, never "trail your stop"
         lines = [f"🔒 Stop moved — {label}",
-                 f"The engine's stop is now {money(d['new_stop'])} (was {money(d['previous_stop'])}; {why}; locks"
-                 f" {pct(d['locked_pct'])} if hit). Premium {money(event.price)} ({pct(d['return_pct'])} from entry"
-                 f" {money(idea.entry)}).",
-                 f"🎯 Next target: Target {d['next_target_number']} {money(d['next_target'])} · final target"
-                 f" {money(d['final_target'])}.",
+                 f"The engine's stop is now {rupee_price(d['new_stop'])} (was {rupee_price(d['previous_stop'])}; {why}; locks"
+                 f" {pct(d['locked_pct'])} if hit). Premium {rupee_price(event.price)} ({pct(d['return_pct'])} from entry"
+                 f" {rupee_price(idea.entry)}).",
+                 f"🎯 Next target: Target {d['next_target_number']} {rupee_price(d['next_target'])} · final target"
+                 f" {rupee_price(d['final_target'])}.",
                  WHOLE_PLAN]
     elif event.type == "STOP_HIT" and d.get("reason") == "UNDERLYING_INVALIDATION":
         side = "above" if (idea.contract or {}).get("option_type") == "PE" else "below"
         lines = [f"❌ Setup invalidated — {label}",
-                 f"{idea.symbol} closed {side} the invalidation level {money(d['invalidation'])}"
-                 f" (spot {money(d['underlying'])}).",
-                 f"Exit at the current premium {money(event.price)} ({pct(d['return_pct'])}). Idea closed."]
+                 f"{idea.symbol} closed {side} the invalidation level {rupee_price(d['invalidation'])}"
+                 f" (spot {rupee_price(d['underlying'])}).",
+                 f"Exit at the current premium {rupee_price(event.price)} ({pct(d['return_pct'])}). Idea closed."]
     elif event.type == "TIME_EXIT" and d.get("reason") == PLAN_EXIT_REASON:   # T-2348: flat by the plan exit
         when = (d.get("plan_exit_at") or "")[11:16]
         lines = [f"⌛ Plan exit — {label}",
                  f"The plan is flat by the plan exit{f' ({when} IST)' if when else ''}: the idea is not carried "
                  f"overnight. Carrying is your own choice.",
-                 f"Exit at {money(event.price)} ({pct(d['return_pct'])}). Idea closed."]
+                 f"Exit at {rupee_price(event.price)} ({pct(d['return_pct'])}). Idea closed."]
     elif event.type == "TIME_EXIT" and d.get("reason") == "TIME_STOP":
         lines = [f"⌛ Time stop — {label}",
                  f"Target 1 was not reached within {d['minutes']} minutes of entry.",
-                 f"Exit at the current premium {money(event.price)} ({pct(d['return_pct'])}). Idea closed."]
+                 f"Exit at the current premium {rupee_price(event.price)} ({pct(d['return_pct'])}). Idea closed."]
     elif event.type == "STOP_HIT":
-        lines = [f"🛑 Stop loss hit — {label}", f"Exit at {money(event.price)} ({pct(d['return_pct'])}). Idea closed."]
+        lines = [f"🛑 Stop loss hit — {label}", f"Exit at {rupee_price(event.price)} ({pct(d['return_pct'])}). Idea closed."]
     elif event.type == "TRAILING_STOP_HIT":
         lines = [f"🔒 Trailing stop hit — {label}",
-                 f"Remaining quantity exits at {money(event.price)} ({pct(d['return_pct'])} from entry). Idea closed."]
+                 f"Remaining quantity exits at {rupee_price(event.price)} ({pct(d['return_pct'])} from entry). Idea closed."]
     elif event.type == "EXPIRY_EXIT":
-        lines = [f"⌛ Expiry-week exit — {label}", f"Exit at {money(event.price)} ({pct(d['return_pct'])}). Idea closed."]
+        lines = [f"⌛ Expiry-week exit — {label}", f"Exit at {rupee_price(event.price)} ({pct(d['return_pct'])}). Idea closed."]
     elif event.type == TRACKING_ENDED:   # T-1886: no exit price is known, so no result is stated
         lines = [f"⏹ Tracking ended — {label}", f"The system no longer follows this idea: {d['reason']}.",
                  "Result not known. Any position you took is yours to manage."]
     else:
-        lines = [f"⌛ Time exit — {label}", f"Exit at {money(event.price)} ({pct(d['return_pct'])}). Idea closed."]
+        lines = [f"⌛ Time exit — {label}", f"Exit at {rupee_price(event.price)} ({pct(d['return_pct'])}). Idea closed."]
     if staged is None and is_final(event):   # T-1222: every close states its result
         lines.append(result_line(idea, event, costs))
     if stock_exit is None:

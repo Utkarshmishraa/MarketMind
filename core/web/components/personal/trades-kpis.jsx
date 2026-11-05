@@ -120,7 +120,7 @@ export function tradesKpis({day, strip, lanes, ctx, loading, error, staleAfterS 
       reason: kept.value === null ? kept.reason : undefined,
       change: kept.line, numeric: kept.givenBack, rules: [{op: '>', value: 0, state: 'act'}],
       help: TRADES_KPI_HELP.giveback,
-      source: 'trades service day.kept_today (keep_gains.kept_today: the running best of the day net)',
+      source: 'The trades service’s record of the day: the best day net so far today and how much of it is kept',
       detail: <div data-testid="keep-gains">
         {kept.line ? <p data-testid="keep-today-line">{kept.line}</p> : null}
         {kept.reason ? <p>{kept.reason}</p> : null}

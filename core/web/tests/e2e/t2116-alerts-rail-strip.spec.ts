@@ -45,7 +45,9 @@ for (const [w, h] of SIZES) {
         docScroll: document.documentElement.scrollWidth > innerWidth + 1};
     });
     expect(Math.abs(f.mktTop - f.hdrBottom), 'the strip starts at the header bottom').toBeLessThanOrEqual(1);
-    expect(f.mktH, 'one thin row').toBeLessThanOrEqual(Math.max(LAYOUT.stripH, LAYOUT.touchTarget) + 1);
+    // T-2764 (owner 4 Nov): one thin row; on a phone the index row wraps to a second line inside the strip, never cut
+    const rows = w <= LAYOUT.bp.phone.maxWidth ? 2 : 1;
+    expect(f.mktH, `at most ${rows} thin row(s)`).toBeLessThanOrEqual(rows * Math.max(LAYOUT.stripH, LAYOUT.touchTarget) + 1);
     expect(f.mktW, 'the page gets the full width').toBeGreaterThanOrEqual(w - 1);
     expect(f.inRail).toBe(false);
     expect(f.docScroll, 'no sideways page scroll').toBe(false);
@@ -81,27 +83,19 @@ for (const [w, h] of SIZES) {
   });
 }
 
-test('T-2116 the index row: moves on a narrow screen, holds on hover, still with reduced motion, static when it fits', async ({page}) => {
+test('T-2764 / T-2767 the index row: on a narrow screen it wraps inside the strip, never moves and is drawn once', async ({page}) => {
   await page.clock.setFixedTime(SHELL_NOW);
-  // no waiting alert: a waiting critical's notice lies over this strip by design (T-2160), and since T-1999 the alerts are
-  // read when the page starts, so it would be there before the hover (the old 1.5 s first read let the hover win a race)
+  // no waiting alert: a waiting critical's notice lies over this strip by design (T-2160)
   await mockShell(page, {alerts: {...ALERTS_VIEW, alerts: [], alerts_derived: [], active: []}});
   await page.setViewportSize({width: 384, height: 800});
   await page.emulateMedia({reducedMotion: 'no-preference'});   // the suite's default is reduce (playwright.config.ts)
   await page.goto('/backtesting');
   const ticker = page.getByTestId('index-ticker');
-  await expect(ticker).toHaveAttribute('data-ticker', 'marquee', {timeout: 30_000});
-  // the moving loop is two copies; only the first is read (no duplicate rows for screen readers or tests)
-  await expect(page.locator('[data-testid="market-panel"] tr[data-index]')).toHaveCount(5);
-  await expect(ticker.locator('table[data-copy="true"]')).toHaveAttribute('aria-hidden', 'true');
-  await ticker.hover();
-  await expect(ticker.locator('[class*="tickerTrack"]')).toHaveCSS('animation-play-state', 'paused');
-  await page.emulateMedia({reducedMotion: 'reduce'});
-  await expect(ticker).toHaveAttribute('data-ticker', 'scroll');
-  await expect(ticker.locator('table[data-copy="true"]')).toHaveCount(0);
-  await page.emulateMedia({reducedMotion: 'no-preference'});
-  await page.setViewportSize({width: LAYOUT.viewports.desktop.w, height: LAYOUT.viewports.desktop.h});
-  await expect(ticker).toHaveAttribute('data-ticker', 'static');
+  await expect(page.locator('[data-testid="market-panel"] tr[data-index]')).toHaveCount(5, {timeout: 30_000});
+  await expect(ticker.locator('table')).toHaveCount(1);
+  await expect(ticker.locator('[class*="tickerTrack"]')).toHaveCSS('animation-name', 'none');
+  const fits = await ticker.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+  expect(fits, 'the row wraps inside the strip, nothing hidden sideways').toBe(true);
 });
 
 test('T-2117 phone: the compact menu (icons + short labels) never pushes the first content card below 300 px', async ({page}) => {
@@ -120,8 +114,13 @@ test('T-2117 phone: the compact menu (icons + short labels) never pushes the fir
       return Math.min(...blocks.map(el => el.getBoundingClientRect().top));
     });
     expect(top, `${path}: the first content block starts within 300 px`).toBeLessThanOrEqual(300);
-    const chrome = await page.evaluate(() => document.getElementById('shell-content')!.getBoundingClientRect().top);
-    expect(chrome, `${path}: header + strip leave the page the screen`).toBeLessThanOrEqual(2 * LAYOUT.touchTarget + Math.max(LAYOUT.stripH, LAYOUT.touchTarget) + 1);
+    // the header (the menu row, then the status chips' own wrapping row: owner 4 Nov) and the strip (its index row wraps
+    // inside it: T-2764) grew past the old fixed sum of three touch rows; the page starts right under them, and the
+    // first content block above stays within the owner's 300 px
+    const chrome = await page.evaluate(() => ({top: document.getElementById('shell-content')!.getBoundingClientRect().top,
+      mktBottom: document.querySelector('[data-testid="market-panel"]')!.getBoundingClientRect().bottom}));
+    expect(Math.abs(chrome.top - chrome.mktBottom), `${path}: the page starts at the strip bottom`).toBeLessThanOrEqual(1);
+    expect(chrome.top, `${path}: header + strip leave the page the screen`).toBeLessThan(300);
     const links = page.getByTestId('shell-header').getByRole('navigation', {name: 'Pages'}).getByRole('link');
     for (const link of await links.all()) {
       await expect(link.locator('svg'), 'an icon').toHaveCount(1);

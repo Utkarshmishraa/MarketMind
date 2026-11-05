@@ -364,9 +364,9 @@ special_sessions:
         # T-1613: the index follows its constituents' continuous session (pre-CAS era: 09:15-15:30)
         continuous: ["09:15", "15:30"]
 # T-2800 (5 Nov 2026): past special sessions 2017-2025 for the replay, each from its NSE circular (read in the PDF
-# at nsearchives.nseindia.com on 5 Nov 2026). Not modelled: the DR-site Saturdays 2 Mar 2024 (NSE/MSD/60677) and
-# 18 May 2024 (NSE/MSD/61893), which traded in TWO windows (09:15-10:00 and 11:30-12:30) that one continuous
-# window per segment cannot hold; Muhurat 2016 (no verified 2016 calendar).
+# at nsearchives.nseindia.com on 5 Nov 2026). T-2808: the DR-site Saturdays 2 Mar 2024 (NSE/MSD/60677) and
+# 18 May 2024 (NSE/MSD/61893) traded in TWO windows (09:15-10:00 and 11:30-12:30): each segment's continuous window
+# with a ``breaks`` row (shared.session). Not modelled: Muhurat 2016 (no verified 2016 calendar).
   - id: "NSE-MUHURAT-2017"
     date: "2017-10-19"
     name: "Diwali Muhurat trading"
@@ -735,3 +735,93 @@ special_sessions:
         continuous: ["09:15", "15:30"]
       INDEX:
         continuous: ["09:15", "15:30"]
+  - id: "NSE-DR-SATURDAY-2024-03-02"
+    date: "2024-03-02"
+    name: "Special live trading session with intra-day switch-over to the DR site (two trading windows)"
+    session_span: ["09:00", "13:00"]
+    verified_on: "2026-11-05"
+    circulars: ["NSE/MSD/60677"]
+    evidence:
+      - url: "https://nsearchives.nseindia.com/content/circulars/MSD60677.pdf"
+        title: "NSE/MSD/60677, 14 Feb 2024: Special Live trading session on Saturday, March 02, 2024 with intra day switch over to DR site"
+        retrieved: "2026-11-05"
+    notes: "T-2808 (past session for the replay). Session 1 from the primary site, session 2 from the DR site: CM pre-open 09:00-09:08 (random close in the last minute), normal market 09:15-10:00; pre-open 11:15-11:23, normal market 11:30-12:30, closing session 12:40-12:50, trade modification to 13:00; F&O normal market 09:15-10:00 and 11:30-12:30, trade modification to 12:40. Not modelled: the morning block deal window 08:45-09:00, the second pre-open 11:15-11:23 (inside the break) and the call auction illiquid sessions. Price bands 5% (futures DPR 5%). The closing price follows the rules of a normal trading day (VWAP of the last 30 minutes of the normal market, here 12:00-12:30). All trades settle as normal obligations. No index option expires on it (an expiry due that day moves to the previous regular session, shared.session.expiry_day); index_option_expiry_instant = the normal market end, required by the schema because the index close differs from the era's."
+    index_option_expiry_instant: "12:30"
+    segments:
+      CM_CAS:
+        preopen: ["09:00", "09:15"]
+        continuous: ["09:15", "12:30"]
+        breaks:
+          - ["10:00", "11:30"]
+        postclose: ["12:40", "12:50"]
+        trade_modification_end: "13:00"
+        official_close_known_at: "12:30"
+        close_method: "VWAP_LAST_30_MIN"
+      CM_NONCAS:
+        preopen: ["09:00", "09:15"]
+        continuous: ["09:15", "12:30"]
+        breaks:
+          - ["10:00", "11:30"]
+        postclose: ["12:40", "12:50"]
+        trade_modification_end: "13:00"
+        official_close_known_at: "12:30"
+        close_method: "VWAP_LAST_30_MIN"
+      FO:
+        continuous: ["09:15", "12:30"]
+        breaks:
+          - ["10:00", "11:30"]
+        trade_modification_end: "12:40"
+        official_close_known_at: "12:30"
+        close_method: "VWAP_LAST_30_MIN"
+      INDEX:
+        # T-1613: the index follows its constituents' continuous session (both windows)
+        continuous: ["09:15", "12:30"]
+        breaks:
+          - ["10:00", "11:30"]
+        official_close_known_at: "12:30"
+        close_method: "INDEX_FROM_CONSTITUENT_CLOSES"
+  - id: "NSE-DR-SATURDAY-2024-05-18"
+    date: "2024-05-18"
+    name: "Special live trading session with intra-day switch-over to the DR site (two trading windows)"
+    session_span: ["09:00", "13:00"]
+    verified_on: "2026-11-05"
+    circulars: ["NSE/MSD/61893"]
+    evidence:
+      - url: "https://nsearchives.nseindia.com/content/circulars/MSD61893.pdf"
+        title: "NSE/MSD/61893, 7 May 2024: Special Live trading session on Saturday, May 18, 2024 with intra day switch over to DR site"
+        retrieved: "2026-11-05"
+    notes: "T-2808 (past session for the replay). Session 1 from the primary site, session 2 from the DR site: CM pre-open 09:00-09:08 (random close in the last minute), normal market 09:15-10:00; pre-open 11:15-11:23, normal market 11:30-12:30, closing session 12:40-12:50, trade modification to 13:00; F&O normal market 09:15-10:00 and 11:30-12:30, trade modification to 12:40. Not modelled: the morning block deal window 08:45-09:00, the second pre-open 11:15-11:23 (inside the break) and the call auction illiquid sessions. Price bands 5% (futures DPR 5%). The closing price follows the rules of a normal trading day (VWAP of the last 30 minutes of the normal market, here 12:00-12:30). All trades settle as normal obligations. No index option expires on it (an expiry due that day moves to the previous regular session, shared.session.expiry_day); index_option_expiry_instant = the normal market end, required by the schema because the index close differs from the era's."
+    index_option_expiry_instant: "12:30"
+    segments:
+      CM_CAS:
+        preopen: ["09:00", "09:15"]
+        continuous: ["09:15", "12:30"]
+        breaks:
+          - ["10:00", "11:30"]
+        postclose: ["12:40", "12:50"]
+        trade_modification_end: "13:00"
+        official_close_known_at: "12:30"
+        close_method: "VWAP_LAST_30_MIN"
+      CM_NONCAS:
+        preopen: ["09:00", "09:15"]
+        continuous: ["09:15", "12:30"]
+        breaks:
+          - ["10:00", "11:30"]
+        postclose: ["12:40", "12:50"]
+        trade_modification_end: "13:00"
+        official_close_known_at: "12:30"
+        close_method: "VWAP_LAST_30_MIN"
+      FO:
+        continuous: ["09:15", "12:30"]
+        breaks:
+          - ["10:00", "11:30"]
+        trade_modification_end: "12:40"
+        official_close_known_at: "12:30"
+        close_method: "VWAP_LAST_30_MIN"
+      INDEX:
+        # T-1613: the index follows its constituents' continuous session (both windows)
+        continuous: ["09:15", "12:30"]
+        breaks:
+          - ["10:00", "11:30"]
+        official_close_known_at: "12:30"
+        close_method: "INDEX_FROM_CONSTITUENT_CLOSES"

@@ -51,7 +51,7 @@ export const ALERTS_VIEW = {mode: 'live', as_of: iso(2000), view: 'alerts',
   ],
   alerts_derived: [], active: [{position_id: 'p1', name: 'AXISBANK NOV 1200 PE (SIMULATED)', tradingsymbol: 'AXISBANK25NOV1200PE', current_stop: 23.2, ltp: 23.1},
     {position_id: 'p2', name: 'KALYANKJIL OCT 530 PE (SIMULATED)', tradingsymbol: 'KALYANKJIL25OCT530PE', current_stop: 4.05, ltp: 8.8}],
-  queue: {items: [{event_id: 'i-bharti', status: 'PENDING', category: 'FNO', tradingsymbol: 'BHARTIARTL25NOV1880CE', symbol: 'BHARTIARTL'}]},
+  queue: {items: [{event_id: 'i-bharti', status: 'PENDING', category: 'FNO', tradingsymbol: 'BHARTIARTL25NOV1880CE', symbol: 'BHARTIARTL', desk_action: 'TAKE'}]},
   alerts_policy: {}, alert_stats: {flood: false}};
 
 export interface ShellMockOptions {
@@ -87,7 +87,8 @@ export async function mockShell(page: Page, o: ShellMockOptions = {}) {
     if (p.endsWith('/api/ideas/session/mode')) return session ? route.fulfill(json(session)) : route.fulfill({status: 503, body: '{}'});
     if (p.endsWith('/kite/status')) return kite ? route.fulfill(json(kite)) : route.fulfill({status: 503, body: '{}'});
     if (p.endsWith('/session/today')) return route.fulfill(json({checks: [{name: 'Session recorder', status: 'PASS', detail: 'SIMULATED: recording'}]}));
-    if (p.endsWith('/api/market/indices')) return route.fulfill(json(o.indices === undefined ? indicesBody() : o.indices));
+    // T-2681 (2 Nov): ideas' index read is /api/ideas/market/indices (the old /api/market/indices match missed it: 4 nights red)
+    if (p.endsWith('/api/ideas/market/indices')) return route.fulfill(json(o.indices === undefined ? indicesBody() : o.indices));
     if (p.endsWith('/api/ideas/settings-overview')) return route.fulfill(json({settings: [{id: 'engine.mode', value: 'observe'}]}));
     if (p.endsWith('/api/ideas/operations/board')) return route.fulfill(json(SHELL_BOARD(kite)));
     // T-1697 / T-2509: the Ready and Data chips read the web server's lean view of that board (its header facts)

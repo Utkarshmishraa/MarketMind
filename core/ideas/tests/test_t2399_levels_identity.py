@@ -46,7 +46,7 @@ def test_a_rerun_with_other_levels_never_activates_silently(store, monkeypatch):
     assert not [r for r in rows if r["payload"]["event_type"] == "ACTIVATED"]
     notice = [r for r in rows if r["payload"]["event_type"] == LEVELS_CORRECTED_EVENT]
     assert len(notice) == 1 and notice[0]["status"] == "ALERT_ONLY"     # visible notice, never approvable
-    assert "entry Rs 9.0, stop Rs 7.2" in notice[0]["message"]
+    assert "entry ₹9, stop ₹7.20" in notice[0]["message"]
     assert next(r for r in rows if r["event_id"] == card["event_id"])["status"] == "LAPSED"
     with store.connect() as conn:
         stored = conn.execute("SELECT price FROM idea_events WHERE event_id=?", (card["event_id"],)).fetchone()

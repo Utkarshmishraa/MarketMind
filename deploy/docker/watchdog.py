@@ -1546,14 +1546,16 @@ def memory_series_step(rows: list[dict], ids: dict, state: dict, new_state: dict
     path = state_dir / MEMORY_SERIES_FILE
     state_dir.mkdir(parents=True, exist_ok=True)
     today = datetime.fromtimestamp(now, IST).date().isoformat()
-    if state.get("memory_series_trimmed") != today and path.exists():
-        kept = trim_series(path.read_text(encoding="utf-8").splitlines(), now, cfg["keep_days"])
+    trim = state.get("memory_series_trimmed") != today
+    if (trim and path.exists()) or lines:
+        # T-2926: every write replaces the file (temp file + os.replace), never appends in place: the ideas container
+        # reads it through Docker Desktop's Windows bind mount, which kept serving a cached copy of an appended file
+        # (5 Nov 15:30 the System memory read showed 06:37Z rows while the file held 09:42Z); status.json is written so
+        old = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+        kept = trim_series(old, now, cfg["keep_days"]) if trim else old
         tmp = path.with_suffix(".jsonl.tmp")
         tmp.write_text("".join(f"{x}\n" for x in kept + lines), encoding="utf-8")
         os.replace(tmp, path)
-    elif lines:
-        with path.open("a", encoding="utf-8") as fh:
-            fh.write("".join(f"{x}\n" for x in lines))
     new_state["memory_series_trimmed"] = today
     return note
 

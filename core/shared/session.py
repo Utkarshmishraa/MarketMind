@@ -23,6 +23,11 @@ Behaviour:
     OPEN with the special session's OWN windows (``era_for`` returns it), so every consumer of this module (session
     clock, anchors such as ``FO.close``, history fetch bounds, session counts) uses them. A row that fails any check
     leaves its day SPECIAL_PENDING (fail closed) with the problem in ``special_problems``.
+  * Breaks (T-2808): a segment may list ``breaks``, [start, end) windows strictly inside its continuous window in which
+    it does not trade (the NSE DR-site Saturdays 2 Mar and 18 May 2024 traded 09:15-10:00 and 11:30-12:30,
+    NSE/MSD/60677, NSE/MSD/61893). ``continuous`` stays [first open, last close), so open / close / anchors answer as
+    before; ``in_continuous`` is False inside a break, ``session_minutes`` leaves the breaks out and
+    ``continuous_windows`` gives the trading windows. A segment without breaks answers exactly as before.
   * Day-aware session times (F1, 24 Oct 2026): ``era_for`` / ``window`` / ``open_time`` / ``close_time`` and every other
     "times of this day" method answer None (``in_continuous`` False) on a day that is not a verified trading day
     (WEEKEND, HOLIDAY, SPECIAL_PENDING, UNKNOWN), so a caller can never see a session on a Saturday. The times of the
@@ -247,6 +252,33 @@ def _minutes(a: time, b: time) -> int:
     return (b.hour * 60 + b.minute) - (a.hour * 60 + a.minute)
 
 
+def _breaks(value: Any, continuous: tuple[time, time], label: str) -> tuple[tuple[time, time], ...]:
+    """T-2808: a segment's ``breaks`` (a list of [start, end) windows), each strictly inside ``continuous``, in order
+    and not touching each other, so every trading window between them is at least one minute long."""
+    if not isinstance(value, list) or not value:
+        raise ScheduleError(f"{label}: breaks must be a non-empty list of [start, end] windows, got {value!r}")
+    out = tuple(_window(w) for w in value)
+    edge = continuous[0]
+    for start, end in out:
+        if not (edge < start and end < continuous[1]):
+            raise ScheduleError(f"{label}: break {start:%H:%M}-{end:%H:%M} must lie inside the continuous window "
+                                f"{continuous[0]:%H:%M}-{continuous[1]:%H:%M}, after the previous break")
+        edge = end
+    return out
+
+
+def trading_windows(seg: dict) -> list[tuple[time, time]]:
+    """T-2808: the [start, end) windows a segment trades in: its continuous window less its breaks (one window when it
+    has none)."""
+    start, end = seg["continuous"]
+    out = []
+    for b0, b1 in seg.get("breaks") or ():
+        out.append((start, b0))
+        start = b1
+    out.append((start, end))
+    return out
+
+
 @dataclass(frozen=True)
 class Era:
     id: str
@@ -291,6 +323,8 @@ def _parse_segments(segs: dict, label: str) -> dict:
     for name, body in segs.items():
         body = body or {}
         seg = {"continuous": _window(body.get("continuous"))}
+        if body.get("breaks") is not None:   # T-2808: no trading in these windows (two-window sessions)
+            seg["breaks"] = _breaks(body["breaks"], seg["continuous"], f"{label} {name}")
         for key in ("preopen", "auction", "postclose", "frozen"):
             if body.get(key) is not None:
                 seg[key] = _window(body[key])
@@ -334,7 +368,9 @@ def era_json(era: Era) -> dict:
     for name, seg in era.segments.items():
         out: dict = {}
         for key, value in seg.items():
-            if isinstance(value, tuple):
+            if key == "breaks":   # T-2808: a list of windows
+                out[key] = [[hm(w[0]), hm(w[1])] for w in value]
+            elif isinstance(value, tuple):
                 out[key] = [hm(value[0]), hm(value[1])]
             elif isinstance(value, time):
                 out[key] = hm(value)
@@ -529,8 +565,15 @@ class Schedule:
         return (datetime.combine(day, c) - timedelta(minutes=1)).time() if c else None
 
     def session_minutes(self, day: date, segment: str, *, any_day: bool = False) -> int | None:
-        w = self.window(day, segment, any_day=any_day)
-        return _minutes(*w) if w else None
+        """Minutes of continuous trading on ``day`` (T-2808: its breaks left out)."""
+        windows = self.continuous_windows(day, segment, any_day=any_day)
+        return sum(_minutes(*w) for w in windows) if windows else None
+
+    def continuous_windows(self, day: date, segment: str, *, any_day: bool = False) -> list[tuple[time, time]] | None:
+        """T-2808: the [start, end) windows of continuous trading on ``day``: one on a normal day (``window``), two on a
+        DR-site Saturday; None when there is no session (as ``window``)."""
+        seg = self._seg(day, segment, any_day)
+        return trading_windows(seg) if seg else None
 
     def trading_window(self, day: date, *, any_day: bool = False) -> tuple[time, time] | None:
         """[earliest continuous open, latest end of continuous trading or closing auction] over all segments: the
@@ -569,12 +612,13 @@ class Schedule:
         return datetime.combine(day, t, IST) if t is not None else None
 
     def in_continuous(self, ts: datetime, segment: str) -> bool:
+        """True while ``segment`` trades continuously at ``ts`` (T-2808: False inside a break)."""
         ist = ts.astimezone(IST) if ts.tzinfo else ts
-        w = self.window(ist.date(), segment)
-        if not w:
+        windows = self.continuous_windows(ist.date(), segment)
+        if not windows:
             return False
         t = ist.time().replace(tzinfo=None)
-        return w[0] <= t < w[1]
+        return any(w[0] <= t < w[1] for w in windows)
 
     def minutes_before_close(self, day: date, segment: str, minutes: int, *, any_day: bool = False) -> time | None:
         """Anchor helper: e.g. 'last new entry = 30 minutes before the F&O stock continuous close'."""
@@ -686,7 +730,9 @@ class Schedule:
         if era:
             out["segments"] = {name: {"continuous": [s["continuous"][0].strftime("%H:%M"),
                                                      s["continuous"][1].strftime("%H:%M")],
-                                      "close_method": s.get("close_method")}
+                                      "close_method": s.get("close_method"),
+                                      **({"breaks": [[b[0].strftime("%H:%M"), b[1].strftime("%H:%M")]
+                                                     for b in s["breaks"]]} if s.get("breaks") else {})}
                                for name, s in era.segments.items()}
         return out
 
@@ -813,9 +859,15 @@ def option_expiry_at(expiry: date, schedule: Schedule | None = None) -> datetime
     return datetime.combine(expiry, t, IST)
 
 
+# T-2849 (live 5 Nov: Trades "12 sessions left", System "13 trading days counting today" for one expiry): the words
+# of the ONE sessions-to-expiry count (trading_sessions_to_expiry) every screen shows next to the number.
+SESSIONS_TO_EXPIRY_BASIS = "trading sessions after today, the expiry day counted"
+
+
 def trading_sessions_to_expiry(day: date, expiry: date, schedule: Schedule | None = None,
-                               holidays: dict | None = None) -> int:
-    """T-597 (decision D-22): NSE trading sessions from ``day`` to ``expiry``.
+                               holidays: dict | set | None = None) -> int:
+    """T-597 (decision D-22): NSE trading sessions from ``day`` to ``expiry``. T-2849: the one count every screen shows
+    (Trades' carried option, System's coming expiries), labelled ``SESSIONS_TO_EXPIRY_BASIS``.
 
     Convention (expert panel, docs/reviews/2026-10/postsession-2026-10-09/expert-D19-D22.md §0): the entry day is
     NOT counted and the expiry day IS counted, i.e. the number of trading days d with ``day < d <= expiry``. For a

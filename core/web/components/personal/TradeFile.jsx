@@ -15,7 +15,7 @@ import TrackWithPlan from './TrackWithPlan';
 import {adoptOffer, feedRowOf, tradeEvidence} from './trade-plan-link';
 import levelReaders from '@/lib/position-levels.js';   // T-2513: an open leg's stop, trail and targets (one reader)
 import {
-  closedReview, entryStopOf, eventsOf, exitAfterStop, exitSourceOf, fillsTable, fmtTradeR, istDay, istHM, partialExit,
+  closedReview, entryStopOf, eventsOf, exitAfterStop, extendedOf, exitSourceOf, fillsTable, fmtTradeR, istDay, istHM, partialExit,
   physicalSettlementNote, rowChip, ruleLevels, shortIstDay, squareOffFact, stopMoves, stopReached, stopReachedText, stopSourceWord,
   isOption, timeState, unavailableText, checkWord, UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE,
   kitePositionLine, openedWords, atOpenText, atOpenBookTitle,
@@ -314,6 +314,9 @@ export function eventLine(e) {
   // T-2794: the opened event says the entry the page uses (the trades service's average now), never the price that
   // traded when the position was first seen (that, and an average first recorded, are in its tooltip)
   if (e.type === 'PERSONAL_OPENED' && isNum(e.entry)) return `Opened · ${e.side} ${e.quantity} · average ₹${fixed(e.entry)}`;
+  // T-2792: a held trade's levels followed the latest signal (or a looser signal stop was refused): the Tracker's line
+  // owner 5 Nov 2026: "Targets extended 13:20 · T4 164.90 · ..." (the rule's extension after the last target)
+  if (['LEVELS_UPDATED', 'SIGNAL_STOP_NOT_APPLIED', 'TARGETS_EXTENDED', 'PLAN_RESTARTED'].includes(e.type) && e.summary) return String(e.summary);
   if (e.type === 'TRAIL_MOVED' && isNum(e.level)) return `Stop trailed to ₹${fixed(e.level)}${isNum(e.price) ? ` (peak ₹${fixed(e.price)})` : ''}`;
   if (isNum(e.level)) return `${eventLabel(e)} · ${fixed(e.level)}${isNum(e.price) && Math.abs(Number(e.price) - Number(e.level)) > 1e-6 ? ` (traded ${fixed(e.price)})` : ''}`;
   return `${eventLabel(e)}${isNum(e.price) ? ` · ${fixed(e.price)}` : ''}`;
@@ -327,11 +330,10 @@ function EventsList({p, now}) {
 }
 
 // owner 5 Nov 2026 ("each fact once, in its home card"): an open leg's Now drawer adds only the price now (and the spot);
-// the P&L is the card's big figure, entry, stop and targets are Targets & stop's, trade R is At the stop's
-const NOW_KEYS = new Set(['now']);
+// the P&L is the card's big figure, entry, stop and targets are Targets & stop's, trade R is At the stop's (keyCards)
 function KeyFigures({p, ctx, open}) {
-  const cards = keyCards(p, {open, stale: ctx.strip?.stale, lastSync: ctx.strip?.lastSync, now: ctx.now}).filter(c => !open || NOW_KEYS.has(c.key));
-  return <dl className={styles.cards} aria-label="Key figures" data-testid="trade-key-figures">
+  const cards = keyCards(p, {open, stale: ctx.strip?.stale, lastSync: ctx.strip?.lastSync, now: ctx.now});
+  return <dl className={`${styles.cards} fit-grid`} aria-label="Key figures" data-testid="trade-key-figures">
     {cards.map(c => <div key={c.key} className={styles.cardK} data-unknown={c.unknown ? 'true' : undefined}>
       <dt>{c.label}</dt>
       <dd className={styles.num} data-tone={c.tone}>{c.tone === 'up' ? <span className={styles.srOnly}>up </span> : c.tone === 'down' ? <span className={styles.srOnly}>down </span> : null}{c.value}</dd>
@@ -414,7 +416,21 @@ export function tradeCards(row, ctx) {
   const lv = ruleLevels(p);
   // owner 5 Nov 2026: the lead names the next target not yet reached (a recorded TARGET_n_HIT is reached)
   const reachedN = open ? Number(p.level_hits?.targets_hit) || 0 : 0;
-  const lvNext = lv.rows.find(r => /^t\d$/.test(r.key) && Number(r.key.slice(1)) > reachedN);
+  const lvNext = lv.rows.find(r => /^t\d+$/.test(r.key) && Number(r.key.slice(1)) > reachedN);
+  // owner 5 Nov 2026 13:05: the next target may be the rule's extension after the last target (named, with its
+  // distance); a next target the price passed after a recorded stop hit is no target to come (the plan ended there)
+  const lvExt = open ? extendedOf(p) : null;
+  // owner 5 Nov 2026 13:45: held past the rule stop, the rule plan restarted (no stop hit since the restart)
+  const restartAt = open && p.level_hits?.restart && !p.level_hits?.stop ? istHM(p.level_hits.restart.at) : null;
+  const restartWords = restartAt ? `Held past the rule stop (restarted ${restartAt}): ` : '';
+  const nextN = lvNext ? Number(lvNext.key.slice(1)) : null;
+  const sgn = String(p.side || '').toUpperCase() === 'SELL' ? -1 : 1;
+  const passedAfterStop = Boolean(lvNext && open && p.level_hits?.stop && isNum(p.ltp) && sgn * (Number(p.ltp) - lvNext.value) >= 0);
+  const nextWords = !lvNext ? null
+    : passedAfterStop ? `, T${nextN} ₹${fixed(lvNext.value)} passed after the stop was hit (the rule's plan ended at the stop)`
+      : lvExt && nextN >= lvExt.from
+        ? `, next target T${nextN} ₹${fixed(lvNext.value)} · ${lvExt.label}${isNum(p.ltp) ? ` · ₹${fixed(Math.abs(lvNext.value - Number(p.ltp)))} away` : ''}`
+        : `, ${reachedN ? 'next' : 'first'} target ₹${fixed(lvNext.value)}`;
   const kiteLine = open ? kitePositionLine(ctx?.kite, p) : null;
   const sentence = open ? openSentence(p, {stale, lastSync: at}) : closedSentence(p);
   const money = open ? p.gross_since_entry : isNum(p.net_since_entry) ? p.net_since_entry : p.gross_since_entry;
@@ -422,8 +438,9 @@ export function tradeCards(row, ctx) {
   const gttOn = open && gtt && (gtt.triggers || []).length;
   // T-1472 (owner 23 Oct): "Targets & stop" and the result card share the first row (the first two cards; targets
   // declares the two rows its levels need), and the targets card never scrolls: every level is in its body; the rule detail is the drawer
-  const targetsBody = <div className={styles.levels}><p className={styles.note} data-testid="levels-lead">{lv.available ? `${lv.stopText}${lvNext ? `, ${reachedN ? 'next' : 'first'} target ₹${fixed(lvNext.value)}` : reachedN ? `, targets reached up to T${reachedN}` : ''} (decision support, not advice).`
-    : `Rule levels are ${UNAVAILABLE} for this trade.`}</p><Ladder p={p} open={open} now={ctx.now} /></div>;
+  const targetsBody = <div className={styles.levels}><p className={styles.note} data-testid="levels-lead" title={lvExt?.title}>{lv.available ? `${restartWords}${lv.stopText}${nextWords || (reachedN ? `, targets reached up to T${reachedN}` : '')} (decision support, not advice).`
+    : `Rule levels are ${UNAVAILABLE} for this trade.`}</p>{open && lv.available && p.levels?.source?.text
+    ? <p className={styles.dim} data-testid="levels-source">Levels {p.levels.source.text}.</p> : null}<Ladder p={p} open={open} now={ctx.now} /></div>;
   const resultBody = <div data-testid="trade-summary">
     {/* owner 5 Nov: the open card's sentence repeated the price and average the tables show: it is the tooltip now */}
     <p className={styles.big} data-tone={stale ? undefined : tone(money)} title={open ? sentence : undefined}>{sentenceMoney(money, {sign: true})}<small> {open ? 'before charges' : isNum(p.net_since_entry) ? 'net after charges' : 'gross'}</small></p>

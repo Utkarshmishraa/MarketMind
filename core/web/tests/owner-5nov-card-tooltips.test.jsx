@@ -110,6 +110,11 @@ describe('owner 5 Nov 03:08: Trades tooltips match the card', () => {
     const b = atOpenText(BANK.at_open, BANK).title;
     expect(b).toMatch(/^If NIFTY opens ~\+1\.7% and BANKNIFTY moves the same from its 4 Nov close \(55,913\.60\), this option likely changes by about \+₹19,256/);
     expect(b).toContain('Assumes BANKNIFTY moves like NIFTY (no beta is measured).');
+    // T-2813: a measured gap ratio replaces the assumption in the words
+    const mm = atOpenText({...BANK.at_open, beta: 1.13, assumption: undefined}, {...BANK, underlying: 'M&M'}).title;
+    expect(mm).toMatch(/and M&M moves about 1\.13× as much from/);
+    expect(mm).toContain("Ratio measured from M&M's opens over 2 years (RESEARCH).");
+    expect(mm).not.toContain('no beta is measured');
   });
 
   it('6. the detail cards: no internal codes in any tooltip, events without the repeated lead sentence', () => {

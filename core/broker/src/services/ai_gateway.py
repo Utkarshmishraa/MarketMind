@@ -124,9 +124,11 @@ def _generate(prompt: str, *, system: str, task: str | None, fmt: str, max_token
         result = r.json().get("result") or {}
         models = [p.get("model_id") for p in result.get("model_path") or [] if p.get("model_id")]
         if result.get("status") != "ok":
+            down = ai_state.runtime_down(result)   # T-2883: Ollama stopped is the AI being off, in the same words
             _record(purpose, False, time.monotonic() - started, models[-1] if models else None,
+                    ai_state.AI_OFF_TEXT if down else
                     "; ".join(result.get("warnings") or [])[:200] or result.get("status"))
-            return None
+            return _OFF if down else None
         _record(purpose, True, time.monotonic() - started, models[-1] if models else None, None)
         out = result.get("result") or {}
         return out.get("json") if fmt == "json" else out.get("text")

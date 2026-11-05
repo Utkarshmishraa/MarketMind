@@ -137,7 +137,7 @@ domains:
     store: "Parquet `bars_1m`, `minute_history`"
     writers: [core/collector/, core/market_data/]
     readers: "all"
-    gap: "GAP: 4 builders (ideas ideas/pipeline, server chart cache): T-1176 (owner)"
+    gap: "fetch: one path (T-1176 DONE); 1m -> N-min maths still in 7 places (collector bars, ideas bar_source / confirmation / paper_trials, backtest data, server chart cache): T-2988"
     checks:
       - fact: kite_history   # T-1176: market_data is the ONE Kite REST history gateway
         allowed: [core/market_data/]
@@ -180,7 +180,6 @@ domains:
     checks:
       - fact: sqlite_store
         exceptions:
-          - {path: core/ideas/option_guide.py, store: snapshots.db, reason: "option guide opens the Insight snapshot store directly instead of the market-data API", ticket: T-1251}
           - {path: core/backtest/tools/fetch_session_options.py, store: snapshots.db, reason: "research tool reads the Insight snapshot store offline", ticket: T-1251}
           - {path: core/backtest/tools/kite_archive.py, store: snapshots.db, reason: "nightly archive copies the Insight snapshot store", ticket: T-1251}
 
@@ -190,7 +189,7 @@ domains:
     store: "`engine.sqlite3`"
     writers: [core/collector/]
     readers: "ideas (copy in `engine_signals`)"
-    gap: "GAP: stored twice (ideas keeps a copy in `engine_signals`); no fix ticket yet"
+    gap: "GAP: stored twice (ideas keeps a copy in `engine_signals`: T-2837, next collector deploy); outcomes computed twice (collector signal_outcomes, read by nothing; ideas observed_signal_outcomes): T-2989"
 
   - id: ideas
     domain: "Decisions, ideas, risk and alert gates, approval inbox"
@@ -246,7 +245,7 @@ domains:
     store: "tracker SQLite"
     writers: [core/trades/]
     readers: "Desk"
-    gap: "T-1044"
+    gap: "written by ideas (idea_position_links) and trades (personal_idea_link_events, idea_match): T-1044 (blocked)"
 
   - id: research
     domain: "Strategy configs, research, certification"
@@ -323,7 +322,6 @@ domains:
           - {path: core/kite_limiter.py, reason: *WAIT, ticket: T-1162}
           - {path: core/market_events/sources.py, reason: *WAIT, ticket: T-1162}
           - {path: core/shared/observability/client.py, reason: *WORKER, ticket: T-1162}
-          - {path: core/ideas/api.py, reason: *WORKER, ticket: T-1162}
           - {path: core/ideas/ideas/early_exit.py, reason: *WORKER, ticket: T-1162}
           - {path: core/ideas/nifty_context_source.py, reason: "the NIFTY market context on market time (30 s in session, 60 s pre-open, nothing off-market) in the ideas process: one refresh in flight on the in-memory 5-minute bar buffer under the supervisor heartbeat; a batches.yaml job is a subprocess per run and cannot hold that state (replaces the retired decision_scheduler)", ticket: T-2144}
           - {path: core/ideas/ideas/picks.py, reason: *WORKER, ticket: T-1162}

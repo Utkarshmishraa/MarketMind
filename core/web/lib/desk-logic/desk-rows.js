@@ -50,7 +50,7 @@
     // only (the server's TAKE: the idea type proven on paper per T-2688 AND every live check passes); everything else is
     // one folded line "Being tested on paper", read-only, each idea with its one-line reason (the paper ledger follows
     // every idea; nothing to approve).
-    {id: 'decide', title: 'Ready - verified', empty: `${NOTHING_READY} An idea shows here only when its type is proven on paper and every live check passes.`},
+    {id: 'decide', title: 'Ready - verified', empty: `${NOTHING_READY} An idea shows here only when its type is proven (paper record and backtest) and every live check passes.`},
     {id: 'watch', title: 'Being tested on paper', empty: 'No idea is being tested on paper now.'},
     {id: 'done', title: 'Done today', empty: 'No idea has ended today.', footer: true},
   ]);
@@ -102,11 +102,22 @@
   // lanes in the same order with its own counts (T-1348 removed the filters, so no tabs or chips come back). A row's section
   // is its segment (FNO = option, CE or PE, buy or sell side; STOCK / EQUITY = stock; every row builder sets it), and the
   // row says "Option" or "Stock".
+  // T-2951 (5 Nov: 19 index option ideas among 824 stock-option ideas): index options are their own first section (the
+  // server's asset_lane INDEX_OPTION on each queue row: ideas only, an index plan row stays where it was), so they are
+  // never buried under stock options.
   const ASSET_SECTIONS = Object.freeze([
-    Object.freeze({id: 'option', title: 'Options', label: 'Option', empty: 'No option rows here.'}),
+    Object.freeze({id: 'index', title: 'Index options', label: 'Index option', empty: 'No index option rows here.'}),
+    Object.freeze({id: 'option', title: 'Stock options', label: 'Option', empty: 'No stock option rows here.'}),
     Object.freeze({id: 'stock', title: 'Stocks (equity)', label: 'Stock', empty: 'No stock rows here.'}),
   ]);
-  const assetOf = row => (/^(STOCK|EQUITY)$/.test(String(row && row.segment || '').toUpperCase()) ? 'stock' : 'option');
+  const assetOf = row => {
+    if (/^(STOCK|EQUITY)$/.test(String(row && row.segment || '').toUpperCase())) return 'stock';
+    const s = row && row.src && typeof row.src === 'object' ? row.src : null;
+    if (s && s.asset_lane) return s.asset_lane === 'INDEX_OPTION' ? 'index' : 'option';
+    // an idea row of the ideas list (no queue card, e.g. a paper trial's idea): its own option underlying
+    const indexIdea = s && String(s.kind || '').toUpperCase() === 'OPTION' && s.idea_id && indexRoot((s.contract && s.contract.underlying) || s.symbol);
+    return indexIdea ? 'index' : 'option';
+  };
   // rows -> Options then Stocks, each in the given order: a lane's rows[0] is its first row on screen (g then 1-4)
   const byAssetOrder = rows => ASSET_SECTIONS.flatMap(s => (rows || []).filter(r => assetOf(r) === s.id));
   // lanes (in display order) -> [{id, title, label, total, lanes}]: every section has every lane, each with only that
@@ -187,8 +198,11 @@
   // (item.quote_display: state LIVE | STALE | UNAVAILABLE, its age and reason) instead; the gate's item.liquidity wins.
   // T-1524: limitS = the monitor answer's quote stale limit (config.quote_stale_seconds, ideas.yaml); no copy of it here.
   // Unknown limit: only the server's own STALE state shows an age.
+  // T-2889 (live 5 Nov 09:46: 9 stock cards without 'alert price vs now' although each carried a live Kite equity_quote): a stock
+  // card's gate quote is item.equity_quote (the price the gate's premium_chase judged); this reader knew only item.liquidity.
   function premiumFacts(item, now, limitS) {
-    const gateQ = item && item.liquidity && typeof item.liquidity === 'object' ? item.liquidity : null;
+    const eq = item && item.equity_quote && typeof item.equity_quote === 'object' && num(item.equity_quote.ltp) ? item.equity_quote : null;
+    const gateQ = item && item.liquidity && typeof item.liquidity === 'object' ? item.liquidity : eq;
     // Closed-market fix: while the market is closed the server's display quote (state MARKET_CLOSED: the last premium and its time)
     // wins over a gate quote, which can only be NO_QUOTE then
     const shown = item && item.quote_display && typeof item.quote_display === 'object' ? item.quote_display : null;
@@ -297,8 +311,13 @@
     // in every phase (the server label of the closing auction alone is ~60 characters; "frozen" is on the index quotes)
     const short = id === 'opening' ? `QUIET TO ${istClock(policy.quiet_until)}`
       : id === 'last' ? (num(closesIn) ? `LAST ${Math.ceil(closesIn / 60)} MIN` : 'CLOSING') : label;
+    // T-2847: before today's open on a trading day (pre-open, or closed earlier in the morning): the open time comes from
+    // the served schedule (F&O continuous start), so the Desk's empty tiles say when they fill in; never a coded time
+    const foOpen = Array.isArray(seg.FO?.continuous) ? seg.FO.continuous[0] : null;
+    const foOpenAt = todayAtMs(now, foOpen);
+    const beforeOpen = s.trading_day === true && (mode === 'PRE_OPEN' || (mode === 'CLOSED' && num(foOpenAt) && now < foOpenAt));
     return {id, label, short, quiet, closesIn, foClose: foEnd, foCloseAt: foEndAt, indexClose: indexEnd, indexFrozen: Boolean(indexFrozen), verified: s.calendar_verified !== false && s.schedule?.verified !== false,
-      newAlertsAllowed: s.schedule?.new_alerts_allowed !== false};
+      newAlertsAllowed: s.schedule?.new_alerts_allowed !== false, beforeOpen: Boolean(beforeOpen), foOpen, foOpenAt: num(foOpenAt) ? foOpenAt : null};
   }
   // EXPIRES TODAY with a countdown to the F&O close of the schedule (no broker auto-exit time is shown).
   // T-2507 (design 8.4.1): days to expiry in the one calendar's words (lib/market-calendar.js expiryWords: "Expires
@@ -334,6 +353,15 @@
     const p = src && typeof src === 'object' ? src.paper_only : null;
     if (!p || typeof p !== 'object' || typeof p.label !== 'string' || !p.label.trim()) return null;
     return {label: p.label.trim(), reason: typeof p.reason === 'string' && p.reason.trim() ? p.reason.trim() : 'Paper only: this idea cannot be approved.'};
+  }
+  // T-2952 (owner decision 5 Nov 2026 16:10): the server's nifty_day check of an option card (desk_action: card_readiness
+  // stamped from market_now.with_day, the T-2737 H4 rule) as {ok, text}; null for any other row. Display only: the
+  // server's TAKE already holds a card that is not with the day.
+  function niftyDayOf(item, test) {
+    const d = item && item.nifty_day;
+    if (test || !d || typeof d !== 'object' || typeof d.detail !== 'string' || !d.detail) return null;
+    const ok = d.ok === true ? true : d.ok === false ? false : null;
+    return {ok, answer: ok === true ? 'yes' : ok === false ? 'no' : 'unknown', detail: d.detail};
   }
   const baseRow = (o) => {
     const row = {lvl: '', alerts: [], tier: null, chip: null, metric: '', test: false, approvable: false, approval: {mode: 'none', reason: ''},
@@ -437,25 +465,35 @@
       ex: pick(g.expectancy, h.expectancy_after_costs, cell.expectancy, p.backtest_gate?.expectancy) ?? null,
       st: pick(g.stressed_expectancy, h.stressed, cell.stressed_expectancy) ?? null,
       asOf: g.as_of || h.as_of || cell.to_session || p.backtest_gate?.as_of || null,
+      // T-2997: figures from MODELLED option prices are an upper bound of the recorded prices (the server's words)
+      bound: [g.upper_bound, p.backtest_gate?.upper_bound].map(b => (b && typeof b.text === 'string' ? b.text : null)).find(Boolean) || null,
       why: plainWords(String(h.reason || h.code || p.backtest_gate?.code || 'no reason recorded'))};
   }
   function backtestHoldLine(item) {
-    const {g, fam, n, t1, be, ex, st, asOf, why} = backtestFigures(item);
+    const {g, fam, n, t1, be, ex, st, asOf, why, bound} = backtestFigures(item);
+    const tail = bound ? ` · ${bound}` : '';
     if (n === null && !num(t1) && !num(ex)) return `${fam || 'type not stated'} · backtest numbers not in this answer (${why})`;
-    return `${fam || 'type not stated'} · n ${n ?? '—'} · T1 ${percentOf(t1)} vs break-even ${percentOf(be)} · expectancy ${sentenceMoney(ex)}/lot after costs (stressed ${sentenceMoney(st)}) · as of ${asOf ? String(asOf).slice(0, 10) : '—'}${holdScope(g)}`;
+    // T-2887: below the T-935 floor (F.btTooFew) the cell's rate and rupee figure are not stated as fact
+    if (num(n) && F.btTooFew({n})) return `${fam || 'type not stated'} · too few trades to judge (n=${n}) · as of ${asOf ? String(asOf).slice(0, 10) : '—'}${holdScope(g)}${tail}`;
+    return `${fam || 'type not stated'} · n ${n ?? '—'} · T1 ${percentOf(t1)} vs break-even ${percentOf(be)} · expectancy ${sentenceMoney(ex)}/lot after costs (stressed ${sentenceMoney(st)}) · as of ${asOf ? String(asOf).slice(0, 10) : '—'}${holdScope(g)}${tail}`;
   }
   // T-2507 (design 8.1 / 8.2 Desk): the Past results chip of an idea: net per lot after costs, the number of past trades
   // and the date the results run to; `stale` = the Backtest page's own status of the results (lib/ui-core/backtest-status.js
   // backtestStatus) when they are not current. Advice only: it never moves a card between lanes.
   function pastResults(item, stale = null) {
-    const {n, ex, asOf} = backtestFigures(item);
+    const {n, ex, asOf, bound} = backtestFigures(item);
     const as = asOf ? dayLabel(String(asOf).slice(0, 10)) : '';
-    const facts = [num(ex) ? `${sentenceMoney(ex, {sign: true})}/lot after costs` : null, num(n) ? `${F.wholeText(n)} trades` : null, as ? `to ${as}` : null].filter(Boolean);
-    const text = num(ex) ? `Past results ${facts.join(' · ')}` : 'Past results: none yet';
+    // T-2887 (live 5 Nov MUTHOOTFIN: "+₹2,062/lot, 1 trade" as fact): below the T-935 floor (F.btTooFew) the chip says
+    // too few trades to judge, with the count, never the rupee figure
+    const few = num(ex) && num(n) && F.btTooFew({n});
+    const facts = [num(ex) && !few ? `${sentenceMoney(ex, {sign: true})}/lot after costs` : null, num(n) ? `${F.wholeText(n)} trades` : null, as ? `to ${as}` : null].filter(Boolean);
+    // T-2997: a modelled-price figure says it is an upper bound on the chip; the tip gives the benchmark in words
+    const text = few ? `Past results: too few trades to judge (n=${F.wholeText(n)})${as ? ` · to ${as}` : ''}`
+      : num(ex) ? `Past results ${facts.join(' · ')}${bound ? ' · modelled prices, an upper bound' : ''}` : 'Past results: none yet';
     const staleText = stale && stale.kind !== 'current' ? stale.text : '';
-    return {net: num(ex) ? ex : null, trades: num(n) ? n : null, asOf, stale: Boolean(staleText),
-      text: staleText ? `${text} · not current` : text, tone: staleText || !num(ex) ? 'act' : ex > 0 ? 'ok' : 'act',
-      tip: [text, staleText, 'Advice only: never a block.'].filter(Boolean).join('. ')};
+    return {net: num(ex) && !few ? ex : null, trades: num(n) ? n : null, asOf, stale: Boolean(staleText), bound,
+      text: staleText ? `${text} · not current` : text, tone: staleText || !num(ex) || few ? 'act' : ex > 0 ? 'ok' : 'act',
+      tip: [text, bound, staleText, 'Advice only: never a block.'].filter(Boolean).join('. ')};
   }
   // T-1478 (one number for one fact): the held card's figures are the verdict's DECIDING cell (this symbol, or the
   // shrunk peer cell, in today's regime; backtest_gate.py hold_figures source / peer_source / regime_key), not the
@@ -537,6 +575,9 @@
     // T-1348: where the live premium is against the entry (the CHASE flag above already says "past" beyond the limit)
     else if (!notice && !na && !prem.chase && num(prem.vsEntry)) flags.unshift(prem.vsEntry < 0 ? `WAITING ${distText(Math.abs(prem.vsEntry))}% away` : 'ENTRY REACHED');
     if (!test && typeof item.levels_age === 'string' && item.levels_age) flags.push(item.levels_age.split(' (')[0].toUpperCase());   // T-2690: LEVELS ARE 142 MIN OLD
+    // T-2778: the server's advisory "Stock in play" line (news in the last hours; RESEARCH, never a gate)
+    const newsInPlay = !test && item.news_in_play && typeof item.news_in_play.text === 'string' ? item.news_in_play.text : '';
+    if (newsInPlay) flags.push('STOCK IN PLAY');
     // T-2690: the alert price against the price now, on every entry card with both ("alert price 110.55, now 116.33 (+5.2%)")
     const alertNow = !notice && !prem.closed && num(lv.entry) && num(prem.live) && num(prem.vsEntry)
       ? `alert price ${price(lv.entry)}, now ${price(prem.live)} (${prem.vsEntry > 0 ? '+' : prem.vsEntry < 0 ? '−' : ''}${Math.abs(prem.vsEntry).toFixed(1)}%)` : '';
@@ -547,7 +588,12 @@
       : timeOf(/^APPROACHING$/i.test(String(item.payload?.event_type || '')) ? 'approaching at' : ENTRY_EVENT.test(String(item.payload?.event_type || '')) ? 'triggered' : 'updated', itemTimeIso(item));
     const when = ideaTimeText(whenAt.label, whenAt.at);
     return baseRow({soundNote, desk, key: `q:${item.event_id}`, lane: notice ? 'entrywait' : held ? 'held' : entryAlert ? 'hardexit' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, hardToExit: thin ? hardToExitLine(item) : '', hardToExitFacts: thin ? hardToExitFacts(item) : [],
-      side: sideText, pastSl, alertNow, dim: Boolean(na), notActionable: na, levelsAge: !test && typeof item.levels_age === 'string' ? item.levels_age : '', dist: notice ? approachDist(lv.trigger, lv.spot) : toEntryText(prem.vsEntry), distPct: notice ? approachPct(lv.trigger, lv.spot) : (num(prem.vsEntry) ? Math.abs(prem.vsEntry) : null),
+      side: sideText, pastSl, alertNow, dim: Boolean(na), notActionable: na, levelsAge: !test && typeof item.levels_age === 'string' ? item.levels_age : '',
+      niftyDay: niftyDayOf(item, test),   // T-2952: the option card's "With the NIFTY day: yes / no" verification line
+      // T-2961: the server's "No backtest support since BANKNIFTY weekly options ended ..." line (display only)
+      backtestSupport: !test && typeof item.backtest_support === 'string' ? item.backtest_support : '',
+      newsInPlay,   // T-2778 (display only)
+      dist: notice ? approachDist(lv.trigger, lv.spot) : toEntryText(prem.vsEntry), distPct: notice ? approachPct(lv.trigger, lv.spot) : (num(prem.vsEntry) ? Math.abs(prem.vsEntry) : null),
       holdLine: held ? backtestHoldLine(item) : '',
       ideaStatus: item.idea_status && typeof item.idea_status === 'object' ? item.idea_status : null,   // T-1586 (display only)
       exchange: lv.c?.exchange || (lv.c ? 'NFO' : 'NSE'), ideaId: item.payload?.idea_id || null, token: lv.c?.instrument_token, segment: item.segment || (item.category === 'STOCK_IDEA' ? 'STOCK' : 'FNO'),
@@ -582,6 +628,28 @@
   // a row above (src.taken: tradingsymbols and 'idea:<id>' of To decide, waiting, Hard to exit, Held, My trades and the
   // APPROACHING notices already in this section). Information only: nothing here is approvable.
   const ENTRY_WAIT_STATUSES = Object.freeze(['WATCHLIST', 'APPROACHING', 'WATCH', 'WATCH_ONLY', 'PENDING']);
+  // GET /monitor silenced reasons (and an idea's own silent_reasons, ideas notify budget) in plain words; desk-model.js
+  // silencedLine and keptForReview read them from here
+  const REASON_TEXT = Object.freeze({session_budget: 'over the session count limit', window: 'one per 15-min window', sector: 'one per sector', duplicate_option: 'duplicate of an earlier alert',
+    follows_silenced_idea: 'follows a held-back idea', min_score: 'score below the minimum', levels_invalid: 'levels did not check out',
+    contract_expired: 'contract already expired', contract_invalid_contract: 'contract not in the Kite list of today', unknown: 'reason not recorded'});
+  // T-2877 (live 5 Nov 09:30, QPOWER PULLBACK: an ACTIVE idea the notify budget kept silent had no inbox card, and the
+  // Desk's ideas read kept only notified ideas, so it was on no list). Owner 5 Nov: every idea is listed, Ready - verified
+  // or Being tested on paper with its one reason. An idea the ideas service did not alert (idea.notify false, its
+  // silent_reasons rule) says so; the minimum score is the ideas config's notifications.min_equity_score.
+  const LIVE_PAPER_STATUSES = Object.freeze(['ACTIVE']);
+  function notAlertedReason(idea, limits) {
+    if (!idea || idea.notify !== false) return '';
+    const r = idea.silent_reasons && typeof idea.silent_reasons === 'object' ? (idea.silent_reasons['*'] || Object.values(idea.silent_reasons)[0] || {}) : {};
+    const code = String(r.reason || 'unknown');
+    // T-2960 / T-2965 / T-2782 (owner 5 Nov 16:10, no shadow mode): a pre-registered forward paper trial's idea
+    if (code === 'paper_trial') return `Being tested on paper: forward paper trial ${r.ticket || ''}`.trim() + ' (pre-registered); it never alerts and is judged by your proof rule after 30 paper ideas';
+    if (code === 'min_score') {
+      const min = num(limits?.min_equity_score) ? limits.min_equity_score : null;
+      return `Not alerted: setup score ${num(idea.score) ? idea.score.toFixed(1) : 'unknown'} is below the alert minimum${min !== null ? ` of ${min}` : ''}`;
+    }
+    return `Not alerted: ${REASON_TEXT[code] || words(code).toLowerCase()}${num(r.cap) ? ` (${r.cap})` : ''}`;
+  }
   function entryWaitRows(src, ctx) {
     const out = [];
     const taken = src.taken || new Set();
@@ -627,7 +695,24 @@
         lvl: entrySet ? `E ${price(i.entry)}` : approachText(level, spot, ap.distance_atr),
         metric: entrySet ? price(i.entry) : level !== null ? `trigger ${price(level)}` : '—', chip: {text: entrySet ? 'WAITING' : waitChip(approachPct(level, spot)), tone: 'info'}, tier: 'info',
         // T-2111: an idea with no Desk card yet is Watch only (its server verdict comes with its card)
-        desk: {action: 'WATCH', reason: entrySet ? `Entry not triggered: wait for ${price(i.entry)}` : 'Entry not set yet: approaching its trigger', why: '', risk: '', readySince: null, paper: ''}}));
+        desk: {action: 'WATCH', reason: [entrySet ? `Entry not triggered: wait for ${price(i.entry)}` : 'Entry not set yet: approaching its trigger', notAlertedReason(i, ctx.limits)].filter(Boolean).join(' · '), why: '', risk: '', readySince: null, paper: ''}}));
+    }
+    // T-2877: a running (ACTIVE) paper idea of today with no card of its own: the ideas service did not alert it, so it
+    // has no inbox card; listed under Being tested on paper with that reason (never Ready: it has no server verdict)
+    for (const i of (src.ideas || []).filter(x => x && x.notify === false && LIVE_PAPER_STATUSES.includes(String(x.status).toUpperCase())
+      && (x.opened_session || istDay(x.events?.[0]?.at || x.entry_at || '')) === today)) {
+      if (!claim(i.contract?.tradingsymbol, `idea:${i.idea_id}`)) continue;
+      const entrySet = num(i.entry) && i.entry > 0;
+      const tgt = (Array.isArray(i.targets) ? i.targets : []).filter(num);
+      const trial = String(((i.silent_reasons || {})['*'] || {}).reason || '') === 'paper_trial';   // T-2960
+      const lvl = [entrySet ? `E ${price(i.entry)}` : '', num(i.stop) ? `SL ${price(i.stop)}` : '', tgt.length ? `T1 ${price(tgt[0])}` : ''].filter(Boolean).join(' · ');
+      out.push(baseRow({key: `paper:${i.idea_id}`, lane: 'entrywait', kind: 'approaching', group: 'notalerted', src: i, symbol: i.contract?.tradingsymbol || i.symbol,
+        exchange: i.contract ? 'NFO' : 'NSE', ideaId: i.idea_id, segment: i.kind === 'OPTION' ? 'FNO' : 'STOCK', sortAt: tsOf(i.entry_at || i.events?.[0]?.at),
+        name: displayName(i.contract, i.symbol), side: watchSide(ideaSideOf({payload: {}, ...i}, i).label), notAlerted: true,
+        sub: `${words(i.family || 'idea')} · ${ideaTimeLabel(i)} · ${trial ? 'paper trial' : 'paper idea · not alerted'} · not your trade`,
+        line2: `paper: running · ${ideaTimeLabel(i)}`, dist: '', distPct: null, lvl,
+        metric: entrySet ? price(i.entry) : '—', chip: {text: trial ? 'PAPER TRIAL' : 'NOT ALERTED', tone: 'info'}, tier: 'info',
+        desk: {action: 'WATCH', reason: notAlertedReason(i, ctx.limits), why: '', risk: '', readySince: null, paper: 'paper: running (not your trade)'}}));
     }
     return out;
   }
@@ -1134,7 +1219,11 @@
       // T-2431: with nothing Ready to take, the line says why: today's setups counted by what stopped them (the server's
       // one rule, queue.why_none.text; plain words, every segment). Information under the empty list, never a row.
       const whyNone = m.queue && m.queue.why_none && typeof m.queue.why_none.text === 'string' ? m.queue.why_none.text : '';
-      if (def.id === 'decide' && !o.test && whyNone) empty = `${NOTHING_READY} ${whyNone}`;
+      // T-2951: the index options' own count after it (the server's queue.why_none.by_lane), so it is never buried
+      const lanes = m.queue && m.queue.why_none && m.queue.why_none.by_lane;
+      const idxLane = lanes && typeof lanes === 'object' ? lanes.INDEX_OPTION : null;
+      const indexWhy = !lanes || typeof lanes !== 'object' ? '' : idxLane && typeof idxLane.text === 'string' ? ` Index options: ${idxLane.text}.` : ' Index options: no setups today yet.';
+      if (def.id === 'decide' && !o.test && whyNone) empty = `${NOTHING_READY} ${whyNone}${indexWhy}`;
       if (def.id === 'active' && trackerDown) empty = `Positions UNKNOWN: Trade Tracker unavailable (${m.active_reason || 'no reason given'}). Never read this as "no positions".`;
       // T-2689 (2 Nov 2026: 99 of 104 activations bullish): the book's direction count under Ready ("Book today: 99 bullish / 5 bearish")
       const book = def.id === 'decide' && !o.test && m.queue && m.queue.book && typeof m.queue.book.text === 'string' ? `Book ${m.queue.book.text}` : '';
@@ -1286,7 +1375,7 @@
   const api = Object.freeze({stamp, paperOnlyOf, SETTINGS, LANES, SECTION_OF, sectionOf, deskVerdict, WATCH_ONLY, verdictText, ASSET_SECTIONS, assetOf, assetSections, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, tierOfAlert, RETIRED_ALERT_TYPES,
     SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, rText, premiumFacts,
     hardToExitLine, levelsOfItem, displayName, phaseOf, expiryFacts, positionPriceWord,
-    PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, backtestFigures, pastResults, watchingRows, entryWaitRows,
+    PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, backtestFigures, pastResults, watchingRows, entryWaitRows, REASON_TEXT, notAlertedReason,
     ideaStage, endedCounts, closedRows, orderLane, OPTION_SYM, FUTURE_SYM, sellMarked, ideaSideOf,
     INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, VERDICT_WORDS,
     familyEvidence, joinBacktestFamilies, joinSharedFacts, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,

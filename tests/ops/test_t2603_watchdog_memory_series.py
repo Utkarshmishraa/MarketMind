@@ -90,3 +90,16 @@ def test_the_warn_limits_reach_the_status_file_ideas_reads():
               "memory_series_limits": {"warn_pct": 75.0, "growth_mb_per_hour": 50.0}}
     assert wd.status_body(report, interval_seconds=60)["memory_series_limits"] == {"warn_pct": 75.0, "growth_mb_per_hour": 50.0}
     assert wd.memory_series_conf({"MEMORY_SERIES_WARN_PCT": "80", "MEMORY_SERIES_KEEP_DAYS": "x"})["warn_pct"] == 80.0
+
+
+def test_t2926_every_sample_write_replaces_the_file_so_a_bind_mount_sees_it(tmp_path):
+    """T-2926: the second sample of a day was appended in place (same file), which the ideas container's Windows bind
+    mount kept serving from a cached copy (2-3 h old rows). Now each write is a new file (os.replace)."""
+    state, new = {}, {}
+    wd.memory_series_step(ROWS, IDS, state, new, NOW, CFG, state_dir=tmp_path, dry_run=False, docker=FakeDocker())
+    first = (tmp_path / "memory.jsonl").stat().st_ino
+    later = {}
+    wd.memory_series_step(ROWS, IDS, new, later, NOW + 3600, CFG, state_dir=tmp_path, dry_run=False, docker=FakeDocker())
+    assert (tmp_path / "memory.jsonl").stat().st_ino != first          # old code: the same inode (appended)
+    assert len((tmp_path / "memory.jsonl").read_text(encoding="utf-8").splitlines()) == 4
+    assert not (tmp_path / "memory.jsonl.tmp").exists()

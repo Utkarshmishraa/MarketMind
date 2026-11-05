@@ -21,7 +21,8 @@ const NOW = Date.parse('2026-10-30T05:00:00Z');   // 10:30 IST
 const IDEA = { event_id: 'E-1', status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', event_at: '2026-10-30T04:56:00Z',
   payload: { symbol: 'SIMCO', event_type: 'ACTIVATED', side: 'BUY', price: 121.68, idea_id: 'I-1',
     contract: { tradingsymbol: 'SIMCO26NOV120CE', option_type: 'CE', lot_size: 100, underlying: 'SIMCO' }, detail: { stop: 100, targets: [150] } },
-  risk_gate: { verdict: 'PASS', checks: [] }, desk_action: 'WATCH', watch_reason: 'Entry not triggered: wait for 121.68' };
+  // T-2953 (owner 5 Nov 16:10): only a Ready - verified idea (desk_action TAKE) is an alert on the icon
+  risk_gate: { verdict: 'PASS', checks: [] }, desk_action: 'TAKE', why_take: 'Risk checks pass' };
 const OTHER = { ...IDEA, event_id: 'E-2', event_at: '2026-10-30T04:58:00Z', payload: { ...IDEA.payload, idea_id: 'I-2', contract: { ...IDEA.payload.contract, tradingsymbol: 'SIMCO26NOV125CE' } } };
 
 describe('Alerts button focus link (T-1261)', () => {
@@ -34,7 +35,7 @@ describe('Alerts button focus link (T-1261)', () => {
 
   it('T-1399: each Alert box item carries the id the Desk focuses (alert key, or the idea id for a new idea)', () => {
     const now = Date.parse('2026-10-23T12:03:00+05:30');
-    const box = alertBox({now, monitor: {alerts: [], active: [], alerts_derived: [], queue: {items: [{event_id: 'i-1', tradingsymbol: 'X25NOV100CE'}]}}});
+    const box = alertBox({now, monitor: {alerts: [], active: [], alerts_derived: [], queue: {items: [{event_id: 'i-1', tradingsymbol: 'X25NOV100CE', desk_action: 'TAKE'}]}}});
     expect(box.items).toHaveLength(1);
     expect(alertsHref(box.items[0].focus || box.items[0].id)).toBe('/orchestrator?focus=i-1');
   });

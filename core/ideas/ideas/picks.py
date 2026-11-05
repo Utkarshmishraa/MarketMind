@@ -16,6 +16,8 @@ import asyncio
 import json
 import math
 import logging
+
+from shared.contracts.money import rupees
 import os
 from datetime import datetime, time as dtime, timedelta, timezone
 from pathlib import Path
@@ -235,7 +237,7 @@ def component_values(row: dict, live: dict, index: dict | None, cfg: dict) -> tu
     tv = src.get("turnover_cr")
     out["liquidity"] = None if not tv else clamp(tv / c["liquidity_full_cr"])
     if tv:
-        why.append(f"average turnover Rs {tv:,.0f} crore")
+        why.append(f"average turnover {rupees(tv)} crore")
     # (g) volatility compression
     comp = src.get("compression")
     out["compression"] = None if comp is None else clamp(comp / c["compression_full"])

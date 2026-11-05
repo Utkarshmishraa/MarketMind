@@ -326,7 +326,7 @@ def test_forty_five_pending_stock_ideas_cost_one_batch_request_per_inbox_read(tm
     with TestClient(create_app(settings)) as client:
         def landed():   # T-1316: the GET does not wait for the batch; the test waits for it on the app's own loop
             async def wait():
-                for flight in liquidity._FLIGHTS.tasks():   # T-1967: the batches in flight
+                for flight in [f.task for f in liquidity._running_flights()]:   # T-1967: the batches in flight
                     await asyncio.wait_for(asyncio.shield(flight), 5)
             client.portal.call(wait)
 
@@ -870,3 +870,30 @@ def test_t1566_other_400s_are_not_remembered_as_unserved():
     assert chain_symbols._refused == {}
     chain_symbols.note_answer("UPL", "b", 400, "Unknown symbol UPL")
     assert list(chain_symbols._refused) == [("b", "UPL")]
+
+
+# --- T-2967: market-data's stale_quotes (T-2893) for a revisited contract 60-300 s after its last fetch ---
+class _StaleRouted(RoutedClient):
+    """SIMULATED market-data T-2893 answer: the contract `pending` with its last body in ``stale_quotes``."""
+    def __init__(self, calls, stale):
+        super().__init__(calls, None, quotes={}, pending={stale["tradingsymbol"]})
+        self.stale = stale
+
+    async def get(self, url):
+        response = await super().get(url)
+        if "/option-quotes" not in url:
+            return response
+        body = {**response.json(), "stale_quotes": {self.stale["tradingsymbol"]: self.stale}}
+        return type("R", (), {"status_code": 200, "json": lambda s: body})()
+
+
+def test_t2967_a_stale_last_quote_is_labelled_and_never_passes_the_gate():
+    liquidity.reset_quote_state()
+    _expire_ttl()
+    stale = {**stock_quote(_ago(20)), "source": "KITE_STALE", "stale": True, "cache_age_seconds": 95.0}
+    q = quoted(STOCK, lambda timeout: _StaleRouted([], stale))
+    assert q["verdict"] == "NO_QUOTE"                                   # the gate fails closed on a stale body
+    assert "still fetching" in q["reasons"][0] and "its last quote is 95 s old (stale, not used)" in q["reasons"][0]
+    judged = liquidity.build_quote(liquidity.chain_from_contract_quote(stale, "RELIANCE"), STOCK, LIMITS)
+    assert judged["verdict"] == "NO_QUOTE" and "not a live feed (source KITE_STALE)" in judged["reasons"][0]
+    assert liquidity.pending_reason(None) == liquidity.PENDING_REASON

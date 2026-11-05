@@ -93,10 +93,9 @@ describe('T-2513 Track with this plan and the trade evidence on Trades > Selecte
 });
 
 describe('T-2513 Trades reads an open leg\'s levels through lib/position-levels.js positionLevels', () => {
-  it('the row, the rule table, the key cards and the ladder take the targets from the one level block, never the raw levels', () => {
+  it('the row, the rule table and the ladder take the targets from the one level block, never the raw levels', () => {
     expect(target1Today(OPEN)).toMatchObject({ value: 125, source: 'rule' });
     expect(ruleLevels(OPEN).rows.filter(r => /^t\d$/.test(r.key)).map(r => r.value)).toEqual([125, 140]);
-    expect(keyCards(OPEN, { open: true, now: NOW }).find(c => c.key === 'target')).toMatchObject({ value: '125.00' });
     expect(priceLadder(OPEN, { open: true }).filter(r => r.kind === 'target' && !r.missing).map(r => r.price)).toEqual([140, 125]);
     expect(JSON.stringify([target1Today(OPEN), ruleLevels(OPEN), keyCards(OPEN, { open: true, now: NOW })])).not.toMatch(/999/);
   });

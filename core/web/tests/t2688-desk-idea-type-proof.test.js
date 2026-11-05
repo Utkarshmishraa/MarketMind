@@ -10,7 +10,7 @@ const M = require('../lib/desk-logic/desk-model.js');
 
 const NOW = Date.parse('2026-11-02T07:05:00Z');   // 12:35 IST
 const at = min => new Date(NOW - min * 60000).toISOString();
-const WHY = 'Type not proven yet: 412 paper ideas, -Rs 210 average after costs (needs a positive average)';
+const WHY = 'Type not proven yet: 412 paper ideas, -0.21 R, -Rs 210 avg, but the rupee average after costs is not positive and the R average after costs is not positive';
 const card = (id, over = {}) => ({event_id: `E-${id}`, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', event_at: at(1),
   payload: {symbol: 'SIMCO', event_type: 'ACTIVATED', side: 'BUY', price: 110.55, idea_id: id,
     contract: {tradingsymbol: `SIMCO26NOV${id}CE`, option_type: 'CE', lot_size: 100, underlying: 'SIMCO'}, detail: {stop: 81.1, targets: [132.35]}},
@@ -21,7 +21,7 @@ const src = proven => ({session: {mode: 'LIVE', calendar_verified: true}, limits
   monitor: {config: {}, active: [], waiting: [], alerts: [], queue: {items: [UNPROVEN], blocked: [], hard_to_exit: [], held: [], notices: [], watch: [],
     proven_types: proven}}});
 const PROVEN = {proven: [{label: 'Staged breakout (option buy)', n: 41, mean_net_rupees: 120}],
-  text: 'Proven idea types: Staged breakout (option buy) 41 ideas, Rs 120 avg'};
+  text: 'Proven idea types: Staged breakout (option buy) 41 ideas, +0.12 R, +Rs 120 avg'};
 
 describe('T-2688 an unproven idea type is watch only', () => {
   const desk = M.buildDesk(src(PROVEN), {now: NOW});
@@ -35,10 +35,10 @@ describe('T-2688 an unproven idea type is watch only', () => {
     expect(view.watch).toContain(WHY);
   });
   it('the Ready lane names the proven idea types', () => {
-    expect(desk.lanes.find(l => l.id === 'decide').note).toContain('Proven idea types: Staged breakout (option buy) 41 ideas, Rs 120 avg');
+    expect(desk.lanes.find(l => l.id === 'decide').note).toContain('Proven idea types: Staged breakout (option buy) 41 ideas, +0.12 R, +Rs 120 avg');
   });
   it('none proven: the lane says so', () => {
-    const none = M.buildDesk(src({proven: [], text: 'Proven idea types: none yet (each needs 30+ paper ideas with a positive average after costs); every card is watch only'}), {now: NOW});
+    const none = M.buildDesk(src({proven: [], text: 'Proven idea types: none yet (each needs 30+ paper ideas whose rupee average and R average after costs are both positive, and a backtest of the type that makes money after costs); every card is watch only'}), {now: NOW});
     expect(none.lanes.find(l => l.id === 'decide').note).toContain('Proven idea types: none yet');
   });
   it('no answer from the server: no proven line is invented', () => {

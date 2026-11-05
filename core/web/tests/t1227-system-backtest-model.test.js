@@ -89,6 +89,15 @@ describe('Backtest mapper', () => {
     expect(chartLink({symbol: 'TCS', entry: 1}, '2026-10-16T11:40:00+05:30', 'STOP_HIT')).toMatch(/^\/chart\?symbol=TCS&kind=stock/);
   });
 
+  it('T-2869: each example names its lot and the lot basis (historical NSE lot, today\'s lot, the real contract\'s, or not recorded)', () => {
+    const one = t => exampleRows({wins: [{rank: 0, entry_at: '2026-10-01T10:00:00+05:30', symbol: 'NIFTY', outcome: 'T1_BEFORE_STOP', ...t}], losses: []})[0].lot;
+    expect(one({lot_size: 75, lot_size_basis: 'DATED_LOT'})).toBe('Lot 75 · historical NSE lot of that expiry');
+    expect(one({lot_size: 25, lot_size_basis: 'DATED_LOT_UNVALIDATED'})).toBe('Lot 25 · historical NSE lot of that expiry, source not yet verified');
+    expect(one({lot_size: 1250, lot_size_basis: 'CURRENT_CATALOGUE'})).toBe('Lot 1,250 · today’s lot (no historical lot on record)');
+    expect(one({lot_size: 8000, layer: 'REAL_OPTION'})).toBe('Lot 8,000 · the real contract’s lot');
+    expect(one({lot_size: 75, layer: 'MODELLED'})).toBe('Lot 75 · lot basis not recorded in this run (stored from the next nightly run)');
+  });
+
   it('the user strategies', () => {
     const runs = [{strategy_id: 'a', night: '2'}, {strategy_id: 'a', night: '1'}, {strategy_id: 'b', night: '2'}];
     expect(strategyRuns(runs)).toEqual({a: runs[0], b: runs[2]});

@@ -59,12 +59,20 @@ CREATE INDEX IF NOT EXISTS chain_snapshots_day ON chain_snapshots(symbol, captur
 -- T-2130: the day counts of every symbol (day_counts, summary, prune) range over captured_at without a symbol
 CREATE INDEX IF NOT EXISTS index_snapshots_captured ON index_snapshots(captured_at);
 """
-# T-1415: the option guide's ATM-IV history (orchestrator option_guide.stored_atm_iv) finds each day's last snapshot
+# T-1415: the option guide's ATM-IV history (SnapshotStore.atm_iv_history: ATM_IV_SQL) finds each day's last snapshot
 # with a correlated MAX(captured_at) per (symbol, substr(captured_at, 1, 10)); without this index every snapshot row
 # re-scanned the symbol's whole history (318-442 ms per symbol on the 22 Oct copy, 1 ms with it). Created after the
 # expiry-key migration, which rebuilds chain_snapshots and would otherwise drop it with the old table.
 DAY_INDEX = ("CREATE INDEX IF NOT EXISTS chain_snapshots_symbol_day "
              "ON chain_snapshots(symbol, substr(captured_at, 1, 10), captured_at)")
+# T-2982 (moved from ideas/option_guide.py, which opened this file directly and had no mount for it in Docker): each
+# session's last snapshot ATM IV. Keep the substr expression exactly as in DAY_INDEX, or SQLite stops using the index.
+ATM_IV_SQL = ("SELECT substr(s.captured_at,1,10) AS day, AVG(r.iv) FROM chain_snapshots s "
+              "JOIN chain_rows r ON r.snapshot_id = s.id AND r.strike = s.atm "
+              "WHERE s.symbol = ? AND substr(s.captured_at,1,10) < ? AND r.iv IS NOT NULL AND r.iv > 0 "
+              "AND s.captured_at = (SELECT MAX(x.captured_at) FROM chain_snapshots x "
+              "WHERE x.symbol = s.symbol AND substr(x.captured_at,1,10) = substr(s.captured_at,1,10)) "
+              "GROUP BY day ORDER BY day")
 # T-2130: the all-symbol day reads (day_counts, summary, prune) need captured_at first; made after the migration too.
 CAPTURED_INDEX = "CREATE INDEX IF NOT EXISTS chain_snapshots_captured ON chain_snapshots(captured_at)"
 
@@ -117,7 +125,7 @@ class SnapshotStore:
         self._day_reads: OrderedDict[tuple, tuple[tuple, object, int]] = OrderedDict()   # key -> (version, value, rows)
         self._day_rows = 0
         self._day_lock = threading.Lock()   # compute runs in worker threads
-        self.day_read_counts = {"hits": 0, "reads": 0}
+        self.day_read_counts = {"hits": 0, "reads": 0, "extends": 0}
         self._schema_lock = threading.Lock()
         self._schema_ident: tuple[int, int] | None = None   # (st_dev, st_ino) of the file the schema was made on
         self.schema_runs = 0
@@ -379,6 +387,17 @@ class SnapshotStore:
         read, several reads a minute per open page); the answer is now held while the day is unchanged (_day_read:
         read again after each recorded minute). The returned list is shared: callers never change it."""
         symbol = symbol.upper()
+        sql = ("SELECT s.captured_at, s.spot, s.total_ce_oi, s.total_pe_oi, s.pcr, "
+               "SUM(CASE WHEN r.side='CE' THEN r.oi_change END), SUM(CASE WHEN r.side='PE' THEN r.oi_change END) "
+               "FROM chain_snapshots s LEFT JOIN chain_rows r ON r.snapshot_id = s.id "
+               "WHERE s.symbol = ? AND s.captured_at >= ? AND s.captured_at < ? AND s.expiry = ?{newer} "
+               "GROUP BY s.id ORDER BY s.captured_at")
+
+        def points(rows, chosen):
+            return [{"time": at[11:16], "timestamp": at, "expiry": str(chosen), "spot": spot, "ce_oi": ce,
+                     "pe_oi": pe, "ce_oi_chg": ce_chg, "pe_oi_chg": pe_chg,
+                     "diff_oi": (ce - pe) if ce is not None and pe is not None else None, "pcr": pcr}
+                    for at, spot, ce, pe, pcr, ce_chg, pe_chg in rows]
 
         def read(conn, day):
             lo, hi = day_range(day)
@@ -389,20 +408,29 @@ class SnapshotStore:
                 chosen = row[0] if row else None
             if chosen is None:
                 return [], 0
-            rows = conn.execute(
-                "SELECT s.captured_at, s.spot, s.total_ce_oi, s.total_pe_oi, s.pcr, "
-                "SUM(CASE WHEN r.side='CE' THEN r.oi_change END), SUM(CASE WHEN r.side='PE' THEN r.oi_change END) "
-                "FROM chain_snapshots s LEFT JOIN chain_rows r ON r.snapshot_id = s.id "
-                "WHERE s.symbol = ? AND s.captured_at >= ? AND s.captured_at < ? AND s.expiry = ? GROUP BY s.id"
-                " ORDER BY s.captured_at", (symbol, lo, hi, str(chosen))).fetchall()
-            out = []
-            for at, spot, ce, pe, pcr, ce_chg, pe_chg in rows:
-                out.append({"time": at[11:16], "timestamp": at, "expiry": str(chosen), "spot": spot, "ce_oi": ce,
-                            "pe_oi": pe, "ce_oi_chg": ce_chg, "pe_oi_chg": pe_chg,
-                            "diff_oi": (ce - pe) if ce is not None and pe is not None else None, "pcr": pcr})
+            out = points(conn.execute(sql.format(newer=""), (symbol, lo, hi, str(chosen))).fetchall(), chosen)
+            return out, len(out)
+
+        def extend(conn, day, held_version, held, version):
+            """T-2995 (oi/analytics BANKNIFTY p95 3.7 s in session): the day's version changes every recorded minute, so
+            the first read of each minute summed the WHOLE day's chain rows again (by the close tens of thousands of
+            rows, more for the wider BANKNIFTY chain). When the only change since the held timeline is new snapshots
+            recorded after its last point (ids above the held version's newest, none earlier in the day, nothing
+            removed), only those snapshots are summed and appended; anything else is a full read."""
+            if expiry is None or not held or held_version[1] is None:
+                return None
+            lo, hi = day_range(day)
+            added, first_at = conn.execute(
+                "SELECT count(*), min(captured_at) FROM chain_snapshots WHERE symbol = ? AND captured_at >= ? "
+                "AND captured_at < ? AND id > ?", (symbol, lo, hi, held_version[1])).fetchone()
+            if not added or held_version[0] + added != version[0] or first_at < held[-1]["timestamp"]:
+                return None
+            more = points(conn.execute(sql.format(newer=" AND s.id > ?"), (symbol, lo, hi, str(expiry), held_version[1]))
+                          .fetchall(), expiry)
+            out = held + more
             return out, len(out)
         with self.connect() as conn:
-            return self._day_read(conn, ("timeline", symbol, day, expiry), symbol, day, read)
+            return self._day_read(conn, ("timeline", symbol, day, expiry), symbol, day, read, extend)
 
     # ── read paths for the computed analytics (market_data.signals) ─────────────────────────────────────────
     def recorded_days(self, symbol: str, limit: int = 5) -> list[str]:
@@ -491,10 +519,12 @@ class SnapshotStore:
                 "ltp": ltp, "bid": bid, "ask": ask, "oi": oi, "oi_chg": oi_chg, "volume": volume, "iv": iv}
         return out
 
-    def _day_read(self, conn, key: tuple, symbol: str, day: str, read):
+    def _day_read(self, conn, key: tuple, symbol: str, day: str, read, extend=None):
         """``read(conn, day)`` -> (value, rows) for one day, held while the day's snapshot version is unchanged
         (T-2191, DAY_READ_MAX_ROWS). The version and the read share one read transaction, so a held value always
-        belongs to the version it is held under."""
+        belongs to the version it is held under. ``extend(conn, day, held_version, held_value, version)`` (optional,
+        T-2995) -> (value, rows) brings a value held under an older version up to ``version`` from the change alone, or
+        None for a full ``read``; counted as ``extends``."""
         own = not conn.in_transaction
         if own:
             conn.execute("BEGIN")
@@ -508,21 +538,38 @@ class SnapshotStore:
                     self._day_reads.move_to_end(key)
                     self.day_read_counts["hits"] += 1
                     return hit[1]
-            value, rows = read(conn, day)
+            extended = extend(conn, day, hit[0], hit[1], version) if extend is not None and hit is not None else None
+            value, rows = extended if extended is not None else read(conn, day)
         finally:
             if own:
                 conn.rollback()
         with self._day_lock:
-            self.day_read_counts["reads"] += 1
+            self.day_read_counts["extends" if extended is not None else "reads"] += 1
             old = self._day_reads.pop(key, None)
             if old is not None:
                 self._day_rows -= old[2]
+            # 5 Nov 2026 (live: market-data 445 of 640 MB): in session the day's version changes every recorded minute,
+            # and a value is answered only under the version it was read with, so every held read of this symbol and
+            # day under an OLDER snapshot (a smaller newest id) can never be answered again; it stayed until the LRU
+            # bound pushed it out (a read for another strike range, range or kind of the same day kept its whole-day
+            # rows). Dropped now; a read under a newer version, if another thread already holds one, stays.
+            newest = version[1] or 0
+            for stale in [k for k, held in self._day_reads.items()
+                          if k[1] == symbol and k[2] == day and (held[0][1] or 0) < newest]:
+                self._day_rows -= self._day_reads.pop(stale)[2]
             if rows <= DAY_READ_MAX_ROWS:
                 self._day_reads[key] = (version, value, rows)
                 self._day_rows += rows
             while self._day_rows > DAY_READ_MAX_ROWS and self._day_reads:
                 self._day_rows -= self._day_reads.popitem(last=False)[1][2]
         return value
+
+    def atm_iv_history(self, symbol: str, before_day: str) -> list[tuple[str, float]]:
+        """T-2982: one ATM IV (percent, CE and PE averaged) per stored session before ``before_day``, the last snapshot
+        of each day, oldest first. The recorder keeps the nearest expiries only, so this is a near-expiry ATM IV
+        history, not a constant-maturity series (option guide design doc). Served by GET /api/snapshots/atm-iv-history."""
+        with self.connect() as conn:
+            return [(str(d), float(v)) for d, v in conn.execute(ATM_IV_SQL, (symbol.upper(), before_day))]
 
     def summary(self, day: str) -> dict:
         """The day's chain snapshots per symbol (``minutes``: distinct minutes captured; the two nearest expiries make
@@ -589,6 +636,7 @@ class Recorder:
         # per symbol when its chain starts failing, the repeats counted, one info line when it records again
         self._incident = IncidentLog(log, "snapshot_failed")
         self._tail_checked: date | None = None      # T-2494: the session whose close-time tail was already labelled
+        self._next_expiry: dict[str, str | None] = {}   # symbol -> the next expiry the last pass recorded (5 Nov)
 
     def _missed(self, minute: datetime, reason: str) -> None:
         stamp = minute.isoformat()
@@ -673,12 +721,29 @@ class Recorder:
         saved, failed = 0, 0
 
         async def chains_of(symbol: str) -> list[dict]:
-            chain = await self.data.option_chain(symbol, recorded=True)
+            # 5 Nov 2026 (live kite_market_request events 12:40 IST): the next expiry's chain was built only after the
+            # front one, so its index quote missed the 1.5 s quote cache and cost a Kite /quote call of its own (4 per
+            # pass, 07:11:03 / :06 / :07 / :08 UTC) and the pass held the quote budget ~1.2 s longer. The next expiry
+            # the last pass found is now built together with the front chain: one shared index quote, all option quotes
+            # in one batch (3 calls per pass). The front chain's own expiry list still decides; when it names another
+            # next expiry (the series rolled), that one is built after it, as before. Same chains, same save order.
+            known = self._next_expiry.get(symbol)
+            reads = [self.data.option_chain(symbol, recorded=True)]
+            if known:
+                reads.append(self.data.option_chain(symbol, known, recorded=True))
+            built = await asyncio.gather(*reads, return_exceptions=True)
+            if isinstance(built[0], BaseException):
+                raise built[0]
+            chain = built[0]
             chains = [chain]
             expiries = sorted({str(expiry) for expiry in chain.get("expiry_list", []) if expiry})
-            if chain.get("expiry") and len(expiries) > 1:
-                second = await self.data.option_chain(symbol, expiries[1], recorded=True)
-                if second.get("expiry") != expiries[1]:
+            wanted = expiries[1] if chain.get("expiry") and len(expiries) > 1 else None
+            self._next_expiry[symbol] = wanted
+            if wanted:
+                second = built[1] if known == wanted else await self.data.option_chain(symbol, wanted, recorded=True)
+                if isinstance(second, BaseException):
+                    raise second
+                if second.get("expiry") != wanted:
                     raise ValueError(f"{symbol} returned an unexpected second expiry")
                 chains.append(second)
             return chains

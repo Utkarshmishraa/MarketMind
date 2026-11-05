@@ -78,3 +78,49 @@ def test_a_confluence_that_cannot_be_computed_is_null_with_its_reason(tmp_path, 
     body = client.get("/api/market/option-context/NIFTY").json()
     assert body["confluence"] is None and body["confluence_error"] == "ValueError: SIMULATED compute failure"
     assert body["analytics"]["spot_price"] == 22421.95
+
+
+def test_the_confluence_and_the_index_list_are_read_together_not_one_after_another(tmp_path, monkeypatch):
+    """T-2915 (perf probe 5 Nov: option-context over its 500 ms budget): the chain, the confluence and the index list
+    were awaited one after another, so the answer took their sum. Here the confluence model can finish only once the
+    index list was asked for, and vice versa: old code (sequential) times the confluence out and answers it null."""
+    import asyncio
+    client, _ = _client(tmp_path, monkeypatch, CountingKite())
+    model, indices_read = client.app.state.signal_model, client.app.state.sources.indices
+    asked: dict[str, asyncio.Event] = {}
+
+    def event(name):
+        return asked.setdefault(name, asyncio.Event())
+
+    async def signal_model(symbol, show, version=None):
+        event("confluence").set()
+        await asyncio.wait_for(event("index").wait(), 0.5)    # sequential code: the index list is not asked yet
+        return await model(symbol, show)
+
+    async def indices():
+        event("index").set()
+        await asyncio.wait_for(event("confluence").wait(), 0.5)
+        return await indices_read()
+
+    client.app.state.signal_model = signal_model
+    monkeypatch.setattr(client.app.state.sources, "indices", indices)
+    body = client.get("/api/market/option-context/NIFTY").json()
+    assert body["confluence_error"] is None and body["confluence"] is not None
+    assert body["index_error"] is None and body["index"]["symbol"] == "NIFTY"
+
+
+def test_t2956_a_deep_itm_call_below_the_spot_floor_gets_an_iv_from_the_parity_spot():
+    """5 Nov: 9 of 41 NIFTY calls (23550-23950) had no IV: priced ~596 below 'spot - discounted strike' (~600) because
+    the index spot carries no dividends / futures basis. Old code: chain_iv(...) (was implied_volatility) -> None for that call."""
+    from market_data.options import RISK_FREE_RATE, chain_iv, parity_spot
+    from shared.contracts.option_facts import bs_price
+    years, true_spot, vol, spot = 18 / 365, 24380.0, 0.14, 24536.6      # the prices imply a lower spot than the index
+    k_itm = 23950.0
+    call_itm = bs_price(true_spot, k_itm, years, vol, RISK_FREE_RATE, "CE")
+    assert chain_iv(call_itm, spot, k_itm, years, True) is None          # below the floor at the index spot
+    pairs = [(k, bs_price(true_spot, k, years, vol, RISK_FREE_RATE, "CE"), bs_price(true_spot, k, years, vol, RISK_FREE_RATE, "PE"))
+             for k in (24350.0, 24400.0, 24450.0)]
+    implied = parity_spot(pairs, years, spot)
+    assert abs(implied - true_spot) < 0.5
+    assert abs(chain_iv(call_itm, implied, k_itm, years, True) - vol * 100) < 0.5
+    assert parity_spot([(24500.0, None, 10.0)], years, spot) is None and parity_spot([], years, spot) is None

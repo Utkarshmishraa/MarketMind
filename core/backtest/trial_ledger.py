@@ -81,10 +81,16 @@ def study_rows(ticket: str, module: str, layers: list[str], evaluated_at: str, c
                family: str) -> list[dict]:
     """One row per non-baseline variant (the first of the module's VARIANTS is the baseline, the live rule) per layer."""
     variants = list(getattr(importlib.import_module(module), "VARIANTS"))
+    return study_rows_for(ticket, module, layers, evaluated_at, config_version, family, variants[1:])
+
+
+def study_rows_for(ticket: str, module: str, layers: list[str], evaluated_at: str, config_version: str,
+                   family: str, variants: list[str]) -> list[dict]:
+    """One row per given variant per layer (T-2758: a pre-registered study names its trials in its own file)."""
     return [{"source": "STUDY", "scope": "RESEARCH", "ticket": ticket, "study": module, "family": family,
              "layer": layer, "variant": name, "evaluated_at": evaluated_at, "config_version": config_version,
              "status": "STUDY_VARIANT", "development": None}
-            for layer in layers for name in variants[1:]]
+            for layer in layers for name in variants]
 
 
 def register(rows: list[dict], path: Path = STUDY_REGISTER) -> int:
@@ -110,6 +116,48 @@ def budget(rows: list[dict], per_family_year: int | None) -> dict:
              for (f, y), n in sorted(counts.items())]
     return {"state": "OK", "budget_per_family_year": int(per_family_year), "total": len(rows),
             "over_budget": [c for c in cells if c["over"]], "families": cells, "note": "warning only: never a gate"}
+
+
+def study_evidence(trials: list[dict], spent: list[dict], per_family_year: int | None) -> dict:
+    """T-2872: the one attempted-trial count across every study and tool (``all_trials``: the runtime ledger and the
+    study register), its yearly budget (``budget`` per family and year, plus each year's total against the budget of
+    the families tried that year) and the holdouts already read (``holdout_once`` ledger rows). Warning only: never a
+    gate. Pure."""
+    per = budget(trials, per_family_year)
+    years: dict[str, dict] = {}
+    for cell in per.get("families") or []:
+        year = years.setdefault(cell["year"], {"year": cell["year"], "trials": 0, "families": 0, "budget": 0,
+                                               "over_budget_families": 0})
+        year["trials"] += cell["trials"]
+        year["families"] += 1
+        year["budget"] += cell["budget"]
+        year["over_budget_families"] += int(cell["over"])
+    sources = Counter(str(r.get("source") or r.get("scope") or "UNKNOWN") for r in trials)
+    return {"attempted_trials": len(trials), "by_source": dict(sorted(sources.items())), "budget": per,
+            "years": [years[y] for y in sorted(years)],
+            "holdouts_spent": len(spent), "holdouts": [{k: r.get(k) for k in ("spent_at", "prereg_file", "digest")}
+                                                       | {"ticket": (r.get("detail") or {}).get("ticket")}
+                                                       for r in spent],
+            "basis": "every attempted variant of every study and certification attempt counts (T-1585); the yearly "
+                     "budget is validation.yaml backtest_gate.trial_budget_per_family_year per family; a holdout is "
+                     "read once (core/backtest/holdout_spent.jsonl)",
+            "note": "warning only: never a gate"}
+
+
+def study_evidence_now(root: Path | None = None) -> dict:
+    """``study_evidence`` of the files now on disk, recomputed only when one of them changes (config_cache.memo_by_stat);
+    a read failure is stated UNAVAILABLE with its reason."""
+    try:
+        from config_cache import memo_by_stat
+        from backtest.core import holdout_once
+        from backtest.splits import VALIDATION_PATH, load_validation
+        runtime, spent = ledger_path(root), holdout_once.LEDGER
+        files = [runtime, STUDY_REGISTER, spent, Path(VALIDATION_PATH)]
+        return memo_by_stat(("t2872_study_evidence", *map(str, files)), files, lambda: study_evidence(
+            all_trials(runtime, STUDY_REGISTER), holdout_once.ledger_rows(spent),
+            (load_validation().get("backtest_gate") or {}).get("trial_budget_per_family_year")) | {"state": "OK"})
+    except Exception as exc:  # noqa: BLE001 - display only: stated, never zero
+        return {"state": "UNAVAILABLE", "reason": f"trial ledger unreadable ({type(exc).__name__})"}
 
 
 def main(argv: list[str] | None = None) -> int:

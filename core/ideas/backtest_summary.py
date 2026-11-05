@@ -101,8 +101,40 @@ def by_regime(group: list[dict]) -> list[dict]:
             for k in sorted(split, key=lambda k: (order.get(k, 9), k))]
 
 
-def summarize(cells: list[dict], certifications: list[dict]) -> list[dict]:
-    """One row per (family, side) from UNIVERSE cells; pure, so it is tested without a cache."""
+def horizon_reader() -> Callable[[str, str], dict]:
+    """T-2874: (family, side) -> the horizon its backtest trades are labelled over, from config
+    (``backtest.core.engine.family_horizon``: a stock family's own holding period, an option family's labelling
+    horizon). A config that cannot be read is stated UNAVAILABLE on the row, never a guess and never a failed read."""
+    try:
+        from backtest.core.engine import family_horizon
+        from backtest.splits import load_validation
+        from ideas.ideas.params import load_params
+        labelling, params = load_validation().get("labelling") or {}, load_params()
+    except Exception as exc:  # noqa: BLE001 - the horizon is display only; the rest of the row stands
+        reason = f"horizon config unreadable ({type(exc).__name__})"
+        return lambda family, side: {"state": "UNAVAILABLE", "reason": reason}
+
+    def of(family: str, side: str) -> dict:
+        try:
+            return {"state": "OK", **family_horizon(family, side, labelling, params)}
+        except Exception as exc:  # noqa: BLE001
+            return {"state": "UNAVAILABLE", "reason": f"horizon config unreadable ({type(exc).__name__})"}
+    return of
+
+
+def summarize(cells: list[dict], certifications: list[dict],
+              horizon: Callable[[str, str], dict] | None = None,
+              owner_action: Callable[[dict], dict | None] | None = None,
+              bench: dict | None = None) -> list[dict]:
+    """One row per (family, side) from UNIVERSE cells; pure, so it is tested without a cache (``horizon``: T-2874,
+    default ``horizon_reader()``; ``owner_action``: T-2873, the newest owner approval action of a certification's
+    cell, default none). T-2997: a row with any MODELLED-layer cell carries ``upper_bound`` (backtest.model_bound: the
+    model's premiums were kinder than the recorded ones in the 6 Nov benchmark; ``bench`` that benchmark, default read
+    from backtest.yaml), and ``modelled_trades`` how many of its trades are modelled; label only, never a pass."""
+    from backtest import model_bound
+    from backtest.core.manifest import go_live_switch
+    horizon = horizon or horizon_reader()
+    bench = bench if bench is not None else model_bound.benchmark()
     groups: dict[tuple, list[dict]] = defaultdict(list)
     for c in cells:
         if c.get("scope") == "UNIVERSE" and c.get("family") and c.get("side"):
@@ -122,13 +154,17 @@ def summarize(cells: list[dict], certifications: list[dict]) -> list[dict]:
             "family": family, "side": side, "trades": whole["trades"], "cells": len(group),
             "expectancy_rs": expectancy, "expectancy_ci": _family_ci(group, expectancy),
             "t1_rate": whole["t1_rate"], "from_session": whole["from_session"], "to_session": whole["to_session"],
-            "by_regime": by_regime(group),
+            "by_regime": by_regime(group), "horizon": horizon(family, side),
             "certification": (cert or {}).get("verdict") or "NOT_CERTIFIED",
             "certified_at": (cert or {}).get("evaluated_at"),
             # T-1152: a CERTIFIED cell needs the owner's approval reference before the gate can route it ELIGIBLE
             "approval": (("APPROVED" if str(cert.get("approval_ref") or "").strip() else "CERTIFIED_NOT_APPROVED")
                          if (cert or {}).get("verdict") == "CERTIFIED" else None),
             "approval_ref": (cert or {}).get("approval_ref"),
+            # T-2873: the owner go-live switch beside the readiness, read only (OFF by default)
+            "owner_go_live": go_live_switch(cert, owner_action(cert) if cert and owner_action else None),
+            "upper_bound": model_bound.upper_bound([c.get("layer") for c in group], bench),
+            "modelled_trades": sum(int(c.get("n") or 0) for c in group if model_bound.is_modelled(c.get("layer"))),
         })
     return rows
 
@@ -183,13 +219,18 @@ def build_summary(open_store: Callable[[], tuple[Any, str]] | None = None) -> di
             return {"state": "UNAVAILABLE", "reason": version, "families": [], "freshness": freshness}
         run = reader.latest_run("COMPLETE")
         shown = version
-        families = summarize(reader.cells(version, scope="UNIVERSE"), reader.certifications())
+        action = getattr(reader, "latest_approval_action", None)
+        owner_action = ((lambda c: action(c.get("family"), c.get("side"), c.get("market_regime"), c.get("layer")))
+                        if action else None)   # T-2873: a withdraw / suspend / rollback turns the switch OFF
+        families = summarize(reader.cells(version, scope="UNIVERSE"), reader.certifications(),
+                             owner_action=owner_action)
         # T-1063: a deploy that changes the version leaves no cells for it until the rebuild; show the latest complete
         # run's own results, stated as an older version (never an empty page, never passed off as current)
         built = (run or {}).get("config_version")
         if not families and built and built != version:
             shown = built
-            families = summarize(reader.cells(built, scope="UNIVERSE"), reader.certifications())
+            families = summarize(reader.cells(built, scope="UNIVERSE"), reader.certifications(),
+                                 owner_action=owner_action)
         attach_samples(families, reader.samples(shown) if hasattr(reader, "samples") else [])
     except Exception as exc:  # noqa: BLE001 - unreadable cache: stated, never zero
         log.warning("backtest_summary_unreadable error=%s", type(exc).__name__)
@@ -203,7 +244,14 @@ def build_summary(open_store: Callable[[], tuple[Any, str]] | None = None) -> di
             "families": families, "freshness": freshness,
             "basis": "Modelled trades on the development sessions (the gate's basis), expectancy in net rupees per trade after modelled costs; "
                      "certification = first holdout verdict; the likely range combines the gate's per-cell bootstrap intervals "
-                     "(unknown when a cell has too few trades for one). Replay data, not live results."}
+                     "(unknown when a cell has too few trades for one). Replay data, not live results.",
+            # T-2997: the one words of the MODELLED-premium upper bound (each such row carries it as upper_bound)
+            "modelled_upper_bound": _bound_text()}
+
+
+def _bound_text() -> str:
+    from backtest import model_bound
+    return model_bound.text_of(model_bound.benchmark())
 
 
 # ── T-2341: recent windows, since the previous run, loss filters, real options ─────────────────────────────────────
@@ -232,10 +280,13 @@ def _families(report: dict | None, rule_set: str, layers: tuple[str, ...] | None
 
 
 def recent_report(trades: list[dict], cf: list[dict], sessions: list[str], previous: str | None,
-                  gate_cache: dict, minimum: dict | None) -> dict:
+                  gate_cache: dict, minimum: dict | None, deciding: tuple[str, ...] = ()) -> dict:
     """Pure: per (family, side) the last 20 / 60 tested sessions, the sessions after ``previous`` (the previous run's
     covered_through), the loss-filter effect over the last 60 sessions and the REAL_OPTION sample, each one
-    regime_report.build of the same rows (daily regime, the gate's own)."""
+    regime_report.build of the same rows (daily regime, the gate's own). T-2901: ``deciding`` (risk.yaml
+    backtest_gate.layers: regime_report.deciding_layers) adds ``deciding``, the last-60 figure of the family's deciding
+    layer (the long-run row's layer, so the 5-minute and 1-minute replays of one signal are not counted twice; T-2924:
+    EQUITY|15minute for the cash families)."""
     from backtest.core import regime_report as rr
     if not sessions:
         return {"state": "UNAVAILABLE", "reason": "no tested session in the last run's trades", "families": {}}
@@ -256,6 +307,7 @@ def recent_report(trades: list[dict], cf: list[dict], sessions: list[str], previ
     old = _families(reports[span], rr.OLD)
     prev = _families(since_prev, rr.CURRENT)
     reals = _families(real, rr.CURRENT, (REAL_OPTION,))
+    decides = _families(reports[span], rr.CURRENT, tuple(deciding)) if deciding else {}
     families = {}
     for key in sorted(set().union(*current.values(), old, prev, reals)):
         kept, before = _figure(current[span].get(key, []), minimum), _figure(old.get(key, []), minimum)
@@ -270,7 +322,9 @@ def recent_report(trades: list[dict], cf: list[dict], sessions: list[str], previ
         families["|".join(key)] = {
             **{f"last_{w}": _figure(current[w].get(key, []), minimum) for w in WINDOWS},
             "since_previous_run": _figure(prev.get(key, []), minimum) if new_sessions else None,
-            "loss_filter": loss_filter, "real_option": _figure(reals.get(key, []), minimum)}
+            "loss_filter": loss_filter, "real_option": _figure(reals.get(key, []), minimum),
+            "deciding": ({**got, "layer": "+".join(sorted({c["layer"] for c in decides[key]}))}
+                         if (got := _figure(decides.get(key, []), minimum)) else None)}
     return {"state": "OK", "windows": {str(w): {"sessions": min(w, len(sessions)), "from_session": starts[w],
                                                   "to_session": sessions[-1]} for w in WINDOWS},
             "previous_run": {"covered_through": previous, "new_sessions": new_sessions},
@@ -336,8 +390,10 @@ def _recent_files() -> tuple[Path, Path, dict]:
 
 
 def attach_recent(summary: dict, reader: Any = None, files: Callable[[], tuple[Path, Path, dict]] | None = None,
-                  minimum: Callable[[], dict | None] | None = None) -> dict:
-    """Adds ``recent`` to the summary and to each family row; any failure is stated, never zero, never raised."""
+                  minimum: Callable[[], dict | None] | None = None,
+                  deciding: Callable[[], tuple[str, ...]] | None = None) -> dict:
+    """Adds ``recent`` to the summary and to each family row, and (T-2901) ``recent_only_families``; any failure is
+    stated, never zero, never raised."""
     from config_cache import memo_by_stat
     from backtest.core import regime_report as rr
     try:
@@ -345,13 +401,14 @@ def attach_recent(summary: dict, reader: Any = None, files: Callable[[], tuple[P
         if not trades_path.is_file():
             raise FileNotFoundError(f"no trades file at {trades_path}")
         least = (minimum or rr.certification_minimum)()
+        layer = tuple((deciding or rr.deciding_layers)())
         previous = previous_covered(reader, summary.get("run")) if reader is not None else None
 
         def compute() -> dict:
             trades, cf, sessions = read_recent_inputs(trades_path, rejected_path, previous)
-            return recent_report(trades, cf, sessions, previous, gate_cache, least)
+            return recent_report(trades, cf, sessions, previous, gate_cache, least, layer)
 
-        recent = memo_by_stat(("t2341_recent", str(trades_path), previous, json.dumps(least, sort_keys=True)),
+        recent = memo_by_stat(("t2341_recent", str(trades_path), previous, json.dumps(least, sort_keys=True), layer),
                               [trades_path, rejected_path], compute)
     except Exception as exc:  # noqa: BLE001 - the long-run read stays; the recent rows say why they are missing
         log.warning("backtest_recent_unreadable error=%s", type(exc).__name__)
@@ -360,7 +417,49 @@ def attach_recent(summary: dict, reader: Any = None, files: Callable[[], tuple[P
     for row in summary.get("families") or []:
         row["recent"] = by_key.get(f"{row['family']}|{row['side']}")
     summary["recent"] = {k: v for k, v in recent.items() if k != "families"}
+    summary["recent_only_families"] = recent_only_rows(summary.get("families") or [], recent)
     return summary
+
+
+def recent_only_rows(rows: list[dict], recent: dict, horizon: Callable[[str, str], dict] | None = None) -> list[dict]:
+    """T-2901 (owner proof rule 5 Nov 2026): a (family, side) the last run tested but with no long-run row. Since
+    T-2735's point-in-time F&O list a stock session counts only from the first NFO catalogue snapshot (14 Oct 2026) and
+    an index session has no volume for the INTRADAY rules (NO_VOLUME_HISTORY), so INTRADAY_BREAKOUT / _BREAKDOWN have
+    trades only in the holdout sessions and no development cell: the Backtest page had no row for them and the proof
+    rule (card_readiness.type_proof) read "no backtest of this type" although the backtest replays them with the live
+    rule functions. T-2924: the cash families BREAKOUT / PULLBACK have the same hole (their stock sessions count only
+    from the first NIFTY Total Market snapshot, mid-October 2026, until the CM bhavcopy universe is built) and get
+    their row from the EQUITY|15minute layer. One row each from the deciding layer's last-60-session figure, labelled ``basis`` RECENT_ONLY with
+    the certification minimum it is judged against; never certified (the holdout verdict needs development cells).
+    Kept beside ``families`` (``recent_only_families``) so no reader takes it for a long-run figure. Pure."""
+    from backtest import model_bound
+    from backtest.core.manifest import go_live_switch
+    from ideas.ideas.type_lifecycle import RECENT_ONLY
+    if recent.get("state") != "OK":
+        return []
+    have = {(r.get("family"), r.get("side")) for r in rows}
+    window = (recent.get("windows") or {}).get(str(max(WINDOWS))) or {}
+    minimum = recent.get("minimum")
+    out = []
+    horizon = horizon or horizon_reader()   # T-2874: the row's own horizon, as the long-run rows
+    for name, figures in sorted((recent.get("families") or {}).items()):
+        family, side = name.split("|", 1)
+        got = (figures or {}).get("deciding")
+        if (family, side) in have or not got or not got.get("trades"):
+            continue
+        out.append({"family": family, "side": side, "basis": RECENT_ONLY, "layer": got["layer"],
+                    "trades": got["trades"], "expectancy_rs": got["expectancy_rs"], "t1_rate": got["t1_rate"],
+                    "sessions": got["sessions"], "enough": got["enough"], "minimum": minimum,
+                    "window": {"sessions": window.get("sessions"), "from_session": window.get("from_session"),
+                               "to_session": window.get("to_session")},
+                    "real_option": figures.get("real_option"), "horizon": horizon(family, side),
+                    "certification": "NOT_CERTIFIED", "approval": None, "owner_go_live": go_live_switch(None),
+                    # T-2997: a MODELLED deciding layer's figure is an upper bound of the recorded prices
+                    "upper_bound": model_bound.upper_bound(str(got["layer"]).split("+")),
+                    "text": (f"Recent sessions only: {got['trades']:,} modelled trades over {got['sessions'] or 0} "
+                             f"sessions of the last {window.get('sessions') or max(WINDOWS)} tested (holdout, not "
+                             "certified); no trade in the development sessions")})
+    return out
 
 
 def _store_file() -> Path | None:
@@ -394,6 +493,7 @@ def _closest(version: str | None) -> dict:
     try:
         from ideas import certification_distance
         from ideas.ideas.risk_gate import load_config as risk_config
+        from backtest import model_bound
         from backtest.core import gate_rules
         from backtest.splits import load_validation
         path = _report_file()
@@ -401,7 +501,8 @@ def _closest(version: str | None) -> dict:
             return {"state": "UNAVAILABLE", "reason": "no certification report found", "cells": []}
         risk, _ = risk_config()
         return certification_distance.closest(json.loads(path.read_text(encoding="utf-8")),
-                                              risk.get("backtest_gate") or {}, load_validation(), version, gate_rules)
+                                              risk.get("backtest_gate") or {}, load_validation(), version, gate_rules,
+                                              model_bound.upper_bound)
     except Exception as exc:  # noqa: BLE001
         log.warning("certification_distance_unreadable error=%s", type(exc).__name__)
         return {"state": "UNAVAILABLE", "reason": f"certification report unreadable ({type(exc).__name__})", "cells": []}
@@ -490,7 +591,8 @@ def _kept_page(path: Path, version: str, inputs: list[Path]) -> dict:
     except _NotKept as failed:
         return failed.summary
     from ideas.ideas import type_lifecycle
-    type_lifecycle.remember_families(kept.get("families") or [])   # T-2642 Part 8: the Desk's stage line reads these
+    # T-2642 Part 8: the Desk's stage line reads these (T-2901: with the recent-only rows, through the one reader)
+    type_lifecycle.remember_families(type_lifecycle.families_of(kept) or [])
     return kept
 
 
@@ -500,7 +602,9 @@ def _with_freshness(kept: dict) -> dict:
         freshness = backtest_freshness.current_cached()
     except Exception as exc:  # noqa: BLE001 - as build_summary: stated, never "current"
         freshness = {"state": "UNAVAILABLE", "stale": True, "message": f"freshness unknown ({type(exc).__name__})"}
-    return {**kept, "freshness": freshness}
+    # T-2872: the one attempted-trial count and the yearly trial budget across studies (kept per ledger file stat)
+    from backtest.trial_ledger import study_evidence_now
+    return {**kept, "freshness": freshness, "study_evidence": study_evidence_now()}
 
 
 def page_summary() -> dict:
@@ -528,34 +632,48 @@ def build_router() -> APIRouter:
     the previous store state), while ONE background build replaces it; identical concurrent builds are shared. A new
     rule version (a deploy) or no kept answer yet (covered at start-up by startup_warm) is built while the read waits,
     and a stated read failure is never kept, exactly as before."""
-    import asyncio
-    import math
-    import time
-
-    from config_cache import _stats
-    from ideas.read_flights import KeptAnswers
-
     router = APIRouter()
-    kept = KeptAnswers(time.monotonic, math.inf, math.inf, max_queries=4, keepable=_keepable,
-                       on_error=lambda exc: log.warning("backtest_families_rebuild_failed error=%s", type(exc).__name__))
-    router.families_kept = kept   # tests and diagnosis: the kept answers and the background build in flight
-
-    def key_and_stamp():
-        key = _page_inputs()
-        return key, (_stats(key[2]) if key is not None else None)
+    router.families_kept = FAMILIES_KEPT   # tests and diagnosis: the kept answers and the background build in flight
 
     @router.get("/api/ideas/backtest/families")
     @off_loop_json   # T-2677: the body is encoded off the event loop
     async def backtest_families():   # every SQLite / file read runs in a worker thread
-        key, stamp = await asyncio.to_thread(key_and_stamp)
-        if key is None:
-            return await asyncio.to_thread(_page_build)
-        path, version, inputs = key
-        how, answer = await kept.read((str(path), version), None, stamp,
-                                      lambda: asyncio.to_thread(_kept_page, path, version, inputs))
-        if not _keepable(answer):
-            return answer
-        body = await asyncio.to_thread(_with_freshness, answer)
-        return {**body, "rebuilding": True} if how == "stale" else body
+        return await kept_page_summary()
 
     return router
+
+
+def _families_kept():
+    import math
+    import time
+
+    from ideas.read_flights import KeptAnswers
+    return KeptAnswers(time.monotonic, math.inf, math.inf, max_queries=4, keepable=_keepable,
+                       on_error=lambda exc: log.warning("backtest_families_rebuild_failed error=%s", type(exc).__name__))
+
+
+FAMILIES_KEPT = _families_kept()   # the ONE kept page answer of the process (the Backtest page and the stages read)
+
+
+async def kept_page_summary() -> dict:
+    """page_summary through FAMILIES_KEPT (see build_router): a read after a store write is answered at once from the
+    kept answer (``rebuilding: true``) while one background build replaces it. Owner 5 Nov 2026 (slow list: Stages
+    1.6 s, p50 40 ms): GET /idea-types/stages read page_summary directly, so every read after a gate-store / WAL /
+    trades-file change waited for the full 3-5 s rebuild the Backtest page's own read already avoids."""
+    import asyncio
+
+    from config_cache import _stats
+
+    def key_and_stamp():
+        key = _page_inputs()
+        return key, (_stats(key[2]) if key is not None else None)
+    key, stamp = await asyncio.to_thread(key_and_stamp)
+    if key is None:
+        return await asyncio.to_thread(_page_build)
+    path, version, inputs = key
+    how, answer = await FAMILIES_KEPT.read((str(path), version), None, stamp,
+                                           lambda: asyncio.to_thread(_kept_page, path, version, inputs))
+    if not _keepable(answer):
+        return answer
+    body = await asyncio.to_thread(_with_freshness, answer)
+    return {**body, "rebuilding": True} if how == "stale" else body

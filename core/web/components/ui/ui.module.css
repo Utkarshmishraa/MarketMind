@@ -19,7 +19,7 @@
 .iconButton.iconButton {
   position: relative;
   display: inline-grid; place-items: center;
-  width: 30px; height: 30px; min-height: 30px; padding: 0;
+  width: var(--ctl-h); height: var(--ctl-h); min-height: var(--ctl-h); padding: 0;   /* T-2971: the one control height */
   border-radius: 8px; border: 1px solid transparent;
   background: transparent; color: var(--muted);
   cursor: pointer; text-decoration: none;
@@ -177,7 +177,7 @@
 .table td { padding: 6px 8px; border-bottom: 1px solid var(--border); color: var(--text); }
 .table [data-align='end'] { text-align: end; }
 .table [data-align='center'] { text-align: center; }
-.sortButton { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.sortButton { display: inline-flex; align-items: center; gap: 4px; min-height: var(--ctl-h); padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .sortButton:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .sortMark { font-size: 10px; opacity: 0.8; }
 :global(html[data-density='comfort']) .table { font-size: 14.5px; }

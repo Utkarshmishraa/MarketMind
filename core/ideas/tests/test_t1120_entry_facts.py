@@ -20,7 +20,7 @@ from ideas.tests.test_t602_monitor_diet import realistic  # noqa: F401 - the pyt
 
 INBOX = "/api/ideas/inbox"
 CASH = 480000.0   # the fixture's SIMULATED Kite live cash
-FACTS = re.compile(r"^1 lot costs ₹1,000 \(premium ₹10\.00 × lot size 100\) · loss at stop ₹200 per lot · "
+FACTS = re.compile(r"^1 lot costs ₹1,000 \(premium ₹10 × lot size 100\) · loss at stop ₹200 per lot · "
                    r"your Kite cash ₹4,80,000 covers (\d+) lots · charges per lot ₹[\d.,]+ · worst case per lot ₹[\d.,]+$")
 
 
@@ -86,7 +86,7 @@ def test_a_stock_card_shows_the_same_facts_per_share():
     assert f["unit"] == "share" and f["one_lot_cost"] == 1000.0 and f["loss_at_stop_per_lot"] == 10.0
     assert f["charges_per_lot"] is not None and f["worst_case_per_lot"] > 1000.0
     assert f["lots_cash_covers"] == int(50000 // f["worst_case_per_lot"]) == 49
-    assert re.match(r"^1 share costs ₹1,000 · loss at stop ₹10\.00 per share · your Kite cash ₹50,000 covers 49 shares "
+    assert re.match(r"^1 share costs ₹1,000 · loss at stop ₹10 per share · your Kite cash ₹50,000 covers 49 shares "
                     r"at full price · charges per share ₹[\d.]+ · worst case per share ₹1,000$", f["text"]), f["text"]
     short = rb.item_sizing({"live_cash": 50000.0}, {}, {"kind": "EQUITY", "entry": 1000.0, "stop": 1010.0, "side": "SELL"},
                            equity_charges=equity_costs)

@@ -78,9 +78,13 @@ def test_reader_reads_market_data_once_per_minute():
     def handler(request):
         calls.append(request.url.path)
         return httpx.Response(200, json=EST)
-    clock = iter([0.0, 30.0, 61.0, 61.0])
-    reader = at_open.EstimateReader("http://market-data:8004", httpx.MockTransport(handler), clock=lambda: next(clock))
-    assert reader.get()["status"] == "OK" and reader.get()["status"] == "OK" and calls == ["/api/market/gift-nifty"]
+    clock = [0.0]
+    reader = at_open.EstimateReader("http://market-data:8004", httpx.MockTransport(handler), clock=lambda: clock[0],
+                                    spawn=lambda fn: fn())
+    assert reader.get()["status"] == "OK"
+    clock[0] = 30.0
+    assert reader.get()["status"] == "OK" and calls == ["/api/market/gift-nifty"]
+    clock[0] = 61.0
     reader.get()
     assert len(calls) == 2
     down = at_open.EstimateReader("http://market-data:8004",
@@ -88,25 +92,11 @@ def test_reader_reads_market_data_once_per_minute():
     assert down.get()["status"] == "UNAVAILABLE"
 
 
-def test_the_at_open_line_appears_with_the_approximate_basis():
-    """Owner 5 Nov 2026: no basis recorded at the previous close: market-data's approximate estimate (labelled) still
-    gives the Trades expected-open line, with its widened band and the label on the block and every leg."""
-    approx = "KITE_PREVIOUS_CLOSE (approximate: not taken at the NSE close)"
-    est = {**EST, "label": "RESEARCH · APPROXIMATE", "basis_source": approx, "range_pct": [0.6, 2.6],
-           "implied_gap_pct": 1.6, "line": "GIFT NIFTY implies open ~+1.6% (approximate basis) · RESEARCH · APPROXIMATE"}
-    eq = {"id": "e", "status": "OPEN", "kind": "EQUITY", "side": "BUY", "quantity": 10, "ltp": 2500.0}
-    block = at_open.attach([eq], est, NOW)
-    assert block["status"] == "OK" and block["rupees"] == 400.0 and block["range_rupees"] == [150.0, 650.0]
-    assert (block["label"], block["basis_source"], eq["at_open"]["label"]) == ("RESEARCH · APPROXIMATE", approx,
-                                                                              "RESEARCH · APPROXIMATE")
-
-
 # ── owner 5 Nov 2026 (live 01:55: legs_valued 0 / legs_not_valued 4 off-market) ─────────────────────────────────────
 OFF = datetime(2026, 11, 5, 1, 55, tzinfo=IST)
-APPROX = {**EST, "label": "RESEARCH · APPROXIMATE", "implied_gap_pct": 1.7, "range_pct": [0.7, 2.7],
-          "basis_source": "KITE_PREVIOUS_CLOSE (approximate: not taken at the NSE close)",
-          "line": "GIFT NIFTY implies open ~+1.7% (approximate basis from Kite's previous GIFT close, not the NSE close; "
-                  "range +0.7..+2.7%, not scored yet) · RESEARCH · APPROXIMATE"}
+APPROX = {**EST, "label": "RESEARCH", "implied_gap_pct": 1.7, "range_pct": [0.7, 2.7],
+          "basis_source": "GIFT_QUOTE_NEAR_NSE_CLOSE (a recorded GIFT quote within basis.max_minutes_from_close of the close)",
+          "line": "GIFT NIFTY implies open ~+1.7% (range +0.7..+2.7%, not scored yet) · RESEARCH"}
 
 
 def held(**kw):
@@ -147,7 +137,7 @@ def test_off_market_leg_is_valued_from_the_last_close_and_the_iv_of_its_own_pric
     assert out["inputs"]["iv_source"] == at_open.IV_FROM_PRICE and 0.01 < out["inputs"]["iv"] < 3.0
     assert "assumption" not in out and block["legs_assumed_beta"] == 0       # NIFTY moves by its own gap
     lo, hi = out["range_rupees"]
-    assert lo < out["rupees"] < hi and out["label"] == "RESEARCH · APPROXIMATE"
+    assert lo < out["rupees"] < hi and out["label"] == "RESEARCH"
     assert block["line"] == APPROX["line"]
 
 
@@ -158,14 +148,15 @@ def test_entry_iv_wins_over_the_solved_one_and_a_live_spot_over_the_close():
                                          "spot_kind": "live", "iv": 0.12, "iv_source": at_open.IV_ENTRY}
 
 
-def test_stock_and_bank_index_legs_carry_the_beta_one_assumption():
+def test_stock_and_bank_index_legs_use_their_measured_beta():
+    """T-2813: a stock or index the gap-beta file holds moves by its own beta (no beta-1 assumption)."""
     mm = held(id="m1", underlying="M&M", strike=3000.0, quantity=400, ltp=95.0)
     bank = held(id="b1", underlying="BANKNIFTY", strike=55700.0, quantity=30, ltp=900.0)
     spots = {"M&M": {"price": 3050.0, "source": "M&M last traded price (market-data quote)"},
              "BANKNIFTY": {"price": 55500.0, "source": "BANKNIFTY last-session close 2026-11-04 (market-data)"}}
     block = at_open.attach([mm, bank], APPROX, OFF, {}, spots)
-    assert block["legs_valued"] == 2 and block["legs_assumed_beta"] == 2
-    assert mm["at_open"]["assumption"] == bank["at_open"]["assumption"] == at_open.BETA_ASSUMPTION
+    assert block["legs_valued"] == 2 and block["legs_assumed_beta"] == 0
+    assert "assumption" not in mm["at_open"] and "assumption" not in bank["at_open"]
 
 
 def test_no_spot_keeps_the_reason_from_market_data():
@@ -178,9 +169,10 @@ def test_no_spot_keeps_the_reason_from_market_data():
 
 def test_spot_reader_reads_index_closes_and_stock_prices_from_market_data_once_a_minute():
     transport, calls = market_data(nifty_rows(), {"NSE:M&M": {"last_price": 3050.0}})
-    clock = iter([0.0, 30.0])
-    reader = at_open.SpotReader("http://market-data:8004", transport, clock=lambda: next(clock))
+    clock = [0.0]
+    reader = at_open.SpotReader("http://market-data:8004", transport, clock=lambda: clock[0])
     got = reader.get({"NIFTY", "BANKNIFTY", "M&M"})
+    clock[0] = 30.0
     assert got["NIFTY"]["price"] == 23700.0 and "2026-11-04" in got["NIFTY"]["source"]
     assert got["BANKNIFTY"]["price"] == 55500.0 and got["M&M"]["price"] == 3050.0
     assert sorted(path for path, _ in calls) == [at_open.INDICES_PATH, at_open.QUOTES_PATH]
@@ -208,8 +200,8 @@ def nifty_rows():
 
 def test_spot_reader_does_not_keep_a_quote_market_data_is_still_fetching():
     transport, calls = market_data([], {}, pending=["NSE:M&M"])
-    clock = iter([0.0, 1.0])
-    reader = at_open.SpotReader("http://market-data:8004", transport, clock=lambda: next(clock))
+    clock = [0.0]
+    reader = at_open.SpotReader("http://market-data:8004", transport, clock=lambda: clock[0])
     assert "still fetching" in reader.get({"M&M"})["M&M"]["reason"]
     reader.get({"M&M"})
     assert len(calls) == 2
@@ -241,3 +233,44 @@ def test_entry_charges_are_estimated_when_fills_were_never_stored():
                                    "tradingsymbol": "NIFTY26NOV23450CE", "current_stop": 594.3, "avg_entry": 519.6,
                                    "open_quantity": 65, "entry_charges": paid["entry"]}, costs)
     assert at["pnl_at_stop"] is not None and at["reason"] is None
+
+
+# ── T-2774 (live 5 Nov: positions read p95 301-379 ms against 300 ms, p50 ~30 ms) ──────────────────────────────────────
+def test_t2774_an_expired_estimate_is_served_at_once_while_one_background_read_replaces_it():
+    """Old: the read after CACHE_SECONDS called market-data while the positions build waited (once a minute)."""
+    calls, started = [], []
+
+    def handler(request):
+        calls.append(request.url.path)
+        return httpx.Response(200, json={**EST, "implied_gap_pct": 1.0 + len(calls)})
+    clock = [0.0]
+    reader = at_open.EstimateReader("http://market-data:8004", httpx.MockTransport(handler), clock=lambda: clock[0],
+                                    spawn=started.append)
+    first = reader.get()
+    assert len(calls) == 1 and first["read_at"]
+    clock[0] = 61.0
+    assert reader.get() is first and reader.get() is first   # no wait on market-data: the kept answer, labelled
+    assert len(calls) == 1 and len(started) == 1             # ONE background read, not one per reader
+    started[0]()
+    assert len(calls) == 2 and reader.get()["implied_gap_pct"] == 3.0
+    block = at_open.attach([], reader.get(), NOW)
+    assert block["read_at"] == reader.get()["read_at"]
+
+
+def test_t2774_held_spots_are_served_at_once_and_only_a_new_name_waits():
+    transport, calls = market_data(nifty_rows(), {"NSE:M&M": {"last_price": 3050.0}})
+    started, clock = [], [0.0]
+    reader = at_open.SpotReader("http://market-data:8004", transport, clock=lambda: clock[0], spawn=started.append)
+    reader.get({"NIFTY"})
+    assert len(calls) == 1
+    clock[0] = 90.0
+    got = reader.get({"NIFTY", "M&M"})
+    assert got["NIFTY"]["price"] == 23700.0 and got["M&M"]["price"] == 3050.0
+    assert [path for path, _ in calls] == [at_open.INDICES_PATH, at_open.QUOTES_PATH]   # only M&M was read now
+    assert len(started) == 1
+    reader.get({"NIFTY"})
+    assert len(started) == 1                                 # the refresh already running is not started twice
+    started[0]()
+    assert [path for path, _ in calls][-1] == at_open.INDICES_PATH
+    reader.get({"NIFTY"})
+    assert len(started) == 1                                 # fresh again: nothing to refresh

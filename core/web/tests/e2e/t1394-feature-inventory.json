@@ -413,7 +413,13 @@
     },
     {
      "id": "DESK-38d",
-     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"watch\"] [data-testid=\"desk-row\"] [data-testid=\"watch-only\"]:has-text(\"Backtest held it\")"
+     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"watch\"] [data-testid=\"desk-row\"] [data-testid=\"watch-only\"]:has-text(\"Backtest held it\")",
+     "absent": true,
+     "retired": "owner 5 Nov 2026 (commit 15f643705, simplify the Desk: verified ideas only): a held card is no longer a Watch only row; it is one read-only line under Being tested on paper with its reason (DESK-38f)"
+    },
+    {
+     "id": "DESK-38f",
+     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"watch\"]:has-text(\"Being tested on paper\")"
     },
     {
      "id": "DESK-40",
@@ -431,15 +437,15 @@
     },
     {
      "id": "DESK-09",
-     "provenBy": "t2516-desk-states.spec.ts"
+     "provenBy": "../t2516-desk-states.test.jsx"
     },
     {
      "id": "DESK-10",
-     "provenBy": "t2516-desk-states.spec.ts"
+     "provenBy": "../t2516-desk-states.test.jsx"
     },
     {
      "id": "DESK-13",
-     "provenBy": "t2516-desk-states.spec.ts"
+     "provenBy": "../t2516-desk-states.test.jsx"
     },
     {
      "id": "DESK-17",
@@ -447,15 +453,15 @@
     },
     {
      "id": "DESK-21",
-     "provenBy": "t2516-desk-states.spec.ts"
+     "provenBy": "../t2516-desk-states.test.jsx"
     },
     {
      "id": "DESK-28",
-     "provenBy": "t2516-desk-states.spec.ts"
+     "provenBy": "../t2516-desk-states.test.jsx"
     },
     {
      "id": "DESK-31",
-     "provenBy": "t2516-desk-states.spec.ts"
+     "provenBy": "../t2516-desk-states.test.jsx"
     },
     {
      "id": "DESK-41",
@@ -712,7 +718,7 @@
   {
    "page": "Insight",
    "path": "/market-insight",
-   "mock": "board",
+   "mock": "options",
    "items": [
     {
      "id": "INS-02",
@@ -896,7 +902,7 @@
     },
     {
      "id": "NEWS-05",
-     "sel": "label=NSE-linked only"
+     "sel": "label=Only stories linked to Indian stocks"
     },
     {
      "id": "NEWS-06",

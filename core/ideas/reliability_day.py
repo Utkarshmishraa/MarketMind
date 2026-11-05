@@ -101,18 +101,20 @@ def day_bounds(day: date) -> tuple[datetime, datetime]:
 def freshness(conn: sqlite3.Connection, day: str, limit_s: float) -> dict[str, Any]:
     """Decision moments of ``day`` (live entry cards when first shown + quote-based alert firings) by IST hour: how many,
     how many with a quote older than ``limit_s``, how many with no quote time at all."""
-    moments: list[tuple[str, float | None, str]] = []   # (when, age or None, kind)
+    moments: list[tuple[str, float | None, str, str | None]] = []   # (when, age or None, kind, why no quote time)
     parts: list[str] = []
     try:
-        moments += [(at, age, "card") for at, age in conn.execute(
-            "SELECT recorded_at, quote_age_s FROM idea_card_verdicts WHERE mode='LIVE' AND session=?", (day,))]
+        moments += [(at, age, "card", why) for at, age, why in conn.execute(
+            "SELECT recorded_at, quote_age_s, quote_missing_reason FROM idea_card_verdicts WHERE mode='LIVE' AND"
+            " session=?", (day,))]
         parts.append("cards")
     except sqlite3.OperationalError as exc:
         if not _missing_table(exc):
             raise
     try:
-        moments += [(at, age, "alert") for at, age in conn.execute(
-            "SELECT e.at, e.data_age_s FROM alert_events e JOIN alerts a ON a.alert_id = e.alert_id "
+        moments += [(at, age, "alert", f"{str(kind).replace('_', ' ').lower()} alert: its quote carried no time")
+                    for at, age, kind in conn.execute(
+            "SELECT e.at, e.data_age_s, a.kind FROM alert_events e JOIN alerts a ON a.alert_id = e.alert_id "
             "WHERE a.session=? AND a.test=0 AND a.data_source='quote' AND e.action IN (?,?)", (day, *NOTIFY))]
         parts.append("alerts")
     except sqlite3.OperationalError as exc:
@@ -122,7 +124,8 @@ def freshness(conn: sqlite3.Connection, day: str, limit_s: float) -> dict[str, A
         return {"id": "freshness", "status": "not_measured", "level": "info",
                 "what_would_record": "the Desk's card record (idea_card_verdicts) and the alert log; neither exists yet"}
     hours: dict[str, dict[str, int]] = {}
-    for at, age, kind in moments:
+    why_no_time: Counter = Counter()
+    for at, age, kind, why in moments:
         stamp = _ist(at)
         if stamp is None:
             continue
@@ -131,6 +134,8 @@ def freshness(conn: sqlite3.Connection, day: str, limit_s: float) -> dict[str, A
         row["cards" if kind == "card" else "alerts"] += 1
         if not isinstance(age, (int, float)):
             row["no_time"] += 1
+            # T-2696: each moment without a quote time says why (the card's recorded reason), never just a count
+            why_no_time[str(why or "card: a quote was read but carried no quote time")[:120]] += 1
         elif age > limit_s:
             row["old"] += 1
     total = sum(h["moments"] for h in hours.values())
@@ -139,6 +144,7 @@ def freshness(conn: sqlite3.Connection, day: str, limit_s: float) -> dict[str, A
     return {"id": "freshness", "status": "measured", "level": "watch" if old else "info",
             "limit_seconds": limit_s, "limit_source": "ideas.yaml approval_quote.max_quote_age_seconds",
             "moments": total, "old": old, "no_time": no_time,
+            "no_time_reasons": [{"reason": why, "count": n} for why, n in why_no_time.most_common()],
             "old_share": round(old / total, 4) if total else None,
             "by_hour": [{"hour": h, **hours[h]} for h in sorted(hours)],
             "bars": bar_age(conn, day)}
@@ -404,15 +410,17 @@ def _pct(values: list[float], q: float) -> float | None:
 
 def http_rows(conn: sqlite3.Connection, lo: datetime, hi: datetime) -> list[tuple[str, str, float]]:
     """(timestamp, service, ms) of the services' timed GET/HEAD answers in [lo, hi): no stream, no expected-unavailable
-    answer, no /health probe (the same rows page_timing.api_rows_since judges)."""
+    answer, no /health probe, no start-up warm read (T-2985: the same rows page_timing.api_rows_since judges)."""
     from ideas.ops_board import _stamp
+    from shared.observability.client import STARTUP_WARM_CALLER
     sql = ("SELECT timestamp, service, json_extract(payload,'$.data.duration_ms'), "
            "COALESCE(json_extract(payload,'$.data.route'), json_extract(payload,'$.data.path')) "
            "FROM operational_events{idx} WHERE event='http_request' AND timestamp >= ? AND timestamp < ? "
            "AND service != 'CLIENT' AND json_extract(payload,'$.data.method') IN ('GET','HEAD') "
            "AND COALESCE(json_extract(payload,'$.data.streaming'),0) IN (0,'false') "
-           "AND json_extract(payload,'$.data.unavailable') IS NULL ORDER BY timestamp DESC LIMIT ?")
-    args = (_stamp(lo), _stamp(hi), MAX_HTTP_ROWS)
+           "AND json_extract(payload,'$.data.unavailable') IS NULL "
+           "AND COALESCE(json_extract(payload,'$.data.caller'),'') != ? ORDER BY timestamp DESC LIMIT ?")
+    args = (_stamp(lo), _stamp(hi), STARTUP_WARM_CALLER, MAX_HTTP_ROWS)
     try:
         raw = conn.execute(sql.format(idx=" INDEXED BY operational_event_time"), args).fetchall()
     except sqlite3.OperationalError as exc:

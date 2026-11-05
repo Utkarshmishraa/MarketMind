@@ -269,6 +269,21 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         return {"status": result.status, "detail": result.detail, "row": result.row, "basis": result.basis,
                 "scored": result.scored}
 
+    nifty_token = int((data.symbols.get("NIFTY") or {}).get("zerodha_token") or 0)
+
+    @app.post("/api/market/gift-nifty/score")
+    async def gift_nifty_score(session: str = Query(pattern=r"^\d{4}-\d{2}-\d{2}$")):
+        """T-2908: the daily score of one session from Kite history (the jobs after-close chain): one read-only GIFT
+        NIFTY minute request and one NIFTY day request; every fixed read scored (gap-downs included), the reason kept
+        for a read that cannot be. Kite not logged in today = SKIPPED with no Kite call. Never an order."""
+        from datetime import date as _date
+        if not nifty_token:
+            raise KiteError("config/instruments.yaml holds no NIFTY token", "INVALID")
+        result = await gift_nifty.score_session(data.kite, gift_store, gift_nifty.load_config(), nifty_token,
+                                                _date.fromisoformat(session), datetime.now(IST),
+                                                logged_in=kite_logged_in_today())
+        return result
+
     @app.get("/api/market/instrument-master")
     async def instrument_master_status():
         """DF-1: versions held and days loaded per exchange (point-in-time contract identity)."""
@@ -294,7 +309,9 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     async def market_instruments(exchange: str):
         """Shared daily Kite instrument dump for downstream market-data consumers (T-287)."""
         exchange = exchange.upper()
-        if exchange not in {"NSE", "NFO", "BSE", "BFO"}:
+        # 5 Nov evening: NSEIX (GIFT NIFTY's exchange, config/gift_nifty.yaml instrument.exchange) too: the GIFT gap
+        # study (backtest.tools.gift_gap_study fetch) resolves the contract through this route and got 409
+        if exchange not in {"NSE", "NFO", "BSE", "BFO", "NSEIX"}:
             raise KiteError("Unsupported instrument exchange", "UNSUPPORTED")
         return {"exchange": exchange, "instruments": await data.kite.instruments(exchange),
                 "provider": "KITE", "mode": "MONITOR_ONLY"}
@@ -390,13 +407,17 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                     "last_session": fallback, "live_error": str(exc)[:200],
                     "basis": "last recorded session's option chain (market closed, no live Kite read)"}
         day = (result.get("timestamp") or datetime.now(IST).isoformat())[:10]
-        # one expiry: the chain this payload shows (the recorder keeps the two nearest; mixing them zigzagged)
-        result["timeline"] = await asyncio.to_thread(store.timeline, symbol, day, result.get("expiry"))
-        # T-2424: the minutes the recorder did not capture, labelled (the chart shows the note, never a filled bar)
-        result["timeline_gaps"] = await asyncio.to_thread(store.gaps, day)
+        # T-2842 (perf probe 5 Nov: /api/oi/analytics over its 500 ms budget): the three snapshot-store reads below were
+        # awaited one after another, each its own trip through the shared worker-thread pool (busy with the signal
+        # models in session); they are independent reads of the WAL database, so they now run together.
+        # One expiry: the chain this payload shows (the recorder keeps the two nearest; mixing them zigzagged).
+        # T-2424: the gaps are the minutes the recorder did not capture, labelled (the chart shows the note).
+        result["timeline"], result["timeline_gaps"], previous = await asyncio.gather(
+            asyncio.to_thread(store.timeline, symbol, day, result.get("expiry")),
+            asyncio.to_thread(store.gaps, day),
+            asyncio.to_thread(store.previous_chain_oi, symbol, datetime.now(IST).date().isoformat(),
+                              result.get("expiry")))
         result["timeline_status"] = gap_note(result["timeline_gaps"])
-        previous = await asyncio.to_thread(store.previous_chain_oi, symbol, datetime.now(IST).date().isoformat(),
-                                            result.get("expiry"))
         if previous:
             result["last_session"] = previous
         return result
@@ -410,6 +431,16 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 "missed_minutes": [m for m in recorder.missed if m.startswith(day)],
                 "gaps": await asyncio.to_thread(store.gaps, day),
                 "session": market_session()["session_state"]}
+
+    @app.get("/api/snapshots/atm-iv-history")
+    async def atm_iv_history(symbol: str = Query(..., pattern=r"^[A-Za-z0-9][A-Za-z0-9&_-]{0,29}$"),
+                             before: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):
+        """T-2982: the recorded ATM IV of each session before ``before`` (the ideas option guide's IV percentile).
+        Read-only, from this service's own snapshot store; no Kite read."""
+        rows = await asyncio.to_thread(store.atm_iv_history, symbol, before)
+        return {"symbol": symbol.upper(), "before": before,
+                "basis": "last recorded snapshot of each session, ATM strike, CE and PE IV averaged, nearest expiry",
+                "days": [{"day": d, "atm_iv": v} for d, v in rows]}
 
     @app.get("/api/option-chart/active-strikes/{symbol}")
     async def active_strikes(symbol: str):
@@ -460,19 +491,32 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         the analytics read also summed the day's OI timeline and the previous session from the snapshot store, figures
         the market context never uses. Here the chain is served once and the analytics come from it; no timeline or
         previous-session read. A chain that cannot be served answers like the chain route (KiteError -> its HTTP
-        status); a confluence or index row that cannot be had is null with its reason (as the separate reads were)."""
-        chain, analytics = await sources.chain_and_analytics(symbol)
-        conf = conf_error = None
+        status); a confluence or index row that cannot be had is null with its reason (as the separate reads were).
+        T-2915 (perf probe 5 Nov: option-context over its 500 ms read budget): the three parts were read one after
+        another, so the answer took the SUM of the chain, the confluence model and the index list; they are independent
+        reads, so they now run together and the answer takes the slowest one."""
+        async def confluence():
+            try:
+                return signals_api.confluence_payload(await app.state.signal_model(symbol, 2),
+                                                      app.state.signal_cfg, 2), None
+            except Exception as exc:  # noqa: BLE001 - reported as confluence_error (the separate read was a missing block)
+                return None, f"{type(exc).__name__}: {exc}"[:200]
+
+        async def index_row():
+            try:
+                return next((r for r in (await sources.indices()).get("indices", [])
+                             if isinstance(r, dict) and r.get("symbol") == symbol.strip().upper()), None), None
+            except KiteError as exc:
+                return None, f"{type(exc).__name__}: {exc}"[:200]
+
+        conf_task, index_task = asyncio.ensure_future(confluence()), asyncio.ensure_future(index_row())
         try:
-            conf = signals_api.confluence_payload(await app.state.signal_model(symbol, 2), app.state.signal_cfg, 2)
-        except Exception as exc:  # noqa: BLE001 - reported as confluence_error (the separate read was a missing block)
-            conf_error = f"{type(exc).__name__}: {exc}"[:200]
-        index = index_error = None
-        try:
-            index = next((r for r in (await sources.indices()).get("indices", [])
-                          if isinstance(r, dict) and r.get("symbol") == symbol.strip().upper()), None)
-        except KiteError as exc:
-            index_error = f"{type(exc).__name__}: {exc}"[:200]
+            chain, analytics = await sources.chain_and_analytics(symbol)
+        except BaseException:
+            for task in (conf_task, index_task):
+                task.cancel()
+            raise
+        (conf, conf_error), (index, index_error) = await asyncio.gather(conf_task, index_task)
         return {"symbol": symbol.strip().upper(), "provider": KITE,
                 "chain": {k: v for k, v in chain.items() if not k.startswith("_")}, "analytics": analytics,
                 "confluence": conf, "confluence_error": conf_error, "index": index, "index_error": index_error}

@@ -1,7 +1,7 @@
 // T-2100 (owner 28 Oct 2026): "even if I buy monthly expiry the system tells me to exit the trade at 3:15 — make the Desk
 // aware of it and show how much I lose per day by holding the monthly expiry". A carried NRML option (the Tracker's
 // time_facts.plan_exit_applies false, with its carry block) shows no plan-exit chip or "plan exit 15:15" line; the
-// Trades card says (T-2507 B2: the Desk's trades lane is gone) instead "Monthly expiry 24 Nov · 20 sessions left", "Holding cost ≈ ₹1,234
+// Trades card says (T-2507 B2: the Desk's trades lane is gone) instead "Monthly expiry 24 Nov · 20 sessions left after today", "Holding cost ≈ ₹1,234
 // per lot per day (time decay, approximate)" and the gap note. Fails on the old code: timeState showed "plan exit
 // UNAVAILABLE" / the 15:15 chip and Trades had no carry line. Mocked Tracker data (SIMULATED), fixed clock.
 import {createRequire} from 'node:module';
@@ -35,11 +35,11 @@ const position = (tf, product) => ({id: 'P1', status: 'OPEN', kind: 'OPTION', si
 describe('T-2100 a carried monthly option has no 15:15 exit and shows its holding cost', () => {
   it('carryWords puts the Tracker numbers into plain words; an intraday plan has none', () => {
     const w = carryWords(CARRIED);
-    expect(w.expiry).toBe('Monthly expiry 24 Nov · 20 sessions left');
+    expect(w.expiry).toBe('Monthly expiry 24 Nov · 20 sessions left after today');
     expect(w.cost).toBe('Holding cost ≈ ₹1,234 per lot per day (time decay, approximate)');
     expect(w.gap).toBe('Overnight gap risk: the stop does not protect against a gap');
     expect(carryWords(INTRADAY)).toBeNull();
-    expect(carryWords({...CARRIED, carry: {...CARRIED.carry, expiry_kind: 'WEEKLY', sessions_left: 1}}).expiry).toBe('Weekly expiry 24 Nov · 1 session left');
+    expect(carryWords({...CARRIED, carry: {...CARRIED.carry, expiry_kind: 'WEEKLY', sessions_left: 1}}).expiry).toBe('Weekly expiry 24 Nov · 1 session left after today');
   });
 
   it('T-2500: the carried wording names the Tracker plan exit time, never a literal 15:15', () => {
@@ -65,7 +65,7 @@ describe('T-2100 a carried monthly option has no 15:15 exit and shows its holdin
     const ctx = {config, now: NOW, phone: false, day: {}, learn: false, strip: {}};
     const html = text(renderToStaticMarkup(<>{tradeCards({id: 'P1', kind: 'open', p: position(CARRIED, 'NRML')}, ctx).map(c =>
       <article key={c.id}>{c.body}{c.full || null}</article>)}</>));
-    expect(html).toContain('Monthly expiry 24 Nov · 20 sessions left');
+    expect(html).toContain('Monthly expiry 24 Nov · 20 sessions left after today');
     expect(html).toContain('Holding cost ≈ ₹1,234 per lot per day (time decay, approximate)');
     expect(html).toContain('Overnight gap risk: the stop does not protect against a gap');
     const mis = text(renderToStaticMarkup(<>{tradeCards({id: 'P2', kind: 'open', p: position(INTRADAY, 'MIS')}, ctx).map(c =>

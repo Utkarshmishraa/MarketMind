@@ -50,7 +50,7 @@ describe('T-2642 the one provenance vocabulary', () => {
 
 const STAGES = {
   'STAGED_BREAKOUT|BUY|OPTION': {type: ['STAGED_BREAKOUT', 'BUY', 'OPTION'], state: 'PAPER TESTING', text: 'Paper testing: 23 of 30 ideas, -Rs 180 avg'},
-  'SWING|SELL|EQUITY': {type: ['SWING', 'SELL', 'EQUITY'], state: 'READY FOR USER REVIEW', text: 'Ready for your review: proven on paper (41 ideas, Rs 120 avg), backtest certified, awaiting the owner\'s approval'},
+  'SWING|SELL|EQUITY': {type: ['SWING', 'SELL', 'EQUITY'], state: 'READY FOR USER REVIEW', text: 'Ready for your review: 41 paper ideas, +0.12 R, +Rs 120 avg, backtest certified, awaiting the owner\'s approval'},
 };
 
 describe('T-2642 idea-type lifecycle (server states shown as they are)', () => {

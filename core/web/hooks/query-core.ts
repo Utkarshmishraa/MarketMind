@@ -44,6 +44,7 @@ export const QUERY_KEYS = {
   // T-1254: Portfolio (hooks/usePortfolio.ts, useHoldings.ts); its trades read reuses personalTrades (same endpoint, one key)
   portfolioKiteConnection: ['portfolio-kite-connection'] as const,
   portfolioKiteHoldings: ['portfolio-kite-holdings'] as const,
+  portfolioAtOpen: ['portfolio-at-open'] as const,   // T-2959: the holdings at the GIFT NIFTY implied open (trades)
   portfolioLivePrices: (symbols: readonly string[]) => ['portfolio-live-prices', symbols] as const,
 } as const;
 
@@ -93,8 +94,9 @@ export const DATASETS = {
   // Charts Desk list and the Dashboard (each takes its own view of the same answer). Its path is the tab's view now
   // (alerts-global/monitor-paths.js monitorPath: view=desk while the Desk or the Charts list is drawn, else view=alerts).
   monitor: {base: 'orchestrator', get path() { return monitorPath(); }, intervalMs: 15_000, offMarketMs: PUSH_SAFETY_MS},
-  // T-1510: the Desk's ideas and decided-entries lists (the same URLs desk-v2.js polls)
-  deskIdeas: {base: 'orchestrator', path: '/api/ideas/list?mode=live&limit=400&notified_only=true&session=latest&carry=true', intervalMs: 60_000},
+  // T-1510: the Desk's ideas and decided-entries lists (the same URLs desk-v2.js polls). T-2877 (owner 5 Nov: every idea
+  // is listed): every idea of the session, not only the notified ones (an idea kept silent is Being tested on paper)
+  deskIdeas: {base: 'orchestrator', path: '/api/ideas/list?mode=live&limit=400&session=latest&carry=true', intervalMs: 60_000},
   deskInbox: {base: 'orchestrator', path: '/api/ideas/inbox?mode=live&limit=200&view=history', intervalMs: 60_000},
   // T-1919: Charts reuses the server's read-only ticker universe; no stock catalogue endpoint of its own. T-1941: the
   // server route is /tickers/universe (no /api prefix, like /session/today); /api/... 404s through /api/broker.

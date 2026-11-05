@@ -6,6 +6,7 @@ Fake credentials only; no network (every Kite call is a counted stub or an httpx
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -250,7 +251,7 @@ def test_day_close_read_once_per_quiet_spell_and_labelled(monkeypatch, creds):
         rows = [_quote_row("NSE:ABC", "2026-10-23T15:59:58+05:30"),     # this session's close
                 _quote_row("BSE:OLD", "2026-10-20T11:00:00+05:30")]     # no trade this session
         return httpx.Response(200, json={"quotes": rows}, request=httpx.Request("GET", url))
-    monkeypatch.setattr(lp.httpx, "get", fake_get)
+    monkeypatch.setattr(lp, "_client", lambda: SimpleNamespace(get=fake_get))
     for _ in range(240):                                   # four evening hours of 60 s pushes
         out = lp.get_live_prices()
         clock.advance(60)
@@ -270,7 +271,7 @@ def test_day_close_read_not_made_before_the_day_bars_are_final_or_when_logged_ou
     monkeypatch.setattr(lp, "_candle_close", lambda sym: (95.0, "2026-10-22"))
     monkeypatch.setattr(lp, "_load_snapshot", lambda: [{"symbol": "ABC", "exchange": "NSE", "ltp": 90.0}])
     monkeypatch.setattr(ms, "resolve_data_mode", lambda: {"mode": "historical", "isOpen": False, "kiteConfigured": True})
-    monkeypatch.setattr(lp.httpx, "get", lambda *a, **k: pytest.fail("no quote read"))
+    monkeypatch.setattr(lp, "_client", lambda: SimpleNamespace(get=lambda *a, **k: pytest.fail("no quote read")))
     monkeypatch.setattr(auth, "verify_token", lambda: True)
     monkeypatch.setattr(lp, "_now", lambda: at(2026, 10, 23, 15, 50))   # CM post-close: day bars not final
     assert lp.get_live_prices()["prices"][0]["priceBasis"] == "CANDLE_CLOSE"
@@ -322,3 +323,18 @@ def test_failure_memory_backoff_doubles_to_the_cap():
     assert mem.retry_in("k") == 0
     mem.rejected("k")
     assert mem.retry_in("k") == float("inf") and mem.retry_in("other") == 0
+
+
+def test_t2821_a_failed_isin_map_update_logs_one_warning_and_the_sync_stands(monkeypatch, tmp_path, creds, caplog):
+    """T-2821 / T-2825: holdings_sync_service swallowed a failed ISIN map update with a bare pass (old code: no log)."""
+    clock = Clock(at(2026, 10, 24, 10))
+    rows = [{"tradingsymbol": "ABC", "quantity": 1, "average_price": 10, "last_price": 11, "close_price": 10.5}]
+    _holdings_env(monkeypatch, tmp_path, clock, lambda: (rows, "kite_api"))
+
+    def broken(_rows):
+        raise OSError("disk full")
+    monkeypatch.setattr("src.services.offline_data_store.update_isin_map_from_holdings", broken)
+    with caplog.at_level("WARNING"):
+        out = hs.sync_holdings()
+    assert out["synced"] == 1 and out["symbols"] == ["ABC"] and out["error"] is None   # the sync result stands
+    assert any("isin_map_update_failed error=OSError" in r.getMessage() for r in caplog.records)

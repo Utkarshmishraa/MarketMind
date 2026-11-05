@@ -283,3 +283,10 @@ def test_after_loss_needs_the_loss_to_have_exited_first_and_within_30_min():
             _t(3, 2, 11, 0, -80, hold=30), _t(4, 2, 11, 10, 20, hold=5)]     # loss still open at entry: no
     after = {r["key"]: r["n"] for r in analytics.breakdowns(analytics.normalise(rows))["after_loss_30m"]}
     assert after == {"no": 4}
+
+
+def test_t2761_the_report_notes_are_plain_words():
+    """T-2761: the notes said "the Trade Tracker's stored personal legs" and "config/costs.yaml" on screen."""
+    notes = " ".join(analytics.report([], date(2026, 9, 1), date(2026, 9, 30), "month")["limitations"])
+    assert "Tracker" not in notes and ".yaml" not in notes and "n_missing_costs" not in notes
+    assert "your recorded trades" in notes

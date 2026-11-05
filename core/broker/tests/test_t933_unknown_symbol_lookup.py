@@ -75,7 +75,7 @@ def isolated_providers(monkeypatch, tmp_path):
     monkeypatch.setattr(insight_data_client, "historical", _historical)
     monkeypatch.setattr(urllib.request, "urlopen", _urlopen)
     monkeypatch.setattr(yfinance, "Ticker", lambda symbol, *a, **k: _EmptyTicker(calls, symbol))
-    monkeypatch.setattr(market_data_service, "_CACHE", {})
+    monkeypatch.setattr(market_data_service, "_CACHE", _empty_cache())
     return calls
 
 
@@ -101,7 +101,7 @@ def test_repeat_unknown_lookup_after_memory_cache_expiry_makes_no_provider_call(
     calls = isolated_providers
     tis.scan_single_ticker("NOSUCHSYM")
     calls.clear()
-    monkeypatch.setattr(market_data_service, "_CACHE", {})  # the 5-minute in-memory cache has expired
+    monkeypatch.setattr(market_data_service, "_CACHE", _empty_cache())  # the 5-minute in-memory cache has expired
 
     result = tis.scan_single_ticker("NOSUCHSYM")
 
@@ -127,3 +127,9 @@ def test_short_history_still_falls_back_to_yfinance(isolated_providers, monkeypa
     market_data_service.analyze_ticker("SHORTHIST", exchange="NSE")
 
     assert calls["yfinance:SHORTHIST.NS"] == 1
+
+
+def _empty_cache():
+    """T-2996: the analysis cache is a bounded cache (keys + age), not a dict."""
+    from src.core.bounded_cache import BoundedCache
+    return BoundedCache(market_data_service._CACHE_MAX_KEYS, market_data_service._CACHE_MAX_AGE_S)

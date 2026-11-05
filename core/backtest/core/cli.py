@@ -34,6 +34,7 @@ import sys
 import time as clock
 from pathlib import Path
 
+from shared.contracts.money import rupees   # T-2976: the one money formatter
 from backtest.core import data_root, load_config
 
 
@@ -76,9 +77,9 @@ def _fmt(s: dict | None) -> str:
     if not s or not s.get("n"):
         return "n=0" + still_open
     t = s.get("avg_time_to_t1_minutes")
-    return (f"n={s['n']:<5}{still_open} T1 {s['t1_rate'] * 100:5.1f}%  exp Rs {s['expectancy_rupees']:>9,.0f}  "
-            f"total Rs {s['total_rupees']:>11,.0f}  worst Rs {s['worst_trade_rupees']:>9,.0f}  "
-            f"worst day Rs {s['worst_day_rupees']:>9,.0f}  maxDD Rs {s['max_drawdown_rupees']:>10,.0f}  "
+    return (f"n={s['n']:<5}{still_open} T1 {s['t1_rate'] * 100:5.1f}%  exp {rupees(s['expectancy_rupees']):>10}  "
+            f"total {rupees(s['total_rupees']):>12}  worst {rupees(s['worst_trade_rupees']):>10}  "
+            f"worst day {rupees(s['worst_day_rupees']):>10}  maxDD {rupees(s['max_drawdown_rupees']):>11}  "
             f"T1 in {t if t is not None else '-'} min  {s['from']}..{s['to']} ({s['sessions']} sessions)")
 
 
@@ -366,7 +367,8 @@ def main(argv: list[str] | None = None) -> int:
         meta = {"costs_version": load_costs()["config_version"], "ideas_version": params["config_version"],
                 "horizon_sessions": (validation.get("labelling") or {}).get("horizon_sessions"),
                 # T-2735: each family's label horizon (option cards: same day by the plan exit) and the slippage basis
-                "label_horizons": {f: engine.label_horizon(f, validation.get("labelling") or {})
+                # T-2874: a stock family's is its Flash idea's own holding period, never the option horizon
+                "label_horizons": {f: engine.family_horizon(f, "BUY", validation.get("labelling") or {}, params)["label"]
                                    for f in (config.get("engine") or {}).get("families") or []},
                 "slippage_source": backtest_costs(load_costs())["slippage_source"],
                 # T-1581: the stock layer labels each idea over its own holding period (option layers: the line above)

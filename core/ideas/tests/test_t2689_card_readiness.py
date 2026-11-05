@@ -108,7 +108,8 @@ def test_an_against_the_market_activation_is_stored_as_information_and_is_watch_
 
 def test_book_direction_count():
     rows = [("OPTION", "BUY", {"option_type": "CE"})] * 99 + [("OPTION", "BUY", {"option_type": "PE"})] * 5
-    assert market_now.book_count(rows)["text"] == "today: 99 bullish / 5 bearish"
+    assert market_now.book_count(rows)["text"] == ("today: 99 bullish / 5 bearish · options with the NIFTY day: 0 of "
+                                                   "104")   # T-2952: none of these rows was checked with the day
 
 
 def test_the_store_counts_todays_triggered_ideas(store, monkeypatch):  # noqa: F811
@@ -119,7 +120,9 @@ def test_the_store_counts_todays_triggered_ideas(store, monkeypatch):  # noqa: F
     pe.emit("ACTIVATED", pe.events[0].at, 10.0, stop=8.0, targets=[11.0])
     waiting = _option(3, side="CE")   # posted, never triggered: not in the book
     _save(store, ce, pe, waiting)
-    assert market_now.book_count(store.triggered_today(ce.opened_session))["text"] == "today: 1 bullish / 1 bearish"
+    book = market_now.book_count(store.triggered_today(ce.opened_session))
+    assert book["bullish"] == 1 and book["bearish"] == 1 and book["options"] == 2
+    assert book["text"] == f"today: 1 bullish / 1 bearish · options with the NIFTY day: {book['options_with_day']} of 2"
 
 
 # ── T-2690 ────────────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -178,15 +178,19 @@ export function giftView(g) {
   const pct = live ? num(live.change_pct) : g.status === 'OK' ? num(g.gift_change_pct) : NaN;
   const at = q?.at ? istClock(q.at) : '';
   const why = g.status === 'OK' ? '' : (g.reason || '');
-  const since = live?.reference === 'KITE_PREVIOUS_CLOSE' ? 'change since its previous close (Kite)'
-    : 'change since the last NSE close';
-  const when = live ? (live.state === 'LIVE' ? `live ${at} IST` : `last trade ${at} IST`) : `recorded ${at} IST`;
+  // market-data 5 Nov: the change is only ever since GIFT's price at the last NSE close (Kite's previous close is never
+  // the reference; with no read at that close no change and `reference_reason` says why); outside GIFT's own hours the
+  // value is CLOSED with `closed_text` ('GIFT closed until 06:30')
+  const since = 'change since the last NSE close';
+  const when = live ? (live.state === 'LIVE' ? `live ${at} IST`
+    : live.state === 'CLOSED' && live.closed_text ? `${live.closed_text} · last trade ${at} IST` : `last trade ${at} IST`)
+    : `recorded ${at} IST`;
   const row = Number.isFinite(ltp) ? {
     name: 'GIFT NIFTY', short: shortIndexName('GIFTNIFTY', 'GIFT NIFTY'), last: PRICE.format(ltp), lastValue: ltp,
     change: Number.isFinite(pct) ? `${pct > 0 ? '▲' : pct < 0 ? '▼' : '•'} ${pct > 0 ? '+' : pct < 0 ? '−' : ''}${Math.abs(pct).toFixed(2)}%` : '—',
     tone: changeTone(pct, 'price'), age: '', ageState: 'gift', marked: false,
     title: [`GIFT NIFTY ${q.tradingsymbol || ''} (NSE IX)`.trim(), at ? when : '',
-      Number.isFinite(pct) ? since : '', why].filter(Boolean).join(' · '),
+      Number.isFinite(pct) ? since : (live?.reference_reason || ''), why].filter(Boolean).join(' · '),
   } : null;
   const words = openWords(g);
   const implied = words ? {text: words, label: 'RESEARCH', title: [g.line, g.advisory].filter(Boolean).join(' · ')} : null;
@@ -195,14 +199,13 @@ export function giftView(g) {
 
 /**
  * Owner 5 Nov 2026 02:00 (live: the strip and Trades showed the whole estimate sentence): the few words of market-data's
- * implied NIFTY open, "open ~+1.7% · approx" (approximate basis) or "open ~+0.4%"; the full `line` (basis, range, score)
+ * implied NIFTY open, "open ~+0.4%"; the full `line` (basis, range, score)
  * is the tooltip. ONE reader: the market strip and the Trades expected-open total both call it. null = no estimate.
  */
 export function openWords(g) {
   const gap = num(g?.implied_gap_pct);
   if (!g || g.status !== 'OK' || !Number.isFinite(gap)) return null;
-  const approx = /APPROXIMATE/i.test(`${g.basis_source || ''} ${g.label || ''}`);
-  return `open ~${signedNumber(gap, 1, '%')}${approx ? ' · approx' : ''}`;
+  return `open ~${signedNumber(gap, 1, '%')}`;
 }
 
 /**

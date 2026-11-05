@@ -90,6 +90,7 @@
   "/api/ideas/history/latest",
   "/api/ideas/list",
   "/api/ideas/list/config",
+  "/api/ideas/list/index-near-misses",
   "/api/ideas/list/status",
   "/api/ideas/list/stock-profiles",
   "/api/ideas/list/top",

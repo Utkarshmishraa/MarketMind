@@ -31,7 +31,10 @@ export function sessionWords(session) {
   const asOf = session?.as_of ? Date.parse(session.as_of) : NaN;
   if (mode === 'PRE_OPEN') {
     const secs = session?.opens_in_seconds;
-    const fromAnswer = typeof secs === 'number' && Number.isFinite(secs) ? hmOf(asOf + secs * 1000) : '';
+    // T-2855/T-2865: the countdown is whole seconds from a stamp with a fraction (09:03:20.693 + 699 s = 09:14:59.693), so
+    // the open instant is rounded to its minute (09:15, the session owner's open), never cut down to 09:14
+    const fromAnswer = typeof secs === 'number' && Number.isFinite(secs) && Number.isFinite(asOf)
+      ? hmOf(Math.round((asOf + secs * 1000) / 60000) * 60000) : '';
     return {phase: 'before', opensAt: fromAnswer || scheduleOpen(session)};
   }
   if (mode === 'HOLIDAY') return {phase: 'holiday', opensAt: null};
@@ -68,4 +71,13 @@ export function emptyWords({state = 'none', title, what, since, reason, session,
 export function emptyLine(o = {}) {
   const w = emptyWords(o);
   return [w.title, typeof w.reason === 'string' ? w.reason : '', w.when].filter(Boolean).join(' · ');
+}
+
+/** T-2856 (live 5 Nov 09:04: Holdings 'Today ₹0 0.00%' before the open, Trades 'Market opens at 09:14'): the ONE
+ *  before-the-open line of a figure about today (Trades and Holdings): "Waiting for <what> · Expected from 09:15", the
+ *  open from the session answer. '' when the session is not before today's open (the figure is shown as it is).
+ * @param {any} session
+ * @param {string} what */
+export function beforeOpenLine(session, what) {
+  return sessionWords(session).phase === 'before' ? emptyLine({state: 'waiting', what, session}) : '';
 }

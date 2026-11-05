@@ -103,10 +103,17 @@ def opened_event_view(payload: dict, view: dict) -> dict:
 def recorded_hits(events: list | None) -> dict:
     """The rule-level hits recorded on a leg, from its events (view rows {type, at, level, traded}): the highest target
     number reached with each hit, and the stop hit (the first one). The verdict and the Targets & stop table read this,
-    so a level that was reached and left is never shown as still to come."""
-    targets, stop = {}, None
+    so a level that was reached and left is never shown as still to come.
+    Owner 5 Nov 2026 13:45: a PLAN_RESTARTED (held past the rule stop, trades.plan_restart) ends the hit stop before it:
+    ``stop`` is the first stop hit after the latest restart, ``restart`` the latest restart {at, summary,
+    stop_before_restart} (None without one)."""
+    targets, stop, restart = {}, None, None
     for e in events or []:
         kind = str((e or {}).get("type") or "")
+        if kind == "PLAN_RESTARTED":
+            restart = {"at": e.get("at"), "summary": e.get("summary"), "stop_before_restart": stop}
+            stop = None
+            continue
         if kind.startswith("TARGET_") and kind.endswith("_HIT"):
             try:
                 n = int(kind.split("_")[1])
@@ -115,7 +122,8 @@ def recorded_hits(events: list | None) -> dict:
             targets.setdefault(n, {"n": n, "at": e.get("at"), "level": e.get("level"), "traded": e.get("traded")})
         elif kind in STOP_HIT_KINDS and stop is None:
             stop = {"type": kind, "at": e.get("at"), "level": e.get("level"), "traded": e.get("traded")}
-    return {"targets_hit": max(targets, default=0), "targets": [targets[n] for n in sorted(targets)], "stop": stop}
+    return {"targets_hit": max(targets, default=0), "targets": [targets[n] for n in sorted(targets)], "stop": stop,
+            "restart": restart}
 
 
 def lots_of(quantity, lot_size, fallback=None):
@@ -178,6 +186,18 @@ def _hit_time(at) -> str:
 
 
 def verdict_for(p: dict) -> dict | None:
+    """THE verdict (``_verdict``); a leg whose rule plan restarted after its stop was hit (owner 5 Nov 2026 13:45,
+    trades.plan_restart) says so first: "Held past the rule stop (restarted 13:50) · ..."."""
+    out = _verdict(p)
+    restart = recorded_hits(p.get("events"))["restart"]
+    if out is None or restart is None or out.get("reason") in ("STOP", "STOP_HIT_RECORDED"):
+        return out
+    at = _parse(restart["at"]) if restart.get("at") else None
+    when = f" (restarted {at.astimezone(IST):%H:%M})" if at else " (restarted)"
+    return {**out, "restarted_at": restart.get("at"), "headline": f"Held past the rule stop{when} · {out['headline']}"}
+
+
+def _verdict(p: dict) -> dict | None:
     """THE verdict (R-083, T-253): HOLD / BOOK / EXIT from the stop, its trail and the targets ONLY, one
     implementation, server side; the clients render it and compute nothing. No TIGHTEN, no limit stop.
 
@@ -187,8 +207,11 @@ def verdict_for(p: dict) -> dict | None:
     would move the stop to (after T1 the lifecycle rule moves it to cost, the first entry; or a tighter MIA trail) is
     ``advised_stop``, said as advice in the headline, never as the stop.
 
-    Levels stay anchored to the leg's first entry: adding size changes the average and the quantity but never moves
-    the stop or the targets (trade-analysis conclusion 8). T1 on a single lot cannot be part-booked, so it is
+    Adding size changes the average and the quantity but never moves the stop or the targets. The levels follow the
+    latest MarketMind signal on the contract (owner decision 5 Nov 2026 06:35, T-2792, replacing trade-analysis
+    conclusion 8 "anchored to the first entry"): its targets replace the leg's, its stop only when tighter (never
+    loosened), your own plan / GTT stop wins (trades.signal_levels). Trade R stays measured from the stop recorded at
+    entry. T1 on a single lot cannot be part-booked, so it is
     "T1 reached"; BOOK is offered only with two or more lots. None without LTP, entry or stop: never invented. Sizing
     is separate (sizing_for)."""
     lv = p.get("levels") or {}
@@ -233,7 +256,10 @@ def verdict_for(p: dict) -> dict | None:
             advised = trail
         advice = "" if advised is None else (
             f" · advice: move it to {'cost ' if advised == entry else 'the rule trail '}{_fmt_price(advised)}")
-        nxt = f" · next T{reached + 1} {_fmt_price(targets[reached])}"
+        # owner 5 Nov 2026: a target from levels.extended.from_n on is the rule's extension after the last target
+        start = (lv.get("extended") or {}).get("from_n") if isinstance(lv.get("extended"), dict) else None
+        extended = " (extended)" if isinstance(start, int) and reached + 1 >= start else ""
+        nxt = f" · next T{reached + 1} {_fmt_price(targets[reached])}{extended}"
         if lots is None or lots < 2:
             return {"action": "HOLD", "tone": "good", "stop": active, "advised_stop": advised,
                     "reason": "TARGET_REACHED_SINGLE_LOT",
@@ -299,7 +325,11 @@ def advisory_limits(config_dir: Path | None = None) -> dict:
             "after_exit_minutes": _positive(guard.get("after_exit_card_minutes")),
             "reentry_lookback_days": _positive(guard.get("reentry_lookback_days")),
             # T-993 part 3: the trade-type checklist's lookback on Performance (display value, UNCALIBRATED)
-            "losing_types_lookback_days": _positive(guard.get("losing_types_lookback_days"))}
+            "losing_types_lookback_days": _positive(guard.get("losing_types_lookback_days")),
+            # T-2691: the Trades advisory lines (give-back share of today's best; re-entry after a losing exit within
+            # the owner's one cool-down preference). Words only, never a gate (D-006)
+            "giveback_advisory_pct": _positive(guard.get("giveback_advisory_pct")),
+            "cooldown_after_loss_minutes": _positive(guard.get("cooldown_after_loss_minutes"))}
 
 
 def _positive(value) -> float | None:
@@ -520,7 +550,28 @@ def _ist(value) -> datetime | None:
     return parsed.astimezone(IST) if parsed else None
 
 
-def closed_rule_review(pos: dict, *, event_types, idea_linked: bool, limits: dict, slip: dict | None) -> dict:
+def chase_check(pos: dict, label: str, chase: float | None, idea_linked: bool, idea_entry: float | None) -> dict:
+    """T-2929 (live 5 Nov, MUTHOOTFIN 2850 CE: fill 72.08 vs the idea's entry 88.50, checked "no alert linked"): the
+    leg's first fill against the linked idea's entry. Paying more than the entry by more than the chase limit (a buy;
+    receiving less, a sale) is BROKEN. No linked idea: N/A; a linked idea without a recorded entry or fill: UNAVAILABLE."""
+    if not idea_linked:
+        return {"id": "chase", "label": label, "status": "N/A", "detail": "personal trade, no alert linked"}
+    fill = _num(pos.get("entry_price") if pos.get("entry_price") is not None else pos.get("avg_price"))
+    if idea_entry is None or fill is None or idea_entry <= 0:
+        return {"id": "chase", "label": label, "status": "UNAVAILABLE",
+                "detail": "the linked idea's entry price is not recorded with the leg" if idea_entry is None
+                else "the leg's fill price is unknown"}
+    sell = str(pos.get("side") or "").upper() == "SELL"
+    pct = ((idea_entry - fill) if sell else (fill - idea_entry)) / idea_entry * 100
+    words = f"fill {_fmt_price(fill)} vs the idea's entry {_fmt_price(idea_entry)} ({pct:+.1f}% against you)"
+    if chase is None:
+        return {"id": "chase", "label": label, "status": "UNAVAILABLE",
+                "detail": f"{words}; the chase limit (risk.yaml) is not readable"}
+    return {"id": "chase", "label": label, "status": "BROKEN" if pct > chase else "KEPT", "detail": words}
+
+
+def closed_rule_review(pos: dict, *, event_types, idea_linked: bool, limits: dict, slip: dict | None,
+                       idea_entry: float | None = None) -> dict:
     """The rule checks of ONE closed leg, from its fills, the stop recorded at entry and the settings only. Each check
     {id, label, status KEPT | BROKEN | N/A | UNAVAILABLE, detail}; `broken` names the broken ids, `verdict` is
     RULES_BROKEN / PARTLY_CHECKED / RULES_KEPT and `learn` names only the broken rules and their cost. Advisory only."""
@@ -572,12 +623,10 @@ def closed_rule_review(pos: dict, *, event_types, idea_linked: bool, limits: dic
         ok = start <= entry_hm < last_entry
         checks.append({"id": "window", "label": f"Entry inside {start}–{last_entry}", "status": "KEPT" if ok else "BROKEN",
                        "detail": f"entry {entry_hm} (risk.yaml last_new_entry_time_ist: the spot freezes at {last_entry})"})
-    # 3 chase limit: needs the alert's entry, which the Orchestrator holds (never stored with the leg)
+    # 3 chase limit: the fill against the linked idea's entry (T-2929: recorded with the leg's idea match)
     chase = limits.get("chase_pct")
     label = f"Fill within the chase limit {chase:g}%" if chase is not None else "Fill within the chase limit"
-    checks.append({"id": "chase", "label": label, "status": "UNAVAILABLE" if idea_linked else "N/A",
-                   "detail": "the linked idea's entry is not stored with the leg (the ideas service's chase check on the "
-                             "open row is the measured one)" if idea_linked else "personal trade, no alert linked"})
+    checks.append(chase_check(pos, label, chase, idea_linked, idea_entry))
     # 4 exit at or before the stop
     if stop is None:
         checks.append({"id": "exitStop", "label": "Exit at or before the stop", "status": "N/A", "detail": "no stop recorded"})

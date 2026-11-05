@@ -14,11 +14,11 @@ per-session R, positive share, worst fold), the session-clustered t, the Deflate
 Prado 2014, strategy_lab.stats) with every trial counted, and the PBO (CSCV) across the registered rule sets.
 
     python -m backtest.tools.preregistered_study --prereg P.json --trades NAME=FILE ... --out OUT [--holdout]
+    python -m backtest.tools.preregistered_study --prereg P.json --register <ticket> --evaluated-at <day> [--digest K]
 """
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 from collections import defaultdict
@@ -30,7 +30,8 @@ REFUSED_SPENT_HOLDOUT = "REFUSED_SPENT_HOLDOUT"
 
 
 def digest(path: Path) -> str:
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16]
+    from backtest.core.holdout_once import digest as normalised   # T-2968: one digest, line endings normalised
+    return normalised(path)
 
 
 def r_of(row: dict, exit_policy: str) -> float | None:
@@ -107,7 +108,8 @@ def score(prereg_path: Path, trades: dict[str, Path], out: Path, holdout: bool =
     prereg = json.loads(Path(prereg_path).read_text(encoding="utf-8"))
     key = digest(prereg_path)
     out.mkdir(parents=True, exist_ok=True)
-    marker = out / f"holdout_spent_{key}.json"
+    from backtest.core.holdout_once import marker as spent_marker   # T-2968: also the committed ledger
+    marker = spent_marker(prereg_path, out)
     if holdout and marker.exists():
         return {"status": REFUSED_SPENT_HOLDOUT, "prereg": key, "spent": json.loads(marker.read_text(encoding="utf-8"))}
     registered = set(prereg["rule_sets"])
@@ -173,13 +175,41 @@ def score(prereg_path: Path, trades: dict[str, Path], out: Path, holdout: bool =
     return report
 
 
+def trial_rows(prereg: dict, key: str, ticket: str, evaluated_at: str) -> list[dict]:
+    """T-2758: the study-register rows (backtest.trial_ledger) of a scored pre-registration: one per registered rule
+    set x family, every rule set a trial (the DSR above counts them all: prior_trials + the rule sets; none of them is
+    the baseline). ``key``: the pre-registration digest the study was scored under (its holdout marker), named as the
+    row's config version since the rule sets differ in their configuration. Pure."""
+    from backtest.trial_ledger import study_rows_for
+    variants = [f"{side}|{name}" for _, side in prereg["families"] for name in prereg["rule_sets"]]
+    families = {f"{side}|{name}": family for family, side in prereg["families"] for name in prereg["rule_sets"]}
+    layer = str(prereg["layer"]).split("|", 1)[0]
+    return [{**row, "family": families[row["variant"]], "prereg": key}
+            for row in study_rows_for(ticket, "backtest.tools.preregistered_study", [layer], evaluated_at, key[:12],
+                                      "STAGED", variants)]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--prereg", required=True)
-    parser.add_argument("--trades", nargs="+", required=True, help="NAME=FILE, one per rule set (and references)")
-    parser.add_argument("--out", required=True)
+    parser.add_argument("--trades", nargs="+", help="NAME=FILE, one per rule set (and references)")
+    parser.add_argument("--out")
     parser.add_argument("--holdout", action="store_true", help="score the holdout (once per pre-registration)")
+    parser.add_argument("--register", metavar="TICKET",
+                        help="T-2758: add the rule sets to backtest/research_trials.jsonl instead of scoring")
+    parser.add_argument("--evaluated-at", help="with --register: the day the study was scored (YYYY-MM-DD)")
+    parser.add_argument("--digest", help="with --register: the digest the study was scored under (default: the file's)")
     args = parser.parse_args(argv)
+    if args.register:
+        from backtest.trial_ledger import register
+        if not args.evaluated_at:
+            parser.error("--register needs --evaluated-at")
+        prereg = json.loads(Path(args.prereg).read_text(encoding="utf-8"))
+        added = register(trial_rows(prereg, args.digest or digest(Path(args.prereg)), args.register, args.evaluated_at))
+        print(f"registered {added} new trial rows")
+        return 0
+    if not args.trades or not args.out:
+        parser.error("scoring needs --trades and --out")
     trades = dict(item.split("=", 1) for item in args.trades)
     result = score(Path(args.prereg), {k: Path(v) for k, v in trades.items()}, Path(args.out), args.holdout)
     print(json.dumps(result, indent=2, default=str)[:20000])

@@ -249,7 +249,7 @@ $line = Format-MmRestartLine -Plan $plan
 Check "restart line names the reasons and the kept services: $line" ($line -like 'T-1707: recreate web (new image), trades (compose config changed), jobs (not running); kept running (same image and config): *ideas*' -and $line -notmatch 'RestartAll' -and $line -notmatch 'Every image is new')
 $allNew = @{ Recreate = @('web', 'broker', 'ideas'); Keep = @(); Why = @{ web = 'new image'; broker = 'new image'; ideas = 'new image' } }
 $line = Format-MmRestartLine -Plan $allNew
-Check "restart line: every image new says why (the core/ code, web stamp): $line" ($line -match 'kept running \(same image and config\): none\.' -and $line -match 'Every image is new: each Python image holds the core/ code')
+Check "restart line: every image new says why (the core/ code, web inputs changed, T-2634): $line" ($line -match 'kept running \(same image and config\): none\.' -and $line -match 'Every image is new: each Python image holds the core/ code' -and $line -notmatch 'commit stamp')
 $runDocker = Get-Content -LiteralPath (Join-Path $dockerDir 'Run-Docker.ps1') -Raw
 Check 'Run-Docker prints the plan through Format-MmRestartLine and -RestartAll only when given' ($runDocker -match 'Write-Host \(Format-MmRestartLine -Plan \$restart\)' -and $runDocker -notmatch '\(-RestartAll recreates every service\)' -and $runDocker -match "T-1707: -RestartAll given: every service is recreated")
 $mm = Get-Content -LiteralPath (Join-Path (Split-Path $dockerDir -Parent | Split-Path -Parent) 'scripts\mm.ps1') -Raw

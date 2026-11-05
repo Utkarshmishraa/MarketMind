@@ -42,10 +42,8 @@ describe('the strip GIFT NIFTY row and implied open', () => {
     expect(v.row).toMatchObject({last: '24,344.00', change: '▲ +1.64%'});
     expect(v.row.title).toContain('live 00:30 IST');
     expect(v.row.title).toContain('change since the last NSE close');
-    // no read at the NSE close: Kite's own change, said so; outside NSE IX hours: its last trade time
-    const k = giftView({status: 'NO_BASIS', reason: 'x', live: {...live, reference: 'KITE_PREVIOUS_CLOSE', state: 'STALE'}});
-    expect(k.row.change).toBe('▲ +1.64%');
-    expect(k.row.title).toContain('change since its previous close (Kite)');
+    // a stale value (no fresh trade inside GIFT's hours): its last trade time
+    const k = giftView({status: 'NO_BASIS', reason: 'x', live: {...live, state: 'STALE'}});
     expect(k.row.title).toContain('last trade 00:30 IST');
     expect(giftView({...OK, live: null}).row.last).toBe('25,200.00');   // no live value: the last recorded read
   });
@@ -111,10 +109,20 @@ describe('Trades expected-open words', () => {
     expect(atOpenText({rupees: null, label: 'RESEARCH'})).toBeNull();
   });
   it('the strip and the Trades total say the implied open in few words (one reader); the full line is the tooltip', () => {
-    const approx = {...OK, label: 'RESEARCH · APPROXIMATE', implied_gap_pct: 1.7, basis_source: 'KITE_PREVIOUS_CLOSE (approximate: not taken at the NSE close)'};
-    expect(openWords(approx)).toBe('open ~+1.7% · approx');
+    const up = {...OK, implied_gap_pct: 1.7};
+    expect(openWords(up)).toBe('open ~+1.7%');
     expect(openWords(OK)).toBe('open ~+0.4%');
     expect(openWords({status: 'NO_BASIS'})).toBeNull();
-    expect(giftView(approx).implied).toMatchObject({text: 'open ~+1.7% · approx', title: expect.stringContaining(approx.line)});
+    expect(giftView(up).implied).toMatchObject({text: 'open ~+1.7%', title: expect.stringContaining(up.line)});
+  });
+  it('market-data 5 Nov: outside GIFT hours the row says when GIFT opens; with no read at the NSE close it says why there is no change', () => {
+    const live = {ltp: 24600, tradingsymbol: 'GIFT NIFTY', quote_time: '2026-11-05T21:14:00+05:30', state: 'CLOSED',
+      closed_text: 'GIFT closed until 06:30', change_pct: null, reference: null,
+      reference_reason: 'no GIFT NIFTY read at the last NSE close: change not known'};
+    const {row} = giftView({...OK, live});
+    expect(row.title).toContain('GIFT closed until 06:30 · last trade 21:14 IST');   // old: 'last trade 21:14 IST' only
+    expect(row.title).toContain('no GIFT NIFTY read at the last NSE close');
+    expect(row.change).toBe('—');
+    expect(row.title).not.toMatch(/previous close \(Kite\)/);
   });
 });

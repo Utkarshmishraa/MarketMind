@@ -39,12 +39,16 @@
   --top-h: 36px;
   --header-gap: 8px;
   --strip-h: 28px;
-  --ticker-gap: 16px;
   --ticker-index-gap: 8px;
   --ticker-phone-min-w: 120px;
   --ticker-last-w: 9ch;
   --ticker-change-w: 8ch;
   --ticker-age-w: 5ch;
+  --chip-phase-w: 25ch;
+  --chip-kite-w: 17ch;
+  --chip-data-w: 22ch;
+  --chip-ready-w: 7ch;
+  --chip-risk-w: 22ch;
   --kpi-h: 60px;
   --gap: clamp(6px, calc(6px + 2 * (100vw - 384px) / 982), 8px);
   --pad: clamp(6px, calc(6px + 2 * (100vw - 384px) / 982), 8px);

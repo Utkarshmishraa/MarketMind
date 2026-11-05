@@ -48,7 +48,7 @@ def _num(value) -> float | None:
 def daily_iv(rows: list[dict], indices=INDICES) -> list[dict]:
     """One derived ATM IV per index: nearest expiry after the trade date, the strike nearest the underlying, CE and PE
     settlement prices -> Black-Scholes IV each; iv_atm = their mean when both solve, else the one that does."""
-    from market_data.options import RISK_FREE_RATE, implied_volatility
+    from market_data.options import RISK_FREE_RATE, chain_iv
 
     out = []
     for index in indices:
@@ -69,8 +69,8 @@ def daily_iv(rows: list[dict], indices=INDICES) -> list[dict]:
         # settlement on the expiry day at 15:30 IST, valued from the trade day's close (15:30): calendar days / 365
         years = max((expiry - trade).days, 1) / 365.0
         legs = {r["OptnTp"]: _num(r.get("SttlmPric")) for r in near if _num(r.get("StrkPric")) == strike}
-        iv_call = implied_volatility(legs.get("CE"), spot, strike, years, True) if legs.get("CE") else None
-        iv_put = implied_volatility(legs.get("PE"), spot, strike, years, False) if legs.get("PE") else None
+        iv_call = chain_iv(legs.get("CE"), spot, strike, years, True) if legs.get("CE") else None
+        iv_put = chain_iv(legs.get("PE"), spot, strike, years, False) if legs.get("PE") else None
         solved = [v for v in (iv_call, iv_put) if v is not None]
         out.append({"date": trade.isoformat(), "index": index, "expiry": expiry.isoformat(), "spot": spot,
                     "atm_strike": strike, "settle_ce": legs.get("CE"), "settle_pe": legs.get("PE"),

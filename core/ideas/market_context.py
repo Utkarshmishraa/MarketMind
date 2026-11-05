@@ -26,9 +26,11 @@ import httpx
 import yaml
 from fastapi import APIRouter, Query
 
+from shared.contracts import market_data_client
+
 CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "market_context.yaml"
 CONFIG_ENV = "MARKET_CONTEXT_CONFIG"
-INSIGHT_ENV, ENGINE_ENV = "INSIGHT_DATA_BASE_URL", "SIGNAL_ENGINE_URL"
+INSIGHT_ENV, ENGINE_ENV = market_data_client.BASE_URL_ENV, "SIGNAL_ENGINE_URL"   # T-2643: the env name from its one owner
 CALLER = "orchestrator-market-context"   # T-1620: the X-MarketMind-Caller tag of this module's reads
 import shared.session
 from ideas import clock as clk
@@ -560,6 +562,11 @@ class MarketContext:
         task = loop.create_task(self._load(symbol))
         self._refreshing[symbol] = task
         task.add_done_callback(lambda t: t.cancelled() or t.exception())   # never an unretrieved-exception warning
+
+    def answered(self, symbol: str) -> bool:
+        """T-2840: this process holds an answer for ``symbol`` (good, last good or a shared failure), so a reader that
+        can show it with its own age need not wait for a fresh Insight read."""
+        return symbol in self._cache or symbol in self._last_good
 
     async def get(self, symbol: str, wait: bool = True) -> dict:
         """The base context (no hint) for ``symbol``, cached for cache_seconds.

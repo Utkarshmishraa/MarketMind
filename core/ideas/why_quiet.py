@@ -15,6 +15,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
+from ideas.ideas import direction_arbiter
 from ideas.ideas.series import IST
 
 log = logging.getLogger(__name__)   # routed through shared.observability by the service setup
@@ -29,7 +30,7 @@ REASON_WORDS = {
     "follows_silenced_idea": "follows a held-back idea", "levels_invalid": "levels did not check out",
     "duplicate": "repeat of an alert already shown", "cap": "your daily alert cap was reached",
     # T-2401: holds recorded on the idea's own entry card (idea store), not in idea_notify_log
-    "side_cap": "per-side limit full", "regime_against": "against the market trend",
+    "side_cap": direction_arbiter.SIDE_CAP_COUNT_WORDS, "regime_against": "against the market trend",
     "backtest_hold": "held by the backtest", "direction_conflict": "an opposite idea on the same stock is live",
     "liquidity": "quote too thin to trade", "quote_pending": "no live quote yet",
     "information_only": "shown as information only",
@@ -87,12 +88,22 @@ def summarize(ideas: list[dict], notify: list[dict], gates: dict[str, dict],
               holds: dict[str, str] | None = None) -> list[dict]:
     """Pure: one row per family from the session's ideas, notify-log rows and latest gate per family (tested).
     T-2401: ``holds`` ({idea_id: reason}, ``card_holds``): an idea routed to the inbox whose card was held (side cap,
-    regime, backtest, liquidity, quote) counts as held back by that reason, not as alerted."""
+    regime, backtest, liquidity, quote) counts as held back by that reason, not as alerted.
+    T-2913 (owner 5 Nov 12:40: INTRADAY_BREAKOUT 37 ideas vs 63 held back): 'ideas' counts the STORED ideas, but a
+    candidate held back before it was stored (a duplicate option, attached to a live idea) is only in the notify log, so
+    the row did not add up. ``setups`` = every candidate seen (stored ideas and notify-log ids, once each) and
+    ``waiting`` = the stored ideas with no entry event yet, so every row reconciles: setups = alerted + held + waiting,
+    and the held_by reasons sum to held. 'ideas' keeps its meaning (served shape: fields added, none renamed)."""
     holds = holds or {}
     fams: dict[str, dict] = {}
-    for idea in ideas:
-        f = fams.setdefault(idea["family"] or "UNKNOWN", {"family": idea["family"] or "UNKNOWN", "ideas": 0, "alerted": 0,
-                                                        "held": 0, "held_by": {}, "last_idea_at": None})
+    seen: dict[str, set] = {}   # T-2913: every candidate id of a family (stored ideas and notify-log ids)
+
+    def family_row(name: str) -> dict:
+        return fams.setdefault(name, {"family": name, "ideas": 0, "alerted": 0, "held": 0, "held_by": {},
+                                      "last_idea_at": None})
+    for n, idea in enumerate(ideas):
+        f = family_row(idea["family"] or "UNKNOWN")
+        seen.setdefault(f["family"], set()).add(idea.get("idea_id") or f"idea{n}")
         f["ideas"] += 1
         at = idea.get("entry_at")
         if at and (f["last_idea_at"] is None or at > f["last_idea_at"]):
@@ -110,7 +121,8 @@ def summarize(ideas: list[dict], notify: list[dict], gates: dict[str, dict],
     for (family, idea_id), state in per_idea.items():
         if state["shown"] and idea_id in holds:   # T-2401: routed, but its card was held
             state.update(shown=False, reason=holds[idea_id])
-        f = fams.setdefault(family, {"family": family, "ideas": 0, "alerted": 0, "held": 0, "held_by": {}, "last_idea_at": None})
+        f = family_row(family)
+        seen.setdefault(family, set()).add(idea_id)
         if state["shown"]:
             f["alerted"] += 1
         else:
@@ -118,6 +130,8 @@ def summarize(ideas: list[dict], notify: list[dict], gates: dict[str, dict],
             f["held_by"][state["reason"]] = f["held_by"].get(state["reason"], 0) + 1
     rows = []
     for name, f in sorted(fams.items()):
+        f["setups"] = len(seen.get(name, ()))
+        f["waiting"] = f["setups"] - f["alerted"] - f["held"]   # stored, no entry event yet (not at an entry)
         gate = gates.get(name)
         held = ", ".join(f"{n} {REASON_WORDS.get(r, r.replace('_', ' '))}" for r, n in
                          sorted(f["held_by"].items(), key=lambda kv: -kv[1]))
@@ -137,14 +151,40 @@ def summarize(ideas: list[dict], notify: list[dict], gates: dict[str, dict],
     return rows
 
 
+def idea_lane(kind: str | None, symbol: str | None) -> str:
+    """T-2951: an idea's asset lane from its stored kind and symbol (the Desk rows' desk_action.asset_lane words)."""
+    from ideas.ideas import desk_action
+    return desk_action.asset_lane({"payload": {"kind": kind or "", "symbol": symbol or ""}})
+
+
+def by_lane(ideas: list[dict], notify: list[dict], gates: dict[str, dict], holds: dict[str, str]) -> dict:
+    """Pure (tested): T-2951 (5 Nov: 19 index option ideas among 824 stock-option ideas): the same per-family summary
+    for each asset lane on its own (index options first), so the index ideas' counts are never buried. A notify-log row
+    takes its idea's lane; one whose idea is not stored takes its segment's (STOCK, else OTHER)."""
+    from ideas.ideas import desk_action
+    lane_of = {i.get("idea_id"): idea_lane(i.get("kind"), i.get("symbol")) for i in ideas}
+    out = {}
+    for lane in desk_action.ASSET_LANES:
+        mine = [i for i in ideas if lane_of.get(i.get("idea_id")) == lane]
+        logs = [r for r in notify if lane_of.get(r.get("idea_id"),
+                                                 "STOCK" if str(r.get("segment") or "").upper() == "STOCK" else "OTHER") == lane]
+        if mine or logs:
+            rows = summarize(mine, logs, gates, holds)
+            out[lane] = {"label": desk_action.ASSET_LANE_WORDS[lane], "families": rows,
+                         **{k: sum(r[k] for r in rows) for k in ("setups", "alerted", "held", "waiting")}}
+    return out
+
+
 def build(store, session: date) -> dict:
     day = session.isoformat()
     try:
         with store.connect() as conn:
             ideas = [dict(r) for r in conn.execute(
-                "SELECT idea_id, family, entry_at FROM ideas WHERE mode=? AND opened_session=?", (store.mode, day))]
+                "SELECT idea_id, family, entry_at, kind, symbol FROM ideas WHERE mode=? AND opened_session=?",
+                (store.mode, day))]
             notify = [dict(r) for r in conn.execute(
-                "SELECT idea_id, family, shown, reason FROM idea_notify_log WHERE mode=? AND session=?", (store.mode, day))]
+                "SELECT idea_id, family, shown, reason, segment FROM idea_notify_log WHERE mode=? AND session=?",
+                (store.mode, day))]
             gates: dict[str, dict] = {}
             for r in conn.execute(
                     "SELECT i.family AS family, e.detail_json AS detail_json FROM idea_events e JOIN ideas i ON i.idea_id = e.idea_id"
@@ -156,8 +196,10 @@ def build(store, session: date) -> dict:
     except Exception as exc:  # noqa: BLE001 - stated, never zero
         log.warning("why_quiet_unreadable error=%s", type(exc).__name__)
         return {"session": day, "state": "UNAVAILABLE", "reason": f"idea store unreadable ({type(exc).__name__})", "families": []}
-    rows = summarize(ideas, notify, gates, card_holds(cards, quotes))
+    holds = card_holds(cards, quotes)
+    rows = summarize(ideas, notify, gates, holds)
     return {"session": day, "state": "OK" if rows else "EMPTY", "families": rows,
+            "by_lane": by_lane(ideas, notify, gates, holds),   # T-2951
             "as_of": datetime.now(IST).isoformat(),
             "basis": "Ideas the engine produced on this session, the alerts that reached you and the rules that held the rest "
                      "back (idea_notify_log, and each idea's entry card: per-side limit, market trend, backtest, quote), "

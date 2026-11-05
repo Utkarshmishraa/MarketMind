@@ -70,6 +70,11 @@ class RunningModel(BaseModel):
     expires_at: str | None = None
 
 
+# T-2474 / T-2883: the one name of "the model runtime (Ollama) did not answer its inventory read": the operations
+# summary's runtime state and the data_quality["runtime"] of an answer that could not run because of it.
+RUNTIME_DOWN = "NO_RUNTIME"
+
+
 class DiscoveryResult(BaseModel):
     endpoint: str
     status: Literal["ok", "unreachable", "error"]

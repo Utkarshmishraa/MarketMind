@@ -660,8 +660,11 @@ class Trade:
     legs: list              # [(units, i_entry, entry, i_exit, exit, exit_at_open)]
 
 
-def walk(d: Data, sig: Signal, v: Variant, p: dict, times: dict) -> Trade | None:
-    """One position from a signal: next 5m open entry, clipped stop, target, plan/swing exit, R2/R5 rules."""
+def walk(d: Data, sig: Signal, v: Variant, p: dict, times: dict, manage: dict | None = None) -> Trade | None:
+    """One position from a signal: next 5m open entry, clipped stop, target, plan/swing exit, R2/R5 rules.
+    ``manage`` (T-2954, optional): ``trail_step_r`` = a stepped trail on completed 5-minute closes (best close >= n
+    steps -> stop at entry + (n - 1) steps from the next bar, never lowered); ``partial_at_r`` / ``partial_frac`` =
+    book that fraction at +partial_at_r R (stop first on the same bar), then the rest trails from the entry price."""
     j = sig.i + 1
     if j >= len(d.ts):
         return None
@@ -683,12 +686,18 @@ def walk(d: Data, sig: Signal, v: Variant, p: dict, times: dict) -> Trade | None
     add = None            # (i_entry, price)
     best = entry
     legs_stop = stop
+    m = manage or {}
+    step, part_r, part_frac = m.get("trail_step_r"), m.get("partial_at_r"), m.get("partial_frac", 0.5)
+    part = None           # the booked partial leg
+    trailing = step is not None and part_r is None
+    best_close = 0.0
 
     def finish(i, price, at_open, outcome):
-        legs = [(1, j, entry, i, price, at_open)]
+        rest = 1 - part[0] if part else 1
+        legs = [(rest, j, entry, i, price, at_open)] + ([part] if part else [])
         if add is not None and add[0] <= i:
             legs.append((1, add[0], add[1], i, price, at_open))
-        r = side * (price - entry) / risk
+        r = sum(u * side * (px - entry) / risk for u, ie, _, _, px, _ in legs if ie == j)
         return Trade(d.days[k0].isoformat(), side, j, entry, stop, risk, i, price, at_open, outcome, round(r, 4),
                      round(fav, 4), round(adv, 4), legs)
 
@@ -707,6 +716,18 @@ def walk(d: Data, sig: Signal, v: Variant, p: dict, times: dict) -> Trade | None
             fav = max(fav, min(up, p["target_r"]))
             return finish(i, legs_stop, False, "STOP")
         fav, adv = max(fav, up), max(adv, down)
+        if part_r is not None and part is None and ((h >= entry + side * part_r * risk) if side == 1
+                                                    else (l <= entry - part_r * risk)):
+            level = entry + side * part_r * risk
+            part = (part_frac, j, entry, i, max(level, o) if side == 1 else min(level, o), False)
+            trailing = True
+            legs_stop = max(legs_stop, entry) if side == 1 else min(legs_stop, entry)   # from the next bar
+        if trailing and step:
+            best_close = max(best_close, side * (c - entry) / risk)
+            n = math.floor(best_close / step + 1e-9)
+            if n >= 1:
+                level = entry + side * (n - 1) * step * risk
+                legs_stop = max(legs_stop, level) if side == 1 else min(legs_stop, level)
         held = d.ts[i] + STEP - d.ts[j]
         if target is not None and held >= hold and ((h >= target) if side == 1 else (l <= target)):
             price = max(target, o) if side == 1 else min(target, o)
@@ -757,16 +778,15 @@ class Pricer:
             return None
         step = self.e.strike_step(self.u, session, ref, spot, self.ctx.model)[0]
         sign = 1 if side == "CE" else -1
-        if vehicle == "ITM05":
-            strike = atm_strike(spot * (1 - sign * 0.005), step)
-        elif vehicle == "OTM05":
-            strike = atm_strike(spot * (1 + sign * 0.005), step)
+        if vehicle[:3] in ("ITM", "OTM"):                       # ITM05 / OTM05 / ITM10: tenths of a percent of spot
+            pct = int(vehicle[3:]) / 1000
+            strike = atm_strike(spot * (1 - sign * pct if vehicle[:3] == "ITM" else 1 + sign * pct), step)
         elif vehicle == "FLOOR":
             strike = math.floor(spot / step) * step if side == "CE" else math.ceil(spot / step) * step
         else:
             strike = atm_strike(spot, step)
         lot, lot_basis = self.e.dated_lot(self.u, expiry, self.ctx.model, self.current_lot)
-        c = self.e.Contract(f"{self.u}{expiry:%y%b%d}{int(strike)}{side}~MODEL", 1, self.u, expiry, strike, side, lot)
+        c = self.e.Contract(f"{self.e.modelled_name(self.u, expiry, strike, side)}~MODEL", 1, self.u, expiry, strike, side, lot)
         return c, found[1], lot_basis
 
     def premium(self, contract, spot: float, at: datetime) -> float | None:
@@ -825,17 +845,9 @@ def carry_trades(d: Data, v: Variant, p: dict, pricer: Pricer) -> list[dict]:
     q = p["owner"]
     side = v.arg[0]
     g = 1 if side == "CE" else -1
-    decide, first_exit, last_exit = hm(q["carry_decision"]), hm(q["carry_first_exit"]), hm(q["carry_last_exit"])
     out = []
-    for k in range(1, len(d.days) - 1):
-        ctx = d.daily[k]
-        nxt = k + 1
-        if ctx is None or (d.days[nxt] - d.days[k]).days > 5:
-            continue
-        a, z = d.first[k], d.last[k]
-        i = next((x for x in range(a, z) if d.close_time(x) == decide), None)
-        if i is None or i - 12 < a:
-            continue
+    for k, i, ctx in carry_decisions(d, hm(q["carry_decision"])):
+        a = d.first[k]
         hi, lo = max(d.h[a:i + 1]), min(d.l[a:i + 1])
         if v.family == "CARRY":
             since = d.c[i] / d.o[a] - 1
@@ -846,73 +858,100 @@ def carry_trades(d: Data, v: Variant, p: dict, pricer: Pricer) -> list[dict]:
                     and g * m60 <= -q["carry_60m_move_pct"] / 100
                     and q["carry_range_pos"][0] <= pos <= q["carry_range_pos"][1]):
                 continue
-        j = i + 1
-        entry = d.o[j]
-        session = d.days[k]
-        got = pricer.contract(session, entry, side, v.vehicle, p["swing_min_expiry_days"])
-        if got is None:
-            continue
-        contract, iv_source, lot_basis = got
-        lot = contract.lot_size
-        p0 = pricer.premium(contract, entry, d.ts[j])
-        level = lo if g == 1 else hi                                  # underlying stop: the day's extreme so far
-        p_level = pricer.premium(contract, level, d.ts[j])
-        if not p0 or p_level is None:
-            continue
-        p_floor = p0 * (1 - q["carry_premium_stop_pct"] / 100)
-        risk_prem = p0 - max(p_floor, p_level)
-        if risk_prem <= 0:
-            continue
-        gap = d.o[d.first[nxt]] / d.c[z] - 1
-        plan = []                                                     # (fraction, exit time)
-        if g * gap >= q["carry_gap_pct"] / 100:
-            plan = [(q["carry_gap_partial"], first_exit), (1 - q["carry_gap_partial"], last_exit)]
-        elif g * gap <= -q["carry_gap_pct"] / 100:
-            plan = [(1.0, first_exit)]
-        else:
-            plan = [(1.0, last_exit)]
-        fills, left, outcome = [], 1.0, "TIME"
-        fav = adv = 0.0
-        for x in range(j, d.last[nxt] + 1):
-            if left <= 1e-9:
-                break
-            at_o = d.ts[x]
-            if x > j and ((d.o[x] - level) * g <= 0):
-                fills.append((left, pricer.premium(contract, d.o[x], at_o), at_o)); left = 0; outcome = "STOP"; break
-            worst = d.l[x] if g == 1 else d.h[x]
-            pw = pricer.premium(contract, worst, at_o + STEP)
-            if (worst - level) * g <= 0 or (pw is not None and pw <= p_floor):
-                px = max(p_floor, pricer.premium(contract, level, at_o + STEP) or 0.0)
-                fills.append((left, px, at_o + STEP)); left = 0; outcome = "STOP"; break
-            best = d.h[x] if g == 1 else d.l[x]
-            pb = pricer.premium(contract, best, at_o + STEP)
-            if pb is not None and pw is not None:
-                fav, adv = max(fav, (pb - p0) / risk_prem), max(adv, (p0 - pw) / risk_prem)
-            if d.sess[x] == nxt:
-                for frac, when in list(plan):
-                    if d.close_time(x) == when:
-                        fills.append((min(frac, left), pricer.premium(contract, d.c[x], at_o + STEP), at_o + STEP))
-                        left -= min(frac, left)
-                        plan.remove((frac, when))
-        if left > 1e-9:
-            x = d.last[nxt]
-            fills.append((left, pricer.premium(contract, d.c[x], d.ts[x] + STEP), d.ts[x] + STEP))
-        if any(f[1] is None for f in fills):
-            continue
-        avg = sum(f * px for f, px, _ in fills)
-        cost = pricer.cost(p0, avg, lot, session, contract.tradingsymbol)
-        if cost is None:
-            continue
-        net = (avg - p0) * lot - cost
-        risk = risk_prem * lot
-        out.append({"session": session.isoformat(), "side": side, "entry_at": d.ts[j].isoformat(),
-                    "exit_at": fills[-1][2].isoformat(), "outcome": outcome, "underlying_r": None,
-                    "mfe_r": round(fav, 3), "mae_r": round(adv, 3), "premium_entry": round(p0, 2), "lot": lot,
-                    "lot_basis": lot_basis, "expiry": contract.expiry.isoformat(), "strike": contract.strike,
-                    "iv_source": iv_source, "cost_rupees": round(cost, 2), "net_rupees": round(net, 2),
-                    "risk_rupees": round(risk, 2), "net_r": round(net / risk, 4), "cost_r": round(cost / risk, 4),
-                    "gap_next": round(gap * 100, 3)})
+        row = carry_leg(d, k, i, side, v.vehicle, p["swing_min_expiry_days"], q, pricer)
+        if row is not None:
+            out.append(row)
     return out
+
+
+def carry_decisions(d: Data, decide: time):
+    """(session index, 5-minute index of the bar closing at ``decide``, that session's daily context) for every session
+    with a next session at most 5 calendar days later and at least 12 bars before the decision bar."""
+    for k in range(1, len(d.days) - 1):
+        ctx = d.daily[k]
+        if ctx is None or (d.days[k + 1] - d.days[k]).days > 5:
+            continue
+        a, z = d.first[k], d.last[k]
+        i = next((x for x in range(a, z) if d.close_time(x) == decide), None)
+        if i is None or i - 12 < a:
+            continue
+        yield k, i, ctx
+
+
+def carry_leg(d: Data, k: int, i: int, side: str, vehicle: str, min_days: int, q: dict, pricer: Pricer) -> dict | None:
+    """One overnight carry decided at the close of 5-minute bar ``i`` of session ``k`` (shared by R1 and T-2737 H1):
+    entry at the next bar's open, stop = the underlying beyond the day's extreme so far or the premium down
+    carry_premium_stop_pct % (an open through the level fills at the open), next session's exit by the gap plan
+    (carry_gap_pct / carry_gap_partial at carry_first_exit, the rest at carry_last_exit)."""
+    g = 1 if side == "CE" else -1
+    first_exit, last_exit = hm(q["carry_first_exit"]), hm(q["carry_last_exit"])
+    nxt, a, z = k + 1, d.first[k], d.last[k]
+    hi, lo = max(d.h[a:i + 1]), min(d.l[a:i + 1])
+    j = i + 1
+    entry = d.o[j]
+    session = d.days[k]
+    got = pricer.contract(session, entry, side, vehicle, min_days)
+    if got is None:
+        return None
+    contract, iv_source, lot_basis = got
+    lot = contract.lot_size
+    p0 = pricer.premium(contract, entry, d.ts[j])
+    level = lo if g == 1 else hi                                  # underlying stop: the day's extreme so far
+    p_level = pricer.premium(contract, level, d.ts[j])
+    if not p0 or p_level is None:
+        return None
+    p_floor = p0 * (1 - q["carry_premium_stop_pct"] / 100)
+    risk_prem = p0 - max(p_floor, p_level)
+    if risk_prem <= 0:
+        return None
+    gap = d.o[d.first[nxt]] / d.c[z] - 1
+    if g * gap >= q["carry_gap_pct"] / 100:
+        plan = [(q["carry_gap_partial"], first_exit), (1 - q["carry_gap_partial"], last_exit)]
+    elif g * gap <= -q["carry_gap_pct"] / 100:
+        plan = [(1.0, first_exit)]
+    else:
+        plan = [(1.0, last_exit)]
+    fills, left, outcome = [], 1.0, "TIME"
+    fav = adv = 0.0
+    for x in range(j, d.last[nxt] + 1):
+        if left <= 1e-9:
+            break
+        at_o = d.ts[x]
+        if x > j and ((d.o[x] - level) * g <= 0):
+            fills.append((left, pricer.premium(contract, d.o[x], at_o), at_o)); left = 0; outcome = "STOP"; break
+        worst = d.l[x] if g == 1 else d.h[x]
+        pw = pricer.premium(contract, worst, at_o + STEP)
+        if (worst - level) * g <= 0 or (pw is not None and pw <= p_floor):
+            px = max(p_floor, pricer.premium(contract, level, at_o + STEP) or 0.0)
+            fills.append((left, px, at_o + STEP)); left = 0; outcome = "STOP"; break
+        best = d.h[x] if g == 1 else d.l[x]
+        pb = pricer.premium(contract, best, at_o + STEP)
+        if pb is not None and pw is not None:
+            fav, adv = max(fav, (pb - p0) / risk_prem), max(adv, (p0 - pw) / risk_prem)
+        if d.sess[x] == nxt:
+            for frac, when in list(plan):
+                if d.close_time(x) == when:
+                    fills.append((min(frac, left), pricer.premium(contract, d.c[x], at_o + STEP), at_o + STEP))
+                    left -= min(frac, left)
+                    plan.remove((frac, when))
+    if left > 1e-9:
+        x = d.last[nxt]
+        fills.append((left, pricer.premium(contract, d.c[x], d.ts[x] + STEP), d.ts[x] + STEP))
+    if any(f[1] is None for f in fills):
+        return None
+    avg = sum(f * px for f, px, _ in fills)
+    cost = pricer.cost(p0, avg, lot, session, contract.tradingsymbol)
+    if cost is None:
+        return None
+    net = (avg - p0) * lot - cost
+    risk = risk_prem * lot
+    return {"session": session.isoformat(), "side": side, "entry_at": d.ts[j].isoformat(),
+            "exit_at": fills[-1][2].isoformat(), "outcome": outcome, "underlying_r": None,
+            "mfe_r": round(fav, 3), "mae_r": round(adv, 3), "premium_entry": round(p0, 2), "lot": lot,
+            "lot_basis": lot_basis, "expiry": contract.expiry.isoformat(), "strike": contract.strike,
+            "iv_source": iv_source, "cost_rupees": round(cost, 2), "net_rupees": round(net, 2),
+            "risk_rupees": round(risk, 2), "net_r": round(net / risk, 4), "cost_r": round(cost / risk, 4),
+            "gap_next": round(gap * 100, 3)}
 
 
 # ── metrics ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -978,9 +1017,11 @@ def tf_key(text: str) -> str:
     return key
 
 
-def walk_rows(d: Data, v: Variant, sigs: list[Signal], p: dict, times: dict, pricer: Pricer) -> list[dict]:
+def walk_rows(d: Data, v: Variant, sigs: list[Signal], p: dict, times: dict, pricer: Pricer,
+              extend=None, manage: dict | None = None) -> list[dict]:
     """The labelled trades of one variant's signals: one position at a time, intraday signals inside the plan window
-    (the first of a session), each walked on 5-minute bars and priced as the MODELLED option."""
+    (the first of a session), each walked on 5-minute bars and priced as the MODELLED option. ``extend`` (optional,
+    T-2737 winner carry) maps a finished Trade to the Trade actually held (e.g. kept overnight)."""
     rows, taken, busy_until = [], set(), -1
     for sig in sigs:
         k = d.sess[sig.i]
@@ -992,9 +1033,11 @@ def walk_rows(d: Data, v: Variant, sigs: list[Signal], p: dict, times: dict, pri
                 continue
         elif sig.i <= busy_until:
             continue
-        t = walk(d, sig, v, p, times)
+        t = walk(d, sig, v, p, times, manage)
         if t is None:
             continue
+        if extend is not None:
+            t = extend(d, sig, t)
         priced = price_trade(d, t, v, pricer, p)
         if priced is None:
             continue
@@ -1003,7 +1046,7 @@ def walk_rows(d: Data, v: Variant, sigs: list[Signal], p: dict, times: dict, pri
         rows.append({"session": t.session, "side": "CE" if t.side == 1 else "PE",
                      "entry_at": d.ts[t.i_entry].isoformat(),
                      "exit_at": at_of(d, t.i_exit, t.exit_at_open).isoformat(), "outcome": t.outcome,
-                     "underlying_r": t.r, "mfe_r": t.mfe_r, "mae_r": t.mae_r, "adds": len(t.legs) - 1, **priced})
+                     "underlying_r": t.r, "mfe_r": t.mfe_r, "mae_r": t.mae_r, "adds": sum(1 for x in t.legs if x[1] != t.i_entry), **priced})
     return rows
 
 

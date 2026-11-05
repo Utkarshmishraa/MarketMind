@@ -11,7 +11,7 @@
   // only that file); read here, never copied, and re-exported below.
   const {num, dateOf, price, istClock, words, istDay, todayIst, stampAt, tsOf, kiteName, kiteExpiry,
     LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, gateVerdict, gateValue, approveBlockReason, ageLabel, coarseDuration, staleAge,
-    leftText, tradeSide, sideLabel, reviewLines} = require('./desk-format-core.js');
+    leftText, tradeSide, sideLabel, reviewLines, btTooFew} = require('./desk-format-core.js');
   const {sentenceMoney} = require('../ui-core/money.js');   // T-2507: the shared rupee format (whole rupees, true minus)
   // T-389 performance: the formatters are built once (Intl objects are costly to create). Same locales and options as
   // the toLocale*String calls they replace, so the output is identical (ECMA-402: toLocaleString = Intl.*Format.format).
@@ -111,16 +111,7 @@
   // T-190 backtest wording helpers (REAL_OPTION and MODELLED numbers are never mixed).
   const BT_LAYER = {'REAL_OPTION|minute': 'Real option 1m', 'MODELLED|5minute': 'Modelled 5m', 'MODELLED|minute': 'Modelled 1m'};
   const btMonth = d => d ? new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', {month: 'short', year: '2-digit'}) : '?';
-  // T-935 (FT-42): a T1 rate is shown only from enough trades. The floor is the stats block's own replay_lab baseline
-  // (baseline.min_n / baseline.sufficient = config/validation.yaml reporting.min_n, "every T1 rate shown to a user");
-  // a block without that baseline (the list summary leaves it out) uses the desk's existing FT-42 floor, the one the
-  // backtest-gate line in ideas-view.js applies. Below it: "too few trades to judge (n=N)", the count kept visible.
-  const BT_FT42_MIN_N = 20;
-  const btTooFew = s => {
-    const base = s && s.baseline && typeof s.baseline === 'object' ? s.baseline : null;
-    if (base && typeof base.sufficient === 'boolean') return !base.sufficient;
-    return s.n < (base && num(base.min_n) ? base.min_n : BT_FT42_MIN_N);
-  };
+  // T-935 (FT-42): a T1 rate is shown only from enough trades: btTooFew (desk-format-core.js, the one floor).
   // 20 Oct gate (T-1119 cards): a stats block without t1_rate printed 'T1 NaN%', and a loss read '₹-128'; the T1 part is
   // shown only when the rate is a number, and a loss per lot reads −₹128 (a gain stays ₹420)
   const btT1 = s => (Number.isFinite(Number(s.t1_rate)) && s.t1_rate !== null ? ` · T1 ${Math.round(s.t1_rate * 100)}%` : '');
@@ -316,7 +307,7 @@
   // over as globalThis.MIA_PLAIN). Read when text is rendered; without it (a page that does not load it) text passes unchanged.
   const plainText = s => { const P = globalThis.MIA_PLAIN; return P && typeof s === 'string' ? P.plainText(s) : s; };
   const MIA_FMT = Object.freeze({plainText, tradeSide, sideLabel, plainWatchLevels, plainPick, plainWatchRow, triggerWords, naLine, plainIdea, plainIdeaRisk, priceLadder, PLAIN_TERMS, testGate, TEST_LABEL, TEST_TITLE, num, price, ist, istClock, words, eventWords, istDay, sessionDay, todayIst, stamp, stampAt, tsOf, kiteName, kiteExpiry,
-    LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats,
+    LIFECYCLE_RE, queueKind, itemTimeIso, lotOf, initialStopText, paperStop, newestEntryFirst, levelsIssueText, gateVerdict, gateValue, BT_LAYER, btMonth, btStats, btTooFew,
     approveBlockReason, lotsText, ageLabel, coarseDuration, staleAge, leftText, kiteSymbolText, COPY_LABEL, COPY_MS, copyPlainText, AI_CHIP, aiChip, testQueueRows, reviewLines});
   module.exports = MIA_FMT;
 })();

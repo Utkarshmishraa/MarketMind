@@ -4,7 +4,7 @@
 // links here). Moved from System > Checks. Notes and screenshots are stored by the server on this machine only.
 import {useRef, useState} from 'react';
 import {useEveningNotes} from '@/hooks/usePersonalTrades';
-import {EVENING_NOTES_ANCHOR, NOTE_CATEGORIES, noteBody, notesOf, screenshotPayload, screenshotSaved} from './evening-notes';
+import {EVENING_NOTES_ANCHOR, NOTE_CATEGORIES, noteBody, notesOf, saveNoteFlow, screenshotPayload, screenshotSaved} from './evening-notes';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
 import styles from './PersonalTrades.module.css';
@@ -26,13 +26,9 @@ export function EveningNotesView({notes = [], notesError = '', notesAt = null, o
   const [message, setMessage] = useState('');
   const [shot, setShot] = useState({symbol: '', note: ''});
   const file = useRef(null);
-  const saveNote = async e => {
+  const saveNote = e => {
     e.preventDefault();
-    if (!text.trim() || saving) return;
-    setSaving(true);
-    try { await onSaveNote(category, symbol, text); setText(''); setMessage('Note saved'); }
-    catch (err) { setMessage(err?.message || 'Note not saved'); }
-    finally { setSaving(false); }
+    return saveNoteFlow({text, saving}, () => onSaveNote(category, symbol, text), {setSaving, setText, setMessage});
   };
   const saveShot = async e => {
     e.preventDefault();

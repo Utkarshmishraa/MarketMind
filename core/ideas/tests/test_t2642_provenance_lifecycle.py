@@ -84,31 +84,44 @@ def test_modelled_never_counts_as_paper_proof():
     rows = [row(i, "FALLBACK") for i in range(40)] + [row(i, "ALERT_QUOTE") for i in range(2)]
     rows += [row(i, "CANDLE", provenance="REPLAY") for i in range(40)] + [row(0, "FALLBACK", kind="EQUITY")]
     out = type_records(rows)
-    assert out[STAGED] == {"n": 2, "mean_net_rupees": 500.0}
+    assert out[STAGED] == {"n": 2, "mean_net_rupees": 500.0, "mean_net_r": 0.5}
     assert out[("STAGED_BREAKOUT", "BUY", "EQUITY")]["n"] == 1   # equity is priced from real prices
     # so the type is still paper testing, never proven, although 40 modelled ideas were positive
     assert L.stage(STAGED, [_bt("CE")], out, CFG)["state"] == L.PAPER_TESTING
 
 
-def _bt(side, trades=120, cert="NOT_CERTIFIED", approval=None, family="STAGED_BREAKOUT"):
-    return {"family": family, "side": side, "trades": trades, "certification": cert, "approval": approval}
+def _bt(side, trades=120, cert="NOT_CERTIFIED", approval=None, family="STAGED_BREAKOUT", expectancy_rs=50.0):
+    return {"family": family, "side": side, "trades": trades, "certification": cert, "approval": approval,
+            "expectancy_rs": expectancy_rs}
 
 
 @pytest.mark.parametrize("families,record,state,text", [
     ([], None, L.RESEARCH, "Research: no backtest evidence yet"),
     ([], {"n": 45, "mean_net_rupees": 300.0}, L.RESEARCH,
-     "Research: no backtest evidence yet (paper: 45 ideas, Rs 300 avg, not counted until backtested)"),
+     "Research: no backtest evidence yet (paper: 45 ideas, ₹300 avg, not counted until backtested)"),
     ([_bt("CE", trades=0)], None, L.RESEARCH, "Research: no backtest evidence yet"),
     ([_bt("PE")], None, L.BACKTESTED, "Backtested: 120 modelled trades; no paper idea yet"),
-    ([_bt("CE")], {"n": 23, "mean_net_rupees": -180.0}, L.PAPER_TESTING, "Paper testing: 23 of 30 ideas, -Rs 180 avg"),
-    ([_bt("CE")], {"n": 29, "mean_net_rupees": 900.0}, L.PAPER_TESTING, "Paper testing: 29 of 30 ideas, Rs 900 avg"),
-    ([_bt("CE")], {"n": 412, "mean_net_rupees": -210.0}, L.WATCH, "Watch: paper record not positive (412 ideas, -Rs 210 avg)"),
-    ([_bt("CE")], {"n": 30, "mean_net_rupees": 0.0}, L.WATCH, "Watch: paper record not positive (30 ideas, Rs 0 avg)"),
-    ([_bt("CE")], {"n": 30, "mean_net_rupees": 45.0}, L.PROVEN, "Proven on paper: 30 ideas, Rs 45 avg (backtest not certified yet)"),
-    ([_bt("CE", cert="CERTIFIED")], {"n": 41, "mean_net_rupees": 120.0}, L.READY,
-     "Ready for your review: proven on paper (41 ideas, Rs 120 avg), backtest certified, awaiting the owner's approval"),
-    ([_bt("PE", cert="CERTIFIED", approval="APPROVED")], {"n": 41, "mean_net_rupees": 120.0}, L.READY,
-     "Ready for your review: proven on paper (41 ideas, Rs 120 avg), backtest certified, owner approved"),
+    ([_bt("CE")], {"n": 23, "mean_net_rupees": -180.0}, L.PAPER_TESTING, "Paper testing: 23 of 30 ideas, −₹180 avg"),
+    ([_bt("CE")], {"n": 29, "mean_net_rupees": 900.0}, L.PAPER_TESTING, "Paper testing: 29 of 30 ideas, ₹900 avg"),
+    ([_bt("CE")], {"n": 412, "mean_net_rupees": -210.0, "mean_net_r": -0.21}, L.WATCH,
+     "Watch: 412 paper ideas, -0.21 R, −₹210 avg, but the rupee average after costs is not positive and the R "
+     "average after costs is not positive"),
+    ([_bt("CE")], {"n": 30, "mean_net_rupees": 0.0, "mean_net_r": 0.0}, L.WATCH,
+     "Watch: 30 paper ideas, +0.00 R, ₹0 avg, but the rupee average after costs is not positive and the R average "
+     "after costs is not positive"),
+    # T-2878 (owner 5 Nov): rupees positive but R negative is not proven (live INTRADAY_BREAKOUT: +₹147, -0.06 R)
+    ([_bt("CE")], {"n": 100, "mean_net_rupees": 147.0, "mean_net_r": -0.0625}, L.WATCH,
+     "Watch: 100 paper ideas, -0.06 R, +₹147 avg, but the R average after costs is not positive"),
+    # T-2878: a backtest that loses money after costs does not support the type
+    ([_bt("CE", expectancy_rs=-186.7)], {"n": 48, "mean_net_rupees": 351.0, "mean_net_r": 0.2033}, L.WATCH,
+     "Watch: 48 paper ideas, +0.20 R, +₹351 avg, but the backtest does not support it yet (120 modelled trades, "
+     "−₹187 per trade after costs)"),
+    ([_bt("CE")], {"n": 30, "mean_net_rupees": 45.0, "mean_net_r": 0.05}, L.PROVEN,
+     "Proven: 30 paper ideas, +0.05 R, +₹45 avg (backtest not certified yet)"),
+    ([_bt("CE", cert="CERTIFIED")], {"n": 41, "mean_net_rupees": 120.0, "mean_net_r": 0.12}, L.READY,
+     "Ready for your review: 41 paper ideas, +0.12 R, +₹120 avg, backtest certified, awaiting the owner's approval"),
+    ([_bt("PE", cert="CERTIFIED", approval="APPROVED")], {"n": 41, "mean_net_rupees": 120.0, "mean_net_r": 0.12}, L.READY,
+     "Ready for your review: 41 paper ideas, +0.12 R, +₹120 avg, backtest certified, owner approved"),
 ])
 def test_the_stage_from_fixed_facts(families, record, state, text):
     records = {STAGED: record} if record else {}
@@ -162,4 +175,4 @@ def test_the_desk_reads_the_backtest_answer_the_page_kept(tmp_path, monkeypatch)
     f.write_text("x")
     backtest_summary._kept_page(f, "t2642-v1", [f])   # the page route's kept read hands its rows to the lifecycle
     desk = L.desk_stages({STAGED: {"n": 23, "mean_net_rupees": -180.0}}, CFG)
-    assert desk["STAGED_BREAKOUT|BUY|OPTION"]["text"] == "Paper testing: 23 of 30 ideas, -Rs 180 avg"
+    assert desk["STAGED_BREAKOUT|BUY|OPTION"]["text"] == "Paper testing: 23 of 30 ideas, −₹180 avg"

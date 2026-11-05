@@ -28,7 +28,13 @@ def take_card(**over) -> dict:
     card = {"event_id": "ev-1", "status": "PENDING_APPROVAL", "category": "OPTION_IDEA", "segment": "FNO",
             "payload": {"idea_id": "I-1", "event_type": "ACTIVATED", "kind": "OPTION", "side": "BUY", "price": 121.68,
                         "symbol": "SIMCO", "contract": {"tradingsymbol": "SIMCO26OCT500CE", "lot_size": 100},
-                        "detail": {"stop": 100.0, "targets": [150.0, 170.0]},
+                        # T-2952: checked with the NIFTY day (market_now.judge stamps it at the bar close)
+                        "detail": {"stop": 100.0, "targets": [150.0, 170.0], "market_now": {
+                            "alignment": "WITH", "held": False, "with_day": {
+                                "ok": True, "answer": "yes", "detail": "NIFTY +0.40% since the open, +0.10% over the "
+                                                                      "last 60 min",
+                                "text": "With the NIFTY day: yes (NIFTY +0.40% since the open, +0.10% over the last "
+                                        "60 min)"}}},
                         "backtest_gate": {"verdict": "HOLD", "expectancy": 420.0, "code": "UNPROVEN_FAMILY"}},
             "liquidity": {"verdict": "OK", "bid": 122.0, "ask": 122.4, "ltp": 122.2, "spread_pct": 0.33,
                           "volume_lots": 900, "oi_lots": 1200, "reasons": [], "limits": LIMITS},

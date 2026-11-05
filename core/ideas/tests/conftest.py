@@ -25,14 +25,38 @@ def option_paper_only_off(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def idea_types_proven_unless_testing_it(request, monkeypatch):
-    """T-2688 (owner 2 Nov 2026 night): an idea type is watch only until its paper record is proven. Test stores have
-    no paper ledger, so the older suites, which test approvals and the other readiness steps, read every type as
-    proven; test_t2688_idea_type_proof.py runs the real rule."""
+    """T-2688 (owner 2 Nov 2026 night): an idea type is watch only until it is proven (T-2878: card_readiness.type_proof,
+    the one verdict). Test stores have no paper ledger nor backtest, so the older suites, which test approvals and the
+    other readiness steps, read every type as proven; test_t2688_idea_type_proof.py and test_t2878_one_proof_verdict.py
+    run the real rule."""
     if request.module.__name__.endswith(("test_t2688_idea_type_proof", "test_t2642_provenance_lifecycle",
-                                         "test_owner_5nov_desk_simplify")):
+                                         "test_owner_5nov_desk_simplify", "test_t2878_one_proof_verdict",
+                                         "test_t2901_intraday_backtest_rows")):
         return
     from ideas.ideas import card_readiness
-    monkeypatch.setattr(card_readiness, "unproven", lambda *a, **k: None)
+    real = card_readiness.type_proof
+    monkeypatch.setattr(card_readiness, "type_proof",
+                        lambda *a, **k: {**real(*a, **k), "proven": True, "why": None, "failing": None})
+
+
+@pytest.fixture(autouse=True)
+def option_cards_with_the_day_unless_testing_it(request, monkeypatch):
+    """T-2952 (owner decision 5 Nov 2026 16:10): an option card not checked with the NIFTY day is never Ready -
+    verified (card_readiness.nifty_day fails closed). Test stores stamp no NIFTY day (no NIFTY bars), so the older
+    suites, which test approvals and the other readiness steps, read an UNSTAMPED card as with the day; a stamped one
+    keeps its own answer. test_t2952_nifty_day_verified.py runs the real rule."""
+    if request.module.__name__.endswith("test_t2952_nifty_day_verified"):
+        return
+    from ideas.ideas import card_readiness, market_now
+    real = card_readiness.nifty_day
+
+    def stamped_or_with(detail):
+        market = (detail or {}).get(market_now.KEY) if isinstance(detail, dict) else None
+        if isinstance(market, dict) and isinstance(market.get(market_now.WITH_DAY_KEY), dict):
+            return real(detail)
+        fact = market_now.day_fact(True, "TEST: no NIFTY bars in a test store")
+        return {k: fact[k] for k in card_readiness.DAY_KEYS}
+    monkeypatch.setattr(card_readiness, "nifty_day", stamped_or_with)
 
 
 @pytest.fixture(autouse=True)
@@ -109,11 +133,12 @@ def fresh_liquidity_state():
 def fresh_kept_upstream_answers():
     """Perf sweep 30 Oct: the risk budget's kept margins / Tracker positions answers are process-wide (one per source);
     no test sees another's (nor a background read bound to another test's event loop)."""
-    from ideas import risk_budget_router
-    for kept in (risk_budget_router.KEPT_MARGINS, risk_budget_router.KEPT_POSITIONS):
+    from ideas import backtest_summary, risk_budget_router
+    shared = (risk_budget_router.KEPT_MARGINS, risk_budget_router.KEPT_POSITIONS, backtest_summary.FAMILIES_KEPT)
+    for kept in shared:
         kept.reset()
     yield
-    for kept in (risk_budget_router.KEPT_MARGINS, risk_budget_router.KEPT_POSITIONS):
+    for kept in shared:
         kept.reset()
 
 

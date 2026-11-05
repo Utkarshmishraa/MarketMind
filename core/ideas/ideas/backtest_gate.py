@@ -45,7 +45,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ideas.ideas.series import IST
+from shared.contracts.money import rupees
 from backtest.core import manifest
+from backtest import model_bound   # T-2997: the MODELLED-premium upper-bound label (display only, not fingerprinted)
 from backtest.core.gate_rules import ALL_MARKETS, finite, layer_type, screen_only, threshold_reasons   # T-1358: fingerprinted rules
 from ideas import clock as clk
 
@@ -207,6 +209,9 @@ def evaluate(idea: dict, event: dict, regime_today: dict, cache_row: dict, confi
     layer = (gate.get("layers") or {}).get(who["kind"])
     out["layer"] = layer
     out["evidence"] = layer_type(layer)          # honest-data label: MODELLED / REAL_OPTION / EQUITY
+    # T-2997: a MODELLED deciding layer's figures are an upper bound of the recorded premiums (6 Nov benchmark); a
+    # label only (the layer already only holds, step 5), carried to the Desk's past-results line by hold_figures
+    out["upper_bound"] = model_bound.upper_bound(layer)
     if not layer:
         hold("UNKNOWN_KIND", f"backtest_gate.layers has no layer for {who['kind']}")
 
@@ -910,7 +915,8 @@ NEGATIVE_EXPECTANCY_HOLD = "NEGATIVE_EXPECTANCY_AFTER_COSTS"   # T-1357 hold cod
 # section shows them without any arithmetic in the browser. They are the verdict's own deciding statistics: the
 # symbol's cell, or the shrunk peer cell the verdict used (figures.source SYMBOL / PEER).
 HOLD_FIGURES = ("family", "symbol", "side", "kind", "layer", "evidence", "n", "sessions", "t1_rate",
-                "break_even_t1_rate", "expectancy", "stressed_expectancy", "ci_low", "ci_high", "run_id", "evaluated_at")
+                "break_even_t1_rate", "expectancy", "stressed_expectancy", "ci_low", "ci_high", "run_id", "evaluated_at",
+                "upper_bound")   # T-2997: the MODELLED upper-bound label
 # T-2010 (expert review 26 Oct, SONACOMS 10:14: expectancy +17, interval -360..-86, stressed -365 went out as an
 # actionable alert): the figures that hold an entry in enforce_negative when any is below zero, in the order a hold
 # names them. Fail closed: a positive point estimate never outweighs a negative upper bound or stressed figure.
@@ -1015,18 +1021,27 @@ def hold_record(entry_event_id: str, verdict: dict, mode: str = "enforce") -> di
     return record
 
 
+def lost_money_line(figures: dict) -> str | None:
+    """'this setup lost money - 604 past trades, −₹322 each on average' for a negative expectancy, else None (the one
+    text of a losing backtest figure: the held card's line and the advisory hold's line)."""
+    ex = finite(figures.get("expectancy"))
+    if ex is None or ex >= 0:
+        return None
+    trades = f"{figures['n']} past trades, " if figures.get("n") is not None else ""
+    return f"this setup lost money - {trades}{rupees(ex)} each on average"
+
+
 def hold_plain_line(hold: dict | None) -> str:
     """T-2000 (owner 26 Oct): the held card's backtest line in plain words, from its own payload.backtest_hold figures
-    (hold_record): "Backtest: this setup lost money - 604 past trades, -Rs 322 each on average". A missing figure is
+    (hold_record): "Backtest: this setup lost money - 604 past trades, −₹322 each on average". A missing figure is
     left out, never invented; a hold without a negative figure says it was held and why."""
     hold = hold if isinstance(hold, dict) else {}
     figures = hold.get("figures") if isinstance(hold.get("figures"), dict) else {}
     ex = finite(figures.get("expectancy"))
     if (text := unavailable_text(None, hold)) is not None:   # T-2121: a data fault or a previous build's figure
         return text
-    if hold.get("code") == NEGATIVE_EXPECTANCY_HOLD and ex is not None and ex < 0:
-        trades = f"{figures['n']} past trades, " if figures.get("n") is not None else ""
-        return f"Backtest: this setup lost money - {trades}-Rs {abs(ex):,.0f} each on average"
+    if hold.get("code") == NEGATIVE_EXPECTANCY_HOLD and (lost := lost_money_line(figures)) is not None:
+        return f"Backtest: {lost}"
     return f"Backtest: held back by the past-results check ({hold.get('reason') or hold.get('code') or 'no reason recorded'})"
 
 
@@ -1089,7 +1104,7 @@ def verdict_faults(verdict: dict | None) -> list[str]:
 
 
 def previous_build_hold(hold: dict | None) -> dict | None:
-    """T-2121 (live 29 Oct: 97 held cards read "Backtest loses: -Rs 634/lot after costs" from the PREVIOUS build's cells
+    """T-2121 (live 29 Oct: 97 held cards read "Backtest loses: −₹634/lot after costs" from the PREVIOUS build's cells
     while the running code had no figure): the older-version stamp of a hold whose figures are a previous build's
     (hold_record, T-1358), else None. Such figures are never a result of the running code."""
     if not isinstance(hold, dict):
@@ -1098,14 +1113,10 @@ def previous_build_hold(hold: dict | None) -> dict | None:
     return older if isinstance(older, dict) and older.get("config_version") else None
 
 
-def _signed_rupees(value: float) -> str:
-    return f"{'−' if value < 0 else '+' if value > 0 else ''}₹{abs(value):,.0f}"
-
-
 def previous_build_note(older: dict) -> str:
-    """'previous build <v> (as of <d>): -Rs 634 / lot after costs, 114 past trades; not a result of the running code'."""
+    """'previous build <v> (as of <d>): −₹634 / lot after costs, 114 past trades; not a result of the running code'."""
     ex = finite(older.get("expectancy"))
-    parts = [f"{_signed_rupees(ex)} / lot after costs"] if ex is not None else []
+    parts = [f"{rupees(ex, signed=True)} / lot after costs"] if ex is not None else []
     if older.get("n") is not None:
         parts.append(f"{older['n']} past trades")
     return (f"{older.get('label') or older_version_label(older)}: {', '.join(parts) or 'no figure'}; "

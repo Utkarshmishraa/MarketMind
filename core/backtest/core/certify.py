@@ -29,7 +29,10 @@ market type no longer needs its own 200 trades and the per-cell trial count no l
    count is ``backtest.trial_ledger.all_trials`` (certification, user strategy and registered study trials), and the
    report carries the yearly trial budget per family (a warning, never a gate).
 4. T-497: a MODELLED layer cell is never certified (status MODELLED_SCREEN_ONLY, no record, no holdout look):
-   modelled evidence may only hold an idea; certification needs real evidence (REAL_OPTION or EQUITY).
+   modelled evidence may only hold an idea; certification needs real evidence (REAL_OPTION or EQUITY). T-2997 (6 Nov
+   2026 option pricing benchmark: the model's premiums gave about Rs 180 a trade more than the recorded ones) asks for
+   exactly this, so the rule is unchanged; the readers of this report label a MODELLED cell's figures as an UPPER
+   BOUND from the one benchmark value (backtest/model_bound.py, backtest.yaml modelled_premium_benchmark).
 
 Trades come from ``trades.jsonl`` of the last ``run --gate``; certification runs only when the latest completed gate
 run was built for the live config version (otherwise the trades may belong to another configuration).
@@ -82,6 +85,18 @@ def benjamini_hochberg(p_values: dict[Any, float | None], q: float) -> set:
         if (1.0 if p is None else p) <= q * rank / m:
             cutoff = rank
     return {key for key, _ in ordered[:cutoff]} if cutoff > 0 else set()
+
+
+def bh_adjusted(p_values: dict[Any, float | None]) -> dict[Any, float]:
+    """Benjamini-Hochberg adjusted p-values (q-values): key -> min over ranks j >= i of min(1, m p_(j) / j), so a key
+    is significant at ``q`` exactly when :func:`benjamini_hochberg` keeps it. A missing p counts as 1.0 and as a test."""
+    ordered = sorted(p_values.items(), key=lambda kv: (1.0 if kv[1] is None else kv[1], str(kv[0])))
+    m, out, running = len(ordered), {}, 1.0
+    for rank in range(m, 0, -1):
+        key, p = ordered[rank - 1]
+        running = min(running, min(1.0, (1.0 if p is None else p) * m / rank))
+        out[key] = round(running, 6)
+    return out
 
 
 def candidate_cells(trades: list[dict], gate: dict, library: dict) -> dict[tuple, list[dict]]:

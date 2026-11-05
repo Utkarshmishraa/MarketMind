@@ -28,10 +28,17 @@ async function expectKiteCardFits(page: Page) {
       const r = e.getBoundingClientRect();
       return r.top < b.top - 1 || r.bottom > b.bottom + 1;
     }).map(e => (e.textContent || '').trim().slice(0, 30));
-    return {overflow: body.scrollHeight - body.clientHeight, outside};
+    // T-1095 (merged here by T-2307 from t1095-portfolio-card-columns.spec.ts): the table fits its card's width (the gate
+    // on cfcd0612 measured its right edge at 1437 px in a 1366 px window) and nothing in the card scrolls sideways
+    const table = card.querySelector('[data-testid="kite-holdings-table"]') as HTMLElement;
+    const tiles = card.querySelector('[data-testid="kite-holding-tiles"]') as HTMLElement | null;
+    return {overflow: body.scrollHeight - body.clientHeight, outside, bodyRight: b.right, tableRight: table.getBoundingClientRect().right,
+      sideways: body.scrollWidth > body.clientWidth + 1 || Boolean(tiles && tiles.scrollWidth > tiles.clientWidth + 1)};
   });
   expect(fit.overflow, 'Kite card body scrollHeight <= clientHeight').toBeLessThanOrEqual(1);
   expect(fit.outside, 'rows or link outside the card').toEqual([]);
+  expect(fit.tableRight, `table inside its card ${JSON.stringify(fit)}`).toBeLessThanOrEqual(fit.bodyRight + 1);
+  expect(fit.sideways, 'no sideways scroll inside the Kite holdings card').toBe(false);
 }
 
 for (const [w, h] of [[1366, 768], [1673, 908], [1920, 1080]] as const) {
@@ -41,6 +48,10 @@ for (const [w, h] of [[1366, 768], [1673, 908], [1920, 1080]] as const) {
     // FUNCTIONAL: one share is "1 share" in the table; more than one stays plural (T-2446 removed the per-holding cards)
     await expect(table.locator('tbody tr').filter({hasText: 'RELIANCE'}).locator('td').nth(1), 'the QTY cell').toHaveText('1 share');
     await expect(table.locator('tbody tr').filter({hasText: 'SHIPWAVES'}).locator('td').nth(1)).toHaveText('20000 shares');
+    // T-2590 (owner 1 Nov 2026, from t1095): the manual-holdings import is deleted; no import control or imported list
+    await expect(page.locator('input[type="file"]')).toHaveCount(0);
+    await expect(page.getByTestId('portfolio-empty-import')).toHaveCount(0);
+    await expect(page.locator('[data-card="kite"]').getByTestId('kite-holdings-table')).toHaveCount(1);
     // UX: the card is whole (T-2115 (owner 28-29 Oct): cards are as tall as their content and the page scrolls in its main container, so the old fill-the-screen bounds are retired)
     await expectKiteCardFits(page);
   });
@@ -53,13 +64,4 @@ test('T-1604 Holdings at 1920x1080 with three holdings: the Kite card keeps thre
   await expectKiteCardFits(page);
 });
 
-test('Kite holding price shows its close basis and timestamp', async ({page}) => {
-  const holdings = KITE_HOLDINGS.map(row => row.symbol === 'RELIANCE'
-    ? {...row, priceBasis: 'close', priceAsOf: '2026-10-23T10:29:00Z'} : row);
-  await mockTrades(page, {holdings});
-  await page.clock.setFixedTime(new Date('2026-10-23T11:00:00Z'));
-  await page.setViewportSize({width: 1366, height: 768});
-  await page.goto('/portfolio');
-  const reliance = page.getByTestId('kite-holdings-table').locator('tbody tr').filter({hasText: 'RELIANCE'});
-  await expect(reliance.getByTestId('quote-age')).toHaveText('close 23 Oct, 15:59');
-});
+// T-2307: "Kite holding price shows its close basis and timestamp" (text only) is in tests/holdings-kpis.test.jsx

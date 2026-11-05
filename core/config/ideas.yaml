@@ -260,12 +260,19 @@ intraday_regime:
 # bar within max_bar_age_minutes) = an alert-quality rule, fails closed: the card stays visible as Watch only with the
 # reason, never Ready to take. Not the backtest gate (D-006); the staged loss filter market_agrees is unchanged.
 # UNCALIBRATED house values (no exchange or broker source; replay on 2 Nov only).
+# T-2952 (owner decision 5 Nov 2026 16:10, no shadow mode): "With the NIFTY day: yes / no" on every option card is the
+# T-2737 study's H4 filter (market_now.with_day): NIFTY's move since the open is with the card by at least
+# with_day_since_open_pct % AND its last-60-minute move is not against it by more than with_day_m60_against_max_pct %,
+# from bars closed by the card's bar. An option card not with the day is never Ready - verified. The two values are the
+# pre-registration's (core/backtest/studies/t2737_owner_pattern_preregistration.json params; a test keeps them equal).
 market_now:
   enabled: true
   index: NIFTY 50
   slope_window_minutes: 45
   swing_bar_minutes: 5
   max_bar_age_minutes: 5
+  with_day_since_open_pct: 0.2
+  with_day_m60_against_max_pct: 0.1
 
 # T-2690 / T-2692 (same review: KEI re-offered as decidable at 15:00, 15 min before the 15:15 plan exit, on levels
 # computed at 12:24): ideas/ideas/card_readiness.py. No card is Ready to take within plan_exit_buffer_minutes of the plan
@@ -274,12 +281,23 @@ market_now:
 # (one value). UNCALIBRATED house values, no primary source.
 # T-2688 (owner decision 2 Nov 2026 night): an idea type (family + side + segment) is watch only, never "Ready to take",
 # until its paper record (the one paper ledger, LIVE priced ideas) has at least type_proof_min_ideas ideas whose mean net
-# per lot after costs is above type_proof_min_mean_net_rupees (0: positive). UNCALIBRATED owner values.
+# per lot after costs is above type_proof_min_mean_net_rupees (0: positive). T-2878 (owner 5 Nov 2026): AND their mean net R
+# after costs is positive AND the backtest of the type makes money after costs (card_readiness.type_proof, the one
+# verdict). UNCALIBRATED owner values.
 card_readiness:
   plan_exit_buffer_minutes: 30
   levels_max_age_minutes: 30
   type_proof_min_ideas: 30
   type_proof_min_mean_net_rupees: 0
+
+# T-2778 (5 Nov 2026 news-impact study: moves after news ran 1.3-1.8x normal size; the direction was not predicted):
+# Desk cards whose stock had news in the last window_hours carry an advisory "Stock in play" line, labelled RESEARCH
+# (ideas/news_in_play.py, counts from the AI service's news store, read at most once per refresh_seconds). Information
+# only, never a gate (D-006). window_hours UNCALIBRATED (covers overnight news into the next open, where the study saw
+# the largest effect); refresh_seconds is a technical read interval.
+news_in_play:
+  window_hours: 24
+  refresh_seconds: 300
 
 # T-2014 (expert review 26 Oct 2026 #6: 10 PE ideas at 09:xx then 21 CE at 10:xx were one market bet): at most
 # max_open_same_side OPTION ideas of one direction raised and live at a time across all underlyings; the next one is
@@ -337,6 +355,20 @@ exits:
     minutes: 45
   underlying_invalidation:      # T-186 replay variant: exit at the option close when the underlying closes beyond
     enabled: false              # the idea's underlying_invalidation level (only where underlying bars are known)
+  # Owner 5 Nov 2026 13:05 (NIFTY NOV 24500 CE: targets passed at 09:15 still shown at 13:05): a held personal leg
+  # (trades/target_extension.py) whose every target is reached gets next targets on a grid of step_r x R beyond the
+  # last target (R = first entry - stop at entry, kept after an add), until `count` of them are still ahead of the
+  # price. Labelled the rule's extension, never a signal; a MarketMind signal on the contract replaces them (T-2792).
+  # UNCALIBRATED: no replay evidence for these values (lead's product decision 5 Nov 2026).
+  extend_targets:
+    step_r: 1.0                 # distance between extended targets, in trade R
+    count: 3                    # extended targets kept ahead of the price after each extension
+  # Owner decision 5 Nov 2026 13:45 ("Restart the plan"; NIFTY NOV 23450 CE held a day past its trailing stop hit): a
+  # held personal leg still open after its RULE stop was recorded hit restarts the rule plan once per hit
+  # (trades/plan_restart.py): targets, extension and ladder / trail run again from the price, the stop only tightens.
+  # UNCALIBRATED: the wait is the lead's choice (the stop alert gets time to be acted on), no replay evidence.
+  restart_after_stop:
+    after_minutes: 15           # same session: restart only once the hit is this old (an earlier session's hit: at once)
 
 # Entry timing variants for staged ideas (T-185). Replay experiments; default off (approaching ON since 9 Oct 2026, user).
 entry_timing:
@@ -425,6 +457,22 @@ option_bars_source: stream   # owner 31 Oct 15:00 (T-2430): ship on, verify in t
 # lease the option contracts of open positions and active / waiting option ideas into the engine's stream (their tick
 # tape is recorded for the replay proof and their 1m bars built); changes no idea while option_bars_source is kite_history
 option_bars_lease: true
+# T-2527 (moved from backtest/settings.yaml so the ideas status reads the same thresholds: the live
+# option_measure verdict in GET /api/ideas/list/status, ideas.bar_source.shadow_verdict).
+# T-2204: python -m backtest.tools.option_bar_shadow (stream-built option candles vs market-data's held Kite history).
+# The verdict says MATCH when, per interval, at least min_within_share_pct of the compared bars have every OHLC value
+# within within_ticks ticks of Kite's and at most max_missing_share_pct of the overlap minutes are missing on either
+# side. UNCALIBRATED: a lead's proposal for the first shadow (29 Oct 2026), no recorded day fitted to it; the owner
+# decides the switch (ideas.option_bars_source), this verdict only informs that decision. tick_fallback is used only
+# when the day's NFO instrument list (Kite tick_size) does not name the contract (0.05: NSE/FAOP/70382, settings
+# registry option_charges row).
+option_bar_shadow:
+  status: UNCALIBRATED
+  within_ticks: 1
+  min_within_share_pct: 99.5
+  max_missing_share_pct: 0.5
+  tick_fallback: 0.05
+  worst_contracts: 10
 # T-2430: with measure or stream, ALSO lease the contracts the fast pass picks for its hot symbols (tier C, 150 s) before
 # reading their bars. Default off (a live load change: more subscriptions, one back-fill read per new lease); at most
 # option_bars_pick_lease_max picks are held at once, so picks never fill the engine's 400-contract lease cap

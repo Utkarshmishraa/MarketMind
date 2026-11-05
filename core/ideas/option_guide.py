@@ -8,15 +8,13 @@ DOES_NOT_FIT. Spec: docs/reviews/2026-10/12-option-selection-research.md section
 Every Greek and every rupee-at-the-stop figure is MODELLED: Black-Scholes (European approximation, no dividends,
 risk-free rate from config/option_guide.yaml) priced from the chain's own implied volatility. A missing or implausible
 IV gives "n/a" for the Greeks and the risk figures, never a guess. Chain data comes from the Kite-built Insight data
-service over loopback; nothing here calls Kite. Pure functions: no I/O except the optional IV-history read.
+service over loopback; nothing here calls Kite. Pure functions, no I/O: the router reads the chain and the stored IV
+history from market-data over HTTP (T-2982).
 """
 from __future__ import annotations
 
 import math
-import os
-import sqlite3
 from datetime import date, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 import shared.session
@@ -61,38 +59,11 @@ def iv_percentile(history: list[float], current: float | None, min_days: int) ->
     return {"value": round(100.0 * below / days, 1), "history_days": days, "reason": None}
 
 
-# Each session's last snapshot ATM IV. T-1415: the correlated MAX is served by the snapshot store's
-# chain_snapshots_symbol_day index (symbol, substr(captured_at, 1, 10), captured_at); keep the substr expression
-# exactly as written there, or SQLite stops using the index.
-ATM_IV_SQL = ("SELECT substr(s.captured_at,1,10) AS day, AVG(r.iv) FROM chain_snapshots s "
-              "JOIN chain_rows r ON r.snapshot_id = s.id AND r.strike = s.atm "
-              "WHERE s.symbol = ? AND substr(s.captured_at,1,10) < ? AND r.iv IS NOT NULL AND r.iv > 0 "
-              "AND s.captured_at = (SELECT MAX(x.captured_at) FROM chain_snapshots x "
-              "WHERE x.symbol = s.symbol AND substr(x.captured_at,1,10) = substr(s.captured_at,1,10)) "
-              "GROUP BY day ORDER BY day")
-
-
-def stored_atm_iv(symbol: str, before_day: str, cfg: dict) -> list[float]:
-    """One ATM IV (percent, CE and PE averaged) per stored session, the last snapshot of each day, read-only.
-
-    Source: Insight's chain_snapshots / chain_rows (T-164). It records the nearest expiry only, so this is the
-    near-expiry ATM IV history, not a constant-maturity series; labelled in the design doc."""
-    configured = str(cfg["iv_history"].get("db") or "").strip()
-    cache = os.getenv("INSIGHT_DATA_CACHE", "").strip()
-    path = Path(configured) if configured else (Path(cache) / "snapshots.db" if cache else None)
-    if path is None or not path.is_file():
-        return []
-    try:
-        conn = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=30)
-        conn.execute("PRAGMA busy_timeout=30000")
-        try:
-            rows = conn.execute(ATM_IV_SQL, (symbol, before_day)).fetchall()
-        finally:
-            conn.close()
-    except sqlite3.Error:
-        return []
+def plausible_iv_history(values: list, cfg: dict) -> list[float]:
+    """The stored session ATM IVs (market-data GET /api/snapshots/atm-iv-history, T-2982) inside the model's plausible
+    IV range; anything else is left out, never guessed. Near-expiry ATM IV, not a constant-maturity series (design doc)."""
     lo, hi = cfg["model"]["iv_min_pct"], cfg["model"]["iv_max_pct"]
-    return [float(v) for _, v in rows if _real(v) and lo <= v <= hi]
+    return [float(v) for v in values if _real(v) and lo <= v <= hi]
 
 
 # ── event-in-window (T-320) ──────────────────────────────────────────────────

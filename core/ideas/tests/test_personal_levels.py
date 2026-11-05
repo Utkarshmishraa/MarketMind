@@ -107,6 +107,36 @@ def test_no_atr_or_spot_is_unavailable_never_a_guess():
     assert out["status"] == "UNAVAILABLE" and any("spot" in r for r in out["reasons"])
 
 
+LATE_RISK = ({"entry": {"min_risk_reward": 1.5, "last_new_entry_time_ist": "15:15"}}, "test1234")
+
+
+def test_t2946_a_late_option_entry_without_spot_gets_the_same_day_premium_stop_and_the_cutoff_flag():
+    """T-2946 (live 5 Nov, BRITANNIA 5050 CE bought 15:26): the spot froze at the 15:15 cut-off, so the old answer was
+    UNAVAILABLE ('underlying spot at entry unavailable') and the trade had no stop at all."""
+    late = datetime(2026, 10, 1, 15, 26, tzinfo=IST)
+    out = lv.compute(option_req(opened_at=late.isoformat()), ctx=ctx(), spot=None, spot_source=None, risk=LATE_RISK,
+                     now=late)
+    opts = PARAMS["options"]
+    assert out["status"] == "AVAILABLE" and out["horizon"] == "SAME_DAY" and out["reasons"] == []
+    assert out["stop"] == pytest.approx(51.0 * (1 - opts["min_risk_pct"] / 100), abs=0.05) and out["stop"] < 51.0
+    assert out["targets"] and all(t > 51.0 for t in out["targets"]) and out["risk"]["rupees_to_stop"] > 0
+    assert out["past_cutoff"] == {"cutoff": "15:15", "entered": "15:26",
+                                  "words": "entered 15:26, past the 15:15 cut-off for new entries"}
+    assert "past the 15:15 cut-off" in out["method"]
+    no_ctx = lv.compute(option_req(opened_at=late.isoformat()), ctx=None, spot=None, spot_source=None,
+                        risk=LATE_RISK, now=late)
+    assert no_ctx["status"] == "AVAILABLE", "the premium stop needs neither the spot nor the daily ATR"
+
+
+def test_t2946_the_cutoff_flag_rides_on_normal_levels_and_an_earlier_entry_without_spot_stays_unavailable():
+    at_cut = datetime(2026, 10, 1, 15, 15, tzinfo=IST)   # AT the boundary is outside the entry window
+    with_spot = lv.compute(option_req(opened_at=at_cut.isoformat()), ctx=ctx(), spot=2159.9,
+                           spot_source="UNDERLYING_1M_CLOSE_AT_ENTRY", risk=LATE_RISK, now=at_cut)
+    assert with_spot["status"] == "AVAILABLE" and with_spot["past_cutoff"]["entered"] == "15:15"
+    early = lv.compute(option_req(), ctx=ctx(), spot=None, spot_source=None, risk=LATE_RISK, now=OPENED)
+    assert early["status"] == "UNAVAILABLE" and early["past_cutoff"] is None
+
+
 class BrokenCatalogue:
     async def catalogue(self):
         raise ValueError("Kite credentials unavailable")

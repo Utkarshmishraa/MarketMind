@@ -1693,59 +1693,12 @@ body {
   letter-spacing: 0.1em;
 }
 
-.signal-scan-button {
-  flex: 0 0 auto;
-  min-height: 40px;
-  padding: 0 15px;
-  border: 1px solid var(--accent);
-  border-radius: 8px;
-  background: var(--accent);
-  color: #0e1116;
-  font: 600 13px var(--font-sans);
-  cursor: pointer;
-  transition: filter 120ms ease, transform 120ms ease;
-}
 
-.signal-scan-button:hover:not(:disabled) {
-  filter: brightness(1.07);
-  transform: translateY(-1px);
-}
 
-.signal-scan-button:disabled {
-  opacity: 0.62;
-  cursor: wait;
-}
 
-.universe-switcher {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 16px;
-}
 
-.universe-switcher > * {
-  display: inline-flex;
-  align-items: center;
-  min-height: 33px;
-  padding: 0 11px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--muted);
-  font: 12px var(--font-mono);
-  letter-spacing: 0.03em;
-}
 
-.universe-switcher button:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
 
-.universe-switcher .universe-active {
-  border-color: rgba(198, 242, 119, 0.48);
-  background: rgba(198, 242, 119, 0.1);
-  color: var(--accent);
-}
 
 .dashboard-chips {
   display: flex;
@@ -1754,22 +1707,7 @@ body {
   margin-top: 6px;
 }
 
-.dash-chip {
-  display: inline-flex;
-  align-items: center;
-  min-height: 28px;
-  padding: 0 11px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--pill-text);
-  font: 600 13px var(--font-sans);
-  cursor: help;
-}
 
-.dash-chip.chip-buy { border-color: rgba(198, 242, 119, 0.4); color: var(--buy-text); }
-.dash-chip.chip-sell { border-color: rgba(241, 128, 116, 0.4); color: var(--sell-text); }
-.dash-chip.chip-test { border-color: rgba(240, 189, 103, 0.6); background: var(--watch-bg); color: var(--watch-text); }
 
 .opportunity-column {
   min-width: 0;
@@ -2359,12 +2297,8 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid va
   .signal-dashboard-header .dashboard-header-actions { flex-direction:column; align-items:flex-end; gap:4px; }
   .signal-dashboard-header .eyebrow { display:none; }
   .signal-dashboard-header .dashboard-chips { display:flex; flex-wrap:nowrap; overflow-x:auto; gap:4px; margin-top:5px; padding-bottom:3px; }
-  .signal-dashboard-header .dash-chip { flex-shrink:0; padding:3px 6px; font-size:12px; }
-  .signal-dashboard-header .signal-scan-button { padding:7px 9px; min-height:32px; font-size:12px; white-space:nowrap; }
   .compact-card-head>strong { font-size:14px; }
   .compact-index-card small,.compact-trade-card small { font-size:12px; margin-top:2px; line-height:1.3; }
-  .index-favourites { gap:4px; margin:4px 0; }
-  .index-favourites button { padding:4px 7px; font-size:12px; min-height:27px; }
   .index-summary { margin:5px 0; gap:8px; }
   .index-summary strong { font-size:19px; margin-right:5px; }
   .index-summary b { font-size:12px; }
@@ -2500,13 +2434,13 @@ html[data-density='comfort'] .chip, html[data-density='comfort'] .tag, html[data
 html[data-density='comfort'] .tone-chip, html[data-density='comfort'] .pill { font-size: 13.5px; }
 html[data-density='comfort'] .empty-state, html[data-density='comfort'] .empty-state strong { font-size: 14.5px; }
 html[data-density='comfort'] .viewport-layout .page-title, html[data-density='comfort'] .viewport-layout .content-wrap main>header h1 { font-size: 24px; }
-html[data-density='comfort'] .viewport-layout :is(button, select, input:not([type='checkbox']):not([type='radio'])):not(.metric-help button):not(.topbar-link):not(.density-toggle button):not(.statusbar-refresh):not(.section-tabs button):not([class*='ui-']):not(:where([data-fixed-height] *)) { min-height: 36px; }   /* T-1198: the :not() of retired v1 classes stay so this rule keeps its specificity (no cascade change); T-1816: a fixed-height line (data-fixed-height, :where = no specificity) keeps its own control height */
+html[data-density='comfort'] .viewport-layout :is(button, select, input:not([type='checkbox']):not([type='radio'])):not(.metric-help button):not(.topbar-link):not(.density-toggle button):not(.statusbar-refresh):not(.section-tabs button):not([class*='ui-']):not(:where([data-fixed-height] *)) { min-height: var(--ctl-h); }   /* T-2971: the one control height (lib/ui-core/ui.css --ctl-h; was 36 px with a mouse, the owner's 'bloated buttons'; a touch screen gets --tap-min from ui.css). T-1198: the :not() of retired v1 classes stay so this rule keeps its specificity (no cascade change); T-1816: a fixed-height line (data-fixed-height, :where = no specificity) keeps its own control height */
 html[data-density='comfort'] .viewport-layout :is(button, select, input):not(.density-toggle button):not([class*='ui-']) { font-size: 14px; }   /* T-1398: the layout components (ui-*) take their sizes from lib/ui-core/ui.css */
 html[data-density='comfort'] .compact-view-tabs button { padding: 7px 14px; font-size: 14px; }
 html[data-density='comfort'] .compact-view-tabs { gap: 6px; margin-bottom: 10px; }
 html[data-density='comfort'] .viewport-layout .content-wrap { padding: 16px 20px; }
 html[data-density='comfort'] .compact-index-card, html[data-density='comfort'] .compact-trade-card { padding: 14px 16px; }
-html[data-density='comfort'] .details-fold > summary { font-size: 14px; padding: 9px 12px; min-height: 36px; }
+html[data-density='comfort'] .details-fold > summary { font-size: 14px; padding: 4px 12px; min-height: var(--ctl-h); }   /* T-2971: the one control height */
 @media (max-width: 760px) { html[data-density='comfort'] .viewport-layout .content-wrap { padding: 12px; } }
 
 @keyframes spin { to { transform: rotate(360deg); } }

@@ -7,6 +7,8 @@
 // (Strip) only; no page draws its own copy, and the Market strip under the header keeps the index prices only. Compact
 // chips in a group that wraps (never cut): every chip's full words are its title and the "?" details. Pure view of the
 // shell's one status read (market-panel.js marketPanelView). Read-only: nothing here changes a mode, a setting or an order.
+// T-2970: while the checks are read the Ready chip shows '…' in the room 'Ready' takes (its name says 'Checking…'), so the
+// answer never widens or narrows the header row (the old 'Checking…' frame was 32 px wider than 'Ready': header CLS).
 import Link from 'next/link';
 import {Suspense, lazy, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {useDismiss} from '../ui/Popover';
@@ -45,7 +47,7 @@ export default function StatusChips({status, now, risk, learn = false}) {
         <Link href="/system?view=kite" prefetch={false} aria-label="Log in to Kite: System › Kite and accounts">Log in to Kite ›</Link></span> : null}
       <span className={`ui-tone ${styles.chip}`} data-chip="data" data-tone={v.data.tone} title={v.data.title}>{v.data.text}</span>
       <Link href="/system" prefetch={false} className={`ui-chip ${styles.chip} ${styles.ready}`} data-chip="ready" data-state={v.ready.state} data-tone={v.ready.tone}
-        title={v.ready.title} aria-label={`${v.ready.word}: open System › Health`}>{v.ready.word}</Link>
+        title={v.ready.title} aria-label={`${v.ready.word}: open System › Health`}>{v.ready.state === 'pending' ? '…' : v.ready.word}</Link>
       <Link href={OPEN_RISK_HREF} prefetch={false} className={`${styles.chip} ${styles.risk}`} data-chip="risk" data-testid="market-open-risk" data-state={v.risk.state}
         data-tone={v.risk.tone} title={v.risk.title || v.risk.text}>{v.risk.text}</Link>
       {/* T-2169: the button is a plain (unpainted) touch target; the small themed "?" circle is its inner ui-q mark */}

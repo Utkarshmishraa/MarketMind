@@ -58,7 +58,7 @@ def test_three_losing_closes_in_a_row_warn_with_the_day_net():
     out = guardrails.evaluate(CFG, pos, NOW)
     streak = rows(out)["loss_streak"]
     assert streak["status"] == "WARN" and streak["value"] == 3 and streak["limit"] == 3
-    assert streak["text"] == "3 losing trades in a row today, net -Rs 14,200."
+    assert streak["text"] == "3 losing trades in a row today, net −₹14,200."
     assert streak["text"] in out["warnings"] and out["blocking"] is False
 
 
@@ -190,8 +190,9 @@ def test_the_day_loss_setting_is_room_today_only_not_a_second_guardrail_row():
 
 
 def test_rupees_use_indian_grouping():
-    assert guardrails._rs(-132900) == "-Rs 1,32,900" and guardrails._rs(999) == "Rs 999"
-    assert guardrails._rs(12345678) == "Rs 1,23,45,678"
+    from shared.contracts.money import rupees   # T-2823: the one server money formatter
+    assert rupees(-132900) == "−₹1,32,900" and rupees(999) == "₹999"
+    assert rupees(12345678) == "₹1,23,45,678"
 
 
 def test_blocking_is_always_false():

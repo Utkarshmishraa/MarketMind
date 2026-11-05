@@ -19,7 +19,9 @@ function carryWords(timeFacts) {
   if (!c) return null;
   const kind = c.expiry_kind === 'MONTHLY' ? 'Monthly expiry' : c.expiry_kind === 'WEEKLY' ? 'Weekly expiry' : 'Expiry';
   const day = dayMonth(c.expiry);
-  const sessions = num(c.sessions_left) ? ` · ${c.sessions_left} session${c.sessions_left === 1 ? '' : 's'} left` : '';
+  // T-2849: the Tracker's one count (shared.session.trading_sessions_to_expiry: today not counted, the expiry day
+  // counted), in the words System uses for the same expiry
+  const sessions = num(c.sessions_left) ? ` · ${c.sessions_left} session${c.sessions_left === 1 ? '' : 's'} left after today` : '';
   const cost = num(c.holding_cost_rupees_per_lot_day)
     ? `Holding cost ≈ ${sentenceMoney(c.holding_cost_rupees_per_lot_day)} per lot per day (time decay, approximate)`
     : 'Holding cost per day: not available (no implied volatility or spot for this leg)';

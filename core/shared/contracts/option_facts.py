@@ -40,7 +40,7 @@ DEFAULTS: dict[str, Any] = {
     "model": {"risk_free_rate": market_rates.risk_free_rate(), "iv_min_pct": 5.0, "iv_max_pct": 80.0},
     "plan": {"default_exit_minutes": 60, "spread_width_steps": 2, "profit_steps_rupees_per_lot": [1000, 2500]},
     "flags": {"delta_low": 0.2, "delta_high": 0.7, "iv_percentile_high": 80},
-    "iv_history": {"min_days": 20, "db": ""},
+    "iv_history": {"min_days": 20},
 }
 
 
@@ -105,7 +105,8 @@ def add_trading_days(start: date, n: int, holiday_set: set[str]) -> date:
 
 
 # ── Black-Scholes (European approximation) ───────────────────────────────────
-def _cdf(x: float) -> float:
+def norm_cdf(x: float) -> float:
+    """The standard normal cumulative distribution (the one copy of the trading code, T-2788)."""
     return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
 
 
@@ -125,13 +126,13 @@ def bs_price(spot: float, strike: float, years: float, vol: float, rate: float, 
     d1, d2 = _d1_d2(spot, strike, years, vol, rate)
     disc = strike * math.exp(-rate * years)
     if side == "CE":
-        return spot * _cdf(d1) - disc * _cdf(d2)
-    return disc * _cdf(-d2) - spot * _cdf(-d1)
+        return spot * norm_cdf(d1) - disc * norm_cdf(d2)
+    return disc * norm_cdf(-d2) - spot * norm_cdf(-d1)
 
 
 def bs_delta(spot: float, strike: float, years: float, vol: float, rate: float, side: str) -> float:
     d1, _ = _d1_d2(spot, strike, years, vol, rate)
-    return _cdf(d1) if side == "CE" else _cdf(d1) - 1.0
+    return norm_cdf(d1) if side == "CE" else norm_cdf(d1) - 1.0
 
 
 def bs_gamma(spot: float, strike: float, years: float, vol: float, rate: float) -> float:
@@ -140,11 +141,16 @@ def bs_gamma(spot: float, strike: float, years: float, vol: float, rate: float) 
     return _pdf(d1) / (spot * vol * math.sqrt(years))
 
 
-def implied_vol(price: float, spot: float, strike: float, years: float, rate: float, side: str) -> float | None:
-    """Black-Scholes implied volatility (a fraction) solved from an option's price by bisection between 1 % and 300 %;
-    None when the price lies outside that band (or the contract has expired). The ONE solver of the trading code
-    (ideas' staged levels, the backtest tools and trades' expected open share it; was ideas.ideas.options)."""
-    low, high = 0.01, 3.0
+IV_BAND = (0.01, 3.0)   # the default solver band (a fraction: 1 % to 300 %)
+
+
+def implied_vol(price: float, spot: float, strike: float, years: float, rate: float, side: str, *,
+                band: tuple[float, float] = IV_BAND) -> float | None:
+    """Black-Scholes implied volatility (a fraction) solved from an option's price by bisection inside ``band``
+    (default 1 % to 300 %); None when the price lies outside that band (or the contract has expired). The ONE solver
+    of the trading code (ideas' staged levels, the backtest tools, trades' expected open and, T-2788, market-data's
+    option chain with its wider band share it; was ideas.ideas.options and market_data.options)."""
+    low, high = band
     if years <= 0 or not bs_price(spot, strike, years, low, rate, side) <= price <= bs_price(
             spot, strike, years, high, rate, side):
         return None
@@ -183,7 +189,7 @@ def bs_theta_per_day(spot: float, strike: float, years: float, vol: float, rate:
     d1, d2 = _d1_d2(spot, strike, years, vol, rate)
     decay = -spot * _pdf(d1) * vol / (2.0 * math.sqrt(years))
     carry = rate * strike * math.exp(-rate * years)
-    annual = decay - carry * _cdf(d2) if side == "CE" else decay + carry * _cdf(-d2)
+    annual = decay - carry * norm_cdf(d2) if side == "CE" else decay + carry * norm_cdf(-d2)
     return annual / DAYS_PER_YEAR
 
 
@@ -374,7 +380,8 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
                            "expiry_note": None}
     if isinstance(expiry, date):
         out["dte_calendar"] = (expiry - today).days
-        out["dte_trading"] = shared.session.sessions_between(today, expiry, holiday_set)   # T-2107: one counter
+        # T-2107 / T-2849: the one sessions-to-expiry count (today not counted, the expiry day counted)
+        out["dte_trading"] = shared.session.trading_sessions_to_expiry(today, expiry, holidays=holiday_set)
         out["expires_today"] = expiry == today
         if out["expires_today"]:
             out["expiry_note"] = ("EXPIRES TODAY: time value is zero at expiry; holding a bought option to expiry in "
@@ -387,6 +394,7 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
     if not rule["applies"] and isinstance(expiry, date):
         kind = expiry_kind(tradingsymbol, underlying)
         out["carry"] = {"expiry": expiry.isoformat(), "expiry_kind": kind, "sessions_left": out["dte_trading"],
+                        "sessions_left_basis": shared.session.SESSIONS_TO_EXPIRY_BASIS,
                         "holding_cost_rupees_per_lot_day": None, "theta_per_day_points": None,
                         "holding_cost_label": HOLDING_COST_LABEL, "gap_note": GAP_NOTE, "unavailable": {}}
         if kind is None:

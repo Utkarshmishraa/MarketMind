@@ -183,12 +183,16 @@ async def lifespan(app: FastAPI):
         gateway_shadow.start()   # T-1830 prep: gateway vs direct account reads, while MIA_KITE_GATEWAY_READS is off
         from src.services.chart_history_service import warm_parsed_caches
         warm_parsed_caches()   # T-1675: disk only, in the background; never delays startup or health
+        from src.controllers.session_controller import warm_inputs
+        warm_inputs()   # T-2738: the Session checks' inputs, measured once in the background
     try:
         yield
     finally:
         if workers_enabled:
             stop_journal()
             gateway_shadow.stop()
+        from src.core import http_clients
+        http_clients.close_all()   # T-2996: the shared upstream clients (dashboard quotes, ideas quotes)
 
     log.event(
         "application_shutdown_completed",

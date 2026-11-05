@@ -39,7 +39,9 @@ from __future__ import annotations
 from datetime import datetime
 
 from ideas.clock import ist_hhmm
+from ideas.ideas import direction_arbiter
 from ideas.ideas.series import IST
+from shared.contracts.money import rupees
 from shared.contracts.numeric import finite_number as _num
 
 
@@ -50,11 +52,6 @@ QUOTED_KINDS = ("OPTION", "FUTURE")   # judged on the live bid / ask of their co
 MODELLED_KINDS = ("OPTION", "FUTURE", "EQUITY")
 LANES = ("items", "blocked", "hard_to_exit", "held", "notices", "watch")
 SIDE_CAP_NOW = "side_cap_now"   # T-2014: the card annotation's same-side cap decision in force (router.mark_side_capped)
-
-
-def rupees(value: float, signed: bool = False) -> str:
-    sign = ("+" if value > 0 else "−" if value < 0 else "") if signed else ("−" if value < 0 else "")
-    return f"{sign}₹{abs(round(value)):,.0f}"
 
 
 def _price(value: float) -> str:
@@ -82,6 +79,30 @@ def kind_of(item: dict) -> str:
     if item.get("category") == "STOCK_IDEA" or kind in ("STOCK", "EQUITY", "CASH"):
         return "EQUITY"
     return kind
+
+
+# T-2951 (T-2737 owner-vs-system study 5 Nov: 19 index option ideas among 824 stock-option ideas in 1,853 records, and
+# the owner's profit came from NIFTY): every Desk row says its asset lane, so index option ideas get their own group in
+# the Desk list and their own why-none counts and are never buried under stock options.
+INDEX_OPTION, STOCK_OPTION, STOCK, OTHER = "INDEX_OPTION", "STOCK_OPTION", "STOCK", "OTHER"
+ASSET_LANES = (INDEX_OPTION, STOCK_OPTION, STOCK, OTHER)
+ASSET_LANE_WORDS = {INDEX_OPTION: "index options", STOCK_OPTION: "stock options", STOCK: "stocks", OTHER: "other"}
+
+
+def asset_lane(item: dict) -> str:
+    """INDEX_OPTION / STOCK_OPTION (an option or future idea on an index or a stock: its underlying, else its symbol,
+    through the one index-name home shared.contracts.kite_names), STOCK (an equity idea) or OTHER (an index plan, a
+    notice)."""
+    from shared.contracts.kite_names import is_index
+    kind = kind_of(item)
+    if kind == "EQUITY":
+        return STOCK
+    if kind not in QUOTED_KINDS:
+        return OTHER
+    pay = _pay(item)
+    contract = pay.get("contract") if isinstance(pay.get("contract"), dict) else {}
+    name = contract.get("underlying") or pay.get("symbol") or item.get("symbol")
+    return INDEX_OPTION if is_index(str(name or "")) else STOCK_OPTION
 
 
 def sign_of(item: dict) -> int:
@@ -196,7 +217,7 @@ def backtest_figure(item: dict) -> tuple[bool, str]:
     if exp is None:
         exp = _num(verdict.get("expectancy"))
     if hold is None and verdict.get("verdict") == "ELIGIBLE":
-        return True, "Backtest eligible" + (f" ({rupees(exp, True)}/lot)" if exp is not None else "")
+        return True, "Backtest eligible" + (f" ({rupees(exp, signed=True)}/lot)" if exp is not None else "")
     if exp is not None and exp < 0:
         return False, f"Backtest loses: {rupees(exp)}/lot after costs"
     if exp is None and (text := unavailable_text(verdict, hold)) is not None:
@@ -204,7 +225,7 @@ def backtest_figure(item: dict) -> tuple[bool, str]:
     if hold is not None:
         return False, f"Backtest held it: {hold.get('reason') or hold.get('code') or 'no reason recorded'}"
     if exp is not None and exp > 0:
-        return True, f"Backtest {rupees(exp, True)}/lot after costs"
+        return True, f"Backtest {rupees(exp, signed=True)}/lot after costs"
     return False, f"Backtest unproven: {_no_evidence_why(verdict)}"
 
 
@@ -235,7 +256,7 @@ def backtest_advisory(item: dict) -> dict:
     if t1 is not None:
         facts.append(f"T1 {t1:.0%}" + (f" vs {be:.0%} needed" if be is not None else ""))
     if stressed is not None:
-        facts.append(f"with double costs {rupees(stressed, True)}")
+        facts.append(f"with double costs {rupees(stressed, signed=True)}")
     if exp is not None and (faults := verdict_faults(gate)):   # T-2121: a figure resting on a faulty input says so
         facts.append(f"data note: {FAULT_TEXT.get(faults[0], faults[0])}")
     detail = f" ({', '.join(facts)})" if facts else ""
@@ -244,7 +265,7 @@ def backtest_advisory(item: dict) -> dict:
         return {"text": f"{text} — advisory, not a block", "tone": "warn"}
     head = f"Backtest ({judged_exit_words()})"
     if exp > 0:
-        return {"text": f"{head}: makes {rupees(exp, True)} / lot after costs{detail} — advisory", "tone": "good"}
+        return {"text": f"{head}: makes {rupees(exp, signed=True)} / lot after costs{detail} — advisory", "tone": "good"}
     if exp < 0:
         return {"text": f"{head}: loses {rupees(abs(exp))} / lot after costs{detail} — advisory, not a block",
                 "tone": "warn"}
@@ -394,7 +415,7 @@ def paper_block(item: dict, lv: dict | None = None) -> str | None:
     per_lot = None
     if triggered and now_out is not None and lv["lot"]:
         per_lot = round(sign * (now_out - entry) * lv["lot"], 2)
-        head = f"If {verb} at the trigger: {rupees(per_lot, True)} / {unit} (paper)"
+        head = f"If {verb} at the trigger: {rupees(per_lot, signed=True)} / {unit} (paper)"
     elif triggered:
         head = f"If {verb} at the trigger: result unknown (lot size or exit price missing) (paper)"
     else:
@@ -412,16 +433,17 @@ def side_cap_reason(item: dict) -> str | None:
         return None
     if cap.get("unreadable"):
         return "Information only: the per-side limit could not be checked"
-    limit = cap.get("max_open_same_side")
-    return f"Information only: {limit}-per-side limit full" if limit else "Information only: per-side limit full"
+    limit = cap.get("max_open_same_side")   # T-2914: named as a risk limit, never as a quality verdict
+    held = f"{direction_arbiter.SIDE_CAP_HELD} ({limit} per side)" if limit else direction_arbiter.SIDE_CAP_HELD
+    return f"Information only: {held}: {direction_arbiter.SIDE_CAP_RISK_NOTE}"
 
 
 def readiness_reason(item: dict) -> tuple[str, str] | None:
     """(plain reason, why group) when an entry card may not be Ready to take for a reason of the 2 Nov review, first
     in this order: rules unreadable (fails closed), target already hit (T-2690), against the market now or market
     direction unknown (T-2689: the entry's ``detail.market_now``, stamped at its bar close), contradicted by trend now
-    (T-2642: the entry's ``detail.confirmation``, stamped at signal time), missed - arrived late (T-2692), idea type
-    not proven on paper (T-2688). None when none applies (or the card carries none of these facts). Too close to the
+    (T-2642: the entry's ``detail.confirmation``, stamped at signal time), missed - arrived late (T-2692), an option
+    card not with the NIFTY day (T-2952), no backtest support (T-2961), idea type not proven on paper (T-2688). None when none applies (or the card carries none of these facts). Too close to the
     plan exit is ``near_exit_reason``, judged after the risk gate's own time checks (a closed entry window names itself first)."""
     from ideas.ideas import card_readiness, market_now
     pay = _pay(item)
@@ -439,6 +461,10 @@ def readiness_reason(item: dict) -> tuple[str, str] | None:
         return trend, "against_trend"
     if now.get("missed"):
         return str(now["missed"]), "missed"
+    if now.get("against_day"):   # T-2952: an option card not with the NIFTY day (H4) is never Ready - verified
+        return str(now["against_day"]), "against_day"
+    if now.get("no_backtest_support"):   # T-2961: NIFTY BANK opening-range / staged index cards (the line says why)
+        return str(now["no_backtest_support"]), "no_backtest_support"
     if now.get("unproven"):   # T-2688: the idea type is watch only until its paper record is positive
         return str(now["unproven"]), "unproven"
     return None
@@ -465,14 +491,20 @@ def chase_reason(item: dict, lv: dict) -> str | None:
     if now_in is not None:
         parts.append(f"now {_price(now_in)}" + (f" ({pct:+.1f}%)" if pct is not None else ""))
     tail = f"; chase limit {limit:g}%" if limit is not None else ""
-    return f"Premium already ran: {', '.join(parts)}{tail}"
+    return f"{_ran_word(item)} already ran: {', '.join(parts)}{tail}"
+
+
+def _ran_word(item: dict) -> str:
+    """T-2889: a stock card's chase is its share price, not a premium (the one premium_chase rule judges both)."""
+    return "Premium" if kind_of(item) in QUOTED_KINDS else "Price"
 
 
 # T-2690: the card's plain marker when it must look non-actionable on the Desk (greyed, no take wording)
 NOT_ACTIONABLE = {"target_hit": "Target already hit", "against_market": "Against the market now", "missed": "Missed",
                   "near_exit": "Too close to the plan exit", "chased": "Premium already ran",
                   "watch_card": "Watch card - no entry yet", "unreadable": "Not takeable",
-                  "unproven": "Watch only - type not proven", "against_trend": "Contradicted by trend now"}
+                  "unproven": "Watch only - type not proven", "against_trend": "Contradicted by trend now",
+                  "against_day": "Not with the NIFTY day", "no_backtest_support": "No backtest support"}
 
 
 def verdict(item: dict, lane: str, advisory: bool | None = None) -> dict:
@@ -490,13 +522,18 @@ def _judge(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
     of the one rule that decided the row; it is never sent with the row (T-2431: why_none counts it)."""
     out, group = _verdict(item, lane, advisory)
     if group in NOT_ACTIONABLE:   # T-2690: the Desk greys the card and names why in a few words
-        out["not_actionable"] = NOT_ACTIONABLE[group]
+        out["not_actionable"] = (f"{_ran_word(item)} already ran" if group == "chased" else NOT_ACTIONABLE[group])
     if group == "watch_card":
         group = None   # a watch row is no setup (why_none)
     from ideas.ideas.card_readiness import NOW_KEY
     now = item.get(NOW_KEY) if isinstance(item.get(NOW_KEY), dict) else {}
     if isinstance(now.get("levels"), dict) and now["levels"].get("stale"):   # T-2690: "levels are N min old"
         out["levels_age"] = now["levels"]["text"]
+    if isinstance(now.get("nifty_day"), dict):   # T-2952: the card's verification line "With the NIFTY day: yes / no"
+        day = now["nifty_day"]   # {ok, detail}: the Desk builds "yes / no / unknown" from ok (desk-rows niftyDayOf)
+        out["nifty_day"] = {"ok": day.get("ok"), "detail": str(day.get("detail") or "")}
+    if now.get("no_backtest_support"):   # T-2961: the card's visible line, whatever else holds it
+        out["backtest_support"] = str(now["no_backtest_support"])
     status = str(item.get("status") or "").upper()
     if advisory and not item.get("test") and lane != "held" and status != "HELD_BACKTEST":
         out["backtest_advisory"] = backtest_advisory(item)
@@ -555,12 +592,21 @@ def _verdict(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
     from ideas.ideas.card_readiness import NOW_KEY
     facts = item.get(NOW_KEY) if isinstance(item.get(NOW_KEY), dict) else {}
     proven = [str(facts["proven"])] if facts.get("proven") else []   # owner 5 Nov: the type's paper record first
-    out = {"desk_action": TAKE, "why_take": " · ".join([*proven, *([] if advisory else [bt_words]), "Risk checks pass",
+    day = _day_words(facts["nifty_day"]) if isinstance(facts.get("nifty_day"), dict) else {}
+    with_day = [str(day["text"])] if day.get("ok") is True else []   # T-2952
+    out = {"desk_action": TAKE, "why_take": " · ".join([*proven, *with_day, *([] if advisory else [bt_words]),
+                                                         "Risk checks pass",
                                                          liq_words, trig_words, "Inside the entry window"])}
     risk = risk_1_lot(item, lv)
     if risk is not None:
         out["risk_1_lot"] = risk
     return out, "take"
+
+
+def _day_words(day: dict) -> dict:
+    """{ok, answer, detail, text} of a row's stored {ok, detail} NIFTY-day check (market_now.day_fact: one wording)."""
+    from ideas.ideas.market_now import day_fact
+    return day_fact(day.get("ok"), str(day.get("detail") or ""))
 
 
 def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None, advisory: bool | None = None,
@@ -578,10 +624,13 @@ def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None, ad
             if not isinstance(item, dict):
                 continue
             for key in ("desk_action", "watch_reason", "why_take", "risk_1_lot", "ready_since", "ready_alert_key", "paper",
-                        "backtest_advisory", "not_actionable", "levels_age"):
+                        "backtest_advisory", "not_actionable", "levels_age", "nifty_day", "backtest_support",
+                        "asset_lane"):
                 item.pop(key, None)
             out, group = _judge(item, lane, advisory)
             item.update(out)
+            if asset_lane(item) == INDEX_OPTION:   # T-2951: only the index rows say it (the Desk body stays in budget)
+                item["asset_lane"] = INDEX_OPTION
             if seen is not None:
                 seen.append((item, group))
             if item["desk_action"] == TAKE:
@@ -615,14 +664,15 @@ def fact_of(item: dict, now: datetime):
 # listed in this order.
 NOT_READY_WORDS = {
     "backtest": "held by the backtest", "paper_only": "paper only (options are being rebuilt)",
-    "side_cap": "per-side limit full", "approved": "already approved", "not_open": "no longer open",
+    "side_cap": direction_arbiter.SIDE_CAP_COUNT_WORDS, "approved": "already approved", "not_open": "no longer open",
     "too_late": "too late to enter", "market_closed": "market closed", "expiry": "contract expiring",
     "liquidity": "failed liquidity", "risk": "failed a risk check", "no_price": "no live price",
     "stopped": "already through the stop", "waiting": "entry not reached yet",
     "against_market": "against the market now", "missed": "missed (arrived late)", "chased": "premium already ran",
     "target_hit": "target already hit", "near_exit": "too close to the plan exit",
     "unreadable": "readiness rules unreadable", "unproven": "idea type not proven on paper",
-    "against_trend": "contradicted by trend now",
+    "against_trend": "contradicted by trend now", "against_day": "not with the NIFTY day",
+    "no_backtest_support": "no backtest support (NIFTY BANK since its weekly options ended)",
 }
 
 
@@ -643,11 +693,23 @@ def why_none(seen: list, now: datetime) -> dict:
     setups today: 9 held by the backtest, 2 too late to enter, 1 failed liquidity"; "No setups today yet." when there
     were none). The Desk shows it only while nothing is Ready to take."""
     today = now.astimezone(IST).date()
+    todays = [(item, group) for item, group in seen if group is not None and _row_day(item) == today]
+    out = _why_none_of(todays)
+    # T-2951: the same count per asset lane (index options first), so the index ideas' reasons are never buried
+    lanes = {}
+    for lane in ASSET_LANES:
+        rows = [(item, group) for item, group in todays if (item.get("asset_lane") or asset_lane(item)) == lane]
+        if rows:
+            lanes[lane] = {**_why_none_of(rows), "label": ASSET_LANE_WORDS[lane]}
+    out["by_lane"] = lanes
+    return out
+
+
+def _why_none_of(rows: list) -> dict:
+    """``why_none``'s count of (row, group) pairs already cut to today's setups."""
     tally: dict[str, int] = {}
     ready = 0
-    for item, group in seen:
-        if group is None or _row_day(item) != today:
-            continue
+    for _item, group in rows:
         if group == "take":
             ready += 1
         else:

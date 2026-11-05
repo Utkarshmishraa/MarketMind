@@ -28,7 +28,7 @@ def test_the_positions_view_carries_the_entry_reward_risk_check(env):
     poll(tracker, up, NOW)
     view = tracker.positions(NOW)["items"][0]
     assert view["risk"]["checks"] == [CHECK]                 # old: the key was dropped
-    assert view["risk"]["rupees_to_stop"] == 1560.0
+    assert view["risk"]["rupees_to_stop_at_entry"] == 1560.0   # T-2844: rupees_to_stop is risk_now's open risk
 
 
 def test_a_position_without_stored_checks_gives_an_empty_list(env):

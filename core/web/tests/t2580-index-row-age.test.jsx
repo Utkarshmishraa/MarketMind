@@ -52,11 +52,18 @@ describe('T-2580 the index row has one shared data age', () => {
     expect(indicesView({indices: null}, NOW, null).age).toMatchObject({text: '—', state: 'unavailable'});
   });
 
-  it('the index gap, the moving-row gap and the cell widths come from layout.json ticker', () => {
+  it('the index gap and the cell widths come from layout.json ticker; the row wraps and never moves (T-2767)', () => {
     const tokens = readFileSync(new URL('../app/ui-tokens.css', import.meta.url), 'utf8');
     const css = readFileSync(new URL('../components/shell/Shell.module.css', import.meta.url), 'utf8');
     expect(tokens).toContain(`--ticker-index-gap: ${LAYOUT.ticker.indexGap}px;`);
-    expect(tokens).toContain(`--ticker-gap: ${LAYOUT.ticker.gap}px;`);
+    // T-2767 (T-2764 hand-back: the row wraps, so the moving loop was never reached): no loop settings, no animation,
+    // one copy of the rows (old code: pxPerSec / gap / minSeconds, a marquee keyframe and a hidden second copy)
+    expect(Object.keys(LAYOUT.ticker)).not.toEqual(expect.arrayContaining(['pxPerSec']));
+    expect([LAYOUT.ticker.gap, LAYOUT.ticker.minSeconds]).toEqual([undefined, undefined]);
+    expect(css).not.toMatch(/@keyframes ticker|data-ticker|--ticker-gap/);
+    const html = renderToStaticMarkup(<MarketPanel status={status([3, 5, 7, 4, 2])} now={NOW} risk={null} />);
+    expect(html.match(/data-testid="market-indices"/g)).toHaveLength(1);
+    expect(html).not.toMatch(/data-copy|data-ticker/);
     expect(tokens).toContain(`--ticker-age-w: ${LAYOUT.ticker.cellCh.age}ch;`);
     expect(css).toMatch(/\.mktTable, \.mktTable tbody \{ display: flex; flex-wrap: wrap; gap: 2px var\(--ticker-index-gap\); \}/);
     expect(css).toMatch(/\.mktTable td\.age \{ min-width: var\(--ticker-age-w\); \}/);

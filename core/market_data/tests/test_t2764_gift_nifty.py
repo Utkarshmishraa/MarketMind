@@ -218,11 +218,13 @@ def test_the_live_value_rides_the_index_answer_with_its_change_since_the_nse_clo
     assert out["live"]["ltp"] == 24344.0 and out["live_error"] is None
 
 
-def test_the_live_value_without_a_close_read_uses_kites_change_and_a_refusal_is_reported(tmp_path):
+def test_t2912_the_live_value_without_a_close_read_shows_no_change_and_a_refusal_is_reported(tmp_path):
+    """T-2912: Kite's GIFT previous close (here 23,950) is never the strip's change reference."""
     store, kite = g.GiftStore(tmp_path / "gift.sqlite3"), FakeKite([index_row()])
     _quote(kite, 24344.0, 23950.0, token=291849, stamp="2026-11-05 00:29:58", name="NSEIX:GIFT NIFTY", close=23950.0)
     v = asyncio.run(g.GiftLive(kite, store, NIFTY, clock=lambda: at(5, 0, 30)).read(CFG))["live"]
-    assert (v["change"], v["reference"]) == (394.0, "KITE_PREVIOUS_CLOSE")
+    assert (v["ltp"], v["change"], v["change_pct"], v["reference"]) == (24344.0, None, None, None)
+    assert v["reference_reason"] == g.NO_CLOSE_READ and "kite_previous_close" not in v
     # the forum oddity: another contract's price for "NSEIX:GIFT NIFTY": refused, nothing shown, the reason reported
     _quote(kite, 10698.45, 23950.0, token=291849, stamp="2026-11-05 00:29:58", name="NSEIX:GIFT NIFTY")
     out = asyncio.run(g.GiftLive(kite, store, NIFTY, clock=lambda: at(5, 0, 30)).read(CFG))
@@ -271,6 +273,30 @@ def test_no_estimate_without_a_basis_or_after_a_roll(tmp_path):
     assert g.current_estimate(store, CFG, at(5, 8, 1))["status"] == "ROLLED"
 
 
+def test_t2910_the_index_rows_roll_check_compares_the_instrument_not_only_the_symbol(tmp_path):
+    """T-2910: the INDEX row's tradingsymbol is always 'GIFT NIFTY', so the old symbol-only check never fired for it.
+    Another instrument token under the same symbol (Kite re-mapped the row) is not like-for-like: ROLLED."""
+    store = g.GiftStore(tmp_path / "gift.sqlite3")
+    store.add_quote({"at": at(4, 15, 25).isoformat(), "target_session": "2026-11-05", "tradingsymbol": "GIFT NIFTY",
+                     "instrument_token": 291849, "expiry": "", "ltp": 23990.0})
+    store.set_basis({"session": "2026-11-04", "tradingsymbol": "GIFT NIFTY", "gift_at": at(4, 15, 25).isoformat(),
+                     "gift_ltp": 23990.0, "nifty_close": 23900.0, "basis": 90.0, "recorded_at": at(4, 15, 40).isoformat()})
+    store.add_quote({"at": at(5, 8, 0).isoformat(), "target_session": "2026-11-05", "tradingsymbol": "GIFT NIFTY",
+                     "instrument_token": 291849, "expiry": "", "ltp": 24100.0})
+    assert g.current_estimate(store, CFG, at(5, 8, 1))["status"] == "OK"          # the same instrument: an estimate
+    store.add_quote({"at": at(5, 8, 30).isoformat(), "target_session": "2026-11-05", "tradingsymbol": "GIFT NIFTY",
+                     "instrument_token": 777001, "expiry": "", "ltp": 24120.0})
+    est = g.current_estimate(store, CFG, at(5, 8, 31))
+    assert est["status"] == "ROLLED" and "token 291849 -> 777001" in est["reason"]
+    # the near-close basis (no basis row) carries the instrument of the quote it came from
+    store2 = g.GiftStore(tmp_path / "g2.sqlite3")
+    store2.add_quote({"at": at(4, 15, 25).isoformat(), "target_session": "2026-11-05", "tradingsymbol": "GIFT NIFTY",
+                      "instrument_token": 291849, "expiry": "", "ltp": 23990.0})
+    store2.add_quote({"at": at(5, 8, 30).isoformat(), "target_session": "2026-11-05", "tradingsymbol": "GIFT NIFTY",
+                      "instrument_token": 777001, "expiry": "", "ltp": 24120.0})
+    assert g.current_estimate(store2, CFG, at(5, 8, 31), nifty_last=NIFTY_LAST)["status"] == "ROLLED"
+
+
 def test_gift_rides_the_indices_answer_live(tmp_path, monkeypatch):
     """The strip's ONE index poll (/api/market/indices) carries GIFT NIFTY's live value from the index row, off-market
     too (00:30 IST here is outside NSE hours; GIFT trades), next to the NIFTY rows."""
@@ -294,14 +320,13 @@ def test_gift_rides_the_indices_answer_live(tmp_path, monkeypatch):
     app.state.gift_live.clock = lambda: at(5, 0, 30)
     body = TestClient(app).get("/api/market/indices").json()
     live = body["gift_nifty"]["live"]
-    assert (live["ltp"], live["tradingsymbol"], live["change"], live["state"]) == (24344.0, "GIFT NIFTY", 394.0, "LIVE")
+    # no GIFT read at the last NSE close in this store: no change (T-2912: never Kite's previous close)
+    assert (live["ltp"], live["tradingsymbol"], live["change"], live["state"]) == (24344.0, "GIFT NIFTY", None, "LIVE")
     assert body["indices"][0]["symbol"] == "NIFTY" and KITE == "KITE"
     assert kite.calls[-1] == ["NSEIX:GIFT NIFTY", NIFTY]
 
 
-# ── owner 5 Nov 2026: the labelled approximate basis when nothing was recorded at the previous close ────────────────
-LIVE = {"live": {"ltp": 24341.0, "tradingsymbol": "GIFT NIFTY", "reference": "KITE_PREVIOUS_CLOSE",
-                 "reference_price": 23950.0, "kite_previous_close": 23950.0}, "live_error": None}
+# ── T-2912 (5 Nov 2026): Kite's GIFT previous close is never a basis ────────────────────────────────────────────────
 NIFTY_LAST = {"date": "2026-11-04", "close": 23900.0}
 
 
@@ -310,51 +335,102 @@ def _night_quote(store, ltp=24341.0, symbol="GIFT NIFTY"):
                      "instrument_token": 291849, "expiry": "", "ltp": ltp})
 
 
-def test_without_a_recorded_basis_the_approximate_one_is_used_and_labelled(tmp_path):
+def test_t2912_without_a_gift_price_at_the_close_there_is_no_estimate_whatever_kite_says(tmp_path):
+    """5 Nov: Kite's GIFT previous close read 23,950 at night, 23,240 after its reset, 24,374 at noon. The old code took a
+    plausible one (23,950 vs NIFTY 23,900) as an APPROXIMATE basis; now nothing but a recorded GIFT price at the close."""
     store = g.GiftStore(tmp_path / "gift.sqlite3")
     _night_quote(store)
-    assert g.current_estimate(store, CFG, at(5, 1, 14))["status"] == "NO_BASIS"        # nothing held: no estimate
-    est = g.current_estimate(store, CFG, at(5, 1, 14), live=LIVE, nifty_last=NIFTY_LAST)
-    assert (est["status"], est["basis"], est["previous_close"]) == ("OK", 50.0, 23900.0)   # 23950 - 23900
-    assert est["implied_open"] == 24291.0 and est["basis_source"] == g.APPROXIMATE_BASIS
-    assert est["label"] == "RESEARCH · APPROXIMATE" and est["summary"]["label"] == "RESEARCH"
-    wide = CFG["estimate"]["approximate_basis"]          # no scored sessions: the base half-width, widened
-    half = wide["range_factor"] * wide["base_range_pct"]
-    assert est["range_pct"] == [round(est["implied_gap_pct"] - half, 3), round(est["implied_gap_pct"] + half, 3)]
-    assert "approximate basis" in est["short_line"] and "approximate basis" in est["line"]
-    assert est["line"].endswith("· RESEARCH · APPROXIMATE")
-    # NIFTY's close of another session, or a GIFT close that is not near NIFTY: no fallback
-    assert g.current_estimate(store, CFG, at(5, 1, 14), live=LIVE,
-                              nifty_last={"date": "2026-11-03", "close": 23900.0})["status"] == "NO_BASIS"
-    odd = {"live": {**LIVE["live"], "kite_previous_close": 10698.45}}
-    assert g.current_estimate(store, CFG, at(5, 1, 14), live=odd, nifty_last=NIFTY_LAST)["status"] == "NO_BASIS"
+    est = g.current_estimate(store, CFG, at(5, 1, 14), nifty_last=NIFTY_LAST)
+    assert est["status"] == "NO_BASIS" and "line" not in est
+    assert not hasattr(g, "approximate_basis") and not hasattr(g, "APPROXIMATE_BASIS")
+    assert "approximate_basis" not in CFG["estimate"]
+    live = {"live": {"ltp": 24341.0, "tradingsymbol": "GIFT NIFTY", "reference": None, "reference_price": None},
+            "live_error": None}
+    view = g.status_view(store, CFG, at(5, 1, 14), None, live, NIFTY_LAST)
+    assert view["status"] == "NO_BASIS" and view["live"]["ltp"] == 24341.0
 
 
-def test_a_recorded_basis_is_preferred_over_the_approximate_one(tmp_path):
+def test_a_recorded_basis_is_preferred_over_the_near_close_quote(tmp_path):
     store = g.GiftStore(tmp_path / "gift.sqlite3")
     _night_quote(store)
+    store.add_quote({"at": at(4, 15, 25).isoformat(), "target_session": "2026-11-05", "tradingsymbol": "GIFT NIFTY",
+                     "instrument_token": 291849, "expiry": "", "ltp": 23970.0})
     store.set_basis({"session": "2026-11-04", "tradingsymbol": "GIFT NIFTY", "gift_at": at(4, 15, 25).isoformat(),
                      "gift_ltp": 23990.0, "nifty_close": 23900.0, "basis": 90.0, "recorded_at": at(4, 15, 40).isoformat()})
-    est = g.current_estimate(store, CFG, at(5, 1, 14), live=LIVE, nifty_last=NIFTY_LAST)
+    est = g.current_estimate(store, CFG, at(5, 1, 14), nifty_last=NIFTY_LAST)
     assert (est["basis"], est["basis_source"], est["label"]) == (90.0, g.RECORDED_BASIS, "RESEARCH")
-    assert "range_pct" not in est and "approximate" not in est["line"]
+    assert "range_pct" not in est
 
 
-def test_an_approximate_estimate_is_never_scored(tmp_path):
+def test_a_near_close_estimate_is_never_scored(tmp_path):
     store = g.GiftStore(tmp_path / "gift.sqlite3")
-    _night_quote(store)       # the approximate estimate was shown before the open; the scorer has no recorded basis
-    assert g.current_estimate(store, CFG, at(5, 1, 14), live=LIVE, nifty_last=NIFTY_LAST)["status"] == "OK"
+    _night_quote(store)
+    store.add_quote({"at": at(4, 15, 25).isoformat(), "target_session": "2026-11-05", "tradingsymbol": "GIFT NIFTY",
+                     "instrument_token": 291849, "expiry": "", "ltp": 23970.0})
+    assert g.current_estimate(store, CFG, at(5, 1, 14), nifty_last=NIFTY_LAST)["basis_source"] == g.NEAR_CLOSE_BASIS
     assert g.take_score(store, date(2026, 11, 5), at(5, 16, 0), 24300.0) is None and store.scores() == []
-
-
-def test_the_live_value_carries_kites_previous_close_for_the_fallback():
-    c = {"tradingsymbol": "GIFT NIFTY", "kind": "INDEX"}
-    q = {"last_price": 24341.0, "last_trade_time": "2026-11-05 01:13:58", "ohlc": {"close": 23950.0}}
-    v = g.live_view(q, c, {"gift_ltp": 23990.0, "gift_at": at(4, 15, 25).isoformat()}, CFG, at(5, 1, 14))
-    assert (v["reference"], v["kite_previous_close"]) == ("NSE_CLOSE", 23950.0)   # held even with an NSE-close reference
 
 
 def test_line_shows_the_range_and_error_once_scored():
     est = {"implied_gap_pct": 0.6, "range_pct": [0.3, 0.9],
            "summary": {"sessions": 12, "mean_abs_error_pct": 0.3, "label": "RESEARCH"}}
     assert g.line_text(est) == "GIFT NIFTY implies open ~+0.6% (range +0.3..+0.9%, error ±0.3% from 12 sessions) · RESEARCH"
+
+
+def test_a_gift_price_far_from_niftys_close_gives_no_basis():
+    assert g.plausible_close(23950.0, 23960.6, CFG) is True
+    assert g.plausible_close(23240.0, 23960.6, CFG) is False            # -3%: not GIFT's price at the close
+
+
+def test_owner_5nov_1551_a_recorded_quote_near_the_close_is_the_basis_before_kites_previous_close(tmp_path):
+    """Live 5 Nov 15:51: no basis row for the 5 Nov close, Kite's GIFT previous close 24,374 (stale) gave +0.86%, while
+    the recorded 15:25 quote 24,584.50 vs NIFTY's close 24,536.60 gives a basis of +47.90 (about +0.06% at 24,599.50)."""
+    store = g.GiftStore(tmp_path / "gift.sqlite3")
+    store.add_quote({"at": at(5, 15, 25).isoformat(), "target_session": "2026-11-06", "tradingsymbol": "GIFT NIFTY",
+                     "instrument_token": 291849, "expiry": "", "ltp": 24584.5})
+    store.add_quote({"at": at(5, 15, 49).isoformat(), "target_session": "2026-11-06", "tradingsymbol": "GIFT NIFTY",
+                     "instrument_token": 291849, "expiry": "", "ltp": 24599.5})
+    est = g.current_estimate(store, CFG, at(5, 15, 51), nifty_last={"date": "2026-11-05", "close": 24536.6})
+    assert est["status"] == "OK" and est["basis_source"] == g.NEAR_CLOSE_BASIS
+    assert est["basis"] == 47.9 and abs(est["implied_gap_pct"] - 0.06) < 0.01
+
+
+# ── T-2786 (owner 5 Nov 2026): GIFT NIFTY's own hours, NSE IX circular NSEIFSC/TRADE/2295 (config hours) ─────────────
+def test_t2786_gift_hours_from_the_cited_config():
+    hours = CFG["hours"]["sessions"]
+    assert [(h["open"], h["close"]) for h in hours] == [("06:30", "15:40"), ("16:00", "02:45")]
+    h = g.gift_hours(at(5, 3, 10), CFG)                     # Thu 03:10: after session 2 (to 02:45), before 06:30
+    assert (h["state"], h["text"], h["last_close"][11:16], h["next_open"][11:16]) == (
+        "CLOSED", "GIFT closed until 06:30", "02:45", "06:30")
+    assert g.gift_hours(at(5, 10, 0), CFG)["state"] == "OPEN"
+    gap = g.gift_hours(at(5, 15, 45), CFG)                  # between the sessions (pre-close)
+    assert (gap["state"], gap["text"], gap["settles"][11:16]) == ("CLOSED", "GIFT closed until 16:00", "15:55")
+    assert g.gift_hours(at(6, 1, 0), CFG)["state"] == "OPEN"         # Fri 01:00: Thursday's session 2
+    assert g.gift_hours(at(7, 10, 0), CFG)["text"] == "GIFT closed until Mon 06:30"   # Saturday
+    assert g.gift_hours(at(8, 20, 0), CFG)["text"] == "GIFT closed until 06:30"       # Sunday evening
+
+
+def test_t2786_between_sessions_the_live_value_says_closed_and_no_kite_call_is_made(tmp_path):
+    store, kite = g.GiftStore(tmp_path / "gift.sqlite3"), FakeKite([index_row()])
+    _quote(kite, 24344.0, 23950.0, token=291849, stamp="2026-11-05 02:44:58", name="NSEIX:GIFT NIFTY")
+    clock = {"now": at(5, 3, 10)}
+    live = g.GiftLive(kite, store, NIFTY, clock=lambda: clock["now"])
+    cfg = {**CFG, "live": {**CFG["live"], "refresh_seconds": 0}}
+
+    async def reads(n):
+        out = None
+        for _ in range(n):
+            await live.read(cfg)
+            if live._task is not None:
+                await live._task                            # the background refresh, finished before the next read
+            out = await live.read(cfg)
+        return out
+    v = asyncio.run(reads(3))["live"]
+    assert (v["state"], v["closed_text"], v["ltp"]) == ("CLOSED", "GIFT closed until 06:30", 24344.0)
+    assert len(kite.calls) == 1                             # the last price is held: GIFT cannot change until 06:30
+    clock["now"] = at(5, 6, 31)                             # session 1 open: reads again
+    _quote(kite, 24400.0, 23950.0, token=291849, stamp="2026-11-05 06:30:58", name="NSEIX:GIFT NIFTY")
+    v = asyncio.run(reads(2))["live"]
+    assert (v["state"], v["closed_text"], v["ltp"]) == ("LIVE", None, 24400.0) and len(kite.calls) >= 2
+    view = g.status_view(store, CFG, at(5, 3, 10), None)
+    assert view["hours"]["text"] == "GIFT closed until 06:30"

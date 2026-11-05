@@ -1,7 +1,5 @@
 import {test, expect, type Page} from './support/test';
-import {PAGES, MORE_VIEWS} from './support/sweep-pages';
-import {mockShell} from './support/shell-fixtures';
-import {mockInsightContext} from './support/config-context';
+import {PAGES, MORE_VIEWS, mockOptions} from './support/sweep-pages';
 import {type DeskFixture, openNew, readyNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 import * as F from '../market-insight-fixtures.js';
 
@@ -16,18 +14,6 @@ import * as F from '../market-insight-fixtures.js';
 // Fails on the old app: Options drew its chart drawers as a second overlay (own scrim, aria-modal) over the page's card
 // drawer, the quick view and the Dashboard research drawer were second drawers too, and no drawer had a Back step.
 
-/** Market insight · NIFTY (T-2449: the research page with the options tool first): SIMULATED Insight reads. */
-async function mockOptions(page: Page) {
-  const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
-  await mockShell(page);
-  await mockInsightContext(page, F.CONTEXT_CONFIG);
-  await page.route('**/api/market-data/market/session*', r => r.fulfill(json(F.OPEN)));
-  await page.route('**/api/market-data/oi/analytics/*', r => r.fulfill(json(F.OI)));
-  await page.route('**/api/market-data/signals/atm-signals*', r => r.fulfill(json(F.ATM)));
-  await page.route('**/api/market-data/signals/smart-money/*', r => r.fulfill(json(F.SMART_MONEY)));
-  await page.route('**/api/market-data/market/option-chain/*', r => r.fulfill(json(F.CHAIN)));
-  await page.route('**/api/market-data/signals/decision/*', r => r.fulfill(json(F.DECISION)));
-}
 
 const DRAWER = '.ui-drawer';
 const OPEN = '.ui-drawer[data-open="true"]';
@@ -97,6 +83,9 @@ async function walk(page: Page, name: string) {
   const n = Math.min(await titles.count(), 10);
   let nested = false, opened = 0;
   for (let i = 0; i < n && !nested; i++) {
+    // T-2828 (nightly 4 Nov, /paper-ledger): a card whose late read fails draws a plain heading instead of its title
+    // button (T-2562), so the list can be shorter than when it was counted: walk only the titles still drawn
+    if (i >= await titles.count()) break;
     const t = titles.nth(i);
     await t.click();
     const open = page.locator(OPEN);

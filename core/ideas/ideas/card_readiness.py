@@ -15,11 +15,23 @@ at +5.2% and lost. CGPOWER's activation reached the inbox 34 min after its bar, 
 * ``levels_age``: the levels were computed at ``detail.level_inputs.at``; older than
   ``card_readiness.levels_max_age_minutes`` at the card's activation, the card says "levels are N min old".
 * ``unproven`` (T-2688, owner decision 2 Nov 2026 night): an idea type (family + side + segment kind) is WATCH ONLY
-  until its paper record (the ONE paper ledger, ideas/paper_ledger.py, read by paper_scores.type_records) holds at least
-  ``card_readiness.type_proof_min_ideas`` priced paper ideas whose mean net per lot after costs is above
-  ``card_readiness.type_proof_min_mean_net_rupees``. Cards keep their full details and stay paper-traded; a type that
-  becomes proven is ready again after the next ledger build. A ledger that cannot be read proves nothing (fails
-  closed). Not the backtest gate (D-006): the gate mode is unchanged.
+  until ``type_proof`` holds (T-2878, owner decision 5 Nov 2026 10:55): its paper record (the ONE paper ledger,
+  ideas/paper_ledger.py, read by paper_scores.type_records) holds at least ``card_readiness.type_proof_min_ideas``
+  priced paper ideas whose mean net per lot after costs is above ``card_readiness.type_proof_min_mean_net_rupees`` AND
+  whose mean net R after costs is positive, AND the type's backtest makes money after costs. Cards keep their full
+  details and stay paper-traded; a type that becomes proven is ready again after the next ledger build. A ledger or
+  backtest that cannot be read proves nothing (fails closed). Not the backtest gate (D-006): the gate mode is unchanged.
+* ``against_day`` (T-2952, owner decision 5 Nov 2026 16:10, no shadow mode): every OPTION card carries ``nifty_day``,
+  "With the NIFTY day: yes / no", the T-2737 H4 rule (market_now.with_day) stamped at its bar close from NIFTY bars
+  closed by then. A card not with the day (or not checked: fails closed) is never Ready - verified, even when its type
+  is proven; it stays Being tested on paper with that reason.
+* ``no_backtest_support`` (T-2961, research batch 6 Nov 2026, local-data/reviews/2026-11-06-research-batch.txt section
+  6): NIFTY BANK opening-range (INTRADAY_*) and STAGED index cards carry the visible verification line "No backtest
+  support since BANKNIFTY weekly options ended (Nov 2024, NSE/FAOP/64506)": every one of 12 candidate fixes lost in the
+  holdout, and the loss sits after the last BANKNIFTY weekly expiry (13 Nov 2024, NSE/FAOP/64506, 10 Oct 2024,
+  https://archives.nseindia.com/content/circulars/FAOP64506.pdf, retrieved 2026-10-30, the citation of
+  config/backtest.yaml weekly_expiries): holdout +0.014 R a trade before, -0.134 R after. Such a card is never Ready -
+  verified (the proof rule already keeps it out); it is never hidden and stays Being tested on paper.
 
 The thresholds are UNCALIBRATED house values (no exchange or broker source defines them), registered in
 core/config/settings_registry.yaml. Pure: the caller passes ``now`` (ideas.clock) and the settings."""
@@ -28,6 +40,7 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from ideas.clock import ist_hhmm
+from shared.contracts.money import rupees
 from ideas.ideas.series import IST
 
 SETTINGS_KEY = "card_readiness"
@@ -81,34 +94,76 @@ def idea_type(idea: dict | None, pay: dict | None) -> tuple[str, str, str]:
                     idea.get("kind") or pay.get("kind"))
 
 
-def _rupees(value: float) -> str:
-    return f"{'-' if value < 0 else ''}Rs {abs(value):,.0f}"
+PROOF_LABEL = "LIVE-DATA PAPER OUTCOME + MODELLED backtest"
+PROOF_RULE = ("{need}+ paper ideas whose rupee average and R average after costs are both positive, and a backtest of "
+              "the type that makes money after costs")
 
 
-def unproven(key: tuple, records: dict | None, cfg: dict) -> str | None:
-    """The one-line reason a card is still being tested on paper (owner 5 Nov 2026 wording): 'Type not proven yet: 23 of
-    30 paper ideas' or '... 412 paper ideas, -Rs 210 average after costs (needs a positive average)'; None when the
-    type's paper record is proven (n >= type_proof_min_ideas and mean net after costs above the floor)."""
+def type_proof(key: tuple, records: dict | None, families: list[dict] | None, cfg: dict) -> dict:
+    """T-2878 (owner decision 5 Nov 2026 10:55): THE proof verdict of one idea type, read by every reader (the card
+    reason, the Desk's proven-types line, the idea-type stages, the research report). Proven ONLY when ALL hold:
+
+    * n >= ``type_proof_min_ideas`` priced LIVE-DATA paper ideas (paper_scores.type_records: T-2688's count; a
+      MODELLED, replayed or test row never counts, so new evidence is verified before it counts);
+    * their mean net rupees per lot after costs is above ``type_proof_min_mean_net_rupees`` AND their mean net R after
+      costs is above zero (the same rows);
+    * the backtest supports it: the backtest family rows that test the type (type_lifecycle.backtest_evidence) exist
+      and their trade-weighted net rupees per modelled trade after modelled costs is positive. A missing, unreadable or
+      losing backtest proves nothing (fails closed). T-2901: a type whose backtest has trades only in recent (holdout)
+      sessions (type_lifecycle.RECENT_ONLY: the INTRADAY option families) also needs that sample to reach the
+      certification minimum (risk.yaml backtest_gate min_trades / min_sessions); below it, or unknown, it fails closed.
+
+    -> {type, proven, why (the card's one-line reason, None when proven), line (the proven type in words), figures,
+    failing, n, need, mean_net_rupees, mean_net_r, backtest, label}. Pure."""
+    from ideas.ideas.type_lifecycle import RECENT_ONLY, backtest_evidence
+    key = tuple(key)
     need = cfg["type_proof_min_ideas"]
+    out = {"type": list(key), "proven": False, "why": None, "line": None, "figures": None, "failing": None, "n": 0,
+           "need": need, "mean_net_rupees": None, "mean_net_r": None, "backtest": None, "label": PROOF_LABEL}
     if records is None:
-        return f"Type not proven yet: its paper record could not be read (needs {need}+ paper ideas)"
-    rec = records.get(tuple(key)) or {"n": 0, "mean_net_rupees": None}
-    n, mean = int(rec["n"]), rec.get("mean_net_rupees")
-    if n < need or mean is None:
-        return f"Type not proven yet: {n} of {need} paper ideas"
-    if float(mean) > cfg["type_proof_min_mean_net_rupees"]:
-        return None
-    return (f"Type not proven yet: {n} paper ideas, {_rupees(float(mean))} average after costs "
-            "(needs a positive average)")
-
-
-def proven_line(key: tuple, records: dict | None) -> str | None:
-    """Owner 5 Nov 2026 (the Desk's 'why verified'): 'Type proven on paper: 42 ideas, Rs 310 average after costs', the
-    record of a type ``unproven`` passed; None when the record has no figures to name (words only, never a check)."""
-    rec = (records or {}).get(tuple(key)) or {}
-    if rec.get("n") is None or rec.get("mean_net_rupees") is None:
-        return None
-    return f"Type proven on paper: {rec['n']} ideas, {_rupees(float(rec['mean_net_rupees']))} average after costs"
+        return {**out, "n": None, "why": f"Type not proven yet: its paper record could not be read (needs {need}+ "
+                                         "paper ideas)"}
+    rec = records.get(key) or {}
+    n, rs, r = int(rec.get("n") or 0), rec.get("mean_net_rupees"), rec.get("mean_net_r")
+    out.update(n=n, mean_net_rupees=rs, mean_net_r=r)
+    ev = backtest_evidence(key, families) if families is not None else None
+    out["backtest"] = ev
+    if n < need or rs is None:
+        return {**out, "why": f"Type not proven yet: {n} of {need} paper ideas"}
+    figures = f"{n} paper ideas, {'R average unknown' if r is None else f'{float(r):+.2f} R'}, " \
+              f"{rupees(float(rs), signed=True)} avg"
+    fails = []
+    if not float(rs) > cfg["type_proof_min_mean_net_rupees"]:
+        fails.append("the rupee average after costs is not positive")
+    if r is None:
+        fails.append("the R average could not be read")
+    elif not float(r) > 0:
+        fails.append("the R average after costs is not positive")
+    if families is None:
+        fails.append("the backtest could not be read")
+    elif ev is None:
+        fails.append("the backtest does not support it yet (no backtest of this type)")
+    elif ev.get("expectancy_rs") is None:
+        fails.append(f"the backtest does not support it yet ({ev['trades']:,} modelled trades, no result after costs)")
+    elif not float(ev["expectancy_rs"]) > 0:
+        fails.append(f"the backtest does not support it yet ({ev['trades']:,} modelled trades, "
+                     f"{rupees(float(ev['expectancy_rs']), signed=True)} per trade after costs)")
+    elif ev.get("basis") == RECENT_ONLY and ev.get("enough") is not True:
+        least = ev.get("minimum") or {}
+        need_text = (f"needs {least['min_trades']:,} trades over {least['min_sessions']} sessions"
+                     if "min_trades" in least and "min_sessions" in least else "the sample minimum is unknown")
+        fails.append(f"the backtest does not support it yet (recent sessions only: {ev['trades']:,} modelled trades "
+                     f"over {ev.get('sessions') or 0} sessions, {need_text})")
+    out["figures"] = figures
+    if fails:
+        failing = " and ".join(fails) if len(fails) < 3 else ", ".join(fails[:-1]) + " and " + fails[-1]
+        return {**out, "failing": failing, "why": f"Type not proven yet: {figures}, but {failing}"}
+    return {**out, "proven": True,
+            "line": (f"Type proven: {figures}; backtest {rupees(float(ev['expectancy_rs']), signed=True)} per trade over "
+                     f"{ev['trades']:,} modelled trades"
+                     + (" (recent sessions only)" if ev.get("basis") == RECENT_ONLY else "")
+                     # T-2997: a MODELLED-premium backtest figure is an upper bound of the recorded prices
+                     + (f". {ev['upper_bound']}" if ev.get("upper_bound") else ""))}
 
 
 def type_label(key: tuple) -> str:
@@ -119,18 +174,21 @@ def type_label(key: tuple) -> str:
     return f"{words} ({seg})" if seg else words
 
 
-def proven_types(records: dict | None, cfg: dict | None) -> dict:
-    """{proven: [{type, label, n, mean_net_rupees}], text}: the Desk's line naming the proven idea types (T-2688)."""
+def proven_types(records: dict | None, families: list[dict] | None, cfg: dict | None) -> dict:
+    """{proven: [{type, label, n, mean_net_rupees, mean_net_r}], text}: the Desk's line naming the proven idea types,
+    each judged by type_proof (T-2878: the same verdict as every card)."""
     if cfg is None or records is None:
         return {"proven": [], "text": "Proven idea types: unknown (the paper record could not be read); every card is "
                                       "watch only"}
-    proven = [{"type": list(key), "label": type_label(key), "n": rec["n"], "mean_net_rupees": rec["mean_net_rupees"]}
-              for key, rec in sorted(records.items()) if unproven(key, records, cfg) is None]
+    verdicts = [type_proof(key, records, families, cfg) for key in sorted(records)]
+    proven = [{"type": v["type"], "label": type_label(v["type"]), "n": v["n"], "mean_net_rupees": v["mean_net_rupees"],
+               "mean_net_r": v["mean_net_r"]} for v in verdicts if v["proven"]]
     if not proven:
-        return {"proven": [], "text": f"Proven idea types: none yet (each needs {cfg['type_proof_min_ideas']}+ paper "
-                                      "ideas with a positive average after costs); every card is watch only"}
+        return {"proven": [], "text": f"Proven idea types: none yet (each needs "
+                                      f"{PROOF_RULE.format(need=cfg['type_proof_min_ideas'])}); every card is watch only"}
     return {"proven": proven, "text": "Proven idea types: " + ", ".join(
-        f"{p['label']} {p['n']} ideas, {_rupees(float(p['mean_net_rupees']))} avg" for p in proven)}
+        f"{p['label']} {p['n']} ideas, {float(p['mean_net_r']):+.2f} R, {rupees(float(p['mean_net_rupees']), signed=True)} avg"
+        for p in proven)}
 
 
 def _when(value) -> datetime | None:
@@ -192,6 +250,29 @@ def near_plan_exit(now: datetime, cfg: dict) -> str | None:
             f"(no new entry inside {buffer:g} min)")
 
 
+# T-2961: {index option root: (the families its cards come from, the line they carry)}. A research finding, not a
+# tunable: changed only by a new study (the module docstring has its evidence).
+NO_BACKTEST_SUPPORT = {
+    "BANKNIFTY": (frozenset({"INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN", "STAGED_BREAKOUT", "STAGED_BREAKDOWN"}),
+                  "No backtest support since BANKNIFTY weekly options ended (Nov 2024, NSE/FAOP/64506)"),
+}
+
+
+def backtest_support(idea: dict | None, pay: dict | None) -> str | None:
+    """T-2961: the card's "no backtest support" line when its underlying index and family are in NO_BACKTEST_SUPPORT
+    (the underlying in any alias form, shared.contracts.kite_names.index_root), else None."""
+    from shared.contracts.kite_names import index_root
+    idea, pay = idea or {}, pay or {}
+    contract = pay.get("contract") if isinstance(pay.get("contract"), dict) else {}
+    root = None
+    for name in (idea.get("symbol"), pay.get("symbol"), contract.get("underlying"), contract.get("name")):
+        if (root := index_root(name)) is not None:
+            break
+    rule = NO_BACKTEST_SUPPORT.get(root) if root else None
+    family = str(idea.get("family") or pay.get("family") or "").upper()
+    return rule[1] if rule and family in rule[0] else None
+
+
 NOW_KEY = "readiness_now"   # the card annotation's facts at read time (router.mark_readiness), read by desk_action
 ENTRY_EVENTS = ("IDEA", "ACTIVATED", "NEW_IDEA")
 
@@ -213,11 +294,15 @@ _UNSET = object()
 
 
 def annotate(item: dict, idea: dict | None, now: datetime, cfg: dict | None, near=_UNSET,
-             records=_UNSET) -> dict | None:
+             records=_UNSET, families: list[dict] | None = None, proofs: dict | None = None) -> dict | None:
     """The read-time readiness facts of one entry card (None for any other row): {target_hit, missed, near_plan_exit,
-    levels, unproven | proven} (absent keys pass; ``proven`` is the type's paper record in words, never a check). ``cfg`` None (rules unreadable): {"unreadable": why}, which desk_action holds.
+    levels, nifty_day + against_day (option cards, T-2952), no_backtest_support (T-2961), unproven | proven} (absent keys pass; ``proven`` is the type's proof in words, never a check). ``cfg`` None
+    (rules unreadable): {"unreadable": why}, which desk_action holds.
     ``near``: near_plan_exit(now, cfg) when the caller already worked it out for many cards (one schedule read).
-    ``records``: type_records (None = unreadable: every type unproven); not passed = the type proof is not judged."""
+    ``records``: type_records (None = unreadable: every type unproven); not passed = the type proof is not judged.
+    ``families``: the backtest family rows (type_lifecycle.kept_families); None = unreadable: no type is proven.
+    ``proofs``: a dict the caller keeps for ONE pass over many cards with the same records and families (owner 5 Nov:
+    the type proof is a per-type answer, judged once per type per pass, never once per card)."""
     pay = item.get("payload") if isinstance(item.get("payload"), dict) else {}
     if str(pay.get("event_type") or "").upper() not in ENTRY_EVENTS:
         return None
@@ -238,13 +323,50 @@ def annotate(item: dict, idea: dict | None, now: datetime, cfg: dict | None, nea
     detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else None
     if (lv := levels_age(detail, item.get("event_at"), cfg)) is not None:
         out["levels"] = lv
+    if is_option_card(idea, pay):   # T-2952: "With the NIFTY day: yes / no", a live verification check
+        day = nifty_day(detail)
+        # 5 Nov evening (inbox / Desk size budgets T-566): only {ok, detail} ride on every row; the words are built where
+        # they are shown by market_now.day_fact (the one wording), so the row does not carry the same sentence twice
+        out["nifty_day"] = {k: day[k] for k in DAY_KEYS if k in day}
+        if day["ok"] is not True:
+            out["against_day"] = day["text"]
+    if (support := backtest_support(idea, pay)) is not None:   # T-2961: a visible verification line, never hidden
+        out["no_backtest_support"] = support
     if records is not _UNSET:
         key = idea_type(idea, pay)
-        if (why := unproven(key, records, cfg)) is not None:
-            out["unproven"] = why   # T-2688
-        elif (line := proven_line(key, records)) is not None:
-            out["proven"] = line   # owner 5 Nov: the first words of "why verified"
+        proof = proofs.get(key) if proofs is not None else None
+        if proof is None:
+            proof = type_proof(key, records, families, cfg)   # T-2878: the one proof verdict
+            if proofs is not None:
+                proofs[key] = proof
+        if proof["proven"]:
+            if proof["line"]:
+                out["proven"] = proof["line"]   # owner 5 Nov: the first words of "why verified"
+        else:
+            out["unproven"] = proof["why"]   # T-2688
     return out
+
+
+def is_option_card(idea: dict | None, pay: dict | None) -> bool:
+    """An option idea's card (its idea, else its payload, is of kind OPTION)."""
+    kind = (idea or {}).get("kind") or (pay or {}).get("kind")
+    return str(kind or "").upper() == "OPTION"
+
+
+def nifty_day(detail: dict | None) -> dict:
+    """T-2952 (owner decision 5 Nov 2026 16:10, no shadow mode): the card's "With the NIFTY day" check, {ok True |
+    False | None, text}, as stamped at its bar close by market_now.day_verdict (the T-2737 H4 rule, bars closed by then
+    only). A card without the stamp (shown before the rule, or the market-now fact missing) is unknown: never verified
+    (fails closed)."""
+    from ideas.ideas.market_now import KEY, WITH_DAY_KEY, day_fact
+    market = detail.get(KEY) if isinstance(detail, dict) else None
+    day = market.get(WITH_DAY_KEY) if isinstance(market, dict) else None
+    if not isinstance(day, dict) or day.get("ok") not in (True, False, None) or not isinstance(day.get("detail"), str):
+        return day_fact(None, "this card was not checked against the NIFTY day")
+    return day_fact(day["ok"], day["detail"])
+
+
+DAY_KEYS = ("ok", "detail")   # what a row carries; day_fact(ok, detail) gives answer and text
 
 
 def levels_age(detail: dict | None, at, cfg: dict) -> dict | None:

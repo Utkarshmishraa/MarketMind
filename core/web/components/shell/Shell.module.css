@@ -22,6 +22,10 @@
    take a second line together (the chips stay next to the clock), never cut */
 .bar { position: relative; z-index: 60; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--header-gap); min-height: var(--top-h); box-sizing: border-box;
   padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--text); white-space: nowrap; min-width: 0; overflow: hidden; }
+/* T-2828 (e2e t1484, nightly 4 Nov): two header rows put the page links and the clock group's buttons against the bar's
+   clipped edges, so their outer focus ring was cut; inside the clipping bar the ring is drawn inset, as ui.css does in
+   lists and cards (T-2428) */
+.bar :focus-visible { outline-offset: -2px; }
 .brand { flex: none; font-size: var(--f16); font-weight: 700; letter-spacing: .2px; }
 .nav { display: flex; flex: none; align-items: center; gap: 2px; }
 /* T-2117: compact menu: a 14 px icon and the short label; the long description is the tooltip (nav.js desc) */
@@ -112,6 +116,13 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
   min-width: 0; padding: 3px 0; font-size: var(--f12); line-height: 18px; color: var(--muted); }
 .chip { flex: none; box-sizing: border-box; min-height: 20px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--r-control);
   white-space: nowrap; color: var(--text); text-decoration: none; }
+/* T-2866: each chip keeps the width of its usual words (layout.json header.chipCh), so "Session …" turning into its
+   answer never wraps the header to a second row after the first frame (it pushed the strip and the page 17 px down) */
+.chip[data-chip='phase'] { min-width: var(--chip-phase-w); }
+.chip[data-chip='kite'] { min-width: var(--chip-kite-w); }
+.chip[data-chip='data'] { min-width: var(--chip-data-w); }
+.chip[data-chip='risk'] { min-width: var(--chip-risk-w); }
+.chip[data-chip='ready'] { min-width: var(--chip-ready-w); }
 .chip[data-tone='act'] { border-color: var(--actL); }
 .chip[data-tone='crit'] { border-color: var(--critL); color: var(--crit); }
 .chip a { color: inherit; }
@@ -119,7 +130,7 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 .dayLine { font-weight: 400; }
 /* T-2580: off a phone every chip has its full words as the title, and the header ? menu's Learn mode opens these same
    details, so the chips' own "?" is drawn on a phone only */
-.why { min-width: 24px; min-height: 24px; display: none; place-items: center; padding: 0; border: 0; background: none; color: inherit;
+.why { min-width: var(--ctl-h); min-height: var(--ctl-h); display: none; place-items: center; padding: 0; border: 0; background: none; color: inherit;
   font: inherit; cursor: help; }   /* the 14 px themed "?" (its inner .ui-q) with a 24 px target; the button itself is never painted */
 .why > :global(.ui-q) { margin-left: 0; }
 /* the details open under the header (fixed: the header clips its own overflow); StatusChips sets top to the header's bottom */
@@ -132,16 +143,10 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
   border-radius: var(--r-control); background: var(--actBg); color: var(--act); }
 .mktWarn[data-tone='crit'] { border-color: var(--critL); background: var(--critBg); color: var(--crit); }
 .mktWarn a { color: inherit; }
-/* the index row: static when it fits; else it moves (two copies, lib/ui-core/ticker.js); held on hover, focus or touch */
+/* the index row: T-2764: the indices wrap inside the strip's width (the track never outgrows it, so the row is static;
+   T-2767 deleted the moving loop) */
 .ticker { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; overflow: hidden; }
-.ticker[data-ticker='scroll'] { overflow-x: auto; scrollbar-width: none; }
-.ticker::-webkit-scrollbar { display: none; }   /* T-2169: the index row swipes with no bar drawn */
-/* T-2764: the indices wrap inside the strip's width (the track never outgrows it, so the row is static) */
-.tickerTrack { display: flex; align-items: center; gap: var(--ticker-gap); min-width: 0; max-width: 100%; }
-.ticker[data-ticker='marquee'] .tickerTrack { animation: ticker var(--ticker-s, 20s) linear infinite; }
-.ticker:hover .tickerTrack, .ticker:focus-within .tickerTrack, .ticker:focus .tickerTrack, .ticker[data-paused='true'] .tickerTrack { animation-play-state: paused; }
-@keyframes ticker { to { transform: translateX(calc(-50% - var(--ticker-gap) / 2)); } }
-@media (prefers-reduced-motion: reduce) { .ticker .tickerTrack { animation: none !important; } .ticker { overflow-x: auto; } }
+.tickerTrack { display: flex; align-items: center; min-width: 0; max-width: 100%; }
 .mktTable { flex: 0 1 auto; min-width: 0; border-collapse: collapse; font-size: var(--f12); }
 .mktTable, .mktTable tbody { display: flex; flex-wrap: wrap; gap: 2px var(--ticker-index-gap); }   /* T-2580: layout.json ticker.indexGap */
 .mktTable tr { display: flex; align-items: baseline; gap: 2px; }
@@ -211,7 +216,6 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
   .content :global(.ui-page[data-kpis='none']) { grid-template-rows: auto; }
   .bar { padding: 0 8px; }
   .link { padding: 0 8px; }
-  .iconBtn { width: 40px; height: 40px; }
   .alertsBtn { width: auto; padding: 0 8px; }
   .rail { left: 0; width: auto; border-left: 0; }
   .mktWarn { display: none; }
@@ -222,9 +226,10 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
   .menu { position: fixed; top: 50px; right: 8px; max-height: calc(100dvh - 64px); overflow-y: auto; }
 }
 /* T-2605 (tester phone: the Ready chip was a 42x24 tap): on a touch phone every chip that is a link (Ready, Open risk,
-   Log in to Kite) and the "?" is a full touch target tall (layout.json touchTarget); the chips line wraps around them */
+   Log in to Kite) and the "?" is a full touch target tall; the chips line wraps around them. T-2834: the size is the one
+   touch floor (ui.css, --tap-min: 0 with a mouse); here only the box that lets an inline link take that height.
+   !important: ui.css keeps every other chip at the WCAG 24 px chip floor with !important (T-2157), which beat this rule's
+   plain declaration, so the Ready and Open risk chips stayed 24 px tall on a phone (e2e t2605, nightly) */
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
-  @media (pointer: coarse) {
-    .chips :is(a.chip, .chip > a, .why) { display: inline-flex; align-items: center; min-height: var(--touch-target, 44px); }
-  }
+  .chips :is(a.chip, .chip > a, .why) { display: inline-flex; align-items: center; min-height: max(20px, var(--tap-min)) !important; }
 }

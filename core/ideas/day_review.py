@@ -50,6 +50,9 @@ TAGS = {"entry_too_late": "Entry too late", "stop_too_tight": "Stop too tight", 
 NOTE_MAX = 500
 BY_MAX = 64
 CACHE_TTL_S = 60
+SETTLED_BASIS = ("a settled session (after the next session's pre-open): kept until anything stored about its ideas "
+                 "or its paper ledger run changes")
+CACHE_MAX_SESSIONS = 4   # kept bodies (each ~0.3-1 MB of rows): the sessions a review looks back over (technical)
 LOOKBACK_DAYS = 15          # how far back the default looks for the last completed session (long holiday weeks)
 
 # the card's state on the Desk at the time (inbox status of its entry card; T-2111 lane words: Take with care is gone)
@@ -144,6 +147,15 @@ def period_state(period: dict, now: datetime) -> str:
         return "NOT_YET"
     closes = period.get("closes_at")
     return "OPEN" if closes is None or now < datetime.fromisoformat(closes) else "HISTORY"
+
+
+def settled(session: date, now: datetime | None = None, sched=None) -> bool:
+    """T-2891 / T-2939: True when ``session`` is HISTORY at ``now`` (the next session's pre-open has started; the
+    market calendar of shared.session): nothing new is triggered for it, so its read models may be kept on its own
+    data stamp (store.session_version)."""
+    sched = sched or _schedule()
+    now = (now or clk.now(IST)).astimezone(IST)
+    return period_state(review_period(session, sched), now) == "HISTORY"
 
 
 def last_completed(now: datetime | None = None, sched=None) -> date | None:
@@ -443,20 +455,53 @@ def invalidate(session: str | None = None) -> None:
             _cache.pop(session, None)
 
 
+def _ledger_built_at(conn, session: str) -> str | None:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "paper_ledger_runs" not in tables:
+        return None
+    run = conn.execute("SELECT built_at FROM paper_ledger_runs WHERE session=?", (session,)).fetchone()
+    return run["built_at"] if run is not None else None
+
+
+def ledger_version(ledger, session: str) -> str | None:
+    """The session's ledger run stamp (built_at), the kept body's version: one indexed row, never the ledger body.
+    5 Nov (slow list, Paper page 9.1 s): every read, a kept one too, read all the session's LIVE ledger rows only to
+    take this stamp."""
+    if ledger is None or not ledger.exists():
+        return None
+    with ledger.read() as conn:
+        return _ledger_built_at(conn, session)
+
+
 def _ledger_rows(ledger, session: str) -> tuple[dict[str, dict] | None, str | None]:
     """({idea_id: LIVE ledger row}, built_at) for the session, or (None, None) when the ledger has no run for it."""
     if ledger is None or not ledger.exists():
         return None, None
     with ledger.read() as conn:
-        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if "paper_ledger_runs" not in tables:
-            return None, None
-        run = conn.execute("SELECT built_at FROM paper_ledger_runs WHERE session=?", (session,)).fetchone()
-        if run is None:
+        built_at = _ledger_built_at(conn, session)
+        if built_at is None:
             return None, None
         rows = {r["idea_id"]: dict(r) for r in conn.execute(
             "SELECT * FROM paper_ledger WHERE session=? AND provenance=?", (session, LIVE))}
-    return rows, run["built_at"]
+    return rows, built_at
+
+
+def bar_sources(symbols: list, session: date) -> dict:
+    """recorded.session_sources of the session's underlyings, built once per state of the files it reads.
+    5 Nov (slow list: Paper page 9.1 s, Day review 8.0 s; live probe 8.7 s cold, 27 ms kept, the session outcomes
+    build behind it 0.1-0.3 s): the 150 underlyings' bar sources (each a 5-minute and a 1-minute series tail, the gzip
+    partitions read whole) were rebuilt every time the body's 60 s window ran out, although for a reviewed session
+    they change only when the backtest cache or the recording is written. Same answer; config_cache.memo_by_stat."""
+    from backtest.core import data_root, load_config, recorded
+    from config_cache import memo_by_stat
+    names = tuple(sorted({s for s in symbols if s}))
+    config = load_config()
+    root = data_root(config)
+    if root is None or not root.is_dir():
+        return recorded.session_sources(list(names), session, config)
+    return memo_by_stat(("day_review_bar_sources", str(root), session.isoformat(), names),
+                        recorded.session_source_inputs(names, session, config, root),
+                        lambda: recorded.session_sources(list(names), session, config))
 
 
 def _cards(store, ledger, session: date, costs_cfg, positions, positions_reason) -> dict:
@@ -492,20 +537,29 @@ def view(store, ledger, feedback: FeedbackStore, session: date | None = None, *,
                 "reason": "no completed session found in the market calendar"}
     iso = chosen.isoformat()
     period = review_period(chosen, sched)
-    built_key = _ledger_rows(ledger, iso)[1]
+    state = period_state(period, now)
+    # T-2891 (live 5 Nov 09:59: GET ?session=2026-11-04 4.92 s against 500 ms): a settled session's body was rebuilt
+    # whenever its 60 s window ran out, although nothing of that session changes after the next session opens. A
+    # HISTORY session's body is kept on its own data stamp (the ledger run and store.session_version: the session's
+    # ideas, events, outcomes, links, cards and notes) with no age limit; the body says so (`kept`).
+    settled = state == "HISTORY" and hasattr(store, "session_version")
+    built_key = (ledger_version(ledger, iso), store.session_version(iso)) if settled else ledger_version(ledger, iso)
     with _lock:
         hit = _cache.get(iso)
-    if hit is not None and hit[0] > clk.monotonic() and hit[1] == built_key:
+    kept = hit is not None and hit[1] == built_key and (settled or hit[0] > clk.monotonic())
+    if kept:
         body = hit[2]
     else:
         body = _cards(store, ledger, chosen, costs_cfg, positions, positions_reason)
         # T-1800: where each underlying's bars come from that session (Kite, Kite-filled or our own recording, P6(a)).
         # Imported here: the replay data layer imports the market-data gateway client, which alert_review (a user of
         # this module's feedback store) must not load (test_t1343 test_no_market_data_or_broker_client).
-        from backtest.core import recorded
-        body ={**body, "bar_sources": recorded.session_sources([c.get("symbol") for c in body["cards"]], chosen)}
+        body = {**body, "bar_sources": bar_sources([c.get("symbol") for c in body["cards"]], chosen)}
         with _lock:
+            _cache.pop(iso, None)
             _cache[iso] = (clk.monotonic() + CACHE_TTL_S, built_key, body)
+            while len(_cache) > CACHE_MAX_SESSIONS:   # owner 5 Nov: one body per session ever read was kept
+                _cache.pop(next(iter(_cache)))
     marks = feedback.for_session(iso)
     sources = body["bar_sources"]["symbols"]
     cards = [{**c, "feedback": marks.get(c["idea_id"]), "bar_source": (sources.get(c.get("symbol")) or {}).get("source")}
@@ -522,7 +576,8 @@ def view(store, ledger, feedback: FeedbackStore, session: date | None = None, *,
     before = _before(sched, chosen)
     after = period.get("next_session")
     latest = last_completed(now, sched)
-    return {**base, "status": "OK", "session": iso, "period": period, "period_state": period_state(period, now),
+    return {**base, "status": "OK", "session": iso, "period": period, "period_state": state,
+            "kept": {"kept": kept, "basis": SETTLED_BASIS if settled else f"rebuilt at most every {CACHE_TTL_S} s"},
             "previous_session": before.isoformat() if before else None,
             "later_session": after if after and latest and after <= latest.isoformat() else None,
             "counts": counts, "cards": cards,

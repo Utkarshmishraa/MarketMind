@@ -11,7 +11,7 @@
 }
 .scope *, .scope *::before, .scope *::after { box-sizing: border-box; }
 .scope button, .scope a, .scope select, .scope input { font: inherit; color: inherit; }
-.scope input { background: var(--s2); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; min-height: 32px; color: var(--tx); }
+.scope input { background: var(--s2); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; min-height: var(--ctl-h); color: var(--tx); }
 .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .scope [data-tone='up'] { color: var(--up); }
 .scope [data-tone='down'] { color: var(--down); }
@@ -36,7 +36,7 @@
 /* T-532 (T-529 V1/V6): one row of KPI cells that share the width (no spacer gap); each basis is one line with the full
    text in its title, so the band is ~60 px instead of ~180 px at 1366. */
 /* T-607: two lines per cell: the label, then the value with its basis beside it (ellipsis; the full basis is its title) */
-.pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 13px; color: var(--mu); background: var(--s2); white-space: nowrap; min-height: 32px; cursor: default; }
+.pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 13px; color: var(--mu); background: var(--s2); white-space: nowrap; min-height: var(--ctl-h); cursor: default; }
 button.pill { cursor: pointer; }
 button.pill:hover { color: var(--tx); background: var(--s3); }
 .pill[aria-pressed='true'] { background: var(--learnBg); border-color: var(--learnL); color: var(--learn); }
@@ -45,10 +45,10 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .pill[data-tone='ok'] { color: var(--ok); border-color: transparent; background: var(--okBg); }
 .demo { display: inline-flex; align-items: center; border-radius: 999px; padding: 2px 10px; font-size: 13px; font-weight: 700; color: var(--onDemo); background: var(--demo); }
 /* T-607: the status pills head the trade list: small, one line that wraps rather than widening the page */
-.seg button { background: var(--s2); border: 1px solid var(--line); color: var(--mu); border-radius: 8px; padding: 5px 14px; cursor: pointer; min-height: 32px; }
+.seg button { background: var(--s2); border: 1px solid var(--line); color: var(--mu); border-radius: 8px; padding: 0 10px; cursor: pointer; min-height: var(--ctl-h); }
 .seg button[aria-pressed='true'] { background: var(--s3); color: var(--tx); font-weight: 600; border-color: var(--line2); }
 .seg { display: flex; gap: 4px; flex-wrap: wrap; }
-.btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--s2); color: var(--tx); border-radius: 6px; padding: 5px 11px; cursor: pointer; text-decoration: none; font-size: 14px; min-height: 32px; }
+.btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--s2); color: var(--tx); border-radius: 6px; padding: 0 10px; cursor: pointer; text-decoration: none; font-size: 14px; min-height: var(--ctl-h); }
 .btn:hover { background: var(--s3); }
 @media (min-width: 600px) {
   /* T-1018: tabs share page and KPI geometry; the persistent strip never moves on a view switch. */
@@ -63,7 +63,7 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .panel h2, .panelHead h2 { margin: 0 0 8px; font-size: 14px; letter-spacing: .06em; color: var(--dim); text-transform: uppercase; }
 .panelHead { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
 .panelHead h2 { margin: 0; }
-.chip { border: 1px solid var(--line); background: var(--s2); color: var(--mu); border-radius: 999px; padding: 3px 10px; font-size: 13px; cursor: pointer; min-height: 32px; }
+.chip { border: 1px solid var(--line); background: var(--s2); color: var(--mu); border-radius: 999px; padding: 0 10px; font-size: 13px; cursor: pointer; min-height: var(--ctl-h); }
 .chip[aria-pressed='true'] { background: var(--s3); color: var(--tx); border-color: var(--line2); font-weight: 600; }
 .range { display: flex; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--mu); align-items: flex-end; }
 /* T-607: the range opens as a small panel under its chip, so the toolbar stays one row */
@@ -78,7 +78,7 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .tag[data-tier='action'] { color: var(--act); background: var(--actBg); }
 .tag[data-tier='decide'] { color: var(--dec); background: var(--decBg); }
 .tag[data-tier='ok'] { color: var(--ok); background: var(--okBg); }
-.why { background: transparent; border: 1px solid var(--line2); color: var(--mu); border-radius: 999px; font-size: 12px; padding: 0 8px; min-height: 24px; cursor: pointer; }
+.why { background: transparent; border: 1px solid var(--line2); color: var(--mu); border-radius: 999px; font-size: 12px; padding: 0 8px; min-height: var(--ctl-h); cursor: pointer; }
 .whyText { margin: 10px 14px 0; font-size: 13.5px; background: var(--s2); border: 1px solid var(--decL); border-radius: 6px; padding: 7px 10px; }
 /* 9 Oct 2026 (user: "on a full page the description area takes the whole width"): the steps column stops at 980 px and
    every paragraph at ~70 characters, so a 1920 screen shows a readable column plus the events card, not a text wall. */
@@ -105,7 +105,7 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .lead { margin: 8px 0 0; font-size: 14px; line-height: 20px; color: var(--tx); }
 .riskLine { margin: 0; font-size: 14px; line-height: 20px; color: var(--mu); max-width: none; }
 .riskLine[data-unknown='true'] { color: var(--act); }
-.cards { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.cards { margin: 0; --card-min: 130px; gap: 8px; }   /* T-2827: a fit-grid (globals.css) */
 .cardK { background: var(--s1); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; display: grid; grid-template-rows: auto 22px auto; gap: 2px; min-width: 0; }
 .cardK dt { font-size: 12px; line-height: 14px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
 .cardK dd { margin: 0; text-align: right; }
@@ -148,7 +148,7 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .terms dt { font-weight: 600; color: var(--tx); }
 .terms dd { margin: 0; }
 .details { margin: 8px 0 0; }
-.details > summary { cursor: pointer; font-size: 13px; color: var(--mu); min-height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--s1); list-style: none; }
+.details > summary { cursor: pointer; font-size: 13px; color: var(--mu); min-height: var(--ctl-h); display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--s1); list-style: none; }
 .details > summary::-webkit-details-marker { display: none; }
 .details > summary::before { content: '▸'; font-size: 12px; }
 .details[open] > summary::before { content: '▾'; }
@@ -157,7 +157,6 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 /* T-532 (T-529 V2): from 1280 px the ladder sits right of the key cards, the word list under the cards */
 @media (min-width: 1280px) {
 }
-@media (min-width: 1300px) { .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (min-width: 1600px) { }
 .tl { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13.5px; }
 .tl li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 8px; }
@@ -193,18 +192,14 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 @media (max-width: 1599px) { }
 @media (max-width: 1180px) { }
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
-  .chip, .seg button, .btn { min-height: 44px; }
   .kv { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
   .table { display: block; width: 100%; min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
-  .details > summary { min-height: 44px; }
-  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .terms div { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
 
 /* T-798: keep the broker average below the FIFO value within the existing Avg cell; R stays in its own column. */
 
 /* T-805: a bounded detail scroller keeps the trade file and page stable on phones and desktop. */
-/* Keep the existing dense pill metrics: the global comfort rule otherwise enlarges any new button. */
 
 /* T-855: the trade file is one column: summary, the N/A steps as one chip row, then every box with figures (rule levels,
    risk, my trade, outcome, events, charges) in one grid across the full width (no near-empty side column). */
@@ -216,7 +211,7 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 
 /* T-1019: six content cards in three vertical columns; only card bodies scroll on desktop. */
 .performance { display: flex; flex-direction: column; min-height: 0; min-width: 0; gap: 6px; background: transparent; border: 0; padding: 0; }
-.performanceColumns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; min-height: 0; }
+.performanceColumns { --card-min: 280px; gap: 8px; min-height: 0; }   /* T-2827: a fit-grid (globals.css): columns from its own width */
 .performanceColumn { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; }
 .performanceCard { background: var(--s1); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 0; min-height: 0; overflow: visible; }
 .performanceMore { margin-top: 6px; }
@@ -273,21 +268,21 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .ltags .tag { font-size: 11px; padding: 0 4px; line-height: 16px; }
 .fold { font-size: 12px; color: var(--dim); padding: 2px; flex: none; }
 .range { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; }
-.range input { min-height: 24px; padding: 0 4px; }
+.range input { min-height: var(--ctl-h); padding: 0 4px; }
 /* T-1479: the name keeps its full width (the state words shrink first); a narrow screen wraps the head to a second line */
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; flex: none; min-height: 28px; position: relative; }
 .headName { margin: 0; font-size: 16px; line-height: 24px; flex: 0 0 auto; max-width: 100%; overflow-wrap: break-word; }
 .headKind { font-size: 12px; color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 0; }
 .headActs { margin-left: auto; display: flex; gap: 6px; align-items: center; flex: none; }
-.headActs .btn { min-height: 24px; padding: 0 8px; font-size: 12px; }
+.headActs .btn { min-height: var(--ctl-h); padding: 0 8px; font-size: 12px; }
 .head > .whyWrap { flex: none; }
 .headEmpty { margin: 0; height: 28px; line-height: 28px; font-size: 13px; color: var(--mu); flex: none; }
 .big { margin: 0; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .big small { font-size: 12px; font-weight: 400; color: var(--mu); }
 /* T-1472: the result card's sentence is two lines in the card (whole text in the tooltip and the drawer) */
 :global(.ui-card-body) .clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.viewTop { display: flex; gap: 4px; align-items: center; flex: none; height: 28px; }
-.viewTop button { background: var(--s2); border: 1px solid var(--line); color: var(--mu); border-radius: 6px; padding: 0 10px; min-height: 26px; cursor: pointer; font-size: 13px; }
+.viewTop { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; flex: none; min-height: 28px; }   /* T-2971: the views wrap to a second row, never a label onto two lines */
+.viewTop button { background: var(--s2); border: 1px solid var(--line); color: var(--mu); border-radius: 6px; padding: 0 10px; min-height: var(--ctl-h); cursor: pointer; font-size: 13px; flex: none; white-space: nowrap; }
 .viewTop button[aria-pressed='true'] { color: var(--tx); border-color: var(--line2); font-weight: 600; }
 .viewBody { flex: 1; min-height: 0; overflow: auto; }
 /* T-1481: on a phone the four-column table scrolls in its own box, never the page */
@@ -317,7 +312,7 @@ button.pill:hover { color: var(--tx); background: var(--s3); }
 .noteForm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0; }
 .noteList { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13.5px; }
 .noteShots { margin-top: 8px; }
-.noteShots summary { cursor: pointer; color: var(--mu); min-height: 32px; display: flex; align-items: center; }
+.noteShots summary { cursor: pointer; color: var(--mu); min-height: var(--ctl-h); display: flex; align-items: center; }
 .inlineHead { display: inline; }
 /* owner 5 Nov 2026: the open card (PersonalTrades.jsx OpenCard), vertical, sizes from the shared tokens (ui-tokens.css) */
 .ocard { display: flex; flex-direction: column; align-items: stretch; gap: var(--space); }

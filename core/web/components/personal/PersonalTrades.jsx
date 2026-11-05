@@ -39,6 +39,7 @@ import {useShellSession} from '@/lib/shell-session';
 import {glossaryFor} from '@/lib/glossary';
 import {EVENING_NOTES_ANCHOR} from './evening-notes';
 import {AtOpenLine, Tag, TradeHead, pendingTradeCards, tradeCards} from './TradeFile';
+import KeepAdvisories from './KeepAdvisories';
 import {useContractQuickView} from '@/components/chart/quick-view-context';
 import styles from './PersonalTrades.module.css';
 import Loading from '@/components/ui/Loading';
@@ -282,6 +283,8 @@ function TradesList(props) {
       {loading ? <p className={`${styles.empty} ${styles.listLoading}`} aria-busy="true" data-testid="personal-list-skeleton">Reading your trades…</p> : <>
       {/* T-2764: the book's expected change at the GIFT NIFTY implied open (the Tracker's at_open; RESEARCH, advisory) */}
       <AtOpenLine a={ctx.atOpen} testId="at-open-total" total />
+      {/* T-2691: advisory lines (give-back from today's best, re-entry after a losing exit); words only, never a block */}
+      <KeepAdvisories day={ctx.day} />
       <div data-testid="pt-today-sections" data-phase={phase}>
         {todayOrder.map(id => sections[id])}
       </div>

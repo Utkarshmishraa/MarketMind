@@ -506,7 +506,8 @@ def start_decision(now: datetime, *, window: dict | None, rested: str | None, st
 
 def start_step(state: dict, new_state: dict, now: float, *, window: dict | None, rested: str | None,
                rows: list[dict], maintenance: bool, dry_run: bool, launch, state_dir: Path = STATE_DIR,
-               collector_rested: str | None = None, deploying: str = "") -> dict:
+               collector_rested: str | None = None, deploying: str = "", ai_on: bool | None = None,
+               ollama_up=None, ai_app=None) -> dict:
     """The watchdog's part of the morning start (every run, also while resting). Idempotent: one start per attempt
     slot, recorded in the watchdog state before the launch; one rest-log line per start and per failed attempt.
     Returns the decision plus ``actions``: a failed attempt reports each missing tier-1 service as a container incident
@@ -547,8 +548,79 @@ def start_step(state: dict, new_state: dict, now: float, *, window: dict | None,
     if not missing and attempts and not mine.get("up_logged") and not dry_run:
         mine["up_logged"] = True
         log_row(state_dir, {"at": when.isoformat(), "event": "started", "attempts": len(attempts)})
+    # T-2883 (live 5 Nov 2026: Ollama stayed stopped all session): the night rest stops Ollama, but only `mm start`
+    # started it again, and the morning start runs `mm start` only when the stack is down. On 5 Nov the overnight
+    # deploys had brought the stack up before 08:00, so the morning start saw "the stack is up" and Ollama never came
+    # back. Now every run inside the morning-start window also brings the local AI up when the stack is up without it.
+    if not missing and not dry_run:
+        window_open = start_decision(when, window=window, rested=rested, stack_up=False, maintenance=maintenance,
+                                     attempts=[], deploying=deploying)["action"] == "start"
+        ai = ai_start_step(mine, now, window_open=window_open,
+                           ai_on=ai_always(state_dir.parent) if ai_on is None else ai_on,
+                           answering=ollama_answering if ollama_up is None else ollama_up,
+                           app=ollama_app if ai_app is None else ai_app, launch=launch, state_dir=state_dir)
+        if ai:
+            decision["ai"] = ai
     new_state["start"] = mine
     return decision
+
+
+AI_START_RETRY_S = 10 * 60   # T-2883: a local AI that did not answer after a start is tried again 10 min later
+AI_START_MAX = 3             # then given up for the day (one rest-log line), never a start every minute
+
+
+def ollama_answering(url: str = OLLAMA_URL, timeout: float = 3.0) -> bool:   # pragma: no cover - a real local HTTP read
+    try:
+        with urllib.request.urlopen(f"{url}/api/version", timeout=timeout) as resp:   # noqa: S310 - fixed local URL
+            return resp.status == 200
+    except (urllib.error.URLError, OSError, TimeoutError, ValueError):
+        return False
+
+
+def ai_start_step(mine: dict, now: float, *, window_open: bool, ai_on: bool, answering, app, launch,
+                  state_dir: Path) -> str:
+    """T-2883: the watchdog's start of the local AI (Ollama on Windows) while the stack is up. Only inside the
+    morning-start window (a session day from MORNING_START until the night rest), only on a machine whose ai-mode is
+    `always` (the one per-machine AI switch, deploy/docker/AiMode.ps1), only while Ollama does not answer. Tries at
+    most AI_START_MAX times a day, AI_START_RETRY_S apart; each try and the give-up are one rest-log row. Ollama is
+    asked only when a start would be allowed. ``mine``: the day's start record (``mine['ai']`` is updated). Returns the
+    line said, "" when nothing was done."""
+    if not (window_open and ai_on):
+        return ""
+    rec = dict(mine.get("ai") or {})
+    tries = [float(t) for t in rec.get("attempts") or []]
+    if rec.get("gave_up"):
+        return ""
+    if answering():
+        if tries and not rec.get("up_logged"):
+            rec["up_logged"] = True
+            log_row(state_dir, {"at": datetime.fromtimestamp(now, timezone.utc).isoformat(), "event": "ai_started",
+                                "attempts": len(tries)})
+            mine["ai"] = rec
+        return ""
+    if tries and now - tries[-1] < AI_START_RETRY_S:
+        return ""
+    at_iso = datetime.fromtimestamp(now, timezone.utc).isoformat()
+    if len(tries) >= AI_START_MAX:
+        rec["gave_up"] = True
+        mine["ai"] = rec
+        line = (f"local AI (Ollama) still not answering after {len(tries)} starts: not tried again today "
+                "(start it with scripts\\mm.ps1 start, or Ollama from the Start menu)")
+        log_row(state_dir, {"at": at_iso, "event": "ai_start_gave_up", "attempts": len(tries), "result": line})
+        return line
+    rec["attempts"] = tries + [now]
+    mine["ai"] = rec
+    found = app()
+    if found is None:
+        line = "local AI (Ollama) not found (not on PATH, not in the default folder): not started"
+    else:
+        try:
+            launch([str(found)])
+            line = f"local AI (Ollama) was not running with the stack up: started {found}"
+        except OSError as exc:
+            line = f"local AI (Ollama) did not start ({type(exc).__name__})"
+    log_row(state_dir, {"at": at_iso, "event": "ai_start", "attempt": len(tries) + 1, "by": "watchdog", "result": line})
+    return line
 
 
 NIGHTLY_LOOKAHEAD_DAYS = 15   # days searched for the next morning start (a long holiday run; none = no start to protect)
@@ -982,16 +1054,23 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
     clear_marker(state_dir, RESTING_FILE)
     if session:   # the newest closed session: no automatic rest for its (catch-up) chain, the owner started the machine
         write_marker(state_dir, AWAKE_FILE, {"session": session, "since": host.now().isoformat(), "by": "mm start"})
-    if ai_always(state_dir.parent) and host.http(f"{OLLAMA_URL}/api/version", 5)[0] != 200:
+    # T-2883: the local AI's outcome is always said and written to the rest log (5 Nov: nothing showed it was skipped)
+    if not ai_always(state_dir.parent):
+        ai_line = "local AI: this machine's ai-mode is on-demand, not started (scripts\\mm.ps1 ai on)"
+    elif host.http(f"{OLLAMA_URL}/api/version", 5)[0] == 200:
+        ai_line = "local AI (Ollama) already running"
+    else:
         app = ollama_app()
         if app is None:   # 28 Oct: Ollama lives in D:\Programs\Ollama here; a missing AI never blocks the trading stack
-            host.say("local AI (Ollama) not found: starting the stack without it (AI is optional)")
+            ai_line = "local AI (Ollama) not found: starting the stack without it (AI is optional)"
         else:
-            host.say("starting the local AI (Ollama)")
+            ai_line = f"starting the local AI (Ollama): {app}"
             try:
                 host.start([str(app)])
             except OSError as exc:
-                host.say(f"local AI (Ollama) did not start ({type(exc).__name__}): starting the stack without it")
+                ai_line = f"local AI (Ollama) did not start ({type(exc).__name__}): starting the stack without it"
+    host.say(ai_line)
+    log_row(state_dir, {"at": host.now().isoformat(), "event": "ai_start", "by": "mm start", "result": ai_line})
     # T-2442 (30 Oct: the morning start undid a web hotfix): what runs is the desired-stack record, per service, never
     # last-good.txt for every service (that is only the fallback while no record exists)
     good = last_good()

@@ -19,6 +19,8 @@ export const DASHBOARD_KPI_HELP = Object.freeze({
 });
 
 const n = v => Number(v);
+// the phases before the open (lib/session-phase.js ids): the market trend is said once, in the Morning brief (T-2860)
+const BEFORE_OPEN = new Set(['EARLY', 'PREOPEN']);
 
 /** News on the trader's own trades and waiting ideas: the count of stories that name one of their symbols (the one
  *  story matcher, lib/story-match.js); the stories themselves are read on the News page. */
@@ -43,7 +45,7 @@ function openingGap(view) {
     changeValue: g.value, numeric: g.value, rules: [{op: '<', value: 0, state: 'act'}, {op: '>', value: 0, state: 'ok'}]};
 }
 
-/** The six KPIs in the design's order (8.2). */
+/** The six KPIs in the design's order (8.2); five before the open (the trend is the Morning brief's line, T-2860). */
 export function dashboardKpis(view) {
   const closed = Boolean(view.closed);
   const stale = view.staleSeconds ?? undefined;
@@ -89,17 +91,18 @@ export function dashboardKpis(view) {
   return [
     {id: 'gap', label: gapLabel || 'Opening gap', ...gap, asOf: indexAsOf, staleAfterS: stale, closed,
       help: DASHBOARD_KPI_HELP.gap,
-      source: 'market/indices indices[NIFTY].open (pre-open: last) vs previous_close; next session from the served schedule'},
+      source: 'NIFTY 50 opening price from the exchange’s index feed (before the open, the pre-open price) against yesterday’s close; the next session from the exchange calendar'},
     {id: 'trend', label: 'Market trend', ...trendKpi, asOf: trend.asOf || view.planAsOf || null, staleAfterS: 24 * 3600, help: DASHBOARD_KPI_HELP.trend,
-      source: 'premarket-plan session_plan.bias (the ideas service regime snapshot)'},
+      source: 'This morning’s plan from the ideas service: its trend check on NIFTY'},
     {id: 'stocks', label: 'Stocks up / down', ...stocks, asOf: indexAsOf, staleAfterS: stale, closed, help: DASHBOARD_KPI_HELP.stocks,
-      source: 'market/indices breadth.advances / declines / constituents_quoted (the shell\'s one read)'},
+      source: 'NIFTY 50 companies up and down, of those with a price, from the exchange’s index feed'},
     {id: 'sectors', label: 'Sectors up', ...sectorsUp, asOf: view.heatAsOf || null, staleAfterS: stale, closed, help: DASHBOARD_KPI_HELP.sectors,
-      source: 'dashboard members + quotes: sector averages of the selected index'},
+      source: 'Prices of the selected index’s companies, averaged by sector'},
     {id: 'event', label: 'Next event', ...eventKpi, asOf: view.planAsOf || null, staleAfterS: 24 * 3600, help: DASHBOARD_KPI_HELP.event,
-      source: 'premarket-plan calendar.events_today (official calendar config/event_calendar.yaml, Kite-listed expiries, NSE results, NSE holidays and special sessions; each item names its source); after the close calendar.events_next'},
+      source: 'The morning plan’s calendar: the official event calendar, expiries listed by Kite, NSE results, NSE holidays and special sessions (each event names its own source); after the close, the next session’s events'},
     {id: 'news', label: 'News on your trades', ...newsKpi, asOf: news.asOf || null, staleAfterS: 900, help: DASHBOARD_KPI_HELP.news,
       source: 'News feed: stories that name your symbols (Desk monitor, open trades and waiting ideas)'},
-  ].map(k => (view.indexLoading && ['gap', 'stocks'].includes(k.id) && !view.closedUntil ? {...k, value: null, loading: true, change: undefined, reason: undefined}
+  ].filter(k => !(k.id === 'trend' && BEFORE_OPEN.has(view.phase?.id)))   // T-2860: before 09:15 the trend is the Morning brief's
+    .map(k => (view.indexLoading && ['gap', 'stocks'].includes(k.id) && !view.closedUntil ? {...k, value: null, loading: true, change: undefined, reason: undefined}
     : k.value === null && !k.loading ? {...k, change: undefined} : k));   // T-584: reading, not "Not available", before the first index answer
 }

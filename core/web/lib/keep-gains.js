@@ -58,6 +58,18 @@ export function afterExitCard(afterExit, now) {
 }
 
 /**
+ * T-2691 (2 Nov 2026: best +39,918 at 12:16, closed +11,839): Trades › Today's advisory lines, the trades service's
+ * words (core/trades/keep_gains.py advisories, served as day.keep_advisories): today's P&L has given back more than your
+ * give-back line of its best; you re-entered an underlying within your cool-down minutes of a losing exit. Words only:
+ * nothing is blocked (D-006). -> [{key, text}] (empty when the service sent none).
+ */
+export function keepAdvisoryLines(day) {
+  const list = Array.isArray(obj(day)?.keep_advisories) ? day.keep_advisories : [];
+  return list.filter(a => obj(a) && typeof a.text === 'string' && a.text)
+    .map((a, i) => ({key: `${a.kind || 'advisory'}-${i}`, kind: a.kind || '', text: a.text}));
+}
+
+/**
  * Trades › History › Performance: the last sessions' best point, close and amount given back, newest first.
  * -> {rows: [{key, date, best, close, gaveBack}], empty, basis}
  */

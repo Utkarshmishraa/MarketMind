@@ -108,6 +108,8 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `live_reconcile` | `data_quality.reconcile_day` | close + 30 min | trading days | latest | 15 min | - |
 | `settle_reconcile` | `market_data.settle_reconcile` | close + 30 min | trading days | latest | 15 min | - |
 | `vix_history` | `backtest.tools.vix_history` | close + 30 min | trading days | each | 5 min | market-data |
+| `gift_nifty_score` | `jobs.gift_nifty` | close + 30 min | trading days | each | 5 min | market-data |
+| `warm_option_history` | `jobs.warm_option_history` | close + 30 min | trading days | latest | 10 min | market-data, trades |
 | `replay_universe` | `backtest.tools.fetch_universe` | close + 30 min | trading days | latest | 90 min | market-data |
 | `scoreboard` | `backtest.tools.scoreboard` | close + 30 min | trading days | latest | 30 min | - |
 | `paper_ledger` | `ideas.paper_ledger` | close + 30 min | trading days | each | 5 min | - |

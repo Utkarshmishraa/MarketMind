@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {test, expect, type Page} from './support/test';
-import {MORE_VIEWS, PAGES, mockSystem} from './support/sweep-pages';
+import {MORE_VIEWS, PAGES, mockOptions, mockSystem} from './support/sweep-pages';
 import {SHELL_NOW} from './support/shell-fixtures';
 import {AT as DASH_AT, mockBackends as mockDashboard} from './support/dashboard-fixtures';
 import {NOW as TRADES_NOW, mockTrades} from './support/trades-fixtures';
+import {NOW as OPTIONS_NOW} from '../market-insight-fixtures.js';
 import {type DeskFixture, openNew, readyNew, startDeskFixture} from './support/react-desk';
 import INVENTORY from './t1394-feature-inventory.json';
 
@@ -15,12 +16,12 @@ import INVENTORY from './t1394-feature-inventory.json';
 // mocks are the sweep fixtures (support/sweep-pages.ts: the one list of pages and their SIMULATED mocks); the Desk
 // entries ("desk": true) run on the shared SIMULATED Desk fixture. The JSON's shape is checked on every unit run
 // (tests/t1394-feature-inventory.test.js).
-// Runs only in the nightly full suite (scripts/client-e2e.sh runs every tests/e2e spec there); the change-impact deploy
-// gate never selects a Playwright spec (scripts/hotfix_plan.py impact skips core/web/tests/e2e/).
+// Part of the browser set (BROWSER_SET of playwright.config.ts, T-2307): the change gate runs it on every web change and
+// the nightly full suite runs it too. An item proven by a unit test names it one folder up (../<name>.test.jsx).
 
 type Step = {click?: string; press?: string};
 type Item = {id: string; sel?: string; absent?: boolean; provenBy?: string; retired?: string};
-type Entry = {page: string; path: string; mock?: 'board' | 'dashboard' | 'trades'; desk?: boolean; steps?: Step[]; url?: string; items: Item[]};
+type Entry = {page: string; path: string; mock?: 'board' | 'dashboard' | 'trades' | 'options'; desk?: boolean; steps?: Step[]; url?: string; items: Item[]};
 
 const SWEEP = [...PAGES, ...MORE_VIEWS];
 
@@ -30,6 +31,8 @@ function mocksOf(entry: Entry): {when: Date | string | number; mock: (page: Page
   const swept = SWEEP.find(p => p.path === entry.path) || SWEEP.find(p => p.path.split('?')[0] === entry.path.split('?')[0]);
   if (entry.mock === 'dashboard') return SWEEP.find(p => p.path === entry.path) || {when: DASH_AT, mock: page => mockDashboard(page)};
   if (entry.mock === 'trades') return {when: TRADES_NOW, mock: page => mockTrades(page)};
+  // T-2828: Options draws its cards (ladder, tools) only from answered reads (T-2562: a failed read is its error and Retry)
+  if (entry.mock === 'options') return {when: OPTIONS_NOW, mock: page => mockOptions(page)};
   return swept || {when: SHELL_NOW, mock: mockSystem};
 }
 

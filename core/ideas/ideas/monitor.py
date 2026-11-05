@@ -1258,7 +1258,7 @@ def _service_feed(store, alerts: list[dict], active: list[dict] | None, now: dat
 
 
 def _alert_load(store, cfg: dict, alerts: list[dict], lifecycle: list[dict], now: datetime,
-                reads: _FeedReads | None = None) -> tuple[dict, dict | None]:
+                reads: _FeedReads | None = None, active: list[dict] | None = None) -> tuple[dict, dict | None]:
     """R-090: stamp each feed alert with its tier and return the active load-control policy and today's statistics.
     Presentation only. An invalid config/alerts.yaml turns the control off (alerts stay untiered by the server so the
     dashboard falls back to its own tiering and shows everything) and says why; it never raises into the monitor read."""
@@ -1268,8 +1268,11 @@ def _alert_load(store, cfg: dict, alerts: list[dict], lifecycle: list[dict], now
         _log.warning("alert load control disabled: %s", exc)
         return {"enabled": False, "error": str(exc)}, None
     alert_budget.mark_held_ideas(alerts, _idea_links(store, (a.get("idea_id") for a in alerts), reads))   # T-502
+    alert_budget.mark_held_contracts(alerts, active, acfg)   # T-2927: an exit on a contract you hold, linked or not
     for alert in alerts:
         alert["tier"] = alert_budget.tier_of(alert, acfg)
+        if alert.get("held_contract"):   # the service fired it unheld (info): the feed says what the Desk does
+            alert["severity"] = alert["tier"]
     select = reads.select if reads is not None else store.inbox.select
     scan, statuses = acfg["stats_scan_limit"], [PENDING, "APPROVED", "REJECTED", LAPSED]
     # T-2790 (live 4 Nov: build.finish.alert_stats 0.39 s mean): the statistics count today's alerts only, but each
@@ -1463,6 +1466,20 @@ def record_shown_cards(store, state: dict, cfg: dict, now: datetime) -> int:
 
 
 def _desk_actions(store, lanes: dict[str, list[dict]], now: datetime, writes: bool) -> dict:
+    """_stamp_desk, then each row's read-time readiness facts (card_readiness.NOW_KEY, desk_action's input, rebuilt by
+    the card annotation on every build) leave the served row: the Desk reads the stamped fields (5 Nov evening, T-566
+    size budget: the NIFTY-day check rode on every row twice)."""
+    from ideas.ideas.card_readiness import NOW_KEY
+    try:
+        return _stamp_desk(store, lanes, now, writes)
+    finally:
+        for rows in lanes.values():
+            for item in rows or []:
+                if isinstance(item, dict):
+                    item.pop(NOW_KEY, None)
+
+
+def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool) -> dict:
     """T-2111: stamp every queue row with its desk_action (ideas/ideas/desk_action.py, the one rule). A TAKE row's
     ready_since is the first firing of its READY_TO_TAKE alert (read here on every build); the worker pass (``writes``,
     LIVE only, never a GET: T-442) reports new TAKE rows to the one alert service first, so the transition sounds once.
@@ -1507,10 +1524,11 @@ def _book(store, today) -> dict | None:
 
 
 def _proven_types(store) -> dict:
-    """T-2688 (owner 2 Nov night: idea types are watch only until proven on paper): {proven, text} naming the idea
-    types whose paper record is proven (card_readiness.proven_types over the one paper ledger). Unreadable rules or
-    ledger: 'unknown', every card watch only (the card rule fails closed the same way)."""
-    from ideas.ideas import card_readiness
+    """T-2688 (owner 2 Nov night: idea types are watch only until proven): {proven, text} naming the idea types that
+    card_readiness.type_proof proves (T-2878: the same verdict as every card; the one paper ledger and the backtest rows
+    the page route kept). Unreadable rules or ledger: 'unknown', every card watch only (the card rule fails closed the
+    same way)."""
+    from ideas.ideas import card_readiness, type_lifecycle
     from ideas.ideas.params import load_params
     try:
         cfg = card_readiness.settings(load_params())
@@ -1518,10 +1536,9 @@ def _proven_types(store) -> dict:
         _log.warning("card_readiness_rules_unreadable", exc_info=True)
         cfg = None
     records = card_readiness.type_records(getattr(store, "database_path", None))
-    out = card_readiness.proven_types(records, cfg)
+    out = card_readiness.proven_types(records, type_lifecycle.kept_families(), cfg)
     # T-2642 Part 8: every idea type's lifecycle stage for the card's evidence ("Paper testing: 23 of 30 ideas, ...")
     try:
-        from ideas.ideas import type_lifecycle
         out["stages"] = type_lifecycle.desk_stages(records, cfg)
     except Exception:  # noqa: BLE001 - information only: no stage line, the proven line above is unchanged
         _log.warning("idea_type_stages_unreadable", exc_info=True)
@@ -2110,7 +2127,7 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     # expired, resolved or suppressed alert is history. The Desk checks (stale price, approaching) come from it too.
     alerts, alerts_derived = stage_timing.timed("build.finish.service_feed", _service_feed, store, alerts, active, now)
     alerts_policy, alert_stats = stage_timing.timed("build.finish.alert_stats", _alert_load, store, cfg, alerts,
-                                                    lifecycle, now, reads)
+                                                    lifecycle, now, reads, active)
     stages = stage_timing.current()
     if stages is not None:   # how many feed / statistics store reads this build made (0: every row was reused)
         stages["build.finish.feed_reads"] = float(reads.reads - before)

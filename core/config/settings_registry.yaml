@@ -95,13 +95,13 @@ settings:
     path: cooldown_after_loss_minutes
   default: 30
   label: 'Wait after a loss: owner preference, warning only'
-  meaning: 'Minutes after a losing trade closes today during which a new entry card and the Desk show a plain warning ("Your cool-down preference is 30 min; the last loss closed 12 min ago."). Never blocks.'
+  meaning: 'Minutes after a losing trade closes today during which a new entry card and the Desk show a plain warning ("Your cool-down preference is 30 min; the last loss closed 12 min ago."). T-2691: the same minutes word the Trades advisory line when you re-enter the same underlying within them after a losing exit ("Advisory: you re-entered NIFTY 4 min after a losing exit ..."). Never blocks.'
   unit: minutes
   range: '> 0 or null (no warning)'
   risk_class: DISPLAY
   status: UNVALIDATED
   enforcement: ADVISORY
-  enforcement_evidence: 'ideas/guardrails.py evaluate (entry cards) and day_pattern (risk-day pattern): read only to WARN; blocking is always False and no gate, approval or size reads it (D-006).'
+  enforcement_evidence: 'ideas/guardrails.py evaluate (entry cards) and day_pattern (risk-day pattern), and trades/keep_gains.py reentry_after_loss (the Trades advisory line, T-2691): read only to WARN; blocking is always False and no gate, approval or size reads it (D-006).'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Owner preference (22 Oct 2026, T-1320 / T-1321, docs/DECISIONS.md), advisory only: not a market rule; no exchange, SEBI or broker rule sets it. 30 is the owner''s earlier value of 5 Oct 2026.'
@@ -195,6 +195,24 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-993 (owner 17 Oct 2026, finding T-981 on his own trades: quick re-entries lose). UNCALIBRATED: the owner named 5 minutes; no study of his trades has set the window yet, and the per-session gave-back record and the re-entry record are the data any future value must come from. Not a market rule; no exchange, SEBI or broker rule sets it.'
+- id: limits.giveback_advisory_pct
+  group: limits
+  source:
+    kind: yaml
+    file: core/config/guardrails.yaml
+    path: giveback_advisory_pct
+  default: 50
+  label: 'Give-back line on Trades: share of the day''s best'
+  meaning: 'Trades shows a plain advisory line once today''s P&L (realised plus open, the one day net) has given back more than this share of the day''s best point ("Advisory: today''s P&L has given back 70% of its best ..."). Words only: never blocks, gates or sizes a trade (D-006).'
+  unit: percent
+  range: '> 0'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'trades/personal_rules.py advisory_limits -> trades/keep_gains.py give_back_advisory (served as day.keep_advisories, shown on Trades > Today); no gate, alert or approval reads it.'
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-2691 (2 Nov 2026: best +39,918 at 12:16, closed +11,839 after 10 more trades). UNCALIBRATED: half the best is a starting value, not derived from his data; the per-session gave-back record (Trades > History > Performance) is the data any future value must come from. Not a market rule.'
 - id: limits.reentry_lookback_days
   group: limits
   source:
@@ -207,12 +225,12 @@ settings:
   unit: days
   range: '> 0'
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   enforcement_evidence: 'trades/personal_rules.py advisory_limits -> trades/keep_gains.py reentry_record (served as day.after_exit.record); read only to word the Desk card.'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-993 (owner brief, 31 Oct 2026). UNCALIBRATED: a recent-enough window chosen with the owner, not derived from his data; long enough to hold a few weeks of trades, short enough to reflect how he trades now. Not a market rule.'
+  note: 'T-993 (owner brief, 31 Oct 2026). UNCALIBRATED: a recent-enough window chosen with the owner, not derived from his data; long enough to hold a few weeks of trades, short enough to reflect how he trades now. Not a market rule. T-1023 (6 Nov 2026): design or operations value: a display window of the owner''s own record; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: limits.losing_types_lookback_days
   group: limits
   source:
@@ -225,12 +243,12 @@ settings:
   unit: days
   range: '> 0'
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   enforcement_evidence: 'trades/personal_rules.py advisory_limits -> trades/analytics_router.py compute -> trades/analytics.py losing_types (served as losing_types in GET /api/trades/analytics); read only to word the Performance checklist.'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-993 part 3 (owner brief, 31 Oct 2026). UNCALIBRATED: two months of trades, long enough to hold a record per trade type, chosen for the brief and not derived from his data. Not a market rule; no exchange, SEBI or broker rule sets it.'
+  note: 'T-993 part 3 (owner brief, 31 Oct 2026). UNCALIBRATED: two months of trades, long enough to hold a record per trade type, chosen for the brief and not derived from his data. Not a market rule; no exchange, SEBI or broker rule sets it. T-1023 (6 Nov 2026): design or operations value: a display window of the owner''s own record; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: ops.family_ladder
   group: ops
   source:
@@ -338,7 +356,7 @@ settings:
     path: entry.max_premium_chase_percent
   default: 5.0
   label: Premium chase limit
-  meaning: At approval, the live ask (what a buyer pays now) may be at most this many percent above the card's entry premium; above it the card cannot be approved (T-362, B-004) and the Desk greys it "Premium already ran - alert price X, now Y (+z%)" (T-2690).
+  meaning: At approval, the live ask (what a buyer pays now; a stock card's live price, T-2889) may be at most this many percent above the card's entry price; above it the card cannot be approved (T-362, B-004) and the Desk greys it "Premium already ran - alert price X, now Y (+z%)" (T-2690).
   unit: percent
   range: 5-20
   risk_class: TRADING_RULE
@@ -513,6 +531,43 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'The owner asked on 5 Oct 2026 to be notified of trailing stop and target values when a trade goes our way (the request: what to show). The mechanics (mode apply, step 0.5 R, lock 0.75 R, 3 notices, 0.05 tick) were chosen by the lead from a 2-session replay (backtest/tools/exit_experiments.py, commit 4e299fcf, 5 Oct 2026); no owner acceptance of these values is recorded. Re-check in the 20-session replay (T-186). T-879.'
+- id: rules.extend_targets
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: exits.extend_targets
+  default:
+    step_r: 1.0
+    count: 3
+  label: Extended targets after the last target
+  meaning: When a held trade has reached every target, the next targets are placed step_r x R apart beyond the last one (R = the trade's risk at its first entry), so the plan never shows only targets already passed. Labelled as the rule's extension, never a signal; a MarketMind signal on the contract replaces them.
+  unit: block
+  range: step_r above 0; count 1 to 10
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Owner report 5 Nov 2026 13:05 (NIFTY NOV 24500 CE: targets all passed at 09:15 still shown hours later). The rule (extend by 1 R steps, 3 ahead, R from the first entry) is the lead''s product decision of the same day; no replay evidence yet. Read by trades/target_extension.py.'
+- id: rules.restart_after_stop
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: exits.restart_after_stop
+  default:
+    after_minutes: 15
+  label: Restart the plan when you hold past the rule stop
+  meaning: When the rule stop of a held trade was hit and you still hold it, the rule plan restarts once from the price (new targets and a stop that only tightens; your own plan or GTT still wins). An earlier session's hit restarts at the next read; a hit today only after this many minutes.
+  unit: block
+  range: after_minutes 0 or more
+  risk_class: TRADING_RULE
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Owner decision 5 Nov 2026 13:45 ("Restart the plan", NIFTY NOV 23450 CE held a day past its trailing stop hit). The 15-minute same-session wait is the lead''s choice so the stop alert is not undone at once; no replay evidence. Read by trades/plan_restart.py. T-1023 (6 Nov 2026): design or operations value: a wait so the stop alert is not undone at once: alert presentation; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: rules.stop_to_cost
   group: rules
   source:
@@ -612,7 +667,7 @@ settings:
   unit: choice
   range: kite_history | measure | stream
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'In session, with no deploy: System > Storage and settings > Every setting, "Option bars from" (owner only; applies on the next pass, within a minute; who, when and the previous value are recorded). The file value below is the default when no owner value is set; changing the file needs a decisions deploy outside the freeze. Move to stream only after a replay of a recorded day with option tick tapes gives identical ideas, entries and exits both ways (python -m backtest.tools.stage3_compare) and a live session on measure shows the stream bars match (T-2430: option_measure shares against the data.option_bar_shadow thresholds; the after-close python -m backtest.tools.option_bar_shadow verdict MATCH).'
@@ -621,7 +676,7 @@ settings:
     store: ui_prefs switch.option_bars_source (core/ideas/runtime_switches.py; the newest row wins over the file)
     route: POST /api/ideas/ui-prefs/switches/option_bars_source (service token + the web proxy's owner marker; viewers read only)
     applies: on the next pass (fast and slow), no restart; effective value in GET /api/ideas/list/status timeliness.bar_source.switches
-  note: 'T-1552 (owner 24 Oct 2026): default stays kite_history; the switch to stream needs the replay proof first (stream-built and Kite history bars differ in known ways: docs/architecture/market-data-owner.md section 3). Expected saving when switched: about 24,000 of 41,271 daily Kite history calls (23 Oct call table). UNCALIBRATED: no recorded option tick tape before 26 Oct 2026.'
+  note: 'T-1552 (owner 24 Oct 2026): default stays kite_history; the switch to stream needs the replay proof first (stream-built and Kite history bars differ in known ways: docs/architecture/market-data-owner.md section 3). Expected saving when switched: about 24,000 of 41,271 daily Kite history calls (23 Oct call table). UNCALIBRATED: no recorded option tick tape before 26 Oct 2026. T-1023 (6 Nov 2026): design or operations value: a data-source switch proven by replay equality, not by market data; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: data.underlying_bars_source
   group: data
   source:
@@ -634,11 +689,11 @@ settings:
   unit: choice
   range: kite_history | measure | engine
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Service environment of decisions (deploy/docker/compose.yaml), restart outside market hours. Run one live session on measure first; switch to engine only when the comparison shows identical bars (or only known, explained differences) and the history calls per hour fall; then ask your developer or assistant.'
-  note: 'T-1176 (owner 24 Oct 2026): one candle owner, a big optimisation, so it stays behind this default-off switch until measured on a live session. ORCHESTRATOR_ENGINE_BARS=false still turns every engine read off (unit tests, sandbox runs, an engine incident). UNCALIBRATED: no measured session yet.'
+  note: 'T-1176 (owner 24 Oct 2026): one candle owner, a big optimisation, so it stays behind this default-off switch until measured on a live session. ORCHESTRATOR_ENGINE_BARS=false still turns every engine read off (unit tests, sandbox runs, an engine incident). UNCALIBRATED: no measured session yet. T-1023 (6 Nov 2026): design or operations value: a data-source switch proven by replay equality, not by market data; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: data.option_bars_lease
   group: data
   source:
@@ -712,11 +767,11 @@ settings:
   unit: contracts
   range: 0 or more
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Edit option_bars_pick_lease_max in core/config/ideas.yaml outside market hours, then deploy decisions (ideas); keep picks + ideas + positions well under the engine''s leases.max_contracts. Ask your developer or assistant.'
-  note: 'Arithmetic (lead 31 Oct 2026): once leases.max_contracts = 400 are held the engine refuses a new bar lease of the lowest held tier (collector.lease_bars CAP); since T-2526 a higher tier evicts the oldest lease of the lowest tier (D positions > C ideas > P picks), so picks never refuse a position''s D lease, and this max keeps picks from taking the room ideas need. 400 - 120 picks = 280 left for open positions (D) and idea / Desk-card contracts (C): 30 Oct live held 42 such leases, the 23 Oct replay read 161 distinct option contracts in 94 minutes, so even 161 leaves 119 free (30 %). 120 picks cover the steady-state demand: about 32 option-series reads a minute on 30 Oct (09:55), at most 2 picks per hot symbol. UNCALIBRATED: a lead''s load bound, no session measured with pick leases.'
+  note: 'Arithmetic (lead 31 Oct 2026): once leases.max_contracts = 400 are held the engine refuses a new bar lease of the lowest held tier (collector.lease_bars CAP); since T-2526 a higher tier evicts the oldest lease of the lowest tier (D positions > C ideas > P picks), so picks never refuse a position''s D lease, and this max keeps picks from taking the room ideas need. 400 - 120 picks = 280 left for open positions (D) and idea / Desk-card contracts (C): 30 Oct live held 42 such leases, the 23 Oct replay read 161 distinct option contracts in 94 minutes, so even 161 leaves 119 free (30 %). 120 picks cover the steady-state demand: about 32 option-series reads a minute on 30 Oct (09:55), at most 2 picks per hot symbol. UNCALIBRATED: a lead''s load bound, no session measured with pick leases. T-1023 (6 Nov 2026): design or operations value: capacity arithmetic inside the engine lease cap; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: engine.leases
   group: engine
   source:
@@ -735,11 +790,11 @@ settings:
   unit: block
   range: 'max_contracts 0-3000 (clamped to ws.watch_max); ttl_s <= max_ttl_s <= 3600; backfill_sessions 1-10'
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-1552 / T-1553 (24 Oct 2026). Kite allows 3000 instruments per WebSocket connection and 3 connections per API key (https://kite.trade/docs/connect/v3/websocket/, retrieved 2026-10-22); 400 leases plus the universe (at most 303) stays far inside one connection. The 23 Oct replay read 161 distinct option contracts in 94 minutes. UNCALIBRATED first guess, a load control, not a market rule.'
+  note: 'T-1552 / T-1553 (24 Oct 2026). Kite allows 3000 instruments per WebSocket connection and 3 connections per API key (https://kite.trade/docs/connect/v3/websocket/, retrieved 2026-10-22); 400 leases plus the universe (at most 303) stays far inside one connection. The 23 Oct replay read 161 distinct option contracts in 94 minutes. UNCALIBRATED first guess, a load control, not a market rule. T-1023 (6 Nov 2026): design or operations value: stream capacity and lease lifetimes inside the Kite connection limit; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: rules.staged_levels
   group: rules
   source:
@@ -983,16 +1038,18 @@ settings:
     slope_window_minutes: 45
     swing_bar_minutes: 5
     max_bar_age_minutes: 5
+    with_day_since_open_pct: 0.2
+    with_day_m60_against_max_pct: 0.1
   label: Market direction now on every new entry (against = watch only)
   meaning: 'T-2689 (2 Nov 2026 review: 99 of 104 activations bullish; cards read "with the trend" while NIFTY fell from its 12:15 high). Every new entry card is stamped at its bar close with which way NIFTY 50 is going now: its move over the last slope_window_minutes, its side of the session average (VWAP; the index has no volume, so an equal-weight average of each minute''s typical price) and its 5-minute swing structure. A card against it (NIFTY broke its 5-minute swing low for a bullish card / high for a bearish one, or slope and side of the average both against) or with no NIFTY bar within max_bar_age_minutes is information only: shown as Watch only with the reason, never Ready to take (alert-quality rule, fails closed). Not the backtest gate; the staged loss filter market_agrees (since the open) is unchanged.'
   unit: block
-  range: 'enabled true | false; slope_window_minutes 30-60; swing_bar_minutes > 0; max_bar_age_minutes > 0'
+  range: 'enabled true | false; slope_window_minutes 30-60; swing_bar_minutes > 0; max_bar_age_minutes > 0; with_day_since_open_pct >= 0; with_day_m60_against_max_pct >= 0'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
-  note: 'Owner request 2 Nov 2026 (window 30-60 min). House values with no exchange or broker source; replayed on the 2 Nov NIFTY bars only (core/ideas/tests/test_t2689_market_now.py), not calibrated.'
+  note: 'Owner request 2 Nov 2026 (window 30-60 min). House values with no exchange or broker source; replayed on the 2 Nov NIFTY bars only (core/ideas/tests/test_t2689_market_now.py), not calibrated. T-2952 (owner decision 5 Nov 2026 16:10): with_day_since_open_pct and with_day_m60_against_max_pct are the T-2737 study H4 values (core/backtest/studies/t2737_owner_pattern_preregistration.json), the "With the NIFTY day" check on every option card; an option card not with the day is never Ready - verified. Research values, not calibrated.'
 - id: rules.card_readiness
   group: rules
   source:
@@ -1005,7 +1062,7 @@ settings:
     type_proof_min_ideas: 30
     type_proof_min_mean_net_rupees: 0
   label: Entry cards near the plan exit, on old levels, or of an unproven idea type
-  meaning: 'T-2690 (2 Nov 2026: KEI re-offered as decidable at 15:00, 15 min before the 15:15 plan exit, on levels computed 142 min earlier). No entry card is Ready to take within plan_exit_buffer_minutes of the plan exit (early_exit.yaml time_stop.last_exit_ist), and a side-capped card is not re-offered then; a card whose levels were computed more than levels_max_age_minutes before its activation says "Levels are N min old". Alert-quality rule, fails closed (an unreadable plan exit or rule holds the card). T-2688 (owner decision 2 Nov 2026 night): an idea type (family + side + segment) is watch only until its paper record (the one paper ledger, LIVE priced ideas) has at least type_proof_min_ideas ideas with a mean net per lot after costs above type_proof_min_mean_net_rupees; an unreadable ledger proves nothing. Not the backtest gate (D-006).'
+  meaning: 'T-2690 (2 Nov 2026: KEI re-offered as decidable at 15:00, 15 min before the 15:15 plan exit, on levels computed 142 min earlier). No entry card is Ready to take within plan_exit_buffer_minutes of the plan exit (early_exit.yaml time_stop.last_exit_ist), and a side-capped card is not re-offered then; a card whose levels were computed more than levels_max_age_minutes before its activation says "Levels are N min old". Alert-quality rule, fails closed (an unreadable plan exit or rule holds the card). T-2688 (owner decision 2 Nov 2026 night): an idea type (family + side + segment) is watch only until its paper record (the one paper ledger, LIVE priced ideas) has at least type_proof_min_ideas ideas with a mean net per lot after costs above type_proof_min_mean_net_rupees; T-2878 (owner decision 5 Nov 2026 10:55): AND their mean net R after costs is positive AND the type''s backtest makes money after costs (card_readiness.type_proof, the one proof verdict every reader uses); an unreadable ledger or backtest proves nothing. Not the backtest gate (D-006).'
   unit: block
   range: 'plan_exit_buffer_minutes > 0; levels_max_age_minutes > 0; type_proof_min_ideas >= 1; type_proof_min_mean_net_rupees any rupee value (0 = positive)'
   risk_class: TRADING_RULE
@@ -1014,6 +1071,47 @@ settings:
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
   note: 'Owner request 2 Nov 2026 (30 min each; type proof 30 ideas, positive after costs). House values, no exchange or broker source, not calibrated.'
+- id: rules.news_in_play
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: news_in_play
+  default:
+    window_hours: 24
+    refresh_seconds: 300
+  label: 'Stock in play: news in the last hours (advisory, RESEARCH)'
+  meaning: 'T-2778 (5 Nov 2026 news-impact study on our own data: a stock with a fresh company story moved 1.3-1.8x its normal size afterwards; headline sentiment did not tell the direction). A Desk card whose stock had a news story in the last window_hours carries the line "Stock in play: N news stories on X in the last 24 h ... wider swings likely", labelled RESEARCH. Counts from the AI service''s news store, read at most once per refresh_seconds. Information only: never a gate, a score, a size or an approval input (D-006); no label means only that no story was tagged to the stock.'
+  unit: block
+  range: '1 <= window_hours <= 72; refresh_seconds >= 30'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ideas/news_in_play.py mark (card_annotation.annotate_gate, live Desk reads) -> item.news_in_play, shown by core/web lib/desk-logic (the Verdict step line and a chip); no gate, alert or approval reads it.'
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change.'
+  note: 'Research finding, local-data/reviews/2026-11-05-news-impact.txt (14-16 sessions, one results season, a tagger that covers about a quarter of the stocks traded). UNCALIBRATED: 24 h covers overnight news into the next open; re-test after about 60 sessions. T-2779 (a shadow news stance) is not built (owner no-shadow rule, 5 Nov 2026).'
+- id: rules.paper_trials
+  group: rules
+  source:
+    kind: manual
+    file: core/ideas/ideas/paper_trials.py
+    key: TRIALS
+  default:
+    T-2960: TRIAL_NIFTY_ORB60 (core/backtest/studies/t2960_nifty_orb60_forward_trial_preregistration.json)
+    T-2965: TRIAL_NIFTY_GAPDOWN_GO (core/backtest/studies/t2965_nifty_gap_down_go_forward_trial_preregistration.json)
+    T-2782: TRIAL_BANKNIFTY_ST30 (core/backtest/studies/t2782_banknifty_st30_forward_trial_preregistration.json)
+  label: Forward paper trials shown as Being tested on paper
+  meaning: 'T-2960 / T-2965 / T-2782 (owner 5 Nov 2026 16:10: no shadow mode). Each pre-registered research rule runs on the live index bars in the staged pass and every trade it would make is stored as its own paper idea (family TRIAL_*), with notify off (reason paper_trial): listed on the Desk under Being tested on paper with its reason, never an alert, never Ready to take, nothing to approve. Every number of a trial (opening range, filters, stop clip, trail, target, delta of the card levels, expiry days) is its pre-registration''s live_params, read only when the file''s sha256 equals the one recorded in TRIALS (a changed file runs nothing: a change is a new pre-registration). Times through shared.session (plan exit, grid open). Out of paper only by the owner''s proof rule (card_readiness type_proof).'
+  unit: list
+  range: 'pre-registered trials only'
+  risk_class: TRADING_RULE
+  status: UNVALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ideas/ideas/paper_trials.py (TRIALS, params_of), ideas/ideas/service.py IdeasService._paper_trials, ideas/ideas/policy.py apply_notification_budget (notify off, paper_trial)'
+  decided_by: ARCHITECT
+  how_to_change: 'A new or changed trial is a new pre-registration file in core/backtest/studies (committed first, its sha256 recorded in TRIALS); never edit a running trial''s file.'
+  note: 'T-2954 / T-2882 / T-2642 research (5 Nov 2026): thin or out-of-sample-failed evidence, so paper only; judged on forward sessions.'
 - id: rules.confirmation_enabled
   group: rules
   source:
@@ -1026,11 +1124,11 @@ settings:
   unit: switch
   range: 'true | false'
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
-  note: 'Owner mandate 4 Nov 2026 (T-2642 Part 4.1-4.2).'
+  note: 'Owner mandate 4 Nov 2026 (T-2642 Part 4.1-4.2). T-1023 (6 Nov 2026): design or operations value: an owner-mandated feature switch; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: rules.confirmation_bars
   group: rules
   source:
@@ -1060,11 +1158,11 @@ settings:
   unit: minutes
   range: '> 0'
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
-  note: 'House value, no exchange or broker source.'
+  note: 'House value, no exchange or broker source. T-1023 (6 Nov 2026): design or operations value: a data-freshness margin; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: rules.confirmation_history
   group: rules
   source:
@@ -1077,11 +1175,11 @@ settings:
   unit: bars
   range: '> 0'
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
-  note: 'House value, no exchange or broker source.'
+  note: 'House value, no exchange or broker source. T-1023 (6 Nov 2026): design or operations value: indicator warm-up length; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: rules.confirmation_groups
   group: rules
   source:
@@ -1101,11 +1199,11 @@ settings:
   unit: block
   range: 'group -> {label, indicators [known names], qualifiers [subset]}'
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
-  note: 'Owner mandate 4 Nov 2026 (T-2642 Part 4.1-4.2). The grouping is a house design, re-checked against the measured overlap.'
+  note: 'Owner mandate 4 Nov 2026 (T-2642 Part 4.1-4.2). The grouping is a house design, re-checked against the measured overlap. T-1023 (6 Nov 2026): design or operations value: the indicator taxonomy (which group an indicator belongs to); not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: rules.confirmation_watch
   group: rules
   source:
@@ -2451,11 +2549,11 @@ settings:
   unit: seconds
   range: 5-30
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Kept at the old read-driven rate (one Desk read every 10 s), so the outcome accuracy is no worse; no primary source.'
+  note: 'Kept at the old read-driven rate (one Desk read every 10 s), so the outcome accuracy is no worse; no primary source. T-1023 (6 Nov 2026): design or operations value: a sampling cadence; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: alerts.quote_stale
   group: alerts
   source:
@@ -2542,11 +2640,11 @@ settings:
   unit: seconds
   range: 1-600
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   enforcement_evidence: 'core/trades/account_reads.py load_config / AccountReadSchedule.due.'
   decided_by: ARCHITECT
-  note: 'Load and staleness trade-off; no primary source. Message format of Kite order updates: https://kite.trade/docs/connect/v3/websocket/ (retrieved 2026-10-24).'
+  note: 'Load and staleness trade-off; no primary source. Message format of Kite order updates: https://kite.trade/docs/connect/v3/websocket/ (retrieved 2026-10-24). T-1023 (6 Nov 2026): design or operations value: account read cadence, a load and staleness trade-off; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant; needs a Tracker restart outside market hours.'
 - id: data.kite_gateway_reads
   group: data
@@ -3006,7 +3104,8 @@ settings:
   unit: block
   range: strikes
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
+  note: 'T-1023 (6 Nov 2026): design or operations value: how many strikes are read, a scope choice; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -3022,7 +3121,8 @@ settings:
   unit: strikes
   range: 3-10
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
+  note: 'T-1023 (6 Nov 2026): design or operations value: how many strikes are read, a scope choice; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -3499,7 +3599,8 @@ settings:
   unit: minutes
   range: 0-240
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
+  note: 'T-1023 (6 Nov 2026): design or operations value: an after-close scheduling margin; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
   enforcement: ENFORCED
   enforcement_evidence: core/jobs/runner.py Runner.wait_for_step; core/jobs/tests/test_t2063_after_close_chain.py
   decided_by: ARCHITECT
@@ -4052,11 +4153,11 @@ settings:
   unit: '% of the container limit'
   range: 50-95
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
-  note: 'T-2603 (1 Nov 2026): first value, chosen before any memory history existed; the series it reads is what will calibrate it.'
+  note: 'T-2603 (1 Nov 2026): first value, chosen before any memory history existed; the series it reads is what will calibrate it. T-1023 (6 Nov 2026): design or operations value: a host-health warning level; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: ops.memory_series_growth_mb_per_hour
   group: ops
   source:
@@ -4069,11 +4170,11 @@ settings:
   unit: MB per hour
   range: 10-500
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
-  note: 'T-2603 (1 Nov 2026): first value; ideas went from about 432 MB to 1.3 GB over 14-21 Oct (T-2595), but no hourly series existed to set it.'
+  note: 'T-2603 (1 Nov 2026): first value; ideas went from about 432 MB to 1.3 GB over 14-21 Oct (T-2595), but no hourly series existed to set it. T-1023 (6 Nov 2026): design or operations value: a host-health warning level; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: ops.batch_jobs
   group: ops
   source:
@@ -4219,6 +4320,46 @@ settings:
     max_retries: 1
     kite_heavy: true
     require_output: true
+  - name: gift_nifty_score
+    module: jobs.gift_nifty
+    depends_on:
+    - market-data
+    args:
+    - --score
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    not_before: day_bars_final
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300
+    max_retries: 1
+    kite_heavy: true
+  - name: warm_option_history
+    module: jobs.warm_option_history
+    depends_on:
+    - market-data
+    - trades
+    args:
+    - --session
+    - '{session}'
+    - --symbols
+    - NIFTY,BANKNIFTY
+    - --strikes
+    - '5'
+    - --intervals
+    - 5minute,15minute
+    - --days
+    - '7'
+    - --max-contracts
+    - '60'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 600
+    max_retries: 1
+    kite_heavy: true
   - name: replay_universe
     module: backtest.tools.fetch_universe
     depends_on:
@@ -4610,11 +4751,11 @@ settings:
   unit: mixed (bars, minutes, seconds, ratio, percent)
   range: 'bars 1-30, minutes 1-120, ratio 1-10, percent 1-20'
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'UNCALIBRATED: no primary source; chosen before any scoring and only changed through a recorded review (phase 2, T-1346).'
+  note: 'UNCALIBRATED: no primary source; chosen before any scoring and only changed through a recorded review (phase 2, T-1346). T-1023 (6 Nov 2026): design or operations value: pre-registered review label definitions; fitting them on outcomes would make the review circular; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: alerts.outcome_failure_cuts
   group: alerts
   source:
@@ -4640,11 +4781,11 @@ settings:
   unit: mixed (minutes, R, ratio, percent, seconds)
   range: 'minutes 5-300, R 0.05-2, ratio 0.5-3, percent -50-20, seconds 10-600'
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'UNCALIBRATED: no primary source; chosen before any scoring from the 2 Nov 2026 alerts-vs-trades review cases.'
+  note: 'UNCALIBRATED: no primary source; chosen before any scoring from the 2 Nov 2026 alerts-vs-trades review cases. T-1023 (6 Nov 2026): design or operations value: pre-registered failure-reason label definitions; fitting them on outcomes would make the labels circular; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: alerts.held_track_promotion
   group: alerts
   source:
@@ -4659,11 +4800,11 @@ settings:
   unit: sessions, t
   range: 'sessions 10-200, t 1-4'
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Owner decision only: ask your developer or assistant to make the change.'
-  note: 'Process bars proposed by the quant review of 24 Oct 2026 (local-data/plugin-reviews/quant-specialist-2026-10-24.md) and accepted as T-1588; not a market rule.'
+  note: 'Process bars proposed by the quant review of 24 Oct 2026 (local-data/plugin-reviews/quant-specialist-2026-10-24.md) and accepted as T-1588; not a market rule. T-1023 (6 Nov 2026): design or operations value: statistical evidence bars of the research process; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: alerts.alert_candidates
   group: alerts
   source:
@@ -4686,11 +4827,11 @@ settings:
   unit: block
   range: see keys
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Pre-registered before any result (owner 22 Oct 2026 ~18:55 chose automatic nightly search with one-click approval).'
+  note: 'Pre-registered before any result (owner 22 Oct 2026 ~18:55 chose automatic nightly search with one-click approval). T-1023 (6 Nov 2026): design or operations value: the pre-registered search grid and its statistics (Holm alpha, bootstrap samples); not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: ops.batch_recovery
   group: ops
   source:
@@ -4937,11 +5078,11 @@ settings:
   unit: passes
   range: 1-30
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-  note: 'Engineering review 23 Oct 2026 P4 (13:27-14:06 IST every fast pass failed while the worker still beat): 3 passes = 3 minutes of missed entries before the warning. No source or measurement fixes it, so UNCALIBRATED.'
+  note: 'Engineering review 23 Oct 2026 P4 (13:27-14:06 IST every fast pass failed while the worker still beat): 3 passes = 3 minutes of missed entries before the warning. No source or measurement fixes it, so UNCALIBRATED. T-1023 (6 Nov 2026): design or operations value: a service-health threshold; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: ops.ideas_fast_pass_stall_seconds
   group: ops
   source:
@@ -4954,11 +5095,11 @@ settings:
   unit: seconds
   range: 60-900
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-  note: 'Engineering review 23 Oct 2026 P4: 3 minutes = three missed 1-minute bars. No source or measurement fixes it, so UNCALIBRATED.'
+  note: 'Engineering review 23 Oct 2026 P4: 3 minutes = three missed 1-minute bars. No source or measurement fixes it, so UNCALIBRATED. T-1023 (6 Nov 2026): design or operations value: a service-health threshold; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: ops.ideas_scanner_top_n
   group: engine
   source:
@@ -4971,11 +5112,11 @@ settings:
   unit: stocks
   range: 0-100
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-  note: 'Chosen so the shortlist plus the armed lane fit one 60 s cycle at the 2/s Kite history budget (live 2 Nov 2026: 144 hot of 218, screen lane oldest wait 8,461 s). No source or measurement fixes it yet: measure scanner_oldest_wait_s and alert latency per family in session, so UNCALIBRATED.'
+  note: 'Chosen so the shortlist plus the armed lane fit one 60 s cycle at the 2/s Kite history budget (live 2 Nov 2026: 144 hot of 218, screen lane oldest wait 8,461 s). No source or measurement fixes it yet: measure scanner_oldest_wait_s and alert latency per family in session, so UNCALIBRATED. T-1023 (6 Nov 2026): design or operations value: a capacity value (shortlist fits one 60 s cycle at the Kite history budget); not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: research.tomorrow_watchlist
   group: engine
   source:
@@ -5081,7 +5222,7 @@ settings:
   group: data
   source:
     kind: yaml
-    file: core/backtest/settings.yaml
+    file: core/config/ideas.yaml
     path: option_bar_shadow
   default:
     status: UNCALIBRATED
@@ -5091,7 +5232,7 @@ settings:
     tick_fallback: 0.05
     worst_contracts: 10
   label: Option bar shadow verdict threshold
-  meaning: 'The after-close report python -m backtest.tools.option_bar_shadow compares option contracts'' candles built from the recorded stream with the Kite candles market-data held that day. Its verdict says MATCH when, per interval (1m, 5m), at least min_within_share_pct % of compared bars have every open/high/low/close within within_ticks ticks of Kite''s and at most max_missing_share_pct % of the overlap minutes are missing on either side. tick_fallback is used only when the day''s NFO instrument list does not name the contract; worst_contracts is how many contracts the report lists.'
+  meaning: 'The after-close report python -m backtest.tools.option_bar_shadow compares option contracts'' candles built from the recorded stream with the Kite candles market-data held that day. Its verdict says MATCH when, per interval (1m, 5m), at least min_within_share_pct % of compared bars have every open/high/low/close within within_ticks ticks of Kite''s and at most max_missing_share_pct % of the overlap minutes are missing on either side. tick_fallback is used only when the day''s NFO instrument list does not name the contract; worst_contracts is how many contracts the report lists. T-2527: the same thresholds give the live verdict (MATCH / DIFFERENT / NO_DATA) of the option bars measured in session, GET /api/ideas/list/status timeliness.bar_source.option_measure.verdict (ideas.bar_source.shadow_verdict, the one rule both use).'
   unit: block
   range: see keys
   risk_class: OPERATIONS
@@ -5138,7 +5279,8 @@ settings:
   unit: block
   range: rupees / probability
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
+  note: 'T-1023 (6 Nov 2026): design or operations value: break-even definitions of a report-only flag (expected value at least 0, probability at least one half); not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
   enforcement: ADVISORY
   enforcement_evidence: Picks publishing thresholds (ordering/display).
   decided_by: ARCHITECT
@@ -5209,7 +5351,8 @@ settings:
   unit: block
   range: counts
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
+  note: 'T-1023 (6 Nov 2026): design or operations value: statistical evidence bars of the research process; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -5250,7 +5393,8 @@ settings:
   unit: block
   range: rupees / share
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
+  note: 'T-1023 (6 Nov 2026): design or operations value: statistical evidence bars of the research process; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -5307,7 +5451,8 @@ settings:
   unit: block
   range: see keys
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
+  note: 'T-1023 (6 Nov 2026): design or operations value: statistical method settings (false-discovery rate, track-record months, ledgers); not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
   enforcement: ADVISORY
   enforcement_evidence: Gate eligibility thresholds; the backtest gate is advisory (shown, never holding).
   decided_by: ARCHITECT
@@ -5347,7 +5492,8 @@ settings:
   unit: block
   range: see keys
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
+  note: 'T-1023 (6 Nov 2026): design or operations value: statistical method settings (bootstrap, cost stress, folds, peer shrinkage, tercile ATR buckets); not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
   enforcement: ADVISORY
   enforcement_evidence: Cache of the backtest gate statistics, which are shown, not enforced (advisory mode).
   decided_by: ARCHITECT
@@ -5381,7 +5527,7 @@ settings:
       - from: '2021-01-11'
         to: '2024-11-19'
       MIDCPNIFTY:
-      - from: '2023-04-24'
+      - from: '2022-01-24'
         to: '2024-11-18'
     fallback_strike_step_pct: 1.0
     strikes_each_side: 15
@@ -5398,24 +5544,42 @@ settings:
           status: UNVALIDATED
         BANKNIFTY:
           from: '2005-06-13'
-          status: UNVALIDATED
+          status: VALIDATED
+          source:
+            url: https://nsearchives.nseindia.com/content/circulars/faop6245.htm
+            title: 'NSE/F&O/120/2005 (10 Jun 2005): Introduction of futures and options contracts on BANKNIFTY, available for trading from June 13, 2005'
+            retrieved: '2026-11-05'
         FINNIFTY:
           from: '2021-01-11'
-          status: UNVALIDATED
+          status: VALIDATED
+          source:
+            url: https://nsearchives.nseindia.com/content/circulars/FAOP46924.pdf
+            title: 'NSE/FAOP/46924 (6 Jan 2021): F&O on Nifty Financial Services Index (NSE/FAOP/46603, 10 Dec 2020) w.e.f. January 11, 2021, symbol FINNIFTY'
+            retrieved: '2026-11-05'
         MIDCPNIFTY:
           from: '2022-01-24'
-          status: UNVALIDATED
+          status: VALIDATED
+          source:
+            url: https://nsearchives.nseindia.com/content/circulars/FAOP50968.pdf
+            title: 'NSE/FAOP/50968 (10 Jan 2022): Introduction of F&O contracts on Nifty Midcap Select Index w.e.f. January 24, 2022'
+            retrieved: '2026-11-05'
         NIFTYNXT50:
           from: '2024-04-24'
-          status: UNVALIDATED
+          status: VALIDATED
+          source:
+            url: https://nsearchives.nseindia.com/content/circulars/FAOP61629.pdf
+            title: 'NSE/FAOP/61629 (18 Apr 2024): Introduction of F&O contracts on Nifty Next 50 Index w.e.f. April 24, 2024'
+            retrieved: '2026-11-05'
   label: Backtest modelled options
   meaning: 'Volatility and strike assumptions for modelled option premiums. T-2496: the dated NSE per-index expiry
     weekdays, strike intervals and lot sizes are in backtest.yaml engine.contract_history, each row with its NSE circular
     (URL, title, retrieved date) or UNVALIDATED with the reason; the last weeklies are from NSE/FAOP/64506. T-2735
     (owner 2 Nov 2026): iv_model VIX_PATH = the IV level from the INDIA VIX / NIFTY realised-vol ratio at the previous
     close and an IV that falls as the underlying rises (spot_elasticity fitted on development daily data, UNCALIBRATED);
-    fo_membership = only sessions on which the underlying was derivatives-eligible (index launch dates UNVALIDATED, NFO
-    catalogue snapshots for stocks; sessions without a point-in-time list are not evaluated).'
+    fo_membership = only sessions on which the underlying was derivatives-eligible (index launch dates from the NSE
+    launch circulars, T-2758, the NIFTY 2001 date UNVALIDATED; NFO catalogue snapshots for stocks; sessions without a
+    point-in-time list are not evaluated). T-2758: MIDCPNIFTY weeklies from its 24 Jan 2022 launch (NSE/FAOP/50968,
+    NSE/FAOP/54335).'
   evidence:
   - url: https://archives.nseindia.com/content/circulars/FAOP64506.pdf
     title: 'NSE/FAOP/64506, 10 Oct 2024: weekly index options other than NIFTY discontinued; last weeklies BANKNIFTY 13 Nov, MIDCPNIFTY 18 Nov, FINNIFTY 19 Nov 2024'
@@ -5423,6 +5587,12 @@ settings:
   - url: https://archives.nseindia.com/content/circulars/FAOP68747.pdf
     title: 'NSE/FAOP/68747, 25 Jun 2025: NSE equity derivatives expire on Tuesday from 1 Sep 2025'
     retrieved: '2026-10-30'
+  - url: https://nsearchives.nseindia.com/content/circulars/FAOP50968.pdf
+    title: 'NSE/FAOP/50968, 10 Jan 2022: MIDCPNIFTY F&O w.e.f. 24 Jan 2022 with 7 serial weekly contracts'
+    retrieved: '2026-11-05'
+  - url: https://archives.nseindia.com/content/circulars/FAOP54335.pdf
+    title: 'NSE/FAOP/54335, 7 Nov 2022: MIDCPNIFTY weeklies 7 -> 4 from 7 Dec 2022, existing weeklies kept'
+    retrieved: '2026-11-05'
   unit: block
   range: see keys
   risk_class: TRADING_RULE
@@ -5452,7 +5622,8 @@ settings:
   unit: block
   range: see keys
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
+  note: 'T-1023 (6 Nov 2026): design or operations value: backtest plumbing (bar size, notional, universe files); not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -5490,6 +5661,26 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: backtest.modelled_premium_benchmark
+  group: ops
+  source:
+    kind: yaml
+    file: core/config/backtest.yaml
+    path: modelled_premium_benchmark
+  default:
+    measured_on: '2026-11-06'
+    trades: 1191
+    model_gain_rs_per_trade: 180
+    ci95_rs_per_trade: [94, 261]
+  label: Modelled option prices benchmark
+  meaning: 'T-2997: how much kinder the modelled (Black-Scholes) option prices were than the recorded Kite prices on the same 1,191 trades (6 Nov 2026 benchmark, T-2647): +Rs 180 a trade (likely +94 to +261). Every backtest figure from modelled option prices is shown as an upper bound with this figure (Backtest page rows, certification list, Desk past results and stage line). Display only: no gate or certification reads it; a modelled figure is never certified.'
+  unit: block
+  range: see keys
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  how_to_change: 'Replace the figures when the benchmark (backtest.tools.iv_benchmark) is run again: ask your developer or assistant.'
 - id: safety.host_guard
   group: safety
   source:
@@ -6385,6 +6576,7 @@ settings:
       - market_session
       - last_entry_time
       - quote_vs_levels
+      - premium_chase
       - risk_reward
     non_overridable_checks:
     - fo_ban
@@ -6497,7 +6689,8 @@ settings:
   unit: block
   range: see keys
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
+  note: 'T-1023 (6 Nov 2026): design or operations value: statistical evidence bars and the owner''s drawdown tolerance; the t-statistic floor of 3 follows Harvey, Liu and Zhu 2016, https://doi.org/10.1093/rfs/hhv059; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
   enforcement: ADVISORY
   enforcement_evidence: 'Thresholds of the backtest gate verdict, which is shown on every card; in mode advisory (T-2261, owner 29 Oct 2026) they hold nothing and never keep a card out of Ready to take (the verdict is an advisory line); in mode enforce_negative (T-1357) only a negative expectancy after costs held an entry.'
   decided_by: ARCHITECT
@@ -6618,7 +6811,8 @@ settings:
   unit: block
   range: see keys
   risk_class: TRADING_RULE
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
+  note: 'T-1023 (6 Nov 2026): design or operations value: the owner''s board size and re-rank schedule (user requirement 5 Oct 2026); not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -6918,9 +7112,8 @@ settings:
     path: iv_history
   default:
     min_days: 20
-    db: ''
   label: 'Option guide: IV history'
-  meaning: Stored sessions needed before an IV percentile is shown (otherwise null) and the snapshots database to read (empty = the Insight data cache, read-only).
+  meaning: Stored sessions needed before an IV percentile is shown (otherwise null). The history is read from market-data (GET /api/snapshots/atm-iv-history, T-2982).
   unit: block
   range: days 5-250
   risk_class: DISPLAY
@@ -7211,11 +7404,11 @@ settings:
   unit: block
   range: HH:MM, minutes
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-331 / R-096. Warning only: never moves a stop or places an order (R-083). Uncalibrated until the replay study docs/reviews/2026-10/14-early-exit-study.md is repeated on more sessions.'
+  note: 'T-331 / R-096. Warning only: never moves a stop or places an order (R-083). Uncalibrated until the replay study docs/reviews/2026-10/14-early-exit-study.md is repeated on more sessions. T-1023 (6 Nov 2026): design or operations value: a reminder lead time before the last exit; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: alerts.early_exit.near_stop
   group: alerts
   source:
@@ -7269,13 +7462,13 @@ settings:
   unit: fraction of each option_quality limit
   range: 0 to under 1 (invalid or missing = 0, clears at the limit itself)
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-1335 (owner 22 Oct 2026: watch hard-to-exit contracts for liquidity). Presentation bookkeeping, not a market
     rule: a first guess with no fitted data; re-check against the evening Alert load report. Nothing is blocked or
-    approved by it; the limits themselves are risk.yaml option_quality (T-496, PROVISIONAL).'
+    approved by it; the limits themselves are risk.yaml option_quality (T-496, PROVISIONAL). T-1023 (6 Nov 2026): design or operations value: alert presentation bookkeeping (hysteresis); not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: alerts.alert_clear
   group: alerts
   source:
@@ -7291,12 +7484,12 @@ settings:
   unit: seconds
   range: 1-3600 (invalid or missing = only the close event clears)
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-2037 (owner 26 Oct 2026: alerts piled up after a position closed). Bookkeeping, not a market rule: a first
-    guess of about two monitor passes with no fitted data. Nothing is blocked or approved by it.'
+    guess of about two monitor passes with no fitted data. Nothing is blocked or approved by it. T-1023 (6 Nov 2026): design or operations value: alert bookkeeping (a grace of about two monitor passes); not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: alerts.approach_hysteresis
   group: alerts
   source:
@@ -7312,13 +7505,13 @@ settings:
   unit: fraction of the entry-to-level distance
   range: 0 to under 1 (invalid or missing = 0, the old single line)
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-1248 (21 Oct 2026: DMART, NIFTY 23050 PE and AUROPHARMA approaching alerts fired and cleared within a minute).
     Presentation bookkeeping, not a market rule: a first guess with no fitted data; re-check against the evening Alert
-    load report. Nothing is blocked by it.'
+    load report. Nothing is blocked by it. T-1023 (6 Nov 2026): design or operations value: alert presentation bookkeeping (hysteresis); not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: data.insight_buildup_materiality
   group: data
   source:
@@ -7386,14 +7579,64 @@ settings:
     path: basis
   default:
     max_minutes_from_close: 15
+    max_close_vs_nifty_pct: 1.5
   label: GIFT NIFTY basis window
-  meaning: 'T-2764. The basis of a session is the GIFT price nearest the index close (the read just before the close, about 15:25) minus NIFTY''s close; a GIFT quote further than this from the close gives no basis (no estimate instead of a stale one).'
+  meaning: 'T-2764. The basis of a session is the GIFT price nearest the index close (the read just before the close, about 15:25) minus NIFTY''s close; a GIFT quote further than max_minutes_from_close from the close gives no basis (no estimate instead of a stale one), nor one further than max_close_vs_nifty_pct from NIFTY''s close. T-2912: Kite''s GIFT previous close is never a basis.'
   unit: minutes
   range: '> 0'
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
+  note: 'T-1023 (6 Nov 2026): design or operations value: data-freshness and sanity margins of the basis read; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/market_data/gift_nifty.py take_basis; it only decides whether an estimate is shown.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.gift_nifty_hours
+  group: data
+  source:
+    kind: yaml
+    file: core/config/gift_nifty.yaml
+    path: hours.sessions
+  default:
+  - name: session 1
+    open: '06:30'
+    close: '15:40'
+    settles: '15:55'
+  - name: session 2
+    open: '16:00'
+    close: '02:45'
+  label: GIFT NIFTY trading hours (NSE IX)
+  meaning: 'T-2786 (owner 5 Nov 2026). GIFT NIFTY trades 06:30-15:40 IST (pre-close to 15:55) and about 16:00-02:45 IST (next day), measured from Kite minute history 29 Oct-5 Nov 2026. Between its sessions the strip says GIFT is closed until the next open and market-data makes no live GIFT quote call once the last price after the close is held.'
+  unit: IST HH:MM
+  range: sessions
+  risk_class: DISPLAY
+  status: UNVALIDATED
+  enforcement: ADVISORY
+  decided_by: ARCHITECT
+  evidence:
+  - url: https://www.nseix.com/api/content/circulars/NSEIFSC_TRADE_2295.pdf
+    title: 'NSE IX circular NSEIFSC/TRADE/2295, 17 Sep 2025 (effective 13 Oct 2025): trading hours for Index Futures, Session-1 normal market 06:30-15:40, pre-close end 15:55, Session-2 normal market 16:35-02:45 next day'
+    retrieved: '2026-11-05'
+  - url: https://www.nseix.com/api/content/circulars/NSEIFSC_TRADE_2422.pdf
+    title: 'NSE IX circular NSEIFSC/TRADE/2422, 18 Dec 2025: index futures normal market 06:30-15:40 (1 Jan 2026)'
+    retrieved: '2026-11-05'
+  note: 'Measured from Kite minute history of NSEIX GIFT NIFTY (token 291849), 29 Oct-5 Nov 2026: bars stop 02:44, resume 06:30, last day bar 15:39, sparse 15:49/15:55, continuous from 16:02. Session 1 and the 02:45 close match NSEIFSC/TRADE/2295; its session 2 open (16:35) does not match the measured ~16:00 and no newer circular was found, so UNVALIDATED by the exchange (measured). Special sessions come by circular and are not held here.'
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.gift_nifty_weekdays
+  group: data
+  source:
+    kind: yaml
+    file: core/config/gift_nifty.yaml
+    path: hours.weekdays
+  default: [0, 1, 2, 3, 4]
+  label: GIFT NIFTY trading weekdays
+  meaning: 'T-2786. The weekdays (0 = Monday) a GIFT NIFTY session starts on; the hours come from the NSE IX circular (data.gift_nifty_hours). The NSE IX holiday list is not held, so on an NSE IX holiday the strip says the quote is stale rather than closed.'
+  unit: weekday numbers
+  range: 0-6
+  risk_class: DISPLAY
+  status: UNVALIDATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/market_data/gift_nifty.py gift_hours; display and live-read pacing only, never a gate or an order.'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.gift_nifty_live
@@ -7405,11 +7648,12 @@ settings:
   default:
     refresh_seconds: 10
   label: GIFT NIFTY live value refresh
-  meaning: 'T-2764 (owner 5 Nov 2026). The top strip shows GIFT NIFTY live like the other indices, at all hours it trades: market-data reads it with at most one read-only Kite quote call per refresh_seconds, started by the index poll in the background; its change is since the last NSE close (GIFT at the read nearest that close), or Kite''s change vs its previous close when no such read exists.'
+  meaning: 'T-2764 (owner 5 Nov 2026). The top strip shows GIFT NIFTY live like the other indices, at all hours it trades: market-data reads it with at most one read-only Kite quote call per refresh_seconds, started by the index poll in the background; its change is since the last NSE close (GIFT at the read nearest that close); with no such read no change is shown (T-2912: never Kite''s previous close).'
   unit: seconds
   range: '>= 1'
   risk_class: DISPLAY
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
+  note: 'T-1023 (6 Nov 2026): design or operations value: a refresh cadence; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/market_data/gift_nifty.py GiftLive.read; display only, never a gate or an order.'
   decided_by: ARCHITECT
@@ -7424,11 +7668,10 @@ settings:
     proven_after_sessions: 30
     range_after_sessions: 5
     quote_max_age_minutes: 720
-    approximate_basis:
-      range_factor: 2.0
-      base_range_pct: 0.5
+    flat_gap_pct: 0.10
+    side_calibration: null
   label: GIFT NIFTY estimate proof and range
-  meaning: 'T-2764 (owner 4 Nov 2026). The implied open is labelled RESEARCH until proven_after_sessions sessions are scored (the latest read before the open vs the actual open, error and direction hit); its range (gap +/- mean absolute error) is shown from range_after_sessions scored sessions; a GIFT read older than quote_max_age_minutes is not used (owner 5 Nov: a few fixed reads a day, so the night read still counts early in the morning). Owner 5 Nov: with no basis recorded at the previous NSE close, the live estimate uses GIFT''s previous close as Kite reports it minus NIFTY''s official close, labelled APPROXIMATE and never scored; its range half-width = approximate_basis.range_factor x max(scored mean absolute error, base_range_pct) (UNCALIBRATED).'
+  meaning: 'T-2764 (owner 4 Nov 2026). The implied open is labelled RESEARCH until proven_after_sessions sessions are scored (the latest read before the open vs the actual open, error and direction hit); its range (gap +/- mean absolute error) is shown from range_after_sessions scored sessions; a GIFT read older than quote_max_age_minutes is not used (owner 5 Nov: a few fixed reads a day, so the night read still counts early in the morning). T-2912 (5 Nov): Kite''s GIFT previous close is never a basis (it changed through one day); with no GIFT price recorded at the previous NSE close there is no estimate. T-2908: a gap within flat_gap_pct either way is FLAT (the study''s sides); side_calibration (null = UNCALIBRATED) holds the per-slot, per-side bias and 80 % band the GIFT gap study measured, written only after its pre-registered holdout bar passed.'
   unit: sessions / minutes
   range: '>= 1'
   risk_class: DISPLAY
@@ -7436,6 +7679,26 @@ settings:
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/market_data/gift_nifty.py summarise / current_estimate; labels and display only, never a gate or an order.'
   decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.gift_nifty_history
+  group: data
+  source:
+    kind: yaml
+    file: core/config/gift_nifty.yaml
+    path: history
+  default:
+    max_bar_age_minutes: 15
+    margin_minutes: 20
+  label: GIFT NIFTY daily score from history
+  meaning: 'T-2908 (owner 5 Nov 2026: every session scored, gap-downs included). After the close one read-only Kite history request (GIFT NIFTY minute bars, through market-data) scores each fixed read (night, morning, pre-open) of the session: GIFT at the read time minus the basis at the previous index close vs NIFTY''s actual open. A read whose last bar ended more than max_bar_age_minutes earlier is UNSCORED with the reason; margin_minutes of bars are asked around the closes.'
+  unit: minutes
+  range: '> 0'
+  risk_class: DISPLAY
+  status: NOT_APPLICABLE
+  note: 'T-1023 (6 Nov 2026): design or operations value: data-freshness margins of the daily score; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/market_data/gift_nifty.py score_history and the market-data score route; scores and labels only, never a gate or an order.'
+  decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.insight_walls_weak_margin
   group: data
@@ -7639,13 +7902,56 @@ settings:
   unit: seconds
   range: number >= 0
   risk_class: OPERATIONS
-  status: UNCALIBRATED
+  status: NOT_APPLICABLE
   enforcement: ENFORCED
   enforcement_evidence: 'shared/contracts/kite_history.py HISTORY_COMPLETE_GRACE_SECONDS, its one reader (a missing or malformed value is an import error); market_data/history_days.py, ideas/ideas/barcache.py; ideas/tests/test_t2166_bar_complete_grace.py.'
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-2166 (29 Oct 2026): engineering margin for late ticks / late publication of a just-closed bar; Kite documents no publication delay (https://kite.trade/docs/connect/v3/historical/, retrieved 2026-10-29). Not aligned with the pass start (pacing bar_settle_s 5 s): moving the passes to 10 s made alerts later than the 90 s target.'
+  note: 'T-2166 (29 Oct 2026): engineering margin for late ticks / late publication of a just-closed bar; Kite documents no publication delay (https://kite.trade/docs/connect/v3/historical/, retrieved 2026-10-29). Not aligned with the pass start (pacing bar_settle_s 5 s): moving the passes to 10 s made alerts later than the 90 s target. T-1023 (6 Nov 2026): design or operations value: an engineering margin for late publication of a closed bar; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
+- id: data.gap_beta_underlyings
+  group: data
+  source:
+    kind: yaml
+    file: core/config/gap_beta.yaml
+    path: underlyings
+  label: Gap beta per underlying (at-open estimate)
+  meaning: 'T-2813 (5 Nov 2026). How far each index or F&O stock''s open has moved per 1% of NIFTY''s gap over 2 years (local-data/reviews/2026-11-05-gift-gap-beta.json): beta (an index as measured, a stock shrunk halfway toward 1), band_pct (the residual p5/p95 that widens the leg''s range) and r2. The at-open estimate of a held leg moves its underlying by NIFTY''s implied gap times this beta; an underlying not listed stays at beta 1, said as assumed. Measured statistics, not a market rule.'
+  unit: ratio / %
+  range: 'beta > 0, band_pct [lo, hi]'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/trades/at_open.py leg_beta; only the estimate shown on the held legs, never a gate, a size or an order.'
+  decided_by: ARCHITECT
+  how_to_change: 'Regenerate from a new gap study: ask your developer or assistant to make the change.'
+- id: data.gap_beta_low_r2
+  group: data
+  source:
+    kind: yaml
+    file: core/config/gap_beta.yaml
+    path: low_r2_below
+  default: 0.3
+  label: Gap beta weak-fit line
+  meaning: 'T-2813. An underlying whose r2 is below this says on its leg that NIFTY''s gap explains little of its open (its estimate is shown, with that warning). Chosen by the lead, not derived from data.'
+  unit: r2
+  range: 0-1
+  risk_class: DISPLAY
+  status: NOT_APPLICABLE
+  note: 'T-1023 (6 Nov 2026): design or operations value: a goodness-of-fit warning convention; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/trades/at_open.py leg_beta; wording on the leg only.'
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 ignored:
+- file: core/config/gap_beta.yaml
+  pattern: source.*
+  reason: Where the gap betas were measured (review file and date); documentation, not a setting.
+- file: core/config/gap_beta.yaml
+  pattern: label
+  reason: The RESEARCH label of the gap-beta study; documentation, not a setting.
+- file: core/config/gap_beta.yaml
+  pattern: window
+  reason: The study window the gap betas were measured on (2y); documentation, not a setting.
 - file: core/config/kite_limits.yaml
   pattern: source.*
   reason: Citation of the Kite limits (URL, title, retrieved date); documentation, not a setting.
@@ -7898,7 +8204,7 @@ code_constants:
   # fails the guard), status and meaning; VALIDATED needs primary-source evidence. OPERATIONS / PROTOCOL / MATH /
   # DISPLAY: a reason. Effective values are still read from the code; nothing reads a value from here.
   # GUARD: ideas/tests/test_settings_registry.py (settings_overview.code_constant_problems).
-  scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/broker/src/services/signal_params.py"]   # T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
+  scope: ["core/ideas", "core/trades", "core/market_data", "core/collector", "core/strategy_lab", "core/backtest/core", "core/backtest/sandbox", "core/backtest/kite_session.py", "core/shared/contracts/option_facts.py", "core/shared/contracts/nifty_day.py", "core/broker/src/services/signal_params.py"]   # T-2145: option facts moved here; T-2455: the server scan parameters; T-2594: the trades and market-data services
   constants:
   - {file: core/broker/src/services/signal_params.py, name: SIGNAL_PARAMS, class: TRADING_VALUE, value: {"breakout_score_threshold": 1.2, "buy_score_threshold": 0.75, "buy_watch_score_threshold": 0.4, "watch_score_threshold": 0.1, "watch_negative_score_threshold": -0.35, "book_profit_watch_score_threshold": -0.75, "sell_score_threshold": -1.2, "actionable_confidence_floor": 0.8, "informational_confidence_floor": 0.72, "actionable_confidence_relax_max": 0.08, "actionable_confidence_tighten_max": 0.04, "breakout_volume_floor": 1.3, "breakout_volume_relax_max": 0.3, "breakout_volume_tighten_max": 0.3, "partial_confidence_margin": 0.04, "partial_volume_margin": 0.2, "rsi_oversold_strong_weight": 0.3, "rsi_oversold_weight": 0.15, "rsi_neutral_weight": 0.05, "rsi_overbought_weight": 0.2, "rsi_overbought_strong_weight": 0.3, "macd_positive_weight": 0.3, "sma200_trend_weight": 0.25, "sma50_trend_weight": 0.2, "sma20_trend_weight": 0.15, "bollinger_extreme_weight": 0.2, "support_proximity_weight": 0.2, "resistance_proximity_weight": 0.2, "breakout_confirmation_weight": 0.65, "breakout_confirmation_volume_ratio": 1.5, "breakout_confirmation_pct_change": 2.5, "entry_adverse_day_watch_pct": -2.0, "entry_adverse_day_block_pct": -5.0, "entry_risk_reward_watch_floor": 1.5, "entry_risk_reward_block_floor": 1.0, "entry_resistance_gap_watch_pct": 2.0, "entry_resistance_gap_block_pct": 1.0, "entry_day_chase_watch_pct": 6.0, "entry_day_chase_block_pct": 9.0, "entry_rsi_watch_threshold": 75.0, "entry_rsi_block_threshold": 80.0, "entry_exceptional_volume_ratio": 3.0, "entry_exceptional_breakout_quality_floor": 0.8, "confidence_penalty_rsi_watch_threshold": 75.0, "confidence_penalty_rsi_block_threshold": 85.0, "confidence_penalty_day_move_watch_pct": 8.0, "confidence_penalty_day_move_block_pct": 15.0, "confidence_penalty_support_distance_watch_pct": 8.0, "confidence_penalty_support_distance_block_pct": 12.0, "confidence_penalty_near_52w_high_pct": 1.5, "confidence_penalty_rsi_watch": 0.06, "confidence_penalty_rsi_block": 0.12, "confidence_penalty_day_move_watch": 0.06, "confidence_penalty_day_move_block": 0.12, "confidence_penalty_support_distance_watch": 0.05, "confidence_penalty_support_distance_block": 0.1, "confidence_penalty_near_52w_high": 0.05, "confidence_penalty_exceptional_relief_factor": 0.5, "breakout_close_buffer_pct": 0.15, "breakout_close_near_high_pct": 1.5, "breakout_quality_confidence_floor": 0.76, "breakout_market_breadth_floor": 0.48, "breakout_sector_strength_floor": 0.5, "indicator_single_cap": 0.35}, status: UNCALIBRATED,
      meaning: "T-2455 (owner 30 Oct 2026): the server technical-scan score weights, entry-gate limits and alert confidence floors (market_data_service, ticker_intelligence_service). Frozen at the last calibrated state (the code defaults; the live parameter store held no saved profile) when the old signal calibration stack was retired; no primary source, never backtest certified, so UNCALIBRATED and advisory scan context only"}
@@ -7916,6 +8222,8 @@ code_constants:
      meaning: "fallback approach thresholds (stop/target fractions) when alerts.yaml is unreadable"}
   - {file: core/ideas/alerts/config.py, name: SAFE_OVERDUE_MINUTES, class: TRADING_VALUE, value: 10.0, status: UNCALIBRATED,
      meaning: "T-1040: minutes after a tracked trade's plan ended before PLAN_EXIT_OVERDUE re-fires once, when alerts.yaml omits or cannot be read"}
+  - {file: core/shared/contracts/nifty_day.py, name: LOOKBACK_MINUTES, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
+     meaning: "T-2952: the T-2737 H4 'last-60-minute move' window of the With the NIFTY day check (pre-registered in core/backtest/studies/t2737_owner_pattern_preregistration.json; research value, not calibrated)"}
   - {file: core/ideas/ideas/service.py, name: OPTION_CARRY_MAX_SESSIONS, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
      meaning: "T-1887: sessions (opening incl.) the live option lane keeps following a carried intraday option idea before TRACKING_ENDED"}
   - {file: core/ideas/ideas/scanner_shortlist.py, name: COMPONENT_CAP, class: TRADING_VALUE, value: 3.0, status: UNCALIBRATED,
@@ -8078,6 +8386,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/backtest_freshness.py, class: OPERATIONS, names: ["_CACHE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/news_in_play.py, class: OPERATIONS, names: ["FETCH_TIMEOUT_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/data_collection.py, class: OPERATIONS, names: ["_TTL_SECONDS", "_ENGINE_TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/reliability_day.py, class: OPERATIONS, names: ["TTL_SECONDS", "SNAPSHOT_TIMEOUT_S", "MAX_HTTP_ROWS", "MAX_CACHED_DAYS"],
@@ -8098,6 +8408,10 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ban_list.py, class: OPERATIONS, names: ["MAX_SYMBOLS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/shared/contracts/option_facts.py, class: MATH, names: ["IV_BAND"],
+     reason: "T-2788: the bisection bracket of the one implied-volatility solver (1 % to 300 %, a fraction); a price outside it has no IV (None), never a guess"}
+  - {file: core/market_data/options.py, class: MATH, names: ["CHAIN_IV_BAND"],
+     reason: "T-2788: the option chain's wider bisection bracket (0.5 % to 500 %) for the one solver, the band market-data's own solver had, so chain IVs did not change when its copy was deleted"}
   - {file: core/ideas/bar_source.py, class: MATH, names: ["RESAMPLE_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: core/ideas/bar_source.py, class: OPERATIONS, names: ["ENDPOINT_BACKOFF_S", "ENGINE_TIMEOUT_S", "LEASED_UNKNOWN_BACKOFF_S", "METER_HOURS_KEPT", "METER_SAMPLES_KEPT", "SCANNER_BACKOFF_S", "UNKNOWN_TOKEN_BACKOFF_S"],
@@ -8108,7 +8422,9 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/chain_symbols.py, class: OPERATIONS, names: ["READ_TIMEOUT_SECONDS", "SERVED_TTL_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/day_review.py, class: OPERATIONS, names: ["BY_MAX", "CACHE_TTL_S", "LOOKBACK_DAYS", "NOTE_MAX"],
+  - {file: core/ideas/ideas/store.py, class: OPERATIONS, names: ["EVENTS_MEMO_MAX"],
+     reason: "T-2940: how many ideas' compact events a compact read keeps in memory (a cache bound; no trading value)"}
+  - {file: core/ideas/day_review.py, class: OPERATIONS, names: ["BY_MAX", "CACHE_MAX_SESSIONS", "CACHE_TTL_S", "LOOKBACK_DAYS", "NOTE_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ask_evidence_router.py, class: OPERATIONS, names: ["ASK_AI_WAIT_S", "ASK_PART_TIMEOUT_S", "FAMILY_KEEP_S", "IDEAS_MAX", "NEWS_BUILD_S", "NEWS_KEEP_S", "NEWS_LIMIT"],
      reason: "T-2450 Ask MarketMind: read deadlines, a cache window and list sizes of the facts card: plumbing with no trading value"}
@@ -8142,13 +8458,13 @@ code_constants:
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/ideas/journal.py, class: OPERATIONS, names: ["VERDICTS_PER_PASS", "_CHUNK"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/liquidity.py, class: OPERATIONS, names: ["EQUITY_QUOTE_TIMEOUT_S", "MAX_BATCH", "QUOTE_FEED_TTL_SECONDS", "TAPE_LOOKBACK_SESSIONS", "WS_NOWAIT_TIMEOUT"],
+  - {file: core/ideas/ideas/liquidity.py, class: OPERATIONS, names: ["EQUITY_QUOTE_TIMEOUT_S", "MARKET_DATA_SERVE_WINDOW_S", "MAX_BATCH", "QUOTE_FEED_TTL_SECONDS", "REASK_S", "TAPE_LOOKBACK_SESSIONS", "WARM_HOLD_S", "WARM_TICK_S", "WS_NOWAIT_TIMEOUT"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/monitor.py, class: OPERATIONS, names: ["FEED_REUSE_MAX_SECONDS", "HELD_QUOTE_BUDGET_S", "QUALITY_TTL_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/monitor.py, class: PROTOCOL, names: ["EVENT_STAGE"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
-  - {file: core/ideas/session_outcomes_router.py, class: OPERATIONS, names: ["KEEP_MAX", "KEEP_SECONDS", "SERVE_STALE_SECONDS"],
+  - {file: core/ideas/session_outcomes_router.py, class: OPERATIONS, names: ["KEEP_MAX", "KEEP_SECONDS", "SERVE_STALE_SECONDS", "SETTLED_KEEP_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/router/card_annotation.py, class: OPERATIONS, names: ["ANNOTATE_CONCURRENCY", "ANNOT_CONFIG_TTL", "FACTS_CACHE_SECONDS", "GET_QUOTE_WAIT_S", "LIGHT_CACHE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -8158,7 +8474,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/router/shared.py, class: OPERATIONS, names: ["MONITOR_REUSE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/service.py, class: OPERATIONS, names: ["EQUITY_COMMIT_CHUNK", "FIVE_MINUTE_WINDOW_DAYS", "OPTION_LANE_CHUNK", "OPTION_LANE_SESSIONS", "SECOND_LOOK_WAIT_S", "STOP_WATCH_RECOVER_S", "STOP_WATCH_REPORT_S", "UNTRACKED_SWEEP_S"],
+  - {file: core/ideas/ideas/service.py, class: OPERATIONS, names: ["EQUITY_COMMIT_CHUNK", "FAST_QUOTE_MAX_AGE_S", "FIVE_MINUTE_WINDOW_DAYS", "OPTION_LANE_CHUNK", "OPTION_LANE_SESSIONS", "SECOND_LOOK_WAIT_S", "STOP_WATCH_RECOVER_S", "STOP_WATCH_REPORT_S", "UNTRACKED_SWEEP_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/staged.py, class: PROTOCOL, names: ["LEVEL_INPUTS_VERSION"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
@@ -8172,7 +8488,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/loopback_url.py, class: PROTOCOL, names: ["_DOCKER_SERVICES"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
-  - {file: core/ideas/observed_signals.py, class: OPERATIONS, names: ["MAX_BUCKETS", "MEMO_SECONDS", "MEMO_SESSIONS", "OUTCOME_SESSIONS", "OUTCOME_WORKER_S", "SERVE_STALE_SECONDS"],
+  - {file: core/ideas/observed_signals.py, class: OPERATIONS, names: ["BARS_RETRY_SECONDS", "MAX_BUCKETS", "MEMO_SECONDS", "MEMO_SESSIONS", "OUTCOME_SESSIONS", "OUTCOME_WORKER_S", "SERVE_STALE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ops_board.py, class: DISPLAY, names: ["SPARKLINE_HOURS"],
      reason: "what a chart or report shows; it changes no idea, level or verdict"}
@@ -8292,17 +8608,19 @@ code_constants:
      meaning: "T-2594 (T-1314): an engine stream tick older than this many seconds is not used as a live price"}
   - {file: core/market_data/options.py, name: DEFAULT_WALL_WEAK_MARGIN_PCT, class: TRADING_VALUE, value: 15.0, status: UNCALIBRATED,
      meaning: "T-2594: an option wall whose OI leads the runner-up by less than this percent is called weak (its identity may flip)"}
+  - {file: core/market_data/options.py, name: PARITY_STRIKES, class: TRADING_VALUE, value: 3, status: UNCALIBRATED,
+     meaning: "T-2956: the at-the-money strikes whose call/put pair gives the parity-implied spot (median) the chain's IV is solved against"}
   - {file: core/market_data/kite.py, class: PROTOCOL, names: ["QUOTE_BATCH"],
      reason: "instruments per Kite /quote call, below Kite's limit of 500: a contract with the broker API, not a tunable value"}
   - {file: core/market_data/api.py, class: OPERATIONS, names: ["FLUSH_SAFE_AFTER_IST"],
      reason: "T-826: the IST time after which Kite's morning token flush is over, so a login is kept: broker plumbing, no trading value"}
   - {file: core/market_data/api.py, class: PROTOCOL, names: ["_STATUS_HTTP"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
-  - {file: core/market_data/chain.py, class: OPERATIONS, names: ["ENGINE_RETRY", "ENGINE_TICKS_MAX", "ENGINE_TICK_TIMEOUT", "INDICES_SERVE_STALE", "LAST_SESSION_LOOKBACK_DAYS", "LAST_SESSION_RETRY", "LAST_SESSION_WAIT", "MAX_OPTION_QUOTES", "OPTION_QUOTE_FETCH_MAX", "OPTION_QUOTE_SERVE_STALE", "OPTION_QUOTE_TTL", "OPTION_QUOTE_WAIT", "RECORD_EVERY", "REST_SERVE_STALE_MAX"],
+  - {file: core/market_data/chain.py, class: OPERATIONS, names: ["ENGINE_RETRY", "ENGINE_TICKS_MAX", "ENGINE_TICK_TIMEOUT", "LAST_SESSION_LOOKBACK_DAYS", "LAST_SESSION_RETRY", "LAST_SESSION_WAIT", "MAX_OPTION_QUOTES", "OPTION_QUOTE_FETCH_MAX", "OPTION_QUOTE_HELD_MAX", "OPTION_QUOTE_SERVE_STALE", "OPTION_QUOTE_TTL", "OPTION_QUOTE_WAIT", "RECORD_EVERY", "REST_SERVE_STALE_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/market_data/history_days.py, class: MATH, names: ["BAR_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
-  - {file: core/market_data/history_days.py, class: OPERATIONS, names: ["DEFAULT_MAX_DISK_MB", "MAX_CALLERS", "MAX_EXACT_CANDLES", "MAX_EXACT_ENTRIES", "MAX_MEMORY_CANDLES", "ROW_OVERHEAD_BYTES"],
+  - {file: core/market_data/history_days.py, class: OPERATIONS, names: ["DEFAULT_MAX_DISK_MB", "MAX_BATCH_MEMORY_CANDLES", "MAX_CALLERS", "MAX_EXACT_CANDLES", "MAX_EXACT_ENTRIES", "MAX_MEMORY_CANDLES", "ROW_OVERHEAD_BYTES"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/market_data/kite.py, class: OPERATIONS, names: ["INSTRUMENTS_RETRY_S", "MAX_WAIT_CALLERS", "QUOTE_CACHE_TTL"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -8318,6 +8636,10 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/trades/at_open.py, class: OPERATIONS, names: ["CACHE_SECONDS"],
      reason: "T-2764: how long the GIFT NIFTY estimate read from market-data is kept (it changes at most every 5 min): a cache, no trading value"}
+  - {file: core/trades/target_extension.py, class: OPERATIONS, names: ["MAX_NEW"],
+     reason: "owner 5 Nov 2026: a runaway bound on the extended targets added in one extension (a tiny R against a big move); not a trading value, the rule is exits.extend_targets"}
+  - {file: core/trades/target_extension.py, name: TICK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,
+     meaning: "option premium tick the extended targets are rounded to when ideas.yaml exits.trailing.tick is unreadable (same fact as ideas/data_integrity.py OPTION_TICK; citation not recorded here)"}
   - {file: core/trades/carry_repair.py, class: MATH, names: ["TOL"],
      reason: "a rounding tolerance: carried figures are rounded to paise, so two prices within 0.011 are the same"}
   - {file: core/trades/idea_match.py, class: OPERATIONS, names: ["MAX_DAYS_PER_PASS", "PAGE", "RETRY_SECONDS"],

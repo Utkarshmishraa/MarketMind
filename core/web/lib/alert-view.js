@@ -30,6 +30,20 @@ export function railCounts(items) {
   return {needYou: list.length, critical: list.filter(i => i && isCriticalTier(i.tier)).length};
 }
 
+/** T-2847: today's alerts from the server's one alert record (GET /monitor `alert_stats`, ideas alert_budget
+ *  compute_stats over the same alerts the bell draws): `needYou` = the alerts of the tiers that need you (the record's
+ *  count_tiers, critical and action: the bell's tiers), counted as the bell groups them; `info` = information alerts
+ *  (no sound, folded on the bell). null when the answer carries no record (unknown, never 0). */
+export function alertsToday(stats) {
+  if (!stats || typeof stats !== 'object') return null;
+  const by = stats.groups_by_tier && typeof stats.groups_by_tier === 'object' ? stats.groups_by_tier : stats.by_tier;
+  if (!by || typeof by !== 'object') return null;
+  const tiers = Array.isArray(stats.count_tiers) && stats.count_tiers.length ? stats.count_tiers : [...NEEDS_YOU_TIERS];
+  const n = t => Math.max(0, Number(by[t]) || 0);
+  return {day: stats.day || null, needYou: tiers.reduce((s, t) => s + n(t), 0), critical: n('critical'),
+    info: tiers.includes('info') ? 0 : n('info')};
+}
+
 /** What arrived since this viewer last looked: `times` = arrival times (epoch ms), `since` = the last look (ms, or null:
  *  never looked, so nothing is new). {count, at: the last look as HH:MM (IST), text: "2 new since HH:MM" | ''}. */
 export function newSince(times, since) {

@@ -74,7 +74,7 @@ PRICE_MEANING = {"NEW_IDEA": "entry level", "IDEA": "entry level", "ACTIVATED": 
 
 
 def price_basis(idea: dict[str, Any]) -> str:
-    return ("option premium (Rs per unit of the contract), not the underlying's price"
+    return ("option premium (rupees per unit of the contract), not the underlying's price"
             if str(idea.get("kind") or "").upper() == "OPTION" else "stock price (Rs)")
 
 

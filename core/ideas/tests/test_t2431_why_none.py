@@ -98,7 +98,8 @@ def test_short_sides_are_judged_with_their_own_signs():
 def test_no_setups_today_is_said_plainly():
     seen: list = []
     desk_action.stamp({"held": [option("OLD", status="HELD_BACKTEST", event_at=YESTERDAY)]}, {}, advisory=True, seen=seen)
-    assert desk_action.why_none(seen, T0) == {"setups": 0, "ready": 0, "counts": [], "text": "No setups today yet."}
+    assert desk_action.why_none(seen, T0) == {"setups": 0, "ready": 0, "counts": [], "text": "No setups today yet.",
+                                              "by_lane": {}}   # T-2951: no lane has a setup
     assert desk_action.why_none([], T0)["text"] == "No setups today yet."
 
 

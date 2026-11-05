@@ -4,12 +4,14 @@ every producer and fails when a spec kind has no producer or a producer raises a
 nothing here sends a message outside the app (Telegram forwarding stays OFF)."""
 from __future__ import annotations
 
-from shared.contracts.event_kinds import STOP_HIT_KINDS
+from shared.contracts.event_kinds import STOP_HIT_KINDS, target_number
 
 SPEC_7_6 = {
     "new_status": {"kinds": ("IDEA", "NEW_IDEA", "ACTIVATED", "PERSONAL_OPENED"),
                    "producer": "idea engine entry rows / Tracker personal events -> inbox -> facts.from_inbox"},
-    "material_change": {"kinds": ("TRAIL_MOVED", "STOP_TRAILED", "STOP_TO_COST", "USER_STOP_MOVED", "EARLY_EXIT_WARNING"),
+    "material_change": {"kinds": ("TRAIL_MOVED", "STOP_TRAILED", "STOP_TO_COST", "USER_STOP_MOVED", "EARLY_EXIT_WARNING",
+                                  # T-2792: a held trade's levels followed (or refused) the latest signal plan
+                                  "LEVELS_UPDATED", "SIGNAL_STOP_NOT_APPLIED"),
                         "producer": "idea lifecycle / Tracker / early exit -> inbox -> facts.from_inbox"},
     "target_approaching": {"kinds": ("TARGET_APPROACHING",), "producer": "Desk check facts.derived (monitor worker)"},
     "target_reached": {"kinds": ("TARGET_1_HIT", "TARGET_2_HIT", "TARGET_3_HIT", "TARGET_HIT"),
@@ -49,4 +51,6 @@ SPEC_7_6 = {
 
 def spec_kind_of(alert_kind: str) -> str | None:
     kind = str(alert_kind or "").upper()
+    if target_number(kind) is not None:   # T-2921: an extended target hit (TARGET_4_HIT and up) is a target reached
+        return "target_reached"
     return next((name for name, row in SPEC_7_6.items() if kind in row["kinds"]), None)

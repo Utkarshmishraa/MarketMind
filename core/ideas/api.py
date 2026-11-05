@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import httpx
-from shared.observability.service_token import service_headers   # T-1190
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
@@ -118,27 +117,6 @@ def create_app(
                                             market_status.captured_at(repo, "regime", "NIFTY"))
     idea_store.regime_source = _idea_regime
 
-    async def deliver_equity_handoffs():
-        """Approved equity idea handoffs go to Trade Tracker for position monitoring."""
-        import asyncio
-        import httpx
-        from ideas.loopback_url import service_client, within
-        async with service_client(3) as client:   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline per post
-            while True:
-                supervisor.beat("deliver_equity_handoffs")   # T-261 heartbeat
-                if config.trade_tracker_url:
-                    for handoff in await asyncio.to_thread(idea_store.pending_equity_handoffs):
-                        try:
-                            response = await within(client.post(
-                                f"{config.trade_tracker_url.rstrip('/')}/api/trades/equity-ideas", json=handoff,
-                                headers=service_headers()), 3)   # T-1190
-                            response.raise_for_status()
-                            if response.json().get("status") == "accepted":
-                                await asyncio.to_thread(idea_store.accept_equity_handoff, handoff["idea_id"])
-                        except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
-                            break
-                await asyncio.sleep(5)
-
     async def lapse_sweeper():
         """T-229: pending approval items and approved-waiting links lapse on time even when nobody has the page open
         (monitoring.sweep_seconds). Status changes with a reason only; nothing is deleted or forwarded."""
@@ -189,7 +167,6 @@ def create_app(
         # T-261: every loop with a heartbeat declares max_silence = one slow pass + margin (passes are 2-5 s apart;
         # the lapse sweeper beats while it waits, so its configured interval does not matter). A silent loop turns
         # `stale` -> /health/ready 503. Loops run 24 h a day, so there is no warm-up or off-session exemption.
-        sv.spawn("deliver_equity_handoffs", deliver_equity_handoffs, max_silence=180)
         sv.spawn("operations_probe", operations.batch, required=False)
         sv.spawn("lapse_sweeper", lapse_sweeper, max_silence=300)
         # T-948: the day's first Kite capital read is stored here, not by GET /risk-budget.
@@ -427,7 +404,7 @@ def create_app(
     from ideas.why_quiet import build_router as build_why_quiet_router; app.include_router(build_why_quiet_router(idea_store))   # T-1060 why no alert: per family, ideas vs alerts vs held back, read-only
     from ideas.alert_acks import AlertAcks; from ideas.alert_acks_router import build_router as build_alert_acks_router; app.include_router(build_alert_acks_router(alert_acks := AlertAcks(repo))); alert_acks.change_bus = decision_events   # T-283 ack/snooze + session mode
     from ideas.alerts.router import build_router as build_alerts_router; app.include_router(build_alerts_router(idea_store, alert_acks))   # T-911 the one alert read API (Desk, app shell, AIAD) + ack by alert id
-    from ideas.alert_history import AlertHistory, default_source; from ideas.alert_history_router import build_router as build_alert_history_router; app.include_router(build_alert_history_router(alert_history := AlertHistory(repo, default_source(idea_store)))); alert_history.change_bus = decision_events   # R-101 alert history + daily alert cap
+    from ideas.alert_history import AlertHistory, default_source, default_states; from ideas.alert_history_router import build_router as build_alert_history_router; app.include_router(build_alert_history_router(alert_history := AlertHistory(repo, default_source(idea_store), states=default_states(idea_store)))); alert_history.change_bus = decision_events   # R-101 alert history + daily alert cap
     # T-948: the tables these routes keep are created once at startup (lifespan), so a first GET never writes.
     from ideas import aiad_validation as _aiad_validation, capital_snapshot as _capital_snapshot, observed_signals as _observed
     app.state.startup_schema = (lambda: _aiad_validation.ensure_schema(repo), alert_acks.ensure, alert_history.ensure,

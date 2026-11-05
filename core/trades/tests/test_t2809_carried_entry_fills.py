@@ -197,3 +197,35 @@ def test_b_a_session_the_server_captured_without_fills_is_an_empty_journal_not_u
     tracker._last_fills = None
     read(server, tracker, at(D4, 0, 31), [])
     assert tracker._last_fills is None
+
+
+# ── (3) T-2812: before the pre-open, after Kite's reset, the session that ended holds the carried leg's entry ────────
+
+def session_4_buys(tracker, server):
+    """4 Nov: 130 bought in two orders and held overnight (the session that ended); 3 Nov: nothing in this contract."""
+    d4 = [fill("BUY", 65, 49.2, at(D4, 11, 25), "c1", SYMBOL), fill("BUY", 65, 66.2, at(D4, 13, 42), "c2", SYMBOL)]
+    server.store = {"2026-11-03": [], "2026-11-04": d4}
+    read(server, tracker, at(D4, 13, 43), [row(130, 57.7, 66.0)])
+    assert item_of(tracker, at(D4, 13, 43, 5))["fill_count"] == 2
+
+
+def test_c_at_0745_after_the_reset_the_carried_leg_takes_its_entry_from_the_session_that_ended(env):
+    tracker, server = env
+    session_4_buys(tracker, server)
+    for minute in (45, 46, 47):   # every read after Kite's reset, not only the first
+        read(server, tracker, at(D5, 7, minute), [row(130, 52.0, 66.0, overnight=130, close=60.0)])
+        item = item_of(tracker, at(D5, 7, minute, 5))
+        # old: "bought in an earlier session ... do not show this trade's entry", Kite's average 52.0
+        assert item["fills_reason"] is None, (minute, item["fills_reason"])
+        assert [(f["trade_id"], f["session"]) for f in item["fills"]] == [("c1", "2026-11-04"), ("c2", "2026-11-04")]
+        assert item["avg_price"] == 57.7 and item["fill_count"] == 2   # never counted twice
+        assert item["pnl_basis"] == fills_basis.BASIS
+
+
+def test_c_at_0030_before_the_reset_the_session_that_ended_is_still_todays_book(env):
+    tracker, server = env
+    session_4_buys(tracker, server)
+    read(server, tracker, at(D5, 0, 30), [row(130, 57.7, 66.0)])   # Kite still lists the 4th's book
+    assert server.journal_sessions[0] == "2026-11-04"
+    item = item_of(tracker, at(D5, 0, 30, 5))
+    assert item["fill_count"] == 2 and item["avg_price"] == 57.7 and item["pnl_basis"] == fills_basis.BASIS

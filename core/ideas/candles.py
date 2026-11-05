@@ -10,6 +10,7 @@ import httpx
 
 import shared.session
 from shared.contracts.kite_session import response_session_expired
+from shared.contracts import market_data_client
 from ideas.kite_messages import KITE_LOGIN_MESSAGE
 from ideas import clock as clk
 from ideas.loopback_url import caller_headers
@@ -22,8 +23,7 @@ _log = logging.getLogger(__name__)
 
 
 def _insight_data_base() -> str:
-    import os
-    return os.getenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004").rstrip("/")
+    return market_data_client.base_url()   # T-2643: the one market-data URL rule
 
 from ideas.clock import IST
 UTC = ZoneInfo("UTC")
@@ -273,7 +273,7 @@ async def fetch_zerodha_candles(
         params["recheck"] = "true"
 
     try:
-        response = await client.get(f"{_insight_data_base()}/api/market/historical/{instrument_token}/{zerodha_interval}",
+        response = await client.get(market_data_client.historical_url(instrument_token, zerodha_interval),
                                     params=params, headers=CALLER_HEADERS)
         if response_session_expired(response):          # Kite 401/403 or the gateway's TOKEN_EXPIRED (T-763)
             raise PermissionError(

@@ -376,6 +376,11 @@ class RequestTelemetry:
 
 
 _CALLER = re.compile(r'[a-z0-9-]{1,32}')
+# T-2985: the caller tag of a service's own start-up warm reads (ideas.startup_warm): they build the caches before any
+# user read and are no user's wait, so the read-time judgements (page_timing, the reliability restart measure) leave
+# them out. Before, the ~13 warm builds (3.5-12.9 s each, run together) were ~20 % of the reads in the 5 minutes after
+# an ideas restart and were most of its restart p95 of 4.7 s.
+STARTUP_WARM_CALLER = 'startup-warm'
 
 
 def _route_and_caller(scope, headers) -> dict:

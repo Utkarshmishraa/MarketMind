@@ -282,6 +282,39 @@ jobs:
     kite_heavy: true                          # T-374 (M-007): it does call Kite historical
     require_output: true
 
+  - name: gift_nifty_score
+    # T-2908 (owner 5 Nov 2026: every session scored, gap-downs included): each fixed GIFT NIFTY read (night, morning,
+    # pre-open; loop.gift_nifty) of the session scored from Kite history by market-data (one GIFT minute request, one
+    # NIFTY day request), so a session whose live basis or reads were missed is still scored; the reason is kept for a
+    # read that cannot be. Read-only, never an order. NO_LOGIN (4) = Kite not logged in: retried by the chain.
+    module: jobs.gift_nifty
+    depends_on: [market-data]
+    args: ["--score", "{session}"]
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
+    not_before: day_bars_final               # NIFTY's day candle (the open and close) is final
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300
+    max_retries: 1
+    kite_heavy: true                          # T-374 (M-007): it calls Kite historical
+
+  - name: warm_option_history
+    # T-2796 (perf 5 Nov: a new option contract's first chart read waited 0.9-1.3 s on the Kite historical budget):
+    # the next session's likely option contracts (each symbol's ATM +- strikes of the expiry nearest the next session,
+    # and every open option position) read once into market-data's held day pieces, last `days` calendar days, through
+    # the bulk lane (caller jobs, config/kite_limits.yaml). Only once the bars are final (shared.session.settled_since);
+    # in session it reads nothing (DEFERRED). Read-only, never an order. UNCALIBRATED: the lead's first sizes (5 Nov).
+    module: jobs.warm_option_history
+    depends_on: [market-data, trades]
+    args: ["--session", "{session}", "--symbols", "NIFTY,BANKNIFTY", "--strikes", "5", "--intervals",
+           "5minute,15minute", "--days", "7", "--max-contracts", "60"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); the job itself waits for final bars
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 600
+    max_retries: 1
+    kite_heavy: true                          # T-374 (M-007): it calls Kite historical (via market-data)
+
   - name: replay_universe
     # T-201/T-206: daily + 15-minute bars of the replay universe (needs the catalogue above). Makes replay work on
     # every machine from its own Kite data instead of a copy from another machine.

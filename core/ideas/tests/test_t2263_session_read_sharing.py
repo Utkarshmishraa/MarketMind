@@ -55,6 +55,9 @@ def test_match_inputs_ignore_prices_and_match_reads_nothing_else():
 
 def test_a_price_tick_on_a_held_position_reuses_the_kept_report_with_the_same_bytes(client, monkeypatch):  # noqa: F811
     c, store = client
+    # held positions are today's: DAY is read as the open session here, not as a settled one (T-2939 keeps a settled
+    # session's report on its own data stamp, and the Tracker's positions never match a settled session)
+    monkeypatch.setattr(sor, "_settled_stamp", lambda _store, _session: None)
     store.save_ideas([make("WIN", [ACT, T1], "ACTIVE")])
     feed = {"positions": [held(100.0, 0.0)]}
 

@@ -63,7 +63,7 @@ export const GLOSSARY = Object.freeze([
   {id: 'lots-cash', term: 'Lots the cash covers', pages: ['desk'], seen: ['covers'],
     text: 'How many lots your Kite cash covers at one lot’s cost (price plus buy charges). A fact, never a size the app suggests.'},
   {id: 'verified-paper', term: 'Ready - verified and Being tested on paper', pages: ['desk'], seen: ['Being tested on paper'],
-    text: 'Ready - verified means the idea type is proven on paper and every live check passes. Every other idea is tracked on paper automatically with its one reason, and nothing is ordered.'},
+    text: 'Ready - verified means the idea type is proven (30+ paper ideas with positive rupee and R averages after costs, and a backtest that supports it) and every live check passes. Every other idea is tracked on paper automatically with its one reason, and nothing is ordered.'},
   {id: 'ack', term: 'Acknowledge', pages: ['desk'], seen: ['Acknowledge'],
     text: 'Acknowledge means you have seen an alert. It places no order.'},
   {id: 'check-not-run', term: 'A check that did not run', pages: ['desk'], seen: ['Not available'],

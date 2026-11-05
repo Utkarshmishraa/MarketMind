@@ -17,7 +17,8 @@ from collections import defaultdict
 from datetime import date, datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
+from shared.observability.step_timing import SERVER_TIMING, StepTimer
 
 import shared.session
 
@@ -114,7 +115,10 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
         return await liquidity.option_quote(symbol, contract, {})
 
     @api.get("/api/ideas/desk/watch")
-    async def desk_watch() -> dict[str, Any]:
+    async def desk_watch(response: Response) -> dict[str, Any]:
+        # owner 5 Nov (slow list: Watch 3.5 s, p50 187 ms): each step goes out as Server-Timing and into the request's
+        # http_request event (steps_ms), so a slow read names the step that waited (T-1928)
+        steps = StepTimer()
         now = datetime.now(timezone.utc)
         today = now.astimezone(dw.IST).date()
         cfg = await asyncio.to_thread(dw.load_config)
@@ -131,6 +135,7 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
         readings = dw.bucket_readings(contexts, bar, today)
         bias = dw.bias_block(readings, cfg, now, fresh_s)
         out["bias"] = bias
+        steps.lap("bias")
         params = staged = {}
         from ideas.ideas.params import load_params, quote_stale_seconds
         try:
@@ -148,6 +153,7 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
             insight = await market_context_service.get("NIFTY")
         except Exception:  # noqa: BLE001
             insight = {"available": False, "reason": "INSIGHT_UNREACHABLE"}
+        steps.lap("insight")
         last = readings[-1] if readings else None
         spot_val, spot_age, spot_src = None, None, None
         if isinstance(insight, dict) and insight.get("available") and insight.get("live") and not insight.get("stale") \
@@ -165,25 +171,32 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
                                                         spot_age, spot_src, fresh_s, quote_stale, insight)
         elif bias.get("state") != "OK":
             out["rule_contract"]["reason"] = f"no contract: the bias is {bias.get('state', 'UNAVAILABLE').lower()}"
+        steps.lap("contract")
         # 3. T-540: why there is no index idea today (the staged rule's own levels; read-only; shown in the bias details)
         out["index_why_none"] = await _index_why_none(staged, now, today)
+        steps.lap("why_none")
         # 4. T-2686: the scanner shortlist (stage 1 of the ideas funnel): the Desk's 'Scanner: N stocks picked' line;
         # the ideas service's last fast pass, labelled closed outside the session (in memory, no I/O)
         out["scanner"] = ideas_service.scanner_view(now) if ideas_service is not None else None
+        steps.lap("scanner")
+        response.headers[SERVER_TIMING] = steps.header()
         return out
 
     async def _index_why_none(staged, now, today) -> dict:
-        try:
-            ideas = await asyncio.to_thread(idea_store.ideas, None, 1000, today.isoformat(), False, 0, "none")                 if idea_store is not None else []
+        from ideas.ideas.index_targets import index_targets
+        targets = index_targets(staged)[0]
+        names_of = {t.root: ({t.root, "NIFTY 50"} if t.root == "NIFTY" else {t.root}) for t in targets}
+        try:   # T-2930: counted on the indexed columns (each read decoded up to 1000 of today's ideas to count these)
+            counts = await asyncio.to_thread(lambda: {root: idea_store.count_ideas(today.isoformat(), names, ("WITHDRAWN",))
+                                                      for root, names in names_of.items()}) \
+                if idea_store is not None else {}
         except Exception as exc:  # noqa: BLE001 - unknown ideas: say nothing rather than a wrong "no idea" line
             log.warning("desk_watch_index_ideas_failed error=%s", type(exc).__name__)
             return {"state": dw.UNAVAILABLE, "text": None, "reason": "today's ideas could not be read"}
-        from ideas.ideas.index_targets import index_targets
         gap = str((staged or {}).get("gap_level") or "prev_day")
         results = []
-        for target in index_targets(staged)[0]:   # T-591: every staged index target (NIFTY 50, BANKNIFTY)
-            names = {target.root, "NIFTY 50"} if target.root == "NIFTY" else {target.root}
-            n = sum(1 for i in ideas if str(i.get("symbol") or "").upper() in names and i.get("status") != "WITHDRAWN")
+        for target in targets:   # T-591: every staged index target (NIFTY 50, BANKNIFTY)
+            n = counts.get(target.root, 0)
             prev, bars = None, []
             if ideas_service is not None:
                 start = shared.session.fetch_start(today)      # T-492: session open from the schedule
@@ -222,7 +235,10 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
         opt = dw.SIDE_OPTION[side]
         since = datetime.fromisoformat(bias["since"]) if bias.get("since") else None
         pick = lambda close: choose_staged_contract(contracts, close, opt, today, atr or 0.0, staged, True)  # noqa: E731
-        chosen = dw.contract_with_hysteresis(readings, since, pick, cfg["contract_confirm_bars"])
+        # T-2930: the chooser runs once per good reading since the side was set (up to ~75 a day, each walking the
+        # ~400 NIFTY contracts and their sessions to expiry): pure CPU, in a worker thread, not on the event loop
+        chosen = await asyncio.to_thread(dw.contract_with_hysteresis, readings, since, pick,
+                                         cfg["contract_confirm_bars"])
         if chosen is None:
             return {**base, "reason": f"the staged chooser named no {opt} contract (no 100-point strike / expiry with "
                                       f">= {staged.get('index_min_sessions_to_expiry')} trading sessions)"}

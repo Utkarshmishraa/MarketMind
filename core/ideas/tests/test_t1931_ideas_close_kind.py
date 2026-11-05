@@ -19,4 +19,6 @@ def test_ideas_api_returns_the_close_kind_of_a_closed_link_and_none_otherwise(cl
     assert items["a"]["approval"]["close_kind"] == "PLAN_STOP"
     assert items["b"]["approval"]["link_state"] == "WAITING_ENTRY" and items["b"]["approval"]["close_kind"] is None
     # the rest of the projection is unchanged
-    assert set(items["a"]["approval"]) == {"inbox_status", "approved", "link_state", "link_id", "close_kind"}
+    # T-2928: plus the Tracker leg the link holds (or held), so a closed trade keeps its idea
+    assert set(items["a"]["approval"]) == {"inbox_status", "approved", "link_state", "link_id", "close_kind",
+                                           "position_id"}

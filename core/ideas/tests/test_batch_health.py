@@ -296,8 +296,13 @@ def test_endpoint_reads_deployed_files_and_ban_store(tmp_path, monkeypatch):
 
     app = FastAPI()
     app.include_router(batch_health.build_router(store, ops))
-    body = TestClient(app).get("/api/ideas/batch-health").json()  # real clock: shape only
+    reply = TestClient(app).get("/api/ideas/batch-health")  # real clock: shape only
+    body = reply.json()
     assert body["read_only"] is True and body["jobs"][0]["status"] == "FAILED"
+    # T-2693: the read names each input's time (Server-Timing -> the request's steps_ms), so a slow one is seen live
+    named = [part.split(";")[0].strip() for part in reply.headers["Server-Timing"].split(",")]
+    assert named == ["config", "incidents", "minute_history", "state", "backtest", "version", "build", "chain",
+                     "encode"]
 
 
 def test_endpoint_reports_unreadable_state_as_incident(monkeypatch, tmp_path):

@@ -58,6 +58,16 @@ JOURNAL_FULL = "full"
 KEEP_SECONDS = 30.0
 SERVE_STALE_SECONDS = 120.0
 KEEP_MAX = 8
+SETTLED_KEEP_SECONDS = 21600.0   # T-2939: 6 h, a settled session's report on an unchanged data stamp (technical)
+
+
+def _settled_stamp(store, session: Date | None):
+    """store.session_version of ``session`` when it is settled (day_review.settled), else None (today, the evening
+    before the next pre-open, no date asked, or a store without the stamp)."""
+    if session is None or not hasattr(store, "session_version"):
+        return None
+    from ideas import day_review
+    return store.session_version(session.isoformat()) if day_review.settled(session) else None
 
 
 def slim(report: dict) -> dict:
@@ -83,6 +93,16 @@ def build_router(store, tracker_url: str | None = None) -> APIRouter:
                        on_error=lambda exc: _log.warning("session_outcomes_rebuild_failed error=%s",
                                                          type(exc).__name__))
     router.rebuilding = kept.rebuilding   # the background builds in flight (tests await them; nothing else reads it)
+    # T-2939 (slow list 5 Nov: p95 1.3 s, the day review and evening reads of an earlier session): a settled
+    # session's report was keyed on the decisions database's version too, which every write of TODAY moves, so each
+    # read past the 120 s window rebuilt the whole earlier session. A settled session (day_review.settled: the next
+    # session's pre-open has started) is kept on its own data stamp (store.session_version, hard) with no soft part:
+    # rebuilt only when something stored about that session's ideas changes. Its Tracker match is never read (the
+    # Tracker lists today's positions only), so the positions are not part of its key.
+    settled_kept = KeptAnswers(lambda: clk.monotonic(), lambda: SETTLED_KEEP_SECONDS, 0.0, KEEP_MAX,
+                               on_error=lambda exc: _log.warning("session_outcomes_rebuild_failed error=%s",
+                                                                 type(exc).__name__))
+    router.settled_kept = settled_kept
 
     @router.get("/api/ideas/session-outcomes")
     async def session_outcomes_view(request: Request, date: Date | None = Query(default=None),
@@ -105,7 +125,10 @@ def build_router(store, tracker_url: str | None = None) -> APIRouter:
                 return json_body(report if journal == JOURNAL_FULL else slim(report)).body
             return await asyncio.to_thread(work)
         try:
-            if version is None:   # no store version to key on: nothing is kept
+            stamp = await asyncio.to_thread(_settled_stamp, store, date)
+            if stamp is not None:
+                how, body = await settled_kept.read((date, limit, journal), stamp, None, build)
+            elif version is None:   # no store version to key on: nothing is kept
                 how, body = "build", await build()
             else:
                 how, body = await kept.read(query, None, version, build)

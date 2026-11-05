@@ -203,13 +203,13 @@ def project(value: Any, spec: Any) -> Any:
 # that no reader of view=desk uses (desk-model / desk-view / desk-format / desk-v2 / alerts-fx / desk-live-prices; pinned
 # by test_t566_monitor_desk_diet). They are copies or inputs of what the desk does show: the level-calculation inputs and
 # the evidence copy of entry / stop / targets / lot (the card shows payload.price and detail.stop / targets), the
-# approval texts `override` / `why` (the desk words its own approval line and reads only `state` and `never`), the
+# approval text `override` (the desk words its own approval line and reads only `state` and `never`), the
 # gate's config stamp and its lists of failed / unavailable check names (the desk reads every check itself) and each
 # check's `passed` flag (its `status` says the same), and the event check's coverage table, its unavailable / notes
 # lists and checklist copy (the case file shows its `flag` / `state` / `detail` line). Everything stays on GET /api/ideas/inbox/{event_id} and on
 # the default /monitor body.
 DESK_LIST_TRIM = {"payload.detail": ("level_inputs", "evidence", "short_rule"),
-                  "approval": ("override", "why"),
+                  "approval": ("override",),
                   "risk_gate": ("config_source", "hard_failures", "unavailable", "hard_unavailable"),
                   "risk_gate.checks": ("passed",),
                   "event_check": ("coverage", "unavailable", "notes", "checklist_item")}

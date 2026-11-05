@@ -4,6 +4,7 @@
 import { orchestratorBaseUrl, serverBaseUrl, trackerBaseUrl } from './backend-transport';
 import { kpiMoney, sentenceMoney } from './ui-core/money.js';
 import { formatNumber } from './ui-core/intl-cache.js';
+import { sourceWords } from './ui-core/fact-format.js';
 import { addDays, dayState } from './market-calendar.js';
 
 export const PERSONAL_LABEL = 'Personal trade';
@@ -214,7 +215,7 @@ export function dayNetKpi(day, { id = 'daynet', label = 'My day, net', loading =
     reason: dn.value === null ? dn.reason || 'day net not known' : undefined,
     change: dn.closed ? dn.label : noTrades ? 'no trades today' : '', changeValue: dn.value ?? undefined, changeKind: 'money',
     staleAfterS, ...(sent ? dn.age : {}), rules: [{ op: '<', value: 0, state: 'crit' }, { op: '>', value: 0, state: 'ok' }],
-    source: `Your trade record, day net: ${sent && dn.value !== null ? `${dn.partsLine}${dn.m2mLine ? `; ${dn.m2mLine}` : ''} · ` : ''}${dn.priceLine ? `${dn.priceLine} · ` : ''}${dn.source || 'not sent'}`,
+    source: `Your trade record, day net: ${sent && dn.value !== null ? `${dn.partsLine}${dn.m2mLine ? `; ${dn.m2mLine}` : ''} · ` : ''}${dn.priceLine ? `${dn.priceLine} · ` : ''}${dn.source ? sourceWords(dn.source) : 'not sent'}`,   // T-2853: the server's basis in words (no file name)
     help: `Your day as Kite's positions P&L shows it: every trade closed today or open now, from its own entry, at the latest price, minus the brokerage, taxes and fees paid today. Off-market: the last session's figure, with its date.${dn.m2mLine ? ` ${dn.m2mLine}.` : ''}` };
 }
 

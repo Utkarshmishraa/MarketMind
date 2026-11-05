@@ -7,7 +7,7 @@ import {BASE_URL} from './support/env';
 // Market & status panel are checked. Fails on the old shell: from 1280 px the bar was
 // 28 px and its items needed 34-38 px (19-23 items outside it on every page). Mocked data, fixed clock.
 const PAGES = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/ai', '/ai/news', '/backtesting', '/system', '/development', '/portfolio'];
-const SIZES = [[360, 780], [390, 844], [412, 915], [768, 1024], [1024, 768], [1280, 720], [1366, 768], [1536, 864], [1920, 1080]] as const;
+const SIZES = [[360, 780], [390, 844], [412, 915], [768, 1024], [1024, 768], [1280, 720], [1366, 768], [1536, 864], [1673, 908], [1920, 1080]] as const;   // 1673: the owner's screen (T-985)
 
 for (const [width, height] of SIZES) {
   test(`T-1170 header and Market panel hold their items and no page scrolls sideways at ${width}x${height}`, async ({page}) => {
@@ -41,6 +41,12 @@ for (const [width, height] of SIZES) {
         if (document.documentElement.scrollWidth > innerWidth + 1) out.push(`page ${document.documentElement.scrollWidth}px wide in ${innerWidth}px`);
         return out;
       });
+      // T-985 (merged here by T-2307 from t985-system-page.spec.ts): the one System page fits the desktop screen (its
+      // content box scrolls, never the document) from 1280 px
+      if (path === '/system' && width >= 1280) {
+        const doc = await page.evaluate(() => ({h: document.documentElement.scrollHeight, vh: innerHeight}));
+        if (doc.h > doc.vh + 1) r.push(`document ${doc.h}px tall in a ${doc.vh}px screen (System cards must fit the desktop screen)`);
+      }
       for (const p of r) problems.push(`${path}: ${p}`);
     }
     expect(problems, problems.join('\n')).toEqual([]);

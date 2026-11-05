@@ -117,3 +117,29 @@ def test_the_families_read_carries_the_list_and_a_new_report_rebuilds_it(tmp_pat
     report.write_text(json.dumps({"certification": {"cells": []}, "config_version": "v1"}), encoding="utf-8")
     _bump(report)
     assert bs.page_summary()["closest_to_certified"]["state"] == "UNAVAILABLE" and state["builds"] == 2
+
+
+def test_t2870_t2871_the_last_certify_run_figures_ride_with_the_list():
+    """T-2870 / T-2871 (live 5 Nov: no holdout sessions, cumulative trials, DSR or PBO anywhere on the Backtest page):
+    the answer carries the run's own figures as certify.py wrote them; an unmeasured DSR or PBO keeps its reason."""
+    dsr = lambda v: {"state": "OK", "dsr": v, "trials": 412}
+    report = {"config_version": "v1", "generated_at": "2026-11-04T11:27:58Z", "certification": {
+        "trials": 412, "run_trials": 130, "fdr_trials": 9,
+        "holdout": {"from": "2024-04-30", "to": "2026-11-04", "sessions": 620},
+        "pbo": {"state": "OK", "pbo": 0.4211, "splits": 70, "trials": 412},
+        "cells": [cell("A", "DEVELOPMENT_FAIL", development={"n": 300, "sessions": 60, "deflated_sharpe": dsr(0.31)},
+                       reasons=["T_STAT_BELOW_MIN: session-level t 2.50 < 3.00"]),
+                  cell("B", "DEVELOPMENT_FAIL", development={"n": 300, "sessions": 60, "deflated_sharpe": dsr(0.62)},
+                       reasons=["T_STAT_BELOW_MIN: session-level t 2.90 < 3.00"])]}}
+    run = cd.closest(report, GATE, VALIDATION)["run"]
+    assert (run["trials"], run["run_trials"], run["holdout"]["sessions"]) == (412, 130, 620)
+    assert run["dsr"] == {"measured": 2, "cells": 2, "best": 0.62, "reason": None}
+    assert run["pbo"] == {"state": "OK", "pbo": 0.4211, "splits": 70, "trials": 412, "reason": None}
+    none = {**report, "certification": {**report["certification"],
+                                       "pbo": {"state": "UNAVAILABLE", "reason": "no trial has per-block results"},
+                                       "cells": [cell("A", "DEVELOPMENT_FAIL",
+                                                      development={"deflated_sharpe": {"state": "UNAVAILABLE", "reason": "2 observations (needs 3)"}},
+                                                      reasons=["T_STAT_BELOW_MIN: session-level t 2.50 < 3.00"])]}}
+    run = cd.closest(none, GATE, VALIDATION)["run"]
+    assert run["dsr"]["best"] is None and run["dsr"]["reason"] == "2 observations (needs 3)"
+    assert run["pbo"]["state"] == "UNAVAILABLE" and run["pbo"]["reason"] == "no trial has per-block results"

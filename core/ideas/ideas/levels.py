@@ -101,7 +101,8 @@ def validate(req: dict) -> tuple[dict, list[str]]:
 
 def trailing_step(entry: float, initial_stop: float, targets: list[float], params: dict, state: dict | None,
                   at: datetime) -> dict:
-    """One step of the option exit rules (``lifecycle.manage_exits``) at the tracked premium peak.
+    """One step of the option exit rules at the tracked premium peak: the target ladder of ``lifecycle.step`` for the
+    targets the caller has recorded and the trail of ``lifecycle.manage_exits``.
 
     ``state`` is what the caller stored from the last answer: {peak, stop, trail_level, notices, targets_hit}.
     Underlying invalidation and time stop are not evaluated here (no underlying bar / entry bar is supplied).
@@ -133,12 +134,33 @@ def trailing_step(entry: float, initial_stop: float, targets: list[float], param
                 targets_hit=min(out["state"]["targets_hit"], len(targets)))
     idea.exit_state = {"initial_stop": initial_stop, "peak": peak, "notices": out["state"]["notices"],
                        **({"trail_level": float(state["trail_level"])} if _num(state.get("trail_level")) else {})}
-    events = manage_exits(idea, Bar(at, peak, peak, peak, peak, 0.0), at, rules, None)
+    # T-2793: lifecycle.step_option on a target hit moves the stop to the ladder rung AND restarts the trail from that
+    # target (trail_level = the target; no trail in the bar that hit it). The caller says which targets it already
+    # had answered (``targets_answered``); a target reached since then restarts the trail here the same way. Without
+    # that key (an older caller) nothing restarts, as before.
+    answered = _num(state.get("targets_answered"))
+    restart = answered is not None and idea.targets_hit > int(answered) and idea.targets_hit >= 1
+    if restart:
+        idea.exit_state["trail_level"] = float(targets[idea.targets_hit - 1])
+        events = []
+    else:
+        events = manage_exits(idea, Bar(at, peak, peak, peak, peak, 0.0), at, rules, None)
     moved = [e for e in events if e.type == "STOP_TRAILED"]
-    if moved:
-        out.update(trailing_stop=idea.stop, moved=True)
-        out["state"].update(stop=idea.stop, trail_level=idea.exit_state.get("trail_level"),
+    # T-2844 (live 5 Nov 09:15: M&M 3000 CE, NIFTY 24500 CE and 23450 CE gapped through T1-T3 and kept their old stop):
+    # the target ladder of lifecycle.step (after T1 the stop goes to the entry, after Tn to T(n-1)) is part of the
+    # rule; it was never applied to a tracked leg. A gap through several targets moves the stop to the highest rung
+    # reached in ONE move; the trail (exits.trailing) and the ladder are both candidates and the higher wins. Ladder
+    # moves are not trailing notices (lifecycle.step counts none), so max_notices never holds a reached target back.
+    hit = idea.targets_hit
+    ladder = (entry if hit == 1 else targets[hit - 2]) if hit else None
+    best = max(idea.stop, ladder) if ladder is not None else idea.stop
+    if moved or best > current:
+        out.update(trailing_stop=best, moved=True)
+        out["state"].update(stop=best, trail_level=idea.exit_state.get("trail_level"),
                             notices=idea.exit_state.get("notices", 0))
+    if restart:
+        out["state"]["trail_level"] = idea.exit_state["trail_level"]
+        out["trail_restarted_at_target"] = idea.targets_hit
     return out
 
 
@@ -185,6 +207,25 @@ def near_expiry(contract: Contract | None, at: datetime, params: dict) -> bool:
     return sessions_to_expiry(at.astimezone(IST).date(), contract.expiry) < floor
 
 
+def past_cutoff(opened: datetime | None, risk_cfg: dict) -> dict | None:
+    """T-2946 (live 5 Nov, BRITANNIA 5050 CE bought 15:26): {"cutoff", "entered", "words"} when the entry is at or after
+    risk.yaml entry.last_new_entry_time_ist (the session schedule's anchor, e.g. INDEX.close: the spot the levels use
+    freezes then; an entry AT the boundary is outside the window, as risk_gate's check), else None. None too when the
+    entry time or the cut-off cannot be read (never a guessed flag). A fact for the trader, never a block."""
+    spec = (risk_cfg.get("entry") or {}).get("last_new_entry_time_ist") if isinstance(risk_cfg, dict) else None
+    if opened is None or not spec:
+        return None
+    at = opened.astimezone(IST)
+    try:
+        cutoff = shared.session.resolve_time(spec, at.date())
+    except Exception:  # noqa: BLE001 - an unreadable cut-off gives no flag (the risk gate reports it UNAVAILABLE)
+        return None
+    if cutoff is None or at.time().replace(tzinfo=None) < cutoff:
+        return None
+    return {"cutoff": cutoff.strftime("%H:%M"), "entered": at.strftime("%H:%M"),
+            "words": f"entered {at:%H:%M}, past the {cutoff:%H:%M} cut-off for new entries"}
+
+
 def compute(req: dict, *, ctx: DailyContext | None, spot: float | None, spot_source: str | None,
             params: dict | None = None, risk: tuple[dict, str | None] | None = None,
             now: datetime | None = None, one_r: float | None = None, one_r_reason: str | None = None,
@@ -207,6 +248,28 @@ def compute(req: dict, *, ctx: DailyContext | None, spot: float | None, spot_sou
         reasons.append("underlying daily ATR unavailable (no daily bars before the entry session)")
     if norm["kind"] == "OPTION" and spot is None:
         reasons.append("underlying spot at entry unavailable (needed for the entry implied volatility)")
+    late = past_cutoff(norm["opened_at"], risk_cfg) if norm["entry"] else None
+    base["past_cutoff"] = late
+    if (reasons and late is not None and norm["kind"] == "OPTION" and norm["contract"] is not None
+            and norm["quantity"] and norm["lot_size"]
+            and all(r.startswith(("underlying daily ATR unavailable", "underlying spot at entry unavailable"))
+                    for r in reasons)):
+        # T-2946: a buy past the cut-off (the underlying spot froze at it, so the staged levels cannot be priced) still
+        # gets the intraday option rule's same-day premium levels (options.premium_floor_levels), never no stop
+        result = premium_floor_levels(norm["entry"], norm["contract"], params)
+        if result is not None:
+            stop, targets = result[0], list(result[1])
+            reasons.clear()
+            base.update(stop=stop, targets=targets, underlying_invalidation=None, horizon="SAME_DAY",
+                        trailing=trailing_step(norm["entry"], stop, targets, params["staged"], norm["trail_state"], now),
+                        method=f"same-day premium levels ({late['words']}: the underlying spot the staged levels "
+                               "need froze at the cut-off): stop ideas.yaml options.min_risk_pct below entry, targets "
+                               "options.targets_r x R; trailing = exits.trailing (lifecycle.manage_exits)")
+            base["risk"] = risk_block(norm["entry"], stop, targets, norm["quantity"], norm["lot_size"], risk_cfg,
+                                      risk_version, one_r, one_r_reason)
+            base["risk_config_version"] = risk_version
+            base["status"] = "AVAILABLE"
+            return base
     if reasons:
         return base
     entry, at = norm["entry"], norm["opened_at"] or now
@@ -387,6 +450,31 @@ def apply_plan(out: dict, plan: dict, req: dict, *, params: dict | None = None,
         out["status"] = "AVAILABLE"
         out["reasons"] = []
     return out
+
+
+SIGNAL_PLAN_RULE = ("the newest idea whose position is open (TRIGGERED / ACTIVE / T1 / T2 / T3) on this exact contract "
+                    "and side; its stop as it stands now (trailed / moved to cost) and its targets")
+
+
+async def latest_signal_plan(service, tradingsymbol: str, side: str) -> dict:
+    """T-2792 (owner 5 Nov 2026 06:35: held trades follow the latest MarketMind signal levels): the latest ACTIVE signal
+    plan for a contract, for the Tracker's plan recheck. ACTIVE = {status ACTIVE, idea_id, stop, targets, signal_at,
+    levels_at}; NO_SIGNAL when no open idea is on this contract and side; UNAVAILABLE when the store cannot be read
+    (the Tracker then keeps its levels). Read-only."""
+    from ideas.ideas.picks import OPEN_STATUSES
+    store = getattr(service, "store", None)
+    base = {"tradingsymbol": str(tradingsymbol or "").upper(), "side": str(side or "").upper(), "rule": SIGNAL_PLAN_RULE,
+            "as_of": clk.now().isoformat()}
+    if store is None:
+        return {**base, "status": "UNAVAILABLE", "reasons": ["the ideas store is not ready"]}
+    try:
+        plan = await asyncio.to_thread(store.latest_signal_plan, tradingsymbol, side, OPEN_STATUSES)
+    except Exception as exc:  # noqa: BLE001 - unknown stays unknown: the Tracker keeps its levels
+        log.warning("signal_plan_read_failed error=%s", type(exc).__name__)
+        return {**base, "status": "UNAVAILABLE", "reasons": [f"ideas store read failed ({type(exc).__name__})"]}
+    if plan is None:
+        return {**base, "status": "NO_SIGNAL", "reasons": ["no open MarketMind signal on this contract and side"]}
+    return {**base, "status": "ACTIVE", **plan}
 
 
 async def levels_for(service, req: dict) -> dict:

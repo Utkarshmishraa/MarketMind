@@ -21,7 +21,7 @@ const card = (id, over = {}) => ({event_id: `E-${id}`, status: 'PENDING_APPROVAL
   payload: {symbol: 'SIMCO', event_type: 'ACTIVATED', side: 'BUY', price: 121.68, idea_id: id,
     contract: {tradingsymbol: `SIMCO26NOV${id}CE`, option_type: 'CE', lot_size: 100, underlying: 'SIMCO'}, detail: {stop: 100, targets: [150]}},
   risk_gate: {verdict: 'PASS', checks: []}, ...over});
-const WHY = 'Type proven on paper: 42 ideas, Rs 310 average after costs · Risk checks pass · Liquid (spread 0.33 %) · Entry reached (122.40 ≥ 121.68) · Inside the entry window';
+const WHY = 'Type proven: 42 paper ideas, +0.31 R, +Rs 310 avg; backtest +Rs 40 per trade over 1,200 modelled trades · Risk checks pass · Liquid (spread 0.33 %) · Entry reached (122.40 ≥ 121.68) · Inside the entry window';
 const VERIFIED = card('V1', {desk_action: 'TAKE', why_take: WHY, risk_1_lot: {rupees: 2380, text: 'Risk 1 lot: ₹2,380'}});
 const UNPROVEN = card('U1', {desk_action: 'WATCH', not_actionable: 'Watch only - type not proven', watch_reason: 'Type not proven yet: 23 of 30 paper ideas'});
 const STOCK = {event_id: 'E-S1', status: 'PENDING_APPROVAL', category: 'STOCK_IDEA', segment: 'STOCK', symbol: 'MBAPL', title: 'NEW IDEA · MBAPL', event_at: at(3),

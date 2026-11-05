@@ -81,4 +81,10 @@ MIGRATIONS = (
         "CREATE TABLE IF NOT EXISTS personal_day_best (session TEXT PRIMARY KEY, best REAL NOT NULL, "
         "best_at TEXT NOT NULL, close REAL, close_at TEXT, given_back REAL, updated_at TEXT NOT NULL)",
     )),
+    # T-2928 / T-2929 (live 5 Nov, MUTHOOTFIN 2850 CE: linked to its idea by the ideas service at 14:28, closed 15:23 as
+    # "personal trade, no alert linked"): the matched idea's entry price, so the closed leg's chase check is measured
+    # against it. A new nullable column, no data rewrite: rows before it have no entry (the check says so).
+    Migration(9, "the matched idea's entry price on each leg's idea match (T-2928)", sql=(
+        "ALTER TABLE personal_idea_match ADD COLUMN idea_entry REAL",
+    )),
 )

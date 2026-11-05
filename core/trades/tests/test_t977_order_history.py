@@ -265,7 +265,7 @@ def _version(path) -> int:
 def test_migration_on_an_empty_database(tmp_path):
     repo = TradeRepository(tmp_path / "tracker.sqlite3")
     repo.initialize()
-    assert _version(repo.database_path) == 8   # 1 broker orders (T-977), 2 personal (T-494), 3 advice (T-1185), 4-5 indexes (T-2125, T-2130), 6 kept day nets (T-2113), 7 idea matches (T-2512), 8 day best points (T-993)
+    assert _version(repo.database_path) == 9   # 1 broker orders (T-977), 2 personal (T-494), 3 advice (T-1185), 4-5 indexes (T-2125, T-2130), 6 kept day nets (T-2113), 7 idea matches (T-2512), 8 day best points (T-993), 9 idea entry on the match (T-2928)
     with sqlite3.connect(repo.database_path) as conn:
         names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"broker_orders", "broker_order_events", "paper_trades", "personal_positions",
@@ -285,7 +285,7 @@ def test_migration_on_a_copy_shaped_database_backs_up_first_and_keeps_rows(tmp_p
             "INSERT INTO personal_positions VALUES ('p1','k','CLOSED',NULL,'2026-10-16',NULL,'2026-10-16','{}');")
     repo = TradeRepository(path)
     repo.initialize()
-    assert _version(path) == 8
+    assert _version(path) == 9
     with sqlite3.connect(path) as conn:
         assert conn.execute("SELECT id FROM personal_positions").fetchall() == [("p1",)]
         assert conn.execute("SELECT COUNT(*) FROM broker_orders").fetchone()[0] == 0
@@ -299,7 +299,7 @@ def test_a_tracker_database_from_newer_code_is_refused(tmp_path):
     path = tmp_path / "tracker.sqlite3"
     with sqlite3.connect(path) as conn:
         conn.execute("CREATE TABLE x (a TEXT)")
-        conn.execute("PRAGMA user_version = 9")
+        conn.execute("PRAGMA user_version = 10")
     with pytest.raises(MigrationError, match="refusing to downgrade"):
         TradeRepository(path).initialize()
 

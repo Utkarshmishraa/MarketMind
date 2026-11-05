@@ -127,9 +127,12 @@ def test_bars_unavailable_is_said_and_retried_never_guessed(live):
     add(live, "un000001")
     bars = Bars(error=RuntimeError("kite down"))
     service, _ = svc(live, AFTER, bars)
+    mono = [1000.0]
+    service.monotonic = lambda: mono[0]
     s = one(asyncio.run(service.view()), "un000001")
     assert s["outcome"] is None and s["outcome_reason"] == "BARS_UNAVAILABLE" and s["status"] == "EXPIRED"
     bars.error, bars.series = None, {256265: flat()}
+    mono[0] += ob.BARS_RETRY_SECONDS   # T-2941: a read asks again after the retry window (the worker always asks)
     s = one(asyncio.run(service.view()), "un000001")
     assert s["outcome"]["first_event"] == "TIME" and s["status"] == "TIME_EXIT"
 

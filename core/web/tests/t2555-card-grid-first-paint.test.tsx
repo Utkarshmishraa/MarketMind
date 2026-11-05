@@ -76,3 +76,17 @@ describe('T-2555 flowPlaces / keepFlow', () => {
     expect(eq[3]).toEqual({col: 0, top: 98, w: 1});
   });
 });
+
+// T-2875 (live 5 Nov: no act now / watch words on any page): every card says its urgency in the one word set
+// (lib/urgency.js URGENCY_WORDS) from the first paint; an info card says nothing. Old code: no word was drawn.
+describe('T-2875 the urgency word on every card', () => {
+  it('act and watch cards say Act now / Watch; an info card says nothing', () => {
+    const cards = [{id: 'a', title: 'A', urgency: 'act' as const, body: 'x'}, {id: 'w', title: 'W', urgency: 'watch' as const, body: 'x'},
+      {id: 'i', title: 'I', urgency: 'info' as const, body: 'x'}];
+    const html = renderToString(<DrawerProvider><CardGrid label="Urgency" cards={cards} /></DrawerProvider>);
+    const [a, w, i] = html.split('<article').slice(1);
+    expect(a).toMatch(/class="ui-urgency" data-urgency="act"[^>]*>Act now</);
+    expect(w).toMatch(/class="ui-urgency" data-urgency="watch"[^>]*>Watch</);
+    expect(i).not.toContain('ui-urgency');
+  });
+});

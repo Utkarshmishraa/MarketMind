@@ -7,10 +7,10 @@ import {plainText} from './plain-basis';
 import {tradeRisk} from '@/lib/open-risk';
 import levelReaders from '@/lib/position-levels.js';   // T-2050 / T-2513: an open leg's stop, trail and targets (one reader)
 import fmtCore from '@/lib/desk-logic/fmt-core.js';   // T-2376: the one per-lot money rule
-import {entryStopOf, fmtTradeR, isOption, istHM, stopSourceWord, underlyingLine, UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE} from './model';
+import {entryStopOf, extendedOf, fmtTradeR, isOption, istHM, stopSourceWord, underlyingLine, UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE} from './model';
 const {moneyFromEntry} = fmtCore;
 import {isIndexSymbol} from '@/components/chart/quick-contract';   // T-1697: the light module, not the Charts model
-import {exactMoney, fixed, sentenceMoney, signedNumber} from '@/lib/ui-core/money.js';
+import {exactMoney, fixed, sentenceMoney} from '@/lib/ui-core/money.js';
 import {istRecentTime} from '@/lib/ist-format';
 
 const n = v => (isNum(v) ? Number(v) : null);
@@ -92,34 +92,17 @@ const card = (key, label, value, sub, t, unknown) => ({key, label, value, sub, t
  */
 export {underlyingLine};
 
-/** The key figures of the trade, in a fixed order: Entry · Now/Exit · Stop · Target · P&L · trade R. */
+/** The key figures of the trade. A closed leg: Entry · Exit · Stop at entry · Target · P&L · trade R. An open leg: the
+ * price now only (owner 5 Nov 2026, "each fact once, in its home card": entry, stop and targets are Targets & stop's,
+ * the P&L is the card's big figure, trade R is At the stop's; T-2788 deleted the open cards nothing showed). */
 export function keyCards(p = {}, {open, stale, lastSync, now = Date.now()} = {}) {
-  const entryStop = entryStopOf(open ? p : {...p, exit_at: p.exit_at ?? null});
-  const opt = isOption(p);
   if (open) {
-    const force = levelReaders.positionLevels(p);
-    const ruleTargets = force.targets;
-    const brokerTargets = (p.broker_gtt?.status === 'AVAILABLE' ? p.broker_gtt.triggers || [] : []).filter(t => t.label === 'TARGET_TRIGGER' && t.covers_position).map(t => t.trigger);
-    const brokerStops = (p.broker_gtt?.status === 'AVAILABLE' ? p.broker_gtt.triggers || [] : []).filter(t => t.label === 'STOP_TRIGGER' && t.covers_position);
-    const t = brokerTargets.length ? brokerTargets : ruleTargets;
-    const pnl = p.gross_since_entry;
-    // T-2050: the Stop card is the one stop IN FORCE (your plan > your GTT > MIA rule) with its source; the GTT limit and a
-    // tighter MIA trail are facts beside it, never the stop
-    const stop = force.stop;
-    const moved = isNum(stop) && entryStop.stop != null && Number(stop) !== entryStop.stop;
-    const gttLimit = force.source === 'BROKER_GTT' ? brokerStops.filter(t => Number(t.trigger) === stop).map(t => t.price).find(isNum) : undefined;
-    return [
-      card('entry', 'Entry ₹', isNum(p.avg_price) ? fixed(p.avg_price) : UNKNOWN_VALUE, opt ? 'your average premium' : 'your average price', undefined, !isNum(p.avg_price)),
-      {...card('now', opt ? 'Premium now ₹' : 'Now ₹', isNum(p.ltp) ? fixed(p.ltp) : UNKNOWN_VALUE, stale ? `STALE · ${istHM(lastSync) || DASH}` : 'Kite price', stale ? 'act' : undefined, !isNum(p.ltp)),
-        spot: opt ? underlyingLine(p, now) : null},
-      card('stop', 'Stop ₹', isNum(stop) ? fixed(stop) : UNKNOWN_VALUE,
-        isNum(stop) ? [`in force · ${stopSourceWord(force.source)}`, isNum(gttLimit) ? `limit ${fixed(gttLimit)}` : '', moved ? `at entry ${fixed(entryStop.stop)}` : '',
-          force.trail ? `${force.trail.word} ${fixed(force.trail.stop)} (not in force)` : ''].filter(Boolean).join(' · ') : 'no stop set', isNum(stop) ? undefined : 'act', !isNum(stop)),
-      card('target', 'Target ₹', t[0] != null ? fixed(t[0]) : DASH, t[0] != null ? `T1 (${brokerTargets.length ? 'broker GTT trigger' : 'rule'})${t[1] != null ? ` · T2 ${fixed(t[1])}` : ''}` : 'no rule target'),
-      card('pnl', 'P&L now', isNum(pnl) ? exactMoney(pnl, {sign: true}) : UNKNOWN_VALUE, `before charges${isNum(p.pnl_pct) ? ` · ${signedNumber(p.pnl_pct, 2, '%')}` : ''}`, stale ? undefined : tone(pnl), !isNum(pnl)),
-      card('r', 'Trade R now', isNum(p.risk_now?.r_multiple_now) ? fmtTradeR(p.risk_now.r_multiple_now).replace(' trade R', '') : UNKNOWN_VALUE, isNum(p.risk_now?.r_multiple_now) ? 'from the stop at entry' : 'no stop recorded at entry', undefined, !isNum(p.risk_now?.r_multiple_now)),
-    ];
+    const opt = isOption(p);
+    return [{...card('now', opt ? 'Premium now ₹' : 'Now ₹', isNum(p.ltp) ? fixed(p.ltp) : UNKNOWN_VALUE, stale ? `STALE · ${istHM(lastSync) || DASH}` : 'Kite price', stale ? 'act' : undefined, !isNum(p.ltp)),
+      spot: opt ? underlyingLine(p, now) : null}];
   }
+  const entryStop = entryStopOf({...p, exit_at: p.exit_at ?? null});
+  const opt = isOption(p);
   const lv = p.levels_at_entry || {};
   const t = Array.isArray(lv.targets) ? lv.targets : [];
   const net = isNum(p.net_since_entry);
@@ -159,7 +142,20 @@ export function priceLadder(p = {}, {open, now = Date.now()} = {}) {
   const brokerTargets = open && p.broker_gtt?.status === 'AVAILABLE' ? (p.broker_gtt.triggers || []).filter(t => t.label === 'TARGET_TRIGGER' && t.covers_position).map(t => t.trigger) : [];
   const targets = ruleTargets.length ? ruleTargets : brokerTargets;
   const rungs = [];
-  targets.slice(0, 3).forEach((t, i) => { if (isNum(t)) rungs.push({key: `t${i + 1}`, label: `Target ${i + 1}`, price: Number(t), kind: 'target', note: 'if reached'}); });
+  // owner 5 Nov 2026 13:05: after every target is reached the plan extends (levels.extended, the Tracker's
+  // target_extension); the extended targets are the live ones, and of the extended targets already reached only the
+  // highest is listed (a gap through several would otherwise fill the card)
+  const ext = open ? extendedOf(p) : null;
+  const reachedN = open ? Number(p.level_hits?.targets_hit) || 0 : 0;
+  const shown = ext ? targets.length : 3;
+  targets.slice(0, shown).forEach((t, i) => {
+    const n = i + 1;
+    if (!isNum(t)) return;
+    if (ext && n >= ext.from && n < reachedN) return;
+    rungs.push(ext && n >= ext.from
+      ? {key: `t${n}`, label: `Target ${n} · extended`, price: Number(t), kind: 'target', extended: true, note: `${ext.label} · if reached`}
+      : {key: `t${n}`, label: `Target ${n}`, price: Number(t), kind: 'target', note: 'if reached'});
+  });
   if (open && isNum(p.ltp)) rungs.push({key: 'now', label: 'Now', price: Number(p.ltp), kind: 'now', note: 'open now'});
   if (!open && isNum(p.exit_price)) rungs.push({key: 'exit', label: 'Exit', price: Number(p.exit_price), kind: 'now', note: 'you exited here'});
   if (entry != null) rungs.push({key: 'entry', label: 'Entry', price: entry, kind: 'entry', note: open ? 'your average price' : 'you entered here'});
@@ -178,6 +174,11 @@ export function priceLadder(p = {}, {open, now = Date.now()} = {}) {
     const s = r.key === 'stop' && hits.stop && (!isNum(hits.stop.level) || Math.abs(Number(hits.stop.level) - r.price) < 1e-6) ? hits.stop : null;
     const h = t || s;
     if (h) Object.assign(r, {hit: hitWords(h), note: `${r.note.replace('if reached', 'reached')} · ${hitWords(h)}`});
+    // owner 5 Nov 2026 13:05 (NIFTY NOV 23450 CE: T3 681.15 shown as to come at 1,128.70, a day after the trailing stop
+    // hit): a target the price passed after the recorded stop hit is said so; the rule's plan ended at the stop
+    else if (r.kind === 'target' && hits.stop && isNum(p.ltp) && sign * (Number(p.ltp) - r.price) >= 0) {
+      Object.assign(r, {hit: 'passed after the stop hit', note: "passed after the stop was hit (the rule's plan ended at the stop)"});
+    }
     const under = (p.underlying_at?.levels || []).find(u => Math.abs(Number(u.premium) - r.price) < 0.005);
     if (under) r.underlyingAt = Number(under.underlying);
   });

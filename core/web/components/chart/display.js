@@ -2,7 +2,7 @@
 // The "Show:" toggles on the toolbar decide which drawn groups reach the canvas. They are display preferences only
 // (T-2340: kept per viewer by the toolbar, toolbar-model.js); turning a group off removes its series data / price lines without refetching anything.
 import { chartColor } from '@/lib/chart-palette';
-import { alertBarTime } from '@/lib/alert-chart-link';
+import { alertBarTime, linkTimeframe } from '@/lib/alert-chart-link';
 import { istClock, istDateWeekday } from '@/lib/ist-format';
 import { provenanceLabel } from '@/lib/ui-core/provenance.js';   // T-2642 Part 8: the one vocabulary
 
@@ -120,6 +120,15 @@ export function parseChartLink(search) {
   const exchange = String(q.get('exchange') || '').toUpperCase();
   if (['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'].includes(symbol)) return { kind: 'index', symbol };
   return { kind: 'stock', symbol, ...(['NFO', 'BFO', 'BSE'].includes(exchange) ? { exchange } : {}) };
+}
+/**
+ * T-2907 (live 5 Nov 12:03: /chart?symbol=NIFTY&tf=5minute opened on 15 minutes): the timeframe a plain Charts link asks
+ * for (?tf=, read by the one link reader's words: 5minute, 5m, 15, 1h, day), or null when it names none the chart draws.
+ * An alert link carries its own (parseAlertChartLink).
+ */
+export function chartLinkTimeframe(search) {
+  const q = new URLSearchParams(search || '');
+  return q.get('at') ? null : linkTimeframe(q.get('tf'));
 }
 /** The replayed idea's levels as idea-group lines, titled REPLAY so they never pass for a live idea. */
 export function replayLines(link) {

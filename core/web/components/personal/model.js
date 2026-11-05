@@ -105,7 +105,10 @@ const ADVISORY = Object.freeze([
   // owner 5 Nov 03:08: "Trailing stop hit" beside "Stop 594.30 · 4.4% away" read as a contradiction: the chip says the
   // RULE said exit; the stop in force is the card's stop line
   {re: /^TRAILING_STOP_HIT$/, rank: 2, why: 'trailHit', word: () => 'Rule exit hit'},
-  {re: /^TARGET_(\d)_HIT$/, rank: 1, why: 'targetHit', word: m => `Target ${m[1]} hit`},
+  // owner 5 Nov 2026 13:45: held past the rule stop, the rule plan restarted (trades.plan_restart); a later stop hit
+  // (same rank, later) says "Rule exit hit" again
+  {re: /^PLAN_RESTARTED$/, rank: 2, why: 'planRestarted', word: () => 'Held past the rule stop'},
+  {re: /^TARGET_(\d+)_HIT$/, rank: 1, why: 'targetHit', word: m => `Target ${m[1]} hit`},
 ]);
 
 /** Target 1 as the row shows it today: your broker GTT target trigger covering the position, else MIA's rule Target 1. */
@@ -122,13 +125,15 @@ export function latestAdvisory(p = {}, now = Date.now()) {
     const spec = ADVISORY.find(a => a.re.test(e.type));
     const at = Date.parse(e.at);
     if (!spec || !Number.isFinite(at)) continue;
-    if (!best || spec.rank > best.spec.rank || (spec.rank === best.spec.rank && at > best.at)) best = {spec, e, at};
+    // owner 5 Nov 2026: hits recorded at the same moment (a gap through several targets) name the highest target
+    const no = x => Number(/^TARGET_(\d+)_HIT$/.exec(x.type)?.[1]) || 0;
+    if (!best || spec.rank > best.spec.rank || (spec.rank === best.spec.rank && (at > best.at || (at === best.at && no(e) > no(best.e))))) best = {spec, e, at};
   }
   if (!best) return null;
   const {spec, e} = best;
   const m = spec.re.exec(e.type);
   const when = istRecentTime(e.at, now);
-  let word = `${spec.word(m)} · ${when}`;
+  let word = spec.why === 'planRestarted' ? `${spec.word(m)} (restarted ${when})` : `${spec.word(m)} · ${when}`;
   if (spec.why === 'targetHit') {
     // the level the hit was recorded against, said beside today's when they differ (the row shows today's)
     const today = m[1] === '1' ? target1Today(p).value : null;
@@ -138,7 +143,8 @@ export function latestAdvisory(p = {}, now = Date.now()) {
     }
   }
   const traded = isNum(e.price) ? ` at ${exactMoney(e.price)}` : '';
-  const said = spec.why === 'trailHit' ? `The rule's trailing stop was hit ${when}${traded} (the rule said exit).`
+  const said = spec.why === 'planRestarted' ? `${e.summary || 'The rule plan restarted'}: you still held after the rule stop was hit, so the rule plan started again from the price.`
+    : spec.why === 'trailHit' ? `The rule's trailing stop was hit ${when}${traded} (the rule said exit).`
     : spec.why === 'planExitReached' ? `Your plan's exit was reached ${when}${traded} (the plan said exit).`
       : `Rule target ${m[1]} was reached ${when}${traded}.`;
   return {type: e.type, at: e.at, rank: spec.rank, why: spec.why, word, title: said};
@@ -190,6 +196,18 @@ export function levelMeasure(level, p = {}) {
   return {value: Number(level), entry, pts, perLot: moneyFromEntry(level, entry, num(p.lot_size), sideSign(p)), tradeR: risk ? pts / risk : null};
 }
 
+/**
+ * Owner 5 Nov 2026 13:05: the rule's extension of an open leg's targets after every target was reached (the Tracker's
+ * levels.extended): {from (the first extended target number), label, title (the R basis, kept after an add)} or null.
+ */
+export function extendedOf(p = {}) {
+  const e = p.levels?.extended;
+  if (!e || !Number.isInteger(e.from_n)) return null;
+  const r = isNum(e.r) ? ` of ${exactMoney(e.r)}` : '';
+  return {from: e.from_n, label: e.label || 'extended after the last target',
+    title: `Targets from T${e.from_n} on are the rule's extension after every target was reached, not a signal: +${e.step_r ?? 1} R steps${r} beyond the last target. R is the trade's risk at its first entry (first entry to the stop at entry); adding to the position never changes it.`};
+}
+
 /** MIA rule levels for this position (not an idea), in points, ₹/lot and trade R; UNAVAILABLE with the Tracker's reason. */
 export function ruleLevels(p = {}) {
   const lv = p.levels || (p.levels_at_entry ? {...p.levels_at_entry, status: 'AVAILABLE'} : null);
@@ -209,7 +227,9 @@ export function ruleLevels(p = {}) {
       ...(open.trail ? [{key: 'trail', label: `${open.trail.word} (not in force)`, ...levelMeasure(open.trail.stop, p)}] : [])]
     : [{key: 'stop', label: 'Stop (rule)', ...levelMeasure(lv.stop, p)},
       ...(isNum(lv.trailing_stop) ? [{key: 'trail', label: 'Trail (rule, now)', ...levelMeasure(lv.trailing_stop, p)}] : [])];
-  targets.slice(0, 3).forEach((t, i) => rows.push({key: `t${i + 1}`, label: `T${i + 1}`, ...levelMeasure(t, p)}));
+  const ext = open ? extendedOf(p) : null;   // owner 5 Nov 2026: extended targets after the last one
+  targets.slice(0, ext ? targets.length : 3).forEach((t, i) => rows.push({key: `t${i + 1}`,
+    label: ext && i + 1 >= ext.from ? `T${i + 1} (extended)` : `T${i + 1}`, ...levelMeasure(t, p)}));
   const stopText = !open ? `Rule stop ${exactMoney(lv.stop)}`
     : open.stop === null ? 'No stop in force' : `Stop in force ${exactMoney(open.stop)} (${open.word || 'source unknown'})`;
   return {available: true, rows, stopText, invalidation: num(lv.underlying_invalidation), method: lv.method || null,
@@ -542,7 +562,7 @@ export function openCardView(p = {}, ctx = {}, chip = {}) {
   const priceStatus = positionPriceStatus(p, ctx.priceQuote, ctx.now);
   const stop = stopDistance(p);
   // owner 5 Nov 03:08: an advice chip says what happened AND where the stop in force is now, with the card's numbers
-  const advice = ['trailHit', 'planExitReached', 'targetHit'].includes(chip.why);
+  const advice = ['trailHit', 'planExitReached', 'targetHit', 'planRestarted'].includes(chip.why);
   const still = advice && stop.stop != null ? `You still hold it; your stop in force is now ${exactMoney(stop.stop)}${stop.where ? `, ${stop.where}` : ''}.` : '';
   return {
     urgent: chip.tier && chip.tier !== 'info' ? {word: sentenceCase(chip.word), tier: chip.tier, title: [chip.title, still].filter(Boolean).join(' ') || undefined} : null,
@@ -902,11 +922,16 @@ export function atOpenText(a, p = {}) {
   const nifty = !under || /^NIFTY( 50)?$/i.test(String(under));   // no underlying named: NIFTY's own move is the sentence
   const from = !isNum(inp.spot) ? '' : inp.spot_kind === 'close' && inp.spot_date ? ` from its ${istDate(inp.spot_date)} close (${fixed(inp.spot)})`
     : inp.spot_kind === 'live' ? ` from its live price (${fixed(inp.spot)})` : ` from its last traded price (${fixed(inp.spot)})`;
-  const move = nifty ? `If NIFTY opens ${gapWords(a.gap_pct)}${from}` : `If NIFTY opens ${gapWords(a.gap_pct)} and ${under} moves the same${from}`;
+  // T-2813 (5 Nov gap study): a measured beta says how much of NIFTY's gap the underlying takes; none = assumed the same
+  const measured = !nifty && isNum(a.beta) && a.beta !== 1;
+  const how = measured ? `moves about ${fixed(a.beta, 2)}× as much` : 'moves the same';
+  const move = nifty ? `If NIFTY opens ${gapWords(a.gap_pct)}${from}` : `If NIFTY opens ${gapWords(a.gap_pct)} and ${under} ${how}${from}`;
   const range = r ? ` (between ${sentenceMoney(r[0], {sign: true})} and ${sentenceMoney(r[1], {sign: true})})` : '';
   const model = kind === 'option' && isNum(inp.iv) ? ` Option model with IV ${fixed(Number(inp.iv) * 100, 1)}% (${IV_WORDS[inp.iv_source] || plainText(inp.iv_source || 'source not given')}).`
     : kind === 'future' ? ' A future moves point for point with its underlying.' : '';
-  const beta = a.assumption && !nifty ? ` Assumes ${under} moves like NIFTY (no beta is measured).` : '';
+  const note = measured ? ` Ratio measured from ${under}'s opens over 2 years (RESEARCH)${a.assumption ? `; ${plainText(a.assumption)}` : ''}.` : '';
+  const low = /explains little/i.test(String(a.assumption || ''));
+  const beta = measured ? note : !nifty && a.assumption ? (low ? ` ${plainText(a.assumption)}.` : ` Assumes ${under} moves like NIFTY (no beta is measured).`) : '';
   return {valued: true, text: `At open ≈ ${sentenceMoney(a.rupees, {sign: true})}`, label,
     tone: Number(a.rupees) > 0 ? 'up' : Number(a.rupees) < 0 ? 'down' : undefined,
     title: `${move}, this ${kind} likely changes by about ${sentenceMoney(a.rupees, {sign: true})}${range}.${model}${beta} ${researchEnd(label)}`};
@@ -915,19 +940,21 @@ export function atOpenText(a, p = {}) {
 /** Owner 5 Nov 03:08: the book's expected-open tooltip, ONE sentence with the line's numbers (the Tracker's at_open
  * block): "If NIFTY opens ~+1.7% (GIFT NIFTY, approximate): your 4 held legs change by about +₹1,03,424, likely between
  * +₹35,993 and +₹1,85,751. Research estimate, not scored yet; advisory only." No estimate: its reason. */
-export function atOpenBookTitle(g) {
+// T-2959: `noun` names what the block values: the Trades book's "held leg" or the Holdings page's "holding"
+export function atOpenBookTitle(g, {noun = 'held leg'} = {}) {
   if (!g || typeof g !== 'object') return '';
   if (g.status !== 'OK' || !isNum(g.implied_gap_pct)) return plainText(g.reason || g.line || '');
   const approx = /APPROXIMATE/i.test(`${g.basis_source || ''} ${g.label || ''}`);
   const head = `If NIFTY opens ${gapWords(g.implied_gap_pct)} (GIFT NIFTY${approx ? ', approximate' : ''})`;
   const n = num(g.legs_valued) ?? 0, skipped = num(g.legs_not_valued) ?? 0, beta = num(g.legs_assumed_beta) ?? 0;
   const r = Array.isArray(g.range_rupees) && g.range_rupees.length === 2 && g.range_rupees.every(isNum) ? g.range_rupees : null;
-  const money = isNum(g.rupees) ? `: your ${fmtInt(n)} held leg${n === 1 ? '' : 's'} change${n === 1 ? 's' : ''} by about ${sentenceMoney(g.rupees, {sign: true})}${r ? `, likely between ${sentenceMoney(r[0], {sign: true})} and ${sentenceMoney(r[1], {sign: true})}` : ''}.`
-    : ': none of your held legs could be valued.';
+  const one = String(noun).split(' ').pop();   // "leg" / "holding" for the could-not-be-valued count
+  const money = isNum(g.rupees) ? `: your ${fmtInt(n)} ${noun}${n === 1 ? '' : 's'} change${n === 1 ? 's' : ''} by about ${sentenceMoney(g.rupees, {sign: true})}${r ? `, likely between ${sentenceMoney(r[0], {sign: true})} and ${sentenceMoney(r[1], {sign: true})}` : ''}.`
+    : `: none of your ${noun}s could be valued.`;
   const s = g.summary || {};
   const scored = !isNum(s.sessions) || !s.sessions ? 'not scored yet'
     : isNum(s.proven_after_sessions) && s.sessions < s.proven_after_sessions ? `scored on ${fmtInt(s.sessions)} of ${fmtInt(s.proven_after_sessions)} sessions` : `scored on ${fmtInt(s.sessions)} sessions`;
   return [`${head}${money}`, beta ? `${fmtInt(beta)} of them assume${beta === 1 ? 's' : ''} the underlying moves like NIFTY.` : '',
-    isNum(g.rupees) && skipped ? `${fmtInt(skipped)} leg${skipped === 1 ? '' : 's'} could not be valued.` : '',
+    isNum(g.rupees) && skipped ? `${fmtInt(skipped)} ${one}${skipped === 1 ? '' : 's'} could not be valued.` : '',
     `Research estimate, ${scored}; advisory only.`].filter(Boolean).join(' ');
 }

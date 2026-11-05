@@ -7,6 +7,7 @@ from collections.abc import Callable
 from datetime import datetime
 
 from ideas import clock as clk
+from shared.contracts.money import rupee_price
 from ideas.ideas.chase import chase_fact
 from ideas.ideas.lifecycle import Idea
 from ideas.ideas.messages import LATE_DETAIL_KEY, MISSED_DETAIL_KEY
@@ -42,9 +43,30 @@ def _age_text(seconds: float) -> str:
     return f"{seconds:.0f} s" if seconds < 120 else f"{seconds / 60:.0f} min"
 
 
+def held_back_text(record: dict | None, detected: datetime | None = None) -> str | None:
+    """T-3003: why a side's entry could not be offered on its bar, in plain words, from its FIRST strike refusal of
+    the session (staged.StrikeLiquidity.first: NO_LIQUID_STRIKE or QUOTE_PENDING, with the pass time ``at`` and the
+    strikes tried); None without one, or when that refusal is later than ``detected``."""
+    from ideas.ideas.staged import NO_LIQUID_STRIKE, QUOTE_PENDING
+    if not isinstance(record, dict) or record.get("reason") not in (NO_LIQUID_STRIKE, QUOTE_PENDING):
+        return None
+    try:
+        at = datetime.fromisoformat(str(record.get("at")))
+    except (TypeError, ValueError):
+        at = None
+    if at is not None and detected is not None and at > detected:
+        return None
+    since = f" from {clk.ist_hhmm(at)} IST" if at is not None else ""
+    tried = "; ".join(f"{t.get('tradingsymbol')}: {t.get('reason')}" for t in (record.get("tried") or [])[:3])
+    what = ("its strike's option quote was still coming" if record["reason"] == QUOTE_PENDING
+            else "no strike passed the liquidity check")
+    return f"held back{since}: {what}" + (f" ({tried})" if tried else "")
+
+
 def label_late_entries(ideas: list[Idea], known: set[str], detected: datetime, target_s: float,
                        max_age_s: float | None = None, live_price: Callable[[Idea], float | None] | None = None,
-                       chase_limit_pct: float | None = None) -> list[dict]:
+                       chase_limit_pct: float | None = None,
+                       held_back: Callable[[Idea], dict | None] | None = None) -> list[dict]:
     """T-1249: mark each NEW entry event (not in ``known``) of today whose bar closed more than ``target_s`` before
     ``detected`` with ``detail[LATE_DETAIL_KEY]``: still saved and routed, labelled not fresh. An event of an earlier
     IST day is left alone: a live pass stores it as REPLAYED_INTO_LIVE and never routes it (T-365).
@@ -55,6 +77,8 @@ def label_late_entries(ideas: list[Idea], known: set[str], detected: datetime, t
     T-2007: an entry still inside ``target_s`` is ALSO labelled LATE when the live price is already past its entry by
     more than ``chase_limit_pct`` (risk.yaml entry.max_premium_chase_percent, the one chase limit; chase.chase_fact is
     the one 'past the entry' arithmetic): the reason then states the price now against the entry, never a fresh alert.
+    T-3003: ``held_back(idea)`` (live staged pass) gives the side's first strike refusal of the session; an aged entry
+    then says why it could not be offered on its bar (``held_back_text``, also kept as ``held_back`` on the row).
     Returns one row per labelled event."""
     out = []
     try:
@@ -85,15 +109,23 @@ def label_late_entries(ideas: list[Idea], known: set[str], detected: datetime, t
                 fact = chase_fact(entry=event.price, stop=idea.stop, targets=idea.targets, price=now_price,
                                   lot=1, side=idea.side, basis="live price", chase_limit_pct=chase_limit_pct)
                 if fact and fact.get("moved", 0) > 0 and fact["pct"] > chase_limit_pct:
-                    past = (f"price now Rs {now_price:g} is {fact['pct']:g}% past the entry Rs {event.price:g} "
+                    past = (f"price now {rupee_price(now_price)} is {fact['pct']:g}% past the entry {rupee_price(event.price)} "
                             f"(limit {chase_limit_pct:g}%)")
             if not aged and past is None:
                 continue
             bar_time = event.at.isoformat() if isinstance(event.at, datetime) else str(event.at)
             reasons = []
+            why = None
+            if aged and held_back is not None:
+                try:
+                    why = held_back_text(held_back(idea), detected)
+                except Exception as exc:  # noqa: BLE001 - the reason then has no held-back text; the label stands
+                    _log.warning("idea_held_back_read_failed idea_id=%s error=%s", idea.idea_id, type(exc).__name__)
             if aged:
                 reasons.append(f"seen {_age_text(seconds)} after its bar closed (target {target_s:.0f} s)"
                                if seconds is not None else "the bar or detection time could not be read")
+            if why:
+                reasons.append(why)
             if past:
                 reasons.append(past)
             row = {"seconds": seconds, "target_seconds": target_s, "bar_time": bar_time,
@@ -101,14 +133,16 @@ def label_late_entries(ideas: list[Idea], known: set[str], detected: datetime, t
                    "reason": "; ".join(reasons)}
             if past:
                 row.update(price_past_entry=True, now_price=now_price, entry_price=event.price)
+            if why:
+                row["held_back"] = why
             event.detail[LATE_DETAIL_KEY] = row
             missed = aged and max_age_s is not None and (seconds is None or seconds > max_age_s)
             if missed:
                 when = clk.ist_hhmm(event.at) if isinstance(event.at, datetime) else "unknown time"
-                now_text = f"now Rs {now_price:g} (live quote)" if now_price else "no live quote now"
+                now_text = f"now {rupee_price(now_price)} (live quote)" if now_price else "no live quote now"
                 event.detail[MISSED_DETAIL_KEY] = {
                     **row, "max_seconds": max_age_s, "now_price": now_price,
-                    "message": f"{_missed_head(seconds)}: the setup triggered at {when} at Rs {event.price}; "
+                    "message": f"{_missed_head(seconds)}: the setup triggered at {when} at {rupee_price(event.price)}; "
                                f"{now_text}; not an entry "
                                f"({row['reason']}; entries older than {max_age_s / 60:.0f} min are not offered)."}
             out.append({"idea_id": idea.idea_id, "symbol": idea.symbol, "kind": idea.kind, "type": event.type,

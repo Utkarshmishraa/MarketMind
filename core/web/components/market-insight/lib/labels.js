@@ -106,6 +106,14 @@ export function pcrWindowLabel(key) {
 
 // Windows of the PCR fields that carry no window key of their own (insight_data/options.py analytics()).
 export const OI_ANALYTICS_PCR_WINDOW = 'recorded ATM ±20 window';
+/** T-2857: a puts-vs-calls window in plain words for the KPI drawer ('ATM+-2' -> 'the nearest strike and 2 strikes on
+ *  each side'); the full screens keep pcrWindowLabel. null key -> 'window not reported'. */
+export function windowWords(key) {
+  if (!key) return 'window not reported';
+  if (key === 'ALL_RECORDED') return 'the nearest strike and the 20 strikes on each side that are recorded';
+  const m = /^ATM\+-(\d+)/.exec(key);
+  return m ? `the nearest strike and ${m[1]} strikes on each side` : 'window not reported';
+}
 export const OI_ANALYTICS_PCR5_WINDOW = 'ATM ±5 strikes';
 export const TIMELINE_PCR_WINDOW = 'recorded ATM ±20 window, per snapshot';
 

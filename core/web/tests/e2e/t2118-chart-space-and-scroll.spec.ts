@@ -109,7 +109,17 @@ test('T-2118 laptop 1366x768: the chart gets the space and keeps its size throug
   const frame = page.getByTestId('live-chart-frame');
   const grid = await boxOf(page.locator('nav[aria-label="Symbols"]').locator('xpath=..'), 'chart grid');
   const before: Box = await boxOf(frame, 'chart frame');
-  expect(before.width / grid.width, 'the chart takes most of the width').toBeGreaterThanOrEqual(0.6);
+  // the owner's 5 Nov wider left menu (320 px at 1366, ba8d238f7) beside the context column (18 %) leaves the chart about
+  // 56 % of the grid, so the old 60 % could no longer hold: the chart takes ALL the width the two side columns leave,
+  // is the widest column, and more than half of the grid
+  const rail = await boxOf(page.locator('nav[aria-label="Symbols"]'), 'symbol rail');
+  const context = await boxOf(page.locator('aside[data-side="context"]'), 'context column');
+  const gaps = await page.locator('nav[aria-label="Symbols"]').locator('xpath=..').evaluate(g => 2 * (parseFloat(getComputedStyle(g).columnGap) || 0));
+  const column = await boxOf(page.locator('section[aria-label="Chart"]'), 'chart column');
+  expect(column.width, 'the chart column takes all the width the side columns leave').toBeGreaterThanOrEqual(grid.width - rail.width - context.width - gaps - 2);
+  expect(before.width, 'the chart fills its column').toBeGreaterThanOrEqual(column.width - 32);
+  expect(before.width, 'the chart is the widest column').toBeGreaterThan(Math.max(rail.width, context.width));
+  expect(before.width / grid.width, 'the chart takes most of the width').toBeGreaterThan(0.5);
   expect(before.height, 'no tiny chart area').toBeGreaterThanOrEqual(400);
   // the fold toggle is a phone control: the context cards are open beside the chart
   await expect(page.getByRole('button', {name: 'Session, levels and symbol notes'})).toBeHidden();

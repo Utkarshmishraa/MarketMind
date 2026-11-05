@@ -7,8 +7,10 @@
 //   weekend / holiday "Last session": the last session's ideas, this week's result and the evening notes, as links
 // The market itself (levels, calendar, sectors, movers) is on this page's own cards; India VIX and the index prices are in
 // the header strip; the plan's levels are the NIFTY plan card's. Pure view + markup; display only, never a signal.
-import {dayLabel} from '@/lib/market-calendar';
-import {yesterdayLine} from './model';
+import {dayLabel, isIsoDay} from '@/lib/market-calendar';
+import {istClock, istDate, istDateKey} from '@/lib/ist-format';
+import {planLevel} from '@/lib/ui-core/nifty-plan.js';
+import {marketTrend, yesterdayLine} from './model';
 import {briefLine} from '@/lib/tomorrow-watchlist.js';
 import {EVENING_NOTES_HREF} from '@/components/personal/evening-notes';
 import styles from './Dashboard.module.css';
@@ -26,6 +28,44 @@ export const PHASE_LINKS = Object.freeze({
  */
 export function giftLine(gift) {
   return gift && gift.status === 'OK' && typeof gift.line === 'string' && gift.line ? gift.line : null;
+}
+
+/** The Morning brief's place on the page: the NIFTY plan card links to it before the open (T-2860). */
+export const MORNING_BRIEF_ANCHOR = 'morning-brief';
+
+// "(close of 4 Nov)" for a figure of an earlier session's close, "(read 09:05)" for one read today; '' when undated
+function figureWhen(asOf, source, today) {
+  const day = asOf ? istDateKey(asOf) : null;
+  if (!day) return '';
+  return day !== today || /CLOSED/.test(String(source || '')) ? ` (close of ${istDate(asOf)})` : ` (read ${istClock(asOf)})`;
+}
+
+/**
+ * T-2860 / T-2861 (live 5 Nov 09:07: the bias was a KPI tile outside the brief, and the brief had no OI wall, max pain or
+ * previous close): before the open the brief carries the market trend and the levels the session starts from, each
+ * with the session whose close it is ("close of 4 Nov"). All served by the pre-market plan (morning_brief.bias,
+ * morning_brief.levels.option_interest, backdrop.indices.NIFTY.pdc / levels_session); words only, never a signal.
+ */
+export function briefMarketLines(plan, today = null) {
+  const lines = [];
+  const trend = marketTrend(plan);
+  if (trend.value) lines.push(`Market trend: ${trend.value}${trend.stale ? ` · ${trend.stale}` : ''}`);
+  const nifty = plan?.backdrop?.indices?.NIFTY || null;
+  const pdc = planLevel(nifty?.pdc);
+  if (pdc) {
+    const day = isIsoDay(nifty.levels_session) ? istDate(`${nifty.levels_session}T12:00:00+05:30`) : '';
+    lines.push(`NIFTY previous close ${pdc}${day ? ` (close of ${day})` : figureWhen(nifty.pdc_as_of, nifty.pdc_source, today)}`);
+  }
+  const oi = plan?.morning_brief?.levels?.option_interest;
+  const by = label => (Array.isArray(oi) ? oi.find(r => r?.label === label && (r.text || planLevel(r.value))) : null) || null;
+  const res = by('OI resistance'), sup = by('OI support'), pain = by('max pain');
+  const txt = r => r.text || planLevel(r.value);
+  if (res || sup) {
+    const first = res || sup;
+    lines.push(`NIFTY OI walls: ${[res ? `resistance ${txt(res)}` : '', sup ? `support ${txt(sup)}` : ''].filter(Boolean).join(' · ')}${figureWhen(first.as_of, first.source, today)}`);
+  }
+  if (pain) lines.push(`NIFTY max pain ${txt(pain)}${figureWhen(pain.as_of, pain.source, today)}`);
+  return lines;
 }
 
 /** The phase card for the market phase (lib/session-phase.js ids): {title, lines, links, asOf} or null. */
@@ -50,14 +90,15 @@ function phaseCardBase(phase, plan) {
   const y = yesterdayLine(plan);
   if (id === 'EARLY' || id === 'PREOPEN') {
     const watch = briefLine(plan.morning_brief);   // T-2771: "Tomorrow's watchlist: 12 picks for today" (RESEARCH)
-    return {title: 'Morning brief', lines: watch ? [y.text, watch] : [y.text], links: [], asOf: y.asOf};
+    return {title: 'Morning brief', anchor: MORNING_BRIEF_ANCHOR,
+      lines: [...briefMarketLines(plan, phase.date), y.text, ...(watch ? [watch] : [])], links: [], asOf: y.asOf};
   }
   if (['SESSION', 'AUCTION', 'POSTAUCTION'].includes(id)) return {title: 'Yesterday\'s result', lines: [y.text], links: [], asOf: y.asOf};
   return null;
 }
 
 export default function PhaseCard({view}) {
-  return <div data-testid="phase-card">
+  return <div data-testid="phase-card" id={view.anchor || undefined}>
     {view.lines.map(l => <p key={l} className={styles.line}>{l}</p>)}
     {view.links.length ? <p className={styles.line}>{view.links.map((l, i) => <span key={l.text}>{i ? ' · ' : ''}<a href={l.href}>{l.text}</a></span>)}</p> : null}
   </div>;

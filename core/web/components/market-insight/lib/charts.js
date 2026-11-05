@@ -12,6 +12,20 @@ const FENCE_IQR = 3;              // Tukey's "far out" fence: only a real outlie
 const iv = leg => (Number.isFinite(leg?.impliedVolatility) ? leg.impliedVolatility : null);
 
 /** What the IV smile draws, or {empty} when the chain has no model IV. */
+/** T-2858 (live 5 Nov 09:05: the 'Volatility by strike' card showed a contract and a premium, no smile and no reason):
+ *  the card's volatility fact. `waiting` = the shared before-the-open line (lib/ui-core/empty-words.js beforeOpenLine, the
+ *  open from the session answer) or ''. -> {value, sub}: the nearest strike's model volatility, or why there is none and
+ *  when it fills. */
+export function ivCardFact(chain, waiting = '') {
+  if (!chain) return { value: '—', sub: 'Reading the option chain…' };
+  const m = ivSmileModel(chain);
+  if (!m.empty && m.atmIv !== null) return { value: `${m.atmIv.toFixed(1)}%`, sub: `at the nearest strike · ${m.points.length} strikes drawn in the details` };
+  if (!m.empty) return { value: '—', sub: `the nearest strike has no volatility; ${m.points.length} strikes drawn in the details` };
+  return { value: '—', sub: waiting
+    ? `No volatility before the open: it is worked out from traded option prices. ${waiting}`
+    : 'No volatility in the loaded option chain: it fills when the chain has traded option prices' };
+}
+
 export function ivSmileModel(chain) {
   const all = (chain?.strikes || []).filter(r => Number.isFinite(r?.strikePrice)).sort((a, b) => a.strikePrice - b.strikePrice);
   const i = all.findIndex(r => r.strikePrice === chain?.atm_strike);

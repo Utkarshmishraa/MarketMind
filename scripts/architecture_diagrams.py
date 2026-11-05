@@ -76,6 +76,8 @@ JOB_WORDS = {
     "live_reconcile": "live bars compared with Kite's candles",
     "settle_reconcile": "held minute bars compared with Kite's later candles (settle check)",
     "vix_history": "India VIX day + 5-minute bars",
+    "gift_nifty_score": "GIFT NIFTY open estimate scored per session",
+    "warm_option_history": "the next session's likely option contracts read into the held history",
     "session_options": "1-minute bars of the ideas' option contracts",
     "traded_contracts": "1-minute bars of contracts you traded",
     "replay_universe": "day + 15-minute bars of the replay universe",

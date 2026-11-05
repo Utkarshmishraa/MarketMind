@@ -1,0 +1,42 @@
+{
+  "id": "T-1023 step 2: two pre-registered calibration fits of UNCALIBRATED market thresholds (rules.costs_slippage fallback_pct_of_premium_per_side 0.5; code constant VOLUME_PACE_EXPONENT_DEFAULT 0.7 = ideas.yaml equity.volume_pace_exponent)",
+  "written": "2026-11-06 ~01:45 IST, BEFORE any fit, any development number or any holdout read of these two values",
+  "label": "RESEARCH ONLY. A measurement on read-only copies of recorded data. Nothing changes a live rule, card, setting, registry row or config value; no Kite call; values change only on the owner's approval",
+  "module": "backtest.tools.calibration_fits (tests core/backtest/tests/test_t1023_calibration_fits.py)",
+  "data": {
+    "quotes": "recorded index option chain quotes (bid, ask) of NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, two expiries each, one snapshot a minute, read-only copy local-data/volume-backup/2026-11-05/insight-data-state/data/snapshots.db (558,473,216 bytes, sha256 e7e42bf90d41e039bcb522ab0f049da1e5906929d4c7270eb13f7722a9fc9e0d), sessions 2026-10-15 .. 2026-11-05 (15 sessions); only snapshots with source KITE_LIVE",
+    "stock_option_quotes": "none recorded on disk (the chain store holds indices only): the stock option class is NOT fitted, reported as a data gap",
+    "volume": "cached Kite 5-minute bars of the F&O stock universe (the T-2954 / backtest cache), local-data/volume-backup/2026-11-05/replay-data/data/backtest/5minute/<SYMBOL>/<year>.json.gz, 2016 .. 2026; index folders (NIFTY_*) carry volume 0 on every bar, so the index class is NOT fitted, reported as a data gap",
+    "trades": "the newest backtest's trades local-data/volume-backup/2026-11-05/replay-data/data/backtest/trades.jsonl (16,324,049 bytes, sha256 8ac7ede7c8427d5ed230722ac95c21d4a4a64dccfbc582303136728c867e3d06): the REAL_OPTION and MODELLED option rows are re-costed (effect only, not a fit)"
+  },
+  "split": "core/config/validation.yaml split through backtest.splits.embargoed_split (holdout_fraction 0.25 newest sessions, calibration sessions dropped from both, embargo_sessions = labelling.horizon_sessions 2 before the holdout), applied to each fit's own session list (quotes: the 15 chain sessions; volume: every trading date with at least one complete stock session). Development statistics fix the fitted value; holdout statistics are kept apart, unread until every fitted value is frozen and written, then read ONCE for all fits in one run via backtest.core.holdout_once (marker + the committed ledger core/backtest/holdout_spent.jsonl); a second holdout run is refused",
+  "fits": {
+    "SLIP_INDEX_ATM": {"setting": "rules.costs_slippage fallback_pct_of_premium_per_side", "current": 0.5, "class": "index options, |moneyness| <= 1.5 %, calendar days to expiry >= 3"},
+    "SLIP_INDEX_OTM": {"setting": "rules.costs_slippage fallback_pct_of_premium_per_side", "current": 0.5, "class": "index options, out of the money 1.5 .. 5 %, calendar days to expiry >= 3"},
+    "SLIP_INDEX_NEAR_EXPIRY": {"setting": "rules.costs_slippage fallback_pct_of_premium_per_side", "current": 0.5, "class": "index options, |moneyness| <= 5 % (ATM + OTM), calendar days to expiry 0 .. 2"},
+    "VOL_STOCK_ALL": {"setting": "VOLUME_PACE_EXPONENT_DEFAULT (= ideas.yaml equity.volume_pace_exponent)", "current": 0.7, "class": "every F&O stock in the cache"},
+    "VOL_STOCK_LIQ1": {"setting": "VOLUME_PACE_EXPONENT_DEFAULT", "current": 0.7, "class": "stocks in the lowest third of median development-session turnover (sum of 5m volume x close)"},
+    "VOL_STOCK_LIQ2": {"setting": "VOLUME_PACE_EXPONENT_DEFAULT", "current": 0.7, "class": "middle third"},
+    "VOL_STOCK_LIQ3": {"setting": "VOLUME_PACE_EXPONENT_DEFAULT", "current": 0.7, "class": "highest third"}
+  },
+  "slippage_method": {
+    "quote": "a chain row with bid > 0, ask > bid, mid = (bid + ask) / 2 >= Rs 1, at a snapshot minute that is a multiple of 5 minutes from 09:20 to 15:10 IST (opening and closing minutes excluded)",
+    "observation": "half-spread % per side h = (ask - bid) / 2 / mid x 100 (the fallback's unit: % of premium per side)",
+    "moneyness": "ln(K / S) for CE, ln(S / K) for PE (out of the money > 0), S = the snapshot's spot; calendar days to expiry = expiry - session date",
+    "grid": "0.05 .. 3.00 step 0.05 (% per side), 60 values, the current 0.5 among them",
+    "loss": "mean absolute error |h - f| over the class's quotes (its minimiser is the median half-spread, the registry's fit plan); the mean half-spread is reported as information",
+    "fitted": "the grid value with the lowest development loss"
+  },
+  "volume_method": {
+    "session": "a stock-date is complete when it has exactly session_minutes / 5 five-minute bars inside the continuous session (shared.session CM_CAS: 375 minutes 09:15-15:30 before 3 Aug 2026, 360 minutes 09:15-15:15 since) and total volume > 0; any other stock-date (missing bars, muhurat / special session) is skipped and counted",
+    "observation": "for bar k = 1 .. N-1 the actual cumulative share s_k = cumulative volume through bar k / the session's total (bars inside the continuous session); expected share (k x 5 / session_minutes) ^ b, the formula of ideas.ideas.equity.expected_volume_share at elapsed (index + 1) x bar_minutes; bars with s_k = 0 are skipped",
+    "loss": "mean squared log error (ln s_k - b ln(k x 5 / session_minutes))^2 over all bars of the class (least squares on log-log, the registry's fit plan)",
+    "grid": "0.30 .. 1.20 step 0.01, 91 values, the current 0.70 among them",
+    "fitted": "the grid value with the lowest development loss",
+    "classes": "liquidity thirds fixed from development sessions only"
+  },
+  "interval": "95 % session-bootstrap interval of the fitted value: resample development sessions (dates) with replacement, 2,000 draws, seed 1023, refit on the grid each draw, 2.5 / 97.5 percentiles",
+  "holdout_test": "holdout error of the fitted value vs the current value on the same holdout quotes / bars; one-sided p = (1 + #draws with mean difference >= 0) / (2,001) from 2,000 paired session-bootstrap draws (seed 1023) of the holdout sessions; Holm step-down across all 7 fits at family-wise alpha 0.05",
+  "decision_rule": "a fitted value is RECOMMENDED only if (a) its holdout error is lower than the current value's, (b) its 95 % interval excludes the current value and (c) its holdout test survives Holm; otherwise KEEP the current value (the row stays UNCALIBRATED). A class with no data is NOT FITTED. The slippage fallback is one number in costs.yaml used where no quote is known (stock options above all): an index-class fit is evidence for index options only and does not validate the stock-option fallback",
+  "recost": "effect only (no decision): every REAL_OPTION and MODELLED option trade's slippage_rupees is rescaled from the backtest's charged 0.9 % per side (paper_costs/2, option_charges.backtest_costs) to each scenario value (costs.yaml 0.5 and each fitted class value), never below one tick per side (0.05 index, 0.05 stock strike >= 250 else 0.01, x quantity, both sides): net' = net + old slippage - new slippage; summed per layer x family x INDEX / STOCK"
+}

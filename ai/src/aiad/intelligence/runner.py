@@ -38,7 +38,7 @@ from aiad.intelligence.safety import (
 )
 from aiad.models.registry import build_registry
 from aiad.providers import cli_agents
-from aiad.providers.ollama_discovery import DEFAULT_ENDPOINT, discover
+from aiad.providers.ollama_discovery import DEFAULT_ENDPOINT, RUNTIME_DOWN, discover
 
 SUPPORTED = {(market.DOMAIN, market.TASK_EXPLAIN), (text.DOMAIN, text.TASK_GENERATE),
              (trade_desk.DOMAIN, trade_desk.TASK_ANSWER)}
@@ -143,10 +143,7 @@ def _run_intelligence(
         return give_up()
 
     snap = snap or snapshot()
-    models = build_registry(discover(
-        endpoint, transport=transport, include_gguf=should_probe_gguf(snap),
-        max_model_weight_bytes=max_model_weight_for_gguf_probe(snap),
-    ))
+    models = _local_models(base, endpoint, transport, snap)
     decision = decide_model(
         None,
         TaskProfile(category=market.CATEGORY_EXPLAIN, risk=Risk.LOW, validation_available=True,
@@ -281,10 +278,7 @@ def _run_text(
         base.warnings.append("generation unavailable: no configured provider answered")
         return give_up()
     snap = snap or snapshot()
-    models = build_registry(discover(
-        endpoint, transport=transport, include_gguf=should_probe_gguf(snap),
-        max_model_weight_bytes=max_model_weight_for_gguf_probe(snap),
-    ))
+    models = _local_models(base, endpoint, transport, snap)
     decision = decide_model(
         None,
         TaskProfile(category=text.CATEGORY, risk=Risk.LOW, validation_available=True,
@@ -329,6 +323,19 @@ def _run_text(
     base.warnings.append("generation unavailable: " + "; ".join((trial.final_errors or [])[:3]))
     won = _cloud_chain(base, after, prompt, check_text)
     return finish_text(*won) if won else give_up()
+
+
+def _local_models(base: IntelligenceResult, endpoint: str, transport: httpx.BaseTransport | None,
+                  snap: HardwareSnapshot) -> list:
+    """The local model registry for one answer. T-2883 (live 5 Nov 2026: Ollama was stopped all session and every
+    Desk AI note showed "no installed local model ... LOCAL_ONLY forbids cloud escalation"): when the model runtime
+    did not answer its inventory read, ``data_quality['runtime']`` says RUNTIME_DOWN, so a caller can tell "the AI is
+    off" from "no model fits" without reading the warning text."""
+    found = discover(endpoint, transport=transport, include_gguf=should_probe_gguf(snap),
+                     max_model_weight_bytes=max_model_weight_for_gguf_probe(snap))
+    if found.status != "ok":
+        base.data_quality["runtime"] = RUNTIME_DOWN
+    return build_registry(found)
 
 
 def _mark_withheld(base: IntelligenceResult, hits: list[str]) -> None:

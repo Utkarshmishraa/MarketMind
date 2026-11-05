@@ -26,6 +26,17 @@ def is_off(exc: BaseException) -> bool:
     return ai_mode() != "always" and isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
 
 
+RUNTIME_DOWN = "NO_RUNTIME"   # AIAD's name for "the model runtime (Ollama) did not answer" (ai ollama_discovery)
+
+
+def runtime_down(result: dict) -> bool:
+    """T-2883 (live 5 Nov 2026: Ollama was stopped and every Desk AI note showed AIAD's raw "no installed local model
+    ... LOCAL_ONLY forbids cloud escalation"): an AIAD answer that could not run because the model runtime was down
+    (``data_quality.runtime``) is the AI being off, on any host: the reader is told to start it, not shown the error."""
+    dq = result.get("data_quality") if isinstance(result, dict) else None
+    return isinstance(dq, dict) and dq.get("runtime") == RUNTIME_DOWN
+
+
 def unreachable_reason(exc: BaseException) -> str:
     """The reason a reader is shown for a failed AIAD call."""
     return AI_OFF_TEXT if is_off(exc) else f"AI service unreachable: {type(exc).__name__}"

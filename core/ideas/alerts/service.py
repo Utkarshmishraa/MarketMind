@@ -25,11 +25,12 @@ from typing import Iterable
 
 from ideas.alerts import config as service_config
 from ideas.alerts.model import (DISMISSED, DUPLICATE, ESCALATE, FIRE, NOOP, NOT_ALERT, NOTIFYING, OPEN_STATES,
-                                       REFIRE, REFRESH, RESOLVE, SUPPRESS, Fact, alert_key, data_age, decide,
+                                       RANK, REFIRE, REFRESH, RESOLVE, SUPPRESS, Fact, alert_key, data_age, decide,
                                        effective_state, expires_at, legacy_alert_ids, parse_time, shown_kind, split_key,
                                        IST)
 from ideas import clock as clk
 from ideas.sqlite_rows import rows_at_once
+from shared.contracts.event_kinds import tier_kind
 
 _log = logging.getLogger(__name__)
 COLUMNS = ("alert_id", "kind", "subject", "session", "severity", "state", "fire_no", "first_fired_at", "fired_at",
@@ -168,7 +169,8 @@ def report_in(conn: sqlite3.Connection, fact: Fact, now: datetime | None = None,
             conn.execute(f"UPDATE alerts SET {','.join(f'{k}=?' for k in sets)} WHERE alert_id=?",
                          (*sets.values(), aid))
         _event(conn, aid, now, decision, fact, reason, fact.severity, common["data_age_s"])
-        for lower in cfg["supersedes"].get(fact.kind, ()):
+        # T-2921: an extended target hit (T4+) resolves what T1-T3 resolve (the next target approaching)
+        for lower in cfg["supersedes"].get(fact.kind) or cfg["supersedes"].get(tier_kind(fact.kind), ()):
             from ideas.alerts.model import alert_id as make_id
             other = get(conn, make_id(lower, fact.subject, fact.session))
             if other and other["alert_id"] != aid and effective_state(other, now) in OPEN_STATES:
@@ -225,7 +227,8 @@ def entry_closers(cfg: dict) -> dict[str, tuple[str, ...]]:
 def _resolve_idea_entries(conn: sqlite3.Connection, fact: Fact, now: datetime, cfg: dict) -> None:
     """A withdrawal, cancellation, stop, target or exit of an idea resolves that idea's open entry alerts (SUPERSEDED),
     whatever the closing fact's own decision (fired, refreshed, in cooldown) and subject (a linked trade's ``pos:``)."""
-    kinds = entry_closers(cfg).get(fact.kind)
+    closers = entry_closers(cfg)
+    kinds = closers.get(fact.kind) or closers.get(tier_kind(fact.kind))
     if not kinds or not fact.idea_id or fact.entry:
         return
     rows = _dicts(conn.execute(f"SELECT alert_id, state, expires_at FROM alerts WHERE idea_id=? AND kind IN"
@@ -622,6 +625,48 @@ def read(conn: sqlite3.Connection, *, open_only: bool = True, day: str | None = 
     return [view(r, now) for r in rows]
 
 
+TERMINAL_EVENTS = {RESOLVE: "RESOLVED", "EXPIRED": "EXPIRED"}
+
+
+def firing_states(conn: sqlite3.Connection, day: str, now: datetime | None = None) -> dict[str, dict]:
+    """T-2695: the state and tier of every firing of ``day``'s alerts, keyed like the history rows (the firing's
+    producer ref, and its alert key ``id`` / ``id#n``). The current firing reads as ``read`` shows it (effective state:
+    a due alert is EXPIRED, a dismissed one DISMISSED); an earlier firing of a re-fired alert reads as how it ended
+    before the next firing (RESOLVED / DISMISSED / EXPIRED from its audit events), else the alert's current state.
+    The one state source for the day's alert list and the alert history."""
+    now = now or _now()
+    out: dict[str, dict] = {}
+    refired: dict[str, dict] = {}
+    for a in read(conn, open_only=False, day=day, now=now, limit=5000):
+        cur = {"status": a["state"], "tier": a["tier"]}
+        for key in (a.get("event_id"), a.get("alert_key")):
+            if key:
+                out[key] = cur
+        if int(a.get("fire_no") or 1) > 1:
+            refired[a["alert_id"]] = a
+    ids = sorted(refired)
+    for start in range(0, len(ids), 400):
+        chunk = ids[start:start + 400]
+        events = conn.execute(f"SELECT alert_id, action, producer_ref, reason, severity FROM alert_events WHERE alert_id"
+                              f" IN ({','.join('?' * len(chunk))}) ORDER BY id", chunk).fetchall()
+        firings: dict[str, list[dict]] = {}
+        for aid, action, ref, reason, severity in events:
+            seq = firings.setdefault(aid, [])
+            if action in NOTIFYING and not str(reason or "").startswith(HELD_RAISE):   # a raise is not a firing
+                seq.append({"ref": ref, "tier": severity, "status": None})
+            elif action in TERMINAL_EVENTS and seq and seq[-1]["status"] is None:
+                seq[-1]["status"] = DISMISSED if str(reason or "").startswith(DISMISSED) else TERMINAL_EVENTS[action]
+        for aid, seq in firings.items():
+            current = refired[aid]
+            numbered = len(seq) == int(current["fire_no"])   # an alert key names a firing only when none is missing
+            for n, firing in enumerate(seq[:-1], start=1):
+                state = {"status": firing["status"] or current["state"], "tier": firing["tier"] or current["tier"]}
+                for key in (firing["ref"], alert_key(aid, n) if numbered else None):
+                    if key and key not in out:
+                        out[key] = state
+    return out
+
+
 def by_refs(conn: sqlite3.Connection, refs: Iterable[str], now: datetime | None = None) -> dict[str, dict | None]:
     """producer ref -> the decision for it: ``{"decision", "alert": view | None}`` (refs never reported are left out)."""
     refs = sorted({str(r) for r in refs if r})
@@ -708,7 +753,52 @@ def report_derived_in(conn: sqlite3.Connection, active: list[dict] | None, now: 
             counts[RESOLVE] = counts.get(RESOLVE, 0) + 1
     for position_id in _absent_positions(conn, still_open, now, cfg):   # T-2037: the positions read no longer holds it
         counts[RESOLVE] = counts.get(RESOLVE, 0) + len(resolve_position_closed(conn, position_id, now, "POSITIONS_READ"))
+    raised = held_contracts_in(conn, active, now, bus, cfg)
+    if raised:
+        counts[ESCALATE] = counts.get(ESCALATE, 0) + raised
     return counts
+
+
+HELD_RAISE = "held contract"   # T-2958: the reason of a stored severity raise (an ESCALATED event, not a new firing)
+
+
+def held_contracts_in(conn: sqlite3.Connection, active: list[dict], now: datetime, bus=None,
+                      cfg: dict | None = None) -> int:
+    """T-2958: the stored alert says what the Desk feed says. An idea's exit / stop alert is recorded when its inbox row
+    arrives, without the positions (facts.from_inbox tiers it INFO); the worker pass that reads the positions
+    (``active``) applies the one held-contract rule (alert_budget.mark_held_contracts, T-2927) to the open alerts and
+    raises the stored severity (and its TTL) to the feed's tier, with an ESCALATE event, so the alert record, its
+    history and the Desk agree. Never lowers a severity. Returns how many alerts were raised."""
+    acfg = inbox_tiers()
+    if not acfg:
+        return 0
+    from ideas import alert_budget
+    rows = _dicts(conn.execute(f"SELECT {','.join(COLUMNS)} FROM alerts WHERE state IN ('FIRING','ACKED') AND"
+                               " expires_at > ? AND severity != 'critical' AND idea_id IS NOT NULL AND idea_id != ''"
+                               " AND (position_id IS NULL OR position_id = '')", (_iso(now),)))
+    if not rows:
+        return 0
+    views = [{"alert_id": r["alert_id"], "idea_id": r["idea_id"], "tradingsymbol": r["tradingsymbol"],
+              "event_type": r["kind"], "category": r["category"]} for r in rows]
+    if not alert_budget.mark_held_contracts(views, active, acfg):
+        return 0
+    cfg = cfg or load_config()
+    by_id = {r["alert_id"]: r for r in rows}
+    raised = 0
+    for v in views:
+        if not v.get("held_contract"):
+            continue
+        row, tier = by_id[v["alert_id"]], str(alert_budget.tier_of(v, acfg)).lower()
+        if RANK.get(tier, 0) <= RANK.get(row["severity"], 0):
+            continue
+        fired = parse_time(row["fired_at"]) or now
+        keep = max(parse_time(row["expires_at"]) or now, expires_at(row["kind"], tier, fired, cfg, _session_close))
+        conn.execute("UPDATE alerts SET severity=?, position_id=?, expires_at=? WHERE alert_id=?",
+                     (tier, v["position_id"], _iso(keep), row["alert_id"]))
+        _event(conn, row["alert_id"], now, ESCALATE, None, f"{HELD_RAISE} (position {v['position_id']})", tier)
+        _notify(conn, bus, "alert_raised", [row["alert_id"]], kind=row["kind"])
+        raised += 1
+    return raised
 
 
 def _absent_positions(conn: sqlite3.Connection, still_open: set[str], now: datetime, cfg: dict) -> list[str]:
@@ -848,23 +938,38 @@ LINKS, ENTRY_DETECTED, ENTRY_AGAINST_EVIDENCE = "LINKS", "ENTRY_DETECTED", "ENTR
 
 
 def _held_hold(conn: sqlite3.Connection, idea_id: str | None) -> dict | None:
-    """The backtest hold record (payload.backtest_hold) of this idea's newest HELD_BACKTEST inbox row; None when the
-    backtest gate did not hold it. Fails CLOSED: an unreadable inbox counts as held (the warning names the read)."""
+    """The backtest HOLD of this idea, or None when its backtest check never said HOLD. First the hold record
+    (payload.backtest_hold) of its newest HELD_BACKTEST inbox row; else (T-2945, live 5 Nov: MUTHOOTFIN 2850 CE bought
+    with an advisory HOLD and no warning) the newest inbox row whose frozen verdict (payload.backtest_gate) is HOLD in
+    any mode (advisory / shadow: nothing was held, ``advisory`` True). Fails CLOSED: an unreadable inbox counts as held
+    (the warning names the read). Advisory only: this words a warning, it never blocks anything."""
     if not idea_id:
         return None
     try:
         from ideas.inbox import IDEA_ID_EXPR   # T-2377 (T-2133): the indexed expression, not a raw json_extract
-        row = conn.execute(f"SELECT payload_json FROM notification_inbox WHERE status='HELD_BACKTEST' AND"
-                           f" {IDEA_ID_EXPR}=? ORDER BY received_at DESC LIMIT 1", (idea_id,)).fetchone()
+        rows = conn.execute(f"SELECT payload_json, status FROM notification_inbox WHERE {IDEA_ID_EXPR}=?"
+                            " ORDER BY status = 'HELD_BACKTEST' DESC, received_at DESC LIMIT 50", (idea_id,)).fetchall()
     except sqlite3.Error:
         return {"code": "UNREADABLE", "reason": "the backtest hold could not be read"}
-    if row is None:
-        return None
-    try:
-        hold = (json.loads(row[0]) or {}).get("backtest_hold")
-    except (TypeError, ValueError):
-        hold = None
-    return hold if isinstance(hold, dict) and hold else {"code": "HELD_BACKTEST", "reason": "held by the backtest check"}
+    payloads = []
+    for payload_json, status in rows:
+        try:
+            payload = json.loads(payload_json) or {}
+        except (TypeError, ValueError):
+            payload = {}
+        payloads.append((status, payload if isinstance(payload, dict) else {}))
+    for status, payload in payloads:
+        if status == "HELD_BACKTEST":
+            hold = payload.get("backtest_hold")
+            return hold if isinstance(hold, dict) and hold else {"code": "HELD_BACKTEST",
+                                                                  "reason": "held by the backtest check"}
+    from ideas.ideas.backtest_gate import HOLD, hold_figures
+    for _status, payload in payloads:
+        verdict = payload.get("backtest_gate")
+        if isinstance(verdict, dict) and verdict.get("verdict") == HOLD:
+            return {"code": verdict.get("code"), "reason": verdict.get("reason"), "mode": verdict.get("mode"),
+                    "figures": hold_figures(verdict), "advisory": True}
+    return None
 
 
 def _thin_quote(conn: sqlite3.Connection, idea_id: str | None) -> dict | None:
@@ -876,13 +981,27 @@ def _thin_quote(conn: sqlite3.Connection, idea_id: str | None) -> dict | None:
     return {"spread_pct": row[0], "as_of": row[1]} if row else {"spread_pct": None, "as_of": None}
 
 
+def advisory_hold_line(hold: dict) -> str:
+    """T-2945: an advisory HOLD's backtest line in plain words: the negative expectancy figure when there is one, else
+    the verdict's own reason (a missing figure is left out, never invented)."""
+    from ideas.ideas.backtest_gate import lost_money_line
+    figures = hold.get("figures") if isinstance(hold.get("figures"), dict) else {}
+    if (lost := lost_money_line(figures)) is not None:
+        return lost.replace("lost money", "lost money in the backtest", 1)
+    return str(hold.get("reason") or hold.get("code") or "no reason recorded")
+
+
 def entry_warnings(conn: sqlite3.Connection, idea_id: str | None) -> tuple[list[str], dict]:
     """T-2001 (P0, owner 26 Oct: the user must not lose money because of us): the plain-words warnings for a buy of
     this idea (held by the backtest gate; thin contract when the idea was shown), and their evidence."""
     from ideas.ideas.backtest_gate import hold_plain_line
     lines, evidence = [], {}
     hold = _held_hold(conn, idea_id)
-    if hold is not None:
+    if hold is not None and hold.get("advisory"):   # T-2945: the check said HOLD but (advisory mode) held nothing
+        lines.append(f"the backtest check said HOLD for this idea ({advisory_hold_line(hold)}); nothing was blocked")
+        evidence["backtest_hold"] = {k: hold.get(k) for k in ("code", "reason", "figures", "mode", "advisory")
+                                     if hold.get(k) is not None}
+    elif hold is not None:
         lines.append(f"you bought into an idea the backtest holds ({hold_plain_line(hold)})")
         evidence["backtest_hold"] = {k: hold.get(k) for k in ("code", "reason", "figures") if hold.get(k) is not None}
     thin = _thin_quote(conn, idea_id)

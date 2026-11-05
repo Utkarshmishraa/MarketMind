@@ -80,7 +80,7 @@ DESK_OPENING_DETAIL = ("stop", "targets", "reasons")
 
 def desk_events(items: list[dict]) -> None:
     """Trim each idea's events to DESK_EVENT_KEYS (the first event keeps DESK_OPENING_DETAIL; APPROACHING events keep
-    DESK_APPROACH_DETAIL). Used for GET /ideas?notified_only=true (the desk lists), in place."""
+    DESK_APPROACH_DETAIL). Used for GET /ideas?notified_only=true and the Desk's carry=true session list, in place."""
     for item in items:
         events = item.get("events")
         if not isinstance(events, list):
@@ -148,6 +148,21 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         from ideas.ideas.stock_profile import stock_profiles as profiles
         wanted = [s for s in symbols.split(",") if s.strip()][:200]
         return await asyncio.to_thread(profiles, wanted)
+
+    @router.get("/api/ideas/list/index-near-misses")
+    async def index_near_misses(mode: str = "live",
+                                session: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
+        """T-2898: the session's index near misses (T-2040 journal.near_misses: the index staged watch rule's closest
+        approaches and the one condition that blocked each, oldest first). Read only; recording, never a decision.
+        ``session`` defaults to the session now belongs to (shared.session; the IST date on an unverified day)."""
+        import shared.session
+        from ideas.ideas import journal
+        store = store_for(mode)
+        now = clk.now()
+        day = date.fromisoformat(session) if session else (shared.session.session_of(now) or now.astimezone(IST).date())
+        rows = await asyncio.to_thread(journal.near_misses, store, day)
+        return {"session": day.isoformat(), "mode": str(store.mode).upper(), "count": len(rows), "items": rows,
+                "note": "Closest approaches of the index watch rule and what blocked each; information only."}
 
     @router.get("/api/ideas/list")
     async def ideas(request: Request, mode: str = "live", status: str | None = None, limit: int = Query(default=100, ge=1, le=500),
@@ -248,8 +263,10 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
             day = store.resolve_session(session)
             items = [i for i in items if i.get("opened_session") == day or i.get("status") not in CARRY_ENDED
                      or ended_in_session(i, day)]   # T-1752: ended in this session: kept, as on the undated list
-        if notified_only and events == "compact":
-            desk_events(items)   # T-927: the desk list's event shape (events=full keeps every event field)
+        # T-927: the desk list's event shape (events=full keeps every event field). T-2877: the Desk's session list
+        # (carry=true) lists every idea, notified or not (owner 5 Nov), and keeps the same slim events
+        if (notified_only or carry) and events == "compact":
+            desk_events(items)
         from ideas.ideas import paper_only
         paper_only.stamp_all(items)   # T-2018: every option idea row says PAPER ONLY on the Desk's ideas read
         steps.lap("shape")
@@ -294,6 +311,8 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
                                 "approved": "APPROVED" in statuses,
                                 "link_state": link["state"] if link else None,
                                 "link_id": link["link_id"] if link else None,
+                                # T-2928: the Tracker leg the link holds (or held), so a closed trade keeps its idea
+                                "position_id": link.get("position_id") if link else None,
                                 # T-1931: how a tracked trade ended (T-1038, set when the link closes; None otherwise)
                                 "close_kind": link.get("close_kind") if link else None}
         steps.lap("annotate")

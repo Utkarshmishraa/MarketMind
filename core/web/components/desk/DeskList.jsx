@@ -148,7 +148,7 @@ export default function DeskList({desk, selected, flash = null, glossary, onSele
   const [entryAll, setEntryAll] = useState(false);
   const phase = layoutPhase(useShellSession());
   const below = useBelowCounts(host, desk.lanes.map(l => `${l.id}:${l.rows.length}`).join('|') + `|${JSON.stringify(folds)}|${entryAll}`);
-  // T-2009 (owner 26 Oct): two top-level sections, Options then Stocks (equity) (desk-rows.js assetSections), each with the
+  // T-2009 (owner 26 Oct) / T-2951: top-level sections Index options, Stock options, Stocks (equity) (desk-rows.js assetSections), each with the
   // same lanes in the same order (urgency order set once from the whole list, lib/urgency.js) and its own counts. Lane-wide
   // lines (the Finished summary, older rows, the cap line) are drawn once, in the first section.
   const lanes = orderedSections('desk', phase, desk.lanes.filter(l => !l.hideLane), l => (l.rows || []).some(r => rowUrgency(r) === 'act'));

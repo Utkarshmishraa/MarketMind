@@ -29,6 +29,7 @@ import httpx
 
 from shared.contracts.session_date import IST
 from shared.observability.service_token import service_headers   # T-2528: the tick stream leases tokens
+from trades.personal_rules import _num
 from trades.price_freshness import tick_is_live
 
 log = logging.getLogger(__name__)
@@ -92,6 +93,9 @@ class LiveTick:
     at: datetime            # Kite exchange timestamp of the tick (receive time when the packet had none)
     recv: datetime          # when the engine received it
     at_basis: str           # KITE_EXCHANGE_TIME | ENGINE_RECEIVE_TIME
+    # T-2844: the contract's own last trade time (Kite full-mode last_trade_time; None when the packet had none). The
+    # first packet of a session carries the PREVIOUS session's last price under today's exchange timestamp.
+    traded: datetime | None = None
 
 
 def _parse(value) -> datetime | None:
@@ -102,6 +106,10 @@ def _parse(value) -> datetime | None:
     except ValueError:
         return None
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+def _traded_iso(tick: LiveTick) -> str | None:
+    return tick.traded.isoformat() if tick.traded is not None else None
 
 
 def parse_ticks(payload: dict) -> dict[int, LiveTick]:
@@ -115,7 +123,8 @@ def parse_ticks(payload: dict) -> dict[int, LiveTick]:
         exch = _parse(row.get("exchange_ts"))
         if recv is None or ltp <= 0:
             continue
-        out[token] = LiveTick(token, ltp, exch or recv, recv, "KITE_EXCHANGE_TIME" if exch else "ENGINE_RECEIVE_TIME")
+        out[token] = LiveTick(token, ltp, exch or recv, recv, "KITE_EXCHANGE_TIME" if exch else "ENGINE_RECEIVE_TIME",
+                              _parse(row.get("last_trade_ts")))
     return out
 
 
@@ -257,6 +266,31 @@ class LivePriceMixin:
         bounds = session_bounds(self.cfg, local.date())
         return bounds is not None and bounds[0] <= local.time() <= bounds[1]
 
+    def _session_open_at(self, now: datetime) -> datetime | None:
+        """Today's (IST) open of the Tracker's fill/quote window (session_bounds: the shared.session schedule). None: no
+        session today (callers fail closed)."""
+        from trades.personal_trades import session_bounds
+        day = now.astimezone(IST).date()
+        bounds = session_bounds(self.cfg, day)
+        return None if bounds is None else datetime.combine(day, bounds[0], tzinfo=IST)
+
+    def _premium_today(self, pos: dict, now: datetime) -> bool:
+        """T-2844 (live 5 Nov 09:15:00 BANKNIFTY 55700 CE: STOP_NEAR quoting the premium 848.4, the previous session's
+        price, one second before the first trade of the day at 1,371.3): the leg's premium is a trade of today's
+        session. A stream tick carries the contract's own last trade time (Kite full mode); the first packet of a
+        session repeats the previous session's last trade under today's exchange timestamp. A REST positions
+        last_price has no trade time: equal to Kite's close_price (the previous session's close) it is no trade of
+        today yet. Fails closed: no price alert until a trade of today is seen."""
+        opened = self._session_open_at(now)
+        if opened is None:
+            return False
+        traded = _parse(pos.get("price_traded_at"))
+        if traded is not None and traded < opened:
+            return False
+        close, ltp = _num(pos.get("close_price")), _num(pos.get("ltp"))
+        return not (pos.get("price_source") == REST_SOURCE and close is not None and ltp is not None
+                    and abs(ltp - close) < 1e-9)
+
     def last_tick(self, token, now: datetime, rest_ltp=None, rest_at: datetime | None = None) -> LiveTick | None:
         """T-1327: the stream's last tick of `token` this IST session, older than the quote age, while the stream is
         connected. A contract that has not traded since keeps its last traded price from the stream: that IS its price
@@ -291,13 +325,16 @@ class LivePriceMixin:
         token = fresh.get("instrument_token")
         tick = self.live_tick(token, now)
         if tick is not None:
-            fresh.update(ltp=tick.ltp, price_source=WS_SOURCE, price_at=tick.at.isoformat())
+            fresh.update(ltp=tick.ltp, price_source=WS_SOURCE, price_at=tick.at.isoformat(),
+                         price_traded_at=_traded_iso(tick))
         elif (tick := self.last_tick(token, now, fresh.get("ltp"), rest_at)) is not None:
             # Code review 23 Oct #10: an old tick is stored as the stream's last trade, so an alert raised on it says
             # "no trade since" (its latency measured from that trade), never "a live tick, alerted N minutes late"
-            fresh.update(ltp=tick.ltp, price_source=WS_LAST_SOURCE, price_at=tick.at.isoformat())
+            fresh.update(ltp=tick.ltp, price_source=WS_LAST_SOURCE, price_at=tick.at.isoformat(),
+                         price_traded_at=_traded_iso(tick))
         else:
-            fresh.update(price_source=REST_SOURCE, price_at=rest_at.isoformat() if rest_at else None)
+            fresh.update(price_source=REST_SOURCE, price_at=rest_at.isoformat() if rest_at else None,
+                         price_traded_at=None)
 
     def _price_time(self, pos: dict) -> tuple[datetime | None, str]:
         if pos.get("price_source") in TICK_SOURCES and pos.get("price_at"):
@@ -314,7 +351,8 @@ class LivePriceMixin:
                                        "open_quantity": abs(pos["quantity"])}, ltp)
 
     def _set_price(self, pos: dict, tick: LiveTick) -> None:
-        pos.update(ltp=tick.ltp, price_source=WS_SOURCE, price_at=tick.at.isoformat())
+        pos.update(ltp=tick.ltp, price_source=WS_SOURCE, price_at=tick.at.isoformat(),
+                   price_traded_at=_traded_iso(tick))
         un = self._unrealised(pos, tick.ltp)
         if un is not None:
             pos["unrealised"] = pos["pnl"] = un
@@ -450,6 +488,15 @@ class LivePriceMixin:
         sync_old = sync is None or (now - sync).total_seconds() > limit
         too_old = age is None or age > limit
         stale = bool(open_ and source != WS_SOURCE and (sync_old or (source != WS_LAST_SOURCE and too_old)))
+        # T-2890 (live 5 Nov 09:15:00 BANKNIFTY 55700 CE: the premium 848.4 was the previous session's): in the session a
+        # premium that is no trade of today (the one test, _premium_today: a tick's own last trade time before
+        # the open, or a REST last_price equal to Kite's previous close) is stale for every reader, so the ideas
+        # service's early-exit warnings (monitor quote_stale) never judge it either
+        traded = tick.traded.isoformat() if tick is not None and tick.traded is not None else (
+            None if tick is not None else pos.get("price_traded_at"))
+        if open_ and not stale:
+            stale = not self._premium_today({**pos, "ltp": ltp, "price_source": source, "price_traded_at": traded},
+                                            now)
         if not open_ and market in ("OUTSIDE_SESSION_HOURS", "MARKET_CLOSED_TODAY"):
             word = "market closed"
             # T-2158: overnight the open leg keeps its P&L at the last price, labelled with the session it closed

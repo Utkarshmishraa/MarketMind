@@ -27,7 +27,7 @@ describe('T-2431 why nothing is Ready to take, one plain line', () => {
   it('no Ready card: the empty Ready-to-take line carries the server count by reason', () => {
     const desk = build([WATCH], {setups: 12, ready: 0, counts: [], text: WHY});
     expect(desk.lanes.find(l => l.id === 'decide').rows).toEqual([]);
-    expect(shownEmpty(desk)).toEqual([`Nothing verified now. ${WHY}`, `Nothing verified now. ${WHY}`]);
+    expect(shownEmpty(desk)).toEqual([`Nothing verified now. ${WHY}`, `Nothing verified now. ${WHY}`, `Nothing verified now. ${WHY}`]);   // T-2951: three sections
   });
   it('no setups at all: says so plainly', () => {
     const desk = build([], {setups: 0, ready: 0, counts: [], text: 'No setups today yet.'});
@@ -38,11 +38,11 @@ describe('T-2431 why nothing is Ready to take, one plain line', () => {
     const decide = desk.lanes.find(l => l.id === 'decide');
     expect(decide.rows.map(r => r.ideaId)).toEqual(['T1']);
     // the option section lists the card; the empty stock section says only that it has no rows
-    expect(shownEmpty(desk)).toEqual(['No stock rows here.']);
+    expect(shownEmpty(desk)).toEqual(['No index option rows here.', 'No stock rows here.']);   // T-2951: index section first
   });
   it('an older server without why_none keeps the fixed line; TEST mode never shows the live count', () => {
     expect(build([WATCH], null).lanes.find(l => l.id === 'decide').empty)
-      .toBe('Nothing verified now. An idea shows here only when its type is proven on paper and every live check passes.');
+      .toBe('Nothing verified now. An idea shows here only when its type is proven (paper record and backtest) and every live check passes.');
     const test = build([WATCH], {text: WHY}, {test: true});
     expect(test.lanes.find(l => l.id === 'decide').empty).not.toContain(WHY);
   });

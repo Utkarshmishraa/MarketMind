@@ -323,3 +323,10 @@ def test_ops_guards_are_picked_by_what_they_test_not_by_their_name():
     assert set(hp.OPS_ALWAYS) == set(always)
     real = {f: (ROOT / f).read_text(encoding="utf-8") for f in (*always, "tests/ops/test_t1665_memory_guard.py")}
     assert hp.ops_guards(["core/web/app/page.jsx"], sorted(real), real.get) == always   # the real memory guard too
+
+
+def test_t2884_a_desk_node_test_belongs_to_the_web_image():
+    """5 Nov 15:30: a web hotfix with its core/tests/*.js node test was refused as two services (ideas + web)."""
+    assert hp.services_of("core/tests/test_desk_view.js") == {"web"}
+    assert hp.services_of("core/tests/test_t1601_desk_shared_views.js") == {"web"}
+    assert hp.services_of("core/tests/test_something.py") == {"ideas"}   # its Python files stay with ideas

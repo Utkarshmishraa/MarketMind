@@ -7,7 +7,7 @@ import styles from './DaySummary.module.css';
 export default function DaySummary({ day, title = 'Day summary', compact = false }) {
   const f = dayFigures(day);
   if (compact) {
-    return <div className={`${styles.day} ${styles.slim}`} role="group" aria-label={title} data-known={f.known || undefined}>
+    return <div className={`${styles.day} ${styles.slim} fit-grid`} role="group" aria-label={title} data-known={f.known || undefined}>
       <span className={styles.item}><span className={styles.label}>Open</span><b>{f.open}</b></span>
       <span className={styles.item}><span className={styles.label}>Closed</span><b>{f.closed}</b></span>
       <span className={styles.item}><span className={styles.label}>Realised</span><b data-tone={f.realisedTone}>{f.realised}</b></span>

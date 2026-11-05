@@ -82,6 +82,18 @@ def _isolate_index_catalogue(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _isolate_quote_batches():
+    """T-2880: each dashboard quote batch's last answer is process state; each test starts with none kept."""
+    from src.services.market_data import dashboard_market
+    from src.core import http_clients
+    dashboard_market.clear_quote_batches()
+    http_clients.close_all()   # T-2996: a shared client made under one test's patched httpx.Client never leaks
+    yield
+    dashboard_market.clear_quote_batches()
+    http_clients.close_all()
+
+
+@pytest.fixture(autouse=True)
 def _no_tracker_login_nudge(monkeypatch):
     """T-914 / T-2122: a test login must never nudge a Tracker that happens to run on this machine; the sync request is a
     no-op unless a test restores it (tests/test_t914_tracker_login_sync.py)."""

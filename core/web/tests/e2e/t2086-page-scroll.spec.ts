@@ -17,8 +17,11 @@ for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080
           await page.getByTestId('desk-phone-tabs').locator('[data-tab="watch"]').click();   // the Ready - verified / Being tested on paper / Done today tabs
           await unfoldAll(page);   // the phone folds the Watch only section
         }
+        // owner 5 Nov 2026: these held stock cards are all under Being tested on paper, which starts folded everywhere, so
+        // no row is visible until it is unfolded (readyNew waits for a visible row)
+        await page.waitForSelector('[data-testid="desk-list"] section[data-lane="watch"]', {timeout: 30_000});
+        await unfoldAll(page);
         await readyNew(page);
-        await unfoldAll(page);   // owner 5 Nov 2026: Being tested on paper starts folded everywhere
         const row = page.locator('[data-asset="stock"] > section[data-lane="watch"] [data-testid="desk-row"]').last();
         await row.scrollIntoViewIfNeeded();
         const key = await row.getAttribute('data-key');

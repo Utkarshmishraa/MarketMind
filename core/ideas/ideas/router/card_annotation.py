@@ -303,7 +303,9 @@ def build(ctx: SimpleNamespace) -> None:
                 never.append("event time missing: the card's age cannot be checked (and it never lapses)")
             verdict = item.get("risk_gate") or {}
             # T-501: when the stock's live-price line above already says it, the gate line does not repeat it
-            said = {"quote_vs_levels"} if pay.get("idea_id") and _equity_price_line(item, gate, mode) else set()
+            # (T-2889: premium_chase judges the same live price on a stock card)
+            said = ({"quote_vs_levels", "premium_chase"} if pay.get("idea_id") and _equity_price_line(item, gate, mode)
+                    else set())
             repeat = said and not [c for c in verdict.get("checks") or []
                                    if c.get("status") in ("FAIL", "UNAVAILABLE") and c.get("name") not in said]
             if gate.get("mode") != "annotate" and not repeat:   # enforce, also when the mode is missing (fail closed)
@@ -326,9 +328,9 @@ def build(ctx: SimpleNamespace) -> None:
                     else:
                         override.append(f"Risk gate UNAVAILABLE (could not verify: {', '.join(unknown)}): {reasons}")
         state = "REFUSED" if never else "OVERRIDE" if override else "OK"
+        # 5 Nov evening: no `why` copy (it was `never or override` word for word and nothing read it)
         return {"state": state, "never": never, "override": override,
-                "min_override_chars": int(gate.get("min_override_chars") or 10),
-                "why": never or override}
+                "min_override_chars": int(gate.get("min_override_chars") or 10)}
 
     light_cache = _TTLCache(LIGHT_CACHE_SECONDS)
     facts_cache = _TTLCache(FACTS_CACHE_SECONDS)
@@ -359,7 +361,7 @@ def build(ctx: SimpleNamespace) -> None:
                     checks = []
                 why = item.get(HELD_WINDOW) or f"{item.get('status') or 'UNKNOWN'}: not actionable"
                 fields["risk_gate"] = {"verdict": "N/A", "view": "light", "checks": checks, "reasons": [why]}
-                fields["approval"] = {"state": "REFUSED", "never": [why], "why": [why]}
+                fields["approval"] = {"state": "REFUSED", "never": [why]}
                 if use_cache:
                     light_cache.put(key, fields)
             item.update(fields)
@@ -408,10 +410,13 @@ def build(ctx: SimpleNamespace) -> None:
             ideas, cfg = {}, None
         now = now or monitor.clock()   # the read path's one clock (as monitor.held_window_passed)
         near = card_readiness.near_plan_exit(now, cfg) if cfg is not None else None   # one schedule read per call
+        from ideas.ideas.type_lifecycle import kept_families
         records = card_readiness.type_records(store.database_path)   # T-2688: one paper-record read per call
+        families = kept_families()   # T-2878: the backtest rows the proof rule reads (None: no type proven)
+        proofs: dict = {}   # owner 5 Nov: one proof verdict per idea type per pass (same records and families)
         for item in entries:
             fact = card_readiness.annotate(item, ideas.get((item.get("payload") or {}).get("idea_id")), now, cfg, near,
-                                           records)
+                                           records, families, proofs)
             if fact:
                 item[card_readiness.NOW_KEY] = fact
 
@@ -449,6 +454,8 @@ def build(ctx: SimpleNamespace) -> None:
             await asyncio.to_thread(mark_held_windows, items, catalogue_snapshot()[0])
             await asyncio.to_thread(mark_side_capped, store, items)
             await asyncio.to_thread(mark_readiness, store, items)
+            from ideas import news_in_play   # T-2778: the advisory "stock in play" label (RESEARCH, never a gate)
+            await news_in_play.mark(items)
         is_full = full or actionable_row
         if use_cache and mode == "live" and store is live:
             await _shared_rows(store, items, mode, is_full)
@@ -846,7 +853,7 @@ def build(ctx: SimpleNamespace) -> None:
                                               "reasons": ["risk gate could not be evaluated"]})
                 if (item.get("payload") or {}).get("idea_id"):
                     item["approval"] = {"state": "REFUSED", "never": ["the risk gate could not run"], "override": [],
-                                        "min_override_chars": 10, "why": ["the risk gate could not run"]}
+                                        "min_override_chars": 10}
 
     # T-1579: the worker pass records each new entry card's quote and gate verdict with this same annotation
     from ideas.ideas import journal as _journal

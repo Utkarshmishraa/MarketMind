@@ -11,7 +11,16 @@ STOP_CROSSED, STOP_CLEAR, STOP_STALE, STOP_UNAVAILABLE = "CROSSED", "CLEAR", "ST
 _LIVE_QUOTE_SOURCES = liquidity._LIVE   # the option gate's own live-feed list (one source)
 
 
-def stop_quote_state(stop: float | None, answer, now: datetime, max_age_s: float) -> dict:
+def _stamp(value) -> datetime | None:
+    try:
+        at = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return at if at.tzinfo else None
+
+
+def stop_quote_state(stop: float | None, answer, now: datetime, max_age_s: float,
+                     opened: datetime | None = None) -> dict:
     """T-939 (pure): the stop-watch verdict of one ACTIVE long-premium idea from its live quote ``answer`` (the
     (quote, reason) pair of liquidity.prefetch_contract_quotes, or None when no answer came back).
 
@@ -19,7 +28,10 @@ def stop_quote_state(stop: float | None, answer, now: datetime, max_age_s: float
     STALE = a quote older than ``max_age_s``, without a valid timestamp or not from a live feed; UNAVAILABLE = no
     quote or no last price. Fail closed: only CROSSED moves the underlying to the head of the armed lane, and even
     then the exit itself is still decided by the unchanged 1-minute bar rule (lifecycle.step_option: bar low <= stop,
-    closed bars only), so a quote never closes an idea, changes a stop or invents a fill."""
+    closed bars only), so a quote never closes an idea, changes a stop or invents a fill.
+    T-2890 (live 5 Nov 09:15:00: an opening alert judged the previous session's premium): ``opened`` is today's session
+    open (the caller's shared.session answer); a quote stamped before it, or whose own last trade time (Kite full mode
+    lastTradeTime) is before it, is no trade of today: STALE, never CROSSED or CLEAR."""
     quote, reason = (answer if isinstance(answer, tuple) and len(answer) == 2 else (None, None))
     out = {"state": STOP_UNAVAILABLE, "ltp": None, "quote_at": None, "age_s": None, "source": None,
            "reason": reason or "no live quote was returned for this contract"}
@@ -27,11 +39,8 @@ def stop_quote_state(stop: float | None, answer, now: datetime, max_age_s: float
         return out
     out.update(source=quote.get("source"), reason=None)
     leg = quote.get("leg") if isinstance(quote.get("leg"), dict) else {}
-    try:
-        quoted = datetime.fromisoformat(str(quote.get("timestamp")).replace("Z", "+00:00"))
-        if quoted.tzinfo is None:
-            raise ValueError
-    except (TypeError, ValueError):
+    quoted = _stamp(quote.get("timestamp"))
+    if quoted is None:
         return {**out, "state": STOP_STALE, "reason": "the quote has no valid timestamp"}
     age = (now - quoted).total_seconds()
     out.update(quote_at=quoted.isoformat(), age_s=round(age, 1))
@@ -39,6 +48,10 @@ def stop_quote_state(stop: float | None, answer, now: datetime, max_age_s: float
         return {**out, "state": STOP_STALE, "reason": f"not a live feed (source {quote.get('source')})"}
     if age > max_age_s:
         return {**out, "state": STOP_STALE, "reason": f"the quote is {age:.0f}s old (limit {max_age_s:.0f}s)"}
+    traded = _stamp(leg.get("lastTradeTime"))
+    if opened is not None and (quoted < opened or (traded is not None and traded < opened)):
+        return {**out, "state": STOP_STALE, "reason": "no trade in today's session yet (the price is the previous "
+                                                      "session's)"}
     try:
         ltp = float(leg.get("lastPrice"))
     except (TypeError, ValueError):

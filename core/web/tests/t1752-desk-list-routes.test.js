@@ -1,6 +1,7 @@
 // T-1752: the Desk and the Charts list read the decisions service's session views (/ideas?session=latest&carry=true,
-// /inbox?view=history) WITHOUT changing what the Desk lists: the old filters stay (mode=live, notified_only=true,
-// limit=400 / 200; an earlier attempt dropped them, so the route defaults limit 100 and notified_only off applied).
+// /inbox?view=history) WITHOUT changing what the Desk lists: the old filters stay (mode=live, limit=400 / 200; an
+// earlier attempt dropped them, so the route default limit 100 applied). T-2877 (owner 5 Nov: every idea is listed): the
+// ideas read no longer asks for notified ideas only.
 // Pre-open, before any idea exists today, `latest` is yesterday's session: the Desk must not show yesterday's ideas as
 // today's (no Waiting-for-entry row, nothing in Ended today, no decided-today history). Every payload is SIMULATED.
 import {createRequire} from 'node:module';
@@ -15,7 +16,7 @@ const query = path => Object.fromEntries(new URL(path, 'http://x').searchParams)
 
 describe('T-1752 Desk list routes', () => {
   it('keep the Desk filters and add the session views (Desk SOURCES and the shared datasets are one URL)', () => {
-    expect(query(SOURCES.ideas.url)).toEqual({mode: 'live', limit: '400', notified_only: 'true', session: 'latest', carry: 'true'});
+    expect(query(SOURCES.ideas.url)).toEqual({mode: 'live', limit: '400', session: 'latest', carry: 'true'});
     expect(query(SOURCES.history.url)).toEqual({mode: 'live', limit: '200', view: 'history'});
     expect(DATASETS.deskIdeas.path).toBe(SOURCES.ideas.url);
     expect(DATASETS.deskInbox.path).toBe(SOURCES.history.url);

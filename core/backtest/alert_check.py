@@ -122,7 +122,8 @@ def expected_alerts(rows: list[dict], rules: dict) -> dict:
     R2  a WATCHLIST / INDEX_PLAN row is a watch card, never an alert.
     R3  a row held by the backtest gate (HELD_BACKTEST) or info-only (INFO_ONLY) is never an alert.
     R4  an entry event (risk.yaml idea_gate.entry_events) is an entry alert only while it can be approved
-        (PENDING_APPROVAL); entry alerts are ACTION tier (visible, no sound: T-911 / R-090).
+        (PENDING_APPROVAL); an entry alert is an INFO record (owner decision 5 Nov 2026 16:10, T-2953: only a Ready -
+        verified idea raises an alert, its READY_TO_TAKE; the entry row stays in the history without sound or banner).
     R5  any other row: about a held position (tiers.held.categories, or a position_id) -> critical / action by
         tiers.critical / tiers.action, else info; not held -> ACTION when the type is in tiers.idea_action.events for an
         idea of tiers.idea_action.categories (T-502) that the trader tracks (AT-8: an approved link), else INFO.
@@ -182,7 +183,7 @@ def expected_alerts(rows: list[dict], rules: dict) -> dict:
             none("R4", f"entry card not approvable (status {status})")
             continue
         if entry:
-            tier, tier_rule = "action", "R4"
+            tier, tier_rule = "info", "R4"
         elif held:
             tier = "critical" if kind in rules["critical"] else "action" if kind in rules["action"] else "info"
             tier_rule = "R5 held"
