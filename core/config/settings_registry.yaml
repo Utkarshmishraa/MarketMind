@@ -7081,9 +7081,8 @@ settings:
     path: iv_history
   default:
     min_days: 20
-    db: ''
   label: 'Option guide: IV history'
-  meaning: Stored sessions needed before an IV percentile is shown (otherwise null) and the snapshots database to read (empty = the Insight data cache, read-only).
+  meaning: Stored sessions needed before an IV percentile is shown (otherwise null). The history is read from market-data (GET /api/snapshots/atm-iv-history, T-2982).
   unit: block
   range: days 5-250
   risk_class: DISPLAY

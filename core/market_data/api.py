@@ -432,6 +432,16 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
                 "gaps": await asyncio.to_thread(store.gaps, day),
                 "session": market_session()["session_state"]}
 
+    @app.get("/api/snapshots/atm-iv-history")
+    async def atm_iv_history(symbol: str = Query(..., pattern=r"^[A-Za-z0-9][A-Za-z0-9&_-]{0,29}$"),
+                             before: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$")):
+        """T-2982: the recorded ATM IV of each session before ``before`` (the ideas option guide's IV percentile).
+        Read-only, from this service's own snapshot store; no Kite read."""
+        rows = await asyncio.to_thread(store.atm_iv_history, symbol, before)
+        return {"symbol": symbol.upper(), "before": before,
+                "basis": "last recorded snapshot of each session, ATM strike, CE and PE IV averaged, nearest expiry",
+                "days": [{"day": d, "atm_iv": v} for d, v in rows]}
+
     @app.get("/api/option-chart/active-strikes/{symbol}")
     async def active_strikes(symbol: str):
         return await sources.active_strikes(symbol)

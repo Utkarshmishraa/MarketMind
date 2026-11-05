@@ -40,7 +40,7 @@ DEFAULTS: dict[str, Any] = {
     "model": {"risk_free_rate": market_rates.risk_free_rate(), "iv_min_pct": 5.0, "iv_max_pct": 80.0},
     "plan": {"default_exit_minutes": 60, "spread_width_steps": 2, "profit_steps_rupees_per_lot": [1000, 2500]},
     "flags": {"delta_low": 0.2, "delta_high": 0.7, "iv_percentile_high": 80},
-    "iv_history": {"min_days": 20, "db": ""},
+    "iv_history": {"min_days": 20},
 }
 
 

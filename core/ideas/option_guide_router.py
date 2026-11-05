@@ -41,6 +41,21 @@ def build_router(insight_base_url: str | None = None, client_factory=None, cfg: 
             return market_data_url(insight_base_url)
         return (insight_base_url or market_data_client.base_url() or market_data_client.DEFAULT_URL).rstrip("/")
 
+    async def _iv_history(factory, root: str, symbol: str, before_day: str) -> list[float]:
+        """T-2982: market-data's recorded ATM IV per session (GET /api/snapshots/atm-iv-history). The guide used to open
+        market-data's snapshot database itself, which the ideas container does not mount, so the percentile was always
+        empty in Docker. Upstream trouble gives an empty history (the percentile then says why), never an error."""
+        from ideas.loopback_url import within
+
+        async def call():
+            async with factory(5.0) as client:
+                return await market_data_client.atm_iv_history(client, symbol, before_day, root=root)
+        try:
+            values = await within(call(), 5.0)
+        except Exception:   # noqa: BLE001 - no history is an answer (NEEDS_n_SESSIONS_HAVE_0), not an error
+            return []
+        return option_guide.plausible_iv_history(values, config)
+
     @api.get("/api/ideas/option-guide")
     async def option_guide_endpoint(symbol: str = Query("NIFTY", max_length=30), side: str = Query(..., pattern="^(BUY|SELL)$"),
                                     stop: float = Query(..., gt=0), entry: float | None = Query(None, gt=0),
@@ -77,7 +92,7 @@ def build_router(insight_base_url: str | None = None, client_factory=None, cfg: 
             return {"information_only": True, "disclaimer": option_guide.DISCLAIMER, "available": False,
                     "underlying": symbol, "reason": "INSIGHT_UNREACHABLE_OR_NO_CHAIN"}
         now = now_fn()
-        history = option_guide.stored_atm_iv(symbol, now.astimezone(option_guide.IST).date().isoformat(), config)
+        history = await _iv_history(factory, root, symbol, now.astimezone(option_guide.IST).date().isoformat())
         # T-400: the budget is 1R AVAILABLE from the daily budget (Kite start-of-day cash, your tracked trades), computed
         # here on the server; the old realised_loss / open_risk query values (a clean day by default) are gone.
         day = await day_source() if day_source is not None else None

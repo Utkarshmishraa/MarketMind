@@ -39,6 +39,24 @@ async def instruments(client: Any, exchange: str) -> list[dict]:
     return instrument_rows(response.json(), exchange)
 
 
+def atm_iv_history_url(root: str | None = None) -> str:
+    """T-2982: the one URL of market-data's recorded ATM IV per session (the option guide's IV percentile); ``root`` is
+    a caller's already-checked market-data base (ideas' loopback guard), else base_url()."""
+    return f"{(root or base_url()).rstrip('/')}/api/snapshots/atm-iv-history"
+
+
+async def atm_iv_history(client: Any, symbol: str, before_day: str, *, root: str | None = None) -> list[float]:
+    """T-2982: the recorded ATM IV (percent) of each session before ``before_day``, oldest first. Raises on an HTTP
+    error or a body that is not market-data's answer for ``symbol`` (each caller maps it to its own empty history)."""
+    response = await client.get(atm_iv_history_url(root), params={"symbol": symbol, "before": before_day})
+    response.raise_for_status()
+    payload = response.json()
+    if (not isinstance(payload, dict) or payload.get("symbol") != symbol.upper()
+            or not isinstance(payload.get("days"), list)):
+        raise ValueError("market-data returned an invalid ATM IV history")
+    return [row["atm_iv"] for row in payload["days"] if isinstance(row, dict) and "atm_iv" in row]
+
+
 def historical_url(instrument_token: int, interval: str) -> str:
     """T-2643: the one URL of market-data's Kite history read (the one Kite history gateway, owners.yaml candles)."""
     return f"{base_url()}/api/market/historical/{int(instrument_token)}/{interval}"
