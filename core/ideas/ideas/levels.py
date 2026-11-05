@@ -101,7 +101,8 @@ def validate(req: dict) -> tuple[dict, list[str]]:
 
 def trailing_step(entry: float, initial_stop: float, targets: list[float], params: dict, state: dict | None,
                   at: datetime) -> dict:
-    """One step of the option exit rules (``lifecycle.manage_exits``) at the tracked premium peak.
+    """One step of the option exit rules at the tracked premium peak: the target ladder of ``lifecycle.step`` for the
+    targets the caller has recorded and the trail of ``lifecycle.manage_exits``.
 
     ``state`` is what the caller stored from the last answer: {peak, stop, trail_level, notices, targets_hit}.
     Underlying invalidation and time stop are not evaluated here (no underlying bar / entry bar is supplied).
@@ -135,9 +136,17 @@ def trailing_step(entry: float, initial_stop: float, targets: list[float], param
                        **({"trail_level": float(state["trail_level"])} if _num(state.get("trail_level")) else {})}
     events = manage_exits(idea, Bar(at, peak, peak, peak, peak, 0.0), at, rules, None)
     moved = [e for e in events if e.type == "STOP_TRAILED"]
-    if moved:
-        out.update(trailing_stop=idea.stop, moved=True)
-        out["state"].update(stop=idea.stop, trail_level=idea.exit_state.get("trail_level"),
+    # T-2844 (live 5 Nov 09:15: M&M 3000 CE, NIFTY 24500 CE and 23450 CE gapped through T1-T3 and kept their old stop):
+    # the target ladder of lifecycle.step (after T1 the stop goes to the entry, after Tn to T(n-1)) is part of the
+    # rule; it was never applied to a tracked leg. A gap through several targets moves the stop to the highest rung
+    # reached in ONE move; the trail (exits.trailing) and the ladder are both candidates and the higher wins. Ladder
+    # moves are not trailing notices (lifecycle.step counts none), so max_notices never holds a reached target back.
+    hit = idea.targets_hit
+    ladder = (entry if hit == 1 else targets[hit - 2]) if hit else None
+    best = max(idea.stop, ladder) if ladder is not None else idea.stop
+    if moved or best > current:
+        out.update(trailing_stop=best, moved=True)
+        out["state"].update(stop=best, trail_level=idea.exit_state.get("trail_level"),
                             notices=idea.exit_state.get("notices", 0))
     return out
 

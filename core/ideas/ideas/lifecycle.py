@@ -457,7 +457,7 @@ def manage_exits(idea: Idea, bar: Bar, at: datetime, rules: dict, underlying: Ba
         idea.status = "CLOSED"
         return [idea.emit("TIME_EXIT", at, bar.close, return_pct=idea.move_pct(bar.close), horizon=idea.horizon,
                           reason="TIME_STOP", minutes=timer["minutes"])]
-    if risk <= 0 or idea.targets_hit >= len(idea.targets):
+    if risk <= 0:
         return []
     candidates: list[tuple[float, str]] = []
     to_cost = rules.get("stop_to_cost") or {}
@@ -469,9 +469,11 @@ def manage_exits(idea: Idea, bar: Bar, at: datetime, rules: dict, underlying: Ba
     mode = trail.get("mode") or "off"
     if mode not in TRAILING_MODES:
         raise ValueError(f"exits.trailing.mode must be one of {sorted(TRAILING_MODES)}, not {mode!r}")
-    next_target = idea.targets[idea.targets_hit]
+    # T-2844: a tracked leg still held past its final target (levels.trailing_step; an engine idea closes at it) keeps
+    # trailing on the same rule, with no next target to stay below
+    next_target = idea.targets[idea.targets_hit] if idea.targets_hit < len(idea.targets) else None
     if (mode == "apply" and state.get("notices", 0) < trail["max_notices"] and bar.high >= state["peak"]
-            and bar.high < next_target
+            and (next_target is None or bar.high < next_target)
             and bar.high >= state.get("trail_level", idea.entry) + trail["step_r"] * risk):
         tick = trail["tick"]
         locked = min(math.floor((bar.high - trail["lock_r"] * risk) / tick + 1e-9) * tick, bar.high)
