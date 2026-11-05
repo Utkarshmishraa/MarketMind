@@ -21,15 +21,14 @@
 
 - 5 Nov 08:05 IST · `c0e9804d` · deployed (market-data), check passed · T-2136
 - 5 Nov 07:55 IST · `398c5ad6` · deployed (web), check passed · web at 398c5ad6; no ticket names this commit
-- 5 Nov 07:54 IST · `398c5ad6` · deployed (trades), check passed · T-2813
+- 5 Nov 07:54 IST · `398c5ad6` · deployed (trades), check passed · T-1151, T-2813
 - 5 Nov 07:11 IST · `e82af034` · deployed (web), check passed · web at e82af034; no ticket names this commit
 - 5 Nov 07:10 IST · `e82af034` · deployed (trades), check passed · trades at e82af034; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (67):
+**Open P0/P1 tickets** (60):
 
 - T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
-- T-1121 P1 (in review): a MarketMind page leaks memory in Chrome: one tab grew to 14.9 GB over a trading day (RAM 29.3/31.4 GB, the w…
 - T-1429 P1 (in review): 5-minute option ideas fall behind through the day (slow pass can't reach all candidates)
 - T-1581 P1 (blocked): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
 - T-1600 P1 (in review): A silently stalled contract tick stream delays stop alerts up to ~30 s
@@ -42,32 +41,30 @@
 - T-2067 P1 (in review): Live signals: a mid-session restart replays the day's spool ON the event loop (26 Oct: 1.16 M ticks 8 s at 10…
 - T-2127 P1 (in review): Approve route still accepts a written-reason approval for a WATCH row when called directly; it must refuse an…
 - T-2139 P1 (in review): After T-2050: the Tracker's STOP_HIT / TRAILING_STOP_HIT price alert still fires on MIA's trailed stop, not t…
-- T-2178 P1 (in review): Owner's OnePlus Open (698 x 616 CSS px, dpr 3.25) gets the one-column phone layout and feels bloated: phone r…
-- T-2180 P1 (in review): Session page / Settings teaching: show the cited Muhurat MIS square-off (broker_rules.yaml zerodha.special_se…
 - T-2195 P1 (in review): [perf] api decisions /api/orchestrator/inbox over budget
 - T-2274 P1 (in review): [perf] api decisions /api/orchestrator/inbox/{event_id} over budget
 - T-2300 P1 (in review): [perf] read ideas over budget
 - T-2302 P1 (blocked): KT-1 Handover (owner 29 Oct, end-of-project task): the owner runs MarketMind independently - one guided walkt…
-- T-2303 P1 (in review): KT-3 System walkthrough for a developer: architecture, services, data flow, one ticket end to end
-- T-2304 P1 (in review): KT-4 Operator runbook: daily routine, deploy/hotfix/rollback, collector deploy, incidents, Kite login, night…
-- T-2306 P1 (in review): KT-2 Local development from VS Code: one-click local copy (localhost:3000) with recorded/replay data, debug c…
 - T-2307 P1 (in progress): Playwright to a small browser-only set (owner approved 29 Oct): ~30-40 specs for real-browser behaviour, the…
 - T-2396 P1 (in review): Stock option ideas refused for a LATE quote, not a bad one: 36 of 55 refused sides at 09:55 30 Oct were 'no l…
-- … and 42 more (Development page)
+- T-2404 P1 (in review): Target-reached alert arrived 20 min late: POWERGRID 265CE 'T1 reached' shown at 11:02 marked 'LATE: the event…
+- T-2419 P1 (in review): Selecting a card far down the Desk (or Charts) list jumps the page to the top and loses the list position
+- T-2430 P1 (in review): Option bars from the live tick stream instead of Kite history (after the Monday measure proof)
+- T-2450 P1 (in review): Redesign 7/7 (order 1): Ask MarketMind - a chat page under /ai: ask about a share, index, option or the marke…
+- T-2451 P1 (in review): AI faster and steadier: answers dropped at 120 s vs 150 s, AI label on fixed-sentence text, model unloads aft…
+- T-2509 P1 (in review): Backend for the Desk: margin per lot (Kite margin calculator) and an advisory daily-loss limit; readiness and…
+- … and 35 more (Development page)
 
-**Waits on the owner** (2; the Development page's Needs you rule):
+**Waits on the owner** (0; the Development page's Needs you rule):
 
-- T-2075 (in review): Phone: Desk Watching keeps price and state readable
-- T-1547 (in review): Verify by hand in a browser: market-rule sources the automated fetch could not read (BSE notices, SEBI PDF, C…
+- none
 
-**In-session checks pending** (105; open tickets whose notes say Monday or in session):
+**In-session checks pending** (95; open tickets whose notes say Monday or in session):
 
 - T-1002 (in review): A background loop that fails continuously raises one clear incident, and warnings show the error type
 - T-1005 (in review): One alert per trade: merge idea and own-position alerts for the same instrument
-- T-1039 (in review): AT-5: A lesson entry can be written
 - T-1062 (in review): Option alerts open Insight Price vs OI at the alert's day, strike and minute (cursor on the alert time), from…
 - T-1111 (in review): After a Kite WebSocket drop the signal engine refills the gap one symbol every ~6 s (219 symbols, ~20 min), s…
-- T-1121 (in review): a MarketMind page leaks memory in Chrome: one tab grew to 14.9 GB over a trading day (RAM 29.3/31.4 GB, the w…
 - T-1123 (in review): Charts: draw the session's main trend lines from bigger swings next to the short-term lines
 - T-1174 (in review): Architecture: a dropped tick (queue overflow) raises a gap event and the existing refill
 - T-1176 (in review): Architecture: one candle owner (Orchestrator reads engine bars + one Insight history endpoint)
@@ -77,17 +74,19 @@
 - T-1344 (in review): Quote tape: record depth and keep quoting THIN contracts until each idea's exit
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1429 (in review): 5-minute option ideas fall behind through the day (slow pass can't reach all candidates)
-- T-1474 (in review): Every page shows information by relevance and urgency (one urgency scale across the app)
 - T-1490 (in review): Health shows a failing ideas pass (DEGRADED after N failed passes or 3 min without a pass)
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
 - T-1514 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
-- T-1519 (in review): System: a failing service shows what to do and a safe Restart button
 - T-1552 (in review): Stage 3: lease idea/position option contracts into the stream so their minute bars come from the engine
 - T-1553 (in review): Record option-contract tick tapes so stage 3 can be replay-proven
 - T-1554 (in review): Gateway migration 1: limiter counts, MCP fallbacks, diagnostics probe, holdings read through market-data
 - T-1566 (in review): Stop ~19,400 stock option-chain requests a session that market-data answers 400 'Unknown symbol'
 - T-1581 (blocked): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
-- … and 80 more (Development page)
+- T-1600 (in review): A silently stalled contract tick stream delays stop alerts up to ~30 s
+- T-1618 (in review): Pass Kite REST market depth through market-data chain._option_quote_body to the quote tape (not the WebSocket…
+- T-1729 (in review): Mark events re-derived by a new rule version (a mid-session rule deploy re-dates the morning's events after t…
+- T-1734 (in review): Review nits batch 1: market_context shared failed answer keeps a frozen cache_age_seconds; SWRCache evicts ol…
+- … and 70 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
