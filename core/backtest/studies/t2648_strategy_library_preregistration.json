@@ -1,0 +1,99 @@
+{
+  "id": "T-2648 research strategy library (mandate W6): published strategy families adapted to what MarketMind can trade, each a labelled RESEARCH candidate judged by the owner proof rule",
+  "written": "2026-11-06 ~02:25 IST, BEFORE any code of this study exists and before any development, out-of-sample or holdout read of these trials",
+  "label": "RESEARCH ONLY. MODELLED option premium = an UPPER BOUND (T-2647 benchmark, 6 Nov: the model adds about Rs +180 a trade vs recorded premiums; stock staged results flip sign). Index (NIFTY 50, NIFTY BANK) and F&O stocks on TODAY's catalogue (survivorship-biased: stocks that left F&O are missing, stocks that joined later are replayed before they had options). Nothing changes a live rule, card or setting; no Kite call; the backtest cache is read-only; never alerting",
+  "module": "backtest.tools.strategy_library_study (reuses backtest.tools.strategy_matrix_study: build_data, walk_rows, Pricer, costs, metrics, summarize; backtest.tools.owner_pattern_study: verdict, holdout_verdict, paired; backtest.tools.variant_search_study: judged, table_text; backtest.core.holdout_once: the one-read holdout marker and ledger; no new engine)",
+  "data": {
+    "bars": "cached Kite 5-minute bars (index real, stocks real) and daily bars from the 5 Nov after-close volume copy local-data/volume-backup/2026-11-05/replay-data/data (copied unchanged to a WSL temp folder, MIA_BACKTEST_DATA_DIR, read-only); sessions with < 60 five-minute bars skipped (t2642 data.min_session_bars)",
+    "stock_universe": "every non-index underlying of the CURRENT option catalogue (cache.contracts()) that has 5-minute and daily bars in the cache; survivorship-biased and labelled so; no liquidity floor",
+    "option_leg": "MODELLED Black-Scholes premium (strategy_matrix_study.Pricer: VIX_PATH IV of the session, dated lot, dated strike grid, modelled expiries), ATM strike, 1 lot, never a real option price; reported as an upper bound",
+    "costs": "0.9 % of premium per side slippage + the dated statutory charges of config/costs.yaml on every leg (strategy_matrix_study.Pricer.cost)",
+    "also_reported": "the underlying-only gross R of every trade (underlying_r: the index / stock move from entry to exit over the walk's risk, no option, no costs) per trial and window"
+  },
+  "windows": {
+    "sessions": "the NIFTY 50 five-minute cache sessions define the windows for every instrument",
+    "selection": ["2016-10-18", "2021-12-31"],
+    "out_of_sample": ["2022-01-01", "end of development (2024-04-24)"],
+    "holdout": "core/config/validation.yaml split via backtest.splits.embargoed_split (embargo dropped), 2024-04-29 to the end of the cache; no bar after the last development session is walked in the development run (daily bars used for ranks and lookbacks are cut at the decision session); scored ONCE for EVERY trial in ONE run after the development report is written and its sha256 recorded, through backtest.core.holdout_once.marker (a second holdout run is refused)"
+  },
+  "fixed_rules": "strategy_matrix_study's walk: the signal is the close of the decision bar, entry at the NEXT 5-minute bar's open, stop first on any bar touching stop and target, an open through the stop fills at the open, ATM strike, 1 lot. Positional trials use the walk's daily mode (Variant tf 'D', hold = sessions held, one open position per instrument and trial, a signal while one is open is skipped); the structural stop is placed beyond the clip so the risk is risk_clip_pct['D'] upper bound = 2.5 % of entry (a catastrophe stop: the papers have none), no target, exit at the close of the last held session. Intraday trials use the 5-minute mode (plan window from shared.session: signal bars close 09:20-14:30, flat 15:15), stop at the 5m clip upper bound 0.75 %, no target. Option expiry: the nearest modelled expiry at least min_expiry_days calendar days after the entry session",
+  "candidates": {
+    "TSMOM12": {
+      "paper": {"authors": "Moskowitz, Ooi, Pedersen", "year": 2012, "title": "Time series momentum", "journal": "Journal of Financial Economics 104(2) 228-250", "url": "https://doi.org/10.1016/j.jfineco.2011.11.003", "retrieved": "2026-11-06"},
+      "paper_rule": "each month go long an instrument whose own past 12-month excess return is positive and short when negative; hold 1 month (their headline k = 12, h = 1)",
+      "adaptation": "index only (NIFTY 50, NIFTY BANK); decision at the close of the LAST cache session of each calendar month; side = sign(close / close 252 daily bars earlier - 1) on the index's daily bars (CE when positive, PE when negative; 0 = no trade); hold 21 sessions; min_expiry_days 38; no volatility scaling (1 lot fixed; the paper's 40 % vol target is tested separately as VOLMANAGED)",
+      "instruments": ["NIFTY 50", "NIFTY BANK"]
+    },
+    "TSMOM12|VOLMANAGED": {
+      "paper": {"authors": "Moreira, Muir", "year": 2017, "title": "Volatility-Managed Portfolios", "journal": "The Journal of Finance 72(4) 1611-1644", "url": "https://doi.org/10.1111/jofi.12513", "retrieved": "2026-11-06"},
+      "paper_rule": "scale exposure by c / (previous month's realised variance of daily returns)",
+      "adaptation": "1 lot cannot be scaled, so the weight becomes a take / skip rule: a TSMOM12 signal is kept only when the instrument's realised variance (sum of squared daily log returns over the 21 daily bars ending at the decision session) is <= the median of the same measure at all EARLIER decision sessions (expanding, at least 12 earlier; fewer = skipped, fails closed), i.e. the months where the managed weight is above its median. Paired vs TSMOM12 on the same instrument",
+      "instruments": ["NIFTY 50", "NIFTY BANK"]
+    },
+    "TRB50": {
+      "paper": {"authors": "Brock, Lakonishok, LeBaron", "year": 1992, "title": "Simple Technical Trading Rules and the Stochastic Properties of Stock Returns", "journal": "The Journal of Finance 47(5) 1731-1764", "url": "https://doi.org/10.1111/j.1540-6261.1992.tb04681.x", "retrieved": "2026-11-06"},
+      "paper_rule": "trading range break (channel breakout): a buy signal when the price rises above the maximum of the previous n days, a sell signal when it falls below the minimum; fixed 10-day holding after each signal; n in (50, 150, 200), band 0 or 1 %",
+      "adaptation": "index only; daily closes; CE when the session close > the maximum close of the previous 50 sessions, PE when < the minimum; band 0; hold 10 sessions; min_expiry_days 22; a signal while a position is open is skipped. Not the t2642 DONCHIAN (20-session channel, intraday entry): this is the paper's own parameter set",
+      "instruments": ["NIFTY 50", "NIFTY BANK"]
+    },
+    "TRB200": {
+      "paper": "as TRB50",
+      "adaptation": "as TRB50 with n = 200",
+      "instruments": ["NIFTY 50", "NIFTY BANK"]
+    },
+    "INTRADAY_MOM": {
+      "paper": {"authors": "Gao, Han, Li, Zhou", "year": 2018, "title": "Market intraday momentum", "journal": "Journal of Financial Economics 129(2) 394-414", "url": "https://doi.org/10.1016/j.jfineco.2018.05.009", "retrieved": "2026-11-06"},
+      "paper_rule": "the first half-hour return (previous close to 10:00 ET) predicts the last half-hour return; trade in the sign of the first half-hour return in the last half-hour",
+      "adaptation": "index only; first half-hour return = close of the 5-minute bar ending 09:45 IST / the previous cache session's last close - 1 (the previous session must be at most 5 calendar days earlier, otherwise no trade); the decision bar is the one closing at the plan window's last entry (14:30, shared.session), entry at the next bar's open, flat at the plan exit 15:15 (the last half-hour 15:00-15:30 lies outside the plan window, so the held stretch is 14:30-15:15); side = the sign (0 = no trade); stop 0.75 %; no target; min_expiry_days 2",
+      "instruments": ["NIFTY 50", "NIFTY BANK"]
+    },
+    "XSMOM6": {
+      "paper": {"authors": "Jegadeesh, Titman", "year": 1993, "title": "Returns to Buying Winners and Selling Losers: Implications for Stock Market Efficiency", "journal": "The Journal of Finance 48(1) 65-91", "url": "https://doi.org/10.1111/j.1540-6261.1993.tb04702.x", "retrieved": "2026-11-06"},
+      "paper_rule": "rank stocks on their past J-month return, buy the top decile and sell the bottom decile, hold K months; the J = 6 / K = 6 strategy with a one-week skip between formation and holding",
+      "adaptation": "F&O stocks; decision at the close of the last cache session of each month; formation return = close 5 daily bars before the decision / close 131 daily bars before the decision - 1 (6 months = 126 bars, skipping 1 week = 5 bars); top decile (ceil 10 % of the stocks with a formation return that session) -> CE, bottom decile -> PE; hold 21 sessions (K = 1 month, not 6: the option vehicle; stock options list about 3 months); min_expiry_days 38",
+      "instruments": "stock universe"
+    },
+    "XSMOM6|VOLMANAGED": {
+      "paper": "Moreira, Muir 2017 (as TSMOM12|VOLMANAGED)",
+      "adaptation": "XSMOM6 picks kept only on decision sessions where NIFTY 50's 21-bar realised variance is <= the median of it at all earlier XSMOM6 decision sessions (expanding, at least 12 earlier); the market's variance (their momentum factor's weight) because one stock's month is too noisy. Paired vs XSMOM6",
+      "instruments": "stock universe"
+    },
+    "HIGH52": {
+      "paper": {"authors": "George, Hwang", "year": 2004, "title": "The 52-Week High and Momentum Investing", "journal": "The Journal of Finance 59(5) 2145-2176", "url": "https://doi.org/10.1111/j.1540-6261.2004.00695.x", "retrieved": "2026-11-06"},
+      "paper_rule": "rank stocks on price / highest price of the past 52 weeks; buy the top 30 %, sell the bottom 30 %; hold 6 months",
+      "adaptation": "F&O stocks; decision at the close of the last cache session of each month; ratio = decision close / the highest daily high of the 252 daily bars ending at the decision; top 30 % (ceil) -> CE, bottom 30 % -> PE; hold 21 sessions (K = 1 month for the option vehicle); min_expiry_days 38",
+      "instruments": "stock universe"
+    },
+    "STREV1W": {
+      "paper": {"authors": "Lehmann", "year": 1990, "title": "Fads, Martingales, and Market Efficiency", "journal": "The Quarterly Journal of Economics 105(1) 1-28", "url": "https://doi.org/10.2307/2937816", "retrieved": "2026-11-06"},
+      "paper_rule": "weekly reversal: buy last week's losers and sell last week's winners, hold one week",
+      "adaptation": "F&O stocks; decision at the close of the last cache session of each ISO week; return = decision close / close 5 daily bars earlier - 1; bottom decile (losers) -> CE, top decile (winners) -> PE; hold 5 sessions; min_expiry_days 15",
+      "instruments": "stock universe"
+    }
+  },
+  "not_registered_here": {
+    "ORB (opening-range breakout)": "already tested on the same walk: t2642 matrix ORB family, T-2737 H4, T-2954 variants (holdout spent); the only survivor (NIFTY 50 ORB(60) WITHNIFTY|TRAIL10) is already a forward paper trial (t2960 pre-registration). Re-running it here would read a spent holdout. Reference: Zarattini, Barbon, Aziz 2023, SSRN abstract 4416622 (https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4416622; the page answered 403 on 2026-11-06, title not re-verified tonight)",
+    "channel breakout, intraday": "t2642 DONCHIAN 15m/30m/60m/D (20-session channel) already tested; the paper's own daily parameter set is TRB50 / TRB200 above",
+    "volatility contraction": "t2642 SQUEEZE (15m/30m/D) and NR7 filters already tested; no primary paper with a fixed rule was verified tonight",
+    "VWAP reversion": "NOT TESTABLE on index: index 5-minute bars carry no volume (T-2954 used a TWAP proxy); a stock VWAP rule needs a primary-source rule and is a separate pre-registration",
+    "existing live families": "BREAKOUT / PULLBACK / INTRADAY_* / STAGED_* / S3 channel are measured by the nightly engine and tonight's research batch (T-2757); not duplicated here"
+  },
+  "trials": {
+    "names": "<instrument>|<candidate> for index trials (e.g. 'NIFTY 50|TSMOM12'); 'FNO STOCKS|<candidate>' for stock trials (one trial pools every stock)",
+    "total": 14,
+    "list": ["NIFTY 50|TSMOM12", "NIFTY 50|TSMOM12|VOLMANAGED", "NIFTY 50|TRB50", "NIFTY 50|TRB200", "NIFTY 50|INTRADAY_MOM",
+             "NIFTY BANK|TSMOM12", "NIFTY BANK|TSMOM12|VOLMANAGED", "NIFTY BANK|TRB50", "NIFTY BANK|TRB200", "NIFTY BANK|INTRADAY_MOM",
+             "FNO STOCKS|XSMOM6", "FNO STOCKS|XSMOM6|VOLMANAGED", "FNO STOCKS|HIGH52", "FNO STOCKS|STREV1W"],
+    "reference": "NO TRADE (none of these families is live) - the first entry of VARIANTS, never a trial, never run"
+  },
+  "metrics": "per trial and window (selection, out-of-sample, whole development, holdout): trades, sessions, win %, mean net R, mean net rupees (1 lot), profit factor, max drawdown, worst trade, outcome counts, cost per trade, mean underlying gross R; session-bootstrap 90 % CI of mean net R over the whole development window (backtest.baseline.expectancy_interval); one-sided session-bootstrap p of mean net R <= 0 (backtest.baseline.expectancy_p_value; trades entered the same session cluster together). REPORT ONLY: by side (CE / PE), by calendar year, worst trade",
+  "success_bar": {
+    "development": "owner_pattern_study.verdict: SUPPORTED only if selection mean net R > 0 AND out-of-sample mean net R > 0 AND out-of-sample mean net rupees > 0 AND out-of-sample n >= 30 AND the whole-development 90 % CI above 0 AND >= 50 % of selection years positive; a VOLMANAGED trial also needs a positive paired per-session difference vs its base in selection and out-of-sample. PROMISING when every point estimate passes but the interval spans 0 or out-of-sample n < 30; else NOT PROVEN",
+    "holdout": "owner 5 Nov proof rule (owner_pattern_study.holdout_verdict): holdout mean net R > 0 AND mean net rupees > 0 over >= 30 trades = pass; < 30 trades INSUFFICIENT",
+    "proven": "PROVEN = development SUPPORTED AND holdout pass, and even then only a candidate for a forward paper trial (MODELLED premium = upper bound); a holdout pass without development support is not evidence",
+    "multiple_testing": "Benjamini-Hochberg over the development one-sided p of all 14 trials at q = validation.yaml backtest_gate.fdr_q (0.10). DSR (every trial in core/backtest/research_trials.jsonl) and PBO (CSCV, 10 groups): REPORT ONLY",
+    "ranking": "variant_search_study tiers, then development mean net R per trade; the holdout never ranks inside a tier",
+    "never": "no value above is changed after a run; a change is a new pre-registration and new trials"
+  },
+  "trial_register": "every trial above is appended to core/backtest/research_trials.jsonl (ticket T-2648, family STRATEGY_LIBRARY, layer MODELLED, scope RESEARCH) before the development run"
+}
