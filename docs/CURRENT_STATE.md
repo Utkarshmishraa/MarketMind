@@ -26,7 +26,7 @@
 - 5 Nov 07:10 IST · `e82af034` · deployed (trades), check passed · trades at e82af034; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (59):
+**Open P0/P1 tickets** (60):
 
 - T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-2897 P0 (todo): After an add a held leg shows three different risk figures (NIFTY26NOV24500CE 5 Nov 11:03: risk_at_stop Rs 11…
@@ -53,7 +53,7 @@
 - T-2451 P1 (in review): AI faster and steadier: answers dropped at 120 s vs 150 s, AI label on fixed-sentence text, model unloads aft…
 - T-2509 P1 (in review): Backend for the Desk: margin per lot (Kite margin calculator) and an advisory daily-loss limit; readiness and…
 - T-2642 P1 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
-- … and 34 more (Development page)
+- … and 35 more (Development page)
 
 **Waits on the owner** (0; the Development page's Needs you rule):
 
