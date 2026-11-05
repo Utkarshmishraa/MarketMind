@@ -15,6 +15,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 import httpx
 from shared.contracts import market_data_client
+from src.core import http_clients
 
 log=logging.getLogger(__name__)
 _cache={}; _lock=threading.Lock()
@@ -388,6 +389,7 @@ def _held_rows(symbols,now):
 # row is re-aged on each read by its own quote time (_status), and ``answered_at`` / ``answer_age_s`` say when the
 # market-data service gave the batch. Technical bounds (load control), not market values; no extra Kite call.
 QUOTES_FRESH_S=5.0;QUOTES_STALE_S=30.0;_BATCHES_MAX=64
+_QUOTES_TIMEOUT_S=8.0   # T-2996: the shared market-data quote client (was httpx.Client(timeout=8) per read)
 _BATCHES={};_BATCH_REFRESHING=set()
 
 
@@ -408,17 +410,14 @@ def clear_quote_batches():
 
 def _fetch(symbols,client=None):
     """market-data's answer for one batch (its validated payload); raises httpx.HTTPError / ValueError."""
-    owned=client is None; client=client or httpx.Client(timeout=8)
-    try:
-        response=client.get(f'{_marketdata_base_url()}/api/market/quotes',
-                            params=[('symbols',symbol) for symbol in symbols],
-                            headers={'X-MarketMind-Caller':'server-dashboard'});response.raise_for_status()   # 24 Oct: was 'unknown' in market-data's Kite use
-        payload=response.json()
-        if payload.get('provider')!='KITE' or not isinstance(payload.get('quotes'),dict):
-            raise ValueError('Market data service returned an invalid quote payload')
-        return payload
-    finally:
-        if owned:client.close()
+    client=client or http_clients.shared('market-data-quotes',_QUOTES_TIMEOUT_S)   # T-2996: one client per process (was one per read)
+    response=client.get(f'{_marketdata_base_url()}/api/market/quotes',
+                        params=[('symbols',symbol) for symbol in symbols],
+                        headers={'X-MarketMind-Caller':'server-dashboard'});response.raise_for_status()   # 24 Oct: was 'unknown' in market-data's Kite use
+    payload=response.json()
+    if payload.get('provider')!='KITE' or not isinstance(payload.get('quotes'),dict):
+        raise ValueError('Market data service returned an invalid quote payload')
+    return payload
 
 
 def _rows(symbols,payload,now,hold):

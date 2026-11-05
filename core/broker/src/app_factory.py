@@ -191,6 +191,8 @@ async def lifespan(app: FastAPI):
         if workers_enabled:
             stop_journal()
             gateway_shadow.stop()
+        from src.core import http_clients
+        http_clients.close_all()   # T-2996: the shared upstream clients (dashboard quotes, ideas quotes)
 
     log.event(
         "application_shutdown_completed",

@@ -315,11 +315,12 @@ def test_analysis_cache_holds_off_market_once_computed_on_final_bars(monkeypatch
     """Old: 300 s whatever the phase, so a weekend view recomputed every 5 minutes for data that cannot change."""
     final = ist(2026, 10, 23, 16, 5)
     monkeypatch.setattr(ms, "settled_since", lambda now=None, *, day_bars=False: final)
-    market_data_service._CACHE.clear()
-    market_data_service._CACHE["X"] = (ist(2026, 10, 23, 17).timestamp(), {"ok": 1})
+    from src.core.bounded_cache import BoundedCache
+    cache = BoundedCache(10, market_data_service._CACHE_MAX_AGE_S, clock=lambda: ist(2026, 10, 24, 11).timestamp())
+    monkeypatch.setattr(market_data_service, "_CACHE", cache)   # T-2996: bounded cache, clock on the Saturday read
+    cache.put("X", {"ok": 1}, at=ist(2026, 10, 23, 17).timestamp())
     assert market_data_service._cache_get("X") == {"ok": 1}
-    market_data_service._CACHE["Y"] = (ist(2026, 10, 23, 15, 50).timestamp(), {"ok": 2})
+    cache.put("Y", {"ok": 2}, at=ist(2026, 10, 23, 15, 50).timestamp())
     assert market_data_service._cache_get("Y") is None
     monkeypatch.setattr(ms, "settled_since", lambda now=None, *, day_bars=False: None)
     assert market_data_service._cache_get("X") is None
-    market_data_service._CACHE.clear()

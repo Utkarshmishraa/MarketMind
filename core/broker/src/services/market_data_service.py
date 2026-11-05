@@ -11,6 +11,7 @@ from __future__ import annotations
 import threading
 import time
 from datetime import datetime, timezone
+from src.core.bounded_cache import BoundedCache
 from src.core.numbers import finite_or
 
 _import_error: str | None = None
@@ -44,9 +45,12 @@ except ImportError as _e:
 
 _import_error = _pd_import_error or _yf_import_error
 
-_CACHE: dict[str, tuple[float, dict]] = {}
-_CACHE_LOCK = threading.Lock()
 _CACHE_TTL = int(__import__("os").environ.get("MARKET_DATA_CACHE_TTL_SECONDS", "300"))
+# T-2996: bounded (was a dict that kept every symbol ever analysed for the life of the process). The age limit covers
+# the longest off-market hold (a long weekend: the result computed on final bars is kept until the next pre-open).
+_CACHE_MAX_KEYS = 1_000
+_CACHE_MAX_AGE_S = 4 * 24 * 3600
+_CACHE: BoundedCache[dict] = BoundedCache(_CACHE_MAX_KEYS, _CACHE_MAX_AGE_S)
 _YF_TIMEOUT = int(__import__("os").environ.get("MARKET_DATA_YF_TIMEOUT_SECONDS", "6"))
 
 # Global rate-limit circuit breaker: when any worker receives a 429, all workers
@@ -59,8 +63,7 @@ _YF_RL_PAUSE_SECONDS = int(__import__("os").environ.get("MARKET_DATA_YF_RL_PAUSE
 # ─── Cache helpers ────────────────────────────────────────────────────────────
 
 def _cache_get(symbol: str) -> dict | None:
-    with _CACHE_LOCK:
-        entry = _CACHE.get(symbol)
+    entry = _CACHE.get(symbol)
     if not entry:
         return None
     fetched_at, result = entry
@@ -73,8 +76,7 @@ def _cache_get(symbol: str) -> dict | None:
 
 
 def _cache_set(symbol: str, result: dict) -> None:
-    with _CACHE_LOCK:
-        _CACHE[symbol] = (time.time(), result)
+    _CACHE.put(symbol, result)
 
 
 # ─── Technical indicator helpers ─────────────────────────────────────────────

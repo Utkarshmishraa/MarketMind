@@ -20,6 +20,7 @@ from typing import Any
 
 import httpx
 
+from src.core import http_clients
 from src.services import kite_auth_service, market_state_service
 
 _log = logging.getLogger(__name__)
@@ -32,6 +33,7 @@ _ORCHESTRATOR_BASE = (
     .strip()
     .rstrip("/")
 )
+_QUOTE_TIMEOUT_S = 8.0
 _CANDLE_DIR = BROKER_DATA_DIR / "zerodha"
 _HOLDINGS_SNAPSHOT = _CANDLE_DIR / "holdings_snapshot.json"
 
@@ -108,6 +110,11 @@ def _load_snapshot() -> list[dict]:
         return []
 
 
+def _client() -> httpx.Client:
+    """T-2996: the process's one client for the ideas quote read (was ``httpx.get``: a new client per batch)."""
+    return http_clients.shared("ideas-quotes", _QUOTE_TIMEOUT_S)
+
+
 def _orchestrator_quote(instruments: list[str], session_end: datetime | None = None) -> tuple[dict[str, Any], list[str]]:
     """
     Fetch normalized Kite quotes through the Orchestrator gateway.
@@ -121,10 +128,9 @@ def _orchestrator_quote(instruments: list[str], session_end: datetime | None = N
     for offset in range(0, len(instruments), 50):
         batch = instruments[offset : offset + 50]
         try:
-            response = httpx.get(
+            response = _client().get(
                 f"{_ORCHESTRATOR_BASE}/api/ideas/market/quotes",
                 params=[("symbols", instrument) for instrument in batch],
-                timeout=8,
             )
         except httpx.TimeoutException:
             errors.append("orchestrator_quote_timeout")

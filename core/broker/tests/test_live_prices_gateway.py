@@ -8,10 +8,11 @@ from src.services.live_prices_service import _orchestrator_quote
 
 
 class OrchestratorQuoteGatewayTests(unittest.TestCase):
-    @patch("src.services.live_prices_service.httpx.get")
+    @patch("src.services.live_prices_service._client")
     def test_maps_fresh_normalized_quotes_to_server_shape(
         self, get: unittest.mock.Mock
     ) -> None:
+        get = get.return_value.get  # T-2996: the shared client get
         get.return_value = httpx.Response(
             200,
             json={
@@ -57,8 +58,9 @@ class OrchestratorQuoteGatewayTests(unittest.TestCase):
             [("symbols", "NSE:INFY")],
         )
 
-    @patch("src.services.live_prices_service.httpx.get")
+    @patch("src.services.live_prices_service._client")
     def test_excludes_stale_rows(self, get: unittest.mock.Mock) -> None:
+        get = get.return_value.get  # T-2996: the shared client get
         get.return_value = httpx.Response(
             200,
             json={
@@ -77,11 +79,12 @@ class OrchestratorQuoteGatewayTests(unittest.TestCase):
         self.assertEqual(quotes, {})
         self.assertEqual(errors, ["quote_stale_for_INFY"])
 
-    @patch("src.services.live_prices_service.httpx.get")
+    @patch("src.services.live_prices_service._client")
     def test_splits_portfolio_requests_into_gateway_batches(
         self,
         get: unittest.mock.Mock,
     ) -> None:
+        get = get.return_value.get  # T-2996: the shared client get
         get.return_value = httpx.Response(200, json={"quotes": []})
 
         _, errors = _orchestrator_quote([f"NSE:SYMBOL{index}" for index in range(51)])
