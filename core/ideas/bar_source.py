@@ -310,7 +310,10 @@ class EngineBars:
                          "engine_shadow": 0, "option_engine_reads": 0, "option_engine_served": 0,
                          "option_history_reads": 0, "option_engine_shadow": 0,
                          # T-2430 (stream): windows the engine served in part, and the bars served by label
-                         "option_engine_partial": 0, "option_stream_bars": 0, "option_fallback_bars": 0}
+                         "option_engine_partial": 0, "option_stream_bars": 0, "option_fallback_bars": 0,
+                         # T-2892: why a stream-mode option read went to history (they add up to its history reads)
+                         "option_history_not_on_stream": 0, "option_history_stream_starting": 0,
+                         "option_history_before_stream": 0, "option_history_behind": 0}
         self.meter = BarMeter()
         self.option_meter = BarMeter(name="option")   # T-2028: option contracts' comparison, apart from underlyings
 
@@ -456,6 +459,10 @@ async def _option_stream(engine: EngineBars, client, token: int, interval: str, 
     _bump(engine, "option_engine_reads")
     part = await _engine_part(engine, client, token, interval, start, end, leased=True)
     if part is None:
+        # T-2892: why the stream missed it, so the live check can tell a contract never leased (or the engine down)
+        # from one whose lease has just started (no tick or back-fill yet)
+        off = engine._unknown.get(token, 0.0) > engine._clock() or engine._clock() < engine._down_until
+        _bump(engine, "option_history_not_on_stream" if off else "option_history_stream_starting")
         _bump(engine, "option_history_reads")
         fetched = _labelled(await history(token, interval, start, end), SOURCE_FALLBACK)
         _bump(engine, "option_fallback_bars", len(fetched))
@@ -472,6 +479,7 @@ async def _option_stream(engine: EngineBars, client, token: int, interval: str, 
         return served
     if served:
         _bump(engine, "option_engine_partial")
+    _bump(engine, "option_history_before_stream" if head else "option_history_behind")   # T-2892
     _bump(engine, "option_history_reads")
     lo = start if head else max(start, last + step)
     hi = end if tail else min(end, first - timedelta(minutes=1))
