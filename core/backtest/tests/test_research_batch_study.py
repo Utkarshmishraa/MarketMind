@@ -53,6 +53,16 @@ def test_part_b_names_parse_and_wide_scales_only_its_timeframe():
     assert rb.b_base("NIFTY BANK|ORB(90)|15m") == rb.B_REFS["ORB"]
 
 
+def test_session_bootstrap_matches_the_shared_interval():
+    import random
+    from types import SimpleNamespace
+    from strategy_lab.stats import bootstrap_ci
+    rng = random.Random(3)
+    trades = [SimpleNamespace(session=f"2020-{1 + i % 12:02d}-{1 + i % 27:02d}", r=round(rng.uniform(-1, 2), 3))
+              for i in range(400)]
+    assert rb.session_bootstrap_ci(trades, 300) == bootstrap_ci(trades, 300)
+
+
 def test_every_registered_trial_is_named_once():
     names = [n for v in rb.trial_names().values() for n in v]
     assert len(names) == len(set(names)) == 36

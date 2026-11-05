@@ -303,6 +303,31 @@ def questions(e15: list[dict], trials: dict, windows: tuple[str, ...]) -> dict:
     return out
 
 
+def session_bootstrap_ci(trades, samples: int = 2000, seed: int = 7):
+    """``strategy_lab.stats.bootstrap_ci`` from per-session sums: the same seeded picks (one ``choice`` per session per
+    resample, sessions in first-seen order) and the same pooled mean, without building each resample's trade list
+    (that list made one metrics call of a 150k-trade population take minutes). Used for this study's runs only."""
+    sums: dict = {}
+    for t in trades:
+        v = sums.setdefault(t.session, [0.0, 0])
+        v[0] += t.r
+        v[1] += 1
+    keys = list(sums)
+    if len(keys) < 2:
+        return None, None
+    rnd = random.Random(seed)
+    means = []
+    for _ in range(samples):
+        total = n = 0
+        for k in (rnd.choice(keys) for _ in keys):
+            s_, c_ = sums[k]
+            total += s_
+            n += c_
+        means.append(total / n)
+    means.sort()
+    return round(means[int(0.025 * samples)], 4), round(means[int(0.975 * samples) - 1], 4)
+
+
 def breakdown(rows: list[dict]) -> dict:
     g: dict = defaultdict(list)
     for x in rows:
@@ -433,7 +458,9 @@ def hold_entry(rows: list[dict], base: list[dict] | None, gaps: dict, split_week
 def run(out: Path, holdout: bool = False, trades: Path = vs.DEFAULT_TRADES) -> dict:
     from backtest.core.certify import bh_adjusted
     from backtest.core.holdout_once import marker as spent_marker
+    import strategy_lab.stats
     from strategy_lab.stats import deflated_sharpe_from_returns, pbo_cscv
+    strategy_lab.stats.bootstrap_ci = session_bootstrap_ci        # the same interval, from session sums (this run)
     key = digest()
     marker = spent_marker(PREREG, out)
     if holdout:
