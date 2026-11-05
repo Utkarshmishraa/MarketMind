@@ -22,6 +22,10 @@
    take a second line together (the chips stay next to the clock), never cut */
 .bar { position: relative; z-index: 60; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--header-gap); min-height: var(--top-h); box-sizing: border-box;
   padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--text); white-space: nowrap; min-width: 0; overflow: hidden; }
+/* T-2828 (e2e t1484, nightly 4 Nov): two header rows put the page links and the clock group's buttons against the bar's
+   clipped edges, so their outer focus ring was cut; inside the clipping bar the ring is drawn inset, as ui.css does in
+   lists and cards (T-2428) */
+.bar :focus-visible { outline-offset: -2px; }
 .brand { flex: none; font-size: var(--f16); font-weight: 700; letter-spacing: .2px; }
 .nav { display: flex; flex: none; align-items: center; gap: 2px; }
 /* T-2117: compact menu: a 14 px icon and the short label; the long description is the tooltip (nav.js desc) */

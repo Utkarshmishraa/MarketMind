@@ -45,7 +45,9 @@ for (const [w, h] of SIZES) {
         docScroll: document.documentElement.scrollWidth > innerWidth + 1};
     });
     expect(Math.abs(f.mktTop - f.hdrBottom), 'the strip starts at the header bottom').toBeLessThanOrEqual(1);
-    expect(f.mktH, 'one thin row').toBeLessThanOrEqual(Math.max(LAYOUT.stripH, LAYOUT.touchTarget) + 1);
+    // T-2764 (owner 4 Nov): one thin row; on a phone the index row wraps to a second line inside the strip, never cut
+    const rows = w <= LAYOUT.bp.phone.maxWidth ? 2 : 1;
+    expect(f.mktH, `at most ${rows} thin row(s)`).toBeLessThanOrEqual(rows * Math.max(LAYOUT.stripH, LAYOUT.touchTarget) + 1);
     expect(f.mktW, 'the page gets the full width').toBeGreaterThanOrEqual(w - 1);
     expect(f.inRail).toBe(false);
     expect(f.docScroll, 'no sideways page scroll').toBe(false);
@@ -112,8 +114,13 @@ test('T-2117 phone: the compact menu (icons + short labels) never pushes the fir
       return Math.min(...blocks.map(el => el.getBoundingClientRect().top));
     });
     expect(top, `${path}: the first content block starts within 300 px`).toBeLessThanOrEqual(300);
-    const chrome = await page.evaluate(() => document.getElementById('shell-content')!.getBoundingClientRect().top);
-    expect(chrome, `${path}: header + strip leave the page the screen`).toBeLessThanOrEqual(2 * LAYOUT.touchTarget + Math.max(LAYOUT.stripH, LAYOUT.touchTarget) + 1);
+    // the header (the menu row, then the status chips' own wrapping row: owner 4 Nov) and the strip (its index row wraps
+    // inside it: T-2764) grew past the old fixed sum of three touch rows; the page starts right under them, and the
+    // first content block above stays within the owner's 300 px
+    const chrome = await page.evaluate(() => ({top: document.getElementById('shell-content')!.getBoundingClientRect().top,
+      mktBottom: document.querySelector('[data-testid="market-panel"]')!.getBoundingClientRect().bottom}));
+    expect(Math.abs(chrome.top - chrome.mktBottom), `${path}: the page starts at the strip bottom`).toBeLessThanOrEqual(1);
+    expect(chrome.top, `${path}: header + strip leave the page the screen`).toBeLessThan(300);
     const links = page.getByTestId('shell-header').getByRole('navigation', {name: 'Pages'}).getByRole('link');
     for (const link of await links.all()) {
       await expect(link.locator('svg'), 'an icon').toHaveCount(1);
