@@ -44,7 +44,6 @@ def _lru_size(fn) -> int | None:
 
 def heap_gauge(service) -> dict:
     """The sizes of what an ideas process keeps between passes. len() / counters only (no walk of the heap)."""
-    from ideas import gc_policy
     from ideas.ideas import equity, liquidity, rvol
     cache = service.cache.stats()
     store = service.store
@@ -57,8 +56,8 @@ def heap_gauge(service) -> dict:
         "events_memo": len(getattr(store, "_events_memo", ()) or ()),
         "liquidity_cache": len(liquidity.CACHE),
         "contexts_lru": _lru_size(equity._contexts), "session_slots_lru": _lru_size(rvol._session_slots),
-        "gc_counts": list(gc.get_count()), "gc_frozen": gc.get_freeze_count(),
-        "gc_freezes": gc_policy.snapshot().get("freezes"),   # T-2677: frozen cyclic garbage is never reclaimed
+        "gc_counts": list(gc.get_count()),
+        "gc_frozen": gc.get_freeze_count(),   # T-2677 freezes: frozen cyclic garbage is never reclaimed
     }
     if tracemalloc.is_tracing():
         current, peak = tracemalloc.get_traced_memory()
