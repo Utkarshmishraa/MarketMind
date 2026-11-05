@@ -63,7 +63,7 @@
 - T-2873 (blocked): Backtest family board: add the owner go-live switch (off by default) beside each family's readiness
 - T-2917 (in review): Ideas memory grows ~0.17 GB/h all session (1.03 GB 09:39 -> 1.5 GB 12:37); gc.freeze hit its 24 cap by 12:00…
 
-**In-session checks pending** (46; open tickets whose notes say Monday or in session):
+**In-session checks pending** (45; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -77,7 +77,6 @@
 - T-2273 (in review): [perf] api market-data /api/market/historical/{instrument_token}/{interval} over budget
 - T-2347 (in review): Strategy research 30 Oct (P2): 40-session paper trial of STAGED_BREAKDOWN PE with the managed exit + a 10% co…
 - T-2424 (in review): Recorder marks the minutes missed during an emergency market-data hotfix as a labelled gap
-- T-2426 (todo): Outside calls: quote the pasted contracts in session so fills use the recorded book
 - T-2450 (in review): Redesign 7/7 (order 1): Ask MarketMind - a chat page under /ai: ask about a share, index, option or the marke…
 - T-2451 (in review): AI faster and steadier: answers dropped at 120 s vs 150 s, AI label on fixed-sentence text, model unloads aft…
 - T-2480 (todo): [perf] read watchlist over budget
@@ -90,7 +89,8 @@
 - T-2691 (in review): Trader give-back and re-entry awareness (advisory, never a block): 2 Nov peak +39,918 at 12:16, closed +11,83…
 - T-2740 (in review): [perf] api ideas /api/ideas/paper-ledger over budget
 - T-2760 (in review): Still slow: inbox 'annotate' card facts (up to 630 ms) and the ideas list 'links' step (497 ms once); test_t1…
-- … and 21 more (Development page)
+- T-2830 (todo): Desk Explain read still 0.5-1.1 s in session perf probes (4 Nov) after the async explain change; acceptance:…
+- … and 20 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
