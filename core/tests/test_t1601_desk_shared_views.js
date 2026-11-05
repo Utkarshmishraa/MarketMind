@@ -21,9 +21,10 @@ test('Review views: results by day, why no alert, flaws, alert history, and watc
   assert.match(list.items[0].summary.find(c => c.href).href, /^\/chart\?symbol=NIFTY&kind=index&contract=NIFTY26OCT25100CE/);   // Part 9: one path
   assert.equal(list.items[1].t, 'fold');
   assert.equal(list.items[1].summary, '1 idea never reached an entry (no result)');
-  const quiet = R.quietView({families: [{family: 'PULLBACK', ideas: 4, alerted: 1, held: 3, gate: {verdict: 'HOLD'}, verdict: 'held'}], as_of: '2026-10-16T11:30:00+05:30'}, '2026-10-16');
+  // T-2920: the columns are setups found, alerted, held back, waiting for entry (setups = alerted + held + waiting)
+  const quiet = R.quietView({families: [{family: 'PULLBACK', ideas: 4, setups: 5, alerted: 1, held: 3, waiting: 1, gate: {verdict: 'HOLD'}, verdict: 'held'}], as_of: '2026-10-16T11:30:00+05:30'}, '2026-10-16');
   assert.deepEqual(quiet.blocks[0].rowData, [{family: 'PULLBACK'}]);
-  assert.deepEqual(quiet.blocks[0].rows[0].slice(1), ['4', '1', '3', 'HOLD', 'held']);
+  assert.deepEqual(quiet.blocks[0].rows[0].slice(1), ['5', '1', '3', '1', 'HOLD', 'held']);
   assert.equal(R.quietView({state: 'UNAVAILABLE', reason: 'x'}).status, null);
   const flaws = R.flawsView({status: 'OK', label: 'PAPER', sessions: ['2026-10-21'], chains: 5, tags: [{tag: 'WICK_ACTIVATION', kind: 'TUNABLE', meaning: 'm', chains: {TAGGED: 1, CLEAR: 1, UNAVAILABLE: 0}, unavailable_reasons: [{n: 2, reason: 'r'}], tagged: null, untagged: null}], candidates: {}});
   // T-2532: the status on the face is short; the span and the repeats rule are its tooltip

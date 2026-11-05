@@ -25,7 +25,7 @@ TIER_TARGET_KIND = "TARGET_1_HIT"
 
 
 def tier_kind(kind: object) -> str:
-    """T-2921: the kind an alert is tiered by: a numbered target hit is TARGET_1_HIT (alerts.yaml lists T1-T3; an
+    """T-2921: the kind an alert is tiered by: a numbered target hit is TARGET_1_HIT (the alert tiers list T1-T3; an
     extended T4+ hit was INFO), every other kind is itself (upper case)."""
     return TIER_TARGET_KIND if target_number(kind) is not None else str(kind or "").upper()
 
