@@ -59,7 +59,7 @@
 
 - none
 
-**In-session checks pending** (26; open tickets whose notes say Monday or in session):
+**In-session checks pending** (37; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -82,11 +82,11 @@
 - T-2678 (todo): market-data option quotes p95 2.0 s at 13:32 (likely why strike checks still say 'no quote read' 90 vs 9, T-2…
 - T-2679 (todo): A personal option opened while its idea was on the Desk carries no idea link (ETERNAL 350 CE 10:22; idea id a…
 - T-2691 (todo): Trader give-back and re-entry awareness (advisory, never a block): 2 Nov peak +39,918 at 12:16, closed +11,83…
+- T-2830 (todo): Desk Explain read still 0.5-1.1 s in session perf probes (4 Nov) after the async explain change; acceptance:…
+- T-2876 (todo): [perf] read history over budget
 - T-2884 (todo): Hotfix lane counts core/tests/test_desk_view.js (a node test of web desk-logic) as the ideas service, so a we…
-- T-2906 (todo): Options 'Volatility by strike' shows one strike, no smile, in session (with T-1866)
-- T-494 (in review): Persist journal, alert timing, overrides and carry outcomes
-- T-568 (todo): Reduce equity-scan latency with a measured fast lane
-- … and 1 more (Development page)
+- T-2891 (todo): Past-session Day Review read takes 4.9 s in session (GET /api/ideas/day-review?session=2026-11-04, budget 500…
+- … and 12 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
