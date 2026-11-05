@@ -554,7 +554,8 @@ describe('T-2507 the Dashboard cards (design 8.2)', () => {
     for (const hms of ['08:55:00', '11:00:00', '18:00:00']) {
       const { html } = withPlan(hms);
       expect(html).not.toMatch(/data-card="(breadth|oichain|plan|news|approve|pre|brief|recap)"/);
-      expect(text(html)).not.toMatch(/Option chain|Levels to watch|Market news|To approve|Before you trade|PCR|Max pain/);
+      expect(text(html)).not.toMatch(/Option chain|Levels to watch|Market news|To approve|Before you trade|PCR/);
+      if (hms !== '08:55:00') expect(text(html)).not.toMatch(/max pain/i);   // T-2861: before the open, the brief's line only
     }
   });
   it('urgency order: Ideas on the Desk, then the watch cards (plan, indices, events), then the information cards', () => {
@@ -591,10 +592,36 @@ describe('T-2507 the Dashboard cards (design 8.2)', () => {
 
 describe('T-2507 the phase card (design 8.2 / 8.6)', () => {
   const plan = planBody();
-  it('before the open: Morning brief with yesterday\'s result only (no levels, calendar, sectors, movers, PCR, VIX)', () => {
-    expect(phaseCardView(at('08:55:00'), plan)).toMatchObject({ title: 'Morning brief', lines: ['Ideas yesterday +1.50 R · 2 reached Target 1 · 1 hit the stop'] });
+  it('before the open: Morning brief with the trend and yesterday\'s result (no calendar, sectors, movers, PCR, VIX)', () => {
+    expect(phaseCardView(at('08:55:00'), plan)).toMatchObject({ title: 'Morning brief', lines: ['Market trend: Trend up', 'Ideas yesterday +1.50 R · 2 reached Target 1 · 1 hit the stop'] });
     const t = text(withPlan('08:55:00').html);
     expect(t).not.toMatch(/Key levels|Today’s calendar|Top movers|India VIX|PCR|F&O ban list/);
+  });
+  // T-2860 / T-2861 (live 5 Nov 09:07: "Market trend: Trend up" was a KPI tile outside the brief, the brief had two lines
+  // and no OI wall, max pain or previous close; the NIFTY plan card said only "Not available"): before 09:15 the trend
+  // is the brief's line only, the brief names the previous session's close for each level, the plan card links to it
+  it('before the open: the brief carries the trend, previous close, OI walls and max pain with the close they are of', () => {
+    const pre = planBody({
+      backdrop: { indices: { NIFTY: { pdh: 25150, pdl: 24980, pdc: 23960.6, levels_session: '2026-10-07', pdc_source: 'KITE_CLOSED' } } },
+      morning_brief: { ...planBody().morning_brief, levels: { option_interest: [
+        { label: 'OI resistance', value: 25000, text: '25,000', source: 'KITE_CLOSED', as_of: '2026-10-07T15:40:01+05:30' },
+        { label: 'OI support', value: 24000, text: '24,000', source: 'KITE_CLOSED', as_of: '2026-10-07T15:40:01+05:30' },
+        { label: 'max pain', value: 24400, text: '24,400', source: 'KITE_CLOSED', as_of: '2026-10-07T15:40:01+05:30' }] } },
+      session_plan: { bias: { value: 'TREND_UP', stale: false }, today: null, history: [], reason: 'no NIFTY plan recorded today yet (it is set at 09:30)' },
+    });
+    const v = phaseCardView(at('09:07:00'), pre);
+    expect(v.lines.slice(0, 4)).toEqual(['Market trend: Trend up', 'NIFTY previous close 23,960.6 (close of 7 Oct)',
+      'NIFTY OI walls: resistance 25,000 · support 24,000 (close of 7 Oct)', 'NIFTY max pain 24,400 (close of 7 Oct)']);
+    const { view, html } = page(ist(D, '09:07:00'), { plan: { data: pre, error: '' } });
+    expect(dashboardKpis(view).map(k => k.id)).not.toContain('trend');   // old: a "Market trend" KPI tile before the open
+    expect(text(html).match(/Trend up/g) || []).toHaveLength(1);         // said once: the brief's line
+    const card = html.slice(html.indexOf('data-card="niftyplan"'), html.indexOf('data-card="n50"'));
+    expect(card).toContain('href="#morning-brief"');
+    expect(html).toContain('id="morning-brief"');
+    // in the session the trend is the KPI tile again and the plan card has no brief link
+    const live = withPlan('11:00:00');
+    expect(dashboardKpis(live.view).map(k => k.id)).toContain('trend');
+    expect(live.html).not.toContain('href="#morning-brief"');
   });
   it('in the session: Yesterday\'s result, one line', () => {
     expect(phaseCardView(at('11:00:00'), plan)).toMatchObject({ title: 'Yesterday\'s result', lines: ['Ideas yesterday +1.50 R · 2 reached Target 1 · 1 hit the stop'] });
