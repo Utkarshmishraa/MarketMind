@@ -336,8 +336,9 @@ def sync_holdings(account_id: str | None = None, now: datetime | None = None) ->
     try:
         from src.services.offline_data_store import update_isin_map_from_holdings
         update_isin_map_from_holdings(normalized)
-    except Exception:
-        pass
+    except Exception as exc:  # noqa: BLE001 - the sync result stands; only the offline ISIN map misses this update
+        # T-2821: was a silent pass; one warning names the error type (never the holdings themselves)
+        _log.warning("isin_map_update_failed error=%s", type(exc).__name__)
 
     result = {
         "synced": len(normalized),

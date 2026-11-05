@@ -322,3 +322,18 @@ def test_failure_memory_backoff_doubles_to_the_cap():
     assert mem.retry_in("k") == 0
     mem.rejected("k")
     assert mem.retry_in("k") == float("inf") and mem.retry_in("other") == 0
+
+
+def test_t2821_a_failed_isin_map_update_logs_one_warning_and_the_sync_stands(monkeypatch, tmp_path, creds, caplog):
+    """T-2821 / T-2825: holdings_sync_service swallowed a failed ISIN map update with a bare pass (old code: no log)."""
+    clock = Clock(at(2026, 10, 24, 10))
+    rows = [{"tradingsymbol": "ABC", "quantity": 1, "average_price": 10, "last_price": 11, "close_price": 10.5}]
+    _holdings_env(monkeypatch, tmp_path, clock, lambda: (rows, "kite_api"))
+
+    def broken(_rows):
+        raise OSError("disk full")
+    monkeypatch.setattr("src.services.offline_data_store.update_isin_map_from_holdings", broken)
+    with caplog.at_level("WARNING"):
+        out = hs.sync_holdings()
+    assert out["synced"] == 1 and out["symbols"] == ["ABC"] and out["error"] is None   # the sync result stands
+    assert any("isin_map_update_failed error=OSError" in r.getMessage() for r in caplog.records)
