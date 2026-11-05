@@ -16,4 +16,3 @@ flags:
   iv_percentile_high: 80       # IV_PERCENTILE_HIGH at or above this percentile
 iv_history:
   min_days: 20                 # percentile is null until this many sessions of stored ATM IV exist
-  db: ""                       # snapshots.db path; empty = $INSIGHT_DATA_CACHE/snapshots.db (read-only), missing file = null

@@ -704,10 +704,14 @@ def _read_positions(client: httpx.Client | None) -> dict:
     net = [r for r in net if str(r.get("exchange")) in SESSION_EXCHANGES]
     day = [r for r in day if str(r.get("exchange")) in SESSION_EXCHANGES]
     _note_fills_change(net)
-    catalogue: dict[int, dict] = {}
-    for exchange in sorted({str(r.get("exchange")) for r in net + day} & DERIVATIVE_EXCHANGES):
-        catalogue.update(instruments_for(client, exchange, headers))
-    to_row = lambda r: normalise_position(r, catalogue.get(_int_or_none(r.get("instrument_token"))))  # noqa: E731
+    # T-2984: the held lists are looked up in place. Before, every positions read (the Tracker polls every 3 s) copied
+    # the whole NFO / BFO token dict (~90,000 entries) into a new one: megabytes of churn per read in session.
+    catalogues = [instruments_for(client, exchange, headers)
+                  for exchange in sorted({str(r.get("exchange")) for r in net + day} & DERIVATIVE_EXCHANGES)]
+
+    def facts(token: int | None) -> dict | None:
+        return next((held[token] for held in catalogues if token in held), None)
+    to_row = lambda r: normalise_position(r, facts(_int_or_none(r.get("instrument_token"))))  # noqa: E731
     net_rows, day_rows = [to_row(r) for r in net], [to_row(r) for r in day]
     return {"status": "AVAILABLE", "source": "KITE", "personal": True,
             "as_of": datetime.now(timezone.utc).isoformat(),

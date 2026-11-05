@@ -69,6 +69,16 @@ MAX_EXACT_ENTRIES = 1024        # ambiguous-edge windows kept whole (T-1173 rule
 # (~353 bytes per held candle measured on Python 3.11). It is now also bounded by candles, least recently used first;
 # an eviction only costs the next identical read a Kite call, so no answer changes. UNCALIBRATED (~35 MB).
 MAX_EXACT_CANDLES = 100_000
+# T-2983 (market-data +110-145 MB in the hour after the 16:00 after-close chain on 3, 4 and 5 Nov, 95-97 % of 640 MB):
+# the chain's history jobs (minute history, session options, traded contracts, VIX, universe, option warm-up, backtest
+# fetch) read thousands of (token, day) pieces ONCE each; every piece stayed in memory until the 300,000-candle bound
+# (~106 MB at ~353 bytes per candle) was full, pushing out nothing useful. Pieces read for these batch callers (their
+# X-MarketMind-Caller tags) are still stored on disk, but in memory they share a small pool of their own, least
+# recently used first; a later read by any other caller moves the piece into the main pool. A batch read is never
+# answered differently: an evicted piece is read back from disk. Batch lookups are not remembered in the 'looked up on
+# disk' set either (it held up to 200,000 keys, ~25 MB). UNCALIBRATED technical bound (~7 MB), no trading value.
+BATCH_CALLERS = frozenset({"replay-lab", "jobs", "backtest"})
+MAX_BATCH_MEMORY_CANDLES = 20_000
 OUTCOME_WORD = {"hits": "hit", "coalesced": "coalesced", "misses": "miss"}   # T-1976: a read's upstream record
 MAX_CALLERS = 32                # distinct caller tags counted separately (the rest count as "other")
 DEFAULT_MAX_DISK_MB = 256.0     # INSIGHT_HISTORY_DAYS_MAX_MB; 23 Oct replay: ~1.6 MB per 94 session minutes of decisions reads
@@ -312,6 +322,7 @@ class DiskStore:
 class HistoryDays:
     def __init__(self, path: Path | None = None, *, max_disk_bytes: int | None = None,
                  max_memory_candles: int = MAX_MEMORY_CANDLES, max_exact_candles: int = MAX_EXACT_CANDLES,
+                 max_batch_candles: int = MAX_BATCH_MEMORY_CANDLES,
                  wall=time.time, now=lambda: datetime.now(IST),
                  quiet=None):
         if max_disk_bytes is None:
@@ -325,6 +336,9 @@ class HistoryDays:
         self._quiet = quiet or shared.session.quiet_since   # now -> the close that began the quiet spell, or None (T-1716)
         self._pieces: OrderedDict[tuple, Piece] = OrderedDict()     # (token, interval, oi, day) -> Piece
         self._candles = 0
+        self.max_batch_candles = max_batch_candles
+        self._batch: OrderedDict[tuple, int] = OrderedDict()        # T-2983: keys held for batch callers -> candles
+        self._batch_candles = 0
         self._known: set[tuple] = set()                             # (token, interval, oi) seen with bars
         self._loaded: set[tuple] = set()                            # (token, interval, oi, day) looked up on disk
         self._inflight: dict[tuple, list[tuple[datetime, datetime, asyncio.Future]]] = {}
@@ -335,7 +349,7 @@ class HistoryDays:
                          "upstream_errors": 0, "day_piece_hits": 0, "day_pieces_fetched": 0, "stored": 0,
                          "empty_not_stored": 0, "exact_window": 0, "exact_hits": 0, "disk_loads": 0,
                          "disk_errors": 0, "memory_evicted": 0, "exact_evicted": 0, "rechecks": 0, "readjusted": 0,
-                         "readjust_unverified": 0}
+                         "readjust_unverified": 0, "batch_evicted": 0}
         self._rechecked: dict[tuple, date] = {}                     # (token, interval, oi) -> session re-read (T-2636)
         self.by_caller: dict[str, dict[str, int]] = {}
 
@@ -353,30 +367,51 @@ class HistoryDays:
     def stats(self) -> dict:
         disk = self.disk
         return {**self.counters, "entries": len(self._pieces), "candles": self._candles,
+                "batch_entries": len(self._batch), "batch_candles": self._batch_candles,
                 "exact_entries": len(self._exact), "exact_candles": self._exact_candles,
                 "disk": None if disk is None else {"path": disk.path.name, "bytes": disk.bytes,
                                                    "max_bytes": disk.max_bytes, "evicted": disk.evicted},
                 "by_caller": {name: dict(row) for name, row in sorted(self.by_caller.items())},
-                "limits": {"max_memory_candles": self.max_memory_candles, "max_exact_candles": self.max_exact_candles, "today_ttl_seconds": TODAY_TTL_SECONDS,
+                "limits": {"max_memory_candles": self.max_memory_candles, "max_exact_candles": self.max_exact_candles,
+                           "max_batch_candles": self.max_batch_candles, "today_ttl_seconds": TODAY_TTL_SECONDS,
                            "complete_grace_seconds": HISTORY_COMPLETE_GRACE_SECONDS,
                            "keyed_by": "token, interval, oi, day"}}
 
     # -- memory -----------------------------------------------------------------------------------------------------
-    def _put(self, key: tuple, piece: Piece) -> None:
+    def _unbatch(self, key: tuple) -> None:
+        n = self._batch.pop(key, None)
+        if n is not None:
+            self._batch_candles -= n
+
+    def _put(self, key: tuple, piece: Piece, batch: bool = False) -> None:
+        """Hold ``piece`` in memory. ``batch`` (T-2983): put for a batch caller; a piece already in the main pool stays
+        there, a new one joins the batch pool (bounded by ``max_batch_candles``, least recently used first)."""
         old = self._pieces.pop(key, None)
         if old is not None:
             self._candles -= len(old.candles)
+        in_batch = key in self._batch
+        self._unbatch(key)
         self._pieces[key] = piece
         self._candles += len(piece.candles)
         if piece.candles:
             self._known.add(key[:3])
+        if batch and (old is None or in_batch):
+            self._batch[key] = len(piece.candles)
+            self._batch_candles += len(piece.candles)
+            while self._batch_candles > self.max_batch_candles and self._batch:
+                gone_key, n = self._batch.popitem(last=False)
+                self._batch_candles -= n
+                self._candles -= len(self._pieces.pop(gone_key).candles)
+                self._loaded.discard(gone_key)      # still on disk: the next read loads it back
+                self.counters["batch_evicted"] += 1
         while self._candles > self.max_memory_candles and len(self._pieces) > 1:
             gone_key, gone = self._pieces.popitem(last=False)
             self._candles -= len(gone.candles)
+            self._unbatch(gone_key)
             self._loaded.discard(gone_key)          # still on disk: the next read loads it back
             self.counters["memory_evicted"] += 1
 
-    async def _ensure_loaded(self, base: tuple, days: list[date]) -> None:
+    async def _ensure_loaded(self, base: tuple, days: list[date], batch: bool = False) -> None:
         wanted = [d for d in days if base + (d,) not in self._pieces and base + (d,) not in self._loaded]
         if not wanted or self.disk is None:
             return
@@ -387,11 +422,12 @@ class HistoryDays:
             return
         if len(self._loaded) > 200_000:             # bound the 'already looked up' set; a miss only costs a disk read
             self._loaded.clear()
-        for d in wanted:
-            self._loaded.add(base + (d,))
+        if not batch:                               # T-2983: a batch lookup is not remembered (read once)
+            for d in wanted:
+                self._loaded.add(base + (d,))
         for d, piece in found.items():
             if base + (d,) not in self._pieces:     # a newer read that landed meanwhile wins
-                self._put(base + (d,), piece)
+                self._put(base + (d,), piece, batch)
                 self.counters["disk_loads"] += 1
 
     # -- the read ---------------------------------------------------------------------------------------------------
@@ -430,7 +466,8 @@ class HistoryDays:
                                          record)
         base = (str(token).strip(), interval, int(bool(oi)))
         days = [start.date() + timedelta(days=k) for k in range((end.date() - start.date()).days + 1)]
-        await self._ensure_loaded(base, days)
+        batch = caller in BATCH_CALLERS             # T-2983: held in the small batch pool
+        await self._ensure_loaded(base, days, batch)
         wall = self._wall()
         now = self._now()
         no_bars_after = last_possible_bar_end(interval, self._quiet(now))
@@ -455,6 +492,11 @@ class HistoryDays:
             covered_to = need_lo - ONE_S                    # how far this day is held from need_lo on
             if piece is not None:
                 self._pieces.move_to_end(base + (d,))
+                if base + (d,) in self._batch:
+                    if batch:
+                        self._batch.move_to_end(base + (d,))
+                    else:                           # T-2983: read by an interactive caller: the main pool keeps it
+                        self._unbatch(base + (d,))
                 if piece.lo <= need_lo:
                     reach = piece.reach(wall)
                     if d == owed and not piece.candles and wall - piece.fetched_at >= TODAY_TTL_SECONDS:
@@ -491,7 +533,7 @@ class HistoryDays:
             self._outcome(caller, "misses", record)
             self._count(caller, "upstream_calls")
             self._count(caller, "day_piece_hits", hit_days)
-            task = asyncio.ensure_future(self._fetch_span(base, interval, span, fetch))
+            task = asyncio.ensure_future(self._fetch_span(base, interval, span, fetch, batch))
             entry = (span[0], span[1], task)
             self._inflight.setdefault(base, []).append(entry)
 
@@ -584,6 +626,7 @@ class HistoryDays:
         """Every held piece and exact window of ``token`` out of memory and disk (a re-adjusted history, T-2636)."""
         for key in [k for k in self._pieces if k[0] == token]:
             self._candles -= len(self._pieces.pop(key).candles)
+            self._unbatch(key)
         self._loaded = {k for k in self._loaded if k[0] != token}
         self._known = {k for k in self._known if k[0] != token}
         for key in [k for k in self._exact if k[0] == token]:
@@ -594,7 +637,8 @@ class HistoryDays:
             except Exception:
                 self.counters["disk_errors"] += 1
 
-    async def _fetch_span(self, base: tuple, interval: str, span: tuple[datetime, datetime], fetch) -> list:
+    async def _fetch_span(self, base: tuple, interval: str, span: tuple[datetime, datetime], fetch,
+                          batch: bool = False) -> list:
         """The ONE Kite call for ``span``, stored; returns its bars as (open, candle) pairs (parsed once here)."""
         try:
             candles = list(await fetch(span[0], span[1]))
@@ -602,10 +646,11 @@ class HistoryDays:
             self.counters["upstream_errors"] += 1
             raise                                   # never stored: the next read asks Kite again
         pairs = [(bar_open(c[0]), c) for c in candles]
-        await self._store(base, interval, span, pairs)
+        await self._store(base, interval, span, pairs, batch)
         return pairs
 
-    async def _store(self, base: tuple, interval: str, span: tuple[datetime, datetime], pairs: list) -> None:
+    async def _store(self, base: tuple, interval: str, span: tuple[datetime, datetime], pairs: list,
+                     batch: bool = False) -> None:
         if not pairs and base not in self._known:
             self.counters["empty_not_stored"] += 1
             return
@@ -633,7 +678,7 @@ class HistoryDays:
                 rows = sorted(by_day.get(d, []), key=lambda p: p[0])
                 piece = (old.merge(lo, hi, piece_settled, wall, rows) if old is not None
                          else Piece(lo, hi, piece_settled, wall, [c for _o, c in rows], [o for o, _c in rows]))
-                self._put(key, piece)
+                self._put(key, piece, batch)
                 changed[d] = piece
                 self.counters["day_pieces_fetched"] += 1
             d += timedelta(days=1)

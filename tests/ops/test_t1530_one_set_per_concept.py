@@ -311,7 +311,7 @@ SQLITE_CONNECT_KNOWN: dict[str, tuple[int, str]] = {
     "core/data_backup/storage_survey.py": (2, _RO), "core/market_data/instrument_master.py": (1, _RW),
     "core/market_data/history_days.py": (1, _RO + " (read_day_pieces, T-2204: moved from settle_reconcile)"),
     "core/ideas/ideas/store.py": (1, _RW), "core/ideas/inbox.py": (1, _RW),
-    "core/ideas/option_guide.py": (1, _RO), "core/ideas/storage.py": (2, _RW),
+    "core/ideas/storage.py": (2, _RW),   # T-2982: option_guide.py reads the IV history from market-data
     "core/backtest/alert_check.py": (3, _RO), "core/backtest/core/data.py": (1, _RO),
     "core/backtest/core/gate_store.py": (2, _RO), "core/backtest/sandbox/day_runs.py": (1, _RO),
     "core/backtest/sandbox/day_snapshot.py": (3, _RO), "core/backtest/sandbox/report.py": (1, _RO),

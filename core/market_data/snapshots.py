@@ -59,12 +59,20 @@ CREATE INDEX IF NOT EXISTS chain_snapshots_day ON chain_snapshots(symbol, captur
 -- T-2130: the day counts of every symbol (day_counts, summary, prune) range over captured_at without a symbol
 CREATE INDEX IF NOT EXISTS index_snapshots_captured ON index_snapshots(captured_at);
 """
-# T-1415: the option guide's ATM-IV history (orchestrator option_guide.stored_atm_iv) finds each day's last snapshot
+# T-1415: the option guide's ATM-IV history (SnapshotStore.atm_iv_history: ATM_IV_SQL) finds each day's last snapshot
 # with a correlated MAX(captured_at) per (symbol, substr(captured_at, 1, 10)); without this index every snapshot row
 # re-scanned the symbol's whole history (318-442 ms per symbol on the 22 Oct copy, 1 ms with it). Created after the
 # expiry-key migration, which rebuilds chain_snapshots and would otherwise drop it with the old table.
 DAY_INDEX = ("CREATE INDEX IF NOT EXISTS chain_snapshots_symbol_day "
              "ON chain_snapshots(symbol, substr(captured_at, 1, 10), captured_at)")
+# T-2982 (moved from ideas/option_guide.py, which opened this file directly and had no mount for it in Docker): each
+# session's last snapshot ATM IV. Keep the substr expression exactly as in DAY_INDEX, or SQLite stops using the index.
+ATM_IV_SQL = ("SELECT substr(s.captured_at,1,10) AS day, AVG(r.iv) FROM chain_snapshots s "
+              "JOIN chain_rows r ON r.snapshot_id = s.id AND r.strike = s.atm "
+              "WHERE s.symbol = ? AND substr(s.captured_at,1,10) < ? AND r.iv IS NOT NULL AND r.iv > 0 "
+              "AND s.captured_at = (SELECT MAX(x.captured_at) FROM chain_snapshots x "
+              "WHERE x.symbol = s.symbol AND substr(x.captured_at,1,10) = substr(s.captured_at,1,10)) "
+              "GROUP BY day ORDER BY day")
 # T-2130: the all-symbol day reads (day_counts, summary, prune) need captured_at first; made after the migration too.
 CAPTURED_INDEX = "CREATE INDEX IF NOT EXISTS chain_snapshots_captured ON chain_snapshots(captured_at)"
 
@@ -532,6 +540,13 @@ class SnapshotStore:
             while self._day_rows > DAY_READ_MAX_ROWS and self._day_reads:
                 self._day_rows -= self._day_reads.popitem(last=False)[1][2]
         return value
+
+    def atm_iv_history(self, symbol: str, before_day: str) -> list[tuple[str, float]]:
+        """T-2982: one ATM IV (percent, CE and PE averaged) per stored session before ``before_day``, the last snapshot
+        of each day, oldest first. The recorder keeps the nearest expiries only, so this is a near-expiry ATM IV
+        history, not a constant-maturity series (option guide design doc). Served by GET /api/snapshots/atm-iv-history."""
+        with self.connect() as conn:
+            return [(str(d), float(v)) for d, v in conn.execute(ATM_IV_SQL, (symbol.upper(), before_day))]
 
     def summary(self, day: str) -> dict:
         """The day's chain snapshots per symbol (``minutes``: distinct minutes captured; the two nearest expiries make

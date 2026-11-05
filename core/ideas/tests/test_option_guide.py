@@ -338,23 +338,37 @@ def test_iv_percentile_is_null_without_enough_history_then_ranks():
     assert guide()["iv_percentile"]["value"] is None
 
 
-def test_stored_iv_history_reads_one_value_per_session_read_only(tmp_path):
-    from market_data.snapshots import SnapshotStore
-    store = SnapshotStore(tmp_path / "snapshots.db")
-    with store.connect() as conn:   # T-2441: the store's pooled connection (commits on leaving the block)
-        for i in range(3):
-            day = f"2026-09-{10 + i:02d}"
-            for hhmm, iv in (("10:00", 99.0), ("15:20", 13.0 + i)):               # only the last snapshot of the day counts
-                cur = conn.execute("INSERT INTO chain_snapshots (captured_at, symbol, expiry, source, spot, atm) VALUES (?,?,?,?,?,?)",
-                                   (f"{day}T{hhmm}:00+05:30", "NIFTY", "2026-09-15", "KITE_LIVE", 22550, 22550))
-                for side in ("CE", "PE"):
-                    conn.execute("INSERT INTO chain_rows (snapshot_id, strike, side, iv) VALUES (?,?,?,?)", (cur.lastrowid, 22550, side, iv))
-    c = cfg()
-    c["iv_history"] = {"min_days": 2, "db": str(tmp_path / "snapshots.db")}
-    assert og.stored_atm_iv("NIFTY", "2026-10-06", c) == [13.0, 14.0, 15.0]
-    assert og.stored_atm_iv("NIFTY", "2026-09-12", c) == [13.0, 14.0]          # sessions before the given day only
-    c["iv_history"]["db"] = str(tmp_path / "missing.db")
-    assert og.stored_atm_iv("NIFTY", "2026-10-06", c) == []
+def test_t2982_iv_history_comes_from_market_data_over_http_not_a_file():
+    """Old code: the guide opened market-data's snapshots.db itself (not mounted in the ideas container), so live
+    iv_percentile.history_days was always 0. Now it asks market-data's GET /api/snapshots/atm-iv-history."""
+    asked = []
+
+    def handler(request):
+        if request.url.path == "/api/snapshots/atm-iv-history":
+            asked.append(dict(request.url.params))
+            days = [{"day": f"2026-09-{1 + i:02d}", "atm_iv": 10.0 + 0.1 * i} for i in range(25)] + [{"day": "x", "atm_iv": 900.0}]
+            return httpx.Response(200, json={"symbol": "NIFTY", "before": "2026-10-06", "days": days})
+        return httpx.Response(200, json=chain_fixture())
+
+    body = _client(handler).get("/api/ideas/option-guide", params={"side": "BUY", "stop": 22450}).json()
+    assert asked == [{"symbol": "NIFTY", "before": "2026-10-06"}]          # the IST session day of the clock
+    assert body["iv_percentile"]["history_days"] == 25                     # the implausible 900 % is left out
+    assert body["iv_percentile"]["value"] == 100.0 and body["iv_percentile"]["reason"] is None
+
+    def history_down(request):
+        if request.url.path == "/api/snapshots/atm-iv-history":
+            return httpx.Response(503, json={"detail": "down"})
+        return httpx.Response(200, json=chain_fixture())
+
+    body = _client(history_down).get("/api/ideas/option-guide", params={"side": "BUY", "stop": 22450}).json()
+    rank = body["iv_percentile"]
+    assert body["available"] and (rank["value"], rank["history_days"], rank["reason"]) == (None, 0, "NEEDS_20_SESSIONS_HAVE_0")
+
+
+def test_t2982_the_option_guide_opens_no_sqlite_file():
+    for name in ("option_guide.py", "option_guide_router.py"):
+        text = (Path(og.__file__).parent / name).read_text(encoding="utf-8")
+        assert "sqlite3" not in text and "snapshots.db" not in text and "INSIGHT_DATA_CACHE" not in text, name
 
 
 # ── debit spread only for multi-day horizons ─────────────────────────────────
@@ -389,7 +403,8 @@ def test_endpoint_serves_the_guide_from_the_loopback_chain_with_the_requested_ex
 
     body = _client(handler).get("/api/ideas/option-guide",
                                 params={"symbol": "nifty", "side": "BUY", "entry": 22550, "stop": 22450, "expiry": "2026-10-13"}).json()
-    assert seen == ["http://insight.test/api/market/option-chain/NIFTY?expiry=2026-10-13"]
+    assert seen == ["http://insight.test/api/market/option-chain/NIFTY?expiry=2026-10-13",
+                    "http://insight.test/api/snapshots/atm-iv-history?symbol=NIFTY&before=2026-10-06"]   # T-2982
     assert body["available"] and body["information_only"] and body["option_side"] == "CE" and len(body["rows"]) == 3
     atm = next(r for r in body["rows"] if r["position"] == "ATM")
     assert atm["break_even_premium"] is not None and atm["round_trip_cost_points_at_stop"] is not None
