@@ -49,7 +49,9 @@ describe('T-2357 card grids follow the card, not the screen', () => {
   it('retires the unused legacy global card grids after caller search', () => {
     const css = noComments(read('app/globals.css'));
     for (const selector of ['.fno-analytics-grid', '.opportunity-board', '.opportunity-levels',
-      '.opportunity-card .opportunity-levels']) {
+      '.opportunity-card .opportunity-levels',
+      // T-2974 (T-2971 control-size audit): the v1 scan button, universe switcher and chips had no user left
+      '.signal-scan-button', '.universe-switcher', '.dash-chip']) {
       expect(css, selector).not.toContain(selector);
     }
   });
