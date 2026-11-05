@@ -1,0 +1,97 @@
+{
+  "id": "Research batch 6 Nov 2026: T-2757 cost_share filter at 1.5 R targets, T-2914 the same-side cap, T-2350 a first target at 1 R, T-1726 stock ideas entering 09:30-09:45, T-2961 a fix for the NIFTY BANK index cards",
+  "written": "2026-11-05 ~22:35 IST, BEFORE any code of this study exists, before any engine re-run of these rule sets and before any development, out-of-sample or holdout read of them",
+  "label": "RESEARCH ONLY. MODELLED option premium. Nothing changes a live rule, card or setting; no Kite call; the backtest cache is a read-only copy. Stock results use today's F&O list (CURRENT_LIST_SURVIVORSHIP, labelled): no point-in-time stock F&O list exists before 14 Oct 2026",
+  "module": "backtest.tools.research_batch_study. Part A (T-2757, T-2914, T-2350, T-1726) reads the trades of two re-runs of backtest.core.engine.run (the one replay engine of the nightly backtest, today's code); Part B (T-2961) reuses backtest.tools.strategy_matrix_study (data, signals, walk_rows, Pricer, costs, metrics, summarize) and backtest.tools.variant_search_study (with-the-day, chop filter, staged re-sampling, stress, tiers, ranked table). Judge: backtest.tools.owner_pattern_study verdict / holdout_verdict / paired. No second engine",
+  "data": {
+    "source": "the read-only nightly volume copy local-data/volume-backup/2026-11-04/replay-data/data (the T-2954 / T-2882 data), copied unchanged to a Linux folder (catalogue, vix, universe, reconcile, minute_history, live_sessions, forward_trials, reports, backtest/5minute, backtest/day, backtest/minute) and read with MIA_BACKTEST_DATA_DIR; the copy is never written",
+    "staged_signals_part_b": "as T-2954: the MODELLED 5minute STAGED_BREAKOUT / STAGED_BREAKDOWN BANKNIFTY entries of backtest/trades.jsonl of that copy (sha256 56ed77b2c3265a5b454b9d9e8c9e14b62526bfee9fbc290e47906a3471f54c49); the development run keeps only development sessions as the file is read",
+    "option_leg": "MODELLED Black-Scholes premium (VIX_PATH IV, dated lot, dated strike grid), 1 lot, 0.9 % slippage per side + the dated statutory charges of config/costs.yaml on every leg; never a real option price"
+  },
+  "windows": {
+    "selection": ["2016-10-18", "2021-12-31"],
+    "out_of_sample": ["2022-01-01", "2024-04-24"],
+    "holdout": "2024-04-29 .. the end of the cache (2026-11-03): core/config/validation.yaml split via backtest.splits.embargoed_split of the NIFTY 50 5-minute sessions (the T-2954 windows); the two embargo sessions between are never scored. Part A: engine rows on a holdout session are skipped as the trades files are read in the development run; Part B: holdout bars are not grouped in the development run. The holdout is scored ONCE for EVERY trial of both parts in ONE run, after the development report is written and its sha256 recorded; backtest.core.holdout_once writes the spent marker and the committed ledger core/backtest/holdout_spent.jsonl, a second holdout run is refused"
+  },
+  "part_a_engine_runs": {
+    "common": "backtest.core.engine.run(layers [MODELLED], intervals [5minute], incremental off), every underlying of the cached NFO catalogue (indices and stocks); backtest.yaml as committed except: engine.families = the four option families; engine.modelled.fo_membership.missing_history = current_list (stocks before 14 Oct 2026 replayed on today's list, labelled CURRENT_LIST_SURVIVORSHIP; indices from their launch dates as committed); ideas.yaml as committed except staged.loss_filters.mode = shadow (every verdict stamped on the trade row as loss_filters_failed, nothing dropped, so the live filter and its alternatives are read from one run; apply_to stays [STOCK])",
+    "E15": "the live rules: staged targets_r [1.5, 2.0, 2.5]; families STAGED_BREAKOUT, STAGED_BREAKDOWN, INTRADAY_BREAKOUT, INTRADAY_BREAKDOWN",
+    "E10": "T-2350: staged targets_r [1.0, 1.5, 2.0] (first target at 1.0 R of the premium risk, the same 0.5 R steps); families STAGED_BREAKOUT, STAGED_BREAKDOWN only; everything else as E15"
+  },
+  "part_a_rows": {
+    "trade": "one engine trade row; objective = the certified managed exit (validation.yaml labelling.certify_exit, as T-2736): net R = managed_exit.net_r_multiple, net rupees = managed_exit.net_rupees (1 lot, after costs)",
+    "live_filters_pass": "loss_filters_failed empty or absent (index rows carry no verdict: apply_to STOCK)",
+    "index": "an underlying in backtest.yaml engine.modelled.fo_membership.index_since; every other underlying is a STOCK",
+    "cost_share_pct": "the live formula (ideas.ideas.loss_filters.round_trip_cost of entry -> t1 for one lot with the live costs.yaml, / the T1 reward in rupees x 100; backtest.tools.strategy_research_study.cost_share_pct); unknown = fails",
+    "side": "CE = bullish, PE = bearish (option buying only)"
+  },
+  "trials_part_a": {
+    "T-2757 cost_share at 1.5 R targets (E15, STAGED families, STOCK rows whose market_agrees and late_cutoff verdicts passed; per side CE / PE)": {
+      "CS_OFF": "no cost filter (every row of the population)",
+      "CS15": "the live filter: cost_share_pct <= 15",
+      "CS10": "cost_share_pct <= 10",
+      "CS075": "cost_share_pct <= 7.5 (about 15 % at the old T1 of ~0.72 R, rescaled to the 1.5 R reward)",
+      "paired": "CS15 / CS10 / CS075 vs CS_OFF on the same sessions",
+      "separation_question": "does the filter still separate losers from winners: mean net R of the rows FAILING CS15 minus mean net R of the rows PASSING CS15 < 0 in selection, out-of-sample and holdout, with the development session-bootstrap 90 % interval of the difference below 0 (2,000 resamples of sessions, seed 2757). Same for CS10 / CS075 at their own limits. Report only next to the proof rule"
+    },
+    "T-2350 first target at 1.0 R (E10, STAGED families, live filters pass at T1 1.0 R; per side)": {
+      "T1R10_ALL": "every underlying (stocks on today's list)",
+      "T1R10_INDEX": "index underlyings only (the point-in-time set)",
+      "paired": "each vs the same population of E15 (the live 1.5 R rule; a reference, not a trial: T-2736 rule sets A/B already scored 1.5 R)"
+    },
+    "T-2914 the same-side cap (E15, all four option families, indices and stocks, live filters pass; per side)": {
+      "cap_model": "ideas.yaml side_cap.max_open_same_side = 3 across all underlyings per session and direction: rows ordered by entry_at (then symbol, family); a row is TAKEN when fewer than the cap of its direction hold a slot at its entry_at, else HELD; a slot is held from entry_at until first_touch_at when the managed outcome is STOP_FIRST, else until managed_exit.plan_exit_at (a trader who takes every card; the live rule frees a slot earlier when a card lapses, so this model holds slots longer); a held row is never re-offered",
+      "NOCAP": "every row (the side without the limit)",
+      "CAP3": "the TAKEN rows under the live cap 3",
+      "HELD3": "the HELD rows under cap 3, scored as if taken",
+      "CAP5": "the TAKEN rows under a cap of 5",
+      "paired": "CAP3 and CAP5 vs NOCAP on the same sessions",
+      "selection_question": "does the cap keep the better ideas: mean net R of CAP3 minus mean net R of HELD3 > 0 in selection, out-of-sample and holdout, with the development session-bootstrap 90 % interval of the difference above 0 (seed 2914). Report only next to the proof rule; the cap's purpose is risk (one market bet copied across names), so the report also gives the per-session spread of summed R with and without it"
+    },
+    "T-1726 stock ideas entering 09:30-09:45 (E15, all four option families, STOCK rows, live filters pass; per side)": {
+      "EARLY": "entry_at (IST) from 09:30 to before 09:45",
+      "NOT_EARLY": "the rule 'no stock entry before 09:45': rows with entry_at at or after 09:45",
+      "paired": "NOT_EARLY vs every stock row (a reference, not a trial)",
+      "window_question": "is the early window a real loss: EARLY mean net R < 0 and below the mean of the rows entering at or after 09:45 in selection, out-of-sample and holdout (difference interval as above, seed 1726). Report only",
+      "equity_layer": "the EQUITY layer has no rows before 15 Oct 2026 (point-in-time liquidity universe): counted and reported, never a trial"
+    }
+  },
+  "trials_part_b": {
+    "T-2961 NIFTY BANK index cards (strategy_matrix walk, BANK only; references, not trials: NIFTY BANK|ORB(60)|15m and NIFTY BANK|STAGED|5m, the T-2954 bases, re-run for the pairing)": {
+      "modifiers": {
+        "WITHSELF": "the T-2954 WITHNIFTY rule (since the session open >= +0.2 % the trade's way and the last 60 minutes not more than 0.1 % against it, at the signal bar's close) measured on NIFTY BANK itself",
+        "BOTHDAY": "WITHNIFTY (on NIFTY 50) AND WITHSELF",
+        "CHOP_ER": "T-2954: session efficiency ratio >= 0.30 at the signal bar",
+        "WIDE": "the structural stop clipped to 1.5 x the t2642 risk_clip_pct of its timeframe (5m / 15m: 0.375-1.125 % of entry instead of 0.25-0.75 %), for BANK's larger range; target stays 2 R of that risk",
+        "ORB(90) / ORB(120)": "the later entry: the opening range of the first 90 / 120 minutes (t2642 ORB rule with that width)"
+      },
+      "trials": [
+        "NIFTY BANK|ORB(60)|15m|WITHSELF",
+        "NIFTY BANK|ORB(60)|15m|BOTHDAY",
+        "NIFTY BANK|ORB(60)|15m|WITHSELF|CHOP_ER",
+        "NIFTY BANK|ORB(60)|15m|WIDE",
+        "NIFTY BANK|ORB(60)|15m|WITHSELF|WIDE",
+        "NIFTY BANK|ORB(90)|15m",
+        "NIFTY BANK|ORB(120)|15m",
+        "NIFTY BANK|ORB(120)|15m|WITHSELF",
+        "NIFTY BANK|STAGED|5m|WITHSELF",
+        "NIFTY BANK|STAGED|5m|BOTHDAY",
+        "NIFTY BANK|STAGED|5m|WIDE",
+        "NIFTY BANK|STAGED|5m|WITHSELF|CHOP_ER"
+      ],
+      "paired": "an ORB trial vs NIFTY BANK|ORB(60)|15m, a STAGED trial vs NIFTY BANK|STAGED|5m",
+      "fixed_rules": "as T-2954 (t2642 fixed_rules): completed bars, next 5-minute open, stop first, open through the stop fills at the open, target 2 R, one position per session, signal bar closing 09:20-14:30, flat 15:15, ATM, expiry >= 2 days",
+      "weekly_expiry_split": "REPORT ONLY: holdout trades split at the last BANKNIFTY weekly expiry 13 Nov 2024 (NSE/FAOP/64506, 10 Oct 2024, https://archives.nseindia.com/content/circulars/FAOP64506.pdf, as cited in core/config/backtest.yaml weekly_expiries, retrieved 2026-10-30): sessions <= 2024-11-13 vs later; the modelled expiry already follows the dated calendar"
+    }
+  },
+  "trials_total": "Part A: T-2757 8 (4 rules x 2 sides), T-2350 4, T-2914 8, T-1726 4 = 24; Part B: 12; total 36, every one registered in core/backtest/research_trials.jsonl (tickets T-2757 / T-2350 / T-2914 / T-1726 / T-2961, family RESEARCH_BATCH_6NOV, layer MODELLED, scope RESEARCH) before the development run",
+  "metrics": "per trial and window (selection, out-of-sample, whole development, holdout): trades, sessions, win %, mean net R, mean net rupees (1 lot), profit factor, max drawdown, cost per trade; session-bootstrap 90 % CI of mean net R over the whole development window (backtest.baseline.expectancy_interval); one-sided session-bootstrap p of mean net R <= 0 (backtest.baseline.expectancy_p_value); REPORT ONLY: by side, by index vs stock, by year, by NIFTY regime; Part B also gap days and the weekly-expiry split",
+  "success_bar": {
+    "development": "owner_pattern_study.verdict (the T-2737 / T-2954 bar): SUPPORTED only if selection mean net R > 0 AND out-of-sample mean net R > 0 AND out-of-sample mean net rupees > 0 AND out-of-sample n >= 30 AND the whole-development 90 % CI of mean net R above 0 AND >= 50 % of selection years positive; a trial with a pairing above also needs a positive paired per-session difference in selection and out-of-sample. PROMISING when every point estimate passes but the interval spans 0 or out-of-sample n < 30; else NOT PROVEN",
+    "holdout": "the owner 5 Nov proof rule (owner_pattern_study.holdout_verdict): holdout mean net R > 0 AND mean net rupees > 0 over >= 30 trades = pass; < 30 trades INSUFFICIENT",
+    "proven": "PROVEN = development SUPPORTED AND holdout pass (backtest support + the proof rule). A holdout pass without development support is HOLDOUT ONLY and is not evidence",
+    "multiple_testing": "Benjamini-Hochberg over the development one-sided p of all 36 trials at q = validation.yaml backtest_gate.fdr_q (0.10). DSR (every row of core/backtest/research_trials.jsonl counted) and PBO (CSCV, 10 groups, selection months of the trials): REPORT ONLY",
+    "ranking": "variant_search_study tiers (PROVEN + BH, PROVEN, SUPPORTED but holdout failed, PROMISING, NOT PROVEN), then development mean net R per trade; the holdout never ranks inside a tier",
+    "never": "no value above is changed after a run; a change is a new pre-registration and new trials. Nothing here changes a live value: a PROVEN result becomes a ticket for the owner"
+  }
+}
