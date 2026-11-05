@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `082d0dcb` | 5 Nov 17:52 IST | deploy/gate of 082d0dcb, check passed |
-| broker | `082d0dcb` | 5 Nov 17:52 IST | deploy/gate of 082d0dcb, check passed |
+| ai | `5932a9ea` | 6 Nov 03:30 IST | deploy/gate of 5932a9ea, check passed |
+| broker | `5932a9ea` | 6 Nov 03:30 IST | deploy/gate of 5932a9ea, check passed |
 | collector | `27c31858` | 5 Nov 01:18 IST | deploy collector 27c31858, check passed |
-| ideas | `082d0dcb` | 5 Nov 17:52 IST | deploy/gate of 082d0dcb, check passed |
-| jobs | `082d0dcb` | 5 Nov 17:52 IST | deploy/gate of 082d0dcb, check passed |
-| market-data | `082d0dcb` | 5 Nov 17:52 IST | deploy/gate of 082d0dcb, check passed |
-| trades | `082d0dcb` | 5 Nov 17:52 IST | deploy/gate of 082d0dcb, check passed |
-| web | `082d0dcb` | 5 Nov 17:52 IST | deploy/gate of 082d0dcb, check passed |
+| ideas | `5932a9ea` | 6 Nov 03:30 IST | deploy/gate of 5932a9ea, check passed |
+| jobs | `5932a9ea` | 6 Nov 03:30 IST | deploy/gate of 5932a9ea, check passed |
+| market-data | `5932a9ea` | 6 Nov 03:30 IST | deploy/gate of 5932a9ea, check passed |
+| trades | `5932a9ea` | 6 Nov 03:30 IST | deploy/gate of 5932a9ea, check passed |
+| web | `5932a9ea` | 6 Nov 03:30 IST | deploy/gate of 5932a9ea, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 5 Nov 17:52 IST · `082d0dcb` · deployed, check passed · T-2679, T-2786, T-2854, T-2855, T-2860, T-2861, T-2865, T-2866, T-2869, T-2870, T-2871, T-2886, T-2892, T-2907, T-2909, T-2910, T-2911, T-2912, T-2920, T-2923, T-2927, T-2928, T-2929, T-2944, T-2945, T-2946, T-2948, T-2952, T-2953, T-2954, T-2955
+- 6 Nov 03:30 IST · `5932a9ea` · deployed, check passed · T-2307, T-2350, T-2527, T-2634, T-2643, T-2644, T-2647, T-2648, T-2675, T-2678, T-2680, T-2683, T-2691, T-2695, T-2696, T-2738, T-2740, T-2752, T-2758, T-2760, T-2761, T-2769, T-2774, T-2778, T-2781, T-2782, T-2786, T-2793, T-2796, T-2801, T-2807, T-2808, T-2810, T-2811, T-2816, T-2818, T-2819, T-2823, T-2826, T-2827, T-2839, T-2840, T-2842, T-2843, T-2849, T-2850, T-2851, T-2852, T-2853, T-2856, T-2857, T-2858, T-2859, T-2862, T-2863, T-2864, T-2867, T-2868, T-2872, T-2874, T-2875, T-2880, T-2881, T-2882, T-2884, T-2887, T-2889, T-2890, T-2891, T-2893, T-2898, T-2903, T-2905, T-2906, T-2914, T-2915, T-2916, T-2917, T-2918, T-2924, T-2925, T-2926, T-2930, T-2932, T-2937, T-2939, T-2940, T-2941, T-2942, T-2951, T-2956, T-2957, T-2958, T-2959, T-2960, T-2961, T-2963, T-2964, T-2965, T-2966, T-2967, T-2968, T-2970, T-2974, T-2975, T-2976, T-2977, T-2978, T-2982, T-2983, T-2984, T-2985, T-2990, T-2995, T-2996, T-2997, T-2998, T-3003, T-3007, T-3008
+- 5 Nov 17:52 IST · `082d0dcb` · deployed, check passed · T-2679, T-2854, T-2855, T-2860, T-2861, T-2865, T-2866, T-2869, T-2870, T-2871, T-2886, T-2892, T-2907, T-2909, T-2910, T-2911, T-2912, T-2920, T-2923, T-2927, T-2928, T-2929, T-2944, T-2945, T-2946, T-2948, T-2952, T-2953, T-2954, T-2955
 - 5 Nov 15:49 IST · `8ead4567` · deployed, check passed · T-2767, T-2792, T-2813, T-2822, T-2844, T-2846, T-2847, T-2877, T-2878, T-2883, T-2897, T-2901, T-2913, T-2919, T-2921, T-2922
 - 5 Nov 08:05 IST · `c0e9804d` · deployed (market-data), check passed · T-2136, T-2814
 - 5 Nov 07:55 IST · `398c5ad6` · deployed (web), check passed · web at 398c5ad6; no ticket names this commit
-- 5 Nov 07:54 IST · `398c5ad6` · deployed (trades), check passed · T-1151
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (59):
+**Open P0/P1 tickets** (58):
 
 - T-2897 P0 (in review): After an add a held leg shows three different risk figures (NIFTY26NOV24500CE 5 Nov 11:03: risk_at_stop Rs 11…
 - T-1581 P1 (blocked): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
@@ -53,7 +53,7 @@
 - T-2757 P1 (blocked): Staged T1 at 1.5 R doubles ideas passing the live cost_share loss filter (CE dev trades 22.7k -> 43.0k): revi…
 - T-2759 P1 (todo): EMA 9/20 vs 9/21 study done (64 variants, both indices, 5m/15m): no variant supported; 5m loses 0.16-0.77 R/t…
 - T-2762 P1 (in review): Confirmation groups (mandate 4.1-4.2): 7 groups, one vote each, stored at signal time, trend-contradiction wa…
-- … and 34 more (Development page)
+- … and 33 more (Development page)
 
 **Waits on the owner** (5; the Development page's Needs you rule):
 
@@ -63,7 +63,7 @@
 - T-2873 (blocked): Backtest family board: add the owner go-live switch (off by default) beside each family's readiness
 - T-2917 (in review): Ideas memory grows ~0.17 GB/h all session (1.03 GB 09:39 -> 1.5 GB 12:37); gc.freeze hit its 24 cap by 12:00…
 
-**In-session checks pending** (48; open tickets whose notes say Monday or in session):
+**In-session checks pending** (49; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -90,7 +90,7 @@
 - T-2740 (in review): [perf] api ideas /api/ideas/paper-ledger over budget
 - T-2760 (in review): Still slow: inbox 'annotate' card facts (up to 630 ms) and the ideas list 'links' step (497 ms once); test_t1…
 - T-2830 (todo): Desk Explain read still 0.5-1.1 s in session perf probes (4 Nov) after the async explain change; acceptance:…
-- … and 23 more (Development page)
+- … and 24 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
