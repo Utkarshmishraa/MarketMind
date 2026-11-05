@@ -71,6 +71,8 @@ async def _analyze(body: dict[str, Any], budget: int = GENERATE_BUDGET_S) -> dic
                               else f"AI service {job.get('status')}: {str(job.get('error') or '')[:160]}")
     result = job.get("result") or {}
     if result.get("status") != "ok":
+        if ai_state.runtime_down(result):   # T-2883: Ollama stopped is "AI is off: start it on System" (ai_off)
+            raise AiadUnavailable(ai_state.AI_OFF_TEXT)
         raise AiadUnavailable("; ".join(result.get("warnings") or [])[:200] or f"AI service status {result.get('status')}")
     return result
 
