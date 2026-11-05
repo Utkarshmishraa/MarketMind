@@ -61,7 +61,20 @@ CREATE TABLE IF NOT EXISTS gift_scores (
 CREATE TABLE IF NOT EXISTS gift_reads (
     at TEXT NOT NULL PRIMARY KEY, slot TEXT, status TEXT NOT NULL, detail TEXT
 );
+CREATE TABLE IF NOT EXISTS gift_slot_scores (
+    session TEXT NOT NULL, slot TEXT NOT NULL, status TEXT NOT NULL, reason TEXT, read_at TEXT, gift_ltp REAL,
+    basis REAL, basis_at TEXT, implied_open REAL, implied_gap_pct REAL, previous_close REAL, actual_open REAL,
+    actual_gap_pct REAL, error_points REAL, error_pct REAL, direction_hit INTEGER, scored_at TEXT NOT NULL,
+    PRIMARY KEY (session, slot)
+);
 """
+SCORED, UNSCORED = "SCORED", "UNSCORED"
+HISTORY_SOURCE = "KITE_HISTORY (GIFT NIFTY minute bars)"
+BATCHES_PATH = CONFIG_PATH.parent / "batches.yaml"
+# The fixed reads of the jobs loop (config/batches.yaml loop.gift_nifty) that the daily history score scores, and the
+# day each one is read on: the night read the evening before, the morning and pre-open reads on the session day.
+SLOT_KEYS = {"night": ("previous", "night_read_ist"), "morning": ("session", "morning_read_ist"),
+             "preopen": ("session", "preopen_read_ist")}
 
 
 class GiftMismatch(ValueError):
@@ -71,7 +84,7 @@ class GiftMismatch(ValueError):
 def load_config(path: Path | str | None = None) -> dict:
     from config_cache import load_yaml
     cfg = load_yaml(path or CONFIG_PATH) or {}
-    for block in ("instrument", "basis", "estimate", "live"):
+    for block in ("instrument", "basis", "estimate", "live", "history"):
         if not isinstance(cfg.get(block), dict):
             raise ValueError(f"config/gift_nifty.yaml: missing block {block}")
     return cfg
@@ -371,6 +384,24 @@ class GiftStore:
             self._schema(conn)
             return [dict(r) for r in conn.execute("SELECT * FROM gift_scores ORDER BY session")]
 
+    def add_slot_score(self, row: dict) -> None:
+        """One session's score at one read slot from the history bars (T-2908); a re-run replaces it."""
+        cols = ("session", "slot", "status", "reason", "read_at", "gift_ltp", "basis", "basis_at", "implied_open",
+                "implied_gap_pct", "previous_close", "actual_open", "actual_gap_pct", "error_points", "error_pct",
+                "direction_hit", "scored_at")
+        with self._conn() as conn:
+            self._schema(conn)
+            conn.execute(f"INSERT OR REPLACE INTO gift_slot_scores ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
+                         tuple(row.get(c) for c in cols))
+
+    def slot_scores(self, slot: str | None = None) -> list[dict]:
+        q, args = "SELECT * FROM gift_slot_scores", []
+        if slot is not None:
+            q, args = q + " WHERE slot = ?", [slot]
+        with self._conn() as conn:
+            self._schema(conn)
+            return [dict(r) for r in conn.execute(q + " ORDER BY session, slot", args)]
+
     def add_read(self, at: datetime, slot: str | None, status: str, detail: str) -> None:
         """Every read's outcome (RECORDED, SKIPPED 'Kite not logged in', REFUSED, ...), so a missing estimate says why."""
         with self._conn() as conn:
@@ -495,6 +526,158 @@ def take_score(store: GiftStore, session: date, now: datetime, actual_open: floa
     return row
 
 
+# ── history scoring (T-2908, owner 5 Nov 2026: every session scored, gap-downs included, from GIFT history) ─────────
+def bar_time(stamp) -> datetime | None:
+    """A Kite candle time ('2026-11-04T15:29:00+0530', a datetime, or a zone-less IST text); None when unreadable."""
+    if isinstance(stamp, datetime):
+        return stamp if stamp.tzinfo else stamp.replace(tzinfo=IST)
+    text = str(stamp or "").strip()
+    if len(text) > 5 and text[-5] in "+-" and text[-4:].isdigit():
+        text = f"{text[:-2]}:{text[-2:]}"           # +0530 -> +05:30 (Kite's offset has no colon)
+    return _stamp_time(text) if text else None
+
+
+def price_at(bars: list, moment: datetime, max_back_minutes: float, interval_minutes: int = 1) -> tuple[datetime, float] | None:
+    """(time, price) of GIFT at ``moment`` from candles: the close of the last bar that had ENDED by ``moment`` (start
+    + interval <= moment), never a bar that ends later (no look-ahead); None when that bar is older than
+    ``max_back_minutes`` (GIFT not trading then: a session break or a missing bar)."""
+    best = None
+    span = timedelta(minutes=interval_minutes)
+    for bar in bars or []:
+        start = bar_time(bar[0])
+        close = _num(bar[4]) if len(bar) > 4 else None
+        if start is None or not close or close <= 0 or start + span > moment:
+            continue
+        if best is None or start > best[0]:
+            best = (start, close)
+    if best is None or (moment - (best[0] + span)).total_seconds() > max_back_minutes * 60:
+        return None
+    return best[0] + span, best[1]
+
+
+def read_slots(path: Path | str | None = None) -> dict[str, tuple[str, str]]:
+    """{slot: (day, time spec)} of the fixed reads scored daily: the jobs loop's own times (config/batches.yaml
+    loop.gift_nifty, the one place they live), read here so the score and the reads never disagree."""
+    from config_cache import load_yaml
+    loop = ((load_yaml(path or BATCHES_PATH) or {}).get("loop") or {}).get("gift_nifty") or {}
+    out = {slot: (day, str(loop[key])) for slot, (day, key) in SLOT_KEYS.items() if loop.get(key)}
+    if not out:
+        raise ValueError("config/batches.yaml: loop.gift_nifty names no read times")
+    return out
+
+
+def history_basis(bars: list, session: date, nifty_close: float, cfg: dict, schedule=None,
+                  basis_spec: str = "INDEX.close") -> dict | None:
+    """The basis of ``session`` from GIFT bars: GIFT at the session's index close (INDEX.close, the same time the live
+    basis read targets; the study compares other ``basis_spec`` times) minus NIFTY's close; None when no bar ended
+    within basis.max_minutes_from_close of it."""
+    close = _at(session, basis_spec, schedule)
+    if close is None or not nifty_close:
+        return None
+    got = price_at(bars, close, float(cfg["basis"]["max_minutes_from_close"]))
+    if got is None:
+        return None
+    return {"session": session.isoformat(), "gift_at": got[0].isoformat(timespec="seconds"), "gift_ltp": got[1],
+            "nifty_close": nifty_close, "basis": round(got[1] - nifty_close, 2)}
+
+
+def score_history(bars: list, previous: date, session: date, nifty_close: float | None, nifty_open: float | None,
+                  cfg: dict, slots: dict[str, tuple[str, str]], schedule=None, now: datetime | None = None,
+                  basis_spec: str = "INDEX.close") -> dict:
+    """Every read slot of ``session`` scored from GIFT bars (the same implied_open / score as the live scorer): basis at
+    ``previous``'s index close, GIFT at each slot's time (before ``session``'s open), vs NIFTY's actual open. Up, down
+    and flat gaps are scored alike; a slot that cannot be scored is UNSCORED with its reason (never dropped)."""
+    sched = schedule or shared.session.load()
+    stamp = (now or datetime.now(IST)).astimezone(IST).isoformat(timespec="seconds")
+    base = {"session": session.isoformat(), "scored_at": stamp}
+    basis = history_basis(bars, previous, nifty_close, cfg, sched, basis_spec) if nifty_close else None
+    cutoff = estimate_cutoff(session, sched)
+    max_back = float(cfg["history"]["max_bar_age_minutes"])
+    rows = []
+    for slot, (which, spec) in slots.items():
+        row = {**base, "slot": slot, "status": UNSCORED}
+        moment = _at(previous if which == "previous" else session, spec, sched)
+        if not nifty_close or not nifty_open:
+            row["reason"] = f"no NIFTY {'close of ' + previous.isoformat() if not nifty_close else 'open'} held"
+        elif basis is None:
+            row["reason"] = f"no GIFT NIFTY bar at the {previous.isoformat()} NSE close (basis unknown)"
+        elif moment is None or cutoff is None or moment > cutoff:
+            row["reason"] = f"read time {spec} is not before the {session.isoformat()} open"
+        elif (got := price_at(bars, moment, max_back)) is None:
+            row["reason"] = f"no GIFT NIFTY bar near {moment:%Y-%m-%d %H:%M} IST"
+        else:
+            est = implied_open(got[1], basis["basis"], nifty_close)
+            row.update(status=SCORED, read_at=got[0].isoformat(timespec="seconds"), gift_ltp=got[1],
+                       basis=basis["basis"], basis_at=basis["gift_at"], implied_open=est["implied_open"],
+                       implied_gap_pct=est["implied_gap_pct"], previous_close=nifty_close, actual_open=nifty_open,
+                       **score(est["implied_open"], nifty_close, nifty_open))
+        rows.append(row)
+    return {"basis": basis, "rows": rows}
+
+
+def _day_bars(candles: list) -> dict[date, tuple[float | None, float | None]]:
+    out = {}
+    for c in candles or []:
+        moment = bar_time(c[0]) if c else None
+        if moment is not None and len(c) > 4:
+            out[moment.astimezone(IST).date()] = (_num(c[1]), _num(c[4]))
+    return out
+
+
+async def score_session(kite, store: GiftStore, cfg: dict, nifty_token: int, session: date, now: datetime,
+                        schedule=None, *, logged_in: bool = True) -> dict:
+    """T-2908: the daily score of ``session`` from Kite history (the jobs after-close chain): ONE read-only minute
+    request for GIFT NIFTY from the previous session's index close to this session's close, ONE day request for NIFTY
+    (previous close, this open); every read slot scored (store.add_slot_score, UNSCORED with the reason when it cannot
+    be); the basis of both sessions recorded from the bars when the live read missed it. Never an order."""
+    from market_data.kite import KiteError
+    sched = schedule or shared.session.load()
+    now = now.astimezone(IST)
+    if sched.is_trading_day(session) is not True:
+        return {"status": "NOT_A_SESSION", "detail": f"{session.isoformat()} is not a verified NSE session"}
+    opens = shared.session.session_open_at(session, "CM_CAS", sched)
+    if opens is None or now < opens:
+        return {"status": "NOT_OPENED", "detail": f"the {session.isoformat()} open has not happened yet"}
+    if not logged_in:
+        return {"status": "SKIPPED", "detail": NOT_LOGGED_IN}
+    previous = shared.session.previous_session(session, schedule=sched)
+    margin = timedelta(minutes=float(cfg["history"]["margin_minutes"]))
+    start = _at(previous, "INDEX.close", sched) - margin
+    end = min(now, _at(session, "INDEX.close", sched) + margin)
+    try:
+        contract = resolve_contract(await kite.instruments(cfg["instrument"]["exchange"]), now.date(), cfg)
+        bars = await kite.historical(contract["instrument_token"], "minute", start, end, oi=False)
+        days = _day_bars(await kite.historical(nifty_token, "day", datetime.combine(previous, datetime.min.time(), IST),
+                                               datetime.combine(session, datetime.max.time().replace(microsecond=0), IST),
+                                               oi=False))
+    except GiftMismatch as exc:
+        return {"status": "REFUSED", "detail": str(exc)}
+    except KiteError as exc:
+        if getattr(exc, "status", None) in _LOGIN_ERRORS:
+            return {"status": "SKIPPED", "detail": NOT_LOGGED_IN}
+        raise
+    nifty_close = (days.get(previous) or (None, None))[1]
+    nifty_open = (days.get(session) or (None, None))[0]
+    out = score_history(bars, previous, session, nifty_close, nifty_open, cfg, read_slots(), sched, now)
+    for row in out["rows"]:
+        store.add_slot_score(row)
+    stamp = now.isoformat(timespec="seconds")
+    for day, basis in ((previous, out["basis"]),
+                       (session, history_basis(bars, session, (days.get(session) or (None, None))[1], cfg, sched)
+                        if now >= (_at(session, "INDEX.official_close", sched) or now) else None)):
+        if basis is not None and store.basis(day) is None:
+            store.set_basis({**basis, "tradingsymbol": contract["tradingsymbol"], "recorded_at": stamp})
+    scored = [r for r in out["rows"] if r["status"] == SCORED]
+    return {"status": "SCORED" if scored else UNSCORED, "session": session.isoformat(), "bars": len(bars),
+            "detail": f"{len(scored)} of {len(out['rows'])} reads scored", "rows": out["rows"]}
+
+
+def gap_side(gap_pct: float, cfg: dict) -> str:
+    """UP / DOWN / FLAT of a gap (estimate.flat_gap_pct, the same split the study and the calibration use)."""
+    flat = float(cfg["estimate"]["flat_gap_pct"])
+    return "UP" if gap_pct >= flat else "DOWN" if gap_pct <= -flat else "FLAT"
+
+
 def plausible_close(gift_close: float | None, nifty_close: float | None, cfg: dict) -> bool:
     """Kite's GIFT previous close can be GIFT's close only when it lies within estimate.approximate_basis
     .max_close_vs_nifty_pct of NIFTY's official close (live 5 Nov 07:56: 23240 vs 23960.60 after Kite's reset)."""
@@ -568,7 +751,17 @@ def current_estimate(store: GiftStore, cfg: dict, now: datetime, schedule=None, 
     previous = shared.session.previous_session(target, schedule=schedule)
     fallback = approximate_basis(previous, live, nifty_last, cfg) if previous is not None else None
     est = estimate_at(store, target, now + timedelta(seconds=1), schedule, max_age, fallback)
+    slot = None
+    if est.get("gift_at") and previous is not None:
+        slot = slot_of(datetime.fromisoformat(est["gift_at"]), previous, target, read_slots(), schedule)
+    if slot is not None:   # T-2908: the daily history score of this read slot, when it holds more sessions
+        history = summarise([r for r in store.slot_scores(slot) if r["status"] == SCORED], cfg)
+        if history["sessions"] > summ["sessions"]:
+            summ = {**history, "source": f"{HISTORY_SOURCE}, {slot} read"}
+            base = {**base, "label": summ["label"], "summary": summ}
     out = {**base, **est, "target_session": target.isoformat()}
+    if slot is not None:
+        out["read_slot"] = slot
     latest = store.latest()
     if latest:   # the strip's GIFT price: the newest recorded quote, with its own time (shown even with no estimate)
         out["last_quote"] = {"at": latest["at"], "ltp": latest["ltp"], "tradingsymbol": latest["tradingsymbol"],
@@ -583,8 +776,45 @@ def current_estimate(store: GiftStore, cfg: dict, now: datetime, schedule=None, 
         out["label"] = f"{summ['label']} · {APPROXIMATE}"
     if half is not None:
         out["range_pct"] = [round(est["implied_gap_pct"] - half, 3), round(est["implied_gap_pct"] + half, 3)]
+    calibrated = side_calibrated(est["implied_gap_pct"], slot, cfg)
+    if calibrated is not None and est["basis_source"] != APPROXIMATE_BASIS:
+        out.update(implied_gap_pct_raw=est["implied_gap_pct"], **calibrated,
+                   implied_open=round(est["previous_close"] * (1 + calibrated["implied_gap_pct"] / 100), 2))
     out["line"], out["short_line"] = line_text(out), short_text(out)
     return out
+
+
+def slot_of(read_at: datetime, previous: date, target: date, slots: dict[str, tuple[str, str]],
+            schedule=None) -> str | None:
+    """The fixed read slot a quote belongs to: the latest slot whose time is at or before the quote (the morning
+    retries fall under the morning read, a start-up read after midnight under the night read)."""
+    best = None
+    for slot, (which, spec) in slots.items():
+        moment = _at(previous if which == "previous" else target, spec, schedule)
+        if moment is not None and moment <= read_at.astimezone(IST) and (best is None or moment > best[0]):
+            best = (moment, slot)
+    if best is None:
+        return "night" if "night" in slots else None
+    return best[1]
+
+
+def side_calibrated(gap_pct: float, slot: str | None, cfg: dict) -> dict | None:
+    """T-2908: the per-side bias and band measured by the GIFT gap study (estimate.side_calibration; null =
+    UNCALIBRATED, nothing changes). The estimate shown = the implied gap - the side's median error at that read slot;
+    the band = [shown - error p90, shown - error p10] (the study's 80 % band of the error after the bias)."""
+    cal = (cfg.get("estimate") or {}).get("side_calibration")
+    if not isinstance(cal, dict) or slot is None:
+        return None
+    side = gap_side(gap_pct, cfg)
+    cell = ((cal.get("slots") or {}).get(slot) or {}).get(side)
+    if not isinstance(cell, dict):
+        return None
+    bias, p10, p90 = (_num(cell.get(k)) for k in ("bias_pct", "error_p10_pct", "error_p90_pct"))
+    if bias is None or p10 is None or p90 is None:
+        return None
+    shown = round(gap_pct - bias, 3)
+    return {"implied_gap_pct": shown, "range_pct": [round(shown - p90, 3), round(shown - p10, 3)],
+            "side": side, "calibration": {"slot": slot, "side": side, "bias_pct": bias, "study": cal.get("study")}}
 
 
 # ── the strip's live value (owner 5 Nov 2026: GIFT NIFTY updates live like the other indices, all hours it trades) ──
@@ -708,6 +938,7 @@ def status_view(store: GiftStore, cfg: dict, now: datetime, last: Recording | No
     return out
 
 
-__all__ = ["APPROXIMATE_BASIS", "RECORDED_BASIS", "approximate_basis", "plausible_close", "GiftLive", "GiftMismatch", "GiftStore", "NOT_LOGGED_IN", "close_reference", "live_view", "Recording", "STARTUP", "current_estimate", "estimate_at",
+__all__ = ["HISTORY_SOURCE", "SCORED", "UNSCORED", "bar_time", "gap_side", "history_basis", "price_at", "read_slots",
+           "score_history", "score_session", "side_calibrated", "slot_of", "APPROXIMATE_BASIS", "RECORDED_BASIS", "approximate_basis", "plausible_close", "GiftLive", "GiftMismatch", "GiftStore", "NOT_LOGGED_IN", "close_reference", "live_view", "Recording", "STARTUP", "current_estimate", "estimate_at",
            "estimate_cutoff", "implied_open", "line_text", "load_config", "preopen_start", "record", "resolve_contract", "score", "status_view",
            "store_path", "summarise", "take_basis", "take_score", "target_session", "validate_quote"]

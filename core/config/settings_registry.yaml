@@ -4256,6 +4256,21 @@ settings:
     max_retries: 1
     kite_heavy: true
     require_output: true
+  - name: gift_nifty_score
+    module: jobs.gift_nifty
+    depends_on:
+    - market-data
+    args:
+    - --score
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    not_before: day_bars_final
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300
+    max_retries: 1
+    kite_heavy: true
   - name: replay_universe
     module: backtest.tools.fetch_universe
     depends_on:
@@ -7465,8 +7480,10 @@ settings:
       range_factor: 2.0
       base_range_pct: 0.5
       max_close_vs_nifty_pct: 1.5
+    flat_gap_pct: 0.10
+    side_calibration: null
   label: GIFT NIFTY estimate proof and range
-  meaning: 'T-2764 (owner 4 Nov 2026). The implied open is labelled RESEARCH until proven_after_sessions sessions are scored (the latest read before the open vs the actual open, error and direction hit); its range (gap +/- mean absolute error) is shown from range_after_sessions scored sessions; a GIFT read older than quote_max_age_minutes is not used (owner 5 Nov: a few fixed reads a day, so the night read still counts early in the morning). Owner 5 Nov: with no basis recorded at the previous NSE close, the live estimate uses GIFT''s previous close as Kite reports it minus NIFTY''s official close, labelled APPROXIMATE and never scored; its range half-width = approximate_basis.range_factor x max(scored mean absolute error, base_range_pct) (UNCALIBRATED).'
+  meaning: 'T-2764 (owner 4 Nov 2026). The implied open is labelled RESEARCH until proven_after_sessions sessions are scored (the latest read before the open vs the actual open, error and direction hit); its range (gap +/- mean absolute error) is shown from range_after_sessions scored sessions; a GIFT read older than quote_max_age_minutes is not used (owner 5 Nov: a few fixed reads a day, so the night read still counts early in the morning). Owner 5 Nov: with no basis recorded at the previous NSE close, the live estimate uses GIFT''s previous close as Kite reports it minus NIFTY''s official close, labelled APPROXIMATE and never scored; its range half-width = approximate_basis.range_factor x max(scored mean absolute error, base_range_pct) (UNCALIBRATED). T-2908: a gap within flat_gap_pct either way is FLAT (the study''s sides); side_calibration (null = UNCALIBRATED) holds the per-slot, per-side bias and 80 % band the GIFT gap study measured, written only after its pre-registered holdout bar passed.'
   unit: sessions / minutes
   range: '>= 1'
   risk_class: DISPLAY
@@ -7474,6 +7491,25 @@ settings:
   enforcement: ADVISORY
   enforcement_evidence: 'Read by core/market_data/gift_nifty.py summarise / current_estimate; labels and display only, never a gate or an order.'
   decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: data.gift_nifty_history
+  group: data
+  source:
+    kind: yaml
+    file: core/config/gift_nifty.yaml
+    path: history
+  default:
+    max_bar_age_minutes: 15
+    margin_minutes: 20
+  label: GIFT NIFTY daily score from history
+  meaning: 'T-2908 (owner 5 Nov 2026: every session scored, gap-downs included). After the close one read-only Kite history request (GIFT NIFTY minute bars, through market-data) scores each fixed read (night, morning, pre-open) of the session: GIFT at the read time minus the basis at the previous index close vs NIFTY''s actual open. A read whose last bar ended more than max_bar_age_minutes earlier is UNSCORED with the reason; margin_minutes of bars are asked around the closes.'
+  unit: minutes
+  range: '> 0'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'Read by core/market_data/gift_nifty.py score_history and the market-data score route; scores and labels only, never a gate or an order.'
+  decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: data.insight_walls_weak_margin
   group: data

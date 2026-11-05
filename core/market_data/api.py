@@ -269,6 +269,21 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         return {"status": result.status, "detail": result.detail, "row": result.row, "basis": result.basis,
                 "scored": result.scored}
 
+    nifty_token = int((data.symbols.get("NIFTY") or {}).get("zerodha_token") or 0)
+
+    @app.post("/api/market/gift-nifty/score")
+    async def gift_nifty_score(session: str = Query(pattern=r"^\d{4}-\d{2}-\d{2}$")):
+        """T-2908: the daily score of one session from Kite history (the jobs after-close chain): one read-only GIFT
+        NIFTY minute request and one NIFTY day request; every fixed read scored (gap-downs included), the reason kept
+        for a read that cannot be. Kite not logged in today = SKIPPED with no Kite call. Never an order."""
+        from datetime import date as _date
+        if not nifty_token:
+            raise KiteError("config/instruments.yaml holds no NIFTY token", "INVALID")
+        result = await gift_nifty.score_session(data.kite, gift_store, gift_nifty.load_config(), nifty_token,
+                                                _date.fromisoformat(session), datetime.now(IST),
+                                                logged_in=kite_logged_in_today())
+        return result
+
     @app.get("/api/market/instrument-master")
     async def instrument_master_status():
         """DF-1: versions held and days loaded per exchange (point-in-time contract identity)."""

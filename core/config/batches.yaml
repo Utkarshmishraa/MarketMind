@@ -282,6 +282,22 @@ jobs:
     kite_heavy: true                          # T-374 (M-007): it does call Kite historical
     require_output: true
 
+  - name: gift_nifty_score
+    # T-2908 (owner 5 Nov 2026: every session scored, gap-downs included): each fixed GIFT NIFTY read (night, morning,
+    # pre-open; loop.gift_nifty) of the session scored from Kite history by market-data (one GIFT minute request, one
+    # NIFTY day request), so a session whose live basis or reads were missed is still scored; the reason is kept for a
+    # read that cannot be. Read-only, never an order. NO_LOGIN (4) = Kite not logged in: retried by the chain.
+    module: jobs.gift_nifty
+    depends_on: [market-data]
+    args: ["--score", "{session}"]
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
+    not_before: day_bars_final               # NIFTY's day candle (the open and close) is final
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 300
+    max_retries: 1
+    kite_heavy: true                          # T-374 (M-007): it calls Kite historical
+
   - name: replay_universe
     # T-201/T-206: daily + 15-minute bars of the replay universe (needs the catalogue above). Makes replay work on
     # every machine from its own Kite data instead of a copy from another machine.
