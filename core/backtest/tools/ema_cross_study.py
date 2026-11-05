@@ -116,7 +116,7 @@ class OptionLeg:
             return None
         step = e.strike_step(self.u, session, before[-1].close, trade.entry, model)[0]
         lot, lot_basis = e.dated_lot(self.u, expiry, model, self.current_lot)
-        contract = e.Contract(f"{self.u}{expiry:%y%b%d}ATM{side}~MODEL", 1, self.u, expiry,
+        contract = e.Contract(f"{e.modelled_name(self.u, expiry, 'ATM', side)}~MODEL", 1, self.u, expiry,
                               atm_strike(trade.entry, step), side, lot)
         t0, t1 = datetime.fromisoformat(trade.entry_at), datetime.fromisoformat(trade.exit_at)
         p0, p1 = self._price(contract, vol, trade.entry, t0), self._price(contract, vol, trade.exit, t1)

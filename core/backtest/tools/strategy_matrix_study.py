@@ -766,7 +766,7 @@ class Pricer:
         else:
             strike = atm_strike(spot, step)
         lot, lot_basis = self.e.dated_lot(self.u, expiry, self.ctx.model, self.current_lot)
-        c = self.e.Contract(f"{self.u}{expiry:%y%b%d}{int(strike)}{side}~MODEL", 1, self.u, expiry, strike, side, lot)
+        c = self.e.Contract(f"{self.e.modelled_name(self.u, expiry, strike, side)}~MODEL", 1, self.u, expiry, strike, side, lot)
         return c, found[1], lot_basis
 
     def premium(self, contract, spot: float, at: datetime) -> float | None:
