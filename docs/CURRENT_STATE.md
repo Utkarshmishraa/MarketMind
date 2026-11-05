@@ -59,7 +59,7 @@
 
 - none
 
-**In-session checks pending** (94; open tickets whose notes say Monday or in session):
+**In-session checks pending** (95; open tickets whose notes say Monday or in session):
 
 - T-1002 (in review): A background loop that fails continuously raises one clear incident, and warnings show the error type
 - T-1005 (in review): One alert per trade: merge idea and own-position alerts for the same instrument
@@ -86,7 +86,7 @@
 - T-1618 (in review): Pass Kite REST market depth through market-data chain._option_quote_body to the quote tape (not the WebSocket…
 - T-1729 (in review): Mark events re-derived by a new rule version (a mid-session rule deploy re-dates the morning's events after t…
 - T-1734 (in review): Review nits batch 1: market_context shared failed answer keeps a frozen cache_age_seconds; SWRCache evicts ol…
-- … and 69 more (Development page)
+- … and 70 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in

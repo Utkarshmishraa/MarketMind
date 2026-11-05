@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 05 Nov 2026 11:02 IST (after `abb373883`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 05 Nov 2026 11:03 IST (after `bcafcd0f4`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 2 | 179 | 17 | 155 | 1388 |
+| Claude | 2 | 179 | 17 | 157 | 1388 |
 | Codex |  | 32 |  | 1 | 362 |
 | User |  |  |  |  | 10 |
-| **All (2156)** | **2** | **211** | **17** | **156** | **1760** |
+| **All (2158)** | **2** | **211** | **17** | **158** | **1760** |
 
 **In Progress:** T-2439 (Claude), T-2307 (Claude)
 
@@ -1488,6 +1488,8 @@ history. MIA's **Development** page reads this file.
 | T-2881 | P2 · NIFTY plan card shows 'Bullish above not set / Bearish below not set' without the served reason ('Plan not clear today: NIFTY opened above the previous-day high 23,961, so the opening-range low 24,306 is above it and the levels cross') | Claude | TODO | Owner 5 Nov 11:05 pasted the card. /api/ideas/premarket-plan session_plan.today.band CROSSED with text. Test: `Vitest of the plan card`. |
 | T-2882 | P1 · Index plan gives no levels on a gap day (5 Nov +1.74% gap: band CROSSED, no bias, no contract): pre-register and backtest a gap-day plan (e.g. levels from the opening range once the gap crosses the previous-day range) before any live change | Claude | TODO | Live 5 Nov: the owner profited from the gap while the plan said nothing. Tonight's study (with the owner-vs-system analysis). Test: `backtest study + holdout, owner proof rule`. |
 | T-2883 | P1 · Local AI (Ollama) not running in session 5 Nov: no answer on :11434 and no process after the morning start; every Desk AI note says 'generation unavailable: no installed local model'; the watchdog morning start must start Ollama and the Desk must say 'AI is off: start it on System' (T-1195) | Claude | TODO | Live 5 Nov 11:25 IST. Test: `watchdog morning-start test + live check`. |
+| T-2884 | P3 · Hotfix lane counts core/tests/test_desk_view.js (a node test of web desk-logic) as the ideas service, so a web-only Desk fix is refused as two services (5 Nov 11:35): move the Desk node tests under core/web or map them to web in hotfix_plan.py | Claude | TODO | 5 Nov in-session web hotfix refused; ships after 15:45. Test: `hotfix_plan test`. |
+| T-2885 | P2 · Desk/Dashboard owner fixes of 5 Nov in session (merged bcafcd0f4, ship at 15:45): NIFTY plan card served reason on a crossed day; trigger cards show the underlying's live value; cards show the alert trigger time | Claude | TODO | Owner 5 Nov 11:05-11:15. Test: `Vitest desk + node test_desk_view + live check in Chrome`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -3779,6 +3781,8 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2881 | 2026-11-05 |  |  |  |
 | T-2882 | 2026-11-05 |  |  |  |
 | T-2883 | 2026-11-05 |  |  |  |
+| T-2884 | 2026-11-05 |  |  |  |
+| T-2885 | 2026-11-05 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
