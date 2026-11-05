@@ -2237,7 +2237,8 @@ class IdeasService:
                          if s in listed]
         began = clk.monotonic()
         deadline = began + self.tuning.fast_budget_s
-        counts = {"processed": 0, "skipped": 0, "option_series": 0, "second_look": 0, "second_look_resolved": 0}
+        counts = {"processed": 0, "skipped": 0, "option_series": 0, "second_look": 0, "second_look_resolved": 0,
+                  "no_bars": 0, "no_prior_day": 0}
         chunk = max(2, self.tuning.concurrency * 3)
 
         async def run_lane(lane: list, urgent: bool, lane_deadline: float, save_each_chunk: bool,
@@ -2288,9 +2289,12 @@ class IdeasService:
                     continue
                 prev = self._prev_context(symbol, today)
                 bars = self.cache.bars(token, "1m", session_start)
-                if prev is None or not bars:
-                    continue
+                # T-3008: checked this pass even when there is nothing to decide on (no 1-minute bar yet / no prior
+                # day): it used to stay unseen, so screen_oldest_wait_s grew 60 s a minute and hid real starvation
                 self._staged_seen[symbol] = clk.monotonic()
+                if prev is None or not bars:
+                    counts["no_bars" if not bars else "no_prior_day"] += 1
+                    continue
                 if symbol == "NIFTY 50" and open_ids is None:   # the 09:30 INDEX_PLAN card stays NIFTY-only (T-591 adds ideas, not plans)
                     try:   # P3: a failing plan card is that card's failure, never the whole pass's
                         await self._post_index_plan(prev, bars, today, params, contracts.get(root, []))
@@ -2392,6 +2396,8 @@ class IdeasService:
             armed_lane_seconds=round(armed_seconds, 1), fast_screen=len(lane_screen),
             fast_screen_skipped=counts["skipped"] - armed_skipped,
             screen_oldest_wait_s=round(max(screen_waits), 1) if screen_waits else None,
+            # T-3008: reached this pass but nothing to decide on (no 1-minute bar / no prior day); counted as seen
+            fast_no_bars=counts["no_bars"], fast_no_prior_day=counts["no_prior_day"],
             # T-2686: the scanner shortlist this pass: its size, how many it deep-analysed, the longest wait at its start
             scanner_listed=len(shortlist),
             scanner_checked=sum(1 for s in listed if self._staged_seen.get(s, -1.0) >= began),
