@@ -13,17 +13,17 @@
 | collector | `27c31858` | 5 Nov 01:18 IST | deploy collector 27c31858, check passed |
 | ideas | `e82af034` | 5 Nov 07:09 IST | deploy/gate of e82af034, check passed |
 | jobs | `d13c987d` | 5 Nov 07:05 IST | deploy/gate of d13c987d, check passed |
-| market-data | `d13c987d` | 5 Nov 07:05 IST | deploy/gate of d13c987d, check passed |
+| market-data | `c0e9804d` | 5 Nov 08:05 IST | deploy/gate of c0e9804d, check passed |
 | trades | `398c5ad6` | 5 Nov 07:54 IST | deploy/gate of 398c5ad6, check passed |
 | web | `398c5ad6` | 5 Nov 07:55 IST | deploy/gate of 398c5ad6, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 5 Nov 08:05 IST · `c0e9804d` · deployed (market-data), check passed · market-data at c0e9804d; no ticket names this commit
 - 5 Nov 07:55 IST · `398c5ad6` · deployed (web), check passed · web at 398c5ad6; no ticket names this commit
 - 5 Nov 07:54 IST · `398c5ad6` · deployed (trades), check passed · T-2813
 - 5 Nov 07:11 IST · `e82af034` · deployed (web), check passed · web at e82af034; no ticket names this commit
 - 5 Nov 07:10 IST · `e82af034` · deployed (trades), check passed · trades at e82af034; no ticket names this commit
-- 5 Nov 07:09 IST · `e82af034` · deployed (ideas), check passed · T-2792, T-2812
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (78):

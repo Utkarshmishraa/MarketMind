@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 05 Nov 2026 07:52 IST (after `0fa4bb59c`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 05 Nov 2026 08:06 IST (after `c0e9804da`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 2 | 418 | 17 | 86 | 1148 |
+| Claude | 2 | 418 | 17 | 87 | 1148 |
 | Codex |  | 112 |  | 1 | 282 |
 | User |  | 1 |  |  | 9 |
-| **All (2086)** | **2** | **531** | **17** | **87** | **1439** |
+| **All (2087)** | **2** | **531** | **17** | **88** | **1439** |
 
 **In Progress:** T-2439 (Claude), T-2307 (Claude)
 
@@ -1417,7 +1417,8 @@ history. MIA's **Development** page reads this file.
 | T-2810 | P3 · NIFTY 24500 CE record stored carried=True on 4 Nov though reopened that day after going flat (first seen before its fills); T-2168 repair refuses it; and a partly closed carried leg's today P&L uses the carried lots' single average | Claude | TODO | Found 5 Nov by the T-2809 agent. Test: `core/trades tests`. |
 | T-2811 | P2 · Backtest data: NIFTY_NEXT_50 5-minute 2016-17 is broken (open 3419 / high 10955 / low 2212; 433 days now refused): refetch or start the series in 2018; PIIND 5-minute 3-6 Dec 2018 mixes a second price level (~1/9): token contamination | Claude | TODO | Found 5 Nov by the T-2806 agent. Test: `backtest coverage report`. |
 | T-2812 | P2 · Trades pre-open gap (after Kite's ~07:00 reset, before 09:00): legs carried into the new session look for entry fills only before the old session (journal day still the previous session), so 4 Nov buys show 'entry is your Kite average' until the pre-open | Claude | IN REVIEW; merged (T-2812 05c97bf57, T-2813 ce3eba348 + web words); deploying trades + web before 08:15 | Live 5 Nov 07:15 on e82af034a: M&M/BANKNIFTY/NIFTY 24500 CE KITE_NET_AVERAGE_NO_FILLS, reason 'stored fills do not show this trade's entry'; store 4 Nov AVAILABLE (26 fills). Self-heals at the pre-open; fix: carried_entries sessions include the journal day when Kite shows the leg carried overnight. Test: `trades T-2809 tests at 07:15 IST with Kite reset`. |
-| T-2813 | P2 · At-open estimate per underlying (5 Nov gap study): indices beta 1 (MIDCPNIFTY 1.05) with a measured band (BANKNIFTY ±0.3%, large-gap ±0.45%); stocks a 2-year gap beta shrunk toward 1 with their own band (typically ±0.9-1.3%; M&M beta 1.27, -0.72..+0.91%) and 'NIFTY explains little' when R² < 0.3; monthly refresh job | Claude | IN REVIEW; merged (T-2812 05c97bf57, T-2813 ce3eba348 + web words); deploying trades + web before 08:15 | Study: local-data/reviews/2026-11-05-gift-gap-beta.txt/.json (RESEARCH). Replaces the flat beta-1 assumption. Ship after 15:45. Test: `trades at_open tests + jobs refresh test`. |
+| T-2813 | P2 · At-open estimate per underlying (5 Nov gap study): indices beta 1 (MIDCPNIFTY 1.05) with a measured band (BANKNIFTY ±0.3%, large-gap ±0.45%); stocks a 2-year gap beta shrunk toward 1 with their own band (typically ±0.9-1.3%; M&M beta 1.27, -0.72..+0.91%) and 'NIFTY explains little' when R² < 0.3; monthly refresh job | Claude | IN REVIEW; live 398c5ad6d 07:56: M&M at_open beta 1.13, BANKNIFTY 1.03, all legs FILLS_FIFO_V1 (T-2812 also live) | Study: local-data/reviews/2026-11-05-gift-gap-beta.txt/.json (RESEARCH). Replaces the flat beta-1 assumption. Ship after 15:45. Test: `trades at_open tests + jobs refresh test`. |
+| T-2814 | P2 · GIFT estimate: keep the last plausible approximate basis seen before Kite's reset (5 Nov: 23950 at night was GIFT's close; after the reset Kite says 23240) so the morning estimate stays available when no 15:25 basis was recorded | Claude | TODO | 5 Nov 08:06 live c0e9804da: implausible close now rejected (strip shows no change, estimate NO_BASIS). Test: `market_data gift tests`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -3639,6 +3640,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2811 | 2026-11-05 |  |  |  |
 | T-2812 | 2026-11-05 |  | 2026-11-05 |  |
 | T-2813 | 2026-11-05 |  | 2026-11-05 |  |
+| T-2814 | 2026-11-05 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
