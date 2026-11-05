@@ -65,6 +65,7 @@ IMPLEMENTATION_FILES = (
     "ideas/ideas/series.py", "ideas/ideas/simulate.py", "ideas/ideas/staged.py",
     "ideas/clock.py",   # T-2164: ideas/series.py reads clock.IST (the backtest's session times)
     "shared/contracts/numeric.py", "ideas/reward_risk.py",   # T-1522: the backtest now calls the one parser / R:R helper
+    "shared/contracts/money.py",   # T-2823: the one money formatter the loss filters / messages text through
     "backtest/core/__init__.py", "backtest/core/certify.py", "backtest/core/cli.py",
     "backtest/core/data.py", "backtest/core/engine.py", "backtest/core/gate_rules.py",
     "data_quality/__init__.py", "data_quality/validate.py",   # T-2799: the one candle check the data read runs

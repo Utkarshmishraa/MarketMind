@@ -200,3 +200,24 @@ def test_equity_one_active_flash_idea_blocks_a_second_while_it_is_open(monkeypat
 def test_equity_flash_closed_on_an_earlier_session_frees_the_next(monkeypatch):
     ideas = run_equity(monkeypatch, {S1: [("A", 2)], S2: [("B", 3)]}, {"A": at(S1, 11, 0)})
     assert [(i.family, i.opened_session) for i in ideas] == [("A", S1), ("B", S2)]
+
+
+# ── T-2978: the one-active check is made at the trigger bar's close, after the open ideas are stepped to it ────────
+
+def test_t2978_flash_closed_earlier_the_same_session_frees_a_later_trigger(monkeypatch):
+    # 15-minute bars: A triggers on bar 2 (09:45, entry 10:00) and closes at 10:15; B triggers on bar 8 (11:15).
+    # Before T-2978 the check ran before the session's bars were stepped, so the closed A still blocked B.
+    ideas = run_equity(monkeypatch, {S1: [("A", 2), ("B", 8)]}, {"A": at(S1, 10, 15)})
+    assert [(i.family, i.entry_at) for i in ideas] == [("A", at(S1, 10, 0)), ("B", at(S1, 11, 30))]
+
+
+def test_t2978_flash_still_open_at_the_trigger_blocks_it(monkeypatch):
+    # A closes at 12:00: B's 11:15 trigger is blocked, C's 12:15 trigger opens
+    ideas = run_equity(monkeypatch, {S1: [("A", 2), ("B", 8), ("C", 12)]}, {"A": at(S1, 12, 0)})
+    assert [i.family for i in ideas] == ["A", "C"]
+
+
+def test_t2978_triggers_are_taken_in_bar_order_not_setup_order(monkeypatch):
+    # the setup listed first (B) triggers later; A's earlier trigger opens and B, inside A's life, is blocked
+    ideas = run_equity(monkeypatch, {S1: [("B", 8), ("A", 2)]}, {"A": at(S1, 12, 0)})
+    assert [i.family for i in ideas] == ["A"]
