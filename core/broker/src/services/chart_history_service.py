@@ -28,6 +28,7 @@ import math
 import os
 import threading
 import time
+from collections import OrderedDict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from shared.data_dirs import BROKER_DATA_DIR   # T-2508: the data keeps its folder (core/server/data)
@@ -509,8 +510,41 @@ def _normalise_cached(rows: list, interval: str) -> list[dict]:
 # the whole display cache (NIFTY 5minute: 11 MB, ~80 000 rows since 2022) and wrote it back, ~350 ms of CPU per read
 # that also held the server's other reads (news) behind it. The parsed rows are kept per file and reused while the
 # file's (mtime_ns, size, inode) is unchanged; any writer (this module, candle_sync's day file) changes the stamp.
-_PARSED: dict[str, tuple[tuple[int, int, int], list[dict]]] = {}
+_PARSED: OrderedDict[str, tuple[tuple[int, int, int], list[dict]]] = OrderedDict()
 _PARSED_MAX_FILES = 64
+# T-2984 (broker 141 -> 679 MB in session on 5 Nov, ~60 MB/h): the file cap was applied only when a read parsed a file;
+# the two writers (save_cache, remember_cache) added entries without it, so every first chart of another contract or
+# symbol grew the cache past 64 files, and a file can hold MAX_CACHED_ROWS rows (~0.6 KB each in Python: ~47 MB). It is
+# now bounded in rows too (all paths, least recently used first; a hit moves the file to the newest end, so the hot
+# NIFTY / BANKNIFTY files stay). An evicted file is parsed from disk again on its next read: same rows. UNCALIBRATED
+# technical bound (~150 MB worst case), no trading value.
+_PARSED_MAX_ROWS = 250_000
+_parsed_lock = threading.Lock()
+
+
+def _hold_parsed(key: str, stamp: tuple[int, int, int], rows: list[dict]) -> None:
+    """Keep ``rows`` as the parsed copy of file ``key`` (newest end), then trim to the file and row bounds (the rows
+    are summed over at most _PARSED_MAX_FILES entries, so no counter can drift from the contents)."""
+    with _parsed_lock:
+        _PARSED.pop(key, None)
+        _PARSED[key] = (stamp, rows)
+        held = sum(len(entry[1]) for entry in _PARSED.values())
+        while _PARSED and (len(_PARSED) > _PARSED_MAX_FILES or held > _PARSED_MAX_ROWS):
+            held -= len(_PARSED.popitem(last=False)[1][1])
+
+
+def _drop_parsed(key: str) -> None:
+    with _parsed_lock:
+        _PARSED.pop(key, None)
+
+
+def _parsed_hit(key: str, stamp: tuple[int, int, int]) -> list[dict] | None:
+    with _parsed_lock:
+        hit = _PARSED.get(key)
+        if hit is None or hit[0] != stamp:
+            return None
+        _PARSED.move_to_end(key)
+        return hit[1]
 
 
 def _stamp(p: Path) -> tuple[int, int, int] | None:
@@ -529,13 +563,11 @@ def load_cache(symbol: str, interval: str, base: Path | None = None) -> list[dic
         return []
     try:
         with _lock_for(p):
-            hit = _PARSED.get(str(p))
-            if hit and hit[0] == stamp:
-                return list(hit[1])
+            hit = _parsed_hit(str(p), stamp)
+            if hit is not None:
+                return list(hit)
             rows = _normalise_cached(json.loads(p.read_text(encoding="utf-8")), interval)
-            if len(_PARSED) >= _PARSED_MAX_FILES:
-                _PARSED.pop(next(iter(_PARSED)))
-            _PARSED[str(p)] = (stamp, rows)
+            _hold_parsed(str(p), stamp, rows)
             return list(rows)
     except Exception:
         return []
@@ -573,9 +605,9 @@ def save_cache(symbol: str, interval: str, rows: list[dict], base: Path | None =
         _FILE_WRITTEN[str(p)] = _write_clock()
         stamp = _stamp(p)
         if interval != "day" and stamp is not None:   # intraday rows are stored as-is: the next read needs no parse
-            _PARSED[str(p)] = (stamp, list(rows))
+            _hold_parsed(str(p), stamp, list(rows))
         else:                                          # a day file is reshaped on disk: parse it once on the next read
-            _PARSED.pop(str(p), None)
+            _drop_parsed(str(p))
 
 
 def remember_cache(symbol: str, interval: str, rows: list[dict], base: Path | None = None) -> None:
@@ -589,7 +621,7 @@ def remember_cache(symbol: str, interval: str, rows: list[dict], base: Path | No
     with _lock_for(p):
         stamp = _stamp(p)
         if stamp is not None:
-            _PARSED[str(p)] = (stamp, list(rows[-MAX_CACHED_ROWS:]))
+            _hold_parsed(str(p), stamp, list(rows[-MAX_CACHED_ROWS:]))
 
 
 def intraday_write_due(symbol: str, interval: str, base: Path | None = None) -> bool:
