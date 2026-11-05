@@ -754,6 +754,21 @@ async def _prefetch(symbols: list[str], client_factory) -> dict:
 QUOTE_LOOP = "ideas_quote_batch"
 
 
+PENDING_REASON = "Insight is still fetching this quote from Kite (next read)"
+
+
+def pending_reason(stale: dict | None) -> str:
+    """T-2967: why a contract market-data answered ``pending`` has no quote this read. A revisit 60-300 s after the last
+    fetch also carries that last body in ``stale_quotes`` (T-2893, labelled KITE_STALE with its cache age): the reason
+    then says how old it is. The stale body is never an answer: no card verdict, approval, strike check or gate reads
+    it (build_quote accepts live sources only, so it would fail closed anyway); the contract stays NO_QUOTE until the
+    fresh quote lands on the next read."""
+    age = _num((stale or {}).get("cache_age_seconds")) if isinstance(stale, dict) else None
+    if age is None or (stale or {}).get("source") != "KITE_STALE":
+        return PENDING_REASON
+    return f"{PENDING_REASON}; its last quote is {age:.0f} s old (stale, not used)"
+
+
 class QuoteBatchFailed(RuntimeError):
     """An option-quotes answer that is not a readable 200 (its HTTP status and detail are the message)."""
 
@@ -792,6 +807,7 @@ async def _load_batch(symbols: list[str], client_factory) -> dict:
     quotes = body.get("quotes") if isinstance(body.get("quotes"), dict) else {}
     invalid = {i.get("tradingsymbol"): i.get("reason") for i in body.get("invalid") or [] if isinstance(i, dict)}
     pending = {s for s in body.get("pending") or [] if isinstance(s, str)}
+    stale = body.get("stale_quotes") if isinstance(body.get("stale_quotes"), dict) else {}
     now, answers = clk.monotonic(), {}
     for s in symbols:
         quote = quotes.get(s)
@@ -800,7 +816,7 @@ async def _load_batch(symbols: list[str], client_factory) -> dict:
         elif s in invalid:
             answers[s] = (None, str(invalid[s] or "not an option contract Kite lists"))
         elif s in pending:   # Insight is still fetching it from Kite: not cached, asked again on the next read
-            _QSTATE.setdefault("pending", {})[s] = (now, "Insight is still fetching this quote from Kite (next read)")
+            _QSTATE.setdefault("pending", {})[s] = (now, pending_reason(stale.get(s)))
         else:
             answers[s] = (None, "Kite returned no quote for this contract")
     for s, answer in answers.items():
