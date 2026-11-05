@@ -21,7 +21,10 @@ forecast until ``estimate.proven_after_sessions`` sessions are scored with a sta
   at noon), so it is not GIFT's close of any one session. With no recorded GIFT price at the close: NO_BASIS.
 - Scorer: after a session S opened, the latest estimate made before S's open is compared with NIFTY's actual open of
   S (error in points and %, direction hit). ``summary`` = n sessions, mean absolute error, direction hit rate.
-Session times come only from shared.session (the one session owner); IST throughout.
+- Hours (T-2786): GIFT NIFTY's own trading hours (NSE IX circular, config hours, VALIDATED) say OPEN or CLOSED; between
+  its sessions the live value is CLOSED with 'GIFT closed until 06:30' and no live Kite call is made once the last
+  price after the close is held.
+NSE session times come only from shared.session (the one session owner); IST throughout.
 """
 from __future__ import annotations
 
@@ -29,7 +32,7 @@ import asyncio
 import math
 import threading
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -70,7 +73,7 @@ class GiftMismatch(ValueError):
 def load_config(path: Path | str | None = None) -> dict:
     from config_cache import load_yaml
     cfg = load_yaml(path or CONFIG_PATH) or {}
-    for block in ("instrument", "basis", "estimate", "live"):
+    for block in ("instrument", "basis", "estimate", "live", "hours"):
         if not isinstance(cfg.get(block), dict):
             raise ValueError(f"config/gift_nifty.yaml: missing block {block}")
     return cfg
@@ -203,6 +206,59 @@ def validate_quote(contract: dict, quote: dict | None, nifty_ltp: float | None, 
         raise GiftMismatch(f"GIFT price {ltp:g} is {abs(ltp / nifty_ltp - 1) * 100:.1f}% from NIFTY {nifty_ltp:g}: "
                            "not GIFT NIFTY")
     return ltp, stamp_text
+
+
+# ── GIFT NIFTY's own hours (T-2786: NSE IX circular NSEIFSC/TRADE/2295, config hours) ─────────────────────────────
+_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def _hhmm(text) -> time:
+    hh, mm = str(text).strip().split(":")
+    return time(int(hh), int(mm))
+
+
+def _gift_windows(day: date, cfg: dict):
+    """(name, open, close, settles) of every GIFT session that starts on ``day`` (hours.weekdays), IST datetimes."""
+    hours = cfg["hours"]
+    if day.weekday() not in {int(d) for d in hours.get("weekdays") or []}:
+        return []
+    out = []
+    for sess in hours.get("sessions") or []:
+        opens, closes = _hhmm(sess["open"]), _hhmm(sess["close"])
+        start = datetime.combine(day, opens, IST)
+        end = datetime.combine(day + timedelta(days=1) if closes <= opens else day, closes, IST)
+        settle = end
+        if sess.get("settles"):
+            settles = _hhmm(sess["settles"])
+            settle = datetime.combine(end.date() if settles >= closes else end.date() + timedelta(days=1), settles, IST)
+        out.append((str(sess.get("name") or ""), start, end, settle))
+    return out
+
+
+def gift_hours(now: datetime, cfg: dict) -> dict:
+    """GIFT NIFTY's trading state at ``now`` from its own hours: {"state": OPEN | CLOSED, "session", "next_open",
+    "last_close", "settles" (the last moment the price can still change after that close), "text"} where a CLOSED text
+    reads 'GIFT closed until 06:30' (with the weekday when the next open is not today or tomorrow)."""
+    local = now.astimezone(IST)
+    windows = sorted((w for k in range(-2, 9) for w in _gift_windows(local.date() + timedelta(days=k), cfg)),
+                     key=lambda w: w[1])
+    for name, start, end, settle in windows:
+        if start <= local < end:
+            return {"state": "OPEN", "session": name, "closes": end.isoformat(timespec="minutes"), "next_open": None,
+                    "last_close": None, "settles": None, "text": f"GIFT open until {end:%H:%M} IST"}
+    ahead = [w for w in windows if w[1] > local]
+    past = [w for w in windows if w[2] <= local]
+    nxt, last = (ahead[0] if ahead else None), (past[-1] if past else None)
+    out = {"state": "CLOSED", "session": None, "closes": None,
+           "next_open": nxt[1].isoformat(timespec="minutes") if nxt else None,
+           "last_close": last[2].isoformat(timespec="minutes") if last else None,
+           "settles": last[3].isoformat(timespec="minutes") if last else None}
+    if nxt is None:
+        out["text"] = "GIFT closed"
+    else:
+        soon = (nxt[1].date() - local.date()).days <= 1
+        out["text"] = f"GIFT closed until {'' if soon else _DAYS[nxt[1].weekday()] + ' '}{nxt[1]:%H:%M}"
+    return out
 
 
 # ── session rules (shared.session only) ─────────────────────────────────────────────────────────────────────────────
@@ -649,7 +705,9 @@ NO_CLOSE_READ = "no GIFT NIFTY read at the last NSE close: change not known"
 def live_view(quote: dict, contract: dict, reference: dict | None, cfg: dict, read_at: datetime) -> dict:
     """The strip's GIFT row from one live quote: price, change since the last NSE close (GIFT then, ``reference``; with
     no GIFT read at that close no change, the reason in ``reference_reason``: T-2912, Kite's previous close is never
-    the reference), its quote time and LIVE / STALE (quote time older than instrument.max_quote_age_minutes)."""
+    the reference), its quote time and LIVE / STALE (quote time older than instrument.max_quote_age_minutes), or CLOSED
+    with ``closed_text`` ('GIFT closed until 06:30') outside GIFT's own hours (T-2786)."""
+    hours = gift_hours(read_at, cfg)
     ltp = float(quote["last_price"])
     stamp = quote.get("last_trade_time") or quote.get("timestamp")
     moment = _stamp_time(str(stamp)) if stamp else None
@@ -664,7 +722,8 @@ def live_view(quote: dict, contract: dict, reference: dict | None, cfg: dict, re
             "reference_at": reference["gift_at"] if reference is not None else None,
             "quote_time": moment.isoformat(timespec="seconds") if moment else None,
             "age_seconds": round(age) if age is not None else None,
-            "state": "LIVE" if age is not None and age <= limit * 60 else "STALE",
+            "state": "CLOSED" if hours["state"] == "CLOSED" else "LIVE" if age is not None and age <= limit * 60
+            else "STALE", "closed_text": hours["text"] if hours["state"] == "CLOSED" else None,
             "read_at": read_at.isoformat(timespec="seconds")}
 
 
@@ -702,12 +761,22 @@ class GiftLive:
         except Exception as exc:  # noqa: BLE001 - reported as live_error on every read, never raised into the index list
             self.error = f"{type(exc).__name__}: {exc}"[:200]
 
+    def _settled(self, cfg: dict) -> bool:
+        """T-2786: GIFT is closed and the held value was read after its last session settled (the pre-close end):
+        its price cannot change until the next open, so no Kite call (the value keeps its read time)."""
+        if self.value is None:
+            return False
+        hours = gift_hours(self.clock(), cfg)
+        read_at = datetime.fromisoformat(self.value["read_at"]) if self.value.get("read_at") else None
+        return (hours["state"] == "CLOSED" and hours["settles"] is not None and read_at is not None
+                and read_at >= datetime.fromisoformat(hours["settles"]))
+
     async def read(self, cfg: dict, wait: float = 2.0) -> dict:
         """{"live": the last good value or None, "live_error": why the last read failed or None}."""
         mono = asyncio.get_running_loop().time()
         every = float(cfg["live"]["refresh_seconds"])
         running = self._task is not None and not self._task.done()
-        if not running and mono - self._tried >= every:
+        if not running and mono - self._tried >= every and not self._settled(cfg):
             self._tried = mono
             self._task = asyncio.ensure_future(self._refresh(cfg))
             running = True
@@ -724,7 +793,7 @@ def status_view(store: GiftStore, cfg: dict, now: datetime, last: Recording | No
                 live: dict | None = None, nifty_last: dict | None = None) -> dict[str, Any]:
     """The route's answer: the estimate, the strip's live value (``live``: GiftLive.read) and the last recording's
     outcome (why nothing is shown, in words). ``nifty_last``: NIFTY's last-session close for near_close_basis."""
-    out = {**current_estimate(store, cfg, now, nifty_last=nifty_last), **(live or {})}
+    out = {**current_estimate(store, cfg, now, nifty_last=nifty_last), **(live or {}), "hours": gift_hours(now, cfg)}
     if last is not None:
         out["last_recording"] = {"status": last.status, "detail": last.detail}
     elif (kept := store.last_read()) is not None:    # after a restart: the last read kept in the store
@@ -734,5 +803,5 @@ def status_view(store: GiftStore, cfg: dict, now: datetime, last: Recording | No
 
 
 __all__ = ["NEAR_CLOSE_BASIS", "NO_CLOSE_READ", "RECORDED_BASIS", "near_close_basis", "plausible_close", "GiftLive", "GiftMismatch", "GiftStore", "NOT_LOGGED_IN", "close_reference", "live_view", "Recording", "STARTUP", "current_estimate", "estimate_at",
-           "estimate_cutoff", "implied_open", "line_text", "load_config", "preopen_start", "record", "resolve_contract", "rolled_since", "score", "status_view",
+           "estimate_cutoff", "gift_hours", "implied_open", "line_text", "load_config", "preopen_start", "record", "resolve_contract", "rolled_since", "score", "status_view",
            "store_path", "summarise", "take_basis", "take_score", "target_session", "validate_quote"]

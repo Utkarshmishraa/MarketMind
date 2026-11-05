@@ -393,3 +393,44 @@ def test_owner_5nov_1551_a_recorded_quote_near_the_close_is_the_basis_before_kit
     est = g.current_estimate(store, CFG, at(5, 15, 51), nifty_last={"date": "2026-11-05", "close": 24536.6})
     assert est["status"] == "OK" and est["basis_source"] == g.NEAR_CLOSE_BASIS
     assert est["basis"] == 47.9 and abs(est["implied_gap_pct"] - 0.06) < 0.01
+
+
+# ── T-2786 (owner 5 Nov 2026): GIFT NIFTY's own hours, NSE IX circular NSEIFSC/TRADE/2295 (config hours) ─────────────
+def test_t2786_gift_hours_from_the_cited_config():
+    hours = CFG["hours"]["sessions"]
+    assert [(h["open"], h["close"]) for h in hours] == [("06:30", "15:40"), ("16:35", "02:45")]
+    h = g.gift_hours(at(5, 3, 10), CFG)                     # Thu 03:10: after session 2 (to 02:45), before 06:30
+    assert (h["state"], h["text"], h["last_close"][11:16], h["next_open"][11:16]) == (
+        "CLOSED", "GIFT closed until 06:30", "02:45", "06:30")
+    assert g.gift_hours(at(5, 10, 0), CFG)["state"] == "OPEN"
+    gap = g.gift_hours(at(5, 16, 0), CFG)                   # between the sessions
+    assert (gap["state"], gap["text"], gap["settles"][11:16]) == ("CLOSED", "GIFT closed until 16:35", "15:55")
+    assert g.gift_hours(at(6, 1, 0), CFG)["state"] == "OPEN"         # Fri 01:00: Thursday's session 2
+    assert g.gift_hours(at(7, 10, 0), CFG)["text"] == "GIFT closed until Mon 06:30"   # Saturday
+    assert g.gift_hours(at(8, 20, 0), CFG)["text"] == "GIFT closed until 06:30"       # Sunday evening
+
+
+def test_t2786_between_sessions_the_live_value_says_closed_and_no_kite_call_is_made(tmp_path):
+    store, kite = g.GiftStore(tmp_path / "gift.sqlite3"), FakeKite([index_row()])
+    _quote(kite, 24344.0, 23950.0, token=291849, stamp="2026-11-05 02:44:58", name="NSEIX:GIFT NIFTY")
+    clock = {"now": at(5, 3, 10)}
+    live = g.GiftLive(kite, store, NIFTY, clock=lambda: clock["now"])
+    cfg = {**CFG, "live": {**CFG["live"], "refresh_seconds": 0}}
+
+    async def reads(n):
+        out = None
+        for _ in range(n):
+            await live.read(cfg)
+            if live._task is not None:
+                await live._task                            # the background refresh, finished before the next read
+            out = await live.read(cfg)
+        return out
+    v = asyncio.run(reads(3))["live"]
+    assert (v["state"], v["closed_text"], v["ltp"]) == ("CLOSED", "GIFT closed until 06:30", 24344.0)
+    assert len(kite.calls) == 1                             # the last price is held: GIFT cannot change until 06:30
+    clock["now"] = at(5, 6, 31)                             # session 1 open: reads again
+    _quote(kite, 24400.0, 23950.0, token=291849, stamp="2026-11-05 06:30:58", name="NSEIX:GIFT NIFTY")
+    v = asyncio.run(reads(2))["live"]
+    assert (v["state"], v["closed_text"], v["ltp"]) == ("LIVE", None, 24400.0) and len(kite.calls) >= 2
+    view = g.status_view(store, CFG, at(5, 3, 10), None)
+    assert view["hours"]["text"] == "GIFT closed until 06:30"

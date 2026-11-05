@@ -39,6 +39,21 @@ basis:
   # tens of points). UNCALIBRATED sanity bound. T-2912 (5 Nov 2026): Kite's GIFT 'previous close' is never a basis or
   # the strip's change reference: it read 23,950 at night, 23,240 after Kite's morning reset and 24,374 at noon on one day.
   max_close_vs_nifty_pct: 1.5
+hours:
+  # T-2786 (owner 5 Nov 2026): GIFT NIFTY's trading hours, from the exchange (D-004). NSE IX circular NSEIFSC/TRADE/2295
+  # "Enhancement in Pre-close session at NSE IFSC" (17 Sep 2025, effective 13 Oct 2025), table "Trading hours for Index
+  # Futures" (FUTIDX), https://www.nseix.com/api/content/circulars/NSEIFSC_TRADE_2295.pdf (retrieved 2026-11-05):
+  # Session-1 pre-open 06:15-06:25, normal market 06:30-15:40, pre-close 15:40-15:50 (end 15:55);
+  # Session-2 pre-open 16:25-16:31, normal market 16:35-02:45 (next day). Confirmed by NSEIFSC/TRADE/2422 (18 Dec 2025,
+  # https://www.nseix.com/api/content/circulars/NSEIFSC_TRADE_2422.pdf, retrieved 2026-11-05: index futures 06:30-15:40).
+  # VALIDATED. Special days (that circular: 1 Jan 2026 session 1 only; NSEIFSC/TRADE/2455: Budget Sunday 1 Feb 2026
+  # 09:15-15:30) come by circular and are not held here; the quote's own time still says LIVE or STALE inside the hours.
+  # `settles`: the pre-close end, the last moment the price can still change after the normal close.
+  sessions:
+    - {name: "session 1", open: "06:30", close: "15:40", settles: "15:55"}
+    - {name: "session 2", open: "16:35", close: "02:45"}     # a close at or before its open is on the next day
+  # The weekdays a session starts on (0 = Monday). UNVALIDATED: the circulars give hours, not the NSE IX holiday list.
+  weekdays: [0, 1, 2, 3, 4]
 live:
   # Owner 5 Nov 2026: the strip shows GIFT NIFTY live like the other indices, all hours it trades. The index poll asks
   # market-data; at most one read-only Kite /quote (GIFT + NIFTY) per this many seconds, in the background (a reader
