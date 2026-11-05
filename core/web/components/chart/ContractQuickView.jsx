@@ -76,6 +76,8 @@ export function ContractQuickView({contract}) {
       <div className={styles.price} data-testid="quick-view-ltp" data-state={view.ltp.state} title={view.ltp.exact || undefined}>
         <b className={styles.ltp}>{view.ltp.text}</b>
         <span className={styles.source} data-testid="quick-view-ltp-source" title={view.ltp.title}>{view.ltp.source}</span>
+        {/* T-2864: when the price was true, always (a price from an earlier session says its day) */}
+        {view.ltp.at ? <span className={styles.source} data-testid="quick-view-ltp-at">{`at ${view.ltp.at}`}</span> : null}
         {view.ltp.chip ? <span className="ui-age" data-state={view.ltp.state} data-testid="quick-view-ltp-age">{view.ltp.chip}</span> : null}
       </div>
       <div className={styles.chart} data-testid="quick-view-chart" data-state={chart.loading ? 'loading' : chart.error ? 'error' : candles.length ? 'ok' : 'empty'}>
@@ -83,12 +85,12 @@ export function ContractQuickView({contract}) {
           nowMs={now ?? Date.now()} staleSeconds={staleSeconds} marketClosed={closed} levels={{underlying: underLines}}
           groupsOn={QUICK_VIEW_GROUPS} words={pair.mode === 'pair' ? {} : undefined}
           panes={{[pair.mode === 'pair' ? 'contract' : 'single']: {key: `qv:${contract.key}`, closed: closedBars, candles, lines, overlays: reach, liveTime,
-            title: pair.mode === 'pair' ? view.title : '', label: `${view.title}: today, 5-minute candles`,
+            title: pair.mode === 'pair' ? view.title : '', label: `${view.title}: ${(view.session || 'today').toLowerCase() === 'today' ? 'today' : view.session}, 5-minute candles`,
             emptyText: chart.loading ? 'Loading today’s 5-minute candles…' : '',
             // T-2564: the failed candle read, with a Retry of this read only (the raw error under Details)
             error: chart.error ? {what: 'today’s 5-minute candles', lastGood: chart.at, onRetry: chart.retry, detail: chart.error} : null,
             empty: chart.loading || chart.error ? null : {title: 'No candles today yet', reason: 'A 5-minute candle shows once this contract trades.', today: true}}}} /> : null}
-        <p className={styles.dim}>Today · 5-minute candles{chart.count ? ` · ${chart.count} closed` : ''}</p>
+        <p className={styles.dim} data-testid="quick-view-session">{view.session || 'Today'} · 5-minute candles{chart.count ? ` · ${chart.count} closed` : ''}</p>
       </div>
       {contract.note ? <p className={styles.dim} data-testid="quick-view-note">{contract.note}</p> : null}
       {/* T-2458: ask about this contract's company or index (an option or future: its underlying) */}

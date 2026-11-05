@@ -8,6 +8,8 @@
 import {fixed} from '@/lib/ui-core/money.js';   // T-2507: the one price format (was chart/model.js fmtPrice)
 import {ideaLevelsFor} from '@/lib/chart-history';
 import {ageChip} from '@/lib/ui-core/age.js';
+import {isoText} from '@/lib/ui-core/fact-format.js';
+import {istDateKey, istDateWeekday} from '@/lib/ist-format.js';
 import {contractLabel, HISTORY_EXCHANGES, tradeLines} from './model';
 import {positionPriceStatus} from '../personal/live-prices';
 
@@ -77,11 +79,22 @@ export function quickLtp({position, tick, facts, lastCandle, historySource, clos
   return {value: null, source: 'no price yet', at: null};
 }
 
-/** T-1445: the price's freshness words. No ticking timer: nothing while fresh, "STALE · N min" only when stale. */
+/** T-1445: the price's freshness words. No ticking timer: nothing while fresh, "STALE · N min" only when stale.
+ *  T-2864 (live 5 Nov 09:09: the price showed no age at all): `at` says when the price was true, in the trader's clock
+ *  ("09:08 IST" today, "4 Nov 15:29 IST" on an earlier day), so a price from yesterday never reads as today's. */
 export function ltpFreshness(ltp, {nowMs, staleSeconds, closed = false}) {
-  if (!ltp || ltp.at === null) return {chip: ltp?.value === null ? '' : 'Time unknown', state: 'unavailable', exact: ''};
+  if (!ltp || ltp.at === null) return {chip: ltp?.value === null ? '' : 'Time unknown', state: 'unavailable', exact: '', at: ''};
   const a = ageChip({asOf: ltp.at, now: nowMs, staleAfterS: staleSeconds ?? undefined, closed});
-  return {chip: a.state === 'fresh' ? '' : a.chip, state: a.state, exact: a.exact};
+  return {chip: a.state === 'fresh' ? '' : a.chip, state: a.state, exact: a.exact, at: isoText(new Date(ltp.at).toISOString(), nowMs)};
+}
+
+/** T-2864 (live 5 Nov pre-open: yesterday's candles were labelled "Today"): the session the shown candles belong to, in
+ *  words: 'Today' when the last candle is of today's IST date, else its own day ("Wed 4 Nov"); '' with no candle. */
+export function candlesSessionWords(candles, nowMs) {
+  const last = Array.isArray(candles) ? candles.at(-1) : null;
+  if (!last || !Number.isFinite(last.time)) return '';
+  const at = last.time * 1000;
+  return istDateKey(at) === istDateKey(nowMs) ? 'Today' : istDateWeekday(at);
 }
 
 const OWNER = title => (/^(YOUR|MY)\b/.test(String(title || '')) ? 'yours' : 'mia');
@@ -145,6 +158,7 @@ export function quickViewModel({contract, position = null, idea = null, queue = 
     levels: quickLevels({position, idea, symbol: c.symbol}),
     facts: quickFacts(c, queue),
     links: quickLinks({position, idea}),
+    session: candlesSessionWords(candles, nowMs),
     // your leg (found by id or by its symbol, e.g. from an alert) opens on the leg itself, with its fills and levels
     chartHref: chartHref(position && position.id != null ? {...c, positionId: String(position.id)} : c),
   };
