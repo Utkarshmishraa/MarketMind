@@ -134,7 +134,17 @@ def trailing_step(entry: float, initial_stop: float, targets: list[float], param
                 targets_hit=min(out["state"]["targets_hit"], len(targets)))
     idea.exit_state = {"initial_stop": initial_stop, "peak": peak, "notices": out["state"]["notices"],
                        **({"trail_level": float(state["trail_level"])} if _num(state.get("trail_level")) else {})}
-    events = manage_exits(idea, Bar(at, peak, peak, peak, peak, 0.0), at, rules, None)
+    # T-2793: lifecycle.step_option on a target hit moves the stop to the ladder rung AND restarts the trail from that
+    # target (trail_level = the target; no trail in the bar that hit it). The caller says which targets it already
+    # had answered (``targets_answered``); a target reached since then restarts the trail here the same way. Without
+    # that key (an older caller) nothing restarts, as before.
+    answered = _num(state.get("targets_answered"))
+    restart = answered is not None and idea.targets_hit > int(answered) and idea.targets_hit >= 1
+    if restart:
+        idea.exit_state["trail_level"] = float(targets[idea.targets_hit - 1])
+        events = []
+    else:
+        events = manage_exits(idea, Bar(at, peak, peak, peak, peak, 0.0), at, rules, None)
     moved = [e for e in events if e.type == "STOP_TRAILED"]
     # T-2844 (live 5 Nov 09:15: M&M 3000 CE, NIFTY 24500 CE and 23450 CE gapped through T1-T3 and kept their old stop):
     # the target ladder of lifecycle.step (after T1 the stop goes to the entry, after Tn to T(n-1)) is part of the
@@ -148,6 +158,9 @@ def trailing_step(entry: float, initial_stop: float, targets: list[float], param
         out.update(trailing_stop=best, moved=True)
         out["state"].update(stop=best, trail_level=idea.exit_state.get("trail_level"),
                             notices=idea.exit_state.get("notices", 0))
+    if restart:
+        out["state"]["trail_level"] = idea.exit_state["trail_level"]
+        out["trail_restarted_at_target"] = idea.targets_hit
     return out
 
 

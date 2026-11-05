@@ -2153,8 +2153,12 @@ class PersonalTracker(LivePriceMixin):
         pos["peak"] = peak
         # owner 5 Nov 2026: the trail is measured on the levels this leg is tracked on (its stop at entry and its
         # targets, the table's), never on levels the ideas service recomputes at the moment of the trail call
+        # T-2793: the targets the last answer covered, so a target reached since restarts the trail from it (the idea
+        # engine's rule, lifecycle.step_option); a state stored before T-2793 counts as answered up to now
+        answered = int(state["targets_hit"]) if _num(state.get("targets_hit")) is not None \
+            else int(pos.get("targets_hit") or 0)
         answer = await self._levels(client, pos, {**state, "peak": peak, "stop": stop,
-                                                  "targets_hit": pos.get("targets_hit", 0),
+                                                  "targets_hit": pos.get("targets_hit", 0), "targets_answered": answered,
                                                   "initial_stop": initial, "targets": list(targets)})
         moved = (answer.get("trailing") or {}) if answer.get("status") == "AVAILABLE" else {}
         new_stop = _num(moved.get("trailing_stop"))
@@ -2168,7 +2172,10 @@ class PersonalTracker(LivePriceMixin):
                            f"{name}: the trailing rule moves the stop from {stop} to {new_stop} (peak {peak}).",
                            {"previous_stop": stop, "new_stop": new_stop, "peak": peak, "level": new_stop})
             elif moved:   # answered, no move: these targets are asked about once (ladder_due), not on every tick
-                pos["trail_state"] = {**state, "targets_hit": pos.get("targets_hit", 0)}
+                # T-2793: a restarted trail keeps its new base (the target) although the stop did not move
+                restarted = {"trail_level": (moved.get("state") or {}).get("trail_level")} \
+                    if moved.get("trail_restarted_at_target") else {}
+                pos["trail_state"] = {**state, **restarted, "targets_hit": pos.get("targets_hit", 0)}
             self._save(conn, pos, now)
 
     def _record_target_hits(self, conn, pos: dict, targets: list, ltp: float, now: datetime, stop_hit: bool) -> None:

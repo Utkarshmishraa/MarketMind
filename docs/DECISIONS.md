@@ -254,3 +254,13 @@ without a managed label is not judged; a managed switch with the label turned of
 cells stay in the backtest results as information, next to `exit_policies.managed_exit`. The card's advisory line
 names the exit it judged: "Backtest (managed exit): loses ₹186 / lot after costs (...)". The T1 rate and its break-even
 on that line are still T1-before-stop figures (now T1 before the stop by the plan exit) and are information only.
+
+## 5 Nov 2026: one trailing rule, the idea engine's, for tracked legs (lead, T-2793)
+The option exit rule is `core/ideas/ideas/lifecycle.py` `step_option` with `config/ideas.yaml` `exits` (the rule the
+backtests and replays measure): a target hit moves the stop to the ladder rung (T1 -> entry, Tn -> T(n-1)) and
+restarts the trail from that target (the next trail step is measured from the target; the bar that hit it does not
+trail). The Tracker asks the same rule through `levels.trailing_step`; it now sends which targets its last answer
+covered (`targets_answered`), so a target reached since restarts the trail as the engine does (before: the ladder was
+taken but the trail ran on in the same answer from the old trail level, tighter than the engine; NIFTY NOV 23450 CE,
+5 Nov). A gap through several targets takes the highest rung and trails from the highest target reached. No owner
+decision was needed: no second rule is kept, and a caller that does not send `targets_answered` gets the T-2844 answer.
