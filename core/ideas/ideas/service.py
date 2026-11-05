@@ -14,7 +14,7 @@ import logging
 import re
 import sqlite3
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import fields
 from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
@@ -122,6 +122,47 @@ def quote_pending_strike(strike_liq: StrikeLiquidity | None, chain: list[Contrac
     if not isinstance(row, dict) or row.get("reason") != QUOTE_PENDING or not row.get("tried"):
         return None
     return str(row["tried"][-1].get("tradingsymbol") or "") or None
+
+
+# T-3003: what the judge answers for a strike of a side whose stored idea holds another contract (never recorded: the
+# walk goes on to the stored contract, which passes)
+KEPT_ELSEWHERE = "another strike is this side's stored idea"
+
+
+def _kept_contracts(plans: list, stored: Mapping[str, Mapping[str, str]], contracts: Mapping[str, list[Contract]],
+                    today: date, staged_params: dict, index_syms: frozenset, max_strikes: int) -> dict:
+    """T-3003: {(root, side): stored tradingsymbol} for each stored side whose stored contract is on the chooser's walk
+    from this pass's spot (the strikes it tries, in order, at most ``max_strikes``); a side whose contract is not on it
+    is left out and keeps the strike rule alone (the behaviour before T-3003)."""
+    out: dict = {}
+    for symbol, root, prev, _bars, spots, _profile in plans:
+        for side, spot in spots:
+            own = str((stored.get(root) or {}).get(side) or "").upper()
+            if not own:
+                continue
+            walk: list[str] = []
+
+            def probe(contract: Contract, walk=walk) -> str:
+                walk.append(contract.tradingsymbol.upper())
+                return "probe"
+            choose_staged_contract(contracts.get(root, []), spot, side, today, prev.atr, staged_params,
+                                   symbol in index_syms, StrikeLiquidity(probe, max_strikes))
+            if own in walk:
+                out[(root, side)] = own
+    return out
+
+
+def note_first_refusals(first: dict, refused: Mapping[str, dict], session: date, at: datetime) -> None:
+    """T-3003 (5 Nov: HAVELLS's setup seen from 09:49, every strike refused until 14:34; the refusal was overwritten
+    each pass and dropped once a strike passed, so the late entry could not say why): keep the FIRST strike refusal of
+    ``session`` per "<underlying> <side>" (StrikeLiquidity.refused of this pass, with the pass time ``at``); never
+    overwritten by a later pass, never dropped when a strike later passes. Pure on the dicts."""
+    day = session.isoformat()
+    for key, record in refused.items():
+        if not isinstance(record, dict) or record.get("session") != day:
+            continue
+        if (first.get(key) or {}).get("session") != day:
+            first[key] = {**record, "tried": list(record.get("tried") or []), "at": at.isoformat()}
 
 
 def exits_only(fresh: list[Idea], open_ids: frozenset | None) -> list[Idea]:
@@ -994,7 +1035,8 @@ class IdeasService:
             chase_limit = (risk_gate.load_config()[0].get("entry") or {}).get("max_premium_chase_percent")
             self.last_late = label_late_entries(fresh, known, detected, self.tuning.latency_target_s,
                                                 max_entry_age_s(params), self._live_price,
-                                                chase_limit if isinstance(chase_limit, (int, float)) else None)
+                                                chase_limit if isinstance(chase_limit, (int, float)) else None,
+                                                self._held_back)
             log_late_entries(self.last_late, self.state.get("timeliness") or {}, _PASS_LANE.get())
             # T-225: saving also reads the backtest gate cache (file + SQLite I/O); keep it off the event loop.
             # T-365 (K-003): a live pass observes today only; past-session ideas it re-simulates are context, never
@@ -1085,6 +1127,17 @@ class IdeasService:
                 quote_state=state, quote_age_s=age, vix=vix, rate=rate if isinstance(rate, (int, float)) else None,
                 sessions_to_expiry=options.sessions_to_expiry)
         confirmation.stamp(fresh, known, cfg, inputs_for, why)
+
+    def _held_back(self, idea: Idea) -> dict | None:
+        """T-3003: the first strike refusal of the session of a staged idea's side (state.strike_liquidity
+        .first_refused, kept by note_first_refusals), so a late entry says why it was not offered on its bar."""
+        if idea.family not in STAGED_FAMILIES or not isinstance(idea.contract, dict):
+            return None
+        key = f"{idea.contract.get('underlying')} {str(idea.contract.get('option_type') or '').upper()}"
+        record = ((self.state.get("strike_liquidity") or {}).get("first_refused") or {}).get(key)
+        if not isinstance(record, dict) or record.get("session") != idea.opened_session.isoformat():
+            return None
+        return record
 
     def _live_price(self, idea: Idea) -> float | None:
         """T-1339: the live price a 'missed' row quotes, read from what this process already holds (no request): an
@@ -1849,16 +1902,25 @@ class IdeasService:
         The candidate strikes come from the chooser itself (a probe judge), their quotes from ONE option-quote read
         that never waits (T-2396, _strike_quotes): a quote still on its way is QUOTE_PENDING (no idea this pass, judged
         again on a later pass once it has landed), never an illiquid strike; a missing or failed quote fails closed. A
-        side that already has a stored staged idea today keeps the strike rule alone, so a stored idea re-derives with
-        its own contract. Refusals are recorded in
-        ``state.strike_liquidity.refused`` with the strikes tried and why each failed."""
+        side that already has a stored staged idea today reads no quote and re-derives with its own contract (T-3003
+        below). Refusals are recorded in
+        ``state.strike_liquidity.refused`` with the strikes tried and why each failed.
+
+        T-3003 (5 Nov: RVNL 195 -> 197.5 CE, INDUSTOWER 390 -> 385 PE and 4 more): "the strike rule alone" for a stored
+        side took the RULE's strike unjudged, so an idea stored on a fallback strike (its rule strike refused as thin)
+        switched to the rule strike on the next pass and was withdrawn and recreated, late. A stored side now keeps the
+        stored idea's own contract: the judge passes only that contract, and the chooser walks the same strikes it
+        walked when the idea was stored (same session spot, same chain), so it reaches it. Only when that contract is
+        not on the walk (``_kept_contracts``) does the side keep the old rule-strike behaviour."""
         cfg = liquidity.strike_liquidity_settings(params)
         if not cfg["enabled"] or not plans:
             return {}
-        stored: dict[str, set[str]] = defaultdict(set)
+        stored: dict[str, dict[str, str]] = defaultdict(dict)   # root -> {side: the stored idea's tradingsymbol}
         for item in ideas_today:
             if item.get("family") in STAGED_FAMILIES and item.get("status") != WITHDRAWN:
-                stored[item.get("symbol")].add(str((item.get("contract") or {}).get("option_type") or "").upper())
+                contract = item.get("contract") or {}
+                side = str(contract.get("option_type") or "").upper()
+                stored[item.get("symbol")].setdefault(side, str(contract.get("tradingsymbol") or ""))
         candidates: dict[str, Contract] = {}
 
         def probe(contract: Contract) -> str:
@@ -1869,6 +1931,7 @@ class IdeasService:
                 if side not in stored[root]:
                     choose_staged_contract(contracts.get(root, []), spot, side, today, prev.atr, params["staged"],
                                            symbol in index_syms, StrikeLiquidity(probe, cfg["max_strikes"]))
+        kept = _kept_contracts(plans, stored, contracts, today, params["staged"], index_syms, cfg["max_strikes"])
         answers: dict = {}
         if candidates:
             try:
@@ -1882,8 +1945,9 @@ class IdeasService:
 
         def judge_for(root: str):
             def judge(contract: Contract) -> str | None:
-                if contract.option_type in stored[root]:
-                    return None   # a stored idea's side: the strike rule alone (as before)
+                if contract.option_type in stored[root]:   # a stored idea's side: its own contract (T-3003)
+                    own = kept.get((root, contract.option_type))
+                    return None if own is None or contract.tradingsymbol.upper() == own else KEPT_ELSEWHERE
                 answer = answers.get(contract.tradingsymbol.upper())
                 # T-2402: an expired copy (a fresh read is on its way) is pending like a quote not yet seen, never a
                 # verdict on the strike (it refused liquid rule strikes as 'stale' and flipped the contract)
@@ -2237,6 +2301,7 @@ class IdeasService:
             # T-2013: one option-quote read for every candidate strike of this chunk; the chooser then takes only
             # a liquid strike (none = no new idea, recorded NO_LIQUID_STRIKE in state.strike_liquidity)
             strike_liq = await self._strike_liquidity(plans, contracts, today, params, ideas_today, index_syms)
+            view = self.state.get("strike_liquidity")
             picked = []
             target_of = {t[0]: t for t in batch}
             for symbol, root, prev, bars, spots, profile in plans:
@@ -2255,6 +2320,8 @@ class IdeasService:
                     self._card_failed(symbol, "stage", exc, today)
                     continue
                 picked.append((symbol, root, prev, bars, picks, profile))
+            if isinstance(view, dict):   # T-3003: the first refusal of the session per side, with this pass's time
+                note_first_refusals(view.setdefault("first_refused", {}), view.get("refused") or {}, today, at)
             plans = picked
             option_series = [(p.instrument_token, "1m", session_start) for _, _, _, _, ps, _ in plans for p in ps]
             counts["option_series"] += len(option_series)   # T-2402: the pass's option-bar demand
