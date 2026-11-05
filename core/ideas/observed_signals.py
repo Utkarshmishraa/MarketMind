@@ -72,6 +72,12 @@ FROZEN_AFTER_MINUTES = 5.0       # T-366 (X2b): a price that has not changed for
 OUTCOME_SETTLE = timedelta(minutes=1)   # T-560: the bar ending at the time exit has closed one minute after it
 FINAL_OUTCOME = ("COMPLETE", "INVALID_RISK")   # never rewritten; NO_DATA / OPEN are retried on the next pass
 OUTCOME_WORKER_S = 300           # T-953: the outcome worker's pass interval (the read never stores an outcome)
+# T-2941 / T-2963 (5 Nov: observed-signals p95 633 ms, probe 1613 ms at 17:52 after the close): a signal whose final
+# outcome could not be walked (Kite 1m history down / not logged in, or the bars not complete yet) made EVERY build -
+# each read past the kept window and each sample pass - ask Kite again for every such underlying, queued on the
+# shared history limiter while holding the build lock that reads wait on. A read now asks again only after this
+# many seconds and says the last reason meanwhile; the worker pass (OUTCOME_WORKER_S) always asks. Technical window.
+BARS_RETRY_SECONDS = 120.0
 
 
 def sample_seconds(params: dict | None = None) -> float:
@@ -442,6 +448,10 @@ class ObservedSignals:
         self._memo = self._kept.kept
         self._today: str | None = None                   # T-1194: the session the sample cache belongs to
         self._computed: dict[str, dict] = {}       # T-953: final bar outcomes a read computed, until the worker stores them
+        # T-2941 / T-2963: token -> (monotonic time a READ may ask for its bars again, the reason it has none yet)
+        self._bars_wait: dict[int, tuple[float, str]] = {}
+        self.monotonic = time.monotonic           # the back-off's clock (tests pin it)
+        self._families_memo: tuple[tuple, dict[str, str]] | None = None   # (observed-set stamp, {signal_id: family})
         # T-2616: the sample worker's last pass (session, per-symbol failure reasons, engine state); a read shows them
         self._sampled: dict | None = None
         self._fingerprint: tuple | None = None    # the rows' signals and outcomes after the last pass (not prices)
@@ -488,10 +498,18 @@ class ObservedSignals:
         import sqlite3
         try:
             with self.live.connect() as conn:
+                # T-2941: every build decoded the payload of every observed signal of every session; the family of a
+                # stored signal never changes, so they are decoded again only when the set of observed signals moves
+                stamp = tuple(conn.execute("SELECT count(*), max(rowid) FROM engine_signals"
+                                           " WHERE status='observed'").fetchone())
+                if self._families_memo is not None and self._families_memo[0] == stamp:
+                    return self._families_memo[1]
                 rows = conn.execute("SELECT signal_id, payload_json FROM engine_signals WHERE status='observed'").fetchall()
         except sqlite3.OperationalError:       # the gateway has not created its table yet: nothing observed
             return {}
-        return {r[0]: (json.loads(r[1]) or {}).get("family") or FAMILY for r in rows}
+        families = {r[0]: (json.loads(r[1]) or {}).get("family") or FAMILY for r in rows}
+        self._families_memo = (stamp, families)
+        return families
 
     @staticmethod
     def _readiness(outcomes: list[dict], family_of: dict[str, str]) -> dict:
@@ -545,11 +563,13 @@ class ObservedSignals:
         return [r[0] for r in rows]
 
     async def _bar_outcomes(self, session: str, recs: list[dict], exit_at: datetime, now: datetime,
-                            stored: dict[str, dict]) -> tuple[list[dict], dict[str, str]]:
+                            stored: dict[str, dict], worker: bool = False) -> tuple[list[dict], dict[str, str]]:
         """Walk the 1m bars of each signal's underlying after the time exit. Computes only (T-953: the read never
         stores; the worker's record_outcomes does). Returns (final rows not yet stored, {signal_id: reason} for
         signals still without one, never a guessed outcome). Final rows are kept in memory until stored, so a read
-        after the close fetches the bars once, not on every poll."""
+        after the close fetches the bars once, not on every poll. T-2941 / T-2963: an underlying whose bars a read
+        could not get (or got incomplete) is asked again by a read only after BARS_RETRY_SECONDS (the worker pass,
+        ``worker``, always asks)."""
         missing: dict[str, str] = {}
         todo = [r for r in recs if (stored.get(r["row"]["signal_id"]) or {}).get("status") not in FINAL_OUTCOME]
         if not todo:
@@ -568,20 +588,27 @@ class ObservedSignals:
             if not isinstance(token, int) or isinstance(token, bool):
                 missing[sid] = "NO_INSTRUMENT_TOKEN"
                 continue
+            wait = self._bars_wait.get((session, token))
+            if not worker and wait is not None and self.monotonic() < wait[0]:
+                missing[sid] = wait[1]   # T-2941: asked a moment ago and none came: said again, not asked again
+                continue
             if token not in bars_by_token:
                 try:
                     bars_by_token[token] = list(await self.bars_fetch(token, start, exit_at))
-                except Exception as exc:   # Kite down / not logged in: retried on the next read, never invented
+                except Exception as exc:   # Kite down / not logged in: retried after BARS_RETRY_SECONDS, never invented
                     _log.warning("observed_outcome_bars_unavailable token=%s error=%s", token, type(exc).__name__)
                     bars_by_token[token] = None
             bars = bars_by_token[token]
             if bars is None:
                 missing[sid] = "BARS_UNAVAILABLE"
+                self._bars_wait[(session, token)] = (self.monotonic() + BARS_RETRY_SECONDS, missing[sid])
                 continue
             res = evaluate(r["side"], r["entry"], r["stop"], r["entry_at"], bars, exit_at)
             if res["status"] not in FINAL_OUTCOME:
                 missing[sid] = f"BARS_{res['status']}"
+                self._bars_wait[(session, token)] = (self.monotonic() + BARS_RETRY_SECONDS, missing[sid])
                 continue
+            self._bars_wait.pop((session, token), None)
             row = {"signal_id": sid, "session": session, "symbol": r["row"]["symbol"], "side": r["side"],
                    "source": "KITE_1M_BARS", "computed_at": stamp, **res}
             rows.append(row)
@@ -600,7 +627,7 @@ class ObservedSignals:
                 continue
             stored = {o["signal_id"]: o for o in await asyncio.to_thread(self._outcomes, day)}
             rows, _ = await self._bar_outcomes(day, recs, _hhmm_on(date.fromisoformat(day), await self._exit_time()), now,
-                                               stored)
+                                               stored, worker=True)
             await asyncio.to_thread(self._save_outcomes, rows)
             for row in rows:
                 self._computed.pop(row["signal_id"], None)
