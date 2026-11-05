@@ -5,14 +5,13 @@ Reads the option chain from the Kite-built Insight data service over loopback (I
 """
 from __future__ import annotations
 
-import os
 import re
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Query
 
 from ideas import option_guide
-from shared.contracts import option_facts
+from shared.contracts import market_data_client, option_facts
 
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,29}$")
 CALLER = "orchestrator-option-guide"   # T-1620: the X-MarketMind-Caller tag of this route's market-data reads
@@ -35,13 +34,12 @@ def build_router(insight_base_url: str | None = None, client_factory=None, cfg: 
     now_fn = clock or (lambda: datetime.now(timezone.utc))
 
     def base() -> str:
-        url = (insight_base_url or os.environ.get("INSIGHT_DATA_BASE_URL") or "http://127.0.0.1:8004").rstrip("/")
         # loopback services only (committee 6 Oct, SSRF guard); a tests' fake host such as http://insight.invalid is allowed
         # only when a client_factory is injected
         if client_factory is None:
-            from ideas.loopback_url import require_loopback   # parsed host, not a string prefix (audit)
-            return require_loopback(url, "http://127.0.0.1:8004", "INSIGHT_DATA_BASE_URL")
-        return url
+            from ideas.loopback_url import market_data_url   # parsed host, not a string prefix (audit)
+            return market_data_url(insight_base_url)
+        return (insight_base_url or market_data_client.base_url() or market_data_client.DEFAULT_URL).rstrip("/")
 
     @api.get("/api/ideas/option-guide")
     async def option_guide_endpoint(symbol: str = Query("NIFTY", max_length=30), side: str = Query(..., pattern="^(BUY|SELL)$"),

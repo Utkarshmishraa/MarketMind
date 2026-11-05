@@ -4,10 +4,10 @@ import csv
 import io
 import math
 import logging
-import os
 from datetime import date
 
 from shared.contracts.kite_names import INDEX_EXCHANGE, INDEX_SPOT_NAMES
+from shared.contracts import market_data_client
 from ideas import clock as clk
 
 
@@ -129,16 +129,13 @@ class WatchMarket:
             return await asyncio.to_thread(parse_instruments, _catalogue_csv(await port.instruments(exchange)), today)
         import httpx
         try:
-            response = await self.manager.client.get(
-                f"{os.getenv('INSIGHT_DATA_BASE_URL', 'http://127.0.0.1:8004').rstrip('/')}/api/market/instruments/{exchange}")
+            response = await self.manager.client.get(market_data_client.instruments_url(exchange))
         except httpx.HTTPError as exc:
             raise ValueError(f'Insight catalogue network failure ({type(exc).__name__})') from exc
         if response.status_code != 200:
             raise ValueError(f'Insight instrument catalogue unavailable ({response.status_code})')
-        payload = response.json()
-        if payload.get('provider') != 'KITE' or payload.get('exchange') != exchange:
-            raise ValueError('Insight returned an invalid instrument catalogue')
-        return await asyncio.to_thread(parse_instruments, _catalogue_csv(payload.get('instruments') or []), today)
+        rows = market_data_client.instrument_rows(response.json(), exchange)   # T-2643: the one body check
+        return await asyncio.to_thread(parse_instruments, _catalogue_csv(rows), today)
 
     def snapshot(self):
         """T-229: the catalogue already in memory, without any Kite call. Rows count only on the IST day they were

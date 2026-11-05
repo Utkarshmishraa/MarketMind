@@ -49,7 +49,7 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
     from ideas.session_outcomes_router import _costs
 
     mctx = market_context or mc_mod.shared_context()   # T-966: the one process-wide cache the NIFTY card and watch panel read too
-    from ideas.loopback_url import require_loopback
+    from ideas.loopback_url import market_data_url, require_loopback
     engine_base = lambda: require_loopback(os.environ.get("SIGNAL_ENGINE_URL"), "http://127.0.0.1:8005", "SIGNAL_ENGINE_URL")  # noqa: E731
 
     async def contexts():   # T-1648: never waits on Insight (the newest answer, or NOT_READ_YET and one background refresh)
@@ -79,8 +79,7 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
         return session_mode.mode()
 
     async def kite_state():
-        base = require_loopback(str(getattr(config, "insight_data_url", "") or "") or None, "http://127.0.0.1:8004",
-                                "INSIGHT_DATA_BASE_URL")
+        base = market_data_url(str(getattr(config, "insight_data_url", "") or "") or None)
         reply = await within(get(f"{base}/health"), 3.0)
         if reply.status_code >= 400:
             return None

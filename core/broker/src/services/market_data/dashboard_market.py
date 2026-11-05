@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import httpx
+from shared.contracts import market_data_client
 
 log=logging.getLogger(__name__)
 _cache={}; _lock=threading.Lock()
@@ -32,7 +33,7 @@ _KITE_SPELLINGS=(('SMLCAP','SMALLCAP'),('TOTALMKT','TOTALMARKET'))
 
 
 def _marketdata_base_url():
-    return os.getenv('INSIGHT_DATA_BASE_URL', 'http://127.0.0.1:8004').rstrip('/')
+    return market_data_client.base_url()   # T-2643: the one market-data URL rule
 
 
 def membership_file(symbol):

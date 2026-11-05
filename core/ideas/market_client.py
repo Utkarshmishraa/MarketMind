@@ -31,8 +31,8 @@ def insight_data_base(settings: Settings) -> str:
     """Base URL of MIA's Kite-built Insight data service (INSIGHT_DATA_BASE_URL, a local service; else :8004): option
     evidence, contract facts and index levels. Owner 20 Oct: the one Insight setting (the remote reference feed and
     its INSIGHT_API_BASE_URL are retired)."""
-    from ideas.loopback_url import require_loopback
-    return require_loopback(getattr(settings, "insight_data_url", None), INSIGHT_DATA_DEFAULT, "INSIGHT_DATA_BASE_URL")
+    from ideas.loopback_url import market_data_url
+    return market_data_url(getattr(settings, "insight_data_url", None))
 
 
 class ProviderError(RuntimeError):
