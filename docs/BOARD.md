@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 05 Nov 2026 12:11 IST (after `5f31282f8`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 05 Nov 2026 12:15 IST (after `ab07e2ffc`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 2 | 144 | 17 | 173 | 1431 |
+| Claude | 2 | 144 | 17 | 176 | 1431 |
 | Codex |  | 27 |  | 1 | 367 |
 | User |  |  |  |  | 10 |
-| **All (2182)** | **2** | **171** | **17** | **174** | **1808** |
+| **All (2185)** | **2** | **171** | **17** | **177** | **1808** |
 
 **In Progress:** T-2439 (Claude), T-2307 (Claude)
 
@@ -1514,6 +1514,9 @@ history. MIA's **Development** page reads this file.
 | T-2907 | P2 · Charts: tf=5minute in the URL is ignored (opens 15m) and the KPI tiles say bare 'Not available' for Price now on a live index chart | Claude | TODO | Opened 5 Nov from the live check of T-1123: Chrome 12:03 /chart?symbol=NIFTY&tf=5minute opened at 15m (tf param ignored); KPI tiles 'Price now / To your stop / To target' say bare 'Not available' on a live NIFTY index chart Test: `live check on the live app`. |
 | T-2908 | P1 · GIFT NIFTY gap predictor backtest (owner 5 Nov 12:10): historical GIFT/SGX NIFTY vs NIFTY opens, gap-up AND gap-down behaviour, error by gap size/side/weekday/event day, basis drift, the best read time (night 02:45 close vs 08:30 vs 09:05); then tune the estimate (range, per-side bias) and keep scoring it daily (gift_nifty scores) with the other daily jobs | Claude | TODO | Live 5 Nov: GIFT implied +1.7% (night), actual NIFTY +1.74%, BANKNIFTY +2.13%, FINNIFTY +2.29%, MIDCP +1.30%. Data source: Kite historical for the NSEIX GIFT NIFTY index if it serves history (check off-market, within the Kite historical budget); else primary-source history (NSE IX). Tonight after 15:45. Test: `backtest study with holdout + daily scoring job test`. |
 | T-2909 | P2 · core/trades/idea_match.py matches the owner's trades only against ideas read with notified_only=true: a trade on a never-alerted idea (QPOWER, 11 such today) does not match its idea | Claude | TODO | Found by the T-2877 agent 5 Nov. Test: `trades idea_match test`. |
+| T-2910 | P2 · GIFT estimate: the INDEX row's tradingsymbol is always 'GIFT NIFTY', so the ROLLED check can never fire (contract rolls invisible) | Claude | TODO | Found 5 Nov by the T-2908 GIFT gap study phase 1; plan local-data/reviews/2026-11-05-gift-gap-study-plan.txt. Test: `gift_nifty tests`. |
+| T-2911 | P1 · GIFT daily scoring loses any session whose live basis read was missed (5 Nov is unscored: no 4 Nov basis); score every session from GIFT minute history after the close, gap-downs included | Claude | TODO | Found 5 Nov by the T-2908 GIFT gap study phase 1; plan local-data/reviews/2026-11-05-gift-gap-study-plan.txt. Test: `gift_nifty tests`. |
+| T-2912 | P2 · Kite's GIFT 'previous close' changes through the day (23,950 night, 23,240 after reset, 24,374 noon): never use it as a basis (only a recorded or history-derived basis) | Claude | TODO | Found 5 Nov by the T-2908 GIFT gap study phase 1; plan local-data/reviews/2026-11-05-gift-gap-study-plan.txt. Test: `gift_nifty tests`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -3831,6 +3834,9 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2907 | 2026-11-05 |  |  |  |
 | T-2908 | 2026-11-05 |  |  |  |
 | T-2909 | 2026-11-05 |  |  |  |
+| T-2910 | 2026-11-05 |  |  |  |
+| T-2911 | 2026-11-05 |  |  |  |
+| T-2912 | 2026-11-05 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
