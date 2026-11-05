@@ -467,7 +467,12 @@ def chase_reason(item: dict, lv: dict) -> str | None:
     if now_in is not None:
         parts.append(f"now {_price(now_in)}" + (f" ({pct:+.1f}%)" if pct is not None else ""))
     tail = f"; chase limit {limit:g}%" if limit is not None else ""
-    return f"Premium already ran: {', '.join(parts)}{tail}"
+    return f"{_ran_word(item)} already ran: {', '.join(parts)}{tail}"
+
+
+def _ran_word(item: dict) -> str:
+    """T-2889: a stock card's chase is its share price, not a premium (the one premium_chase rule judges both)."""
+    return "Premium" if kind_of(item) in QUOTED_KINDS else "Price"
 
 
 # T-2690: the card's plain marker when it must look non-actionable on the Desk (greyed, no take wording)
@@ -493,7 +498,7 @@ def _judge(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
     of the one rule that decided the row; it is never sent with the row (T-2431: why_none counts it)."""
     out, group = _verdict(item, lane, advisory)
     if group in NOT_ACTIONABLE:   # T-2690: the Desk greys the card and names why in a few words
-        out["not_actionable"] = NOT_ACTIONABLE[group]
+        out["not_actionable"] = (f"{_ran_word(item)} already ran" if group == "chased" else NOT_ACTIONABLE[group])
     if group == "watch_card":
         group = None   # a watch row is no setup (why_none)
     from ideas.ideas.card_readiness import NOW_KEY

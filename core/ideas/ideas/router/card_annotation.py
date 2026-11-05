@@ -303,7 +303,9 @@ def build(ctx: SimpleNamespace) -> None:
                 never.append("event time missing: the card's age cannot be checked (and it never lapses)")
             verdict = item.get("risk_gate") or {}
             # T-501: when the stock's live-price line above already says it, the gate line does not repeat it
-            said = {"quote_vs_levels"} if pay.get("idea_id") and _equity_price_line(item, gate, mode) else set()
+            # (T-2889: premium_chase judges the same live price on a stock card)
+            said = ({"quote_vs_levels", "premium_chase"} if pay.get("idea_id") and _equity_price_line(item, gate, mode)
+                    else set())
             repeat = said and not [c for c in verdict.get("checks") or []
                                    if c.get("status") in ("FAIL", "UNAVAILABLE") and c.get("name") not in said]
             if gate.get("mode") != "annotate" and not repeat:   # enforce, also when the mode is missing (fail closed)

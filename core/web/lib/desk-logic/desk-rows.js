@@ -187,8 +187,11 @@
   // (item.quote_display: state LIVE | STALE | UNAVAILABLE, its age and reason) instead; the gate's item.liquidity wins.
   // T-1524: limitS = the monitor answer's quote stale limit (config.quote_stale_seconds, ideas.yaml); no copy of it here.
   // Unknown limit: only the server's own STALE state shows an age.
+  // T-2889 (live 5 Nov 09:46: 9 stock cards without 'alert price vs now' although each carried a live Kite equity_quote): a stock
+  // card's gate quote is item.equity_quote (the price the gate's premium_chase judged); this reader knew only item.liquidity.
   function premiumFacts(item, now, limitS) {
-    const gateQ = item && item.liquidity && typeof item.liquidity === 'object' ? item.liquidity : null;
+    const eq = item && item.equity_quote && typeof item.equity_quote === 'object' && num(item.equity_quote.ltp) ? item.equity_quote : null;
+    const gateQ = item && item.liquidity && typeof item.liquidity === 'object' ? item.liquidity : eq;
     // Closed-market fix: while the market is closed the server's display quote (state MARKET_CLOSED: the last premium and its time)
     // wins over a gate quote, which can only be NO_QUOTE then
     const shown = item && item.quote_display && typeof item.quote_display === 'object' ? item.quote_display : null;
