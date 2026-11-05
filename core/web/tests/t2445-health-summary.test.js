@@ -101,6 +101,17 @@ describe('T-2445 health summary', () => {
     r.board = clone(BOARD_LIVE);   // the live 24 Oct board: FAULT, WARN jobs card, incidents (and no readiness block)
     for (const x of healthSummary(r).items) expect(internalTokens(`${x.text} ${x.todo || ''} ${x.state} ${x.meta} ${x.sub}`), x.id).toEqual([]);
   });
+
+  // T-2867 (live 5 Nov 09:13: the session calendar drawer named a holiday and expiries but no pre-open, open or close).
+  // Old code: no session times; healthSummary took no session answer.
+  it('the session calendar says today\'s pre-open, open and close from the session answer\'s schedule', () => {
+    const schedule = {segments: {CM_CAS: {preopen: ['09:00', '09:08'], continuous: ['09:15', '15:30']}, FO: {continuous: ['09:15', '15:30']}}};
+    const cal = s => byId(healthSummary({...calm(), session: s}).items).cal;
+    expect(cal({mode: 'PRE_OPEN', schedule}).lines[0]).toBe('Pre-open 09:00 to 09:08 · opens 09:15 · closes 15:30');
+    const special = {segments: {CM_CAS: {continuous: ['18:15', '19:15']}, FO: {continuous: ['18:15', '19:25']}}};
+    expect(cal({mode: 'CLOSED', schedule: special}).lines[0]).toBe('Opens 18:15 · closes 19:15 (F&O 19:25)');
+    expect(cal(null).lines).toEqual(byId(healthSummary(calm()).items).cal.lines);   // no answer: nothing guessed
+  });
 });
 
 describe('T-2445 System tabs', () => {

@@ -25,6 +25,7 @@ import {useBatchHealth, useStorage} from '@/hooks/useSystem';
 import BanListPanel from '@/components/BanListPanel';
 import {healthPlaced} from './system-screens';
 import {healthAreas, healthKpis, healthSummary, loginNotice, needsFixing} from './health-summary';
+import {useShellSession} from '@/lib/shell-session';
 import GlanceRows, {GlanceDot, LinkChips} from '@/components/ui/GlanceRows';
 import styles from './SystemScreens.module.css';
 
@@ -132,8 +133,9 @@ export default function SystemStatus() {
   const storage = useStorage();
   const batch = useBatchHealth({pollMs: 60_000});
   const notice = useKiteNotice();
+  const shellSession = useShellSession();   // T-2867: the session answer (its schedule: today's session times)
   const summary = healthSummary({board: body(board), batch: body(batch), storage: body(storage),
-    failed: {board: board.isError, storage: storage.isError}});
+    failed: {board: board.isError, storage: storage.isError}, session: shellSession});
   const areas = healthAreas(summary);
   // CLS 0 (T-2163): the cards are placed once every read that decides a card's place has answered or failed
   const placed = healthPlaced({board, batch}) && Boolean(storage.isFetched || storage.status !== 'pending');

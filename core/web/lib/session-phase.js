@@ -32,6 +32,18 @@ export function resolveTime(era, text) {
   return base + (m[4] ? Number(m[4]) * (m[3] === '-' ? -1 : 1) : 0);
 }
 
+/** T-2867 (live 5 Nov: the System session card named holidays and expiries but no pre-open, open or close time): the
+ *  day's session times in the one wording, from the schedule block of the session answer (the session owner's
+ *  core/market_schedule.py, never a coded time): "Pre-open 09:00 to 09:08 · opens 09:15 · closes 15:30 (F&O 15:30)".
+ *  '' when the schedule has no continuous session (holiday, unread). */
+export function sessionDayLine(era) {
+  const t = sessionTimes(era);
+  if (t.open === null) return '';
+  const pre = t.preopen ? `Pre-open ${hmText(t.preopen[0])} to ${hmText(t.preopen[1])}` : '';
+  const fo = t.foCont && t.foCont[1] !== t.cmClose ? ` (F&O ${hmText(t.foCont[1])})` : '';
+  return [pre, `${pre ? 'opens' : 'Opens'} ${hmText(t.open)}`, t.cmClose !== null ? `closes ${hmText(t.cmClose)}${fo}` : ''].filter(Boolean).join(' · ');
+}
+
 /** Every boundary the pages label, from the era (null when the era does not define it). */
 export function sessionTimes(era, rules = {}) {
   const s = era?.segments || {};
