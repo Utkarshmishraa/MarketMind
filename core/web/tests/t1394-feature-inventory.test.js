@@ -1,4 +1,4 @@
-import {readFileSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
@@ -7,7 +7,7 @@ import {describe, expect, it} from 'vitest';
 // nightly full suite only; this checks the file itself on every unit run, so a broken or ambiguous entry is caught the
 // day it is written, not at night. Every page has a name, a route and items; every item id is unique and every item has
 // exactly one state: present (a selector), absent (its selector must be gone; a retired item also says why) or proven
-// by a named spec (a state the walk cannot reach).
+// by a named spec or unit test (a state the walk cannot reach).
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FILE = path.join(HERE, 'e2e', 't1394-feature-inventory.json');
 const INVENTORY = JSON.parse(readFileSync(FILE, 'utf8'));
@@ -47,7 +47,9 @@ describe('T-1394 feature inventory file', () => {
       const where = `${i.id} on ${i.page}`;
       const state = stateOf(i);
       if (state === 'proven') {
-        expect(i.provenBy, where).toMatch(/^[\w.-]+\.spec\.ts$/);
+        // a browser spec beside the inventory, or (T-2307) a unit test of the client one folder up; it must exist
+        expect(i.provenBy, where).toMatch(/^([\w.-]+\.spec\.ts|\.\.\/[\w.-]+\.test\.jsx?)$/);
+        expect(existsSync(path.join(HERE, 'e2e', i.provenBy)), `${where}: ${i.provenBy} exists`).toBe(true);
         expect(i.sel, `${where}: a proven item has no selector of its own`).toBeUndefined();
         expect(i.absent, where).toBeUndefined();
         continue;

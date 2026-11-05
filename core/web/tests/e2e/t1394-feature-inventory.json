@@ -437,15 +437,15 @@
     },
     {
      "id": "DESK-09",
-     "provenBy": "t2516-desk-states.spec.ts"
+     "provenBy": "../t2516-desk-states.test.jsx"
     },
     {
      "id": "DESK-10",
-     "provenBy": "t2516-desk-states.spec.ts"
+     "provenBy": "../t2516-desk-states.test.jsx"
     },
     {
      "id": "DESK-13",
-     "provenBy": "t2516-desk-states.spec.ts"
+     "provenBy": "../t2516-desk-states.test.jsx"
     },
     {
      "id": "DESK-17",
@@ -453,15 +453,15 @@
     },
     {
      "id": "DESK-21",
-     "provenBy": "t2516-desk-states.spec.ts"
+     "provenBy": "../t2516-desk-states.test.jsx"
     },
     {
      "id": "DESK-28",
-     "provenBy": "t2516-desk-states.spec.ts"
+     "provenBy": "../t2516-desk-states.test.jsx"
     },
     {
      "id": "DESK-31",
-     "provenBy": "t2516-desk-states.spec.ts"
+     "provenBy": "../t2516-desk-states.test.jsx"
     },
     {
      "id": "DESK-41",
