@@ -19,14 +19,14 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 5 Nov 15:49 IST · `8ead4567` · deployed, check passed · T-2792, T-2813, T-2822, T-2844, T-2846, T-2847, T-2877, T-2878, T-2883, T-2897, T-2901, T-2913, T-2919, T-2922
-- 5 Nov 08:05 IST · `c0e9804d` · deployed (market-data), check passed · T-2136
+- 5 Nov 15:49 IST · `8ead4567` · deployed, check passed · T-2792, T-2813, T-2822, T-2844, T-2846, T-2847, T-2877, T-2878, T-2883, T-2897, T-2901, T-2913, T-2919, T-2921, T-2922
+- 5 Nov 08:05 IST · `c0e9804d` · deployed (market-data), check passed · T-2136, T-2814
 - 5 Nov 07:55 IST · `398c5ad6` · deployed (web), check passed · web at 398c5ad6; no ticket names this commit
 - 5 Nov 07:54 IST · `398c5ad6` · deployed (trades), check passed · T-1151
 - 5 Nov 07:11 IST · `e82af034` · deployed (web), check passed · web at e82af034; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (58):
+**Open P0/P1 tickets** (59):
 
 - T-2897 P0 (in review): After an add a held leg shows three different risk figures (NIFTY26NOV24500CE 5 Nov 11:03: risk_at_stop Rs 11…
 - T-1581 P1 (blocked): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
@@ -53,7 +53,7 @@
 - T-2757 P1 (todo): Staged T1 at 1.5 R doubles ideas passing the live cost_share loss filter (CE dev trades 22.7k -> 43.0k): revi…
 - T-2759 P1 (todo): EMA 9/20 vs 9/21 study done (64 variants, both indices, 5m/15m): no variant supported; 5m loses 0.16-0.77 R/t…
 - T-2762 P1 (in review): Confirmation groups (mandate 4.1-4.2): 7 groups, one vote each, stored at signal time, trend-contradiction wa…
-- … and 33 more (Development page)
+- … and 34 more (Development page)
 
 **Waits on the owner** (0; the Development page's Needs you rule):
 
@@ -80,7 +80,7 @@
 - T-2642 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
 - T-2668 (todo): Local AI model stays loaded all session: Ollama llama-server holds 7.8 GB RAM from 09:30 (host 24.7 of 31.4 G…
 - T-2678 (todo): market-data option quotes p95 2.0 s at 13:32 (likely why strike checks still say 'no quote read' 90 vs 9, T-2…
-- T-2679 (todo): A personal option opened while its idea was on the Desk carries no idea link (ETERNAL 350 CE 10:22; idea id a…
+- T-2679 (in review): A personal option opened while its idea was on the Desk carries no idea link (ETERNAL 350 CE 10:22; idea id a…
 - T-2691 (todo): Trader give-back and re-entry awareness (advisory, never a block): 2 Nov peak +39,918 at 12:16, closed +11,83…
 - T-2830 (todo): Desk Explain read still 0.5-1.1 s in session perf probes (4 Nov) after the async explain change; acceptance:…
 - T-2876 (todo): [perf] read history over budget
