@@ -9,7 +9,6 @@ import Shell from '../components/shell/Shell.jsx';
 import Strip, {AlertsButton} from '../components/shell/Strip.jsx';
 import {PAGES} from '../components/shell/nav.js';
 import {alertButtonView, criticalNotice, railInitial, railReducer} from '../lib/ui-core/rail.js';
-import {tickerMode, tickerSeconds} from '../lib/ui-core/ticker.js';
 import {LAYOUT} from '../lib/ui-layout.js';
 
 // T-2116 / T-2117 (owner 29 Oct 2026): the alerts rail is closed on every load and opens only from the header's alert
@@ -57,20 +56,6 @@ describe('T-2116 the alerts rail rule (lib/ui-core/rail.js)', () => {
     expect(criticalNotice(summary, true)).toBeNull();
     expect(criticalNotice({open: 2, critical: 0}, false)).toBeNull();
     expect(criticalNotice({open: 3, critical: 2}, false).text).toBe('2 critical alerts');
-  });
-});
-
-describe('T-2116 the index ticker rule (lib/ui-core/ticker.js)', () => {
-  it('is static when it fits, moves when it does not, and never moves with reduced motion', () => {
-    expect(tickerMode({trackW: 900, viewW: 1200})).toBe('static');
-    expect(tickerMode({trackW: 900, viewW: 300})).toBe('marquee');
-    expect(tickerMode({trackW: 900, viewW: 300, reducedMotion: true})).toBe('scroll');
-    expect(tickerMode({trackW: 900, viewW: 0}), 'not measured yet').toBe('static');
-  });
-  it('one loop takes (row + gap) / speed seconds, never under the minimum', () => {
-    const {pxPerSec, gap, minSeconds} = LAYOUT.ticker;
-    expect(tickerSeconds(2000, LAYOUT.ticker)).toBeCloseTo((2000 + gap) / pxPerSec, 1);
-    expect(tickerSeconds(10, LAYOUT.ticker)).toBe(minSeconds);
   });
 });
 

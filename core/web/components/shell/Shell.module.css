@@ -138,16 +138,10 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
   border-radius: var(--r-control); background: var(--actBg); color: var(--act); }
 .mktWarn[data-tone='crit'] { border-color: var(--critL); background: var(--critBg); color: var(--crit); }
 .mktWarn a { color: inherit; }
-/* the index row: static when it fits; else it moves (two copies, lib/ui-core/ticker.js); held on hover, focus or touch */
+/* the index row: T-2764: the indices wrap inside the strip's width (the track never outgrows it, so the row is static;
+   T-2767 deleted the moving loop) */
 .ticker { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; overflow: hidden; }
-.ticker[data-ticker='scroll'] { overflow-x: auto; scrollbar-width: none; }
-.ticker::-webkit-scrollbar { display: none; }   /* T-2169: the index row swipes with no bar drawn */
-/* T-2764: the indices wrap inside the strip's width (the track never outgrows it, so the row is static) */
-.tickerTrack { display: flex; align-items: center; gap: var(--ticker-gap); min-width: 0; max-width: 100%; }
-.ticker[data-ticker='marquee'] .tickerTrack { animation: ticker var(--ticker-s, 20s) linear infinite; }
-.ticker:hover .tickerTrack, .ticker:focus-within .tickerTrack, .ticker:focus .tickerTrack, .ticker[data-paused='true'] .tickerTrack { animation-play-state: paused; }
-@keyframes ticker { to { transform: translateX(calc(-50% - var(--ticker-gap) / 2)); } }
-@media (prefers-reduced-motion: reduce) { .ticker .tickerTrack { animation: none !important; } .ticker { overflow-x: auto; } }
+.tickerTrack { display: flex; align-items: center; min-width: 0; max-width: 100%; }
 .mktTable { flex: 0 1 auto; min-width: 0; border-collapse: collapse; font-size: var(--f12); }
 .mktTable, .mktTable tbody { display: flex; flex-wrap: wrap; gap: 2px var(--ticker-index-gap); }   /* T-2580: layout.json ticker.indexGap */
 .mktTable tr { display: flex; align-items: baseline; gap: 2px; }
