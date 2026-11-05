@@ -151,9 +151,9 @@ def test_t2803_warmed_routes_never_read_their_source_on_a_request(monkeypatch):
     def build():
         app = FastAPI()
 
-        @app.get("/a")
         def read_a():
             return {"a": 1}
+        app.add_api_route("/a", read_a, methods=["GET"])   # a fixture route, not a service route (route counter)
         return app
 
     calls = _count_source_reads(monkeypatch)
