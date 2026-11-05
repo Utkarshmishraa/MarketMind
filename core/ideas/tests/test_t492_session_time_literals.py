@@ -103,6 +103,7 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "deploy/docker/Mirror-Archive.ps1": (1, "G9: Windows task times, hold windows and freeze copies (audit G9 items 1-3)"),
     "core/config/alerts.yaml": (2, "KEEP: daily summary from 15:45 and watchlist show_from 08:00 display policy times"),
     "core/config/batches.yaml": (4, "G8: batch slots, day / retry hold, ban-list slots, recorder window (audit G8 item 3)"),
+    "core/config/gift_nifty.yaml": (3, "KEEP: GIFT NIFTY (NSE IX, another exchange) session hours 15:40 / 15:55 / 16:00, which config/session_schedule.yaml (NSE segments) does not hold; measured from Kite minute history and the NSE IX circular cited in the file (T-2786)"),
     "core/config/broker_rules.yaml": (6, "KEEP: Zerodha MIS square-off times (broker facts, cited in the file): 3 regular + 3 for the Muhurat 8 Nov 2026 row (T-1642, Zerodha bulletin 461711)"),
     "core/config/family_basis.yaml": (1, "KEEP: basis text naming the 09:30 plan"),
     "core/config/market_events.yaml": (2, "G8: ban-list evening cutoff 16:00 and decision time 10:00 (audit G8 item 7)"),
@@ -112,6 +113,7 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "core/config/signal_variants.yaml": (2, "G4: replay variant time_exit / window_end (research variants of the engine rules)"),
     # T-2607: newly seen by HM_PAIR (the guard got stricter, nothing new was written): a broker fact, not a session time
     "core/jobs/runner.py": (1, "KEEP: (hour, minute) >= KITE_TOKEN_EXPIRY_IST, Kite's daily token expiry at 06:00 IST (a broker fact, Kite Connect docs), not a session time"),
+    "core/market_data/gift_nifty.py": (1, "KEEP: NSE IX weekday rule of GIFT NIFTY's own hours (config gift_nifty.yaml hours.weekdays, T-2786); NSE days still come from shared.session"),
     "core/market_data/options.py": (1, "G3: time(15, 30) expiry fallback fails open (audit G3 item 6: return None)"),
     "core/market_events/ban_retry.py": (2, "G8: 16:00 evening cutoff (audit G8 item 7)"),
     "core/ideas/ban_list.py": (3, "G8: ban-list evening cutoff 16:00 default (audit G8 item 7: anchor)"),
