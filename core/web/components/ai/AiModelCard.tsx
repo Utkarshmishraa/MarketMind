@@ -25,7 +25,7 @@ export function modelChip(word: unknown): {state: ChipState; label: string} {
 /** T-2868 (live 5 Nov: 'Model —'): why no model is named, in words. */
 export function modelReason(word: string): string {
   return word === 'idle' ? 'none loaded' : word === 'loading' ? 'loading' : word === 'checking' ? 'checking'
-    : word === 'loaded' ? 'loaded, name not sent' : 'not known: the AI status check did not answer';
+    : word === 'loaded' ? 'loaded, name not sent' : 'not known: no answer';   // the chip's sentence says why
 }
 
 export interface AiModelViewProps {

@@ -43,7 +43,7 @@ describe('T-1221 Start AI', () => {
     expect(off).toContain('it may be off');
     expect(view({model: null})).toContain('not checked yet');
     // T-2868 (live 5 Nov: 'Model —'): with no model named the row says why
-    expect(off).toMatch(/>Model<\/span><b[^>]*>not known: the AI status check did not answer<\/b>/);
+    expect(off).toMatch(/>Model<\/span><b[^>]*>not known: no answer<\/b>/);
     expect(view({model: {state: 'idle', checked_at: at, models: []} as AiModelState})).toMatch(/>Model<\/span><b[^>]*>none loaded<\/b>/);
   });
 

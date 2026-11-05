@@ -90,15 +90,17 @@ describe('System › AI', () => {
   it('T-2142: an AI job run on an earlier day shows its date, and a job that never ran says so', () => {
     const jobs = byId(systemAiCards({...on, jobs: [{name: 'Decision evidence intake', status: 'OK', last_run_at: '2026-10-20T05:28:00Z'},
       {name: 'Daily reference comparison', status: 'NOT_SCHEDULED', last_run_at: null}]})).jobs.rows;
-    expect(jobs.map((j: any) => j.label)).toEqual(['Decision evidence intake', 'Daily reference comparison']);
-    expect(jobs[0].value).toMatch(/^ok · 20 Oct, 10:58 IST · no fixed interval$/i);
-    expect(jobs[1].value).toMatch(/^not scheduled · never run · no fixed interval$/i);   // T-2532: the status in words, never its code
+    expect(jobs.map((j: any) => j.label)).toEqual(['Decision evidence intake · on demand', 'Daily reference comparison · on demand']);
+    expect(jobs[0].value).toMatch(/^ok · 20 Oct, 10:58 IST$/i);
+    expect(jobs[1].value).toMatch(/^not scheduled · never run$/i);   // T-2532: the status in words, never its code
   });
   // T-2868 (live 5 Nov: no cadence words on the AI jobs). Old code: the row ended at the last run.
   it('T-2868: each AI job says how often it runs, from the published interval', () => {
     const jobs = byId(systemAiCards({...on, jobs: [{name: 'Market news collection', status: 'OK', last_run_at: '2026-10-20T05:28:00Z', interval_seconds: 120},
       {name: 'Index', status: 'OK', last_run_at: null, interval_seconds: 21600}, {name: 'Once', status: 'OK', interval_seconds: null}]})).jobs.rows;
-    expect(jobs.map((j: any) => j.value.split(' · ').pop())).toEqual(['every 2 min', 'every 6 h', 'no fixed interval']);
+    expect(jobs.map((j: any) => j.label.split(' · ').pop())).toEqual(['every 2 min', 'every 6 h', 'on demand']);
+    expect(jobs[2].sentence).toMatch(/no fixed interval: it runs when it is started\.$/);
+    expect(jobs[0].sentence).toMatch(/runs every 2 min\.$/);
   });
 });
 
