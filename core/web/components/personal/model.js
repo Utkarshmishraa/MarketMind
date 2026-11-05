@@ -902,11 +902,16 @@ export function atOpenText(a, p = {}) {
   const nifty = !under || /^NIFTY( 50)?$/i.test(String(under));   // no underlying named: NIFTY's own move is the sentence
   const from = !isNum(inp.spot) ? '' : inp.spot_kind === 'close' && inp.spot_date ? ` from its ${istDate(inp.spot_date)} close (${fixed(inp.spot)})`
     : inp.spot_kind === 'live' ? ` from its live price (${fixed(inp.spot)})` : ` from its last traded price (${fixed(inp.spot)})`;
-  const move = nifty ? `If NIFTY opens ${gapWords(a.gap_pct)}${from}` : `If NIFTY opens ${gapWords(a.gap_pct)} and ${under} moves the same${from}`;
+  // T-2813 (5 Nov gap study): a measured beta says how much of NIFTY's gap the underlying takes; none = assumed the same
+  const measured = !nifty && isNum(a.beta) && a.beta !== 1;
+  const how = measured ? `moves about ${fixed(a.beta, 2)}× as much` : 'moves the same';
+  const move = nifty ? `If NIFTY opens ${gapWords(a.gap_pct)}${from}` : `If NIFTY opens ${gapWords(a.gap_pct)} and ${under} ${how}${from}`;
   const range = r ? ` (between ${sentenceMoney(r[0], {sign: true})} and ${sentenceMoney(r[1], {sign: true})})` : '';
   const model = kind === 'option' && isNum(inp.iv) ? ` Option model with IV ${fixed(Number(inp.iv) * 100, 1)}% (${IV_WORDS[inp.iv_source] || plainText(inp.iv_source || 'source not given')}).`
     : kind === 'future' ? ' A future moves point for point with its underlying.' : '';
-  const beta = a.assumption && !nifty ? ` Assumes ${under} moves like NIFTY (no beta is measured).` : '';
+  const note = measured ? ` Ratio measured from ${under}'s opens over 2 years (RESEARCH)${a.assumption ? `; ${plainText(a.assumption)}` : ''}.` : '';
+  const low = /explains little/i.test(String(a.assumption || ''));
+  const beta = measured ? note : !nifty && a.assumption ? (low ? ` ${plainText(a.assumption)}.` : ` Assumes ${under} moves like NIFTY (no beta is measured).`) : '';
   return {valued: true, text: `At open ≈ ${sentenceMoney(a.rupees, {sign: true})}`, label,
     tone: Number(a.rupees) > 0 ? 'up' : Number(a.rupees) < 0 ? 'down' : undefined,
     title: `${move}, this ${kind} likely changes by about ${sentenceMoney(a.rupees, {sign: true})}${range}.${model}${beta} ${researchEnd(label)}`};
