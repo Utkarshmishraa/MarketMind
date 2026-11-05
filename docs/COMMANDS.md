@@ -431,8 +431,10 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
 - About 20 minutes with 3 workers. Editing the ideas / strategies / costs / validation / risk / backtest config,
   `core/config/paper_ledger.yaml` (T-2735: the backtest's slippage) or `core/backtest/core/gate_store.py` makes the
   results stale until this rebuild.
-- T-2735 IV benchmark (modelled vs recorded premiums of the REAL_OPTION trades, old constant IV vs `iv_model`,
-  read-only on the cache): `python -m backtest.tools.iv_benchmark --trades <trades.jsonl> --root <data root> --out <file.json>`.
+- T-2735 / T-2647 option pricing benchmark (modelled vs recorded Kite premiums: every recorded contract by moneyness,
+  days to expiry and index/stock, the REAL_OPTION trades' return error, and whether the model flips a family's
+  after-cost sign; read-only on the cache, ~2 h on the full cache):
+  `python -m backtest.tools.iv_benchmark --trades <trades.jsonl> --root <data root> --out <file.json> [--text <file.txt> --header <method.txt>]`.
   T-2736 pre-registered study (development folds; `--holdout` scores the holdout ONCE per pre-registration):
   `python -m backtest.tools.preregistered_study --prereg backtest/studies/t2736_preregistration.json --trades NAME=FILE ... --out <dir>`.
   Off-market only; for a run against the live cache use a throwaway container with the replay-data volume mounted `:ro`.
