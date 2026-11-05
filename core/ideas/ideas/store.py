@@ -2450,6 +2450,32 @@ class IdeaStore:
                 written += 1
         return written
 
+    def session_version(self, session: str) -> tuple:
+        """T-2891 / T-2939: a stamp of everything stored about the ideas OPENED on ``session`` (their rows, events,
+        outcomes, Tracker links, inbox cards, marks and process notes), from indexed reads only (no payload decoded).
+        A settled session's read models (Day review, session outcomes) are kept on this stamp: the decisions
+        database's own version (size, mtime, change-bus sequence) moves on every write of TODAY's session, so a past
+        session's body was rebuilt (4.9 s in the session) although nothing of that session had changed."""
+        ids = "SELECT idea_id FROM ideas WHERE opened_session=?"
+        parts = [("ideas", "SELECT count(*), max(updated_at), max(status) FROM ideas WHERE opened_session=?"),
+                 ("idea_events", f"SELECT count(*), max(rowid) FROM idea_events WHERE idea_id IN ({ids})"),
+                 ("idea_outcomes", "SELECT count(*), max(updated_at) FROM idea_outcomes WHERE session=?"),
+                 ("idea_position_links", f"SELECT count(*), max(updated_at) FROM idea_position_links"
+                                         f" WHERE idea_id IN ({ids})"),
+                 ("idea_marks", f"SELECT count(*), max(recorded_at) FROM idea_marks WHERE idea_id IN ({ids})"),
+                 ("idea_process_journal", f"SELECT count(*), max(entry_id) FROM idea_process_journal"
+                                          f" WHERE idea_id IN ({ids})"),
+                 ("idea_alert_snapshots", f"SELECT count(*), max(first_shown_at) FROM idea_alert_snapshots"
+                                          f" WHERE idea_id IN ({ids})")]
+        from ideas.inbox import IDEA_ID_EXPR
+        parts.append(("notification_inbox", f"SELECT count(*), max(decided_at), max(status),"
+                                            f" sum(length(history_json)) FROM notification_inbox"
+                                            f" WHERE {IDEA_ID_EXPR} IN ({ids})"))
+        with self.connect() as conn:
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            return (session, *(tuple(conn.execute(sql, (session,)).fetchone()) if name in tables else None
+                               for name, sql in parts))
+
     def outcomes(self, session: str | None = None) -> list[dict]:
         with self.connect() as conn:
             sql = "SELECT * FROM idea_outcomes" + (" WHERE session=?" if session else "") + " ORDER BY entry_bar_time"
