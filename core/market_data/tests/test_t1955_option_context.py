@@ -78,3 +78,32 @@ def test_a_confluence_that_cannot_be_computed_is_null_with_its_reason(tmp_path, 
     body = client.get("/api/market/option-context/NIFTY").json()
     assert body["confluence"] is None and body["confluence_error"] == "ValueError: SIMULATED compute failure"
     assert body["analytics"]["spot_price"] == 22421.95
+
+
+def test_the_confluence_and_the_index_list_are_read_together_not_one_after_another(tmp_path, monkeypatch):
+    """T-2915 (perf probe 5 Nov: option-context over its 500 ms budget): the chain, the confluence and the index list
+    were awaited one after another, so the answer took their sum. Here the confluence model can finish only once the
+    index list was asked for, and vice versa: old code (sequential) times the confluence out and answers it null."""
+    import asyncio
+    client, _ = _client(tmp_path, monkeypatch, CountingKite())
+    model, indices_read = client.app.state.signal_model, client.app.state.sources.indices
+    asked: dict[str, asyncio.Event] = {}
+
+    def event(name):
+        return asked.setdefault(name, asyncio.Event())
+
+    async def signal_model(symbol, show, version=None):
+        event("confluence").set()
+        await asyncio.wait_for(event("index").wait(), 0.5)    # sequential code: the index list is not asked yet
+        return await model(symbol, show)
+
+    async def indices():
+        event("index").set()
+        await asyncio.wait_for(event("confluence").wait(), 0.5)
+        return await indices_read()
+
+    client.app.state.signal_model = signal_model
+    monkeypatch.setattr(client.app.state.sources, "indices", indices)
+    body = client.get("/api/market/option-context/NIFTY").json()
+    assert body["confluence_error"] is None and body["confluence"] is not None
+    assert body["index_error"] is None and body["index"]["symbol"] == "NIFTY"

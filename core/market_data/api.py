@@ -475,19 +475,32 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         the analytics read also summed the day's OI timeline and the previous session from the snapshot store, figures
         the market context never uses. Here the chain is served once and the analytics come from it; no timeline or
         previous-session read. A chain that cannot be served answers like the chain route (KiteError -> its HTTP
-        status); a confluence or index row that cannot be had is null with its reason (as the separate reads were)."""
-        chain, analytics = await sources.chain_and_analytics(symbol)
-        conf = conf_error = None
+        status); a confluence or index row that cannot be had is null with its reason (as the separate reads were).
+        T-2915 (perf probe 5 Nov: option-context over its 500 ms read budget): the three parts were read one after
+        another, so the answer took the SUM of the chain, the confluence model and the index list; they are independent
+        reads, so they now run together and the answer takes the slowest one."""
+        async def confluence():
+            try:
+                return signals_api.confluence_payload(await app.state.signal_model(symbol, 2),
+                                                      app.state.signal_cfg, 2), None
+            except Exception as exc:  # noqa: BLE001 - reported as confluence_error (the separate read was a missing block)
+                return None, f"{type(exc).__name__}: {exc}"[:200]
+
+        async def index_row():
+            try:
+                return next((r for r in (await sources.indices()).get("indices", [])
+                             if isinstance(r, dict) and r.get("symbol") == symbol.strip().upper()), None), None
+            except KiteError as exc:
+                return None, f"{type(exc).__name__}: {exc}"[:200]
+
+        conf_task, index_task = asyncio.ensure_future(confluence()), asyncio.ensure_future(index_row())
         try:
-            conf = signals_api.confluence_payload(await app.state.signal_model(symbol, 2), app.state.signal_cfg, 2)
-        except Exception as exc:  # noqa: BLE001 - reported as confluence_error (the separate read was a missing block)
-            conf_error = f"{type(exc).__name__}: {exc}"[:200]
-        index = index_error = None
-        try:
-            index = next((r for r in (await sources.indices()).get("indices", [])
-                          if isinstance(r, dict) and r.get("symbol") == symbol.strip().upper()), None)
-        except KiteError as exc:
-            index_error = f"{type(exc).__name__}: {exc}"[:200]
+            chain, analytics = await sources.chain_and_analytics(symbol)
+        except BaseException:
+            for task in (conf_task, index_task):
+                task.cancel()
+            raise
+        (conf, conf_error), (index, index_error) = await asyncio.gather(conf_task, index_task)
         return {"symbol": symbol.strip().upper(), "provider": KITE,
                 "chain": {k: v for k, v in chain.items() if not k.startswith("_")}, "analytics": analytics,
                 "confluence": conf, "confluence_error": conf_error, "index": index, "index_error": index_error}
