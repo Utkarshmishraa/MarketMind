@@ -546,7 +546,28 @@ def _ist(value) -> datetime | None:
     return parsed.astimezone(IST) if parsed else None
 
 
-def closed_rule_review(pos: dict, *, event_types, idea_linked: bool, limits: dict, slip: dict | None) -> dict:
+def chase_check(pos: dict, label: str, chase: float | None, idea_linked: bool, idea_entry: float | None) -> dict:
+    """T-2929 (live 5 Nov, MUTHOOTFIN 2850 CE: fill 72.08 vs the idea's entry 88.50, checked "no alert linked"): the
+    leg's first fill against the linked idea's entry. Paying more than the entry by more than the chase limit (a buy;
+    receiving less, a sale) is BROKEN. No linked idea: N/A; a linked idea without a recorded entry or fill: UNAVAILABLE."""
+    if not idea_linked:
+        return {"id": "chase", "label": label, "status": "N/A", "detail": "personal trade, no alert linked"}
+    fill = _num(pos.get("entry_price") if pos.get("entry_price") is not None else pos.get("avg_price"))
+    if idea_entry is None or fill is None or idea_entry <= 0:
+        return {"id": "chase", "label": label, "status": "UNAVAILABLE",
+                "detail": "the linked idea's entry price is not recorded with the leg" if idea_entry is None
+                else "the leg's fill price is unknown"}
+    sell = str(pos.get("side") or "").upper() == "SELL"
+    pct = ((idea_entry - fill) if sell else (fill - idea_entry)) / idea_entry * 100
+    words = f"fill {_fmt_price(fill)} vs the idea's entry {_fmt_price(idea_entry)} ({pct:+.1f}% against you)"
+    if chase is None:
+        return {"id": "chase", "label": label, "status": "UNAVAILABLE",
+                "detail": f"{words}; the chase limit (risk.yaml) is not readable"}
+    return {"id": "chase", "label": label, "status": "BROKEN" if pct > chase else "KEPT", "detail": words}
+
+
+def closed_rule_review(pos: dict, *, event_types, idea_linked: bool, limits: dict, slip: dict | None,
+                       idea_entry: float | None = None) -> dict:
     """The rule checks of ONE closed leg, from its fills, the stop recorded at entry and the settings only. Each check
     {id, label, status KEPT | BROKEN | N/A | UNAVAILABLE, detail}; `broken` names the broken ids, `verdict` is
     RULES_BROKEN / PARTLY_CHECKED / RULES_KEPT and `learn` names only the broken rules and their cost. Advisory only."""
@@ -598,12 +619,10 @@ def closed_rule_review(pos: dict, *, event_types, idea_linked: bool, limits: dic
         ok = start <= entry_hm < last_entry
         checks.append({"id": "window", "label": f"Entry inside {start}–{last_entry}", "status": "KEPT" if ok else "BROKEN",
                        "detail": f"entry {entry_hm} (risk.yaml last_new_entry_time_ist: the spot freezes at {last_entry})"})
-    # 3 chase limit: needs the alert's entry, which the Orchestrator holds (never stored with the leg)
+    # 3 chase limit: the fill against the linked idea's entry (T-2929: recorded with the leg's idea match)
     chase = limits.get("chase_pct")
     label = f"Fill within the chase limit {chase:g}%" if chase is not None else "Fill within the chase limit"
-    checks.append({"id": "chase", "label": label, "status": "UNAVAILABLE" if idea_linked else "N/A",
-                   "detail": "the linked idea's entry is not stored with the leg (the ideas service's chase check on the "
-                             "open row is the measured one)" if idea_linked else "personal trade, no alert linked"})
+    checks.append(chase_check(pos, label, chase, idea_linked, idea_entry))
     # 4 exit at or before the stop
     if stop is None:
         checks.append({"id": "exitStop", "label": "Exit at or before the stop", "status": "N/A", "detail": "no stop recorded"})

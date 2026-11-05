@@ -59,7 +59,7 @@ def test_migration_8_backs_up_first_and_keeps_every_existing_row(tmp_path):
         c.execute("INSERT INTO personal_positions VALUES ('p1','k','CLOSED',NULL,'2026-10-30','2026-10-30',"
                   "'2026-10-30','{}')")
     result = ensure_personal_schema(path)
-    assert result.applied == [8] and result.backup_path                        # backed up before the pending one
+    assert result.applied == [8, 9] and result.backup_path                        # backed up before the pending one
     with sqlite3.connect(path) as c:
         assert c.execute("SELECT payload FROM personal_day_net").fetchall() == [('{"value": 1.5}',)]
         assert c.execute("SELECT id FROM personal_positions").fetchall() == [("p1",)]

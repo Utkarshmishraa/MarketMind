@@ -219,3 +219,69 @@ def test_t2909_a_leg_on_a_never_alerted_idea_matches_it(tmp_path):
     _store_leg(t, "p1", SHOWN + timedelta(minutes=3))
     assert asyncio.run(t.match_ideas(SHOWN + timedelta(hours=1))) == 1
     assert (_rows(t)["p1"]["state"], _rows(t)["p1"]["idea_id"]) == ("IDEA", "quiet")
+
+
+# ── T-2928 / T-2929: the ideas service's link is kept after the idea ended; the chase check uses the idea's entry ─────
+
+def _linked_idea(position_id: str, state: str = "CLOSED") -> dict:
+    """MUTHOOTFIN 2850 CE, 5 Nov (SIMULATED): alerted 09:45, linked automatically to the 14:28 buy, expired 15:00."""
+    idea = _idea("d1a2", SHOWN, family="STAGED_BREAKOUT")
+    idea["events"].append({"event_id": "x-d1a2", "type": "IDEA_EXPIRED", "at": (SHOWN + timedelta(hours=5)).isoformat()})
+    return {**idea, "status": "EXPIRED", "entry": 88.5,
+            "approval": {"link_state": state, "link_id": "L1", "position_id": position_id, "close_kind": "EARLY_EXIT"}}
+
+
+def test_t2928_the_ideas_service_link_wins_over_the_window_and_keeps_the_idea_entry():
+    late = _leg(SHOWN + timedelta(hours=4, minutes=43), leg_id="mut")   # outside the 60 min rule window
+    assert idea_match.match_leg(late, [_linked_idea("mut")], WINDOW)["state"] == "OWN_CALL"
+    found, basis = idea_match.decide(late, [_linked_idea("mut")], WINDOW)
+    assert (found["state"], found["idea_id"], found["idea_entry"], basis) == ("IDEA", "d1a2", 88.5, "IDEA_LINK")
+    other, basis = idea_match.decide(late, [_linked_idea("someone-else")], WINDOW)
+    assert (other["state"], basis) == ("OWN_CALL", "RULE")
+    skipped, _ = idea_match.decide(late, [_linked_idea("mut", state="SKIPPED")], WINDOW)
+    assert skipped["state"] == "OWN_CALL", "only a link that held the leg (ENTERED / CLOSED) counts"
+
+
+def test_t2928_an_own_call_recorded_while_open_is_matched_again_once_after_the_close(tmp_path):
+    """The old code wrote the match once at the first pass after the fill (before the ideas service linked it), so the
+    closed leg stayed 'personal trade, no alert linked'."""
+    t = _tracker(tmp_path, {"2026-10-29": [_linked_idea("mut")]})
+    entered = SHOWN + timedelta(hours=4, minutes=43)
+    _store_leg(t, "mut", entered)   # closed 30 min after the entry
+    with t.repo.connect() as conn:   # the first pass, while the leg was open and not linked yet
+        idea_match.record(conn, "mut", idea_match.match_leg(_leg(entered, leg_id="mut"), [], WINDOW), "RULE", WINDOW,
+                          entered + timedelta(seconds=20))
+    assert asyncio.run(t.match_ideas(entered + timedelta(hours=1))) == 1
+    row = _rows(t)["mut"]
+    assert (row["state"], row["idea_id"], row["basis"], row["idea_entry"]) == ("IDEA", "d1a2", "IDEA_LINK", 88.5)
+    assert t.trade_idea("mut") == {"idea_id": "d1a2", "basis": "IDEA_LINK", "idea_entry": 88.5}
+    calls: list = []
+    t2 = _tracker(tmp_path, {"2026-10-29": []}, calls=calls)
+    assert asyncio.run(t2.match_ideas(entered + timedelta(hours=2))) == 0 and calls == [], "re-checked once, then never"
+
+
+def test_t2928_an_own_call_rechecked_after_close_with_no_link_stays_own_call_and_is_not_read_again(tmp_path):
+    calls: list = []
+    t = _tracker(tmp_path, {"2026-10-29": []}, calls=calls)
+    entered = SHOWN + timedelta(minutes=3)
+    _store_leg(t, "own", entered)
+    with t.repo.connect() as conn:
+        idea_match.record(conn, "own", idea_match.match_leg(_leg(entered, leg_id="own"), [], WINDOW), "RULE", WINDOW,
+                          entered + timedelta(seconds=20))
+    assert asyncio.run(t.match_ideas(entered + timedelta(hours=1))) == 0 and calls == ["2026-10-29"]
+    assert _rows(t)["own"]["state"] == "OWN_CALL"
+    calls.clear()
+    assert asyncio.run(t.match_ideas(entered + timedelta(hours=2))) == 0 and calls == []
+
+
+def test_t2929_the_closed_leg_chase_check_is_measured_against_the_linked_idea_entry():
+    from trades.personal_rules import chase_check
+    label = "Fill within the chase limit 10%"
+    leg = {"side": "BUY", "entry_price": 72.075}
+    kept = chase_check(leg, label, 10.0, True, 88.5)
+    assert kept["status"] == "KEPT" and "fill 72.08 vs the idea's entry 88.5" in kept["detail"]
+    assert chase_check({"side": "BUY", "entry_price": 99.0}, label, 10.0, True, 88.5)["status"] == "BROKEN"
+    assert chase_check({"side": "SELL", "entry_price": 79.0}, label, 10.0, True, 88.5)["status"] == "BROKEN"
+    assert chase_check(leg, label, 10.0, True, None)["status"] == "UNAVAILABLE"
+    assert chase_check(leg, label, 10.0, False, 88.5) == {"id": "chase", "label": label, "status": "N/A",
+                                                         "detail": "personal trade, no alert linked"}

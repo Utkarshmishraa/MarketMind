@@ -594,6 +594,21 @@ class PersonalTracker(LivePriceMixin):
             return None
         return {"event_id": row["event_id"], "idea_id": row["idea_id"], "recorded_at": row["recorded_at"]}
 
+    def trade_idea(self, position_id: str) -> dict | None:
+        """T-2928 / T-2929: the idea this leg came from: the owner's own link (``idea_link_for``), else the recorded
+        idea match (trades/idea_match.py: the ideas service's link, kept after the idea ended, or the rule).
+        {"idea_id", "basis", "idea_entry"} or None (an own call, or not matched yet)."""
+        user = self.idea_link_for(position_id)
+        with self.repo.connect() as conn:
+            match = idea_match.matches_for(conn, [position_id]).get(position_id)
+        if user is not None:
+            same = match is not None and match.get("idea_id") == user.get("idea_id")
+            return {"idea_id": user.get("idea_id"), "basis": "USER_LINK",
+                    "idea_entry": match.get("idea_entry") if same else None}
+        if match is not None and match.get("state") == idea_match.IDEA and match.get("idea_id"):
+            return {"idea_id": match["idea_id"], "basis": match.get("basis"), "idea_entry": match.get("idea_entry")}
+        return None
+
     def record_idea_link(self, position_id: str, body: dict) -> dict | None:
         """Record the user's explicit personal-trade link to an idea; this is annotation only."""
         action = str(body.get("action") or "").upper()
@@ -651,7 +666,7 @@ class PersonalTracker(LivePriceMixin):
                 if days and not all(d in ideas for d in days):
                     continue   # its ideas are not all read yet: never an "Own call" from a missing read
                 found, basis = idea_match.decide(leg, [i for d in days for i in ideas[d]], window)
-                recorded += idea_match.record(conn, leg["id"], found, basis, window, now)
+                recorded += idea_match.record(conn, leg["id"], found, basis, window, now, recheck=leg["_recheck"])
         if recorded:
             log.info("personal_idea_match_recorded legs=%s", recorded)
         return recorded
@@ -3265,7 +3280,7 @@ class PersonalTracker(LivePriceMixin):
             types = [e["type"] for e in view["events"]]
             view["review"] = self.rule_review(pos, types, exit_slip(
                 pos, types, abs(pos.get("closed_quantity") or pos.get("quantity") or 0) or None, r["trade_risk"]),
-                view["idea_link"])
+                self.trade_idea(pos["id"]))   # T-2929: the owner's link, else the recorded idea match
         # T-1185: the same answer split in two: what was filled and what the leg made (never from a level), and MIA's
         # advice (levels, trailed stop, your plan). The flat fields above stay for every existing reader.
         view["facts"] = {k: view.get(k) for k in FACT_KEYS if k in view}
@@ -3277,7 +3292,8 @@ class PersonalTracker(LivePriceMixin):
         if PersonalTracker._adv_limits is None:
             PersonalTracker._adv_limits = advisory_limits()
         return closed_rule_review(pos, event_types=event_types, idea_linked=idea_link is not None,
-                                  limits=PersonalTracker._adv_limits, slip=slip)
+                                  limits=PersonalTracker._adv_limits, slip=slip,
+                                  idea_entry=(idea_link or {}).get("idea_entry"))
 
     @classmethod
     def _contract(cls, pos: dict, costs_cfg, carried: bool) -> dict:
@@ -3579,7 +3595,9 @@ class PersonalTracker(LivePriceMixin):
                 "quantity": quantity, "lot_size": lot, "gross_pnl": gross, "costs": costs, "net_pnl": net,
                 "net_pnl_reason": net_reason, "pnl_basis": pos.get("pnl_basis"),
                 **{k: r[k] for k in ("r_multiple", "r_gross", "r_net", "r_basis")},
-                "exit_slip": slip, "review": self.rule_review(pos, types, slip, self.idea_link_for(pos["id"])),
+                # T-2928: the idea the leg came from (the owner's link, else its recorded match), kept after close
+                "idea_link": (idea := self.trade_idea(pos["id"])),
+                "exit_slip": slip, "review": self.rule_review(pos, types, slip, idea),
                 "user_stop_moves": (user_plan.get("moves") or []) if user_plan else [],
                 "hold_minutes": round((closed - opened).total_seconds() / 60, 1) if opened and closed else None,
                 "outcome": outcome, "no_stop_reason": no_stop_reason, "stop": stop, "stop_source": stop_source,
