@@ -125,3 +125,13 @@ def test_an_intraday_drift_fitted_on_the_early_part_closes_the_held_out_return_e
     text = ib.study_text({"fit_end": DAY.isoformat(), "candidates": list(ib.PATH_CANDIDATES), "verdict": verdict,
                           "snapshot": snap, "trades": trades})
     assert "INTRADAY_DRIFT   STOCK h(min after open)" in text and "PREV_ATM_LEVEL   point in time" in text
+
+
+def test_a_combination_applies_the_outer_candidate_on_the_inner_candidates_iv():
+    base = engine.IvPath(0.25, 1000.0, 2.47, 0.1, 1.2)
+    params = {"INTRADAY_DRIFT": {"STOCK": {"h": {15: 0.0, 75: -0.1}}},
+              "PREV_ATM_LEVEL": {"XYZ": [(DAY.isoformat(), 0.4)]}}
+    combo = ib.candidate_vol("INTRADAY_DRIFT+PREV_ATM_LEVEL", params, base, CALLS[2], NEXT, "STOCK", "XYZ")
+    late = datetime.combine(NEXT, time(10, 30), IST)
+    assert combo.base.sigma0 == 0.4 and combo.at(late)(1000.0) == pytest.approx(0.4 * math.exp(-0.1))
+    assert "INTRADAY_DRIFT+PREV_ATM_LEVEL" in ib.STUDY_SETS["path_post_hoc"]

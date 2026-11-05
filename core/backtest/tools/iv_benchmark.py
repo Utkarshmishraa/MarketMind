@@ -480,7 +480,10 @@ def surface_vol(base, contract: Contract, session: date, surface: dict, kind: st
 # ── T-2998 follow-up: candidates for the premium PATH over the holding (how the contract's IV moves in a session) ──
 
 PATH_CANDIDATES = ("STICKY_STRIKE", "STICKY_MONEYNESS", "SPOT_BETA", "INTRADAY_DRIFT", "PREV_ATM_LEVEL")
-STUDY_SETS = {"level": CANDIDATES, "path": PATH_CANDIDATES}
+# combinations of path candidates (applied right to left: "A+B" = A on top of B), scored after the path set as an
+# exploratory POST-HOC set: chosen after the held-out results, so never judged as a pre-registered test
+PATH_COMBOS = ("INTRADAY_DRIFT+PREV_ATM_LEVEL", "INTRADAY_DRIFT+STICKY_STRIKE")
+STUDY_SETS = {"level": CANDIDATES, "path": PATH_CANDIDATES, "path_post_hoc": PATH_COMBOS}
 NEAR_MONEY = 0.05           # |ln(K/S)| of the points that fit the spot beta and the intraday drift
 ATM_BAND = 0.02             # |ln(K/S)| of the points that make a session's recorded ATM IV
 PREV_ATM_MAX_DAYS = 7       # the previous session's ATM IV is used only this many calendar days back
@@ -594,7 +597,12 @@ def _level_ref(base):
 
 
 def candidate_vol(name: str, params: dict, base, contract: Contract, session: date, kind: str, underlying: str):
-    """The IV of candidate ``name`` (fitted ``params``) for one contract and session, from the configured ``base``."""
+    """The IV of candidate ``name`` (fitted ``params``) for one contract and session, from the configured ``base``;
+    ``A+B`` = candidate A applied to candidate B's IV."""
+    if "+" in name:
+        outer, inner = name.split("+", 1)
+        inner_vol = candidate_vol(inner, params, base, contract, session, kind, underlying)
+        return candidate_vol(outer, params, inner_vol, contract, session, kind, underlying)
     if name in CANDIDATES:
         return surface_vol(base, contract, session, params[name], kind)
     sigma0, ref = _level_ref(base)
@@ -628,7 +636,7 @@ def fit_candidates(points: list, fit_end: date, study_set: str) -> dict:
     """Every candidate of ``study_set`` fitted on the FIT part of the snapshot points (PREV_ATM_LEVEL is point in time
     on every session, no fit). ``points``: (session, kind, contract, spot bar, close, base vol, observed, underlying)."""
     fit = [p for p in points if p[6] and _part(p[0], fit_end) == "FIT"]
-    if study_set == "level":
+    if study_set == "level":   # every path set (path, path_post_hoc) shares the path fits below
         rows = [(kind, log_moneyness(spot.close, c.strike), dte_bucket(s, c.expiry),
                  math.log(observed / _sigma(vol, spot))) for s, kind, c, spot, _, vol, observed, _ in fit]
         return {name: fit_surface(rows, name) for name in CANDIDATES}, len(rows)
@@ -834,7 +842,7 @@ def study_text(study: dict, header: str = "") -> str:
     lines.append("  median abs level error, held out: " + ", ".join(
         f"{n} {_pct(lv.get(f'SCORE|{n}'), 'median_abs')} (signed {_pct(lv.get(f'SCORE|{n}'))})" for n in names))
     lines += ["", f"1. FITTED TERMS (FIT part, {snap['fit_points']} points with an observed IV)", "=" * 100]
-    for n in cands:
+    for n in dict.fromkeys(part for c in cands for part in c.split("+")):   # a combination's parts
         lines += _fitted_lines(n, snap["surfaces"].get(n) or {})
     for part in ("SCORE", "FIT"):
         lines += ["", f"2{'a' if part == 'SCORE' else 'b'}. LEVEL ERROR, {part} part (median signed / median abs, "
@@ -946,7 +954,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--header", help="a text file put above the report (the method, written first)")
     parser.add_argument("--study-set", choices=sorted(STUDY_SETS), default="level",
                         help="with --study-fit-end: the level candidates (skew, days to expiry) or the path candidates "
-                             "(sticky strike / moneyness, spot beta, intraday drift, previous session's ATM IV)")
+                             "(sticky strike / moneyness, spot beta, intraday drift, previous session's ATM IV) or the "
+                             "post-hoc combinations of path candidates (path_post_hoc: exploratory, not a test)")
     parser.add_argument("--study-fit-end", type=date.fromisoformat,
                         help="T-2998: run the premium model study instead (fit on sessions up to this date, score on "
                              "the later ones)")
