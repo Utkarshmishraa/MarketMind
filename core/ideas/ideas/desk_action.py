@@ -501,7 +501,8 @@ def _judge(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
     if isinstance(now.get("levels"), dict) and now["levels"].get("stale"):   # T-2690: "levels are N min old"
         out["levels_age"] = now["levels"]["text"]
     if isinstance(now.get("nifty_day"), dict):   # T-2952: the card's verification line "With the NIFTY day: yes / no"
-        out["nifty_day"] = dict(now["nifty_day"])
+        day = now["nifty_day"]   # {ok, detail}: the Desk builds "yes / no / unknown" from ok (desk-rows niftyDayOf)
+        out["nifty_day"] = {"ok": day.get("ok"), "detail": str(day.get("detail") or "")}
     status = str(item.get("status") or "").upper()
     if advisory and not item.get("test") and lane != "held" and status != "HELD_BACKTEST":
         out["backtest_advisory"] = backtest_advisory(item)
@@ -560,8 +561,8 @@ def _verdict(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
     from ideas.ideas.card_readiness import NOW_KEY
     facts = item.get(NOW_KEY) if isinstance(item.get(NOW_KEY), dict) else {}
     proven = [str(facts["proven"])] if facts.get("proven") else []   # owner 5 Nov: the type's paper record first
-    day = facts.get("nifty_day") if isinstance(facts.get("nifty_day"), dict) else {}
-    with_day = [str(day["text"])] if day.get("ok") is True and day.get("text") else []   # T-2952
+    day = _day_words(facts["nifty_day"]) if isinstance(facts.get("nifty_day"), dict) else {}
+    with_day = [str(day["text"])] if day.get("ok") is True else []   # T-2952
     out = {"desk_action": TAKE, "why_take": " · ".join([*proven, *with_day, *([] if advisory else [bt_words]),
                                                          "Risk checks pass",
                                                          liq_words, trig_words, "Inside the entry window"])}
@@ -569,6 +570,12 @@ def _verdict(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
     if risk is not None:
         out["risk_1_lot"] = risk
     return out, "take"
+
+
+def _day_words(day: dict) -> dict:
+    """{ok, answer, detail, text} of a row's stored {ok, detail} NIFTY-day check (market_now.day_fact: one wording)."""
+    from ideas.ideas.market_now import day_fact
+    return day_fact(day.get("ok"), str(day.get("detail") or ""))
 
 
 def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None, advisory: bool | None = None,

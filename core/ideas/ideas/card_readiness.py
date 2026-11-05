@@ -300,7 +300,9 @@ def annotate(item: dict, idea: dict | None, now: datetime, cfg: dict | None, nea
         out["levels"] = lv
     if is_option_card(idea, pay):   # T-2952: "With the NIFTY day: yes / no", a live verification check
         day = nifty_day(detail)
-        out["nifty_day"] = day
+        # 5 Nov evening (inbox / Desk size budgets T-566): only {ok, detail} ride on every row; the words are built where
+        # they are shown by market_now.day_fact (the one wording), so the row does not carry the same sentence twice
+        out["nifty_day"] = {k: day[k] for k in DAY_KEYS if k in day}
         if day["ok"] is not True:
             out["against_day"] = day["text"]
     if records is not _UNSET:
@@ -333,12 +335,11 @@ def nifty_day(detail: dict | None) -> dict:
     market = detail.get(KEY) if isinstance(detail, dict) else None
     day = market.get(WITH_DAY_KEY) if isinstance(market, dict) else None
     if not isinstance(day, dict) or day.get("ok") not in (True, False, None) or not isinstance(day.get("detail"), str):
-        return {k: v for k, v in day_fact(None, "this card was not checked against the NIFTY day").items()
-                if k in DAY_KEYS}
-    return {k: day[k] for k in DAY_KEYS if k in day}
+        return day_fact(None, "this card was not checked against the NIFTY day")
+    return day_fact(day["ok"], day["detail"])
 
 
-DAY_KEYS = ("ok", "answer", "detail", "text")
+DAY_KEYS = ("ok", "detail")   # what a row carries; day_fact(ok, detail) gives answer and text
 
 
 def levels_age(detail: dict | None, at, cfg: dict) -> dict | None:

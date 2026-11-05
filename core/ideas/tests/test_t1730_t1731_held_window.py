@@ -118,7 +118,6 @@ def test_out_of_window_held_rows_list_in_the_light_shape(tmp_path, cells, monkey
     assert "figures" not in hold and detail["payload"]["backtest_hold"]["figures"]["n"] == 406
     # the lapsed row's shape (router._light_annotate): no full gate run, no quote, no sizing, no history
     assert row["risk_gate"]["view"] == "light" and row["risk_gate"]["verdict"] == "N/A"
-    assert row["approval"] == {"state": "REFUSED", "never": [row["held_window_passed"]],
-                               "why": [row["held_window_passed"]]}
+    assert row["approval"] == {"state": "REFUSED", "never": [row["held_window_passed"]]}
     for key in ("sizing", "liquidity", "quote_display", "history"):
         assert key not in row, key

@@ -121,7 +121,7 @@ def test_desk_monitor_with_60_pending_cards_is_under_the_budget(realistic):  # n
     assert full[one]["payload"]["detail"]["level_inputs"]["strike"] == 1100.0
     item = c.get(f"{INBOX}/{one}", params={"mode": "live"}).json()["item"]
     assert item["payload"]["detail"]["level_inputs"]["strike"] == 1100.0 and item["payload"]["detail"]["evidence"]
-    assert "override" in item["approval"] or "why" in item["approval"]
+    assert "override" in item["approval"]
     assert all("passed" in ch for ch in item["risk_gate"]["checks"])
 
 
@@ -189,7 +189,7 @@ def test_no_desk_reader_uses_a_trimmed_field():
 
 def test_desk_trim_is_a_copy_and_leaves_other_fields_alone():
     row = {"event_id": "e1", "message": "m", "payload": {"price": 1.0, "detail": {"stop": 1, "level_inputs": {"a": 1}}},
-           "approval": {"state": "OK", "never": [], "why": ["x"], "override": ["y"]},
+           "approval": {"state": "OK", "never": [], "override": ["y"]},
            "risk_gate": {"verdict": "PASS", "reasons": [], "unavailable": [], "hard_failures": [], "config_source": {},
                          "checks": [{"name": "c", "status": "PASS", "passed": True, "limit": 2}]}}
     before = json.dumps(row, sort_keys=True)

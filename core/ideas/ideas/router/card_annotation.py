@@ -326,9 +326,9 @@ def build(ctx: SimpleNamespace) -> None:
                     else:
                         override.append(f"Risk gate UNAVAILABLE (could not verify: {', '.join(unknown)}): {reasons}")
         state = "REFUSED" if never else "OVERRIDE" if override else "OK"
+        # 5 Nov evening: no `why` copy (it was `never or override` word for word and nothing read it)
         return {"state": state, "never": never, "override": override,
-                "min_override_chars": int(gate.get("min_override_chars") or 10),
-                "why": never or override}
+                "min_override_chars": int(gate.get("min_override_chars") or 10)}
 
     light_cache = _TTLCache(LIGHT_CACHE_SECONDS)
     facts_cache = _TTLCache(FACTS_CACHE_SECONDS)
@@ -359,7 +359,7 @@ def build(ctx: SimpleNamespace) -> None:
                     checks = []
                 why = item.get(HELD_WINDOW) or f"{item.get('status') or 'UNKNOWN'}: not actionable"
                 fields["risk_gate"] = {"verdict": "N/A", "view": "light", "checks": checks, "reasons": [why]}
-                fields["approval"] = {"state": "REFUSED", "never": [why], "why": [why]}
+                fields["approval"] = {"state": "REFUSED", "never": [why]}
                 if use_cache:
                     light_cache.put(key, fields)
             item.update(fields)
@@ -849,7 +849,7 @@ def build(ctx: SimpleNamespace) -> None:
                                               "reasons": ["risk gate could not be evaluated"]})
                 if (item.get("payload") or {}).get("idea_id"):
                     item["approval"] = {"state": "REFUSED", "never": ["the risk gate could not run"], "override": [],
-                                        "min_override_chars": 10, "why": ["the risk gate could not run"]}
+                                        "min_override_chars": 10}
 
     # T-1579: the worker pass records each new entry card's quote and gate verdict with this same annotation
     from ideas.ideas import journal as _journal

@@ -1466,6 +1466,20 @@ def record_shown_cards(store, state: dict, cfg: dict, now: datetime) -> int:
 
 
 def _desk_actions(store, lanes: dict[str, list[dict]], now: datetime, writes: bool) -> dict:
+    """_stamp_desk, then each row's read-time readiness facts (card_readiness.NOW_KEY, desk_action's input, rebuilt by
+    the card annotation on every build) leave the served row: the Desk reads the stamped fields (5 Nov evening, T-566
+    size budget: the NIFTY-day check rode on every row twice)."""
+    from ideas.ideas.card_readiness import NOW_KEY
+    try:
+        return _stamp_desk(store, lanes, now, writes)
+    finally:
+        for rows in lanes.values():
+            for item in rows or []:
+                if isinstance(item, dict):
+                    item.pop(NOW_KEY, None)
+
+
+def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool) -> dict:
     """T-2111: stamp every queue row with its desk_action (ideas/ideas/desk_action.py, the one rule). A TAKE row's
     ready_since is the first firing of its READY_TO_TAKE alert (read here on every build); the worker pass (``writes``,
     LIVE only, never a GET: T-442) reports new TAKE rows to the one alert service first, so the transition sounds once.

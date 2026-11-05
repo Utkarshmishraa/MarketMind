@@ -123,14 +123,14 @@ def test_an_against_the_day_option_idea_is_not_ready_even_when_its_type_is_prove
     assert out["watch_reason"] == AGAINST["text"]
     assert out["watch_reason"].startswith("With the NIFTY day: no (NIFTY -0.35% since the open")
     assert out["not_actionable"] == "Not with the NIFTY day"
-    assert out["nifty_day"]["ok"] is False and out["nifty_day"]["answer"] == "no"
+    assert out["nifty_day"] == {"ok": False, "detail": AGAINST["detail"]}   # the Desk words "no" from ok
 
 
 def test_a_with_the_day_option_idea_can_be_ready_and_says_so(rcfg):
     fact, out = _desk(_card(WITH), rcfg)
     assert out["desk_action"] == desk_action.TAKE, out
     assert "With the NIFTY day: yes (NIFTY +0.42% since the open, +0.05% over the last 60 min)" in out["why_take"]
-    assert out["nifty_day"] == {"ok": True, "answer": "yes", "detail": WITH["detail"], "text": WITH["text"]}
+    assert out["nifty_day"] == {"ok": True, "detail": WITH["detail"]}
 
 
 def test_an_unchecked_option_card_is_never_verified(rcfg):
