@@ -52,8 +52,10 @@ import yaml
 
 import shared.session
 from shared.contracts import indicators as MI
-from market_data.options import (DEFAULT_WALL_WEAK_MARGIN_PCT, IST, MAX_PAIN_CAVEAT, MAX_PAIN_DEFINITION, RISK_FREE_RATE, _norm_cdf,
-                                  bs_price, buildup, wall_summary, years_to_expiry)
+from shared.contracts.money import rupee_crore   # T-2976: the one money formatter
+from shared.contracts.option_facts import bs_delta, bs_price, norm_cdf   # T-2788: the one Black-Scholes copy
+from market_data.options import (DEFAULT_WALL_WEAK_MARGIN_PCT, IST, MAX_PAIN_CAVEAT, MAX_PAIN_DEFINITION, RISK_FREE_RATE,
+                                  buildup, wall_summary, years_to_expiry)
 
 CONFIG_PATH = Path(os.getenv("INSIGHT_SIGNALS_CONFIG") or Path(__file__).resolve().parent.parent / "config" / "insight_signals.yaml")
 
@@ -445,7 +447,7 @@ def pop_between(spot, low, high, iv_pct, years, rate=None):
     sig = iv_pct / 100.0 * math.sqrt(years)
 
     def above(x):
-        return _norm_cdf((math.log(spot / x) + (rate - (iv_pct / 100.0) ** 2 / 2) * years) / sig)
+        return norm_cdf((math.log(spot / x) + (rate - (iv_pct / 100.0) ** 2 / 2) * years) / sig)
     return max(0.0, min(1.0, above(low) - above(high)))
 
 
@@ -454,9 +456,7 @@ def delta_of(spot, strike, years, iv_pct, call: bool, rate=None):
     rate = RISK_FREE_RATE if rate is None else rate
     if not all(isinstance(v, (int, float)) and v > 0 for v in (spot, strike, years, iv_pct)):
         return None
-    sig = iv_pct / 100.0
-    d1 = (math.log(spot / strike) + (rate + sig * sig / 2) * years) / (sig * math.sqrt(years))
-    return _norm_cdf(d1) if call else _norm_cdf(d1) - 1.0
+    return bs_delta(spot, strike, years, iv_pct / 100.0, rate, "CE" if call else "PE")
 
 
 def theta_per_day(spot, strike, years, iv_pct, call: bool):
@@ -464,7 +464,8 @@ def theta_per_day(spot, strike, years, iv_pct, call: bool):
     if not all(isinstance(v, (int, float)) and v > 0 for v in (spot, strike, years, iv_pct)):
         return None
     later = max(years - 1 / 365.0, 1 / (365.0 * 24 * 60))
-    return bs_price(spot, strike, years, iv_pct / 100.0, call) - bs_price(spot, strike, later, iv_pct / 100.0, call)
+    side, vol = ("CE" if call else "PE"), iv_pct / 100.0
+    return bs_price(spot, strike, years, vol, RISK_FREE_RATE, side) - bs_price(spot, strike, later, vol, RISK_FREE_RATE, side)
 
 
 # ── formatting helpers the UI components print verbatim ───────────────────────────────────────────────────────
@@ -715,8 +716,8 @@ def compute(store, symbol: str, cfg: dict, *, live: Snap | None = None, now: dat
         # T-372 D-001: shown, not voted. The quadrant direction is the premium's sign, i.e. the price trend again.
         _comp("buildup_flow", "positioning", f"Build-up flow (fresh positions; non-directional display) ATM+-{n}",
               None if flow_dom is None else round(flow_dom, 3), None if flow_dom is None else 0,
-              f"fresh OI-increasing flow: bullish Rs {flows['bullish_inr'] / 1e7:.2f} Cr vs bearish Rs {flows['bearish_inr'] / 1e7:.2f} Cr; "
-              f"closing positions Rs {flows['closing_inr'] / 1e7:.2f} Cr; {flows['classified']} contracts; not in the directional score "
+              f"fresh OI-increasing flow: bullish {rupee_crore(flows['bullish_inr'])} vs bearish {rupee_crore(flows['bearish_inr'])}; "
+              f"closing positions {rupee_crore(flows['closing_inr'])}; {flows['classified']} contracts; not in the directional score "
               "(its direction is the premium's sign)",
               reason=None if flow_dom is not None else (why_hist if not has_hist else why_flow), directional=False),
         _comp("underlying_alphatrend", "price_action", "Underlying AlphaTrend", u_at.get("state"),

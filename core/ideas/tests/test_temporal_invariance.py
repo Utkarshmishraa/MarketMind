@@ -22,7 +22,8 @@ import pytest
 
 from ideas.ideas import picks
 from ideas.ideas.equity import DailyContext
-from ideas.ideas.options import Contract, bs_price
+from ideas.ideas.options import Contract
+from shared.contracts.option_facts import bs_price
 from ideas.ideas.params import load_params
 from ideas.ideas.series import IST, Bar
 from ideas.ideas.simulate import simulate_equity, simulate_options

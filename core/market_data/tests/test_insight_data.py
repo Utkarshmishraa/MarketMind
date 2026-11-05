@@ -8,16 +8,17 @@ from market_data import chain as chain_mod
 from market_data.chain import InsightData, market_session
 from market_data.domain.chain_view import kite_time
 from market_data.kite import KiteError
-from market_data.options import IST, analytics, bs_price, buildup, implied_volatility, max_pain, option_side
+from market_data.options import IST, RISK_FREE_RATE, analytics, buildup, chain_iv, max_pain, option_side
+from shared.contracts.option_facts import bs_price
 
 NOW = datetime(2026, 10, 5, 11, 0, tzinfo=IST)
 
 
 def test_implied_volatility_round_trips_black_scholes():
-    price = bs_price(22400, 22400, 3 / 365, 0.13, True)
-    assert implied_volatility(price, 22400, 22400, 3 / 365, True) == pytest.approx(13.0, abs=0.05)
-    assert implied_volatility(0.01, 22400, 20000, 3 / 365, True) is None   # below intrinsic: no IV, no guess
-    assert implied_volatility(None, 22400, 22400, 3 / 365, True) is None
+    price = bs_price(22400, 22400, 3 / 365, 0.13, RISK_FREE_RATE, "CE")
+    assert chain_iv(price, 22400, 22400, 3 / 365, True) == pytest.approx(13.0, abs=0.05)
+    assert chain_iv(0.01, 22400, 20000, 3 / 365, True) is None   # below intrinsic: no IV, no guess
+    assert chain_iv(None, 22400, 22400, 3 / 365, True) is None
 
 
 def test_option_side_never_guesses_missing_values():

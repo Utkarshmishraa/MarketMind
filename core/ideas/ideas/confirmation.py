@@ -497,7 +497,7 @@ def _implied_volatility(b: _Bars, inp: Inputs, t: dict) -> dict:
 
 
 def _delta(b: _Bars, inp: Inputs, t: dict) -> dict:
-    from ideas.ideas.options import bs_delta
+    from shared.contracts.option_facts import bs_delta
     if (miss := _not_option(inp)) is not None:
         return miss
     f = _option_facts(b, inp)

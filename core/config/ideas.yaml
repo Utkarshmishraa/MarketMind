@@ -448,6 +448,22 @@ option_bars_source: stream   # owner 31 Oct 15:00 (T-2430): ship on, verify in t
 # lease the option contracts of open positions and active / waiting option ideas into the engine's stream (their tick
 # tape is recorded for the replay proof and their 1m bars built); changes no idea while option_bars_source is kite_history
 option_bars_lease: true
+# T-2527 (moved from backtest/settings.yaml so the ideas status reads the same thresholds: the live
+# option_measure verdict in GET /api/ideas/list/status, ideas.bar_source.shadow_verdict).
+# T-2204: python -m backtest.tools.option_bar_shadow (stream-built option candles vs market-data's held Kite history).
+# The verdict says MATCH when, per interval, at least min_within_share_pct of the compared bars have every OHLC value
+# within within_ticks ticks of Kite's and at most max_missing_share_pct of the overlap minutes are missing on either
+# side. UNCALIBRATED: a lead's proposal for the first shadow (29 Oct 2026), no recorded day fitted to it; the owner
+# decides the switch (ideas.option_bars_source), this verdict only informs that decision. tick_fallback is used only
+# when the day's NFO instrument list (Kite tick_size) does not name the contract (0.05: NSE/FAOP/70382, settings
+# registry option_charges row).
+option_bar_shadow:
+  status: UNCALIBRATED
+  within_ticks: 1
+  min_within_share_pct: 99.5
+  max_missing_share_pct: 0.5
+  tick_fallback: 0.05
+  worst_contracts: 10
 # T-2430: with measure or stream, ALSO lease the contracts the fast pass picks for its hot symbols (tier C, 150 s) before
 # reading their bars. Default off (a live load change: more subscriptions, one back-fill read per new lease); at most
 # option_bars_pick_lease_max picks are held at once, so picks never fill the engine's 400-contract lease cap

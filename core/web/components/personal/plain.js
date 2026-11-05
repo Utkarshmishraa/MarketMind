@@ -10,7 +10,7 @@ import fmtCore from '@/lib/desk-logic/fmt-core.js';   // T-2376: the one per-lot
 import {entryStopOf, extendedOf, fmtTradeR, isOption, istHM, stopSourceWord, underlyingLine, UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE} from './model';
 const {moneyFromEntry} = fmtCore;
 import {isIndexSymbol} from '@/components/chart/quick-contract';   // T-1697: the light module, not the Charts model
-import {exactMoney, fixed, sentenceMoney, signedNumber} from '@/lib/ui-core/money.js';
+import {exactMoney, fixed, sentenceMoney} from '@/lib/ui-core/money.js';
 import {istRecentTime} from '@/lib/ist-format';
 
 const n = v => (isNum(v) ? Number(v) : null);
@@ -92,34 +92,17 @@ const card = (key, label, value, sub, t, unknown) => ({key, label, value, sub, t
  */
 export {underlyingLine};
 
-/** The key figures of the trade, in a fixed order: Entry · Now/Exit · Stop · Target · P&L · trade R. */
+/** The key figures of the trade. A closed leg: Entry · Exit · Stop at entry · Target · P&L · trade R. An open leg: the
+ * price now only (owner 5 Nov 2026, "each fact once, in its home card": entry, stop and targets are Targets & stop's,
+ * the P&L is the card's big figure, trade R is At the stop's; T-2788 deleted the open cards nothing showed). */
 export function keyCards(p = {}, {open, stale, lastSync, now = Date.now()} = {}) {
-  const entryStop = entryStopOf(open ? p : {...p, exit_at: p.exit_at ?? null});
-  const opt = isOption(p);
   if (open) {
-    const force = levelReaders.positionLevels(p);
-    const ruleTargets = force.targets;
-    const brokerTargets = (p.broker_gtt?.status === 'AVAILABLE' ? p.broker_gtt.triggers || [] : []).filter(t => t.label === 'TARGET_TRIGGER' && t.covers_position).map(t => t.trigger);
-    const brokerStops = (p.broker_gtt?.status === 'AVAILABLE' ? p.broker_gtt.triggers || [] : []).filter(t => t.label === 'STOP_TRIGGER' && t.covers_position);
-    const t = brokerTargets.length ? brokerTargets : ruleTargets;
-    const pnl = p.gross_since_entry;
-    // T-2050: the Stop card is the one stop IN FORCE (your plan > your GTT > MIA rule) with its source; the GTT limit and a
-    // tighter MIA trail are facts beside it, never the stop
-    const stop = force.stop;
-    const moved = isNum(stop) && entryStop.stop != null && Number(stop) !== entryStop.stop;
-    const gttLimit = force.source === 'BROKER_GTT' ? brokerStops.filter(t => Number(t.trigger) === stop).map(t => t.price).find(isNum) : undefined;
-    return [
-      card('entry', 'Entry ₹', isNum(p.avg_price) ? fixed(p.avg_price) : UNKNOWN_VALUE, opt ? 'your average premium' : 'your average price', undefined, !isNum(p.avg_price)),
-      {...card('now', opt ? 'Premium now ₹' : 'Now ₹', isNum(p.ltp) ? fixed(p.ltp) : UNKNOWN_VALUE, stale ? `STALE · ${istHM(lastSync) || DASH}` : 'Kite price', stale ? 'act' : undefined, !isNum(p.ltp)),
-        spot: opt ? underlyingLine(p, now) : null},
-      card('stop', 'Stop ₹', isNum(stop) ? fixed(stop) : UNKNOWN_VALUE,
-        isNum(stop) ? [`in force · ${stopSourceWord(force.source)}`, isNum(gttLimit) ? `limit ${fixed(gttLimit)}` : '', moved ? `at entry ${fixed(entryStop.stop)}` : '',
-          force.trail ? `${force.trail.word} ${fixed(force.trail.stop)} (not in force)` : ''].filter(Boolean).join(' · ') : 'no stop set', isNum(stop) ? undefined : 'act', !isNum(stop)),
-      card('target', 'Target ₹', t[0] != null ? fixed(t[0]) : DASH, t[0] != null ? `T1 (${brokerTargets.length ? 'broker GTT trigger' : 'rule'})${t[1] != null ? ` · T2 ${fixed(t[1])}` : ''}` : 'no rule target'),
-      card('pnl', 'P&L now', isNum(pnl) ? exactMoney(pnl, {sign: true}) : UNKNOWN_VALUE, `before charges${isNum(p.pnl_pct) ? ` · ${signedNumber(p.pnl_pct, 2, '%')}` : ''}`, stale ? undefined : tone(pnl), !isNum(pnl)),
-      card('r', 'Trade R now', isNum(p.risk_now?.r_multiple_now) ? fmtTradeR(p.risk_now.r_multiple_now).replace(' trade R', '') : UNKNOWN_VALUE, isNum(p.risk_now?.r_multiple_now) ? 'from the stop at entry' : 'no stop recorded at entry', undefined, !isNum(p.risk_now?.r_multiple_now)),
-    ];
+    const opt = isOption(p);
+    return [{...card('now', opt ? 'Premium now ₹' : 'Now ₹', isNum(p.ltp) ? fixed(p.ltp) : UNKNOWN_VALUE, stale ? `STALE · ${istHM(lastSync) || DASH}` : 'Kite price', stale ? 'act' : undefined, !isNum(p.ltp)),
+      spot: opt ? underlyingLine(p, now) : null}];
   }
+  const entryStop = entryStopOf({...p, exit_at: p.exit_at ?? null});
+  const opt = isOption(p);
   const lv = p.levels_at_entry || {};
   const t = Array.isArray(lv.targets) ? lv.targets : [];
   const net = isNum(p.net_since_entry);

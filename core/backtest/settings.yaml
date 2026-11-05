@@ -33,17 +33,3 @@ catalogue:
     - {bucket: Small, name: niftysmallcap250, url: "https://niftyindices.com/IndexConstituent/ind_niftysmallcap250list.csv"}
   user_agent: "Mozilla/5.0 (MarketMind replay catalogue)"
 
-# T-2204: python -m backtest.tools.option_bar_shadow (stream-built option candles vs market-data's held Kite history).
-# The verdict says MATCH when, per interval, at least min_within_share_pct of the compared bars have every OHLC value
-# within within_ticks ticks of Kite's and at most max_missing_share_pct of the overlap minutes are missing on either
-# side. UNCALIBRATED: a lead's proposal for the first shadow (29 Oct 2026), no recorded day fitted to it; the owner
-# decides the switch (ideas.option_bars_source), this verdict only informs that decision. tick_fallback is used only
-# when the day's NFO instrument list (Kite tick_size) does not name the contract (0.05: NSE/FAOP/70382, settings
-# registry option_charges row).
-option_bar_shadow:
-  status: UNCALIBRATED
-  within_ticks: 1
-  min_within_share_pct: 99.5
-  max_missing_share_pct: 0.5
-  tick_fallback: 0.05
-  worst_contracts: 10

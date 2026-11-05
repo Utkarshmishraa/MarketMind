@@ -24,7 +24,7 @@ data already on disk; it makes NO Kite call, writes nothing but its report and c
   ``last_trade_time`` in the minute BEFORE their exchange stamp's (``ltt_previous_minute``), only some other minute
   (``ltt_other_minute``: the same one, or a trade older than the minute before), or none (``ltt_unknown``: tapes
   written before T-2275, or a packet without it).
-* **Verdict:** per interval MATCH / DIFFERENT / NO_DATA against ``option_bar_shadow`` in backtest/settings.yaml,
+* **Verdict:** per interval MATCH / DIFFERENT / NO_DATA against ``option_bar_shadow`` in config/ideas.yaml (T-2527),
   UNCALIBRATED; the owner decides the switch.
 
 Report ``<out>/option_bar_shadow-<session>.json``; exit 0 when written, 2 when an input is missing (status
@@ -43,7 +43,7 @@ import yaml
 
 import backtest
 from market_data.history_days import bar_open, naive_ist, read_day_pieces
-from ideas.bar_source import price_diff, resample
+from ideas.bar_source import price_diff, resample, shadow_verdict
 from ideas.candles import UTC, Candle
 from backtest.sandbox.ports import TICKS, tape_minutes
 from shared.data_dirs import BACKTEST_DATA_DIR, MARKET_DATA_CACHE_DIR   # T-2519: the one list of the data folders
@@ -51,7 +51,7 @@ from shared.data_dirs import BACKTEST_DATA_DIR, MARKET_DATA_CACHE_DIR   # T-2519
 SCHEMA = "option_bar_shadow/1"
 LABEL = "REPORT ONLY: recorded stream candles vs Kite history held by market-data (no Kite call, nothing changed)"
 MIA = Path(backtest.__file__).resolve().parents[1]   # also when the module is piped in (python - ...)
-SETTINGS = MIA / "backtest" / "settings.yaml"
+SETTINGS = MIA / "config" / "ideas.yaml"   # T-2527: the one threshold block (ideas status too)
 KITE_INTERVAL = {"1m": "minute", "5m": "5minute"}
 STEP = {"1m": timedelta(minutes=1), "5m": timedelta(minutes=5)}
 EXAMPLES = 3
@@ -222,7 +222,7 @@ def verdict(totals: dict, cfg: dict) -> str:
         return "NO_DATA"
     within = totals["within_tolerance"] / totals["bars_compared"] * 100
     missing = (totals["missing_in_stream"] + totals["missing_in_kite"]) / overlap * 100
-    return "MATCH" if within >= cfg["min_within_share_pct"] and missing <= cfg["max_missing_share_pct"] else "DIFFERENT"
+    return shadow_verdict(within, missing, cfg)   # T-2527: the one rule (the live status uses it too)
 
 
 def summarise(rows: dict[str, dict], cfg: dict) -> dict:

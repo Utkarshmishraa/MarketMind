@@ -330,10 +330,9 @@ function EventsList({p, now}) {
 }
 
 // owner 5 Nov 2026 ("each fact once, in its home card"): an open leg's Now drawer adds only the price now (and the spot);
-// the P&L is the card's big figure, entry, stop and targets are Targets & stop's, trade R is At the stop's
-const NOW_KEYS = new Set(['now']);
+// the P&L is the card's big figure, entry, stop and targets are Targets & stop's, trade R is At the stop's (keyCards)
 function KeyFigures({p, ctx, open}) {
-  const cards = keyCards(p, {open, stale: ctx.strip?.stale, lastSync: ctx.strip?.lastSync, now: ctx.now}).filter(c => !open || NOW_KEYS.has(c.key));
+  const cards = keyCards(p, {open, stale: ctx.strip?.stale, lastSync: ctx.strip?.lastSync, now: ctx.now});
   return <dl className={`${styles.cards} fit-grid`} aria-label="Key figures" data-testid="trade-key-figures">
     {cards.map(c => <div key={c.key} className={styles.cardK} data-unknown={c.unknown ? 'true' : undefined}>
       <dt>{c.label}</dt>

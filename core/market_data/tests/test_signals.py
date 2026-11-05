@@ -10,7 +10,8 @@ import pytest
 
 from market_data import signals as sg
 from market_data import signals_api as api
-from market_data.options import IST, bs_price
+from market_data.options import IST, RISK_FREE_RATE
+from shared.contracts.option_facts import bs_price
 from market_data.snapshots import SnapshotStore
 
 CFG = sg.load_config()
@@ -99,7 +100,7 @@ def test_bias_bands_probability_delta_and_theta():
     assert sg.pop_between(100, 120, 110, 20, 0.1) is None and sg.pop_between(100, 90, 110, None, 0.1) is None
     assert sg.delta_of(100, 100, 0.25, 20, True, rate=0.0) == pytest.approx(0.5199, abs=1e-4)   # N(d1), d1 = 0.05
     assert sg.theta_per_day(100, 100, 5 / 365, 20, True) == pytest.approx(
-        bs_price(100, 100, 5 / 365, 0.2, True) - bs_price(100, 100, 4 / 365, 0.2, True))
+        bs_price(100, 100, 5 / 365, 0.2, RISK_FREE_RATE, "CE") - bs_price(100, 100, 4 / 365, 0.2, RISK_FREE_RATE, "CE"))
     assert sg.theta_per_day(100, 100, 5 / 365, None, True) is None
 
 
@@ -118,7 +119,7 @@ def build_store(tmp_path, n, expiry="2026-10-06", symbol="NIFTY", zero_atm_ce_oi
                 (at, at, symbol, expiry_for_rows if expiry_for_rows is not None else expiry, "KITE_LIVE", spot, 22550.0, 1.0, 1.0, 22550.0, 1, 1))
             for k in STRIKES:
                 for side in ("CE", "PE"):
-                    ltp = bs_price(spot, k, years, 0.18, side == "CE")
+                    ltp = bs_price(spot, k, years, 0.18, RISK_FREE_RATE, side)
                     drift = (1 - 0.0008 * i) if side == "PE" else (1 + 0.0008 * i)
                     base = 400000 - 4000 * abs(k - 22550) / 50 * 10
                     walls_boost = 3.0 if (side == "PE" and k == 22400) or (side == "CE" and k == 22700) else 1.0

@@ -24,7 +24,6 @@ from fastapi.testclient import TestClient
 
 from ideas import option_guide as og
 from shared.contracts import option_facts
-from ideas.ideas import options as ideas_options
 from ideas.option_guide_router import build_router
 
 NOW = datetime(2026, 10, 6, 15, 30, tzinfo=og.IST)    # 7.0 days before the 13 Oct 15:30 close
@@ -119,23 +118,6 @@ def test_put_side_for_a_sell_direction():
     atm = row(g, "ATM")
     assert atm["delta"] == pytest.approx(-0.4705, abs=1e-3)
     assert atm["theta_day"] == pytest.approx(-10.51, abs=1e-2)
-
-
-def test_black_scholes_parity_on_more_than_thirty_contracts():
-    """Acceptance (a): an independent reprice (the ideas engine's own Black-Scholes) agrees on 72 contracts."""
-    n = 0
-    for strike in (22300, 22450, 22550, 22650, 22800, 22900):
-        for days in (1, 3, 7):
-            for vol in (0.12, 0.18):
-                for side in ("CE", "PE"):
-                    T = days / 365
-                    mine = option_facts.bs_price(22555.75, strike, T, vol, 0.065, side)
-                    theirs = ideas_options.bs_price(22555.75, strike, T, vol, 0.065, side)
-                    assert mine == pytest.approx(theirs, rel=1e-9, abs=1e-9)
-                    mine_d = option_facts.bs_delta(22555.75, strike, T, vol, 0.065, side)
-                    assert mine_d == pytest.approx(ideas_options.bs_delta(22555.75, strike, T, vol, 0.065, side), abs=1e-9)
-                    n += 1
-    assert n >= 30
 
 
 # ── risk at the technical stop, budget, DOES_NOT_FIT ─────────────────────────

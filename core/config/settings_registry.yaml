@@ -4273,6 +4273,31 @@ settings:
     timeout_seconds: 300
     max_retries: 1
     kite_heavy: true
+  - name: warm_option_history
+    module: jobs.warm_option_history
+    depends_on:
+    - market-data
+    - trades
+    args:
+    - --session
+    - '{session}'
+    - --symbols
+    - NIFTY,BANKNIFTY
+    - --strikes
+    - '5'
+    - --intervals
+    - 5minute,15minute
+    - --days
+    - '7'
+    - --max-contracts
+    - '60'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 600
+    max_retries: 1
+    kite_heavy: true
   - name: replay_universe
     module: backtest.tools.fetch_universe
     depends_on:
@@ -5135,7 +5160,7 @@ settings:
   group: data
   source:
     kind: yaml
-    file: core/backtest/settings.yaml
+    file: core/config/ideas.yaml
     path: option_bar_shadow
   default:
     status: UNCALIBRATED
@@ -5145,7 +5170,7 @@ settings:
     tick_fallback: 0.05
     worst_contracts: 10
   label: Option bar shadow verdict threshold
-  meaning: 'The after-close report python -m backtest.tools.option_bar_shadow compares option contracts'' candles built from the recorded stream with the Kite candles market-data held that day. Its verdict says MATCH when, per interval (1m, 5m), at least min_within_share_pct % of compared bars have every open/high/low/close within within_ticks ticks of Kite''s and at most max_missing_share_pct % of the overlap minutes are missing on either side. tick_fallback is used only when the day''s NFO instrument list does not name the contract; worst_contracts is how many contracts the report lists.'
+  meaning: 'The after-close report python -m backtest.tools.option_bar_shadow compares option contracts'' candles built from the recorded stream with the Kite candles market-data held that day. Its verdict says MATCH when, per interval (1m, 5m), at least min_within_share_pct % of compared bars have every open/high/low/close within within_ticks ticks of Kite''s and at most max_missing_share_pct % of the overlap minutes are missing on either side. tick_fallback is used only when the day''s NFO instrument list does not name the contract; worst_contracts is how many contracts the report lists. T-2527: the same thresholds give the live verdict (MATCH / DIFFERENT / NO_DATA) of the option bars measured in session, GET /api/ideas/list/status timeliness.bar_source.option_measure.verdict (ideas.bar_source.shadow_verdict, the one rule both use).'
   unit: block
   range: see keys
   risk_class: OPERATIONS
@@ -8288,6 +8313,10 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ban_list.py, class: OPERATIONS, names: ["MAX_SYMBOLS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/shared/contracts/option_facts.py, class: MATH, names: ["IV_BAND"],
+     reason: "T-2788: the bisection bracket of the one implied-volatility solver (1 % to 300 %, a fraction); a price outside it has no IV (None), never a guess"}
+  - {file: core/market_data/options.py, class: MATH, names: ["CHAIN_IV_BAND"],
+     reason: "T-2788: the option chain's wider bisection bracket (0.5 % to 500 %) for the one solver, the band market-data's own solver had, so chain IVs did not change when its copy was deleted"}
   - {file: core/ideas/bar_source.py, class: MATH, names: ["RESAMPLE_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: core/ideas/bar_source.py, class: OPERATIONS, names: ["ENDPOINT_BACKOFF_S", "ENGINE_TIMEOUT_S", "LEASED_UNKNOWN_BACKOFF_S", "METER_HOURS_KEPT", "METER_SAMPLES_KEPT", "SCANNER_BACKOFF_S", "UNKNOWN_TOKEN_BACKOFF_S"],

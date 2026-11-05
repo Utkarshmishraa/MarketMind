@@ -40,7 +40,8 @@ from shared.contracts.strikes import atm_strike
 from shared.contracts.kite_names import format_strike
 from ideas.ideas.equity import DailyContext, daily_contexts
 from ideas.ideas.lifecycle import time_limit_sessions
-from ideas.ideas.options import (Contract, bs_price, choose_contract, find_intraday_signal, premium_levels,
+from shared.contracts.option_facts import bs_price
+from ideas.ideas.options import (Contract, choose_contract, find_intraday_signal, premium_levels,
                                         same_day_exit_due)
 from ideas.ideas.params import load_params
 from shared.contracts.indicators import ema

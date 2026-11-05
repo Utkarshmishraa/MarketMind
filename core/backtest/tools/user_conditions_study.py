@@ -63,7 +63,7 @@ from pathlib import Path
 
 import yaml
 
-from ideas.ideas.options import bs_price
+from shared.contracts.option_facts import bs_price
 from ideas.ideas.series import IST, Bar
 from shared.contracts import indicators as mi
 from shared.contracts.indicators import ema

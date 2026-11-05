@@ -1,7 +1,8 @@
 """T-824 part 1: derived ATM IV per index from a UDiFF F&O bhavcopy (SIMULATED fixture with known prices)."""
 import json
 
-from market_data.options import bs_price
+from market_data.options import RISK_FREE_RATE
+from shared.contracts.option_facts import bs_price
 from backtest.tools import fo_bhavcopy_iv as iv
 
 HEADER = "TradDt,BizDt,Sgmt,Src,FinInstrmTp,FinInstrmId,ISIN,TckrSymb,SctySrs,XpryDt,FininstrmActlXpryDt,StrkPric,OptnTp,FinInstrmNm,OpnPric,HghPric,LwPric,ClsPric,LastPric,PrvsClsgPric,UndrlygPric,SttlmPric,OpnIntrst,ChngInOpnIntrst"
@@ -13,8 +14,8 @@ def _row(strike, opt, settle, expiry="2026-10-27", spot=25000.0, sym="NIFTY", tp
 
 def _bhavcopy(tmp_path):
     years = 8 / 365.0
-    ce = round(bs_price(25000, 25000, years, 0.12, True), 2)    # settlement prices made with a known 12 % vol
-    pe = round(bs_price(25000, 25000, years, 0.12, False), 2)
+    ce = round(bs_price(25000, 25000, years, 0.12, RISK_FREE_RATE, "CE"), 2)    # settlement prices made with a known 12 % vol
+    pe = round(bs_price(25000, 25000, years, 0.12, RISK_FREE_RATE, "PE"), 2)
     lines = [HEADER, _row(25000, "CE", ce), _row(25000, "PE", pe), _row(25100, "CE", ce - 50), _row(24900, "PE", pe - 50),
              _row(25000, "CE", 900, expiry="2026-11-24"),             # a later expiry is ignored
              _row(0, "XX", 25010, tp="IDF")]                          # a future row is ignored

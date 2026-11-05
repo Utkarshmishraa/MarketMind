@@ -11,7 +11,8 @@ import pytest
 import shared.session
 from ideas import data_integrity as di
 from ideas import nifty_context as nc
-from ideas.ideas.options import Contract, bs_price
+from ideas.ideas.options import Contract
+from shared.contracts.option_facts import bs_price
 from shared.contracts.option_facts import implied_vol
 from ideas.ideas.params import load_params
 from ideas.ideas.staged import nice_premium, staged_levels
@@ -197,7 +198,10 @@ def test_router_is_read_only_and_answers(tmp_path):
             return [_idea("PE", session=datetime.now(IST).date().isoformat())]
 
     class Insight:
-        async def get(self, symbol):
+        def answered(self, symbol):
+            return False
+
+        async def get(self, symbol, wait=True):
             return {"available": False, "reason": "INSIGHT_UNREACHABLE"}
 
     app = FastAPI()

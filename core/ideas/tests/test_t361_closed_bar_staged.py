@@ -13,7 +13,8 @@ from ideas import aiad_validation
 from ideas.ideas import backtest_gate, staged
 from ideas.ideas.equity import DailyContext, EquitySetup, find_trigger
 from ideas.ideas.lifecycle import Idea, stable_id
-from ideas.ideas.options import Contract, bs_price
+from ideas.ideas.options import Contract
+from shared.contracts.option_facts import bs_price
 from ideas.ideas.params import load_params
 from ideas.ideas.series import IST, Bar
 from ideas.ideas.service import IdeasService

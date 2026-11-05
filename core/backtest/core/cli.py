@@ -34,6 +34,7 @@ import sys
 import time as clock
 from pathlib import Path
 
+from shared.contracts.money import rupees   # T-2976: the one money formatter
 from backtest.core import data_root, load_config
 
 
@@ -76,9 +77,9 @@ def _fmt(s: dict | None) -> str:
     if not s or not s.get("n"):
         return "n=0" + still_open
     t = s.get("avg_time_to_t1_minutes")
-    return (f"n={s['n']:<5}{still_open} T1 {s['t1_rate'] * 100:5.1f}%  exp Rs {s['expectancy_rupees']:>9,.0f}  "
-            f"total Rs {s['total_rupees']:>11,.0f}  worst Rs {s['worst_trade_rupees']:>9,.0f}  "
-            f"worst day Rs {s['worst_day_rupees']:>9,.0f}  maxDD Rs {s['max_drawdown_rupees']:>10,.0f}  "
+    return (f"n={s['n']:<5}{still_open} T1 {s['t1_rate'] * 100:5.1f}%  exp {rupees(s['expectancy_rupees']):>10}  "
+            f"total {rupees(s['total_rupees']):>12}  worst {rupees(s['worst_trade_rupees']):>10}  "
+            f"worst day {rupees(s['worst_day_rupees']):>10}  maxDD {rupees(s['max_drawdown_rupees']):>11}  "
             f"T1 in {t if t is not None else '-'} min  {s['from']}..{s['to']} ({s['sessions']} sessions)")
 
 

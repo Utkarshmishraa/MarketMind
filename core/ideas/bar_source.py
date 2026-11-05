@@ -104,6 +104,30 @@ def option_bars_source(params: dict | None) -> str:
         return KITE_HISTORY
     return value
 
+def shadow_threshold() -> dict | None:
+    """T-2527: config/ideas.yaml ``option_bar_shadow`` (the after-close option_bar_shadow report's thresholds); None
+    when the block cannot be read (the live verdict then says so, never a guessed threshold)."""
+    import yaml
+    from config_cache import load_yaml
+    from ideas.ideas.params import DEFAULT_PATH
+    try:
+        block = (load_yaml(DEFAULT_PATH) or {}).get("option_bar_shadow")
+    except (OSError, ValueError, yaml.YAMLError):
+        return None
+    need = ("min_within_share_pct", "max_missing_share_pct")
+    return dict(block) if isinstance(block, dict) and all(isinstance(block.get(k), (int, float)) for k in need) else None
+
+
+def shadow_verdict(within_pct: float | None, missing_pct: float | None, cfg: dict) -> str:
+    """T-2527: the ONE option bar shadow rule (the after-close report and the live status): MATCH when at least
+    ``min_within_share_pct`` % of the compared bars are within the tolerance and at most ``max_missing_share_pct`` % of
+    the overlap minutes are missing on either side; NO_DATA when nothing was compared."""
+    if within_pct is None:
+        return "NO_DATA"
+    return "MATCH" if within_pct >= cfg["min_within_share_pct"] and (missing_pct or 0.0) <= cfg["max_missing_share_pct"] \
+        else "DIFFERENT"
+
+
 History = Callable[[int, str, datetime, datetime], Awaitable[list[Candle]]]
 
 
@@ -293,8 +317,15 @@ class BarMeter:
                 "missing_share_pct": round(missing / overlap * 100, 3) if overlap else None}
 
     def report(self) -> dict:
-        return {"hours": {h: {name: dict(row) for name, row in rows.items()} for h, rows in self.hours.items()},
-                "compare": dict(self.compare), "shares": self.shares(), "samples": list(self.samples)}
+        out = {"hours": {h: {name: dict(row) for name, row in rows.items()} for h, rows in self.hours.items()},
+               "compare": dict(self.compare), "shares": self.shares(), "samples": list(self.samples)}
+        if self.name == "option":   # T-2527: the live MATCH / DIFFERENT verdict on the after-close report's thresholds
+            cfg = shadow_threshold()
+            shares = out["shares"]
+            out["verdict"] = shadow_verdict(shares["within_share_pct"], shares["missing_share_pct"], cfg) if cfg \
+                else "UNAVAILABLE"
+            out["threshold"] = cfg if cfg else {"reason": "config/ideas.yaml option_bar_shadow not readable"}
+        return out
 
 
 class EngineBars:
