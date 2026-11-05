@@ -163,7 +163,7 @@ def test_health_keeps_its_keys_and_adds_ready_and_worker_states(build_app):
     for key in ("platform", "required", "orchestrator", "server", "tracker", "zerodha", "last_market_update", "as_of"):
         assert key in body
     assert body["ready"] is True and body["orchestrator"] == "healthy"
-    assert body["workers"]["deliver_equity_handoffs"]["state"] == "running"   # T-2122: deliver_outbox is deleted
+    assert body["workers"]["lapse_sweeper"]["state"] == "running"   # T-2784: the equity hand-off loop is deleted
     assert body["workers"]["nifty_context"]["state"] == "running"   # T-2144: the retired decision_scheduler's place
     assert "disabled" in body["nifty_context"]["idle_reason"]       # conftest disables it for unit tests
 
