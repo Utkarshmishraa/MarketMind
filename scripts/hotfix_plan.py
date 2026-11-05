@@ -88,6 +88,11 @@ def services_of(path: str) -> set[str]:
     """The deployable services whose image a changed path enters; {'*shared'} = every Python image; set() = none."""
     if _neutral(path):
         return set()
+    if path.startswith("core/tests/") and path.endswith(".js"):
+        # T-2884: core/tests' node tests test the Desk's shared web logic (core/web/lib/desk-logic, T-1745) and run in
+        # the web image; services.json lists core/tests/ under ideas for its Python files, which made a web-only fix
+        # with its node test a two-service change (5 Nov 15:30: the hotfix of bcafcd0f4 was refused)
+        return {"web"}
     hit: set[str] = set()
     for svc, prefixes in OWNED.items():
         if path.startswith(prefixes):
