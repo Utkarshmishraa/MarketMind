@@ -345,8 +345,9 @@ def test_t540_route_adds_index_why_none_from_the_rule_levels(monkeypatch):
         def __init__(self, ideas):
             self._ideas = ideas
 
-        def ideas(self, *a):
-            return self._ideas
+        def count_ideas(self, session, symbols, exclude_statuses=()):   # T-2930: the store's column count
+            return sum(1 for i in self._ideas if str(i.get("symbol") or "").upper() in set(symbols)
+                       and i.get("status") not in exclude_statuses)
 
     class Cache:
         def bars(self, token, interval, start):

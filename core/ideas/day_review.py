@@ -50,7 +50,9 @@ TAGS = {"entry_too_late": "Entry too late", "stop_too_tight": "Stop too tight", 
 NOTE_MAX = 500
 BY_MAX = 64
 CACHE_TTL_S = 60
-CACHE_MAX_SESSIONS = 4    # kept bodies (each ~0.3-1 MB of rows): the sessions a review looks back over (technical)
+SETTLED_BASIS = ("a settled session (after the next session's pre-open): kept until anything stored about its ideas "
+                 "or its paper ledger run changes")
+CACHE_MAX_SESSIONS = 4   # kept bodies (each ~0.3-1 MB of rows): the sessions a review looks back over (technical)
 LOOKBACK_DAYS = 15          # how far back the default looks for the last completed session (long holiday weeks)
 
 # the card's state on the Desk at the time (inbox status of its entry card; T-2111 lane words: Take with care is gone)
@@ -145,6 +147,15 @@ def period_state(period: dict, now: datetime) -> str:
         return "NOT_YET"
     closes = period.get("closes_at")
     return "OPEN" if closes is None or now < datetime.fromisoformat(closes) else "HISTORY"
+
+
+def settled(session: date, now: datetime | None = None, sched=None) -> bool:
+    """T-2891 / T-2939: True when ``session`` is HISTORY at ``now`` (the next session's pre-open has started; the
+    market calendar of shared.session): nothing new is triggered for it, so its read models may be kept on its own
+    data stamp (store.session_version)."""
+    sched = sched or _schedule()
+    now = (now or clk.now(IST)).astimezone(IST)
+    return period_state(review_period(session, sched), now) == "HISTORY"
 
 
 def last_completed(now: datetime | None = None, sched=None) -> date | None:
@@ -549,10 +560,17 @@ def view(store, ledger, feedback: FeedbackStore, session: date | None = None, *,
                 "reason": "no completed session found in the market calendar"}
     iso = chosen.isoformat()
     period = review_period(chosen, sched)
-    built_key = ledger_version(ledger, iso)
+    state = period_state(period, now)
+    # T-2891 (live 5 Nov 09:59: GET ?session=2026-11-04 4.92 s against 500 ms): a settled session's body was rebuilt
+    # whenever its 60 s window ran out, although nothing of that session changes after the next session opens. A
+    # HISTORY session's body is kept on its own data stamp (the ledger run and store.session_version: the session's
+    # ideas, events, outcomes, links, cards and notes) with no age limit; the body says so (`kept`).
+    settled = state == "HISTORY" and hasattr(store, "session_version")
+    built_key = (ledger_version(ledger, iso), store.session_version(iso)) if settled else ledger_version(ledger, iso)
     with _lock:
         hit = _cache.get(iso)
-    if hit is not None and hit[0] > clk.monotonic() and hit[1] == built_key:
+    kept = hit is not None and hit[1] == built_key and (settled or hit[0] > clk.monotonic())
+    if kept:
         body = hit[2]
     else:
         body = _cards(store, ledger, chosen, costs_cfg, positions, positions_reason)
@@ -581,7 +599,8 @@ def view(store, ledger, feedback: FeedbackStore, session: date | None = None, *,
     before = _before(sched, chosen)
     after = period.get("next_session")
     latest = last_completed(now, sched)
-    return {**base, "status": "OK", "session": iso, "period": period, "period_state": period_state(period, now),
+    return {**base, "status": "OK", "session": iso, "period": period, "period_state": state,
+            "kept": {"kept": kept, "basis": SETTLED_BASIS if settled else f"rebuilt at most every {CACHE_TTL_S} s"},
             "previous_session": before.isoformat() if before else None,
             "later_session": after if after and latest and after <= latest.isoformat() else None,
             "counts": counts, "cards": cards,

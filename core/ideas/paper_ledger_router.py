@@ -28,15 +28,25 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
     router = APIRouter()
     store = ledger or PaperLedger(ledger_path(trading_db))
 
+    def kept_scores(kind: str):
+        """T-2740 (in-app timing 3-5 Nov: 510-874 ms against 500 ms; 310 ms alone off-market): every read loaded every
+        ledger row and scored every cell again, although the ledger file is written only by the nightly paper_ledger
+        job (and the replay / held tracks beside it). The scored body is kept per kind and IST day (the `recent` window
+        counts back from today) until the ledger file, its write-ahead log or the HELD track's promotion rule file
+        changes (config_cache.memo_by_stat; validation.yaml's reporting block is read once per process already)."""
+        from config_cache import memo_by_stat
+        from ideas import clock as clk
+        view = {"REPLAY": paper_scores.replay_scores_view, "HELD": held_track.scores_view}.get(kind,
+                                                                                            paper_scores.scores_view)
+        path = store.database_path
+        return memo_by_stat(("paper_ledger_scores", str(path), kind, clk.today().isoformat()),
+                            [path, path.with_name(path.name + "-wal"), held_track.RULE_FILE], lambda: view(store))
+
     @router.get("/api/ideas/paper-ledger")
     @off_loop_json   # T-2677: the body is encoded off the event loop
     async def paper_ledger_scores(kind: Kind = "LIVE"):
         try:
-            if kind == "REPLAY":
-                return await asyncio.to_thread(paper_scores.replay_scores_view, store)
-            if kind == "HELD":
-                return await asyncio.to_thread(held_track.scores_view, store)
-            return await asyncio.to_thread(paper_scores.scores_view, store)
+            return await asyncio.to_thread(kept_scores, kind)
         except Exception as exc:
             _log.warning("paper_ledger_scores_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Paper ledger unavailable; check Operations.") from exc

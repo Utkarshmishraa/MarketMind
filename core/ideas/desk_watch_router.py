@@ -183,17 +183,20 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
         return out
 
     async def _index_why_none(staged, now, today) -> dict:
-        try:
-            ideas = await asyncio.to_thread(idea_store.ideas, None, 1000, today.isoformat(), False, 0, "none")                 if idea_store is not None else []
+        from ideas.ideas.index_targets import index_targets
+        targets = index_targets(staged)[0]
+        names_of = {t.root: ({t.root, "NIFTY 50"} if t.root == "NIFTY" else {t.root}) for t in targets}
+        try:   # T-2930: counted on the indexed columns (each read decoded up to 1000 of today's ideas to count these)
+            counts = await asyncio.to_thread(lambda: {root: idea_store.count_ideas(today.isoformat(), names, ("WITHDRAWN",))
+                                                      for root, names in names_of.items()}) \
+                if idea_store is not None else {}
         except Exception as exc:  # noqa: BLE001 - unknown ideas: say nothing rather than a wrong "no idea" line
             log.warning("desk_watch_index_ideas_failed error=%s", type(exc).__name__)
             return {"state": dw.UNAVAILABLE, "text": None, "reason": "today's ideas could not be read"}
-        from ideas.ideas.index_targets import index_targets
         gap = str((staged or {}).get("gap_level") or "prev_day")
         results = []
-        for target in index_targets(staged)[0]:   # T-591: every staged index target (NIFTY 50, BANKNIFTY)
-            names = {target.root, "NIFTY 50"} if target.root == "NIFTY" else {target.root}
-            n = sum(1 for i in ideas if str(i.get("symbol") or "").upper() in names and i.get("status") != "WITHDRAWN")
+        for target in targets:   # T-591: every staged index target (NIFTY 50, BANKNIFTY)
+            n = counts.get(target.root, 0)
             prev, bars = None, []
             if ideas_service is not None:
                 start = shared.session.fetch_start(today)      # T-492: session open from the schedule
@@ -232,7 +235,10 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
         opt = dw.SIDE_OPTION[side]
         since = datetime.fromisoformat(bias["since"]) if bias.get("since") else None
         pick = lambda close: choose_staged_contract(contracts, close, opt, today, atr or 0.0, staged, True)  # noqa: E731
-        chosen = dw.contract_with_hysteresis(readings, since, pick, cfg["contract_confirm_bars"])
+        # T-2930: the chooser runs once per good reading since the side was set (up to ~75 a day, each walking the
+        # ~400 NIFTY contracts and their sessions to expiry): pure CPU, in a worker thread, not on the event loop
+        chosen = await asyncio.to_thread(dw.contract_with_hysteresis, readings, since, pick,
+                                         cfg["contract_confirm_bars"])
         if chosen is None:
             return {**base, "reason": f"the staged chooser named no {opt} contract (no 100-point strike / expiry with "
                                       f">= {staged.get('index_min_sessions_to_expiry')} trading sessions)"}
