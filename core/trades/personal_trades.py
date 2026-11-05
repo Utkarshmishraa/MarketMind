@@ -1053,8 +1053,14 @@ class PersonalTracker(LivePriceMixin):
         if fills:
             return max(session_day(_parse(f["at"]), self.cfg) for f in fills)
         day = session_day(now, self.cfg)
-        rolled = any(self._session_day(pos) == day and not pos.get("carried") and not pos.get("carried_into")
-                     and (net.get(key) or {}).get("overnight_quantity") for key, pos in stored.items())
+        # T-2812: a record of ``day`` already marked carried into a LATER session (``_mark_carried_in`` at the first
+        # read after the reset) still proves the reset; only a record carried INTO ``day`` itself is not a sign
+        # (old: every marked record was skipped, so from the second read after the reset the day fell back to the
+        # session that ended and its carried legs lost their entry fills until the open; live 5 Nov 07:45 IST)
+        rolled = any(self._session_day(pos) == day and (net.get(key) or {}).get("overnight_quantity")
+                     and ((pos.get("carried_into") or "") > day
+                          or (not pos.get("carried") and not pos.get("carried_into")))
+                     for key, pos in stored.items())
         if not rolled:
             return day
         sched = tracker_schedule(self.cfg)
