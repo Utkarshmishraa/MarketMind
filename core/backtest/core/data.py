@@ -310,6 +310,33 @@ def listing_start(rows: list[list], index: bool) -> str | None:
     return cut
 
 
+# T-2811 (5 Nov 2026, the nightly volume copy): NIFTY NEXT 50's 5-minute store held another instrument's bars from its
+# first session (17 Oct 2016) to Jan 2019 (closes about 2,100-2,600, then about 15,000, while its daily closes were
+# 21,600-31,300), and PIIND's 5-minute bars of 19 sessions of Dec 2018 / Jan 2019 sat at about 1/9 of its daily close:
+# token contamination. The per-bar check (split_valid) only refused the bars at a jump, so the rest of each such day
+# was replayed. An intraday session is now refused whole when one of its closes lies outside its own daily bar's
+# low..high by more than data_quality.MAX_JUMP_PCT (the one jump limit, settings registry data.candle_max_jump_pct): a
+# real intraday close is always inside the session's range; a session without a daily bar is not judged here. On the
+# same copy it also refuses 11 of the first 120 stock series' listing day (a 09:15 bar at a price far from the
+# session's range, before the listing's first trade), never another session of theirs.
+def foreign_sessions(rows: list[list], bands: dict[str, tuple[float, float]]) -> dict[str, str]:
+    """{ISO session: reason} of the intraday sessions in ``rows`` whose bars are not the instrument's (``bands``: the
+    daily bar's (low, high) per session). Pure."""
+    from data_quality.validate import MAX_JUMP_PCT
+    factor = 1 + MAX_JUMP_PCT / 100
+    out: dict[str, str] = {}
+    for row in rows:
+        day = str(row[0])[:10]
+        band = bands.get(day)
+        if day in out or band is None:
+            continue
+        low, high = band
+        close = float(row[4])
+        if close < low / factor or close > high * factor:
+            out[day] = f"close {close:g} at {str(row[0])[11:16]} outside the daily bar's range {low:g}..{high:g}"
+    return out
+
+
 class Cache:
     """Read-only merged view of the backtest cache and the existing replay caches under one data root."""
 
@@ -325,6 +352,7 @@ class Cache:
         self.fill = data.get("evening_fill") or {}                  # T-1741: Kite data on disk for a missed session
         self.filled: dict[tuple[str, str], dict[date, str]] = {}    # (kind, symbol) -> {session: fill source}
         self.refused: dict[tuple[str, str], dict] = {}             # T-2799: (kind, symbol) -> what the check dropped
+        self._bands: dict[str, dict[str, tuple[float, float]]] = {}  # T-2811: symbol -> daily (low, high) per session
 
     def _paths(self, kind: str, symbol: str) -> list[Path]:
         own = self.own / kind / f"{file_name(symbol)}.json"
@@ -391,20 +419,34 @@ class Cache:
 
     def _checked(self, kind: str, symbol: str, rows: list[list]) -> list[list]:
         """T-2799: the merged series without invalid bars (``valid_candles``) and without the bars from before the
-        instrument's own series starts (``listing_start``); what was dropped is kept in ``refused`` (the coverage
-        report prints it), never dropped silently."""
+        instrument's own series starts (``listing_start``) and (T-2811) without the intraday sessions whose bars are
+        another instrument's (``foreign_sessions`` against the daily bars); what was dropped is kept in ``refused``
+        (the coverage report prints it), never dropped silently."""
         index = _is_index(self.config, symbol)
         kept, refused = valid_candles(rows, kind, index)
+        foreign = foreign_sessions(kept, self._day_bands(symbol)) if kind in INTERVAL_MINUTES and kept else {}
+        in_range = [r for r in kept if str(r[0])[:10] in foreign] if foreign else []
+        if in_range:
+            kept = [r for r in kept if str(r[0])[:10] not in foreign]
         cut = listing_start(kept, index) if kind in INTERVAL_MINUTES or kind == "day" else None
         before = [r for r in kept if str(r[0])[:10] < cut] if cut else []
         if before:
             kept = kept[len(before):]
-        if refused or before:
+        if refused or before or in_range:
             self.refused[(kind, symbol)] = {"invalid": len(refused), "invalid_sample": refused[:3],
-                                            "before_listing": len(before), "series_start": cut}
+                                            "before_listing": len(before), "series_start": cut,
+                                            **({"foreign_sessions": len(foreign), "foreign_bars": len(in_range),
+                                                "foreign_first": min(foreign), "foreign_last": max(foreign),
+                                                "foreign_sample": foreign[min(foreign)]} if in_range else {})}
         else:
             self.refused.pop((kind, symbol), None)
         return kept
+
+    def _day_bands(self, symbol: str) -> dict[str, tuple[float, float]]:
+        """T-2811: the checked daily bars' (low, high) per ISO session of ``symbol``, read once per Cache."""
+        if symbol not in self._bands:
+            self._bands[symbol] = {str(r[0])[:10]: (float(r[3]), float(r[2])) for r in self.candles("day", symbol)}
+        return self._bands[symbol]
 
     def _vix_fill(self, kind: str, symbol: str, rows: list[list]) -> list[list]:
         """T-1741: INDIA VIX sessions after the newest Kite-cached one, from the evening ``vix_history`` CSV (Kite,

@@ -49,6 +49,7 @@ CONFLICT_PCT = 1.0      # stores disagree when the same bar's close differs by m
 LISTED = 8              # gap ranges / sessions listed per row (the counts are always complete)
 MERGED = "merged"
 DERIVED_15 = "derived_15minute"
+FOREIGN_FIELDS = ("foreign_sessions", "foreign_bars", "foreign_first", "foreign_last", "foreign_sample")   # T-2811
 NO_JUMP, JUMP, MIXED, READJUSTED, NOT_APPLICABLE = ("NO_UNEXPLAINED_JUMP", "SUSPECT_UNADJUSTED_JUMP",
                                                     "MIXED_ACROSS_STORES", "READJUSTED_BY_KITE", "NOT_APPLICABLE_INDEX")
 
@@ -206,7 +207,9 @@ def symbol_rows(cache: Cache, symbol: str, kinds: list[str], calendar: Calendar)
                      **({"readjusted_at": readjusted} if readjusted else {}), **stats,
                      # T-2799: bars the read path dropped (invalid; before the instrument's own series starts)
                      "refused_invalid": dropped.get("invalid", 0), "before_listing": dropped.get("before_listing", 0),
-                     **({"series_start": dropped["series_start"]} if dropped.get("series_start") else {})})
+                     **({"series_start": dropped["series_start"]} if dropped.get("series_start") else {}),
+                     # T-2811: intraday sessions refused whole (another instrument's bars; a refetch is needed)
+                     **({k: dropped[k] for k in FOREIGN_FIELDS} if dropped.get("foreign_sessions") else {})})
         days = {str(r[0])[:10] for r in merged}
         held[kind] = days
         if kind == "minute":
@@ -355,6 +358,10 @@ def text(report: dict) -> str:
             if row.get("refused_invalid") or row.get("before_listing"):
                 extra += (f", dropped on read: {row.get('refused_invalid', 0)} invalid, {row.get('before_listing', 0)} "
                           f"before the series start {row.get('series_start') or '-'}")
+            if row.get("foreign_sessions"):
+                extra += (f", refused as another instrument's bars: {row['foreign_sessions']} sessions "
+                          f"({row['foreign_bars']} bars) {row['foreign_first']}..{row['foreign_last']}, "
+                          f"e.g. {row['foreign_sample']}")
             if row.get("store_conflicts"):
                 extra += " [" + "; ".join(f"{'/'.join(c['stores'])} {c['bars']} bars from {c['first'][:10]}"
                                           for c in row["store_conflicts"]) + "]"
