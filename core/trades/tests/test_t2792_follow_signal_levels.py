@@ -149,3 +149,20 @@ def test_an_unreachable_ideas_service_changes_nothing(setup):
     assert upstream.count(PATH) == 2
     assert item["levels"]["targets"] == [60.0, 65.0, 72.0] and item["levels"]["current_stop"] == 42.0
     assert item["levels"]["source"]["kind"] == "SIGNAL" and not of(tracker, LEVELS_UPDATED)
+
+
+def test_owner_5nov_1620_the_ended_note_is_added_once_not_on_every_recheck():
+    """Live 5 Nov 16:20: the Targets & stop card read 'Levels from the 14:07 signal (that signal is no longer open; the
+    levels stay)' repeated 50 times: ended_source appended the note on every recheck."""
+    from datetime import datetime, timedelta
+    from trades import signal_levels as sl
+    from trades.personal_trades import IST
+    now = datetime(2026, 11, 5, 15, 0, tzinfo=IST)
+    src = {"kind": "SIGNAL", "text": "from the 14:07 signal", "at": now.isoformat()}
+    for k in range(5):
+        src = sl.ended_source(src, now + timedelta(minutes=k))
+    assert src["text"] == "from the 14:07 signal (that signal is no longer open; the levels stay)"
+    # a source already stored with repeats (the live rows) is cleaned to one note
+    dirty = {"kind": "SIGNAL", "ended_at": "2026-11-05T14:30:00+05:30", "text": "from the 14:07 signal" + " (that signal is no longer open; the levels stay)" * 3}
+    clean = sl.ended_source(dirty, now)
+    assert clean["text"].count("no longer open") == 1 and clean["ended_at"] == "2026-11-05T14:30:00+05:30"

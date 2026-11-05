@@ -135,8 +135,11 @@ def follow(pos: dict, plan: dict, now: datetime) -> dict:
 def ended_source(previous: dict | None, now: datetime) -> dict:
     """No open signal now: a leg whose levels came from a signal keeps them (said so); else its entry levels."""
     if previous and previous.get("kind") == "SIGNAL":
-        return {**previous, "ended_at": _iso(now),
-                "text": f"{previous.get('text') or 'from the signal'} (that signal is no longer open; the levels stay)"}
+        # live 5 Nov 16:20: called on every recheck, so the note was appended again each time (50 copies on the card);
+        # the note is added once to the signal's own text (stored repeats are cleaned on the next recheck)
+        base = str(previous.get("text") or "from the signal").split(" (that signal is no longer open")[0]
+        return {**previous, "ended_at": previous.get("ended_at") or _iso(now),
+                "text": f"{base} (that signal is no longer open; the levels stay)"}
     return entry_source(now)
 
 
