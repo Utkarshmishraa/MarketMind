@@ -8,6 +8,7 @@ Signals are decision support computed from recorded Kite snapshots; they are not
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import datetime
 
 from fastapi import FastAPI
@@ -15,7 +16,9 @@ from fastapi import FastAPI
 from market_data import signals as sg
 from shared.contracts import indicators as MI
 from market_data.signals_api import labels
+from shared.observability.incidents import IncidentLog
 
+log = logging.getLogger(__name__)
 SYMBOLS = ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY")
 BADGE = {1: "badge-bull", -1: "badge-bear", 0: "badge-neutral"}
 
@@ -207,6 +210,8 @@ class AtmBoard:
         self._task: asyncio.Task | None = None
         self._reading: asyncio.Task | None = None   # the versions read in flight, shared by concurrent reads
         self.last_error: str | None = None
+        self._models: dict[str, dict] = {}      # T-2904: each index's last good model
+        self._incidents = IncidentLog(log, "atm_board_symbol_failed")
         self.counters = {"reads": 0, "cached": 0, "previous": 0, "computed": 0, "refreshes": 0, "joined": 0,
                          "refresh_errors": 0}
 
@@ -216,8 +221,32 @@ class AtmBoard:
         return await asyncio.shield(self._reading)
 
     async def _compute(self, versions: tuple) -> None:
-        models = await asyncio.gather(*[self._model_for(s, 2, version=v) for s, v in zip(self._symbols, versions)])
-        body = await asyncio.to_thread(board_body, list(models), self._cfg)
+        """T-2904 (owner 5 Nov 12:04, Options in session: 'Change in positions today' and 'Near-price signals' STALE
+        15 min): the four index models were one all-or-nothing gather, so ONE index whose model raised kept the whole
+        board (all four indices) at its last good answer, read after read, and the failure was logged nowhere (only a
+        counter on /health). Now each index is its own: a failed one keeps its last good model (its own timestamp says
+        how old; ``symbol_errors`` says why), the others refresh, and the failure is ONE warning per incident (with a
+        recovery line). An index with no good model yet, or every index failing, still fails the computation as before
+        (the last answer is served labelled with ``refresh_error``)."""
+        results = await asyncio.gather(*[self._model_for(s, 2, version=v) for s, v in zip(self._symbols, versions)],
+                                       return_exceptions=True)
+        models, errors = [], {}
+        for symbol, result in zip(self._symbols, results):
+            if isinstance(result, BaseException) and not isinstance(result, Exception):
+                raise result                                 # cancelled: the refresh stops
+            if isinstance(result, Exception):
+                errors[symbol] = f"{type(result).__name__}: {result}"[:200]
+                self._incidents.failed(symbol, type(result).__name__, detail=f'"{errors[symbol][:120]}"')
+                if symbol not in self._models or len(errors) == len(self._symbols):
+                    raise result                             # nothing new to show: the last answer stays, labelled
+                models.append(self._models[symbol])
+            else:
+                self._incidents.recovered(symbol)
+                self._models[symbol] = result
+                models.append(result)
+        body = await asyncio.to_thread(board_body, models, self._cfg)
+        if errors:
+            body = {**body, "symbol_errors": errors}
         self._held, self.last_error = (versions, body, self._clock()), None
 
     def _refresh(self, versions: tuple) -> asyncio.Task:
