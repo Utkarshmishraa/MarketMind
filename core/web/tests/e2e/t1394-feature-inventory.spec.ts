@@ -16,8 +16,8 @@ import INVENTORY from './t1394-feature-inventory.json';
 // mocks are the sweep fixtures (support/sweep-pages.ts: the one list of pages and their SIMULATED mocks); the Desk
 // entries ("desk": true) run on the shared SIMULATED Desk fixture. The JSON's shape is checked on every unit run
 // (tests/t1394-feature-inventory.test.js).
-// Runs only in the nightly full suite (scripts/client-e2e.sh runs every tests/e2e spec there); the change-impact deploy
-// gate never selects a Playwright spec (scripts/hotfix_plan.py impact skips core/web/tests/e2e/).
+// Part of the browser set (BROWSER_SET of playwright.config.ts, T-2307): the change gate runs it on every web change and
+// the nightly full suite runs it too. An item proven by a unit test names it one folder up (../<name>.test.jsx).
 
 type Step = {click?: string; press?: string};
 type Item = {id: string; sel?: string; absent?: boolean; provenBy?: string; retired?: string};
