@@ -274,6 +274,8 @@
     const ageing=numeric(seconds)&&numeric(src?.monitor?.config?.quote_stale_seconds)&&seconds>src.monitor.config.quote_stale_seconds*.5;
     const ageState=closed?'closed':stale?'stale':!numeric(seconds)?'unknown':ageing?'ageing':'fresh';
     const detected=isIdea&&s.event_at?` · detected ${F.stamp(s.event_at).replace(/ IST$/,'')}`:'';
+    /* owner 5 Nov 11:15: the alert's trigger time on the card face (was only in the age tooltip) */
+    const alertAt=s.event_at?`alert ${String(F.istClock?F.istClock(s.event_at):F.stamp(s.event_at)).replace(/ IST$/,'')}`:'';
     const age=closed?`CLOSED · last ${src?.monitor?.as_of?F.stamp(src.monitor.as_of).replace(/ IST$/,''):'UNKNOWN'}`:
       stale?`⏸ ${F.staleAge(seconds)} · alerts paused`:numeric(seconds)?'':premium?.display&&premium.reason?`no quote · ${premium.reason}`:levels?`${levels.sym} price not available`:'UNKNOWN · quote time missing';
     /* T-1445 (owner 23 Oct: no timers running on cards): a fresh card shows NO age chip; the exact time is its tooltip.
@@ -285,15 +287,20 @@
     const rawHorizon=isIdea?M.horizonOf(s,idea,contract):'';
     const horizon=isIdea?(/^OPTION/.test(rawHorizon)?'OPTION · may carry':/^see the notification/.test(rawHorizon)?'HORIZON UNKNOWN':short(rawHorizon,4)):'';
     const current=isIdea||premium?premium?.live:levels?indexQ?.value:s.ltp??s.price?.value;
+    /* owner 5 Nov 11:10: a trigger card showed the underlying level but not where the underlying is now: the live index
+       price from the shell's index read, else the event spot (said so), else 'entry not set yet' as before */
+    const underNow=sym=>{const live=(src?.indices?.indices||[]).find(x=>x&&x.symbol===sym)?.last;
+      const ev=numeric(itemLv?.spot)?itemLv.spot:s.payload?.detail?.spot;
+      return numeric(live)?`${sym} now ${price(live)}`:numeric(ev)?`${sym} ${price(ev)} at the event`:'entry not set yet';};
     const act=actNow({kind,appr,stop,premium,perLot,lv:itemLv});
     /* T-1480: an idea's NOW sub is its distance to the entry (or trigger) in words (act.dist) */
     const nowSub=isIdea&&act&&!appr?act.dist.text:isIdea&&premium?.display?(numeric(premium.live)?`${premium.basis} · ${premium.stale?'STALE':'live'}`:premium.reason||'no quote'):isIdea?'':premium?(numeric(premium.live)?`premium ${premium.basis} · ${premium.stale?'STALE':'live'}`:premium.reason||'no live quote'):levels?(indexQ?`${levels.sym} index · live`:'no index price'):plain?.cards?.find(c=>/Distance/.test(c.label))?.value||'';
     const noSide=!isIdea&&side==='UNKNOWN';
     return {instrument:r.name||UNKNOWN,direction:noSide?'— no side':`${/bearish|SELL|PE/.test(sideLabel)?'▼':'▲'} ${sideLabel}`,glyph:noSide?'':/bearish|SELL|PE/.test(sideLabel)?'▼':'▲',sideLabel,horizonTip:rawHorizon,status:isIdea?r.chip?.text||UNKNOWN:'INFORMATION ONLY',
       horizon,age:age?short(age):'',ageTitle,ageState,test:Boolean(r.test),gone:Boolean(r.gone),kind,
-      entry:appr?{label:'TRIGGER',value:numeric(appr.trigger)?price(appr.trigger):UNKNOWN,sub:`${appr.underlying} ${appr.dir} · entry not set yet`}:
+      entry:appr?{label:'TRIGGER',value:numeric(appr.trigger)?price(appr.trigger):UNKNOWN,sub:[`${appr.underlying} ${appr.dir} · ${underNow(appr.underlying)}`,alertAt].filter(Boolean).join(' · ')}:
         /* T-2394: an index watch's two levels, each with its side */
-        levels?{label:'TRIGGERS',value:[numeric(levels.up)?`above ${price(levels.up)}`:'',numeric(levels.down)?`below ${price(levels.down)}`:''].filter(Boolean).join(' / ')||'no levels in this answer',sub:`${levels.sym} index · calls above, puts below`}:{label:isIdea?`ENTRY ${side==='SELL'?'≤':'≥'}`:'TRIGGER',value:price(entry),sub:unit},
+        levels?{label:'TRIGGERS',value:[numeric(levels.up)?`above ${price(levels.up)}`:'',numeric(levels.down)?`below ${price(levels.down)}`:''].filter(Boolean).join(' / ')||'no levels in this answer',sub:`${levels.sym} index · calls above, puts below`}:{label:isIdea?`ENTRY ${side==='SELL'?'≤':'≥'}`:'TRIGGER',value:price(entry),sub:[unit,isIdea?alertAt:''].filter(Boolean).join(' · ')},
       /* T-1480: the stop cell's sub is the loss at the stop for every near-entry card */
       stop:{label:'STOP',value:numeric(stop)?price(stop):appr?'not set yet':levels?'none':'none set',sub:act?act.loss.text:appr&&!numeric(stop)?'set with the entry':levels?'levels only, not a trade':perLot('SL')},
       act,

@@ -56,13 +56,15 @@ describe('T-2394 the Desk index-watch row and its contract watch', () => {
     expect(T.entry.value).toBe('above 22,961.95 / below 22,920.10');
     expect(T.now.value).toBe('not available');
     expect(T.age).toBe('NIFTY price not available');
+    expect(ticket(null).contract.T.entry.sub).toMatch(/NIFTY above · NIFTY 22,968\.95 at the event/);   // no live index: the event spot, said so
     expect(shown(T)).not.toMatch(/UNKNOWN/);
   });
 
   it('the index contract watch shows its underlying trigger, the idea stop and the live premium', () => {
     const {T} = ticket(INDICES).contract;
     expect(T.entry).toMatchObject({label: 'TRIGGER', value: '22,961.95'});
-    expect(T.entry.sub).toMatch(/NIFTY above · entry not set yet/);
+    expect(T.entry.sub).toMatch(/NIFTY above · NIFTY now 23,031\.25/);
+    expect(T.entry.sub).toMatch(/alert 10:03/);   // owner 5 Nov 11:15: the alert's trigger time on the face   // owner 5 Nov: the underlying's live value beside the trigger
     expect(T.stop.value).toBe('216.35');
     expect(T.now.value).toBe('300.35');
     expect(T.targets.map(t => t.value)).toEqual(['330.00', '360.00']);

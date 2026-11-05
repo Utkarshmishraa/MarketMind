@@ -20,6 +20,8 @@ export function niftyPlanView(sessionPlan, niftyLast = null) {
     above: t ? {text: levelText(lv.bullish_above), reason: 'bullish above not in today\'s plan'} : null,
     below: t ? {text: levelText(lv.bearish_below), reason: 'bearish below not in today\'s plan'} : null,
     where: side ? PLAN_SIDE_WORDS[side] : '', side,
+    // owner 5 Nov 11:05 (gap day: band CROSSED): when the service says why the plan has no levels, the face says it
+    crossed: t && t.band === 'CROSSED' && lv.bullish_above == null && lv.bearish_below == null ? String(t.text || '') : '',
     upside: (lv.upside || []).map(levelText).filter(Boolean),
     downside: (lv.downside || []).map(levelText).filter(Boolean),
     contracts: ['CE', 'PE'].map(c => ({side: c, label: t?.contracts?.[c]?.label || '', lot: t?.contracts?.[c]?.lot_size ?? null,
@@ -42,9 +44,11 @@ export default function NiftyPlanCard({view}) {
   if (!view.available) return <p className="ui-state" data-testid="nifty-plan-status">Not available ({view.reason || 'no NIFTY plan recorded today'})</p>;
   return (
     <div className={styles.plan} data-testid="nifty-plan" data-closed={view.closed || undefined}>
+      {view.crossed ? <p className={styles.line} data-testid="nifty-plan-crossed">{view.crossed}</p> : <>
       <p className={styles.line} data-testid="nifty-plan-above">Bullish above <strong>{view.above.text || `not set (${view.above.reason})`}</strong></p>
       <p className={styles.line} data-testid="nifty-plan-below">Bearish below <strong>{view.below.text || `not set (${view.below.reason})`}</strong></p>
       {view.where ? <p className={styles.line} data-testid="nifty-plan-where" data-side={view.side}>{view.where}</p> : null}
+      </>}
     </div>
   );
 }

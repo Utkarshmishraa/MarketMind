@@ -1,0 +1,21 @@
+// Owner 5 Nov 11:05 (gap day): the NIFTY plan card said "Bullish above not set (bullish above not in today's plan)" while
+// the service served why: band CROSSED with its text. The face now says the served reason instead of two bare "not set".
+import {describe, expect, it} from 'vitest';
+import {renderToStaticMarkup} from 'react-dom/server';
+import NiftyPlanCard, {niftyPlanView} from '../components/dashboard/NiftyPlanCard.jsx';
+
+const TEXT = 'Plan not clear today: NIFTY opened above the previous-day high 23,961, so the opening-range low 24,306 is above it and the bullish and bearish levels cross; no bias from this plan.';
+const plan = band => ({today: {session: '2026-11-05', set_at_ist: '09:30', status: 'PENDING', band, text: TEXT,
+  levels: {bullish_above: null, bearish_below: null, upside: [], downside: [], previous_close: 23960.6}}});
+
+describe('NIFTY plan card on a crossed (gap) day', () => {
+  it('says the served reason, not two bare "not set" lines', () => {
+    const html = renderToStaticMarkup(<NiftyPlanCard view={niftyPlanView(plan('CROSSED'), 24400)} />);
+    expect(html).toContain('Plan not clear today: NIFTY opened above the previous-day high 23,961');
+    expect(html).not.toContain('not set (');
+  });
+  it('a plan with no levels for another reason keeps the old lines', () => {
+    const html = renderToStaticMarkup(<NiftyPlanCard view={niftyPlanView(plan('NONE'), 24400)} />);
+    expect(html).toContain('not set (bullish above not in today');
+  });
+});
