@@ -5135,7 +5135,7 @@ settings:
   group: data
   source:
     kind: yaml
-    file: core/backtest/settings.yaml
+    file: core/config/ideas.yaml
     path: option_bar_shadow
   default:
     status: UNCALIBRATED
@@ -5145,7 +5145,7 @@ settings:
     tick_fallback: 0.05
     worst_contracts: 10
   label: Option bar shadow verdict threshold
-  meaning: 'The after-close report python -m backtest.tools.option_bar_shadow compares option contracts'' candles built from the recorded stream with the Kite candles market-data held that day. Its verdict says MATCH when, per interval (1m, 5m), at least min_within_share_pct % of compared bars have every open/high/low/close within within_ticks ticks of Kite''s and at most max_missing_share_pct % of the overlap minutes are missing on either side. tick_fallback is used only when the day''s NFO instrument list does not name the contract; worst_contracts is how many contracts the report lists.'
+  meaning: 'The after-close report python -m backtest.tools.option_bar_shadow compares option contracts'' candles built from the recorded stream with the Kite candles market-data held that day. Its verdict says MATCH when, per interval (1m, 5m), at least min_within_share_pct % of compared bars have every open/high/low/close within within_ticks ticks of Kite''s and at most max_missing_share_pct % of the overlap minutes are missing on either side. tick_fallback is used only when the day''s NFO instrument list does not name the contract; worst_contracts is how many contracts the report lists. T-2527: the same thresholds give the live verdict (MATCH / DIFFERENT / NO_DATA) of the option bars measured in session, GET /api/ideas/list/status timeliness.bar_source.option_measure.verdict (ideas.bar_source.shadow_verdict, the one rule both use).'
   unit: block
   range: see keys
   risk_class: OPERATIONS
