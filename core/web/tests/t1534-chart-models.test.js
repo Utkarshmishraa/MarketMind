@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {niceAxis, niceStep, quantile} from '../lib/chart-scale';
-import {addCutWords, doiBar, ivSmileModel} from '../components/market-insight/lib/charts';
+import {addCutWords, doiBar, ivCardFact, ivSmileModel} from '../components/market-insight/lib/charts';
 
 // T-1534 / T-1535: the pure models behind the Options charts and the Backtest expectancy chart. Fails on the old code:
 // the smile's scale came from the whole chain (one 61 % quote flattened a 10-21 % smile), negative change-in-OI bars grew
@@ -47,6 +47,16 @@ describe('IV smile (T-1534)', () => {
     expect(m.clipped).toBe(1);
   });
   it('no model IV is empty', () => expect(ivSmileModel({strikes: [{strikePrice: 1, CE: {}}]})).toEqual({empty: true}));
+  // T-2858 (live 5 Nov 09:05: the card showed a contract and a premium, no smile, no reason). Old code: no ivCardFact.
+  it('the card says the nearest strike\'s volatility, or why there is none and when it fills', () => {
+    expect(ivCardFact(smileChain())).toEqual({value: '10.0%', sub: 'at the nearest strike · 21 strikes drawn in the details'});
+    const noIv = {atm_strike: 24400, strikes: [{strikePrice: 24400, CE: {lastPrice: 31.7}, PE: {}}]};
+    const pre = ivCardFact(noIv, 'Waiting for traded option prices · Expected from 09:15');
+    expect(pre.value).toBe('—');
+    expect(pre.sub).toMatch(/^No volatility before the open: .*Expected from 09:15$/);
+    expect(ivCardFact(noIv, '').sub).toMatch(/fills when the chain has traded option prices/);
+    expect(ivCardFact(null).sub).toBe('Reading the option chain…');
+  });
 });
 
 describe('change in OI (T-1534)', () => {
