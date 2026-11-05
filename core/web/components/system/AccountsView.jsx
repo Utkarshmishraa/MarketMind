@@ -693,7 +693,7 @@ Broker Connections </div>
         }
         style={{
           fontSize: 12,
-          padding: '7px 16px',
+          padding: '0 10px',
           borderRadius: 8,
           cursor: 'pointer',
           background:

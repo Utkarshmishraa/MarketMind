@@ -15,8 +15,10 @@ for (const [module, selector] of [
   describe(`${module} ${selector} target`, () => {
     const css = read(`../components/${module}`);
     const base = css.match(new RegExp(`\\.${selector}\\s*\\{([^}]+)\\}`))?.[1] ?? '';
+    // T-2971: the least height is the one control height (lib/ui-core/ui.css --ctl-h, at least WCAG 2.5.8's 24 px), no copy
     it('has a 24 px minimum target', () => {
-      expect(base).toMatch(/min-height:\s*(?:24px|(?:2[4-9]|[3-9]\d|\d{3,})px)\b/);
+      expect(base).toMatch(/min-height:\s*var\(--ctl-h\)/);
+      expect(Number(sharedUi.match(/--ctl-h: (\d+)px;/)[1])).toBeGreaterThanOrEqual(24);
     });
   });
 }

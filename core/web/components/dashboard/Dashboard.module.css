@@ -24,10 +24,10 @@
 .scope [data-dir='flat'] { color: var(--dim); }
 .scope [data-dir='critical'], .scope [data-tone='critical'] { color: var(--crit); }
 .scope [data-unavailable] { color: var(--crit); }
-.btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--s2); color: var(--tx); border-radius: 6px; padding: 3px 10px; cursor: pointer; text-decoration: none; font-size: 13px; min-height: 28px; }
+.btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--s2); color: var(--tx); border-radius: 6px; padding: 1px 10px; cursor: pointer; text-decoration: none; font-size: 13px; min-height: var(--ctl-h); }
 .btn:hover { background: var(--s3); }
 .btn[aria-pressed='true'] { background: var(--learnBg); border-color: var(--learnL); color: var(--learn); }
-.primary { background: var(--pri); border-color: var(--priL); color: var(--onpri); justify-content: center; font-size: 14px; min-height: 32px; flex-shrink: 0; margin-top: 8px; }
+.primary { background: var(--pri); border-color: var(--priL); color: var(--onpri); justify-content: center; font-size: 14px; min-height: var(--ctl-h); flex-shrink: 0; margin-top: 8px; }
 .linkBtn { background: none; border: 0; padding: 0; cursor: pointer; color: var(--tx); text-decoration: underline dotted; text-underline-offset: 3px; text-align: left; }
 .linkBtn[aria-pressed='true'] { font-weight: 700; color: var(--dec); }
 
@@ -80,10 +80,10 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 .unavailable { color: var(--crit); border: 1px solid var(--critL); border-radius: 6px; padding: 6px 10px; font-size: 13.5px; margin: 0; }
 .scope [data-loading] { color: var(--dim); font-style: italic; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; flex-wrap: wrap; }
-.seg button { background: var(--s2); color: var(--mu); border: 0; padding: 2px 9px; cursor: pointer; font-size: 13px; min-height: 26px; }
+.seg button { background: var(--s2); color: var(--mu); border: 0; padding: 2px 9px; cursor: pointer; font-size: 13px; min-height: var(--ctl-h); }
 .seg button[aria-pressed='true'] { background: var(--s3); color: var(--tx); font-weight: 600; }
 .seg :focus-visible { outline-offset: -2px; }   /* T-1484: the segment box clips; the ring is drawn inside the button */
-.select { background: var(--s2); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; font-size: 13px; color: var(--tx); min-height: 26px; }
+.select { background: var(--s2); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; font-size: 13px; color: var(--tx); min-height: var(--ctl-h); }
 
 /* T-2507 H (owner 31 Oct: square tiles): every size is a variable HeatBody sets from layout.json dashboardHeat (heatVars).
    The map box is as tall as its content up to --heat-max-h and scrolls inside, never sideways; the sector blocks flow in
@@ -155,8 +155,9 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
   .scope :global(.ui-kpi-l1) { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; white-space: normal; }
   .scope :global(.ui-kpi-label) { width: 100%; white-space: normal; overflow: visible; text-overflow: clip; }
 
-  .phoneTabs { display: flex; gap: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
-  .phoneTabs button { flex: 1; min-height: 44px; background: var(--s2); border: 0; color: var(--mu); cursor: pointer; }
+  /* T-2971: each section tab is as wide as its word (no equal-share stretch), the row wraps if it must */
+  .phoneTabs { display: flex; flex-wrap: wrap; gap: 4px; }
+  .phoneTabs button { flex: none; white-space: nowrap; padding: 0 12px; border-radius: 6px; min-height: var(--ctl-h); background: var(--s2); border: 0; color: var(--mu); cursor: pointer; }
   .phoneTabs button[aria-pressed='true'] { background: var(--s3); color: var(--tx); font-weight: 600; }
   .scope [data-region='sec'] { display: none; }
   .linkBtn { pointer-events: none; text-decoration: none; }   /* T-2120: a heatmap tile opens its details on tap */

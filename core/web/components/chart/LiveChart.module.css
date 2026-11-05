@@ -14,7 +14,7 @@
 .root *, .root *::before, .root *::after { box-sizing: border-box; }
 .root button, .root a, .root input { font: inherit; color: inherit; }
 .root a { color: var(--dec); }
-.root input { background: var(--s2); border: 1px solid var(--line2); border-radius: 6px; padding: 4px 8px; min-height: 32px; color: var(--tx); min-width: 0; flex: 1 1 auto; }
+.root input { background: var(--s2); border: 1px solid var(--line2); border-radius: 6px; padding: 1px 8px; min-height: var(--ctl-h); color: var(--tx); min-width: 0; flex: 1 1 auto; }
 .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .dim { color: var(--dim); font-size: 13px; }
 .strong { font-weight: 600; margin: 0 0 6px; }
@@ -32,7 +32,7 @@
 .pill[data-tone='decide'] { color: var(--dec); border-color: var(--decL); background: var(--decBg); }
 .pill[data-tone='critical'] { color: var(--crit); border-color: var(--critL); background: var(--critBg); }
 .pill[data-tone='info'] { color: var(--info); background: var(--infoBg); }
-.btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--s2); color: var(--tx); border-radius: 6px; padding: 5px 11px; cursor: pointer; font-size: 14px; min-height: 32px; }
+.btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--s2); color: var(--tx); border-radius: 6px; padding: 2px 10px; cursor: pointer; font-size: 14px; min-height: var(--ctl-h); }
 .btn:hover { background: var(--s3); }
 
 .grid { display: grid; grid-template-columns: var(--side-col) minmax(0, 1fr) minmax(280px, 23%); gap: 10px; align-items: start; }   /* Part 9: the symbol rail is the one left-menu width (layout.json bp.*.side, the Desk's too); T-610: the context panel 23% */
@@ -50,12 +50,12 @@
 .railItem > small { min-width: 0; max-width: 100%; overflow-wrap: break-word; }
 .railList li:has(.watchRemove) { display: flex; align-items: center; min-width: 0; gap: 2px; }
 .railList li:has(.watchRemove) .railItem { flex: 1; }
-.watchRemove { flex: none; min-height: 28px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--dim); cursor: pointer; font-size: 12px; }
+.watchRemove { flex: none; min-height: var(--ctl-h); padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--dim); cursor: pointer; font-size: 12px; }
 .watchRemove:hover { color: var(--tx); background: var(--s2); }
 /* T-2170 (owner 29 Oct: one scroll area per page): as tall as its rows, layout.json chartSearch.shown matches, then "Show more" */
 .stockResults { min-width: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--s1); }
 .stockMore { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; padding: 4px 8px 6px; font-size: 12px; }
-.stockMoreBtn { min-height: 28px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--tx); cursor: pointer; font-size: 12px; }
+.stockMoreBtn { min-height: var(--ctl-h); padding: 1px 8px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--tx); cursor: pointer; font-size: 12px; }
 .stockMoreBtn:hover, .stockMoreBtn:focus-visible { background: var(--s2); }
 .stockResults > .dim { margin: 0; padding: 6px 8px; }
 .stockList { list-style: none; margin: 0; padding: 2px; display: flex; flex-direction: column; gap: 2px; }
@@ -71,7 +71,7 @@
    z-index 50; isolating the frame keeps every chart layer inside it, under the toolbar menus. */
 .segWrap { display: flex; align-items: center; gap: 6px; }   /* T-610: label beside the group, one row tall */
 .segLabel { font-size: 12px; color: var(--dim); letter-spacing: .04em; }
-.select { min-height: 28px; padding: 2px 6px; border: 1px solid var(--line2); border-radius: 6px; background: var(--s2); color: var(--tx); font-size: 12.5px; }
+.select { min-height: var(--ctl-h); padding: 1px 6px; border: 1px solid var(--line2); border-radius: 6px; background: var(--s2); color: var(--tx); font-size: 12.5px; }
 .select option:disabled { color: var(--dim); }
 @media (max-width: 1799px) { .toolbar label.segWrap > .segLabel { display: none; } }   /* T-1142: the selects keep their names (aria-label) */
 .kv dd[data-dir='up'] { color: var(--up); }
@@ -110,7 +110,7 @@
 .kv dd small { color: var(--mu); font-size: 12px; font-family: var(--font-sans); }
 
 .whyWrap { position: relative; display: inline-flex; }
-.why { background: none; border: 1px dotted var(--line2); border-radius: 4px; color: var(--dim); font-size: 12px; padding: 0 4px; cursor: pointer; text-transform: none; letter-spacing: 0; min-height: 24px; }
+.why { background: none; border: 1px dotted var(--line2); border-radius: 4px; color: var(--dim); font-size: 12px; padding: 0 4px; cursor: pointer; text-transform: none; letter-spacing: 0; min-height: var(--ctl-h); }
 .whyText { position: absolute; z-index: 30; top: 120%; left: 0; width: min(320px, 80vw); background: var(--s3); border: 1px solid var(--line2); border-radius: 6px; padding: 8px 10px; font-size: 13px; color: var(--tx); box-shadow: 0 6px 18px rgba(0,0,0,.35); text-transform: none; letter-spacing: 0; font-weight: 400; }
 /* T-800 (owner 15 Oct 14:25): in the narrow side panels a why? note is anchored to its CARD and fills the card's width.
    Anchored to its button at a fixed 320 px, a note under a right-hand button (VWAP) overflowed the context panel, which
@@ -244,7 +244,7 @@
    (clip is not a scroll box: the page grows in the shell's one main content container) */
 :global(.viewport-layout .content-wrap) > .page { overflow: clip; }
 /* T-2118: the phone's fold button for the context cards (hidden on wider screens, where the cards stand beside the chart) */
-.sideFold { display: none; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 8px 12px;
+.sideFold { display: none; align-items: center; justify-content: flex-start; gap: 8px; width: auto; justify-self: start; align-self: start; min-height: var(--ctl-h); padding: 0 10px;   /* T-2971: as wide as its words (was the full phone width, 44 px at any pointer) */
   border: 1px solid var(--line); border-radius: 8px; background: var(--s1); color: var(--tx); font-size: 14px; font-weight: 600; cursor: pointer; }
 .sideFold::after { content: '▸'; color: var(--dim); }
 .sideFold[aria-expanded='true']::after { content: '▾'; }
@@ -259,7 +259,7 @@
 .toolRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
 .pickBar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; flex: 1 1 auto; }
 .indexPick { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
-.pickBtn { border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; min-height: 28px; background: var(--s2); color: var(--mu); font-size: 13px; cursor: pointer; white-space: nowrap; }
+.pickBtn { border: 1px solid var(--line); border-radius: 6px; padding: 1px 10px; min-height: var(--ctl-h); background: var(--s2); color: var(--mu); font-size: 13px; cursor: pointer; white-space: nowrap; }
 .pickBtn[aria-pressed='true'] { color: var(--tx); background: var(--s3); border-color: var(--decL); }
 .stockForm { position: relative; display: flex; flex-direction: column; gap: 4px; flex: 1 1 220px; min-width: 0; max-width: 360px; }
 .stockForm .stockResults { position: absolute; top: 100%; left: 0; right: 0; margin-top: 4px; z-index: 40; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
@@ -267,11 +267,11 @@
 .toggleGroup { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 /* T-2507: the three switch menus (Lines, Indicators, Options lines); the open menu floats over the chart, never pushes it */
 .toggleMenu { position: relative; }
-.toggleMenuHead { cursor: pointer; font-size: 12px; color: var(--mu); padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; min-height: 26px; display: inline-flex; align-items: center; }
+.toggleMenuHead { cursor: pointer; font-size: 12px; color: var(--mu); padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; min-height: var(--ctl-h); display: inline-flex; align-items: center; }
 .toggleMenu[open] > .toggleGroup { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; width: max-content; max-width: min(520px, 90vw); padding: 8px; background: var(--s1); border: 1px solid var(--line); border-radius: 8px; }
 /* T-2507: the newest closed candle's time and age in the chart corner (was the "Last candle" KPI) */
 .candleAge { position: absolute; top: 4px; right: 8px; z-index: 2; font-size: 12px; color: var(--mu); background: var(--s1); padding: 0 4px; border-radius: 4px; pointer-events: none; font-variant-numeric: tabular-nums; }
-.toggle { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; min-height: 26px; background: var(--s2); color: var(--mu); font-size: 12px; cursor: pointer; white-space: nowrap; }
+.toggle { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; min-height: var(--ctl-h); background: var(--s2); color: var(--mu); font-size: 12px; cursor: pointer; white-space: nowrap; }
 .toggle::before { content: ''; width: 7px; height: 7px; border-radius: 50%; border: 1px solid currentColor; flex: none; }
 .toggle[aria-pressed='true'] { color: var(--tx); background: var(--s3); border-color: var(--decL); }   /* no bold: a switch never changes width (CLS) */
 .toggle[aria-pressed='true']::before { background: currentColor; }

@@ -9,7 +9,7 @@
 .page :is(button,input,select,summary,a):focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 
 .views { display:flex; gap:6px; flex-wrap:wrap; flex:none; }
-.views button { display:inline-flex; align-items:center; gap:6px; font-size:13px; padding:6px 12px; }
+.views button { display:inline-flex; align-items:center; gap:6px; font-size:13px; padding:0 10px; }   /* T-2971: the height is the one control height (comfort --ctl-h), not 6 px of padding over it */
 .views button[aria-selected=true] { border-color:var(--accent); background:var(--surface); font-weight:650; box-shadow:inset 0 -2px 0 var(--accent); }
 .badge { font-size:12px; min-width:20px; padding:0 6px; border-radius:10px; border:1px solid var(--warning); color:var(--warning); font-variant-numeric:tabular-nums; }
 

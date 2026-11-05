@@ -77,9 +77,9 @@
 .pill[data-tone='crit'] { color: var(--crit); border-color: var(--critL); background: transparent; }
 .pill[data-tone='demo'] { color: var(--onDemo); background: var(--demo); border-color: var(--demo); font-weight: 700; letter-spacing: 0.04em; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; flex-wrap: wrap; }
-.seg button { background: var(--s2); color: var(--mu); border: 0; padding: 4px 10px; cursor: pointer; font-size: var(--fs-meta); min-height: 28px; }
+.seg button { background: var(--s2); color: var(--mu); border: 0; padding: 1px 10px; cursor: pointer; font-size: var(--fs-meta); min-height: var(--ctl-h); }
 .seg button[aria-pressed='true'] { background: var(--s3); color: var(--tx); font-weight: 600; }
-.btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--s2); color: var(--tx); border-radius: var(--r-md); padding: 5px 12px; cursor: pointer; text-decoration: none; font-size: 14px; min-height: 32px; }
+.btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--s2); color: var(--tx); border-radius: var(--r-md); padding: 0 10px; cursor: pointer; text-decoration: none; font-size: 14px; min-height: var(--ctl-h); }
 .btn:hover { background: var(--s3); }
 .btn[aria-pressed='true'] { background: var(--learnBg); border-color: var(--learnL); color: var(--learn); }
 .link { background: none; border: 0; padding: 0; color: var(--dec); cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; font-size: inherit; }
@@ -111,7 +111,7 @@
 
 /* T-895 info: the shared popover (components/ui/Popover); the text floats above the cards, Esc or a click outside closes it */
 .info { position: relative; display: inline-flex; flex: 0 0 auto; text-transform: none; letter-spacing: 0; font-weight: 400; }
-.info > .infoBtn { border: 0; padding: 0; background: none; font: inherit; text-align: start; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; border-radius: 999px; color: var(--dim); font-size: var(--fs-meta); }
+.info > .infoBtn { border: 0; padding: 0; background: none; font: inherit; text-align: start; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; min-width: var(--ctl-h); min-height: var(--ctl-h); border-radius: 999px; color: var(--dim); font-size: var(--fs-meta); }
 .info > .infoBtn:hover, .info > .infoBtn[aria-expanded='true'] { color: var(--learn); background: var(--learnBg); }
 .infoPop { position: absolute; top: 100%; left: 0; z-index: var(--z-popover); background: var(--s2); border: 1px solid var(--learnL); border-radius: var(--r-lg);
   padding: 8px 12px; box-shadow: var(--shadow2); font: 400 var(--fs-meta)/16px var(--sans); color: var(--tx); white-space: normal; text-align: left; }
@@ -146,7 +146,7 @@
 .delta { margin: 0; font: 400 var(--fs-meta)/16px var(--sans); color: var(--dim); }
 .tools { display: flex; flex-wrap: wrap; gap: 4px; }
 .launcher { display: inline-flex; }
-.toolBtn { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: var(--s2); color: var(--tx); border-radius: var(--r-md); padding: 2px 6px; min-height: 28px; font-size: var(--fs-meta); cursor: pointer; text-decoration: none; white-space: nowrap; }
+.toolBtn { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: var(--s2); color: var(--tx); border-radius: var(--r-md); padding: 2px 6px; min-height: var(--ctl-h); font-size: var(--fs-meta); cursor: pointer; text-decoration: none; white-space: nowrap; }
 .toolBtn:hover { background: var(--s3); }
 .legend { display: flex; flex-wrap: wrap; gap: 2px 12px; font: 400 var(--fs-meta)/16px var(--sans); color: var(--dim); }
 .keyCe { color: var(--ce); } .keyPe { color: var(--pe); }
@@ -323,7 +323,7 @@
 .mirrorRows > p { margin: 0; line-height: 16px; }
 .cardLaunchers { display: flex; flex-wrap: wrap; gap: 4px; }
 /* T-2507 L: the tools past the three plain ones, folded behind one "More tools" line */
-.moreTools > summary { cursor: pointer; font-size: var(--fs-meta); color: var(--mu); min-height: 24px; }
+.moreTools > summary { cursor: pointer; font-size: var(--fs-meta); color: var(--mu); min-height: var(--ctl-h); }
 .moreTools[open] > summary { margin-bottom: 4px; }
 /* T-2507: the near-price signals, one plain line each ("Calls being written at 25,050") */
 .cardSignals { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
