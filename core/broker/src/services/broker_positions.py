@@ -282,7 +282,7 @@ def parse_instruments(text: str) -> dict[int, dict]:
 
 def _fetch_catalogue(exchange: str, client: httpx.Client | None = None) -> list[dict]:
     """The single HTTP read of the Insight instrument dump. Raises InstrumentsUnavailable on any failure."""
-    url = f"{market_data_client.base_url()}/api/market/instruments/{exchange}"
+    url = market_data_client.instruments_url(exchange)
     timeout = max(_timeout(), 15.0)
     try:
         if client is not None:
@@ -294,11 +294,10 @@ def _fetch_catalogue(exchange: str, client: httpx.Client | None = None) -> list[
         payload = response.json()
     except (httpx.HTTPError, ValueError) as exc:
         raise InstrumentsUnavailable(f"Insight data instrument list unreadable ({type(exc).__name__})") from exc
-    rows = payload.get("instruments") if isinstance(payload, dict) else None
-    if (not isinstance(payload, dict) or payload.get("provider") != "KITE" or payload.get("exchange") != exchange
-            or not isinstance(rows, list)):
-        raise InstrumentsUnavailable("Insight data returned an invalid instrument catalogue")
-    return rows
+    try:
+        return market_data_client.instrument_rows(payload, exchange)   # T-2643: the one body check
+    except ValueError as exc:
+        raise InstrumentsUnavailable(str(exc)) from exc
 
 
 def _by_token(rows: list[dict]) -> dict[int, dict]:

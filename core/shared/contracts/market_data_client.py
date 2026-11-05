@@ -19,14 +19,24 @@ def base_url() -> str:
     return os.getenv(BASE_URL_ENV, DEFAULT_URL).strip().rstrip("/")
 
 
-async def instruments(client: Any, exchange: str) -> list[dict]:
-    response = await client.get(f"{base_url()}/api/market/instruments/{exchange.upper()}")
-    response.raise_for_status()
-    payload = response.json()
+def instruments_url(exchange: str) -> str:
+    """T-2643: the one URL of market-data's Kite instrument list for ``exchange`` (broker, ideas and research read it)."""
+    return f"{base_url()}/api/market/instruments/{exchange.upper()}"
+
+
+def instrument_rows(payload: Any, exchange: str) -> list[dict]:
+    """T-2643: the one check of an instrument-list body: market-data's Kite list of exactly ``exchange``, rows a list.
+    Raises ValueError otherwise (each caller maps it to its own error)."""
     if (not isinstance(payload, dict) or payload.get("provider") != "KITE"
             or payload.get("exchange") != exchange.upper() or not isinstance(payload.get("instruments"), list)):
         raise ValueError("Insight data returned an invalid instrument catalogue")
     return payload["instruments"]
+
+
+async def instruments(client: Any, exchange: str) -> list[dict]:
+    response = await client.get(instruments_url(exchange))
+    response.raise_for_status()
+    return instrument_rows(response.json(), exchange)
 
 
 async def historical(client: Any, instrument_token: int, interval: str, start: datetime, end: datetime,
