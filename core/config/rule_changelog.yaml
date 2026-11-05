@@ -231,6 +231,21 @@ entries:
     evidence: T-2122; collector/tests/test_restart.py test_t2122_no_live_reconcile_sample
     approval_ref: 'owner 28 Oct 2026: "Yes, remove 1-4" (T-2122)'
 
+  # ---- 5 Nov 2026: trailing after a gap through several targets, target extension, plan restart after a stop hit
+  # (owner decisions 5 Nov in session; T-2844, the target-extension and plan-restart tickets)
+  - &gaptrail5nov
+    family: STAGED_BREAKOUT
+    from_version: staged-v1@cf5fd48066d8
+    to_version: staged-v1@d1f5963f8d53
+    date: "2026-11-05"
+    what: lifecycle.manage_exits / levels.trailing_step - the target ladder (stop to entry after T1, to T(n-1) after Tn) and the trail are both candidates and the higher wins, so a gap through several steps moves the stop in one move; ladder moves do not count as trailing notices; a leg past its final target keeps trailing; a stop is never loosened. ideas.yaml exits adds extend_targets (step_r 1.0, count 3, UNCALIBRATED; +1 R targets after the last one for held trades) and restart_after_stop (after_minutes 15, UNCALIBRATED; the owner's held trades only).
+    why: Live 5 Nov - carried legs gapped through T1-T3 at 09:15 and their stops did not move (the trail returned nothing once every target was hit; max_notices spent on 4 Nov); the owner asked for targets that keep updating and chose to restart the plan for a trade held past its rule stop.
+    evidence: T-2844 core/ideas/tests/test_t2844_gap_trail.py, core/trades/tests/test_t2844_open_alerts.py; core/trades/tests/test_owner_5nov_targets_extend.py; core/trades/tests/test_owner_5nov_plan_restart.py
+    approval_ref: 'owner 5 Nov 2026 13:05 (targets not updating) and 13:45 ("Restart the plan")'
+  - {<<: *gaptrail5nov, family: STAGED_BREAKDOWN}
+  - {<<: *gaptrail5nov, family: INTRADAY_BREAKOUT, from_version: intraday-v1@edc9526daae4, to_version: intraday-v1@ac621d22eb86}
+  - {<<: *gaptrail5nov, family: INTRADAY_BREAKDOWN, from_version: intraday-v1@edc9526daae4, to_version: intraday-v1@ac621d22eb86}
+
   # ---- research strategies (config/research_strategies.yaml), 15 Oct 2026 (T-776)
   - &research
     family: S01_ORB
