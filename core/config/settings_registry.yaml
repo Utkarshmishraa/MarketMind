@@ -6849,9 +6849,8 @@ settings:
   enforcement: ENFORCED
   enforcement_evidence: 'data_quality/validate.py CONFIRM_BARS (split_valid default); the same callers as data.candle_max_jump_pct.'
   decided_by: ARCHITECT
-  evidence: []
   how_to_change: 'Code default in core/data_quality/validate.py; recount refused bars and fully lost days on a data copy before changing.'
-  note: 'T-2806 (5 Nov 2026). UNCALIBRATED heuristic, no primary source (a data-quality rule, not a market rule).'
+  note: 'T-2806 (5 Nov 2026). UNCALIBRATED heuristic, no primary source (a data-quality rule, not a market rule). 4 Nov data copy, jumps beyond 20 % by how many bars stay at the new level: 1 bar 601, 2 bars 164, 3-5 bars 209, 6+ 218, to the close 276; 2 keeps the old refusal of every one- and two-bar run. Refused for a jump: 5-minute 7,601 -> 649, minute 704 -> 1.'
 - id: rules.option_guide_model
   group: rules
   source:
