@@ -39,7 +39,8 @@ from shared.data_dirs import BACKTEST_DATA_DIR
 IST = g.IST
 PREREG = Path(__file__).resolve().parents[1] / "studies" / "t2908_gift_gap_preregistration.json"
 GIFT_DIR = BACKTEST_DATA_DIR / "gift_nifty"
-INDICES = {root: index_spot_name(root) for root in ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY")}
+STUDY_ROOTS = ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY")   # the spot names come from kite_names (T-905)
+INDICES = {root: index_spot_name(root) for root in STUDY_ROOTS}
 REFUSED_SPENT_HOLDOUT = "REFUSED_SPENT_HOLDOUT"
 
 
