@@ -21,6 +21,10 @@ at +5.2% and lost. CGPOWER's activation reached the inbox 34 min after its bar, 
   whose mean net R after costs is positive, AND the type's backtest makes money after costs. Cards keep their full
   details and stay paper-traded; a type that becomes proven is ready again after the next ledger build. A ledger or
   backtest that cannot be read proves nothing (fails closed). Not the backtest gate (D-006): the gate mode is unchanged.
+* ``against_day`` (T-2952, owner decision 5 Nov 2026 16:10, no shadow mode): every OPTION card carries ``nifty_day``,
+  "With the NIFTY day: yes / no", the T-2737 H4 rule (market_now.with_day) stamped at its bar close from NIFTY bars
+  closed by then. A card not with the day (or not checked: fails closed) is never Ready - verified, even when its type
+  is proven; it stays Being tested on paper with that reason.
 
 The thresholds are UNCALIBRATED house values (no exchange or broker source defines them), registered in
 core/config/settings_registry.yaml. Pure: the caller passes ``now`` (ideas.clock) and the settings."""
@@ -267,7 +271,7 @@ _UNSET = object()
 def annotate(item: dict, idea: dict | None, now: datetime, cfg: dict | None, near=_UNSET,
              records=_UNSET, families: list[dict] | None = None, proofs: dict | None = None) -> dict | None:
     """The read-time readiness facts of one entry card (None for any other row): {target_hit, missed, near_plan_exit,
-    levels, unproven | proven} (absent keys pass; ``proven`` is the type's proof in words, never a check). ``cfg`` None
+    levels, nifty_day + against_day (option cards, T-2952), unproven | proven} (absent keys pass; ``proven`` is the type's proof in words, never a check). ``cfg`` None
     (rules unreadable): {"unreadable": why}, which desk_action holds.
     ``near``: near_plan_exit(now, cfg) when the caller already worked it out for many cards (one schedule read).
     ``records``: type_records (None = unreadable: every type unproven); not passed = the type proof is not judged.
@@ -294,6 +298,11 @@ def annotate(item: dict, idea: dict | None, now: datetime, cfg: dict | None, nea
     detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else None
     if (lv := levels_age(detail, item.get("event_at"), cfg)) is not None:
         out["levels"] = lv
+    if is_option_card(idea, pay):   # T-2952: "With the NIFTY day: yes / no", a live verification check
+        day = nifty_day(detail)
+        out["nifty_day"] = day
+        if day["ok"] is not True:
+            out["against_day"] = day["text"]
     if records is not _UNSET:
         key = idea_type(idea, pay)
         proof = proofs.get(key) if proofs is not None else None
@@ -307,6 +316,29 @@ def annotate(item: dict, idea: dict | None, now: datetime, cfg: dict | None, nea
         else:
             out["unproven"] = proof["why"]   # T-2688
     return out
+
+
+def is_option_card(idea: dict | None, pay: dict | None) -> bool:
+    """An option idea's card (its idea, else its payload, is of kind OPTION)."""
+    kind = (idea or {}).get("kind") or (pay or {}).get("kind")
+    return str(kind or "").upper() == "OPTION"
+
+
+def nifty_day(detail: dict | None) -> dict:
+    """T-2952 (owner decision 5 Nov 2026 16:10, no shadow mode): the card's "With the NIFTY day" check, {ok True |
+    False | None, text}, as stamped at its bar close by market_now.day_verdict (the T-2737 H4 rule, bars closed by then
+    only). A card without the stamp (shown before the rule, or the market-now fact missing) is unknown: never verified
+    (fails closed)."""
+    from ideas.ideas.market_now import KEY, WITH_DAY_KEY, day_fact
+    market = detail.get(KEY) if isinstance(detail, dict) else None
+    day = market.get(WITH_DAY_KEY) if isinstance(market, dict) else None
+    if not isinstance(day, dict) or day.get("ok") not in (True, False, None) or not isinstance(day.get("detail"), str):
+        return {k: v for k, v in day_fact(None, "this card was not checked against the NIFTY day").items()
+                if k in DAY_KEYS}
+    return {k: day[k] for k in DAY_KEYS if k in day}
+
+
+DAY_KEYS = ("ok", "answer", "detail", "text")
 
 
 def levels_age(detail: dict | None, at, cfg: dict) -> dict | None:

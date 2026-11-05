@@ -2512,16 +2512,22 @@ class IdeaStore:
                 "targets": targets, "signal_at": row["entry_at"],
                 "levels_at": (moved["at"] if moved and moved["at"] else row["entry_at"])}
 
-    def triggered_today(self, session) -> list[tuple[str, str, dict]]:
-        """T-2689: (kind, side, {"option_type"}) of every idea of ``session`` (a date) of this store's mode that
-        triggered (a non-voided ACTIVATED / NEW_IDEA event), withdrawn ideas excluded: the book's direction count."""
+    def triggered_today(self, session) -> list[tuple[str, str, dict, bool | None]]:
+        """T-2689: (kind, side, {"option_type"}, with_day) of every idea of ``session`` (a date) of this store's mode
+        that triggered (a non-voided ACTIVATED / NEW_IDEA event), withdrawn ideas excluded: the book's direction count.
+        T-2952: ``with_day`` = its latest such event's stamped "With the NIFTY day" check (market_now.with_day.ok; None
+        when not stamped or unknown), the fact its card reads."""
         with self.connect() as conn:
             rows = conn.execute(
-                "SELECT i.kind, i.side, json_extract(i.payload_json, '$.contract.option_type') AS option_type FROM ideas i"
+                "SELECT i.kind, i.side, json_extract(i.payload_json, '$.contract.option_type') AS option_type,"
+                " (SELECT json_extract(e.detail_json, '$.market_now.with_day.ok') FROM idea_events e"
+                " WHERE e.idea_id = i.idea_id AND e.type IN ('ACTIVATED', 'NEW_IDEA') AND e.void_reason IS NULL"
+                " ORDER BY e.at DESC, e.rowid DESC LIMIT 1) AS with_day FROM ideas i"
                 " WHERE i.mode=? AND i.opened_session=? AND i.status != ? AND EXISTS (SELECT 1 FROM idea_events e"
                 " WHERE e.idea_id = i.idea_id AND e.type IN ('ACTIVATED', 'NEW_IDEA') AND e.void_reason IS NULL)",
                 (self.mode, str(session), WITHDRAWN)).fetchall()
-        return [(r["kind"], r["side"], {"option_type": r["option_type"]}) for r in rows]
+        return [(r["kind"], r["side"], {"option_type": r["option_type"]},
+                 None if r["with_day"] is None else bool(r["with_day"])) for r in rows]
 
     def ideas_by_id(self, idea_ids) -> dict[str, dict]:
         """{idea_id: idea} with non-voided events, for the T-229 lapse sweep and monitor (no session scan)."""

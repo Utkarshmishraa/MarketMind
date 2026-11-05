@@ -1020,16 +1020,18 @@ settings:
     slope_window_minutes: 45
     swing_bar_minutes: 5
     max_bar_age_minutes: 5
+    with_day_since_open_pct: 0.2
+    with_day_m60_against_max_pct: 0.1
   label: Market direction now on every new entry (against = watch only)
   meaning: 'T-2689 (2 Nov 2026 review: 99 of 104 activations bullish; cards read "with the trend" while NIFTY fell from its 12:15 high). Every new entry card is stamped at its bar close with which way NIFTY 50 is going now: its move over the last slope_window_minutes, its side of the session average (VWAP; the index has no volume, so an equal-weight average of each minute''s typical price) and its 5-minute swing structure. A card against it (NIFTY broke its 5-minute swing low for a bullish card / high for a bearish one, or slope and side of the average both against) or with no NIFTY bar within max_bar_age_minutes is information only: shown as Watch only with the reason, never Ready to take (alert-quality rule, fails closed). Not the backtest gate; the staged loss filter market_agrees (since the open) is unchanged.'
   unit: block
-  range: 'enabled true | false; slope_window_minutes 30-60; swing_bar_minutes > 0; max_bar_age_minutes > 0'
+  range: 'enabled true | false; slope_window_minutes 30-60; swing_bar_minutes > 0; max_bar_age_minutes > 0; with_day_since_open_pct >= 0; with_day_m60_against_max_pct >= 0'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
-  note: 'Owner request 2 Nov 2026 (window 30-60 min). House values with no exchange or broker source; replayed on the 2 Nov NIFTY bars only (core/ideas/tests/test_t2689_market_now.py), not calibrated.'
+  note: 'Owner request 2 Nov 2026 (window 30-60 min). House values with no exchange or broker source; replayed on the 2 Nov NIFTY bars only (core/ideas/tests/test_t2689_market_now.py), not calibrated. T-2952 (owner decision 5 Nov 2026 16:10): with_day_since_open_pct and with_day_m60_against_max_pct are the T-2737 study H4 values (core/backtest/studies/t2737_owner_pattern_preregistration.json), the "With the NIFTY day" check on every option card; an option card not with the day is never Ready - verified. Research values, not calibrated.'
 - id: rules.card_readiness
   group: rules
   source:

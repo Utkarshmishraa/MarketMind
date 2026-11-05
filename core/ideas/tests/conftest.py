@@ -40,6 +40,26 @@ def idea_types_proven_unless_testing_it(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def option_cards_with_the_day_unless_testing_it(request, monkeypatch):
+    """T-2952 (owner decision 5 Nov 2026 16:10): an option card not checked with the NIFTY day is never Ready -
+    verified (card_readiness.nifty_day fails closed). Test stores stamp no NIFTY day (no NIFTY bars), so the older
+    suites, which test approvals and the other readiness steps, read an UNSTAMPED card as with the day; a stamped one
+    keeps its own answer. test_t2952_nifty_day_verified.py runs the real rule."""
+    if request.module.__name__.endswith("test_t2952_nifty_day_verified"):
+        return
+    from ideas.ideas import card_readiness, market_now
+    real = card_readiness.nifty_day
+
+    def stamped_or_with(detail):
+        market = (detail or {}).get(market_now.KEY) if isinstance(detail, dict) else None
+        if isinstance(market, dict) and isinstance(market.get(market_now.WITH_DAY_KEY), dict):
+            return real(detail)
+        fact = market_now.day_fact(True, "TEST: no NIFTY bars in a test store")
+        return {k: fact[k] for k in card_readiness.DAY_KEYS}
+    monkeypatch.setattr(card_readiness, "nifty_day", stamped_or_with)
+
+
+@pytest.fixture(autouse=True)
 def no_background_idea_scans(monkeypatch):
     """Test apps use fake credentials; the live idea worker must never reach real data sources."""
     monkeypatch.setenv("IDEAS_WORKER_ENABLED", "false")

@@ -51,7 +51,7 @@ export const ALERTS_VIEW = {mode: 'live', as_of: iso(2000), view: 'alerts',
   ],
   alerts_derived: [], active: [{position_id: 'p1', name: 'AXISBANK NOV 1200 PE (SIMULATED)', tradingsymbol: 'AXISBANK25NOV1200PE', current_stop: 23.2, ltp: 23.1},
     {position_id: 'p2', name: 'KALYANKJIL OCT 530 PE (SIMULATED)', tradingsymbol: 'KALYANKJIL25OCT530PE', current_stop: 4.05, ltp: 8.8}],
-  queue: {items: [{event_id: 'i-bharti', status: 'PENDING', category: 'FNO', tradingsymbol: 'BHARTIARTL25NOV1880CE', symbol: 'BHARTIARTL'}]},
+  queue: {items: [{event_id: 'i-bharti', status: 'PENDING', category: 'FNO', tradingsymbol: 'BHARTIARTL25NOV1880CE', symbol: 'BHARTIARTL', desk_action: 'TAKE'}]},
   alerts_policy: {}, alert_stats: {flood: false}};
 
 export interface ShellMockOptions {

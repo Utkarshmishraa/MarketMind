@@ -33,9 +33,10 @@ def test_held_idea_raises_no_alert(acfg, event_type):
     assert facts.from_inbox(_row(event_type, "HELD_BACKTEST", backtest_hold=HOLD), acfg, NOW) is None
 
 
-def test_passed_idea_still_alerts(acfg):
+def test_passed_idea_is_a_listed_record(acfg):
+    # T-2953 (owner 5 Nov 16:10): an entry row is an information-only record; READY_TO_TAKE is the alert
     fact = facts.from_inbox(_row("ACTIVATED", "PENDING_APPROVAL"), acfg, NOW)
-    assert fact is not None and fact.entry is True and fact.severity == "action"
+    assert fact is not None and fact.entry is True and fact.severity == "info"
 
 
 def test_held_idea_the_user_took_keeps_position_stop_alerts(acfg):

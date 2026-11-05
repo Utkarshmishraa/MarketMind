@@ -260,12 +260,19 @@ intraday_regime:
 # bar within max_bar_age_minutes) = an alert-quality rule, fails closed: the card stays visible as Watch only with the
 # reason, never Ready to take. Not the backtest gate (D-006); the staged loss filter market_agrees is unchanged.
 # UNCALIBRATED house values (no exchange or broker source; replay on 2 Nov only).
+# T-2952 (owner decision 5 Nov 2026 16:10, no shadow mode): "With the NIFTY day: yes / no" on every option card is the
+# T-2737 study's H4 filter (market_now.with_day): NIFTY's move since the open is with the card by at least
+# with_day_since_open_pct % AND its last-60-minute move is not against it by more than with_day_m60_against_max_pct %,
+# from bars closed by the card's bar. An option card not with the day is never Ready - verified. The two values are the
+# pre-registration's (core/backtest/studies/t2737_owner_pattern_preregistration.json params; a test keeps them equal).
 market_now:
   enabled: true
   index: NIFTY 50
   slope_window_minutes: 45
   swing_bar_minutes: 5
   max_bar_age_minutes: 5
+  with_day_since_open_pct: 0.2
+  with_day_m60_against_max_pct: 0.1
 
 # T-2690 / T-2692 (same review: KEI re-offered as decidable at 15:00, 15 min before the 15:15 plan exit, on levels
 # computed at 12:24): ideas/ideas/card_readiness.py. No card is Ready to take within plan_exit_buffer_minutes of the plan

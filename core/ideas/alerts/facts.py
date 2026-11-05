@@ -95,8 +95,11 @@ def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fac
         return None
     view = {"category": category, "event_type": kind, "position_id": payload.get("position_id"),
             "idea_id": payload.get("idea_id"), "status": status}
-    severity = ("info" if held_end else "critical" if acfg is None else "action" if entry
-                else alert_budget.tier_of(view, acfg))
+    # T-2953 (owner decision 5 Nov 2026 16:10): only a Ready - verified idea raises an alert, and that alert is
+    # READY_TO_TAKE (desk_action.fact_of, when the Desk's one rule says TAKE: sound + action tier). A new idea's entry
+    # row is not verified when it arrives, so it is an INFORMATION-ONLY record (info: no sound, no banner, not counted)
+    # that keeps it in the alert history; the idea itself is listed on the Desk with its verification status.
+    severity = ("info" if held_end or entry else "critical" if acfg is None else alert_budget.tier_of(view, acfg))
     when = parse_time(item.get("event_at")) or parse_time(item.get("received_at")) or at
     as_of, source = data_time(item, payload)
     return Fact(kind=kind, subject=subject_of(payload, kind, item["event_id"]), severity=severity,

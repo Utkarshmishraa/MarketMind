@@ -420,8 +420,8 @@ def readiness_reason(item: dict) -> tuple[str, str] | None:
     """(plain reason, why group) when an entry card may not be Ready to take for a reason of the 2 Nov review, first
     in this order: rules unreadable (fails closed), target already hit (T-2690), against the market now or market
     direction unknown (T-2689: the entry's ``detail.market_now``, stamped at its bar close), contradicted by trend now
-    (T-2642: the entry's ``detail.confirmation``, stamped at signal time), missed - arrived late (T-2692), idea type
-    not proven on paper (T-2688). None when none applies (or the card carries none of these facts). Too close to the
+    (T-2642: the entry's ``detail.confirmation``, stamped at signal time), missed - arrived late (T-2692), an option
+    card not with the NIFTY day (T-2952), idea type not proven on paper (T-2688). None when none applies (or the card carries none of these facts). Too close to the
     plan exit is ``near_exit_reason``, judged after the risk gate's own time checks (a closed entry window names itself first)."""
     from ideas.ideas import card_readiness, market_now
     pay = _pay(item)
@@ -439,6 +439,8 @@ def readiness_reason(item: dict) -> tuple[str, str] | None:
         return trend, "against_trend"
     if now.get("missed"):
         return str(now["missed"]), "missed"
+    if now.get("against_day"):   # T-2952: an option card not with the NIFTY day (H4) is never Ready - verified
+        return str(now["against_day"]), "against_day"
     if now.get("unproven"):   # T-2688: the idea type is watch only until its paper record is positive
         return str(now["unproven"]), "unproven"
     return None
@@ -472,7 +474,8 @@ def chase_reason(item: dict, lv: dict) -> str | None:
 NOT_ACTIONABLE = {"target_hit": "Target already hit", "against_market": "Against the market now", "missed": "Missed",
                   "near_exit": "Too close to the plan exit", "chased": "Premium already ran",
                   "watch_card": "Watch card - no entry yet", "unreadable": "Not takeable",
-                  "unproven": "Watch only - type not proven", "against_trend": "Contradicted by trend now"}
+                  "unproven": "Watch only - type not proven", "against_trend": "Contradicted by trend now",
+                  "against_day": "Not with the NIFTY day"}
 
 
 def verdict(item: dict, lane: str, advisory: bool | None = None) -> dict:
@@ -497,6 +500,8 @@ def _judge(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
     now = item.get(NOW_KEY) if isinstance(item.get(NOW_KEY), dict) else {}
     if isinstance(now.get("levels"), dict) and now["levels"].get("stale"):   # T-2690: "levels are N min old"
         out["levels_age"] = now["levels"]["text"]
+    if isinstance(now.get("nifty_day"), dict):   # T-2952: the card's verification line "With the NIFTY day: yes / no"
+        out["nifty_day"] = dict(now["nifty_day"])
     status = str(item.get("status") or "").upper()
     if advisory and not item.get("test") and lane != "held" and status != "HELD_BACKTEST":
         out["backtest_advisory"] = backtest_advisory(item)
@@ -555,7 +560,10 @@ def _verdict(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
     from ideas.ideas.card_readiness import NOW_KEY
     facts = item.get(NOW_KEY) if isinstance(item.get(NOW_KEY), dict) else {}
     proven = [str(facts["proven"])] if facts.get("proven") else []   # owner 5 Nov: the type's paper record first
-    out = {"desk_action": TAKE, "why_take": " · ".join([*proven, *([] if advisory else [bt_words]), "Risk checks pass",
+    day = facts.get("nifty_day") if isinstance(facts.get("nifty_day"), dict) else {}
+    with_day = [str(day["text"])] if day.get("ok") is True and day.get("text") else []   # T-2952
+    out = {"desk_action": TAKE, "why_take": " · ".join([*proven, *with_day, *([] if advisory else [bt_words]),
+                                                         "Risk checks pass",
                                                          liq_words, trig_words, "Inside the entry window"])}
     risk = risk_1_lot(item, lv)
     if risk is not None:
@@ -578,7 +586,7 @@ def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None, ad
             if not isinstance(item, dict):
                 continue
             for key in ("desk_action", "watch_reason", "why_take", "risk_1_lot", "ready_since", "ready_alert_key", "paper",
-                        "backtest_advisory", "not_actionable", "levels_age"):
+                        "backtest_advisory", "not_actionable", "levels_age", "nifty_day"):
                 item.pop(key, None)
             out, group = _judge(item, lane, advisory)
             item.update(out)
@@ -622,7 +630,7 @@ NOT_READY_WORDS = {
     "against_market": "against the market now", "missed": "missed (arrived late)", "chased": "premium already ran",
     "target_hit": "target already hit", "near_exit": "too close to the plan exit",
     "unreadable": "readiness rules unreadable", "unproven": "idea type not proven on paper",
-    "against_trend": "contradicted by trend now",
+    "against_trend": "contradicted by trend now", "against_day": "not with the NIFTY day",
 }
 
 
