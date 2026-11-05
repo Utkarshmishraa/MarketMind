@@ -3,15 +3,15 @@
     python -m backtest.tools.gift_gap_study fetch [--from 2023-06-01] [--to YYYY-MM-DD]
     python -m backtest.tools.gift_gap_study study --out DIR [--holdout]
 
-``fetch``: GIFT NIFTY (the NSEIX index row Kite lists, resolved by market_data.gift_nifty.resolve_contract) minute
+``fetch``: GIFT NIFTY (the NSEIX index row Kite lists, resolved by shared.contracts.gift_nifty.resolve_contract) minute
 bars through market-data's shared, rate-limited Kite history read (the bulk lane; chunks of the one per-request cap,
 config/kite_limits.yaml history_max_days.minute; never inside the Kite blackout, config/backtest.yaml). One day-bar
 probe first says where the history starts; chunks already stored are not asked again (the last one is refreshed).
 Read only: no order, no login.
 
 ``study``: one row per NSE session S (previous session P) from the stored GIFT bars and NIFTY / BANKNIFTY / FINNIFTY /
-MIDCPNIFTY day bars (the backtest daily cache). Every implied open and error comes from market_data.gift_nifty
-(score_history: the same implied_open / score as the live scorer; no formula here). Reported per read slot: error by
+MIDCPNIFTY day bars (the backtest daily cache). Every implied open and error comes from shared.contracts.gift_nifty
+(shared.contracts.gift_nifty score_history: the same implied_open / score as the live scorer; no formula here). Reported per read slot: error by
 gap side (up / down / flat), size, weekday, holiday gap, roll candidates, the gap-down asymmetry (bootstrap interval),
 and the index mapping. The tuning rule is the pre-registration (backtest/studies/t2908_gift_gap_preregistration.json,
 committed before any history was read). Holdout rows are dropped unless ``--holdout``, which works ONCE per
@@ -31,15 +31,15 @@ from pathlib import Path
 from statistics import median
 
 import shared.session
-from market_data import gift_nifty as g
+from shared.contracts import gift_nifty as g
+from shared.contracts.kite_names import index_spot_name
 from shared.contracts.kite_history import HISTORY_MAX_DAYS
 from shared.data_dirs import BACKTEST_DATA_DIR
 
 IST = g.IST
 PREREG = Path(__file__).resolve().parents[1] / "studies" / "t2908_gift_gap_preregistration.json"
 GIFT_DIR = BACKTEST_DATA_DIR / "gift_nifty"
-INDICES = {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK", "FINNIFTY": "NIFTY FIN SERVICE",
-           "MIDCPNIFTY": "NIFTY MID SELECT"}
+INDICES = {root: index_spot_name(root) for root in ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY")}
 REFUSED_SPENT_HOLDOUT = "REFUSED_SPENT_HOLDOUT"
 
 
@@ -285,8 +285,8 @@ def asymmetry(cells: list[dict], prereg: dict, cfg: dict) -> dict:
 def index_mapping(cells: list[dict], prereg: dict, cfg: dict) -> dict:
     """GIFT-implied NIFTY gap x beta vs each index's actual gap: the combined error the index band must carry."""
     out = {}
-    for name, label in (("BANKNIFTY", "NIFTY BANK"), ("FINNIFTY", "NIFTY FIN SERVICE"), ("MIDCPNIFTY", "NIFTY MID SELECT")):
-        beta = float(prereg["index_betas"][label])
+    for name in ("BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"):
+        beta = float(prereg["index_betas"][INDICES[name]])
         errs = [(c["implied_gap_pct"] * beta - c["row"][f"{name}_gap_pct"], g.gap_side(c["implied_gap_pct"], cfg))
                 for c in cells if f"{name}_gap_pct" in c["row"]]
         out[name] = {"beta": beta, **{side: {"n": len(e), "median_error_pct": round(median(e), 3) if e else None,

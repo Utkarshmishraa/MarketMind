@@ -1,4 +1,4 @@
-"""T-2908: the GIFT NIFTY gap study on fixed synthetic history (no Kite): rows through gift_nifty.score_history, the
+"""T-2908: the GIFT NIFTY gap study on fixed synthetic history (no Kite): rows through shared.contracts.gift_nifty.score_history, the
 pre-registered tuning finds a gap-down under-call, and the holdout is read once."""
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import json
 from datetime import date, datetime, timedelta
 
 from backtest.tools import gift_gap_study as study
-from market_data import gift_nifty as g
+from shared.contracts import gift_nifty as g
 
 import shared.session
 
