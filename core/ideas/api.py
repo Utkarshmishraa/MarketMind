@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import httpx
+from shared.observability.service_token import service_headers   # T-1190
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
@@ -117,6 +118,27 @@ def create_app(
                                             market_status.captured_at(repo, "regime", "NIFTY"))
     idea_store.regime_source = _idea_regime
 
+    async def deliver_equity_handoffs():
+        """Approved equity idea handoffs go to Trade Tracker for position monitoring."""
+        import asyncio
+        import httpx
+        from ideas.loopback_url import service_client, within
+        async with service_client(3) as client:   # T-1381: shared TLS context (no CA-bundle load on the loop) + a total deadline per post
+            while True:
+                supervisor.beat("deliver_equity_handoffs")   # T-261 heartbeat
+                if config.trade_tracker_url:
+                    for handoff in await asyncio.to_thread(idea_store.pending_equity_handoffs):
+                        try:
+                            response = await within(client.post(
+                                f"{config.trade_tracker_url.rstrip('/')}/api/trades/equity-ideas", json=handoff,
+                                headers=service_headers()), 3)   # T-1190
+                            response.raise_for_status()
+                            if response.json().get("status") == "accepted":
+                                await asyncio.to_thread(idea_store.accept_equity_handoff, handoff["idea_id"])
+                        except (httpx.HTTPError, ValueError, asyncio.TimeoutError):
+                            break
+                await asyncio.sleep(5)
+
     async def lapse_sweeper():
         """T-229: pending approval items and approved-waiting links lapse on time even when nobody has the page open
         (monitoring.sweep_seconds). Status changes with a reason only; nothing is deleted or forwarded."""
@@ -167,6 +189,7 @@ def create_app(
         # T-261: every loop with a heartbeat declares max_silence = one slow pass + margin (passes are 2-5 s apart;
         # the lapse sweeper beats while it waits, so its configured interval does not matter). A silent loop turns
         # `stale` -> /health/ready 503. Loops run 24 h a day, so there is no warm-up or off-session exemption.
+        sv.spawn("deliver_equity_handoffs", deliver_equity_handoffs, max_silence=180)
         sv.spawn("operations_probe", operations.batch, required=False)
         sv.spawn("lapse_sweeper", lapse_sweeper, max_silence=300)
         # T-948: the day's first Kite capital read is stored here, not by GET /risk-budget.

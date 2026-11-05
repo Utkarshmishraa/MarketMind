@@ -467,6 +467,8 @@ class IdeaStore:
                 CREATE INDEX IF NOT EXISTS idea_events_at ON idea_events(at);
                 -- every per-idea read (WHERE idea_id [IN] ...) walked the whole append-only event log
                 CREATE INDEX IF NOT EXISTS idea_events_idea ON idea_events(idea_id, at);
+                CREATE TABLE IF NOT EXISTS equity_handoffs (idea_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL,
+                    delivered INTEGER NOT NULL DEFAULT 0);
             """)
             conn.executescript(_LINKS_SCHEMA)
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(idea_events)")}
@@ -2653,6 +2655,15 @@ class IdeaStore:
                                                               "at": e["at"], "price": e["price"]})
         return found
 
+
+    def pending_equity_handoffs(self) -> list[dict]:
+        with self.connect() as conn:
+            rows = conn.execute("SELECT payload_json FROM equity_handoffs WHERE delivered=0 LIMIT 20").fetchall()
+        return [json.loads(r["payload_json"]) for r in rows]
+
+    def accept_equity_handoff(self, idea_id: str) -> None:
+        with self.connect() as conn:
+            conn.execute("UPDATE equity_handoffs SET delivered=1 WHERE idea_id=?", (idea_id,))
 
     def clear_replay(self, families: set[str], categories: set[str] = frozenset()) -> None:
         """Remove one replay's ideas (by family) with their events and inbox items; other replays are kept."""

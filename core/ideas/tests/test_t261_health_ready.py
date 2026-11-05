@@ -42,17 +42,17 @@ def test_a_stale_heartbeat_makes_ready_503_naming_the_loop_while_live_stays_200(
     with TestClient(app) as client:
         sv = app.state.supervisor
         real_beat = sv.beat
-        sv.beat = lambda name: None if name == "lapse_sweeper" else real_beat(name)   # the loop "hangs"
-        sv.workers["lapse_sweeper"].last_beat = time.monotonic() - 10_000
+        sv.beat = lambda name: None if name == "deliver_equity_handoffs" else real_beat(name)   # the loop "hangs"
+        sv.workers["deliver_equity_handoffs"].last_beat = time.monotonic() - 10_000
         ready = client.get("/health/ready")
         live = client.get("/health/live")
         health = client.get("/health").json()
     assert ready.status_code == 503
     body = ready.json()
-    assert body["ready"] is False and body["failing_workers"] == ["lapse_sweeper"]
-    assert body["failing"][0]["state"] == "stale" and body["failing"][0]["seconds_since_heartbeat"] > 300
+    assert body["ready"] is False and body["failing_workers"] == ["deliver_equity_handoffs"]
+    assert body["failing"][0]["state"] == "stale" and body["failing"][0]["seconds_since_heartbeat"] > 180
     assert live.status_code == 200
-    assert health["ready"] is False and health["ready_detail"]["failed_workers"] == ["lapse_sweeper"]
+    assert health["ready"] is False and health["ready_detail"]["failed_workers"] == ["deliver_equity_handoffs"]
 
 
 def test_t585_health_is_also_served_under_the_proxied_prefix(build_app):
@@ -73,37 +73,34 @@ def test_ready_is_503_when_the_database_does_not_answer(build_app, monkeypatch):
     assert "unable to open" in ready.json()["database_error"]
 
 
-async def _spawn(sv, factory):
-    sv.spawn("sqlite_probe", factory, max_silence=180)
-
-
 def test_injected_sqlite_error_restarts_the_loop_and_stores_a_traceback(build_app, monkeypatch):
     monkeypatch.setenv("WORKER_BACKOFF_INITIAL_SECONDS", "0.01")
+    from ideas.ideas.store import IdeaStore
     calls = {"n": 0}
+    real = IdeaStore.pending_equity_handoffs
 
-    async def flaky():   # T-2784: a supervised store loop of the app (the retired equity hand-off loop was the example)
+    def flaky(self):
         calls["n"] += 1
         if calls["n"] == 1:
             raise sqlite3.OperationalError("database disk image is malformed")
-        while True:
-            await app.state.supervisor.nap("sqlite_probe", 1)
-    app, repo = build_app()
+        return real(self)
+    monkeypatch.setattr(IdeaStore, "pending_equity_handoffs", flaky)
+    app, repo = build_app(trade_tracker_url="http://127.0.0.1:9")
     from shared.observability.client import TelemetryClient
     emitted = []
     monkeypatch.setattr(TelemetryClient, "emit", lambda self, event, **data: emitted.append((event, data)))
     with TestClient(app) as client:
         sv = app.state.supervisor
-        client.portal.call(lambda: _spawn(sv, flaky))
         deadline = time.time() + 5
         while time.time() < deadline and not (calls["n"] >= 2 and any(e == "worker_failed" for e, _ in emitted)):
             time.sleep(0.05)
-        state = sv.states()["sqlite_probe"]
+        state = sv.states()["deliver_equity_handoffs"]
         ready = client.get("/health/ready")
     assert calls["n"] >= 2, "the loop was not restarted"
     assert state["restarts"] >= 1 and "OperationalError" in state["last_error"]
     incidents = [(e, d) for e, d in emitted if e == "worker_failed"]   # the Operations incident (telemetry)
     event, data = incidents[0]
-    assert event == "worker_failed" and data["worker"] == "sqlite_probe"
+    assert event == "worker_failed" and data["worker"] == "deliver_equity_handoffs"
     assert "Traceback" in data["traceback"] and "database disk image is malformed" in data["traceback"]
     assert ready.status_code == 200    # one restart is recovery, not "not ready"
 
