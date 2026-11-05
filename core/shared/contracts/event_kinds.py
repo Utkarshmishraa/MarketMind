@@ -11,6 +11,25 @@ STOP_HIT_KINDS = frozenset({"STOP_HIT", "TRAILING_STOP_HIT"})
 TERMINAL_EVENT_KINDS = frozenset({"TARGET_HIT", "STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_EXIT"})
 
 
+def target_number(kind: object) -> int | None:
+    """T-2921: n of a numbered target hit (TARGET_<n>_HIT, n >= 1, extended targets T4+ included), else None. The one
+    parse of the numbered kind: the alert tiers, the notification kinds and the Desk checks read it from here."""
+    text = str(kind or "").upper()
+    if text.startswith("TARGET_") and text.endswith("_HIT") and text[7:-4].isdigit() and int(text[7:-4]) >= 1:
+        return int(text[7:-4])
+    return None
+
+
+# T-2921: the configured kind an extended target hit (T4+, trades/target_extension.py) is tiered and resolved like
+TIER_TARGET_KIND = "TARGET_1_HIT"
+
+
+def tier_kind(kind: object) -> str:
+    """T-2921: the kind an alert is tiered by: a numbered target hit is TARGET_1_HIT (alerts.yaml lists T1-T3; an
+    extended T4+ hit was INFO), every other kind is itself (upper case)."""
+    return TIER_TARGET_KIND if target_number(kind) is not None else str(kind or "").upper()
+
+
 def closes_idea(kind: str, final: object = False) -> bool:
     """T-1653: the one rule for "this event ends the idea": a terminal kind, or a staged target (TARGET_n_HIT) the
     engine marked ``final`` (its detail). Every reader (store, review, messages, evidence, outcomes, simulate, replay

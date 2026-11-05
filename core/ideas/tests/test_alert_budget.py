@@ -110,6 +110,16 @@ def test_action_events_on_a_held_position(event_type):
     assert ab.tier_of(alert(event_type), CFG) == ab.ACTION
 
 
+@pytest.mark.parametrize("event_type", ["TARGET_4_HIT", "TARGET_5_HIT", "TARGET_12_HIT"])
+def test_t2921_extended_target_hits_are_action_like_t1_to_t3(event_type):
+    """T-2921: the target extension (trades/target_extension.py) emits TARGET_4_HIT and up; alerts.yaml lists T1-T3,
+    so a held trade's extended target hit was filed INFO (collapsed, no badge)."""
+    assert ab.tier_of(alert(event_type), CFG) == ab.ACTION
+    assert ab.tier_of(alert("TARGET_0_HIT"), CFG) == ab.INFO
+    from ideas.alerts.kinds import spec_kind_of
+    assert spec_kind_of(event_type) == "target_reached"
+
+
 @pytest.mark.parametrize("event_type", INFO_TYPES)
 def test_everything_else_and_unknown_types_are_info(event_type):
     assert ab.tier_of(alert(event_type), CFG) == ab.INFO

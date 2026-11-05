@@ -121,7 +121,7 @@
   const {istDateKey} = require('../ist-format.js');
   const istDayOf = ms => istDateKey(ms) || '';
   const minutesText = require('../ui-core/age.js').coarseDuration;   // T-1524: the one age rule (lib/ui-core/age.js); F is the small fmt-core.js (T-1724)
-  const levelOf = type => { const m = /TARGET_(\d)/.exec(type); return m ? Number(m[1]) : null; };
+  const levelOf = type => { const m = /TARGET_(\d+)/.exec(type); return m ? Number(m[1]) : null; };
   function trailHistory(row, alert) {
     if (!row || !Array.isArray(row.alerts)) return '';
     const stoppedAt = Date.parse(alert.event_at || '');
@@ -170,6 +170,9 @@
     const state = muted ? 'off' : ready ? 'on' : 'blocked';
     return {state, pressed: !muted, ...SOUND_BUTTON[state]};
   }
+  // T-2921: a server type's effect event; an extended target hit (TARGET_4_HIT and up, trades/target_extension.py) has
+  // the effect of T1-T3 (alerts.yaml tiers it ACTION like them since T-2921).
+  const effectEvent = (type, cfg = CONFIG) => cfg.alert_types[type] || (/^TARGET_[1-9][0-9]*_HIT$/.test(type) ? cfg.alert_types.TARGET_1_HIT : undefined);
   // T-911: an alert's effect id: the one alert service's alert_key ("#n" after a re-fire), else the stored event id.
   const alertId = a => str(a && (a.alert_key || a.event_id));
   // Candidate events from the monitor payload. Pure: no clock except input.now, no DOM.
@@ -186,7 +189,7 @@
     // Stop-related events still count until acknowledged (desk safety rule, T-612 expert review 1.3).
     const closed = new Set((input.closed || []).map(str).filter(Boolean));
     for (const a of alerts) {
-      const type = str(a.event_type).toUpperCase(), ev = cfg.alert_types[type];
+      const type = str(a.event_type).toUpperCase(), ev = effectEvent(type, cfg);
       if (!ev || !a.event_id) continue;
       const row = byPos.get(str(a.position_id)) || byIdea.get(str(a.idea_id));
       if (!row && a.position_id && closed.has(str(a.position_id)) && !(cfg.events[ev] || {}).stopRelated) continue;

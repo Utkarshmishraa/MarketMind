@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from ideas.clock import IST
+from shared.contracts.event_kinds import tier_kind
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 ALERTS_CONFIG = CONFIG_DIR / "alerts.yaml"
 from ideas.ideas.risk_gate import RISK_CONFIG   # T-2144: one path of risk.yaml
@@ -233,7 +234,7 @@ def tier_of(alert: dict, cfg: dict) -> str:
         return CRITICAL
     if not is_held(alert, cfg):
         return ACTION if is_activated_idea_alert(alert, cfg) and alert.get("tracked_link_id") else INFO
-    event = str(alert.get("event_type") or "").upper()
+    event = tier_kind(alert.get("event_type"))   # T-2921: an extended target hit (T4+) tiers like T1-T3
     if event in cfg["critical_events"]:
         return CRITICAL
     if event in cfg["action_events"]:

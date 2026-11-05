@@ -30,6 +30,7 @@ from ideas.alerts.model import (DISMISSED, DUPLICATE, ESCALATE, FIRE, NOOP, NOT_
                                        IST)
 from ideas import clock as clk
 from ideas.sqlite_rows import rows_at_once
+from shared.contracts.event_kinds import tier_kind
 
 _log = logging.getLogger(__name__)
 COLUMNS = ("alert_id", "kind", "subject", "session", "severity", "state", "fire_no", "first_fired_at", "fired_at",
@@ -168,7 +169,8 @@ def report_in(conn: sqlite3.Connection, fact: Fact, now: datetime | None = None,
             conn.execute(f"UPDATE alerts SET {','.join(f'{k}=?' for k in sets)} WHERE alert_id=?",
                          (*sets.values(), aid))
         _event(conn, aid, now, decision, fact, reason, fact.severity, common["data_age_s"])
-        for lower in cfg["supersedes"].get(fact.kind, ()):
+        # T-2921: an extended target hit (T4+) resolves what T1-T3 resolve (the next target approaching)
+        for lower in cfg["supersedes"].get(fact.kind) or cfg["supersedes"].get(tier_kind(fact.kind), ()):
             from ideas.alerts.model import alert_id as make_id
             other = get(conn, make_id(lower, fact.subject, fact.session))
             if other and other["alert_id"] != aid and effective_state(other, now) in OPEN_STATES:
@@ -225,7 +227,8 @@ def entry_closers(cfg: dict) -> dict[str, tuple[str, ...]]:
 def _resolve_idea_entries(conn: sqlite3.Connection, fact: Fact, now: datetime, cfg: dict) -> None:
     """A withdrawal, cancellation, stop, target or exit of an idea resolves that idea's open entry alerts (SUPERSEDED),
     whatever the closing fact's own decision (fired, refreshed, in cooldown) and subject (a linked trade's ``pos:``)."""
-    kinds = entry_closers(cfg).get(fact.kind)
+    closers = entry_closers(cfg)
+    kinds = closers.get(fact.kind) or closers.get(tier_kind(fact.kind))
     if not kinds or not fact.idea_id or fact.entry:
         return
     rows = _dicts(conn.execute(f"SELECT alert_id, state, expires_at FROM alerts WHERE idea_id=? AND kind IN"

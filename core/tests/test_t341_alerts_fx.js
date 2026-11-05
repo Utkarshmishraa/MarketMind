@@ -28,6 +28,15 @@ test('each event maps to its severity, tone and banner', () => {
   assert.equal(one([alert('STOP_HIT')]).repeat.times, 3);
   assert.equal(one([alert('TARGET_1_HIT')]).text, 'NIFTY 24500 CE: T1 reached: time for the exit you planned (take profit or trail)');
 });
+test('T-2921: an extended target hit (T4 and up) has the effect of T1-T3 and names its own level', () => {
+  for (const type of ['TARGET_4_HIT', 'TARGET_12_HIT']) {
+    const e = one([alert(type)]);
+    assert.ok(e, type);
+    assert.deepEqual([e.severity, e.sound, e.banner], ['good', 'coins', true], type);
+  }
+  assert.equal(one([alert('TARGET_12_HIT')]).text, 'NIFTY 24500 CE: T12 reached: time for the exit you planned (take profit or trail)');
+  assert.equal(effects([alert('TARGET_0_HIT'), alert('TARGET_X_HIT')]).length, 0);
+});
 test('unknown, info and non-held alerts make no effect; expired ideas are ignored', () => {
   assert.equal(effects([alert('PERSONAL_OPENED'), alert('IDEA_EXPIRED'), alert('SCANNER_NOTE')]).length, 0);
   assert.equal(effects([alert('STOP_HIT', {position_id: null, category: 'WATCHLIST'})]).length, 0);
