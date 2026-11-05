@@ -105,6 +105,39 @@ describe('the rail: My trades first, then the rest of the Desk list; the indices
   });
 });
 
+// T-1919 / T-2307 (moved from the Playwright spec t1919-chart-stock-search.spec.ts): the search in the pick bar above the
+// charts filters the existing read-only ticker universe (stockChoices: tests/chart-stock-search.test.js) and a pick opens
+// that stock and closes the list. SIMULATED universe.
+describe('T-1919 Charts stock search in the pick bar', () => {
+  const UNIVERSE = [{ symbol: 'RELIANCE', companyName: 'Reliance Industries' }, { symbol: 'TCS', companyName: 'Tata Consultancy Services' },
+    { symbol: 'INFY', companyName: 'Infosys' }];
+  const view = resolveView({ kind: 'index', symbol: 'NIFTY' }, []);
+  const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
+  const bar = stockValue => {
+    const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { stockValue, stockChoices: UNIVERSE, indices: indexPicks() })} />);
+    return html.slice(html.indexOf('data-testid="chart-pick-bar"'), html.indexOf('</form>', html.indexOf('data-testid="chart-pick-bar"')));
+  };
+  it('the search is in the pick bar above the charts; with no text no list is open', () => {
+    const empty = bar('');
+    expect(empty).toMatch(/type="search"[^>]*aria-label="Search stocks or options"/);
+    expect(empty).not.toContain('data-testid="chart-stock-results"');
+  });
+  it('"t" lists Tata Consultancy Services; "tata" narrows to the one TCS button', () => {
+    expect(text(bar('t'))).toContain('Tata Consultancy Services');
+    const list = bar('tata');
+    const ul = list.slice(list.indexOf('aria-label="Available stocks"'));
+    expect(ul.match(/<button/g)).toHaveLength(1);
+    expect(text(ul)).toContain('TCS');
+    expect(text(ul)).not.toContain('INFY');
+  });
+  it('a pick opens that stock and empties the search (the list closes); the universe is a read-only GET', () => {
+    const chart = readFileSync(path.join(here, '../components/chart/LiveChart.jsx'), 'utf8');
+    expect(chart).toMatch(/onStockPick=\{sym => \{ setStock\(''\); setSelection\(\{kind: 'stock', symbol: sym\}\); \}\}/);
+    expect(chart).toMatch(/stockChoices=\{tickerUniverse\.data\?\.items \|\| \[\]\}/);
+    expect(chart).toMatch(/useDataset\('tickerUniverse'\)/);
+  });
+});
+
 describe('T-610 idea visibility menu', () => {
   it('does not let the retired Levels-card preference hide ideas behind an on menu toggle', () => {
     const view = resolveView({kind: 'index', symbol: 'NIFTY'}, []);

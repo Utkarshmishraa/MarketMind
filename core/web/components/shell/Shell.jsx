@@ -112,9 +112,17 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
     observer.observe(surface);
     const header = host.querySelector('[data-testid="shell-header"]');
     if (header) observer.observe(header);
+    // T-2975 (t1394-shell at 1920 on /system, 1 run in 12: the rail top stayed 53 px under a header back to one 36 px row):
+    // a ResizeObserver answers only at the next rendering step, so for that frame after the header's words or tab fold
+    // changed (data landing, the tight fit) the rail top was the old header's. The header's own changes are measured in
+    // the same task as React's commit (a mutation observer runs before any later task); the resize observer still covers
+    // the viewport and the content box. Only changes that can move the header's rows are watched (not titles).
+    const mutations = header ? new MutationObserver(measure) : null;
+    mutations?.observe(header, {subtree: true, childList: true, characterData: true, attributes: true,
+      attributeFilter: ['class', 'data-fit', 'data-held', 'data-tabs', 'data-zero', 'hidden']});
     window.addEventListener('resize', measure);
     measure();
-    return () => { observer.disconnect(); window.removeEventListener('resize', measure); };
+    return () => { observer.disconnect(); mutations?.disconnect(); window.removeEventListener('resize', measure); };
   }, []);
   const [search, setSearch] = useState('');
   const [trusted, setTrusted] = useState(null);   // null until known: no Log out flash on this PC

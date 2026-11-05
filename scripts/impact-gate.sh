@@ -9,8 +9,11 @@
 #      the import graph (or name it), the vitest files a web change reaches, the Desk's node tests, the PowerShell stubbed
 #      tests, plus tests/impact-always.txt (safety always; integrity on a schema change; collector continuity when
 #      capture code changed). A changed file no test reaches runs its whole area suite.
-# Not here (the nightly full suite runs them off-market as a report, `scripts/mm.ps1 nightly`): Playwright e2e and the
-# next build (the deploy builds every image before it replaces anything).
+#   4. T-2307 (owner 29 Oct 2026): on a change to what the browser draws (the plan's PLAYWRIGHT line), the Playwright
+#      browser set (BROWSER_SET of core/web/playwright.config.ts, every backend mocked) on a next build of its own copy
+#      of the client (scripts/client-e2e.sh); one job beside the others.
+# Not here (the nightly full suite runs it off-market as a report, `scripts/mm.ps1 nightly`): everything else of the
+# full gate; the deploy builds every image before it replaces anything.
 #
 #   bash scripts/impact-gate.sh <commit> [--base <commit>] [--changed <file>]
 #        base: what runs live (local-data/deploy-smoke/last-good.txt), else origin/main, else <commit>~1.
@@ -178,6 +181,7 @@ selection_estimate() {   # -> the estimated seconds of every job the plan select
   elif [ -n "$vit" ]; then total="$(awk -v a="$total" -v b="$(job_est vitest 20)" 'BEGIN { print a + b }')"; fi
   [ -z "$(get NODE)" ] || total="$(awk -v a="$total" -v b="$(job_est node 10)" 'BEGIN { print a + b }')"
   [ -z "$(get PS)" ] || total="$(awk -v a="$total" -v b="$(job_est winps 30)" 'BEGIN { print a + b }')"
+  [ -z "$(get PLAYWRIGHT)" ] || total="$(awk -v a="$total" -v b="$(job_est browser 180)" 'BEGIN { print a + b }')"
   echo "$total"
 }
 guards_jobs_for() {   # estimate -> the guards' processes: all $JOBS when the rest fits in one shard, else the split
@@ -220,11 +224,27 @@ while IFS=$'\t' read -r key run_dir files; do
   k=$((k + 1)); printf '%s\n' "${F[@]}" >"$W/py$k.txt"
   plan_suite "$k" "$run_dir" "$W/py$k.txt" py "$shards"
 done <"$W/plan.txt"
-vit="$(get VITEST)"; node_t="$(get NODE)"; ps_t="$(get PS)"
-if [ -n "$vit" ]; then
+vit="$(get VITEST)"; node_t="$(get NODE)"; ps_t="$(get PS)"; pw="$(get PLAYWRIGHT)"
+if [ -n "$vit" ] || [ -n "$pw" ]; then
   [ -f "$S/scripts/nm-cache.sh" ] && { . "$S/scripts/nm-cache.sh"; CLIENT_NM="$(nm_for "$S/core/web" "$CLIENT_NM")"; }
   mkdir -p "$S/core/web/node_modules"
   [ -n "$CLIENT_NM" ] && for e in "$CLIENT_NM"/* "$CLIENT_NM"/.bin; do [ -e "$S/core/web/node_modules/$(basename "$e")" ] || ln -sn "$e" "$S/core/web/node_modules/$(basename "$e")"; done
+fi
+if [ -n "$pw" ]; then
+  # T-2307: the browser set on its own copy of the client (the next build writes .next, tsconfig.json and next-env.d.ts in
+  # place while the Vitest and guard jobs walk $S), laid out as in the repository (the Desk fixture is the root's
+  # tests/e2e/desk-fixture.cjs, the UI tokens core/config/ui); its node_modules are the links made above
+  P="$W/browser"; mkdir -p "$P/core" "$W/res/browser"
+  cp -a "$S/core/web" "$P/core/web" && ln -s "$S/core/config" "$P/core/config" && ln -s "$S/tests" "$P/tests" \
+    || { echo "RELEASE GATE FAILED for $sha8: no copy of the client for the browser set — do not deploy."; exit 2; }
+  spec "$(job_est browser 180)" browser "client browser set (Playwright: BROWSER_SET of $pw)" "$P/core/web" \
+    bash -c 'NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 timeout 900 ./node_modules/.bin/next build >"$1/next-build.log" 2>&1 \
+      || { echo "[FAIL] next build of the browser set"; tail -30 "$1/next-build.log"; exit 1; }
+      CLIENT_E2E_LOGDIR="$1" PW_WORKERS="$2" bash "$3" "$PWD" && exit 0
+      grep -hE "^\s+[0-9]+\) |✘|Error:" "$1"/client-e2e*.log 2>/dev/null | head -60; exit 1' \
+    _ "$W/res/browser" "$([ "$IN_SESSION" = 1 ] && echo 2 || echo 4)" "$S/scripts/client-e2e.sh"
+fi
+if [ -n "$vit" ]; then
   if [ "$vit" = ALL ]; then spec "$(job_est vitest-all 120)" vitest "mia-client vitest (all files)" "$S/core/web" timeout 600 ./node_modules/.bin/vitest run
   else read -r -a V <<<"$vit"; spec "$(job_est vitest 20)" vitest "mia-client vitest (${#V[@]} files)" "$S/core/web" timeout 300 ./node_modules/.bin/vitest run "${V[@]#core/web/}"; fi
 fi
@@ -249,7 +269,7 @@ for r in "${REC[@]}"; do
   compgen -G "${xmls}*.xml" >/dev/null || continue
   "$MIA_PY" "$S/scripts/gate_shards.py" durations --cache "$durf" --files-prefix "$prefix" --shards "$n" "${xmls}"*.xml >/dev/null 2>&1 || true
 done
-for id in vitest node winps; do
+for id in vitest node winps browser; do
   [ -s "$W/res/$id.secs" ] && [ "$(cat "$W/res/$id.rc" 2>/dev/null)" = 0 ] || continue
   key="$id"; [ "$id" = vitest ] && [ "$vit" = ALL ] && key=vitest-all
   "$MIA_PY" -c 'import json,os,sys,tempfile

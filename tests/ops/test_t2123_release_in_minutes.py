@@ -3,7 +3,8 @@ and release under minutes; industry standard").
 
 * The release gate is the change-impact gate: scripts/hotfix_plan.py impact() selects the tests a change reaches
   (Python import graph, web vitest by import, the always-run safety list; integrity and collector lists on their
-  triggers; a file no test reaches runs its whole area suite); Playwright specs are never selected.
+  triggers; a file no test reaches runs its whole area suite); T-2307: the Playwright browser set runs on a change to
+  what the browser draws, never otherwise.
 * The post-deploy check (scripts/post_deploy_check.py) is container health + key HTTP reads, and the one writer of
   good-history.txt.
 * The full suite runs nightly as a report (scripts/nightly_report.py files the failures as tickets).
@@ -89,11 +90,37 @@ def test_a_file_no_test_reaches_runs_its_whole_area_suite():
     assert any("no test reaches core/ideas/lonely.py" in why for why in r["full"])
 
 
-def test_a_web_change_runs_its_vitest_files_and_never_a_playwright_spec():
+def test_a_web_change_runs_its_vitest_files_and_the_browser_set():
     r = plan(["core/web/lib/format.js", "core/web/tests/e2e/page.spec.ts"])
     assert r["vitest"] == ["tests/format.test.js"] and r["vitest_all"] is False
-    assert "e2e" not in json.dumps(r["vitest"]) and any("Playwright" in s for s in r["skipped"])
+    assert "e2e" not in json.dumps(r["vitest"])   # a spec is never a Vitest file
+    # T-2307 (owner 29 Oct 2026): the Playwright browser set (the config's one list) runs on a change to what the browser
+    # draws: web code, a browser spec, the UI tokens; old code: never selected
+    assert r["playwright"] == "core/web/playwright.config.ts" and not r["skipped"]
+    assert plan(["core/web/tests/e2e/page.spec.ts"])["playwright"] == "core/web/playwright.config.ts"
+    assert plan(["core/config/ui/layout.json"])["playwright"] == "core/web/playwright.config.ts"
     assert plan(["core/web/components/Orphan.jsx"])["vitest_all"] is True     # unreached: every vitest file runs
+
+
+def test_a_vitest_only_or_a_non_web_change_never_runs_the_browser_set():
+    for changed in (["core/web/tests/format.test.js"], ["core/ideas/core.py"], ["core/config/thing.yaml"]):
+        r = plan(changed)
+        assert r["playwright"] == "", changed
+        assert any("Playwright browser set" in s for s in r["skipped"]), changed
+
+
+def test_the_gate_runs_the_browser_set_on_its_own_built_copy_of_the_client():
+    impact = (ROOT / "scripts" / "impact-gate.sh").read_text(encoding="utf-8")
+    body = impact.split("set -uo pipefail", 1)[1]
+    assert 'pw="$(get PLAYWRIGHT)"' in body
+    job = body[body.index('if [ -n "$pw" ]; then\n  # T-2307'):body.index('if [ -n "$vit" ]; then\n  if [ "$vit" = ALL ]')]
+    assert 'cp -a "$S/core/web" "$P/core/web"' in job and "./node_modules/.bin/next build" in job
+    assert '"$S/scripts/client-e2e.sh"' in job and 'spec "$(job_est browser 180)" browser' in job
+    # the plan prints the line the gate reads
+    out = (ROOT / "scripts" / "hotfix_plan.py").read_text(encoding="utf-8")
+    assert "print(f\"PLAYWRIGHT\\t{r['playwright']}\")" in out
+    assert hp.BROWSER_CONFIG == "core/web/playwright.config.ts" and (ROOT / hp.BROWSER_CONFIG).is_file()
+    assert "export const BROWSER_SET" in (ROOT / hp.BROWSER_CONFIG).read_text(encoding="utf-8")
 
 
 def test_a_config_change_runs_the_tests_that_name_the_file():
@@ -131,7 +158,9 @@ def test_the_release_gate_is_the_change_impact_gate_and_the_full_suite_is_the_ni
     assert '[ "$MODE" = impact ] || python3 "$REPO/scripts/market_hours_guard.py"' in run_gate
     assert 'bash scripts/impact-gate.sh "$ref"' in run_gate
     impact = (ROOT / "scripts" / "impact-gate.sh").read_text(encoding="utf-8")
-    assert "client-e2e" not in impact and "next build" not in impact.split("set -uo pipefail", 1)[1]
+    # T-2307: the one browser job (the kept set) and no other Playwright or build step
+    body = impact.split("set -uo pipefail", 1)[1]
+    assert body.count("client-e2e.sh") == 1 and body.count(".bin/next build") == 1
     assert 'echo "RELEASE GATE PASSED for $sha8' in impact   # the evidence line the deploy reads (DeployEvidence.ps1)
 
 

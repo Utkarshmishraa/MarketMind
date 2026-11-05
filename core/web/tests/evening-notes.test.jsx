@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 import {renderWithQuery as render} from './support/render-query';
 import {EveningNotesView} from '../components/personal/EveningNotes.jsx';
-import {EVENING_NOTES_HREF, NOTE_CATEGORIES, noteBody, notesOf, screenshotPayload, screenshotSaved} from '../components/personal/evening-notes.js';
+import {EVENING_NOTES_HREF, NOTE_CATEGORIES, noteBody, notesOf, saveNoteFlow, screenshotPayload, screenshotSaved} from '../components/personal/evening-notes.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = f => readFileSync(path.join(here, f), 'utf8');
@@ -54,5 +54,43 @@ describe('Evening notes card (Trades > History > Journal and evening notes)', ()
     expect(journal.indexOf('<EveningNotes />')).toBeLessThan(journal.indexOf('<details'));
     expect(journal).toMatch(/<details[^>]*data-testid="tradebook-import"/);
     expect(read('../components/personal/PersonalTrades.jsx')).toMatch(/\['journal', 'Journal and evening notes'\]/);
+  });
+});
+
+// T-2307 (moved from the Playwright spec evening-notes-submit.spec.ts): a note stays in the box while its save is pending,
+// the button says "Saving…" and is disabled, and once saved the box empties and the day's notes are read again (the saved
+// note then shows in the list, as the card above renders it).
+describe('Evening notes save (the form rule, saveNoteFlow)', () => {
+  const ui = () => {
+    const log = [];
+    return {log, setSaving: v => log.push(['saving', v]), setText: v => log.push(['text', v]), setMessage: v => log.push(['message', v])};
+  };
+  it('pending: saving on, the words kept; answered: the box empties, "Note saved", saving off', async () => {
+    let release;
+    const held = new Promise(r => { release = r; });
+    const u = ui();
+    const done = saveNoteFlow({text: 'opening range held', saving: false}, () => held, u);
+    await Promise.resolve();
+    expect(u.log).toEqual([['saving', true]]);   // the box still holds the words, the button is "Saving…"
+    release();
+    expect(await done).toBe(true);
+    expect(u.log).toEqual([['saving', true], ['text', ''], ['message', 'Note saved'], ['saving', false]]);
+  });
+  it('a failed save keeps the words and says why; an empty box or a pending save sends nothing', async () => {
+    const u = ui();
+    expect(await saveNoteFlow({text: 'x', saving: false}, () => Promise.reject(new Error('server unreachable')), u)).toBe(false);
+    expect(u.log).toEqual([['saving', true], ['message', 'server unreachable'], ['saving', false]]);
+    let sent = 0;
+    expect(await saveNoteFlow({text: '  ', saving: false}, () => { sent += 1; }, ui())).toBe(false);
+    expect(await saveNoteFlow({text: 'again', saving: true}, () => { sent += 1; }, ui())).toBe(false);
+    expect(sent).toBe(0);
+  });
+  it('the button follows the saving state; a saved note re-reads the day\'s notes', () => {
+    const view = read('../components/personal/EveningNotes.jsx');
+    expect(view).toMatch(/<button type="submit" className=\{styles\.pill\} disabled=\{saving\}>\{saving \? 'Saving…' : 'Save note'\}<\/button>/);
+    expect(view).toMatch(/saveNoteFlow\(\{text, saving\}, \(\) => onSaveNote\(category, symbol, text\), \{setSaving, setText, setMessage\}\)/);
+    expect(render(<EveningNotesView notes={[]} onSaveNote={() => {}} onSaveShot={() => {}} />)).toMatch(/<button type="submit"[^>]*>Save note<\/button>/);
+    const hook = read('../hooks/usePersonalTrades.ts');
+    expect(hook).toMatch(/addSessionNote\(text, category\),\s*onSuccess: \(\) => client\.invalidateQueries\(\{queryKey: EVENING_KEYS\.notes\}\)/);
   });
 });

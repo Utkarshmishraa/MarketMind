@@ -1,0 +1,96 @@
+// T-1917 / T-1953 / T-1981 / T-2307 (moved from the Playwright spec t1917-tester-nav.spec.ts): what the header and Trades
+// show by the server's role answer (/api/shell/machine access), rendered on the server with that answer in the query
+// cache (no browser behaviour was in the old spec except "nothing in the header moves", which is the held placeholder:
+// same element, same class and content, hidden with visibility so its box stays). The server-side refusal of the other
+// pages and of every write is tests/t1917-tester-access.test.js. SIMULATED answers.
+import {readFileSync} from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {describe, expect, it, vi} from 'vitest';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+
+vi.mock('next/navigation', () => ({usePathname: () => '/personal-trades', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams('')}));
+vi.mock('../components/CardGuide', () => ({default: () => null, PageAbout: () => null}));
+
+import Shell from '../components/shell/Shell.jsx';
+import PersonalTrades from '../components/personal/PersonalTrades.jsx';
+import {QUERY_KEYS} from '../hooks/query-core';
+import {PRIVATE_LINE} from '../lib/owner-private.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const TESTER = ['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'Backtest', 'AI'];
+const OWNER = ['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'News', 'Backtest', 'System'];
+
+function render(element, machine) {
+  const client = new QueryClient({defaultOptions: {queries: {retry: false, staleTime: Infinity}}});
+  if (machine !== undefined) client.setQueryData(QUERY_KEYS.shellMachine, machine);
+  try { return renderToStaticMarkup(<QueryClientProvider client={client}>{element}</QueryClientProvider>); } finally { client.clear(); }
+}
+const header = html => html.slice(html.indexOf('<header'), html.indexOf('</header>'));
+const textOf = s => s.replace(/<[^>]+>/g, '').trim();
+/** [label, held?, href] of each entry of the header's page menu, in order. */
+function navOf(html) {
+  const h = header(html), nav = h.slice(h.indexOf('aria-label="Pages"'), h.indexOf('</nav>'));
+  return [...nav.matchAll(/<(a|span) ([^>]*class="[^"]*"[^>]*)>([\s\S]*?)<\/\1>(?=<(?:a|span) [^>]*class|$)/g)]
+    .map(m => [textOf(m[3]), /data-held="role"/.test(m[2]), (m[2].match(/href="([^"]+)"/) || [])[1] || null]);
+}
+const tabsOf = html => {
+  const h = header(html), bar = h.slice(h.indexOf('data-testid="page-tabs"'));
+  return [...bar.matchAll(/<(a|span) [^>]*class="ui-tab"([^>]*)>([^<]*)<\/\1>/g)].map(m => [m[3], /data-held="role"/.test(m[2])]);
+};
+
+describe('T-1917 the header by role', () => {
+  it('a tester sees seven pages (AI is System › AI) and no Holdings tab', () => {
+    const html = render(<Shell>content</Shell>, {role: 'live', access: 'tester', readOnly: true});
+    const nav = navOf(html);
+    expect(nav.map(n => n[0])).toEqual(TESTER);
+    expect(nav.some(n => n[1])).toBe(false);
+    expect(nav.find(n => n[0] === 'AI')[2]).toBe('/system?tab=ai');
+    expect(tabsOf(html).map(t => t[0])).toEqual(['Today', 'History']);
+  });
+  it('the owner keeps every page and the Holdings tab', () => {
+    const html = render(<Shell>content</Shell>, {role: 'live', access: 'owner', readOnly: false});
+    expect(navOf(html).map(n => n[0])).toEqual(OWNER);
+    expect(navOf(html).some(n => n[1])).toBe(false);
+    expect(tabsOf(html)).toEqual([['Today', false], ['History', false], ['Holdings', false]]);
+  });
+});
+
+describe('T-1953 before the role arrives', () => {
+  it('no owner-only page or tab is a link: News, System and Holdings are held in place, the rest are links', () => {
+    const html = render(<Shell>content</Shell>);
+    const nav = navOf(html);
+    expect(nav.map(n => n[0])).toEqual(OWNER);   // drawn in the owner's order, so nothing moves when the owner's answer lands
+    expect(nav.filter(n => n[1]).map(n => n[0])).toEqual(['News', 'System']);
+    expect(nav.filter(n => !n[1]).map(n => n[0])).toEqual(['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'Backtest']);
+    expect(nav.filter(n => n[1]).every(n => n[2] === null)).toBe(true);   // a held entry has no href: nothing to click
+    // the page menu and page tabs (the status chips' Ready chip links System › Health for every viewer: not a page link)
+    const h = header(html), menus = h.slice(h.indexOf('aria-label="Pages"'), h.indexOf('data-testid="status-chips"'));
+    expect(menus).not.toMatch(/<a [^>]*href="\/(news|system|portfolio)"/);
+    expect(tabsOf(html)).toEqual([['Today', false], ['History', false], ['Holdings', true]]);
+  });
+  it('a held entry keeps its box: the same element class and content, hidden by visibility (never display: none)', () => {
+    const css = readFileSync(path.join(here, '../lib/ui-core/ui.css'), 'utf8');
+    expect(css).toMatch(/\[data-held="role"\] \{ visibility: hidden; pointer-events: none; \}/);
+    const strip = readFileSync(path.join(here, '../components/shell/Strip.jsx'), 'utf8');
+    expect(strip).toMatch(/<span key=\{p\.href\} className=\{styles\.link\} data-held="role" aria-hidden="true"/);
+    const bar = readFileSync(path.join(here, '../components/ui/PageBar.tsx'), 'utf8');
+    expect(bar).toMatch(/<span key=\{tab\.href\} className="ui-tab" data-held="role" aria-hidden="true"/);
+  });
+});
+
+describe('T-1981 the owner\'s trades are private', () => {
+  it('a tester\'s Trades page is one plain line and no trade row or money', () => {
+    const html = render(<PersonalTrades />, {role: 'live', access: 'tester', readOnly: true});
+    expect(html).toContain('data-testid="personal-trades-private"');
+    expect(textOf(html.slice(html.indexOf('data-testid="owner-trades-private"')))).toContain(PRIVATE_LINE);
+    expect(html).not.toContain('data-testid="pt-page"');
+    expect(html).not.toMatch(/₹/);
+  });
+  it('before the answer it is loading, never the owner\'s page', () => {
+    const html = render(<PersonalTrades />);
+    expect(html).not.toContain('data-testid="pt-page"');
+    expect(html).not.toContain('owner-trades-private');
+  });
+});
