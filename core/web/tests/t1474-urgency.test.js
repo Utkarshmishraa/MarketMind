@@ -4,7 +4,7 @@
 import {describe, expect, it} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import {URGENCY, URGENCY_WORDS, byUrgency, orderSections, pageOrder, topUrgency, urgencyOf} from '../lib/urgency.js';
+import {URGENCY, URGENCY_WORDS, byUrgency, orderSections, orderedSections, pageOrder, topUrgency, urgencyOf} from '../lib/urgency.js';
 import {layoutPhase} from '../lib/poll-cadence.js';
 import ORDER from '../../config/ui/order.json';
 
@@ -60,5 +60,22 @@ describe('T-1474 one urgency scale', () => {
   it('the urgency colours are one global mapping', () => {
     const css = fs.readFileSync(path.join(__dirname, '..', 'app', 'globals.css'), 'utf8');
     for (const l of URGENCY) expect(css).toMatch(new RegExp(`\\[data-urgency='${l}'\\] \\{ --u:`));
+  });
+
+  // T-2862 (live 5 Nov, Dashboard at 1366: Tomorrow's watchlist, a watch card the order config does not name, sat below
+  // every info card). Old code: a section the config does not name went after all named ones whatever its urgency.
+  it('a section the config does not name is ranked by its urgency too, after the named ones of that level', () => {
+    const cards = [...pageOrder('dashboard', 'session').map(id => ({id, urgency: id === 'desk' ? 'act' : ['niftyplan', 'n50', 'bank', 'events'].includes(id) ? 'watch' : 'info'})),
+      {id: 'watchlist', urgency: 'watch'}, {id: 'extra', urgency: 'info'}];
+    const ids = orderedSections('dashboard', 'session', cards, c => c.urgency).map(c => c.id);
+    expect(ids).toEqual(['desk', 'niftyplan', 'n50', 'bank', 'events', 'watchlist', 'sectors', 'moves', 'heat', 'phase', 'extra']);
+    const levels = ids.map(id => cards.find(c => c.id === id).urgency);
+    expect(levels).toEqual(byUrgency(levels, l => l));
+  });
+
+  // T-2875: the urgency word is coloured by the one urgency tokens (the card grid's words: t2555-card-grid-first-paint)
+  it('the urgency word on a card reads the shared urgency colour', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'lib', 'ui-core', 'ui.css'), 'utf8');
+    expect(ui).toMatch(/\.ui-urgency \{[^}]*color: var\(--u\)/);
   });
 });
