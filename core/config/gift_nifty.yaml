@@ -56,3 +56,21 @@ estimate:
   # not GIFT's close: no approximate basis and no strip change from it. UNCALIBRATED (GIFT-NIFTY basis is normally tens
   # of points).
   approximate_basis: {range_factor: 2.0, base_range_pct: 0.5, max_close_vs_nifty_pct: 1.5}
+  # T-2908: a gap smaller than this either way is FLAT; the study's sides (UP / DOWN / FLAT) and the calibration below
+  # use the same split. UNCALIBRATED (pre-registered 5 Nov 2026 in local-data/reviews/2026-11-05-gift-gap-study-plan.txt).
+  flat_gap_pct: 0.10
+  # T-2908: the per-side bias and 80 % band measured by core/backtest/tools/gift_gap_study.py, applied only when its
+  # pre-registered holdout bar passed: {status, study, window, slots: {night|morning|preopen: {UP|DOWN|FLAT:
+  # {bias_pct, error_p10_pct, error_p90_pct, n}}}}. null = UNCALIBRATED: no GIFT history scored yet (the study has not
+  # run on the live machine), so the estimate is the raw implied gap with the running-error range.
+  side_calibration: null
+history:
+  # T-2908 (owner 5 Nov 2026: every session scored, gap-downs included): the daily score reads GIFT NIFTY minute bars
+  # from Kite history (one read-only request through market-data after the close). A read slot is scored from the
+  # last bar that ended at or before its time, if that bar ended no more than this many minutes earlier (GIFT's session
+  # break or a missing bar = UNSCORED with the reason). UNCALIBRATED (a data-freshness bound, no trading value).
+  max_bar_age_minutes: 15
+  # Minutes of bars before the previous session's index close and after this session's close the daily read asks for
+  # (the basis bar must be inside, and this session's own basis is recorded when the live read missed it).
+  # UNCALIBRATED engineering margin.
+  margin_minutes: 20

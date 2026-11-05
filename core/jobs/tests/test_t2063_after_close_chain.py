@@ -21,7 +21,7 @@ FRI, SAT, MON, TUE = date(2026, 10, 16), date(2026, 10, 17), date(2026, 10, 19),
 MUHURAT = date(2026, 11, 8)                     # Sun, served special session (F&O 14:20-15:40, post-close to 16:00)
 NIGHT_HOLD = {"backtest_fetch", "backtest_run", "backtest_certify", "alert_candidates", "forward_paper_trial",
               "sandbox_candidates", "user_strategies_replay", "research_loop"}
-DAY_BARS = {"vix_history", "replay_universe", "tomorrow_watchlist"}   # T-2771: ranks the session's stored day bars
+DAY_BARS = {"vix_history", "gift_nifty_score", "replay_universe", "tomorrow_watchlist"}   # T-2771: ranks the session's stored day bars; T-2908: the GIFT score reads NIFTY's final day bar
 
 
 def real(tmp_path=None):
