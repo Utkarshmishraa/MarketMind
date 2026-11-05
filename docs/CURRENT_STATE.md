@@ -19,7 +19,7 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 5 Nov 08:05 IST · `c0e9804d` · deployed (market-data), check passed · market-data at c0e9804d; no ticket names this commit
+- 5 Nov 08:05 IST · `c0e9804d` · deployed (market-data), check passed · T-2136
 - 5 Nov 07:55 IST · `398c5ad6` · deployed (web), check passed · web at 398c5ad6; no ticket names this commit
 - 5 Nov 07:54 IST · `398c5ad6` · deployed (trades), check passed · T-2813
 - 5 Nov 07:11 IST · `e82af034` · deployed (web), check passed · web at e82af034; no ticket names this commit
@@ -60,7 +60,7 @@
 - T-2075 (in review): Phone: Desk Watching keeps price and state readable
 - T-1547 (in review): Verify by hand in a browser: market-rule sources the automated fetch could not read (BSE notices, SEBI PDF, C…
 
-**In-session checks pending** (118; open tickets whose notes say Monday or in session):
+**In-session checks pending** (105; open tickets whose notes say Monday or in session):
 
 - T-1002 (in review): A background loop that fails continuously raises one clear incident, and warnings show the error type
 - T-1005 (in review): One alert per trade: merge idea and own-position alerts for the same instrument
@@ -87,7 +87,7 @@
 - T-1554 (in review): Gateway migration 1: limiter counts, MCP fallbacks, diagnostics probe, holdings read through market-data
 - T-1566 (in review): Stop ~19,400 stock option-chain requests a session that market-data answers 400 'Unknown symbol'
 - T-1581 (blocked): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
-- … and 93 more (Development page)
+- … and 80 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
