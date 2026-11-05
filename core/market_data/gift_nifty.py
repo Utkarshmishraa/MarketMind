@@ -506,6 +506,29 @@ def plausible_close(gift_close: float | None, nifty_close: float | None, cfg: di
     return limit is None or abs(gift_close / nifty_close - 1) * 100 <= limit
 
 
+NEAR_CLOSE_BASIS = "GIFT_QUOTE_NEAR_NSE_CLOSE (a recorded GIFT quote within basis.max_minutes_from_close of the close)"
+
+
+def near_close_basis(store: "GiftStore", cfg: dict, now: datetime, previous: date, nifty_last: dict | None,
+                     schedule=None) -> dict | None:
+    """Live 5 Nov 15:51: no basis row was stored for the 5 Nov close (the basis read did not run), so the estimate fell
+    back to Kite's GIFT previous close (24,374, a stale value) and said +0.86% where the recorded 15:25 GIFT quote
+    (24,584.50) against NIFTY's close 24,536.60 gives about +0.06%. A recorded GIFT quote nearest the previous NSE close
+    (close_reference: within basis.max_minutes_from_close) is the basis before Kite's previous close is tried. None
+    unless NIFTY's official close of ``previous`` is held and the quote passes plausible_close."""
+    ref = close_reference(store, cfg, now, schedule)
+    nifty_close = _num((nifty_last or {}).get("close"))
+    if not ref or ref.get("session") != previous.isoformat() or not nifty_close             or str((nifty_last or {}).get("date") or "") != previous.isoformat():
+        return None
+    gift_close = _num(ref.get("gift_ltp"))
+    if not plausible_close(gift_close, nifty_close, cfg):
+        return None
+    latest = store.latest()
+    return {"session": previous.isoformat(), "tradingsymbol": (latest or {}).get("tradingsymbol") or "GIFT NIFTY",
+            "gift_at": ref.get("gift_at"), "gift_ltp": gift_close, "nifty_close": nifty_close,
+            "basis": round(gift_close - nifty_close, 2), "basis_source": NEAR_CLOSE_BASIS}
+
+
 def approximate_basis(previous: date, live: dict | None, nifty_last: dict | None, cfg: dict) -> dict | None:
     """The labelled fallback basis of ``previous`` (owner 5 Nov 2026), used only when none was recorded at its close:
     GIFT's previous close as Kite reports it (the live quote's ohlc.close) minus NIFTY's official close of ``previous``
@@ -566,7 +589,9 @@ def current_estimate(store: GiftStore, cfg: dict, now: datetime, schedule=None, 
         return {**base, "status": "UNKNOWN_DAY", "reason": "the session schedule cannot say which open is next"}
     max_age = timedelta(minutes=float(cfg["estimate"]["quote_max_age_minutes"]))
     previous = shared.session.previous_session(target, schedule=schedule)
-    fallback = approximate_basis(previous, live, nifty_last, cfg) if previous is not None else None
+    fallback = near_close_basis(store, cfg, now, previous, nifty_last, schedule) if previous is not None else None
+    if fallback is None and previous is not None:
+        fallback = approximate_basis(previous, live, nifty_last, cfg)
     est = estimate_at(store, target, now + timedelta(seconds=1), schedule, max_age, fallback)
     out = {**base, **est, "target_session": target.isoformat()}
     latest = store.latest()
@@ -708,6 +733,6 @@ def status_view(store: GiftStore, cfg: dict, now: datetime, last: Recording | No
     return out
 
 
-__all__ = ["APPROXIMATE_BASIS", "RECORDED_BASIS", "approximate_basis", "plausible_close", "GiftLive", "GiftMismatch", "GiftStore", "NOT_LOGGED_IN", "close_reference", "live_view", "Recording", "STARTUP", "current_estimate", "estimate_at",
+__all__ = ["APPROXIMATE_BASIS", "NEAR_CLOSE_BASIS", "RECORDED_BASIS", "near_close_basis", "approximate_basis", "plausible_close", "GiftLive", "GiftMismatch", "GiftStore", "NOT_LOGGED_IN", "close_reference", "live_view", "Recording", "STARTUP", "current_estimate", "estimate_at",
            "estimate_cutoff", "implied_open", "line_text", "load_config", "preopen_start", "record", "resolve_contract", "score", "status_view",
            "store_path", "summarise", "take_basis", "take_score", "target_session", "validate_quote"]

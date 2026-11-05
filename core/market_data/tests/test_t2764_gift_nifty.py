@@ -370,3 +370,17 @@ def test_owner_5nov_0756_an_implausible_kite_gift_close_gives_no_basis_and_no_st
     live = {"live": {"ltp": 24277.0, "tradingsymbol": "GIFT NIFTY", "kite_previous_close": 23240.0}}
     from datetime import date
     assert g.approximate_basis(date(2026, 11, 4), live, {"date": "2026-11-04", "close": 23960.6}, cfg) is None
+
+
+def test_owner_5nov_1551_a_recorded_quote_near_the_close_is_the_basis_before_kites_previous_close(tmp_path):
+    """Live 5 Nov 15:51: no basis row for the 5 Nov close, Kite's GIFT previous close 24,374 (stale) gave +0.86%, while
+    the recorded 15:25 quote 24,584.50 vs NIFTY's close 24,536.60 gives a basis of +47.90 (about +0.06% at 24,599.50)."""
+    store = g.GiftStore(tmp_path / "gift.sqlite3")
+    store.add_quote({"at": at(5, 15, 25).isoformat(), "target_session": "2026-11-06", "tradingsymbol": "GIFT NIFTY",
+                     "instrument_token": 291849, "expiry": "", "ltp": 24584.5})
+    store.add_quote({"at": at(5, 15, 49).isoformat(), "target_session": "2026-11-06", "tradingsymbol": "GIFT NIFTY",
+                     "instrument_token": 291849, "expiry": "", "ltp": 24599.5})
+    live = {"live": {"ltp": 24599.5, "tradingsymbol": "GIFT NIFTY", "kite_previous_close": 24374.0}}
+    est = g.current_estimate(store, CFG, at(5, 15, 51), live=live, nifty_last={"date": "2026-11-05", "close": 24536.6})
+    assert est["status"] == "OK" and est["basis_source"] == g.NEAR_CLOSE_BASIS
+    assert est["basis"] == 47.9 and abs(est["implied_gap_pct"] - 0.06) < 0.01
