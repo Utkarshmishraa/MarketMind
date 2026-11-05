@@ -385,6 +385,22 @@ def _local(base: str) -> None:
 EXIT_FILLS, NOT_IN_ACCOUNT = "EXIT_FILLS", "NOT_IN_ACCOUNT"
 
 
+def carry_still_open(row: dict) -> bool:
+    """T-2810: does a Kite net row still hold part of its overnight quantity (a carried leg), for a record made before
+    the contract's fills are known? Kite Connect positions (https://kite.trade/docs/connect/v3/portfolio/, retrieved
+    5 Nov 2026): ``overnight_quantity`` "Quantity held previously and carried forward over night" stays on the row all
+    day, while ``day_sell_quantity`` / ``day_buy_quantity`` are the quantity "sold off from" / "bought and added to the
+    position during the day". FIFO (fills_basis) closes the carried lot first, so once the day's exit side reaches the
+    overnight quantity the quantity held now was opened today: not carried. Without the day fields: carried as before."""
+    overnight = int(_num(row.get("overnight_quantity")) or 0)
+    if not overnight:
+        return False
+    exit_side = row.get("day_sell_quantity") if overnight > 0 else row.get("day_buy_quantity")
+    if _num(exit_side) is None:
+        return True
+    return abs(int(exit_side)) < abs(overnight)
+
+
 def close_kind_of(pos: dict) -> str | None:
     """The stored close kind, else (a record closed before T-2844) the one its exit basis says; None while open."""
     if pos.get("close_kind"):
@@ -1323,7 +1339,11 @@ class PersonalTracker(LivePriceMixin):
         if old.get("day") == today and _num(old.get("prev_close")) is not None:
             close = _num(old["prev_close"])
         qty = int(leg.get("carry_quantity") or 0)
+        # T-2810: the carried quantity's own entry lots (T-2809), oldest first, so today's P&L of a partly closed
+        # carried leg prices the closed and the open carried units lot by lot (fills_basis.carry_costs)
+        lots = [{"qty": lot["qty"], "price": lot["price"]} for lot in fills_basis.lots_from_rows(leg.get("fill_list") or [])]
         pos["carry_day"] = {"day": today, "quantity": qty, "carry_price": _num(leg.get("carry_price")),
+                            "lots": lots if sum(lot["qty"] for lot in lots) == abs(qty) and lots else None,
                             "prev_close": close,
                             "prev_close_source": fills_basis.PREV_CLOSE_SOURCE if close is not None else None,
                             "closed_quantity": min(qty, int(leg.get("closed_qty") or 0)),
@@ -1358,6 +1378,8 @@ class PersonalTracker(LivePriceMixin):
             # no-fills read sets to unknown): what the carry-in takes as booked in that session (_booked_in)
             pos["session_realised"] = {"session": leg.get("session"), "realised": pnl["realised"],
                                        "open_quantity": leg["open_quantity"], "at": _iso(now) if now else None}
+            if not leg.get("carried"):
+                self._correct_false_carry(pos, now, leg)
         else:
             # Fills missing or disagreeing with Kite's net quantity: Kite's blended average can be wrong for a
             # re-entered contract (the 5 Oct fault), so no fills-basis P&L is computed from it (pnl / unrealised stay
@@ -1374,6 +1396,34 @@ class PersonalTracker(LivePriceMixin):
     @staticmethod
     def _session_day(pos: dict) -> str:
         return pos.get("session_date") or _parse(pos["first_seen"]).astimezone(IST).date().isoformat()
+
+    @classmethod
+    def _correct_false_carry(cls, pos: dict, now: datetime | None, leg: dict | None = None) -> bool:
+        """T-2810 (NIFTY 24500 CE, 4 Nov): a record first seen before its fills took ``carried`` from Kite's overnight
+        quantity, which stays on the row all day, so a contract carried in, closed flat and opened again that session
+        was stored carried and the T-2168 carry-in repair later refused it. A fills read of the record's own session
+        proves otherwise: its OPEN leg is not the carried one (``leg``), or (no leg at hand) the record kept a leg
+        number above 1 from such a read (the carried quantity is always leg 1). Then the record is an entry of that
+        session: carried False, opened at its first fill, the correction kept in ``carry_corrected``. True when
+        corrected."""
+        if not pos.get("carried"):
+            return False
+        session = cls._session_day(pos)
+        if leg is not None:
+            proven = leg.get("session") == session and not leg.get("carried")
+        else:
+            proven = (int(_num(pos.get("leg_no")) or 0) > 1 and pos.get("pnl_basis") == fills_basis.BASIS
+                      and (pos.get("session_realised") or {}).get("session") == session)
+        if not proven:
+            return False
+        rows = [r for r in (leg or {}).get("fill_list") or pos.get("fill_list") or [] if not r.get("carried")]
+        opened = (leg or {}).get("entry_at") or (min(str(r["time"]) for r in rows if r.get("time")) if rows else None)
+        pos.update(carried=False, opened_at=opened, opened_at_basis="FIRST_FILL" if opened else "FIRST_SEEN_BY_TRACKER",
+                   carry_day=None,
+                   carry_corrected={"at": _iso(now) if now else None, "session": session, "ticket": "T-2810",
+                                    "reason": "a fills read of its session shows the open leg was opened that session "
+                                              "after the carried quantity went flat"})
+        return True
 
     @staticmethod
     def _carried_on(pos: dict, today: str) -> bool:
@@ -1409,6 +1459,9 @@ class PersonalTracker(LivePriceMixin):
         for key, pos in stored.items():
             if pos.get("carried_into") == today or self._session_day(pos) >= today:
                 continue
+            if self._correct_false_carry(pos, now):   # T-2810: before its own-session leg number is replaced by 1
+                with self.repo.connect() as conn:
+                    self._save(conn, pos, now)
             row = net.get(key) or {}
             overnight = int(_num(row.get("overnight_quantity")) or 0)
             if not overnight or (overnight > 0) != (pos.get("side") == "BUY") or delivery.is_delivery(row):
@@ -1756,7 +1809,7 @@ class PersonalTracker(LivePriceMixin):
             key_legs = (legs or {}).get(key)
             leg = key_legs[-1] if key_legs and key_legs[-1]["status"] == "OPEN" else None
             if pos is None:
-                carried = bool(leg["carried"]) if leg else (row.get("overnight_quantity") or 0) != 0
+                carried = bool(leg["carried"]) if leg else carry_still_open(row)   # T-2810
                 opened_at = (leg["entry_at"] if leg else _iso(now)) if not carried else None
                 pos = {"id": self._new_id(key, today), "position_key": key, "source": SOURCE, "status": "OPEN",
                        "first_seen": _iso(now), "session_date": today, "carried": carried, "opened_at": opened_at,
@@ -2301,8 +2354,12 @@ class PersonalTracker(LivePriceMixin):
         price, close = _num(cd.get("carry_price")), _num(cd.get("prev_close"))
         if avg is None or not open_qty or price is None or close is None:
             return None
-        carry_open = max(0, int(cd.get("quantity") or 0) - int(cd.get("closed_quantity") or 0))
-        return round(avg - min(carry_open, open_qty) * (price - close) / open_qty, 4)
+        closed = min(int(cd.get("quantity") or 0), int(cd.get("closed_quantity") or 0))
+        carry_open = max(0, int(cd.get("quantity") or 0) - closed)
+        if carry_open > open_qty:
+            return round(avg - open_qty * (price - close) / open_qty, 4)
+        _, open_cost = fills_basis.carry_costs(cd, closed)   # T-2810: the open carried lots at their own prices
+        return round(avg - (open_cost - carry_open * close) / open_qty, 4)
 
     def _loss_text(self, pos: dict, stop: float | None) -> str:
         """' Loss if the stop fills now: Rs x.' from the average entry with all charges (review M1); '' when unknown.
