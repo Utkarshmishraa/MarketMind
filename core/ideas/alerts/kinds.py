@@ -9,7 +9,9 @@ from shared.contracts.event_kinds import STOP_HIT_KINDS
 SPEC_7_6 = {
     "new_status": {"kinds": ("IDEA", "NEW_IDEA", "ACTIVATED", "PERSONAL_OPENED"),
                    "producer": "idea engine entry rows / Tracker personal events -> inbox -> facts.from_inbox"},
-    "material_change": {"kinds": ("TRAIL_MOVED", "STOP_TRAILED", "STOP_TO_COST", "USER_STOP_MOVED", "EARLY_EXIT_WARNING"),
+    "material_change": {"kinds": ("TRAIL_MOVED", "STOP_TRAILED", "STOP_TO_COST", "USER_STOP_MOVED", "EARLY_EXIT_WARNING",
+                                  # T-2792: a held trade's levels followed (or refused) the latest signal plan
+                                  "LEVELS_UPDATED", "SIGNAL_STOP_NOT_APPLIED"),
                         "producer": "idea lifecycle / Tracker / early exit -> inbox -> facts.from_inbox"},
     "target_approaching": {"kinds": ("TARGET_APPROACHING",), "producer": "Desk check facts.derived (monitor worker)"},
     "target_reached": {"kinds": ("TARGET_1_HIT", "TARGET_2_HIT", "TARGET_3_HIT", "TARGET_HIT"),

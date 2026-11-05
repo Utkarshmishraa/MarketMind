@@ -187,8 +187,11 @@ def verdict_for(p: dict) -> dict | None:
     would move the stop to (after T1 the lifecycle rule moves it to cost, the first entry; or a tighter MIA trail) is
     ``advised_stop``, said as advice in the headline, never as the stop.
 
-    Levels stay anchored to the leg's first entry: adding size changes the average and the quantity but never moves
-    the stop or the targets (trade-analysis conclusion 8). T1 on a single lot cannot be part-booked, so it is
+    Adding size changes the average and the quantity but never moves the stop or the targets. The levels follow the
+    latest MarketMind signal on the contract (owner decision 5 Nov 2026 06:35, T-2792, replacing trade-analysis
+    conclusion 8 "anchored to the first entry"): its targets replace the leg's, its stop only when tighter (never
+    loosened), your own plan / GTT stop wins (trades.signal_levels). Trade R stays measured from the stop recorded at
+    entry. T1 on a single lot cannot be part-booked, so it is
     "T1 reached"; BOOK is offered only with two or more lots. None without LTP, entry or stop: never invented. Sizing
     is separate (sizing_for)."""
     lv = p.get("levels") or {}

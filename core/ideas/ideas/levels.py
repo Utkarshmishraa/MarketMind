@@ -389,6 +389,31 @@ def apply_plan(out: dict, plan: dict, req: dict, *, params: dict | None = None,
     return out
 
 
+SIGNAL_PLAN_RULE = ("the newest idea whose position is open (TRIGGERED / ACTIVE / T1 / T2 / T3) on this exact contract "
+                    "and side; its stop as it stands now (trailed / moved to cost) and its targets")
+
+
+async def latest_signal_plan(service, tradingsymbol: str, side: str) -> dict:
+    """T-2792 (owner 5 Nov 2026 06:35: held trades follow the latest MarketMind signal levels): the latest ACTIVE signal
+    plan for a contract, for the Tracker's plan recheck. ACTIVE = {status ACTIVE, idea_id, stop, targets, signal_at,
+    levels_at}; NO_SIGNAL when no open idea is on this contract and side; UNAVAILABLE when the store cannot be read
+    (the Tracker then keeps its levels). Read-only."""
+    from ideas.ideas.picks import OPEN_STATUSES
+    store = getattr(service, "store", None)
+    base = {"tradingsymbol": str(tradingsymbol or "").upper(), "side": str(side or "").upper(), "rule": SIGNAL_PLAN_RULE,
+            "as_of": clk.now().isoformat()}
+    if store is None:
+        return {**base, "status": "UNAVAILABLE", "reasons": ["the ideas store is not ready"]}
+    try:
+        plan = await asyncio.to_thread(store.latest_signal_plan, tradingsymbol, side, OPEN_STATUSES)
+    except Exception as exc:  # noqa: BLE001 - unknown stays unknown: the Tracker keeps its levels
+        log.warning("signal_plan_read_failed error=%s", type(exc).__name__)
+        return {**base, "status": "UNAVAILABLE", "reasons": [f"ideas store read failed ({type(exc).__name__})"]}
+    if plan is None:
+        return {**base, "status": "NO_SIGNAL", "reasons": ["no open MarketMind signal on this contract and side"]}
+    return {**base, "status": "ACTIVE", **plan}
+
+
 async def levels_for(service, req: dict) -> dict:
     now = clk.now()
     if req.get("plan_check"):
