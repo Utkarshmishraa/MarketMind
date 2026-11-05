@@ -25,9 +25,9 @@ held) or UNKNOWN (no closed bar, or the last one older than ``max_bar_age_minute
 AGAINST and UNKNOWN cards stay visible as Watch only with this reason (IdeaStore.save_ideas stores the entry card as
 information only; desk_action names the reason).
 
-T-2952 (owner decision 5 Nov 2026 16:10, no shadow mode): ``with_day`` is THE definition of "with the NIFTY day", the
-T-2737 study's H4 filter (backtest/studies/t2737_owner_pattern_preregistration.json; backtest/tools/owner_pattern_study
-calls this function): at the signal bar the index's move since the session open is in the trade's direction by at least
+T-2952 (owner decision 5 Nov 2026 16:10, no shadow mode): ``with_day`` (shared.contracts.nifty_day) is THE definition of
+"with the NIFTY day", the T-2737 study's H4 filter (backtest/studies/t2737_owner_pattern_preregistration.json;
+backtest/tools/owner_pattern_study calls the same function): at the signal bar the index's move since the session open is in the trade's direction by at least
 ``with_day_since_open_pct`` % AND its move over the last ``WITH_DAY_LOOKBACK_MINUTES`` (from the session open when the
 session is younger) is not against the trade by more than ``with_day_m60_against_max_pct`` %. ``snapshot`` gives the
 inputs from bars closed by then only (real time, no look-ahead); ``judge`` stamps the verdict on every entry, and the
@@ -40,6 +40,8 @@ from typing import Iterable
 
 from ideas.ideas.series import IST, Bar
 from shared.contracts.kite_names import INDEX_SPOT_NAMES, index_root
+from shared.contracts.nifty_day import LOOKBACK_MINUTES as WITH_DAY_LOOKBACK_MINUTES
+from shared.contracts.nifty_day import with_day
 
 KEY = "market_now"
 SETTINGS_KEY = "market_now"
@@ -49,7 +51,6 @@ HELD_ALIGNMENTS = (AGAINST, UNKNOWN)
 WORD = {1: "bullish", -1: "bearish"}
 DEFAULT_INDEX = INDEX_SPOT_NAMES["NIFTY"]   # the spot name (T-905: kite_names is the home)
 WITH_DAY_KEY = "with_day"
-WITH_DAY_LOOKBACK_MINUTES = 60   # T-2737 H4 pre-registration: "its last-60-minute move" (12 five-minute bars)
 WITH_DAY_SETTINGS = ("with_day_since_open_pct", "with_day_m60_against_max_pct")
 
 
@@ -71,20 +72,6 @@ def settings(params: dict | None) -> dict | None:
             raise ValueError(f"config/ideas.yaml market_now.{key} must be >= 0, got {block[key]!r}")
         out[key] = value
     return out
-
-
-def with_day(direction: int, session_open: float, last_close: float, lookback_close: float | None,
-             since_open_min_pct: float, m60_against_max_pct: float) -> dict:
-    """THE "with the NIFTY day" rule (T-2737 H4, T-2952). ``direction`` +1 bullish / -1 bearish; ``session_open`` the
-    index's first open of the session; ``last_close`` the close of the signal bar (the last bar closed by then);
-    ``lookback_close`` the close of the last bar closed WITH_DAY_LOOKBACK_MINUTES before it, None when the session is
-    younger (then the session open is the reference). -> {ok, since_open_pct, m60_pct} with both moves signed in the
-    trade's direction (positive = with the trade), in %. Pure."""
-    since = direction * (last_close / session_open - 1) * 100
-    ref = lookback_close if lookback_close is not None else session_open
-    m60 = direction * (last_close / ref - 1) * 100
-    return {"ok": bool(since >= since_open_min_pct and m60 >= -m60_against_max_pct),
-            "since_open_pct": round(since, 3), "m60_pct": round(m60, 3)}
 
 
 def _buckets(closed: list[Bar], minutes: int) -> list[dict]:

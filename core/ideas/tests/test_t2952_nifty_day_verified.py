@@ -68,7 +68,7 @@ def test_the_live_thresholds_are_the_pre_registered_h4_values(cfg):  # noqa: F81
 
 def test_the_study_filter_is_the_live_function():
     from backtest.tools import owner_pattern_study as op
-    assert op.LOOKBACK_BARS == 12 and op.market_now.with_day is market_now.with_day
+    assert op.LOOKBACK_BARS == 12 and op.nifty_day.with_day is market_now.with_day
 
 
 @pytest.mark.parametrize("direction, since_open, m60, ok", [

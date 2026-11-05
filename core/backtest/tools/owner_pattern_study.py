@@ -27,7 +27,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from backtest.tools import strategy_matrix_study as sm
-from ideas.ideas import market_now
+from shared.contracts import nifty_day
 
 PREREG = Path(__file__).resolve().parents[1] / "studies" / "t2737_owner_pattern_preregistration.json"
 LABEL = "RESEARCH · MODELLED option premium (Black-Scholes, VIX_PATH IV) · index only · T-2737 owner pattern · UNPROVEN"
@@ -100,14 +100,14 @@ def tcarry_rows(d: sm.Data, side: str, trend: bool, q: dict, pricer) -> list[dic
 
 
 # ── H4 with the day ───────────────────────────────────────────────────────────────────────────────────────────
-LOOKBACK_BARS = market_now.WITH_DAY_LOOKBACK_MINUTES // int(sm.STEP.total_seconds() // 60)   # 12 five-minute bars
+LOOKBACK_BARS = nifty_day.LOOKBACK_MINUTES // int(sm.STEP.total_seconds() // 60)   # 12 five-minute bars
 
 
 def with_day(d: sm.Data, sig: sm.Signal, q: dict) -> bool:
-    """H4 at the signal bar through THE live rule (ideas.ideas.market_now.with_day, T-2952): one definition."""
+    """H4 at the signal bar through THE live rule (shared.contracts.nifty_day.with_day, T-2952): one definition."""
     a = d.first[d.sess[sig.i]]
     back = d.c[sig.i - LOOKBACK_BARS] if sig.i - LOOKBACK_BARS >= a else None
-    return market_now.with_day(sig.side, d.o[a], d.c[sig.i], back, q["with_day_since_open_pct"],
+    return nifty_day.with_day(sig.side, d.o[a], d.c[sig.i], back, q["with_day_since_open_pct"],
                                q["with_day_m60_against_max_pct"])["ok"]
 
 
