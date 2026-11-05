@@ -1,0 +1,76 @@
+{
+  "id": "T-2954 backtest exploration: a registered variant search on the index option engine (owner 5 Nov 16:12: 'we should try out different things in backtest to figure out what can help us')",
+  "written": "2026-11-05 ~16:30 IST, BEFORE any run of these variants and before any out-of-sample or holdout read of them",
+  "label": "RESEARCH ONLY. MODELLED option premium. Index only (NIFTY 50, NIFTY BANK). Nothing changes a live rule, card or setting; no Kite call; the backtest cache is read-only",
+  "module": "backtest.tools.variant_search_study (reuses backtest.tools.strategy_matrix_study: data, signals, walk, Pricer, costs, metrics; and backtest.tools.owner_pattern_study: the development bar, the holdout bar, the paired comparison, H4 with-the-day; no new engine)",
+  "data": {
+    "bars": "cached Kite 5-minute index bars of NIFTY 50 and NIFTY BANK (real) from the nightly volume copy local-data/volume-backup/2026-11-04/replay-data/data (MIA_BACKTEST_DATA_DIR, read-only); 15m bars only from complete 5-minute buckets; sessions with < 60 five-minute bars skipped (t2642 data)",
+    "option_leg": "MODELLED Black-Scholes premium (VIX_PATH IV, dated lot, dated strike grid), 1 lot, never a real option price",
+    "costs": "option_charges: 0.9 % of premium per side slippage + dated statutory charges of config/costs.yaml, on every leg (strategy_matrix_study.Pricer.cost)",
+    "staged_signals": "the nightly backtest's MODELLED 5minute STAGED_BREAKOUT (CE) and STAGED_BREAKDOWN (PE) trades of NIFTY / BANKNIFTY in local-data/volume-backup/2026-11-04/replay-data/data/backtest/trades.jsonl (309,811,673 bytes, sha256 56ed77b2c3265a5b454b9d9e8c9e14b62526bfee9fbc290e47906a3471f54c49, written 2026-11-03 16:59); development run keeps only development sessions as the file is read",
+    "not_held": ["index volume (index bars carry none): the VWAP filter is an equal-weight session TWAP proxy, labelled as such", "historical option quotes / IV / OI"]
+  },
+  "windows": {
+    "selection": ["2016-10-18", "2021-12-31"],
+    "out_of_sample": ["2022-01-01", "end of development (2024-04-24)"],
+    "holdout": "core/config/validation.yaml split (holdout_fraction 0.25, calibration sessions dropped) via backtest.splits.embargoed_split, from 2024-04-29 to the end of the cache: dropped before any bar is grouped in the development run; scored ONCE for EVERY trial below in ONE run, after the development report is written and committed; a marker holdout_spent_<this file's sha256 prefix>.json is written and a second holdout run is refused"
+  },
+  "fixed_rules": "as t2642 'fixed_rules': signals on COMPLETED bars, entry at the next 5-minute bar's OPEN, stop first on any bar touching stop and target (conservative intrabar), an open through the stop fills at the open, structural stop clipped to risk_clip_pct of entry (15m 0.25-0.75 %, 5m 0.25-0.75 %), target 2.0 R unless a variant removes it, one position per session (the first signal in the plan window), signal bar closing from 09:20 to 14:30 (plan exit 15:15 - 45 min, shared.session), flat at the close of the bar ending at the plan exit 15:15, ATM strike, nearest expiry >= 2 calendar days",
+  "bases": {
+    "ORB(60)|15m": "t2642 ORB: the first 15m close outside the first 60 minutes' range (CE above, PE below), stop = the other side of the range",
+    "PDH|15m": "t2642 PDH: the first 15m close above the previous session's high (CE) or below its low (PE), stop = the signal bar's other extreme",
+    "STAGED|5m": "the live staged index families re-sampled on the matrix walk (t2770 live_signals): decision = the 5-minute bar before each recorded entry of STAGED_BREAKOUT CE / STAGED_BREAKDOWN PE, stop = 1.5 x ATR(14) of 5-minute bars, then the fixed rules above; both families pooled, first signal of a session",
+    "note": "the bases are trials of this family too (registered, judged, BH-counted, holdout read once); the live STAGED card's own T1 / trail are NOT used here (the matrix walk is the one exit model)"
+  },
+  "params": {
+    "with_day_reference": "NIFTY 50",
+    "with_day_since_open_pct": 0.2,
+    "with_day_m60_against_max_pct": 0.1,
+    "chop_er_min": 0.30,
+    "chop_adx_len": 14,
+    "chop_adx_min": 20,
+    "chop_tf": "15m",
+    "windows": {"W0930_1100": ["09:30", "11:00"], "W1100_1330": ["11:00", "13:30"], "W1330_1500": ["13:30", "15:00"]},
+    "itm_pct": {"ITM05": 0.5, "ITM10": 1.0},
+    "runner_partial_at_r": 1.0,
+    "runner_partial_frac": 0.5,
+    "runner_trail_step_r": 1.0,
+    "trail_step_r": {"TRAIL05": 0.5, "TRAIL10": 1.0},
+    "ema_len": 20,
+    "ema_tf": "15m",
+    "premium_floor_pct_of_spot": 0.75
+  },
+  "modifiers": {
+    "WITHNIFTY": "(a) T-2737 H4 definition, real-time, measured on NIFTY 50 for BOTH indices: at the signal bar's close NIFTY 50's since-open move is in the trade direction by >= with_day_since_open_pct % AND its last-60-minute move (close vs the close 12 five-minute bars earlier, or the session open if earlier) is not against the trade by more than with_day_m60_against_max_pct %; a NIFTY 50 bar missing at that time fails the filter",
+    "CHOP_ER": "(b) real-time chop filter: the session efficiency ratio at the signal bar (|close - session open| / sum of |5m close changes| since the first bar) >= chop_er_min",
+    "CHOP_ADX": "(b) real-time chop filter: ADX(chop_adx_len) of COMPLETED chop_tf bars at the signal >= chop_adx_min",
+    "W0930_1100 / W1100_1330 / W1330_1500": "(c) entry time windows: the signal bar closes at or after the start and before the end (IST); the fixed plan window (until 14:30) still applies, so W1330_1500 is 13:30-14:30 in effect and ORB(60) cannot signal before 10:15",
+    "ITM05 / ITM10": "(d) strike itm_pct % of spot in the money (the dated strike grid's nearest strike to spot x (1 -/+ pct)) instead of ATM",
+    "NOT1": "(e) no profit target: exit only at the stop or the plan exit",
+    "RUNNER": "(e) runner: runner_partial_frac of the position books at +runner_partial_at_r R (stop first on the same bar), then the rest has NO target, its stop moves to the entry price from the next bar and trails by runner_trail_step_r as TRAIL below",
+    "TRAIL05 / TRAIL10": "(f) no profit target; stepped trail on completed 5-minute closes: once the best close since entry is >= n x step R (n >= 1) the stop is raised to entry + (n - 1) x step R, effective from the next bar (never lowered)",
+    "TWAP": "(g) VWAP-side proxy (no index volume): the signal bar's close is on the trade side of the session's running equal-weight mean of 5-minute typical prices (H + L + C) / 3 from the first bar to the signal bar",
+    "EMA": "(g) EMA-trend side: the last completed ema_tf bar's close is on the trade side of EMA(ema_len) of ema_tf closes AND that EMA moved in the trade direction vs the previous ema_tf bar",
+    "PREMFLOOR": "(h) minimum premium: the modelled premium at the entry bar's open >= premium_floor_pct_of_spot % of the entry spot (owner's >= Rs 180 at NIFTY ~24,000)"
+  },
+  "trials": {
+    "single": "every base x every modifier x both instruments (3 x 15 x 2 = 90), less the 6 exact duplicates of T-2737 trials below",
+    "combinations_of_two": ["ORB(60)|15m|WITHNIFTY|CHOP_ER", "ORB(60)|15m|WITHNIFTY|TRAIL10", "STAGED|5m|WITHNIFTY|CHOP_ER", "STAGED|5m|WITHNIFTY|NOT1", "STAGED|5m|WITHNIFTY|TRAIL10"],
+    "combinations_note": "(i) chosen before any run from prior evidence (T-2737: 94 % of the live loss against the NIFTY day, 98 % on choppy days; NOT1 / carry help only winners), each on both instruments = 10 trials",
+    "bases_as_trials": "the 6 base rows (3 bases x 2 instruments)",
+    "excluded_duplicates_of_T-2737": ["NIFTY 50|ORB(60)|15m|NOT1", "NIFTY 50|PDH|15m|NOT1", "NIFTY BANK|ORB(60)|15m|NOT1", "NIFTY BANK|PDH|15m|NOT1", "NIFTY 50|ORB(60)|15m|WITHNIFTY", "NIFTY 50|PDH|15m|WITHNIFTY"],
+    "excluded_note": "the same definitions were run in T-2737 (H2 NOT1, H4 WITHDAY on NIFTY 50 = NIFTY's own day); their development and (where read) holdout results are quoted from local-data/reviews/2026-11-05-owner-vs-system-data, never re-run, so no holdout is read twice",
+    "total": 100,
+    "not_retested": "overnight carry (T-2737 H1 / H3 refuted), wider stop, minimum hold, 13:30 cut, adds (T-2642 / T-2737)"
+  },
+  "metrics": "per trial and window (selection, out-of-sample, whole development, holdout): trades, sessions, win %, mean net R, mean net rupees (1 lot), profit factor, max drawdown, worst trade, session-bootstrap 90 % CI of mean net R over the whole development window (2000 resamples, reporting seed 293), one-sided session-bootstrap p of mean net R <= 0 (backtest.baseline.expectancy_p_value); by NIFTY regime (TREND_UP / TREND_DOWN / RANGE, previous-close label); gap-down sessions (open <= -0.5 % vs the previous close) and gap-up sessions; worst calendar year; for modifiers the paired per-session difference vs the same base",
+  "success_bar": {
+    "development": "t2737 bar (owner_pattern_study.verdict): SUPPORTED only if selection mean net R > 0 AND out-of-sample mean net R > 0 AND out-of-sample mean net rupees > 0 AND out-of-sample n >= 30 AND the whole-development 90 % CI of mean net R is above 0 AND >= 50 % of selection years positive; a modifier also needs a positive paired difference vs its base in selection and out-of-sample. PROMISING when every point estimate passes but the interval spans 0; else NOT PROVEN",
+    "holdout": "owner 5 Nov rule (owner_pattern_study.holdout_verdict): holdout mean net R > 0 AND mean net rupees > 0 over >= 30 trades = pass; < 30 trades INSUFFICIENT",
+    "proven": "PROVEN = development SUPPORTED AND holdout pass. A holdout pass without development support is reported as HOLDOUT ONLY and is not evidence",
+    "multiple_testing": "Benjamini-Hochberg over the development one-sided p of all 100 trials at q = validation.yaml backtest_gate.fdr_q (0.10); BH-adjusted p per trial in the table; a PROVEN trial that also survives BH is the strongest tier. DSR (every trial in core/backtest/research_trials.jsonl) and PBO (CSCV, 10 groups, this family's selection months): REPORT ONLY",
+    "ranking": "tier (PROVEN + BH, PROVEN, SUPPORTED but holdout failed, PROMISING, NOT PROVEN), then development mean net R per trade; the holdout never ranks inside a tier. The 3 best candidates are the top 3 of this ranking",
+    "never": "no parameter above is changed after a run; a change is a new pre-registration and new trials"
+  },
+  "trial_register": "every trial above is appended to core/backtest/research_trials.jsonl (ticket T-2954, family VARIANT_SEARCH, layer MODELLED, scope RESEARCH) before the development run"
+}
