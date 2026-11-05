@@ -30,7 +30,8 @@ def idea_types_proven_unless_testing_it(request, monkeypatch):
     other readiness steps, read every type as proven; test_t2688_idea_type_proof.py and test_t2878_one_proof_verdict.py
     run the real rule."""
     if request.module.__name__.endswith(("test_t2688_idea_type_proof", "test_t2642_provenance_lifecycle",
-                                         "test_owner_5nov_desk_simplify", "test_t2878_one_proof_verdict")):
+                                         "test_owner_5nov_desk_simplify", "test_t2878_one_proof_verdict",
+                                         "test_t2901_intraday_backtest_rows")):
         return
     from ideas.ideas import card_readiness
     real = card_readiness.type_proof

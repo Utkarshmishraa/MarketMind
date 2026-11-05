@@ -232,10 +232,12 @@ def _families(report: dict | None, rule_set: str, layers: tuple[str, ...] | None
 
 
 def recent_report(trades: list[dict], cf: list[dict], sessions: list[str], previous: str | None,
-                  gate_cache: dict, minimum: dict | None) -> dict:
+                  gate_cache: dict, minimum: dict | None, deciding: str | None = None) -> dict:
     """Pure: per (family, side) the last 20 / 60 tested sessions, the sessions after ``previous`` (the previous run's
     covered_through), the loss-filter effect over the last 60 sessions and the REAL_OPTION sample, each one
-    regime_report.build of the same rows (daily regime, the gate's own)."""
+    regime_report.build of the same rows (daily regime, the gate's own). T-2901: ``deciding`` (risk.yaml
+    backtest_gate.layers.OPTION) adds ``deciding``, the last-60 figure of that one layer (the long-run row's layer, so
+    the 5-minute and 1-minute replays of one signal are not counted twice)."""
     from backtest.core import regime_report as rr
     if not sessions:
         return {"state": "UNAVAILABLE", "reason": "no tested session in the last run's trades", "families": {}}
@@ -256,6 +258,7 @@ def recent_report(trades: list[dict], cf: list[dict], sessions: list[str], previ
     old = _families(reports[span], rr.OLD)
     prev = _families(since_prev, rr.CURRENT)
     reals = _families(real, rr.CURRENT, (REAL_OPTION,))
+    decides = _families(reports[span], rr.CURRENT, (deciding,)) if deciding else {}
     families = {}
     for key in sorted(set().union(*current.values(), old, prev, reals)):
         kept, before = _figure(current[span].get(key, []), minimum), _figure(old.get(key, []), minimum)
@@ -270,7 +273,8 @@ def recent_report(trades: list[dict], cf: list[dict], sessions: list[str], previ
         families["|".join(key)] = {
             **{f"last_{w}": _figure(current[w].get(key, []), minimum) for w in WINDOWS},
             "since_previous_run": _figure(prev.get(key, []), minimum) if new_sessions else None,
-            "loss_filter": loss_filter, "real_option": _figure(reals.get(key, []), minimum)}
+            "loss_filter": loss_filter, "real_option": _figure(reals.get(key, []), minimum),
+            "deciding": ({**got, "layer": deciding} if (got := _figure(decides.get(key, []), minimum)) else None)}
     return {"state": "OK", "windows": {str(w): {"sessions": min(w, len(sessions)), "from_session": starts[w],
                                                   "to_session": sessions[-1]} for w in WINDOWS},
             "previous_run": {"covered_through": previous, "new_sessions": new_sessions},
@@ -336,8 +340,10 @@ def _recent_files() -> tuple[Path, Path, dict]:
 
 
 def attach_recent(summary: dict, reader: Any = None, files: Callable[[], tuple[Path, Path, dict]] | None = None,
-                  minimum: Callable[[], dict | None] | None = None) -> dict:
-    """Adds ``recent`` to the summary and to each family row; any failure is stated, never zero, never raised."""
+                  minimum: Callable[[], dict | None] | None = None,
+                  deciding: Callable[[], str | None] | None = None) -> dict:
+    """Adds ``recent`` to the summary and to each family row, and (T-2901) ``recent_only_families``; any failure is
+    stated, never zero, never raised."""
     from config_cache import memo_by_stat
     from backtest.core import regime_report as rr
     try:
@@ -345,13 +351,14 @@ def attach_recent(summary: dict, reader: Any = None, files: Callable[[], tuple[P
         if not trades_path.is_file():
             raise FileNotFoundError(f"no trades file at {trades_path}")
         least = (minimum or rr.certification_minimum)()
+        layer = (deciding or rr.option_deciding_layer)()
         previous = previous_covered(reader, summary.get("run")) if reader is not None else None
 
         def compute() -> dict:
             trades, cf, sessions = read_recent_inputs(trades_path, rejected_path, previous)
-            return recent_report(trades, cf, sessions, previous, gate_cache, least)
+            return recent_report(trades, cf, sessions, previous, gate_cache, least, layer)
 
-        recent = memo_by_stat(("t2341_recent", str(trades_path), previous, json.dumps(least, sort_keys=True)),
+        recent = memo_by_stat(("t2341_recent", str(trades_path), previous, json.dumps(least, sort_keys=True), layer),
                               [trades_path, rejected_path], compute)
     except Exception as exc:  # noqa: BLE001 - the long-run read stays; the recent rows say why they are missing
         log.warning("backtest_recent_unreadable error=%s", type(exc).__name__)
@@ -360,7 +367,41 @@ def attach_recent(summary: dict, reader: Any = None, files: Callable[[], tuple[P
     for row in summary.get("families") or []:
         row["recent"] = by_key.get(f"{row['family']}|{row['side']}")
     summary["recent"] = {k: v for k, v in recent.items() if k != "families"}
+    summary["recent_only_families"] = recent_only_rows(summary.get("families") or [], recent)
     return summary
+
+
+def recent_only_rows(rows: list[dict], recent: dict) -> list[dict]:
+    """T-2901 (owner proof rule 5 Nov 2026): a (family, side) the last run tested but with no long-run row. Since
+    T-2735's point-in-time F&O list a stock session counts only from the first NFO catalogue snapshot (14 Oct 2026) and
+    an index session has no volume for the INTRADAY rules (NO_VOLUME_HISTORY), so INTRADAY_BREAKOUT / _BREAKDOWN have
+    trades only in the holdout sessions and no development cell: the Backtest page had no row for them and the proof
+    rule (card_readiness.type_proof) read "no backtest of this type" although the backtest replays them with the live
+    rule functions. One row each from the deciding layer's last-60-session figure, labelled ``basis`` RECENT_ONLY with
+    the certification minimum it is judged against; never certified (the holdout verdict needs development cells).
+    Kept beside ``families`` (``recent_only_families``) so no reader takes it for a long-run figure. Pure."""
+    from ideas.ideas.type_lifecycle import RECENT_ONLY
+    if recent.get("state") != "OK":
+        return []
+    have = {(r.get("family"), r.get("side")) for r in rows}
+    window = (recent.get("windows") or {}).get(str(max(WINDOWS))) or {}
+    minimum = recent.get("minimum")
+    out = []
+    for name, figures in sorted((recent.get("families") or {}).items()):
+        family, side = name.split("|", 1)
+        got = (figures or {}).get("deciding")
+        if (family, side) in have or not got or not got.get("trades"):
+            continue
+        out.append({"family": family, "side": side, "basis": RECENT_ONLY, "layer": got["layer"],
+                    "trades": got["trades"], "expectancy_rs": got["expectancy_rs"], "t1_rate": got["t1_rate"],
+                    "sessions": got["sessions"], "enough": got["enough"], "minimum": minimum,
+                    "window": {"sessions": window.get("sessions"), "from_session": window.get("from_session"),
+                               "to_session": window.get("to_session")},
+                    "real_option": figures.get("real_option"), "certification": "NOT_CERTIFIED", "approval": None,
+                    "text": (f"Recent sessions only: {got['trades']:,} modelled trades over {got['sessions'] or 0} "
+                             f"sessions of the last {window.get('sessions') or max(WINDOWS)} tested (holdout, not "
+                             "certified); no trade in the development sessions")})
+    return out
 
 
 def _store_file() -> Path | None:
@@ -490,7 +531,8 @@ def _kept_page(path: Path, version: str, inputs: list[Path]) -> dict:
     except _NotKept as failed:
         return failed.summary
     from ideas.ideas import type_lifecycle
-    type_lifecycle.remember_families(kept.get("families") or [])   # T-2642 Part 8: the Desk's stage line reads these
+    # T-2642 Part 8: the Desk's stage line reads these (T-2901: with the recent-only rows, through the one reader)
+    type_lifecycle.remember_families(type_lifecycle.families_of(kept) or [])
     return kept
 
 
