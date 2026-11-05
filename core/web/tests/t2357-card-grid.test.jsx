@@ -35,10 +35,16 @@ describe('T-2357 card grids follow the card, not the screen', () => {
     for (const rel of CARD_MODULES.slice(1)) expect(noComments(read(rel)), rel).not.toMatch(/repeat\(\s*\d+\s*,\s*1fr|1fr 1fr;/);
     const rules = rel => [...noComments(read(rel)).matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => [sel.trim(), body]);
     const cards = {'components/dashboard/Dashboard.module.css': ['.statTiles', '.idxTileSkeletonGroup', '.heatSkeleton'],
-      'components/market-insight/InsightScreen.module.css': ['.band', '.facts'], 'components/chart/LiveChart.module.css': ['.kv']};
+      'components/market-insight/InsightScreen.module.css': ['.band', '.facts'], 'components/chart/LiveChart.module.css': ['.kv'],
+      // T-2826 / T-2827: the day summary tiles and the Trades key figures and Performance columns
+      'components/DaySummary.module.css': ['.slim'], 'components/personal/PersonalTrades.module.css': ['.cards', '.performanceColumns']};
     for (const [rel, sels] of Object.entries(cards)) {
       for (const [sel, body] of rules(rel)) if (sels.includes(sel)) expect(body, `${rel} ${sel}`).not.toMatch(FIXED);
     }
+    // T-2826 / T-2827 (codex b47a451e0 / 67ca2cf9a never merged): those grids are the shared fit-grid
+    expect(read('components/DaySummary.jsx')).toMatch(/styles\.slim\} fit-grid/);
+    expect(read('components/personal/TradeFile.jsx')).toMatch(/styles\.cards\} fit-grid/);
+    expect(read('components/personal/Performance.jsx')).toMatch(/styles\.performanceColumns\} fit-grid/);
   });
   it('retires the unused legacy global card grids after caller search', () => {
     const css = noComments(read('app/globals.css'));

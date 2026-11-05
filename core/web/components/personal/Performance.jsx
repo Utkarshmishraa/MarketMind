@@ -136,7 +136,7 @@ export default function Performance({data, error, at = null, onRetry, period, on
     {data ? <>
       <p className={styles.dim} data-testid="coverage">{fmtInt(data.coverage?.trades)} closed · {fmtInt(data.coverage?.sessions)} sessions · {data.period?.from} to {data.period?.to}
         {data.coverage?.pnl_unknown ? ` · ${data.coverage.pnl_unknown} without net` : ''}{data.coverage?.r_unknown ? ` · ${data.coverage.r_unknown} without a stop (trade R unknown)` : ''}</p>
-      <div className={styles.performanceColumns}>
+      <div className={`${styles.performanceColumns} fit-grid`}>
         <div className={styles.performanceColumn}>
           <section className={styles.performanceCard} aria-label="Performance figures" data-content-card>
             <h3 className={styles.sub}>Results</h3>
