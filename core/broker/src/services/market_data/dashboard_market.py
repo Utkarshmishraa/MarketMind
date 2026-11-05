@@ -378,13 +378,35 @@ def _held_rows(symbols,now):
     return rows
 
 
-def quotes(symbols,client=None):
-    """One batch of at most 50 NSE quotes from the market-data service (stream first, Kite REST for the rest, T-1148).
-    T-1328: an instrument the service is still fetching (its ``pending`` list) is PENDING, not MISSING, so the page asks
-    again shortly; a batch the service cannot answer is served from the rows held here with ``error`` in the service's
-    words (200, never a 503: the map keeps its companies and says why prices are old or still loading)."""
-    if not symbols or len(symbols)>50 or any(not re.fullmatch(r'NSE:[A-Z0-9 &._-]{1,60}',symbol) for symbol in symbols):
-        raise ValueError('Invalid quote selection')
+# T-2880 (live 5 Nov 10:13: /kite/dashboard/quotes 801 ms p95 against 500 ms): every read waited for the market-data
+# service's /api/market/quotes, which itself waits for Kite REST when the stream holds none of a batch's names (NIFTY 500
+# = 10 batches of 50 at once, the Kite quote family at 0.8 a second), also for a batch answered seconds before (another
+# view, the 3 s PENDING retries). Now each batch's last market-data answer is kept: younger than QUOTES_FRESH_S it is
+# served as is; younger than the stale window (QUOTES_STALE_S while the answers are watched, no limit outside them:
+# market_state_service.stale_limit, the one rule) it is served at once while ONE background read replaces it. Every
+# row is re-aged on each read by its own quote time (_status), and ``answered_at`` / ``answer_age_s`` say when the
+# market-data service gave the batch. Technical bounds (load control), not market values; no extra Kite call.
+QUOTES_FRESH_S=5.0;QUOTES_STALE_S=30.0;_BATCHES_MAX=64
+_BATCHES={};_BATCH_REFRESHING=set()
+
+
+def _start_thread(fn):threading.Thread(target=fn,name='dashboard-quotes-refresh',daemon=True).start()
+
+
+_spawn=_start_thread
+
+
+def _quotes_stale_s():
+    from src.services import market_state_service as ms
+    return ms.stale_limit(QUOTES_STALE_S)()
+
+
+def clear_quote_batches():
+    with _lock:_BATCHES.clear();_BATCH_REFRESHING.clear()
+
+
+def _fetch(symbols,client=None):
+    """market-data's answer for one batch (its validated payload); raises httpx.HTTPError / ValueError."""
     owned=client is None; client=client or httpx.Client(timeout=8)
     try:
         response=client.get(f'{_marketdata_base_url()}/api/market/quotes',
@@ -393,21 +415,68 @@ def quotes(symbols,client=None):
         payload=response.json()
         if payload.get('provider')!='KITE' or not isinstance(payload.get('quotes'),dict):
             raise ValueError('Market data service returned an invalid quote payload')
-    except (httpx.HTTPError,ValueError) as error:
-        now=datetime.now(timezone.utc)
-        return {'quotes':_held_rows(symbols,now),'received_at':now.isoformat(),'source':'KITE','mode':'MONITOR_ONLY',
-                'error':_upstream_reason(error)}
+        return payload
     finally:
         if owned:client.close()
-    now=datetime.now(timezone.utc)   # after the answer: a body stamped during the call is not "from the future"
+
+
+def _rows(symbols,payload,now,hold):
     pending=set(payload.get('pending') or []);rows=[];stored=time.monotonic();closed=_closed_session(now);moves_day=_moves_day(now)
     for symbol in symbols:
         raw=payload['quotes'].get(symbol)
         if not raw:rows.append({'instrument':symbol,'status':'PENDING' if symbol in pending else 'MISSING'});continue
         row=_quote_row(symbol,raw,now,closed,moves_day);rows.append(row)
-        if row['status']!='INVALID':
+        if hold and row['status']!='INVALID':
             with _lock:_HELD[symbol]=(stored,{**row,'_quiet':_is_quiet(raw)})
+    if hold:
+        with _lock:
+            if len(_HELD)>_HELD_MAX:
+                for key in sorted(_HELD,key=lambda k:_HELD[k][0])[:len(_HELD)-_HELD_MAX]:_HELD.pop(key,None)
+    return rows
+
+
+def _keep_batch(key,payload):
+    """A new market-data answer for ``key``: kept with its monotonic and wall time; its rows become the held rows."""
+    answered=datetime.now(timezone.utc)
+    _rows(list(key),payload,answered,True)
     with _lock:
-        if len(_HELD)>_HELD_MAX:
-            for key in sorted(_HELD,key=lambda k:_HELD[k][0])[:len(_HELD)-_HELD_MAX]:_HELD.pop(key,None)
-    return {'quotes':rows,'received_at':now.isoformat(),'source':'KITE','mode':'MONITOR_ONLY'}
+        _BATCHES[key]=(time.monotonic(),payload,answered)
+        while len(_BATCHES)>_BATCHES_MAX:_BATCHES.pop(min(_BATCHES,key=lambda k:_BATCHES[k][0]))
+    return _BATCHES[key]
+
+
+def _refresh_batch(key):
+    try:_keep_batch(key,_fetch(list(key)))
+    except (httpx.HTTPError,ValueError) as error:   # the kept answer stays; the next stale read tries again
+        log.warning('dashboard_quotes_refresh_failed reason=%s',type(error).__name__)
+    finally:
+        with _lock:_BATCH_REFRESHING.discard(key)
+
+
+def quotes(symbols,client=None):
+    """One batch of at most 50 NSE quotes from the market-data service (stream first, Kite REST for the rest, T-1148).
+    T-1328: an instrument the service is still fetching (its ``pending`` list) is PENDING, not MISSING, so the page asks
+    again shortly; a batch the service cannot answer is served from the rows held here with ``error`` in the service's
+    words (200, never a 503: the map keeps its companies and says why prices are old or still loading).
+    T-2880: a batch answered recently is served from its kept answer (see QUOTES_FRESH_S above)."""
+    if not symbols or len(symbols)>50 or any(not re.fullmatch(r'NSE:[A-Z0-9 &._-]{1,60}',symbol) for symbol in symbols):
+        raise ValueError('Invalid quote selection')
+    key=tuple(symbols);start=False
+    with _lock:
+        hit=_BATCHES.get(key);age=time.monotonic()-hit[0] if hit else None
+        if hit is not None and age>=QUOTES_FRESH_S:
+            if age<_quotes_stale_s():
+                start=key not in _BATCH_REFRESHING
+                if start:_BATCH_REFRESHING.add(key)
+            else:hit=None
+    if start:_spawn(lambda:_refresh_batch(key))
+    if hit is None:
+        try:hit=_keep_batch(key,_fetch(symbols,client))
+        except (httpx.HTTPError,ValueError) as error:
+            now=datetime.now(timezone.utc)
+            return {'quotes':_held_rows(symbols,now),'received_at':now.isoformat(),'source':'KITE','mode':'MONITOR_ONLY',
+                    'error':_upstream_reason(error)}
+    now=datetime.now(timezone.utc)   # after the answer: a body stamped during the call is not "from the future"
+    at,payload,answered=hit
+    return {'quotes':_rows(symbols,payload,now,False),'received_at':now.isoformat(),'source':'KITE','mode':'MONITOR_ONLY',
+            'answered_at':answered.isoformat(),'answer_age_s':round(max(0.0,time.monotonic()-at),1)}
