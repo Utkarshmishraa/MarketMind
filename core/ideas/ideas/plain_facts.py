@@ -100,10 +100,16 @@ def _facts(item: dict) -> dict:
 
 def _live(item: dict, now: datetime | None, lim: dict) -> dict:
     """The live price the card already carries: the gate quote (item["liquidity"]) else the display quote. age_s from
-    the quote's own stamp at ``now``; stale when older than the gate's max_quote_age_seconds or labelled STALE."""
+    the quote's own stamp at ``now``; stale when older than the gate's max_quote_age_seconds or labelled STALE.
+    T-2889 (live 5 Nov 09:46: 9 stock cards 'Unknown: no live price' and no chase fact while each row carried a live
+    Kite equity_quote, e.g. PGIL 1367.9): a stock card's gate quote is item["equity_quote"] (liquidity.equity_quote,
+    the quote the gate judged); this reader knew only the option quotes."""
     q = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else None
     source = "gate"
     if q is None or q.get("verdict") not in ("OK", "THIN"):
+        eq = item.get("equity_quote") if isinstance(item.get("equity_quote"), dict) else None
+        q = eq if eq is not None and _num(eq.get("ltp")) else None
+    if q is None:
         q, source = (item.get("quote_display") if isinstance(item.get("quote_display"), dict) else None), "display"
     if not q:
         return {"price": None, "buy": None, "age_s": None, "stale": None, "why": "no live price on this card"}

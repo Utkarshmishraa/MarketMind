@@ -338,7 +338,7 @@ settings:
     path: entry.max_premium_chase_percent
   default: 5.0
   label: Premium chase limit
-  meaning: At approval, the live ask (what a buyer pays now) may be at most this many percent above the card's entry premium; above it the card cannot be approved (T-362, B-004) and the Desk greys it "Premium already ran - alert price X, now Y (+z%)" (T-2690).
+  meaning: At approval, the live ask (what a buyer pays now; a stock card's live price, T-2889) may be at most this many percent above the card's entry price; above it the card cannot be approved (T-362, B-004) and the Desk greys it "Premium already ran - alert price X, now Y (+z%)" (T-2690).
   unit: percent
   range: 5-20
   risk_class: TRADING_RULE
@@ -6439,6 +6439,7 @@ settings:
       - market_session
       - last_entry_time
       - quote_vs_levels
+      - premium_chase
       - risk_reward
     non_overridable_checks:
     - fo_ban
