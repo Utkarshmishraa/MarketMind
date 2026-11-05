@@ -19,7 +19,7 @@ The three facts, each with its basis and never invented (a missing figure says s
 * the win rate (T1 reached) against the break-even win rate of the same cell.
 
 T-2887 (live 5 Nov, MUTHOOTFIN: "this cell wins 0%", "₹2,062 per lot (1 past trades)"): a cell with fewer trades than
-the one reporting floor (validation.yaml reporting.min_n through backtest.baseline.settings, the T-935 / FT-42 rule
+the one reporting floor (validation.yaml reporting.min_n, the floor backtest.baseline reads and the T-935 / FT-42 rule
 the Desk's btTooFew applies to backtest blocks) says "too few trades to judge (n=N)" instead of its rupee figure and
 win rate; the word stays what the gate's verdict gives (SKIP by default), only the figures are not stated as fact.
 
@@ -27,7 +27,10 @@ Decision support only: nothing here approves, sizes or orders anything.
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
+
+VALIDATION_PATH = Path(__file__).resolve().parents[2] / "config" / "validation.yaml"
 
 SKIP, PAPER, ELIGIBLE = "SKIP", "PAPER", "ELIGIBLE"
 WORDS = {SKIP: "Skip", PAPER: "Paper", ELIGIBLE: "Eligible"}
@@ -56,9 +59,10 @@ def basis_of(verdict: dict) -> str:
 
 
 def min_trades() -> int:
-    """The one floor below which no rate or expectancy is shown as fact (validation.yaml reporting.min_n)."""
-    from backtest.baseline import settings
-    return int(settings()["min_n"])
+    """The one floor below which no rate or expectancy is shown as fact (validation.yaml reporting.min_n, the key
+    backtest.baseline reads; read here from the file, so ideas imports no research code for it)."""
+    from config_cache import load_yaml
+    return int((load_yaml(VALIDATION_PATH) or {})["reporting"]["min_n"])
 
 
 def too_few(verdict: dict) -> str | None:
