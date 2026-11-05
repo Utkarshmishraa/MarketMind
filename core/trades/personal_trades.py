@@ -38,7 +38,7 @@ from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.kite_names import index_spot_name   # T-850: NIFTY -> "NIFTY 50" for the underlying spot
 from shared.contracts.session_date import IST   # the one IST (was a second copy here)
 from trades import account_reads, delivery, fills_basis, holdings_sale_repair, idea_match, keep_gains, signal_levels, trade_advice
-from trades.live_ticks import LivePriceMixin, price_time_words, session_close_words   # 8 Oct 2026: live position prices from the Kite stream
+from trades.live_ticks import REST_SOURCE, LivePriceMixin, price_time_words, session_close_words   # 8 Oct 2026: live position prices from the Kite stream
 from trades.personal_rules import (
     PLAN_BASES, _fmt_rupees, _iso, _num, _parse, _plan_exit_at, _plan_source, _superseded_carry_close,
     advisory_limits, advisory_rules, closed_r, closed_rule_review, entries_advisory, entries_history, entry_stop_of,
@@ -355,6 +355,40 @@ def _local(base: str) -> None:
     )
     if not docker_service:
         raise ValueError("Personal trades use configured local MarketMind services only")
+
+
+# T-2844 (live 5 Nov: close_kind null on BANKNIFTY 55700 CE, NIFTY 24400 PE and M&M 3000 CE, all closed today): how a
+# leg ended, beside T-2389's SOLD_FROM_HOLDINGS. EXIT_FILLS: closed by its own exit fills (the exit is their average);
+# NOT_IN_ACCOUNT: gone from the account's reads with no exit fill read (the exit is the last polled price).
+EXIT_FILLS, NOT_IN_ACCOUNT = "EXIT_FILLS", "NOT_IN_ACCOUNT"
+
+
+def close_kind_of(pos: dict) -> str | None:
+    """The stored close kind, else (a record closed before T-2844) the one its exit basis says; None while open."""
+    if pos.get("close_kind"):
+        return pos["close_kind"]
+    if pos.get("status") != "CLOSED":
+        return None
+    return {"FILLS_AVERAGE_EXIT": EXIT_FILLS, "LAST_POLLED_LTP": NOT_IN_ACCOUNT}.get(pos.get("exit_price_basis"),
+                                                                                   NOT_IN_ACCOUNT)
+
+
+def add_price(fill_list: list[dict] | None, side: str | None, added: float) -> float | None:
+    """T-2844: the average price of an add from its own fills: the leg's latest entry fills (effect OPEN, the leg's
+    side) that make up the added quantity. None when the fills do not cover it."""
+    want = side if side in ("BUY", "SELL") else None
+    left, value = float(added), 0.0
+    for row in reversed(fill_list or []):
+        if left <= 0:
+            break
+        if row.get("effect") != "OPEN" or row.get("side") != want or row.get("carried"):
+            continue
+        qty, price = _num(row.get("qty")), _num(row.get("price"))
+        if not qty or price is None:
+            return None
+        take = min(qty, left)
+        value, left = value + take * price, left - take
+    return round(value / added, 4) if added and left <= 1e-9 else None
 
 
 def position_key(row: dict) -> str:
@@ -684,6 +718,7 @@ class PersonalTracker(LivePriceMixin):
             return unavailable("data collector underlying LTP is missing or not positive")
         tfs = body.get("tf") if isinstance(body.get("tf"), dict) else {}
         return {"ltp": ltp, "as_of": body.get("as_of"), "source": "SIGNAL_ENGINE", "reason": None,
+                "price_at": as_of.isoformat(),   # T-2844: the price's own time, re-checked whenever the quote is used
                 "atr": {tf: _num((v or {}).get("atr14")) for tf, v in tfs.items() if isinstance(v, dict)},
                 # T-2005: the last CLOSED bar's close per timeframe (the engine's indicators are closed-bar values)
                 "close": {tf: _num((v or {}).get("close")) for tf, v in tfs.items() if isinstance(v, dict)},
@@ -996,6 +1031,8 @@ class PersonalTracker(LivePriceMixin):
                 "display_name": row.get("display_name"), "broker_gtt": row.get("broker_gtt"),
                 "lot_size": row.get("lot_size"), "lots": row.get("lots"), "avg_price": _num(row.get("average_price")),
                 "avg_basis": "KITE_NET_AVERAGE", "ltp": _num(row.get("last_price")),
+                # T-2844: Kite's previous-session close; a REST last_price equal to it is no trade of today yet
+                "close_price": _num(row.get("close_price")),
                 "side": "BUY" if (quantity or 0) > 0 else "SELL"}
 
     # ── fills basis (T-253): legs, averages and P&L come from fills, never from Kite's day-average price ──
@@ -1540,7 +1577,8 @@ class PersonalTracker(LivePriceMixin):
                    leg_fills=leg["fills"], carry_basis=leg.get("carry_basis"),
                    # charges inputs (6 Oct): each executed order's value and the leg's buy/sell turnover
                    order_values=leg.get("order_values"), buy_value=leg.get("buy_value"),
-                   sell_value=leg.get("sell_value"), fill_list=leg.get("fill_list"))
+                   sell_value=leg.get("sell_value"), fill_list=leg.get("fill_list"),
+                   close_kind=leg.get("close_kind") or EXIT_FILLS)
         if leg.get("close_kind") == delivery.SOLD_FROM_HOLDINGS:
             # T-2389: shares sold from the account's holdings: bought in an earlier session (entry = the holding's
             # average from the server's holdings read), closed by today's sell fills; never an open short
@@ -1664,10 +1702,10 @@ class PersonalTracker(LivePriceMixin):
             else:
                 # Adding or reducing size changes the average and quantity only (T-253, trade-analysis F5): no
                 # re-request, no moved stop or target. T-2792: the levels follow the latest signal (_follow_signal).
-                old_qty, old_avg = abs(pos.get("quantity") or 0), _num(pos.get("avg_price"))
+                old_qty = abs(pos.get("quantity") or 0)
                 pos.update(fresh)
                 self._overlay_leg(pos, leg, fresh["ltp"], now, row, today)
-                self._position_added(pos, old_qty, old_avg, now)
+                self._position_added(pos, old_qty, now)
             await self._ensure_levels(client, pos, now)
             await self._follow_signal(client, pos, now)   # T-2792: the latest signal plan of the contract
             if pos.get("kind") == "OPTION":
@@ -1689,6 +1727,41 @@ class PersonalTracker(LivePriceMixin):
         local = quote_at.astimezone(IST)
         bounds = session_bounds(self.cfg, local.date())
         return bounds is not None and bounds[0] <= local.time() <= bounds[1]
+
+    def _session_open_at(self, now: datetime) -> datetime | None:
+        """Today's (IST) open of the Tracker's fill/quote window (session_bounds: the shared.session schedule). None: no
+        session today (callers fail closed)."""
+        day = now.astimezone(IST).date()
+        bounds = session_bounds(self.cfg, day)
+        return None if bounds is None else datetime.combine(day, bounds[0], tzinfo=IST)
+
+    def _price_today(self, at: datetime | None, now: datetime) -> bool:
+        """T-2844: a price a price alert may use: its own time is known, within the stale limit of ``now`` and at or
+        after TODAY's session open (a pre-open or previous-session price never raises a price alert)."""
+        opened = self._session_open_at(now)
+        return at is not None and opened is not None and at >= opened and self._quote_ok(at, now)
+
+    def _premium_today(self, pos: dict, now: datetime) -> bool:
+        """T-2844 (live 5 Nov 09:15:00 BANKNIFTY 55700 CE: STOP_NEAR quoting the premium 848.4, the previous session's
+        price, one second before the first trade of the day at 1,371.3): the leg's premium is a trade of today's
+        session. A stream tick carries the contract's own last trade time (Kite full mode); the first packet of a
+        session repeats the previous session's last trade under today's exchange timestamp. A REST positions
+        last_price has no trade time: equal to Kite's close_price (the previous session's close) it is no trade of
+        today yet. Fails closed: no price alert until a trade of today is seen."""
+        opened = self._session_open_at(now)
+        if opened is None:
+            return False
+        traded = _parse(pos.get("price_traded_at"))
+        if traded is not None and traded < opened:
+            return False
+        close, ltp = _num(pos.get("close_price")), _num(pos.get("ltp"))
+        return not (pos.get("price_source") == REST_SOURCE and close is not None and ltp is not None
+                    and abs(ltp - close) < 1e-9)
+
+    def _underlying_fresh(self, data: dict | None, now: datetime) -> bool:
+        """T-2844: an underlying quote is used only while its own price time is fresh for ``now`` and of today's
+        session (a quote stored by an earlier pass, e.g. the pre-open read, is read again, never reused)."""
+        return bool(data) and data.get("ltp") is not None and self._price_today(_parse(data.get("price_at")), now)
 
     def _plan_recheck_due(self, pos: dict, now: datetime, asked: datetime) -> bool:
         """T-1338: a young open leg still on rule levels (no idea plan), untouched by any alert, target, trail or own
@@ -1803,7 +1876,12 @@ class PersonalTracker(LivePriceMixin):
         (T-2139: your plan / GTT when in force, else MIA's rule stop and its trail; never a rupee budget, R-083).
         T-400: STOP_HIT also fires when the underlying invalidation breaks first (should-fix 4; the premium check keeps working after 15:15 when spot-based checks are UNAVAILABLE); STOP_NEAR
         is one ATR of the setup timeframe from the stop in the same units (review M2), never a percent of the risk.
-        T-1906: an own trade with the owner's plan is checked against that plan instead (``_check_own_plan``)."""
+        T-1906: an own trade with the owner's plan is checked against that plan instead (``_check_own_plan``).
+        T-2844: no price alert at all from a premium that is not a trade of today's session (``_premium_today``)."""
+        if not self._premium_today(pos, now):
+            with self.repo.connect() as conn:
+                self._save(conn, pos, now)
+            return
         if own_plan(pos) is not None:
             self._check_own_plan(pos, now)
             return
@@ -1909,7 +1987,11 @@ class PersonalTracker(LivePriceMixin):
         peak = max(_num(state.get("peak")) or entry, ltp)
         step = _num(trailing.get("step_r"))
         base = _num(state.get("trail_level")) or entry
-        if step is None or peak <= (_num(pos.get("peak")) or entry) or peak < base + step * risk:
+        # T-2844: a target reached since the last trail answer is a rung of the target ladder (levels.trailing_step):
+        # asked even when the peak is not one trail step beyond the last trail level
+        ladder_due = int(pos.get("targets_hit") or 0) > int(state.get("targets_hit") or 0)
+        if step is None or (not ladder_due and (peak <= (_num(pos.get("peak")) or entry)
+                                                or peak < base + step * risk)):
             pos["peak"] = max(_num(pos.get("peak")) or entry, peak)
             return
         pos["peak"] = peak
@@ -1922,11 +2004,15 @@ class PersonalTracker(LivePriceMixin):
         new_stop = _num(moved.get("trailing_stop"))
         with self.repo.connect() as conn:
             if moved.get("moved") and new_stop is not None and new_stop > stop:   # never away from price
-                pos["current_stop"], pos["trail_state"] = new_stop, moved.get("state")
+                # the targets this answer was asked with are answered (ladder_due below)
+                pos["current_stop"] = new_stop
+                pos["trail_state"] = {**(moved.get("state") or {}), "targets_hit": pos.get("targets_hit", 0)}
                 pos["levels"]["trailing"] = moved
                 self._emit(conn, pos, "TRAIL_MOVED", str(new_stop), ltp, now,
                            f"{name}: the trailing rule moves the stop from {stop} to {new_stop} (peak {peak}).",
                            {"previous_stop": stop, "new_stop": new_stop, "peak": peak, "level": new_stop})
+            elif moved:   # answered, no move: these targets are asked about once (ladder_due), not on every tick
+                pos["trail_state"] = {**state, "targets_hit": pos.get("targets_hit", 0)}
             self._save(conn, pos, now)
 
     @staticmethod
@@ -1977,10 +2063,14 @@ class PersonalTracker(LivePriceMixin):
         from shared.contracts import stop_check
         if not timeframe or stop_check.index_frozen(pos.get("underlying"), now):
             return None
+        # T-2844 (live 5 Nov 09:15:00: "BANKNIFTY 55,381.65 touched the invalidation 55,536.32" while BANKNIFTY opened
+        # near 57,100): the tick path checked on the quote STORED by an earlier pass, never re-checked for its age.
+        # The quote is used only while its own price time is fresh and of today's session; else it is read again now.
         data = pos.get("underlying_quote")
-        if data is None:   # older stored rows / direct callers; keep the same read-only quote source
+        if not self._underlying_fresh(data, now):
             data = await self._underlying(client, pos.get("underlying"), now)
-        if not data or data.get("ltp") is None:
+            pos["underlying_quote"] = data
+        if not self._underlying_fresh(data, now):
             return None
         atr = (data.get("atr") or {}).get(str(timeframe))
         k = _num((cfg.get("stop_check") or {}).get("atr_multiple"))
@@ -2314,15 +2404,26 @@ class PersonalTracker(LivePriceMixin):
                        f"(MarketMind server positions read failed). Stops, targets and the daily budget cannot be checked until it "
                        f"recovers. Information only; nothing is closed and no order is placed.")
 
-    def _position_added(self, pos: dict, old_qty: float, old_avg: float | None, now: datetime) -> None:
-        """T-400 H5: quantity raised on an open leg (INFO fact, once per new quantity)."""
+    def _position_added(self, pos: dict, old_qty: float, now: datetime) -> None:
+        """T-400 H5: quantity raised on an open leg (INFO fact, once per new quantity).
+        T-2844 (live 5 Nov 11:03 NIFTY 24500 CE: "Added 1 lot at 125.48 ... Open risk now ₹3,923.60"; the add filled at
+        239.85 and the open risk at the stop was ₹11,358.76): the positions read showed the new quantity before the
+        trade journal held the add's fill, so the average was Kite's net average (102.66, blended over the lots sold
+        today) and the add price was worked back from two different averages. The fact now waits until the leg is on
+        the fills basis (``add_pending``), its price is the add's own fills and its open risk is risk_now's figure."""
         new_qty = abs(pos.get("quantity") or 0)
-        if not old_qty or new_qty <= old_qty:
+        pending = pos.get("add_pending") or {}
+        base = int(pending.get("from_qty") or 0) or int(old_qty or 0)
+        if not base or new_qty <= base:
+            pos.pop("add_pending", None)
             return
+        if pos.get("avg_basis") != fills_basis.BASIS:
+            pos["add_pending"] = {"from_qty": base}   # the add's fills are not read yet
+            return
+        pos.pop("add_pending", None)
         lot = _num(pos.get("lot_size")) or 1.0
-        added = new_qty - old_qty
-        new_avg = _num(pos.get("avg_price"))
-        price = (new_avg * new_qty - old_avg * old_qty) / added if new_avg is not None and old_avg is not None else None
+        added = new_qty - base
+        price = add_price(pos.get("fill_list"), pos.get("side"), added)
         entry, initial = _num(pos.get("anchor_entry")), _num((pos.get("levels") or {}).get("stop"))
         side = 1 if pos.get("side") == "BUY" else -1
         r_at_add = (round(side * (price - entry) / abs(entry - initial), 2)
@@ -2334,8 +2435,12 @@ class PersonalTracker(LivePriceMixin):
                 + (f" at {price:,.2f}" if price is not None else "")
                 + (f" (R-multiple {r_at_add:+.2f} at the add)" if r_at_add is not None else "")
                 + f". Now {new_qty / lot:g} lots.{loss}")
+        costs = self._costs()
+        open_risk = self._risk_now(pos, self._risk_inputs(pos, costs), costs)["risk_at_stop"]
         with self.repo.connect() as conn:
-            self._emit(conn, pos, "POSITION_ADDED", str(int(new_qty)), price, now, text)
+            self._emit(conn, pos, "POSITION_ADDED", str(int(new_qty)), price, now, text,
+                       {"add_price": price, "added_quantity": added, "open_risk_at_stop": open_risk,
+                        "stop_in_force": stop})
 
     def _close(self, pos: dict, leg: dict | None, now: datetime) -> None:
         """Close from the leg's fills (exit average, realised, close time = last fill). Without a leg the exit is
@@ -2348,8 +2453,8 @@ class PersonalTracker(LivePriceMixin):
             exit_price = pos.get("ltp")
             basis = "LAST_POLLED_LTP" if exit_price is not None else None
             pos.update(status="CLOSED", closed_at=_iso(now), exit_price=exit_price, exit_price_basis=basis,
-                       realised=None, unrealised=0.0, pnl=None, leg_pnl=None, pnl_basis="UNKNOWN_NO_FILLS",
-                       fill_list=None)
+                       close_kind=NOT_IN_ACCOUNT, realised=None, unrealised=0.0, pnl=None, leg_pnl=None,
+                       pnl_basis="UNKNOWN_NO_FILLS", fill_list=None)
         with self.repo.connect() as conn:
             self._save(conn, pos, now)
             self._emit(conn, pos, "PERSONAL_CLOSED", "", exit_price, now,
@@ -2996,7 +3101,7 @@ class PersonalTracker(LivePriceMixin):
                 "status": pos["status"], "closed_at": pos.get("closed_at"), "exit_price": pos.get("exit_price"),
                 "exit_price_basis": pos.get("exit_price_basis"),
                 # T-2389: SOLD_FROM_HOLDINGS = shares sold from the account's holdings (entry = the holding's average)
-                "close_kind": pos.get("close_kind"), "holding": pos.get("holding"),
+                "close_kind": close_kind_of(pos), "holding": pos.get("holding"),
                 "holding_reason": pos.get("holding_reason"),
                 "levels": {"status": levels.get("status"), "stop": levels.get("stop"), "targets": levels.get("targets") or [],
                            "trailing_stop": pos.get("current_stop") if pos.get("current_stop") != levels.get("stop") else None,
@@ -3063,6 +3168,12 @@ class PersonalTracker(LivePriceMixin):
         # risk_now (the position's own risk and R) stays on the since-entry basis.
         view["risk_inputs"] = self._risk_inputs(pos, costs_cfg, day_basis=True)
         view["risk_now"] = self._risk_now(pos, self._risk_inputs(pos, costs_cfg), costs_cfg) if is_open else None
+        if is_open:
+            # T-2844 (live 5 Nov NIFTY 24500 CE after an add: risk.rupees_to_stop 9,555 = the ideas service's figure at
+            # ENTRY for 390 at 79.75 to 55.25, beside risk_now 11,358.76): an open leg says ONE open risk, risk_now's
+            # (average entry of the quantity held, fills FIFO, to the stop in force); the entry figure is kept by name
+            view["risk"] = {**view["risk"], "rupees_to_stop": view["risk_now"]["risk_at_stop"],
+                            "rupees_to_stop_basis": "RISK_NOW", "rupees_to_stop_at_entry": risk.get("rupees_to_stop")}
         view["time_facts"] = self._time_facts(pos, datetime.now(timezone.utc)) if is_open else None
         view["profit_steps"] = (self._profit_steps(pos, costs_cfg, datetime.now(timezone.utc))
                                 if is_open and pos.get("kind") == "OPTION" else None)
@@ -3408,7 +3519,7 @@ class PersonalTracker(LivePriceMixin):
                 "opened_at_utc": pos.get("opened_at"), "lots": (quantity // int(lot)) if lot and quantity and not quantity % int(lot) else None,
                 "option_type": pos.get("option_type"), "expiry": pos.get("expiry"), "strike": pos.get("strike"),
                 "exchange": pos.get("exchange"), "max_quantity": pos.get("max_quantity"),
-                "carried": carried, "close_kind": pos.get("close_kind"), "holding": pos.get("holding"),   # T-2389
+                "carried": carried, "close_kind": close_kind_of(pos), "holding": pos.get("holding"),   # T-2389
                 "exit_source": src["source"], "exit_source_reason": src["reason"],
                 "exit_source_basis": src.get("basis"),
                 # T-539 / T-620: the contract (pnl_today = the leg's P&L on its exit day, carried quantity from the

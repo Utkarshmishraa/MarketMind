@@ -49,7 +49,7 @@ def test_open_leg_above_an_old_1r_gets_no_personal_flag_rule_or_r_and_the_budget
     body = tracker.positions(NOW, "all")
     item = body["items"][0]
     assert item["sizing"] == {"risk_at_stop": 6300.0, "one_lot_risk": 3150.0}
-    assert "one_r" not in item["risk"] and item["risk"]["rupees_to_stop"] == 6300.0
+    assert "one_r" not in item["risk"] and item["risk"]["rupees_to_stop_at_entry"] == 6300.0   # T-2844 rename
     assert "risk_at_stop_r" not in (item.get("risk_now") or {})
     assert "above_1r" not in [r["rule"] for r in item["verdict"]["rules_broken"]]
     assert not PERSONAL.search(json.dumps(body)), PERSONAL.search(json.dumps(body))

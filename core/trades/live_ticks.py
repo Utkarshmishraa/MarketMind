@@ -92,6 +92,9 @@ class LiveTick:
     at: datetime            # Kite exchange timestamp of the tick (receive time when the packet had none)
     recv: datetime          # when the engine received it
     at_basis: str           # KITE_EXCHANGE_TIME | ENGINE_RECEIVE_TIME
+    # T-2844: the contract's own last trade time (Kite full-mode last_trade_time; None when the packet had none). The
+    # first packet of a session carries the PREVIOUS session's last price under today's exchange timestamp.
+    traded: datetime | None = None
 
 
 def _parse(value) -> datetime | None:
@@ -102,6 +105,10 @@ def _parse(value) -> datetime | None:
     except ValueError:
         return None
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+def _traded_iso(tick: LiveTick) -> str | None:
+    return tick.traded.isoformat() if tick.traded is not None else None
 
 
 def parse_ticks(payload: dict) -> dict[int, LiveTick]:
@@ -115,7 +122,8 @@ def parse_ticks(payload: dict) -> dict[int, LiveTick]:
         exch = _parse(row.get("exchange_ts"))
         if recv is None or ltp <= 0:
             continue
-        out[token] = LiveTick(token, ltp, exch or recv, recv, "KITE_EXCHANGE_TIME" if exch else "ENGINE_RECEIVE_TIME")
+        out[token] = LiveTick(token, ltp, exch or recv, recv, "KITE_EXCHANGE_TIME" if exch else "ENGINE_RECEIVE_TIME",
+                              _parse(row.get("last_trade_ts")))
     return out
 
 
@@ -291,13 +299,16 @@ class LivePriceMixin:
         token = fresh.get("instrument_token")
         tick = self.live_tick(token, now)
         if tick is not None:
-            fresh.update(ltp=tick.ltp, price_source=WS_SOURCE, price_at=tick.at.isoformat())
+            fresh.update(ltp=tick.ltp, price_source=WS_SOURCE, price_at=tick.at.isoformat(),
+                         price_traded_at=_traded_iso(tick))
         elif (tick := self.last_tick(token, now, fresh.get("ltp"), rest_at)) is not None:
             # Code review 23 Oct #10: an old tick is stored as the stream's last trade, so an alert raised on it says
             # "no trade since" (its latency measured from that trade), never "a live tick, alerted N minutes late"
-            fresh.update(ltp=tick.ltp, price_source=WS_LAST_SOURCE, price_at=tick.at.isoformat())
+            fresh.update(ltp=tick.ltp, price_source=WS_LAST_SOURCE, price_at=tick.at.isoformat(),
+                         price_traded_at=_traded_iso(tick))
         else:
-            fresh.update(price_source=REST_SOURCE, price_at=rest_at.isoformat() if rest_at else None)
+            fresh.update(price_source=REST_SOURCE, price_at=rest_at.isoformat() if rest_at else None,
+                         price_traded_at=None)
 
     def _price_time(self, pos: dict) -> tuple[datetime | None, str]:
         if pos.get("price_source") in TICK_SOURCES and pos.get("price_at"):
@@ -314,7 +325,8 @@ class LivePriceMixin:
                                        "open_quantity": abs(pos["quantity"])}, ltp)
 
     def _set_price(self, pos: dict, tick: LiveTick) -> None:
-        pos.update(ltp=tick.ltp, price_source=WS_SOURCE, price_at=tick.at.isoformat())
+        pos.update(ltp=tick.ltp, price_source=WS_SOURCE, price_at=tick.at.isoformat(),
+                   price_traded_at=_traded_iso(tick))
         un = self._unrealised(pos, tick.ltp)
         if un is not None:
             pos["unrealised"] = pos["pnl"] = un
