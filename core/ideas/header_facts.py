@@ -227,7 +227,8 @@ def special_mis_line(mis: dict | None, name: str) -> str:
 def calendar_detail(today: date, schedule: Any, contracts: dict | None, contracts_error: str | None,
                     facts: dict | None) -> dict[str, Any]:
     """{lines, expiring} of a verified trading day: the coming expiry per option underlying (Kite's instrument list,
-    never inferred) with the trading days left counting today and the expiry day, the holidays in the next two weeks
+    never inferred) with the trading sessions left after today, the expiry day counted (T-2849: the Trades card's one
+    count, shared.session.trading_sessions_to_expiry), the holidays in the next two weeks
     with the session after each, the expiring-today line (plan exit, Zerodha MIS, F&O close) and a special session's
     cited MIS square-off (config_context ``misToday``)."""
     import shared.session
@@ -247,11 +248,13 @@ def calendar_detail(today: date, schedule: Any, contracts: dict | None, contract
             if near == iso:
                 expiring.append(str(sym))
             expiries = [str(e) for e in row.get("expiries") or []]
-            days = None if near < iso else shared.session.sessions_between(today - timedelta(days=1),
-                                                                             date.fromisoformat(near), schedule=schedule)
+            # T-2849: the one count (shared.session.trading_sessions_to_expiry, as the Trades card): today not counted
+            days = None if near < iso else shared.session.trading_sessions_to_expiry(
+                today, date.fromisoformat(near), schedule=schedule, holidays=schedule.closed_days())
             after = next(iter(sorted(e for e in expiries if e > near)), None)
             lines.append(f"{sym} {expiry_kind(expiries, near)} {_day(near)}"
-                         + (f" · {_plural(days, 'trading day')} counting today and the expiry day" if days is not None else "")
+                         + (f" · {_plural(days, 'trading session')} left after today (expiry day counted)"
+                            if days is not None and near > iso else "")
                          + (f" · then {expiry_kind(expiries, after)} {_day(after)}" if after else "")
                          + (f" · facts {row.get('state')}" if row.get("state") and row.get("state") != "FRESH" else ""))
         lines.append(f"minimum days to expiry {f.get('minDaysToExpiry') if f.get('minDaysToExpiry') is not None else NOT_AVAILABLE} "
