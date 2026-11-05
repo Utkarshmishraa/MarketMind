@@ -4,7 +4,8 @@
 import {describe, expect, it} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import {URGENCY, URGENCY_WORDS, byUrgency, orderSections, orderedSections, pageOrder, topUrgency, urgencyOf} from '../lib/urgency.js';
+import {byUrgency, orderSections, orderedSections, pageOrder, topUrgency, urgencyOf} from '../lib/urgency.js';
+import {URGENCY, URGENCY_WORDS} from '../lib/ui-core/urgency-words.js';
 import {layoutPhase} from '../lib/poll-cadence.js';
 import ORDER from '../../config/ui/order.json';
 
@@ -76,6 +77,6 @@ describe('T-1474 one urgency scale', () => {
   // T-2875: the urgency word is coloured by the one urgency tokens (the card grid's words: t2555-card-grid-first-paint)
   it('the urgency word on a card reads the shared urgency colour', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'lib', 'ui-core', 'ui.css'), 'utf8');
-    expect(ui).toMatch(/\.ui-urgency \{[^}]*color: var\(--u\)/);
+    expect(ui).toMatch(/\.ui-urgency \{[^}]*color: var\(--u[,)]/);
   });
 });

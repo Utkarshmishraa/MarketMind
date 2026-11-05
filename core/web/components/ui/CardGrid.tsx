@@ -19,7 +19,7 @@ import {useAgeNow} from './use-now';
 import {UnavailableState} from './StateLine';
 import {drawerText} from './FactRows';   // T-1512: a card's text in the drawer as sentences, not a '·' dump
 import {useFoldMap, useSavedOrder} from './use-viewer-prefs';
-import {URGENCY_WORDS} from '@/lib/urgency';   // T-2875: the one urgency word set
+import {URGENCY_WORDS} from '@/lib/ui-core/urgency-words.js';   // T-2875: the one urgency word set
 
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
