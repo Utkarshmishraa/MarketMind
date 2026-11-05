@@ -26,7 +26,7 @@
 - 5 Nov 07:10 IST · `e82af034` · deployed (trades), check passed · trades at e82af034; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (61):
+**Open P0/P1 tickets** (60):
 
 - T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1429 P1 (in review): 5-minute option ideas fall behind through the day (slow pass can't reach all candidates)
@@ -53,13 +53,13 @@
 - T-2450 P1 (in review): Redesign 7/7 (order 1): Ask MarketMind - a chat page under /ai: ask about a share, index, option or the marke…
 - T-2451 P1 (in review): AI faster and steadier: answers dropped at 120 s vs 150 s, AI label on fixed-sentence text, model unloads aft…
 - T-2509 P1 (in review): Backend for the Desk: margin per lot (Kite margin calculator) and an advisory daily-loss limit; readiness and…
-- … and 36 more (Development page)
+- … and 35 more (Development page)
 
 **Waits on the owner** (0; the Development page's Needs you rule):
 
 - none
 
-**In-session checks pending** (95; open tickets whose notes say Monday or in session):
+**In-session checks pending** (94; open tickets whose notes say Monday or in session):
 
 - T-1002 (in review): A background loop that fails continuously raises one clear incident, and warnings show the error type
 - T-1005 (in review): One alert per trade: merge idea and own-position alerts for the same instrument
@@ -86,7 +86,7 @@
 - T-1618 (in review): Pass Kite REST market depth through market-data chain._option_quote_body to the quote tape (not the WebSocket…
 - T-1729 (in review): Mark events re-derived by a new rule version (a mid-session rule deploy re-dates the morning's events after t…
 - T-1734 (in review): Review nits batch 1: market_context shared failed answer keeps a frozen cache_age_seconds; SWRCache evicts ol…
-- … and 70 more (Development page)
+- … and 69 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in

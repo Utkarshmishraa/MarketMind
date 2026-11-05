@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 05 Nov 2026 10:53 IST (after `c5ab30467`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 05 Nov 2026 10:53 IST (after `1b4f3faf9`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 2 | 179 | 17 | 153 | 1387 |
+| Claude | 2 | 179 | 17 | 152 | 1388 |
 | Codex |  | 32 |  | 1 | 362 |
 | User |  |  |  |  | 10 |
-| **All (2153)** | **2** | **211** | **17** | **154** | **1759** |
+| **All (2153)** | **2** | **211** | **17** | **153** | **1760** |
 
 **In Progress:** T-2439 (Claude), T-2307 (Claude)
 
@@ -1391,7 +1391,7 @@ history. MIA's **Development** page reads this file.
 | T-2784 | P2 · Retire the waiting-entry link flow left without a start (monitor.create_link_on_approval, I took this / Skip, equity_handoffs, approval_decision on cards) | Claude | TODO | From the 5 Nov Desk simplification: approve is gone, so this flow can no longer start. Test: `routes/tests removed`. |
 | T-2785 | P2 · Vitest on develop: tuning-progress.js writes 'Rs' and tomorrow-watchlist.js trips a guard - fix with the shared helpers | Claude | TODO | Reported by the Desk simplification agent 5 Nov. Test: `whole Vitest`. |
 | T-2786 | P2 · GIFT NIFTY hours: confirm from NSE IX (nseix.com) and show 'GIFT closed until 06:30' in the strip between its close and the next open (owner: closes ~01:30, opens 06:30; brokers list 06:30-15:40 and 16:35-02:45 IST) | Claude | TODO | Owner 5 Nov 01:40. Secondary sources (Fyers, Rupeezy) say session 1 06:30-15:40, session 2 16:35-02:45 IST; conflicting others; not confirmed from the exchange (D-004). Put the confirmed session times in gift_nifty.yaml with the nseix.com URL + retrieved date; between sessions the strip says 'GIFT closed · last 02:45 (or 01:30)' instead of LIVE; the approximate basis note should say which GIFT close Kite's previous close is. Test: `strip shows GIFT closed outside its sessions; times from the cited config`. |
-| T-2787 | P1 · Market data: NIFTY last session stuck on 3 Nov after the 4 Nov close (empty day candle held for good); GIFT gap estimate said NO_BASIS | Claude | TODO | Live 5 Nov 01:37. Root cause: Kite answered the 4 Nov day-candle read with no candle after midnight; history_days stored the empty piece as final and chain._load_last_sessions accepted a last session older than shared.session.previous_session. Fix 5970abaf9: owed day re-asked every 300 s; shorter answer is a failure with reason. Watch: Muhurat Sun 8 Nov as Monday's previous session. Test: `pytest market_data/tests/test_last_session_owed_day_candle.py`. |
+| T-2787 | P1 · Market data: NIFTY last session stuck on 3 Nov after the 4 Nov close (empty day candle held for good); GIFT gap estimate said NO_BASIS | Claude | DONE; live 5 Nov 01:53 IST (34acf8182 market-data): /api/market-data/market/indices NIFTY last_session date 2026-11-04 close 23960.6 (KITE_DAILY_CANDLES); GIFT estimate OK from it | Live 5 Nov 01:37. Root cause: Kite answered the 4 Nov day-candle read with no candle after midnight; history_days stored the empty piece as final and chain._load_last_sessions accepted a last session older than shared.session.previous_session. Fix 5970abaf9: owed day re-asked every 300 s; shorter answer is a failure with reason. Watch: Muhurat Sun 8 Nov as Monday's previous session. Test: `pytest market_data/tests/test_last_session_owed_day_candle.py`. |
 | T-2788 | P3 · One IV solver and one bs_price: market-data options.implied_volatility and ideas/options.py bs_price duplicate shared.contracts.option_facts; dead keyCards entry/stop/target cards for open legs | Claude | TODO | Follow-ups named by the 5 Nov at-open agent (merge after c81046075). Test: `targeted market_data + ideas options tests`. |
 | T-2789 | P2 · market-data history cache: a day-piece's fetch time moves forward on every tail fetch, so bars fetched right after close are never re-read after the 300 s settle (late-correction re-read never runs) | Claude | IN REVIEW; merged 3921275b4: settled/fetched_at follow the oldest unsettled bar; one re-read after 300 s inside the tail call | Found 5 Nov by the T-2600 agent; not changed. Test: `pytest market_data/tests -k late_correction`. |
 | T-2790 | P2 · [perf] ideas monitor steps: annotate.row.backtest (mean 0.61 s, max 6.7 s) and build.finish.alert_stats (mean 0.42 s) | Claude | IN REVIEW; merged 69d32f7c5: fingerprint once per pass, backtest lookups in one worker step (2.0-2.5 s -> 13-15 ms busy replay), alert stats read from today's floor (550-580 -> 330-365 ms busy); live check: steps_ms annotate.backtest + build.finish.alert_stats next session | Named by the 5 Nov ideas-perf agent from the 4 Nov steps_ms snapshot. Test: `targeted ideas tests`. |
@@ -3679,7 +3679,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-2784 | 2026-11-05 |  |  |  |
 | T-2785 | 2026-11-05 |  |  |  |
 | T-2786 | 2026-11-05 |  |  |  |
-| T-2787 | 2026-11-05 |  |  |  |
+| T-2787 | 2026-11-05 |  |  | 2026-11-05 |
 | T-2788 | 2026-11-05 |  |  |  |
 | T-2789 | 2026-11-05 |  | 2026-11-05 |  |
 | T-2790 | 2026-11-05 |  | 2026-11-05 |  |
