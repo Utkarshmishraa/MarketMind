@@ -49,6 +49,7 @@
   --chip-data-w: 22ch;
   --chip-ready-w: 7ch;
   --chip-risk-w: 22ch;
+  --kpi-h: 60px;
   --gap: clamp(6px, calc(6px + 2 * (100vw - 384px) / 982), 8px);
   --pad: clamp(6px, calc(6px + 2 * (100vw - 384px) / 982), 8px);
   --radius: 8px;
