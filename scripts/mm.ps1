@@ -288,6 +288,13 @@ function ModelStatus {
         $ps = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/ps' -TimeoutSec 5
         $names = @($ps.models | ForEach-Object { $_.name })
         if ($names) { Say "  model loaded: $($names -join ', ')" } else { Say '  model unloaded (normal outside AI use; mm ai on loads it)' }
+        # T-2668 (owner 6 Nov: Ollama only on GPU): size_vram of size per model, the same words as aiad gpu_placement
+        foreach ($m in @($ps.models)) {
+            if (-not $m.size -or $m.size -le 0 -or $null -eq $m.size_vram) { continue }
+            $pct = [math]::Floor([double]$m.size_vram * 100 / [double]$m.size)
+            if ($m.size_vram -ge $m.size) { Say "  $($m.name): 100% GPU" }
+            else { Say "  WARNING $($m.name): Local AI partly on main memory ($pct% GPU): answers are slower and it uses host RAM" }
+        }
     } catch { Say '  model: Ollama not answering on 127.0.0.1:11434' }
 }
 function AiStatus {
