@@ -78,9 +78,13 @@ def test_reader_reads_market_data_once_per_minute():
     def handler(request):
         calls.append(request.url.path)
         return httpx.Response(200, json=EST)
-    clock = iter([0.0, 30.0, 61.0, 61.0])
-    reader = at_open.EstimateReader("http://market-data:8004", httpx.MockTransport(handler), clock=lambda: next(clock))
-    assert reader.get()["status"] == "OK" and reader.get()["status"] == "OK" and calls == ["/api/market/gift-nifty"]
+    clock = [0.0]
+    reader = at_open.EstimateReader("http://market-data:8004", httpx.MockTransport(handler), clock=lambda: clock[0],
+                                    spawn=lambda fn: fn())
+    assert reader.get()["status"] == "OK"
+    clock[0] = 30.0
+    assert reader.get()["status"] == "OK" and calls == ["/api/market/gift-nifty"]
+    clock[0] = 61.0
     reader.get()
     assert len(calls) == 2
     down = at_open.EstimateReader("http://market-data:8004",
@@ -165,9 +169,10 @@ def test_no_spot_keeps_the_reason_from_market_data():
 
 def test_spot_reader_reads_index_closes_and_stock_prices_from_market_data_once_a_minute():
     transport, calls = market_data(nifty_rows(), {"NSE:M&M": {"last_price": 3050.0}})
-    clock = iter([0.0, 30.0])
-    reader = at_open.SpotReader("http://market-data:8004", transport, clock=lambda: next(clock))
+    clock = [0.0]
+    reader = at_open.SpotReader("http://market-data:8004", transport, clock=lambda: clock[0])
     got = reader.get({"NIFTY", "BANKNIFTY", "M&M"})
+    clock[0] = 30.0
     assert got["NIFTY"]["price"] == 23700.0 and "2026-11-04" in got["NIFTY"]["source"]
     assert got["BANKNIFTY"]["price"] == 55500.0 and got["M&M"]["price"] == 3050.0
     assert sorted(path for path, _ in calls) == [at_open.INDICES_PATH, at_open.QUOTES_PATH]
@@ -195,8 +200,8 @@ def nifty_rows():
 
 def test_spot_reader_does_not_keep_a_quote_market_data_is_still_fetching():
     transport, calls = market_data([], {}, pending=["NSE:M&M"])
-    clock = iter([0.0, 1.0])
-    reader = at_open.SpotReader("http://market-data:8004", transport, clock=lambda: next(clock))
+    clock = [0.0]
+    reader = at_open.SpotReader("http://market-data:8004", transport, clock=lambda: clock[0])
     assert "still fetching" in reader.get({"M&M"})["M&M"]["reason"]
     reader.get({"M&M"})
     assert len(calls) == 2
@@ -228,3 +233,44 @@ def test_entry_charges_are_estimated_when_fills_were_never_stored():
                                    "tradingsymbol": "NIFTY26NOV23450CE", "current_stop": 594.3, "avg_entry": 519.6,
                                    "open_quantity": 65, "entry_charges": paid["entry"]}, costs)
     assert at["pnl_at_stop"] is not None and at["reason"] is None
+
+
+# ── T-2774 (live 5 Nov: positions read p95 301-379 ms against 300 ms, p50 ~30 ms) ──────────────────────────────────────
+def test_t2774_an_expired_estimate_is_served_at_once_while_one_background_read_replaces_it():
+    """Old: the read after CACHE_SECONDS called market-data while the positions build waited (once a minute)."""
+    calls, started = [], []
+
+    def handler(request):
+        calls.append(request.url.path)
+        return httpx.Response(200, json={**EST, "implied_gap_pct": 1.0 + len(calls)})
+    clock = [0.0]
+    reader = at_open.EstimateReader("http://market-data:8004", httpx.MockTransport(handler), clock=lambda: clock[0],
+                                    spawn=started.append)
+    first = reader.get()
+    assert len(calls) == 1 and first["read_at"]
+    clock[0] = 61.0
+    assert reader.get() is first and reader.get() is first   # no wait on market-data: the kept answer, labelled
+    assert len(calls) == 1 and len(started) == 1             # ONE background read, not one per reader
+    started[0]()
+    assert len(calls) == 2 and reader.get()["implied_gap_pct"] == 3.0
+    block = at_open.attach([], reader.get(), NOW)
+    assert block["read_at"] == reader.get()["read_at"]
+
+
+def test_t2774_held_spots_are_served_at_once_and_only_a_new_name_waits():
+    transport, calls = market_data(nifty_rows(), {"NSE:M&M": {"last_price": 3050.0}})
+    started, clock = [], [0.0]
+    reader = at_open.SpotReader("http://market-data:8004", transport, clock=lambda: clock[0], spawn=started.append)
+    reader.get({"NIFTY"})
+    assert len(calls) == 1
+    clock[0] = 90.0
+    got = reader.get({"NIFTY", "M&M"})
+    assert got["NIFTY"]["price"] == 23700.0 and got["M&M"]["price"] == 3050.0
+    assert [path for path, _ in calls] == [at_open.INDICES_PATH, at_open.QUOTES_PATH]   # only M&M was read now
+    assert len(started) == 1
+    reader.get({"NIFTY"})
+    assert len(started) == 1                                 # the refresh already running is not started twice
+    started[0]()
+    assert [path for path, _ in calls][-1] == at_open.INDICES_PATH
+    reader.get({"NIFTY"})
+    assert len(started) == 1                                 # fresh again: nothing to refresh

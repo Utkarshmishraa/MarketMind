@@ -22,7 +22,7 @@ import json
 import os
 import threading
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import httpx
@@ -55,27 +55,62 @@ def _base() -> str:
     return os.getenv("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004").strip().rstrip("/")
 
 
-class EstimateReader:
-    """market-data's estimate, at most one read per CACHE_SECONDS (a failed read is its reason, kept as long)."""
+def _start_thread(fn) -> None:
+    threading.Thread(target=fn, name="at-open-refresh", daemon=True).start()
 
-    def __init__(self, base: str | None = None, transport: httpx.BaseTransport | None = None, clock=time.monotonic):
+
+class EstimateReader:
+    """market-data's estimate, at most one read per CACHE_SECONDS (a failed read is its reason, kept as long).
+    T-2774 (live 5 Nov: the positions read 301-379 ms p95 against 300 ms, p50 ~30 ms): an expired estimate made the
+    positions build wait for market-data's answer once a minute. Now only the first read waits; afterwards the kept
+    answer is served at once (its ``read_at`` says when it was read) while ONE background read replaces it."""
+
+    def __init__(self, base: str | None = None, transport: httpx.BaseTransport | None = None, clock=time.monotonic,
+                 spawn=_start_thread):
         self.base = (base or _base()).strip().rstrip("/")
-        self.transport, self.clock = transport, clock
+        self.transport, self.clock, self.spawn = transport, clock, spawn
         self._kept: tuple[float, dict] | None = None
         self._lock = threading.Lock()
+        self._refreshing = False
+
+    def _read(self) -> dict:
+        try:
+            with httpx.Client(transport=self.transport, timeout=httpx.Timeout(3.0, connect=1.0)) as client:
+                response = client.get(f"{self.base}{PATH}", headers={"X-MarketMind-Caller": "trades-at-open"})
+            body = response.json() if response.status_code == 200 else {
+                "status": "UNAVAILABLE", "reason": f"market-data answered HTTP {response.status_code}"}
+        except (httpx.HTTPError, ValueError, json.JSONDecodeError) as exc:
+            body = {"status": "UNAVAILABLE", "reason": f"GIFT NIFTY estimate not readable ({type(exc).__name__})"}
+        body = body if isinstance(body, dict) else {"status": "UNAVAILABLE"}
+        return {**body, "read_at": datetime.now(timezone.utc).isoformat()}
+
+    def _refresh(self) -> None:
+        try:
+            body = self._read()
+            with self._lock:
+                self._kept = (self.clock(), body)
+        finally:
+            with self._lock:
+                self._refreshing = False
 
     def get(self) -> dict:
         with self._lock:
-            if self._kept and self.clock() - self._kept[0] < CACHE_SECONDS:
-                return self._kept[1]
-            try:
-                with httpx.Client(transport=self.transport, timeout=httpx.Timeout(3.0, connect=1.0)) as client:
-                    response = client.get(f"{self.base}{PATH}", headers={"X-MarketMind-Caller": "trades-at-open"})
-                body = response.json() if response.status_code == 200 else {
-                    "status": "UNAVAILABLE", "reason": f"market-data answered HTTP {response.status_code}"}
-            except (httpx.HTTPError, ValueError, json.JSONDecodeError) as exc:
-                body = {"status": "UNAVAILABLE", "reason": f"GIFT NIFTY estimate not readable ({type(exc).__name__})"}
-            self._kept = (self.clock(), body if isinstance(body, dict) else {"status": "UNAVAILABLE"})
+            kept = self._kept
+            if kept is not None:
+                if self.clock() - kept[0] >= CACHE_SECONDS and not self._refreshing:
+                    self._refreshing = True
+                    start = True
+                else:
+                    start = False
+            else:
+                start = False
+        if kept is not None:
+            if start:
+                self.spawn(self._refresh)
+            return kept[1]
+        with self._lock:   # nothing held yet: this read waits for the first answer (one at a time)
+            if self._kept is None:
+                self._kept = (self.clock(), self._read())
             return self._kept[1]
 
 
@@ -84,11 +119,13 @@ class SpotReader:
     list, a stock's last traded price from the quote batch. Each answer {price, source} or {reason} is kept
     CACHE_SECONDS; a quote still being fetched by market-data is not kept (asked again on the next read)."""
 
-    def __init__(self, base: str | None = None, transport: httpx.BaseTransport | None = None, clock=time.monotonic):
+    def __init__(self, base: str | None = None, transport: httpx.BaseTransport | None = None, clock=time.monotonic,
+                 spawn=_start_thread):
         self.base = (base or _base()).strip().rstrip("/")
-        self.transport, self.clock = transport, clock
+        self.transport, self.clock, self.spawn = transport, clock, spawn
         self._kept: dict[str, tuple[float, dict]] = {}
         self._lock = threading.Lock()
+        self._refreshing: set[str] = set()
 
     def _client(self) -> httpx.Client:
         return httpx.Client(transport=self.transport, timeout=httpx.Timeout(3.0, connect=1.0),
@@ -138,27 +175,55 @@ class SpotReader:
                 out[name] = {"reason": f"market-data has no last price for {name}"}
         return out, waiting
 
+    def _fetch(self, names: set[str]) -> tuple[dict[str, dict], set[str]]:
+        """market-data's answers for these names and the names it is still fetching (never kept)."""
+        roots = {n: index_root(n) for n in names}
+        got: dict[str, dict] = {}
+        waiting: set[str] = set()
+        if any(roots.values()):
+            by_root = self._indices({r for r in roots.values() if r})
+            got.update({n: by_root[r] for n, r in roots.items() if r})
+        stocks = {n for n, r in roots.items() if not r}
+        if stocks:
+            answered, waiting = self._stocks(stocks)
+            got.update(answered)
+        return got, waiting
+
+    def _keep(self, got: dict[str, dict], waiting: set[str], at: float) -> None:
+        for name, answer in got.items():
+            if name not in waiting:
+                self._kept[name] = (at, answer)
+
+    def _refresh(self, names: set[str]) -> None:
+        try:
+            got, waiting = self._fetch(names)
+            with self._lock:
+                self._keep(got, waiting, self.clock())
+        finally:
+            with self._lock:
+                self._refreshing -= names
+
     def get(self, underlyings) -> dict[str, dict]:
-        """{underlying: {price, source} | {reason}} for the names given (index aliases or NSE stock symbols)."""
+        """{underlying: {price, source} | {reason}} for the names given (index aliases or NSE stock symbols).
+        T-2774: a name held from an earlier read is served at once; when it is older than CACHE_SECONDS ONE background
+        read replaces it. Only a name never answered yet (or still being fetched by market-data) is read while the
+        caller waits."""
         names = {str(u).strip().upper() for u in underlyings if u}
         with self._lock:
             now = self.clock()
-            fresh = {n: kept[1] for n in names if (kept := self._kept.get(n)) and now - kept[0] < CACHE_SECONDS}
-            todo = names - set(fresh)
-            roots = {n: index_root(n) for n in todo}
-            got: dict[str, dict] = {}
-            waiting: set[str] = set()
-            if any(roots.values()):
-                by_root = self._indices({r for r in roots.values() if r})
-                got.update({n: by_root[r] for n, r in roots.items() if r})
-            stocks = {n for n, r in roots.items() if not r}
-            if stocks:
-                answered, waiting = self._stocks(stocks)
-                got.update(answered)
-            for name, answer in got.items():
-                if name not in waiting:
-                    self._kept[name] = (now, answer)
-            return {**fresh, **got}
+            held = {n: kept for n in names if (kept := self._kept.get(n))}
+            expired = {n for n, kept in held.items() if now - kept[0] >= CACHE_SECONDS} - self._refreshing
+            self._refreshing |= expired
+            todo = names - set(held)
+        if expired:
+            self.spawn(lambda: self._refresh(expired))
+        out = {n: kept[1] for n, kept in held.items()}
+        if todo:
+            with self._lock:
+                got, waiting = self._fetch(todo)
+                self._keep(got, waiting, self.clock())
+            out.update(got)
+        return out
 
 
 def _direction(view: dict) -> tuple[float, float] | None:
@@ -347,6 +412,7 @@ def attach(items: list[dict], estimate: dict, now: datetime, vols: dict | None =
     block = {"status": estimate.get("status") or "UNAVAILABLE", "label": label, "line": estimate.get("line"),
              "reason": estimate.get("reason"), "target_session": estimate.get("target_session"),
              "basis_source": estimate.get("basis_source"),
+             "read_at": estimate.get("read_at"),   # T-2774: when this service read the estimate (served while refreshed)
              "implied_gap_pct": estimate.get("implied_gap_pct"), "range_pct": estimate.get("range_pct"),
              "summary": estimate.get("summary"), "advisory": "advisory only, never an order",
              "rupees": None, "range_rupees": None, "legs_valued": 0, "legs_not_valued": 0, "legs_assumed_beta": 0}
