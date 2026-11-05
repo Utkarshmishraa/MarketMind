@@ -2,7 +2,7 @@
 
 Live Sat 24 Oct (perf probe, every 30 min): GET /api/oi/analytics/NIFTY 2.6 s and the index list ~1 s on every open.
 Root cause: the served chain / index list was answered from the cache only while younger than 30 s (CHAIN_SERVE_STALE /
-INDICES_SERVE_STALE); in session the minute recorder keeps it that young, off-market nothing does, so every read waited
+INDICES_SERVE_STALE, retired by T-2752); in session the minute recorder keeps it that young, off-market nothing does, so every read waited
 for a full Kite rebuild (index quote + ~80 option quotes behind the shared quote budget). Now a build made after the
 close that began the current quiet spell is served at once whatever its age (one background rebuild, as before);
 in session, pre-open and on a build from before the close the 30 s window stands. SIMULATED Kite, fixed clock, no
