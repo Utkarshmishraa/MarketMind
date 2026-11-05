@@ -682,7 +682,7 @@ _WARM_LOOP: dict = {"task": None}
 
 
 def _start_warm_loop(client_factory=None) -> None:
-    """The one keep-warm loop of this event loop: a warm_tick every WARM_TICK_S (wall time) while any probed contract
+    """The one keep-warm loop of this event loop: a warm_tick every WARM_TICK_S (engine clock) while any probed contract
     is within its hold; it ends by itself when none is, or when the market goes quiet (nothing can move: G6 #8)."""
     task = _WARM_LOOP.get("task")
     loop = asyncio.get_running_loop()
@@ -691,9 +691,8 @@ def _start_warm_loop(client_factory=None) -> None:
 
     async def run() -> None:
         while _PROBED:
-            # a wall-time cadence on purpose: a simulated clock's sleep only yields, which would spin this loop; what is
-            # due is still decided on the engine clock (warm_tick), and a sandbox run never gets here (quotes port)
-            await asyncio.sleep(WARM_TICK_S)
+            # the engine clock's sleep (a sandbox run never gets here: it answers from its quotes port first)
+            await clk.sleep(WARM_TICK_S)
             if quiet_since(clk.now()) is not None:
                 _PROBED.clear()
                 break
