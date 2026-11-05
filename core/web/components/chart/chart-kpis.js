@@ -20,6 +20,10 @@ const AGE_STATE = {LIVE: 'ok', DELAYED: 'act', STALE: 'act', FROZEN: 'act', CLOS
 export const CHANGE_BASIS = 'from the open';
 /** T-2620: what the Price now tile says for an index (T-2507: an index's price and change are shown once, in the header). */
 export const INDEX_PRICE_REASON = 'an index’s price is in the market strip at the top';
+/** T-2907 (live 5 Nov 12:03: a live NIFTY chart's Price now, To your stop and To target tiles read a bare "Not
+ *  available"): a tile with no figure by design says why on its face in a few plain words (the full reason stays its
+ *  tooltip and drawer), so "Not available" is left for a figure that should be there and is not. */
+export const FACE_WORDS = Object.freeze({index: 'Top strip', noTrade: 'No trade', closedTrade: 'Trade shut', noVolume: 'None'});
 export const CHANGE_BASIS_HELP = "from the shown session's first candle open to the price now (not the previous close the market strip uses).";
 
 /** T-2571: each Charts KPI tile's (?) text, the one place: what the number is and where it comes from, then what to do
@@ -63,10 +67,11 @@ export function chartKpis({d, view, staleSeconds, loading = false}) {
   const t1 = finite(Array.isArray(t?.levels?.targets) ? t.levels.targets[0] : null);
   const open = t && t.status === 'OPEN';
   const noTrade = !t ? 'no trade of yours on this symbol today' : !open ? 'your trade on this symbol is closed' : null;
+  const noTradeFace = noTrade ? {value: t ? FACE_WORDS.closedTrade : FACE_WORDS.noTrade, state: 'info'} : {};
   const fromOpen = s && s.open ? ((last ?? s.close) - s.open) / s.open * 100 : null;
   return [
     // T-2620: an index keeps the tile (no gap, no shift when the subject is decided); its price lives once, in the header
-    index ? {id: 'price', label: 'Price now', value: null, reason: INDEX_PRICE_REASON, help: CHART_KPI_HELP.price, source: 'header market strip'}
+    index ? {id: 'price', label: 'Price now', value: FACE_WORDS.index, state: 'info', reason: INDEX_PRICE_REASON, help: CHART_KPI_HELP.price, source: 'header market strip'}
       : {id: 'price', label: 'Price now', value: last === null ? null : fixed(last), reason: last === null ? 'no candle yet' : undefined,
       // T-1478: the change names its basis. The chart has no previous close (the market strip's % is vs the previous
       // close, from the quote), so this one is from the session open and says so; never two unlabelled answers.
@@ -74,19 +79,19 @@ export function chartKpis({d, view, staleSeconds, loading = false}) {
       state: AGE_STATE[age.tone] || 'info', help: CHART_KPI_HELP.price, detail: `${age.text || ''} Change: ${CHANGE_BASIS_HELP}`.replace(/\s+/g, ' ').trim(),
       unit: option ? 'premium' : undefined, source: 'candles last · price stream · change from the session open', ...base},
     noTrade || stop === null || last === null
-      ? {id: 'stop', label: 'To your stop', value: null, reason: noTrade || (stop === null ? 'your trade has no stop recorded' : 'no price yet'), help: CHART_KPI_HELP.stop, source: STOP_SOURCE}
+      ? {id: 'stop', label: 'To your stop', value: null, ...noTradeFace, reason: noTrade || (stop === null ? 'your trade has no stop recorded' : 'no price yet'), help: CHART_KPI_HELP.stop, source: STOP_SOURCE}
       : {id: 'stop', label: 'To your stop', value: fixed(Math.abs(last - stop)), unit: (last - stop) * sign >= 0 ? 'away' : 'past',
         change: moneyMove(-(last - stop) * sign * qty), changeValue: -1, changeKind: 'money', state: closed ? 'info' : (last - stop) * sign <= 0 ? 'crit' : 'info',
         help: CHART_KPI_HELP.stop, detail: `${stopWhat}; rupees for ${fmtQty(qty)} at the stop`, source: STOP_SOURCE, ...base},
     noTrade || t1 === null || last === null
-      ? {id: 't1', label: 'To Target 1', value: null, reason: noTrade || (t1 === null ? 'your trade has no Target 1 recorded' : 'no price yet'), help: CHART_KPI_HELP.t1, source: 'Your recorded target × quantity'}
+      ? {id: 't1', label: 'To Target 1', value: null, ...noTradeFace, reason: noTrade || (t1 === null ? 'your trade has no Target 1 recorded' : 'no price yet'), help: CHART_KPI_HELP.t1, source: 'Your recorded target × quantity'}
       : {id: 't1', label: 'To Target 1', value: fixed(Math.abs(t1 - last)), unit: (t1 - last) * sign > 0 ? 'to go' : 'reached',
         change: moneyMove((t1 - last) * sign * qty), changeValue: 1, changeKind: 'money', state: (t1 - last) * sign <= 0 ? 'ok' : 'info',
         help: CHART_KPI_HELP.t1, detail: `Target 1 ${fixed(t1)}; rupees for ${fmtQty(qty)} there`, source: 'Your recorded target × quantity', ...base},
     s ? {id: 'range', label: 'Chart high-low', value: fixed(s.high - s.low), change: `${fixed(s.low)} – ${fixed(s.high)}`.length <= 12 ? `${fixed(s.low)} – ${fixed(s.high)}` : 'high − low',
       state: 'info', help: CHART_KPI_HELP.range, detail: `Low ${fixed(s.low)} · high ${fixed(s.high)} of the shown session, closed candles`, source: 'candles high / low', ...base}
       : {id: 'range', label: 'Chart high-low', value: null, reason: 'no closed candle yet', help: CHART_KPI_HELP.range, source: 'candles high / low'},
-    d?.indexSeries ? {id: 'volume', label: 'Volume today', value: null, reason: 'indices have no traded volume', help: CHART_KPI_HELP.volume, source: 'candles volume'}
+    d?.indexSeries ? {id: 'volume', label: 'Volume today', value: FACE_WORDS.noVolume, state: 'info', reason: 'indices have no traded volume', help: CHART_KPI_HELP.volume, source: 'candles volume'}
       : s ? {id: 'volume', label: 'Volume today', value: kpiQty(s.volume), unit: option ? 'contracts' : 'shares', state: 'info', help: CHART_KPI_HELP.volume, detail: `Traded volume of the shown session: ${fmtQty(s.volume)}`, source: 'candles volume', ...base}
         : {id: 'volume', label: 'Volume today', value: null, reason: 'no closed candle yet', help: CHART_KPI_HELP.volume, source: 'candles volume'},
   ];

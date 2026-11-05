@@ -135,7 +135,11 @@ describe('Charts', () => {
   });
   it('no trade: the levels say so; an index shows no price (the header has it) and no volume; a stop already passed is red', () => {
     const v = byId(chartKpis({d: {closed, lastPrice: 103, age: {}, indexSeries: true}, view: {option: false, trade: null}}));
-    expect(v.price).toMatchObject({label: 'Price now', value: null, reason: INDEX_PRICE_REASON});   // T-2620: the tile stays
+    // T-2907: the tile says why on its face (old: value null, drawn as a bare "Not available"); the reason stays its tooltip
+    expect(v.price).toMatchObject({label: 'Price now', value: 'Top strip', reason: INDEX_PRICE_REASON});   // T-2620: the tile stays
+    expect([v.stop.value, v.t1.value, v.volume.value]).toEqual(['No trade', 'No trade', 'None']);
+    expect(byId(chartKpis({d: {closed, lastPrice: 103, age: {}}, view: {option: true, trade: {...trade, status: 'CLOSED'}}})).stop)
+      .toMatchObject({value: 'Trade shut', reason: 'your trade on this symbol is closed'});
     expect(byId(chartKpis({d: {closed, lastPrice: 103, age: {}}, view: {option: false, trade: null}})).price.label).toBe('Price now');
     expect(v.stop.reason).toBe('no trade of yours on this symbol today');
     expect(v.volume.reason).toBe('indices have no traded volume');

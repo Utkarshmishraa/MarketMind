@@ -7,7 +7,7 @@ import {environmentManager, QueryClient, QueryObserver} from '@tanstack/react-qu
 import {chartHref, findIdea, findMonitor, findPosition, ltpFreshness, quickFacts, quickLevels, quickLtp, quickViewModel} from '../components/chart/quick-view-model';
 import {quickContract} from '../components/chart/quick-contract';
 import {QUICK_VIEW_TIMEFRAME, quickViewHistoryQuery, quickViewIdeasQuery} from '../hooks/useContractQuickView';
-import {parseChartLink} from '../components/chart/display';
+import {chartLinkTimeframe, parseChartLink} from '../components/chart/display';
 import {resolveView} from '../components/chart/model';
 import {chainLegContract} from '../components/market-insight/OptionChainTab';
 import {alertBox} from '../components/alerts-global/alert-box';
@@ -43,6 +43,13 @@ describe('quickContract: one clean contract shape from every opener', () => {
     expect(parseChartLink('?symbol=NIFTY')).toEqual({kind: 'index', symbol: 'NIFTY'});
     expect(parseChartLink('?symbol=RELIANCE&at=2026-10-23T10:00:00Z')).toBeNull();   // a replay link (the alert link's, lib/alert-chart-link.js)
     expect(parseChartLink('')).toBeNull();
+    // T-2907 (live 5 Nov: /chart?symbol=NIFTY&tf=5minute opened on 15 minutes): a plain link's ?tf= is read, in the one
+    // link reader's words; a timeframe the chart does not draw, none, or an alert link (its own tf) opens as before
+    expect(chartLinkTimeframe('?symbol=NIFTY&tf=5minute')).toBe('5minute');
+    expect(chartLinkTimeframe('?symbol=NIFTY&tf=1h')).toBe('60minute');
+    expect(chartLinkTimeframe('?symbol=NIFTY&tf=3minute')).toBeNull();
+    expect(chartLinkTimeframe('?symbol=NIFTY')).toBeNull();
+    expect(chartLinkTimeframe('?symbol=NIFTY&tf=day&at=2026-10-23T10:00:00Z')).toBeNull();
     // the option keeps its exchange on the Charts page, so its candles resolve (no CAS freeze on a premium)
     expect(resolveView({kind: 'stock', symbol: 'NIFTY26O2025000CE', exchange: 'NFO'}, [])).toMatchObject({chartSymbol: 'NIFTY26O2025000CE', exchange: 'NFO', freezeKind: null});
     expect(resolveView({kind: 'stock', symbol: 'RELIANCE'}, [])).toMatchObject({chartSymbol: 'RELIANCE', freezeKind: 'cas'});
