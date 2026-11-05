@@ -21,6 +21,7 @@ import math
 from collections import defaultdict
 from datetime import date, timedelta
 from pathlib import Path
+from statistics import median
 
 from backtest.tools import owner_pattern_study as op
 from backtest.tools import strategy_matrix_study as sm
@@ -144,12 +145,8 @@ def vol_keep(decisions: list[str], var_of) -> set[str]:
         v = var_of(s)
         if v is None:
             continue
-        if len(hist) >= VAR_MIN_HISTORY:
-            h = sorted(hist)
-            m = len(h) // 2
-            med = h[m] if len(h) % 2 else (h[m - 1] + h[m]) / 2
-            if v <= med:
-                keep.add(s)
+        if len(hist) >= VAR_MIN_HISTORY and v <= median(hist):
+            keep.add(s)
         hist.append(v)
     return keep
 
@@ -171,8 +168,9 @@ def index_sides(cand: str, daily: Daily, sessions: list[str], keep_vol: set[str]
 def ranked_picks(scores: dict[str, float], share: float, reverse: bool = False) -> dict[str, int]:
     """Top ``share`` (ceil) -> +1 (CE), bottom ``share`` -> -1 (PE); ``reverse`` flips them (reversal: losers CE).
     Ties are broken by symbol so a run is reproducible; fewer than 2 names -> none."""
+    from shared.observability.percentile import nearest_rank
     names = sorted(scores, key=lambda k: (scores[k], k))
-    n = math.ceil(len(names) * share)
+    n = int(nearest_rank(range(1, len(names) + 1), share) or 0)      # ceil(len * share), the one nearest rank
     if len(names) < 2 or n * 2 > len(names):
         return {}
     hi, lo = (1, -1) if not reverse else (-1, 1)
