@@ -437,6 +437,8 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
   `python -m backtest.tools.iv_benchmark --trades <trades.jsonl> --root <data root> --out <file.json> [--text <file.txt> --header <method.txt>]`.
   T-2998 premium model study (skew / days-to-expiry IV candidates fitted on sessions up to a fixed date, scored on the
   later ones; same tool, adds `--study-fit-end YYYY-MM-DD`). Tests: `backtest/tests/test_t2998_premium_model_study.py`.
+  Premium PATH candidates (sticky strike / moneyness, spot beta, intraday IV drift, previous session's ATM IV): add
+  `--study-set path`. Tests: `backtest/tests/test_t2998_premium_path_study.py`.
   T-2736 pre-registered study (development folds; `--holdout` scores the holdout ONCE per pre-registration):
   `python -m backtest.tools.preregistered_study --prereg backtest/studies/t2736_preregistration.json --trades NAME=FILE ... --out <dir>`.
   Off-market only; for a run against the live cache use a throwaway container with the replay-data volume mounted `:ro`.
