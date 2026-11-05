@@ -42,7 +42,7 @@ describe('T-2431 why nothing is Ready to take, one plain line', () => {
   });
   it('an older server without why_none keeps the fixed line; TEST mode never shows the live count', () => {
     expect(build([WATCH], null).lanes.find(l => l.id === 'decide').empty)
-      .toBe('Nothing verified now. An idea shows here only when its type is proven on paper and every live check passes.');
+      .toBe('Nothing verified now. An idea shows here only when its type is proven (paper record and backtest) and every live check passes.');
     const test = build([WATCH], {text: WHY}, {test: true});
     expect(test.lanes.find(l => l.id === 'decide').empty).not.toContain(WHY);
   });

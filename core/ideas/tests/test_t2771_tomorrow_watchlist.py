@@ -24,7 +24,7 @@ SESSION = date(2026, 11, 4)          # Wed: the close ranked
 TARGET = date(2026, 11, 5)           # Thu: the list's session
 CFG = tw.Settings(top_n=2)
 PARAMS = load_params()
-REAL_UNPROVEN = card_readiness.unproven   # read at import, before the conftest's autouse patch
+REAL_PROOF = card_readiness.type_proof   # read at import, before the conftest's autouse patch
 
 
 def _days(n: int, last: date = SESSION) -> list[date]:
@@ -93,7 +93,7 @@ def test_the_idea_type_and_level_follow_the_close_index_uses_the_staged_rule():
 
 
 def test_evidence_attaches_backtest_paper_and_the_one_lifecycle_stage(monkeypatch):
-    monkeypatch.setattr(card_readiness, "unproven", REAL_UNPROVEN)   # conftest reads every type as proven
+    monkeypatch.setattr(card_readiness, "type_proof", REAL_PROOF)   # conftest reads every type as proven
     picks = _rank()["picks"]
     families = [{"family": "INTRADAY_BREAKOUT", "side": "CE", "trades": 120, "expectancy_rs": 45.5,
                  "certification": "NOT_CERTIFIED"}]

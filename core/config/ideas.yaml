@@ -274,7 +274,9 @@ market_now:
 # (one value). UNCALIBRATED house values, no primary source.
 # T-2688 (owner decision 2 Nov 2026 night): an idea type (family + side + segment) is watch only, never "Ready to take",
 # until its paper record (the one paper ledger, LIVE priced ideas) has at least type_proof_min_ideas ideas whose mean net
-# per lot after costs is above type_proof_min_mean_net_rupees (0: positive). UNCALIBRATED owner values.
+# per lot after costs is above type_proof_min_mean_net_rupees (0: positive). T-2878 (owner 5 Nov 2026): AND their mean net R
+# after costs is positive AND the backtest of the type makes money after costs (card_readiness.type_proof, the one
+# verdict). UNCALIBRATED owner values.
 card_readiness:
   plan_exit_buffer_minutes: 30
   levels_max_age_minutes: 30

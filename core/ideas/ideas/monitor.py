@@ -1507,10 +1507,11 @@ def _book(store, today) -> dict | None:
 
 
 def _proven_types(store) -> dict:
-    """T-2688 (owner 2 Nov night: idea types are watch only until proven on paper): {proven, text} naming the idea
-    types whose paper record is proven (card_readiness.proven_types over the one paper ledger). Unreadable rules or
-    ledger: 'unknown', every card watch only (the card rule fails closed the same way)."""
-    from ideas.ideas import card_readiness
+    """T-2688 (owner 2 Nov night: idea types are watch only until proven): {proven, text} naming the idea types that
+    card_readiness.type_proof proves (T-2878: the same verdict as every card; the one paper ledger and the backtest rows
+    the page route kept). Unreadable rules or ledger: 'unknown', every card watch only (the card rule fails closed the
+    same way)."""
+    from ideas.ideas import card_readiness, type_lifecycle
     from ideas.ideas.params import load_params
     try:
         cfg = card_readiness.settings(load_params())
@@ -1518,10 +1519,9 @@ def _proven_types(store) -> dict:
         _log.warning("card_readiness_rules_unreadable", exc_info=True)
         cfg = None
     records = card_readiness.type_records(getattr(store, "database_path", None))
-    out = card_readiness.proven_types(records, cfg)
+    out = card_readiness.proven_types(records, type_lifecycle.kept_families(), cfg)
     # T-2642 Part 8: every idea type's lifecycle stage for the card's evidence ("Paper testing: 23 of 30 ideas, ...")
     try:
-        from ideas.ideas import type_lifecycle
         out["stages"] = type_lifecycle.desk_stages(records, cfg)
     except Exception:  # noqa: BLE001 - information only: no stage line, the proven line above is unchanged
         _log.warning("idea_type_stages_unreadable", exc_info=True)

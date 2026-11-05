@@ -408,10 +408,12 @@ def build(ctx: SimpleNamespace) -> None:
             ideas, cfg = {}, None
         now = now or monitor.clock()   # the read path's one clock (as monitor.held_window_passed)
         near = card_readiness.near_plan_exit(now, cfg) if cfg is not None else None   # one schedule read per call
+        from ideas.ideas.type_lifecycle import kept_families
         records = card_readiness.type_records(store.database_path)   # T-2688: one paper-record read per call
+        families = kept_families()   # T-2878: the backtest rows the proof rule reads (None: no type proven)
         for item in entries:
             fact = card_readiness.annotate(item, ideas.get((item.get("payload") or {}).get("idea_id")), now, cfg, near,
-                                           records)
+                                           records, families)
             if fact:
                 item[card_readiness.NOW_KEY] = fact
 

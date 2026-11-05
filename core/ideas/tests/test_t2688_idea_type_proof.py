@@ -22,7 +22,16 @@ from ideas.tests.test_t362_fail_closed import app, verify, seed  # noqa: F401
 
 NOW = datetime(2026, 11, 2, 11, 0, tzinfo=IST)
 STAGED = ("STAGED_BREAKOUT", "BUY", "OPTION")
-WHY_412 = "Type not proven yet: 412 paper ideas, -Rs 210 average after costs (needs a positive average)"
+WHY_412 = ("Type not proven yet: 412 paper ideas, -0.21 R, -Rs 210 avg, but the rupee average after costs is not "
+           "positive and the R average after costs is not positive")
+# T-2878: the backtest rows the proof rule reads (a CE row of the family that makes money after costs supports it)
+SUPPORTED = [{"family": "STAGED_BREAKOUT", "side": "CE", "trades": 1200, "expectancy_rs": 40.0,
+              "certification": "NOT_CERTIFIED"}]
+
+
+def rec(n: int, rupees: float, r: float | None = None) -> dict:
+    """A type record as paper_scores.type_records gives it (R mean defaults to the rows' net / 1000, as ``row``)."""
+    return {"n": n, "mean_net_rupees": rupees, "mean_net_r": round(rupees / 1000, 4) if r is None else r}
 
 
 def row(i: int, net: float, family="STAGED_BREAKOUT", side="BUY", kind="OPTION", provenance="LIVE",
@@ -41,10 +50,10 @@ def cfg() -> dict:
     return card_readiness.settings(load_params())
 
 
-def _verdict(records, cfg, idea=None, card=None):
+def _verdict(records, cfg, idea=None, card=None, families=SUPPORTED):
     card = card or take_card()
     fact = card_readiness.annotate(card, idea or {"family": "STAGED_BREAKOUT", "side": "BUY", "kind": "OPTION",
-                                                  "events": []}, NOW, cfg, None, records)
+                                                  "events": []}, NOW, cfg, None, records, families)
     return fact, desk_action.verdict({**card, card_readiness.NOW_KEY: fact}, "items", advisory=True)
 
 
@@ -55,24 +64,24 @@ def test_the_thresholds_are_named_settings(cfg):
 def test_the_record_reads_the_ledgers_own_net_after_costs():
     rows = [row(i, -210.0) for i in range(412)] + [row(0, 999.0, provenance="REPLAY"),
                                                    row(1, 0.0, status="OPEN")]
-    assert type_records(rows) == {STAGED: {"n": 412, "mean_net_rupees": -210.0}}
+    assert type_records(rows) == {STAGED: {"n": 412, "mean_net_rupees": -210.0, "mean_net_r": -0.21}}
 
 
 def test_an_unproven_type_is_watch_with_the_reason(cfg):
-    fact, out = _verdict({STAGED: {"n": 412, "mean_net_rupees": -210.0}}, cfg)
+    fact, out = _verdict({STAGED: rec(412, -210.0)}, cfg)
     assert fact["unproven"] == WHY_412
     assert out["desk_action"] == desk_action.WATCH and out["watch_reason"] == WHY_412
     assert out["not_actionable"] == "Watch only - type not proven"
 
 
 def test_a_proven_type_is_ready(cfg):
-    fact, out = _verdict({STAGED: {"n": 30, "mean_net_rupees": 45.5}}, cfg)
+    fact, out = _verdict({STAGED: rec(30, 45.5)}, cfg)
     assert "unproven" not in fact
     assert out["desk_action"] == desk_action.TAKE, out
 
 
 def test_fewer_than_30_ideas_is_too_few_to_judge(cfg):
-    fact, out = _verdict({STAGED: {"n": 29, "mean_net_rupees": 900.0}}, cfg)
+    fact, out = _verdict({STAGED: rec(29, 900.0)}, cfg)
     assert out["desk_action"] == desk_action.WATCH
     assert out["watch_reason"] == "Type not proven yet: 29 of 30 paper ideas"   # owner 5 Nov wording
     _, none = _verdict({}, cfg)
@@ -80,12 +89,12 @@ def test_fewer_than_30_ideas_is_too_few_to_judge(cfg):
 
 
 def test_a_break_even_record_is_not_positive(cfg):
-    _, out = _verdict({STAGED: {"n": 50, "mean_net_rupees": 0.0}}, cfg)
-    assert out["desk_action"] == desk_action.WATCH and "Rs 0 average after costs" in out["watch_reason"]
+    _, out = _verdict({STAGED: rec(50, 0.0)}, cfg)
+    assert out["desk_action"] == desk_action.WATCH and "Rs 0 avg, but the rupee average after costs is not positive" in out["watch_reason"]
 
 
 def test_the_type_is_family_side_and_segment(cfg):
-    records = {STAGED: {"n": 40, "mean_net_rupees": 100.0}}
+    records = {STAGED: rec(40, 100.0)}
     _, other_family = _verdict(records, cfg, {"family": "STAGED_BREAKDOWN", "side": "BUY", "kind": "OPTION"})
     _, other_segment = _verdict(records, cfg, {"family": "STAGED_BREAKOUT", "side": "BUY", "kind": "EQUITY"})
     assert other_family["desk_action"] == other_segment["desk_action"] == desk_action.WATCH
@@ -97,13 +106,12 @@ def test_an_unreadable_record_proves_nothing(cfg):
 
 
 def test_the_desk_line_names_the_proven_types(cfg):
-    records = {STAGED: {"n": 41, "mean_net_rupees": 120.0}, ("INTRADAY_BREAKDOWN", "BUY", "OPTION"):
-               {"n": 412, "mean_net_rupees": -210.0}}
-    out = card_readiness.proven_types(records, cfg)
-    assert out["text"] == "Proven idea types: Staged breakout (option buy) 41 ideas, Rs 120 avg"
+    records = {STAGED: rec(41, 120.0), ("INTRADAY_BREAKDOWN", "BUY", "OPTION"): rec(412, -210.0)}
+    out = card_readiness.proven_types(records, SUPPORTED, cfg)
+    assert out["text"] == "Proven idea types: Staged breakout (option buy) 41 ideas, +0.12 R, +Rs 120 avg"
     assert [p["label"] for p in out["proven"]] == ["Staged breakout (option buy)"]
-    assert card_readiness.proven_types({}, cfg)["text"].startswith("Proven idea types: none yet (each needs 30+")
-    assert card_readiness.proven_types(None, cfg)["text"].startswith("Proven idea types: unknown")
+    assert card_readiness.proven_types({}, SUPPORTED, cfg)["text"].startswith("Proven idea types: none yet (each needs 30+")
+    assert card_readiness.proven_types(None, SUPPORTED, cfg)["text"].startswith("Proven idea types: unknown")
 
 
 def _build_ledger(trading_db, rows: list[dict], built_at: str) -> None:
@@ -119,13 +127,16 @@ def test_the_ledger_read_follows_each_build(tmp_path):
     db = tmp_path / "orch.sqlite3"
     assert card_readiness.type_records(db) is None   # not built yet: nothing proven
     _build_ledger(db, [row(i, -210.0) for i in range(412)], "2026-11-02T16:00:00+05:30")
-    assert type_records_of(PaperLedger(ledger_path(db)))[STAGED] == {"n": 412, "mean_net_rupees": -210.0}
+    assert type_records_of(PaperLedger(ledger_path(db)))[STAGED] == {"n": 412, "mean_net_rupees": -210.0, "mean_net_r": -0.21}
     _build_ledger(db, [row(i, 50.0) for i in range(30)], "2026-11-03T16:00:00+05:30")   # the next build: proven
-    assert card_readiness.type_records(db)[STAGED] == {"n": 30, "mean_net_rupees": 50.0}
+    assert card_readiness.type_records(db)[STAGED] == {"n": 30, "mean_net_rupees": 50.0, "mean_net_r": 0.05}
 
 
-def test_the_approve_route_refuses_an_unproven_card_with_the_same_reason(app):   # noqa: F811
+def test_the_approve_route_refuses_an_unproven_card_with_the_same_reason(app, monkeypatch):   # noqa: F811
+    from ideas.ideas import type_lifecycle
     client, store, _ = app
+    # T-2878: the backtest rows the page route kept support the (UNKNOWN, BUY, OPTION) type
+    monkeypatch.setitem(type_lifecycle._KEPT, "families", [{**SUPPORTED[0], "family": "UNKNOWN"}])
     # the seeded SIMULATED card carries no family: its type is (UNKNOWN, BUY, OPTION), as the ledger keys it
     seed(store, "take")
     _build_ledger(store.database_path, [row(i, -210.0, family=None) for i in range(412)], "2026-10-07T09:00:00+05:30")
