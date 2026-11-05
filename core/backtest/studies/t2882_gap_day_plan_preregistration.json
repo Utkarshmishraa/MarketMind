@@ -1,0 +1,47 @@
+{
+  "id": "T-2882 gap-day index plan: a pre-registered backtest of levels for a session that OPENS outside the previous day's range (5 Nov 2026: NIFTY gapped +1.74 %, the plan's band was crossed, the card showed no bias and no contract)",
+  "written": "2026-11-05 ~18:40 IST, BEFORE any code of this study exists and before any development, out-of-sample or holdout read of these plans",
+  "label": "RESEARCH ONLY. MODELLED option premium. Index only (NIFTY 50, NIFTY BANK). Nothing changes a live rule, card or setting; no Kite call; the backtest cache is read-only",
+  "module": "backtest.tools.gap_day_study (reuses backtest.tools.strategy_matrix_study: data, walk_rows, Pricer, costs, metrics, summarize; backtest.tools.owner_pattern_study: the development bar, the holdout bar, the paired comparison; backtest.tools.variant_search_study: the tiers and the ranked table; shared.contracts.nifty_day.with_day: the with-the-NIFTY-day rule; no new engine)",
+  "data": {
+    "bars": "the T-2954 data: cached Kite 5-minute index bars of NIFTY 50 and NIFTY BANK (real) from the nightly volume copy local-data/volume-backup/2026-11-04/replay-data/data (MIA_BACKTEST_DATA_DIR, read-only); sessions with < 60 five-minute bars skipped (t2642 data.min_session_bars)",
+    "option_leg": "MODELLED Black-Scholes premium (VIX_PATH IV level of the session, dated lot, dated strike grid), 1 lot, never a real option price",
+    "costs": "as T-2954: 0.9 % of premium per side slippage + the dated statutory charges of config/costs.yaml on every leg (strategy_matrix_study.Pricer.cost)",
+    "not_held": ["index volume", "historical option quotes / IV / skew (a gap day's real IV jump is not modelled beyond the session's VIX level)", "5 Nov 2026 itself (the cache ends 2026-11-03)"]
+  },
+  "windows": {
+    "selection": ["2016-10-18", "2021-12-31"],
+    "out_of_sample": ["2022-01-01", "end of development (2024-04-24)"],
+    "holdout": "core/config/validation.yaml split (holdout_fraction 0.25, embargo dropped) via backtest.splits.embargoed_split, from 2024-04-29 to the end of the cache: no bar after the last development session is read in the development run; scored ONCE for EVERY trial below in ONE run, after the development report is written and its sha256 recorded; a marker holdout_spent_<this file's sha256 prefix>.json is written and a second holdout run is refused"
+  },
+  "gap_day": {
+    "definition": "GAP UP: the session's first 5-minute bar OPEN is above the previous session's HIGH. GAP DOWN: that open is below the previous session's LOW. Anything else is not a gap day and no plan trades it",
+    "previous_session": "the cache session immediately before it (every session in the cache counts, kept or not, so the first holdout session's previous session is the last embargo session: prior information only); it must have >= 60 five-minute bars, otherwise the day is not classified (fails closed)",
+    "no_size_floor": "no minimum gap %: opening outside yesterday's range is the whole condition (it is exactly the case where the live band is crossed)"
+  },
+  "fixed_rules": "as t2642 'fixed_rules' / T-2954: signals on COMPLETED 5-minute bars, entry at the next 5-minute bar's OPEN, stop first on any bar touching stop and target, an open through the stop fills at the open, structural stop clipped to risk_clip_pct['5m'] (0.25-0.75 % of entry), target 2.0 R, one position per session (the first signal), signal bar closing from 09:20 to 14:30 (plan exit 15:15 - 45 min, shared.session), flat at the close of the bar ending 15:15, ATM strike, nearest expiry >= 2 calendar days",
+  "plans": {
+    "opening_range": "OR15 = high / low of the first 3 five-minute bars (09:15-09:30); OR30 = of the first 6 (09:15-09:45)",
+    "GO (continuation break)": "the first 5-minute bar after the opening range completes that CLOSES beyond the range on the gap's side (above the OR high on a gap up -> CE; below the OR low on a gap down -> PE); stop = the other side of the opening range",
+    "FADE (back into the range)": "the first 5-minute bar after the opening range completes that CLOSES beyond the range AGAINST the gap (below the OR low on a gap up -> PE; above the OR high on a gap down -> CE); stop = the other side of the opening range",
+    "independence": "GO and FADE are separate plans: each looks only for its own side's first close beyond the range; a break on the other side first does not cancel it",
+    "WITHNIFTY": "the plan's signal is kept only when shared.contracts.nifty_day.with_day(direction, NIFTY 50 session open, NIFTY 50 close of the bar at the signal time, NIFTY 50 close 12 bars earlier or None, 0.2, 0.1)['ok'] - the T-2737 H4 / T-2952 live rule measured on NIFTY 50 for both indices; no NIFTY 50 bar at that time fails the filter"
+  },
+  "trials": {
+    "grid": "instrument (NIFTY 50, NIFTY BANK) x gap side (GAPUP, GAPDN) x opening range (OR15, OR30) x plan (GO, FADE) x filter (none, WITHNIFTY) = 32 trials; gap up and gap down are separate trials so each side is judged on its own",
+    "names": "<instrument>|<GAPUP|GAPDN>|<OR15|OR30>|<GO|FADE>[|WITHNIFTY]",
+    "reference": "NO PLAN (today's live behaviour on a crossed-band day: no contract) - the first entry of VARIANTS, never a trial, never run",
+    "total": 32,
+    "not_tested_here": "a gap-size floor, other exits (trail / no target), ITM strikes, carry: T-2954 measured those modifiers on other bases; any of them is a new pre-registration"
+  },
+  "metrics": "per trial and window (selection, out-of-sample, whole development, holdout): trades, sessions, win %, mean net R, mean net rupees (1 lot), profit factor, max drawdown, worst trade, outcome counts, cost per trade; session-bootstrap 90 % CI of mean net R over the whole development window (backtest.baseline.expectancy_interval); one-sided session-bootstrap p of mean net R <= 0 (backtest.baseline.expectancy_p_value); REPORT ONLY: by NIFTY regime, by calendar year, by gap size vs the previous close (< 0.5 %, 0.5-1.0 %, >= 1.0 %), the number of gap days per window and side; for WITHNIFTY the paired per-session difference vs the same plan without it",
+  "success_bar": {
+    "development": "owner_pattern_study.verdict (the T-2737 / T-2954 bar): SUPPORTED only if selection mean net R > 0 AND out-of-sample mean net R > 0 AND out-of-sample mean net rupees > 0 AND out-of-sample n >= 30 AND the whole-development 90 % CI of mean net R is above 0 AND >= 50 % of selection years positive; a WITHNIFTY trial also needs a positive paired difference vs its plain plan in selection and out-of-sample. PROMISING when every point estimate passes but the interval spans 0 or out-of-sample n < 30; else NOT PROVEN",
+    "holdout": "owner 5 Nov proof rule (owner_pattern_study.holdout_verdict): holdout mean net R > 0 AND mean net rupees > 0 over >= 30 trades = pass; < 30 trades INSUFFICIENT",
+    "proven": "PROVEN = development SUPPORTED AND holdout pass. A holdout pass without development support is HOLDOUT ONLY and is not evidence",
+    "multiple_testing": "Benjamini-Hochberg over the development one-sided p of all 32 trials at q = validation.yaml backtest_gate.fdr_q (0.10); BH-adjusted p per trial. DSR (every trial in core/backtest/research_trials.jsonl) and PBO (CSCV, 10 groups, selection months of the trials): REPORT ONLY",
+    "ranking": "variant_search_study tiers (PROVEN + BH, PROVEN, SUPPORTED but holdout failed, PROMISING, NOT PROVEN), then development mean net R per trade; the holdout never ranks inside a tier",
+    "never": "no value above is changed after a run; a change is a new pre-registration and new trials"
+  },
+  "trial_register": "every trial above is appended to core/backtest/research_trials.jsonl (ticket T-2882, family GAP_DAY_PLAN, layer MODELLED, scope RESEARCH) before the development run"
+}
