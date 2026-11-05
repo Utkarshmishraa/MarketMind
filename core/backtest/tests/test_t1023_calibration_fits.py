@@ -144,3 +144,128 @@ def test_run_fits_reads_holdout_once_and_refuses_a_second_read(tmp_path):
     assert rep["recost"]["rows"]["REAL_OPTION|ALL"]["costs_yaml_0.5"] == round(-500 + 90 - 50)
     with pytest.raises(SystemExit):
         cf.run(tmp_path / "data", quotes, tmp_path / "out2", prereg=prereg, log=lambda *_: None)
+
+
+# ---------------------------------------------------------------- fits #3-#5 (second pre-registration)
+
+def _tape_line(ts, tsym, bid, ask, oi=50_000, lot=50, strike=100.0, source="KITE_WS_LIVE"):
+    return json.dumps({"r": ts, "q": {"source": source, "tradingsymbol": tsym, "lot_size": lot, "strike": strike,
+                                      "leg": {"bidprice": bid, "askPrice": ask, "openInterest": oi}}})
+
+
+def _costs():
+    import option_charges
+    return option_charges.load_costs()
+
+
+def test_tape_quote_keeps_live_kite_only():
+    q = cf.tape_quote(_tape_line("2026-11-05T10:00:01+05:30", "ABC26NOV100CE", 9.9, 10.1))
+    assert q["tsym"] == "ABC26NOV100CE" and q["bid"] == 9.9 and q["ts"] == datetime(2026, 11, 5, 10, 0, 1)
+    assert not q["index"]
+    assert cf.tape_quote(_tape_line("2026-11-05T10:00:01+05:30", "X", 1, 2, source="DEMO")) is None
+    assert cf.tape_quote("not json") is None
+
+
+def test_liquidity_features_and_bad_fill():
+    f = cf.liquidity_features({"bid": 9.9, "ask": 10.1, "oi": 50_000, "lot": 50, "strike": 100.0, "index": False})
+    assert f["spread_pct"] == pytest.approx(2.0) and f["oi_lots"] == pytest.approx(1000)
+    assert f["ticks"] == pytest.approx(1000)                     # Rs 10 / 0.01 tick (strike below 250)
+    assert cf.liquidity_features({"bid": 0, "ask": 1.0}) is None
+    assert not cf.bad_fill({"bid": 9.95, "ask": 10.05})          # half-spread 0.5 % <= 1.5 x 0.5 %
+    assert cf.bad_fill({"bid": 9.8, "ask": 10.2})                # 2 % > 0.75 %
+    assert cf.bad_fill({"bid": 0.0, "ask": 10.2})                # one-sided book
+
+
+def test_cut_loss_row_counts_misclassifications():
+    vals, bads = [0.5, 1.0, 2.0, 4.0, None], [False, False, True, True, True]
+    row = cf.cut_loss_row(vals, bads, np.array([0.25, 1.0, 1.5, 3.0, 5.0]), "max")
+    assert list(row) == [2, 0, 0, 1, 2]                          # a missing value predicts bad (right here)
+    row = cf.cut_loss_row([10, 600, None], [True, False, True], np.array([0.0, 500.0]), "min")
+    assert list(row) == [1, 0]
+
+
+def test_take_loss_row_is_minus_the_taken_net():
+    row = cf.take_loss_row([1.0, 3.0, 8.0], [0.5, -1.0, 2.0], np.array([0.0, 2.0, 5.0, 10.0]))
+    assert list(row) == pytest.approx([0.0, -0.5, 0.5, -1.5])
+
+
+def test_idea_net_r_buys_at_the_ask_after_costs():
+    idea = {"entry_price": 100.0, "risk_points": 20.0, "realised_r": 1.0, "exit_price": 120.0}
+    q = {"ask": 105.0, "lot": 50.0, "strike": 500.0, "index": False}
+    out = cf.idea_net_r(idea, q, _costs())
+    assert out["chase_pct"] == pytest.approx(5.0)
+    assert 0.5 < out["net_r"] < 1.0 - 5.0 / 20.0                 # the chase, then exit slippage and charges come off
+    assert cf.idea_net_r({**idea, "risk_points": 0}, q, _costs()) is None
+
+
+def test_nearest_quote_within_60_seconds():
+    t = datetime(2026, 11, 5, 10, 0, 0)
+    quotes = [{"ts": t - timedelta(seconds=90), "bid": 1.0, "ask": 1.1},
+              {"ts": t + timedelta(seconds=20), "bid": 1.0, "ask": 1.2},
+              {"ts": t + timedelta(seconds=5), "bid": 0.0, "ask": 1.2}]   # nearer but one-sided
+    assert cf.nearest_quote(quotes, t)["ask"] == 1.2
+    assert cf.nearest_quote(quotes[:1], t) is None
+
+
+def test_decide_2_insufficient_below_the_minimum_sessions():
+    assert cf.decide_2(13, 40, 0.1, 0.2, (0.3, 0.4), 0.5, True) == "INSUFFICIENT"
+    assert cf.decide_2(40, 40, 0.1, 0.2, (0.3, 0.4), 0.5, True) == "RECOMMENDED"
+    assert cf.min_sessions() == 40
+
+
+def test_old_behaviour_current_values_are_the_config_values():
+    import yaml
+    ideas = yaml.safe_load((cf.CORE / "config" / "ideas.yaml").read_text(encoding="utf-8"))
+    risk = yaml.safe_load((cf.CORE / "config" / "risk.yaml").read_text(encoding="utf-8"))
+    sl = ideas["strike_liquidity"]
+    assert cf.LIQ_CURRENT == {"LIQ_MAX_SPREAD": sl["max_spread_pct"], "LIQ_MIN_OI_LOTS": sl["min_oi_lots"],
+                              "LIQ_MIN_PREMIUM_TICKS": sl["min_premium_ticks"]}
+    assert cf.AGE_CURRENT == ideas["monitoring"]["max_entry_age_minutes"]
+    assert cf.CHASE_CURRENT == risk["entry"]["max_premium_chase_percent"]
+
+
+def _fixture_2(root, n_sessions=8):
+    days, d = [], date(2026, 10, 15)
+    while len(days) < n_sessions:
+        if d.weekday() < 5:
+            days.append(d)
+        d += timedelta(days=1)
+    live = root / "replay-data" / "data" / "live_sessions"
+    st = root / "orchestrator-state" / "data"
+    st.mkdir(parents=True)
+    con = sqlite3.connect(st / "ideas-copy.sqlite3")
+    con.execute("create table idea_outcomes (idea_id text, mode text, session text, family text, tradingsymbol text, "
+                "entry_detected_at text, entry_latency_s real, entry_price real, risk_points real, realised_r real, "
+                "exit_price real)")
+    for n, day in enumerate(days):
+        (live / day.isoformat()).mkdir(parents=True)
+        lines = []
+        base = datetime(day.year, day.month, day.day, 9, 15, 2)
+        for minute in range(360):
+            stamp = (base + timedelta(minutes=minute)).isoformat() + "+05:30"
+            lines.append(_tape_line(stamp, "TIGHT26NOV500CE", 99.9, 100.1, oi=100_000, strike=500.0))
+            lines.append(_tape_line(stamp, "WIDE26NOV500CE", 95.0, 105.0, oi=1_000, strike=500.0))
+        (live / day.isoformat() / "desk_quotes.ndjson").write_text("\n".join(lines), encoding="utf-8")
+        for k, (age_s, rr) in enumerate([(30, 1.0), (60, 0.8), (1200, -1.0), (1500, -1.0)]):
+            det_utc = datetime(day.year, day.month, day.day, 4, 30) + timedelta(minutes=k * 30)   # 10:00 IST on
+            con.execute("insert into idea_outcomes values (?, 'LIVE', ?, 'STAGED_BREAKOUT', 'TIGHT26NOV500CE', ?, ?, "
+                        "100.0, 20.0, ?, ?)",
+                        (f"{n}-{k}", day.isoformat(), det_utc.isoformat() + "+00:00", age_s, rr, 100.0 + rr * 20.0))
+    con.commit()
+    con.close()
+
+
+def test_run_2_end_to_end_on_fixed_data_reads_the_holdout_once(tmp_path):
+    _fixture_2(tmp_path / "data")
+    prereg = tmp_path / "prereg.json"
+    prereg.write_text('{"id": "fixture 2"}', encoding="utf-8")
+    ideas_db = tmp_path / "data" / "orchestrator-state" / "data" / "ideas-copy.sqlite3"
+    rep = cf.run_2(tmp_path / "data", ideas_db, tmp_path / "out", prereg=prereg, log=lambda *_: None)
+    assert rep["data"]["ideas_priced"] == 32
+    assert 0.25 <= rep["fits"]["LIQ_MAX_SPREAD"]["fitted"] < 10.0  # TIGHT (0.2 %) good, WIDE (10 %) bad
+    assert rep["fits"]["LIQ_MIN_OI_LOTS"]["fitted"] > 20            # WIDE holds 20 lots
+    assert rep["fits"]["ENTRY_MAX_AGE_MIN"]["fitted"] < 20          # the 20- and 25-minute-old ideas lose
+    assert all(f["decision"] == "INSUFFICIENT" for f in rep["fits"].values())   # 8 sessions < 40
+    assert (tmp_path / "out" / "development.json").is_file()
+    with pytest.raises(SystemExit):
+        cf.run_2(tmp_path / "data", ideas_db, tmp_path / "out2", prereg=prereg, log=lambda *_: None)
