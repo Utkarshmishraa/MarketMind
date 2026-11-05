@@ -29,7 +29,10 @@ market type no longer needs its own 200 trades and the per-cell trial count no l
    count is ``backtest.trial_ledger.all_trials`` (certification, user strategy and registered study trials), and the
    report carries the yearly trial budget per family (a warning, never a gate).
 4. T-497: a MODELLED layer cell is never certified (status MODELLED_SCREEN_ONLY, no record, no holdout look):
-   modelled evidence may only hold an idea; certification needs real evidence (REAL_OPTION or EQUITY).
+   modelled evidence may only hold an idea; certification needs real evidence (REAL_OPTION or EQUITY). T-2997 (6 Nov
+   2026 option pricing benchmark: the model's premiums gave about Rs 180 a trade more than the recorded ones) asks for
+   exactly this, so the rule is unchanged; the readers of this report label a MODELLED cell's figures as an UPPER
+   BOUND from the one benchmark value (backtest/model_bound.py, backtest.yaml modelled_premium_benchmark).
 
 Trades come from ``trades.jsonl`` of the last ``run --gate``; certification runs only when the latest completed gate
 run was built for the live config version (otherwise the trades may belong to another configuration).

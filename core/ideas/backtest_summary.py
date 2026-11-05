@@ -124,12 +124,17 @@ def horizon_reader() -> Callable[[str, str], dict]:
 
 def summarize(cells: list[dict], certifications: list[dict],
               horizon: Callable[[str, str], dict] | None = None,
-              owner_action: Callable[[dict], dict | None] | None = None) -> list[dict]:
+              owner_action: Callable[[dict], dict | None] | None = None,
+              bench: dict | None = None) -> list[dict]:
     """One row per (family, side) from UNIVERSE cells; pure, so it is tested without a cache (``horizon``: T-2874,
     default ``horizon_reader()``; ``owner_action``: T-2873, the newest owner approval action of a certification's
-    cell, default none)."""
+    cell, default none). T-2997: a row with any MODELLED-layer cell carries ``upper_bound`` (backtest.model_bound: the
+    model's premiums were kinder than the recorded ones in the 6 Nov benchmark; ``bench`` that benchmark, default read
+    from backtest.yaml), and ``modelled_trades`` how many of its trades are modelled; label only, never a pass."""
+    from backtest import model_bound
     from backtest.core.manifest import go_live_switch
     horizon = horizon or horizon_reader()
+    bench = bench if bench is not None else model_bound.benchmark()
     groups: dict[tuple, list[dict]] = defaultdict(list)
     for c in cells:
         if c.get("scope") == "UNIVERSE" and c.get("family") and c.get("side"):
@@ -158,6 +163,8 @@ def summarize(cells: list[dict], certifications: list[dict],
             "approval_ref": (cert or {}).get("approval_ref"),
             # T-2873: the owner go-live switch beside the readiness, read only (OFF by default)
             "owner_go_live": go_live_switch(cert, owner_action(cert) if cert and owner_action else None),
+            "upper_bound": model_bound.upper_bound([c.get("layer") for c in group], bench),
+            "modelled_trades": sum(int(c.get("n") or 0) for c in group if model_bound.is_modelled(c.get("layer"))),
         })
     return rows
 
@@ -237,7 +244,14 @@ def build_summary(open_store: Callable[[], tuple[Any, str]] | None = None) -> di
             "families": families, "freshness": freshness,
             "basis": "Modelled trades on the development sessions (the gate's basis), expectancy in net rupees per trade after modelled costs; "
                      "certification = first holdout verdict; the likely range combines the gate's per-cell bootstrap intervals "
-                     "(unknown when a cell has too few trades for one). Replay data, not live results."}
+                     "(unknown when a cell has too few trades for one). Replay data, not live results.",
+            # T-2997: the one words of the MODELLED-premium upper bound (each such row carries it as upper_bound)
+            "modelled_upper_bound": _bound_text()}
+
+
+def _bound_text() -> str:
+    from backtest import model_bound
+    return model_bound.text_of(model_bound.benchmark())
 
 
 # ── T-2341: recent windows, since the previous run, loss filters, real options ─────────────────────────────────────
@@ -418,6 +432,7 @@ def recent_only_rows(rows: list[dict], recent: dict, horizon: Callable[[str, str
     their row from the EQUITY|15minute layer. One row each from the deciding layer's last-60-session figure, labelled ``basis`` RECENT_ONLY with
     the certification minimum it is judged against; never certified (the holdout verdict needs development cells).
     Kept beside ``families`` (``recent_only_families``) so no reader takes it for a long-run figure. Pure."""
+    from backtest import model_bound
     from backtest.core.manifest import go_live_switch
     from ideas.ideas.type_lifecycle import RECENT_ONLY
     if recent.get("state") != "OK":
@@ -439,6 +454,8 @@ def recent_only_rows(rows: list[dict], recent: dict, horizon: Callable[[str, str
                                "to_session": window.get("to_session")},
                     "real_option": figures.get("real_option"), "horizon": horizon(family, side),
                     "certification": "NOT_CERTIFIED", "approval": None, "owner_go_live": go_live_switch(None),
+                    # T-2997: a MODELLED deciding layer's figure is an upper bound of the recorded prices
+                    "upper_bound": model_bound.upper_bound(str(got["layer"]).split("+")),
                     "text": (f"Recent sessions only: {got['trades']:,} modelled trades over {got['sessions'] or 0} "
                              f"sessions of the last {window.get('sessions') or max(WINDOWS)} tested (holdout, not "
                              "certified); no trade in the development sessions")})
@@ -476,6 +493,7 @@ def _closest(version: str | None) -> dict:
     try:
         from ideas import certification_distance
         from ideas.ideas.risk_gate import load_config as risk_config
+        from backtest import model_bound
         from backtest.core import gate_rules
         from backtest.splits import load_validation
         path = _report_file()
@@ -483,7 +501,8 @@ def _closest(version: str | None) -> dict:
             return {"state": "UNAVAILABLE", "reason": "no certification report found", "cells": []}
         risk, _ = risk_config()
         return certification_distance.closest(json.loads(path.read_text(encoding="utf-8")),
-                                              risk.get("backtest_gate") or {}, load_validation(), version, gate_rules)
+                                              risk.get("backtest_gate") or {}, load_validation(), version, gate_rules,
+                                              model_bound.upper_bound)
     except Exception as exc:  # noqa: BLE001
         log.warning("certification_distance_unreadable error=%s", type(exc).__name__)
         return {"state": "UNAVAILABLE", "reason": f"certification report unreadable ({type(exc).__name__})", "cells": []}

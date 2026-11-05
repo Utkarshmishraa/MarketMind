@@ -465,31 +465,35 @@
       ex: pick(g.expectancy, h.expectancy_after_costs, cell.expectancy, p.backtest_gate?.expectancy) ?? null,
       st: pick(g.stressed_expectancy, h.stressed, cell.stressed_expectancy) ?? null,
       asOf: g.as_of || h.as_of || cell.to_session || p.backtest_gate?.as_of || null,
+      // T-2997: figures from MODELLED option prices are an upper bound of the recorded prices (the server's words)
+      bound: [g.upper_bound, p.backtest_gate?.upper_bound].map(b => (b && typeof b.text === 'string' ? b.text : null)).find(Boolean) || null,
       why: plainWords(String(h.reason || h.code || p.backtest_gate?.code || 'no reason recorded'))};
   }
   function backtestHoldLine(item) {
-    const {g, fam, n, t1, be, ex, st, asOf, why} = backtestFigures(item);
+    const {g, fam, n, t1, be, ex, st, asOf, why, bound} = backtestFigures(item);
+    const tail = bound ? ` · ${bound}` : '';
     if (n === null && !num(t1) && !num(ex)) return `${fam || 'type not stated'} · backtest numbers not in this answer (${why})`;
     // T-2887: below the T-935 floor (F.btTooFew) the cell's rate and rupee figure are not stated as fact
-    if (num(n) && F.btTooFew({n})) return `${fam || 'type not stated'} · too few trades to judge (n=${n}) · as of ${asOf ? String(asOf).slice(0, 10) : '—'}${holdScope(g)}`;
-    return `${fam || 'type not stated'} · n ${n ?? '—'} · T1 ${percentOf(t1)} vs break-even ${percentOf(be)} · expectancy ${sentenceMoney(ex)}/lot after costs (stressed ${sentenceMoney(st)}) · as of ${asOf ? String(asOf).slice(0, 10) : '—'}${holdScope(g)}`;
+    if (num(n) && F.btTooFew({n})) return `${fam || 'type not stated'} · too few trades to judge (n=${n}) · as of ${asOf ? String(asOf).slice(0, 10) : '—'}${holdScope(g)}${tail}`;
+    return `${fam || 'type not stated'} · n ${n ?? '—'} · T1 ${percentOf(t1)} vs break-even ${percentOf(be)} · expectancy ${sentenceMoney(ex)}/lot after costs (stressed ${sentenceMoney(st)}) · as of ${asOf ? String(asOf).slice(0, 10) : '—'}${holdScope(g)}${tail}`;
   }
   // T-2507 (design 8.1 / 8.2 Desk): the Past results chip of an idea: net per lot after costs, the number of past trades
   // and the date the results run to; `stale` = the Backtest page's own status of the results (lib/ui-core/backtest-status.js
   // backtestStatus) when they are not current. Advice only: it never moves a card between lanes.
   function pastResults(item, stale = null) {
-    const {n, ex, asOf} = backtestFigures(item);
+    const {n, ex, asOf, bound} = backtestFigures(item);
     const as = asOf ? dayLabel(String(asOf).slice(0, 10)) : '';
     // T-2887 (live 5 Nov MUTHOOTFIN: "+₹2,062/lot, 1 trade" as fact): below the T-935 floor (F.btTooFew) the chip says
     // too few trades to judge, with the count, never the rupee figure
     const few = num(ex) && num(n) && F.btTooFew({n});
     const facts = [num(ex) && !few ? `${sentenceMoney(ex, {sign: true})}/lot after costs` : null, num(n) ? `${F.wholeText(n)} trades` : null, as ? `to ${as}` : null].filter(Boolean);
+    // T-2997: a modelled-price figure says it is an upper bound on the chip; the tip gives the benchmark in words
     const text = few ? `Past results: too few trades to judge (n=${F.wholeText(n)})${as ? ` · to ${as}` : ''}`
-      : num(ex) ? `Past results ${facts.join(' · ')}` : 'Past results: none yet';
+      : num(ex) ? `Past results ${facts.join(' · ')}${bound ? ' · modelled prices, an upper bound' : ''}` : 'Past results: none yet';
     const staleText = stale && stale.kind !== 'current' ? stale.text : '';
-    return {net: num(ex) && !few ? ex : null, trades: num(n) ? n : null, asOf, stale: Boolean(staleText),
+    return {net: num(ex) && !few ? ex : null, trades: num(n) ? n : null, asOf, stale: Boolean(staleText), bound,
       text: staleText ? `${text} · not current` : text, tone: staleText || !num(ex) || few ? 'act' : ex > 0 ? 'ok' : 'act',
-      tip: [text, staleText, 'Advice only: never a block.'].filter(Boolean).join('. ')};
+      tip: [text, bound, staleText, 'Advice only: never a block.'].filter(Boolean).join('. ')};
   }
   // T-1478 (one number for one fact): the held card's figures are the verdict's DECIDING cell (this symbol, or the
   // shrunk peer cell, in today's regime; backtest_gate.py hold_figures source / peer_source / regime_key), not the

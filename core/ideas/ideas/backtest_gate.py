@@ -47,6 +47,7 @@ from typing import Any, Callable
 from ideas.ideas.series import IST
 from shared.contracts.money import rupees
 from backtest.core import manifest
+from backtest import model_bound   # T-2997: the MODELLED-premium upper-bound label (display only, not fingerprinted)
 from backtest.core.gate_rules import ALL_MARKETS, finite, layer_type, screen_only, threshold_reasons   # T-1358: fingerprinted rules
 from ideas import clock as clk
 
@@ -208,6 +209,9 @@ def evaluate(idea: dict, event: dict, regime_today: dict, cache_row: dict, confi
     layer = (gate.get("layers") or {}).get(who["kind"])
     out["layer"] = layer
     out["evidence"] = layer_type(layer)          # honest-data label: MODELLED / REAL_OPTION / EQUITY
+    # T-2997: a MODELLED deciding layer's figures are an upper bound of the recorded premiums (6 Nov benchmark); a
+    # label only (the layer already only holds, step 5), carried to the Desk's past-results line by hold_figures
+    out["upper_bound"] = model_bound.upper_bound(layer)
     if not layer:
         hold("UNKNOWN_KIND", f"backtest_gate.layers has no layer for {who['kind']}")
 
@@ -911,7 +915,8 @@ NEGATIVE_EXPECTANCY_HOLD = "NEGATIVE_EXPECTANCY_AFTER_COSTS"   # T-1357 hold cod
 # section shows them without any arithmetic in the browser. They are the verdict's own deciding statistics: the
 # symbol's cell, or the shrunk peer cell the verdict used (figures.source SYMBOL / PEER).
 HOLD_FIGURES = ("family", "symbol", "side", "kind", "layer", "evidence", "n", "sessions", "t1_rate",
-                "break_even_t1_rate", "expectancy", "stressed_expectancy", "ci_low", "ci_high", "run_id", "evaluated_at")
+                "break_even_t1_rate", "expectancy", "stressed_expectancy", "ci_low", "ci_high", "run_id", "evaluated_at",
+                "upper_bound")   # T-2997: the MODELLED upper-bound label
 # T-2010 (expert review 26 Oct, SONACOMS 10:14: expectancy +17, interval -360..-86, stressed -365 went out as an
 # actionable alert): the figures that hold an entry in enforce_negative when any is below zero, in the order a hold
 # names them. Fail closed: a positive point estimate never outweighs a negative upper bound or stressed figure.

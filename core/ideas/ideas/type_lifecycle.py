@@ -60,7 +60,10 @@ def backtest_evidence(key: tuple, families: list[dict]) -> dict | None:
            "expectancy_rs": (round(sum(float(f["expectancy_rs"]) * int(f["trades"]) for f in priced) / weight, 2)
                              if weight else None),
            "certified": any(f.get("certification") == "CERTIFIED" for f in rows),
-           "approved": any(f.get("approval") == "APPROVED" for f in rows), "basis": None}
+           "approved": any(f.get("approval") == "APPROVED" for f in rows), "basis": None,
+           # T-2997: rows from MODELLED option prices are an upper bound of the recorded prices (the rows' own words)
+           "upper_bound": next((f["upper_bound"]["text"] for f in rows
+                                if isinstance(f.get("upper_bound"), dict) and f["upper_bound"].get("text")), None)}
     if not long_run:
         out.update(basis=RECENT_ONLY, sessions=min(int(f.get("sessions") or 0) for f in rows),
                    enough=all(f.get("enough") is True for f in rows), minimum=rows[0].get("minimum"))
@@ -89,6 +92,7 @@ def stage(key: tuple, families: list[dict] | None, records: dict | None, cfg: di
     proof = card_readiness.type_proof(key, records, families, cfg)   # T-2878: the ONE proof verdict
     need, n, mean = proof["need"], proof["n"], proof["mean_net_rupees"]
     ev = proof["backtest"]
+    bound = f". {ev['upper_bound']}" if (ev or {}).get("upper_bound") else ""   # T-2997: MODELLED = an upper bound
     out.update(paper_n=n, need=need, mean_net_rupees=mean, mean_net_r=proof["mean_net_r"],
                backtest_trades=(ev or {}).get("trades"), proven=proof["proven"])
     avg = f", {rupees(float(mean))} avg" if mean is not None else ""
@@ -98,15 +102,15 @@ def stage(key: tuple, families: list[dict] | None, records: dict | None, cfg: di
     if n == 0:
         recent = " (recent sessions only)" if ev.get("basis") == RECENT_ONLY else ""
         return {**out, "state": BACKTESTED, "text": f"Backtested: {ev['trades']:,} modelled trades{recent}; no paper "
-                                                    "idea yet"}
+                                                    f"idea yet{bound}"}
     if proof["proven"]:
         if ev["certified"]:
             approval = "owner approved" if ev["approved"] else "awaiting the owner's approval"
             return {**out, "state": READY, "text": f"Ready for your review: {proof['figures']}, backtest certified, "
-                                                   f"{approval}"}
-        return {**out, "state": PROVEN, "text": f"Proven: {proof['figures']} (backtest not certified yet)"}
+                                                   f"{approval}{bound}"}
+        return {**out, "state": PROVEN, "text": f"Proven: {proof['figures']} (backtest not certified yet){bound}"}
     if n >= need and mean is not None:
-        return {**out, "state": WATCH, "text": f"Watch: {proof['figures']}, but {proof['failing']}"}
+        return {**out, "state": WATCH, "text": f"Watch: {proof['figures']}, but {proof['failing']}{bound}"}
     return {**out, "state": PAPER_TESTING, "text": f"Paper testing: {n} of {need} ideas{avg}"}
 
 

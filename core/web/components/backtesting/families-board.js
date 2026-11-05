@@ -58,6 +58,8 @@ export function familyRows(body) {
       years: f.from_session && f.to_session ? `${String(f.from_session).slice(0, 4)}–${String(f.to_session).slice(0, 4)}` : null,
       cert: {state: f.certification || null, ...cert},
       horizon: horizonText(f.horizon),
+      // T-2997: a figure from MODELLED option prices is an upper bound of the recorded prices (the server's words)
+      bound: boundText(f),
     };
   });
   return rows.sort((a, b) => (a.net === null) - (b.net === null) || (b.net ?? 0) - (a.net ?? 0) || a.title.localeCompare(b.title));
@@ -180,6 +182,9 @@ export function certifyRunView(body, istStamp = v => v) {
  * no trade in the development sessions, so no long-run figure and no certification), beside the long-run table and
  * labelled as such. The server's figures and words; one row each.
  */
+/** T-2997: the server's upper-bound words of a row built from MODELLED option prices; null for a real-price row. */
+export const boundText = f => (f && f.upper_bound && typeof f.upper_bound.text === 'string' ? f.upper_bound.text : null);
+
 export function recentOnlyRows(body) {
   return list(body?.recent_only_families).map(r => {
     const v = num(r.expectancy_rs);
@@ -187,7 +192,7 @@ export function recentOnlyRows(body) {
     return {key: `${r.family}-${r.side}`, title: `${familyName(r.family)} · ${r.side}`, netText: moneyOrUnknown(v), tone: toneOf(v),
       value: `${moneyOrUnknown(v)} per trade`,
       trades: `${count(r.trades)} trades · ${count(r.sessions)} sessions${r.enough ? '' : ` (needs ${count(min.min_trades)} trades over ${count(min.min_sessions)} sessions)`}`,
-      cert: certChip(r.certification), text: r.text || 'Recent sessions only: not a long-run figure.'};
+      cert: certChip(r.certification), text: r.text || 'Recent sessions only: not a long-run figure.', bound: boundText(r)};
   });
 }
 

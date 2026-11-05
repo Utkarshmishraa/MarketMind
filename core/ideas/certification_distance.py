@@ -13,7 +13,7 @@ recommendation, approval or order.
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 LISTED = ("DEVELOPMENT_FAIL", "PENDING_HOLDOUT_SAMPLE", "FAILED", "REFUSED_SPENT_HOLDOUT", "REFUSED_REPEAT")
 
@@ -71,7 +71,8 @@ def _checks(rules: Any, reasons: list[str], stats: dict, gate: dict, trades_min:
     return out
 
 
-def _cell_row(rules: Any, cell: dict, gate: dict, validation: dict) -> dict | None:
+def _cell_row(rules: Any, cell: dict, gate: dict, validation: dict,
+              bound: Callable[[str | None], dict | None] | None = None) -> dict | None:
     status = cell.get("status")
     if status not in LISTED:
         return None
@@ -96,14 +97,16 @@ def _cell_row(rules: Any, cell: dict, gate: dict, validation: dict) -> dict | No
         stage = "holdout"
     return {"family": cell.get("family"), "side": cell.get("side"), "evidence": rules.layer_type(cell.get("layer")),
             "layer": cell.get("layer"), "status": status, "stage": stage, "failing": len(checks),
-            "shortfall": round(sum(c["relative"] for c in checks), 4), "checks": checks}
+            "shortfall": round(sum(c["relative"] for c in checks), 4), "checks": checks,
+            # T-2997: a MODELLED cell's figures are an upper bound of the recorded prices (never listed as a pass)
+            "upper_bound": bound(cell.get("layer")) if bound else None}
 
 
 # T-2432 follow-up (live 1 Nov: the card said "None waiting on tests" while every candidate cell of the report was an
 # unproven family): why the cells that are not listed are left out, in plain words, counted from certify.py's statuses
 LEFT_OUT = {"UNPROVEN_FAMILY": "idea type not yet backed by published research",
             "REGIME_INELIGIBLE": "no trades in a market type the idea type may trade",
-            "MODELLED_SCREEN_ONLY": "modelled prices only (certification needs real option prices)",
+            "MODELLED_SCREEN_ONLY": "modelled prices only, an upper bound (certification needs real option prices)",
             "CERTIFIED": "already passed every test",
             "REFUSED_REPEAT": "already passed every test"}
 
@@ -140,20 +143,26 @@ def run_figures(cert: dict) -> dict:
                     "trials": pbo.get("trials"), "reason": pbo.get("reason")}}
 
 
-def closest(report: dict | None, gate: dict, validation: dict, version: str | None = None, rules: Any = None) -> dict:
+def closest(report: dict | None, gate: dict, validation: dict, version: str | None = None, rules: Any = None,
+            bound: Callable[[str | None], dict | None] | None = None) -> dict:
     """The ranked list from one gate_report.json body; states are stated, never guessed. ``rules`` is
-    backtest.core.gate_rules (the caller, backtest_summary, owns that import: one reader of the gate's rules)."""
+    backtest.core.gate_rules (the caller, backtest_summary, owns that import: one reader of the gate's rules).
+    T-2997: ``bound`` (backtest.model_bound.upper_bound, passed by the same caller) labels a MODELLED cell's row, and
+    ``modelled_upper_bound`` says in words what the left-out modelled cells' figures are worth."""
     cert = (report or {}).get("certification") or {}
     if not report or not cert.get("cells"):
         why = (cert.get("reason") if cert.get("status") == "SKIPPED" else None) or "no certification run has been recorded yet"
         return {"state": "UNAVAILABLE", "reason": why, "cells": []}
-    rows = [r for r in (_cell_row(rules, c, gate, validation) for c in cert["cells"]) if r]
+    rows = [r for r in (_cell_row(rules, c, gate, validation, bound) for c in cert["cells"]) if r]
     rows.sort(key=lambda r: (r["failing"], r["shortfall"], str(r["family"]), str(r["side"])))
     for rank, row in enumerate(rows, 1):
         row["rank"] = rank
     minimum = validation.get("minimum_sample") or {}
     left_out, why_empty = _left_out(cert["cells"], len(rows))
+    modelled = [c for c in cert["cells"] if c.get("status") == "MODELLED_SCREEN_ONLY"]
+    label = bound(modelled[0].get("layer")) if bound and modelled else None
     return {"state": "OK" if rows else "EMPTY", "reason": why_empty, "left_out": left_out,
+            "modelled_upper_bound": (label or {}).get("text"),
             "report_version": report.get("config_version"),
             "current": version is None or report.get("config_version") == version,
             "generated_at": report.get("generated_at"), "holdout": cert.get("holdout"), "run": run_figures(cert),

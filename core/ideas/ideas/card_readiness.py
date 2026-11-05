@@ -161,7 +161,9 @@ def type_proof(key: tuple, records: dict | None, families: list[dict] | None, cf
     return {**out, "proven": True,
             "line": (f"Type proven: {figures}; backtest {rupees(float(ev['expectancy_rs']), signed=True)} per trade over "
                      f"{ev['trades']:,} modelled trades"
-                     + (" (recent sessions only)" if ev.get("basis") == RECENT_ONLY else ""))}
+                     + (" (recent sessions only)" if ev.get("basis") == RECENT_ONLY else "")
+                     # T-2997: a MODELLED-premium backtest figure is an upper bound of the recorded prices
+                     + (f". {ev['upper_bound']}" if ev.get("upper_bound") else ""))}
 
 
 def type_label(key: tuple) -> str:
