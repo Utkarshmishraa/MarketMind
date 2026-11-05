@@ -183,17 +183,20 @@ def build_router(repo, idea_store, settings, ideas_service=None, market_context_
         return out
 
     async def _index_why_none(staged, now, today) -> dict:
-        try:
-            ideas = await asyncio.to_thread(idea_store.ideas, None, 1000, today.isoformat(), False, 0, "none")                 if idea_store is not None else []
+        from ideas.ideas.index_targets import index_targets
+        targets = index_targets(staged)[0]
+        names_of = {t.root: ({t.root, "NIFTY 50"} if t.root == "NIFTY" else {t.root}) for t in targets}
+        try:   # T-2930: counted on the indexed columns (each read decoded up to 1000 of today's ideas to count these)
+            counts = await asyncio.to_thread(lambda: {root: idea_store.count_ideas(today.isoformat(), names, ("WITHDRAWN",))
+                                                      for root, names in names_of.items()}) \
+                if idea_store is not None else {}
         except Exception as exc:  # noqa: BLE001 - unknown ideas: say nothing rather than a wrong "no idea" line
             log.warning("desk_watch_index_ideas_failed error=%s", type(exc).__name__)
             return {"state": dw.UNAVAILABLE, "text": None, "reason": "today's ideas could not be read"}
-        from ideas.ideas.index_targets import index_targets
         gap = str((staged or {}).get("gap_level") or "prev_day")
         results = []
-        for target in index_targets(staged)[0]:   # T-591: every staged index target (NIFTY 50, BANKNIFTY)
-            names = {target.root, "NIFTY 50"} if target.root == "NIFTY" else {target.root}
-            n = sum(1 for i in ideas if str(i.get("symbol") or "").upper() in names and i.get("status") != "WITHDRAWN")
+        for target in targets:   # T-591: every staged index target (NIFTY 50, BANKNIFTY)
+            n = counts.get(target.root, 0)
             prev, bars = None, []
             if ideas_service is not None:
                 start = shared.session.fetch_start(today)      # T-492: session open from the schedule

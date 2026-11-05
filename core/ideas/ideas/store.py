@@ -2450,6 +2450,21 @@ class IdeaStore:
                 written += 1
         return written
 
+    def count_ideas(self, session: str, symbols, exclude_statuses=()) -> int:
+        """T-2930: how many ideas opened on ``session`` have one of ``symbols`` (upper case) and a status not in
+        ``exclude_statuses``, quarantined ideas left out as ``ideas()`` leaves them out: the indexed columns only. The
+        Desk watch's 'no index idea today' line decoded every idea of the day (payload, annotations, attachments,
+        conflicts: up to 1000 ideas) on each read only to count the index ones."""
+        names, skip = sorted({str(s).upper() for s in symbols}), sorted(set(exclude_statuses))
+        if not names:
+            return 0
+        sql = (f"SELECT count(*) FROM ideas WHERE opened_session=? AND upper(symbol) IN ({','.join('?' * len(names))})"
+               + (f" AND coalesce(status, '') NOT IN ({','.join('?' * len(skip))})" if skip else ""))
+        with self.connect() as conn:
+            if "idea_quarantine" in self._schema.tables(conn):
+                sql += " AND idea_id NOT IN (SELECT idea_id FROM idea_quarantine)"
+            return int(conn.execute(sql, (session, *names, *skip)).fetchone()[0])
+
     def session_version(self, session: str) -> tuple:
         """T-2891 / T-2939: a stamp of everything stored about the ideas OPENED on ``session`` (their rows, events,
         outcomes, Tracker links, inbox cards, marks and process notes), from indexed reads only (no payload decoded).
