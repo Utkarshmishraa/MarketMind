@@ -26,7 +26,7 @@
 - 5 Nov 07:10 IST · `e82af034` · deployed (trades), check passed · trades at e82af034; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (62):
+**Open P0/P1 tickets** (60):
 
 - T-1514 P0 (in review): Code review 23 Oct: dead price feed never marked stale; old held tick can hide a stop (HIGH x2) + 10 more
 - T-1429 P1 (in review): 5-minute option ideas fall behind through the day (slow pass can't reach all candidates)
@@ -46,20 +46,20 @@
 - T-2300 P1 (in review): [perf] read ideas over budget
 - T-2302 P1 (blocked): KT-1 Handover (owner 29 Oct, end-of-project task): the owner runs MarketMind independently - one guided walkt…
 - T-2307 P1 (in progress): Playwright to a small browser-only set (owner approved 29 Oct): ~30-40 specs for real-browser behaviour, the…
-- T-2396 P1 (in review): Stock option ideas refused for a LATE quote, not a bad one: 36 of 55 refused sides at 09:55 30 Oct were 'no l…
 - T-2404 P1 (in review): Target-reached alert arrived 20 min late: POWERGRID 265CE 'T1 reached' shown at 11:02 marked 'LATE: the event…
 - T-2419 P1 (in review): Selecting a card far down the Desk (or Charts) list jumps the page to the top and loses the list position
 - T-2430 P1 (in review): Option bars from the live tick stream instead of Kite history (after the Monday measure proof)
 - T-2450 P1 (in review): Redesign 7/7 (order 1): Ask MarketMind - a chat page under /ai: ask about a share, index, option or the marke…
 - T-2451 P1 (in review): AI faster and steadier: answers dropped at 120 s vs 150 s, AI label on fixed-sentence text, model unloads aft…
 - T-2509 P1 (in review): Backend for the Desk: margin per lot (Kite margin calculator) and an advisory daily-loss limit; readiness and…
-- … and 37 more (Development page)
+- T-2642 P1 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
+- … and 35 more (Development page)
 
 **Waits on the owner** (0; the Development page's Needs you rule):
 
 - none
 
-**In-session checks pending** (95; open tickets whose notes say Monday or in session):
+**In-session checks pending** (86; open tickets whose notes say Monday or in session):
 
 - T-1002 (in review): A background loop that fails continuously raises one clear incident, and warnings show the error type
 - T-1005 (in review): One alert per trade: merge idea and own-position alerts for the same instrument
@@ -69,7 +69,6 @@
 - T-1174 (in review): Architecture: a dropped tick (queue overflow) raises a gap event and the existing refill
 - T-1176 (in review): Architecture: one candle owner (Orchestrator reads engine bars + one Insight history endpoint)
 - T-1261 (in review): Alerts button opens the Desk on the alerted card (scroll + flash; 'No active alerts' when none)
-- T-1314 (in review): Live feed: core index/stock subscriptions pinned, watch cap from config (Kite 3000/connection), Desk contract…
 - T-1317 (in review): live-signals /bars claims gap-free coverage for a series that stopped (NIFTY 50 after 11:21): bar_source trus…
 - T-1344 (in review): Quote tape: record depth and keep quoting THIN contracts until each idea's exit
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
@@ -86,7 +85,8 @@
 - T-1618 (in review): Pass Kite REST market depth through market-data chain._option_quote_body to the quote tape (not the WebSocket…
 - T-1729 (in review): Mark events re-derived by a new rule version (a mid-session rule deploy re-dates the morning's events after t…
 - T-1734 (in review): Review nits batch 1: market_context shared failed answer keeps a frozen cache_age_seconds; SWRCache evicts ol…
-- … and 70 more (Development page)
+- T-1767 (in review): Time-awareness audit (owner 24 Oct: 'our all process should be aware of time'): every service, job and read t…
+- … and 61 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
