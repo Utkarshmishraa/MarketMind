@@ -150,8 +150,14 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     from trades.order_history import OrderRecorder
     _orders = OrderRecorder(_repo, _personal.cfg)   # T-977: shares the personal sync's the server / Orchestrator settings
 
+    # T-3020: the pages' first reads are built once at start-up through this app (shared/startup_warm.py, the one
+    # runner); /health/live and /health/ready answer 503 "warming" until it ended or its bound passed
+    from shared.startup_warm import DEFAULT_BOUND_S, StartupWarm, asgi_getter, enabled as warm_enabled
+    from trades.startup_reads import trades_reads
+    warm = StartupWarm(DEFAULT_BOUND_S, trades_reads(), on=warm_enabled(), service="trades")
+
     @asynccontextmanager
-    async def lifespan(_: FastAPI):
+    async def lifespan(app_: FastAPI):
         _repo.initialize()
         _personal.initialize()   # T-494: run numbered personal-evidence migrations before the read routes start.
         supervisor.spawn("deliver_events", deliver_events, max_silence=_LOOP_SILENCE["deliver_events"])
@@ -173,9 +179,11 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         _orders.report = supervisor.reporter("order_history")   # T-1002
         supervisor.spawn("order_history", _orders.worker, required=False,
                          max_silence=max(_PERSONAL_SILENCE_MIN, 3 * _orders.poll_seconds))
+        warm.start(asgi_getter(app_))   # T-3020: last, so the reads find every loop and the migrated store in place
         try:
             yield
         finally:
+            warm.stop()
             # T-222 (F-05-9): every worker, the personal one included, is awaited so none is destroyed while pending.
             await supervisor.stop(timeout=2.0)
 
@@ -189,12 +197,12 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         db_ok, db_error = _db_check(_repo)
         sync = _personal.state
         config_ok, config_error = _config_check(_repo, _personal)
-        checks = {"workers": bool(detail["ready"]), "database": db_ok, "config": config_ok}
+        checks = {"workers": bool(detail["ready"]), "database": db_ok, "config": config_ok, "warm": warm.ready()}
         return {"ready": all(checks.values()), "service": "trade-tracker", "checks": checks,
                 "failed_checks": [name for name, ok in checks.items() if not ok], "config_error": config_error,
                 "failing_workers": [w["name"] for w in detail["failing"]], "failing": detail["failing"],
                 "required_workers": detail["required"], "workers": supervisor.states(),
-                "database_reachable": db_ok, "database_error": db_error,
+                "database_reachable": db_ok, "database_error": db_error, "startup_warm": warm.snapshot(),
                 "personal_sync": {"market": sync.get("market"),
                                   "last_sync_at": sync.get("last_sync_at"),
                                   "last_sync_status": sync.get("last_sync_status"),
@@ -213,6 +221,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     from shared.observability.client import RequestTelemetry
     app.add_middleware(RequestTelemetry, client=telemetry)
     app.state.supervisor = supervisor   # T-261: readiness/tests read the loop states
+    app.state.startup_warm = warm       # T-3020: readiness/tests read the warm pass
     from shared.observability.web_guard import install_cross_site_guard
     install_cross_site_guard(app)
     from shared.observability.service_token import install_service_token_guard
@@ -275,9 +284,13 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     # read the root /health/* inside the stack.
     @app.get("/api/trades/health/live")
     @app.get("/health/live")
-    async def health_live() -> dict[str, Any]:
-        """T-261 liveness: the process is up and serving (always 200 while it answers)."""
-        return {"status": "live", "service": "trade-tracker", "as_of": datetime.now(timezone.utc).isoformat()}
+    async def health_live():
+        """T-261 liveness: the process is up and serving. T-3020: 503 "warming" while the start-up warm runs inside its
+        bound, so the compose healthcheck says healthy only after it (web starts after trades is healthy)."""
+        now = datetime.now(timezone.utc).isoformat()
+        if warm.warming():
+            return JSONResponse(status_code=503, content={"status": "warming", "service": "trade-tracker", "as_of": now})
+        return {"status": "live", "service": "trade-tracker", "as_of": now}
 
     @app.get("/api/trades/health/ready")
     @app.get("/health/ready")

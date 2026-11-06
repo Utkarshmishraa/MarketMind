@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import JSONResponse
 
 router = APIRouter()
 
@@ -16,14 +17,30 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+def _warm(request: Request):
+    return getattr(request.app.state, "startup_warm", None)
+
+
 @router.get("/health/live")
-def liveness() -> dict:
+def liveness(request: Request):
+    """T-3020: 503 "warming" while the start-up warm runs inside its bound (shared/startup_warm.py), so the compose
+    healthcheck says healthy only after the pages' first reads were built once."""
+    warm = _warm(request)
+    if warm is not None and warm.warming():
+        return JSONResponse(status_code=503, content={"status": "warming", "service": "server"})
     return _facade().get_liveness_status()
 
 
 @router.get("/health/ready")
-def readiness() -> dict:
-    return _facade().get_readiness_status()
+def readiness(request: Request):
+    body = _facade().get_readiness_status()
+    warm = _warm(request)
+    if warm is None:
+        return body
+    body = {**body, "startup_warm": warm.snapshot()}
+    if not warm.ready():   # T-3020: not ready until the warm ended or its bound passed
+        return JSONResponse(status_code=503, content={**body, "status": "warming"})
+    return body
 
 
 @router.get("/sources")

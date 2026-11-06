@@ -224,8 +224,12 @@ def history_row(key: str, layer: dict | None, window: list[str], phase: str, sch
             "series": with_data or None, "word": word, "tone": tone, "text": text}
 
 
-def ticks_block(engine: dict | None, engine_error: str | None, phase: str, today: str) -> dict:
-    """Today's packets accepted / rejected with the top reasons in words; off-market the last day with packets."""
+def ticks_block(engine: dict | None, engine_error: str | None, phase: str, today: str, resting: str | None = None) -> dict:
+    """Today's packets accepted / rejected with the top reasons in words; off-market the last day with packets.
+    T-3018: an engine that does not answer while it may rest (``resting``: ops_board.collector_resting's words, None in
+    session) is resting (information), never "did not answer"."""
+    if engine is None and resting:
+        return {"state": "resting", "text": resting}
     if engine is None:
         return {"state": "unavailable", "text": f"the signal engine did not answer ({engine_error or 'no reply'})"}
     day = engine.get("ticks_today") if phase == "session" else (engine.get("ticks_latest_day") or engine.get("ticks_today"))
@@ -243,15 +247,16 @@ def ticks_block(engine: dict | None, engine_error: str | None, phase: str, today
 
 
 def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict | None, record_error: str | None,
-               engine: dict | None, engine_error: str | None, night: date | None) -> dict:
-    """The page body (pure: every fact is passed in)."""
+               engine: dict | None, engine_error: str | None, night: date | None,
+               collector_rest: str | None = None) -> dict:
+    """The page body (pure: every fact is passed in; ``collector_rest``: ops_board.collector_resting at ``now``)."""
     import shared.session
     phase, newest_closed = phase_of(now, schedule)
     today = now.astimezone(shared.session.IST).date().isoformat()
     live_window = window_of(newest_closed, schedule) if phase != "unverified" else []
     history_end = min(night, newest_closed) if night and newest_closed else newest_closed
     history_window = window_of(history_end, schedule) if phase != "unverified" else []
-    ticks = ticks_block(engine, engine_error, phase, today)
+    ticks = ticks_block(engine, engine_error, phase, today, collector_rest)
     flowing = engine is not None and ticks.get("session") == today and ticks.get("accepted", 0) > 0 \
         and (engine.get("ws") or {}).get("state") == "connected"
     collecting = {"ticks": flowing, "bars_1m": flowing,
@@ -301,10 +306,13 @@ def collect(now: datetime) -> dict:
     root, record, record_error = backtest_freshness.coverage_record()
     if root is None and os.getenv("MIA_BACKTEST_DATA_DIR"):
         root = Path(os.environ["MIA_BACKTEST_DATA_DIR"])
+    from ideas import ops_board
     engine, engine_error = _engine_health()
-    return build_view(now, schedule=shared.session.load(), live=read_live(root, quote_tape.tape_dir()),
+    schedule = shared.session.load()
+    rest = ops_board.collector_resting(now, schedule=schedule) if engine is None else None
+    return build_view(now, schedule=schedule, live=read_live(root, quote_tape.tape_dir()),
                       record=record, record_error=record_error, engine=engine, engine_error=engine_error,
-                      night=backtest_freshness.night_session(now))
+                      night=backtest_freshness.night_session(now), collector_rest=rest)
 
 
 class DataCollectionView:

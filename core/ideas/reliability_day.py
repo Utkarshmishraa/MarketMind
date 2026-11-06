@@ -286,14 +286,34 @@ def engine_minutes(engine: tuple[dict | None, str | None] | None, day: date, now
             "quiet": [{k: v for k, v in q.items() if k != "_next"} for q in quiet[:5]], "quiet_runs": len(quiet)}
 
 
+def engine_resting(engine: dict[str, Any], day: date, now: datetime, schedule, state_dir: Path | None,
+                   datasets: list[dict] | None, expected: int | None) -> dict[str, Any]:
+    """T-3018: a collector that did not answer while it may rest (off-market, ops_board.collector_resting, time only
+    through shared.session) is ``resting`` (information) with what the session captured; in session it stays an error."""
+    if engine.get("status") != "error":
+        return engine
+    from ideas import ops_board
+    import shared.session
+    words = ops_board.collector_resting(now, state_dir=state_dir, schedule=schedule)
+    if words is None:
+        return engine
+    which = "last session" if shared.session.session_of(now, schedule) == day else f"the session of {day.isoformat()}"
+    low = min((d["minutes"] for d in datasets or []), default=None)
+    captured = f"; {which} captured {low} of {expected} minutes" if low is not None and expected else ""
+    return {"status": "resting", "level": "info", "why": f"{words}{captured}", "answer": engine.get("why")}
+
+
 def capture(status: dict | None, error: str | None, day: date, now: datetime, schedule,
-            engine: tuple[dict | None, str | None] | None = None) -> dict[str, Any]:
+            engine: tuple[dict | None, str | None] | None = None, state_dir: Path | None = None) -> dict[str, Any]:
     expected, why = session_minutes(day, now, schedule)
-    base = {"id": "capture", "engine": engine_minutes(engine, day, now, schedule)}
+    line = engine_minutes(engine, day, now, schedule)
+    base = {"id": "capture", "engine": line}
     if expected is None:
-        return {**base, "status": "no_session", "level": "info", "why": why}
+        return {**base, "engine": engine_resting(line, day, now, schedule, state_dir, None, None),
+                "status": "no_session", "level": "info", "why": why}
     if status is None:
-        return {**base, "status": "error", "level": "watch", "why": f"market-data did not answer ({error or 'no reply'})"}
+        return {**base, "engine": engine_resting(line, day, now, schedule, state_dir, None, None),
+                "status": "error", "level": "watch", "why": f"market-data did not answer ({error or 'no reply'})"}
     symbols = status.get("symbols") or {}
     datasets = []
     for sym in sorted(symbols):
@@ -302,6 +322,7 @@ def capture(status: dict | None, error: str | None, day: date, now: datetime, sc
             datasets.append({"name": f"{sym} option chain", "minutes": minutes})
     if isinstance(status.get("index_minutes"), int):
         datasets.append({"name": "Index prices", "minutes": status["index_minutes"]})
+    base["engine"] = engine_resting(line, day, now, schedule, state_dir, datasets, expected)
     if not datasets and symbols:
         return {**base, "status": "not_measured", "level": "info",
                 "what_would_record": "market-data's snapshot status with per-minute counts (deploy market-data with T-2443)"}
@@ -524,7 +545,7 @@ def build(day: date, now: datetime, *, schedule, idea_connect: Callable, ops_con
             return measure
 
     restart = guarded("restart_latency", latency)
-    cap = guarded("capture", lambda: capture(snapshot[0], snapshot[1], day, now, schedule, engine))
+    cap = guarded("capture", lambda: capture(snapshot[0], snapshot[1], day, now, schedule, engine, state_dir))
     dep = guarded("deploys", lambda: deploys(state_dir, stack[0]))
     mem = guarded("memory", lambda: memory(state_dir, day, now))   # T-2603
     return {"schema": SCHEMA, "day": key, "computed_at": now.astimezone(timezone.utc).isoformat(), "read_only": True,

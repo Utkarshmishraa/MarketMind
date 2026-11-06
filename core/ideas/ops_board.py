@@ -517,6 +517,25 @@ def night_rest(now: datetime, *, state_dir: Path | None = None, schedule: Any = 
     return {**base, "stack": stack, "collector": stack or on_or_after("collector_rested_session")}
 
 
+COLLECTOR_CLOSED_MESSAGE = "Collector not answering while the market is closed (nothing to capture until the next session)"
+
+
+def collector_resting(now: datetime, *, state_dir: Path | None = None, schedule: Any = None) -> str | None:
+    """T-3018 (live 6 Nov: System > Health 'the collector did not answer (ConnectTimeout)' while the night rest had
+    stopped it). The plain words for a collector that does not answer off-market, or None while it must answer. Time
+    only through shared.session: in session, in the pre-open or on a day the calendar does not verify (``quiet_since``
+    None) a collector that does not answer stays an error (fail closed). Off-market the rest cycle's marker
+    (``night_rest``) says it rests until the morning start; without the marker it is still off-market, nothing to
+    capture, said as such (information, never an error)."""
+    import shared.session
+    sched = schedule or shared.session.load()
+    if shared.session.quiet_since(now, sched) is None:
+        return None
+    if night_rest(now, state_dir=state_dir, schedule=sched)["collector"]:
+        return "Collector resting until the morning start"
+    return COLLECTOR_CLOSED_MESSAGE
+
+
 def apply_rest(cards: list[dict[str, Any]], rest: dict[str, Any]) -> None:
     """A collector that is not answering while it rests by the rest cycle is resting (information), not down."""
     if not rest.get("collector"):

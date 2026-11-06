@@ -149,7 +149,7 @@ def test_ready_names_each_check_and_the_failed_one(app, monkeypatch):
         monkeypatch.setattr(api_mod, "_config_check", lambda repo, personal: (False, "personal-sync settings not loaded"))
         bad = client.get("/health/ready")
         status = client.get("/api/trades/status").json()
-    assert ok["checks"] == {"workers": True, "database": True, "config": True} and ok["failed_checks"] == []
+    assert ok["checks"] == {"workers": True, "database": True, "config": True, "warm": True} and ok["failed_checks"] == []
     assert bad.status_code == 503 and bad.json()["failed_checks"] == ["config"]
     assert status["status"] == "degraded" and status["config_error"] == "personal-sync settings not loaded"
 
