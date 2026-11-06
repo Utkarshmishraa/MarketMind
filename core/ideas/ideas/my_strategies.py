@@ -70,6 +70,7 @@ class Strategy:
     watchlist: frozenset | None = None   # option roots watched; None: its whole group; empty: fires nothing
     stop_atr: float | None = None        # its own stop in ATR; None: the file's
     target_atr: float | None = None      # its own target in ATR; None: the route's targets stay
+    min_days_to_expiry: int | None = None   # T-3168: its contract expires at least this many calendar days after entry; None: the route's
 
     @property
     def holds_to_next_open(self) -> bool:
@@ -131,6 +132,19 @@ def _over(base: dict, top: dict) -> dict:
     return out
 
 
+def _min_days(raw: dict) -> int | None:
+    days = raw.get("min_days_to_expiry")
+    if days is not None and not (isinstance(days, int) and not isinstance(days, bool) and 1 <= days <= 90):
+        raise ValueError("min_days_to_expiry: a whole number of days from 1 to 90, or absent")
+    return days
+
+
+def contracts_for(strategy: Strategy | None, contracts: Iterable, session: date) -> list:
+    """T-3168: the contracts this setup may use: the route's own rule then picks among them. What was tested is what goes live."""
+    days = strategy.min_days_to_expiry if strategy is not None else None
+    return list(contracts) if days is None else [c for c in contracts if c.expiry >= session + timedelta(days=days)]
+
+
 def _strategy(raw: dict) -> Strategy:
     """One row of the shared list. The direction and the group are its settings' own extras.direction and extras.who, so the
     research run and the live pass read one value. A live row must name its direction."""
@@ -154,7 +168,7 @@ def _strategy(raw: dict) -> Strategy:
                     config, str(raw.get("live_note") or ""),
                     # any index name the alias owner knows (NIFTY BANK, BANKNIFTY) is its option root
                     None if raw.get("watchlist") is None else frozenset(index_root(r) or str(r).upper() for r in raw["watchlist"]),
-                    plan.get("stop_atr"), plan.get("target_atr"))
+                    plan.get("stop_atr"), plan.get("target_atr"), _min_days(raw))
 
 
 def _parse(raw: dict) -> Settings:

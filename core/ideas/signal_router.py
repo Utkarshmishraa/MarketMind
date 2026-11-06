@@ -440,7 +440,9 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             params = service.params() if hasattr(service, "params") else {}
             _tokens, contracts = await get_catalogue()
             session_date = datetime.fromisoformat(signal.session).date()
-            contract = choose_contract(contracts.get(root, []), signal.trigger_close, signal.side, session_date, params)
+            held = my_strategies.load().by_family(signal.family) if signal.mine else None   # T-3168: its tested expiry
+            contract = choose_contract(my_strategies.contracts_for(held, contracts.get(root, []), session_date),
+                                       signal.trigger_close, signal.side, session_date, params)
             return contract, (await get_premium(contract, at_now) if contract is not None else None), None
         except Exception as exc:
             return None, None, exc

@@ -11,6 +11,7 @@
 #   watchlist   the option roots watched from the open (the stocks and indexes where this setup's backtest had results; chosen after seeing
 #               the results, so selection bias applies). The owner edits it here. Absent: its whole group; empty []: fires nothing
 #   backtest    the research figure shown beside the forward result
+#   min_days_to_expiry  the setup's contract expires at least this many calendar days after entry; absent: the route's nearest eligible expiry
 #   exit_plan   the setup's own stop and target on the underlying, in ATR(14) of its candles (target_atr null: no target of its own, the
 #               route's targets stay on the card); absent: the file's stop_atr and the route's targets
 # Figures and tuning notes per id: core/backtest/setup_cards.json.
@@ -74,8 +75,9 @@ strategies:
   - id: late-day-index-calls
     name: "Late-day index calls"
     status: live
-    evidence: "From your own 16 sessions, one rising market; years test running."
-    live_note: "Plan holds overnight and ends at the next session's open; check GIFT NIFTY's implied open on the Dashboard"
+    evidence: "Modelled premium, upper bound, 2016-2024: next open on a contract 15+ days out +2.3 % NIFTY, +2.6 % BANKNIFTY, about Rs 290-320 a lot; depends on a rising market, falling quarters lose."
+    live_note: "Plan holds overnight and ends at the next session's open, on a contract at least 15 days from expiry; check GIFT NIFTY's implied open on the Dashboard"
+    min_days_to_expiry: 15   # T-3168: owner_method_study "far", the contract behind the result; the nearest weekly lost Rs 42-156 a lot in that test
     settings: {"timeframe_minutes": 45, "ema": {"fast": 9, "slow": 20, "cross_within_bars": 20, "average": "DEMA"}, "volume": {"enabled": false}, "hold": {"horizon": "next_open"}, "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": true}, "extras": {"who": {"enabled": true, "kind": "index"}, "direction": {"enabled": true, "side": "breakout"}, "time_window": {"enabled": true, "from_minutes_after_open": 255, "to_minutes_after_open": 375}}}
   - id: strong-running-trend
     name: "Strong running trend"

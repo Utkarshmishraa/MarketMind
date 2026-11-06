@@ -10,7 +10,7 @@
 |---|---|---|---|
 | ai | `bde29c88` | 7 Nov 01:33 IST | deploy/gate of bde29c88, check passed |
 | broker | `bde29c88` | 7 Nov 01:33 IST | deploy/gate of bde29c88, check passed |
-| collector | `bde29c88` | 7 Nov 01:35 IST | deploy collector bde29c88, check passed |
+| collector | `bde29c88` | 7 Nov 01:37 IST | deploy collector bde29c88, check passed |
 | ideas | `bde29c88` | 7 Nov 01:33 IST | deploy/gate of bde29c88, check passed |
 | jobs | `bde29c88` | 7 Nov 01:33 IST | deploy/gate of bde29c88, check passed |
 | market-data | `bde29c88` | 7 Nov 01:33 IST | deploy/gate of bde29c88, check passed |
@@ -19,14 +19,14 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 7 Nov 01:37 IST · `bde29c88` · collector deployed, check passed · collector at bde29c88; no ticket names this commit
 - 7 Nov 01:35 IST · `bde29c88` · collector deployed, check passed · collector at bde29c88; no ticket names this commit
-- 7 Nov 01:33 IST · `bde29c88` · deployed, check passed · T-1342, T-1350, T-2347, T-2756, T-2891, T-3050, T-3062, T-3076, T-3080, T-3082, T-3084, T-3085, T-3089, T-3090, T-3091, T-3092, T-3093, T-3095, T-3096, T-3098, T-3099, T-3100, T-3101, T-3102, T-3103, T-3104, T-3109, T-3110, T-3111, T-3114, T-3115, T-3119, T-3121, T-3123, T-3125, T-3126, T-3129, T-3132, T-3133, T-3141, T-3142, T-3144, T-3146, T-3148, T-3149, T-3153, T-3154, T-3157, T-3158, T-3164
+- 7 Nov 01:33 IST · `bde29c88` · deployed, check passed · T-1342, T-1350, T-2347, T-2756, T-2891, T-3050, T-3062, T-3076, T-3080, T-3082, T-3084, T-3085, T-3089, T-3090, T-3091, T-3092, T-3093, T-3095, T-3096, T-3098, T-3099, T-3100, T-3101, T-3102, T-3103, T-3104, T-3109, T-3110, T-3111, T-3114, T-3115, T-3119, T-3121, T-3123, T-3125, T-3126, T-3129, T-3132, T-3133, T-3134, T-3141, T-3142, T-3144, T-3146, T-3148, T-3149, T-3151, T-3152, T-3153, T-3154, T-3157, T-3158, T-3164
 - 6 Nov 18:20 IST · `62902b41` · deployed (trades), check passed · trades at 62902b41; no ticket names this commit
 - 6 Nov 17:21 IST · `9d391510` · collector deployed, check passed · collector at 9d391510; no ticket names this commit
-- 6 Nov 17:20 IST · `9d391510` · deployed, check passed · T-2917, T-2943, T-2984, T-2996, T-2999, T-3003, T-3028, T-3033, T-3043, T-3051, T-3074, T-3079, T-3097
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (66):
+**Open P0/P1 tickets** (67):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -36,6 +36,7 @@
 - T-3132 P0 (in review): Independent audit: are cost and spread values and code correct, per primary sources, and has any code softene…
 - T-3144 P0 (in review): My strategy: live alerts from the owner's setups with somewhat positive results (EMA and DEMA crosses, the st…
 - T-3146 P0 (in review): Tune the five My strategy candidates for the best honest outcome on measured costs; live on Sun 8 Nov Muhurat…
+- T-3168 P0 (in review): Late-day index calls buys the contract it was tested on: at least 15 days from expiry, not the nearest weekly
 - T-1581 P1 (unknown): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
 - T-1613 P1 (in review): Special-session reader: Muhurat Sun 8 Nov 2026 (cited in session_schedule.yaml) must open the app's session,…
 - T-1642 P1 (in review): Muhurat MIS square-off times from a cited Zerodha source (broker_rules.yaml)
@@ -52,8 +53,7 @@
 - T-2762 P1 (in review): Confirmation groups (mandate 4.1-4.2): 7 groups, one vote each, stored at signal time, trend-contradiction wa…
 - T-2769 P1 (in review): Forward paper test: NIFTY BANK Supertrend(7,4) flip on 30m, ATM option, exit on opposite flip or 15:15 (PROMI…
 - T-2892 P1 (todo): Option bars still fall back to Kite history in session (~520 option history reads 09:30-10:30, historical bus…
-- T-2904 P1 (in review): Options page in session shows 'Change in positions today' and 'Near-price signals' STALE 15 min at 12:04 (opt…
-- … and 41 more (Development page)
+- … and 42 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
