@@ -62,7 +62,8 @@ export function privateStripPath(pathname) {
 const PRIVATE_ARRAYS = new Set(['active', 'positions', 'personal_positions', 'my_trades']);
 const PRIVATE_DROP = new Set(['closed_today', 'personal_match', 'personal_match_basis', 'personal', 'taken', 'not_taken',
   'open_risk', 'your_trade',
-  'direction_exposure']);   // T-3114: "you hold 2 bullish positions" on an idea row
+  'direction_exposure',   // T-3114: "you hold 2 bullish positions" on an idea row
+  'exposure']);   // T-3114: the correlated-exposure block names held contracts (card_risk)
 
 /** A row about the owner's own position: a PERSONAL_TRADE event, one naming a position or a held link. */
 export function isPersonalRow(row) {

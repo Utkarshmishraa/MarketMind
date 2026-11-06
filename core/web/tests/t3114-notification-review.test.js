@@ -190,6 +190,11 @@ describe('T-3114 a viewer never sees your held direction', () => {
     expect(JSON.stringify(body)).not.toContain('you hold');          // old: read through /api/private-read/monitor
     expect(body.alerts[0].rank).toBe(1);
   });
+
+  it('stripPrivate removes the correlated-exposure block that names held contracts', () => {
+    const body = stripPrivate({queue: {items: [{event_id: 'e', exposure: {state: 'CORRELATED', text: 'you hold NIFTY 24500 CE'}}]}});
+    expect(JSON.stringify(body)).not.toContain('you hold');
+  });
 });
 
 describe('T-3114 a card and its alert row', () => {
