@@ -98,8 +98,10 @@ export function studyEvidenceRows(body) {
   const y = list(e.years).slice(-1)[0];   // the newest year tried (the server sorts them)
   if (y) {
     const over = num(y.over_budget_families) || 0;
-    rows.push({key: 'budget', label: `Budget ${y.year}`, value: `${count(y.trials)} of ${count(y.budget)}`, level: over ? 'watch' : undefined,
-      sentence: `${y.year}: ${count(y.trials)} trials against a budget of ${count(y.budget)} for the ${count(y.families)} idea types tried${over ? `; ${count(over)} idea type${over === 1 ? ' is' : 's are'} over budget` : ''}. Warning only, never a gate.`});
+    // T-3041 (live 6 Nov: "726 of 270"): trials are not a share of the plan, they can pass it; said as two facts
+    const pastPlan = num(y.trials) !== null && num(y.budget) !== null && y.trials > y.budget;
+    rows.push({key: 'budget', label: `Trial plan ${y.year}`, value: pastPlan ? `${count(y.trials)} tried; plan was ${count(y.budget)}` : `${count(y.trials)} of ${count(y.budget)} planned`, level: over || pastPlan ? 'watch' : undefined,
+      sentence: `${y.year}: ${count(y.trials)} variants tried; the plan was at most ${count(y.budget)} for the ${count(y.families)} idea types tried${over ? `; ${count(over)} idea type${over === 1 ? ' is' : 's are'} past its share` : ''}. Warning only, never a gate.`});
   }
   const spent = num(e.holdouts_spent) || 0;
   rows.push({key: 'holdouts', label: 'Holdouts read', value: count(spent),
