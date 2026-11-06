@@ -8704,6 +8704,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/leases.py, class: OPERATIONS, names: ["BACKFILL_SETTLE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/collector/universe_rank.py, class: OPERATIONS, names: ["STREAM_DAY_FILE_MAX_AGE_DAYS"],
+     reason: "T-3050: a daily-bar file this old is a delisted or renamed stock, so it is not subscribed; housekeeping, no trading value"}
   - {file: core/collector/reconcile_sample.py, class: OPERATIONS, names: ["TOP_EXAMPLES"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/spool.py, class: OPERATIONS, names: ["MINUTES_WRITE_EVERY_S"],
