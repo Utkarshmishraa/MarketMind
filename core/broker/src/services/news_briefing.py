@@ -35,7 +35,7 @@ from src.services import ai_gateway
 
 _log = get_logger("broker.news_briefing", component="NEWS")   # shared.observability transport
 
-IST = timezone(timedelta(hours=5, minutes=30))
+IST = shared.session.IST
 SCHEMA = "aiad.news.briefing.v1"
 NOT_YET = "No briefing yet"
 NOT_CAUSE = "Price change since the first report, from recorded prices. It does not say the news caused the move."
