@@ -8,14 +8,14 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed |
-| broker | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed |
+| ai | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed (record says deploying) |
+| broker | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed (record says deploying) |
 | collector | `27c31858` | 5 Nov 01:18 IST | deploy collector 27c31858, check passed |
-| ideas | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed |
-| jobs | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed |
-| market-data | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed |
-| trades | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed |
-| web | `a5841dc0` | 6 Nov 07:03 IST | deploy/gate of a5841dc0, check passed |
+| ideas | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed (record says deploying) |
+| jobs | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed (record says deploying) |
+| market-data | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed (record says deploying) |
+| trades | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed (record says deploying) |
+| web | `54ddfb8b` | 6 Nov 07:10 IST | deploy/gate of 54ddfb8b (record says deploying) |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
