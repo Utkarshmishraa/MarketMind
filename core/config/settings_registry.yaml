@@ -5673,14 +5673,16 @@ settings:
     model_gain_rs_per_trade: 180
     ci95_rs_per_trade: [94, 261]
   label: Modelled option prices benchmark
-  meaning: 'T-2997: how much kinder the modelled (Black-Scholes) option prices were than the recorded Kite prices on the same 1,191 trades (6 Nov 2026 benchmark, T-2647): +Rs 180 a trade (likely +94 to +261). Every backtest figure from modelled option prices is shown as an upper bound with this figure (Backtest page rows, certification list, Desk past results and stage line). Display only: no gate or certification reads it; a modelled figure is never certified.'
+  meaning: 'T-2997: how much kinder the modelled (Black-Scholes) option prices were than the recorded Kite prices on the same 1,191 trades (6 Nov 2026 benchmark, T-2647): +Rs 180 a trade (likely +94 to +261). Every backtest figure from modelled option prices is shown as an upper bound with this figure (Backtest page rows, certification list, Desk past results and stage line). T-3009 (owner decision 6 Nov 2026 05:30 IST): model_gain_rs_per_trade is also THE haircut of the idea-type proof rule (card readiness): a backtest on modelled option prices supports a type only when its net per trade after costs stays positive after this many rupees are taken off every modelled trade; recorded-price trades are not cut; an unreadable figure fails closed. No backtest gate or certification reads it; a modelled figure is never certified.'
   unit: block
   range: see keys
-  risk_class: DISPLAY
+  risk_class: TRADING_RULE
   status: UNCALIBRATED
-  enforcement: ADVISORY
+  enforcement: ENFORCED
+  enforcement_evidence: 'ideas/ideas/type_lifecycle.py _haircut (from each MODELLED row''s upper_bound.benchmark, backtest/model_bound.py) -> ideas/ideas/card_readiness.py type_proof'
   decided_by: ARCHITECT
   how_to_change: 'Replace the figures when the benchmark (backtest.tools.iv_benchmark) is run again: ask your developer or assistant.'
+  note: 'UNCALIBRATED, not VALIDATED_BY_FIT: the 6 Nov benchmark (local-data/reviews/2026-11-06-option-pricing-benchmark.txt, 1,191 REAL_OPTION trades 28 Sep-4 Nov 2026, session-bootstrap interval Rs +94 .. +261) is a measurement with its method written before the numbers, but it has no committed pre-registration file and no holdout_spent.jsonl row, so it does not meet the fit evidence. One pooled figure: the per-group bias differs (index Rs +375, STAGED_BREAKOUT Rs +251, INTRADAY_BREAKOUT Rs +59 a trade).'
 - id: safety.host_guard
   group: safety
   source:

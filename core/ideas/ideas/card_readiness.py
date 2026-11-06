@@ -112,6 +112,11 @@ def type_proof(key: tuple, records: dict | None, families: list[dict] | None, cf
       losing backtest proves nothing (fails closed). T-2901: a type whose backtest has trades only in recent (holdout)
       sessions (type_lifecycle.RECENT_ONLY: the INTRADAY option families) also needs that sample to reach the
       certification minimum (risk.yaml backtest_gate min_trades / min_sessions); below it, or unknown, it fails closed.
+      T-3009 (owner decision 6 Nov 2026 05:30 IST): trades on MODELLED option prices count only after the measured
+      modelled-price bias per trade is taken off (type_lifecycle._haircut: backtest.yaml modelled_premium_benchmark,
+      Rs 180 a trade on 6 Nov); the card says "backtest (modelled prices, ₹180/trade haircut) supports it" or "does not
+      support it after the haircut"; an unreadable haircut fails closed; recorded-price rows are unchanged. The
+      backtest rows carry no R average, so only the rupee figure is cut (the R check reads the live-data paper record).
 
     -> {type, proven, why (the card's one-line reason, None when proven), line (the proven type in words), figures,
     failing, n, need, mean_net_rupees, mean_net_r, backtest, label}. Pure."""
@@ -145,6 +150,13 @@ def type_proof(key: tuple, records: dict | None, families: list[dict] | None, cf
         fails.append("the backtest does not support it yet (no backtest of this type)")
     elif ev.get("expectancy_rs") is None:
         fails.append(f"the backtest does not support it yet ({ev['trades']:,} modelled trades, no result after costs)")
+    elif ev.get("modelled_trades") and ev.get("expectancy_after_haircut_rs") is None:
+        fails.append("the backtest does not support it yet (modelled prices, and the modelled-price haircut could not "
+                     "be read)")
+    elif ev.get("modelled_trades") and not float(ev["expectancy_after_haircut_rs"]) > 0:
+        fails.append(f"the backtest ({_haircut_words(ev)}) does not support it after the haircut "
+                     f"({ev['trades']:,} modelled trades, {rupees(float(ev['expectancy_rs']), signed=True)} per trade "
+                     f"after costs, {rupees(float(ev['expectancy_after_haircut_rs']), signed=True)} after the haircut)")
     elif not float(ev["expectancy_rs"]) > 0:
         fails.append(f"the backtest does not support it yet ({ev['trades']:,} modelled trades, "
                      f"{rupees(float(ev['expectancy_rs']), signed=True)} per trade after costs)")
@@ -158,12 +170,19 @@ def type_proof(key: tuple, records: dict | None, families: list[dict] | None, cf
     if fails:
         failing = " and ".join(fails) if len(fails) < 3 else ", ".join(fails[:-1]) + " and " + fails[-1]
         return {**out, "failing": failing, "why": f"Type not proven yet: {figures}, but {failing}"}
+    backtest = (f"backtest ({_haircut_words(ev)}) supports it: "
+                f"{rupees(float(ev['expectancy_after_haircut_rs']), signed=True)} per trade after the haircut"
+                if ev.get("modelled_trades") else f"backtest {rupees(float(ev['expectancy_rs']), signed=True)} per trade")
     return {**out, "proven": True,
-            "line": (f"Type proven: {figures}; backtest {rupees(float(ev['expectancy_rs']), signed=True)} per trade over "
-                     f"{ev['trades']:,} modelled trades"
+            "line": (f"Type proven: {figures}; {backtest} over {ev['trades']:,} modelled trades"
                      + (" (recent sessions only)" if ev.get("basis") == RECENT_ONLY else "")
                      # T-2997: a MODELLED-premium backtest figure is an upper bound of the recorded prices
                      + (f". {ev['upper_bound']}" if ev.get("upper_bound") else ""))}
+
+
+def _haircut_words(ev: dict) -> str:
+    """'modelled prices, ₹180/trade haircut' (T-3009)."""
+    return f"modelled prices, {rupees(float(ev['haircut_rs_per_trade']))}/trade haircut"
 
 
 def type_label(key: tuple) -> str:

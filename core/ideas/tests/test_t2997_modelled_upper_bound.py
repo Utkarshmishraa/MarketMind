@@ -111,15 +111,18 @@ def test_the_desk_figures_of_a_modelled_verdict_carry_the_label_and_still_hold()
     assert real["upper_bound"] is None and "upper_bound" not in backtest_gate.hold_figures(real)
 
 
-def test_stage_and_proof_lines_say_upper_bound_and_the_proof_rule_is_unchanged(cfg):  # noqa: F811
+def test_stage_and_proof_lines_say_upper_bound(cfg):  # noqa: F811
+    """T-3009 (owner decision 6 Nov 2026) changed the verdict side: a modelled backtest now counts after the haircut
+    (test_t3009_modelled_haircut); the T-2997 label still follows the line."""
     key = ("INTRADAY_BREAKDOWN", "BUY", "OPTION")
-    modelled = [{"family": "INTRADAY_BREAKDOWN", "side": "PE", "trades": 800, "expectancy_rs": 25.0,
+    modelled = [{"family": "INTRADAY_BREAKDOWN", "side": "PE", "trades": 800, "expectancy_rs": 250.0,
                  "upper_bound": model_bound.upper_bound(COMMITTED_LAYER, BENCH)}]
     plain = [{k: v for k, v in modelled[0].items() if k != "upper_bound"}]
     good = {key: {"n": 40, "mean_net_rupees": 300.0, "mean_net_r": 0.2}}
     with_label, without = (card_readiness.type_proof(key, good, f, cfg) for f in (modelled, plain))
-    assert with_label["proven"] == without["proven"]                   # the label changes words, never the verdict
-    assert with_label["line"] == f"{without['line']}. {WORDS}"
+    assert with_label["proven"] and without["proven"]                  # +250 stays positive after the ₹180 haircut
+    assert with_label["line"] == (f"{without['line']}".replace("backtest +₹250 per trade", "backtest (modelled prices, "
+                                  "₹180/trade haircut) supports it: +₹70 per trade after the haircut") + f". {WORDS}")
     backtested = L.stage(key, modelled, {}, cfg)
     assert backtested["state"] == L.BACKTESTED and backtested["text"].endswith(f"no paper idea yet. {WORDS}")
     assert L.stage(key, plain, {}, cfg)["text"].endswith("no paper idea yet")

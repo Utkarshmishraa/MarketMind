@@ -45,10 +45,45 @@ def type_of_backtest_row(row: dict) -> tuple[str, str, str] | None:
     return None
 
 
+def _haircut(priced: list[dict], weight: int) -> dict:
+    """T-3009 (owner decision 6 Nov 2026 05:30 IST): a backtest figure from MODELLED option prices counts for the proof
+    only after a haircut of the measured modelled-price bias per modelled trade (the 6 Nov option-pricing benchmark:
+    the model gave Rs 180 a trade more than the recorded premiums; ONE config value, backtest.yaml
+    modelled_premium_benchmark.model_gain_rs_per_trade, which every MODELLED row carries in ``upper_bound.benchmark``).
+    A row's modelled trades are its ``modelled_trades`` (all its trades when it has an upper bound and no count).
+    -> {modelled_trades, haircut_rs_per_trade, expectancy_after_haircut_rs}: the trade-weighted net per trade with
+    every modelled trade cut by the haircut; with no modelled trade the figure is unchanged (recorded prices); with
+    modelled trades and no readable benchmark it is None (fails closed)."""
+    modelled, gains = 0, set()
+    total = 0.0
+    for f in priced:
+        trades = int(f["trades"])
+        total += float(f["expectancy_rs"]) * trades
+        bound = f.get("upper_bound") if isinstance(f.get("upper_bound"), dict) else None
+        count = f.get("modelled_trades")
+        mine = min(int(count), trades) if count is not None else (trades if bound else 0)
+        if mine <= 0:
+            continue
+        modelled += mine
+        gain = ((bound or {}).get("benchmark") or {}).get("model_gain_rs_per_trade")
+        gains.add(float(gain) if isinstance(gain, (int, float)) and not isinstance(gain, bool) and gain >= 0 else None)
+    if not weight:
+        return {"modelled_trades": modelled, "haircut_rs_per_trade": None, "expectancy_after_haircut_rs": None}
+    if not modelled:
+        return {"modelled_trades": 0, "haircut_rs_per_trade": None,
+                "expectancy_after_haircut_rs": round(total / weight, 2)}
+    if None in gains or len(gains) != 1:   # unreadable, or rows built from two different benchmarks: fail closed
+        return {"modelled_trades": modelled, "haircut_rs_per_trade": None, "expectancy_after_haircut_rs": None}
+    cut = gains.pop()
+    return {"modelled_trades": modelled, "haircut_rs_per_trade": cut,
+            "expectancy_after_haircut_rs": round((total - cut * modelled) / weight, 2)}
+
+
 def backtest_evidence(key: tuple, families: list[dict]) -> dict | None:
     """{trades, expectancy_rs, certified, approved} of the backtest rows that test this type, None when none has a
     trade. ``expectancy_rs``: the trade-weighted net rupees per modelled trade after modelled costs of the rows that
-    state one (None when none does)."""
+    state one (None when none does). T-3009: plus ``_haircut``'s modelled_trades, haircut_rs_per_trade and
+    expectancy_after_haircut_rs (the figure the proof rule judges)."""
     rows = [f for f in families if type_of_backtest_row(f) == tuple(key) and int(f.get("trades") or 0) > 0]
     if not rows:
         return None
@@ -64,6 +99,7 @@ def backtest_evidence(key: tuple, families: list[dict]) -> dict | None:
            # T-2997: rows from MODELLED option prices are an upper bound of the recorded prices (the rows' own words)
            "upper_bound": next((f["upper_bound"]["text"] for f in rows
                                 if isinstance(f.get("upper_bound"), dict) and f["upper_bound"].get("text")), None)}
+    out.update(_haircut(priced, weight))
     if not long_run:
         out.update(basis=RECENT_ONLY, sessions=min(int(f.get("sessions") or 0) for f in rows),
                    enough=all(f.get("enough") is True for f in rows), minimum=rows[0].get("minimum"))
