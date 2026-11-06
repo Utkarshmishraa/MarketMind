@@ -361,6 +361,31 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         return Response(json.dumps(body,
                                    separators=(",", ":")), media_type="application/json")
 
+    @app.get("/api/market/recorded")
+    async def market_recorded(symbol: str = Query(min_length=1, max_length=40),
+                              from_: str = Query(alias="from", min_length=19, max_length=19),
+                              to: str = Query(min_length=19, max_length=19)):
+        """T-3109: the bars of one NSE stock or index that this service has ALREADY recorded in [from, to] IST, per
+        interval: the held day pieces and the stored instrument master only, with NO Kite call. A News story's price
+        reaction reads it; a stock with nothing held answers empty lists, labelled RECORDED, never a fetched bar."""
+        from datetime import datetime
+        from shared.contracts.kite_names import index_root, index_spot_name, INDEX_EXCHANGE
+        try:
+            start, end = datetime.fromisoformat(from_), datetime.fromisoformat(to)
+        except ValueError as exc:
+            raise KiteError("Recorded range must use YYYY-MM-DD HH:MM:SS", "INVALID") from exc
+        if start > end:
+            raise KiteError("Recorded range start must not follow end", "INVALID")
+        root = index_root(symbol)
+        name, exchange = (index_spot_name(root), INDEX_EXCHANGE.get(root, "NSE")) if root else (symbol.strip().upper(), "NSE")
+        master, cache = getattr(data.kite, "_master", None), getattr(data.kite, "candle_cache", None)
+        rows = await asyncio.to_thread(master.as_of, exchange, end.date(), name) if master is not None else []
+        rows = rows or (await asyncio.to_thread(master.as_of, exchange, start.date(), name) if master is not None else [])
+        token = rows[0]["instrument_token"] if rows else None
+        bars = {interval: (await cache.held(token, interval, start, end, False) if token and cache is not None else [])
+                for interval in ("minute", "5minute", "day")}
+        return {"symbol": name, "token": token, "bars": bars, "provider": "RECORDED", "kite_calls": 0}
+
     @app.get("/api/market/option-chain-symbols")
     async def option_chain_symbols():
         """T-1566: the underlyings this service builds an option chain for (config/instruments.yaml rows with an

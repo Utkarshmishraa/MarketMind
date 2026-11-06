@@ -77,6 +77,9 @@ def news(
     linked_only: bool = Query(default=False),
     about: str = Query(default="", max_length=200),
 ) -> NewsListResponse:
+    from src.services.news_briefing import push_watch_soon
+
+    push_watch_soon()   # T-3109: which stocks' stories to brief ahead (symbols only, in the background, at most every 15 min)
     payload = _facade().list_news(
         region=region,
         large_only=large_only,
@@ -164,6 +167,15 @@ def news_item(
     if not item:
         raise HTTPException(status_code=404, detail="News item not found")
     return NewsDetailResponse(**item)
+
+
+@router.get("/news/{item_id}/briefing")
+def news_item_briefing(item_id: str) -> dict:
+    """T-3109: the story drawer's briefing (checked AI summary, earlier related stories, price reaction from recorded
+    data). Answers at once, "No briefing yet" included; holds no personal data; never calls Kite."""
+    from src.services import news_briefing
+
+    return news_briefing.get_briefing(item_id)
 
 
 @router.post("/dedupe", response_model=DedupeResponse)
