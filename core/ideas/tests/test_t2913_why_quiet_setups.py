@@ -24,7 +24,7 @@ def _family(name, stored, alerted, held, never_stored, reasons):
 def test_every_row_reconciles_with_the_live_numbers():
     ideas, notify = [], []
     for fam in (_family("INTRADAY_BREAKOUT", 37, 0, 63, 33, ["duplicate", "follows_silenced_idea", "min_score"]),
-                _family("STAGED_BREAKOUT", 153, 12, 142, 4, ["side_cap", "duplicate"]),
+                _family("STAGED_BREAKOUT", 153, 12, 142, 4, ["regime_against", "duplicate"]),
                 _family("STAGED_BREAKDOWN", 13, 0, 12, 0, ["min_score"])):
         ideas += fam[0]
         notify += fam[1]
@@ -46,9 +46,9 @@ def test_every_row_reconciles_with_the_live_numbers():
 def test_a_card_hold_moves_an_alerted_setup_to_held_and_the_row_still_adds_up():
     ideas = [{"idea_id": f"s{i}", "family": "STAGED_BREAKOUT", "entry_at": None} for i in range(5)]
     notify = [{"idea_id": f"s{i}", "family": "STAGED_BREAKOUT", "shown": 1, "reason": None} for i in range(3)]
-    [row] = wq.summarize(ideas, notify, {}, holds={"s0": "side_cap"})
+    [row] = wq.summarize(ideas, notify, {}, holds={"s0": "regime_against"})
     assert (row["setups"], row["alerted"], row["held"], row["waiting"]) == (5, 2, 1, 2)
-    assert row["held_by"] == {"side_cap": 1}
+    assert row["held_by"] == {"regime_against": 1}
 
 
 def test_a_family_with_only_a_stored_idea_is_waiting():

@@ -1067,7 +1067,7 @@ settings:
     type_proof_bootstrap_samples: 2000
     type_proof_bootstrap_seed: 293
   label: Entry cards near the plan exit, on old levels, or of an unproven idea type
-  meaning: 'T-2690 (2 Nov 2026: KEI re-offered as decidable at 15:00, 15 min before the 15:15 plan exit, on levels computed 142 min earlier). No entry card is Ready to take within plan_exit_buffer_minutes of the plan exit (early_exit.yaml time_stop.last_exit_ist), and a side-capped card is not re-offered then; a card whose levels were computed more than levels_max_age_minutes before its activation says "Levels are N min old". Alert-quality rule, fails closed (an unreadable plan exit or rule holds the card). T-2688 (owner decision 2 Nov 2026 night): an idea type (family + side + segment) is watch only until its paper record (the one paper ledger, LIVE priced ideas) has at least type_proof_min_ideas ideas with a mean net per lot after costs above type_proof_min_mean_net_rupees; T-2878 (owner decision 5 Nov 2026 10:55): AND their mean net R after costs is positive AND the type''s backtest makes money after costs (card_readiness.type_proof, the one proof verdict every reader uses); an unreadable ledger or backtest proves nothing. T-2766 (owner decision 6 Nov 2026, local-data/reviews/2026-11-05-proof-rule.txt A + B): AND the ideas come from at least type_proof_min_sessions trading days, no one day holds more than type_proof_max_session_share of them, and the lower end of the session-clustered type_proof_ci_level bootstrap interval of their rupee mean (whole days resampled, type_proof_bootstrap_samples resamples, fixed seed type_proof_bootstrap_seed; backtest/baseline.expectancy_interval via paper_scores.clustered_lower_bound) is above type_proof_min_mean_net_rupees; a type at Research (no backtest evidence) is never proven. The card names each failing check in plain words. Not the backtest gate (D-006).'
+  meaning: 'T-2690 (2 Nov 2026: KEI re-offered as decidable at 15:00, 15 min before the 15:15 plan exit, on levels computed 142 min earlier). No entry card is Ready to take within plan_exit_buffer_minutes of the plan exit (early_exit.yaml time_stop.last_exit_ist); a card whose levels were computed more than levels_max_age_minutes before its activation says "Levels are N min old". Alert-quality rule, fails closed (an unreadable plan exit or rule holds the card). T-2688 (owner decision 2 Nov 2026 night): an idea type (family + side + segment) is watch only until its paper record (the one paper ledger, LIVE priced ideas) has at least type_proof_min_ideas ideas with a mean net per lot after costs above type_proof_min_mean_net_rupees; T-2878 (owner decision 5 Nov 2026 10:55): AND their mean net R after costs is positive AND the type''s backtest makes money after costs (card_readiness.type_proof, the one proof verdict every reader uses); an unreadable ledger or backtest proves nothing. T-2766 (owner decision 6 Nov 2026, local-data/reviews/2026-11-05-proof-rule.txt A + B): AND the ideas come from at least type_proof_min_sessions trading days, no one day holds more than type_proof_max_session_share of them, and the lower end of the session-clustered type_proof_ci_level bootstrap interval of their rupee mean (whole days resampled, type_proof_bootstrap_samples resamples, fixed seed type_proof_bootstrap_seed; backtest/baseline.expectancy_interval via paper_scores.clustered_lower_bound) is above type_proof_min_mean_net_rupees; a type at Research (no backtest evidence) is never proven. The card names each failing check in plain words. Not the backtest gate (D-006).'
   unit: block
   range: 'plan_exit_buffer_minutes > 0; levels_max_age_minutes > 0; type_proof_min_ideas >= 1; type_proof_min_mean_net_rupees any rupee value (0 = positive); type_proof_min_sessions >= 1; 0 < type_proof_max_session_share <= 1; 0 < type_proof_ci_level < 1; type_proof_bootstrap_samples >= 100; type_proof_bootstrap_seed any integer'
   risk_class: TRADING_RULE
@@ -1269,25 +1269,6 @@ settings:
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
   note: 'House values (common textbook periods 14 / 20 / 50 and bands 55 / 45), no exchange or broker source, not calibrated: the performance matrix measures them.'
-- id: rules.side_cap
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/ideas.yaml
-    path: side_cap
-  default:
-    enabled: true
-    max_open_same_side: 3
-  label: Open option ideas of one direction (cap)
-  meaning: 'T-2014. At most max_open_same_side option ideas of one direction (bullish CE / bearish PE) raised and live at a time across all stocks and indices. The next one is recorded with reason SIDE_CAP and shown as information, not approvable. Owner 30 Oct 2026: only live ideas hold a slot (an idea that ended, or whose entry card lapsed, was rejected or is information only, frees it); the cap is decided again at every entry alert, and a held idea becomes approvable inside its own approval window when a slot frees.'
-  unit: block
-  range: 'enabled true | false; max_open_same_side >= 1'
-  risk_class: TRADING_RULE
-  status: UNCALIBRATED
-  enforcement: ENFORCED
-  decided_by: USER
-  how_to_change: 'Ask your developer or assistant to make the change.'
-  note: 'Risk reduction from the 26 Oct 2026 expert review (#6: 10 PE then 21 CE ideas within two hours were one market bet). House value, not a market rule; no exchange source applies; not replay-calibrated.'
 - id: rules.strike_liquidity
   group: rules
   source:
@@ -2602,7 +2583,7 @@ settings:
     path: monitoring.max_entry_age_minutes
   default: 5
   label: Oldest entry still offered
-  meaning: An entry alert (IDEA, NEW_IDEA, ACTIVATED) found more than this long after its bar closed is never offered as an entry; it is kept as evidence and shown once as a "Missed - arrived N min late" information row with the live price. An unreadable bar or detection time counts as too old (fails closed). Entries under 90 s are unchanged; 90 s up to this limit keep the LATE label. T-2692 (2 Nov 2026) the same limit stops a side-capped card being re-offered later than this after its bar, and every live-pass entry is aged when it is saved (a history-conflict successor too).
+  meaning: An entry alert (IDEA, NEW_IDEA, ACTIVATED) found more than this long after its bar closed is never offered as an entry; it is kept as evidence and shown once as a "Missed - arrived N min late" information row with the live price. An unreadable bar or detection time counts as too old (fails closed). Entries under 90 s are unchanged; 90 s up to this limit keep the LATE label. T-2692 (2 Nov 2026) every live-pass entry is aged when it is saved (a history-conflict successor too).
   unit: minutes
   range: 5-60
   risk_class: TRADING_RULE
@@ -5950,6 +5931,12 @@ settings:
       - STOCK_IDEA
       events:
       - STOP_HIT
+    new_idea:
+      events:
+      - IDEA
+      - NEW_IDEA
+      - ACTIVATED
+      - READY_TO_TAKE
     system:
       events:
       - SERVICE_DOWN
@@ -6151,6 +6138,9 @@ settings:
         LIQUIDITY_WORSENED: 900
         LIQUIDITY_IMPROVED: 900
     supersedes:
+      ACTIVATED:
+      - IDEA
+      - NEW_IDEA
       STOP_HIT:
       - STOP_NEAR
       - STOP_APPROACHING
@@ -6257,66 +6247,30 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'User request 9 Oct 2026 (live client demo). 3 bars = 15 min = ideas.yaml staged.watch_hold_minutes; 1.0 ATR(5m) = one bar''s average true range (Wilder). Both UNCALIBRATED; replay before trusting them. T-1023 (18 Oct 2026): replayed on a price-only proxy of the NIFTY direction (the real context series was never stored) over 10 years of 5-minute bars, pre-registered, holdout Feb 2023 to Oct 2026 (914 sessions). The shown side has a small but real directional edge (current 3 bars / 1.0 ATR: +0.80 bp over 60 minutes, 95% interval 0.18 to 1.43, passes Holm); the whole grid of confirm bars and band is flat, no cell beats the current one, and the hysteresis cuts flips from about 14 to 3 a day. So the values are neither fitted nor wrong; they stay as chosen and are not changed. Proxy only: repeat on the real context series when enough sessions are recorded. Study: docs/reviews/2026-10/t1023-calibration-study.md.'
-- id: alerts.new_idea_sound
+- id: alerts.idea_flow
   group: alerts
   source:
     kind: yaml
     file: core/config/alerts.yaml
-    path: new_idea_sound
-  default: top_ranked
-  label: New-idea sound
-  meaning: Which new ideas waiting for approval play the chime. top_ranked = every index idea (underlying listed as segment
-    INDEX in instruments.yaml) plus stock ideas whose underlying and direction are in the day's top-N daily scan (ranked by
-    score, ideas.yaml ranking.top_n); all = every new idea; off = none.
-    A silent idea is still listed, with a note that it is not top-ranked. Exit and stop sounds always play.
-  unit: choice
-  range: top_ranked | all | off
+    path: idea_flow
+  default:
+    window_seconds: 300
+    rings_per_window: 6
+    shown_last_from: '14:30'
+    rank_weights:
+      verified: 8
+      index: 4
+      shown_last: -8
+  label: How loudly new ideas arrive
+  meaning: 'T-3092 (owner 6 Nov 2026). Every idea always has its row in the alert box and on the Desk. In each window the highest-ranked rings_per_window ideas ring one by one; the rest share one notice that names the count and direction, with one sound. A Ready, verified idea always rings on its own. Nothing is blocked or dropped by count.'
+  unit: block
+  range: 'window_seconds > 0; rings_per_window >= 0; shown_last_from HH:MM or a session anchor; rank_weights numbers'
   risk_class: DISPLAY
-  status: NOT_APPLICABLE
+  status: UNCALIBRATED
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Owner''s notification preference, 8 Oct 2026 17:45 (DECISION-LEDGER NOTE): new-idea sound for top-ranked ideas only,
-    as recommended by the market expert panel (docs/reviews/2026-10/market-expert-panel-2026-10-08.md U-Q4a, which proposed
-    top 3 per session). Presentation only; no alert is dropped. The rank itself is UNPROVEN (panel Q4 risk). That every
-    index idea counts as top-ranked, and the top-N scan cut, were implementation choices of the lead (commit 06862fd2,
-    8 Oct 2026); no owner statement on them is recorded. T-879.'
-- id: alerts.new_idea_sound_until
-  group: alerts
-  source:
-    kind: yaml
-    file: core/config/alerts.yaml
-    path: new_idea_sound_until
-  default: INDEX.close
-  label: No new-idea sound after
-  meaning: From this IST time no new idea plays a sound (it is still listed, with "no sound after <time>", which since T-874 is the index / CAS continuous close). Exit and stop sounds
-    always play.
-  unit: time (IST)
-  range: HH:MM
-  risk_class: DISPLAY
-  status: NOT_APPLICABLE
-  enforcement: ADVISORY
-  decided_by: USER
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Owner''s notification preference, 8 Oct 2026 (no new-idea sound after the last entry time), as recommended by the market expert panel (U-Q4b). The time followed the last-entry time: 14:45 (the owner''s rule, per the 16 Oct audit) until T-874, now the schedule anchor INDEX.close (NSE/CMTR/73362). T-879.'
-- id: alerts.daily_summary_from
-  group: alerts
-  source:
-    kind: yaml
-    file: core/config/alerts.yaml
-    path: daily_summary_from
-  default: '15:45'
-  label: Daily summary available from
-  meaning: The read-only "Today's summary" in desk Review (alerts, gate failures, duplicates, paper outcomes by rank tier, your
-    trades and advisory rules broken) is shown from this IST time. Nothing is sent outside the app.
-  unit: time (IST)
-  range: HH:MM
-  risk_class: DISPLAY
-  status: NOT_APPLICABLE
-  enforcement: ADVISORY
-  decided_by: USER
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'The 15:45 daily summary was recommended by the market expert panel (docs/reviews/2026-10/market-expert-panel-2026-10-08.md Q4, lead-decides item 4, which also set the time); the owner chose it as one of the safeguards on 8 Oct 2026 17:45 (DECISION-LEDGER NOTE). T-879.'
+  note: 'The order is shown first, not quality: evidence review 6 Nov 2026 (local-data/reviews/2026-11-06-alert-review/evidence.txt) found nothing that picks winners ahead of time (0 of 68 session tests pass correction); its load figures set the 5-minute window. Tier and rank are stamped on every alert when it fires, so later sessions can measure them.'
 - id: rules.strategy_families
   group: rules
   source:
@@ -8416,6 +8370,8 @@ code_constants:
      reason: "T-2642: how many rows the research summary lists and how many earlier stored sessions the daily summary compares with; report layout, never a trading value"}
   - {file: core/ideas/alerts/config.py, class: OPERATIONS, names: ["SAFE_TTL_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/alerts/feed.py, class: OPERATIONS, names: ["SERVICE_ONLY_READ"],
+     reason: "T-3092: read bound of the open alerts listed in the feed, above a busy day; it never caps an idea by design."}
   - {file: core/ideas/alerts/model.py, class: PROTOCOL, names: ["RANK"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/alerts/service.py, class: OPERATIONS, names: ["BACKFILL_HOURS"],
@@ -8480,7 +8436,7 @@ code_constants:
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/explain.py, class: OPERATIONS, names: ["MAX_CHARS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/memory_policy.py, class: OPERATIONS, names: ["LIVE_CONTEXTS", "WORKER_THREADS"],
+  - {file: core/ideas/memory_policy.py, class: OPERATIONS, names: ["LIVE_CONTEXTS", "WORKER_THREADS", "LIQUIDITY_CACHE_MAX", "SEEN_KEYS_MAX"],
      reason: "T-2943: entries of the live daily-contexts memo and worker threads of the ideas process: memory bounds measured in that module, plumbing with no trading value"}
   - {file: core/ideas/gc_policy.py, class: OPERATIONS, names: ["MAX_FREEZES", "SLOW_FULL_MS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -8582,6 +8538,12 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/storage.py, class: OPERATIONS, names: ["READ_BUSY_MS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/tomorrow_watchlist_read.py, class: DISPLAY, names: ["REASONS_SHOWN"],
+     reason: "T-3098: how many reasons a watchlist pick shows before 'And N more'; words only"}
+  - {file: core/ideas/tomorrow_watchlist_result.py, class: DISPLAY, names: ["ADJUSTED_PCT", "HISTORY_LISTS", "USUAL_VOLUME_SESSIONS"],
+     reason: "T-3098: how a closed watchlist is described on the screen (when stored prices read as re-adjusted, how many lists the over-time line covers, the 20 sessions of the usual volume as equity avg_volume20); no gate, sizing or order path reads them"}
+  - {file: core/ideas/tomorrow_watchlist_result.py, class: OPERATIONS, names: ["BARS_LOOKBACK_DAYS"],
+     reason: "T-3098: calendar days of stored day candles one read fetches before the oldest list; a read size"}
   - {file: core/ideas/strategy_register.py, class: PROTOCOL, names: ["SCHEMA"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/system_status.py, class: OPERATIONS, names: ["WATCHDOG_PERIOD_SECONDS", "_STATUS_THREADS"],
@@ -8664,8 +8626,6 @@ code_constants:
      reason: "instruments per Kite /quote call, below Kite's limit of 500: a contract with the broker API, not a tunable value"}
   - {file: core/market_data/atm_api.py, class: OPERATIONS, names: ["STALE_READ_WAIT_S"],
      reason: "T-2904: how long a read of a board answer past the stale limit waits for its refresh; a load control, changes no reading"}
-  - {file: core/market_data/api.py, class: OPERATIONS, names: ["MEMORY_TRIM_SECONDS"],
-     reason: "T-2943: how often free glibc memory goes back to the system: plumbing with no trading value"}
   - {file: core/market_data/api.py, class: OPERATIONS, names: ["FLUSH_SAFE_AFTER_IST"],
      reason: "T-826: the IST time after which Kite's morning token flush is over, so a login is kept: broker plumbing, no trading value"}
   - {file: core/market_data/api.py, class: PROTOCOL, names: ["_STATUS_HTTP"],

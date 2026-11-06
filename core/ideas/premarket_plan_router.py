@@ -157,7 +157,8 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
 
     async def watchlist():   # T-2771: Tomorrow's watchlist (the paper-ledger file, read only)
         from ideas import tomorrow_watchlist_read
-        return await asyncio.to_thread(tomorrow_watchlist_read.read_rows, idea_store.database_path)
+        return await asyncio.to_thread(tomorrow_watchlist_read.read_rows, idea_store.database_path,
+                                       idea_store.daily_bars_since)
 
     service = pp.PremarketPlanService({"watchlist": watchlist, "contexts": contexts, "index_plans": index_plans, "daily": daily, "scanner": scanner, "picks": picks, "indices": indices, "budget": budget,
                                       "mode": mode, "kite_state": kite_state, "go_no_go": go_no_go, "regime": regime, "ban": ban,

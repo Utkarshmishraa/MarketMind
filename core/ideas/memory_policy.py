@@ -15,15 +15,44 @@ stayed flat (410-486k), so no list was growing. Measured on synthetic data (WSL,
    its own SQLite connection per database (``sqlite_pool``), each connection its page cache and statements. Pinned to
    ``WORKER_THREADS``, the number the service ran with until then, so it no longer depends on the machine.
 3. Free memory glibc holds goes back after each pass (``shared.memory_trim``, called from the pass record).
+
+T-3062, measured on the 6 Nov after-close copy (WSL, real code, 2 arenas): the bar cache's 390,747 bars hold 139 MB (373 B per
+bar), so it is 48 MB of the 279 MB gained after 11:15 live (+128k bars). Simulated passes over the fake Kite gained only their
+bars; 30 cycles of every read route over the real database gained 25 MB, all of it SQLite page caches (14 -> 61 MB by
+SQLite's own counter), Python's heap flat. A connection's page cache is up to 2 MB, one connection per thread per database,
+so 32 threads could hold hundreds of MB; ``sqlite_mb`` on the pass line now says how much a session really holds.
+Three process-wide memories had no bound in code; none is big on what was measured, but only the night rest ended them, so
+they are capped (``BoundedDict``): ``liquidity.CACHE`` (711 entries at the 6 Nov close), ``aiad_validation``'s cooldown
+keys and ``journal``'s shown-card keys.
 """
 from __future__ import annotations
 
 import asyncio
 import functools
+import threading
 from concurrent.futures import ThreadPoolExecutor
 
 LIVE_CONTEXTS = 64    # entries of the daily-contexts memo in the live process (measured above; equity.py: 512)
 WORKER_THREADS = 16   # asyncio's default pool on the live VM until 5 Nov (12 CPUs + 4), now independent of the host
+LIQUIDITY_CACHE_MAX = 4096   # liquidity.CACHE entries: 711 at the 6 Nov close, so the cap never bites on a normal day
+SEEN_KEYS_MAX = 16384        # cooldown / already-shown keys: forgetting one costs a repeat that is already harmless
+
+
+class BoundedDict(dict):
+    """A dict that forgets the entry written longest ago beyond ``max_entries`` (a write moves its key to the newest
+    place; a read does not). Reads stay plain dict reads, so a hit costs nothing extra."""
+
+    def __init__(self, max_entries: int) -> None:
+        super().__init__()
+        self.max_entries = max_entries
+        self._write_lock = threading.Lock()   # written from the loop and from worker threads
+
+    def __setitem__(self, key, value) -> None:
+        with self._write_lock:
+            super().pop(key, None)
+            super().__setitem__(key, value)
+            while len(self) > self.max_entries:
+                super().pop(next(iter(self)))
 
 
 def bound_daily_contexts() -> None:

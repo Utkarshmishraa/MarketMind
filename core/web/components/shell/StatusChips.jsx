@@ -23,14 +23,17 @@ const MarketWhy = lazy(() => import('./MarketWhy'));
 const useMeasureEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 const WHY_LOADING = <p role="status" data-testid="market-why-loading">Reading the details…</p>;
 
-/** T-3102: the owner's sign that alerts will not reach Chrome: nothing while on, on a phone, or for a viewer. */
-export function ChromeSign({access}) {
-  const state = useSyncExternalStore(onChromeState, chromeState, () => 'unsupported');
+/** T-3102: the owner's sign that alerts will not reach Chrome: {text, tone, title}; null while on, on a phone, for a viewer. Pure. */
+export function chromeSign(access, state) {
   if (access !== 'owner' || (state !== 'off' && state !== 'blocked')) return null;
-  const blocked = state === 'blocked';
-  return <Link href="/system" prefetch={false} className={`ui-chip ${styles.chip}`} data-chip="chrome" data-testid="chrome-sign" data-tone={blocked ? 'crit' : 'act'}
-    title={blocked ? 'Chrome is blocking alert notifications. Open System › Health.' : 'Chrome notifications are off. Turn them on in System › Health.'}>
-    {blocked ? 'Chrome alerts blocked' : 'Chrome alerts off'}</Link>;
+  return state === 'blocked'
+    ? {text: 'Chrome alerts blocked', tone: 'crit', title: 'Chrome is blocking alert notifications. Open System › Health.'}
+    : {text: 'Chrome alerts off', tone: 'act', title: 'Chrome notifications are off. Turn them on in System › Health.'};
+}
+
+function ChromeSign({access}) {
+  const sign = chromeSign(access, useSyncExternalStore(onChromeState, chromeState, () => 'unsupported'));
+  return sign ? <Link href="/system" prefetch={false} className={`ui-chip ${styles.chip}`} data-chip="chrome" data-testid="chrome-sign" data-tone={sign.tone} title={sign.title}>{sign.text}</Link> : null;
 }
 
 export default function StatusChips({status, now, risk, learn = false}) {

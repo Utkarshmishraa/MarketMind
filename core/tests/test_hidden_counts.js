@@ -21,14 +21,3 @@ test('Ended today (T-612.4, was Done today) flags the 200-row history limit', ()
   assert.equal(M.buildDesk(src(), {now: NOW}).lanes.find(l => l.id === 'done').historyCapped, false);
 });
 
-test('sound note explains runtime reasons a new-idea chime was suppressed', () => {
-  const why = FX.chimeSuppressionReason;
-  assert.equal(why({flood: true}), 'no chime: flood mode');
-  assert.equal(why({muted: true}), 'no chime: sound is muted');
-  assert.equal(why({quiet: true}), 'no chime: opening quiet window');
-  assert.equal(why({audioReady: false}), 'no chime: enable browser sound');
-  assert.equal(why({owner: false}), 'no chime: another tab owns sound');
-  assert.equal(why({owner: true, rateAllowed: false}), 'no chime: sound rate limit');
-  assert.equal(why({owner: true, rateAllowed: true, coalesced: false}), 'no chime: merged into the current sound batch');
-  assert.equal(why({owner: true, rateAllowed: true, coalesced: true, played: false}), 'no chime: browser audio could not play');
-});

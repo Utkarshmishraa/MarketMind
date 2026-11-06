@@ -95,9 +95,11 @@ def client(store, monkeypatch):
 
 
 def test_a_viewer_is_refused_read_and_write(client):
+    client.headers.pop(LOOPBACK_WRITE_HEADER, None)   # the test client carries the owner's mark by default
     assert client.get("/api/ideas/alerts/delivery").status_code == 403
     body = {"records": [{"key": "x", "action": "NOTIFY_SHOWN"}]}
-    assert client.post("/api/ideas/alerts/delivery", json=body).status_code == 403
+    res = client.post("/api/ideas/alerts/delivery", json=body)
+    assert res.status_code == 403, res.text
 
 
 def test_the_owner_records_and_reads_through_the_routes(client, store):

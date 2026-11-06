@@ -5,9 +5,8 @@
   function, market_now.with_day, from NIFTY bars closed by the card's bar only. An option idea against the day is never
   Ready - verified, even when its type is proven; it stays Being tested on paper with the reason in plain words. Old
   code: no such check (a proven type with every other check passing was TAKE whatever NIFTY did).
-* T-2953: only a Ready - verified idea raises an alert (READY_TO_TAKE: sound + action tier, unchanged). A new idea's
-  entry row is an information-only record (old code: an ACTION alert for every PENDING_APPROVAL entry). The owner's
-  own trade alerts (stop, target, exit on a held position) still alert.
+* T-2953 is reversed by the owner's decision of 6 Nov 2026 (T-3092, its own tests): every new idea alerts; a Ready -
+  verified idea still raises READY_TO_TAKE. The owner's own trade alerts (stop, target, exit on a held position) still alert.
 
 NIFTY bars: the recorded 2 Nov NIFTY 50 1-minute bars (fixtures/nifty50_1m_2026-11-02.json). Cards and records are
 SIMULATED on those times (fixed clock); no Kite, no network, no orders."""
@@ -184,10 +183,10 @@ def _row(event_type: str, status: str = "PENDING_APPROVAL", **pay) -> dict:
 
 
 @pytest.mark.parametrize("event_type", ["IDEA", "NEW_IDEA", "ACTIVATED"])
-def test_an_unverified_new_idea_is_an_information_only_record(acfg, event_type):
+def test_an_unverified_new_idea_alerts_and_stays_in_the_alert_history(acfg, event_type):
     fact = facts.from_inbox(_row(event_type), acfg, at2("12:00"))
-    assert fact is not None and fact.entry is True                # listed: kept in the alert history
-    assert fact.severity == "info"                                # old code: "action" (an alert)
+    assert fact is not None and fact.entry is True
+    assert fact.severity == "action"                              # T-3092, reversing T-2953 ("info")
 
 
 def test_a_verified_idea_still_raises_its_ready_alert():

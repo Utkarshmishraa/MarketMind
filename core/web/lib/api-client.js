@@ -83,12 +83,16 @@ async function aiFetch(path) {
   return response.json();
 }
 
-export async function getMarketNews({ offset = 0, limit = 60, refresh = false, windowHours = 72, signal } = {}) {
+// T-3099: region, linkedOnly and about are filtered by the server before it cuts the page (the page of a tab is a page of
+// that tab's stories, not of everything); the News page's India tab asks for Indian stories only.
+export async function getMarketNews({ offset = 0, limit = 60, refresh = false, windowHours = 72, region = 'ALL', linkedOnly = false, about = '', signal } = {}) {
   const params = new URLSearchParams({
     window_hours: String(windowHours),
-    region: 'ALL',
+    region,
     large_only: 'false',
-    include_us_macro: 'true',
+    include_us_macro: String(region !== 'IN'),
+    ...(linkedOnly ? {linked_only: 'true'} : {}),
+    ...(about ? {about} : {}),
     min_sources: '1',
     offset: String(Math.max(0, Number(offset) || 0)),
     limit: String(Math.max(1, Math.min(60, Number(limit) || 60))),

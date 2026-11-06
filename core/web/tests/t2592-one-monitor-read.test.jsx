@@ -105,8 +105,10 @@ describe('T-2592 one alert view-model', () => {
     const {alertsChipView} = await import('../components/alerts-global/alert-count.js');
     const {railCounts, needsYou} = await import('../lib/alert-view.js');
     const now = Date.parse('2026-11-02T05:45:00Z');
-    const onDesk = alertBox({monitor: DESK_BODY, now}), onDashboard = alertBox({monitor: ALERTS_BODY, now});
-    expect(onDesk.items.map(i => i.id)).toEqual(['a1', 'idea:q1']);   // the stop reached (critical) and the new idea
+    // T-3092: the new idea has its alert row in both answers
+    const idea = {event_id: 'q1', alert_key: 'k-q1', event_type: 'ACTIVATED', category: 'OPTION_IDEA', tier: 'action', idea_id: 'I', event_at: '2026-11-02T05:41:00Z', tradingsymbol: 'RELIANCE26NOV1400CE'};
+    const onDesk = alertBox({monitor: {...DESK_BODY, alerts: [...ALERTS, idea]}, now}), onDashboard = alertBox({monitor: {...ALERTS_BODY, alerts: [...ALERTS, idea]}, now});
+    expect(onDesk.items.map(i => i.id)).toEqual(['a1', 'k-q1']);   // the stop reached (critical) and the new idea
     expect(onDashboard.needYou).toBe(onDesk.needYou);
     expect(onDesk.critical).toBe(1);
     expect(railCounts(onDesk.items)).toEqual({needYou: onDesk.needYou, critical: onDesk.critical});

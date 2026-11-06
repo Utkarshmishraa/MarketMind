@@ -15,7 +15,6 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
-from ideas.ideas import direction_arbiter
 from ideas.ideas.series import IST
 
 log = logging.getLogger(__name__)   # routed through shared.observability by the service setup
@@ -30,20 +29,20 @@ REASON_WORDS = {
     "follows_silenced_idea": "follows a held-back idea", "levels_invalid": "levels did not check out",
     "duplicate": "repeat of an alert already shown", "cap": "your daily alert cap was reached",
     # T-2401: holds recorded on the idea's own entry card (idea store), not in idea_notify_log
-    "side_cap": direction_arbiter.SIDE_CAP_COUNT_WORDS, "regime_against": "against the market trend",
+    "regime_against": "against the market trend",
     "backtest_hold": "held by the backtest", "direction_conflict": "an opposite idea on the same stock is live",
     "liquidity": "quote too thin to trade", "quote_pending": "no live quote yet",
     "information_only": "shown as information only",
 }
 # T-2401: the holds a routed entry card can carry, in the order the idea store applies them (IdeaStore.save_ideas: the
-# backtest hold first, then the direction arbiter, the regime rule, the side cap)
-CARD_HOLDS = ("backtest_hold", "direction_conflict", "regime_against", "side_cap")
+# backtest hold first, then the direction arbiter, the regime rule)
+CARD_HOLDS = ("backtest_hold", "direction_conflict", "regime_against")
 OPEN_CARD = ("PENDING_APPROVAL", "APPROVED", "REJECTED", "LAPSED")   # the card reached the trader as approvable
 
 
 def card_holds(cards: list[dict], quotes: dict[str, str | None]) -> dict[str, str]:
     """Pure (tested): {idea_id: why its entry did not reach the trader as a takeable card}. ``cards``: the session's
-    entry cards {idea_id, status, side_cap, regime_held, conflict_held, backtest_held}, oldest first; ``quotes``:
+    entry cards {idea_id, status, regime_held, conflict_held, backtest_held}, oldest first; ``quotes``:
     {idea_id: the quote verdict when its card was first shown}. An idea with a card that reached the trader as
     approvable is held only by its quote (THIN -> liquidity, NO_QUOTE -> quote_pending); otherwise its latest card
     names the rule that kept it information only."""
@@ -66,8 +65,6 @@ def card_holds(cards: list[dict], quotes: dict[str, str | None]) -> dict[str, st
             out[idea_id] = "direction_conflict"
         elif last.get("regime_held"):
             out[idea_id] = "regime_against"
-        elif last.get("side_cap"):
-            out[idea_id] = "side_cap"
         else:
             out[idea_id] = "information_only"
     return out
@@ -87,8 +84,8 @@ def _gate(detail_json: str | None) -> dict | None:
 def summarize(ideas: list[dict], notify: list[dict], gates: dict[str, dict],
               holds: dict[str, str] | None = None) -> list[dict]:
     """Pure: one row per family from the session's ideas, notify-log rows and latest gate per family (tested).
-    T-2401: ``holds`` ({idea_id: reason}, ``card_holds``): an idea routed to the inbox whose card was held (side cap,
-    regime, backtest, liquidity, quote) counts as held back by that reason, not as alerted.
+    T-2401: ``holds`` ({idea_id: reason}, ``card_holds``): an idea routed to the inbox whose card was held
+    (regime, backtest, liquidity, quote) counts as held back by that reason, not as alerted.
     T-2913 (owner 5 Nov 12:40: INTRADAY_BREAKOUT 37 ideas vs 63 held back): 'ideas' counts the STORED ideas, but a
     candidate held back before it was stored (a duplicate option, attached to a live idea) is only in the notify log, so
     the row did not add up. ``setups`` = every candidate seen (stored ideas and notify-log ids, once each) and
@@ -202,7 +199,7 @@ def build(store, session: date) -> dict:
             "by_lane": by_lane(ideas, notify, gates, holds),   # T-2951
             "as_of": datetime.now(IST).isoformat(),
             "basis": "Ideas the engine produced on this session, the alerts that reached you and the rules that held the rest "
-                     "back (idea_notify_log, and each idea's entry card: per-side limit, market trend, backtest, quote), "
+                     "back (idea_notify_log, and each idea's entry card: market trend, backtest, quote), "
                      "with the latest backtest-gate verdict per family. Read-only."}
 
 
@@ -213,7 +210,6 @@ def _cards(conn, mode: str, day: str) -> tuple[list[dict], dict[str, str | None]
     marks = ",".join("?" * len(ENTRY_TYPES))
     cards = [dict(r) for r in conn.execute(
         f"SELECT {IDEA_ID_EXPR} AS idea_id, status,"
-        " json_extract(payload_json, '$.side_cap.capped') AS side_cap,"
         " json_extract(payload_json, '$.intraday_regime.held') AS regime_held,"
         " json_extract(payload_json, '$.direction_conflict.holds_newer') AS conflict_held,"
         " json_extract(payload_json, '$.backtest_hold') IS NOT NULL AS backtest_held"

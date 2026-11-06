@@ -321,8 +321,7 @@ function handle(req, res) {
   if (p === '/__fixture/sessionplan') { sessionPlanState = u.searchParams.get('state') || 'PENDING'; return json(res, {sessionPlanState}); }
   if (p === '/__fixture/backtest') { backtestState = u.searchParams.get('state') || 'CURRENT'; return json(res, {backtestState}); }
   // 8 Oct 2026 (user ideas): the desk day policy (SIMULATED shortlist; the values mirror alerts.yaml)
-  if (p === '/api/ideas/desk/day-policy') return json(res, {today: IST_DAY, new_idea_sound: {mode: 'top_ranked', until_ist: '14:45', summary_from_ist: '15:45', valid: true, reason: null},
-    ranking: {available: true, top_n: 6, source: 'SIMULATED scan', buy: [{symbol: 'NIFTY', rank: 1}], sell: []}, calendar: {available: true, holidays: ['2026-10-20'], years: [2026], verified_on: '2026-10-02', sources: []},
+  if (p === '/api/ideas/desk/day-policy') return json(res, {today: IST_DAY, calendar: {available: true, holidays: ['2026-10-20'], years: [2026], verified_on: '2026-10-02', sources: []},
     session: {trading_day: true}, note: 'SIMULATED fixture',
     // T-978: ideas/backtest_freshness.py shapes (SIMULATED)
     backtest_results: backtestState === 'STALE' ? {state: 'STALE', stale: true, covered_through: '2026-10-15', expected_session: '2026-10-16',

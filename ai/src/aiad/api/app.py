@@ -518,7 +518,8 @@ def create_app(
 
     @app.get("/v1/news")
     def news_page(region: str = "IN", large_only: bool = False, include_us_macro: bool = True, min_sources: int = 1,
-                  offset: int = 0, limit: int = 18, window_hours: int = 72, client: str = Depends(client_guard)) -> dict:
+                  offset: int = 0, limit: int = 18, window_hours: int = 72, linked_only: bool = False,
+                  about: str = "", client: str = Depends(client_guard)) -> dict:
         """A page of stored stories (contract aiad.news.v1). Never fetches feeds itself: the news job is the writer."""
         import sqlite3
 
@@ -532,7 +533,7 @@ def create_app(
             try:
                 body = news_store.page(conn, region=region, large_only=large_only, include_us_macro=include_us_macro,
                                        min_sources=max(1, min(100, min_sources)), offset=offset, limit=limit,
-                                       window_hours=window_hours)
+                                       window_hours=window_hours, linked_only=linked_only, about=about)
             finally:
                 conn.close()
         except sqlite3.Error as exc:

@@ -21,8 +21,9 @@ const NOW = Date.parse('2026-10-30T05:00:00Z');   // 10:30 IST
 const IDEA = { event_id: 'E-1', status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', event_at: '2026-10-30T04:56:00Z',
   payload: { symbol: 'SIMCO', event_type: 'ACTIVATED', side: 'BUY', price: 121.68, idea_id: 'I-1',
     contract: { tradingsymbol: 'SIMCO26NOV120CE', option_type: 'CE', lot_size: 100, underlying: 'SIMCO' }, detail: { stop: 100, targets: [150] } },
-  // T-2953 (owner 5 Nov 16:10): only a Ready - verified idea (desk_action TAKE) is an alert on the icon
   risk_gate: { verdict: 'PASS', checks: [] }, desk_action: 'TAKE', why_take: 'Risk checks pass' };
+const IDEA_ALERT = { event_id: 'E-1', alert_key: 'k-1', event_type: 'ACTIVATED', category: 'OPTION_IDEA', tier: 'action', event_at: '2026-10-30T04:56:00Z', idea_id: 'I-1',
+  tradingsymbol: 'SIMCO26NOV120CE', verification: { ready: true, text: 'Ready, verified' } };
 const OTHER = { ...IDEA, event_id: 'E-2', event_at: '2026-10-30T04:58:00Z', payload: { ...IDEA.payload, idea_id: 'I-2', contract: { ...IDEA.payload.contract, tradingsymbol: 'SIMCO26NOV125CE' } } };
 
 describe('Alerts button focus link (T-1261)', () => {
@@ -35,14 +36,15 @@ describe('Alerts button focus link (T-1261)', () => {
 
   it('T-1399: each Alert box item carries the id the Desk focuses (alert key, or the idea id for a new idea)', () => {
     const now = Date.parse('2026-10-23T12:03:00+05:30');
-    const box = alertBox({now, monitor: {alerts: [], active: [], alerts_derived: [], queue: {items: [{event_id: 'i-1', tradingsymbol: 'X25NOV100CE', desk_action: 'TAKE'}]}}});
+    const alert = {event_id: 'e-1', alert_key: 'k-1', event_type: 'IDEA', category: 'OPTION_IDEA', tier: 'action', event_at: '2026-10-23T12:02:00+05:30', idea_id: 'I', tradingsymbol: 'X25NOV100CE'};
+    const box = alertBox({now, monitor: {alerts: [alert], active: [], alerts_derived: [], queue: {items: [{event_id: 'i-1', tradingsymbol: 'X25NOV100CE', desk_action: 'TAKE', payload: {idea_id: 'I'}}]}}});
     expect(box.items).toHaveLength(1);
     expect(alertsHref(box.items[0].focus || box.items[0].id)).toBe('/orchestrator?focus=i-1');
   });
 });
 
 describe('T-1261 owner decision 30 Oct: an action-tier alert drives the header icon and the Desk focus', () => {
-  const box = alertBox({ now: NOW, monitor: { alerts: [], active: [], alerts_derived: [], queue: { items: [IDEA] } } });
+  const box = alertBox({ now: NOW, monitor: { alerts: [IDEA_ALERT], active: [], alerts_derived: [], queue: { items: [IDEA] } } });
   const summary = { open: box.needYou, critical: box.critical, state: box.state, focus: deskFocusOf(box.items) };
 
   it('one activated idea counts 1 on the icon and its focus is that idea', () => {
@@ -76,14 +78,14 @@ describe('T-1261 owner decision 30 Oct: an action-tier alert drives the header i
   it('an alert on your trade opens it on Trades; one with no position opens Trades by risk; the rule is the Desk\'s', () => {
     const stop = { event_id: 'e-stop', alert_key: 'k-stop', event_type: 'STOP_HIT', tier: 'critical', category: 'PERSONAL_TRADE',
       event_at: '2026-10-30T04:59:30Z', position_id: 'P 7', tradingsymbol: 'SIMCO26NOV120CE' };
-    const items = alertBox({ now: NOW, monitor: { alerts: [stop], active: [], alerts_derived: [], queue: { items: [IDEA] } } }).items;
+    const items = alertBox({ now: NOW, monitor: { alerts: [stop, IDEA_ALERT], active: [], alerts_derived: [], queue: { items: [IDEA] } } }).items;
     const own = items.find(i => i.id === 'k-stop');
     expect(own).toMatchObject({ trade: '/personal-trades?trade=P%207', desk: false });
     expect(own.trade).toBe(M.tradeFocusHref({ row: null, group: { latest: stop } }));
     const html = renderToStaticMarkup(<ul><AlertRow item={own} now={NOW} readOnly /></ul>);
     expect(html).toContain('href="/personal-trades?trade=P%207"');
     expect(html).not.toContain('Open on Desk');
-    const idea = items.find(i => i.id === 'idea:E-1');
+    const idea = items.find(i => i.id === 'k-1');
     expect(idea.desk).toBe(true); expect(idea.trade).toBeFalsy();   // an idea still opens the Desk card
     expect(deskFocusOf(items.filter(i => i.id === 'k-stop'))).toBeNull();   // the header icon never sends your trade to the Desk
     expect(tradeLinkOf({ positionId: '', category: 'PERSONAL_TRADE' })).toBe('/personal-trades?sort=risk');

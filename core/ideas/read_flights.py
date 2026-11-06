@@ -68,7 +68,7 @@ class KeptAnswers:
     Root cause it fixes (perf probe 26-30 Oct: Ideas, Inbox, Session outcomes, Risk day, Nifty context over 500 ms in
     the session while each answers alone in 10-150 ms): a read's kept answer was keyed on a version that moves for
     writes the read does not depend on (the decisions database's size and mtime move on EVERY commit: scans, monitor
-    state, side caps, after-close jobs; the change-bus sequence moves on every monitor rebuild and decision cycle), or
+    state, after-close jobs; the change-bus sequence moves on every monitor rebuild and decision cycle), or
     an upstream read had no kept answer at all, so nearly every read rebuilt or waited on another service, and those
     builds queued behind each other on the one process's GIL (the small reads of a page load waited behind them).
 

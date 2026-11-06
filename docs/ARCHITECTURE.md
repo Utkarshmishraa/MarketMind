@@ -145,8 +145,11 @@ flowchart LR
 - **Desk take or watch** (T-2111, T-2112, *merged, not yet live*): ideas stamps every queue row with `desk_action`
   `TAKE` only when every check passes (backtest, time window, liquidity, risk gate, entry triggered on the right side),
   else `WATCH` with its one plain reason and a paper line. The worker pass raises one `READY_TO_TAKE` alert per idea and
-  session (`ready_since`); the Desk shows the lanes My trades, Ready to take, Watch only, Finished, and chimes only on
-  `READY_TO_TAKE`. The browser never decides take or watch.
+  session (`ready_since`); the Desk shows the lanes My trades, Ready to take, Watch only, Finished. The browser never decides take or watch.
+- **Every idea notifies** (T-3092, T-3093, owner 6 Nov 2026, `docs/DECISIONS.md`): a new idea and its entry reached are action-tier alerts in
+  the one alert service whatever the card's status, stating verification and direction exposure; the rail lists them from the alert rows.
+  `alerts.yaml idea_flow` + `ideas/ideas/idea_rank.py` (shown first, not quality) decide only how loud: per window the first ones ring, the
+  rest share one notice with one sound; Ready, verified always rings. No count blocks an idea. Delivery is in-app (a tab that is open).
 - **Shared monitor facts** (T-2131, T-2128, *merged, not yet live*): `/monitor` sends market-wide facts once per body
   in `body.shared` (India VIX, option-quality limits, risk config stamp, backtest build stamp, guardrails policy,
   calendar events by id); the Desk's `joinSharedFacts` puts them back on each card. Default body 457.7 -> 437.5 KB,
@@ -239,6 +242,9 @@ Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests che
 - **Backtest gate:** `risk.yaml backtest_gate.mode: enforce_negative`: an entry is held only when its family's
   expectancy after costs is negative; on a version mismatch the last complete negative figure still holds. Held cards
   are approvable with a written reason (`backtest/core/gate_store.py`, `gate_rules.py`).
+- **Chrome notifications** (T-3102): the owner's tab that owns sound (`components/alerts-global/chrome-notify.js`, one call in
+  `useGlobalAlerts` ingest) shows what the sound step says rings; no service worker and no server send. The record is the alert's
+  own log (`alerts/service.py` `record_delivery`, `delivery_read`; `/api/ideas/alerts/delivery`, owner only).
 - **Alert review** (T-1343): nightly flaw tags per live alert with paper outcomes; board in Desk Review.
 - **Outcome intelligence** (T-2642, *merged, not yet live*): the nightly `outcome_records` job writes one record per
   idea (lifecycle state, failure reasons, the signal-time facts copied from the idea store and the paper ledger row)

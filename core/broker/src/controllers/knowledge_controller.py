@@ -74,6 +74,8 @@ def news(
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=18, ge=1),
     window_hours: int = Query(default=72, ge=24, le=720),
+    linked_only: bool = Query(default=False),
+    about: str = Query(default="", max_length=200),
 ) -> NewsListResponse:
     payload = _facade().list_news(
         region=region,
@@ -84,6 +86,8 @@ def news(
         limit=min(60, max(1, limit)),
         force=False,
         window_hours=window_hours,
+        linked_only=linked_only,
+        about=about,
     )
     return _valid_news_payload(payload)
 

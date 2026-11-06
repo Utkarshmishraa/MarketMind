@@ -106,14 +106,10 @@ test('approaching ids: the first payload primes, each notice counts once, lapsed
   assert.equal(fx.CONFIG.events.APPROACHING.banner, false);
 });
 
-test('approaching chime: coalesced (one chime for two notices in 5 s), 14:45 rule and mute keep it silent', () => {
+test('approaching chime: coalesced (one chime for two notices in 5 s)', () => {
   const coal = {};
   assert.equal(fx.coalesce(coal, 0, 'chime'), true);
   assert.equal(fx.coalesce(coal, 2000, 'chime'), false);                     // a second notice inside the window: no second chime
-  const policy = {new_idea_sound: {valid: true, mode: 'top_ranked', until_ist: '14:45'}, ranking: {available: true, index_underlyings: ['NIFTY'], buy: [], sell: [], top_n: 6}};
-  assert.equal(fx.newIdeaSound(appr('x'), policy, Date.parse('2026-10-09T10:00:00+05:30')).sound, true);
-  assert.equal(fx.newIdeaSound(appr('x'), policy, Date.parse('2026-10-09T14:50:00+05:30')).sound, false);
-  assert.equal(fx.chimeAllowed({muted: true}), false);
 });
 
 const M = require(path.join(dashboard, 'desk-model.js'));

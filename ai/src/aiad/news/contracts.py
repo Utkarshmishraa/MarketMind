@@ -85,6 +85,18 @@ class AiSummary(BaseModel):
     withheld: bool = False   # T-2227: the output guard withheld the model's text; `text` says so in plain words
 
 
+class StoryReport(BaseModel):
+    """T-3099: one outlet's report of a story on a read (aiad.news.grouping.merged_story). `summary` is that report's own
+    text, "" when its feed gave only the headline."""
+    model_config = ConfigDict(extra="forbid")
+    dedup_key: str
+    title: str
+    publisher: str = ""
+    url: str | None = None
+    published_at: str | None = None
+    summary: str = ""
+
+
 class NewsEvidence(BaseModel):
     model_config = ConfigDict(extra="forbid")
     schema_version: Literal["aiad.news.v1"] = SCHEMA_VERSION
@@ -106,6 +118,12 @@ class NewsEvidence(BaseModel):
     india_impact: list[dict[str, str]] = Field(default_factory=list)
     rank_score: float = 0.0
     ai_summary: AiSummary | None = None    # T-2151: None = not summarised yet
+    # T-3099, set on a read, never stored. detail: SOURCE_TEXT = `summary` is the feed's own text; HEADLINE_ONLY = the
+    # feeds gave only the headline. published_at is the newest report's time, first_reported_at the oldest's.
+    detail: Literal["SOURCE_TEXT", "HEADLINE_ONLY"] | None = None
+    first_reported_at: str | None = None
+    reports: list[StoryReport] = Field(default_factory=list)
+    report_count: int = 1
 
 
 class PageInfo(BaseModel):
@@ -146,6 +164,8 @@ class NewsPage(BaseModel):
     market_mood: MarketMood = Field(default_factory=MarketMood)
     ingestion: Ingestion = Field(default_factory=Ingestion)
     fetched_at: str | None = None          # the last successful ingestion run
+    reports_total: int = 0                 # T-3099: the stored reports behind `total` stories
+    hidden_not_news: int = 0               # T-3099: price pages, sport and film left out (grouping.is_not_news)
     retention_days: int = RETENTION_DAYS_DEFAULT
     writer: str = "aiad"
 

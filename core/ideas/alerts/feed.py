@@ -45,19 +45,23 @@ def annotate(conn, alerts: list[dict], now: datetime) -> list[dict]:
 # (MONITORING_FAILED: the monitor pass, subject monitor:desk; T-1335 LIQUIDITY_WORSENED / LIQUIDITY_IMPROVED: the
 # liquidity watch, on the position or the idea card; T-1041 ENTRY_DETECTED: a link entered; T-2126 SERVICE_DOWN: the
 # watchdog's service incidents, alerts/ops_facts.py, with their compact ``service`` block). Read-only; firing is unchanged.
+# T-3092: an idea's notification has its row here too: its inbox card (pending or held) is a queue row, not a feed row.
 SERVICE_ONLY_PRODUCERS = (service.MONITOR, "LIQUIDITY_WATCH", service.LINKS, "watchdog")
+SERVICE_ONLY_KINDS = (service.READY_TO_TAKE, *service.ENTRY_KINDS)
+SERVICE_ONLY_READ = 500   # T-3092: every open alert of a busy day, not capped to hide ideas (the service's own bound)
 
 
 def service_only(conn, now: datetime, skip: set[str] | None = None) -> list[dict]:
     rows = []
-    for view in service.read(conn, open_only=True, now=now, limit=50):
-        if view.get("producer") not in SERVICE_ONLY_PRODUCERS or view["alert_id"] in (skip or set()):
+    for view in service.read(conn, open_only=True, now=now, limit=SERVICE_ONLY_READ):
+        idea_row = view["kind"] in SERVICE_ONLY_KINDS and not view.get("test")
+        if not (idea_row or view.get("producer") in SERVICE_ONLY_PRODUCERS) or view["alert_id"] in (skip or set()):
             continue
         rows.append({"event_id": view["event_id"] or view["alert_id"], "category": view.get("category") or view["producer"],
                      "status": "ALERT_ONLY", "event_at": view.get("fired_at"), "title": view.get("title"),
                      "symbol": view.get("symbol"), "segment": None, "event_type": view["kind"],
                      "position_id": view.get("position_id"), "idea_id": view.get("idea_id"),
-                     "tradingsymbol": view.get("tradingsymbol"), "name": None,
+                     "tradingsymbol": view.get("tradingsymbol"), "name": (view.get("detail") or {}).get("label"),
                      **{k: view.get(k) for k in FEED_FIELDS}, "alert_state": view["state"], "kind": view["kind"],
                      "alert_detail": view.get("detail") or {}})
         if view.get("producer") == "watchdog":   # T-2126: what failed, restarted or not, the Restart button offer

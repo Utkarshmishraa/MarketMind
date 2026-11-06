@@ -2,8 +2,9 @@
 // T-3102 (owner 6 Nov 2026: "web view is the current target on chrome"): a Chrome system notification for an alert, on the
 // desktop, while Chrome runs with an app tab open (visible or in the background). new Notification only: no service worker
 // (T-480 UD-6 stands), no server sender, nothing reaches a closed browser or a phone.
-//   which      the alert rules' own answer (alerts-fx plan, applyFlow): one per ringing alert, one for a grouped window; a
-//              member of a group is recorded as shown in that group
+//   which      what rings (T-3092: model soundsToPlay over alerts-fx plan and applyFlow, the list drainRings' queue is made
+//              from): one per ringing alert or idea, one for a window's group notice, whose members are recorded as shown
+//              in that group. It does not wait for drainRings' audio unlock: a background tab nobody clicked has no audio
 //   one        only the tab that owns sound asks (coordinator.js), and the browser-wide day set stops a second one after
 //              the owner tab changes; the alert id as tag lets Chrome replace rather than stack
 //   words      kind, symbol and a plain status (notificationText): nothing from the alert's title, no price, no P&L
@@ -12,6 +13,7 @@
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {ALERT_FOCUS_EVENT, DESK_PATH, alertsHref, tradeLinkOf} from './alert-count';
 import fx from './fx';
+import {soundsToPlay} from './model';
 
 export const PREF_KEY = 'mm-chrome-notify';
 export const NOTIFIED_KEY = 'mm-chrome-notified';
@@ -28,12 +30,9 @@ const WORDS = {STOP_HIT: 'Stop hit', STOP_APPROACHING: 'Stop approaching', EARLY
 // a name or contract, never a sentence: an alert with no name falls back to its title, which may carry a price
 const SYMBOL_SHAPE = /^[A-Z0-9][A-Z0-9 &._-]{0,39}$/;
 
-/** {title, body} of one effect: kind, symbol, plain status. Pure. */
+/** {title, body} of one effect: kind, symbol, plain status; a group's words are the alert box's own (fx.groupWords). Pure. */
 export function notificationText(e) {
-  if (e.flow === 'group') {
-    const n = (e.members || []).length;
-    return {title: `${n} more new idea${n === 1 ? '' : 's'}`, body: 'Not verified yet. Open the Desk to see them.'};
-  }
+  if (e.flow === 'group') return {title: fx.groupWords(e.members || []), body: 'Each has its own row in the alert list.'};
   const symbol = String(e.symbol || '').trim();
   const words = WORDS[e.event] || 'Alert';
   const body = e.verified ? 'Every check passed.' : e.everyEvent ? 'Not verified yet. Check it on the Desk.'
@@ -41,27 +40,34 @@ export function notificationText(e) {
   return {title: SYMBOL_SHAPE.test(symbol) ? `${words} - ${symbol}` : words, body};
 }
 
-/** What this evaluation does in Chrome. {show: effects, quiet: [{id, reason}]}: `quiet` = new alerts it was right not to show,
- *  with the reason for the record. A grouped member waits for its group's notice. Pure. */
+/** What this evaluation does in Chrome. What rings is the sound step's own answer (model soundsToPlay over alerts-fx plan and
+ *  applyFlow): one per ringing alert or idea, one per group notice, never a second rule. {show: effects, quiet: [{id, reason}]}:
+ *  `quiet` = new alerts not shown, with the reason for the record. Pure. */
 export function chromePlan(effects, now, freshMs) {
   const show = [], quiet = [];
-  for (const e of effects || []) {
-    if (e.flow === 'group') { if (e.isNew && e.visual !== 'none') show.push(e); continue; }
-    if (e.flow === 'grouped' || !e.isNew || e.visual === 'none' || e.severity === 'info') continue;
-    if (e.why?.some(w => /^flood/.test(w))) { quiet.push({id: e.id, reason: 'many alerts at once: critical only'}); continue; }
-    if (e.visual !== 'flash') continue;   // the rules' own: an old or quiet-window alert is not a new interruption
+  for (const e of soundsToPlay(effects)) {
     const at = e.firedAt ?? e.at;
-    if (Number.isFinite(at) && now - at > freshMs) { quiet.push({id: e.id, reason: 'too old when a tab read it'}); continue; }
-    show.push(e);
+    if (Number.isFinite(at) && now - at > freshMs) quiet.push({id: e.id, reason: 'too old when a tab read it'});
+    else show.push(e);
+  }
+  for (const e of effects || []) {
+    if (e.isNew && e.why?.some(w => /^flood/.test(w))) quiet.push({id: e.id, reason: 'many alerts at once: critical only'});
   }
   return {show, quiet};
 }
 
 /** Where a click goes: the alerted trade, the service list, or the Desk card. Pure. */
-export function clickTarget(e) {
+export function clickTarget(e, focus = e.id) {
   if (e.flow === 'group') return DESK_PATH;
   if (OPS_EVENTS.has(e.event)) return '/system?view=services';
-  return tradeLinkOf(e) || alertsHref(e.id);
+  return tradeLinkOf(e) || alertsHref(focus);
+}
+
+/** The Desk finds an idea by its card's event id, the alert box's rule (alert-box.js focus); any other alert by its id. Pure. */
+export function deskFocus(e, monitor) {
+  if (!e.everyEvent || !e.ideaId) return e.id;
+  const card = (Array.isArray(monitor?.queue?.items) ? monitor.queue.items : []).find((i) => String(i?.payload?.idea_id ?? '') === String(e.ideaId));
+  return String(card?.event_id || e.id);
 }
 
 const store = () => { try { return window.localStorage; } catch { return null; } };   // private window: no remembered choice
@@ -120,10 +126,10 @@ export async function flushDelivery(post = fetch) {
 const record = (key, action, reason = '') => { pending.push({key, action, reason}); if (pending.length > MAX_PENDING) pending.shift(); };
 
 const live = new Map();   // a Notification with no reference can be collected before its click
-function openAlert(e, win = window) {
+function openAlert(e, focus, win = window) {
   win.focus();
-  const target = clickTarget(e);
-  if (win.location.pathname === DESK_PATH && target === alertsHref(e.id)) win.dispatchEvent(new CustomEvent(ALERT_FOCUS_EVENT, {detail: {id: e.id}}));
+  const target = clickTarget(e, focus);
+  if (win.location.pathname === DESK_PATH && target === alertsHref(focus)) win.dispatchEvent(new CustomEvent(ALERT_FOCUS_EVENT, {detail: {id: focus}}));
   else win.location.assign(target);
 }
 
@@ -135,7 +141,7 @@ function writeNotified(day, ids) {
 }
 
 /** The hook's one call, in the alert read (useGlobalAlerts ingest). `plays` = this tab owns sound; `readOnly` must be false. */
-export function offerToChrome(effects, {plays, readOnly, now = Date.now()}) {
+export function offerToChrome(effects, {plays, readOnly, monitor = null, now = Date.now()}) {
   if (!plays || readOnly !== false) return;
   const state = chromeState();
   if (state === 'unsupported') return;
@@ -148,11 +154,11 @@ export function offerToChrome(effects, {plays, readOnly, now = Date.now()}) {
     const members = e.flow === 'group' ? (e.members || []).map((m) => m.id) : [e.id];
     if (state !== 'on') { members.forEach((id) => record(id, 'NOTIFY_NOT_SHOWN', state === 'blocked' ? 'blocked by Chrome' : 'Chrome notifications off')); continue; }
     try {
-      const {title, body} = notificationText(e);
+      const {title, body} = notificationText(e), focus = deskFocus(e, monitor);
       const n = new Notification(title, {body, tag: e.id, icon: '/icon-192.png', requireInteraction: e.severity === 'critical'});
       live.set(e.id, n);
       n.onclose = () => live.delete(e.id);
-      n.onclick = () => { members.forEach((id) => record(id, 'NOTIFY_CLICKED')); flushDelivery(); n.close(); openAlert(e); };
+      n.onclick = () => { members.forEach((id) => record(id, 'NOTIFY_CLICKED')); flushDelivery(); n.close(); openAlert(e, focus); };
       members.forEach((id) => record(id, 'NOTIFY_SHOWN', e.flow === 'group' ? 'grouped' : ''));
     } catch (err) {
       console.warn('Chrome refused a notification', err);

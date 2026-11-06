@@ -1,0 +1,175 @@
+"""T-3099 (owner 6 Nov 2026: "news page feels empty and duplicate and not getting full details"): what one story is on a read.
+
+The collector joins reports of a story only inside one fetch batch (`collector.build_clusters`), so the same story from
+another outlet in a later run stays a separate row: measured 6 Nov, 2,768 stored stories in 72 h held 196 exact repeats
+of a title and many rewordings. `group_stories` is the ONE near-duplicate rule on a read; it never changes the store, and
+every report stays listed with its own link (`merged_story`, field `reports`), so a wrong join hides nothing.
+
+`own_text` answers whether a report holds any text beyond its headline: a Google News item's description is Google's own
+page text (T-1882), so such a story is honestly HEADLINE_ONLY. `is_not_news` names what the feeds carry that is no news.
+"""
+from __future__ import annotations
+
+import re
+from collections import Counter, defaultdict
+from datetime import UTC, datetime
+from functools import lru_cache
+
+from aiad.news import collector
+from aiad.news.sources import GENERAL_FEEDS
+
+NEAR_HOURS = 18      # reworded headlines older than this apart are a later story ("Sensex rallies" comes daily)
+EXACT_HOURS = 48     # the same headline repeated
+MAX_REPORTS = 12     # reports listed under one story (the count stays honest in provenance)
+
+_NOT_NEWS = re.compile(r"share price, stock price|live streaming|where to watch|live telecast|on tradingview, \d{4}", re.I)
+_MARKET_WORD = re.compile(
+    r"\b(stocks?|shares?|sensex|nifty|markets?|nse|bse|sebi|rbi|ipo|q[1-4]|fy\d*|profit|loss|revenue|earnings|results|"
+    r"dividend|brokerages?|bank|banks|rupee|dollar|crude|oil|gold|silver|inflation|gdp|tariffs?|fed|bonds?|yields?|"
+    r"mutual funds?|investors?|economy|budget|tax|gst|deal|merger|acquisition|stake|cabinet|ministry|government|"
+    r"elections?|midterms?|trump)\b", re.I)
+_NUMBER = re.compile(r"(?<![A-Za-z0-9.,])\d[\d,.]*")   # "1,718", "5%", "2.01"; not the 2 of "Q2"
+_YEAR = re.compile(r"(19|20)\d\d")
+
+
+def _ts(value: str | None) -> float | None:
+    if not value:
+        return None
+    try:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)).timestamp()
+
+
+@lru_cache(maxsize=50000)
+def _words(title: str, publisher: str) -> str:
+    words = re.findall(r"[a-z0-9]+", title.lower())
+    outlet = re.findall(r"[a-z0-9]+", publisher.lower())
+    return " ".join(words[:-len(outlet)] if outlet and len(words) > len(outlet) and words[-len(outlet):] == outlet else words)
+
+
+def normal_title(story: dict) -> str:
+    """The headline in lower-case words, without the outlet's name some publishers end it with."""
+    return _words(str(story.get("title") or ""), str(story.get("publisher") or ""))
+
+
+def _numbers(title: str) -> set[str]:
+    """The figures a headline states (years left out), to tell "jumps 593" from "jumps 1,718"."""
+    found = {m.group().replace(",", "").rstrip(".") for m in _NUMBER.finditer(title or "")}
+    return {n for n in found if not _YEAR.fullmatch(n)}
+
+
+def _headline_symbols(story: dict) -> list[str]:
+    evidence = story.get("symbol_evidence") or []
+    return [e["symbol"] for e in evidence if e.get("where") == "headline"] if evidence else list(story.get("symbols") or [])
+
+
+def same_story(a: dict, b: dict) -> bool:
+    """THE near-duplicate rule: the same headline within EXACT_HOURS, or within NEAR_HOURS a reworded one that matches by
+    `collector.title_match` (never two different stocks, never a shared template alone) and states no different figures.
+    An undated report joins only on the same headline, because its age is unknown."""
+    ta, tb = _ts(a.get("published_at")), _ts(b.get("published_at"))
+    apart = abs(ta - tb) / 3600 if ta is not None and tb is not None else None
+    if normal_title(a) == normal_title(b):
+        return apart is None or apart <= EXACT_HOURS
+    if apart is None or apart > NEAR_HOURS:
+        return False
+    na, nb = _numbers(a.get("title", "")), _numbers(b.get("title", ""))
+    if na and nb and not na & nb:
+        return False
+    return collector.title_match({"title": a.get("title", ""), "tickers": _headline_symbols(a)},
+                                 {"title": b.get("title", ""), "tickers": _headline_symbols(b)})
+
+
+def group_stories(stories: list[dict]) -> list[list[dict]]:
+    """Stories (newest first) as groups, newest report first. Each report is compared with a group's first report only,
+    so a chain of look-alikes cannot grow into one story. Candidates come from shared words, so a 72-hour read stays fast."""
+    groups: list[list[dict]] = []
+    newest: list[float | None] = []   # each group's first report time
+    by_word: dict[str, list[int]] = defaultdict(list)
+    by_title: dict[str, list[int]] = defaultdict(list)
+
+    def live(ids: list[int], ts: float | None, hours: int) -> list[int]:
+        """Input runs newest first, so a group too far ahead of this report can join nothing older: dropped for good."""
+        while ids and ts is not None and newest[ids[0]] is not None and newest[ids[0]] - ts > hours * 3600:
+            ids.pop(0)
+        return ids
+
+    for story in stories:
+        ts, title = _ts(story.get("published_at")), normal_title(story)
+        words = collector._canonical_tokens(title)
+        candidates = dict.fromkeys(live(by_title[title], ts, EXACT_HOURS))
+        if ts is not None:   # an undated report joins only on the same headline (same_story)
+            shared = Counter(i for word in words for i in live(by_word[word], ts, NEAR_HOURS))
+            need = 3 if len(words) > 4 else 2   # title_match needs three shared words, or two thirds of a short headline
+            candidates.update(dict.fromkeys(sorted(i for i, n in shared.items() if n >= need)))
+        home = next((i for i in candidates if same_story(groups[i][0], story)), None)
+        if home is not None:
+            groups[home].append(story)
+            continue
+        groups.append([story])
+        newest.append(ts)
+        by_title[title].append(len(groups) - 1)
+        for word in words:
+            by_word[word].append(len(groups) - 1)
+    return groups
+
+
+def own_text(story: dict) -> str:
+    """The report's text beyond its headline, or "" when the feed gave only the headline."""
+    if collector.is_google_item(story.get("source_id", ""), story.get("url") or ""):
+        return ""
+    text = str(story.get("summary") or "").strip()
+    if not text or text.startswith("No summary provided"):
+        return ""
+    head = normal_title(story)
+    body = " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+    return "" if not body or body == head or (head and body.startswith(head) and len(body) - len(head) < 40) else text
+
+
+def is_not_news(story: dict) -> bool:
+    """A price page, a sports stream or a chart widget; or a general feed's story with no market subject (NDTV Profit's
+    feed also carries film and sport). A story naming a stock always stays."""
+    title = str(story.get("title") or "")
+    if _NOT_NEWS.search(title):
+        return True
+    feeds = (story.get("provenance") or {}).get("feed_ids") or [story.get("source_id")]
+    if story.get("symbols") or not all(f in GENERAL_FEEDS for f in feeds):
+        return False
+    return not _MARKET_WORD.search(f"{title} {story.get('summary') or ''}")
+
+
+def merged_story(group: list[dict]) -> dict:
+    """One group as one story: its text from the newest report that has any, its newest time, every outlet, every report."""
+    rep = next((s for s in group if own_text(s)), group[0])
+    prov = rep.get("provenance") or {}
+    union = {f: list(dict.fromkeys(x for s in group for x in (s.get("provenance") or {}).get(f) or []))
+             for f in ("feed_ids", "sources", "display_sources")}
+    dated = sorted(s["published_at"] for s in group if _ts(s.get("published_at")) is not None)
+    symbols = list(rep.get("symbols") or [])
+    evidence = list(rep.get("symbol_evidence") or [])
+    for other in group:
+        for row in other.get("symbol_evidence") or []:
+            if row.get("where") == "headline" and row["symbol"] not in symbols:
+                symbols.append(row["symbol"])
+                evidence.append(row)
+    text = own_text(rep)
+    reports, seen = [], set()
+    for s in group:
+        mark = (s.get("publisher"), normal_title(s))
+        if mark not in seen:
+            seen.add(mark)
+            reports.append({"dedup_key": s["dedup_key"], "title": s.get("title") or "", "publisher": s.get("publisher") or "",
+                            "url": s.get("url"), "published_at": s.get("published_at"), "summary": own_text(s)})
+    return {**rep, "summary": text, "detail": "SOURCE_TEXT" if text else "HEADLINE_ONLY",
+            "published_at": dated[-1] if dated else rep.get("published_at"),
+            "first_reported_at": dated[0] if dated else None,
+            "ingested_at": min(s["ingested_at"] for s in group),
+            "region": "IN" if any(s.get("region") == "IN" for s in group) else rep.get("region", "GLOBAL"),
+            "symbols": symbols[:8], "symbol_evidence": evidence[:8],
+            "macro_factors": list(dict.fromkeys(f for s in group for f in s.get("macro_factors") or [])),
+            "india_impact": list({c.get("channel"): c for s in group for c in s.get("india_impact") or []}.values()),
+            "provenance": {**prov, **union, "source_count": len(union["sources"]),
+                           "cluster_size": sum(int((s.get("provenance") or {}).get("cluster_size") or 1) for s in group)},
+            "reports": reports[:MAX_REPORTS], "report_count": len(group)}

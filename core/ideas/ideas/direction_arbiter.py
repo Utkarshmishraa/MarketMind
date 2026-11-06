@@ -86,48 +86,43 @@ def older_fact(row: dict, hhmm: str | None) -> str:
             f"the two disagree.{after.get(row['action'], '')}")
 
 
-# T-2014 (expert review 26 Oct 2026 #6: 10 PE ideas at 09:xx, then 21 CE at 10:xx = one market bet copied across 40
-# names): at most ``side_cap.max_open_same_side`` OPTION ideas of one direction (bullish / bearish) raised and live at a
-# time across ALL underlyings (table ``idea_side_cap``); an idea over the cap is recorded with reason SIDE_CAP and
-# shown as information only, not approvable. UNCALIBRATED. Owner 30 Oct 2026: only LIVE ideas hold a slot (raised, not
-# ended, and an entry card still pending or approved: a LAPSED, rejected or information-only card frees it), the cap is
-# decided again on every new entry event, and a held idea is decided again when a slot frees (IdeaStore._side_cap,
-# _open_same_side, _reopen_side_capped).
-SIDE_CAP_KEY = "side_cap"
-SIDE_CAP_REASON = "SIDE_CAP"
-SIDE_CAP_SLOT_STATUSES = ("PENDING_APPROVAL", "APPROVED")   # an entry card in one of these keeps its idea's slot
-SIDE_CAP_DEFAULTS = {"enabled": True, "max_open_same_side": 3}
-# T-2914 (research batch 6 Nov 2026, local-data/reviews/2026-11-06-research-batch.txt section 3): the ideas the cap holds
-# back did no better or worse than the first ones of a side (holdout -0.02 / -0.04 R a trade, intervals span 0), but the
-# cap cut the worst day from -70 R to -7.5 R (CE). It stays a RISK limit and every place that names the hold says so in
-# these plain words (the card, the Desk's why-none count, Why no alert): ONE copy of the words.
-SIDE_CAP_HELD = "held back by the same-side limit"
-SIDE_CAP_RISK_NOTE = "a risk limit (it cuts the worst day), not a quality filter"
-# the words in a count ("3 held back (2 same-side limit full, ...)"): the same note, no nested brackets
-SIDE_CAP_COUNT_WORDS = "same-side limit full, a risk limit that cuts the worst day, not a quality filter"
+# T-3093 (owner 6 Nov 2026: "the same-side limit did protect you on bad days: then somehow we have to optimize this"): the
+# same-side cap is deleted; no count blocks an idea. What it knew is stated instead: how many ideas of this direction are
+# live and how many positions you hold that way. Information only, never a gate.
+def _ordinal(n: int) -> str:
+    tail = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{tail}"
 
 
-def side_cap_settings(params: dict | None = None) -> dict:
-    """``side_cap`` from config/ideas.yaml. A risk-reduction cap: unreadable config keeps the default (on, 3)."""
-    try:
-        if params is None:
-            from ideas.ideas.params import load_params
-            params = load_params()
-        block = params.get("side_cap") or {}
-        limit = int(block.get("max_open_same_side", SIDE_CAP_DEFAULTS["max_open_same_side"]))
-        if limit < 1:
-            raise ValueError(f"side_cap.max_open_same_side must be >= 1, got {limit}")
-        return {"enabled": block.get("enabled", True) is not False, "max_open_same_side": limit}
-    except Exception:  # noqa: BLE001 - a cap that cuts risk stays on when its config cannot be read
-        _log.warning("side_cap_config_unreadable", exc_info=True)
-        return dict(SIDE_CAP_DEFAULTS)
-
-
-def side_cap_fact(capped: bool, open_count: int, limit: int, dirn: int) -> dict:
-    """The plain fact an entry carries: whether this idea is over the same-side cap."""
+def exposure_fact(dirn: int, place: int, held: int) -> dict:
+    """{direction, place, held, text}: this idea is the ``place``-th live idea of its direction; you hold ``held`` positions
+    that way."""
     word = WORD.get(dirn, "same-direction")
-    label = (f"Information only: {SIDE_CAP_HELD} ({open_count} {word} option ideas already open, limit {limit}): "
-             f"{SIDE_CAP_RISK_NOTE}."
-             if capped else f"{open_count} {word} option ideas open before this one (limit {limit}).")
-    return {"capped": capped, "open_same_side": open_count, "max_open_same_side": limit, "direction": word,
-            "reason": SIDE_CAP_REASON if capped else None, "label": label}
+    hold = f"; you hold {held} {word} position{'' if held == 1 else 's'}" if held else ""
+    together = ": these tend to win or lose together" if place + held > 1 else ""
+    return {"direction": word, "place": place, "held": held, "text": f"{_ordinal(place)} {word} idea open now{hold}{together}."}
+
+
+def position_direction(row: dict) -> int | None:
+    """The direction of one open position row (a bought CE is bullish, a bought PE bearish; a stock by its side)."""
+    symbol = str(row.get("tradingsymbol") or "").upper()
+    option = symbol[-2:] if symbol[-2:] in ("CE", "PE") else None
+    return direction("OPTION" if option else "EQUITY", row.get("side"), {"option_type": option})
+
+
+def exposure_of(live: list[dict], active: list[dict] | None) -> dict[str, dict]:
+    """{idea_id: exposure_fact}. ``live``: today's live ideas {idea_id, kind, side, option_type}, oldest first; ``active``:
+    the open position rows (None: unknown, counted as none held and not claimed)."""
+    held: dict[int, int] = {}
+    for row in active or []:
+        if isinstance(row, dict) and not row.get("closing") and (dirn := position_direction(row)) is not None:
+            held[dirn] = held.get(dirn, 0) + 1
+    seen: dict[int, int] = {}
+    out: dict[str, dict] = {}
+    for idea in live:
+        dirn = direction(idea.get("kind"), idea.get("side"), {"option_type": idea.get("option_type")})
+        if dirn is None:
+            continue
+        seen[dirn] = seen.get(dirn, 0) + 1
+        out[str(idea["idea_id"])] = exposure_fact(dirn, seen[dirn], held.get(dirn, 0))
+    return out

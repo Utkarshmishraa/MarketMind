@@ -179,7 +179,7 @@ def test_alert_history_reads_and_sync_skip_rows_it_holds(tmp_path, counted):
     assert row["shown"] and row["capped"] and not row["acked"] and after["by_state"]["shown"] == 1
 
 
-def test_links_side_caps_and_ideas_by_id_come_in_one_step(tmp_path, counted):
+def test_links_and_ideas_by_id_come_in_one_step(tmp_path, counted):
     store = _store(tmp_path)
     conn = sqlite3.connect(store.database_path)
     ids = [f"idea-{n:03d}" for n in range(30)]
@@ -193,9 +193,6 @@ def test_links_side_caps_and_ideas_by_id_come_in_one_step(tmp_path, counted):
             conn.execute("INSERT INTO idea_events (event_id, idea_id, mode, type, at, price, detail_json, message)"
                          " VALUES (?,?,?,?,?,?,?,?)", (f"{idea_id}:{k}", idea_id, "LIVE", "IDEA" if k == 0 else "UPDATE",
                                                        at, (0.1 + 0.2) * (k + 1), "{}", "m"))
-        conn.execute("INSERT INTO idea_side_cap (idea_id, mode, session, direction, capped, counted, open_same_side,"
-                     " max_open_same_side, recorded_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                     (idea_id, "LIVE", DAY, 1 if n % 2 else -1, n % 3 == 0, 1, n % 4, 3, at))
         conn.execute("INSERT INTO idea_position_links (link_id, idea_id, inbox_event_id, category, segment, session,"
                      " state, approved_at, updated_at, history_json) VALUES (?,?,?,?,?,?,?,?,?,?)",
                      (f"l{n:03d}", idea_id, f"e{n:03d}", "IDEA", "FNO", DAY, "WAITING_ENTRY",
@@ -208,9 +205,6 @@ def test_links_side_caps_and_ideas_by_id_come_in_one_step(tmp_path, counted):
     links = store.links()
     assert counted["rows"] <= 6, counted["rows"]   # old: 30 rows
     assert links == plain_links and store.links(idea_ids=ids[:2]) == [l for l in plain_links if l["idea_id"] in ids[:2]]
-    counted["reset"]()
-    caps = store.side_cap_now(ids)
-    assert counted["rows"] <= 4 and len(caps) == 30, counted["rows"]
     counted["reset"]()
     found = store.ideas_by_id(ids)
     assert counted["rows"] <= 6, counted["rows"]   # old: 30 ideas + 90 events

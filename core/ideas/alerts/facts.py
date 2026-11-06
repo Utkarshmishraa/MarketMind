@@ -19,6 +19,10 @@ DERIVED_KINDS = ("QUOTE_STALE", "STOP_APPROACHING", "TARGET_APPROACHING")
 SIGNAL_INVALIDATED = "SIGNAL_INVALIDATED"
 INVALIDATION_REASON = "UNDERLYING_INVALIDATION"
 NOT_ALERT_STATUSES = ("HELD_BACKTEST", "INFO_ONLY")
+# Owner decision 6 Nov 2026 (T-3092, reversing T-2953; docs/DECISIONS.md): every new idea notifies. A new entry row raises
+# its alert whatever its card's status at intake: approvable, information only or held. Verification is stated on the
+# alert, never a reason for silence. A later status (LAPSED, REJECTED, APPROVED: a backfill) is history, no new alert.
+NEW_ENTRY_STATUSES = ("PENDING_APPROVAL", "ALERT_ONLY", *NOT_ALERT_STATUSES)
 # T-2049 (live 26 Oct: 45 ideas EXPIRED, no 'Entry not triggered' in alert history): every follow-up of a held idea is
 # stored HELD_BACKTEST (backtest_gate.holds_for), and a held row was never an alert, so the end of a watch card the
 # Desk showed never reached history. The expiry note of a held idea is an INFO alert (no sound, no banner); the row
@@ -69,6 +73,15 @@ def data_time(item: dict, payload: dict) -> tuple[datetime | None, str | None]:
     return None, None
 
 
+def _new_idea_detail(item: dict, contract: dict, severity: str, when: datetime | None, acfg: dict) -> dict:
+    """T-3092: what a new idea's alert states and stamps when it fires: its contract's name, its verification status, its
+    tier and rank (idea_rank.fired_stamp: measured by later sessions)."""
+    from ideas.ideas.desk_action import intake_verification
+    from ideas.ideas.idea_rank import fired_stamp
+    return {"label": contract.get("display_name") or contract.get("label"), "verification": intake_verification(item),
+            "fired": fired_stamp(item, when, severity, acfg["idea_flow"])}
+
+
 def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fact | None:
     """The fact behind an inbox row; None when the row is not an alert (an index plan or watchlist note, a held or
     info-only item, a retired type). ``acfg`` = ideas.alert_budget.load_config() (None when invalid: every
@@ -82,7 +95,8 @@ def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fac
     if invalidated:   # T-1187 (spec 7.6 "signal invalidation"): the setup broke before its entry traded
         kind = SIGNAL_INVALIDATED
     held_end = status == "HELD_BACKTEST" and kind in HELD_END_NOTES
-    if (status in NOT_ALERT_STATUSES and not held_end) or category in ("INDEX_PLAN", "WATCHLIST") \
+    entry = acfg is not None and kind in acfg["entry_events"] and category not in ("TRADE", "PERSONAL_TRADE")
+    if (status in NOT_ALERT_STATUSES and not held_end and not entry) or category in ("INDEX_PLAN", "WATCHLIST") \
             or kind == "WATCHLIST" or not kind:
         return None
     if acfg is not None and kind in acfg["retired_events"]:
@@ -90,16 +104,13 @@ def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fac
     from ideas.ideas import paper_only
     if paper_only.applies(item):   # owner 26 Oct 2026: option ideas are paper only (tracked, never alerted)
         return None
-    entry = acfg is not None and kind in acfg["entry_events"] and category not in ("TRADE", "PERSONAL_TRADE")
-    if entry and status != "PENDING_APPROVAL":
+    if entry and status not in NEW_ENTRY_STATUSES:
         return None
     view = {"category": category, "event_type": kind, "position_id": payload.get("position_id"),
             "idea_id": payload.get("idea_id"), "status": status}
-    # T-2953 (owner decision 5 Nov 2026 16:10): only a Ready - verified idea raises an alert, and that alert is
-    # READY_TO_TAKE (desk_action.fact_of, when the Desk's one rule says TAKE: sound + action tier). A new idea's entry
-    # row is not verified when it arrives, so it is an INFORMATION-ONLY record (info: no sound, no banner, not counted)
-    # that keeps it in the alert history; the idea itself is listed on the Desk with its verification status.
-    severity = ("info" if held_end or entry else "critical" if acfg is None else alert_budget.tier_of(view, acfg))
+    # T-3092: a new idea and its entry being reached are ACTION tier (alert_budget.tier_of): sound and
+    # banner, stating their verification status (detail.verification) in plain words.
+    severity = ("info" if held_end else "critical" if acfg is None else alert_budget.tier_of(view, acfg))
     when = parse_time(item.get("event_at")) or parse_time(item.get("received_at")) or at
     as_of, source = data_time(item, payload)
     return Fact(kind=kind, subject=subject_of(payload, kind, item["event_id"]), severity=severity,
@@ -112,6 +123,7 @@ def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fac
                         "underlying": detail.get("underlying")} if invalidated
                 # T-1115: a trailed stop hit on a personal trade names the trail (initial stop, stop hit, each move)
                 else {"trail": detail["trail"]} if kind == "TRAILING_STOP_HIT" and isinstance(detail.get("trail"), dict)
+                else _new_idea_detail(item, _contract(payload), severity, when, acfg) if entry
                 else {})
 
 

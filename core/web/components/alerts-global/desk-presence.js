@@ -1,7 +1,7 @@
 'use client';
 // T-1601 (part B), T-1645: whether the React Desk (the one Desk; the old framed Desk is deleted) is drawn in this page. It has
 // no frame, so the shell (useGlobalAlerts + coordinator.js) plays the Desk's sounds itself
-// with the Desk's alerts-fx.js rules (CRITICAL siren / coins, the new-idea chime policy, quiet window, flood mode, mute,
+// with the Desk's alerts-fx.js rules (CRITICAL siren / coins, every idea's notification, quiet window, flood mode, mute,
 // one sounding tab) from the first read, and this tab counts as a desk tab in the sound-owner election. No DOM, no storage.
 import {useEffect} from 'react';
 

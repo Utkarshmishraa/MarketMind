@@ -77,7 +77,7 @@ def alert_events(path, event_id):
         conn.close()
 
 
-def test_negative_cell_is_held_with_its_figures_and_never_alerts(tmp_path, cells, monkeypatch):
+def test_negative_cell_is_held_with_its_figures_and_its_alert_says_so(tmp_path, cells, monkeypatch):
     set_mode(monkeypatch, "enforce_negative", allow_override=True)
     store = negative_store(tmp_path / "live.sqlite3")
     created = by_key(store.save_ideas(scenario()))
@@ -92,15 +92,16 @@ def test_negative_cell_is_held_with_its_figures_and_never_alerts(tmp_path, cells
                                     "stressed_expectancy", "sessions", "as_of", "source")} == {
         "family": "STAGED_BREAKDOWN", "n": 406, "t1_rate": 0.59, "break_even_t1_rate": 0.71, "expectancy": -211.0,
         "stressed_expectancy": -391.0, "sessions": 120.0, "as_of": "2026-09-30", "source": "SYMBOL"}
-    # held from To decide and from sound: not pending, and the one alert service never makes it an alert
+    # held from To decide: not pending
     assert {i["event_id"] for i in store.inbox.items("PENDING_APPROVAL")} == {
         created[k]["event_id"] for k in ("good1:NEW_IDEA", "pos1:NEW_IDEA")}
     assert store.inbox.counts() == {"PENDING_APPROVAL": 2, "HELD_BACKTEST": 2}   # T-2077: unk1 (no cell) held too
-    assert facts.from_inbox(store.inbox.get(held["event_id"]), alert_service.inbox_tiers()) is None
+    fact = facts.from_inbox(store.inbox.get(held["event_id"]), alert_service.inbox_tiers())
+    assert fact.severity == "action" and "held by the backtest" in fact.detail["verification"]["text"]   # T-3092: it notifies, saying so
     with store.connect() as conn:
         assert alert_service.has_tables(conn)
     assert alert_events(tmp_path / "live.sqlite3", created["good1:NEW_IDEA"]["event_id"])   # the check can see alerts
-    assert not [a for a in alert_events(tmp_path / "live.sqlite3", held["event_id"]) if a[0] != "NOT_ALERT"]
+    assert [a for a in alert_events(tmp_path / "live.sqlite3", held["event_id"]) if a[0] == "FIRED"]   # T-3092
 
 
 def test_positive_expectancy_keeps_the_advisory_routing(tmp_path, cells, monkeypatch):
@@ -146,11 +147,7 @@ def test_later_events_of_a_held_idea_are_held(tmp_path, cells, monkeypatch):
 
 def test_explicit_advisory_holds_nothing(tmp_path, cells, monkeypatch):
     set_mode(monkeypatch, "advisory")
-    # four live PE ideas: the T-2014 same-side cap (its own rule, test_t2014_side_cap_and_direction) is off here so
     # this test sees only the backtest gate's advisory routing
-    from ideas.ideas import direction_arbiter
-    monkeypatch.setattr(direction_arbiter, "side_cap_settings",
-                        lambda params=None: {"enabled": False, "max_open_same_side": 3})
     store = negative_store(tmp_path / "live.sqlite3")
     created = by_key(store.save_ideas(scenario(stop=True)))
     assert {c["status"] for c in created.values()} == {"PENDING_APPROVAL"}

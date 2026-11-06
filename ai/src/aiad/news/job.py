@@ -84,6 +84,7 @@ def run_once(*, fetch: collector.Fetch | None = None, now: datetime | None = Non
                 store.record_run(conn, now, {**result, "status": "OK" if ok else "ERROR"})
                 retention = store.prune(conn, now)   # T-1067: counted, never silent
                 result["pruned"], result["retention"] = retention["pruned"], retention
+                store.warm_default_window(conn, now)   # T-3099: the next read does not pay for the grouping
                 return result
             finally:
                 store.release_lease(conn, holder, datetime.now(UTC))

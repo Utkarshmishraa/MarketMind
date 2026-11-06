@@ -3,12 +3,12 @@
 // delivery record, a sign in the header, no service worker. Mocked Notification, fixed clock, fixture effects. Fails on the
 // old code: the module and the card did not exist.
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {renderToStaticMarkup} from 'react-dom/server';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const NOW = Date.parse('2026-11-06T04:30:00Z');   // 10:00 IST
-const eff = (over = {}) => ({id: 'a1', event: 'STOP_HIT', severity: 'critical', symbol: 'NIFTY', isNew: true, visual: 'flash', why: [], at: NOW - 1000, positionId: '', category: '', ...over});
+const eff = (over = {}) => ({id: 'a1', event: 'STOP_HIT', severity: 'critical', symbol: 'NIFTY', isNew: true, visual: 'flash', sound: 'siren', why: [], at: NOW - 1000, positionId: '', category: '', ...over});
+const group = (over = {}) => eff({id: 'ideas:9', event: 'IDEA_GROUP', flow: 'group', everyEvent: true, visual: 'static', severity: 'warn', sound: 'chime', symbol: '', members: [{id: 'g1', direction: 'bullish'}, {id: 'g2', direction: 'bullish'}], ...over});
 
 let shown, permission, posts, CN;
 class FakeNotification {
@@ -51,22 +51,25 @@ describe('the words', () => {
 });
 
 describe('the plan follows the alert rules (T-3092 loudness)', () => {
-  it('one per ringing alert, nothing for a grouped idea, one for the group', () => {
-    const effects = [eff({id: 'ring'}), eff({id: 'g1', flow: 'grouped', sound: null}), eff({id: 'g2', flow: 'grouped', sound: null}),
-      eff({id: 'ideas:9', flow: 'group', visual: 'static', severity: 'warn', members: [{id: 'g1'}, {id: 'g2'}]})];
-    expect(CN.chromePlan(effects, NOW, 600000).show.map(e => e.id)).toEqual(['ring', 'ideas:9']);
+  it('one per ringing alert and idea, nothing for a grouped idea, one for the group', () => {
+    const effects = [eff({id: 'ring'}), eff({id: 'idea', event: 'NEW_IDEA', everyEvent: true, severity: 'warn', sound: 'chime'}),
+      eff({id: 'g1', event: 'NEW_IDEA', everyEvent: true, flow: 'grouped', sound: null}), eff({id: 'g2', event: 'NEW_IDEA', everyEvent: true, flow: 'grouped', sound: null}), group()];
+    expect(CN.chromePlan(effects, NOW, 600000).show.map(e => e.id)).toEqual(['ring', 'idea', 'ideas:9']);
     CN.offerToChrome(effects, owner);
-    expect(shown.map(n => n.title)).toEqual(['Stop hit - NIFTY', '2 more new ideas']);
+    expect(shown.map(n => n.title)).toEqual(['Stop hit - NIFTY', 'New idea - NIFTY', '+2 more bullish ideas']);
   });
-  it('skips what is not new, acknowledged or info; says why for flood and too old', () => {
-    const {show, quiet} = CN.chromePlan([eff({id: 'old', isNew: false}), eff({id: 'ack', visual: 'none'}), eff({id: 'info', severity: 'info'}),
-      eff({id: 'flood', visual: 'flash', why: ['flood mode: sound for CRITICAL only']}), eff({id: 'late', at: NOW - 3600000})], NOW, 600000);
+  it('follows the real rules: applyFlow and plan decide, this module does not', async () => {
+    const fx = (await import('../components/alerts-global/fx.js')).default;
+    const ideas = ['a', 'b', 'c'].map((id, i) => ({id, event: 'NEW_IDEA', source: 'alert', symbol: 'NIFTY', ageS: 1, at: NOW - 1000, firedAt: NOW - 1000, rank: 3 - i, direction: 'bullish', dedupe: id}));
+    const planned = fx.plan(ideas, {fired: new Set(), acked: () => false, quiet: false, flood: false, reduced: false, muted: false, soundReady: false});
+    const effects = fx.applyFlow(planned, {window_seconds: 300, rings_per_window: 1}, new Set());
+    expect(CN.chromePlan(effects, NOW, 600000).show.map(e => e.flow === 'group' ? 'group' : e.id)).toEqual(['a', 'group']);
+  });
+  it('skips what does not ring; says why for flood and too old', () => {
+    const {show, quiet} = CN.chromePlan([eff({id: 'old', isNew: false}), eff({id: 'silent', sound: null}), eff({id: 'consider', severity: 'warn', sound: 'consider'}),
+      eff({id: 'flood', sound: null, why: ['flood mode: sound for CRITICAL only']}), eff({id: 'late', at: NOW - 3600000})], NOW, 600000);
     expect(show).toEqual([]);
-    expect(quiet.map(q => q.id)).toEqual(['flood', 'late']);
-  });
-  it('a muted tab still shows it (mute is about sound)', () => {
-    CN.offerToChrome([eff({sound: null, why: ['muted']})], owner);
-    expect(shown).toHaveLength(1);
+    expect(quiet.map(q => q.id).sort()).toEqual(['flood', 'late']);
   });
 });
 
@@ -91,7 +94,7 @@ describe('one notification, for the owner', () => {
 
 describe('the delivery record', () => {
   it('records shown, and a grouped member as shown in its group', async () => {
-    CN.offerToChrome([eff({id: 'ideas:9', flow: 'group', visual: 'static', severity: 'warn', members: [{id: 'g1'}, {id: 'g2'}]}), eff()], owner);
+    CN.offerToChrome([group(), eff()], owner);
     await flush();
     expect(posts).toEqual(expect.arrayContaining([{key: 'g1', action: 'NOTIFY_SHOWN', reason: 'grouped'}, {key: 'a1', action: 'NOTIFY_SHOWN', reason: ''}]));
   });
@@ -140,6 +143,14 @@ describe('the click', () => {
     expect(window.location.assign).not.toHaveBeenCalled();
     expect(window.dispatchEvent.mock.calls[0][0].detail).toEqual({id: 'a1'});
   });
+  it('an idea opens its Desk card by the card\'s event id, as the alert box does', () => {
+    const monitor = {queue: {items: [{event_id: 'E-7', payload: {idea_id: 'I-7'}}]}};
+    const idea = eff({id: 'k1', event: 'NEW_IDEA', everyEvent: true, severity: 'warn', sound: 'chime', ideaId: 'I-7'});
+    CN.offerToChrome([idea], {...owner, monitor});
+    shown[0].onclick();
+    expect(window.location.assign).toHaveBeenCalledWith('/orchestrator?focus=E-7');
+    expect(CN.deskFocus(eff(), monitor)).toBe('a1');
+  });
   it('a service alert opens the services and a group opens the Desk', () => {
     expect(CN.clickTarget(eff({event: 'SERVICE_DOWN'}))).toBe('/system?view=services');
     expect(CN.clickTarget({flow: 'group'})).toBe('/orchestrator');
@@ -184,9 +195,10 @@ describe('the words on screen', () => {
     expect(todayWords({alerts: 3, shown: 2, clicked: 1, seen: 1, not_shown: 0, no_record: 1})).toMatch(/1 with no tab open/);
   });
   it('the header sign is for the owner only, when off or blocked', async () => {
-    const {ChromeSign} = await import('../components/shell/StatusChips.jsx');
-    expect(renderToStaticMarkup(<ChromeSign access="owner" />)).toBe('');   // server render: nothing known yet, no layout change at hydration
-    expect(renderToStaticMarkup(<ChromeSign access="viewer" />)).toBe('');
+    const {chromeSign} = await import('../components/shell/StatusChips.jsx');
+    expect(chromeSign('owner', 'off').text).toBe('Chrome alerts off');
+    expect(chromeSign('owner', 'blocked').text).toBe('Chrome alerts blocked');
+    for (const [who, state] of [['owner', 'on'], ['owner', 'unsupported'], ['viewer', 'off'], ['tester', 'blocked'], [undefined, 'off']]) expect(chromeSign(who, state)).toBeNull();
   });
 });
 

@@ -862,6 +862,16 @@ calendar (`config/market_calendar.json` through `MarketSessionEngine`), never fr
 calendar is not verified for today. PRE_OPEN is the schedule's pre-open (`core/shared/session.py`: 09:00-09:15 on a regular day). The
 dashboard shows it as a badge in the top bar (`alert-acks.js`). Hooks wanted in `ideas-view.js`: `543472879:docs/designs/T-283-hooks.md`.
 
+## Chrome notifications for alerts (T-3102)
+
+System > Health, card "Chrome notifications": **Enable Chrome notifications** (Chrome asks once), its state for this browser
+(on, off, blocked by Chrome), **Send a test**, today's counts and the last alert's chain. The header shows "Chrome alerts off"
+or "Chrome alerts blocked" to the owner until it is on. It needs Chrome running with a MarketMind tab open, visible or in the
+background: with every tab closed nothing arrives, and a phone gets nothing (`docs/DECISIONS.md`, 6 Nov 2026). If a test shows
+nothing, check Windows notification settings for Chrome and Focus assist. Blocked: allow it from the lock icon beside the
+address, then reload. `GET /api/ideas/alerts/delivery[?key=<alert id>]` reads the record (owner only). "With no tab open" in the
+counts means no owner tab handled that alert. Places, modifies or cancels no order.
+
 ## Early-exit warnings before the stop (T-331, R-096)
 
 "Consider exiting before the stop: <reason>" appears on an open position's row in the monitor (and in its detail and chart
@@ -955,4 +965,4 @@ container. Check: `docker inspect marketmind-prod-web --format '{{range .Config.
   (the first two of `ideas.yaml options.targets_r: [1.0, 1.5, 2.33]`), with no premium and no costs (shadow evidence).
 - Paper ideas and picks show their own T1-T3 from `ideas.yaml` / `picks.yaml`; the two are not the same measurement.
 - Expected alert load: the alert budget in `alerts.yaml` (tiers, dedupe 300 s) was measured at most 5 interrupting alerts an
-  hour on 8 Oct (T-273, verified live; board and stakeholder status doc); new-idea sounds are top-ranked only (indices + scan top 6) until 14:45; exits always sound.
+  hour on 8 Oct (T-273, verified live; board and stakeholder status doc); exits always sound. T-3092 (6 Nov 2026): every new idea notifies; `alerts.yaml idea_flow` decides how loudly.

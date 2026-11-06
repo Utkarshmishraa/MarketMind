@@ -74,7 +74,8 @@ describe('T-2383 (2) a Desk card chart opens in the side drawer', () => {
 describe('T-2383 (3) a phone alert card carries entry, stop and risk', () => {
   it('a new idea alert says its entry, stop and the risk for one lot', () => {
     expect(ideaLevelsLine(IDEA)).toBe('Entry 121.68 · Stop 100.00 · Risk 1 lot: ₹2,380 (costs and slippage in)');
-    const box = alertBox({ now: NOW, monitor: { alerts: [], active: [], alerts_derived: [], queue: { items: [IDEA] } } });
+    const alert = { event_id: 'E-1', alert_key: 'k-1', event_type: 'ACTIVATED', category: 'OPTION_IDEA', tier: 'action', event_at: new Date(NOW - 60000).toISOString(), idea_id: IDEA.payload.idea_id, tradingsymbol: IDEA.payload.contract.tradingsymbol };
+    const box = alertBox({ now: NOW, monitor: { alerts: [alert], active: [], alerts_derived: [], queue: { items: [IDEA] } } });
     expect(box.items[0].levels).toBe(ideaLevelsLine(IDEA));
     const html = renderToStaticMarkup(<AlertRow item={box.items[0]} now={NOW} readOnly />);
     expect(html).toContain('data-testid="alert-levels"');

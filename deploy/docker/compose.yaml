@@ -505,6 +505,8 @@ services:
     command: [uvicorn, trades.api:create_app, --factory, --host, 0.0.0.0, --port, "8002"]
     environment:
       <<: *python-environment
+      # T-3082: same as broker and market-data (T-2984 / T-2943): worker threads each kept their own glibc arena
+      MALLOC_ARENA_MAX: "2"
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       SERVER_API_BASE_URL: http://broker:8000
       APPROVAL_INBOX_URL: http://ideas:8001/api/ideas/inbox/events
@@ -531,9 +533,13 @@ services:
     # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
     # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
     # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
-    # Peak RSS 90 MiB (22 Oct 10:02 UTC; median 69 MiB) -> 192m (unchanged). Peak CPU 26% of one core (19 Oct) -> 1: never
+    # Peak RSS 90 MiB (22 Oct 10:02 UTC; median 69 MiB) then. Peak CPU 26% of one core (19 Oct) -> 1: never
     # below one full core, the start-up imports run on one core at 100% and fall between the one-minute samples.
-    mem_limit: 192m
+    # T-3082: session peaks by docker stats (watchdog memory.jsonl) 129 / 112 / 131 / 172 MiB on 3-6 Nov; 6 Nov 90% of the old
+    # 192m by 15:18, oom_kill 0. Held-trade alerts depend on this service, so an out-of-memory kill is the worst outcome:
+    # 2x 172 -> 352m. The T-3089 calendar's kept fills are not the reason (1.2 MB at today's 17 sessions, 14.6 MB at 100
+    # sessions x 200 fills, measured). Host: session peaks of all containers together 3.9-4.9 GiB of the VM's 11.7 GiB.
+    mem_limit: 352m
     cpus: 1
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8002/health/live', timeout=3)"]
