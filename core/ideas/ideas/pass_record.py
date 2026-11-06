@@ -16,6 +16,7 @@ import gc
 import json
 import logging
 import os
+import sys
 import tracemalloc
 from datetime import date
 from pathlib import Path
@@ -42,9 +43,16 @@ def _lru_size(fn) -> int | None:
     return info().currsize if info is not None else None
 
 
+def _lru_rates(fn) -> dict:
+    info = getattr(fn, "cache_info", None)
+    return {"contexts_hits": info().hits, "contexts_misses": info().misses} if info is not None else {}
+
+
 def heap_gauge(service) -> dict:
     """The sizes of what an ideas process keeps between passes. len() / counters only (no walk of the heap)."""
+    from ideas import memory_policy
     from ideas.ideas import equity, liquidity, rvol
+    from shared import memory_trim
     cache = service.cache.stats()
     store = service.store
     gauge = {
@@ -58,6 +66,12 @@ def heap_gauge(service) -> dict:
         "contexts_lru": _lru_size(equity._contexts), "session_slots_lru": _lru_size(rvol._session_slots),
         "gc_counts": list(gc.get_count()),
         "gc_frozen": gc.get_freeze_count(),   # T-2677 freezes: frozen cyclic garbage is never reclaimed
+        # T-2943 / T-3062: which memory it is. Process: anonymous vs file-backed, threads. Allocators: glibc's used /
+        # free / own mappings; Python's small objects are the rest of the anonymous part (blocks = their count).
+        # Container: the file cache the docker stats number also counts. Memo: hits and misses of the daily contexts.
+        "py_blocks": sys.getallocatedblocks(),
+        **{f"proc_{k}": v for k, v in memory_trim.rss_kb().items()},
+        **memory_trim.malloc_mb(), **memory_policy.cgroup_mb(), **_lru_rates(equity._contexts),
     }
     if tracemalloc.is_tracing():
         current, peak = tracemalloc.get_traced_memory()

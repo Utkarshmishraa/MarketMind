@@ -23,6 +23,7 @@ from uuid import uuid4
 import httpx
 
 import shared.session
+from shared import memory_trim
 
 from shared.contracts.kite_history import close_moved
 from shared.observability.incidents import IncidentLog
@@ -1508,11 +1509,13 @@ class IdeasService:
     async def _record_pass(self, lane: str, now: datetime, today: date, seconds: float, stages: dict,
                            counts: dict) -> None:
         """T-3013 / T-2943: this pass's line in pass-timings/<session>.jsonl (pass_record): wall seconds, the stage
-        seconds and counts, and the heap gauge. Measurement only; never fails the pass."""
+        seconds and counts, and the heap gauge. Measurement only; never fails the pass. T-2943: first the free memory
+        glibc holds goes back to the system (shared.memory_trim), and the line says how much that was."""
+        trimmed = await asyncio.to_thread(memory_trim.trim)
         if self.pass_log_dir is None:
             return
         try:
-            heap = pass_record.heap_gauge(self)
+            heap = {**pass_record.heap_gauge(self), **trimmed}
         except Exception as exc:  # noqa: BLE001 - measurement never fails a pass
             heap = {"error": type(exc).__name__}
         row = {"at": now.isoformat(), "lane": lane, "seconds": round(seconds, 2),

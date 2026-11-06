@@ -40,6 +40,11 @@ MAX_PER_THREAD = 8
 HOLD_WARN_S = float(os.getenv("SQLITE_HOLD_WARN_SECONDS", "5"))
 _log = logging.getLogger(__name__)
 JOURNAL_SIZE_LIMIT = 64 * 1024 * 1024   # truncate the WAL back to <= 64 MiB after a checkpoint (it is not deleted now)
+# T-2943: prepared statements a pooled connection keeps. Python's default of 128 cost 3.4 MB per connection (synthetic,
+# real ideas schema, reads with IN lists of 1-200 ids, each length a statement of its own), one connection per thread per
+# database and never given back while the thread lives. Preparing a statement again is a fraction of a millisecond.
+# Technical bound, no trading value.
+CACHED_STATEMENTS = 32
 
 
 class _Entry:
@@ -91,7 +96,8 @@ def _close(conn: sqlite3.Connection) -> None:
 def _open(path: str, busy_ms: int, foreign_keys: bool) -> sqlite3.Connection:
     # check_same_thread=False only so close_all() (atexit) can close it from the main thread; the pool itself never
     # hands a connection to any thread other than the one that opened it.
-    conn = sqlite3.connect(path, timeout=min(10, busy_ms / 1000), check_same_thread=False)
+    conn = sqlite3.connect(path, timeout=min(10, busy_ms / 1000), check_same_thread=False,
+                           cached_statements=CACHED_STATEMENTS)
     try:
         conn.execute(f"PRAGMA busy_timeout = {int(busy_ms)}")
         conn.execute("PRAGMA journal_mode = WAL")

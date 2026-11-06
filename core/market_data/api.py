@@ -15,6 +15,7 @@ import logging
 import os
 import re
 from pathlib import Path
+from shared import memory_trim
 from shared.data_dirs import MARKET_DATA_CACHE_DIR   # T-2508: the cache keeps its folder (core/insight_data/.cache)
 
 from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
@@ -36,6 +37,7 @@ _CALLER_HEADER_BYTES = CALLER_HEADER.lower().encode()
 # records so the Operations 5xx rate counts it as "waiting for a Kite login", not as a market-data fault.
 KITE_LOGIN_STATES = ("UNCONFIGURED", "TOKEN_EXPIRED")
 log = logging.getLogger(__name__)
+MEMORY_TRIM_SECONDS = 60.0   # T-2943: technical, no trading value
 
 
 def _error_headers(status: str) -> dict[str, str] | None:
@@ -85,6 +87,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
 
     @asynccontextmanager
     async def lifespan(_app):
+        stop_trim = memory_trim.start_periodic(MEMORY_TRIM_SECONDS, "market-data")   # T-2943: free glibc memory goes back
         async def recorded():
             CALLER.set("insight-recorder")          # T-1313: its Kite reads are tagged (this task's own context)
             await recorder.run()
@@ -122,6 +125,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         try:
             yield
         finally:
+            stop_trim.set()
             for running in (task, held, warmed, chain_warm):
                 if running:
                     running.cancel()
