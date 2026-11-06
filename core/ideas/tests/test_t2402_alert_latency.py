@@ -145,7 +145,7 @@ def test_no_second_look_when_nothing_is_pending(tmp_path, monkeypatch):
 # ── the screen lane bounds every symbol's wait ───────────────────────────────────────────────────────────────────────
 def test_an_overdue_symbol_is_not_parked_behind_every_near_one(tmp_path, monkeypatch):
     service, _, names = build_service(tmp_path, symbols=8, watch=0, monkeypatch=monkeypatch)
-    service.tuning = PassTuning(fast_budget_s=30.0, slow_budget_s=30.0, cycle_sleep_s=1.0)   # cold_refresh_s 900
+    service.tuning = PassTuning(fast_budget_s=30.0, slow_budget_s=30.0, cycle_sleep_s=1.0)
     targets = [(n, i + 1, n) for i, n in enumerate(names)]
     now = clk.monotonic()
     service._staged_seen = {n: now - 20.0 for n in names}
