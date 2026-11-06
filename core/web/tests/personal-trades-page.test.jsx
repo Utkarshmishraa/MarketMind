@@ -757,7 +757,7 @@ describe('trade file reads in one look (key figures, summary tooltip, Details cl
     expect(html).toMatch(/data-testid="trade-sentence">You bought 1 lot \(65 qty\) of NIFTY 13th w OCT 25150 CE/);
     expect(keyCards(C2, { open: false }).map((c) => c.label)).toEqual(['Entry premium ₹', 'Exit premium ₹', 'Stop at entry ₹', 'Target ₹', 'P&L', 'Trade R']);
     expect(keyCards(C2, { open: false }).find((c) => c.key === 'pnl')).toMatchObject({ value: '−₹1,410.87', sub: 'net after ₹58.87 charges', tone: 'down' });
-    expect(priceLadder(C2, { open: false }).map((r) => r.label)).toEqual(['Target 3', 'Target 2', 'Target 1', 'Entry', 'Stop at entry', 'Exit', 'Invalidation']);
+    expect(priceLadder(C2, { open: false }).map((r) => r.label)).toEqual(['Target 3', 'Target 2', 'Target 1', 'Entry', 'Stop at entry', 'Exit', 'Rule stop on NIFTY']);
     expect(text(html)).toMatch(/You kept \d+ rules? and broke 1 \(exit at or before the stop\)/);
     expect(html).not.toMatch(/<svg|<img|<canvas/);
   });
@@ -836,7 +836,7 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     const lad = priceLadder(E1, { open: true });
     expect(lad.map((r) => r.key)).toEqual(['t3', 't2', 't1', 'entry', 'now', 'stop', 'invalid']);
     expect(lad.find((r) => r.key === 't3')).toMatchObject({ value: '—', missing: true, note: 'the rule set no T3', rupees: null });
-    expect(lad.find((r) => r.key === 'invalid')).toMatchObject({ value: '—', missing: true, note: 'the rule levels carry no invalidation' });
+    expect(lad.find((r) => r.key === 'invalid')).toMatchObject({ value: '—', missing: true, note: 'the rule set no stop on the underlying' });
     // levels UNAVAILABLE: every empty slot names the Tracker's reason
     const t2 = priceLadder(T2, { open: true });
     expect(t2.filter((r) => r.missing).map((r) => r.note)).toEqual(Array(4).fill('Rule levels not available: Orchestrator levels unreachable (ConnectError)'));
@@ -846,7 +846,7 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     const lad = priceLadder(full, { open: true });
     expect(lad.map((r) => r.key)).toEqual(['t3', 't2', 't1', 'entry', 'now', 'stop', 'invalid']);
     expect(lad[0]).toMatchObject({ label: 'Target 3', value: '266.50', rupees: '+₹1,695.00' });   // (266.50 − 210) × 30
-    expect(lad.at(-1)).toMatchObject({ label: 'Invalidation', value: '56,900.00', rupees: null, note: 'BANKNIFTY spot, not premium', missing: false });
+    expect(lad.at(-1)).toMatchObject({ label: 'Rule stop on BANKNIFTY', value: '56,900.00', rupees: null, note: 'BANKNIFTY spot, not premium', missing: false });
     // a sell is the mirror: targets below the entry, the empty slot below them
     const sell = served({ ...E1, side: 'SELL', avg_price: 200, ltp: 198, levels: { status: 'AVAILABLE', stop: 220, targets: [190, 180] }, risk_now: { ...E1.risk_now, stop: 220 } });
     expect(priceLadder(sell, { open: true }).map((r) => r.key)).toEqual(['stop', 'entry', 'now', 't1', 't2', 't3', 'invalid']);

@@ -726,7 +726,7 @@
   const ENTRY_EVENT = /^(IDEA|ACTIVATED|NEW_IDEA)$/;
   const EXIT_LABEL = [[/^TARGET_(\d)_HIT$/, m => `T${m[1]} ✓`], [/^TARGET_HIT$/, () => 'TARGET ✓'], [/^TRAILING_STOP_HIT$/, () => 'TRAIL STOP'], [/^STOP_HIT$/, () => 'STOPPED'],
     [/^TIME_EXIT$/, () => 'TIME EXIT'], [/^EXPIRY_EXIT$/, () => 'EXPIRY EXIT'], [/^PLAN_EXIT$/, () => 'PLAN EXIT'], [/^CONVERTED$/, () => 'CONVERTED'], [/^IDEA_EXPIRED$/, () => 'EXPIRED'],
-    [/^(IDEA_CANCELLED|CANCELLED)$/, () => 'CANCELLED'], [/^IDEA_WITHDRAWN$/, () => 'WITHDRAWN'], [/^UNDERLYING_INVALIDATION$/, () => 'INVALIDATED'], [/^TRACKING_ENDED$/, () => 'NO LONGER TRACKED']];   // T-1886
+    [/^(IDEA_CANCELLED|CANCELLED)$/, () => 'CANCELLED'], [/^IDEA_WITHDRAWN$/, () => 'WITHDRAWN'], [/^UNDERLYING_INVALIDATION$/, () => 'STOPPED ON UNDERLYING'], [/^TRACKING_ENDED$/, () => 'NO LONGER TRACKED']];   // T-1886
   const exitOf = events => {
     for (const e of (Array.isArray(events) ? events : []).slice().reverse()) {
       const t = String(e && e.type || '').toUpperCase();
@@ -735,7 +735,7 @@
     return null;
   };
   const STOPPED_LABELS = new Set(['STOPPED', 'TRAIL STOP', 'CONVERTED']);
-  const ENDED_STATUS = {EXPIRED: 'EXPIRED', CANCELLED: 'CANCELLED', WITHDRAWN: 'WITHDRAWN', UNDERLYING_INVALIDATION: 'INVALIDATED', INVALID: 'INVALID', NOT_LISTED: 'NOT LISTED', INVALID_CONTRACT: 'INVALID CONTRACT'};
+  const ENDED_STATUS = {EXPIRED: 'EXPIRED', CANCELLED: 'CANCELLED', WITHDRAWN: 'WITHDRAWN', UNDERLYING_INVALIDATION: 'STOPPED ON UNDERLYING', INVALID: 'INVALID', NOT_LISTED: 'NOT LISTED', INVALID_CONTRACT: 'INVALID CONTRACT'};
   function ideaStage(idea, o = {}) {
     const i = idea || {}, ap = i.approval || {};
     const st = String(i.status || '').toUpperCase();
@@ -857,7 +857,7 @@
   }
   // the fold header of Ended today: counts by label, every row of the lane on this tab
   const COUNT_WORD = l => (l === 'LAPSED' ? 'lapsed' : l === 'REJECTED' ? 'rejected' : l === 'SKIPPED' ? 'skipped' : STOPPED_LABELS.has(l) ? 'stopped' : /✓/.test(l) ? 'target'
-    : ['EXPIRED', 'CANCELLED', 'WITHDRAWN', 'INVALIDATED', 'INVALID', 'NOT LISTED', 'INVALID CONTRACT'].includes(l) ? 'expired' : ['TIME EXIT', 'EXPIRY EXIT', 'PLAN EXIT', 'CLOSED'].includes(l) ? 'closed' : l === 'OPEN AT CLOSE' ? 'open at close' : 'other');
+    : ['EXPIRED', 'CANCELLED', 'WITHDRAWN', 'STOPPED ON UNDERLYING', 'INVALID', 'NOT LISTED', 'INVALID CONTRACT'].includes(l) ? 'expired' : ['TIME EXIT', 'EXPIRY EXIT', 'PLAN EXIT', 'CLOSED'].includes(l) ? 'closed' : l === 'OPEN AT CLOSE' ? 'open at close' : 'other');
   function endedCounts(rows) {
     const by = {};
     for (const r of rows || []) if (r.lane === 'ended') { const w = COUNT_WORD(r.stage?.label || r.chip?.text || ''); by[w] = (by[w] || 0) + 1; }

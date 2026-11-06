@@ -142,7 +142,7 @@ describe('T-1919 Charts stock search in the pick bar', () => {
 describe('T-610 idea visibility menu', () => {
   it('does not let the retired Levels-card preference hide ideas behind an on menu toggle', () => {
     const view = resolveView({kind: 'index', symbol: 'NIFTY'}, []);
-    const idea = {id: 'I1', kind: 'EQUITY', symbol: 'NIFTY', side: 'BUY', entry: 100, stop: 95, targets: [110]};
+    const idea = {id: 'I1', status: 'ACTIVE', kind: 'EQUITY', symbol: 'NIFTY', side: 'BUY', entry: 100, stop: 95, targets: [110]};
     const d = deriveChart({payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view,
       ideas: [idea], groupsOn: {...groupsOn, idea: false}});
     expect(d.lines.filter(l => l.group === 'idea').map(l => l.title)).toEqual(['BUY ENTRY 100', 'STOP 95', 'T1 110']);

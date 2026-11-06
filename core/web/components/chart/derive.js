@@ -27,7 +27,7 @@ function cachedIndicators(closed, index, intraday) {
 }
 
 export function deriveChart({
-  payload = null, timeframe = '5minute', nowSec, receivedSec = null, config = {}, view, journal = null, ideas = [],
+  payload = null, timeframe = '5minute', nowSec, receivedSec = null, config = {}, view, journal = null, ideas = [], recordId = null,
   groupsOn = {}, visible = null, error = '',
 }) {
   const schedule = config?.schedule || null;
@@ -57,7 +57,7 @@ export function deriveChart({
   const fills = fillsForTrade(journal?.items, view.trade);
   const journalOk = journal?.status === 'AVAILABLE';
   // T-1510: idea and trade lines from the one pane rule (pairing.paneLevels), as on the other pane of a pair
-  const own = paneLevels({ role: 'contract', symbol: view.ideasSymbol || view.chartSymbol || '', trade: view.trade, fills, journalOk, ideas });
+  const own = paneLevels({ role: 'contract', symbol: view.ideasSymbol || view.chartSymbol || '', trade: view.trade, fills, journalOk, ideas, recordId });
   const ideaLines = own.lines.filter(l => l.group === 'idea');
   const mine = { lines: own.lines.filter(l => l.group === 'mine'), notes: own.notes };
   const markers = view.trade && groupsOn.mine !== false ? fillMarkers(fills, closed, view.trade, { priced: true }) : [];

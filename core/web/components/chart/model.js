@@ -1,3 +1,4 @@
+import {ruleStopOn} from '@/lib/ui-core/plain-words.js';
 import {fixed} from '@/lib/ui-core/money.js';   // T-2507: the one price format (was chart/model.js fmtPrice)
 import {ageLabel, ageReading, istClock, istDateKey} from '@/lib/ist-format';
 // T-398 Live chart: pure view model (no DOM, no network) so every rule is unit-tested.
@@ -341,7 +342,7 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   if (basis === 'underlying') {
     const inv = num(lv.underlying_invalidation);
     const on = trade.underlying ? String(trade.underlying).toUpperCase() : 'the underlying';
-    if (inv !== null) add('inv', `Rule stop on ${on} ${fixed(inv)}`, inv, {...MINE.inv, source: `Stop on ${on} from the rule for your trade${trade.tradingsymbol ? ` ${trade.tradingsymbol}` : ''}; not a stop you placed`});
+    if (inv !== null) add('inv', `${ruleStopOn(trade.underlying)} ${fixed(inv)}`, inv, {...MINE.inv, source: `Stop on ${on} from the rule for your trade${trade.tradingsymbol ? ` ${trade.tradingsymbol}` : ''}; not a stop you placed`});
     else notes.push(`No stop on ${on} in your trade record for this trade: not drawn.`);
     notes.push('Entry, stop and target lines are premium prices: they are drawn on the contract chart.');
     return { lines, notes };
