@@ -59,7 +59,7 @@
 
 - T-3109 (in review): News story briefing by local RAG (owner 6 Nov): per story what is known from all its reports, related earlier…
 
-**In-session checks pending** (40; open tickets whose notes say Monday or in session):
+**In-session checks pending** (41; open tickets whose notes say Monday or in session):
 
 - T-1350 (todo): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -86,7 +86,7 @@
 - T-3024 (in review): ideas still makes ~19.5k Kite history reads a day (orchestrator-candles) with both stream switches on: find w…
 - T-3050 (in review): Put the ~180 watchlist stocks that are off the stream onto the live stream (would remove ~4,500 Kite history…
 - T-3051 (in review): Charts still wait 0.4-1.5 s: chart tail reads ask Kite for today's bars on every read and burst 3-7 reads; se…
-- … and 15 more (Development page)
+- … and 16 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
