@@ -44,12 +44,24 @@ def _load(path: Path) -> list[Bar]:
     return bars_from_kite(json.loads(path.read_text(encoding="utf-8"))["candles"]) if path.exists() else []
 
 
+def _minute_history(kind: str) -> Path:
+    """T-1342: the evening minute_history job's folder (stocks and indices; the sandbox reads the same files). Resolved
+    from DATA on each call: the study tools point DATA at their own copy. The folders this replay used to read
+    (history/, universe/minute/) exist on no live volume, so every nightly replay silently saw no symbol."""
+    return DATA / "minute_history" / kind
+
+
+def minute_symbols() -> list[str]:
+    """Every symbol the minute_history job holds 1-minute bars for."""
+    return sorted(p.stem for p in _minute_history("minute").glob("*.json"))
+
+
 def underlying_minutes(symbol: str) -> list[Bar]:
-    return _load(HISTORY / "NIFTY_50_minute.json") if symbol == "NIFTY 50" else _load(UNIVERSE / "minute" / f"{symbol}.json")
+    return _load(_minute_history("minute") / f"{symbol.replace(' ', '_')}.json")
 
 
 def underlying_daily(symbol: str) -> list[Bar]:
-    return _load(HISTORY / "NIFTY_50_day.json") if symbol == "NIFTY 50" else _load(UNIVERSE / "day" / f"{symbol}.json")
+    return _load(_minute_history("day") / "NIFTY_50.json") if symbol == "NIFTY 50" else _load(UNIVERSE / "day" / f"{symbol}.json")
 
 
 class OptionMinutes:
@@ -300,8 +312,7 @@ def replay_universe(sessions: list[date], reference: list[dict], options: Option
     from ideas.ideas.params import load_params
     from ideas.ideas.policy import apply_staged_budget
     params = load_params()
-    universe = symbols or (["NIFTY 50"] + sorted(p.stem for p in (UNIVERSE / "minute").glob("*.json")
-                                                  if p.stem in option_underlyings()))
+    universe = symbols or (["NIFTY 50"] + [s for s in minute_symbols() if s in option_underlyings()])
     started = clock.perf_counter()
     ideas, levels = run(sessions, universe, params["staged"], options)
     sectors = {r["symbol"]: r["industry"] for r in json.loads((DATA / "catalogue" / "nifty_total_market.json")

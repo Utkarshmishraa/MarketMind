@@ -60,6 +60,7 @@ def test_nightly_records_daily_once_and_stops_after_the_planned_sessions(tmp_pat
                 memo[v] = RUNS[v]
         return {v: memo[v] for v in variants}
     monkeypatch.setitem(fpt.TRIALS["T-1350"], "sessions", 2)
+    monkeypatch.setattr(fpt, "staged_input", lambda root, session: {"symbols": 1, "session_bars": True})
     staged = lambda root, session, variants: {v: [] for v in variants}   # noqa: E731
     rec = lambda ledger, trial, session, paths, layers: 0                 # noqa: E731
     extract = lambda layer, path, since: None                             # noqa: E731
