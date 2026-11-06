@@ -1,5 +1,6 @@
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
+import StatusChip from '../components/ui/StatusChip';
 import {RegisterBody} from '../components/backtesting/StrategyRegister.jsx';
 import {backtestView, changelogView, liveView, registerView, stageChip, trendView} from '../lib/strategy-register.js';
 import {REGISTER} from './e2e/support/strategy-register-fixture';
@@ -94,4 +95,24 @@ describe('Rules and strategies on Backtest › My strategies', () => {
     expect((html.match(/data-family=/g) || []).length).toBe(4);
   });
 
+});
+
+// T-3042 (live 6 Nov: 4 SHADOW badges on Backtest > My strategies although the owner ended shadow mode on 5 Nov): the
+// server's stage code stays data; the chip, its reason and the change notes read the current plain words. Fails on the
+// old code: the chip word and the reason said SHADOW.
+describe('T-3042 no SHADOW word on the screen', () => {
+  const family = {family: 'S01', label: 'Opening range', kind: 'RESEARCH_STRATEGY', stage: 'SHADOW',
+    stage_reason: 'research strategies stage SHADOW: observe-only, research ledger and observed board',
+    changelog: [{to_version: 'v1', date: '2026-10-01', what: 'Declared as a research strategy, observe-only (SHADOW); every threshold untested.'}]};
+  it('the chip says Watched only, in its word and its accessible name', () => {
+    const html = renderToStaticMarkup(<StatusChip {...stageChip('SHADOW')} />);
+    expect(html).toContain('WATCHED ONLY');
+    expect(html).not.toContain('>SHADOW<');
+    expect(html).toContain('aria-label="WATCHED ONLY"');
+  });
+  it('the reason and the change note the server sends read without the old word', () => {
+    const [row] = registerView({families: [family]}).rows;
+    expect(row.stageReason).toBe('research strategies stage watched only: observe-only, research ledger and observed board');
+    expect(row.changelog[0].what).toBe('Declared as a research strategy, observe-only; every threshold untested.');
+  });
 });
