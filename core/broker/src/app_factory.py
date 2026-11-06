@@ -189,11 +189,14 @@ async def lifespan(app: FastAPI):
     # in the unit tests, tests/conftest.py); /health/live and /health/ready answer 503 "warming" until it ended or
     # its bound passed
     from shared.startup_warm import asgi_getter
-    app.state.startup_warm.start(asgi_getter(app))
+    warm = getattr(app.state, "startup_warm", None)   # None: a bare app (create_app sets it; tests may not)
+    if warm is not None:
+        warm.start(asgi_getter(app))
     try:
         yield
     finally:
-        app.state.startup_warm.stop()
+        if warm is not None:
+            warm.stop()
         if workers_enabled:
             stop_journal()
             gateway_shadow.stop()

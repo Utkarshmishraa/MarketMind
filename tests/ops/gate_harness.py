@@ -208,7 +208,7 @@ def nm_cached_install(repo: Path, cache_root: Path, app: str = "core/web") -> Pa
     (web / "package.json").write_text("{}", encoding="utf-8")
     lock = b'{"lockfileVersion": 3, "packages": {"": {"name": "web"}}}'
     (web / "package-lock.json").write_bytes(lock)
-    nm = Path(cache_root) / f"{web.name}-{hashlib.sha256(lock).hexdigest()[:16]}" / "node_modules"
+    nm = Path(cache_root) / hashlib.sha256(lock).hexdigest()[:16] / "node_modules"   # T-3026: keyed by the hash only
     (nm / ".bin").mkdir(parents=True, exist_ok=True)
     (nm / ".bin" / "vitest").write_text("#!/bin/sh\n", encoding="utf-8")
     (nm / ".bin" / "vitest").chmod(0o755)
