@@ -38,7 +38,7 @@ class MarketData:
     def recent(self, s, t):
         return s in self.body and t - self.body[s] < SERVE_STALE
 
-    def answer(self, symbols):
+    def answer(self, symbols, max_wait_ms=None):
         t = self.now()
         self.requests += 1
         for s in symbols:
@@ -53,7 +53,7 @@ class MarketData:
             others = [s for s in self.wanted if s not in misses and not self.fresh(s, t)]
             for s in (misses + others)[:FETCH_MAX]:
                 self.body[s] = t
-            if not answerable:   # nothing to answer with: the request waits for the fetch (up to OPTION_QUOTE_WAIT)
+            if not answerable and max_wait_ms is None:   # nothing to answer with: the request waits for the fetch
                 self.waits += 1
                 held = {s: self.body[s] for s in symbols}
         quotes = {s: {"tradingsymbol": s, "source": "KITE_LIVE", "fetched_at": at, "leg": {"lastPrice": 10.0}}
@@ -68,8 +68,8 @@ def market(monkeypatch):
     md = MarketData(lambda: clock["t"])
 
     async def get_json(factory, timeout, url, lenient=False, error_detail=False):
-        ts = parse_qs(urlparse(url).query)["ts"][0]
-        return 200, md.answer([unquote(s) for s in ts.split(",")])
+        query = parse_qs(urlparse(url).query)
+        return 200, md.answer([unquote(s) for s in query["ts"][0].split(",")], query.get("max_wait_ms", [None])[0])
     monkeypatch.setattr(liquidity, "_get_json", get_json)
     monkeypatch.setattr(liquidity, "prefetch_contract_quotes", PREFETCH)
     if hasattr(liquidity, "_start_warm_loop"):   # the test drives warm_tick on its own clock instead of the loop
@@ -110,6 +110,7 @@ def _simulate(clock, minutes=5.0, revisit=75.0):
                 symbols = sets[int(into)]
                 await liquidity.prefetch_contract_quotes(symbols, background=True)
                 await _settle()
+                await liquidity.second_look_wait(symbols, 3.5)   # the lane's second look (service.run_lane)
                 judged.append((clock["t"], await liquidity.prefetch_contract_quotes(symbols, background=True)))
                 await _settle()
             if int(clock["t"] - start) % 5 == 0:
@@ -122,13 +123,13 @@ def _simulate(clock, minutes=5.0, revisit=75.0):
 
 def test_a_probe_revisit_every_75s_is_answered_from_what_market_data_holds(market):
     """Old code: every revisit re-asked contracts market-data had forgotten (asked > 60 s ago), so every one of the 60
-    probe asks of 5 minutes waited on a Kite fetch of its own (60 waits, 60 Kite calls). Now only each set's first sight
-    waits, and the refreshes ride a shared fetch."""
+    probe asks of 5 minutes waited on a Kite fetch of its own (60 waits, 60 Kite calls). Now the refreshes ride a shared
+    fetch, and since T-2893 no ask of this reader waits at all, its first sights included (15 waits before)."""
     clock, md = market
     judged = _simulate(clock)
     print(f"requests={md.requests} waits={md.waits} kite_calls={md.kite_calls}")
-    assert md.waits == 15, md.waits                          # old: 60 (one per probe ask)
-    assert md.requests < 60, md.requests                      # old: 60 (now 48)
+    assert md.waits == 0, md.waits                           # old: 60 (one per probe ask); T-2919: 15
+    assert md.requests <= 66, md.requests                     # old: 60 (now 63: the first sights' second asks)
     assert md.kite_calls <= 36, md.kite_calls                 # old: 60 (now 33)
     gaps = [b - a for asks in md.asks.values() for a, b in zip(asks, asks[1:])]
     assert max(gaps) < SERVE_STALE, max(gaps)                 # old: 75 s; every re-ask inside market-data's window
@@ -156,9 +157,9 @@ def test_a_contract_no_longer_probed_is_let_go(market):
     assert 2 <= len(a) <= liquidity.WARM_HOLD_S // liquidity.REASK_S + 1, a   # old code: asked once, never again
 
 
-def test_a_cold_first_sight_never_shares_a_batch_with_held_contracts(market):
-    """market-data answers a whole request at once when any of its contracts is held: mixed into a held batch, a first
-    sight would come back 'pending' and miss its lane's second look (T-2402)."""
+def test_a_first_sight_beside_a_held_contract_is_collected_by_the_second_ask(market):
+    """T-2893: this reader's batch asks with NO_WAIT_MS, so a first sight next to a held contract no longer needs a batch
+    of its own: it comes back 'pending', and the lane's second ask collects it (T-2402)."""
     clock, md = market
 
     async def run():
@@ -167,11 +168,12 @@ def test_a_cold_first_sight_never_shares_a_batch_with_held_contracts(market):
         clock["t"] += 12.0   # A's cached answer expired at the ideas side, still held at market-data
         await liquidity.prefetch_contract_quotes(["A26NOV100CE", "NEW26NOV100CE"], background=True)
         await _settle()
+        await liquidity.second_look_wait(["NEW26NOV100CE"], 3.5)
         return await liquidity.prefetch_contract_quotes(["A26NOV100CE", "NEW26NOV100CE"], background=True)
     answers = asyncio.run(run())
-    assert md.requests == 3, md.requests                      # A's first ask, then A (held) and NEW (cold) apart
-    assert answers["NEW26NOV100CE"][0] is not None, answers   # the cold batch waited for its fetch
+    assert md.requests == 3 and md.waits == 0, (md.requests, md.waits)   # A; A + NEW in one batch; the re-ask. T-2919: 1 wait
     assert answers["A26NOV100CE"][0] is not None, answers
+    assert answers["NEW26NOV100CE"][0] is not None, answers              # judged on a real quote in the same pass
 
 
 def test_the_mirrored_window_is_market_datas():

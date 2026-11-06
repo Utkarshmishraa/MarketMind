@@ -5063,7 +5063,7 @@ settings:
     service: orchestrator
   default: 'true'
   label: Freeze the long-lived heap after a slow collection
-  meaning: After a full garbage collection of 100 ms or more, the ideas service moves the objects that survived it (the day's bar cache and other long-lived data) out of later full collections, so the event loop is not held for a full walk of the heap every 30-90 s (T-2677, ideas/gc_policy.py; counted and capped at 24 per process in /api/ideas/status event_loop.gc.freeze).
+  meaning: After a full garbage collection of 100 ms or more, the ideas service moves the objects that survived it (the day's bar cache and other long-lived data) out of later full collections, so the event loop is not held for a full walk of the heap every 30-90 s (T-2677, ideas/gc_policy.py; counted; after 24 freezes it thaws once so a full collection reclaims everything, then freezes again, T-3007).
   unit: yes/no
   range: true | false
   risk_class: OPERATIONS
@@ -8437,7 +8437,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/store.py, class: OPERATIONS, names: ["EVENTS_MEMO_MAX"],
      reason: "T-2940: how many ideas' compact events a compact read keeps in memory (a cache bound; no trading value)"}
-  - {file: core/ideas/day_review.py, class: OPERATIONS, names: ["BY_MAX", "CACHE_MAX_SESSIONS", "CACHE_TTL_S", "LOOKBACK_DAYS", "NOTE_MAX"],
+  - {file: core/ideas/day_review.py, class: OPERATIONS, names: ["BY_MAX", "CACHE_MAX_SESSIONS", "DISK_MAX_SESSIONS", "CACHE_TTL_S", "LOOKBACK_DAYS", "NOTE_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ask_evidence_router.py, class: OPERATIONS, names: ["ASK_AI_WAIT_S", "ASK_CONTRACT_PART_S", "ASK_PART_TIMEOUT_S", "FAMILY_KEEP_S", "IDEAS_MAX", "NEWS_BUILD_S", "NEWS_KEEP_S", "NEWS_LIMIT"],
      reason: "T-2450 Ask MarketMind: read deadlines, a cache window and list sizes of the facts card: plumbing with no trading value"}
@@ -8451,7 +8451,7 @@ code_constants:
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/explain.py, class: OPERATIONS, names: ["MAX_CHARS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/gc_policy.py, class: OPERATIONS, names: ["MAX_FREEZES", "SLOW_FULL_MS"],
+  - {file: core/ideas/gc_policy.py, class: OPERATIONS, names: ["GEN0_THRESHOLD", "MAX_FREEZES", "SLOW_FULL_MS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/http_perf.py, class: MATH, names: ["_BAR_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
@@ -8473,7 +8473,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/levels.py, class: OPERATIONS, names: ["ENTRY_SPOTS_KEPT"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/liquidity.py, class: OPERATIONS, names: ["EQUITY_QUOTE_TIMEOUT_S", "MARKET_DATA_SERVE_WINDOW_S", "MAX_BATCH", "QUOTE_FEED_TTL_SECONDS", "REASK_S", "TAPE_LOOKBACK_SESSIONS", "WARM_HOLD_S", "WARM_TICK_S", "WS_NOWAIT_TIMEOUT"],
+  - {file: core/ideas/ideas/liquidity.py, class: OPERATIONS, names: ["EQUITY_QUOTE_TIMEOUT_S", "MARKET_DATA_SERVE_WINDOW_S", "MAX_BATCH", "NO_WAIT_MS", "SECOND_LOOK_ASKS", "QUOTE_FEED_TTL_SECONDS", "REASK_S", "TAPE_LOOKBACK_SESSIONS", "WARM_HOLD_S", "WARM_TICK_S", "WS_NOWAIT_TIMEOUT"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/monitor.py, class: OPERATIONS, names: ["FEED_REUSE_MAX_SECONDS", "HELD_QUOTE_BUDGET_S", "QUALITY_TTL_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}

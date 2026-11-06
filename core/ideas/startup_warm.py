@@ -65,4 +65,10 @@ PAGE_READS: tuple[tuple[str, str], ...] = (
 SHELL_READS: tuple[tuple[str, str], ...] = (
     ("ops_board", "/api/ideas/operations/board"),
 )
-WARM_READS: tuple[tuple[str, str], ...] = DESK_READS + PAGE_READS + SHELL_READS
+# T-2891 (live 6 Nov 10:00: the first Day review read of 2026-11-05 took 6.23 s): its default read is the last completed
+# session, built here and kept on disk (day_review.keep_body), so the owner's first read in session is one row. Last in
+# the pass: this build is the slowest, and a read past the bound keeps running without holding the start.
+REVIEW_READS: tuple[tuple[str, str], ...] = (
+    ("day_review", "/api/ideas/day-review"),
+)
+WARM_READS: tuple[tuple[str, str], ...] = DESK_READS + PAGE_READS + SHELL_READS + REVIEW_READS
