@@ -1231,6 +1231,11 @@
       // every other type's cards are watch only
       const proven = def.id === 'decide' && !o.test && m.queue && m.queue.proven_types && typeof m.queue.proven_types.text === 'string' ? m.queue.proven_types.text : '';
       const note = book || proven ? [def.note, book, proven].filter(Boolean).join(' · ') : def.note;
+      // T-3035 (live 6 Nov: the whole proof rule three times, once per asset section): the face says a few words per
+      // section (proofShort); the full sentence (proofRule) sits one hover or press away; the book count is drawn once
+      const provenList = proven && Array.isArray(m.queue.proven_types.proven) ? m.queue.proven_types.proven : [];
+      const proofShort = !proven ? '' : provenList.length ? `${provenList.length} verified`
+        : /: unknown/.test(proven) ? 'Proof record not readable' : 'None verified';
       if ((def.id === 'decide' || def.id === 'watch') && phase.id === 'pre') empty = 'Ideas start after the opening window.';
       if ((def.id === 'decide' || def.id === 'watch') && !src.monitor) empty = 'Approval queue unavailable. No approval status is inferred.';
       if (def.id === 'decide' && capped.length && !visible.length) empty = 'Every idea today is past your daily cap: see the line below.';
@@ -1256,7 +1261,7 @@
       const histRows = Array.isArray(src.history) ? src.history : (Array.isArray(src.history?.items) ? src.history.items : []);
       const historyCapped = def.id === 'done' && histRows.length >= 200;
       const assetTotals = Object.fromEntries(ASSET_SECTIONS.map(s => [s.id, all.filter(r => assetOf(r) === s.id).length]));   // T-2009
-      return {...def, note, title, summary, rows: byAssetOrder(visible), assetTotals, total: all.length, more, empty, capped: capped.length, labelCounts, historyCapped,
+      return {...def, note, book, proofShort, proofRule: proven, title, summary, rows: byAssetOrder(visible), assetTotals, total: all.length, more, empty, capped: capped.length, labelCounts, historyCapped,
         toDecide: def.id === 'decide' ? all.filter(r => r.lane === 'approve' && r.approvable).length : 0,
         cappedEvents: capped.map(r => r.src?.event_id).filter(Boolean)};
     });

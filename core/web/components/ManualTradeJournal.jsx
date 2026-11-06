@@ -16,7 +16,7 @@ import {useLiveQuery} from '@/lib/use-live-query';
 import {NO_VALUE, exactMoney, fixed} from '@/lib/ui-core/money.js';
 
 // T-166 manual trade journal. Records what the user traded by hand, as evidence for the post-market review.
-// It never places, sizes, approves or rejects anything; MIA stays in SHADOW. Records carry source "MANUAL".
+// It never places, sizes, approves or rejects anything; MarketMind only records it. Records carry source "MANUAL".
 // The trade record owns the data (SQLite, /api/trades/manual-trades), reached through the T-129 same-origin proxy.
 // User 5 Oct 2026: trades already in the Kite account fill the top section automatically (personal endpoints,
 // read-only); the manual form is only for trades outside this Kite account and stays collapsed by default.
@@ -279,7 +279,7 @@ export default function ManualTradeJournal({ session: sessionProp, kite: showKit
     <details className={styles.manual}>
       <summary className={styles.manualSummary}>
         <span>Add a trade not in this Kite account</span>
-        <span className={styles.badge} title="Records what you traded yourself elsewhere. MarketMind stays in SHADOW; nothing is placed, sized or approved.">MANUAL · evidence only</span>
+        <span className={styles.badge} title="Records what you traded yourself elsewhere. MarketMind only records it; nothing is placed, sized or approved.">MANUAL · evidence only</span>
       </summary>
     <form onSubmit={record} className={styles.form} aria-label="Record a manual trade">
       <label className={styles.span3}>Contract
@@ -301,7 +301,7 @@ export default function ManualTradeJournal({ session: sessionProp, kite: showKit
       <label className={styles.span2}>Reason<input required maxLength={500} value={form.reason} onChange={set('reason')} placeholder="Why you took it" /></label>
       <label className={styles.span2}>Note<input maxLength={1000} placeholder="optional" value={form.note} onChange={set('note')} /></label>
       <div className={styles.submit}>
-        <WarningTooltip className={styles.warned} tooltipClassName={styles.tooltip} warning="Saves a record of a trade you already placed yourself in your trade record, as evidence for the after-market review. It places nothing, and MarketMind stays in SHADOW. Do not enter account numbers or passwords.">
+        <WarningTooltip className={styles.warned} tooltipClassName={styles.tooltip} warning="Saves a record of a trade you already placed yourself in your trade record, as evidence for the after-market review. It places nothing, and MarketMind only records it. Do not enter account numbers or passwords.">
           <button type="submit" className={styles.primary} disabled={saving}>{saving ? 'Saving…' : 'Record trade'}</button>
         </WarningTooltip>
       </div>

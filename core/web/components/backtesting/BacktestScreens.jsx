@@ -36,7 +36,7 @@ export const FAMILY_HELP = Object.freeze({
   stages: 'Where each idea type stands: research, backtested, paper testing, proven, ready for your review.',
   recentOnly: 'Idea types with trades only in the recent sessions (none in the long-run development days), so they have no long-run figure and cannot pass the tests yet.',
   certRun: 'The figures of the last certification run: its holdout days, every trial counted so far, and two overfitting checks (deflated Sharpe ratio, PBO) that are reported, never used as a test.',
-  study: 'How many variants every study and test run has tried, the yearly trial budget, and the holdouts already read: the more tried, the more a good figure may be luck. A warning, never a gate.',
+  study: 'How many variants every study and test run has tried, the yearly trial plan, and the holdouts already read: the more tried, the more a good figure may be luck. A warning, never a gate.',
 });
 
 // T-2642 Part 8: the nightly backtest's figures are modelled trades (the one vocabulary, on each card)

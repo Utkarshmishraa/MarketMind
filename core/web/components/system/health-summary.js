@@ -16,7 +16,7 @@ import {aiStatus} from '@/components/ai/model';
 import {istClock, istClockLabel} from '@/lib/ist-format';
 import {readinessWords} from '@/lib/readiness';
 import {plainText} from '@/lib/plain-words';
-import {sessionDayLine} from '@/lib/session-phase';
+import {sessionDayEra, sessionDayLine} from '@/lib/session-phase';
 
 const rec = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const list = v => (Array.isArray(v) ? v : []);
@@ -251,9 +251,9 @@ const RANK = {act: 0, watch: 1, info: 2};
  * Inputs are the read bodies: undefined/null while not read; the `failed` flags say a read did not answer. The readiness
  * items are the board's header.readiness as served; `batch` (batch-health) only adds the jobs KPI figure.
  */
-export function healthSummary({board, batch, storage, failed = {}, session = null}) {
+export function healthSummary({board, batch, storage, failed = {}, session = null, schedule = null}) {
   // T-2867: the session calendar item says today's session times first, from the session answer's schedule
-  const times = sessionDayLine(session?.schedule);
+  const times = sessionDayLine(sessionDayEra(session?.schedule, schedule));
   const items = [
     ...readinessHealthItems({board, boardFailed: failed.board, batch}).map(x => (x.id === 'cal' && times ? {...x, lines: [times, ...(x.lines || [])]} : x)),
     backupsItem({storage, storageFailed: failed.storage}),

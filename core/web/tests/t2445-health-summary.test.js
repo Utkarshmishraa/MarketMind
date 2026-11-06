@@ -112,6 +112,20 @@ describe('T-2445 health summary', () => {
     expect(cal({mode: 'CLOSED', schedule: special}).lines[0]).toBe('Opens 18:15 · closes 19:15 (F&O 19:25)');
     expect(cal(null).lines).toEqual(byId(healthSummary(calm()).items).cal.lines);   // no answer: nothing guessed
   });
+  // T-2867 again (live check failed 6 Nov 09:59: "Opens 09:15 · closes 15:15 (F&O 15:40)"): the session answer sends only
+  // the continuous windows. Old code: no pre-open, and 15:15 (F&O stocks' continuous end) called the close.
+  it('the era in the served schedule gives the pre-open, the auction and the cash close', () => {
+    const answer = {era: 'CAS', segments: {CM_CAS: {continuous: ['09:15', '15:15']}, CM_NONCAS: {continuous: ['09:15', '15:30']}, FO: {continuous: ['09:15', '15:40']}}};
+    const served = {eras: [{id: 'CAS', segments: {CM_CAS: {preopen: ['09:00', '09:15'], continuous: ['09:15', '15:15'], auction: ['15:15', '15:35']},
+      CM_NONCAS: {preopen: ['09:00', '09:15'], continuous: ['09:15', '15:30']}, FO: {continuous: ['09:15', '15:40']}}}]};
+    const cal = (session, schedule) => byId(healthSummary({...calm(), session, schedule}).items).cal.lines[0];
+    expect(cal({schedule: answer}, served)).toBe('Pre-open 09:00 to 09:15 · opens 09:15 · closes 15:30 (F&O stocks: auction 15:15 to 15:35; F&O 15:40)');
+    // the served schedule not read yet: the answer's own times, no pre-open guessed
+    expect(cal({schedule: answer}, null)).toBe('Opens 09:15 · closes 15:30 (F&O 15:40)');
+    // a special session with other times keeps its own, nothing borrowed from a regular day
+    const special = {era: 'CAS', segments: {CM_CAS: {continuous: ['18:15', '19:15']}, FO: {continuous: ['18:15', '19:25']}}};
+    expect(cal({schedule: special}, served)).toBe('Opens 18:15 · closes 19:15 (F&O 19:25)');
+  });
 });
 
 describe('T-2445 System tabs', () => {

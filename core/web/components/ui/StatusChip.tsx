@@ -17,7 +17,7 @@ export const CHIP_STATES: Record<ChipState, {word: string; tone: Tone; shape: Sh
   STALE: {word: 'STALE', tone: 'action', shape: 'triangle'},
   DELAYED: {word: 'DELAYED', tone: 'action', shape: 'half'},
   REPLAY: {word: 'REPLAY', tone: 'info', shape: 'hatched'},
-  SHADOW: {word: 'SHADOW', tone: 'decide', shape: 'diamond'},
+  SHADOW: {word: 'WATCHED ONLY', tone: 'decide', shape: 'diamond'},
   RESEARCH: {word: 'RESEARCH', tone: 'info', shape: 'ring'},
   APPROVED: {word: 'APPROVED', tone: 'ok', shape: 'check'},
   ACTIVE: {word: 'ACTIVE', tone: 'ok', shape: 'square'},

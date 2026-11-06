@@ -10,6 +10,8 @@
 .assethead { display: flex; align-items: baseline; gap: var(--space); margin: 0; padding: 2px 0 0; font-size: var(--f14); font-weight: 700; color: var(--text); }
 .assethead .count { font-weight: 400; color: var(--muted); }
 .lanesum, .laneempty, .lanebelow { margin: 0; font-size: var(--f12); color: var(--muted); }
+.proofbtn { background: transparent; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline dotted; cursor: pointer; }
+.proofrule { font-size: var(--f12); line-height: 18px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
 .row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; grid-template-areas: "g name metric" "g sub sub" "g lvl lvl" "g chips chips";
   gap: 1px 6px; width: 100%; min-height: var(--row-card); padding: 6px 8px; text-align: left; background: var(--panel); color: var(--text);
   border: 1px solid var(--line); border-radius: var(--radius); font: inherit; font-size: var(--f12); cursor: pointer; }

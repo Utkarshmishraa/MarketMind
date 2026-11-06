@@ -7,6 +7,7 @@
 // reorders the list.
 import {useEffect, useRef, useState} from 'react';
 import FoldHead from '@/components/ui/FoldHead';
+import Popover from '@/components/ui/Popover';
 import {SideHead, SideNav, sideActive} from '@/components/ui/SideNav';   // Part 9: the one left menu
 import {useFoldMap} from '@/components/ui/use-viewer-prefs';
 import {newestTime} from '@/lib/ui-core/viewer-prefs.js';
@@ -86,6 +87,21 @@ export function PaperRow({row, selected, onSelect}) {
 }
 
 /** "Being tested on paper: 3 ideas ›" (the folded paper line's head). */
+/** T-3035: a lane's line under its head. The proof rule is a few words in every asset section with the full sentence one
+ *  hover or press away; the book's direction count (one figure for the whole book) is drawn once, in the first section. */
+export function LaneNote({lane, first}) {
+  if (!lane.proofShort && !lane.book) return lane.note ? <p className={styles.lanesum} data-testid="lane-note">{lane.note}</p> : null;
+  const book = first && lane.book ? lane.book : '';
+  if (!book && !lane.proofShort) return null;
+  return (
+    <p className={styles.lanesum} data-testid="lane-note">
+      {book}{book && lane.proofShort ? ' · ' : ''}
+      {lane.proofShort ? <>{lane.proofShort} · <Popover trigger="proof rule ›" label="What proof an idea type needs" title={lane.proofRule} width={420}
+        triggerClassName={styles.proofbtn} panelClassName={styles.proofrule} triggerProps={{'data-testid': 'lane-proof-rule'}}>{lane.proofRule}</Popover></> : null}
+    </p>
+  );
+}
+
 export const paperHead = n => `Being tested on paper: ${n} idea${n === 1 ? '' : 's'} ›`;
 
 /**
@@ -171,7 +187,7 @@ export default function DeskList({desk, selected, flash = null, glossary, onSele
         <SideHead open={!folded} onToggle={() => setFold(fkey, folded)} title={paper ? title : lane.title} foldedTitle={title} count={paper ? (foldedAlerts ? `${foldedAlerts} alert${foldedAlerts === 1 ? '' : 's'}` : null) : count} foldCount={null}
           newest={newestTime(lane.rows.map(r => r.sortAt))} testid="desk-lane-head"
           extra={fresh ? <span className="ui-side-count" data-testid="lane-new-since">{fresh}</span> : null} />
-        {lane.note ? <p className={styles.lanesum} data-testid="lane-note">{lane.note}</p> : null}
+        <LaneNote lane={lane} first={first} />
         {folded ? null : <>
           {first && lane.summary ? <p className={styles.lanesum}>{lane.summary}</p> : null}
           {ev && !ev.hidden ? <button type="button" className="ui-btn" aria-expanded={ev.expanded} data-testid="watch-more" onClick={() => setEntryAll(a => !a)}>{ev.head}</button> : null}

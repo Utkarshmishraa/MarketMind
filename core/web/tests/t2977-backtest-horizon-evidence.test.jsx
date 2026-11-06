@@ -51,8 +51,11 @@ describe('each family row says how long its trades are held', () => {
 describe('the study evidence in plain words, warning only', () => {
   it('trials tried, the newest year against its budget, holdouts read', () => {
     const rows = studyEvidenceRows(BODY);
-    expect(rows.map(r => [r.key, r.value])).toEqual([['trials', '1,234'], ['budget', '260 of 200'], ['holdouts', '3']]);
-    expect(rows.find(r => r.key === 'budget').sentence).toMatch(/1 idea type is over budget/);
+    expect(rows.map(r => [r.key, r.value])).toEqual([['trials', '1,234'], ['budget', '260 tried; plan was 200'], ['holdouts', '3']]);
+    expect(rows.find(r => r.key === 'budget').sentence).toMatch(/1 idea type is past its share/);
+    // T-3041: under the plan it reads as a share; above it never as a fraction above 100%
+    const under = studyEvidenceRows({study_evidence: {state: 'OK', attempted_trials: 120, holdouts_spent: 0, years: [{year: '2026', trials: 120, families: 4, budget: 200, over_budget_families: 0}]}});
+    expect(under.find(r => r.key === 'budget')).toMatchObject({value: '120 of 200 planned', level: undefined});
     for (const r of rows) expect(r.sentence).toMatch(/Warning only, never a gate/);
   });
   it('an unreadable record is said so, and an answer without it shows nothing', () => {
@@ -71,7 +74,7 @@ describe('the Backtest page shows both', () => {
     expect(html).toContain('Up to 5 sessions');
     expect(html).toContain('data-card="studyevidence"');
     expect(html).toContain('How much was tried');
-    expect(html).toContain('260 of 200');
+    expect(html).toContain('260 tried; plan was 200');
     expect(html).toContain('Warning only, never a gate');
   });
 });

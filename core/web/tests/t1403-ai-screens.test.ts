@@ -7,6 +7,21 @@ const on = BOARD_AI_ON.ai as any, off = BOARD_AI_OFF.ai as any;
 const byId = (list: {id: string}[]) => Object.fromEntries(list.map((k) => [k.id, k])) as Record<string, any>;
 
 describe('System › AI', () => {
+  // T-3040 (live 6 Nov: Answer time 0.0 s and Errors 85% with no word why). Old code: "0.0" s; the count alone.
+  it('a zero time says no answers measured; the error share names its main cause', () => {
+    const failing = {...on, latency: {window_hours: 24, sample_size: 1766, p50_seconds: 0, p95_seconds: 0},
+      errors: {requests: 2011, errors: 1713, error_rate: 0.8518},
+      requests: {by_task: [{task: 'market/answer_question', count: 2765, by_status: {ok: 741, unavailable: 2024}, by_reason: {model_down: 1941, answer_too_long: 3}},
+        {task: 'market/explain_decision', count: 319, by_status: {unavailable: 83}, by_reason: {model_down: 83}}]}};
+    const v = byId(systemAiKpis(failing as never));
+    expect(v.p50).toMatchObject({value: 'No answers', change: 'measured', reason: 'no answers measured in the last 24 h'});
+    expect(v.p95).toMatchObject({value: 'No answers', change: 'measured'});
+    expect(v.errors).toMatchObject({value: '85.2', change: 'model down', reason: '1,713 of 2,011 failed in 24 h. Main cause in the 7-day record: model not running.'});
+    // a read that carries no reasons keeps the count; no cause is guessed
+    const silent = byId(systemAiKpis({...failing, requests: {}} as never));
+    expect(silent.errors.change).toBe('1,713 of 2,011');
+    expect(silent.errors.reason).toBeUndefined();
+  });
   it('six KPIs in the spec order with values, units, ages and colour rules from real fields', () => {
     const k = systemAiKpis(on);
     expect(k.map((x) => x.label)).toEqual(['AI', 'Answer time', 'Slowest answers', 'Errors, 24 h', 'Answers with sources', 'GPU memory free']);

@@ -59,6 +59,22 @@ export function modelKnown(model: ModelCheck | null | undefined) {
   return Boolean(model && model.state && model.state !== 'unavailable');
 }
 
+/** T-3040 (live 6 Nov: Answer time 0.0 s while every call failed at once): a time under what one decimal can show is no
+ * measured answer. The tile says so instead of a time. */
+const NO_ANSWERS = {value: 'No answers', change: 'measured', unit: undefined, numeric: null, reason: 'no answers measured in the last 24 h'};
+const answerTime = (v: unknown) => ((num(v) ?? 0) < 0.05 ? NO_ANSWERS : null);
+// the one failure cause short enough for a tile; the drawer gives the words of any cause
+const CAUSE_TILE: Record<string, string> = {model_down: 'model down'};
+/** T-3040: the most frequent reason calls failed, from AIAD's 7-day request record (by_task[].by_reason); null without one. */
+function mainFailure(ai: OpsBoardAi | undefined | null) {
+  const totals = new Map<string, number>();
+  for (const r of list(rec(ai?.requests).by_task).map(rec)) {
+    for (const [code, n] of Object.entries(rec(r.by_reason))) totals.set(code, (totals.get(code) ?? 0) + (num(n) ?? 0));
+  }
+  const top = [...totals].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])[0];
+  return top ? {code: top[0], words: plainCode(top[0])} : null;
+}
+
 /** System › AI KPIs (spec 6.9): AI, Answer time, Slowest answers, Errors 24 h, Answers with sources (T-2507 8.3), GPU memory free. */
 export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelCheck | null = null): AiKpi[] {
   const on = aiIsOn(ai);
@@ -92,19 +108,22 @@ export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelChec
   }
   const state = str(runtime.state);
   const errRate = num(errors.error_rate);
+  const errCount = num(errors.errors) !== null && num(errors.requests) !== null ? `${fmtCount(errors.errors)} of ${fmtCount(errors.requests)}` : undefined;
+  const failure = errCount && (num(errors.errors) ?? 0) > 0 ? mainFailure(ai) : null;
   const pass = num(validation.pass_rate);
   const total = fmtBytes(gpu.vram_total);
   return [
     {id: 'ai', label: 'AI', value: (state && RUNTIME_WORD[state]) || state || 'Unknown', change: shortModel(loadedModel(ai)) || 'no model',
       state: state === 'READY' ? 'ok' : 'act', help: 'Is the local AI ready. Trading never waits on it.', source: 'ai.runtime.state', ...base},
     {id: 'p50', label: 'Answer time', value: secs(latency.p50_seconds), unit: 's', change: 'typical', help: 'How long a typical answer takes',
-      source: 'ai.latency.p50_seconds', ...base},
+      source: 'ai.latency.p50_seconds', ...base, ...answerTime(latency.p50_seconds)},
     {id: 'p95', label: 'Slowest answers', value: secs(latency.p95_seconds), unit: 's', change: '1 in 20', numeric: num(latency.p95_seconds),
-      rules: [{op: '>', value: 20, state: 'act'}], help: 'The slowest 1 in 20 answers', source: 'ai.latency.p95_seconds', ...base},
+      rules: [{op: '>', value: 20, state: 'act'}], help: 'The slowest 1 in 20 answers', source: 'ai.latency.p95_seconds', ...base, ...answerTime(latency.p95_seconds)},
     {id: 'errors', label: 'Errors, 24 h', value: errRate === null ? null : (errRate * 100).toFixed(1), unit: '%',
-      change: num(errors.errors) !== null && num(errors.requests) !== null ? `${fmtCount(errors.errors)} of ${fmtCount(errors.requests)}` : undefined,
+      change: (failure ? CAUSE_TILE[failure.code] : undefined) ?? errCount,
       numeric: errRate === null ? null : errRate * 100, rules: [{op: '>', value: 5, state: 'act'}],
-      reason: errRate === null ? 'the activity report has no error rate' : undefined,
+      reason: errRate === null ? 'the activity report has no error rate'
+        : failure ? `${errCount} failed in 24 h. Main cause in the 7-day record: ${failure.words}.` : undefined,
       help: 'Share of AI requests that failed in the last 24 h', source: 'ai.errors.error_rate', ...base},
     {id: 'pass', label: 'Answers with sources', value: pass === null ? null : fixed(pass * 100, 0), unit: '%', change: '7 days', numeric: pass === null ? null : pass * 100,
       rules: [{op: '<', value: 50, state: 'crit'}, {op: '<', value: 70, state: 'act'}],
