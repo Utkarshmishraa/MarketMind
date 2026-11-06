@@ -65,18 +65,25 @@ function HelpMenu({learn, onLearn, density, onDensity, onAbout, onHelp, onTour, 
   );
 }
 
+/** T-3092: blocked audio is said in sight, never only in the closed rail. It appears after the first paint (the alert rules
+ *  load then), so it holds no place in a row that wraps: from 1280 it lies over the Market strip (Shell.jsx .signs); below
+ *  that `seat` draws it in the clock group, which has its own grid cell there. */
+export function SoundSign({seat = false}) {
+  const sound = useSoundToggle();
+  return sound.attached && sound.state === 'blocked' ? <button type="button" className={`${styles.iconBtn} ${styles.alertsBtn} ${styles.soundBlocked} ${seat ? styles.seatHeader : ''} ui-plain`}
+    data-testid="alerts-sound-blocked" data-sound-toggle="" aria-label={sound.text} title={sound.title} onClick={sound.onClick}>{sound.text}</button> : null;
+}
+
 /** T-2116: the header's alert icon: the open-alert count (critical highlighted); it opens and closes the alerts rail.
  *  T-1261: data-focus = the Desk card its click opens (/orchestrator?focus=<id>), none while nothing waits. */
 export function AlertsButton({alerts, open, onClick, seenAt = null}) {
   const b = alertButtonView(alerts, open);
-  const sound = useSoundToggle();   // T-3092: blocked audio is said on the header, never only in the closed rail
   // T-2507: "1 new since 10:42" (arrived after this viewer last opened the rail) rides on the one alert control
   const fresh = alertsChipView(alerts, seenAt).fresh;
   const label = fresh ? `${b.label} · ${fresh}` : b.label, title = fresh ? `${b.title} ${fresh}.` : b.title;
   return (
     <>
-    {sound.attached && sound.state === 'blocked' ? <button type="button" className={`${styles.iconBtn} ${styles.alertsBtn} ${styles.soundBlocked} ui-plain`}
-      data-testid="alerts-sound-blocked" data-sound-toggle="" aria-label={sound.text} title={sound.title} onClick={sound.onClick}>{sound.text}</button> : null}
+    <SoundSign seat />
     <button type="button" className={`${styles.iconBtn} ${styles.alertsBtn} ui-plain`} data-control="alerts" data-testid="alerts-button"
       data-focus={alerts?.focus ? alertsHref(alerts.focus) : undefined} data-tone={b.tone} data-fresh={fresh ? 'true' : undefined} aria-expanded={open} aria-controls="shell-rail" aria-label={label} title={title} onClick={onClick}>
       <Icon name="bell" size={14} />

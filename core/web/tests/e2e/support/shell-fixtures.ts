@@ -111,9 +111,16 @@ export async function mockShell(page: Page, o: ShellMockOptions = {}) {
  * dispatched (not a real pointer gesture), so it does not unlock audio: sound specs keep their "before any gesture" state. */
 export async function openAlerts(page: Page) {
   const button = page.getByTestId('alerts-button'), rail = page.getByTestId('shell-rail');
+  let goes = false;
   // until the page is hydrated the dispatched click does nothing: try again until the rail shows
   await expect(async () => {
-    if (await button.getAttribute('aria-expanded') !== 'true') await button.dispatchEvent('click');
+    if (await button.getAttribute('aria-expanded') !== 'true') {
+      goes = Boolean(await button.getAttribute('data-focus')) && new URL(page.url()).pathname !== '/orchestrator';
+      await button.dispatchEvent('click');
+    }
     await expect(rail).toBeVisible({timeout: 1000});
   }).toPass({timeout: 30_000});
+  // T-1261: with an alert on a Desk card the icon also goes to that card. Wait for that page change: under load it landed
+  // after the spec's next step (a later close or reload), and it closed the rail again or aborted the reload (gate 6 Nov).
+  if (goes) await page.waitForURL(u => u.pathname === '/orchestrator', {timeout: 30_000});
 }

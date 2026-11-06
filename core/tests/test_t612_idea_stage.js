@@ -49,7 +49,7 @@ const CASES = [
   ['S8 did not happen: link SKIPPED', idea('ACTIVE', {approval: {approved: true, link_state: 'SKIPPED'}}), {}, 'ended', 'SKIPPED'],
   ['S8 did not happen: idea EXPIRED (IDEA_EXPIRED)', idea('EXPIRED', {events: ev(['NEW_IDEA', '11:25'], ['IDEA_EXPIRED', '14:30'])}), {}, 'ended', 'EXPIRED', s => assert.equal(s.at, at('14:30'))],
   ['S8 did not happen: CANCELLED', idea('CANCELLED'), {}, 'ended', 'CANCELLED'],
-  ['S8 did not happen: UNDERLYING_INVALIDATION', idea('UNDERLYING_INVALIDATION'), {}, 'ended', 'INVALIDATED'],
+  ['S8 did not happen: UNDERLYING_INVALIDATION', idea('UNDERLYING_INVALIDATION'), {}, 'ended', 'STOPPED ON UNDERLYING'],   // T-3080: one plain word for the stop on the underlying
   ['Q8 paper: not approved, engine still tracking (ACTIVE, no link, no inbox record) is NEVER active', idea('ACTIVE'), {}, 'watch', 'RUNNING (paper)', s => assert.equal(s.paper, true)],
   ['Q8 paper: lapsed while the engine kept tracking', idea('ACTIVE'), {inbox: 'LAPSED'}, 'ended', 'LAPSED', s => { assert.equal(s.paper, true); assert.equal(s.paperText, 'paper: running (not your trade)'); }],
   ['Q8 paper: rejected, then the engine saw T1', idea('CLOSED', {events: ev(['NEW_IDEA', '11:25'], ['TARGET_1_HIT', '13:40'])}), {inbox: 'REJECTED'}, 'ended', 'REJECTED',

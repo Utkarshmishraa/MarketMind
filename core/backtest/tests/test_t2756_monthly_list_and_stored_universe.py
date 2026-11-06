@@ -177,7 +177,7 @@ def test_it_covers_only_its_range_and_never_reads_a_later_bar():
     assert u.days[-1] == date(2025, 10, 15)
     # a stock that only trades after the range changes nothing
     later = _universe({"LIQUID": LIQUID, "LATE": [_bar(d) for d in DAYS if d > date(2025, 10, 15)]})
-    assert later.runs == u.runs and later.signature[1] == u.signature[1]
+    assert later.runs == u.runs and later.digest == u.digest
 
 
 def test_the_file_is_rewritten_only_when_a_membership_changes(tmp_path):
@@ -291,10 +291,15 @@ def test_the_stronger_sources_win_over_the_stored_universe(monkeypatch, tmp_path
     assert eligible[-1] == set()
 
 
-def test_the_incremental_digest_changes_with_the_stored_universes_membership():
+def test_the_incremental_digest_changes_with_the_stocks_own_membership_only():
     a = _universe({"LIQUID": LIQUID})
     b = _universe({"LIQUID": LIQUID, "MORE": LIQUID})
-    assert a.signature != b.signature
+    after = date(2099, 1, 1)
+    assert a.as_of("MORE", after) != b.as_of("MORE", after)     # MORE's replay read a different universe: recomputed
+    assert a.as_of("LIQUID", after) == b.as_of("LIQUID", after)  # the rebuild changed nothing LIQUID read: it resumes
+    last_member_day = b.as_of("MORE", after)[1][-1]
+    cut = date.fromisoformat(last_member_day)
+    assert last_member_day not in b.as_of("MORE", cut)[1]       # a session at or after the resume point never counts
 
 
 def test_the_cm_tool_and_the_stored_build_share_one_rule():

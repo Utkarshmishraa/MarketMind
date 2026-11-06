@@ -370,11 +370,12 @@ def _equity(symbol: str) -> dict:
     def compute(rejected, gaps, marks, spans, resume):
         return engine.equity_trades(ctx, symbol, regime, rejected, gaps, resume=resume, marks=marks, spans=spans)
 
-    liquid = liquidity_universe(ctx.cache.root, config)   # T-1582: a rebuilt liquidity universe recomputes
-    survivors = stored_universe(ctx.cache.root, config)   # T-2756: same; its digest covers the membership only
-    liquidity = [u.signature if u is not None else None for u in (liquid, survivors)]
+    # T-1582, T-2756: a universe enters as what this stock read from it before the resume point, not as the whole file:
+    # one night's new session inside a universe's window changed the file's digest and recomputed every stock in full
+    universes = (liquidity_universe(ctx.cache.root, config), stored_universe(ctx.cache.root, config))
     return _incremental(_W["store"], _W["full"], engine.EQUITY, interval, symbol, compute,
-                        lambda before: {"universe": universe(before), "liquidity": liquidity,
+                        lambda before: {"universe": universe(before),
+                                        "liquidity": [u.as_of(symbol, before) if u is not None else None for u in universes],
                                         "bench": _bench_digest(before)})
 
 

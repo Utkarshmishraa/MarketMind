@@ -31,9 +31,12 @@ export function chromeSign(access, state) {
     : {text: 'Chrome alerts off', tone: 'act', title: 'Chrome notifications are off. Turn them on in System › Health.'};
 }
 
-function ChromeSign({access}) {
+/** Known only in the browser, so it appears after the first paint: from 1280 it lies over the Market strip (Shell.jsx .signs),
+ *  never in the header's wrapping row, which it would push the page down with; below that `seat` draws it in the chips' own
+ *  grid row. */
+export function ChromeSign({access, seat = false}) {
   const sign = chromeSign(access, useSyncExternalStore(onChromeState, chromeState, () => 'unsupported'));
-  return sign ? <Link href="/system" prefetch={false} className={`ui-chip ${styles.chip}`} data-chip="chrome" data-testid="chrome-sign" data-tone={sign.tone} title={sign.title}>{sign.text}</Link> : null;
+  return sign ? <Link href="/system" prefetch={false} className={`ui-chip ${styles.chip} ${seat ? styles.seatHeader : ''}`} data-testid="chrome-sign" data-tone={sign.tone} title={sign.title}>{sign.text}</Link> : null;
 }
 
 export default function StatusChips({status, now, risk, learn = false}) {
@@ -64,7 +67,7 @@ export default function StatusChips({status, now, risk, learn = false}) {
         title={v.ready.title} aria-label={`${v.ready.word}: open System › Health`}>{v.ready.state === 'pending' ? '…' : v.ready.word}</Link>
       <Link href={OPEN_RISK_HREF} prefetch={false} className={`${styles.chip} ${styles.risk}`} data-chip="risk" data-testid="market-open-risk" data-state={v.risk.state}
         data-tone={v.risk.tone} title={v.risk.title || v.risk.text}>{v.risk.text}</Link>
-      <ChromeSign access={status?.machine?.access} />
+      <ChromeSign access={status?.machine?.access} seat />
       {/* T-2169: the button is a plain (unpainted) touch target; the small themed "?" circle is its inner ui-q mark */}
       <button type="button" ref={whyButton} className={`ui-plain ${styles.why}`} data-control="status-why" aria-expanded={details} aria-controls="status-why"
         aria-label="What these mean (session, Kite, data, ready, open risk)" onClick={() => setOpen((x) => !x)}><span className="ui-q" aria-hidden="true">?</span></button>

@@ -46,7 +46,11 @@ beforeAll(async () => {
 });
 afterAll(() => { vi.useRealTimers(); delete globalThis.IS_REACT_ACT_ENVIRONMENT; });
 
-const run = async (ms) => { for (let t = 0; t < ms; t += 1000) await act(async () => { await vi.advanceTimersByTimeAsync(1000); }); };
+// T-3111: a healthy stream beats every 15 s (ideas/events.py) and three missed beats close it, so the fake one beats too
+const run = async (ms) => { for (let t = 0; t < ms; t += 1000) await act(async () => {
+  await vi.advanceTimersByTimeAsync(1000);
+  if (Date.now() % 15_000 < 1000) for (const s of streams) if (s.readyState === 1) s.emit('heartbeat', {});
+}); };
 const monitorReads = (from, to) => calls.filter(c => c.url.includes('/api/ideas/monitor') && c.at >= from && c.at < to).length;
 
 describe('T-586 the Desk is push first', () => {

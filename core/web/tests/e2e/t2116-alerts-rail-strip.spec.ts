@@ -53,7 +53,7 @@ for (const [w, h] of SIZES) {
     expect(f.docScroll, 'no sideways page scroll').toBe(false);
 
     // open on the icon: the rail lies over the page at the breakpoint width (the full width on a phone)
-    await button(page).click();
+    await openAlerts(page);
     await expect(rail(page)).toBeVisible();
     await expect(page.getByTestId('alert-box')).toBeVisible();
     await expect(page.getByTestId('alert-list').locator('[data-alert]')).toHaveCount(3);
