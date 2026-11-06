@@ -37,13 +37,18 @@ The owner's sentence (6 Nov 2026) and how each part is read here. Every reading 
 
 Every default below is the owner's starting value or a house value: UNCALIBRATED, not validated. Each ``extras`` filter
 is off by default and switches on alone; the line by each says why it may help.
+
+T-3125 (owner, 6 Nov 2026): the filters the search's candidates lean on, read as ``backtest.tools.setup_search`` read them, so a
+preset runs as tested: ADX rising (higher than ``rising_over_bars`` candles ago, 3 in the search), days to expiry (calendar days
+from the session to the contract's expiry), gap at the open (signed with the idea, at least ``min_pct``), NIFTY since the open
+with or against the idea, strength against NIFTY, the idea's direction and who it is on.
 """
 from __future__ import annotations
 
 import copy
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Callable, Iterable, Mapping, Sequence
 
 import shared.session
@@ -76,7 +81,7 @@ DEFAULT_CONFIG: dict = {
                    "flip_scope": "all", "min_timeframe_minutes": 15},
     "extras": {
         # trend strength: a crossover in a flat, choppy market is usually noise
-        "adx": {"enabled": False, "period": 14, "min": 20.0},
+        "adx": {"enabled": False, "period": 14, "min": 20.0, "rising": False, "rising_over_bars": 3},
         # today's average traded price: buyers are ahead of the day's average, a common intraday bias check
         "vwap": {"enabled": False},
         # momentum band: strong enough to move, not already stretched (mirrored for a bearish idea)
@@ -90,7 +95,17 @@ DEFAULT_CONFIG: dict = {
         # a dear lot risks more per idea and needs a larger move to pay its costs
         "premium": {"enabled": False, "max_rupees_per_lot": 50000.0},
         # the card's own check (T-2952): the idea is on the side NIFTY has moved today
-        "nifty_day": {"enabled": False, "since_open_pct": 0.2, "m60_against_max_pct": 0.1},
+        "nifty_day": {"enabled": False, "since_open_pct": 0.2, "m60_against_max_pct": 0.1, "side": "with"},
+        # T-3125: how near the contract's expiry; the search's stock candidates lean on it, with no clear reason behind it
+        "days_to_expiry": {"enabled": False, "min": 0, "max": 3},
+        # T-3125: the gap at the open, signed with the idea; opposite ways for breakout and breakdown in the search
+        "gap": {"enabled": False, "side": "with", "min_pct": 0.5},
+        # T-3125: moved further than NIFTY since the open, the idea's way
+        "strength": {"enabled": False},
+        # T-3125: only breakouts or only breakdowns: a candidate was tested on one direction
+        "direction": {"enabled": False, "side": "breakout"},
+        # T-3125: only stocks, or only these indexes: a candidate was tested on one group
+        "who": {"enabled": False, "kind": "stock"},
     },
 }
 
@@ -100,7 +115,8 @@ RANGES: dict[str, tuple[type, float, float]] = {
     "volume.min_ratio": (float, 0.1, 20), "volume.profile_sessions": (int, 2, 60),
     "volume.profile_min_sessions": (int, 1, 60),
     "supertrend.flip_within_bars": (int, 1, 20), "supertrend.min_timeframe_minutes": (int, 15, 60),
-    "extras.adx.period": (int, 2, 100), "extras.adx.min": (float, 0, 100),
+    "extras.adx.period": (int, 2, 100), "extras.adx.min": (float, 0, 100), "extras.adx.rising_over_bars": (int, 1, 20),
+    "extras.days_to_expiry.min": (int, 0, 400), "extras.days_to_expiry.max": (int, 0, 400), "extras.gap.min_pct": (float, 0, 20),
     "extras.rsi.period": (int, 2, 100), "extras.rsi.min": (float, 0, 100), "extras.rsi.max": (float, 0, 100),
     "extras.time_window.from_minutes_after_open": (int, 0, 400),
     "extras.time_window.to_minutes_after_open": (int, 0, 400),
@@ -108,8 +124,12 @@ RANGES: dict[str, tuple[type, float, float]] = {
     "extras.spread.max_pct": (float, 0, 100), "extras.premium.max_rupees_per_lot": (float, 1, 10_000_000),
     "extras.nifty_day.since_open_pct": (float, 0, 20), "extras.nifty_day.m60_against_max_pct": (float, 0, 20),
 }
-SWITCHES = ("volume.enabled", "supertrend.require_green", "supertrend.require_flip",
+SWITCHES = ("volume.enabled", "supertrend.require_green", "supertrend.require_flip", "extras.adx.rising",
             *(f"extras.{name}.enabled" for name in DEFAULT_CONFIG["extras"]))
+NIFTY_SIDES, GAP_SIDES = ("with", "against"), ("with", "against", "none")
+DIRECTIONS = {"breakout": 1, "breakdown": -1}
+WHO = ("stock", "index", "NIFTY", "BANKNIFTY", "other_index")
+CHOICE_LISTS = {"extras.nifty_day.side": NIFTY_SIDES, "extras.gap.side": GAP_SIDES, "extras.direction.side": tuple(DIRECTIONS), "extras.who.kind": WHO}
 
 
 class ConfigError(ValueError):
@@ -180,6 +200,9 @@ def validate_config(raw: Mapping | None = None) -> dict:
         problems.append(f"calibration: stays {CALIBRATION} until a validated study says otherwise")
     if cfg["supertrend"]["flip_scope"] not in FLIP_SCOPES:
         problems.append(f"supertrend.flip_scope: one of {list(FLIP_SCOPES)}")
+    for path, allowed in CHOICE_LISTS.items():
+        if _get(cfg, path) not in allowed:
+            problems.append(f"{path}: one of {list(allowed)}")
     _check_supertrends(cfg["supertrend"]["settings"], problems)
     if not problems:
         for bad, text in (
@@ -187,6 +210,8 @@ def validate_config(raw: Mapping | None = None) -> dict:
                 (cfg["volume"]["profile_min_sessions"] > cfg["volume"]["profile_sessions"],
                  "volume.profile_min_sessions: cannot exceed volume.profile_sessions"),
                 (cfg["extras"]["rsi"]["min"] >= cfg["extras"]["rsi"]["max"], "extras.rsi.min: must be below extras.rsi.max"),
+                (cfg["extras"]["days_to_expiry"]["min"] > cfg["extras"]["days_to_expiry"]["max"],
+                 "extras.days_to_expiry.min: cannot be above extras.days_to_expiry.max"),
                 (cfg["extras"]["time_window"]["from_minutes_after_open"]
                  >= cfg["extras"]["time_window"]["to_minutes_after_open"],
                  "extras.time_window: from must be before to"),
@@ -211,6 +236,7 @@ class IdeaFacts:
     is_index: bool = False
     spread_pct: float | None = None     # option spread at entry, % of mid
     premium_per_lot: float | None = None
+    expiry: str | None = None           # the contract's expiry, ISO date; a cash idea has none
 
 
 def _condition(key: str, state: str, value=None, why: str = "") -> dict:
@@ -283,24 +309,35 @@ def crossed(direction, prev_gap, gap):
     return (direction * prev_gap <= 0) & (direction * gap > 0)
 
 
-def _ema_condition(view: _Known, tf: int, direction: int, cfg: dict) -> tuple[dict, int | None]:
-    """(the crossover condition, index of the crossing candle or None)."""
-    fast_n, slow_n, within = cfg["fast"], cfg["slow"], cfg["cross_within_bars"]
-    rows = view.candles(tf)
+def _lines(view: _Known, tf: int, cfg: dict) -> tuple[list, list]:
+    """(fast, slow): the averages over the closed candles of ``tf``, the condition's and the chart's one reading."""
     closes = view.values(tf, "closes", lambda r: [b.close for b in r])
-    kind = cfg["average"]
-    fast = view.values(tf, f"{kind}{fast_n}", lambda r: average_line(kind, closes, fast_n))
-    slow = view.values(tf, f"{kind}{slow_n}", lambda r: average_line(kind, closes, slow_n))
-    if not rows or fast[-1] is None or slow[-1] is None or len(rows) < 2 or fast[-2] is None or slow[-2] is None:
-        return _condition("ema_cross", NO_DATA, None, f"fewer than {slow_n + 1} closed candles"), None
-    last = len(rows) - 1
-    since = None
-    for i in range(last, max(last - CROSS_SEARCH_BARS, 0), -1):
+    kind, fast_n, slow_n = cfg["average"], cfg["fast"], cfg["slow"]
+    return (view.values(tf, f"{kind}{fast_n}", lambda r: average_line(kind, closes, fast_n)),
+            view.values(tf, f"{kind}{slow_n}", lambda r: average_line(kind, closes, slow_n)))
+
+
+def last_cross(fast: Sequence, slow: Sequence, direction: int, search: int) -> int | None:
+    """The index of the last candle where ``crossed`` holds for ``direction``, looking back at most ``search`` candles."""
+    last = len(fast) - 1
+    for i in range(last, max(last - search, 0), -1):
         if slow[i - 1] is None or fast[i - 1] is None:
             break
         if crossed(direction, fast[i - 1] - slow[i - 1], fast[i] - slow[i]):
-            since = last - i
-            break
+            return i
+    return None
+
+
+def _ema_condition(view: _Known, tf: int, direction: int, cfg: dict) -> tuple[dict, int | None]:
+    """(the crossover condition, index of the crossing candle or None)."""
+    slow_n, within = cfg["slow"], cfg["cross_within_bars"]
+    rows = view.candles(tf)
+    fast, slow = _lines(view, tf, cfg)
+    if not rows or fast[-1] is None or slow[-1] is None or len(rows) < 2 or fast[-2] is None or slow[-2] is None:
+        return _condition("ema_cross", NO_DATA, None, f"fewer than {slow_n + 1} closed candles"), None
+    last = len(rows) - 1
+    found = last_cross(fast, slow, direction, CROSS_SEARCH_BARS)
+    since = None if found is None else last - found
     aligned = direction * (fast[-1] - slow[-1]) > 0
     ok = aligned and since is not None and since < within
     value = {"fast": round(fast[-1], 2), "slow": round(slow[-1], 2), "aligned": aligned, "candles_since_cross": since,
@@ -311,6 +348,16 @@ def _ema_condition(view: _Known, tf: int, direction: int, cfg: dict) -> tuple[di
     return _condition("ema_cross", PASS if ok else FAIL, value, why), (last - since) if ok else None
 
 
+def _profile_of(view: _Known, idea: IdeaFacts, tf: int, bar: Bar, cfg: dict):
+    """The usual volume per time of day of ``bar``'s session, from earlier sessions only; None when too few are held."""
+    rows = view.candles(tf)
+    sessions, least = cfg["profile_sessions"], cfg["profile_min_sessions"]
+    key = ("profile", idea.symbol, tf, bar.session, sessions, least)
+    if key not in view.memo:
+        view.memo[key] = build_slot_profile([b for b in rows if b.session < bar.session], bar.session, tf, sessions, least)
+    return view.memo[key]
+
+
 def _volume_condition(view: _Known, idea: IdeaFacts, tf: int, cross_at: int | None, cfg: dict) -> dict:
     rows = view.candles(tf)
     if not rows:
@@ -318,17 +365,14 @@ def _volume_condition(view: _Known, idea: IdeaFacts, tf: int, cross_at: int | No
     bar = rows[cross_at if cross_at is not None else -1]
     if idea.is_index and not bar.volume:
         return _condition("volume", NO_DATA, None, "no volume: no near-month future volume recorded for this candle")
-    sessions, least = cfg["profile_sessions"], cfg["profile_min_sessions"]
-    key = ("profile", idea.symbol, tf, bar.session, sessions, least)
-    if key not in view.memo:
-        view.memo[key] = build_slot_profile([b for b in rows if b.session < bar.session], bar.session, tf, sessions, least)
-    profile = view.memo[key]
+    least = cfg["profile_min_sessions"]
+    profile = _profile_of(view, idea, tf, bar, cfg)
     usual = profile.avg.get(slot_of(bar.ts, tf)) if profile is not None else None
     if not usual:
         return _condition("volume", NO_DATA, None, f"fewer than {least} earlier sessions traded at this time of day")
     ratio = bar.volume / usual
     return _condition("volume", PASS if ratio >= cfg["min_ratio"] else FAIL,
-                      {"ratio": round(ratio, 2), "candle": bar.ts.isoformat()},
+                      {"ratio": round(ratio, 2), "candle": bar.ts.isoformat(), "volume": bar.volume, "usual": round(usual, 2)},
                       "" if ratio >= cfg["min_ratio"] else f"{ratio:.2f} x usual, needs {cfg['min_ratio']:g}")
 
 
@@ -367,12 +411,17 @@ def _supertrend_conditions(view: _Known, tf: int, direction: int, cfg: dict) -> 
     return out
 
 
+def _nifty_today(idea: IdeaFacts, nifty_bars: Sequence[Bar], memo: dict) -> list[Bar]:
+    """NIFTY's candles of the idea's session, closed by its time."""
+    rows = _Known("__NIFTY__", nifty_bars, idea.at, memo).candles(NIFTY_BAR_MINUTES)
+    day = idea.at.astimezone(shared.session.IST).date()
+    return [b for b in rows if b.session == day]
+
+
 def _nifty_condition(idea: IdeaFacts, nifty_bars: Sequence[Bar] | None, memo: dict, cfg: dict) -> dict:
     if not nifty_bars:
         return _condition("nifty_day", NO_DATA, None, "no NIFTY bars")
-    rows = _Known("__NIFTY__", nifty_bars, idea.at, memo).candles(NIFTY_BAR_MINUTES)
-    day = idea.at.astimezone(shared.session.IST).date()
-    today = [b for b in rows if b.session == day]
+    today = _nifty_today(idea, nifty_bars, memo)
     if not today:
         return _condition("nifty_day", NO_DATA, None, "no NIFTY bar closed yet today")
     step = timedelta(minutes=NIFTY_BAR_MINUTES)
@@ -380,9 +429,56 @@ def _nifty_condition(idea: IdeaFacts, nifty_bars: Sequence[Bar] | None, memo: di
     back = [b for b in today if b.ts + step <= limit]
     verdict = with_day(idea.direction, today[0].open, today[-1].close, back[-1].close if back else None,
                        cfg["since_open_pct"], cfg["m60_against_max_pct"])
-    return _condition("nifty_day", PASS if verdict["ok"] else FAIL,
+    ok = verdict["ok"] if cfg["side"] == "with" else verdict["since_open_pct"] <= -cfg["since_open_pct"]
+    return _condition("nifty_day", PASS if ok else FAIL,
                       {"since_open_pct": verdict["since_open_pct"], "m60_pct": verdict["m60_pct"]},
-                      "" if verdict["ok"] else "not with the NIFTY day")
+                      "" if ok else f"not {cfg['side']} the NIFTY day")
+
+
+def _expiry_condition(idea: IdeaFacts, cfg: dict) -> dict:
+    if not idea.expiry:
+        return _condition("days_to_expiry", NO_DATA, None, "no contract expiry recorded")
+    days = (date.fromisoformat(str(idea.expiry)[:10]) - idea.at.astimezone(shared.session.IST).date()).days
+    ok = cfg["min"] <= days <= cfg["max"]
+    return _condition("days_to_expiry", PASS if ok else FAIL, days, "" if ok else f"{days} days, needs {cfg['min']} to {cfg['max']}")
+
+
+def _gap_condition(view: _Known, idea: IdeaFacts, cfg: dict) -> dict:
+    """The session's first open against the last close before it, signed with the idea, from bars opened before its time."""
+    day = idea.at.astimezone(shared.session.IST).date()
+    first = None
+    for i in range(len(view.bars) - 1, -1, -1):
+        bar = view.bars[i]
+        if bar.session != day:
+            if first is None or not bar.close:
+                break
+            signed = idea.direction * (first.open / bar.close - 1) * 100
+            least = cfg["min_pct"]
+            ok = {"with": signed >= least, "against": signed <= -least, "none": abs(signed) < least}[cfg["side"]]
+            return _condition("gap", PASS if ok else FAIL, round(signed, 2), "" if ok else f"gap {signed:+.2f} % with the idea, needs {cfg['side']}")
+        first = bar
+    return _condition("gap", NO_DATA, None, "no earlier close, or no bar yet today")
+
+
+def _strength_condition(view: _Known, idea: IdeaFacts, tf: int, nifty_bars: Sequence[Bar] | None, memo: dict) -> dict:
+    """Moved further than NIFTY since the open, the idea's way (the last closed candle against NIFTY's at the same moment)."""
+    day = idea.at.astimezone(shared.session.IST).date()
+    rows = [b for b in view.candles(tf) if b.session == day]
+    today = _nifty_today(idea, nifty_bars, memo) if nifty_bars else []
+    if not rows or not today:
+        return _condition("strength", NO_DATA, None, "no closed candle yet today, or no NIFTY bars")
+    gap = idea.direction * ((rows[-1].close / rows[0].open - 1) - (today[-1].close / today[0].open - 1)) * 100
+    return _condition("strength", PASS if gap > 0 else FAIL, round(gap, 2), "" if gap > 0 else "not stronger than NIFTY the idea's way")
+
+
+def _who_matches(kind: str, idea: IdeaFacts) -> bool:
+    if kind == "stock":
+        return not idea.is_index
+    if kind == "index":
+        return idea.is_index
+    if kind == "other_index":
+        return idea.is_index and idea.symbol not in ("NIFTY", "BANKNIFTY")
+    return idea.symbol == kind
 
 
 def _extra_conditions(view: _Known, idea: IdeaFacts, tf: int, extras: dict, nifty_bars, memo: dict) -> list[dict]:
@@ -393,8 +489,14 @@ def _extra_conditions(view: _Known, idea: IdeaFacts, tf: int, extras: dict, nift
         n, least = extras["adx"]["period"], extras["adx"]["min"]
         series = view.values(tf, f"adx{n}", lambda r: ind.adx(*_hlc(r), n))
         v = series[-1] if series else None
-        out.append(_condition("adx", NO_DATA, None, f"fewer than {2 * n} closed candles") if v is None else
-                   _condition("adx", PASS if v >= least else FAIL, round(v, 1), "" if v >= least else f"below {least:g}"))
+        back = extras["adx"]["rising_over_bars"]
+        before = series[-1 - back] if extras["adx"]["rising"] and series and len(series) > back else None
+        if v is None or (extras["adx"]["rising"] and before is None):
+            out.append(_condition("adx", NO_DATA, None, f"fewer than {2 * n + back} closed candles"))
+        else:
+            rising = not extras["adx"]["rising"] or v > before
+            ok = v >= least and rising
+            out.append(_condition("adx", PASS if ok else FAIL, round(v, 1), "" if ok else f"below {least:g}" if v < least else "not rising"))
     if extras["vwap"]["enabled"]:
         day = idea.at.astimezone(shared.session.IST).date()
         if not rows or rows[-1].session != day:
@@ -443,6 +545,18 @@ def _extra_conditions(view: _Known, idea: IdeaFacts, tf: int, extras: dict, nift
                    _condition("premium", PASS if v <= most else FAIL, round(v), "" if v <= most else f"above {most:g} a lot"))
     if extras["nifty_day"]["enabled"]:
         out.append(_nifty_condition(idea, nifty_bars, memo, extras["nifty_day"]))
+    if extras["days_to_expiry"]["enabled"]:
+        out.append(_expiry_condition(idea, extras["days_to_expiry"]))
+    if extras["gap"]["enabled"]:
+        out.append(_gap_condition(view, idea, extras["gap"]))
+    if extras["strength"]["enabled"]:
+        out.append(_strength_condition(view, idea, tf, nifty_bars, memo))
+    if extras["direction"]["enabled"]:
+        ok = idea.direction == DIRECTIONS[extras["direction"]["side"]]
+        out.append(_condition("direction", PASS if ok else FAIL, idea.direction, "" if ok else f"not a {extras['direction']['side']}"))
+    if extras["who"]["enabled"]:
+        ok = _who_matches(extras["who"]["kind"], idea)
+        out.append(_condition("who", PASS if ok else FAIL, idea.symbol, "" if ok else "another kind of symbol"))
     return out
 
 
@@ -485,3 +599,39 @@ def evaluate_all(ideas: Iterable[IdeaFacts], bars_of: Callable[[str], Sequence[B
     cfg = validate_config(config)
     memo = {} if memo is None else memo
     return [evaluate_idea(idea, bars_of(idea.symbol), cfg, nifty_bars, memo) for idea in ideas]
+
+
+def chart_lines(idea: IdeaFacts, bars: Sequence[Bar], config: dict, memo: dict | None = None) -> dict:
+    """T-3129: what a chart of one idea draws, on the evaluator's own view: the candles closed by the idea's time, so no later
+    bar is read. {candles, fast, slow, cross_index (the last crossing candle of the idea's direction anywhere in the held
+    candles, or None), supertrend_minutes, supertrends: [{period, multiplier, values per candle}], volume, usual (per candle,
+    of the session of the crossing candle or else the last candle)}."""
+    memo = {} if memo is None else memo
+    view = _Known(idea.symbol, bars, idea.at, memo)
+    tf = config["timeframe_minutes"]
+    rows = view.candles(tf)
+    fast, slow = _lines(view, tf, config["ema"])
+    cross_at = last_cross(fast, slow, idea.direction, len(rows)) if rows else None
+    st_tf = supertrend_timeframe(tf, config["supertrend"]["min_timeframe_minutes"])
+    upper = view.candles(st_tf)
+    tf_step, st_step = timedelta(minutes=tf), timedelta(minutes=st_tf)
+    closes_at = [b.ts + st_step for b in upper]
+    lines = []
+    for period, mult in config["supertrend"]["settings"]:
+        name = f"{period}_{mult:g}"
+        line, _, _ = view.values(st_tf, f"st{name}", lambda r, p=period, m=float(mult): ind.supertrend(*_hlc(r), p, m))
+        values = []
+        for bar in rows:   # the band as it stood when each candle closed: the last Supertrend candle closed by then
+            k = bisect_right(closes_at, bar.ts + tf_step) - 1
+            values.append(line[k] if k >= 0 else None)
+        lines.append({"period": period, "multiplier": mult, "values": values})
+    volume, usual = None, [None] * len(rows)
+    rule_applies = config["volume"]["enabled"] and not (idea.is_index and config["volume"]["index_volume"] == "off")
+    if rows:
+        volume = _volume_condition(view, idea, tf, cross_at, config["volume"])
+        profile = _profile_of(view, idea, tf, rows[cross_at if cross_at is not None else -1], config["volume"])
+        day = rows[cross_at if cross_at is not None else -1].session
+        if profile is not None:
+            usual = [profile.avg.get(slot_of(b.ts, tf)) if b.session == day else None for b in rows]
+    return {"candles": rows, "fast": fast, "slow": slow, "cross_index": cross_at, "supertrend_minutes": st_tf, "supertrends": lines,
+            "volume": volume, "volume_rule_applies": rule_applies, "usual": usual}

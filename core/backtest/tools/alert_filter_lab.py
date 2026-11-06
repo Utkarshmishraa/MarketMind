@@ -26,7 +26,6 @@ that has no quote of its own. Label: Kite quotes, not independent, one rising ma
     python -m backtest.tools.alert_filter_lab --data <copy dir> --from 2026-11-06 --to 2026-11-06 --out result.json
     python -m backtest.tools.alert_filter_lab --data <copy dir> --from 2026-10-15 --to 2026-11-06 --report-day 2026-11-06
            --grid --out result.json --txt result.txt [--config setup.json]
-    python -m backtest.tools.alert_filter_lab --register <12-hex gate version>   (the tried variants, trial register)
 
 The Backtest page's 'Test a setup' job (``backtest.setup_runs``) calls ``run`` with ``single=True`` on the live volumes
 (``DataPaths``, read-only): the edited config is the one reading, and 'Add nearby settings' is the grid around that config.
@@ -59,7 +58,6 @@ from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.kite_names import INDEX_SPOT_NAMES
 
 TICKET = "T-3103"
-FAMILY = "ALERT_FILTER_EMA_ST"
 LABEL = ("RESEARCH, EXPLORATORY: setup chosen after looking at 6 Nov; defaults UNCALIBRATED; paper fills on real recorded "
          "premiums; not a market rule and not advice")
 KITE_1M = "KITE_MINUTE_ARCHIVE"
@@ -392,6 +390,8 @@ def load_ideas(root: Path, date_from: str, date_to: str, bars: RecordedBars | No
                "fill": (led or {}).get("entry_fill"), "fill_basis": (led or {}).get("entry_fill_basis"),
                "spread_pct": spread_at_entry(quote if isinstance(quote, dict) else {}, why, cards.get(i["idea_id"])),
                "premium_per_lot": round(card * lot) if card and lot and kind == "OPTION" else None,
+               "expiry": contract.get("expiry"),
+               "targets": (json.loads(led["targets_json"] or "[]") if led else None) or p.get("targets") or [],
                "recorded": None, "todays": None}
         if led:
             hits = sum(t in TARGET_EVENTS for t, _ in ev) or (1 if any(t == "TARGET_HIT" for t, _ in ev) else 0)
@@ -467,7 +467,7 @@ def facts_of(row: dict, config: dict) -> af.IdeaFacts | None:
     at = row["card_at"] if config["evaluate_at"] == "card" else (row["entry_at"] or row["card_at"])
     if at is None:
         return None
-    return af.IdeaFacts(row["id"], row["symbol"], row["direction"], at, row["is_index"], row["spread_pct"], row["premium_per_lot"])
+    return af.IdeaFacts(row["id"], row["symbol"], row["direction"], at, row["is_index"], row["spread_pct"], row["premium_per_lot"], row.get("expiry"))
 
 
 def evaluate_rows(rows: list[dict], bars_of, config: dict, nifty: list[Bar], memo: dict) -> list[dict]:
@@ -593,10 +593,11 @@ def source_counts(rows: list[dict], bars: RecordedBars) -> dict:
 
 
 def run(root, date_from: str, date_to: str, config: dict | None = None, report_day: str | None = None,
-        grid: bool = False, single: bool = False) -> dict:
+        grid: bool = False, single: bool = False, keep: dict | None = None) -> dict:
     """The whole lab on one copy of the data; returns the result (the job's call; nothing is written here). ``root``: a
     copy's folder or ``DataPaths``. ``single``: ``config`` as it stands is the one reading, and the grid is the settings
-    around it; otherwise the three fixed readings of the owner's sentence and the fixed grid."""
+    around it; otherwise the three fixed readings of the owner's sentence and the fixed grid. ``keep``: a dict given the first
+    reading's rows, the bars and the memo, so the run's charts read the same bars (T-3129)."""
     cfg = af.validate_config(config)
     root = paths_of(root)
     main = _ro(root.ideas_db)
@@ -615,6 +616,8 @@ def run(root, date_from: str, date_to: str, config: dict | None = None, report_d
         merged["supertrend"].update(change.get("supertrend", {}))
         evaluated[name] = evaluate_rows(rows, bars_of, merged, nifty, memo)
     default = next(iter(readings))
+    if keep is not None:
+        keep.update(rows=evaluated[default], bars_of=bars_of, memo=memo, config=cfg)
     result = {"label": LABEL, "ticket": TICKET, "from": date_from, "to": date_to, "sessions": sessions, "config": cfg,
               "counts": {"ideas": len(rows), "kinds": dict(Counter(r["kind"] for r in rows)),
                          "entered": sum(r["entered"] for r in rows),
@@ -700,14 +703,6 @@ def to_text(result: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def register_trials(config_version: str, evaluated_at: str = "2026-11-06") -> int:
-    """Every tried combination in the study register, marked exploratory (the setup was chosen after seeing 6 Nov)."""
-    from backtest import trial_ledger
-    rows = trial_ledger.study_rows_for(TICKET, "backtest.tools.alert_filter_lab", ["REAL_OPTION"], evaluated_at, config_version,
-                                       FAMILY, VARIANTS)
-    return trial_ledger.register([{**r, "exploratory": True} for r in rows])
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--data", type=Path)
@@ -718,11 +713,7 @@ def main() -> None:
     parser.add_argument("--grid", action="store_true")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--txt", type=Path)
-    parser.add_argument("--register")
     args = parser.parse_args()
-    if args.register:
-        print(f"registered {register_trials(args.register)} of {len(VARIANTS)} variants")
-        return
     config = json.loads(args.config.read_text(encoding="utf-8")) if args.config else None
     result = run(args.data, args.date_from, args.date_to, config, args.report_day, args.grid)
     args.out.write_text(json.dumps(result, indent=1, default=str), encoding="utf-8")

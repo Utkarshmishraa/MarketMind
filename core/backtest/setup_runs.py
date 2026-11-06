@@ -16,8 +16,16 @@ Flow (each service writes only its own store, T-1640):
    not an alert, a rule, a setting or a live store.
 4. The read side (ideas, read-only mount of the jobs volume) serves a saved result at any time, in session too.
 
-Each run with a new setup adds a row to the runtime trial ledger (backtest.trial_ledger), plus one per nearby setting tried:
-the count of tries is on the result, because more tries mean more chance of a lucky result. The same setup again adds none.
+Each run with new settings adds a row to the setups' own research file (TRIES_FILE in the jobs volume), plus one per nearby
+setting tried, and counts per setup: a named setup by its name, an unnamed one by its settings. The count of tries is on the
+result, because more tries mean more chance of a lucky result. The same settings again add none. T-3123 (owner, 6 Nov 2026):
+these tries are not in the certification count of every family (backtest.trial_ledger); a promoted setup carries its total.
+
+T-3125 (owner, 6 Nov 2026): the named setups of Backtest > My strategies are one list, core/config/my_strategies.yaml (name,
+settings, status, evidence), shared with what reads them for the Desk; their saved report figures and tuning notes are
+SETUP_CARDS, a file the lead refreshes, joined by id and never recomputed on a read. Their status word is the one proof rule's.
+
+T-3129 (owner, 6 Nov 2026): a run saves a compact chart per idea it lists (backtest.setup_chart), from the same recorded bars.
 
 Saved setups are one JSON file per name in the ideas-owned volume (MIA_SETUP_TEST_DIR/setups). RESEARCH ONLY: this tool
 never changes live alerts, and nothing here places, modifies or cancels an order.
@@ -34,7 +42,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from backtest import alert_filter as af
-from backtest import setup_view
+from backtest import setup_chart, setup_view
 from backtest.sandbox import day_runs
 from backtest.sandbox.day_runs import _read_json, _write_json
 
@@ -48,7 +56,10 @@ DEFAULT_DAYS_BACK = 30
 NAME_MAX = 60
 CONFIG_ERROR = 2        # batches.yaml config_error_exit_codes
 MODULE = "backtest.setup_runs"
-LAYERS = ["REAL_OPTION"]
+TRIES_FILE = "tries.jsonl"
+SETUP_CARDS = Path(__file__).resolve().parent / "setup_cards.json"
+STRATEGIES_FILE = Path(__file__).resolve().parents[1] / "config" / "my_strategies.yaml"
+LIVE_STATUS = "live"
 RUN_ID = re.compile(r"^S\d{8}T\d{6}Z$")
 HELD = ("Runs are held {start}-{end} IST on trading days: a run is heavy work and shares the machine with the live market "
         "system. Saved results stay readable.")
@@ -148,7 +159,7 @@ def all_runs(now: datetime, requests: Path | None = None, runs: Path | None = No
     for row in out[:RUNS_SHOWN]:
         if row["state"] == DONE and runs:
             view = _read_json(runs / row["run_id"] / VIEW_FILE) or {}
-            row.update(top_line=view.get("top_line"), verdict=(view.get("verdict") or {}).get("word"))
+            row.update(top_line=view.get("top_line"), verdict=(view.get("verdict") or {}).get("word"), tries=(view.get("tries") or {}).get("total"))
     return out[:RUNS_SHOWN]
 
 
@@ -201,6 +212,57 @@ def compare(a: str, b: str, runs: Path | None = None) -> dict:
     return setup_view.compare(view(a, runs), view(b, runs))
 
 
+def chart(run_id: str, idea_id: str, runs: Path | None = None) -> dict:
+    """One idea's saved chart of a finished run. Reads one small file: no bars, no Kite, no store."""
+    runs = runs or runs_dir()
+    _valid_run_id(run_id)
+    saved = setup_chart.load(runs / run_id, idea_id) if runs else None
+    if saved is None:
+        raise SetupTestError(404, "This run has no chart for that idea. Runs before charts existed need running again.")
+    return saved
+
+
+# ----------------------------------------------------------------------------- the named setups (My strategies)
+
+def my_strategies(path: Path | None = None) -> list[dict]:
+    """The one list of named setups: [{id, name, settings, status, evidence}]."""
+    from config_cache import load_yaml
+    return list((load_yaml(path or STRATEGIES_FILE) or {}).get("strategies") or [])
+
+
+def live_line(strategies: list[dict]) -> str:
+    """Which named setups are live on alerts, with their evidence, in plain words."""
+    live = [s for s in strategies if s.get("status") == LIVE_STATUS]
+    if not live:
+        return "None of these is on live alerts: they run only here, when you press run. Never an order."
+    names = "; ".join(f"{s['name']} ({s['evidence']})" for s in live)
+    rest = "The rest run only here, when you press run." if len(live) < len(strategies) else ""
+    return " ".join(w for w in (f"Live on alerts, approved by you and not proven: {names}. Alerts only, never an order.", rest) if w)
+
+
+def named_setups(now: datetime, *, runs: Path | None = None, requests: Path | None = None, cards: Path | None = None,
+                 strategies: Path | None = None) -> dict:
+    """The named setups' cards, from saved files only. The status word comes from the proof rule, whatever a file says."""
+    runs = runs or runs_dir()
+    saved = _read_json(cards or SETUP_CARDS) or {}
+    rule = setup_view.verdict_of([], proof_settings())
+    finished = [r for r in all_runs(now, requests, runs) if r["state"] == DONE]
+    tries = tries_count(runs / TRIES_FILE) if runs else {}
+    listed = my_strategies(strategies)
+    out = []
+    for item in listed:
+        name = item["name"]
+        mine = [r for r in finished if (r.get("name") or "").casefold() == name.casefold()]
+        card = (saved.get("cards") or {}).get(item["id"]) or {}
+        tuning = card.get("tuning") or {}
+        out.append({"id": item["id"], "name": name, "config": checked(item.get("settings")), "evidence": item["evidence"],
+                    "live": item.get("status") == LIVE_STATUS, "status": rule["word"], "status_why": rule["why"], "label": card.get("label"),
+                    "result": card.get("result"), "sample": card.get("sample"), "facts": card.get("facts") or [], "runs_on": card.get("runs_on"),
+                    "tuning": tuning, "tries": {"report": tuning.get("tries") or 0, "here": tries.get(setup_key(name, None), 0)},
+                    "last_run": {k: mine[0].get(k) for k in ("run_id", "from", "to", "top_line", "verdict")} if mine else None})
+    return {"cards": out, "line": live_line(listed), "refreshed": saved.get("refreshed"), "source": saved.get("source"), "no_change": setup_view.NO_CHANGE}
+
+
 # ----------------------------------------------------------------------------- saved setups
 
 def _clean_name(name) -> str:
@@ -249,17 +311,33 @@ def config_hash(config: dict) -> str:
     return hashlib.sha256(json.dumps(config, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()[:12]
 
 
-def record_trials(config: dict, grid: list[dict] | None, evaluated_at: str, ledger: Path) -> dict:
-    """Trial rows for this setup and each nearby setting tried (study_rows_for; none again for a setup already tried), and
-    the count so far of this kind of setup: {total, added}."""
+def setup_key(name: str | None, config: dict | None) -> str:
+    """What the tries count under: a named setup keeps its count while its settings are tuned; else its settings."""
+    return name.casefold() if name else f"settings:{config_hash(config or {})}"
+
+
+def tries_count(path: Path) -> dict[str, int]:
+    """{setup: tries}. Any row that cannot be read counts for nothing here: the file is per setup, not a shared bar."""
     from backtest import trial_ledger
-    from backtest.tools.alert_filter_lab import FAMILY, TICKET
-    version = config_hash(config)
+    out: dict[str, int] = {}
+    for row in trial_ledger.read_rows(path):
+        if row.get("setup"):
+            out[row["setup"]] = out.get(row["setup"], 0) + 1
+    return out
+
+
+def record_tries(config: dict, grid: list[dict] | None, name: str | None, evaluated_at: str, path: Path) -> dict:
+    """Rows in the setups' own file for these settings and each nearby setting tried (none again for settings already tried
+    under this setup): {total of this setup, added}."""
+    from backtest import trial_ledger
+    key, version = setup_key(name, config), config_hash(config)
+    held = {(r.get("setup"), r.get("variant")) for r in trial_ledger.read_rows(path)}
     variants = [f"setup:{version}", *(f"setup:{version}|{g['variant']}" for g in grid or [])]
-    rows = trial_ledger.study_rows_for(TICKET, MODULE, LAYERS, evaluated_at, version, FAMILY, variants)
-    added = trial_ledger.register([{**r, "exploratory": True} for r in rows], ledger)
-    total = sum(1 for r in trial_ledger.all_trials(ledger) if r.get("family") == FAMILY)
-    return {"total": total, "added": added}
+    rows = [{"setup": key, "variant": v, "version": version, "evaluated_at": evaluated_at, "exploratory": True, "module": MODULE}
+            for v in variants if (key, v) not in held]
+    if rows:
+        trial_ledger.append_jsonl(path, rows)
+    return {"total": tries_count(path).get(key, 0), "added": len(rows)}
 
 
 def proof_settings() -> dict | None:
@@ -273,8 +351,8 @@ def proof_settings() -> dict | None:
 
 
 def compute(folder: Path, paths=None, ledger: Path | None = None, now: datetime | None = None) -> dict:
-    """One run: read-only over the stores; writes only the run folder and the trial rows. The edited config is the reading."""
-    from backtest import trial_ledger
+    """One run: read-only over the stores; writes only the run folder and the setups' tries file. The edited config is the
+    reading."""
     from backtest.tools import alert_filter_lab as lab
     now = now or datetime.now(timezone.utc)
     request = _read_json(folder / REQUEST_FILE)
@@ -282,10 +360,17 @@ def compute(folder: Path, paths=None, ledger: Path | None = None, now: datetime 
         raise RuntimeError("the run's request could not be read")
     first, last = request["from"], request["to"]
     report_day = lab.WINNERS_DAY if first <= lab.WINNERS_DAY <= last else None
-    result = lab.run(paths or live_paths(), first, last, request["config"], report_day, grid=bool(request.get("nearby")), single=True)
-    tries = record_trials(result["config"], result.get("grid"), _today(now).isoformat(), ledger or trial_ledger.ledger_path())
+    keep: dict = {}
+    result = lab.run(paths or live_paths(), first, last, request["config"], report_day, grid=bool(request.get("nearby")), single=True, keep=keep)
+    tries = record_tries(result["config"], result.get("grid"), request.get("name"), _today(now).isoformat(), ledger or folder.parent / TRIES_FILE)
     saved = setup_view.page(result, tries, proof_cfg=proof_settings(), reading_name=lab.SINGLE_READING, winners_day=lab.WINNERS_DAY,
                             name=request.get("name"))
+    listed = set(setup_view.listed_ids(saved))
+    for row in keep["rows"]:
+        facts = lab.facts_of(row, keep["config"]) if row["id"] in listed else None
+        if facts is not None:
+            setup_chart.save(folder, row["id"], setup_chart.payload(lab.idea_line(row), row, facts, keep["bars_of"](row["symbol"]), keep["config"], keep["memo"]))
+    saved["charts"] = True
     _write_json(folder / RESULT_FILE, result)
     _write_json(folder / VIEW_FILE, saved)
     return saved

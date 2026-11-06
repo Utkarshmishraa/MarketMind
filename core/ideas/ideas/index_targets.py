@@ -55,6 +55,17 @@ def _rows(path: Path | None) -> list[dict]:
         return []
 
 
+def index_tokens(path: Path | None = None) -> frozenset[int]:
+    """T-3141: the Kite tokens of every segment INDEX row, enabled or not, and always NIFTY's (an index trades no volume)."""
+    out = {NIFTY.token}
+    for row in _rows(path):
+        try:
+            out.add(int(row["zerodha_token"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return frozenset(out)
+
+
 def configured_roots(staged: dict | None) -> tuple[str, ...]:
     """Upper-cased option roots from ``staged.index_targets``; absent or malformed -> NIFTY only (the old behaviour)."""
     listed = (staged or {}).get("index_targets") if isinstance(staged, dict) else None

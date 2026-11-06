@@ -22,7 +22,7 @@ import {subscribeLivePricesStream} from '@/lib/api-client';
 import {mergeCandles} from '@/lib/chart-history';
 import {useQuery} from '@tanstack/react-query';
 import {liveQueryOptions} from '@/lib/use-live-query';
-import {liveBar, liveIntervalSeconds, liveOhlcText, nextLiveCandle} from './live-candle';
+import {liveBar, liveCandleNote, liveIntervalSeconds, liveOhlcText, nextLiveCandle} from './live-candle';
 import {marketPhase, sessionPeriod} from '@/lib/poll-cadence';
 import {CANDLE_POLL_MS, HISTORY_TIMEOUT_MS, INTERVAL_SECONDS, closeKnownMinFor, closedCandles, historyRequest, historyRetryDelay, nextCandleReadMs} from './model';
 import {SHOW_DEFAULT} from './display';
@@ -135,6 +135,7 @@ function LoadedPane({role, identity, word, under, title, range, timeframe, histo
     source: hist.data?.source, nowMs: nowMs ?? Date.now(), staleSeconds, closed: marketClosed});
   // T-2564: a failed read is the shared error state (what, last good time, Retry of this pane's read only; the raw error
   // under Details); a failed refresh over drawn candles says so in words (the raw error in its tooltip)
+  const liveNote = liveCandleNote(live.tick, liveIntervalSeconds(timeframe));   // T-3142: no session answer, no forming candle
   const meta = hist.error && !hist.loading ? (
     <div className={styles.meta} data-testid="paired-chart-meta" data-state="error">
       <ErrorState what={`the ${identity.label} candles`} lastGood={hist.at} onRetry={hist.refetch} detail={hist.error} />
@@ -147,6 +148,7 @@ function LoadedPane({role, identity, word, under, title, range, timeframe, histo
         {price.chip ? <span className="ui-age" data-state={price.state} data-testid="paired-chart-age"> {price.chip}</span> : null}</>}
       {hist.refreshError ? <span data-stale="true" title={hist.refreshError}>{' · refresh failed · showing the last candles read '}
         <button type="button" className={styles.retry} onClick={hist.refetch} data-testid="paired-chart-retry">Retry</button></span> : null}
+      {liveNote ? <span data-testid="paired-chart-live-note"> · {liveNote}</span> : null}
     </p>
   );
   return (

@@ -265,8 +265,8 @@ def test_switch_off_reads_only_the_insight_history_endpoint_exactly_as_before(mo
     monkeypatch.delenv(bar_source.MODE_ENV)
     start, now, client, answer = window()
     history, engine = FakeHistory(result=answer), EngineBars(base="http://engine.test")
-    out = run(read_candles(256265, "5m", start, now, history=history, engine=engine, client=client))
-    assert out == answer and history.calls == [(256265, "5m", start, now)]
+    out = run(read_candles(738561, "5m", start, now, history=history, engine=engine, client=client))
+    assert out == answer and history.calls == [(738561, "5m", start, now)]
     assert client.calls == [] and engine.counters["engine_reads"] == 0     # the engine is never asked
     assert engine.report()["mode"] == "kite_history" and engine.report()["compare"]["windows"] == 0
 
@@ -275,7 +275,7 @@ def test_measure_mode_returns_the_history_answer_and_compares_the_engine_bars(mo
     monkeypatch.setenv(bar_source.MODE_ENV, bar_source.MEASURE)
     start, now, client, answer = window()
     history, engine = FakeHistory(result=answer), EngineBars(base="http://engine.test")
-    out = run(read_candles(256265, "5m", start, now, history=history, engine=engine, client=client, caller="ideas"))
+    out = run(read_candles(738561, "5m", start, now, history=history, engine=engine, client=client, caller="ideas"))
     assert out == answer and len(history.calls) == 1 and len(client.calls) == 1
     report = engine.report()
     assert report["mode"] == "measure" and report["engine_served"] == 0 and report["engine_shadow"] == 1
@@ -320,7 +320,7 @@ def test_measure_mode_never_changes_a_failed_or_engine_less_read(monkeypatch):
 def test_engine_mode_counts_served_windows_per_caller():
     start, now, client, answer = window()
     engine = EngineBars(base="http://engine.test")
-    out = run(read_candles(256265, "5m", start, now, history=FakeHistory(), engine=engine, client=client,
+    out = run(read_candles(738561, "5m", start, now, history=FakeHistory(), engine=engine, client=client,
                            caller="ideas", mode=bar_source.ENGINE))
     assert out == answer
     (rows,) = engine.report()["hours"].values()

@@ -10,6 +10,7 @@ import { closedCandles } from '../components/chart/model.js';
 const sec = hms => Math.floor(Date.parse(`2026-10-19T${hms}+05:30`) / 1000);
 const iso = hms => new Date(sec(hms) * 1000).toISOString();
 const NOW_MS = sec('09:31:58') * 1000;
+const SESSION = { schedule: { date: '2026-10-19', state: 'OPEN', verified: true, segments: { CM_CAS: { continuous: ['09:15', '15:15'] } } } };   // SIMULATED
 
 function history(step, untilHms) {   // the history read at 09:31:58: closed bars and the bar under way (SIMULATED)
   const out = [];
@@ -29,7 +30,7 @@ function replay(raw, timeframe, { readFirst = true } = {}) {
   let candle = null;
   for (const packet of TAPE) {
     const tick = tickFor(packet, 'NIFTY 50', 'NSE', 120, NOW_MS);
-    if (tick) candle = nextLiveCandle(candle, tick, interval, readFirst ? raw : []);
+    if (tick) candle = nextLiveCandle(candle, tick, interval, readFirst ? raw : [], SESSION);
   }
   const { closed } = closedCandles(raw, timeframe, NOW_MS / 1000);
   return { candle, drawn: withLiveCandle(closed, liveBar(candle, raw)) };
