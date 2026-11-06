@@ -26,16 +26,16 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 06 Nov 2026 19:24 IST (after `f87d7d522`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 06 Nov 2026 19:29 IST (after `b60882726`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 4 | 111 | 8 | 115 | 1721 |
+| Claude | 5 | 111 | 8 | 114 | 1721 |
 | Codex |  | 3 |  | 1 | 391 |
 | User |  |  |  |  | 10 |
-| **All (2374)** | **4** | **114** | **8** | **116** | **2122** |
+| **All (2374)** | **5** | **114** | **8** | **115** | **2122** |
 
-**In Progress:** T-1023 (Claude), T-2439 (Claude), T-2784 (Claude), T-2908 (Claude)
+**In Progress:** T-1023 (Claude), T-2439 (Claude), T-2784 (Claude), T-2908 (Claude), T-3094 (Claude)
 
 **In Review:** T-1271 (Claude), T-1342 (Claude), T-1350 (Claude), T-1907 (Codex), T-1911 (Claude), T-2053 (Claude), T-2056 (Claude), T-2058 (Claude), T-2064 (Claude), T-2065 (Claude), T-2067 (Claude), T-2073 (Claude), T-2080 (Claude), T-2139 (Claude), T-2155 (Claude), T-2182 (Claude), T-2183 (Claude), T-2549 (Codex), T-2651 (Claude), T-2678 (Claude), T-2691 (Claude), T-2757 (Claude), T-2758 (Claude), T-2762 (Claude), T-2769 (Claude), T-2782 (Claude), T-2797 (Claude), T-2798 (Claude), T-2799 (Claude), T-2806 (Claude), T-2807 (Claude), T-2811 (Claude), T-2815 (Claude), T-2837 (Claude), T-2850 (Claude), T-2854 (Claude), T-2855 (Claude), T-2856 (Claude), T-2858 (Claude), T-2860 (Claude), T-2861 (Claude), T-2865 (Claude), T-2881 (Claude), T-2891 (Claude), T-2893 (Claude), T-2902 (Claude), T-2903 (Claude), T-2904 (Claude), T-2909 (Claude), T-2911 (Claude), T-2917 (Claude), T-2927 (Claude), T-2928 (Claude), T-2929 (Claude), T-2943 (Claude), T-2944 (Claude), T-2946 (Claude), T-2957 (Claude), T-2958 (Claude), T-2959 (Claude), T-2965 (Claude), T-2966 (Claude), T-2978 (Claude), T-2981 (Claude), T-2983 (Claude), T-2984 (Claude), T-2996 (Claude), T-3000 (Claude), T-3003 (Claude), T-3006 (Claude), T-3007 (Claude), T-3010 (Claude), T-3011 (Claude), T-3013 (Claude), T-3014 (Claude), T-3017 (Claude), T-3021 (Claude), T-3024 (Claude), T-3026 (Claude), T-3028 (Claude), T-3033 (Claude), T-3034 (Claude), T-3051 (Claude), T-3068 (Claude), T-3070 (Claude), T-3074 (Claude), T-3076 (Claude), T-3079 (Claude), T-3080 (Claude), T-3084 (Claude), T-3085 (Claude), T-3089 (Claude), T-3090 (Claude), T-3091 (Claude), T-2404 (Claude), T-2424 (Claude), T-1491 (Claude), T-1549 (Claude), T-1550 (Claude), T-1553 (Claude), T-1613 (Claude), T-1642 (Claude), T-1652 (Claude), T-1664 (Claude), T-1739 (Claude), T-1741 (Claude), T-1746 (Claude), T-1751 (Claude), T-1812 (Claude), T-1850 (Claude), T-1884 (Claude), T-368 (Claude), T-494 (Codex), T-586 (Claude)
 
@@ -1698,7 +1698,7 @@ history. MIA's **Development** page reads this file.
 | T-3091 | P2 S2 · mm start's wait read three wrong addresses (/api/ideas/api/ideas/health, contract-facts, batch-health = 404): it could not see the Kite login and would wait out its 180 min | Claude | IN REVIEW; 4a952e061; live: next morning start sees the login | Found by the T-3085 review 6 Nov: same doubled prefix as T-2651, left when T-2681 moved the routes; the fake host matched only the end of the address. Fixed in rest_cycle.do_start; the fake host now refuses a doubled address. Test: `tests/ops/test_t2063_rest_and_morning_start.py; live: next morning start`. |
 | T-3092 | P0 S1 · Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-ranked ring, the rest grouped, every row kept); verification stated on the alert | Claude | TODO | Owner 6 Nov evening after NIFTY 24500 CE +53.7% paper with no notification. Reverses T-2953. Test: `alerts facts test; live next session`. |
 | T-3093 | P0 S1 · Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on the alert and card instead | Claude | TODO | Owner 6 Nov evening. Research T-2914: cap cut worst CE day -70 R to -7.5 R; held ideas no better or worse. Owner decision after being told. Test: `store and desk tests; live next session`. |
-| T-3094 | P0 S1 · Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root causes (owner 6 Nov) | Claude | TODO | Reports in local-data/reviews/2026-11-06-alert-review/. Fix what the review supports for the Sat release. Test: `per finding`. |
+| T-3094 | P0 S1 · Deep review of the idea-to-notification system: every limit with source and evidence, past patches, root causes (owner 6 Nov) | Claude | IN PROGRESS; 5 reviews done in local-data/reviews/2026-11-06-alert-review/ (funnel, limits, patches, evidence, delivery); fixes in waves | Reports in local-data/reviews/2026-11-06-alert-review/. Fix what the review supports for the Sat release. Test: `per finding`. |
 | T-3095 | P3 S3 · Server sentences still say invalidation (personal_trades 2147-2180, messages 287 390, store 89, early_exit 234, trade_attribution 171, notify_format 60), Desk 'Invalid if', 'Void if', Trades 'Invalidated' | Claude | TODO | From T-3080 6 Nov; first check which reach a screen. Test: `plain-words test`. |
 | T-3096 | P3 S3 · Chart idea lines key stock lines on idea.id but the API sends idea_id: two stock ideas on one symbol get the same line id | Claude | TODO | From T-3080 6 Nov, core/web/lib/chart-history.js ideaLevelsFor. Test: `chart-history test`. |
 | T-3097 | P2 S2 · Chart: a closed bar can take about two polls to appear (60 s client poll + 0.25 s server wait then background top-up): re-read right after a bar closes | Claude | TODO | T-3044 chart half 6 Nov; label correct, lag inferred from code. T-3044 row: Holdings half fixed 53fce23db. Test: `live: bar visible within 15 s of close`. |
@@ -4208,7 +4208,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3091 | 2026-11-06 |  | 2026-11-06 |  |
 | T-3092 | 2026-11-06 |  |  |  |
 | T-3093 | 2026-11-06 |  |  |  |
-| T-3094 | 2026-11-06 |  |  |  |
+| T-3094 | 2026-11-06 | 2026-11-06 |  |  |
 | T-3095 | 2026-11-06 |  |  |  |
 | T-3096 | 2026-11-06 |  |  |  |
 | T-3097 | 2026-11-06 |  |  |  |
