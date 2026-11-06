@@ -249,6 +249,7 @@ async def fetch_zerodha_candles(
     *,
     strict: bool = False,
     recheck: Callable[[bool], None] | None = None,
+    caller: str | None = None,
 ) -> list[Candle]:
     """Fetch and parse historical candles through the shared Insight data service (the one Kite history gateway).
 
@@ -260,7 +261,8 @@ async def fetch_zerodha_candles(
     and pipeline callers treat that as "no data"); with ``strict=True`` it raises KiteHistoryError instead (E-008).
     T-2638 ``recheck``: the read is market_data's re-adjust check (``recheck=true``: the range read fresh from Kite once
     per token, interval and trading session there, T-2636); the callable receives the body's ``readjusted`` (market_data
-    saw a held close move and dropped the token's held days) once the read succeeded."""
+    saw a held close move and dropped the token's held days) once the read succeeded. T-3051 ``caller``: the read's caller
+    tag when it is not this module's bulk one (market-data's Kite lane follows the tag, kite_limits.yaml ``lanes``)."""
     zerodha_interval = _INTERVAL_MAP.get(interval, interval)
     interval_minutes = _INTERVAL_MINUTES.get(interval, 1)
 
@@ -274,7 +276,7 @@ async def fetch_zerodha_candles(
 
     try:
         response = await client.get(market_data_client.historical_url(instrument_token, zerodha_interval),
-                                    params=params, headers=CALLER_HEADERS)
+                                    params=params, headers=caller_headers(caller) if caller else CALLER_HEADERS)
         if response_session_expired(response):          # Kite 401/403 or the gateway's TOKEN_EXPIRED (T-763)
             raise PermissionError(
                 f"{KITE_LOGIN_MESSAGE} (Kite rejected the token, HTTP {response.status_code})"

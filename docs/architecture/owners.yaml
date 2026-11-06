@@ -137,7 +137,7 @@ domains:
     store: "Parquet `bars_1m`, `minute_history`"
     writers: [core/collector/, core/market_data/]
     readers: "all"
-    gap: "fetch: one path (T-1176 DONE); 1m -> N-min maths still in 7 places (collector bars, ideas bar_source / confirmation / paper_trials, backtest data, server chart cache): T-2988"
+    gap: "fetch: one path (T-1176 DONE); 1m -> N-min maths still in 7 places (collector bars, ideas bar_source / confirmation / paper_trials, backtest data, server chart cache): T-2988; the server chart's today comes from collector /bars when the contract is on the stream, never stored (T-3051)"
     checks:
       - fact: kite_history   # T-1176: market_data is the ONE Kite REST history gateway
         allowed: [core/market_data/]
