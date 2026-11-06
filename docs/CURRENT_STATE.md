@@ -11,7 +11,7 @@
 | ai | `ba33bc62` | 6 Nov 05:31 IST | deploy/gate of ba33bc62, check passed |
 | broker | `5932a9ea` | 6 Nov 03:30 IST | deploy/gate of 5932a9ea, check passed |
 | collector | `27c31858` | 5 Nov 01:18 IST | deploy collector 27c31858, check passed |
-| ideas | `5932a9ea` | 6 Nov 03:30 IST | deploy/gate of 5932a9ea, check passed |
+| ideas | `47b65e35` | 6 Nov 05:38 IST | deploy/gate of 47b65e35, check passed |
 | jobs | `5932a9ea` | 6 Nov 03:30 IST | deploy/gate of 5932a9ea, check passed |
 | market-data | `5932a9ea` | 6 Nov 03:30 IST | deploy/gate of 5932a9ea, check passed |
 | trades | `5932a9ea` | 6 Nov 03:30 IST | deploy/gate of 5932a9ea, check passed |
@@ -19,11 +19,11 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 6 Nov 05:38 IST · `47b65e35` · deployed (ideas), check passed · T-2943, T-3013
 - 6 Nov 05:31 IST · `ba33bc62` · deployed (ai), check passed · T-2668
 - 6 Nov 03:30 IST · `5932a9ea` · deployed, check passed · T-2307, T-2350, T-2527, T-2634, T-2643, T-2644, T-2647, T-2648, T-2675, T-2678, T-2680, T-2683, T-2691, T-2695, T-2696, T-2738, T-2740, T-2752, T-2758, T-2760, T-2761, T-2769, T-2774, T-2778, T-2781, T-2782, T-2786, T-2793, T-2796, T-2801, T-2807, T-2808, T-2810, T-2811, T-2816, T-2818, T-2819, T-2823, T-2826, T-2827, T-2839, T-2840, T-2842, T-2843, T-2849, T-2850, T-2851, T-2852, T-2853, T-2856, T-2857, T-2858, T-2859, T-2862, T-2863, T-2864, T-2867, T-2868, T-2872, T-2874, T-2875, T-2880, T-2881, T-2882, T-2884, T-2887, T-2889, T-2890, T-2891, T-2893, T-2898, T-2903, T-2905, T-2906, T-2914, T-2915, T-2916, T-2917, T-2918, T-2924, T-2925, T-2926, T-2930, T-2932, T-2937, T-2939, T-2940, T-2941, T-2942, T-2951, T-2956, T-2957, T-2958, T-2959, T-2960, T-2961, T-2963, T-2964, T-2965, T-2966, T-2967, T-2968, T-2970, T-2974, T-2975, T-2976, T-2977, T-2978, T-2982, T-2983, T-2984, T-2985, T-2990, T-2995, T-2996, T-2997, T-2998, T-3003, T-3007, T-3008
 - 5 Nov 17:52 IST · `082d0dcb` · deployed, check passed · T-2679, T-2854, T-2855, T-2860, T-2861, T-2865, T-2866, T-2869, T-2870, T-2871, T-2886, T-2892, T-2907, T-2909, T-2910, T-2911, T-2912, T-2920, T-2923, T-2927, T-2928, T-2929, T-2944, T-2945, T-2946, T-2948, T-2952, T-2953, T-2954, T-2955
 - 5 Nov 15:49 IST · `8ead4567` · deployed, check passed · T-2767, T-2792, T-2813, T-2822, T-2844, T-2846, T-2847, T-2877, T-2878, T-2883, T-2897, T-2901, T-2913, T-2919, T-2921, T-2922
-- 5 Nov 08:05 IST · `c0e9804d` · deployed (market-data), check passed · T-2136, T-2814
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (58):
