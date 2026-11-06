@@ -233,7 +233,7 @@ def test_cell_ids_round_trip():
 def test_a_candidate_becomes_a_config_the_engine_accepts():
     parts = {"average": "DEMA", "fast": 10, "slow": 20, "tf": 45, "entry": "within 3", "direction": "breakout", "who": "STOCK"}
     config, missing = ss.preset(parts, {"supertrend": "both flipped", "volume": ">=1.5x", "rsi": "50-70", "VIX": "<14", "adx": ">=25", "time": "10:00-11:30"})
-    assert config["ema"] == {"fast": 10, "slow": 20, "cross_within_bars": 3, "average": "DEMA"}
+    assert config["ema"] == {"fast": 10, "slow": 20, "cross_within_bars": 3, "average": "DEMA", "mode": "cross", "min_age_bars": 0}
     assert config["supertrend"]["require_flip"] is True and config["volume"]["min_ratio"] == 1.5 and config["extras"]["adx"]["min"] == 25.0
     assert config["extras"]["time_window"]["from_minutes_after_open"] == 45
     assert missing == ["VIX <14"]
