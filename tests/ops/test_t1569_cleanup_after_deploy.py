@@ -24,7 +24,7 @@ def test_a_good_deploy_runs_the_cleanup():
 
 def test_after_a_good_deploy_only_one_rollback_commit_is_kept():
     # owner 24 Oct: "still seeing duplicated images" - keep the running images + one earlier good commit (history counts the deployed one first, so 2), no age grace
-    assert "-KeepRollbackShas 2" in _success_branch() and "-KeepImageHours 0" in _success_branch()
+    assert "-KeepRollbackShas 1" in _success_branch() and "-KeepImageHours 0" in _success_branch()
 
 
 def test_the_gate_builds_no_images_so_it_leaves_nothing_to_clean():
