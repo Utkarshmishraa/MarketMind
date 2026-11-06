@@ -243,6 +243,14 @@ CREATE INDEX IF NOT EXISTS idx_transitions_session ON transitions(session, symbo
 """
 
 
+# T-2136 / T-2837: one signal record. What ideas received and decided (payload as delivered, would_be, status) is ideas'
+# ``engine_signals``; for a signal it recorded, ``signals`` here is the delivery log only (dedupe, cooldown restore after
+# a restart, the /health counts, the shadow outcomes), so its two payload columns stay empty. A signal ideas never
+# recorded (FAILED, STALE, REFUSED) keeps its payload and reply here: nothing else has them. No schema change: rows
+# stored before stay as they are and stay readable; removing the two columns would be a migration of live data.
+RECORDED_BY_IDEAS = frozenset({"ACCEPTED", "OBSERVED", "BLOCKED", "DUPLICATE"})
+
+
 class StateStore:
     """Signals and transitions in ``state/engine.sqlite3``. Idempotent: ids and (symbol, at, from, to, side) are unique,
     so replaying the same bar after a restart cannot create a second signal or duplicate history. Rows are never
@@ -288,7 +296,10 @@ class StateStore:
     def save_signal(self, sig: Signal, delivery: str, response: Optional[dict] = None) -> bool:
         """Insert the signal; False (and no change) when ``signal_id`` already exists."""
         close_ts = to_ist(sig.trigger_bar.ts_open) + timedelta(minutes=self.bar_minutes)
-        payload = json.dumps(_jsonable(sig), separators=(",", ":"))
+        if delivery in RECORDED_BY_IDEAS:
+            payload, response = "{}", None
+        else:
+            payload = json.dumps(_jsonable(sig), separators=(",", ":"))
         with self._lock:
             cur = self._conn.execute(
                 "INSERT OR IGNORE INTO signals(signal_id,session,symbol,side,trigger_ts_open,trigger_ts_close,trigger_close,"

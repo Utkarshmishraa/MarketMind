@@ -1474,7 +1474,8 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         day = date or engine._today().isoformat()
         rows = await asyncio.to_thread(engine.state_store.signals, day)
         return {"session": day, "mode": engine.cfg.gateway.mode, "strategy_enabled": bool(engine.cfg.rules.enabled),
-                "family_status": "UNPROVEN", "calibrated": False, "signals": rows}
+                "family_status": "UNPROVEN", "calibrated": False, "signals": rows,
+                "record": "delivery log; what ideas received and decided is ideas engine_signals (T-2837)"}
 
     @app.get("/research")
     async def research(date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):

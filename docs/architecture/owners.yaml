@@ -188,8 +188,8 @@ domains:
     owner: {service: collector, label: "collector (observe-only)", modules: [core/collector/service.py]}
     store: "`engine.sqlite3`"
     writers: [core/collector/]
-    readers: "ideas (copy in `engine_signals`)"
-    gap: "GAP: stored twice (ideas keeps a copy in `engine_signals`: T-2837, next collector deploy); outcomes computed twice (collector signal_outcomes, read by nothing; ideas observed_signal_outcomes): T-2989"
+    readers: "collector only (delivery log: dedupe, cooldown restore, /health counts, shadow outcomes); the record of a delivered signal is ideas `engine_signals`"
+    gap: "GAP: rows stored before T-2837 still hold both copies (their removal is a migration of live data, an owner decision); outcomes computed twice (collector signal_outcomes, read by nothing; ideas observed_signal_outcomes): T-2989"
 
   - id: ideas
     domain: "Decisions, ideas, risk and alert gates, approval inbox"
