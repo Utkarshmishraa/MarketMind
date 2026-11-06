@@ -30,6 +30,7 @@ import {CLOSED_PHASES, sessionView} from './market-panel';
 import {decisionsDownNotice} from './system-health';
 import {criticalNotice, ideaNotice, railInitial, railReducer} from '@/lib/ui-core/rail.js';
 import {BUILD_NOTICE, buildChanged, buildPlan, loadedBuild} from '@/lib/build-watch';
+import {clearChunkFlagWhenHealthy, noteBuilds} from '@/lib/page-crash';
 import {soundToggle} from '@/components/alerts-global/sound-toggle';
 import {quoteStaleLimit} from '@/lib/ui-core/age.js';
 import {breakpointFor} from '@/lib/ui-core/breakpoint.js';
@@ -268,6 +269,9 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const firstBuild = useRef('');
   firstBuild.current = loadedBuild(firstBuild.current, status?.machine?.build);
   const staleBuild = buildChanged(firstBuild.current, status?.machine?.build);
+  // T-3133: a crash records which build this tab runs and which the server runs; a healthy load ends the one chunk reload's guard
+  useEffect(() => { noteBuilds(firstBuild.current, status?.machine?.build); }, [status?.machine?.build]);
+  useEffect(() => clearChunkFlagWhenHealthy(), []);
   useEffect(() => {
     if (!staleBuild) return undefined;
     const act = () => {
