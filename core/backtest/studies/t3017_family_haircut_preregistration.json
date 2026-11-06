@@ -1,0 +1,30 @@
+{
+  "id": "T-3017: per-family modelled-price haircut for the idea-type proof rule (today one pooled UNCALIBRATED figure, backtest.yaml modelled_premium_benchmark.model_gain_rs_per_trade 180)",
+  "written": "2026-11-06 ~13:30 IST. PRE-REGISTRATION ONLY: no tool is built and nothing is run for it today",
+  "seen_before_writing": "The pooled and per-group figures of local-data/reviews/2026-11-06-option-pricing-benchmark.txt and -premium-model-study.txt on the 1,191 trades of 28 Sep - 4 Nov 2026, and those reports' trade counts per group. Nothing from a session on or after 5 Nov",
+  "label": "RESEARCH ONLY. A measurement on read-only copies of recorded data. No setting changes; values change only on the owner's approval",
+  "prior_not_evidence": {
+    "prior": {"INDEX": 375, "STAGED_BREAKOUT": 251, "INTRADAY_BREAKOUT": 59, "pooled": 180},
+    "rule": "These figures motivated the question and are written here as the prior. The fit may not use them as evidence: every session up to and including 2026-11-04 is excluded from development and holdout, there is no shrinkage toward them, and they are never averaged in. The live 180 appears only as a comparator in the report"
+  },
+  "module": "A thin runner on backtest.tools.iv_benchmark.study_trades (the same relabeller, no second engine), built and tested when the study can first run, against this file",
+  "data": "The first after-close volume copy holding the 40th session: backtest/trades.jsonl REAL_OPTION rows and backtest/options_minute recorded bars, sessions on or after 2026-11-05 only",
+  "base": "The configured MODELLED premium as of writing (iv_model VIX_PATH, T-2735). VOID RULE: if the owner adopts the T-3011 candidate or otherwise changes the premium model before the holdout is read, this pre-registration is void, unspent, and a new one starts its sessions at the change: a haircut measures one model's bias",
+  "groups": {
+    "INDEX": "every index option trade, any family",
+    "STAGED_BREAKOUT|STOCK": "", "STAGED_BREAKDOWN|STOCK": "", "INTRADAY_BREAKOUT|STOCK": "", "INTRADAY_BREAKDOWN|STOCK": "",
+    "note": "New families are not fitted; they keep the pooled value. Stock vs index comes first because the prior says the class matters; the families are stock trades"
+  },
+  "metric": "Per trade gap = model net - recorded net rupees (engine._trade, same minutes, same costs, as T-2647). A group's haircut h = its mean gap on development sessions (a mean because the proof rule subtracts it from an expectancy), floored at 0: a haircut never adds to a backtest figure. Pooled comparator h_pool = the mean gap of all development trades, floored at 0. Distance on holdout: D(h) = |holdout mean gap of the group - h|",
+  "split": "The first 40 sessions on or after 2026-11-05 holding a REAL_OPTION trade, through backtest.splits.embargoed_split (validation.yaml): 28 development, 2 embargo, 10 holdout; later sessions are never read. Sessions 5 - 23 Nov are read by T-3011 and fall in development here, so that read does not touch this holdout. Holdout read once through backtest.core.holdout_once",
+  "minimum": "40 sessions (validation.yaml minimum_sample.sessions). A group with fewer than 100 development or 30 holdout trades keeps h_pool and is not tested (validation.yaml's 200 holdout trades is for certification and no group but STAGED_BREAKOUT could reach it in 10 sessions, by the old trade rates; the INDEX group, 20 trades in 27 sessions, will most likely not qualify)",
+  "test": "For each qualifying group: one-sided paired session-bootstrap p (5,000 draws, seed 3017) of D(h) - D(h_pool) >= 0; Holm across the qualifying groups at family-wise alpha 0.05",
+  "acceptance_bar": {
+    "raise_above_pool": "A group gets h > h_pool only if its test survives Holm",
+    "lower_below_pool": "A group gets h < h_pool only if its test survives Holm AND the 95 % session-bootstrap upper bound of its holdout mean gap is below h_pool. Stricter on purpose: a lower haircut loosens the proof rule, and it must fail closed",
+    "else": "The group keeps h_pool. If no group passes there is no per-family table. Whether h_pool itself should replace the live 180 is reported, and goes through the benchmark's own refresh, not this study"
+  },
+  "when": "First possible: the 40th session counted from 5 Nov. 39 sessions are on the calendar to 31 Dec 2026, so about Fri 1 Jan 2027; the session calendar is verified only through 31 Dec 2026 (shared.session state UNKNOWN after that) and the option bars of a session reach the copy a session later, so plan for the first copy in the week of 4 Jan 2027, once the 2027 calendar is verified. No command exists before then, by design",
+  "if_it_passes": "A proposal to the owner, nothing else. On approval: a per-group block beside model_gain_rs_per_trade in core/config/backtest.yaml (a fingerprinted file: the gate config version changes), backtest/model_bound.py carrying the group's figure and ideas/ideas/type_lifecycle.py _haircut reading it, unreadable still failing closed, tested by the proof rule tests. Until then the pooled 180 stays",
+  "trials": "Five rows in core/backtest/research_trials.jsonl (ticket T-3017, family PREMIUM_MODEL, layer REAL_OPTION), one per group"
+}

@@ -1,0 +1,42 @@
+{
+  "id": "T-3011: forward test of the one premium-model candidate named by the 6 Nov premium path study (intraday IV drift on the previous session's recorded ATM IV level), with T-2998's short-dated test on the same split",
+  "written": "2026-11-06 ~13:30 IST, BEFORE any fit on the sessions up to 4 Nov of this study's fixed terms and BEFORE any session of the score window was read",
+  "seen_before_writing": "The reports local-data/reviews/2026-11-06-premium-model-study.txt, -premium-path-study.txt, -option-pricing-benchmark.txt: every number there is on sessions up to 4 Nov 2026 (the 5 Nov after-close copy holds option bars and trades only up to 4 Nov). The candidate was picked AFTER seeing 26 Oct - 4 Nov (post hoc in that report), which is exactly why it must pass on later sessions. From the score window only the session calendar and the tape's contract expiry field; no price, trade or IV of a session on or after 5 Nov",
+  "label": "RESEARCH ONLY. A measurement on read-only copies of recorded data. The backtest's premium model is unchanged; the engine never reads a candidate; no Kite call; a change happens only on the owner's approval",
+  "commitments_kept": {
+    "premium_model_study_section_0": "split written there: fit on sessions up to Wed 4 Nov 2026, score on 5 - 24 Nov, same decision rule, run after 24 Nov; short-dated premium scored there",
+    "premium_path_study_recommendation_b": "INTRADAY_DRIFT+PREV_ATM_LEVEL as the one candidate; drift refitted on sessions up to Wed 4 Nov, per class; level = previous session's recorded ATM IV, fallback the VIX ratio; scored on 5 - 24 Nov with the same rule, with T-2998's short-dated test on the same split; adopted behind a default-off switch if it passes"
+  },
+  "calendar_correction": {
+    "finding": "The study reports call it 'the 24 Nov expiry'. Tue 24 Nov 2026 is an NSE holiday and the recorded November contracts carry expiry 2026-11-23. The window (5 - 24 Nov) is NOT changed; its last session is Mon 23 Nov and it still contains the November expiry",
+    "sources": ["shared.session calendar, day state HOLIDAY for 2026-11-24, its own sources https://www.nseindia.com/api/holiday-master?type=trading and https://nsearchives.nseindia.com/content/circulars/FAOP74467.zip, read through the repository calendar 6 Nov 2026", "recorded Kite quotes live_sessions/2026-11-05/option_quotes.ndjson, field expiry 2026-11-23, read 6 Nov 2026"],
+    "score_sessions": ["2026-11-05", "2026-11-06", "2026-11-08", "2026-11-09", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20", "2026-11-23"],
+    "note": "13 sessions; 8 Nov is the Muhurat special session (shared.session, its minutes after its own open), 10 Nov and 24 Nov are holidays"
+  },
+  "module": "backtest.tools.iv_benchmark --t3011 fit | score (tests core/backtest/tests/test_t3011_premium_forward.py)",
+  "data": {
+    "fit": "local-data/volume-backup/2026-11-05/replay-data/data (read-only): backtest/options_minute recorded Kite 1-minute option bars and the underlyings' bars, snapshot points of sessions up to and including 2026-11-04 only; the tool drops later bars before computing anything",
+    "score": "the first after-close volume copy holding session 2026-11-23: its recorded option bars and backtest/trades.jsonl REAL_OPTION rows of the sessions 2026-11-05 .. 2026-11-24",
+    "snapshot_points": "the benchmark's own: bar-open minutes 15 75 135 195 255 315 345 after the session open, option bar traded, close >= Rs 1 (T-2998 method)"
+  },
+  "base": "MODEL: the configured MODELLED premium, unchanged (iv_model VIX_PATH). Priced by the same engine functions as T-2998",
+  "candidates": {
+    "INTRADAY_DRIFT+PREV_ATM_LEVEL": {"role": "THE candidate, judged", "form": "sigma(t, S) = sigma_PREV_ATM(S) x exp(h(minutes after open)). h per class INDEX / STOCK exactly as the path study's INTRADAY_DRIFT (fit_intraday_drift on the near-the-money points, net of the base's path). Level: PREV_ATM_LEVEL exactly as the path study (median observed IV of the latest earlier session with |ln K/S| <= 0.02, at most 7 calendar days back; point in time, nothing fitted). No recorded ATM IV: the base's VIX ratio level, labelled (below)"},
+    "SHORT_DATED": {"role": "T-2998's short-dated test, judged by the same rule on its own", "form": "f = d[days-to-expiry bucket] per class, T-2998's fit_surface; the fit part now holds the 27 Oct stock expiry"},
+    "INTRADAY_DRIFT_BY_SIDE+PREV_ATM_LEVEL": {"role": "EXPLORATORY, reported only, can never be recommended from this run", "form": "the same with h per class AND side (CE / PE), because one drift overshot puts (path study). Needs its own pre-registration on later sessions to be judged"}
+  },
+  "split": {
+    "fit": "sessions up to and including 2026-11-04; frozen once by `--t3011 fit` into t3011_fit.json before the score window has data; that file's drift and short-dated terms are the ones scored",
+    "score": "sessions 2026-11-05 .. 2026-11-24 (time split, read once through backtest.core.holdout_once + the committed ledger holdout_spent.jsonl)"
+  },
+  "metric": "T-2998's, unchanged: per-trade net gap (engine._trade on model bars vs recorded bars, same minutes and costs, model - recorded rupees; mean with the 95 % session bootstrap) ALL / INDEX / STOCK / CE / PE / family, and the level error (median absolute model / recorded - 1) overall and by class. Reported: return error over the holding",
+  "acceptance_bar": {
+    "rule": "T-2998's rule, word for word (study_verdict): RECOMMENDED only if on the score sessions (i) |mean per-trade net gap| of ALL is smaller than the base's, and (ii) the median absolute level error of ALL is smaller than the base's, and (iii) for INDEX and for STOCK neither the median absolute level error nor |mean per-trade gap| is larger than the base's (a class with fewer than 20 held-out trades is judged on level only; its gap is reported, not judged). Cells worse by more than 1 point (n >= 30) are listed",
+    "data_floor_fail_closed": "The score run refuses WITHOUT spending the read when the copy holds no snapshot or trade of the last score session 2026-11-23, or when fewer than 8 score sessions hold a REAL_OPTION trade (8 = the session count the rule was first used on), or when the configured base model differs from the one frozen at the fit. This only ever blocks a pass",
+    "report_only": "The rule has no noise bar and none is added now. Beside it the report states the one-sided paired session-bootstrap p (5,000 draws, seed 3011) of 'the candidate's |ALL gap| is not smaller than the base's' with Holm across the two judged candidates; DSR / PBO do not apply to this measurement. A pass whose p is large is told to the owner as a weak pass"
+  },
+  "fallback_label": "Trades and points priced with no previous-session ATM IV are counted separately: groups LEVEL=PREV_ATM and LEVEL=VIX_FALLBACK and the point count per part",
+  "when": "Fit: any time off-market; scheduled tonight 6 Nov. Score: after 24 Nov; the first copy holding 23 Nov is expected the evening of Wed 25 Nov 2026, and needs a backtest rebuild whose trades file reaches 23 Nov. The tool refuses until both hold",
+  "if_it_passes": "A recommendation to the owner, nothing else. Then, only on the owner's approval: build the candidate into the engine behind a default-off switch in core/config/backtest.yaml (a fingerprinted file: turning it on changes the gate config version and every MODELLED result) and re-measure modelled_premium_benchmark. If it fails: the model and the Rs 180 upper-bound label stay, and T-3011 closes with that result",
+  "trials": "Three rows in core/backtest/research_trials.jsonl (ticket T-3011, family PREMIUM_MODEL, layer REAL_OPTION), one per candidate above, including the exploratory one"
+}

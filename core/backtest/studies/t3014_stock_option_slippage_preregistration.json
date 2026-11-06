@@ -1,0 +1,30 @@
+{
+  "id": "T-3014: pre-registered fit of the stock option slippage per side on the recorded stock option quote tape (rules.costs_slippage fallback_pct_of_premium_per_side 0.5; rules.paper_cost_bases 0.9)",
+  "written": "2026-11-06 ~13:30 IST, BEFORE any half-spread of this fit's populations was computed",
+  "seen_before_writing": "The T-1023 reports (local-data/reviews/2026-11-06-calibration-fits*.txt), which already showed, on the same tape up to 5 Nov: 63 % of quotes 5 minutes after selection have a half-spread above 0.75 %, and BAD shares by spread, OI and tick bucket on 16-28 Oct. So sessions up to 5 Nov are SEEN: they may only be development here (enforced). The tape's field names and its session list; board T-2999 counts. No median, mean or per-population figure of this fit",
+  "label": "RESEARCH ONLY. A measurement on read-only copies of recorded data. No registry, config or code value changes; no Kite call; values change only on the owner's approval",
+  "module": "backtest.tools.calibration_fits --fits stock_slippage (extended, one engine; tests core/backtest/tests/test_t3014_stock_slippage.py)",
+  "data": {
+    "tape": "<copy>/replay-data/data/live_sessions/<day>/option_quotes.ndjson and desk_quotes.ndjson (read-only): Kite live quotes only (q.source KITE_LIVE or KITE_WS_LIVE), stock option contracts only (backtest.tools.calibration_fits.is_index false); record time r in IST",
+    "stale_quote_rule": "a quote whose own timestamp is more than 60 s older than its record time is dropped and counted (rules.approval_quote max_quote_age_seconds)",
+    "sessions_available_on_writing": ["2026-10-16", "2026-10-19", "2026-10-21", "2026-10-22", "2026-10-23", "2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"],
+    "gaps": "2026-10-15 and 2026-10-20 hold no option quote files, as T-1023 found"
+  },
+  "populations": {
+    "SLIP_STOCK_ALL": "per contract and per 5-minute grid minute of the quote window (quote_window: open + 5 .. close - 30 min via shared.session), the first usable quote in [minute, minute + 60 s): half-spread % of mid",
+    "SLIP_STOCK_SELECTABLE": "the same grid, but the fill: the first usable quote in [minute + 5 min, minute + 6 min) of a contract whose quote at the minute passed the live cuts together (ideas.yaml strike_liquidity max_spread_pct 1.5, min_oi_lots 500, min_premium_ticks 100): what a card that passed selection would pay 5 minutes later"
+  },
+  "usable_quote": "half_spread_pct: bid > 0, ask > bid, mid >= Rs 1. One-sided books are not in the loss; their share is reported",
+  "split": "The FIRST 40 sessions holding at least one SLIP_STOCK_ALL observation, in date order, through backtest.splits.embargoed_split (validation.yaml: newest 25 % holdout, 2-session embargo): 28 development, 2 embargo, 10 holdout. Later sessions are never read, so the date of the run cannot pick the result. With every session recorded: development 16 Oct - 26 Nov, embargo 27 and 30 Nov, holdout 1 - 14 Dec 2026. The run refuses a holdout holding a session on or before 2026-11-05 (seen)",
+  "minimum_sessions": "40 (validation.yaml minimum_sample.sessions). Available on writing: 14; with today's 15. Below 40 the tool reads only sessions that will be development and spends nothing; its output is labelled INSUFFICIENT",
+  "minimum_observations": "a population with fewer than 1,000 development or 300 holdout observations is NOT_FITTED",
+  "fit": "grid 0.05 .. 3.00 % per side, step 0.05 (SLIP_GRID, fit #1's); loss sum of |half-spread - f| (abs_loss_row: the minimiser is the median), as fit #1 of T-1023; the lowest pooled development loss",
+  "interval": "95 % session bootstrap of the fitted value: 2,000 draws of the development sessions, seed 3014",
+  "holdout_test": "for each population against each of the two current values (0.5 live planning; 0.9 backtest and paper) on the same holdout quotes: holdout loss, and the one-sided paired session-bootstrap p (2,000 draws); Holm step-down across the 4 comparisons at family-wise alpha 0.05. Read once through backtest.core.holdout_once",
+  "decision_rule": "Per comparison: INSUFFICIENT below 40 sessions; else RECOMMENDED only if (a) the fitted value's holdout loss is lower than that current value's, (b) its 95 % interval excludes that current value and (c) the comparison survives Holm; otherwise KEEP the current value (the T-1023 step-2 rule, decide_2)",
+  "information_not_judged": "development only: mean half-spread and the rupee-weighted half-spread (sum of half-spreads / sum of mids, what a cost sums to, since the fit is a median), one-sided share, stale-quote share, median half-spread by premium band (< 20, 20-50, 50-150, >= 150 rupees) and by calendar days to expiry (0-2, 3-6, 7-13, 14-29, 30+)",
+  "caveats_stated_now": "A half-spread is the quoted cost of one lot at the top of the book, not a fill; the system places no orders, so no real fill exists. The grid is unconditional in time, while real exits come at stop or target moments. The tape holds only contracts the system watched (leases, desk cards), near the money",
+  "when": "Provisional, tonight 6 Nov: development-only on the sessions up to 6 Nov, labelled INSUFFICIENT, no decision, nothing spent. Decision run: the after-close copy of Mon 14 Dec 2026 if all sessions are recorded (the tool refuses earlier)",
+  "if_it_passes": "A proposal to the owner, nothing else; nothing is edited by the run. If RECOMMENDED against 0.5: raise the live planning fallback, as a new stock-option key, since costs.yaml's one value also serves index options (fingerprinted file, owner-approved registry change with the study link). If RECOMMENDED against 0.9: a new dated paper_ledger.yaml cost base and, since the backtest labels with the newest base, a backtest rebuild. Otherwise both stay and the rows stay UNCALIBRATED with a note",
+  "trials": "Two rows in core/backtest/research_trials.jsonl (ticket T-3014, family COST_CALIBRATION, layer QUOTE_TAPE), one per population"
+}
