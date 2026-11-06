@@ -43,7 +43,8 @@ from pathlib import Path
 from statistics import mean, stdev
 
 from ideas.inbox import IDEA_ID_EXPR
-from ideas.paper_ledger import (LABEL, LIVE, PaperLedger, _at, _num, basis_label, cost_base, ledger_path,
+from quote_tape import first_side_quote
+from ideas.paper_ledger import (TAPE_WINDOW_S, LABEL, LIVE, PaperLedger, _at, _num, basis_label, cost_base, ledger_path,
                                        floored_at_trigger, load_costs_config, option_costs)
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability

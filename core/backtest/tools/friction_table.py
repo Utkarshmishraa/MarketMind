@@ -33,15 +33,15 @@ import argparse
 import bisect
 import json
 import os
-import sqlite3
 from array import array
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
 
 from backtest.core import file_name
 from option_charges import INDEX_CLASSES, load_costs, moneyness_band, option_class
-from quote_tape import LIVE_SOURCES, TAPE_FILES
+from jobs.store_move import _read_only
+from quote_tape import IST, LIVE_SOURCES, TAPE_FILES
 from shared.contracts.kite_names import INDEX_SPOT_NAMES
 
 SCHEMA = "friction_table/1"
@@ -54,7 +54,6 @@ POPULATION = {"STOCK": "contracts the system made an idea on that session", "NIF
               "BANKNIFTY": "every recorded contract", "FINNIFTY": "chain strikes within 3 % of spot",
               "MIDCPNIFTY": "chain strikes within 3 % of spot"}
 ORDER_QUOTE_S = 45   # an order is measured only with a usable quote this close on each side of it
-IST = timezone(timedelta(hours=5, minutes=30))
 # (from minute, to minute of the day, label): the opening minutes apart, the session's own bars after them
 TIME_BANDS = [(555, 560), (560, 570), (570, 600), (600, 690), (690, 810), (810, 900), (900, 930)]
 PREMIUM_BANDS = [[20, "<20"], [50, "20-50"], [150, "50-150"], [400, "150-400"], [None, ">=400"]]
@@ -144,13 +143,9 @@ def _epoch(text) -> float | None:
     return (moment if moment.tzinfo else moment.replace(tzinfo=IST)).timestamp()
 
 
-def _ro(path: Path) -> sqlite3.Connection:
-    return sqlite3.connect(f"file:{path.as_posix()}?mode=ro&immutable=1", uri=True)
-
-
 def read_ideas(db: Path) -> dict[str, set]:
     """{session: the option contracts the system made an idea on}, from the paper ledger, read-only."""
-    conn = _ro(db)
+    conn = _read_only(Path(db).resolve())
     try:
         out: dict[str, set] = {}
         for day, symbol in conn.execute("select session,tradingsymbol from paper_ledger where kind='OPTION' and tradingsymbol is not null"):
@@ -226,7 +221,7 @@ def read_tape(live: Path, spots: Spots, cells: Cells, bands: list[list], quality
 
 def read_chain(db: Path, cells: Cells, bands: list[list], quality: dict, sessions: dict) -> None:
     """FINNIFTY and MIDCPNIFTY from the chain store. KITE_LIVE snapshots only, so a stale or closed book never counts."""
-    conn = _ro(db)
+    conn = _read_only(Path(db).resolve())
     try:
         marks = ",".join("?" * len(CHAIN_CLASSES))
         for symbol, at, spot, strike, side, bid, ask in conn.execute(
@@ -257,16 +252,16 @@ def read_chain(db: Path, cells: Cells, bands: list[list], quality: dict, session
 
 def read_orders(db: Path) -> dict:
     """{session: {symbol: [order]}} of the owner's completed orders, read-only. Nothing from here is written but aggregates."""
-    conn = _ro(db)
-    conn.row_factory = sqlite3.Row
+    conn = _read_only(Path(db).resolve())
     out: dict = {}
     try:
-        for row in conn.execute("select session,tradingsymbol,transaction_type,order_type,average_price,exchange_placed_at,"
-                                "placed_at from broker_orders where status='COMPLETE' and average_price>0"):
-            epoch = _epoch(row["exchange_placed_at"] or row["placed_at"])
+        for session, symbol, side, kind, price, at_exchange, placed in conn.execute(
+                "select session,tradingsymbol,transaction_type,order_type,average_price,exchange_placed_at,placed_at "
+                "from broker_orders where status='COMPLETE' and average_price>0"):
+            epoch = _epoch(at_exchange or placed)
             if epoch is not None:
-                out.setdefault(row["session"], {}).setdefault(row["tradingsymbol"], []).append(
-                    {"at": epoch, "side": row["transaction_type"], "type": row["order_type"], "price": row["average_price"]})
+                out.setdefault(session, {}).setdefault(symbol, []).append(
+                    {"at": epoch, "side": side, "type": kind, "price": price})
     finally:
         conn.close()
     return out

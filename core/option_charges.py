@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import json
 import math
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -274,7 +274,6 @@ def slippage_floor(costs: dict | None, tick: float | None = None) -> float | Non
 FRICTION = CONFIG / "friction_table.json"
 INDEX_CLASSES = ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX", "BANKEX", "NIFTYNXT50")
 UNMEASURED = "UNMEASURED"
-_IST = timezone(timedelta(hours=5, minutes=30))   # only to place a time in the table's time-of-day bands
 _friction_held: dict[str, tuple[tuple[int, int], dict]] = {}
 
 
@@ -342,7 +341,8 @@ def time_band(at, table: dict) -> str | None:
             return None
     if not isinstance(at, datetime) or at.tzinfo is None:
         return None
-    local = at.astimezone(_IST)
+    from quote_tape import IST   # the zone home this module may read (standard library only): the table's bands are IST
+    local = at.astimezone(IST)
     minute = local.hour * 60 + local.minute
     return next((label for start, end, label in table["time_bands"] if start <= minute < end), None)
 
