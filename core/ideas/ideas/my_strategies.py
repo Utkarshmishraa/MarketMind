@@ -44,6 +44,7 @@ DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "config" / "my_strategies
 FAMILY_PREFIX = "MY_"
 SOURCE = "MY_STRATEGY"
 LIVE_STATUS = "live"
+LIVE_HORIZONS = ("same_day", "next_open")   # T-3164: the plans a live idea can follow; the others run in Test a setup only
 DETAIL_KEY = "my_strategy"
 FAMILY = re.compile(r"^MY_[A-Z0-9_]{1,40}$")
 NAME_LINE = "Strategy: "
@@ -69,6 +70,11 @@ class Strategy:
     watchlist: frozenset | None = None   # option roots watched; None: its whole group; empty: fires nothing
     stop_atr: float | None = None        # its own stop in ATR; None: the file's
     target_atr: float | None = None      # its own target in ATR; None: the route's targets stay
+
+    @property
+    def holds_to_next_open(self) -> bool:
+        """T-3164: settings hold.horizon next_open: the live idea stays open overnight and ends at the next session's open."""
+        return self.config["hold"]["horizon"] == "next_open"
 
     @property
     def minutes(self) -> int:
@@ -137,6 +143,8 @@ def _strategy(raw: dict) -> Strategy:
     extras = config["extras"]
     if not extras["direction"]["enabled"]:
         raise ValueError("a live setup needs extras.direction: breakout or breakdown")
+    if raw["status"] == LIVE_STATUS and config["hold"]["horizon"] not in LIVE_HORIZONS:
+        raise ValueError(f"a live setup holds {' or '.join(LIVE_HORIZONS)}, not {config['hold']['horizon']}")
     plan = raw.get("exit_plan") or {}
     for name in ("stop_atr", "target_atr"):
         if plan.get(name) is not None and not (isinstance(plan[name], (int, float)) and 0.1 <= plan[name] <= 20):
@@ -207,17 +215,21 @@ def due(settings: Settings, at: datetime) -> bool:
     return False
 
 
-def entry_window(settings: Settings, params: dict, day: date) -> tuple[datetime, datetime] | None:
-    """(the session's open, the last moment a candle's close may make an idea); None when the day cannot say (fails closed)."""
+def entry_window(settings: Settings, params: dict, day: date, strategy: Strategy | None = None) -> tuple[datetime, datetime] | None:
+    """(the session's open, the last moment a candle's close may make an idea); None when the day cannot say (fails closed).
+    T-3164: a plan held to the next open has no exit today, so it counts back from the F&O close instead of the plan exit."""
     from ideas.ideas.lifecycle import plan_exit_time
+    from ideas.ideas.simulate import fo_close_at
     opened = shared.session.session_open_at(day, "CM_CAS")   # None on a day that is not a verified session
     try:
         cut = plan_exit_time(params, day)
+        end = fo_close_at(day) if strategy is not None and strategy.holds_to_next_open else None
     except (KeyError, TypeError, ValueError):
         return None
     if opened is None or cut is None:
         return None
-    return opened.astimezone(IST), datetime.combine(day, cut, IST) - timedelta(minutes=settings.entry_until_minutes_before_exit)
+    end = end.astimezone(IST) if end is not None else datetime.combine(day, cut, IST)
+    return opened.astimezone(IST), end - timedelta(minutes=settings.entry_until_minutes_before_exit)
 
 
 # ── bars ─────────────────────────────────────────────────────────────────────────────────────────────────────────

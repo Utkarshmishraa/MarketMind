@@ -397,6 +397,10 @@ def render(idea: Idea, event: IdeaEvent, test: bool = False, costs: dict | None 
                  f"{idea.symbol} closed {side} the invalidation level {rupee_price(d['invalidation'])}"
                  f" (spot {rupee_price(d['underlying'])}).",
                  f"Exit at the current premium {rupee_price(event.price)} ({pct(d['return_pct'])}). Idea closed."]
+    elif event.type == "TIME_EXIT" and d.get("next_open"):   # T-3164: a My strategy held overnight
+        lines = [f"⌛ Next-open exit — {label}",
+                 "This plan holds overnight and ends at the next session's open.",
+                 f"Exit at {rupee_price(event.price)} ({pct(d['return_pct'])}). Idea closed."]
     elif event.type == "TIME_EXIT" and d.get("reason") == PLAN_EXIT_REASON:   # T-2348: flat by the plan exit
         when = (d.get("plan_exit_at") or "")[11:16]
         lines = [f"⌛ Plan exit — {label}",

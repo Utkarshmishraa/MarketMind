@@ -49,7 +49,7 @@ from config_cache import load_yaml
 from shared.contracts.kite_names import INDEX_ROOT_ALIASES, INDEX_SPOT_NAMES, index_root
 
 from ideas.ideas import ban_gate, my_strategies, paper_trials
-from ideas.ideas.lifecycle import open_idea, stable_id
+from ideas.ideas.lifecycle import HOLD_TO_NEXT_OPEN, open_idea, stable_id
 from ideas.ideas.options import choose_contract, premium_at, premium_levels
 from ideas.ideas.series import IST
 from ideas.ideas.simulate import contract_payload
@@ -406,7 +406,7 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             if strategy is None or not mine.enabled or not strategy.enabled:
                 return f"SWITCHED_OFF: {signal.family} is off in my_strategies.yaml"
             limit = mine.max_signal_age_min
-            window = my_strategies.entry_window(mine, service.params(), bar_close.date())
+            window = my_strategies.entry_window(mine, service.params(), bar_close.date(), strategy)
             if window is None:   # an unverified day fails closed (shared.session)
                 return f"WINDOW: {bar_close.date()} has no verified session or plan exit"
             if not (window[0] < bar_close <= window[1]) or signal.session != bar_close.date().isoformat():
@@ -508,6 +508,8 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             mine = my_strategies.load()
             detail = my_strategies.detail_of(mine.by_family(signal.family), mine.line)
             first[my_strategies.DETAIL_KEY] = detail
+            if mine.by_family(signal.family).holds_to_next_open:   # T-3164
+                idea.exit_state[HOLD_TO_NEXT_OPEN] = True
             idea.reasons[0] = detail["line"]
             idea.reasons.insert(1, f"{my_strategies.NAME_LINE}{detail['name']}. {mine.by_family(signal.family).evidence}")
         # Static risk gate (T-181/T-198) before the inbox: a BLOCK is shown here with its reasons, no inbox row.

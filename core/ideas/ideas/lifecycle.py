@@ -24,6 +24,7 @@ INTRADAY_EXIT_LINE = ("🕒 The plan exits by the plan exit time (flat by the cl
 # T-2348 (D-001 revised, owner 30 Oct 2026 07:05): an ACTIVE option idea still open at the plan exit closes there with
 # TIME_EXIT, reason PLAN_EXIT, at the close of the last bar ending by it (live == backtest: the same step_option).
 PLAN_EXIT_REASON = "PLAN_EXIT"
+HOLD_TO_NEXT_OPEN = "hold_to_next_open"   # T-3164, exit_state: this idea's plan is the next session's open, not the close
 # Used only when a caller's params lack the key: the conservative rule the user chose (T-053, 5 Oct 2026).
 STOP_FIRST = "stop_first"
 # user 8 Oct 2026 (market expert panel Q3, DECISION-LEDGER ~22:00): a hit flash stop closes the flash idea with its loss;
@@ -331,7 +332,8 @@ def plan_exit_time(params: dict, day: date) -> time | None:
 
 def _flat_applies(idea: Idea, params: dict) -> bool:
     plan = params.get("plan_exit") or {}
-    return bool(plan.get("flat_by_close")) and idea.status == "ACTIVE" and not idea.exit_state.get("carry")
+    return (bool(plan.get("flat_by_close")) and idea.status == "ACTIVE" and not idea.exit_state.get("carry")
+            and not idea.exit_state.get(HOLD_TO_NEXT_OPEN))
 
 
 def _plan_cut(idea: Idea, params: dict) -> tuple[date, datetime | None]:
@@ -365,7 +367,14 @@ def plan_exit(idea: Idea, bar: Bar, minutes: int, params: dict) -> list[IdeaEven
     """T-2348: flat by the plan exit, before ``bar`` is stepped. A bar ending after the plan exit of the idea's entry
     session (or a bar of a later session) is never stepped: the idea closes at the close of the last bar that ended by
     the plan exit (``exit_state['plan_close']``), at the plan exit time; with no such bar, at this bar's open. [] when
-    the bar is stepped normally (or the plan carries)."""
+    the bar is stepped normally (or the plan carries). T-3164: a plan held to the next open closes at the open of the first
+    bar of a later session; the stop and targets stay in force until then."""
+    if idea.status == "ACTIVE" and idea.exit_state.get(HOLD_TO_NEXT_OPEN) and _ist_day(bar.ts) > _ist_day(idea.entry_at):
+        idea.status = "CLOSED"
+        price = float(bar.open)
+        return [idea.emit("TIME_EXIT", bar.ts, price, return_pct=idea.move_pct(price), horizon=idea.horizon,
+                          reason=PLAN_EXIT_REASON, targets_hit=idea.targets_hit, plan_exit_at=None, next_open=True,
+                          basis="the open of the first bar of the next session")]
     if not _flat_applies(idea, params):
         return []
     day, cut = _plan_cut(idea, params)

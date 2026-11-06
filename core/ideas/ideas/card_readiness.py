@@ -403,7 +403,7 @@ def annotate(item: dict, idea: dict | None, now: datetime, cfg: dict | None, nea
         near = near_plan_exit(now, cfg)
     if near == PLAN_EXIT_UNREADABLE:
         out["unreadable"] = near
-    elif near is not None:
+    elif near is not None and not ((idea or {}).get("exit_state") or {}).get("hold_to_next_open"):   # T-3164: no exit today
         out["near_plan_exit"] = near
     detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else None
     if (lv := levels_age(detail, item.get("event_at"), cfg)) is not None:

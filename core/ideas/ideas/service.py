@@ -423,7 +423,7 @@ def ended_untracked_ideas(store: IdeaStore, now: datetime,
                 end(row, "EXPIRED", "IDEA_EXPIRED", close, "session ended before the staged setup triggered")
             elif session is None or opened >= session:
                 continue
-            elif family in STAGED_FAMILIES | TRIAL_FAMILIES or my_strategies.is_mine(family):   # T-2960, T-3144: followed its own session only
+            elif family in STAGED_FAMILIES | TRIAL_FAMILIES:   # T-2960: followed its own session only
                 end(row, "CLOSED", TRACKING_ENDED, close, STAGED_TRACKING_ENDED_REASON)
             elif option_lane_tracks(opened, session, schedule) is False:
                 last = _last_tracked_session(opened, session, schedule)

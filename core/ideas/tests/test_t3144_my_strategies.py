@@ -13,6 +13,7 @@ import pytest
 import yaml
 
 from ideas.ideas import card_readiness, my_strategies as my
+from ideas.ideas.lifecycle import HOLD_TO_NEXT_OPEN
 from ideas.ideas.series import IST, Bar
 from ideas.ideas.service import idea_from_stored
 from ideas.signal_router import SignalIn
@@ -615,3 +616,76 @@ def test_the_pass_starts_once_to_warm_then_only_after_a_candle_and_never_without
             await fake._my_task
     asyncio.run(go())
     assert calls == [at(DAY, "09:16"), at(DAY, "09:31")]
+
+
+# ── T-3164: the late-day plan holds to the next open ──────────────────────
+@pytest.fixture
+def mine_held(tmp_path, monkeypatch):
+    path = tmp_path / "my.yaml"
+    data = yaml.safe_load(REAL.read_text(encoding="utf-8"))
+    data["strategies"] = [strategy_raw(config={"hold": {"horizon": "next_open"}})]
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    monkeypatch.setenv(my.CONFIG_ENV, str(path))
+    return path
+
+
+def test_the_late_day_setup_is_the_only_row_held_to_the_next_open():
+    rows = {s.id: s for s in my.load(REAL).strategies}
+    assert [k for k, s in rows.items() if s.enabled and s.holds_to_next_open] == ["late-day-index-calls"]
+    assert "next session's open" in rows["late-day-index-calls"].live_note
+
+
+def test_a_live_row_can_only_follow_a_plan_the_live_engine_knows(tmp_path):
+    raw = strategy_raw(config={"hold": {"horizon": "next_close"}})
+    with pytest.raises(ValueError, match="same_day or next_open"):
+        my._strategy(raw)
+
+
+def test_a_held_idea_passes_the_plan_exit_and_closes_at_the_next_sessions_open(tmp_path, cfg_file, no_gate_block, mine_held, monkeypatch):  # noqa: F811
+    from ideas.ideas import messages, own_levels
+    from ideas.ideas.params import load_params
+    h = make(tmp_path, cfg_file, monkeypatch, at(date(2026, 10, 6), "10:31"))
+    accept(h, route_signal())
+    idea = idea_from_stored(h.live.own_levels_open()[0])
+    assert idea.exit_state[HOLD_TO_NEXT_OPEN] is True
+    entry, stop = idea.entry, idea.stop
+    params = load_params()
+    # past today's plan exit: stays open (old: closed at the plan exit)
+    late = at(date(2026, 10, 6), "15:20")
+    assert own_levels.advance(idea, [Bar(late, entry, entry + 1, stop + 1, entry, 100)], 5, late + timedelta(minutes=5), params, (), None) == []
+    assert idea.status == "ACTIVE"
+    # the next session's first bar: exits at its open
+    opened = at(date(2026, 10, 7), "09:15")
+    events = own_levels.advance(idea, [Bar(opened, entry + 7, entry + 9, entry + 6, entry + 8, 100)], 5,
+                                opened + timedelta(minutes=5), params, (), None)
+    assert idea.status == "CLOSED" and [e.type for e in events] == ["TIME_EXIT"]
+    assert events[0].price == entry + 7 and events[0].detail["next_open"] is True
+    assert "next session's open" in "\n".join(messages.render(idea, events[0]))
+
+
+def test_a_held_idea_keeps_its_stop(tmp_path, cfg_file, no_gate_block, mine_held, monkeypatch):  # noqa: F811
+    from ideas.ideas import own_levels
+    from ideas.ideas.params import load_params
+    h = make(tmp_path, cfg_file, monkeypatch, at(date(2026, 10, 6), "10:31"))
+    accept(h, route_signal())
+    idea = idea_from_stored(h.live.own_levels_open()[0])
+    late = at(date(2026, 10, 6), "15:20")
+    fall = Bar(late, idea.stop + 1, idea.stop + 2, idea.stop - 2, idea.stop - 1, 100)
+    assert [e.type for e in own_levels.advance(idea, [fall], 5, late + timedelta(minutes=5), load_params(), (), None)] == ["STOP_HIT"]
+
+
+def test_a_held_setup_may_enter_after_the_plan_exit_and_a_same_day_one_may_not(tmp_path, cfg_file, no_gate_block, mine_held, monkeypatch):  # noqa: F811
+    from ideas.ideas.params import load_params
+    loaded = my.load()
+    day = date(2026, 10, 6)
+    held = my.entry_window(loaded, load_params(), day, loaded.strategies[0])
+    plain = my.entry_window(loaded, load_params(), day)
+    assert plain[1] < at(day, "15:15") < held[1] < at(day, "15:40")
+
+
+def test_a_held_card_is_not_held_back_as_near_the_plan_exit():
+    from ideas.ideas import card_readiness as cr
+    item = {"payload": {"event_type": "IDEA", "idea_id": "x"}}
+    cfg = {"params": {}}
+    assert cr.annotate(item, {"exit_state": {HOLD_TO_NEXT_OPEN: True}}, at(DAY, "15:12"), cfg, "near").get("near_plan_exit") is None
+    assert cr.annotate(item, {"exit_state": {}}, at(DAY, "15:12"), cfg, "near").get("near_plan_exit") == "near"

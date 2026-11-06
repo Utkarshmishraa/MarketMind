@@ -57,7 +57,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import shared.session
-from shared.contracts.kite_history import (HISTORY_COMPLETE_GRACE_SECONDS, bar_step, candle_readjusted, close_moved,  # T-2995: one grid
+from shared.contracts.kite_history import (HISTORY_COMPLETE_GRACE_SECONDS, bar_step, candle_readjusted,  # T-2995: one grid
                                           last_bar_open, naive_ist, session_grid_check)
 
 _log = logging.getLogger(__name__)
