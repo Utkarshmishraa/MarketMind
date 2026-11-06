@@ -3,7 +3,7 @@
 // interval, verdict and trend arrives from the server; this file turns them into words and formatted numbers and never
 // computes a statistic. Ticket ids in server text go to tooltips (owner R-105), never into visible text.
 import {plainWords, refsTitle} from '@/components/settings/model';
-import {exactMoney, percentOf, signedNumber} from '@/lib/ui-core/money.js';
+import {exactMoney, fixed, percentOf, signedNumber} from '@/lib/ui-core/money.js';
 
 export const REGISTER_PATH = '/api/ideas/strategy-register';
 
@@ -194,7 +194,7 @@ export function resultView(backtest, shadow) {
     const least = sides.find(s => s.minimum)?.minimum;
     const bound = sides.some(s => s.modelledBound) ? ' Modelled option prices: an upper bound.' : '';
     return {result: sides.map(perTrade).join(' · '), resultWhy: `Backtest result after costs: ${sides.map(perTrade).join(', ')}.${bound}`,
-      sample: sides.map(s => `${(s.trades ?? 0).toLocaleString('en-IN')} trades${recent ? ` · ${s.sessions ?? 0} days` : ''}`).join(' · '),
+      sample: sides.map(s => `${fixed(s.trades ?? 0, 0)} trades${recent ? ` · ${s.sessions ?? 0} days` : ''}`).join(' · '),
       sampleWhy: recent ? `Recent sessions only${least ? `; the certification minimum is ${least.min_trades} trades over ${least.min_sessions} sessions` : ''}.`
         : `Modelled trades on the development sessions${sides[0].from ? `, ${yearOf(sides[0].from)} to ${yearOf(sides[0].to)}` : ''}.`};
   }

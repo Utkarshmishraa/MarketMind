@@ -859,8 +859,7 @@ class LiquidityUniverse:
         # T-2756: a stored build holds look-back days before its first session; its digest names its content
         self.first = date.fromisoformat(payload["from"]) if payload.get("from") else None
         self.until = date.fromisoformat(payload["until"]) if payload.get("until") else None
-        self.signature = [path.name if path else None, payload.get("digest") or payload.get("built_at"), len(self.days),
-                          len(self.runs)]
+        self.digest = payload.get("digest") or payload.get("built_at")
 
     def defined(self, day: date) -> bool:
         if (self.first is not None and day < self.first) or (self.until is not None and day > self.until):
@@ -873,6 +872,13 @@ class LiquidityUniverse:
 
     def members(self, day: date) -> set[str]:
         return {s for s in self.runs if self.member(s, day)}
+
+    def as_of(self, symbol: str, before: date) -> list[list[str]]:
+        """T-2756 / T-971: all a stock's replay reads from this universe for the sessions before ``before``: which of
+        them it decides and which of them hold the stock. Day k's members come from days before k, so a new session at
+        the tail, or another stock's change in a rebuild, leaves this the same and the stock resumes."""
+        decided = [d for d in self.days if d < before and self.defined(d)]
+        return [[d.isoformat() for d in decided], [d.isoformat() for d in decided if self.member(symbol, d)]]
 
 
 _LIQUIDITY: dict[str, tuple[tuple, LiquidityUniverse]] = {}

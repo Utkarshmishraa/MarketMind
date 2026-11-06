@@ -30,7 +30,7 @@ test('each service kind has its own label and plain line', () => {
 test('missing facts are said, never invented', () => {
   assert.equal(M.serviceAlertText({kind: 'MONITORING_FAILED', alert_detail: {}}), 'monitoring failed: reason not reported');
   assert.equal(M.serviceAlertText({kind: 'SIGNAL_INVALIDATED', alert_detail: {}}),
-    'idea cancelled: the underlying broke its invalidation level (level not reported)');
+    'idea cancelled: the underlying broke its stop level (level not reported)');   // T-3080: one plain word, the stop
 });
 
 test("the tier is the service's severity, and the tone follows it", () => {
