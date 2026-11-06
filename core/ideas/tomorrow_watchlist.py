@@ -121,15 +121,48 @@ def _type(family: str, side: str, kind: str, level: float, words: str) -> dict:
     return {"family": family, "side": side, "kind": kind, "level": round(level, 2), "words": words}
 
 
-def candidate_types(key: str, today, setups: Iterable) -> list[dict]:
+def _nearer_high(today) -> bool:
+    return (today.high - today.close) <= (today.close - today.low)
+
+
+def day_direction(today, prev) -> str:
+    """T-3104: 'up', 'down' or 'mixed' from what the day did. A close beyond the previous day's high / low decides (the
+    level actually broken); otherwise the day's move and where the close sits in the day's range must agree."""
+    if today.close > prev.high:
+        return "up"
+    if today.close < prev.low:
+        return "down"
+    if today.close > prev.close and _nearer_high(today):
+        return "up"
+    if today.close < prev.close and not _nearer_high(today):
+        return "down"
+    return "mixed"
+
+
+def direction_note(today, prev) -> str | None:
+    """The sentence for a mixed day, None when the day has one direction."""
+    if day_direction(today, prev) != "mixed":
+        return None
+    moved = "unchanged" if today.close == prev.close else "up" if today.close > prev.close else "down"
+    return (f"Mixed day: {moved} on the day but closed nearer the day's {'high' if _nearer_high(today) else 'low'}, "
+            "so it could go either way")
+
+
+def candidate_types(key: str, today, prev, setups: Iterable) -> list[dict]:
     """The idea types that could trigger next session and their levels: the previous-day-level option families on the
-    side the close leans to (an index: the staged rule; a stock: the intraday rule), and every equity setup found."""
+    side the day points to (day_direction; an index: the staged rule; a stock: the intraday rule), both sides on a mixed
+    day with the day's move first, and every equity setup found."""
     segment = "INDEX" if key in KEY_TO_ROOT else "STOCK"
-    up_family, down_family = LEVEL_FAMILY[(segment, "up")], LEVEL_FAMILY[(segment, "down")]
-    nearer_high = (today.high - today.close) <= (today.close - today.low)
-    out = [_type(up_family, "BUY", "OPTION", today.high, f"option buy (CE) on a break above {_price(today.high)}")
-           if nearer_high else
-           _type(down_family, "BUY", "OPTION", today.low, f"option buy (PE) on a break below {_price(today.low)}")]
+    up = _type(LEVEL_FAMILY[(segment, "up")], "BUY", "OPTION", today.high,
+               f"option buy (CE) on a break above {_price(today.high)}")
+    down = _type(LEVEL_FAMILY[(segment, "down")], "BUY", "OPTION", today.low,
+                 f"option buy (PE) on a break below {_price(today.low)}")
+    way = day_direction(today, prev)
+    if way == "mixed":
+        up_first = today.close > prev.close or (today.close == prev.close and _nearer_high(today))
+        out = [up, down] if up_first else [down, up]
+    else:
+        out = [up if way == "up" else down]
     for s in setups:
         verb = "above" if s.side == "BUY" else "below"
         what = "trend breakout" if s.family == "BREAKOUT" else "trend pullback"
@@ -191,7 +224,7 @@ def score_close(key: str, bars: list, *, nifty_change: float | None, events: lis
             "score": round(score, 2), "reasons": reasons, "close": round(today.close, 2),
             "day_high": round(today.high, 2), "day_low": round(today.low, 2), "previous_close": round(prev.close, 2),
             "change_pct": None if _pct(today.close, prev.close) is None else round(_pct(today.close, prev.close), 2),
-            "types": candidate_types(key, today, setups)}
+            "direction_note": direction_note(today, prev), "types": candidate_types(key, today, prev, setups)}
 
 
 def rank(bars_by_key: Mapping[str, list], session: date, *, events_by_name: Mapping[str, list[dict]], params: dict,
