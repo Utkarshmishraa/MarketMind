@@ -14,9 +14,16 @@ collector's permanent generation (``gc.freeze``) and later full collections only
 copy and read mix (x10 rate, 7 min): after the warm-up the full collections took 14-41 ms (mean 22) instead of
 109-156 ms (mean 140); they run more often (each is cheap), loop wake-ups over 100 ms 8 -> 3. Reference counting still frees a frozen object the
 moment its last reference goes (a replaced bar series, an old build); the only cost is that a frozen object that later
-becomes part of an unreachable reference cycle is never reclaimed, so the freezes are counted (``/api/ideas/status``
-event_loop.gc.freeze) and capped at ``max_freezes`` per process (the process restarts every night). Technical bounds,
-no trading value. Switch: IDEAS_GC_FREEZE (default on; 0/false/no turns it off). Decision support only.
+becomes part of an unreachable reference cycle is not reclaimed while frozen, so the freezes are counted
+(``/api/ideas/status`` event_loop.gc.freeze) and bounded by ``max_freezes``.
+
+T-3007 (live 6 Nov 10:14:53 IST: the 24th freeze; the fast pass went from 3.5 s to 87-98 s and stayed there, full
+collections 12 -> 64 a minute, every one over 100 ms, up to 771 ms, the loop thread ~100 % busy, history calls unchanged;
+freezes ran about 8 an hour, so the old "capped per process" bound was reached mid-session and nothing undid it until the
+night restart). At the bound the policy now THAWS (``gc.unfreeze``): the next full collection walks the whole heap once,
+reclaims any frozen cycle (which also removes the reason for the bound) and, being slow, freezes the survivors again. One
+long full collection per ``max_freezes`` freezes instead of every full collection for the rest of the day. Technical
+bounds, no trading value. Switch: IDEAS_GC_FREEZE (default on; 0/false/no turns it off). Decision support only.
 """
 from __future__ import annotations
 
@@ -27,7 +34,7 @@ import time
 from typing import Callable
 
 SLOW_FULL_MS = 100    # the slow-collection bound loop_watchdog.GcPauses already counts (technical, no trading value)
-MAX_FREEZES = 24      # per process (technical bound on what a frozen cycle could keep; restarts nightly)
+MAX_FREEZES = 24      # freezes between two thaws (technical bound on what a frozen cycle can keep until reclaimed)
 
 
 def enabled() -> bool:
@@ -35,14 +42,18 @@ def enabled() -> bool:
 
 
 class FreezeAfterSlowFull:
-    """A ``GcPauses`` listener: after a full collection of at least ``slow_ms``, ``freeze()`` the surviving heap."""
+    """A ``GcPauses`` listener: after a full collection of at least ``slow_ms``, ``freeze()`` the surviving heap; after
+    ``max_freezes`` of them, ``unfreeze()`` instead, so the next full collection walks and reclaims everything once."""
 
     def __init__(self, slow_ms: int = SLOW_FULL_MS, max_freezes: int = MAX_FREEZES,
-                 freeze: Callable[[], None] = gc.freeze, frozen: Callable[[], int] = gc.get_freeze_count) -> None:
+                 freeze: Callable[[], None] = gc.freeze, frozen: Callable[[], int] = gc.get_freeze_count,
+                 unfreeze: Callable[[], None] = gc.unfreeze) -> None:
         self.slow_ms, self.max_freezes = slow_ms, max_freezes
-        self._freeze, self._frozen = freeze, frozen
+        self._freeze, self._frozen, self._unfreeze = freeze, frozen, unfreeze
         self._lock = threading.Lock()
-        self.freezes = 0
+        self.freezes = 0   # since the last thaw
+        self.thaws = 0
+        self.last_thaw_at: float | None = None
         self.last_full_ms: int | None = None
         self.last_freeze_at: float | None = None
 
@@ -51,6 +62,10 @@ class FreezeAfterSlowFull:
             return
         with self._lock:
             if self.freezes >= self.max_freezes:
+                self._unfreeze()   # like the freeze: inside the stop callback, the collection is over
+                self.freezes = 0
+                self.thaws += 1
+                self.last_thaw_at = time.time()
                 return
             self._freeze()   # inside the collector's stop callback: survivors only, nothing young is left
             self.freezes += 1
@@ -58,7 +73,8 @@ class FreezeAfterSlowFull:
 
     def snapshot(self) -> dict:
         with self._lock:
-            return {"on": True, "freezes": self.freezes, "max_freezes": self.max_freezes,
+            return {"on": True, "freezes": self.freezes, "max_freezes": self.max_freezes, "thaws": self.thaws,
+                    "last_thaw_at": self.last_thaw_at,
                     "frozen_objects": self._frozen(), "slow_full_ms": self.slow_ms,
                     "last_full_ms": self.last_full_ms, "last_freeze_at": self.last_freeze_at}
 

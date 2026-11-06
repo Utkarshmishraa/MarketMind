@@ -5,6 +5,7 @@ the bar cache's Bar rows, and every full collection walked them all again (max 1
 stalls on 3 Nov). Old code: nothing acted on a slow full collection (no ideas.gc_policy, no freeze block in /status),
 so the second test's later full collections walked every long-lived row again. Counting objects, not timing."""
 import gc
+import weakref
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -19,18 +20,45 @@ class _Clock:
         return self.values.pop(0)
 
 
-def test_only_a_slow_full_collection_freezes_and_the_freezes_are_capped():
+def test_only_a_slow_full_collection_freezes_and_at_the_bound_it_thaws():
     calls = []
-    policy = gc_policy.FreezeAfterSlowFull(slow_ms=100, max_freezes=2, freeze=lambda: calls.append(1),
-                                           frozen=lambda: 7)
-    pauses = loop_watchdog.GcPauses(clock=_Clock([0.0, 0.5, 1.0, 1.0625, 2.0, 2.25, 3.0, 3.375, 4.0, 4.5]))
+    policy = gc_policy.FreezeAfterSlowFull(slow_ms=100, max_freezes=2, freeze=lambda: calls.append("freeze"),
+                                           frozen=lambda: 7, unfreeze=lambda: calls.append("thaw"))
+    pauses = loop_watchdog.GcPauses(clock=_Clock([0.0, 0.5, 1.0, 1.0625, 2.0, 2.25, 3.0, 3.375, 4.0, 4.5, 5.0, 5.5]))
     pauses.listeners.append(policy)
-    for generation in (1, 2, 2, 2, 2):   # 500 ms young (never), 62 ms full (fast), then three slow full ones
+    for generation in (1, 2, 2, 2, 2, 2):   # 500 ms young (never), 62 ms full (fast), then four slow full ones
         pauses.callback("start", {"generation": generation})
         pauses.callback("stop", {"generation": generation})
-    assert len(calls) == 2                                  # the third slow one is past the cap
+    # T-3007 (live 6 Nov): old code stopped at the bound for the rest of the process: 'freeze', 'freeze' and nothing more,
+    # and every later full collection walked the growing heap (fast pass 3.5 s -> 87-98 s)
+    assert calls == ["freeze", "freeze", "thaw", "freeze"]
     snap = policy.snapshot()
-    assert snap["freezes"] == 2 and snap["frozen_objects"] == 7 and snap["last_full_ms"] == 375
+    assert snap["freezes"] == 1 and snap["thaws"] == 1 and snap["frozen_objects"] == 7 and snap["last_full_ms"] == 500
+
+
+class _Node:
+    pass
+
+
+def test_a_thaw_reclaims_a_cycle_that_died_while_frozen_and_freezing_resumes():
+    pauses = loop_watchdog.GcPauses(slow_ms=0)              # every full collection counts as slow here
+    policy = gc_policy.FreezeAfterSlowFull(slow_ms=0, max_freezes=1)
+    pauses.listeners.append(policy)
+    node = _Node()
+    node.me = node                                          # a reference cycle: only a collection can free it
+    alive = weakref.ref(node)
+    gc.callbacks.append(pauses.callback)
+    try:
+        gc.collect()                                        # freezes the cycle
+        assert policy.freezes == 1 and gc.get_freeze_count() > 0
+        del node
+        gc.collect()                                        # did not walk it (frozen); at the bound: thaws
+        assert alive() is not None and policy.thaws == 1 and policy.freezes == 0 and gc.get_freeze_count() == 0
+        gc.collect()                                        # walks everything once, and freezes again
+        assert alive() is None and policy.freezes == 1 and gc.get_freeze_count() > 0
+    finally:
+        gc.callbacks.remove(pauses.callback)
+        gc.unfreeze()
 
 
 @dataclass(frozen=True, slots=True)
