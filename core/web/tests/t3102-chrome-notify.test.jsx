@@ -67,8 +67,10 @@ describe('the plan follows the alert rules (T-3092 loudness)', () => {
   });
   it('skips what does not ring; says why for flood and too old', () => {
     const {show, quiet} = CN.chromePlan([eff({id: 'old', isNew: false}), eff({id: 'silent', sound: null}), eff({id: 'consider', severity: 'warn', sound: 'consider'}),
+      eff({id: 'other', severity: 'warn', sound: 'chime'}),
       eff({id: 'flood', sound: null, why: ['flood mode: sound for CRITICAL only']}), eff({id: 'late', at: NOW - 3600000})], NOW, 600000);
-    expect(show).toEqual([]);
+    // T-3111 (owner review 6 Nov): the consider sound plays ("not being watched" was silent), so Chrome shows what rings
+    expect(show.map(e => e.id)).toEqual(['consider']);
     expect(quiet.map(q => q.id).sort()).toEqual(['flood', 'late']);
   });
 });

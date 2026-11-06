@@ -10,6 +10,7 @@ import {AiLabel} from '@/components/ui';
 import {getJson} from '@/lib/get-json';
 import {istDateTime} from '@/lib/ist-format';
 import {safeHttpUrl} from '@/lib/safe-url';
+import {exactMoney} from '@/lib/ui-core/money';
 import {useAiHidden} from '@/lib/ai-visibility';
 import {ContractLink} from '@/components/chart/quick-view-context';
 import {movePct, TIE_WORD} from './priority';
@@ -48,7 +49,6 @@ export function briefingQuery(id: string) {
   };
 }
 
-const money = (value: number) => `₹${value.toLocaleString('en-IN', {maximumFractionDigits: 2})}`;
 const dataTime = (value: string | null | undefined) => (value ? `${istDateTime(value)} IST` : '');
 
 /** One sentence and the links of the reports it came from; a report with no safe address stays plain text. */
@@ -68,11 +68,11 @@ function PriceLine({move}: {move: PriceMove}) {
     return <li className={own.text} data-testid="news-briefing-price"><span className={own.label}>{move.symbol}</span> {move.status === 'UNAVAILABLE'
       ? 'recorded prices could not be read just now.' : 'no recorded price from before the first report.'}</li>;
   }
-  const from = <>{money(move.start.price)} <span className={own.dataTime}>({dataTime(move.start.at)})</span></>;
+  const from = <>{exactMoney(move.start.price)} <span className={own.dataTime}>({dataTime(move.start.at)})</span></>;
   if (!move.end) {
     return <li className={own.text} data-testid="news-briefing-price"><span className={own.label}>{move.symbol}</span> {from}; no recorded price since the first report.</li>;
   }
-  return <li className={own.text} data-testid="news-briefing-price"><span className={own.label}>{move.symbol}</span> {from} to {money(move.end.price)}{' '}
+  return <li className={own.text} data-testid="news-briefing-price"><span className={own.label}>{move.symbol}</span> {from} to {exactMoney(move.end.price)}{' '}
     <span className={own.dataTime}>({move.end.kind === 'close' ? 'at the close, ' : 'latest recorded, '}{dataTime(move.end.at)})</span>{' '}
     <span className={`ui-tone ${own.move}`} data-tone={(move.pct || 0) > 0 ? 'up' : (move.pct || 0) < 0 ? 'down' : 'info'}>{movePct(move.pct)}</span></li>;
 }
