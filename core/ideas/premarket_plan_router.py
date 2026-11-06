@@ -160,7 +160,10 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
         return await asyncio.to_thread(tomorrow_watchlist_read.read_rows, idea_store.database_path,
                                        idea_store.daily_bars_since)
 
-    service = pp.PremarketPlanService({"watchlist": watchlist, "contexts": contexts, "index_plans": index_plans, "daily": daily, "scanner": scanner, "picks": picks, "indices": indices, "budget": budget,
+    async def held_overnight():   # T-3167: the open ideas the plan's block reads for those held to the next open
+        return await asyncio.to_thread(idea_store.own_levels_open)
+
+    service = pp.PremarketPlanService({"watchlist": watchlist, "held_overnight": held_overnight, "contexts": contexts, "index_plans": index_plans, "daily": daily, "scanner": scanner, "picks": picks, "indices": indices, "budget": budget,
                                       "mode": mode, "kite_state": kite_state, "go_no_go": go_no_go, "regime": regime, "ban": ban,
                                       "outcomes": outcomes, "static": static},
                                      serve_while_rebuilding_seconds=PLAN_SERVE_STALE_S,   # T-966 / T-1677

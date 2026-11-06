@@ -34,7 +34,7 @@ def test_mm_deploy_checks_the_evidence_before_anything_runs():
     # tests stop before the clock matters (an app deploy); T-2123: `deploy collector` asks the freeze first, no override
     assert re.search(r"EvidenceOnly \$ev\s+if \(MarketHours\) \{ Say \"refused: full deploys", deploy)
     collector = deploy[deploy.index("if ($collector) {\n            # T-2123"):]
-    assert collector.index("if (MarketHours)") < collector.index("EvidenceOnly $ev") < collector.index("DeployCollector")
+    assert collector.index("Get-CollectorDeployHold") < collector.index("EvidenceOnly $ev") < collector.index("DeployCollector")
     assert "-NoGate needs a reason" in deploy and "Lane = 'no-gate'" in deploy
 
 

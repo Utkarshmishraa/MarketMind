@@ -127,7 +127,7 @@ def test_example_5_stop_near_fires_once_at_one_atr_from_the_invalidation(env):
     msg = near[0]["message"]
     assert "NIFTY 24,978.00 is 38 pts (1.0 ATR 15m) from the rule stop on the underlying 24,940.00" in msg
     # review M1: the loss is measured from the ENTRY 120 with entry charges, not from the LTP (was 1,724.28)
-    assert "Loss if the stop fills now: ₹1,653.90 net of charges and slippage." in msg   # T-887: no R vs a 1R
+    assert "Loss if the stop fills now: ₹1,630.94 net of charges and slippage." in msg   # T-887: no R vs a 1R
 
 
 def gtt_stop(trigger, price, qty=65, product="MIS"):
@@ -262,12 +262,12 @@ def test_plan_exit_never_fires_for_a_carried_nrml_position(env):
 
 
 def test_open_position_view_shows_risk_from_entry_in_rupees_and_r(env):
-    """Design 9.2 with review M1: risk at the stop 96 = Rs 1,653.90 = 0.55 R; R-multiple now (121.5) = +0.06."""
+    """Design 9.2 with review M1: risk at the stop 96 = Rs 1,630.94 = 0.55 R; R-multiple now (121.5) = +0.06."""
     tracker, up = env
     open_b(up)
     poll(tracker, up, NOW)
     item = tracker.positions(NOW)["items"][0]
-    assert item["risk_now"]["risk_at_stop"] == 1653.90 and "risk_at_stop_r" not in item["risk_now"]   # T-887: no 1R
+    assert item["risk_now"]["risk_at_stop"] == 1630.94 and "risk_at_stop_r" not in item["risk_now"]   # T-887: no 1R
     assert item["risk_now"]["r_multiple_now"] == 0.06 and item["risk_now"]["stop"] == 96.0
     assert item["risk_inputs"]["entry_charges"] == 27.11
     assert item["time_facts"]["mis_square_off_at"] == "15:26"

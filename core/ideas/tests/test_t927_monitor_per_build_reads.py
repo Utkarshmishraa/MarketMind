@@ -99,7 +99,7 @@ def test_the_once_per_build_reads_give_the_same_rows_as_per_row_reads(realistic,
     from ideas.tests.test_t1380_monitor_snapshot import every_read_rebuilds
     every_read_rebuilds(monkeypatch)   # a real rebuild, not the reused first body
     old = _rows(c.get(MONITOR).json())
-    assert costs.n == 12, costs.n                                          # one parse per entry card, as before T-927
+    assert costs.n == 13, costs.n                                          # one parse per entry card, as before T-927, and the list's one for T-3153
     assert sorted(new) == sorted(old)
     for event_id, row in new.items():
         for key in COMPARED:

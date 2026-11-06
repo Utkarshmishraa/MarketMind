@@ -75,7 +75,7 @@ strategies:
     name: "Late-day index calls"
     status: live
     evidence: "From your own 16 sessions, one rising market; years test running."
-    live_note: "Plan holds overnight and ends at the next session's open"
+    live_note: "Plan holds overnight and ends at the next session's open; check GIFT NIFTY's implied open on the Dashboard"
     settings: {"timeframe_minutes": 45, "ema": {"fast": 9, "slow": 20, "cross_within_bars": 20, "average": "DEMA"}, "volume": {"enabled": false}, "hold": {"horizon": "next_open"}, "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": true}, "extras": {"who": {"enabled": true, "kind": "index"}, "direction": {"enabled": true, "side": "breakout"}, "time_window": {"enabled": true, "from_minutes_after_open": 255, "to_minutes_after_open": 375}}}
   - id: strong-running-trend
     name: "Strong running trend"

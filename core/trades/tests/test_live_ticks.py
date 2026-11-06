@@ -178,6 +178,8 @@ def test_tick_to_inbox_within_one_second_through_the_worker(setup, monkeypatch):
     run(sync(upstream, tracker, NOW))
     monkeypatch.setattr(personal_trades, "market_open", lambda now, cfg: (True, "OPEN"))
     monkeypatch.setattr(type(tracker), "_quote_ok", lambda self, at, now: at is not None)
+    # this test runs on the wall clock: any day, also one with no session (T-2844's "after today's open" has its own tests)
+    monkeypatch.setattr(type(tracker), "_session_open_at", lambda self, now: now - timedelta(hours=1))
     tracker.cfg.quote_max_age_seconds = 30
     sent = {}
 

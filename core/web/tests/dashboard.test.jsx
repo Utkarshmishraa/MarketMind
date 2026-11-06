@@ -678,3 +678,15 @@ describe('T-2555 the Dashboard fixed cards while its reads are pending', () => {
     expect(first).not.toContain('data-card=');
   });
 });
+
+describe('T-3167: ideas held to the next open on the phase card', () => {
+  it('lists each held idea under the GIFT NIFTY line, and nothing when none is held', () => {
+    const phase = {id: 'PREOPEN', date: '2026-11-10'};
+    const plan = {held_overnight: {rows: [{line: 'NIFTY 24500 CE, held to the open: GIFT NIFTY points to an open about +0.6%, with this idea'}]}};
+    const gift = {status: 'OK', line: 'GIFT NIFTY implies open ~+0.6%'};
+    const lines = phaseCardView(phase, plan, gift).lines;
+    expect(lines[0]).toBe(gift.line);
+    expect(lines[1]).toContain('held to the open');
+    expect(phaseCardView(phase, {held_overnight: {rows: []}}, gift).lines.some(l => String(l).includes('held to the open'))).toBe(false);
+  });
+});

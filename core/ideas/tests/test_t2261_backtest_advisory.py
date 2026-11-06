@@ -15,6 +15,13 @@ from ideas.ideas import backtest_gate, desk_action
 from ideas.tests.test_t2111_desk_action import take_card
 from backtest.core import gate_store
 
+
+@pytest.fixture(autouse=True)
+def _no_idea_cost(monkeypatch):
+    """T-3153's cost figure is its own test's (test_t3153); here the verdict's other words are compared whole."""
+    from ideas.ideas import desk_action as _desk
+    monkeypatch.setattr(_desk, "plan_cost", lambda item, costs=None: None)
+
 LOSING = {"verdict": "HOLD", "code": "UNPROVEN_FAMILY", "expectancy": -186.0, "n": 604, "t1_rate": 0.58,
           "break_even_t1_rate": 0.64, "stressed_expectancy": -410.0}
 

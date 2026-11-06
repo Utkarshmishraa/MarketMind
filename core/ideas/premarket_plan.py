@@ -17,6 +17,7 @@ from typing import Any, Awaitable, Callable
 import shared.session
 from shared.contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
 from shared.contracts.money import rupees
+from ideas.ideas.lifecycle import HOLD_TO_NEXT_OPEN
 from ideas.regime_vocab import no_trend_reason, to_canonical
 from ideas import clock as clk
 from ideas.clock import ist_hhmm
@@ -782,6 +783,29 @@ def plan_events(today: date, inp: dict) -> list[dict]:
 
 
 # -- the plan --------------------------------------------------------------------------------------------------------------
+def held_overnight_block(rows: list[dict] | None, gift: dict | None) -> dict:
+    """T-3167 (owner 7 Nov 2026: keep GIFT NIFTY in check for predictions): each open idea whose plan holds to the next open, with
+    market-data's one implied-gap estimate for that open and whether it is with or against the idea's side. A statement only: it
+    changes no alert, exit or gate. A read made for the session the idea opened in says nothing about its next open."""
+    out = []
+    for row in rows or []:
+        if not (row.get("exit_state") or {}).get(HOLD_TO_NEXT_OPEN):
+            continue
+        contract = row.get("contract") or {}
+        name = contract.get("label") or row.get("symbol")
+        gap = gift.get("implied_gap_pct") if gift and gift.get("status") == "OK" else None
+        fresh = isinstance(gap, (int, float)) and str(gift.get("target_session") or "") > str(row.get("opened_session") or "")
+        if not fresh:
+            out.append({"idea_id": row.get("idea_id"), "gap_side": None, "line": f"{name}, held to the open: no GIFT NIFTY read for that open yet"})
+            continue
+        bullish = contract.get("option_type") != "PE"
+        side = "flat" if gap == 0 else "with" if (gap > 0) == bullish else "against"
+        words = {"flat": "no gap", "with": "with this idea", "against": "against this idea"}[side]
+        out.append({"idea_id": row.get("idea_id"), "gap_side": side,
+                    "line": f"{name}, held to the open: GIFT NIFTY points to an open about {gap:+.1f}%, {words} ({gift.get('label')}, not a forecast)"})
+    return {"count": len(out), "rows": out}
+
+
 def build_plan(inp: dict, now: datetime | None = None) -> dict:
     now = (now or clk.now()).astimezone(IST)
     today = now.date()
@@ -820,6 +844,7 @@ def build_plan(inp: dict, now: datetime | None = None) -> dict:
     gift = (inp.get("indices") or {}).get("gift_nifty") if isinstance(inp.get("indices"), dict) else None
     plan["tomorrow_watchlist"] = tomorrow_watchlist_read.view_of(inp.get("watchlist"), gift, now)
     plan["morning_brief"]["watchlist"] = {k: plan["tomorrow_watchlist"].get(k) for k in ("state", "text", "count", "previous")}
+    plan["held_overnight"] = held_overnight_block(inp.get("held_overnight"), gift)
     return plan
 
 
@@ -912,7 +937,7 @@ class PremarketPlanService:
             inp.update(contexts=values.get("contexts"), scanner=values.get("scanner"), picks=values.get("picks"),
                        indices=values.get("indices"), budget=values.get("budget"), mode=values.get("mode"),
                        kite_state=values.get("kite_state"), go_no_go=values.get("go_no_go"), daily=values.get("daily"),
-                       index_plans=values.get("index_plans"), watchlist=values.get("watchlist"))
+                       index_plans=values.get("index_plans"), watchlist=values.get("watchlist"), held_overnight=values.get("held_overnight"))
             try:   # T-766: verified holiday calendar coverage (the single effective-dated schedule, D-003)
                 import shared.session
                 inp["calendar"] = shared.session.load().coverage(self.clock().astimezone(IST).date())

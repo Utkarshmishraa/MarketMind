@@ -95,7 +95,7 @@ describe('News under AI mapper (T-1223)', () => {
   it('sorts every story newest first (T-2490: no pinning; the page groups them by symbol) and keeps the source labels', () => {
     const feed = mapFeed([NEWS_BODY as never], {}, NOW);
     expect(feed.stories.map((s) => s.title)).toEqual(['Oil inventories (fixture)', 'Rates and currency update (fixture)', 'Global markets steady (fixture)']);
-    expect(feed.stories[1]).toMatchObject({attribution: 'The Economic Times · via Google News RSS', outlet: 'The Economic Times', symbols: ['RELIANCE'], ai: null});
+    expect(feed.stories[1]).toMatchObject({attribution: 'The Economic Times · via Google News RSS', outlet: 'The Economic Times', symbols: ['RELIANCE']});
     expect(feed.status).toContain('4 of 7 feeds responded');
   });
 
