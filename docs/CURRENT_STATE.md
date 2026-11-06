@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `5c8a0a41` | 6 Nov 07:18 IST | deploy/gate of 5c8a0a41, check passed |
-| broker | `5c8a0a41` | 6 Nov 07:18 IST | deploy/gate of 5c8a0a41, check passed |
+| ai | `9d391510` | 6 Nov 16:14 IST | deploy/gate of 9d391510 (record says deploying) |
+| broker | `9d391510` | 6 Nov 16:14 IST | deploy/gate of 9d391510 (record says deploying) |
 | collector | `27c31858` | 5 Nov 01:18 IST | deploy collector 27c31858, check passed |
-| ideas | `424ffc77` | 6 Nov 10:37 IST | hotfix of 424ffc77, check passed |
-| jobs | `5c8a0a41` | 6 Nov 07:18 IST | deploy/gate of 5c8a0a41, check passed |
-| market-data | `5045edc7` | 6 Nov 07:50 IST | deploy/gate of 5045edc7, check passed |
-| trades | `5c8a0a41` | 6 Nov 07:18 IST | deploy/gate of 5c8a0a41, check passed |
-| web | `a75dd216` | 6 Nov 10:24 IST | hotfix of a75dd216, check passed |
+| ideas | `9d391510` | 6 Nov 16:14 IST | deploy/gate of 9d391510 (record says deploying) |
+| jobs | `9d391510` | 6 Nov 16:14 IST | deploy/gate of 9d391510 (record says deploying) |
+| market-data | `9d391510` | 6 Nov 16:14 IST | deploy/gate of 9d391510 (record says deploying) |
+| trades | `9d391510` | 6 Nov 16:14 IST | deploy/gate of 9d391510 (record says deploying) |
+| web | `9d391510` | 6 Nov 16:14 IST | deploy/gate of 9d391510 (record says deploying) |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 6 Nov 16:44 IST · `9d391510` · not deployed: the deploy stopped · every service at 9d391510; no ticket names this commit
 - 6 Nov 10:37 IST · `424ffc77` · hotfix: ideas, check passed · T-3007
 - 6 Nov 10:24 IST · `a75dd216` · hotfix: web, check passed · T-2855, T-2856, T-2858, T-2860, T-2861, T-2865, T-2959, T-3035, T-3041
 - 6 Nov 09:43 IST · `4a6ca4a8` · hotfix: web, check passed · T-3029
 - 6 Nov 07:50 IST · `5045edc7` · deployed (market-data), check passed · T-2424, T-3032
-- 6 Nov 07:18 IST · `5c8a0a41` · deployed, check passed · T-1375, T-1400, T-1498, T-1699, T-1729, T-1737, T-1820, T-1915, T-2057, T-2060, T-2127, T-2265, T-2347, T-2451, T-367, T-376, T-500, T-516, T-813
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (38):
