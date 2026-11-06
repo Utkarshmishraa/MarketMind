@@ -215,6 +215,7 @@ class Engine:
         # T-1552 / T-1553 stage 3: option contracts leased into the stream (collector/leases.py), by token / symbol
         self.contracts: dict = {}
         self.contract_symbols: dict = {}
+        self.stream_stocks: dict = {}        # T-3050: stream-only stocks' bars-only runtimes, by token
         self.lease_counts = {"started": 0, "ended": 0, "backfills": 0, "backfill_failed": 0, "backfill_bars": 0}
         # T-2494: gap refills in flight (held), waiting (retry / last minute settling), one at a time per symbol
         self.refill_tasks: set = set()
@@ -264,6 +265,7 @@ class Engine:
         self.fut_symbols = {sym + collector.FUT_SUFFIX: sym for sym in universe.volume_token}
         for sym, token in universe.tokens.items():
             self.runtimes[sym] = SymbolRuntime(sym, token, universe.kinds.get(sym, "STOCK"), sym in universe.volume_token)
+        self._new_stream_stocks()
         self.scanner = scanner_mod.ScannerState(self.cfg.scanner)
         for sym, rt in self.runtimes.items():
             rt.scan = self.scanner.add(sym, rt.token, rt.kind)
@@ -553,6 +555,7 @@ class Engine:
             if rt.scan is not None:
                 rt.scan.new_session(day)
             self._new_builders(rt)
+        self._new_stream_stocks()
         observed: list[dict] = []
         for rt in list(self.runtimes.values()):
             seen: dict = {}
@@ -626,6 +629,7 @@ class Engine:
     async def end_session(self, day: date) -> None:
         self.eod_done = day
         await self.flush_bars(day)
+        await asyncio.to_thread(self._write_stream_stock_bars, day)
         try:
             counts = await asyncio.to_thread(self.parquet.compact_ticks, day)
             self._mods["spool"].mark_compacted(self.cfg.data_root, day)
@@ -873,6 +877,31 @@ class Engine:
             gap_end = max(event.minutes) if event.minutes else None
             self._spawn_refill(self._backfill(list(event.symbols), self._today(), gap_start=gap_start, gap_end=gap_end))
 
+    # -- stream-only stocks (T-3050) ----------------------------------------------------------------------------------
+    def _new_stream_stocks(self) -> None:
+        """A fresh bars-only series per session day (today's bars are all they hold). Ticks reach them like a leased
+        contract's: from the first one, also while warm-up holds the bar path; a replay never feeds them."""
+        from .leases import StreamStockRuntime
+        for rt in self.stream_stocks.values():
+            self.contract_symbols.pop(rt.symbol, None)
+        self.stream_stocks = {}
+        grace, backfill = self.cfg.sessions.close_grace_seconds, bool(self.auto_backfill)
+        epoch = self.now().timestamp()
+        for symbol, token in self.universe.stream_stocks.items():
+            rt = StreamStockRuntime(token, symbol, grace, epoch, backfill)
+            self.stream_stocks[int(token)] = rt
+            self.contract_symbols[symbol] = rt
+
+    def _write_stream_stock_bars(self, day: date) -> None:
+        """At the close only: some 490 more files every ``bars_flush_minutes`` would add disk work to a live session
+        for nothing (their ticks are already in the spool)."""
+        for rt in list(self.stream_stocks.values()):
+            self._write_contract_bars(rt, day)
+
+    def _bars_only(self) -> list:
+        """Every series that follows the leased-contract path: the leases and the stream-only stocks."""
+        return [*self.contracts.values(), *self.stream_stocks.values()]
+
     # -- leased option contracts (T-1552 / T-1553 stage 3) -----------------------------------------------------------
     def lease_contracts(self, contracts: dict, ttl_s: float | None = None, tier: str = "C") -> dict:
         """``POST /leases``: lease ``{token: tradingsymbol}`` into the stream (renewal = the same call again). A started
@@ -931,7 +960,7 @@ class Engine:
         from dataclasses import replace
         from . import bars_read
         cause = getattr(event, "cause", "ws_outage")
-        mine = [c for c in self.contracts.values() if cause != "queue_overflow" or c.symbol in event.symbols]
+        mine = [c for c in self._bars_only() if cause != "queue_overflow" or c.symbol in event.symbols]
         if event.minutes:
             first, last = min(event.minutes), max(event.minutes) + timedelta(minutes=1)
             for c in mine:
@@ -946,21 +975,22 @@ class Engine:
             return None
         return replace(event, symbols=rest)
 
-    async def _fetch_contract(self, token: int, symbol: str, start: datetime, end: datetime) -> list[Bar]:
+    async def _fetch_contract(self, token: int, symbol: str, start: datetime, end: datetime,
+                              segment: str = "FO") -> list[Bar]:
         if self.fetch is not None:
             return await self.fetch(token, symbol, start, end)
         import httpx
         base = os.environ.get(INSIGHT_DATA_BASE_ENV, INSIGHT_DATA_BASE_DEFAULT)
         async with httpx.AsyncClient(timeout=15.0) as client:
             return await self._mods["warmup"].fetch_today_minutes(client, base, "", token, symbol, start, end, None,
-                                                                  segment="FO")
+                                                                  segment=segment)
 
     async def backfill_contracts(self) -> int:
         """Once per lease: the closed minutes before its stream started, from market-data (its day cache). Paced by
         the engine's own spacing; a failure keeps the hole (fail closed). Returns how many back-fills ran."""
         now = self.now()
         grace = self.cfg.sessions.close_grace_seconds
-        due = [c for c in list(self.contracts.values()) if c.backfill_due(now, grace)]
+        due = [c for c in self._bars_only() if c.backfill_due(now, grace)]
         if not due:
             return 0
         limiter = self._mods["warmup"].RateLimiter(self.cfg.warmup.rest_calls_per_second)
@@ -975,7 +1005,7 @@ class Engine:
             ran += 1
             self.lease_counts["backfills"] += 1
             try:
-                bars = await self._fetch_contract(c.token, c.symbol, start, end)
+                bars = await self._fetch_contract(c.token, c.symbol, start, end, c.segment)
             except Exception as exc:
                 c.backfill = "failed"
                 failed += 1
@@ -985,7 +1015,7 @@ class Engine:
                     emit("kite_session_invalid", where="contract_backfill")
                     break
                 continue
-            if self.contracts.get(c.token) is c:      # still leased
+            if self.contracts.get(c.token) is c or self.stream_stocks.get(c.token) is c:      # still leased / same day
                 self.lease_counts["backfill_bars"] += c.merge_backfill(bars, start)
         for c in due:                                 # a round cut short by an invalid session: try again later
             if c.backfill == "running":
@@ -996,7 +1026,7 @@ class Engine:
     async def _lease_loop(self) -> None:
         while True:
             try:
-                if self.contracts:
+                if self.contracts or self.stream_stocks:
                     await self.backfill_contracts()
             except asyncio.CancelledError:
                 raise
@@ -1212,7 +1242,7 @@ class Engine:
                     rt.fut_vol[bar.ts_open] = bar.v
                 self._release_join(rt)
             self._dispatch(rt, rt.stack.flush(now, self.cfg.sessions.close_grace_seconds))
-        for contract in list(self.contracts.values()):   # T-1552: quiet minutes of leased contracts close too
+        for contract in self._bars_only():   # T-1552: quiet minutes of leased contracts close too
             contract.flush(now)
 
     # -- reporting ------------------------------------------------------------------------------------------------

@@ -2362,8 +2362,15 @@ settings:
     - MIDCPNIFTY
     - INDIA VIX
     core_fno_underlyings: true
+    stream_stocks:
+      enabled: true
+      max_stocks: 500
+      lookback_sessions: 20
+      min_sessions: 60
+      min_price: 50
+      min_avg_turnover_cr: 5
   label: Engine universe
-  meaning: 'Indices and stocks the engine watches (all F&O stocks up to a symbol cap). core_indices and core_fno_underlyings (T-1314) are the pinned core: always on the one Kite socket from connect, never leased, never counted against ws.watch_max and never unsubscribed; a core name outside the universe gets live quotes only (no bars or scanner). Tokens come from the cached Kite instrument master.'
+  meaning: 'Indices and stocks the engine watches (all F&O stocks up to a symbol cap). stream_stocks (T-3050): liquid stocks without options on the socket for tick tape and 1-minute bars only, ranked by turnover, first to go at ws.instrument_ceiling. core_indices and core_fno_underlyings (T-1314) are the pinned core: always on the one Kite socket from connect, never leased, never counted against ws.watch_max and never unsubscribed; a core name outside the universe gets live quotes only (no bars or scanner). Tokens come from the cached Kite instrument master.'
   unit: block
   range: see keys
   risk_class: TRADING_RULE
@@ -6570,6 +6577,8 @@ settings:
     stale_after_s: 10
     symbol_live_after_s: 180
     watch_max: 1000
+    instrument_ceiling: 2700
+    instrument_warn_pct: 80
   label: Engine feed connection
   meaning: 'One Kite websocket connection (hard limit), reconnect and staleness settings. Reconnect (T-2669): the collector alone reconnects (the Kite library retries are off); the delay starts at reconnect_interval_s, doubles per failed attempt up to reconnect_max_s, and each delay is shortened by a random share of up to reconnect_jitter. watch_max (T-1314) is how many extra instruments (open positions, Desk contracts, chart prices) may be leased on that connection on top of the engine universe, which is always subscribed and never counted or dropped.'
   unit: block
@@ -8695,6 +8704,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/leases.py, class: OPERATIONS, names: ["BACKFILL_SETTLE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/collector/universe_rank.py, class: OPERATIONS, names: ["STREAM_DAY_FILE_MAX_AGE_DAYS"],
+     reason: "T-3050: a daily-bar file this old is a delisted or renamed stock, so it is not subscribed; housekeeping, no trading value"}
   - {file: core/collector/reconcile_sample.py, class: OPERATIONS, names: ["TOP_EXAMPLES"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/spool.py, class: OPERATIONS, names: ["MINUTES_WRITE_EVERY_S"],
