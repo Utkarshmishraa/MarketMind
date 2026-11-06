@@ -8,19 +8,50 @@
 
 Owner only, never run by any job. Every action is appended to the gate store (approval_actions, append-only) and to the
 certification ledger; the gate HOLDs a withdrawn, suspended or rolled-back approval (backtest/core/manifest.py).
-It never approves, sizes or places anything; a new approval still goes through ``certify approve``.
+It never approves, sizes or places anything; a new approval goes through ``certify approve`` or, T-2873, the owner's
+go-live button (backtest.core.go_live: :func:`approve_cell` and :func:`act` below, the button's only writes).
 """
 from __future__ import annotations
 
 import argparse
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from backtest import trial_ledger
 from backtest.core import data_root, load_config
 from backtest.core.gate_rules import ALL_MARKETS
 from backtest.core.manifest import ACTIONS
+
+
+def ledger_path(root: Path) -> Path:
+    """The certification ledger (validation.yaml backtest_gate.certification_ledger) under the replay data root."""
+    from backtest.splits import load_validation
+    return root / ((load_validation().get("backtest_gate") or {}).get("certification_ledger",
+                                                                      "backtest/certifications.jsonl"))
+
+
+def approve_cell(store, family: str, side: str, ref: str, version: str, layers, ledger: Path | None,
+                 now: datetime | None = None, now_parts: dict | None = None) -> tuple[list[dict], list[str]]:
+    """T-2873: the owner go-live button's approval: attach ``ref`` to the CERTIFIED certification of one family x side
+    (all market types) on each of ``layers`` for config ``version`` (GateStore.record_approval, the write ``certify
+    approve`` makes) and append an OWNER_APPROVAL line per approved layer to the certification ledger, the line
+    ``certify approve`` writes. certify.py is a fingerprinted backtest input (gate_store.IMPLEMENTATION_FILES: an edit
+    there marks every stored result as an older version), so its own loop stays as it is. Never run by a job."""
+    done, errors = [], []
+    for lay in sorted(set(layers)):
+        try:
+            done.append(store.record_approval(family, side, ALL_MARKETS, lay, version, ref, now=now,
+                                              now_parts=now_parts))
+        except ValueError as exc:
+            errors.append(f"{lay}: {exc}")
+    if done and ledger is not None:
+        trial_ledger.append_jsonl(ledger, [
+            {"event": "OWNER_APPROVAL", "family": r["family"], "side": r["side"], "market_regime": r["market_regime"],
+             "layer": r["layer"], "config_version": version, "approval_ref": r["approval_ref"],
+             "approved_at": r["approved_at"]} for r in done])
+    return done, errors
 
 
 def act(store, layers: dict, family: str, side: str, action: str, reason: str, target: str | None,
@@ -47,7 +78,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--to", dest="target", help="rollback only: the manifest digest of an earlier approval")
     args = parser.parse_args(argv)
     from backtest.core import gate_store
-    from backtest.splits import load_validation
     bt = load_config()
     root = data_root(bt)
     if root is None or not root.is_dir():
@@ -67,8 +97,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.reason.strip():
         print("a --reason is required", file=sys.stderr)
         return 2
-    ledger = root / ((load_validation().get("backtest_gate") or {}).get("certification_ledger",
-                                                                        "backtest/certifications.jsonl"))
+    ledger = ledger_path(root)
     done, errors = act(store, layers, args.family, args.side, args.command.upper(), args.reason, args.target, ledger)
     for r in done:
         print(f"{r['action']} {r['family']} {r['side']} {r['layer']} (approval {r['approval_ref']}): {r['reason']}")

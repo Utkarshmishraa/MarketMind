@@ -475,6 +475,12 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
   `backtest.core.approvals withdraw|suspend|resume FAMILY SIDE --reason "why"`,
   `backtest.core.approvals rollback FAMILY SIDE --to <earlier manifest digest> --reason "why"`,
   `backtest.core.approvals show FAMILY SIDE` (read-only).
+  T-2873: the same approve / withdraw (resume after a withdraw or suspend) is the owner's Go live button on Backtest
+  > My strategies > Rules and strategies, one per backtest side (POST `/api/ideas/backtest/go-live/<FAMILY>/<SIDE>`
+  `{"action": "APPROVE"|"WITHDRAW", "confirm": true}`, owner only; refused unless CERTIFIED for the rules in force).
+  Every press, refused ones too, is a row of the gate store's append-only `go_live_presses` (who, when, family,
+  certificate id, action, outcome); a new approval's reference is that row. Owner-only read:
+  `GET /api/ideas/backtest/go-live/presses`.
 
 ## Budget report (T-491: evening p95 per service vs core/config/ui/perf-budget.json apiP95Ms, read-only, no Kite call)
 

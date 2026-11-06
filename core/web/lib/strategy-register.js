@@ -73,13 +73,37 @@ function cellView(c = {}) {
   };
 }
 
-export function backtestView(bt = {}) {
+// T-2873 (owner 6 Nov 2026): the owner go-live button of one family x side, from the side's owner_go_live (the server's
+// switch: ON only with a CERTIFIED holdout verdict, the owner's approval and no newer withdraw). Off by default; a press
+// goes to POST /api/ideas/backtest/go-live/<family>/<side> (owner only; the server refuses an uncertified family).
+export const GO_LIVE_PATH = '/api/ideas/backtest/go-live';
+export const goLivePath = (family, side) => `${GO_LIVE_PATH}/${encodeURIComponent(family)}/${encodeURIComponent(side)}`;
+export const NOT_CERTIFIED_REASON = 'Not certified yet: needs a passing backtest certificate';
+const HOLD_WORDS = {WITHDRAWN: 'withdrawn by you', SUSPENDED: 'suspended by you', ROLLED_BACK: 'rolled back by you'};
+
+/** What the go-live button of one side shows and does: state words, whether it can be pressed, why not, the confirm. */
+export function goLiveView(family, side, sw, certification) {
+  const on = sw?.switch === 'ON';
+  const certified = sw && typeof sw === 'object' ? sw.certified === true : certification === 'CERTIFIED';
+  const name = `${String(family || '').replace(/_/g, ' ').toLowerCase()} ${side || ''}`.trim();
+  const hold = HOLD_WORDS[sw?.owner_hold] || null;
+  if (!certified) return {on: false, canPress: false, label: 'Go live', state: 'Off', reason: NOT_CERTIFIED_REASON, action: null, confirm: null};
+  if (sw?.owner_hold === 'ROLLED_BACK') return {on: false, canPress: false, label: 'Go live', state: `Off (${hold})`,
+    reason: 'Rolled back: changed only from the command line', action: null, confirm: null};
+  if (on) return {on: true, canPress: true, label: 'Withdraw go-live', state: 'On: approved by you', reason: null, action: 'WITHDRAW',
+    confirm: `Withdraw go-live for ${name}? Its alerts stop counting as approved at once. Never an order.`};
+  return {on: false, canPress: true, label: 'Go live', state: hold ? `Off (${hold})` : 'Off', reason: null, action: 'APPROVE',
+    confirm: `Go live for ${name}? It passed its backtest certificate; your approval lets its alerts through the backtest check. Never an order.`};
+}
+
+export function backtestView(bt = {}, family = '') {
   if (bt?.state === 'NOT_APPLICABLE') return {state: 'NOT_APPLICABLE', short: 'Not applicable', line: plain(bt.reason).text, sides: []};
   if (!bt || !['OK', 'OLDER_VERSION', 'NONE', 'EMPTY'].includes(bt.state)) return {state: 'UNAVAILABLE', short: 'Not available', line: plain(bt?.reason || 'no answer').text, sides: []};
   const sides = (bt.sides || []).map(s => ({
     side: s.side, certification: s.certification || 'NOT_CERTIFIED', result: certWords(s.certification || 'NOT_CERTIFIED'),
     line: [`${s.trades ?? 0} modelled trades`, num(s.expectancy_rs) !== null ? `${exactMoney(num(s.expectancy_rs), {sign: true, digits: 1})} per trade after costs` : null,
       orNull(s.t1_rate, percentOf) ? `T1 ${orNull(s.t1_rate, percentOf)}` : null].filter(Boolean).join(' · '),
+    goLive: goLiveView(family, s.side, s.owner_go_live, s.certification),
   }));
   return {state: bt.state, short: sides.length ? sides.map(s => `${s.side} ${s.result}`).join(' · ') : 'No backtest yet',
     line: sides.length ? (bt.state === 'OLDER_VERSION' ? 'built for an older rules version' : '') : plain(bt.reason || 'no backtest yet').text, sides};
@@ -143,7 +167,7 @@ export function registerView(body) {
       id: f.family, label: plain(f.label || f.family).text, stage: f.stage, chip: stageChip(f.stage),
       stageWords: STAGE_WORDS[f.stage] || '', stageReason: reason.text,
       version: f.rule_version?.label || f.rule_version?.version || 'UNVERSIONED', hash: f.rule_version?.hash || null,
-      live: liveView(f.live), backtest: backtestView(f.backtest), shadow: shadowView(f.shadow), trend: trendView(f.trend),
+      live: liveView(f.live), backtest: backtestView(f.backtest, f.family), shadow: shadowView(f.shadow), trend: trendView(f.trend),
       evidence: evidenceView(f.evidence), changelog: changelogView(f.changelog), changelogMissing: f.changelog_state === 'MISSING',
     };
   });

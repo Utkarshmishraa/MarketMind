@@ -13,7 +13,7 @@ statistic or decides anything:
                   the registry entries covering the family's rule keys (read only) and family_evidence's measured edge.
 * live results    paper_scores.scores_view cells of the current rule version (Wilson interval, expectancy in R after
                   costs, INSUFFICIENT_SAMPLE below validation.yaml reporting.min_n).
-* backtest        backtest_summary.build_summary rows (per side: trades, expectancy, certification).
+* backtest        backtest_summary.build_summary rows (per side: trades, expectancy, certification, owner_go_live).
 * shadow          observed engine signals and their stored bar outcomes (observed_signals.hit_rate) and, when the
                   signal engine's research ledger is readable from this service, its decision counts.
 * trend           current vs previous rule version on the same gate verdict and split: IMPROVING / DEGRADING only when
@@ -335,7 +335,7 @@ def build(config_dir: Path | None = None, *, scores: Callable[[], dict] | None =
         if not bt or bt.get("state") not in ("OK", "OLDER_VERSION", "EMPTY"):
             return {"state": UNAVAILABLE, "reason": (bt or {}).get("reason") or "backtest summary unreadable", "sides": []}
         sides = [{k: r.get(k) for k in ("side", "trades", "expectancy_rs", "t1_rate", "certification", "certified_at",
-                                        "approval", "approval_ref", "from_session", "to_session")} for r in bt_rows if r.get("family") == fam]
+                                        "approval", "approval_ref", "owner_go_live", "from_session", "to_session")} for r in bt_rows if r.get("family") == fam]
         return {"state": bt["state"] if sides else "NONE", "sides": sides,
                 **({"reason": "no backtest cell for this family"} if not sides else {}),
                 "older_note": bt.get("older_note")}

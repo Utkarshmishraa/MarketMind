@@ -6,3 +6,4 @@
 .strategyStrip { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .improve > summary { cursor: pointer; font-size: 13px; font-weight: 600; }
 .improveList { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.goLive { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; min-width: 0; }

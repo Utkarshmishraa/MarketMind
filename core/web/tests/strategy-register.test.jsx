@@ -39,7 +39,7 @@ describe('strategy register view model', () => {
   });
 
   it('backtest sides keep the certification word; changelog ids go to the tooltip only', () => {
-    expect(backtestView(fam('BREAKOUT').backtest).sides[0]).toEqual({side: 'BUY', certification: 'FAILED', result: 'failed',
+    expect(backtestView(fam('BREAKOUT').backtest).sides[0]).toMatchObject({side: 'BUY', certification: 'FAILED', result: 'failed',
       line: '260 modelled trades · +₹14.2 per trade after costs · T1 44%'});
     expect(backtestView(fam('BREAKOUT').backtest).short).toMatch(/^BUY failed/);   // T-2532: the glance answer, in words
     expect(backtestView({state: 'UNAVAILABLE', reason: 'no cache'}).line).toBe('no cache');

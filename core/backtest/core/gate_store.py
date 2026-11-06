@@ -138,6 +138,13 @@ CREATE TRIGGER IF NOT EXISTS approval_actions_no_update BEFORE UPDATE ON approva
     BEGIN SELECT RAISE(ABORT, 'approval_actions is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS approval_actions_no_delete BEFORE DELETE ON approval_actions
     BEGIN SELECT RAISE(ABORT, 'approval_actions is append-only'); END;
+CREATE TABLE IF NOT EXISTS go_live_presses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, who TEXT NOT NULL, family TEXT NOT NULL, side TEXT NOT NULL,
+    action TEXT NOT NULL, outcome TEXT NOT NULL, certificate_id TEXT, config_version TEXT, detail TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS go_live_presses_no_update BEFORE UPDATE ON go_live_presses
+    BEGIN SELECT RAISE(ABORT, 'go_live_presses is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS go_live_presses_no_delete BEFORE DELETE ON go_live_presses
+    BEGIN SELECT RAISE(ABORT, 'go_live_presses is append-only'); END;
 """
 
 
@@ -609,6 +616,24 @@ class GateStore:
                          "config_version, approval_ref, target_digest) VALUES (:family, :side, :market_regime, :layer, "
                          ":action, :reason, :at, :config_version, :approval_ref, :target_digest)", row)
         return row
+
+    def record_go_live_press(self, row: dict) -> dict:
+        """T-2873: append one press of the owner go-live button (who, when, family x side, certificate id, action,
+        outcome, detail); append-only (triggers). Returns the row with its ``id``, the reference an approval carries."""
+        keys = ("at", "who", "family", "side", "action", "outcome", "certificate_id", "config_version", "detail")
+        with self.connect() as conn:
+            cur = conn.execute(f"INSERT INTO go_live_presses ({', '.join(keys)}) VALUES ({', '.join('?' for _ in keys)})",
+                               tuple(row.get(k) for k in keys))
+            return {"id": cur.lastrowid, **{k: row.get(k) for k in keys}}
+
+    def go_live_presses(self, limit: int = 50) -> list[dict]:
+        """T-2873: the newest presses of the owner go-live button first; none for an older cache without the table."""
+        try:
+            with self.connect() as conn:
+                rows = conn.execute("SELECT * FROM go_live_presses ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
+        except sqlite3.OperationalError:   # no such table (older cache, read-only)
+            return []
+        return [dict(r) for r in rows]
 
     def approved_certifications(self, family: str, side: str, market_regime: str, layer: str) -> list[dict]:
         """T-1263: every owner-approved certification of one cell (any config version), oldest approval first."""
