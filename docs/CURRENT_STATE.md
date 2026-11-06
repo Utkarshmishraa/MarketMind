@@ -26,7 +26,7 @@
 - 6 Nov 17:16 IST · `5045edc7` · rolled back to 5045edc7 after 9d391510 · market-data at 5045edc7; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (59):
+**Open P0/P1 tickets** (60):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -53,7 +53,7 @@
 - T-2769 P1 (in review): Forward paper test: NIFTY BANK Supertrend(7,4) flip on 30m, ATM option, exit on opposite flip or 15:15 (PROMI…
 - T-2892 P1 (todo): Option bars still fall back to Kite history in session (~520 option history reads 09:30-10:30, historical bus…
 - T-2904 P1 (in review): Options page in session shows 'Change in positions today' and 'Near-price signals' STALE 15 min at 12:04 (opt…
-- … and 34 more (Development page)
+- … and 35 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
