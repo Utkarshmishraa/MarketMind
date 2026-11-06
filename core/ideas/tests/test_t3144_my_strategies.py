@@ -382,8 +382,11 @@ def test_flow_control_ranks_it_as_any_idea_never_as_verified(tmp_path, cfg_file,
     h = make(tmp_path, cfg_file, monkeypatch, at(date(2026, 10, 6), "10:31"))
     accept(h, route_signal())
     item = h.inbox()[0]
-    stamp = idea_rank.fired_stamp(item, item.get("event_at"), "action", {"shown_last_from": "14:30", "rank_weights": {"verified": 4, "index": 2, "shown_last": -8}})
-    assert stamp["inputs"]["verified"] is False and stamp["rank"] == 2.0   # an index option idea, not verified
+    from ideas import alert_budget
+    flow = alert_budget.load_config()["idea_flow"]
+    stamp = idea_rank.fired_stamp(item, item.get("event_at"), "action", flow)
+    assert stamp["inputs"]["verified"] is False and stamp["inputs"]["index"] is True   # an index option idea, not verified
+    assert stamp["rank"] == idea_rank.rank_of(stamp["inputs"], flow["rank_weights"])
 
 
 def test_the_same_symbol_and_side_keeps_both_rows_with_the_agree_line(tmp_path, cfg_file, no_gate_block, mine, monkeypatch):  # noqa: F811

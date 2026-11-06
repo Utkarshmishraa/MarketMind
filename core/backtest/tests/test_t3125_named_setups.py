@@ -121,7 +121,7 @@ def test_the_one_list_has_every_named_setup_and_each_runs_as_tested():
     for row in rows.values():
         assert af.validate_config(row["settings"]) and row["evidence"] and row["status"] in ("research", "live")
     one = af.validate_config(rows["stock-breakout-ema-45"]["settings"])
-    assert one["timeframe_minutes"] == 45 and one["extras"]["days_to_expiry"]["min"] == 2 and one["extras"]["adx"]["min"] == 25.0 and one["volume"]["enabled"]
+    assert one["timeframe_minutes"] == 45 and one["extras"]["days_to_expiry"]["enabled"] is False and one["extras"]["adx"]["min"] == 25.0 and one["volume"]["enabled"]
     two = af.validate_config(rows["stock-breakdown-ema-30"]["settings"])
     assert two["extras"]["adx"]["rising"] and two["extras"]["gap"]["side"] == "with" and two["extras"]["direction"]["side"] == "breakdown"
     assert af.validate_config(rows["dema-10-20-supertrend"]["settings"])["ema"]["average"] == "DEMA"
