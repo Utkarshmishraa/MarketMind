@@ -41,6 +41,14 @@ def retention_days() -> int:
     return max(1, min(3650, days))
 
 
+def _stored(payload: str) -> dict:
+    """A stored story. T-3169: rows written before T-3119 hold the retired ai_summary key inside their JSON, and the page contract
+    refuses unknown keys, so one old row emptied the whole News page (live 7 Nov). The stored rows stay as they are (D: data)."""
+    story = json.loads(payload)
+    story.pop("ai_summary", None)
+    return story
+
+
 def connect(timeout: float = 3.0) -> sqlite3.Connection:
     path = db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -129,7 +137,7 @@ def upsert(conn: sqlite3.Connection, stories: list[tuple[dict, list[str]]], now:
             row = conn.execute("SELECT payload_json FROM news_items WHERE dedup_key = ?", (key,)).fetchone()
             fresh = NewsEvidence.model_validate({**story, "dedup_key": key, "ingested_at": stamp, "last_seen_at": stamp}).model_dump(mode="json")
             if row:
-                evidence = merge_stories(json.loads(row[0]), fresh)
+                evidence = merge_stories(_stored(row[0]), fresh)
             else:
                 evidence = fresh
                 new_keys.append(key)
@@ -158,7 +166,7 @@ def prune(conn: sqlite3.Connection, now: datetime) -> dict:
         drop, kept = [], 0
         for key, payload in old:
             try:
-                story = json.loads(payload)
+                story = _stored(payload)
             except ValueError:
                 story = {}
             if company_event(story):
@@ -192,7 +200,7 @@ def record_run(conn: sqlite3.Connection, now: datetime, result: dict) -> None:
 
 def unindexed(conn: sqlite3.Connection, limit: int = 200) -> list[dict]:
     rows = conn.execute("SELECT payload_json FROM news_items WHERE rag_indexed = 0 ORDER BY ingested_at LIMIT ?", (limit,)).fetchall()
-    return [json.loads(r[0]) for r in rows]
+    return [_stored(r[0]) for r in rows]
 
 
 def mark_indexed(conn: sqlite3.Connection, keys: list[str]) -> None:
@@ -224,7 +232,7 @@ def get(conn: sqlite3.Connection, key: str) -> dict | None:
     if not row:
         return None
     from aiad.news import grouping
-    return grouping.merged_story(verified_tags([json.loads(row[0])]))
+    return grouping.merged_story(verified_tags([_stored(row[0])]))
 
 
 def recent_runs(conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
@@ -269,7 +277,7 @@ def symbol_counts(conn: sqlite3.Connection, *, window_hours: int = 24, now: date
                         "LIMIT ?", (MAX_SCAN,)).fetchall()
     fresh = []
     for payload, ingested in rows:
-        story = json.loads(payload)
+        story = _stored(payload)
         when = story.get("published_at") or ingested
         ts = _ts(when)
         if ts is not None and cutoff <= ts <= now.timestamp():
@@ -315,7 +323,7 @@ def _window_groups(conn: sqlite3.Connection, hours: int, now: datetime) -> list[
                         "ORDER BY COALESCE(published_at, '') DESC LIMIT ?", (since, MAX_SCAN_WINDOW)).fetchall()
     stories = []
     for row in rows:
-        story = json.loads(row[0])
+        story = _stored(row[0])
         ts = _ts(story.get("published_at"))
         if ts is None or ts >= cutoff:   # stories without a date are kept rather than hidden (server rule)
             stories.append(story)
@@ -348,7 +356,7 @@ def story_group(conn: sqlite3.Connection, key: str, now: datetime | None = None)
     for _, group in _window_groups(conn, DEFAULT_WINDOW_HOURS, now):
         if any(s.get("dedup_key") == key for s in group):
             return group
-    story = json.loads(row[0])
+    story = _stored(row[0])
     at = _ts(story.get("published_at"))
     if at is None:
         return [story]
@@ -356,7 +364,7 @@ def story_group(conn: sqlite3.Connection, key: str, now: datetime | None = None)
     hi = datetime.fromtimestamp(at + STORY_SEARCH_HOURS * 3600, UTC).isoformat()
     rows = conn.execute("SELECT payload_json FROM news_items WHERE published_at >= ? AND published_at <= ? "
                         "ORDER BY published_at DESC", (lo, hi)).fetchall()
-    for group in grouping.group_stories([json.loads(r[0]) for r in rows]):
+    for group in grouping.group_stories([_stored(r[0]) for r in rows]):
         if any(s.get("dedup_key") == key for s in group):
             return group
     return [story]
