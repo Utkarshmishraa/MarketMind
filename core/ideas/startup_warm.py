@@ -19,13 +19,11 @@ startup_warm_seconds, ORCHESTRATOR_STARTUP_WARM_SECONDS, default 20 s) has passe
 failing source never holds start-up. A failed read is recorded and never retried here (the next browser read builds
 it as before). The reads are GETs (a GET never writes, T-442) and run at any hour: off-market each read serves its
 last good data as it would for a browser (shared.session rules inside the reads themselves), so the warm needs no
-clock rule of its own. STARTUP_WARM_ENABLED=false switches it off (unit tests: ideas/tests/conftest.py)."""
+clock rule of its own. STARTUP_WARM_ENABLED=false switches it off (unit tests: ideas/tests/conftest.py).
+T-3020: the warm pass itself (StartupWarm, the in-process getter, the bound, the log line) is the one shared runner
+shared/startup_warm.py, used by broker and trades too; this module names the ideas reads only, and /health/live answers
+503 while the pass runs inside its bound, so Docker reports ideas healthy (and starts trades and web) after it."""
 from __future__ import annotations
-
-import asyncio
-import os
-import time
-from typing import Awaitable, Callable
 
 # (name, path): the Desk / Dashboard page load's reads, exactly as the Desk asks for them (same query, so the same
 # cache key). T-2985 (ideas restart p95 4.7 s; slow list 5 Nov: alerts/history p95 1.5 s, risk-budget 0.6 s): the alert
@@ -68,84 +66,3 @@ SHELL_READS: tuple[tuple[str, str], ...] = (
     ("ops_board", "/api/ideas/operations/board"),
 )
 WARM_READS: tuple[tuple[str, str], ...] = DESK_READS + PAGE_READS + SHELL_READS
-Getter = Callable[[str, str], Awaitable[int]]
-
-
-def enabled() -> bool:
-    return os.getenv("STARTUP_WARM_ENABLED", "true").strip().lower() in {"1", "true", "yes"}
-
-
-def asgi_getter(app) -> Getter:
-    """One in-process GET through ``app`` (its middleware, handlers and caches); returns the status code."""
-    import httpx
-
-    from ideas import loopback_url
-    from shared.observability.client import STARTUP_WARM_CALLER
-
-    async def get(name: str, path: str) -> int:
-        transport = httpx.ASGITransport(app=app)
-        # T-2234: through the one client factory (guard T-1381), even for the in-process transport
-        async with loopback_url.service_client(None, transport=transport, base_url="http://127.0.0.1") as client:
-            # T-2985: tagged as the warm's own read, so the read-time measures leave it out (no user waits for it)
-            response = await client.get(path, headers={"x-request-id": f"startup-warm-{name}",
-                                                       "X-MarketMind-Caller": STARTUP_WARM_CALLER},
-                                        timeout=None)
-            return response.status_code
-    return get
-
-
-class StartupWarm:
-    """One warm pass per process. ``ready()`` is True once every read answered or ``bound_s`` has passed since
-    ``start``; never before ``start`` unless switched off."""
-
-    def __init__(self, bound_s: float, reads: tuple[tuple[str, str], ...] = WARM_READS, *, on: bool = True,
-                 monotonic: Callable[[], float] = time.monotonic) -> None:
-        self.bound_s, self.reads, self.on, self.monotonic = float(bound_s), reads, on, monotonic
-        self.started_at: float | None = None
-        self.finished_at: float | None = None
-        self.results: dict[str, dict] = {}
-        self.task: asyncio.Task | None = None
-        self.reading: list[asyncio.Future] = []
-
-    def start(self, get: Getter) -> asyncio.Task | None:
-        """Start the warm pass on the running loop (call once, after the service's loops are spawned)."""
-        if not self.on or self.task is not None:
-            return self.task
-        self.started_at = self.monotonic()
-        self.task = asyncio.ensure_future(self.run(get))
-        return self.task
-
-    async def run(self, get: Getter) -> None:
-        async def one(name: str, path: str) -> None:
-            began = self.monotonic()
-            try:
-                status = await get(name, path)
-                self.results[name] = {"status": status, "ms": round((self.monotonic() - began) * 1000)}
-            except Exception as exc:  # noqa: BLE001 - a failed warm read is recorded; the next browser read builds it
-                self.results[name] = {"status": None, "error": type(exc).__name__,
-                                      "ms": round((self.monotonic() - began) * 1000)}
-        tasks = self.reading = [asyncio.ensure_future(one(name, path)) for name, path in self.reads]
-        # bounded: a read still running at the bound keeps running (its build fills the caches when it ends), but the
-        # pass is over and readiness no longer waits for it
-        await asyncio.wait(tasks, timeout=self.bound_s)
-        self.finished_at = self.monotonic()
-
-    def done(self) -> bool:
-        return len(self.results) == len(self.reads)
-
-    def ready(self) -> bool:
-        if not self.on:
-            return True
-        if self.started_at is None:
-            return False
-        return self.done() or self.monotonic() - self.started_at >= self.bound_s
-
-    def snapshot(self) -> dict:
-        state = ("off" if not self.on else "not_started" if self.started_at is None else "warm" if self.done()
-                 else "bound_passed" if self.ready() else "warming")
-        return {"state": state, "bound_s": self.bound_s, "reads": {n: self.results.get(n) for n, _ in self.reads}}
-
-    def stop(self) -> None:
-        for task in [self.task, *self.reading]:
-            if task is not None and not task.done():
-                task.cancel()

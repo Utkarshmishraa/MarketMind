@@ -17,6 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ideas import startup_warm
+from shared.startup_warm import StartupWarm   # T-3020: the one shared warm runner
 from ideas.api import create_app
 from ideas.ideas.router import shared as router_shared
 from ideas.ideas.store import IdeaStore
@@ -42,7 +43,7 @@ class FakeClock:
 def test_t2198_ready_waits_for_every_warm_read_and_a_slow_one_never_past_the_bound():
     async def main():
         clock, release = FakeClock(), asyncio.Event()
-        warm = startup_warm.StartupWarm(20.0, (("fast", "/a"), ("slow", "/b"), ("broken", "/c")), monotonic=clock)
+        warm = StartupWarm(20.0, (("fast", "/a"), ("slow", "/b"), ("broken", "/c")), monotonic=clock)
 
         async def get(name, path):
             if name == "slow":
@@ -67,7 +68,7 @@ def test_t2198_ready_waits_for_every_warm_read_and_a_slow_one_never_past_the_bou
 
 
 def test_t2198_switched_off_is_ready_at_once():
-    warm = startup_warm.StartupWarm(20.0, on=False)
+    warm = StartupWarm(20.0, startup_warm.WARM_READS, on=False)
     assert warm.ready() is True and warm.snapshot()["state"] == "off" and warm.start(None) is None
 
 
@@ -165,13 +166,14 @@ def test_t2584_after_the_start_up_warm_the_first_board_read_computes_nothing(war
 def test_t2198_a_hung_warm_read_holds_readiness_only_until_the_bound(warm_on, tmp_path, monkeypatch):
     held = threading.Event()
 
-    def hung_getter(app):
+    def hung_getter(app, client=None):
         async def get(name, path):
             if name == "monitor":
                 await asyncio.to_thread(held.wait, 60)    # a source that does not answer
             return 200
         return get
-    monkeypatch.setattr(startup_warm, "asgi_getter", hung_getter)
+    import shared.startup_warm as shared_warm
+    monkeypatch.setattr(shared_warm, "asgi_getter", hung_getter)   # T-3020: the one shared runner
     clock = FakeClock()
     app = _app(tmp_path / "o.sqlite3")
     app.state.startup_warm.monotonic = clock
@@ -180,11 +182,14 @@ def test_t2198_a_hung_warm_read_holds_readiness_only_until_the_bound(warm_on, tm
             first = c.get("/health/ready")
             assert first.status_code == 503 and first.json()["failed_checks"] == ["warm"]
             assert first.json()["startup_warm"]["state"] == "warming"
+            # T-3020: the compose healthcheck (/health/live) is not healthy while the warm runs (old: 200 at once)
+            assert c.get("/health/live").status_code == 503 and c.get("/health/live").json()["status"] == "warming"
             clock.t += app.state.startup_warm.bound_s     # the bound passed (Settings.startup_warm_seconds)
             later = c.get("/health/ready")
             assert later.status_code == 200, later.json()
             assert later.json()["startup_warm"]["state"] == "bound_passed"
             assert later.json()["startup_warm"]["reads"]["monitor"] is None
+            assert c.get("/health/live").status_code == 200   # T-3020: never held past the bound
             held.set()                                    # before the stop: the held worker thread ends at once
     finally:
         held.set()

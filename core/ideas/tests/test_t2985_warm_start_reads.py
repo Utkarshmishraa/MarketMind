@@ -15,7 +15,8 @@ from datetime import timezone
 from fastapi import FastAPI, Request
 
 from ideas import reliability_day as rd
-from ideas import startup_warm
+from ideas import loopback_url, startup_warm
+from shared import startup_warm as shared_warm
 from ideas.tests.test_t2198_startup_warm import _app, _wait_warm, warm_on  # noqa: F401 - warm_on: the warm switched on
 from ideas.tests.test_t2443_reliability_day import DAY, NOW, ist, ops_store
 from shared.observability.client import STARTUP_WARM_CALLER
@@ -57,7 +58,7 @@ def test_the_warm_tags_its_reads_as_its_own():
         seen.append((request.headers.get("x-marketmind-caller"), request.headers.get("x-request-id")))
         return {}
     app.add_api_route("/api/ideas/x", x)   # a fixture route, not a service route (the route inventory counts decorators)
-    assert asyncio.run(startup_warm.asgi_getter(app)("x", "/api/ideas/x")) == 200
+    assert asyncio.run(shared_warm.asgi_getter(app, loopback_url.service_client)("x", "/api/ideas/x")) == 200
     assert seen == [(STARTUP_WARM_CALLER, "startup-warm-x")]
 
 
