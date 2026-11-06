@@ -8633,6 +8633,8 @@ code_constants:
      meaning: "T-2956: the at-the-money strikes whose call/put pair gives the parity-implied spot (median) the chain's IV is solved against"}
   - {file: core/market_data/kite.py, class: PROTOCOL, names: ["QUOTE_BATCH"],
      reason: "instruments per Kite /quote call, below Kite's limit of 500: a contract with the broker API, not a tunable value"}
+  - {file: core/market_data/atm_api.py, class: OPERATIONS, names: ["STALE_READ_WAIT_S"],
+     reason: "T-2904: how long a read of a board answer past the stale limit waits for its refresh; a load control, changes no reading"}
   - {file: core/market_data/api.py, class: OPERATIONS, names: ["MEMORY_TRIM_SECONDS"],
      reason: "T-2943: how often free glibc memory goes back to the system: plumbing with no trading value"}
   - {file: core/market_data/api.py, class: OPERATIONS, names: ["FLUSH_SAFE_AFTER_IST"],

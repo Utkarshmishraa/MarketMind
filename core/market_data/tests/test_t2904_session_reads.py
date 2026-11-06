@@ -353,6 +353,7 @@ def test_t2904_a_slow_refresh_past_the_stale_limit_is_a_bounded_wait_with_the_ol
 
 def test_t2904_an_answer_inside_the_stale_limit_is_still_served_at_once(tmp_path, monkeypatch):
     app, data, gate = _quiet_board(tmp_path, monkeypatch)
+    monkeypatch.setattr(atm_api, "STALE_READ_WAIT_S", 30.0)     # a wait here would run into the bound below
     start = _Clock.at
     limit = float(app.state.signal_cfg["stale_after_seconds"])
 
@@ -361,7 +362,7 @@ def test_t2904_an_answer_inside_the_stale_limit_is_still_served_at_once(tmp_path
             await client.get("/api/signals/atm-signals")
             data.batch, _Clock.at = "b2", start + timedelta(seconds=limit)
             gate.clear()
-            body = await asyncio.wait_for(client.get("/api/signals/atm-signals"), 0.9)   # under STALE_READ_WAIT_S
+            body = await asyncio.wait_for(client.get("/api/signals/atm-signals"), 5)
             gate.set()
             await app.state.atm_board._task
             return body.json()
