@@ -165,6 +165,8 @@ def test_one_position_at_a_time_then_a_new_contract_after_the_exit(tmp_path, cfg
     h, idea = opened(tmp_path, cfg_file, monkeypatch)
     assert h.live.family_holds("MY_TEST", "NIFTY") is True
     assert h.live.family_holds("MY_TEST", "BANKNIFTY") is False and h.live.family_holds("MY_OTHER", "NIFTY") is False
+    again = accept(h, route_signal(signal_id="cd" * 16))
+    assert again["status"] == "blocked" and again["reason"].startswith("HELD:")
     with h.live.connect() as conn:
         conn.execute("UPDATE ideas SET status='CLOSED' WHERE idea_id=?", (idea.idea_id,))
     assert h.live.family_holds("MY_TEST", "NIFTY") is False
