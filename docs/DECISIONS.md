@@ -336,3 +336,18 @@ NOTIFY_SHOWN, NOTIFY_CLICKED, NOTIFY_NOT_SHOWN with the reason), no new table; S
 Web push remains the way to reach a locked phone, if the owner asks again: analysis in
 `local-data/reviews/2026-11-06-alert-review/delivery.txt` section 6.
 policy (top-ranked only, none after the close) is deleted. Other limits were decided after the evidence review (T-3110, above).
+
+## My strategy: live alerts from the owner's setups (owner, 6 Nov 2026 night, T-3144)
+Owner's words, with the whole T-3121 search result in front of him: "with the entire result show above, i am willing to try this
+strategy; add new column which say my strategy; publish all the alerts here, not just 45 min, any other which is giving somewhat
+positive results; no such restriction going forward anymore." And later that night, naming the first five for the Muhurat session of
+Sun 8 Nov and Mon 9 Nov onward: he has followed this approach for years.
+The owner approves, fully informed that NOTHING HERE BEAT THE LUCK TEST (`local-data/reviews/2026-11-06-alert-review/setup-search.txt`).
+This overrides "certified first" for the families of `core/config/my_strategies.yaml` only. Still in force: no order code; AI does not
+approve; every alert states "My strategy, not proven: did not beat the luck test"; never Ready, verified unless the one proof rule says
+so (a family has no backtest row, so it stays RESEARCH); the data-safety checks; time-aware rules; market rules as in CLAUDE.md.
+How: a pass in the ideas service, on the candles that just closed, on bars it already reads: the ideas service owns decisions and needs
+no collector deploy (data collection stays untouched, T-2123), and the rule is the research evaluator itself, so a setup runs as tested.
+Each signal takes the gateway's route (contract, levels, costs, gates as they stand) into a card and alert of its own family; the paper
+ledger keeps its forward record, real quotes only; T-3092's flow control decides how loudly it arrives.
+Viewers see none of it (owner's own setups, as Test a setup). A value changes in the file, no code.

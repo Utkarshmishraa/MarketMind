@@ -972,6 +972,7 @@
       watch: R.verdictText(row).watch,
       // T-2690: the alert price against the price now, and how old the card's levels are when past their limit
       alertNow: row.alertNow || '', levelsAge: row.levelsAge || '', exposure: row.exposure || '', ideaLines: row.ideaLines || [],
+      myStrategy: row.myStrategy || '',   // T-3144
       paper: row.desk && row.desk.action !== 'TAKE' ? row.desk.paper || '' : '',
       // T-2261 (owner 29 Oct 2026): the backtest verdict as advice on every card (amber when it loses or has no figure,
       // green when it makes money after costs); it never decides the lane
@@ -1104,7 +1105,13 @@
       source: 'The NIFTY trend rule on closed five-minute candles: context, not a price and not a signal'});
     return k;
   }
-  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, SETTINGS, LANES: DESK_LANES, laneEmpty, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, ideaStage, endedCounts, laneOrder, lanesInOrder, viewRows, assetSections: R.assetSections, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, stopFillFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines,
+  // T-3144: the Desk's My strategy filter: only the rows that name a setup, in their lanes, with their own counts
+  const myStrategyLanes = lanes => lanes.map(l => {
+    const rows = (l.rows || []).filter(r => r.myStrategy);
+    return {...l, rows, total: rows.length, summary: '', more: 0, historyCapped: false};
+  });
+  const myStrategyCount = lanes => lanes.reduce((n, l) => n + (l.rows || []).filter(r => r.myStrategy).length, 0);
+  const api = Object.freeze({myStrategyLanes, myStrategyCount, RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, SETTINGS, LANES: DESK_LANES, laneEmpty, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, ideaStage, endedCounts, laneOrder, lanesInOrder, viewRows, assetSections: R.assetSections, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, stopFillFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines,
     unitOf, instrumentOf, plainOf, PLAIN_TONE, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, pastResults, deskDayLine,
     levelsOfItem, displayName, phaseOf, expiryFacts, decidedEntriesToday, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine,
     capFold, floodGroups, closedReview, riskDayFacts, cardFactLines, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,

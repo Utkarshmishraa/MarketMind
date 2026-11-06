@@ -80,7 +80,7 @@ def service_only(conn, now: datetime, skip: set[str] | None = None) -> list[dict
 # /api/ideas/alerts and the alert history. category is only read to ask "is it your trade?", so it stays on such a row.
 IDEA_ROW_KEYS = ("event_id", "event_type", "category", "event_at", "symbol", "idea_id", "tradingsymbol", "name",
                  "alert_key", "severity", "tier", "reports", "verification", "direction", "direction_exposure", "rank",
-                 "order_note", "card")
+                 "order_note", "card", "my_strategy")   # T-3144: the setup's name, a short string
 OWN_TRADE_CATEGORIES = ("PERSONAL_TRADE", "TRADE")
 
 

@@ -694,6 +694,7 @@ def stamp_alert_verification(alerts: list[dict], lanes: dict[str, list[dict]]) -
     """T-3092: every idea alert of the feed says its idea's verification status now, from the Desk row just judged."""
     rows = {str(_pay(item).get("idea_id")): item for lane in LANES for item in lanes.get(lane) or []
             if isinstance(item, dict) and _pay(item).get("idea_id")}
+    from ideas.ideas import my_strategies
     for alert in alerts:
         kind = str(alert.get("event_type") or "").upper()
         if kind in VERIFIED_ALERT_KINDS and alert.get("idea_id"):
@@ -701,6 +702,11 @@ def stamp_alert_verification(alerts: list[dict], lanes: dict[str, list[dict]]) -
             said = alert_verification(kind, rows.get(str(alert["idea_id"])), stored)
             if said is not None:
                 alert["verification"] = said
+                name = my_strategies.name_in_lines(said.get("lines") or (stored or {}).get("lines"))
+                if name is None and rows.get(str(alert["idea_id"])) is not None:
+                    name = my_strategies.name_in_lines(rows[str(alert["idea_id"])].get("idea_lines"))
+                if name:   # T-3144: the setup's name on the alert row
+                    alert["my_strategy"] = name
 
 
 def stamp_unverified(alerts: list[dict]) -> None:

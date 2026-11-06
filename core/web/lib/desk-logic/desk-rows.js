@@ -590,6 +590,7 @@
       newsInPlay,   // T-2778 (display only)
       // T-3110: the plain lines the server states on the card whatever its verdict (stock score, another idea type agrees, minutes to the plan exit)
       ideaLines: !test && Array.isArray(item.idea_lines) ? item.idea_lines.map(String) : [],
+      myStrategy: test ? '' : myStrategyOf(item.idea_lines),   // T-3144: the setup's name, from the line the server states
       dist: notice ? approachDist(lv.trigger, lv.spot) : toEntryText(prem.vsEntry), distPct: notice ? approachPct(lv.trigger, lv.spot) : (num(prem.vsEntry) ? Math.abs(prem.vsEntry) : null),
       holdLine: held ? backtestHoldLine(item) : '',
       ideaStatus: item.idea_status && typeof item.idea_status === 'object' ? item.idea_status : null,   // T-1586 (display only)
@@ -635,6 +636,12 @@
   // or Being tested on paper with its one reason. An idea the ideas service did not alert (idea.notify false, its
   // silent_reasons rule) says so.
   const LIVE_PAPER_STATUSES = Object.freeze(['ACTIVE']);
+  // T-3144 (owner decision 6 Nov 2026): a My strategy card states "Strategy: <its name>" among its plain lines
+  const MY_STRATEGY_PREFIX = 'Strategy: ';
+  function myStrategyOf(lines) {
+    const hit = (Array.isArray(lines) ? lines : []).map(String).find(l => l.startsWith(MY_STRATEGY_PREFIX));
+    return hit ? hit.slice(MY_STRATEGY_PREFIX.length) : '';
+  }
   function notAlertedReason(idea) {
     if (idea?.silent_reasons?.not_taken) return `Not taken: ${idea.silent_reasons.not_taken.why || 'a loss filter fails'}`;   // the verdict its entry would meet
     if (!idea || idea.notify !== false) return '';

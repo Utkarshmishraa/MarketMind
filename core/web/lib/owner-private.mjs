@@ -69,7 +69,9 @@ const PRIVATE_DROP = new Set(['closed_today', 'personal_match', 'personal_match_
 export function isPersonalRow(row) {
   if (!row || typeof row !== 'object' || Array.isArray(row)) return false;
   return String(row.category || '').toUpperCase() === 'PERSONAL_TRADE' || String(row.source || '').toUpperCase() === 'PERSONAL'
-    || Boolean(row.position_id) || Boolean(row.held_link_id);
+    || Boolean(row.position_id) || Boolean(row.held_link_id)
+    // T-3144: the owner's own setups, as Test a setup: an idea or alert of a My strategy is his alone
+    || Boolean(row.my_strategy) || String(row.family || '').startsWith('MY_') || Boolean(row.payload?.detail?.my_strategy);
 }
 
 /** The body without anything personal (a new value; the input is not changed). */

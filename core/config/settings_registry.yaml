@@ -314,6 +314,60 @@ settings:
     retrieved: '2026-10-22'
   note: 'T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal. CM_CAS.open resolves to 09:15 in config/session_schedule.yaml (NSE-CAS-2026-08 era).'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.my_strategies
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/my_strategies.yaml
+    path: strategies
+  default: null
+  label: 'My strategies: the named setups published as live alerts'
+  meaning: 'OWNER DECISION 6 Nov 2026 (T-3144, docs/DECISIONS.md): each named setup with its settings, direction, universe, evidence line and on/off, read by ideas/my_strategies.py for live alerts and paper records. Nothing here beat the luck test and each alert says so; never Ready unless the one proof rule says so; no order code.'
+  unit: block
+  range: 'a backtest.alert_filter config per setup (its ranges check it); a bad setup is left out alone'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ideas/ideas/my_strategies.py + ideas/signal_router.py: an alert and paper record only; the contract, levels, costs and gates are the route''s as they stand.'
+  decided_by: USER
+  how_to_change: 'Edit the file (a tuning agent or the owner): no code; the next pass reads it. enabled false silences that setup only.'
+  note: 'UNCALIBRATED: no primary source; research figures only (local-data/reviews/2026-11-06-alert-review/setup-search.txt, ema-cross-timeframes.txt).'
+- id: rules.my_strategies_run
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/my_strategies.yaml
+    path: enabled
+  default: true
+  label: 'My strategies: all on or off'
+  meaning: 'T-3144: false silences every My strategy; open ideas are still followed to their exit.'
+  unit: true/false
+  range: 'true / false'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ideas/ideas/my_strategies.py Settings.live.'
+  decided_by: USER
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the owner''s switch.'
+- id: rules.my_strategies_words_and_times
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/my_strategies.yaml
+    path: line
+  default: 'My strategy, not proven: did not beat the luck test'
+  label: 'My strategies: the plain line every alert states'
+  meaning: 'T-3144: the owner''s honest label on every alert and card of a My strategy.'
+  unit: text
+  range: 'not empty'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ideas/ideas/store.py save_ideas; empty fails closed (ideas/my_strategies.py).'
+  decided_by: USER
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: words, not a value.'
 - id: rules.min_risk_reward
   group: rules
   source:
@@ -8021,6 +8075,9 @@ ignored:
 - file: core/config/research_strategies.yaml
   pattern: '*'
   reason: 'Research strategy specs (T-776, docs/transformation/STRATEGY-LAB.md): every strategy is SHADOW, observe-only and never approvable; read only by the signal engine research ledger, by no gate or approval. The user_strategies section (T-1242..T-1245) holds the UNCALIBRATED bounds of the user''s own research strategies, read only by strategy_lab/user_spec.py (refuses a spec outside them) and the night replay budget of strategy_lab/user_replay.py; research / USER only, never an alert, idea or trade. Promotion beyond SHADOW needs an owner approval reference in the file itself; per-key registration is a follow-up before any strategy can become actionable.'
+- file: core/config/my_strategies.yaml
+  pattern: '*'
+  reason: 'T-3144: covered as a block by rules.my_strategies (the setups) with its load controls (index_roots, ages, warm-up, minute share, stop in ATR), each UNCALIBRATED, range-checked by ideas/ideas/my_strategies.py.'
 - file: core/config/rule_changelog.yaml
   pattern: entries
   reason: 'Display-only history (T-1230): one line per rule-version change of a strategy family, shown on Settings by GET /api/ideas/strategy-register; nothing reads it to decide, gate, rank or size anything.'

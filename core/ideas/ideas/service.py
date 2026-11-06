@@ -35,7 +35,7 @@ from ideas.ideas.equity import daily_contexts, find_setups
 from ideas.ideas.evidence import compute_outcome, entry_event
 from ideas.ideas.index_targets import NIFTY as NIFTY_TARGET, index_targets
 from ideas.ideas.lifecycle import STAGED_FAMILIES, TRACKING_ENDED, Idea, IdeaEvent, stable_id
-from ideas.ideas import paper_trials
+from ideas.ideas import my_strategies, paper_trials
 from ideas.ideas import own_levels
 from ideas.ideas.options import Contract, option_bias
 from ideas.ideas.messages import render_index_levels
@@ -422,7 +422,7 @@ def ended_untracked_ideas(store: IdeaStore, now: datetime,
                 end(row, "EXPIRED", "IDEA_EXPIRED", close, "session ended before the staged setup triggered")
             elif session is None or opened >= session:
                 continue
-            elif family in STAGED_FAMILIES | TRIAL_FAMILIES:   # T-2960: a paper trial is followed its own session only
+            elif family in STAGED_FAMILIES | TRIAL_FAMILIES or my_strategies.is_mine(family):   # T-2960, T-3144: followed its own session only
                 end(row, "CLOSED", TRACKING_ENDED, close, STAGED_TRACKING_ENDED_REASON)
             elif option_lane_tracks(opened, session, schedule) is False:
                 last = _last_tracked_session(opened, session, schedule)
@@ -478,6 +478,10 @@ class IdeasService:
         self._restore_lock = asyncio.Lock()
         self.history_calls: dict[str, int] = defaultdict(int)   # T-1429: history (Kite) reads per pass lane
         self.engine_bars = bar_source.default_engine()   # T-1176: underlying bars per ORCHESTRATOR_UNDERLYING_BARS
+        self.my_strategy_sink = None   # T-3144: api.py sets the gateway's route; none (a Test-a-day sandbox): no pass
+        self._my_seen: dict[tuple[str, str], datetime] = {}   # (family, symbol) -> last candle close judged today
+        self._my_warm: set[tuple[date, int]] = set()          # (day, token) whose closed sessions' bars are held
+        self._my_task: asyncio.Future | None = None
         # T-1552 stage 3: where option contracts' intraday bars come from (ideas.option_bars_source, read per pass;
         # default kite_history = the behaviour before stage 3) and the leases that record their stream
         self.option_bars = bar_source.KITE_HISTORY
@@ -2634,6 +2638,8 @@ class IdeasService:
                 await self._paper_trials(clock(), index_list, contracts, session_start, deadline, params, open_ids)
             except Exception as exc:   # noqa: BLE001 - P3: the trials do nothing this pass, the pass carries on
                 self._card_failed("PAPER_TRIALS", "paper_trial", exc, today)
+            if open_ids is None:
+                self._start_my_strategies(clock(), tokens, contracts, session_start)
         return [] if commit is not None else armed_ideas + screen_ideas
 
     async def _paper_trials(self, at: datetime, index_list: list, contracts: dict[str, list[Contract]],
@@ -2716,6 +2722,77 @@ class IdeasService:
         saved = await self._commit(changed, [], at, params, {}, None)
         seen.update({i.idea_id: (len(i.events), i.status) for i in changed})
         return saved
+
+    def _start_my_strategies(self, at: datetime, tokens: dict[str, int], contracts: dict[str, list[Contract]],
+                             session_start: datetime) -> None:
+        """T-3144: after a candle of a live My strategy closed, its pass beside the fast pass, one at a time: it never
+        lengthens the entry lanes. Every other minute this reads one file's stat and does nothing."""
+        settings = my_strategies.load()
+        if self.my_strategy_sink is None or not my_strategies.due(settings, at):
+            return
+        if self._my_task is not None and not self._my_task.done():
+            return
+
+        async def run() -> None:
+            try:
+                await self._my_strategies_pass(at, tokens, contracts, session_start, settings)
+            except PermissionError as exc:   # a rejected Kite token: the next pass says so as usual
+                _log.warning("my_strategies_pass_failed error=%s", type(exc).__name__)
+            except Exception as exc:   # noqa: BLE001 - P3: this pass does nothing, every other pass carries on
+                self._card_failed("MY_STRATEGIES", "my_strategy", exc, at.astimezone(IST).date())
+        self._my_task = asyncio.ensure_future(run())
+
+    async def _my_strategies_pass(self, at: datetime, tokens: dict[str, int], contracts: dict[str, list[Contract]],
+                                  session_start: datetime, settings) -> dict:
+        """T-3144: the setups of config/my_strategies.yaml on closed candles (ideas/my_strategies.py). Bars through the one bar path
+        and its cache: today's 1-minute bars (the collector's stream for every F&O underlying, no Kite call; a data gap: one history
+        read, as for any reader) and the closed sessions' 15-minute bars the slow pass already keeps (once a day, from market-data's
+        held days). A signal goes through the gateway's route: contract, levels, costs and gates as they stand."""
+        day = at.astimezone(IST).date()
+        live = settings.live()
+        index_list, _ = index_targets({"index_targets": list(settings.index_roots)})
+        indexes = {t.root: t.token for t in index_list if t.root in contracts or t.root == "NIFTY"}
+        wanted = [(root, token, True) for root, token in indexes.items()]
+        if any(s.universe not in ("index", "other_index", "NIFTY", "BANKNIFTY") for s in live):
+            wanted += [(s, tokens[s], False) for s in sorted(contracts) if s in tokens and s not in indexes]
+        warm_from = shared.session.fetch_start(day - timedelta(days=settings.warm_days))
+        cold = [token for _, token, _ in wanted if (day, token) not in self._my_warm]
+        deadline = clk.monotonic() + 40.0
+        ok = await self._prefetch([(token, "15m", warm_from) for token in cold], at, False, deadline)
+        self._my_warm.update((day, token) for token, got in zip(cold, ok) if got)
+        # a series that already holds the newest closed candle's last minute asks for nothing: its later passes cost no read
+        newest = max((c for c in (my_strategies.latest_close(s.minutes, at) for s in live) if c is not None), default=None)
+
+        def behind(token: int) -> bool:
+            held = self.cache.bars(token, "1m", session_start)
+            return newest is not None and (not held or held[-1].ts + timedelta(minutes=1) < newest)
+        await self._prefetch([(token, "1m", session_start) for _, token, _ in wanted if behind(token)], at, False, deadline)
+        nifty_token = indexes.get("NIFTY")
+        nifty = self.cache.bars(nifty_token, "1m", session_start) if nifty_token is not None else None
+        rows = []
+        for root, token, is_index in wanted:
+            expiries = [c.expiry for c in contracts.get(root, []) if c.expiry >= day]
+            rows.append(my_strategies.Row(root, is_index, my_strategies.series_of(
+                self.cache.bars(token, "15m", warm_from), self.cache.bars(token, "1m", session_start), day),
+                min(expiries).isoformat() if expiries else None, token))
+        if self._my_seen and next(iter(self._my_seen.values())).astimezone(IST).date() != day:
+            self._my_seen.clear()
+        signals, stats = await asyncio.to_thread(my_strategies.scan, settings, rows, nifty, at, self._my_seen)
+        answers: dict[str, int] = {}
+        for signal in signals:
+            try:   # one signal's failure is that signal's alone
+                status = str((await self.my_strategy_sink(signal)).get("status"))
+            except Exception as exc:   # noqa: BLE001 - logged; its candle is not judged again today
+                status = "failed"
+                _log.warning("my_strategy_signal_failed family=%s symbol=%s error=%s", signal["family"], signal["symbol"],
+                             type(exc).__name__, exc_info=True)
+            answers[status] = answers.get(status, 0) + 1
+        self.state["my_strategies"] = {"at": at.isoformat(), **stats, "answers": answers,
+                                       "problems": list(settings.problems)}
+        _log.info("my_strategies_pass symbols=%d judged=%d signals=%d no_data=%d failed=%d no_bars_today=%d answers=%s",
+                  stats["symbols"], stats["judged"], stats["signals"], stats["no_data"], stats["failed"],
+                  stats["no_bars_today"], answers)
+        return self.state["my_strategies"]
 
     async def _tape_trial_quotes(self, contracts: list[Contract]) -> dict[str, str]:
         """T-2981 (owner decision 6 Nov 2026 05:40 IST): a trial idea has no inbox card, so no card quote prices its
