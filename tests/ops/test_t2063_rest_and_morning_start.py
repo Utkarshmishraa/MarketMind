@@ -174,6 +174,7 @@ class Host:
         return 0, ""
 
     def http(self, url, timeout=10):
+        assert url.count("/api/") == 1, url   # T-3091: an address names its service once (/api/ideas/api/ideas/... is a 404)
         if url.endswith("/api/version"):
             return None, None
         if url.endswith("/api/ideas/health"):

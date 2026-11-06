@@ -1226,7 +1226,7 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
     host.say(f"waiting for the Kite login (up to {login_wait_minutes:g} min)... jobs that need Kite wait for it too")
     deadline = host.now() + timedelta(minutes=login_wait_minutes)
     while True:
-        code, health = host.http(f"{ORCH}/api/ideas/health", 10)
+        code, health = host.http(f"{ORCH}/health", 10)
         if code == 200 and isinstance(health, dict) and health.get("zerodha") == "connected":
             break
         if host.now() >= deadline:
@@ -1242,7 +1242,7 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
         host.say(f"the day's Kite instrument list exists from {ready:%H:%M} IST: the warm-up waits for it")
         deadline = ready + timedelta(minutes=facts_wait_minutes)
     while True:
-        code, facts = host.http(f"{ORCH}/api/ideas/contract-facts", 10)
+        code, facts = host.http(f"{ORCH}/contract-facts", 10)
         state = (((facts or {}).get("symbols") or {}).get("NIFTY") or {}).get("state") if isinstance(facts, dict) else None
         if state == "FRESH" or host.now() >= deadline:
             host.say(f"contract facts: {state or 'not answering'}")
@@ -1251,7 +1251,7 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
     c, out = host.run([python, str(ROOT / "scripts" / "go_no_go.py")], timeout=300)
     for line in out.strip().splitlines()[:40]:
         host.say(f"  {line}")
-    code, bh = host.http(f"{ORCH}/api/ideas/batch-health", 20)
+    code, bh = host.http(f"{ORCH}/batch-health", 20)
     if code == 200 and isinstance(bh, dict):
         results, version = bh.get("backtest_results") or {}, bh.get("backtest_version") or {}
         host.say(f"backtest results: {results.get('message') or results.get('state') or 'unknown'}")
