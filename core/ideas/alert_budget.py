@@ -97,12 +97,14 @@ def load_config(alerts_path: Path | None = None, risk: dict | None = None) -> di
         idea_action = {str(e).upper() for e in tiers["idea_action"]["events"]}
         idea_categories = {str(c) for c in tiers["idea_action"]["categories"]}
         system = {str(e).upper() for e in tiers["system"]["events"]}   # T-2132: CRITICAL whatever the user holds
+        new_idea = {str(e).upper() for e in tiers["new_idea"]["events"]}   # T-3092: ACTION whatever the user holds
         grouping, sound, quiet = raw["grouping"], raw["sound"], raw["opening_quiet"]
         queue, load = raw["queue"], raw["load"]
         cfg = {
             "critical_events": critical, "action_events": action,
             "held_categories": {str(c) for c in held["categories"]},
             "idea_action_events": idea_action, "idea_categories": idea_categories, "system_events": system,
+            "new_idea_events": new_idea,
             "group_window_seconds": _positive(grouping["window_seconds"], "grouping.window_seconds"),
             "sound_min_gap_seconds": _positive(sound["min_gap_seconds"], "sound.min_gap_seconds", allow_zero=True),
             "tab_title_counts": str(sound["tab_title_counts"]).lower(),
@@ -116,6 +118,12 @@ def load_config(alerts_path: Path | None = None, risk: dict | None = None) -> di
             "stats_scan_limit": int(_positive(load["stats_scan_limit"], "load.stats_scan_limit", integer=True)),
         }
         quiet_minutes = quiet["minutes"]
+        flow = raw["idea_flow"]   # T-3092: how loudly ideas arrive, never whether they are listed
+        cfg["idea_flow"] = {"window_seconds": _positive(flow["window_seconds"], "idea_flow.window_seconds"),
+                            "rings_per_window": int(_positive(flow["rings_per_window"], "idea_flow.rings_per_window",
+                                                              integer=True, allow_zero=True)),
+                            "shown_last_from": str(flow["shown_last_from"]),
+                            "rank_weights": {str(k): float(v) for k, v in flow["rank_weights"].items()}}
     except (KeyError, TypeError) as exc:
         raise AlertConfigError(f"alerts config incomplete or invalid: {exc!r}") from exc
     if critical & action:
@@ -261,12 +269,22 @@ def is_activated_idea_alert(alert: dict, cfg: dict) -> bool:
             and str(alert.get("event_type") or "").upper() in cfg["idea_action_events"])
 
 
+def is_new_idea_alert(alert: dict, cfg: dict) -> bool:
+    """T-3092 (owner decision 6 Nov 2026, reversing T-2953): an idea's notification: new, entry reached, entry missed or
+    Ready, verified (alerts.yaml tiers.new_idea)."""
+    return (alert.get("category") in cfg["idea_categories"] and bool(alert.get("idea_id"))
+            and str(alert.get("event_type") or "").upper() in cfg["new_idea_events"])
+
+
 def tier_of(alert: dict, cfg: dict) -> str:
     """CRITICAL / ACTION for an alert about a position the user holds; ACTION (visible, no sound) for an activated
-    idea's stop / invalidation the user does not hold (T-502); CRITICAL for a system event (T-2132: a service down is
-    about the machine, not a position); everything else, and every unknown event type, is INFO."""
+    idea's stop / invalidation the user does not hold (T-502); ACTION (sound and banner) for every idea notification,
+    verified or not (T-3092); CRITICAL for a system event (T-2132: a service down is about the machine, not a position);
+    everything else, and every unknown event type, is INFO."""
     if str(alert.get("event_type") or "").upper() in cfg["system_events"]:
         return CRITICAL
+    if is_new_idea_alert(alert, cfg):
+        return ACTION
     if not is_held(alert, cfg):
         return ACTION if is_activated_idea_alert(alert, cfg) and alert.get("tracked_link_id") else INFO
     event = tier_kind(alert.get("event_type"))   # T-2921: an extended target hit (T4+) tiers like T1-T3
@@ -378,7 +396,10 @@ def compute_stats(alerts: Iterable[dict], now: datetime, cfg: dict) -> dict:
     todays = [a for a in alerts if ist_day(a.get("event_at")) == today]
     by_tier = Counter(tier_of(a, cfg) for a in todays)
     groups = Counter(g["tier"] for g in group_alerts(todays, cfg))
-    times = sorted(t for a in todays if tier_of(a, cfg) in cfg["count_tiers"] and (t := parse_time(a.get("event_at"))))
+    # T-3092: idea notifications are not capped and do not load the flood count: however many ideas arrive, the alerts on
+    # your own trades keep their sound
+    times = sorted(t for a in todays if tier_of(a, cfg) in cfg["count_tiers"] and not is_new_idea_alert(a, cfg)
+                   and (t := parse_time(a.get("event_at"))))
     counts = window_counts(times, cfg["window_minutes"])
     span = timedelta(minutes=cfg["window_minutes"])
     current = sum(1 for t in times if now - span < t <= now)
@@ -399,7 +420,8 @@ def public_policy(cfg: dict, now: datetime) -> dict:
             "queue_visible_max": cfg["queue_visible_max"], "queue_fold": cfg["queue_fold"],
             "quiet_from": window[0].isoformat() if window else None, "quiet_until": window[1].isoformat() if window else None,
             "opening_quiet_minutes": cfg["opening_quiet_minutes"], "window_minutes": cfg["window_minutes"],
-            "green_max": cfg["green_max"], "amber_max": cfg["amber_max"], "flood_threshold": cfg["flood_threshold"]}
+            "green_max": cfg["green_max"], "amber_max": cfg["amber_max"], "flood_threshold": cfg["flood_threshold"],
+            "idea_flow": {k: cfg["idea_flow"][k] for k in ("window_seconds", "rings_per_window")}}
 
 
 def by_hour(alerts: Iterable[dict], day: date, cfg: dict) -> dict[str, dict[str, int]]:

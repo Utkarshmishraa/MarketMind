@@ -1,5 +1,6 @@
-"""T-2000 (owner 26 Oct 2026): an idea the backtest gate holds raises no action alert; it is a quiet watch-only row with
-its backtest line in plain words. A held idea the user took still gets its position's stop / exit alerts."""
+"""T-2000 (owner 26 Oct 2026): an idea the backtest gate holds is a watch-only row with its backtest line in plain words;
+its follow-ups raise no alert. T-3092 (owner 6 Nov 2026): its new entry does notify, saying it is held. A held idea the
+user took still gets its position's stop / exit alerts."""
 from datetime import datetime
 
 import pytest
@@ -28,15 +29,20 @@ def _row(event_type, status, category="OPTION_IDEA", **payload):
             "payload": {"event_type": event_type, "idea_id": "b077fc2452848603", "price": 12.5, **payload}}
 
 
-@pytest.mark.parametrize("event_type", ["IDEA", "NEW_IDEA", "ACTIVATED", "TARGET_1_HIT", "STOP_HIT", "APPROACHING"])
-def test_held_idea_raises_no_alert(acfg, event_type):
+@pytest.mark.parametrize("event_type", ["TARGET_1_HIT", "STOP_HIT", "APPROACHING"])
+def test_a_held_ideas_follow_up_raises_no_alert(acfg, event_type):
     assert facts.from_inbox(_row(event_type, "HELD_BACKTEST", backtest_hold=HOLD), acfg, NOW) is None
 
 
-def test_passed_idea_is_a_listed_record(acfg):
-    # T-2953 (owner 5 Nov 16:10): an entry row is an information-only record; READY_TO_TAKE is the alert
+@pytest.mark.parametrize("event_type", ["IDEA", "NEW_IDEA", "ACTIVATED"])
+def test_a_held_new_entry_notifies_and_says_it_is_held(acfg, event_type):
+    fact = facts.from_inbox(_row(event_type, "HELD_BACKTEST", backtest_hold=HOLD), acfg, NOW)
+    assert fact.severity == "action" and "held by the backtest" in fact.detail["verification"]["text"]
+
+
+def test_passed_idea_alerts(acfg):
     fact = facts.from_inbox(_row("ACTIVATED", "PENDING_APPROVAL"), acfg, NOW)
-    assert fact is not None and fact.entry is True and fact.severity == "info"
+    assert fact is not None and fact.entry is True and fact.severity == "action"
 
 
 def test_held_idea_the_user_took_keeps_position_stop_alerts(acfg):

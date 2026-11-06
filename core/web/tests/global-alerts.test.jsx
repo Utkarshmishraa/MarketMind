@@ -132,9 +132,10 @@ describe('T-1399 the one Alert box (T-1360): on every page; CRITICAL pinned; See
 
   it('orders unacknowledged CRITICAL first (newest first), then the rest newest first; INFO folded; Seen folded', () => {
     const target = { ...stopHit, event_id: 'E-T1', event_type: 'TARGET_HIT', event_at: iso(1) };
-    const m = { alerts: [stopHit, target], active: [held], alerts_derived: [], queue: { items: [{ event_id: 'I-1', tradingsymbol: 'SBIN26OCT820CE', desk_action: 'TAKE' }] } };
+    const newIdea = { event_id: 'I-1', event_type: 'IDEA', category: 'OPTION_IDEA', tier: 'action', event_at: iso(0.5), idea_id: 'i', tradingsymbol: 'SBIN26OCT820CE', verification: { ready: false, text: 'Not verified: no live price' } };
+    const m = { alerts: [stopHit, target, newIdea], active: [held], alerts_derived: [], queue: { items: [] } };
     const box = alertBox({ monitor: m, now: NOW, firstSeen: new Map() });
-    expect(box.items.map((i) => [i.tier, i.word])).toEqual([['crit', 'YOUR STOP'], ['dec', 'NEW IDEA'], ['ok', 'TARGET']]);
+    expect(box.items.map((i) => [i.tier, i.word])).toEqual([['crit', 'YOUR STOP'], ['act', 'NEW IDEA'], ['ok', 'TARGET']]);
     expect(box.needYou).toBe(3);
     const seen = alertBox({ monitor: m, now: NOW, firstSeen: new Map(), isAcked: (id) => id === 'E-STOP-1' });
     expect(seen.items.map((i) => i.word)).not.toContain('YOUR STOP');

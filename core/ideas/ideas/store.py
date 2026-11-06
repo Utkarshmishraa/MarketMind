@@ -148,16 +148,6 @@ CREATE TABLE IF NOT EXISTS idea_direction_conflicts (
 CREATE INDEX IF NOT EXISTS idea_direction_conflicts_other ON idea_direction_conflicts(other_idea_id, mode);
 CREATE INDEX IF NOT EXISTS idea_direction_conflicts_session ON idea_direction_conflicts(mode, session, symbol);
 """
-# T-2014: the same-side cap's decision in force for an option idea (direction_arbiter.side_cap_*), written at each of its
-# entry events and when a freed slot re-decides it (owner 30 Oct 2026). counted = 1: the idea was raised (approvable),
-# so it holds one of the side's slots while it is live and its entry card is open (IdeaStore._open_same_side).
-_SIDE_CAP_SCHEMA = """
-CREATE TABLE IF NOT EXISTS idea_side_cap (
-  idea_id TEXT NOT NULL, mode TEXT NOT NULL, session TEXT NOT NULL, direction INTEGER NOT NULL,
-  capped INTEGER NOT NULL, counted INTEGER NOT NULL, open_same_side INTEGER NOT NULL, max_open_same_side INTEGER NOT NULL,
-  recorded_at TEXT NOT NULL, PRIMARY KEY (idea_id, mode));
-CREATE INDEX IF NOT EXISTS idea_side_cap_session ON idea_side_cap(mode, session, direction);
-"""
 # T-1351 (live 22 Oct HDFCBANK 690 PE: stopped 10:37, a new idea 12:53 activated 13:26 with nothing saying so): a new
 # entry on a contract (same underlying, side and CE / PE; same stock and side) whose earlier idea of the same session
 # was stopped carries the fact, stamped once at detection in its entry evidence. A label only: nothing is suppressed
@@ -507,7 +497,6 @@ class IdeaStore:
             conn.executescript(_NOTIFY_LOG_SCHEMA)
             conn.executescript(_ATTACH_SCHEMA)
             conn.executescript(_DIRECTION_SCHEMA)   # T-1353
-            conn.executescript(_SIDE_CAP_SCHEMA)    # T-2014
             self._void_premature_expiries(conn)
             self._annotate_double_lifecycles(conn)
             if self.mode == "LIVE":
@@ -912,8 +901,6 @@ class IdeaStore:
         from ideas.ideas import direction_arbiter, intraday_regime, market_now
         if test:
             arbiter, regime_cfg = dict(direction_arbiter.DEFAULTS), dict(intraday_regime.DEFAULTS)
-            cap_cfg = {**direction_arbiter.SIDE_CAP_DEFAULTS, "enabled": False}
-            window_cfg = None
             ready_cfg = None
         else:   # T-1353 / T-1354: files only, before the transaction; unreadable -> rules off, labels on
             try:
@@ -922,15 +909,8 @@ class IdeaStore:
             except Exception:  # noqa: BLE001
                 params = {}
             arbiter, regime_cfg = direction_arbiter.settings(params), intraday_regime.settings(params)
-            cap_cfg = direction_arbiter.side_cap_settings(params)   # T-2014: unreadable -> the cap stays on
-            from ideas.ideas import monitor
-            try:   # T-2014: the approval window a capped card is re-decided inside; unreadable -> never re-decided
-                window_cfg = monitor.load_monitoring(params or None)
-            except monitor.MonitoringConfigError:
-                _log.warning("side_cap_window_rules_unreadable", exc_info=True)
-                window_cfg = None
             from ideas.ideas import card_readiness
-            try:   # T-2690 / T-2692: a capped card is never re-offered late or near the plan exit; unreadable -> never
+            try:   # T-2690 / T-2692: the entry-age limit of a late card; unreadable -> no label
                 ready_cfg = card_readiness.settings(params)
             except (KeyError, TypeError, ValueError):
                 _log.warning("card_readiness_rules_unreadable", exc_info=True)
@@ -1024,7 +1004,6 @@ class IdeaStore:
                         continue
                 reentry = self._UNSET   # T-1351: looked up once per idea, only when it has a new entry event
                 conflict = self._UNSET  # T-1353: the direction arbiter, once per idea, only on a new entry event
-                side_cap = self._UNSET  # T-2014: the same-side cap, once per idea, only on a new entry event
                 payload_json = _json(idea_payload(idea))
                 if prior is None or prior["payload_json"] != payload_json or prior["status"] != idea.status:
                     conn.execute("INSERT OR REPLACE INTO ideas VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -1066,18 +1045,10 @@ class IdeaStore:
                         # and the idea must read the same with the gate off or advisory (T-225 parity)
                         regime_fact = intraday_regime.assess(idea.kind, idea.side, idea.contract, stamp.get("regime"),
                                                              detected, regime_cfg)
-                        if side_cap is self._UNSET:
-                            other_hold = (hold is not None or regime_fact["held"]
-                                          or bool(conflict and conflict.get("holds_newer"))
-                                          or bool(((event.detail or {}).get(market_now.KEY) or {}).get("held")))
-                            side_cap = self._side_cap(conn, idea, cap_cfg, other_hold, now)
                         detail = {**detail, "evidence": {**(detail.get("evidence") or {}), **stamp,
                                                          REENTRY_KEY: reentry,
                                                          direction_arbiter.CONFLICT_KEY: conflict,
-                                                         intraday_regime.INTRADAY_KEY: regime_fact,
-                                                         direction_arbiter.SIDE_CAP_KEY: side_cap}}
-                        if side_cap is not None and side_cap["capped"]:   # T-2014
-                            message = f"{side_cap['label']}\n{message}"
+                                                         intraday_regime.INTRADAY_KEY: regime_fact}}
                         if reentry is not None:   # T-1351: the trader sees it on the alert itself
                             message = f"{reentry['label']}\n{message}"
                         if conflict is not None:   # T-1353
@@ -1192,10 +1163,6 @@ class IdeaStore:
                         word = "AGAINST MARKET NOW" if market.get("alignment") == market_now.AGAINST else "MARKET UNKNOWN"
                         note = f" · {word}{note}"
                         message = f"{market.get('label')}\n{message}"
-                    capped = (side_cap if event.type in self.EVIDENCE_EVENT_TYPES and side_cap is not self._UNSET
-                              and side_cap is not None and side_cap["capped"] else None)
-                    if capped is not None:   # T-2014
-                        note = f" · SIDE CAP{note}"
                     payload = {"idea_id": idea.idea_id, "event_type": event.type, "price": event.price,
                                "detail": event.detail, "mode": "TEST" if test else "ALERT", "kind": idea.kind,
                                "symbol": idea.symbol, "side": idea.side, "contract": idea.contract}
@@ -1221,17 +1188,11 @@ class IdeaStore:
                             extra["status"] = ALERT_ONLY   # T-1354 rule hold_against: information only
                     if isinstance(market, dict) and market.get("held") and "status" not in extra:
                         extra["status"] = ALERT_ONLY   # T-2689 alert-quality rule (fails closed): information only
-                    if capped is not None:
-                        payload[direction_arbiter.SIDE_CAP_KEY] = capped
-                        if event.type in ENTRY_TYPES and "status" not in extra:
-                            extra["status"] = ALERT_ONLY   # T-2014 same-side cap: information only
                     created.append(self.inbox.accept_in(
                         conn, event_id=event.event_id, source="REPLAY" if test else "IDEAS",
                         category=category,
                         title=f"{prefix}{event.type.replace('_', ' ')} · {subject}{note}", message=message,
                         payload=payload, symbol=idea.symbol, event_at=event.at.isoformat(), **extra))
-            if not test:   # T-2014: a slot freed in this pass (an idea ended, a card lapsed) re-decides a held idea
-                self._reopen_side_capped(conn, cap_cfg, window_cfg, detected, now, ready_cfg)
         if triggered:
             from ideas import aiad_validation  # advisory only; never affects the idea or its alert
             for payload, event in triggered:
@@ -1632,138 +1593,16 @@ class IdeaStore:
                 "holds_newer": holds_newer,
                 "label": da.fact(top["idea_side"], top["other_side"], top["other_label"], since, posted, shown)}
 
-    def _side_cap(self, conn: sqlite3.Connection, idea: Idea, cfg: dict, other_hold: bool, now: str) -> dict | None:
-        """T-2014: the same-side cap for an OPTION idea with a new entry event: capped when ``max_open_same_side`` ideas
-        of the same direction (any underlying, this session) hold a LIVE slot (``_open_same_side``). Owner 30 Oct 2026:
-        decided again on every new entry event (no longer once per idea), so an idea held at its IDEA card is raised at
-        its ACTIVATED one when a slot has freed. An idea held for another reason is not counted, so it never takes a
-        slot. Returns the fact, or None (cap off, not an option, direction unknown)."""
+    def live_ideas_today(self, session: date) -> list[dict]:
+        """T-3093: today's live ideas, oldest first, for the exposure fact (direction_arbiter.exposure_of). Read only."""
         from ideas.ideas import direction_arbiter as da
-        dirn = da.direction(idea.kind, idea.side, idea.contract)
-        if not cfg.get("enabled") or idea.kind != "OPTION" or dirn is None:
-            return None
-        limit = int(cfg["max_open_same_side"])
-        open_count = self._open_same_side(conn, idea.opened_session.isoformat(), dirn, idea.idea_id)
-        capped = open_count >= limit
-        conn.execute("INSERT OR REPLACE INTO idea_side_cap VALUES (?,?,?,?,?,?,?,?,?)",
-                     (idea.idea_id, self.mode, idea.opened_session.isoformat(), dirn, int(capped),
-                      int(not capped and not other_hold), open_count, limit, now))
-        if capped:
-            self.last_save.setdefault("side_capped", []).append(idea.idea_id)
-        return da.side_cap_fact(capped, open_count, limit, dirn)
-
-    def _open_same_side(self, conn: sqlite3.Connection, session: str, dirn: int, exclude: str) -> int:
-        """T-2014 (owner 30 Oct 2026: count only LIVE ideas): the ideas of direction ``dirn`` holding a slot now. A slot
-        is held by an idea raised as approvable (``counted``), still live (direction_arbiter.LIVE_STATUSES) and with an
-        entry card still open to the trader (direction_arbiter.SIDE_CAP_SLOT_STATUSES: pending or approved). A LAPSED,
-        rejected or information-only card frees it. Live 30 Oct 10:03: three CE ideas raised at 09:45, two of them
-        already LAPSED in the inbox, kept a NIFTY CE idea information only."""
-        from ideas.ideas import direction_arbiter as da
-        from ideas.inbox import IDEA_ID_EXPR
-        live, slot = sorted(da.LIVE_STATUSES), da.SIDE_CAP_SLOT_STATUSES
-        return conn.execute(
-            f"SELECT COUNT(*) FROM idea_side_cap c JOIN ideas i ON i.idea_id = c.idea_id AND i.mode = c.mode"
-            f" WHERE c.mode=? AND c.session=? AND c.direction=? AND c.counted=1 AND c.idea_id<>?"
-            f" AND i.status IN ({','.join('?' * len(live))})"
-            f" AND EXISTS (SELECT 1 FROM notification_inbox WHERE {IDEA_ID_EXPR} = c.idea_id"
-            f" AND status IN ({','.join('?' * len(slot))})"
-            f" AND json_extract(payload_json, '$.event_type') IN ({','.join('?' * len(ENTRY_TYPES))}))",
-            (self.mode, session, dirn, exclude, *live, *slot, *ENTRY_TYPES)).fetchone()[0]
-
-    def _reopen_side_capped(self, conn: sqlite3.Connection, cfg: dict, window_cfg: dict | None,
-                            detected: datetime, now: str, ready_cfg: dict | None = None) -> None:
-        """T-2014 (owner 30 Oct 2026: the cap is no longer sticky): a live idea held by the cap alone is decided again
-        when a slot of its side frees (an idea ends, or its card lapses), oldest held first. Its latest entry card - the
-        card the trader was shown, same levels - becomes approvable (ALERT_ONLY -> PENDING_APPROVAL, recorded in the
-        card's history) inside that card's own approval window, never a fresh one. Fails closed: with the window rules
-        unreadable (``window_cfg`` None), the card past its window, or held by another rule, it stays as it is.
-        T-2690 / T-2692 (live 2 Nov: KEI re-offered at 15:00 for its 14:46 bar, 15 min before the 15:15 plan exit): a
-        card is never re-offered more than the entry-age limit after its bar, nor inside the plan-exit buffer
-        (card_readiness); with those rules unreadable (``ready_cfg`` None) nothing is re-offered."""
-        from ideas.ideas import card_readiness, direction_arbiter as da, monitor
-        if window_cfg is None or ready_cfg is None or not cfg.get("enabled"):
-            return
-        if card_readiness.near_plan_exit(detected, ready_cfg) is not None:
-            return
-        limit = int(cfg["max_open_same_side"])
         live = sorted(da.LIVE_STATUSES)
-        session = detected.astimezone(IST).date().isoformat()
-        held = conn.execute(
-            f"SELECT c.idea_id, c.direction, i.status FROM idea_side_cap c JOIN ideas i ON i.idea_id = c.idea_id"
-            f" AND i.mode = c.mode WHERE c.mode=? AND c.session=? AND c.capped=1"
-            f" AND i.status IN ({','.join('?' * len(live))}) ORDER BY c.recorded_at, c.idea_id",
-            (self.mode, session, *live)).fetchall()
-        for row in held:
-            open_count = self._open_same_side(conn, session, row["direction"], row["idea_id"])
-            if open_count >= limit:
-                continue
-            card = self._side_capped_card(conn, row["idea_id"])
-            if card is None:
-                continue
-            events = [{"type": e["type"], "at": e["at"], "detected_at": e["detected_at"]} for e in conn.execute(
-                "SELECT type, at, detected_at FROM idea_events WHERE idea_id=? AND void_reason IS NULL ORDER BY rowid",
-                (row["idea_id"],))]
-            if monitor.window_reason(card, {"status": row["status"], "events": events}, detected, window_cfg):
-                continue
-            if card_readiness.missed(card.get("event_at"), detected, ready_cfg) is not None:
-                continue   # stays information only; the Desk names it "Missed - arrived N min late"
-            hhmm = clk.ist_hhmm(detected)
-            fact = da.side_cap_fact(False, open_count, limit, row["direction"])
-            fact.update(reopened_at=now, held_from=card["payload"][da.SIDE_CAP_KEY],
-                        label=f"A {fact['direction']} slot freed at {hhmm}: {open_count} {fact['direction']} option "
-                              f"ideas open (limit {limit}); this card can now be decided.")
-            reopened = self.inbox.reopen_in(conn, card["event_id"], note=f"side cap decided again: {fact['label']}",
-                                            by="side cap", payload={**card["payload"], da.SIDE_CAP_KEY: fact},
-                                            title=card["title"].replace(" · SIDE CAP", ""))
-            if reopened is None:
-                continue
-            conn.execute("UPDATE idea_side_cap SET capped=0, counted=1, open_same_side=?, recorded_at=? WHERE idea_id=?"
-                         " AND mode=?", (open_count, now, row["idea_id"], self.mode))
-            self._note(conn, "idea_state_changed", [row["idea_id"]], status=row["status"])
-            self.last_save.setdefault("side_cap_reopened", []).append(row["idea_id"])
-
-    def _side_capped_card(self, conn: sqlite3.Connection, idea_id: str) -> dict | None:
-        """T-2014: the idea's latest entry card when the side cap alone holds it (ALERT_ONLY with a capped side-cap fact
-        and no other hold: backtest, regime, direction conflict); None otherwise."""
-        from ideas.ideas import direction_arbiter as da, intraday_regime
-        from ideas.inbox import IDEA_ID_EXPR
-        row = conn.execute(
-            f"SELECT * FROM notification_inbox WHERE {IDEA_ID_EXPR} = ?"
-            f" AND json_extract(payload_json, '$.event_type') IN ({','.join('?' * len(ENTRY_TYPES))})"
-            " ORDER BY COALESCE(event_at, received_at) DESC, rowid DESC LIMIT 1", (idea_id, *ENTRY_TYPES)).fetchone()
-        if row is None or row["status"] != ALERT_ONLY:
-            return None
-        card = Inbox._row(row)
-        pay = card.get("payload") or {}
-        cap, regime, clash = pay.get(da.SIDE_CAP_KEY), pay.get(intraday_regime.INTRADAY_KEY), pay.get(da.CONFLICT_KEY)
-        if not (isinstance(cap, dict) and cap.get("capped")) or pay.get("backtest_hold") is not None:
-            return None
-        if (isinstance(regime, dict) and regime.get("held")) or (isinstance(clash, dict) and clash.get("holds_newer")):
-            return None
-        from ideas.ideas import market_now
-        market = (pay.get("detail") or {}).get(market_now.KEY) if isinstance(pay.get("detail"), dict) else None
-        if isinstance(market, dict) and market.get("held"):   # T-2689: against the market at its activation
-            return None
-        return card
-
-    def side_cap_now(self, idea_ids) -> dict[str, dict]:
-        """T-2014: {idea_id: the same-side cap decision in force} for the ideas the cap has decided. Read by the card
-        annotation, so the Desk says why a capped idea is information only and the approve route refuses it."""
-        from ideas.ideas import direction_arbiter as da
-        ids = sorted({i for i in idea_ids if i})
-        out: dict[str, dict] = {}
-        if not ids:
-            return out
         with self.connect() as conn:
-            for start in range(0, len(ids), 500):
-                chunk = ids[start:start + 500]
-                for row in rows_at_once(   # T-2670: one sqlite3 step per chunk (card annotation of every list read)
-                        conn, "idea_side_cap", ("idea_id", "direction", "capped", "open_same_side", "max_open_same_side"),
-                        where=f"mode=? AND idea_id IN ({','.join('?' * len(chunk))})", params=(self.mode, *chunk),
-                        order="idea_id"):
-                    out[row["idea_id"]] = da.side_cap_fact(bool(row["capped"]), row["open_same_side"],
-                                                           row["max_open_same_side"], row["direction"])
-        return out
+            rows = conn.execute(
+                "SELECT idea_id, kind, side, json_extract(payload_json, '$.contract.option_type') AS option_type FROM ideas"
+                f" WHERE mode=? AND opened_session=? AND status IN ({','.join('?' * len(live))}) ORDER BY entry_at, idea_id",
+                (self.mode, session.isoformat(), *live)).fetchall()
+        return [dict(r) for r in rows]
 
     def _record_conflicts(self, conn: sqlite3.Connection, idea: Idea, event, mine: int, rule: str,
                           detected: datetime, now: str, routable: bool) -> list[dict]:

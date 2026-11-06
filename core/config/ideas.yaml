@@ -310,13 +310,6 @@ news_in_play:
   window_hours: 24
   refresh_seconds: 300
 
-# T-2014 (expert review 26 Oct 2026 #6: 10 PE ideas at 09:xx then 21 CE at 10:xx were one market bet): at most
-# max_open_same_side OPTION ideas of one direction raised and live at a time across all underlyings; the next one is
-# recorded with reason SIDE_CAP and shown as information only. UNCALIBRATED (risk reduction, no replay yet).
-side_cap:
-  enabled: true
-  max_open_same_side: 3
-
 # T-2013 (expert review 26 Oct 2026 #3: SONACOMS 780CE OI 86 lots, IREDA spread 2.48 %, IDEA 11PE premium 0.46 whose
 # costs were about its whole loss): the live staged chooser takes only a strike whose live quote passes risk.yaml
 # option_quality tightened to open interest >= min_oi_lots, spread <= max_spread_pct and a premium of at least
@@ -449,8 +442,7 @@ monitoring:
   # T-1339 alert-quality gate (fails closed): an entry (IDEA / NEW_IDEA / ACTIVATED) detected more than this long after
   # its bar CLOSED is stored as evidence and shown once as a "missed" information row, never as an approvable entry;
   # an unreadable bar or detection time counts as too old. UNCALIBRATED, no source. T-2692 (2 Nov 2026: CGPOWER shown
-  # 34 min, NTPC 16, UPL 14 after their bar): 5 (was 15); the same limit stops a side-capped card being re-offered
-  # later and makes the Desk say "Missed - arrived N min late" (ideas/ideas/card_readiness.py).
+  # 34 min, NTPC 16, UPL 14 after their bar): 5 (was 15); the same limit makes the Desk say "Missed - arrived N min late" (ideas/ideas/card_readiness.py).
   max_entry_age_minutes: 5
 
 # T-362 (audit Q-002 / B-004 / I-008, 6 Oct 2026): the live option quote fetched when the user presses Approve is

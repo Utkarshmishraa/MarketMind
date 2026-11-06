@@ -1,9 +1,8 @@
 // @vitest-environment node
 // T-2952 / T-2953 (owner decisions 5 Nov 2026 16:10, multiple choice "Live verification check" and "Verified only
-// alert"): every option card shows the server's "With the NIFTY day: yes / no" check in its Verdict step, and the alerts
-// rail raises a NEW IDEA only for a Ready - verified idea (the server's desk_action TAKE); every other idea stays listed
-// on the Desk under Being tested on paper with its reason. Fails on the old code: the Verdict step had no NIFTY day line
-// and the rail turned every queue row (verified or not) into a NEW IDEA alert counted on the header icon.
+// alert"): every option card shows the server's "With the NIFTY day: yes / no" check in its Verdict step. T-3092 (owner
+// decision 6 Nov 2026) reverses "Verified only alert": the rail lists every idea's alert, stating its status. Fails on the
+// old code: the Verdict step had no NIFTY day line.
 // SIMULATED data, fixed clock; behaviour only, no pixels.
 import {createRequire} from 'node:module';
 import {describe, expect, it, vi} from 'vitest';
@@ -54,12 +53,15 @@ describe('T-2952: With the NIFTY day is a verification line on every option card
   });
 });
 
-describe('T-2953: only a Ready - verified idea is an alert in the rail', () => {
-  it('a not-verified idea raises no NEW IDEA alert; the verified one does', () => {
-    const box = alertBox({now: NOW, monitor: {alerts: [], active: [], alerts_derived: [], queue: {items: [VERIFIED, AGAINST_DAY]}}});
-    expect(box.items.map(i => i.id)).toEqual(['idea:E-V1']);
-    expect(box.items[0].line).toMatch(/^Ready - verified/);
-    expect(box.needYou).toBe(1);
+describe('T-3092: the rail lists every idea and states its status', () => {
+  const row = (id, event_type, verification) => ({event_id: `E-${id}`, alert_key: `k-${id}`, event_type, category: 'OPTION_IDEA', tier: 'action', event_at: at(1), idea_id: id, verification});
+  it('a not-verified idea alerts and says so; the verified one is distinct', () => {
+    const alerts = [row('V1', 'READY_TO_TAKE', {ready: true, text: 'Ready, verified'}), row('A1', 'ACTIVATED', {ready: false, text: `Not verified: ${AGAINST.text}`})];
+    const box = alertBox({now: NOW, monitor: {alerts, active: [], alerts_derived: [], queue: {items: [VERIFIED, AGAINST_DAY]}}});
+    expect(box.items.find(i => i.id === 'k-V1')).toMatchObject({word: 'READY, VERIFIED', tier: 'dec'});
+    expect(box.items.find(i => i.id === 'k-V1').line).toMatch(/^Ready, verified/);
+    expect(box.items.find(i => i.id === 'k-A1').line).toMatch(/^Not verified: /);
+    expect(box.needYou).toBe(2);
   });
   it('the owner\'s position stop still alerts while every idea is unverified', () => {
     const stop = {event_id: 'e-stop', alert_key: 'k-stop', event_type: 'STOP_HIT', tier: 'critical', category: 'PERSONAL_TRADE',

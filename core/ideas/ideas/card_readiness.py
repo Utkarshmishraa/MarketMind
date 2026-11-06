@@ -2,11 +2,11 @@
 entry card is too late, too close to the plan exit or built on old levels to be "Ready to take". Alert-quality rules
 (fail closed), never the backtest gate (D-006).
 
-Live 2 Nov: KEI 3900 CE ACTIVATED for the 14:46 bar was re-offered as decidable at 15:00 when a side-cap slot freed:
+Live 2 Nov: KEI 3900 CE ACTIVATED for the 14:46 bar was offered as decidable at 15:00:
 14 min after its bar, 15 min before the 15:15 plan exit, on levels computed at 12:24 (142 min old); the owner bought it
 at +5.2% and lost. CGPOWER's activation reached the inbox 34 min after its bar, NTPC 16, UPL 14.
 
-* ``missed``: a card shown (put up, or re-offered by the side cap) more than ``monitoring.max_entry_age_minutes``
+* ``missed``: a card shown more than ``monitoring.max_entry_age_minutes``
   (config/ideas.yaml, the ONE entry-age limit that ideas/ideas/entries.py applies at save time too) after its signal
   bar closed is "Missed - arrived N min late", never ready. Unreadable times count as too late.
 * ``near_plan_exit``: no card is ready within ``card_readiness.plan_exit_buffer_minutes`` of the plan exit
@@ -395,10 +395,7 @@ def annotate(item: dict, idea: dict | None, now: datetime, cfg: dict | None, nea
     if (hit := _target_hit(idea)) is not None:
         out["target_hit"] = hit
     # a card's first showing is aged when it is saved (entries.label_late_entries and IdeaStore.save_ideas: a late
-    # entry never becomes a card); a card re-offered later by the side cap is aged here, at its re-offer time
-    cap = pay.get("side_cap") if isinstance(pay.get("side_cap"), dict) else {}
-    if cap.get("reopened_at") and (late := missed(item.get("event_at"), cap["reopened_at"], cfg)) is not None:
-        out["missed"] = late
+    # entry never becomes a card)
     if near is _UNSET:
         near = near_plan_exit(now, cfg)
     if near is not None:

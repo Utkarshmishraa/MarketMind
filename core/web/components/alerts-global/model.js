@@ -9,18 +9,28 @@ import {planServiceEffects} from './service-alerts';
 // The /monitor URLs: ./monitor-paths.js (the web app's one GET /monitor module).
 export const ACKS_PATH = '/api/ideas/alerts/acks';
 export const ACK_PATH = '/api/ideas/alerts/ack';
-export const DAY_POLICY_PATH = '/api/ideas/desk/day-policy';
 export const ALERTS_POLL_MS = 15000;
 /** The alerts poll period now: PUSH_SAFETY_MS while the event stream is open, else ALERTS_POLL_MS; off-market (the shell's
  *  session/mode answer, lib/poll-cadence) at least PUSH_SAFETY_MS, a hidden tab included (time-awareness G10 #10: a hidden
  *  tab polled every 15 s all night while the stream was down). The poll footer's stale mark uses the same period. */
 export const alertsPollMs = (pushOpen = false, session = undefined) =>
   sessionPeriod(pushOpen ? deskPoll.PUSH_SAFETY_MS : ALERTS_POLL_MS, session, deskPoll.PUSH_SAFETY_MS);
+// T-3092: a hidden owner tab with the stream open still reads this often (a lost change hint never costs a whole safety period)
+export const HIDDEN_OWNER_SAFETY_MS = 60000;
+/** How long the shell waits between alert reads: visible tabs as before; a hidden owner tab at the safety period. */
+export const shellPollMs = (hidden, pushOpen) => (hidden && pushOpen ? HIDDEN_OWNER_SAFETY_MS : alertsPollMs(pushOpen));
+/** T-3092: a stream frame that says an alert was raised: it wakes a hidden owner tab at once. */
+export function isAlertRaised(ev) {
+  let hint = ev?.data;
+  if (typeof hint === 'string') { try { hint = JSON.parse(hint); } catch { return false; } }
+  return Boolean(hint) && hint.type === 'alert_raised';
+}
 export const FIRED_KEY = 'mm-alert-fired';   // ids an owner tab (or the desk) already handled, per IST day, same origin
 export const ACKED_KEY = 'mm-alert-acked';   // ids acknowledged in this browser, per IST day (server acks are read too)
 export const RECEIVED_KEY = 'mm-alert-received';   // T-2404: id -> ms this browser first received the alert, per IST day
 export const PREFS_KEY = fx.PREFS_KEY;       // T-909: the one sound on / off (shared with /orchestrator-ui on this origin)
-// The shell plays the desk's three sound families only (siren = stop / money at risk, coins = exit as planned, chime = idea).
+// The shell's sound families for your trades (siren = stop / money at risk, coins = exit as planned); an idea's notification
+// (everyEvent, T-3092) plays its own sound.
 export const SHELL_SOUNDS = Object.freeze(['siren', 'coins']);
 
 const num = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
@@ -88,8 +98,9 @@ export function evaluate({monitor, now, fired = new Set(), acked = () => false, 
   if (!monitor) return {effects: [], ctx: null};
   const ctx = fxContext({monitor, now, fired, acked, prefs, soundReady});
   // T-911: the Desk checks come from the one alert service (monitor.alerts_derived), with the ids the desk uses
-  const effects = fx.plan(fx.classify({now, alerts: monitor.alerts || [], active: monitor.active || [], day: fx.istDayOf(now), derived: monitor.alerts_derived,
+  const planned = fx.plan(fx.classify({now, alerts: monitor.alerts || [], active: monitor.active || [], day: fx.istDayOf(now), derived: monitor.alerts_derived,
     receivedAt: received ? (id) => received.get(id) : undefined}), ctx);
+  const effects = fx.applyFlow(planned, monitor.alerts_policy?.idea_flow, fired);   // T-3092: how loudly ideas arrive; every row stays
   // T-2126: the watchdog's service alerts (all CRITICAL), planned by the same alerts-fx rules (./service-alerts); they
   // join after the trade CRITICALs, so plan's most-severe-first order holds
   const service = planServiceEffects(monitor, now, ctx);
@@ -113,6 +124,7 @@ export function bannerItems(effects, monitor, now) {
       id: e.id, event: e.event, severity: e.severity, source: e.source, label: e.label, text: e.text,
       // T-1115: alerts-fx sets a STOP_HIT's detail only after a trail ("Trailing stop reached: … · Trail history: …")
       ...(e.event === 'STOP_HIT' && e.detail ? {trail: e.detail} : {}),
+      ...(e.everyEvent && e.detail ? {verification: e.detail} : {}),   // T-3092: 'Not verified: ...' or 'Ready, verified'
       contract: str(e.tradingsymbol || row?.tradingsymbol || e.symbol), symbol: e.symbol,
       stop: num(row ? fx.rowStop(row) : null), ltp: num(row?.ltp),   // T-2050: the stop in force (alerts-fx rowStop)
       ...(timestampAge(t, now).title ? {ageTitle: timestampAge(t, now).title} : {}),
@@ -129,7 +141,8 @@ export function bannerLine(item) {
   const stop = price(item.stop);
   const what = item.event === 'STOP_HIT' && item.trail ? item.trail
     : item.event === 'STOP_HIT' && stop ? `rule stop ${stop} reached`
-    : item.event === 'STOP_APPROACHING' && stop ? `stop ${stop} approaching` : item.label;
+    : item.event === 'STOP_APPROACHING' && stop ? `stop ${stop} approaching`
+    : item.verification ? `${item.label}: ${item.verification}` : item.label;
   return [item.contract, what, price(item.ltp) ? `LTP ${price(item.ltp)}` : null, ageLabel(item.ageS), 'your decision']
     .filter(Boolean).join(' · ');
 }
@@ -194,4 +207,18 @@ export function activeSnoozes(acks, now) {
 }
 
 /** The sounds the owner tab plays for this evaluation: new effects with a siren / coins sound (alerts-fx decided mute etc.). */
-export const soundsToPlay = (effects) => (effects || []).filter((e) => e.isNew && e.sound && SHELL_SOUNDS.includes(e.sound));
+export const soundsToPlay = (effects) => (effects || []).filter((e) => e.isNew && e.sound && (e.everyEvent || SHELL_SOUNDS.includes(e.sound)));
+
+export const handledIds = fx.handledIds;
+
+/** T-3092: what the sound queue does now. Ready, verified first, then by rank, the group's notice last; one sound at a time
+ *  (coalesce spaces them). {drop: acknowledged, no sound; merged: older than ``freshMs`` (a tab that just opened or unlocked):
+ *  one sound for them all; next: the next idea to ring}. Pure. */
+export function nextRings(queue, now, isAcked, freshMs) {
+  const rank = (e) => (e.flow === 'group' ? -Infinity : e.verified ? Infinity : e.rank ?? -1);
+  const list = [...queue].sort((a, b) => rank(b) - rank(a));
+  const drop = list.filter((e) => isAcked(e.id));
+  const open = list.filter((e) => !isAcked(e.id));
+  const old = (e) => now - (e.firedAt ?? e.at ?? now) > freshMs;
+  return {drop, merged: open.filter(old), next: open.find((e) => !old(e)) || null};
+}

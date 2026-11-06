@@ -557,11 +557,6 @@
     const exp = expiryFacts(lv.c?.expiry, ctx.phase, ctx.now, ctx.sessionDays);   // T-2507: the row's expiry chip (rowView dte)
     if (ctx.phase.indexFrozen && /^(NIFTY|BANKNIFTY|FINNIFTY|MIDCPNIFTY)$/.test(String(lv.c?.underlying || item.payload?.symbol || ''))) flags.push('INDEX FROZEN');
     const lvl = lv.approaching ? approachText(lv.trigger, lv.spot, lv.d.distance_atr) : [num(lv.entry) && `E ${price(lv.entry)}`, num(lv.stop) && `SL ${price(lv.stop)}`, num(lv.targets[0]) && `T1 ${price(lv.targets[0])}`].filter(Boolean).join(' · ');
-    // 8 Oct 2026 (user decision): why a new idea did or did not chime ("no sound: not top-ranked", "no sound after 14:45").
-    // ctx.soundNote = alerts-fx.js ideaSoundNote with the day policy (desk-v2 passes it); the idea is listed either way.
-    const soundBase = !test && kind === 'pending' && typeof ctx.soundNote === 'function' ? String(ctx.soundNote(item) || '') : '';
-    // T-1348: thin-only cards never chime; T-2111: only a card the server moved to Ready to take chimes (alerts-fx newIdeaIds)
-    const soundNote = entryAlertRaw ? 'hard to exit: skipped, no sound' : !test && item.desk_action !== 'TAKE' ? 'watch only: no sound' : soundBase;
     // T-520 (user 9 Oct, live): a notice (APPROACHING) is never approvable, so it leaves "To decide" for "Watching"
     // (group 'approaching'): still listed, never hidden (alert-flow audit), and its alerts still attach to it.
     const notice = !test && approval.mode === 'none' && /^(APPROACHING|NOTICE)$/.test(chip.text);
@@ -587,8 +582,8 @@
     const whenAt = idea ? ideaTime(idea, String(item.payload?.event_type || idea.status).toUpperCase())
       : timeOf(/^APPROACHING$/i.test(String(item.payload?.event_type || '')) ? 'approaching at' : ENTRY_EVENT.test(String(item.payload?.event_type || '')) ? 'triggered' : 'updated', itemTimeIso(item));
     const when = ideaTimeText(whenAt.label, whenAt.at);
-    return baseRow({soundNote, desk, key: `q:${item.event_id}`, lane: notice ? 'entrywait' : held ? 'held' : entryAlert ? 'hardexit' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, hardToExit: thin ? hardToExitLine(item) : '', hardToExitFacts: thin ? hardToExitFacts(item) : [],
-      side: sideText, pastSl, alertNow, dim: Boolean(na), notActionable: na, levelsAge: !test && typeof item.levels_age === 'string' ? item.levels_age : '',
+    return baseRow({desk, key: `q:${item.event_id}`, lane: notice ? 'entrywait' : held ? 'held' : entryAlert ? 'hardexit' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, hardToExit: thin ? hardToExitLine(item) : '', hardToExitFacts: thin ? hardToExitFacts(item) : [],
+      side: sideText, pastSl, alertNow, dim: Boolean(na), notActionable: na, exposure: !test && typeof item.exposure === 'string' ? item.exposure : '', levelsAge: !test && typeof item.levels_age === 'string' ? item.levels_age : '',
       niftyDay: niftyDayOf(item, test),   // T-2952: the option card's "With the NIFTY day: yes / no" verification line
       // T-2961: the server's "No backtest support since BANKNIFTY weekly options ended ..." line (display only)
       backtestSupport: !test && typeof item.backtest_support === 'string' ? item.backtest_support : '',
@@ -598,7 +593,7 @@
       ideaStatus: item.idea_status && typeof item.idea_status === 'object' ? item.idea_status : null,   // T-1586 (display only)
       exchange: lv.c?.exchange || (lv.c ? 'NFO' : 'NSE'), ideaId: item.payload?.idea_id || null, token: lv.c?.instrument_token, segment: item.segment || (item.category === 'STOCK_IDEA' ? 'STOCK' : 'FNO'),
       sortAt: tsOf(itemTimeIso(item)), triggerAt: triggerAtOf(whenAt), name: displayName(lv.c, item.payload?.symbol || item.symbol || item.title),
-      sub: `${sideText} · ${when}${lv.c ? ` · ${prem.text}` : ''}${soundNote ? ` · ${soundNote}` : ''}`, line2: [notice ? (num(lv.spot) ? `${lv.c?.underlying || item.payload?.symbol || 'spot'} ${price(lv.spot)}` : 'spot —') : lv.c ? premiumLine(prem) : '', when].filter(Boolean).join(' · '),
+      sub: `${sideText} · ${when}${lv.c ? ` · ${prem.text}` : ''}`, line2: [notice ? (num(lv.spot) ? `${lv.c?.underlying || item.payload?.symbol || 'spot'} ${price(lv.spot)}` : 'spot —') : lv.c ? premiumLine(prem) : '', when].filter(Boolean).join(' · '),
       lvl: lvl || 'levels —', metric: num(lv.rr) ? `R:R ${lv.rr.toFixed(2)}` : '—',
       chip, approval, approvable: approval.mode !== 'none', test, tier: approval.mode !== 'none' ? 'decide' : 'info', flags, premium: prem, expiry: exp});
   }
@@ -1128,7 +1123,7 @@
     const m = src.monitor || {};
     const phase = phaseOf(src.session, m.alerts_policy, now);
     const ideasById = new Map((src.ideas || []).map(i => [i.idea_id, i]));
-    const ctx = {now, phase, ideasById, limits: src.limits || {}, test: false, thinShown: typeof o.thinShown === 'function' ? o.thinShown : null, soundNote: typeof src.soundNote === 'function' ? src.soundNote : null,
+    const ctx = {now, phase, ideasById, limits: src.limits || {}, test: false, thinShown: typeof o.thinShown === 'function' ? o.thinShown : null,
       quoteFeed: m.quote_feed || null, quoteLimit: m.config?.quote_stale_seconds ?? null, indices: src.indices || null, sessionDays: src.sessionDays || null};   // T-826: Insight's quote feed state (one shared cause for "no quote")
     const rows = [];
     const trackerDown = m.active == null && Boolean(src.monitor);

@@ -426,7 +426,7 @@
     } else if (kind === 'idea') steps.push({n: 1, id: 'alert', title: 'Alert', state: row.approvable ? 'dec' : 'done', chip: {text: row.chip.text, tone: row.chip.tone}, lines: [kv('Event', `${F.eventWords(row.src.payload?.event_type || 'new idea')} · ${stamp(itemTimeIso(row.src))}`)], notes: [row.approvable ? 'New idea to approve (needs decision; no sound).' : 'Information.'], actions: [],
       headline: [kv('Event', F.eventWords(row.src.payload?.event_type || 'new idea')), kv('Detected', istClock(itemTimeIso(row.src))),
         kv('Tier', row.approvable ? 'Decide now (no siren)' : row.chip.text, row.approvable ? '' : row.chip.tone === 'crit' ? 'crit' : row.chip.tone === 'act' ? 'act' : ''),
-        ...(row.soundNote ? [kv('Sound', row.soundNote)] : [])]});
+]});
     else if (row.lane === 'ended' && row.stage) steps.push({n: 1, id: 'alert', title: 'Ended', state: 'done', chip: {text: row.stage.label, tone: row.chip.tone}, lines: [kv('Ended', `${row.stage.label}${row.stage.at ? ` ${istClock(row.stage.at)}` : ''}`), ...(row.stage.reason ? [kv('Reason', row.stage.reason)] : []), ...(row.stage.paperText ? [kv('Paper', row.stage.paperText)] : [])],
       notes: ['Ended today: read-only. It stays listed in the time order it first fired.', row.stage.paper ? 'Paper: the engine kept tracking an idea you did not approve; its result is information only and never sounds.' : ''].filter(Boolean), actions: [],
       headline: [kv('Ended', `${row.stage.label}${row.stage.at ? ` ${istClock(row.stage.at)}` : ''}`, row.chip.tone === 'crit' ? 'crit' : ''), ...(row.stage.reason ? [kv('Reason', row.stage.reason)] : []), ...(row.stage.paperText ? [kv('Paper', row.stage.paperText)] : []), kv('First fired', row.sortAt > 0 ? istClock(new Date(row.sortAt).toISOString()) : 'UNKNOWN')]});
@@ -840,7 +840,7 @@
       const why = seg === 'FNO'
         ? (limitsOn ? 'F&O count limits are ON (session cap, one per 15-minute window, one per sector), so some ideas were held back. ' : 'F&O has no count limit (your decision, 8 Oct): every idea whose gates all pass is alerted. ')
           + 'An idea that fails a check (risk, ban list, liquidity, entry not reached, time window) is never dropped: it is listed under Being tested on paper with its one blocking reason. The backtest result is shown on every card as advice, never as a block (owner, 29 Oct). '
-          + 'Only an idea that passes every check is Ready, and only that change makes a sound. '
+          + 'Every new idea and its entry reached make a sound and state whether they are verified; Ready, verified has its own sound (owner, 6 Nov). '
           + 'A duplicate is the same underlying and option type already alerted this session. Held-back ideas are still tracked (Review -> Paper ideas). '
           + 'The count-limit switch is notifications.fno_count_limits in config/ideas.yaml (off since 8 Oct). Counts start from when this record was added.'
         : 'Stock ideas need the minimum score in config/ideas.yaml (notifications.min_equity_score); the per-session count cap is off unless notifications.equity_count_limits is on. Held-back ideas are still tracked (Review -> Paper ideas).';
@@ -967,7 +967,7 @@
         since: row.desk.readySince ? `Ready since ${istClock(row.desk.readySince)}` : 'Ready now'} : null,
       watch: R.verdictText(row).watch,
       // T-2690: the alert price against the price now, and how old the card's levels are when past their limit
-      alertNow: row.alertNow || '', levelsAge: row.levelsAge || '',
+      alertNow: row.alertNow || '', levelsAge: row.levelsAge || '', exposure: row.exposure || '',
       paper: row.desk && row.desk.action !== 'TAKE' ? row.desk.paper || '' : '',
       // T-2261 (owner 29 Oct 2026): the backtest verdict as advice on every card (amber when it loses or has no figure,
       // green when it makes money after costs); it never decides the lane
@@ -985,7 +985,7 @@
       // T-2507 (design 8.4.1): days to expiry on every row with a contract ("Expires in 2 sessions", "Expires today")
       dte: row.expiry ? {text: row.expiry.text.split(' · ')[0], today: Boolean(row.expiry.today)} : null,
       ariaLabel: `${row.name}${row.side ? ` · ${row.side}` : ''}. ${row.chip ? row.chip.text : ''}${row.pastSl ? `. ${PAST_SL}` : ''}${weak ? `. ${weak.text}` : ''}`,
-      sig: [row.name, row.side, line2, row.sub, row.dist, row.desk && [row.desk.action, row.desk.reason, row.desk.why, row.desk.risk, row.desk.readySince, row.desk.paper, row.desk.backtest && row.desk.backtest.text], row.lvl || row.holdLine || '', row.metric, row.chip, row.ideaStatus && row.ideaStatus.word, row.tier, row.flags, row.dim, row.alertNow, row.levelsAge, row.test, row.snoozed, row.capped, selected, weak && weak.text, plain && plain.answers.map(a => [a.colour, a.text])],
+      sig: [row.name, row.side, line2, row.sub, row.dist, row.exposure, row.desk && [row.desk.action, row.desk.reason, row.desk.why, row.desk.risk, row.desk.readySince, row.desk.paper, row.desk.backtest && row.desk.backtest.text], row.lvl || row.holdLine || '', row.metric, row.chip, row.ideaStatus && row.ideaStatus.word, row.tier, row.flags, row.dim, row.alertNow, row.levelsAge, row.test, row.snoozed, row.capped, selected, weak && weak.text, plain && plain.answers.map(a => [a.colour, a.text])],
     };
   }
   // T-2083 / T-2111: Watch only keeps its first three cards (newest first) at every desktop width; expanding reveals the
@@ -1005,7 +1005,7 @@
     return {monitor: r.monitor || null, testQueue: r.testQueue || null, picks: r.picks || null, observed: r.observed || null,
       ideas: r.ideas || null, history: r.history || null, budget: r.budget || null, session: r.session || null, limits: r.limits || {},
       outcomes: r.outcomes || null, riskDay: r.riskDay || null, seen: r.seen || new Map(), alertHistory: r.alertHistory || null,
-      dayPolicy: r.dayPolicy || null, sessionDays: r.sessionDays || null, familyEvidence: r.familyEvidence || null, indices: r.indices || null, soundNote: typeof r.soundNote === 'function' ? r.soundNote : () => ''};
+      dayPolicy: r.dayPolicy || null, sessionDays: r.sessionDays || null, familyEvidence: r.familyEvidence || null, indices: r.indices || null};
   }
   const CASE_DETAIL_KEYS = Object.freeze(['sizing', 'risk_day', 'time_facts', 'stop_check', 'exposure', 'guardrails', 'message', 'history', 'backtest', 'idea_status']);   // idea_status: the list row has its word only (T-1586)
   // T-373 / T-2243 (live 29 Oct): a view=desk entry row carries idea_status in its list form (word and reason, no

@@ -16,6 +16,7 @@ import Icon from '../ui/Icon';
 import {useDismiss} from '../ui/Popover';
 import {alertButtonView} from '@/lib/ui-core/rail.js';
 import {alertsChipView, alertsHref} from '../alerts-global/alert-count';
+import {useSoundToggle} from '../alerts-global/sound-toggle';
 import {foldTabs} from './nav';
 import styles from './Shell.module.css';
 
@@ -68,16 +69,21 @@ function HelpMenu({learn, onLearn, density, onDensity, onAbout, onHelp, onTour, 
  *  T-1261: data-focus = the Desk card its click opens (/orchestrator?focus=<id>), none while nothing waits. */
 export function AlertsButton({alerts, open, onClick, seenAt = null}) {
   const b = alertButtonView(alerts, open);
+  const sound = useSoundToggle();   // T-3092: blocked audio is said on the header, never only in the closed rail
   // T-2507: "1 new since 10:42" (arrived after this viewer last opened the rail) rides on the one alert control
   const fresh = alertsChipView(alerts, seenAt).fresh;
   const label = fresh ? `${b.label} · ${fresh}` : b.label, title = fresh ? `${b.title} ${fresh}.` : b.title;
   return (
+    <>
+    {sound.attached && sound.state === 'blocked' ? <button type="button" className={`${styles.iconBtn} ${styles.alertsBtn} ${styles.soundBlocked} ui-plain`}
+      data-testid="alerts-sound-blocked" data-sound-toggle="" aria-label={sound.text} title={sound.title} onClick={sound.onClick}>{sound.text}</button> : null}
     <button type="button" className={`${styles.iconBtn} ${styles.alertsBtn} ui-plain`} data-control="alerts" data-testid="alerts-button"
       data-focus={alerts?.focus ? alertsHref(alerts.focus) : undefined} data-tone={b.tone} data-fresh={fresh ? 'true' : undefined} aria-expanded={open} aria-controls="shell-rail" aria-label={label} title={title} onClick={onClick}>
       <Icon name="bell" size={14} />
       <span className={styles.alertsCount} data-testid="alerts-button-count" data-zero={b.count ? undefined : 'true'}>{b.count || '0'}</span>
       <span className={styles.alertsCrit} data-testid="alerts-button-critical" data-zero={b.critText ? undefined : 'true'} aria-hidden="true">{b.critText || '0'}</span>
     </button>
+    </>
   );
 }
 

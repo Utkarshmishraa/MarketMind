@@ -254,22 +254,6 @@ class Inbox:
         with self.connect() as conn:
             return self._transition(conn, event_id, "PENDING_APPROVAL", note, "restore", only_from=LAPSED)
 
-    def reopen_in(self, conn: sqlite3.Connection, event_id: str, *, note: str, by: str, payload: dict,
-                  title: str) -> dict | None:
-        """T-2014: an information-only card whose hold has gone (the same-side cap freed a slot) becomes approvable:
-        ALERT_ONLY -> PENDING_APPROVAL inside the caller's transaction, recorded in the history, with the producer's
-        updated payload and title (same event, same levels: the card the trader was shown). The row keeps its
-        received_at, so its approval window is the one it had. The one alert service judges the row again. Returns the
-        row, or None when it is no longer ALERT_ONLY."""
-        if not self._transition(conn, event_id, "PENDING_APPROVAL", note, by, only_from=ALERT_ONLY):
-            return None
-        conn.execute("UPDATE notification_inbox SET payload_json=?, title=? WHERE event_id=?",
-                     (_json(payload), title, event_id))
-        row = self._row(conn.execute("SELECT * FROM notification_inbox WHERE event_id=?", (event_id,)).fetchone())
-        from ideas.alerts import service as alert_service
-        alert_service.report_reopened_row(conn, row, bus=self.change_bus)
-        return row
-
     def accept(self, **fields) -> dict:
         with self.connect() as conn:
             return self.accept_in(conn, **fields)

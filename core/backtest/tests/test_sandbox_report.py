@@ -135,9 +135,7 @@ def files_outside(root: Path, run: Path) -> dict:
 @pytest.fixture(scope="module")
 def made(tmp_path_factory):
     """One CLI run (its own process: the report installs the sandbox guard on the run folder)."""
-    from ideas.ideas import direction_arbiter
-    with pytest.MonkeyPatch.context() as mp:   # five same-side fixture ideas: the T-2014 side cap (its own tests) is off
-        mp.setattr(direction_arbiter, "side_cap_settings", lambda params=None: {"enabled": False, "max_open_same_side": 3})
+    with pytest.MonkeyPatch.context() as mp:
         mp.setenv("OPTION_PAPER_ONLY", "false")   # the fixture's option alerts: the T-2018 switch (its own tests) is off
         from ideas.tests.test_backtest_gate_enforce import committed_gate_mode
         committed_gate_mode(mp, "advisory")         # no gate cache here: T-2077 (its own tests) would hold every entry

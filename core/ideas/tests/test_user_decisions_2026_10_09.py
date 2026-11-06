@@ -51,11 +51,11 @@ def test_rollback_switch_restores_the_per_side_cap():
     apply_notification_budget(ideas, params)
     assert [i.notify for i in ideas] == [True] * 5 + [False] * 2
     assert ideas[5].silent_reasons["*"] == {"reason": "session_budget", "cap": 5}
-    # a missing key also keeps the old cap
+    # T-3092 (owner 6 Nov 2026): a missing key means off
     del params["notifications"]["equity_count_limits"]
     ideas = [stock(n) for n in range(7)]
     apply_notification_budget(ideas, params)
-    assert sum(i.notify for i in ideas) == 5
+    assert sum(i.notify for i in ideas) == 7
 
 
 # ── (3) approve lane shows 15 rows ──
