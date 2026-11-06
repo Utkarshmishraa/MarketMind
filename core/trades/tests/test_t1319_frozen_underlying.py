@@ -49,4 +49,4 @@ def test_a_live_tick_time_still_fires_the_invalidation_stop(env):
     up.spot, up.bar_close = 24935.0, {"15m": 24936.0}   # T-2005: broken = a closed bar through the invalidation
     poll(tracker, up, NOW + timedelta(minutes=1))
     hits = [e for e in up.inbox if e["event_type"] == "STOP_HIT"]
-    assert len(hits) == 1 and "underlying invalidation 24,940.00" in hits[0]["message"]
+    assert len(hits) == 1 and "rule stop on the underlying 24,940.00" in hits[0]["message"]

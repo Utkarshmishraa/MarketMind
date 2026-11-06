@@ -362,7 +362,7 @@ test('T-1348 audit: a contract watch row shows the live premium with its age and
   assert.equal(v('Entry window'), '09:45–15:00 IST (no new watch after 14:30)');
   assert.equal(v('Targets'), 'T1 40.00 · T2 46.00 · T3 52.00');
   assert.equal(v('Stop'), '24.00');
-  assert.match(v('Void if'), /^DRREDDY crosses 1,255\.00/);
+  assert.match(v('Idea cancelled if'), /^DRREDDY crosses 1,255\.00/);
   // a stale premium says so with its age; no staged config says the window is not in this answer
   w.quote_display = {...w.quote_display, state: 'STALE', as_of: iso(6), reason: 'the quote is 360s old (limit 60s)'};
   const stale = M.buildDesk(src({ideas, monitor: {...base.monitor}}), {now: NOW}).byKey.get('watch:WC');

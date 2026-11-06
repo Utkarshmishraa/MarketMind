@@ -66,7 +66,7 @@ def test_activation_is_actionable_for_30_minutes():
 
 def test_idea_leaving_an_actionable_status_lapses_its_entry_rows():
     stopped = idea("CLOSED", [("ACTIVATED", ist(DAY, "10:00")), ("STOP_HIT", ist(DAY, "10:10"))])
-    assert monitor.lapse_reason(item(), stopped, ist(DAY, "10:11"), CFG) == "idea invalidated (STOP_HIT)"
+    assert monitor.lapse_reason(item(), stopped, ist(DAY, "10:11"), CFG) == "idea no longer valid (STOP_HIT)"
     assert monitor.lapse_reason(item(), idea("EXPIRED"), ist(DAY, "10:11"), CFG) == "idea expired"
     # a lifecycle notice (not an entry) is not lapsed by its own exit; it lapses at the session close
     notice = item(event_type="TARGET_1_HIT")

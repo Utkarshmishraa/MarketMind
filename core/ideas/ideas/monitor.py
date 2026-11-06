@@ -280,7 +280,7 @@ def window_reason(item: dict, idea: dict | None, now: datetime, cfg: dict, contr
         last = next((e["type"] for e in reversed(idea.get("events") or [])), None)
         if status == "EXPIRED":
             return "idea expired"
-        return f"idea invalidated ({last or status})"
+        return f"idea no longer valid ({last or status})"
     if contract is not None and contract["state"] in NOT_LIVE:
         return f"contract {contract['state']} ({contract['reason']})"
     cutoff, reason = cutoff_for(item, idea, cfg)
@@ -502,7 +502,7 @@ def _waiting_lapse_reason(link: dict, idea: dict | None, now: datetime, today: d
     """Why a WAITING_ENTRY link has lapsed at ``now`` (one rule for the sweep and the T-442 read-time projection)."""
     if idea is not None and idea.get("status") not in cfg["actionable"]:
         last = next((e["type"] for e in reversed(idea.get("events") or [])), None)
-        return "idea expired" if idea.get("status") == "EXPIRED" else f"idea invalidated ({last or idea.get('status')})"
+        return "idea expired" if idea.get("status") == "EXPIRED" else f"idea no longer valid ({last or idea.get('status')})"
     if idea is not None and idea.get("contract"):
         check = contract_check(idea["contract"], catalogue_rows if link["session"] == today.isoformat() else None, today)
         if check and check["state"] in NOT_LIVE:

@@ -7,7 +7,7 @@
 // "approval" field only says whether the UI may SHOW an Approve button (the server decides and records).
 (function () {
   const F = require('./desk-format.js');
-  const {plainText} = require('../ui-core/plain-words.js');
+  const {plainText, ruleStopOn} = require('../ui-core/plain-words.js');
   const {percentOf, sentenceMoney, signedNumber} = require('../ui-core/money.js');   // T-2507: the shared rupee format (whole rupees, true minus)
   const {moneyFromEntry} = require('./fmt-core.js');   // T-2376: the one per-lot money rule
   const TF = require('../trade-focus.js');   // where an alert on your own trade opens (shared with the alert rail)
@@ -455,7 +455,7 @@
           kv('Entry condition', num(entry) ? `only if the ${c ? 'premium' : 'price'} trades ${below ? 'below' : 'above'} ${price(entry)} (stop-limit: trigger ${price(entry)}, limit a little ${below ? 'below' : 'above'})` : appr ? appr.entryText : '—'),
           ...(appr ? [kv('Stop', appr.stopText)] : []),
           ...facts.map(f => kv(f.label, levelText(f), f.label === 'SL' ? 'crit' : 'up')),
-          ...(num(idea?.underlying_invalidation) ? [kv('Invalid if', `${idea.symbol || c?.underlying || 'underlying'} crosses ${price(idea.underlying_invalidation)} (points)${row.flags.includes('INDEX FROZEN') ? ' · UNAVAILABLE while the index is frozen' : ''}`)] : []),
+          ...(num(idea?.underlying_invalidation) ? [kv(ruleStopOn(), `${idea.symbol || c?.underlying || 'underlying'} crosses ${price(idea.underlying_invalidation)} (points)${row.flags.includes('INDEX FROZEN') ? ' · UNAVAILABLE while the index is frozen' : ''}`)] : []),
           kv('Horizon', horizonOf(row.src, idea, c))],
         notes: reasons.map(r => `why: ${r}`),   // T-887: no R against a personal 1R
         actions: [], message: messageOf(row.src, idea),
@@ -754,7 +754,7 @@
         kv('Entry window', f.window || 'not in this answer'),
         ...(f.targets && f.targets.length ? [kv('Targets', f.targets.map((t, n) => `T${n + 1} ${price(t)}`).join(' · '))] : []),
         ...(num(f.stop) ? [kv('Stop', price(f.stop))] : []),
-        ...(num(f.voidAt) ? [kv('Void if', `${f.sym || 'underlying'} crosses ${price(f.voidAt)} (underlying)`)] : []),
+        ...(num(f.voidAt) ? [kv('Idea cancelled if', `${f.sym || 'underlying'} crosses ${price(f.voidAt)} (underlying)`)] : []),
         ...((d.reasons || []).slice(0, 2).map(w => kv('Why', w)))];
     }
     if (row.kind === 'watch') {

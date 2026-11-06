@@ -80,7 +80,7 @@ def test_with_the_bar_time_an_old_bar_never_breaks_a_new_position_however_late(t
     up.bar_close = {"15m": 24936.0}
     _poll(tracker, up, OPEN + timedelta(minutes=21))
     hits = _hits(up)
-    assert len(hits) == 1 and "closed a 15m bar at 24,936.00, through the underlying invalidation 24,940.00" \
+    assert len(hits) == 1 and "closed a 15m bar at 24,936.00, through the rule stop on the underlying 24,940.00" \
         in hits[0]["message"]
 
 
