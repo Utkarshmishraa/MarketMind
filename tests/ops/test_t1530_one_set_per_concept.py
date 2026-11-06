@@ -287,7 +287,6 @@ IST_ZONE_KNOWN: dict[str, tuple[int, str]] = {
     "core/market_events/store.py": (1, _SERVICE), "core/quote_tape.py": (1, _SERVICE), "core/stream_quote.py": (1, _SERVICE),
     "core/backtest/alert_check.py": (1, _TOOL), "core/backtest/tools/fetch_history.py": (1, _TOOL),
     "core/backtest/tools/fetch_universe.py": (1, _TOOL), "core/backtest/tools/kite_archive.py": (2, _TOOL),
-    "core/backtest/tools/session_review.py": (1, _TOOL),
     "core/broker/src/controllers/session_controller.py": (1, _SERVICE),
     "core/broker/src/controllers/system_controller.py": (1, _SERVICE),
     "core/broker/src/services/broker_positions.py": (1, _SERVICE),
@@ -318,8 +317,8 @@ SQLITE_CONNECT_KNOWN: dict[str, tuple[int, str]] = {
     "core/backtest/sandbox/run_day.py": (2, _RO), "core/backtest/selection/news_features.py": (2, _RO),
     "core/backtest/tools/fetch_session_options.py": (1, _RO),
     "core/backtest/tools/kite_archive.py": (1, _RO),
-    "core/backtest/tools/replay_gate.py": (1, _RO), "core/backtest/tools/session_review.py": (1, _RO),
-    "core/backtest/tools/thin_backtest.py": (3, _RO), "core/broker/src/services/wealth_db.py": (2, _RO),
+    "core/backtest/tools/replay_gate.py": (1, _RO),
+    "core/broker/src/services/wealth_db.py": (2, _RO),
     "core/collector/state.py": (1, _RW), "core/trades/api.py": (1, _RW),
     "core/trades/carry_repair.py": (1, _RO),
 }

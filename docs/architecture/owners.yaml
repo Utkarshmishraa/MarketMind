@@ -211,7 +211,6 @@ domains:
           - {path: core/backtest/sandbox/sample_run.py, store: orchestrator.sqlite3, reason: "local copy only: writes the SIMULATED sample run's sandbox inbox in its run folder of the dev stack (never the live store)", ticket: T-2585}
           - {path: core/backtest/tools/fetch_session_options.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-2994}
           - {path: core/backtest/tools/scoreboard.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-2994}
-          - {path: core/backtest/tools/session_review.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-2994}
           - {path: scripts/runtime_state.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-2994}
 
   - id: alerts
