@@ -1052,7 +1052,7 @@ class Engine:
             rt.pdc = t.prev_close
         if rt.scan is not None:
             rt.scan.pdc = rt.pdc
-            rt.scan.on_tick(t.ltp, t.ts_recv.timestamp())
+            rt.scan.on_tick(t.ltp, t.ts_recv.timestamp(), t.ts_exchange or t.ts_recv)
         for bar in rt.builder.on_tick(t):
             self._on_1m(rt, bar)
 
@@ -1340,8 +1340,8 @@ class Engine:
         elif price.get("ltp") is not None:
             # T-1319 (live 22 Oct 12:19): NIFTY 50 lost its ticks at 11:21 and the scanner kept 22,750.90 while the
             # response `as_of` said "now", so the Tracker fired false STOP_HIT alerts. The price carries its own tick time.
-            at = rt.last_tick[1] if rt.last_tick is not None else None
-            price["ltp_at"] = at.isoformat() if at else None
+            # T-2902: the scanner's own tick; the display tick is a different one after an out-of-order tick.
+            price["ltp_at"] = v.get("ltp_at")
         return price
 
     def indicators_view(self, symbol: str) -> dict | None:
