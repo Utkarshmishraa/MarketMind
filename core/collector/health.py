@@ -119,6 +119,7 @@ def build_health(*, cfg, packages: dict, universe_error: str | None, config_erro
         "symbols": collector.get("symbols", {"subscribed": 0, "ticking": 0, "gap_open": 0}),
         "signals_today": signals,
         "queue": collector.get("queue", {"depth": 0, "dropped": 0}),
+        "instrument_capacity": collector.get("capacity"),   # T-3050: instruments on the socket against Kite's limit
         "ticks_today": collector.get("ticks_today"),   # T-2124: accepted / rejected packets today, by reason
         "ticks_latest_day": collector.get("ticks_latest_day"),   # T-2124: the same for the newest day with packets
         "disk": disk, "rss_mb": rss_mb(), "packages": packages, "cpu_guard": cpu_guard,

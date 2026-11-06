@@ -35,3 +35,4 @@ collector core/collector/tests/test_t1551_tick_spool_retention.py
 collector core/collector/tests/test_t1606_spool_tape_window.py
 collector core/market_data/tests/test_t1467_snapshot_outage.py   # the market-data minute Recorder (T-2105)
 collector core/jobs/tests/test_batch_scheduler.py   # the jobs service's scheduler
+collector core/collector/tests/test_t3050_stream_stocks.py   # stream-only stocks: ceiling, priority, bars from the open

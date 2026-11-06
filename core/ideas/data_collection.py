@@ -243,7 +243,8 @@ def ticks_block(engine: dict | None, engine_error: str | None, phase: str, today
     return {"state": "live" if phase == "session" else "last_good", "session": session, "label": label,
             "accepted": int(day.get("accepted") or 0), "rejected": int(day.get("rejected") or 0),
             "reasons": [{"text": t, "count": n} for t, n in reasons],
-            "ws": (engine.get("ws") or {}).get("state"), "last_tick_age_s": engine.get("last_tick_age_s")}
+            "ws": (engine.get("ws") or {}).get("state"), "last_tick_age_s": engine.get("last_tick_age_s"),
+            "instrument_capacity": engine.get("instrument_capacity")}   # T-3050: instruments against Kite's limit
 
 
 def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict | None, record_error: str | None,
