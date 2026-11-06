@@ -44,6 +44,7 @@ from datetime import date, datetime
 
 from ideas.clock import ist_hhmm
 from shared.contracts.money import rupees
+from ideas.ideas.lifecycle import plan_exit_today
 from ideas.ideas.series import IST
 
 SETTINGS_KEY = "card_readiness"
@@ -403,7 +404,7 @@ def annotate(item: dict, idea: dict | None, now: datetime, cfg: dict | None, nea
         near = near_plan_exit(now, cfg)
     if near == PLAN_EXIT_UNREADABLE:
         out["unreadable"] = near
-    elif near is not None and not ((idea or {}).get("exit_state") or {}).get("hold_to_next_open"):   # T-3164: no exit today
+    elif near is not None and plan_exit_today((idea or {}).get("exit_state"), now.astimezone(IST).date()):   # T-3164, T-3165: no exit today
         out["near_plan_exit"] = near
     detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else None
     if (lv := levels_age(detail, item.get("event_at"), cfg)) is not None:

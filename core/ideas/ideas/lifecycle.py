@@ -25,6 +25,7 @@ INTRADAY_EXIT_LINE = ("🕒 The plan exits by the plan exit time (flat by the cl
 # TIME_EXIT, reason PLAN_EXIT, at the close of the last bar ending by it (live == backtest: the same step_option).
 PLAN_EXIT_REASON = "PLAN_EXIT"
 HOLD_TO_NEXT_OPEN = "hold_to_next_open"   # T-3164, exit_state: this idea's plan is the next session's open, not the close
+HOLD_UNTIL = "hold_until_session"         # T-3165, exit_state: the ISO session whose plan exit ends this idea's plan
 # Used only when a caller's params lack the key: the conservative rule the user chose (T-053, 5 Oct 2026).
 STOP_FIRST = "stop_first"
 # user 8 Oct 2026 (market expert panel Q3, DECISION-LEDGER ~22:00): a hit flash stop closes the flash idea with its loss;
@@ -318,6 +319,19 @@ def intraday_square_off(idea: Idea, price: float, at: datetime, late: bool = Fal
                       reason="INTRADAY_SQUARE_OFF", late=late or carried, carried=carried, **extra)]
 
 
+def holds_overnight(exit_state: dict | None) -> bool:
+    """T-3164 / T-3165: this idea's plan runs past the session it opened in."""
+    return bool((exit_state or {}).get(HOLD_TO_NEXT_OPEN) or (exit_state or {}).get(HOLD_UNTIL))
+
+
+def plan_exit_today(exit_state: dict | None, session: date) -> bool:
+    """False while a plan held overnight has no exit on ``session``: nothing on a card may count down to one."""
+    state = exit_state or {}
+    if state.get(HOLD_TO_NEXT_OPEN):
+        return False
+    return not state.get(HOLD_UNTIL) or str(state[HOLD_UNTIL]) <= session.isoformat()
+
+
 def plan_exit_time(params: dict, day: date) -> time | None:
     """T-2348: the plan exit on ``day`` when the default plan is flat by the close (ideas.yaml ``plan_exit.flat_by_close``),
     else None (carry). The time is the one plan exit (early_exit.yaml ``time_stop.last_exit_ist``, a shared.session
@@ -332,19 +346,23 @@ def plan_exit_time(params: dict, day: date) -> time | None:
 
 def _flat_applies(idea: Idea, params: dict) -> bool:
     plan = params.get("plan_exit") or {}
+    if idea.exit_state.get(HOLD_UNTIL):   # T-3165: its own plan, whatever the default plan says
+        return idea.status == "ACTIVE" and not idea.exit_state.get("carry")
     return (bool(plan.get("flat_by_close")) and idea.status == "ACTIVE" and not idea.exit_state.get("carry")
             and not idea.exit_state.get(HOLD_TO_NEXT_OPEN))
 
 
 def _plan_cut(idea: Idea, params: dict) -> tuple[date, datetime | None]:
     """(entry session, its plan exit as an aware IST datetime or None when the day has no such anchor). Resolved once
-    per idea and derivation (an attribute of this Idea object, never stored): step_option runs per bar."""
+    per idea and derivation (an attribute of this Idea object, never stored): step_option runs per bar. T-3165: a plan held
+    for sessions reads the plan exit of its last session instead of the entry session's."""
     from shared.session import IST
-    key = (idea.entry_at, (params.get("plan_exit") or {}).get("spec"))
+    held = idea.exit_state.get(HOLD_UNTIL)
+    key = (idea.entry_at, (params.get("plan_exit") or {}).get("spec"), held)
     memo = getattr(idea, "_plan_cut_memo", None)
     if memo is not None and memo[0] == key:
         return memo[1]
-    day = _ist_day(idea.entry_at)
+    day = date.fromisoformat(held) if held else _ist_day(idea.entry_at)
     cut_t = plan_exit_time(params, day)
     value = (day, datetime.combine(day, cut_t, IST) if cut_t is not None else None)
     idea._plan_cut_memo = (key, value)
@@ -360,7 +378,8 @@ def _close_flat(idea: Idea, at: datetime, price: float, cut: datetime | None, ba
     idea.status = "CLOSED"
     return [idea.emit("TIME_EXIT", at, price, return_pct=idea.move_pct(price), horizon=idea.horizon,
                       reason=PLAN_EXIT_REASON, targets_hit=idea.targets_hit,
-                      plan_exit_at=cut.isoformat() if cut is not None else None, basis=basis)]
+                      plan_exit_at=cut.isoformat() if cut is not None else None, basis=basis,
+                      **({"held_until": idea.exit_state[HOLD_UNTIL]} if idea.exit_state.get(HOLD_UNTIL) else {}))]
 
 
 def plan_exit(idea: Idea, bar: Bar, minutes: int, params: dict) -> list[IdeaEvent]:

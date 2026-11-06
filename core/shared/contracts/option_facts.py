@@ -408,9 +408,12 @@ def time_facts(*, expiry: date | None, now: datetime, cfg: dict, product: str | 
             last = None
     if "carry" in out and last is not None:   # T-2500: the carried plan's words name the plan exit by this one time
         out["carry"]["plan_exit_hhmm"] = last.strftime("%H:%M")
-    if plan_exit is None and rule["applies"]:
+    no_session = plan_exit is None and rule["applies"] and shared.session.session_open_at(today, "CM_CAS", schedule) is None
+    if plan_exit is None and rule["applies"] and not no_session:
         plan_exit = datetime.combine(today, last, IST) if last else None
-    if plan_exit is not None:
+    if no_session:   # T-3165: a day with no session has no plan exit (seen: plan_exit_at on a Saturday)
+        out["unavailable"]["plan_exit"] = "no session today"
+    elif plan_exit is not None:
         out["plan_exit_at"] = plan_exit.astimezone(IST).isoformat(timespec="minutes")
         out["minutes_to_plan_exit"] = int(round((plan_exit - now).total_seconds() / 60.0))
     elif rule["applies"]:

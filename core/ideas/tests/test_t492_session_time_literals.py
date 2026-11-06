@@ -129,8 +129,6 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "core/backtest/replay_ideas.py": (4, "G8: replay cut-offs time(9, 15) (audit G8 item 5 / F5)"),
     "core/backtest/sandbox/run_day.py": (2, "G8: offline replay / study defaults (audit G8; backtest is research, review with G8)"),
     "core/backtest/staged_replay.py": (7,"G8: replay cut-offs time(9, 15), calibration grid and recorded reference alert times"),
-    "core/backtest/studies/opening_window_study.py": (1, "G8: offline replay / study defaults (audit G8; backtest is research, review with G8)"),
-    "core/backtest/tools/exit_experiments.py": (2, "G8: offline replay / study defaults (audit G8; backtest is research, review with G8)"),
     "core/backtest/tools/locate_alerts.py": (13, "KEEP: recorded reference alert times (30 Sep / 1 Oct 2026 data)"),
     "core/backtest/tools/stage3_compare.py": (2, "G8: offline replay / study defaults (audit G8; backtest is research, review with G8)"),
     "core/backtest/tools/target_exit_study.py": (9, "G8: offline replay / study defaults (audit G8; backtest is research, review with G8)"),

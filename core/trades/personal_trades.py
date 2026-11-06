@@ -42,7 +42,7 @@ from trades import account_reads, delivery, fills_basis, holdings_sale_repair, i
 from trades.live_ticks import REST_SOURCE, LivePriceMixin, price_time_words, session_close_words   # 8 Oct 2026: live position prices from the Kite stream
 from trades.personal_rules import (
     PLAN_BASES, _fmt_rupees, _iso, _num, _parse, _plan_exit_at, _plan_source, _superseded_carry_close,
-    advisory_limits, advisory_rules, closed_r, closed_rule_review, entries_advisory, entries_history, entry_stop_of,
+    advisory_limits, advisory_rules, position_facts, closed_r, closed_rule_review, entries_advisory, entries_history, entry_stop_of,
     OPENED, event_level, exit_slip, exits_today_of, level_sources, opened_event_view, opened_text, lots_of,
     no_stop_reason_of, own_plan, set_leg_anchor, sizing_for,
     recorded_hits, stop_in_force, stop_side_problem, verdict_for,
@@ -3409,10 +3409,11 @@ class PersonalTracker(LivePriceMixin):
             bounds = session_bounds(self.cfg, at.date())
             if PersonalTracker._adv_limits is None:
                 PersonalTracker._adv_limits = advisory_limits()
+            after_close = bounds is None or at.time() > bounds[1]
             broken = advisory_rules(pos, view["sizing"], PersonalTracker._adv_limits,
                                     entries_today=int(entries_today) if entries_today is not None else None,
-                                    after_close=bounds is None or at.time() > bounds[1])
-            view["verdict"] = {**view["verdict"], "rules_broken": broken,
+                                    after_close=after_close)
+            view["verdict"] = {**view["verdict"], "rules_broken": broken, "facts": position_facts(pos, after_close),
                                "rules_basis": "advisory rules: they never block and never change the action"}   # D-006
             if broken and view["verdict"]["reason"] == "WITHIN_RULES":
                 view["verdict"]["reason"] = "RULES_BROKEN_ADVISORY"

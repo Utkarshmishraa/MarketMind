@@ -17,7 +17,7 @@ from typing import Any, Awaitable, Callable
 import shared.session
 from shared.contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
 from shared.contracts.money import rupees
-from ideas.ideas.lifecycle import HOLD_TO_NEXT_OPEN
+from ideas.ideas.lifecycle import HOLD_UNTIL, holds_overnight
 from ideas.regime_vocab import no_trend_reason, to_canonical
 from ideas import clock as clk
 from ideas.clock import ist_hhmm
@@ -789,20 +789,22 @@ def held_overnight_block(rows: list[dict] | None, gift: dict | None) -> dict:
     changes no alert, exit or gate. A read made for the session the idea opened in says nothing about its next open."""
     out = []
     for row in rows or []:
-        if not (row.get("exit_state") or {}).get(HOLD_TO_NEXT_OPEN):
+        state = row.get("exit_state") or {}
+        if not holds_overnight(state):
             continue
+        held = f"held to {state[HOLD_UNTIL]}" if state.get(HOLD_UNTIL) else "held to the open"   # T-3165
         contract = row.get("contract") or {}
         name = contract.get("label") or row.get("symbol")
         gap = gift.get("implied_gap_pct") if gift and gift.get("status") == "OK" else None
         fresh = isinstance(gap, (int, float)) and str(gift.get("target_session") or "") > str(row.get("opened_session") or "")
         if not fresh:
-            out.append({"idea_id": row.get("idea_id"), "gap_side": None, "line": f"{name}, held to the open: no GIFT NIFTY read for that open yet"})
+            out.append({"idea_id": row.get("idea_id"), "gap_side": None, "line": f"{name}, {held}: no GIFT NIFTY read for that open yet"})
             continue
         bullish = contract.get("option_type") != "PE"
         side = "flat" if gap == 0 else "with" if (gap > 0) == bullish else "against"
         words = {"flat": "no gap", "with": "with this idea", "against": "against this idea"}[side]
         out.append({"idea_id": row.get("idea_id"), "gap_side": side,
-                    "line": f"{name}, held to the open: GIFT NIFTY points to an open about {gap:+.1f}%, {words} ({gift.get('label')}, not a forecast)"})
+                    "line": f"{name}, {held}: GIFT NIFTY points to an open about {gap:+.1f}%, {words} ({gift.get('label')}, not a forecast)"})
     return {"count": len(out), "rows": out}
 
 

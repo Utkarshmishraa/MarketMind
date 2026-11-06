@@ -470,3 +470,15 @@ def test_lots_fit_is_a_strict_floor_with_no_epsilon():
     assert og._lots_fit(100.0, 300.0) == 3
     assert og._lots_fit(0.30000000000000004 * 1000, 1.0) == 0
     assert og._lots_fit(None, 5.0) is None
+
+
+def test_t3165_a_day_with_no_session_has_no_plan_exit():
+    """Old: plan_exit_at 2026-11-07T15:15, a Saturday, and a countdown to it."""
+    c = option_facts.load_config()
+    saturday = option_facts.time_facts(expiry=date(2026, 11, 24), now=datetime(2026, 11, 7, 10, 0, tzinfo=og.IST), cfg=c, product="MIS", strike=25000, side="CE",
+                                       spot=25000, iv_pct=12, lot=65, one_r=3000)
+    assert saturday["plan_exit_at"] is None and saturday["minutes_to_plan_exit"] is None
+    assert saturday["unavailable"]["plan_exit"] == "no session today"
+    monday = option_facts.time_facts(expiry=date(2026, 11, 24), now=datetime(2026, 11, 9, 10, 0, tzinfo=og.IST), cfg=c, product="MIS", strike=25000, side="CE",
+                                     spot=25000, iv_pct=12, lot=65, one_r=3000)
+    assert monday["plan_exit_at"].startswith("2026-11-09T")

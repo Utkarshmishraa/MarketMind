@@ -519,8 +519,6 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/staged_replay.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/catalogue.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/dte_floor_study.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/tools/early_exit_study.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/tools/exit_experiments.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/fetch_session_options.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/fo_bhavcopy_iv.py, imports: market_data, reason: *JI, ticket: T-2994}
     - {path: core/backtest/tools/kite_archive.py, imports: ideas, reason: *JO, ticket: T-2994}
@@ -535,9 +533,6 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/tools/stop_slippage_study.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/target_exit_study.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/user_conditions_study.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/studies/idea_rules_study.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/studies/live_ideas.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/studies/opening_window_study.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/collector/research.py, imports: strategy_lab, reason: *LR, ticket: T-2994}
     - {path: core/strategy_lab/replay.py, imports: collector, reason: *JS, ticket: T-2994}
     - {path: core/strategy_lab/user_replay.py, imports: collector, reason: *JS, ticket: T-2994}

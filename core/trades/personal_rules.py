@@ -370,11 +370,14 @@ def advisory_rules(p: dict, sizing: dict | None, limits: dict, *, entries_today:
         out.append({"rule": "trades_today_over_limit", "text": f"{entries_today} entries today, limit {limit}"
                     + ("" if limits.get("guardrails_enabled") else " (guardrail cards are off; shown as information)"),
                     "source": "guardrails.yaml trades_per_day"})
-    if str(p.get("product") or "").upper() == "NRML" and (p.get("carried") or after_close):
-        out.append({"rule": "carried_overnight_nrml",
-                    "text": "NRML position held past the session close: overnight gap risk; the rules are intraday",
-                    "source": "the rules are intraday only by default"})   # D-001
     return out
+
+
+def position_facts(p: dict, after_close: bool) -> list[dict]:
+    """T-3165 (owner 7 Nov 2026: carrying is the trader's own call): plain facts of a leg, never a broken rule."""
+    if str(p.get("product") or "").upper() == "NRML" and (p.get("carried") or after_close):
+        return [{"fact": "carried_overnight_nrml", "text": "NRML position held past the session close: overnight gap risk; carrying it is your own call"}]
+    return []
 
 
 # ── T-1525: the closed-trade rule review (KEPT / BROKEN), built once here; the Desk and Trades render review.checks ──
