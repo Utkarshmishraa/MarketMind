@@ -353,12 +353,15 @@ class AlertHistory:
         return new
 
     # ── reading ───────────────────────────────────────────────────────────────────────────────────────────────────
-    def day(self, day: str, sync: bool = True) -> dict:
+    def day(self, day: str, sync: bool = True, steps=None) -> dict:
+        """``steps`` (a StepTimer, T-3065): the sync, the stored rows, the states now, the contracts, the shaping."""
+        lap = steps.lap if steps is not None else (lambda _name: None)
         if sync:
             try:
                 self.sync(day)
             except Exception:   # the mirror is best effort; the rows already recorded are still returned
                 pass
+        lap("sync")
         self.ensure()
         # T-2673 (in session 0.55-1.3 s; the 4 Nov copy beside one busy thread: 1.5 ms alone -> 0.67 s, with the
         # sync 3.1 s): the day's rows and their marks come in one sqlite3 step each (ideas.sqlite_rows), not one per row
@@ -379,18 +382,21 @@ class AlertHistory:
                                                  "alert_acks WHERE acked_at >= ?", (since,)):
                     names.append((key, "ACKED" if action == "ACK" else "SNOOZED", at))
             marks = _firing_marks(c, rows, names)
+        lap("rows")
         now_states: dict[str, dict] = {}
         if self.states is not None:
             try:
                 now_states = self.states(day)
             except Exception:   # the stored rows are still returned (their first-recorded state)
                 now_states = {}
+        lap("states")
         contracts: dict[str, dict] = {}
         if self.contracts is not None:
             try:
                 contracts = self.contracts(sorted({r["idea_id"] for r in rows if r["idea_id"]}))
             except Exception:   # the rows are still returned, each with the contract it fired on
                 contracts = {}
+        lap("contracts")
         by_tier = {t: 0 for t in TIERS}
         states = {s.lower(): 0 for s in MARK_STATES}
         for r in rows:
@@ -408,6 +414,7 @@ class AlertHistory:
                 r[s.lower()] = s in got
                 states[s.lower()] += s in got
             by_tier[r["tier"] if r["tier"] in by_tier else "info"] += 1
+        lap("shape")
         return {"date": day, "count": len(rows), "by_tier": by_tier, "by_state": states, "items": rows,
                 "note": "Every alert the system generated on this day, including collapsed, capped and snoozed ones. "
                         "event_at is when it fired; recorded_at is when this list copied it, not when anyone received it. "

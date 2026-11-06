@@ -210,3 +210,18 @@ def test_t1327_the_one_price_block_ages_with_the_snapshot():
     rows = [{"key": "a", "quote_age_seconds": 2.0, "quote_state": "FRESH", "price": price}]
     out = desk_snapshot.aged_active(rows, 5, 120)
     assert out[0]["price"] == {**price, "age_seconds": 45.0} and price["age_seconds"] == 40.0
+
+
+def test_t3065_a_served_read_carries_the_stages_of_its_build_outside_the_body():
+    from ideas import stage_timing
+
+    async def build(_key):
+        stage_timing.start()["annotate"] = 1.5
+        return {"as_of": "2026-10-05T04:35:00+00:00", "version": "v1", "active": [], "config": {"poll_seconds": 15}}
+    snap = desk_snapshot.MonitorSnapshot(build, lambda r, v: dict(r), lambda e, v: (json.dumps(e).encode(), '"e"'),
+                                         {"generation": 0, "active": 0}, lambda: (5.0, 30.0, None), None)
+
+    async def scenario():
+        return await snap.serve(("live", None), "desk")
+    body, _etag, _how, meta = asyncio.run(scenario())
+    assert meta["stages"] == {"annotate": 1.5} and b"annotate" not in body

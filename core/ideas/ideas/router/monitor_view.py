@@ -14,6 +14,7 @@ from ideas.http_perf import etag_matches
 from ideas.ideas.read_views import FULL_STATUSES, encode_monitor, list_row, shape_monitor
 from ideas.ideas.router import shared
 from ideas.inbox import SEGMENTS
+from shared.observability.step_timing import SERVER_TIMING, StepTimer
 
 
 MONITOR_VIEWS = "^(desk|alerts)$"   # T-2592: view=dashboard deleted (the Dashboard reads view=alerts, one read per tab)
@@ -63,9 +64,15 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
             raise HTTPException(422, "The monitor covers live positions only")
         if segment is not None and segment.upper() not in SEGMENTS:
             raise HTTPException(422, "segment must be STOCK or FNO")
+        steps = StepTimer()
         body, etag, how, meta = await monitor_snapshot.serve((mode, segment.upper() if segment else None), view, hidden=hidden)
+        steps.lap("serve")
+        # T-3065: the read's wait, and the stages of the build it was served from (http_request steps_ms, T-1928)
+        for stage, seconds in meta["stages"].items():
+            if isinstance(seconds, (int, float)):
+                steps.steps[f"last_build_{stage}"] = seconds * 1000
         headers = {"ETag": etag, "Cache-Control": "no-cache", "X-Monitor-Built-At": meta["built_at"],
-                   "X-Monitor-Snapshot-Age": str(meta["age_seconds"])}
+                   "X-Monitor-Snapshot-Age": str(meta["age_seconds"]), SERVER_TIMING: steps.header()}
         if etag_matches(request.headers.get("if-none-match"), etag):
             return Response(status_code=304, headers={**headers, "X-Monitor-Revalidated": how})
         return Response(content=body, media_type="application/json", headers=headers)
