@@ -235,6 +235,13 @@ def _hlc(rows: Sequence[Bar]) -> tuple[list[float], list[float], list[float]]:
     return [b.high for b in rows], [b.low for b in rows], [b.close for b in rows]
 
 
+def crossed(direction, prev_gap, gap):
+    """The owner's rule (6 Nov 2026), the one definition: gap = EMA fast - EMA slow on closed candles. Bullish (+1): the
+    previous candle's fast at or below slow, this candle's fast above slow (crossed from below). Bearish (-1): the mirror.
+    Floats or arrays; an unknown (NaN) is no cross. T-3121: ``backtest.ema_cross_cuts`` calls this too."""
+    return (direction * prev_gap <= 0) & (direction * gap > 0)
+
+
 def _ema_condition(view: _Known, tf: int, direction: int, cfg: dict) -> tuple[dict, int | None]:
     """(the crossover condition, index of the crossing candle or None)."""
     fast_n, slow_n, within = cfg["fast"], cfg["slow"], cfg["cross_within_bars"]
@@ -249,7 +256,7 @@ def _ema_condition(view: _Known, tf: int, direction: int, cfg: dict) -> tuple[di
     for i in range(last, max(last - CROSS_SEARCH_BARS, 0), -1):
         if slow[i - 1] is None or fast[i - 1] is None:
             break
-        if direction * (fast[i - 1] - slow[i - 1]) <= 0 < direction * (fast[i] - slow[i]):
+        if crossed(direction, fast[i - 1] - slow[i - 1], fast[i] - slow[i]):
             since = last - i
             break
     aligned = direction * (fast[-1] - slow[-1]) > 0

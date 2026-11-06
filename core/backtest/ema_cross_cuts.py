@@ -22,6 +22,7 @@ from statistics import NormalDist
 import numpy as np
 
 import shared.session
+from backtest.alert_filter import crossed
 from backtest.core.data import resample
 from ideas.ideas.series import Bar
 from shared.contracts import indicators as ind
@@ -208,11 +209,11 @@ class Reference:
 
 
 def crosses(fr: Frame) -> tuple[np.ndarray, np.ndarray]:
-    """Candle indexes of (bullish, bearish) crosses: the alert filter's reading on closed candles."""
+    """Candle indexes of (bullish, bearish) crosses: ``alert_filter.crossed``, the one definition, on closed candles."""
     d = fr.fast - fr.slow
     before, now = d[:-1], d[1:]
     with np.errstate(invalid="ignore"):
-        up, down = (before <= 0) & (now > 0), (before >= 0) & (now < 0)
+        up, down = crossed(1, before, now), crossed(-1, before, now)
     return np.nonzero(up)[0] + 1, np.nonzero(down)[0] + 1
 
 

@@ -82,6 +82,30 @@ def test_the_evaluator_reads_a_45_minute_cross_on_closed_candles_only():
     assert got == af.evaluate_idea(af.IdeaFacts("i", "X", 1, at), later, cfg)
 
 
+# ------------------------------------------------------------------------------------------- the one cross definition
+
+@pytest.mark.parametrize("prev,now,bull,bear", [(-1.0, 1.0, True, False), (0.0, 1.0, True, False), (1.0, -1.0, False, True),
+                                                (0.0, -1.0, False, True), (1.0, 2.0, False, False), (-1.0, 0.0, False, False),
+                                                (0.0, 0.0, False, False), (float("nan"), 1.0, False, False)])
+def test_the_owners_rule_on_floats_and_arrays(prev, now, bull, bear):
+    assert bool(af.crossed(1, prev, now)) is bull and bool(af.crossed(-1, prev, now)) is bear
+    assert bool(af.crossed(1, np.array([prev]), np.array([now]))[0]) is bull
+
+
+def test_the_replay_events_and_the_idea_evaluator_see_the_same_crosses():
+    assert ec.crossed is af.crossed
+    bars = bars_of(12, seed=11)
+    fr = ec.build_frame(bars, 15)
+    up, down = ec.crosses(fr)
+    cfg = af.validate_config(study.cross_config(15, 1))
+    closed = resample(bars, 15)
+    for i in range(25, len(closed) - 1):
+        at = closed[i].ts + timedelta(minutes=15)
+        for d, found in ((1, up), (-1, down)):
+            got = af.evaluate_idea(af.IdeaFacts("i", "X", d, at), bars, cfg)["verdict"] == af.QUALIFIES
+            assert got == (i in found), (i, d)
+
+
 # ------------------------------------------------------------------------------------------- no future bars
 
 @pytest.mark.parametrize("tf", [5, 15, 45, 60])
