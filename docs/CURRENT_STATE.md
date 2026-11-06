@@ -15,15 +15,15 @@
 | jobs | `5c8a0a41` | 6 Nov 07:18 IST | deploy/gate of 5c8a0a41, check passed |
 | market-data | `5045edc7` | 6 Nov 07:50 IST | deploy/gate of 5045edc7, check passed |
 | trades | `5c8a0a41` | 6 Nov 07:18 IST | deploy/gate of 5c8a0a41, check passed |
-| web | `5c8a0a41` | 6 Nov 07:18 IST | deploy/gate of 5c8a0a41, check passed |
+| web | `4a6ca4a8` | 6 Nov 09:43 IST | hotfix of 4a6ca4a8, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 6 Nov 09:43 IST · `4a6ca4a8` · hotfix: web, check passed · T-3029
 - 6 Nov 07:50 IST · `5045edc7` · deployed (market-data), check passed · T-3032
 - 6 Nov 07:18 IST · `5c8a0a41` · deployed, check passed · every service at 5c8a0a41; no ticket names this commit
 - 6 Nov 07:11 IST · `54ddfb8b` · deployed (web), check passed · web at 54ddfb8b; no ticket names this commit
 - 6 Nov 07:03 IST · `a5841dc0` · deployed (web), check passed · T-3027
-- 6 Nov 06:47 IST · `f7228204` · deployed, check passed · T-2873, T-3018, T-3019, T-3020, T-3026
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (62):
@@ -59,7 +59,7 @@
 
 - T-2917 (in review): Ideas memory grows ~0.17 GB/h all session (1.03 GB 09:39 -> 1.5 GB 12:37); gc.freeze hit its 24 cap by 12:00…
 
-**In-session checks pending** (51; open tickets whose notes say Monday or in session):
+**In-session checks pending** (50; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -86,7 +86,7 @@
 - T-2760 (in review): Still slow: inbox 'annotate' card facts (up to 630 ms) and the ideas list 'links' step (497 ms once); test_t1…
 - T-2830 (todo): Desk Explain read still 0.5-1.1 s in session perf probes (4 Nov) after the async explain change; acceptance:…
 - T-2876 (todo): [perf] read history over budget
-- … and 26 more (Development page)
+- … and 25 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
