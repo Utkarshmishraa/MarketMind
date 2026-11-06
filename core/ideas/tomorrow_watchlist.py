@@ -16,7 +16,8 @@ record (card_readiness.type_records) and the ONE lifecycle stage (ideas/ideas/ty
 
 Reads attach the GIFT NIFTY implied gap (market-data's one estimate, recorded from 06:30) when it is for the list's
 session (``view``); a read never writes. The next session's after-close run records which picks fired (became ideas)
-and how those ideas ended (ideas/outcome_records rows), so every list is scored against what happened.
+and how those ideas ended (ideas/outcome_records rows), so every list is scored against what happened. T-3098: reads also
+show how each pick's share did on its day, from the recorded day candles (ideas/tomorrow_watchlist_result.py).
 
 Store: table ``tomorrow_watchlist`` of the paper-ledger file (written by the jobs container, read only by the ideas
 service, as outcome_records / research_loop), one row per target session.
@@ -48,6 +49,7 @@ from ideas import clock as clk
 from ideas.clock import IST
 from ideas.ideas import scanner_shortlist as shortlist
 from ideas.tomorrow_watchlist_read import ADVISORY, LABEL, read, read_rows, view_of
+from ideas.tomorrow_watchlist_result import price as _price
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
@@ -97,10 +99,6 @@ def load_settings(path: Path = CONFIG_FILE) -> Settings:
 # ── pure ranking ─────────────────────────────────────────────────────────────────────────────────────────────────
 def _pct(value: float | None, base: float | None) -> float | None:
     return None if value is None or not base else (value - base) / base * 100.0
-
-
-def _price(value: float) -> str:
-    return f"{value:,.2f}"
 
 
 # The live list's words describe a moving price; at the close they describe the day.
@@ -449,7 +447,7 @@ def main(argv=None) -> int:
         return 2
     store, ledger, now = IdeaStore(db, "LIVE"), PaperLedger(ledger_path(db)), clk.now()   # store: read use only
     if args.action == "show":
-        print(json.dumps(view_of(read_rows(db), None, now), indent=2, default=str))
+        print(json.dumps(view_of(read_rows(db, store.daily_bars_since), None, now), indent=2, default=str))
         return 0
     session = date.fromisoformat(args.session) if args.session else store.last_daily_session("NIFTY_50")
     if session is None:
