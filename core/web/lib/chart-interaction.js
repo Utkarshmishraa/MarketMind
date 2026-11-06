@@ -40,6 +40,26 @@ function zoomRange(chart, factor, anchorX, container) {
   scale.setVisibleLogicalRange({ from: at - (at - range.from) * factor, to: at + (range.to - at) * factor });
 }
 
+/** The zoom buttons: 'in' | 'out', keeping the window's right edge, so the current candle stays where it is. */
+export function zoomChart(chart, direction) {
+  const scale = chart?.timeScale();
+  const range = scale?.getVisibleLogicalRange();
+  if (!range) return false;
+  const factor = direction === 'in' ? 1 / ZOOM_FACTOR : ZOOM_FACTOR;
+  scale.setVisibleLogicalRange({ from: range.to - (range.to - range.from) * factor, to: range.to });
+  return true;
+}
+
+/**
+ * The window of the default view as bar indexes: from the selected range's first bar to the newest bar plus the right
+ * offset. Older pages read by scrolling back stay loaded and left of it. Null when it cannot be told. Pure.
+ */
+export function defaultWindow(times, rangeStart, rightOffset = 0) {
+  if (!Array.isArray(times) || !times.length || !Number.isFinite(rangeStart)) return null;
+  const from = times.findIndex(t => Number(t) >= rangeStart);
+  return from < 0 ? null : { from, to: times.length - 1 + rightOffset };
+}
+
 function panRange(chart, direction) {
   const scale = chart.timeScale();
   const range = scale.getVisibleLogicalRange();
@@ -92,7 +112,7 @@ export function wireTouchPan(chart, container) {
 }
 
 // Returns a cleanup function. `doc` and `storage` are injectable for tests.
-export function wireChartInteraction(chart, container, { doc = globalThis.document, storage, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+export function wireChartInteraction(chart, container, { doc = globalThis.document, storage, setTimer = setTimeout, clearTimer = clearTimeout, reset = () => chart.timeScale().fitContent() } = {}) {
   if (!chart || !container || !container.addEventListener || !doc) return () => {};
   const store = storage ?? (() => { try { return globalThis.localStorage; } catch { return null; } })();
   const hintCount = () => { try { return Number(store?.getItem(WHEEL_HINT_KEY)) || 0; } catch { return 0; } };
@@ -136,7 +156,7 @@ export function wireChartInteraction(chart, container, { doc = globalThis.docume
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;   // typing elsewhere never pans the chart
     const map = { ArrowLeft: () => panRange(chart, -1), ArrowRight: () => panRange(chart, 1),
       '+': () => zoomRange(chart, 1 / ZOOM_FACTOR), '=': () => zoomRange(chart, 1 / ZOOM_FACTOR),
-      '-': () => zoomRange(chart, ZOOM_FACTOR), r: () => chart.timeScale().fitContent(), R: () => chart.timeScale().fitContent() };
+      '-': () => zoomRange(chart, ZOOM_FACTOR), r: reset, R: reset };
     const act = map[event.key];
     if (act) { event.preventDefault(); act(); }
   };
