@@ -80,6 +80,46 @@ def current_list(stock_symbols: Sequence[str], max_symbols: int, n_indices: int)
     return sorted(stock_symbols)[: max(0, int(max_symbols) - int(n_indices))]
 
 
+# --- T-3050: stream-only stocks ---------------------------------------------------------------------------------------
+STREAM_DAY_FILE_MAX_AGE_DAYS = 14   # a daily-bar file this old is a delisted or renamed stock, no trading value
+
+
+def day_file_turnover(path: Path, lookback: int, min_price: float, min_turnover_cr: float,
+                      oldest: date) -> tuple[Optional[str], Optional[float], int]:
+    """(symbol, average daily turnover in Rs crore over the newest ``lookback`` daily bars, daily bars held) of one
+    ``universe/day`` file; turnover None when the stock fails the price or turnover floor or its last bar is older than
+    ``oldest``. Raises on an unreadable file (the caller leaves that stock out)."""
+    body = json.loads(Path(path).read_text(encoding="utf-8"))
+    candles = body["candles"]
+    if not candles:
+        return body.get("symbol"), None, 0
+    last = candles[-int(lookback):]
+    close = float(last[-1][4])
+    turnover = sum(float(c[4]) * float(c[5]) for c in last) / len(last) / 1e7
+    fresh = str(last[-1][0])[:10] >= oldest.isoformat()
+    ok = fresh and close >= min_price and turnover >= min_turnover_cr
+    return body.get("symbol"), (turnover if ok else None), len(candles)
+
+
+def stream_stock_ranking(day_dir: Path, listed: Mapping[str, int], skip: set, ucfg, today: date) -> dict:
+    """The stream-only stocks in turnover order: stocks with daily bars and a token in today's instrument master, not
+    already on the stream (``skip``), above the same floors as ideas' universe (a test keeps the two equal). Ties by
+    symbol. ``selected`` holds at most ``max_stocks``; a file that cannot be read is left out and counted."""
+    stats: dict[str, tuple[Optional[float], int]] = {}
+    unreadable = 0
+    oldest = date.fromordinal(today.toordinal() - STREAM_DAY_FILE_MAX_AGE_DAYS)
+    for path in sorted(Path(day_dir).glob("*.json")):
+        try:
+            symbol, turnover, held = day_file_turnover(path, ucfg.lookback_sessions, ucfg.min_price,
+                                                       ucfg.min_avg_turnover_cr, oldest)
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            unreadable += 1
+            continue
+        if symbol and symbol in listed and symbol not in skip:
+            stats[symbol] = (turnover if held >= ucfg.min_sessions else None, held)
+    return {**rank(stats, ucfg.max_stocks, ucfg.lookback_sessions, ucfg.min_sessions), "unreadable": unreadable}
+
+
 # --- CLI -----------------------------------------------------------------------------------------------------------------------
 def _stock_files(history_dir: Path) -> tuple[dict[str, Path], int]:
     from .collector import _history_header

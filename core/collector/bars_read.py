@@ -72,6 +72,9 @@ def find_runtime(engine, token: int, leased: bool = False):
     for rt in engine.runtimes.values():
         if rt.token == token:
             return rt
+    stock = (getattr(engine, "stream_stocks", None) or {}).get(int(token))   # T-3050: on the stream for bars only
+    if stock is not None:
+        return stock
     if leased:
         return (getattr(engine, "contracts", None) or {}).get(int(token))
     return None
