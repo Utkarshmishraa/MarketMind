@@ -583,6 +583,17 @@ def _ist_hhmm(value: Any) -> str | None:
     return ist_hhmm(stamp if stamp.tzinfo else stamp.replace(tzinfo=IST))   # a stored time without a zone is IST
 
 
+def _levels_reason(payload: dict, crossed: str | None) -> str | None:
+    """T-3030 (owner 6 Nov: the plan history read "above Not available · below Not available" on the gap days 2, 3 and
+    5 Nov): why a stored plan shows no bullish / bearish level, in words, so every reader says it instead of a bare
+    "Not available". None when both levels are shown."""
+    if crossed:
+        return crossed
+    missing = [word for key, word in (("bullish_above", "bullish above"), ("bearish_below", "bearish below"))
+               if _num(payload.get(key)) is None]
+    return f"the stored plan has no {' and no '.join(missing)} level" if missing else None
+
+
 def _plan_entry(row: dict, now: datetime) -> dict:
     from ideas.ideas.staged import band_crossed
     p = row.get("payload") or {}
@@ -612,6 +623,7 @@ def _plan_entry(row: dict, now: datetime) -> dict:
                         "downside": [v for v in (p.get("downside") or []) if _num(v) is not None],
                         "previous_close": _num(p.get("previous_close")), "atr": _num(p.get("atr"))}),
             "band": "CROSSED" if crossed else "CLEAR",
+            "levels_reason": _levels_reason(p, crossed),
             "contracts": {} if crossed else contracts, "contract_reasons": dict(p.get("contract_reasons") or {}),
             "text": f"Plan {crossed}." if crossed else (f"Bias: bullish above {_fmt(p.get('bullish_above'))}; bearish below {_fmt(p.get('bearish_below'))}."
                      if _num(p.get("bullish_above")) is not None and _num(p.get("bearish_below")) is not None else None)}
