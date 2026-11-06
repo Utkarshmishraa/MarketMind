@@ -15,6 +15,7 @@ after its symbol completes, so a stopped run resumes where it left off.
 from __future__ import annotations
 
 import asyncio
+from bisect import bisect_right
 import gzip
 import json
 import logging
@@ -855,9 +856,15 @@ class LiquidityUniverse:
         self.index = {d: i for i, d in enumerate(self.days)}
         self.runs = {s: [tuple(r) for r in spans] for s, spans in (payload.get("runs") or {}).items()}
         self.rule = payload.get("rule") or {}
-        self.signature = [path.name if path else None, payload.get("built_at"), len(self.days), len(self.runs)]
+        # T-2756: a stored build holds look-back days before its first session; its digest names its content
+        self.first = date.fromisoformat(payload["from"]) if payload.get("from") else None
+        self.until = date.fromisoformat(payload["until"]) if payload.get("until") else None
+        self.signature = [path.name if path else None, payload.get("digest") or payload.get("built_at"), len(self.days),
+                          len(self.runs)]
 
     def defined(self, day: date) -> bool:
+        if (self.first is not None and day < self.first) or (self.until is not None and day > self.until):
+            return False
         return day in self.index and self.index[day] > 0     # day 0 has no earlier session to judge it from
 
     def member(self, symbol: str, day: date) -> bool:
@@ -868,13 +875,11 @@ class LiquidityUniverse:
         return {s for s in self.runs if self.member(s, day)}
 
 
-_LIQUIDITY: dict[tuple, LiquidityUniverse] = {}
+_LIQUIDITY: dict[str, tuple[tuple, LiquidityUniverse]] = {}
 
 
-def liquidity_universe(root: Path, config: dict) -> LiquidityUniverse | None:
-    """The configured point-in-time liquidity universe file (backtest.yaml engine.equity.point_in_time_universe.file
-    under the data root), parsed once per file version; None when not configured or not built."""
-    rel = (((config.get("engine") or {}).get("equity") or {}).get("point_in_time_universe") or {}).get("file")
+def _universe_file(root: Path, rel: str | None) -> LiquidityUniverse | None:
+    """A liquidity universe file under the data root, parsed once per file version; None when not built."""
     if not rel:
         return None
     path = Path(root) / rel
@@ -882,15 +887,63 @@ def liquidity_universe(root: Path, config: dict) -> LiquidityUniverse | None:
         st = path.stat()
     except OSError:
         return None
-    key = (str(path), st.st_mtime_ns, st.st_size)
-    if key not in _LIQUIDITY:
+    stamp = (st.st_mtime_ns, st.st_size)
+    hit = _LIQUIDITY.get(str(path))
+    if hit is None or hit[0] != stamp:
         try:
             payload = _read_json(path)
         except (OSError, ValueError, EOFError):
             return None
-        _LIQUIDITY.clear()
-        _LIQUIDITY[key] = LiquidityUniverse(payload, path)
-    return _LIQUIDITY[key]
+        hit = (stamp, LiquidityUniverse(payload, path))
+        _LIQUIDITY[str(path)] = hit
+    return hit[1]
+
+
+def liquidity_universe(root: Path, config: dict) -> LiquidityUniverse | None:
+    """The NSE CM bhavcopy universe (backtest.yaml engine.equity.point_in_time_universe.file); None when not built."""
+    return _universe_file(root, (((config.get("engine") or {}).get("equity") or {}).get("point_in_time_universe") or {}).get("file"))
+
+
+def stored_universe(root: Path, config: dict) -> LiquidityUniverse | None:
+    """T-2756: the survivors-only universe built from stored daily bars (engine.equity.stored_universe.file)."""
+    return _universe_file(root, (((config.get("engine") or {}).get("equity") or {}).get("stored_universe") or {}).get("file"))
+
+
+class FoMonthlyList:
+    """T-2756: backtest/data/fo_list_monthly.json (backtest.tools.fo_monthly_list): the F&O stock list per NSE file date,
+    every symbol under the name it carries today (the file's ``renames``, each from NSE's circular)."""
+
+    def __init__(self, payload: dict) -> None:
+        renamed = {r["old"]: r["new"] for r in payload.get("renames") or []}
+        rows = sorted((payload.get("lists") or {}).items())
+        self.days = [date.fromisoformat(day) for day, _ in rows]
+        self.lists = [frozenset(renamed.get(s, s) for s in symbols) for _, symbols in rows]
+
+    def in_force(self, session: date) -> frozenset | None:
+        """The latest list dated at or before ``session`` (never a later one); None before the first."""
+        k = bisect_right(self.days, session) - 1
+        return self.lists[k] if k >= 0 else None
+
+
+_FO_LISTS: dict[str, tuple[tuple, FoMonthlyList]] = {}
+
+
+def fo_monthly_list(spec: dict | None) -> FoMonthlyList | None:
+    """The configured list (``fo_membership.monthly_list.file``, under backtest/); None when not configured or unreadable,
+    so its sessions stay NOT_EVALUATED."""
+    rel = (spec or {}).get("file")
+    if not rel:
+        return None
+    path = Path(__file__).resolve().parents[1] / str(rel)
+    try:
+        st = path.stat()
+        hit = _FO_LISTS.get(str(path))
+        if hit is None or hit[0] != (st.st_mtime_ns, st.st_size):
+            hit = ((st.st_mtime_ns, st.st_size), FoMonthlyList(json.loads(path.read_text(encoding="utf-8"))))
+            _FO_LISTS[str(path)] = hit
+    except (OSError, ValueError):
+        return None
+    return hit[1]
 
 
 _OPTION_HEADER_KEYS = ("symbol", "instrument_token", "underlying", "expiry", "strike", "option_type", "lot_size")

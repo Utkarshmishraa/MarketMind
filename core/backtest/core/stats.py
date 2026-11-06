@@ -22,7 +22,7 @@ from statistics import mean, median, stdev
 from typing import Iterable
 
 from backtest import baseline
-from backtest.core import load_config
+from backtest.core import STORED_DAILY_SURVIVORS, load_config
 from backtest.outcomes import MANAGED_EXIT
 from option_charges import load_costs
 from backtest.splits import (SPLIT_RULE, calibration_sessions, embargo_sessions, embargoed_split, horizon_embargo,
@@ -225,6 +225,22 @@ def judged_rows(trades: Iterable[dict], validation: dict | None = None) -> list[
     return [row for row in (policy_row(t, MANAGED_EXIT) for t in trades) if row is not None]
 
 
+def certifying_rows(trades: Iterable[dict]) -> list[dict]:
+    """T-2756: the trades a gate cell or a certification may count. A STORED_DAILY_SURVIVORS trade comes from a universe
+    that cannot see delisted stocks: evidence on the page with its label, never a count toward a verdict."""
+    return [t for t in trades if t.get("universe_basis") != STORED_DAILY_SURVIVORS]
+
+
+def evidence_basis_counts(trades: Iterable[dict]) -> dict[str, int]:
+    """T-2756: trades per point-in-time basis (``universe_basis`` of a stock trade, else ``fo_membership_basis``)."""
+    out: dict[str, int] = defaultdict(int)
+    for t in trades:
+        basis = t.get("universe_basis") or t.get("fo_membership_basis")
+        if basis:
+            out[str(basis)] += 1
+    return dict(sorted(out.items()))
+
+
 def _nest(cells: dict[tuple, dict]) -> dict:
     out: dict[str, dict] = defaultdict(dict)
     for (g, label), value in sorted(cells.items()):
@@ -387,7 +403,7 @@ def gate_cells(trades: list[dict], config: dict, as_of: date | str | None = None
     dev_set = set(dev) if gate.get("development_only", True) else set(dev) | set(hold)
     # T-2421: the split above is over every trade's session (as the information cells of build); the cells judge the
     # certified exit (judged_rows)
-    rows = [t for t in judged_rows(visible, validation)
+    rows = [t for t in certifying_rows(judged_rows(visible, validation))   # T-2756: survivors-only trades never count
             if t["session"] in dev_set and t.get("regime_key") and known_as_of(t, as_of)]
     layer_rows: dict[str, list[dict]] = defaultdict(list)
     for t in rows:

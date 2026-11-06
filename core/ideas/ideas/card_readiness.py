@@ -148,7 +148,7 @@ def type_proof(key: tuple, records: dict | None, families: list[dict] | None, cf
 
     -> {type, proven, why (the card's one-line reason, None when proven), line (the proven type in words), figures,
     failing, n, need, mean_net_rupees, mean_net_r, backtest, label}. Pure."""
-    from ideas.ideas.type_lifecycle import RECENT_ONLY, backtest_evidence
+    from ideas.ideas.type_lifecycle import RECENT_ONLY, backtest_evidence, recent_words
     key = tuple(key)
     need = cfg["type_proof_min_ideas"]
     out = {"type": list(key), "proven": False, "why": None, "line": None, "figures": None, "failing": None, "n": 0,
@@ -207,7 +207,7 @@ def type_proof(key: tuple, records: dict | None, families: list[dict] | None, cf
             "line": (f"Type proven: {figures} over {out['sessions']} trading days (low end of the "
                      f"{cfg['type_proof_ci_level']:.0%} range {rupees(float(out['lower_bound_rupees']), signed=True)}); "
                      f"{backtest} over {ev['trades']:,} modelled trades"
-                     + (" (recent sessions only)" if ev.get("basis") == RECENT_ONLY else "")
+                     + recent_words(ev)
                      # T-2997: a MODELLED-premium backtest figure is an upper bound of the recorded prices
                      + (f". {ev['upper_bound']}" if ev.get("upper_bound") else ""))}
 

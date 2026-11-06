@@ -5565,6 +5565,9 @@ settings:
       ratio_cap: 2.5
     fo_membership:
       missing_history: exclude
+      monthly_list:
+        file: data/fo_list_monthly.json
+        until: '2026-10-13'
       index_since:
         NIFTY:
           from: '2001-06-04'
@@ -5605,8 +5608,9 @@ settings:
     close and an IV that falls as the underlying rises (spot_elasticity fitted on development daily data, UNCALIBRATED);
     fo_membership = only sessions on which the underlying was derivatives-eligible (index launch dates from the NSE
     launch circulars, T-2758, the NIFTY 2001 date UNVALIDATED; NFO catalogue snapshots for stocks; sessions without a
-    point-in-time list are not evaluated). T-2758: MIDCPNIFTY weeklies from its 24 Jan 2022 launch (NSE/FAOP/50968,
-    NSE/FAOP/54335).'
+    point-in-time list are not evaluated). T-2756: from 1 Oct 2025 a monthly list from NSE F&O bhavcopy files, labelled
+    FO_LIST_MONTHLY: a monthly sample, so a join or an exit can be up to about a month off. T-2758: MIDCPNIFTY weeklies
+    from its 24 Jan 2022 launch (NSE/FAOP/50968, NSE/FAOP/54335).'
   evidence:
   - url: https://archives.nseindia.com/content/circulars/FAOP64506.pdf
     title: 'NSE/FAOP/64506, 10 Oct 2024: weekly index options other than NIFTY discontinued; last weeklies BANKNIFTY 13 Nov, MIDCPNIFTY 18 Nov, FINNIFTY 19 Nov 2024'
@@ -5620,6 +5624,15 @@ settings:
   - url: https://archives.nseindia.com/content/circulars/FAOP54335.pdf
     title: 'NSE/FAOP/54335, 7 Nov 2022: MIDCPNIFTY weeklies 7 -> 4 from 7 Dec 2022, existing weeklies kept'
     retrieved: '2026-11-05'
+  - url: https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_YYYYMMDD_F_0000.csv.zip
+    title: 'NSE UDiFF F&O bhavcopy, first trading day of each month from 1 Oct 2025 (T-2756 monthly list; the owner downloaded the files by hand)'
+    retrieved: '2026-11-06'
+  - url: https://archives.nseindia.com/content/circulars/FAOP70954.pdf
+    title: 'NSE/FAOP/70954, 24 Oct 2025: F&O exclusion of four securities, existing contracts till expiry, none from 31 Dec 2025'
+    retrieved: '2026-11-06'
+  - url: https://archives.nseindia.com/content/circulars/FAOP76899.pdf
+    title: 'NSE/FAOP/76899, 14 Oct 2026: F&O on six securities w.e.f. 28 Oct 2026 (a mid-month join)'
+    retrieved: '2026-11-06'
   unit: block
   range: see keys
   risk_class: TRADING_RULE
@@ -5644,8 +5657,15 @@ settings:
       file: catalogue/cm_liquidity_universe.json.gz
       bhavcopy_dir: cm_bhavcopy
       series: [EQ]
+    stored_universe:
+      file: catalogue/stored_daily_universe.json.gz
+      from: '2025-10-01'
+      until: '2026-10-13'
+      lookback_days: 60
   label: Backtest equity
-  meaning: Equity backtest bar size, notional and universe.
+  meaning: 'Equity backtest bar size, notional and universe. T-2756: stored_universe = the house liquidity rule on stored
+    daily bars for 1 Oct 2025 to 13 Oct 2026, labelled STORED_DAILY_SURVIVORS: it cannot see delisted stocks, so its trades
+    never count toward a certification.'
   unit: block
   range: see keys
   risk_class: TRADING_RULE

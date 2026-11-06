@@ -147,6 +147,9 @@ cd mia && python -m ideas.config_context write
 # `python` or the WSL venv; --check to compare). Guard: tests/ops/test_t1611_architecture_diagrams.py; view test:
 # core/web/tests/t1611-architecture-view.test.jsx ("One client unit-test file" bullet below)
 python scripts/architecture_diagrams.py
+# T-2756: the monthly F&O stock list core/backtest/data/fo_list_monthly.json from NSE UDiFF F&O bhavcopy files in a folder
+# (Windows `python`, from core/; the inbox is read-only). A new list changes the backtest fingerprint: commit, deploy, rebuild.
+cd core && python -m backtest.tools.fo_monthly_list --dir ../local-data/bhavcopy-inbox/fo
 # T-2589: the status block at the top of docs/CURRENT_STATE.md (live commit per service, last 5 releases, open P0/P1,
 # what waits on the owner, in-session checks pending) from docs/BOARD.md + local-data/deploy-smoke (desired.json,
 # deploy-log.tsv). The pre-commit hook (and pre-merge-commit) refreshes it on EVERY commit, so nobody runs it by hand;
