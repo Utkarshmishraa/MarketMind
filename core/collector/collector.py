@@ -29,7 +29,7 @@ import shared.data_dirs   # T-2519: the one list of the data folders
 
 from .bars import IST, current_schedule, in_session, minute_floor
 from .spool import SpoolCursor, SpoolWriter, read_ack, tape_open
-from .tiers import RANK as RANK_OF, eviction_victim, normalise, report as tier_report   # DF-4 / T-808
+from .tiers import RANK as RANK_OF, eviction_victim, instrument_capacity, normalise, report as tier_report   # DF-4 / T-808
 from .types import Tick
 from .telemetry import emitter
 
@@ -123,12 +123,19 @@ class Universe:
     # T-1314: pinned quote-only instruments outside ``tokens`` (symbol -> token): subscribed at connect with the
     # universe and never leased or unsubscribed; their ticks keep the latest packet only (no spool, bars or scanner)
     core: Dict[str, int] = field(default_factory=dict)
+    # T-3050: stream-only stocks (symbol -> token, turnover order): pinned like the rest, their ticks reach the spool and a
+    # bars-only runtime (leases.StreamStockRuntime), never warm-up, rules or the scanner. ``stream_wanted``: how many
+    # passed the ranking before the instrument ceiling
+    stream_stocks: Dict[str, int] = field(default_factory=dict)
+    stream_wanted: int = 0
 
     def subscribe_tokens(self) -> List[int]:
-        return sorted(set(self.tokens.values()) | set(self.volume_token.values()) | set(self.core.values()))
+        return sorted(set(self.tokens.values()) | set(self.volume_token.values()) | set(self.core.values())
+                      | set(self.stream_stocks.values()))
 
     def token_symbols(self) -> Dict[int, str]:
-        m = {tok: sym for sym, tok in self.tokens.items()}
+        m = {tok: sym for sym, tok in self.stream_stocks.items()}
+        m.update({tok: sym for sym, tok in self.tokens.items()})
         for sym, tok in self.volume_token.items():
             m[tok] = sym + FUT_SUFFIX
         return m
@@ -191,6 +198,18 @@ def _latest_master(insight_cache: Optional[Path], exchange: str) -> Optional[Pat
     return files[-1] if files else None
 
 
+def _nse_master_tokens(insight_cache: Optional[Path]) -> Dict[Tuple[str, str], int]:
+    """(segment, tradingsymbol) -> token of the newest cached NSE instrument master (segments INDICES and NSE)."""
+    nse: Dict[Tuple[str, str], int] = {}
+    path = _latest_master(insight_cache, "NSE")
+    if path is not None:
+        with open(path, newline="", encoding="utf-8") as fh:
+            for row in csv.DictReader(fh):
+                if row.get("segment") in ("INDICES", "NSE") and row.get("instrument_token"):
+                    nse[(row["segment"], row.get("tradingsymbol", ""))] = int(row["instrument_token"])
+    return nse
+
+
 def core_instruments(cfg, insight_cache: Optional[Path], tokens: Dict[str, int], today: date) -> Dict[str, int]:
     """T-1314: the pinned CORE instruments outside the universe ``tokens`` (symbol -> token), from the cached Kite
     instrument master only (no Kite call, D6). ``universe.core_indices``: F&O roots or NSE index names, resolved by the
@@ -203,13 +222,7 @@ def core_instruments(cfg, insight_cache: Optional[Path], tokens: Dict[str, int],
     want_fno = bool(getattr(ucfg, "core_fno_underlyings", False))
     if not roots and not want_fno:
         return {}
-    nse: Dict[Tuple[str, str], int] = {}                     # (segment, tradingsymbol) -> token
-    path = _latest_master(insight_cache, "NSE")
-    if path is not None:
-        with open(path, newline="", encoding="utf-8") as fh:
-            for row in csv.DictReader(fh):
-                if row.get("segment") in ("INDICES", "NSE") and row.get("instrument_token"):
-                    nse[(row["segment"], row.get("tradingsymbol", ""))] = int(row["instrument_token"])
+    nse = _nse_master_tokens(insight_cache)
     wanted: List[Tuple[str, str]] = [("INDICES", index_spot_name(r) or r) for r in roots]
     if want_fno:   # T-2280: the one F&O-underlying definition, over today's live master (not the catalogue)
         path = _latest_master(insight_cache, "NFO")
@@ -288,7 +301,45 @@ def load_universe(cfg, mia_root: Path, insight_cache: Optional[Path] = None, his
     day = today or datetime.now(IST).date()
     futs = _nearest_fut_tokens(insight_cache, day)
     volume_token = {s: futs[_INDEX_FUT_NAME[s]] for s in idx if _INDEX_FUT_NAME.get(s) in futs}
-    return Universe(tokens, volume_token, kinds, core_instruments(cfg, insight_cache, tokens, day))
+    core = core_instruments(cfg, insight_cache, tokens, day)
+    pinned = set(tokens.values()) | set(volume_token.values()) | set(core.values())
+    extra, wanted = stream_stocks(cfg, replay, insight_cache, pinned, tokens, core, day) if want_stocks else ({}, 0)
+    return Universe(tokens, volume_token, kinds, core, extra, wanted)
+
+
+def stream_stock_room(cfg, pinned: int) -> int:
+    """T-3050: how many stream-only stocks fit: the ceiling less everything pinned and the WHOLE lease room, so at the
+    limit these go first and held contracts, indices and F&O stocks keep their place. Never above max_stocks."""
+    room = int(cfg.ws.instrument_ceiling) - int(pinned) - int(cfg.ws.watch_max)
+    return max(0, min(int(cfg.universe.stream_stocks.max_stocks), room))
+
+
+def stream_stocks(cfg, replay: Path, insight_cache: Optional[Path], pinned: set, tokens: Dict[str, int],
+                  core: Dict[str, int], day: date) -> Tuple[Dict[str, int], int]:
+    """T-3050: ({symbol: token} of the stream-only stocks, how many were wanted). No Kite call: daily bars on the data
+    volume, tokens from the cached master. Any failure leaves the tier empty with a WARN: the core stream never depends
+    on it."""
+    ucfg = getattr(cfg.universe, "stream_stocks", None)
+    if ucfg is None or not ucfg.enabled:
+        return {}, 0
+    from .universe_rank import stream_stock_ranking
+    try:
+        listed = {name: tok for (segment, name), tok in _nse_master_tokens(insight_cache).items()
+                  if segment == "NSE" and tok not in pinned}
+        ranked = stream_stock_ranking(replay / "universe" / "day", listed, set(tokens) | set(core), ucfg, day)
+    except (OSError, ValueError, csv.Error) as exc:
+        log.warning("stream_stocks_unavailable", extra={"log_event": "stream_stocks_unavailable", "log_fields": {
+            "error": type(exc).__name__}})
+        return {}, 0
+    names = [r["symbol"] for r in ranked["selected"]]
+    kept = names[:stream_stock_room(cfg, len(pinned))]
+    _emit("universe_stream_stocks", wanted=len(names), kept=len(kept), pool=ranked["pool"], ranked=ranked["ranked"],
+          unreadable=ranked["unreadable"], version=ranked["version"])
+    if not names or len(kept) < len(names):
+        log.warning("stream_stocks_trimmed", extra={"log_event": "stream_stocks_trimmed", "log_fields": {
+            "wanted": len(names), "kept": len(kept), "pinned": len(pinned), "ceiling": cfg.ws.instrument_ceiling,
+            "first_left_out": names[len(kept):len(kept) + 5]}})
+    return {s: listed[s] for s in kept}, len(names)
 
 
 # --- ports ----------------------------------------------------------------------------------------
@@ -1198,6 +1249,7 @@ class Collector:
             _emit("watch_subscription_changed", added=len(add), dropped=len(drop), watching=len(want),
                   cap=self.watch_max)
         self._check_pinned()
+        self._warn_capacity()
 
     def _check_pinned(self) -> None:
         """T-1314: one WARN a minute while the connected port does not hold every pinned (universe) token."""
@@ -1470,6 +1522,8 @@ class Collector:
         age = None if self._last_tick_at is None else round(now - self._last_tick_at, 3)
         instruments = {}
         for symbol in self._token_symbol.values():
+            if symbol in self.universe.stream_stocks:   # T-3050: counted in ``capacity``; a quiet one never degrades health
+                continue
             tick = self._live_ticks.get(symbol)
             received = None if tick is None else tick.ts_recv
             exchange = None if tick is None else tick.ts_exchange
@@ -1516,7 +1570,25 @@ class Collector:
                 "order_updates": {"seq": self.order_seq, "received": self.order_updates_in,
                                   "kept": len(self.order_updates_kept)},
                 "subscriptions": tier_report(len(self.universe.tokens), self._watch_tier, KITE_INSTRUMENTS_PER_CONNECTION,
-                                             self.tier_refused, self.tier_evicted, connections=1 if self._port_started else 0)}
+                                             self.tier_refused, self.tier_evicted, connections=1 if self._port_started else 0,
+                                             stream_stocks=len(self.universe.stream_stocks)),
+                "capacity": self._capacity()}
+
+    def _capacity(self) -> dict:
+        """T-3050: the instruments on the one socket against Kite's limit (``tiers.instrument_capacity``)."""
+        extra = len(self.universe.stream_stocks)
+        return instrument_capacity(
+            core=len(self._pinned) - extra, stream_stocks=extra, stream_wanted=max(extra, self.universe.stream_wanted),
+            watching=len(self._watch_on), limit=KITE_INSTRUMENTS_PER_CONNECTION,
+            ceiling=int(getattr(self.cfg.ws, "instrument_ceiling", KITE_INSTRUMENTS_PER_CONNECTION)),
+            warn_pct=float(getattr(self.cfg.ws, "instrument_warn_pct", 100.0)))
+
+    def _warn_capacity(self) -> None:
+        """T-3050: one WARN a minute while the socket is near Kite's limit, before anything is refused."""
+        cap = self._capacity()
+        if cap["level"] == "warn" and self._clock() - self._last_emit.get("instrument_capacity_warn", -1e18) >= 60:
+            self._last_emit["instrument_capacity_warn"] = self._clock()
+            log.warning("instrument_capacity_warn", extra={"log_event": "instrument_capacity_warn", "log_fields": cap})
 
     @property
     def gap_open_symbols(self) -> Set[str]:

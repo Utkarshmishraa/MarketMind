@@ -75,13 +75,16 @@ idea_flow:
   # disables the load control (alerts.yaml rule) and then every idea rings. UNCALIBRATED. Window: evidence review 6 Nov 2026
   # (local-data/reviews/2026-11-06-alert-review/evidence.txt: 131 new ideas a day median, peak 20 and 68 in 5 minutes). The
   # order is ideas/ideas/idea_rank.py, one pure function, and it is NOT quality: nothing measured picks winners ahead of time
-  # (0 of 68 session tests pass correction), so the screen says "shown first", never "best". Ready, verified first; index ideas
-  # next (n=17, thin, mainly spread and the owner's own record); then the rest; last, labelled: a missed entry, corrected levels,
+  # (0 of 68 session tests pass correction), so the screen says "shown first", never "best". Ready, verified first; next an
+  # option whose class measures cheap to trade (T-3153, owner 6 Nov: friction_table.json mean half-spread at or under
+  # low_cost_half_spread_pct: NIFTY 0.158 %, BANKNIFTY 0.19 %; not stocks 0.842 %, MIDCPNIFTY 2.838 %, FINNIFTY 3.501 %; the limit
+  # only has to sit in that gap); then the rest; last, labelled: a missed entry, corrected levels,
   # an entry from shown_last_from on. Never ranked by time order, strongest move, modelled expectancy, the day check or premium.
   window_seconds: 300
   rings_per_window: 6
   shown_last_from: "14:30"          # IST or a session anchor (shared.session.resolve_time)
-  rank_weights: {verified: 8, index: 4, shown_last: -8}
+  low_cost_half_spread_pct: 0.5     # % of premium, one side; compared with the measured class figure, never a contract's quote
+  rank_weights: {verified: 8, low_cost: 4, shown_last: -8}
 
 grouping:
   window_seconds: 300              # repeats of the same symbol + type inside this window fold into one row with xN

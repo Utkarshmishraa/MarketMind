@@ -190,6 +190,25 @@ def test_friction_is_one_replaceable_table():
     assert ss.net_rows(held, "NIFTY", measured)[0] == pytest.approx(0.8)
 
 
+def test_the_measured_table_reads_as_rows_per_group_and_time():
+    table = ss.load_friction(Path(ss.__file__).resolve().parents[2] / "config" / "friction_table.json")
+    assert table["label"] == "MEASURED" and {r["who"] for r in table["rows"]} == set(ss.WHO_CLASSES)
+    held = {"r": np.zeros(5), "atr_pct": np.ones(5), f"c{ss.DIM_NAMES.index('time')}": np.arange(5)}
+    stock, nifty, other = (-ss.net_rows(held, who, table) for who in ("STOCK", "NIFTY", "OTHER INDEX"))
+    assert (nifty < other).all() and (stock > 0).all()
+    side, _ = ss.class_side_pct("STOCK", "10:00-11:30", {"premium_bands": [[None, "all"]], "time_bands": [[0, 1440, "day"]], "min_n": 1, "min_sessions": 1, "classes": {"STOCK": {"source": "TAPE"}},
+                                                         "unmeasured_falls_to": {}, "version": "t", "execution_excess": {"charged": ["INDEX|MARKET"], "groups": {"INDEX|MARKET": {"excess_mean": 0.27}}},
+                                                         "cells": {"STOCK|*|day|all": [9, 9, 1.0, 1.0, 2.0], "STOCK|*|*|*": [9, 9, 1.0, 1.0, 2.0]}})
+    assert side == pytest.approx(1.0)                                  # the index excess is not charged on a stock
+    assert stock[1] == pytest.approx(next(r["spot_pct"] for r in table["rows"] if r["who"] == "STOCK" and r["time"] == "10:00-11:30"))
+
+
+def test_a_named_group_wins_over_its_kind_in_the_friction_rows():
+    table = {"rows": [{"who": "NIFTY", "time": "*", "spot_pct": 0.3}, {"who": "index", "time": "*", "spot_pct": 0.1}]}
+    assert ss.friction_of(table, "NIFTY", np.array([0]))[0] == pytest.approx(0.3)
+    assert ss.friction_of(table, "BANKNIFTY", np.array([0]))[0] == pytest.approx(0.1)
+
+
 def test_a_worker_waits_while_free_memory_is_under_the_floor():
     readings = iter([3.0, 5.9, 6.5])
     waits = []
@@ -233,7 +252,7 @@ def test_cell_ids_round_trip():
 def test_a_candidate_becomes_a_config_the_engine_accepts():
     parts = {"average": "DEMA", "fast": 10, "slow": 20, "tf": 45, "entry": "within 3", "direction": "breakout", "who": "STOCK"}
     config, missing = ss.preset(parts, {"supertrend": "both flipped", "volume": ">=1.5x", "rsi": "50-70", "VIX": "<14", "adx": ">=25", "time": "10:00-11:30"})
-    assert config["ema"] == {"fast": 10, "slow": 20, "cross_within_bars": 3, "average": "DEMA"}
+    assert config["ema"] == {"fast": 10, "slow": 20, "cross_within_bars": 3, "average": "DEMA", "only_that_candle": False}
     assert config["supertrend"]["require_flip"] is True and config["volume"]["min_ratio"] == 1.5 and config["extras"]["adx"]["min"] == 25.0
     assert config["extras"]["time_window"]["from_minutes_after_open"] == 45
     assert missing == ["VIX <14"]

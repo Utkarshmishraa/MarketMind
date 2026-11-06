@@ -88,6 +88,7 @@ def _idea_flow(raw: dict) -> dict | None:
                 "rings_per_window": int(_positive(flow["rings_per_window"], "idea_flow.rings_per_window",
                                                   integer=True, allow_zero=True)),
                 "shown_last_from": str(flow["shown_last_from"]),
+                "low_cost_half_spread_pct": _positive(flow["low_cost_half_spread_pct"], "idea_flow.low_cost_half_spread_pct"),
                 "rank_weights": {str(k): float(v) for k, v in flow["rank_weights"].items()}}
     except (KeyError, TypeError, ValueError, AttributeError) as exc:   # AlertConfigError is a ValueError
         _log.warning("idea_flow_invalid: every idea rings: %r", exc)

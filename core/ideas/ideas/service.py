@@ -26,6 +26,7 @@ import shared.session
 from shared import memory_trim
 
 from shared.contracts.kite_history import close_moved
+from shared.contracts.kite_names import index_root
 from shared.observability.incidents import IncidentLog
 from ideas import bar_source, risk_budget, runtime_switches
 from ideas.candles import KiteHistoryError, fetch_zerodha_batch_quotes
@@ -494,6 +495,7 @@ class IdeasService:
         self.lock = asyncio.Lock()
         self.members_cache: tuple[float, dict] | None = None
         self._prev: dict[tuple[str, date], object] = {}
+        self._earlier_read: set[tuple[int, date]] = set()   # T-3148: (token, day) whose earlier sessions were read
         self._daily_rechecked: dict[str, date] = {}   # T-2638: symbol -> session its overlap was re-read fresh
         self._slow_seen: dict[str, float] = {}
         self._equity_triggers: dict[str, list[tuple[str, float, float]]] = {}   # symbol -> (side, trigger, ATR), today
@@ -676,6 +678,19 @@ class IdeasService:
             # T-1976: closed bars are asked for once; T-2166: counted from when the read was sent, not the pass start
             self.cache.answered(token, interval, start, window, now, HISTORY_SENT.get())
         return self.cache.bars(token, interval, start)
+
+    async def _warm_earlier_sessions(self, tokens: list[int], today: date, deadline: float | None) -> None:
+        """The 5-minute bars of the sessions before ``today`` for ``tokens`` that hold none: final bars, one read per
+        series per day through the shared limiter, never per pass. The read ends at the previous session's close (asked
+        as of today's midnight), so market-data serves it from its stored days. T-3148: an index underlying has no
+        slow-lane series, so its card's trend (EMA 50, 50 bars) stayed no data until mid-afternoon on today's bars alone."""
+        start = five_minute_start(today)
+        need = [t for t in tokens if (t, today) not in self._earlier_read
+                and not any(b.session < today for b in self.cache.bars(t, "5m", start))]
+        if need:
+            midnight = datetime(today.year, today.month, today.day, tzinfo=IST)
+            done = await self._prefetch([(t, "5m", start) for t in need], midnight, False, deadline)
+            self._earlier_read.update((t, today) for t, ok in zip(need, done) if ok)
 
     async def _prefetch(self, requests: list[tuple[int, str, datetime]], now: datetime, urgent: bool,
                         deadline: float | None = None) -> list[bool]:
@@ -1148,8 +1163,13 @@ class IdeasService:
         if not any(e.type in confirmation.ENTRY_EVENTS and e.event_id not in known for i in fresh for e in i.events):
             return
         tokens = dict((getattr(self, "_catalogue_memo", None) or (None, ({}, {})))[1][0])
+        # T-3148: an index card is named by its F&O root (idea.symbol "NIFTY"), its bars and levels are held under the
+        # target's spot name ("NIFTY 50"): every NIFTY card read no bars. index_root is the one alias owner.
+        spot_names = {NIFTY_TARGET.root: NIFTY_TARGET.symbol}
         try:
-            tokens.update({t.symbol: t.token for t in index_targets(params.get("staged"))[0]})
+            targets = index_targets(params.get("staged"))[0]
+            tokens.update({t.symbol: t.token for t in targets})
+            spot_names.update({t.root: t.symbol for t in targets})
         except Exception:  # noqa: BLE001 - instruments.yaml unreadable: NIFTY 50 only
             _log.warning("confirmation_index_targets_unreadable", exc_info=True)
         tokens.setdefault(NIFTY_TARGET.symbol, NIFTY_TARGET.token)
@@ -1184,14 +1204,15 @@ class IdeasService:
 
         def inputs_for(idea: Idea, event: IdeaEvent) -> confirmation.Inputs:
             day = event.at.astimezone(IST).date()
-            token = tokens.get(idea.symbol)
+            spot = spot_names.get(index_root(idea.symbol), idea.symbol)
+            token = tokens.get(spot)
             history = self.cache.bars(token, minutes, five_minute_start(day)) if token else []
             session = self.cache.bars(token, "1m", shared.session.fetch_start(day)) if token else []
             quote, state, age = quote_of(idea)
             return confirmation.Inputs(
                 direction=direction_arbiter.direction(idea.kind, idea.side, idea.contract), at=event.at,
                 bars=confirmation.merge_bars(history, session, event.at, cfg["bar_minutes"], cfg["history_bars"]),
-                prev=self._prev.get((idea.symbol, day)), kind=idea.kind, contract=idea.contract, quote=quote,
+                prev=self._prev.get((spot, day)), kind=idea.kind, contract=idea.contract, quote=quote,
                 quote_state=state, quote_age_s=age, vix=vix, rate=rate if isinstance(rate, (int, float)) else None,
                 sessions_to_expiry=options.sessions_to_expiry)
         confirmation.stamp(fresh, known, cfg, inputs_for, why)
@@ -1455,6 +1476,9 @@ class IdeasService:
         own_open, own_events = await self._advance_own_levels(now, tokens, params, deadline)   # T-1491
         created += own_events
         stage_timing.lap("own_levels_s", mark)
+        # T-3148: last of the pass's reads, so a day's two index series never delay an entry (the staged lane starts at
+        # 09:45; the first slow pass ends well before)
+        await self._warm_earlier_sessions([t.token for t in index_targets(params.get("staged"))[0]], today, deadline)
         mark = stage_timing.clock()
         await self._persist_bars(today)
         stage_timing.lap("persist_bars_s", mark)
@@ -2679,9 +2703,7 @@ class IdeasService:
             history = None
             if trial.kind == "supertrend":
                 five_start = five_minute_start(today)
-                if not any(b.session < today for b in self.cache.bars(target.token, "5m", five_start)):
-                    # the warm-up sessions only (final bars): fetched once a day, never per pass
-                    await self._prefetch([(target.token, "5m", five_start)], at, False, deadline)
+                await self._warm_earlier_sessions([target.token], today, deadline)
                 grouped: dict[date, list[Bar]] = {}
                 for b in self.cache.bars(target.token, "5m", five_start):
                     if b.session < today:

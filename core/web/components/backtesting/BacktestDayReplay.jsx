@@ -37,12 +37,13 @@ export default function BacktestDayReplay() {
       if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : `HTTP ${r.status}`);
       if (!Array.isArray(d.timeline)) throw new Error(REVIEW.REPLAY_TEXT.noTimeline);
       if (!d.timeline.length) { setSt({text: REVIEW.REPLAY_TEXT.empty(day), box: REVIEW.REPLAY_TEXT.emptyBox(day), report: null, busy: false}); return; }
+      if (!d.session_open) { setSt({text: REVIEW.REPLAY_TEXT.noOpen(day), box: REVIEW.REPLAY_TEXT.noOpen(day), report: null, busy: false}); return; }
       setPos(d.timeline.length - 1);
       setSt({text: REVIEW.replaySummary(d, day), box: '', report: d, busy: false});
     } catch (e) { setSt({text: REVIEW.REPLAY_TEXT.fail(e.message), box: REVIEW.REPLAY_TEXT.failBox(e.message), report: null, busy: false}); }
   };
   const report = st.report;
-  const bars = useMemo(() => (report ? REVIEW.replayBars(report.timeline, pos, tf) : []), [report, pos, tf]);
+  const bars = useMemo(() => (report ? REVIEW.replayBars(report.timeline, pos, tf, report.session_open) : []), [report, pos, tf]);
   // T-1645: the old replay chart's indicator overlays (dashboard.js MIA_OVERLAYS), from the app's one indicator catalogue
   // and pane rules (components/chart/catalogue.js, pane-data.js paneDrawing), computed on the replayed bars only
   const [indOn, setIndOn] = useState(() => Object.fromEntries(REPLAY_OVERLAYS.map(d => [d.id, d.on])));

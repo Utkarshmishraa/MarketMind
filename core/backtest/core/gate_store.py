@@ -58,7 +58,7 @@ IMPLEMENTATION_FILES = (
     "shared/contracts/strikes.py", "market_rates.py",
     "shared/contracts/option_facts.py",   # 5 Nov: the one IV solver (implied_vol) the staged/confirmation rules call
     "shared/contracts/broker_mis.py",   # T-2235: cash_short reads the MIS square-off times through it (T-1642)
-    "shared/session.py", "option_charges.py", "ideas/ideas/cash_short.py", "ideas/ideas/equity.py",
+    "shared/session.py", "option_charges.py", "quote_tape.py", "ideas/ideas/cash_short.py", "ideas/ideas/equity.py",
     "ideas/ideas/evidence.py", "ideas/ideas/lifecycle.py", "ideas/ideas/messages.py",
     "ideas/ideas/loss_filters.py",   # T-1006: the staged loss filters (simulate_staged, live and backtest)
     "ideas/ideas/options.py", "ideas/ideas/params.py", "ideas/ideas/rvol.py",

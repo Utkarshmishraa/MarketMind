@@ -75,7 +75,8 @@ DEFAULT_CONFIG: dict = {
     "calibration": CALIBRATION,
     "evaluate_at": "entry",
     "timeframe_minutes": 15,
-    "ema": {"fast": 9, "slow": 20, "cross_within_bars": 1, "average": "EMA"},
+    # T-3146 only_that_candle: pass only on candle N after the cross (the setup search's reading of "within N"), not on any of the N
+    "ema": {"fast": 9, "slow": 20, "cross_within_bars": 1, "average": "EMA", "only_that_candle": False},
     "volume": {"enabled": True, "min_ratio": 1.5, "profile_sessions": 10, "profile_min_sessions": 5, "index_volume": "off"},
     "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": True, "require_flip": False, "flip_within_bars": 1,
                    "flip_scope": "all", "min_timeframe_minutes": 15},
@@ -124,7 +125,7 @@ RANGES: dict[str, tuple[type, float, float]] = {
     "extras.spread.max_pct": (float, 0, 100), "extras.premium.max_rupees_per_lot": (float, 1, 10_000_000),
     "extras.nifty_day.since_open_pct": (float, 0, 20), "extras.nifty_day.m60_against_max_pct": (float, 0, 20),
 }
-SWITCHES = ("volume.enabled", "supertrend.require_green", "supertrend.require_flip", "extras.adx.rising",
+SWITCHES = ("ema.only_that_candle", "volume.enabled", "supertrend.require_green", "supertrend.require_flip", "extras.adx.rising",
             *(f"extras.{name}.enabled" for name in DEFAULT_CONFIG["extras"]))
 NIFTY_SIDES, GAP_SIDES = ("with", "against"), ("with", "against", "none")
 DIRECTIONS = {"breakout": 1, "breakdown": -1}
@@ -339,7 +340,7 @@ def _ema_condition(view: _Known, tf: int, direction: int, cfg: dict) -> tuple[di
     found = last_cross(fast, slow, direction, CROSS_SEARCH_BARS)
     since = None if found is None else last - found
     aligned = direction * (fast[-1] - slow[-1]) > 0
-    ok = aligned and since is not None and since < within
+    ok = aligned and since is not None and (since == within - 1 if cfg["only_that_candle"] else since < within)
     value = {"fast": round(fast[-1], 2), "slow": round(slow[-1], 2), "aligned": aligned, "candles_since_cross": since,
              "last_closed": rows[-1].ts.isoformat()}
     side = "above" if direction > 0 else "below"

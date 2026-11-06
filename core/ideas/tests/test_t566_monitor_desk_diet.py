@@ -139,9 +139,9 @@ def test_view_desk_rows_keep_every_field_the_desk_reads(realistic):  # noqa: F81
     for row in rows:
         old = full[row["event_id"]]
         for k in ("event_id", "status", "category", "event_at", "received_at", "title", "symbol", "segment", "test",
-                  "contract_state", "reward_risk", "rr_used", "rr_basis", "decided_at", "decision_note", "provenance",
-                  "decision_snapshot"):
+                  "contract_state", "reward_risk", "rr_used", "rr_basis", "decided_at", "decision_note", "provenance"):
             assert k in row and row[k] == old[k], k
+        assert "decision_snapshot" not in row                            # T-3153: no desk reader (guarded below)
         assert row.get("blocked_by") == old.get("blocked_by")            # present only on a blocked card
         pay = row["payload"]
         for k in ("event_type", "symbol", "price", "side", "kind", "mode", "idea_id", "contract", "backtest_gate"):
@@ -181,13 +181,14 @@ def test_no_desk_reader_uses_a_trimmed_field():
                 r"\bconfig_source\b", r"\bhard_failures\b", r"risk_gate\??\.unavailable\b", r"\.passed\b",
                 r"\bchecklist_item\b", r"(event_check|\bev)\??\.(coverage|unavailable|notes|symbol)\b",
                 r"\bmin_override_chars\b", r"risk_gate\??\.event_type\b",   # T-3115
+                r"\bdecision_snapshot\b",   # T-3153
                 r"\[['\"](level_inputs|short_rule|override|why|config_source|hard_failures|passed)['\"]\]"]
     for name in DESK_READERS:
         text = name.read_text(encoding="utf-8")
         for pattern in patterns:
             hit = re.search(pattern, text)
             assert hit is None, f"{name.name} reads {hit.group(0)!r}"
-    assert set(read_views.DESK_LIST_TRIM) == {"payload.detail", "approval", "risk_gate", "risk_gate.checks",
+    assert set(read_views.DESK_LIST_TRIM) == {"row", "payload.detail", "approval", "risk_gate", "risk_gate.checks",
                                                  "event_check"}
 
 

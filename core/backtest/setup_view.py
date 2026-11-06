@@ -30,6 +30,7 @@ WORDS: dict[str, tuple[str, str]] = {
     "ema.fast": ("Fast average (candles)", "The shorter moving average in the crossover."),
     "ema.slow": ("Slow average (candles)", "The longer moving average; the fast one must cross it. Must be above the fast one."),
     "ema.cross_within_bars": ("Crossed within (candles)", "1 means on the last closed candle; more allows a recent cross."),
+    "ema.only_that_candle": ("Only that candle after the cross", "On: pass only on the candle that number after the cross, as the search tested it. Off: any of those candles."),
     "volume.enabled": ("Need large volume", "The crossing candle must trade more than usual for that time of day."),
     "volume.index_volume": ("Volume rule for an index", "An index has no traded volume. Off leaves the rule out for index ideas; the other choice reads the near-month future's recorded volume."),
     "volume.min_ratio": ("Volume at least (times usual)", "1.5 means one and a half times the usual volume at that time of day."),
@@ -89,7 +90,7 @@ CHOICES = {"timeframe_minutes": [{"value": m, "label": f"{m} minutes"} for m in 
            "extras.who.kind": [{"value": "stock", "label": "stocks"}, {"value": "index", "label": "any index"}, {"value": "NIFTY", "label": "NIFTY"},
                                {"value": "BANKNIFTY", "label": "BANKNIFTY"}, {"value": "other_index", "label": "other indexes"}]}
 GROUPS = (("When and which candle", ("evaluate_at", "timeframe_minutes")),
-          ("Moving average crossover", ("ema.average", "ema.fast", "ema.slow", "ema.cross_within_bars")),
+          ("Moving average crossover", ("ema.average", "ema.fast", "ema.slow", "ema.cross_within_bars", "ema.only_that_candle")),
           ("Volume", ("volume.enabled", "volume.index_volume", "volume.min_ratio", "volume.profile_sessions", "volume.profile_min_sessions")),
           ("Supertrend", ("supertrend.settings", "supertrend.min_timeframe_minutes", "supertrend.require_green", "supertrend.require_flip",
                           "supertrend.flip_within_bars", "supertrend.flip_scope")),
