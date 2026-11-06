@@ -2581,7 +2581,7 @@ class IdeasService:
         nifty1 = self.cache.bars(nifty.token, "1m", session_start)
         nifty5 = pt.five_minute(nifty1, at)
         state: dict[str, str] = {}
-        plans = []
+        plans, waiting = [], []
         for trial in pt.TRIALS:
             target = by_root.get(trial.root)
             if target is None:
@@ -2615,20 +2615,29 @@ class IdeasService:
                               prev_low=getattr(prev, "low", None), history=history)
             if pl is None:
                 state[trial.ticket] = why
+                if why == pt.WAITING_ENTRY and open_ids is None and (c := pt.waiting_contract(
+                        trial, p, params, day, contracts.get(trial.root, []), nifty=nifty5,
+                        prev_low=getattr(prev, "low", None), history=history)) is not None:
+                    waiting.append(c)
                 continue
             plans.append((pl, p, day))
-        if plans:
-            picks = {pl.contract.instrument_token: pl.contract.tradingsymbol for pl, _, _ in plans}
-            await self._lease_picks(picks, params)   # T-2430: on the stream (the paper ledger's quote tape), when on
-            await self._prefetch([(token, "1m", session_start) for token in picks], at, False, deadline)
-        ideas = []
+        planned = {pl.contract.instrument_token: pl.contract.tradingsymbol for pl, _, _ in plans}
+        # T-2430 / T-2981: on the stream from the signal on, when ideas.option_bars_lease_picks is on
+        if planned or waiting:
+            await self._lease_picks({**planned, **{c.instrument_token: c.tradingsymbol for c in waiting}}, params)
+        if planned:
+            await self._prefetch([(token, "1m", session_start) for token in planned], at, False, deadline)
+        ideas, quoted = [], list(waiting)
         for pl, p, day in plans:
             idea, why = pt.idea_of(pl, p, params, day, self.cache.bars(pl.contract.instrument_token, "1m", session_start),
                                    contract_payload)
             state[pl.trial.ticket] = why or ("open" if idea.status == "ACTIVE" else "closed")
+            if idea is None or idea.status == "ACTIVE":
+                quoted.append(pl.contract)
             if idea is not None and (open_ids is None or idea.idea_id in open_ids):
                 ideas.append(idea)
-        self.state["paper_trials"] = {"at": at.isoformat(), "trials": state}
+        self.state["paper_trials"] = {"at": at.isoformat(), "trials": state,
+                                      "quotes": await self._tape_trial_quotes(quoted)}
         # saved only when a trial idea changed since the last pass (a new event or status): no whole-day commit a minute
         seen = self.state.setdefault("paper_trials_saved", {})
         changed = [i for i in ideas if seen.get(i.idea_id) != (len(i.events), i.status)]
@@ -2637,6 +2646,22 @@ class IdeasService:
         saved = await self._commit(changed, [], at, params, {}, None)
         seen.update({i.idea_id: (len(i.events), i.status) for i in changed})
         return saved
+
+    async def _tape_trial_quotes(self, contracts: list[Contract]) -> dict[str, str]:
+        """T-2981 (owner decision 6 Nov 2026 05:40 IST): a trial idea has no inbox card, so no card quote prices its
+        paper entry; only the recorded tape can (paper_ledger.entry_fill TAPE), and the stream's ticks alone never reach
+        that tape. The waiting read (stream first, else one REST batch; live quotes only, nothing while the market is
+        quiet) tapes what it got, so the fill is a recorded price only when a real quote existed then, otherwise it
+        stays FALLBACK = MODELLED. Evidence only: nothing reads this answer to decide anything. -> {tradingsymbol:
+        "recorded" or the reason} for the pass state. Never raises."""
+        if not contracts:
+            return {}
+        answers = await liquidity.prefetch_contract_quotes([contract_payload(c) for c in contracts]) or {}
+        out = {}
+        for c in contracts:
+            quote, why = answers.get(c.tradingsymbol.upper()) or (None, "no quote was returned")
+            out[c.tradingsymbol] = "recorded" if quote else str(why)[:120]
+        return out
 
     def _record_near_misses(self, rows: list[tuple[str, dict]], at: datetime, today: date) -> None:
         """T-2040: append each index side's watch-rule near miss to the idea journal (a row only when the blocking
