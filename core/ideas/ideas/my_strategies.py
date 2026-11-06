@@ -227,7 +227,10 @@ def series_of(closed_15m: Iterable[Bar], today_1m: Iterable[Bar], day: date) -> 
     out: list[Bar] = []
     opens: dict[date, datetime] = {}
     for bar in sorted((b for b in closed_15m if b.session < day), key=lambda b: b.ts):
-        opened = opens.setdefault(bar.session, shared.session.fetch_start(bar.session))
+        day_of = bar.session
+        if day_of not in opens:
+            opens[day_of] = shared.session.fetch_start(day_of)
+        opened = opens[day_of]
         out.append(bar if bar.ts >= opened else Bar(opened, bar.open, bar.high, bar.low, bar.close, bar.volume))
     out += sorted((b for b in today_1m if b.session == day), key=lambda b: b.ts)
     return out
