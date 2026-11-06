@@ -245,7 +245,7 @@ describe('the closing-auction freeze (schedule era NSE-CAS-2026-08)', () => {
   it('option premium keeps trading (no zone) but says the underlying cannot be checked; no zone before the CAS era', () => {
     const prem = deriveChart({ payload: payloadOf(cs), timeframe: '5minute', nowSec: sec('15:22:00'), config, view: resolveView({ kind: 'trade', id: 'P1' }, [OPT], 'premium'), groupsOn });
     expect(prem.zones).toEqual([]);
-    expect(prem.underlyingNote).toBe('Underlying frozen: trigger/invalidation not checkable 15:15–15:35.');
+    expect(prem.underlyingNote).toBe('Underlying frozen: trigger/stop not checkable 15:15–15:35.');
     const old = '2026-07-01';
     const pre = deriveChart({ payload: payloadOf(candles5m('15:25:00', { day: old })), timeframe: '5minute', nowSec: sec('15:27:00', old), config, view: resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []), groupsOn });
     expect(pre.zones).toEqual([]);
@@ -385,7 +385,7 @@ describe('my trade lines from fills (FILLS_FIFO_V1), read-only', () => {
     const carried = tradeLines({ ...OPT, opened_at_basis: 'CARRIED_FROM_EARLIER_SESSION' }, [], { journalOk: false });
     expect(carried.lines[0].title).toBe('YOUR OPEN AVG 118.60 (fill count unavailable) · carried · price derived');
     const und = tradeLines(OPT, [], { basis: 'underlying' });
-    expect(und.lines.map(l => l.title)).toEqual(['RULE INVALIDATION 25,110.00 (underlying points)']);
+    expect(und.lines.map(l => l.title)).toEqual(['Rule stop on NIFTY 25,110.00']);
   });
   it('T-1529: the stop and target lines come only from level_sources; without it they are UNAVAILABLE, never the raw levels', () => {
     // old code: the leg's raw levels (stop 108, current_stop 112, targets) and user_plan drew MIA / YOUR lines anyway

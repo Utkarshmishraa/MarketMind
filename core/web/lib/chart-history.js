@@ -133,6 +133,14 @@ function add(out, group, key, title, value, extra = {}) {
   out.push({ id: `${group}:${key}:${p}`, group, title, price: p, color: chartColor(tone), ...style, ...extra });
 }
 
+/** An option idea's contract in words: `tag` the short name on the chart line ('24500 CE'), `name` the full one. */
+export function ideaContractWords(idea) {
+  const c = idea?.contract || {};
+  const name = String(c.display_name || c.label || c.tradingsymbol || '');
+  const strike = c.strike_display ?? c.strike;
+  return {name, tag: strike != null && c.option_type ? `${strike} ${c.option_type}` : name};
+}
+
 // Idea / pick levels for one symbol, from the Orchestrator ideas API ({entry, stop, targets, symbol, status, side}).
 export function ideaLevelsFor(symbol, ideas) {
   const want = String(symbol || '').toUpperCase().replace(/^NSE:/, '');
@@ -144,12 +152,17 @@ export function ideaLevelsFor(symbol, ideas) {
     if (!sym || (sym !== want && !premium)) continue;
     // Option ideas price the contract, not the underlying: their premium levels would be wrong on a spot chart.
     if (kind === 'opt' && !premium) {
+      // Owner 6 Nov ("there is text saying invalidation"): plain words, and the contract tells two ideas' lines apart;
+      // the server field keeps its name. `source` is the line's tooltip and its small print in the Trade levels list.
+      const {tag: contract, name} = ideaContractWords(idea);
       const inv = num(idea.underlying_invalidation);
-      if (inv !== null) add(out, 'idea', `inv${idea.id}`, `INVALIDATION ${price(inv)}`, inv, { styleKey: 'SL_IDEA', lineStyle: 2 });
+      if (inv !== null) add(out, 'idea', `inv${idea.id ?? name}`, `Idea stop ${price(inv)}${contract ? ` · ${contract}` : ''}`, inv,
+        { styleKey: 'SL_IDEA', lineStyle: 2, source: `Stop on ${sym} for idea ${name || 'with no contract named'}; not your trade` });
       // T-1510: the underlying price when the option idea triggered (the server's underlying_at_entry, ideas/router.py)
       const opened = Array.isArray(idea.events) && idea.events[0]?.detail ? idea.events[0].detail : {};
       const at = num(idea.evidence?.underlying_price ?? idea.underlying_price ?? opened.evidence?.underlying_price);
-      if (at !== null) add(out, 'idea', `trg${idea.id}`, `TRIGGER ${price(at)} (underlying at entry)`, at, { styleKey: 'ENTRY', lineStyle: 2 });
+      if (at !== null) add(out, 'idea', `trg${idea.id ?? name}`, `Idea trigger ${price(at)}${contract ? ` · ${contract}` : ''}`, at,
+        { styleKey: 'ENTRY', lineStyle: 2, source: `${sym} when idea ${name || 'with no contract named'} triggered; not your trade` });
       continue;
     }
     const tag = idea.side ? `${String(idea.side).toUpperCase()} ` : '';

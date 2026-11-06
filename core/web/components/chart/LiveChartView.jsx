@@ -9,7 +9,7 @@ import { candleSession } from '@/lib/market-day';
 // render every state. The chart canvas itself is passed in as `chartSlot` by LiveChart.
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import styles from './LiveChart.module.css';
-import { RANGES, TIMEFRAMES, indicatorColor, rangeForTimeframe } from '@/lib/chart-history';
+import { RANGES, TIMEFRAMES, ideaContractWords, indicatorColor, rangeForTimeframe } from '@/lib/chart-history';
 import { CHART_INDICATORS as INDICATORS } from './catalogue';
 import { hmText } from '@/lib/market-calendar';
 import PairedChart from './PairedChart';
@@ -243,7 +243,7 @@ function LevelsCard({ groupsOn, show, onFocusLevel, lines, mineNotes, hasTrade, 
       <ul className={styles.levelList} aria-label="Trade levels">
         {lines.map(l => (
           <li key={l.id} data-group={l.group}>
-            <button type="button" className={styles.levelButton} data-testid="live-chart-level" aria-label={`Focus chart on ${l.title} at ${fixed(l.price)}`} onClick={() => onFocusLevel(l)}>
+            <button type="button" className={styles.levelButton} data-testid="live-chart-level" aria-label={`Focus chart on ${l.title} at ${fixed(l.price)}`} title={l.source || undefined} onClick={() => onFocusLevel(l)}>
               <i aria-hidden="true" className={styles.swatch} style={{ borderTopColor: l.color, borderTopStyle: LINE_STYLE_CSS[l.lineStyle] || 'solid', borderTopWidth: (l.lineWidth || 1) + 1 }} />
               <span className={styles.levelName}><span className={styles.num}>{l.title}</span>
                 {l.source ? <small className={styles.levelSource} data-testid="live-chart-level-source">{l.source}</small> : null}</span>
@@ -310,7 +310,7 @@ function PastIdeasCard({ ideas, loading = false }) {
     <section className={styles.card} aria-labelledby="live-chart-ideas" data-testid="live-chart-ideas">
       <h2 id="live-chart-ideas" className={styles.cardHead}>Past ideas on this symbol</h2>
       {ideas.length ? <ul className={styles.fillList}>
-        {ideas.map(i => <li key={i.id ?? i.symbol}>{i.kind === 'OPTION' ? 'Option idea' : 'Stock idea'} · {String(i.status || '').toLowerCase()}{i.underlying_invalidation != null ? ` · invalidation ${fixed(i.underlying_invalidation)} (underlying)` : ''}</li>)}
+        {ideas.map(i => <li key={i.id ?? i.symbol}>{i.kind === 'OPTION' ? 'Option idea' : 'Stock idea'} · {String(i.status || '').toLowerCase()}{i.underlying_invalidation != null ? ` · stop on the underlying ${fixed(i.underlying_invalidation)}` : ''}{ideaContractWords(i).name ? ` · ${ideaContractWords(i).name}` : ''}</li>)}
       </ul> : loading ? <Loading label="Loading the past ideas" lines={1} /> : <EmptyState title="No idea on this symbol today" reason="An idea shows here when the Desk raises one for this symbol." today />}
       <p><a href="/orchestrator">Open the Desk ›</a></p>
     </section>
