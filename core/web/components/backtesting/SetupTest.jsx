@@ -4,13 +4,15 @@
 // help); a run is a job in the jobs service, one at a time, refused in session; a saved result stays readable. The server
 // words the result (backtest.setup_view), so the verdict here is never decided by the page. Research only: this tab
 // never changes an alert, and nothing here approves, sizes or places a trade.
-import {useState} from 'react';
+// T-3125: ?card=<id> opens with a named setup's settings (Backtest > My strategies); T-3129: an idea of a run opens its saved chart.
+import {useEffect, useRef, useState} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {Chip, PageLayout} from '@/components/ui';
 import {getJson} from '@/lib/get-json';
 import {deskApi} from '@/components/desk/desk-reads';
 import {STATE_WORDS, clone, compareChoices, countText, figureText, getAt, heldWords, inUse, isOpen, lineFacts, loosePlaces, numberOf,
   problemFor, rText, rangeText, readAnswer, rupeeText, setAt, toneOf} from './setup-test';
+import IdeaChart from './IdeaChart';
 import own from './SetupTest.module.css';
 
 const LONG_READ = 20000;
@@ -64,8 +66,13 @@ function Groups({groups, config, problems, onChange}) {
   })}</>;
 }
 
-/** The result as ranked cards, top line and verdict first. */
-export function resultCards(view) {
+function ChartButton({view, id, onChart}) {
+  if (!view.charts || !id || !onChart) return null;
+  return <button type="button" className={own.pick} data-testid="setup-open-chart" onClick={() => onChart(id)}>Chart</button>;
+}
+
+/** The result as ranked cards, top line and verdict first. ``onChart(ideaId)`` opens an idea's chart. */
+export function resultCards(view, onChart = null) {
   const tries = view.tries || {};
   const without = view.robust || {};
   return [
@@ -94,13 +101,18 @@ export function resultCards(view) {
     {id: 'ideas', title: 'Ideas that qualified', urgency: 'info', count: (view.ideas || []).length, body: (view.ideas || []).length ? <ul className={own.list} data-testid="setup-ideas">
       {view.ideas.map(idea => <li key={idea.id}><span className={own.head}><span>{idea.idea}</span>
         <span>{idea.has_result ? `${rText(idea.net_r)} · ${rupeeText(idea.net_rs)}` : 'no result'}</span></span>
-        <span className={own.sub}>{idea.session} {idea.time || ''}. {idea.outcome}{idea.note ? `. ${idea.note}` : ''}</span></li>)}
-      {view.ideas_not_shown ? <li className={own.sub}>And {countText(view.ideas_not_shown)} more, not listed.</li> : null}</ul> : <p className={own.say}>No idea qualified.</p>},
+        <span className={own.sub}>{idea.session} {idea.time || ''}. {idea.outcome}{idea.note ? `. ${idea.note}` : ''} </span><ChartButton view={view} id={idea.id} onChart={onChart} /></li>)}
+      {view.ideas_not_shown ? <li className={own.sub}>And {countText(view.ideas_not_shown)} more, not listed.</li> : null}
+      {!view.charts ? <li className={own.sub} data-testid="setup-no-charts">This run was saved before charts existed: run it again to open each idea's chart.</li> : null}</ul> : <p className={own.say}>No idea qualified.</p>},
+    ...((view.near || []).length ? [{id: 'near', title: 'Did not qualify, closest first', urgency: 'info', count: view.near.length, body: <ul className={own.list} data-testid="setup-near">
+      {view.near.map(idea => <li key={idea.id}><span className={own.head}><span>{idea.idea}</span>
+        <span>{idea.has_result ? `${rText(idea.net_r)} · ${rupeeText(idea.net_rs)}` : 'no result'}</span></span>
+        <span className={own.sub}>{idea.session} {idea.time || ''}. Stopped by {(idea.stopped_by || []).join(', ')}. </span><ChartButton view={view} id={idea.id} onChart={onChart} /></li>)}</ul>}] : []),
     {id: 'winners', title: `Named winners of ${view.winners?.day || 'the day'}`, urgency: 'info', body: !view.winners?.in_range
       ? <p className={own.say}>These dates do not include that day.</p>
       : (view.winners.rows || []).length ? <ul className={own.list} data-testid="setup-winners">{view.winners.rows.map(w => <li key={`${w.idea}${w.time}`}>
         <span className={own.head}><span>{w.idea}</span><span>{w.caught ? 'Caught' : 'Missed'}</span></span>
-        <span className={own.sub}>{w.net_r == null ? 'no result' : `${rText(w.net_r)} · ${rupeeText(w.net_rs)}`}{w.stopped_by?.length ? `. Stopped by ${w.stopped_by.join(', ')}` : ''}{w.no_data?.length ? `. No data for ${w.no_data.join(', ')}` : ''}</span></li>)}</ul>
+        <span className={own.sub}>{w.net_r == null ? 'no result' : `${rText(w.net_r)} · ${rupeeText(w.net_rs)}`}{w.stopped_by?.length ? `. Stopped by ${w.stopped_by.join(', ')}` : ''}{w.no_data?.length ? `. No data for ${w.no_data.join(', ')}` : ''} </span><ChartButton view={view} id={w.id} onChart={onChart} /></li>)}</ul>
         : <p className={own.say}>No named winner was entered that day.</p>},
     ...((view.nearby || []).length ? [{id: 'nearby', title: 'Nearby settings', urgency: 'info', count: view.nearby.length, body: <>
       <p className={own.say}>Highest average first. The top row is the luckiest of these tries, not the best setting. Look for neighbours that agree.</p>
@@ -128,7 +140,7 @@ export function runRow(run, onOpen) {
     {run.state === 'DONE' && onOpen ? <button type="button" className={own.pick} onClick={() => onOpen(run.run_id)}>Open</button> : null}</li>;
 }
 
-export default function SetupTest() {
+export default function SetupTest({card = null}) {
   const client = useQueryClient();
   const form = useQuery({queryKey: ['setup-test-form'], retry: false, refetchOnWindowFocus: false, queryFn: () => getJson(`${deskApi()}/setup-test/form`)});
   const setups = useQuery({queryKey: ['setup-test-setups'], retry: false, refetchOnWindowFocus: false, queryFn: () => getJson(`${deskApi()}/setup-test/setups`)});
@@ -143,6 +155,16 @@ export default function SetupTest() {
   const [busy, setBusy] = useState(false);
   const [opened, setOpened] = useState('');
   const [pair, setPair] = useState({a: '', b: ''});
+  const [chartOf, setChartOf] = useState(null);
+  const named = useQuery({queryKey: ['setup-test-named'], enabled: Boolean(card), retry: false, refetchOnWindowFocus: false,
+    queryFn: () => getJson(`${deskApi()}/setup-test/named`, LONG_READ)});
+  const loadedCard = useRef(null);
+  useEffect(() => {   // T-3125: once, when the named setup asked for in the address has arrived
+    const found = (named.data?.cards || []).find(c => c.id === card);
+    if (!found || loadedCard.current === card) return;
+    loadedCard.current = card;
+    setEdited(clone(found.config)); setName(found.name); setMessage(`Loaded ${found.name}. Runs under this name count as its tries.`);
+  }, [card, named.data]);
   const body = form.data;
   const config = edited || (body ? clone(body.defaults) : null);
   const list = runs.data?.runs || [];
@@ -217,7 +239,9 @@ export default function SetupTest() {
       {loose.length ? <div className={own.bad}><ul>{loose.map(p => <li key={p.path + p.text}>{p.label}: {p.text}</li>)}</ul></div> : null}
       {problems.length ? <div className={own.bad} data-testid="setup-problems"><ul>{problems.map(p => <li key={p.path + p.text}>{p.label}: {p.text}</li>)}</ul></div> : null}
     </section>},
-    ...(result.data ? resultCards(result.data) : []),
+    ...(chartOf && chartOf.run === shown ? [{id: 'chart', title: 'Idea chart', urgency: 'watch', chip: <button type="button" className="ui-btn" onClick={() => setChartOf(null)}>Close</button>,
+      body: <IdeaChart run={chartOf.run} idea={chartOf.idea} />}] : []),
+    ...(result.data ? resultCards(result.data, idea => setChartOf({run: shown, idea})) : []),
     ...(result.error ? [{id: 'result-error', title: 'Result', urgency: 'info', body: <p className={own.say} role="status">{result.error.message}</p>}] : []),
     {id: 'runs', title: 'Past runs', urgency: 'info', count: list.length, body: <>
       {list.length ? <ul className={own.list} data-testid="setup-runs">{list.map(item => runRow(item, setOpened))}</ul> : <p className={own.say}>No run yet.</p>}

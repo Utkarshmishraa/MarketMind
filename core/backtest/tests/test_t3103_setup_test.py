@@ -14,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from backtest import alert_filter as af
-from backtest import setup_runs, setup_view
+from backtest import setup_chart, setup_runs, setup_view
 from backtest.tools import alert_filter_lab as lab
 from ideas import ask_contract, setup_test_router
 from ideas.ideas.card_readiness import settings as proof_settings
@@ -185,7 +185,7 @@ def client(dirs):
     return TestClient(app)
 
 
-@pytest.mark.parametrize("path", ["form", "setups", "runs", "runs/S20261106T120000Z", "compare?a=x&b=y"])
+@pytest.mark.parametrize("path", ["form", "setups", "runs", "runs/S20261106T120000Z", "compare?a=x&b=y", "chart?run=S20261106T120000Z&idea=a", "named"])
 def test_a_viewer_is_refused_every_read(client, path):
     client.headers.pop(LOOPBACK_WRITE_HEADER, None)
     assert client.get(f"/api/ideas/setup-test/{path}").status_code == 403
@@ -299,7 +299,7 @@ def test_the_nearby_grid_keeps_the_other_settings_and_names_the_real_fast_line(s
     assert all(g["qualify"] == 0 for g in out["grid"])   # the window the owner set still holds: nothing fits it
 
 
-def test_a_run_writes_only_its_folder_and_the_trial_rows(stores, tmp_path):
+def test_a_run_writes_only_its_folder_and_the_tries_file(stores, tmp_path):
     before = {p: p.read_bytes() for p in stores.rglob("*") if p.is_file()}
     folder = tmp_path / "run"
     folder.mkdir()
@@ -307,7 +307,9 @@ def test_a_run_writes_only_its_folder_and_the_trial_rows(stores, tmp_path):
     ledger = tmp_path / "trials.jsonl"
     view = setup_runs.compute(folder, lab.paths_of(stores), ledger, AFTER_CLOSE)
     assert {p: p.read_bytes() for p in stores.rglob("*") if p.is_file()} == before
-    assert {p.name for p in folder.iterdir()} == {setup_runs.REQUEST_FILE, setup_runs.RESULT_FILE, setup_runs.VIEW_FILE}
+    assert {p.name for p in folder.iterdir()} == {setup_runs.REQUEST_FILE, setup_runs.RESULT_FILE, setup_runs.VIEW_FILE, "charts"}
+    assert view["charts"] is True
+    assert setup_chart.load(folder, "entered")["idea"] == "ABC NOV 110 CE" and setup_chart.load(folder, "never")["outcome"]["outcome"] == "No result: never entered"
     assert view["tries"]["added"] == 1
     assert view["verdict"]["word"] == setup_view.NOT_PROVEN
     assert view["top_line"] == "2 of 2 ideas qualified; 1 has a result"
@@ -315,18 +317,18 @@ def test_a_run_writes_only_its_folder_and_the_trial_rows(stores, tmp_path):
     assert never["outcome"] == "No result: never entered" and never["net_r"] is None
 
 
-# ---------- trial rows
+# ---------- tries (T-3123: per setup, test_t3125_named_setups.py)
 
-def test_a_new_config_adds_a_trial_the_same_config_none_and_nearby_counts_each(tmp_path):
-    ledger = tmp_path / "trials.jsonl"
+def test_a_new_config_adds_a_try_the_same_config_none_and_nearby_counts_each(tmp_path):
+    tries = tmp_path / "tries.jsonl"
     cfg = af.validate_config()
-    first = setup_runs.record_trials(cfg, None, DAY, ledger)
-    assert first["added"] == 1 and first["total"] >= 1
-    assert setup_runs.record_trials(cfg, None, "2026-11-07", ledger) == {"added": 0, "total": first["total"]}
-    other = setup_runs.record_trials(af.validate_config({"volume": {"min_ratio": 2.0}}), [{"variant": "a"}, {"variant": "b"}], DAY, ledger)
-    assert other == {"added": 3, "total": first["total"] + 3}
-    row = json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])
-    assert row["ticket"] == "T-3103" and row["exploratory"] is True and row["family"] == lab.FAMILY and row["status"] == "STUDY_VARIANT"
+    first = setup_runs.record_tries(cfg, None, "mine", DAY, tries)
+    assert first == {"added": 1, "total": 1}
+    assert setup_runs.record_tries(cfg, None, "mine", "2026-11-07", tries) == {"added": 0, "total": 1}
+    other = setup_runs.record_tries(af.validate_config({"volume": {"min_ratio": 2.0}}), [{"variant": "a"}, {"variant": "b"}], "mine", DAY, tries)
+    assert other == {"added": 3, "total": 4}
+    row = json.loads(tries.read_text(encoding="utf-8").splitlines()[0])
+    assert row["setup"] == "mine" and row["exploratory"] is True
 
 
 # ---------- the result page

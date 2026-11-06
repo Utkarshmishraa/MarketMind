@@ -8025,6 +8025,12 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 ignored:
+- file: core/config/my_strategies.yaml
+  pattern: strategies*
+  reason: "T-3125: the named research setups, each row its name, status, evidence and settings under test. Every setting is checked by backtest.alert_filter.validate_config and UNCALIBRATED; the proof rule is unchanged; never an order."
+- file: core/config/my_strategies.yaml
+  pattern: schema_version
+  reason: The file's format number; not a setting.
 - file: core/config/gap_beta.yaml
   pattern: source.*
   reason: Where the gap betas were measured (review file and date); documentation, not a setting.

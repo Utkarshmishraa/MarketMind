@@ -2,6 +2,7 @@
 // keeps the form's values, reads its answers and formats figures with the app's one money and R formats.
 import {sentenceMoney} from '@/lib/ui-core/money.js';
 import rFormat from '@/lib/r-format.js';
+import {chartColor} from '@/lib/chart-palette';
 
 export const STATE_WORDS = Object.freeze({QUEUED: 'Queued', RUNNING: 'Running', DONE: 'Done', FAILED: 'Failed', REFUSED: 'Refused'});
 export const isOpen = run => run?.state === 'QUEUED' || run?.state === 'RUNNING';
@@ -58,6 +59,7 @@ export function figureText(value, kind) {
   if (kind === 'r') return rText(value);
   if (kind === 'rupees') return rupeeText(value);
   if (kind === 'count') return countText(value);
+  if (kind === 'pct') return value == null ? '—' : `${value}%`;
   return value == null ? '—' : String(value);
 }
 
@@ -83,6 +85,43 @@ export function lineFacts(line) {
     {key: 'stressRs', label: 'After spread, one lot', value: rupeeText(line.stress_rs_per_lot), tone: toneOf(line.stress_rs_per_lot)},
     {key: 'range', label: 'Likely average, by day', value: rangeText(line.ci95)},
   ];
+}
+
+/** T-3129: what the chart draws from a saved idea chart: its lines, the crossing candle's marker, a stock idea's levels. An
+ *  option's levels are premiums and its candles the underlying's, so they are stated in words and never drawn. */
+export function chartView(body) {
+  const line = (id, tone, points, scale) => ({id, color: chartColor(tone), points: points || [], ...(scale ? {scale} : {})});
+  const up = body.direction > 0;
+  const last = body.candles.at(-1);
+  const markers = [
+    ...(body.cross?.found && body.cross.on_chart ? [{time: body.cross.time, position: up ? 'belowBar' : 'aboveBar', color: chartColor('dec'), shape: up ? 'arrowUp' : 'arrowDown', text: 'Cross'}] : []),
+    ...(last ? [{time: last.time, position: up ? 'aboveBar' : 'belowBar', color: chartColor('muted'), shape: 'circle', text: 'Last before the idea'}] : []),
+  ];
+  const level = (price, title, tone) => (price == null ? [] : [{price, title, color: chartColor(tone)}]);
+  const lines = body.levels?.draw ? [...level(body.levels.entry, 'Entry', 'text'), ...level(body.levels.stop, 'Stop', 'down'),
+    ...(body.levels.targets || []).flatMap((t, i) => level(t, `Target ${i + 1}`, 'up'))] : [];
+  return {
+    candles: body.candles, markers, lines,
+    overlays: [line('fast', 'dec', body.fast?.points), line('slow', 'act', body.slow?.points),
+      ...(body.supertrends || []).map((st, i) => line(st.id, i ? 'muted' : 'lineStrong', st.points)), line('usual', 'text', body.usual, 'vol')],
+  };
+}
+
+/** The crossing candle's volume against its usual, in words. */
+export function volumeWords(volume) {
+  if (!volume) return '';
+  const rule = volume.rule === 'on' ? `The rule asks for ${volume.min_ratio} times the usual.` : '';
+  const said = volume.usual != null
+    ? `That candle traded ${countText(volume.volume)}, usual for that time of day ${countText(Math.round(volume.usual))}: ${volume.ratio} times.`
+    : `No usual volume to compare: ${volume.unknown || 'not enough earlier days'}.`;
+  return [said, rule, volume.note].filter(Boolean).join(' ');
+}
+
+/** The idea's levels, in words, naming what they are prices of. */
+export function levelsWords(levels) {
+  if (!levels) return '';
+  const targets = (levels.targets || []).join(', ');
+  return `Entry ${levels.entry ?? 'not recorded'}, stop ${levels.stop ?? 'not recorded'}, targets ${targets || 'not recorded'} (${levels.basis}).`;
 }
 
 /** The saved runs a compare can pick from. */

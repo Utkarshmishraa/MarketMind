@@ -1,0 +1,45 @@
+# T-3125 / T-3144 (owner, 6 Nov 2026): the one list of named setups. Backtest > My strategies draws a card per row, and the live
+# alerts and the Desk's My strategy column read the same rows, so they stay one list.
+#   id, name    what every screen calls it
+#   settings    backtest.alert_filter settings over its defaults (validate_config checks them; a typo fails its test)
+#   status      research = runs only in Test a setup; live = reaches alerts, labelled with its evidence, never an order
+#   evidence    one line of plain words, shown wherever the setup is. Every setting is a PARAMETER UNDER TEST, UNCALIBRATED: none of
+#               these passed the proof rule (card_readiness.type_proof), whatever the status here says.
+# Figures and tuning notes per id: core/backtest/setup_cards.json.
+schema_version: 1
+strategies:
+  - id: ema-9-20-supertrend
+    name: "EMA 9/20 + Supertrend"
+    status: research
+    evidence: "exploratory: 17 ideas with a result in 8 days, +0.15 R, the range crosses zero, nearly all from one idea"
+    settings: {}
+  - id: dema-10-20-supertrend
+    name: "DEMA 10/20 + Supertrend"
+    status: research
+    evidence: "exploratory: on stocks at 15 minutes, breakout -0.32 R on 36 ideas, breakdown +0.17 R on 13, range crosses zero"
+    settings: {"ema": {"average": "DEMA", "fast": 10, "slow": 20}}
+  - id: stock-breakout-ema-45
+    name: "Stock breakout, EMA 9/20, 45 min"
+    status: research
+    evidence: "exploratory, did not beat the luck test: +0.31 R on 233 replay trades, no real premium"
+    settings: {"timeframe_minutes": 45, "ema": {"cross_within_bars": 2}, "volume": {"enabled": true, "min_ratio": 1.5}, "supertrend": {"require_green": false}, "extras": {"adx": {"enabled": true, "min": 25.0}, "days_to_expiry": {"enabled": true, "min": 2, "max": 3}, "direction": {"enabled": true, "side": "breakout"}, "who": {"enabled": true, "kind": "stock"}}}
+  - id: stock-breakdown-ema-30
+    name: "Stock breakdown, EMA 9/21, 30 min"
+    status: research
+    evidence: "exploratory, did not beat the luck test: +0.72 R on 200 replay trades, no real premium, mostly in falling markets"
+    settings: {"timeframe_minutes": 30, "ema": {"slow": 21, "cross_within_bars": 5}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "extras": {"adx": {"enabled": true, "min": 25.0, "rising": true}, "gap": {"enabled": true, "side": "with"}, "days_to_expiry": {"enabled": true, "min": 0, "max": 1}, "direction": {"enabled": true, "side": "breakdown"}, "who": {"enabled": true, "kind": "stock"}}}
+  - id: other-index-breakdown-dema-45
+    name: "Other indexes breakdown, DEMA 5/13, 45 min"
+    status: research
+    evidence: "exploratory, did not beat the luck test: +0.23 R on 198 replay trades, no real premium"
+    settings: {"timeframe_minutes": 45, "ema": {"average": "DEMA", "fast": 5, "slow": 13, "cross_within_bars": 2}, "volume": {"enabled": false}, "supertrend": {"settings": [[10, 3]]}, "extras": {"strength": {"enabled": true}, "direction": {"enabled": true, "side": "breakdown"}, "who": {"enabled": true, "kind": "other_index"}}}
+  - id: banknifty-breakdown-dema-15
+    name: "BANKNIFTY breakdown, DEMA 10/20, 15 min"
+    status: research
+    evidence: "exploratory, did not beat the luck test: +0.33 R on 122 replay trades, no real premium, nearly all from range days"
+    settings: {"ema": {"average": "DEMA", "fast": 10, "slow": 20, "cross_within_bars": 2}, "volume": {"enabled": false}, "extras": {"nifty_day": {"enabled": true, "side": "with", "since_open_pct": 0.15, "m60_against_max_pct": 20.0}, "direction": {"enabled": true, "side": "breakdown"}, "who": {"enabled": true, "kind": "BANKNIFTY"}}}
+  - id: index-breakout-ema-45
+    name: "Index breakout, EMA 9/20, 45 min"
+    status: research
+    evidence: "exploratory, did not beat the luck test: +0.07 R on 625 replay trades, range crosses zero, no real premium"
+    settings: {"timeframe_minutes": 45, "volume": {"enabled": false}, "extras": {"direction": {"enabled": true, "side": "breakout"}, "who": {"enabled": true, "kind": "index"}}}
