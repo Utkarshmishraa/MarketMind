@@ -55,9 +55,9 @@
 - T-2892 P1 (todo): Option bars still fall back to Kite history in session (~520 option history reads 09:30-10:30, historical bus…
 - … and 26 more (Development page)
 
-**Waits on the owner** (0; the Development page's Needs you rule):
+**Waits on the owner** (1; the Development page's Needs you rule):
 
-- none
+- T-3109 (in review): News story briefing by local RAG (owner 6 Nov): per story what is known from all its reports, related earlier…
 
 **In-session checks pending** (38; open tickets whose notes say Monday or in session):
 
