@@ -96,6 +96,14 @@ describe('zoom and pan', () => {
   const derive = visible => deriveChart({ payload: { candles: [...NIFTY, { time: FORMING_1415, open: 24807, high: 24832, low: 24787, close: 24827 }], levels: {}, is_index: true, source: 'kite' },
     timeframe: '15minute', nowSec: at(20) + 660, config, view, groupsOn: LEVEL_GROUPS_DEFAULT, visible }).trend;
 
+  it('an option premium chart draws none and says the lines belong to the underlying; its underlying view still draws them', () => {
+    const on = basis => deriveChart({ payload: { candles: [...NIFTY], levels: { swings: derive(null) && undefined } },
+      timeframe: '15minute', nowSec: at(20) + 660, config, view: { ...view, option: true, basis }, groupsOn: LEVEL_GROUPS_DEFAULT, visible: null }).trend;
+    expect(on('premium').lines).toEqual([]);
+    expect(on('premium').reason).toContain('underlying');
+    expect(on('spot').reason).not.toContain('Drawn on the underlying only');
+  });
+
   it('the lines are the same at every zoom: they come from everything loaded, not the swings in view', () => {
     const whole = derive(null);
     expect(whole.lines.length).toBeGreaterThan(0);
