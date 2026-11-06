@@ -14,13 +14,14 @@ from __future__ import annotations
 from ideas import research_loop as rl
 from ideas.ideas import card_readiness, desk_action
 from ideas.ideas import type_lifecycle as L
+from ideas.tests.proof_fixtures import figures, with_days
 from ideas.tests.test_t2688_idea_type_proof import _verdict, cfg  # noqa: F401  (fixture)
 
 BREAKOUT = ("INTRADAY_BREAKOUT", "BUY", "OPTION")
 BREAKDOWN = ("INTRADAY_BREAKDOWN", "BUY", "OPTION")
 # the live 5 Nov paper records and backtest rows (the backtest tests only the STAGED families)
-LIVE_RECORDS = {BREAKOUT: {"n": 100, "mean_net_rupees": 146.97, "mean_net_r": -0.0625},
-                BREAKDOWN: {"n": 48, "mean_net_rupees": 350.64, "mean_net_r": 0.2033}}
+LIVE_RECORDS = {BREAKOUT: with_days({"n": 100, "mean_net_rupees": 146.97, "mean_net_r": -0.0625}),
+                BREAKDOWN: with_days({"n": 48, "mean_net_rupees": 350.64, "mean_net_r": 0.2033})}
 LIVE_FAMILIES = [{"family": "STAGED_BREAKDOWN", "side": "PE", "trades": 1389, "expectancy_rs": -186.68,
                   "certification": "NOT_CERTIFIED"},
                  {"family": "STAGED_BREAKOUT", "side": "CE", "trades": 1747, "expectancy_rs": -150.0,
@@ -52,7 +53,8 @@ def test_every_reader_gives_the_same_answer_for_the_live_5_nov_record(cfg):  # n
         assert report[key[0]]["readiness"] == "WATCH ONLY" and report[key[0]]["readiness_reason"] == fact["unproven"]
     _, breakdown = _verdict(LIVE_RECORDS, cfg, _idea(BREAKDOWN), families=LIVE_FAMILIES)
     assert breakdown["watch_reason"] == ("Type not proven yet: 48 paper ideas, +0.20 R, +₹351 avg, but the backtest "
-                                         "does not support it yet (no backtest of this type)")
+                                         "does not support it yet (no backtest of this type, so its lifecycle is "
+                                         "still Research)")
 
 
 def test_rupees_positive_but_r_negative_is_not_proven(cfg):  # noqa: F811
@@ -67,7 +69,7 @@ def test_rupees_positive_but_r_negative_is_not_proven(cfg):  # noqa: F811
 def test_a_backtest_that_does_not_support_the_type_is_not_proven(cfg):  # noqa: F811
     good = {BREAKDOWN: LIVE_RECORDS[BREAKDOWN]}
     _, missing = _verdict(good, cfg, _idea(BREAKDOWN), families=[])
-    assert "but the backtest does not support it yet (no backtest of this type)" in missing["watch_reason"]
+    assert "but the backtest does not support it yet (no backtest of this type" in missing["watch_reason"]
     losing = [{"family": "INTRADAY_BREAKDOWN", "side": "PE", "trades": 800, "expectancy_rs": -25.0}]
     _, lost = _verdict(good, cfg, _idea(BREAKDOWN), families=losing)
     assert lost["watch_reason"].endswith("but the backtest does not support it yet (800 modelled trades, −₹25 per "
@@ -82,8 +84,8 @@ def test_all_conditions_met_is_proven_for_every_reader(cfg):  # noqa: F811
     good = {BREAKDOWN: LIVE_RECORDS[BREAKDOWN]}
     fact, out = _verdict(good, cfg, _idea(BREAKDOWN), families=supported)
     assert out["desk_action"] == desk_action.TAKE, out
-    assert fact["proven"] == ("Type proven: 48 paper ideas, +0.20 R, +₹351 avg; backtest +₹25 per trade over 800 "
-                              "modelled trades")
+    assert fact["proven"] == ("Type proven: 48 paper ideas, +0.20 R, +₹351 avg over 10 trading days (low end of the "
+                              "90% range +₹351); backtest +₹25 per trade over 800 modelled trades")
     assert card_readiness.proven_types(good, supported, cfg)["text"] == (
         "Proven idea types: Intraday breakdown (option buy) 48 ideas, +0.20 R, +₹351 avg")
     assert L.stage(BREAKDOWN, supported, good, cfg)["state"] == L.PROVEN
@@ -106,4 +108,4 @@ def test_the_record_carries_the_r_mean_of_the_same_rows():
     from ideas.paper_scores import type_records
     from ideas.tests.test_t2688_idea_type_proof import row
     rows = [row(i, 300.0, family="INTRADAY_BREAKOUT") for i in range(3)] + [row(9, -600.0, family="INTRADAY_BREAKOUT")]
-    assert type_records(rows)[BREAKOUT] == {"n": 4, "mean_net_rupees": 75.0, "mean_net_r": 0.075}
+    assert figures(type_records(rows)[BREAKOUT]) == {"n": 4, "mean_net_rupees": 75.0, "mean_net_r": 0.075}

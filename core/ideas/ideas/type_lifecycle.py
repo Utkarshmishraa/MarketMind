@@ -13,7 +13,9 @@ Ladder (each stage needs the one before it, so an untested type can never jump t
   BACKTESTED             backtest evidence, no priced paper idea yet
   PAPER TESTING          paper ideas, fewer than the proof minimum (card_readiness.type_proof_min_ideas)
   PROVEN                 card_readiness.type_proof holds (minimum reached, rupee AND R mean after costs positive,
-                         the backtest makes money after costs)
+                         T-2766: enough trading days, no day too large a share, the session-clustered bootstrap
+                         lower bound of the rupee mean above zero, the backtest makes money after costs). A type at
+                         RESEARCH (no backtest evidence) is never proven, so never Ready, whatever its paper record
   READY FOR USER REVIEW  PROVEN and the family's backtest holdout is CERTIFIED: the owner's review / approval is next
 WATCH (off the ladder): the minimum is reached but type_proof fails (it names the failing condition).
 An unreadable input gives no stage (``state`` None, the reason in words), never a guess.
@@ -179,10 +181,13 @@ def families_of(summary: dict | None) -> list[dict] | None:
     return list(summary.get("families") or []) + list(summary.get("recent_only_families") or [])
 
 
-RULE_TEXT = ("Each stage needs the one before it: an idea type without backtest evidence stays Research whatever its "
-             "paper record. Proven is the Desk's one proof rule (30+ paper ideas whose rupee average and R average "
-             "after costs are both positive, and a backtest that makes money after costs); modelled, replayed and "
-             "test numbers never count as paper proof.")
+def rule_text(cfg: dict | None) -> str:
+    """The ladder rule in words; the proof thresholds come from the one rule (card_readiness.proof_rule, T-2766)."""
+    from ideas.ideas import card_readiness
+    proof = card_readiness.proof_rule(cfg) if cfg is not None else "the proof rule could not be read"
+    return ("Each stage needs the one before it: an idea type without backtest evidence stays Research whatever its "
+            f"paper record. Proven is the Desk's one proof rule ({proof}); modelled, replayed and test numbers never "
+            "count as paper proof.")
 
 
 def view(trading_db, backtest_source) -> dict:
@@ -194,9 +199,10 @@ def view(trading_db, backtest_source) -> dict:
         families = families_of(backtest_source())
     except Exception:  # noqa: BLE001 - unreadable backtest: stated in every row
         families = None
+    cfg = rule()
     return {"label": "LIVE-DATA PAPER OUTCOME", "backtest_label": "MODELLED / SYNTHETIC", "ladder": list(LADDER),
-            "off_ladder": WATCH, "rule": RULE_TEXT, "decision_support_only": True,
-            "types": stages(families, card_readiness.type_records(trading_db), rule())}
+            "off_ladder": WATCH, "rule": rule_text(cfg), "decision_support_only": True,
+            "types": stages(families, card_readiness.type_records(trading_db), cfg)}
 
 
 _KEPT: dict = {"families": None}

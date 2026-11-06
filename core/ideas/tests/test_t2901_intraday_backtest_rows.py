@@ -15,11 +15,12 @@ from backtest.core import engine, regime_report
 from ideas import backtest_summary as bs
 from ideas.ideas import card_readiness, options, simulate
 from ideas.ideas import type_lifecycle as L
+from ideas.tests.proof_fixtures import with_days
 from ideas.tests.test_t2688_idea_type_proof import cfg  # noqa: F401  (fixture)
 
 MIN = {"min_trades": 200, "min_sessions": 40}
 BREAKDOWN = ("INTRADAY_BREAKDOWN", "BUY", "OPTION")
-RECORDS = {BREAKDOWN: {"n": 48, "mean_net_rupees": 350.64, "mean_net_r": 0.2033}}   # the live 5 Nov paper record
+RECORDS = {BREAKDOWN: with_days({"n": 48, "mean_net_rupees": 350.64, "mean_net_r": 0.2033})}   # the live 5 Nov paper record
 STAGED_ROW = {"family": "STAGED_BREAKDOWN", "side": "PE", "trades": 1389, "expectancy_rs": -186.68,
               "certification": "NOT_CERTIFIED"}
 
