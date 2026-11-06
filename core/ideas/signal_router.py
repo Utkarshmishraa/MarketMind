@@ -378,38 +378,75 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
         except Exception:   # the idea and the signal are stored; what failed is logged
             _log.warning("signal_paper_idea_failed signal_id=%s saved=True", signal_id, exc_info=True)
 
-    async def evaluate(signal: SignalIn, cfg: dict, at_now: datetime):
-        """-> (status, reason, idea_or_None). status is 'accepted' (an idea is ready to save) or 'blocked'."""
-        root = root_for(signal.symbol, signal.underlying_label)
+    async def gate_reason(signal: SignalIn, root: str, cfg: dict, at_now: datetime) -> str | None:
+        """Why this signal is blocked before any price is read (the checks in verdict order), or None."""
         wrong = wrong_side_invalidation(signal) or failed_data_quality(signal)
         if wrong:
-            return "blocked", wrong, None
+            return wrong
         bar_close = signal.trigger_bar.ts_open.astimezone(IST) + timedelta(minutes=5)
         age = (at_now - bar_close).total_seconds() / 60
         if age > cfg["max_age_min"] or age < -1:
-            return "blocked", f"STALE: signal bar closed {age:.1f} min ago (limit {cfg['max_age_min']:g})", None
+            return f"STALE: signal bar closed {age:.1f} min ago (limit {cfg['max_age_min']:g})"
         start, end = cfg["window"]
         if not (start <= bar_close.time() <= end) or signal.session != bar_close.date().isoformat():
-            return "blocked", f"WINDOW: bar close {bar_close:%H:%M} is outside {start:%H:%M}-{end:%H:%M} IST", None
+            return f"WINDOW: bar close {bar_close:%H:%M} is outside {start:%H:%M}-{end:%H:%M} IST"
         if signal.session != at_now.astimezone(IST).date().isoformat():
-            return "blocked", "WINDOW: signal is not from today's session", None
+            return "WINDOW: signal is not from today's session"
         # T-564: every SQLite read here runs in a worker thread (POST /signals ran them on the event loop)
         if await asyncio.to_thread(accepted_today, signal.session) >= cfg["max_ideas"]:
-            return "blocked", f"BUDGET: {cfg['max_ideas']} engine ideas already accepted this session", None
+            return f"BUDGET: {cfg['max_ideas']} engine ideas already accepted this session"
         # F&O ban (stock derivatives only; indices have no MWPL, see ideas/ban_gate.py): fail closed when unknown.
         ban = await asyncio.to_thread(ban_gate.status, getattr(service, "ban_list", None), at_now.astimezone(IST).date())
         if ban is not None and str(root).upper() not in ban_gate.index_underlyings():
             if root in ban["symbols"]:
-                return "blocked", f"BAN_LIST: {root} is in the F&O ban list" + (f" ({ban['label']})" if ban.get("label") else ""), None
+                return f"BAN_LIST: {root} is in the F&O ban list" + (f" ({ban['label']})" if ban.get("label") else "")
             if not ban["loaded"]:
-                return "blocked", f"BAN_LIST_UNKNOWN: {ban_gate.unknown_reason(ban['date'])} ({root} stock option)", None
+                return f"BAN_LIST_UNKNOWN: {ban_gate.unknown_reason(ban['date'])} ({root} stock option)"
+        return None
+
+    async def read_pricing(signal: SignalIn, root: str, at_now: datetime) -> tuple:
+        """-> (contract, priced, failure). The catalogue and the premium's history call can take seconds, so this runs
+        before the write lock (T-3076). A failure is carried to evaluate, which turns it into the transient block."""
+        try:
+            params = service.params() if hasattr(service, "params") else {}
+            _tokens, contracts = await get_catalogue()
+            session_date = datetime.fromisoformat(signal.session).date()
+            contract = choose_contract(contracts.get(root, []), signal.trigger_close, signal.side, session_date, params)
+            return contract, (await get_premium(contract, at_now) if contract is not None else None), None
+        except Exception as exc:
+            return None, None, exc
+
+    async def pricing_before_lock(signal: SignalIn, cfg: dict, at_now: datetime) -> tuple | None:
+        """T-3076: the pricing of a signal that may still become an idea, None for one the lock will settle without it
+        (a duplicate, a signal already blocked). A failed check here is judged and recorded under the lock."""
+        root = root_for(signal.symbol, signal.underlying_label)
+        try:
+            prior = await asyncio.to_thread(existing, signal.signal_id)
+            settled = prior is not None and not (prior["status"] == "blocked"
+                                                 and str(prior["reason"]).startswith(TRANSIENT_BLOCKS))
+            if settled or await gate_reason(signal, root, cfg, at_now):
+                return None
+        except Exception:
+            _log.warning("signal_precheck_failed signal_id=%s", signal.signal_id, exc_info=True)
+            return None
+        return await read_pricing(signal, root, at_now)
+
+    async def evaluate(signal: SignalIn, cfg: dict, at_now: datetime, pricing: tuple | None):
+        """-> (status, reason, idea_or_None). status is 'accepted' (an idea is ready to save) or 'blocked'. Runs under the
+        write lock: the budget is counted here, the price comes from ``pricing`` read before it."""
+        root = root_for(signal.symbol, signal.underlying_label)
+        blocked = await gate_reason(signal, root, cfg, at_now)
+        if blocked:
+            return "blocked", blocked, None
+        # None only when the checks changed between the two looks (a ban list that loaded meanwhile): a rare short hold.
+        contract, priced, failure = pricing or await read_pricing(signal, root, at_now)
+        if failure is not None:
+            raise failure
+        bar_close = signal.trigger_bar.ts_open.astimezone(IST) + timedelta(minutes=5)
         params = service.params() if hasattr(service, "params") else {}
-        _tokens, contracts = await get_catalogue()
         session_date = datetime.fromisoformat(signal.session).date()
-        contract = choose_contract(contracts.get(root, []), signal.trigger_close, signal.side, session_date, params)
         if contract is None:
             return "blocked", f"NO_CONTRACT: no eligible {root} {signal.side} contract", None
-        priced = await get_premium(contract, at_now)
         if priced is None:
             return "blocked", f"NO_PREMIUM: no 1-minute premium for {contract.tradingsymbol}", None
         entry, priced_at = priced
@@ -461,6 +498,9 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
 
     async def decide(signal: SignalIn, raw: dict) -> tuple[JSONResponse, dict | None]:
         """One signal under the write lock -> (the answer, the contract of a new paper idea whose entry quote to read)."""
+        cfg = engine_settings(settings_path)
+        at_now = clock()
+        pricing = await pricing_before_lock(signal, cfg, at_now)   # T-3076: a slow read never holds the next signal
         async with write_lock:       # one signal at a time: budget counting and idempotency stay exact
             prior = await asyncio.to_thread(existing, signal.signal_id)
             if prior is not None and prior["status"] == "blocked" and str(prior["reason"]).startswith(TRANSIENT_BLOCKS):
@@ -471,8 +511,6 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             if prior is not None:
                 return JSONResponse({"status": "duplicate", "idea_id": prior["idea_id"],
                                      "reason": f"already {prior['status']}", "previous_status": prior["status"]}), None
-            cfg = engine_settings(settings_path)
-            at_now = clock()
             observe = (cfg["mode"] != "submit" or signal.gateway_mode != "submit"
                        or signal.family in RESEARCH_FAMILIES)       # research is never submitted
             refused = None
@@ -482,7 +520,7 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
                     observe, refused = True, f"SUBMIT_REFUSED: {why_not}; recorded and shown only, no inbox item"
                     _log.warning("signal_submit_refused family=%s reason=%s", signal.family, why_not)
             try:
-                status, reason, idea = await evaluate(signal, cfg, at_now)
+                status, reason, idea = await evaluate(signal, cfg, at_now, pricing)
             except Exception as exc:     # an unexpected failure must never create an idea
                 status, reason, idea = "blocked", f"EVALUATION_ERROR: {type(exc).__name__}", None
             would_be = {"status": status, "reason": reason}
