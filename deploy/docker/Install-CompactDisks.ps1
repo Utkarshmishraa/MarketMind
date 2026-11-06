@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  T-3026 (owner 6 Nov 2026): the weekly compact of the Docker and WSL disk files (day and time: deploy\ops.conf COMPACT_DAY, COMPACT_AT). Run once from
+  T-3026 (owner 6 Nov 2026): the weekly compact of the Docker and WSL disk files (day and time: data-volumes.json compact). Run once from
   a PowerShell opened AS ADMINISTRATOR (the task needs the highest privileges for diskpart). -Remove unregisters it.
       powershell -NoProfile -ExecutionPolicy Bypass -File D:\MarketMind\deploy\docker\Install-CompactDisks.ps1
   Compact-Disks.ps1 refuses by itself when any container runs, in the change freeze, or while tests run in WSL, so a
@@ -10,10 +10,9 @@
 [CmdletBinding()]
 param([switch]$Remove)
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')   # Read-MmOpsConf
-$conf = Read-MmOpsConf -Path (Join-Path $PSScriptRoot '..\ops.conf')
-$Day, $At = "$($conf['COMPACT_DAY'])".Trim(), "$($conf['COMPACT_AT'])".Trim()
+$spec = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'data-volumes.json') -Raw | ConvertFrom-Json).compact
 $name = 'MarketMind Compact Disks'
+$Day, $At = [string]$spec.day, [string]$spec.time_ist
 if ($Remove) { Unregister-ScheduledTask -TaskName $name -Confirm:$false; Write-Host "Removed: $name"; exit 0 }
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $script = Join-Path $PSScriptRoot 'Compact-Disks.ps1'
