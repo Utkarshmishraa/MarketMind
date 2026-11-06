@@ -18,6 +18,7 @@
   const {istClock} = require('../ist-format.js');
   const istHHMM = ms => { try { return istClock(ms); } catch { return ''; } };
   const {stopInForce} = require('../stop-in-force.js');   // T-2050: the one stop of an open leg
+  const {ideaCostText} = require('../position-levels.js');   // T-3153: an idea's measured round trip in words
   // UNCALIBRATED defaults: every number below is a first guess, not tuned to any data. Edit here. Nothing here is a trading value or a stop / target rule.
   const DEFAULT_CONFIG = {
     uncalibrated: true,
@@ -230,7 +231,7 @@
         positionId, category: str(a.category), tradingsymbol: str(a.tradingsymbol || (row && row.tradingsymbol)), ageS, level,   // category: lib/trade-focus.js
         type, at: Number.isFinite(at) ? at : null, ideaId: str(a.idea_id || (row && row.link && row.link.idea_id)),   // T-888: event identity for the one-line merge
         dedupe: `${positionId || a.tradingsymbol || a.symbol}|${ev}`,
-        detail: everyEvent ? (str(a.verification && a.verification.text) || (lapsed ? NO_LONGER_READY : '')) : trail ? `${trailLabel} · ${trail}` : ev === 'ENTRY_AGAINST_EVIDENCE' ? str(a.title) : ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '',
+        detail: everyEvent ? [str(a.verification && a.verification.text) || (lapsed ? NO_LONGER_READY : ''), ideaCostText(a.idea_cost)].filter(Boolean).join('. ') : trail ? `${trailLabel} · ${trail}` : ev === 'ENTRY_AGAINST_EVIDENCE' ? str(a.title) : ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '',
         label: lapsed ? NO_LONGER_READY : trailLabel || TYPE_LABELS[type] || '',
         late, lateText: late ? `LATE: reached you ${minutesText(lateS)} after the event` : '',
         // T-3092: an idea's rank and direction for applyFlow, its exposure line

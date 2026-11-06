@@ -115,11 +115,11 @@ def test_exposure_is_stated_never_a_gate():
 
 def test_the_order_is_one_pure_function_of_config_weights_and_not_quality():
     weights = CFG["idea_flow"]["rank_weights"]
-    ready, index, plain = ({"verified": True}, {"index": True}, {})
-    assert idea_rank.rank_of(ready, weights) > idea_rank.rank_of(index, weights) > idea_rank.rank_of(plain, weights)
+    ready, cheap, plain = ({"verified": True}, {"low_cost": True}, {})
+    assert idea_rank.rank_of(ready, weights) > idea_rank.rank_of(cheap, weights) > idea_rank.rank_of(plain, weights)
     assert idea_rank.rank_of({"shown_last": True}, weights) < idea_rank.rank_of(plain, weights)
-    assert idea_rank.rank_of({"index": True}, {"index": 2.5}) == 2.5
-    assert set(idea_rank.INPUTS) == {"verified", "index", "shown_last"}       # evidence review: nothing else orders them
+    assert idea_rank.rank_of({"low_cost": True}, {"low_cost": 2.5}) == 2.5
+    assert set(idea_rank.INPUTS) == {"verified", "low_cost", "shown_last"}       # evidence review: nothing else orders them
 
 
 def test_tier_and_rank_are_stamped_when_the_alert_fires_and_late_entries_are_labelled():

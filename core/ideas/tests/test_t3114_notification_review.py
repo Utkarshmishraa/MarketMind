@@ -153,7 +153,7 @@ def _config(tmp_path, mutate) -> dict:
 
 
 @pytest.mark.parametrize("mutate", [
-    lambda raw: raw["idea_flow"].update(rank_weights={"index": "not a number"}),   # old: ValueError out of load_config
+    lambda raw: raw["idea_flow"].update(rank_weights={"low_cost": "not a number"}),   # old: ValueError out of load_config
     lambda raw: raw["idea_flow"].update(rank_weights=["a", "list"]),               # old: AttributeError
     lambda raw: raw["idea_flow"].update(window_seconds=-5),                        # old: every alert critical
     lambda raw: raw.pop("idea_flow"),                                              # old: every alert critical

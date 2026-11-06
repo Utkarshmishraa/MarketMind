@@ -2,9 +2,11 @@
 
 It is an order to show them in, NOT a quality score: the evidence review of 6 Nov (local-data/reviews/2026-11-06-alert-review/
 evidence.txt) found nothing that picks winners ahead of time (0 of 68 session tests pass correction), so the screen says
-"shown first", never "best". Ready, verified first; index ideas next (n=17, thin, mainly spread and the owner's own record);
-then the rest; last, labelled: a missed entry, corrected levels, an entry from idea_flow.shown_last_from on. Never time order,
-strongest move, modelled expectancy, the with-the-day check or lowest premium.
+"shown first", never "best". Ready, verified first; next (T-3153, owner 6 Nov 2026) an option whose class measures cheap to
+trade in config/friction_table.json, at or under idea_flow.low_cost_half_spread_pct: today NIFTY 0.158 % and BANKNIFTY 0.19 %,
+not stocks 0.842 %, MIDCPNIFTY 2.838 % or FINNIFTY 3.501 % (the table decides, no name list here; it says what crossing the
+spread costs, not that the idea wins); then the rest; last, labelled: a missed entry, corrected levels, an entry from
+idea_flow.shown_last_from on. Never time order, strongest move, modelled expectancy, the with-the-day check or lowest premium.
 
 Presentation only: it decides how loudly an idea arrives (alerts.yaml idea_flow), never whether it is listed, approvable or
 sized. The weights are config (UNCALIBRATED).
@@ -13,7 +15,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-INPUTS = ("verified", "index", "shown_last")
+INPUTS = ("verified", "low_cost", "shown_last")
 LATE_WORDS = "Shown last: entry late in the session"
 MISSED_WORDS = "Shown last: missed entry"
 CORRECTED_WORDS = "Shown last: corrected levels"
@@ -49,12 +51,30 @@ def shown_last_note(row: dict, at, shown_last_from: str) -> str:
     return LATE_WORDS if _late(at, shown_last_from) else ""
 
 
+def low_cost(row: dict, limit: float) -> bool:
+    """T-3153: the row is an option whose class's measured half-spread is at or under ``limit``. An unmeasured class: no."""
+    from ideas.ideas.desk_action import _pay, kind_of
+    from option_charges import class_half_spread
+    if kind_of(row) != "OPTION":
+        return False
+    pay = _pay(row)
+    contract = pay.get("contract") if isinstance(pay.get("contract"), dict) else {}
+    measured = class_half_spread(contract.get("underlying") or pay.get("symbol") or row.get("symbol"))
+    return measured is not None and measured <= limit
+
+
 def fired_stamp(row: dict, at, tier: str, flow: dict | None, verified: bool = False) -> dict:
     """T-3092: {tier, rank, inputs, note} stamped on an alert when it fires, so later sessions can measure them (no history
     of this existed, which is why 'verified' could not be measured). ``flow`` None (alerts.yaml invalid): the tier alone."""
-    from ideas.ideas.desk_action import INDEX_OPTION, asset_lane
     if flow is None:
         return {"tier": tier}
     note = shown_last_note(row, at, flow["shown_last_from"])
-    inputs = {"verified": verified, "index": asset_lane(row) == INDEX_OPTION, "shown_last": bool(note)}
+    inputs = {"verified": verified, "low_cost": low_cost(row, flow["low_cost_half_spread_pct"]), "shown_last": bool(note)}
     return {"tier": tier, "rank": rank_of(inputs, flow["rank_weights"]), "inputs": inputs, "note": note}
+
+
+def fired_detail(row: dict, at, tier: str, flow: dict | None, verified: bool = False) -> dict:
+    """What an alert stores when it fires: ``fired_stamp`` plus (T-3153) the idea's cost, for when its card has gone."""
+    from ideas.ideas.desk_action import plan_cost
+    cost = plan_cost(row)
+    return {**fired_stamp(row, at, tier, flow, verified), **({"cost": cost} if cost else {})}

@@ -13,7 +13,7 @@
   const {percentOf, sentenceMoney, signedNumber} = require('../ui-core/money.js');   // T-2507: the shared money and percent formats
   const {provenanceLabel} = require('../ui-core/provenance.js');   // T-2642 Part 8: TEST rows are a historical replay
   const {dayLabel, expiryInfo, expiryWords} = require('../market-calendar.js');   // T-2507: the one day label ("Fri 9 Oct")
-  const {levelsOfItem, riskText} = require('../position-levels.js');   // T-2383: a card's levels, one place (shared with the Alert box)
+  const {levelsOfItem, riskText, ideaCostText} = require('../position-levels.js');   // T-2383: a card's levels, one place (shared with the Alert box)
   const {needsYou} = require('../alert-view.js');   // T-2592: the one alert view-model (needs you)
   const {num, price, words, istClock, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
@@ -589,7 +589,7 @@
       backtestSupport: !test && typeof item.backtest_support === 'string' ? item.backtest_support : '',
       newsInPlay,   // T-2778 (display only)
       // T-3110: the plain lines the server states on the card whatever its verdict (stock score, another idea type agrees, minutes to the plan exit)
-      ideaLines: !test && Array.isArray(item.idea_lines) ? item.idea_lines.map(String) : [],
+      ideaLines: test ? [] : [...(Array.isArray(item.idea_lines) ? item.idea_lines.map(String) : []), ideaCostText(item.idea_cost)].filter(Boolean),
       dist: notice ? approachDist(lv.trigger, lv.spot) : toEntryText(prem.vsEntry), distPct: notice ? approachPct(lv.trigger, lv.spot) : (num(prem.vsEntry) ? Math.abs(prem.vsEntry) : null),
       holdLine: held ? backtestHoldLine(item) : '',
       ideaStatus: item.idea_status && typeof item.idea_status === 'object' ? item.idea_status : null,   // T-1586 (display only)

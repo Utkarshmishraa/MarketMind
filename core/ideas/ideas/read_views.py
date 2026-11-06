@@ -210,7 +210,9 @@ def project(value: Any, spec: Any) -> Any:
 # the default /monitor body.
 # T-3115: also no reader: approval.min_override_chars (Settings reads it from risk.yaml), the gate's event_type and the event
 # check's symbol (copies of the row's own).
-DESK_LIST_TRIM = {"payload.detail": ("level_inputs", "evidence", "short_rule"),
+# T-3153: row.decision_snapshot has no reader in core/web (25 B a row, null on an open card): it pays for the idea's cost numbers.
+DESK_LIST_TRIM = {"row": ("decision_snapshot",),
+                  "payload.detail": ("level_inputs", "evidence", "short_rule"),
                   "approval": ("override", "min_override_chars"),
                   "risk_gate": ("config_source", "hard_failures", "unavailable", "hard_unavailable", "event_type"),
                   "risk_gate.checks": ("passed",),
@@ -223,7 +225,7 @@ def _without(block, keys) -> Any:
 
 def desk_trim(item: dict) -> dict:
     """T-566: a queue row without DESK_LIST_TRIM (a copy; the computed body is shared with the default view)."""
-    out = dict(item)
+    out = _without(item, DESK_LIST_TRIM["row"])
     pay = out.get("payload")
     if isinstance(pay, dict) and isinstance(pay.get("detail"), dict):
         out["payload"] = {**pay, "detail": _without(pay["detail"], DESK_LIST_TRIM["payload.detail"])}
@@ -491,6 +493,7 @@ ALERTS_VIEW_ALERT_KEYS = ("event_id", "alert_key", "event_type", "tier", "catego
                           "idea_id", "name", "tradingsymbol", "symbol", "title",
                           "service",   # T-2126: a watchdog service alert's compact block (alerts/ops_facts.VIEW_KEYS)
                           "verification", "direction_exposure", "direction", "rank", "order_note",   # T-3092: status, flow order
+                          "idea_cost",   # T-3153: [rupees, share %, sessions]; words in lib/position-levels.js
                           "card",   # T-3114: the idea's Desk card in any lane (the rail's levels line and link)
                           "fired_at")
 ALERTS_VIEW_DERIVED_KEYS = ("alert_key", "kind", "event_type", "position_id", "title", "tradingsymbol")
