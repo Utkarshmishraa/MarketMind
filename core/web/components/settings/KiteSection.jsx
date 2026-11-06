@@ -142,6 +142,9 @@ export function KiteConnection({state, status, redirect, onChanged, initialDiag 
             <h3 className={styles.h3t}>Log in on Kite</h3>
             {state.step2 ? (
               <>
+                {/* Owner 6 Nov 2026 ("after login it ask me to login again"): when connected, step 2 says it is done;
+                    the re-login link stays, quiet, for a Kite logout before the 06:00 expiry */}
+                {connected ? <p className={styles.mu} data-testid="kite-step2-done">Done · valid until {state.validUntil}</p> : null}
                 <div><a className={state.primary ? `${styles.btn} ${styles.pri}` : styles.btn} data-emphasis={state.primary ? 'primary' : 'secondary'} href={KITE_LOGIN_PATH} aria-disabled={!status?.hasApiKey}>{state.login}</a></div>
               </>
             ) : (

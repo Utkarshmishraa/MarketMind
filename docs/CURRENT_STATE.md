@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `0e845832` | 6 Nov 06:04 IST | deploy/gate of 0e845832, check passed |
-| broker | `0e845832` | 6 Nov 06:04 IST | deploy/gate of 0e845832, check passed |
+| ai | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed |
+| broker | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed |
 | collector | `27c31858` | 5 Nov 01:18 IST | deploy collector 27c31858, check passed |
-| ideas | `0e845832` | 6 Nov 06:04 IST | deploy/gate of 0e845832, check passed |
-| jobs | `0e845832` | 6 Nov 06:04 IST | deploy/gate of 0e845832, check passed |
-| market-data | `0e845832` | 6 Nov 06:04 IST | deploy/gate of 0e845832, check passed |
-| trades | `0e845832` | 6 Nov 06:04 IST | deploy/gate of 0e845832, check passed |
-| web | `0e845832` | 6 Nov 06:04 IST | deploy/gate of 0e845832, check passed |
+| ideas | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed |
+| jobs | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed |
+| market-data | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed |
+| trades | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed |
+| web | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 6 Nov 06:47 IST · `f7228204` · deployed, check passed · T-2873, T-3018, T-3019, T-3020, T-3026
 - 6 Nov 06:04 IST · `0e845832` · deployed, check passed · T-1044, T-2766, T-2994, T-3006
 - 6 Nov 05:55 IST · `1e3d2313` · deployed, check passed · T-2757, T-3009, T-3010
 - 6 Nov 05:38 IST · `47b65e35` · deployed (ideas), check passed · T-2943, T-3013
 - 6 Nov 05:31 IST · `ba33bc62` · deployed (ai), check passed · T-2668
-- 6 Nov 03:30 IST · `5932a9ea` · deployed, check passed · T-2307, T-2350, T-2527, T-2634, T-2643, T-2644, T-2647, T-2648, T-2675, T-2678, T-2680, T-2683, T-2691, T-2695, T-2696, T-2738, T-2740, T-2752, T-2758, T-2760, T-2761, T-2769, T-2774, T-2778, T-2781, T-2782, T-2786, T-2793, T-2796, T-2801, T-2807, T-2808, T-2810, T-2811, T-2816, T-2818, T-2819, T-2823, T-2826, T-2827, T-2839, T-2840, T-2842, T-2843, T-2849, T-2850, T-2851, T-2852, T-2853, T-2856, T-2857, T-2858, T-2859, T-2862, T-2863, T-2864, T-2867, T-2868, T-2872, T-2874, T-2875, T-2880, T-2881, T-2882, T-2884, T-2887, T-2889, T-2890, T-2891, T-2893, T-2898, T-2903, T-2905, T-2906, T-2914, T-2915, T-2916, T-2917, T-2918, T-2924, T-2925, T-2926, T-2930, T-2932, T-2937, T-2939, T-2940, T-2941, T-2942, T-2951, T-2956, T-2957, T-2958, T-2959, T-2960, T-2961, T-2963, T-2964, T-2965, T-2966, T-2967, T-2968, T-2970, T-2974, T-2975, T-2976, T-2977, T-2978, T-2982, T-2983, T-2984, T-2985, T-2990, T-2995, T-2996, T-2997, T-2998, T-3003, T-3007, T-3008
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (60):
+**Open P0/P1 tickets** (61):
 
 - T-2897 P0 (in review): After an add a held leg shows three different risk figures (NIFTY26NOV24500CE 5 Nov 11:03: risk_at_stop Rs 11…
 - T-1581 P1 (blocked): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
@@ -53,7 +53,7 @@
 - T-2757 P1 (in review): Staged T1 at 1.5 R doubles ideas passing the live cost_share loss filter (CE dev trades 22.7k -> 43.0k): revi…
 - T-2759 P1 (todo): EMA 9/20 vs 9/21 study done (64 variants, both indices, 5m/15m): no variant supported; 5m loses 0.16-0.77 R/t…
 - T-2762 P1 (in review): Confirmation groups (mandate 4.1-4.2): 7 groups, one vote each, stored at signal time, trend-contradiction wa…
-- … and 35 more (Development page)
+- … and 36 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 

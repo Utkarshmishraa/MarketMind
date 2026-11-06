@@ -23,7 +23,7 @@
    contrast all pass (a dec mix read grey: chroma 0.084). */
 .scope { --ce: color-mix(in srgb, var(--act) 68%, var(--s1)); --pe: var(--decL); }
 :global(:root[data-theme='light']) .scope { --ce: var(--act); --pe: var(--dec); }
-.scope button, .scope a, .scope select { font: inherit; color: inherit; }
+:where(.scope) button, :where(.scope) a, :where(.scope) select { font: inherit; color: inherit; }
 /* T-895 OI ladder: ATM ±10, calls left / puts right, markers on the strike axis, the spot line at its true place */
 .ladder { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ladderHead { display: flex; align-items: center; gap: 2px; min-height: 22px; }
@@ -283,7 +283,7 @@
   --shadow2: 0 6px 18px rgba(0, 0, 0, 0.12); --shadow3: 0 16px 48px rgba(0, 0, 0, 0.2);
 }
 .scope * { box-sizing: border-box; }
-.scope button, .scope a, .scope select { font: inherit; color: inherit; }
+:where(.scope) button, :where(.scope) a, :where(.scope) select { font: inherit; color: inherit; }
 .optionsPage { height: 100%; min-height: 0; position: relative; display: flex; flex-direction: column; }
 .optionsPage > :global(.ui-page) { flex: 1; min-height: 0; }
 .scope :global(.ui-card-head) { min-height: 30px; }   /* CLS 0: a chip or age arriving never pushes a card body */
