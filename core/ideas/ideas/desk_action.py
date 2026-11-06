@@ -632,6 +632,8 @@ READY_WORDS = "Ready, verified"
 NOT_VERIFIED = "Not verified: "
 NO_LONGER_READY = "No longer ready: "
 CHECKS_RUNNING = "live checks have not finished yet"
+NO_CARD = "its card is no longer on the Desk"
+CHECKS_UNREADABLE = "the live checks could not be read"
 VERIFIED_ALERT_KINDS = ("IDEA", "NEW_IDEA", "ACTIVATED", READY_KIND)
 
 
@@ -654,6 +656,9 @@ def alert_verification(kind: str, row: dict | None, stored: dict | None) -> dict
     """{ready, text} an idea alert shows now. ``row``: the idea's stamped Desk row (None: no card today), ``stored``:
     the alert's own detail.verification."""
     if row is None:
+        # T-3114: Ready is only ever said from a Desk row judged now (fails closed): no card, so no longer Ready
+        if kind == READY_KIND or (isinstance(stored, dict) and stored.get("ready")):
+            return {"ready": False, "text": f"{NO_LONGER_READY if kind == READY_KIND else NOT_VERIFIED}{NO_CARD}"}
         return stored if isinstance(stored, dict) and stored.get("text") else None
     if row.get("desk_action") == TAKE:
         return {"ready": True, "text": READY_WORDS}
@@ -674,6 +679,24 @@ def stamp_alert_verification(alerts: list[dict], lanes: dict[str, list[dict]]) -
                 alert["verification"] = said
 
 
+def stamp_unverified(alerts: list[dict]) -> None:
+    """T-3114: the stamping failed: every idea alert says so, never Ready (fails closed); the feed still loads."""
+    for alert in alerts:
+        if str(alert.get("event_type") or "").upper() in VERIFIED_ALERT_KINDS:
+            alert["verification"] = {"ready": False, "text": f"{NOT_VERIFIED}{CHECKS_UNREADABLE}"}
+
+
+def _alert_card(row: dict) -> dict:
+    """T-3114: what the rail needs of an idea's Desk row, whatever its lane (view=alerts lists queue.items only): the card to
+    open on the Desk and its "Entry · Stop · Risk 1 lot" line (lib/position-levels.js levelsOfItem / riskText)."""
+    pay = _pay(row)
+    detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
+    risk = row.get("risk_1_lot")
+    return {"event_id": row.get("event_id"),
+            "payload": {"event_type": pay.get("event_type"), "price": pay.get("price"), "detail": {"stop": detail.get("stop")}},
+            **({"risk_1_lot": {"text": risk["text"]}} if isinstance(risk, dict) and isinstance(risk.get("text"), str) else {})}
+
+
 def stamp_idea_flow(alerts: list[dict], lanes: dict[str, list[dict]], exposure: dict[str, dict], flow: dict | None) -> None:
     """T-3092 / T-3093: every card and idea alert states its direction exposure (information, never a gate); every idea
     alert carries its direction and rank for the flow control (alerts-fx applyFlow). ``flow``: alert_budget's idea_flow, None
@@ -685,19 +708,21 @@ def stamp_idea_flow(alerts: list[dict], lanes: dict[str, list[dict]], exposure: 
             if isinstance(item, dict) and _pay(item).get("idea_id"):
                 idea_id = str(_pay(item)["idea_id"])
                 rows[idea_id] = item
-                if idea_id in exposure:
-                    item["exposure"] = exposure[idea_id]["text"]
+                if idea_id in exposure:   # T-3114: its own key; item["exposure"] is the correlated-exposure block (card_risk)
+                    item["direction_exposure"] = exposure[idea_id]["text"]
     for alert in alerts:
         idea_id = str(alert.get("idea_id") or "")
         if str(alert.get("event_type") or "").upper() not in VERIFIED_ALERT_KINDS or not idea_id:
             continue
         fact = exposure.get(idea_id)
         if fact is not None:
-            alert["exposure"], alert["direction"] = fact["text"], fact["direction"]
+            alert["direction_exposure"], alert["direction"] = fact["text"], fact["direction"]
         else:
             suffix = str(alert.get("tradingsymbol") or "").upper()[-2:]
             alert["direction"] = {"CE": "bullish", "PE": "bearish"}.get(suffix)
         row = rows.get(idea_id)
+        if row is not None:
+            alert["card"] = _alert_card(row)
         fired = (alert.get("alert_detail") or {}).get("fired") or {}   # as stamped when it fired, when no card is listed
         stamp = (idea_rank.fired_stamp(row, row.get("event_at") or alert.get("event_at"), "action", flow,
                                        verified=row.get("desk_action") == TAKE) if flow is not None and row is not None else fired)

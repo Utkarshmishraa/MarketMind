@@ -15,7 +15,7 @@ const NOW = Date.parse('2026-11-06T04:59:30Z');   // 10:29:30 IST, inside one 5-
 const FIRED = '2026-11-06T04:59:10.000Z';
 const alert = (n, over = {}) => ({event_id: `e${n}`, alert_key: `a${n}`, event_type: 'IDEA', category: 'OPTION_IDEA', tier: 'action', event_at: FIRED, fired_at: FIRED,
   idea_id: `i${n}`, tradingsymbol: `S${n}26NOV100CE`, name: `S${n} NOV 100 CE`, symbol: `S${n}`, rank: n, direction: 'bullish',
-  verification: {ready: false, text: 'Not verified: Watch only - type not proven'}, exposure: `${n}th bullish idea open now.`, ...over});
+  verification: {ready: false, text: 'Not verified: Watch only - type not proven'}, direction_exposure: `${n}th bullish idea open now.`, ...over});
 const monitor = (alerts, over = {}) => ({alerts, active: [], alerts_derived: [], queue: {items: []},
   alerts_policy: {enabled: true, idea_flow: {window_seconds: 300, rings_per_window: 3}}, ...over});
 const twenty = Array.from({length: 20}, (_, i) => alert(i + 1));

@@ -61,7 +61,8 @@ export function privateStripPath(pathname) {
 // keys that carry the owner's positions, P&L or which ideas the owner took
 const PRIVATE_ARRAYS = new Set(['active', 'positions', 'personal_positions', 'my_trades']);
 const PRIVATE_DROP = new Set(['closed_today', 'personal_match', 'personal_match_basis', 'personal', 'taken', 'not_taken',
-  'open_risk', 'your_trade']);
+  'open_risk', 'your_trade',
+  'direction_exposure']);   // T-3114: "you hold 2 bullish positions" on an idea row
 
 /** A row about the owner's own position: a PERSONAL_TRADE event, one naming a position or a held link. */
 export function isPersonalRow(row) {

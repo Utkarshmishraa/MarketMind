@@ -29,6 +29,11 @@ write in progress, no change hint since) is served at once, with its true ``buil
 background build replaces it (announced as ``monitor_changed`` when its version differs). A write or a change hint still
 makes the read wait; in the session, without a bus, or when the calendar cannot say (None), nothing changes.
 
+T-3114: a hidden tab's safety read (``hidden``: the tab that owns sound, about once a minute) is served the kept snapshot at
+once while one background build replaces it, as an off-market read is, in the session too and after a change hint: it never
+waits for a build, and the build's ``monitor_changed`` wakes the tab when the body differs. It is no screen, so it renews no
+viewer lease (no push or price-refresh builds follow it). Its first read, with nothing kept, still waits.
+
 Honest data: a served body carries ``snapshot: {built_at, age_seconds, build_seconds, version}`` (also as headers), and
 every quote age is computed at SERVE time: each open position's quote_age_seconds grows by the whole seconds since the
 build, and a FRESH quote that passed monitoring.quote_stale_seconds is served STALE. Decision support only: nothing here
@@ -110,7 +115,7 @@ class MonitorSnapshot:
         self.changes = 0                     # relevant change hints seen (the bus seq also counts our own pushes)
         self.loop: asyncio.AbstractEventLoop | None = None
         self.stats = {"builds": 0, "served": 0, "joined": 0, "pushed": 0, "push_builds": 0, "refresh_builds": 0,
-                      "quiet_kept": 0}
+                      "quiet_kept": 0, "hidden_kept": 0}
         self._lock = threading.Lock()
         self._push_handle = None
         self._timers: dict[Any, Any] = {}
@@ -254,17 +259,21 @@ class MonitorSnapshot:
                         built_at=entry["built_at"], segment=segment or "all")
 
     # ---------------------------------------------------------------- serve (event loop)
-    async def serve(self, key, view: str | None) -> tuple[bytes, str, str, dict]:
-        """(body, etag, how, meta) for one GET: how is 'unchanged' (the current snapshot), 'kept' (off-market, served
-        while one background build replaces it, T-2252) or 'rebuilt'."""
+    async def serve(self, key, view: str | None, hidden: bool = False) -> tuple[bytes, str, str, dict]:
+        """(body, etag, how, meta) for one GET: how is 'unchanged' (the current snapshot), 'kept' (off-market or a hidden
+        tab's read, served while one background build replaces it, T-2252, T-3114) or 'rebuilt'."""
         self.loop = asyncio.get_running_loop()
-        self.viewed[key] = monotonic()
+        if not hidden:
+            self.viewed[key] = monotonic()
         entry, how = self.current(key), "unchanged"
         if entry is None:
             entry = self.quiet_kept(key)
             if entry is not None:
-                how = "kept"
                 self.stats["quiet_kept"] += 1
+            elif hidden and (entry := self.entries.get(key)) is not None:
+                self.stats["hidden_kept"] += 1
+            if entry is not None:
+                how = "kept"
                 self._flight(key)   # the one background build (joins a fresh one in flight)
             else:
                 entry, how = await asyncio.shield(self._flight(key)), "rebuilt"

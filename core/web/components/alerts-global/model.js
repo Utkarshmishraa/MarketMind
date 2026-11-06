@@ -57,8 +57,18 @@ export function readDaySet(storage, key, day) {
     return new Set(v && v.day === day && Array.isArray(v.ids) ? v.ids.map(String) : []);
   } catch { return new Set(); }
 }
-export function writeDaySet(storage, key, day, set) {
-  try { storage?.setItem(key, JSON.stringify({day, ids: [...set].slice(-500)})); } catch { /* preference store blocked */ }
+const DAY_SET_MAX = 500;
+/** T-3114: the ids a day set keeps past its cap: every id still in the payload (``listed``), else the alert would ring
+ *  again; only ids no longer listed are pruned, oldest first. */
+export function dayIdsToKeep(set, listed = new Set()) {
+  const ids = [...set];
+  if (ids.length <= DAY_SET_MAX) return ids;
+  const gone = ids.filter((id) => !listed.has(id));
+  const drop = new Set(gone.slice(0, Math.min(gone.length, ids.length - DAY_SET_MAX)));
+  return ids.filter((id) => !drop.has(id));
+}
+export function writeDaySet(storage, key, day, set, listed) {
+  try { storage?.setItem(key, JSON.stringify({day, ids: dayIdsToKeep(set, listed)})); } catch { /* preference store blocked */ }
 }
 
 /** T-2404: id -> ms when this browser first received each alert (per IST day, kept across reloads and shared by the
@@ -100,7 +110,7 @@ export function evaluate({monitor, now, fired = new Set(), acked = () => false, 
   // T-911: the Desk checks come from the one alert service (monitor.alerts_derived), with the ids the desk uses
   const planned = fx.plan(fx.classify({now, alerts: monitor.alerts || [], active: monitor.active || [], day: fx.istDayOf(now), derived: monitor.alerts_derived,
     receivedAt: received ? (id) => received.get(id) : undefined}), ctx);
-  const effects = fx.applyFlow(planned, monitor.alerts_policy?.idea_flow, fired);   // T-3092: how loudly ideas arrive; every row stays
+  const effects = fx.applyFlow(planned, monitor.alerts_policy?.idea_flow);   // T-3092: how loudly ideas arrive; every row stays
   // T-2126: the watchdog's service alerts (all CRITICAL), planned by the same alerts-fx rules (./service-alerts); they
   // join after the trade CRITICALs, so plan's most-severe-first order holds
   const service = planServiceEffects(monitor, now, ctx);
@@ -221,4 +231,37 @@ export function nextRings(queue, now, isAcked, freshMs) {
   const open = list.filter((e) => !isAcked(e.id));
   const old = (e) => now - (e.firedAt ?? e.at ?? now) > freshMs;
   return {drop, merged: open.filter(old), next: open.find((e) => !old(e)) || null};
+}
+
+/** T-3114: the sound queues of a tab that no longer plays are empty (the owner tab plays them: they are not handled), and so
+ *  are yesterday's. q = {pending, rings, queueDay}. */
+export function rollSoundQueues(q, owner, day) {
+  if (!owner || (q.queueDay && q.queueDay !== day)) { q.pending.clear(); q.rings.clear(); }
+  q.queueDay = day;
+}
+
+/** T-3114: on each payload a queued sound stays only while its alert is still open and not handled elsewhere: not resolved,
+ *  acknowledged, snoozed, dismissed (plan: visual 'none') or played by another tab (the fired set). */
+export function pruneSoundQueue(queue, effects, fired) {
+  const open = new Set((effects || []).filter(fx.isOpenEffect).map((e) => e.id));
+  for (const id of [...queue.keys()]) if (!open.has(id) || fired.has(id)) queue.delete(id);
+  return queue;
+}
+
+/** T-3114: one pass of the sound queues. q.pending = id -> {eff, at}: sounds about your trades, first, and marked handled only
+ *  once played (or when past ``freshMs``, acknowledged or muted); q.rings = the ideas (nextRings). ``play(eff)`` -> played;
+ *  ``fired`` is updated in place; returns whether it changed. */
+export function drainSounds(q, {fired, isAcked, muted, now, freshMs, play, onPlayed = () => {}}) {
+  const before = fired.size;
+  const done = (queue, id) => { queue.delete(id); fired.add(id); };
+  const gone = (id) => muted || fired.has(id) || isAcked(id);
+  for (const [id, p] of [...q.pending]) {
+    if (gone(id) || now - p.at > freshMs) done(q.pending, id);
+    else if (play(p.eff)) { done(q.pending, id); onPlayed(p.eff); }
+  }
+  const {drop, merged, next} = nextRings(q.rings.values(), now, gone, freshMs);
+  drop.forEach((e) => done(q.rings, e.id));
+  if (merged.length) { if (play(merged[0])) merged.forEach((e) => done(q.rings, e.id)); }
+  else if (next && play(next)) done(q.rings, next.id);
+  return fired.size !== before;
 }

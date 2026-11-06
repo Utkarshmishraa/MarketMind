@@ -488,7 +488,8 @@ def desk_view(result: dict) -> dict:
 ALERTS_VIEW_ALERT_KEYS = ("event_id", "alert_key", "event_type", "tier", "category", "event_at", "position_id",
                           "idea_id", "name", "tradingsymbol", "symbol", "title",
                           "service",   # T-2126: a watchdog service alert's compact block (alerts/ops_facts.VIEW_KEYS)
-                          "verification", "exposure", "direction", "rank", "order_note",   # T-3092: status, flow order
+                          "verification", "direction_exposure", "direction", "rank", "order_note",   # T-3092: status, flow order
+                          "card",   # T-3114: the idea's Desk card in any lane (the rail's levels line and link)
                           "fired_at")
 ALERTS_VIEW_DERIVED_KEYS = ("alert_key", "kind", "event_type", "position_id", "title", "tradingsymbol")
 ALERTS_VIEW_DERIVED_DETAIL = ("quote_age_seconds", "level")
@@ -507,7 +508,7 @@ TRAIL_EVENT_KEYS = ("event_type", "type", "kind", "event_at", "at", "created_at"
 TRAIL_STOP_KEYS = ("previous_stop", "old_stop", "from", "new_stop", "current_stop", "stop", "to")
 # T-3092: the rail's idea lines come from the alert rows; a queue row gives them their levels (idea_id, desk_action)
 ALERTS_VIEW_QUEUE_KEYS = ("event_id", "status", "test", "category", "event_type", "tradingsymbol", "side", "symbol",
-                          "desk_action", "exposure")
+                          "desk_action", "direction_exposure")
 # T-2606: price, detail.stop and risk_1_lot.text: a new idea's "Entry · Stop · Risk 1 lot" line in the rail (alert-box.js
 # ideaLevelsLine through lib/position-levels.js levelsOfItem / riskText), so every page's rail shows it, not only the
 # Desk's (whose view=desk answer carried them). A few numbers per waiting idea.
