@@ -96,17 +96,15 @@ def _days_clause(column: str, days: list[str]) -> tuple[str, list[str]]:
             [min(lo for lo, _ in bounds), max(hi for _, hi in bounds), *args])
 
 
-KEEP_SESSIONS_DEFAULT = 5   # T-3028 (owner 6 Nov 2026): the raw-data hot window, in trading sessions before today
-
-
 def keep_days() -> int:
     """T-3028 (owner 6 Nov 2026: raw data stays 5 TRADING days in the live stores, older days only in the compressed
     archive on D: and the verified external copy): the sessions before today kept in this store (shared.session counts
-    them: weekends and holidays never shorten the window). 0 = keep every day. Was a calendar-day count, default 0."""
+    them: weekends and holidays never shorten the window). 0 = keep every day. Was a calendar-day count, default 0.
+    The default 5 is the registry row data.snapshot_days (INSIGHT_SNAPSHOT_DAYS, decided by the owner)."""
     try:
-        return max(0, int(os.getenv("INSIGHT_SNAPSHOT_DAYS", str(KEEP_SESSIONS_DEFAULT))))
+        return max(0, int(os.getenv("INSIGHT_SNAPSHOT_DAYS", "5")))
     except ValueError:
-        return KEEP_SESSIONS_DEFAULT
+        return 5   # an unreadable setting keeps the owner's window, never "delete everything" or "keep forever"
 
 
 # T-2191 / T-2202 (live 29 Oct: confluence p95 1.8 s, atm-signals p95 4.4 s in session): every signal model computation

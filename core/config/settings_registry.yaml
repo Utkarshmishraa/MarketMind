@@ -2825,7 +2825,7 @@ settings:
     service: insight
   default: '5'
   label: Option-chain snapshot trading days kept
-  meaning: Trading sessions before today whose option-chain snapshots stay in snapshots.db (counted by shared.session, so weekends and holidays never shorten it); an older day is deleted only after its archive verified on D: and its external-drive copy verified; 0 keeps every day.
+  meaning: 'Trading sessions before today whose option-chain snapshots stay in snapshots.db (counted by shared.session, so weekends and holidays never shorten it); an older day is deleted only after its archive verified on D: and its external-drive copy verified; 0 keeps every day.'
   unit: trading days
   range: 0-120
   risk_class: OPERATIONS
