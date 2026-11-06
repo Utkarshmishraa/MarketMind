@@ -21,7 +21,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import sys
 from collections import Counter, defaultdict
 from datetime import date
@@ -293,7 +292,7 @@ def run_layer_b(work: Path, limit: int | None = None, shard: str | None = None) 
     windows = study_windows(nifty_all)
     development, holdout_from = windows["development"], windows["holdout_from"]
     nifty = ec.Reference(development_bars(nifty_all, development, holdout_from))
-    exit_minute = sum(int(p) * m for p, m in zip(plan_window("09:20")[2].split(":"), (60, 1)))
+    exit_minute = sum(int(p) * m for p, m in zip(plan_window("")[2].split(":"), (60, 1)))
     target = work / "b"
     target.mkdir(parents=True, exist_ok=True)
     names = universe(cache, root)[:limit]
@@ -604,29 +603,6 @@ def group_full(rows: list[dict], key: str = "recorded") -> dict:
     return line
 
 
-def real_expiries(root: Path) -> dict[str, str]:
-    from backtest.tools.alert_filter_lab import _ro
-    main = _ro(Path(root) / "orchestrator-state" / "data" / "orchestrator.sqlite3")
-    try:
-        out = {}
-        iv = {}
-        oi = {}
-        for r in main.execute("select idea_id,payload_json from ideas where opened_session between ? and ?", (A_FROM, A_TO)):
-            p = json.loads(r["payload_json"])
-            expiry = (p.get("contract") or {}).get("expiry")
-            if expiry:
-                out[r["idea_id"]] = expiry
-            found = re.search(r"\bIV (\d+(?:\.\d+)?)%", " ".join(p.get("reasons") or []))
-            if found:
-                iv[r["idea_id"]] = float(found.group(1))
-        for r in main.execute("select idea_id,oi_lots from idea_card_verdicts order by recorded_at"):
-            if r["oi_lots"] is not None:
-                oi[r["idea_id"]] = float(r["oi_lots"])
-        return {"expiry": out, "iv": iv, "oi": oi}
-    finally:
-        main.close()
-
-
 class SymbolFrames:
     """One symbol's frames and helpers, per average, built once."""
 
@@ -663,12 +639,10 @@ def run_layer_a(data: Path, work: Path) -> dict:
     cache = Cache(data_root(config), config)
     ctx = engine.Context(config, cache)
     table = DayTable(ctx, engine.regime_labeller(ctx), cache.daily(config["fetch"]["vix_symbol"]))
-    main = lab._ro(Path(data) / "orchestrator-state" / "data" / "orchestrator.sqlite3")
-    sessions = [r[0] for r in main.execute("select distinct opened_session from ideas where opened_session between ? and ? order by 1", (A_FROM, A_TO))]
-    main.close()
+    sessions = lab.idea_sessions(Path(data), A_FROM, A_TO)
     bars = lab.RecordedBars(Path(data), sessions)
     rows = lab.load_ideas(Path(data), A_FROM, A_TO, bars)
-    known = real_expiries(Path(data))
+    known = lab.card_facts(Path(data), A_FROM, A_TO)
     memo: dict = {}
     nifty_bars = bars.underlying("NIFTY")
     nifty = ec.Reference(nifty_bars)
@@ -721,9 +695,7 @@ def run_layer_a(data: Path, work: Path) -> dict:
 def run_layer_a_index(data: Path, work: Path) -> dict:
     """The index ideas under the three readings of the volume rule, per average, timeframe and direction (``work/a_index.json``)."""
     from backtest.tools import alert_filter_lab as lab
-    main = lab._ro(Path(data) / "orchestrator-state" / "data" / "orchestrator.sqlite3")
-    sessions = [r[0] for r in main.execute("select distinct opened_session from ideas where opened_session between ? and ? order by 1", (A_FROM, A_TO))]
-    main.close()
+    sessions = lab.idea_sessions(Path(data), A_FROM, A_TO)
     bars = lab.RecordedBars(Path(data), sessions)
     rows = [r for r in lab.load_ideas(Path(data), A_FROM, A_TO, bars) if r["is_index"]]
     nifty_bars, memo = bars.underlying("NIFTY"), {}

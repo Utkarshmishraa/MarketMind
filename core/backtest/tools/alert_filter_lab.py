@@ -371,6 +371,37 @@ def load_ideas(root: Path, date_from: str, date_to: str, bars: RecordedBars | No
     return out
 
 
+def idea_sessions(root: Path, date_from: str, date_to: str) -> list[str]:
+    """The sessions that hold stored ideas in the range."""
+    main = _ro(Path(root) / "orchestrator-state" / "data" / "orchestrator.sqlite3")
+    try:
+        return [r[0] for r in main.execute("select distinct opened_session from ideas where opened_session between ? and ? "
+                                           "order by 1", (date_from, date_to))]
+    finally:
+        main.close()
+
+
+def card_facts(root: Path, date_from: str, date_to: str) -> dict[str, dict]:
+    """T-3121: what the cards recorded beyond ``load_ideas``: {expiry, iv (the IV the reasons text states), oi (lots)}."""
+    main = _ro(Path(root) / "orchestrator-state" / "data" / "orchestrator.sqlite3")
+    try:
+        out: dict[str, dict] = {"expiry": {}, "iv": {}, "oi": {}}
+        for r in main.execute("select idea_id,payload_json from ideas where opened_session between ? and ?", (date_from, date_to)):
+            p = json.loads(r["payload_json"])
+            expiry = (p.get("contract") or {}).get("expiry")
+            if expiry:
+                out["expiry"][r["idea_id"]] = expiry
+            found = re.search(r"\bIV (\d+(?:\.\d+)?)%", " ".join(p.get("reasons") or []))
+            if found:
+                out["iv"][r["idea_id"]] = float(found.group(1))
+        for r in main.execute("select idea_id,oi_lots from idea_card_verdicts order by recorded_at"):
+            if r["oi_lots"] is not None:
+                out["oi"][r["idea_id"]] = float(r["oi_lots"])
+        return out
+    finally:
+        main.close()
+
+
 def attached_count(root: Path, date_from: str, date_to: str) -> int:
     """Ideas attached to a live idea (the notify log only): no symbol, contract or levels are stored, so none can run."""
     main = _ro(paths_of(root).ideas_db)

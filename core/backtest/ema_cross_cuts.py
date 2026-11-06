@@ -24,7 +24,6 @@ import numpy as np
 import shared.session
 from backtest.alert_filter import crossed, dema, supertrend_timeframe
 from backtest.core.data import resample
-from ideas.ideas.series import Bar
 from shared.contracts import indicators as ind
 
 FAST, SLOW, ATR_N = 9, 20, 14
@@ -69,7 +68,7 @@ def _floats(values) -> np.ndarray:
     return np.array(values, dtype=float)
 
 
-def stamps(bars: list[Bar]) -> tuple[np.ndarray, np.ndarray]:
+def stamps(bars: list) -> tuple[np.ndarray, np.ndarray]:
     """(minutes since 1970 UTC of each bar's open, IST day number)."""
     ts = np.array([int(b.ts.timestamp()) // 60 for b in bars], dtype=np.int64)
     return ts, (ts + IST_OFFSET_MINUTES) // 1440
@@ -150,7 +149,7 @@ def with_average(fr: Frame, name: str) -> Frame:
     return fr if name == "EMA9/20" else replace(fr, fast=fr.dema_fast, slow=fr.dema_slow)
 
 
-def build_frame(bars: list[Bar], tf: int) -> Frame:
+def build_frame(bars: list, tf: int) -> Frame:
     rows = resample(bars, tf)
     ts, day = stamps(rows)
     h, l, c = [b.high for b in rows], [b.low for b in rows], [b.close for b in rows]
@@ -180,7 +179,7 @@ class Days:
     daily_sign: np.ndarray      # +1 / -1: the previous session's close above / below its daily EMA(SLOW); NaN unknown
 
 
-def build_days(bars: list[Bar]) -> Days:
+def build_days(bars: list) -> Days:
     ts, day = stamps(bars)
     high, low = _floats([b.high for b in bars]), _floats([b.low for b in bars])
     opens, closes = _floats([b.open for b in bars]), _floats([b.close for b in bars])
@@ -204,7 +203,7 @@ def build_days(bars: list[Bar]) -> Days:
 class Reference:
     """NIFTY's move since its open at any moment, from its bars closed by that moment."""
 
-    def __init__(self, bars: list[Bar]) -> None:
+    def __init__(self, bars: list) -> None:
         ts, self.day = stamps(bars)
         self.closed = ts + BASE_MINUTES
         self.c = _floats([b.close for b in bars])
@@ -261,7 +260,7 @@ class Base:
     c: np.ndarray
 
 
-def build_base(bars: list[Bar]) -> Base:
+def build_base(bars: list) -> Base:
     ts, day = stamps(bars)
     return Base(ts, day, _floats([b.open for b in bars]), _floats([b.high for b in bars]), _floats([b.low for b in bars]),
                 _floats([b.close for b in bars]))
