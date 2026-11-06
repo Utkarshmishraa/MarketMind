@@ -46,7 +46,7 @@ def test_option_idea_raises_no_alert(family, event_type):
 
 def test_stock_idea_unchanged():
     fact = facts.from_inbox(_row("ACTIVATED", "STOCK_IDEA", kind="EQUITY"), alert_budget.load_config(), NOW)
-    assert fact is not None and fact.entry is True and fact.severity == "info"   # T-2953: a record, not an alert
+    assert fact is not None and fact.entry is True and fact.severity == "action"   # T-3092: every new idea notifies
     assert not paper_only.applies(_row("ACTIVATED", "STOCK_IDEA", kind="EQUITY"))
 
 
@@ -60,7 +60,7 @@ def test_own_position_stop_alert_still_fires():
 def test_switch_off_restores_option_alerts(monkeypatch):
     monkeypatch.setenv(paper_only.ENV, "false")
     fact = facts.from_inbox(_row("ACTIVATED", "OPTION_IDEA"), alert_budget.load_config(), NOW)
-    assert fact is not None and fact.severity == "info"   # T-2953: listed; only READY_TO_TAKE alerts
+    assert fact is not None and fact.severity == "action"   # T-3092: every new idea notifies
 
 
 def test_option_idea_stored_tracked_and_never_takeable(tmp_path, cells, monkeypatch):   # noqa: F811
@@ -108,4 +108,4 @@ def test_default_is_off_since_27_oct(monkeypatch):
     monkeypatch.delenv(paper_only.ENV, raising=False)
     assert paper_only.enabled() is False
     fact = facts.from_inbox(_row("ACTIVATED", "OPTION_IDEA"), alert_budget.load_config(), NOW)
-    assert fact is not None and fact.severity == "info"   # T-2953: listed; only READY_TO_TAKE alerts
+    assert fact is not None and fact.severity == "action"   # T-3092: every new idea notifies

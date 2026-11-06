@@ -42,6 +42,10 @@ tiers:
     # the setup failed. Held ideas stay CRITICAL above. Only rows of these categories that carry an idea_id qualify.
     categories: [OPTION_IDEA, STOCK_IDEA]
     events: [STOP_HIT]
+  new_idea:                         # T-3092 (owner decision 6 Nov 2026, reversing T-2953): ACTION, sound and banner, whatever
+    # you hold and whatever its verification: a new idea, its entry reached, Ready and verified.
+    # The alert states the status in plain words; one per idea per event. Categories: idea_action.categories.
+    events: [IDEA, NEW_IDEA, ACTIVATED, READY_TO_TAKE]
   system:                           # T-2132: CRITICAL whatever you hold: the machine itself is failing (not a position)
     # T-2126 SERVICE_DOWN (the watchdog's service incidents, ideas/alerts/ops_facts.py) was tiered INFO here, so the
     # Dashboard's critical count and the tab-title counter missed a down service. Same Desk effect rule as critical.
@@ -62,6 +66,22 @@ retired:
   # T-400 / T-882 / T-887 / T-890 (owner 16 Oct 2026: no personal rules): the daily budget and daily loss limit types.
   events: [LIMIT_STOP_ADVISED, LIMIT_LOSS_EXIT, DAILY_BUDGET_USED, DAILY_BUDGET_LOW, DAILY_LIMIT_NEAR,
            DAILY_LIMIT_REACHED, DAILY_LIMIT_HIT]
+
+idea_flow:
+  # T-3092 (owner 6 Nov 2026: "have some mechanism in place to control the flow but dont block them all"). Every idea always
+  # has its row in the alert box and on the Desk; this controls only how loudly it arrives. In each window the highest-ranked
+  # rings_per_window ideas ring one by one; the rest share one notice ("+6 more bullish ideas") with one sound. A Ready,
+  # verified idea always rings on its own. An idea with no rank falls into the notice, never into silence. An invalid block
+  # disables the load control (alerts.yaml rule) and then every idea rings. UNCALIBRATED. Window: evidence review 6 Nov 2026
+  # (local-data/reviews/2026-11-06-alert-review/evidence.txt: 131 new ideas a day median, peak 20 and 68 in 5 minutes). The
+  # order is ideas/ideas/idea_rank.py, one pure function, and it is NOT quality: nothing measured picks winners ahead of time
+  # (0 of 68 session tests pass correction), so the screen says "shown first", never "best". Ready, verified first; index ideas
+  # next (n=17, thin, mainly spread and the owner's own record); then the rest; last, labelled: a missed entry, corrected levels,
+  # an entry from shown_last_from on. Never ranked by time order, strongest move, modelled expectancy, the day check or premium.
+  window_seconds: 300
+  rings_per_window: 6
+  shown_last_from: "14:30"          # IST or a session anchor (shared.session.resolve_time)
+  rank_weights: {verified: 8, index: 4, shown_last: -8}
 
 grouping:
   window_seconds: 300              # repeats of the same symbol + type inside this window fold into one row with xN
@@ -142,6 +162,7 @@ service:
     STOP_HIT: [STOP_NEAR, STOP_APPROACHING, IDEA, NEW_IDEA, ACTIVATED]
     TRAILING_STOP_HIT: [STOP_NEAR, STOP_APPROACHING, IDEA, NEW_IDEA, ACTIVATED]
     PLAN_EXIT_REACHED: [PLAN_EXIT_NEAR]
+    ACTIVATED: [IDEA, NEW_IDEA]        # T-3092: the rail shows an idea's latest stage; each stage rang once
     TARGET_HIT: [IDEA, NEW_IDEA, ACTIVATED]
     TARGET_1_HIT: [TARGET_APPROACHING, IDEA, NEW_IDEA, ACTIVATED]
     TARGET_2_HIT: [TARGET_APPROACHING, IDEA, NEW_IDEA, ACTIVATED]
@@ -188,20 +209,6 @@ liquidity_hysteresis:
 # the close event clears.
 alert_clear:
   absent_grace_seconds: 120
-
-# User decisions 8 Oct 2026 (market expert panel docs/reviews/2026-10/market-expert-panel-2026-10-08.md Q4; DECISION-LEDGER
-# NOTE 8 Oct): F&O count limits stay off; the safeguards the owner chose from the panel's recommendations are a sound
-# preference (U-Q4a/b) and a daily summary (panel lead-decides item 4, 15:45). "Every index idea is top-ranked" and the
-# top-N cut are the lead's implementation (06862fd2); no owner statement on them is recorded (T-879). Presentation
-# only: no alert is dropped (a silent new idea is still listed, with "no sound: ..."), and exit / stop sounds always play.
-# Served by GET /api/ideas/desk/day-policy (ideas/desk_day.py); an invalid value makes that policy
-# UNAVAILABLE and the desk keeps sounding every new idea (a config error never silences anything).
-new_idea_sound: top_ranked          # top_ranked | all | off. top_ranked = every index idea (instruments.yaml segment INDEX)
-                                    # + stock ideas whose underlying + direction are in the day's top-N daily scan
-                                    # (ranked by score, cut to ideas.yaml ranking.top_n)
-new_idea_sound_until: "INDEX.close"   # T-874: no new-idea sound once new entries end (the spot freezes at the index / CAS
-                                      # continuous close, NSE/CMTR/73362; was the owner's 14:45); resolved per day
-daily_summary_from: "15:45"         # IST: the read-only "Today's summary" in desk Review is available from this time
 
 # Desk watch (user 9 Oct 2026, live client demo): GET /api/ideas/desk/watch (ideas/desk_watch.py), shown by
 # dashboard/desk-watch.js. PRESENTATION ONLY: the NIFTY bias is context, not a signal (the staged ideas are the alert

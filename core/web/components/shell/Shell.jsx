@@ -28,7 +28,7 @@ import MarketPanel from './MarketPanel';
 import StatusChips from './StatusChips';
 import {CLOSED_PHASES, sessionView} from './market-panel';
 import {decisionsDownNotice} from './system-health';
-import {criticalNotice, railInitial, railReducer} from '@/lib/ui-core/rail.js';
+import {criticalNotice, ideaNotice, railInitial, railReducer} from '@/lib/ui-core/rail.js';
 import {quoteStaleLimit} from '@/lib/ui-core/age.js';
 import {breakpointFor} from '@/lib/ui-core/breakpoint.js';
 import {ContractQuickViewDrawer, ContractQuickViewProvider} from '../chart/quick-view-context';
@@ -143,7 +143,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const [rail, railDo] = useReducer(railReducer, LAYOUT.alertsRail.openOnLoad, railInitial);
   const [alerts, setAlerts] = useState({open: 0, critical: 0, state: 'loading', announce: '', focus: null, top: null, times: []});
   const onAlertSummary = useCallback((next) => setAlerts((old) => (old.open === next.open && old.critical === next.critical && old.state === next.state
-    && old.announce === next.announce && old.focus === next.focus && old.top?.id === next.top?.id && old.top?.line === next.top?.line
+    && old.announce === next.announce && old.focus === next.focus && old.top?.id === next.top?.id && old.top?.line === next.top?.line && old.idea?.id === next.idea?.id && old.idea?.line === next.idea?.line && old.idea?.count === next.idea?.count && old.idea?.more === next.idea?.more
     && String(old.times) === String(next.times) ? old : next)), []);
   // T-2507 (design 8.4.6): when this viewer last opened the rail, for the strip's "new since HH:MM" (this browser only)
   const [seenAt, setSeenAt] = useState(null);
@@ -260,7 +260,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const hideTitle = !KEEP_TITLE.has(pathname);
   // T-1475: the one Contract quick view of the app (opened from any page, the Alert box and the framed Desk)
   const quoteClosed = CLOSED_PHASES.has(sessionView(status, now).id);
-  const notice = criticalNotice(alerts, rail.open);
+  const notice = criticalNotice(alerts, rail.open) || ideaNotice(alerts, rail.open);
   const down = decisionsDownNotice(status);   // T-2132: the front door says decisions (the alert service) is not answering
   // "Skip to alerts" opens the rail, then takes the focus into the Alert box once it is drawn
   const focusAlerts = useRef(false);
@@ -297,7 +297,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
               <b>{down.text}</b><span>{down.line}</span>
             </p>
           ) : notice ? (
-            <button type="button" className={`${styles.critNotice} ui-plain`} data-testid="critical-notice" data-control="alerts"
+            <button type="button" className={`${styles.critNotice} ui-plain`} data-testid={notice.critical ? 'critical-notice' : 'idea-notice'} data-tone={notice.critical ? 'crit' : 'act'} data-control="alerts"
               aria-controls="shell-rail" aria-expanded={false} onClick={() => railDo('open')} title={notice.line || notice.text}>
               <b>{notice.text}</b>{notice.line ? <span>{notice.line}</span> : null}<span className={styles.critOpen}>Open alerts</span>
             </button>

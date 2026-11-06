@@ -13,15 +13,15 @@ from ideas.ideas.lifecycle import STAGED_FAMILIES, Idea
 def fno_count_limits(params: dict) -> bool:
     """User decision 8 Oct 2026 (config/ideas.yaml notifications.fno_count_limits: false): F&O ideas have NO count limit
     (session cap, 15-minute window, one per sector, options per session); every gate still decides and duplicate
-    options are still de-duplicated. A missing key keeps the old limits (the rollback path)."""
-    return bool(params["notifications"].get("fno_count_limits", True))
+    options are still de-duplicated. T-3092 (owner 6 Nov 2026): a missing key means off; a count never blocks by default."""
+    return bool(params["notifications"].get("fno_count_limits", False))
 
 
 def equity_count_limits(params: dict) -> bool:
     """User decision 9 Oct 2026 (config/ideas.yaml notifications.equity_count_limits: false): STOCK ideas have NO
-    per-side session count cap; min_equity_score and every gate still decide. A missing key keeps the old cap
-    (equity_per_side_per_session, the rollback path)."""
-    return bool(params["notifications"].get("equity_count_limits", True))
+    per-side session count cap; min_equity_score and every gate still decide. T-3092 (owner 6 Nov 2026): a missing key
+    means off; equity_per_side_per_session applies only when the key is true."""
+    return bool(params["notifications"].get("equity_count_limits", False))
 # Lifecycle updates of a notified idea (targets, STOP_TRAILED stop moves, exits) are never budgeted on their own:
 # they reach the inbox exactly when the idea's entry did, so a user is never told a stop for a trade they were not
 # told about, and never left without the stop move for one they were.

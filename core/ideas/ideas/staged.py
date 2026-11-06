@@ -87,7 +87,7 @@ def staged_defaults() -> dict:
 @functools.lru_cache(maxsize=8)
 def configured_index_roots(path: str | None = None) -> frozenset[str]:
     """T-415: names of config/instruments.yaml rows with segment INDEX (underlying, option_root, instrument_id,
-    upper-cased; enabled or not; same rule as desk_day.index_underlyings). Cached. Missing or unreadable file: empty
+    upper-cased; enabled or not). Cached. Missing or unreadable file: empty
     set (callers fall back to INDEX_ROOTS), never raises."""
     try:
         raw = yaml.safe_load(Path(path or INSTRUMENTS_PATH).read_text(encoding="utf-8")) or {}

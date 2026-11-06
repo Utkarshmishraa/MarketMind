@@ -31,7 +31,6 @@ test('srcBundle: one bundle shape, null for a source not read yet', () => {
   assert.equal(b.ideas, null);
   assert.deepEqual(b.limits, {});
   assert.ok(b.seen instanceof Map);
-  assert.equal(b.soundNote({}), '');
 });
 
 test('withCaseDetail merges only the evidence keys of GET /inbox/{id}; list fields stay the /monitor row\'s', () => {

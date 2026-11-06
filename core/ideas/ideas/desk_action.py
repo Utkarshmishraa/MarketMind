@@ -51,7 +51,6 @@ WINDOW_CHECKS = ("market_session", "last_entry_time", "expiry")
 QUOTED_KINDS = ("OPTION", "FUTURE")   # judged on the live bid / ask of their contract
 MODELLED_KINDS = ("OPTION", "FUTURE", "EQUITY")
 LANES = ("items", "blocked", "hard_to_exit", "held", "notices", "watch")
-SIDE_CAP_NOW = "side_cap_now"   # T-2014: the card annotation's same-side cap decision in force (router.mark_side_capped)
 
 
 def _price(value: float) -> str:
@@ -424,20 +423,6 @@ def paper_block(item: dict, lv: dict | None = None) -> str | None:
     return " · ".join([head, *parts, *([basis] if basis else [])])
 
 
-def side_cap_reason(item: dict) -> str | None:
-    """T-2014 (live 30 Oct 11:50: 34 ACTIVE ideas held by the same-side cap read "Plan levels only: no entry yet"
-    although their entry was reached): the plain reason when the cap holds this card's idea now (item[SIDE_CAP_NOW],
-    set by the card annotation from the idea store), else None. A cap that could not be read holds (fail closed)."""
-    cap = item.get(SIDE_CAP_NOW)
-    if not (isinstance(cap, dict) and cap.get("capped")):
-        return None
-    if cap.get("unreadable"):
-        return "Information only: the per-side limit could not be checked"
-    limit = cap.get("max_open_same_side")   # T-2914: named as a risk limit, never as a quality verdict
-    held = f"{direction_arbiter.SIDE_CAP_HELD} ({limit} per side)" if limit else direction_arbiter.SIDE_CAP_HELD
-    return f"Information only: {held}: {direction_arbiter.SIDE_CAP_RISK_NOTE}"
-
-
 def readiness_reason(item: dict) -> tuple[str, str] | None:
     """(plain reason, why group) when an entry card may not be Ready to take for a reason of the 2 Nov review, first
     in this order: rules unreadable (fails closed), target already hit (T-2690), against the market now or market
@@ -551,8 +536,6 @@ def _verdict(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
         return watch("Test data: never a trade", None)
     if paper_only.applies(item):
         return watch(paper_only.REASON, "paper_only")
-    if (why := side_cap_reason(item)) is not None:
-        return watch(why, "side_cap")
     if lane == "watch":   # an index plan / watchlist row: information, no setup (never counted by why_none)
         return watch("Plan levels only: no entry yet", "watch_card")
     if lane == "notices":
@@ -643,6 +626,98 @@ def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None, ad
     return takes
 
 
+# T-3092 (owner decision 6 Nov 2026, docs/DECISIONS.md): an idea's alert always states its verification status in these
+# words. It never silences the alert; the Desk's one rule above still decides what is Ready to take.
+READY_WORDS = "Ready, verified"
+NOT_VERIFIED = "Not verified: "
+NO_LONGER_READY = "No longer ready: "
+CHECKS_RUNNING = "live checks have not finished yet"
+VERIFIED_ALERT_KINDS = ("IDEA", "NEW_IDEA", "ACTIVATED", READY_KIND)
+
+
+def intake_verification(item: dict) -> dict:
+    """{ready, text} of a new entry row before its live checks ran (monitor pass): a reason stamped on the row, else
+    that the checks have not finished. Never Ready: only the Desk's rule (READY_TO_TAKE) says that."""
+    from ideas.ideas import intraday_regime
+    pay = _pay(item)
+    regime, clash = pay.get(intraday_regime.INTRADAY_KEY), pay.get(direction_arbiter.CONFLICT_KEY)
+    late = readiness_reason(item)
+    reason = ((late[0] if late else "")
+              or ("held by the backtest" if pay.get("backtest_hold") is not None else "")
+              or (str(regime.get("label") or "") if isinstance(regime, dict) and regime.get("held") else "")
+              or (str(clash.get("label") or "") if isinstance(clash, dict) and clash.get("holds_newer") else "")
+              or CHECKS_RUNNING)
+    return {"ready": False, "text": f"{NOT_VERIFIED}{reason}"}
+
+
+def alert_verification(kind: str, row: dict | None, stored: dict | None) -> dict | None:
+    """{ready, text} an idea alert shows now. ``row``: the idea's stamped Desk row (None: no card today), ``stored``:
+    the alert's own detail.verification."""
+    if row is None:
+        return stored if isinstance(stored, dict) and stored.get("text") else None
+    if row.get("desk_action") == TAKE:
+        return {"ready": True, "text": READY_WORDS}
+    reason = str(row.get("watch_reason") or CHECKS_RUNNING)
+    return {"ready": False, "text": f"{NO_LONGER_READY if kind == READY_KIND else NOT_VERIFIED}{reason}"}
+
+
+def stamp_alert_verification(alerts: list[dict], lanes: dict[str, list[dict]]) -> None:
+    """T-3092: every idea alert of the feed says its idea's verification status now, from the Desk row just judged."""
+    rows = {str(_pay(item).get("idea_id")): item for lane in LANES for item in lanes.get(lane) or []
+            if isinstance(item, dict) and _pay(item).get("idea_id")}
+    for alert in alerts:
+        kind = str(alert.get("event_type") or "").upper()
+        if kind in VERIFIED_ALERT_KINDS and alert.get("idea_id"):
+            stored = (alert.get("alert_detail") or {}).get("verification")
+            said = alert_verification(kind, rows.get(str(alert["idea_id"])), stored)
+            if said is not None:
+                alert["verification"] = said
+
+
+def stamp_idea_flow(alerts: list[dict], lanes: dict[str, list[dict]], exposure: dict[str, dict], flow: dict | None) -> None:
+    """T-3092 / T-3093: every card and idea alert states its direction exposure (information, never a gate); every idea
+    alert carries its direction and rank for the flow control (alerts-fx applyFlow). ``flow``: alert_budget's idea_flow, None
+    when alerts.yaml is invalid (no rank: the browser then rings every idea)."""
+    from ideas.ideas import idea_rank
+    rows = {}
+    for lane in LANES:
+        for item in lanes.get(lane) or []:
+            if isinstance(item, dict) and _pay(item).get("idea_id"):
+                idea_id = str(_pay(item)["idea_id"])
+                rows[idea_id] = item
+                if idea_id in exposure:
+                    item["exposure"] = exposure[idea_id]["text"]
+    for alert in alerts:
+        idea_id = str(alert.get("idea_id") or "")
+        if str(alert.get("event_type") or "").upper() not in VERIFIED_ALERT_KINDS or not idea_id:
+            continue
+        fact = exposure.get(idea_id)
+        if fact is not None:
+            alert["exposure"], alert["direction"] = fact["text"], fact["direction"]
+        else:
+            suffix = str(alert.get("tradingsymbol") or "").upper()[-2:]
+            alert["direction"] = {"CE": "bullish", "PE": "bearish"}.get(suffix)
+        row = rows.get(idea_id)
+        fired = (alert.get("alert_detail") or {}).get("fired") or {}   # as stamped when it fired, when no card is listed
+        stamp = (idea_rank.fired_stamp(row, row.get("event_at") or alert.get("event_at"), "action", flow,
+                                       verified=row.get("desk_action") == TAKE) if flow is not None and row is not None else fired)
+        if stamp.get("rank") is not None:
+            alert["rank"] = stamp["rank"]
+        if stamp.get("note"):
+            alert["order_note"] = stamp["note"]
+
+
+def _fired_stamp(item: dict, now: datetime) -> dict:
+    """T-3092: the READY_TO_TAKE alert's tier and rank when it fires (alerts.yaml invalid: the tier alone)."""
+    from ideas import alert_budget
+    from ideas.ideas.idea_rank import fired_stamp
+    try:
+        flow = alert_budget.load_config()["idea_flow"]
+    except alert_budget.AlertConfigError:
+        flow = None
+    return fired_stamp(item, item.get("event_at") or now, "action", flow, verified=True)
+
+
 def fact_of(item: dict, now: datetime):
     """The one alert service fact of a TAKE row: READY_TO_TAKE, one per idea and IST session (its producer_ref is per
     idea and session, so a repeat report is a DUPLICATE and the transition sounds once)."""
@@ -651,12 +726,13 @@ def fact_of(item: dict, now: datetime):
     contract = pay.get("contract") if isinstance(pay.get("contract"), dict) else {}
     idea_id = str(pay.get("idea_id"))
     session = now.astimezone(IST).date().isoformat()
-    name = contract.get("tradingsymbol") or pay.get("symbol") or item.get("symbol")
+    name = contract.get("display_name") or contract.get("label") or contract.get("tradingsymbol") or pay.get("symbol") or item.get("symbol")
     return Fact(kind=READY_KIND, subject=f"idea:{idea_id}", severity="action", producer=PRODUCER,
                 producer_ref=f"ready:{idea_id}:{session}", at=now, symbol=pay.get("symbol") or item.get("symbol"),
                 title=f"Ready to take: {name}", category=item.get("category"), idea_id=idea_id,
-                tradingsymbol=contract.get("tradingsymbol"), detail={"why_take": item.get("why_take"),
-                                                                      "event_id": item.get("event_id")})
+                tradingsymbol=contract.get("tradingsymbol"),
+                detail={"why_take": item.get("why_take"), "event_id": item.get("event_id"), "label": name,
+                        "verification": {"ready": True, "text": READY_WORDS}, "fired": _fired_stamp(item, now)})
 
 
 # T-2431 (owner 30 Oct 2026): why no card is Ready to take, counted by the step of the one rule above that stopped each
@@ -664,7 +740,7 @@ def fact_of(item: dict, now: datetime):
 # listed in this order.
 NOT_READY_WORDS = {
     "backtest": "held by the backtest", "paper_only": "paper only (options are being rebuilt)",
-    "side_cap": direction_arbiter.SIDE_CAP_COUNT_WORDS, "approved": "already approved", "not_open": "no longer open",
+    "approved": "already approved", "not_open": "no longer open",
     "too_late": "too late to enter", "market_closed": "market closed", "expiry": "contract expiring",
     "liquidity": "failed liquidity", "risk": "failed a risk check", "no_price": "no live price",
     "stopped": "already through the stop", "waiting": "entry not reached yet",

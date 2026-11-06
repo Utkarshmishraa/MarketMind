@@ -231,6 +231,7 @@ def _resolve_idea_entries(conn: sqlite3.Connection, fact: Fact, now: datetime, c
     kinds = closers.get(fact.kind) or closers.get(tier_kind(fact.kind))
     if not kinds or not fact.idea_id or fact.entry:
         return
+    kinds = (*kinds, READY_TO_TAKE)   # T-3092: "Ready, verified" is in the feed now; it ends with its idea
     rows = _dicts(conn.execute(f"SELECT alert_id, state, expires_at FROM alerts WHERE idea_id=? AND kind IN"
                                f" ({','.join('?' * len(kinds))}) AND state IN ('FIRING','ACKED')", (fact.idea_id, *kinds)))
     for row in rows:
@@ -361,16 +362,6 @@ def report_inbox_row(conn: sqlite3.Connection, item: dict, now: datetime | None 
         not_alert_in(conn, item["event_id"], now)
         return None
     return report_in(conn, tracked_idea(conn, linked_trade(conn, fact)), now, bus)
-
-
-def report_reopened_row(conn: sqlite3.Connection, item: dict, now: datetime | None = None, bus=None) -> dict | None:
-    """T-2014: an inbox row raised from information only to PENDING_APPROVAL after intake (Inbox.reopen_in) is judged
-    again like a new row. Its earlier NOT_ALERT verdict was about the old status, so it is dropped first (a real alert
-    recorded for the row stays, and the report is then a DUPLICATE of it)."""
-    if not has_tables(conn):
-        return None
-    conn.execute("DELETE FROM alert_refs WHERE producer_ref=? AND decision=?", (item["event_id"], NOT_ALERT))
-    return report_inbox_row(conn, item, now, bus)
 
 
 def tracked_idea(conn: sqlite3.Connection, fact: Fact) -> Fact:

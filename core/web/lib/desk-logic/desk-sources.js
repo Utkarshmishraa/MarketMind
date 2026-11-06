@@ -20,7 +20,7 @@
     outcomes: {url: `${API_BASE}/session-outcomes`, ms: 60000, lane: 'later'},
     // the SAME source key alert-acks.js polls (60 s); its loader adds today's IST date (?date=)
     alertHistory: {url: `${API_BASE}/alerts/history`, ms: 60000, lane: 'later'},
-    // 8 Oct 2026: the SAME source key alerts-fx.js polls (new-idea sound policy, ranked shortlist, NSE calendar for carried ideas)
+    // 8 Oct 2026: the SAME source key alerts-fx.js polls (NSE calendar for carried ideas)
     dayPolicy: {url: `${API_BASE}/desk/day-policy`, ms: 300000},
     // T-409 / U1: the NIFTY market-context card (read-only)
     niftyCtx: {url: `${API_BASE}/nifty-context`, ms: 30000, lane: 'later'},

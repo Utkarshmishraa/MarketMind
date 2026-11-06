@@ -129,9 +129,9 @@ describe('the openers hand over a contract', () => {
     expect(quickContract(chainLegContract({symbol: 'NIFTY'}, 25000, {lastPrice: 1}, 'PE'))).toBeNull();   // no Kite symbol: not openable
   });
   it('an alert item and a news story name their contract', () => {
-    const monitor = {alerts: [], active: [], alerts_derived: [], queue: {items: [{event_id: 'q1', status: 'PENDING', tradingsymbol: 'NIFTY26O2725000CE', symbol: 'NIFTY', desk_action: 'TAKE'}]}};
+    const monitor = {alerts: [{event_id: 'q1', alert_key: 'k1', event_type: 'IDEA', category: 'OPTION_IDEA', tier: 'action', event_at: new Date(NOW - 60000).toISOString(), idea_id: 'i', tradingsymbol: 'NIFTY26O2725000CE', symbol: 'NIFTY'}], active: [], alerts_derived: [], queue: {items: []}};
     const box = alertBox({monitor, now: NOW});
-    expect(box.items.find(i => i.id === 'idea:q1').quick).toEqual({symbol: 'NIFTY26O2725000CE'});
+    expect(box.items.find(i => i.id === 'k1').quick).toEqual({symbol: 'NIFTY26O2725000CE'});
     expect(mapStory({title: 'x', tickers: ['RELIANCE', {symbol: 'tcs'}, 'bad symbol!']}, NOW).symbols).toEqual(['RELIANCE', 'TCS']);
   });
 });

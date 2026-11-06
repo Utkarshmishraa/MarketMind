@@ -5,8 +5,8 @@
 //     the browser fetches it, ETag 304s; every 15 s, at the safety interval while the event stream is open). A hidden tab never polls
 //     while push works: the stream's monitor_changed event wakes the tab that owns sound (review must-fix 3); only while the
 //     stream is down does that hidden owner tab keep polling;
-//   - applies the desk's own rules (alerts-fx.js classify / plan: CRITICAL, quiet window, flood mode, mute, the new-idea
-//     chime policy) to decide the banner and the sounds;
+//   - applies the desk's own rules (alerts-fx.js classify / plan: CRITICAL, quiet window, flood mode, mute, every idea's
+//     notification) to decide the banner and the sounds;
 //   - plays the siren / coins / chime ONLY when this tab owns sound (coordinator.js; T-1645: the Desk is the React Desk in
 //     the page, so the shell plays its sounds too);
 //   - T-909: owns the ONE sound on / off button of the app (shown in the top bar through sound-toggle.js). Its click is the
@@ -24,14 +24,13 @@ import fx from './fx';
 import {createShellSound} from './coordinator';
 import {deskInPage, onDeskInPage} from './desk-presence';
 import {tradeLinkOf} from './alert-count';
-import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, alertsPollMs, DAY_POLICY_PATH, DISMISS_PATH, FIRED_KEY, PREFS_KEY,
+import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, alertsPollMs, DISMISS_PATH, handledIds, isAlertRaised, nextRings, shellPollMs, FIRED_KEY, PREFS_KEY,
   SNOOZE_PATH, ackBody, activeSnoozes, bannerItems, bannerLine, clearAllPlan, criticalAlertKeys, dismissBody, evaluate,
   isServerAlert, readDaySet, readPrefs, readReceipts, snoozeBody, soundsToPlay, stampReceipts, writeDaySet, writePrefs} from './model';
 import {isSoundToggleEvent, soundToggle} from './sound-toggle';
 import {LAYOUT} from '@/lib/ui-layout';
 import {phoneMediaQuery} from '@/lib/ui-core/breakpoint';
 
-const POLICY_MS = 300000;
 const storage = () => { try { return window.localStorage; } catch { return null; } };
 const today = () => fx.istDayOf(Date.now());
 const coalesceMs = () => (Number.isFinite(Number(fx.CONFIG.sound.coalesce_ms)) ? Number(fx.CONFIG.sound.coalesce_ms) : fx.COALESCE_MS);
@@ -48,13 +47,10 @@ export async function readAlerts(last, hidden = false) {
   return {unchanged: data === last, data};
 }
 
-/** T-1928 (probe 30 Oct: on every page the shell read alerts, then acks, then the day policy, one after another): after
- *  the alerts answer, the acknowledgement read (it needs the alert keys) and the day's sound policy (it needs nothing from
- *  either) start together. `ids` = the alert keys to look up ([] = no acks read); `policy` = whether the policy is due.
- *  Returns the two reads in flight: {acks, policy}, each a promise of the body or null (a read not started is null). */
-export function startSideReads({base, ids, policy}, read = readOrNull) {
-  return {acks: ids.length ? read(`${base}${ACKS_PATH}?keys=${encodeURIComponent(ids.join(','))}`, ALERTS_POLL_MS) : null,
-    policy: policy ? read(`${base}${DAY_POLICY_PATH}`, POLICY_MS) : null};
+/** T-1928: after the alerts answer the acknowledgement read (it needs the alert keys). `ids` = the alert keys to look up
+ *  ([] = no read). Returns the read in flight: {acks}, a promise of the body, or null when not started. */
+export function startSideReads({base, ids}, read = readOrNull) {
+  return {acks: ids.length ? read(`${base}${ACKS_PATH}?keys=${encodeURIComponent(ids.join(','))}`, ALERTS_POLL_MS) : null};
 }
 
 
@@ -71,7 +67,7 @@ export function useGlobalAlerts(pathname, readOnly) {
   const [announce, setAnnounce] = useState('');
   const r = useRef(null);
   if (r.current === null) {
-    r.current = {coord: null, monitor: null, policy: null, policyAt: 0, audio: null, budget: {}, coal: {}, ideaState: {},
+    r.current = {coord: null, monitor: null, audio: null, budget: {}, coal: {}, rings: new Map(),
       repeats: new Map(), pending: new Map(), serverAcked: new Set(), lastPoll: 0, polling: false, announced: new Set(),
       items: [], soundSequence: 0,
       // T-2037: running snoozes (id -> end ms, from the ack read or a snooze answer), ids dismissed here (hidden until
@@ -91,7 +87,7 @@ export function useGlobalAlerts(pathname, readOnly) {
     setItems(list);
     const fresh = list.find((i) => !s.announced.has(i.id));
     list.forEach((i) => s.announced.add(i.id));
-    if (fresh) setAnnounce(`Critical: ${bannerLine(fresh)}`);   // announced once per new alert, not on a route change
+    if (fresh) setAnnounce(`${fresh.severity === 'critical' ? 'Critical' : 'Alert'}: ${bannerLine(fresh)}`);   // announced once per new alert, not on a route change
   }, [s]);
 
   const recordSound = useCallback((sound, source) => {
@@ -106,12 +102,28 @@ export function useGlobalAlerts(pathname, readOnly) {
   const publish = useCallback(() => soundToggle.set({muted: readPrefs(storage()).muted, ready: soundReady()}), [s]);
   const playEffect = useCallback((e, repeat) => {
     if (readPrefs(storage()).muted || !soundReady()) return false;
-    if (!fx.soundBudget(s.budget, Date.now(), e.severity, e.dedupe)) return false;
+    // T-3092: an idea's notification has no rate cap and takes nothing from your trades' sounds; coalesce (below) merges a burst
+    if (!e.everyEvent && !fx.soundBudget(s.budget, Date.now(), e.severity, e.dedupe)) return false;
     if (!repeat && !fx.coalesce(s.coal, Date.now(), e.sound, coalesceMs())) return false;
     const played = fx.synth(s.audio, e.sound, 1, fx.soundTimes ? fx.soundTimes(e) : 1);   // full level; 9 Oct: CRITICAL siren twice
     if (played) recordSound(e.sound, {id: e.id, focus: e.id, trade: tradeLinkOf(e), label: e.label || e.event, contract: e.tradingsymbol || e.symbol, severity: e.severity});
     return played;
   }, [s, recordSound]);
+
+  // T-3092: the idea sound queue. An idea is marked handled only when it rang or merged, so one that waits for the browser's
+  // audio unlock rings then, also after a reload. Run on every payload and every second (coalesce spaces the sounds).
+  const drainRings = useCallback(() => {
+    if (!s.rings.size || !soundReady() || !s.coord?.shellPlays()) return;
+    const store = storage(), day = today(), now = Date.now();
+    const fired = readDaySet(store, FIRED_KEY, day), local = readDaySet(store, ACKED_KEY, day);
+    const done = (e) => { s.rings.delete(e.id); fired.add(e.id); };
+    if (readPrefs(store).muted) { [...s.rings.values()].forEach(done); writeDaySet(store, FIRED_KEY, day, fired); return; }
+    const {drop, merged, next} = nextRings(s.rings.values(), now, (id) => local.has(id) || s.serverAcked.has(id) || s.dismissed.has(id), fx.CONFIG.fresh_seconds * 1000);
+    drop.forEach(done);
+    if (merged.length) { playEffect(merged[0], false); merged.forEach(done); }
+    else if (next && playEffect(next, false)) done(next);
+    writeDaySet(store, FIRED_KEY, day, fired);
+  }, [s, playEffect]);
 
   // One payload: banner items for every tab; sounds (and the shared "already handled" ids) only in the tab that plays.
   const ingest = useCallback((monitor) => {
@@ -123,31 +135,19 @@ export function useGlobalAlerts(pathname, readOnly) {
     const received = readReceipts(store, day);   // T-2404: LATE is the delay to this browser's receipt, never to now
     const {effects, ctx} = evaluate({monitor, now, fired, acked, prefs, soundReady: soundReady(), received});
     const plays = Boolean(s.coord && s.coord.shellPlays());
-    const ideas = Array.isArray(monitor.queue?.items) ? monitor.queue.items : [];
-    // T-2111: only a card the server moved to Ready to take chimes (once per READY_TO_TAKE alert); primes on the first payload.
-    const freshIdeas = fx.newIdeaIds(ideas, s.ideaState).filter((id) => !fired.has(`idea:${id}`));
     if (plays) {
       for (const e of soundsToPlay(effects)) {
+        if (e.everyEvent) { s.rings.set(e.id, e); continue; }   // T-3092: an idea's sound waits its turn (drainRings)
         if (!soundReady()) { s.pending.set(e.id, {eff: e, at: now}); continue; }
         if (playEffect(e, false) && e.repeat) s.repeats.set(e.id, {eff: e, plays: 1, next: now + e.repeat.every_s * 1000});
       }
-      if (freshIdeas.length) {
-        const byId = new Map(ideas.map((i) => [String(i && i.event_id), i]));
-        const loud = freshIdeas.filter((id) => fx.newIdeaSound(byId.get(id), s.policy, now).sound);
-        if (loud.length && fx.chimeAllowed(ctx) && soundReady() && !prefs.muted
-          && fx.soundBudget(s.budget, now, 'warn', null) && fx.coalesce(s.coal, now, 'chime', coalesceMs())
-          && fx.synth(s.audio, 'chime', 1)) {
-          const item = byId.get(loud[0]), payload = item?.payload || {}, contract = payload.contract || item?.contract || {};
-          recordSound('chime', {id: loud[0], focus: loud[0], label: 'Ready to take',
-            contract: contract.display_name || contract.tradingsymbol || item?.title || item?.symbol, severity: 'warn'});
-        }
-      }
-      const handled = [...effects.filter((e) => e.isNew && e.visual !== 'none').map((e) => e.id), ...freshIdeas.map((id) => `idea:${id}`)];
+      const handled = handledIds(effects, s.rings);
       if (handled.length) { handled.forEach((id) => fired.add(id)); writeDaySet(store, FIRED_KEY, day, fired); }
     }
-    setSoundBlocked(plays && s.pending.size > 0 && !soundReady());
+    drainRings();
+    setSoundBlocked(plays && s.pending.size + s.rings.size > 0 && !soundReady());
     show(bannerItems(effects, monitor, now));
-  }, [s, playEffect, recordSound, show]);
+  }, [s, playEffect, drainRings, recordSound, show]);
 
   const poll = useCallback(async () => {
     if (s.polling) return;
@@ -166,9 +166,7 @@ export function useGlobalAlerts(pathname, readOnly) {
       const ids = [...new Set([...pre.effects.filter((e) => isServerAlert(e) && e.visual !== 'none').map((e) => e.id),
         ...criticalAlertKeys(monitor)])].filter((id) => !s.serverAcked.has(id)).slice(0, 50);
       let acksError = '';
-      const policyDue = Boolean(s.coord?.shellPlays() && Date.now() - s.policyAt > POLICY_MS);
-      if (policyDue) s.policyAt = Date.now();
-      const side = startSideReads({base, ids, policy: policyDue});
+      const side = startSideReads({base, ids});
       if (side.acks) {
         const body = await side.acks;
         if (!body) acksError = 'unavailable';
@@ -186,10 +184,6 @@ export function useGlobalAlerts(pathname, readOnly) {
       const acks = ackFeed();
       if (answer.unchanged) { publishMonitorUnchanged(); publishMonitorAcks({acks, acksError}); }
       else publishMonitor({data: monitor, at: Date.now(), acks, acksError});
-      if (side.policy) {
-        const p = await side.policy;
-        if (p && typeof p === 'object') s.policy = p;
-      }
       ingest(monitor);
     } finally { s.polling = false; }
   }, [s, ingest]);
@@ -208,8 +202,9 @@ export function useGlobalAlerts(pathname, readOnly) {
       if (s.coord?.shellPlays() && now - p.at <= fx.CONFIG.fresh_seconds * 1000 && !acked.has(id) && !s.serverAcked.has(id)
         && playEffect(p.eff, false) && p.eff.repeat) s.repeats.set(id, {eff: p.eff, plays: 1, next: now + p.eff.repeat.every_s * 1000});
     }
+    drainRings();
     setSoundBlocked(false);
-  }, [s, playEffect, publish]);
+  }, [s, playEffect, publish, drainRings]);
 
   // T-909: the top-bar button. Sound off -> on (this click is also the browser's audio gesture); on but the browser still
   // blocks audio -> only unlock; on -> off. CRITICAL banners never depend on it (only audio is muted).
@@ -296,7 +291,8 @@ export function useGlobalAlerts(pathname, readOnly) {
     // T-2592: either view of the tab's one /monitor read (the one this tab reads changes with the Desk claim)
     const monitorKeys = () => [false, true].map(hidden => canonicalKey(`${orchestratorBaseUrl()}${monitorPath(hidden)}`, window.location.origin));
     const offEvents = getDataHub()?.onEvent((type, ev) => {
-      if (type !== 'resync' && !(type === 'change' && monitorKeys().some(k => (ev?.stale || []).includes(k)))) return;
+      // T-3092: alert_raised wakes it too: a hidden tab holds no viewer lease, so no monitor_changed may follow a new idea
+      if (type !== 'resync' && !(type === 'change' && (isAlertRaised(ev) || monitorKeys().some(k => (ev?.stale || []).includes(k))))) return;
       if (coord.shouldPoll(document.hidden)) poll();
     });
     const onStorage = (ev) => {
@@ -327,10 +323,11 @@ export function useGlobalAlerts(pathname, readOnly) {
       publish();   // T-909: the button follows the browser suspending or resuming audio
       const now = Date.now();
       // T-1399: the shell's Alert box is the one alert list on every page, the Desk too. The timer poll; a hidden tab
-      // polls only while the event stream is down (with push, the event above wakes it)
+      // owner polls at the safety period while the stream is open (T-3092: a lost hint never hides a new idea for long; the
+      // event above wakes it at once)
       const hidden = document.hidden;
-      const due = coord.shouldPoll(hidden) && (!hidden || !pushWorks());
-      if (due && now - s.lastPoll >= alertsPollMs(pushWorks())) poll();
+      if (coord.shouldPoll(hidden) && now - s.lastPoll >= shellPollMs(hidden, pushWorks())) poll();
+      drainRings();
       for (const [id, rep] of s.repeats) {   // the bounded repeats of a CRITICAL event (alerts-fx repeat rule)
         if (!coord.shellPlays() || readDaySet(storage(), ACKED_KEY, today()).has(id) || s.serverAcked.has(id)) { s.repeats.delete(id); continue; }
         if (now >= rep.next && rep.plays < rep.eff.repeat.times) {
@@ -354,7 +351,7 @@ export function useGlobalAlerts(pathname, readOnly) {
       coord.stop(); s.coord = null;
       setTitleFlash(null);
     };
-  }, [s, poll, ingest, show, enableSound, playEffect, publish, toggleSound]);
+  }, [s, poll, ingest, show, enableSound, playEffect, drainRings, publish, toggleSound]);
 
   useEffect(() => { s.coord?.setPath(pathname); }, [s, pathname]);
 

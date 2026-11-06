@@ -132,10 +132,10 @@ def ready() -> dict:
 
 
 def _kei(**over) -> dict:
-    """KEI 3900 CE as shown at 15:00 on 2 Nov: ACTIVATED for the 14:46 bar, levels computed 12:24, re-offered by the
-    side cap at 15:00 (09:30 UTC). SIMULATED card on the recorded times."""
+    """KEI 3900 CE as shown at 15:00 on 2 Nov: ACTIVATED for the 14:46 bar, levels computed 12:24. SIMULATED card on the
+    recorded times."""
     card = take_card(event_at=at2("14:46").isoformat(), received_at="2026-11-02T09:16:06+00:00")
-    card["payload"].update(price=110.55, symbol="KEI", side_cap={"capped": False, "reopened_at": "2026-11-02T09:30:06+00:00"})
+    card["payload"].update(price=110.55, symbol="KEI")
     card["payload"]["detail"] = {"stop": 81.1, "targets": [132.35, 152.95], "level_inputs": {"at": at2("12:24").isoformat()}}
     card["liquidity"].update(bid=110.6, ask=110.8, ltp=110.7)
     card.update(over)
@@ -146,30 +146,17 @@ def test_kei_at_1500_is_not_decidable(ready):
     card = _kei()
     assert desk_action.verdict(card, "items", advisory=True)["desk_action"] == desk_action.TAKE   # old: Ready to take
     fact = card_readiness.annotate(card, {"events": []}, at2("15:00"), ready)
-    assert fact["missed"].startswith("Missed - arrived 14 min late (signal bar 14:46, shown 15:00")
     assert fact["near_plan_exit"].startswith("Too close to the plan exit: 15 min left before the 15:15 plan exit")
     assert fact["levels"] == {"minutes": 142, "stale": True,
                               "text": "Levels are 142 min old (computed 12:24, limit 30 min)"}
     out = desk_action.verdict({**card, card_readiness.NOW_KEY: fact}, "items", advisory=True)
-    assert out["desk_action"] == desk_action.WATCH and out["watch_reason"].startswith("Missed - arrived 14 min late")
-    assert out["not_actionable"] == "Missed"
+    assert out["desk_action"] == desk_action.WATCH
     assert out["levels_age"] == "Levels are 142 min old (computed 12:24, limit 30 min)"
-    # the same card shown on time is still held by the plan-exit buffer
-    on_time = card_readiness.annotate(_kei(payload={**card["payload"], "side_cap": {}}), None, at2("15:00"), ready)
+    # it is held by the plan-exit buffer
+    on_time = card_readiness.annotate(card, None, at2("15:00"), ready)
     assert "missed" not in on_time
     out = desk_action.verdict({**card, card_readiness.NOW_KEY: on_time}, "items", advisory=True)
     assert out["watch_reason"].startswith("Too close to the plan exit") and out["not_actionable"] == "Too close to the plan exit"
-
-
-def test_a_side_capped_card_is_not_reopened_late(store, monkeypatch):  # noqa: F811
-    _config(monkeypatch)
-    ces = [_option(n, side="CE") for n in range(1, 5)]   # IDEA cards for the 10:05 bar; the fourth is capped
-    _save(store, *ces)
-    store.inbox.lapse(next(r for r in store.inbox.select(statuses=["PENDING_APPROVAL"], limit=50)
-                           if r["payload"]["idea_id"] == ces[0].idea_id)["event_id"], "simulated lapse")
-    _save(store, when="10:20")   # a slot frees 15 min after the bar: old code re-offered it (PENDING_APPROVAL)
-    assert {s for e, s, _, _ in _inbox(store, ces[3].idea_id)} == {"ALERT_ONLY"}
-    assert not store.last_save.get("side_cap_reopened")
 
 
 def test_a_six_percent_premium_run_greys_the_card():

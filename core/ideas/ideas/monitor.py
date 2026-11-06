@@ -1257,6 +1257,22 @@ def _service_feed(store, alerts: list[dict], active: list[dict] | None, now: dat
         return alerts, None
 
 
+def _stamp_idea_alerts(store, alerts: list[dict], lanes: dict[str, list[dict]], active: list[dict] | None, now: datetime) -> None:
+    """T-3092 / T-3093: every idea alert states its verification status and direction exposure now and carries its rank."""
+    from ideas.ideas import desk_action, direction_arbiter
+    desk_action.stamp_alert_verification(alerts, lanes)
+    try:
+        flow = alert_budget.load_config()["idea_flow"]
+    except alert_budget.AlertConfigError:   # the load control is off and says so (_alert_load): every idea rings
+        flow = None
+    try:
+        live = store.live_ideas_today(now.astimezone(IST).date())
+    except (sqlite3.Error, AttributeError):
+        _log.warning("live_ideas_unreadable", exc_info=True)   # the exposure line is left out, never a wrong count
+        live = []
+    desk_action.stamp_idea_flow(alerts, lanes, direction_arbiter.exposure_of(live, active), flow)
+
+
 def _alert_load(store, cfg: dict, alerts: list[dict], lifecycle: list[dict], now: datetime,
                 reads: _FeedReads | None = None, active: list[dict] | None = None) -> tuple[dict, dict | None]:
     """R-090: stamp each feed alert with its tier and return the active load-control policy and today's statistics.
@@ -1289,6 +1305,9 @@ def _alert_load(store, cfg: dict, alerts: list[dict], lifecycle: list[dict], now
     for row in rows + lifecycle:
         if row.get("event_at") or row.get("received_at"):
             seen.setdefault(row["event_id"], _alert(row))
+    for alert in alerts:   # T-3092: an idea notification's inbox card is a queue row, so today's count takes it from the feed
+        if alert_budget.is_new_idea_alert(alert, acfg) and alert.get("event_id"):
+            seen.setdefault(alert["event_id"], alert)
     alert_budget.mark_held_ideas(seen.values(), _idea_links(store, (a.get("idea_id") for a in seen.values()), reads))
     return ({"enabled": True, **alert_budget.public_policy(acfg, now)},
             alert_budget.compute_stats(seen.values(), now, acfg))
@@ -2126,6 +2145,7 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     # T-911: one row per alert of the one alert service (alert_id / alert_key, data age at fire time, expiry); an
     # expired, resolved or suppressed alert is history. The Desk checks (stale price, approaching) come from it too.
     alerts, alerts_derived = stage_timing.timed("build.finish.service_feed", _service_feed, store, alerts, active, now)
+    _stamp_idea_alerts(store, alerts, lanes, active, now)
     alerts_policy, alert_stats = stage_timing.timed("build.finish.alert_stats", _alert_load, store, cfg, alerts,
                                                     lifecycle, now, reads, active)
     stages = stage_timing.current()

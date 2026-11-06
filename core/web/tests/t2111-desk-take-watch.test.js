@@ -9,7 +9,6 @@ import {describe, expect, it} from 'vitest';
 
 const require = createRequire(import.meta.url);
 const M = require('../lib/desk-logic/desk-model.js');
-const FX = require('../lib/desk-logic/alerts-fx.js');
 
 const NOW = Date.parse('2026-10-28T05:00:00Z');   // 10:30 IST
 const at = min => new Date(NOW - min * 60000).toISOString();
@@ -80,15 +79,5 @@ describe('T-2111 the wording on each card', () => {
     expect(M.rowView(desk.byKey.get('q:E-H1'), null, false).paper).toBe(HELD.paper);
     expect(M.rowView(desk.byKey.get('q:E-H1'), null, false).paper).toMatch(/\(paper\)/);
     expect(M.rowView(desk.byKey.get('q:E-T1'), null, false).paper).toBe('');
-  });
-});
-
-describe('T-2111 the sound is the server TAKE transition, once', () => {
-  it('chimes a TAKE row once per READY_TO_TAKE alert; a new WATCH card never chimes', () => {
-    const st = {};
-    FX.newIdeaIds([], st);
-    expect(FX.newIdeaIds([WAIT], st)).toEqual([]);
-    expect(FX.newIdeaIds([WAIT, TAKE], st)).toEqual(['E-T1']);
-    expect(FX.newIdeaIds([WAIT, TAKE], st)).toEqual([]);
   });
 });

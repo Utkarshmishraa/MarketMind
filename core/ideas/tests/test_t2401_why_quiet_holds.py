@@ -10,29 +10,18 @@ from ideas.tests.test_monitor_links import DAY
 from ideas.tests.test_t2014_side_cap_and_direction import _config, _option, _save, store  # noqa: F401
 
 
-def test_a_capped_idea_is_held_by_the_side_cap_not_alerted(store, monkeypatch):
-    _config(monkeypatch)
-    _save(store, *[_option(n, side="CE") for n in range(1, 5)])
-    [row] = wq.build(store, DAY)["families"]
-    assert row["family"] == "STAGED_BREAKOUT"
-    assert row["held_by"] == {"side_cap": 1}                               # old: {} and "4 alerted"
-    assert row["alerted"] == 3 and row["held"] == 1
-    assert row["verdict"] == ("3 alerted; 1 held back (1 same-side limit full, a risk limit that cuts the worst day, "
-                              "not a quality filter)")
-
-
 def test_card_holds_names_each_rule_in_the_store_order():
     def card(idea_id, status, **flags):
-        return {"idea_id": idea_id, "status": status, "side_cap": None, "regime_held": None, "conflict_held": None,
+        return {"idea_id": idea_id, "status": status, "regime_held": None, "conflict_held": None,
                 "backtest_held": 0, **flags}
-    cards = [card("cap", "ALERT_ONLY", side_cap=1),
-             card("regime", "ALERT_ONLY", regime_held=1, side_cap=1),              # the regime rule applied first
+    cards = [card("cap", "ALERT_ONLY"),
+             card("regime", "ALERT_ONLY", regime_held=1),              # the regime rule applied first
              card("bt", "HELD_BACKTEST"),
              card("clash", "ALERT_ONLY", conflict_held=1),
              card("missed", "ALERT_ONLY"),
              card("thin", "PENDING_APPROVAL"), card("noquote", "LAPSED"), card("fine", "APPROVED"),
-             card("reopened", "ALERT_ONLY", side_cap=1), card("reopened", "PENDING_APPROVAL")]
+             card("reopened", "ALERT_ONLY"), card("reopened", "PENDING_APPROVAL")]
     holds = wq.card_holds(cards, {"thin": "THIN", "noquote": "NO_QUOTE", "fine": "OK"})
-    assert holds == {"cap": "side_cap", "regime": "regime_against", "bt": "backtest_hold",
+    assert holds == {"cap": "information_only", "regime": "regime_against", "bt": "backtest_hold",
                      "clash": "direction_conflict", "missed": "information_only", "thin": "liquidity",
                      "noquote": "quote_pending"}

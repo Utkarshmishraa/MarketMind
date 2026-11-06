@@ -48,6 +48,7 @@
 .alertsBtn[data-tone='watch'] { color: var(--act); border-color: var(--actL); }
 .alertsBtn[data-tone='crit'] { color: var(--crit); background: var(--critBg); border-color: var(--critL); }
 .alertsBtn[aria-expanded='true'] { color: var(--text); background: var(--panel2); border-color: var(--lineStrong); }
+.soundBlocked { color: var(--act); border-color: var(--actL); white-space: nowrap; }   /* T-3092: blocked audio, said on the header */
 .alertsCrit[data-zero='true'] { visibility: hidden; }   /* its place is kept: a critical arriving never moves the header */
 .alertsCrit { min-width: 14px; padding: 0 3px; border-radius: var(--r-pill); background: var(--crit); color: var(--bg); line-height: 14px; font-size: var(--f12); }
 .menuWrap { position: relative; }
@@ -71,6 +72,7 @@
   padding: 0 12px; border: 0; border-bottom: 1px solid var(--critL); background: var(--critBg); color: var(--crit); font: inherit; font-size: var(--f12);
   text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; }
 .critNotice > span:not(.critOpen) { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.critNotice[data-tone='act'] { background: var(--actBg, var(--panel2)); border-color: var(--actL); }   /* T-3092: an idea's banner */
 p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down line (a status, not a button) */
 .critNotice:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }   /* T-1484: full width at the strip's edge, the shell clips an outer ring */
 .critOpen { margin-left: auto; flex: none; text-decoration: underline; }

@@ -264,3 +264,25 @@ covered (`targets_answered`), so a target reached since restarts the trail as th
 taken but the trail ran on in the same answer from the old trail level, tighter than the engine; NIFTY NOV 23450 CE,
 5 Nov). A gap through several targets takes the highest rung and trails from the highest target reached. No owner
 decision was needed: no second rule is kept, and a caller that does not send `targets_answered` gets the T-2844 answer.
+
+## 6 Nov 2026: every new idea notifies; no same-side limit; flow control decides only how loudly (owner, T-3092, T-3093)
+Owner, Fri 6 Nov 2026 evening: on 6 Nov the idea NIFTY 17th w NOV 24500 CE (Staged breakout, entry 369.05 at 10:29) reached
+all 3 targets, +53.7 % on paper, and the owner got no notification. The owner removed the "only Ready, verified ideas alert"
+rule (T-2953, 5 Nov) and the same-side limit (T-2014, 30 Oct; T-2914). This reverses both, and T-2000 for a held idea's new
+entry. A new option or stock idea and its entry reached are ACTION alerts with sound and banner, approvable or information
+only or held; the alert states its status in plain words ("Not verified: <reason>" or "Ready, verified"), and it stays
+decision support: no order code, unproven stays labelled unproven. One notification per idea per event.
+Owner, same evening: "The same-side limit did protect you on bad days: then somehow we have to optimize this right" and
+"Alert volume will jump: have some mechanism in place to control the flow but dont block them all." So no idea is blocked or
+hidden by count. The cap's block and re-offer are deleted (the old `idea_side_cap` rows stay, unread); a stated exposure fact
+takes its place on the alert and card ("5th bullish idea open now; you hold 1 bullish position: these tend to win or lose
+together"), information only, never a gate. Flow (`alerts.yaml idea_flow`, UNCALIBRATED, 5-minute window from the evidence
+review's load: 131 new ideas a day median, peak 20 and 68 in 5 minutes): every idea has its row; per window the ideas shown
+first ring one by one, the rest share one notice ("+6 more bullish ideas") with one sound; a Ready, verified idea always rings;
+flood mode never silences an idea and ideas do not load its count. The order (`ideas/ideas/idea_rank.py`, one pure function) is
+NOT quality: nothing measured picks winners ahead of time (0 of 68 session tests pass correction,
+local-data/reviews/2026-11-06-alert-review/evidence.txt), so the screen says "shown first", never "best": Ready first, index
+ideas next, then the rest, last (labelled) a missed entry, corrected levels, an entry from 14:30 on. Tier and rank are stamped
+on each alert when it fires so later sessions can measure them. A missing count-limit key now means off. The new-idea sound
+policy (top-ranked only, none after the close) is deleted. Other limits (market-now hold, min_equity_score, approval lapse,
+missed entry, duplicates, loss filter) are unchanged: the lead decides them after the evidence review.
