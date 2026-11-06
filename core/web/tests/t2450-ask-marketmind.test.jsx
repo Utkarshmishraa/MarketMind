@@ -3,7 +3,7 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import AskMarketMind from '@/components/ask/AskMarketMind';
-import {AI_FAILED_PLAIN, AI_OFF_PLAIN, NOT_AVAILABLE, askBody, plainReason, askReducer, factRows, initialAsk, providerLabel, sourceLines, symbolFromQuestion}
+import {AI_FAILED_PLAIN, AI_OFF_PLAIN, NOT_AVAILABLE, askBody, evidencePath, plainReason, askReducer, factRows, initialAsk, providerLabel, sourceLines, symbolFromQuestion}
   from '@/lib/ask-marketmind';
 import {ASK_EVENT, openAsk, symbolFromSearch} from '@/lib/ask-open';
 
@@ -125,5 +125,47 @@ describe('T-2475 live findings', () => {
     expect(seen).toHaveLength(1);
     expect(seen[0].type).toBe(ASK_EVENT);
     expect(seen[0].detail).toEqual({symbol: 'NIFTY'});
+  });
+});
+
+describe('T-3045 a question about a contract', () => {
+  const CARD = {symbol: 'SIMSTOCK', contract: 'SIMSTOCK26NOV77CE', contract_name: 'SIMSTOCK NOV 77 CE', items: {
+    ...FACTS.items,
+    position: {available: true, held: true, quantity: 9000, entry: 2.48, last: 1.57, pnl_rupees: -8190, pnl_pct: -36.69, stop_in_force: 1.95,
+      stop_state: 'traded through', stop_touched_at: '2026-11-06T03:46:16+00:00', targets: [3.12], sessions_held: 1},
+    contract: {available: true, name: 'SIMSTOCK NOV 77 CE', last: 1.57, last_at: '2026-11-06T04:39:00+00:00', expiry: '2026-11-23', sessions_left: 11,
+      bid: 1.55, ask: 1.6, spread_pct: 3.17, iv_pct: 41.2},
+    paths: {available: true, one_more_session: {next_session: '2026-11-08', decay_rupees: -1113, basis: 'MODELLED'},
+      closing_now: {price: 1.55, cost_against_last_rupees: 180, net_result_rupees: -8700.5, basis: 'book'}},
+    arithmetic: {available: true, break_even_at_expiry: 79.48, entry_underlying_level: 79.1, label: 'arithmetic, not a forecast'},
+    events: {available: true, events: [{kind: 'RESULTS', date: '2026-11-14', label: 'Financial results'}], results_before_expiry: true},
+    market_trend: {available: true, bias: 'BEARISH'},
+  }};
+
+  it('shows the position, the contract, both paths and what must happen above the underlying', () => {
+    const rows = factRows(CARD);
+    expect(rows.slice(0, 6).map((r) => r.key)).toEqual(['position', 'contract', 'one_more', 'closing', 'arithmetic', 'events']);
+    const by = Object.fromEntries(rows.map((r) => [r.key, r]));
+    expect(by.position.value).toContain('at 2.48');
+    expect(by.position.detail).toContain('traded through');
+    expect(by.closing.detail).toContain('after charges');
+    expect(by.arithmetic.value).toContain('79.48');
+    expect(by.events.detail).toContain('results fall before expiry');
+    expect(by.price.label).toBe('Price of SIMSTOCK');
+    expect(by.market_trend.value).toBe('falling');
+  });
+
+  it('shows a viewer no position row, not even that one is hidden', () => {
+    const viewer = {...CARD, items: {...CARD.items, position: {available: false, private: true, reason: 'private'}}};
+    expect(factRows(viewer).map((r) => r.key)).not.toContain('position');
+  });
+
+  it('a share keeps its old rows', () => {
+    expect(factRows(FACTS).map((r) => r.key)).toEqual(['price', 'levels', 'trend', 'idea', 'backtest', 'ban', 'news']);
+  });
+
+  it('sends the question with the facts read, so a contract named in it is found', () => {
+    expect(evidencePath({question: 'idfcfirstb 77 ce?', symbol: 'M&M'})).toBe('/api/ideas/ask/evidence?symbol=M%26M&question=idfcfirstb+77+ce%3F');
+    expect(evidencePath({})).toBe('/api/ideas/ask/evidence');
   });
 });
