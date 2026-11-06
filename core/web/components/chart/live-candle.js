@@ -8,27 +8,51 @@
 //    found no bar either), so the first tick of a bar already under way started a new candle at the tick price and
 //    dropped the real open / high / low of the forming bar. Every chart now draws liveBar(): the ticks' bar on the
 //    read's bar of the same time, at draw time.
+// T-3142 (Muhurat Sun 8 Nov 2026, continuous from 14:20 by NSE/FAOP/76940 and NSE/CMTR/76941): the bucket anchor was a 09:15
+// literal, so the first 15-minute candle of a Muhurat session was stamped 14:15, before the market opened. The anchor is
+// now that day's continuous open from the shell's session answer (GET /api/ideas/session/mode, schedule block: the session
+// owner core/shared/session.py, the same CM_CAS open as its grid_open). No answer, an unverified day, a day without a
+// session or an answer for another day: no bucket, so no forming candle (the closed candles stay drawn and the chart says
+// so, liveCandleNote), never a guessed bucket.
+import { istNow } from '@/lib/market-calendar.js';
+import { sessionTimes } from '@/lib/session-phase.js';
+import { shellSessionSnapshot } from '@/lib/shell-session';
 import { INTERVAL_SECONDS } from './model';
 
 export const liveIntervalSeconds = timeframe => INTERVAL_SECONDS[timeframe] || null;
 
-export function liveBucketTime(epochSeconds, intervalSeconds) {
-  const IST_OFFSET_SECONDS = 19_800;
-  const local = epochSeconds + IST_OFFSET_SECONDS;
-  const localDayStart = Math.floor(local / 86_400) * 86_400;
-  const sessionAnchor = localDayStart + 9 * 3_600 + 15 * 60 - IST_OFFSET_SECONDS;
-  return sessionAnchor + Math.floor((epochSeconds - sessionAnchor) / intervalSeconds) * intervalSeconds;
+/** Epoch seconds of the continuous open of the IST day holding `epochSeconds`, or null when the answer cannot say. */
+export function sessionOpenEpoch(epochSeconds, session = shellSessionSnapshot()) {
+  const schedule = session?.schedule;
+  const at = Math.floor(epochSeconds);
+  const clock = istNow(at * 1000);
+  if (!schedule || schedule.state !== 'OPEN' || schedule.verified !== true || !clock || schedule.date !== clock.date) return null;
+  const open = sessionTimes(schedule).open;
+  return Number.isFinite(open) ? at - Math.round(clock.minutes * 60) + open * 60 : null;
+}
+
+/** Open of the `intervalSeconds` bucket holding the tick on that session's grid, or null (no session answer: no bucket). */
+export function liveBucketTime(epochSeconds, intervalSeconds, session = shellSessionSnapshot()) {
+  const anchor = sessionOpenEpoch(epochSeconds, session);
+  return anchor === null ? null : anchor + Math.floor((epochSeconds - anchor) / intervalSeconds) * intervalSeconds;
+}
+
+/** The line a chart shows while ticks arrive but no forming candle can be placed; '' otherwise. */
+export function liveCandleNote(tick, intervalSeconds, session = shellSessionSnapshot()) {
+  if (!tick || !intervalSeconds || sessionOpenEpoch(Number(tick.at), session) !== null) return '';
+  return 'No forming candle: today\'s session times could not be read, so the latest ticks are not drawn. Closed candles are unaffected.';
 }
 
 /**
  * The ticks' own bar for the tick's bucket (open = first tick seen). `history`: the candle history read; a tick older
  * than its last bar is ignored. What is DRAWN is liveBar(), which puts this on the read's forming bar.
  */
-export function nextLiveCandle(previous, tick, intervalSeconds, history = []) {
+export function nextLiveCandle(previous, tick, intervalSeconds, history = [], session = shellSessionSnapshot()) {
   const price = Number(tick?.ltp);
   const at = Number(tick?.at);
   if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(at) || !Number.isFinite(intervalSeconds) || intervalSeconds <= 0) return previous;
-  const time = liveBucketTime(at, intervalSeconds);
+  const time = liveBucketTime(at, intervalSeconds, session);
+  if (time === null) return null;   // T-3142: no session answer: no forming candle, never a guessed bucket
   const last = Array.isArray(history) ? history.at(-1) : null;
   if (last && Number(last.time) > time) return previous;
   if (previous && Number(previous.time) > time) return previous;

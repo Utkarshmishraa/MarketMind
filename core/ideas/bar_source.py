@@ -73,9 +73,10 @@ import httpx
 
 import shared.session
 from ideas import candles as _candles
-from ideas.candles import IST, UTC, Candle
+from ideas.candles import IST, NO_TRADED_VOLUME, UTC, Candle
 from ideas import clock as clk
 from ideas.data_integrity import OPTION_TICK
+from ideas.ideas.index_targets import index_tokens
 from shared.contracts.engine_bars import ENGINE_MAX_LAG, ONE_MINUTE, closed_days_end, group_by_bucket, parse_bars_body
 
 _log = logging.getLogger(__name__)
@@ -626,10 +627,26 @@ async def _measured(engine: EngineBars, meter: BarMeter, client, token: int, int
     return fetched
 
 
-async def read_candles(token: int, interval: str, start: datetime, end: datetime, *, history: History,
-                       engine: EngineBars | None = None, client=None, option_contract: bool = False,
-                       option_source: str = KITE_HISTORY, mode: str | None = None,
-                       caller: str = "other") -> list[Candle]:
+def without_index_volume(token: int, candles: list[Candle]) -> list[Candle]:
+    """T-3141, THE rule: an index trades no volume, so ideas read an index's bars with volume 0, labelled
+    ``volume_source`` = NO_TRADED_VOLUME, from every source. Owner reminder 6 Nov: the collector serves its nearest
+    future's volume on an index for its own rules (T-3002, ``INDEX_FUTURE``), Kite's index candles say 0, so one index read
+    "VWAP" on engine bars and "session average" on Kite bars, flipping with the source inside a day. The future's volume
+    stays the collector's own; the chart (broker is_index) and the backtest (Kite bars) already read none."""
+    if int(token) not in index_tokens():
+        return candles
+    return [replace(c, volume=0, volume_source=NO_TRADED_VOLUME) for c in candles]
+
+
+async def read_candles(token: int, interval: str, start: datetime, end: datetime, **options) -> list[Candle]:
+    """The one read of ideas' bars: ``_read_candles``' source order under the one index-volume rule."""
+    return without_index_volume(token, await _read_candles(token, interval, start, end, **options))
+
+
+async def _read_candles(token: int, interval: str, start: datetime, end: datetime, *, history: History,
+                        engine: EngineBars | None = None, client=None, option_contract: bool = False,
+                        option_source: str = KITE_HISTORY, mode: str | None = None,
+                        caller: str = "other") -> list[Candle]:
     """Candles of ``token`` for [start, end]. An underlying follows the T-1176 switch ``mode`` (None = read
     ORCHESTRATOR_UNDERLYING_BARS): kite_history = ``history`` alone (the market_data endpoint; its typed failures
     propagate unchanged); measure = ``history``'s answer, with the engine's bars of the window read alongside and

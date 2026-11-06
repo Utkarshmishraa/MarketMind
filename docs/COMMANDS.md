@@ -118,6 +118,8 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core/broker && 
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && PATH=/opt/node/bin:$PATH node --test scripts/page-timing.test.cjs'
 # T-1515 mocked page-load budget spec: core/web/tests/e2e/t1515-page-load-budget.spec.ts (run it with the targeted
 # Playwright runner in an isolated Linux copy, "T-1434" bullet below; the gate's client e2e runs it too)
+# T-3141 an index reaches ideas with no volume, from every source; T-3142 the session answer names the open the live candle anchors on (web Vitest file tests/t3142-live-candle-session.test.js)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3141_index_no_volume.py ideas/tests/test_t3142_session_answer_open.py'
 # T-3111 alert truth: liquidity alerts on open legs only, a failed read never opens one, real hold words, history acks through the alert, stored Desk verdicts and the day's story (web Vitest file tests/t3111-delivery.test.js)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3111_alert_truth.py'
 # T-3109 News story briefing: vectors, citation and figure check, bounded queue (ai); price reaction (broker); recorded bars (market-data); web Vitest file tests/t3109-story-briefing.test.tsx
@@ -222,10 +224,11 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mn
   read-only-object validation bridge from PowerShell: `wsl.exe -d Ubuntu-22.04 -u root -- env TMPDIR=/dev/shm PW_WORKERS=1 bash /mnt/c/Users/utkar/.codex/worktrees/web-live-query/MarketMind/scripts/collaboration-wsl-check.sh /mnt/d/MarketMind/.git/objects <full-commit-sha> precheck.sh client`.
   Substitute the current task worktree path and exact SHA. It runs `scripts/precheck.sh client` in a disposable Linux
   checkout of that commit. Do not export `GIT_DIR` / `GIT_WORK_TREE` into tests or rewrite the native pointer.
-- **One client unit-test file (Vitest), without the 20-minute precheck:** in a script file, copy the client to
-  `/dev/shm` without its Windows `node_modules` (`tar -C /mnt/d/MarketMind/core/web --exclude=./node_modules
-  --exclude=./.next -cf - . | tar -C /dev/shm/vt -xf -`), then `PATH=/opt/node/bin:$PATH bash
-  /mnt/d/MarketMind/scripts/collaboration-targeted.sh /dev/shm/vt tests/<file>.test.js` (it links node_modules that
+- **One client unit-test file (Vitest), without the 20-minute precheck:** in a script file, copy `core/web` to
+  `/dev/shm/vt/core/web` without its Windows `node_modules` (`tar -C /mnt/d/MarketMind/core/web --exclude=./node_modules
+  --exclude=./.next -cf - . | tar -C /dev/shm/vt/core/web -xf -`) and `core/config` beside it (`/dev/shm/vt/core/config`;
+  the client imports `../../config/ui/*.json`: without it every chart file fails "Failed to load url"), then
+  `PATH=/opt/node/bin:$PATH bash /mnt/d/MarketMind/scripts/collaboration-targeted.sh /dev/shm/vt/core/web tests/<file>.test.js` (it links node_modules that
   match the lock, known problem 21) and delete the copy.
 - **T-1434 Backtest sample wording (verified 23 Oct; WSL, isolated Linux source copy, `core/web`):**
   `./node_modules/.bin/vitest run tests/t1403-page-screens.test.js --maxWorkers=2 --minWorkers=1`.

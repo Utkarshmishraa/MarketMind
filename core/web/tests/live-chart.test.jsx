@@ -152,14 +152,15 @@ describe('T-610 idea visibility menu', () => {
 
 describe('Kite WebSocket chart bars', () => {
   it('rolls live ticks into a forming candle while leaving closed history untouched', () => {
-    const first = nextLiveCandle(null, { at: sec('11:42:05'), ltp: 25100 }, liveIntervalSeconds('5minute'), candles5m('11:40:00'));
-    const next = nextLiveCandle(first, { at: sec('11:44:10'), ltp: 25112 }, liveIntervalSeconds('5minute'), candles5m('11:40:00'));
+    const session = { schedule: { date: D, state: 'OPEN', verified: true, segments: { CM_CAS: { continuous: ['09:15', '15:15'] } } } };   // SIMULATED
+    const first = nextLiveCandle(null, { at: sec('11:42:05'), ltp: 25100 }, liveIntervalSeconds('5minute'), candles5m('11:40:00'), session);
+    const next = nextLiveCandle(first, { at: sec('11:44:10'), ltp: 25112 }, liveIntervalSeconds('5minute'), candles5m('11:40:00'), session);
     expect(first).toEqual({ time: sec('11:40:00'), open: 25100, high: 25100, low: 25100, close: 25100 });
     expect(next).toEqual({ ...first, high: 25112, close: 25112 });
-    expect(nextLiveCandle(next, { at: sec('11:39:50'), ltp: 25000 }, 300, candles5m('11:40:00'))).toEqual(next);
-    expect(liveBucketTime(sec('10:10:00'), 3600)).toBe(sec('09:15:00'));
-    expect(liveBucketTime(sec('10:20:00'), 3600)).toBe(sec('10:15:00'));
-    expect(liveBucketTime(sec('10:45:00'), 3600)).toBe(sec('10:15:00'));
+    expect(nextLiveCandle(next, { at: sec('11:39:50'), ltp: 25000 }, 300, candles5m('11:40:00'), session)).toEqual(next);
+    expect(liveBucketTime(sec('10:10:00'), 3600, session)).toBe(sec('09:15:00'));
+    expect(liveBucketTime(sec('10:20:00'), 3600, session)).toBe(sec('10:15:00'));
+    expect(liveBucketTime(sec('10:45:00'), 3600, session)).toBe(sec('10:15:00'));
   });
 });
 
