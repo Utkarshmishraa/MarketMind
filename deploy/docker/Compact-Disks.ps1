@@ -36,6 +36,9 @@ if (-not $admin) { Write-Host 'Refused: open PowerShell as administrator (diskpa
 & wsl.exe -d $Distro -u root -- fstrim -a 2>&1 | Out-Host
 & wsl.exe --shutdown
 $failed = 0
+# Docker Desktop restarts itself after a WSL shutdown and then errors on its held disk ('no sd* disk ... wwid', 6 Nov):
+# quit it first and start it again at the end. That error is harmless, but never answer it with Reset or Purge.
+& docker desktop stop 2>&1 | Out-Host
 foreach ($d in $Disks) {
     if (-not (Test-Path -LiteralPath $d)) { Write-Host "Skipped, not found: $d"; continue }
     $script = Join-Path $env:TEMP ("compact-" + [guid]::NewGuid().ToString('N') + '.txt')
@@ -49,5 +52,6 @@ foreach ($d in $Disks) {
 # Docker's own disk has no such switch here, so it is compacted by this script about monthly. A refusal only warns.
 & wsl.exe --manage $Distro --set-sparse true 2>&1 | Out-Host
 if ($LASTEXITCODE -ne 0) { Write-Host "Note: could not make $Distro's disk sparse (exit $LASTEXITCODE); compacting still worked." }
+& docker desktop start 2>&1 | Out-Host
 Write-Host "D: free $free GB -> $([math]::Round((Get-PSDrive D).Free / 1GB, 1)) GB. Start again with: scripts\mm.ps1 start"
 exit $(if ($failed) { 1 } else { 0 })

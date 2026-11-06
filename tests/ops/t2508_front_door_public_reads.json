@@ -154,6 +154,7 @@
   "/api/trades/active",
   "/api/trades/health/live",
   "/api/trades/health/ready",
+  "/api/trades/version",
   "/api/trades/outbox",
   "/api/trades/performance",
   "/api/trades/performance/history",

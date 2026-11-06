@@ -228,6 +228,10 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     install_service_token_guard(app, 'trades')  # T-1190: every write needs the machine's service token
     from shared.observability.version import install_version_route
     install_version_route(app, 'tracker')
+    @app.get("/api/trades/version", include_in_schema=False)
+    async def front_door_version() -> dict:   # the web app reaches trades only under /api/trades: the morning check reads this
+        from shared.observability.version import build_info
+        return build_info('tracker')
     from trades.manual_trades import manual_trades_router
     app.include_router(manual_trades_router(_repo))  # T-166: evidence only, never a trading decision
     app.include_router(personal_router(_personal))  # personal trades: never a decision, never in risk_day
