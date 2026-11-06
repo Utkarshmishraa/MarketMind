@@ -47,8 +47,16 @@ def to_legacy_item(story: dict) -> dict:
         "sourceId": story.get("source_id"),
         "ingestedAt": story.get("ingested_at"),
         "title": story.get("title") or "Untitled story",
-        "description": story.get("summary") or "No summary provided by source.",
+        "description": story.get("summary") or "",
         "source": " | ".join(s for s in shown if s),
+        "publisher": story.get("publisher") or "",
+        # T-3099: every outlet's report of this story (aiad.news.grouping), and whether any text beyond the headline exists
+        "detail": story.get("detail"),
+        "firstReportedAt": story.get("first_reported_at"),
+        "reportCount": int(story.get("report_count") or 1),
+        "reports": [{"id": r.get("dedup_key"), "title": r.get("title") or "", "publisher": r.get("publisher") or "",
+                     "url": r.get("url"), "publishedAt": r.get("published_at") or "", "summary": r.get("summary") or ""}
+                    for r in story.get("reports") or []],
         "url": story.get("url"),
         "publishedAt": story.get("published_at") or "",
         "signal": "INFORMATION",
@@ -96,6 +104,8 @@ def to_legacy_page(body: dict) -> dict:
     return {
         "items": [to_legacy_item(s) for s in body.get("items") or []],
         "total": int(body.get("total") or 0),
+        "reportsTotal": int(body.get("reports_total") or 0),
+        "hiddenNotNews": int(body.get("hidden_not_news") or 0),
         "page": dict(body["page"]),
         "marketMood": {"bias": mood.get("bias") or "balanced", "topFactors": list(mood.get("top_factors") or [])},
         "ingestion": {"sourceCount": int(ingestion.get("source_ok_count") or 0),
@@ -120,10 +130,16 @@ _DOWN: dict[str, Any] = {}          # {"until": monotonic deadline, "why": reaso
 _POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="aiad-news")
 
 
+# T-3099: a longer window than the page's default is grouped on its first read (30 days: about 3 s), the owner picked it
+# and waits for it, so it gets more time; the default window is ready after every news run.
+LONG_WINDOW_TIMEOUT_SECONDS = 10.0
+
+
 def _aiad_get(params: dict):
-    future = _POOL.submit(ai_gateway.request, "GET", "/v1/news", params=params, timeout=_timeout())
+    limit = _timeout() if int(params.get("window_hours") or 72) <= 72 else max(_timeout(), LONG_WINDOW_TIMEOUT_SECONDS)
+    future = _POOL.submit(ai_gateway.request, "GET", "/v1/news", params=params, timeout=limit)
     try:
-        return future.result(timeout=_timeout() + 0.5)
+        return future.result(timeout=limit + 0.5)
     except FutureTimeout as exc:
         raise TimeoutError("AI news read exceeded its deadline") from exc
 
@@ -198,11 +214,27 @@ def _page(params: dict) -> tuple[dict | None, str]:
 LOCAL_COPY_NEWS = "Stored news, not refreshed on the local copy"
 
 
+def _stored_page(region: str, linked_only: bool, about: str, offset: int, limit: int, **kw: Any) -> dict:
+    """A page of the old store with T-3099's filters, which it does not know: filtered first, then cut, as AIAD does."""
+    if not linked_only and not about and (region or "").upper() != "WORLD":
+        return market_feed.list_news(region=region, offset=offset, limit=limit, **kw)
+    region = (region or "").upper()
+    payload = market_feed.list_news(region="ALL" if region == "WORLD" else region, offset=0, limit=100000, **kw)
+    terms = [t.strip().upper() for t in about.split(",") if t.strip()]
+    rows = [item for item in payload.get("items") or []
+            if (region != "WORLD" or item.get("region") != "IN") and (not linked_only or item.get("tickers"))
+            and (not terms or any(t in (item.get("tickers") or []) or t in str(item.get("title") or "").upper() for t in terms))]
+    more = offset + limit < len(rows)
+    paged = rows[offset: offset + limit]
+    return {**payload, "items": paged, "total": len(rows), "page": {
+        "offset": offset, "limit": limit, "returned": len(paged), "hasMore": more, "nextOffset": offset + limit if more else None}}
+
+
 def _stored(reason: str, **kw: Any) -> dict:
     """The last headlines in the server's own store, read-only, labelled STALE. T-1257: on the local copy (machine role
     dev, where no news writer runs) the label says so instead of the AI app's reason."""
     from shared.machine_role import machine_role
-    payload = market_feed.list_news(**kw)
+    payload = _stored_page(**kw)
     payload["ingestion"] = {**(payload.get("ingestion") or {}), "refreshing": False}
     local = machine_role()[0] == "dev"
     payload["freshness"] = {"status": "STALE", "source": "server-store",
@@ -213,13 +245,14 @@ def _stored(reason: str, **kw: Any) -> dict:
 
 
 def list_news(region: str, large_only: bool, include_us_macro: bool, min_sources: int, offset: int, limit: int,
-              force: bool, window_hours: int = 72) -> dict:
-    """Same signature and payload as market_feed.list_news (the /news route and consolidation call it)."""
+              force: bool, window_hours: int = 72, linked_only: bool = False, about: str = "") -> dict:
+    """market_feed.list_news's signature and payload (the /news route and consolidation call it), plus T-3099's filters:
+    region WORLD, linked_only (names a stock), about (comma-separated symbols or names)."""
     kw = dict(region=region, large_only=large_only, include_us_macro=include_us_macro, min_sources=min_sources,
-              offset=offset, limit=limit, force=False, window_hours=window_hours)
+              offset=offset, limit=limit, force=False, window_hours=window_hours, linked_only=linked_only, about=about)
     query = {"region": region, "large_only": str(bool(large_only)).lower(),
              "include_us_macro": str(bool(include_us_macro)).lower(), "min_sources": min_sources,
-             "window_hours": window_hours}
+             "window_hours": window_hours, "linked_only": str(bool(linked_only)).lower(), "about": about}
     page, why = _page({**query, "offset": offset, "limit": min(limit, MAX_PAGE)})
     if page is None:
         return _stored(why, **kw)
