@@ -86,11 +86,25 @@ def test_after_the_freeze_a_full_collection_no_longer_walks_the_long_lived_rows(
         del rows
 
 
+def test_install_raises_the_young_threshold_and_keeps_the_older_ones(monkeypatch):
+    """T-2930: old code left the default 700, 186 young collections a second live."""
+    monkeypatch.setattr(gc_policy, "POLICY", None)
+    before = gc.get_threshold()
+    try:
+        gc.set_threshold(700, 10, 10)
+        gc_policy.install(loop_watchdog.GcPauses())
+        assert gc.get_threshold() == (gc_policy.GEN0_THRESHOLD, 10, 10)
+    finally:
+        gc.set_threshold(*before)
+
+
 def test_the_switch_turns_the_policy_off_and_status_says_so(monkeypatch):
     monkeypatch.setenv("IDEAS_GC_FREEZE", "false")
     monkeypatch.setattr(gc_policy, "POLICY", None)
+    before = gc.get_threshold()
+    monkeypatch.setattr(gc, "set_threshold", lambda *a: None)   # the threshold has its own test
     pauses = loop_watchdog.GcPauses()
-    assert gc_policy.install(pauses) is None and pauses.listeners == []
+    assert gc_policy.install(pauses) is None and pauses.listeners == [] and gc.get_threshold() == before
     assert loop_watchdog.stats()["gc"]["freeze"] == {"on": False}
     monkeypatch.delenv("IDEAS_GC_FREEZE")
     policy = gc_policy.install(pauses)
