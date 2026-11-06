@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 06 Nov 2026 22:28 IST (after `101f01fc1`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 06 Nov 2026 22:53 IST (after `5aeea2746`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 6 | 128 | 7 | 127 | 1721 |
+| Claude | 6 | 128 | 7 | 125 | 1723 |
 | Codex |  | 3 |  | 1 | 391 |
 | User |  |  |  |  | 10 |
-| **All (2404)** | **6** | **131** | **7** | **128** | **2122** |
+| **All (2404)** | **6** | **131** | **7** | **126** | **2124** |
 
 **In Progress:** T-1023 (Claude), T-2439 (Claude), T-2784 (Claude), T-2908 (Claude), T-3094 (Claude), T-3132 (Claude)
 
@@ -1720,7 +1720,7 @@ history. MIA's **Development** page reads this file.
 | T-3113 | P3 S3 · My strategies: S01-S03 have a manual replay tool but no nightly run; index plan needs a replay engine; Paper cells of one family need a current-version field | Claude | TODO | From T-3100 6 Nov. Test: `per ticket`. |
 | T-3114 | P0 S1 · Notification review fixes before a session: a late idea silent after its window's notice, 'Ready' shown on an idea no longer ready, repeat rings past 500 ids, exit sound lost after a Ready ring, viewer sees held direction, exposure key collision, hidden tab full build, config failures | Claude | IN REVIEW; 7bb3ceb8e; 11 findings fixed. Live in Chrome: hook wiring and sound order. Hidden tab still one background build per safety read | Independent review of T-3092 merge 268b18cef, 11 confirmed findings, 6 Nov. Test: `t3092-idea-flow, stripPrivate, alert_budget, desk_action tests`. |
 | T-3115 | P2 S2 · view=desk carries alert_detail on up to 500 open idea alerts: could pass the 400 KB budget (T-2243); drop it after stamping | Claude | IN REVIEW; 572ab95b1; 498 KB to 434 KB, desk 468 KB to 398 KB (1.8 KB spare). 4,707 ideas tests and 1,341 Vitest passed. Live: rail rows, check labels on a FAIL card | From T-3114 6 Nov: 0.9 KB a row. Test: `t2243 budget test`. |
-| T-3117 | P2 S2 · Stock and intraday backtest without NSE downloads: a sensitivity run on today's F&O list and our stored day candles, labelled 'today's list, survivors only', never counted as proof | Claude | TODO | Owner 6 Nov: not downloading. fo_membership missing_history current_list exists as a labelled sensitivity (engine.fo_member). Also cm_bhavcopy folder rule: remains optional. Test: `engine label test; never certifies`. |
+| T-3117 | P2 S2 · Stock and intraday backtest without NSE downloads: a sensitivity run on today's F&O list and our stored day candles, labelled 'today's list, survivors only', never counted as proof | Claude | DONE; superseded by T-2756 (monthly list from the owner's files, stored daily universe, labelled) | Owner 6 Nov: not downloading. fo_membership missing_history current_list exists as a labelled sensitivity (engine.fo_member). Also cm_bhavcopy folder rule: remains optional. Test: `engine label test; never certifies`. |
 | T-3118 | P3 S3 · Holdout note: alert filter grid tuned on 16 sessions inside S2 by date; decide calibration_sessions (changing it moves the gate version) | Claude | TODO | From T-3103 6 Nov: registered exploratory, nothing spent; same for the T-3094 evidence review. Test: `validation.yaml review`. |
 | T-3119 | P3 S3 · Retire T-2151's uncited after-close news summary now the cited briefing exists | Claude | TODO | From T-3109 6 Nov: one purpose, one component. Test: `news tests`. |
 | T-3120 | P3 S3 · T-2453 part 2: library question search by meaning (needs OLLAMA_MAX_LOADED_MODELS=2) | Claude | TODO | From T-3109: library BM25 + meaning recall at 1 0.96 vs 0.82 draft. Test: `knowledge evaluation`. |
@@ -1729,7 +1729,7 @@ history. MIA's **Development** page reads this file.
 | T-3123 | P2 S2 · Test a setup tries count in the certification total of every family (T-2872): one run with nearby settings adds 55; owner to choose all-family or per-family counting | Claude | TODO | From T-3103 6 Nov. Kept the stricter rule until decided. Test: `certify count test`. |
 | T-3124 | P3 S3 · Test a setup saved runs have no retention (about 1.2 MB each in jobs): clean behind an E: copy | Claude | TODO | From T-3103 6 Nov. Test: `setup_runs test`. |
 | T-3125 | P1 S2 · EMA 9/20 and DEMA 10/20 setups as named strategies on Backtest (My strategies card, rerun with other settings on Test a setup, result and tuning detail per strategy); never reach live alerts until the owner decides (owner 6 Nov) | Claude | TODO | Owner 6 Nov: 'place them in their respective places so we can visit on ui and see results running again and again with different parameters; you do backtesting and provide details via tuning'. After the EMA cross study merges and the WSL restart. Per setup: breakout and breakdown, 5 10 15 30 45 60 min, Supertrend on 15 min or higher. Lead runs tuning sweeps; tuning result shown per strategy with tries counted. Test: `register and setup tests; live: open card, rerun, compare`. |
-| T-3126 | [nightly] gate run (no verdict line; see the gate log) failed | Claude | TODO | Auto-created by the nightly full-suite report (scripts/nightly_report.py): gate run (no verdict line; see the gate log) failed on develop 1932a9b3 (06 Nov 2026; log D:\MarketMind\local-data\gate-logs\1932a9b3\gate-1932a9b3.log). Not a release blocker: find the root cause, fix with a regression test; the lead closes after the next green night. |
+| T-3126 | [nightly] gate run (no verdict line; see the gate log) failed | Claude | DONE; false alarm: the nightly suite started by the manual rest was stopped by the WSL restart at 21:20 IST on 6 Nov; 3 gates ran after it | Auto-created by the nightly full-suite report (scripts/nightly_report.py): gate run (no verdict line; see the gate log) failed on develop 1932a9b3 (06 Nov 2026; log D:\MarketMind\local-data\gate-logs\1932a9b3\gate-1932a9b3.log). Not a release blocker: find the root cause, fix with a regression test; the lead closes after the next green night. |
 | T-3127 | P3 S3 · Backtest: replay exited stocks from file lot sizes (2,175 stock-sessions, 17 stocks); NIFTYFPI index_since row | Claude | TODO | From T-2756 6 Nov. Test: `fo_member tests`. |
 | T-3128 | P2 S2 · Backtest trades.jsonl grows about 6 times (to about 73,000 rows, 100 MB): watch ideas memory on the recent-only read (4 GB limit); a type can read Proven on survivor trades with a stated label: owner to know | Claude | TODO | From T-2756 6 Nov. Test: `memory read after rebuild`. |
 | T-3129 | P1 S2 · Test a setup results: a chart per idea to verify the cross: candles, EMA or DEMA lines, cross marker, Supertrend, volume, entry, stop, targets, exit; how long from the crossing candle's close to the system's idea | Claude | TODO | Owner 6 Nov. From recorded bars only, no Kite in a read. Build with T-3125 after the EMA cross study. Test: `chart model test: cross marker on the right candle, delay figure; live on a saved run`. |
@@ -4260,7 +4260,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3113 | 2026-11-06 |  |  |  |
 | T-3114 | 2026-11-06 |  | 2026-11-06 |  |
 | T-3115 | 2026-11-06 |  | 2026-11-06 |  |
-| T-3117 | 2026-11-06 |  |  |  |
+| T-3117 | 2026-11-06 |  |  | 2026-11-06 |
 | T-3118 | 2026-11-06 |  |  |  |
 | T-3119 | 2026-11-06 |  |  |  |
 | T-3120 | 2026-11-06 |  |  |  |
@@ -4269,7 +4269,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3123 | 2026-11-06 |  |  |  |
 | T-3124 | 2026-11-06 |  |  |  |
 | T-3125 | 2026-11-06 |  |  |  |
-| T-3126 | 2026-11-06 |  |  |  |
+| T-3126 | 2026-11-06 |  |  | 2026-11-06 |
 | T-3127 | 2026-11-06 |  |  |  |
 | T-3128 | 2026-11-06 |  |  |  |
 | T-3129 | 2026-11-06 |  |  |  |
