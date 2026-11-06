@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  T-3026 (owner 6 Nov 2026): the weekly compact of the Docker and WSL disk files, Saturday 09:00 on this PC. Run once from
+  T-3026 (owner 6 Nov 2026): the weekly compact of the Docker and WSL disk files, Saturday 10:00 on this PC. Run once from
   a PowerShell opened AS ADMINISTRATOR (the task needs the highest privileges for diskpart). -Remove unregisters it.
       powershell -NoProfile -ExecutionPolicy Bypass -File D:\MarketMind\deploy\docker\Install-CompactDisks.ps1
   Compact-Disks.ps1 refuses by itself when any container runs, in the change freeze, or while tests run in WSL, so a
@@ -8,7 +8,7 @@
   local-data\compact-disks.log.
 #>
 [CmdletBinding()]
-param([switch]$Remove, [string]$At = '09:00')
+param([switch]$Remove, [string]$At = '10:00')
 $ErrorActionPreference = 'Stop'
 $name = 'MarketMind Compact Disks'
 if ($Remove) { Unregister-ScheduledTask -TaskName $name -Confirm:$false; Write-Host "Removed: $name"; exit 0 }
