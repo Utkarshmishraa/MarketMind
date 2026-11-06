@@ -26,7 +26,7 @@
 - 6 Nov 06:47 IST · `f7228204` · deployed, check passed · T-2873, T-3018, T-3019, T-3020, T-3026
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (62):
+**Open P0/P1 tickets** (63):
 
 - T-2897 P0 (in review): After an add a held leg shows three different risk figures (NIFTY26NOV24500CE 5 Nov 11:03: risk_at_stop Rs 11…
 - T-1581 P1 (blocked): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
@@ -53,13 +53,13 @@
 - T-2757 P1 (in review): Staged T1 at 1.5 R doubles ideas passing the live cost_share loss filter (CE dev trades 22.7k -> 43.0k): revi…
 - T-2759 P1 (todo): EMA 9/20 vs 9/21 study done (64 variants, both indices, 5m/15m): no variant supported; 5m loses 0.16-0.77 R/t…
 - T-2762 P1 (in review): Confirmation groups (mandate 4.1-4.2): 7 groups, one vote each, stored at signal time, trend-contradiction wa…
-- … and 37 more (Development page)
+- … and 38 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
 - T-2917 (in review): Ideas memory grows ~0.17 GB/h all session (1.03 GB 09:39 -> 1.5 GB 12:37); gc.freeze hit its 24 cap by 12:00…
 
-**In-session checks pending** (51; open tickets whose notes say Monday or in session):
+**In-session checks pending** (50; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -77,7 +77,6 @@
 - T-2451 (in review): AI faster and steadier: answers dropped at 120 s vs 150 s, AI label on fixed-sentence text, model unloads aft…
 - T-2480 (todo): [perf] read watchlist over budget
 - T-2642 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
-- T-2668 (in review): Local AI model stays loaded all session: Ollama llama-server holds 7.8 GB RAM from 09:30 (host 24.7 of 31.4 G…
 - T-2675 (in review): [perf] api ideas /api/ideas/alerts/acks over budget
 - T-2678 (in review): market-data option quotes p95 2.0 s at 13:32 (likely why strike checks still say 'no quote read' 90 vs 9, T-2…
 - T-2679 (in review): A personal option opened while its idea was on the Desk carries no idea link (ETERNAL 350 CE 10:22; idea id a…
@@ -86,7 +85,8 @@
 - T-2740 (in review): [perf] api ideas /api/ideas/paper-ledger over budget
 - T-2760 (in review): Still slow: inbox 'annotate' card facts (up to 630 ms) and the ideas list 'links' step (497 ms once); test_t1…
 - T-2830 (todo): Desk Explain read still 0.5-1.1 s in session perf probes (4 Nov) after the async explain change; acceptance:…
-- … and 26 more (Development page)
+- T-2876 (todo): [perf] read history over budget
+- … and 25 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
