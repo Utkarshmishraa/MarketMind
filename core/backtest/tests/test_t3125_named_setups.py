@@ -197,7 +197,7 @@ def client(monkeypatch, tmp_path):
 def test_a_viewer_is_refused_the_named_setups_and_the_owner_gets_every_card(client):
     assert client.get("/api/ideas/setup-test/named").status_code == 403
     body = client.get("/api/ideas/setup-test/named", headers=OWNER_READ).json()
-    assert len(body["cards"]) == 7 and body["line"]
+    assert len(body["cards"]) == 12 and body["line"]
     assert {c["status"] for c in body["cards"]} == {setup_view.NOT_PROVEN}
 
 

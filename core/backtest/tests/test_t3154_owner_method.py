@@ -266,6 +266,10 @@ def test_modelled_outcome_holds_decay_friction_and_stays_apart_from_the_underlyi
     assert got["decay"][0, 0, 0, hi] == pytest.approx((p_out / p_in - 1) * 100, abs=1e-3)
 
 
+def test_session_length_comes_from_the_session_owner():
+    assert o.session_minutes(MONDAY) == 375 and o.at_clock(MONDAY, 0) == __import__("shared.session").session.fetch_start(MONDAY)
+
+
 def test_near_never_enters_on_the_contracts_last_day_and_far_is_far():
     day = date(2023, 1, 5)
     expiries = [day, date(2023, 1, 12), date(2023, 1, 25)]

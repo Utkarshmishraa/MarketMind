@@ -31,6 +31,7 @@ import os
 import sys
 from collections import defaultdict
 from dataclasses import dataclass
+from functools import lru_cache
 from datetime import date, datetime, timedelta
 from itertools import product
 from pathlib import Path
@@ -54,7 +55,6 @@ LABEL = ("EXPLORATORY, paper, not advice. Layer B: development sessions only, no
          "never a recorded price. UNDERLYING = spot move, never option profit. Friction: measured table, 16 sessions of one rising market, not a spread of any earlier year. "
          "Every period, age, window and horizon is a PARAMETER UNDER TEST.")
 SLOT_MINUTES = 15
-SESSION_MINUTES = 375                                     # a regular session's length; short special sessions are cut before anything is built
 LATE_FROM = 255                                           # minutes after the open: the owner's late-day entries
 SLOTS = tuple(range(SLOT_MINUTES, 361, SLOT_MINUTES))     # candle closes, minutes after the open, 09:30 to 15:15: every 15, 30, 45 and 60 minute close
 HORIZONS = ("same_day", "next_open", "1", "2", "3", "5")  # sessions after the entry day; "1" = next session's close
@@ -284,6 +284,12 @@ def expiry_choice(expiries: list[date], day: date, exit_day: date, which: str) -
     return next((e for e in expiries if e >= floor), None)
 
 
+@lru_cache(maxsize=None)
+def session_minutes(day: date) -> int:
+    """The session's length, from the session owner: its contracts' expiry moment is the close."""
+    return int((shared.session.option_expiry_at(day) - shared.session.fetch_start(day)).total_seconds() // 60)
+
+
 def session_open_minute(day: str) -> int:
     start = at_clock(date.fromisoformat(day), 0)
     return start.hour * 60 + start.minute
@@ -360,7 +366,7 @@ def outcome_tables(symbol_days: list[date], entry: np.ndarray, day_open: np.ndar
                     continue
                 move[di, si, hi] = (out_spot / spot - 1) * 100
                 x_day = symbol_days[xi]
-                at_out = at_clock(x_day, 0 if kind == "open" else SESSION_MINUTES)
+                at_out = at_clock(x_day, 0 if kind == "open" else session_minutes(x_day))
                 if iv is None or ivs[xi] is None or steps[di] is None:
                     continue
                 strike = atm_strike(float(spot), steps[di])
@@ -816,7 +822,7 @@ def layer_a_candles(path: Path, first: str, last: str) -> dict | None:
         day = c[0][:10]
         if first <= day <= last:
             minute = int(c[0][11:13]) * 60 + int(c[0][14:16]) - session_open_minute(day)
-            if 0 <= minute < SESSION_MINUTES:     # the file also holds candles of the closing session after the close
+            if 0 <= minute < session_minutes(date.fromisoformat(day)):     # the file also holds candles of the closing session after the close
                 days[day].append((minute, float(c[1]), float(c[4])))
     if not days:
         return None
