@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `9d391510` | 6 Nov 16:14 IST | deploy/gate of 9d391510 (record says deploying) |
-| broker | `9d391510` | 6 Nov 16:14 IST | deploy/gate of 9d391510 (record says deploying) |
-| collector | `27c31858` | 5 Nov 01:18 IST | deploy collector 27c31858, check passed |
-| ideas | `9d391510` | 6 Nov 16:14 IST | deploy/gate of 9d391510 (record says deploying) |
-| jobs | `9d391510` | 6 Nov 16:14 IST | deploy/gate of 9d391510 (record says deploying) |
-| market-data | `9d391510` | 6 Nov 16:14 IST | deploy/gate of 9d391510 (record says deploying) |
-| trades | `9d391510` | 6 Nov 16:14 IST | deploy/gate of 9d391510 (record says deploying) |
-| web | `9d391510` | 6 Nov 16:14 IST | deploy/gate of 9d391510 (record says deploying) |
+| ai | `9d391510` | 6 Nov 17:20 IST | deploy/gate of 9d391510, check passed |
+| broker | `9d391510` | 6 Nov 17:20 IST | deploy/gate of 9d391510, check passed |
+| collector | `9d391510` | 6 Nov 17:21 IST | deploy collector 9d391510, check passed |
+| ideas | `9d391510` | 6 Nov 17:20 IST | deploy/gate of 9d391510, check passed |
+| jobs | `9d391510` | 6 Nov 17:20 IST | deploy/gate of 9d391510, check passed |
+| market-data | `9d391510` | 6 Nov 17:20 IST | deploy/gate of 9d391510, check passed |
+| trades | `9d391510` | 6 Nov 17:20 IST | deploy/gate of 9d391510, check passed |
+| web | `9d391510` | 6 Nov 17:20 IST | deploy/gate of 9d391510, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 6 Nov 16:44 IST · `9d391510` · not deployed: the deploy stopped · every service at 9d391510; no ticket names this commit
-- 6 Nov 10:37 IST · `424ffc77` · hotfix: ideas, check passed · T-3007
-- 6 Nov 10:24 IST · `a75dd216` · hotfix: web, check passed · T-2855, T-2856, T-2858, T-2860, T-2861, T-2865, T-2959, T-3035, T-3041
-- 6 Nov 09:43 IST · `4a6ca4a8` · hotfix: web, check passed · T-3029
-- 6 Nov 07:50 IST · `5045edc7` · deployed (market-data), check passed · T-2424, T-3032
+- 6 Nov 17:21 IST · `9d391510` · collector deployed, check passed · collector at 9d391510; no ticket names this commit
+- 6 Nov 17:20 IST · `9d391510` · deployed, check passed · T-2902, T-2904, T-2917, T-2929, T-2943, T-2981, T-2984, T-2996, T-2999, T-3000, T-3003, T-3011, T-3014, T-3017, T-3021, T-3024, T-3028, T-3033, T-3034, T-3043, T-3051, T-3070, T-3074, T-3079
+- 6 Nov 17:16 IST · `a75dd216` · rolled back to a75dd216 after 9d391510 · web at a75dd216; no ticket names this commit
+- 6 Nov 17:16 IST · `5045edc7` · rolled back to 5045edc7 after 9d391510 · market-data at 5045edc7; no ticket names this commit
+- 6 Nov 17:16 IST · `424ffc77` · rolled back to 424ffc77 after 9d391510 · ideas at 424ffc77; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (38):
+**Open P0/P1 tickets** (37):
 
 - T-1581 P1 (blocked): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
 - T-1613 P1 (in review): Special-session reader: Muhurat Sun 8 Nov 2026 (cited in session_schedule.yaml) must open the app's session,…
@@ -53,7 +53,7 @@
 - T-2911 P1 (in review): GIFT daily scoring loses any session whose live basis read was missed (5 Nov is unscored: no 4 Nov basis); sc…
 - T-2917 P1 (in review): Ideas memory grows ~0.17 GB/h all session (1.03 GB 09:39 -> 1.5 GB 12:37); gc.freeze hit its 24 cap by 12:00…
 - T-2927 P1 (in review): Owner holding the exact contract of an idea that TIME_EXITs gets only an info alert when the link is ambiguou…
-- … and 13 more (Development page)
+- … and 12 more (Development page)
 
 **Waits on the owner** (0; the Development page's Needs you rule):
 
