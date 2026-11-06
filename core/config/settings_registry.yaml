@@ -8582,6 +8582,12 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/storage.py, class: OPERATIONS, names: ["READ_BUSY_MS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/tomorrow_watchlist_read.py, class: DISPLAY, names: ["REASONS_SHOWN"],
+     reason: "T-3098: how many reasons a watchlist pick shows before 'And N more'; words only"}
+  - {file: core/ideas/tomorrow_watchlist_result.py, class: DISPLAY, names: ["ADJUSTED_PCT", "HISTORY_LISTS", "USUAL_VOLUME_SESSIONS"],
+     reason: "T-3098: how a closed watchlist is described on the screen (when stored prices read as re-adjusted, how many lists the over-time line covers, the 20 sessions of the usual volume as equity avg_volume20); no gate, sizing or order path reads them"}
+  - {file: core/ideas/tomorrow_watchlist_result.py, class: OPERATIONS, names: ["BARS_LOOKBACK_DAYS"],
+     reason: "T-3098: calendar days of stored day candles one read fetches before the oldest list; a read size"}
   - {file: core/ideas/strategy_register.py, class: PROTOCOL, names: ["SCHEMA"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/system_status.py, class: OPERATIONS, names: ["WATCHDOG_PERIOD_SECONDS", "_STATUS_THREADS"],
