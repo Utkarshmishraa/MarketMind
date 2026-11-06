@@ -17,6 +17,7 @@ from ideas import day_review
 from ideas.http_perf import json_body
 from ideas.ideas.series import IST
 from ideas.paper_ledger import PaperLedger, ledger_path
+from ideas.read_flights import ReadFlights
 
 _log = logging.getLogger(__name__)
 
@@ -26,6 +27,7 @@ def build_router(store, trading_db: "str | Path", tracker_url: str | None = None
     router = APIRouter()
     paper = ledger or PaperLedger(ledger_path(trading_db))
     marks = feedback or day_review.FeedbackStore(day_review.feedback_path(trading_db))
+    flights = ReadFlights()   # T-2891: concurrent first reads of one past session share one build
 
     @router.get("/api/ideas/day-review")
     async def day_review_view(session: Date | None = Query(default=None)):
@@ -34,9 +36,12 @@ def build_router(store, trading_db: "str | Path", tracker_url: str | None = None
         chosen = session or await asyncio.to_thread(day_review.last_completed)
         if chosen is not None and chosen == clk.now(IST).date():   # the Tracker lists today's positions only
             positions, reason = await _positions(tracker_url)
-        try:
+
+        async def build():
             return await asyncio.to_thread(lambda: json_body(day_review.view(
                 store, paper, marks, chosen, costs_cfg=_costs(), positions=positions, positions_reason=reason)))
+        try:
+            return await (build() if positions is not None or reason is not None else flights.run(chosen, build))
         except Exception as exc:
             _log.warning("day_review_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Day review unavailable; check Operations.") from exc
