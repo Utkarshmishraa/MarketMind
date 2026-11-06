@@ -292,3 +292,78 @@ def test_t2904_one_failing_index_keeps_its_last_model_and_the_board_refreshes(tm
     assert [r.getMessage() for r in caplog.records].count(
         'atm_board_symbol_failed symbol=BANKNIFTY error=ZeroDivisionError detail="ZeroDivisionError: division by zero" '
         'repeats=counted_until_recovered') == 1
+
+
+# ── 6. T-2904 (live 6 Nov 12:13): the first read after a quiet spell drew the cards STALE ────────────────────────────
+def _quiet_board(tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "market_session", lambda now=None: {"is_market_open": True})
+
+    class Fixed(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return _Clock.at if tz is None else _Clock.at.astimezone(tz)
+    monkeypatch.setattr(api, "datetime", Fixed)
+    monkeypatch.setattr(atm_api, "datetime", Fixed)
+    _Clock.at = DAY + timedelta(minutes=151)
+    real, gate = sg.compute, threading.Event()
+    gate.set()
+
+    def compute(*a, **k):
+        gate.wait(5)
+        return real(*a, **k)
+    monkeypatch.setattr(sg, "compute", compute)
+    app, data = FastAPI(), _FakeData()
+    api.install(app, data, build_store(tmp_path, 150))
+    return app, data, gate
+
+
+def test_t2904_the_first_read_after_a_quiet_spell_gets_the_new_answer(tmp_path, monkeypatch):
+    """Old code: 'previous', age 557 s, so the page drew Change in positions today and Near-price signals STALE."""
+    app, data, _ = _quiet_board(tmp_path, monkeypatch)
+    start = _Clock.at
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
+            await client.get("/api/signals/atm-signals")
+            data.batch, _Clock.at = "b2", start + timedelta(seconds=557)    # nobody read the board for 9 minutes
+            return (await client.get("/api/signals/atm-signals")).json()
+    body = asyncio.run(run())
+    assert body["served"] == "computed" and body["as_of"] == (start + timedelta(seconds=557)).isoformat()
+    assert body["age_seconds"] == 0.0 and body["refreshing"] is False
+
+
+def test_t2904_a_slow_refresh_past_the_stale_limit_is_a_bounded_wait_with_the_old_answer_labelled(tmp_path, monkeypatch):
+    app, data, gate = _quiet_board(tmp_path, monkeypatch)
+    monkeypatch.setattr(atm_api, "STALE_READ_WAIT_S", 0.02)
+    start = _Clock.at
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
+            await client.get("/api/signals/atm-signals")
+            data.batch, _Clock.at = "b2", start + timedelta(seconds=557)
+            gate.clear()
+            body = await asyncio.wait_for(client.get("/api/signals/atm-signals"), 2)
+            gate.set()
+            await app.state.atm_board._task
+            return body.json()
+    body = asyncio.run(run())
+    assert body["served"] == "previous" and body["refreshing"] is True and body["age_seconds"] == 557.0
+    assert body["as_of"] == start.isoformat()
+
+
+def test_t2904_an_answer_inside_the_stale_limit_is_still_served_at_once(tmp_path, monkeypatch):
+    app, data, gate = _quiet_board(tmp_path, monkeypatch)
+    start = _Clock.at
+    limit = float(app.state.signal_cfg["stale_after_seconds"])
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
+            await client.get("/api/signals/atm-signals")
+            data.batch, _Clock.at = "b2", start + timedelta(seconds=limit)
+            gate.clear()
+            body = await asyncio.wait_for(client.get("/api/signals/atm-signals"), 0.9)   # under STALE_READ_WAIT_S
+            gate.set()
+            await app.state.atm_board._task
+            return body.json()
+    body = asyncio.run(run())
+    assert body["served"] == "previous" and body["refreshing"] is True
