@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 06 Nov 2026 21:05 IST (after `3669fee23`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 06 Nov 2026 21:14 IST (after `0ceecd9ef`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 6 | 127 | 7 | 120 | 1721 |
+| Claude | 6 | 127 | 7 | 121 | 1721 |
 | Codex |  | 3 |  | 1 | 391 |
 | User |  |  |  |  | 10 |
-| **All (2396)** | **6** | **130** | **7** | **121** | **2122** |
+| **All (2397)** | **6** | **130** | **7** | **122** | **2122** |
 
 **In Progress:** T-1023 (Claude), T-2439 (Claude), T-2756 (Claude), T-2784 (Claude), T-2908 (Claude), T-3094 (Claude)
 
@@ -1728,6 +1728,7 @@ history. MIA's **Development** page reads this file.
 | T-3122 | P2 S2 · Ollama: two models loaded, GPU only (owner 6 Nov): OLLAMA_MAX_LOADED_MODELS=2, AIAD_NEWS_EMBED_BESIDE_MODEL=1, takes effect at the restart | Claude | IN REVIEW; e292c510c; user env set to 2, takes effect when Ollama restarts with the WSL restart. Live: ollama ps both 100% GPU | Owner 6 Nov: 'Allow two, use gpu only'. +510 MiB measured, both 100% GPU on a scratch server. Test: `ollama ps both 100% GPU; Ask first word in session`. |
 | T-3123 | P2 S2 · Test a setup tries count in the certification total of every family (T-2872): one run with nearby settings adds 55; owner to choose all-family or per-family counting | Claude | TODO | From T-3103 6 Nov. Kept the stricter rule until decided. Test: `certify count test`. |
 | T-3124 | P3 S3 · Test a setup saved runs have no retention (about 1.2 MB each in jobs): clean behind an E: copy | Claude | TODO | From T-3103 6 Nov. Test: `setup_runs test`. |
+| T-3125 | P1 S2 · EMA 9/20 and DEMA 10/20 setups as named strategies on Backtest (My strategies card, rerun with other settings on Test a setup, result and tuning detail per strategy); never reach live alerts until the owner decides (owner 6 Nov) | Claude | TODO | Owner 6 Nov: 'place them in their respective places so we can visit on ui and see results running again and again with different parameters; you do backtesting and provide details via tuning'. After the EMA cross study merges and the WSL restart. Per setup: breakout and breakdown, 5 10 15 30 45 60 min, Supertrend on 15 min or higher. Lead runs tuning sweeps; tuning result shown per strategy with tries counted. Test: `register and setup tests; live: open card, rerun, compare`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Recovered: within budget for 24 h (last over budget 04 Nov 12:58 IST); not closed automatically, the lead closes after a live check. 5 Nov: merged duplicates T-2743 (desk watch read); fixes today: rows_at_once, kept answers, market-data chain/quote fixes; check the in-session p95 on 6 Nov |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -4260,6 +4261,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3122 | 2026-11-06 |  | 2026-11-06 |  |
 | T-3123 | 2026-11-06 |  |  |  |
 | T-3124 | 2026-11-06 |  |  |  |
+| T-3125 | 2026-11-06 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
