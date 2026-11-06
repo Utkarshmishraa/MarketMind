@@ -19,7 +19,7 @@ from ideas.ideas.lifecycle import STAGED_FAMILIES, Idea, IdeaEvent, event_id_for
 from ideas.ideas.messages import (DERIVATION_KEY, LATE_DETAIL_KEY, LEVELS_CORRECTED_EVENT, MISSED_DETAIL_KEY,
                                          MISSED_EVENT, render)
 from shared.contracts.money import rupee_price
-from ideas.ideas import paper_trials
+from ideas.ideas import first_sight, paper_trials
 from ideas.ideas.policy import DUPLICATE_CHECKED
 from ideas.ideas.series import IST, Bar
 from ideas.inbox import ALERT_ONLY, HELD_BACKTEST, Inbox
@@ -99,7 +99,7 @@ OWN_LEVELS_KEY = "own_levels"   # event detail: this event was decided on the id
 OWN_LEVELS_REASON = "decided on this idea's own stored levels; a later pass under newer rules derives it differently"
 OWN_LEVELS_OPEN_MAX = 200   # T-1491: a bound on one pass's read; the live count is 16
 # T-1491: a pre-entry notice stage of a staged idea; a re-derivation may drop or gain it (history_check ignores it)
-NOTICE_STAGES = frozenset({"APPROACHING"})
+NOTICE_STAGES = frozenset({"APPROACHING", first_sight.SETUP_SEEN})
 # T-365 (P-001 / K-003 / K-004): provenance stamp columns on idea_events (additive) and the quarantine of events a live
 # pass re-simulated for an earlier session. Quarantined ideas live in idea_quarantine (never deleted; the ideas row
 # is left untouched); reads skip them unless include_quarantined.
@@ -224,7 +224,7 @@ def rederived_mark(event_at: datetime, version: tuple[str, str], live_since: str
 
 
 # Event-detail keys dropped from non-first events in the compact list view (the full record stays one call away).
-_COMPACT_DROP = {"backtest_gate", "backtest_hold", "evidence", "reasons"}
+_COMPACT_DROP = {"backtest_gate", "backtest_hold", "evidence", "reasons", first_sight.POSTING_KEY}
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 # T-2940 / T-2925 (5 Nov: the Desk list p95 745 ms, its build's `rows` step 300 ms alone off-market and 600 ms with
 # events=full; the monitor reads today's ideas the same way): every compact read decoded every event of every idea
@@ -684,7 +684,7 @@ class IdeaStore:
 
     # Event types whose arrival is an entry decision: they carry the entry evidence stamp (T-252 / R-082 section 6).
     EVIDENCE_EVENT_TYPES = ("IDEA", "ACTIVATED", "NEW_IDEA")
-    EARLY_NOTICE_TYPES = ("WATCHLIST", "APPROACHING")   # T-2402: heads-ups before an entry (a late one = information)
+    EARLY_NOTICE_TYPES = ("WATCHLIST", "APPROACHING", first_sight.SETUP_SEEN)   # T-2402: heads-ups before an entry (a late one = information)
     regime_source = None   # () -> JSON-able dict | None, wired by the Orchestrator (market regime at detection time)
 
     def _stored_state(self, conn: sqlite3.Connection, idea_ids: list[str]) -> dict[str, dict]:
@@ -1017,7 +1017,7 @@ class IdeaStore:
                     if outcome == "BEHIND":
                         self.last_save["behind"] += 1
                         continue
-                if prior is None and not test:
+                if (prior is None or first_sight.stored_without_contract(prior)) and not test:
                     holder = self._live_contract_holder(conn, idea, replaced, holds)
                     if holder is not None:   # T-1352: never a second live idea on the contract; recorded on the holder
                         self._attach(conn, idea, holder, now)
@@ -1048,7 +1048,7 @@ class IdeaStore:
                 for event in idea.events:
                     if event.event_id in known:
                         continue
-                    message = render(idea, event, test=test, costs=costs)
+                    message = first_sight.plain_message(idea, event, test) or render(idea, event, test=test, costs=costs)
                     verdict = gate.get(event.event_id)
                     hold = holds.get(event.event_id)   # enforce only: held by the backtest gate
                     detail = {**event.detail, "backtest_gate": verdict} if verdict is not None else event.detail
@@ -1161,9 +1161,11 @@ class IdeaStore:
                         continue   # T-1315: another family's idea already alerted this contract (or this is its follow-up)
                     if not test and hold is None:
                         triggered.append((idea_payload(idea), event))
-                    category = ("WATCHLIST" if event.type == "WATCHLIST" else
+                    category = ("WATCHLIST" if event.type in ("WATCHLIST", first_sight.SETUP_SEEN) else
                                 "OPTION_IDEA" if idea.kind == "OPTION" else "STOCK_IDEA")
                     note = f" · {idea.annotations[event.event_id]}" if event.event_id in idea.annotations else ""
+                    if (event.detail or {}).get(first_sight.STRIKE_PENDING_KEY):   # finding 1: never a price to read
+                        note = f" · no strike yet{note}"
                     if (event.detail or {}).get(LATE_DETAIL_KEY):   # T-1249: labelled LATE, still routed as before
                         note = f" · LATE{note}"
                     late_notice = None
@@ -2017,7 +2019,8 @@ class IdeaStore:
             for start in range(0, len(ids), 500):
                 chunk = ids[start:start + 500]
                 stored |= {r["idea_id"] for r in conn.execute(
-                    f"SELECT idea_id FROM ideas WHERE idea_id IN ({','.join('?' * len(chunk))})", chunk)}
+                    f"SELECT idea_id FROM ideas WHERE idea_id IN ({','.join('?' * len(chunk))})"
+                    " AND json_extract(payload_json, '$.contract') IS NOT NULL", chunk)}   # finding 1: no contract yet
         refused: set[str] = set()
         today = clk.now(IST).date()
         for idea in candidates:

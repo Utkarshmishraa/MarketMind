@@ -29,12 +29,12 @@ from shared.contracts.kite_history import close_moved
 from shared.observability.incidents import IncidentLog
 from ideas import bar_source, risk_budget, runtime_switches
 from ideas.candles import KiteHistoryError, fetch_zerodha_batch_quotes
-from ideas.ideas import backtest_gate, ban_gate, index_plan, liquidity, loss_filters, ports, risk_gate
+from ideas.ideas import backtest_gate, ban_gate, first_sight, index_plan, liquidity, loss_filters, ports, risk_gate
 from ideas.ideas.barcache import BarCache, BarCacheStore
 from ideas.ideas.equity import daily_contexts, find_setups
 from ideas.ideas.evidence import compute_outcome, entry_event
 from ideas.ideas.index_targets import NIFTY as NIFTY_TARGET, index_targets
-from ideas.ideas.lifecycle import STAGED_FAMILIES, TRACKING_ENDED, Idea, IdeaEvent
+from ideas.ideas.lifecycle import STAGED_FAMILIES, TRACKING_ENDED, Idea, IdeaEvent, stable_id
 from ideas.ideas import paper_trials
 from ideas.ideas import own_levels
 from ideas.ideas.options import Contract, option_bias
@@ -381,6 +381,7 @@ def ended_untracked_ideas(store: IdeaStore, now: datetime,
             return   # never end an idea before its own last event
         idea.status = status
         idea.emit(kind, at, None, reason=reason)
+        first_sight.silence_not_taken(idea)   # finding 2: its end is as unshown as its IDEA was
         ended.append(idea)
 
     for status in sorted(ENTRY_PENDING_STATUSES | {"ACTIVE"}):
@@ -477,6 +478,7 @@ class IdeasService:
         self._equity_triggers: dict[str, list[tuple[str, float, float]]] = {}   # symbol -> (side, trigger, ATR), today
         self._screen_prices: dict[str, float] = {}   # T-1312: last prices of this slow pass's equity quote screen
         self._staged_seen: dict[str, float] = {}
+        self._level_told: set[tuple] = set()   # finding 3: (session, root, side) whose level notice this process raised
         self._screen_quotes: dict[str, dict] = {}   # T-2686: this fast pass's batch quote rows (symbol -> row)
         self._screen_quotes_at = float("-inf")       # T-3007: when those rows were read (clk.monotonic)
         self._shortlist: tuple[str, ...] = ()       # T-2686: the scanner shortlist of the last fast pass, best first
@@ -847,6 +849,7 @@ class IdeasService:
             self._slow_seen.clear()
             self._equity_triggers.clear()
             self._staged_seen.clear()
+            self._level_told.clear()
             self._profile_fetched.clear()
             self._started_at = clk.monotonic()
             self.cache_day = today
@@ -2061,14 +2064,19 @@ class IdeasService:
         since = datetime.combine(session, datetime.min.time(), IST).astimezone(timezone.utc).isoformat()
         out = latency_summary(self.store.inbox.latency_rows(since), self.tuning.latency_target_s)
         out.update(state="OK", session=session.isoformat(), in_session=bool(sched.in_continuous(now, "CM_CAS")))
+        # finding 9: the Desk figure above leaves out what never reached the Desk as an entry; this one does not
+        with self.store.connect() as conn:
+            rows = first_sight.first_sight_rows(conn, session.isoformat(), self.store.mode)
+        out["first_sight"] = first_sight.first_sight_latency(rows, self.tuning.latency_target_s)
         return out
 
     async def _strike_liquidity(self, plans: list, contracts: dict[str, list[Contract]], today: date, params: dict,
                                 ideas_today: list[dict], index_syms: frozenset) -> dict[str, StrikeLiquidity]:
         """T-2013: {root: StrikeLiquidity} for this chunk's staged sides (config ideas.yaml strike_liquidity, default on).
         The candidate strikes come from the chooser itself (a probe judge), their quotes from ONE option-quote read
-        that never waits (T-2396, _strike_quotes): a quote still on its way is QUOTE_PENDING (no idea this pass, judged
-        again on a later pass once it has landed), never an illiquid strike; a missing or failed quote fails closed. A
+        that never waits (T-2396, _strike_quotes): a strike with no live quote within the approval gate's age limit
+        (liquidity.strike_answer, one age rule) is QUOTE_PENDING (no contract this pass, judged again on a later pass),
+        never an illiquid strike; a missing or failed quote fails closed. A
         side that already has a stored staged idea today reads no quote and re-derives with its own contract (T-3003
         below). Refusals are recorded in
         ``state.strike_liquidity.refused`` with the strikes tried and why each failed.
@@ -2115,10 +2123,9 @@ class IdeasService:
                 if contract.option_type in stored[root]:   # a stored idea's side: its own contract (T-3003)
                     own = kept.get((root, contract.option_type))
                     return None if own is None or contract.tradingsymbol.upper() == own else KEPT_ELSEWHERE
-                answer = answers.get(contract.tradingsymbol.upper())
-                # T-2402: an expired copy (a fresh read is on its way) is pending like a quote not yet seen, never a
-                # verdict on the strike (it refused liquid rule strikes as 'stale' and flipped the contract)
-                if liquidity.quote_coming(answer) or liquidity.stale_copy(answer):
+                symbol = contract.tradingsymbol.upper()
+                answer = liquidity.strike_answer(symbol, answers.get(symbol))
+                if answer is None:   # nothing within the approval gate's age limit yet: never a verdict on the strike
                     return QUOTE_PENDING_TEXT
                 return liquidity.strike_liquidity_reason(answer,
                                                          contract_payload(contract), limits, cfg)
@@ -2335,7 +2342,10 @@ class IdeasService:
         # still simulated so its stop / target / exit events keep coming (the slow pass already exempts active option
         # ideas); every idea of a blocked stock that is not already stored is dropped below, so no new entry is made.
         ban_blocked = {s for s in contracts if ban_gate.new_entry_block(ban, s, indices)}
-        stored_today = {i["idea_id"] for i in ideas_today if i.get("status") != WITHDRAWN}
+        # finding 1: a stored first sight with no contract was never an entry, so the ban still decides for it
+        stored_today = {i["idea_id"] for i in ideas_today if i.get("status") != WITHDRAWN and i.get("contract")}
+        status_of = {i["idea_id"]: i.get("status") for i in ideas_today}
+        filter_guard = loss_filters.settings(params.get("staged") or {})
         monitored = {("NIFTY 50" if i["symbol"] == "NIFTY" else i["symbol"]) for i in ideas_today
                      if i.get("status") == "ACTIVE" and i.get("family") in STAGED_FAMILIES}
         # T-591: index targets from ideas.yaml staged.index_targets (NIFTY 50, BANKNIFTY); index underlyings are
@@ -2431,6 +2441,8 @@ class IdeasService:
             plans = []
             near_misses: list[tuple[str, dict]] = []
             notice_only: dict[str, set[str]] = defaultdict(set)   # T-2402: APPROACHING-only sides of this chunk
+            no_strike: dict[str, dict[str, dict]] = defaultdict(dict)   # finding 1: symbol -> side with a setup -> refusal
+            level_rows: list[dict] = []
             for (symbol, token, root), ok in zip(batch, ready):
                 if not ok:
                     counts["skipped"] += 1
@@ -2467,6 +2479,13 @@ class IdeasService:
                     self._card_failed(symbol, "stage", exc, today)
                     continue
                 plans.append((symbol, root, prev, bars, spots, profile))
+                if live and open_ids is None:   # finding 3: information only; a failure here is this notice's alone
+                    try:
+                        level_rows += self._level_notices(symbol, root, prev, bars, at, params, index_syms, status_of)
+                    except Exception as exc:   # noqa: BLE001 - never stops the symbol or the pass
+                        _log.warning("idea_level_notice_failed symbol=%s error=%s", symbol, type(exc).__name__)
+            if level_rows:   # recording only, off the event loop
+                await asyncio.to_thread(self._record_level_notices, level_rows)
             if near_misses:   # T-2040: recording only, off the event loop; a failed write never stops the pass
                 await asyncio.to_thread(self._record_near_misses, near_misses, at, today)
             # T-2013: one option-quote read for every candidate strike of this chunk; the chooser then takes only
@@ -2487,6 +2506,9 @@ class IdeasService:
                         elif (coming := quote_pending_strike(strike_liq.get(root), contracts.get(root), side)):
                             pending[symbol] = target_of[symbol]   # T-2402: the lane's second look works it again
                             pending_quotes.add(coming)
+                        if pick is None and side not in notice_only[symbol] and (
+                                why := first_sight.strike_refusal(strike_liq.get(root), root, side)):
+                            no_strike[symbol][side] = why
                 except Exception as exc:   # noqa: BLE001 - P3: this symbol does nothing this pass
                     self._card_failed(symbol, "stage", exc, today)
                     continue
@@ -2510,8 +2532,17 @@ class IdeasService:
                                               params["staged"], now=at, volume_profile=profile,
                                               stored_approaching=approached, strike_liquidity=strike_liq.get(root),
                                               market_bars=market, costs=costs)
+                    # finding 1: a setup with no strike yet is saved now, whatever the strike answer, which arms its symbol
+                    for side, why in no_strike[symbol].items():
+                        seen = first_sight.strike_pending_idea(symbol, root, prev, bars, side, params["staged"], at,
+                                                               profile, why)
+                        if seen is not None and all(i.idea_id != seen.idea_id for i in derived):
+                            derived.append(seen)
                     if symbol in ban_blocked:   # exits of a stored idea only; never a new entry (see above)
                         derived = [i for i in derived if i.idea_id in stored_today]
+                    if loss_filters.applies(filter_guard, is_index_symbol(symbol)):   # finding 2: activation is unchanged
+                        for idea in derived:
+                            first_sight.stamp_posting_verdict(idea, filter_guard, market, costs)
                     vanished = [] if open_ids is not None else self._vanished_triggers(
                         symbol, root, prev, bars, params["staged"], at, ideas_today, profile)
                 except Exception as exc:   # noqa: BLE001 - P3: nothing of this symbol is saved or withdrawn
@@ -2663,6 +2694,30 @@ class IdeasService:
             quote, why = answers.get(c.tradingsymbol.upper()) or (None, "no quote was returned")
             out[c.tradingsymbol] = "recorded" if quote else str(why)[:120]
         return out
+
+    def _level_notices(self, symbol: str, root: str, prev, bars: list[Bar], at: datetime, params: dict, index_syms,
+                       status_of: dict) -> list[dict]:
+        """Finding 3: the inbox rows of this symbol's sides that first closed beyond their level, each once a session."""
+        rows = []
+        for side in ("CE", "PE"):
+            told = (bars[0].session, root, side)
+            first_id = stable_id("STAGED", root, side, bars[0].session, 1)
+            if told in self._level_told or not first_sight.level_notice_due(symbol, index_syms, status_of.get(first_id)):
+                continue
+            row = first_sight.level_broken(symbol, root, prev, bars, side, params["staged"], at, max_entry_age_s(params))
+            if row is not None:
+                self._level_told.add(told)
+                rows.append(row)
+        return rows
+
+    def _record_level_notices(self, rows: list[dict]) -> None:
+        """Each notice's row once (the event id is one per session and side, so a restart adds nothing). A revised bar
+        after a restart is the one way the same id comes back with other numbers: the stored row stays."""
+        for row in rows:
+            try:
+                self.store.inbox.accept(**row)
+            except (ValueError, sqlite3.Error) as exc:
+                _log.warning("idea_level_notice_not_saved event_id=%s error=%s", row["event_id"], type(exc).__name__)
 
     def _record_near_misses(self, rows: list[tuple[str, dict]], at: datetime, today: date) -> None:
         """T-2040: append each index side's watch-rule near miss to the idea journal (a row only when the blocking

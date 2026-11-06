@@ -28,6 +28,9 @@ SPEC_7_6 = {
                            "producer": "monitor worker pass -> service.report_monitoring_in"},
     # T-1335 (owner 22 Oct 2026: watch hard-to-exit contracts for liquidity): not a MASTER-SPEC 7.6 row; listed so every
     # kind the service raises has its producer here
+    # Alert review 6 Nov 2026 (finding 3): not a MASTER-SPEC 7.6 row; information, the first close beyond the level
+    "level_broken": {"kinds": ("LEVEL_BROKEN",),
+                     "producer": "fast pass first_sight.level_broken -> inbox -> facts.from_inbox"},
     "liquidity_change": {"kinds": ("LIQUIDITY_WORSENED", "LIQUIDITY_IMPROVED"),
                          "producer": "liquidity watch facts.liquidity_watch (monitor worker) -> service.report_liquidity_in"},
     # T-1041 (approve-to-track AT-7): not a MASTER-SPEC 7.6 row; a quiet ACTION when a tracked idea's buy is linked

@@ -73,7 +73,8 @@ _FLIGHTS = SingleFlight(MAX_BATCH)
 # warm_tick, its own loop: the probe asks in bursts, one fast pass a minute or so apart), so it stays held between visits
 # and its refresh rides the shared fetch instead of a fetch of its own. The gate is unchanged: every answer is still
 # judged by its own exchange timestamp against approval_quote.max_quote_age_seconds (config/ideas.yaml, read by
-# params.quote_max_age_seconds, applied in _judge: older fails closed), and an expired copy is still pending (stale_copy).
+# params.quote_max_age_seconds, applied in _judge: older fails closed), and a copy past that limit is still pending
+# (strike_answer).
 # Technical bounds, no trading value: HELD_ASK_S keeps 15 s of margin below market-data's 60 s window; REASK_S (+ one
 # WARM_TICK_S) is how old an ask gets before it is repeated, so what market-data holds for a revisit was fetched at most
 # about REASK_S + WARM_TICK_S + its 10 s TTL ago; WARM_HOLD_S covers two of the probe's ~75 s revisits, after which a
@@ -303,6 +304,22 @@ def stale_copy(answer) -> bool:
         return False
     read = answer[0].get("cache_read")
     return isinstance(read, dict) and read.get("read") in NOT_FRESH_READS
+
+
+def strike_answer(tradingsymbol: str, answer) -> tuple | None:
+    """Alert review 6 Nov (finding 1): the answer the strike probe judges a contract on, None while there is nothing to
+    judge. One age rule with approval: a no-wait read that has no fresh answer (quote still coming, or an expired copy)
+    is judged on the contract's newest live quote while its OWN exchange time is within the gate's limit
+    (_last_live, approval_quote.max_quote_age_seconds, 60 s). The probe used to demand a read within the 10 s cache
+    window (_ttl), stricter than approving the trade, so a visit 11 s after the quote landed was pending again. Beyond
+    the limit it stays pending, never a verdict on the strike (T-2402: 'option chain is stale (61s old)' refused liquid
+    strikes and flipped the contract). A read that failed (no quote, backoff) is not pending: it fails closed."""
+    if answer is None:
+        return None, "no quote read"
+    if not (quote_coming(answer) or stale_copy(answer)):
+        return answer
+    last = _last_live(tradingsymbol)
+    return None if last is None else (last, None)
 
 
 async def await_background(tradingsymbols, timeout: float) -> int:

@@ -61,7 +61,7 @@ IDEA_ID_EXPR = "(CASE WHEN json_valid(payload_json) THEN json_extract(payload_js
 # withdrawals, level corrections) are left out of the summary; they still carry the field.
 LATENCY_SKIP_EVENTS = frozenset({"TRACKING_ENDED", "IDEA_EXPIRED", "IDEA_WITHDRAWN", "LEVELS_CORRECTED"})
 LATENCY_ENTRY_EVENTS = frozenset({"IDEA", "ACTIVATED", "NEW_IDEA"})
-LATENCY_NOTICE_EVENTS = frozenset({"WATCHLIST", "APPROACHING", "ENTRY_MISSED", "IDEA_CANCELLED"})
+LATENCY_NOTICE_EVENTS = frozenset({"WATCHLIST", "APPROACHING", "SETUP_SEEN", "LEVEL_BROKEN", "ENTRY_MISSED", "IDEA_CANCELLED"})
 LATENCY_IDEA_CATEGORIES = ("OPTION_IDEA", "STOCK_IDEA", "WATCHLIST")
 
 
