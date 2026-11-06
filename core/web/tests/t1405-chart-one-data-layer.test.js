@@ -25,6 +25,6 @@ describe('T-1405 Charts polls through React Query', () => {
       expect(poll).toMatch(/refetchOnWindowFocus: /);
     }
     expect(journal).toMatch(/refetchInterval: 120_000/);
-    expect(candles).toMatch(/refetchInterval: isIntraday\(timeframe\) \? 60_000 : 3_600_000/);
+    expect(candles).toMatch(/refetchInterval: \(\) => nextCandleReadMs\(timeframe,/);   // T-3097: the timed poll
   });
 });
