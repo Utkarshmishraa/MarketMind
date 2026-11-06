@@ -138,8 +138,9 @@ def test_submit_creates_unproven_idea_in_the_inbox_and_is_idempotent(tmp_path, c
 def test_observe_records_only_and_reports_what_would_happen(tmp_path, cfg_file, no_gate_block):
     h = Harness(tmp_path, cfg_file("observe"))
     body = h.post(payload()).json()
-    assert body["status"] == "observed" and body["idea_id"] is None and body["would_be"]["status"] == "accepted"
-    assert h.inbox() == [] and h.live.ideas(limit=10) == []
+    # T-3021: no inbox item; the accepted signal is a silent paper idea (test_t3021_ema44_paper)
+    assert body["status"] == "observed" and body["idea_id"] and body["would_be"]["status"] == "accepted"
+    assert h.inbox() == [] and [i["notify"] for i in h.live.ideas(limit=10)] == [False]
     listing = h.call("GET", "/api/ideas/signals").json()
     assert listing["mode"] == "observe" and listing["counts"]["observed"] == 1
     row = listing["signals"][0]
@@ -334,10 +335,11 @@ def test_submit_with_an_uncertified_family_is_observed_and_logged(tmp_path, cfg_
     h = Harness(tmp_path, cfg_file("submit"), submit_allowed=lambda family: (False, f"{family} has no CERTIFIED backtest verdict"))
     with caplog.at_level("WARNING"):
         body = h.post(payload()).json()
-    assert body["status"] == "observed" and body["idea_id"] is None, body
+    # T-3021: refused as a submit: no inbox item; the accepted signal stays a silent paper idea
+    assert body["status"] == "observed" and body["idea_id"], body
+    assert h.inbox() == []
     assert body["reason"].startswith("SUBMIT_REFUSED: ") and "no CERTIFIED" in body["reason"]
     assert body["would_be"]["status"] == "accepted"
-    assert h.inbox() == [] and h.live.ideas(limit=10) == []
     assert any("signal_submit_refused" in r.getMessage() for r in caplog.records)
 
 

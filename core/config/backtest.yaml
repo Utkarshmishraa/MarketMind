@@ -98,7 +98,10 @@ fetch:
     refresh_after_days: 1                # re-fetch a cached live contract's tail when older than this
 
 engine:
-  families: [STAGED_BREAKOUT, STAGED_BREAKDOWN, INTRADAY_BREAKOUT, INTRADAY_BREAKDOWN, BREAKOUT, PULLBACK]
+  # T-3021 (owner 6 Nov 2026): the signal engine's 44 EMA family on the live rule's own code (backtest/core/ema44.py) and
+  # the three forward paper trials on their own rule code (ideas/ideas/paper_trials.py). Evidence rows only.
+  families: [STAGED_BREAKOUT, STAGED_BREAKDOWN, INTRADAY_BREAKOUT, INTRADAY_BREAKDOWN, BREAKOUT, PULLBACK,
+             INTRADAY_44EMA_PULLBACK, TRIAL_NIFTY_ORB60, TRIAL_NIFTY_GAPDOWN_GO, TRIAL_BANKNIFTY_ST30]
   # INDEX_LEVELS (NIFTY 09:30 plan) has no replay engine yet: it stays UNPROVEN in config/strategies.yaml (D4).
   # MODELLED layer intervals. 5minute = the long period; minute = the finer, shorter period.
   underlying_intervals: [5minute, minute]

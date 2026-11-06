@@ -4,8 +4,11 @@ The Market Minds signal engine (a separate process, :8005) POSTs each TRIGGERED 
 imports the engine's packages: the contract is HTTP + JSON. Nothing here forwards a notification or touches an
 order API. Behaviour:
 
-* ``gateway.mode: observe`` (default, user decision): the signal is recorded and shown, NO idea / inbox item.
-  A dry run still records what *would* have happened (``would_be``) so the user can judge before enabling submit.
+* ``gateway.mode: observe`` (default, user decision): the signal is recorded and shown, NO inbox item. A dry run still
+  records what *would* have happened (``would_be``) so the user can judge before enabling submit. T-3021 (owner 5-6 Nov
+  2026, no shadow mode; T-2953 verified only alert): a 44 EMA signal the checks accept is also stored as a PAPER idea
+  (notify off, reason paper_trial: visible as Being tested on paper, no inbox card, no alert), so the paper ledger and
+  the proof rule can read it. A research strategy stays on the observed board only.
 * ``gateway.mode: submit``: the existing machinery names the contract and levels (``options.choose_contract`` /
   ``premium_levels``), the static risk gate is consulted, and an idea of family ``INTRADAY_44EMA_PULLBACK``
   (status UNPROVEN) enters the approval inbox via ``IdeaStore.save_ideas``. Telegram forwarding is untouched.
@@ -38,7 +41,7 @@ import shared.session
 from config_cache import load_yaml
 from shared.contracts.kite_names import INDEX_ROOT_ALIASES, INDEX_SPOT_NAMES, index_root
 
-from ideas.ideas import ban_gate
+from ideas.ideas import ban_gate, paper_trials
 from ideas.ideas.lifecycle import open_idea, stable_id
 from ideas.ideas.options import choose_contract, premium_levels
 from ideas.ideas.series import IST
@@ -50,6 +53,8 @@ FAMILY = "INTRADAY_44EMA_PULLBACK"
 RESEARCH_FAMILIES = ("S01_ORB", "S02_TREND_PULLBACK", "S03_VOL_COMPRESSION")
 _log = logging.getLogger(__name__)   # routed through shared.observability by the service setup
 UNPROVEN_LINE = "UNPROVEN: rules not validated on this system (T-246 report pending)"
+PAPER_LINE = ("PAPER: being tested on paper (T-3021): never alerts, never Ready to take; judged by the owner's proof rule "
+              "after 30 paper ideas")
 CONFIG_ENV = "MIA_SIGNAL_ENGINE_CONFIG"
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config" / "signal_engine.yaml"
 ENGINE_URL_ENV = "SIGNAL_ENGINE_URL"
@@ -431,8 +436,19 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
                     why = refused
                 if cfg["error"]:
                     why = "CONFIG_UNREADABLE: observing (fail closed)"
-                await asyncio.to_thread(record, signal, "observed", why, None, would_be, raw)
-                return JSONResponse({"status": "observed", "idea_id": None, "reason": why, "would_be": would_be})
+                paper_id = None
+                if idea is not None and signal.family == FAMILY and not cfg["error"]:
+                    # T-3021: the idea first, then the marker (T-374). It never alerts: no inbox row, no slot, no arbiter.
+                    idea.notify = False
+                    idea.silent_reasons["*"] = paper_trials.silent_reason(FAMILY)
+                    idea.reasons.insert(0, PAPER_LINE)
+                    try:
+                        await asyncio.to_thread(live.save_ideas, [idea], None, None, at_now)
+                        paper_id = idea.idea_id
+                    except Exception:   # the signal is still recorded and shown; the missing paper idea is logged
+                        _log.warning("signal_paper_idea_failed signal_id=%s", signal.signal_id, exc_info=True)
+                await asyncio.to_thread(record, signal, "observed", why, paper_id, would_be, raw)
+                return JSONResponse({"status": "observed", "idea_id": paper_id, "reason": why, "would_be": would_be})
             if idea is None:
                 await asyncio.to_thread(record, signal, "blocked", reason, None, None, raw)
                 return JSONResponse({"status": "blocked", "idea_id": None, "reason": reason})

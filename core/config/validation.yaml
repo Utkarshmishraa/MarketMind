@@ -56,6 +56,10 @@ labelling:
     STAGED_BREAKDOWN: same_day
     INTRADAY_BREAKOUT: same_day
     INTRADAY_BREAKDOWN: same_day
+    INTRADAY_44EMA_PULLBACK: same_day   # T-3021
+    TRIAL_NIFTY_ORB60: same_day
+    TRIAL_NIFTY_GAPDOWN_GO: same_day
+    TRIAL_BANKNIFTY_ST30: same_day
   # Labelling exit policy (simple, comparable across systems): the whole position exits at T1 or at the stop,
   # whichever trades first; exit-management variants are T-186 experiments.
   exit_policy: t1_or_stop
