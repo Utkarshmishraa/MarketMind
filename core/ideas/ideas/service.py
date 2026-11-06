@@ -34,7 +34,7 @@ from ideas.ideas import backtest_gate, ban_gate, first_sight, index_plan, liquid
 from ideas.ideas.barcache import BarCache, BarCacheStore
 from ideas.ideas.equity import daily_contexts, find_setups
 from ideas.ideas.evidence import compute_outcome, entry_event
-from ideas.ideas.index_targets import NIFTY as NIFTY_TARGET, index_targets
+from ideas.ideas.index_targets import NIFTY as NIFTY_TARGET, IndexTarget, index_targets
 from ideas.ideas.lifecycle import STAGED_FAMILIES, TRACKING_ENDED, Idea, IdeaEvent, stable_id
 from ideas.ideas import my_strategies, paper_trials
 from ideas.ideas import own_levels
@@ -296,6 +296,17 @@ def carry_starts(active_ideas: list[dict], today: date, schedule: shared.session
         ids = (old[2] if old else frozenset()) | {item["idea_id"]}
         out[item["symbol"]] = (min(start, old[0]) if old else start, min(opened, old[1]) if old else opened, ids)
     return out
+
+
+def _index_spots(params: dict) -> dict[str, IndexTarget]:
+    """Root name -> index target. An index card is named by its F&O root ("NIFTY"); its bars live under the target's spot
+    name and token ("NIFTY 50"), which the instrument catalogue does not hold (T-3148, T-3160)."""
+    spots = {NIFTY_TARGET.root: NIFTY_TARGET}
+    try:
+        spots.update({t.root: t for t in index_targets(params.get("staged"))[0]})
+    except Exception:  # noqa: BLE001 - instruments.yaml unreadable: NIFTY 50 only
+        _log.warning("index_targets_unreadable", exc_info=True)
+    return spots
 
 
 def _pass_session(now: datetime, schedule: shared.session.Schedule) -> date | None:
@@ -1165,14 +1176,9 @@ class IdeasService:
         tokens = dict((getattr(self, "_catalogue_memo", None) or (None, ({}, {})))[1][0])
         # T-3148: an index card is named by its F&O root (idea.symbol "NIFTY"), its bars and levels are held under the
         # target's spot name ("NIFTY 50"): every NIFTY card read no bars. index_root is the one alias owner.
-        spot_names = {NIFTY_TARGET.root: NIFTY_TARGET.symbol}
-        try:
-            targets = index_targets(params.get("staged"))[0]
-            tokens.update({t.symbol: t.token for t in targets})
-            spot_names.update({t.root: t.symbol for t in targets})
-        except Exception:  # noqa: BLE001 - instruments.yaml unreadable: NIFTY 50 only
-            _log.warning("confirmation_index_targets_unreadable", exc_info=True)
-        tokens.setdefault(NIFTY_TARGET.symbol, NIFTY_TARGET.token)
+        targets = _index_spots(params)
+        spot_names = {root: t.symbol for root, t in targets.items()}
+        tokens.update({t.symbol: t.token for t in targets.values()})
         try:
             vix = vix_context.vix_context(self.store.daily_bars(vix_context.DAILY_KEY), detected)
         except Exception as exc:  # noqa: BLE001 - VIX is one reading of the volatility group: no data, never a stop
@@ -1508,12 +1514,15 @@ class IdeasService:
         A series that cannot be read this pass (failed, or the budget is over) waits for the next pass, never skipping a
         bar. Returns (how many are open, how many alerts the save created)."""
         rows = await asyncio.to_thread(self.store.own_levels_open)
+        spots = _index_spots(params)
         plans: list[tuple[Idea, int, int, int | None, datetime]] = []
         for row in rows:
             try:
                 idea = idea_from_stored(row)
                 start = shared.session.fetch_start(idea.events[-1].at.astimezone(IST).date())
-                held = tokens.get(idea.symbol)
+                # T-3160: an index card is named by its root ("NIFTY"), the catalogue holds no index: no spot series
+                target = spots.get(index_root(idea.symbol))
+                held = target.token if target else tokens.get(idea.symbol)
                 token = held if idea.kind != "OPTION" else int(idea.contract["instrument_token"])
             except (IndexError, KeyError, TypeError, ValueError):
                 continue   # an unreadable record or an unknown session: nothing is decided on a guess
@@ -1524,9 +1533,9 @@ class IdeasService:
         interval = {5: "5m", 15: "15m"}
         requests = [(token, interval[minutes], start) for _, minutes, token, _, start in plans]
         ok = await self._prefetch(requests, now, False, deadline)
-        spots = [(held, "5m", start) for idea, _, _, held, start in plans if idea.kind == "OPTION" and held is not None]
-        if spots:
-            await self._prefetch(spots, now, False, deadline)   # the invalidation exit reads them when present
+        spot_reads = [(held, "5m", start) for idea, _, _, held, start in plans if idea.kind == "OPTION" and held is not None]
+        if spot_reads:
+            await self._prefetch(spot_reads, now, False, deadline)   # the invalidation exit reads them when present
         daily = await asyncio.to_thread(self._daily_many, sorted({p[0].symbol for p in plans if p[0].kind != "OPTION"}))
         moved: list[Idea] = []
         for (idea, minutes, token, held, start), good in zip(plans, ok):
