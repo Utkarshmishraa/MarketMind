@@ -11,6 +11,15 @@ def no_kept_contract_checks():
 
 
 @pytest.fixture(autouse=True)
+def ai_not_known_off():
+    """T-3040: "the model runtime is down" is remembered process-wide; one test's answer never reaches the next test."""
+    from ideas import aiad_text
+    aiad_text._off_checked_at = None
+    yield
+    aiad_text._off_checked_at = None
+
+
+@pytest.fixture(autouse=True)
 def no_machine_signal_mode_override(monkeypatch, tmp_path):
     """A real /etc/mia/collector.override.yaml on the machine must never change test outcomes (signal_mode.py)."""
     monkeypatch.setenv("MIA_SIGNAL_ENGINE_OVERRIDE", str(tmp_path / "no-override.yaml"))

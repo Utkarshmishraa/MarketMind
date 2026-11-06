@@ -65,11 +65,14 @@ const NO_ANSWERS = {value: 'No answers', change: 'measured', unit: undefined, nu
 const answerTime = (v: unknown) => ((num(v) ?? 0) < 0.05 ? NO_ANSWERS : null);
 // the one failure cause short enough for a tile; the drawer gives the words of any cause
 const CAUSE_TILE: Record<string, string> = {model_down: 'model down'};
-/** T-3040: the most frequent reason calls failed, from AIAD's 7-day request record (by_task[].by_reason); null without one. */
+/** T-3040: the most frequent reason calls failed, from AIAD's 7-day request record (by_task[].by_reason); null without one.
+ * Requests made while the AI was off are no failure (errors.ai_off_requests is said apart). */
 function mainFailure(ai: OpsBoardAi | undefined | null) {
   const totals = new Map<string, number>();
   for (const r of list(rec(ai?.requests).by_task).map(rec)) {
-    for (const [code, n] of Object.entries(rec(r.by_reason))) totals.set(code, (totals.get(code) ?? 0) + (num(n) ?? 0));
+    for (const [code, n] of Object.entries(rec(r.by_reason))) {
+      if (code !== 'model_off') totals.set(code, (totals.get(code) ?? 0) + (num(n) ?? 0));
+    }
   }
   const top = [...totals].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])[0];
   return top ? {code: top[0], words: plainCode(top[0])} : null;
@@ -110,6 +113,8 @@ export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelChec
   const errRate = num(errors.error_rate);
   const errCount = num(errors.errors) !== null && num(errors.requests) !== null ? `${fmtCount(errors.errors)} of ${fmtCount(errors.requests)}` : undefined;
   const failure = errCount && (num(errors.errors) ?? 0) > 0 ? mainFailure(ai) : null;
+  const aiOff = num(errors.ai_off_requests) ?? 0;
+  const offWords = aiOff > 0 ? `${fmtCount(aiOff)} more were asked while the AI was off.` : '';
   const pass = num(validation.pass_rate);
   const total = fmtBytes(gpu.vram_total);
   return [
@@ -122,8 +127,8 @@ export function systemAiKpis(ai: OpsBoardAi | undefined | null, model: ModelChec
     {id: 'errors', label: 'Errors, 24 h', value: errRate === null ? null : (errRate * 100).toFixed(1), unit: '%',
       change: (failure ? CAUSE_TILE[failure.code] : undefined) ?? errCount,
       numeric: errRate === null ? null : errRate * 100, rules: [{op: '>', value: 5, state: 'act'}],
-      reason: errRate === null ? 'the activity report has no error rate'
-        : failure ? `${errCount} failed in 24 h. Main cause in the 7-day record: ${failure.words}.` : undefined,
+      reason: errRate === null ? (offWords || 'the activity report has no error rate')
+        : [failure ? `${errCount} failed in 24 h. Main cause in the 7-day record: ${failure.words}.` : '', offWords].filter(Boolean).join(' ') || undefined,
       help: 'Share of AI requests that failed in the last 24 h', source: 'ai.errors.error_rate', ...base},
     {id: 'pass', label: 'Answers with sources', value: pass === null ? null : fixed(pass * 100, 0), unit: '%', change: '7 days', numeric: pass === null ? null : pass * 100,
       rules: [{op: '<', value: 50, state: 'crit'}, {op: '<', value: 70, state: 'act'}],

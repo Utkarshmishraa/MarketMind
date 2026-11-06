@@ -86,6 +86,7 @@ export const CODES = {
   model_timeout: 'model too slow',
   model_busy: 'machine too busy for the model',
   model_down: 'model not running',
+  model_off: 'asked while the AI was off',
   request_cancelled: 'stopped by the caller',
   request_rejected: 'request not accepted',
   service_error: 'unexpected error',
