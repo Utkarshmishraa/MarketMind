@@ -8,6 +8,7 @@
 // T-2458: the answer is STREAMED (POST /api/ideas/ask/stream, server-sent events): each sentence is shown as soon as
 // AIAD has checked it, with what it rests on; readAskStream turns the stream into the panel's actions.
 import {numberText} from './ui-core/fact-format.js';   // T-2507: the one number format (was a local fmt)
+import {sentenceMoney} from './ui-core/money.js';   // the one money format (fact-homes rule 4)
 import {SYMBOL} from './ask-open.js';
 import {istClockLabel, istDate} from './ist-format.js';   // R11-30: the one IST format
 
@@ -111,14 +112,14 @@ const words = (v) => PLAIN[v] || (v ? String(v).replace(/_/g, ' ').toLowerCase()
 function contractRows(items, row) {
   const own = items.position, c = items.contract, ev = items.events, sum = items.arithmetic, paths = items.paths;
   if (!c) return [];
-  const rupee = (v) => (num(v) !== null ? `₹${numberText(v)}` : null);
+  const amountText = (v) => (num(v) !== null ? sentenceMoney(v) : null);
   const join = (...parts) => parts.filter(Boolean).join(' · ');
   const out = [];
   if (own && !own.private) {
     out.push(own.held === false ? {key: 'position', label: 'Your position', available: true, value: 'not held', detail: null}
       : row('position', 'Your position', own,
         own.available ? join(`${numberText(own.quantity)} at ${numberText(own.entry)}`, num(own.last) !== null ? `now ${numberText(own.last)}` : null,
-          rupee(own.pnl_rupees), num(own.pnl_pct) !== null ? `${numberText(own.pnl_pct)}%` : null) : null,
+          amountText(own.pnl_rupees), num(own.pnl_pct) !== null ? `${numberText(own.pnl_pct)}%` : null) : null,
         own.available ? join(num(own.stop_in_force) !== null ? `stop ${numberText(own.stop_in_force)} ${own.stop_state}${own.stop_touched_at ? ` at ${istTime(own.stop_touched_at)}` : ''}` : null,
           Array.isArray(own.targets) ? `targets ${own.targets.map(numberText).join(', ')}` : null,
           num(own.sessions_held) !== null ? `${own.sessions_held} sessions held` : null) : null));
@@ -131,10 +132,10 @@ function contractRows(items, row) {
   const day = paths?.one_more_session, close = paths?.closing_now;
   if (paths?.available) {
     if (day) out.push({key: 'one_more', label: 'One more session', available: true,
-      value: `decay ${rupee(Math.abs(day.decay_rupees))}`, detail: join(`to ${day.next_session}`, day.basis)});
+      value: `decay ${amountText(Math.abs(day.decay_rupees))}`, detail: join(`to ${day.next_session}`, day.basis)});
     if (close) out.push({key: 'closing', label: 'Closing today', available: true,
-      value: join(`at ${numberText(close.price)}`, `${rupee(close.cost_against_last_rupees)} against the last price`),
-      detail: join(num(close.net_result_rupees) !== null ? `result after charges ${rupee(close.net_result_rupees)}` : null, close.basis)});
+      value: join(`at ${numberText(close.price)}`, `${amountText(close.cost_against_last_rupees)} against the last price`),
+      detail: join(num(close.net_result_rupees) !== null ? `result after charges ${amountText(close.net_result_rupees)}` : null, close.basis)});
   }
   if (sum) out.push(row('arithmetic', 'What must happen', sum,
     sum.available && num(sum.break_even_at_expiry) !== null ? `break-even at expiry ${numberText(sum.break_even_at_expiry)}` : null,
