@@ -89,15 +89,6 @@ class TradeRepository:
                     ON paper_trades(created_at DESC);
                 -- T-2125: a setup's events (risk-limit pass, record_event) scanned every lifecycle event
                 CREATE INDEX IF NOT EXISTS idx_lifecycle_trade ON lifecycle_events(trade_id);
-                CREATE TABLE IF NOT EXISTS equity_setups (
-                    idea_id TEXT PRIMARY KEY,
-                    symbol TEXT NOT NULL,
-                    side TEXT NOT NULL,
-                    state TEXT NOT NULL,
-                    instrument_token INTEGER NOT NULL,
-                    payload TEXT NOT NULL,
-                    last_observed_at TEXT
-                );
                 CREATE TABLE IF NOT EXISTS daily_summaries (
                     trade_date TEXT PRIMARY KEY,
                     instrument TEXT NOT NULL,
@@ -109,10 +100,6 @@ class TradeRepository:
                 );
                 """
             )
-            # T-2134 (data migration, once per row): the equity idea contract has no `mode` any more (retired trading
-            # mode, T-2122); a setup stored with its old "ALERT" label would fail the contract's extra="forbid".
-            conn.execute("UPDATE equity_setups SET payload=json_remove(payload, '$.mode') "
-                         "WHERE json_extract(payload, '$.mode') IS NOT NULL")
             # T-222 (F-05-5): delivery attempts and a final outcome per outbox row (added in place on old DBs).
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(notification_outbox)")}
             for name, ddl in (("attempts", "INTEGER NOT NULL DEFAULT 0"), ("outcome", "TEXT"),
@@ -121,99 +108,6 @@ class TradeRepository:
                     conn.execute(f"ALTER TABLE notification_outbox ADD COLUMN {name} {ddl}")
             # T-2125: pending_notifications (every delivery pass) scanned the whole outbox once nothing was pending
             conn.execute("CREATE INDEX IF NOT EXISTS idx_outbox_pending ON notification_outbox(delivered, outcome)")
-
-    def accept_equity_idea(self, idea: "EquityIdea") -> bool:
-        """Idempotent insert; returns True when first accepted, False if already known."""
-        payload = idea.model_dump_json()
-        with self.connect() as conn:
-            row = conn.execute("SELECT payload FROM equity_setups WHERE idea_id=?", (idea.idea_id,)).fetchone()
-            if row:
-                return False
-            conn.execute(
-                "INSERT INTO equity_setups(idea_id,symbol,side,state,instrument_token,payload) VALUES (?,?,?,?,?,?)",
-                (idea.idea_id, idea.symbol, idea.side, "ACTIVE", idea.instrument_token, payload))
-        return True
-
-    def tracked_equity_setups(self) -> list[dict]:
-        with self.connect() as conn:
-            rows = conn.execute("SELECT * FROM equity_setups ORDER BY idea_id").fetchall()
-        return [{**dict(row), "setup": json.loads(row["payload"])} for row in rows]
-
-    def observe_equity(self, idea_id: str, price: float, event_id: str, now: datetime,
-                       observed_at: datetime | None = None) -> dict | None:
-        """Apply a price observation to an equity setup; emit state-change events.
-
-        T-222 (F-05-4): `last_observed_at` is the quote's own timestamp (as for options), not the poll time, so a
-        later quote is compared with the previous quote. `observed_at` defaults to `now` for older callers."""
-        observed_at = observed_at or now
-        if observed_at.tzinfo is None:
-            raise ValueError("Quote timestamp requires timezone")
-        from trades.lifecycle import equity_transition
-        with self.connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute("SELECT * FROM equity_setups WHERE idea_id=?", (idea_id,)).fetchone()
-            if not row:
-                raise KeyError(idea_id)
-            full_event_id = f"{idea_id}:{event_id}"
-            old = conn.execute("SELECT payload FROM lifecycle_events WHERE event_id=?",
-                               (full_event_id,)).fetchone()
-            if old:
-                return json.loads(old["payload"])
-            if row["last_observed_at"] and observed_at <= _parse_time(row["last_observed_at"]):
-                return None
-            setup = json.loads(row["payload"])
-            state = equity_transition(setup, row["state"], price)
-            event = {"event_id": full_event_id, "idea_id": idea_id, "event_type": state,
-                     "previous_state": row["state"], "event_timestamp": now.isoformat(),
-                     "symbol": setup["symbol"], "side": setup["side"],
-                     "instrument": setup["symbol"], "underlying": setup["symbol"],
-                     "price": price, "observed_at": observed_at.isoformat(), "changed": state != row["state"],
-                     "setup": setup, "kind": "EQUITY"}
-            conn.execute("INSERT INTO lifecycle_events VALUES (?,?,?)",
-                         (full_event_id, idea_id, _json(event)))
-            if event["changed"]:
-                conn.execute("INSERT INTO notification_outbox(event_id,payload) VALUES (?,?)",
-                             (full_event_id, _json(event)))
-            conn.execute("UPDATE equity_setups SET state=?,last_observed_at=? WHERE idea_id=?",
-                         (state, observed_at.isoformat(), idea_id))
-        return event
-
-    def equity_monitoring_state(self, idea_id: str, state: str, now: datetime, reason: str) -> None:
-        if state not in {"DATA_DEGRADED"}:
-            raise ValueError("Unsupported equity monitor-only transition")
-        with self.connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute("SELECT * FROM equity_setups WHERE idea_id=?", (idea_id,)).fetchone()
-            terminal = {"TARGET_HIT", "STOP_HIT", "CLOSED", "EXPIRED"}
-            if not row or row["state"] in terminal or row["state"] == state:
-                return
-            setup = json.loads(row["payload"])
-            event = {"event_id": f"{idea_id}:{state}:{now.isoformat()}", "idea_id": idea_id,
-                     "event_type": state, "event_timestamp": now.isoformat(),
-                     "symbol": setup["symbol"], "instrument": setup["symbol"], "changed": True,
-                     "reason": reason, "price_available": False, "kind": "EQUITY"}
-            conn.execute("INSERT INTO lifecycle_events VALUES(?,?,?)",
-                         (event["event_id"], idea_id, _json(event)))
-            conn.execute("INSERT INTO notification_outbox(event_id,payload) VALUES(?,?)",
-                         (event["event_id"], _json(event)))
-            conn.execute("UPDATE equity_setups SET state=? WHERE idea_id=?", (state, idea_id))
-
-    def expire_equity(self, idea_id: str, now: datetime, reason: str) -> bool:
-        """T-374 (M-005): an equity setup that outlived its horizon stops being polled (state EXPIRED, terminal). One
-        lifecycle event is kept as evidence; no notification (an expiry is not a trade event)."""
-        with self.connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute("SELECT * FROM equity_setups WHERE idea_id=?", (idea_id,)).fetchone()
-            if not row or row["state"] in {"TARGET_HIT", "STOP_HIT", "CLOSED", "EXPIRED"}:
-                return False
-            setup = json.loads(row["payload"])
-            event = {"event_id": f"{idea_id}:EXPIRED", "idea_id": idea_id, "event_type": "EXPIRED",
-                     "previous_state": row["state"], "event_timestamp": now.isoformat(),
-                     "symbol": setup["symbol"], "instrument": setup["symbol"], "changed": True, "reason": reason,
-                     "price_available": False, "kind": "EQUITY"}
-            conn.execute("INSERT OR IGNORE INTO lifecycle_events VALUES(?,?,?)", (event["event_id"], idea_id, _json(event)))
-            conn.execute("UPDATE equity_setups SET state='EXPIRED' WHERE idea_id=?", (idea_id,))
-        return True
 
     def accept_setup(self, setup):
         payload = setup.model_dump_json()

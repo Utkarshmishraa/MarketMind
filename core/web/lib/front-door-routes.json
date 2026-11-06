@@ -61,6 +61,7 @@
     {"path": "/api/market-insight/*", "why": "T-2508 R2: market-data's allow-list relay is /api/market-data/*"},
     {"path": "/api/orchestrator/*, /api/tracker/* (service routes)", "why": "T-2508 R2: ideas' routes are /api/ideas/*, trades' are /api/trades/*"},
     {"path": "/api/ideas/api/ideas/*, /api/ideas/api/operations/*, /api/ideas/api/system/*, /api/ideas/api/market/*, /api/ideas/api/providers/*, /api/trades/api/trades/*, /api/trades/api/equity-ideas/*, /api/broker/broker/*", "why": "T-2681 (owner 2 Nov 2026): the service name is said once: /api/ideas/<route>, /api/ideas/{operations,system,market,providers}/*, /api/trades/<route>, /api/trades/equity-ideas/*, /api/broker/{kite,accounts,active}/*; the doubled addresses are removed, not aliased"},
+    {"path": "/api/trades/equity-ideas, /api/trades/equity-ideas/active, /api/ideas/equity-quote", "why": "T-1044 (6 Nov 2026): approve-to-track AT-3 is retired (the Desk approve route and the equity hand-off writer are deleted), so the Tracker's equity-idea routes, its equity quote monitor and the ideas equity-quote read it alone used are deleted, not aliased"},
     {"path": "/api/ideas/ideas, /api/ideas/ideas/*, /api/trades/trades, /api/trades/personal/trades, /api/trades/personal/trades/*", "why": "T-2681 (owner 2 Nov 2026: find similar duplication and fix): no segment repeats the service name: the idea list is /api/ideas/list/*, the paper-trade log /api/trades/paper-log, the closed personal legs /api/trades/personal/closed/*; removed, not aliased"}
   ]
 }

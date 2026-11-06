@@ -5,33 +5,6 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
-class EquityIdea(BaseModel):
-    """Approved equity (cash-market) idea handed off to the Trade Tracker for monitoring."""
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    idea_id: str = Field(min_length=1)
-    symbol: str = Field(min_length=1, max_length=40, pattern=r"^[A-Z0-9&.-]+$")
-    side: Literal["BUY", "SELL"]
-    horizon: str = Field(min_length=1)
-    entry: float = Field(gt=0, allow_inf_nan=False)
-    stop: float = Field(gt=0, allow_inf_nan=False)
-    targets: list[float] = Field(min_length=1)
-    triggered_at: datetime
-    # T-2134: no `mode` (the retired PAPER / ALERT trading mode, T-2122); every equity idea needs a LIVE quote
-    instrument_token: int = Field(gt=0)
-    score: float | None = None
-    reasons: list[str] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def validate_levels(self):
-        if self.side == "BUY" and not self.stop < self.entry:
-            raise ValueError("BUY equity idea: stop must be below entry")
-        if self.side == "SELL" and not self.stop > self.entry:
-            raise ValueError("SELL equity idea: stop must be above entry")
-        if self.triggered_at.tzinfo is None or self.triggered_at.utcoffset() is None:
-            raise ValueError("triggered_at requires a timezone")
-        return self
-
-
 class TrackedSetup(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     trade_id: str = Field(min_length=1)

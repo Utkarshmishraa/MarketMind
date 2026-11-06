@@ -5,7 +5,7 @@ Before, the front door dropped /api/<service> and ideas and trades mounted their
 the browser called /api/ideas/api/ideas/status, /api/ideas/api/operations/slow, /api/trades/api/trades/personal/positions
 and /api/broker/broker/kite/positions. Now ideas and trades get the address unchanged (`keep_prefix` in
 core/web/lib/front-door-routes.json) and their other roots moved into their namespace (/api/operations,
-/api/system, /api/market, /api/providers -> /api/ideas/...; /api/equity-ideas -> /api/trades/equity-ideas); the broker's
+/api/system, /api/market, /api/providers -> /api/ideas/...; /api/equity-ideas moved too, then T-1044 deleted it); the broker's
 /broker/{kite,accounts,active} routes lost their repeated /broker.
 
 This test maps every route of broker, ideas and trades back to the address the browser used before the change and
@@ -50,7 +50,6 @@ MOVED = {
               (r"^/api/ideas/health/(live|ready)$", r"/health/\1")],
     "trades": [(r"^/api/trades/paper-log$", r"/api/trades/trades"),
                (r"^/api/trades/personal/closed(/|$)", r"/api/trades/personal/trades\1"),
-               (r"^/api/trades/equity-ideas(/|$)", r"/api/equity-ideas\1"),
                (r"^/api/trades/health/(live|ready)$", r"/health/\1")],
     "broker": [(r"^/(kite|accounts|active)(/|$)", r"/broker/\1\2")],
 }
@@ -110,7 +109,7 @@ def test_the_repeat_rule_catches_a_repeat_at_any_depth():
                              ("broker", "/api/broker/kite/broker")):
         assert repeats(service, address), address
     assert not repeats("ideas", "/api/ideas/list/{idea_id}/review")
-    assert not repeats("trades", "/api/trades/equity-ideas/x")
+    assert not repeats("trades", "/api/trades/personal/holdings/at-open")
 
 
 def test_every_read_keeps_its_access_class():
