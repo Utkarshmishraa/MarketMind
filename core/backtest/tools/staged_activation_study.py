@@ -74,12 +74,21 @@ def _point_at(data: Path):
     return sr
 
 
+def _replay_symbols(sr, session: date) -> list[str]:
+    """The stocks with minute bars that had options by the first replayed session's open: a stock added to F&O later has
+    no catalogue snapshot for that day, and asking for one stops the whole replay (load_contracts refuses a later
+    catalogue, as it must)."""
+    import shared.session
+    from backtest.tools import catalogue
+    held = catalogue.option_underlyings(as_of=shared.session.fetch_start(session))
+    return [s for s in sr.minute_symbols() if s in held]
+
+
 def replay_input(data: Path, session: date) -> dict:
     """T-1342: what a replay of ``session`` would read: F&O symbols with minute bars, and whether the index holds the
     session (the minute_history job writes every symbol in one run)."""
-    from backtest.tools import catalogue
     sr = _point_at(data)
-    return {"symbols": sum(s in catalogue.option_underlyings() for s in sr.minute_symbols()),
+    return {"symbols": len(_replay_symbols(sr, session)),
             "session_bars": any(b.session == session for b in sr.underlying_minutes("NIFTY 50"))}
 
 
@@ -91,7 +100,6 @@ def run_variant(days: list[date], data: Path, filters: dict, overrides: dict | N
     entry and a 2 x T1-distance target, flat by the plan exit), None when it cannot be labelled."""
     # the staged engine is reached only through backtest.staged_replay / tools.promote (their listed import
     # exceptions, docs/architecture/owners.yaml); this tool imports no orchestrator module itself
-    from backtest.tools import catalogue
     from backtest.tools.promote import _payload
     from backtest.tools.scoreboard import PremiumBars, label_trades, load_configs, mia_trades
     sr = _point_at(data)
@@ -100,7 +108,7 @@ def run_variant(days: list[date], data: Path, filters: dict, overrides: dict | N
         params[key] = {**params[key], **value} if isinstance(value, dict) and isinstance(params.get(key), dict) \
             else value
     params["activation_filters"] = {**(params.get("activation_filters") or {}), **filters}
-    symbols = ["NIFTY 50"] + [s for s in sr.minute_symbols() if s in catalogue.option_underlyings()]
+    symbols = ["NIFTY 50"] + _replay_symbols(sr, min(days))
     ideas, _ = sr.run(days, symbols, params, sr.OptionMinutes(min(days), max(days), fetch=False))
     sessions = {d.isoformat() for d in days}
     trades = mia_trades([_payload(i) for i in ideas], sessions)

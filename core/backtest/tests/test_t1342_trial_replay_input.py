@@ -55,6 +55,15 @@ def test_a_session_the_bars_do_not_hold_is_not_ready(tmp_path, underlyings):
     assert sas.replay_input(_live_layout(tmp_path), date(2026, 11, 6))["session_bars"] is False
 
 
+def test_a_stock_added_to_fno_after_the_session_is_left_out_of_that_replay(tmp_path, monkeypatch):
+    """26 Oct: COROMANDEL had no catalogue snapshot by that open, and the replay of the whole session stopped on it."""
+    monkeypatch.setattr(catalogue, "option_underlyings",
+                        lambda *, as_of: {"ABB"} if as_of.date() >= date(2026, 11, 5) else set())
+    _live_layout(tmp_path)
+    assert sas.replay_input(tmp_path, date(2026, 11, 5))["symbols"] == 1
+    assert sas.replay_input(tmp_path, date(2026, 10, 26))["symbols"] == 0
+
+
 def test_a_replayed_trade_has_a_net_after_costs(tmp_path):
     """T-3132 made an unmeasured side UNAVAILABLE: with no symbol every label's net was None, and the trial dropped it."""
     start = datetime(2026, 11, 5, 10, 0, tzinfo=IST)
