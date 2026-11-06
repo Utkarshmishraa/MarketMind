@@ -61,6 +61,13 @@ describe the retired WSL layout and are kept as history until each section is re
   morning catch-up). While it rests the watchdog shows one "resting" row (no incident, no healing, no perf probe). The
   04:30 nightly snapshot still runs (it needs the Docker engine only). Off: `CHAIN_REST_ENABLED=0` in `deploy/ops.conf`.
   Log: `local-data\docker\watchdog\rest-log.jsonl`. Code: `deploy/docker/rest_cycle.py`.
+- **The rest waits for a running backtest rebuild (T-3085).** Before it stops the stack the watchdog reads the rebuild's own
+  state over HTTP (`GET /api/ideas/batch-health` on the web front door, `backtest_version.rebuild`: the rebuild's progress
+  file; one that wrote no progress for 45 min counts as killed, not running). While it runs, or the state cannot be read,
+  the rest waits: one `rest_held` row saying so; then `rest_wait_ended` and the normal rest. Hard limit: `NIGHTLY_RUN_MINUTES`
+  before the next `MORNING_START` (`deploy/ops.conf`), so the night's full suite still fits; past it the rest goes ahead
+  with one `rest_wait_over` row. `scripts\mm.ps1 rest` by hand does not wait. `start_failed` now means an attempt that never
+  brought the stack up (not a stack that came up and then rested or was being deployed).
 - **The collector rests first (T-2344).** The collector does not wait for the whole chain (backtests until ~18:30-19:00):
   on today's verified trading day after the close, once its own end of day is done (the day's tick tape compacted:
   the spool `.compacted` marker) and every `collector: true` job of `core/config/batches.yaml` succeeded
@@ -175,7 +182,9 @@ and `server-candles/tickers`, `orchestrator-state/morning-check` (written by `sc
 Copies: hourly 09:00-16:00 IST on trading days a low-priority safety copy of every database and today's tapes into the
 volume `marketmind-prod-safety` (newest 3); after the close (16:10, once a day) a verified copy of every volume to
 `local-data/volume-backup/<date>/<volume>/` (the newest day; an older day is deleted only once its verified copy is on
-the external drive); the nightly snapshot (04:30, `local-data/snapshots`) reads the volumes too, leaving out secrets, the web build cache and refetchable caches (T-1558: the market-data history cache
+the external drive; T-3084: the Run-Docker lock is held only while the volumes are copied, so a deploy never waits for the
+external drive, and that copy and the delete behind it hold their own lock, `Global\MarketMind-ExternalCopy`: a second
+copy waits 20 min then stops, `Compact-Disks.ps1` refuses); the nightly snapshot (04:30, `local-data/snapshots`) reads the volumes too, leaving out secrets, the web build cache and refetchable caches (T-1558: the market-data history cache
 `insight-data-state/history_days.sqlite3`, refilled from Kite after a restore; the list is the stores marked `"snapshot": {"excluded": true}` in `core/config/storage_stores.json`).
 `deploy/docker/Copy-BackupToDrive.ps1` copies the newest verified one of those (nightly snapshot with a passed restore
 drill, or after-close copy) to the external disk, never the live files (`Backup-MarketMind-Data.cmd [F:\MarketMind-Backups]`,

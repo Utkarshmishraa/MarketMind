@@ -10,6 +10,10 @@ host does it:
   log says why and the stack stays up), it starts ``scripts\\mm.ps1 rest <session>`` once for that session (never inside the change
   freeze, never during a deploy, never for a session the owner already started the machine for, ops.conf
   CHAIN_REST_ENABLED=0 turns it off);
+* T-3085: that rest waits while a backtest rebuild is really running (the rebuild's own state, an HTTP read of the
+  ideas service's batch-health route through the web front door: ``read_rebuild``). The hard latest time comes from
+  deploy/ops.conf: NIGHTLY_RUN_MINUTES before the next MORNING_START (``rest_latest``), the last moment the rest can still
+  give the night's full suite its time. A rebuild that stopped writing progress reads as not running (killed);
 * T-2344 (owner 29 Oct 2026: "why we need to run collector post 4PM after market?"): the collector rests earlier, on
   its own. ``collector_rest_step`` (the watchdog, every minute) starts ``scripts\\mm.ps1 rest-collector <session>``
   once, on a verified trading day after its close (today's session only, never inside the change freeze), when the
@@ -66,6 +70,7 @@ BATCHES = ROOT / "core" / "config" / "batches.yaml"
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
 SPOOL_DIR, COMPACTED_MARKER = "spool", ".compacted"   # collector.spool day_dir / COMPACTED_MARKER (test-checked)
 ORCH = f"{WEB}/api/ideas"
+REBUILD_STATUS_URL = f"{WEB}/api/ideas/batch-health"   # T-3085: its backtest_version carries the rebuild's own progress
 KITE_LOGIN_PAGE = f"{WEB}/system#kite"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_PROCESSES = ("ollama app.exe", "ollama.exe")   # the tray app and its server (Ollama for Windows)
@@ -315,11 +320,65 @@ def read_summary(docker, path: str | None = None) -> dict | None:
     return body if isinstance(body, dict) else None
 
 
+def rebuild_status(code: int | None, body: object) -> dict:
+    """Pure (T-3085): the answer of the batch-health route as {"state": "running"|"none"|"unknown", "line"}. ``rebuild``
+    in its ``backtest_version`` is backtest.core.stale_check.rebuild_progress: the rebuild's own progress file, None once
+    it finished, failed, or stopped writing (killed). ``line`` stays the same minute to minute (one rest-log row)."""
+    def unknown(why: str) -> dict:
+        return {"state": "unknown", "line": f"the backtest rebuild state could not be read ({why})"}
+    if code != 200 or not isinstance(body, dict):
+        return unknown(f"batch-health answered {code}")
+    version = body.get("backtest_version")
+    if not isinstance(version, dict) or not version.get("version_state"):
+        return unknown("batch-health has no backtest version state")
+    if version["version_state"] == "CURRENT":
+        return {"state": "none", "line": ""}
+    rebuild = version.get("rebuild")
+    if not isinstance(rebuild, dict):
+        return {"state": "none", "line": ""}
+    if rebuild.get("state") == "RUNNING":
+        return {"state": "running", "line": f"a backtest rebuild is running (started {rebuild.get('started_at')})"}
+    return unknown(f"its progress file: {rebuild.get('error') or rebuild.get('state')}")
+
+
+def read_rebuild(http=None) -> dict:
+    """T-3085: the host's read of the rebuild state from outside the jobs container: GET batch-health on the web front
+    door (read-only, the same answer System shows)."""
+    return rebuild_status(*(http or Host().http)(REBUILD_STATUS_URL, 15))
+
+
+def rest_latest(now: datetime, conf: dict, schedule) -> datetime | None:
+    """T-3085: the rest waits for a rebuild until this time at the latest: NIGHTLY_RUN_MINUTES before the next
+    MORNING_START (deploy/ops.conf). None when NIGHTLY_RUN_MINUTES is not a number or no morning start is found: then
+    the rest does not wait."""
+    try:
+        run = int(conf.get("NIGHTLY_RUN_MINUTES") or "")
+    except ValueError:
+        return None
+    found = next_morning_start(now, conf, schedule) if run > 0 else None
+    return found[2] - timedelta(minutes=run) if found else None
+
+
+def rebuild_wait(status: dict, *, when: datetime, latest: datetime | None) -> dict:
+    """Pure (T-3085): should the rest wait for this rebuild state? A state that cannot be read waits too (one failed read
+    must not kill a rebuild), up to the same latest time. {"wait": bool, "line": what the rest log says}."""
+    if status["state"] == "none":
+        return {"wait": False, "line": ""}
+    if latest is None:
+        return {"wait": False, "line": f"{status['line']}, but deploy/ops.conf gives no latest time (MORNING_START, "
+                                       "NIGHTLY_RUN_MINUTES): the rest goes ahead"}
+    clock = f"{latest.astimezone(POLICY.session_module().IST):%a %d %b %H:%M} IST"
+    if when >= latest:
+        return {"wait": False, "line": f"{status['line']}, but the latest time {clock} has passed: the rest goes ahead"}
+    return {"wait": True, "line": f"{status['line']}: the rest waits until it ends, at the latest until {clock}"}
+
+
 def rest_step(state: dict, new_state: dict, conf: dict, now: float, *, dry_run: bool, maintenance: bool,
-              freeze_held: bool, schedule, docker, launch, state_dir: Path = STATE_DIR) -> dict:
+              freeze_held: bool, schedule, docker, launch, state_dir: Path = STATE_DIR, rebuild=None) -> dict:
     """The watchdog's part (every run): start ``mm rest <session>`` once when the newest closed session's chain is
     done. The summary is read only when a rest could follow (cheap checks first). ``launch(argv)`` starts the rest in
-    the background; the session is recorded in the watchdog state before it, so it starts at most once."""
+    the background; the session is recorded in the watchdog state before it, so it starts at most once. ``rebuild()``:
+    the state of a backtest rebuild (read_rebuild, only when a rest would follow; T-3085: the rest waits for it)."""
     rest = dict(state.get("rest") or {})
     when = datetime.fromtimestamp(now, timezone.utc)
     retry = retry_failed_launch(rest, mark="rested_session", kind="rest", event="rest", state_dir=state_dir, when=when,
@@ -336,6 +395,20 @@ def rest_step(state: dict, new_state: dict, conf: dict, now: float, *, dry_run: 
     decision = rest_decision(read_summary(docker), session=session,
                              rested=rest.get("rested_session"), awake=awake, enabled=True, freeze_held=freeze_held,
                              maintenance=maintenance)
+    if decision["action"] == "rest" and rebuild is not None:
+        wait = rebuild_wait(rebuild(), when=when, latest=rest_latest(when, conf, schedule))
+        if wait["wait"]:
+            decision = {"action": "none", "reason": wait["line"], "session": decision["session"]}
+            if not dry_run:
+                rest["rebuild_wait"] = True
+        elif not dry_run:
+            if wait["line"]:
+                log_row(state_dir, {"at": when.isoformat(), "event": "rest_wait_over", "session": decision["session"],
+                                    "reason": wait["line"]})
+            elif rest.get("rebuild_wait"):
+                log_row(state_dir, {"at": when.isoformat(), "event": "rest_wait_ended", "session": decision["session"],
+                                    "reason": "the backtest rebuild is no longer running: the rest goes ahead"})
+            rest.pop("rebuild_wait", None)
     if retry:
         decision["retry"] = retry
     if decision["action"] == "rest" and not dry_run:
@@ -529,7 +602,11 @@ def start_step(state: dict, new_state: dict, now: float, *, window: dict | None,
     decision = start_decision(when, window=window, rested=rested, stack_up=not missing, maintenance=maintenance,
                               attempts=attempts, deploying=deploying)
     decision["actions"] = []
-    if attempts and missing and now - attempts[-1] >= START_GRACE_S and mine.get("failed_logged") != len(attempts):
+    # T-3085 (6 Nov: start_failed in a deploy and again right after the rest, from the morning's attempt that had come
+    # up): an attempt fails only if it never brought the stack up; a stack down for the night or in a deploy is no failure
+    rested_today = bool(rested and day and rested >= day)
+    if (attempts and missing and not mine.get("up_logged") and not rested_today and not maintenance and not deploying
+            and now - attempts[-1] >= START_GRACE_S and mine.get("failed_logged") != len(attempts)):
         mine["failed_logged"] = len(attempts)
         decision["actions"] = [{"service": s, "action": "report",
                                 "reason": f"container not running after the automatic morning start (attempt {len(attempts)})"}
@@ -539,6 +616,7 @@ def start_step(state: dict, new_state: dict, now: float, *, window: dict | None,
                                 "missing": missing})
     if decision["action"] == "start" and not dry_run:
         mine["attempts"] = attempts + [now]
+        mine.pop("up_logged", None)   # T-3085: this attempt has still to bring the stack up
         new_state["start"] = mine
         log_row(state_dir, {"at": when.isoformat(), "event": "start", "attempt": len(attempts) + 1,
                             "reason": decision["reason"], "note": decision.get("note", "")})
@@ -626,6 +704,25 @@ def ai_start_step(mine: dict, now: float, *, window_open: bool, ai_on: bool, ans
 NIGHTLY_LOOKAHEAD_DAYS = 15   # days searched for the next morning start (a long holiday run; none = no start to protect)
 
 
+def next_morning_start(now: datetime, conf: dict, sched, today: dict | None = None) -> tuple[date, str, datetime] | None:
+    """The next MORNING_START after ``now`` on a session day: (day, its clock, the moment), None when there is none in
+    NIGHTLY_LOOKAHEAD_DAYS. ``today``: the one hold rule's answer for today, when the caller already has it."""
+    start_at, end_at = conf.get("MORNING_START") or None, conf.get("FREEZE_END") or None
+    ist = POLICY.session_module().IST
+    local = now.astimezone(ist)
+    first = local.date()
+    for offset in range(NIGHTLY_LOOKAHEAD_DAYS):
+        day = first + timedelta(days=offset)
+        w = today if offset == 0 and today is not None else POLICY.day_window(day, start_at, end_at, sched)
+        if not w.get("session") or not w.get("start"):
+            continue
+        hh, mm = (int(x) for x in w["start"].split(":"))
+        begins = datetime(day.year, day.month, day.day, hh, mm, tzinfo=ist)
+        if begins > local:   # else today's morning start has passed (and its trading day has ended): the next session's
+            return day, w["start"], begins
+    return None
+
+
 def nightly_decision(now: datetime, conf: dict, schedule=POLICY.READ) -> dict:
     """Pure (T-2387, 30 Oct 2026: `mm rest` run at 07:20 on a trading day started the full suite, which ran into the
     08:00 morning start): may the nightly full suite start now? Only in the night: not between a session day's
@@ -647,25 +744,16 @@ def nightly_decision(now: datetime, conf: dict, schedule=POLICY.READ) -> dict:
     if today["held"]:
         return {"action": "skip", "reason": f"nightly suite skipped: inside the trading day {today['start']}-{today['end']} IST "
                                             f"(MORNING_START to FREEZE_END)"}
-    ist = POLICY.session_module().IST
-    local = now.astimezone(ist)
-    first = local.date()
-    for offset in range(NIGHTLY_LOOKAHEAD_DAYS):
-        day = first + timedelta(days=offset)
-        w = today if offset == 0 else POLICY.day_window(day, start_at, end_at, sched)
-        if not w.get("session") or not w.get("start"):
-            continue
-        hh, mm = (int(x) for x in w["start"].split(":"))
-        begins = datetime(day.year, day.month, day.day, hh, mm, tzinfo=ist)
-        if begins <= local:
-            continue   # today's morning start has passed (and its trading day has ended): the next session's counts
-        left = (begins - local).total_seconds() / 60
-        if left < run:
-            return {"action": "skip", "reason": f"nightly suite skipped: too close to the morning start ({day.isoformat()} "
-                                                f"{w['start']} IST is {left:.0f} min away; the suite needs {run} min)"}
-        return {"action": "start", "reason": f"the next morning start ({day.isoformat()} {w['start']} IST) is {left:.0f} min "
-                                             f"away; the suite needs {run} min"}
-    return {"action": "start", "reason": f"no morning start in the next {NIGHTLY_LOOKAHEAD_DAYS} days"}
+    found = next_morning_start(now, conf, sched, today)
+    if found is None:
+        return {"action": "start", "reason": f"no morning start in the next {NIGHTLY_LOOKAHEAD_DAYS} days"}
+    day, clock, begins = found
+    left = (begins - now).total_seconds() / 60
+    if left < run:
+        return {"action": "skip", "reason": f"nightly suite skipped: too close to the morning start ({day.isoformat()} "
+                                            f"{clock} IST is {left:.0f} min away; the suite needs {run} min)"}
+    return {"action": "start", "reason": f"the next morning start ({day.isoformat()} {clock} IST) is {left:.0f} min "
+                                         f"away; the suite needs {run} min"}
 
 
 def launch_hidden(argv: list[str]) -> None:   # pragma: no cover - process start on Windows
