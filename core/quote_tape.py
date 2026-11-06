@@ -153,6 +153,21 @@ def _micros(at: datetime) -> int:
     return (at - _EPOCH) // _US
 
 
+def first_side_quote(tape, symbol: str | None, at: datetime | None, side: str, window_s: float) -> dict | None:
+    """T-3132 (finding 2): the FIRST recorded ask (bid for a sell) of ``symbol`` at or after ``at``, within ``window_s``, as
+    {"price", "at"}, or None. Never a quote from before ``at``: the old nearest-either-side probe could fill a buy-stop from
+    before its bar closed, at a price no order could have had. The one such read: paper entries, held-track exits, the
+    thin backtest. ``tape``: a TapeReplay."""
+    if tape is None or not symbol or at is None:
+        return None
+    key = "askPrice" if side == "BUY" else "bidprice"
+    for quote in tape.quotes_between(symbol, at, at + timedelta(seconds=window_s)):
+        price = _finite((quote.get("leg") or {}).get(key))
+        if price is not None and price > 0:
+            return {"price": price, "at": quote["replay"]["recorded_at"]}
+    return None
+
+
 class TapeReplay:
     """Read-only view of one recorded session's tape files (one session folder), queried at a replay clock.
 

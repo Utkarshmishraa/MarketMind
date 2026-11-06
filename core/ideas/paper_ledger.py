@@ -56,6 +56,7 @@ from pathlib import Path
 
 import yaml
 
+from quote_tape import first_side_quote
 from shared.observability.sqlite_pool import pooled_connection
 from ideas import clock as clk
 
@@ -169,20 +170,6 @@ def _entry_card(row: dict) -> dict | None:
     return jr.get("at_alert") if isinstance(jr.get("at_alert"), dict) else None
 
 
-def tape_entry_quote(tape, symbol: str | None, at: datetime | None, side: str, window_s: int = TAPE_WINDOW_S) -> dict | None:
-    """T-3132 (finding 2): the FIRST recorded ask (bid for a sell) of ``symbol`` at or after ``at``, within ``window_s``, or
-    None. Never a quote from before ``at``: the old nearest-either-side probe could fill a buy-stop from before its bar
-    closed, at a price no order could have had. The one such read: entries, held-track exits and the thin backtest."""
-    if tape is None or not symbol or at is None:
-        return None
-    key = "askPrice" if side == "BUY" else "bidprice"
-    for quote in tape.quotes_between(symbol, at, at + timedelta(seconds=window_s)):
-        price = _num((quote.get("leg") or {}).get(key))
-        if price is not None and price > 0:
-            return {"price": price, "at": quote["replay"]["recorded_at"]}
-    return None
-
-
 def floored_at_trigger(price: float, trigger: float | None, side: str) -> float:
     """A stop-entry cannot fill better than its trigger: a buy never below it, a sell never above it."""
     if trigger is None:
@@ -203,7 +190,7 @@ def entry_fill(row: dict, tape, alert_quote: bool = True) -> tuple[float | None,
         price, quoted = _num(card.get("ask") if side == "BUY" else card.get("bid")), _at(card.get("quote_as_of"))
         if price is not None and price > 0 and quoted is not None and at is not None and quoted >= at:
             found.append((quoted, price, "ALERT_QUOTE", card.get("quote_as_of")))
-    quote = tape_entry_quote(tape, row.get("tradingsymbol"), at, side)
+    quote = first_side_quote(tape, row.get("tradingsymbol"), at, side, TAPE_WINDOW_S)
     if quote is not None:
         found.append((_at(quote["at"]), quote["price"], "TAPE", quote["at"]))
     if found:

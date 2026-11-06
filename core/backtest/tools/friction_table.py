@@ -39,8 +39,10 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from option_charges import INDEX_CLASSES, moneyness_band, option_class
+from backtest.core import file_name
+from option_charges import INDEX_CLASSES, load_costs, moneyness_band, option_class
 from quote_tape import LIVE_SOURCES, TAPE_FILES
+from shared.contracts.kite_names import INDEX_SPOT_NAMES
 
 SCHEMA = "friction_table/1"
 MIN_N, MIN_SESSIONS = 300, 10
@@ -48,7 +50,6 @@ STALE_S = 60
 MIN_MID = 1.0
 CHAIN_CLASSES = ("FINNIFTY", "MIDCPNIFTY")
 CHAIN_WITHIN_PCT = 3.0
-UNMEASURED_FALLS_TO = {"SENSEX": "NIFTY", "BANKEX": "BANKNIFTY", "NIFTYNXT50": "MIDCPNIFTY"}
 POPULATION = {"STOCK": "contracts the system made an idea on that session", "NIFTY": "every recorded contract",
               "BANKNIFTY": "every recorded contract", "FINNIFTY": "chain strikes within 3 % of spot",
               "MIDCPNIFTY": "chain strikes within 3 % of spot"}
@@ -57,7 +58,6 @@ IST = timezone(timedelta(hours=5, minutes=30))
 # (from minute, to minute of the day, label): the opening minutes apart, the session's own bars after them
 TIME_BANDS = [(555, 560), (560, 570), (570, 600), (600, 690), (690, 810), (810, 900), (900, 930)]
 PREMIUM_BANDS = [[20, "<20"], [50, "20-50"], [150, "50-150"], [400, "150-400"], [None, ">=400"]]
-SPOT_NAMES = {"NIFTY": "NIFTY_50", "BANKNIFTY": "NIFTY_BANK"}
 
 
 def _clock(minute: int) -> str:
@@ -118,7 +118,7 @@ class Spots:
 
     def at(self, underlying: str, day: str, epoch: float) -> float | None:
         import pyarrow.parquet as pq
-        name = SPOT_NAMES.get(underlying, underlying)
+        name = file_name(INDEX_SPOT_NAMES.get(underlying) or underlying)
         key = (name, day)
         if key not in self.held:
             if len(self.held) > 600:
@@ -332,7 +332,7 @@ def build(data: Path) -> dict:
             "sessions": days, "min_n": MIN_N, "min_sessions": MIN_SESSIONS,
             "cell_key": "class|moneyness|time of day|premium band; * = any",
             "falls_to": "a cell below min_n or min_sessions: the same without time, then without moneyness, then the class",
-            "classes": classes, "unmeasured_falls_to": UNMEASURED_FALLS_TO,
+            "classes": classes, "unmeasured_falls_to": load_costs()["slippage"]["unmeasured_falls_to"],
             "unmeasured": "these indices have no quotes here: each reads the stated class and every read says so",
             "time_bands": bands, "premium_bands": PREMIUM_BANDS,
             "execution_excess": {"label": ("the owner's completed orders, real cost minus quoted half-spread, % of premium; one "

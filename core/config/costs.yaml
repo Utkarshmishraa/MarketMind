@@ -206,6 +206,9 @@ slippage:
   # moneyness, time of day and premium band (option_charges.friction_for; label in the file: Kite quotes, not independent,
   # one rising market). A class with no quotes is UNAVAILABLE, not a guess.
   friction_table: true
+  # These indices have no quotes in the table: each reads this measured class, and every read says so. A stated stand-in,
+  # not a measurement of them.
+  unmeasured_falls_to: {SENSEX: NIFTY, BANKEX: BANKNIFTY, NIFTYNXT50: MIDCPNIFTY}
   # The old engineering estimate, ASSUMED: kept ONLY so paper sessions before the first cost base (before 26 Oct 2026,
   # cost basis paper_costs/1) stay as stored (option_charges.costs_on_base). Nothing new is priced with it.
   fallback_pct_of_premium_per_side: 0.5

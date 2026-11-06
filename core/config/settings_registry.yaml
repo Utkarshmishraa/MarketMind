@@ -1614,6 +1614,10 @@ settings:
   default:
     use_half_spread_when_quoted: true
     friction_table: true
+    unmeasured_falls_to:
+      SENSEX: NIFTY
+      BANKEX: BANKNIFTY
+      NIFTYNXT50: MIDCPNIFTY
     fallback_pct_of_premium_per_side: 0.5
     min_rupees_per_unit_per_side: 0.05
   label: Slippage on one side of a trade

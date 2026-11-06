@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from ideas import paper_ledger
-from quote_tape import DESK_TAPE_FILE, IST, QuoteTape, TapeReplay
+from quote_tape import DESK_TAPE_FILE, IST, QuoteTape, TapeReplay, first_side_quote
 from option_charges import costs_for
 from option_charges import load_costs
 from backtest.tools import thin_backtest as tb
@@ -110,10 +110,10 @@ def test_t3132_fills_read_the_first_quote_at_or_after_the_moment(world):
     _, tapes = world
     tape = TapeReplay([tapes / SESSION / DESK_TAPE_FILE])
     at = CARD + timedelta(seconds=10)
-    first = paper_ledger.tape_entry_quote(tape, "OKC", at, "BUY")
+    first = first_side_quote(tape, "OKC", at, "BUY", paper_ledger.TAPE_WINDOW_S)
     assert first is None or first["at"] >= at.isoformat()
-    assert paper_ledger.tape_entry_quote(tape, "OKC", EXIT - timedelta(seconds=60), "SELL", tb.WINDOW_S) ==         {"price": 120.0, "at": (EXIT + timedelta(seconds=30)).isoformat()}                  # 90 s away: inside 120 s
-    assert paper_ledger.tape_entry_quote(tape, "OKC", EXIT - timedelta(seconds=60), "SELL", 60) is None
+    assert first_side_quote(tape, "OKC", EXIT - timedelta(seconds=60), "SELL", tb.WINDOW_S) ==         {"price": 120.0, "at": (EXIT + timedelta(seconds=30)).isoformat()}                  # 90 s away: inside 120 s
+    assert first_side_quote(tape, "OKC", EXIT - timedelta(seconds=60), "SELL", 60) is None
 
 
 def test_wilson_interval_and_min_n_flag(world):

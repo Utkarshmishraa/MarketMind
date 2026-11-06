@@ -7,7 +7,7 @@ contacted. The orchestrator database is read from a read-only COPY (``copy_db``:
 
 Reused, not re-implemented:
 * THIN label: ``replay_gate.replay_verdict`` (liquidity.build_quote on the taped quote at the card time, risk.yaml limits);
-* fills: ``paper_ledger.tape_entry_quote`` (T-3132: the first recorded side at or after the moment), window 120 s (T-496 amendment 1);
+* fills: ``quote_tape.first_side_quote`` (T-3132: the first recorded side at or after the moment), window 120 s (T-496 amendment 1);
 * costs: ``option_charges.costs_for`` (a taped side paid the spread: floor only, as paper_ledger.paper_row; a
   CANDLE side pays half the labelling quote's spread, else the costs.yaml fallback);
 * Wilson interval: ``backtest.baseline.wilson_interval``; split: ``backtest.splits.chronological_split``.
@@ -27,10 +27,9 @@ from pathlib import Path
 from statistics import mean, median
 
 import shared.session
-from quote_tape import IST, TAPE_FILES, TapeReplay
+from quote_tape import IST, TAPE_FILES, TapeReplay, first_side_quote
 from backtest import splits
 from backtest.baseline import wilson_interval
-from ideas.paper_ledger import tape_entry_quote
 from option_charges import costs_for
 from option_charges import load_costs
 from backtest.tools import replay_gate
@@ -159,9 +158,9 @@ def score_idea(idea: dict, session: str, tape, limits: dict, costs_cfg: dict) ->
     if row["status"] != "CLOSED" or risk is None or lot is None or exit_price is None:
         row.update({"scored": False, "skip_reason": "open" if row["status"] != "CLOSED" else "levels, lot or exit missing"})
         return row
-    entry_q = tape_entry_quote(tape, symbol, _at(idea.get("entry_detected_at")), "BUY", WINDOW_S)
+    entry_q = first_side_quote(tape, symbol, _at(idea.get("entry_detected_at")), "BUY", WINDOW_S)
     x_at, x_basis = exit_time(session, idea.get("exit_at"), idea.get("exit_detected_at"))
-    exit_q = tape_entry_quote(tape, symbol, x_at, "SELL", WINDOW_S)
+    exit_q = first_side_quote(tape, symbol, x_at, "SELL", WINDOW_S)
     entry_fill, entry_basis = (entry_q["price"], "TAPE") if entry_q else (card_entry, "CANDLE")
     exit_fill, exit_basis = (exit_q["price"], "TAPE") if exit_q else (exit_price, "CANDLE")
     half = label["spread_points"]   # costs_for halves it
