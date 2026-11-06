@@ -544,9 +544,9 @@ By hand, because NSE's terms bar scripts. Files are ignored by git and never com
    [F&O file](https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20261106_F_0000.csv.zip).
 2. After the lead confirms, the history from the Archives tab, date picker. Whether it fetches a date range at once was not tested.
    - Stock: [All Reports, Capital Market](https://www.nseindia.com/all-reports), report "CM - Common Bhavcopy" (about 0.2 MB a day).
-     Save in `local-datahavcopy-inbox\cm`.
+     Save in `local-data\bhavcopy-inbox\cm`.
    - F&O: [All Reports, Derivatives](https://www.nseindia.com/all-reports-derivatives), Equity Derivatives, report "F&O - Common
-     Bhavcopy" (about 1.2 MB a day). Save in `local-databhavcopy-inboxo`.
+     Bhavcopy" (about 1.2 MB a day). Save in `local-data\bhavcopy-inbox\fo`.
 3. Dates: first 1 Oct 2025 to 13 Oct 2026 (about 260 trading days each, about 400 MB). Optional later, back to Sep 2016 (about
    2,500 days each), only if the first year looks promising. Files before 8 Jul 2024 may use NSE's older format.
 4. Then the lead copies them to `<data root>/cm_bhavcopy`, runs `python -m backtest.tools.cm_bhavcopy`, builds the
