@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 06 Nov 2026 18:21 IST (after `62902b419`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 06 Nov 2026 18:50 IST (after `b300338fc`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 4 | 104 | 8 | 109 | 1721 |
+| Claude | 4 | 104 | 8 | 110 | 1721 |
 | Codex |  | 3 |  | 1 | 391 |
 | User |  |  |  |  | 10 |
-| **All (2361)** | **4** | **107** | **8** | **110** | **2122** |
+| **All (2362)** | **4** | **107** | **8** | **111** | **2122** |
 
 **In Progress:** T-1023 (Claude), T-2439 (Claude), T-2784 (Claude), T-2908 (Claude)
 
@@ -1693,6 +1693,7 @@ history. MIA's **Development** page reads this file.
 | T-3086 | P3 S3 · Monthly: compact the Docker disk file (Compact-Disks.ps1); show the disk files' size against their real data on System > Storage so a build-up is seen early | Claude | TODO | 6 Nov: Docker 107.5 GB for about 54 GB, WSL 72 GB for 17 GB; together 180 of 204 GB used on D:. Also T-2987 build cache 21 GB against the 10 GB cap. Test: `storage view test`. |
 | T-3087 | P3 S3 · Owner 6 Nov: keep one safety copy (was 3) and only the last good commit's images (was one earlier too); a rollback further back rebuilds | Claude | DONE; applied 6 Nov 17:59: safety volume 3.2 GB (one copy), images 7.4 GB; data-volumes.json keep 1, mm.ps1 -KeepRollbackShas 1; tests t946, t1569, t1416 pass | Owner clean-up request while D: space was short. Test: `tests/ops/test_t946_volumes.py`. |
 | T-3088 | P3 S3 · Next full deploy clears the morning check's 'services run different commits' (trades 62902b41 after its one-service deploy on 6 Nov) | Claude | TODO; expected until the next full deploy; the app is healthy | After T-2651: go_no_go reads real commits, so a one-service deploy reads as mixed. Test: `go_no_go in the next morning start`. |
+| T-3089 | P1 S2 · Trades calendar net P&L by day (owner 6 Nov decision): every sell booked on its own day, part-sales included, after charges; open legs a separate figure for today; a day with one unknown price still shows what is known | Claude | TODO | 6 Nov: calendar 24,328 vs Kite realised 1,15,819 vs day net 1,41,042; analytics.calendar sums fully closed trades on exit day; 4 Nov blank from n_unknown 1. Test: `analytics test: part-sale day, carried leg; reconcile with day_net realised on fixtures; live 6 Nov cell vs Kite`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Recovered: within budget for 24 h (last over budget 04 Nov 12:58 IST); not closed automatically, the lead closes after a live check. 5 Nov: merged duplicates T-2743 (desk watch read); fixes today: rows_at_once, kept answers, market-data chain/quote fixes; check the in-session p95 on 6 Nov |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -4190,6 +4191,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3086 | 2026-11-06 |  |  |  |
 | T-3087 | 2026-11-06 |  |  | 2026-11-06 |
 | T-3088 | 2026-11-06 |  |  |  |
+| T-3089 | 2026-11-06 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |

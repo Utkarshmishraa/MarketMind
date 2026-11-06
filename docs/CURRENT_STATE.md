@@ -26,7 +26,7 @@
 - 6 Nov 17:16 IST · `5045edc7` · rolled back to 5045edc7 after 9d391510 · market-data at 5045edc7; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (37):
+**Open P0/P1 tickets** (38):
 
 - T-1581 P1 (blocked): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
 - T-1613 P1 (in review): Special-session reader: Muhurat Sun 8 Nov 2026 (cited in session_schedule.yaml) must open the app's session,…
@@ -53,7 +53,7 @@
 - T-2911 P1 (in review): GIFT daily scoring loses any session whose live basis read was missed (5 Nov is unscored: no 4 Nov basis); sc…
 - T-2917 P1 (in review): Ideas memory grows ~0.17 GB/h all session (1.03 GB 09:39 -> 1.5 GB 12:37); gc.freeze hit its 24 cap by 12:00…
 - T-2927 P1 (in review): Owner holding the exact contract of an idea that TIME_EXITs gets only an info alert when the link is ambiguou…
-- … and 12 more (Development page)
+- … and 13 more (Development page)
 
 **Waits on the owner** (0; the Development page's Needs you rule):
 
