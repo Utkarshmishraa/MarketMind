@@ -8,7 +8,7 @@ import {POLL_DEFAULTS} from '@/hooks/query-core';
 import {sentenceMoney} from '@/lib/ui-core/money';
 
 const signedR = v => (typeof v === 'number' ? `${v >= 0 ? '+' : ''}${v.toFixed(3)} R` : 'not yet');
-const rupees = v => (typeof v === 'number' ? sentenceMoney(v, {sign: true}) : 'not yet');
+const moneyOrWait = v => (typeof v === 'number' ? sentenceMoney(v, {sign: true}) : 'not yet');
 const WHO = {all: 'stocks and indexes', stock: 'stocks', index: 'indexes', other_index: 'other indexes', NIFTY: 'NIFTY', BANKNIFTY: 'BANKNIFTY'};
 
 /** The lines of one setup's card, each a plain sentence. */
@@ -20,7 +20,7 @@ export function strategyLines(s) {
     ...(s.watchlist && s.watchlist.length ? ['Watchlist chosen after seeing the backtest, so selection bias applies.'] : []),
     ...(s.live_note ? [`${s.live_note}.`] : []),
     f && f.trades
-      ? `Going forward: ${signedR(f.mean_net_r)} a trade on ${f.trades} trades over ${f.sessions} session${f.sessions === 1 ? '' : 's'}, ${f.win_pct} % wins, ${rupees(f.net_rupees)} after costs for one lot.`
+      ? `Going forward: ${signedR(f.mean_net_r)} a trade on ${f.trades} trades over ${f.sessions} session${f.sessions === 1 ? '' : 's'}, ${f.win_pct} % wins, ${moneyOrWait(f.net_rupees)} after costs for one lot.`
       : 'Going forward: no finished trade with a recorded quote yet.',
     ...(f && f.unpriced ? [`${f.unpriced} more with no recorded quote, kept out of the result.`] : []),
     `Today: ${s.today} idea${s.today === 1 ? '' : 's'}.`,
@@ -41,7 +41,7 @@ export function strategyCard(s, line) {
 }
 
 const sideLine = (name, side) => (side
-  ? `${name}: ${side.trades} trades, ${side.win_pct ?? 'no'} % wins, ${signedR(side.mean_net_r)}, ${rupees(side.net_rupees_1_lot ?? side.net_rupees)}${side.not_counted ? `, ${side.not_counted} with no recorded quote kept out` : ''}. ${side.label}.`
+  ? `${name}: ${side.trades} trades, ${side.win_pct ?? 'no'} % wins, ${signedR(side.mean_net_r)}, ${moneyOrWait(side.net_rupees_1_lot ?? side.net_rupees)}${side.not_counted ? `, ${side.not_counted} with no recorded quote kept out` : ''}. ${side.label}.`
   : `${name}: not known.`);
 
 /** The end-of-day card's lines, each a plain sentence: three sides of the session, then what each caught and each setup's signals. */
@@ -51,10 +51,10 @@ export function dayLines(day) {
   return [
     sideLine('My strategies', day.sides.my_strategies),
     sideLine('The system\'s paper trades', day.sides.system),
-    day.sides.owner ? `Your trades: ${day.sides.owner.trades}, ${day.sides.owner.win_pct ?? 'no'} % wins, ${rupees(day.sides.owner.net_rupees)}. ${day.sides.owner.label}.` : `Your trades: not known (${day.tracker_reason || 'no answer'}).`,
+    day.sides.owner ? `Your trades: ${day.sides.owner.trades}, ${day.sides.owner.win_pct ?? 'no'} % wins, ${moneyOrWait(day.sides.owner.net_rupees)}. ${day.sides.owner.label}.` : `Your trades: not known (${day.tracker_reason || 'no answer'}).`,
     `Only My strategies caught: ${list(only.my_strategies)}. Only the system: ${list(only.system)}. Only you: ${list(only.owner)}.`,
     `On both My strategies and the system: ${list(day.overlap?.my_and_system)}. On My strategies and your trades: ${list(day.overlap?.my_and_owner)}.`,
-    ...(day.strategies || []).filter(s => s.signals.length).map(s => `${s.name}: ${s.signals.length} signal${s.signals.length === 1 ? '' : 's'}, you took ${s.taken}, missed ${s.missed}.${s.signals.filter(x => x.taken).map(x => ` ${x.tradingsymbol}: entry ${x.owner[0].entry_diff ?? '?'} and exit ${x.owner[0].exit_diff ?? '?'} from the signal's, yours ${rupees(x.owner[0].net)}, the signal's ${rupees(x.net_rupees_1_lot)} a lot.`).join('')}`),
+    ...(day.strategies || []).filter(s => s.signals.length).map(s => `${s.name}: ${s.signals.length} signal${s.signals.length === 1 ? '' : 's'}, you took ${s.taken}, missed ${s.missed}.${s.signals.filter(x => x.taken).map(x => ` ${x.tradingsymbol}: entry ${x.owner[0].entry_diff ?? '?'} and exit ${x.owner[0].exit_diff ?? '?'} from the signal's, yours ${moneyOrWait(x.owner[0].net)}, the signal's ${moneyOrWait(x.net_rupees_1_lot)} a lot.`).join('')}`),
     ...((day.owner_not_signalled || []).length ? [`You took and no setup signalled: ${day.owner_not_signalled.map(t => t.tradingsymbol).join(', ')}.`] : []),
   ];
 }
