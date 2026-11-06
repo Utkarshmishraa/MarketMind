@@ -12,7 +12,7 @@ pytest.importorskip("polars")
 pytest.importorskip("duckdb")
 pytest.importorskip("numba")
 
-from collector import capabilities, config as C, service
+from collector import capabilities, config as C, scanner, service
 from collector.collector import GapEvent
 from collector.tests.fake_ticker import FakeTicker, kite_tick
 from collector.types import Bar, Condition, Signal, Tick
@@ -403,6 +403,22 @@ def test_t1319_the_scanner_price_carries_its_own_tick_time():
     """T-1319 (live 22 Oct): NIFTY 50 lost its ticks at 11:21 and /indicators kept 22,750.90 with `as_of` = now, so the
     Tracker fired false STOP_HIT alerts. The scanner price now carries the last tick's time (None when no tick)."""
     ts = at(11, 21, 4).astimezone(timezone.utc)
-    price = service.Engine._display_price(SimpleNamespace(last_tick=(22750.9, ts)), {"ltp": 22750.9, "pdc": 22888.95})
+    price = service.Engine._display_price(SimpleNamespace(last_tick=(22750.9, ts)),
+                                          {"ltp": 22750.9, "ltp_at": ts.isoformat(), "pdc": 22888.95})
     assert price["ltp"] == 22750.9 and price["ltp_at"] == ts.isoformat()
     assert service.Engine._display_price(SimpleNamespace(last_tick=None), {"ltp": 1.0})["ltp_at"] is None
+
+
+def test_t2902_the_scanner_price_is_stamped_with_its_own_tick_not_the_display_tick():
+    """An out-of-order tick moves the scanner's ltp (newest arrived) and not the display tick (newest exchange time):
+    the old block paired the older tick's price with the newer tick's time, so a stale price looked fresh."""
+    newer, older = at(11, 21, 4).astimezone(timezone.utc), at(11, 20, 0).astimezone(timezone.utc)
+    scan = scanner.SymbolScan("AAA", 11, "EQ", SimpleNamespace(orb_minutes=15))
+    scan.on_tick(101.0, newer.timestamp(), newer)
+    scan.on_tick(100.0, newer.timestamp() + 1, older)                     # arrives last, traded earlier
+    assert (scan.ltp, scan.tick_at) == (100.0, older)
+    rt = SimpleNamespace(last_tick=(101.0, newer))                        # _note_display_tick kept the newer one
+    price = service.Engine._display_price(rt, {"ltp": scan.ltp, "ltp_at": scan.tick_at.isoformat()})
+    assert price["ltp"] == 100.0 and price["ltp_at"] == older.isoformat()     # old: newer.isoformat()
+    scan.reset_ticks()
+    assert scan.tick_at is None

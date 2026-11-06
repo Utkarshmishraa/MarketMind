@@ -386,7 +386,8 @@ def rank_rows(rows: Sequence[dict], top_n: int) -> tuple[list[dict], list[dict]]
 class SymbolScan:
     """Scanner state of one symbol. Updated by the engine: ticks (LTP), CLOSED 1m / 5m bars, warm-up installs."""
 
-    __slots__ = ("symbol", "token", "kind", "tracker", "levels", "profile", "pdc", "ltp", "tick_epoch", "tick_high", "tick_low")
+    __slots__ = ("symbol", "token", "kind", "tracker", "levels", "profile", "pdc", "ltp", "tick_at", "tick_epoch", "tick_high",
+                 "tick_low")
 
     def __init__(self, symbol: str, token: int, kind: str, scfg):
         self.symbol, self.token, self.kind = symbol, token, kind
@@ -398,6 +399,7 @@ class SymbolScan:
 
     def reset_ticks(self) -> None:
         self.ltp: Optional[float] = None
+        self.tick_at: Optional[datetime] = None          # T-2902: the exchange time of the tick that set ``ltp``
         self.tick_epoch: Optional[float] = None
         self.tick_high: Optional[float] = None
         self.tick_low: Optional[float] = None
@@ -419,8 +421,8 @@ class SymbolScan:
         self.tracker.set_levels(self.levels.get("pdh"), self.levels.get("pdl"))
         self.tracker.rebuild(today_1m, day)
 
-    def on_tick(self, ltp: float, epoch: float) -> None:
-        self.ltp, self.tick_epoch = ltp, epoch
+    def on_tick(self, ltp: float, epoch: float, at: Optional[datetime] = None) -> None:
+        self.ltp, self.tick_epoch, self.tick_at = ltp, epoch, at
         if self.tick_high is None or ltp > self.tick_high:
             self.tick_high = ltp
         if self.tick_low is None or ltp < self.tick_low:
@@ -455,7 +457,8 @@ class SymbolScan:
         pf = prefilter_for(scfg, price=self.ltp, pdc=self.pdc, tags=tags, tags_known=known)
         rv = rel_volume(self.profile, tr) if rel_vol and self.kind != "INDEX" else None
         return {
-            "symbol": self.symbol, "instrument_token": self.token, "ltp": self.ltp, "pdc": self.pdc,
+            "symbol": self.symbol, "instrument_token": self.token, "ltp": self.ltp,
+            "ltp_at": self.tick_at.isoformat() if self.tick_at else None, "pdc": self.pdc,
             "change_pct": r2(chg), "change_abs": r2(None if chg is None else self.ltp - self.pdc, 4), "strong": bool(strong),
             "gap_pct": r2(gap), "pdh": pdh, "pdl": pdl, "day_high": self.day_high(), "day_low": self.day_low(),
             "orb": {"formed": tr.orb_formed, "high": tr.orb_high, "low": tr.orb_low}, "rel_volume": r2(rv),
