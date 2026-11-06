@@ -19,7 +19,7 @@
   kite_archive batch job's outbox) to the external drive, verifies their checksums and records each verified day with a
   receipt (T-3028: the day stays on D: as the compressed archive), and one "mirror" line is appended to nightly.jsonl.
   T-3028: after a VERIFIED snapshot, Copy-BackupToDrive.ps1 -Kind snapshot copies it to the external drive (one
-  "external_copy" line); Snapshot-Retention.ps1 deletes older snapshots on D: only once that copy exists. A missing drive or a failed copy never fails the snapshot (the days
+  "external_copy" line); the separate clean-up step deletes older snapshots on D: only once that copy exists. A missing drive or a failed copy never fails the snapshot (the days
   wait in the outbox for the next night). Runs only for the real snapshot root, or with -MirrorScript (tests).
 
   T-1649: after a VERIFIED snapshot (ok), Nightly-Compact.ps1 compacts the Operations database (one "compact" line in
@@ -158,7 +158,7 @@ if ($CompactScript -and $entry.ok) {
 }
 
 # ── T-3028: copy the verified snapshot to the external drive (Copy-BackupToDrive.ps1 -Kind snapshot; never fails the
-# snapshot). Snapshot-Retention.ps1 deletes older snapshots on D: only once this copy exists (owner 6 Nov 2026). ──
+# snapshot). The separate clean-up step deletes older snapshots on D: only once this copy exists (owner 6 Nov 2026). ──
 if (-not $CopyScript -and -not $SnapshotRoot) { $CopyScript = Join-Path $PSScriptRoot 'Copy-BackupToDrive.ps1' }
 if ($CopyScript -and $entry.ok) {
     . (Join-Path $PSScriptRoot 'DataVolumes.ps1')

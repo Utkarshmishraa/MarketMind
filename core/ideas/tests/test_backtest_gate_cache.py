@@ -37,7 +37,10 @@ def test_strategy_library_has_evidence_status_and_maps_every_engine_family():
         assert spec["status"] == "UNPROVEN" or spec["evidence"], name
         assert "eligible_regimes" in spec
     families = library["families"]
-    assert set(CONFIG["engine"]["families"]) <= set(families)
+    # T-3021/T-3070: the 44 EMA and trial families are paper-only research rows, outside the strategy library until the
+    # owner-review path exists (ticketed), as tests/ops/architecture/test_t2990_one_family_registry.py NOT_GATED expects
+    paper_only = {"INTRADAY_44EMA_PULLBACK", "TRIAL_NIFTY_ORB60", "TRIAL_NIFTY_GAPDOWN_GO", "TRIAL_BANKNIFTY_ST30"}
+    assert set(CONFIG["engine"]["families"]) - paper_only <= set(families)
     assert families["STAGED_BREAKOUT"]["status"] == families["STAGED_BREAKDOWN"]["status"] == "UNPROVEN"  # D2
     assert families["INDEX_LEVELS"]["status"] == "UNPROVEN"                                              # D4
     assert "S6_INTRADAY_MOMENTUM" not in library["classes"]                                                 # D-17 (user, 9 Oct 2026): removed

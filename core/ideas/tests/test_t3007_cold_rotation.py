@@ -12,8 +12,8 @@ from ideas.ideas.pacing import PassTuning
 from ideas.tests.test_t2402_alert_latency import build_service
 
 
-def test_the_cold_window_is_one_five_minute_bucket():
-    assert PassTuning().cold_refresh_s == 300.0        # old: 900.0
+def test_the_cold_window_is_shorter_but_keeps_equity_entries_inside_their_90_s():
+    assert PassTuning().cold_refresh_s == 600.0        # old: 900.0; 300.0 broke test_t568_equity_latency's 90 s
 
 
 def test_a_far_symbol_is_due_after_the_window_and_leads_the_near_ones(tmp_path, monkeypatch):

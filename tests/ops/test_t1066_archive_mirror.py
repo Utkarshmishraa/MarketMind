@@ -24,11 +24,14 @@ def test_the_mirror_runs_after_the_snapshot_line_and_never_fails_it():
     assert "-not $SnapshotRoot" in block            # a test run with its own snapshot root never touches the real drive
 
 
-def test_a_day_leaves_the_outbox_only_after_its_checksums_match():
+def test_a_day_gets_its_receipt_only_after_both_copies_match_and_stays_in_the_outbox():
+    """T-3028 (owner 6 Nov 2026): the outbox keeps its days as the D: compressed archive; a day's receipt is written
+    only after its D: and external copies match their checksums. Only this script's own unfinished copy is removed."""
     code = _code(MIRROR)
     verify = code.index("Get-FileHash")
-    remove = code.index("Remove-Item -LiteralPath $day.FullName")
-    assert verify < remove and "if ($ok) { Remove-Item" in code
+    receipt = code.index("Write-Receipt $day.FullName $dest")
+    assert verify < receipt and "if ($same -and (Test-ArchiveFolder $dest)) { Write-Receipt" in code
     assert "TARGET_MISSING" in code and "VERIFY_FAILED" in code
-    assert code.count("Remove-Item") == 1           # nothing else is ever deleted
+    assert "Remove-Item -LiteralPath $day.FullName" not in code
+    assert code.count("Remove-Item") == 1 and "Remove-Item -LiteralPath $tmp" in code   # nothing else is ever deleted
     assert (ROOT / "deploy" / "docker" / "tests" / "Test-MirrorArchive.ps1").is_file()

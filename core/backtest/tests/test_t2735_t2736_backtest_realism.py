@@ -151,7 +151,8 @@ def test_the_stop_wins_a_bar_touching_both_levels():
 def test_option_families_are_labelled_same_day_by_the_plan_exit():
     horizon = load_validation()["labelling"]["family_horizon"]
     assert horizon == {f: "same_day" for f in ("STAGED_BREAKOUT", "STAGED_BREAKDOWN", "INTRADAY_BREAKOUT",
-                                                "INTRADAY_BREAKDOWN")}
+                                                "INTRADAY_BREAKDOWN", "INTRADAY_44EMA_PULLBACK", "TRIAL_NIFTY_ORB60",
+                                                "TRIAL_NIFTY_GAPDOWN_GO", "TRIAL_BANKNIFTY_ST30")}   # T-3021, T-3070
     ctx = engine.Context(load_config(), cache=None)
     sessions = [DAY, date(2026, 10, 7), date(2026, 10, 8)]
     win, count, cut = engine.family_window(ctx, "STAGED_BREAKDOWN", sessions, DAY)
