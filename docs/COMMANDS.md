@@ -452,6 +452,9 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
   `python -m backtest.tools.preregistered_study --prereg backtest/studies/t3021_44ema_backtest_preregistration.json --trades live_rule=<trades.jsonl> --out <dir>`,
   `... --prereg backtest/studies/t3021_paper_trials_backtest_preregistration.json --trades own_rule=<trades.jsonl> --out <dir>`.
   Tests: `backtest/tests/test_t3021_new_families.py`, `ideas/tests/test_t3021_ema44_paper.py`.
+  T-3103 alert filter lab (any setup against the recorded ideas; read-only over an after-close copy; off-market, about 10 min with `--grid`):
+  `python -m backtest.tools.alert_filter_lab --data <local-data/volume-backup/DATE> --from 2026-10-15 --to 2026-11-06 [--config setup.json] [--report-day DATE] [--grid] --out r.json --txt r.txt`.
+  Tests: `backtest/tests/test_t3103_alert_filter.py`.
   T-2737 owner-pattern study (pre-registration `backtest/studies/t2737_owner_pattern_preregistration.json`; ~1 min,
   one process, on the nightly volume copy as `MIA_BACKTEST_DATA_DIR` with the Windows `.venv-win` python,
   `PYTHONPATH=core`): `python -m backtest.tools.owner_pattern_study --out <dir>` (development);

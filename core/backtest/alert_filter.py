@@ -1,0 +1,431 @@
+"""T-3103: the alert filter lab's evaluator. RESEARCH ONLY: nothing here changes a live rule, a card or a setting.
+
+One recorded idea plus the underlying's bars go in; one verdict per condition comes out: pass, fail or no data, with the
+value. Pure: no file, no clock, no network, so the Backtest page's job, the command line tool
+(``backtest.tools.alert_filter_lab``) and the tests all run this same code.
+
+No future bar is read. ``evaluate_idea`` first cuts the bars to those opened before the idea's time, and of the candles
+built from them keeps only those that had CLOSED by that time. A test poisons every later bar and gets the same answer.
+
+The owner's sentence (6 Nov 2026) and how each part is read here. Every reading is a setting:
+
+* "9/20 EMA crossover on 15 min candle": EMA fast crossed EMA slow on a closed 15-minute candle within the last
+  ``ema.cross_within_bars`` candles and is still on that side. Default 1, the last closed candle before the idea: the
+  owner names one candle carrying both the crossover and the volume, so the strict reading is the starting point; 2 and 3
+  are the "recently" reading.
+* "with large volume": the crossing candle's volume (the last closed candle when no cross is in range) is at least
+  ``volume.min_ratio`` times that symbol's usual volume at that time of day (``ideas.ideas.rvol``: the same slot over
+  earlier sessions, never the session mean). Default 1.5, the house ``min_rvol`` of config/research_strategies.yaml; no
+  source calibrates it. An index has no traded volume: the caller passes the near-month future's recorded volume on the
+  index bars, and a bar with none is "no data", never a pass.
+* "crossing Super trend on (7,3), (10,3) is green" reads two ways, each switchable: ``require_green`` (price is above the
+  band, the "is green" reading, default) and ``require_flip`` (it turned green within ``flip_within_bars`` candles, the
+  "crossing" reading; ``flip_scope`` all = every listed Supertrend flipped, any = at least one did). Flip also needs green.
+* Direction: a bullish idea (CE bought, stock bought) needs all of it bullish; a bearish idea (PE bought) needs the
+  mirror: fast EMA crossing under, Supertrend red. The owner named green only, so reports show bearish ideas apart.
+
+Every default below is the owner's starting value or a house value: UNCALIBRATED, not validated. Each ``extras`` filter
+is off by default and switches on alone; the line by each says why it may help.
+"""
+from __future__ import annotations
+
+import copy
+from bisect import bisect_left
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Callable, Iterable, Mapping, Sequence
+
+import shared.session
+from backtest.core.data import resample
+from ideas.ideas.rvol import build_slot_profile, slot_of
+from ideas.ideas.series import Bar
+from shared.contracts import indicators as ind
+from shared.contracts.nifty_day import LOOKBACK_MINUTES, with_day
+
+PASS, FAIL, NO_DATA = "pass", "fail", "no data"
+QUALIFIES, FAILS, UNKNOWN = "QUALIFIES", "FAILS", "NO_DATA"
+CALIBRATION = "UNCALIBRATED"
+EVALUATE_AT = ("entry", "card")   # the idea's time: the entry alert (else the first card), or always the first card
+FLIP_SCOPES = ("all", "any")
+TIMEFRAMES = (5, 10, 15, 30, 60)
+NIFTY_BAR_MINUTES = 5             # the T-2952 rule's bars (T-2737 H4 pre-registration: 12 five-minute bars)
+CROSS_SEARCH_BARS = 30            # how far back a report names the last cross; the pass itself uses cross_within_bars
+
+DEFAULT_CONFIG: dict = {
+    "calibration": CALIBRATION,
+    "evaluate_at": "entry",
+    "timeframe_minutes": 15,
+    "ema": {"fast": 9, "slow": 20, "cross_within_bars": 1},
+    "volume": {"enabled": True, "min_ratio": 1.5, "profile_sessions": 10, "profile_min_sessions": 5},
+    "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": True, "require_flip": False, "flip_within_bars": 1,
+                   "flip_scope": "all"},
+    "extras": {
+        # trend strength: a crossover in a flat, choppy market is usually noise
+        "adx": {"enabled": False, "period": 14, "min": 20.0},
+        # today's average traded price: buyers are ahead of the day's average, a common intraday bias check
+        "vwap": {"enabled": False},
+        # momentum band: strong enough to move, not already stretched (mirrored for a bearish idea)
+        "rsi": {"enabled": False, "period": 14, "min": 50.0, "max": 70.0},
+        # the review found entries from 14:30 worst and the first minutes noisy; minutes after the session open
+        "time_window": {"enabled": False, "from_minutes_after_open": 30, "to_minutes_after_open": 315},
+        # a 15-minute cross with the 1-hour trend behind it has the larger timeframe's flow with it
+        "higher_timeframe": {"enabled": False, "minutes": 60, "ema": 20},
+        # a wide option spread takes a large share of the plan's risk at entry
+        "spread": {"enabled": False, "max_pct": 2.0},
+        # a dear lot risks more per idea and needs a larger move to pay its costs
+        "premium": {"enabled": False, "max_rupees_per_lot": 50000.0},
+        # the card's own check (T-2952): the idea is on the side NIFTY has moved today
+        "nifty_day": {"enabled": False, "since_open_pct": 0.2, "m60_against_max_pct": 0.1},
+    },
+}
+
+# path -> (kind, lowest, highest): the validated ranges, the same list the Backtest page will read
+RANGES: dict[str, tuple[type, float, float]] = {
+    "ema.fast": (int, 2, 100), "ema.slow": (int, 3, 300), "ema.cross_within_bars": (int, 1, 20),
+    "volume.min_ratio": (float, 0.1, 20), "volume.profile_sessions": (int, 2, 60),
+    "volume.profile_min_sessions": (int, 1, 60),
+    "supertrend.flip_within_bars": (int, 1, 20),
+    "extras.adx.period": (int, 2, 100), "extras.adx.min": (float, 0, 100),
+    "extras.rsi.period": (int, 2, 100), "extras.rsi.min": (float, 0, 100), "extras.rsi.max": (float, 0, 100),
+    "extras.time_window.from_minutes_after_open": (int, 0, 400),
+    "extras.time_window.to_minutes_after_open": (int, 0, 400),
+    "extras.higher_timeframe.minutes": (int, 30, 240), "extras.higher_timeframe.ema": (int, 2, 200),
+    "extras.spread.max_pct": (float, 0, 100), "extras.premium.max_rupees_per_lot": (float, 1, 10_000_000),
+    "extras.nifty_day.since_open_pct": (float, 0, 20), "extras.nifty_day.m60_against_max_pct": (float, 0, 20),
+}
+SWITCHES = ("volume.enabled", "supertrend.require_green", "supertrend.require_flip",
+            *(f"extras.{name}.enabled" for name in DEFAULT_CONFIG["extras"]))
+
+
+class ConfigError(ValueError):
+    """Every problem of a config at once, so a form can mark all its fields: ``.problems`` is a list of texts."""
+
+    def __init__(self, problems: list[str]) -> None:
+        super().__init__("; ".join(problems))
+        self.problems = problems
+
+
+def _merge(base: dict, raw: Mapping, path: str, problems: list[str]) -> dict:
+    out = copy.deepcopy(base)
+    for key, value in raw.items():
+        where = f"{path}{key}"
+        if key not in base:
+            problems.append(f"{where}: unknown setting")
+        elif isinstance(base[key], dict):
+            if isinstance(value, Mapping):
+                out[key] = _merge(base[key], value, where + ".", problems)
+            else:
+                problems.append(f"{where}: must be a group of settings")
+        else:
+            out[key] = value
+    return out
+
+
+def _get(cfg: dict, path: str):
+    node = cfg
+    for part in path.split("."):
+        node = node[part]
+    return node
+
+
+def _check_supertrends(settings, problems: list[str]) -> None:
+    ok = isinstance(settings, (list, tuple)) and len(settings) > 0
+    if ok:
+        for pair in settings:
+            good = (isinstance(pair, (list, tuple)) and len(pair) == 2 and type(pair[0]) is int and 2 <= pair[0] <= 100
+                    and isinstance(pair[1], (int, float)) and not isinstance(pair[1], bool) and 0.5 <= pair[1] <= 10)
+            ok = ok and good
+    if not ok:
+        problems.append("supertrend.settings: a non-empty list of [period 2-100, multiplier 0.5-10]")
+
+
+def validate_config(raw: Mapping | None = None) -> dict:
+    """The full config: ``raw`` over the defaults, every value checked. Raises ConfigError naming every problem."""
+    problems: list[str] = []
+    cfg = _merge(DEFAULT_CONFIG, raw or {}, "", problems)
+    for path, (kind, low, high) in RANGES.items():
+        value = _get(cfg, path) if not any(p.startswith(path + ":") for p in problems) else None
+        good = isinstance(value, (int, float)) and not isinstance(value, bool) and (kind is float or type(value) is int)
+        if not good or not low <= value <= high:
+            problems.append(f"{path}: {'a whole number' if kind is int else 'a number'} from {low:g} to {high:g}")
+    for path in SWITCHES:
+        if not isinstance(_get(cfg, path), bool):
+            problems.append(f"{path}: true or false")
+    if cfg["timeframe_minutes"] not in TIMEFRAMES:
+        problems.append(f"timeframe_minutes: one of {list(TIMEFRAMES)}")
+    if cfg["evaluate_at"] not in EVALUATE_AT:
+        problems.append(f"evaluate_at: one of {list(EVALUATE_AT)}")
+    if cfg["calibration"] != CALIBRATION:
+        problems.append(f"calibration: stays {CALIBRATION} until a validated study says otherwise")
+    if cfg["supertrend"]["flip_scope"] not in FLIP_SCOPES:
+        problems.append(f"supertrend.flip_scope: one of {list(FLIP_SCOPES)}")
+    _check_supertrends(cfg["supertrend"]["settings"], problems)
+    if not problems:
+        for bad, text in (
+                (cfg["ema"]["fast"] >= cfg["ema"]["slow"], "ema.fast: must be below ema.slow"),
+                (cfg["volume"]["profile_min_sessions"] > cfg["volume"]["profile_sessions"],
+                 "volume.profile_min_sessions: cannot exceed volume.profile_sessions"),
+                (cfg["extras"]["rsi"]["min"] >= cfg["extras"]["rsi"]["max"], "extras.rsi.min: must be below extras.rsi.max"),
+                (cfg["extras"]["time_window"]["from_minutes_after_open"]
+                 >= cfg["extras"]["time_window"]["to_minutes_after_open"],
+                 "extras.time_window: from must be before to"),
+                (cfg["extras"]["higher_timeframe"]["minutes"] <= cfg["timeframe_minutes"],
+                 "extras.higher_timeframe.minutes: must be above timeframe_minutes")):
+            if bad:
+                problems.append(text)
+    if problems:
+        raise ConfigError(problems)
+    return cfg
+
+
+@dataclass(frozen=True)
+class IdeaFacts:
+    """What the evaluator may know of one idea, all as known at ``at``."""
+    idea_id: str
+    symbol: str
+    direction: int                      # +1 bullish (CE bought, stock bought), -1 bearish
+    at: datetime                        # aware
+    is_index: bool = False
+    spread_pct: float | None = None     # option spread at entry, % of mid
+    premium_per_lot: float | None = None
+
+
+def _condition(key: str, state: str, value=None, why: str = "") -> dict:
+    return {"key": key, "state": state, "value": value, "why": why}
+
+
+class _Known:
+    """One idea's view of a series: candles closed by ``at``, indicators on them. ``memo`` shares work between ideas and
+    configs of ONE run (key: symbol, candle length, count of closed candles), so a grid costs dictionary reads. Two calls
+    with the same key see the same candles: a closed candle holds only bars opened before its close."""
+
+    def __init__(self, symbol: str, bars: Sequence[Bar], at: datetime, memo: dict) -> None:
+        self.symbol, self.at, self.memo = symbol, at, memo
+        stamps = memo.get(("ts", symbol))
+        if stamps is None or len(stamps) != len(bars):
+            stamps = [b.ts for b in bars]
+            memo[("ts", symbol)] = stamps
+        self.cut = bisect_left(stamps, at)
+        self.bars = bars[:self.cut]
+
+    def candles(self, minutes: int) -> list[Bar]:
+        key = ("candles", self.symbol, minutes, self.cut)
+        hit = self.memo.get(key)
+        if hit is None:
+            step = timedelta(minutes=minutes)
+            hit = [c for c in resample(list(self.bars), minutes) if c.ts + step <= self.at]
+            self.memo[key] = hit
+        return hit
+
+    def values(self, minutes: int, name: str, compute: Callable[[list[Bar]], object]):
+        rows = self.candles(minutes)
+        key = ("values", self.symbol, minutes, len(rows), rows[-1].ts if rows else None, name)
+        if key not in self.memo:
+            self.memo[key] = compute(rows)
+        return self.memo[key]
+
+
+def _hlc(rows: Sequence[Bar]) -> tuple[list[float], list[float], list[float]]:
+    return [b.high for b in rows], [b.low for b in rows], [b.close for b in rows]
+
+
+def _ema_condition(view: _Known, tf: int, direction: int, cfg: dict) -> tuple[dict, int | None]:
+    """(the crossover condition, index of the crossing candle or None)."""
+    fast_n, slow_n, within = cfg["fast"], cfg["slow"], cfg["cross_within_bars"]
+    rows = view.candles(tf)
+    closes = view.values(tf, "closes", lambda r: [b.close for b in r])
+    fast = view.values(tf, f"ema{fast_n}", lambda r: ind.ema(closes, fast_n))
+    slow = view.values(tf, f"ema{slow_n}", lambda r: ind.ema(closes, slow_n))
+    if not rows or fast[-1] is None or slow[-1] is None or len(rows) < 2 or fast[-2] is None or slow[-2] is None:
+        return _condition("ema_cross", NO_DATA, None, f"fewer than {slow_n + 1} closed candles"), None
+    last = len(rows) - 1
+    since = None
+    for i in range(last, max(last - CROSS_SEARCH_BARS, 0), -1):
+        if slow[i - 1] is None or fast[i - 1] is None:
+            break
+        if direction * (fast[i - 1] - slow[i - 1]) <= 0 < direction * (fast[i] - slow[i]):
+            since = last - i
+            break
+    aligned = direction * (fast[-1] - slow[-1]) > 0
+    ok = aligned and since is not None and since < within
+    value = {"fast": round(fast[-1], 2), "slow": round(slow[-1], 2), "candles_since_cross": since,
+             "last_closed": rows[-1].ts.isoformat()}
+    side = "above" if direction > 0 else "below"
+    why = ("" if ok else f"fast EMA not {side} slow" if not aligned else
+           f"no cross in {CROSS_SEARCH_BARS} candles" if since is None else f"crossed {since} candles before the last")
+    return _condition("ema_cross", PASS if ok else FAIL, value, why), (last - since) if ok else None
+
+
+def _volume_condition(view: _Known, idea: IdeaFacts, tf: int, cross_at: int | None, cfg: dict) -> dict:
+    rows = view.candles(tf)
+    if not rows:
+        return _condition("volume", NO_DATA, None, "no closed candle")
+    bar = rows[cross_at if cross_at is not None else -1]
+    if idea.is_index and not bar.volume:
+        return _condition("volume", NO_DATA, None, "no volume: no near-month future volume recorded for this candle")
+    sessions, least = cfg["profile_sessions"], cfg["profile_min_sessions"]
+    key = ("profile", idea.symbol, tf, bar.session, sessions, least)
+    if key not in view.memo:
+        view.memo[key] = build_slot_profile([b for b in rows if b.session < bar.session], bar.session, tf, sessions, least)
+    profile = view.memo[key]
+    usual = profile.avg.get(slot_of(bar.ts, tf)) if profile is not None else None
+    if not usual:
+        return _condition("volume", NO_DATA, None, f"fewer than {least} earlier sessions traded at this time of day")
+    ratio = bar.volume / usual
+    return _condition("volume", PASS if ratio >= cfg["min_ratio"] else FAIL,
+                      {"ratio": round(ratio, 2), "candle": bar.ts.isoformat()},
+                      "" if ratio >= cfg["min_ratio"] else f"{ratio:.2f} x usual, needs {cfg['min_ratio']:g}")
+
+
+def _supertrend_conditions(view: _Known, tf: int, direction: int, cfg: dict) -> list[dict]:
+    out: list[dict] = []
+    within, flips = cfg["flip_within_bars"], []
+    for period, mult in cfg["settings"]:
+        name = f"{period}_{mult:g}"
+        line, trend, cross = view.values(
+            tf, f"st{name}", lambda r, p=period, m=float(mult): ind.supertrend(*_hlc(r), p, m))
+        if not trend or trend[-1] is None:
+            if cfg["require_green"]:
+                out.append(_condition(f"supertrend_{name}_green", NO_DATA, None, f"fewer than {2 * period + 1} closed candles"))
+            flips.append((name, None))
+            continue
+        with_idea = trend[-1] == direction
+        value = {"band": round(line[-1], 2), "close": round(view.candles(tf)[-1].close, 2)}
+        if cfg["require_green"]:
+            out.append(_condition(f"supertrend_{name}_green", PASS if with_idea else FAIL, value,
+                                  "" if with_idea else "against the idea"))
+        recent = [i for i in range(len(trend) - 1, max(len(trend) - 1 - within, -1), -1)
+                  if cross[i] and trend[i] == direction]
+        flips.append((name, bool(with_idea and recent)))
+    if not cfg["require_flip"]:
+        return out
+    if cfg["flip_scope"] == "any":
+        known = [ok for _, ok in flips if ok is not None]
+        state = PASS if any(known) else FAIL if len(known) == len(flips) else NO_DATA
+        out.append(_condition("supertrend_flip_any", state, {n: ok for n, ok in flips},
+                              "" if state == PASS else f"none turned within {within} candles"))
+    else:
+        for name, ok in flips:
+            state = NO_DATA if ok is None else PASS if ok else FAIL
+            out.append(_condition(f"supertrend_{name}_flip", state, None,
+                                  "" if ok else f"did not turn within {within} candles"))
+    return out
+
+
+def _nifty_condition(idea: IdeaFacts, nifty_bars: Sequence[Bar] | None, memo: dict, cfg: dict) -> dict:
+    if not nifty_bars:
+        return _condition("nifty_day", NO_DATA, None, "no NIFTY bars")
+    rows = _Known("__NIFTY__", nifty_bars, idea.at, memo).candles(NIFTY_BAR_MINUTES)
+    day = idea.at.astimezone(shared.session.IST).date()
+    today = [b for b in rows if b.session == day]
+    if not today:
+        return _condition("nifty_day", NO_DATA, None, "no NIFTY bar closed yet today")
+    step = timedelta(minutes=NIFTY_BAR_MINUTES)
+    limit = today[-1].ts + step - timedelta(minutes=LOOKBACK_MINUTES)
+    back = [b for b in today if b.ts + step <= limit]
+    verdict = with_day(idea.direction, today[0].open, today[-1].close, back[-1].close if back else None,
+                       cfg["since_open_pct"], cfg["m60_against_max_pct"])
+    return _condition("nifty_day", PASS if verdict["ok"] else FAIL,
+                      {"since_open_pct": verdict["since_open_pct"], "m60_pct": verdict["m60_pct"]},
+                      "" if verdict["ok"] else "not with the NIFTY day")
+
+
+def _extra_conditions(view: _Known, idea: IdeaFacts, tf: int, extras: dict, nifty_bars, memo: dict) -> list[dict]:
+    out: list[dict] = []
+    rows = view.candles(tf)
+    direction = idea.direction
+    if extras["adx"]["enabled"]:
+        n, least = extras["adx"]["period"], extras["adx"]["min"]
+        series = view.values(tf, f"adx{n}", lambda r: ind.adx(*_hlc(r), n))
+        v = series[-1] if series else None
+        out.append(_condition("adx", NO_DATA, None, f"fewer than {2 * n} closed candles") if v is None else
+                   _condition("adx", PASS if v >= least else FAIL, round(v, 1), "" if v >= least else f"below {least:g}"))
+    if extras["vwap"]["enabled"]:
+        day = idea.at.astimezone(shared.session.IST).date()
+        if not rows or rows[-1].session != day:
+            out.append(_condition("vwap", NO_DATA, None, "no closed candle yet today"))
+        else:
+            series = view.values(tf, "vwap", lambda r: ind.session_vwap(*_hlc(r), [b.volume for b in r], [b.session for b in r]))
+            v = series[-1]
+            if v is None:
+                out.append(_condition("vwap", NO_DATA, None, "no volume today"))
+            else:
+                ok = direction * (rows[-1].close - v) > 0
+                out.append(_condition("vwap", PASS if ok else FAIL, round(v, 2), "" if ok else "on the wrong side of VWAP"))
+    if extras["rsi"]["enabled"]:
+        n = extras["rsi"]["period"]
+        low, high = extras["rsi"]["min"], extras["rsi"]["max"]
+        if direction < 0:
+            low, high = 100 - high, 100 - low
+        series = view.values(tf, f"rsi{n}", lambda r: ind.rsi([b.close for b in r], n))
+        v = series[-1] if series else None
+        out.append(_condition("rsi", NO_DATA, None, f"fewer than {n + 1} closed candles") if v is None else
+                   _condition("rsi", PASS if low <= v <= high else FAIL, round(v, 1),
+                              "" if low <= v <= high else f"outside {low:g}-{high:g}"))
+    if extras["time_window"]["enabled"]:
+        day = idea.at.astimezone(shared.session.IST).date()
+        minutes = (idea.at - shared.session.fetch_start(day)).total_seconds() / 60
+        low, high = extras["time_window"]["from_minutes_after_open"], extras["time_window"]["to_minutes_after_open"]
+        ok = low <= minutes <= high
+        out.append(_condition("time_window", PASS if ok else FAIL, round(minutes), "" if ok else f"outside {low}-{high} min after the open"))
+    if extras["higher_timeframe"]["enabled"]:
+        minutes, n = extras["higher_timeframe"]["minutes"], extras["higher_timeframe"]["ema"]
+        upper = view.candles(minutes)
+        series = view.values(minutes, f"ema{n}", lambda r: ind.ema([b.close for b in r], n))
+        v = series[-1] if series else None
+        if v is None:
+            out.append(_condition("higher_timeframe", NO_DATA, None, f"fewer than {n} closed {minutes}-minute candles"))
+        else:
+            ok = direction * (upper[-1].close - v) > 0
+            out.append(_condition("higher_timeframe", PASS if ok else FAIL, round(v, 2), "" if ok else "against the larger trend"))
+    if extras["spread"]["enabled"]:
+        v, most = idea.spread_pct, extras["spread"]["max_pct"]
+        out.append(_condition("spread", NO_DATA, None, "no quote recorded at entry") if v is None else
+                   _condition("spread", PASS if v <= most else FAIL, round(v, 2), "" if v <= most else f"above {most:g} %"))
+    if extras["premium"]["enabled"]:
+        v, most = idea.premium_per_lot, extras["premium"]["max_rupees_per_lot"]
+        out.append(_condition("premium", NO_DATA, None, "no premium or lot recorded") if v is None else
+                   _condition("premium", PASS if v <= most else FAIL, round(v), "" if v <= most else f"above {most:g} a lot"))
+    if extras["nifty_day"]["enabled"]:
+        out.append(_nifty_condition(idea, nifty_bars, memo, extras["nifty_day"]))
+    return out
+
+
+def _todays_candles_missing(view: _Known, at: datetime, tf: int) -> bool:
+    """A candle of the session should have closed by ``at`` and none is held: yesterday's values would be read as today's."""
+    day = at.astimezone(shared.session.IST).date()
+    if at - shared.session.fetch_start(day) < timedelta(minutes=tf):
+        return False
+    rows = view.candles(tf)
+    return not rows or rows[-1].session != day
+
+
+def evaluate_idea(idea: IdeaFacts, bars: Sequence[Bar], config: dict, nifty_bars: Sequence[Bar] | None = None,
+                  memo: dict | None = None) -> dict:
+    """{idea_id, verdict, conditions, failed, no_data} for one idea. ``bars``: the underlying's bars in time order, any
+    candle length up to the timeframe, index bars carrying the near-month future's volume; ``config``: from
+    ``validate_config``. QUALIFIES needs every enabled condition to pass; a fail is FAILS; otherwise NO_DATA, never a pass."""
+    memo = {} if memo is None else memo
+    tf = config["timeframe_minutes"]
+    view = _Known(idea.symbol, bars, idea.at, memo)
+    if _todays_candles_missing(view, idea.at, tf):
+        missing = _condition("bars", NO_DATA, None, "no candle of this session held for this symbol")
+        return {"idea_id": idea.idea_id, "verdict": UNKNOWN, "conditions": [missing], "failed": [], "no_data": ["bars"]}
+    cross, cross_at = _ema_condition(view, tf, idea.direction, config["ema"])
+    conditions = [cross]
+    if config["volume"]["enabled"]:
+        conditions.append(_volume_condition(view, idea, tf, cross_at, config["volume"]))
+    conditions += _supertrend_conditions(view, tf, idea.direction, config["supertrend"])
+    conditions += _extra_conditions(view, idea, tf, config["extras"], nifty_bars, memo)
+    failed = [c["key"] for c in conditions if c["state"] == FAIL]
+    unknown = [c["key"] for c in conditions if c["state"] == NO_DATA]
+    return {"idea_id": idea.idea_id, "verdict": FAILS if failed else UNKNOWN if unknown else QUALIFIES,
+            "conditions": conditions, "failed": failed, "no_data": unknown}
+
+
+def evaluate_all(ideas: Iterable[IdeaFacts], bars_of: Callable[[str], Sequence[Bar]], config: Mapping | None = None,
+                 nifty_bars: Sequence[Bar] | None = None, memo: dict | None = None) -> list[dict]:
+    """``evaluate_idea`` over many ideas (``bars_of(symbol)`` -> that symbol's bars): the call a job or a test makes."""
+    cfg = validate_config(config)
+    memo = {} if memo is None else memo
+    return [evaluate_idea(idea, bars_of(idea.symbol), cfg, nifty_bars, memo) for idea in ideas]

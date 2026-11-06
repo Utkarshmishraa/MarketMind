@@ -205,6 +205,7 @@ domains:
       - fact: sqlite_store
         exceptions:
           - {path: core/backtest/alert_check.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-2994}
+          - {path: core/backtest/tools/alert_filter_lab.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-3103}
           - {path: core/backtest/sandbox/run_day.py, store: orchestrator.sqlite3, reason: "Test a day: copies an after-close backup of the ideas store into the run folder (read-only source) and runs the live store on that copy", ticket: T-1390}
           - {path: core/backtest/sandbox/day_runs.py, store: orchestrator.sqlite3, reason: "Test a day: reads a finished run's sandbox copy of the ideas store (read-only, in the run folder) for the Desk TEST time slider; never the live store", ticket: T-1392}
           - {path: core/backtest/sandbox/sample_run.py, store: orchestrator.sqlite3, reason: "local copy only: writes the SIMULATED sample run's sandbox inbox in its run folder of the dev stack (never the live store)", ticket: T-2585}
@@ -484,6 +485,8 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/settings_overview.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/user_strategies_router.py, imports: strategy_lab, reason: *SL, ticket: T-2994}
     - {path: core/backtest/alert_check.py, imports: ideas, reason: *JO, ticket: T-2994}
+    - {path: core/backtest/alert_filter.py, imports: ideas, reason: *JO, ticket: T-3103}
+    - {path: core/backtest/tools/alert_filter_lab.py, imports: ideas, reason: *JO, ticket: T-3103}
     - {path: core/backtest/core/certify.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/core/cli.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/core/data.py, imports: ideas, reason: *JO, ticket: T-2994}
