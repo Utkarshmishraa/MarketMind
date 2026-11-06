@@ -1,0 +1,49 @@
+<#
+.SYNOPSIS
+  T-3026 (owner 6 Nov 2026): give the space freed inside the Docker and WSL disk files back to D:. These .vhdx files grow
+  but never shrink by themselves (6 Nov: Docker 115 GB for 54 GB of data, Ubuntu 72 GB for 16 GB); sparseVhd in .wslconfig
+  only covers disks created after it was set.
+
+  Deletes nothing inside the disks: it trims free blocks and compacts the file. Run it by hand, from a PowerShell opened
+  AS ADMINISTRATOR (diskpart needs it), only with the stack at rest:
+      powershell -NoProfile -ExecutionPolicy Bypass -File D:\MarketMind\deploy\docker\Compact-Disks.ps1
+  Refuses (exit 2) in the change freeze on a trading day, while any container runs, or without administrator rights.
+  WSL and Docker are stopped and stay stopped; `scripts\mm.ps1 start` brings everything back. A .wslconfig change takes
+  effect at this restart too. -DryRun prints the checks and sizes and changes nothing.
+#>
+[CmdletBinding()]
+param(
+    [switch]$DryRun,
+    [string[]]$Disks = @('D:\DockerDesktop\DockerDesktopWSL\disk\docker_data.vhdx', 'D:\WSL\Ubuntu-22.04\ext4.vhdx'),
+    [string]$Distro = 'Ubuntu-22.04'
+)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
+
+function SizeGb([string]$path) { if (Test-Path -LiteralPath $path) { [math]::Round((Get-Item -LiteralPath $path).Length / 1GB, 1) } else { $null } }
+
+$freeze = Get-ChangeFreezeHold
+if ($freeze.Held) { Write-Host "Refused: the change freeze holds until $($freeze.End) IST."; exit 2 }
+$running = @(& docker ps -q 2>$null)
+if ($running.Count) { Write-Host "Refused: $($running.Count) container(s) still run. Compact only at rest (scripts\mm.ps1 rest, or after the night rest)."; exit 2 }
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$before = @{}; foreach ($d in $Disks) { $before[$d] = SizeGb $d; Write-Host "$d : $($before[$d]) GB" }
+$free = [math]::Round((Get-PSDrive D).Free / 1GB, 1); Write-Host "D: free $free GB"
+if ($DryRun) { Write-Host "Dry run: administrator=$admin; nothing changed."; exit 0 }
+if (-not $admin) { Write-Host 'Refused: open PowerShell as administrator (diskpart needs it).'; exit 2 }
+
+# Trim first, so the free blocks inside ext4 are known to the disk file; a failed trim only compacts less.
+& wsl.exe -d $Distro -u root -- fstrim -a 2>&1 | Out-Host
+& wsl.exe --shutdown
+$failed = 0
+foreach ($d in $Disks) {
+    if (-not (Test-Path -LiteralPath $d)) { Write-Host "Skipped, not found: $d"; continue }
+    $script = Join-Path $env:TEMP ("compact-" + [guid]::NewGuid().ToString('N') + '.txt')
+    Set-Content -LiteralPath $script -Encoding ascii -Value @("select vdisk file=`"$d`"", 'attach vdisk readonly', 'compact vdisk', 'detach vdisk')
+    & diskpart /s $script | Out-Host
+    if ($LASTEXITCODE -ne 0) { $failed++; Write-Host "diskpart failed for $d (exit $LASTEXITCODE)" }
+    Remove-Item -LiteralPath $script -Force
+    Write-Host "$d : $($before[$d]) GB -> $(SizeGb $d) GB"
+}
+Write-Host "D: free $free GB -> $([math]::Round((Get-PSDrive D).Free / 1GB, 1)) GB. Start again with: scripts\mm.ps1 start"
+exit $(if ($failed) { 1 } else { 0 })

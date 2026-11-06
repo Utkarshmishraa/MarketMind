@@ -337,6 +337,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Install-Volume
 # drive, SHA-256 checked there, newest 2 kept (-Keep). Stops nothing. Exit 2 = drive not attached. Double-click
 # Backup-MarketMind-Data.cmd does the same. -Verify <folder> re-checks a copy
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Copy-BackupToDrive.ps1 -Target E:\MarketMind-Backups
+# T-3026: give freed space in the Docker and WSL disk files back to D: (nothing inside them is deleted). PowerShell as administrator, stack at rest; refuses otherwise. -DryRun prints sizes. Start again: scriptsmm.ps1 start
+powershell -NoProfile -ExecutionPolicy Bypass -File deploydockerCompact-Disks.ps1
 # Run one by hand (-Force: outside its window). Results: local-data\volume-backup\copies.jsonl (+ watchdog incidents on failure)
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Volume-Copy.ps1 -Mode safety -Force
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Volume-Copy.ps1 -Mode after-close
