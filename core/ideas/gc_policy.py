@@ -34,12 +34,6 @@ import time
 from typing import Callable
 
 SLOW_FULL_MS = 100    # the slow-collection bound loop_watchdog.GcPauses already counts (technical, no trading value)
-# T-2930 / T-2760 (live 6 Nov, 3 h of session: 48 of the 49 loop stalls over 500 ms held a collection over 100 ms; 12 full
-# collections a minute, 1,009 of 2,168 over 100 ms; 186 young collections a second at the default threshold of 700). Desk
-# reads over budget showed every step slow at once, not one step. Most of what a read allocates dies by reference count
-# within the read, so a larger young threshold stops most of it being walked and promoted, and full collections, which
-# run after a fixed count of younger ones, drop with it. Cycles wait a little longer. Technical bound, no trading value.
-GEN0_THRESHOLD = 10_000
 MAX_FREEZES = 24      # freezes between two thaws (technical bound on what a frozen cycle can keep until reclaimed)
 
 
@@ -93,7 +87,6 @@ def install(pauses, policy: FreezeAfterSlowFull | None = None) -> FreezeAfterSlo
     global POLICY
     if not enabled():
         return None
-    gc.set_threshold(GEN0_THRESHOLD, *gc.get_threshold()[1:])
     policy = policy or POLICY or FreezeAfterSlowFull()
     if policy not in pauses.listeners:
         pauses.listeners.append(policy)
