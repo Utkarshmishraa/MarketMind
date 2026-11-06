@@ -52,19 +52,17 @@ def session_source(cache: Cache, symbol: str, session: date, recorded: set[str])
     Kite data ``intraday_bars`` fills a session after the newest cached one from, then our own recording."""
     iso = session.isoformat()
     index = _is_index(cache.config, symbol)
+    # T-2891 (6 Nov: first read of 3 and 4 Nov over 25 s): parsing the whole history for an older session, 150 underlyings
+    # x 8 yearly files, was the slow part of a past session's Day review. One read of the session's year answers it.
+    if holds_session(cache, "5minute", symbol, iso):
+        return KITE
     kite = {d for sessions in series_sessions(cache, "5minute", symbol).values() for d, _ in sessions}
     newest = max(kite) if kite else None
-    if iso in kite:
-        return KITE
     if newest is not None and iso > newest:
         filled = filled_stores(cache, symbol, series_sessions(cache, "minute", symbol), index, evening=not index)
         for store, source in ((FILLED_1M, KITE_RESAMPLED_1M), (FILLED_EVENING, KITE_EVENING_CACHE)):
             if iso in {d for d, _ in filled.get(store) or []}:
                 return source
-    # older than the file tails. T-2891 (6 Nov: first read of 3 and 4 Nov over 25 s): parsing the whole history for this,
-    # 150 underlyings x 8 yearly files, was the slow part of a past session's Day review
-    elif newest is not None and holds_session(cache, "5minute", symbol, iso):
-        return KITE
     return RECORDED_LIVE if file_name(symbol) in recorded else MISSING   # the recorder's partition name (sandbox/ports)
 
 
