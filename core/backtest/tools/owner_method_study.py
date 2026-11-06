@@ -54,6 +54,8 @@ LABEL = ("EXPLORATORY, paper, not advice. Layer B: development sessions only, no
          "never a recorded price. UNDERLYING = spot move, never option profit. Friction: measured table, 16 sessions of one rising market, not a spread of any earlier year. "
          "Every period, age, window and horizon is a PARAMETER UNDER TEST.")
 SLOT_MINUTES = 15
+SESSION_MINUTES = 375                                     # a regular session's length; short special sessions are cut before anything is built
+LATE_FROM = 255                                           # minutes after the open: the owner's late-day entries
 SLOTS = tuple(range(SLOT_MINUTES, 361, SLOT_MINUTES))     # candle closes, minutes after the open, 09:30 to 15:15: every 15, 30, 45 and 60 minute close
 HORIZONS = ("same_day", "next_open", "1", "2", "3", "5")  # sessions after the entry day; "1" = next session's close
 HOLD_WORDS = {"same_day": "same day's close", "next_open": "next open", "1": "1 session", "2": "2 sessions", "3": "3 sessions", "5": "5 sessions"}
@@ -282,8 +284,13 @@ def expiry_choice(expiries: list[date], day: date, exit_day: date, which: str) -
     return next((e for e in expiries if e >= floor), None)
 
 
+def session_open_minute(day: str) -> int:
+    start = at_clock(date.fromisoformat(day), 0)
+    return start.hour * 60 + start.minute
+
+
 def at_clock(day: date, minutes_after_open: int) -> datetime:
-    return datetime(day.year, day.month, day.day, 9, 15, tzinfo=IST) + timedelta(minutes=minutes_after_open)
+    return shared.session.fetch_start(day).astimezone(IST) + timedelta(minutes=minutes_after_open)
 
 
 # ------------------------------------------------------------------------------------------------- building one symbol's tables
@@ -353,7 +360,7 @@ def outcome_tables(symbol_days: list[date], entry: np.ndarray, day_open: np.ndar
                     continue
                 move[di, si, hi] = (out_spot / spot - 1) * 100
                 x_day = symbol_days[xi]
-                at_out = at_clock(x_day, 0 if kind == "open" else 375)
+                at_out = at_clock(x_day, 0 if kind == "open" else SESSION_MINUTES)
                 if iv is None or ivs[xi] is None or steps[di] is None:
                     continue
                 strike = atm_strike(float(spot), steps[di])
@@ -599,8 +606,7 @@ def _quant(x, q: float) -> float | None:
 
 
 def _clock(minutes_after_open: int) -> str:
-    total = 555 + minutes_after_open
-    return f"{total // 60:02d}:{total % 60:02d}"
+    return at_clock(date(2024, 1, 2), minutes_after_open).strftime("%H:%M")
 
 
 # ------------------------------------------------------------------------------------------------- the search
@@ -796,7 +802,7 @@ def horizon_day(sessions: list[date], di: int, horizon: str) -> date | None:
 
 # ------------------------------------------------------------------------------------------------- Layer A: real recorded premiums
 
-A_ENTRY_MINUTES = 315   # 14:30: the middle of the owner's late-day window, a fixed clock so no outcome chooses it
+A_ENTRY_MINUTES = 315   # minutes after the open: the middle of the owner's late-day window, a fixed clock so no outcome chooses it
 A_STALE_MINUTES = 15
 A_HOLDS = ("next_open", "1", "2", "3")
 A_CONDITION = {"timeframe_minutes": 60, "ema": {"mode": "running", "min_age_bars": 10}, "volume": {"enabled": False}}
@@ -809,8 +815,8 @@ def layer_a_candles(path: Path, first: str, last: str) -> dict | None:
     for c in body.get("candles") or []:
         day = c[0][:10]
         if first <= day <= last:
-            minute = int(c[0][11:13]) * 60 + int(c[0][14:16]) - 555
-            if 0 <= minute < 375:     # the file also holds candles of the closing session after 15:30
+            minute = int(c[0][11:13]) * 60 + int(c[0][14:16]) - session_open_minute(day)
+            if 0 <= minute < SESSION_MINUTES:     # the file also holds candles of the closing session after the close
                 days[day].append((minute, float(c[1]), float(c[4])))
     if not days:
         return None
@@ -855,7 +861,8 @@ def owner_sample(review: Path) -> dict:
         closed = (leg.get("closed_at") or "")[:10]
         over = (closed > leg["entry_session"]) if closed else (leg["entry_session"] < last)
         who = "index" if leg["is_index"] else "stock"
-        late = leg["at"][11:16] >= "13:30"
+        day = leg["at"][:10]
+        late = int(leg["at"][11:13]) * 60 + int(leg["at"][14:16]) - session_open_minute(day) >= LATE_FROM
         money = (leg.get("avg") or 0) * (leg.get("max_qty") or 0)
         pct = leg["net"] / money * 100 if money else None
         for key in (f"{who} {leg['opt']} {'overnight' if over else 'same day'}", f"{who} {leg['opt']} {'overnight' if over else 'same day'}, from 13:30" if late else None):
