@@ -430,6 +430,12 @@ monitoring:
     # {INTRADAY_44EMA_PULLBACK: true}. A family is trackable only with it on AND 20+ recorded results AND a measured
     # verdict in config/family_basis.yaml (ideas/observed_signals.readiness). Empty = every family off.
     engine_families_trackable: {}
+  # T-3074: the most signal-engine 44 EMA signals stored as silent paper ideas (ideas/signal_router.py); a capped signal is
+  # still recorded and counted. A load bound (each open one costs the slow pass its bar reads), never a trading rule.
+  # UNCALIBRATED: no record of the live signal count yet. Here, unversioned: it changes no idea, backtest cell or gate.
+  engine_paper:
+    max_per_session: 10
+    max_per_symbol: 2                 # the rule's own limit (signal_engine.yaml rules.cooldown.max_signals_per_symbol_day)
   closed_linger_seconds: 0            # D3: a closed position leaves the live views at once
   alerts_feed_size: 30
   quote_stale_seconds: 120

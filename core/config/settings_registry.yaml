@@ -2575,6 +2575,25 @@ settings:
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: engine.paper_idea_caps
+  group: engine
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: monitoring.engine_paper
+  default:
+    max_per_session: 10
+    max_per_symbol: 2
+  label: 44 EMA paper ideas per session and per symbol
+  meaning: 'T-3074: the most accepted 44 EMA signals stored as silent paper ideas in one session and for one symbol. A signal over a limit is still recorded and shown with the reason PAPER_CAPPED and counted (GET /api/ideas/signals counts.paper_capped), with no idea and no quote read. Unreadable = no paper idea (fails closed). Not gateway.max_ideas_per_session, the inbox budget of submit mode.'
+  unit: ideas
+  range: 'max_per_session >= 0; max_per_symbol >= 0'
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'UNCALIBRATED: a load bound set before any session has run this path, so there is no live count of these signals to fit it to. Why a bound: each open paper idea costs the slow pass its bar reads and each new one a quote read, and nothing limited them. Why 10: above what the proof rule needs per day (30 ideas over at least 10 days, at most 20% on one day). 2 per symbol is the rule''s own signal_engine.yaml rules.cooldown.max_signals_per_symbol_day. The session cap keeps the earliest signals of a busy day, so a capped day is not a full sample of the rule: read counts.paper_capped before changing it. No exchange or broker source; not a market rule.'
 - id: alerts.max_entry_age
   group: alerts
   source:

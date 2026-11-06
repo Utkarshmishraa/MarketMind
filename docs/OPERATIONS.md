@@ -374,7 +374,8 @@ UNCALIBRATED** (no backtest or live record on this system yet); it never places 
 **Mode (your decision).** `core/config/signal_engine.yaml` -> `gateway.mode`:
 `observe` (default) records signals and shows them in the dashboard **Engine strip**, no inbox item; T-3021: an accepted
 44 EMA signal is also a silent paper idea (Being tested on paper, never an alert) for the paper ledger and the proof
-rule, and the family has its own backtest row (`backtest/core/ema44.py`, the live rule's code); `submit` lets the
+rule, capped per session and per symbol (T-3074: `ideas.yaml` `monitoring.engine_paper`; a capped signal is recorded with
+reason PAPER_CAPPED and counted in `counts.paper_capped` of `GET /api/ideas/signals`), and the family has its own backtest row (`backtest/core/ema44.py`, the live rule's code); `submit` lets the
 Orchestrator create an approvable idea (family `INTRADAY_44EMA_PULLBACK`, UNPROVEN) in the approval inbox, where the
 usual risk gate applies (with the committed `targets_r[0]=1.0` most signals will be BLOCKED by the 1.5 reward:risk gate: that is the
 fail-closed behaviour, do not widen targets). The config is baked into the image: commit the flipped file and deploy
