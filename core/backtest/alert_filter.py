@@ -13,14 +13,25 @@ The owner's sentence (6 Nov 2026) and how each part is read here. Every reading 
   ``ema.cross_within_bars`` candles and is still on that side. Default 1, the last closed candle before the idea: the
   owner names one candle carrying both the crossover and the volume, so the strict reading is the starting point; 2 and 3
   are the "recently" reading.
+* The average (owner, 6 Nov 2026, T-3121): ``ema.average`` EMA or DEMA, with ``ema.fast`` and ``ema.slow`` as its periods; the
+  cross rule (``crossed``) is the same for both. DEMA(n) = 2 x EMA(n) - EMA(EMA(n), n).
 * "with large volume": the crossing candle's volume (the last closed candle when no cross is in range) is at least
   ``volume.min_ratio`` times that symbol's usual volume at that time of day (``ideas.ideas.rvol``: the same slot over
   earlier sessions, never the session mean). Default 1.5, the house ``min_rvol`` of config/research_strategies.yaml; no
-  source calibrates it. An index has no traded volume: the caller passes the near-month future's recorded volume on the
-  index bars, and a bar with none is "no data", never a pass.
+  source calibrates it. An index has no traded volume (owner, 6 Nov 2026, T-3121): ``volume.index_volume`` "off", the
+  default, leaves the rule out for an index idea, neither a fail nor no data. "future" reads the near-month future's
+  recorded volume, which the caller passes on the index bars, labelled as such; there a bar with none is "no data", never
+  a pass.
+* ``timeframe_minutes`` (T-3121): 5, 10, 15, 30, 45 or 60. ``backtest.core.data.resample`` anchors every candle on the
+  session open of ``shared.session`` (open + k x minutes), restarting each session. A 45-minute candle opens at 09:15,
+  10:00, 10:45, 11:30, 12:15, 13:00, 13:45, 14:30 and 15:15; the last is a 15-minute stub, as 15:25 is on 10 minutes,
+  15:15 on 30 and 15:15 on 60. A candle counts as closed at open + minutes, so a stub is first read the next session.
 * "crossing Super trend on (7,3), (10,3) is green" reads two ways, each switchable: ``require_green`` (price is above the
   band, the "is green" reading, default) and ``require_flip`` (it turned green within ``flip_within_bars`` candles, the
   "crossing" reading; ``flip_scope`` all = every listed Supertrend flipped, any = at least one did). Flip also needs green.
+* "supertrend only on 15 min or higher timeframe" (owner, 6 Nov 2026, T-3121): Supertrend is read on the longer of
+  ``timeframe_minutes`` and ``supertrend.min_timeframe_minutes`` (default and lowest 15): a 5 or 10 minute cross checks closed
+  15-minute candles, closed before the idea like every other candle; 15, 30, 45 and 60 use their own.
 * Direction: a bullish idea (CE bought, stock bought) needs all of it bullish; a bearish idea (PE bought) needs the
   mirror: fast EMA crossing under, Supertrend red. The owner named green only, so reports show bearish ideas apart.
 
@@ -47,7 +58,11 @@ QUALIFIES, FAILS, UNKNOWN = "QUALIFIES", "FAILS", "NO_DATA"
 CALIBRATION = "UNCALIBRATED"
 EVALUATE_AT = ("entry", "card")   # the idea's time: the entry alert (else the first card), or always the first card
 FLIP_SCOPES = ("all", "any")
-TIMEFRAMES = (5, 10, 15, 30, 60)
+AVERAGES = ("EMA", "DEMA")
+INDEX_VOLUMES = ("off", "future")
+TIMEFRAMES = (5, 10, 15, 30, 45, 60)   # T-3121: 45 added; every candle is anchored on the session open (see below)
+SUPERTREND_FLOOR = 15             # owner, 6 Nov 2026: Supertrend only on 15 minutes or higher
+SUPERTREND_TIMEFRAMES = tuple(m for m in TIMEFRAMES if m >= SUPERTREND_FLOOR)
 NIFTY_BAR_MINUTES = 5             # the T-2952 rule's bars (T-2737 H4 pre-registration: 12 five-minute bars)
 CROSS_SEARCH_BARS = 30            # how far back a report names the last cross; the pass itself uses cross_within_bars
 
@@ -55,10 +70,10 @@ DEFAULT_CONFIG: dict = {
     "calibration": CALIBRATION,
     "evaluate_at": "entry",
     "timeframe_minutes": 15,
-    "ema": {"fast": 9, "slow": 20, "cross_within_bars": 1},
-    "volume": {"enabled": True, "min_ratio": 1.5, "profile_sessions": 10, "profile_min_sessions": 5},
+    "ema": {"fast": 9, "slow": 20, "cross_within_bars": 1, "average": "EMA"},
+    "volume": {"enabled": True, "min_ratio": 1.5, "profile_sessions": 10, "profile_min_sessions": 5, "index_volume": "off"},
     "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": True, "require_flip": False, "flip_within_bars": 1,
-                   "flip_scope": "all"},
+                   "flip_scope": "all", "min_timeframe_minutes": 15},
     "extras": {
         # trend strength: a crossover in a flat, choppy market is usually noise
         "adx": {"enabled": False, "period": 14, "min": 20.0},
@@ -84,7 +99,7 @@ RANGES: dict[str, tuple[type, float, float]] = {
     "ema.fast": (int, 2, 100), "ema.slow": (int, 3, 300), "ema.cross_within_bars": (int, 1, 20),
     "volume.min_ratio": (float, 0.1, 20), "volume.profile_sessions": (int, 2, 60),
     "volume.profile_min_sessions": (int, 1, 60),
-    "supertrend.flip_within_bars": (int, 1, 20),
+    "supertrend.flip_within_bars": (int, 1, 20), "supertrend.min_timeframe_minutes": (int, 15, 60),
     "extras.adx.period": (int, 2, 100), "extras.adx.min": (float, 0, 100),
     "extras.rsi.period": (int, 2, 100), "extras.rsi.min": (float, 0, 100), "extras.rsi.max": (float, 0, 100),
     "extras.time_window.from_minutes_after_open": (int, 0, 400),
@@ -153,6 +168,12 @@ def validate_config(raw: Mapping | None = None) -> dict:
             problems.append(f"{path}: true or false")
     if cfg["timeframe_minutes"] not in TIMEFRAMES:
         problems.append(f"timeframe_minutes: one of {list(TIMEFRAMES)}")
+    if cfg["supertrend"]["min_timeframe_minutes"] not in SUPERTREND_TIMEFRAMES:
+        problems.append(f"supertrend.min_timeframe_minutes: one of {list(SUPERTREND_TIMEFRAMES)}")
+    if cfg["volume"]["index_volume"] not in INDEX_VOLUMES:
+        problems.append(f"volume.index_volume: one of {list(INDEX_VOLUMES)}")
+    if cfg["ema"]["average"] not in AVERAGES:
+        problems.append(f"ema.average: one of {list(AVERAGES)}")
     if cfg["evaluate_at"] not in EVALUATE_AT:
         problems.append(f"evaluate_at: one of {list(EVALUATE_AT)}")
     if cfg["calibration"] != CALIBRATION:
@@ -169,7 +190,9 @@ def validate_config(raw: Mapping | None = None) -> dict:
                 (cfg["extras"]["time_window"]["from_minutes_after_open"]
                  >= cfg["extras"]["time_window"]["to_minutes_after_open"],
                  "extras.time_window: from must be before to"),
-                (cfg["extras"]["higher_timeframe"]["minutes"] <= cfg["timeframe_minutes"],
+                # T-3121: only when switched on: the default 60 made every timeframe_minutes 60 config invalid
+                (cfg["extras"]["higher_timeframe"]["enabled"]
+                 and cfg["extras"]["higher_timeframe"]["minutes"] <= cfg["timeframe_minutes"],
                  "extras.higher_timeframe.minutes: must be above timeframe_minutes")):
             if bad:
                 problems.append(text)
@@ -229,13 +252,45 @@ def _hlc(rows: Sequence[Bar]) -> tuple[list[float], list[float], list[float]]:
     return [b.high for b in rows], [b.low for b in rows], [b.close for b in rows]
 
 
+def supertrend_timeframe(signal_minutes: int, floor_minutes: int = SUPERTREND_FLOOR) -> int:
+    """The candle Supertrend is read on: the signal's, never below the floor (the owner's rule, the one place it lives)."""
+    return max(signal_minutes, floor_minutes)
+
+
+def dema(values: Sequence[float], period: int) -> list[float | None]:
+    """DEMA(period) = 2 x EMA(period) - EMA(EMA(period), period), None until the inner average has warmed up (2 x period - 1
+    values). Built on the one EMA. It lives here, not in shared.contracts.indicators, because that file is part of the
+    backtest's version: any new code there throws away every backtest result and rebuilds them (T-2641)."""
+    once = ind.ema(values, period)
+    out: list[float | None] = [None] * len(values)
+    first = next((i for i, v in enumerate(once) if v is not None), None)
+    if first is None:
+        return out
+    for i, twice in enumerate(ind.ema(once[first:], period), start=first):
+        if twice is not None:
+            out[i] = 2 * once[i] - twice
+    return out
+
+
+def average_line(kind: str, values: Sequence[float], period: int) -> list[float | None]:
+    return dema(values, period) if kind == "DEMA" else ind.ema(values, period)
+
+
+def crossed(direction, prev_gap, gap):
+    """The owner's rule (6 Nov 2026), the one definition: gap = EMA fast - EMA slow on closed candles. Bullish (+1): the
+    previous candle's fast at or below slow, this candle's fast above slow (crossed from below). Bearish (-1): the mirror.
+    Floats or arrays; an unknown (NaN) is no cross. T-3121: ``backtest.ema_cross_cuts`` calls this too."""
+    return (direction * prev_gap <= 0) & (direction * gap > 0)
+
+
 def _ema_condition(view: _Known, tf: int, direction: int, cfg: dict) -> tuple[dict, int | None]:
     """(the crossover condition, index of the crossing candle or None)."""
     fast_n, slow_n, within = cfg["fast"], cfg["slow"], cfg["cross_within_bars"]
     rows = view.candles(tf)
     closes = view.values(tf, "closes", lambda r: [b.close for b in r])
-    fast = view.values(tf, f"ema{fast_n}", lambda r: ind.ema(closes, fast_n))
-    slow = view.values(tf, f"ema{slow_n}", lambda r: ind.ema(closes, slow_n))
+    kind = cfg["average"]
+    fast = view.values(tf, f"{kind}{fast_n}", lambda r: average_line(kind, closes, fast_n))
+    slow = view.values(tf, f"{kind}{slow_n}", lambda r: average_line(kind, closes, slow_n))
     if not rows or fast[-1] is None or slow[-1] is None or len(rows) < 2 or fast[-2] is None or slow[-2] is None:
         return _condition("ema_cross", NO_DATA, None, f"fewer than {slow_n + 1} closed candles"), None
     last = len(rows) - 1
@@ -243,12 +298,12 @@ def _ema_condition(view: _Known, tf: int, direction: int, cfg: dict) -> tuple[di
     for i in range(last, max(last - CROSS_SEARCH_BARS, 0), -1):
         if slow[i - 1] is None or fast[i - 1] is None:
             break
-        if direction * (fast[i - 1] - slow[i - 1]) <= 0 < direction * (fast[i] - slow[i]):
+        if crossed(direction, fast[i - 1] - slow[i - 1], fast[i] - slow[i]):
             since = last - i
             break
     aligned = direction * (fast[-1] - slow[-1]) > 0
     ok = aligned and since is not None and since < within
-    value = {"fast": round(fast[-1], 2), "slow": round(slow[-1], 2), "candles_since_cross": since,
+    value = {"fast": round(fast[-1], 2), "slow": round(slow[-1], 2), "aligned": aligned, "candles_since_cross": since,
              "last_closed": rows[-1].ts.isoformat()}
     side = "above" if direction > 0 else "below"
     why = ("" if ok else f"fast EMA not {side} slow" if not aligned else
@@ -413,9 +468,10 @@ def evaluate_idea(idea: IdeaFacts, bars: Sequence[Bar], config: dict, nifty_bars
         return {"idea_id": idea.idea_id, "verdict": UNKNOWN, "conditions": [missing], "failed": [], "no_data": ["bars"]}
     cross, cross_at = _ema_condition(view, tf, idea.direction, config["ema"])
     conditions = [cross]
-    if config["volume"]["enabled"]:
+    if config["volume"]["enabled"] and not (idea.is_index and config["volume"]["index_volume"] == "off"):
         conditions.append(_volume_condition(view, idea, tf, cross_at, config["volume"]))
-    conditions += _supertrend_conditions(view, tf, idea.direction, config["supertrend"])
+    st_tf = supertrend_timeframe(tf, config["supertrend"]["min_timeframe_minutes"])
+    conditions += _supertrend_conditions(view, st_tf, idea.direction, config["supertrend"])
     conditions += _extra_conditions(view, idea, tf, config["extras"], nifty_bars, memo)
     failed = [c["key"] for c in conditions if c["state"] == FAIL]
     unknown = [c["key"] for c in conditions if c["state"] == NO_DATA]

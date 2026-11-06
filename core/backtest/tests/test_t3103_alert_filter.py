@@ -182,10 +182,12 @@ def test_too_few_earlier_sessions_is_no_data():
 
 
 def test_an_index_without_future_volume_is_no_data_never_a_pass():
+    # T-3121: only when the future's volume is asked for; by default an index has no volume rule at all (owner, 6 Nov 2026)
     bars = days_with_volume(0.0)
-    c = only(af.evaluate_idea(fact(after(5), is_index=True), bars, volume_config()), "volume")
+    future = volume_config(index_volume="future")
+    c = only(af.evaluate_idea(fact(after(5), is_index=True), bars, future), "volume")
     assert c["state"] == af.NO_DATA and "no volume" in c["why"]
-    good = only(af.evaluate_idea(fact(after(5), is_index=True), days_with_volume(700.0), volume_config()), "volume")
+    good = only(af.evaluate_idea(fact(after(5), is_index=True), days_with_volume(700.0), future), "volume")
     assert good["state"] == af.PASS
 
 
