@@ -427,10 +427,11 @@ def readiness_reason(item: dict) -> tuple[str, str] | None:
     """(plain reason, why group) when an entry card may not be Ready to take for a reason of the 2 Nov review, first
     in this order: rules unreadable (fails closed), target already hit (T-2690), against the market now or market
     direction unknown (T-2689: the entry's ``detail.market_now``, stamped at its bar close), contradicted by trend now
-    (T-2642: the entry's ``detail.confirmation``, stamped at signal time), missed - arrived late (T-2692), an option
-    card not with the NIFTY day (T-2952), no backtest support (T-2961), idea type not proven on paper (T-2688). None when none applies (or the card carries none of these facts). Too close to the
-    plan exit is ``near_exit_reason``, judged after the risk gate's own time checks (a closed entry window names itself first)."""
+    (T-2642: the entry's ``detail.confirmation``, stamped at signal time), an option
+    card not with the NIFTY day (T-2952), no backtest support (T-2961), idea type not proven on paper (T-2688). None when none applies (or the card carries none of these facts).
+    T-3110: an entry stamped late at save (``detail.missed_entry``) leads with how late it is, before the market check."""
     from ideas.ideas import card_readiness, market_now
+    from ideas.ideas.messages import MISSED_DETAIL_KEY
     pay = _pay(item)
     now = item.get(card_readiness.NOW_KEY) if isinstance(item.get(card_readiness.NOW_KEY), dict) else {}
     if now.get("unreadable"):
@@ -438,14 +439,15 @@ def readiness_reason(item: dict) -> tuple[str, str] | None:
     if now.get("target_hit"):
         return str(now["target_hit"]), "target_hit"
     detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
+    late = detail.get(MISSED_DETAIL_KEY)
+    if isinstance(late, dict):
+        return str(late.get("message") or "Late"), "missed"
     market = detail.get(market_now.KEY)
     if isinstance(market, dict) and market.get("held"):
         return str(market.get("label") or "Against the market now"), "against_market"
     from ideas.ideas.confirmation import watch_reason   # T-2642: the trend group contradicts (or was not checked)
     if (trend := watch_reason(detail)) is not None:
         return trend, "against_trend"
-    if now.get("missed"):
-        return str(now["missed"]), "missed"
     if now.get("against_day"):   # T-2952: an option card not with the NIFTY day (H4) is never Ready - verified
         return str(now["against_day"]), "against_day"
     if now.get("no_backtest_support"):   # T-2961: NIFTY BANK opening-range / staged index cards (the line says why)
@@ -455,12 +457,16 @@ def readiness_reason(item: dict) -> tuple[str, str] | None:
     return None
 
 
-def near_exit_reason(item: dict) -> str | None:
-    """T-2690 (live 2 Nov: KEI re-offered at 15:00, 15 min before the 15:15 plan exit): the card annotation's 'Too close
-    to the plan exit ...' (card_readiness.near_plan_exit at read time), else None."""
+def idea_lines(item: dict) -> list[str]:
+    """T-3110 (owner 6 Nov 2026: verification informs, it does not silence): the plain lines a row states whatever its
+    verdict: what the store stamped on it (stock score, another idea type agrees, PAPER TRIAL) and the minutes left to the
+    plan exit (card_readiness.near_plan_exit at read time)."""
     from ideas.ideas.card_readiness import NOW_KEY
+    from ideas.ideas.messages import IDEA_LINES_KEY
+    stamped = _pay(item).get(IDEA_LINES_KEY)
     now = item.get(NOW_KEY) if isinstance(item.get(NOW_KEY), dict) else {}
-    return str(now["near_plan_exit"]) if now.get("near_plan_exit") else None
+    return [*(str(x) for x in (stamped if isinstance(stamped, list) else [])),
+            *([str(now["near_plan_exit"])] if now.get("near_plan_exit") else [])]
 
 
 def chase_reason(item: dict, lv: dict) -> str | None:
@@ -486,7 +492,7 @@ def _ran_word(item: dict) -> str:
 
 # T-2690: the card's plain marker when it must look non-actionable on the Desk (greyed, no take wording)
 NOT_ACTIONABLE = {"target_hit": "Target already hit", "against_market": "Against the market now", "missed": "Missed",
-                  "near_exit": "Too close to the plan exit", "chased": "Premium already ran",
+                  "chased": "Premium already ran",
                   "watch_card": "Watch card - no entry yet", "unreadable": "Not takeable",
                   "unproven": "Watch only - type not proven", "against_trend": "Contradicted by trend now",
                   "against_day": "Not with the NIFTY day", "no_backtest_support": "No backtest support"}
@@ -510,6 +516,8 @@ def _judge(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
         out["not_actionable"] = (f"{_ran_word(item)} already ran" if group == "chased" else NOT_ACTIONABLE[group])
     if group == "watch_card":
         group = None   # a watch row is no setup (why_none)
+    if (lines := idea_lines(item)):
+        out["idea_lines"] = lines
     from ideas.ideas.card_readiness import NOW_KEY
     now = item.get(NOW_KEY) if isinstance(item.get(NOW_KEY), dict) else {}
     if isinstance(now.get("levels"), dict) and now["levels"].get("stale"):   # T-2690: "levels are N min old"
@@ -558,8 +566,6 @@ def _verdict(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
         return watch(str(item["held_window_passed"]), "too_late")
     if (why := _window(item)) is not None:
         return watch(why, _window_group(item))
-    if (why := near_exit_reason(item)) is not None:
-        return watch(why, "near_exit")
     liquid, liq_words = liquidity_check(item)
     if not liquid:
         return watch(liq_words, "liquidity")
@@ -608,7 +614,7 @@ def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None, ad
                 continue
             for key in ("desk_action", "watch_reason", "why_take", "risk_1_lot", "ready_since", "ready_alert_key", "paper",
                         "backtest_advisory", "not_actionable", "levels_age", "nifty_day", "backtest_support",
-                        "asset_lane"):
+                        "asset_lane", "idea_lines"):
                 item.pop(key, None)
             out, group = _judge(item, lane, advisory)
             item.update(out)
@@ -647,18 +653,26 @@ def intake_verification(item: dict) -> dict:
               or (str(regime.get("label") or "") if isinstance(regime, dict) and regime.get("held") else "")
               or (str(clash.get("label") or "") if isinstance(clash, dict) and clash.get("holds_newer") else "")
               or CHECKS_RUNNING)
-    return {"ready": False, "text": f"{NOT_VERIFIED}{reason}"}
+    lines = idea_lines(item)
+    return {"ready": False, "text": _with_lines(f"{NOT_VERIFIED}{reason}", lines), **({"lines": lines} if lines else {})}
+
+
+def _with_lines(status: str, lines: list[str]) -> str:
+    """T-3110: the alert's one line of text: its plain lines first, its verification status last."""
+    return ". ".join([*(x.rstrip(".") for x in lines), status])
 
 
 def alert_verification(kind: str, row: dict | None, stored: dict | None) -> dict | None:
     """{ready, text} an idea alert shows now. ``row``: the idea's stamped Desk row (None: no card today), ``stored``:
-    the alert's own detail.verification."""
+    the alert's own detail.verification, whose lines it keeps (T-3110)."""
     if row is None:
         return stored if isinstance(stored, dict) and stored.get("text") else None
+    lines = list(dict.fromkeys([*(stored.get("lines") or [] if isinstance(stored, dict) else []),
+                                *(row.get("idea_lines") or [])]))
     if row.get("desk_action") == TAKE:
-        return {"ready": True, "text": READY_WORDS}
+        return {"ready": True, "text": _with_lines(READY_WORDS, lines)}
     reason = str(row.get("watch_reason") or CHECKS_RUNNING)
-    return {"ready": False, "text": f"{NO_LONGER_READY if kind == READY_KIND else NOT_VERIFIED}{reason}"}
+    return {"ready": False, "text": _with_lines(f"{NO_LONGER_READY if kind == READY_KIND else NOT_VERIFIED}{reason}", lines)}
 
 
 def stamp_alert_verification(alerts: list[dict], lanes: dict[str, list[dict]]) -> None:
@@ -745,7 +759,7 @@ NOT_READY_WORDS = {
     "liquidity": "failed liquidity", "risk": "failed a risk check", "no_price": "no live price",
     "stopped": "already through the stop", "waiting": "entry not reached yet",
     "against_market": "against the market now", "missed": "missed (arrived late)", "chased": "premium already ran",
-    "target_hit": "target already hit", "near_exit": "too close to the plan exit",
+    "target_hit": "target already hit",
     "unreadable": "readiness rules unreadable", "unproven": "idea type not proven on paper",
     "against_trend": "contradicted by trend now", "against_day": "not with the NIFTY day",
     "no_backtest_support": "no backtest support (NIFTY BANK since its weekly options ended)",

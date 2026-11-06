@@ -14,10 +14,13 @@ TEST_LABEL = "🧪 TEST / HISTORICAL REPLAY — not a live recommendation"
 LATE_LABEL = "⏰ LATE"
 LATE_DETAIL_KEY = "late_detection"
 # T-1339 alert-quality gate (fails closed): an entry detected more than monitoring.max_entry_age_minutes after its bar
-# CLOSED (or with an unreadable bar / detection time) carries detail[MISSED_DETAIL_KEY]; it is stored as evidence and
-# reaches the owner only as one information row (MISSED_EVENT), never as an approvable entry.
+# CLOSED (or with an unreadable bar / detection time) carries detail[MISSED_DETAIL_KEY]; it is never an approvable entry.
+# T-3110 (owner 6 Nov 2026): it reaches the owner as its entry alert, saying how late (entries.late_words), shown last.
 MISSED_DETAIL_KEY = "missed_entry"
-MISSED_EVENT = "ENTRY_MISSED"
+# T-3110: the info row of an event a data-safety rule keeps from being an entry (IdeaStore._not_offered). No sound.
+NOT_OFFERED_EVENT = "NOT_OFFERED"
+# T-3110: the plain lines an entry row states besides its verification status (payload key; desk_action reads it)
+IDEA_LINES_KEY = "idea_lines"
 # T-1339: a successor of an idea whose entry already reached the owner is shown as one information row, never as a
 # second IDEA / ACTIVATED.
 LEVELS_CORRECTED_EVENT = "LEVELS_CORRECTED"

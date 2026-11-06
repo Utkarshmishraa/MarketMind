@@ -200,7 +200,9 @@ def test_a_past_dated_event_of_a_stored_idea_is_quarantined_not_alerted(tmp_path
     s.save_ideas([make("M", PAST, first)], detected_at=at(PAST, "10:07"))   # observed live on its own day
     late = first + [("ACTIVATED", at(PAST, "11:00"), 5.1, dict(LEVELS))]
     created = s.save_ideas([make("M", PAST, late)], detected_at=at(TODAY, "09:30"), live_session=TODAY)
-    assert created == []
+    # T-3110: never an entry; one quiet row says it is a replay, reported now
+    assert [(c["status"], c["payload"]["event_type"], c["payload"]["detail"]["reason"]) for c in created] == [
+        ("ALERT_ONLY", "NOT_OFFERED", "replayed")]
     types = {e["type"]: e.get("provenance") for e in s.idea("M")["events"]}
     assert types == {"IDEA": None, "ACTIVATED": "REPLAYED_INTO_LIVE"}
 

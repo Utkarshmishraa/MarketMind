@@ -270,7 +270,7 @@ def is_activated_idea_alert(alert: dict, cfg: dict) -> bool:
 
 
 def is_new_idea_alert(alert: dict, cfg: dict) -> bool:
-    """T-3092 (owner decision 6 Nov 2026, reversing T-2953): an idea's notification: new, entry reached, entry missed or
+    """T-3092 (owner decision 6 Nov 2026, reversing T-2953): an idea's notification: new, entry reached (a late one too) or
     Ready, verified (alerts.yaml tiers.new_idea)."""
     return (alert.get("category") in cfg["idea_categories"] and bool(alert.get("idea_id"))
             and str(alert.get("event_type") or "").upper() in cfg["new_idea_events"])

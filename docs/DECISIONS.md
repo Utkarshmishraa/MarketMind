@@ -265,6 +265,33 @@ taken but the trail ran on in the same answer from the old trail level, tighter 
 5 Nov). A gap through several targets takes the highest rung and trails from the highest target reached. No owner
 decision was needed: no second rule is kept, and a caller that does not send `targets_answered` gets the T-2844 answer.
 
+## 6 Nov 2026: limits become lines; verification informs, it does not silence (owner, T-3110)
+Owner, Fri 6 Nov 2026 evening: "check what all can be removed which is user request or hardcoded". Evidence:
+local-data/reviews/2026-11-06-alert-review/ (limits.txt, funnel.txt, evidence.txt). Each of these used to keep an idea from the
+owner; now it reaches him with the reason as a plain line. Only a verified idea reads Ready and approval still checks quality
+before anything shows as takeable: an idea may be approvable and say Not verified; the Desk's TAKE rule is otherwise unchanged.
+- Market now: against, or unknown, is a normal card with its line, never Ready (T-2689 asked for "marked (advisory)"; it was
+  built as information only). Replay on 2 Nov only, UNCALIBRATED.
+- Stock score cut of 60 (T-876, UNCALIBRATED; 54 % hit target below it, 53 % above): deleted; every stock idea states its score.
+- Duplicates (85 ideas, +0.146 R, no worse than those shown): the rule is deleted. Another family or another strike has its own
+  row with "Another idea type agrees: ...". The same contract from the same family stays one alert (T-1352).
+- Entry over 5 minutes late (66 ideas, -0.174 R): rings as its entry, once per idea, "Late by N min. Entry was X, price now Y",
+  shown last (`idea_rank`), never approvable or Ready. No live price: it says it cannot be acted on. The 5 minutes stays.
+- Near the plan exit: a line with the minutes left, no longer a step of the Ready rule (T-2690 replaced; T-874 removed the same
+  14:45 clock rule). An unreadable plan exit still fails closed.
+- Paper trials (T-2960, T-2965, T-2782): an alert labelled PAPER TRIAL under the same flow rule; ALERT_ONLY, so never approvable
+  and never Ready. A trial's silence was its design, so its measurement is kept intact: `paper_trials.py` and the stored idea are
+  unchanged (notify false, reason paper_trial, idea_notify_log shown 0); the ledger reads ideas and events, not the inbox; no AI
+  read; no attachment or arbiter; nothing to Take, so no link. The 44 EMA paper family (T-3021) stays recorded only: its own
+  evidence ticket is open (limits.txt 50).
+- Data-safety drops (levels invalid, contract refused, cash sell, replayed, a late entry of an ended idea): still never an entry,
+  now ONE info row per idea and reason (NOT_OFFERED) saying why and that it cannot be acted on. No tier names the kind: no sound,
+  so a replayed row can never ring.
+Stay, with reasons: the loss filter until a replay of its cancelled ideas (another change moves its timing); the 30-minute lapse
+until its measurement (limits.txt 21); the intraday regime hold (limits.txt 27), not part of this decision. No figure here says
+removing a limit makes money: 6 Nov was one strong up day; more notifications means more losing cards too, which is why each
+line is stated and late ideas are shown last.
+
 ## 6 Nov 2026: every new idea notifies; no same-side limit; flow control decides only how loudly (owner, T-3092, T-3093)
 Owner, Fri 6 Nov 2026 evening: on 6 Nov the idea NIFTY 17th w NOV 24500 CE (Staged breakout, entry 369.05 at 10:29) reached
 all 3 targets, +53.7 % on paper, and the owner got no notification. The owner removed the "only Ready, verified ideas alert"
@@ -284,5 +311,4 @@ NOT quality: nothing measured picks winners ahead of time (0 of 68 session tests
 local-data/reviews/2026-11-06-alert-review/evidence.txt), so the screen says "shown first", never "best": Ready first, index
 ideas next, then the rest, last (labelled) a missed entry, corrected levels, an entry from 14:30 on. Tier and rank are stamped
 on each alert when it fires so later sessions can measure them. A missing count-limit key now means off. The new-idea sound
-policy (top-ranked only, none after the close) is deleted. Other limits (market-now hold, min_equity_score, approval lapse,
-missed entry, duplicates, loss filter) are unchanged: the lead decides them after the evidence review.
+policy (top-ranked only, none after the close) is deleted. Other limits were decided after the evidence review (T-3110, above).

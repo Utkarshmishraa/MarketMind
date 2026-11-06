@@ -34,9 +34,14 @@ def max_entry_age_s(params: dict) -> float:
     return minutes * 60
 
 
-def _missed_head(seconds: float | None) -> str:
-    """T-2692: the plain head of a missed entry: 'Missed - arrived N min late' ('Missed' when the age is unreadable)."""
-    return f"Missed - arrived {seconds / 60:.0f} min late" if seconds is not None else "Missed"
+def late_words(minutes: float | None, entry: float | None, now_price: float | None) -> str:
+    """T-3110 (owner 6 Nov 2026): the one wording of a late entry: 'Late by N min. Entry was X, price now Y'. No live price
+    means it cannot be acted on, and it says so."""
+    head = f"Late by {minutes:.0f} min." if minutes is not None else "Late: the signal bar or the time it was seen could not be read."
+    was = f"Entry was {rupee_price(entry)}" if entry else "Entry price unknown"
+    if now_price:
+        return f"{head} {was}, price now {rupee_price(now_price)}."
+    return f"{head} {was}; no live price now, so it cannot be acted on."
 
 
 def _age_text(seconds: float) -> str:
@@ -71,9 +76,9 @@ def label_late_entries(ideas: list[Idea], known: set[str], detected: datetime, t
     ``detected`` with ``detail[LATE_DETAIL_KEY]``: still saved and routed, labelled not fresh. An event of an earlier
     IST day is left alone: a live pass stores it as REPLAYED_INTO_LIVE and never routes it (T-365).
     T-1339 alert-quality gate (fails closed): an entry more than ``max_age_s`` after its bar closed, or whose bar or
-    detection time cannot be read, also carries ``detail[MISSED_DETAIL_KEY]``; IdeaStore.save_ideas then stores it as
-    evidence and shows one information row ("missed ... not an entry", with the live price from ``live_price`` when
-    there is one), never an approvable entry. Up to ``target_s`` nothing changes; up to ``max_age_s`` it is LATE only.
+    detection time cannot be read, also carries ``detail[MISSED_DETAIL_KEY]``; IdeaStore.save_ideas then raises its entry
+    alert saying how late (late_words, with the live price from ``live_price`` when there is one, T-3110), never an
+    approvable entry. Up to ``target_s`` nothing changes; up to ``max_age_s`` it is LATE only.
     T-2007: an entry still inside ``target_s`` is ALSO labelled LATE when the live price is already past its entry by
     more than ``chase_limit_pct`` (risk.yaml entry.max_premium_chase_percent, the one chase limit; chase.chase_fact is
     the one 'past the entry' arithmetic): the reason then states the price now against the entry, never a fresh alert.
@@ -138,13 +143,10 @@ def label_late_entries(ideas: list[Idea], known: set[str], detected: datetime, t
             event.detail[LATE_DETAIL_KEY] = row
             missed = aged and max_age_s is not None and (seconds is None or seconds > max_age_s)
             if missed:
-                when = clk.ist_hhmm(event.at) if isinstance(event.at, datetime) else "unknown time"
-                now_text = f"now {rupee_price(now_price)} (live quote)" if now_price else "no live quote now"
+                minutes = None if seconds is None else seconds / 60
                 event.detail[MISSED_DETAIL_KEY] = {
                     **row, "max_seconds": max_age_s, "now_price": now_price,
-                    "message": f"{_missed_head(seconds)}: the setup triggered at {when} at {rupee_price(event.price)}; "
-                               f"{now_text}; not an entry "
-                               f"({row['reason']}; entries older than {max_age_s / 60:.0f} min are not offered)."}
+                    "message": f"{late_words(minutes, event.price, now_price)} ({row['reason']})"}
             out.append({"idea_id": idea.idea_id, "symbol": idea.symbol, "kind": idea.kind, "type": event.type,
                         "missed": missed, **row})
     return out

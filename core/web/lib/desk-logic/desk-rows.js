@@ -588,6 +588,8 @@
       // T-2961: the server's "No backtest support since BANKNIFTY weekly options ended ..." line (display only)
       backtestSupport: !test && typeof item.backtest_support === 'string' ? item.backtest_support : '',
       newsInPlay,   // T-2778 (display only)
+      // T-3110: the plain lines the server states on the card whatever its verdict (stock score, another idea type agrees, minutes to the plan exit)
+      ideaLines: !test && Array.isArray(item.idea_lines) ? item.idea_lines.map(String) : [],
       dist: notice ? approachDist(lv.trigger, lv.spot) : toEntryText(prem.vsEntry), distPct: notice ? approachPct(lv.trigger, lv.spot) : (num(prem.vsEntry) ? Math.abs(prem.vsEntry) : null),
       holdLine: held ? backtestHoldLine(item) : '',
       ideaStatus: item.idea_status && typeof item.idea_status === 'object' ? item.idea_status : null,   // T-1586 (display only)
@@ -631,18 +633,14 @@
   // T-2877 (live 5 Nov 09:30, QPOWER PULLBACK: an ACTIVE idea the notify budget kept silent had no inbox card, and the
   // Desk's ideas read kept only notified ideas, so it was on no list). Owner 5 Nov: every idea is listed, Ready - verified
   // or Being tested on paper with its one reason. An idea the ideas service did not alert (idea.notify false, its
-  // silent_reasons rule) says so; the minimum score is the ideas config's notifications.min_equity_score.
+  // silent_reasons rule) says so.
   const LIVE_PAPER_STATUSES = Object.freeze(['ACTIVE']);
-  function notAlertedReason(idea, limits) {
+  function notAlertedReason(idea) {
     if (!idea || idea.notify !== false) return '';
     const r = idea.silent_reasons && typeof idea.silent_reasons === 'object' ? (idea.silent_reasons['*'] || Object.values(idea.silent_reasons)[0] || {}) : {};
     const code = String(r.reason || 'unknown');
     // T-2960 / T-2965 / T-2782 (owner 5 Nov 16:10, no shadow mode): a pre-registered forward paper trial's idea
-    if (code === 'paper_trial') return `Being tested on paper: forward paper trial ${r.ticket || ''}`.trim() + ' (pre-registered); it never alerts and is judged by your proof rule after 30 paper ideas';
-    if (code === 'min_score') {
-      const min = num(limits?.min_equity_score) ? limits.min_equity_score : null;
-      return `Not alerted: setup score ${num(idea.score) ? idea.score.toFixed(1) : 'unknown'} is below the alert minimum${min !== null ? ` of ${min}` : ''}`;
-    }
+    if (code === 'paper_trial') return `Being tested on paper: forward paper trial ${r.ticket || ''}`.trim() + ' (pre-registered); never Ready, judged by your proof rule after 30 paper ideas';
     return `Not alerted: ${REASON_TEXT[code] || words(code).toLowerCase()}${num(r.cap) ? ` (${r.cap})` : ''}`;
   }
   function entryWaitRows(src, ctx) {
@@ -707,7 +705,7 @@
         sub: `${words(i.family || 'idea')} · ${ideaTimeLabel(i)} · ${trial ? 'paper trial' : 'paper idea · not alerted'} · not your trade`,
         line2: `paper: running · ${ideaTimeLabel(i)}`, dist: '', distPct: null, lvl,
         metric: entrySet ? price(i.entry) : '—', chip: {text: trial ? 'PAPER TRIAL' : 'NOT ALERTED', tone: 'info'}, tier: 'info',
-        desk: {action: 'WATCH', reason: notAlertedReason(i, ctx.limits), why: '', risk: '', readySince: null, paper: 'paper: running (not your trade)'}}));
+        desk: {action: 'WATCH', reason: notAlertedReason(i), why: '', risk: '', readySince: null, paper: 'paper: running (not your trade)'}}));
     }
     return out;
   }

@@ -35,6 +35,7 @@ def _inbox_kinds() -> set[str]:
                               "EARLY_EXIT_WARNING", "TARGET_1_HIT", "TARGET_2_HIT", "TARGET_3_HIT", "TARGET_HIT",
                               "STOP_NEAR", "STOP_HIT", "TRAILING_STOP_HIT", "WATCH_LOST")]
     rows += [_row(k, "OPTION_IDEA", "PENDING_APPROVAL", idea_id="I-SIM") for k in ("IDEA", "NEW_IDEA", "ACTIVATED")]
+    rows.append(_row("NOT_OFFERED", "OPTION_IDEA", "ALERT_ONLY", idea_id="I-SIM", position_id=None))   # T-3110
     rows.append(_row("IDEA_CANCELLED", "OPTION_IDEA", idea_id="I-SIM", position_id=None,
                      detail={"reason": "UNDERLYING_INVALIDATION", "invalidation": 100.0, "underlying": 99.0}))
     return {f.kind for f in (facts.from_inbox(r, None, T0) for r in rows) if f is not None}

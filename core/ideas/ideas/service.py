@@ -44,7 +44,7 @@ from ideas.ideas.picks import OPEN_STATUSES
 from ideas.ideas.stream_leases import StreamLeases, lease_targets
 from ideas.ideas.stream_leases import enabled as stream_leases_enabled
 from ideas.ideas.stream_leases import pick_lease_max
-from ideas.ideas.policy import apply_notification_budget, apply_staged_budget, silence_duplicate_options
+from ideas.ideas.policy import apply_notification_budget, apply_staged_budget
 from ideas.ideas.scan import rank_universe
 from ideas.ideas.pacing import LimiterDeadline, RateLimiter, next_bar_close, seconds_to_next_pass, PassTuning
 from ideas.ideas.stop_watch import STOP_CROSSED, STOP_CLEAR, STOP_STALE, STOP_UNAVAILABLE, stop_quote_state
@@ -1056,7 +1056,6 @@ class IdeasService:
                 # off / advisory (the committed config): exactly the Batch 2 path; save_ideas stores the verdicts.
                 apply_notification_budget(universe_slow, params)
                 apply_staged_budget(universe_staged, params, sectors)
-                silence_duplicate_options(universe_slow + universe_staged)
                 screen = None
             else:
                 # T-225 Batch 3 enforce: gate -> budget (held ideas take no slot) -> duplicate silencing -> save.
@@ -1065,15 +1064,14 @@ class IdeasService:
                 staged_screen = await asyncio.to_thread(self.store.backtest_screen, fresh_staged)
                 apply_staged_budget(universe_staged, params, sectors, set(staged_screen.holds) | held_events)
                 screen = screen.merge(staged_screen)
-                silence_duplicate_options(universe_slow + universe_staged, set(screen.held_ideas) | held_ideas)
             detected = self.clock()
             # T-1249: a new entry seen after the timeliness target is labelled LATE (shown, never suppressed)
             known = {e.get("event_id") for item in stored for e in (item.get("events") or [])}
-            # T-1339: beyond monitoring.max_entry_age_minutes it is MISSED: stored, shown once as information, no entry
+            # T-1339: beyond monitoring.max_entry_age_minutes it is MISSED: never approvable, one alert saying how late (T-3110)
             # T-2007: an entry whose live price is already past its entry by more than the one chase limit (risk.yaml
             # entry.max_premium_chase_percent) is LATE too, with the price now against the entry in its reason
             # T-2689: every new entry carries which way NIFTY is going now (slope, side of its average, 5-min swing
-            # structure); against it, or unknown, the store keeps the card as information only (fails closed)
+            # structure); against it, or unknown, the card states it and is never Ready (T-3110)
             self._stamp_market_now(fresh, known, detected, params)
             # T-2642 (mandate Part 4.1-4.2): every new entry carries its confirmation block (one vote per independent
             # indicator group); a trend that contradicts it keeps it Watch only (desk_action), the rest is information
@@ -1097,8 +1095,8 @@ class IdeasService:
         """T-2689: stamp ideas/ideas/market_now on this pass's new entry events from the session's NIFTY 50 1-minute
         bars this process already holds (the fast pass reads NIFTY 50 every minute as an index target and as the loss
         filter's market index; no read of its own here, so a pass's Kite requests are unchanged). An unreadable config,
-        or no NIFTY bar closed within market_now.max_bar_age_minutes of the entry's bar, makes the entry UNKNOWN: held
-        as information only (alert-quality, fails closed)."""
+        or no NIFTY bar closed within market_now.max_bar_age_minutes of the entry's bar, makes the entry UNKNOWN: a card
+        that says so and is never Ready (fails closed for Ready)."""
         from ideas.ideas import market_now
         try:
             cfg, unreadable = market_now.settings(params), None
