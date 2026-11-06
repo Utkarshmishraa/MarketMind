@@ -646,6 +646,9 @@ def run_report(work: Path, shuffles: int, max_filters: int, out: Path, txt: Path
     ideas_file = work / "ideas_search.json"
     if ideas_file.exists():
         report["layer_a"] = json.loads(ideas_file.read_text(encoding="utf-8"))
+    check_file = work / "ideas_check.json"
+    if check_file.exists():
+        report["candidates_on_real_premiums"] = json.loads(check_file.read_text(encoding="utf-8"))
     out.write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
     txt.write_text(text_of(report, summary), encoding="utf-8")
     if record:
@@ -685,11 +688,47 @@ def text_of(report: dict, summary: Path | None) -> str:
     if layer_a:
         lines += ["== LAYER A, real premiums, earlier half of the sessions chooses, later half scores", json.dumps({k: v for k, v in layer_a.items() if k != "top"})]
         lines += ["  " + json.dumps(c) for c in layer_a.get("top", [])]
+    if report.get("candidates_on_real_premiums"):
+        lines += ["", "== EVERY TOP CANDIDATE ON THE RECORDED IDEAS, real premiums, never blended with the above; an index candidate is read on all index ideas"]
+        for c in report["candidates_on_real_premiums"]:
+            k = c["check"]
+            lines.append(f"  {c['partition']} #{c['rank']} {c['average']} {c['fast']}/{c['slow']} {c['tf']}m {c['entry']} {c['filters']}: n {k.get('n')}, win {k.get('win_pct')} %, net R {_r(k.get('net_r'))} {k.get('net_ci')}, Rs {k.get('rs_total')}, stress {_r(k.get('stress_r_assumed'))} (ASSUMED), {k['verdict']}")
     return "\n".join(lines) + "\n"
 
 
-def run_ideas(data: Path, work: Path, shuffles: int) -> None:
-    """Layer A rows and the same search: priced option ideas, real net R, cross within 1, 2, 3, 5 candles."""
+def candidate_key(c: dict) -> tuple | None:
+    """Layer A's cell of a Layer B candidate; None when it cannot be checked there (a pullback entry)."""
+    if c["entry"] == "pullback":
+        return None
+    return (LINES.index((c["average"], c["fast"], c["slow"])), TIMEFRAMES.index(c["tf"]), 0 if c["direction"] == "breakout" else 1,
+            ENTRIES.index(c["entry"]), 3 if c["who"] == "STOCK" else 1)
+
+
+def check_line(picked: list[dict], mask: np.ndarray) -> dict:
+    """A candidate on the recorded ideas it would have let through: real net R, assumed spread stress, enough to say how small the sample is."""
+    rows = [r for r, keep in zip(picked, mask) if keep]
+    y = np.array([r["recorded"]["net_r"] for r in rows], dtype=float)
+    day = np.array([ec.to_day(date.fromisoformat(r["session"])) for r in rows], dtype=np.int64)
+    stress = [r["recorded"]["st_r"] for r in rows if r["recorded"].get("st_r") is not None]
+    return {**ec.win_line(y, day, draws=500), "rs_total": round(sum(r["recorded"]["net_rs"] for r in rows)), "stress_r_assumed": round(float(np.mean(stress)), 3) if stress else None,
+            "verdict": "too few to read" if len(y) < A_MIN_TEST else "see the figures"}
+
+
+def run_ideas(data: Path, work: Path, shuffles: int, candidates: Path | None = None) -> None:
+    """Layer A rows and the same search: priced option ideas, real net R, cross within 1, 2, 3, 5 candles. With ``candidates`` (a search
+    report): no search, each candidate is read against the same rows and written to ``ideas_check.json``."""
+    wanted: dict[tuple, list] = defaultdict(list)
+    checks: list[dict] = []
+    if candidates:
+        for name, part in json.loads(candidates.read_text(encoding="utf-8"))["partitions"].items():
+            for rank, c in enumerate(part["top"]):
+                line = {"partition": name, "rank": rank + 1, "average": c["average"], "fast": c["fast"], "slow": c["slow"], "tf": c["tf"], "entry": c["entry"],
+                        "filters": c["filters"], "check": {"verdict": "pullback entry: not checkable on recorded ideas"}}
+                checks.append(line)
+                key = candidate_key(c)
+                if key is not None:
+                    line["check"] = {"n": 0, "verdict": "too few to read"}
+                    wanted[key].append(line)
     from backtest.tools import alert_filter_lab as lab
     from backtest.core import data_root, engine, load_config
     from backtest.core.data import Cache
@@ -742,7 +781,9 @@ def run_ideas(data: Path, work: Path, shuffles: int) -> None:
     luck_by_key: dict = defaultdict(list)
     for key, picked in cells.items():
         line, t, d_code, e, who = key
-        if len(picked) < 2 * A_MIN_TEST:
+        if candidates and key not in wanted:
+            continue
+        if not candidates and len(picked) < 2 * A_MIN_TEST:
             continue
         tf = TIMEFRAMES[t]
         columns: dict[str, list] = defaultdict(list)
@@ -763,6 +804,12 @@ def run_ideas(data: Path, work: Path, shuffles: int) -> None:
             day.append(ec.to_day(date.fromisoformat(r["session"])))
             fold.append(0 if r["session"] in half else 1)
         codes = [np.array(columns[n], dtype=np.int8) for n in DIM_NAMES]
+        if candidates:
+            ordered = [r for r, _ in sorted(picked, key=lambda p: p[0]["session"])]
+            by_name = dict(zip(DIM_NAMES, codes))
+            for one in wanted[key]:
+                one["check"] = check_line(ordered, filter_mask(by_name, one["filters"]))
+            continue
         got = search_cell(codes, np.array(y, dtype=np.float64), np.array(fold, dtype=np.int32), np.array(day), 2, train, test, A_MIN_TRAIN, A_MIN_TEST, 1, shuffles,
                           seed=hash(key) % 2 ** 31, max_filters=2, top=5)
         total_tried += got["tried"]
@@ -771,6 +818,9 @@ def run_ideas(data: Path, work: Path, shuffles: int) -> None:
         for score, dims, index, n, chosen in got["found"]:
             found_all.append({**parts, "filters": describe(dims, index), "later_half_net_r": round(score, 3), "later_half_ideas": n})
         luck_by_key[(parts["direction"], parts["who"])].append(got["luck"])
+    if candidates:
+        (work / "ideas_check.json").write_text(json.dumps(checks, indent=1, default=str), encoding="utf-8")
+        return
     out = {"label": "LAYER A: real recorded premiums, 1,220 priced ideas in 16 sessions, NIFTY up about 10 %. Chosen on the earlier half, scored on the later. At most 2 filters: more falls below the minimum.",
            "tried": total_tried, "shuffles": shuffles, "min_per_half": A_MIN_TEST, "partitions": {}, "top": []}
     found_all.sort(key=lambda c: -c["later_half_net_r"])
@@ -795,6 +845,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path)
     parser.add_argument("--txt", type=Path)
     parser.add_argument("--summary", type=Path)
+    parser.add_argument("--candidates", type=Path, help="with --ideas: check a search report's candidates, no search")
     parser.add_argument("--friction", type=Path, help="a measured friction table, same shape as FRICTION_ASSUMED")
     args = parser.parse_args(argv)
     args.work.mkdir(parents=True, exist_ok=True)
@@ -807,7 +858,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.search:
         run_search(args.work, args.shard, args.shuffles, args.max_filters, args.friction)
     elif args.ideas:
-        run_ideas(args.data, args.work, args.shuffles)
+        run_ideas(args.data, args.work, args.shuffles, args.candidates)
     elif args.report:
         run_report(args.work, args.shuffles, args.max_filters, args.out, args.txt, args.summary, args.record, args.friction)
     print("done", flush=True)

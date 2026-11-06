@@ -209,6 +209,20 @@ def test_split_cells_writes_every_row_once_sorted_by_day(tmp_path):
     assert json.loads((tmp_path / "cell_totals.json").read_text(encoding="utf-8")) == {"1": 4, "25": 4}
 
 
+def test_a_candidate_finds_its_layer_a_cell_and_a_pullback_cannot():
+    stock = {"average": "EMA", "fast": 9, "slow": 20, "tf": 45, "direction": "breakdown", "entry": "within 2", "who": "STOCK"}
+    assert ss.candidate_key(stock) == (2, 4, 1, 1, 3)
+    assert ss.candidate_key({**stock, "who": "NIFTY"})[4] == 1
+    assert ss.candidate_key({**stock, "entry": "pullback"}) is None
+
+
+def test_the_check_reads_real_results_and_says_when_it_is_too_few():
+    rows = [{"session": "2026-10-2%d" % k, "recorded": {"net_r": v, "net_rs": 100 * v, "st_r": v - 0.1}} for k, v in enumerate((1.0, -1.0, 2.0))]
+    got = ss.check_line(rows, np.array([True, False, True]))
+    assert got["n"] == 2 and got["win_pct"] == 100.0 and got["rs_total"] == 300 and got["verdict"] == "too few to read"
+    assert got["stress_r_assumed"] == pytest.approx(1.4)
+
+
 def test_cell_ids_round_trip():
     cell = ss.cell_id(8, 3, 1, 4, 2)
     parts = ss.cell_parts(cell)
