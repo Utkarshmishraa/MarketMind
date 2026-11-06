@@ -536,6 +536,8 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m ideas.tomorrow_
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m ideas.tomorrow_watchlist show"
 # The after-close job (batches.yaml tomorrow_watchlist, after outcome_records): fired record of that session's list + the next list
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --job tomorrow_watchlist --force-session <YYYY-MM-DD>"
+# The evening stream list (batches.yaml evening_stream_list): tomorrow's stream stocks for the collector, with why each is on it
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --job evening_stream_list --force-session <YYYY-MM-DD>"
 # Tests (WSL; Vitest of the card: "One client unit-test file" bullet, tests/t2771-tomorrow-watchlist.test.jsx)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t2771_tomorrow_watchlist.py'
 ```

@@ -2369,6 +2369,7 @@ settings:
       min_sessions: 60
       min_price: 50
       min_avg_turnover_cr: 5
+      evening_list: true
   label: Engine universe
   meaning: 'Indices and stocks the engine watches (all F&O stocks up to a symbol cap). stream_stocks (T-3050): liquid stocks without options on the socket for tick tape and 1-minute bars only, ranked by turnover, first to go at ws.instrument_ceiling. core_indices and core_fno_underlyings (T-1314) are the pinned core: always on the one Kite socket from connect, never leased, never counted against ws.watch_max and never unsubscribed; a core name outside the universe gets live quotes only (no bars or scanner). Tokens come from the cached Kite instrument master.'
   unit: block
@@ -4578,6 +4579,23 @@ settings:
     require_output: false
   - name: tomorrow_watchlist
     module: ideas.tomorrow_watchlist
+    args:
+    - night
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    not_before: day_bars_final
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 300
+    max_retries: 0
+    kite_heavy: false
+    config_error_exit_codes:
+    - 2
+    require_output: false
+  - name: evening_stream_list
+    module: ideas.evening_stream_list
     args:
     - night
     - --session

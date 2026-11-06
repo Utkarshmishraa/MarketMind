@@ -17,6 +17,7 @@ from typing import Mapping
 import shared.session
 from ideas import tomorrow_watchlist_result as result
 from ideas.clock import IST
+from shared.contracts import evening_stream_list as stream_list_file
 from shared.contracts.money import rupees
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
@@ -231,7 +232,30 @@ def read_rows(trading_db, daily_bars=None) -> dict:
     except Exception as exc:  # noqa: BLE001 - display input: said on the card
         _log.warning("tomorrow_watchlist_bars_unreadable error=%s", type(exc).__name__)
         out["bars_error"] = type(exc).__name__
+    out["stream_list"] = read_stream_list()
     return out
+
+
+def read_stream_list() -> Mapping | None:
+    """The evening stream list as stored, {error} when unreadable, None when none was written. Never raises."""
+    try:
+        return stream_list_file.read(stream_list_file.data_dir())
+    except (OSError, ValueError) as exc:
+        _log.warning("evening_stream_list_unreadable error=%s", type(exc).__name__)
+        return {"error": type(exc).__name__}
+
+
+def stream_view(body: Mapping | None, target: str | None, upcoming: bool) -> dict:
+    """The evening stream list in words. The names travel only before the list's session opens, when the card shows them;
+    a list for another session is not called tomorrow's."""
+    if not isinstance(body, Mapping) or body.get("error") or body.get("target_session") != target:
+        return {"state": "NONE", "count": 0, "names": [],
+                "text": "Stocks on the live stream: this evening's list is not written yet, so the most traded stocks are used"}
+    names = list(body.get("names") or [])
+    return {"state": "READY", "count": len(names), "target_session": body.get("target_session"),
+            "built_from": body.get("built_from"),
+            "text": f"Stocks on the live stream: {len(names)} chosen this evening, what ideas will watch next session",
+            "names": [{"symbol": n.get("symbol"), "why": n.get("why")} for n in names] if upcoming else []}
 
 
 def view_of(rows: Mapping | None, gift: Mapping | None, now: datetime) -> dict:
@@ -241,5 +265,6 @@ def view_of(rows: Mapping | None, gift: Mapping | None, now: datetime) -> dict:
         return {"label": LABEL, "state": "UNAVAILABLE", "desk_visible": False, "picks": [], "count": 0,
                 "previous": None, "results": None, "title": "Tomorrow's watchlist",
                 "text": f"Tomorrow's watchlist: could not be read ({why})"}
-    return view(rows.get("row"), rows.get("previous"), gift, now, recent=rows.get("recent"), bars=rows.get("bars"),
-                bars_error=rows.get("bars_error"))
+    out = view(rows.get("row"), rows.get("previous"), gift, now, recent=rows.get("recent"), bars=rows.get("bars"),
+               bars_error=rows.get("bars_error"))
+    return {**out, "stream_list": stream_view(rows.get("stream_list"), out.get("target_session"), out["desk_visible"])}

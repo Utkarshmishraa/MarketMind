@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Protocol, Sequence, Set, Tuple
 
 import shared.session
+from shared.contracts import evening_stream_list
 from shared.contracts.kite_names import INDEX_SPOT_NAMES, index_spot_name
 from shared.contracts.kite_session import read_session_credentials
 from shared.contracts.minute_universe import master_fno_underlyings
@@ -128,6 +129,8 @@ class Universe:
     # passed the ranking before the instrument ceiling
     stream_stocks: Dict[str, int] = field(default_factory=dict)
     stream_wanted: int = 0
+    # owner 7 Nov 2026: which list chose them (source evening | turnover, for which day, why not the evening list), for health
+    stream_list: Dict[str, object] = field(default_factory=dict)
 
     def subscribe_tokens(self) -> List[int]:
         return sorted(set(self.tokens.values()) | set(self.volume_token.values()) | set(self.core.values())
@@ -303,8 +306,9 @@ def load_universe(cfg, mia_root: Path, insight_cache: Optional[Path] = None, his
     volume_token = {s: futs[_INDEX_FUT_NAME[s]] for s in idx if _INDEX_FUT_NAME.get(s) in futs}
     core = core_instruments(cfg, insight_cache, tokens, day)
     pinned = set(tokens.values()) | set(volume_token.values()) | set(core.values())
-    extra, wanted = stream_stocks(cfg, replay, insight_cache, pinned, tokens, core, day) if want_stocks else ({}, 0)
-    return Universe(tokens, volume_token, kinds, core, extra, wanted)
+    extra, wanted, chosen_by = (stream_stocks(cfg, replay, insight_cache, pinned, tokens, core, day)
+                                if want_stocks else ({}, 0, {}))
+    return Universe(tokens, volume_token, kinds, core, extra, wanted, chosen_by)
 
 
 def stream_stock_room(cfg, pinned: int) -> int:
@@ -315,31 +319,42 @@ def stream_stock_room(cfg, pinned: int) -> int:
 
 
 def stream_stocks(cfg, replay: Path, insight_cache: Optional[Path], pinned: set, tokens: Dict[str, int],
-                  core: Dict[str, int], day: date) -> Tuple[Dict[str, int], int]:
-    """T-3050: ({symbol: token} of the stream-only stocks, how many were wanted). No Kite call: daily bars on the data
-    volume, tokens from the cached master. Any failure leaves the tier empty with a WARN: the core stream never depends
-    on it."""
+                  core: Dict[str, int], day: date) -> Tuple[Dict[str, int], int, Dict[str, object]]:
+    """T-3050: ({symbol: token} of the stream-only stocks, how many were wanted, which list chose them). No Kite call: the
+    evening list or daily bars on the data volume, tokens from the cached master. Any failure leaves the tier empty with a
+    WARN: the core stream never depends on it. Owner, 7 Nov 2026: the list the evening job wrote for exactly today when
+    there is one (what ideas will watch today); the turnover ranking when it is missing, broken or stale."""
     ucfg = getattr(cfg.universe, "stream_stocks", None)
     if ucfg is None or not ucfg.enabled:
-        return {}, 0
+        return {}, 0, {}
     from .universe_rank import stream_stock_ranking
     try:
         listed = {name: tok for (segment, name), tok in _nse_master_tokens(insight_cache).items()
                   if segment == "NSE" and tok not in pinned}
-        ranked = stream_stock_ranking(replay / "universe" / "day", listed, set(tokens) | set(core), ucfg, day)
+        skip = set(tokens) | set(core)
+        evening, why_not = (evening_stream_list.names_for(replay, day) if getattr(ucfg, "evening_list", False)
+                            else ([], "switched off"))
+        names = [s for s in evening if s in listed and s not in skip][:int(ucfg.max_stocks)]
+        chosen_by: Dict[str, object] = {"source": "evening", "for_day": day.isoformat(), "listed": len(evening)}
+        ranked = {"pool": len(evening), "ranked": len(names), "unreadable": 0, "version": None}
+        if not names:
+            ranked = stream_stock_ranking(replay / "universe" / "day", listed, skip, ucfg, day)
+            names = [r["symbol"] for r in ranked["selected"]]
+            chosen_by = {"source": "turnover", "for_day": day.isoformat(), "evening_list": why_not or "no stock of it is listed"}
+            if getattr(ucfg, "evening_list", False):
+                log.warning("stream_list_fallback", extra={"log_event": "stream_list_fallback", "log_fields": chosen_by})
     except (OSError, ValueError, csv.Error) as exc:
         log.warning("stream_stocks_unavailable", extra={"log_event": "stream_stocks_unavailable", "log_fields": {
             "error": type(exc).__name__}})
-        return {}, 0
-    names = [r["symbol"] for r in ranked["selected"]]
+        return {}, 0, {}
     kept = names[:stream_stock_room(cfg, len(pinned))]
     _emit("universe_stream_stocks", wanted=len(names), kept=len(kept), pool=ranked["pool"], ranked=ranked["ranked"],
-          unreadable=ranked["unreadable"], version=ranked["version"])
+          unreadable=ranked["unreadable"], version=ranked["version"], source=chosen_by["source"])
     if not names or len(kept) < len(names):
         log.warning("stream_stocks_trimmed", extra={"log_event": "stream_stocks_trimmed", "log_fields": {
             "wanted": len(names), "kept": len(kept), "pinned": len(pinned), "ceiling": cfg.ws.instrument_ceiling,
             "first_left_out": names[len(kept):len(kept) + 5]}})
-    return {s: listed[s] for s in kept}, len(names)
+    return {s: listed[s] for s in kept}, len(names), chosen_by
 
 
 # --- ports ----------------------------------------------------------------------------------------
@@ -1577,11 +1592,12 @@ class Collector:
     def _capacity(self) -> dict:
         """T-3050: the instruments on the one socket against Kite's limit (``tiers.instrument_capacity``)."""
         extra = len(self.universe.stream_stocks)
-        return instrument_capacity(
+        return {**instrument_capacity(
             core=len(self._pinned) - extra, stream_stocks=extra, stream_wanted=max(extra, self.universe.stream_wanted),
             watching=len(self._watch_on), limit=KITE_INSTRUMENTS_PER_CONNECTION,
             ceiling=int(getattr(self.cfg.ws, "instrument_ceiling", KITE_INSTRUMENTS_PER_CONNECTION)),
-            warn_pct=float(getattr(self.cfg.ws, "instrument_warn_pct", 100.0)))
+            warn_pct=float(getattr(self.cfg.ws, "instrument_warn_pct", 100.0))),
+            "stream_list": self.universe.stream_list}
 
     def _warn_capacity(self) -> None:
         """T-3050: one WARN a minute while the socket is near Kite's limit, before anything is refused."""
