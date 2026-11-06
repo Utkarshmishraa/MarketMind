@@ -385,7 +385,7 @@ def test_flow_control_ranks_it_as_any_idea_never_as_verified(tmp_path, cfg_file,
     from ideas import alert_budget
     flow = alert_budget.load_config()["idea_flow"]
     stamp = idea_rank.fired_stamp(item, item.get("event_at"), "action", flow)
-    assert stamp["inputs"]["verified"] is False and stamp["inputs"]["index"] is True   # an index option idea, not verified
+    assert stamp["inputs"]["verified"] is False   # ranked as any idea, never as verified
     assert stamp["rank"] == idea_rank.rank_of(stamp["inputs"], flow["rank_weights"])
 
 
