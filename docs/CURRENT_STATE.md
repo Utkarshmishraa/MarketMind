@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `9d391510` | 6 Nov 17:20 IST | deploy/gate of 9d391510, check passed |
-| broker | `9d391510` | 6 Nov 17:20 IST | deploy/gate of 9d391510, check passed |
-| collector | `9d391510` | 6 Nov 17:21 IST | deploy collector 9d391510, check passed |
-| ideas | `9d391510` | 6 Nov 17:20 IST | deploy/gate of 9d391510, check passed |
-| jobs | `9d391510` | 6 Nov 17:20 IST | deploy/gate of 9d391510, check passed |
-| market-data | `9d391510` | 6 Nov 17:20 IST | deploy/gate of 9d391510, check passed |
-| trades | `62902b41` | 6 Nov 18:20 IST | deploy/gate of 62902b41, check passed |
-| web | `9d391510` | 6 Nov 17:20 IST | deploy/gate of 9d391510, check passed |
+| ai | `bde29c88` | 7 Nov 01:33 IST | deploy/gate of bde29c88, check passed |
+| broker | `bde29c88` | 7 Nov 01:33 IST | deploy/gate of bde29c88, check passed |
+| collector | `bde29c88` | 7 Nov 01:35 IST | deploy collector bde29c88, check passed |
+| ideas | `bde29c88` | 7 Nov 01:33 IST | deploy/gate of bde29c88, check passed |
+| jobs | `bde29c88` | 7 Nov 01:33 IST | deploy/gate of bde29c88, check passed |
+| market-data | `bde29c88` | 7 Nov 01:33 IST | deploy/gate of bde29c88, check passed |
+| trades | `bde29c88` | 7 Nov 01:33 IST | deploy/gate of bde29c88, check passed |
+| web | `bde29c88` | 7 Nov 01:33 IST | deploy/gate of bde29c88, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 7 Nov 01:35 IST · `bde29c88` · collector deployed, check passed · collector at bde29c88; no ticket names this commit
+- 7 Nov 01:33 IST · `bde29c88` · deployed, check passed · T-1342, T-1350, T-2347, T-2756, T-2891, T-3050, T-3062, T-3076, T-3080, T-3082, T-3084, T-3085, T-3089, T-3090, T-3091, T-3092, T-3093, T-3095, T-3096, T-3098, T-3099, T-3100, T-3101, T-3102, T-3103, T-3104, T-3109, T-3110, T-3111, T-3114, T-3115, T-3119, T-3121, T-3123, T-3125, T-3126, T-3129, T-3132, T-3133, T-3141, T-3142, T-3144, T-3146, T-3148, T-3149, T-3153, T-3154, T-3157, T-3158, T-3164
 - 6 Nov 18:20 IST · `62902b41` · deployed (trades), check passed · trades at 62902b41; no ticket names this commit
 - 6 Nov 17:21 IST · `9d391510` · collector deployed, check passed · collector at 9d391510; no ticket names this commit
 - 6 Nov 17:20 IST · `9d391510` · deployed, check passed · T-2917, T-2943, T-2984, T-2996, T-2999, T-3003, T-3028, T-3033, T-3043, T-3051, T-3074, T-3079, T-3097
-- 6 Nov 17:16 IST · `a75dd216` · rolled back to a75dd216 after 9d391510 · web at a75dd216; no ticket names this commit
-- 6 Nov 17:16 IST · `5045edc7` · rolled back to 5045edc7 after 9d391510 · market-data at 5045edc7; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (66):
