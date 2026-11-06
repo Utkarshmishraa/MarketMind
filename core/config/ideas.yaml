@@ -225,7 +225,7 @@ staged:
       max_bar_age_minutes: 5    # the last closed index bar may be at most this old at activation, else unknown (not taken)
     cost_share:                 # V4: round-trip cost of a T1 exit (charges + slippage) at most max_pct % of the T1 reward
       enabled: true
-      max_pct: 15.0
+      max_pct: 7.5              # T-2757 (owner decision 6 Nov 2026, harm reduction; research batch d472649bd): was 15.0
     late_cutoff:                # V2: no activation after this session-relative time for these exposures
       enabled: true
       after: CM_CAS.open+285m   # 285 minutes after the cash open: the study's 14:00 in every schedule era

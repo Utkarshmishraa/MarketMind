@@ -854,7 +854,7 @@ settings:
         max_bar_age_minutes: 5
       cost_share:
         enabled: true
-        max_pct: 15.0
+        max_pct: 7.5
       late_cutoff:
         enabled: true
         after: CM_CAS.open+285m
@@ -974,7 +974,7 @@ settings:
       max_bar_age_minutes: 5
     cost_share:
       enabled: true
-      max_pct: 15.0
+      max_pct: 7.5
     late_cutoff:
       enabled: true
       after: CM_CAS.open+285m
@@ -989,7 +989,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Only through a recorded backtest rebuild that reports each filter and the combination (ticket T-1006): ask your developer or assistant to make the change.'
-  note: 'T-869 study (docs/reviews/2026-10/t869-improvement-study.md, 18 Oct 2026, pre-registered; 614 held-out sessions 2024-04-23..2026-10-16, MODELLED 5-minute premiums): all four filters together cut the loss from Rs 479 to Rs 243 per CE trade (-0.115 to -0.064 R) and PE to -0.029 R (interval includes zero). Harm reduction only, never an edge: the family stays UNPROVEN and held by the backtest gate until a rebuilt backtest is not negative. Thresholds read from development tables; house hypotheses, no exchange source applies.'
+  note: 'T-869 study (docs/reviews/2026-10/t869-improvement-study.md, 18 Oct 2026, pre-registered; 614 held-out sessions 2024-04-23..2026-10-16, MODELLED 5-minute premiums): all four filters together cut the loss from Rs 479 to Rs 243 per CE trade (-0.115 to -0.064 R) and PE to -0.029 R (interval includes zero). Harm reduction only, never an edge: the family stays UNPROVEN and held by the backtest gate until a rebuilt backtest is not negative. Thresholds read from development tables; house hypotheses, no exchange source applies. T-2757 (owner decision 6 Nov 2026, harm reduction): cost_share max_pct 15.0 -> 7.5. Evidence: the pre-registered research batch (commit d472649bd, core/backtest/studies/t2757_research_batch_preregistration.json, holdout read once; local-data/reviews/2026-11-06-research-batch.txt section 2): with 1.5 R targets the 15 % cap dropped only 3-5 % of holdout ideas; at 7.5 % the kept ideas lose less in R in every window and on both sides (holdout CE -0.065 -> -0.054 R, PE -0.074 -> -0.053 R a trade; rupees CE -260 -> -221, PE -285 -> -197; development CE rupees -217 -> -232 is the one figure not better) and the dropped ideas are worse than the kept ones (interval below 0). Still a loss: cards stay watch only.'
 - id: rules.direction_arbiter
   group: rules
   source:
