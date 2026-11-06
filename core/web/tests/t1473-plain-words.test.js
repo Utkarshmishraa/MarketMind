@@ -41,6 +41,9 @@ describe('plain words', () => {
       .toEqual(['NO_RECORDED_REPORTS', 'time_facts', 'UNVALIDATED', 'name match', 'unversioned']);
     expect(internalTokens(plainText('NO_RECORDED_REPORTS · time_facts · UNVALIDATED · score · not measured · unversioned'))).toEqual([]);
   });
+  it('T-3010: the fitted-value status reads in plain words', () => {
+    expect(plainText('status VALIDATED_BY_FIT')).toBe('status fitted on recorded data');
+  });
 });
 
 describe('Desk parity', () => {

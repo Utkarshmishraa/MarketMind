@@ -56,7 +56,9 @@ def test_volume_stats_recover_the_exponent_and_reject_incomplete_sessions():
 
 def test_old_behaviour_exponent_is_what_expected_volume_share_uses():
     from ideas.ideas.equity import expected_volume_share, VOLUME_PACE_EXPONENT_DEFAULT
-    assert VOLUME_PACE_EXPONENT_DEFAULT == cf.VOL_CURRENT
+    # T-3010 (owner decision 6 Nov 2026): the default is now the fitted 0.87; the study's baseline stays the 0.7 it
+    # was pre-registered against (VOL_CURRENT is the comparison value of that run, not the live default)
+    assert cf.VOL_CURRENT == 0.7 and VOLUME_PACE_EXPONENT_DEFAULT == 0.87
     assert expected_volume_share(60, 0.7, 360) == pytest.approx((60 / 360) ** 0.7)
 
 

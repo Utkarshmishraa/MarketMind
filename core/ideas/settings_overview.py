@@ -391,13 +391,93 @@ def uncovered(registry: dict, root: Path | None = None) -> list[tuple[str, str]]
     return out
 
 
+# ── VALIDATED_BY_FIT (T-3010, owner decision 6 Nov 2026 05:30 IST) ─────────────────────────────────────────────────
+# A value fitted on our own recorded data is not a primary source (VALIDATED needs one, D-004), but a pre-registered
+# fit whose holdout was read once is more than UNCALIBRATED. Such a row says VALIDATED_BY_FIT and carries
+# ``fit_evidence``: {prereg (repo path of the pre-registration, committed before the run), prereg_sha256 (of the file
+# with LF line ends: the committed bytes), report (the study report), holdout_digest (the row of
+# core/backtest/holdout_spent.jsonl recording the one holdout read: digest = prereg_sha256[:16], prereg_file = the
+# pre-registration's name), sessions {development, holdout} (both > 0), value (the fitted value = the row's own value),
+# fit_date (YYYY-MM-DD, not in the future)}. Anything missing or not matching fails the guard (closed).
+
+VALIDATED_BY_FIT = "VALIDATED_BY_FIT"
+HOLDOUT_LEDGER = "core/backtest/holdout_spent.jsonl"
+_HEX = re.compile(r"[0-9a-f]+")
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _lf_sha256(path: Path) -> str:
+    from hashlib import sha256
+    return sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
+def _ledger_rows(path: Path) -> list[dict]:
+    rows = []
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict):
+                rows.append(row)
+    return rows
+
+
+def fit_evidence_problems(fe: Any, value: Any, root: Path | None = None, status: str | None = VALIDATED_BY_FIT,
+                          today: date | None = None) -> list[str]:
+    """Why a VALIDATED_BY_FIT row's ``fit_evidence`` (``fe``) does not prove its ``value`` ([] when it does). Reads only
+    the pre-registration and the holdout ledger under ``root`` (default the repository)."""
+    base = Path(root or REPO_ROOT)
+    if status != VALIDATED_BY_FIT:
+        return [f"fit_evidence on a {status} row: only a VALIDATED_BY_FIT row carries it"]
+    if not isinstance(fe, dict):
+        return ["VALIDATED_BY_FIT needs fit_evidence {prereg, prereg_sha256, report, holdout_digest, sessions, value, "
+                "fit_date}"]
+    problems = []
+    prereg, sha = str(fe.get("prereg") or ""), str(fe.get("prereg_sha256") or "")
+    if not (len(sha) == 64 and _HEX.fullmatch(sha)):
+        problems.append(f"fit_evidence.prereg_sha256 {sha!r} is not a sha256")
+    path = base / prereg if prereg else None
+    if path is None or not path.is_file():
+        problems.append(f"fit_evidence.prereg {prereg!r} is not a file in the repository")
+    elif _lf_sha256(path) != sha:
+        problems.append(f"fit_evidence.prereg {prereg} does not hash to prereg_sha256 (changed after the fit?)")
+    if not str(fe.get("report") or "").strip():
+        problems.append("fit_evidence.report missing (the study report path)")
+    digest = str(fe.get("holdout_digest") or "")
+    if not (len(digest) == 16 and _HEX.fullmatch(digest)) or not sha.startswith(digest):
+        problems.append(f"fit_evidence.holdout_digest {digest!r} is not the pre-registration's holdout digest "
+                        "(prereg_sha256[:16])")
+    else:
+        hit = [r for r in _ledger_rows(base / HOLDOUT_LEDGER) if r.get("digest") == digest]
+        if not hit:
+            problems.append(f"fit_evidence.holdout_digest {digest}: no row in {HOLDOUT_LEDGER} (holdout not read once)")
+        elif prereg and not any(r.get("prereg_file") == Path(prereg).name for r in hit):
+            problems.append(f"fit_evidence.holdout_digest {digest}: the ledger row names another pre-registration")
+    sessions = fe.get("sessions")
+    if not (isinstance(sessions, dict) and all(type(sessions.get(k)) is int and sessions[k] > 0
+                                               for k in ("development", "holdout"))):
+        problems.append("fit_evidence.sessions needs {development, holdout} session counts > 0")
+    if "value" not in fe or _plain(fe.get("value")) != _plain(value):
+        problems.append(f"fit_evidence.value {fe.get('value')!r} is not the row's value {value!r}")
+    text = str(fe.get("fit_date") or "")
+    try:
+        day = date.fromisoformat(text) if _DAY.fullmatch(text) else None
+    except ValueError:
+        day = None
+    if day is None or day > (today or datetime.now(IST).date()):
+        problems.append(f"fit_evidence.fit_date {fe.get('fit_date')!r} is not a past YYYY-MM-DD date")
+    return problems
+
+
 def registry_problems(registry: dict, root: Path | None = None) -> list[str]:
     """Entries whose file or key does not exist, duplicate ids, missing fields, ignore rules that match nothing."""
     files, problems, seen = Files(root), [], set()
     required = ("id", "group", "source", "label", "meaning", "unit", "range", "risk_class", "status", "decided_by", "how_to_change",
                 "enforcement")
     risk = {"TRADING_RULE", "SAFETY_LIMIT", "OPERATIONS", "DISPLAY"}
-    status = {"VALIDATED", "UNVALIDATED", "UNCALIBRATED", "DECISION_PENDING", "NOT_APPLICABLE"}
+    status = {"VALIDATED", VALIDATED_BY_FIT, "UNVALIDATED", "UNCALIBRATED", "DECISION_PENDING", "NOT_APPLICABLE"}
     for entry in registry["settings"]:
         rid = entry.get("id", "?")
         for key in required:
@@ -412,6 +492,9 @@ def registry_problems(registry: dict, root: Path | None = None) -> list[str]:
             problems.append(f"{rid}: bad risk_class {entry.get('risk_class')}")
         if entry.get("status") not in status:
             problems.append(f"{rid}: bad status {entry.get('status')}")
+        if entry.get("status") == VALIDATED_BY_FIT or "fit_evidence" in entry:
+            problems += [f"{rid}: {p}" for p in fit_evidence_problems(entry.get("fit_evidence"), entry.get("default"),
+                                                                      root, entry.get("status"))]
         if entry.get("decided_by") not in ("USER", "ARCHITECT"):
             problems.append(f"{rid}: bad decided_by")
         if entry.get("enforcement") not in ENFORCEMENT_VALUES:
@@ -504,7 +587,7 @@ def code_constant_problems(registry: dict, root: Path | None = None) -> list[str
     found = code_constants_found(scope, root)
     problems: list[str] = []
     claimed: dict[tuple[str, str], int] = {}
-    status = {"VALIDATED", "UNVALIDATED", "UNCALIBRATED"}
+    status = {"VALIDATED", VALIDATED_BY_FIT, "UNVALIDATED", "UNCALIBRATED"}
     for i, entry in enumerate(block.get("constants") or []):
         cls, rel = entry.get("class"), entry.get("file", "")
         names = [entry["name"]] if entry.get("name") else list(entry.get("names") or [])
@@ -531,6 +614,9 @@ def code_constant_problems(registry: dict, root: Path | None = None) -> list[str
                 if not evidence or not all(isinstance(e, dict) and str(e.get("url", "")).startswith("https://")
                                            and e.get("title") and e.get("retrieved") for e in evidence):
                     problems.append(f"{where}: VALIDATED needs evidence [{{url, title, retrieved}}]")
+            if entry.get("status") == VALIDATED_BY_FIT or "fit_evidence" in entry:
+                problems += [f"{where}: {p}" for p in fit_evidence_problems(entry.get("fit_evidence"),
+                                                                            entry.get("value"), root, entry.get("status"))]
         elif cls in CODE_OTHER_CLASSES:
             if not entry.get("reason"):
                 problems.append(f"{where}: missing reason")
