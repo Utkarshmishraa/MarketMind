@@ -43,7 +43,7 @@ from backtest import alert_filter as af
 from backtest import ema_cross_cuts as ec
 from backtest.tools import ema_cross_timeframes_study as study
 from backtest.tools.index_study_common import ROOTS
-from shared.contracts.kite_names import INDEX_SPOT_NAMES
+from shared.contracts.kite_names import INDEX_EXCHANGE, INDEX_SPOT_NAMES
 
 TIMEFRAMES = af.TIMEFRAMES
 PAIRS = tuple(tuple(int(n) for n in p.split("/")) for p in ("5/13", "8/21", "9/20", "9/21", "10/20", "12/26", "20/50"))   # fast/slow periods
@@ -356,17 +356,16 @@ def run_split_cells(work: Path) -> None:
 # of the underlying, on the same yardstick as FRICTION_ASSUMED (premium about 2 % of spot, delta 0.5: 2 sides x 2 % / 0.5 = 0.08 x the side's %). The premium
 # only picks the table's band: about 2 % of each class's spot level, Nov 2026. MODELLED. Time of day is read at the middle of each search window.
 SPOT_PCT_PER_PREMIUM_PCT = 0.08
-CLASS_PREMIUM = {"STOCK": 35.0, "NIFTY": 500.0, "BANKNIFTY": 1150.0, "FINNIFTY": 520.0, "MIDCPNIFTY": 260.0, "SENSEX": 1650.0, "BANKEX": 1250.0, "NIFTYNXT50": 1350.0}
-WHO_CLASSES = {"STOCK": ("STOCK",), "NIFTY": ("NIFTY",), "BANKNIFTY": ("BANKNIFTY",), "OTHER INDEX": ("FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50")}   # the other indexes the replay holds
-TIME_MIDDLES = {"first 45 min": (9, 45), "10:00-11:30": (10, 45), "11:30-13:30": (12, 30), "13:30-14:30": (14, 0)}
+CLASS_PREMIUM = {"STOCK": 35.0, **dict(zip(INDEX_SPOT_NAMES, (500.0, 1150.0, 520.0, 260.0, 1350.0, 1650.0, 1250.0)))}     # in the order of INDEX_SPOT_NAMES
+WHO_CLASSES = {"STOCK": ("STOCK",), **{root: (root,) for root in ROOTS}, "OTHER INDEX": tuple(r for r in INDEX_SPOT_NAMES if r not in ROOTS and r not in INDEX_EXCHANGE)}    # the other indexes the replay holds: the NSE ones
+TIME_MIDDLES = {"first 45 min": 30, "10:00-11:30": 90, "11:30-13:30": 195, "13:30-14:30": 285}     # minutes after the open
 
 
 def class_side_pct(cls: str, time_label: str, measured: dict, stat: str = "mean") -> tuple[float, float]:
     """(one side's cost, its p90), % of premium: the table's mean half-spread (``stat`` median: the middle one, a what-if), plus the owner's measured market-order excess on an index where the table charges it."""
-    from datetime import datetime
+    from datetime import timedelta
     import option_charges
-    hour, minute = TIME_MIDDLES.get(time_label, TIME_MIDDLES["13:30-14:30"])
-    at = datetime(2026, 11, 2, hour, minute, tzinfo=ec.shared.session.IST)
+    at = ec.shared.session.fetch_start(date(2026, 11, 2)) + timedelta(minutes=TIME_MIDDLES.get(time_label, TIME_MIDDLES["13:30-14:30"]))
     cell = option_charges.friction_for(cls, CLASS_PREMIUM[cls], at=at, table=measured)
     excess = measured["execution_excess"]
     extra = excess["groups"]["INDEX|MARKET"]["excess_mean"] if cls != "STOCK" and "INDEX|MARKET" in excess["charged"] else 0.0

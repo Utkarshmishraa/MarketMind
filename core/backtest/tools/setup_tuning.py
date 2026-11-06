@@ -57,8 +57,8 @@ SETUPS: dict[int, dict] = {
 }
 # Two readings the measured costs asked for, each its own tuning with its tries counted: setup 5 on the two indexes with a liquid measured spread, and setup 3 at the median
 # spread instead of the mean (the chain quotes of those indexes have a long tail; a median fill is a hope, not a measurement of fills).
-SETUPS[6] = {**SETUPS[5], "name": "Index breakout, NIFTY and BANKNIFTY only", "rows_from": 5, "classes": ("NIFTY", "BANKNIFTY")}
-SETUPS[7] = {**SETUPS[3], "name": "FINNIFTY and MIDCPNIFTY breakdown at the MEDIAN spread", "rows_from": 3, "classes": ("FINNIFTY", "MIDCPNIFTY"), "cost": "median"}
+SETUPS[6] = {**SETUPS[5], "name": "Index breakout, the two main indexes only", "rows_from": 5, "classes": ss.ROOTS}
+SETUPS[7] = {**SETUPS[3], "name": "Other indexes breakdown with a chain quote, at the MEDIAN spread", "rows_from": 3, "classes": ss.WHO_CLASSES["OTHER INDEX"][:2], "cost": "median"}
 TIMEFRAME_STEPS = {15: (10, 15, 30), 30: (15, 30, 45), 45: (30, 45, 60)}
 
 
@@ -554,7 +554,9 @@ def expiry_check(lines: dict[int, Line], centre: int, setup: dict, cfg: dict, tu
             out["per_year"] = {str(a): {"in": round(float(y[inside & (year == a)].mean()), 3) if (inside & (year == a)).sum() >= 3 else None, "n_in": int((inside & (year == a)).sum()),
                                         "ctrl": round(float(y[same & (year == a)].mean()), 3) if (same & (year == a)).sum() >= 3 else None, "n_ctrl": int((same & (year == a)).sum())} for a in ss.YEARS}
             profile = {}
-            for lo, hi in ((0, 0), (1, 1), (2, 2), (3, 3), (4, 5), (6, 7), (8, 10), (11, 14), (15, 20), (21, 40)):
+            edges = (0, 1, 2, 3, 4, 6, 8, 11, 15, 21, 41)
+            for lo, stop_at in zip(edges, edges[1:]):
+                hi = stop_at - 1
                 m = (dte >= lo) & (dte <= hi)
                 if m.sum() >= 5:
                     profile[f"{lo}-{hi}" if lo != hi else str(lo)] = {"n": int(m.sum()), "sessions": int(len(np.unique(day[m]))), "net_r": round(float(y[m].mean()), 3)}
@@ -763,7 +765,7 @@ def run_layer_a(data: Path, work: Path) -> None:
             side_ideas += 1
             if setup["who"] == "BANKNIFTY" and r["symbol"] != "BANKNIFTY":
                 continue
-            if setup["who"] == "OTHER INDEX" and r["symbol"] in ("NIFTY", "BANKNIFTY"):
+            if setup["who"] == "OTHER INDEX" and r["symbol"] in ss.ROOTS:
                 continue
             if setup.get("classes") and r["symbol"] not in setup["classes"]:
                 continue
