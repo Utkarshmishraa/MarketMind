@@ -26,7 +26,7 @@
 - 6 Nov 17:16 IST · `5045edc7` · rolled back to 5045edc7 after 9d391510 · market-data at 5045edc7; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (63):
+**Open P0/P1 tickets** (65):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -53,13 +53,13 @@
 - T-2759 P1 (todo): EMA 9/20 vs 9/21 study done (64 variants, both indices, 5m/15m): no variant supported; 5m loses 0.16-0.77 R/t…
 - T-2762 P1 (in review): Confirmation groups (mandate 4.1-4.2): 7 groups, one vote each, stored at signal time, trend-contradiction wa…
 - T-2769 P1 (in review): Forward paper test: NIFTY BANK Supertrend(7,4) flip on 30m, ATM option, exit on opposite flip or 15:15 (PROMI…
-- … and 38 more (Development page)
+- … and 40 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
 - T-3109 (in review): News story briefing by local RAG (owner 6 Nov): per story what is known from all its reports, related earlier…
 
-**In-session checks pending** (42; open tickets whose notes say Monday or in session):
+**In-session checks pending** (43; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -86,7 +86,7 @@
 - T-3013 (in review): The ideas slow pass grows from ~50 s to ~170 s through the session (budget 150 s): keep pass timings on disk…
 - T-3019 (todo): market-data reads p95 1.2 s ALL session on 5 Nov (steady 15,534 reads p95 1217 ms vs 500 ms budget), not only…
 - T-3024 (in review): ideas still makes ~19.5k Kite history reads a day (orchestrator-candles) with both stream switches on: find w…
-- … and 17 more (Development page)
+- … and 18 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
