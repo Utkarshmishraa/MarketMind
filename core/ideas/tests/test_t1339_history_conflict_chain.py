@@ -215,6 +215,9 @@ def test_t1339_history_conflict_cold_then_warm_cache_gives_one_idea(tmp_path, mo
     kite.breakout, kite.prices = {1}, {"S000": 101.6}
     service.tuning = pacing_module.PassTuning(fast_budget_s=30.0, slow_budget_s=30.0, cycle_sleep_s=1.0)
     service.ban_list = None
+    # the lifecycle alone: the fake NIFTY is flat, so the loss filters would keep this idea out of the inbox at posting
+    # (alert review 6 Nov, finding 2; their own test is test_alert_review_first_sight)
+    monkeypatch.setattr(service_module.loss_filters, "settings", lambda params: {})
     clock = {"now": at_ist(SESSION, "10:31").astimezone(UTC)}
     service.clock = lambda: clock["now"]
     five_start = service_module.five_minute_start(SESSION)
