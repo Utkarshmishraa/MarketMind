@@ -56,6 +56,16 @@ class AiPreview(BaseModel):
     summarisedAt: str | None = None
 
 
+class NewsReport(BaseModel):
+    """T-3099: one outlet's report of a story; `summary` is its own text, empty when its feed gave only the headline."""
+    id: str | None = None
+    title: str
+    publisher: str = ""
+    url: str | None = None
+    publishedAt: str = ""
+    summary: str = ""
+
+
 class NewsItem(BaseModel):
     id: str
     title: str
@@ -79,6 +89,12 @@ class NewsItem(BaseModel):
     dedupKey: str | None = None
     sourceId: str | None = None
     ingestedAt: str | None = None
+    # T-3099: the reports grouped into this story; detail SOURCE_TEXT or HEADLINE_ONLY (None: from the old server store)
+    publisher: str | None = None
+    detail: str | None = None
+    firstReportedAt: str | None = None
+    reportCount: int = 1
+    reports: List[NewsReport] = []
 
 
 class NewsPage(BaseModel):
@@ -122,6 +138,8 @@ class NewsFreshness(BaseModel):
 class NewsListResponse(BaseModel):
     items: List[NewsItem]
     total: int
+    reportsTotal: int = 0     # T-3099: the stored reports behind `total` stories
+    hiddenNotNews: int = 0    # T-3099: price pages, sport and film left out
     page: NewsPage
     marketMood: MarketMood
     ingestion: Ingestion

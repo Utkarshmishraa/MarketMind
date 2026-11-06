@@ -36,7 +36,15 @@
         "provider": "local",
         "model": "qwen3:8b",
         "created_at": "2026-10-21T10:45:00+00:00"
-      }
+      },
+      "detail": "SOURCE_TEXT",
+      "first_reported_at": "2026-10-21T09:30:00+00:00",
+      "reports": [
+        {"dedup_key": "0123456789abcdef0123456789abcdef", "title": "Reliance Industries shares rise after quarterly results beat estimates",
+         "publisher": "Economic Times Markets", "url": "https://example.invalid/reliance", "published_at": "2026-10-21T09:30:00+00:00",
+         "summary": "Reliance Industries reported quarterly profit above analyst estimates."}
+      ],
+      "report_count": 1
     }
   ],
   "total": 1,
@@ -52,6 +60,8 @@
     "dedupe_mode": "aiad-cluster+alias"
   },
   "fetched_at": "2026-10-21T09:55:00+00:00",
+  "reports_total": 1,
+  "hidden_not_news": 0,
   "retention_days": 30,
   "writer": "aiad"
 }

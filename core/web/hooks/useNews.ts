@@ -26,15 +26,19 @@ export interface NewsParams {
   windowHours?: number;
   offset?: number;
   limit?: number;
+  /** T-3099: filtered by the server before it cuts the page */
+  region?: 'ALL' | 'IN' | 'WORLD';
+  linkedOnly?: boolean;
+  about?: string;
 }
 
 export const NEWS_POLL_MS = 60_000;
 
-export function newsQuery<T = NewsPageBody>({windowHours = 72, offset = 0, limit = 60}: NewsParams = {}, select?: (body: NewsPageBody) => T) {
+export function newsQuery<T = NewsPageBody>({windowHours = 72, offset = 0, limit = 60, region = 'ALL', linkedOnly = false, about = ''}: NewsParams = {}, select?: (body: NewsPageBody) => T) {
   return {
-    queryKey: QUERY_KEYS.news({windowHours, offset, limit}),
+    queryKey: QUERY_KEYS.news({windowHours, offset, limit, ...(region === 'ALL' ? {} : {region}), ...(linkedOnly ? {linkedOnly} : {}), ...(about ? {about} : {})}),
     // No signal: an AbortSignal would bypass createReadTransport's dedupe.
-    queryFn: () => getMarketNews({windowHours, offset, limit}) as Promise<NewsPageBody>,
+    queryFn: () => getMarketNews({windowHours, offset, limit, region, linkedOnly, about}) as Promise<NewsPageBody>,
     refetchInterval: NEWS_POLL_MS,
     staleTime: 15_000,
     // like the Dashboard's other reads: a failed read says so at once (the next poll retries), no hidden retry that leaves

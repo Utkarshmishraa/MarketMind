@@ -35,6 +35,10 @@ INDIAN_DIRECT_RSS: list[dict] = [
     {"id": "ndtv-profit",    "name": "NDTV Profit",                "url": "https://feeds.feedburner.com/ndtvprofit-latest",                             "region": "IN"},
 ]
 
+# T-3099: feeds of a whole news site, not of a markets section: their stories count as market news only with a market
+# subject (aiad.news.grouping.is_not_news; measured 6 Nov: NDTV Profit's "latest" also carries film and sport).
+GENERAL_FEEDS = frozenset({"ndtv-profit"})
+
 # Keyword -> NSE symbol fallback (server market_config._STATIC_KEYWORD_MAP)
 STATIC_KEYWORD_MAP: list[tuple[str, str]] = [
     ("reliance industries", "RELIANCE"), ("reliance", "RELIANCE"),

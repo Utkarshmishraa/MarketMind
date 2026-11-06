@@ -28,6 +28,8 @@
 .line1 > * { flex: none; }
 .line2, .line2Strong { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--f12); line-height: 18px; color: var(--muted); }
 .line2Strong { font-size: var(--f14); color: var(--text); }
+/* T-3099: a story row's own text, two lines at most; the drawer has it all */
+.lede { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--f12); line-height: 16px; color: var(--muted); }
 .sym { font-size: var(--f14); font-weight: 700; color: var(--text); }
 .move { font-weight: 600; font-variant-numeric: tabular-nums; }
 .moveNa { color: var(--faint); }
@@ -46,4 +48,7 @@
 .meta { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; font-size: var(--f12); color: var(--muted); overflow-wrap: break-word; }
 .text { margin: 0; color: var(--muted); font-size: var(--f12); overflow-wrap: break-word; }
 .label { color: var(--text); font-weight: 600; }
+/* T-3099: every outlet's report of the story */
+.reports { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.note { margin: 0; color: var(--faint); font-size: var(--f12); overflow-wrap: break-word; }
 .ai { display: grid; gap: 2px; justify-items: start; }

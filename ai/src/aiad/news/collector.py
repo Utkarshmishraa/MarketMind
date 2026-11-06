@@ -159,7 +159,8 @@ _GENERIC_CAPS = {"results", "result", "highlights", "highlight", "quarter", "ear
                  "shares", "share", "market", "markets", "india", "indian", "global", "world", "update", "updates", "news",
                  "live", "today", "report", "reports", "what", "why", "how", "this", "that", "the", "and", "for", "with",
                  "from", "after", "year", "annual", "fiscal", "full", "check", "key", "top", "big", "new", "sensex",
-                 "nifty", "here", "all", "your", "its", "will", "may", "says"}
+                 "nifty", "here", "all", "your", "its", "will", "may", "says", "ltd", "limited", "nse", "bse", "call",
+                 "calls", "price", "prices"}
 
 
 def _named_entities(title: str) -> set[str]:

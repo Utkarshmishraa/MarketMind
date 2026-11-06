@@ -102,8 +102,9 @@ export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {storie
   return [count(i0, l0, h0, s0, view.mine, 'act'), count(i1, l1, h1, s1, view.watch, 'dec'), marketKpi, newestKpi, feedKpi];
 }
 
-/** Rows a card shows before "more" (the rest under "more" in place; every row opens the drawer). */
-export const ROWS_IN_CARD = 6;
+/** Rows a card shows before "more" (the rest under "more" in place; every row opens the drawer). T-3099: 6 rows left
+ *  half the screen empty under the cards with hundreds of stories waiting behind "more". */
+export const ROWS_IN_CARD = 14;
 
 export interface CardPlan {
   id: 'mine' | 'watch' | 'yours' | 'other' | 'market' | 'none' | 'loading';

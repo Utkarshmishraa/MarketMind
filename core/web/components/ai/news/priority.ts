@@ -4,7 +4,8 @@
 //   mine    one row per stock you have an open position in or hold (positions first, then holdings)
 //   watch   one row per stock in a live MarketMind idea today
 //   other   one row per other stock in the news
-//   market  every story that names no stock ("Market-wide", T-2507): those with a channel into Indian markets first
+//   market  every story that names no stock ("Market-wide", T-2507): those many outlets carry first (T-3099), then those
+//           with a channel into Indian markets, then the newest
 // A symbol's tie is its highest one (position > holding > idea > other); inside a section rows go by tie,
 // then the newest story first. A row holds EVERY loaded story naming its symbol (newest first), so its count is honest.
 // The stock's move today: Kite's own day change for a holding, else the batched price read the page already has;
@@ -90,6 +91,10 @@ export const moveText = (pct: number | null | undefined): string => {
 const ms = (iso: string | null | undefined) => Date.parse(String(iso)) || 0;
 const newestFirst = (a: StoryView, b: StoryView) => ms(b.publishedAt) - ms(a.publishedAt);
 
+/** T-3099: a story at least this many outlets carry is what the market is talking about. */
+export const WIDELY_REPORTED_OUTLETS = 3;
+export const widelyReported = (story: StoryView) => story.outletCount >= WIDELY_REPORTED_OUTLETS;
+
 /** What a news symbol is (T-2490): one rule. An index (NIFTY50, NIFTYBANK, BANKNIFTY, SENSEX, ...), a commodity (XAUUSD,
  *  CRUDEOIL, ...), a currency pair (USDINR, EURUSD, ...) or a stock. Indices and commodities are market news, not stocks. */
 export type SymbolKind = 'index' | 'commodity' | 'currency' | 'stock';
@@ -125,7 +130,10 @@ export function groupBySymbol(stories: ReadonlyArray<StoryView>, mine: Mine = {}
   for (const story of stories) {
     const named = rowSymbols(story);
     if (!named.length) { market.push(story); continue; }
-    for (const sym of named) {
+    // T-3099 (owner: "duplicate"): a story naming ten stocks drew ten rows with one headline. It sits under each stock of
+    // yours; with none of yours, once, under the first stock it names.
+    const yours = named.filter((sym) => Object.values(sets).some((set) => set.has(sym)));
+    for (const sym of yours.length ? yours : named.slice(0, 1)) {
       const list = bySym.get(sym) || [];
       if (!list.some((s) => s.key === story.key)) list.push(story);
       bySym.set(sym, list);
@@ -144,7 +152,8 @@ export function groupBySymbol(stories: ReadonlyArray<StoryView>, mine: Mine = {}
   const mineRows = rows.filter((r) => r.tie === 'position' || r.tie === 'holding');
   const watchRows = rows.filter((r) => r.tie === 'idea');
   return {mine: mineRows, watch: watchRows, other: rows.filter((r) => r.tie === 'other'),
-    market: market.sort((x, y) => Number(Boolean(y.india)) - Number(Boolean(x.india)) || newestFirst(x, y))};
+    market: market.sort((x, y) => Number(widelyReported(y)) - Number(widelyReported(x))
+      || Number(Boolean(y.india)) - Number(Boolean(x.india)) || newestFirst(x, y))};
 }
 
 /** The symbols the page should ask prices for: every stock of yours in the news that Kite's holdings did not already
