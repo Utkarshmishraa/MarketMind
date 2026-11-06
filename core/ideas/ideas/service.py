@@ -35,6 +35,7 @@ from ideas.ideas.evidence import compute_outcome, entry_event
 from ideas.ideas.index_targets import NIFTY as NIFTY_TARGET, index_targets
 from ideas.ideas.lifecycle import STAGED_FAMILIES, TRACKING_ENDED, Idea, IdeaEvent
 from ideas.ideas import paper_trials
+from ideas.ideas import own_levels
 from ideas.ideas.options import Contract, option_bias
 from ideas.ideas.messages import render_index_levels
 from ideas.ideas.params import QuoteAgeNotConfigured, load_params, quote_max_age_seconds, staged_time
@@ -1427,6 +1428,10 @@ class IdeasService:
         created += await self._equity_sweep(background, tokens, start, now, deadline, params, sectors)
         stage_timing.lap("equity_quiet_wall_s", mark)
         mark = stage_timing.clock()
+        own_open, own_events = await self._advance_own_levels(now, tokens, params, deadline)   # T-1491
+        created += own_events
+        stage_timing.lap("own_levels_s", mark)
+        mark = stage_timing.clock()
         await self._persist_bars(today)
         stage_timing.lap("persist_bars_s", mark)
         history = self.history_calls["slow"] - history_before
@@ -1435,7 +1440,7 @@ class IdeasService:
             last_slow_pass_seconds=round(clk.monotonic() - began, 1),
             slow_symbols=len(watch) + len(background) + len(candidates),
             slow_equity_urgent=len(watch), slow_equity_quiet=len(background), slow_equity_triggered=len(triggered),
-            slow_option_lane=lane, slow_history_calls=history)
+            slow_option_lane=lane, slow_history_calls=history, own_levels_open=own_open)
         _log.info("idea_slow_pass seconds=%.1f equity_urgent=%d equity_quiet=%d option_candidates=%d option_reached=%d"
                   " option_skipped=%d option_entries=%d option_late=%d option_max_entry_delay_s=%s history_calls=%d",
                   clk.monotonic() - began, len(watch), len(background), lane["candidates"], lane["reached"],
@@ -1444,8 +1449,61 @@ class IdeasService:
                                 {"mode": mode, "equity_urgent": len(watch), "equity_quiet": len(background),
                                  "option_candidates": lane["candidates"], "option_reached": lane["reached"],
                                  "option_first": len(due), "history_calls": history, "created": created,
-                                 "open_past_ideas": len(_SETTLED_PAST.get()[1])})
+                                 "open_past_ideas": len(_SETTLED_PAST.get()[1]), "own_levels_open": own_open})
         return created
+
+    async def _advance_own_levels(self, now: datetime, tokens: dict[str, int], params: dict,
+                                  deadline: float) -> tuple[int, int]:
+        """T-1491: the open ideas that keep to their own stored levels (IdeaStore.own_levels_open, bounded), on the bars
+        closed since their last stored event; an idea with a new event is saved. Not through ``_commit``: the budget and
+        the duplicate rule decide new entries and would re-decide a stored idea's ``notify``; its stored routing stands.
+        A series that cannot be read this pass (failed, or the budget is over) waits for the next pass, never skipping a
+        bar. Returns (how many are open, how many alerts the save created)."""
+        rows = await asyncio.to_thread(self.store.own_levels_open)
+        plans: list[tuple[Idea, int, int, int | None, datetime]] = []
+        for row in rows:
+            try:
+                idea = idea_from_stored(row)
+                start = shared.session.fetch_start(idea.events[-1].at.astimezone(IST).date())
+                held = tokens.get(idea.symbol)
+                token = held if idea.kind != "OPTION" else int(idea.contract["instrument_token"])
+            except (IndexError, KeyError, TypeError, ValueError):
+                continue   # an unreadable record or an unknown session: nothing is decided on a guess
+            if token is not None:
+                plans.append((idea, bar_minutes(idea.family, idea.kind), token, held, start))
+        if not plans:
+            return len(rows), 0
+        interval = {5: "5m", 15: "15m"}
+        requests = [(token, interval[minutes], start) for _, minutes, token, _, start in plans]
+        ok = await self._prefetch(requests, now, False, deadline)
+        spots = [(held, "5m", start) for idea, _, _, held, start in plans if idea.kind == "OPTION" and held is not None]
+        if spots:
+            await self._prefetch(spots, now, False, deadline)   # the invalidation exit reads them when present
+        daily = await asyncio.to_thread(self._daily_many, sorted({p[0].symbol for p in plans if p[0].kind != "OPTION"}))
+        moved: list[Idea] = []
+        for (idea, minutes, token, held, start), good in zip(plans, ok):
+            if not good:
+                continue
+            option = idea.kind == "OPTION"
+            contexts = () if option else daily_contexts(
+                idea.symbol, daily.get(idea.symbol) or [], lookback=params["equity"]["breakout"]["lookback_sessions"])
+            spot = self.cache.bars(held, "5m", start) if option and held is not None else None
+            try:
+                if own_levels.advance(idea, self.cache.bars(token, interval[minutes], start), minutes, now, params,
+                                      contexts, spot):
+                    moved.append(idea)
+            except (KeyError, TypeError, ValueError) as exc:   # one bad record never stops the pass; nothing is saved
+                _log.warning("idea_own_levels_failed idea_id=%s symbol=%s error=%s", idea.idea_id, idea.symbol,
+                             type(exc).__name__)
+        if not moved:
+            return len(rows), 0
+        async with self.save_lock:
+            created = await asyncio.to_thread(self.store.save_ideas, moved, None, None, now,
+                                              live_session=now.astimezone(IST).date(),
+                                              own_levels=frozenset(i.idea_id for i in moved))
+            self._note_latency(self.store.last_save, now)
+            await asyncio.to_thread(self._record_outcomes, moved, None)
+        return len(rows), len(created)
 
     async def _record_pass(self, lane: str, now: datetime, today: date, seconds: float, stages: dict,
                            counts: dict) -> None:
