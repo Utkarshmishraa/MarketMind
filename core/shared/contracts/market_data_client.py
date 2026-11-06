@@ -62,6 +62,11 @@ def historical_url(instrument_token: int, interval: str) -> str:
     return f"{base_url()}/api/market/historical/{int(instrument_token)}/{interval}"
 
 
+def recorded_url() -> str:
+    """T-3109: market-data's read of what it has already recorded for one stock or index (no Kite call)."""
+    return f"{base_url()}/api/market/recorded"
+
+
 async def historical(client: Any, instrument_token: int, interval: str, start: datetime, end: datetime,
                      *, oi: bool = False) -> list[list]:
     response = await client.get(

@@ -9,16 +9,17 @@
 //   cards       one ROW PER SYMBOL (symbol, move today, why it touches you, story count, newest headline, time IST):
 //               Your trades and holdings (act) · Today's ideas (watch) · Market-wide (stories naming no stock) ·
 //               Other stocks. A row opens the drawer with every story in full.
-//   drawer      a symbol: move, why, quick view, every story; a story: headline, source, when it was captured, AI summary
-//               (labelled with its provider), the source's own text or a plain note that only the headline was captured,
-//               India context, every outlet's report with its link (T-3099).
+//   drawer      a symbol: move, why, quick view, every story; a story: headline, source, when it was captured, the source's
+//               own text or a plain note that only the headline was captured, its briefing (T-3109: ./StoryBriefing, checked
+//               AI summary, earlier stories, price since the first report, what it touches), India context, every outlet's
+//               report with its link (T-3099).
 // Index prices live in the market strip and the AI library figures on System › AI, so neither is repeated here.
 // Container only: useNews pages (GET /api/news), the reads of your positions / holdings / ideas other pages
 // already make (one React Query key each), and one batched price read of your stocks in the news.
 import {useEffect, useState, type ReactNode} from 'react';
-import {useQueries, useQuery, useQueryClient} from '@tanstack/react-query';
+import {useQueries, useQueryClient} from '@tanstack/react-query';
 import {AiLabel, PageLayout, useDrawer, type GridCard} from '@/components/ui';
-import {getKiteHoldingsResult, getMarketNews} from '@/lib/api-client';
+import {getMarketNews} from '@/lib/api-client';
 import {istDateTime, istDateTimeLong} from '@/lib/ist-format';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
@@ -28,16 +29,16 @@ import type {NewsPageBody} from '@/hooks/useNews';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
 import type {OpsBoard} from '@/hooks/useOpsBoard';
 import {useHoldings} from '@/hooks/useHoldings';
-import {kitePositionsQuery} from '@/hooks/usePersonalTrades';
-import {QUERY_KEYS, useDataset} from '@/hooks/query-core';
+import {QUERY_KEYS} from '@/hooks/query-core';
 import {useShellSession} from '@/lib/shell-session';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {plain, plainText} from '@/lib/plain-words';
 import {ContractLink} from '@/components/chart/quick-view-context';
 import {useAiStatus} from '../useAiStatus';
 import {countLine, FIRST_OFFSETS, mapFeed, NEWS_PAGE_SIZE, rowTime, WINDOWS, type StoryView} from './model';
-import {groupBySymbol, holdingSymbols, ideaSymbols, movePct, movesBySymbol, MOVE_UNAVAILABLE, positionSymbols, symbolsNeedingPrice,
-  TIE_WORD, widelyReported, type SymbolRow} from './priority';
+import {groupBySymbol, movePct, movesBySymbol, MOVE_UNAVAILABLE, symbolsNeedingPrice, TIE_WORD, widelyReported, type SymbolRow} from './priority';
+import StoryBriefing from './StoryBriefing';
+import {useNewsMine} from './useNewsMine';
 import {newsCardPlan, newsKpis, ROWS_IN_CARD, type CardPlan} from './news-screens';
 import {storiesOn} from '@/lib/story-match';
 import {INDICES} from '@/components/chart/quick-contract';
@@ -59,15 +60,18 @@ export function Move({pct}: {pct: number | null}) {
 export const HEADLINE_ONLY_NOTE = 'Only the headline was captured: this feed gives no article text. Read the original for the full story.';
 
 /** The full text of one story (the drawer). */
-export function StoryFull({story}: {story: StoryView}) {
+export function StoryFull({story, briefing = null}: {story: StoryView; briefing?: 'open' | 'on-demand' | null}) {
+  // T-3109: with a briefing the drawer has one AI text: the checked summary; the older uncited one only while there is none
+  const older = story.ai ? <div className={own.ai} data-testid="news-ai-summary"><AiLabel model={story.ai.model} provider={story.ai.provider} /><p className={own.text}>{story.ai.text}</p></div> : null;
   return <section className={own.full} data-story-full={story.key}>
     <p className={own.fullHead}>{story.url ? <a href={story.url} target="_blank" rel="noopener noreferrer">{story.title}</a> : story.title}</p>
     <p className={own.meta}><span title={story.publishedTitle}>{story.published}</span> · {story.attribution} · {placeOf(story)}</p>
     {story.symbols.length ? <p className={own.meta}>{story.symbols.map((sym) => <ContractLink key={sym} contract={{symbol: sym, exchange: 'NSE', kind: 'EQUITY'}} className="ui-chip"
       data-testid="news-symbol-chip" title={`${sym}: quick view (chart, price, levels)`}>{sym}</ContractLink>)}</p> : null}
-    {story.ai ? <div className={own.ai} data-testid="news-ai-summary"><AiLabel model={story.ai.model} provider={story.ai.provider} /><p className={own.text}>{story.ai.text}</p></div> : null}
+    {briefing ? null : older}
     {story.summary ? <p className={own.text}><span className={own.label}>From the source:</span> {story.summary}</p>
       : <p className={own.note} data-testid="news-headline-only">{HEADLINE_ONLY_NOTE}</p>}
+    {briefing ? <StoryBriefing id={story.id} open={briefing === 'open'} older={older} /> : null}
     {story.context.map((c) => <p key={c.key} className={own.text}><span className={own.label}>{c.label}</span> {c.text}</p>)}
     {story.reports.length > 1 ? <ul className={own.reports} data-testid="news-reports" aria-label="Every outlet's report of this story">
       {story.reports.map((r) => <li key={r.key} data-testid="news-report">
@@ -93,7 +97,8 @@ function SymbolDetail({row}: {row: SymbolRow}) {
       <span>· {row.stories.length} {row.stories.length === 1 ? 'story' : 'stories'}</span>
       <ContractLink contract={{symbol: row.symbol, exchange: 'NSE', kind: 'EQUITY'}} className="ui-btn" title={`${row.symbol}: quick view (chart, price, levels)`}>Chart and price</ContractLink>
     </p>
-    {row.stories.map((s) => <StoryFull key={s.key} story={s} />)}
+    {/* T-3109: the newest story's briefing at once; the others when they are opened (30 stories never ask for 30 briefings) */}
+    {row.stories.map((s, i) => <StoryFull key={s.key} story={s} briefing={i === 0 ? 'open' : 'on-demand'} />)}
   </div>;
 }
 
@@ -128,7 +133,7 @@ export function StoryRows({stories, now}: {stories: StoryView[]; now: number}) {
   return <ul className={own.rows} data-testid="news-story-rows">
     {stories.map((s) => <li key={s.key}>
       <button type="button" className={own.row} data-testid="news-story" data-region={s.region} title={s.title}
-        onClick={() => drawer.open({id: `news:story:${s.key}`, title: s.outlet || 'Story', body: <StoryFull story={s} />})}>
+        onClick={() => drawer.open({id: `news:story:${s.key}`, title: s.outlet || 'Story', body: <StoryFull story={s} briefing="open" />})}>
         <span className={own.line2Strong}>{s.title}</span>
         <span className={own.line1}>
           <time className={own.timeLead} dateTime={s.publishedAt || undefined} title={s.publishedTitle}>{rowTime(s.publishedAt, now)}</time>
@@ -257,16 +262,11 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   };
 
   // your own symbols, from reads other pages already make (one React Query key each)
-  const kitePositions = useQuery(kitePositionsQuery());
-  const holdingsRead = useQuery({queryKey: QUERY_KEYS.portfolioKiteHoldings, queryFn: () => getKiteHoldingsResult(), staleTime: 60_000, refetchOnWindowFocus: false});
-  const ideasRead = useDataset('deskIdeas');
-  const holdingRows = holdingsRead.data?.ok ? holdingsRead.data.rows : [];
-  const reads = [['positions (Kite)', kitePositions.isError, kitePositions.isPending], ['holdings (Kite)', holdingsRead.isError || holdingsRead.data?.ok === false, holdingsRead.isPending], ['ideas', ideasRead.isError, ideasRead.isPending]] as const;
+  const {kitePositions, holdingsRead, ideasRead, holdingRows, mine} = useNewsMine();
+  const reads =[['positions (Kite)', kitePositions.isError, kitePositions.isPending], ['holdings (Kite)', holdingsRead.isError || holdingsRead.data?.ok === false, holdingsRead.isPending], ['ideas', ideasRead.isError, ideasRead.isPending]] as const;
   const unread = reads.filter(([, bad]) => bad).map(([name]) => name);
   const mineState = reads.every(([, bad, pending]) => bad || pending) && reads.some(([, , pending]) => pending) ? 'loading' as const
     : unread.length === reads.length ? 'none' as const : 'ok' as const;
-  const mine = {positions: positionSymbols(kitePositions.data), holdings: holdingSymbols(holdingRows),
-    ideas: ideaSymbols(ideasRead.data)};
   const heldMoves = movesBySymbol(holdingRows, null);
   const need = symbolsNeedingPrice(groupBySymbol(feed.stories, mine), heldMoves);
   const priceRead = useHoldings(need, need.length > 0, false);   // one batched read of your stocks in the news, never one per story

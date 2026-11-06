@@ -311,6 +311,40 @@ backups, stops the stack in the freeze or flips a trading switch; record what ha
 | Manual trade journal (T-166) | MIA Session control → Manual trades; records are evidence only | Never changes MIA's risk or notifications |
 | AIAD model admission (T-117) | AIAD → Overview → Model admission: why a model is allowed or refused (VRAM/RAM after reserves) | A refusal means the model is not loaded at all — see the reason shown |
 
+## 8a. News meaning search and story briefing (T-3109, T-2453)
+
+A News story's drawer holds its briefing (`GET /api/broker/news/{id}/briefing`): what is known (local model, every sentence
+checked by code against the reports it cites), earlier related stories (30 days), the price since the first report (recorded
+bars, `GET /api/market/recorded`, no Kite call) and what it touches. Code: `ai/src/aiad/news/vectors.py`, `briefing.py`,
+`core/broker/src/services/news_briefing.py`, `core/web/components/ai/news/StoryBriefing.tsx`. A machine needs
+`ollama pull nomic-embed-text` once; without it meaning search answers "unavailable", keyword search and everything else stay.
+
+Measured on this PC, 6 Nov 2026 off-market, 3,600 real stories, RTX 5070 Ti laptop 12 GB:
+
+| What | Result |
+|---|---|
+| Speed | 120-127 stories a second (162 requests, one request p50 0.17 s); a day's 900 reports in 8 s, 30 days in under 4 minutes |
+| A request's limit | the model's context is 2048 tokens; a request above it answers HTTP 400, so a request carries at most 4,000 characters |
+| GPU memory beside Qwen | 7,355 -> 7,866 MiB (+510 MiB), both 100% GPU, when two models are allowed |
+| This PC's Ollama today | `OLLAMA_MAX_LOADED_MODELS=1`: one embedding request **evicts Qwen** (GPU 7,388 -> 2,414 MiB). The next Ask's first word went from 0.03 s to 3.6-4.2 s; with both running, 6.9 s, and embedding fell to 2.9 stories a second |
+| With two models allowed (a scratch server, the real one untouched) | no eviction; an Ask 1.34 s -> 2.19 s only while a request runs, the same 1.4 s after; embedding 71 stories a second meanwhile |
+| Search quality, 24 real queries on the 3,600 stories, judged by a title rule per query | precision at 5: learned 0.592, learned cut to 256 dimensions 0.525, BM25 0.417, hashed 0.058. MRR: 0.844 / 0.825 / 0.795 / 0.164. Found in the top 5: 0.958 / 0.917 / 0.875 / 0.208 |
+| The library's held-out set (24 documents, 36 questions, a draft, small) | recall at 1: BM25 0.786, hashed 0.25, today's hybrid 0.821, learned 0.821, BM25 + learned 0.964. Recall at 3: 0.964 / 0.393 / 0.929 / 0.964 / 1.0 |
+| A plain scan at 27,000 vectors (768 dimensions, one core, Python 3.11) | 0.47 s, 107 MiB in the file; sqlite-vec 0.026 s, the same file |
+
+So the rule is: **embedding never pushes Qwen out while it is in use.** `vectors.embed_pending` asks `/api/ps` before every
+request and waits while another model is resident, except off-session when that model has been idle for 10 minutes or more
+(its 30-minute keep-alive has under 20 left), and in the after-close chain's pass. In a session on this setting, new stories
+are therefore found by keyword (labelled in the drawer) until the close. Setting `OLLAMA_MAX_LOADED_MODELS=2` on the host
+and `AIAD_NEWS_EMBED_BESIDE_MODEL=1` on `ai` removes the wait: an owner decision (a machine setting). `AIAD_NEWS_EMBED_MODEL=`
+(empty) switches meaning search off.
+
+Store: a blob column in `news.sqlite3` (`news_vectors`, through `store.connect`), a plain scan. Chosen over sqlite-vec because
+the scan runs once per story and is then remembered, so 0.47 s against 0.026 s buys little, while sqlite-vec adds a native
+wheel to the hash-locked requirements and `enable_load_extension` on the connect path. Vectors are kept 30 days of publication
+and go with their story when the store prunes it. The ask-question side of the library (T-2453) would embed a question just
+before Qwen answers, so it waits for the same setting.
+
 ## 9. Why one machine works and another does not (same code)
 
 Each machine keeps its own state that is never in git: the daily Kite login, replay data (stock list and bars),

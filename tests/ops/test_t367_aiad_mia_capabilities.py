@@ -27,6 +27,8 @@ ROUTES = {
     "/v1/news/summaries": "knowledge/intake",   # T-2151: the after-close news summaries, the jobs client's run grant
     "/v1/news": "news/read",
     "/v1/news/items/{item_id}": "news/read",
+    "/v1/news/items/{key}/briefing": "news/read",   # T-3109: a story's briefing for the News drawer
+    "/v1/news/briefings/watch": "knowledge/intake",   # T-3109: the symbols whose stories are briefed ahead, the run grant
     "/v1/news/symbols": "news/read",   # T-2778: the Desk's advisory "stock in play" counts (ideas/news_in_play.py)
     "/v1/model/warm": "model/warm",
     "/v1/ask": "market/answer_question",   # T-2450 Ask MarketMind: the Desk answer capability, checked per sentence

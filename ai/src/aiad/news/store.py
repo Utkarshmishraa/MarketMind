@@ -19,6 +19,7 @@ from pathlib import Path
 from aiad.intelligence.safety import WITHHELD_TRADE_WORDS, forbidden_content
 from aiad.knowledge.store import connect_db
 from aiad.news.contracts import RETENTION_DAYS_DEFAULT, STALE_AFTER_SECONDS, NewsEvidence
+from aiad.news.vectors import KEEP_DAYS
 
 LEASE_SECONDS = 15 * 60
 MAX_SCAN = 5000
@@ -69,6 +70,15 @@ def connect(timeout: float = 3.0) -> sqlite3.Connection:
         -- with the provider and model that wrote it; a story without a row is "not summarised yet"
         CREATE TABLE IF NOT EXISTS news_ai_summaries (dedup_key TEXT PRIMARY KEY, text TEXT NOT NULL,
             provider TEXT NOT NULL, model TEXT NOT NULL, created_at TEXT NOT NULL);
+        -- T-3109: one meaning vector per report (aiad.news.vectors), and one checked briefing per story (aiad.news.briefing)
+        CREATE TABLE IF NOT EXISTS news_vectors (dedup_key TEXT PRIMARY KEY, published_ts REAL NOT NULL, model TEXT NOT NULL,
+            vector BLOB NOT NULL, embedded_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_news_vectors_published ON news_vectors(published_ts);
+        CREATE TABLE IF NOT EXISTS news_briefings (story_key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, lines_json TEXT NOT NULL,
+            dropped_json TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, created_at TEXT NOT NULL);
+        -- T-3109: the symbols a story's briefing is written ahead for (the broker's holdings, today's ideas); symbols only
+        CREATE TABLE IF NOT EXISTS news_watch (id INTEGER PRIMARY KEY CHECK (id = 1), symbols_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL);
         -- T-1067: every retention prune, counted (never a silent delete)
         CREATE TABLE IF NOT EXISTS news_retention_runs (run_at TEXT PRIMARY KEY, window_days INTEGER NOT NULL,
             rows_before INTEGER NOT NULL, rows_after INTEGER NOT NULL, pruned INTEGER NOT NULL,
@@ -165,6 +175,10 @@ def prune(conn: sqlite3.Connection, now: datetime) -> dict:
                      "AND dedup_key NOT IN (SELECT dedup_key FROM news_archive)")
         conn.execute("DELETE FROM news_aliases WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items) "
                      "AND dedup_key NOT IN (SELECT dedup_key FROM news_archive)")   # the copied old ids stay resolvable
+        # T-3109: vectors and briefings go with their story, and vectors past their 30 days (aiad.news.vectors.KEEP_DAYS)
+        conn.execute("DELETE FROM news_vectors WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items) OR published_ts < ?",
+                     (now.timestamp() - KEEP_DAYS * 86400,))
+        conn.execute("DELETE FROM news_briefings WHERE story_key NOT IN (SELECT dedup_key FROM news_items)")
         conn.execute("DELETE FROM news_runs WHERE run_at NOT IN (SELECT run_at FROM news_runs ORDER BY run_at DESC LIMIT 200)")
         after = conn.execute("SELECT COUNT(1) FROM news_items").fetchone()[0]
         conn.execute("INSERT OR REPLACE INTO news_retention_runs VALUES (?, ?, ?, ?, ?, ?)",
@@ -352,6 +366,35 @@ def warm_default_window(conn: sqlite3.Connection, now: datetime) -> None:
     for key in [k for k in _WINDOWS if k[0] == str(db_path()) and k[1] != DEFAULT_WINDOW_HOURS]:
         del _WINDOWS[key]
     _window_groups(conn, DEFAULT_WINDOW_HOURS, now)
+
+
+STORY_SEARCH_HOURS = 96   # a report's story is found among the reports this close to it (grouping joins within 48 h)
+
+
+def story_group(conn: sqlite3.Connection, key: str, now: datetime | None = None) -> list[dict]:
+    """T-3109: every report of the story that holds report `key`, newest first (the same rule as the page: grouping). The
+    default window's groups when it is held there, else the reports around it; [] for a key not in news_items."""
+    from aiad.news import grouping
+
+    row = conn.execute("SELECT payload_json FROM news_items WHERE dedup_key = ?", (key,)).fetchone()
+    if not row:
+        return []
+    now = now or datetime.now(UTC)
+    for _, group in _window_groups(conn, DEFAULT_WINDOW_HOURS, now):
+        if any(s.get("dedup_key") == key for s in group):
+            return group
+    story = json.loads(row[0])
+    at = _ts(story.get("published_at"))
+    if at is None:
+        return [story]
+    lo = datetime.fromtimestamp(at - STORY_SEARCH_HOURS * 3600, UTC).isoformat()
+    hi = datetime.fromtimestamp(at + STORY_SEARCH_HOURS * 3600, UTC).isoformat()
+    rows = conn.execute("SELECT payload_json FROM news_items WHERE published_at >= ? AND published_at <= ? "
+                        "ORDER BY published_at DESC", (lo, hi)).fetchall()
+    for group in grouping.group_stories([json.loads(r[0]) for r in rows]):
+        if any(s.get("dedup_key") == key for s in group):
+            return group
+    return [story]
 
 
 def _about(story: dict, terms: list[str]) -> bool:

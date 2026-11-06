@@ -31,6 +31,8 @@ export interface ReportView {key: string; title: string; publisher: string; url:
 
 export interface StoryView {
   key: string;
+  /** T-3109: the server's id (a dedup key), which its briefing is read by; null when it gave none */
+  id: string | null;
   title: string;
   url: string | null;
   attribution: string;
@@ -99,6 +101,7 @@ export function mapStory(raw: NewsStory, now = Date.now()): StoryView {
   const reports = Array.isArray(item.reports) ? item.reports : [];
   return {
     key: storyKey(item),
+    id: item.id ? String(item.id) : null,
     title: item.title || 'Untitled story',
     url: safeHttpUrl(item.url),   // T-2498: the one outside-link rule
     attribution: newsAttribution(item),

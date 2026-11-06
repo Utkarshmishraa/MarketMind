@@ -2597,6 +2597,9 @@ class IdeasService:
                                      if v.get("session") == today.isoformat() and v.get("reason") == QUOTE_PENDING),
             # T-2402: symbols worked again at a lane end once their strike quote was fetched; how many were then decided
             strike_second_look=counts["second_look"], strike_second_look_resolved=counts["second_look_resolved"])
+        if commit is not None:   # T-3111: the lane's counters outlive a restart (why-quiet read); recording only
+            from ideas.ideas import quiet_log
+            await asyncio.to_thread(quiet_log.record_lane_pass, self.store, self.state["timeliness"], clock())
         if commit is not None:   # T-2960 / T-2965 / T-2782: live passes only; a failure is the trials' alone
             try:
                 await self._paper_trials(clock(), index_list, contracts, session_start, deadline, params, open_ids)

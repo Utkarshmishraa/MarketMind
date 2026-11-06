@@ -19,7 +19,8 @@ for history. The library is explanation only: no MIA decision, gate, sizing or a
 T-2453 (owner D5, 30 Oct): an Ask question may name several stocks or indices ("Compare TATAMOTORS and Maruti"):
 each named one gets library stories (``retrieve_for``: up to LIBRARY_SYMBOLS, taken in turn so each has a slot, one
 story once), and a question naming none reads the market's own stories (the NIFTY 50's) instead of none. The library
-stays keyword-based: a meaning-based (embedding) search needs a local embedding model on the PC, an owner decision.
+stays keyword-based: nomic-embed-text is on the PC since 6 Nov (T-3109, news stories only, docs/OPERATIONS.md 8a), but a question
+embedded just before Qwen answers would evict Qwen while this PC's Ollama holds one model, so this waits for that setting.
 """
 from __future__ import annotations
 
