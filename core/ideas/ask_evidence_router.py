@@ -8,8 +8,11 @@ GET  /api/ideas/ask/evidence?symbol=  the facts card: computed here with NO AI, 
      family's backtest line (family_evidence), the F&O ban list and the newest library stories (AIAD knowledge search).
      A missing part says ``available: false`` with the reason; nothing is invented.
 POST /api/ideas/ask  {question, symbol?, conversation_id?}: the same facts, then AIAD ``POST /v1/ask`` writes the
-     answer; AIAD returns only sentences that passed its wording guard and figure check, with the provider label. The
-     owner's positions are not part of these facts (owner-only data stays out of this first version).
+     answer; AIAD returns only sentences that passed its wording guard and figure check, with the provider label.
+T-3045 a question naming a contract (ask_contract.find_contract: tradingsymbol or plain form) reads the facts of its
+     underlying plus the contract's own: quote and modelled figures, events up to expiry, the arithmetic of what must
+     happen, the known cost of each path, and the owner's own position. The position is owner-only: only the web server
+     marks an owner's request (ask_contract.OWNER_READ_HEADER, lib/owner-private.mjs); without the mark it is not read.
 POST /api/ideas/ask/stream  the same turn as server-sent events (T-2458): ``facts`` (the card, at once), then AIAD
      ``POST /v1/ask/stream`` relayed event by event (start, each checked sentence with its citation, done with the
      provider label). When AIAD cannot stream (not set up, unreachable, busy with another answer, an older AIAD) the
@@ -24,17 +27,20 @@ import logging
 import os
 import re
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, AsyncIterator, Awaitable, Callable
 
 import httpx
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+
+from ideas import ask_contract
 
 log = logging.getLogger(__name__)
 
 ASK_PART_TIMEOUT_S = 1.5      # each facts part: the card is served in under a second or two even when a source hangs
+ASK_CONTRACT_PART_S = 3.0     # a contract's quote and the owner's position: a thin contract's quote may need one Kite read
 ASK_AI_WAIT_S = 115.0         # AIAD answers within 110 s (its own cap); under the web write proxy's 120 s
 FAMILY_KEEP_S = 300.0         # the family backtest table changes only with a deploy or a research run
 NEWS_LIMIT = 5
@@ -62,6 +68,21 @@ def price_part(ctx: dict[str, Any] | None) -> dict[str, Any]:
             "change": ctx.get("spot_change"), "change_pct": ctx.get("spot_change_pct"),
             "source": ctx.get("source"), "as_of": ctx.get("as_of"), "live": bool(ctx.get("live")),
             "stale": bool(ctx.get("stale")), "refreshing": bool(ctx.get("refreshing"))}
+
+
+def stock_price_part(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    """T-3045: the price of a stock outside the served option chains, from market-data's one quote route (the stream
+    first). Live 6 Nov: IDFCFIRSTB read 'not read yet' for ever because the market read is built only from a chain."""
+    last = (row or {}).get("last_price") if isinstance(row, dict) else None
+    if not isinstance(last, (int, float)) or isinstance(last, bool) or last <= 0:
+        return None
+    close = (row.get("ohlc") or {}).get("close")
+    change = round(last - close, 2) if isinstance(close, (int, float)) and close else None
+    stream = row.get("stream") if isinstance(row.get("stream"), dict) else {}
+    return {"available": True, "last": last, "previous_close": close, "change": change,
+            "change_pct": round(change / close * 100, 2) if change is not None else None,
+            "source": row.get("feed") or "KITE", "as_of": row.get("last_trade_time") or row.get("timestamp"),
+            "live": stream.get("state") == "LIVE", "stale": False, "refreshing": False, "label": stream.get("label")}
 
 
 def levels_part(ctx: dict[str, Any] | None) -> dict[str, Any]:
@@ -235,7 +256,9 @@ class AskBody(BaseModel):
 
 def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, context_fn=None, family_fn=None,
                  news_fn=None, ask_fn=None, ask_stream_fn=None, today_fn=None, clock: Callable[[], float] = time.monotonic,
-                 part_timeout: float = ASK_PART_TIMEOUT_S) -> APIRouter:
+                 part_timeout: float = ASK_PART_TIMEOUT_S, tracker_url: str | None = None, positions_fn=None,
+                 contract_quote_fn=None, stock_quote_fn=None, iv_history_fn=None, events_fn=None, known_root_fn=None,
+                 now_fn=None, model_cfg: dict | None = None) -> APIRouter:
     router = APIRouter()
     family_cache: dict[str, Any] = {}
     from ideas.read_flights import KeptAnswers
@@ -247,11 +270,164 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
         from ideas.clock import IST
         return datetime.now(IST).date().isoformat()
 
+    def now() -> datetime:
+        if now_fn is not None:
+            return now_fn()
+        from ideas.clock import IST
+        return datetime.now(IST)
+
     async def context(symbol: str) -> dict:
         if context_fn is not None:
             return await context_fn(symbol)
         from ideas.market_context import shared_context
-        return await shared_context().get(symbol, wait=False)   # never waits on market-data; no new Kite call
+        svc = shared_context()
+        if svc.answered(symbol):
+            return await svc.get(symbol, wait=False)   # the newest answer this process has, labelled; no wait
+        # T-3045 (live 6 Nov: 'not read yet' on the first question about any share nobody had opened): a first read is
+        # waited for within the part's deadline and finishes behind it, so the next card has it
+        task = asyncio.ensure_future(svc.get(symbol, wait=True))
+        task.add_done_callback(lambda t: t.cancelled() or t.exception())
+        return await asyncio.shield(task)
+
+    async def stock_quote(symbol: str) -> dict | None:
+        if stock_quote_fn is not None:
+            return await stock_quote_fn(symbol)
+        from ideas.loopback_url import market_data_url, service_client
+        instrument = f"NSE:{symbol}"
+        async with service_client(part_timeout) as client:
+            r = await client.get(f"{market_data_url()}/api/market/quotes", params={"symbols": instrument})
+        r.raise_for_status()
+        return (r.json().get("quotes") or {}).get(instrument)
+
+    async def owner_positions() -> tuple[dict, dict]:
+        """(GET /api/trades/personal/positions, GET .../prices): the trades service's own reads, for the owner only."""
+        if positions_fn is not None:
+            return await positions_fn()
+        if not tracker_url:
+            raise RuntimeError("Trade Tracker URL not configured")
+        from ideas.loopback_url import service_client
+        base = tracker_url.rstrip("/")
+        async with service_client(ASK_CONTRACT_PART_S) as client:
+            rows, prices = await asyncio.gather(client.get(f"{base}/api/trades/personal/positions"),
+                                                client.get(f"{base}/api/trades/personal/prices"))
+        rows.raise_for_status()
+        return rows.json(), (prices.json() if prices.status_code == 200 else {})
+
+    async def contract_quote(contract: dict) -> tuple[dict | None, str | None]:
+        """One contract's quote through the one quote reader: the stream or cache at once, else one waiting read."""
+        if contract_quote_fn is not None:
+            return await contract_quote_fn(contract)
+        from ideas.ideas import liquidity
+        symbol = contract["tradingsymbol"]
+        shown = (await liquidity.prefetch_contract_quotes([contract], wait=False)).get(symbol) or (None, None)
+        if shown[0] is not None:
+            return shown
+        return (await liquidity.prefetch_contract_quotes([contract])).get(symbol) or (None, "no quote was returned")
+
+    async def iv_history(underlying: str, day: str, current_iv: float | None) -> dict | None:
+        from ideas import option_guide
+        if iv_history_fn is not None:
+            values = await iv_history_fn(underlying, day)
+        else:
+            from ideas.loopback_url import market_data_url, service_client
+            from shared.contracts import market_data_client
+            async with service_client(part_timeout) as client:
+                values = await market_data_client.atm_iv_history(client, underlying, day, root=market_data_url())
+        cfg = config_of()
+        rank = option_guide.iv_percentile(option_guide.plausible_iv_history(values, cfg), current_iv,
+                                          int(cfg["iv_history"]["min_days"]))
+        return {"percentile": rank["value"], "sessions": rank["history_days"],
+                "basis": "this underlying's recorded at-the-money IV per session"} if rank["value"] is not None else None
+
+    async def event_check(underlying: str, expiry: date | None, at: datetime) -> dict | None:
+        if events_fn is not None:
+            return await events_fn(underlying, expiry)
+        from ideas.ideas.event_check import for_card
+        return await asyncio.to_thread(for_card, underlying=underlying, kind="OPTION", expiry=expiry, horizon=None, now=at)
+
+    cfg_kept: dict[str, Any] = {}
+
+    def config_of() -> dict:
+        if model_cfg is not None:
+            return model_cfg
+        if "cfg" not in cfg_kept:
+            from shared.contracts import option_facts
+            cfg_kept["cfg"] = option_facts.load_config()
+        return cfg_kept["cfg"]
+
+    def known_root(root: str) -> bool:
+        """A plain form's name: an index or an F&O underlying of Kite's list; the list unread: a stock word stays a word."""
+        from shared.contracts import kite_names
+        if kite_names.is_index(root):
+            return True
+        if known_root_fn is not None:
+            return known_root_fn(root)
+        if cfg_kept.get("universe_day") != today():   # the one reader of the list (the event check's), once a day
+            from ideas.ideas.event_check import shared_inputs
+            try:
+                cfg_kept["universe"] = shared_inputs()["universe"]
+            except Exception as exc:   # noqa: BLE001 - unread list: a plain form is not taken for a contract, and logged
+                log.warning("ask_universe_unread error=%s", type(exc).__name__)
+                cfg_kept["universe"] = None
+            cfg_kept["universe_day"] = today()
+        return root in (cfg_kept["universe"] or ())
+
+    async def contract_parts(contract: dict, items: dict, table: Any, owner: bool, at: datetime) -> tuple[dict, dict]:
+        """The contract's parts of the card (T-3045): (the contract as settled, its parts). The position is read and
+        passed on only for the owner."""
+        import shared.session
+        from shared.contracts import option_facts
+        day = at.astimezone(option_facts.IST).date()
+        row, position = None, {"available": False, "private": True, "reason": ask_contract.PRIVATE_LINE}
+        if owner:
+            read, err = await _part(owner_positions, ASK_CONTRACT_PART_S, "your positions")
+            if err:
+                position = missing(err)
+            else:
+                body, prices = read
+                row = ask_contract.match_position(body.get("items") if isinstance(body, dict) else None, contract)
+                if row is not None:
+                    row = ask_contract.overlay_price(row, prices)
+                    if str(row.get("tradingsymbol") or "").upper() != contract["tradingsymbol"]:
+                        contract = ask_contract.with_symbol(contract, str(row["tradingsymbol"]).upper())
+                    contract = {**contract, "month_assumed": False, "name": row.get("display_name") or contract.get("name")}
+                position = ask_contract.position_part(row, at)
+        wanted = {**contract, **({k: row[k] for k in ("instrument_token", "lot_size", "expiry") if row.get(k)} if row else {})}
+        got, q_err = await _part(lambda: contract_quote(wanted), ASK_CONTRACT_PART_S, "the contract's quote")
+        quote, reason = got if got else (None, q_err)
+        later = ask_contract.next_month_symbol(contract, day) if quote is None and row is None else None
+        if later:
+            moved = ask_contract.with_symbol(contract, later)
+            got, _ = await _part(lambda: contract_quote(moved), ASK_CONTRACT_PART_S, "the contract's quote")
+            if got and got[0] is not None:
+                contract, quote, reason = moved, got[0], None
+        q = ask_contract.quote_fields(quote)
+        expiry = ask_contract.day_of((row or {}).get("expiry") or q["expiry"] or contract.get("expiry"))
+        last = q["last"] if q["last"] is not None else (row or {}).get("ltp")
+        cfg = config_of()
+        spot = (items.get("price") or {}).get("last")
+        spot = spot if spot is not None else (row or {}).get("underlying_ltp")   # the trades service's own read of it
+        model = ask_contract.greeks(spot=spot, strike=contract.get("strike"), side=contract.get("option_type"), last=last,
+                                    expiry=expiry, now=at, cfg=cfg) if contract["kind"] == "OPTION" else {}
+        (ranked, _), (check, ev_err) = await asyncio.gather(
+            _part(lambda: iv_history(contract["underlying"], day.isoformat(), model.get("iv_pct")), part_timeout,
+                  "the volatility history"),
+            _part(lambda: event_check(contract["underlying"], expiry, at), part_timeout, "the event check"))
+        left = shared.session.trading_sessions_to_expiry(day, expiry, holidays=option_facts.holidays()) if expiry else None
+        card = ask_contract.contract_part(contract, quote, reason, row, model, ranked, left, expiry)
+        family = None
+        source = ((row or {}).get("levels") or {}).get("source") if row else None
+        if isinstance(source, dict) and source.get("idea_id") and not items["idea"].get("available"):
+            found, _ = await _part(lambda: asyncio.to_thread(idea_store.idea, source["idea_id"], "compact"), part_timeout,
+                                   "the idea store")
+            family = found.get("family") if isinstance(found, dict) else None
+        parts = {"position": position, "contract": card,
+                 "events": ask_contract.events_part(None if ev_err else check, expiry),
+                 "arithmetic": ask_contract.arithmetic_part(contract, card, position, model, spot),
+                 "paths": ask_contract.paths_part(contract, card, position, model, expiry, at, cfg)}
+        if family:   # the family of the signal the owner's levels came from, when no idea is live today
+            parts["backtest"] = {**backtest_part(table, family), "basis": "the idea family of the signal behind your levels"}
+        return contract, parts
 
     async def ideas() -> list[dict]:
         from ideas.ideas.store import LATEST_SESSION
@@ -296,9 +472,12 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
         task.add_done_callback(lambda t: t.cancelled() or t.exception())   # a late failure is not an unhandled error
         return await asyncio.shield(task)
 
-    async def facts(symbol: str | None) -> dict[str, Any]:
+    async def facts(asked: str | None, question: str | None = None, owner: bool = False) -> dict[str, Any]:
         started = clock()
         day = today()
+        at = now()
+        contract = ask_contract.find_contract(asked, question, date.fromisoformat(day), known_root)
+        symbol = contract["underlying"] if contract else asked
         ctx_symbol = symbol or MARKET_SYMBOL
         (ctx, ctx_err), (rows, ideas_err), (table, fam_err), (ban, ban_err), (found, news_err), (nifty, _) = await asyncio.gather(
             _part(lambda: context(ctx_symbol), part_timeout, "the market read"),
@@ -306,21 +485,34 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
             _part(family_table, part_timeout, "the backtest table"),
             _part(lambda: ban_load(day), part_timeout, "the ban list"),
             _part(lambda: news(symbol), part_timeout, "the news library"),
-            _part(nifty_context, part_timeout, "the NIFTY context") if ctx_symbol == MARKET_SYMBOL
+            _part(nifty_context, part_timeout, "the NIFTY context") if ctx_symbol == MARKET_SYMBOL or contract
             else _part(lambda: asyncio.sleep(0), part_timeout, "no NIFTY read needed"))
         idea = idea_part(rows, symbol) if not ideas_err else missing(ideas_err)
         items = {
             "price": price_part(ctx) if not ctx_err else missing(ctx_err),
             "levels": levels_part(ctx) if not ctx_err else missing(ctx_err),
-            "trend": trend_part(None if ctx_err else ctx, nifty),
+            "trend": trend_part(None if ctx_err else ctx, nifty if ctx_symbol == MARKET_SYMBOL else None),
             "idea": idea,
             "backtest": backtest_part(table, idea.get("family")) if not fam_err else missing(fam_err),
             "ban_list": ban_part(ban, symbol, day) if not ban_err else missing(ban_err),
             "news": news_part(found) if not news_err else missing(news_err),
         }
+        if symbol and not items["price"].get("available"):
+            from shared.contracts import kite_names
+            if not kite_names.is_index(symbol):   # a stock with no served chain still has a price (T-3045)
+                row, _ = await _part(lambda: stock_quote(symbol), part_timeout, "the stock's quote")
+                items["price"] = stock_price_part(row) or items["price"]
+        if contract:
+            items["market_trend"] = {**trend_part(None, nifty), "scope": "the whole market (NIFTY)"}
+            contract, parts = await contract_parts(contract, items, None if fam_err else table, owner, at)
+            items.update(parts)
+        closed = ask_contract.market_note(at)
         return {"symbol": symbol, "market_symbol": None if symbol else ctx_symbol, "session": day,
+                **({"contract": contract["tradingsymbol"], "contract_name": contract.get("name")} if contract else {}),
                 "as_of": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                "data_mode": "LIVE session (decision support only: MarketMind never places orders)",
+                "data_mode": (f"LAST GOOD values: {closed['note']} (decision support only: MarketMind never places orders)"
+                              if closed else "LIVE session (decision support only: MarketMind never places orders)"),
+                **({"market": closed} if closed else {}),
                 "ai": False, "took_ms": round((clock() - started) * 1000), "items": items}
 
     def symbol_of(raw: str | None) -> str | None:
@@ -329,25 +521,28 @@ def build_router(idea_store, ban_list_store, *, repo=None, nifty_fn=None, contex
             raise HTTPException(422, "symbol must be a share or index name")
         return value or None
 
+    def is_owner(request: Request) -> bool:
+        """T-3045: only the web server sets this, for the owner (lib/owner-private.mjs); absent = not the owner."""
+        return request.headers.get(ask_contract.OWNER_READ_HEADER) == "1"
+
     @router.get("/api/ideas/ask/evidence")
-    async def ask_evidence(symbol: str | None = Query(default=None, max_length=30)):
-        return await facts(symbol_of(symbol))
+    async def ask_evidence(request: Request, symbol: str | None = Query(default=None, max_length=30),
+                           question: str | None = Query(default=None, max_length=500)):
+        return await facts(symbol_of(symbol), question, is_owner(request))
 
     @router.post("/api/ideas/ask")
-    async def ask(body: AskBody):
-        symbol = symbol_of(body.symbol)
-        card = await facts(symbol)
-        request = {"question": body.question, "facts": card, "symbol": symbol,
+    async def ask(body: AskBody, http: Request):
+        card = await facts(symbol_of(body.symbol), body.question, is_owner(http))
+        request = {"question": body.question, "facts": card, "symbol": card["symbol"],
                    "conversation_id": body.conversation_id}
         answer = await (ask_fn(request) if ask_fn is not None else aiad_ask(request))
         return {"facts": card, "answer": answer}
 
     @router.post("/api/ideas/ask/stream")
-    async def ask_stream(body: AskBody):
+    async def ask_stream(body: AskBody, http: Request):
         """T-2458: the facts card at once, then the answer sentence by sentence as AIAD checks it (module doc)."""
-        symbol = symbol_of(body.symbol)
-        card = await facts(symbol)
-        request = {"question": body.question, "facts": card, "symbol": symbol,
+        card = await facts(symbol_of(body.symbol), body.question, is_owner(http))
+        request = {"question": body.question, "facts": card, "symbol": card["symbol"],
                    "conversation_id": body.conversation_id}
 
         async def events():

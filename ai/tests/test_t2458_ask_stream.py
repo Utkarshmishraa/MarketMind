@@ -102,7 +102,7 @@ def test_a_fake_streaming_model_gives_checked_sentences_in_order_with_citations(
     assert [s["text"] for s in sentences] == ["TATASTEEL last traded at 812.5 at 14:32 (Kite).",
                                               "Support is 801 and resistance is 826.",
                                               "September sales rose 9 per cent in the latest report.",
-                                              "The trend is not available."]
+                                              "Not available right now: this share's trend."]   # T-3045: the one gaps line
     assert [s["index"] for s in sentences] == [0, 1, 2, 3]
     assert sentences[0]["citation"] == {"sources": [], "facts": ["price"]}
     assert sentences[1]["citation"] == {"sources": [], "facts": ["levels"]}
@@ -145,7 +145,7 @@ def test_the_desk_answer_checks_run_on_each_sentence(conn, monkeypatch):
     stream_turn(conn, SAY, [])
     per_sentence = [a for a, whole in calls if not whole]
     assert per_sentence == ["TATASTEEL last traded at 812.5 at 14:32 (Kite).", "Support is 801 and resistance is 826.",
-                            "September sales rose 9 per cent in the latest report.", "The trend is not available."]
+                            "September sales rose 9 per cent in the latest report."]   # T-3045: a gap sentence is dropped first
     assert any(whole for _a, whole in calls)              # and the whole reply once, for the observation record
 
 

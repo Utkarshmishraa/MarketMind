@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { middleware } from '../middleware.js';
 import { hostRefusal, LOOPBACK_WRITE_HEADER } from '../lib/host-guard.mjs';
+import { OWNER_READ_HEADER } from '../lib/owner-private.mjs';
 import { createWriteProxyService } from '../lib/server/service-write/write-proxy-service.server.js';
 
 const request = (pathname, {method = 'GET', host = 'localhost:3000', origin, site = 'same-origin'} = {}) => {
@@ -75,6 +76,35 @@ describe('app access through localhost and private Tailscale Serve', () => {
     expect(await forwarded({host: '127.0.0.1:4000'})).toBe('1');
     expect(await forwarded({host: 'utkarsh-1.tailfa041a.ts.net', [LOOPBACK_WRITE_HEADER]: '1'})).toBeNull();
     expect(await forwarded({host: 'localhost:3000', 'tailscale-user-login': 'owner@example.com'})).toBeNull();
+  });
+
+  // T-3045: Ask's facts carry the owner's position only with this mark; a viewer may ask, but never gets it
+  it('marks a proxied read as the owner\'s only for the owner and removes a browser copy everywhere', async () => {
+    const mark = (response) => response.headers.get(`x-middleware-request-${OWNER_READ_HEADER}`);
+    const read = (host, login, forged) => {
+      const req = request('/api/ideas/ask/evidence?symbol=SIMSTOCK26NOV77CE', {host});
+      if (login) req.headers.set('tailscale-user-login', login);
+      if (forged) req.headers.set(OWNER_READ_HEADER, '1');
+      return middleware(req);
+    };
+    expect(mark(await read('127.0.0.1:4000'))).toBe('1');
+    expect(mark(await read('utkarsh-1.tailfa041a.ts.net', null, true))).toBeNull();   // the viewer's forged copy
+    expect(mark(await read('127.0.0.1:4000', 'owner@example.com', true))).toBeNull();
+    const direct = request('/api/service-write/ideas/ask', {method: 'POST', host: 'utkarsh-1.tailfa041a.ts.net', origin: 'https://utkarsh-1.tailfa041a.ts.net'});
+    direct.headers.set(OWNER_READ_HEADER, '1');
+    expect(mark(await middleware(direct))).toBeNull();
+  });
+
+  it('the write proxy marks an ask as the owner\'s only for the owner, never trusting a browser copy', async () => {
+    const forwarded = async (headers) => {
+      const upstream = vi.fn().mockResolvedValue(new Response('{}', {status: 200}));
+      const service = createWriteProxyService({backendUrl: () => 'http://ideas:8001', request: upstream, tokenHeaders: () => ({})});
+      await service.forward('ideas', 'api/ideas/ask', '', 'POST', new Headers(headers), new ArrayBuffer(0));
+      return upstream.mock.calls[0][1].headers.get(OWNER_READ_HEADER);
+    };
+    expect(await forwarded({host: '127.0.0.1:4000'})).toBe('1');
+    expect(await forwarded({host: 'utkarsh-1.tailfa041a.ts.net', [OWNER_READ_HEADER]: '1'})).toBeNull();
+    expect(await forwarded({host: 'localhost:3000', 'tailscale-user-login': 'owner@example.com', [OWNER_READ_HEADER]: '1'})).toBeNull();
   });
 
   it('keeps rejecting cross-site writes', async () => {
