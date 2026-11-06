@@ -73,6 +73,8 @@ function engineLine(e) {
     return `Live ticks in ${e.tick_minutes} of ${e.expected_minutes} session minutes, closed bars in ${e.bar_minutes}.`
       + (quiet.length ? ` No tick: ${quiet.slice(0, 3).map(run).join(', ')}${e.quiet_runs > 3 ? ', …' : ''}.` : '');
   }
+  // T-3018: the collector rests off-market (the service decides it through shared.session): said plainly, not an error
+  if (e.status === 'resting') return `Live ticks and bars per minute: ${e.why}.`;
   if (e.status === 'error') return `Live ticks and bars per minute: could not check (${e.why || 'the collector did not answer'}).`;
   if (e.status === 'not_kept') return 'Live ticks and bars per minute: not kept for this day (the collector kept no counts).';
   return 'Live ticks and bars per minute: not recorded here.';

@@ -33,6 +33,8 @@ export function datasetRow(row) {
  *  glance row's label and value ("8,12,345 accepted · 7 rejected"). */
 export function ticksLine(ticks) {
   if (!ticks) return null;
+  // T-3018: off-market the night rest stops the collector on purpose: resting is information, never "Not read"
+  if (ticks.state === 'resting') return {level: 'info', label: 'Ticks', value: 'Resting', text: `Ticks: ${ticks.text}.`};
   if (ticks.state === 'unavailable') return {level: 'watch', label: 'Ticks', value: 'Not read', text: `Ticks: ${ticks.text}`};
   const why = (ticks.reasons || []).map(r => `${r.text} ${count(r.count)}`).join(', ');
   return {level: ticks.rejected ? 'watch' : 'info', label: `Ticks ${ticks.label}`,
