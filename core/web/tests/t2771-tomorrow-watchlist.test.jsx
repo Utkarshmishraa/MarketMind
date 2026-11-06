@@ -34,6 +34,20 @@ const UPCOMING = {state: 'UPCOMING', desk_visible: true, label: 'RESEARCH', titl
   results: RESULTS, advisory: 'Picked from closing prices. For research only.'};
 
 describe("Tomorrow's watchlist", () => {
+  it("lists this evening's stream stocks, each with why it is on the list", () => {
+    const block = {...UPCOMING, stream_list: {state: 'READY', count: 1, text: 'Stocks on the live stream: 1 chosen this evening',
+      names: [{symbol: 'RAIN', why: '0.9% from its upside level 239.10'}]}};
+    const html = render(<TomorrowWatchlist block={block} />);
+    expect(html).toContain('Stocks on the live stream: 1 chosen this evening');
+    expect(html).toContain('<b>RAIN</b>');
+    expect(html).toContain('0.9% from its upside level 239.10');
+  });
+  it('says so when no evening list is written', () => {
+    const block = {...UPCOMING, stream_list: {state: 'NONE', count: 0, names: [], text: 'Stocks on the live stream: not written yet'}};
+    const html = render(<TomorrowWatchlist block={block} />);
+    expect(html).toContain('data-testid="watchlist-stream-text"');
+    expect(html).not.toContain('data-testid="watchlist-stream-item"');
+  });
   it('shows the count before the open and each pick in short sentences', () => {
     const html = render(<TomorrowWatchlist block={UPCOMING} />);
     expect(html).toContain('data-testid="desk-watchlist"');

@@ -44,6 +44,18 @@ export function WatchlistResults({results, previous}) {
   </section>;
 }
 
+/** Owner, 7 Nov 2026: the stocks chosen this evening for the next session's live stream, each with why it is on the list. */
+export function StreamList({text, names}) {
+  if (!text) return null;
+  if (!names.length) return <p className={styles.wlMuted} data-testid="watchlist-stream-text">{text}</p>;
+  return <details data-testid="watchlist-stream">
+    <summary data-testid="watchlist-stream-text">{text}</summary>
+    <ul className={styles.scanlist}>
+      {names.map(n => <li key={n.symbol} data-testid="watchlist-stream-item"><b>{n.symbol}</b>{n.why ? <div>{n.why}</div> : null}</li>)}
+    </ul>
+  </details>;
+}
+
 export default function TomorrowWatchlist({block}) {
   const v = watchlistView(block);
   if (!v || !v.desk) return null;
@@ -52,6 +64,7 @@ export default function TomorrowWatchlist({block}) {
     {v.resultNote ? <p data-testid="watchlist-result-note">{v.resultNote}</p> : null}
     {v.gap ? <p>{v.gap}</p> : null}
     <WatchlistItems items={v.items} />
+    <StreamList text={v.streamText} names={v.streamNames} />
     {v.results ? <WatchlistResults results={v.results} previous={v.previous} /> : v.previous ? <p>{v.previous}</p> : null}
   </details>;
 }

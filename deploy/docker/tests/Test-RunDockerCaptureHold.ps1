@@ -31,6 +31,11 @@ $cases = @(
     @{n = 'collector (feed-up) at 15:45'; p = @{Action = 'feed-up'; Now = '2026-10-21T15:45:00+05:30'}; refused = $false},
     @{n = 'collector (feed-up) on Saturday'; p = @{Action = 'feed-up'; Now = '2026-10-24T10:00:00+05:30'}; refused = $false},
     @{n = 'collector named in an app up, off-market'; p = @{Action = 'up'; Service = @('collector'); Now = '2026-10-24T10:00:00+05:30'}; refused = $true},
+    # the one dated exception (owner, 7 Nov 2026, deploy\ops.conf COLLECTOR_SESSION_DEPLOY_ON): Muhurat Sun 8 Nov only
+    @{n = 'collector (feed-up) on the exception date, inside its freeze'; p = @{Action = 'feed-up'; Now = '2026-11-08T14:30:00+05:30'}; refused = $false},
+    @{n = 'collector (feed-up) the session day after the exception date'; p = @{Action = 'feed-up'; Now = '2026-11-09T10:00:00+05:30'}; refused = $true},
+    @{n = 'collector rest (feed-down) on the exception date stays refused'; p = @{Action = 'feed-down'; Now = '2026-11-08T14:30:00+05:30'}; refused = $true},
+    @{n = 'collector in an app up on the exception date stays refused'; p = @{Action = 'up'; Service = @('collector'); Now = '2026-11-08T14:30:00+05:30'}; refused = $true},
     # T-2344: the collector's own rest (feed-down) is never inside the freeze, with no override
     @{n = 'collector rest (feed-down) in session'; p = @{Action = 'feed-down'; Now = $session}; refused = $true},
     @{n = 'collector rest (feed-down) in session with the owner override'; p = @{Action = 'feed-down'; Now = $session; AllowInSession = $true; Reason = 'owner: test'}; refused = $true},

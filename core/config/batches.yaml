@@ -457,6 +457,24 @@ jobs:
     config_error_exit_codes: [2]              # idea database not found / config/tomorrow_watchlist.yaml unreadable
     require_output: false                     # a session with nothing to rank is a normal result
 
+  - name: evening_stream_list
+    # Owner, 7 Nov 2026: tonight's list of the stocks without options that tomorrow's stream should carry
+    # (ideas/evening_stream_list.py: the after-close scan's watchlist and open stock ideas, with why each is on it), one
+    # JSON file on the shared data volume, read by the collector at its next start and by Tomorrow's watchlist. Exit 1 =
+    # the session's scan is not stored yet: retried by the back-off. A missing file only means the collector uses its
+    # turnover ranking. Local data only, no Kite call, never an order.
+    module: ideas.evening_stream_list
+    args: ["night", "--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order
+    not_before: day_bars_final
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 300                      # local reads, seconds in practice
+    max_retries: 0                            # a transient failure is retried by later passes (T-930 back-off)
+    kite_heavy: false
+    config_error_exit_codes: [2]              # idea database not found / ideas.yaml unreadable
+    require_output: false                     # the file is the output; a missing one has its own fallback
+
   - name: knowledge_refresh
     # T-2143 (owner 29 Oct: "RAG is not visible and not used"): AIAD's knowledge index refresh (POST
     # http://ai:8766/v1/knowledge/refresh with the AIAD client token): repairs and merges the search index, drops

@@ -257,6 +257,11 @@ Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests che
   level, backtest / paper record and lifecycle stage, and records which picks of the previous list became ideas and
   how they ended; one row per session in the paper-ledger file (`tomorrow_watchlist`, jobs writes, ideas reads). The
   premarket plan serves it with the GIFT NIFTY gap of its session: Morning brief, a Desk line before 09:15, Dashboard.
+- **Evening stream list** (owner, 7 Nov 2026): the after-close `evening_stream_list` job writes the stocks without options
+  that the next session's passes will watch (the scan's watchlist and open stock ideas, each with why) to
+  `universe/evening_stream_list.json` on the shared data volume (`shared/contracts/evening_stream_list.py`). The
+  collector reads it at start for its stream-only stocks; a missing or stale file falls back to the turnover ranking, and
+  health `capacity.stream_list` says which is in use. Tomorrow's watchlist shows the list.
 - **Test a setup** (T-3103): Backtest > Test a setup edits every parameter of the alert filter (`backtest/alert_filter.py`) and
   reruns it over the recorded ideas as a job: ideas writes one request (`setup_test_router`, owner only), the jobs loop runs
   `backtest.setup_runs` outside the change freeze, one heavy run at a time, read-only over the stores (`alert_filter_lab`, no Kite).

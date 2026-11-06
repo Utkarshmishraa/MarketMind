@@ -68,6 +68,7 @@ SCHEMA: dict[str, Any] = {
             "min_sessions": _leaf("int", _pos),
             "min_price": _leaf("float", _nonneg),
             "min_avg_turnover_cr": _leaf("float", _nonneg),
+            "evening_list": _leaf("bool"),         # owner 7 Nov 2026: tonight's list for tomorrow; the turnover rank is the fallback
         },
     },
     "ws": {
