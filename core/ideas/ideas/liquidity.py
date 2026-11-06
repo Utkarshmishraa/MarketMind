@@ -43,7 +43,7 @@ from ideas.ideas.params import QuoteAgeNotConfigured, quote_max_age_seconds
 from shared.contracts.numeric import finite_number as _num
 from quote_tape import DESK_TAPE_FILE, TAPE_FILES, QuoteTape, TapeReplay
 from single_flight import Flight, SingleFlight
-from ideas import chain_symbols, clock as clk
+from ideas import chain_symbols, clock as clk, memory_policy
 from shared.observability.incidents import IncidentLog
 from ideas.inbox import HELD_BACKTEST
 from shared.observability.supervisor import report_process
@@ -52,7 +52,7 @@ from ideas.loopback_url import caller_headers
 _TAPE = QuoteTape.from_env(DESK_TAPE_FILE)   # T-827: off unless MIA_QUOTE_TAPE_DIR is set
 
 _log = logging.getLogger(__name__)
-CACHE: dict[str, tuple[float, dict | None]] = {}
+CACHE: dict[str, tuple[float, dict | None]] = memory_policy.BoundedDict(memory_policy.LIQUIDITY_CACHE_MAX)   # T-3062
 _INFLIGHT: dict[str, asyncio.Future] = {}
 _QSTATE: dict = {"backoff_until": 0.0, "backoff_reason": None, "pending": {}}   # T-526 batch state
 MAX_BATCH = 100                  # contracts per Insight option-quotes request (one request per read cycle)
@@ -412,6 +412,11 @@ def _store(tradingsymbol: str, now: float, answer: tuple[dict | None, str | None
 
 def _live_key(tradingsymbol: str) -> str:
     return f"{_base()}|live|{tradingsymbol}"
+
+
+def chains_held() -> int:
+    """T-3062: how many of the CACHE entries are whole option chains (the heavy ones); for the pass line's heap gauge."""
+    return sum(1 for key in list(CACHE) if "|quote|" not in key and "|live|" not in key and not key.endswith("|health"))
 
 
 def _last_live(tradingsymbol: str) -> dict | None:

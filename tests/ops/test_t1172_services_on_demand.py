@@ -22,7 +22,7 @@ AI = {"ai"}
 # Peak RSS (MiB) and CPU (% of one core) of 10 459 one-minute /api/runtime samples, 14-22 Oct 2026, in
 # local-data/docker/orchestrator-state/orchestrator-observability.sqlite3 (operational_reports). T-1417: ideas hit its old
 # cap (2 708 MiB) and is limited by the VM, not 2x: tests/ops/test_t1417_container_limits.py checks it.
-MEASURED = {"trades": (90, 26.3), "market-data": (327, 70.59), "broker": (476, 7.84)}
+MEASURED = {"trades": (172, 26.3), "market-data": (327, 70.59), "broker": (476, 7.84)}
 
 spec = importlib.util.spec_from_file_location("docker_watchdog_t1172", ROOT / "deploy" / "docker" / "watchdog.py")
 wd = importlib.util.module_from_spec(spec)
