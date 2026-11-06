@@ -21,6 +21,7 @@ import {useQueries, useQueryClient} from '@tanstack/react-query';
 import {AiLabel, PageLayout, useDrawer, type GridCard} from '@/components/ui';
 import {getMarketNews} from '@/lib/api-client';
 import {istDateTime, istDateTimeLong} from '@/lib/ist-format';
+import {safeHttpUrl} from '@/lib/safe-url';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
 import AskAbout from '@/components/ask/AskAbout';
@@ -74,11 +75,14 @@ export function StoryFull({story, briefing = null}: {story: StoryView; briefing?
     {briefing ? <StoryBriefing id={story.id} open={briefing === 'open'} older={older} /> : null}
     {story.context.map((c) => <p key={c.key} className={own.text}><span className={own.label}>{c.label}</span> {c.text}</p>)}
     {story.reports.length > 1 ? <ul className={own.reports} data-testid="news-reports" aria-label="Every outlet's report of this story">
-      {story.reports.map((r) => <li key={r.key} data-testid="news-report">
-        <p className={own.text}>{r.url ? <a href={r.url} target="_blank" rel="noopener noreferrer">{r.title}</a> : r.title}</p>
-        <p className={own.meta}><span>{r.publisher || 'Publisher unavailable'}</span> · <span>{r.published}</span></p>
-        {r.summary && r.summary !== story.summary ? <p className={own.text}>{r.summary}</p> : null}
-      </li>)}
+      {story.reports.map((r) => {
+        const href = safeHttpUrl(r.url);   // T-3115: every outside link through the one rule (T-2498)
+        return <li key={r.key} data-testid="news-report">
+          <p className={own.text}>{href ? <a href={href} target="_blank" rel="noopener noreferrer">{r.title}</a> : r.title}</p>
+          <p className={own.meta}><span>{r.publisher || 'Publisher unavailable'}</span> · <span>{r.published}</span></p>
+          {r.summary && r.summary !== story.summary ? <p className={own.text}>{r.summary}</p> : null}
+        </li>;
+      })}
     </ul> : null}
     {story.reportCount > story.reports.length && story.reports.length ? <p className={own.note}>{story.reportCount - story.reports.length} more reports of this story are stored.</p> : null}
     <p className={own.meta}>{story.outlets}{story.url ? <> · <a href={story.url} target="_blank" rel="noopener noreferrer">Read the original</a></> : null}</p>

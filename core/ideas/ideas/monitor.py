@@ -2183,6 +2183,8 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     stage_timing.timed("build.finish.stamp_ideas", _stamp_idea_alerts, store, alerts, lanes, active, now)
     alerts_policy, alert_stats = stage_timing.timed("build.finish.alert_stats", _alert_load, store, cfg, alerts,
                                                     lifecycle, now, reads, active)
+    from ideas.alerts import feed as alert_feed
+    alerts = alert_feed.trim_idea_rows(alerts)   # T-3115: stamped and tiered: only what a reader uses goes in the body
     stages = stage_timing.current()
     if stages is not None:   # how many feed / statistics store reads this build made (0: every row was reused)
         stages["build.finish.feed_reads"] = float(reads.reads - before)

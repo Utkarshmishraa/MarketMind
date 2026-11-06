@@ -1081,7 +1081,8 @@
     if (sharedBodies.has(body)) return sharedBodies.get(body);
     const facts = Object.values(sh.facts && typeof sh.facts === 'object' ? sh.facts : {}).filter(f => f && typeof f.key === 'string' && Array.isArray(f.path));
     const events = sh.events && typeof sh.events === 'object' ? sh.events : {};
-    const fill = (block, path, key, value) => {   // a copy of the blocks on the path, the key put back where it was left out
+    const checks = sh.checks && typeof sh.checks === 'object' ? sh.checks : {};   // T-3115: a gate check's words, sent once
+    const fill =(block, path, key, value) => {   // a copy of the blocks on the path, the key put back where it was left out
       if (!block || typeof block !== 'object' || Array.isArray(block)) return block;
       if (!path.length) return key in block ? block : {...block, [key]: value};
       const inner = block[path[0]];
@@ -1095,6 +1096,10 @@
       const ev = out.event_check;
       if (ev && Array.isArray(ev.events) && ev.events.some(e => typeof e === 'string')) {
         out = {...out, event_check: {...ev, events: ev.events.map(e => (typeof e === 'string' ? events[e] : e)).filter(Boolean)}};
+      }
+      const gate = out.risk_gate;
+      if (gate && Array.isArray(gate.checks) && gate.checks.some(c => c && checks[c.name])) {   // a check's own value wins
+        out = {...out, risk_gate: {...gate, checks: gate.checks.map(c => (c && checks[c.name] ? {...checks[c.name], ...c} : c))}};
       }
       return out;
     };

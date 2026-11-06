@@ -208,11 +208,13 @@ def project(value: Any, spec: Any) -> Any:
 # check's `passed` flag (its `status` says the same), and the event check's coverage table, its unavailable / notes
 # lists and checklist copy (the case file shows its `flag` / `state` / `detail` line). Everything stays on GET /api/ideas/inbox/{event_id} and on
 # the default /monitor body.
+# T-3115: also no reader: approval.min_override_chars (Settings reads it from risk.yaml), the gate's event_type and the event
+# check's symbol (copies of the row's own).
 DESK_LIST_TRIM = {"payload.detail": ("level_inputs", "evidence", "short_rule"),
-                  "approval": ("override",),
-                  "risk_gate": ("config_source", "hard_failures", "unavailable", "hard_unavailable"),
+                  "approval": ("override", "min_override_chars"),
+                  "risk_gate": ("config_source", "hard_failures", "unavailable", "hard_unavailable", "event_type"),
                   "risk_gate.checks": ("passed",),
-                  "event_check": ("coverage", "unavailable", "notes", "checklist_item")}
+                  "event_check": ("coverage", "unavailable", "notes", "checklist_item", "symbol")}
 
 
 def _without(block, keys) -> Any:

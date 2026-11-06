@@ -13,6 +13,9 @@ The rule (one place, read by core/web/lib/desk-logic/desk-rows.js joinSharedFact
   another value keeps its own; a block that had no such key carries it as null, so a reader never borrows a fact the
   card did not have. A fact only one card carries stays on that card.
 - ``body.shared.events[id]`` = one calendar event; each card's ``event_check.events`` lists the ids of its events.
+- T-3115 ``body.shared.checks[name] = {"label": .., "unit": ..}``: the words of one gate check (one rule, ~470 B a card over
+  its 11 checks), left out of each check in ``risk_gate.checks`` that had exactly them; a check with another value keeps
+  its own, a check with no such key carries it as null.
 Nothing is dropped: GET /api/ideas/inbox/{event_id} still carries every block whole. Pure on its input apart
 from the in-place edit of the freshly encoded body it is given (router.shape_monitor encodes a copy first)."""
 from __future__ import annotations
@@ -35,8 +38,10 @@ SHARED_FACTS = (("vix", (), "vix"),
                 ("guardrails_enforcement", ("guardrails",), "enforcement"),
                 ("guardrails_blocking", ("guardrails",), "blocking"),
                 ("guardrails_enabled", ("guardrails",), "enabled"))
+CHECK_WORDS = ("label", "unit")   # T-3115
 RULE = ("market-wide facts sent once: a card block without the key reads facts[name].value at path/key (null = the "
-        "card has none); event_check.events lists ids of events")
+        "card has none); event_check.events lists ids of events; a risk_gate check without label / unit reads "
+        "checks[its name]")
 
 
 def _canon(value) -> str:
@@ -98,6 +103,30 @@ def _share_events(rows: list[dict]) -> dict:
     return table
 
 
+def _share_checks(rows: list[dict]) -> dict:
+    """T-3115: each gate check's words sent once: the module rule's fact rule, per check name."""
+    by_name: dict[str, list[dict]] = {}
+    for row in rows:
+        gate = row.get("risk_gate")
+        for check in gate.get("checks") or [] if isinstance(gate, dict) else []:
+            if isinstance(check, dict) and isinstance(check.get("name"), str):
+                by_name.setdefault(check["name"], []).append(check)
+    table: dict[str, dict] = {}
+    for name, checks in by_name.items():
+        for key in CHECK_WORDS:
+            counts = Counter(c[key] for c in checks if isinstance(c.get(key), str))
+            if not counts or counts.most_common(1)[0][1] < 2:
+                continue
+            value = counts.most_common(1)[0][0]
+            table.setdefault(name, {})[key] = value
+            for check in checks:
+                if key not in check:
+                    check[key] = None
+                elif check[key] == value:
+                    del check[key]
+    return table
+
+
 def share(body: dict) -> dict:
     """The encoded /monitor body with its market-wide facts in ``body.shared`` (see the module rule)."""
     rows = _rows(body)
@@ -109,6 +138,7 @@ def share(body: dict) -> dict:
         if shared:
             facts[name] = {"path": list(path), "key": key, "value": value}
     events = _share_events(rows)
-    if facts or events:   # a body with nothing market-wide to share keeps its shape
-        body["shared"] = {"rule": RULE, "facts": facts, "events": events}
+    checks = _share_checks(rows)
+    if facts or events or checks:   # a body with nothing market-wide to share keeps its shape
+        body["shared"] = {"rule": RULE, "facts": facts, "events": events, "checks": checks}
     return body

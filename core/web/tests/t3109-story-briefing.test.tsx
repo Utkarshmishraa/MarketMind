@@ -59,8 +59,9 @@ describe('T-3109 story briefing', () => {
   });
   it('the price shows its data times, the close by name, and never a cause', () => {
     const html = view(base);
-    expect(html).toContain('₹900.5');
-    expect(html).toContain('₹945');
+    // T-3115: the shared rupee format (fact-homes: no page-local formatter); it was a local money() with "₹900.5"
+    expect(html).toContain('₹900.50');
+    expect(html).toContain('₹945.00');
     expect(html).toContain('at the close');
     expect(html).toContain('+4.94%');
     expect(html).toContain('It does not say the news caused the move.');

@@ -152,7 +152,8 @@ def test_kei_at_1500_states_the_minutes_left_and_its_old_levels(ready):
     out = desk_action.verdict({**card, card_readiness.NOW_KEY: fact}, "items", advisory=True)
     assert out["idea_lines"] == ["15 min left before the 15:15 plan exit"]
     assert out["levels_age"] == "Levels are 142 min old (computed 12:24, limit 30 min)"
-    assert "not_actionable" not in out                                    # old: greyed 'Too close to the plan exit'
+    # T-3110 (a59c96507, owner 6 Nov 2026): this close to the plan exit never reads Ready; the alert still rings with the minutes
+    assert out["desk_action"] != desk_action.TAKE and out["not_actionable"] == "Close to the plan exit"
 
 
 def test_a_six_percent_premium_run_greys_the_card():
