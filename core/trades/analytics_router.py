@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -16,6 +17,8 @@ from fastapi import APIRouter, HTTPException, Query
 from trades import analytics, idea_match, order_history
 from trades.personal_rules import advisory_limits
 from trades.personal_trades import IST, PersonalTracker
+
+_log = logging.getLogger(__name__)
 
 
 def compute(tracker: PersonalTracker, period: str, basis: str = "net", now: datetime | None = None,
@@ -41,6 +44,15 @@ def compute(tracker: PersonalTracker, period: str, basis: str = "net", now: date
                             open_day=open_day)
 
 
+async def open_figure(tracker: PersonalTracker) -> dict | None:
+    """The day block of the positions read; without it the calendar has no open figure, the rest of the page still reads."""
+    try:
+        return json.loads(await tracker.shared_positions("open")).get("day")
+    except Exception:
+        _log.warning("analytics_open_figure_unavailable", exc_info=True)
+        return None
+
+
 def analytics_router(tracker: PersonalTracker) -> APIRouter:
     router = APIRouter()
 
@@ -51,7 +63,7 @@ def analytics_router(tracker: PersonalTracker) -> APIRouter:
         try:
             now = datetime.now(timezone.utc)
             stored = await tracker.booked_fills(now)
-            open_day = json.loads(await tracker.shared_positions("open")).get("day")
+            open_day = await open_figure(tracker)
             return await asyncio.to_thread(compute, tracker, period, basis, now, stored, open_day)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc

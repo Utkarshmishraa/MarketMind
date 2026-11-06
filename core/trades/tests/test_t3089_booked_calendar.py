@@ -11,7 +11,7 @@ from datetime import date, datetime, timezone
 
 import httpx
 
-from trades import analytics, fills_basis as fb
+from trades import analytics, analytics_router, fills_basis as fb
 from trades.personal_trades import IST, PersonalConfig, PersonalTracker
 from trades.storage import TradeRepository
 from trades.tests.test_personal_trades import run
@@ -212,3 +212,22 @@ def test_the_old_per_exit_figures_are_left_as_they_were():
     assert [c["net_pnl"] for c in report["calendar"]] == [90.0, 180.0]
     assert report["overview"]["net_pnl"]["value"] == 270.0 and report["equity"][-1]["equity"] == 270.0
     assert [c["net_pnl"] for c in report["booked_calendar"]["days"]] == [90.0, 990.0]
+
+
+def test_a_carried_lots_earlier_order_is_not_a_charge_of_today():
+    today = [{"order_id": "b", "side": "SELL", "qty": 65, "price": 150.0, "time": "2026-11-06T10:00:00+05:30"}]
+    earlier = {"order_id": "a", "side": "BUY", "qty": 65, "price": 100.0, "time": "2026-11-05T10:00:00+05:30",
+               "carried": True}
+    pos = {"kind": "OPTION", "product": "NRML", "exchange": "NFO", "tradingsymbol": "NIFTY26N1724500CE", "realised": 3250.0}
+    with_carry = fb.today_leg_charges({**pos, "fill_list": [earlier, *today]}, load_costs(), True)
+    only_today = fb.today_leg_charges({**pos, "fill_list": today}, load_costs(), True)
+    assert only_today["total"] and with_carry["total"] == only_today["total"] and with_carry["scope"] == fb.CHARGES_TODAY_ONLY
+    only_carried = fb.today_leg_charges({**pos, "fill_list": [earlier]}, load_costs(), True)
+    assert only_carried["scope"] == fb.CHARGES_INCL_CARRY
+
+
+def test_a_failed_positions_read_loses_only_the_open_figure():
+    class Broken:
+        async def shared_positions(self, status):
+            raise RuntimeError("positions down")
+    assert run(analytics_router.open_figure(Broken())) is None

@@ -436,7 +436,9 @@ def today_leg_charges(pos: dict, cfg: dict | None, carried: bool) -> dict:
     if not carried:
         return {**leg_charges(pos, cfg), "scope": CHARGES_OPENED_TODAY}
     rows = pos.get("fill_list")
-    if pos.get("realised") is None or not isinstance(rows, list) or not rows:
+    # T-2809 put the carried lot's own entry fills in the list; they were charged on their own day (6 Nov: IDFC +33.97)
+    rows = [row for row in rows if not row.get("carried")] if isinstance(rows, list) else None
+    if pos.get("realised") is None or not rows:
         return {**leg_charges(pos, cfg), "scope": CHARGES_INCL_CARRY,
                 "scope_reason": "today's fills are not stored for this leg: charges include the carried lot's "
                                 "earlier-session order"}
