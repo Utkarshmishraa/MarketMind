@@ -40,7 +40,9 @@ from shared.contracts.kite_names import INDEX_SPOT_NAMES
 TICKET = "T-3121"
 MODULE = "backtest.tools.ema_cross_timeframes_study"
 PREREG = Path(__file__).resolve().parents[1] / "studies" / "t3121_ema_cross_timeframes_preregistration.json"
-FAMILIES = {1: "EMA_CROSS_TF_BREAKOUT", -1: "EMA_CROSS_TF_BREAKDOWN"}
+FAMILIES = {"EMA9/20": {1: "EMA_CROSS_TF_BREAKOUT", -1: "EMA_CROSS_TF_BREAKDOWN"},
+            "DEMA10/20": {1: "DEMA_CROSS_TF_BREAKOUT", -1: "DEMA_CROSS_TF_BREAKDOWN"}}
+AVERAGE_NAMES = tuple(ec.AVERAGES)
 DIRECTIONS = {1: "breakout", -1: "breakdown"}
 GROUPS = {0: "INDEX", 1: "STOCK"}
 TIMEFRAMES = af.TIMEFRAMES
@@ -83,14 +85,19 @@ def registered_variants() -> list[tuple[int, str, str, int]]:
     for tf in TIMEFRAMES:
         for d, name in DIRECTIONS.items():
             for group in GROUPS.values():
-                head = f"B|{group}|{tf}m|{name}"
-                out += [(d, "UNDERLYING_REPLAY", f"{head}|CROSS_VS_CONTROL", 1), (d, "UNDERLYING_REPLAY", f"{head}|PULLBACK_VS_CROSS", 1)]
-                out += [(d, "UNDERLYING_REPLAY", f"{head}|CUT={cut}", len(levels)) for cut, levels in ec.CUT_LEVELS.items()]
-                out.append((d, "UNDERLYING_REPLAY", f"{head}|PAIRS", pairs))
-            head = f"A|{tf}m|{name}"
-            out += [(d, "REAL_OPTION", f"{head}|WITHIN={w}", 1) for w in (1, 2, 3, "LAST_HOUR")]
-            out.append((d, "REAL_OPTION", f"{head}|PULLBACK", 1))
-            out += [(d, "REAL_OPTION", f"{head}|CUT={cut}", len(levels)) for cut, levels in {**ec.CUT_LEVELS, **EXTRA_CUTS}.items()]
+                out.append((d, "UNDERLYING_REPLAY", f"B|{group}|{tf}m|{name}|DEMA_VS_EMA", 1))
+                for average in AVERAGE_NAMES:
+                    head = f"B|{average}|{group}|{tf}m|{name}"
+                    out += [(d, "UNDERLYING_REPLAY", f"{head}|CROSS_VS_CONTROL", 1), (d, "UNDERLYING_REPLAY", f"{head}|PULLBACK_VS_CROSS", 1)]
+                    out += [(d, "UNDERLYING_REPLAY", f"{head}|CUT={cut}", len(levels)) for cut, levels in ec.CUT_LEVELS.items()]
+                    out.append((d, "UNDERLYING_REPLAY", f"{head}|PAIRS", pairs))
+            out.append((d, "REAL_OPTION", f"A|{tf}m|{name}|DEMA_VS_EMA", 1))
+            for average in AVERAGE_NAMES:
+                head = f"A|{average}|{tf}m|{name}"
+                out += [(d, "REAL_OPTION", f"{head}|WITHIN={w}", 1) for w in (1, 2, 3, "LAST_HOUR")]
+                out += [(d, "REAL_OPTION", f"{head}|WITHIN={w}|ST_BOTH", 1) for w in (1, "LAST_HOUR")]
+                out.append((d, "REAL_OPTION", f"{head}|PULLBACK", 1))
+                out += [(d, "REAL_OPTION", f"{head}|CUT={cut}", len(levels)) for cut, levels in {**ec.CUT_LEVELS, **EXTRA_CUTS}.items()]
     return out
 
 
@@ -109,8 +116,9 @@ def register_trials(evaluated_at: str = "2026-11-06") -> int:
     version = digest(PREREG)[:12]
     rows = []
     for d, layer, variant, n in registered_variants():
+        average = next((a for a in AVERAGE_NAMES if f"|{a}|" in variant), AVERAGE_NAMES[1])   # DEMA_VS_EMA counts for DEMA
         rows += [{**r, "exploratory": True, "comparisons": n} for r in trial_ledger.study_rows_for(
-            TICKET, MODULE, [layer], evaluated_at, version, FAMILIES[d], [variant])]
+            TICKET, MODULE, [layer], evaluated_at, version, FAMILIES[average][d], [variant])]
     return trial_ledger.register(rows)
 
 
@@ -183,43 +191,56 @@ class DayTable:
 FEATURE_COLUMNS = ("mins", "weekday", "nifty", "gap", "age", "first", "dist", "rvol", "vwap", "adx", "adx_slope", "st7", "st10",
                    "daily", "rsi", "macd", "squeeze", "rs", "orb", "htf", "multi", "regime", "dte", "vix")
 RESULT_COLUMNS = ("r", "hit1", "hit2", "stopped", "mfe", "mae", "feod", *(f"f{h}" for h in ec.HORIZON_BARS))
+EVENT_ONLY_COLUMNS = ("whip", "lead")     # outcomes of a cross's neighbours; never conditions
 
 
 def symbol_events(bars: list, nifty: ec.Reference, table: DayTable, root: str, exit_minute: int) -> tuple[dict, dict]:
-    """(events, control) of one symbol, development bars only: per-timeframe crosses and first pullbacks with what was known
-    at the signal and what the underlying then did; control = evenly spaced candles walked both ways."""
+    """(events, control) of one symbol, development bars only: per average and timeframe, crosses and first pullbacks with
+    what was known at the signal and what the underlying then did; control = evenly spaced candles walked both ways."""
     base, facts = ec.build_base(bars), ec.build_days(bars)
     frames = {tf: ec.build_frame(bars, tf) for tf in TIMEFRAMES}
-    both = {tf: ec.crosses(frames[tf]) for tf in TIMEFRAMES}
-    others = {tf: ec.cross_times(frames[tf], *both[tf]) for tf in TIMEFRAMES}
     events: dict[str, list] = defaultdict(list)
     control: dict[str, list] = defaultdict(list)
-    for tf in TIMEFRAMES:
-        fr = frames[tf]
-        up, down = both[tf]
-        every = np.sort(np.concatenate((up, down)))
-        back, back_dirs = ec.pullbacks(fr, up, down)
-        idx = np.concatenate((up, down, back)).astype(np.int64)
-        dirs = np.concatenate((np.ones(len(up)), -np.ones(len(down)), back_dirs)).astype(np.int64)
-        kind = np.concatenate((np.full(len(up) + len(down), ec.KIND_CROSS), np.full(len(back), ec.KIND_PULLBACK)))
-        close_clock = ec.clock(fr.close_at[idx])
-        in_session = close_clock <= exit_minute - ec.BASE_MINUTES
-        idx, dirs, kind = idx[in_session], dirs[in_session], kind[in_session]
-        if len(idx):
+    views = {avg: {tf: ec.with_average(frames[tf], avg) for tf in TIMEFRAMES} for avg in AVERAGE_NAMES}
+    both = {avg: {tf: ec.crosses(views[avg][tf]) for tf in TIMEFRAMES} for avg in AVERAGE_NAMES}
+    for code, avg in enumerate(AVERAGE_NAMES):
+        others = {tf: ec.cross_times(views[avg][tf], *both[avg][tf]) for tf in TIMEFRAMES}
+        rival = AVERAGE_NAMES[1 - code]
+        for tf in TIMEFRAMES:
+            fr = views[avg][tf]
+            up, down = both[avg][tf]
+            every = np.sort(np.concatenate((up, down)))
+            back, back_dirs = ec.pullbacks(fr, up, down)
+            idx = np.concatenate((up, down, back)).astype(np.int64)
+            dirs = np.concatenate((np.ones(len(up)), -np.ones(len(down)), back_dirs)).astype(np.int64)
+            kind = np.concatenate((np.full(len(up) + len(down), ec.KIND_CROSS), np.full(len(back), ec.KIND_PULLBACK)))
+            in_session = ec.clock(fr.close_at[idx]) <= exit_minute - ec.BASE_MINUTES
+            idx, dirs, kind = idx[in_session], dirs[in_session], kind[in_session]
+            if not len(idx):
+                continue
             done = ec.walk(base, fr.close_at[idx], fr.day[idx], fr.atr[idx], dirs, tf, exit_minute)
             good = done["valid"]
             idx, dirs, kind = idx[good], dirs[good], kind[good]
-            known = ec.features(fr, idx, dirs, facts, nifty, frames[60], others, every)
+            known = ec.features(frames, tf, idx, dirs, facts, nifty, others, every, view=fr)
             known.update(table.columns(fr.day[idx], root))
             for name in FEATURE_COLUMNS:
                 events[name].append(np.asarray(known[name], dtype=np.float32))
             for name in RESULT_COLUMNS:
                 events[name].append(done[name][good].astype(np.float32))
+            rival_up, rival_down = both[rival][tf]
+            lead = np.full(len(idx), np.nan)
+            lead[dirs > 0] = ec.nearest_lead(idx[dirs > 0], rival_up)
+            lead[dirs < 0] = ec.nearest_lead(idx[dirs < 0], rival_down)
+            events["lead"].append(lead.astype(np.float32))
+            events["whip"].append(ec.whipsawed(idx, every).astype(np.float32))
             events["atr_pct"].append((fr.atr[idx] / done["entry"][good] * 100).astype(np.float32))
             events["day"].append(fr.day[idx].astype(np.int32))
             events["tf"].append(np.full(len(idx), tf, dtype=np.int8))
             events["dir"].append(dirs.astype(np.int8))
             events["kind"].append(kind.astype(np.int8))
+            events["avg"].append(np.full(len(idx), code, dtype=np.int8))
+    for tf in TIMEFRAMES:
+        fr = frames[tf]
         clock_all = ec.clock(fr.close_at)
         allowed = np.nonzero(clock_all <= exit_minute - ec.BASE_MINUTES)[0]
         some = allowed[:: max(1, len(allowed) // CONTROL_CANDLES)]
@@ -337,7 +358,8 @@ class Tests:
 
 def evaluate_cell(tests: Tests, cell_name: dict, y: np.ndarray, day: np.ndarray, codes: dict, universe_mask: np.ndarray,
                   all_signals: np.ndarray, early: np.ndarray, late: np.ndarray, conditions: bool = True) -> None:
-    """Each cut level against the rest of its cell, then each pair of conditions, in the earlier and later window."""
+    """Each cut level against the rest of its cell, then each pair of conditions, in the earlier and later window. ``cell_name``
+    carries the average, so an EMA row and a DEMA row are separate comparisons in the one correction."""
     cells = {name: ec.Cell(y[w], day[w]) for name, w in (("early", early), ("late", late))}
     positions = {"early": early, "late": late}
 
@@ -374,15 +396,36 @@ def apply_correction(rows: list[dict], q: float, min_n: int, min_sessions: int) 
             "verdicts": dict(Counter(r["verdict"] for r in rows))}
 
 
+def side_by_side(ev: dict, y: np.ndarray, cross: dict[str, np.ndarray], window: np.ndarray) -> dict:
+    """EMA against DEMA in one cell and window: their counts, whipsaws, net R and stops, the overlap, and who crossed first."""
+    out: dict = {}
+    for avg in AVERAGE_NAMES:
+        m = cross[avg] & window
+        h = headline(ev, m, y)
+        matched, alone = m & np.isfinite(ev["lead"]), m & ~np.isfinite(ev["lead"])
+        h.update(whip_pct=_share(ev["whip"][m]), same_signal_pct=_share(np.isfinite(ev["lead"][m])),
+                 matched=headline(ev, matched, y), alone=headline(ev, alone, y))
+        out[avg] = h
+    m = cross["DEMA10/20"] & window & np.isfinite(ev["lead"])
+    # on a DEMA row, lead > 0 means the EMA crossed first; so DEMA earlier = -lead
+    out["dema_bars_earlier_median"] = float(np.median(-ev["lead"][m])) if m.any() else None
+    out["dema_bars_earlier_mean"] = round(float(np.mean(-ev["lead"][m])), 2) if m.any() else None
+    out["dema_first_pct"] = _share(ev["lead"][m] < 0) if m.any() else None
+    out["same_candle_pct"] = _share(ev["lead"][m] == 0) if m.any() else None
+    return out
+
+
 def analyse_b(ev: dict, control: dict, q: float, min_n: int, min_sessions: int) -> dict:
-    """Headlines, regimes, control and pullback comparisons, every cut and pair, corrected together."""
+    """Headlines, regimes, control and pullback comparisons, every cut and pair, EMA and DEMA, corrected together."""
     y = ec.net_r(ev["r"], ev["atr_pct"])
     y_control = ec.net_r(control["r"], control["atr_pct"])
     codes = ec.cuts(ev)
     end_early = ec.to_day(date.fromisoformat(SELECTION_END))
     early_all, late_all = ev["day"] <= end_early, ev["day"] > end_early
+    plan = ev["mins"] <= 315
     tests = Tests()
     cells: dict = {}
+    pairs: dict = {}
     cut_table: dict = {}
     for group, group_name in GROUPS.items():
         in_group = ev["group"] == group
@@ -391,49 +434,50 @@ def analyse_b(ev: dict, control: dict, q: float, min_n: int, min_sessions: int) 
             control_tf = (control["group"] == group) & (control["tf"] == tf)
             for d, name in DIRECTIONS.items():
                 sig = in_tf & (ev["dir"] == d)
-                cross, back = sig & (ev["kind"] == ec.KIND_CROSS), sig & (ev["kind"] == ec.KIND_PULLBACK)
-                plan = ev["mins"] <= 315
                 c_mask = control_tf & (control["dir"] == d)
-                label = {"group": group_name, "tf": tf, "direction": name}
-                entry: dict = {}
-                for w_name, w in (("earlier", early_all), ("later", late_all)):
-                    ctrl_w = control["day"] <= end_early if w_name == "earlier" else control["day"] > end_early
-                    entry[w_name] = {"cross": headline(ev, cross & w & plan, y), "pullback": headline(ev, back & w & plan, y),
-                                     "control": headline(control, c_mask & ctrl_w, y_control)}
-                    entry[w_name]["regime"] = {
-                        reg: headline(ev, cross & w & plan & (ev["regime"] == code), y) for reg, code in ec.REGIME_CODES.items()}
-                    years = ev["day"][cross & w & plan] // 365.25 + 1970
-                    per_year = {}
-                    for year in np.unique(years):
-                        pick = years == year
-                        per_year[str(int(year))] = round(float(y[cross & w & plan][pick].mean()), 3)
-                    entry[w_name]["years"] = per_year
-                cells[f"{group_name}|{tf}|{name}"] = {**label, **entry}
-                # the signals of this cell in both windows, as one array view
-                keep = np.nonzero(cross)[0]
-                if not len(keep):
-                    continue
-                sub_codes = {k: v[keep] for k, v in codes.items()}
-                evaluate_cell(tests, label, y[keep], ev["day"][keep], sub_codes, plan[keep], np.ones(len(keep), dtype=bool),
-                              early_all[keep], late_all[keep])
-                # the cross against its control, and the pullback against the cross
-                yc = np.concatenate((y[cross & plan], y_control[c_mask]))
-                dc = np.concatenate((ev["day"][cross & plan], control["day"][c_mask]))
-                is_cross = np.concatenate((np.ones(int((cross & plan).sum()), dtype=bool), np.zeros(int(c_mask.sum()), dtype=bool)))
-                _compare_pair(tests, label, "cross vs control", yc, dc, is_cross, end_early)
-                yp = y[(cross | back) & plan]
-                dp = ev["day"][(cross | back) & plan]
-                _compare_pair(tests, label, "pullback vs cross", yp, dp, ev["kind"][(cross | back) & plan] == ec.KIND_PULLBACK, end_early)
+                cross_of: dict[str, np.ndarray] = {}
+                for code, avg in enumerate(AVERAGE_NAMES):
+                    mine = sig & (ev["avg"] == code)
+                    cross, back = mine & (ev["kind"] == ec.KIND_CROSS), mine & (ev["kind"] == ec.KIND_PULLBACK)
+                    cross_of[avg] = cross & plan
+                    label = {"average": avg, "group": group_name, "tf": tf, "direction": name}
+                    entry: dict = {}
+                    for w_name, w in (("earlier", early_all), ("later", late_all)):
+                        ctrl_w = control["day"] <= end_early if w_name == "earlier" else control["day"] > end_early
+                        entry[w_name] = {"cross": headline(ev, cross & w & plan, y), "pullback": headline(ev, back & w & plan, y),
+                                         "control": headline(control, c_mask & ctrl_w, y_control),
+                                         "st_both": headline(ev, cross & w & plan & (ev["st7"] > 0) & (ev["st10"] > 0), y)}
+                        entry[w_name]["regime"] = {reg: headline(ev, cross & w & plan & (ev["regime"] == rc), y) for reg, rc in ec.REGIME_CODES.items()}
+                        years = ev["day"][cross & w & plan] // 365.25 + 1970
+                        entry[w_name]["years"] = {str(int(year)): round(float(y[cross & w & plan][years == year].mean()), 3) for year in np.unique(years)}
+                    cells[f"{avg}|{group_name}|{tf}|{name}"] = {**label, **entry}
+                    keep = np.nonzero(cross)[0]
+                    if not len(keep):
+                        continue
+                    sub_codes = {k: v[keep] for k, v in codes.items()}
+                    evaluate_cell(tests, label, y[keep], ev["day"][keep], sub_codes, plan[keep], np.ones(len(keep), dtype=bool),
+                                  early_all[keep], late_all[keep])
+                    yc = np.concatenate((y[cross & plan], y_control[c_mask]))
+                    dc = np.concatenate((ev["day"][cross & plan], control["day"][c_mask]))
+                    is_cross = np.concatenate((np.ones(int((cross & plan).sum()), dtype=bool), np.zeros(int(c_mask.sum()), dtype=bool)))
+                    _compare_pair(tests, label, "cross vs control", yc, dc, is_cross, end_early)
+                    pool = (cross | back) & plan
+                    _compare_pair(tests, label, "pullback vs cross", y[pool], ev["day"][pool], ev["kind"][pool] == ec.KIND_PULLBACK, end_early)
+                pool = cross_of["EMA9/20"] | cross_of["DEMA10/20"]
+                _compare_pair(tests, {"average": "DEMA10/20", "group": group_name, "tf": tf, "direction": name}, "DEMA vs EMA",
+                              y[pool], ev["day"][pool], ev["avg"][pool] == 1, end_early)
+                pairs[f"{group_name}|{tf}|{name}"] = {"earlier": side_by_side(ev, y, cross_of, early_all), "later": side_by_side(ev, y, cross_of, late_all)}
     correction = apply_correction(tests.rows, q, min_n, min_sessions)
     for r in tests.rows:
         if r["kind"] == "single":
-            cut_table.setdefault(f"{r['group']}|{r['direction']}", {}).setdefault(r["cut"], {}).setdefault(r["level"], {})[r["tf"]] = {
+            cut_table.setdefault(f"{r['average']}|{r['group']}|{r['direction']}", {}).setdefault(r["cut"], {}).setdefault(r["level"], {})[r["tf"]] = {
                 "e": r["early"].get("mean"), "l": r["late"].get("mean"), "en": r["early"].get("n"), "ln": r["late"].get("n"), "v": r["verdict"]}
     held = [r for r in tests.rows if r["verdict"] in (ec.HOLDS, ec.HOLDS_AND_PAYS)]
-    return {"cells": cells, "correction": correction, "cut_table": cut_table, "held": held,
+    return {"cells": cells, "side_by_side": pairs, "correction": correction, "cut_table": cut_table, "held": held,
             "cannot_tell": Counter(r["kind"] for r in tests.rows if r["verdict"] == ec.CANNOT_TELL),
             "pullback_vs_cross": [r for r in tests.rows if r["kind"] == "pullback vs cross"],
             "cross_vs_control": [r for r in tests.rows if r["kind"] == "cross vs control"],
+            "dema_vs_ema": [r for r in tests.rows if r["kind"] == "DEMA vs EMA"],
             "top_lifts": _closest(tests.rows)}
 
 
@@ -459,9 +503,10 @@ def _config_minimums() -> tuple[float, int, int]:
 
 # ---------------------------------------------------------------------------------------------------------- Layer A
 
-def cross_config(tf: int, within: int) -> dict:
-    return {"timeframe_minutes": tf, "ema": {"cross_within_bars": within}, "volume": {"enabled": False},
-            "supertrend": {"require_green": False}}
+def cross_config(tf: int, within: int, with_supertrend: bool = False, average: str = "EMA9/20") -> dict:
+    """The cross alone, or with both Supertrends on the idea's side, read at the engine's floor (the owner's rule)."""
+    return {"timeframe_minutes": tf, "ema": {"cross_within_bars": within, **ec.AVERAGES[average]}, "volume": {"enabled": False},
+            "supertrend": {"require_green": with_supertrend}}
 
 
 def side_rows(rows: list[dict], d: int, kind: str | None = None) -> list[dict]:
@@ -516,16 +561,17 @@ def real_expiries(root: Path) -> dict[str, str]:
 
 
 class SymbolFrames:
-    """One symbol's frames and helpers, built once."""
+    """One symbol's frames and helpers, per average, built once."""
 
     def __init__(self, bars: list) -> None:
         self.bars = bars
         self.facts = ec.build_days(bars)
         self.frames = {tf: ec.build_frame(bars, tf) for tf in TIMEFRAMES}
-        self.pairs = {tf: ec.crosses(self.frames[tf]) for tf in TIMEFRAMES}
-        self.others = {tf: ec.cross_times(self.frames[tf], *self.pairs[tf]) for tf in TIMEFRAMES}
-        self.every = {tf: np.sort(np.concatenate(self.pairs[tf])) for tf in TIMEFRAMES}
-        self.back = {tf: ec.pullbacks(self.frames[tf], *self.pairs[tf]) for tf in TIMEFRAMES}
+        self.views = {avg: {tf: ec.with_average(self.frames[tf], avg) for tf in TIMEFRAMES} for avg in AVERAGE_NAMES}
+        self.pairs = {avg: {tf: ec.crosses(self.views[avg][tf]) for tf in TIMEFRAMES} for avg in AVERAGE_NAMES}
+        self.others = {avg: {tf: ec.cross_times(self.views[avg][tf], *self.pairs[avg][tf]) for tf in TIMEFRAMES} for avg in AVERAGE_NAMES}
+        self.every = {avg: {tf: np.sort(np.concatenate(self.pairs[avg][tf])) for tf in TIMEFRAMES} for avg in AVERAGE_NAMES}
+        self.back = {avg: {tf: ec.pullbacks(self.views[avg][tf], *self.pairs[avg][tf]) for tf in TIMEFRAMES} for avg in AVERAGE_NAMES}
 
 
 def last_closed(fr: ec.Frame, at_minutes: int) -> int:
@@ -533,16 +579,16 @@ def last_closed(fr: ec.Frame, at_minutes: int) -> int:
     return int(np.searchsorted(fr.close_at, at_minutes, "right")) - 1
 
 
-def idea_features(sf: SymbolFrames, tf: int, candle: int, d: int, nifty: ec.Reference, table: DayTable, dte: float) -> dict[str, float]:
+def idea_features(sf: SymbolFrames, average: str, tf: int, candle: int, d: int, nifty: ec.Reference, table: DayTable, dte: float) -> dict[str, float]:
     idx, dirs = np.array([candle]), np.array([d])
-    known = ec.features(sf.frames[tf], idx, dirs, sf.facts, nifty, sf.frames[60], sf.others, sf.every[tf])
+    known = ec.features(sf.frames, tf, idx, dirs, sf.facts, nifty, sf.others[average], sf.every[average][tf], view=sf.views[average][tf])
     columns = table.columns(sf.frames[tf].day[idx], REPRESENTATIVE_STOCK)
     columns["dte"] = np.array([dte])
     return {k: float(v[0]) for k, v in {**known, **columns}.items()}
 
 
 def run_layer_a(data: Path, work: Path) -> dict:
-    """Layer A's whole result (written to ``work/a.json``)."""
+    """Layer A's whole result (written to ``work/a.json``): the EMA at the top level, DEMA under ``dema``, one correction."""
     from backtest.core import data_root, engine, load_config
     from backtest.core.data import Cache
     from backtest.tools import alert_filter_lab as lab
@@ -559,16 +605,7 @@ def run_layer_a(data: Path, work: Path) -> dict:
     memo: dict = {}
     nifty_bars = bars.underlying("NIFTY")
     nifty = ec.Reference(nifty_bars)
-    states: dict[int, dict[str, dict]] = {}
-    for tf in TIMEFRAMES:
-        states[tf] = {}
-        for r in lab.evaluate_rows(rows, bars.underlying, cross_config(tf, 1), nifty_bars, memo):
-            cross = next((c for c in r["conditions"] if c["key"] == "ema_cross"), None)
-            value = (cross or {}).get("value") or {}
-            aligned = bool(value) and r["direction"] * (value["fast"] - value["slow"]) > 0
-            states[tf][r["id"]] = {"state": (cross or {}).get("state", af.NO_DATA), "aligned": aligned,
-                                   "since": value.get("candles_since_cross") if aligned else None, "at": r["evaluated_at"]}
-    frames: dict[str, SymbolFrames] = {}
+    frames: dict[str, SymbolFrames | None] = {}
 
     def frames_of(symbol: str) -> SymbolFrames | None:
         if symbol not in frames:
@@ -576,16 +613,69 @@ def run_layer_a(data: Path, work: Path) -> dict:
             frames[symbol] = SymbolFrames(held) if len(held) > 200 else None
         return frames[symbol]
 
-    def within(row: dict, tf: int, n: int) -> bool:
-        s = states[tf][row["id"]]
+    by_average: dict[str, dict] = {}
+    all_states: dict[str, dict] = {}
+    tests = Tests()
+    for average in AVERAGE_NAMES:
+        states: dict[int, dict[str, dict]] = {}
+        for tf in TIMEFRAMES:
+            states[tf] = {}
+            for r in lab.evaluate_rows(rows, bars.underlying, cross_config(tf, 1, False, average), nifty_bars, memo):
+                cross = next((c for c in r["conditions"] if c["key"] == "ema_cross"), None)
+                value = (cross or {}).get("value") or {}
+                aligned = bool(value) and r["direction"] * (value["fast"] - value["slow"]) > 0
+                states[tf][r["id"]] = {"state": (cross or {}).get("state", af.NO_DATA), "aligned": aligned,
+                                       "since": value.get("candles_since_cross") if aligned else None, "at": r["evaluated_at"]}
+            for r in lab.evaluate_rows(rows, bars.underlying, cross_config(tf, 20, True, average), nifty_bars, memo):
+                states[tf][r["id"]]["st_both"] = not any(key.startswith("supertrend") for key in (*r["failed"], *r["no_data"]))
+
+        def within(row: dict, tf: int, n: int, st=states) -> bool:
+            s = st[tf][row["id"]]
+            return s["aligned"] and s["since"] is not None and s["since"] < n
+
+        result = _layer_a_tables(rows, states, within, sessions)
+        result["pullback"] = _layer_a_pullback(rows, average, frames_of)
+        result["frame_disagreed_with_evaluator"] = _layer_a_cuts(tests, rows, average, states, within, frames_of, nifty, table, known, sessions)
+        by_average[average] = result
+        all_states[average] = states
+    half = len(sessions) // 2
+    correction = apply_correction(tests.rows, _config_minimums()[0], A_MIN_N, A_MIN_SESSIONS)
+    out = by_average["EMA9/20"]
+    out["dema"] = by_average["DEMA10/20"]
+    out["bars_source_by_idea"] = lab.source_counts(rows, bars)
+    out["side_by_side"] = _layer_a_side_by_side(rows, all_states)
+    out["cuts"] = {"correction": correction, "min_n_per_half": A_MIN_N, "min_sessions_per_half": A_MIN_SESSIONS, "half_split": sessions[half],
+                   "held": [r for r in tests.rows if r["verdict"] in (ec.HOLDS, ec.HOLDS_AND_PAYS)],
+                   "judged": [r for r in tests.rows if r["verdict"] != ec.CANNOT_TELL]}
+    (work / "a.json").write_text(json.dumps(out, indent=1, default=str), encoding="utf-8")
+    return out
+
+
+def _layer_a_side_by_side(rows: list[dict], states: dict) -> dict:
+    """Per timeframe and direction, option ideas crossing within 1 candle and in the last hour: EMA, DEMA, both, each alone, and
+    how many candles earlier the DEMA crossed where both have a recent cross."""
+    options = [r for r in rows if r["kind"] == "OPTION"]
+    ema, dem = states["EMA9/20"], states["DEMA10/20"]
+
+    def hit(st, r, tf, n):
+        s = st[tf][r["id"]]
         return s["aligned"] and s["since"] is not None and s["since"] < n
 
-    result = _layer_a_tables(rows, states, within, sessions)
-    result["bars_source_by_idea"] = lab.source_counts(rows, bars)
-    result["pullback"] = _layer_a_pullback(rows, states, frames_of)
-    result["cuts"] = _layer_a_cuts(rows, states, within, frames_of, nifty, table, known, sessions)
-    (work / "a.json").write_text(json.dumps(result, indent=1, default=str), encoding="utf-8")
-    return result
+    out: dict = {}
+    for tf in TIMEFRAMES:
+        for reading, n in (("within 1", 1), ("last hour", last_hour_bars(tf))):
+            for d, name in DIRECTIONS.items():
+                mine = side_rows(options, d)
+                a = {r["id"] for r in mine if hit(ema, r, tf, n)}
+                b = {r["id"] for r in mine if hit(dem, r, tf, n)}
+                gaps = [dem[tf][r["id"]]["since"] - ema[tf][r["id"]]["since"] for r in mine
+                        if dem[tf][r["id"]]["since"] is not None and ema[tf][r["id"]]["since"] is not None]
+                out[f"{tf}|{reading}|{name}"] = {
+                    "ema": group_full([r for r in mine if r["id"] in a]), "dema": group_full([r for r in mine if r["id"] in b]),
+                    "both": group_full([r for r in mine if r["id"] in a & b]),
+                    "ema_only": group_full([r for r in mine if r["id"] in a - b]), "dema_only": group_full([r for r in mine if r["id"] in b - a]),
+                    "dema_bars_earlier_median": float(np.median(gaps)) if gaps else None, "aligned_both": len(gaps)}
+    return out
 
 
 def _layer_a_tables(rows: list[dict], states: dict, within, sessions: list[str]) -> dict:
@@ -616,7 +706,9 @@ def _layer_a_tables(rows: list[dict], states: dict, within, sessions: list[str])
             for d, name in DIRECTIONS.items():
                 both = side_rows(picked, d)
                 opts = side_rows(picked, d, "OPTION")
+                st_opts = [r for r in opts if states[tf][r["id"]]["st_both"]]
                 lines[name] = {"qualify": len(both), "options": group_full(opts), "options_todays": group_full(opts, "todays"),
+                               "options_st_both": group_full(st_opts), "qualify_st_both": sum(states[tf][r["id"]]["st_both"] for r in both),
                                "stocks": group_full(side_rows(picked, d, "EQUITY")),
                                "random_pick": rep.random_pick_benchmark(opts, options, "recorded")}
             block[reading] = {"bars": n, **lines}
@@ -664,18 +756,17 @@ def _at_minutes(row: dict) -> int | None:
     return None if at is None else int(at.timestamp()) // 60
 
 
-def _layer_a_pullback(rows: list[dict], states: dict, frames_of) -> dict:
-    """Ideas whose last 3 closed candles hold the first pullback to the fast EMA after a cross, the Layer B definition."""
+def _layer_a_pullback(rows: list[dict], average: str, frames_of) -> dict:
+    """Ideas whose last 3 closed candles hold the first pullback to the fast line after a cross, the Layer B definition."""
     out = {}
     for tf in TIMEFRAMES:
         picked = []
         for r in rows:
-            at, sf = _at_minutes(r), frames_of(r["symbol"]) if r["kind"] in ("OPTION", "EQUITY") else None
+            at, sf = _at_minutes(r), frames_of(r["symbol"])
             if at is None or sf is None:
                 continue
-            fr = sf.frames[tf]
-            i = last_closed(fr, at)
-            back, sides = sf.back[tf]
+            i = last_closed(sf.frames[tf], at)
+            back, sides = sf.back[average][tf]
             pos = np.searchsorted(back, i, "right")
             recent = back[max(pos - 3, 0):pos]
             recent_sides = sides[max(pos - 3, 0):pos]
@@ -686,32 +777,32 @@ def _layer_a_pullback(rows: list[dict], states: dict, frames_of) -> dict:
     return out
 
 
-def _layer_a_cuts(rows, states, within, frames_of, nifty, table, known, sessions) -> dict:
-    """Crosses within A_CUT_WITHIN candles, per timeframe and direction, earlier half of the sessions against the later."""
+def _layer_a_cuts(tests: Tests, rows, average: str, states, within, frames_of, nifty, table, known, sessions) -> int:
+    """Crosses within A_CUT_WITHIN candles, per timeframe and direction, earlier half of the sessions against the later. Adds
+    to ``tests``; returns how many crosses the frames did not see (must stay 0)."""
     half = len(sessions) // 2
-    early_days, tests = set(sessions[:half]), Tests()
+    early_days = set(sessions[:half])
     disagreed = 0
     for tf in TIMEFRAMES:
         for d, name in DIRECTIONS.items():
+            label = {"average": average, "group": "OPTION", "tf": tf, "direction": name, "kind": "single"}
             picked = [r for r in side_rows(rows, d, "OPTION") if r["recorded"] and within(r, tf, A_CUT_WITHIN)]
             built = []
             for r in picked:
                 sf = frames_of(r["symbol"])
                 if sf is None:
                     continue
-                fr = sf.frames[tf]
-                candle = last_closed(fr, _at_minutes(r)) - states[tf][r["id"]]["since"]
-                if candle not in sf.every[tf]:     # the frame must see the cross the evaluator saw
+                candle = last_closed(sf.frames[tf], _at_minutes(r)) - states[tf][r["id"]]["since"]
+                if candle not in sf.every[average][tf]:     # the frame must see the cross the evaluator saw
                     disagreed += 1
                     continue
                 expiry = known["expiry"].get(r["id"])
                 dte = (date.fromisoformat(expiry) - date.fromisoformat(r["session"])).days if expiry else -1
-                built.append((r, idea_features(sf, tf, candle, d, nifty, table, float(dte))))
+                built.append((r, idea_features(sf, average, tf, candle, d, nifty, table, float(dte))))
             if not built:
                 for cut, labels in {**ec.CUT_LEVELS, **EXTRA_CUTS}.items():
-                    for label in labels:
-                        tests.add(group="OPTION", tf=tf, direction=name, kind="single", cut=cut, level=label,
-                                  early={"n": 0, "sessions": 0}, late={"n": 0, "sessions": 0})
+                    for level in labels:
+                        tests.add(**label, cut=cut, level=level, early={"n": 0, "sessions": 0}, late={"n": 0, "sessions": 0})
                 continue
             ev = {k: np.array([f[k] for _, f in built], dtype=float) for k in FEATURE_COLUMNS}
             codes = ec.cuts(ev)
@@ -727,16 +818,13 @@ def _layer_a_cuts(rows, states, within, frames_of, nifty, table, known, sessions
             day = np.array([ec.to_day(date.fromisoformat(r["session"])) for r, _ in built])
             early = np.array([r["session"] in early_days for r, _ in built])
             for cut, labels in {**ec.CUT_LEVELS, **EXTRA_CUTS}.items():
-                for i, label in enumerate(labels):
+                for i, level in enumerate(labels):
                     yes, no = codes[cut] == i, (codes[cut] >= 0) & (codes[cut] != i)
                     out = {}
                     for part, w in (("early", early), ("late", ~early)):
                         out[part] = _round(ec.Cell(y[w], day[w]).lift(yes[w], no[w]), 4) if w.any() else {"n": 0, "sessions": 0}
-                    tests.add(group="OPTION", tf=tf, direction=name, kind="single", cut=cut, level=label, early=out["early"], late=out["late"])
-    correction = apply_correction(tests.rows, _config_minimums()[0], A_MIN_N, A_MIN_SESSIONS)
-    return {"correction": correction, "frame_disagreed_with_evaluator": disagreed, "min_n_per_half": A_MIN_N, "min_sessions_per_half": A_MIN_SESSIONS, "half_split": sessions[half],
-            "held": [r for r in tests.rows if r["verdict"] in (ec.HOLDS, ec.HOLDS_AND_PAYS)],
-            "judged": [r for r in tests.rows if r["verdict"] != ec.CANNOT_TELL]}
+                    tests.add(**label, cut=cut, level=level, early=out["early"], late=out["late"])
+    return disagreed
 
 
 # -------------------------------------------------------------------------------------------------------- the report
@@ -763,39 +851,56 @@ def a_line(name: str, g: dict, qualify: int | None = None) -> str:
 
 def text_a(a: dict) -> list[str]:
     lines = [LABEL_A, f"Counts: {a['counts']}", f"Bars source per idea: {a['bars_source_by_idea']}", ""]
-    named = a["the_91"]
-    lines += [f"THE NAMED GROUP: 15 minutes, within 1 candle, the cross alone: {named['count']} ideas {named['by_side']}", A_HEAD,
-              a_line("options", named["options"]), a_line("options today", named["options_todays"]), a_line("CE", named["CE"]), a_line("PE", named["PE"]),
-              a_line("stock buy", named["stock_buy"]), a_line("stock sell", named["stock_sell"]),
-              f"Against random picks, same session and side: {named['random_pick']}", ""]
-    for reading in ("within 1", "within 2", "within 3", "last hour"):
-        lines += [f"OPTION IDEAS, CROSS {reading.upper()} (ideas = stock + option qualifying; priced = options with a real result)", A_HEAD]
+    for average, block in (("EMA 9/20", a), ("DEMA 10/20", a["dema"])):
+        lines += ["#" * 20 + f" {average} " + "#" * 20]
+        named = block["the_91"]
+        title = "THE NAMED GROUP (the 91)" if average == "EMA 9/20" else "The same reading with DEMA"
+        lines += [f"{title}: 15 minutes, within 1 candle, the cross alone: {named['count']} ideas {named['by_side']}", A_HEAD,
+                  a_line("options", named["options"]), a_line("options today", named["options_todays"]), a_line("CE", named["CE"]), a_line("PE", named["PE"]),
+                  a_line("stock buy", named["stock_buy"]), a_line("stock sell", named["stock_sell"]),
+                  f"Against random picks, same session and side: {named['random_pick']}", ""]
+        for reading in ("within 1", "within 2", "within 3", "last hour"):
+            lines += [f"OPTION IDEAS, CROSS {reading.upper()} (ideas = stock + option qualifying; priced = options with a real result)", A_HEAD]
+            for tf in TIMEFRAMES:
+                b = block["timeframes"][str(tf)][reading]
+                for name in DIRECTIONS.values():
+                    lines.append(a_line(f"{tf}m {name}", b[name]["options"], b[name]["qualify"]))
+            lines.append("")
+        lines += ["SUPERTREND RULE: option ideas with no Supertrend, then with both 7,3 and 10,3 on the idea's side, read on 15 minutes for a 5 or 10 minute cross", A_HEAD]
+        for reading in ("within 1", "last hour"):
+            for tf in TIMEFRAMES:
+                b = block["timeframes"][str(tf)][reading]
+                for name in DIRECTIONS.values():
+                    lines.append(a_line(f"{tf}m {name[:5]} {reading[:1]}", b[name]["options"], b[name]["qualify"]))
+                    lines.append(a_line(f"{tf}m {name[:5]} ST", b[name]["options_st_both"], b[name]["qualify_st_both"]))
+        lines += ["", "STOCK (cash) IDEAS, CROSS WITHIN 1", A_HEAD]
         for tf in TIMEFRAMES:
-            b = a["timeframes"][str(tf)][reading]
             for name in DIRECTIONS.values():
-                lines.append(a_line(f"{tf}m {name}", b[name]["options"], b[name]["qualify"]))
+                lines.append(a_line(f"{tf}m {name}", block["timeframes"][str(tf)]["within 1"][name]["stocks"]))
+        lines += ["", "OVERLAP: ideas crossing on both of two timeframes, within 1 candle", "  " + ", ".join(f"{k} {v}" for k, v in block["overlap"]["pairs_within_1"].items())]
+        for reading, part in block["overlap"]["by_count"].items():
+            lines += [f"Options by how many timeframes crossed {reading}", A_HEAD]
+            lines += [a_line(k.replace("|", " ")[:13], g) for k, g in part.items()]
+        lines += ["", "CANDLES SINCE THE CROSS, all option ideas (the review saw winners with old crosses)", A_HEAD]
+        for tf in (15, 60, 5):
+            for k, g in block["since_cross"][str(tf)].items():
+                lines.append(a_line(f"{tf}m {k}".replace("candles|", "").replace("|", " "), g))
+        lines += ["", "PULLBACK: first touch of the fast line after the cross, in the last 3 closed candles", A_HEAD]
+        for tf in TIMEFRAMES:
+            for name in DIRECTIONS.values():
+                b = block["pullback"][str(tf)][name]
+                lines.append(a_line(f"{tf}m {name}", b["options"], b["qualify"]))
         lines.append("")
-    lines += ["STOCK (cash) IDEAS, CROSS WITHIN 1", A_HEAD]
-    for tf in TIMEFRAMES:
-        for name in DIRECTIONS.values():
-            lines.append(a_line(f"{tf}m {name}", a["timeframes"][str(tf)]["within 1"][name]["stocks"]))
-    lines += ["", "OVERLAP: ideas crossing on both of two timeframes, within 1 candle", "  " + ", ".join(f"{k} {v}" for k, v in a["overlap"]["pairs_within_1"].items())]
-    for reading, block in a["overlap"]["by_count"].items():
-        lines += [f"Options by how many timeframes crossed {reading}", A_HEAD]
-        lines += [a_line(k.replace("|", " ")[:13], g) for k, g in block.items()]
-    lines += ["", "CANDLES SINCE THE CROSS, all option ideas (the review saw winners with old crosses)", A_HEAD]
-    for tf in (15, 60, 5):
-        for k, g in a["since_cross"][str(tf)].items():
-            lines.append(a_line(f"{tf}m {k}".replace("candles|", "").replace("|", " "), g))
-    lines += ["", "PULLBACK: first touch of the fast EMA after the cross, in the last 3 closed candles", A_HEAD]
-    for tf in TIMEFRAMES:
-        for name in DIRECTIONS.values():
-            b = a["pullback"][str(tf)][name]
-            lines.append(a_line(f"{tf}m {name}", b["options"], b["qualify"]))
+    lines += ["EMA 9/20 AGAINST DEMA 10/20, option ideas: each alone, both, only one; DEMA earlier = median candles the DEMA crossed before the EMA, where both have a cross in 30 candles", A_HEAD]
+    for key, s in a["side_by_side"].items():
+        tf, reading, name = key.split("|")
+        lines.append(f"{tf}m {name}, {reading}: DEMA earlier {s['dema_bars_earlier_median']} candles (over {s['aligned_both']} ideas)")
+        for part in ("ema", "dema", "both", "ema_only", "dema_only"):
+            lines.append(a_line(part, s[part]))
     c = a["cuts"]
     lines += ["", f"WHEN IT WORKS, LAYER A: crosses within {A_CUT_WITHIN} candles, earlier sessions (to before {c['half_split']}) against later; needs "
               f"{c['min_n_per_half']} priced and {c['min_sessions_per_half']} sessions in each half: {c['correction']}"]
-    lines += [f"  {r['tf']}m {r['direction']} {r['cut']} = {r['level']}: earlier {_r(r['early'].get('mean'))} (n {r['early'].get('n')}), later {_r(r['late'].get('mean'))} (n {r['late'].get('n')}), {r['verdict']}, q {r['early_q']}"
+    lines += [f"  {r['average']} {r['tf']}m {r['direction']} {r['cut']} = {r['level']}: earlier {_r(r['early'].get('mean'))} (n {r['early'].get('n')}), later {_r(r['late'].get('mean'))} (n {r['late'].get('n')}), {r['verdict']}, q {r['early_q']}"
               for r in c["judged"]]
     return lines
 
@@ -811,46 +916,84 @@ def b_line(name: str, h: dict, control: dict | None = None) -> str:
             f"{h['t2_pct']:>6.1f}{h['t1_pct']:>6.1f}{h['stop_pct']:>6.1f}{h['mfe']:>6.2f}{h['mae']:>6.2f}{_r(h.get('f1')):>7}{_r(h.get('f3')):>7}{_r(h.get('f6')):>7}{_r(h['feod']):>7}{h['atr_pct']:>6.2f}")
 
 
+def _rows_of(b: dict, average: str, group: str, window: str, part: str) -> list[str]:
+    out = []
+    for tf in TIMEFRAMES:
+        for name in DIRECTIONS.values():
+            c = b["cells"][f"{average}|{group}|{tf}|{name}"][window]
+            out.append(b_line(f"{tf}m {name}", c[part], c["control"]))
+    return out
+
+
 def text_b(b: dict, meta: dict) -> list[str]:
     win = meta["windows"]
     lines = [LABEL_B, f"Development {win['range']}, {win['development']} sessions ({win['selection']} earlier to {SELECTION_END}, {win['later']} later from {OOS_FROM}); "
              f"holdout from {win['holdout_from']} and embargo {win['embargo']} never read; {win['short_sessions_left_out']} short special sessions left out. "
              f"Symbols {len(meta['symbols'])}; left out for too few bars: {meta['no_bars']}", ""]
-    for group in GROUPS.values():
-        for window in ("earlier", "later"):
-            lines += [f"{group}, {window}: the cross, entry next bar, stop 1 ATR, target 2 ATR, flat by the plan exit. netR after the {ec.COST_PCT_OF_SPOT} % of spot yardstick. ctrl = evenly spaced candles walked the same way.", B_HEAD]
+    for average in AVERAGE_NAMES:
+        for group in GROUPS.values():
+            for window in ("earlier", "later"):
+                lines += [f"{average}, {group}, {window}: the cross, entry next bar, stop 1 ATR, target 2 ATR, flat by the plan exit. netR after the {ec.COST_PCT_OF_SPOT} % of spot yardstick. ctrl = evenly spaced candles walked the same way.", B_HEAD]
+                lines += _rows_of(b, average, group, window, "cross") + [""]
+        lines.append(f"PULLBACK, {average}: first touch of the fast line after the cross (within 20 candles), entry next bar, same walk")
+        for group in GROUPS.values():
+            for window in ("earlier", "later"):
+                lines += [f"{group}, {window}", B_HEAD] + _rows_of(b, average, group, window, "pullback") + [""]
+        lines.append(f"SUPERTREND RULE, {average}: the cross with no Supertrend (first line) and with both 7,3 and 10,3 with it (ST), read on 15 minutes for 5 and 10, its own candle from 15 up")
+        for group in GROUPS.values():
+            for window in ("earlier", "later"):
+                lines += [f"{group}, {window}", B_HEAD]
+                for tf in TIMEFRAMES:
+                    for name in DIRECTIONS.values():
+                        c = b["cells"][f"{average}|{group}|{tf}|{name}"][window]
+                        lines.append(b_line(f"{tf}m {name}", c["cross"], c["control"]))
+                        lines.append(b_line(f"{tf}m {name[:5]} ST", c["st_both"], c["control"]))
+                lines.append("")
+        lines.append(f"BY REGIME, {average} (NIFTY daily trend at the previous close): target before stop %, netR, n")
+        for group in GROUPS.values():
+            lines.append(f"{group:25}" + "".join(f"{reg + ' earlier':>24}{reg + ' later':>24}" for reg in ec.REGIME_CODES))
             for tf in TIMEFRAMES:
                 for name in DIRECTIONS.values():
-                    c = b["cells"][f"{group}|{tf}|{name}"][window]
-                    lines.append(b_line(f"{tf}m {name}", c["cross"], c["control"]))
-            lines.append("")
-    lines += ["PULLBACK: first touch of the fast EMA after the cross (within 20 candles), entry next bar, same walk", ]
+                    cell = b["cells"][f"{average}|{group}|{tf}|{name}"]
+                    parts = []
+                    for reg in ec.REGIME_CODES:
+                        for window in ("earlier", "later"):
+                            h = cell[window]["regime"][reg]
+                            parts.append(f"{h.get('t2_pct', 0) or 0:>7.1f}%{_r(h.get('mean')):>8}{h.get('n', 0):>8}")
+                    lines.append(f"{f'{tf}m {name}':25}" + "".join(parts))
+        lines.append("")
+    lines += ["EMA 9/20 AGAINST DEMA 10/20: signals, net R, stops, whipsaws (next cross within 5 candles), overlap (a cross of the other within 6 candles), who crossed first"]
+    head = (f"{'':22}{'n E':>8}{'n D':>8}{'netR E':>8}{'netR D':>8}{'stop E':>8}{'stop D':>8}{'whip E':>8}{'whip D':>8}{'same E%':>8}{'same D%':>8}"
+            f"{'D early':>8}{'D 1st%':>8}{'same%':>7}{'E alone':>9}{'D alone':>9}")
     for group in GROUPS.values():
         for window in ("earlier", "later"):
-            lines += [f"{group}, {window}", B_HEAD]
+            lines += [f"{group}, {window}", head]
             for tf in TIMEFRAMES:
                 for name in DIRECTIONS.values():
-                    c = b["cells"][f"{group}|{tf}|{name}"][window]
-                    lines.append(b_line(f"{tf}m {name}", c["pullback"], c["control"]))
+                    s = b["side_by_side"][f"{group}|{tf}|{name}"][window]
+                    e, d = s["EMA9/20"], s["DEMA10/20"]
+                    lines.append(f"{f'{tf}m {name}':22}{e.get('n', 0):>8}{d.get('n', 0):>8}{_r(e.get('mean')):>8}{_r(d.get('mean')):>8}{e.get('stop_pct', 0) or 0:>8.1f}{d.get('stop_pct', 0) or 0:>8.1f}"
+                                 f"{e.get('whip_pct') or 0:>8.1f}{d.get('whip_pct') or 0:>8.1f}{e.get('same_signal_pct') or 0:>8.1f}{d.get('same_signal_pct') or 0:>8.1f}"
+                                 f"{_r(s['dema_bars_earlier_mean'], 2):>8}{s['dema_first_pct'] or 0:>8.1f}{s['same_candle_pct'] or 0:>7.1f}{_r(e['alone'].get('mean')):>9}{_r(d['alone'].get('mean')):>9}")
             lines.append("")
-    lines += ["BY REGIME (NIFTY daily trend at the previous close): target before stop %, netR, n", ]
-    for group in GROUPS.values():
-        lines.append(f"{group}{'':20}" + "".join(f"{reg + ' earlier':>24}{reg + ' later':>24}" for reg in ec.REGIME_CODES))
-        for tf in TIMEFRAMES:
-            for name in DIRECTIONS.values():
-                cell = b["cells"][f"{group}|{tf}|{name}"]
-                parts = []
-                for reg in ec.REGIME_CODES:
-                    for window in ("earlier", "later"):
-                        h = cell[window]["regime"][reg]
-                        parts.append(f"{h.get('t2_pct', 0) or 0:>7.1f}%{_r(h.get('mean')):>8}{h.get('n', 0):>8}")
-                lines.append(f"{f'{tf}m {name}':25}" + "".join(parts))
-    lines += ["", f"CORRECTION: Benjamini-Hochberg q {b['q']} over every earlier-window comparison, then over the later-window results of the survivors. Minimum {b['min_n']} events and {b['min_sessions']} sessions in each window, else CANNOT TELL.",
+    lines += ["DEMA AGAINST EMA, corrected:"]
+    lines += [f"  {r['group']} {r['tf']}m {r['direction']}: DEMA {_r(r['early'].get('mean'))} vs EMA {_r(r['early'].get('other_mean'))} earlier, {_r(r['late'].get('mean'))} vs {_r(r['late'].get('other_mean'))} later: {r['verdict']}" for r in b["dema_vs_ema"]]
+    lines += ["", f"CORRECTION: Benjamini-Hochberg q {b['q']} over every earlier-window comparison, EMA and DEMA together, then over the later-window results of the survivors. Minimum {b['min_n']} events and {b['min_sessions']} sessions in each window, else CANNOT TELL.",
               f"  {b['correction']}", "", "CONDITIONS THAT HELD IN BOTH WINDOWS"]
-    held = sorted(b["held"], key=lambda r: (r["group"], r["direction"], r["tf"], r["kind"], r["cut"]))
-    lines += [f"  {r['group']} {r['tf']}m {r['direction']} [{r['kind']}] {r['cut']} {r['level']}: earlier {_r(r['early']['mean'])} vs {_r(r['early']['other_mean'])} (n {r['early']['n']}), later {_r(r['late']['mean'])} vs {_r(r['late']['other_mean'])} (n {r['late']['n']}), q {r['early_q']}/{r['late_q']}: {r['verdict']}" for r in held] or ["  none"]
+    held = sorted(b["held"], key=lambda r: (r["average"], r["group"], r["direction"], r["tf"], r["kind"], r["cut"]))
+    line = "  {average} {group} {tf}m {direction} [{kind}] {cut} {level}: earlier {e} vs {eo} (n {en}), later {l} vs {lo} (n {ln}), q {q1}/{q2}{v}"
+
+    def show(r, verdict=True):
+        return line.format(average=r["average"], group=r["group"], tf=r["tf"], direction=r["direction"], kind=r["kind"], cut=r["cut"], level=r["level"],
+                           e=_r(r["early"].get("mean")), eo=_r(r["early"].get("other_mean")), en=r["early"].get("n"), l=_r(r["late"].get("mean")),
+                           lo=_r(r["late"].get("other_mean")), ln=r["late"].get("n"), q1=r["early_q"], q2=r["late_q"], v=f": {r['verdict']}" if verdict else "")
+    lines += [show(r) for r in held] or ["  none"]
     lines += ["", "STRONGEST THAT FELL SHORT (better in both windows and above zero after the yardstick, but failed the correction)"]
-    lines += [f"  {r['group']} {r['tf']}m {r['direction']} [{r['kind']}] {r['cut']} {r['level']}: earlier {_r(r['early']['mean'])} vs {_r(r['early']['other_mean'])} (n {r['early']['n']}), later {_r(r['late']['mean'])} vs {_r(r['late']['other_mean'])} (n {r['late']['n']}), q {r['early_q']}/{r['late_q']}" for r in b["top_lifts"]] or ["  none"]
+    lines += [show(r, False) for r in b["top_lifts"]] or ["  none"]
+    lines += ["", "CROSS AGAINST THE CONTROL, corrected"]
+    lines += [show(r) for r in b["cross_vs_control"]]
+    lines += ["", "PULLBACK AGAINST THE CROSS, corrected"]
+    lines += [show(r) for r in b["pullback_vs_cross"]]
     lines += ["", "EVERY CUT: net R of the level, earlier/later, per timeframe"]
     for key, table in b["cut_table"].items():
         lines += ["", key, f"{'':52}" + "".join(f"{f'{tf}m':>14}" for tf in TIMEFRAMES)]

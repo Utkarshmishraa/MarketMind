@@ -15,19 +15,23 @@ underlying has to move twice that, about 0.07 %. UNCALIBRATED.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from statistics import NormalDist
 
 import numpy as np
 
 import shared.session
-from backtest.alert_filter import crossed
+from backtest.alert_filter import crossed, dema, supertrend_timeframe
 from backtest.core.data import resample
 from ideas.ideas.series import Bar
 from shared.contracts import indicators as ind
 
 FAST, SLOW, ATR_N = 9, 20, 14
+DEMA_FAST, DEMA_SLOW = 10, 20       # owner, 6 Nov 2026
+AVERAGES = {"EMA9/20": {"average": "EMA", "fast": FAST, "slow": SLOW}, "DEMA10/20": {"average": "DEMA", "fast": DEMA_FAST, "slow": DEMA_SLOW}}
+LEAD_WINDOW = 6                     # candles: two averages' crosses this close count as the same signal
+WHIP_BARS = 5                       # the next cross within this many candles: a whipsaw (an outcome, never a condition)
 STOP_ATR, TARGET_ATR = 1.0, 2.0
 HORIZON_BARS = (1, 3, 6)            # forward look in candles of the signal timeframe, capped at the plan exit
 BASE_MINUTES = 5                    # the walk's bars
@@ -137,6 +141,13 @@ class Frame:
     vwap: np.ndarray
     rvol: np.ndarray
     squeeze: np.ndarray
+    dema_fast: np.ndarray
+    dema_slow: np.ndarray
+
+
+def with_average(fr: Frame, name: str) -> Frame:
+    """The same candles with the named average's two lines as fast and slow; the indicators stay as they are."""
+    return fr if name == "EMA9/20" else replace(fr, fast=fr.dema_fast, slow=fr.dema_slow)
 
 
 def build_frame(bars: list[Bar], tf: int) -> Frame:
@@ -154,7 +165,7 @@ def build_frame(bars: list[Bar], tf: int) -> Frame:
                  _floats(ind.ema(c, FAST)), _floats(ind.ema(c, SLOW)), _floats(ind.atr(h, l, c, ATR_N)), _floats(ind.rsi(c, ATR_N)),
                  _floats(hist), _floats(ind.supertrend(h, l, c, 7, 3.0)[1]), _floats(ind.supertrend(h, l, c, 10, 3.0)[1]),
                  _floats(ind.adx(h, l, c, ATR_N)), _floats(ind.session_vwap(h, l, c, v, [int(d) for d in day])),
-                 slot_ratios(day, clock(ts), volume, tf), _squeeze(width))
+                 slot_ratios(day, clock(ts), volume, tf), _squeeze(width), _floats(dema(c, DEMA_FAST)), _floats(dema(c, DEMA_SLOW)))
 
 
 @dataclass
@@ -302,10 +313,46 @@ def cross_times(fr: Frame, up: np.ndarray, down: np.ndarray) -> dict[int, np.nda
     return {1: fr.close_at[up], -1: fr.close_at[down]}
 
 
-def features(fr: Frame, idx: np.ndarray, dirs: np.ndarray, facts: Days, nifty: Reference | None, hour: Frame | None,
-             others: dict[int, dict[int, np.ndarray]], every_cross: np.ndarray) -> dict[str, np.ndarray]:
-    """What was known when candle ``idx`` closed, signed so that + means with the direction of the signal. ``others``:
-    timeframe -> direction -> close times of that timeframe's crosses; ``every_cross``: this frame's cross indexes sorted."""
+def supertrend_read(frames: dict[int, Frame], tf: int, idx: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(7,3 and 10,3 direction) at candle ``idx`` of ``tf``, on the owner's floor: below it, the last candle of the floor's
+    timeframe closed by then; NaN when none has."""
+    fr, reader = frames[tf], frames[supertrend_timeframe(tf)]
+    if reader is fr:
+        return fr.st7[idx], fr.st10[idx]
+    j = np.searchsorted(reader.close_at, fr.close_at[idx], "right") - 1
+    at = np.maximum(j, 0)
+    return np.where(j >= 0, reader.st7[at], np.nan), np.where(j >= 0, reader.st10[at], np.nan)
+
+
+def nearest_lead(idx: np.ndarray, other: np.ndarray, window: int = LEAD_WINDOW) -> np.ndarray:
+    """Candles from the nearest of ``other`` to each of ``idx``, within ``window``: + when ``other`` came first; NaN none."""
+    out = np.full(len(idx), np.nan)
+    if not len(other) or not len(idx):
+        return out
+    pos = np.searchsorted(other, idx)
+    before, after = other[np.maximum(pos - 1, 0)], other[np.minimum(pos, len(other) - 1)]
+    gap_before, gap_after = idx - before, after - idx
+    gap_before = np.where(pos > 0, gap_before, 10 ** 9)
+    gap_after = np.where(pos < len(other), gap_after, 10 ** 9)
+    lead = np.where(gap_before <= gap_after, gap_before, -gap_after)
+    return np.where(np.abs(lead) <= window, lead.astype(float), np.nan)
+
+
+def whipsawed(idx: np.ndarray, every_cross: np.ndarray, bars: int = WHIP_BARS) -> np.ndarray:
+    """1 when the next cross of the same average comes within ``bars`` candles. Reads the future on purpose: an outcome."""
+    pos = np.searchsorted(every_cross, idx, "right")
+    has = pos < len(every_cross)
+    gap = np.where(has, every_cross[np.minimum(pos, max(len(every_cross) - 1, 0))] - idx, 10 ** 9) if len(every_cross) else np.full(len(idx), 10 ** 9)
+    return (gap <= bars).astype(float)
+
+
+def features(frames: dict[int, Frame], tf: int, idx: np.ndarray, dirs: np.ndarray, facts: Days, nifty: Reference | None,
+             others: dict[int, dict[int, np.ndarray]], every_cross: np.ndarray, view: Frame | None = None) -> dict[str, np.ndarray]:
+    """What was known when candle ``idx`` of ``tf`` closed, signed so that + means with the direction of the signal. ``frames``
+    holds every timeframe of the symbol; ``others``: timeframe -> direction -> close times of that timeframe's crosses;
+    ``every_cross``: this frame's cross indexes sorted; ``view``: the candles with the average in use (default the EMA)."""
+    fr, hour = view if view is not None else frames[tf], frames.get(60)
+    st7, st10 = supertrend_read(frames, tf, idx)
     day, at, c, a = fr.day[idx], fr.close_at[idx], fr.c[idx], fr.atr[idx]
     k = np.searchsorted(facts.days, day)
     since = (c / facts.open[k] - 1) * 100
@@ -319,7 +366,7 @@ def features(fr: Frame, idx: np.ndarray, dirs: np.ndarray, facts: Days, nifty: R
     out = {"mins": mins, "weekday": (day + 3) % 7, "nifty": dirs * nifty_since, "gap": dirs * (facts.open[k] / facts.prev_close[k] - 1) * 100,
            "age": age, "first": first.astype(float), "dist": np.abs(c - fr.fast[idx]) / a, "rvol": fr.rvol[idx],
            "vwap": dirs * np.sign(c - fr.vwap[idx]), "adx": fr.adx[idx], "adx_slope": fr.adx[idx] - fr.adx[np.maximum(idx - 3, 0)],
-           "st7": dirs * fr.st7[idx], "st10": dirs * fr.st10[idx], "daily": dirs * facts.daily_sign[k],
+           "st7": dirs * st7, "st10": dirs * st10, "daily": dirs * facts.daily_sign[k],
            "rsi": np.where(dirs > 0, fr.rsi[idx], 100 - fr.rsi[idx]), "macd": dirs * np.sign(fr.hist[idx]),
            "squeeze": fr.squeeze[np.maximum(idx - 1, 0)], "rs": dirs * (since - nifty_since)}
     known = mins >= OR_MINUTES

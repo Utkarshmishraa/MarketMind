@@ -106,6 +106,130 @@ def test_the_replay_events_and_the_idea_evaluator_see_the_same_crosses():
             assert got == (i in found), (i, d)
 
 
+# ------------------------------------------------------------------------------------------- DEMA
+
+def test_dema_against_values_worked_by_hand():
+    # EMA(2), alpha 2/3, seed the mean of the first 2: -, 3, 6.3333, 4.7778, 2.9259. EMA of that, seed (3 + 6.3333) / 2 = 4.6667,
+    # then 4.7407, 3.5309. DEMA = 2 x first - second: 8.0, 4.8148, 2.3210.
+    got = af.dema([2.0, 4.0, 8.0, 4.0, 2.0], 2)
+    assert got[:2] == [None, None]
+    assert got[2:] == pytest.approx([8.0, 4.8148, 2.3210], abs=1e-3)
+
+
+def test_dema_tracks_a_straight_line_and_waits_for_its_warm_up():
+    line = af.dema([float(k) for k in range(30)], 5)
+    assert all(v is None for v in line[:8]) and line[8] is not None
+    assert line[8:] == pytest.approx([float(k) for k in range(8, 30)])
+    assert af.dema([1.0, 2.0], 5) == [None, None]
+
+
+def test_the_average_setting_is_validated_and_defaults_to_ema():
+    assert af.validate_config({})["ema"]["average"] == "EMA"
+    assert af.validate_config({"ema": {"average": "DEMA", "fast": 10}})["ema"]["fast"] == 10
+    with pytest.raises(af.ConfigError, match="ema.average"):
+        af.validate_config({"ema": {"average": "SMA"}})
+
+
+def test_the_form_offers_the_average():
+    from backtest import setup_view
+    fields = [f for g in setup_view.form_fields() for f in g["fields"]]
+    assert [c["value"] for c in next(f for f in fields if f["path"] == "ema.average")["choices"]] == ["EMA", "DEMA"]
+
+
+def test_the_engine_and_the_replay_see_the_same_dema_crosses_with_the_same_rule():
+    bars = bars_of(12, seed=31)
+    fr = ec.with_average(ec.build_frame(bars, 15), "DEMA10/20")
+    up, down = ec.crosses(fr)
+    assert len(up) and len(down)
+    cfg = af.validate_config(study.cross_config(15, 1, False, "DEMA10/20"))
+    closed = resample(bars, 15)
+    for i in range(45, len(closed) - 1):
+        at = closed[i].ts + timedelta(minutes=15)
+        for d, found in ((1, up), (-1, down)):
+            assert (af.evaluate_idea(af.IdeaFacts("i", "X", d, at), bars, cfg)["verdict"] == af.QUALIFIES) == (i in found), (i, d)
+
+
+def test_dema_lines_read_no_future_bar():
+    bars = bars_of(10)
+    cut = len(bars) * 3 // 4
+    poisoned = bars[:cut] + [Bar(b.ts, b.open * 50, b.high * 50, b.low * 50, b.close * 50, 1.0) for b in bars[cut:]]
+    clean, dirty = ec.build_frame(bars, 15), ec.build_frame(poisoned, 15)
+    closed = int(np.searchsorted(clean.close_at, int(bars[cut].ts.timestamp()) // 60, "right"))
+    assert equal(clean.dema_fast[:closed], dirty.dema_fast[:closed]) and equal(clean.dema_slow[:closed], dirty.dema_slow[:closed])
+
+
+def test_nearest_lead_and_whipsaw():
+    idx = np.array([10, 20, 30])
+    got = ec.nearest_lead(idx, np.array([8, 23, 99]))
+    assert got[0] == 2 and got[1] == -3 and np.isnan(got[2])        # + the other came first, - it came later, none in 6
+    assert list(ec.whipsawed(np.array([10, 20]), np.array([10, 14, 20, 40]))) == [1.0, 0.0]
+
+
+# ------------------------------------------------------------------------------------------- the Supertrend floor
+
+@pytest.mark.parametrize("tf,expected", [(5, 15), (10, 15), (15, 15), (30, 30), (45, 45), (60, 60)])
+def test_supertrend_is_read_on_the_signal_timeframe_floored_at_15(tf, expected):
+    assert af.supertrend_timeframe(tf) == expected
+    assert af.validate_config({"timeframe_minutes": tf})["supertrend"]["min_timeframe_minutes"] == 15
+
+
+@pytest.mark.parametrize("value", [5, 10, 14, 20, 90, "15", None, True])
+def test_the_supertrend_floor_refuses_anything_else(value):
+    with pytest.raises(af.ConfigError, match="min_timeframe_minutes"):
+        af.validate_config({"supertrend": {"min_timeframe_minutes": value}})
+
+
+def test_the_supertrend_floor_can_be_raised_and_the_longer_candle_wins():
+    assert af.supertrend_timeframe(15, 30) == 30 and af.supertrend_timeframe(60, 30) == 60
+    assert af.validate_config({"supertrend": {"min_timeframe_minutes": 60}})["supertrend"]["min_timeframe_minutes"] == 60
+
+
+def _st_key(result, name="7_3"):
+    return next(c for c in result["conditions"] if c["key"] == f"supertrend_{name}_green")
+
+
+def test_a_5_minute_idea_checks_supertrend_on_closed_15_minute_candles():
+    bars = bars_of(12, seed=21)
+    at = bars[len(bars) - 40].ts + timedelta(minutes=2)    # inside a 5-minute candle and inside a 15-minute candle
+    cfg5 = af.validate_config({"timeframe_minutes": 5, "volume": {"enabled": False}})
+    cfg15 = af.validate_config({"timeframe_minutes": 15, "volume": {"enabled": False}})
+    idea = af.IdeaFacts("i", "X", 1, at)
+    assert _st_key(af.evaluate_idea(idea, bars, cfg5))["value"] == _st_key(af.evaluate_idea(idea, bars, cfg15))["value"]
+
+
+def test_the_engine_supertrend_does_not_change_with_later_bars_or_the_unclosed_15_minute_candle():
+    bars = bars_of(12, seed=22)
+    i = next(k for k in range(len(bars) - 40, len(bars)) if bars[k].ts.minute % 15 == 5)   # one 5-minute bar into a 15-minute candle
+    at = bars[i].ts + timedelta(minutes=5)
+    cfg = af.validate_config({"timeframe_minutes": 5, "volume": {"enabled": False}})
+    idea = af.IdeaFacts("i", "X", 1, at)
+    clean = _st_key(af.evaluate_idea(idea, bars, cfg))
+    poison = bars[:i - 1] + [Bar(b.ts, 1.0, 1e6, 0.5, 2.0, 1.0) for b in bars[i - 1:]]   # the 15-minute candle still open, and all later
+    # the 5-minute bars of the open 15-minute candle change: its Supertrend must not be read
+    assert _st_key(af.evaluate_idea(idea, poison, cfg))["value"] == clean["value"]
+
+
+def test_replay_features_read_supertrend_on_the_floor_with_no_look_ahead():
+    bars = bars_of(14, seed=23)
+    frames = {tf: ec.build_frame(bars, tf) for tf in af.TIMEFRAMES}
+    fr5, fr15 = frames[5], frames[15]
+    idx = np.arange(200, len(fr5.c))
+    st7, st10 = ec.supertrend_read(frames, 5, idx)
+    for k, i in zip(idx, range(len(idx))):
+        j = int(np.searchsorted(fr15.close_at, fr5.close_at[k], "right")) - 1
+        assert fr15.close_at[j] <= fr5.close_at[k]             # that 15-minute candle had closed by the signal
+        assert equal(np.array([st7[i]]), np.array([fr15.st7[j]])) and equal(np.array([st10[i]]), np.array([fr15.st10[j]]))
+    own7, own10 = ec.supertrend_read(frames, 30, np.arange(50, 60))
+    assert equal(own7, frames[30].st7[50:60]) and equal(own10, frames[30].st10[50:60])
+
+
+def test_the_form_offers_the_supertrend_floor():
+    from backtest import setup_view
+    fields = [f for g in setup_view.form_fields() for f in g["fields"]]
+    field = next(f for f in fields if f["path"] == "supertrend.min_timeframe_minutes")
+    assert [c["value"] for c in field["choices"]] == [15, 30, 45, 60]
+
+
 # ------------------------------------------------------------------------------------------- no future bars
 
 @pytest.mark.parametrize("tf", [5, 15, 45, 60])
@@ -340,12 +464,35 @@ def test_every_combination_is_registered_and_counted():
     names = [r[2] for r in rows]
     assert len(names) == len(set(names))
     assert {r[1] for r in rows} == {"REAL_OPTION", "UNDERLYING_REPLAY"}
-    assert "B|STOCK|45m|breakdown|CROSS_VS_CONTROL" in names and "A|5m|breakout|WITHIN=LAST_HOUR" in names
-    assert "B|INDEX|60m|breakout|PAIRS" in names and "B|STOCK|15m|breakdown|CUT=ADX" in names
+    assert "B|EMA9/20|STOCK|45m|breakdown|CROSS_VS_CONTROL" in names and "A|EMA9/20|5m|breakout|WITHIN=LAST_HOUR" in names
+    assert "B|DEMA10/20|INDEX|60m|breakout|PAIRS" in names and "B|DEMA10/20|STOCK|15m|breakdown|CUT=ADX" in names
+    assert "B|STOCK|15m|breakout|DEMA_VS_EMA" in names and "A|15m|breakdown|DEMA_VS_EMA" in names
+    assert "A|DEMA10/20|5m|breakout|WITHIN=1|ST_BOTH" in names
     counted = study.comparison_count()
     per_cell = 2 + sum(len(v) for v in ec.CUT_LEVELS.values()) + 136
-    assert counted["comparisons"]["UNDERLYING_REPLAY"] == 24 * per_cell
+    assert counted["comparisons"]["UNDERLYING_REPLAY"] == 24 * (2 * per_cell + 1)
 
 
 def test_last_hour_is_about_one_clock_hour():
     assert [study.last_hour_bars(tf) for tf in af.TIMEFRAMES] == [12, 6, 4, 2, 2, 1]
+
+
+def test_the_report_runs_end_to_end_on_fixed_bars(tmp_path):
+    events, control = [], []
+    nifty = ec.Reference(bars_of(60, seed=41))
+    for group, seed in ((0, 42), (1, 43)):
+        e, c = study.symbol_events(bars_of(60, seed=seed), nifty, _table(), "RELIANCE", 15 * 60 + 15)
+        e["group"], c["group"] = np.full(len(e["day"]), group, dtype=np.int8), np.full(len(c["day"]), group, dtype=np.int8)
+        events.append(e)
+        control.append(c)
+    ev = {k: np.concatenate([x[k] for x in events]) for k in events[0]}
+    ctrl = {k: np.concatenate([x[k] for x in control]) for k in control[0]}
+    assert set(np.unique(ev["avg"])) == {0, 1} and set(np.unique(ev["kind"])) == {ec.KIND_CROSS, ec.KIND_PULLBACK}
+    b = study.analyse_b(ev, ctrl, 0.1, 1, 1)
+    meta = {"windows": {"range": [], "development": 1, "selection": 1, "later": 0, "holdout_from": "x", "embargo": 2, "short_sessions_left_out": 0},
+            "symbols": [], "no_bars": []}
+    b.update(q=0.1, min_n=1, min_sessions=1)
+    text = "\n".join(study.text_b(b, meta))
+    assert "EMA 9/20 AGAINST DEMA 10/20" in text and "SUPERTREND RULE, DEMA10/20" in text
+    assert b["correction"]["comparisons"] >= 24
+    assert json.dumps({k: b[k] for k in ("cells", "side_by_side", "correction")}, default=str)

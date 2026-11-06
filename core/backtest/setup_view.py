@@ -24,7 +24,8 @@ IDEAS_SHOWN = 200          # the longest list the page draws; the count of the r
 # path -> (label, one line of help). A new parameter without words fails test_every_parameter_has_plain_words.
 WORDS: dict[str, tuple[str, str]] = {
     "evaluate_at": ("Check the setup at", "The moment each idea is judged: when it entered, or when its first card appeared."),
-    "timeframe_minutes": ("Candle length (minutes)", "The candle the crossover, volume and Supertrend are read on."),
+    "timeframe_minutes": ("Candle length (minutes)", "The candle the crossover and volume are read on, and Supertrend from 15 minutes up."),
+    "ema.average": ("Kind of average", "EMA, or DEMA, which follows price more closely. The crossover rule is the same for both."),
     "ema.fast": ("Fast average (candles)", "The shorter moving average in the crossover."),
     "ema.slow": ("Slow average (candles)", "The longer moving average; the fast one must cross it. Must be above the fast one."),
     "ema.cross_within_bars": ("Crossed within (candles)", "1 means on the last closed candle; more allows a recent cross."),
@@ -32,6 +33,7 @@ WORDS: dict[str, tuple[str, str]] = {
     "volume.min_ratio": ("Volume at least (times usual)", "1.5 means one and a half times the usual volume at that time of day."),
     "volume.profile_sessions": ("Usual volume from (days)", "How many earlier days set the usual volume."),
     "volume.profile_min_sessions": ("Fewest days for usual volume", "With fewer earlier days the idea reads as no data, never a pass."),
+    "supertrend.min_timeframe_minutes": ("Supertrend candle at least (minutes)", "Read on the candle above or this one, whichever is longer. Never below 15: a 5 or 10 minute cross checks closed 15-minute candles."),
     "supertrend.settings": ("Supertrend settings", "One or more pairs of period and multiplier; each must agree with the idea."),
     "supertrend.require_green": ("Need Supertrend on the idea's side", "Green for a bought call or stock, red for a bought put."),
     "supertrend.require_flip": ("Need Supertrend to have just turned", "Turned to the idea's side recently, not only sitting there."),
@@ -60,12 +62,14 @@ WORDS: dict[str, tuple[str, str]] = {
     "extras.nifty_day.m60_against_max_pct": ("Last hour against it at most (%)", "How far the last hour may have gone the other way."),
 }
 CHOICES = {"timeframe_minutes": [{"value": m, "label": f"{m} minutes"} for m in af.TIMEFRAMES],
+           "ema.average": [{"value": a, "label": a} for a in af.AVERAGES],
+           "supertrend.min_timeframe_minutes": [{"value": m, "label": f"{m} minutes"} for m in af.SUPERTREND_TIMEFRAMES],
            "evaluate_at": [{"value": "entry", "label": "the entry (else the first card)"}, {"value": "card", "label": "the first card"}],
            "supertrend.flip_scope": [{"value": "all", "label": "every one"}, {"value": "any", "label": "at least one"}]}
 GROUPS = (("When and which candle", ("evaluate_at", "timeframe_minutes")),
-          ("Moving average crossover", ("ema.fast", "ema.slow", "ema.cross_within_bars")),
+          ("Moving average crossover", ("ema.average", "ema.fast", "ema.slow", "ema.cross_within_bars")),
           ("Volume", ("volume.enabled", "volume.min_ratio", "volume.profile_sessions", "volume.profile_min_sessions")),
-          ("Supertrend", ("supertrend.settings", "supertrend.require_green", "supertrend.require_flip",
+          ("Supertrend", ("supertrend.settings", "supertrend.min_timeframe_minutes", "supertrend.require_green", "supertrend.require_flip",
                           "supertrend.flip_within_bars", "supertrend.flip_scope")),
           *((title, tuple(f"extras.{name}.{key}" for key in af.DEFAULT_CONFIG["extras"][name])) for title, name in (
               ("Extra: trend strength", "adx"), ("Extra: VWAP", "vwap"), ("Extra: momentum", "rsi"), ("Extra: time window", "time_window"),
