@@ -725,9 +725,10 @@ export function calendarDayKind(schedule, iso) {
 /**
  * One month as weeks (Mon–Sun) from the served schedule (T-1664: special sessions such as Muhurat Sun 8 Nov 2026 are
  * trading days): weekends and NSE holidays are marked and never carry P&L; a recorded P&L on a non-trading day is
- * flagged as a data problem, not drawn as a normal day.
+ * flagged as a data problem, not drawn as a normal day. T-3089: `cells` = analytics booked_calendar.days (booked after
+ * charges); `openToday` = its open_today figure, drawn on that date only and only on a trading day.
  */
-export function tradingMonth(month, schedule, cells = []) {
+export function tradingMonth(month, schedule, cells = [], openToday = null) {
   const [y, m] = String(month).split('-').map(Number);
   if (!y || !m) return [];
   const byDate = Object.fromEntries((cells || []).map(c => [c.date, c]));
@@ -739,7 +740,9 @@ export function tradingMonth(month, schedule, cells = []) {
     const date = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
     const kind = calendarDayKind(schedule, date);
     const c = byDate[date];
-    week.push({date, day: d, kind, net: c?.net_pnl ?? null, n: c?.n_trades ?? 0, unknown: c?.n_unknown ?? 0, recorded: Boolean(c), conflict: Boolean(c) && (kind === 'weekend' || kind === 'holiday')});
+    const trading = kind !== 'weekend' && kind !== 'holiday';
+    week.push({date, day: d, kind, net: c?.net_pnl ?? null, gross: c?.gross ?? null, charges: c?.charges ?? null, sells: c?.n_sells ?? 0, partSales: c?.n_part_sales ?? 0,
+      unpriced: c?.n_unpriced ?? 0, chargesUnknown: c?.n_charges_unknown ?? 0, older: c?.n_older ?? 0, open: trading && openToday?.date === date ? openToday : null, recorded: Boolean(c), conflict: Boolean(c) && !trading});
     if (week.length === 7) { out.push(week); week = []; }
   }
   if (week.length) out.push([...week, ...Array.from({length: 7 - week.length}, () => null)]);

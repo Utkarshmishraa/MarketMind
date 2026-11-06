@@ -86,7 +86,7 @@ def _new_leg(key: str, number: int, side: str) -> dict:
             "entry_at": None, "exit_at": None, "first_entry_price": None, "opened_qty": 0, "_open_value": 0.0,
             "closed_qty": 0, "_close_value": 0.0, "max_quantity": 0, "realised": 0.0, "fills": 0,
             "carry_basis": None, "_lots": deque(), "_unknown": False, "_orders": {}, "_orders_open": {},
-            "_orders_close": {}, "_fill_list": []}
+            "_orders_close": {}, "_fill_list": [], "booked": []}
 
 
 # Order evidence a fill may carry (T-391.BE3). Kite's /trades response has none of these (Kite Connect v3 docs,
@@ -179,13 +179,16 @@ def build_legs(fills: list[dict], carries: dict[str, dict] | None = None) -> dic
                     continue
                 sign = 1 if leg["side"] == "BUY" else -1
                 before = remaining
+                gain: float | None = 0.0   # T-3089: what this exit fill booked (None: a lot it closed has no known price)
                 while remaining and leg["_lots"]:
                     lot = leg["_lots"][0]
                     matched = min(remaining, lot[0])
                     if lot[1] is None:
                         leg["_unknown"] = True
+                        gain = None
                     else:
                         leg["realised"] += sign * (price - lot[1]) * matched
+                        gain = None if gain is None else gain + sign * (price - lot[1]) * matched
                     leg["closed_qty"] += matched
                     leg["_close_value"] += matched * price
                     lot[0] -= matched
@@ -195,6 +198,7 @@ def build_legs(fills: list[dict], carries: dict[str, dict] | None = None) -> dic
                     if not lot[0]:
                         leg["_lots"].popleft()
                 leg["_fill_list"].append(_fill_row(fill, before - remaining, "CLOSE"))
+                leg["booked"].append({"at": fill["at"], "realised": gain, "order": okey})
                 leg["exit_at"] = fill["at"]
                 if not leg["_lots"]:
                     leg["status"] = "CLOSED"
@@ -436,6 +440,22 @@ def today_leg_charges(pos: dict, cfg: dict | None, carried: bool) -> dict:
         return {**leg_charges(pos, cfg), "scope": CHARGES_INCL_CARRY,
                 "scope_reason": "today's fills are not stored for this leg: charges include the carried lot's "
                                 "earlier-session order"}
+    orders, buy, sell = _order_split(rows)
+    ch = charges(pos.get("kind"), pos.get("product"), buy, sell, [round(v, 2) for v in orders.values()], cfg,
+                 "FILLS_ORDER_IDS_TODAY", exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"))
+    return {**ch, "scope": CHARGES_TODAY_ONLY}
+
+
+# T-3089 (owner 6 Nov: each calendar day shows the P&L BOOKED that day after costs; every sell on its own day, part-sales
+# included): the day's exits from the leg engine above (`build_legs`, the one realised calculation, FIFO, carried lots
+# from their own fills) and the charges of that day's orders (the one `charges` formula). No figure here is a second
+# P&L: `build_legs` only says on which fill each rupee of a leg's `realised` was booked.
+BOOKED_BASIS = ("every sell on its own day against its buy (first bought first sold, a leg carried in at its own buy "
+                "fills), minus the charges of that day's orders (config/costs.yaml, an estimate, not the contract note)")
+
+
+def _order_split(rows: list[dict]) -> tuple[dict[str, float], float, float]:
+    """Fill rows -> value per executed order (partial fills of one order = one order), buy value, sell value."""
     orders: dict[str, float] = {}
     buy = sell = 0.0
     for f in rows:
@@ -446,9 +466,89 @@ def today_leg_charges(pos: dict, cfg: dict | None, carried: bool) -> dict:
             buy += value
         else:
             sell += value
-    ch = charges(pos.get("kind"), pos.get("product"), buy, sell, [round(v, 2) for v in orders.values()], cfg,
-                 "FILLS_ORDER_IDS_TODAY", exchange=pos.get("exchange"), tradingsymbol=pos.get("tradingsymbol"))
-    return {**ch, "scope": CHARGES_TODAY_ONLY}
+    return orders, buy, sell
+
+
+def _booked_segments(rows: list[dict], evidence: list[tuple], session_of) -> list[tuple[list[dict], dict | None]]:
+    """One contract's stored fills as runs the FIFO can trust: (fills, carried quantity at the run's start or None).
+    ``evidence``: (day, signed quantity, price) Kite carried into ``day`` by the leg records. Where the stored fills add
+    up to that quantity they prove it (no seed, the carried lots keep their own fills); where they do not (the entry is
+    before the store began, a capture missed fills) a new run starts on that day from the recorded quantity and price."""
+    segments, carry, start = [], None, ""
+    for day, quantity, price in sorted(evidence, key=lambda e: e[0]):
+        before = [f for f in rows if start <= session_of(f["at"]) < day]
+        if (carry or {}).get("quantity", 0) + sum(_signed(f) for f in before) == quantity:
+            continue
+        segments.append((before, carry))
+        carry, start = {"quantity": quantity, "price": price, "basis": "RECORDED_CARRY_PRICE"}, day
+    segments.append(([f for f in rows if start <= session_of(f["at"])], carry))
+    return segments
+
+
+def _leg_day_charges(leg: dict, session_of, kind: str | None, product: str | None, exchange: str | None,
+                     symbol: str | None, cfg: dict | None, square_off_cfg: dict | None) -> dict[str, float | None]:
+    """Per session, the charges of this leg's orders of that session (a carried lot's earlier order is not one of them)
+    plus Zerodha's square-off charge on a broker exit; None when a part is unknown."""
+    by_day: dict[str, list[dict]] = {}
+    for row in leg["fill_list"]:
+        if not row.get("carried"):
+            by_day.setdefault(session_of(row["time"]), []).append(row)
+    out: dict[str, float | None] = {}
+    for day, rows in by_day.items():
+        orders, buy, sell = _order_split(rows)
+        total = charges(kind, product, buy, sell, [round(v, 2) for v in orders.values()], cfg, "FILLS_ORDER_IDS_DAY",
+                        exchange=exchange, tradingsymbol=symbol).get("total")
+        rms = square_off_charge(exit_source(rows, product), square_off_cfg)
+        extra = 0.0 if rms is None else rms.get("total")
+        out[day] = None if total is None or extra is None else round(total + extra, 2)
+    return out
+
+
+def booked_by_day(fills: list[dict], session_of, kinds: dict[str, str] | None = None, cfg: dict | None = None,
+                  square_off_cfg: dict | None = None, evidence: dict[str, list[tuple]] | None = None,
+                  unusable: dict[str, int] | None = None) -> dict[str, dict]:
+    """Per session, from the stored fills (oldest session the store holds onwards, so a carried leg's lots are its own
+    fills): gross booked, charges of the day's orders, the sell orders and part-sales (a leg still open after that
+    day), ``n_unpriced`` (an exit whose lot price is unknown, or an unusable stored fill: its known neighbours still
+    count) and ``sold`` (the contracts "symbol|product" with an exit that day). Pure; ``session_of(iso time)`` -> day."""
+    by_key: dict[str, list[dict]] = {key: [] for key in evidence or {}}
+    for fill in fills:
+        by_key.setdefault(contract_key(fill), []).append(fill)
+    days: dict[str, dict] = {}
+
+    def cell(day: str) -> dict:
+        return days.setdefault(day, {"gross": 0.0, "charges": 0.0, "n_sells": 0, "n_part_sales": 0, "n_unpriced": 0,
+                                     "n_charges_unknown": 0, "sold": set()})
+    for key, rows in by_key.items():
+        exchange, symbol, product = key.split("|")
+        for run, carry in _booked_segments(rows, (evidence or {}).get(key) or [], session_of):
+            for leg in build_legs(run, {key: carry} if carry else None).get(key) or []:
+                orders: dict[str, set] = {}
+                for exit_ in leg["booked"]:
+                    day = session_of(exit_["at"])
+                    orders.setdefault(day, set()).add(exit_["order"])
+                    if exit_["realised"] is None:
+                        cell(day)["n_unpriced"] += 1
+                    else:
+                        cell(day)["gross"] += exit_["realised"]
+                final = session_of(leg["exit_at"]) if leg["status"] == "CLOSED" else None
+                for day, placed in orders.items():
+                    cell(day)["n_sells"] += len(placed)
+                    cell(day)["n_part_sales"] += day != final
+                    cell(day)["sold"].add(f"{symbol}|{product}")
+                paid = _leg_day_charges(leg, session_of, (kinds or {}).get(key), product, exchange, symbol, cfg,
+                                        square_off_cfg)
+                for day, total in paid.items():
+                    if total is None:
+                        cell(day)["n_charges_unknown"] += 1
+                    else:
+                        cell(day)["charges"] += total
+    for day, count in (unusable or {}).items():
+        if count:
+            cell(day)["n_unpriced"] += count
+    for one in days.values():
+        one.update(gross=round(one["gross"], 2), charges=round(one["charges"], 2))
+    return days
 
 
 def day_summary(items: list[dict], day: str, entries_limit: int | None = None) -> dict:

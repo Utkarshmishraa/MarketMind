@@ -225,8 +225,57 @@ def calendar(trades: list[dict], start: date, end: date) -> list[dict]:
     return cells
 
 
+BOOKED_FROM_FILLS = "FILLS"
+BOOKED_FROM_CLOSED_TRADES = "CLOSED_TRADES"
+OPEN_TODAY_LABEL = "open legs now, not booked"
+
+
+def booked_calendar(trades: list[dict], booked: dict[str, dict] | None, start: date, end: date,
+                    open_day: dict | None = None) -> dict:
+    """T-3089 (owner 6 Nov): the Trades calendar: per day the P&L BOOKED that day after charges (fills_basis.booked_by_day:
+    every sell on its own day, part-sales included), each month's total the sum of its cells. A closed trade with no
+    exit in the stored fills on its exit day (before fills were recorded, a capture that missed them) keeps its old
+    closed-trade value, counted in ``n_older`` and labelled; one with no known value is ``n_unpriced``, never 0. A day
+    with an unknown price shows the known part. ``open_today`` (the positions read's open P&L from each leg's entry) is
+    a separate figure of today only. Other analytics figures (overview, equity, breakdowns) stay per closed trade."""
+    in_range = lambda day: start.isoformat() <= day <= end.isoformat()  # noqa: E731 - small local test
+    days = {day: {**{k: v for k, v in cell.items() if k != "sold"}, "n_older": 0}
+            for day, cell in (booked or {}).items() if in_range(day)}
+    for t in trades:
+        day = t["exit_at"].date().isoformat()
+        if not in_range(day) or f"{t['tradingsymbol']}|{t['product']}" in ((booked or {}).get(day) or {}).get("sold", ()):
+            continue
+        cell = days.setdefault(day, {"gross": 0.0, "charges": 0.0, "n_sells": 0, "n_part_sales": 0, "n_unpriced": 0,
+                                     "n_charges_unknown": 0, "n_older": 0})
+        if t["gross"] is None or t["net"] is None:
+            cell["n_unpriced"] += 1
+            continue
+        cell["gross"] = round(cell["gross"] + t["gross"], 2)
+        cell["charges"] = round(cell["charges"] + t["gross"] - t["net"], 2)
+        cell["n_sells"] += 1
+        cell["n_older"] += 1
+    cells = [{"date": day, **cell, "net_pnl": round(cell["gross"] - cell["charges"], 2),
+              "source": BOOKED_FROM_CLOSED_TRADES if cell["n_older"] and cell["n_older"] == cell["n_sells"]
+              else BOOKED_FROM_FILLS} for day, cell in sorted(days.items())]
+    months: dict[str, dict] = {}
+    for cell in cells:
+        month = months.setdefault(cell["date"][:7], {"month": cell["date"][:7], "gross": 0.0, "charges": 0.0,
+                                                     "net_pnl": 0.0, "n_unpriced": 0, "days": 0})
+        for name in ("gross", "charges", "net_pnl"):
+            month[name] = round(month[name] + cell[name], 2)
+        month["n_unpriced"] += cell["n_unpriced"]
+        month["days"] += 1
+    value = _num((open_day or {}).get("unrealised_since_entry"))
+    return {"days": cells, "months": [months[m] for m in sorted(months)],
+            "state": "NO_FILLS" if booked is None else "OK",
+            "reason": "your recorded fills could not be read now: closed trades only, part-sales missing"
+            if booked is None else None,
+            "open_today": None if not (open_day or {}).get("date") or not (open_day or {}).get("open_legs") else
+            {"date": open_day["date"], "gross": value, "open_legs": open_day["open_legs"], "label": OPEN_TODAY_LABEL}}
+
+
 def streaks(trades: list[dict]) -> dict:
-    seq = [("W" if t["pnl"] > 0 else "L") for t in trades if t["pnl"] is not None and t["pnl"] != 0]
+    seq =[("W" if t["pnl"] > 0 else "L") for t in trades if t["pnl"] is not None and t["pnl"] != 0]
     best = {"W": 0, "L": 0}
     run, last = 0, None
     for s in seq:
@@ -635,8 +684,10 @@ def period_bounds(period: str, today: date) -> tuple[date, date]:
 def report(rows: list[dict], start: date, end: date, period: str, basis: str = "net",
            now: datetime | None = None, costs_config_version: str | None = None,
            idea_matches: dict[str, dict] | None = None, bands: dict[str, str] | None = None,
-           losing_lookback_days: float | None = None) -> dict:
-    """``rows`` may reach back before ``start``: the trade-type checklist (``losing_types``) counts its own lookback."""
+           losing_lookback_days: float | None = None, booked: dict[str, dict] | None = None,
+           open_day: dict | None = None) -> dict:
+    """``rows`` may reach back before ``start``: the trade-type checklist (``losing_types``) counts its own lookback.
+    ``booked`` / ``open_day``: the calendar's booked P&L by day and today's open figure (``booked_calendar``)."""
     every = normalise(rows, basis)
     trades = [t for t in every if start <= t["exit_at"].date() <= end]
     points, mdd = equity_curve(trades)
@@ -659,6 +710,7 @@ def report(rows: list[dict], start: date, end: date, period: str, basis: str = "
                      "capture_runs": "NOT_RECORDED"},
         "overview": over, "equity": points,
         "calendar": calendar(trades, start if period != "all" else (first or start), end),
+        "booked_calendar": booked_calendar(trades, booked, start if period != "all" else (first or start), end, open_day),
         "breakdowns": breakdowns(trades), "behaviour": findings, "fixes": top_fixes(findings),
         "by_idea_type": by_idea_type(trades, idea_matches),   # T-2512
         "losing_types": losing_types(every, idea_matches, bands, losing_lookback_days, end),   # T-993 part 3
