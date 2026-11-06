@@ -44,7 +44,7 @@ strategies:
     evidence: "exploratory, did not beat the luck test: +0.07 R on 625 replay trades, range crosses zero, no real premium"
     settings: {"timeframe_minutes": 45, "volume": {"enabled": false}, "extras": {"direction": {"enabled": true, "side": "breakout"}, "who": {"enabled": true, "kind": "index"}}}
   - id: owner-p1-index-calls-late
-    name: "Owner method: index calls from 13:30, held to next open"
+    name: "Owner method: index calls late in the day, held to next open"
     status: research
     evidence: "exploratory, modelled premium, upper bound: +2.3 % of premium on NIFTY (630), +2.6 % on BANKNIFTY (602), about +1 after the model benchmark, beats shuffled days; loses in falling quarters, worst night -88 %"
     settings: {"timeframe_minutes": 45, "ema": {"average": "DEMA", "fast": 9, "slow": 20, "cross_within_bars": 20}, "volume": {"enabled": false}, "hold": {"horizon": "next_open"}, "extras": {"who": {"enabled": true, "kind": "index"}, "direction": {"enabled": true, "side": "breakout"}, "time_window": {"enabled": true, "from_minutes_after_open": 255, "to_minutes_after_open": 375}}}
