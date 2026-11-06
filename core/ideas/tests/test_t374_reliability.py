@@ -144,19 +144,21 @@ def _hold_write_lock(path, seconds):
 
 
 def test_tracker_poll_does_not_freeze_the_loop_while_a_writer_holds_the_lock(tmp_path):
-    from shared.contracts.trades import EquityIdea
-    from trades.monitor import poll_equity_once
+    # T-1044: the equity monitor is retired; the option monitor's DATA_DEGRADED write takes the same write lock.
+    from shared.contracts.trades import TrackedSetup
+    from trades.monitor import poll_once
     from trades.storage import TradeRepository
     now = datetime(2026, 10, 6, 5, 0, tzinfo=timezone.utc)      # 10:30 IST
     repo = TradeRepository(tmp_path / "t.sqlite3")
     repo.initialize()
-    repo.accept_equity_idea(EquityIdea.model_validate({
-        "idea_id": "e1", "symbol": "SIMTEST", "side": "BUY", "horizon": "INTRADAY", "entry": 100.0, "stop": 95.0,
-        "targets": [110.0], "triggered_at": now - timedelta(minutes=5), "instrument_token": 4242}))
+    repo.accept_setup(TrackedSetup(
+        trade_id="o1", forecast_id="f", decision_id="d", underlying="NIFTY", instrument_token="123",
+        provider_symbol="NFO:SIMTESTCE", option_type="CE", strike=23000, expiry=now + timedelta(days=5),
+        triggered_at=now - timedelta(minutes=5), entry=100, stop=80, target_1=120, target_2=140,
+        underlying_invalidation=22900, lot_size=1, mode="PAPER"))
 
     def handler(request):
-        return httpx.Response(200, json={"event_id": "q1", "observed_at": now.isoformat(), "instrument_token": "4242",
-                                         "symbol": "SIMTEST", "price": 101.0, "quality": "VALID", "mode": "LIVE"})
+        return httpx.Response(503)                               # DATA_DEGRADED: a write under the held lock
 
     async def main():
         gaps, stop = [], False
@@ -173,7 +175,7 @@ def test_tracker_poll_does_not_freeze_the_loop_while_a_writer_holds_the_lock(tmp
         await asyncio.sleep(0.1)
         _hold_write_lock(tmp_path / "t.sqlite3", 4.0)
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            await poll_equity_once(repo, client, "http://localhost:8001", now)     # blocks ~4 s inside a thread
+            await poll_once(repo, client, "http://localhost:8001", now)     # blocks ~4 s inside a thread
         stop = True
         await beat
         return max(gaps)
@@ -213,7 +215,6 @@ def test_family_for_path():
 
 
 def test_five_tracked_items_cost_at_most_one_quote_per_symbol_per_ttl():
-    from shared.contracts.trades import EquityIdea
     from trades.monitor import QuoteCache
     calls = []
 
@@ -247,37 +248,6 @@ def test_failed_quote_is_not_cached():
                 await cache.get_json(client, "http://localhost:8001/q", {"s": "A"})
             return await cache.get_json(client, "http://localhost:8001/q", {"s": "A"})
     assert asyncio.run(main()) == {"price": 2} and state["n"] == 2
-
-
-def test_equity_setups_expire_and_stop_being_polled(tmp_path):
-    from shared.contracts.trades import EquityIdea
-    from trades.monitor import poll_equity_once
-    from trades.storage import TradeRepository
-    triggered = datetime(2026, 10, 5, 5, 0, tzinfo=timezone.utc)           # Mon 10:30 IST
-    repo = TradeRepository(tmp_path / "t.sqlite3")
-    repo.initialize()
-    for idea_id, horizon in (("intra", "INTRADAY"), ("swing", "SWING")):
-        repo.accept_equity_idea(EquityIdea.model_validate({
-            "idea_id": idea_id, "symbol": "SIMTEST", "side": "BUY", "horizon": horizon, "entry": 100.0, "stop": 95.0,
-            "targets": [110.0], "triggered_at": triggered, "instrument_token": 4242}))
-    requests = []
-
-    def handler(request):
-        requests.append(request)
-        return httpx.Response(503)
-
-    async def run(now):
-        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            await poll_equity_once(repo, client, "http://localhost:8001", now)
-
-    asyncio.run(run(triggered + timedelta(days=1)))                       # next trading day, 10:30 IST
-    states = {row["idea_id"]: row["state"] for row in repo.tracked_equity_setups()}
-    assert states["intra"] == "EXPIRED" and states["swing"] != "EXPIRED"
-    requests.clear()
-    asyncio.run(run(triggered + timedelta(days=1, minutes=1)))
-    assert len(requests) == 1                                              # only the live swing idea is polled
-    asyncio.run(run(triggered + timedelta(days=11)))                       # past the 10-day cap
-    assert {row["idea_id"]: row["state"] for row in repo.tracked_equity_setups()}["swing"] == "EXPIRED"
 
 
 def test_provider_quote_reads_are_cached_and_coalesced(tmp_path, monkeypatch):

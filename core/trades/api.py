@@ -110,7 +110,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
                 await asyncio.sleep(2)
 
     async def monitor_quotes():
-        from trades.monitor import poll_once, poll_equity_once, QuoteCache
+        from trades.monitor import poll_once, QuoteCache
         from trades.personal_trades import quote_quiet_since
         cache = QuoteCache()   # T-374 (M-005): one quote per key per TTL, shared by every tracked item
         base=os.getenv('ORCHESTRATOR_API_BASE_URL','http://127.0.0.1:8001').rstrip('/')
@@ -121,7 +121,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
                 # T-2665: nor in the pre-open, where the ideas quote routes answer 503 (not an active session)
                 now = datetime.now(timezone.utc)
                 quiet = quote_quiet_since(now, _personal.cfg)
-                # T-1002: each half reports its pass, so days of failures raise one incident instead of only warnings.
+                # T-1002: the pass reports its outcome, so days of failures raise one incident instead of only warnings.
                 try:
                     await poll_once(_repo,client,base,now=now,cache=cache,quiet=quiet)
                     supervisor.report("monitor_quotes")
@@ -129,13 +129,6 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
                     import logging
                     logging.getLogger(__name__).warning('tracker_monitor_failed',extra={'error_class':type(error).__name__})
                     supervisor.report("monitor_quotes", error)
-                try:
-                    await poll_equity_once(_repo,client,base,now=now,cache=cache,quiet=quiet)
-                    supervisor.report("monitor_quotes.equity")
-                except Exception as error:
-                    import logging
-                    logging.getLogger(__name__).warning('equity_monitor_failed',extra={'error_class':type(error).__name__})
-                    supervisor.report("monitor_quotes.equity", error)
                 await asyncio.sleep(2)
 
     from trades.personal_trades import PersonalTracker, personal_router
@@ -242,17 +235,6 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
             raise HTTPException(409, str(exc)) from exc
         return {"status": "accepted", "trade_id": body.trade_id}
 
-    @app.post("/api/trades/equity-ideas")
-    async def accept_equity_idea(body: dict[str, Any]):
-        """Receive an approved equity idea from the Orchestrator for lifecycle monitoring."""
-        from shared.contracts.trades import EquityIdea
-        try:
-            idea = EquityIdea.model_validate(body)
-        except Exception as exc:
-            raise HTTPException(422, f"Invalid equity idea: {exc}") from exc
-        accepted = _repo.accept_equity_idea(idea)
-        return {"status": "accepted" if accepted else "already_tracked", "idea_id": idea.idea_id}
-
     def _with_price_state(rows: list[dict]) -> list[dict]:
         """Each item with the Tracker's price-state word of its last observation ("market closed" off-market)."""
         from trades.monitor import price_state
@@ -260,11 +242,6 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         now = datetime.now(timezone.utc)
         quiet = quiet_since(now, _personal.cfg)
         return [{**row, "price_state": price_state(row, now, quiet)} for row in rows]
-
-    @app.get("/api/trades/equity-ideas/active")
-    async def active_equity_ideas():
-        terminal = {"TARGET_HIT", "STOP_HIT", "CLOSED", "EXPIRED"}
-        return {"items": _with_price_state([row for row in _repo.tracked_equity_setups() if row["state"] not in terminal])}
 
     @app.get("/api/trades/active")
     async def active_trades():
