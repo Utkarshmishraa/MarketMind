@@ -66,12 +66,14 @@ def test_no_table_means_no_preference():
     assert option_charges.class_half_spread("NIFTY") == 0.158
 
 
-def test_verified_stays_first_and_a_late_cheap_idea_stays_labelled_last():
+def test_verified_stays_first_and_a_late_cheap_idea_is_not_pushed_last():
     late = datetime(2026, 11, 6, 9, 5, tzinfo=timezone.utc)   # 14:35 IST
     verified = idea_rank.fired_stamp(_row("RELIANCE"), NOW, "action", FLOW, verified=True)["rank"]
     assert verified > _rank(_row("NIFTY"))
     stamp = idea_rank.fired_stamp({**_row("NIFTY"), "event_at": late.isoformat()}, late, "action", FLOW)
-    assert stamp["note"].startswith("Shown last") and stamp["rank"] < _rank(_row("RELIANCE"))
+    assert stamp["note"] == "" and stamp["rank"] > _rank(_row("RELIANCE"))   # T-3147: the owner's late index calls ring
+    stock = idea_rank.fired_stamp({**_row("RELIANCE"), "event_at": late.isoformat()}, late, "action", FLOW)
+    assert stock["note"].startswith("Shown last") and stock["rank"] < _rank(_row("RELIANCE"))
 
 
 def test_the_limit_is_required_config():

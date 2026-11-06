@@ -68,8 +68,11 @@ def fired_stamp(row: dict, at, tier: str, flow: dict | None, verified: bool = Fa
     of this existed, which is why 'verified' could not be measured). ``flow`` None (alerts.yaml invalid): the tier alone."""
     if flow is None:
         return {"tier": tier}
+    cheap = low_cost(row, flow["low_cost_half_spread_pct"])
     note = shown_last_note(row, at, flow["shown_last_from"])
-    inputs = {"verified": verified, "low_cost": low_cost(row, flow["low_cost_half_spread_pct"]), "shown_last": bool(note)}
+    if cheap and note == LATE_WORDS:   # the 14:30 evidence is stock options; a late index call is the owner's own method (T-3147)
+        note = ""
+    inputs = {"verified": verified, "low_cost": cheap, "shown_last": bool(note)}
     return {"tier": tier, "rank": rank_of(inputs, flow["rank_weights"]), "inputs": inputs, "note": note}
 
 
