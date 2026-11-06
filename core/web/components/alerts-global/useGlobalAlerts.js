@@ -25,7 +25,7 @@ import {createShellSound} from './coordinator';
 import {offerToChrome} from './chrome-notify';   // T-3102
 import {deskInPage, onDeskInPage} from './desk-presence';
 import {tradeLinkOf} from './alert-count';
-import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, alertsPollMs, DISMISS_PATH, handledIds, isAlertRaised, nextRings, shellPollMs, FIRED_KEY, PREFS_KEY,
+import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, alertsPollMs, DISMISS_PATH, drainSounds, handledIds, isAlertRaised, pruneSoundQueue, rollSoundQueues, shellPollMs, FIRED_KEY, PREFS_KEY,
   SNOOZE_PATH, ackBody, activeSnoozes, bannerItems, bannerLine, clearAllPlan, criticalAlertKeys, dismissBody, evaluate,
   isServerAlert, readDaySet, readPrefs, readReceipts, snoozeBody, soundsToPlay, stampReceipts, writeDaySet, writePrefs} from './model';
 import {isSoundToggleEvent, soundToggle} from './sound-toggle';
@@ -48,10 +48,22 @@ export async function readAlerts(last, hidden = false) {
   return {unchanged: data === last, data};
 }
 
+const ACK_READ_KEYS = 50;   // T-3114: one read's keys; every open alert is looked up, however many stay open
+const oneAckBody = (bodies) => {
+  const got = bodies.filter(Boolean);
+  if (!got.length) return null;
+  return {...got[0], acks: got.flatMap((b) => b.acks || []), ...(got.length < bodies.length ? {partial: true} : {})};
+};
 /** T-1928: after the alerts answer the acknowledgement read (it needs the alert keys). `ids` = the alert keys to look up
- *  ([] = no read). Returns the read in flight: {acks}, a promise of the body, or null when not started. */
+ *  ([] = no read). Returns the read in flight: {acks}, a promise of the body (T-3114: `partial` when a part failed), or null
+ *  when not started. */
 export function startSideReads({base, ids}, read = readOrNull) {
-  return {acks: ids.length ? read(`${base}${ACKS_PATH}?keys=${encodeURIComponent(ids.join(','))}`, ALERTS_POLL_MS) : null};
+  if (!ids.length) return {acks: null};
+  const reads = [];
+  for (let at = 0; at < ids.length; at += ACK_READ_KEYS) {
+    reads.push(read(`${base}${ACKS_PATH}?keys=${encodeURIComponent(ids.slice(at, at + ACK_READ_KEYS).join(','))}`, ALERTS_POLL_MS));
+  }
+  return {acks: reads.length === 1 ? reads[0] : Promise.all(reads).then(oneAckBody)};
 }
 
 
@@ -68,7 +80,7 @@ export function useGlobalAlerts(pathname, readOnly) {
   const [announce, setAnnounce] = useState('');
   const r = useRef(null);
   if (r.current === null) {
-    r.current = {coord: null, monitor: null, audio: null, budget: {}, coal: {}, rings: new Map(),
+    r.current = {coord: null, monitor: null, audio: null, budget: {}, coal: {}, ideaCoal: {}, rings: new Map(), listed: new Set(),
       repeats: new Map(), pending: new Map(), serverAcked: new Set(), lastPoll: 0, polling: false, announced: new Set(),
       items: [], soundSequence: 0,
       // T-2037: running snoozes (id -> end ms, from the ack read or a snooze answer), ids dismissed here (hidden until
@@ -104,27 +116,27 @@ export function useGlobalAlerts(pathname, readOnly) {
   const publish = useCallback(() => soundToggle.set({muted: readPrefs(storage()).muted, ready: soundReady()}), [s]);
   const playEffect = useCallback((e, repeat) => {
     if (readPrefs(storage()).muted || !soundReady()) return false;
-    // T-3092: an idea's notification has no rate cap and takes nothing from your trades' sounds; coalesce (below) merges a burst
-    if (!e.everyEvent && !fx.soundBudget(s.budget, Date.now(), e.severity, e.dedupe)) return false;
-    if (!repeat && !fx.coalesce(s.coal, Date.now(), e.sound, coalesceMs())) return false;
+    // T-3092: an idea's notification has no rate cap and takes nothing from your trades' sounds; T-3114: its own coalesce state
+    const now = Date.now(), budget = () => e.everyEvent || fx.soundBudget(s.budget, now, e.severity, e.dedupe);
+    if (repeat ? !budget() : !fx.trySound(s, now, e, coalesceMs(), budget)) return false;
     const played = fx.synth(s.audio, e.sound, 1, fx.soundTimes ? fx.soundTimes(e) : 1);   // full level; 9 Oct: CRITICAL siren twice
     if (played) recordSound(e.sound, {id: e.id, focus: e.id, trade: tradeLinkOf(e), label: e.label || e.event, contract: e.tradingsymbol || e.symbol, severity: e.severity});
     return played;
   }, [s, recordSound]);
 
-  // T-3092: the idea sound queue. An idea is marked handled only when it rang or merged, so one that waits for the browser's
-  // audio unlock rings then, also after a reload. Run on every payload and every second (coalesce spaces the sounds).
+  // T-3092: the sound queues. T-3114: a sound (your trades' first, then the ideas') is marked handled only when it played, so
+  // one that waits for its turn or the browser's audio unlock plays then, also after a reload. Run on every payload and every
+  // second (coalesce spaces the sounds).
   const drainRings = useCallback(() => {
-    if (!s.rings.size || !soundReady() || !s.coord?.shellPlays()) return;
     const store = storage(), day = today(), now = Date.now();
+    rollSoundQueues(s, Boolean(s.coord?.shellPlays()), day);
+    if ((!s.rings.size && !s.pending.size) || !soundReady()) return;
     const fired = readDaySet(store, FIRED_KEY, day), local = readDaySet(store, ACKED_KEY, day);
-    const done = (e) => { s.rings.delete(e.id); fired.add(e.id); };
-    if (readPrefs(store).muted) { [...s.rings.values()].forEach(done); writeDaySet(store, FIRED_KEY, day, fired); return; }
-    const {drop, merged, next} = nextRings(s.rings.values(), now, (id) => local.has(id) || s.serverAcked.has(id) || s.dismissed.has(id), fx.CONFIG.fresh_seconds * 1000);
-    drop.forEach(done);
-    if (merged.length) { playEffect(merged[0], false); merged.forEach(done); }
-    else if (next && playEffect(next, false)) done(next);
-    writeDaySet(store, FIRED_KEY, day, fired);
+    const changed = drainSounds(s, {fired, now, muted: readPrefs(store).muted, freshMs: fx.CONFIG.fresh_seconds * 1000,
+      isAcked: (id) => local.has(id) || s.serverAcked.has(id) || s.dismissed.has(id) || (s.snoozes.get(id) || 0) > now,
+      play: (e) => playEffect(e, false),
+      onPlayed: (e) => { if (e.repeat) s.repeats.set(e.id, {eff: e, plays: 1, next: now + e.repeat.every_s * 1000}); }});
+    if (changed) writeDaySet(store, FIRED_KEY, day, fired, s.listed);
   }, [s, playEffect]);
 
   // One payload: banner items for every tab; sounds (and the shared "already handled" ids) only in the tab that plays.
@@ -141,18 +153,23 @@ export function useGlobalAlerts(pathname, readOnly) {
     // background tab nobody clicked has no audio, and sound off only silences the sound
     offerToChrome(prefs.muted ? evaluate({monitor, now, fired, acked, prefs: {muted: false}, soundReady: soundReady(), received}).effects : effects, {plays, readOnly: s.readOnly, monitor, now});
     if (plays) {
-      for (const e of soundsToPlay(effects)) {
-        if (e.everyEvent) { s.rings.set(e.id, e); continue; }   // T-3092: an idea's sound waits its turn (drainRings)
-        if (!soundReady()) { s.pending.set(e.id, {eff: e, at: now}); continue; }
-        if (playEffect(e, false) && e.repeat) s.repeats.set(e.id, {eff: e, plays: 1, next: now + e.repeat.every_s * 1000});
+      for (const e of soundsToPlay(effects)) {   // every sound waits its turn (drainRings)
+        if (e.everyEvent) s.rings.set(e.id, e);
+        else if (!s.pending.has(e.id)) s.pending.set(e.id, {eff: e, at: now});
       }
-      const handled = handledIds(effects, s.rings);
-      if (handled.length) { handled.forEach((id) => fired.add(id)); writeDaySet(store, FIRED_KEY, day, fired); }
     }
+    s.listed = new Set(effects.map((e) => e.id));
+    pruneSoundQueue(s.rings, effects, fired);
+    pruneSoundQueue(s.pending, effects, fired);
     drainRings();
+    if (plays) {
+      const after = readDaySet(store, FIRED_KEY, day);   // with what drainRings just played
+      const handled = handledIds(effects, {has: (id) => s.rings.has(id) || s.pending.has(id)}).filter((id) => !after.has(id));
+      if (handled.length) { handled.forEach((id) => after.add(id)); writeDaySet(store, FIRED_KEY, day, after, s.listed); }
+    }
     setSoundBlocked(plays && s.pending.size + s.rings.size > 0 && !soundReady());
     show(bannerItems(effects, monitor, now));
-  }, [s, playEffect, drainRings, recordSound, show]);
+  }, [s, drainRings, recordSound, show]);
 
   const poll = useCallback(async () => {
     if (s.polling) return;
@@ -169,12 +186,12 @@ export function useGlobalAlerts(pathname, readOnly) {
       // CRITICAL alert ids of the answer.
       const pre = evaluate({monitor, now: Date.now(), fired: new Set(readDaySet(storage(), FIRED_KEY, today())), acked: () => false});
       const ids = [...new Set([...pre.effects.filter((e) => isServerAlert(e) && e.visual !== 'none').map((e) => e.id),
-        ...criticalAlertKeys(monitor)])].filter((id) => !s.serverAcked.has(id)).slice(0, 50);
+        ...criticalAlertKeys(monitor)])].filter((id) => !s.serverAcked.has(id));
       let acksError = '';
       const side = startSideReads({base, ids});
       if (side.acks) {
         const body = await side.acks;
-        if (!body) acksError = 'unavailable';
+        if (!body || body.partial) acksError = 'unavailable';
         (body?.acks || []).forEach((a) => { if (a && a.acked) s.serverAcked.add(String(a.key)); });
         if (body) {   // T-2037: the server's running snoozes of these keys (added: a snooze only ends at its own time, so
           // an ack read sent before this tab's snooze landed never shows the alert again), and what it offers now
@@ -200,16 +217,9 @@ export function useGlobalAlerts(pathname, readOnly) {
     } catch { /* needs a user gesture; retried on the next one */ }
     publish();
     if (!soundReady()) return;
-    const now = Date.now(), store = storage();
-    const acked = readDaySet(store, ACKED_KEY, today());
-    for (const [id, p] of s.pending) {   // played once if still fresh and not acknowledged (alerts-fx waitAudio rule)
-      s.pending.delete(id);
-      if (s.coord?.shellPlays() && now - p.at <= fx.CONFIG.fresh_seconds * 1000 && !acked.has(id) && !s.serverAcked.has(id)
-        && playEffect(p.eff, false) && p.eff.repeat) s.repeats.set(id, {eff: p.eff, plays: 1, next: now + p.eff.repeat.every_s * 1000});
-    }
-    drainRings();
+    drainRings();   // played once if still fresh and not acknowledged (alerts-fx waitAudio rule)
     setSoundBlocked(false);
-  }, [s, playEffect, publish, drainRings]);
+  }, [s, publish, drainRings]);
 
   // T-909: the top-bar button. Sound off -> on (this click is also the browser's audio gesture); on but the browser still
   // blocks audio -> only unlock; on -> off. CRITICAL banners never depend on it (only audio is muted).
@@ -230,7 +240,7 @@ export function useGlobalAlerts(pathname, readOnly) {
 
   const ack = useCallback((item) => {
     const store = storage(), day = today();
-    const set = readDaySet(store, ACKED_KEY, day); set.add(item.id); writeDaySet(store, ACKED_KEY, day, set);
+    const set = readDaySet(store, ACKED_KEY, day); set.add(item.id); writeDaySet(store, ACKED_KEY, day, set, s.listed);
     s.repeats.delete(item.id); s.pending.delete(item.id);
     show(s.items.filter((i) => i.id !== item.id));
     if (item.source === 'alert') {

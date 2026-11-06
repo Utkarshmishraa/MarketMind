@@ -207,6 +207,9 @@
       if (!row && a.position_id && closed.has(str(a.position_id)) && !(cfg.events[ev] || {}).stopRelated) continue;
       const held = Boolean(a.position_id) || Boolean(row) || a.category === 'PERSONAL_TRADE' || a.category === 'TRADE' || /^DAILY_(LIMIT|BUDGET)/.test(ev) || ev === 'WATCH_LOST' || ev === 'MONITORING_FAILED';
       const everyEvent = Boolean((cfg.events[ev] || {}).everyEvent);   // T-3092: an idea notifies, held or not
+      // T-3114: Ready is said only from the server's verification now (fails closed), never from the event's type
+      const verified = everyEvent && Boolean(a.verification && a.verification.ready);
+      const lapsed = ev === 'READY_VERIFIED' && !verified;
       if ((!held && !everyEvent) || /EXPIRED/.test(type)) continue;
       const at = Date.parse(a.event_at);
       const ageS = Number.isFinite(at) ? Math.max(0, (now - at) / 1000) : Infinity;
@@ -227,12 +230,11 @@
         positionId, category: str(a.category), tradingsymbol: str(a.tradingsymbol || (row && row.tradingsymbol)), ageS, level,   // category: lib/trade-focus.js
         type, at: Number.isFinite(at) ? at : null, ideaId: str(a.idea_id || (row && row.link && row.link.idea_id)),   // T-888: event identity for the one-line merge
         dedupe: `${positionId || a.tradingsymbol || a.symbol}|${ev}`,
-        detail: everyEvent ? str(a.verification && a.verification.text) : trail ? `${trailLabel} · ${trail}` : ev === 'ENTRY_AGAINST_EVIDENCE' ? str(a.title) : ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '',
-        label: trailLabel || TYPE_LABELS[type] || '',
+        detail: everyEvent ? (str(a.verification && a.verification.text) || (lapsed ? NO_LONGER_READY : '')) : trail ? `${trailLabel} · ${trail}` : ev === 'ENTRY_AGAINST_EVIDENCE' ? str(a.title) : ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '',
+        label: lapsed ? NO_LONGER_READY : trailLabel || TYPE_LABELS[type] || '',
         late, lateText: late ? `LATE: reached you ${minutesText(lateS)} after the event` : '',
         // T-3092: an idea's rank and direction for applyFlow, its exposure line
-        ...(everyEvent ? {rank: fin(a.rank) ? Number(a.rank) : null, direction: str(a.direction), exposure: str(a.exposure), orderNote: str(a.order_note),
-          verified: ev === 'READY_VERIFIED' || Boolean(a.verification && a.verification.ready),
+        ...(everyEvent ? {rank: fin(a.rank) ? Number(a.rank) : null, direction: str(a.direction), exposure: str(a.direction_exposure), orderNote: str(a.order_note), verified, lapsed,
           firedAt: Number.isFinite(Date.parse(a.fired_at)) ? Date.parse(a.fired_at) : (Number.isFinite(at) ? at : null)} : {})});
     }
     // T-911: the Desk checks are evaluated by the one alert service on the server (monitor alerts_derived: one id per
@@ -300,7 +302,7 @@
         parts: {subject: e.symbol ? `${e.symbol}:` : '', message: e.detail || e.label || def.label, late: e.late ? ` · ${e.lateText}` : ''},
         type: e.type || '', at: Number.isFinite(e.at) ? e.at : null, ideaId: e.ideaId || '', detail: e.detail || '',   // T-1115: the app banner reads a trailed stop's detail
         visual: 'none', sound: null, repeat: null, period_ms: timing.period_ms, count: timing.count, dedupe: e.dedupe, why: [], isNew, everyEvent: Boolean(def.everyEvent),
-        ...(def.everyEvent ? {rank: e.rank ?? null, direction: e.direction || '', exposure: e.exposure || '', orderNote: e.orderNote || '', verified: Boolean(e.verified), firedAt: e.firedAt ?? null} : {})};
+        ...(def.everyEvent ? {rank: e.rank ?? null, direction: e.direction || '', exposure: e.exposure || '', orderNote: e.orderNote || '', verified: Boolean(e.verified), lapsed: Boolean(e.lapsed), firedAt: e.firedAt ?? null} : {})};
       out.push(eff);
       if (ctx.acked(e.id)) { eff.why.push('acknowledged'); continue; }
       // server alerts: critical and target hit stay until acknowledged; everything else fades from the highlight after transient_hold_seconds
@@ -310,6 +312,7 @@
       eff.visual = 'static';
       if (!isNew) continue;
       if (def.severity === 'info') { eff.why.push('info: no flash, no sound'); continue; }   // alerts.yaml: INFO is collapsed and silent
+      if (e.lapsed) { eff.why.push('no longer ready: no sound'); continue; }   // T-3114: never a Ready sound on an idea that is not
       if (!fresh) { eff.why.push('stale event: static highlight only'); continue; }
       if (ctx.quiet && !def.stopRelated && !def.everyEvent) { eff.why.push('opening quiet window: no flash, no sound'); continue; }   // stop-related events are never held back
       if (!ctx.reduced) eff.visual = 'flash'; else eff.why.push('reduced motion: static outline');
@@ -359,11 +362,23 @@
   // Coalescing (see the table above). Pure: state is passed in.
   const SOUND_PRIORITY = {siren: 3, coins: 2, double: 2, chime: 1, rise: 1, consider: 1};
   const COALESCE_MS = 5000;   // default of CONFIG.sound.coalesce_ms
+  const NO_LONGER_READY = 'No longer ready';
   // The bounded repeats of one CRITICAL event (repeat.times) are not coalesced: they are that event's own sound.
   function coalesce(state, now, sound, windowMs = COALESCE_MS) {
     const prio = SOUND_PRIORITY[sound] || 0;
     if (state.until && now < state.until && prio <= state.prio) return false;
     state.until = now + windowMs; state.prio = prio;
+    return true;
+  }
+  // T-3114: may this effect's sound start now? state = {coal, ideaCoal}. An idea's ring has its own coalesce state: it waits
+  // while a sound about a held position is in its window and never writes to that state, so it can never cost an exit its
+  // sound. ``budget()`` (optional) is the rate limit, asked last, so a refused sound spends nothing and can be retried. Pure.
+  function trySound(state, now, eff, windowMs = COALESCE_MS, budget = null) {
+    const key = eff.everyEvent ? 'ideaCoal' : 'coal';
+    if (eff.everyEvent && state.coal.until && now < state.coal.until) return false;
+    const next = {...state[key]};
+    if (!coalesce(next, now, eff.sound, windowMs) || (budget && !budget())) return false;
+    state[key] = next;
     return true;
   }
   // 9 Oct 2026 (user): APPROACHING notices (monitor.queue.items, event_type APPROACHING; never approvable). The first
@@ -554,12 +569,12 @@
     const parts = [...by].sort((a, b) => b[1] - a[1]).map(([word, n]) => `+${n} more${word ? ` ${word}` : ''}`);
     return `${parts.join(', ')} idea${members.length === 1 ? '' : 's'}`;
   }
-  function applyFlow(effects, flow, fired = new Set()) {
+  function applyFlow(effects, flow) {
     const w = Number(flow && flow.window_seconds), max = Number(flow && flow.rings_per_window);
     if (!(w > 0) || !(max >= 0)) return effects;
     const buckets = new Map();
     for (const e of effects) {
-      if (!e.everyEvent || e.verified || !Number.isFinite(e.firedAt)) continue;
+      if (!e.everyEvent || e.verified || e.lapsed || !Number.isFinite(e.firedAt)) continue;
       const key = Math.floor(e.firedAt / (w * 1000));
       if (!buckets.has(key)) buckets.set(key, []);
       buckets.get(key).push(e);
@@ -575,20 +590,24 @@
       groups.push({id, event: 'IDEA_GROUP', severity: 'warn', symbol: '', positionId: '', category: '', tradingsymbol: '', source: 'group', level: null,
         label: text, text, banner: true, hold: false, parts: {subject: '', message: text, late: ''}, type: '', at: Math.max(...rest.map(e => e.firedAt)), ideaId: '',
         detail: text, visual: rest.every(e => e.visual === 'none') ? 'none' : 'static', sound, repeat: null, period_ms: first.period_ms, count: first.count,
-        dedupe: id, why: [], isNew: !fired.has(id) && rest.some(e => e.isNew), everyEvent: true, flow: 'group',
+        dedupe: id, why: [], isNew: Boolean(sound), everyEvent: true,   // T-3114: every member that gave up its sound rings the notice (each only once: it is then handled)
+        flow: 'group',
         members: rest.map(e => ({id: e.id, direction: e.direction}))});
     }
     return groups.length ? [...effects, ...groups] : effects;
   }
-  // T-3092: the ids an evaluation has handled, written to the day's fired set. An idea's sound still queued (``rings``: its turn
-  // has not come, or the browser's audio is locked) is not handled yet: it rings then, also after a reload. Pure.
-  const handledIds = (effects, rings) => (effects || [])
-    .filter(e => e.isNew && e.visual !== 'none' && !(e.everyEvent && rings && rings.has(e.id))).map(e => e.id);
+  // T-3092: the ids an evaluation has handled, written to the day's fired set. A sound still queued (``waiting``: its turn has
+  // not come, or the browser's audio is locked) is not handled yet: it plays then, also after a reload (T-3114: your trades'
+  // sounds too). T-3114: a Ready alert no longer ready is not handled: it rings if it becomes Ready again. Pure.
+  const handledIds = (effects, waiting) => (effects || [])
+    .filter(e => e.isNew && e.visual !== 'none' && !e.lapsed && !(waiting && waiting.has(e.id))).map(e => e.id);
   // T-1181: the app-wide CRITICAL banner rule (web shell banner and the top-bar count): a critical event, or a stop
   // approaching on a held trade. Here, in the one alert rule module, so no page keeps its own copy. Pure.
+  // T-3114: an effect still open: not resolved, acknowledged, snoozed or too old (plan). Pure.
+  const isOpenEffect = e => Boolean(e) && e.visual !== 'none';
   const isBannerEffect = e => Boolean(e) && e.visual !== 'none' && (e.severity === 'critical' || e.event === 'STOP_APPROACHING' || (e.everyEvent === true && e.flow !== 'grouped'));
-  const api = {rowStop, alertId, isBannerEffect, PREFS_KEY, readSoundPrefs, soundPrefsValue, soundAction, soundButton, approachingIds, armRepeats, outputBus, toneLength, soundTimes, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
-    SOUND_PRIORITY, COALESCE_MS, coalesce, istHHMM, applyFlow, groupWords, handledIds,
+  const api = {rowStop, alertId, isBannerEffect, isOpenEffect, PREFS_KEY, readSoundPrefs, soundPrefsValue, soundAction, soundButton, approachingIds, armRepeats, outputBus, toneLength, soundTimes, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
+    SOUND_PRIORITY, COALESCE_MS, coalesce, trySound, istHHMM, applyFlow, groupWords, handledIds,
     OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, electSoundOwner, createSoundOwner, synth,
     MERGE_WINDOW_MS, sameEvent, mergeAlertLines, capLines};
   module.exports = api;

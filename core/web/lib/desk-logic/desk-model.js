@@ -424,7 +424,7 @@
         actions: acts, group: newest,
         headline: [kv('Event', `${F.eventWords(a.event_type)}${newest.count > 1 ? ` ×${newest.count}` : ''}`, crit ? 'crit' : newest.tier === 'action' ? 'act' : ''), kv('Time', istClock(a.event_at)),
           ...(num(a.price) ? [kv('Price', price(a.price))] : []), ...(isAcked(newest) ? [kv('Status', 'ACKNOWLEDGED')] : isSnoozed(newest.id) ? [kv('Status', 'SNOOZED')] : [])]});
-    } else if (kind === 'idea') steps.push({n: 1, id: 'alert', title: 'Alert', state: row.approvable ? 'dec' : 'done', chip: {text: row.chip.text, tone: row.chip.tone}, lines: [kv('Event', `${F.eventWords(row.src.payload?.event_type || 'new idea')} · ${stamp(itemTimeIso(row.src))}`)], notes: [row.approvable ? 'New idea to approve (needs decision; no sound).' : 'Information.'], actions: [],
+    } else if (kind === 'idea') steps.push({n: 1, id: 'alert', title: 'Alert', state: row.approvable ? 'dec' : 'done', chip: {text: row.chip.text, tone: row.chip.tone}, lines: [kv('Event', `${F.eventWords(row.src.payload?.event_type || 'new idea')} · ${stamp(itemTimeIso(row.src))}`)], notes: [row.approvable ? 'New idea to approve (needs decision).' : 'Information.'], actions: [],
       headline: [kv('Event', F.eventWords(row.src.payload?.event_type || 'new idea')), kv('Detected', istClock(itemTimeIso(row.src))),
         kv('Tier', row.approvable ? 'Decide now (no siren)' : row.chip.text, row.approvable ? '' : row.chip.tone === 'crit' ? 'crit' : row.chip.tone === 'act' ? 'act' : ''),
 ]});
@@ -916,7 +916,7 @@
     const byId = id !== 'latest' && crit.find(c => hit(c.group));
     if (byId) return byId;
     const open = model.rows.filter(r => r.lane !== 'ended').flatMap(r => (r.alerts || []).filter(g => needsYou(g, acked(g))).map(g => ({key: r.key, row: r, group: g})));
-    const idea = id !== 'latest' ? model.rows.find(r => r.lane !== 'ended' && r.kind === 'idea' && String(r.src?.event_id ?? '') === id) : null;
+    const idea = id !== 'latest' ? model.rows.find(r => r.lane !== 'ended' && (r.kind === 'idea' || r.kind === 'watch') && String(r.src?.event_id ?? '') === id) : null;   // T-3114: a watch-lane idea too
     return (id !== 'latest' && open.find(o => hit(o.group))) || (idea ? {key: idea.key, row: idea, group: null} : null)
       || crit[0] || open.sort((x, y) => atOf(y.group) - atOf(x.group))[0] || null;
   }

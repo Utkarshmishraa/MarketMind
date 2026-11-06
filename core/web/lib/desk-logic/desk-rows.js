@@ -583,7 +583,7 @@
       : timeOf(/^APPROACHING$/i.test(String(item.payload?.event_type || '')) ? 'approaching at' : ENTRY_EVENT.test(String(item.payload?.event_type || '')) ? 'triggered' : 'updated', itemTimeIso(item));
     const when = ideaTimeText(whenAt.label, whenAt.at);
     return baseRow({desk, key: `q:${item.event_id}`, lane: notice ? 'entrywait' : held ? 'held' : entryAlert ? 'hardexit' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, hardToExit: thin ? hardToExitLine(item) : '', hardToExitFacts: thin ? hardToExitFacts(item) : [],
-      side: sideText, pastSl, alertNow, dim: Boolean(na), notActionable: na, exposure: !test && typeof item.exposure === 'string' ? item.exposure : '', levelsAge: !test && typeof item.levels_age === 'string' ? item.levels_age : '',
+      side: sideText, pastSl, alertNow, dim: Boolean(na), notActionable: na, exposure: !test && typeof item.direction_exposure === 'string' ? item.direction_exposure : '', levelsAge: !test && typeof item.levels_age === 'string' ? item.levels_age : '',
       niftyDay: niftyDayOf(item, test),   // T-2952: the option card's "With the NIFTY day: yes / no" verification line
       // T-2961: the server's "No backtest support since BANKNIFTY weekly options ended ..." line (display only)
       backtestSupport: !test && typeof item.backtest_support === 'string' ? item.backtest_support : '',

@@ -7,6 +7,7 @@ the opening quiet window length is read from config/risk.yaml and is not duplica
 """
 from __future__ import annotations
 
+import logging
 import math
 from collections import Counter, defaultdict
 from datetime import date, datetime, time, timedelta, timezone
@@ -15,6 +16,7 @@ from typing import Any, Iterable
 
 from ideas.clock import IST
 from shared.contracts.event_kinds import tier_kind
+_log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
 ALERTS_CONFIG = CONFIG_DIR / "alerts.yaml"
 from ideas.ideas.risk_gate import RISK_CONFIG   # T-2144: one path of risk.yaml
@@ -77,6 +79,21 @@ def _market_open(value):
         raise AlertConfigError(f"risk.yaml idea_gate.market_open_ist: no schedule anchor {value!r} for today")
     return resolved
 
+def _idea_flow(raw: dict) -> dict | None:
+    """T-3092: how loudly ideas arrive, never whether they are listed. T-3114: read on its own: a bad or missing block costs
+    the flow control only (None: every idea rings), never the tiers, the feed or the monitor build."""
+    try:
+        flow = raw["idea_flow"]
+        return {"window_seconds": _positive(flow["window_seconds"], "idea_flow.window_seconds"),
+                "rings_per_window": int(_positive(flow["rings_per_window"], "idea_flow.rings_per_window",
+                                                  integer=True, allow_zero=True)),
+                "shown_last_from": str(flow["shown_last_from"]),
+                "rank_weights": {str(k): float(v) for k, v in flow["rank_weights"].items()}}
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:   # AlertConfigError is a ValueError
+        _log.warning("idea_flow_invalid: every idea rings: %r", exc)
+        return None
+
+
 def load_config(alerts_path: Path | None = None, risk: dict | None = None) -> dict:
     """The validated alerts config with the opening quiet window resolved. Raises AlertConfigError."""
     try:
@@ -118,12 +135,7 @@ def load_config(alerts_path: Path | None = None, risk: dict | None = None) -> di
             "stats_scan_limit": int(_positive(load["stats_scan_limit"], "load.stats_scan_limit", integer=True)),
         }
         quiet_minutes = quiet["minutes"]
-        flow = raw["idea_flow"]   # T-3092: how loudly ideas arrive, never whether they are listed
-        cfg["idea_flow"] = {"window_seconds": _positive(flow["window_seconds"], "idea_flow.window_seconds"),
-                            "rings_per_window": int(_positive(flow["rings_per_window"], "idea_flow.rings_per_window",
-                                                              integer=True, allow_zero=True)),
-                            "shown_last_from": str(flow["shown_last_from"]),
-                            "rank_weights": {str(k): float(v) for k, v in flow["rank_weights"].items()}}
+        cfg["idea_flow"] = _idea_flow(raw)
     except (KeyError, TypeError) as exc:
         raise AlertConfigError(f"alerts config incomplete or invalid: {exc!r}") from exc
     if critical & action:
@@ -421,7 +433,8 @@ def public_policy(cfg: dict, now: datetime) -> dict:
             "quiet_from": window[0].isoformat() if window else None, "quiet_until": window[1].isoformat() if window else None,
             "opening_quiet_minutes": cfg["opening_quiet_minutes"], "window_minutes": cfg["window_minutes"],
             "green_max": cfg["green_max"], "amber_max": cfg["amber_max"], "flood_threshold": cfg["flood_threshold"],
-            "idea_flow": {k: cfg["idea_flow"][k] for k in ("window_seconds", "rings_per_window")}}
+            "idea_flow": ({k: cfg["idea_flow"][k] for k in ("window_seconds", "rings_per_window")}
+                          if cfg.get("idea_flow") else None)}
 
 
 def by_hour(alerts: Iterable[dict], day: date, cfg: dict) -> dict[str, dict[str, int]]:
