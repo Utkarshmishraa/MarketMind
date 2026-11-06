@@ -70,7 +70,8 @@
       return `${head}: ${bits.join(' · ')}${n(d.age_s) !== null ? ` · quote ${Math.round(d.age_s)} s old` : ''}`;
     }
     if (kind === 'MONITORING_FAILED') {
-      const causes = (Array.isArray(d.causes) ? d.causes : []).map(c => MONITORING_CAUSES[String(c).toUpperCase()] || String(c).toLowerCase().replace(/_/g, ' '));
+      const causes = (Array.isArray(d.causes) ? d.causes : []).map(c => MONITORING_CAUSES[String(c).toUpperCase()]
+        || (String(c).startsWith('RULES_UNREADABLE: ') ? `the ${String(c).slice(18)} could not be read: rules that need them are off until they are` : String(c).toLowerCase().replace(/_/g, ' ')));
       return `monitoring failed: ${causes.length ? causes.join('; ') : 'reason not reported'}`;
     }
     return null;

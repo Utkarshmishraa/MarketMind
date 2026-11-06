@@ -22,6 +22,7 @@ import {sessionPeriod} from './poll-cadence';
 import {fetchConfigContext} from './config-context';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
 import {shellHealthOf} from './shell-health';
+import {BUILD_WATCH_MS} from './build-watch';
 import {publishShellSession} from './shell-session';
 
 export const SHELL_POLL_MS = 15000;
@@ -63,8 +64,9 @@ export function useShellStatus() {
   // T-1431: the config/context read THROWS when it fails, so the last good answer is kept and re-read every 10 s
   const contextQuery = useQuery({queryKey: QUERY_KEYS.configContext, queryFn: () => fetchConfigContext(),
     staleTime: 15_000, refetchOnWindowFocus: false, retry: false, refetchInterval: shellContextRefetch});
+  // T-3111: read on a timer too, also while hidden: the tab must learn that a new build went live (Shell, lib/build-watch.js)
   const machineQuery = useQuery({queryKey: QUERY_KEYS.shellMachine, queryFn: fetchShellMachine,
-    staleTime: 15_000, refetchOnWindowFocus: false, retry: false});
+    staleTime: 15_000, refetchOnWindowFocus: false, retry: false, refetchInterval: BUILD_WATCH_MS, refetchIntervalInBackground: true});
   const operationsQuery = useDataset('shellHealth', {select: shellHealthOf});   // T-1697 / T-2509: the board's header facts
   const sessionQ = useDataset('sessionMode');
   const todayQ = useDataset('sessionToday');

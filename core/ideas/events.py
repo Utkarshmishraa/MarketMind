@@ -257,7 +257,9 @@ class DecisionEvents:
                 try:
                     item = await asyncio.wait_for(sub.queue.get(), timeout=self.heartbeat_seconds)
                 except asyncio.TimeoutError:
-                    yield ': heartbeat\n\n'
+                    # T-3111: a named frame, not an SSE comment: a browser never hands a comment to the page, so a
+                    # half-dead connection could not be told from a quiet one (desk-poll createEvents' silence timeout)
+                    yield 'event: heartbeat\ndata: {}\n\n'
                     continue
                 if item is _CLOSED:
                     return

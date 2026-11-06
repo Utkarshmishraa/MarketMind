@@ -80,7 +80,7 @@ def test_router(hist):
     assert client.get("/api/ideas/alerts/history?date=nope").status_code == 400
     r = client.get(f"/api/ideas/alerts/history.csv?date={DAY}")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv") and "attachment" in r.headers["content-disposition"]
-    assert client.post("/api/ideas/alerts/history/marks", json={"items": [{"event_id": "e1", "state": "SHOWN"}]}).json()["new"] == 1
+    assert client.post("/api/ideas/alerts/history/marks", json={"items": [{"event_id": "e1", "state": "COLLAPSED"}]}).json()["new"] == 1
     assert client.post("/api/ideas/ui-prefs/alert-cap", json={"value": 20}).json()["value"] == 20
     assert client.post("/api/ideas/ui-prefs/alert-cap", json={"value": 0}).json()["value"] is None
     assert client.post("/api/ideas/ui-prefs/alert-cap", json={"value": 999}).status_code == 400

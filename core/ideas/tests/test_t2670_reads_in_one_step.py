@@ -163,7 +163,7 @@ def test_alert_history_reads_and_sync_skip_rows_it_holds(tmp_path, counted):
     plain = _plain(store.database_path, "SELECT event_id, session, event_at, recorded_at, tier, event_type, category, "
                                         "status, symbol, tradingsymbol, name, position_id, idea_id, summary FROM "
                                         "alert_history WHERE session=? ORDER BY event_at DESC, event_id DESC", (DAY,))
-    marks = ("shown", "collapsed", "capped", "acked", "snoozed")
+    marks = ("collapsed", "capped", "acked", "snoozed")
     assert [{k: v for k, v in r.items() if k not in marks} for r in again["items"]] == plain
     # a new firing is recorded once; the marks still land on their rows
     fresh = Fact(kind="QUOTE_STALE", subject="pos:new", severity="critical", producer="desk-derived",
@@ -171,12 +171,12 @@ def test_alert_history_reads_and_sync_skip_rows_it_holds(tmp_path, counted):
                         category="POSITION", position_id="pn")
     with store.connect() as conn:
         service.report_in(conn, fresh, now=AT + timedelta(minutes=2))
-    hist.mark([{"event_id": "ref-3", "state": "SHOWN"}, {"event_id": "ref-3", "state": "CAPPED"}])
+    hist.mark([{"event_id": "ref-3", "state": "COLLAPSED"}, {"event_id": "ref-3", "state": "CAPPED"}])
     counted["reset"]()
     after = hist.day(DAY)
     assert counted["inserts"] == 1 and after["count"] == 31 and after["items"][0]["event_id"] == "ref-new"
     row = next(r for r in after["items"] if r["event_id"] == "ref-3")
-    assert row["shown"] and row["capped"] and not row["acked"] and after["by_state"]["shown"] == 1
+    assert row["collapsed"] and row["capped"] and not row["acked"] and after["by_state"]["collapsed"] == 1
 
 
 def test_links_and_ideas_by_id_come_in_one_step(tmp_path, counted):

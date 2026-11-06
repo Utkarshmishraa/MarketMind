@@ -884,8 +884,10 @@ class IdeaStore:
             try:
                 from ideas.ideas import risk_gate
                 gate_config[0] = risk_gate.load_config()[0]
-            except Exception:
+            except Exception as exc:  # noqa: BLE001 - T-3111: never silent: logged, and a monitoring alert (monitor.monitoring_causes)
                 gate_config[0] = {}
+                _log.warning("save_ideas_rules_unreadable rules=risk error=%s", type(exc).__name__)
+                self.last_save.setdefault("rules_unreadable", []).append("risk settings")
         from ideas import rule_version
         from shared.observability import provenance
         prov = provenance.stamp(self.data_source)
@@ -915,8 +917,10 @@ class IdeaStore:
             try:
                 from ideas.ideas.params import load_params
                 params = load_params()
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001 - T-3111: never silent: logged, and a monitoring alert (monitor.monitoring_causes)
                 params = {}
+                _log.warning("save_ideas_rules_unreadable rules=ideas error=%s", type(exc).__name__)
+                self.last_save.setdefault("rules_unreadable", []).append("idea settings")
             arbiter, regime_cfg = direction_arbiter.settings(params), intraday_regime.settings(params)
             from ideas.ideas import card_readiness
             try:   # T-2690 / T-2692: the entry-age limit of a late card; unreadable -> no label
@@ -924,6 +928,7 @@ class IdeaStore:
             except (KeyError, TypeError, ValueError):
                 _log.warning("card_readiness_rules_unreadable", exc_info=True)
                 ready_cfg = None
+                self.last_save.setdefault("rules_unreadable", []).append("card readiness settings")
         self._arbiter_out_now: set[str] = set()   # T-1353: ids the arbiter withdrew in this call
         # T-1725: when an idea of this call ends (its last event); an older side that ended at or before the newer
         # side's post is not live at that post, whichever of the two this call writes first

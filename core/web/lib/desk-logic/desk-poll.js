@@ -288,21 +288,36 @@
   // env.url (T-1651): the stream's URL; the old Desk keeps its own path (the default), the web app's data hub passes its
   // orchestrator proxy URL.
   const EVENTS_PATH = '/api/ideas/events';
+  // T-3111: the server sends a heartbeat frame every 15 s (ideas/events.py HEARTBEAT_SECONDS). Three missed = a half-dead
+  // connection (a sleep, a dropped proxy): the browser still reads it as open, so this closes it and connects again.
+  const STREAM_SILENCE_MS = 45000;
   function createEvents(env) {
     const T = env.setTimeout, C = env.clearTimeout, ES = env.EventSource, win = env.window || null;
     const url = env.url ? String(env.url) : EVENTS_PATH;
     const handlers = new Map(), attached = new WeakMap();
     const st = {connects: 0, frames: 0, errors: 0};
-    let es = null, retryT = null, retries = 0, hidden = false;
+    const silenceMs = env.silenceMs || STREAM_SILENCE_MS;
+    let es = null, retryT = null, retries = 0, hidden = false, silenceT = null;
     const health = open => { try { if (typeof env.onHealth === 'function') env.onHealth(open); } catch { /* ignore */ } };
     const listening = () => [...handlers.values()].some(s => s.size);
     const report = e => { try { if (root.console) root.console.error('desk events listener failed', e); } catch { /* ignore */ } };
     function dispatch(type, ev) { for (const fn of [...(handlers.get(type) || [])]) { try { fn(ev); } catch (e) { report(e); } } }
+    function hush() { if (silenceT !== null) { C(silenceT); silenceT = null; } }
+    function listen() {   // any frame from the server re-arms it; a silent connection is replaced, polls carry on meanwhile
+      hush();
+      silenceT = T(() => {
+        silenceT = null;
+        if (!es) return;
+        const s = es; es = null; st.silent = (st.silent || 0) + 1; health(false);
+        try { s.close(); } catch { /* ignore */ }
+        retry();
+      }, silenceMs);
+    }
     function attach(type) {
       if (!es || type === 'open' || type === 'error') return;
       const done = attached.get(es); if (done.has(type)) return; done.add(type);
       const s = es;
-      s.addEventListener(type, ev => { if (es !== s) return; st.frames += 1; retries = 0; dispatch(type, ev); });   // a dead connection never delivers
+      s.addEventListener(type, ev => { if (es !== s) return; st.frames += 1; retries = 0; listen(); dispatch(type, ev); });   // a dead connection never delivers
     }
     function open() {
       if (es || hidden || !ES || !listening()) return;
@@ -310,14 +325,15 @@
       let s;
       try { s = new ES(url); } catch (e) { st.errors += 1; retry(); return; }
       es = s; st.connects += 1; attached.set(s, new Set());
-      s.onopen = ev => { if (es === s) { retries = 0; health(true); dispatch('open', ev); } };
+      s.onopen = ev => { if (es === s) { retries = 0; listen(); health(true); dispatch('open', ev); } };
       s.onerror = ev => {
         if (es !== s) return;
         st.errors += 1; health(false); dispatch('error', ev);
         if (s.readyState === 2) { es = null; retry(); }                // the browser gave up: retry later, polls carry on
       };
-      for (const type of handlers.keys()) attach(type);
-      if (s.readyState === 1) health(true);                           // a relayed stream may already be open
+      s.addEventListener?.('heartbeat', () => { if (es === s) { st.frames += 1; retries = 0; listen(); } });
+      for (const type of handlers.keys()) if (type !== 'heartbeat') attach(type);
+      if (s.readyState === 1) { listen(); health(true); }             // a relayed stream may already be open
     }
     function retry() {
       if (retryT !== null || hidden || !listening()) return;
@@ -326,6 +342,7 @@
     }
     function close() {
       if (retryT !== null) { C(retryT); retryT = null; }
+      hush();
       if (es) { const s = es; es = null; health(false); try { s.close(); } catch { /* ignore */ } }
     }
     function on(type, fn) {

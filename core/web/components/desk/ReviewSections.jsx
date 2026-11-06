@@ -46,8 +46,11 @@ function Quiet() {
   const [day, setDay] = useState(F.todayIst());
   const q = useQuery(poll('quiet', `${deskApi()}/list/why-quiet?session=${encodeURIComponent(day || F.todayIst())}`, 60000));
   const view = q.data ? REVIEW.quietView(q.data, day) : null;
-  return <><DateTools value={day} onChange={setDay} onRefresh={() => q.refetch()} />
-    {q.error ? <Failed q={q} what="why no alert came" /> : <Status text={view ? view.status : ''} />}{view ? <ReviewBlocks blocks={view.blocks} /> : null}</>;
+  const story = useQuery(poll('quiet-day', `${deskApi()}/list/why-quiet/day?session=${encodeURIComponent(day || F.todayIst())}`, 60000));   // T-3111
+  const storyView = story.data ? REVIEW.dayStoryView(story.data) : null;
+  return <><DateTools value={day} onChange={setDay} onRefresh={() => { q.refetch(); story.refetch(); }} />
+    {q.error ? <Failed q={q} what="why no alert came" /> : <Status text={view ? view.status : ''} />}{view ? <ReviewBlocks blocks={view.blocks} /> : null}
+    {story.error ? <Failed q={story} what="the day's ideas" /> : <Status text={storyView ? storyView.status : ''} />}{storyView ? <ReviewBlocks blocks={storyView.blocks} /> : null}</>;
 }
 
 function Alerts() {

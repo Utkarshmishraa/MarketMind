@@ -234,4 +234,15 @@ def build_router(store) -> APIRouter:
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(503, "Why-no-alert summary unavailable; check Operations.") from exc
 
+    @router.get("/api/ideas/list/why-quiet/day")
+    def day(session: date | None = Query(default=None)) -> Any:   # T-3111: the end-of-day read; sync def: threadpool
+        from ideas.ideas import quiet_log
+        from ideas.paper_ledger import PaperLedger, ledger_path
+        try:
+            ledger = PaperLedger(ledger_path(store.database_path))
+            return quiet_log.day_story(store, ledger, session or datetime.now(IST).date())
+        except Exception as exc:  # noqa: BLE001
+            log.warning("day_story_unreadable error=%s", type(exc).__name__)
+            raise HTTPException(503, "The day's alert story is unavailable; check Operations.") from exc
+
     return router

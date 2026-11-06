@@ -3,7 +3,7 @@
 The monitor worker pass judges every open option leg and pending option card with risk.yaml option_quality from the ONE
 batched quote read (old code: the legs were judged with limits={}, so every leg read NO_QUOTE "limit missing"), and the
 one alert service raises LIQUIDITY_WORSENED (an open leg's fresh quote is past a limit or has no bid) and
-LIQUIDITY_IMPROVED (it clears by the alerts.yaml liquidity_hysteresis margin; a thin idea card clears likewise). A read
+LIQUIDITY_IMPROVED (it clears by the alerts.yaml liquidity_hysteresis margin; T-3111: idea cards raise neither). A read
 that is not fresh holds an open alert with its reason and age and never fires IMPROVED.
 Every quote and position here is SIMULATED; no Kite, no network, no orders."""
 from __future__ import annotations
@@ -16,7 +16,7 @@ import pytest
 
 from ideas.alerts import service
 from ideas.alerts.facts import LIQUIDITY_IMPROVED, LIQUIDITY_WORSENED
-from ideas.ideas import journal, liquidity, monitor
+from ideas.ideas import liquidity, monitor
 from ideas.ideas.store import IdeaStore
 
 UTC = timezone.utc
@@ -111,7 +111,8 @@ def test_liquidity_watch_spread_oscillating_around_the_limit_raises_one_alert(st
 
 def test_liquidity_watch_no_bid_worsens_an_ok_leg(store):
     with store.connect() as conn:
-        service.report_liquidity_in(conn, [_leg({**_quote(1.0), "verdict": "NO_QUOTE", "bid": None})], T0)
+        service.report_liquidity_in(conn, [_leg({**_quote(1.0), "verdict": "NO_QUOTE", "bid": None,
+                                                 "reasons": ["no two-sided bid/ask in the live quote"]})], T0)
         assert _alerts(conn)[LIQUIDITY_WORSENED]["state"] == "FIRING"
 
 
@@ -127,20 +128,3 @@ def test_liquidity_watch_stale_read_neither_clears_nor_fires(store):
         assert LIQUIDITY_IMPROVED not in got
         service.report_liquidity_in(conn, [], T0 + timedelta(minutes=2))   # the position closed: no longer watched
         assert _alerts(conn)[LIQUIDITY_WORSENED]["state"] == "RESOLVED"
-
-
-def test_liquidity_watch_thin_idea_improves_only_on_a_fresh_read_and_once(store):
-    journal.ensure_schema(store)
-    with store.connect() as conn:
-        conn.execute("INSERT INTO idea_alert_snapshots (event_id, idea_id, mode, first_shown_at, quote_verdict)"
-                     " VALUES ('e1', 'I1', 'LIVE', ?, 'THIN')", (T0.isoformat(),))
-        idea = {"subject": "idea:I1", "idea_id": "I1", "tradingsymbol": "X26OCT100CE", "quote": _quote(1.0), "age_s": 5.0}
-        service.report_liquidity_in(conn, [{**idea, "fresh": False, "why": "pending"}], T0)
-        assert _alerts(conn) == {}, "never IMPROVED on a read that is not fresh"
-        service.report_liquidity_in(conn, [{**idea, "fresh": True}], T0 + timedelta(minutes=1))
-        assert _alerts(conn)[LIQUIDITY_IMPROVED]["state"] == "FIRING"
-        service.report_liquidity_in(conn, [{**idea, "fresh": True}], T0 + timedelta(minutes=2))
-        assert _alerts(conn)[LIQUIDITY_IMPROVED]["fire_no"] == 1
-        other = {**idea, "subject": "idea:I2", "idea_id": "I2", "fresh": True}   # never THIN: nothing to say
-        service.report_liquidity_in(conn, [other], T0 + timedelta(minutes=3))
-        assert set(_alerts(conn)) == {LIQUIDITY_IMPROVED}

@@ -2512,7 +2512,15 @@ class IdeasService:
                     continue
                 picked.append((symbol, root, prev, bars, picks, profile))
             if isinstance(view, dict):   # T-3003: the first refusal of the session per side, with this pass's time
-                note_first_refusals(view.setdefault("first_refused", {}), view.get("refused") or {}, today, at)
+                # T-3111: after a restart the session's first refusals come back from the store, so a late entry never
+                # says "held back from" the restart's time for a bar an hour older
+                from ideas.ideas import quiet_log
+                if "first_refused" not in view:
+                    view["first_refused"] = await asyncio.to_thread(quiet_log.stored_refusals, self.store, today)
+                known_refusals = dict(view["first_refused"])
+                note_first_refusals(view["first_refused"], view.get("refused") or {}, today, at)
+                if view["first_refused"] != known_refusals:
+                    await asyncio.to_thread(quiet_log.remember_refusals, self.store, view["first_refused"], today)
             plans = picked
             option_series = [(p.instrument_token, "1m", session_start) for _, _, _, _, ps, _ in plans for p in ps]
             counts["option_series"] += len(option_series)   # T-2402: the pass's option-bar demand

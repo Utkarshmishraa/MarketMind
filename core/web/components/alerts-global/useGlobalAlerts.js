@@ -291,6 +291,7 @@ export function useGlobalAlerts(pathname, readOnly) {
       isPhone: () => touchPhone(window),
       storage: storage(),
       deskInPage,   // T-1601: the React Desk in this page: a desk tab in the election; the shell plays the Desk's sounds itself
+      audioReady: soundReady,   // T-3111: a tab whose audio runs wins the election over one nobody clicked
       id: `s-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`,
     });
     s.coord = coord;

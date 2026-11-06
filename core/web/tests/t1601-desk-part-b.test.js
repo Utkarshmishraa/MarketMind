@@ -71,11 +71,11 @@ describe('desk-view.js: TEST data, the daily cap and the flood line', () => {
     expect(v.loose.canAck).toBe(true);
     expect(V.looseAckRow(g('a', 'action', 'X')).name).toBe('alert not on a row');
   });
-  it('display marks: shown ideas and alerts, ACTION collapsed in flood mode, capped ideas', () => {
+  it('display marks: ACTION collapsed in flood mode, capped ideas (T-3111: nothing is marked shown)', () => {
     const lanes = [{id: 'decide', cappedEvents: ['9'], rows: [{kind: 'idea', src: {event_id: '7'}}, {kind: 'idea', capped: true, src: {event_id: '9'}}]}];
     const rows = [{alerts: [{tier: 'critical', ids: ['c1']}, {tier: 'action', ids: ['a1']}]}];
-    expect(V.displayMarks({lanes, rows, flood: null})).toEqual({shown: ['7', 'c1', 'a1'], collapsed: [], capped: ['9']});
-    expect(V.displayMarks({lanes, rows, flood: {groups: []}})).toEqual({shown: ['7', 'c1'], collapsed: ['a1'], capped: ['9']});
+    expect(V.displayMarks({lanes, rows, flood: null})).toEqual({collapsed: [], capped: ['9']});
+    expect(V.displayMarks({lanes, rows, flood: {groups: []}})).toEqual({collapsed: ['a1'], capped: ['9']});
   });
   // T-2507 B2 (lead, 31 Oct 2026): one tab per Desk lane; your open trades are on Trades. Old code: a 'Trades' tab first.
   it('the phone tabs: one per Desk lane, named and counted with the lane words; no trades tab', () => {

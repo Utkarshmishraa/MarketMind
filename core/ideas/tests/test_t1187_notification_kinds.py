@@ -52,16 +52,14 @@ def _derived_kinds() -> set[str]:
 
 
 def _liquidity_kinds() -> set[str]:
-    """T-1335: the liquidity watch (a thin open leg worsens; it clears and improves; a thin idea improves)."""
+    """T-1335: the liquidity watch (a thin open leg worsens; it clears and improves)."""
     limits = {"max_spread_pct": 2.0, "min_volume_lots": 100, "min_oi_lots": 500}
     thin = {"verdict": "THIN", "bid": 9.0, "spread_pct": 5.0, "volume_lots": 500, "oi_lots": 900, "limits": limits}
     ok = {"verdict": "OK", "bid": 9.9, "spread_pct": 1.0, "volume_lots": 500, "oi_lots": 900, "limits": limits}
     cfg = {"liquidity": {"clear_margin": 0.1}}
     worse, _ = facts.liquidity_watch([{"subject": "pos:A", "position_id": "A", "quote": thin, "fresh": True}], T0, cfg)
     opened = frozenset(f.alert_id for f in worse)
-    better, _ = facts.liquidity_watch([{"subject": "pos:A", "position_id": "A", "quote": ok, "fresh": True},
-                                       {"subject": "idea:I", "idea_id": "I", "quote": ok, "fresh": True}], T0, cfg,
-                                      opened, thin_ideas=frozenset({"I"}))
+    better, _ = facts.liquidity_watch([{"subject": "pos:A", "position_id": "A", "quote": ok, "fresh": True}], T0, cfg, opened)
     return {f.kind for f in worse + better}
 
 

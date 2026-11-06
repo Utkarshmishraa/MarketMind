@@ -29,6 +29,8 @@ import StatusChips from './StatusChips';
 import {CLOSED_PHASES, sessionView} from './market-panel';
 import {decisionsDownNotice} from './system-health';
 import {criticalNotice, ideaNotice, railInitial, railReducer} from '@/lib/ui-core/rail.js';
+import {BUILD_NOTICE, buildChanged, buildPlan, loadedBuild} from '@/lib/build-watch';
+import {soundToggle} from '@/components/alerts-global/sound-toggle';
 import {quoteStaleLimit} from '@/lib/ui-core/age.js';
 import {breakpointFor} from '@/lib/ui-core/breakpoint.js';
 import {ContractQuickViewDrawer, ContractQuickViewProvider} from '../chart/quick-view-context';
@@ -262,6 +264,20 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const quoteClosed = CLOSED_PHASES.has(sessionView(status, now).id);
   const notice = criticalNotice(alerts, rail.open) || ideaNotice(alerts, rail.open);
   const down = decisionsDownNotice(status);   // T-2132: the front door says decisions (the alert service) is not answering
+  // T-3111: a new build went live while this tab stayed open: a hidden tab with no audio running reloads, any other says so
+  const firstBuild = useRef('');
+  firstBuild.current = loadedBuild(firstBuild.current, status?.machine?.build);
+  const staleBuild = buildChanged(firstBuild.current, status?.machine?.build);
+  useEffect(() => {
+    if (!staleBuild) return undefined;
+    const act = () => {
+      const sound = soundToggle.get();
+      if (buildPlan({changed: true, hidden: document.hidden, audioRunning: sound.ready && !sound.muted}) === 'reload') window.location.reload();
+    };
+    act();
+    document.addEventListener('visibilitychange', act);
+    return () => document.removeEventListener('visibilitychange', act);
+  }, [staleBuild]);
   // "Skip to alerts" opens the rail, then takes the focus into the Alert box once it is drawn
   const focusAlerts = useRef(false);
   const skipToAlerts = (event) => { event.preventDefault(); focusAlerts.current = true; railDo('open'); };
@@ -300,6 +316,10 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
             <button type="button" className={`${styles.critNotice} ui-plain`} data-testid={notice.critical ? 'critical-notice' : 'idea-notice'} data-tone={notice.critical ? 'crit' : 'act'} data-control="alerts"
               aria-controls="shell-rail" aria-expanded={false} onClick={() => railDo('open')} title={notice.line || notice.text}>
               <b>{notice.text}</b>{notice.line ? <span>{notice.line}</span> : null}<span className={styles.critOpen}>Open alerts</span>
+            </button>
+          ) : staleBuild ? (
+            <button type="button" className={`${styles.critNotice} ui-plain`} data-testid="build-notice" data-tone="act" onClick={() => window.location.reload()} title={BUILD_NOTICE.line}>
+              <b>{BUILD_NOTICE.text}</b><span>{BUILD_NOTICE.line}</span><span className={styles.critOpen}>{BUILD_NOTICE.action}</span>
             </button>
           ) : null}
         </div>

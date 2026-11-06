@@ -494,14 +494,15 @@
         more:lo.length>4?` +${lo.length-4} more (Review → Alert history)`:'',canAck:lo.some(g=>g.tier==='action'),
         ackTitle:'Acknowledge the ACTION alerts not on a row (Shift+A); CRITICAL alerts one by one'}:null};
   }
-  // R-101: which alerts the Desk showed, grouped (flood) or capped, for the alert history's marks (POST /alerts/history/marks)
+  // R-101: which alerts the Desk grouped (flood) or capped, for the alert history's marks (POST /alerts/history/marks). T-3111:
+  // no "shown": a Desk model listing a row (even in a hidden tab) never said a person could see it; Seen is the only proof.
   function displayMarks(d){
-    const shown=[],collapsed=[],capped=[];
+    const collapsed=[],capped=[];
     for(const lane of (d&&d.lanes)||[]){
-      if(lane.id==='decide'){capped.push(...(lane.cappedEvents||[]).map(String));lane.rows.filter(r=>r.kind==='idea'&&!r.capped&&r.src&&r.src.event_id).forEach(r=>shown.push(String(r.src.event_id)));}
+      if(lane.id==='decide')capped.push(...(lane.cappedEvents||[]).map(String));
     }
-    for(const r of (d&&d.rows)||[])(r.alerts||[]).forEach(g=>{if(g.tier==='critical'||(g.tier==='action'&&!d.flood))shown.push(...g.ids.map(String));else if(g.tier==='action')collapsed.push(...g.ids.map(String));});
-    return {shown,collapsed,capped};
+    for(const r of (d&&d.rows)||[])(r.alerts||[]).forEach(g=>{if(g.tier==='action'&&d.flood)collapsed.push(...g.ids.map(String));});
+    return {collapsed,capped};
   }
   // T-2507 B2 (lead, 31 Oct 2026): the phone's tabs are the Desk's lanes, one each (Ready, Not takeable now, Done today);
   // your open trades are on Trades. A tab says its lane's words and count.
