@@ -23,13 +23,14 @@ import GlobalAlerts from '../alerts-global/GlobalAlerts';
 import {ALERT_FOCUS_EVENT, ALERTS_SEEN_KEY, alertsClick} from '../alerts-global/alert-count';
 import CardGuide, {PageAbout} from '../CardGuide';
 import styles from './Shell.module.css';
-import Strip from './Strip';
+import Strip, {SoundSign} from './Strip';
 import MarketPanel from './MarketPanel';
-import StatusChips from './StatusChips';
+import StatusChips, {ChromeSign} from './StatusChips';
 import {CLOSED_PHASES, sessionView} from './market-panel';
 import {decisionsDownNotice} from './system-health';
 import {criticalNotice, ideaNotice, railInitial, railReducer} from '@/lib/ui-core/rail.js';
 import {BUILD_NOTICE, buildChanged, buildPlan, loadedBuild} from '@/lib/build-watch';
+import {clearChunkFlagWhenHealthy, noteBuilds} from '@/lib/page-crash';
 import {soundToggle} from '@/components/alerts-global/sound-toggle';
 import {quoteStaleLimit} from '@/lib/ui-core/age.js';
 import {breakpointFor} from '@/lib/ui-core/breakpoint.js';
@@ -268,6 +269,9 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const firstBuild = useRef('');
   firstBuild.current = loadedBuild(firstBuild.current, status?.machine?.build);
   const staleBuild = buildChanged(firstBuild.current, status?.machine?.build);
+  // T-3133: a crash records which build this tab runs and which the server runs; a healthy load ends the one chunk reload's guard
+  useEffect(() => { noteBuilds(firstBuild.current, status?.machine?.build); }, [status?.machine?.build]);
+  useEffect(() => clearChunkFlagWhenHealthy(), []);
   useEffect(() => {
     if (!staleBuild) return undefined;
     const act = () => {
@@ -304,6 +308,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
           chips={<StatusChips status={status} now={now} risk={risk} learn={learn} />} />
         <div className={styles.mktSlot}>
           <MarketPanel status={status} now={now} risk={risk} />
+          <div className={styles.signs} data-testid="shell-signs"><SoundSign /><ChromeSign access={status?.machine?.access} /></div>
           {/* a waiting CRITICAL is never hidden by the closed rail (owner 29 Oct): one line, it opens the rail. T-2160: it
               lies over the Market & status strip (same height), never over the page: over the page top it covered drawer
               heads and card titles (t1666: Back and card clicks blocked). Its arrival still never moves the page. */}

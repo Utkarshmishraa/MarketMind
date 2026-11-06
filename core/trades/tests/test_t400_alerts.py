@@ -125,7 +125,7 @@ def test_example_5_stop_near_fires_once_at_one_atr_from_the_invalidation(env):
     near = [e for e in up.inbox if e["event_type"] == "STOP_NEAR"]
     assert len(near) == 1
     msg = near[0]["message"]
-    assert "NIFTY 24,978.00 is 38 pts (1.0 ATR 15m) from the invalidation 24,940.00" in msg
+    assert "NIFTY 24,978.00 is 38 pts (1.0 ATR 15m) from the rule stop on the underlying 24,940.00" in msg
     # review M1: the loss is measured from the ENTRY 120 with entry charges, not from the LTP (was 1,724.28)
     assert "Loss if the stop fills now: ₹1,653.90 net of charges and slippage." in msg   # T-887: no R vs a 1R
 
@@ -165,7 +165,7 @@ def test_stop_hit_fires_when_the_underlying_invalidation_breaks_before_the_premi
     up.spot, up.bar_close = 24935.0, {"15m": 24936.0}      # T-2005: a closed 15m bar through the invalidation
     poll(tracker, up, NOW + timedelta(minutes=1))
     hits = [e for e in up.inbox if e["event_type"] == "STOP_HIT"]
-    assert len(hits) == 1 and "closed a 15m bar at 24,936.00, through the underlying invalidation 24,940.00, before " \
+    assert len(hits) == 1 and "closed a 15m bar at 24,936.00, through the rule stop on the underlying 24,940.00, before " \
                               "the premium stop 96.0" in hits[0]["message"]
     up.rows = [row(65, 95.5)]
     poll(tracker, up, NOW + timedelta(minutes=2))
@@ -182,7 +182,7 @@ def test_underlying_invalidation_touch_without_a_closed_bar_is_stop_near_not_sto
     poll(tracker, up, NOW + timedelta(minutes=1))
     assert "STOP_HIT" not in up.types()
     near = [e for e in up.inbox if e["event_type"] == "STOP_NEAR"]
-    assert len(near) == 1 and "touched the invalidation 24,940.00; no 15m bar has closed through it" in near[0]["message"]
+    assert len(near) == 1 and "touched the rule stop on the underlying 24,940.00; no 15m bar has closed through it" in near[0]["message"]
     up.bar_close = {"15m": 24938.0}
     poll(tracker, up, NOW + timedelta(minutes=15))
     assert [e for e in up.inbox if e["event_type"] == "STOP_HIT"]

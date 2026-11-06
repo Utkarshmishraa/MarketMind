@@ -19,7 +19,8 @@ import {
   CHART_DEFAULT, PAGE_DAYS, TREND_LINE_STYLE, mergeCandles, needsOlder, rangeForTimeframe, readFirstThenOlder, timeframeForRange, seriesPoints, trendBreakMarkers,
 } from '@/lib/chart-history';
 import { chartNow, deriveChart } from './derive';
-import { chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, defaultSelection, historyRequest, inFreeze, isIntraday, indexPicks, istDate, railModel, readoutText, resolveView } from './model';
+import { chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, defaultSelection, historyRequest, inFreeze, isIntraday, indexPicks, istDate, nextCandleReadMs, railModel, readoutText, resolveView } from './model';
+import { marketPhase } from '@/lib/poll-cadence';
 import { pairForTrade, paneLevels, resolvePair, timesSignature, withWhitespace } from './pairing';
 import { deskSections } from './desk-list';
 import { useShellSession } from '@/lib/shell-session';
@@ -317,6 +318,7 @@ export default function LiveChart({ config }) {
   const pairKey = pair ? `${pair.underlying.symbol}|${pair.contract.symbol}` : '';
   // only the bar times PairedChart worked out for THIS chart and pair (never another timeframe's)
   const pairAlign = pair && alignTimes?.key === `${key}|${pairKey}` ? alignTimes.times : null;
+  const lastReadRef = useRef(null);   // T-3097: the last candle answer, for the next read's time
   const rawCandlesRef = useRef([]);
   rawCandlesRef.current = payload?.__key === key ? payload.candles || [] : [];
   // T-1452: the forming candle drawn is the ticks' bar on the read's bar of the same time
@@ -377,7 +379,7 @@ export default function LiveChart({ config }) {
       };
       const got = { at: null };
       const show = (complete, { first }) => {
-        if (first) { got.at = Math.floor(Date.now() / 1000); rangeStartRef.current = Number(complete.candles?.[0]?.time); }
+        if (first) { got.at = Math.floor(Date.now() / 1000); rangeStartRef.current = Number(complete.candles?.[0]?.time); lastReadRef.current = complete; }
         cacheRef.current.set(key, { payload: complete, receivedSec: got.at });
         setPayload(prev => (prev && prev.__key === key && prev.candles?.length > (complete.candles?.length || 0)
           ? { ...complete, __key: key, candles: mergeCandles(prev.candles, complete.candles) } : { ...complete, __key: key }));   // keep scrolled-back history
@@ -422,8 +424,9 @@ export default function LiveChart({ config }) {
   }, [ready, selection, key, timeframe, fetchCandles]);
   // T-1405: the candle poll is a React Query poll (one per chart instance: fetchCandles keeps this chart's own payload,
   // abort, retry backoff and scrolled-back history). Every run of the effect above (its cleanup aborts the read in
-  // flight) starts a new poll generation, read at once; then every 60 s intraday (1 h daily), paused in a hidden tab
-  // and re-read when it is shown again; never while a retry is scheduled.
+  // flight) starts a new poll generation, read at once; then every 60 s intraday (T-3097: just after each whole minute, so
+  // just after a bar closes; 1 h daily), paused in a hidden tab and re-read when it is shown again; never while a retry is
+  // scheduled.
   const chartId = useId();
   const pollGenRef = useRef(0);
   const pollGen = useMemo(() => ++pollGenRef.current, [ready, selection, key, timeframe, fetchCandles]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -432,7 +435,8 @@ export default function LiveChart({ config }) {
     queryFn: async () => { if (retryRef.current.timer === null) await fetchCandles(); return Date.now(); },
     enabled: Boolean(ready && selection),
     staleTime: 0, gcTime: 0, retry: false,
-    refetchInterval: isIntraday(timeframe) ? 60_000 : 3_600_000, refetchIntervalInBackground: false,
+    refetchInterval: () => nextCandleReadMs(timeframe, { nowMs: Date.now(), phase: marketPhase(), candles: lastReadRef.current?.candles, tailPending: lastReadRef.current?.tail_pending === true }),
+    refetchIntervalInBackground: false,
     refetchOnWindowFocus: 'always',
   });
 

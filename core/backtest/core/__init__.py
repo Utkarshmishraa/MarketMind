@@ -15,6 +15,8 @@ from typing import Any
 MIA_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = MIA_ROOT / "config" / "backtest.yaml"
 REAL_OPTION, MODELLED, UNAVAILABLE = "REAL_OPTION", "MODELLED", "UNAVAILABLE"
+# T-2756: how a stock session was admitted when no daily point-in-time list exists; carried on every such trade
+FO_LIST_MONTHLY, STORED_DAILY_SURVIVORS = "FO_LIST_MONTHLY", "STORED_DAILY_SURVIVORS"
 
 
 def load_config(path: Path | None = None) -> dict[str, Any]:

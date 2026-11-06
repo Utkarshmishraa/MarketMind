@@ -17,9 +17,12 @@ if ($Remove) { Unregister-ScheduledTask -TaskName $name -Confirm:$false; Write-H
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $script = Join-Path $PSScriptRoot 'Compact-Disks.ps1'
 $log = Join-Path $repo 'local-data\compact-disks.log'
-$arg = "-NoProfile -ExecutionPolicy Bypass -Command `"& '$script' *>> '$log'`""
+$arg = "-NoProfile -ExecutionPolicy Bypass -Command `"& '$script' -IfDue *>> '$log'`""
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arg
-$trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $Day -At $At
+# owner 6 Nov 2026: missed or refused (PC off, stack up, tests running) means tried again when the PC is back: at start, at
+# logon and every retry_minutes, and -IfDue makes each of those do nothing once a compact has succeeded within every_days
+$repeat = New-ScheduledTaskTrigger -Once -At $At -RepetitionInterval (New-TimeSpan -Minutes ([int]$spec.retry_minutes))
+$trigger = @((New-ScheduledTaskTrigger -Weekly -DaysOfWeek $Day -At $At), (New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -AtLogOn), $repeat)
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 3)
 $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Highest
 Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null

@@ -31,6 +31,7 @@ WATCH = "WATCH"
 # T-2901: a family row from the last run's recent sessions only (ideas/backtest_summary.recent_only_rows): the family
 # has no development-session trade, so its figure is holdout-only and is judged against the certification minimum
 RECENT_ONLY = "RECENT_ONLY"
+FO_LIST_MONTHLY, STORED_DAILY_SURVIVORS = "FO_LIST_MONTHLY", "STORED_DAILY_SURVIVORS"   # T-2756: trade labels (backtest.core)
 LADDER = (RESEARCH, BACKTESTED, PAPER_TESTING, PROVEN, READY)
 STATES = LADDER + (WATCH,)
 OPTION_GATE_SIDES = ("CE", "PE")
@@ -103,9 +104,27 @@ def backtest_evidence(key: tuple, families: list[dict]) -> dict | None:
                                 if isinstance(f.get("upper_bound"), dict) and f["upper_bound"].get("text")), None)}
     out.update(_haircut(priced, weight))
     if not long_run:
+        counts: dict[str, int] = {}
+        for f in rows:
+            for basis, n in (f.get("evidence_basis") or {}).items():
+                counts[basis] = counts.get(basis, 0) + int(n)
         out.update(basis=RECENT_ONLY, sessions=min(int(f.get("sessions") or 0) for f in rows),
-                   enough=all(f.get("enough") is True for f in rows), minimum=rows[0].get("minimum"))
+                   enough=all(f.get("enough") is True for f in rows), minimum=rows[0].get("minimum"), evidence_basis=counts)
     return out
+
+
+def recent_words(ev: dict | None) -> str:
+    """T-2756: the words beside a recent-only backtest figure: it may count toward the sample with its label, so the label
+    says how many of its trades stand on the monthly F&O list or on the survivors-only universe. "" for a long-run figure."""
+    if (ev or {}).get("basis") != RECENT_ONLY:
+        return ""
+    counts = ev.get("evidence_basis") or {}
+    notes = []
+    if counts.get(FO_LIST_MONTHLY):
+        notes.append(f"{counts[FO_LIST_MONTHLY]:,} on a monthly F&O list, a join or exit can be up to a month off")
+    if counts.get(STORED_DAILY_SURVIVORS):
+        notes.append(f"{counts[STORED_DAILY_SURVIVORS]:,} on stocks still held today, delisted ones unseen, never certifies")
+    return f" (recent sessions only{': ' + '; '.join(notes) if notes else ''})"
 
 
 def _ideas(n: int) -> str:
@@ -138,7 +157,7 @@ def stage(key: tuple, families: list[dict] | None, records: dict | None, cfg: di
         tail = f" (paper: {_ideas(n)}{avg}, not counted until backtested)" if n else ""
         return {**out, "state": RESEARCH, "text": f"Research: no backtest evidence yet{tail}"}
     if n == 0:
-        recent = " (recent sessions only)" if ev.get("basis") == RECENT_ONLY else ""
+        recent = recent_words(ev)
         return {**out, "state": BACKTESTED, "text": f"Backtested: {ev['trades']:,} modelled trades{recent}; no paper "
                                                     f"idea yet{bound}"}
     if proof["proven"]:

@@ -8,7 +8,7 @@
 // Pure: no DOM, fetch or clock.
 
 export const TRADE_EVIDENCE_WORD = Object.freeze({SUPPORTED: 'Supported', CONTRADICTED: 'Does not line up', NO_ALERT: 'No matching alert',
-  INSUFFICIENT: 'Not enough evidence', STALE: 'Old evidence', INVALIDATED: 'Invalidated'});
+  INSUFFICIENT: 'Not enough evidence', STALE: 'Old evidence', INVALIDATED: 'Stop broke after entry'});
 
 /** The feed's open-position row of Tracker position `p` (the monitor keys a row by the Tracker's position id), or null. */
 export function feedRowOf(feed, p) {

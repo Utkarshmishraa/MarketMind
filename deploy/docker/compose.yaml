@@ -643,6 +643,7 @@ services:
     command: [python, -m, jobs.loop]
     environment:
       <<: *python-environment
+      MIA_BACKTEST_WORKERS: "10"   # TEMPORARY, owner 6 Nov (T-3130): release night rebuild; remove with cpus back to 4
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       ORCHESTRATOR_DB_PATH: /var/lib/mia/orchestrator/orchestrator.sqlite3   # read only (T-1640: read-only mount)
       # T-1640: everything the batches write is in the jobs-owned volume (jobs-state)
@@ -765,7 +766,7 @@ services:
     # T-1417: unchanged (never below the current value). Peak RSS: no operational_reports sample; docker stats peak 739 MiB
     # / 108% CPU after the close, 22 Oct (the 17 Oct backtest rebuild reached 3 GB).
     mem_limit: 6g
-    cpus: 4
+    cpus: 12   # TEMPORARY, owner 6 Nov: the release night rebuild; back to 4 before Sat 7 Nov night (T-3130)
     healthcheck:
       test: [CMD, python, -c, "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/scheduler-heartbeat') < 180 else 1)"]
       interval: 30s

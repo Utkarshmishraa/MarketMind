@@ -15,6 +15,9 @@
 [CmdletBinding()]
 param(
     [switch]$DryRun,
+    # owner 6 Nov 2026: the scheduled task's way in: a run missed or refused is tried again until one succeeds
+    [switch]$IfDue,
+    [string]$LastFile = '',
     [string[]]$Disks = @('D:\DockerDesktop\DockerDesktopWSL\disk\docker_data.vhdx', 'D:\WSL\Ubuntu-22.04\ext4.vhdx'),
     [string]$Distro = 'Ubuntu-22.04',
     # tests only: the clock of the freeze check and their own external-copy lock
@@ -22,11 +25,18 @@ param(
     [string]$ExternalLockName = 'Global\MarketMind-ExternalCopy'
 )
 $ErrorActionPreference = 'Stop'
+if (-not $LastFile) { $LastFile = Join-Path $PSScriptRoot '..\..\local-data\compact-disks-last.txt' }
 . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
 . (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
 
 function SizeGb([string]$path) { if (Test-Path -LiteralPath $path) { [math]::Round((Get-Item -LiteralPath $path).Length / 1GB, 1) } else { $null } }
 
+if ($IfDue -and (Test-Path -LiteralPath $LastFile)) {
+    $every = [int](Get-Content -LiteralPath (Join-Path $PSScriptRoot 'data-volumes.json') -Raw | ConvertFrom-Json).compact.every_days
+    $last = [datetime]::Parse((Get-Content -LiteralPath $LastFile -Raw).Trim(), [Globalization.CultureInfo]::InvariantCulture, 'RoundtripKind')
+    $since = if ($Now) { [datetimeoffset]::Parse($Now).UtcDateTime } else { [datetime]::UtcNow }
+    if (($since - $last.ToUniversalTime()).TotalDays -lt $every) { exit 0 }   # done this week: nothing to say, the task asks hourly
+}
 $freeze = Get-ChangeFreezeHold -Now $Now
 if ($freeze.Held) { Write-Host "Refused: the change freeze holds until $($freeze.End) IST."; exit 2 }
 # T-3084: never across a copy to the external drive (which no longer holds the Run-Docker lock); held until this run ends
@@ -65,4 +75,5 @@ foreach ($d in $Disks) {
 if ($LASTEXITCODE -ne 0) { Write-Host "Note: could not make $Distro's disk sparse (exit $LASTEXITCODE); compacting still worked." }
 & docker desktop start 2>&1 | Out-Host
 Write-Host "D: free $free GB -> $([math]::Round((Get-PSDrive D).Free / 1GB, 1)) GB. Start again with: scripts\mm.ps1 start"
+if (-not $failed) { Set-Content -LiteralPath $LastFile -Encoding ascii -Value ([datetime]::UtcNow.ToString('o')) }
 exit $(if ($failed) { 1 } else { 0 })

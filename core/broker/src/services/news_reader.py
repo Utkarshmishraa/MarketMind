@@ -71,30 +71,15 @@ def to_legacy_item(story: dict) -> dict:
                          "clusterSize": int(prov.get("cluster_size") or 1)},
         "rankScore": float(story.get("rank_score") or 0.0),
         "whyThisCall": _WHY,
-        "aiPreview": ai_preview(story.get("ai_summary"), counted),
+        "aiPreview": source_preview(counted),
     }
 
 
-def ai_preview(summary: dict | None, counted: list[str]) -> dict:
-    """T-2151: the story's AI summary from AIAD (aiad.news.v1 `ai_summary`) with its provider and model, or an honest
-    'not summarised yet' (model NOT_RUN, no summary text) when AIAD has none. Never a made-up summary."""
-    takeaways = [f"We checked {len(counted)} sources for this story: {', '.join(counted)}.",
-                 "Informational coverage; possible India effects require confirmation from market data."]
-    text = str((summary or {}).get("text") or "").strip()
-    # T-2227: a summary is shown only when AIAD's one trade-words guard has checked it (``withheld`` False); a withheld one
-    # says so, and one from an AIAD without the guard (no ``withheld`` field) is not shown at all (AI never suggests trades)
-    if text and (summary or {}).get("withheld") is True:
-        return {"model": str(summary.get("model") or "unknown"), "runId": "", "keyTakeaways": takeaways,
-                "status": "WITHHELD", "provider": str(summary.get("provider") or "unknown"),
-                "summary": "Summary withheld: it used trade words.", "summarisedAt": summary.get("created_at")}
-    if text and (summary or {}).get("withheld") is not False:
-        text = ""
-    if not text:
-        return {"model": "NOT_RUN", "runId": "", "keyTakeaways": takeaways, "status": "NOT_SUMMARISED_YET",
-                "provider": None, "summary": None, "summarisedAt": None}
-    return {"model": str(summary.get("model") or "unknown"), "runId": "", "keyTakeaways": [text, *takeaways],
-            "status": "SUMMARISED", "provider": str(summary.get("provider") or "unknown"), "summary": text,
-            "summarisedAt": summary.get("created_at")}
+def source_preview(counted: list[str]) -> dict:
+    """The story's computed lines (model NOT_RUN: no AI wrote them). T-3119: a story's one AI text is its cited briefing."""
+    return {"model": "NOT_RUN", "runId": "", "keyTakeaways": [
+        f"We checked {len(counted)} sources for this story: {', '.join(counted)}.",
+        "Informational coverage; possible India effects require confirmation from market data."]}
 
 
 def to_legacy_page(body: dict) -> dict:
@@ -273,8 +258,7 @@ def get_news_item(item_id: str, force: bool) -> dict | None:
             if response.status_code == 200:
                 item = to_legacy_item(response.json())
                 return {**item, "aiAnalysis": {
-                    "model": item["aiPreview"]["model"], "provider": item["aiPreview"]["provider"],
-                    "summary": item["aiPreview"]["summary"], "runId": "", "thesis": _WHY,
+                    "model": item["aiPreview"]["model"], "runId": "", "thesis": _WHY,
                     "confidenceRationale": "Source coverage is not a calibrated confidence or trading probability.",
                     "keyTakeaways": item["aiPreview"]["keyTakeaways"],
                     "riskFlags": ["Market conditions can change quickly. Re-check before taking action."],

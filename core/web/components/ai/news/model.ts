@@ -57,26 +57,13 @@ export interface StoryView {
   outletCount: number;
   context: Array<{key: string; label: string; text: string}>;
   india: boolean;
-  /** T-2151 / T-2490: the story's AI summary with the provider and model that wrote it (always labelled), or null when
-   *  AIAD has not summarised it; a withheld one says so */
-  ai: StoryAi | null;
 }
-
-export interface StoryAi {text: string; provider: string | null; model: string | null; withheld: boolean}
 
 type Item = NewsStory & {region?: string; publishedAt?: string; description?: string; tickers?: unknown[];
   detail?: string | null; ingestedAt?: string | null; firstReportedAt?: string | null; reportCount?: number;
   reports?: Array<{id?: string | null; title?: string; publisher?: string; url?: string | null; publishedAt?: string; summary?: string}>;
   verification?: {sourceCount?: number};
-  indiaImpact?: Array<{channel?: string; interpretation?: string}>;
-  aiPreview?: {status?: string; summary?: string | null; provider?: string | null; model?: string | null}};
-
-/** The server's aiPreview (news_reader.ai_preview): shown only when SUMMARISED or WITHHELD, never a placeholder. */
-export function storyAi(preview: Item['aiPreview']): StoryAi | null {
-  const text = String(preview?.summary || '').trim();
-  if (!text || (preview?.status !== 'SUMMARISED' && preview?.status !== 'WITHHELD')) return null;
-  return {text, provider: preview.provider || null, model: preview.model || null, withheld: preview.status === 'WITHHELD'};
-}
+  indiaImpact?: Array<{channel?: string; interpretation?: string}>};
 
 /** A story row's time (IST): "14:05 IST" today, "29 Oct" before, "time n/a" when the source gave none. */
 export function rowTime(value: string | null | undefined, now = Date.now()): string {
@@ -124,7 +111,6 @@ export function mapStory(raw: NewsStory, now = Date.now()): StoryView {
     outletCount: Math.max(0, Math.floor(Number(item.verification?.sourceCount) || 0)),
     context: (item.indiaImpact || []).map((c, i) => ({key: `${c.channel}-${i}`, label: indiaImpactLabel(c), text: c.interpretation || ''})),
     india: Boolean(item.indiaImpact?.length),
-    ai: storyAi(item.aiPreview),
   };
 }
 

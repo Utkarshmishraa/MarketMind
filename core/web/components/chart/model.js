@@ -429,6 +429,33 @@ export function historyRetryDelay(failures, normalPollMs = 60_000) {
   return [5000, 10000, 20000][failures] ?? normalPollMs;
 }
 
+// T-3097 (a closed bar could take about two polls to appear: the 60 s poll ran at any second of the minute, and a read
+// right after a close answers before the server's background top-up is done). Every bar of every session ends on a whole
+// minute, so an intraday poll runs a few seconds after each whole minute instead: the same one read a minute, now always
+// just after a close. Only when the answer says the top-up is still running and the bar that just closed is missing is
+// there ONE more read, soon after. Technical bounds, no trading value (the top-up is one market-data call).
+export const CANDLE_POLL_MS = 60_000;
+export const DAY_CANDLE_POLL_MS = 3_600_000;
+export const READ_AFTER_CLOSE_MS = 5_000;
+
+/**
+ * The wait before the next candle read. `phase`: lib/poll-cadence marketPhase ('off' = nothing can close, the plain
+ * poll). `candles` and `tailPending` (the server's `tail_pending`): the last answer. Pure.
+ */
+export function nextCandleReadMs(timeframe, { nowMs, phase = 'unknown', candles = [], tailPending = false } = {}) {
+  if (!isIntraday(timeframe)) return DAY_CANDLE_POLL_MS;
+  if (phase === 'off' || !Number.isFinite(nowMs)) return CANDLE_POLL_MS;
+  const toMark = CANDLE_POLL_MS - ((nowMs - READ_AFTER_CLOSE_MS) % CANDLE_POLL_MS);
+  const next = toMark < 1_000 ? toMark + CANDLE_POLL_MS : toMark;   // a read just before the mark is that minute's read
+  const last = Number(candles?.at?.(-1)?.time);
+  if (!tailPending || !Number.isFinite(last)) return next;
+  const barMs = INTERVAL_SECONDS[timeframe] * 1000;
+  const lastMs = last * 1000;
+  const closedAt = lastMs + Math.floor((nowMs - lastMs) / barMs) * barMs;
+  const missing = lastMs < closedAt - barMs;
+  return missing && nowMs - closedAt < 2 * READ_AFTER_CLOSE_MS ? Math.min(READ_AFTER_CLOSE_MS, next) : next;
+}
+
 export function emptyState({ retrySeconds = null, error = '', count = 0, phase = null, symbol = '' } = {}) {
   if (error) {
     if (isKiteReason(error)) return { kind: 'kite', reconnect: true, text: `${error} Reconnect Zerodha in Settings.` };

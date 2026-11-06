@@ -6,6 +6,8 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\DataVolumes.ps1')
 . (Join-Path $PSScriptRoot '..\RunDockerLock.ps1')
+# the gate starts this from a WSL folder: cmd.exe prints a UNC-path warning on stderr for the stub docker.cmd, which PowerShell 5.1 turns into an error
+Set-Location -LiteralPath $env:TEMP
 $work = Join-Path ([IO.Path]::GetTempPath()) ("external-copy-guard-" + [guid]::NewGuid().ToString('N'))
 $failures = 0
 function Check($ok, $what) { if ($ok) { Write-Host "ok   $what" } else { Write-Host "FAIL $what"; $script:failures++ } }
@@ -102,7 +104,7 @@ foreach ($d in ($env:STUB_COPY_DAYS -split ',' | Where-Object { $_ })) {
 
     # the external-copy lock keeps a second copy, a direct copy and Compact-Disks out; a held lock is a test holder process
     $lockFile = (Resolve-Path (Join-Path $PSScriptRoot '..\RunDockerLock.ps1')).Path
-    $holdFor = 60
+    $holdFor = 600   # far past the checks below under a loaded gate; the finally stops the holder as soon as they end
     $ready = Join-Path $work 'holder-ready'
     $holder = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-Command',
         ". '$lockFile'; `$l = Enter-MmExternalCopyLock -Action holder -WaitMinutes 0.05 -Name '$externalLock'; Set-Content -LiteralPath '$ready' -Value x; Start-Sleep -Seconds $holdFor")

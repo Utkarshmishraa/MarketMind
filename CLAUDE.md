@@ -98,7 +98,7 @@ permission allowlist; it does not change Codex application permissions.
    of the changed area (commands in `docs/COMMANDS.md`); a push to `develop` runs the dev gate (syntax + the
    architecture lane); every deploy is gated by the change-impact gate (`scripts/mm.ps1 gate`: the guards, the tests
    the change reaches, and always the safety tests: no order path, read-only Kite, no secrets; data-integrity tests on
-   a schema change, collector continuity tests on capture code; on a web change also the browser set: the 39
+   a schema change, collector continuity tests on capture code; on a web change also the browser set: the 40
    Playwright specs of `core/web/playwright.config.ts` BROWSER_SET, T-2307). The full suite (Playwright included) runs nightly
    off-market as a report, never a blocker; its failures become tickets. After a deploy: the HTTP post-deploy check
    (container health + key reads), no browser test. Never run heavy test suites in market hours.

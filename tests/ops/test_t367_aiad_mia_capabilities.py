@@ -24,7 +24,7 @@ ROUTES = {
     "/v1/knowledge/purge": "knowledge/purge",
     "/v1/knowledge/intake": "knowledge/intake",
     "/v1/knowledge/refresh": "knowledge/intake",   # T-2143: the after-close index refresh, the intake's grant and lock
-    "/v1/news/summaries": "knowledge/intake",   # T-2151: the after-close news summaries, the jobs client's run grant
+    "/v1/news/embed": "knowledge/intake",   # T-3119: the after-close news vectors, the jobs client's run grant
     "/v1/news": "news/read",
     "/v1/news/items/{item_id}": "news/read",
     "/v1/news/items/{key}/briefing": "news/read",   # T-3109: a story's briefing for the News drawer

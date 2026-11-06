@@ -38,6 +38,7 @@ import shared.session
 from shared.contracts.session_date import ist_today
 from backtest.core.coverage import _option_files, _store
 from backtest.core.data import (Cache, _is_index, _read_json, full_session_bars, kind_symbols, liquidity_universe,
+                                stored_universe,
                                 merge_candles, snapshot_entries, valid_candles)
 
 INTERVALS = ("day", "5minute", "minute")
@@ -254,6 +255,7 @@ def point_in_time(root: Path, config: dict) -> dict:
     pit = ((config.get("engine") or {}).get("equity") or {}).get("point_in_time_universe") or {}
     bhav = root / str(pit.get("bhavcopy_dir") or "cm_bhavcopy")
     liquid = liquidity_universe(root, config)
+    survivors = stored_universe(root, config)
     return {"nfo_catalogue_first_snapshot": first("nfo_options"),
             "total_market_first_snapshot": first(Path(str((config.get("fetch") or {}).get(
                 "total_market_catalogue") or "catalogue/nifty_total_market.json")).stem),
@@ -261,8 +263,13 @@ def point_in_time(root: Path, config: dict) -> dict:
             "cm_liquidity_universe": (None if liquid is None else
                                       {"file": str(liquid.path), "first": liquid.days[0].isoformat() if liquid.days else None,
                                        "last": liquid.days[-1].isoformat() if liquid.days else None}),
-            "note": "NSE bhavcopy (provenance NSE) is the only point-in-time source for sessions before the first "
-                    "snapshot; without it those sessions are NOT_EVALUATED (stocks: EQUITY universe, MODELLED F&O list)"}
+            "stored_daily_universe": (None if survivors is None else
+                                      {"file": str(survivors.path), "first": str(survivors.first), "last": str(survivors.until),
+                                       "basis": "STORED_DAILY_SURVIVORS"}),
+            "note": "NSE bhavcopy (provenance NSE) is the only full point-in-time source for sessions before the first "
+                    "snapshot. T-2756: from 1 Oct 2025 a monthly NSE F&O list (MODELLED, FO_LIST_MONTHLY) and a universe "
+                    "from stored daily bars (EQUITY, STORED_DAILY_SURVIVORS: survivors only, never certifies); other "
+                    "sessions are NOT_EVALUATED"}
 
 
 def build(root: Path, config: dict, symbols: list[str] | None = None, *, options: bool = True,

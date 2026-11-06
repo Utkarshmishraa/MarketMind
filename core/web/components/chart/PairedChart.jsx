@@ -23,7 +23,8 @@ import {mergeCandles} from '@/lib/chart-history';
 import {useQuery} from '@tanstack/react-query';
 import {liveQueryOptions} from '@/lib/use-live-query';
 import {liveBar, liveIntervalSeconds, liveOhlcText, nextLiveCandle} from './live-candle';
-import {HISTORY_TIMEOUT_MS, INTERVAL_SECONDS, closeKnownMinFor, closedCandles, historyRequest, historyRetryDelay} from './model';
+import {marketPhase, sessionPeriod} from '@/lib/poll-cadence';
+import {CANDLE_POLL_MS, HISTORY_TIMEOUT_MS, INTERVAL_SECONDS, closeKnownMinFor, closedCandles, historyRequest, historyRetryDelay, nextCandleReadMs} from './model';
 import {SHOW_DEFAULT} from './display';
 import {alignedTimes, levelKeys, timesSignature, withWhitespace} from './pairing';
 import {cleanHistory, paneDrawing, panePrice, tickFor, withLiveCandle} from './pane-data';
@@ -46,8 +47,11 @@ export function usePaneHistory({identity, range, timeframe, historyStart, enable
     intervalMs: 60_000, market: true, queryFn: async ({signal}) => {
       const body = await getJson(`${serverBaseUrl()}/zerodha/candles/history?${historyRequest(identity, {timeframe, range})}`, signal, HISTORY_TIMEOUT_MS);
       return {key: dataKey, candles: cleanHistory(body), levels: body?.levels || null, index: Boolean(body?.is_index), error: body?.error || '',
-        source: body?.source || body?.provider || 'source unavailable'};
-    }}), retry: 2, retryDelay: n => historyRetryDelay(n)});
+        source: body?.source || body?.provider || 'source unavailable', tailPending: body?.tail_pending === true};
+    }}), retry: 2, retryDelay: n => historyRetryDelay(n),
+    // T-3097: in session just after each whole minute, as the main chart; off-market the one slow cadence
+    refetchInterval: read => (marketPhase() === 'off' ? sessionPeriod(CANDLE_POLL_MS)
+      : nextCandleReadMs(timeframe, {nowMs: Date.now(), phase: marketPhase(), candles: read.state.data?.candles, tailPending: read.state.data?.tailPending}))});
   const base = q.data && q.data.key === dataKey ? q.data : null;
   const rangeStart = base?.candles[0]?.time;
   const olderNeeded = Boolean(enabled && symbol && Number.isFinite(historyStart) && Number.isFinite(rangeStart) && historyStart < rangeStart);

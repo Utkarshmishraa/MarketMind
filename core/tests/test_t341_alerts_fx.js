@@ -263,7 +263,9 @@ test('8 Oct: event -> sound mapping (siren for stop-side, coins for book-profit,
   assert.ok(fx.TONES.siren.every(t => Number.isFinite(t[4])), 'siren rises and falls (glide)');
   assert.equal(sound('IDEA', {position_id: null}), 'chime');
   assert.equal(sound('ACTIVATED', {position_id: null}), 'rise');
-  assert.equal(sound('READY_TO_TAKE', {position_id: null}), 'double');
+  // T-3114: Ready rings only from the server's verification (fails closed), never from the event's type
+  assert.equal(sound('READY_TO_TAKE', {position_id: null, verification: {ready: true, text: 'Ready, verified'}}), 'double');
+  assert.equal(sound('READY_TO_TAKE', {position_id: null}), null);
 });
 test('8 Oct: coalescing plays the highest-priority sound once inside 5 s (siren > coins > chime), never delays a siren', () => {
   const s = {};

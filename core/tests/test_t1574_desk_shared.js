@@ -57,6 +57,10 @@ test('focusTarget: latest = the newest CRITICAL; an alert id opens the row that 
   assert.equal(M.focusTarget(desk, 'latest', () => false).key, 'pos:p3');
   assert.equal(M.focusTarget(desk, 'al-crit', () => false).key, 'pos:p3');
   assert.equal(M.focusTarget({critical: [], rows: []}, 'latest'), null);
+  // T-3092: an asked-for alert not on the list is marked, so the Desk never leaves for Trades on another alert's behalf
+  assert.equal(M.focusTarget(desk, 'no-such-alert', () => false).fallback, true);
+  assert.equal(M.focusTarget(desk, 'latest', () => false).fallback, undefined);
+  assert.equal(M.focusTarget(desk, 'al-crit', () => false).fallback, undefined);
 });
 
 test('rowView: at most two chips, the row\'s status chip always among them; line 3 is the held numbers first', () => {

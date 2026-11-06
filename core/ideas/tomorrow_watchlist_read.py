@@ -145,9 +145,10 @@ def plain_pick(pick: Mapping) -> dict:
     types = [t for t in pick.get("types") or [] if t.get("level") is not None]
     reasons = [plain_reason(r) for r in pick.get("reasons") or []]
     shown, rest = reasons[:REASONS_SHOWN], len(reasons) - REASONS_SHOWN
+    note = f"{pick['direction_note']}. " if pick.get("direction_note") else ""   # T-3104: a mixed day says so
     return {"why": ". ".join(shown) + ("." if shown else "") + (f" And {rest} more." if rest > 0 else ""),
             "why_all": ". ".join(reasons) + ("." if reasons else ""),
-            "trigger": plain_trigger(types[0]) if types else "", "also": [plain_trigger(t) for t in types[1:]],
+            "trigger": note + plain_trigger(types[0]) if types else "", "also": [plain_trigger(t) for t in types[1:]],
             "record": plain_record(types[0].get("evidence")) if types else ""}
 
 

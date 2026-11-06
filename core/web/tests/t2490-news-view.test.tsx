@@ -190,18 +190,15 @@ describe('T-2490 rows, drawer content and toolbar (server render)', () => {
     const na = renderToStaticMarkup(<Move pct={null} />);
     expect(na).toContain(`title="${MOVE_UNAVAILABLE}"`);
   });
-  it('story rows and the story drawer: source, AI summary labelled with its provider, original link', () => {
-    const withAi = mapStory({id: 'z', title: 'Rupee note', url: 'https://x.test/z', publishedAt: '2026-10-30T05:30:00Z', region: 'IN', description: 'Source text',
+  it('story rows and the story drawer: source and original link, no uncited AI summary (T-3119)', () => {
+    const story = mapStory({id: 'z', title: 'Rupee note', url: 'https://x.test/z', publishedAt: '2026-10-30T05:30:00Z', region: 'IN', description: 'From the feed.', tickers: [],
       aiPreview: {status: 'SUMMARISED', summary: 'Short summary', provider: 'ollama', model: 'qwen3:8b'}} as any, NOW);
-    expect(renderToStaticMarkup(<DrawerProvider><StoryRows stories={[withAi]} now={NOW} /></DrawerProvider>)).toContain('AI summary');
-    const full = renderToStaticMarkup(<StoryFull story={withAi} />);
-    expect(full).toContain('AI · qwen3:8b · ollama · not advice');
-    expect(full).toContain('Short summary');
+    expect(renderToStaticMarkup(<DrawerProvider><StoryRows stories={[story]} now={NOW} /></DrawerProvider>)).not.toContain('AI summary');
+    const full = renderToStaticMarkup(<StoryFull story={story} />);
+    expect(full).not.toContain('Short summary');
+    expect(full).not.toContain('AI ·');
     expect(full).toContain('From the source:');
     expect(full).toContain('Read the original');
-    expect(storyAi({status: 'NOT_SUMMARISED_YET', summary: null})).toBeNull();
-    expect(storyAi({status: 'WITHHELD', summary: 'Summary withheld: it used trade words.', provider: 'p', model: 'm'})?.withheld).toBe(true);
-    expect(renderToStaticMarkup(<StoryFull story={stories[0]} />)).not.toContain('AI ·');
   });
   it('times are IST: today as a clock, older days as a date, missing said so', () => {
     expect(rowTime('2026-10-30T05:50:00Z', NOW)).toBe('11:20 IST');

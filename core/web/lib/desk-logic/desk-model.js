@@ -7,7 +7,7 @@
 // "approval" field only says whether the UI may SHOW an Approve button (the server decides and records).
 (function () {
   const F = require('./desk-format.js');
-  const {plainText} = require('../ui-core/plain-words.js');
+  const {plainText, ruleStopOn} = require('../ui-core/plain-words.js');
   const {percentOf, sentenceMoney, signedNumber} = require('../ui-core/money.js');   // T-2507: the shared rupee format (whole rupees, true minus)
   const {moneyFromEntry} = require('./fmt-core.js');   // T-2376: the one per-lot money rule
   const TF = require('../trade-focus.js');   // where an alert on your own trade opens (shared with the alert rail)
@@ -455,7 +455,7 @@
           kv('Entry condition', num(entry) ? `only if the ${c ? 'premium' : 'price'} trades ${below ? 'below' : 'above'} ${price(entry)} (stop-limit: trigger ${price(entry)}, limit a little ${below ? 'below' : 'above'})` : appr ? appr.entryText : '—'),
           ...(appr ? [kv('Stop', appr.stopText)] : []),
           ...facts.map(f => kv(f.label, levelText(f), f.label === 'SL' ? 'crit' : 'up')),
-          ...(num(idea?.underlying_invalidation) ? [kv('Invalid if', `${idea.symbol || c?.underlying || 'underlying'} crosses ${price(idea.underlying_invalidation)} (points)${row.flags.includes('INDEX FROZEN') ? ' · UNAVAILABLE while the index is frozen' : ''}`)] : []),
+          ...(num(idea?.underlying_invalidation) ? [kv(ruleStopOn(), `${idea.symbol || c?.underlying || 'underlying'} crosses ${price(idea.underlying_invalidation)} (points)${row.flags.includes('INDEX FROZEN') ? ' · UNAVAILABLE while the index is frozen' : ''}`)] : []),
           kv('Horizon', horizonOf(row.src, idea, c))],
         notes: reasons.map(r => `why: ${r}`),   // T-887: no R against a personal 1R
         actions: [], message: messageOf(row.src, idea),
@@ -754,7 +754,7 @@
         kv('Entry window', f.window || 'not in this answer'),
         ...(f.targets && f.targets.length ? [kv('Targets', f.targets.map((t, n) => `T${n + 1} ${price(t)}`).join(' · '))] : []),
         ...(num(f.stop) ? [kv('Stop', price(f.stop))] : []),
-        ...(num(f.voidAt) ? [kv('Void if', `${f.sym || 'underlying'} crosses ${price(f.voidAt)} (underlying)`)] : []),
+        ...(num(f.voidAt) ? [kv('Idea cancelled if', `${f.sym || 'underlying'} crosses ${price(f.voidAt)} (underlying)`)] : []),
         ...((d.reasons || []).slice(0, 2).map(w => kv('Why', w)))];
     }
     if (row.kind === 'watch') {
@@ -918,8 +918,10 @@
     if (byId) return byId;
     const open = model.rows.filter(r => r.lane !== 'ended').flatMap(r => (r.alerts || []).filter(g => needsYou(g, acked(g))).map(g => ({key: r.key, row: r, group: g})));
     const idea = id !== 'latest' ? model.rows.find(r => r.lane !== 'ended' && (r.kind === 'idea' || r.kind === 'watch') && String(r.src?.event_id ?? '') === id) : null;   // T-3114: a watch-lane idea too
-    return (id !== 'latest' && open.find(o => hit(o.group))) || (idea ? {key: idea.key, row: idea, group: null} : null)
-      || crit[0] || open.sort((x, y) => atOf(y.group) - atOf(x.group))[0] || null;
+    const found = (id !== 'latest' && open.find(o => hit(o.group))) || (idea ? {key: idea.key, row: idea, group: null} : null);
+    if (found) return found;
+    const newest = crit[0] || open.sort((x, y) => atOf(y.group) - atOf(x.group))[0] || null;
+    return newest && id !== 'latest' ? {...newest, fallback: true} : newest;   // fallback: not the alert that was asked for
   }
   // T-2507 B2: where a focus request opens when its alert is on a trade of yours: that trade on Trades (?trade=<position id>,
   // components/personal PersonalTrades), else Trades sorted by risk. null = an idea's alert, opened on the Desk. The

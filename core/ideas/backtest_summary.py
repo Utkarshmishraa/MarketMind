@@ -289,6 +289,7 @@ def recent_report(trades: list[dict], cf: list[dict], sessions: list[str], previ
     layer (the long-run row's layer, so the 5-minute and 1-minute replays of one signal are not counted twice; T-2924:
     EQUITY|15minute for the cash families)."""
     from backtest.core import regime_report as rr
+    from backtest.core.stats import evidence_basis_counts
     if not sessions:
         return {"state": "UNAVAILABLE", "reason": "no tested session in the last run's trades", "families": {}}
     # the windows show no likely range: no bootstrap here (the long-run row keeps the gate's intervals)
@@ -309,6 +310,11 @@ def recent_report(trades: list[dict], cf: list[dict], sessions: list[str], previ
     prev = _families(since_prev, rr.CURRENT)
     reals = _families(real, rr.CURRENT, (REAL_OPTION,))
     decides = _families(reports[span], rr.CURRENT, tuple(deciding)) if deciding else {}
+    # T-2756: what the deciding figure stands on (the monthly F&O list and the survivors-only universe counted apart)
+    grouped_basis: dict[tuple, list[dict]] = defaultdict(list)
+    for t in trades:
+        if t["session"] >= starts[span] and rr.layer_key(t) in deciding:
+            grouped_basis[(t["family"], t["side"])].append(t)
     families = {}
     for key in sorted(set().union(*current.values(), old, prev, reals)):
         kept, before = _figure(current[span].get(key, []), minimum), _figure(old.get(key, []), minimum)
@@ -324,7 +330,8 @@ def recent_report(trades: list[dict], cf: list[dict], sessions: list[str], previ
             **{f"last_{w}": _figure(current[w].get(key, []), minimum) for w in WINDOWS},
             "since_previous_run": _figure(prev.get(key, []), minimum) if new_sessions else None,
             "loss_filter": loss_filter, "real_option": _figure(reals.get(key, []), minimum),
-            "deciding": ({**got, "layer": "+".join(sorted({c["layer"] for c in decides[key]}))}
+            "deciding": ({**got, "layer": "+".join(sorted({c["layer"] for c in decides[key]})),
+                          "evidence_basis": evidence_basis_counts(grouped_basis.get(key, []))}
                          if (got := _figure(decides.get(key, []), minimum)) else None)}
     return {"state": "OK", "windows": {str(w): {"sessions": min(w, len(sessions)), "from_session": starts[w],
                                                   "to_session": sessions[-1]} for w in WINDOWS},
@@ -429,7 +436,7 @@ def recent_only_rows(rows: list[dict], recent: dict, horizon: Callable[[str, str
     trades only in the holdout sessions and no development cell: the Backtest page had no row for them and the proof
     rule (card_readiness.type_proof) read "no backtest of this type" although the backtest replays them with the live
     rule functions. T-2924: the cash families BREAKOUT / PULLBACK have the same hole (their stock sessions count only
-    from the first NIFTY Total Market snapshot, mid-October 2026, until the CM bhavcopy universe is built) and get
+    from the first NIFTY Total Market snapshot, mid-October 2026, T-2756: 1 Oct 2025 on the stored-daily universe) and get
     their row from the EQUITY|15minute layer. One row each from the deciding layer's last-60-session figure, labelled ``basis`` RECENT_ONLY with
     the certification minimum it is judged against; never certified (the holdout verdict needs development cells).
     Kept beside ``families`` (``recent_only_families``) so no reader takes it for a long-run figure. Pure."""
@@ -451,6 +458,7 @@ def recent_only_rows(rows: list[dict], recent: dict, horizon: Callable[[str, str
         out.append({"family": family, "side": side, "basis": RECENT_ONLY, "layer": got["layer"],
                     "trades": got["trades"], "expectancy_rs": got["expectancy_rs"], "t1_rate": got["t1_rate"],
                     "sessions": got["sessions"], "enough": got["enough"], "minimum": minimum,
+                    "evidence_basis": got.get("evidence_basis") or {},
                     "window": {"sessions": window.get("sessions"), "from_session": window.get("from_session"),
                                "to_session": window.get("to_session")},
                     "real_option": figures.get("real_option"), "horizon": horizon(family, side),

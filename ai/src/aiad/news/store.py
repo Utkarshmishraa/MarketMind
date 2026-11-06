@@ -16,7 +16,6 @@ import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from aiad.intelligence.safety import WITHHELD_TRADE_WORDS, forbidden_content
 from aiad.knowledge.store import connect_db
 from aiad.news.contracts import RETENTION_DAYS_DEFAULT, STALE_AFTER_SECONDS, NewsEvidence
 from aiad.news.vectors import KEEP_DAYS
@@ -66,10 +65,7 @@ def connect(timeout: float = 3.0) -> sqlite3.Connection:
             captured_at TEXT NOT NULL, dedup_key TEXT NOT NULL, row_sha256 TEXT NOT NULL,
             PRIMARY KEY (item_id, capture_date));
         CREATE INDEX IF NOT EXISTS idx_news_archive_captures_date ON news_archive_captures(capture_date);
-        -- T-2151: one AI summary per story (aiad.news.summaries, the after-close chain job news_summaries), labelled
-        -- with the provider and model that wrote it; a story without a row is "not summarised yet"
-        CREATE TABLE IF NOT EXISTS news_ai_summaries (dedup_key TEXT PRIMARY KEY, text TEXT NOT NULL,
-            provider TEXT NOT NULL, model TEXT NOT NULL, created_at TEXT NOT NULL);
+        -- T-3119: the uncited after-close summaries are retired; the cited briefing below is the one AI text of a story
         -- T-3109: one meaning vector per report (aiad.news.vectors), and one checked briefing per story (aiad.news.briefing)
         CREATE TABLE IF NOT EXISTS news_vectors (dedup_key TEXT PRIMARY KEY, published_ts REAL NOT NULL, model TEXT NOT NULL,
             vector BLOB NOT NULL, embedded_at TEXT NOT NULL);
@@ -171,8 +167,6 @@ def prune(conn: sqlite3.Connection, now: datetime) -> dict:
                 drop.append((key,))
         conn.executemany("DELETE FROM news_items WHERE dedup_key = ?", drop)
         removed = len(drop)
-        conn.execute("DELETE FROM news_ai_summaries WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items) "
-                     "AND dedup_key NOT IN (SELECT dedup_key FROM news_archive)")
         conn.execute("DELETE FROM news_aliases WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items) "
                      "AND dedup_key NOT IN (SELECT dedup_key FROM news_archive)")   # the copied old ids stay resolvable
         # T-3109: vectors and briefings go with their story, and vectors past their 30 days (aiad.news.vectors.KEEP_DAYS)
@@ -206,19 +200,6 @@ def mark_indexed(conn: sqlite3.Connection, keys: list[str]) -> None:
         conn.executemany("UPDATE news_items SET rag_indexed = 1 WHERE dedup_key = ?", [(k,) for k in keys])
 
 
-def unsummarised(conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
-    """T-2151: the newest current stories that have no AI summary yet (newest publication first, undated last)."""
-    rows = conn.execute("SELECT payload_json FROM news_items WHERE dedup_key NOT IN (SELECT dedup_key FROM news_ai_summaries) "
-                        "ORDER BY published_at IS NULL, published_at DESC, ingested_at DESC LIMIT ?",
-                        (max(1, int(limit)),)).fetchall()
-    return [json.loads(r[0]) for r in rows]
-
-
-def save_summary(conn: sqlite3.Connection, key: str, text: str, *, provider: str, model: str, now: datetime) -> None:
-    with conn:
-        conn.execute("INSERT OR REPLACE INTO news_ai_summaries VALUES (?, ?, ?, ?, ?)", (key, text, provider, model, _iso(now)))
-
-
 def verified_tags(stories: list[dict]) -> list[dict]:
     """T-1882: each story's stock tags re-checked against its own headline and lede on every read, so a tag stored by an
     older collector (Google's related-coverage list, a joined report's stocks, "SBI Securities" as SBIN) is dropped
@@ -236,22 +217,6 @@ def verified_tags(stories: list[dict]) -> list[dict]:
     return out
 
 
-def with_summaries(conn: sqlite3.Connection, stories: list[dict]) -> list[dict]:
-    """Each story with its stored AI summary (`ai_summary`), or None when it has not been summarised yet. A summary the
-    output guard rejects (trade words, advice, a price level to act on) is shown as withheld, never as itself."""
-    keys = [s["dedup_key"] for s in stories if s.get("dedup_key")]
-    found: dict[str, dict] = {}
-    for i in range(0, len(keys), 500):
-        part = keys[i:i + 500]
-        for key, text, provider, model, at in conn.execute(
-                "SELECT dedup_key, text, provider, model, created_at FROM news_ai_summaries WHERE dedup_key IN "
-                f"({','.join('?' * len(part))})", part):
-            found[key] = {"text": text, "provider": provider, "model": model, "created_at": at}
-            if forbidden_content(text, levels=True):   # T-2227: the one output guard, on every summary read
-                found[key] = {**found[key], "text": WITHHELD_TRADE_WORDS, "withheld": True}
-    return [{**s, "ai_summary": found.get(s.get("dedup_key"))} for s in stories]
-
-
 def get(conn: sqlite3.Connection, key: str) -> dict | None:
     """A story by dedup key: a current one, else one copied from MIA's old store (T-1257)."""
     row = (conn.execute("SELECT payload_json FROM news_items WHERE dedup_key = ?", (key,)).fetchone()
@@ -259,7 +224,7 @@ def get(conn: sqlite3.Connection, key: str) -> dict | None:
     if not row:
         return None
     from aiad.news import grouping
-    return with_summaries(conn, [grouping.merged_story(verified_tags([json.loads(row[0])]))])[0]
+    return grouping.merged_story(verified_tags([json.loads(row[0])]))
 
 
 def recent_runs(conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
@@ -439,7 +404,7 @@ def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = Fal
     if terms:
         candidates = [g for g in candidates if _about(g[0], terms)]
     # the tags of each report are re-checked here (verified_tags: only the page, it is the slow part), then joined
-    paged = with_summaries(conn, [grouping.merged_story(verified_tags(g[1])) for g in candidates[offset: offset + limit]])
+    paged = [grouping.merged_story(verified_tags(g[1])) for g in candidates[offset: offset + limit]]
     has_more = offset + limit < len(candidates)
     merged = [g[0] for g in candidates]
     info = ingestion(conn)

@@ -50,7 +50,8 @@ function Quiet() {
   const storyView = story.data ? REVIEW.dayStoryView(story.data) : null;
   return <><DateTools value={day} onChange={setDay} onRefresh={() => { q.refetch(); story.refetch(); }} />
     {q.error ? <Failed q={q} what="why no alert came" /> : <Status text={view ? view.status : ''} />}{view ? <ReviewBlocks blocks={view.blocks} /> : null}
-    {story.error ? <Failed q={story} what="the day's ideas" /> : <Status text={storyView ? storyView.status : ''} />}{storyView ? <ReviewBlocks blocks={storyView.blocks} /> : null}</>;
+    {/* a tester is refused this read (it holds the owner's own alerts): that is no failure, the section stays out */}
+    {story.error?.status === 403 ? null : story.error ? <Failed q={story} what="the day's ideas" /> :<Status text={storyView ? storyView.status : ''} />}{storyView ? <ReviewBlocks blocks={storyView.blocks} /> : null}</>;
 }
 
 function Alerts() {

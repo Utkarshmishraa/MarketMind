@@ -570,7 +570,12 @@ session, then remove; rollback = point units back. Prerequisite: a restore test 
 
 ## NSE history files (owner 6 Nov 2026: no bulk download)
 
-No owner downloads. History builds from the app's own daily F&O and stock lists since 14 Oct 2026; a recent-only family reaches the 40-session minimum about 10 Dec 2026. NSE files are optional, only for a later decision to look further back (T-1582).
+No daily owner downloads. From 14 Oct 2026 history builds from the app's own daily F&O and stock lists. Before that, back to 1 Oct 2025 (T-2756):
+
+- **F&O stocks:** `core/backtest/data/fo_list_monthly.json`, symbols only, from the owner's monthly NSE UDiFF F&O bhavcopy files (`local-data/bhavcopy-inbox/fo`; rebuild command in `docs/COMMANDS.md`; a new list changes the backtest fingerprint). Trades say `fo_membership_basis: FO_LIST_MONTHLY`. NSE changes the list on circular dates, so a join or exit can be up to about a month off. A stock that has left today's NFO catalogue is not replayed and counts `FO_MEMBER_NOT_REPLAYED`.
+- **Cash stocks:** the house liquidity rule on the stored daily bars, built inside the backtest run (`catalogue/stored_daily_universe.json.gz`). Trades say `universe_basis: STORED_DAILY_SURVIVORS`. It cannot see delisted stocks, so these trades count as labelled evidence in the recent-only sample and never in a gate cell or a certification. `stats.json` `evidence_basis` counts each basis apart.
+
+Earlier sessions stay NOT_EVALUATED. All of these sessions fall in the holdout, so a family still has no development sessions and stays "recent sessions only". More NSE files are optional, for a later decision to look further back (T-1582).
 
 ## F&O ban list (T-216)
 

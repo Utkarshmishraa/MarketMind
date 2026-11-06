@@ -607,7 +607,7 @@ def create_app(
     @app.post("/v1/news/briefings/watch")
     def news_briefing_watch(body: NewsWatchRequest, client: str = Depends(client_guard)) -> dict:
         """T-3109: the symbols whose stories get a briefing before anyone opens them (the broker's holdings, today's ideas).
-        Symbols only, no quantity; kept in the news store and used for nothing else. The run grant, as the summaries."""
+        Symbols only, no quantity; kept in the news store and used for nothing else. The run grant, as the knowledge intake."""
         from datetime import UTC, datetime
 
         from aiad.news import briefing as news_briefing_module
@@ -620,31 +620,14 @@ def create_app(
         finally:
             conn.close()
 
-    summaries_lock = threading.Lock()
-
-    @app.post("/v1/news/summaries")
-    def news_summaries(client: str = Depends(client_guard)) -> dict:
-        """T-2151: summarise the newest unsummarised stories with the local model (MIA's after-close chain job
-        news_summaries, before the night rest stops Ollama). The jobs client's run grant (knowledge/intake, the same as
-        the knowledge refresh); one run at a time (409). A model failure leaves stories unsummarised, never an error."""
+    @app.post("/v1/news/embed")
+    def news_embed(client: str = Depends(client_guard)) -> dict:
+        """T-3109 / T-3119: the after-close chain job news_vectors: Qwen's day is done, so the day's reports get their
+        meaning vectors (one queued task, aiad.news.briefing). The jobs client's run grant (knowledge/intake)."""
         from aiad.news import briefing as news_briefing_module
-        from aiad.news import store as news_store
-        from aiad.news import summaries as news_summaries_module
 
         require_capability(client, "knowledge/intake")
-        if not summaries_lock.acquire(blocking=False):
-            raise HTTPException(status_code=409, detail="a news summary run is already running")
-        try:
-            conn, obs = news_store.connect(), open_db()   # obs: the model observation rows of each call
-            try:
-                result = news_summaries_module.run_once(conn, news_summaries_module.local_runner(obs))
-                news_briefing_module.embed_after_close()   # T-3109: Qwen's day is done, the day's reports get their vectors
-                return result
-            finally:
-                conn.close()
-                obs.close()
-        finally:
-            summaries_lock.release()
+        return {"status": "OK", "queued": news_briefing_module.embed_after_close()}
 
     def _aiad_jobs() -> list[dict]:
         """The one job list (Jobs page and the operations summary): news (the AI app is the one writer), evidence intake,

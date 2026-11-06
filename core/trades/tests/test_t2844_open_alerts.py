@@ -58,7 +58,7 @@ def test_a_fresh_underlying_touch_at_the_open_still_warns(env):
     up.spot, up.clock = 24939.98, DAY2_OPEN
     asyncio.run(tracker.on_ticks(tick(121.0, DAY2_OPEN, DAY2_OPEN), DAY2_OPEN + timedelta(milliseconds=300)))
     near = [e for e in up.inbox if e["event_type"] == "STOP_NEAR"]
-    assert len(near) == 1 and "NIFTY 24,939.98 touched the invalidation 24,940.00" in near[0]["message"]
+    assert len(near) == 1 and "NIFTY 24,939.98 touched the rule stop on the underlying 24,940.00" in near[0]["message"]
 
 
 def test_a_tick_repeating_the_previous_sessions_trade_raises_no_price_alert(env):

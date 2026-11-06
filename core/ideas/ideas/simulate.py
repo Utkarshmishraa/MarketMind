@@ -27,8 +27,12 @@ import shared.session
 
 def session_close_at(session: date) -> datetime:
     """When the day's official close of an F&O stock is known, from config/session_schedule.yaml (T-360): 15:30 before
-    3 Aug 2026, 15:35 (end of the closing-auction matching) from then on. Session-close exits use that close price."""
-    known = shared.session.load().official_close_known_at(session, "CM_CAS", any_day=True)   # F1: the bars' session
+    3 Aug 2026, 15:35 (end of the closing-auction matching) from then on. Session-close exits use that close price.
+    T-2756: a past special session whose row states no such time (Muhurat 21 Oct 2025, Budget 1 Feb 2026) uses its own
+    continuous end, as the pre-auction era does; a stock idea open across one aborted the whole replay."""
+    schedule = shared.session.load()
+    known = (schedule.official_close_known_at(session, "CM_CAS", any_day=True)   # F1: the bars' session
+             or schedule.close_time(session, "CM_CAS", any_day=True))
     if known is None:
         raise ValueError(f"no session schedule row covers {session.isoformat()}")
     return datetime.combine(session, known, IST)

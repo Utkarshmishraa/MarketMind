@@ -86,7 +86,7 @@ if not IDEA_TERMINAL_STATUS <= CARRY_ENDED:   # a config edit that drops one ref
 WITHDRAWAL_EVENT = "IDEA_WITHDRAWN"
 CONFLICT_REASON = "a later pass on closed bars derives a different entry for this setup (history conflict)"
 ABSENT_REASON = "the trigger is no longer found on closed bars (the bar it came from did not close that way)"
-CANCELLED_REASON = "the underlying closed beyond the idea's invalidation level before the entry traded"
+CANCELLED_REASON = "the underlying closed beyond the idea's stop before the entry traded"
 # T-1491 (owner 6 Nov 2026): an idea of an earlier session whose re-derivation disagreed keeps to its own stored levels
 # (ideas/own_levels.py). This table names them with the rule version each opened under: the slow pass reads the open ones
 # from here (bounded), and a re-derivation of a named idea never reaches its history again. Nothing else is rewritten.

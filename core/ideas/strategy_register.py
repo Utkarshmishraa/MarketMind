@@ -80,13 +80,15 @@ def _get(tree: Any, dotted: str) -> Any:
 
 # T-3100: why a family's backtest covers the recent sessions only, and what would lift it to the long run (the owner's step
 # is the data; config/backtest.yaml engine.fo_membership and engine.equity.point_in_time_universe say the same).
-_FO_HISTORY = ("the backtest counts a stock session only when that day's F&O list is known, and those lists are held from "
-               "14 Oct 2026; an index has no volume for these rules",
-               "Your decision: fetch the NSE F&O bhavcopy history (the open question on the board) so the long run can be tested")
-_CM_HISTORY = ("the backtest counts a stock session only when that day's stock universe is known, and it is held from "
-               "mid-October 2026",
-               "Your step: put the NSE CM bhavcopy files in the backtest data folder cm_bhavcopy; the tool then builds the "
-               "universe and the night run tests the long run")
+_FO_HISTORY = ("the backtest counts a stock session only when that day's F&O list is known: monthly NSE lists from 1 Oct "
+               "2025 (a join or exit can be up to a month off), daily ones from 14 Oct 2026; an index has no volume for "
+               "these rules",
+               "Optional, your call: monthly NSE F&O bhavcopy files before Oct 2025 would reach the development sessions")
+_CM_HISTORY = ("the backtest counts a stock session only when that day's stock universe is known: from 1 Oct 2025 it is "
+               "built from our stored day candles (stocks still held today, delisted ones unseen, so it never certifies), "
+               "the NIFTY Total Market list from mid-October 2026",
+               "Optional, your call: NSE CM bhavcopy files in the backtest data folder cm_bhavcopy would give the full "
+               "universe and the long run")
 RECENT_ONLY_WHY = {"INTRADAY_BREAKOUT": _FO_HISTORY, "INTRADAY_BREAKDOWN": _FO_HISTORY,
                    "BREAKOUT": _CM_HISTORY, "PULLBACK": _CM_HISTORY}
 NO_ENGINE_WHY = {"INDEX_LEVELS": "The NIFTY 09:30 plan has no replay engine, so it cannot be backtested; it stays an "
@@ -128,7 +130,7 @@ def test_status(family: str, kind: str, stage: str, reason: str, btb: dict, shad
         return {"state": RECENT, "short": "Tested, recent sessions only",
                 "why": f"Tested on recent sessions only, because {cause}. " + ("" if enough else "The sample is below the certification minimum, and "
                        "without development sessions it cannot be certified."),
-                "next": step, "next_short": "Your data step", "owner": step}
+                "next": step, "next_short": "Optional data step", "owner": step}
     if sides:
         return {"state": LONG_RUN, "short": "Tested on older rules" if older else "Tested, long run",
                 "why": ("Tested over the long run on an older version of the rules or code. " if older else "Tested over the long run. ")
