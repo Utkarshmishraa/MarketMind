@@ -43,11 +43,12 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import threading
 import time
 import zlib
 from bisect import bisect_left, bisect_right
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait as futures_wait
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -208,9 +209,31 @@ def read_day_pieces(db: Path, day: date, interval: str) -> list[tuple[str, int, 
             for token, oi, lo, hi, settled, fetched_at, blob in rows]
 
 
+# T-3019 (live 5 Nov: market-data reads p95 1.2 s, historical the busiest route): every read and write of the store ran
+# on ONE worker thread and a read that fetched from Kite waited there for its own save; a disk load also wrote
+# (``used_at``), so loads queued behind every pending save and took SQLite's write lock (after a restart or during the
+# after-close batch: dozens of saves ahead of each load). Now writes (save, used_at, drop) stay on one writer thread
+# per database file, in order, and are not awaited by the read that caused them (its pieces are in memory already);
+# loads are pure SELECTs on a reader thread of their own (WAL: a reader never waits for the writer). A load waits only
+# for the writes already submitted for its own (token, interval, oi), so it always reads the newest held bars.
+_WRITERS: dict[str, ThreadPoolExecutor] = {}
+_PENDING: dict[tuple[str, tuple], set[Future]] = {}
+_REGISTRY = threading.Lock()
+
+
+def _writer(path: Path) -> ThreadPoolExecutor:
+    """The one writer thread of ``path``, shared by every store on the file (writes stay in submission order)."""
+    key = os.path.abspath(path)
+    with _REGISTRY:
+        pool = _WRITERS.get(key)
+        if pool is None:
+            pool = _WRITERS[key] = ThreadPoolExecutor(max_workers=1, thread_name_prefix="history-days-write")
+        return pool
+
+
 class DiskStore:
-    """Held pieces in SQLite (shared pool: WAL, synchronous=NORMAL, busy_timeout). One worker thread does all I/O, so
-    writes are ordered and never contend with each other."""
+    """Held pieces in SQLite (shared pool: WAL, synchronous=NORMAL, busy_timeout). One writer thread per file does every
+    write, in order; loads run on a reader thread (T-3019) and never queue behind the writes of other instruments."""
 
     SCHEMA = """CREATE TABLE IF NOT EXISTS history_days (
         token TEXT NOT NULL, interval TEXT NOT NULL, oi INTEGER NOT NULL, day TEXT NOT NULL,
@@ -221,9 +244,11 @@ class DiskStore:
 
     def __init__(self, path: Path, max_bytes: int, clock=time.time):
         self.path, self.max_bytes, self.clock = Path(path), max_bytes, clock
-        self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="history-days")
+        self.pool = _writer(self.path)
+        self.reader = ThreadPoolExecutor(max_workers=1, thread_name_prefix="history-days-read")
         self.bytes: int | None = None
         self.evicted = 0
+        self.write_errors = 0           # T-3019: writes no read awaits are counted here (/health disk_errors)
 
     def _connect(self):
         from shared.observability.sqlite_pool import pooled_connection
@@ -235,18 +260,75 @@ class DiskStore:
             self.bytes = int(conn.execute("SELECT COALESCE(SUM(bytes), 0) FROM history_days").fetchone()[0])
 
     async def run(self, fn, *args):
+        """``fn`` on the writer thread, awaited (holds_token, drop_token: after every write submitted before them)."""
         return await asyncio.get_running_loop().run_in_executor(self.pool, fn, *args)
 
-    def load(self, base: tuple, first: date, last: date) -> dict[date, Piece]:
-        token, interval, oi = base
+    def _prepare(self) -> None:
         with self._connect() as conn:
             self._ready(conn)
+
+    def _pending_key(self, base: tuple) -> tuple[str, tuple]:
+        return os.path.abspath(self.path), tuple(base)
+
+    def save_later(self, base: tuple, pieces: dict[date, Piece]) -> Future:
+        """``save`` submitted to the writer thread; returns at once (T-3019: the read that fetched the pieces holds them
+        in memory already). A load of the same (token, interval, oi) waits for it; a failure counts in write_errors."""
+        key = self._pending_key(base)
+        future = self.pool.submit(self._counted, self.save, base, pieces)
+        with _REGISTRY:
+            _PENDING.setdefault(key, set()).add(future)
+
+        def _done(f, key=key):
+            with _REGISTRY:
+                rows = _PENDING.get(key)
+                if rows is not None:
+                    rows.discard(f)
+                    if not rows:
+                        _PENDING.pop(key, None)
+        future.add_done_callback(_done)
+        return future
+
+    def _counted(self, fn, *args) -> None:
+        """A write on the writer thread that no read awaits: a failure is counted (disk_errors), the memory copy stays."""
+        try:
+            fn(*args)
+        except Exception:               # noqa: BLE001 - counted on /health (historical_cache.disk_errors), never lost
+            self.write_errors += 1
+
+    async def load_async(self, base: tuple, first: date, last: date) -> dict[date, Piece]:
+        """``load`` on the reader thread (T-3019), after the writes already submitted for ``base``; the use is recorded
+        (``touch``) by the writer thread afterwards, never inside the load."""
+        if self.bytes is None:
+            await self.run(self._prepare)
+        with _REGISTRY:
+            pending = list(_PENDING.get(self._pending_key(base), ()))
+        loop = asyncio.get_running_loop()
+        found = await loop.run_in_executor(self.reader, self._load_after, pending, base, first, last)
+        if found:
+            self.pool.submit(self._counted, self.touch, base, first, last)
+        return found
+
+    def _load_after(self, pending: list[Future], base: tuple, first: date, last: date) -> dict[date, Piece]:
+        if pending:
+            futures_wait(pending)       # only this instrument's own submitted writes: the newest held bars are read
+        return self.load(base, first, last)
+
+    def touch(self, base: tuple, first: date, last: date) -> None:
+        """The pieces of ``base`` in [first, last] were used now (the least-recently-used order of _trim)."""
+        token, interval, oi = base
+        with self._connect() as conn:
+            conn.execute("UPDATE history_days SET used_at = ? WHERE token = ? AND interval = ? AND oi = ? AND day "
+                         "BETWEEN ? AND ?", (self.clock(), token, interval, oi, first.isoformat(), last.isoformat()))
+
+    def load(self, base: tuple, first: date, last: date) -> dict[date, Piece]:
+        """The held pieces of ``base`` in [first, last]; a pure read (T-3019: ``touch`` records the use)."""
+        token, interval, oi = base
+        with self._connect() as conn:
+            if self.bytes is None:      # a direct call on a new file (load_async prepares on the writer first)
+                self._ready(conn)
             rows = conn.execute("SELECT day, lo, hi, settled, fetched_at, candles FROM history_days WHERE token = ? "
                                 "AND interval = ? AND oi = ? AND day BETWEEN ? AND ?",
                                 (token, interval, oi, first.isoformat(), last.isoformat())).fetchall()
-            if rows:
-                conn.execute("UPDATE history_days SET used_at = ? WHERE token = ? AND interval = ? AND oi = ? AND day "
-                             "BETWEEN ? AND ?", (self.clock(), token, interval, oi, first.isoformat(), last.isoformat()))
         out = {}
         for day, lo, hi, settled, fetched_at, blob in rows:
             out[date.fromisoformat(day)] = Piece(datetime.fromisoformat(lo), datetime.fromisoformat(hi),
@@ -348,7 +430,10 @@ class HistoryDays:
 
     def stats(self) -> dict:
         disk = self.disk
-        return {**self.counters, "entries": len(self._pieces), "candles": self._candles,
+        counters = dict(self.counters)
+        if disk is not None:
+            counters["disk_errors"] += disk.write_errors
+        return {**counters, "entries": len(self._pieces), "candles": self._candles,
                 "batch_entries": len(self._batch), "batch_candles": self._batch_candles,
                 "exact_entries": len(self._exact), "exact_candles": self._exact_candles,
                 "disk": None if disk is None else {"path": disk.path.name, "bytes": disk.bytes,
@@ -398,7 +483,7 @@ class HistoryDays:
         if not wanted or self.disk is None:
             return
         try:
-            found = await self.disk.run(self.disk.load, base, wanted[0], wanted[-1])
+            found = await self.disk.load_async(base, wanted[0], wanted[-1])
         except Exception:
             self.counters["disk_errors"] += 1
             return
@@ -667,8 +752,8 @@ class HistoryDays:
         self.counters["stored"] += len(changed)
         if changed and self.disk is not None:
             try:
-                await self.disk.run(self.disk.save, base, changed)
-            except Exception:
+                self.disk.save_later(base, changed)     # T-3019: not awaited; the pieces are in memory already
+            except RuntimeError:                        # the writer is shut down (process exit): memory only
                 self.counters["disk_errors"] += 1
 
     # -- windows with ambiguous edges (exact key, T-1173 rules) -----------------------------------------------------
