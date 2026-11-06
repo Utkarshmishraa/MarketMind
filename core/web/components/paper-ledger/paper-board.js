@@ -69,13 +69,25 @@ export function paperKpis({live, replay, errors = {}}) {
   ];
 }
 
+// T-3100 (owner 6 Nov 2026: "Gate HOLD Rule equity-breakout-v1@33c10b48900f: why?"): what the backtest check said when the
+// idea was recorded (paper ledger gate_verdict), in words; it is advisory (risk.yaml backtest_gate.mode) and held nothing
+// back. The rule version shows its name, never its hash.
+const GATE_WORDS = {
+  HOLD: ['Backtest check: not supported', 'When these ideas were recorded the backtest did not support them, or had no evidence for them. The check is advisory: it holds nothing back.'],
+  ELIGIBLE: ['Backtest check: passed', 'When these ideas were recorded the backtest supported them.'],
+  'N/A': ['No backtest check', 'The backtest check does not apply to these ideas.'],
+  NONE: ['No backtest check recorded', 'No backtest check was recorded with these ideas.'],
+};
+export const gateWords = gate => GATE_WORDS[gate] || GATE_WORDS.NONE;
+export const ruleName = rule => String(rule || 'not recorded').split('@')[0];
+
 /** One scored cell (family x rule x gate x split) in figures: sample, hit rate and its range, mean R after costs. */
 export function cellFigures(cell, kind = 'LIVE') {
   const v = cellView(cell);
   const judged = cell.status !== 'INSUFFICIENT_SAMPLE';
   const mean = num(cell.expectancy_r?.mean);
   return {key: `${cell.family}|${cell.rule_version_id || cell.rule_version}|${cell.gate_verdict}|${cell.split}`, testId: cellTestId(cell, kind),
-    split: splitWord(cell.split), gate: cell.gate_verdict || 'not recorded', rule: cell.rule_version || 'not recorded',
+    split: splitWord(cell.split), gate: cell.gate_verdict || 'NONE', gateText: gateWords(cell.gate_verdict)[0], gateWhy: gateWords(cell.gate_verdict)[1], rule: ruleName(cell.rule_version),
     n: num(cell.n) ?? 0, min: num(cell.min_n), judged, sample: v.sample, result: v.result, interval: v.interval,
     hit: judged ? (num(cell.hit_rate) === null ? null : percentOf(cell.hit_rate)) : null, breakEven: (num(cell.break_even_after_costs) === null ? null : percentOf(cell.break_even_after_costs)), noSkill: (num(cell.no_skill_rate) === null ? null : percentOf(cell.no_skill_rate)),
     r: mean === null ? null : rFormat.rText(mean), tone: toneOf(mean), note: cell.note || null};

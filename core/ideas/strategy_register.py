@@ -19,6 +19,11 @@ statistic or decides anything:
 * trend           current vs previous rule version on the same gate verdict and split: IMPROVING / DEGRADING only when
                   the hit-rate Wilson intervals do not overlap; FLAT when they overlap; INSUFFICIENT otherwise.
 * changelog       config/rule_changelog.yaml entries of the family.
+* test status     T-3100 (owner 6 Nov 2026, "why many says not tested and watch only"): whether the family was backtested,
+                  on what, why not, and the next step in words (``test_status``). Backtest sides now include the
+                  recent-only rows of the Backtest page (the page's kept answer): the old read took only the long-run
+                  rows and called a family with hundreds of recent modelled trades "no backtest yet". A label only:
+                  it never changes a proof rule, a verdict or an idea.
 
 Every missing source is stated as UNAVAILABLE with its reason, never as zero. Read only (no write in a GET); never an
 order, an approval, a gate or a size.
@@ -71,6 +76,74 @@ def _get(tree: Any, dotted: str) -> Any:
             return None
         tree = tree[part]
     return tree
+
+
+# T-3100: why a family's backtest covers the recent sessions only, and what would lift it to the long run (the owner's step
+# is the data; config/backtest.yaml engine.fo_membership and engine.equity.point_in_time_universe say the same).
+_FO_HISTORY = ("the backtest counts a stock session only when that day's F&O list is known, and those lists are held from "
+               "14 Oct 2026; an index has no volume for these rules",
+               "Your decision: fetch the NSE F&O bhavcopy history (the open question on the board) so the long run can be tested")
+_CM_HISTORY = ("the backtest counts a stock session only when that day's stock universe is known, and it is held from "
+               "mid-October 2026",
+               "Your step: put the NSE CM bhavcopy files in the backtest data folder cm_bhavcopy; the tool then builds the "
+               "universe and the night run tests the long run")
+RECENT_ONLY_WHY = {"INTRADAY_BREAKOUT": _FO_HISTORY, "INTRADAY_BREAKDOWN": _FO_HISTORY,
+                   "BREAKOUT": _CM_HISTORY, "PULLBACK": _CM_HISTORY}
+NO_ENGINE_WHY = {"INDEX_LEVELS": "The NIFTY 09:30 plan has no replay engine, so it cannot be backtested; it stays an "
+                                 "information-only plan, never a take-or-skip idea"}
+LONG_RUN, RECENT, WAITING, NO_TRADES, NO_ENGINE, WATCH_ONLY, SWITCHED_OFF = (
+    "LONG_RUN", "RECENT_ONLY", "WAITING_REBUILD", "NO_TRADES", "NO_ENGINE", "WATCHED_ONLY", "SWITCHED_OFF")
+
+
+def _not_passed(sides: list[dict], cls: dict) -> str:
+    if any(s.get("certification") == "CERTIFIED" for s in sides):
+        return "It passed its holdout test."
+    if cls.get("state") == "OK" and cls.get("status") != "PUBLISHED_PRIOR":
+        return "It cannot pass yet: no published research backs this idea type (the certificate needs it)."
+    return "It has not passed its holdout test."
+
+
+def test_status(family: str, kind: str, stage: str, reason: str, btb: dict, shadow: dict, cls: dict,
+                engine_families: list) -> dict:
+    """T-3100: {state, short, why, next, next_short, owner}: the one true sentence per family for the page. ``owner`` =
+    the step only the owner can take, else None. Pure; states what is, never relaxes or decides anything."""
+    sides = btb.get("sides") or []
+    older = btb.get("state") == "OLDER_VERSION" or bool(btb.get("older_note"))
+    if stage == OFF:
+        return {"state": SWITCHED_OFF, "short": "Switched off", "why": f"Switched off in settings ({reason}), and not part of "
+                "the nightly backtest.", "next": "Nothing runs until it is switched on.", "next_short": "None", "owner": None}
+    if kind == "RESEARCH_STRATEGY":
+        ledger = shadow.get("ledger") or {}
+        if ledger.get("state") == "NONE" and not shadow.get("observed"):
+            return {"state": WATCH_ONLY, "short": "Watched, nothing recorded", "why": "A research rule, watched live and never an "
+                    "idea. It has recorded no decision: the live engine did not give it the 15-minute trend it reads.",
+                    "next": "Fixed in code; it starts recording after the next collector update.",
+                    "next_short": "Collector update", "owner": None}
+        return {"state": WATCH_ONLY, "short": "Watched live only", "why": "A research rule, watched live and never an idea. It "
+                "is not in the nightly backtest.", "next": "Keeps recording; its live record below is the evidence so far.",
+                "next_short": "Keep recording", "owner": None}
+    if any(s.get("basis") == "RECENT_ONLY" for s in sides):
+        cause, step = RECENT_ONLY_WHY.get(family, ("the long-run sessions have no trades for it", "Waits for long-run data"))
+        enough = any(s.get("enough") for s in sides)
+        return {"state": RECENT, "short": "Tested, recent sessions only",
+                "why": f"Tested on recent sessions only, because {cause}. " + ("" if enough else "The sample is below the certification minimum, and "
+                       "without development sessions it cannot be certified."),
+                "next": step, "next_short": "Your data step", "owner": step}
+    if sides:
+        return {"state": LONG_RUN, "short": "Tested on older rules" if older else "Tested, long run",
+                "why": ("Tested over the long run on an older version of the rules or code. " if older else "Tested over the long run. ")
+                       + _not_passed(sides, cls),
+                "next": "The rebuild refreshes this for the current rules by itself." if older else "Nothing waiting: the night run keeps it current.",
+                "next_short": "Rebuild running" if older else "None", "owner": None}
+    if family in (engine_families or []):
+        if older:
+            return {"state": WAITING, "short": "First test waiting", "why": "It joined the backtest in this version; no finished "
+                    "run has it yet.", "next": "Clears by itself when the rebuild finishes.", "next_short": "Rebuild running", "owner": None}
+        return {"state": NO_TRADES, "short": "Tested, no trades", "why": "The last backtest run gave this type no trade.",
+                "next": "The reasons per session are in the backtest's coverage report.", "next_short": "Look at coverage", "owner": None}
+    return {"state": NO_ENGINE, "short": "Cannot be tested yet",
+            "why": NO_ENGINE_WHY.get(family, "It is not part of the nightly backtest."),
+            "next": "A replay engine has to be built first.", "next_short": "Needs building", "owner": None}
 
 
 # ---- changelog --------------------------------------------------------------------------------------------------
@@ -315,7 +388,8 @@ def build(config_dir: Path | None = None, *, scores: Callable[[], dict] | None =
     from ideas import rule_version
     config_dir = Path(config_dir or CONFIG_DIR)
     cfg = {n: _load(config_dir, f"{n}.yaml") for n in ("risk", "signal_engine", "ideas", "strategies", "rule_sets",
-                                                        "research_strategies")}
+                                                        "research_strategies", "backtest")}
+    engine_families = list(_get(cfg["backtest"], "engine.families") or [])
     versions = rule_version.versions(config_dir)
     changelog = _safe(lambda: load_changelog(config_dir), "changelog") or []
     sc = _safe(scores, "paper_ledger") if scores else None
@@ -325,6 +399,9 @@ def build(config_dir: Path | None = None, *, scores: Callable[[], dict] | None =
     obs = (_safe(observed, "observed") if observed else None) or {"_state": UNAVAILABLE, "_reason": "observed signals unreadable"}
     res = (_safe(research, "research_ledger") if research else None) or {"_state": UNAVAILABLE, "_reason": "research ledger unreadable"}
     bt_rows = (bt or {}).get("families") or []
+    recent_rows = (bt or {}).get("recent_only_families") or []   # T-3100: the Backtest page's recent-only rows
+    side_keys = ("side", "trades", "expectancy_rs", "t1_rate", "certification", "certified_at", "approval", "approval_ref",
+                 "owner_go_live", "from_session", "to_session", "upper_bound")
 
     def log_of(fam: str, current: str) -> tuple[list[dict], str | None]:
         mine = [e for e in changelog if e["family"] == fam]
@@ -334,8 +411,12 @@ def build(config_dir: Path | None = None, *, scores: Callable[[], dict] | None =
     def backtest_of(fam: str) -> dict:
         if not bt or bt.get("state") not in ("OK", "OLDER_VERSION", "EMPTY"):
             return {"state": UNAVAILABLE, "reason": (bt or {}).get("reason") or "backtest summary unreadable", "sides": []}
-        sides = [{k: r.get(k) for k in ("side", "trades", "expectancy_rs", "t1_rate", "certification", "certified_at",
-                                        "approval", "approval_ref", "owner_go_live", "from_session", "to_session")} for r in bt_rows if r.get("family") == fam]
+        sides = [{**{k: r.get(k) for k in side_keys}, "basis": "LONG_RUN"} for r in bt_rows if r.get("family") == fam]
+        recent = [{**{k: r.get(k) for k in side_keys}, "basis": "RECENT_ONLY", "sessions": r.get("sessions"),
+                   "enough": r.get("enough"), "window": r.get("window"), "minimum": r.get("minimum")}
+                  for r in recent_rows if r.get("family") == fam]
+        if not sides and recent:
+            return {"state": "RECENT_ONLY", "sides": recent, "older_note": bt.get("older_note")}
         return {"state": bt["state"] if sides else "NONE", "sides": sides,
                 **({"reason": "no backtest cell for this family"} if not sides else {}),
                 "older_note": bt.get("older_note")}
@@ -360,6 +441,7 @@ def build(config_dir: Path | None = None, *, scores: Callable[[], dict] | None =
                                             "basis": edge.get("basis")} if edge else
                                            {"verdict": UNAVAILABLE if ev is None else "NOT_LISTED"})},
             "live": live_block(fam, current, sc), "backtest": btb,
+            "test_status": test_status(fam, "IDEA_FAMILY", stage, why, btb, {}, class_evidence(fam, cfg["strategies"]), engine_families),
             "shadow": shadow_block(fam, current, obs, None),
             "trend": trend(fam, current, prev, sc), "changelog": entries,
             "changelog_state": "OK" if any(e["to_version"] == current for e in entries) else "MISSING"})
@@ -369,6 +451,7 @@ def build(config_dir: Path | None = None, *, scores: Callable[[], dict] | None =
         current = str(spec.get("version") or f"UNVERSIONED:{sid}")
         stage, why = stage_of_research(spec)
         entries, prev = log_of(sid, current)
+        shadow = shadow_block(sid, current, obs, res)
         rows.append({
             "family": sid, "label": str(spec.get("name") or sid), "kind": "RESEARCH_STRATEGY", "stage": stage, "stage_reason": why,
             "rule_version": {"version": current, "label": current, "hash": None, "previous": prev},
@@ -379,7 +462,8 @@ def build(config_dir: Path | None = None, *, scores: Callable[[], dict] | None =
             "live": {"state": "NOT_APPLICABLE", "reason": "observe-only: never an inbox item, so no paper-ledger result",
                      "cells": []},
             "backtest": {"state": "NOT_APPLICABLE", "reason": "not part of the backtest gate", "sides": []},
-            "shadow": shadow_block(sid, current, obs, res),
+            "test_status": test_status(sid, "RESEARCH_STRATEGY", stage, why, {}, shadow, {}, engine_families),
+            "shadow": shadow,
             "trend": {"state": INSUFFICIENT, "basis": TREND_BASIS, "current": current, "previous": prev,
                       "reason": "no scored sample per version for research strategies yet"},
             "changelog": entries,
@@ -405,8 +489,8 @@ def build_router(trading_db: "str | Path", idea_store=None, config_dir: Path | N
     router = APIRouter()
     ledger = PaperLedger(ledger_path(trading_db))
 
-    def compute() -> dict:
-        return build(config_dir, scores=lambda: paper_scores.scores_view(ledger), backtest=backtest_summary.build_summary,
+    def compute(summary: dict) -> dict:
+        return build(config_dir, scores=lambda: paper_scores.scores_view(ledger), backtest=lambda: summary,
                      registry=load_registry, evidence=family_evidence.build,
                      observed=lambda: observed_counts(idea_store.connect if idea_store is not None else None),
                      research=lambda: research_counts(research_ledger_path(config_dir)))
@@ -414,6 +498,7 @@ def build_router(trading_db: "str | Path", idea_store=None, config_dir: Path | N
     @router.get("/api/ideas/strategy-register")
     @off_loop_json   # T-2677: the body is encoded off the event loop
     async def strategy_register():
-        return await asyncio.to_thread(compute)
+        # T-3100: the Backtest page's one kept answer (long-run and recent-only rows), so both pages say the same
+        return await asyncio.to_thread(compute, await backtest_summary.kept_page_summary())
 
     return router

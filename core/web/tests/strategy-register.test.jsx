@@ -1,7 +1,7 @@
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import StatusChip from '../components/ui/StatusChip';
-import {RegisterBody} from '../components/backtesting/StrategyRegister.jsx';
+import {registerCards} from '../components/backtesting/StrategyRegister.jsx';
 import {backtestView, changelogView, liveView, registerView, stageChip, trendView} from '../lib/strategy-register.js';
 import {REGISTER} from './e2e/support/strategy-register-fixture';
 
@@ -9,6 +9,7 @@ import {REGISTER} from './e2e/support/strategy-register-fixture';
 // home is Backtest › My strategies (it was a System › Kite section). The view model maps the server's register (fixture,
 // SIMULATED) to words; it computes no statistic.
 vi.mock('@/hooks/useBacktest', () => ({useStrategyRegister: () => ({data: REGISTER, error: null})}));
+const RegisterBody = props => <>{registerCards(props).map(c => <section key={c.id} data-card={c.id}><h3>{c.title}</h3>{c.chip}{c.body}</section>)}</>;
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
 const ID = /\b(?:T|R|D|Q|S|L|B)-\d{3}/;
 const fam = id => REGISTER.families.find(f => f.family === id);
@@ -51,7 +52,7 @@ describe('strategy register view model', () => {
 
   it('counts per stage in order and names unreadable sources', () => {
     const v = registerView(REGISTER);
-    expect(v.counts).toEqual([['UNCALIBRATED', 1], ['SHADOW', 2], ['OFF', 1]]);
+    expect(v.counts.map(([key, n]) => [key, n])).toEqual([['UNCALIBRATED', 1], ['SHADOW', 2], ['OFF', 1]]);
     expect(v.unavailable).toEqual(['research ledger']);
     expect(registerView(null).rows).toEqual([]);
   });
@@ -76,7 +77,6 @@ describe('Rules and strategies on Backtest › My strategies', () => {
     expect(reachable).toContain('The current rule version is not recorded');
     expect(html).toContain('href="/backtesting"');
     expect(html).toContain('href="/paper-ledger"');
-    expect(html).toContain('data-ui="page-grid"');
     expect(visible).not.toMatch(ID);
   });
 
@@ -92,6 +92,7 @@ describe('Rules and strategies on Backtest › My strategies', () => {
     const {default: MyStrategiesTab} = await import('../components/backtesting/MyStrategiesTab.jsx');
     const html = renderToStaticMarkup(<MyStrategiesTab />);
     expect(html).toMatch(/data-card="register"><h3>Rules and strategies<\/h3><div data-testid="strategies-section"/);
+    expect((html.match(/data-card="register-/g) || []).length).toBe(4);   // T-3100: each one its own card of the page's grid
     expect((html.match(/data-family=/g) || []).length).toBe(4);
   });
 

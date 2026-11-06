@@ -241,7 +241,7 @@ describe('T-2532 nothing is dropped: each moved sentence is one click away (the 
     'System › Storage and settings': ['Sizes are measured by this machine’s watchdog every 6 hours'],
     'Backtest › Idea types': ['The rules now judge the managed exit; these figures may have judged another exit.', 'This list comes from a test run for older rules.'],
     'Backtest › Tuning': ['the 2026-10-26 1-minute bars of GRWRHITECH are not archived', 'With the flaw: 100 decided: 35 target 1 first'],
-    'Backtest › Test a day': ['2026-10-26 · failed · ran out of its memory allowance', 'Runs one recorded day through the real idea lanes'],
+    'Backtest › Test a day': ['2026-10-26 · failed · ran out of its memory allowance', 'Each trading day runs by itself after the close'],
     'Backtest › My strategies': ['All conditions must hold on the same closed bar', '7 decided of 30 needed: no rate shown yet'],
   };
   const unescape = s => decode(s.replace(/&#x27;/g, "'"));

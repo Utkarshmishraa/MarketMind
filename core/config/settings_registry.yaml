@@ -4678,6 +4678,23 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: false
+  - name: test_day_run
+    module: backtest.sandbox.day_runs
+    args:
+    - daily
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+      hold: night
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 7500
+    max_retries: 0
+    kite_heavy: true
+    config_error_exit_codes:
+    - 2
+    require_output: false
   - name: user_strategies_replay
     module: strategy_lab.user_replay
     args:
@@ -8578,7 +8595,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/backtest/sandbox/candidates.py, class: OPERATIONS, names: ["MINUTES_PER_RUN", "CONFIG_ERROR"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/backtest/sandbox/day_runs.py, class: OPERATIONS, names: ["MEMORY_BUDGET_MB", "TIMEOUT_S"],
+  - {file: core/backtest/sandbox/day_runs.py, class: OPERATIONS, names: ["BACKFILL_DAYS", "CONFIG_ERROR", "DAYS_SHOWN", "MEMORY_BUDGET_MB", "TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/bars.py, class: MATH, names: ["TF_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
@@ -8596,7 +8613,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/spool.py, class: OPERATIONS, names: ["MINUTES_WRITE_EVERY_S"],
      reason: "T-2457: how often the day spool's per-minute tick and bar counts (minutes.json) are written; bookkeeping only"}
-  - {file: core/collector/service.py, class: OPERATIONS, names: ["IDLE_RETRY_DEFAULT_S", "INDEX_JOIN_WAIT_S", "REFILL_RETRY_S", "RETRY_WINDOW", "SESSIONS_MARGIN", "SKEW_SAMPLES", "TICK_LOOP_S"],
+  - {file: core/collector/service.py, class: OPERATIONS, names: ["FIFTEEN_MIN_EMAS", "IDLE_RETRY_DEFAULT_S", "INDEX_JOIN_WAIT_S", "REFILL_RETRY_S", "RETRY_WINDOW", "SESSIONS_MARGIN", "SKEW_SAMPLES", "TICK_LOOP_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/validation.py, class: MATH, names: ["_PER_UNIT_SCALE"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}

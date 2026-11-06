@@ -534,6 +534,24 @@ batch,ops}` and `/var/lib/mia/secrets/kite.env` (600, service user), set through
 stop services, copy with checksums, point units at the new paths, start, verify, keep the old copy until a clean
 session, then remove; rollback = point units back. Prerequisite: a restore test from the nightly session bundle.
 
+## NSE history files: one owner download by hand (T-2756, T-1581; owner 6 Nov 2026)
+
+One time only: the app records its own F&O and stock lists daily since 14 Oct 2026, so only earlier days are missing.
+By hand, because NSE's terms bar scripts. Files are ignored by git and never committed.
+
+1. Test first: one day of each, so the lead checks the real format before more is fetched (6 Nov 2026 listed on the pages):
+   [stock file](https://nsearchives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20261106_F_0000.csv.zip),
+   [F&O file](https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20261106_F_0000.csv.zip).
+2. After the lead confirms, the history from the Archives tab, date picker. Whether it fetches a date range at once was not tested.
+   - Stock: [All Reports, Capital Market](https://www.nseindia.com/all-reports), report "CM - Common Bhavcopy" (about 0.2 MB a day).
+     Save in `local-datahavcopy-inbox\cm`.
+   - F&O: [All Reports, Derivatives](https://www.nseindia.com/all-reports-derivatives), Equity Derivatives, report "F&O - Common
+     Bhavcopy" (about 1.2 MB a day). Save in `local-datahavcopy-inboxo`.
+3. Dates: first 1 Oct 2025 to 13 Oct 2026 (about 260 trading days each, about 400 MB). Optional later, back to Sep 2016 (about
+   2,500 days each), only if the first year looks promising. Files before 8 Jul 2024 may use NSE's older format.
+4. Then the lead copies them to `<data root>/cm_bhavcopy`, runs `python -m backtest.tools.cm_bhavcopy`, builds the
+   point-in-time F&O list (no reader exists yet, T-2756) and rebuilds the backtest. Pages read 6 Nov 2026.
+
 ## F&O ban list (T-216)
 
 NSE publishes the ban list as a static file; Kite has no ban-list API. Sources: the jobs container's ban-list slots (Mon-Fri,
