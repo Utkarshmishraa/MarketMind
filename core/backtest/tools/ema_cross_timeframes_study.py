@@ -487,12 +487,59 @@ def analyse_b(ev: dict, control: dict, q: float, min_n: int, min_sessions: int) 
             cut_table.setdefault(f"{r['average']}|{r['group']}|{r['direction']}", {}).setdefault(r["cut"], {}).setdefault(r["level"], {})[r["tf"]] = {
                 "e": r["early"].get("mean"), "l": r["late"].get("mean"), "en": r["early"].get("n"), "ln": r["late"].get("n"), "v": r["verdict"]}
     held = [r for r in tests.rows if r["verdict"] in (ec.HOLDS, ec.HOLDS_AND_PAYS)]
-    return {"cells": cells, "side_by_side": pairs, "correction": correction, "cut_table": cut_table, "held": held,
+    firmness = _firmness(ev, y, codes, held, end_early, plan)
+    return {"cells": cells, "side_by_side": pairs, "correction": correction, "firmness": firmness, "cut_table": cut_table, "held": held,
             "cannot_tell": Counter(r["kind"] for r in tests.rows if r["verdict"] == ec.CANNOT_TELL),
             "pullback_vs_cross": [r for r in tests.rows if r["kind"] == "pullback vs cross"],
             "cross_vs_control": [r for r in tests.rows if r["kind"] == "cross vs control"],
             "dema_vs_ema": [r for r in tests.rows if r["kind"] == "DEMA vs EMA"],
             "top_lifts": _closest(tests.rows)}
+
+
+def _firmness(ev: dict, y: np.ndarray, codes: dict, held: list[dict], end_early: int, plan: np.ndarray) -> dict:
+    """A check on what held, added after the first reading (so it can only remove claims): the yardstick takes more R from a
+    small ATR, so a condition that picks wide-ATR moments looks better after costs with no better move. ``gross_better``: the
+    condition also beats the rest before costs in both windows. ``net_firm``: gross_better, and its net R is above zero with
+    the session-clustered 95 % interval in both windows."""
+    cells: dict[tuple, dict] = {}
+    code_of = {avg: i for i, avg in enumerate(AVERAGE_NAMES)}
+    group_of = {name: g for g, name in GROUPS.items()}
+    dir_of = {name: d for d, name in DIRECTIONS.items()}
+    early_all = ev["day"] <= end_early
+    for r in held:
+        if r["kind"] not in ("single", "pair"):
+            continue
+        key = (r["average"], r["group"], r["tf"], r["direction"])
+        if key not in cells:
+            cells[key] = {"keep": np.nonzero((ev["avg"] == code_of[key[0]]) & (ev["group"] == group_of[key[1]]) & (ev["tf"] == key[2])
+                                             & (ev["dir"] == dir_of[key[3]]) & (ev["kind"] == ec.KIND_CROSS))[0]}
+        keep = cells[key]["keep"]
+        sub = {k: v[keep] for k, v in codes.items()} if r["cut"] in codes or r["kind"] == "pair" else {}
+        scope = plan[keep]
+        if r["kind"] == "single":
+            labels = ec.CUT_LEVELS[r["cut"]]
+            i = labels.index(r["level"])
+            if r["cut"] == "time of day":
+                scope = np.ones(len(keep), dtype=bool)
+            yes, no = scope & (sub[r["cut"]] == i), scope & (sub[r["cut"]] >= 0) & (sub[r["cut"]] != i)
+        else:
+            a, a_known = ec.condition_mask(sub, r["cut"])
+            b, b_known = ec.condition_mask(sub, r["level"])
+            yes, no = scope & a & b, scope & a_known & b_known & ~(a & b)
+        early = early_all[keep]
+        gross, lows = [], []
+        for w in (early, ~early):
+            g = ec.Cell(ev["r"][keep][w], ev["day"][keep][w]).lift(yes[w], no[w])
+            gross.append(g.get("diff"))
+            m = ec.Cell(y[keep][w], ev["day"][keep][w]).mean(yes[w])
+            lows.append(m["mean"] - 1.96 * m["se"] if m.get("n") else None)
+        r["gross_diff"] = [None if g is None else round(g, 4) for g in gross]
+        r["net_low95"] = [None if v is None else round(v, 4) for v in lows]
+        r["gross_better"] = all(g is not None and g > 0 for g in gross)
+        r["net_firm"] = r["gross_better"] and all(v is not None and v > 0 for v in lows)
+    judged = [r for r in held if "gross_better" in r]
+    return {"held_conditions": len(judged), "cost_only": sum(not r["gross_better"] for r in judged),
+            "gross_better": sum(r["gross_better"] for r in judged), "net_firm": sum(r["net_firm"] for r in judged)}
 
 
 def _closest(rows: list[dict], count: int = 40) -> list[dict]:
@@ -932,8 +979,8 @@ def text_a(a: dict) -> list[str]:
             for tf in TIMEFRAMES:
                 b = block["timeframes"][str(tf)][reading]
                 for name in DIRECTIONS.values():
-                    lines.append(a_line(f"{tf}m {name[:5]} {reading[:1]}", b[name]["options"], b[name]["qualify"]))
-                    lines.append(a_line(f"{tf}m {name[:5]} ST", b[name]["options_st_both"], b[name]["qualify_st_both"]))
+                    lines.append(a_line(f"{tf}m {name[5:]} {reading[:1]}", b[name]["options"], b[name]["qualify"]))
+                    lines.append(a_line(f"{tf}m {name[5:]} ST", b[name]["options_st_both"], b[name]["qualify_st_both"]))
         lines += ["", "STOCK (cash) IDEAS, CROSS WITHIN 1", A_HEAD]
         for tf in TIMEFRAMES:
             for name in DIRECTIONS.values():
@@ -1008,7 +1055,7 @@ def text_b(b: dict, meta: dict) -> list[str]:
                     for name in DIRECTIONS.values():
                         c = b["cells"][f"{average}|{group}|{tf}|{name}"][window]
                         lines.append(b_line(f"{tf}m {name}", c["cross"], c["control"]))
-                        lines.append(b_line(f"{tf}m {name[:5]} ST", c["st_both"], c["control"]))
+                        lines.append(b_line(f"{tf}m {name[5:]} ST", c["st_both"], c["control"]))
                 lines.append("")
         lines.append(f"BY REGIME, {average} (NIFTY daily trend at the previous close): target before stop %, netR, n")
         for group in GROUPS.values():
@@ -1048,7 +1095,17 @@ def text_b(b: dict, meta: dict) -> list[str]:
         return line.format(average=r["average"], group=r["group"], tf=r["tf"], direction=r["direction"], kind=r["kind"], cut=r["cut"], level=r["level"],
                            e=_r(r["early"].get("mean")), eo=_r(r["early"].get("other_mean")), en=r["early"].get("n"), l=_r(r["late"].get("mean")),
                            lo=_r(r["late"].get("other_mean")), ln=r["late"].get("n"), q1=r["early_q"], q2=r["late_q"], v=f": {r['verdict']}" if verdict else "")
-    lines += [show(r) for r in held] or ["  none"]
+    lines.append(f"  After the check before costs and the interval: {b['firmness']}")
+    lines.append("  Net R above zero with the interval, in both windows, and better before costs:")
+    lines += [show(r) for r in held if r.get("net_firm")] or ["  none"]
+    lines.append("  Above zero after the yardstick and better before costs, interval not clear of zero:")
+    lines += [show(r) + f", net low {r['net_low95']}" for r in held if r.get("gross_better") and not r.get("net_firm") and r["verdict"] == ec.HOLDS_AND_PAYS] or ["  none"]
+    lines.append("  Better before costs but still below zero after them (single conditions; pairs are in the JSON):")
+    lines += [show(r) + f", before costs {r['gross_diff']}" for r in held if r.get("gross_better") and r["verdict"] == ec.HOLDS and r["kind"] == "single"] or ["  none"]
+    lines.append("  Better only after costs, because it picks wide-ATR moments (single conditions; pairs are in the JSON):")
+    lines += [show(r) + f", before costs {r['gross_diff']}" for r in held if "gross_better" in r and not r["gross_better"] and r["kind"] == "single"] or ["  none"]
+    lines.append("  The other comparisons that held:")
+    lines += [show(r) for r in held if "gross_better" not in r] or ["  none"]
     lines += ["", "STRONGEST THAT FELL SHORT (better in both windows and above zero after the yardstick, but failed the correction)"]
     lines += [show(r, False) for r in b["top_lifts"]] or ["  none"]
     lines += ["", "CROSS AGAINST THE CONTROL, corrected"]
