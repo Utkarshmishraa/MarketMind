@@ -59,7 +59,7 @@
 
 - T-3109 (in review): News story briefing by local RAG (owner 6 Nov): per story what is known from all its reports, related earlier…
 
-**In-session checks pending** (39; open tickets whose notes say Monday or in session):
+**In-session checks pending** (40; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -86,7 +86,7 @@
 - T-3013 (in review): The ideas slow pass grows from ~50 s to ~170 s through the session (budget 150 s): keep pass timings on disk…
 - T-3019 (todo): market-data reads p95 1.2 s ALL session on 5 Nov (steady 15,534 reads p95 1217 ms vs 500 ms budget), not only…
 - T-3024 (in review): ideas still makes ~19.5k Kite history reads a day (orchestrator-candles) with both stream switches on: find w…
-- … and 14 more (Development page)
+- … and 15 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
