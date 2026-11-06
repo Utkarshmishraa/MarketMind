@@ -138,10 +138,10 @@ export function useGlobalAlerts(pathname, readOnly) {
     if (plays) {
       for (const e of soundsToPlay(effects)) {
         if (e.everyEvent) { s.rings.set(e.id, e); continue; }   // T-3092: an idea's sound waits its turn (drainRings)
-        if (!soundReady()) { s.pending.set(e.id, {eff: e, at: now}); continue; }
+        if (!soundReady()) { if (!s.pending.has(e.id)) s.pending.set(e.id, {eff: e}); continue; }
         if (playEffect(e, false) && e.repeat) s.repeats.set(e.id, {eff: e, plays: 1, next: now + e.repeat.every_s * 1000});
       }
-      const handled = handledIds(effects, s.rings);
+      const handled = handledIds(effects, s.rings, s.pending);
       if (handled.length) { handled.forEach((id) => fired.add(id)); writeDaySet(store, FIRED_KEY, day, fired); }
     }
     drainRings();
@@ -195,12 +195,19 @@ export function useGlobalAlerts(pathname, readOnly) {
     } catch { /* needs a user gesture; retried on the next one */ }
     publish();
     if (!soundReady()) return;
-    const now = Date.now(), store = storage();
-    const acked = readDaySet(store, ACKED_KEY, today());
-    for (const [id, p] of s.pending) {   // played once if still fresh and not acknowledged (alerts-fx waitAudio rule)
-      s.pending.delete(id);
-      if (s.coord?.shellPlays() && now - p.at <= fx.CONFIG.fresh_seconds * 1000 && !acked.has(id) && !s.serverAcked.has(id)
-        && playEffect(p.eff, false) && p.eff.repeat) s.repeats.set(id, {eff: p.eff, plays: 1, next: now + p.eff.repeat.every_s * 1000});
+    const now = Date.now(), store = storage(), day = today();
+    const acked = readDaySet(store, ACKED_KEY, day), fired = readDaySet(store, FIRED_KEY, day);
+    // T-3111: one sound for what waited, however long (a critical event is never silenced for being late, plan's Q-009 rule),
+    // unless it was acknowledged; only now is it handled, so a reload before the unlock still sounds it
+    if (s.coord?.shellPlays()) {
+      for (const [id, p] of s.pending) {
+        s.pending.delete(id);
+        fired.add(id);
+        if (!acked.has(id) && !s.serverAcked.has(id) && playEffect(p.eff, false) && p.eff.repeat) {
+          s.repeats.set(id, {eff: p.eff, plays: 1, next: now + p.eff.repeat.every_s * 1000});
+        }
+      }
+      writeDaySet(store, FIRED_KEY, day, fired);
     }
     drainRings();
     setSoundBlocked(false);
@@ -276,6 +283,7 @@ export function useGlobalAlerts(pathname, readOnly) {
       isPhone: () => touchPhone(window),
       storage: storage(),
       deskInPage,   // T-1601: the React Desk in this page: a desk tab in the election; the shell plays the Desk's sounds itself
+      audioReady: soundReady,   // T-3111: a tab whose audio runs wins the election over one nobody clicked
       id: `s-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`,
     });
     s.coord = coord;

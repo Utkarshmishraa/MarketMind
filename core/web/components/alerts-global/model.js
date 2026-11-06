@@ -29,9 +29,10 @@ export const FIRED_KEY = 'mm-alert-fired';   // ids an owner tab (or the desk) a
 export const ACKED_KEY = 'mm-alert-acked';   // ids acknowledged in this browser, per IST day (server acks are read too)
 export const RECEIVED_KEY = 'mm-alert-received';   // T-2404: id -> ms this browser first received the alert, per IST day
 export const PREFS_KEY = fx.PREFS_KEY;       // T-909: the one sound on / off (shared with /orchestrator-ui on this origin)
-// The shell's sound families for your trades (siren = stop / money at risk, coins = exit as planned); an idea's notification
-// (everyEvent, T-3092) plays its own sound.
-export const SHELL_SOUNDS = Object.freeze(['siren', 'coins']);
+// The shell's sound families for your trades (siren = stop / money at risk, coins = exit as planned, T-3111 consider = a
+// stale price or a failed monitoring pass: nothing is watching this trade; it was marked handled with no sound, so "not
+// being watched" was silent); an idea's notification (everyEvent, T-3092) plays its own sound.
+export const SHELL_SOUNDS = Object.freeze(['siren', 'coins', 'consider']);
 
 const num = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
 const str = (v) => (v === null || v === undefined ? '' : String(v));

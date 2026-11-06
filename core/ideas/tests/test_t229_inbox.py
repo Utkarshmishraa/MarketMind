@@ -16,6 +16,7 @@ from ideas.api import create_app
 from ideas.ideas import monitor
 from ideas.ideas.series import IST
 from ideas.ideas.store import PREMATURE_EXPIRY, IdeaStore
+from ideas.inbox import PERSONAL_NOTE
 from ideas.tests.test_runtime import make_settings
 
 DAY = date(2026, 10, 5)
@@ -117,7 +118,7 @@ def test_personal_events_are_alert_only_and_never_pending(tmp_path, pinned):
         assert listed["pending_by_segment"] == {"STOCK": 0, "FNO": 0}
         row = listed["items"][0]
         assert row["payload"]["avg_price"] == 10.0 and row["payload"]["contract"]["label"] == "X OCT 100 CE"  # T-218
-        assert "forward_status" not in row and row["decision_note"].startswith("T-229")
+        assert "forward_status" not in row and row["decision_note"] == PERSONAL_NOTE
         assert client.get("/api/ideas/inbox", params={"view": "queue"}).json()["items"] == []
 
 
@@ -229,7 +230,7 @@ def test_migrations_on_a_copy_of_an_old_database(tmp_path, pinned):
     status = {i["event_id"]: i for i in store.inbox.items(limit=100)}
     # 1. personal pending -> ALERT_ONLY
     assert status["personal-1"]["status"] == "ALERT_ONLY"
-    assert status["personal-1"]["decision_note"] == "T-229: personal event, not approvable"
+    assert status["personal-1"]["decision_note"] == PERSONAL_NOTE
     # 2. D4: the pre-today backlog lapses by the sweep's rule; a stock idea still in its session window stays
     assert status["old-option"]["status"] == "LAPSED"
     assert status["old-option"]["decision_note"].startswith("lapsed: T-229 migration: idea expired")

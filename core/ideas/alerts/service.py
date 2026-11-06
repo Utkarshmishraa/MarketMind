@@ -421,9 +421,11 @@ def resolve_keys(conn: sqlite3.Connection, keys: Iterable[str]) -> dict[str, str
     for start in range(0, len(ids), 400):
         chunk = ids[start:start + 400]
         marks = ",".join("?" * len(chunk))
-        direct = {r[0] for r in conn.execute(f"SELECT alert_id FROM alerts WHERE alert_id IN ({marks})", chunk)}
-        refs = dict(conn.execute(f"SELECT producer_ref, alert_id FROM alert_refs WHERE alert_id IS NOT NULL AND"
-                                 f" producer_ref IN ({marks})", chunk).fetchall())
+        # one sqlite3 step per read (T-2673: the day's history resolves every row's key on each read)
+        direct = set(json.loads(conn.execute(f"SELECT json_group_array(alert_id) FROM alerts WHERE alert_id IN ({marks})",
+                                             chunk).fetchone()[0]))
+        refs = dict(json.loads(conn.execute(f"SELECT json_group_array(json_array(producer_ref, alert_id)) FROM alert_refs"
+                                            f" WHERE alert_id IS NOT NULL AND producer_ref IN ({marks})", chunk).fetchone()[0]))
         for key, base in wanted.items():
             if base in direct:
                 out[key] = base
@@ -806,16 +808,6 @@ def _absent_positions(conn: sqlite3.Connection, still_open: set[str], now: datet
     return sorted(str(r[0]) for r in rows if str(r[0]) not in still_open)
 
 
-def _thin_ideas(conn: sqlite3.Connection, idea_ids: set[str]) -> frozenset[str]:
-    """T-1335: the ideas whose first shown quote was THIN (idea_alert_snapshots.quote_verdict, ideas/journal.py)."""
-    if not idea_ids or not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='idea_alert_snapshots'").fetchone():
-        return frozenset()
-    marks = ",".join("?" * len(idea_ids))
-    rows = conn.execute(f"SELECT DISTINCT idea_id FROM idea_alert_snapshots WHERE quote_verdict='THIN' AND idea_id IN ({marks})",
-                        tuple(idea_ids)).fetchall()
-    return frozenset(str(r[0]) for r in rows)
-
-
 def _known_liquidity(conn: sqlite3.Connection, rows: list[dict], open_ids, subjects: list[dict] | None) -> dict:
     """T-2002: {position subject: the thin read the user was already told}: the last firing of this session's
     LIQUIDITY_WORSENED that is no longer open, else the THIN quote its linked idea was shown with (the buy's
@@ -858,9 +850,7 @@ def report_liquidity_in(conn: sqlite3.Connection, subjects: list[dict] | None, n
     rows = _dicts(conn.execute(f"SELECT {','.join(COLUMNS)} FROM alerts WHERE producer=? AND session=?",
                                (LIQUIDITY_WATCH, session)))
     open_ids = frozenset(r["alert_id"] for r in rows if effective_state(r, now) in OPEN_STATES)
-    ideas = {str(s.get("idea_id")) for s in subjects or [] if s.get("idea_id")}
-    facts_now, clears = liquidity_watch(subjects, now, cfg, open_ids, frozenset(r["alert_id"] for r in rows),
-                                        _thin_ideas(conn, ideas), _known_liquidity(conn, rows, open_ids, subjects))
+    facts_now, clears = liquidity_watch(subjects, now, cfg, open_ids, _known_liquidity(conn, rows, open_ids, subjects))
     counts: dict[str, int] = {}
     bucket = int(now.timestamp() // 60)   # one evidence ref per minute per alert (bounded audit rows)
     for aid in clears:
@@ -964,12 +954,12 @@ def _held_hold(conn: sqlite3.Connection, idea_id: str | None) -> dict | None:
 
 
 def _thin_quote(conn: sqlite3.Connection, idea_id: str | None) -> dict | None:
-    """The idea's first shown quote when it was THIN (idea_alert_snapshots, the same rule as _thin_ideas)."""
-    if not idea_id or not _thin_ideas(conn, {str(idea_id)}):
+    """The idea's first shown quote when it was THIN (idea_alert_snapshots.quote_verdict, ideas/journal.py)."""
+    if not idea_id or not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='idea_alert_snapshots'").fetchone():
         return None
     row = conn.execute("SELECT spread_pct, quote_as_of FROM idea_alert_snapshots WHERE idea_id=? AND quote_verdict='THIN'"
                        " ORDER BY first_shown_at LIMIT 1", (idea_id,)).fetchone()
-    return {"spread_pct": row[0], "as_of": row[1]} if row else {"spread_pct": None, "as_of": None}
+    return {"spread_pct": row[0], "as_of": row[1]} if row else None
 
 
 def advisory_hold_line(hold: dict) -> str:

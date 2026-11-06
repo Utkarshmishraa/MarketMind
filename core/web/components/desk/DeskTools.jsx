@@ -99,15 +99,15 @@ export function CapLine({lane, test}) {
   return <button type="button" className={styles.capline} data-testid="cap-line" title={v.title} aria-expanded={test.capOpen} onClick={test.toggleCap}>{v.text}</button>;
 }
 
-/** R-101: tell the alert history which alerts this Desk showed, grouped or capped (POST /alerts/history/marks). */
+/** R-101: tell the alert history which alerts this Desk grouped or capped (POST /alerts/history/marks). */
 export function useAlertMarks(desk, {test, readOnly}) {
   const sent = useRef(new Set());
   const marks = desk ? V.displayMarks(desk) : null;
-  const sig = marks ? [marks.shown.join(), marks.collapsed.join(), marks.capped.join()].join('|') : '';
+  const sig = marks ? [marks.collapsed.join(), marks.capped.join()].join('|') : '';
   useEffect(() => {
     if (!marks || test || readOnly) return undefined;
     const items = [];
-    for (const [ids, state] of [[marks.shown, 'SHOWN'], [marks.collapsed, 'COLLAPSED'], [marks.capped, 'CAPPED']]) {
+    for (const [ids, state] of [[marks.collapsed, 'COLLAPSED'], [marks.capped, 'CAPPED']]) {
       for (const id of ids) { const k = `${id}|${state}`; if (!sent.current.has(k)) { sent.current.add(k); items.push({event_id: id, state}); } }
     }
     if (!items.length) return undefined;

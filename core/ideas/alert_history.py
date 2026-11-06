@@ -8,8 +8,13 @@ Display and study state only: nothing here approves, sends, orders, suppresses o
   selection as the monitor's alerts feed and the same tiering (ideas/alert_budget.py, config/alerts.yaml), so an
   alert that was collapsed, capped or snoozed in the UI is still recorded. The mirror runs on every history read, every
   display report and every cap read, and can be re-run for any past date (the inbox keeps its rows).
-* ``alert_history_marks``: append-only display facts reported by the dashboard (SHOWN / COLLAPSED / CAPPED / ACKED /
-  SNOOZED), the first occurrence per alert and state. Acknowledge / snooze are also read from ``alert_acks`` (T-283).
+* ``alert_history_marks``: append-only display facts reported by the dashboard (COLLAPSED / CAPPED / ACKED / SNOOZED),
+  the first occurrence per alert and state. Acknowledge / snooze are read from ``alert_acks`` through the alert they
+  name (T-3111: acks are stored by alert key, the row is keyed by the producer ref, so the old join found none: 0 acked
+  while the service had 42). T-3111: the old SHOWN mark is gone: it meant a Desk model listed the row, even in a hidden
+  tab, and nothing here can say a person saw an alert except a person pressing Seen (``acked``). Stored SHOWN rows stay.
+* ``recorded_at`` is when this mirror copied the row, on the first read after the alert fired: never a delivery time.
+  ``event_at`` is when the alert fired.
 * ``ui_prefs``: append-only preference rows; the newest row of a preference wins. Holds ``alert_cap`` (null = no cap).
   CRITICAL alerts on taken trades are never capped (enforced by the dashboard and stated in every response); the alert
   budget's own load control (alerts.yaml tiers / grouping / flood) is unchanged.
@@ -31,12 +36,12 @@ from ideas.alerts.model import RANK
 from ideas.sqlite_rows import rows_at_once
 
 ALERTS_CONFIG = Path(__file__).resolve().parents[1] / "config" / "alerts.yaml"
-MARK_STATES = ("SHOWN", "COLLAPSED", "CAPPED", "ACKED", "SNOOZED")
+MARK_STATES = ("COLLAPSED", "CAPPED", "ACKED", "SNOOZED")
 TIERS = ("critical", "action", "info")
 SCAN_LIMIT = 20000
 MAX_TEXT = 200
 CSV_FIELDS = ("event_id", "session", "event_at", "tier", "event_type", "category", "status", "symbol", "tradingsymbol",
-              "name", "position_id", "idea_id", "summary", "shown", "collapsed", "capped", "acked", "snoozed")
+              "name", "position_id", "idea_id", "summary", "collapsed", "capped", "acked", "snoozed")
 DEFAULT_CAP = {"default": None, "min": 1, "max": 200, "choices": [5, 10, 20, 30, 50]}
 
 
@@ -149,6 +154,72 @@ HISTORY_COLUMNS = ("event_id", "session", "event_at", "recorded_at", "tier", "ev
                    "tradingsymbol", "name", "position_id", "idea_id", "summary")
 
 
+def _firing_marks(conn, rows: list[dict], names: list[tuple[str, str, str]]) -> dict[str, set[str]]:
+    """T-3111: {history event id: states} from ``names`` = (key, state, when): each key is resolved to its alert through
+    the alert service (service.resolve_keys: an alert id, an alert key ``id#n``, a producer ref), and the state goes to
+    the firing it was given on: that alert's newest history row at or before ``when`` (an ack before a re-fire does not
+    cover the new firing, service.ack_state's rule). A key that names no alert only marks a row keyed by it."""
+    from ideas.alerts import service
+    if not names:
+        return {}
+    mapping = service.resolve_keys(conn, [r["event_id"] for r in rows] + [n[0] for n in names])
+    firings: dict[str, list[dict]] = {}
+    for row in rows:
+        aid = mapping.get(row["event_id"])
+        if aid:
+            firings.setdefault(aid, []).append(row)
+    for list_ in firings.values():
+        list_.sort(key=lambda r: _parse(r["event_at"]) or datetime.min.replace(tzinfo=timezone.utc))
+    out: dict[str, set[str]] = {}
+    for key, state, when in names:
+        aid = mapping.get(key)
+        if aid is None or aid not in firings:
+            out.setdefault(key, set()).add(state)
+            continue
+        at = _parse(when)
+        at_or_before = [r for r in firings[aid] if at is None or (_parse(r["event_at"]) or at) <= at]
+        out.setdefault((at_or_before or firings[aid])[-1]["event_id"], set()).add(state)
+    return out
+
+
+def _session_start(day: str) -> str:
+    """The IST day's first instant in UTC, the form acks and marks are stored in (a lower bound for their ``at``)."""
+    start = datetime.combine(date.fromisoformat(day), datetime.min.time(), tzinfo=IST)
+    return start.astimezone(timezone.utc).isoformat()
+
+
+def idea_contracts(store) -> Callable[[list[str]], dict[str, dict]]:
+    """T-3111: {idea id: its contract now}, from the idea rows (one owner of an idea's contract)."""
+    def read(ids: list[str]) -> dict[str, dict]:
+        out: dict[str, dict] = {}
+        with store.connect() as conn:
+            for start in range(0, len(ids), 500):
+                chunk = ids[start:start + 500]
+                for idea_id, symbol, shown, label in _pairs(
+                        conn, "SELECT json_group_array(json_array(idea_id, json_extract(payload_json,'$.contract.tradingsymbol'),"
+                              " json_extract(payload_json,'$.contract.display_name'), json_extract(payload_json,'$.contract.label')))"
+                              f" FROM ideas WHERE idea_id IN ({','.join('?' * len(chunk))})", chunk):
+                    if symbol:
+                        out[idea_id] = {"tradingsymbol": symbol, "display_name": shown, "label": label}
+        return out
+    return read
+
+
+def _with_current_contract(row: dict, contract: dict | None) -> None:
+    """T-3111 (6 Nov: "APPROACHING · HAVELLS NOV 1080 CE" for an idea entered on 1090, BANKNIFTY 57600 for 57900: an early
+    notice names the strike nearest at that moment; the entry picks its own later): the row reads the contract the idea
+    has now and keeps the earlier one in ``first_contract``. The mirror row itself is never changed."""
+    if not contract or row.get("tradingsymbol") == contract["tradingsymbol"] or not row.get("tradingsymbol"):
+        return
+    label = contract.get("display_name") or contract.get("label") or contract["tradingsymbol"]
+    row["first_contract"] = row["tradingsymbol"]
+    parts = str(row.get("summary") or "").split(" · ")
+    if len(parts) > 1:   # "<what> · <contract>[ · <note>]": the title form of every idea row (ideas/store.py)
+        parts[1] = label
+        row["summary"] = " · ".join(parts)
+    row.update(tradingsymbol=contract["tradingsymbol"], name=label)
+
+
 def _pairs(conn, sql: str, params) -> list:
     """The [a, b] pairs of a ``SELECT json_group_array(json_array(a, b)) ...`` read (one sqlite3 step; text columns)."""
     return json.loads(conn.execute(sql, params).fetchone()[0])
@@ -166,10 +237,12 @@ def _known_ids(conn, event_ids: set[str]) -> set[str]:
 
 class AlertHistory:
     def __init__(self, repo, source: Callable[[str], list[dict]] | None = None, clock=None, config_path: Path | None = None,
-                 monotonic: Callable[[], float] | None = None, states: Callable[[str], dict[str, dict]] | None = None):
+                 monotonic: Callable[[], float] | None = None, states: Callable[[str], dict[str, dict]] | None = None,
+                 contracts: Callable[[list[str]], dict[str, dict]] | None = None):
         self.repo = repo
         self.source = source
         self.states = states                       # T-2695: event id -> the alert service's state and tier now
+        self.contracts = contracts                 # T-3111: idea id -> the contract the idea has now
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._config_path = config_path
         self._ready = False
@@ -293,40 +366,52 @@ class AlertHistory:
             rows = rows_at_once(c, "alert_history", HISTORY_COLUMNS, where="session=?", params=(day,),
                                 order="event_at DESC, event_id DESC")
             ids = [r["event_id"] for r in rows]
-            marks: dict[str, set[str]] = {}
+            names: list[tuple[str, str, str]] = []
             has_acks = c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='alert_acks'").fetchone()
-            for i in range(0, len(ids), 500):
-                chunk = ids[i:i + 500]
-                q = ",".join("?" * len(chunk))
-                for event_id, state in _pairs(c, f"SELECT json_group_array(json_array(event_id, state)) FROM "
-                                                 f"alert_history_marks WHERE event_id IN ({q})", chunk):
-                    marks.setdefault(event_id, set()).add(state)
-                if has_acks:
-                    for key, action in _pairs(c, f"SELECT json_group_array(json_array(alert_key, action)) FROM "
-                                                 f"alert_acks WHERE alert_key IN ({q})", chunk):
-                        marks.setdefault(key, set()).add("ACKED" if action == "ACK" else "SNOOZED")
+            since = _session_start(day)
+            # T-3111: every mark and ack of the day in one read each; the alert service says which alert each key names
+            for key, state, at in _pairs(c, "SELECT json_group_array(json_array(event_id, state, marked_at)) FROM "
+                                            "alert_history_marks WHERE marked_at >= ?", (since,)):
+                if state in MARK_STATES:
+                    names.append((key, state, at))
+            if has_acks:
+                for key, action, at in _pairs(c, "SELECT json_group_array(json_array(alert_key, action, acked_at)) FROM "
+                                                 "alert_acks WHERE acked_at >= ?", (since,)):
+                    names.append((key, "ACKED" if action == "ACK" else "SNOOZED", at))
+            marks = _firing_marks(c, rows, names)
         now_states: dict[str, dict] = {}
         if self.states is not None:
             try:
                 now_states = self.states(day)
             except Exception:   # the stored rows are still returned (their first-recorded state)
                 now_states = {}
+        contracts: dict[str, dict] = {}
+        if self.contracts is not None:
+            try:
+                contracts = self.contracts(sorted({r["idea_id"] for r in rows if r["idea_id"]}))
+            except Exception:   # the rows are still returned, each with the contract it fired on
+                contracts = {}
         by_tier = {t: 0 for t in TIERS}
         states = {s.lower(): 0 for s in MARK_STATES}
         for r in rows:
+            _with_current_contract(r, contracts.get(r["idea_id"]))
             now_state = now_states.get(r["event_id"])
             if now_state:   # T-2695: the alert's state now, never the FIRING it had when first recorded
                 r["status"] = now_state.get("status") or r["status"]
                 tier = str(now_state.get("tier") or "").lower()   # T-2958: a raised tier shows; never lowered
                 if RANK.get(tier, -1) > RANK.get(r["tier"], 0):   # the alert service's one tier order
                     r["tier"] = tier
-            got = marks.get(r["event_id"], set())
+            got = set(marks.get(r["event_id"], ()))
+            if r["status"] == "DISMISSED":   # the user cleared it: a person's act like Seen (service.dismiss)
+                got.add("ACKED")
             for s in MARK_STATES:
                 r[s.lower()] = s in got
                 states[s.lower()] += s in got
             by_tier[r["tier"] if r["tier"] in by_tier else "info"] += 1
         return {"date": day, "count": len(rows), "by_tier": by_tier, "by_state": states, "items": rows,
                 "note": "Every alert the system generated on this day, including collapsed, capped and snoozed ones. "
+                        "event_at is when it fired; recorded_at is when this list copied it, not when anyone received it. "
+                        "acked is the only sign that a person saw it. "
                         "Study data only: nothing here approves or places an order."}
 
     def csv(self, day: str) -> str:

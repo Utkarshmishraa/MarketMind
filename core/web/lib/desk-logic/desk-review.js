@@ -130,6 +130,22 @@
   }
 
   // Why no alert, per idea family (GET /ideas/why-quiet?session=)
+  // T-3111: the end of the day (GET /list/why-quiet/day): what fired, what it did on paper, why anything was held
+  const dayPaper = p => {
+    if (!p) return 'not known';
+    const r = Number.isFinite(p.net_r) ? `${p.net_r >= 0 ? '+' : ''}${p.net_r.toFixed(2)} R net` : null;
+    const words = [r, p.last_event ? F.words(p.last_event).toLowerCase() : null, !r && !p.last_event && p.status ? F.words(p.status).toLowerCase() : null].filter(Boolean).join(' · ');
+    return `${words || 'no result yet'} (paper)`;
+  };
+  function dayStoryView(d) {
+    const rows = Array.isArray(d && d.ideas) ? d.ideas : [];
+    const held = rows.filter(r => r.held && !r.held.ready).length;
+    return {status: `${rows.length} idea${rows.length === 1 ? '' : 's'} · ${held} not ready at the last check. ${d?.ledger_built_at ? 'Paper figures: nightly ledger, simulated.' : "Tonight's paper ledger is not built yet; simulated."}`,
+      blocks: rows.length ? [{t: 'table', testid: 'why-quiet-day', head: true, headers: ['First alert', 'Contract', 'What fired', 'On paper', 'Last check', 'Why'],
+        rows: rows.map(r => [r.fired?.[0]?.at ? F.istClock(r.fired[0].at) : 'no alert', r.contract || r.symbol || '—',
+          (r.fired || []).map(a => F.words(a.kind).toLowerCase()).join(', ') || 'nothing', dayPaper(r.paper), r.held?.words || 'not recorded', r.held?.reason || ''])}]
+        : [{t: 'empty', text: 'No alert and no stored check for this session (checks are stored from 7 Nov 2026).'}]};
+  }
   function quietView(d, day) {
     if (d.state === 'UNAVAILABLE') return {status: null, blocks: [{t: 'empty', text: `Why-no-alert summary unavailable: ${d.reason || 'no reason given'}`}]};
     const gateText = g => (!g ? 'not recorded' : [g.verdict, g.code, g.mode && `(${g.mode})`].filter(Boolean).join(' ') || 'not recorded');
@@ -251,13 +267,14 @@
       statusTitle: `${d.label} · ${first === last ? first : `${first} to ${last}`} · ${d.chains} alerts (repeats counted once)`, rows, notes};
   }
 
-  // Alert history (GET /alerts/history?date=): every alert today with how it was shown
-  const shownAs = r => [r.shown && 'shown', r.collapsed && 'collapsed', r.capped && 'capped', r.acked && 'acked', r.snoozed && 'snoozed'].filter(Boolean).join(' · ') || 'recorded';
+  // Alert history (GET /alerts/history?date=): every alert today and what became of it. T-3111: "seen" = a person pressed Seen
+  // or cleared it, the only proof anyone saw it; nothing is called "shown".
+  const shownAs = r => [r.acked && 'seen', r.snoozed && 'snoozed', r.collapsed && 'grouped', r.capped && 'over the cap'].filter(Boolean).join(' · ') || 'no one marked it seen';
   function alertsView(d, cap) {
     const items = (d && d.items) || [];
     return {capText: `Alerts/day cap: ${cap ? cap : 'no cap'} (change it in the ? menu; your own-trade alerts are never capped)`,
       status: `Today: ${d?.count ?? items.length} · critical ${d?.by_tier?.critical ?? 0} · action ${d?.by_tier?.action ?? 0} · info ${d?.by_tier?.info ?? 0}. Study data: every alert generated today.`,
-      blocks: [items.length ? {t: 'table', headers: ['Time', 'Tier', 'Type', 'Symbol', 'Shown as', 'Summary', 'Chart'],
+      blocks: [items.length ? {t: 'table', headers: ['Time', 'Tier', 'Type', 'Symbol', 'Seen', 'Summary', 'Chart'],
         rows: items.map(r => [F.istClock(r.event_at), r.tier, F.words(r.event_type).toLowerCase(), r.name || r.tradingsymbol || r.symbol || '—', shownAs(r), r.summary || '', alertChart(r)])}
         : {t: 'empty', text: 'No alerts recorded today yet.'}]};
   }
@@ -400,7 +417,7 @@
   }
   const replaySummary = (d, session) => `${session} · ${d.summary.candles_replayed} candles · ${d.summary.recorded_alerts} recorded alerts. Ctrl + scroll to zoom, drag to pan. ${(d.limitations || []).join(' ')}`;
 
-  const VIEWS = {outcomesView, quietView, flawsView, candidatesView, CANDIDATE_TEXT, alertsView, alertsCsvHref,
+  const VIEWS = {outcomesView, quietView, dayStoryView, flawsView, candidatesView, CANDIDATE_TEXT, alertsView, alertsCsvHref,
     watchingView, testDayView, testDaySteps, testDayLatest, testDayNoRun, testDayFirstStep, testDayEmpty, testDayBanner, TEST_DAY_TEXT, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary};
   // T-2507: `?review=alerts|today` (the alert rail's "see all", the Dashboard's "Ideas today") opens the Review on that
   // section; the id or null
