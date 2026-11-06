@@ -10,7 +10,8 @@
 // T-2970: while the checks are read the Ready chip shows '…' in the room 'Ready' takes (its name says 'Checking…'), so the
 // answer never widens or narrows the header row (the old 'Checking…' frame was 32 px wider than 'Ready': header CLS).
 import Link from 'next/link';
-import {Suspense, lazy, useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {chromeState, onChromeState} from '../alerts-global/chrome-notify';
 import {useDismiss} from '../ui/Popover';
 import {marketPanelView} from './market-panel';
 import {OPEN_RISK_HREF} from '@/lib/open-risk';
@@ -21,6 +22,19 @@ const MarketWhy = lazy(() => import('./MarketWhy'));
 // measured before the browser paints; the server render has no layout
 const useMeasureEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 const WHY_LOADING = <p role="status" data-testid="market-why-loading">Reading the details…</p>;
+
+/** T-3102: the owner's sign that alerts will not reach Chrome: {text, tone, title}; null while on, on a phone, for a viewer. Pure. */
+export function chromeSign(access, state) {
+  if (access !== 'owner' || (state !== 'off' && state !== 'blocked')) return null;
+  return state === 'blocked'
+    ? {text: 'Chrome alerts blocked', tone: 'crit', title: 'Chrome is blocking alert notifications. Open System › Health.'}
+    : {text: 'Chrome alerts off', tone: 'act', title: 'Chrome notifications are off. Turn them on in System › Health.'};
+}
+
+function ChromeSign({access}) {
+  const sign = chromeSign(access, useSyncExternalStore(onChromeState, chromeState, () => 'unsupported'));
+  return sign ? <Link href="/system" prefetch={false} className={`ui-chip ${styles.chip}`} data-chip="chrome" data-testid="chrome-sign" data-tone={sign.tone} title={sign.title}>{sign.text}</Link> : null;
+}
 
 export default function StatusChips({status, now, risk, learn = false}) {
   const v = marketPanelView(status, now, risk);
@@ -50,6 +64,7 @@ export default function StatusChips({status, now, risk, learn = false}) {
         title={v.ready.title} aria-label={`${v.ready.word}: open System › Health`}>{v.ready.state === 'pending' ? '…' : v.ready.word}</Link>
       <Link href={OPEN_RISK_HREF} prefetch={false} className={`${styles.chip} ${styles.risk}`} data-chip="risk" data-testid="market-open-risk" data-state={v.risk.state}
         data-tone={v.risk.tone} title={v.risk.title || v.risk.text}>{v.risk.text}</Link>
+      <ChromeSign access={status?.machine?.access} />
       {/* T-2169: the button is a plain (unpainted) touch target; the small themed "?" circle is its inner ui-q mark */}
       <button type="button" ref={whyButton} className={`ui-plain ${styles.why}`} data-control="status-why" aria-expanded={details} aria-controls="status-why"
         aria-label="What these mean (session, Kite, data, ready, open risk)" onClick={() => setOpen((x) => !x)}><span className="ui-q" aria-hidden="true">?</span></button>

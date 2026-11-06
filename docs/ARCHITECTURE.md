@@ -242,6 +242,9 @@ Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests che
 - **Backtest gate:** `risk.yaml backtest_gate.mode: enforce_negative`: an entry is held only when its family's
   expectancy after costs is negative; on a version mismatch the last complete negative figure still holds. Held cards
   are approvable with a written reason (`backtest/core/gate_store.py`, `gate_rules.py`).
+- **Chrome notifications** (T-3102): the owner's tab that owns sound (`components/alerts-global/chrome-notify.js`, one call in
+  `useGlobalAlerts` ingest) shows what the sound step says rings; no service worker and no server send. The record is the alert's
+  own log (`alerts/service.py` `record_delivery`, `delivery_read`; `/api/ideas/alerts/delivery`, owner only).
 - **Alert review** (T-1343): nightly flaw tags per live alert with paper outcomes; board in Desk Review.
 - **Outcome intelligence** (T-2642, *merged, not yet live*): the nightly `outcome_records` job writes one record per
   idea (lifecycle state, failure reasons, the signal-time facts copied from the idea store and the paper ledger row)
@@ -446,7 +449,7 @@ inventory test):
 | Web Next.js pages | 15 | — | web client views |
 | Web Next.js API | 0 pages | 12 across 9 route modules | same-origin controllers |
 | Server FastAPI | — | 116 declarations | Server |
-| Orchestrator FastAPI | — | 162 declarations | Orchestrator |
+| Orchestrator FastAPI | — | 164 declarations | Orchestrator |
 | Trade Tracker FastAPI | — | 30 declarations | Tracker |
 | Insight Data FastAPI | — | 42 declarations | Insight Data |
 
@@ -455,5 +458,5 @@ Waves: 1, the Settings credential save: Complete as part of the broker feature e
 DTOs.
 The migration remains incomplete: waves 3–6 are still open (portfolio and trades, market insight and charts, the
 remaining pages, the Python routers).
-The migration is complete only when all 15 pages and all 363 declared HTTP handlers are accounted for in their target
+The migration is complete only when all 15 pages and all 365 declared HTTP handlers are accounted for in their target
 layers.

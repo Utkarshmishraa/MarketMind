@@ -23,6 +23,7 @@ import {istClock} from '@/lib/ist-format';   // R11-29: the one IST clock
 import {useOpsBoard} from '@/hooks/useOpsBoard';
 import {useBatchHealth, useStorage} from '@/hooks/useSystem';
 import BanListPanel from '@/components/BanListPanel';
+import {ChromeChip, ChromeNotifyBody} from './ChromeNotify';
 import {healthPlaced} from './system-screens';
 import {healthAreas, healthKpis, healthSummary, loginNotice, needsFixing} from './health-summary';
 import {useServedSchedule} from '@/hooks/query-core';
@@ -147,7 +148,8 @@ export default function SystemStatus() {
   }, [placed]);
   // after a ban-list fix the board is read again (the server's ban item answers from the new list)
   const onBan = () => board.refetch();
-  const cards = placed ? healthCards({summary, areas, board: body(board), onBan}) : [];
+  const cards = placed ? [...healthCards({summary, areas, board: body(board), onBan}),
+    {id: 'chrome-notify', title: 'Chrome notifications', urgency: 'info', chip: <ChromeChip />, body: <ChromeNotifyBody />}] : [];   // T-3102
   const top = !placed ? <p className="ui-state" role="status" data-testid="health-loading">Checking every part of MarketMind…</p>
     : notice ? <p className="ui-state" role="status" data-testid="health-kite-notice">{notice}</p> : null;
   return (

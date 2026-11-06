@@ -5,10 +5,15 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from fastapi import APIRouter, HTTPException, Query
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+from ideas import ask_contract
 from ideas.alerts import service
+from ideas.alerts.model import IST
+from shared.observability.service_token import VIEW_ONLY_REFUSAL, from_this_pc
 
 _log = logging.getLogger(__name__)
 
@@ -16,6 +21,16 @@ _log = logging.getLogger(__name__)
 class AckBody(BaseModel):
     by: str = Field(default="", max_length=200)
     source: str = Field(default="", max_length=200)
+
+
+class DeliveryRecord(BaseModel):
+    key: str = Field(max_length=200)
+    action: Literal["NOTIFY_SHOWN", "NOTIFY_CLICKED", "NOTIFY_NOT_SHOWN"]
+    reason: str = Field(default="", max_length=120)
+
+
+class DeliveryBody(BaseModel):
+    records: list[DeliveryRecord] = Field(min_length=1, max_length=50)
 
 
 def build_router(store, acks=None) -> APIRouter:
@@ -50,5 +65,28 @@ def build_router(store, acks=None) -> APIRouter:
             return {"ok": True, "ack": await asyncio.to_thread(acks.ack, alert_id, "", "", body.by, body.source)}
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
+
+    # T-3102: the Chrome notification record. Owner only, twice: the front door (private.refused, view-only writes) and here
+    # the mark only the web server sets.
+    @router.get("/api/ideas/alerts/delivery")
+    async def delivery(request: Request, key: str | None = Query(default=None, max_length=200)):
+        if request.headers.get(ask_contract.OWNER_READ_HEADER) != "1":
+            raise HTTPException(403, "Only the owner's own browser can see this.")
+
+        def read() -> dict:
+            now = service._now()
+            with store.connect() as conn:
+                return {"as_of": service._iso(now), **service.delivery_read(conn, now.astimezone(IST).date().isoformat(), key)}
+        return await asyncio.to_thread(read)
+
+    @router.post("/api/ideas/alerts/delivery")
+    async def delivery_write(request: Request, body: DeliveryBody):
+        if not from_this_pc(request.headers):
+            raise HTTPException(403, VIEW_ONLY_REFUSAL)
+
+        def write() -> int:
+            with store.connect() as conn:
+                return sum(service.record_delivery(conn, r.key, r.action, r.reason) for r in body.records)
+        return {"ok": True, "recorded": await asyncio.to_thread(write)}
 
     return router

@@ -544,9 +544,9 @@ By hand, because NSE's terms bar scripts. Files are ignored by git and never com
    [F&O file](https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_20261106_F_0000.csv.zip).
 2. After the lead confirms, the history from the Archives tab, date picker. Whether it fetches a date range at once was not tested.
    - Stock: [All Reports, Capital Market](https://www.nseindia.com/all-reports), report "CM - Common Bhavcopy" (about 0.2 MB a day).
-     Save in `local-datahavcopy-inbox\cm`.
+     Save in `local-data\bhavcopy-inbox\cm`.
    - F&O: [All Reports, Derivatives](https://www.nseindia.com/all-reports-derivatives), Equity Derivatives, report "F&O - Common
-     Bhavcopy" (about 1.2 MB a day). Save in `local-datahavcopy-inboxo`.
+     Bhavcopy" (about 1.2 MB a day). Save in `local-data\bhavcopy-inbox\fo`.
 3. Dates: first 1 Oct 2025 to 13 Oct 2026 (about 260 trading days each, about 400 MB). Optional later, back to Sep 2016 (about
    2,500 days each), only if the first year looks promising. Files before 8 Jul 2024 may use NSE's older format.
 4. Then the lead copies them to `<data root>/cm_bhavcopy`, runs `python -m backtest.tools.cm_bhavcopy`, builds the
@@ -879,6 +879,16 @@ how far back `GET /alerts/acks` reads.
 calendar (`config/market_calendar.json` through `MarketSessionEngine`), never from the browser clock; UNKNOWN when the
 calendar is not verified for today. PRE_OPEN is the schedule's pre-open (`core/shared/session.py`: 09:00-09:15 on a regular day). The
 dashboard shows it as a badge in the top bar (`alert-acks.js`). Hooks wanted in `ideas-view.js`: `543472879:docs/designs/T-283-hooks.md`.
+
+## Chrome notifications for alerts (T-3102)
+
+System > Health, card "Chrome notifications": **Enable Chrome notifications** (Chrome asks once), its state for this browser
+(on, off, blocked by Chrome), **Send a test**, today's counts and the last alert's chain. The header shows "Chrome alerts off"
+or "Chrome alerts blocked" to the owner until it is on. It needs Chrome running with a MarketMind tab open, visible or in the
+background: with every tab closed nothing arrives, and a phone gets nothing (`docs/DECISIONS.md`, 6 Nov 2026). If a test shows
+nothing, check Windows notification settings for Chrome and Focus assist. Blocked: allow it from the lock icon beside the
+address, then reload. `GET /api/ideas/alerts/delivery[?key=<alert id>]` reads the record (owner only). "With no tab open" in the
+counts means no owner tab handled that alert. Places, modifies or cancels no order.
 
 ## Early-exit warnings before the stop (T-331, R-096)
 

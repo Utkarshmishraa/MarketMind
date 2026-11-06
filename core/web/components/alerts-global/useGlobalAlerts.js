@@ -22,6 +22,7 @@ import {readMonitor} from '@/hooks/query-core';
 import {monitorPath} from './monitor-paths';
 import fx from './fx';
 import {createShellSound} from './coordinator';
+import {offerToChrome} from './chrome-notify';   // T-3102
 import {deskInPage, onDeskInPage} from './desk-presence';
 import {tradeLinkOf} from './alert-count';
 import {ACK_PATH, ACKED_KEY, ACKS_PATH, ALERTS_POLL_MS, alertsPollMs, DISMISS_PATH, handledIds, isAlertRaised, nextRings, shellPollMs, FIRED_KEY, PREFS_KEY,
@@ -75,6 +76,7 @@ export function useGlobalAlerts(pathname, readOnly) {
       snoozes: new Map(), dismissed: new Set(), ackMeta: {snooze_minutes: null, snooze_session_end: null}};
   }
   const s = r.current;
+  s.readOnly = readOnly;   // T-3102: read in ingest; a dependency would restart the coordinator
   const soundReady = () => Boolean(s.audio && s.audio.state === 'running');
   // T-2037: the ack state the Alert box reads (monitor-feed acks): acknowledged keys, running snoozes, ids dismissed here
   const ackFeed = () => ({...s.ackMeta, dismissed: [...s.dismissed],
@@ -135,6 +137,9 @@ export function useGlobalAlerts(pathname, readOnly) {
     const received = readReceipts(store, day);   // T-2404: LATE is the delay to this browser's receipt, never to now
     const {effects, ctx} = evaluate({monitor, now, fired, acked, prefs, soundReady: soundReady(), received});
     const plays = Boolean(s.coord && s.coord.shellPlays());
+    // T-3102: what rings by the same rules, before the sound step marks it handled. Not behind drainRings' audio guard: a
+    // background tab nobody clicked has no audio, and sound off only silences the sound
+    offerToChrome(prefs.muted ? evaluate({monitor, now, fired, acked, prefs: {muted: false}, soundReady: soundReady(), received}).effects : effects, {plays, readOnly: s.readOnly, monitor, now});
     if (plays) {
       for (const e of soundsToPlay(effects)) {
         if (e.everyEvent) { s.rings.set(e.id, e); continue; }   // T-3092: an idea's sound waits its turn (drainRings)

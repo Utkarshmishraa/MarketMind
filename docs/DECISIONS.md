@@ -286,3 +286,17 @@ ideas next, then the rest, last (labelled) a missed entry, corrected levels, an 
 on each alert when it fires so later sessions can measure them. A missing count-limit key now means off. The new-idea sound
 policy (top-ranked only, none after the close) is deleted. Other limits (market-now hold, min_equity_score, approval lapse,
 missed entry, duplicates, loss filter) are unchanged: the lead decides them after the evidence review.
+
+## 6 Nov 2026: alerts as Chrome notifications while a tab is open; no phone push for now (owner, T-3102)
+Owner, evening: first "Yes, build web push", then "lets not focus more on phone... web view is the current target on
+chrome". So: Chrome on the desktop, with a MarketMind tab open, visible or in the background. A plain `new Notification`
+from the tab that owns sound. No service worker, so T-480 UD-6 stands unchanged and `manifest.test.js` is untouched; no
+server sender, key pair, push library or outbound call, so T-1182 (nothing forwarded outside the app) stands too. With
+Chrome closed or every tab closed nothing arrives, and the control says so; a phone gets nothing.
+What rings is decided once (T-3092): the notification follows the sound step's list (`soundsToPlay` over alerts-fx `plan`
+and `applyFlow`), one per ringing alert or idea and one per group notice. Sound off silences only the sound. It does not wait
+for the audio unlock that `drainRings` waits for, because a background tab nobody clicked has no audio. Text is kind, symbol
+and a plain status, never a price, P&L or the alert's title. The record is the alert's own append-only log (`alert_events`:
+NOTIFY_SHOWN, NOTIFY_CLICKED, NOTIFY_NOT_SHOWN with the reason), no new table; Seen stays the alert's ack; owner only.
+Web push remains the way to reach a locked phone, if the owner asks again: analysis in
+`local-data/reviews/2026-11-06-alert-review/delivery.txt` section 6.
