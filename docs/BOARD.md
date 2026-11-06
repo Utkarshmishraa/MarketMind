@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 06 Nov 2026 10:02 IST (after `eaa5dc50b`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 06 Nov 2026 10:02 IST (after `510673e30`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 5 | 204 | 8 | 90 | 1595 |
+| Claude | 5 | 204 | 8 | 91 | 1595 |
 | Codex |  | 11 |  | 1 | 383 |
 | User |  |  |  |  | 10 |
-| **All (2317)** | **5** | **215** | **8** | **91** | **1988** |
+| **All (2318)** | **5** | **215** | **8** | **92** | **1988** |
 
 **In Progress:** T-1023 (Claude), T-2439 (Claude), T-2784 (Claude), T-2908 (Claude), T-3024 (Claude)
 
@@ -1649,6 +1649,7 @@ history. MIA's **Development** page reads this file.
 | T-3042 | P2 S3 · Backtest My strategies still shows 4 SHADOW badges although the owner ended shadow mode on 5 Nov: plain current words | Claude | TODO | Live screen check 6 Nov. Test: `strategy register test`. |
 | T-3043 | P2 S2 · Trades History footer 'Check against Kite: Δ ₹14,600': explain or fix the difference between our closed-trade total and Kite's | Claude | TODO | Live screen check 6 Nov. Test: `live Trades History + analytics test`. |
 | T-3044 | P3 S3 · Holdings LTP says 'Quote time unavailable'; chart showed 'last candle 09:50 · 7 min ago' at 09:57 in session: check both freshness labels | Claude | TODO | Live screen check 6 Nov. Test: `live Trades + Charts`. |
+| T-3045 | P1 S2 · Ask MarketMind knows nothing about an option contract the owner holds (IDFCFIRSTB26NOV77CE: price, levels, trend, stories all 'not available'): resolve contract to underlying and bring the owner's position, plan and contract facts | Claude | TODO | Owner 6 Nov 10:05 paste: 'what should about this, exit or hold for a day more to recover?' got every fact not available. Facts wanted: own position (entry, LTP, P&L, stop, plan state, stop hit), contract (expiry, days left, premium decay, IV, liquidity), underlying (price, trend, levels, news, results/events). Never advice: shows what would need to happen, labelled. Test: `ai facts tests; live Ask on a held contract`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Recovered: within budget for 24 h (last over budget 04 Nov 12:58 IST); not closed automatically, the lead closes after a live check. 5 Nov: merged duplicates T-2743 (desk watch read); fixes today: rows_at_once, kept answers, market-data chain/quote fixes; check the in-session p95 on 6 Nov |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -4102,6 +4103,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3042 | 2026-11-06 |  |  |  |
 | T-3043 | 2026-11-06 |  |  |  |
 | T-3044 | 2026-11-06 |  |  |  |
+| T-3045 | 2026-11-06 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |

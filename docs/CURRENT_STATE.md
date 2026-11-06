@@ -26,7 +26,7 @@
 - 6 Nov 07:03 IST · `a5841dc0` · deployed (web), check passed · T-3027
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (55):
+**Open P0/P1 tickets** (56):
 
 - T-2897 P0 (in review): After an add a held leg shows three different risk figures (NIFTY26NOV24500CE 5 Nov 11:03: risk_at_stop Rs 11…
 - T-1581 P1 (blocked): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
@@ -53,7 +53,7 @@
 - T-2762 P1 (in review): Confirmation groups (mandate 4.1-4.2): 7 groups, one vote each, stored at signal time, trend-contradiction wa…
 - T-2766 P1 (in review): Owner decision: proof rule upgrade (keep n>=30; add >=10 sessions, no session >20% of ideas; replace mean>0 w…
 - T-2769 P1 (in review): Forward paper test: NIFTY BANK Supertrend(7,4) flip on 30m, ATM option, exit on opposite flip or 15:15 (PROMI…
-- … and 30 more (Development page)
+- … and 31 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
