@@ -26,7 +26,7 @@
 - 6 Nov 17:16 IST · `5045edc7` · rolled back to 5045edc7 after 9d391510 · market-data at 5045edc7; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (41):
+**Open P0/P1 tickets** (45):
 
 - T-3092 P0 (todo): Every new idea notifies the owner (owner 6 Nov: remove Ready-verified-only alerts); verification status state…
 - T-3093 P0 (todo): Delete the same-side limit (owner 6 Nov: no limit from now on): T-2014 side_cap code, config, table use, words
@@ -53,7 +53,7 @@
 - T-2892 P1 (todo): Option bars still fall back to Kite history in session (~520 option history reads 09:30-10:30, historical bus…
 - T-2904 P1 (in review): Options page in session shows 'Change in positions today' and 'Near-price signals' STALE 15 min at 12:04 (opt…
 - T-2908 P1 (in progress): GIFT NIFTY gap predictor backtest (owner 5 Nov 12:10): historical GIFT/SGX NIFTY vs NIFTY opens, gap-up AND g…
-- … and 16 more (Development page)
+- … and 20 more (Development page)
 
 **Waits on the owner** (0; the Development page's Needs you rule):
 
