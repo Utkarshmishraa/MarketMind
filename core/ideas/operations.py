@@ -372,7 +372,9 @@ class Operations:
                                                           'failed_route': row['failed_route']})
         metrics = {}
         for name, items in groups.items():
-            durations = [i['duration_ms'] for i in items if isinstance(i.get('duration_ms'), (int, float))]
+            timed = [i for i in items if isinstance(i.get('duration_ms'), (int, float))]
+            durations = [i['duration_ms'] for i in timed]
+            weights = [request_weight(i.get('sampled')) for i in timed]
             # errors: server faults only (an answer tagged unavailable, e.g. market-data while Kite is logged out, is
             # counted apart); requests: the recorded rows weighted by their sampling (ops_minutes.request_weight)
             metrics[name] = {'sample_size': len(items),
@@ -381,7 +383,9 @@ class Operations:
                 'unavailable': sum(bool(i.get('unavailable')) for i in items),
                 'failed_routes': dict(collections.Counter(i['failed_route'] for i in items if i.get('failed_route')
                                               and counts_as_server_error(i.get('status'), i.get('unavailable')))),
-                'p50_ms': nearest_rank(durations, .50), 'p95_ms': nearest_rank(durations, .95), 'p99_ms': nearest_rank(durations, .99)}
+                # T-3019: every slow read is kept, a fast one only at the sampling rate: unweighted, the tail reads as p95
+                'p50_ms': nearest_rank(durations, .50, weights), 'p95_ms': nearest_rank(durations, .95, weights),
+                'p99_ms': nearest_rank(durations, .99, weights)}
         market_data_requests = _kite_usage(self.insight_base)
         result = {'window': 'last hour, at most 10000 events', 'request_metrics': metrics,
                 'market_data_requests': market_data_requests,
