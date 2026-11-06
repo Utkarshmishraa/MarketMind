@@ -146,10 +146,10 @@ export function memoryLines(body) {
     const grown = since && num(s.since_start_mb) !== null;
     const text = `Memory ${sizeFromMb(s.now_mb)} of ${sizeFromMb(s.limit_mb)}${grown ? `, ${sizeFromMb(s.since_start_mb, {sign: true})} since ${since}` : ''}`;
     const value = `${sizeFromMb(s.now_mb)} / ${sizeFromMb(s.limit_mb)}${grown ? ` · ${sizeFromMb(s.since_start_mb, {sign: true})}` : ''}`;
-    const why = list(s.why).map(w => (w === 'growing' ? `growing ${sizeFromMb(s.per_hour_mb)} an hour since it started`
+    const why = list(s.why).map(w => (w === 'growing' ? `growing ${sizeFromMb(s.per_hour_mb)} an hour since it warmed up`
       : `above ${num(rec(m.limits).warn_pct) ?? '?'}% of its limit`));
     const sentence = [text, `The day’s high ${sizeFromMb(s.high_mb)}, ${sizeFromMb(s.day_start_mb)} at ${istClock(s.day_start_at)} (first sample of the day)`,
-      num(s.per_hour_mb) !== null ? `${sizeFromMb(s.per_hour_mb, {sign: true})} an hour since it started` : null,
+      num(s.per_hour_mb) !== null ? `${sizeFromMb(s.per_hour_mb, {sign: true})} an hour since it warmed up` : null,
       why.length ? `Watch: ${why.join(' and ')}` : null].filter(Boolean).join('. ') + '.';
     return [s.service, {text, value, level: s.level === 'watch' ? 'watch' : 'info', sentence}];
   }));

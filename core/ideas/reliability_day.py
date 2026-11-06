@@ -354,6 +354,7 @@ def deploys(state_dir: Path | None, stack_restarts: int | None) -> dict[str, Any
 
 
 # ── 6. memory per service (T-2603) ──────────────────────────────────────────────────────────────────────────────
+MEMORY_WARM_UP_S = 3600.0            # T-3071, UNCALIBRATED: the opening burst and a start fill caches; not a leak
 MEMORY_FILE = "memory.jsonl"        # deploy/docker/watchdog.py MEMORY_SERIES_FILE, in the read-only watchdog folder
 
 
@@ -366,9 +367,22 @@ def _memory_limits(state_dir: Path) -> dict[str, float] | None:
         return None
 
 
+def _warmed_at(first: datetime) -> datetime:
+    """T-3071: from when a container's memory says something about growth: an hour after its first sample and, when it
+    started before or in a session, an hour after that session opened (the collector read 65 MB/h only on its warm-up)."""
+    import shared.session
+    from ideas.clock import IST
+    warm = timedelta(seconds=MEMORY_WARM_UP_S)
+    day = first.astimezone(IST).date()
+    if shared.session.load().day_state(day) != shared.session.OPEN:
+        return first + warm
+    open_at, close_at = shared.session.fetch_start(day), shared.session.fetch_end(day)
+    return open_at + warm if first < close_at and first < open_at + warm else first + warm
+
+
 def memory(state_dir: Path | None, day: date, now: datetime) -> dict[str, Any]:
     """Per service from the host watchdog's hourly samples: now (the day's last sample), the day's high, the day's first
-    sample, the growth since the running container started (its first sample) and per hour over at least an hour, and
+    sample, the growth of the running container since its warm-up (``_warmed_at``) and per hour over at least an hour, and
     the container limit. ``watch`` above warn_pct of the limit or above growth_mb_per_hour (when the limits are known)."""
     base = {"id": "memory", "source": "host watchdog docker stats, hourly and at each container start"}
     if state_dir is None:
@@ -400,10 +414,13 @@ def memory(state_dir: Path | None, day: date, now: datetime) -> dict[str, Any]:
         if not today:
             continue
         last = today[-1]
-        start = next(r for r in series if r["started_at"] == last["started_at"])
+        own = [r for r in series if r["started_at"] == last["started_at"]]
+        warmed_at = _warmed_at(own[0]["at"])
+        settled = next((r for r in own if r["at"] >= warmed_at), None)
+        start = settled or own[0]
         grown = round(last["used"] - start["used"], 1)
         hours = (last["at"] - start["at"]).total_seconds() / 3600
-        per_hour = round(grown / hours, 1) if hours >= 1 else None
+        per_hour = round(grown / hours, 1) if settled and hours >= 1 else None
         share = last["used"] / last["limit"] if last["limit"] else None
         why = []
         if limits and share is not None and share * 100 > limits["warn_pct"]:

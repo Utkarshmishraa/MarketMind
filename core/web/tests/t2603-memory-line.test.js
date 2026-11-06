@@ -21,7 +21,7 @@ describe('T-2603 memory line per service', () => {
   it('says now, the limit and the growth since the container started in plain words', () => {
     const lines = memoryLines(body());
     expect(lines.ideas).toMatchObject({text: 'Memory 580 MB of 4 GB, +180 MB since 09:10', value: '580 MB / 4 GB · +180 MB', level: 'watch'});
-    expect(lines.ideas.sentence).toBe('Memory 580 MB of 4 GB, +180 MB since 09:10. The day’s high 610 MB, 400 MB at 09:10 (first sample of the day). +60 MB an hour since it started. Watch: growing 60 MB an hour since it started.');
+    expect(lines.ideas.sentence).toBe('Memory 580 MB of 4 GB, +180 MB since 09:10. The day’s high 610 MB, 400 MB at 09:10 (first sample of the day). +60 MB an hour since it warmed up. Watch: growing 60 MB an hour since it started.');
     // a container started on another day names that day
     expect(lines.web).toMatchObject({text: 'Memory 463 MB of 1 GB, +31 MB since 09:15 Tue 27 Oct', value: '463 MB / 1 GB · +31 MB', level: 'info'});
     expect(internalTokens(Object.values(lines).map(l => `${l.text} ${l.sentence}`).join(' '))).toEqual([]);
