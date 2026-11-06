@@ -33,6 +33,17 @@ function Get-MmVolumeSettings {
     [pscustomobject]@{ Safety = $spec.safety; AfterClose = $spec.after_close }
 }
 
+function Test-ExternalCopy {
+    # Owner 6 Nov 2026: a backup day on D: may be deleted only once its copy is done on the external drive. True only
+    # when <External>\<Computer>-volume-backup-<Day> exists: Copy-BackupToDrive.ps1 builds it as .partial and renames it
+    # only after every file's SHA-256 matched. No drive, no folder or an empty setting = false (the day stays on D:).
+    param([string]$External, [Parameter(Mandatory)][string]$Day, [string]$Computer = $env:COMPUTERNAME)
+    if (-not $External) { return $false }
+    $drive = Split-Path -Qualifier $External
+    if (-not (Test-Path -LiteralPath "$drive\")) { return $false }
+    return [bool](Test-Path -LiteralPath (Join-Path $External "$Computer-volume-backup-$Day"))
+}
+
 function Get-MmVolumeState {
     <# One container mounts every existing volume read-only and prints "<key> <entries> <uid>" per volume. #>
     param([Parameter(Mandatory)] $Volumes, [Parameter(Mandatory)] [string]$Image)

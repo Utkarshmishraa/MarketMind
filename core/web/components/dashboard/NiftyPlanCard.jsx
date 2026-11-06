@@ -34,14 +34,16 @@ export function niftyPlanView(sessionPlan, niftyLast = null) {
       reason: t?.contract_reasons?.[c] || ''})).filter(c => c.label || c.reason),
     history: (sp?.history || []).map(h => ({session: h.session, setAt: h.set_at_ist ? `set ${h.set_at_ist}` : '',
       status: historyStatus(h),
-      above: levelText(h.levels?.bullish_above), below: levelText(h.levels?.bearish_below)})),
+      above: levelText(h.levels?.bullish_above), below: levelText(h.levels?.bearish_below),
+      // T-3030: a past plan without levels says the served reason (a gap day: band CROSSED), never "Not available"
+      reason: h.levels_reason || (h.band === 'CROSSED' ? String(h.text || '') : '') || 'no levels stored with this plan'})),
   };
 }
 
 export function PlanHistory({history}) {
   if (!history.length) return <p className="ui-state">No earlier NIFTY plans recorded.</p>;
   return <ul className={styles.history} data-testid="nifty-plan-history">{history.map(h => <li key={h.session}>
-    <span>{h.session}</span><span>{h.setAt}</span><strong>above {h.above || 'Not available'} · below {h.below || 'Not available'}</strong><span>{h.status}</span>
+    <span>{h.session}</span><span>{h.setAt}</span><strong>{h.above || h.below ? `above ${h.above || `not set (${h.reason})`} · below ${h.below || `not set (${h.reason})`}` : h.reason}</strong><span>{h.status}</span>
   </li>)}</ul>;
 }
 

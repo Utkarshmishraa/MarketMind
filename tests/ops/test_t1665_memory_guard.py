@@ -269,7 +269,7 @@ def test_the_perf_probe_waits_for_a_slot_like_every_browser_run(lim):
         pytest.skip("no node on this machine: the slot wait is proven, the browser start is not")
     assert ran.exists() and "--probe --keep 7" in ran.read_text(encoding="utf-8")
     # T-2290: Playwright comes from nm_for's install of the lock, never the shared /opt folder
-    assert f"NODE_PATH={repo / 'nmcache'}/web-" in ran.read_text(encoding="utf-8")
+    assert f"NODE_PATH={repo / 'nmcache'}/" in ran.read_text(encoding="utf-8")
 
 
 # ── 2. the orphan reaper ──────────────────────────────────────────────────────────────────────────────────────────

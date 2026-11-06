@@ -10,7 +10,7 @@
   color: var(--tx); font-family: var(--font-sans); font-size: 14px; line-height: 1.42; min-width: 0; overflow-wrap: break-word;
 }
 .root *, .root *::before, .root *::after { box-sizing: border-box; }
-.root button, .root a, .root select, .root input, .root textarea { font: inherit; color: inherit; }
+:where(.root) button, :where(.root) a, :where(.root) select, :where(.root) input, :where(.root) textarea { font: inherit; color: inherit; }
 .root input { background: var(--s2); border: 1px solid var(--line2); border-radius: 6px; padding: 1px 8px; min-height: var(--ctl-h); min-width: 0; max-width: 100%; }
 .root :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 

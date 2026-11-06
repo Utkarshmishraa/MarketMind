@@ -114,7 +114,7 @@ export function kiteTabView({item, status = null, error = '', phase = null, now 
     // T-2142 (owner 29 Oct: the Kite tab held old data): the server reports the login time (connectedSince, T-839)
     const since = status?.connectedSince ? istStamp(status.connectedSince) : '';
     const validUntil = kiteValidUntil(now);
-    return {...base, code: 'CONNECTED', tag: 'CONNECTED', short: `OK until ${validUntil}`, tone: 'ok', attention: false, login: 'Log in again', primary: false, validUntil,
+    return {...base, code: 'CONNECTED', tag: 'CONNECTED', short: `OK until ${validUntil}`, tone: 'ok', attention: false, login: 'Log in again if logged out', primary: false, validUntil,
       line: `Connected (checked ${noticed} by a live call) · valid until ${validUntil} (${docs}) · ${since ? `logged in ${since}` : 'login time not recorded by the MarketMind server'}`,
       banner: null};
   }

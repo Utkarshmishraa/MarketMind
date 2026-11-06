@@ -34,6 +34,9 @@ export interface GridCard {
   chip?: ReactNode;
   /** the page's shared urgency level for reading order and its cue */
   urgency?: 'act' | 'watch' | 'info';
+  /** owner 6 Nov 2026 ('Act now but shows nothing'): the card keeps its level's place, but has nothing to act on or
+   *  watch right now, so it shows no urgency word */
+  calm?: boolean;
   asOf?: string | number | null;
   staleAfterS?: number;
   closed?: boolean;
@@ -183,7 +186,7 @@ function CardView({c, cols, now, open, onFold, grown, onMore, store, grip, drop}
   const at = asMs(c.asOf);
   const sum = open ? '' : foldSummary(c.count, Number.isFinite(at) ? at : null);
   const bodyId = `card-body-${c.id}`;
-  const urgencyWord = c.urgency ? URGENCY_WORDS[c.urgency] || '' : '';
+  const urgencyWord = c.urgency && !c.calm ? URGENCY_WORDS[c.urgency] || '' : '';
   return (
     <article className="ui-card" data-card={c.id} data-urgency={c.urgency} data-state={state} data-cols={w} data-folded={open ? undefined : true} data-drop={drop || undefined}
       style={w > 1 ? {gridColumn: `span ${w}`} : undefined}>

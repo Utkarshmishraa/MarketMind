@@ -142,7 +142,9 @@ def create_app(
 
     # T-2198: the Desk's reads are built once at start-up (off the request path); /health/ready waits for it, bounded
     from ideas import startup_warm
-    warm = startup_warm.StartupWarm(getattr(config, "startup_warm_seconds", 20.0), on=startup_warm.enabled())
+    from shared import startup_warm as shared_warm   # T-3020: the one warm runner (broker and trades use it too)
+    warm = shared_warm.StartupWarm(getattr(config, "startup_warm_seconds", 20.0), startup_warm.WARM_READS,
+                                   on=shared_warm.enabled(), service="ideas")
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -225,7 +227,8 @@ def create_app(
         from ideas.http_perf import warm_endpoint_sources
         await asyncio.to_thread(warm_endpoint_sources, app)
         # T-2198: last, so the warm reads find every loop and cache they read already in place
-        warm.start(startup_warm.asgi_getter(app))
+        from ideas import loopback_url
+        warm.start(shared_warm.asgi_getter(app, loopback_url.service_client))   # T-2234: the one client factory
         try:
             yield
         finally:
@@ -583,9 +586,13 @@ def create_app(
     # read the root /health/* inside the stack.
     @app.get("/api/ideas/health/live")
     @app.get("/health/live")
-    async def health_live() -> dict[str, Any]:
-        """T-261 liveness: the process is up and serving. Always 200 while it answers; no I/O."""
-        return {"status": "live", "service": "orchestrator", "as_of": datetime.now(timezone.utc).isoformat()}
+    async def health_live():
+        """T-261 liveness: the process is up and serving; no I/O. T-3020: 503 "warming" while the start-up warm runs
+        inside its bound (shared/startup_warm.py), so the compose healthcheck says healthy only after it."""
+        now = datetime.now(timezone.utc).isoformat()
+        if warm.warming():
+            return JSONResponse(status_code=503, content={"status": "warming", "service": "orchestrator", "as_of": now})
+        return {"status": "live", "service": "orchestrator", "as_of": now}
 
     @app.get("/api/ideas/health/ready")
     @app.get("/health/ready")

@@ -325,7 +325,7 @@ powershell -ExecutionPolicy Bypass -File scripts\mm.ps1 deploy <volume sha>
 # Re-copy one volume from D: (replaces that volume's content; stack stopped by the script)
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Migrate-ToVolumes.ps1 -Ref <volume sha> -Only tracker-state -ForceRecopy
 # The two scheduled copies (once per machine; -Remove unregisters): hourly in-session safety copy, after-close copy to D:
-# (once a day at 16:10, newest 2 days; owner 24 Oct). Run it again after a change of data-volumes.json times_ist: it
+# (once a day at 16:10, newest 1 day; owner 24 Oct, 1 day from 6 Nov). Run it again after a change of data-volumes.json times_ist: it
 # replaces the task's triggers (24 Oct: drops the old 20:30 run)
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Install-VolumeCopies.ps1
 # T-1257 one-time copy of the server's stored headlines into AIAD (after the server+ai images of this release are deployed;
@@ -475,6 +475,12 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
   `backtest.core.approvals withdraw|suspend|resume FAMILY SIDE --reason "why"`,
   `backtest.core.approvals rollback FAMILY SIDE --to <earlier manifest digest> --reason "why"`,
   `backtest.core.approvals show FAMILY SIDE` (read-only).
+  T-2873: the same approve / withdraw (resume after a withdraw or suspend) is the owner's Go live button on Backtest
+  > My strategies > Rules and strategies, one per backtest side (POST `/api/ideas/backtest/go-live/<FAMILY>/<SIDE>`
+  `{"action": "APPROVE"|"WITHDRAW", "confirm": true}`, owner only; refused unless CERTIFIED for the rules in force).
+  Every press, refused ones too, is a row of the gate store's append-only `go_live_presses` (who, when, family,
+  certificate id, action, outcome); a new approval's reference is that row. Owner-only read:
+  `GET /api/ideas/backtest/go-live/presses`.
 
 ## Budget report (T-491: evening p95 per service vs core/config/ui/perf-budget.json apiP95Ms, read-only, no Kite call)
 

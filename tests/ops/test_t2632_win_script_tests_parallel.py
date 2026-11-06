@@ -37,6 +37,7 @@ SERIAL_MARKERS = ("RunDockerLock.ps1", "Enter-RunDockerLock", "Nightly-Snapshot.
 # named by the scan but runs none of them (stays in the pool), with the reason
 POOL_DESPITE_MARKER = {
     "Test-ChangeFreezeHold.ps1": "only reads Volume-Copy.ps1 / Migrate-ToVolumes.ps1 source text (no freeze literal); runs neither",
+    "Test-ExternalCopyGuard.ps1": "dot-sources DataVolumes.ps1 and reads Volume-Copy.ps1 source text on temp folders; runs no copy",
 }
 
 

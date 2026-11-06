@@ -86,9 +86,10 @@ def action_hold(action: dict | None, cert: dict | None) -> tuple[str, str] | Non
     return code, f"owner {kind.lower()} {action.get('at')}: {action.get('reason')}"
 
 
-GO_LIVE_HOW = ("the owner records an approval reference on a CERTIFIED holdout verdict "
-               "(python -m backtest.core.certify approve FAMILY SIDE --ref REFERENCE); withdraw / suspend / rollback "
-               "with python -m backtest.core.approvals; the system never approves itself")
+GO_LIVE_HOW = ("the owner presses Go live on the family's card (Backtest > My strategies; T-2873, backtest.core.go_live) "
+               "or records an approval reference on a CERTIFIED holdout verdict (python -m backtest.core.certify approve "
+               "FAMILY SIDE --ref REFERENCE); withdraw on the card or with python -m backtest.core.approvals (also "
+               "suspend / rollback); the system never approves itself")
 
 
 def go_live_switch(cert: dict | None, action: dict | None = None) -> dict:

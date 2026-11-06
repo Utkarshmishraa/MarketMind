@@ -365,6 +365,14 @@ describe('from the desk', () => {
     const none = { ...monitor, counts: { ...monitor.counts, queue: 0 }, queue: { items: [] } };
     expect(page(ist(D, '11:42:07'), { monitor: { data: none, error: '' } }).html).toMatch(/data-card="desk"[\s\S]*No idea waiting/);
   });
+  it('owner 6 Nov ("Act now but shows nothing"): the Desk card says Act now only when an idea is waiting', () => {
+    const view = withPlan('11:00:00').view;
+    const desk = count => dashboardCards({ view: { ...view, desk: { count, asOf: monitor.as_of } }, ui, set, universe, cols: 2 }).find(c => c.id === 'desk');
+    expect(desk(5)).toMatchObject({ urgency: 'act', calm: false });   // the card reads "Act now"
+    expect(desk(0)).toMatchObject({ urgency: 'act', calm: true });    // same place, no "Act now" word (CardGrid)
+    const grid = readFileSync(fileURLToPath(new URL('../components/ui/CardGrid.tsx', import.meta.url)), 'utf8');
+    expect(grid).toMatch(/const urgencyWord = c\.urgency && !c\.calm \?/);
+  });
 });
 
 describe('no chart request before opening; research drawer on demand', () => {

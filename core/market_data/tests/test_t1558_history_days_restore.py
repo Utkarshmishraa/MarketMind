@@ -65,6 +65,7 @@ def test_restore_without_the_history_cache_starts_and_refills_it(tmp_path, kite_
     again = asyncio.run(after_restore.historical(5, "minute", *window, oi=False))
     assert again == warm and len(calls) == 2                                              # refetched from Kite once
     assert (restored / "history_days.sqlite3").exists()
+    after_restore.candle_cache.disk.pool.submit(lambda: None).result()                    # T-3019: saves not awaited
     assert after_restore.candle_cache.stats()["disk"]["bytes"] > 0                       # and stored again
 
     later = _client(restored, handler)                                                    # the next process

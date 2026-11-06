@@ -20,7 +20,11 @@ nm_for() {   # nm_for <app dir in the work copy> [candidate node_modules, e.g. a
   elif command -v node >/dev/null 2>&1 && [ -f "$NM_CHECK" ]; then
     node "$NM_CHECK" "$lock" "$deployed" 2>/dev/null && { echo "$deployed"; return 0; }
   elif cmp -s "$lock" "$(dirname "$deployed")/package-lock.json"; then echo "$deployed"; return 0; fi
-  hash="$(sha256sum "$lock" | cut -c1-16)"; dest="$NM_CACHE_ROOT/$(basename "$app")-$hash"
+  # T-3026 (owner 6 Nov 2026: 53 GB of copies slowed the PC): the cache is keyed by the lock's hash ONLY. It was keyed by
+  # "<work-copy folder name>-<hash>", so every agent / gate work copy (vt2873, t3010-web, ...) installed the same lock
+  # again (105 folders, ~0.5 GB each, never removed). Each use refreshes the folder's time; nm_prune keeps the newest
+  # NM_CACHE_KEEP (default 3) and drops the rest, old-style names included. A cache, not data: npm ci rebuilds it.
+  hash="$(sha256sum "$lock" | cut -c1-16)"; dest="$NM_CACHE_ROOT/$hash"
   if [ ! -x "$dest/node_modules/.bin/vitest" ] && [ ! -x "$dest/node_modules/.bin/next" ]; then
     command -v npm >/dev/null 2>&1 || return 0
     mkdir -p "$NM_CACHE_ROOT"; tmp="$(mktemp -d "$NM_CACHE_ROOT/.build.XXXXXX")"
@@ -32,5 +36,18 @@ nm_for() {   # nm_for <app dir in the work copy> [candidate node_modules, e.g. a
       return 0; fi
   fi
   [ -n "$deployed" ] && echo "[nm-cache] $(basename "$app"): $deployed does not match package-lock; using $dest/node_modules" >&2
+  touch "$dest"; nm_prune "$dest"
   echo "$dest/node_modules"
+}
+nm_prune() {   # nm_prune [folder to keep]: keep the NM_CACHE_KEEP most recently used cache folders, never the one in use
+  local keep="${NM_CACHE_KEEP:-3}" inuse="${1:-}" n=0 d
+  [ -d "$NM_CACHE_ROOT" ] || return 0
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    n=$((n + 1)); [ "$d" = "$inuse" ] && continue
+    [ "$n" -le "$keep" ] && continue
+    rm -rf -- "$d"
+  done < <(ls -1dt "$NM_CACHE_ROOT"/*/ 2>/dev/null | sed 's#/$##')
+  find "$NM_CACHE_ROOT" -maxdepth 1 -name '.build.*' -mmin +60 -exec rm -rf -- {} + 2>/dev/null
+  return 0
 }

@@ -13,7 +13,7 @@
                      running image (data_backup.snapshot: backup API for SQLite, SHA-256 manifest, COMPLETE, then
                      verify) writes local-data\volume-backup\<YYYY-MM-DD>\<volume>\. The day's folder is built as
                      <date>.partial and replaces the earlier copy of that day only when every volume verified; the newest
-                     2 day folders are kept (data-volumes.json after_close.keep_days). Holds the Run-Docker lock (never in parallel with a deploy or the nightly
+                     day folder is kept (owner 6 Nov 2026: 1 day, the external drive holds copies; data-volumes.json after_close.keep_days). Holds the Run-Docker lock (never in parallel with a deploy or the nightly
                      snapshot). T-1449 (owner 1 Nov 2026): plain copies, checked by verify.
 
   Both run the code of the RUNNING image's commit (MARKETMIND_BUILD_SHA of the ideas container; the safety tool is
@@ -195,15 +195,26 @@ try {
     } else {
         Rename-Item -LiteralPath $partial -NewName $day
     }
-    # retention: the newest N verified day folders; only folders named like a day are ever removed
+    # retention: the newest N verified day folders; only folders named like a day are ever removed, and (owner 6 Nov
+    # 2026: "data on D drive only to be deleted once a copy is done on external drive") only when Copy-BackupToDrive.ps1
+    # has a verified copy of that day on the external drive (<external_copy>\<PC>-volume-backup-<day>; that folder is
+    # renamed from .partial only after every file's SHA-256 matched). No drive or no copy = the day stays on D:.
     $keep = [int]$settings.AfterClose.keep_days
+    $external = [string]$settings.AfterClose.external_copy
+    # copy today's verified day to the external drive first (exit 2 = drive not attached: nothing is removed below)
+    if ($external) {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Copy-BackupToDrive.ps1') -Target $external -Kind volume-backup -LocalData (Split-Path -Parent $BackupRoot) *>&1 | Out-Host
+    }
     $days = @(Get-ChildItem -LiteralPath $BackupRoot -Directory | Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2}$' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'COMPLETE')) } | Sort-Object Name)
-    $removed = @()
+    $removed = @(); $keptNoCopy = @()
     if ($days.Count -gt $keep) {
-        foreach ($d in $days[0..($days.Count - $keep - 1)]) { Remove-Item -LiteralPath $d.FullName -Recurse -Force; $removed += $d.Name }
+        foreach ($d in $days[0..($days.Count - $keep - 1)]) {
+            if (Test-ExternalCopy -External $external -Day $d.Name) { Remove-Item -LiteralPath $d.FullName -Recurse -Force; $removed += $d.Name }
+            else { $keptNoCopy += $d.Name }
+        }
     }
     $files = 0; foreach ($p in $summary.Keys) { $files += [int]$summary[$p].files }
-    Finish $true "$final : $($volumes.Count) volumes, $files files verified (commit $buildSha)" @{ day = $day; files = $files; removed = $removed }
+    Finish $true "$final : $($volumes.Count) volumes, $files files verified (commit $buildSha)" @{ day = $day; files = $files; removed = $removed; kept_no_external_copy = $keptNoCopy }
 } catch {
     Finish $false "$($_.Exception.Message)"
 }

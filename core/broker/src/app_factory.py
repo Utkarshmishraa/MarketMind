@@ -185,9 +185,18 @@ async def lifespan(app: FastAPI):
         warm_parsed_caches()   # T-1675: disk only, in the background; never delays startup or health
         from src.controllers.session_controller import warm_inputs
         warm_inputs()   # T-2738: the Session checks' inputs, measured once in the background
+    # T-3020: last, the pages' first reads once through this app (shared/startup_warm.py; STARTUP_WARM_ENABLED=false
+    # in the unit tests, tests/conftest.py); /health/live and /health/ready answer 503 "warming" until it ended or
+    # its bound passed
+    from shared.startup_warm import asgi_getter
+    warm = getattr(app.state, "startup_warm", None)   # None: a bare app (create_app sets it; tests may not)
+    if warm is not None:
+        warm.start(asgi_getter(app))
     try:
         yield
     finally:
+        if warm is not None:
+            warm.stop()
         if workers_enabled:
             stop_journal()
             gateway_shadow.stop()
@@ -218,6 +227,9 @@ def create_app() -> FastAPI:
     )
 
     install_request_logging(app)
+    from shared.startup_warm import DEFAULT_BOUND_S, StartupWarm, enabled as warm_enabled
+    from src.services.startup_reads import BROKER_READS
+    app.state.startup_warm = StartupWarm(DEFAULT_BOUND_S, BROKER_READS, on=warm_enabled(), service="broker")   # T-3020
 
     from shared.observability.web_guard import install_cross_site_guard
     install_cross_site_guard(app)  # T-089 (its loopback origins include :3000 and :8001)

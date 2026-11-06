@@ -107,3 +107,29 @@ def test_gate_and_precheck_use_the_helper():
     assert "nm_for" in (ROOT / "scripts" / "release-gate.sh").read_text(encoding="utf-8")
     # T-1531: precheck runs the gate's own client suites, so it uses the gate's helper call
     assert 'release-gate.sh" --area "$WHAT"' in (ROOT / "scripts" / "precheck.sh").read_text(encoding="utf-8")
+
+
+@needs_node
+def test_t3026_two_work_copies_of_one_lock_share_one_install(tmp_path):
+    """T-3026 (owner 6 Nov 2026): keyed by '<work folder>-<hash>', each agent copy (vt2873, t3010-web...) installed the
+    same lock again: 105 folders, 53 GB. Now one folder per lock hash."""
+    app, deployed, env = setup(tmp_path, lock(xlsx="0.20.3", **{"@axe-core/playwright": "4.13.0"}))
+    other = tmp_path / "agent-copy" / "web"; other.mkdir(parents=True)
+    for name in ("package.json", "package-lock.json"):
+        (other / name).write_text((app / name).read_text())
+    assert nm_for(app, deployed, env) == nm_for(other, deployed, env)
+    assert (tmp_path / "calls").read_text().count("ci") == 1
+    assert len([p for p in (tmp_path / "cache").iterdir() if not p.name.startswith(".")]) == 1
+
+
+@needs_node
+def test_t3026_old_cache_folders_are_pruned_to_the_newest_three(tmp_path):
+    app, deployed, env = setup(tmp_path, lock(xlsx="0.20.3", **{"@axe-core/playwright": "4.13.0"}))
+    cache = tmp_path / "cache"; cache.mkdir()
+    for i in range(6):                                # old-style names from earlier work copies, oldest first
+        old = cache / f"vt{i}-aec76acb3091be0e"; (old / "node_modules").mkdir(parents=True)
+        os.utime(old, (1_700_000_000 + i, 1_700_000_000 + i))
+    used = nm_for(app, deployed, env)
+    left = sorted(p.name for p in cache.iterdir() if not p.name.startswith("."))
+    assert Path(used).parent.name in left and len(left) == 3
+    assert "vt0-aec76acb3091be0e" not in left and "vt5-aec76acb3091be0e" in left
