@@ -17,6 +17,7 @@ from collections import defaultdict
 from collections.abc import Callable, Mapping
 from dataclasses import fields
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from uuid import uuid4
 
 import httpx
@@ -59,6 +60,8 @@ from ideas.watch_market import OPTION_EXCHANGES
 from ideas.ideas.rvol import PriorProfiles
 from ideas.ideas.store import ABSENT_REASON, WITHDRAWN, IdeaStore
 from ideas import clock as clk
+from ideas import stage_timing
+from ideas.ideas import pass_record
 
 UNIVERSE_SOURCE = "https://niftyindices.com/IndexConstituent/ind_niftytotalmarket_list.csv"
 LIVE_SESSIONS = {"ACTIVE", "LATE_SESSION", "CLOSING"}
@@ -108,6 +111,10 @@ HISTORY_SENT: contextvars.ContextVar[datetime | None] = contextvars.ContextVar("
 # (and a past-session event is never routed as a live alert). An EXITS-ONLY pass now runs then: this pass's open idea
 # ids (picks.OPEN_STATUSES); _commit saves nothing else, so no new entry is ever made outside LIVE_SESSIONS.
 _EXITS_ONLY: contextvars.ContextVar[frozenset | None] = contextvars.ContextVar("ideas_exits_only", default=None)
+# T-3013: (today, ids of the stored ideas opened before today that have not ended) for the current slow pass; None = no
+# filtering (the fast pass, tests, other callers). _commit drops the past-session derivations no save can change.
+_SETTLED_PAST: contextvars.ContextVar[tuple[date, frozenset] | None] = contextvars.ContextVar("ideas_settled_past",
+                                                                                              default=None)
 # T-2402: longest a fast-pass lane's second look waits for the strike probe's background quote batch. Technical bound, no
 # trading value: the ideas client's option-quote timeout (liquidity._load_batch, at most 3 s) plus a margin.
 SECOND_LOOK_WAIT_S = 3.5
@@ -167,6 +174,20 @@ def note_first_refusals(first: dict, refused: Mapping[str, dict], session: date,
             continue
         if (first.get(key) or {}).get("session") != day:
             first[key] = {**record, "tried": list(record.get("tried") or []), "at": at.isoformat()}
+
+
+def drop_settled_past(fresh: list[Idea], today: date, open_past: frozenset) -> list[Idea]:
+    """T-3013 (live 5 Nov: the slow pass 50 s -> 170 s through the session). The slow lanes re-simulate 5 (option) / 15
+    (equity) sessions of every symbol each pass, and each symbol's ideas (option lane) or 16-symbol chunk (equity) went
+    to ``_commit``, which reads ALL of today's stored ideas with their full events, rebuilds them, stamps and labels the
+    batch and calls save_ideas, which then skips every past-session idea that is not stored (T-365) or already ended
+    (TERMINAL). So the work per pass grew with (symbols with any idea in those sessions) x (ideas stored today), and
+    most of it saved nothing. Dropped here: the ideas of a past session in which no idea of the batch is still open in
+    the store (``open_past``). A session is kept or dropped WHOLE, because the notification budget groups by
+    opened_session and the duplicate rule keys on it (policy.py), so what a kept idea is budgeted against is unchanged;
+    today's ideas are always kept. Every dropped idea is one save_ideas would have skipped: the saved result is the same."""
+    keep = {i.opened_session for i in fresh if i.opened_session < today and i.idea_id in open_past}
+    return [i for i in fresh if i.opened_session >= today or i.opened_session in keep]
 
 
 def exits_only(fresh: list[Idea], open_ids: frozenset | None) -> list[Idea]:
@@ -429,6 +450,9 @@ class IdeasService:
         self.tuning = PassTuning.from_env()
         # T-1429: the day's closed bars on disk, so a restart starts warm (None = memory only: tests, replay)
         self.bar_store = BarCacheStore(bar_cache_path) if bar_cache_path is not None else None
+        # T-3013 / T-2943: one line per pass (stage seconds + heap gauge) next to the decisions database; None = off
+        self.pass_log_dir = (Path(bar_cache_path).parent / pass_record.PASS_TIMINGS_DIR
+                             if bar_cache_path is not None else None)
         self.cache = BarCache(record=self.bar_store is not None)
         self._bars_restored: date | None = None
         self._restore_lock = asyncio.Lock()
@@ -964,8 +988,21 @@ class IdeasService:
         re-simulated everything, so a partial pass cannot hand out a slot twice. Only the fresh ideas are saved."""
         open_ids = _EXITS_ONLY.get()   # G7 #21: an exits-only pass saves the exits of open ideas only
         fresh_slow = exits_only(fresh_slow, open_ids)
+        settled = _SETTLED_PAST.get()   # T-3013: past-session derivations no save can change never reach the save
+        if settled is not None and fresh_slow:
+            fresh_slow = drop_settled_past(fresh_slow, *settled)
         if not fresh_slow + fresh_staged:
+            stage_timing.add("commits_skipped", 1)
             return 0
+        began = stage_timing.clock()
+        try:
+            return await self._commit_locked(fresh_slow, fresh_staged, now, params, sectors, bars_for, open_ids)
+        finally:
+            stage_timing.lap("commit_s", began)
+            stage_timing.add("commits", 1)
+
+    async def _commit_locked(self, fresh_slow: list[Idea], fresh_staged: list[Idea], now: datetime, params: dict,
+                             sectors: dict[str, str], bars_for, open_ids: frozenset | None) -> int:
         async with self.save_lock:
             today = now.astimezone(IST).date()
             stored = await asyncio.to_thread(self.store.ideas, None, 5000, today.isoformat(), False, 0, "full")
@@ -1252,19 +1289,29 @@ class IdeasService:
             return 0
         token = _EXITS_ONLY.set(open_ids)   # this pass only (reset below, never left on the caller's context)
         try:
-            return await self._slow_pass(now, mode)
+            with stage_timing.scope() as stages:   # T-3013: this pass's stage seconds (pass_record line)
+                return await self._slow_pass(now, mode, stages)
         finally:
             _EXITS_ONLY.reset(token)
 
-    async def _slow_pass(self, now: datetime, mode: str) -> int:
+    async def _slow_pass(self, now: datetime, mode: str, stages: dict | None = None) -> int:
         scan = await asyncio.to_thread(self.store.latest_scan)   # T-564: off the loop
         if not scan:
             return 0
         _PASS_LANE.set("slow")
         today = now.astimezone(IST).date()
         await self._day_ready(today)          # T-1429: a restart's one-off warm start, before the budget starts
+        open_past = await asyncio.to_thread(self.store.open_ids_before, today)   # T-3013 (drop_settled_past)
+        settled = _SETTLED_PAST.set((today, open_past))
+        try:
+            return await self._slow_pass_body(now, mode, scan, today, stages if stages is not None else {})
+        finally:
+            _SETTLED_PAST.reset(settled)
+
+    async def _slow_pass_body(self, now: datetime, mode: str, scan: dict, today: date, stages: dict) -> int:
         history_before = self.history_calls["slow"]
         began = clk.monotonic()
+        mark = stage_timing.clock()
         deadline = began + self.tuning.slow_budget_s
         # T-1249: the urgent equity sweep may not start requests in the option lane's reserved slice of the budget
         equity_deadline = began + self.tuning.slow_budget_s * (1.0 - self.tuning.option_budget_share)
@@ -1275,6 +1322,7 @@ class IdeasService:
         start = shared.session.fetch_start(today - timedelta(days=21))
         five_start = five_minute_start(today)
         active_ideas = await asyncio.to_thread(self.store.ideas, "ACTIVE", 5000, None, False, 0, "none")
+        stage_timing.lap("setup_s", mark)
         active = {i["symbol"] for i in active_ideas}
         active_options = {i["symbol"] for i in active_ideas if i["kind"] == "OPTION"}
         # T-1340: the contracts of ACTIVE intraday option ideas (their exits are decided on these 5m premium bars) and
@@ -1305,7 +1353,9 @@ class IdeasService:
             # an ACTIVE equity idea needs every bar (its stop / target); a symbol held only through an option idea is
             # screened like any watchlist symbol (its equity entries come from the same setups)
             active_equity = {i["symbol"] for i in active_ideas if i["kind"] != "OPTION"} & watch_set
+            mark = stage_timing.clock()
             triggered, quiet = await self._equity_triggered(today, sorted(watch_set - active_equity), params)
+            stage_timing.lap("equity_screen_s", mark)
             # at / beyond the trigger first, then the nearest; then the least recently seen
             by_age = lambda s: (0 if s in active_equity else 1 if s in triggered else 2,  # noqa: E731
                                 triggered.get(s, 0.0), seen.get(s, 0.0), s)
@@ -1321,9 +1371,11 @@ class IdeasService:
             # its reserved tail (T-1249).
             head = [s for s in watch if s in active_equity or s in triggered]   # a prefix of ``watch`` (by_age)
             option_began = clk.monotonic()
+            mark = option_mark = stage_timing.clock()
             entries_due: set[str] = set()
             candidates = await self._option_candidates(today, tokens, contracts, active_options, stop_first,
                                                        entries_due)
+            stage_timing.lap("option_candidates_s", mark)
             if mode == "exits":
                 candidates = [c for c in candidates if c[0] in active_options]
             # T-2029 fix 2 (alert timeliness review 26 Oct, C1: intraday option exits 84-150 s after their 5-minute
@@ -1348,15 +1400,18 @@ class IdeasService:
                         first_seconds.append(clk.monotonic() - option_began)
             first_lane = asyncio.ensure_future(due_lane()) if due else None
             await asyncio.sleep(0)   # the first lane's first requests are queued before the equity head's
+            mark = stage_timing.clock()
             created = await self._equity_sweep(head, tokens, start, now, equity_deadline, params, sectors) if head else 0
             option_lane = asyncio.ensure_future(
                 self._option_lane(rest, tokens, contracts, five_start, now, deadline, params, sectors,
                                   held_contracts, carry))
             created += await self._equity_sweep(watch[len(head):], tokens, start, now, equity_deadline, params,
                                                 sectors)
+            stage_timing.lap("equity_urgent_wall_s", mark)
             option_created, done, rest_saved = await option_lane
             first_created, first_done, saved = (await first_lane if first_lane is not None
                                                 else (0, [], {"entries": [], "late": []}))
+            stage_timing.lap("option_lane_wall_s", option_mark)
         finally:
             for lane_task in (first_lane, option_lane):
                 if lane_task is not None and not lane_task.done():
@@ -1367,8 +1422,12 @@ class IdeasService:
         lane = self._option_lane_summary(candidates, done, saved, clk.monotonic() - option_began)
         lane.update(first=len(due), first_seconds=round(first_seconds[0], 1) if first_seconds else None)
         # T-568: the quiet equity symbols last, within the same budget (still visited; they cannot enter now)
+        mark = stage_timing.clock()
         created += await self._equity_sweep(background, tokens, start, now, deadline, params, sectors)
+        stage_timing.lap("equity_quiet_wall_s", mark)
+        mark = stage_timing.clock()
         await self._persist_bars(today)
+        stage_timing.lap("persist_bars_s", mark)
         history = self.history_calls["slow"] - history_before
         self.state["last_intraday_pass"] = now.isoformat()
         self.state.setdefault("timeliness", {}).update(
@@ -1380,7 +1439,26 @@ class IdeasService:
                   " option_skipped=%d option_entries=%d option_late=%d option_max_entry_delay_s=%s history_calls=%d",
                   clk.monotonic() - began, len(watch), len(background), lane["candidates"], lane["reached"],
                   lane["skipped"], lane["entries"], lane["late"], lane["max_entry_delay_s"], history)
+        await self._record_pass("slow", now, today, clk.monotonic() - began, stages,
+                                {"mode": mode, "equity_urgent": len(watch), "equity_quiet": len(background),
+                                 "option_candidates": lane["candidates"], "option_reached": lane["reached"],
+                                 "option_first": len(due), "history_calls": history, "created": created,
+                                 "open_past_ideas": len(_SETTLED_PAST.get()[1])})
         return created
+
+    async def _record_pass(self, lane: str, now: datetime, today: date, seconds: float, stages: dict,
+                           counts: dict) -> None:
+        """T-3013 / T-2943: this pass's line in pass-timings/<session>.jsonl (pass_record): wall seconds, the stage
+        seconds and counts, and the heap gauge. Measurement only; never fails the pass."""
+        if self.pass_log_dir is None:
+            return
+        try:
+            heap = pass_record.heap_gauge(self)
+        except Exception as exc:  # noqa: BLE001 - measurement never fails a pass
+            heap = {"error": type(exc).__name__}
+        row = {"at": now.isoformat(), "lane": lane, "seconds": round(seconds, 2),
+               "stages": {k: round(v, 3) for k, v in stages.items()}, "counts": counts, "heap": heap}
+        await asyncio.to_thread(pass_record.safe_append, self.pass_log_dir, today, row)
 
     async def _option_candidates(self, today: date, tokens: dict[str, int], contracts: dict[str, list[Contract]],
                                  active_options: set[str],
@@ -1537,7 +1615,9 @@ class IdeasService:
                 held = self.cache.bars(c.instrument_token, "5m", five_start)
                 if held:
                     option_bars[c.instrument_token] = held
+            mark = stage_timing.clock()
             ideas = simulate_options(symbol, daily, five, sessions, contracts[symbol], option_bars, params, notes)
+            stage_timing.lap("simulate_options_s", mark)
             missing = {by_symbol[n.detail].instrument_token for n in notes
                        if n.code == "OPTION_HISTORY_MISSING" and n.detail in by_symbol} - set(option_bars)
             # T-1429: a contract cached by an earlier pass (an older session's signal chose it) whose premium is now
@@ -1610,7 +1690,9 @@ class IdeasService:
                     self._slow_seen[symbol] = clk.monotonic()
                     intraday = self.cache.bars(tokens[symbol], "15m", start)
                     sessions = sorted({b.session for b in intraday})[-15:]
+                    mark = stage_timing.clock()
                     collected += simulate_equity(symbol, daily_of[symbol], intraday, 15, sessions, params)
+                    stage_timing.lap("simulate_equity_s", mark)
                 created += await self._commit(collected, [], now, params, sectors, None)
         finally:
             if pending is not None and not pending.done():
@@ -1684,6 +1766,9 @@ class IdeasService:
                   view.get("history_reads_per_cycle"), view.get("scanner_listed"), view.get("scanner_checked"),
                   view.get("scanner_oldest_wait_s"), view.get("strike_second_look"),
                   view.get("strike_second_look_resolved"))
+        await self._record_pass("fast", now, today, view["last_fast_pass_seconds"], {},
+                                {"armed": view.get("fast_armed", 0), "screen": view.get("fast_screen"),
+                                 "history_calls": view["fast_history_calls"], "created": created})
         return created
 
     async def _renew_stream_leases(self, today: date, params: dict) -> None:
