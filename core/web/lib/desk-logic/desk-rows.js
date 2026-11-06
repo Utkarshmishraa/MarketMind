@@ -634,6 +634,7 @@
   // silent_reasons rule) says so; the minimum score is the ideas config's notifications.min_equity_score.
   const LIVE_PAPER_STATUSES = Object.freeze(['ACTIVE']);
   function notAlertedReason(idea, limits) {
+    if (idea?.silent_reasons?.not_taken) return `Not taken: ${idea.silent_reasons.not_taken.why || 'a loss filter fails'}`;   // the verdict its entry would meet
     if (!idea || idea.notify !== false) return '';
     const r = idea.silent_reasons && typeof idea.silent_reasons === 'object' ? (idea.silent_reasons['*'] || Object.values(idea.silent_reasons)[0] || {}) : {};
     const code = String(r.reason || 'unknown');
@@ -656,6 +657,7 @@
       const level = num(d.level) && d.level > 0 ? d.level : null, spot = num(d.spot) && d.spot > 0 ? d.spot : null;
       const since = `watching since ${stamp(itemTimeIso(item))} IST`;
       const idx = !c;   // an index-levels watch (above / below levels, no contract)
+      const noStrike = idx && d.strike_pending ? String(d.strike_pending.text || 'No strike chosen yet') : '';   // a setup seen before a strike passed its quote check
       const side = idx ? '' : watchSide(ideaSideOf(item, null).label);
       // T-1348 audit: the live premium (item.quote_display: LIVE / STALE with its age, or why there is none) and the
       // event's spot labelled with its time and age (no live underlying is on this answer, so the distance is from it)
@@ -667,12 +669,12 @@
         targets: (idea?.targets || []).filter(num), stop: num(idea?.stop) ? idea.stop : null, voidAt: num(idea?.underlying_invalidation) ? idea.underlying_invalidation : null, sym};
       out.push(baseRow({key: `watch:${item.event_id}`, lane: 'entrywait', kind: 'watch', group: idx ? 'index' : 'watch', src: item, sortAt: tsOf(itemTimeIso(item)),
         symbol: c ? c.tradingsymbol : null, exchange: c ? (c.exchange || 'NFO') : 'NSE', ideaId: pay.idea_id || null, token: c ? c.instrument_token : null, segment: item.segment || 'FNO',
-        name: idx ? `${pay.symbol || item.symbol || 'NIFTY'} levels` : displayName(c, pay.symbol || item.symbol), side,
-        sub: idx ? `${num(pay.bullish_above) ? `above ${price(pay.bullish_above)}` : ''}${num(pay.bearish_below) ? ` · below ${price(pay.bearish_below)}` : ''} · ${since}`
+        name: noStrike ? `${pay.symbol || item.symbol} ${d.option_type || ''} setup` : idx ? `${pay.symbol || item.symbol || 'NIFTY'} levels` : displayName(c, pay.symbol || item.symbol), side,
+        sub: noStrike ? `${noStrike} · ${since}` : idx ? `${num(pay.bullish_above) ? `above ${price(pay.bullish_above)}` : ''}${num(pay.bearish_below) ? ` · below ${price(pay.bearish_below)}` : ''} · ${since}`
           : `${side} · ${approachText(level, spot, null)} · ${since}`,
-        line2: idx ? '' : [`premium ${premiumLine(prem)}`, facts.spotText].join(' · '), waitFacts: facts, indexQuote,
+        line2: noStrike ? noStrike : idx ? '' : [`premium ${premiumLine(prem)}`, facts.spotText].join(' · '), waitFacts: facts, indexQuote,
         dist: approachDist(level, spot) ? `${approachDist(level, spot)} (from the ${stamp(itemTimeIso(item))} spot)` : '', distPct: approachPct(level, spot),
-        lvl: idx ? '' : level !== null ? `trigger ${price(level)} (underlying) · entry not set yet` : 'trigger not in this answer',
+        lvl: idx && !noStrike ? '' : level !== null ? `trigger ${price(level)} (underlying) · entry not set yet` : 'trigger not in this answer',
         metric: indexQuote ? price(indexQuote.value) : '', chip: {text: waitChip(approachPct(level, spot)), tone: 'info'}, tier: 'info', test: Boolean(ctx.test), desk: deskVerdict(item)}));
     }
     const today = istDay(new Date(ctx.now).toISOString());
@@ -725,6 +727,7 @@
   const exitOf = events => {
     for (const e of (Array.isArray(events) ? events : []).slice().reverse()) {
       const t = String(e && e.type || '').toUpperCase();
+      if (t === 'IDEA_CANCELLED' && e.detail?.reason === 'LOSS_FILTER') return {label: 'NOT TAKEN', at: e.at || null, type: t};
       for (const [re, f] of EXIT_LABEL) { const m = re.exec(t); if (m) return {label: f(m), at: e.at || null, type: t}; }
     }
     return null;
@@ -763,7 +766,7 @@
       const label = exit ? exit.label : st === 'CONVERTED' ? 'CONVERTED' : 'CLOSED';
       return out('ended', label, {sub: STOPPED_LABELS.has(label) ? 'stopped' : 'win/exit', at: exit ? exit.at : null, ...(approved ? {} : {paper: true, paperText: `paper: ${label}${exit && exit.at ? ` ${istClock(exit.at)}` : ''}`})});
     }
-    if (ENDED_STATUS[st]) return out('ended', ENDED_STATUS[st], {sub: 'did not happen', at: exit ? exit.at : null, ...(st === 'EXPIRED' ? {reason: 'entry not triggered'} : {})});
+    if (ENDED_STATUS[st]) return out('ended', exit?.label === 'NOT TAKEN' ? exit.label : ENDED_STATUS[st], {sub: 'did not happen', at: exit ? exit.at : null, ...(st === 'EXPIRED' ? {reason: 'entry not triggered'} : {})});
     if (inbox) return out('approve', inbox || 'UNKNOWN', {sub: 'UNKNOWN STATE'});
     return out('watch', st || 'UNKNOWN', {sub: 'UNKNOWN STATE'});
   }
@@ -852,7 +855,7 @@
   }
   // the fold header of Ended today: counts by label, every row of the lane on this tab
   const COUNT_WORD = l => (l === 'LAPSED' ? 'lapsed' : l === 'REJECTED' ? 'rejected' : l === 'SKIPPED' ? 'skipped' : STOPPED_LABELS.has(l) ? 'stopped' : /✓/.test(l) ? 'target'
-    : ['EXPIRED', 'CANCELLED', 'WITHDRAWN', 'STOPPED ON UNDERLYING', 'INVALID', 'NOT LISTED', 'INVALID CONTRACT'].includes(l) ? 'expired' : ['TIME EXIT', 'EXPIRY EXIT', 'PLAN EXIT', 'CLOSED'].includes(l) ? 'closed' : l === 'OPEN AT CLOSE' ? 'open at close' : 'other');
+    : ['EXPIRED', 'CANCELLED', 'NOT TAKEN', 'WITHDRAWN', 'STOPPED ON UNDERLYING', 'INVALID', 'NOT LISTED', 'INVALID CONTRACT'].includes(l) ? 'expired' : ['TIME EXIT', 'EXPIRY EXIT', 'PLAN EXIT', 'CLOSED'].includes(l) ? 'closed' : l === 'OPEN AT CLOSE' ? 'open at close' : 'other');
   function endedCounts(rows) {
     const by = {};
     for (const r of rows || []) if (r.lane === 'ended') { const w = COUNT_WORD(r.stage?.label || r.chip?.text || ''); by[w] = (by[w] || 0) + 1; }
