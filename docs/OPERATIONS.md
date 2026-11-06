@@ -546,7 +546,7 @@ By hand, because NSE's terms bar scripts. Files are ignored by git and never com
    - Stock: [All Reports, Capital Market](https://www.nseindia.com/all-reports), report "CM - Common Bhavcopy" (about 0.2 MB a day).
      Save in `local-datahavcopy-inbox\cm`.
    - F&O: [All Reports, Derivatives](https://www.nseindia.com/all-reports-derivatives), Equity Derivatives, report "F&O - Common
-     Bhavcopy" (about 1.2 MB a day). Save in `local-datahavcopy-inboxo`.
+     Bhavcopy" (about 1.2 MB a day). Save in `local-databhavcopy-inboxo`.
 3. Dates: first 1 Oct 2025 to 13 Oct 2026 (about 260 trading days each, about 400 MB). Optional later, back to Sep 2016 (about
    2,500 days each), only if the first year looks promising. Files before 8 Jul 2024 may use NSE's older format.
 4. Then the lead copies them to `<data root>/cm_bhavcopy`, runs `python -m backtest.tools.cm_bhavcopy`, builds the
