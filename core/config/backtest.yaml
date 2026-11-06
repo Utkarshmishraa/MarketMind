@@ -357,9 +357,13 @@ gate_cache:
 # T-971: how `run` computes (never what): changing these never changes a trade, so they are not in the gate cache
 # version. Workers: env MIA_BACKTEST_WORKERS or `run --workers N` win; 0 = min(max_workers, CPUs - 1); inside
 # market hours (fetch.blackout_ist weekdays) at most half the CPUs. CPUs = the container's quota, not the host's.
+# T-3134 (owner 6 Nov 2026): 16 CPUs off-market give 10 workers, 14 in session give 7. Memory sets this, not the CPUs:
+# the jobs limit stays 6 GB; 10 workers is the most ever observed (6 Nov rebuild, T-3130: 3,335 MB of 6,144 MB in the
+# hourly memory series, about 334 MB a worker, no out-of-memory row). Hourly samples can miss the peak, and a 5 Nov run at
+# 4 CPUs also reached 3,464 MB, so 14 workers (about 350 MB each) is unproven: raise it only after a measured run.
 parallel:
   workers: 0
-  max_workers: 4
+  max_workers: 10
   max_tasks_per_worker: 200             # a worker process is replaced after this many symbols (bounds memory growth)
   incremental: true                     # compute only sessions after each symbol's stored resume point; `run --full` ignores it
 
