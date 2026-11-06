@@ -344,7 +344,8 @@ class EngineBars:
                          # T-2430 (stream): windows the engine served in part, and the bars served by label
                          "option_engine_partial": 0, "option_stream_bars": 0, "option_fallback_bars": 0,
                          # T-2892: why a stream-mode option read went to history (they add up to its history reads)
-                         "option_history_not_on_stream": 0, "option_history_stream_starting": 0,
+                         "option_history_not_on_stream": 0, "option_history_engine_backoff": 0,
+                         "option_history_stream_starting": 0,
                          "option_history_before_stream": 0, "option_history_behind": 0,
                          # T-3024: reads split into stored days + today's stream; the stored days' history reads (no
                          # Kite call while market-data holds them); option bars of closed days (not a fallback)
@@ -580,8 +581,11 @@ async def _option_stream(engine: EngineBars, client, token: int, interval: str, 
     if part is None:
         # T-2892: why the stream missed it, so the live check can tell a contract never leased (or the engine down)
         # from one whose lease has just started (no tick or back-fill yet)
-        off = engine._unknown.get(token, 0.0) > engine._clock() or engine._clock() < engine._down_until
-        _bump(engine, "option_history_not_on_stream" if off else "option_history_stream_starting")
+        # T-3172: and from an engine in back-off, which says nothing about the contract
+        now = engine._clock()
+        _bump(engine, "option_history_engine_backoff" if now < engine._down_until
+              else "option_history_not_on_stream" if engine._unknown.get(token, 0.0) > now
+              else "option_history_stream_starting")
         _bump(engine, "option_history_reads")
         fetched = _labelled(await history(token, interval, start, end), SOURCE_FALLBACK)
         _bump_fallback(engine, fetched, start, end, RESAMPLE_MINUTES[interval])
