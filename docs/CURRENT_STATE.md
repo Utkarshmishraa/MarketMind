@@ -26,7 +26,7 @@
 - 6 Nov 07:18 IST · `5c8a0a41` · deployed, check passed · every service at 5c8a0a41; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (50):
+**Open P0/P1 tickets** (51):
 
 - T-2897 P0 (in review): After an add a held leg shows three different risk figures (NIFTY26NOV24500CE 5 Nov 11:03: risk_at_stop Rs 11…
 - T-1581 P1 (blocked): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
@@ -53,13 +53,13 @@
 - T-2762 P1 (in review): Confirmation groups (mandate 4.1-4.2): 7 groups, one vote each, stored at signal time, trend-contradiction wa…
 - T-2769 P1 (in review): Forward paper test: NIFTY BANK Supertrend(7,4) flip on 30m, ATM option, exit on opposite flip or 15:15 (PROMI…
 - T-2770 P1 (in review): Nightly backtest + research loop at multiple timeframes (5m, 15m, 30m, 60m, daily) for every candidate strate…
-- … and 25 more (Development page)
+- … and 26 more (Development page)
 
 **Waits on the owner** (0; the Development page's Needs you rule):
 
 - none
 
-**In-session checks pending** (37; open tickets whose notes say Monday or in session):
+**In-session checks pending** (38; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (todo): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -86,7 +86,7 @@
 - T-2891 (in review): Past-session Day Review read takes 4.9 s in session (GET /api/ideas/day-review?session=2026-11-04, budget 500…
 - T-2893 (in review): market-data /api/market/option-quotes still ~1.4-2.0 s p95 in session for orchestrator-liquidity (budget 500…
 - T-2930 (todo): Desk (/orchestrator) page settles 4.0 s p95 on 5 Nov (38 views; desk/watch read 1.4-2.2 s) - acceptance: 15:3…
-- … and 12 more (Development page)
+- … and 13 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
