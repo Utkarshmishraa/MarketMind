@@ -57,6 +57,7 @@ def group_line(rows: list[dict], key: str) -> dict:
     for r in priced:
         day[r["session"]] += r[key]["net_r"]
     stressed = [p["st_r"] for p in results if p.get("st_r") is not None]
+    stressed_rs = [p["st_rs"] for p in results if p.get("st_rs") is not None]
     worst, best = min(priced, key=lambda r: r[key]["net_r"]), max(priced, key=lambda r: r[key]["net_r"])
     ci = session_ci(priced, key)
     out.update(
@@ -67,6 +68,7 @@ def group_line(rows: list[dict], key: str) -> dict:
         winners=sum(v > 0 for v in net), rs_per_lot=round(mean(p["net_rs"] for p in results)),
         rs_total=round(sum(p["net_rs"] for p in results)),
         stress_r=round(mean(stressed), 3) if stressed else None,
+        stress_rs_per_lot=round(mean(stressed_rs)) if stressed_rs else None,
         worst_day_r=round(min(day.values()), 1), best_day_r=round(max(day.values()), 1),
         worst=_named(worst, key), best=_named(best, key))
     out["t1_pct"] = round(out["t1"] / n * 100)

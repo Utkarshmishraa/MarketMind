@@ -22,6 +22,9 @@ own quoted half spread is wider, plus the measured median stop slippage.
     python -m backtest.tools.alert_filter_lab --data <copy dir> --from 2026-10-15 --to 2026-11-06 --report-day 2026-11-06
            --grid --out result.json --txt result.txt [--config setup.json]
     python -m backtest.tools.alert_filter_lab --register <12-hex gate version>   (the tried variants, trial register)
+
+The Backtest page's 'Test a setup' job (``backtest.setup_runs``) calls ``run`` with ``single=True`` on the live volumes
+(``DataPaths``, read-only): the edited config is the one reading, and 'Add nearby settings' is the grid around that config.
 """
 from __future__ import annotations
 
@@ -32,6 +35,7 @@ import json
 import re
 import sqlite3
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from itertools import product
 from pathlib import Path
@@ -60,17 +64,19 @@ MIN_INDEX_VOLUME_MINUTES = 300       # of 360: 21 and 22 Oct NIFTY hold 275 and 
 STRESS_EXTRA_PCT = {"stock": 1.0, "index": 0.3}
 ENTRY_EVENTS, CARD_EVENTS = ("ACTIVATED", "NEW_IDEA"), ("IDEA", "NEW_IDEA", "WATCHLIST")
 TARGET_EVENTS = ("TARGET_1_HIT", "TARGET_2_HIT", "TARGET_3_HIT")
+WINNERS_DAY = "2026-11-06"           # the day the owner named the winners below, and the day the setup was chosen after
 WINNERS = (("NIFTY", "24500"), ("BANKNIFTY", "57900"), ("ICICIBANK", None), ("GLENMARK", None), ("HAVELLS", None),
            ("YESBANK", None))
 GRID = {"ema_slow": (20, 21), "min_ratio": (1.2, 1.5, 2.0), "cross_within": (1, 2, 3),
         "supertrends": (((7, 3),), ((10, 3),), ((7, 3), (10, 3)))}
+SINGLE_READING = "Your setup"
 READINGS = {"A is green (default)": {},
             "B crossing: both flip within 1": {"supertrend": {"require_flip": True}},
             "B2 crossing: any flips within 3": {"supertrend": {"require_flip": True, "flip_scope": "any", "flip_within_bars": 3}}}
 
 
-def grid_name(slow: int, ratio: float, within: int, sts) -> str:
-    return f"EMA9/{slow}|V{ratio:g}|X{within}|ST{'+'.join(f'{p},{m}' for p, m in sts)}|GREEN"
+def grid_name(slow: int, ratio: float, within: int, sts, fast: int = 9) -> str:
+    return f"EMA{fast}/{slow}|V{ratio:g}|X{within}|ST{'+'.join(f'{p},{m}' for p, m in sts)}|GREEN"
 
 
 GRID_VARIANTS = [grid_name(*combo) for combo in product(*GRID.values())]
@@ -83,6 +89,30 @@ def grid_config(slow: int, ratio: float, within: int, sts) -> dict:
             "supertrend": {"settings": [list(s) for s in sts]}}
 
 
+def nearby_grid(config: dict) -> dict:
+    """The settings around ``config``, in GRID's shape; the defaults give GRID itself. The slow line and one above it; the
+    volume bar 20 % lower, as set and a third higher; three cross windows from one below; each Supertrend alone and all."""
+    low, high = af.RANGES["ema.slow"][1:]
+    slow = config["ema"]["slow"]
+    least, most = af.RANGES["volume.min_ratio"][1:]
+    ratio = config["volume"]["min_ratio"]
+    top = af.RANGES["ema.cross_within_bars"][2]
+    start = max(1, config["ema"]["cross_within_bars"] - 1)
+    settings = tuple(tuple(s) for s in config["supertrend"]["settings"])
+    return {"ema_slow": tuple(v for v in (slow, slow + 1) if low <= v <= high),
+            "min_ratio": tuple(sorted({v for v in (round(ratio * 0.8, 2), ratio, round(ratio * 4 / 3, 2)) if least <= v <= most})),
+            "cross_within": tuple(v for v in (start, start + 1, start + 2) if v <= top),
+            "supertrends": tuple(dict.fromkeys([*((s,) for s in settings), settings]))}
+
+
+def with_grid(config: dict, combo: tuple) -> dict:
+    """``config`` with one grid combination over it: the other settings (timeframe, extras) stay as the owner set them."""
+    merged = copy.deepcopy(config)
+    for group, values in grid_config(*combo).items():
+        merged[group].update(values)
+    return merged
+
+
 def _parse(text) -> datetime | None:
     if not text:
         return None
@@ -91,6 +121,22 @@ def _parse(text) -> datetime | None:
     except ValueError:
         return None
     return (moment if moment.tzinfo else moment.replace(tzinfo=IST)).astimezone(IST)
+
+
+@dataclass(frozen=True)
+class DataPaths:
+    """Where one run reads from: an after-close copy (``paths_of(<copy dir>)``) or the jobs container's own mounts."""
+    ideas_db: Path
+    ledger_db: Path
+    replay: Path
+
+
+def paths_of(where) -> DataPaths:
+    if isinstance(where, DataPaths):
+        return where
+    root = Path(where)
+    return DataPaths(root / "orchestrator-state" / "data" / "orchestrator.sqlite3",
+                     root / "jobs-state" / "data" / "orchestrator-paper-ledger.sqlite3", root / "replay-data" / "data")
 
 
 def _ro(path: Path) -> sqlite3.Connection:
@@ -119,7 +165,7 @@ class RecordedBars:
     minute, market_minds/bars_1m}."""
 
     def __init__(self, root: Path, sessions: list[str]) -> None:
-        self.data = Path(root) / "replay-data" / "data"
+        self.data = paths_of(root).replay
         self.sessions = sessions
         self.sources: dict[str, dict[str, str]] = {}
         self._held: dict[str, list[Bar]] = {}
@@ -233,10 +279,10 @@ def walk_option(row: dict, bars: list[Bar], targets: list[float], params: dict, 
 
 
 def _stressed(row: dict, p: dict, slip_r: float) -> dict:
-    """p with st_r: the review's stress on one priced option idea (T-3094 evidence section 0)."""
+    """p with st_r and st_rs: the review's stress on one priced option idea (T-3094 evidence section 0)."""
     lot, risk = row["lot"], row["risk"]
     if not (lot and risk) or row["kind"] != "OPTION":
-        return {**p, "st_r": None}
+        return {**p, "st_r": None, "st_rs": None}
     base = STRESS_EXTRA_PCT["index" if row["is_index"] else "stock"]
     spread = row.get("spread_pct")
     if spread is not None:
@@ -244,13 +290,15 @@ def _stressed(row: dict, p: dict, slip_r: float) -> dict:
     premium = (row["fill"] or row["card"] or 0) * lot
     side_value = premium + (p.get("exit") or 0) * lot
     slip = slip_r * risk * lot if p["exit_type"] in STOP_HIT_KINDS else 0
-    return {**p, "st_r": round((p["net_rs"] - side_value * base / 100 - slip) / (risk * lot), 4)}
+    stressed = p["net_rs"] - side_value * base / 100 - slip
+    return {**p, "st_r": round(stressed / (risk * lot), 4), "st_rs": round(stressed, 2)}
 
 
 def load_ideas(root: Path, date_from: str, date_to: str, bars: RecordedBars | None = None) -> list[dict]:
     """One row per stored idea of the range with its facts and both outcome samples (read-only)."""
-    main = _ro(Path(root) / "orchestrator-state" / "data" / "orchestrator.sqlite3")
-    ledger_db = _ro(Path(root) / "jobs-state" / "data" / "orchestrator-paper-ledger.sqlite3")
+    paths = paths_of(root)
+    main = _ro(paths.ideas_db)
+    ledger_db = _ro(paths.ledger_db)
     span = (date_from, date_to)
     ideas = main.execute("select idea_id,kind,symbol,side,family,status,opened_session,entry_at,payload_json from ideas "
                          "where opened_session between ? and ?", span).fetchall()
@@ -325,7 +373,7 @@ def load_ideas(root: Path, date_from: str, date_to: str, bars: RecordedBars | No
 
 def attached_count(root: Path, date_from: str, date_to: str) -> int:
     """Ideas attached to a live idea (the notify log only): no symbol, contract or levels are stored, so none can run."""
-    main = _ro(Path(root) / "orchestrator-state" / "data" / "orchestrator.sqlite3")
+    main = _ro(paths_of(root).ideas_db)
     try:
         return main.execute("select count(distinct idea_id) from idea_notify_log where reason='attached_to_live_idea' "
                             "and session between ? and ?", (date_from, date_to)).fetchone()[0]
@@ -360,14 +408,21 @@ def _options(rows: list[dict]) -> list[dict]:
 
 
 def robustness(picked: list[dict], options: list[dict], report_day: str | None) -> dict:
-    """The same figures without the day the setup was chosen on, and without the single best idea of each sample."""
+    """The same figures without the day the setup was chosen on, without its best day, and without the single best idea
+    of each sample."""
     out = {}
     for key in ("recorded", "todays"):
         priced = [r for r in picked if r.get(key)]
         rest = [r for r in priced if r["session"] != report_day]
         best = max(priced, key=lambda r: r[key]["net_r"]) if priced else None
+        by_day: Counter = Counter()
+        for r in priced:
+            by_day[r["session"]] += r[key]["net_r"]
+        best_day = max(by_day, key=by_day.get) if by_day else None
         out[key] = {"without_report_day": rep.group_line(rest, key),
                     "without_report_day_random": rep.random_pick_benchmark(rest, options, key),
+                    "best_day": best_day,
+                    "without_best_day": rep.group_line([r for r in priced if r["session"] != best_day], key),
                     "without_best_idea": rep.group_line([r for r in priced if r is not best], key)}
     return out
 
@@ -414,15 +469,24 @@ def winners_check(rows: list[dict], day: str) -> list[dict]:
     return out
 
 
-def run_grid(rows: list[dict], bars_of, nifty: list[Bar], memo: dict, report_day: str | None = None) -> list[dict]:
-    """The sensitivity grid on one sample of ideas; both outcome samples per combination."""
+def run_grid(rows: list[dict], bars_of, nifty: list[Bar], memo: dict, report_day: str | None = None,
+             base: dict | None = None) -> list[dict]:
+    """The sensitivity grid on one sample of ideas; both outcome samples per combination. ``base``: a setup, whose nearby
+    settings are the grid (the other settings stay as set); none = the fixed GRID on the defaults. A combination the setup
+    makes impossible (slow line not above the fast one) is left out, not counted."""
     out = []
-    for combo in product(*GRID.values()):
-        evaluated = _options(evaluate_rows(rows, bars_of, grid_config(*combo), nifty, memo))
+    config = base or af.DEFAULT_CONFIG
+    fast = config["ema"]["fast"]
+    for combo in product(*(nearby_grid(base) if base else GRID).values()):
+        if combo[0] <= fast:
+            continue
+        evaluated = _options(evaluate_rows(rows, bars_of, with_grid(config, combo), nifty, memo))
         picked = [r for r in evaluated if r["verdict"] == af.QUALIFIES]
         rec, tod = rep.group_line(picked, "recorded"), rep.group_line(picked, "todays")
         rest = rep.group_line([r for r in picked if r["session"] != report_day], "recorded")
-        out.append({"variant": grid_name(*combo), "qualify": len(picked),
+        out.append({"variant": grid_name(*combo, fast=fast), "qualify": len(picked),
+                    "settings": {"slow": combo[0], "min_ratio": combo[1], "cross_within": combo[2],
+                                 "supertrends": [list(s) for s in combo[3]]},
                     "without_report_day": {k: rest.get(k) for k in ("priced", "mean_r", "ci95")},
                     "winners_caught": [w["idea"] for w in winners_check(evaluated, report_day) if w["verdict"] == af.QUALIFIES]
                     if report_day else [],
@@ -447,12 +511,14 @@ def source_counts(rows: list[dict], bars: RecordedBars) -> dict:
     return dict(Counter((bars.sources.get(r["symbol"]) or {}).get(r["session"], "MISSING") for r in rows))
 
 
-def run(root: Path, date_from: str, date_to: str, config: dict | None = None, report_day: str | None = None,
-        grid: bool = False) -> dict:
-    """The whole lab on one copy of the data; returns the result (the job's call; nothing is written here)."""
+def run(root, date_from: str, date_to: str, config: dict | None = None, report_day: str | None = None,
+        grid: bool = False, single: bool = False) -> dict:
+    """The whole lab on one copy of the data; returns the result (the job's call; nothing is written here). ``root``: a
+    copy's folder or ``DataPaths``. ``single``: ``config`` as it stands is the one reading, and the grid is the settings
+    around it; otherwise the three fixed readings of the owner's sentence and the fixed grid."""
     cfg = af.validate_config(config)
-    root = Path(root)
-    main = _ro(root / "orchestrator-state" / "data" / "orchestrator.sqlite3")
+    root = paths_of(root)
+    main = _ro(root.ideas_db)
     sessions = [r[0] for r in main.execute("select distinct opened_session from ideas where opened_session between ? and ? "
                                            "order by 1", (date_from, date_to))]
     main.close()
@@ -462,11 +528,12 @@ def run(root: Path, date_from: str, date_to: str, config: dict | None = None, re
     nifty = bars.underlying("NIFTY")
     bars_of = bars.underlying
     evaluated = {}
-    for name, change in READINGS.items():
+    readings = {SINGLE_READING: {}} if single else READINGS
+    for name, change in readings.items():
         merged = copy.deepcopy(cfg)
         merged["supertrend"].update(change.get("supertrend", {}))
         evaluated[name] = evaluate_rows(rows, bars_of, merged, nifty, memo)
-    default = next(iter(READINGS))
+    default = next(iter(readings))
     result = {"label": LABEL, "ticket": TICKET, "from": date_from, "to": date_to, "sessions": sessions, "config": cfg,
               "counts": {"ideas": len(rows), "kinds": dict(Counter(r["kind"] for r in rows)),
                          "entered": sum(r["entered"] for r in rows),
@@ -486,7 +553,7 @@ def run(root: Path, date_from: str, date_to: str, config: dict | None = None, re
                          "winners": winners_check(day_rows[default], report_day),
                          "attached_not_evaluable": attached_count(root, report_day, report_day)}
     if grid:
-        result["grid"] = run_grid(rows, bars_of, nifty, memo, report_day)
+        result["grid"] = run_grid(rows, bars_of, nifty, memo, report_day, cfg if single else None)
         at_card = evaluate_rows(rows, bars_of, {**cfg, "evaluate_at": "card"}, nifty, memo)
         result["at_card"] = {"verdicts": dict(Counter(r["verdict"] for r in _options(at_card))),
                              "as_recorded": rep.group_line([r for r in _options(at_card) if r["verdict"] == af.QUALIFIES], "recorded")}
