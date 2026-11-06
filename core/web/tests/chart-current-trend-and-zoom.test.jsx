@@ -97,7 +97,7 @@ describe('zoom and pan', () => {
     timeframe: '15minute', nowSec: at(20) + 660, config, view, groupsOn: LEVEL_GROUPS_DEFAULT, visible }).trend;
 
   it('an option premium chart draws none and says the lines belong to the underlying; its underlying view still draws them', () => {
-    const on = basis => deriveChart({ payload: { candles: [...NIFTY], levels: { swings: derive(null) && undefined } },
+    const on = basis => deriveChart({ payload: { candles: [...NIFTY], levels: {} },
       timeframe: '15minute', nowSec: at(20) + 660, config, view: { ...view, option: true, basis }, groupsOn: LEVEL_GROUPS_DEFAULT, visible: null }).trend;
     expect(on('premium').lines).toEqual([]);
     expect(on('premium').reason).toContain('underlying');
