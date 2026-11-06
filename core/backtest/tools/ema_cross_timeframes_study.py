@@ -33,7 +33,7 @@ import numpy as np
 from backtest import alert_filter as af
 from backtest import alert_filter_report as rep
 from backtest import ema_cross_cuts as ec
-from backtest.tools.index_study_common import OOS_FROM, SELECTION_END, development_windows, plan_window
+from backtest.tools.index_study_common import OOS_FROM, ROOTS, SELECTION_END, development_windows, plan_window
 from shared.contracts.kite_names import INDEX_SPOT_NAMES
 
 TICKET = "T-3121"
@@ -553,7 +553,7 @@ def _firmness(ev: dict, y: np.ndarray, codes: dict, held: list[dict], end_early:
             "gross_better": sum(r["gross_better"] for r in judged), "net_firm": sum(r["net_firm"] for r in judged)}
 
 
-NAMED_INDEXES = {"NIFTY": INDEX_SPOT_NAMES["NIFTY"], "BANKNIFTY": INDEX_SPOT_NAMES["BANKNIFTY"]}
+NAMED_INDEXES = {root: INDEX_SPOT_NAMES[root] for root in ROOTS}
 SETUP_RULES = {"cross alone": "no volume rule, stock or index",
                "owner's setup": "cross + both Supertrends; stocks volume >= 1.5 x usual; indexes volume rule off (owner)"}
 

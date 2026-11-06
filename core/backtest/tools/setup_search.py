@@ -42,13 +42,15 @@ import numpy as np
 from backtest import alert_filter as af
 from backtest import ema_cross_cuts as ec
 from backtest.tools import ema_cross_timeframes_study as study
+from backtest.tools.index_study_common import ROOTS
+from shared.contracts.kite_names import INDEX_SPOT_NAMES
 
 TIMEFRAMES = af.TIMEFRAMES
-PAIRS = ((5, 13), (8, 21), (9, 20), (9, 21), (10, 20), (12, 26), (20, 50))
+PAIRS = tuple(tuple(int(n) for n in p.split("/")) for p in ("5/13", "8/21", "9/20", "9/21", "10/20", "12/26", "20/50"))   # fast/slow periods
 KINDS = ("EMA", "DEMA")
 LINES = tuple((k, f, s) for k in KINDS for f, s in PAIRS)
 ENTRIES = ("within 1", "within 2", "within 3", "within 5", "pullback")
-WHO = {0: "OTHER INDEX", 1: "NIFTY", 2: "BANKNIFTY", 3: "STOCK"}
+WHO = {0: "OTHER INDEX", **{i + 1: root for i, root in enumerate(ROOTS)}, 3: "STOCK"}
 PER_SYMBOL_CELL = 500
 MAX_FILTERS = 3
 N_SHUFFLES = 200
@@ -247,7 +249,7 @@ def cell_parts(cell: int) -> dict:
 def who_of(symbol: str, group: int) -> int:
     if group == 1:
         return 3
-    return {"NIFTY 50": 1, "NIFTY BANK": 2}.get(symbol, 0)
+    return {INDEX_SPOT_NAMES[root]: i + 1 for i, root in enumerate(ROOTS)}.get(symbol, 0)
 
 
 MIN_FREE_GB = 6.0        # owner's machine rule, 6 Nov 2026: a worker waits while the PC has less free
@@ -284,7 +286,6 @@ def run_features(work: Path, shard: str | None) -> None:
     """Rows of each symbol to ``work/s/<symbol>.npz``. A killed run resumes."""
     from backtest.core import data_root, engine, file_name, load_config
     from backtest.core.data import Cache
-    from shared.contracts.kite_names import INDEX_SPOT_NAMES
     config = load_config()
     root = data_root(config)
     cache = Cache(root, config)
