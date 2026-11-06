@@ -26,6 +26,9 @@ $freeze = Get-ChangeFreezeHold
 if ($freeze.Held) { Write-Host "Refused: the change freeze holds until $($freeze.End) IST."; exit 2 }
 $running = @(& docker ps -q 2>$null)
 if ($running.Count) { Write-Host "Refused: $($running.Count) container(s) still run. Compact only at rest (scripts\mm.ps1 rest, or after the night rest)."; exit 2 }
+# A gate, the nightly suite or a study in WSL would die at the shutdown: skip this run instead.
+$busy = "$(& wsl.exe -d $Distro -u root -- bash -c "pgrep -fc '[r]un-gate.sh|[p]ytest|[v]itest|[p]laywright|[b]acktest.tools'" 2>$null)".Trim()
+if ($busy -and $busy -ne '0') { Write-Host "Refused: $busy test or study process(es) run in WSL. Try again when they finish."; exit 2 }
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $before = @{}; foreach ($d in $Disks) { $before[$d] = SizeGb $d; Write-Host "$d : $($before[$d]) GB" }
 $free = [math]::Round((Get-PSDrive D).Free / 1GB, 1); Write-Host "D: free $free GB"

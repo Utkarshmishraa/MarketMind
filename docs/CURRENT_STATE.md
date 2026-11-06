@@ -14,16 +14,16 @@
 | ideas | `9d391510` | 6 Nov 17:20 IST | deploy/gate of 9d391510, check passed |
 | jobs | `9d391510` | 6 Nov 17:20 IST | deploy/gate of 9d391510, check passed |
 | market-data | `9d391510` | 6 Nov 17:20 IST | deploy/gate of 9d391510, check passed |
-| trades | `9d391510` | 6 Nov 17:20 IST | deploy/gate of 9d391510, check passed |
+| trades | `62902b41` | 6 Nov 18:20 IST | deploy/gate of 62902b41, check passed |
 | web | `9d391510` | 6 Nov 17:20 IST | deploy/gate of 9d391510, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 6 Nov 18:20 IST · `62902b41` · deployed (trades), check passed · trades at 62902b41; no ticket names this commit
 - 6 Nov 17:21 IST · `9d391510` · collector deployed, check passed · collector at 9d391510; no ticket names this commit
 - 6 Nov 17:20 IST · `9d391510` · deployed, check passed · T-2902, T-2904, T-2917, T-2929, T-2943, T-2981, T-2984, T-2996, T-2999, T-3000, T-3003, T-3017, T-3021, T-3024, T-3028, T-3033, T-3034, T-3043, T-3051, T-3070, T-3074, T-3079
 - 6 Nov 17:16 IST · `a75dd216` · rolled back to a75dd216 after 9d391510 · web at a75dd216; no ticket names this commit
 - 6 Nov 17:16 IST · `5045edc7` · rolled back to 5045edc7 after 9d391510 · market-data at 5045edc7; no ticket names this commit
-- 6 Nov 17:16 IST · `424ffc77` · rolled back to 424ffc77 after 9d391510 · ideas at 424ffc77; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (37):
