@@ -1,0 +1,327 @@
+"""T-3121 EMA cross on six timeframes, on fixed bars (no file, no network). Pins: 45 is a validated timeframe anchored on the
+session open; every timeframe validates with the higher-timeframe extra off; no value at a candle changes when later bars
+change; the walk reads only bars after the signal and takes the stop first; the usual-volume arrays equal ideas.ideas.rvol;
+the holdout guard cuts before any candle and refuses a bar past it; nothing marks a holdout spent; session clustering; the
+verdict rule; the cut thresholds; every combination is registered."""
+import json
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from backtest import alert_filter as af
+from backtest import ema_cross_cuts as ec
+from backtest.core import holdout_once
+from backtest.core.data import resample
+from backtest.tools import ema_cross_timeframes_study as study
+from ideas.ideas.rvol import build_slot_profile, slot_of
+from ideas.ideas.series import IST, Bar
+
+DAY = date(2026, 11, 2)
+
+
+def bars_of(days: int = 12, start=DAY, seed: int = 1, volume: float = 1000.0) -> list[Bar]:
+    """A wandering 5-minute series, Monday to Friday, 75 bars a day."""
+    rng = np.random.default_rng(seed)
+    out, price, day = [], 100.0, start
+    while len(out) < days * 75:
+        if day.weekday() < 5:
+            for k in range(75):
+                at = datetime(day.year, day.month, day.day, 9, 15, tzinfo=IST) + timedelta(minutes=5 * k)
+                step = float(rng.normal(0, 0.25))
+                close = price + step
+                out.append(Bar(at, price, max(price, close) + 0.1, min(price, close) - 0.1, close, volume + float(rng.integers(0, 500))))
+                price = close
+        day += timedelta(days=1)
+    return out
+
+
+def equal(a: np.ndarray, b: np.ndarray) -> bool:
+    return bool(np.array_equal(a, b, equal_nan=True))
+
+
+# ------------------------------------------------------------------------------------------- the timeframe setting
+
+@pytest.mark.parametrize("tf", [5, 10, 15, 30, 45, 60])
+def test_every_timeframe_validates_with_the_default_extras(tf):
+    assert af.validate_config({"timeframe_minutes": tf})["timeframe_minutes"] == tf
+
+
+@pytest.mark.parametrize("tf", [1, 7, 20, 90])
+def test_other_timeframes_are_refused(tf):
+    with pytest.raises(af.ConfigError) as caught:
+        af.validate_config({"timeframe_minutes": tf})
+    assert "timeframe_minutes" in str(caught.value) and "45" in str(caught.value)
+
+
+def test_the_higher_timeframe_extra_must_still_be_above_the_timeframe_when_on():
+    with pytest.raises(af.ConfigError, match="higher_timeframe"):
+        af.validate_config({"timeframe_minutes": 60, "extras": {"higher_timeframe": {"enabled": True, "minutes": 60}}})
+    assert af.validate_config({"timeframe_minutes": 45, "extras": {"higher_timeframe": {"enabled": True, "minutes": 60}}})
+
+
+def test_a_45_minute_candle_is_anchored_on_the_session_open_with_a_stub_at_the_end():
+    rows = resample(bars_of(1), 45)
+    assert [c.ts.strftime("%H:%M") for c in rows] == ["09:15", "10:00", "10:45", "11:30", "12:15", "13:00", "13:45", "14:30", "15:15"]
+    bars = bars_of(1)
+    assert rows[0].open == bars[0].open and rows[0].close == bars[8].close     # nine 5-minute bars
+    assert rows[-1].close == bars[-1].close
+
+
+def test_the_evaluator_reads_a_45_minute_cross_on_closed_candles_only():
+    closes = [100 - 0.5 * k for k in range(40)] + [120 + k for k in range(4)]
+    rows = []
+    for k, c in enumerate(closes):
+        at = datetime(2026, 11, 2, 9, 15, tzinfo=IST) + timedelta(days=k // 8, minutes=45 * (k % 8))
+        rows.append(Bar(at, c, c + 0.5, c - 0.5, c, 1000.0))
+    cfg = af.validate_config(study.cross_config(45, 20))
+    at = rows[40].ts + timedelta(minutes=45)
+    got = af.evaluate_idea(af.IdeaFacts("i", "X", 1, at), rows, cfg)
+    later = rows[:41] + [Bar(b.ts, 1.0, 1.0, 1.0, 1.0, 1.0) for b in rows[41:]]
+    assert got == af.evaluate_idea(af.IdeaFacts("i", "X", 1, at), later, cfg)
+
+
+# ------------------------------------------------------------------------------------------- no future bars
+
+@pytest.mark.parametrize("tf", [5, 15, 45, 60])
+def test_no_value_at_a_candle_changes_when_later_bars_change(tf):
+    bars = bars_of(10)
+    cut = len(bars) * 3 // 4
+    poisoned = bars[:cut] + [Bar(b.ts, b.open * 50, b.high * 50, b.low * 50, b.close * 50, 9e9) for b in bars[cut:]]
+    clean, dirty = ec.build_frame(bars, tf), ec.build_frame(poisoned, tf)
+    closed = int(np.searchsorted(clean.close_at, int(bars[cut].ts.timestamp()) // 60, "right"))
+    assert closed > 10
+    for name in ("c", "fast", "slow", "atr", "rsi", "hist", "st7", "st10", "adx", "vwap", "rvol", "squeeze"):
+        assert equal(getattr(clean, name)[:closed], getattr(dirty, name)[:closed]), name
+
+
+def test_day_facts_are_known_before_the_day():
+    bars = bars_of(30)
+    facts = ec.build_days(bars)
+    last_day = ec.stamps(bars)[1][-1]
+    cut = [b for b in bars if ec.stamps([b])[1][0] < last_day]
+    earlier = ec.build_days(cut + [b for b in bars if ec.stamps([b])[1][0] == last_day][:1])
+    assert facts.daily_sign[-1] == earlier.daily_sign[-1] and facts.prev_close[-1] == earlier.prev_close[-1]
+
+
+def test_walk_enters_after_the_signal_and_takes_the_stop_first():
+    day = ec.to_day(DAY)
+    bars = [Bar(datetime(2026, 11, 2, 10, 0, tzinfo=IST) + timedelta(minutes=5 * k), o, h, l, c, 1.0) for k, (o, h, l, c) in enumerate(
+        [(1000, 1000, 1000, 1000), (100, 101, 99, 100), (100, 103, 99.5, 102), (102, 110, 101, 109)])]
+    base = ec.build_base(bars)
+    signal = np.array([int(bars[1].ts.timestamp()) // 60])     # the candle that closed when bar 1 opened
+    got = ec.walk(base, signal, np.array([day]), np.array([4.0]), np.array([1]), 5, 15 * 60 + 15)
+    assert got["valid"][0] and got["entry"][0] == 100           # never bar 0
+    assert got["r"][0] == 2.0 and got["hit2"][0] == 1 and got["hit1"][0] == 1 and got["stopped"][0] == 0
+    touch = [Bar(bars[1].ts, 100, 110, 90, 100, 1.0)]
+    got = ec.walk(ec.build_base(touch), signal, np.array([day]), np.array([4.0]), np.array([1]), 5, 15 * 60 + 15)
+    assert got["r"][0] == -1.0 and got["stopped"][0] == 1 and got["hit2"][0] == 0
+    short = ec.walk(base, signal, np.array([day]), np.array([4.0]), np.array([-1]), 5, 15 * 60 + 15)
+    assert short["r"][0] == -1.0                               # the mirror: the high reaches 1 ATR against it
+
+
+def test_walk_refuses_a_signal_with_no_bar_left_in_the_session():
+    bars = bars_of(2)
+    base = ec.build_base(bars)
+    day = ec.stamps(bars)[1][0]
+    late = int(bars[74].ts.timestamp()) // 60 + 5        # the session's last bar has closed
+    got = ec.walk(base, np.array([late]), np.array([day]), np.array([1.0]), np.array([1]), 5, 15 * 60 + 15)
+    assert not got["valid"][0]
+
+
+def test_events_are_the_same_with_later_bars_poisoned():
+    bars, nifty = bars_of(40, seed=2), bars_of(40, seed=3)
+    cut = ec.stamps(bars)[1] < ec.stamps(bars)[1][-1]
+    keep = int(cut.sum())
+    table = _table()
+    dirty = bars[:keep] + [Bar(b.ts, 1.0, 1.0, 1.0, 1.0, 9e9) for b in bars[keep:]]
+    clean_e, _ = study.symbol_events(bars, ec.Reference(nifty), table, "RELIANCE", 15 * 60 + 15)
+    dirty_e, _ = study.symbol_events(dirty, ec.Reference(nifty), table, "RELIANCE", 15 * 60 + 15)
+    last = ec.stamps(bars)[1][-1]
+    for name in ("day", "tf", "dir", "kind", "r", "mfe", "mae", "adx", "rvol", "multi"):
+        assert equal(clean_e[name][clean_e["day"] < last], dirty_e[name][dirty_e["day"] < last]), name
+
+
+def _table():
+    table = study.DayTable.__new__(study.DayTable)
+    table.vix_days, table.vix = np.array([], dtype=np.int64), np.array([], dtype=float)
+    table.columns = lambda days, root: {"regime": np.zeros(len(days)), "dte": np.zeros(len(days)), "vix": np.full(len(days), 15.0)}
+    return table
+
+
+# ------------------------------------------------------------------------------------------- pullback
+
+def test_the_first_pullback_is_after_the_cross_and_before_the_next():
+    bars = bars_of(20, seed=5)
+    fr = ec.build_frame(bars, 15)
+    up, down = ec.crosses(fr)
+    assert len(up) and len(down)
+    idx, sides = ec.pullbacks(fr, up, down)
+    every = np.sort(np.concatenate((up, down)))
+    assert len(idx) and set(np.unique(sides)) <= {1, -1}
+    for i, s in zip(idx, sides):
+        before = every[every < i][-1]
+        assert (before in up) == (s == 1) and i - before <= ec.PULLBACK_MAX_BARS
+        assert (fr.l[i] <= fr.fast[i]) if s > 0 else (fr.h[i] >= fr.fast[i])
+
+
+# ------------------------------------------------------------------------------------------- usual volume
+
+@pytest.mark.parametrize("tf", [15, 45])
+def test_usual_volume_equals_the_repo_profile(tf):
+    rows = resample(bars_of(16, seed=7), tf)
+    ts, day = ec.stamps(rows)
+    got = ec.slot_ratios(day, ec.clock(ts), np.array([float(b.volume) for b in rows]), tf)
+    days = sorted({b.session for b in rows})
+    for i in (len(rows) - 1, len(rows) - 12, len(rows) // 2, 3):
+        b = rows[i]
+        profile = build_slot_profile([r for r in rows if r.session < b.session], b.session, tf, ec.SLOT_SESSIONS, ec.SLOT_MIN_SESSIONS)
+        usual = profile.avg.get(slot_of(b.ts, tf)) if profile else None
+        if usual:
+            assert got[i] == pytest.approx(b.volume / usual)
+        else:
+            assert np.isnan(got[i])
+    assert len(days) == 16
+
+
+# ------------------------------------------------------------------------------------------- the holdout guard
+
+def test_the_holdout_never_reaches_a_candle():
+    bars = bars_of(20)
+    days = sorted({b.ts.date().isoformat() for b in bars})
+    windows = study.development_windows(days)
+    assert windows["holdout_from"] and windows["development"]
+    kept = study.development_bars(bars, windows["development"], windows["holdout_from"])
+    assert kept and max(b.ts.date().isoformat() for b in kept) < windows["holdout_from"]
+    assert {b.ts.date().isoformat() for b in kept} == windows["development"]
+
+
+def test_a_holdout_bar_is_refused():
+    bars = bars_of(4)
+    days = sorted({b.ts.date().isoformat() for b in bars})
+    with pytest.raises(study.HoldoutReadError):
+        study.development_bars(bars, set(days), days[-1])
+
+
+def test_results_do_not_depend_on_the_holdout():
+    nifty = bars_of(40, seed=3)
+    days = sorted({b.ts.date().isoformat() for b in nifty})
+    windows = study.study_windows(nifty)
+    poison = [Bar(b.ts, 1.0, 1e6, 0.5, 2.0, 9e9) if b.ts.date().isoformat() >= windows["holdout_from"] else b for b in nifty]
+    a = study.development_bars(nifty, windows["development"], windows["holdout_from"])
+    b = study.development_bars(poison, study.study_windows(poison)["development"], windows["holdout_from"])
+    assert a == b and len(days) == 40
+
+
+def test_the_study_spends_no_holdout():
+    text = Path(study.__file__).read_text(encoding="utf-8")
+    assert "marker" not in text and "--holdout" not in text
+    written = json.loads(study.PREREG.read_text(encoding="utf-8"))
+    digest = holdout_once.digest(study.PREREG)
+    assert digest not in {r.get("digest") for r in holdout_once.ledger_rows(study.PREREG.parents[1] / "holdout_spent.jsonl")}
+    assert "no holdout spent" in written["layers_never_blended"]["B"]
+
+
+# ------------------------------------------------------------------------------------------- tests and verdicts
+
+def test_session_clustering_counts_a_session_once():
+    day = np.array([1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3])
+    y = np.array([1.0] * 4 + [-1.0] * 4 + [1.0] * 4)
+    many = ec.Cell(np.tile(y, 10), np.tile(day, 10) + np.repeat(np.arange(10) * 0, 12))
+    one = ec.Cell(y, day).mean()
+    assert one["n"] == 12 and one["sessions"] == 3 and one["mean"] == pytest.approx(1 / 3)
+    independent = ec.Cell(y, np.arange(12)).mean()
+    assert one["se"] > independent["se"]                      # four correlated events are one bet, not four
+    assert many.mean()["sessions"] == 3
+
+
+def test_lift_of_a_condition_against_the_rest():
+    y = np.array([2.0, 2.0, -1.0, -1.0, 1.0, 1.5, 0.0, -0.5])
+    day = np.array([1, 2, 1, 2, 3, 4, 3, 4])
+    yes = np.array([True, True, False, False, True, True, False, False])
+    got = ec.Cell(y, day).lift(yes, ~yes)
+    assert got["diff"] == pytest.approx(1.625 - (-0.625)) and got["n"] == 4 and got["other_n"] == 4 and got["p"] is not None
+
+
+LINE = {"n": 300, "sessions": 50, "mean": 0.1, "other_mean": 0.0, "diff": 0.1}
+
+
+def test_the_verdict_rule():
+    assert ec.judge(LINE, LINE, 0.01, 0.01, 0.1, 200, 40) == ec.HOLDS_AND_PAYS
+    assert ec.judge(LINE, {**LINE, "mean": -0.1}, 0.01, 0.01, 0.1, 200, 40) == ec.HOLDS
+    assert ec.judge(LINE, {**LINE, "diff": -0.1}, 0.01, 0.01, 0.1, 200, 40) == ec.NOT_HELD     # did not hold later
+    assert ec.judge(LINE, LINE, 0.5, 0.01, 0.1, 200, 40) == ec.NOT_HELD                        # failed the correction
+    assert ec.judge(LINE, LINE, 0.01, None, 0.1, 200, 40) == ec.NOT_HELD
+    assert ec.judge(LINE, {**LINE, "n": 199}, 0.01, 0.01, 0.1, 200, 40) == ec.CANNOT_TELL      # below the minimum
+    assert ec.judge({**LINE, "sessions": 39}, LINE, 0.01, 0.01, 0.1, 200, 40) == ec.CANNOT_TELL
+
+
+def test_a_too_small_test_still_counts_in_the_correction():
+    p = {"early": {"n": 300, "sessions": 50, "p": 0.04, "diff": 0.2, "mean": 0.2}, "late": {"n": 300, "sessions": 50, "p": 0.01, "diff": 0.2, "mean": 0.2}}
+    small = {"early": {"n": 3, "sessions": 2, "p": 0.0001, "diff": 1.0, "mean": 1.0}, "late": {"n": 3, "sessions": 2, "p": 0.0001, "diff": 1.0, "mean": 1.0}}
+    alone = [{**p}]
+    study.apply_correction(alone, 0.1, 200, 40)
+    assert alone[0]["verdict"] == ec.HOLDS_AND_PAYS
+    crowded = [{**p}] + [{**small} for _ in range(9)]
+    outcome = study.apply_correction(crowded, 0.1, 200, 40)
+    assert crowded[0]["verdict"] == ec.NOT_HELD and crowded[1]["verdict"] == ec.CANNOT_TELL
+    assert outcome["comparisons"] == 10
+
+
+def _event(**kw) -> dict:
+    base = {name: np.array([np.nan]) for name in study.FEATURE_COLUMNS}
+    base.update({k: np.array([float(v)]) for k, v in kw.items()})
+    base["mins"] = np.array([float(kw.get("mins", 100))])
+    base["weekday"] = np.array([float(kw.get("weekday", 0))])
+    base["multi"] = np.array([float(kw.get("multi", 0))])
+    base["regime"] = np.array([float(kw.get("regime", -1))])
+    base["dte"] = np.array([float(kw.get("dte", -1))])
+    return base
+
+
+@pytest.mark.parametrize("cut,kw,label", [
+    ("time of day", {"mins": 0}, "first 45 min"), ("time of day", {"mins": 45}, "10:00-11:30"),
+    ("time of day", {"mins": 315}, "13:30-14:30"), ("time of day", {"mins": 316}, "after 14:30"),
+    ("NIFTY today vs the trade", {"nifty": -0.5}, "against >=0.5 %"), ("NIFTY today vs the trade", {"nifty": 0.0}, "flat"),
+    ("NIFTY today vs the trade", {"nifty": 0.5}, "with >=0.5 %"), ("gap at the open", {"gap": 0.5}, "with >=0.5 %"),
+    ("days to expiry", {"dte": 1}, "0-1"), ("days to expiry", {"dte": 8}, "8+"), ("VIX, previous close", {"vix": 14}, "14-18"),
+    ("trend age, bars since last cross", {"age": 3}, "up to 3"), ("trend age, bars since last cross", {"age": 31}, "over 30"),
+    ("volume vs usual at this time", {"rvol": 1.5}, "1.5-2.5x"), ("ADX", {"adx": 20}, "20-30"),
+    ("RSI, mirrored for a fall", {"rsi": 70}, "50-70"), ("VWAP", {"vwap": 1}, "right side"), ("VWAP", {"vwap": -1}, "wrong side"),
+    ("Bollinger squeeze before", {"squeeze": 1}, "yes"), ("other timeframes crossing", {"multi": 2}, "two or more"),
+    ("NIFTY daily regime", {"regime": 2}, "TREND_DOWN"), ("cross of the day", {"first": 1}, "first"), ("day of week", {"weekday": 4}, "Fri")])
+def test_cut_levels(cut, kw, label):
+    code = ec.cuts(_event(**kw))[cut][0]
+    assert ec.CUT_LEVELS[cut][code] == label
+
+
+def test_an_unknown_value_is_no_level_never_a_pass():
+    codes = ec.cuts(_event())
+    for cut in ("VIX, previous close", "ADX", "VWAP", "strength vs NIFTY", "days to expiry", "NIFTY daily regime"):
+        assert codes[cut][0] == -1, cut
+    passes, known = ec.condition_mask(codes, "ADX>=20")
+    assert not passes[0] and not known[0]
+
+
+def test_net_takes_the_cost_of_a_small_atr_harder():
+    assert ec.net_r(np.array([0.0]), np.array([0.07]))[0] == pytest.approx(-1.0)
+    assert ec.net_r(np.array([0.0]), np.array([0.7]))[0] == pytest.approx(-0.1)
+
+
+# ------------------------------------------------------------------------------------------- the register
+
+def test_every_combination_is_registered_and_counted():
+    rows = study.registered_variants()
+    names = [r[2] for r in rows]
+    assert len(names) == len(set(names))
+    assert {r[1] for r in rows} == {"REAL_OPTION", "UNDERLYING_REPLAY"}
+    assert "B|STOCK|45m|breakdown|CROSS_VS_CONTROL" in names and "A|5m|breakout|WITHIN=LAST_HOUR" in names
+    assert "B|INDEX|60m|breakout|PAIRS" in names and "B|STOCK|15m|breakdown|CUT=ADX" in names
+    counted = study.comparison_count()
+    per_cell = 2 + sum(len(v) for v in ec.CUT_LEVELS.values()) + 136
+    assert counted["comparisons"]["UNDERLYING_REPLAY"] == 24 * per_cell
+
+
+def test_last_hour_is_about_one_clock_hour():
+    assert [study.last_hour_bars(tf) for tf in af.TIMEFRAMES] == [12, 6, 4, 2, 2, 1]

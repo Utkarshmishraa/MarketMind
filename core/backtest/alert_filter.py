@@ -18,6 +18,10 @@ The owner's sentence (6 Nov 2026) and how each part is read here. Every reading 
   earlier sessions, never the session mean). Default 1.5, the house ``min_rvol`` of config/research_strategies.yaml; no
   source calibrates it. An index has no traded volume: the caller passes the near-month future's recorded volume on the
   index bars, and a bar with none is "no data", never a pass.
+* ``timeframe_minutes`` (T-3121): 5, 10, 15, 30, 45 or 60. ``backtest.core.data.resample`` anchors every candle on the
+  session open of ``shared.session`` (open + k x minutes), restarting each session. A 45-minute candle opens at 09:15,
+  10:00, 10:45, 11:30, 12:15, 13:00, 13:45, 14:30 and 15:15; the last is a 15-minute stub, as 15:25 is on 10 minutes,
+  15:15 on 30 and 15:15 on 60. A candle counts as closed at open + minutes, so a stub is first read the next session.
 * "crossing Super trend on (7,3), (10,3) is green" reads two ways, each switchable: ``require_green`` (price is above the
   band, the "is green" reading, default) and ``require_flip`` (it turned green within ``flip_within_bars`` candles, the
   "crossing" reading; ``flip_scope`` all = every listed Supertrend flipped, any = at least one did). Flip also needs green.
@@ -47,7 +51,7 @@ QUALIFIES, FAILS, UNKNOWN = "QUALIFIES", "FAILS", "NO_DATA"
 CALIBRATION = "UNCALIBRATED"
 EVALUATE_AT = ("entry", "card")   # the idea's time: the entry alert (else the first card), or always the first card
 FLIP_SCOPES = ("all", "any")
-TIMEFRAMES = (5, 10, 15, 30, 60)
+TIMEFRAMES = (5, 10, 15, 30, 45, 60)   # T-3121: 45 added; every candle is anchored on the session open (see below)
 NIFTY_BAR_MINUTES = 5             # the T-2952 rule's bars (T-2737 H4 pre-registration: 12 five-minute bars)
 CROSS_SEARCH_BARS = 30            # how far back a report names the last cross; the pass itself uses cross_within_bars
 
@@ -169,7 +173,9 @@ def validate_config(raw: Mapping | None = None) -> dict:
                 (cfg["extras"]["time_window"]["from_minutes_after_open"]
                  >= cfg["extras"]["time_window"]["to_minutes_after_open"],
                  "extras.time_window: from must be before to"),
-                (cfg["extras"]["higher_timeframe"]["minutes"] <= cfg["timeframe_minutes"],
+                # T-3121: only when switched on: the default 60 made every timeframe_minutes 60 config invalid
+                (cfg["extras"]["higher_timeframe"]["enabled"]
+                 and cfg["extras"]["higher_timeframe"]["minutes"] <= cfg["timeframe_minutes"],
                  "extras.higher_timeframe.minutes: must be above timeframe_minutes")):
             if bad:
                 problems.append(text)
