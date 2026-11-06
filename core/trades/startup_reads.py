@@ -15,13 +15,12 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-CLOSED_DAYS = 30   # personal-trades.js defaultRange: istDate(now, 30) .. istDate(now, 0)
 
-
-def trades_reads(now: datetime | None = None) -> tuple[tuple[str, str], ...]:
+def trades_reads(now: datetime | None = None, closed_days: int = 30) -> tuple[tuple[str, str], ...]:
+    """``closed_days``: personal-trades.js defaultRange, istDate(now, 30) .. istDate(now, 0) (no trading value)."""
     from shared.session import IST
     today = (now or datetime.now(timezone.utc)).astimezone(IST).date()
-    start = today - timedelta(days=CLOSED_DAYS)
+    start = today - timedelta(days=closed_days)
     return (
         ("positions", "/api/trades/personal/positions?status=all"),
         ("closed", f"/api/trades/personal/closed?from={start.isoformat()}&to={today.isoformat()}&view=list"),
