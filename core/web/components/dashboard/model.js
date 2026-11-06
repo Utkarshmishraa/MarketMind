@@ -189,6 +189,10 @@ export function yesterdayLine(plan) {
  *  the Desk's; the Dashboard only links to it. */
 export function deskWaiting(monitor) {
   if (!monitor) return null;
-  const count = isNum(monitor.counts?.queue) ? n(monitor.counts.queue) : (monitor.queue?.items || []).length;
-  return {count, asOf: monitor.as_of || null};
+  // Owner 6 Nov 2026 + T-2953: only a Ready - verified idea (the server's desk_action TAKE) is something to act on; the
+  // rest of the queue is watch-only (type not proven), so it is counted apart and never says Act now
+  const items = monitor.queue?.items || [];
+  const count = items.filter(i => i?.desk_action === 'TAKE').length;
+  const queued = isNum(monitor.counts?.queue) ? n(monitor.counts.queue) : items.length;
+  return {count, watching: Math.max(0, queued - count), asOf: monitor.as_of || null};
 }
