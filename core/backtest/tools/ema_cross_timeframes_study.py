@@ -541,6 +541,114 @@ def _firmness(ev: dict, y: np.ndarray, codes: dict, held: list[dict], end_early:
             "gross_better": sum(r["gross_better"] for r in judged), "net_firm": sum(r["net_firm"] for r in judged)}
 
 
+NAMED_INDEXES = {"NIFTY": INDEX_SPOT_NAMES["NIFTY"], "BANKNIFTY": INDEX_SPOT_NAMES["BANKNIFTY"]}
+SETUP_RULES = {"cross alone": "no volume rule, stock or index",
+               "owner's setup": "cross + both Supertrends; stocks volume >= 1.5 x usual; indexes volume rule off (owner)"}
+
+
+def win_table_b(ev: dict, meta: dict, end_early: int) -> dict:
+    """Index against stock, each index named: a re-cut of the events, descriptive, no new test. The win rate is on net R."""
+    y = ec.net_r(ev["r"], ev["atr_pct"])
+    ids = {s["symbol"]: i for i, s in enumerate(meta["symbols"])}
+    base = (ev["kind"] == ec.KIND_CROSS) & (ev["mins"] <= 315)
+    who = {"INDEX": ev["group"] == 0, "STOCK": ev["group"] == 1}
+    who.update({name: ev["sym"] == ids[spot] for name, spot in NAMED_INDEXES.items() if spot in ids})
+    both_st = (ev["st7"] > 0) & (ev["st10"] > 0)
+    readings = {"cross alone": np.ones(len(y), dtype=bool),
+                "owner's setup": both_st & ((ev["group"] == 0) | (ev["rvol"] >= af.DEFAULT_CONFIG["volume"]["min_ratio"]))}
+    out = {}
+    for code, avg in enumerate(AVERAGE_NAMES):
+        for tf in TIMEFRAMES:
+            for d, name in DIRECTIONS.items():
+                cell = base & (ev["avg"] == code) & (ev["tf"] == tf) & (ev["dir"] == d)
+                for reading, keep in readings.items():
+                    for label, mask in who.items():
+                        m = cell & keep & mask
+                        line = ec.win_line(y[m], ev["day"][m])
+                        early = m & (ev["day"] <= end_early)
+                        late = m & (ev["day"] > end_early)
+                        line["earlier"] = {"n": int(early.sum()), "net_r": round(float(y[early].mean()), 3) if early.any() else None,
+                                           "win_pct": round(float((y[early] > 0).mean()) * 100, 1) if early.any() else None}
+                        line["later"] = {"n": int(late.sum()), "net_r": round(float(y[late].mean()), 3) if late.any() else None,
+                                         "win_pct": round(float((y[late] > 0).mean()) * 100, 1) if late.any() else None}
+                        out[f"{avg}|{reading}|{tf}|{name}|{label}"] = line
+    return out
+
+
+def run_layer_a_wins(data: Path, work: Path) -> dict:
+    """Layer A's index against stock table (``work/a_wins.json``): recorded net R, cross alone and the owner's setup."""
+    from backtest.tools import alert_filter_lab as lab
+    sessions = lab.idea_sessions(Path(data), A_FROM, A_TO)
+    bars = lab.RecordedBars(Path(data), sessions)
+    rows = lab.load_ideas(Path(data), A_FROM, A_TO, bars)
+    nifty_bars, memo = bars.underlying("NIFTY"), {}
+    who = {"INDEX options": lambda r: r["kind"] == "OPTION" and r["is_index"],
+           "NIFTY options": lambda r: r["kind"] == "OPTION" and r["symbol"] == "NIFTY",
+           "BANKNIFTY options": lambda r: r["kind"] == "OPTION" and r["symbol"] == "BANKNIFTY",
+           "STOCK options": lambda r: r["kind"] == "OPTION" and not r["is_index"],
+           "STOCK cash": lambda r: r["kind"] == "EQUITY"}
+    out: dict = {}
+    for average in AVERAGE_NAMES:
+        for tf in TIMEFRAMES:
+            for within_name, n in (("within 1", 1), ("last hour", last_hour_bars(tf))):
+                for reading, config in (("cross alone", cross_config(tf, n, False, average)), ("owner's setup", owner_config(tf, n, average, "off"))):
+                    done = [r for r in lab.evaluate_rows(rows, bars.underlying, config, nifty_bars, memo) if r["verdict"] == af.QUALIFIES]
+                    for d, name in DIRECTIONS.items():
+                        for label, test in who.items():
+                            picked = [r for r in side_rows(done, d) if test(r)]
+                            priced = [r for r in picked if r["recorded"]]
+                            y = np.array([r["recorded"]["net_r"] for r in priced], dtype=float)
+                            day = np.array([ec.to_day(date.fromisoformat(r["session"])) for r in priced], dtype=np.int64)
+                            out[f"{average}|{reading}|{within_name}|{tf}|{name}|{label}"] = {
+                                "qualify": len(picked), **ec.win_line(y, day), "rs_total": round(sum(r["recorded"]["net_rs"] for r in priced))}
+    (work / "a_wins.json").write_text(json.dumps(out, indent=1, default=str), encoding="utf-8")
+    return out
+
+
+def _win_cells(g: dict) -> str:
+    ci, net = g.get("win_ci"), g.get("net_ci")
+    return (f"{g.get('n', 0):>8}{(g.get('win_pct') if g.get('win_pct') is not None else 0):>7.1f}"
+            + f"{(f'[{ci[0]:.0f},{ci[1]:.0f}]' if ci else '-'):>10}{_r(g.get('avg_win')):>8}{_r(g.get('avg_loss')):>8}{_r(g.get('net_r')):>8}{_ci(net):>16}")
+
+
+WIN_HEAD = f"{'trades':>8}{'win %':>7}{'win CI':>10}{'avg win':>8}{'avg loss':>8}{'net R':>8}{'net R CI':>16}"
+
+
+def text_wins_b(wins: dict) -> list[str]:
+    lines = ["INDEX AGAINST STOCK, LAYER B (underlying, net of the yardstick, development sessions; interval over whole sessions; win = net R above zero)",
+             *[f"  {k}: {v}" for k, v in SETUP_RULES.items()]]
+    for avg in AVERAGE_NAMES:
+        for reading in SETUP_RULES:
+            lines += [f"{avg}, {reading}", f"{'':34}{WIN_HEAD}{'earlier n/win/net':>24}{'later n/win/net':>24}"]
+            for tf in TIMEFRAMES:
+                for name in DIRECTIONS.values():
+                    for label in ("INDEX", "NIFTY", "BANKNIFTY", "STOCK"):
+                        g = wins.get(f"{avg}|{reading}|{tf}|{name}|{label}")
+                        if not g:
+                            continue
+                        e, l = g["earlier"], g["later"]
+                        lines.append(f"{f'{tf}m {name} {label}':34}{_win_cells(g)}"
+                                     f"{e['n']:>10}/{(e['win_pct'] or 0):>5.1f}/{_r(e['net_r']):>6} {l['n']:>10}/{(l['win_pct'] or 0):>5.1f}/{_r(l['net_r']):>6}")
+            lines.append("")
+    return lines
+
+
+def text_wins_a(wins: dict) -> list[str]:
+    lines = ["INDEX AGAINST STOCK, LAYER A (recorded net R after costs, 15 Oct - 6 Nov; NIFTY up about 10 %; win = net R above zero)",
+             *[f"  {k}: {v}" for k, v in SETUP_RULES.items()]]
+    for avg in AVERAGE_NAMES:
+        for reading in SETUP_RULES:
+            for within_name in ("within 1", "last hour"):
+                lines += [f"{avg}, {reading}, cross {within_name}", f"{'':36}{'qualify':>8}{WIN_HEAD}{'Rs total':>11}"]
+                for tf in TIMEFRAMES:
+                    for name in DIRECTIONS.values():
+                        for label in ("INDEX options", "NIFTY options", "BANKNIFTY options", "STOCK options", "STOCK cash"):
+                            g = wins[f"{avg}|{reading}|{within_name}|{tf}|{name}|{label}"]
+                            lines.append(f"{f'{tf}m {name} {label}':36}{g['qualify']:>8}{_win_cells(g)}{g['rs_total']:>+11d}")
+                lines.append("")
+    return lines
+
+
 def _closest(rows: list[dict], count: int = 40) -> list[dict]:
     """The strongest conditions that failed the bar, so the report can show how near they came."""
     usable = [r for r in rows if r["verdict"] == ec.NOT_HELD and r["kind"] in ("single", "pair") and (r["early"].get("diff") or 0) > 0
@@ -1107,12 +1215,17 @@ def write_report(work: Path, out: Path, txt: Path, summary: Path | None) -> None
         ev, control, meta = load_events(work)
         b = analyse_b(ev, control, q, min_n, min_sessions)
         b.update(q=q, min_n=min_n, min_sessions=min_sessions, meta=meta, events=int(len(ev["day"])), control_events=int(len(control["day"])))
+        b["wins"] = win_table_b(ev, meta, ec.to_day(date.fromisoformat(SELECTION_END)))
         b["last_session_read"] = ec.from_day(int(max(ev["day"].max(), control["day"].max()))).isoformat()
     result = {"ticket": TICKET, "prereg_digest": digest(PREREG), "counted": comparison_count(), "holdout_spent": False, "layer_a": a, "layer_b": b}
     out.write_text(json.dumps(result, indent=1, default=str), encoding="utf-8")
     lines = [summary.read_text(encoding="utf-8").rstrip()] if summary and summary.exists() else []
     lines += ["", "=" * 40 + " LAYER A TABLES " + "=" * 40]
     lines += text_a(a) if a else ["Layer A not run"]
+    wins_file = work / "a_wins.json"
+    if wins_file.exists():
+        result["layer_a_wins"] = json.loads(wins_file.read_text(encoding="utf-8"))
+        lines += [""] + text_wins_a(result["layer_a_wins"])
     index_file = work / "a_index.json"
     if index_file.exists():
         index_ideas = json.loads(index_file.read_text(encoding="utf-8"))
@@ -1120,7 +1233,7 @@ def write_report(work: Path, out: Path, txt: Path, summary: Path | None) -> None
         lines += [""] + text_a_index(index_ideas)
         out.write_text(json.dumps(result, indent=1, default=str), encoding="utf-8")
     lines += ["", "=" * 40 + " LAYER B TABLES " + "=" * 40]
-    lines += text_b(b, meta) if b else ["Layer B not run"]
+    lines += (text_wins_b(b["wins"]) + text_b(b, meta)) if b else ["Layer B not run"]
     lines += ["", f"Registered: {result['counted']}; holdout spent: none; last session read in Layer B: {(b or {}).get('last_session_read')}"]
     txt.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -1129,7 +1242,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--register", action="store_true")
     parser.add_argument("--data", type=Path)
-    parser.add_argument("--layer", choices=("a", "a-index", "b"))
+    parser.add_argument("--layer", choices=("a", "a-index", "a-wins", "b"))
     parser.add_argument("--work", type=Path)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--shard", help="k/n: this process's share of the symbols (Layer B)")
@@ -1151,6 +1264,8 @@ def main(argv: list[str] | None = None) -> int:
     args.work.mkdir(parents=True, exist_ok=True)
     if args.layer == "a":
         run_layer_a(args.data, args.work)
+    elif args.layer == "a-wins":
+        run_layer_a_wins(args.data, args.work)
     elif args.layer == "a-index":
         run_layer_a_index(args.data, args.work)
     else:

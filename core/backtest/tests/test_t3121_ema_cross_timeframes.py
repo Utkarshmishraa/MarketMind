@@ -514,6 +514,14 @@ def test_every_combination_is_registered_and_counted():
     assert counted["comparisons"]["UNDERLYING_REPLAY"] == 24 * (2 * per_cell + 1)
 
 
+def test_the_win_line_counts_a_win_on_net_r():
+    y = np.array([1.0, -1.0, -0.5, 2.0])
+    g = ec.win_line(y, np.array([1, 1, 2, 2]))
+    assert g["n"] == 4 and g["sessions"] == 2 and g["win_pct"] == 50.0
+    assert g["avg_win"] == 1.5 and g["avg_loss"] == -0.75 and g["net_r"] == 0.375
+    assert ec.win_line(np.array([]), np.array([])) == {"n": 0}
+
+
 def test_shards_cover_every_symbol_once():
     names = list(range(23))
     parts = [study.shard_of(names, f"{k}/5") for k in range(5)]
@@ -542,4 +550,7 @@ def test_the_report_runs_end_to_end_on_fixed_bars(tmp_path):
     text = "\n".join(study.text_b(b, meta))
     assert "EMA 9/20 AGAINST DEMA 10/20" in text and "SUPERTREND RULE, DEMA10/20" in text
     assert b["correction"]["comparisons"] >= 24
+    wins = study.win_table_b({**ev, "sym": np.where(ev["group"] == 0, 0, 1)}, {"symbols": [{"symbol": "NIFTY 50"}, {"symbol": "X"}]}, 10 ** 9)
+    assert wins["EMA9/20|cross alone|15|breakout|NIFTY"]["n"] > 0 and wins["EMA9/20|owner's setup|15|breakout|INDEX"]["n"] >= 0
+    assert "BANKNIFTY" not in " ".join(wins) and "win %" in "\n".join(study.text_wins_b(wins))
     assert json.dumps({k: b[k] for k in ("cells", "side_by_side", "correction")}, default=str)

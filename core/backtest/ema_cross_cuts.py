@@ -548,6 +548,20 @@ def session_bootstrap(y: np.ndarray, day: np.ndarray, draws: int = 2000, seed: i
     return float(np.quantile(means, 0.025)), float(np.quantile(means, 0.975))
 
 
+def win_line(y: np.ndarray, day: np.ndarray, draws: int = 1000) -> dict:
+    """Trades, win rate (net result above zero) with its interval over whole sessions, average win, average loss, net R."""
+    if not len(y):
+        return {"n": 0}
+    wins = y > 0
+    ci = session_bootstrap(wins.astype(float), day, draws)
+    net = session_bootstrap(y.astype(float), day, draws)
+    return {"n": int(len(y)), "sessions": int(len(np.unique(day))), "win_pct": round(float(wins.mean()) * 100, 1),
+            "win_ci": [round(ci[0] * 100, 1), round(ci[1] * 100, 1)] if ci else None,
+            "avg_win": round(float(y[wins].mean()), 3) if wins.any() else None,
+            "avg_loss": round(float(y[~wins].mean()), 3) if (~wins).any() else None,
+            "net_r": round(float(y.mean()), 3), "net_ci": [round(net[0], 3), round(net[1], 3)] if net else None}
+
+
 CANNOT_TELL, NOT_HELD, HOLDS, HOLDS_AND_PAYS = "CANNOT TELL", "DID NOT HOLD", "HOLDS", "HOLDS AND PAYS"
 
 
