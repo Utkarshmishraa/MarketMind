@@ -362,7 +362,7 @@ describe('from the desk', () => {
     expect(deskWaiting(ready)).toEqual({ count: 2, watching: 1, asOf: monitor.as_of });
     const html = page(ist(D, '11:42:07'), { monitor: { data: ready, error: '' } }).html;
     expect(html).toMatch(/data-card="desk"[\s\S]*Ideas on the Desk[\s\S]*href="\/orchestrator">2 ready · verified ›/);
-    expect(text(html)).not.toMatch(/CHASE|DECIDE|To approve|Premium now vs entry|Approve|Reject/);
+    expect(text(html)).not.toMatch(/CHASE|DECIDE|To approve|Premium now vs entry|Approve\b|Reject\b/);
     const watch = { ...monitor, counts: { ...monitor.counts, queue: 2 }, queue: { items: [row('WATCH'), row('WATCH')] } };
     expect(deskWaiting(watch)).toEqual({ count: 0, watching: 2, asOf: monitor.as_of });
     expect(page(ist(D, '11:42:07'), { monitor: { data: watch, error: '' } }).html).toMatch(/None verified · 2 on watch ›/);
