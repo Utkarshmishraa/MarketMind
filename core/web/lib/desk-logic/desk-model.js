@@ -918,8 +918,10 @@
     if (byId) return byId;
     const open = model.rows.filter(r => r.lane !== 'ended').flatMap(r => (r.alerts || []).filter(g => needsYou(g, acked(g))).map(g => ({key: r.key, row: r, group: g})));
     const idea = id !== 'latest' ? model.rows.find(r => r.lane !== 'ended' && (r.kind === 'idea' || r.kind === 'watch') && String(r.src?.event_id ?? '') === id) : null;   // T-3114: a watch-lane idea too
-    return (id !== 'latest' && open.find(o => hit(o.group))) || (idea ? {key: idea.key, row: idea, group: null} : null)
-      || crit[0] || open.sort((x, y) => atOf(y.group) - atOf(x.group))[0] || null;
+    const found = (id !== 'latest' && open.find(o => hit(o.group))) || (idea ? {key: idea.key, row: idea, group: null} : null);
+    if (found) return found;
+    const newest = crit[0] || open.sort((x, y) => atOf(y.group) - atOf(x.group))[0] || null;
+    return newest && id !== 'latest' ? {...newest, fallback: true} : newest;   // fallback: not the alert that was asked for
   }
   // T-2507 B2: where a focus request opens when its alert is on a trade of yours: that trade on Trades (?trade=<position id>,
   // components/personal PersonalTrades), else Trades sorted by risk. null = an idea's alert, opened on the Desk. The
