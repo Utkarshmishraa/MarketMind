@@ -14,6 +14,7 @@ import threading
 import time
 
 _log = logging.getLogger(__name__)
+PERIODIC_SECONDS = 60.0   # how often a service with no pass of its own trims (technical, no trading value)
 
 
 def _load_libc():
@@ -75,6 +76,18 @@ def malloc_mb() -> dict:
     info = fn()
     return {"malloc_used_mb": round(info.uordblks / 1e6, 1), "malloc_free_mb": round(info.fordblks / 1e6, 1),
             "malloc_mapped_mb": round(info.hblkhd / 1e6, 1)}
+
+
+def sqlite_mb() -> dict:
+    """T-3062: all the memory SQLite holds in this process, in MB (page caches of every pooled connection, statements):
+    one connection per thread per database, up to 2 MB of pages each, read by SQLite's own counter. {} where the Python
+    build's SQLite library cannot be opened by name (the images and the WSL environment can)."""
+    try:
+        fn = ctypes.CDLL("libsqlite3.so.0").sqlite3_memory_used
+    except (OSError, AttributeError):
+        return {}
+    fn.restype = ctypes.c_int64
+    return {"sqlite_mb": round(fn() / 1e6, 1)}
 
 
 def start_periodic(seconds: float, name: str) -> threading.Event:

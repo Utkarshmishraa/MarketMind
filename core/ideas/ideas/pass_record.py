@@ -62,7 +62,7 @@ def heap_gauge(service) -> dict:
         "slow_seen": len(service._slow_seen), "staged_seen": len(service._staged_seen),
         "prev_contexts": len(service._prev), "latencies": len(service._latencies),
         "events_memo": len(getattr(store, "_events_memo", ()) or ()),
-        "liquidity_cache": len(liquidity.CACHE),
+        "liquidity_cache": len(liquidity.CACHE), "liquidity_chains": liquidity.chains_held(),
         "contexts_lru": _lru_size(equity._contexts), "session_slots_lru": _lru_size(rvol._session_slots),
         "gc_counts": list(gc.get_count()),
         "gc_frozen": gc.get_freeze_count(),   # T-2677 freezes: frozen cyclic garbage is never reclaimed
@@ -71,7 +71,7 @@ def heap_gauge(service) -> dict:
         # Container: the file cache the docker stats number also counts. Memo: hits and misses of the daily contexts.
         "py_blocks": sys.getallocatedblocks(),
         **{f"proc_{k}": v for k, v in memory_trim.rss_kb().items()},
-        **memory_trim.malloc_mb(), **memory_policy.cgroup_mb(), **_lru_rates(equity._contexts),
+        **memory_trim.malloc_mb(), **memory_trim.sqlite_mb(), **memory_policy.cgroup_mb(), **_lru_rates(equity._contexts),
     }
     if tracemalloc.is_tracing():
         current, peak = tracemalloc.get_traced_memory()

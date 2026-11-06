@@ -20,7 +20,7 @@ PEAKS = {
     "web": (165, 20.6, None),            # docker stats only (CLIENT runtime is not polled)
     "broker": (476, 7.84, None),         # operational_reports SERVER
     "ideas": (2708, 192.68, 2700),   # operational_reports ORCHESTRATOR, AT the old cap
-    "trades": (90, 26.3, 192),
+    "trades": (172, 26.3, 192),     # T-3082: docker stats, 6 Nov session (watchdog memory.jsonl)
     "market-data": (327, 70.59, 640),
     "collector": (272, 16.7, None),   # docker stats only (SIGNAL_ENGINE runtime is not polled)
     "jobs": (739, 108.3, 6144),          # docker stats, after the close
