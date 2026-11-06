@@ -174,7 +174,8 @@ def test_the_personal_reads_are_private_at_their_new_addresses():
                    "/api/trades/analytics", "/api/trades/manual-trades",
                    "/api/trades/risk-day", "/api/ideas/risk-day", "/api/ideas/risk-budget",
                    "/api/ideas/desk/ai/debrief",
-                   "/api/ideas/backtest/go-live/presses"]   # T-2873: the owner go-live button's press record
+                   "/api/ideas/backtest/go-live/presses",   # T-2873: the owner go-live button's press record
+                   "/api/ideas/alerts/delivery"]   # T-3102: which of the owner's alerts reached his Chrome
     for address in must_refuse:
         assert address in reads, address   # still a route at this address
         assert classify(address) == "refused", address

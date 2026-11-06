@@ -1,0 +1,164 @@
+'use client';
+// T-3102 (owner 6 Nov 2026: "web view is the current target on chrome"): a Chrome system notification for an alert, on the
+// desktop, while Chrome runs with an app tab open (visible or in the background). new Notification only: no service worker
+// (T-480 UD-6 stands), no server sender, nothing reaches a closed browser or a phone.
+//   which      the alert rules' own answer (alerts-fx plan, applyFlow): one per ringing alert, one for a grouped window; a
+//              member of a group is recorded as shown in that group
+//   one        only the tab that owns sound asks (coordinator.js), and the browser-wide day set stops a second one after
+//              the owner tab changes; the alert id as tag lets Chrome replace rather than stack
+//   words      kind, symbol and a plain status (notificationText): nothing from the alert's title, no price, no P&L
+//   record     POST /api/ideas/alerts/delivery (owner only): shown, clicked, or why not shown; Seen is the alert's own ack
+// A viewer's or tester's tab never asks (readOnly). Places, modifies or cancels no order.
+import {orchestratorBaseUrl} from '@/lib/backend-transport';
+import {ALERT_FOCUS_EVENT, DESK_PATH, alertsHref, tradeLinkOf} from './alert-count';
+import fx from './fx';
+
+export const PREF_KEY = 'mm-chrome-notify';
+export const NOTIFIED_KEY = 'mm-chrome-notified';
+export const DELIVERY_PATH = '/api/ideas/alerts/delivery';
+export const NEEDS_TAB = 'This needs Chrome running with a MarketMind tab open, visible or in the background. With every tab closed nothing arrives.';
+const MAX_PENDING = 200;
+const OPS_EVENTS = new Set(['SERVICE_DOWN', 'WATCH_LOST', 'MONITORING_FAILED', 'QUOTE_STALE']);
+const WORDS = {STOP_HIT: 'Stop hit', STOP_APPROACHING: 'Stop approaching', EARLY_EXIT_WARNING: 'Early exit warning',
+  TARGET_HIT: 'Target reached', TARGET_APPROACHING: 'Target approaching', TRAIL_PROFIT: 'Stop moved', QUOTE_STALE: 'Price not updating',
+  PLAN_EXIT_REACHED: 'Plan exit reached', PLAN_EXIT_NEAR: 'Plan exit near', PLAN_EXIT_OVERDUE: 'Still holding after plan end',
+  TIME_EXIT: 'Time exit', EXPIRY_EXIT: 'Expiry exit', WATCH_LOST: 'Not being watched', MONITORING_FAILED: 'Not being watched',
+  APPROACHING: 'Approaching its level', NEW_IDEA: 'New idea', ENTRY_REACHED: 'Entry reached', READY_VERIFIED: 'Ready, verified',
+  ENTRY_AGAINST_EVIDENCE: 'Bought against the evidence', SERVICE_DOWN: 'A service is down'};
+// a name or contract, never a sentence: an alert with no name falls back to its title, which may carry a price
+const SYMBOL_SHAPE = /^[A-Z0-9][A-Z0-9 &._-]{0,39}$/;
+
+/** {title, body} of one effect: kind, symbol, plain status. Pure. */
+export function notificationText(e) {
+  if (e.flow === 'group') {
+    const n = (e.members || []).length;
+    return {title: `${n} more new idea${n === 1 ? '' : 's'}`, body: 'Not verified yet. Open the Desk to see them.'};
+  }
+  const symbol = String(e.symbol || '').trim();
+  const words = WORDS[e.event] || 'Alert';
+  const body = e.verified ? 'Every check passed.' : e.everyEvent ? 'Not verified yet. Check it on the Desk.'
+    : e.severity === 'critical' ? 'Needs you now.' : 'Look at it soon.';
+  return {title: SYMBOL_SHAPE.test(symbol) ? `${words} - ${symbol}` : words, body};
+}
+
+/** What this evaluation does in Chrome. {show: effects, quiet: [{id, reason}]}: `quiet` = new alerts it was right not to show,
+ *  with the reason for the record. A grouped member waits for its group's notice. Pure. */
+export function chromePlan(effects, now, freshMs) {
+  const show = [], quiet = [];
+  for (const e of effects || []) {
+    if (e.flow === 'group') { if (e.isNew && e.visual !== 'none') show.push(e); continue; }
+    if (e.flow === 'grouped' || !e.isNew || e.visual === 'none' || e.severity === 'info') continue;
+    if (e.why?.some(w => /^flood/.test(w))) { quiet.push({id: e.id, reason: 'many alerts at once: critical only'}); continue; }
+    if (e.visual !== 'flash') continue;   // the rules' own: an old or quiet-window alert is not a new interruption
+    const at = e.firedAt ?? e.at;
+    if (Number.isFinite(at) && now - at > freshMs) { quiet.push({id: e.id, reason: 'too old when a tab read it'}); continue; }
+    show.push(e);
+  }
+  return {show, quiet};
+}
+
+/** Where a click goes: the alerted trade, the service list, or the Desk card. Pure. */
+export function clickTarget(e) {
+  if (e.flow === 'group') return DESK_PATH;
+  if (OPS_EVENTS.has(e.event)) return '/system?view=services';
+  return tradeLinkOf(e) || alertsHref(e.id);
+}
+
+const store = () => { try { return window.localStorage; } catch { return null; } };   // private window: no remembered choice
+
+/** A touch phone: Chrome there has no page notifications at all (new Notification throws); never offered. */
+const isTouch = () => { try { return window.matchMedia('(pointer: coarse)').matches; } catch { return false; } };
+
+/** on | off | blocked | unsupported, for this browser. */
+export function chromeState() {
+  if (typeof window === 'undefined' || typeof Notification === 'undefined' || isTouch()) return 'unsupported';
+  if (Notification.permission === 'denied') return 'blocked';
+  return Notification.permission === 'granted' && store()?.getItem(PREF_KEY) === 'on' ? 'on' : 'off';
+}
+const listeners = new Set();
+const changed = () => listeners.forEach((l) => l());
+export function onChromeState(l) {
+  listeners.add(l);
+  window.addEventListener('storage', l);
+  let perm = null;
+  try { navigator.permissions?.query({name: 'notifications'}).then((p) => { perm = p; p.onchange = l; }, () => {}); } catch { perm = null; }
+  return () => { listeners.delete(l); window.removeEventListener('storage', l); if (perm) perm.onchange = null; };
+}
+
+/** The press on System: Chrome asks only from a press. */
+export async function enableChrome() {
+  if (chromeState() === 'unsupported') return 'unsupported';
+  if (Notification.permission !== 'granted') await Notification.requestPermission();
+  if (Notification.permission === 'granted') store()?.setItem(PREF_KEY, 'on');
+  changed();
+  return chromeState();
+}
+export function disableChrome() { store()?.setItem(PREF_KEY, 'off'); changed(); }
+export function sendChromeTest() {
+  if (chromeState() !== 'on') return false;
+  new Notification('MarketMind test', {body: 'Chrome notifications work in this browser.', icon: '/icon-192.png', tag: 'mm-test'});
+  return true;
+}
+
+const pending = [];
+let warned = false;
+/** Sends the queued records; a failed send keeps them for the next alert read (bounded), and says so once. */
+export async function flushDelivery(post = fetch) {
+  if (!pending.length) return;
+  const records = pending.splice(0, 50);
+  try {
+    const res = await post(`${orchestratorBaseUrl()}${DELIVERY_PATH}`, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({records})});
+    if (res && !res.ok && res.status < 500) return;   // a refusal will not change on a retry
+    if (!res || !res.ok) throw new Error(`HTTP ${res?.status}`);
+    warned = false;
+  } catch (err) {
+    if (!warned) { warned = true; console.warn('chrome notification record not saved; kept for the next read', err); }
+    pending.unshift(...records);
+    pending.length = Math.min(pending.length, MAX_PENDING);
+  }
+}
+const record = (key, action, reason = '') => { pending.push({key, action, reason}); if (pending.length > MAX_PENDING) pending.shift(); };
+
+const live = new Map();   // a Notification with no reference can be collected before its click
+function openAlert(e, win = window) {
+  win.focus();
+  const target = clickTarget(e);
+  if (win.location.pathname === DESK_PATH && target === alertsHref(e.id)) win.dispatchEvent(new CustomEvent(ALERT_FOCUS_EVENT, {detail: {id: e.id}}));
+  else win.location.assign(target);
+}
+
+function readNotified(day) {
+  try { const v = JSON.parse(store()?.getItem(NOTIFIED_KEY) || '{}'); return new Set(v.day === day ? v.ids : []); } catch { return new Set(); }
+}
+function writeNotified(day, ids) {
+  try { store()?.setItem(NOTIFIED_KEY, JSON.stringify({day, ids: [...ids]})); } catch { /* private window: this tab's reads only repeat its tag */ }
+}
+
+/** The hook's one call, in the alert read (useGlobalAlerts ingest). `plays` = this tab owns sound; `readOnly` must be false. */
+export function offerToChrome(effects, {plays, readOnly, now = Date.now()}) {
+  if (!plays || readOnly !== false) return;
+  const state = chromeState();
+  if (state === 'unsupported') return;
+  const day = fx.istDayOf(now), done = readNotified(day);
+  const {show, quiet} = chromePlan(effects, now, fx.CONFIG.fresh_seconds * 1000);
+  const fresh = show.filter((e) => !done.has(e.id));
+  for (const q of quiet) if (!done.has(q.id)) { done.add(q.id); record(q.id, 'NOTIFY_NOT_SHOWN', q.reason); }
+  for (const e of fresh) {
+    done.add(e.id);
+    const members = e.flow === 'group' ? (e.members || []).map((m) => m.id) : [e.id];
+    if (state !== 'on') { members.forEach((id) => record(id, 'NOTIFY_NOT_SHOWN', state === 'blocked' ? 'blocked by Chrome' : 'Chrome notifications off')); continue; }
+    try {
+      const {title, body} = notificationText(e);
+      const n = new Notification(title, {body, tag: e.id, icon: '/icon-192.png', requireInteraction: e.severity === 'critical'});
+      live.set(e.id, n);
+      n.onclose = () => live.delete(e.id);
+      n.onclick = () => { members.forEach((id) => record(id, 'NOTIFY_CLICKED')); flushDelivery(); n.close(); openAlert(e); };
+      members.forEach((id) => record(id, 'NOTIFY_SHOWN', e.flow === 'group' ? 'grouped' : ''));
+    } catch (err) {
+      console.warn('Chrome refused a notification', err);
+      members.forEach((id) => record(id, 'NOTIFY_NOT_SHOWN', 'Chrome refused it'));
+    }
+  }
+  if (fresh.length || quiet.length) writeNotified(day, done);
+  flushDelivery();
+}

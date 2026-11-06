@@ -506,6 +506,58 @@ def current_keys(conn: sqlite3.Connection, ids: Iterable[str]) -> dict[str, str]
     return {aid: alert_key(aid, row["fire_no"]) for aid, row in rows.items()}
 
 
+# T-3102 (owner 6 Nov 2026, scope: Chrome on the desktop): what became of an alert's Chrome notification, in the alert's own
+# append-only log. Written by the tab that owns sound and read back on System. No row at all = no owner tab handled it.
+NOTIFY_SHOWN, NOTIFY_CLICKED, NOTIFY_NOT_SHOWN = "NOTIFY_SHOWN", "NOTIFY_CLICKED", "NOTIFY_NOT_SHOWN"
+DELIVERY_ACTIONS = (NOTIFY_SHOWN, NOTIFY_CLICKED, NOTIFY_NOT_SHOWN)
+
+
+def record_delivery(conn: sqlite3.Connection, key: str, action: str, reason: str = "", now: datetime | None = None) -> bool:
+    """One row per firing and action (a second tab, or a repeat after a reload, adds nothing). False: the key names no
+    alert of the service (a browser-only check)."""
+    if action not in DELIVERY_ACTIONS:
+        raise ValueError(f"unknown delivery action {action!r}")
+    now = now or _now()
+    aid = resolve_keys(conn, [key]).get(key) if has_tables(conn) else None
+    row = get(conn, aid) if aid else None
+    if row is None:
+        return False
+    done = conn.execute("SELECT 1 FROM alert_events WHERE alert_id=? AND action=? AND at>=? LIMIT 1",
+                        (aid, action, row["fired_at"])).fetchone()
+    if done is None:
+        _event(conn, aid, now, action, None, reason)
+    return True
+
+
+def _delivery_of(conn: sqlite3.Connection, row: dict) -> dict:
+    """One firing's chain, from its log rows since it fired: shown, clicked (or why not shown), then Seen."""
+    events = {r[0]: (r[1], r[2]) for r in conn.execute(
+        "SELECT action, MIN(at), MIN(reason) FROM alert_events WHERE alert_id=? AND at>=? AND action IN (?,?,?) GROUP BY action",
+        (row["alert_id"], row["fired_at"], *DELIVERY_ACTIONS))}
+    return {"alert_id": row["alert_id"], "kind": row["kind"], "symbol": row["symbol"], "severity": row["severity"],
+            "fired_at": row["fired_at"], "shown_at": events.get(NOTIFY_SHOWN, (None,))[0],
+            "in_group": events.get(NOTIFY_SHOWN, (None, None))[1] == "grouped",
+            "clicked_at": events.get(NOTIFY_CLICKED, (None,))[0],
+            "not_shown": events.get(NOTIFY_NOT_SHOWN, (None, None))[1], "seen_at": row["acked_at"]}
+
+
+def delivery_read(conn: sqlite3.Connection, session: str, key: str | None = None) -> dict:
+    """GET /api/ideas/alerts/delivery: one alert's chain when ``key`` names it, the session's last chain and its counts.
+    Counts: the critical and action firings of the session; ``no_record`` = no tab of the owner handled the firing."""
+    rows = _dicts(conn.execute("SELECT alert_id, kind, symbol, severity, fired_at, acked_at FROM alerts WHERE session=? AND"
+                               " severity IN ('critical','action') AND test=0 ORDER BY fired_at DESC", (session,)))
+    chains = [_delivery_of(conn, r) for r in rows]
+    handled = [c for c in chains if c["shown_at"] or c["not_shown"]]
+    aid = resolve_keys(conn, [key]).get(key) if key and has_tables(conn) else None
+    one = _dicts(conn.execute("SELECT alert_id, kind, symbol, severity, fired_at, acked_at FROM alerts WHERE alert_id=?", (aid,))) if aid else []
+    return {"alert": _delivery_of(conn, one[0]) if one else None, "last": handled[0] if handled else None,
+            "today": {"alerts": len(chains), "shown": sum(1 for c in chains if c["shown_at"]),
+                      "clicked": sum(1 for c in chains if c["clicked_at"]),
+                      "not_shown": sum(1 for c in chains if c["not_shown"] and not c["shown_at"]),
+                      "seen": sum(1 for c in chains if c["shown_at"] and c["seen_at"]),
+                      "no_record": len(chains) - len(handled)}}
+
+
 def is_critical_alert(conn: sqlite3.Connection, key: str) -> bool:
     aid = resolve_keys(conn, [key]).get(key) if has_tables(conn) else None
     row = get(conn, aid) if aid else None
