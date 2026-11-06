@@ -21,12 +21,12 @@
 
 - 6 Nov 18:20 IST · `62902b41` · deployed (trades), check passed · trades at 62902b41; no ticket names this commit
 - 6 Nov 17:21 IST · `9d391510` · collector deployed, check passed · collector at 9d391510; no ticket names this commit
-- 6 Nov 17:20 IST · `9d391510` · deployed, check passed · T-2902, T-2904, T-2917, T-2929, T-2943, T-2981, T-2984, T-2996, T-2999, T-3000, T-3003, T-3017, T-3021, T-3024, T-3028, T-3033, T-3034, T-3043, T-3051, T-3070, T-3074, T-3079
+- 6 Nov 17:20 IST · `9d391510` · deployed, check passed · T-2902, T-2904, T-2917, T-2929, T-2943, T-2981, T-2984, T-2996, T-2999, T-3000, T-3003, T-3017, T-3021, T-3024, T-3028, T-3033, T-3034, T-3043, T-3051, T-3070, T-3074, T-3079, T-3097
 - 6 Nov 17:16 IST · `a75dd216` · rolled back to a75dd216 after 9d391510 · web at a75dd216; no ticket names this commit
 - 6 Nov 17:16 IST · `5045edc7` · rolled back to 5045edc7 after 9d391510 · market-data at 5045edc7; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (58):
+**Open P0/P1 tickets** (60):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -53,13 +53,13 @@
 - T-2769 P1 (in review): Forward paper test: NIFTY BANK Supertrend(7,4) flip on 30m, ATM option, exit on opposite flip or 15:15 (PROMI…
 - T-2797 P1 (in review): Backtest night fetch: meta.json coverage counts the evening caches, so the own cache never fetches its holes…
 - T-2798 P1 (in review): Backtest night fetch has no re-adjust detection (T-820 exists only in fetch_minute_history): COALINDIA, INFY,…
-- … and 33 more (Development page)
+- … and 35 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
 - T-3109 (in review): News story briefing by local RAG (owner 6 Nov): per story what is known from all its reports, related earlier…
 
-**In-session checks pending** (40; open tickets whose notes say Monday or in session):
+**In-session checks pending** (41; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -86,7 +86,7 @@
 - T-3013 (in review): The ideas slow pass grows from ~50 s to ~170 s through the session (budget 150 s): keep pass timings on disk…
 - T-3019 (todo): market-data reads p95 1.2 s ALL session on 5 Nov (steady 15,534 reads p95 1217 ms vs 500 ms budget), not only…
 - T-3024 (in review): ideas still makes ~19.5k Kite history reads a day (orchestrator-candles) with both stream switches on: find w…
-- … and 15 more (Development page)
+- … and 16 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
