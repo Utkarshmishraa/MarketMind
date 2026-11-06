@@ -8453,6 +8453,8 @@ code_constants:
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/explain.py, class: OPERATIONS, names: ["MAX_CHARS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/memory_policy.py, class: OPERATIONS, names: ["LIVE_CONTEXTS", "WORKER_THREADS"],
+     reason: "T-2943: entries of the live daily-contexts memo and worker threads of the ideas process: memory bounds measured in that module, plumbing with no trading value"}
   - {file: core/ideas/gc_policy.py, class: OPERATIONS, names: ["MAX_FREEZES", "SLOW_FULL_MS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/http_perf.py, class: MATH, names: ["_BAR_MINUTES"],
@@ -8631,6 +8633,8 @@ code_constants:
      meaning: "T-2956: the at-the-money strikes whose call/put pair gives the parity-implied spot (median) the chain's IV is solved against"}
   - {file: core/market_data/kite.py, class: PROTOCOL, names: ["QUOTE_BATCH"],
      reason: "instruments per Kite /quote call, below Kite's limit of 500: a contract with the broker API, not a tunable value"}
+  - {file: core/market_data/api.py, class: OPERATIONS, names: ["MEMORY_TRIM_SECONDS"],
+     reason: "T-2943: how often free glibc memory goes back to the system: plumbing with no trading value"}
   - {file: core/market_data/api.py, class: OPERATIONS, names: ["FLUSH_SAFE_AFTER_IST"],
      reason: "T-826: the IST time after which Kite's morning token flush is over, so a login is kept: broker plumbing, no trading value"}
   - {file: core/market_data/api.py, class: PROTOCOL, names: ["_STATUS_HTTP"],

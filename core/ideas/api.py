@@ -186,6 +186,9 @@ def create_app(
         loop_watchdog.install_gc_pauses()   # live 2 Nov: each garbage collection's pause, in /status event_loop.gc
         from ideas import gc_policy   # T-2677: a slow full collection freezes the long-lived heap it just walked
         gc_policy.install(loop_watchdog.GC)
+        from ideas import memory_policy   # T-2943: the live process's own memory bounds (measured, in that module)
+        memory_policy.bound_daily_contexts()
+        memory_policy.pin_worker_threads()
         sv.spawn("loop_watchdog", lambda: loop_watchdog.lag_monitor(sentinel=sentinel), required=False)
         if os.getenv("IDEAS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
             # T-261: the fast loop beats per pass and every 30 s while it waits; 900 s covers a stale-day scan (~235

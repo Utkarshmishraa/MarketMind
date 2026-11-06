@@ -225,6 +225,9 @@ services:
     command: [uvicorn, src.app_factory:create_app, --factory, --host, 0.0.0.0, --port, "8000"]
     environment:
       <<: *python-environment
+      # T-2984 / T-2943: every worker thread kept its own glibc arena (2 on ideas since T-1420); synthetic churn over
+      # 30 threads, after a trim: 137 MB on default arenas, 62 MB with 2
+      MALLOC_ARENA_MAX: "2"
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       SERVER_DATA_DIR: /opt/mia/server/data
       SERVER_KITE_ENV_FILE: /var/lib/mia/server-kite/.env.local   # T-946: the D: bind, outside the data volume
@@ -547,6 +550,9 @@ services:
     command: [uvicorn, market_data.api:create_app, --factory, --host, 0.0.0.0, --port, "8004"]
     environment:
       <<: *python-environment
+      # T-2984 / T-2943: every worker thread kept its own glibc arena (2 on ideas since T-1420); synthetic churn over
+      # 30 threads, after a trim: 137 MB on default arenas, 62 MB with 2
+      MALLOC_ARENA_MAX: "2"
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
       SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
