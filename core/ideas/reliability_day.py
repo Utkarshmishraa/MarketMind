@@ -423,19 +423,23 @@ def memory(state_dir: Path | None, day: date, now: datetime) -> dict[str, Any]:
 
 
 # ── 5. first reads after a restart ──────────────────────────────────────────────────────────────────────────────
-def _pct(values: list[float], q: float) -> float | None:
+def _pct(values: list[float], q: float, weights: list[float] | None = None) -> float | None:
     from shared.observability.percentile import nearest_rank
-    v = nearest_rank(values, q)
+    v = nearest_rank(values, q, weights)
     return round(v, 1) if v is not None else None
 
 
-def http_rows(conn: sqlite3.Connection, lo: datetime, hi: datetime) -> list[tuple[str, str, float]]:
-    """(timestamp, service, ms) of the services' timed GET/HEAD answers in [lo, hi): no stream, no expected-unavailable
-    answer, no /health probe, no start-up warm read (T-2985: the same rows page_timing.api_rows_since judges)."""
+def http_rows(conn: sqlite3.Connection, lo: datetime, hi: datetime) -> list[tuple[str, str, float, float]]:
+    """(timestamp, service, ms, weight) of the services' timed GET/HEAD answers in [lo, hi): no stream, no
+    expected-unavailable answer, no /health probe, no start-up warm read (T-2985: the same rows page_timing.api_rows_since
+    judges). T-3019: weight = the requests the row stands for; every slow read is kept but a fast one only at the sampling
+    rate, so unweighted the slow tail read as p95 (market-data 6 Nov: 1239 ms against 272 ms over all its reads)."""
     from ideas.ops_board import _stamp
     from shared.observability.client import STARTUP_WARM_CALLER
+    from shared.observability.ops_minutes import request_weight
     sql = ("SELECT timestamp, service, json_extract(payload,'$.data.duration_ms'), "
-           "COALESCE(json_extract(payload,'$.data.route'), json_extract(payload,'$.data.path')) "
+           "COALESCE(json_extract(payload,'$.data.route'), json_extract(payload,'$.data.path')), "
+           "json_extract(payload,'$.data.sampled') "
            "FROM operational_events{idx} WHERE event='http_request' AND timestamp >= ? AND timestamp < ? "
            "AND service != 'CLIENT' AND json_extract(payload,'$.data.method') IN ('GET','HEAD') "
            "AND COALESCE(json_extract(payload,'$.data.streaming'),0) IN (0,'false') "
@@ -448,7 +452,7 @@ def http_rows(conn: sqlite3.Connection, lo: datetime, hi: datetime) -> list[tupl
         if "no such index" not in str(exc):
             raise
         raw = conn.execute(sql.format(idx=""), args).fetchall()
-    return [(str(ts), str(svc), float(ms)) for ts, svc, ms, path in raw
+    return [(str(ts), str(svc), float(ms), request_weight(sampled)) for ts, svc, ms, path, sampled in raw
             if isinstance(ms, (int, float)) and not str(path or "").startswith("/health")]
 
 
@@ -474,28 +478,30 @@ def restart_latency(conn: sqlite3.Connection, lo: datetime, hi: datetime, budget
         return {"id": "restart_latency", "status": "measured", "level": "info", "restarts": 0, "services": [],
                 "after_seconds": after_s}, 0
     rows = http_rows(conn, lo, hi)
-    after: dict[str, list[tuple[datetime, float]]] = defaultdict(list)
-    steady: dict[str, list[float]] = defaultdict(list)
-    for ts, svc, ms in rows:
+    after: dict[str, list[tuple[datetime, float, float]]] = defaultdict(list)
+    steady: dict[str, list[tuple[float, float]]] = defaultdict(list)
+    for ts, svc, ms, weight in rows:
         at = _parse(ts)
         if at is None:
             continue
         if any(a <= at < b for a, b in windows.get(svc, ())):
-            after[svc].append((at, ms))
+            after[svc].append((at, ms, weight))
         else:
-            steady[svc].append(ms)
+            steady[svc].append((ms, weight))
     out = []
     for svc in sorted(windows):
         first = sorted(after.get(svc, []))
-        values = [ms for _, ms in first]
+        values, weights = [r[1] for r in first], [r[2] for r in first]
+        calm = steady.get(svc, [])
+        calm_ms, calm_weights = [r[0] for r in calm], [r[1] for r in calm]
         budget = budgets.get(svc)
-        p95 = _pct(values, 0.95)
+        p95 = _pct(values, 0.95, weights)
         over = bool(budget and p95 is not None and len(values) >= MIN_READS and p95 > budget)
         out.append({"service": service_name(svc), "restarts": len(windows[svc]),
-                    "after": {"reads": len(values), "p50_ms": _pct(values, 0.5), "p95_ms": p95,
+                    "after": {"reads": len(values), "p50_ms": _pct(values, 0.5, weights), "p95_ms": p95,
                               "first_ms": round(first[0][1], 1) if first else None},
-                    "steady": {"reads": len(steady.get(svc, [])), "p50_ms": _pct(steady.get(svc, []), 0.5),
-                               "p95_ms": _pct(steady.get(svc, []), 0.95)},
+                    "steady": {"reads": len(calm), "p50_ms": _pct(calm_ms, 0.5, calm_weights),
+                               "p95_ms": _pct(calm_ms, 0.95, calm_weights)},
                     "budget_ms": budget, "over_budget": over})
     return {"id": "restart_latency", "status": "measured", "level": "watch" if any(s["over_budget"] for s in out) else "info",
             "restarts": len(events), "after_seconds": after_s, "services": out,

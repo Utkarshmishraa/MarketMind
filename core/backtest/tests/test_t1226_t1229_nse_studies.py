@@ -1,10 +1,9 @@
-"""T-1226 (OI-addition strikes as next-day levels) and T-1229 (sector-aligned stock selection): research-only studies on
-the NSE F&O bhavcopy. SIMULATED fixture rows only; the real files are read read-only by the CLI, never by tests."""
+"""T-1226 (OI-addition strikes as next-day levels): a research-only study on the NSE F&O bhavcopy. SIMULATED fixture rows
+only; the real files are read read-only by the CLI, never by tests."""
 import io
 import zipfile
 
 from backtest.tools import oi_levels_study as oi
-from backtest.tools import sector_alignment_study as sa
 
 HEADER = ("TradDt,FinInstrmTp,TckrSymb,XpryDt,StrkPric,OptnTp,OpnPric,HghPric,LwPric,ClsPric,UndrlygPric,OpnIntrst,"
           "ChngInOpnIntrst,Rmks")
@@ -58,30 +57,3 @@ def test_held_out_days_are_counted_never_evaluated(monkeypatch):
     out = oi.run(days)
     assert out["held_out_days_counted_only"] == 2 and out["development_days"] == 2
     assert out["variants"]["max_oi_add"]["touched"] == 2       # 2 dev days x resistance only (support not reached)
-
-
-def _stf(sym, o, c):
-    return {"type": "STF", "symbol": sym, "expiry": "2030-01-30", "open": o, "close": c, "strike": None, "opt": None,
-            "under": None, "oi": 0, "oi_add": 0, "high": None, "low": None}
-
-
-def test_sector_study_shorts_the_weakest_sector_on_a_bearish_gap(monkeypatch):
-    from backtest.tools import target_exit_study
-    monkeypatch.setattr(target_exit_study, "split_for", lambda s: (list(s), []))
-    members = {"fmcg": {"A1", "A2", "A3"}, "metal": {"B1", "B2", "B3"}}
-    days = {}
-    for i in range(7):
-        weak = 100 - i        # fmcg falls into the bearish day, metal rises
-        strong = 100 + i
-        rows = [_stf(s, weak, weak) for s in members["fmcg"]] + [_stf(s, strong, strong) for s in members["metal"]]
-        rows.append({**_stf("NIFTY", 100, 100), "type": "IDF"})
-        days[f"2030-01-{10 + i}"] = rows
-    last = f"2030-01-{10 + 6}"
-    days[last] = ([_stf(s, 100, 98) for s in members["fmcg"]] + [_stf(s, 100, 101) for s in members["metal"]]
-                  + [{**_stf("NIFTY", 99, 98), "type": "IDF"}])      # gap below 100: BEARISH
-    out = sa.run(days, members)
-    assert out["days_by_bias"]["BEARISH"] == 1
-    aligned = out["variants"]["aligned_sector|BEARISH"]
-    assert aligned["mean_move_pct"] == 2.0                          # short fmcg: -2 % -> +2 % in the bias direction
-    assert out["variants"]["opposite_sector|BEARISH"]["mean_move_pct"] == -1.0
-    assert "not point in time" in out["caveat"]

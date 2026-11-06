@@ -60,7 +60,9 @@ _SECRET = re.compile(r"(?i)((?:access_token|api_key|enctoken|token)=)[^&\s'\"]+"
 BAR_LEASE_MAX_DEFAULT = 400
 BAR_LEASE_TTL_S = 300.0                   # design: a lease expires 5 minutes after its last renewal
 BAR_LEASE_MAX_TTL_S = 900.0
-_CONTRACT_SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,39}$")   # a Kite tradingsymbol (no spaces, no path characters)
+# a Kite tradingsymbol (no spaces, no path characters). T-2892: a dot only before a digit: half-rupee strikes such as
+# WIPRO26NOV202.5CE were refused their lease, so their bars came from Kite history every minute (451 reads on 6 Nov)
+_CONTRACT_SYMBOL = re.compile(r"^[A-Z0-9](?:[A-Z0-9&_-]|\.(?=[0-9])){0,39}$")
 # T-1552 item 5: order updates from the WebSocket (KiteTicker ``on_order_update(ws, data)``: pykiteconnect ticker.py
 # ``_parse_text_message``, a text message ``{"type": "order", "data": {...}}``; Kite Connect v3 WebSocket "Postbacks and
 # non-binary updates", https://kite.trade/docs/connect/v3/websocket/). Passed through read-only for the trade tracker,
