@@ -17,7 +17,7 @@ param(
     [switch]$DryRun,
     # owner 6 Nov 2026: the scheduled task's way in: a run missed or refused is tried again until one succeeds
     [switch]$IfDue,
-    [string]$LastFile = (Join-Path $PSScriptRoot '..\..\local-data\compact-disks-last.txt'),
+    [string]$LastFile = '',
     [string[]]$Disks = @('D:\DockerDesktop\DockerDesktopWSL\disk\docker_data.vhdx', 'D:\WSL\Ubuntu-22.04\ext4.vhdx'),
     [string]$Distro = 'Ubuntu-22.04',
     # tests only: the clock of the freeze check and their own external-copy lock
@@ -25,6 +25,7 @@ param(
     [string]$ExternalLockName = 'Global\MarketMind-ExternalCopy'
 )
 $ErrorActionPreference = 'Stop'
+if (-not $LastFile) { $LastFile = Join-Path $PSScriptRoot '..\..\local-data\compact-disks-last.txt' }
 . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
 . (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
 
