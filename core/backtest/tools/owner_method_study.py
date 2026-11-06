@@ -22,6 +22,12 @@ Every outcome is held per day and clock slot, so a setup is a list of (day, slot
     python -m backtest.tools.owner_method_study --data <copy> --work <dir> --layer-a
     python -m backtest.tools.owner_method_study --data <copy> --work <dir> --plans --symbols NIFTY_50,NIFTY_BANK
     python -m backtest.tools.owner_method_study --work <dir> --report --out <json> --txt <txt> [--summary <txt>] [--record]
+
+T-3165 (owner 7 Nov 2026): the owner's index rule. NIFTY and BANKNIFTY, calls when the closed day and closed week trends are both up, puts when both
+down, otherwise nothing (``alert_filter.closed_day_week_trend``, the one rule live reads too); a weekly for a day, the true monthly for 2-3 days, a new
+contract if the trend still agrees after the exit. Same sessions, model and friction as above; one position at a time per index:
+
+    python -m backtest.tools.owner_method_study --data <copy> --work <dir> --index-rule --out <json> --txt <txt> [--existing <owner-method-test.json>] [--record] [--shuffles 200]
 """
 from __future__ import annotations
 
@@ -279,7 +285,11 @@ def years_between(expiry_at: datetime, at: datetime) -> float:
 
 def expiry_choice(expiries: list[date], day: date, exit_day: date, which: str) -> date | None:
     """near: the first expiry on or after the exit day and after the entry day (no entry on the contract's last day: a premium that small makes
-    % of premium meaningless, and it is not this method). far: the first at least FAR_DAYS after the entry day and on or after the exit day."""
+    % of premium meaningless, and it is not this method). far: the first at least FAR_DAYS after the entry day and on or after the exit day.
+    monthly (T-3165): the last expiry of its calendar month, after the exit day."""
+    if which == "monthly":
+        last = {(e.year, e.month): e for e in sorted(expiries)}
+        return next((e for e in sorted(last.values()) if e > exit_day), None)
     floor = max(exit_day, day + timedelta(days=1 if which == "near" else FAR_DAYS))
     return next((e for e in expiries if e >= floor), None)
 
@@ -396,6 +406,26 @@ def outcome_tables(symbol_days: list[date], entry: np.ndarray, day_open: np.ndar
     return {"net": net, "rupees": rupees, "money": money, "stress": stress, "move": move, "decay": decay}
 
 
+def model_inputs(ctx, cache, root_name: str, group: int, symbol_days: list[date], daily: list, daily_days: list, day_open: np.ndarray) -> tuple:
+    """Per session: the modelled IV, the expiries and the strike step, known before that session; and the pricing and dated lot of the root."""
+    from bisect import bisect_left
+    from backtest.core import engine
+    catalogue = cache.contracts().get(root_name, [])
+    current_lot = catalogue[0].lot_size if catalogue else 1
+    ivs, expiries, steps = [], [], []
+    for k, day in enumerate(symbol_days):
+        before = daily[:bisect_left(daily_days, day)]
+        member = True
+        if group == 0:
+            member = engine.fo_member(ctx, root_name, day)[0]
+        found = engine.modelled_iv(before, *engine.iv_inputs(ctx, day), ctx.model) if member and before else None
+        ivs.append(found[0] if found else None)
+        expiries.append(engine.modelled_expiries(root_name, day, ctx.model) if member else [])
+        steps.append(engine.strike_step(root_name, day, before[-1].close, float(day_open[k]), ctx.model)[0] if member and before else None)
+    pricing = Pricing(root_name, ctx.model, ctx.rate, ctx.costs, oc.load_friction(), current_lot)
+    return ivs, expiries, steps, pricing, lambda expiry: engine.dated_lot(root_name, expiry, ctx.model, current_lot)[0]
+
+
 def build_symbol(symbol: str, root_name: str, group: int, ctx, cache, windows: dict, target: Path, full: bool) -> None:
     """One symbol's tables to ``target``. ``full``: every line and slot; a stock keeps 45 and 60 minutes and their closes (labelled in the report)."""
     from backtest.core import engine
@@ -414,21 +444,7 @@ def build_symbol(symbol: str, root_name: str, group: int, ctx, cache, windows: d
     entry = entry_table(base, days, facts.open_minute)
     daily = cache.daily(symbol.replace("_", " ") if group == 0 else symbol)
     daily_days = [b.session for b in daily]
-    from bisect import bisect_left
-    catalogue = cache.contracts().get(root_name, [])
-    current_lot = catalogue[0].lot_size if catalogue else 1
-    ivs, expiries, steps = [], [], []
-    for k, day in enumerate(symbol_days):
-        before = daily[:bisect_left(daily_days, day)]
-        member = True
-        if group == 0:
-            member = engine.fo_member(ctx, root_name, day)[0]
-        found = engine.modelled_iv(before, *engine.iv_inputs(ctx, day), ctx.model) if member and before else None
-        ivs.append(found[0] if found else None)
-        expiries.append(engine.modelled_expiries(root_name, day, ctx.model) if member else [])
-        steps.append(engine.strike_step(root_name, day, before[-1].close, float(day_open[k]), ctx.model)[0] if member and before else None)
-    pricing = Pricing(root_name, ctx.model, ctx.rate, ctx.costs, oc.load_friction(), current_lot)
-    lot_of = lambda expiry: engine.dated_lot(root_name, expiry, ctx.model, current_lot)[0]
+    ivs, expiries, steps, pricing, lot_of = model_inputs(ctx, cache, root_name, group, symbol_days, daily, daily_days, day_open)
     tables.update(outcome_tables(symbol_days, entry, day_open, day_close, ivs, expiries, steps, pricing, lot_of, slots))
     gap = np.full(len(days), np.nan, dtype=np.float32)
     gap[1:] = (day_open[1:] / day_close[:-1] - 1) * 100
@@ -980,6 +996,231 @@ def engine_settings(cfg: dict, side: str | None, horizon: str, who: str = "index
     return {"timeframe_minutes": cfg["tf"], "ema": ema, "volume": {"enabled": False}, "supertrend": {"require_green": bool(cfg.get("st"))}, "hold": hold_setting(horizon), "extras": extras}
 
 
+# ------------------------------------------------------------------------------------------------- T-3165: the owner's index rule
+
+INDEX_TICKET = "T-3165"
+INDEX_ROOTS = {"NIFTY_50": "NIFTY", "NIFTY_BANK": "BANKNIFTY"}
+# Every value is a PARAMETER UNDER TEST and every combination is counted in the record. EMA 9/20 is the owner's starting value, the others are neighbours.
+TREND_TRIES = {"EMA9/20": ("EMA", 9, 20), "EMA5/13": ("EMA", 5, 13), "EMA20/50": ("EMA", 20, 50), "DEMA9/20": ("DEMA", 9, 20)}
+FIRST_TREND = "EMA9/20"
+ENTRY_CLOCKS = {"09:30": 15, "14:30": 315}     # the candle close the day's decision is taken at; the fill is the next 5-minute open
+INDEX_PLANS = (("same_day", "near"), ("next_open", "near"), ("1", "near"), ("2", "near"), ("next_open", "monthly"), ("1", "monthly"), ("2", "monthly"), ("3", "monthly"))
+ALWAYS = {"always calls": 1, "always puts": -1}   # no trend: what the same plan earns taken on any day
+
+
+def plan_name(horizon: str, expiry: str) -> str:
+    return f"{HOLD_WORDS[horizon]} on {'the nearest expiry' if expiry == 'near' else 'the monthly'}"
+
+
+def trend_signal(closes: list[tuple[date, float]], days: list[date], trend: tuple) -> np.ndarray:
+    """Per session: +1, -1, 0 from the closed day and closed week, known before that session opened (the live rule itself)."""
+    kind, fast, slow = trend
+    setting = {"average": kind, "fast": fast, "slow": slow}
+    return np.array([af.closed_day_week_trend(closes, day, setting) or 0 for day in days], dtype=np.int8)
+
+
+def price_index_plans(days: list[date], entry: np.ndarray, day_open: np.ndarray, day_close: np.ndarray, ivs: list, expiries: list, steps: list, pricing: Pricing, lot_of) -> dict:
+    """{(clock, horizon, expiry): rows}, rows sides x days x (net %, rupees, money, stress %, exit day index): one lot on any session, chosen by no signal."""
+    tables: dict = {}
+    for clock, minutes in ENTRY_CLOCKS.items():
+        si = SLOTS.index(minutes)
+        for horizon, which in INDEX_PLANS:
+            rows = np.full((2, len(days), 5), np.nan)
+            for di, day in enumerate(days):
+                spot = entry[di, si]
+                xi, kind = exit_of(di, horizon)
+                if xi >= len(days) or not np.isfinite(spot) or ivs[di] is None or ivs[xi] is None or steps[di] is None:
+                    continue
+                out_spot = day_open[xi] if kind == "open" else day_close[xi]
+                expiry = expiry_choice(expiries[di], day, days[xi], which)
+                if not np.isfinite(out_spot) or expiry is None:
+                    continue
+                expiry_at = shared.session.option_expiry_at(expiry).astimezone(IST)
+                at_in, at_out = at_clock(day, minutes), min(at_clock(days[xi], 0 if kind == "open" else session_minutes(days[xi])), expiry_at)
+                strike = atm_strike(float(spot), steps[di])
+                t_in, t_out = years_between(expiry_at, at_in), years_between(expiry_at, at_out)
+                sigma_in, sigma_out = sigma_at(ivs[di], float(spot)), sigma_at(ivs[xi], float(out_spot))
+                for sd, (_, cp) in enumerate(SIDES):
+                    p_in = bs_price(float(spot), strike, t_in, sigma_in, pricing.rate, cp)
+                    if p_in < MIN_ENTRY_PREMIUM:
+                        continue
+                    got = pricing.net(p_in, bs_price(float(out_spot), strike, t_out, sigma_out, pricing.rate, cp), day, at_in, at_out, strike, float(spot), float(out_spot), cp, lot_of(expiry))
+                    if got is not None:
+                        rows[sd, di] = (got[0], got[1], got[2], got[3], xi)
+            tables[(clock, horizon, which)] = rows
+    return tables
+
+
+def walk_trades(signal: np.ndarray, rows: np.ndarray, horizon: str, new_contract: bool) -> list[tuple[int, int]]:
+    """(day index, side index) of the trades, one position at a time. ``new_contract``: after the exit a new contract on the next session the signal
+    still agrees; otherwise the signal must first go away (or turn) before the next trade. A close exit frees the next session, an open exit that session."""
+    out: list[tuple[int, int]] = []
+    free, ready = 0, {1: True, -1: True}
+    for di, value in enumerate(signal):
+        value = int(value)
+        for side in (1, -1):
+            if value != side:
+                ready[side] = True
+        if value == 0 or di < free or not (new_contract or ready[value]):
+            continue
+        sd = 0 if value == 1 else 1
+        if not np.isfinite(rows[sd, di, 1]):
+            continue
+        out.append((di, sd))
+        ready[value] = False
+        xi = int(rows[sd, di, 4])
+        free = xi if exit_of(di, horizon)[1] == "open" else xi + 1
+    return out
+
+
+def quarter_words(closes: np.ndarray, days: list[date]) -> np.ndarray:
+    """Per session, its quarter's word from that quarter's own closes: reporting after the fact, never a signal."""
+    codes = np.array([d.year * 4 + (d.month - 1) // 3 for d in days])
+    words = np.empty(len(days), dtype=object)
+    for code in np.unique(codes):
+        at = codes == code
+        move = (closes[at][-1] / closes[at][0] - 1) * 100
+        words[at] = "up" if move >= UP_QUARTER else "down" if move <= DOWN_QUARTER else "sideways"
+    return words
+
+
+def read_trades(trades: list[tuple[int, int]], rows: np.ndarray, days: list[date], words: np.ndarray, bench: float | None) -> dict:
+    """Rupees a lot first: total, mean, worst trade, the worst fall of the running total, each kind of quarter, each year."""
+    if not trades:
+        return {"n": 0}
+    at = np.array(trades)
+    picked = rows[at[:, 1], at[:, 0]]
+    rupees, net = picked[:, 1], picked[:, 0]
+    total = np.cumsum(rupees)
+    worst = int(rupees.argmin())
+    wins = rupees > 0
+    out = {"n": len(trades), "calls": int((at[:, 1] == 0).sum()), "puts": int((at[:, 1] == 1).sum()), "rupees_mean": round(float(rupees.mean())), "rupees_median": round(float(np.median(rupees))),
+           "rupees_total": round(float(total[-1])), "pct_mean": round(float(net.mean()), 2), "pct_stressed": round(float(picked[:, 3].mean()), 2), "money_mean": round(float(picked[:, 2].mean())),
+           "win_pct": round(float(wins.mean()) * 100, 1), "avg_win": round(float(rupees[wins].mean())) if wins.any() else None, "avg_loss": round(float(rupees[~wins].mean())) if (~wins).any() else None,
+           "worst_trade": {"rupees": round(float(rupees[worst])), "pct": round(float(net[worst]), 1), "entered": days[int(at[worst, 0])].isoformat(), "side": SIDES[int(at[worst, 1])][1]},
+           "worst_fall_rupees": round(float((total - np.maximum.accumulate(np.concatenate(([0.0], total)))[1:]).min()))}
+    if bench is not None:
+        out["rupees_mean_less_benchmark"] = round(float(rupees.mean()) - bench)
+    by_side = {}
+    for sd, (_, cp) in enumerate(SIDES):
+        mine = at[:, 1] == sd
+        by_side[cp] = {"n": int(mine.sum()), "rupees_mean": round(float(rupees[mine].mean())) if mine.any() else None, "pct_mean": round(float(net[mine].mean()), 2) if mine.any() else None}
+    out["by_side"] = by_side
+    picked_words = words[at[:, 0]]
+    out["quarters"] = {w: {"n": int((picked_words == w).sum()), "rupees_mean": round(float(rupees[picked_words == w].mean())) if (picked_words == w).any() else None} for w in ("up", "sideways", "down")}
+    years = np.array([days[int(d)].year for d in at[:, 0]])
+    out["years"] = {int(y): {"n": int((years == y).sum()), "rupees": round(float(rupees[years == y].sum()))} for y in np.unique(years)}
+    return out
+
+
+def shifted_means(signal: np.ndarray, rows: np.ndarray, horizon: str, new_contract: bool, offsets: np.ndarray) -> np.ndarray:
+    """The mean rupees a lot when the signal is slid along the days by each offset: runs of trend stay runs, the market's drift stays, the dates no longer fit."""
+    out = np.full(len(offsets), np.nan)
+    for k, offset in enumerate(offsets):
+        trades = walk_trades(np.roll(signal, int(offset)), rows, horizon, new_contract)
+        if trades:
+            at = np.array(trades)
+            out[k] = rows[at[:, 1], at[:, 0], 1].mean()
+    return out
+
+
+def study_index_symbol(name: str, root: str, ctx, cache, windows: dict, bench: float | None, shuffles: int) -> tuple[dict, dict]:
+    """One index: every trend, clock, plan, with and without a new contract, its no-trend controls and its luck test. -> (report block, {try: slid means})."""
+    symbol = name.replace("_", " ")
+    bars = study.development_bars(cache.bars("5minute", symbol), windows["development"], windows["holdout_from"])
+    base, facts = ec.build_base(bars), ec.build_days(bars)
+    days = [ec.from_day(int(d)) for d in facts.days]
+    first = np.searchsorted(base.day, facts.days, "left")
+    last = np.append(first[1:], len(base.day)) - 1
+    day_open, day_close = base.o[first], base.c[last]
+    entry = entry_table(base, facts.days, facts.open_minute)
+    daily = cache.daily(symbol)
+    closes = [(b.session, float(b.close)) for b in daily]
+    ivs, expiries, steps, pricing, lot_of = model_inputs(ctx, cache, root, 0, days, daily, [b.session for b in daily], day_open)
+    tables = price_index_plans(days, entry, day_open, day_close, ivs, expiries, steps, pricing, lot_of)
+    words = quarter_words(day_close, days)
+    offsets = np.random.default_rng(3165).integers(40, len(days) - 40, shuffles)
+    signals = {k: trend_signal(closes, days, t) for k, t in TREND_TRIES.items()}
+    quarters = {(d.year, (d.month - 1) // 3): w for d, w in zip(days, words)}
+    block: dict = {"sessions": len(days), "first": days[0].isoformat(), "last": days[-1].isoformat(), "quarters": {w: sum(1 for x in quarters.values() if x == w) for w in ("up", "sideways", "down")},
+                   "days_aligned": {k: {"up": int((v == 1).sum()), "down": int((v == -1).sum()), "none": int((v == 0).sum())} for k, v in signals.items()}, "rows": {}}
+    luck: dict = {}
+    for (clock, horizon, which), rows in tables.items():
+        plan = plan_name(horizon, which)
+        for word, value in ALWAYS.items():
+            block["rows"][f"no trend|{word}|{clock}|{plan}"] = read_trades(walk_trades(np.full(len(days), value, dtype=np.int8), rows, horizon, True), rows, days, words, bench)
+        for trend, signal in signals.items():
+            for new_contract in (False, True):
+                key = f"{trend}|{'new contract if still aligned' if new_contract else 'one trade a trend'}|{clock}|{plan}"
+                line = read_trades(walk_trades(signal, rows, horizon, new_contract), rows, days, words, bench)
+                means = shifted_means(signal, rows, horizon, new_contract, offsets)
+                if line["n"]:
+                    line["luck"] = {"typical": _quant(means, 0.5), "p95": _quant(means, 0.95), "beats_95": bool(line["rupees_mean"] > np.nanquantile(means, 0.95))}
+                block["rows"][key] = line
+                luck[key] = means
+    return block, luck
+
+
+def index_rule_text(report: dict) -> str:
+    def line(key: str, r: dict) -> str:
+        if not r.get("n"):
+            return f"  {key}: no trades"
+        q, w, luck, side = r["quarters"], r["worst_trade"], r.get("luck") or {}, r["by_side"]
+        return (f"  {key}: {r['n']} trades, calls {side['CE']['n']} at Rs {side['CE']['rupees_mean']}, puts {side['PE']['n']} at Rs {side['PE']['rupees_mean']}; Rs {r['rupees_mean']} a lot (median {r['rupees_median']}, less benchmark {r.get('rupees_mean_less_benchmark')}), total Rs {r['rupees_total']}, "
+                f"{r['pct_mean']} % of Rs {r['money_mean']} (stressed {r['pct_stressed']} %), wins {r['win_pct']} %; falling quarters Rs {q['down']['rupees_mean']} on {q['down']['n']}, rising Rs {q['up']['rupees_mean']} on {q['up']['n']}; "
+                f"worst trade Rs {w['rupees']} ({w['pct']} %, {w['side']} {w['entered']}), worst fall Rs {r['worst_fall_rupees']}" + (f"; luck typical Rs {luck['typical']}, 95 % Rs {luck['p95']}, {'beats it' if luck['beats_95'] else 'does not beat it'}" if luck else ""))
+    search = report["search"]
+    out = [report["label"], f"Friction: {report['friction_source']}", f"Benchmark taken off: Rs {report['benchmark_rs_per_trade']} a trade", f"Combinations tried: {report['tried']}; luck: {report['shuffles']} slides of the signal along the days",
+           f"The best try, mean of the two indexes: Rs {search['best_real']} a lot; the best try on slid dates: typical Rs {search['best_slid_typical']}, 95 % Rs {search['best_slid_p95']}", ""]
+    for name, block in report["symbols"].items():
+        out += [f"== {name}: {block['sessions']} sessions {block['first']} to {block['last']}, quarters {block['quarters']}, days aligned {block['days_aligned']}", "-- The first value, EMA 9/20:"]
+        out += [line(k, r) for k, r in block["rows"].items() if k.startswith(FIRST_TREND + "|")]
+        out += ["-- No trend, the same plans, one at a time:"] + [line(k, r) for k, r in block["rows"].items() if k.startswith("no trend|")]
+        out += ["-- The other trend values tried:"] + [line(k, r) for k, r in block["rows"].items() if not k.startswith((FIRST_TREND + "|", "no trend|"))] + [""]
+    out += ["Existing no-trend figures (owner-method-test, T-3154), for the record:"] + [f"  {k}: {v}" for k, v in (report.get("existing") or {}).items()]
+    return "\n".join(out) + "\n"
+
+
+def existing_figures(path: Path) -> dict:
+    """The T-3154 late-day figures the owner's rule is compared with: that setup's own next open on both contracts."""
+    held = _read(path)
+    if not held:
+        return {}
+    out = {}
+    for name, block in held["symbols"].items():
+        if name in INDEX_ROOTS:
+            for expiry in EXPIRIES:
+                r = block["setups"].get(f"P1|CE|next_open|{expiry}") or {}
+                out[f"{name} late-day calls, next open, {expiry}"] = {"n": (r.get("modelled") or {}).get("n"), "pct": (r.get("modelled") or {}).get("mean"), "rupees": r.get("rupees_a_lot"), "falling_quarters_pct": ((r.get("by_quarter_kind") or {}).get("down") or {}).get("mean")}
+    return out
+
+
+def run_index_rule(data: Path, out: Path, txt: Path, record: bool, shuffles: int, existing: Path | None) -> None:
+    ctx, cache, windows, _ = load_context(data)
+    bench = (model_bound.benchmark() or {}).get("model_gain_rs_per_trade")
+    report: dict = {"label": LABEL, "friction_source": oc.friction_source(), "benchmark_rs_per_trade": bench, "shuffles": shuffles, "windows": {k: windows[k] for k in ("range", "holdout_from")}, "symbols": {}}
+    real, slid = {}, []
+    for name, root in INDEX_ROOTS.items():
+        wait_for_memory()
+        block, luck = study_index_symbol(name, root, ctx, cache, windows, bench, shuffles)
+        report["symbols"][name] = block
+        tries = [k for k in block["rows"] if not k.startswith("no trend|")]
+        real[name] = max(block["rows"][k].get("rupees_mean", -np.inf) for k in tries)
+        slid.append(np.nanmax(np.array([luck[k] for k in tries]), axis=0))
+        print(name, flush=True)
+    both = np.nanmean(np.array(slid), axis=0)
+    report["tried"] = sum(1 for b in report["symbols"].values() for k in b["rows"] if not k.startswith("no trend|"))
+    report["search"] = {"best_real": round(float(np.mean(list(real.values())))), "best_slid_typical": _quant(both, 0.5), "best_slid_p95": _quant(both, 0.95)}
+    report["existing"] = existing_figures(existing) if existing else {}
+    out.write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
+    txt.write_text(index_rule_text(report), encoding="utf-8")
+    if record:
+        from backtest import trial_ledger
+        trial_ledger.append_jsonl(Path(trial_ledger.__file__).resolve().parent / "research_searches.jsonl",
+                                  [{"ticket": INDEX_TICKET, "study": "backtest.tools.owner_method_study --index-rule", "exploratory": True, "evaluated_at": "2026-11-07", "combinations_tried": report["tried"], "shuffles": shuffles,
+                                    "note": "the owner's index rule on closed day and week trends; any candidate promoted later carries this total; on top of the T-3121 and T-3154 totals"}])
+
+
 def run_report(work: Path, out: Path, txt: Path, summary: Path | None, record: bool, shuffles: int) -> None:
     bench_rs = (model_bound.benchmark() or {}).get("model_gain_rs_per_trade")
     report: dict = {"label": LABEL, "friction_source": oc.friction_source(), "benchmark_rs_per_trade": bench_rs, "windows": _read(work / "windows.json"), "symbols": {}, "search": {}, "search_all_contracts": {}, "shuffles": shuffles}
@@ -1119,7 +1360,7 @@ def text_of(report: dict, summary: Path | None) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    for flag in ("--build", "--search", "--layer-a", "--plans", "--report", "--record", "--far-only"):
+    for flag in ("--build", "--search", "--layer-a", "--plans", "--report", "--record", "--far-only", "--index-rule"):
         parser.add_argument(flag, action="store_true")
     parser.add_argument("--data", type=Path)
     parser.add_argument("--work", type=Path, required=True)
@@ -1131,6 +1372,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--txt", type=Path)
     parser.add_argument("--summary", type=Path)
     parser.add_argument("--cases", type=Path)
+    parser.add_argument("--existing", type=Path)
     args = parser.parse_args(argv)
     args.work.mkdir(parents=True, exist_ok=True)
     symbols = args.symbols.split(",") if args.symbols else None
@@ -1142,6 +1384,8 @@ def main(argv: list[str] | None = None) -> int:
         run_layer_a(args.data, args.work)
     elif args.plans:
         run_plans(args.data, args.work, symbols, json.loads(args.cases.read_text(encoding="utf-8")))
+    elif args.index_rule:
+        run_index_rule(args.data, args.out, args.txt, args.record, args.shuffles, args.existing)
     elif args.report:
         run_report(args.work, args.out, args.txt, args.summary, args.record, args.shuffles)
     print("done", flush=True)

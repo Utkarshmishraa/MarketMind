@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta
 import shared.session
 
 from ideas.ideas.equity import DailyContext
-from ideas.ideas.lifecycle import (HOLD_TO_NEXT_OPEN, Idea, IdeaEvent, close_session_equity, expiry_exit, intraday_square_off, step_equity,
+from ideas.ideas.lifecycle import (Idea, IdeaEvent, close_session_equity, expiry_exit, holds_overnight, intraday_square_off, step_equity,
                                    step_option)
 from ideas.ideas.options import same_day_exit_due
 from ideas.ideas.series import IST, Bar
@@ -59,8 +59,9 @@ def _advance_option(idea: Idea, fresh: dict[date, list[Bar]], minutes: int, para
             return
         series = fresh[day]
         # T-3164: the expiry-week exit guards a stock option's delivery margin; an index option settles in cash, so a plan held to
-        # the next open keeps its one night (the contract chosen has at least options.min_sessions_to_expiry left)
-        index_hold = idea.exit_state.get(HOLD_TO_NEXT_OPEN) and index_root(idea.symbol) is not None
+        # the next open keeps its one night (the contract chosen has at least options.min_sessions_to_expiry left); T-3165: the same for a plan
+        # held for sessions (its monthly expires after its exit)
+        index_hold = holds_overnight(idea.exit_state) and index_root(idea.symbol) is not None
         close = (fo_close_at(day, expiry, idea.contract.get("underlying") or idea.symbol)
                  if same_day_exit_due(day, expiry) and not index_hold else None)
         spot = {b.ts: b for b in underlying.get(day) or []}

@@ -807,6 +807,13 @@ class IdeaStore:
                   idea.idea_id, idea.symbol, idea.family, idea.opened_session.isoformat(), part, had, derived, opened)
         return opened
 
+    def family_holds(self, family: str, symbol: str) -> bool:
+        """T-3165: this family still has an open idea on this symbol (a plan held overnight takes one position at a time)."""
+        terminal = sorted(IDEA_TERMINAL_STATUS)
+        with self.connect() as conn:
+            return conn.execute(f"SELECT 1 FROM ideas WHERE family=? AND symbol=? AND status NOT IN ({','.join('?' * len(terminal))}) LIMIT 1",
+                                (family, symbol, *terminal)).fetchone() is not None
+
     def own_levels_open(self, limit: int = OWN_LEVELS_OPEN_MAX) -> list[dict]:
         """T-1491: the stored ideas (full events) that keep to their own levels and have not ended, oldest mark first.
         T-3021: plus the open paper ideas of the signal engine (paper_trials.ENGINE_PAPER): no pass derives them, their

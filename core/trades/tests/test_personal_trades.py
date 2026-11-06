@@ -941,7 +941,8 @@ def test_verdict_lists_broken_advisory_rules_instead_of_within_rules_and_keeps_t
     item = tracker.positions(after_close)["items"][0]
     v = item["verdict"]
     assert v["action"] == "HOLD" and v["reason"] == "RULES_BROKEN_ADVISORY"
-    assert [r["rule"] for r in v["rules_broken"]] == ["late_entry", "carried_overnight_nrml"]
+    assert [r["rule"] for r in v["rules_broken"]] == ["late_entry"]   # T-3165: carrying is the trader's own call: a fact, never a broken rule
+    assert [f["fact"] for f in v["facts"]] == ["carried_overnight_nrml"] and "your own call" in v["facts"][0]["text"]
     # T-874: the last entry is the sourced 15:15 (spot freeze), not the owner's 14:45; 15:15 itself is outside the session
     assert v["rules_broken"][0]["text"] == "entry 15:15 at or after the last entry time 15:15, at or after the plan exit 15:15"
     assert v["rules_basis"].startswith("advisory rules")

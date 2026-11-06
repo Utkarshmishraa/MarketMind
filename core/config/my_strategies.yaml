@@ -11,6 +11,7 @@
 #   watchlist   the option roots watched from the open (the stocks and indexes where this setup's backtest had results; chosen after seeing
 #               the results, so selection bias applies). The owner edits it here. Absent: its whole group; empty []: fires nothing
 #   backtest    the research figure shown beside the forward result
+#   contract    monthly = the last expiry of its calendar month, after the plan's exit session; absent: the route's nearest eligible expiry
 #   min_days_to_expiry  the setup's contract expires at least this many calendar days after entry; absent: the route's nearest eligible expiry
 #   exit_plan   the setup's own stop and target on the underlying, in ATR(14) of its candles (target_atr null: no target of its own, the
 #               route's targets stay on the card); absent: the file's stop_atr and the route's targets
@@ -85,6 +86,77 @@ strategies:
     evidence: "From your own 16 sessions, one rising market; years test running."
     live_note: "Plan closes today; your method holds overnight"
     settings: {"timeframe_minutes": 45, "ema": {"fast": 9, "slow": 20, "cross_within_bars": 20, "average": "DEMA"}, "volume": {"enabled": false}, "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": true}, "extras": {"rsi": {"enabled": true, "period": 14, "min": 60.0, "max": 100.0}, "direction": {"enabled": true, "side": "breakout"}}}
+  # ---- The owner's index rule, 7 Nov (T-3165): calls when the closed day and closed week trends are both up, puts when both down, otherwise
+  # nothing; a weekly for a day, the true monthly for 2-3 days, a new contract if the trend still agrees. Owner: no paper-only restriction, the
+  # measured result is the evidence whatever it is (local-data/reviews/2026-11-06-alert-review/owner-index-rule.txt) ----
+  - id: nifty-trend-calls-2-sessions
+    name: "NIFTY calls, day and week trend up, monthly for 2 sessions"
+    status: live
+    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: 2 sessions on the monthly, in at 14:30, new contract while aligned: calls Rs -74 a lot on 357; with puts Rs -120, falling quarters Rs +1544, worst trade Rs -18321; Rs 180 lower after the model benchmark; does not beat luck."
+    live_note: "Plan holds 2 more sessions on the monthly and ends at that session's plan exit; a new contract if the trend still agrees; holding longer is your own call; check GIFT NIFTY's implied open on the Dashboard. The test had no stop: the route's premium stop and targets still apply here"
+    contract: monthly
+    exit_plan: {stop_atr: 20, target_atr: null}   # the test had no underlying stop: 20 ATR of 15-minute candles is only a far backstop
+    watchlist: [NIFTY]
+    settings: {"timeframe_minutes": 15, "ema": {"mode": "off"}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "hold": {"horizon": "sessions", "sessions": 2}, "extras": {"day_week_trend": {"enabled": true, "average": "EMA", "fast": 9, "slow": 20}, "direction": {"enabled": true, "side": "breakout"}, "who": {"enabled": true, "kind": "NIFTY"}, "time_window": {"enabled": true, "from_minutes_after_open": 314, "to_minutes_after_open": 316}}}
+  - id: nifty-trend-puts-2-sessions
+    name: "NIFTY puts, day and week trend down, monthly for 2 sessions"
+    status: live
+    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: 2 sessions on the monthly, in at 14:30, new contract while aligned: puts Rs -343 a lot on 73; with calls Rs -120, falling quarters Rs +1544, worst trade Rs -18321; Rs 180 lower after the model benchmark; does not beat luck."
+    live_note: "Plan holds 2 more sessions on the monthly and ends at that session's plan exit; a new contract if the trend still agrees; holding longer is your own call; check GIFT NIFTY's implied open on the Dashboard. The test had no stop: the route's premium stop and targets still apply here"
+    contract: monthly
+    exit_plan: {stop_atr: 20, target_atr: null}   # the test had no underlying stop: 20 ATR of 15-minute candles is only a far backstop
+    watchlist: [NIFTY]
+    settings: {"timeframe_minutes": 15, "ema": {"mode": "off"}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "hold": {"horizon": "sessions", "sessions": 2}, "extras": {"day_week_trend": {"enabled": true, "average": "EMA", "fast": 9, "slow": 20}, "direction": {"enabled": true, "side": "breakdown"}, "who": {"enabled": true, "kind": "NIFTY"}, "time_window": {"enabled": true, "from_minutes_after_open": 314, "to_minutes_after_open": 316}}}
+  - id: banknifty-trend-calls-2-sessions
+    name: "BANKNIFTY calls, day and week trend up, monthly for 2 sessions"
+    status: live
+    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: 2 sessions on the monthly, in at 14:30, new contract while aligned: calls Rs -562 a lot on 326; with puts Rs -797, falling quarters Rs +115, worst trade Rs -18437; Rs 180 lower after the model benchmark; does not beat luck."
+    live_note: "Plan holds 2 more sessions on the monthly and ends at that session's plan exit; a new contract if the trend still agrees; holding longer is your own call; check GIFT NIFTY's implied open on the Dashboard. The test had no stop: the route's premium stop and targets still apply here"
+    contract: monthly
+    exit_plan: {stop_atr: 20, target_atr: null}   # the test had no underlying stop: 20 ATR of 15-minute candles is only a far backstop
+    watchlist: [BANKNIFTY]
+    settings: {"timeframe_minutes": 15, "ema": {"mode": "off"}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "hold": {"horizon": "sessions", "sessions": 2}, "extras": {"day_week_trend": {"enabled": true, "average": "EMA", "fast": 9, "slow": 20}, "direction": {"enabled": true, "side": "breakout"}, "who": {"enabled": true, "kind": "BANKNIFTY"}, "time_window": {"enabled": true, "from_minutes_after_open": 314, "to_minutes_after_open": 316}}}
+  - id: banknifty-trend-puts-2-sessions
+    name: "BANKNIFTY puts, day and week trend down, monthly for 2 sessions"
+    status: live
+    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: 2 sessions on the monthly, in at 14:30, new contract while aligned: puts Rs -1657 a lot on 89; with calls Rs -797, falling quarters Rs +115, worst trade Rs -18437; Rs 180 lower after the model benchmark; does not beat luck."
+    live_note: "Plan holds 2 more sessions on the monthly and ends at that session's plan exit; a new contract if the trend still agrees; holding longer is your own call; check GIFT NIFTY's implied open on the Dashboard. The test had no stop: the route's premium stop and targets still apply here"
+    contract: monthly
+    exit_plan: {stop_atr: 20, target_atr: null}   # the test had no underlying stop: 20 ATR of 15-minute candles is only a far backstop
+    watchlist: [BANKNIFTY]
+    settings: {"timeframe_minutes": 15, "ema": {"mode": "off"}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "hold": {"horizon": "sessions", "sessions": 2}, "extras": {"day_week_trend": {"enabled": true, "average": "EMA", "fast": 9, "slow": 20}, "direction": {"enabled": true, "side": "breakdown"}, "who": {"enabled": true, "kind": "BANKNIFTY"}, "time_window": {"enabled": true, "from_minutes_after_open": 314, "to_minutes_after_open": 316}}}
+  - id: nifty-trend-calls-same-day
+    name: "NIFTY calls, day and week trend up, nearest expiry for the day"
+    status: live
+    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: same day on the nearest expiry, in at 09:30: calls Rs -155 a lot on 1044; with puts Rs -106, falling quarters Rs +181, worst trade Rs -16925; Rs 180 lower after the model benchmark; does not beat luck."
+    live_note: "Plan closes today on the nearest expiry. The test had no stop: the route's premium stop and targets still apply here"
+    exit_plan: {stop_atr: 20, target_atr: null}   # the test had no underlying stop: 20 ATR of 15-minute candles is only a far backstop
+    watchlist: [NIFTY]
+    settings: {"timeframe_minutes": 15, "ema": {"mode": "off"}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "extras": {"day_week_trend": {"enabled": true, "average": "EMA", "fast": 9, "slow": 20}, "direction": {"enabled": true, "side": "breakout"}, "who": {"enabled": true, "kind": "NIFTY"}, "time_window": {"enabled": true, "from_minutes_after_open": 14, "to_minutes_after_open": 16}}}
+  - id: nifty-trend-puts-same-day
+    name: "NIFTY puts, day and week trend down, nearest expiry for the day"
+    status: live
+    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: same day on the nearest expiry, in at 09:30: puts Rs +144 a lot on 205; with calls Rs -106, falling quarters Rs +181, worst trade Rs -16925; Rs 180 lower after the model benchmark; does not beat luck."
+    live_note: "Plan closes today on the nearest expiry. The test had no stop: the route's premium stop and targets still apply here"
+    exit_plan: {stop_atr: 20, target_atr: null}   # the test had no underlying stop: 20 ATR of 15-minute candles is only a far backstop
+    watchlist: [NIFTY]
+    settings: {"timeframe_minutes": 15, "ema": {"mode": "off"}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "extras": {"day_week_trend": {"enabled": true, "average": "EMA", "fast": 9, "slow": 20}, "direction": {"enabled": true, "side": "breakdown"}, "who": {"enabled": true, "kind": "NIFTY"}, "time_window": {"enabled": true, "from_minutes_after_open": 14, "to_minutes_after_open": 16}}}
+  - id: banknifty-trend-calls-same-day
+    name: "BANKNIFTY calls, day and week trend up, nearest expiry for the day"
+    status: live
+    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: same day on the nearest expiry, in at 09:30: calls Rs -9 a lot on 953; with puts Rs +13, falling quarters Rs +291, worst trade Rs -13226; Rs 180 lower after the model benchmark; does not beat luck."
+    live_note: "Plan closes today on the nearest expiry. The test had no stop: the route's premium stop and targets still apply here"
+    exit_plan: {stop_atr: 20, target_atr: null}   # the test had no underlying stop: 20 ATR of 15-minute candles is only a far backstop
+    watchlist: [BANKNIFTY]
+    settings: {"timeframe_minutes": 15, "ema": {"mode": "off"}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "extras": {"day_week_trend": {"enabled": true, "average": "EMA", "fast": 9, "slow": 20}, "direction": {"enabled": true, "side": "breakout"}, "who": {"enabled": true, "kind": "BANKNIFTY"}, "time_window": {"enabled": true, "from_minutes_after_open": 14, "to_minutes_after_open": 16}}}
+  - id: banknifty-trend-puts-same-day
+    name: "BANKNIFTY puts, day and week trend down, nearest expiry for the day"
+    status: live
+    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: same day on the nearest expiry, in at 09:30: puts Rs +95 a lot on 247; with calls Rs +13, falling quarters Rs +291, worst trade Rs -13226; Rs 180 lower after the model benchmark; does not beat luck."
+    live_note: "Plan closes today on the nearest expiry. The test had no stop: the route's premium stop and targets still apply here"
+    exit_plan: {stop_atr: 20, target_atr: null}   # the test had no underlying stop: 20 ATR of 15-minute candles is only a far backstop
+    watchlist: [BANKNIFTY]
+    settings: {"timeframe_minutes": 15, "ema": {"mode": "off"}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "extras": {"day_week_trend": {"enabled": true, "average": "EMA", "fast": 9, "slow": 20}, "direction": {"enabled": true, "side": "breakdown"}, "who": {"enabled": true, "kind": "BANKNIFTY"}, "time_window": {"enabled": true, "from_minutes_after_open": 14, "to_minutes_after_open": 16}}}
   # ---- The other setups with a somewhat positive line on the recorded ideas (real premiums, one rising month). On 7.5 years of
   # replay bars the same crosses are about zero or below: each evidence line says so ----
   - id: ema-9-20-30-breakout

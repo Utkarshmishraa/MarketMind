@@ -401,6 +401,12 @@ def render(idea: Idea, event: IdeaEvent, test: bool = False, costs: dict | None 
         lines = [f"⌛ Next-open exit — {label}",
                  "This plan holds overnight and ends at the next session's open.",
                  f"Exit at {rupee_price(event.price)} ({pct(d['return_pct'])}). Idea closed."]
+    elif event.type == "TIME_EXIT" and d.get("held_until"):   # T-3165: a My strategy held for sessions
+        when = (d.get("plan_exit_at") or "")[11:16]
+        lines = [f"⌛ Plan exit — {label}",
+                 f"This plan's last session has reached its plan exit{f' ({when} IST)' if when else ''}. If the day and week trend "
+                 f"still agree, a new contract comes as its own alert; holding longer is your own call.",
+                 f"Exit at {rupee_price(event.price)} ({pct(d['return_pct'])}). Idea closed."]
     elif event.type == "TIME_EXIT" and d.get("reason") == PLAN_EXIT_REASON:   # T-2348: flat by the plan exit
         when = (d.get("plan_exit_at") or "")[11:16]
         lines = [f"⌛ Plan exit — {label}",

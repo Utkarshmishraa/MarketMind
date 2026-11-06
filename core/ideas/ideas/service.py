@@ -2800,12 +2800,16 @@ class IdeasService:
         await self._prefetch([(token, "1m", session_start) for _, token, _ in wanted if behind(token)], at, False, deadline)
         nifty_token = indexes.get("NIFTY")
         nifty = self.cache.bars(nifty_token, "1m", session_start) if nifty_token is not None else None
+        # T-3165: the day and week trend reads the stored day candles (the morning's daily refresh), one small read a pass
+        day_keys = {t.root: t.daily_key for t in index_list} if any(s.config["extras"]["day_week_trend"]["enabled"] for s in live) else {}
+        stored = await asyncio.to_thread(self._daily_many, sorted(day_keys.values())) if day_keys else {}
         rows = []
         for root, token, is_index in wanted:
             expiries = [c.expiry for c in contracts.get(root, []) if c.expiry >= day]
+            closed_days = [(b.session, float(b.close)) for b in stored.get(day_keys.get(root), [])] if root in day_keys else None
             rows.append(my_strategies.Row(root, is_index, my_strategies.series_of(
                 self.cache.bars(token, "15m", warm_from), self.cache.bars(token, "1m", session_start), day),
-                min(expiries).isoformat() if expiries else None, token))
+                min(expiries).isoformat() if expiries else None, token, closed_days))
         if self._my_seen and next(iter(self._my_seen.values())).astimezone(IST).date() != day:
             self._my_seen.clear()
         signals, stats = await asyncio.to_thread(my_strategies.scan, settings, rows, nifty, at, self._my_seen)
