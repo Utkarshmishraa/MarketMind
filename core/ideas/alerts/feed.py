@@ -70,6 +70,47 @@ def service_only(conn, now: datetime, skip: set[str] | None = None) -> list[dict
     return rows
 
 
+# T-3115 (6 Nov, T-3092 put every open idea alert in the feed: 1.15 KB a row, 60 rows took /monitor over both budgets, a
+# real day reaches ~184): the fields of an idea's feed row with a reader, kept once the monitor has stamped it. Readers:
+# alerts-fx.js classify, desk-rows.js groupAlerts / attachAlerts, alert-box.js, personal-alert.js, trade-focus.js. No reader
+# in core/web or core/ideas: alert_detail (only serviceAlertText reads it, for SERVICE_ALERT_KINDS, never an idea kind; the
+# stamp reads it before this runs), alert_id, fire_no, data_as_of, data_age_s, data_source, expires_at, acked (the Desk's
+# acks come from GET /alerts/acks), alert_state, status, kind, segment and position_id (always null here), title (only a
+# fallback after name / tradingsymbol / symbol, which this row has). The alert keeps all of them in the service: GET
+# /api/ideas/alerts and the alert history. category is only read to ask "is it your trade?", so it stays on such a row.
+IDEA_ROW_KEYS = ("event_id", "event_type", "category", "event_at", "symbol", "idea_id", "tradingsymbol", "name",
+                 "alert_key", "severity", "tier", "reports", "verification", "direction", "direction_exposure", "rank",
+                 "order_note", "card")
+OWN_TRADE_CATEGORIES = ("PERSONAL_TRADE", "TRADE")
+
+
+def _is_idea_row(row: dict) -> bool:
+    return row.get("status") == "ALERT_ONLY" and row.get("kind") in SERVICE_ONLY_KINDS
+
+
+def _idea_row(row: dict) -> dict:
+    """The row with its readers' fields; a value a reader takes from another field in the same way leaves out too:
+    reports of 1 (groupAlerts counts 1), a name equal to the symbol (a.name || a.tradingsymbol), a severity equal to
+    the tier. fired_at is event_at on this row (service_only; classify reads event_at without it)."""
+    out = {k: row[k] for k in IDEA_ROW_KEYS if row.get(k) is not None}
+    if (out.get("reports") or 0) <= 1:
+        out.pop("reports", None)
+    if out.get("category") not in OWN_TRADE_CATEGORIES:
+        out.pop("category", None)
+    if out.get("name") == out.get("tradingsymbol"):
+        out.pop("name", None)
+    if out.get("severity") == out.get("tier"):
+        out.pop("severity", None)
+    if isinstance(out.get("verification"), dict):   # its text already states its lines (desk_action._with_lines)
+        out["verification"] = {k: v for k, v in out["verification"].items() if k != "lines"}
+    return out
+
+
+def trim_idea_rows(alerts: list[dict]) -> list[dict]:
+    """T-3115: the stamped feed with each idea row cut to IDEA_ROW_KEYS; every other row is unchanged."""
+    return [_idea_row(a) if _is_idea_row(a) else a for a in alerts]
+
+
 def derived(conn, active: list[dict] | None, now: datetime) -> list[dict]:
     """The Desk checks that hold now (QUOTE_STALE / STOP_APPROACHING / TARGET_APPROACHING), as the service shows them."""
     # compact and clock-free (the monitor's version hash must not change on every poll; detail.quote_age_seconds is a

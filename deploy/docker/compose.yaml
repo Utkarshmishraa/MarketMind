@@ -403,6 +403,9 @@ services:
       # whole trading day is held)
       MIA_TEST_DAY_REQUESTS_DIR: &test-day-requests /var/lib/mia/orchestrator/test-day/requests
       MIA_TEST_DAY_RUNS_DIR: &test-day-runs /var/lib/mia/jobs/test-day
+      # T-3103 Test a setup: requests and saved setups ideas writes (its own volume), the run folders jobs writes
+      MIA_SETUP_TEST_DIR: &setup-test-home /var/lib/mia/orchestrator/setup-test
+      MIA_SETUP_TEST_RUNS_DIR: &setup-test-runs /var/lib/mia/jobs/setup-test
       MIA_FREEZE_START: ${MIA_FREEZE_START:-}
       MIA_FREEZE_END: ${MIA_FREEZE_END:-}
     networks: [backend, kite-egress]
@@ -677,6 +680,9 @@ services:
       # T-1392 Test a day: the requests (ideas' volume, read-only here) and the run folders this service writes
       MIA_TEST_DAY_REQUESTS_DIR: *test-day-requests
       MIA_TEST_DAY_RUNS_DIR: *test-day-runs
+      # T-3103 Test a setup: the requests (ideas' volume, read-only here) and the run folders this service writes
+      MIA_SETUP_TEST_DIR: *setup-test-home
+      MIA_SETUP_TEST_RUNS_DIR: *setup-test-runs
       MIA_FREEZE_START: ${MIA_FREEZE_START:-}
       MIA_FREEZE_END: ${MIA_FREEZE_END:-}
     volumes:
@@ -833,6 +839,7 @@ services:
       AIAD_OLLAMA_DOCKER_HOST: "1"
       AIAD_OLLAMA_HOST: windows_host
       AIAD_ANALYSIS_PROVIDERS: local
+      AIAD_NEWS_EMBED_BESIDE_MODEL: "1"   # T-3122 (owner 6 Nov): Ollama holds two models on the GPU (OLLAMA_MAX_LOADED_MODELS=2 on the host)
     volumes:
       - type: volume
         source: aiad-state

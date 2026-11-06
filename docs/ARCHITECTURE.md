@@ -257,6 +257,10 @@ Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests che
   level, backtest / paper record and lifecycle stage, and records which picks of the previous list became ideas and
   how they ended; one row per session in the paper-ledger file (`tomorrow_watchlist`, jobs writes, ideas reads). The
   premarket plan serves it with the GIFT NIFTY gap of its session: Morning brief, a Desk line before 09:15, Dashboard.
+- **Test a setup** (T-3103): Backtest > Test a setup edits every parameter of the alert filter (`backtest/alert_filter.py`) and
+  reruns it over the recorded ideas as a job: ideas writes one request (`setup_test_router`, owner only), the jobs loop runs
+  `backtest.setup_runs` outside the change freeze, one heavy run at a time, read-only over the stores (`alert_filter_lab`, no Kite).
+  Each new setup adds trial rows (`trial_ledger`) and the result page (`setup_view`) reads the one proof verdict. It changes no alert.
 - **Test a day** (T-1383): a sealed sandbox (`backtest/sandbox`: no network, no subprocess, no live DB) runs the live
   engines on a recorded day: each trading day by itself in the after-close chain (`test_day_run`, T-3101), or any
   recorded day from the button.
@@ -449,7 +453,7 @@ inventory test):
 | Web Next.js pages | 15 | — | web client views |
 | Web Next.js API | 0 pages | 12 across 9 route modules | same-origin controllers |
 | Server FastAPI | — | 117 declarations | Server |
-| Orchestrator FastAPI | — | 165 declarations | Orchestrator |
+| Orchestrator FastAPI | — | 172 declarations | Orchestrator |
 | Trade Tracker FastAPI | — | 30 declarations | Tracker |
 | Insight Data FastAPI | — | 43 declarations | Insight Data |
 

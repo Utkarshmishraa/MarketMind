@@ -44,7 +44,8 @@ def test_queue_is_entry_ideas_newest_first_and_the_rest_is_split_out(env):
     assert [i["event_id"] for i in body["queue"]["watch"]] == ["plan"]                    # watch card, not approvable
     assert body["queue"]["counts"]["pending_by_segment"]["FNO"] == 2                      # entry ideas only
     alert_ids = {a["event_id"] for a in body["alerts"]}
-    assert {"stop", "target"} <= alert_ids and "old" not in alert_ids                      # lifecycle -> alerts feed
+    # lifecycle -> alerts feed; T-3092 (owner 6 Nov 2026): every new idea notifies, so an entry idea has its alert row too
+    assert {"stop", "target", "old", "newer"} <= alert_ids
     assert all(a["name"] == "X26OCT100CE" for a in body["alerts"] if a["event_id"] in {"stop", "target"})
 
 def test_active_positions_newest_entry_first_carried_last_and_closed_list(env):

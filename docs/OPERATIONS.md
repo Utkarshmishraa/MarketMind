@@ -335,7 +335,7 @@ Measured on this PC, 6 Nov 2026 off-market, 3,600 real stories, RTX 5070 Ti lapt
 So the rule is: **embedding never pushes Qwen out while it is in use.** `vectors.embed_pending` asks `/api/ps` before every
 request and waits while another model is resident, except off-session when that model has been idle for 10 minutes or more
 (its 30-minute keep-alive has under 20 left), and in the after-close chain's pass. In a session on this setting, new stories
-are therefore found by keyword (labelled in the drawer) until the close. Setting `OLLAMA_MAX_LOADED_MODELS=2` on the host
+are found by keyword (labelled) on one model. Owner 6 Nov chose two, GPU only (T-3122): `OLLAMA_MAX_LOADED_MODELS=2` on the host
 and `AIAD_NEWS_EMBED_BESIDE_MODEL=1` on `ai` removes the wait: an owner decision (a machine setting). `AIAD_NEWS_EMBED_MODEL=`
 (empty) switches meaning search off.
 
