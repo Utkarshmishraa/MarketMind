@@ -314,6 +314,14 @@ on each alert when it fires so later sessions can measure them. A missing count-
 policy (top-ranked only, none after the close) is deleted. Other limits (market-now hold, min_equity_score, approval lapse,
 missed entry, duplicates, loss filter) are unchanged: the lead decides them after the evidence review.
 
+## 6 Nov 2026: a setup can be tuned and rerun on screen; it never changes an alert and never reads as proven (owner, T-3103)
+Owner: "lets make each parameter configurable and rerunnable on ui". Backtest > Test a setup: a job, owner only, refused in
+session, with saved results readable at any time. The verdict is the one proof rule (`card_readiness.type_proof`), which needs
+a backtest a setup does not have, so a good-looking sample still reads "Not proven". Every new setup, and every nearby setting
+tried, is a row in the runtime trial ledger: the count is on the page, because more tries mean more chance of a lucky result.
+That ledger is the one count (`all_trials`), so these tries also raise the certification bar. The same setup again adds none.
+A later step may link a setup to alerts; not now.
+
 ## 6 Nov 2026: alerts as Chrome notifications while a tab is open; no phone push for now (owner, T-3102)
 Owner, evening: first "Yes, build web push", then "lets not focus more on phone... web view is the current target on
 chrome". So: Chrome on the desktop, with a MarketMind tab open, visible or in the background. A plain `new Notification`

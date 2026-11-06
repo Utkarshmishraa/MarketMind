@@ -1,5 +1,5 @@
 import {BacktestFamilies} from '@/components/backtesting/BacktestScreens';
-import {BacktestAlertReview, BacktestTestDayRuns, MyStrategiesTab} from '@/components/backtesting/BacktestTabs';
+import {BacktestAlertReview, BacktestSetupTest, BacktestTestDayRuns, MyStrategiesTab} from '@/components/backtesting/BacktestTabs';
 
 // T-1403 P6 (T-1394 section 6.7): Backtest tabs. Idea families is the default; Paper is /paper-ledger; Tuning, Test a day
 // and My strategies are views of this route (the shell header carries the tabs, components/shell/nav.js PAGE_TABS).
@@ -10,6 +10,7 @@ export default async function BacktestingPage({searchParams}) {
   if (params.tab === 'alert-review') return <BacktestAlertReview />;
   if (params.tab === 'my-strategies') return <MyStrategiesTab />;
   if (params.tab === 'test-day') return <BacktestTestDayRuns />;
+  if (params.tab === 'setup-test') return <BacktestSetupTest />;
   // T-2491: ?family=<FAMILY-SIDE> opens that family's full card (the drawer) on load
   const family = /^[A-Z_]+-[A-Z]+$/.test(String(params.family || '')) ? params.family : null;
   return <BacktestFamilies family={family} />;

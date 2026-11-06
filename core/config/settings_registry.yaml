@@ -8594,6 +8594,10 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/backtest/sandbox/candidates.py, class: OPERATIONS, names: ["MINUTES_PER_RUN", "CONFIG_ERROR"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/backtest/setup_runs.py, class: OPERATIONS, names: ["CONFIG_ERROR", "DEFAULT_DAYS_BACK", "NAME_MAX", "RUNS_SHOWN", "TIMEOUT_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/backtest/setup_view.py, class: OPERATIONS, names: ["IDEAS_SHOWN"],
+     reason: "what a chart or report shows; it changes no idea, level or verdict"}
   - {file: core/backtest/sandbox/day_runs.py, class: OPERATIONS, names: ["BACKFILL_DAYS", "CONFIG_ERROR", "DAYS_SHOWN", "MEMORY_BUDGET_MB", "TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/collector/bars.py, class: MATH, names: ["TF_MINUTES"],
