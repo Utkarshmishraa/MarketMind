@@ -37,7 +37,7 @@
     {"host_dir": "restart-requests", "why": "T-1519: ideas writes the owner's restart request file; the HOST watchdog reads it (one small file)"}
   ],
   "safety": {"volume": "safety", "keep": 3, "window_ist": ["09:00", "16:00"], "interval_minutes": 60},
-  "after_close": {"folder": "local-data\\volume-backup", "keep_days": 2, "times_ist": ["16:10"]},
+  "after_close": {"folder": "local-data\\volume-backup", "keep_days": 1, "times_ist": ["16:10"]},
   "compaction": {"volume": "orchestrator-state", "database": "orchestrator-observability.sqlite3", "tmp": ".compact-tmp",
                  "min_free_mb": 200, "min_free_ratio": 0.2,
                  "why": "T-1649: the hourly Operations prune (T-1630) frees pages but the file keeps its peak size (~0.9 GB, 903 MB measured 24 Oct with 0 free pages: nothing pruned yet). Nightly-Compact.ps1 (after a verified 04:30 snapshot) runs shared.observability.compaction: once a full VACUUM that switches to incremental auto_vacuum when at least min_free_mb AND min_free_ratio of the file are free, afterwards only PRAGMA incremental_vacuum. tmp: VACUUM's temporary copy, on the volume itself (the container /tmp is a 64 MB tmpfs)"}

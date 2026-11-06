@@ -13,7 +13,7 @@
                      running image (data_backup.snapshot: backup API for SQLite, SHA-256 manifest, COMPLETE, then
                      verify) writes local-data\volume-backup\<YYYY-MM-DD>\<volume>\. The day's folder is built as
                      <date>.partial and replaces the earlier copy of that day only when every volume verified; the newest
-                     2 day folders are kept (data-volumes.json after_close.keep_days). Holds the Run-Docker lock (never in parallel with a deploy or the nightly
+                     day folder is kept (owner 6 Nov 2026: 1 day, the external drive holds copies; data-volumes.json after_close.keep_days). Holds the Run-Docker lock (never in parallel with a deploy or the nightly
                      snapshot). T-1449 (owner 1 Nov 2026): plain copies, checked by verify.
 
   Both run the code of the RUNNING image's commit (MARKETMIND_BUILD_SHA of the ideas container; the safety tool is

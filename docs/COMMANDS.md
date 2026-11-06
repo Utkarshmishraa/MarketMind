@@ -325,7 +325,7 @@ powershell -ExecutionPolicy Bypass -File scripts\mm.ps1 deploy <volume sha>
 # Re-copy one volume from D: (replaces that volume's content; stack stopped by the script)
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Migrate-ToVolumes.ps1 -Ref <volume sha> -Only tracker-state -ForceRecopy
 # The two scheduled copies (once per machine; -Remove unregisters): hourly in-session safety copy, after-close copy to D:
-# (once a day at 16:10, newest 2 days; owner 24 Oct). Run it again after a change of data-volumes.json times_ist: it
+# (once a day at 16:10, newest 1 day; owner 24 Oct, 1 day from 6 Nov). Run it again after a change of data-volumes.json times_ist: it
 # replaces the task's triggers (24 Oct: drops the old 20:30 run)
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\Install-VolumeCopies.ps1
 # T-1257 one-time copy of the server's stored headlines into AIAD (after the server+ai images of this release are deployed;

@@ -111,5 +111,5 @@
 <text class="mm-t mm-small mm-muted" x="582" y="1117" text-anchor="end" font-size="12" fill="currentColor">400 days (market_events.yaml)</text>
 <text class="mm-t mm-small" x="18" y="1134" text-anchor="start" font-size="12" fill="currentColor">Market data archive</text>
 <text class="mm-t mm-small mm-muted" x="582" y="1134" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
-<text class="mm-t mm-small mm-muted" x="10" y="1175" text-anchor="start" font-size="12" fill="currentColor">Copies: hourly safety copy 09:00-16:00 (keep 3); after-close copy at 16:10 (keep 2 days).</text>
+<text class="mm-t mm-small mm-muted" x="10" y="1175" text-anchor="start" font-size="12" fill="currentColor">Copies: hourly safety copy 09:00-16:00 (keep 3); after-close copy at 16:10 (keep 1 days).</text>
 </svg>
