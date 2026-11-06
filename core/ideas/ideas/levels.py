@@ -327,6 +327,29 @@ def compute(req: dict, *, ctx: DailyContext | None, spot: float | None, spot_sou
 from shared.contracts.kite_names import index_daily_key  # noqa: E402
 
 
+ENTRY_SPOTS_KEPT = 512   # a load bound: a day's legs never reach it
+
+
+async def _spot_at_entry(service, token: int, opened: datetime, now: datetime) -> float | None:
+    """The underlying's last closed 1-minute close at an entry. T-3024 (live 6 Nov: the Tracker's level rechecks of 8 legs,
+    126-157 history reads an hour before the open, every one for the same closed minutes): a settled answer is kept for
+    the IST day (shared.session.BAR_SETTLE_SECONDS; a later day reads again, Kite re-adjusts history on an ex-date), so
+    the rechecks read nothing. A bar still inside the settle time, or no bar, is asked again as before."""
+    memo = getattr(service, "_entry_spots", None)
+    key = (token, opened, now.astimezone(IST).date())
+    if memo is not None and key in memo:
+        return memo[key]
+    bars = await service._history(token, "1m", opened - timedelta(minutes=10), opened + timedelta(minutes=1))
+    known = [b for b in bars if b.ts + timedelta(minutes=1) <= opened + timedelta(seconds=59)]
+    spot = known[-1].close if known else None
+    settled = (now - opened).total_seconds() >= 60 + shared.session.BAR_SETTLE_SECONDS
+    if memo is not None and spot is not None and settled:
+        if len(memo) >= ENTRY_SPOTS_KEPT:
+            memo.clear()
+        memo[key] = spot
+    return spot
+
+
 async def gather(service, req: dict, now: datetime | None = None) -> tuple[DailyContext | None, float | None,
                                                                              str | None, list[str]]:
     """Daily context before the entry session and the underlying spot at entry (else the current quote)."""
@@ -370,10 +393,9 @@ async def gather(service, req: dict, now: datetime | None = None) -> tuple[Daily
     if norm["kind"] == "OPTION":
         if norm["opened_at"] is not None:
             try:
-                bars = await service._history(token, "1m", opened - timedelta(minutes=10), opened + timedelta(minutes=1))
-                known = [b for b in bars if b.ts + timedelta(minutes=1) <= opened + timedelta(seconds=59)]
-                if known:
-                    spot, source = known[-1].close, "UNDERLYING_1M_CLOSE_AT_ENTRY"
+                spot = await _spot_at_entry(service, token, opened, now)
+                if spot is not None:
+                    source = "UNDERLYING_1M_CLOSE_AT_ENTRY"
             except Exception as exc:
                 notes.append(f"underlying minute bars at entry unavailable ({type(exc).__name__})")
         if spot is None:

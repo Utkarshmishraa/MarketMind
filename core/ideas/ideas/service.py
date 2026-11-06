@@ -462,6 +462,7 @@ class IdeasService:
         # default kite_history = the behaviour before stage 3) and the leases that record their stream
         self.option_bars = bar_source.KITE_HISTORY
         self._option_tokens: set[int] = set()
+        self._entry_spots: dict = {}   # T-3024: levels._spot_at_entry's settled answers (today's)
         self.stream_leases = StreamLeases()
         self.cache_day: date | None = None
         self.save_lock = asyncio.Lock()          # policy + save of one pass at a time (fetches overlap freely)
