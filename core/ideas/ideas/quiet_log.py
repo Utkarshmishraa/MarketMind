@@ -18,10 +18,10 @@ from datetime import date, datetime
 from typing import Any, Iterable
 
 from ideas import clock as clk
+from ideas.ideas.journal import TEXT_MAX
 from ideas.ideas.series import IST
 
 _log = logging.getLogger(__name__)
-TEXT_MAX = 300
 LANE_COUNTERS = ("fast_universe", "fast_checked", "fast_skipped", "fast_hot", "fast_screened", "fast_armed", "fast_screen",
                  "fast_screen_skipped", "screen_oldest_wait_s", "fast_no_bars", "fast_no_prior_day", "scanner_listed",
                  "scanner_checked")
