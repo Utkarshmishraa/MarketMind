@@ -794,9 +794,12 @@ export function kiteReconcile(kiteBody, positionsBody, read = {}) {
   for (const it of Array.isArray(positionsBody?.items) ? positionsBody.items : []) {
     if (String(it?.status || '').toUpperCase() !== 'OPEN' || !it.tradingsymbol) continue;
     if (isNum(it.ltp)) live[String(it.tradingsymbol).toUpperCase()] = Number(it.ltp);
-    // MIA's open legs at the SAME live price (the Tracker's day total uses its own, older price)
+    // MIA's open legs at the SAME live price (the Tracker's day total uses its own, older price), with what the leg
+    // already booked. T-3043 (live 6 Nov: "Δ ₹14,600", exactly M&M 3150 CE: 200 of 400 sold at 135 from an entry at 62, the
+    // rest still open): Kite's P&L counts lots sold; day_net.closed_gross holds fully closed legs only, so a part exit was
+    // on Kite's side alone.
     if (isNum(it.ltp) && isNum(it.avg_price) && isNum(it.quantity)) {
-      miaOpen += (Number(it.ltp) - Number(it.avg_price)) * Math.abs(Number(it.quantity)) * (String(it.side).toUpperCase() === 'SELL' ? -1 : 1);
+      miaOpen += (num(it.realised) ?? 0) + (Number(it.ltp) - Number(it.avg_price)) * Math.abs(Number(it.quantity)) * (String(it.side).toUpperCase() === 'SELL' ? -1 : 1);
     } else miaOpenKnown = false;
   }
   const bySymbol = {};
@@ -827,7 +830,7 @@ export function kiteReconcile(kiteBody, positionsBody, read = {}) {
     // the pill's words (live 23 Oct: "Reconcile: Kite ₹3,990 · N…" was cut in its 160 px slot): the verdict and the gap;
     // both totals are in its tooltip and the breakdown it opens
     short: ok ? 'Reconcile: match' : `Reconcile: Δ ${sentenceMoney(Math.abs(diff))}`,
-    title: `Day P&L before charges at the same live prices${repriced ? ` (Kite's ${repriced} open position${repriced > 1 ? 's' : ''} re-priced from its lagging positions price)` : ''}. Kite sums its positions (includes lots sold today); MarketMind adds closed and open legs. ${ok ? 'They agree.' : 'They differ by more than rounding: the fills or quantities differ; press Sync now and check the fills.'}`};
+    title: `Day P&L before charges at the same live prices${repriced ? ` (Kite's ${repriced} open position${repriced > 1 ? 's' : ''} re-priced from its lagging positions price)` : ''}. Kite sums its positions (includes lots sold today); MarketMind adds closed legs, open legs and the lots already sold from open legs. ${ok ? 'They agree.' : 'They differ by more than rounding: the fills or quantities differ; press Sync now and check the fills.'}`};
 }
 
 /** One line for an open leg: Kite's own position figures and why they differ from the leg's FIFO figures (T-796). */

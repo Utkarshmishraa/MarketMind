@@ -31,6 +31,7 @@ from typing import Any, Awaitable, Callable
 
 from fastapi import APIRouter
 
+from shared.observability.ops_minutes import BUDGET_SERVICES
 from shared.observability.redact import redact_text
 
 _log = logging.getLogger("ideas.system_status")
@@ -462,7 +463,14 @@ def http_errors_source(summary: Callable[[], dict], now: Callable[[], datetime])
         if total == 0:
             return {**out, "status": UNAVAILABLE, "reason": "no HTTP request was recorded in the window"}
         if errors:
-            return {**out, "status": WARN, "reason": f"{errors} HTTP 5xx answer(s) in the window"}
+            # T-3046 (live 6 Nov: "5 HTTP 5xx answers" and no way to tell which): the header names the routes, worst first
+            routes = sorted(((count, f"{BUDGET_SERVICES.get(name, name.lower())} {route}")
+                             for name, m in metrics.items() for route, count in (m.get("failed_routes") or {}).items()),
+                            key=lambda row: (-row[0], row[1]))
+            named = ", ".join(f"{where} ({count})" for count, where in routes[:3])
+            more = f" and {len(routes) - 3} more" if len(routes) > 3 else ""
+            return {**out, "status": WARN, "failed_routes": [{"route": where, "errors_5xx": count} for count, where in routes],
+                    "reason": f"{errors} HTTP 5xx answer(s) in the window" + (f": {named}{more}" if named else "")}
         return {**out, "status": OK}
     return read
 

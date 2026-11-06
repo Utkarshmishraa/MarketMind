@@ -2146,6 +2146,17 @@ class PersonalTracker(LivePriceMixin):
         # T-2844: a target reached since the last trail answer is a rung of the target ladder (levels.trailing_step):
         # asked even when the peak is not one trail step beyond the last trail level
         ladder_due = int(pos.get("targets_hit") or 0) > int(state.get("targets_hit") or 0)
+        # T-3034 (live 6 Nov M&M 3150 CE: bought at 62 at 09:15:14, first read 76.9 one second later moved the stop from
+        # 40.7 to 60.9, the print 60.85 eight seconds later raised TRAILING_STOP_HIT; the premium then ran to 158): the
+        # price of the read that first finds a leg starts no trail. The stop stays and the best price starts from the
+        # entry; from the next read the rule runs as always. A target reached on that read still moves the stop to its
+        # ladder rung (T-2844): only ``first_read`` changes, never a stop already moved.
+        first_read = _num(pos.get("peak")) is None and _num(state.get("peak")) is None
+        if first_read and not ladder_due:
+            pos["peak"] = entry
+            with self.repo.connect() as conn:
+                self._save(conn, pos, now)
+            return
         if step is None or (not ladder_due and (peak <= (_num(pos.get("peak")) or entry)
                                                 or peak < base + step * risk)):
             pos["peak"] = max(_num(pos.get("peak")) or entry, peak)
