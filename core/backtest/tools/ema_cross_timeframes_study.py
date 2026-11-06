@@ -267,8 +267,17 @@ def universe(cache, root: Path) -> list[tuple[str, str, int]]:
     return out
 
 
-def run_layer_b(work: Path, limit: int | None = None) -> dict:
-    """Events of every symbol to ``work/b/<symbol>.npz`` (a killed run resumes). Outcomes are not summarised here."""
+def shard_of(names: list, shard: str | None) -> list:
+    """``k/n``: every n-th symbol from the k-th, so n processes split the work by symbol. None: all of them."""
+    if not shard:
+        return names
+    k, n = (int(p) for p in shard.split("/"))
+    return names[k::n]
+
+
+def run_layer_b(work: Path, limit: int | None = None, shard: str | None = None) -> dict:
+    """Events of every symbol to ``work/b/<symbol>.npz`` (a killed run resumes). Outcomes are not summarised here. With
+    ``shard`` one process does its share and writes no meta; a last call with no shard finds the files and writes it."""
     from backtest.core import data_root, engine, file_name, load_config
     from backtest.core.data import Cache
     config = load_config()
@@ -288,7 +297,7 @@ def run_layer_b(work: Path, limit: int | None = None) -> dict:
                         "development": len(development), "selection": len(windows["selection"]), "later": len(windows["oos"]),
                         "short_sessions_left_out": windows["short_sessions_left_out"]},
             "exit_minute": exit_minute, "symbols": [], "no_bars": []}
-    for k, (symbol, opt_root, group) in enumerate(names):
+    for k, (symbol, opt_root, group) in enumerate(shard_of(names, shard)):
         path = target / f"{file_name(symbol)}.npz"
         if not path.exists():
             bars = development_bars(cache.bars("5minute", symbol), development, holdout_from)
@@ -300,7 +309,8 @@ def run_layer_b(work: Path, limit: int | None = None) -> dict:
                      last_day=np.array(max(int(events["day"].max()), int(control["day"].max()))))
             print(f"{k + 1}/{len(names)} {symbol}", flush=True)
         meta["symbols"].append({"symbol": symbol, "group": group, "file": path.name})
-    (work / "b_meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
+    if not shard:
+        (work / "b_meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     return meta
 
 
@@ -1036,6 +1046,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--layer", choices=("a", "b"))
     parser.add_argument("--work", type=Path)
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--shard", help="k/n: this process's share of the symbols (Layer B)")
     parser.add_argument("--report", action="store_true")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--txt", type=Path)
@@ -1044,7 +1055,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.register:
         print(f"registered {register_trials()} rows; {comparison_count()}")
         return 0
-    lower_priority()
+    if not args.shard:
+        lower_priority()
     if args.report:
         write_report(args.work, args.out, args.txt, args.summary)
         print(f"wrote {args.out}")
@@ -1054,7 +1066,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.layer == "a":
         run_layer_a(args.data, args.work)
     else:
-        run_layer_b(args.work, args.limit)
+        run_layer_b(args.work, args.limit, args.shard)
     print("done", flush=True)
     return 0
 

@@ -473,6 +473,12 @@ def test_every_combination_is_registered_and_counted():
     assert counted["comparisons"]["UNDERLYING_REPLAY"] == 24 * (2 * per_cell + 1)
 
 
+def test_shards_cover_every_symbol_once():
+    names = list(range(23))
+    parts = [study.shard_of(names, f"{k}/5") for k in range(5)]
+    assert sorted(x for p in parts for x in p) == names and study.shard_of(names, None) == names
+
+
 def test_last_hour_is_about_one_clock_hour():
     assert [study.last_hour_bars(tf) for tf in af.TIMEFRAMES] == [12, 6, 4, 2, 2, 1]
 
