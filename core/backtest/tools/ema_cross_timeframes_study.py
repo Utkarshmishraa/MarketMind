@@ -581,7 +581,7 @@ def run_layer_a_wins(data: Path, work: Path) -> dict:
     sessions = lab.idea_sessions(Path(data), A_FROM, A_TO)
     bars = lab.RecordedBars(Path(data), sessions)
     rows = lab.load_ideas(Path(data), A_FROM, A_TO, bars)
-    nifty_bars, memo = bars.underlying("NIFTY"), {}
+    nifty_bars = bars.underlying("NIFTY")
     who = {"INDEX options": lambda r: r["kind"] == "OPTION" and r["is_index"],
            "NIFTY options": lambda r: r["kind"] == "OPTION" and r["symbol"] == "NIFTY",
            "BANKNIFTY options": lambda r: r["kind"] == "OPTION" and r["symbol"] == "BANKNIFTY",
@@ -590,6 +590,7 @@ def run_layer_a_wins(data: Path, work: Path) -> dict:
     out: dict = {}
     for average in AVERAGE_NAMES:
         for tf in TIMEFRAMES:
+            memo = {}                 # one timeframe's candles at a time: the evaluator keeps them per idea time
             for within_name, n in (("within 1", 1), ("last hour", last_hour_bars(tf))):
                 for reading, config in (("cross alone", cross_config(tf, n, False, average)), ("owner's setup", owner_config(tf, n, average, "off"))):
                     done = [r for r in lab.evaluate_rows(rows, bars.underlying, config, nifty_bars, memo) if r["verdict"] == af.QUALIFIES]
@@ -769,6 +770,7 @@ def run_layer_a(data: Path, work: Path) -> dict:
         states: dict[int, dict[str, dict]] = {}
         for tf in TIMEFRAMES:
             states[tf] = {}
+            memo = {}                 # one timeframe's candles at a time: the evaluator keeps them per idea time
             for r in lab.evaluate_rows(rows, bars.underlying, cross_config(tf, 1, False, average), nifty_bars, memo):
                 cross = next((c for c in r["conditions"] if c["key"] == "ema_cross"), None)
                 value = (cross or {}).get("value") or {}
