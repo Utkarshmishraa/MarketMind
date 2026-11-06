@@ -68,7 +68,7 @@ def effective_cpus(cgroup_root: Path = Path("/sys/fs/cgroup"), available: int | 
 def worker_count(config: dict, now: datetime | None = None, cpus: int | None = None,
                  requested: int | None = None) -> int:
     """Processes for one run: ``requested`` (CLI), else env MIA_BACKTEST_WORKERS, else backtest.yaml
-    ``parallel.workers``, else min(parallel.max_workers (4), CPUs - 1). Never more than the CPUs, at least 1, and
+    ``parallel.workers``, else min(parallel.max_workers, CPUs - 1). Never more than the CPUs, at least 1, and
     inside market hours (the fetch blackout window, weekdays 08:45-15:45 IST) at most half the CPUs, so a catch-up
     run never starves the live services."""
     from backtest.core.data import in_blackout
