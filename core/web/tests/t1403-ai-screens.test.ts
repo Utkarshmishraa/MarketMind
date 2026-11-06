@@ -22,6 +22,17 @@ describe('System › AI', () => {
     expect(silent.errors.change).toBe('1,713 of 2,011');
     expect(silent.errors.reason).toBeUndefined();
   });
+  // T-3040: requests made while the AI was off are said apart, never the main cause of a failure. Old code: ai_off_requests unread, model_off could be the cause.
+  it('requests made while the AI was off are said apart from the failures', () => {
+    const task = (by_reason: object) => ({requests: {by_task: [{task: 'market/answer_question', count: 900, by_status: {}, by_reason}]}});
+    const both = byId(systemAiKpis({...on, errors: {requests: 40, errors: 2, error_rate: 0.05, ai_off_requests: 1500},
+      ...task({model_off: 1500, answer_failed_checks: 2})} as never));
+    expect(both.errors).toMatchObject({value: '5.0', reason: '2 of 40 failed in 24 h. Main cause in the 7-day record: answer failed checks. 1,500 more were asked while the AI was off.'});
+    const offOnly = byId(systemAiKpis({...on, errors: {requests: 0, errors: 0, error_rate: null, ai_off_requests: 12}, ...task({model_off: 12})} as never));
+    expect(offOnly.errors).toMatchObject({value: null, reason: '12 more were asked while the AI was off.'});
+    const clean = byId(systemAiKpis({...on, errors: {requests: 40, errors: 0, error_rate: 0, ai_off_requests: 0}, ...task({})} as never));
+    expect(clean.errors.reason).toBeUndefined();
+  });
   it('six KPIs in the spec order with values, units, ages and colour rules from real fields', () => {
     const k = systemAiKpis(on);
     expect(k.map((x) => x.label)).toEqual(['AI', 'Answer time', 'Slowest answers', 'Errors, 24 h', 'Answers with sources', 'GPU memory free']);

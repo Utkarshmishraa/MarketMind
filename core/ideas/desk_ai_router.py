@@ -518,6 +518,9 @@ def build_router(repo, live_store, tracker_url: str | None = None, *,
         failed = failures.pop(key, None)
         if failed and clock() - failed[0] < FAILED_HOLD_S:
             return failed[1]
+        from ideas.aiad_text import runtime_off
+        if await asyncio.to_thread(runtime_off):   # T-3040: known off: said at once, no generation job for this card
+            return unavailable(ai_state.AI_OFF_TEXT)
         fut = submit(key, make, asked=True)
         if fut.done():
             body = fut.result()

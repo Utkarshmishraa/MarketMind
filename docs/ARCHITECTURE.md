@@ -114,7 +114,7 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 | Candles | target: collector bars + one market-data history endpoint | Parquet `bars_1m`, `minute_history` | all | fetch: one path (T-1176 DONE); 1m -> N-min maths still in 7 places (collector bars, ideas bar_source / confirmation / paper_trials, backtest data, server chart cache): T-2988; the server chart's today comes from collector /bars when the contract is on the stream, never stored (T-3051) |
 | Indicators | target: one module per language (T-958) | - | all | remaining copies are the listed exceptions below (T-958 DONE); guard T-1180 stops new ones |
 | Option chain, OI, PCR, walls, max pain | market-data | snapshots.db | ideas, web | - |
-| Signals | collector (observe-only) | `engine.sqlite3` | ideas (copy in `engine_signals`) | GAP: stored twice (ideas keeps a copy in `engine_signals`: T-2837, next collector deploy); outcomes computed twice (collector signal_outcomes, read by nothing; ideas observed_signal_outcomes): T-2989 |
+| Signals | collector (observe-only) | `engine.sqlite3` | collector only (delivery log: dedupe, cooldown restore, /health counts, shadow outcomes); the record of a delivered signal is ideas `engine_signals` | GAP: rows stored before T-2837 still hold both copies (their removal is a migration of live data, an owner decision); outcomes computed twice (collector signal_outcomes, read by nothing; ideas observed_signal_outcomes): T-2989 |
 | Decisions, ideas, risk and alert gates, approval inbox | ideas (`ideas/`) | orchestrator SQLite | web, Desk, trades | - |
 | Alerts, acks, in-app notifications | ideas (T-911 alert service) | orchestrator SQLite | Desk, web | - |
 | Personal trades (actual fills, P&L) | trades (`trades/fills_basis.py`) | tracker SQLite | Desk (read-only evidence), web | GAP: link stored 3 ways (T-1044, blocked); notes in server `trade_journal.py` |
@@ -305,7 +305,7 @@ Structure moves of 29 Oct, half B (no behaviour change, `543472879:docs/reviews/
 | Dropped ticks (queue overflow) leave no gap event | a hole in the bars nobody refills | T-1174 (in review) |
 | Four candle builders | two answers for one bar | T-1176 (in review, owner) |
 | One market-data owner, stage 3+ | the same data fetched twice | T-1520 |
-| Signals stored twice (ideas `engine_signals`) | two copies can disagree | no ticket yet |
+| Signal rows stored before T-2837 hold both copies (new rows: the collector keeps a delivery log) | old rows only, nothing reads the old copy | removal needs a migration of live data: owner decision |
 | Desk-to-trade link stored three ways | ambiguous association | T-1044 (blocked) |
 | Server news store still kept | rollback copy only | T-1257, T-1259 |
 

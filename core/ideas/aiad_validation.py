@@ -282,12 +282,17 @@ def _run(repository, decision: dict[str, Any], payload: dict[str, Any], cfg: dic
     queue_wait_ms = int((started - queued_at) * 1000) if queued_at is not None else None
     row: dict[str, Any] = {"decision_id": decision["decision_id"]}
     try:
-        result = _call(cfg, payload, client)
-        status, code, rule = assess_with_rule(result, idea=idea)
-        models = [p.get("model_id") for p in result.get("model_path") or [] if p.get("model_id")]
-        row.update(status=status, error_code=code, model_used=models[-1] if models else None,
-                   result_json=json.dumps({**result, "assessment_rule": rule, "queue_wait_ms": queue_wait_ms},
-                                          default=str))
+        from ideas import aiad_text
+        if aiad_text.runtime_off():   # T-3040: recorded like an unreachable AI; no request while the model is off
+            row.update(status="UNAVAILABLE", error_code="AIAD_UNAVAILABLE")
+        else:
+            result = _call(cfg, payload, client)
+            aiad_text.note_runtime(result)
+            status, code, rule = assess_with_rule(result, idea=idea)
+            models = [p.get("model_id") for p in result.get("model_path") or [] if p.get("model_id")]
+            row.update(status=status, error_code=code, model_used=models[-1] if models else None,
+                       result_json=json.dumps({**result, "assessment_rule": rule, "queue_wait_ms": queue_wait_ms},
+                                              default=str))
     except httpx.TimeoutException:
         row.update(status="ERROR", error_code="TIMEOUT")
     except TimeoutError:
