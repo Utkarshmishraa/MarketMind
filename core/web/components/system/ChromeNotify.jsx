@@ -7,7 +7,8 @@ import {backendFetch} from '@/lib/api-client';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {istClock} from '@/lib/ist-format';
 import {QUERY_KEYS, POLL_DEFAULTS} from '@/hooks/query-core';
-import {Chip} from '@/components/ui';
+import {Chip} from '@/components/ui/StateLine';
+import GlanceRows from '@/components/ui/GlanceRows';
 import {DELIVERY_PATH, NEEDS_TAB, chromeState, disableChrome, enableChrome, onChromeState, sendChromeTest} from '@/components/alerts-global/chrome-notify';
 import styles from './SystemScreens.module.css';
 
@@ -38,30 +39,32 @@ async function readDelivery() {
   return res.json();
 }
 
+/** T-2532: the card's face as glance rows, a few words each; a row opens its full sentence. Pure. */
+export function faceRows(state, record, failed = false) {
+  const words = STATE_WORDS[state], today = record?.today, last = record?.last;
+  return [
+    {key: 'state', label: 'This browser', value: words.chip, level: state === 'on' ? 'info' : state === 'unsupported' ? undefined : 'watch', sentence: words.text, testId: 'chrome-state'},
+    {key: 'needs', label: 'Needs', value: 'Chrome and an open tab', sentence: NEEDS_TAB, testId: 'chrome-needs-tab'},
+    ...(failed ? [{key: 'record', label: 'Record', value: 'Not read', level: 'watch', sentence: 'The notification record could not be read this time.'}] : []),
+    ...(today ? [{key: 'today', label: 'Today', value: `${today.shown} of ${today.alerts} shown`, sentence: todayWords(today), testId: 'chrome-today'},
+      {key: 'last', label: 'Last alert', value: last ? (last.shown_at ? (last.seen_at ? 'Seen' : last.clicked_at ? 'Clicked' : 'Shown') : 'Not shown') : 'None', sentence: chainWords(last), testId: 'chrome-last'}] : []),
+  ];
+}
+
 export function ChromeNotifyBody() {
   const state = useChromeState();
   const [note, setNote] = useState('');
   const record = useQuery({queryKey: QUERY_KEYS.chromeDelivery, queryFn: readDelivery, staleTime: 15_000, ...POLL_DEFAULTS, retry: false, refetchInterval: 60_000});
-  const words = STATE_WORDS[state];
-  if (record.data?.ownerOnly) return <p className={styles.line} data-testid="chrome-owner-only">Only the owner’s own browser can turn these on.</p>;
-  const enable = async () => {
-    const after = await enableChrome();
-    setNote(after === 'on' ? '' : STATE_WORDS[after].text);
-  };
-  const test = () => setNote(sendChromeTest() ? 'Test sent. If nothing appeared, check Windows notification settings for Chrome and Focus assist.' : '');
+  if (record.data?.ownerOnly) return <p className="ui-state" data-testid="chrome-owner-only">The owner’s browser only</p>;
+  const test = () => setNote(sendChromeTest() ? 'Test sent. Nothing? Check Windows settings.' : '');
   return <div data-testid="chrome-notify" data-state={state}>
-    <p className={styles.line}>{words.text}</p>
-    <p className={styles.line} data-testid="chrome-needs-tab">{NEEDS_TAB}</p>
+    <GlanceRows scope="chrome-notify" label="Chrome notifications" rows={faceRows(state, record.data, record.isError)} />
     <p className={styles.todo}>
       {state === 'on' ? <><button type="button" className="ui-btn" data-action="chrome-test" onClick={test}>Send a test</button>{' '}
         <button type="button" className="ui-btn" data-action="chrome-off" onClick={disableChrome}>Turn off</button></>
-        : state === 'off' ? <button type="button" className="ui-btn" data-action="chrome-on" onClick={enable}>Enable Chrome notifications</button> : null}
+        : state === 'off' ? <button type="button" className="ui-btn" data-action="chrome-on" onClick={() => { enableChrome(); }}>Enable Chrome notifications</button> : null}
     </p>
-    {note ? <p role="status" className={styles.line}>{note}</p> : null}
-    {record.isError ? <p className={styles.line}>The notification record could not be read this time.</p> : null}
-    {record.data ? <>
-      <p className={styles.line} data-testid="chrome-today">Today: {todayWords(record.data.today)}</p>
-      <p className={styles.line} data-testid="chrome-last">Last alert: {chainWords(record.data.last)}</p></> : null}
+    {note ? <p role="status" className="ui-state">{note}</p> : null}
   </div>;
 }
 

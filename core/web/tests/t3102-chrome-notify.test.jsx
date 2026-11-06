@@ -194,6 +194,15 @@ describe('the words on screen', () => {
     expect(chainWords({kind: 'STOP_HIT', symbol: 'NIFTY', shown_at: '2026-11-06T04:30:00+00:00', seen_at: '2026-11-06T04:31:00+00:00'})).toMatch(/shown 10:00.*Seen 10:01/);
     expect(todayWords({alerts: 3, shown: 2, clicked: 1, seen: 1, not_shown: 0, no_record: 1})).toMatch(/1 with no tab open/);
   });
+  it('the card face says what it needs in a few words, the full sentence behind it', async () => {
+    const {faceRows} = await import('../components/system/ChromeNotify.jsx');
+    const rows = faceRows('off', {today: {alerts: 3, shown: 2, clicked: 0, seen: 0, not_shown: 0, no_record: 1}, last: {kind: 'STOP_HIT', shown_at: 'x'}});
+    expect(rows.find(r => r.key === 'needs')).toMatchObject({value: 'Chrome and an open tab', sentence: CN.NEEDS_TAB});
+    expect(rows.find(r => r.key === 'state').value).toBe('Off');
+    expect(rows.find(r => r.key === 'today').value).toBe('2 of 3 shown');
+    expect(faceRows('blocked', null).find(r => r.key === 'state').value).toBe('Blocked by Chrome');
+    expect(faceRows('on', null, true).find(r => r.key === 'record').value).toBe('Not read');
+  });
   it('the header sign is for the owner only, when off or blocked', async () => {
     const {chromeSign} = await import('../components/shell/StatusChips.jsx');
     expect(chromeSign('owner', 'off').text).toBe('Chrome alerts off');
