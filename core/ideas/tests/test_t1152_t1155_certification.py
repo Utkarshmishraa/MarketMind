@@ -75,9 +75,17 @@ def test_no_automatic_approval_path():
             continue
         if re.search(r"\brecord_approval\(", path.read_text(encoding="utf-8", errors="ignore")):
             callers.append(path.relative_to(MIA).as_posix())
-    assert sorted(callers) == ["backtest/core/certify.py", "backtest/core/gate_store.py"]
+    # T-2873: and the owner go-live button's approve_cell (backtest/core/approvals.py), behind the owner-only route
+    assert sorted(callers) == ["backtest/core/approvals.py", "backtest/core/certify.py", "backtest/core/gate_store.py"]
     text = (MIA / "backtest/core/certify.py").read_text(encoding="utf-8")
     assert text.count("record_approval(") == 1 and "def approve(" in text
+    # T-2873: approve_cell is called only by the owner's go-live press (backtest.core.go_live), and that only by the
+    # owner-only route; no job calls either
+    users = sorted(p.relative_to(MIA).as_posix() for p in MIA.rglob("*.py")
+                   if "tests" not in p.parts and "node_modules" not in p.parts
+                   and re.search(r"\bapprove_cell\(", p.read_text(encoding="utf-8", errors="ignore")))
+    assert users == ["backtest/core/approvals.py", "backtest/core/go_live.py"]
+    assert "go_live.press(" in (MIA / "ideas/backtest_summary.py").read_text(encoding="utf-8")
 
 
 # ── T-1155 ──────────────────────────────────────────────────────────────────────────────────────────────────

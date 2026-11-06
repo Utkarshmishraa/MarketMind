@@ -36,12 +36,13 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any, Callable
 
+import asyncio
 import json
 import logging
 import re
 from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Body, HTTPException, Path as PathParam, Request
 from ideas.http_perf import off_loop_json
 
 log = logging.getLogger(__name__)   # routed through shared.observability by the service setup
@@ -640,7 +641,68 @@ def build_router() -> APIRouter:
     async def backtest_families():   # every SQLite / file read runs in a worker thread
         return await kept_page_summary()
 
+    # T-2873: the owner go-live button. Writes are behind the service token (app-wide guard, T-1190) and the web
+    # proxy's owner marker (from_this_pc, T-1768); the press list is an owner-only read (front-door-routes.json private)
+    @router.post(GO_LIVE_PATH + "/{family}/{side}")
+    async def backtest_go_live(request: Request, family: str = PathParam(..., pattern=r"^[A-Z0-9_]{1,40}$"),
+                               side: str = PathParam(..., pattern=r"^[A-Z]{2,4}$"), body: dict | None = Body(None)):
+        from shared.observability.service_token import VIEW_ONLY_REFUSAL, from_this_pc
+        if not from_this_pc(request.headers):
+            raise HTTPException(403, VIEW_ONLY_REFUSAL)
+        body = body or {}
+        if body.get("confirm") is not True:
+            raise HTTPException(400, "Confirm the go-live change first")
+        login = str(request.headers.get("tailscale-user-login") or "").strip()
+        who = f"owner via Tailscale {login}" if login else "owner on this PC"
+        from backtest.core.go_live import Refused
+        try:
+            return await asyncio.to_thread(go_live_press, family, side, str(body.get("action") or ""), who)
+        except Refused as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @router.get(GO_LIVE_PATH + "/presses")
+    async def backtest_go_live_presses():
+        return await asyncio.to_thread(go_live_presses)
+
     return router
+
+
+GO_LIVE_PATH = "/api/ideas/backtest/go-live"
+
+
+def _go_live_context():
+    """(writable gate store, deciding layers, rules version, certification ledger) of the live cache, by the CLI's own
+    readers (backtest.core.approvals). Refused when there is no cache."""
+    from backtest.core import data_root, gate_store, go_live, load_config as backtest_config
+    from backtest.core.approvals import ledger_path
+    from ideas.ideas.risk_gate import load_config as risk_config
+    path = _store_file()
+    if path is None or not path.is_file():
+        raise go_live.Refused(f"no backtest cache at {path or 'any configured data root'}")
+    store = gate_store.GateStore(path)
+    store.initialize()   # adds the go_live_presses table to an older cache (CREATE IF NOT EXISTS)
+    layers = ((risk_config()[0].get("backtest_gate") or {}).get("layers") or {}).values()
+    return store, list(layers), gate_store.current_version(), ledger_path(data_root(backtest_config()))
+
+
+def go_live_press(family: str, side: str, action: str, who: str) -> dict:
+    """T-2873: one owner press on the live gate cache (backtest.core.go_live.press)."""
+    from backtest.core import go_live
+    store, layers, version, ledger = _go_live_context()
+    return go_live.press(store, layers, family, side, action, who, version, ledger)
+
+
+def go_live_presses() -> dict:
+    """T-2873: the newest presses (the audit rows), owner only at the front door; read only (a read never writes the
+    cache: an older cache without the table answers no presses)."""
+    try:
+        store, _version = _open_store()
+        if store is None:
+            return {"state": "UNAVAILABLE", "reason": _version, "presses": []}
+        return {"state": "OK", "presses": store.go_live_presses()}
+    except Exception as exc:  # noqa: BLE001 - stated, never an empty "no presses"
+        log.warning("backtest_go_live_presses_unreadable error=%s", type(exc).__name__)
+        return {"state": "UNAVAILABLE", "reason": f"backtest cache unreadable ({type(exc).__name__})", "presses": []}
 
 
 def _families_kept():
@@ -660,8 +722,6 @@ async def kept_page_summary() -> dict:
     kept answer (``rebuilding: true``) while one background build replaces it. Owner 5 Nov 2026 (slow list: Stages
     1.6 s, p50 40 ms): GET /idea-types/stages read page_summary directly, so every read after a gate-store / WAL /
     trades-file change waited for the full 3-5 s rebuild the Backtest page's own read already avoids."""
-    import asyncio
-
     from config_cache import _stats
 
     def key_and_stamp():

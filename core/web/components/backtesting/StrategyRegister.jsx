@@ -5,6 +5,10 @@
 // /api/ideas/strategy-register: its stage in words, how it does on paper, in the backtest and while watched,
 // whether the latest rule change helped, its evidence and its rule changes. Every value arrives mapped from
 // lib/strategy-register.js. Read-only; decides nothing; never places, modifies or cancels an order.
+// T-2873 (owner 6 Nov 2026): the one write here is the owner's go-live button per backtest side: off by default,
+// disabled with the reason until the side holds a passing backtest certificate, a confirm step, then the state after
+// (POST /api/ideas/backtest/go-live; owner only: the web proxy and ideas refuse anyone else). Never an order.
+import {useState} from 'react';
 import PageGrid from '@/components/ui/PageGrid';
 import Card from '@/components/ui/Card';
 import StatusChip from '@/components/ui/StatusChip';
@@ -13,7 +17,9 @@ import Loading from '@/components/ui/Loading';
 import {EmptyState} from '@/components/ui/EmptyState';
 import {useStrategyRegister} from '@/hooks/useBacktest';
 import GlanceRows from '@/components/ui/GlanceRows';
-import {registerView, stageChip, STAGE_SHORT, STAGE_WORDS} from '@/lib/strategy-register';
+import {goLivePath, registerView, stageChip, STAGE_SHORT, STAGE_WORDS} from '@/lib/strategy-register';
+import {useOnThisPc} from '@/lib/app-access';
+import {postAction} from './ResearchLoop';
 import styles from './StrategyRegister.module.css';
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';   // T-2642 Part 8
 
@@ -57,13 +63,58 @@ export function strategyRows(row) {
   ];
 }
 
+const SWITCH_WORDS = {ON: 'Go-live is now on.', OFF: 'Go-live is now off.'};
+
+/** T-2873: one confirmed press: POST the side's action with confirm, then the server's switch after it in words (or
+ *  the server's refusal, e.g. "Not done: Not certified yet: ..."). Nothing is sent for a view that cannot be pressed. */
+export async function pressGoLive(family, side, view, post = postAction) {
+  if (!view?.canPress || !view.action) return view?.reason || 'Not done';
+  try {
+    const got = await post(goLivePath(family, side), {action: view.action, confirm: true});
+    return SWITCH_WORDS[got?.owner_go_live?.switch] || 'Done.';
+  } catch (err) { return err instanceof Error ? err.message : 'Not done'; }
+}
+
+/** T-2873: the owner go-live button of one backtest side (model: lib/strategy-register.js goLiveView). A press asks
+ *  to confirm first; the server's switch after the press is said in words. A viewer sees the state, never the button. */
+export function GoLive({family, side, view, owner, onChanged, post = postAction, initialAsking = false}) {
+  const [asking, setAsking] = useState(initialAsking);
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const press = async () => {
+    setBusy(true);
+    setMsg(await pressGoLive(family, side, view, post));
+    if (onChanged) await onChanged();
+    setBusy(false);
+    setAsking(false);
+  };
+  return (
+    <div className={styles.goLive} data-testid="go-live" data-go-live={`${family}-${side}`} data-on={view.on ? 'true' : 'false'}>
+      <span><b>{side} go-live:</b> {view.state}</span>
+      {view.reason ? <span className={styles.mu} data-testid="go-live-reason"> · {view.reason}</span> : null}
+      {owner ? (asking ? (
+        <span role="group" aria-label="Confirm go-live change">
+          <span className={styles.mu} data-testid="go-live-confirm"> {view.confirm} </span>
+          <button type="button" className="ui-btn" data-testid="go-live-yes" disabled={busy} onClick={press}>Yes, {view.label.toLowerCase()}</button>{' '}
+          <button type="button" className="ui-btn" data-testid="go-live-cancel" disabled={busy} onClick={() => setAsking(false)}>Cancel</button>
+        </span>
+      ) : (
+        <button type="button" className="ui-btn" data-testid="go-live-button" disabled={!view.canPress}
+          title={view.reason || 'You only; viewers cannot change it. Never an order.'} onClick={() => { setMsg(''); setAsking(true); }}>{view.label}</button>
+      )) : null}
+      {msg ? <span role="status" className={styles.mu} data-testid="go-live-status"> {msg}</span> : null}
+    </div>
+  );
+}
+
 /** One rule set or strategy as a card. */
-function StrategyCard({row}) {
+function StrategyCard({row, owner, onChanged}) {
   return (
     <div className={styles.strategyCard} data-family={row.id} data-stage={row.stage}>
       <Card title={row.label} state={<StatusChip {...row.chip} title={row.stageReason} />}>
         <div className={styles.strategyBody}>
           <GlanceRows scope={`register-${row.id}`} label={row.label} rows={strategyRows(row)} />
+          {row.backtest.sides.filter(sd => sd.goLive).map(sd => <GoLive key={sd.side} family={row.id} side={sd.side} view={sd.goLive} owner={owner} onChanged={onChanged} />)}
           <RuleChanges entries={row.changelog} missing={row.changelogMissing} />
         </div>
       </Card>
@@ -72,7 +123,7 @@ function StrategyCard({row}) {
 }
 
 /** The register's card body from one read ({data, error}): stage counts, then one card per rule set. */
-export function RegisterBody({data, error}) {
+export function RegisterBody({data, error, owner = false, onChanged = null}) {
   const view = data ? registerView(data) : null;
   return (
     <div data-testid="strategies-section">
@@ -85,7 +136,7 @@ export function RegisterBody({data, error}) {
             {view.counts.map(([stage, n]) => <span key={stage} title={STAGE_WORDS[stage]}><StatusChip {...stageChip(stage)} detail={String(n)} /></span>)}
             {view.unavailable.length ? <span className={styles.mu}>Not readable now: {view.unavailable.join(', ')}</span> : null}
           </div>}>
-          {view.rows.map(row => <StrategyCard key={row.id} row={row} />)}
+          {view.rows.map(row => <StrategyCard key={row.id} row={row} owner={owner} onChanged={onChanged} />)}
         </PageGrid>
       ) : <EmptyState title="No rules or strategies declared">The register lists none.</EmptyState>) : null}
       {view ? <GlanceRows scope="register-rule" rows={[{key: 'rule', label: 'Better or worse', value: 'Only when clear', title: 'When a change counts',
@@ -96,5 +147,7 @@ export function RegisterBody({data, error}) {
 
 export default function StrategyRegister() {
   const q = useStrategyRegister();
-  return <RegisterBody data={q.data ?? null} error={q.error ? q.error.message || 'unavailable' : ''} />;
+  const owner = useOnThisPc() === true;
+  return <RegisterBody data={q.data ?? null} error={q.error ? q.error.message || 'unavailable' : ''} owner={owner}
+    onChanged={async () => { await q.refetch?.(); }} />;
 }
