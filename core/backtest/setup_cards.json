@@ -901,7 +901,7 @@
    "result": {
     "net_r": null,
     "ci": null,
-    "words": "Rs -74 a lot, calls on 2 sessions on the monthly, in at 14:30, a new contract while aligned; Rs 180 lower after the model benchmark"
+    "words": "Rs -74 a lot, calls on 2 sessions on the monthly, in 315 min after the open, a new contract while aligned; Rs 180 lower after the model benchmark"
    },
    "sample": {
     "trades": 357,
@@ -949,7 +949,7 @@
    "result": {
     "net_r": null,
     "ci": null,
-    "words": "Rs -343 a lot, puts on 2 sessions on the monthly, in at 14:30, a new contract while aligned; Rs 180 lower after the model benchmark"
+    "words": "Rs -343 a lot, puts on 2 sessions on the monthly, in 315 min after the open, a new contract while aligned; Rs 180 lower after the model benchmark"
    },
    "sample": {
     "trades": 73,
@@ -997,7 +997,7 @@
    "result": {
     "net_r": null,
     "ci": null,
-    "words": "Rs -155 a lot, calls on same day on the nearest expiry, in at 09:30; Rs 180 lower after the model benchmark"
+    "words": "Rs -155 a lot, calls on same day on the nearest expiry, in 15 min after the open; Rs 180 lower after the model benchmark"
    },
    "sample": {
     "trades": 1044,
@@ -1045,7 +1045,7 @@
    "result": {
     "net_r": null,
     "ci": null,
-    "words": "Rs 144 a lot, puts on same day on the nearest expiry, in at 09:30; Rs 180 lower after the model benchmark"
+    "words": "Rs 144 a lot, puts on same day on the nearest expiry, in 15 min after the open; Rs 180 lower after the model benchmark"
    },
    "sample": {
     "trades": 205,
@@ -1093,7 +1093,7 @@
    "result": {
     "net_r": null,
     "ci": null,
-    "words": "Rs -562 a lot, calls on 2 sessions on the monthly, in at 14:30, a new contract while aligned; Rs 180 lower after the model benchmark"
+    "words": "Rs -562 a lot, calls on 2 sessions on the monthly, in 315 min after the open, a new contract while aligned; Rs 180 lower after the model benchmark"
    },
    "sample": {
     "trades": 326,
@@ -1141,7 +1141,7 @@
    "result": {
     "net_r": null,
     "ci": null,
-    "words": "Rs -1657 a lot, puts on 2 sessions on the monthly, in at 14:30, a new contract while aligned; Rs 180 lower after the model benchmark"
+    "words": "Rs -1657 a lot, puts on 2 sessions on the monthly, in 315 min after the open, a new contract while aligned; Rs 180 lower after the model benchmark"
    },
    "sample": {
     "trades": 89,
@@ -1189,7 +1189,7 @@
    "result": {
     "net_r": null,
     "ci": null,
-    "words": "Rs -9 a lot, calls on same day on the nearest expiry, in at 09:30; Rs 180 lower after the model benchmark"
+    "words": "Rs -9 a lot, calls on same day on the nearest expiry, in 15 min after the open; Rs 180 lower after the model benchmark"
    },
    "sample": {
     "trades": 953,
@@ -1237,7 +1237,7 @@
    "result": {
     "net_r": null,
     "ci": null,
-    "words": "Rs 95 a lot, puts on same day on the nearest expiry, in at 09:30; Rs 180 lower after the model benchmark"
+    "words": "Rs 95 a lot, puts on same day on the nearest expiry, in 15 min after the open; Rs 180 lower after the model benchmark"
    },
    "sample": {
     "trades": 247,

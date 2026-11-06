@@ -92,7 +92,7 @@ strategies:
   - id: nifty-trend-calls-2-sessions
     name: "NIFTY calls, day and week trend up, monthly for 2 sessions"
     status: live
-    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: 2 sessions on the monthly, in at 14:30, new contract while aligned: calls Rs -74 a lot on 357; with puts Rs -120, falling quarters Rs +1544, worst trade Rs -18321; Rs 180 lower after the model benchmark; does not beat luck."
+    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: 2 sessions on the monthly, in 315 min after the open, new contract while aligned: calls Rs -74 a lot on 357; with puts Rs -120, falling quarters Rs +1544, worst trade Rs -18321; Rs 180 lower after the model benchmark; does not beat luck."
     live_note: "Plan holds 2 more sessions on the monthly and ends at that session's plan exit; a new contract if the trend still agrees; holding longer is your own call; check GIFT NIFTY's implied open on the Dashboard. The test had no stop: the route's premium stop and targets still apply here"
     contract: monthly
     exit_plan: {stop_atr: 20, target_atr: null}   # the test had no underlying stop: 20 ATR of 15-minute candles is only a far backstop
@@ -101,7 +101,7 @@ strategies:
   - id: nifty-trend-puts-2-sessions
     name: "NIFTY puts, day and week trend down, monthly for 2 sessions"
     status: live
-    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: 2 sessions on the monthly, in at 14:30, new contract while aligned: puts Rs -343 a lot on 73; with calls Rs -120, falling quarters Rs +1544, worst trade Rs -18321; Rs 180 lower after the model benchmark; does not beat luck."
+    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: 2 sessions on the monthly, in 315 min after the open, new contract while aligned: puts Rs -343 a lot on 73; with calls Rs -120, falling quarters Rs +1544, worst trade Rs -18321; Rs 180 lower after the model benchmark; does not beat luck."
     live_note: "Plan holds 2 more sessions on the monthly and ends at that session's plan exit; a new contract if the trend still agrees; holding longer is your own call; check GIFT NIFTY's implied open on the Dashboard. The test had no stop: the route's premium stop and targets still apply here"
     contract: monthly
     exit_plan: {stop_atr: 20, target_atr: null}   # the test had no underlying stop: 20 ATR of 15-minute candles is only a far backstop
@@ -110,7 +110,7 @@ strategies:
   - id: banknifty-trend-calls-2-sessions
     name: "BANKNIFTY calls, day and week trend up, monthly for 2 sessions"
     status: live
-    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: 2 sessions on the monthly, in at 14:30, new contract while aligned: calls Rs -562 a lot on 326; with puts Rs -797, falling quarters Rs +115, worst trade Rs -18437; Rs 180 lower after the model benchmark; does not beat luck."
+    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: 2 sessions on the monthly, in 315 min after the open, new contract while aligned: calls Rs -562 a lot on 326; with puts Rs -797, falling quarters Rs +115, worst trade Rs -18437; Rs 180 lower after the model benchmark; does not beat luck."
     live_note: "Plan holds 2 more sessions on the monthly and ends at that session's plan exit; a new contract if the trend still agrees; holding longer is your own call; check GIFT NIFTY's implied open on the Dashboard. The test had no stop: the route's premium stop and targets still apply here"
     contract: monthly
     exit_plan: {stop_atr: 20, target_atr: null}   # the test had no underlying stop: 20 ATR of 15-minute candles is only a far backstop
@@ -119,7 +119,7 @@ strategies:
   - id: banknifty-trend-puts-2-sessions
     name: "BANKNIFTY puts, day and week trend down, monthly for 2 sessions"
     status: live
-    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: 2 sessions on the monthly, in at 14:30, new contract while aligned: puts Rs -1657 a lot on 89; with calls Rs -797, falling quarters Rs +115, worst trade Rs -18437; Rs 180 lower after the model benchmark; does not beat luck."
+    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: 2 sessions on the monthly, in 315 min after the open, new contract while aligned: puts Rs -1657 a lot on 89; with calls Rs -797, falling quarters Rs +115, worst trade Rs -18437; Rs 180 lower after the model benchmark; does not beat luck."
     live_note: "Plan holds 2 more sessions on the monthly and ends at that session's plan exit; a new contract if the trend still agrees; holding longer is your own call; check GIFT NIFTY's implied open on the Dashboard. The test had no stop: the route's premium stop and targets still apply here"
     contract: monthly
     exit_plan: {stop_atr: 20, target_atr: null}   # the test had no underlying stop: 20 ATR of 15-minute candles is only a far backstop
@@ -128,7 +128,7 @@ strategies:
   - id: nifty-trend-calls-same-day
     name: "NIFTY calls, day and week trend up, nearest expiry for the day"
     status: live
-    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: same day on the nearest expiry, in at 09:30: calls Rs -155 a lot on 1044; with puts Rs -106, falling quarters Rs +181, worst trade Rs -16925; Rs 180 lower after the model benchmark; does not beat luck."
+    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: same day on the nearest expiry, in 15 min after the open: calls Rs -155 a lot on 1044; with puts Rs -106, falling quarters Rs +181, worst trade Rs -16925; Rs 180 lower after the model benchmark; does not beat luck."
     live_note: "Plan closes today on the nearest expiry. The test had no stop: the route's premium stop and targets still apply here"
     exit_plan: {stop_atr: 20, target_atr: null}   # the test had no underlying stop: 20 ATR of 15-minute candles is only a far backstop
     watchlist: [NIFTY]
@@ -136,7 +136,7 @@ strategies:
   - id: nifty-trend-puts-same-day
     name: "NIFTY puts, day and week trend down, nearest expiry for the day"
     status: live
-    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: same day on the nearest expiry, in at 09:30: puts Rs +144 a lot on 205; with calls Rs -106, falling quarters Rs +181, worst trade Rs -16925; Rs 180 lower after the model benchmark; does not beat luck."
+    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: same day on the nearest expiry, in 15 min after the open: puts Rs +144 a lot on 205; with calls Rs -106, falling quarters Rs +181, worst trade Rs -16925; Rs 180 lower after the model benchmark; does not beat luck."
     live_note: "Plan closes today on the nearest expiry. The test had no stop: the route's premium stop and targets still apply here"
     exit_plan: {stop_atr: 20, target_atr: null}   # the test had no underlying stop: 20 ATR of 15-minute candles is only a far backstop
     watchlist: [NIFTY]
@@ -144,7 +144,7 @@ strategies:
   - id: banknifty-trend-calls-same-day
     name: "BANKNIFTY calls, day and week trend up, nearest expiry for the day"
     status: live
-    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: same day on the nearest expiry, in at 09:30: calls Rs -9 a lot on 953; with puts Rs +13, falling quarters Rs +291, worst trade Rs -13226; Rs 180 lower after the model benchmark; does not beat luck."
+    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: same day on the nearest expiry, in 15 min after the open: calls Rs -9 a lot on 953; with puts Rs +13, falling quarters Rs +291, worst trade Rs -13226; Rs 180 lower after the model benchmark; does not beat luck."
     live_note: "Plan closes today on the nearest expiry. The test had no stop: the route's premium stop and targets still apply here"
     exit_plan: {stop_atr: 20, target_atr: null}   # the test had no underlying stop: 20 ATR of 15-minute candles is only a far backstop
     watchlist: [BANKNIFTY]
@@ -152,7 +152,7 @@ strategies:
   - id: banknifty-trend-puts-same-day
     name: "BANKNIFTY puts, day and week trend down, nearest expiry for the day"
     status: live
-    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: same day on the nearest expiry, in at 09:30: puts Rs +95 a lot on 247; with calls Rs +13, falling quarters Rs +291, worst trade Rs -13226; Rs 180 lower after the model benchmark; does not beat luck."
+    evidence: "Modelled premium, upper bound, 2016-2024, one at a time: same day on the nearest expiry, in 15 min after the open: puts Rs +95 a lot on 247; with calls Rs +13, falling quarters Rs +291, worst trade Rs -13226; Rs 180 lower after the model benchmark; does not beat luck."
     live_note: "Plan closes today on the nearest expiry. The test had no stop: the route's premium stop and targets still apply here"
     exit_plan: {stop_atr: 20, target_atr: null}   # the test had no underlying stop: 20 ATR of 15-minute candles is only a far backstop
     watchlist: [BANKNIFTY]

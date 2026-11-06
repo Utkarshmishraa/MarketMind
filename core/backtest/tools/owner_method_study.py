@@ -1003,7 +1003,7 @@ INDEX_ROOTS = {"NIFTY_50": "NIFTY", "NIFTY_BANK": "BANKNIFTY"}
 # Every value is a PARAMETER UNDER TEST and every combination is counted in the record. EMA 9/20 is the owner's starting value, the others are neighbours.
 TREND_TRIES = {"EMA9/20": ("EMA", 9, 20), "EMA5/13": ("EMA", 5, 13), "EMA20/50": ("EMA", 20, 50), "DEMA9/20": ("DEMA", 9, 20)}
 FIRST_TREND = "EMA9/20"
-ENTRY_CLOCKS = {"09:30": 15, "14:30": 315}     # the candle close the day's decision is taken at; the fill is the next 5-minute open
+ENTRY_MINUTES = (15, 315)     # minutes after the open: the candle close the day's decision is taken at; the fill is the next 5-minute open
 INDEX_PLANS = (("same_day", "near"), ("next_open", "near"), ("1", "near"), ("2", "near"), ("next_open", "monthly"), ("1", "monthly"), ("2", "monthly"), ("3", "monthly"))
 ALWAYS = {"always calls": 1, "always puts": -1}   # no trend: what the same plan earns taken on any day
 
@@ -1022,7 +1022,8 @@ def trend_signal(closes: list[tuple[date, float]], days: list[date], trend: tupl
 def price_index_plans(days: list[date], entry: np.ndarray, day_open: np.ndarray, day_close: np.ndarray, ivs: list, expiries: list, steps: list, pricing: Pricing, lot_of) -> dict:
     """{(clock, horizon, expiry): rows}, rows sides x days x (net %, rupees, money, stress %, exit day index): one lot on any session, chosen by no signal."""
     tables: dict = {}
-    for clock, minutes in ENTRY_CLOCKS.items():
+    for minutes in ENTRY_MINUTES:
+        clock = _clock(minutes)
         si = SLOTS.index(minutes)
         for horizon, which in INDEX_PLANS:
             rows = np.full((2, len(days), 5), np.nan)
