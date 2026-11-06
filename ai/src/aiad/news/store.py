@@ -66,7 +66,6 @@ def connect(timeout: float = 3.0) -> sqlite3.Connection:
             PRIMARY KEY (item_id, capture_date));
         CREATE INDEX IF NOT EXISTS idx_news_archive_captures_date ON news_archive_captures(capture_date);
         -- T-3119: the uncited after-close summaries are retired; the cited briefing below is the one AI text of a story
-        DROP TABLE IF EXISTS news_ai_summaries;
         -- T-3109: one meaning vector per report (aiad.news.vectors), and one checked briefing per story (aiad.news.briefing)
         CREATE TABLE IF NOT EXISTS news_vectors (dedup_key TEXT PRIMARY KEY, published_ts REAL NOT NULL, model TEXT NOT NULL,
             vector BLOB NOT NULL, embedded_at TEXT NOT NULL);
