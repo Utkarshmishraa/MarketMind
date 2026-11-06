@@ -1477,15 +1477,27 @@ def mem_mb(text: str) -> float | None:
         return None
 
 
-def parse_stats(stdout: str) -> dict[str, tuple[float, float]]:
-    """`docker stats --no-stream --format '{{.Name}}\\t{{.MemUsage}}'` -> {container name: (used MB, limit MB)}."""
+STATS_FORMAT = "{{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}"
+
+
+def cpu_pct(text: str) -> float | None:
+    """T-2991: '12.34%' -> 12.34 (100 = one CPU, Docker's own scale); None when unreadable."""
+    try:
+        return float(str(text).strip().rstrip("%"))
+    except ValueError:
+        return None
+
+
+def parse_stats(stdout: str) -> dict[str, tuple[float, float, float | None]]:
+    """`docker stats --no-stream --format STATS_FORMAT` -> {container name: (used MB, limit MB, CPU %)}."""
     out = {}
     for line in (stdout or "").splitlines():
-        name, _, usage = line.partition("\t")
+        name, _, rest = line.partition("\t")
+        usage, _, cpu = rest.partition("\t")
         used, _, limit = usage.partition("/")
         u, lim = mem_mb(used), mem_mb(limit)
         if name.strip() and u is not None and lim:
-            out[name.strip()] = (u, lim)
+            out[name.strip()] = (u, lim, cpu_pct(cpu))
     return out
 
 
@@ -1531,15 +1543,15 @@ def memory_series_step(rows: list[dict], ids: dict, state: dict, new_state: dict
     if not due or dry_run:
         return note
     names = {r["name"]: r["service"] for r in rows if r.get("service") in due}
-    done = (docker or _docker)("stats", "--no-stream", "--format", "{{.Name}}\t{{.MemUsage}}", *sorted(names), timeout=60)
+    done = (docker or _docker)("stats", "--no-stream", "--format", STATS_FORMAT, *sorted(names), timeout=60)
     stats = parse_stats(done.stdout) if done.returncode == 0 or done.stdout else {}
     at = datetime.fromtimestamp(now, timezone.utc).isoformat()
     lines = []
     for name, svc in sorted(names.items()):
         if name not in stats:
             continue
-        used, limit = stats[name]
-        lines.append(json.dumps({"at": at, "service": svc, "name": name, "used_mb": used, "limit_mb": limit,
+        used, limit, cpu = stats[name]
+        lines.append(json.dumps({"at": at, "service": svc, "name": name, "used_mb": used, "limit_mb": limit, "cpu_pct": cpu,
                                  "started_at": ids[svc].get("started_at", ""), "why": due[svc]}))
         last[svc] = {"at": now, "started_at": ids[svc].get("started_at", "")}
         note["sampled"].append(svc)
