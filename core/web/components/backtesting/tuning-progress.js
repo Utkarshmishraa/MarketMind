@@ -61,6 +61,14 @@ export function timeframeRow(x) {
   const live = Boolean(x.live_family) || parts[0] === 'LIVE';
   const [fam, side] = String(parts[1] || '').split(' ');
   const what = live ? `Live idea type: ${name(fam, side)}` : parts.filter((_, i) => i !== 2).join(' · ');
+  // T-3101 (owner 6 Nov 2026: "60 min Live idea type: Intraday breakdown PE unknown unknown Not proven"): this study re-samples
+  // a live type's DEVELOPMENT trades. The intraday types have none (their trades are all in recent sessions, the F&O list
+  // history is not held), so the row has no figure at all: it says that, not "unknown" and a verdict it never reached.
+  if (live && !x.trades && !x.oos_trades && x.selection_r == null && x.oos_r == null) {
+    return {key: `tf-${x.variant}`, timeframe: tfWords(x.timeframe), what, live, status: 'Not tested here', level: 'info',
+      earlier: 'no trades', newest: 'no trades', trades: 0, source: x.source || '', label: x.label || 'MODELLED / RESEARCH',
+      sentence: `${tfWords(x.timeframe)} · ${what}: no trades to re-sample. This study uses the type's trades from the development years and it has none (only recent sessions are tested), so it is not a verdict on the type.`};
+  }
   const [word, level] = STATUS[x.status] || [String(x.status || 'Unknown'), 'unknown'];
   return {key: `tf-${x.variant}`, timeframe: tfWords(x.timeframe), what, live, status: word, level,
     earlier: r(x.selection_r), newest: r(x.oos_r), trades: x.trades ?? 0, source: x.source || '', label: x.label || 'MODELLED / RESEARCH',

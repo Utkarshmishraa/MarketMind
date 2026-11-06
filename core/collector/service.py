@@ -40,6 +40,7 @@ INSIGHT_DATA_BASE_DEFAULT = "http://127.0.0.1:8004"
 INSIGHT_CACHE_ENV = "INSIGHT_DATA_CACHE"
 INDEX_JOIN_WAIT_S = 5.0                      # an index minute waits this long for its FUT volume, then goes without
 TICK_LOOP_S = 1.0
+FIFTEEN_MIN_EMAS = (21, 44, 200)             # EMA200 for the 44 EMA rule, EMA21 / EMA44 for S02's trend (T-3100)
 SKEW_SAMPLES = 500
 SESSIONS_MARGIN = 2
 # T-2494: a failed gap refill is asked again after these waits (then every last one) until it succeeds or the day ends.
@@ -459,7 +460,9 @@ class Engine:
         s = _Series()
         s.stack = m["bars"].TimeframeStack(symbol, {"1m": 420, "5m": 120, "15m": 60, "60m": 60})
         s.ind5 = m["indicators"].IndicatorSeries("5m", tuple(ind.ema), ind.rsi, ind.atr, ind.vol_ma, k)
-        s.ind15 = m["indicators"].IndicatorSeries("15m", (200,), ind.rsi, ind.atr, ind.vol_ma, k)
+        # T-3100: EMA21 and EMA44 as well: S02_TREND_PULLBACK reads its 15-minute trend from them (collector/research.py),
+        # and with only EMA200 here it returned None on every bar: 0 decisions in 16 live sessions, its replay had them
+        s.ind15 = m["indicators"].IndicatorSeries("15m", FIFTEEN_MIN_EMAS, ind.rsi, ind.atr, ind.vol_ma, k)
         s.ind60 = m["indicators"].IndicatorSeries("60m", (), ind.rsi, ind.atr, ind.vol_ma, k)
         s.bars5 = deque(maxlen=self.cfg.rules.pullback.arm_lookback_bars + 1)
         all_1m = sorted({b.ts_open: b for b in [*history, *today_bars]}.values(), key=lambda b: b.ts_open)

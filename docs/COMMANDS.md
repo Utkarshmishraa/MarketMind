@@ -542,6 +542,10 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 
 ## Test a day (T-1383 sandbox: the live idea lanes over one recorded session, SIMULATED, no Kite / network / orders)
 
+T-3101: the after-close chain's job `test_day_run` runs each trading day by itself (`python -m backtest.sandbox.day_runs
+daily --session <YYYY-MM-DD>`, about 27 min a day; plus one recent recorded day with no run); it fails the job with its
+reason on a failed or refused day. Tests: `backtest/tests/test_t3101_test_day_daily.py`.
+
 ```powershell
 # One recorded day from its after-close volume backup (default --source local-data/volume-backup/<date>); refused
 # 08:15-15:45 IST on trading days (CPU-heavy, ~1 h for a full day, ~0.8 GB RAM); output on the WSL disk, never a live volume

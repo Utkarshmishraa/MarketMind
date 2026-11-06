@@ -51,8 +51,9 @@ def build_router(clock=lambda: datetime.now(timezone.utc)) -> APIRouter:
         for run in runs:
             if run.get("state") == day_runs.DONE:
                 run["summary"] = day_runs.summary(run["run_id"])
+        days = day_runs.recorded_days()
         return {"label": day_runs.LABEL, "test": True, "configured": day_runs.requests_dir() is not None,
-                "runs": runs, "days": day_runs.recorded_days(), "freeze": day_runs.freeze(clock())}
+                "runs": runs, "days": days, "daily": day_runs.days_view(days, runs), "freeze": day_runs.freeze(clock())}
 
     @router.post("/api/ideas/test-day/runs", status_code=202)
     def test_day_start(body: StartBody):
