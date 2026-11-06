@@ -52,7 +52,8 @@ export function deriveChart({
   const levelLines = buildLevelLines(payload?.levels, { candles: closed, visible })
     .filter(l => groupsOn[l.group]);
   const closeLines = groupsOn.prev === false ? [] : closeMarks(closed, zones, timeframe);
-  const trend = groupsOn.trend === false ? {lines: [], reason: ''} : trendLines(payload?.levels?.swings, closed, visible);   // T-1029
+  const trend = groupsOn.trend === false ? {lines: [], reason: '', notes: []}
+    : trendLines(payload?.levels?.swings, closed, {currentTime: !weekly && forming ? Number(forming.time) : null, daily: !intraday});   // T-1029
   const fills = fillsForTrade(journal?.items, view.trade);
   const journalOk = journal?.status === 'AVAILABLE';
   // T-1510: idea and trade lines from the one pane rule (pairing.paneLevels), as on the other pane of a pair

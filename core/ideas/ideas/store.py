@@ -87,6 +87,17 @@ WITHDRAWAL_EVENT = "IDEA_WITHDRAWN"
 CONFLICT_REASON = "a later pass on closed bars derives a different entry for this setup (history conflict)"
 ABSENT_REASON = "the trigger is no longer found on closed bars (the bar it came from did not close that way)"
 CANCELLED_REASON = "the underlying closed beyond the idea's invalidation level before the entry traded"
+# T-1491 (owner 6 Nov 2026): an idea of an earlier session whose re-derivation disagreed keeps to its own stored levels
+# (ideas/own_levels.py). This table names them with the rule version each opened under: the slow pass reads the open ones
+# from here (bounded), and a re-derivation of a named idea never reaches its history again. Nothing else is rewritten.
+_OWN_LEVELS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS idea_own_levels (
+  idea_id TEXT PRIMARY KEY, mode TEXT NOT NULL, opened_rule_version TEXT NOT NULL, part TEXT NOT NULL,
+  stored TEXT, derived TEXT, marked_at TEXT NOT NULL);
+"""
+OWN_LEVELS_KEY = "own_levels"   # event detail: this event was decided on the idea's stored levels
+OWN_LEVELS_REASON = "decided on this idea's own stored levels; a later pass under newer rules derives it differently"
+OWN_LEVELS_OPEN_MAX = 200   # T-1491: a bound on one pass's read; the live count is 16
 # T-1491: a pre-entry notice stage of a staged idea; a re-derivation may drop or gain it (history_check ignores it)
 NOTICE_STAGES = frozenset({"APPROACHING"})
 # T-365 (P-001 / K-003 / K-004): provenance stamp columns on idea_events (additive) and the quarantine of events a live
@@ -486,6 +497,7 @@ class IdeaStore:
             conn.executescript(_APPEND_ONLY_SCHEMA)   # T-498: after the additive columns above exist
             conn.executescript(_RULE_VERSION_SCHEMA)
             conn.executescript(_DERIVATION_SCHEMA)
+            conn.executescript(_OWN_LEVELS_SCHEMA)
             conn.executescript(_EVIDENCE_SCHEMA)
             have = {row["name"] for row in conn.execute("PRAGMA table_info(idea_outcomes)")}
             for name, kind in OUTCOME_EXIT_COLUMNS:   # T-558: actual exit + labelled T1-exit counterfactual
@@ -737,20 +749,83 @@ class IdeaStore:
         trader was not shown."""
         if prior["status"] in IDEA_TERMINAL_STATUS:
             return "TERMINAL"
+        if IdeaStore.history_disagreement(prior, event_ids, notices, levels) is not None:
+            return "CONFLICT"
+        stored = [e for e in prior["event_ids"] if e not in prior.get("notice_ids", ())]
+        return "BEHIND" if len([e for e in event_ids if e not in notices]) < len(stored) else "OK"
+
+    @staticmethod
+    def history_disagreement(prior: dict, event_ids: list[str], notices=frozenset(),
+                             levels: dict | None = None) -> tuple[str, object, object] | None:
+        """The rule of ``history_check``: what a pass disagrees with its stored history on, None when it does not.
+        (part, stored, pass): "events" = the event ids at the first position that differs; "levels" = the card levels
+        of the entry event that differs (T-2399). T-3046: the warning names this, so a conflict can be traced."""
         stored = [e for e in prior["event_ids"] if e not in prior.get("notice_ids", ())]
         event_ids = [e for e in event_ids if e not in notices]
         common = min(len(stored), len(event_ids))
-        if stored[:common] != event_ids[:common]:
-            return "CONFLICT"
+        for had, derived in zip(stored[:common], event_ids[:common]):
+            if had != derived:
+                return "events", had, derived
         if levels:
             sent = prior.get("levels") or {}
-            if any(sent.get(e) is not None and levels.get(e) is not None and sent[e] != levels[e]
-                   for e in event_ids[:common]):
-                return "CONFLICT"
+            for e in event_ids[:common]:
+                if sent.get(e) is not None and levels.get(e) is not None and sent[e] != levels[e]:
+                    return "levels", sent[e], levels[e]
             card = next((sent[e] for e in reversed(stored) if e in sent), None)
-            if card is not None and any(levels.get(e) is not None and levels[e] != card for e in event_ids[common:]):
-                return "CONFLICT"
-        return "BEHIND" if len(event_ids) < len(stored) else "OK"
+            for e in event_ids[common:]:
+                if card is not None and levels.get(e) is not None and levels[e] != card:
+                    return "levels", card, levels[e]
+        return None
+
+    def _log_conflict(self, idea: Idea, prior: dict, event_ids: list[str]) -> None:
+        """T-3046 (live 6 Nov: 16 ideas, stored_events=1 pass_events=1, nothing said which part differed or which idea it
+        was): one warning per idea and disagreement with the idea, the part, both sides and each side's stage and bar
+        time. A repeat of the same disagreement on a later pass is counted in ``last_save`` only."""
+        found = self.history_disagreement(prior, event_ids, self._notice_ids(idea), pass_levels(idea))
+        part, had, derived = found if found is not None else ("unknown", None, None)
+        said = self.__dict__.setdefault("_conflicts_said", set())
+        if (idea.idea_id, part, str(had), str(derived)) in said:
+            return
+        said.add((idea.idea_id, part, str(had), str(derived)))
+        _log.warning("idea_history_conflict idea_id=%s symbol=%s family=%s session=%s stored_events=%d pass_events=%d"
+                     " part=%s stored=%s pass=%s stored_stages=%s pass_stages=%s", idea.idea_id, idea.symbol,
+                     idea.family, idea.opened_session.isoformat(), len(prior["event_ids"]), len(event_ids), part, had,
+                     derived, ",".join(f"{kind}@{at}" for _, kind, at in prior.get("events") or []),
+                     ",".join(f"{e.type}@{e.at.isoformat()}" for e in idea.events))
+
+    def _keep_own_levels(self, conn: sqlite3.Connection, idea: Idea, prior: dict, event_ids: list[str], now: str) -> str:
+        """T-1491: name an earlier-session idea that disagrees with its re-derivation; its later events come from its
+        stored levels from now on. One line, once ever (the mark survives a restart): the disagreement is handled, so it
+        is no warning and no history conflict. Returns the rule version it opened under (its first event's)."""
+        found = self.history_disagreement(prior, event_ids, self._notice_ids(idea), pass_levels(idea))
+        part, had, derived = found if found is not None else ("unknown", None, None)
+        first = conn.execute("SELECT rule_version FROM idea_events WHERE idea_id=? ORDER BY rowid LIMIT 1",
+                             (idea.idea_id,)).fetchone()
+        opened = (first["rule_version"] if first else None) or rule_version.LEGACY
+        conn.execute("INSERT OR IGNORE INTO idea_own_levels (idea_id, mode, opened_rule_version, part, stored, derived,"
+                     " marked_at) VALUES (?,?,?,?,?,?,?)",
+                     (idea.idea_id, self.mode, opened, part, str(had), str(derived), now))
+        _log.info("idea_own_levels_kept idea_id=%s symbol=%s family=%s session=%s part=%s stored=%s pass=%s rule_version=%s",
+                  idea.idea_id, idea.symbol, idea.family, idea.opened_session.isoformat(), part, had, derived, opened)
+        return opened
+
+    def own_levels_open(self, limit: int = OWN_LEVELS_OPEN_MAX) -> list[dict]:
+        """T-1491: the stored ideas (full events) that keep to their own levels and have not ended, oldest mark first.
+        T-3021: plus the open paper ideas of the signal engine (paper_trials.ENGINE_PAPER): no pass derives them, their
+        stored levels are all they have, so this one walk gives them their stop, target and time exit."""
+        terminal = sorted(IDEA_TERMINAL_STATUS)
+        ended = ",".join("?" * len(terminal))
+        engine = sorted(paper_trials.ENGINE_PAPER)
+        with self.connect() as conn:
+            ids = [r["idea_id"] for r in conn.execute(
+                "SELECT o.idea_id FROM idea_own_levels o JOIN ideas i ON i.idea_id=o.idea_id WHERE o.mode=? AND"
+                f" i.status NOT IN ({ended}) ORDER BY o.marked_at, o.idea_id LIMIT ?",
+                (self.mode, *terminal, limit))]
+            ids += [r["idea_id"] for r in conn.execute(
+                f"SELECT idea_id FROM ideas WHERE family IN ({','.join('?' * len(engine))}) AND status NOT IN ({ended})"
+                " ORDER BY idea_id LIMIT ?", (*engine, *terminal, limit))
+                if self.mode == "LIVE" and r["idea_id"] not in ids]
+        return self.ideas(limit=len(ids), idea_ids=ids, events="full") if ids else []
 
     def _entry_stamp(self, idea: Idea, event, gate_config) -> dict:
         """Regime and the risk-gate verdict as known when MIA detected the entry (never recomputed later)."""
@@ -779,7 +854,8 @@ class IdeaStore:
         return stamp
 
     def save_ideas(self, ideas: list[Idea], label: str | None = None, screen=None,
-                   detected_at: datetime | None = None, live_session: date | None = None) -> list[dict]:
+                   detected_at: datetime | None = None, live_session: date | None = None,
+                   own_levels: frozenset[str] = frozenset()) -> list[dict]:
         """Upsert ideas; append unseen events and route each to the approval inbox. Returns new inbox items.
 
         ``screen`` (``backtest_gate.Screen``): the T-225 gate routing the caller already used for the notification
@@ -790,7 +866,9 @@ class IdeaStore:
         ``live_session`` (T-365, K-003; passed by the live ideas pass): the session a live pass observes. An idea opened
         before it that is not already stored is never created by a live pass (past sessions belong to the replay
         store), and a new event of a stored idea whose bar is before it is stored as REPLAYED_INTO_LIVE, never routed
-        to the inbox. Every new event carries code_commit / config_id / data_source (P-001 / P-002)."""
+        to the inbox. Every new event carries code_commit / config_id / data_source (P-001 / P-002).
+        ``own_levels`` (T-1491): the ids in ``ideas`` advanced on their own stored levels (ideas/own_levels.py): the
+        only way a named idea (idea_own_levels) still grows. Their new events carry the rule version it opened under."""
         from ideas.ideas.service import bar_minutes   # the one family -> bar length rule (service imports store)
         created: list[dict] = []
         triggered: list[tuple[dict, object]] = []  # live ideas whose entry triggered now, for AIAD analysis
@@ -872,8 +950,13 @@ class IdeaStore:
                     self._log_notify(conn, refused, event, {"reason": f"contract_{str(state).lower()}"})
             stored = self._stored_state(conn, [i.idea_id for i in ideas])
             back = self._withdrawn_back(conn, ideas)   # T-1339: the successor chains of today's withdrawn ideas
+            kept_on_own = {r["idea_id"]: r["opened_rule_version"] for r in conn.execute(
+                "SELECT idea_id, opened_rule_version FROM idea_own_levels WHERE mode=?", (self.mode,))}   # T-1491
             for idea in ideas:
                 prior = stored.get(idea.idea_id)
+                if idea.idea_id in kept_on_own and idea.idea_id not in own_levels:
+                    self.last_save["own_levels_rederived"] = self.last_save.get("own_levels_rederived", 0) + 1
+                    continue   # T-1491: its later events come from its stored levels, never from a re-derivation
                 if guard is not None and prior is None and idea.opened_session < guard:
                     self.last_save["past_session_skipped"] += 1   # T-365: a live pass never creates past ideas
                     continue
@@ -895,10 +978,14 @@ class IdeaStore:
                     if outcome == "TERMINAL":
                         self.last_save["terminal"] += 1
                         continue
+                    if (outcome == "CONFLICT" and idea.family not in STAGED_FAMILIES and guard is not None
+                            and idea.opened_session < guard and idea.idea_id not in own_levels):
+                        kept_on_own[idea.idea_id] = self._keep_own_levels(conn, idea, prior, event_ids, now)   # T-1491
+                        self.last_save.setdefault("own_levels_kept", []).append(idea.idea_id)
+                        continue
                     if outcome == "CONFLICT":
                         self.last_save["conflicts"].append(idea.idea_id)
-                        _log.warning("idea_history_conflict idea_id=%s stored_events=%d pass_events=%d",
-                                     idea.idea_id, len(prior["event_ids"]), len(event_ids))
+                        self._log_conflict(idea, prior, event_ids)
                         if idea.family not in STAGED_FAMILIES:
                             continue
                         if chained:
@@ -998,9 +1085,12 @@ class IdeaStore:
                         if regime_fact["alignment"] == intraday_regime.AGAINST:   # T-1354
                             message = f"{regime_fact['label']}\n{message}"
                     replayed = guard is not None and event.at.astimezone(IST).date() < guard
-                    version = (rule_versions.get(idea.family, f"UNVERSIONED:{idea.family}"),
+                    opened_under = kept_on_own.get(idea.idea_id) if idea.idea_id in own_levels else None   # T-1491
+                    if opened_under is not None:
+                        detail = {**detail, OWN_LEVELS_KEY: {"rule_version": opened_under, "reason": OWN_LEVELS_REASON}}
+                    version = (opened_under or rule_versions.get(idea.family, f"UNVERSIONED:{idea.family}"),
                                str(prov["code_commit"] or "unknown"))
-                    mark = None if test or prior is None else rederived_mark(
+                    mark = None if test or prior is None or opened_under is not None else rederived_mark(
                         event.at, version, live_since.get(idea.family), prior.get("versions") or set(),
                         bar_minutes(idea.family, idea.kind))
                     if mark is not None:   # T-1729
@@ -1316,12 +1406,13 @@ class IdeaStore:
     def open_ids_before(self, session: date) -> frozenset[str]:
         """T-3013: ids of the stored ideas opened before ``session`` that have not ended (status not in
         IDEA_TERMINAL_STATUS). Only these past-session ideas can still get a new event from a live save: any other
-        past-session derivation is skipped (never stored, T-365) or frozen (TERMINAL, history_check)."""
+        past-session derivation is skipped (never stored, T-365) or frozen (TERMINAL, history_check). T-1491: an idea on
+        its own stored levels is left out too: no derivation of it is saved, whichever pass makes one."""
         terminal = sorted(IDEA_TERMINAL_STATUS)
         with self.connect() as conn:
             return frozenset(r["idea_id"] for r in conn.execute(
-                f"SELECT idea_id FROM ideas WHERE opened_session<? AND status NOT IN ({','.join('?' * len(terminal))})",
-                (session.isoformat(), *terminal)))
+                f"SELECT idea_id FROM ideas WHERE opened_session<? AND status NOT IN ({','.join('?' * len(terminal))})"
+                " AND idea_id NOT IN (SELECT idea_id FROM idea_own_levels)", (session.isoformat(), *terminal)))
 
     def _reentry_after_stop(self, conn: sqlite3.Connection, idea: Idea) -> dict | None:
         """T-1351: the latest earlier idea of this session on the same contract (stock: symbol and side; option: the

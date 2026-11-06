@@ -209,6 +209,33 @@ def label_option_trade(entry: float, stop: float, targets: list[float], lot_size
             **({"planned_entry": planned, "fill_basis": fill_basis} if order in ENTRY_ORDERS else {})}
 
 
+def label_walked_exit(entry: float, stop: float, t1: float | None, exit_price: float, exit_reason: str, exit_at: datetime,
+                      lot_size: int, entry_at: datetime, costs: dict, rules: dict, lots: int = 1) -> dict:
+    """T-3021: one long-premium trade whose exit its own rule already decided (a paper trial's index walk): no bar is
+    read here, only the same fill-to-rupees arithmetic and the same dated costs as ``label_option_trade``. ``stop``: the
+    premium stop at the entry, the trade's risk unit. T1_BEFORE_STOP on a target exit, STOP_FIRST on the first stop,
+    NEITHER on anything else (a trail, a flip, the plan exit)."""
+    import option_charges
+    from shared.contracts.session_date import ist_today
+    risk = entry - stop
+    qty = int(lot_size) * int(lots)
+    dated, schedule = option_charges.schedule_for(costs, ist_today(entry_at))
+    cost = costs_for(entry, exit_price, lot_size, lots, dated, (rules or {}).get("spread"),
+                     (rules or {}).get("exchange"), (rules or {}).get("symbol"))
+    cost["fee_schedule"] = schedule
+    gross = (exit_price - entry) * qty
+    net = gross - cost["total"] if cost["total"] is not None else None
+    outcome = {"TARGET": "T1_BEFORE_STOP", "STOP": "STOP_FIRST"}.get(exit_reason, "NEITHER")
+    minutes = round((exit_at - entry_at).total_seconds() / 60.0, 1) if outcome == "T1_BEFORE_STOP" else None
+    return {"outcome": outcome, "first_touch_at": exit_at.isoformat(), "ambiguous": False, "ambiguous_rule": None,
+            "entry": entry, "stop": stop, "t1": t1, "exit_price": round(exit_price, 2), "exit_reason": exit_reason,
+            "time_to_t1_minutes": minutes, "gross_rupees": round(gross, 2), "cost_rupees": cost["total"], "costs": cost,
+            "net_rupees": round(net, 2) if net is not None else None,
+            "r_multiple": round((exit_price - entry) / risk, 3) if risk > 0 else None,
+            "net_r_multiple": round(net / (risk * qty), 3) if risk > 0 and qty and net is not None else None,
+            "lots": lots, "lot_size": lot_size, "fill_basis": "SLOT_PRICE"}
+
+
 # ── T-2346: the managed exit (the exit the trader is shown) ──────────────────────────────────────────────────────
 # docs/reviews/2026-10-30-strategy-research.md H3c / P1: half the position exits at T1; the other half moves its stop to
 # the entry price and runs to T2 = entry + runner_t1_multiple x (T1 - entry); everything still open is flat by the plan

@@ -66,6 +66,9 @@ def compact_old(conn: sqlite3.Connection, now: datetime | None = None, days: int
             result = {}
         summary = {"compacted": True, "status": result.get("status"), "model_path": result.get("model_path"),
                    "usage": result.get("usage"), "warnings": (result.get("warnings") or [])[:3]}
+        runtime = (result.get("data_quality") or {}).get("runtime")
+        if runtime:   # T-3040: "the AI was off" stays readable on a compacted row
+            summary["data_quality"] = {"runtime": runtime}
         conn.execute("UPDATE intelligence_requests SET context_json=?, result_json=? WHERE id=?",
                      (COMPACTED, json.dumps(summary, default=str), row_id))
     return len(rows)

@@ -143,7 +143,10 @@ class PassTuning:
     latency_target_s: float = 90.0    # entry trigger recorded within this long after its bar CLOSED (T-267: stored
                                       # bar_time = event.at IS that close for every family, see _note_latency)
     hot_atr: float = 0.25             # a symbol this near (or beyond) the previous-day level gets 1-minute bars each pass
-    cold_refresh_s: float = 900.0     # a cold symbol is still re-checked at least this often (safety net)
+    cold_refresh_s: float = 600.0     # a cold symbol is still re-checked at least this often (safety net). T-3007: was
+                                      # 900 s (live 6 Nov the oldest read 900-960 s with 0 skipped). Measured on the T-568
+                                      # harness, worst equity entry after its close: 900 s and 600 s 70.6 s; 450 s 85.7 s;
+                                      # 300 s 98.5 s, past the 90 s rule: re-checks crowd the entries, so entries win
     quote_screen: bool = True         # one batch quote per fast pass decides which symbols are hot
     first_yield_s: float = 20.0       # T-2029 fix 2: longest the fast pass yields the history queue to the slow pass's
                                       # open intraday option lane (exits, then near-trigger entries) after a 5m close.

@@ -9,6 +9,11 @@ is returned. The first sentence that fails stops the answer: the reader sees "th
 text itself. Every answer names its provider and model. Advice questions ("should I buy ...") get a fixed plain line
 first and the answer still only describes. Nothing here places, sizes or approves a trade.
 
+T-3045 (owner 6 Nov: an answer that repeated "no X available" per gap): facts that could not be read are not sent as
+rows; they are named in ``facts_not_available``, sentences that only restate a gap are dropped, and the answer ends with
+one code-written line naming them. A question about a contract gets the contract's facts and is told to lay out both
+paths the owner weighs as known facts and risks, choosing neither (trade_desk.ASK_CONTRACT_RULES).
+
 The conversation is kept in AIAD's own database (``ask_messages``, append-only, deleted after the retention window,
 T-2502: AIAD_ASK_MESSAGES_DAYS, 30 by default), never in the browser: a few earlier
 turns are sent with a follow-up so "and its news?" knows the subject.
@@ -30,9 +35,9 @@ from aiad.storage import runtime_settings
 HISTORY_TURNS = 3            # earlier turns of the same conversation sent with a follow-up
 HISTORY_CHARS = 400          # characters of each earlier answer sent
 LABEL_TAIL = "explanation only · not advice"
-NOTE = ("Ask MarketMind: the facts below were computed by MarketMind with no AI (each with its source and time; a "
-        "missing item says 'not available' and why). MarketMind never places orders. Answer only from these facts and "
-        "the library; say 'not available' for anything missing.")
+NOTE = ("Ask MarketMind: the facts below were computed by MarketMind with no AI (each with its source and time). "
+        "MarketMind never places orders. Answer only from these facts and the library; what could not be read is named "
+        "in facts_not_available and MarketMind adds one line for it, so do not write about it.")
 ADVICE_LINE = ("MarketMind describes what its data shows and never tells you what to trade; "
                "here is what the evidence shows.")
 WITHHELD_WORDS = "The rest of the answer was withheld: it used trade or advice words."
@@ -42,6 +47,16 @@ _ADVICE_Q = re.compile(r"\b(should\s+(i|we)|shall\s+(i|we)|buy|sell|short|go\s+l
 _SYMBOL = re.compile(r"^[A-Z0-9&_.-]{1,30}$")
 _ABBREV = re.compile(r"(?:\b(?:Rs|No|vs|approx|e\.g|i\.e|Mr|Ms|Dr|Ltd|Inc|Co)\.)$", re.IGNORECASE)
 _CONVERSATION = re.compile(r"^[a-f0-9]{32}$")
+# T-3045: a sentence that only says something could not be read (with no figure of its own)
+_GAP = re.compile(r"\b(?:not\s+available|unavailable|not\s+read(?:\s+yet)?|not\s+(?:provided|included|present|given|stated)|"
+                  r"(?:is|are)\s+missing|no\s+(?:[\w&-]+\s+){0,4}(?:available|data|information)|"
+                  r"(?:does|do)\s+not\s+(?:contain|include|show|say|state|provide)|cannot\s+be\s+(?:determined|assessed|read))\b",
+                  re.IGNORECASE)
+# the plain name of each facts part in the one line of gaps
+_PART_WORDS = {"price": "the price", "levels": "option levels", "trend": "this share's trend", "idea": "a live idea",
+               "backtest": "a backtest", "ban_list": "the ban list", "news": "stored stories", "position": "your position",
+               "contract": "the contract's figures", "events": "events", "arithmetic": "the arithmetic",
+               "paths": "the costs of each path", "market_trend": "the market trend"}
 
 Run = Callable[[IntelligenceRequest], IntelligenceResult]
 
@@ -81,6 +96,8 @@ def checked_sentences(text: str, evidence: Any) -> tuple[list[str], str | None]:
     """(sentences that passed, in order; the withheld line when one failed). Nothing after a failed sentence is kept."""
     passed: list[str] = []
     for sentence in split_sentences(trade_desk.plain_field_names(text)):
+        if is_gap_sentence(sentence):   # T-3045: the one gaps line says it
+            continue
         problem = sentence_problem(sentence, evidence)
         if problem:
             return passed, problem
@@ -100,6 +117,35 @@ CITE_SHARED_WORDS = 2
 
 def _cite_words(text: str) -> set[str]:
     return set(_CITE_WORD.findall(str(text or "").lower())) - _CITE_STOP
+
+
+def is_gap_sentence(sentence: str) -> bool:
+    """T-3045: the sentence only restates that something is missing: the one gaps line says that instead."""
+    return bool(_GAP.search(sentence or "")) and not grounding.figures_in(sentence)
+
+
+def split_facts(items: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """(the facts that were read, the plain names of those that were not). A part private to the owner is left out
+    without a word: an asker who is not the owner is not told there is anything to see."""
+    present: dict[str, Any] = {}
+    gaps: list[str] = []
+    for name, item in (items or {}).items():
+        if isinstance(item, dict) and item.get("private"):
+            continue
+        if isinstance(item, dict) and item.get("available") is False:
+            gaps.append(_PART_WORDS.get(name, name.replace("_", " ")))
+            continue
+        if isinstance(item, dict):
+            gaps.extend(str(g) for g in item.get("not_read") or [])
+            item = {k: v for k, v in item.items() if k not in ("not_read", "quote_reason")}
+        present[name] = item
+    return present, list(dict.fromkeys(gaps))
+
+
+def gaps_line(evidence: dict[str, Any]) -> str | None:
+    """The one short line for everything missing, written by code."""
+    gaps = evidence.get("facts_not_available") or []
+    return f"Not available right now: {', '.join(gaps)}." if gaps else None
 
 
 def citations_for(sentence: str, facts_items: dict[str, Any], library_rows: list[dict]) -> dict[str, list]:
@@ -170,12 +216,19 @@ def evidence_for(question: str, subject: str | None, facts: dict[str, Any], earl
                  library_rows: list[dict]) -> dict[str, Any]:
     items = facts.get("items") if isinstance(facts.get("items"), dict) else {k: v for k, v in facts.items()
                                                                               if k not in ("symbol",)}
+    present, gaps = split_facts(items)
+    contract = facts.get("contract")
     evidence: dict[str, Any] = {
         "purpose": trade_desk.ASK_PURPOSE,   # T-2458: the runner answers with Ask's own prompt (trade_desk.ASK_SYSTEM)
         "note": NOTE, "data_mode": facts.get("data_mode") or trade_desk.LIVE_LABEL,
         "session": facts.get("session"), "subject": subject or "the market (no single share or index named)",
-        "facts_as_of": facts.get("as_of"), "facts": items,
+        "facts_as_of": facts.get("as_of"), "facts": present,
     }
+    if gaps:
+        evidence["facts_not_available"] = gaps
+    if contract:   # T-3045: the subject is the contract; its underlying's facts are beside its own
+        evidence["contract_question"] = True
+        evidence["subject"] = f"{contract} ({facts.get('contract_name') or 'a contract'} on {subject})"
     if earlier:
         evidence["earlier_in_this_conversation"] = earlier
     if library_rows:
@@ -239,10 +292,15 @@ def answer(conn: sqlite3.Connection, client: str, question: str, facts: dict[str
         return {**base, "available": False, "reason": reason, "sentences": lead,
                 "citations": [{"sources": [], "facts": []} for _ in lead]}
     sentences, withheld = checked_sentences(text, evidence)
+    line = gaps_line(evidence) if not withheld else None   # a withheld answer ends with its own line
+    written = len(sentences)
+    if line:
+        sentences = [*sentences, line]
     remember(conn, conversation_id, client, subject, question, sentences, withheld, provider["name"], provider["model"])
     # T-2458: each sentence names what it rests on (library row numbers, fact names); the fixed advice line rests on none
     citations = [{"sources": [], "facts": []} for _ in lead] + [citations_for(s, evidence["facts"], library_rows)
-                                                                for s in sentences]
+                                                                for s in sentences[:written]]
+    citations += [{"sources": [], "facts": []}] * (len(sentences) - written)   # the gaps line rests on no fact
     return {**base, "available": bool(sentences), "sentences": lead + sentences, "citations": citations,
             "withheld": withheld, **({} if sentences else {"reason": withheld})}
 
@@ -303,7 +361,7 @@ def answer_stream(conn: sqlite3.Connection, client: str, question: str, facts: d
 
     withheld, provider, result, inputs, seconds = None, None, None, None, None
     gen = stream(req)
-    buffer, wrote = "", False
+    buffer, wrote, seen = "", False, 0   # seen: sentences of the model's text already judged (a dropped gap counts)
     try:
         for kind, value in gen:
             if kind == "inputs":
@@ -313,7 +371,10 @@ def answer_stream(conn: sqlite3.Connection, client: str, question: str, facts: d
             elif kind == "token":
                 buffer, wrote = buffer + value, True
                 parts = split_sentences(trade_desk.plain_field_names(buffer))
-                for sentence in parts[len(sent):-1]:          # every complete sentence not yet sent
+                for sentence in parts[seen:-1]:               # every complete sentence not yet judged
+                    seen += 1
+                    if is_gap_sentence(sentence):             # T-3045: the one gaps line says it
+                        continue
                     withheld = problem_of(sentence, inputs)
                     if withheld:
                         break
@@ -338,8 +399,10 @@ def answer_stream(conn: sqlite3.Connection, client: str, question: str, facts: d
         if isinstance(text, str) and text.strip():
             buffer = text + " "
     if withheld is None:
-        tail = split_sentences(trade_desk.plain_field_names(buffer))[len(sent):]
+        tail = split_sentences(trade_desk.plain_field_names(buffer))[seen:]
         for sentence in tail:
+            if is_gap_sentence(sentence):
+                continue
             withheld = problem_of(sentence, inputs)
             if withheld:
                 break
@@ -347,6 +410,11 @@ def answer_stream(conn: sqlite3.Connection, client: str, question: str, facts: d
             yield {"type": "sentence", "index": index, "text": sentence,
                    "citation": citations_for(sentence, evidence["facts"], library_rows)}
             index += 1
+    line = gaps_line(evidence) if not withheld else None   # a withheld answer ends with its own line
+    if line and not refused:
+        sent.append(line)
+        yield {"type": "sentence", "index": index, "text": line, "citation": {"sources": [], "facts": []}}
+        index += 1
     if result is not None:
         provider = provider or provider_of(result)
         seconds = result.usage.seconds

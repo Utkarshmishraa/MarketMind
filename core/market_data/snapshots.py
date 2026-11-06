@@ -51,6 +51,11 @@ CREATE TABLE IF NOT EXISTS index_snapshots (
 -- T-2424: a session minute the Recorder did not capture (market-data restarted, a pass skipped, every chain failed) is
 -- stored as a labelled gap, never a silent hole and never a filled bar. A minute later recorded from a real source
 -- is no longer a gap (gaps() leaves out every minute that has a snapshot).
+-- T-3028: each pruned session's ATM IV per symbol (the value ATM_IV_SQL gives for that day), kept when the session's
+-- snapshots leave the store after 5 trading days, so the option guide's IV history never shrinks to the hot window.
+CREATE TABLE IF NOT EXISTS atm_iv_daily (
+    symbol TEXT NOT NULL, day TEXT NOT NULL, iv REAL NOT NULL, PRIMARY KEY (symbol, day)
+);
 CREATE TABLE IF NOT EXISTS snapshot_gaps (
     captured_at TEXT PRIMARY KEY,         -- IST, the minute that was not captured
     reason TEXT NOT NULL
@@ -92,12 +97,14 @@ def _days_clause(column: str, days: list[str]) -> tuple[str, list[str]]:
 
 
 def keep_days() -> int:
-    """T-1066 (owner 19 Oct: "keep only one copy of data all the time", archived nightly to the external drive):
-    0 = keep every day (the default; snapshots used to be deleted after 30 days); N > 0 = keep N days."""
+    """T-3028 (owner 6 Nov 2026: raw data stays 5 TRADING days in the live stores, older days only in the compressed
+    archive on D: and the verified external copy): the sessions before today kept in this store (shared.session counts
+    them: weekends and holidays never shorten the window). 0 = keep every day. Was a calendar-day count, default 0.
+    The default 5 is the registry row data.snapshot_days (INSIGHT_SNAPSHOT_DAYS, decided by the owner)."""
     try:
-        return max(0, int(os.getenv("INSIGHT_SNAPSHOT_DAYS", "0")))
+        return max(0, int(os.getenv("INSIGHT_SNAPSHOT_DAYS", "5")))
     except ValueError:
-        return 0
+        return 5   # an unreadable setting keeps the owner's window, never "delete everything" or "keep forever"
 
 
 # T-2191 / T-2202 (live 29 Oct: confluence p95 1.8 s, atm-signals p95 4.4 s in session): every signal model computation
@@ -129,6 +136,7 @@ class SnapshotStore:
         self._schema_lock = threading.Lock()
         self._schema_ident: tuple[int, int] | None = None   # (st_dev, st_ino) of the file the schema was made on
         self.schema_runs = 0
+        self.last_prune: dict | None = None   # T-3028: what the last prune removed and kept (with the reasons)
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -321,45 +329,63 @@ class SnapshotStore:
                 "atm_strike": atm,
                 "strike_comparison": list(strikes.values())}
 
-    def prune(self, now: datetime) -> int:
-        """Delete sessions older than INSIGHT_SNAPSHOT_DAYS. With INSIGHT_ARCHIVE_REQUIRED on (default), a day is
-        deleted only when its archive (T-183, `market_data.archive`) verifies and holds at least as many
-        snapshots as the database; every other old day is kept and reported."""
+    def prune(self, now: datetime, outbox: Path | str | None = None) -> int:
+        """T-3028: delete every session older than the hot window (``keep_days`` trading sessions before today, counted
+        by shared.session). With INSIGHT_ARCHIVE_REQUIRED on (default) a day is deleted only when BOTH copies verify:
+        the market-data archive on D: (T-183, ``market_data.archive.prune_blocker``: checksums and at least as many
+        snapshots as stored) and the day's Kite archive with its external-drive receipt (``shared.contracts.
+        archive_copy``, owner 6 Nov: "data on D drive only to be deleted once a copy is done on external drive").
+        Every other old day is kept and its reason logged (``insight_snapshot_prune_kept``). A pruned day's ATM IV
+        per symbol moves to ``atm_iv_daily`` first, so the IV history stays whole."""
         from market_data import archive   # lazy: archive imports this module
+        from shared.contracts.archive_copy import external_copy_blocker
 
-        if keep_days() == 0:   # T-1066: nothing is deleted by default
+        keep = keep_days()
+        if keep == 0:   # kept forever
+            self.last_prune = {"removed": [], "kept": {}, "deleted_snapshots": 0, "cutoff": None}
             return 0
-        cutoff = (now - timedelta(days=keep_days())).isoformat()
+        today = now.astimezone(IST).date() if now.tzinfo else now.date()
+        cutoff = shared.session.oldest_kept_session(today, keep).isoformat()   # days before it may leave
         required = archive.archive_required()
         deleted, pruned, kept = 0, [], {}
+        lo_cut = day_range(cutoff)[0]
         with self.connect() as conn:
             days = [d for (d,) in conn.execute(
                 "SELECT DISTINCT substr(captured_at, 1, 10) FROM chain_snapshots WHERE captured_at < ? UNION "
                 "SELECT DISTINCT substr(captured_at, 1, 10) FROM index_snapshots WHERE captured_at < ? ORDER BY 1",
-                (cutoff, cutoff))]
+                (lo_cut, lo_cut))]
         for day in days:
-            if required:
-                reason = archive.prune_blocker(self, day)
-                if reason:
-                    kept[day] = reason
-                    continue
-            # Only the part of the day before the cutoff: a day straddling the cutoff loses nothing newer.
+            # the external-drive rule always applies; INSIGHT_ARCHIVE_REQUIRED off skips only the market-data archive
+            counts = self.day_counts(day)
+            reason = (archive.prune_blocker(self, day) if required else None) or external_copy_blocker(
+                day, {"oi_chain": sum(counts["chain_snapshots"].values()),
+                      "index_snapshots": counts["index_snapshots"]}, outbox)
+            if reason:
+                kept[day] = reason
+                continue
             lo, hi = day_range(day)
             with self.connect() as conn:
-                n = conn.execute("DELETE FROM chain_snapshots WHERE captured_at >= ? AND captured_at < ? AND captured_at < ?",
-                                 (lo, hi, cutoff)).rowcount
-                conn.execute("DELETE FROM index_snapshots WHERE captured_at >= ? AND captured_at < ? AND captured_at < ?",
-                             (lo, hi, cutoff))
+                conn.execute("INSERT OR REPLACE INTO atm_iv_daily (symbol, day, iv) "
+                             "SELECT s.symbol, ?, AVG(r.iv) FROM chain_snapshots s "
+                             "JOIN chain_rows r ON r.snapshot_id = s.id AND r.strike = s.atm "
+                             "WHERE s.captured_at >= ? AND s.captured_at < ? AND r.iv IS NOT NULL AND r.iv > 0 "
+                             "AND s.captured_at = (SELECT MAX(x.captured_at) FROM chain_snapshots x "
+                             "WHERE x.symbol = s.symbol AND x.captured_at >= ? AND x.captured_at < ?) GROUP BY s.symbol",
+                             (day, lo, hi, lo, hi))
+                n = conn.execute("DELETE FROM chain_snapshots WHERE captured_at >= ? AND captured_at < ?", (lo, hi)).rowcount
+                conn.execute("DELETE FROM index_snapshots WHERE captured_at >= ? AND captured_at < ?", (lo, hi))
             deleted += n
             pruned.append(day)
         if days:
-            fields = {"cutoff": cutoff, "archive_required": required, "pruned_days": pruned,
+            fields = {"cutoff": cutoff, "keep_sessions": keep, "archive_required": required, "pruned_days": pruned,
                       "deleted_snapshots": deleted, "kept_days": kept}
             log.info("snapshot prune: pruned %s, kept %s", pruned, kept,
                      extra={"log_event": "insight_snapshot_prune", "log_fields": fields})
             if kept:
-                log.warning("snapshot prune kept %d unarchived day(s)", len(kept),
+                log.warning("snapshot prune kept %d day(s) older than %d sessions: %s", len(kept), keep,
+                            "; ".join(f"{d}: {r}" for d, r in kept.items()),
                             extra={"log_event": "insight_snapshot_prune_kept", "log_fields": {"kept_days": kept}})
+        self.last_prune = {"removed": pruned, "kept": kept, "deleted_snapshots": deleted, "cutoff": cutoff}
         return deleted
 
     def day_counts(self, day: str) -> dict:
@@ -569,7 +595,10 @@ class SnapshotStore:
         of each day, oldest first. The recorder keeps the nearest expiries only, so this is a near-expiry ATM IV
         history, not a constant-maturity series (option guide design doc). Served by GET /api/snapshots/atm-iv-history."""
         with self.connect() as conn:
-            return [(str(d), float(v)) for d, v in conn.execute(ATM_IV_SQL, (symbol.upper(), before_day))]
+            live = {str(d): float(v) for d, v in conn.execute(ATM_IV_SQL, (symbol.upper(), before_day))}
+            kept = {str(d): float(v) for d, v in conn.execute(   # T-3028: the pruned sessions' values
+                "SELECT day, iv FROM atm_iv_daily WHERE symbol = ? AND day < ?", (symbol.upper(), before_day))}
+        return sorted({**kept, **live}.items())
 
     def summary(self, day: str) -> dict:
         """The day's chain snapshots per symbol (``minutes``: distinct minutes captured; the two nearest expiries make
@@ -784,16 +813,52 @@ class Recorder:
         self.last_minute = minute.isoformat()
         return saved
 
+    prune_record = "snapshot-prune.json"   # T-3028: next to snapshots.db; System > Storage shows it (storage_stores.json)
+
+    def maybe_start_prune(self, now: datetime) -> asyncio.Task | None:
+        """T-3028 (lead review 6 Nov 2026): the day's prune (its first run deletes ~16 sessions: archive checksums, the
+        ATM IV copy, cascade deletes) runs ONLY outside the change freeze (shared.session.change_freeze: deploy/ops.conf
+        FREEZE_START/END on a trading day, so never in session) and in its own task the recording loop never awaits.
+        The day is marked attempted before it starts, so a failure is recorded once (log + the prune record), never
+        retried every minute; the next day tries again."""
+        day = now.astimezone(IST).date()
+        if getattr(self, "pruned_on", None) == day or (getattr(self, "_prune_task", None) and not self._prune_task.done()):
+            return None
+        if shared.session.change_freeze(now)["held"]:
+            return None
+        self.pruned_on = day
+        self._prune_task = asyncio.get_running_loop().create_task(self._prune(now), name="snapshot-prune")
+        return self._prune_task
+
+    async def _prune(self, now: datetime) -> dict:
+        try:
+            await asyncio.to_thread(self.store.prune, now)
+            last = self.store.last_prune or {}
+            record = {"ok": not last.get("kept"), "removed": last.get("removed") or [],
+                      "failed": [{"day": d, "error": f"kept: {r}"} for d, r in (last.get("kept") or {}).items()]}
+        except Exception as exc:  # noqa: BLE001 - recorded, never raised into the recording loop
+            log.warning("snapshot prune failed: %s", type(exc).__name__,
+                        extra={"log_event": "insight_snapshot_prune_failed", "log_fields": {"error": str(exc)[:200]}})
+            record = {"ok": False, "removed": [], "failed": [{"day": now.astimezone(IST).date().isoformat(),
+                                                             "error": f"{type(exc).__name__}: {str(exc)[:160]}"}]}
+        record = {"schema": "mm.snapshot_prune.v1", "at": datetime.now(timezone.utc).isoformat(), **record}
+        try:
+            import json
+            path = Path(self.store.path).parent / self.prune_record
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps(record, separators=(",", ":")), encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError as exc:
+            log.warning("snapshot prune record not written: %s", type(exc).__name__)
+        return record
+
     async def run(self) -> None:
-        pruned_on = None
         while True:
             now = datetime.now(IST)
             minute = now.replace(second=0, microsecond=0)
             try:
                 await self.record_once(now)
-                if pruned_on != now.date():
-                    await asyncio.to_thread(self.store.prune, now)
-                    pruned_on = now.date()
+                self.maybe_start_prune(now)   # T-3028: never awaited here
                 await self.refresh_at_half_minute(minute=minute)
             except Exception as exc:  # noqa: BLE001 — the loop must survive anything and keep recording
                 self.last_error = f"{type(exc).__name__}: {exc}"[:200]

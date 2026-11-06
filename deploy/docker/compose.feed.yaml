@@ -67,6 +67,7 @@ services:
       MIA_SIGNAL_DATA_DIR: /opt/mia/replay_lab/data/market_minds
       INSIGHT_DATA_BASE_URL: http://market-data:8004
       SIGNAL_ENGINE_URL: http://collector:8005
+      MIA_ARCHIVE_OUTBOX: /var/lib/mia/archive-outbox   # T-3028: the Kite archive days + external-drive receipts, read-only
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
@@ -94,6 +95,14 @@ services:
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
         target: /var/lib/mia/insight-session
+        read_only: true
+        bind:
+          create_host_path: true
+      # T-3028 (owner 6 Nov 2026): a tick day older than 5 sessions leaves only with its Kite archive day verified on D:
+      # and the external-drive receipt Mirror-Archive.ps1 writes there (shared.contracts.archive_copy), read-only
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/archive-outbox
+        target: /var/lib/mia/archive-outbox
         read_only: true
         bind:
           create_host_path: true

@@ -78,6 +78,13 @@ IMPLEMENTATION_FILES = (
     "config/early_exit.yaml",   # T-2348: the one plan exit time (time_stop.last_exit_ist) the idea lifecycle exits at
     "config/paper_ledger.yaml",   # T-2735: the backtest labels with the paper ledger's newest slippage base
     "config/event_calendar.yaml", "config/option_guide.yaml",   # 5 Nov: read by shared/contracts/option_facts.py
+    # T-3021: the 44 EMA family runs the live rule's own code, so the rule and its settings are backtest inputs
+    "backtest/core/ema44.py", "collector/__init__.py", "collector/bars.py", "collector/config.py",
+    "collector/indicators.py", "collector/replay_walk.py", "collector/rules.py", "collector/scanner.py",
+    "collector/state.py", "collector/telemetry.py", "collector/types.py", "signal_mode.py", "shared/data_dirs.py",
+    "config/signal_engine.yaml",
+    "ideas/ideas/paper_trials.py",   # T-3021: the trials' own rule code (their pre-registrations are sha256-pinned in it)
+    "shared/contracts/nifty_day.py",   # T-3021: the T-2952 with-the-day rule the ORB trial reads
 )
 VERSIONED_CONFIG = ("ideas.yaml", "strategies.yaml", "costs.yaml", "validation.yaml", "risk.yaml", "backtest.yaml")
 STATUSES = ("PUBLISHED_PRIOR", "UNPROVEN", "DISABLED")

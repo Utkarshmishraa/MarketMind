@@ -36,12 +36,10 @@ describe('trendLines', () => {
   it('draws nothing and says why when the swings are too few', () => {
     const none = trendLines([sw('swing_low', 100, 10)], candles);
     expect(none.lines).toEqual([]);
-    expect(none.reason).toMatch(/No trend line/);
+    expect(none.reason).toMatch(/^No current trend line yet/);
   });
 
-  it('uses only swings inside the visible range and is a toggle in the Levels groups', () => {
-    const { lines } = trendLines([sw('swing_low', 100, 9), sw('swing_low', 300, 10), sw('swing_low', 400, 12)], candles, { from: 250, to: 500 });
-    expect(lines[0].points[0]).toEqual({ time: 300, value: 10 });
+  it('is a toggle in the Levels groups', () => {
     expect(LEVEL_GROUPS.some(g => g.id === 'trend' && g.defaultOn)).toBe(true);
   });
 });

@@ -21,6 +21,9 @@ from shared.observability.incidents import IncidentLog
 log = logging.getLogger(__name__)
 SYMBOLS = ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY")
 BADGE = {1: "badge-bull", -1: "badge-bear", 0: "badge-neutral"}
+# T-2904: how long a read of an answer past the stale limit waits for its refresh (live 6 Nov: the refresh took 0.2 s;
+# 1 s stays under the 3 x 500 ms that fails a deploy). UNCALIBRATED, a load control; changes no reading.
+STALE_READ_WAIT_S = 1.0
 
 
 def spot_adx(bars, period: int) -> float | None:
@@ -283,7 +286,18 @@ class AtmBoard:
         # there too, labelled (as_of, refreshing), while the ONE refresh runs; only an answer that still says KITE_LIVE
         # once the market has closed is waited for, so a closed market is never shown a live label.
         if held is not None and (in_session or held[1].get("source") != "KITE_LIVE"):
-            return self._serve("previous", refreshing=True)
+            age = (self._clock() - held[2]).total_seconds()
+            if not in_session or age <= float(self._cfg["stale_after_seconds"]):
+                return self._serve("previous", refreshing=True)
+            # T-2904 (live 6 Nov 12:13: nobody had read the board since 12:04, so the first read was answered with
+            # timestamp 12:04:01, age 557 s, and the Options page drew 'Change in positions today' and 'Near-price
+            # signals' STALE until its next poll; that refresh took 0.2 s). The board refreshes only on a read, so
+            # after any quiet spell the "answer at once" rule served a whole quiet spell's age. An answer past the stale
+            # limit now gets a bounded wait for the refresh; a slow one still falls back to the old answer, labelled.
+            await asyncio.wait({task}, timeout=STALE_READ_WAIT_S)
+            if self._held is not None and self._held[0] == versions:
+                return self._serve("computed")
+            return self._serve("previous", refreshing=not task.done())
         try:
             await asyncio.shield(task)
         except Exception:

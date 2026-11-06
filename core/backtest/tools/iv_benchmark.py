@@ -35,12 +35,19 @@ the real Kite 1-minute bars of listed contracts in the cache (``options_minute``
    elasticity (SPOT_BETA), an intraday IV drift by minute after the open priced at each bar's own minute
    (INTRADAY_DRIFT, ``TimedVol``), and the previous session's recorded ATM IV as the level (PREV_ATM_LEVEL).
 
+5. **forward test** (T-3011, ``--t3011 fit | score``, pre-registration
+   ``core/backtest/studies/t3011_premium_forward_preregistration.json``): the one candidate
+   INTRADAY_DRIFT+PREV_ATM_LEVEL and T-2998's SHORT_DATED, with the same rule (``study_verdict``): ``fit`` freezes the
+   terms on the sessions up to 4 Nov 2026 and drops every later bar before computing anything; ``score`` reads 5 - 24 Nov
+   once (``holdout_once``) and refuses, unspent, while the copy does not reach the last session.
+
 Not measured (no input on disk): bid/ask spread (bars carry trades, not quotes) and quote latency; the costs include
 the paper ledger's slippage. Daily bhavcopy settlement prices (``fo_bhavcopy_iv``) are end-of-day only and never
 turned into intraday fills (mandate part 8).
 
     python -m backtest.tools.iv_benchmark --trades <trades.jsonl> [--root DATA] --out <file.json> [--text <file.txt>]
         [--study-fit-end YYYY-MM-DD]
+    python -m backtest.tools.iv_benchmark --t3011 fit|score [--trades <trades.jsonl>] --root DATA --out <dir>/t3011.json
 """
 from __future__ import annotations
 
@@ -154,9 +161,10 @@ class _Underlying:
         return self._iv[key]
 
 
-def _snapshot_points(ctx, minutes, min_premium: float, skipped: dict):
+def _snapshot_points(ctx, minutes, min_premium: float, skipped: dict, until: date | None = None):
     """The snapshot points of measurement 1: (underlying, kind, contract, option bar, underlying bar, observed IV)
-    for every traded recorded option bar at a sample minute (one underlying in memory at a time)."""
+    for every traded recorded option bar at a sample minute (one underlying in memory at a time). ``until``: a bar of a
+    later session is dropped before anything is computed from it."""
     wanted: dict[date, set] = {}
     for underlying, contracts in sorted(ctx.cache.captured_contracts().items()):
         und = _Underlying(ctx, underlying)
@@ -166,7 +174,7 @@ def _snapshot_points(ctx, minutes, min_premium: float, skipped: dict):
                 if b.session not in wanted:
                     open_at = shared.session.session_open_at(b.session, any_day=True)
                     wanted[b.session] = {open_at + timedelta(minutes=m) for m in minutes} if open_at else set()
-                if b.ts not in wanted[b.session] or b.session > contract.expiry:
+                if b.ts not in wanted[b.session] or b.session > contract.expiry or (until and b.session > until):
                     continue
                 if not b.volume or b.close < min_premium:
                     skipped["not traded or below the minimum premium"] += 1
@@ -483,7 +491,10 @@ PATH_CANDIDATES = ("STICKY_STRIKE", "STICKY_MONEYNESS", "SPOT_BETA", "INTRADAY_D
 # combinations of path candidates (applied right to left: "A+B" = A on top of B), scored after the path set as an
 # exploratory POST-HOC set: chosen after the held-out results, so never judged as a pre-registered test
 PATH_COMBOS = ("INTRADAY_DRIFT+PREV_ATM_LEVEL", "INTRADAY_DRIFT+STICKY_STRIKE")
-STUDY_SETS = {"level": CANDIDATES, "path": PATH_CANDIDATES, "path_post_hoc": PATH_COMBOS}
+T3011_SET = "t3011_forward"
+T3011_CANDIDATE, T3011_EXPLORATORY = "INTRADAY_DRIFT+PREV_ATM_LEVEL", "INTRADAY_DRIFT_BY_SIDE+PREV_ATM_LEVEL"
+STUDY_SETS = {"level": CANDIDATES, "path": PATH_CANDIDATES, "path_post_hoc": PATH_COMBOS,
+              T3011_SET: (T3011_CANDIDATE, "SHORT_DATED", T3011_EXPLORATORY)}
 NEAR_MONEY = 0.05           # |ln(K/S)| of the points that fit the spot beta and the intraday drift
 ATM_BAND = 0.02             # |ln(K/S)| of the points that make a session's recorded ATM IV
 PREV_ATM_MAX_DAYS = 7       # the previous session's ATM IV is used only this many calendar days back
@@ -618,8 +629,9 @@ def candidate_vol(name: str, params: dict, base, contract: Contract, session: da
         if beta is None or not isinstance(base, engine.IvPath):
             return base
         return engine.IvPath(base.sigma0, base.ref, -beta, base.floor, base.cap)
-    if name == "INTRADAY_DRIFT":
-        h = ((params[name] or {}).get(kind) or {}).get("h")
+    if name in ("INTRADAY_DRIFT", "INTRADAY_DRIFT_BY_SIDE"):
+        key = kind if name == "INTRADAY_DRIFT" else f"{kind}|{contract.option_type}"
+        h = ((params[name] or {}).get(key) or {}).get("h")
         return TimedVol(base, h, session) if h else base
     if name == "PREV_ATM_LEVEL":
         level = previous_atm(params[name] or {}, underlying, session)
@@ -640,7 +652,7 @@ def fit_candidates(points: list, fit_end: date, study_set: str) -> dict:
         rows = [(kind, log_moneyness(spot.close, c.strike), dte_bucket(s, c.expiry),
                  math.log(observed / _sigma(vol, spot))) for s, kind, c, spot, _, vol, observed, _ in fit]
         return {name: fit_surface(rows, name) for name in CANDIDATES}, len(rows)
-    strike_rows, money_rows, beta_rows, drift_rows = [], [], [], []
+    strike_rows, money_rows, beta_rows, drift_rows, side_rows = [], [], [], [], []
     for s, kind, c, spot, _, vol, observed, _ in fit:
         sigma0, ref = _level_ref(vol)
         y = math.log(observed / sigma0)
@@ -650,37 +662,64 @@ def fit_candidates(points: list, fit_end: date, study_set: str) -> dict:
         beta_rows.append((kind, c.tradingsymbol, s, spot.ts, spot.close, observed, x))
         open_at = shared.session.session_open_at(s, any_day=True)
         if open_at:
-            drift_rows.append((kind, c.tradingsymbol, s, int((spot.ts - open_at).total_seconds() // 60), observed,
-                               _sigma(vol, spot), x))
+            minute = int((spot.ts - open_at).total_seconds() // 60)
+            drift_rows.append((kind, c.tradingsymbol, s, minute, observed, _sigma(vol, spot), x))
+            side_rows.append((f"{kind}|{c.option_type}", c.tradingsymbol, s, minute, observed, _sigma(vol, spot), x))
     atm = session_atm_iv([(u, s, o, log_moneyness(spot.close, c.strike))
                           for s, _, c, spot, _, _, o, u in points if o])
-    return {"STICKY_STRIKE": fit_surface(strike_rows, "SKEW"), "STICKY_MONEYNESS": fit_surface(money_rows, "SKEW"),
-            "SPOT_BETA": fit_spot_beta(beta_rows), "INTRADAY_DRIFT": fit_intraday_drift(drift_rows),
-            "PREV_ATM_LEVEL": atm}, len(fit)
+    fitted = {"STICKY_STRIKE": fit_surface(strike_rows, "SKEW"), "STICKY_MONEYNESS": fit_surface(money_rows, "SKEW"),
+              "SPOT_BETA": fit_spot_beta(beta_rows), "INTRADAY_DRIFT": fit_intraday_drift(drift_rows),
+              "PREV_ATM_LEVEL": atm}
+    if study_set == T3011_SET:
+        fitted["INTRADAY_DRIFT_BY_SIDE"] = fit_intraday_drift(side_rows)
+        fitted["SHORT_DATED"] = fit_surface([(kind, log_moneyness(spot.close, c.strike), dte_bucket(s, c.expiry),
+                                              math.log(observed / _sigma(vol, spot)))
+                                             for s, kind, c, spot, _, vol, observed, _ in fit], "SHORT_DATED")
+    return fitted, len(fit)
 
 
 def _part(session: date, fit_end: date) -> str:
     return "FIT" if session <= fit_end else "SCORE"
 
 
-def study_snapshot(ctx, fit_end: date, minutes=SAMPLE_MINUTES, min_premium: float = MIN_PREMIUM,
-                   study_set: str = "level") -> dict:
-    """The snapshot points once (configured model), the candidates of ``study_set`` fitted on the FIT part only, then
-    every model scored on both parts: level error and IV gap by class / moneyness / days to expiry."""
+def study_points(ctx, minutes=SAMPLE_MINUTES, min_premium: float = MIN_PREMIUM, until: date | None = None
+                 ) -> tuple[list, dict]:
+    """The snapshot points of the study once, at the configured model's IV, and the skip counts."""
     skipped: dict[str, int] = defaultdict(int)
     points = []
-    for und, kind, contract, b, spot, observed in _snapshot_points(ctx, minutes, min_premium, skipped):
+    for und, kind, contract, b, spot, observed in _snapshot_points(ctx, minutes, min_premium, skipped, until):
         vol = und.iv(b.session, ctx.model)
         if vol is None:
             skipped["no model iv"] += 1
             continue
         points.append((b.session, kind, contract, spot, b.close, vol, observed, und.underlying))
+    return points, skipped
+
+
+def _plain(value):
+    """What a value reads as after a JSON file (minute keys become text), so a frozen fit compares equal to a refit."""
+    return json.loads(json.dumps(value, default=str))
+
+
+def study_snapshot(ctx, fit_end: date, minutes=SAMPLE_MINUTES, min_premium: float = MIN_PREMIUM,
+                   study_set: str = "level", collected: tuple | None = None, frozen: dict | None = None) -> dict:
+    """The snapshot points once (configured model), the candidates of ``study_set`` fitted on the FIT part only, then
+    every model scored on both parts: level error and IV gap by class / moneyness / days to expiry. ``collected``:
+    points already read (``study_points``). ``frozen``: terms fixed earlier, scored instead of this run's refit, which
+    is only compared with them."""
+    points, skipped = collected if collected is not None else study_points(ctx, minutes, min_premium)
     params, fit_points = fit_candidates(points, fit_end, study_set)
+    refit_matches = {k: _plain(params[k]) == v for k, v in frozen.items()} if frozen else None
+    params = {**params, **(frozen or {})}
     names = STUDY_SETS[study_set]
+    prev_atm = params.get("PREV_ATM_LEVEL") if any("PREV_ATM_LEVEL" in n for n in names) else None
+    level_source: dict[str, int] = defaultdict(int)
     level: dict[str, list[float]] = defaultdict(list)
     iv_gap: dict[str, list[float]] = defaultdict(list)
     for session, kind, contract, spot, close, base, observed, underlying in points:
         part = _part(session, fit_end)
+        if prev_atm is not None:
+            level_source[f"{part}|{_level_source(prev_atm, underlying, session)}"] += 1
         money = moneyness_bucket(moneyness(spot.close, contract.strike, contract.option_type))
         dte = dte_bucket(session, contract.expiry)
         for name in (BASE, *names):
@@ -693,8 +732,14 @@ def study_snapshot(ctx, fit_end: date, minutes=SAMPLE_MINUTES, min_premium: floa
                 if observed is not None:
                     iv_gap[key].append(100 * (sigma - observed))
     return {"points": len(points), "fit_points": fit_points, "skipped": dict(skipped), "surfaces": params,
+            "refit_matches_frozen": refit_matches, "level_source": dict(level_source),
             "level_error": {k: _stats(v) for k, v in sorted(level.items())},
             "iv_gap_vol_points": {k: _stats(v) for k, v in sorted(iv_gap.items())}}
+
+
+def _level_source(atm: dict, underlying: str, session: date) -> str:
+    """Where a PREV_ATM_LEVEL price takes its level from: the recorded ATM IV, or the base's VIX ratio (labelled)."""
+    return "LEVEL=PREV_ATM" if previous_atm(atm, underlying, session) is not None else "LEVEL=VIX_FALLBACK"
 
 
 def study_trades(rows: list[dict], ctx, surfaces: dict, fit_end: date, study_set: str = "level") -> dict:
@@ -705,6 +750,7 @@ def study_trades(rows: list[dict], ctx, surfaces: dict, fit_end: date, study_set
     real = sorted((r for r in rows if r.get("layer") == engine.REAL_OPTION and r.get("net_rupees") is not None),
                   key=lambda r: (r["symbol"], r["session"]))
     names = (BASE, *STUDY_SETS[study_set])
+    labelled = study_set == T3011_SET   # the forward test counts the trades priced on the fallback level
     skipped: dict[str, int] = defaultdict(int)
     groups: dict[str, list[dict]] = defaultdict(list)
     reproduced = total = 0
@@ -730,15 +776,20 @@ def study_trades(rows: list[dict], ctx, surfaces: dict, fit_end: date, study_set
                 "outcome": got["recorded"]["outcome"], **{n: got[n] for n in names},
                 "return_error": got["return_error"]}
         for part in (_part(date.fromisoformat(row["session"]), fit_end), "ALL_SESSIONS"):
-            for key in ("ALL", kind, row["side"], f"{kind}|{row['side']}", row["family"], f"{row['family']}|{kind}"):
+            source = (_level_source(surfaces["PREV_ATM_LEVEL"], row["symbol"], date.fromisoformat(row["session"]))
+                      if labelled else None)
+            for key in ("ALL", kind, row["side"], f"{kind}|{row['side']}", row["family"], f"{row['family']}|{kind}",
+                        *((source,) if source else ())):
                 groups[f"{part}|{key}"].append(item)
-    cells = {}
+    cells, session_gaps = {}, {}
     for key, items in sorted(groups.items()):
         cell = {"n": len(items), "recorded_net_rupees": round(sum(i["recorded"] for i in items), 2)}
         for n in names:
             diffs: dict[str, list[float]] = defaultdict(list)
             for i in items:
                 diffs[i["session"]].append(i[n]["net_rupees"] - i["recorded"])
+            if key == "SCORE|ALL":
+                session_gaps[n] = dict(diffs)
             mean, ci, p = _paired_bootstrap(dict(diffs))
             ret = [i["return_error"][n] for i in items if n in i["return_error"]]
             cell[n] = {"net_rupees": round(sum(i[n]["net_rupees"] for i in items), 2),
@@ -746,7 +797,8 @@ def study_trades(rows: list[dict], ctx, surfaces: dict, fit_end: date, study_set
                        "same_outcome_share": round(sum(i[n]["outcome"] == i["outcome"] for i in items) / len(items), 3),
                        "return_error_pct_points": _stats(ret)}
         cells[key] = cell
-    return {"trades": total, "reproduced": reproduced, "skipped": dict(skipped), "groups": cells}
+    return {"trades": total, "reproduced": reproduced, "skipped": dict(skipped), "groups": cells,
+            "score_session_gaps": session_gaps}
 
 
 def study_verdict(snapshot: dict, trades: dict, names=CANDIDATES) -> dict:
@@ -798,6 +850,127 @@ def premium_study(rows: list[dict], ctx, fit_end: date, study_set: str = "level"
             "snapshot": snapshot, "trades": trades,
             "verdict": study_verdict(snapshot, trades, STUDY_SETS[study_set]), "model_base": ctx.model.get("iv_model"),
             "label": "RESEARCH: candidate premium models vs recorded Kite option premiums; no setting changed"}
+
+
+# ── T-3011: the forward test, fixed in core/backtest/studies/t3011_premium_forward_preregistration.json ─────────────
+
+T3011_PREREG = Path(__file__).resolve().parents[1] / "studies" / "t3011_premium_forward_preregistration.json"
+T3011_DIGEST = "2ac4679b8165d37f"     # holdout_once.digest of the committed file: another text is another study
+T3011_FIT_END, T3011_SCORE_END = date(2026, 11, 4), date(2026, 11, 24)
+T3011_FROZEN = ("INTRADAY_DRIFT", "INTRADAY_DRIFT_BY_SIDE", "SHORT_DATED")
+T3011_MIN_SESSIONS = 8                # the session count the T-2998 rule was first used on
+T3011_FIT_FILE = "t3011_fit.json"
+
+
+def _prereg_checked(prereg: Path, digest: str = T3011_DIGEST) -> None:
+    from backtest.core import holdout_once
+    if holdout_once.digest(prereg) != digest:
+        raise SystemExit(f"{prereg.name} is not the committed pre-registration ({digest}); refused")
+
+
+def t3011_fit(ctx, out_dir: Path, prereg: Path = T3011_PREREG, digest: str = T3011_DIGEST) -> dict:
+    """Freeze the terms once, from the sessions up to the fit end only (a later bar is dropped before it is read)."""
+    _prereg_checked(prereg, digest)
+    path = out_dir / T3011_FIT_FILE
+    if path.exists():
+        raise SystemExit(f"{path} exists: the fit is frozen once; refused")
+    points, skipped = study_points(ctx, until=T3011_FIT_END)
+    params, fit_points = fit_candidates(points, T3011_FIT_END, T3011_SET)
+    frozen = {"fit_end": T3011_FIT_END.isoformat(), "prereg_digest": digest, "fit_points": fit_points,
+              "points": len(points), "skipped": dict(skipped), "base_model": _plain(ctx.model),
+              "last_session_read": max((p[0] for p in points), default=T3011_FIT_END).isoformat(),
+              "terms": _plain({k: params[k] for k in T3011_FROZEN})}
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(frozen, indent=2), encoding="utf-8")
+    return frozen
+
+
+def t3011_sessions() -> list[date]:
+    """The score sessions from the one calendar (5 - 24 Nov 2026: 13 sessions, the last Mon 23 Nov; 24 Nov is a holiday)."""
+    sched, day, out = shared.session.load(), T3011_FIT_END + timedelta(days=1), []
+    while day <= T3011_SCORE_END:
+        if sched.day_state(day) == "OPEN":
+            out.append(day)
+        day += timedelta(days=1)
+    return out
+
+
+def t3011_refusal(point_sessions: set, trade_sessions: set) -> str | None:
+    """Why the score must not be read yet (nothing spent), else None."""
+    sessions = t3011_sessions()
+    last = sessions[-1]
+    if last not in point_sessions:
+        return f"no recorded option snapshot of the last score session {last}"
+    if last not in trade_sessions:
+        return f"the trades file holds no trade of the last score session {last}: it needs a backtest rebuild"
+    held = len(trade_sessions & set(sessions))
+    if held < T3011_MIN_SESSIONS:
+        return f"only {held} score sessions hold a trade, below {T3011_MIN_SESSIONS}"
+    return None
+
+
+def abs_gap_shrink_p(base: dict, cand: dict, draws: int = 5000, seed: int = 3011) -> float:
+    """One-sided paired session-bootstrap p of 'the candidate's |mean per-trade gap| is not smaller than the base's'.
+    ``base`` / ``cand``: {session: [per-trade gaps]}. REPORT ONLY: the rule has no noise bar."""
+    import numpy as np
+    days = sorted(set(base) & set(cand))
+    if not days:
+        return 1.0
+    b = np.array([sum(base[d]) for d in days], dtype=float)
+    c = np.array([sum(cand[d]) for d in days], dtype=float)
+    n = np.array([len(base[d]) for d in days], dtype=float)
+    w = np.random.default_rng(seed).multinomial(len(days), np.full(len(days), 1.0 / len(days)), size=draws).astype(float)
+    count = np.maximum(w @ n, 1.0)
+    return (1 + int((np.abs((w @ c) / count) >= np.abs((w @ b) / count)).sum())) / (draws + 1)
+
+
+def t3011_score(rows: list[dict], ctx, out_dir: Path, prereg: Path = T3011_PREREG, digest: str = T3011_DIGEST) -> dict:
+    """Score the frozen terms on the score sessions once, by T-2998's rule. Written, then the read is marked spent."""
+    from backtest.core import holdout_once
+    from backtest.tools.calibration_fits import holm
+    _prereg_checked(prereg, digest)
+    marker = holdout_once.marker(prereg, out_dir)
+    if marker.exists():
+        raise SystemExit(f"the score of {prereg.name} is already spent ({marker.key}); refused")
+    path = out_dir / T3011_FIT_FILE
+    if not path.is_file():
+        raise SystemExit(f"{path} is missing: run --t3011 fit first; refused")
+    frozen = json.loads(path.read_text(encoding="utf-8"))
+    if frozen.get("base_model") != _plain(ctx.model):
+        raise SystemExit("the configured base model differs from the one frozen at the fit: a new pre-registration; "
+                         "refused")
+    collected = study_points(ctx, until=T3011_SCORE_END)
+    rows = [r for r in rows if date.fromisoformat(r["session"]) <= T3011_SCORE_END]
+    why = t3011_refusal({p[0] for p in collected[0]}, {date.fromisoformat(r["session"]) for r in rows})
+    if why:
+        raise SystemExit(f"T-3011 score refused, nothing spent: {why}")
+    snapshot = study_snapshot(ctx, T3011_FIT_END, study_set=T3011_SET, collected=collected, frozen=frozen["terms"])
+    trades = study_trades(rows, ctx, snapshot["surfaces"], T3011_FIT_END, T3011_SET)
+    names = STUDY_SETS[T3011_SET]
+    verdict = study_verdict(snapshot, trades, names)
+    gaps = trades["score_session_gaps"]
+    judged = [n for n in names if n != T3011_EXPLORATORY]
+    p_values = {n: abs_gap_shrink_p(gaps.get(BASE) or {}, gaps.get(n) or {}) for n in judged}
+    adjusted = holm(p_values)
+    for n in judged:
+        verdict[n]["report_only"] = {"p_abs_gap_not_smaller": p_values[n], "p_holm": adjusted[n][0]}
+    side = verdict[T3011_EXPLORATORY]
+    side.update(rule_would_pass=side["recommended"], recommended=False,
+                failed=["EXPLORATORY: reported only", *side["failed"]])
+    study = {"fit_end": T3011_FIT_END.isoformat(), "score_end": T3011_SCORE_END.isoformat(), "study_set": T3011_SET,
+             "prereg_digest": digest, "candidates": list(names), "snapshot": snapshot, "trades": trades,
+             "verdict": verdict, "model_base": ctx.model.get("iv_model"),
+             "label": "RESEARCH: forward test of premium model candidates; no setting changed"}
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "t3011_score.json").write_text(json.dumps(study, indent=2), encoding="utf-8")
+    header = (f"T-3011 forward test, pre-registration {prereg.name} ({digest}). RESEARCH; no setting changed.\n"
+              f"Report only, p that |ALL gap| did not shrink: {p_values}; Holm "
+              f"{ {n: adjusted[n][0] for n in judged} }.\nRefit equal to the frozen terms: "
+              f"{snapshot['refit_matches_frozen']}. Level source of the points: {snapshot['level_source']}.")
+    (out_dir / "t3011_score.txt").write_text(study_text(study, header), encoding="utf-8")
+    marker.write_text(json.dumps({"study": "T-3011 premium forward test", "ticket": "T-3011",
+                                  "sessions": [d.isoformat() for d in t3011_sessions()]}))
+    return study
 
 
 def _fitted_lines(name: str, fitted: dict) -> list[str]:
@@ -947,7 +1120,7 @@ def text_report(report: dict, header: str = "") -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--trades", required=True)
+    parser.add_argument("--trades", help="the backtest's trades file (not read by --t3011 fit)")
     parser.add_argument("--root")
     parser.add_argument("--out", required=True)
     parser.add_argument("--text", help="also write the plain-text report here (method header from --header)")
@@ -959,16 +1132,29 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--study-fit-end", type=date.fromisoformat,
                         help="T-2998: run the premium model study instead (fit on sessions up to this date, score on "
                              "the later ones)")
+    parser.add_argument("--t3011", choices=("fit", "score"),
+                        help="T-3011: freeze the forward test's terms, or read its score once (next to --out)")
     args = parser.parse_args(argv)
+    if args.t3011 != "fit" and not args.trades:
+        parser.error("--trades is required")
     config = load_config()
     root = Path(args.root) if args.root else data_root(config)
     rows = []
-    with open(args.trades, encoding="utf-8") as handle:
-        for line in handle:
-            if '"REAL_OPTION"' in line:
-                rows.append(json.loads(line))
+    if args.t3011 != "fit":
+        with open(args.trades, encoding="utf-8") as handle:
+            for line in handle:
+                if '"REAL_OPTION"' in line:
+                    rows.append(json.loads(line))
     cache = Cache(root, config)
     ctx = engine.Context(config, cache)
+    if args.t3011 == "fit":
+        got = t3011_fit(ctx, Path(args.out).parent)
+        print(json.dumps({k: got[k] for k in ("fit_end", "last_session_read", "fit_points", "points")}))
+        return 0
+    if args.t3011 == "score":
+        got = t3011_score(rows, ctx, Path(args.out).parent)
+        print(json.dumps({n: v["recommended"] for n, v in got["verdict"].items()}))
+        return 0
     header = Path(args.header).read_text(encoding="utf-8") if args.header else ""
     if args.study_fit_end:
         study = premium_study(rows, ctx, args.study_fit_end, args.study_set)

@@ -15,6 +15,7 @@ import logging
 import os
 import re
 from pathlib import Path
+from shared import memory_trim
 from shared.data_dirs import MARKET_DATA_CACHE_DIR   # T-2508: the cache keeps its folder (core/insight_data/.cache)
 
 from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
@@ -36,6 +37,7 @@ _CALLER_HEADER_BYTES = CALLER_HEADER.lower().encode()
 # records so the Operations 5xx rate counts it as "waiting for a Kite login", not as a market-data fault.
 KITE_LOGIN_STATES = ("UNCONFIGURED", "TOKEN_EXPIRED")
 log = logging.getLogger(__name__)
+MEMORY_TRIM_SECONDS = 60.0   # T-2943: technical, no trading value
 
 
 def _error_headers(status: str) -> dict[str, str] | None:
@@ -85,6 +87,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
 
     @asynccontextmanager
     async def lifespan(_app):
+        stop_trim = memory_trim.start_periodic(MEMORY_TRIM_SECONDS, "market-data")   # T-2943: free glibc memory goes back
         async def recorded():
             CALLER.set("insight-recorder")          # T-1313: its Kite reads are tagged (this task's own context)
             await recorder.run()
@@ -122,6 +125,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         try:
             yield
         finally:
+            stop_trim.set()
             for running in (task, held, warmed, chain_warm):
                 if running:
                     running.cancel()
@@ -376,13 +380,18 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         return await data.option_quote(tradingsymbol)
 
     @app.get("/api/market/option-quotes")
-    async def option_quotes(ts: str = Query(default="", max_length=4096)):
+    async def option_quotes(ts: str = Query(default="", max_length=4096),
+                            max_wait_ms: int | None = Query(default=None, ge=0, le=2000)):
         """T-526 batching: ?ts=A,B,C (at most 100) in ONE Kite /quote call; per-symbol bodies as the single route.
-        Unknown, non-option or expired symbols are listed in `invalid` and never sent to Kite."""
+        Unknown, non-option or expired symbols are listed in `invalid` and never sent to Kite.
+        T-2893 ``max_wait_ms``: a reader nothing waits on (the strike probe) is answered within this, its contracts
+        listed `pending` while the one Kite fetch runs; without it a first sight waits up to OPTION_QUOTE_WAIT."""
         symbols = [s for s in (part.strip() for part in ts.split(",")) if s]
         if not symbols:
             raise KiteError("ts is required: comma-separated NFO option tradingsymbols", "INVALID")
-        return await data.option_quotes(symbols)
+        if max_wait_ms is None:
+            return await data.option_quotes(symbols)
+        return await data.option_quotes(symbols, wait=max_wait_ms / 1000)
 
     @app.get("/api/instruments/{symbol}")
     async def instrument_facts(symbol: str):

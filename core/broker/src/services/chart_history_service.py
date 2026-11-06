@@ -37,6 +37,7 @@ from typing import Any, Callable
 import numpy as np
 from shared.observability.step_timing import StepTimer
 from shared.contracts import market_data_client
+from src.services.chart_stream_tail import DEFAULT_READER, StreamReader, StreamTail, read_stream_tail
 
 from src.services import wilder_indicators as wi
 
@@ -98,6 +99,8 @@ _TAIL_FETCHED: dict[tuple, tuple[float, datetime]] = {}
 # (a quarter of the server's 500 ms read budget, core/config/ui/perf-budget.json apiP95Ms.broker, for the rest of the read).
 TAIL_WAIT_SECONDS = 0.25
 _TAIL_TASKS: dict[tuple, asyncio.Future] = {}   # one top-up in flight per (cache dir, symbol, interval)
+# T-3051: per (cache dir, symbol, interval), the closed_end of the closed-sessions read this process made (one per session)
+_CLOSED_DAYS_READ: dict[tuple, datetime] = {}
 
 
 def _settle_tail_task(task: asyncio.Future) -> None:
@@ -802,11 +805,17 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                       cache_base: Path | None = None, token: int | None = None, exchange: str = "",
                       instruments_loader: Callable[[str, str, str], dict[int, dict]] | None = None,
                       tail_fresh_seconds: float = 0.0, now: datetime | None = None,
-                      tail_wait_seconds: float = 0.0) -> dict[str, Any]:
+                      tail_wait_seconds: float = 0.0, stream_reader: StreamReader | None = None) -> dict[str, Any]:
     """Candles for [from, to]: cache first, Kite for the missing parts, cache updated. Never raises on a partial
     failure once some data exists: the payload says ``partial`` and ``error`` instead so the chart still draws.
     ``exchange`` (NSE/BSE/NFO/BFO, optional) steers the token lookup; F&O contracts resolve from Kite's dump.
-    ``now`` (the request's clock, passed by chart_history) enables the closed-market tail rule (tail_is_final)."""
+    ``now`` (the request's clock, passed by chart_history) enables the closed-market tail rule (tail_is_final).
+
+    T-3051 (6 Nov: server-chart p50 925 ms in quiet windows): today's bars of a contract on the stream come from the
+    collector (chart_stream_tail), not Kite; only the closed sessions the cache lacks are read, from market-data's held
+    days. The stream's rows are overlaid on the answer and never stored: the display cache keeps Kite's candles only,
+    because the first tail read once the market is closed brings Kite's final bars of the day over them. The stream
+    unable to prove today (not on it, a gap, behind): the read as before; it stands in only while that read is out."""
     symbol = symbol.strip().upper()
     exchange = (exchange or "").strip().upper()
     if interval not in INTERVAL_MINUTES:
@@ -832,21 +841,46 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
     tok: int | None = None
     tail_pending = False
     answer: list[dict] | None = None   # the rows a read answers with when its top-up is still running
+    resolved: tuple[int | None, str] | None = None
+    closed_end_asked: datetime | None = None
+    stream: StreamTail | None = None
+
+    async def resolve() -> tuple[int | None, str]:
+        """The instrument token of the read, or (None, why)."""
+        nonlocal resolved
+        if resolved is not None:
+            return resolved
+        found, why = token, ""
+        if found is None and is_index(symbol):   # T-916: every index through the one name map, by its spot name
+            found, why = await asyncio.to_thread(resolve_index_token, symbol, "", "", loader=instruments_loader)
+        elif found is None and (exchange in DERIVATIVE_EXCHANGES or looks_like_derivative(symbol)):
+            found, why = await asyncio.to_thread(resolve_derivative_token, symbol, exchange, "", "",
+                                                 loader=instruments_loader)
+        elif found is None:
+            found = resolve_token(symbol, exchange_hint=exchange if exchange in ("NSE", "BSE") else "")
+            if found is None:   # T-542: not in the local EQ cache -> today's shared NSE/BSE instrument dump
+                found, why = await asyncio.to_thread(resolve_equity_token, symbol, exchange or "", "", "",
+                                                     loader=instruments_loader)
+        resolved = (found, why)
+        return resolved
+
+    async def readjust_session() -> str | None:
+        """T-2636: the session whose re-adjust check of this equity's cache is still to run, else None."""
+        if not cached or is_index(symbol) or exchange in DERIVATIVE_EXCHANGES or looks_like_derivative(symbol):
+            return None
+        from src.services import market_state_service as ms
+        session = ms.session_of(now)   # None (unverified) = no check
+        if session is None:
+            return None
+        session = session.isoformat()
+        if _READJUST_CHECKED.get(tail_key) != session:
+            _READJUST_CHECKED[tail_key] = await asyncio.to_thread(kept_readjust_day, tail_key[0], symbol, interval) or ""
+        return session if _READJUST_CHECKED.get(tail_key) != session else None
 
     async def top_up() -> None:
         """Kite (through market-data) for the missing windows, the cache updated: the read as it always was."""
         nonlocal cached, windows, fetched, error, source, tok
-        tok, why = token, ""
-        if tok is None and is_index(symbol):   # T-916: every index through the one name map, by its spot name
-            tok, why = await asyncio.to_thread(resolve_index_token, symbol, "", "", loader=instruments_loader)
-        elif tok is None and (exchange in DERIVATIVE_EXCHANGES or looks_like_derivative(symbol)):
-            tok, why = await asyncio.to_thread(resolve_derivative_token, symbol, exchange, "", "",
-                                               loader=instruments_loader)
-        elif tok is None:
-            tok = resolve_token(symbol, exchange_hint=exchange if exchange in ("NSE", "BSE") else "")
-            if tok is None:   # T-542: not in the local EQ cache -> today's shared NSE/BSE instrument dump
-                tok, why = await asyncio.to_thread(resolve_equity_token, symbol, exchange or "", "", "",
-                                                   loader=instruments_loader)
+        tok, why = await resolve()
         if tok is None:
             message = f"No Kite instrument token for '{symbol}'" + (f": {why}." if why else ".")
             if not cached:
@@ -858,22 +892,13 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                 client = factory()
                 try:
                     reset = False
-                    equity = not is_index(symbol) and not (exchange in DERIVATIVE_EXCHANGES or looks_like_derivative(symbol))
-                    check_key = (str(cache_base or CANDLE_DIR), symbol, interval)
-                    session = None
-                    if equity and cached:   # T-2636: the trading session of the read; None (unverified) = no check
-                        from src.services import market_state_service as ms
-                        session = ms.session_of(now)
-                    session = session.isoformat() if session is not None else None
-                    if session and _READJUST_CHECKED.get(check_key) != session:
-                        _READJUST_CHECKED[check_key] = await asyncio.to_thread(kept_readjust_day, check_key[0], symbol,
-                                                                               interval) or ""
-                    if session and _READJUST_CHECKED.get(check_key) != session:
+                    session = await readjust_session()
+                    if session:
                         last = datetime.fromtimestamp(cached[-1]["time"], timezone.utc)
                         overlap, dropped = await recheck_kite_window(client, tok, interval,
                                                                      last - timedelta(days=READJUST_OVERLAP_DAYS), last)
-                        _READJUST_CHECKED[check_key] = session
-                        await asyncio.to_thread(keep_tail_state, check_key[0], symbol, interval, readjust_day=session)
+                        _READJUST_CHECKED[tail_key] = session
+                        await asyncio.to_thread(keep_tail_state, tail_key[0], symbol, interval, readjust_day=session)
                         moved = moved_closes(cached, overlap)
                         if moved or dropped:   # Kite re-adjusted the history: the old cached candles must not survive
                             _log.warning("chart_candles_readjusted symbol=%s interval=%s first_moved=%s market_data=%s",
@@ -895,6 +920,8 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                 cached, _added, _moved = await asyncio.to_thread(merge_into_cache, symbol, interval,
                                                                  list(fresh.values()), cache_base, snapshot=cached,
                                                                  reset=reset)
+                if closed_end_asked is not None:   # T-3051: the closed sessions up to today's first bar are in the cache
+                    _CLOSED_DAYS_READ[tail_key] = closed_end_asked
                 if gap_asked and not reset:   # every bar of the session up to the newest one was asked of Kite
                     _GAP_CHECKED[tail_key] = max(_GAP_CHECKED.get(tail_key, 0), int(gap_through))
                 if any(end == to_dt for _start, end in windows):   # only a read that asked for the tail refreshes it
@@ -907,7 +934,24 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                     raise
                 error = f"{exc} Showing cached candles only."
 
-    if windows:
+    reader = stream_reader or DEFAULT_READER
+    tail = next((w for w in windows if w[1] == to_dt), None)
+    if tail is not None and interval != "day" and now is not None and tail_wait_seconds > 0 and reader.enabled():
+        try:   # a cold instrument dump never holds the read; an invalid session is the top-up's to report, as before
+            stream_token, _why = await asyncio.wait_for(resolve(), tail_wait_seconds)
+        except (asyncio.TimeoutError, KiteHistoryError):
+            stream_token = None
+        if stream_token is not None:
+            stream = await read_stream_tail(reader, stream_token, interval, tail[0], to_dt, now, index=is_index(symbol))
+    stream_served = stream is not None and stream.whole
+    if stream_served:   # today is the stream's: of the tail, only closed sessions the cache lacks are still read
+        windows = [w for w in windows if w is not tail]
+        if tail[0] <= stream.closed_end and _CLOSED_DAYS_READ.get(tail_key) != stream.closed_end:
+            windows.append((tail[0], stream.closed_end))
+            closed_end_asked = stream.closed_end
+        gap_asked = gap is not None and any(start == gap for start, _end in windows)
+
+    if windows or (stream_served and await readjust_session()):
         last_open = datetime.fromtimestamp(cached[-1]["time"], timezone.utc) if cached else None
         # T-1928 (live 29 Oct 09:42: day_candles 1.1-2.7 s on the read after each 5-minute day-tail window, the levels'
         # day candles queued behind market-data's shared Kite history limiter): the levels need COMPLETE prior days only
@@ -915,7 +959,7 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
         # with stored days never waits for Kite either: its top-up (today's forming day, a head gap) runs in the
         # background the same way.
         tail_only = tail_wait_seconds > 0 and bool(cached) and (
-            interval == "day" or (len(windows) == 1 and windows[0][0] == last_open))
+            interval == "day" or (len(windows) == 1 and windows[0][0] == last_open) or not windows)
         if not tail_only:
             await top_up()
         else:
@@ -930,7 +974,8 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                 task = asyncio.ensure_future(top_up())
                 _TAIL_TASKS[tail_key] = task
                 task.add_done_callback(_settle_tail_task)
-            done, _pending = await asyncio.wait({task}, timeout=tail_wait_seconds)
+            # T-3051: nothing is waited for when the answer is whole without it (only the re-adjust check runs)
+            done, _pending = await asyncio.wait({task}, timeout=tail_wait_seconds if windows else 0)
             if done:
                 task.result()                      # a failure that was raised before is raised now
                 if not mine:                       # another read's top-up: its rows are in the cache now
@@ -949,9 +994,12 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
                 fetched_at = fetched_before[1] if fetched_before else None
                 newest_final = fetched_at is not None and (
                     cached[-1]["time"] + INTERVAL_MINUTES[interval] * 60 <= fetched_at.timestamp())
-                answer, tail_pending = (cached if newest_final else cached[:-1]), True
+                answer, tail_pending = (cached if newest_final or not windows else cached[:-1]), bool(windows)
     # The answer is a separate list: ``cached`` stays the cache the top-up (maybe still running) belongs to.
     shown = cached if answer is None else answer
+    if stream is not None and (stream_served or answer is not None):   # not whole: only while Kite's read is out
+        shown = stream.over(shown)
+        source = "stream+cache"
     lo, hi = int(from_dt.timestamp()), int(to_dt.timestamp())
     rows = shown[bisect.bisect_left(shown, lo, key=_time):bisect.bisect_right(shown, hi, key=_time)]
     return {"symbol": symbol, "interval": interval, "candles": rows, "source": source, "fetched": fetched,

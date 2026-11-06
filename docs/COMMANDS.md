@@ -442,6 +442,11 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
   T-2736 pre-registered study (development folds; `--holdout` scores the holdout ONCE per pre-registration):
   `python -m backtest.tools.preregistered_study --prereg backtest/studies/t2736_preregistration.json --trades NAME=FILE ... --out <dir>`.
   Off-market only; for a run against the live cache use a throwaway container with the replay-data volume mounted `:ro`.
+  T-3021 44 EMA and paper-trial families (`backtest/studies/t3021_*_preregistration.json`; rows from the normal rebuild's
+  trades file, after 15:45 only; the same command with `--holdout` once per file; never a second time):
+  `python -m backtest.tools.preregistered_study --prereg backtest/studies/t3021_44ema_backtest_preregistration.json --trades live_rule=<trades.jsonl> --out <dir>`,
+  `... --prereg backtest/studies/t3021_paper_trials_backtest_preregistration.json --trades own_rule=<trades.jsonl> --out <dir>`.
+  Tests: `backtest/tests/test_t3021_new_families.py`, `ideas/tests/test_t3021_ema44_paper.py`.
   T-2737 owner-pattern study (pre-registration `backtest/studies/t2737_owner_pattern_preregistration.json`; ~1 min,
   one process, on the nightly volume copy as `MIA_BACKTEST_DATA_DIR` with the Windows `.venv-win` python,
   `PYTHONPATH=core`): `python -m backtest.tools.owner_pattern_study --out <dir>` (development);

@@ -18,6 +18,7 @@ from ideas.config import Settings, load_settings
 from ideas.kite_messages import KITE_LOGIN_MESSAGE
 from ideas.market_client import AUTH_FAILED, MarketClient, ProviderError, kite_token_state
 from ideas.ideas.barcache import read_closed
+from ideas.watch_market import OPTION_EXCHANGES
 from ideas.ideas.risk_gate import DayRiskMeter
 from ideas.storage import Repository, utc_iso
 from ideas.clock import IST
@@ -45,6 +46,7 @@ _INSTRUMENT_PATTERN = re.compile(
 import logging as _logging
 
 _log = _logging.getLogger(__name__)
+WATCH_CHART_CALLER = "desk-watch-chart"   # T-3051: not a bulk caller, so the normal Kite lane (kite_limits.yaml lanes)
 
 
 def _build_daily_summary(decisions: list[dict[str, Any]], iso_date: str) -> dict[str, Any]:
@@ -186,6 +188,9 @@ def create_app(
         loop_watchdog.install_gc_pauses()   # live 2 Nov: each garbage collection's pause, in /status event_loop.gc
         from ideas import gc_policy   # T-2677: a slow full collection freezes the long-lived heap it just walked
         gc_policy.install(loop_watchdog.GC)
+        from ideas import memory_policy   # T-2943: the live process's own memory bounds (measured, in that module)
+        memory_policy.bound_daily_contexts()
+        memory_policy.pin_worker_threads()
         sv.spawn("loop_watchdog", lambda: loop_watchdog.lag_monitor(sentinel=sentinel), required=False)
         if os.getenv("IDEAS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
             # T-261: the fast loop beats per pass and every 30 s while it waits; 900 s covers a stale-day scan (~235
@@ -390,7 +395,7 @@ def create_app(
     from ideas.personal_day_review import build_router as build_day_review_router; app.include_router(build_day_review_router(getattr(config, "trade_tracker_url", None), idea_store, config.database_path))   # T-1323 evening review: your trades vs MIA's paper ideas, facts only, read-only
     from ideas.personal_prices_router import build_router as build_personal_prices_router; app.include_router(build_personal_prices_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: live position prices (Kite stream) for the desk, read-only
     from ideas.desk_ai_router import build_router as build_desk_ai_router; desk_ai = build_desk_ai_router(repo, idea_store, getattr(config, "trade_tracker_url", None)); app.state.desk_ai_bind_loop = desk_ai.bind_loop; app.include_router(desk_ai)   # 9 Oct demo: desk AI assistant (AIAD explain / ask / debrief), advisory, read-only
-    from ideas.ask_evidence_router import build_router as build_ask_router; app.include_router(build_ask_router(idea_store, ban_list_store, repo=repo))   # T-2450 Ask MarketMind: the facts card (no AI, read-only) + the checked AIAD answer
+    from ideas.ask_evidence_router import build_router as build_ask_router; app.include_router(build_ask_router(idea_store, ban_list_store, repo=repo, tracker_url=getattr(config, "trade_tracker_url", None)))   # T-2450 Ask MarketMind: the facts card (no AI, read-only) + the checked AIAD answer
     from ideas.observed_signals_router import build_router as build_observed_router; app.include_router(observed_router := build_observed_router(idea_store)); app.state.observed_signals, app.state.observed_bars = observed_router.observed_service, observed_router.observed_bars   # T-333 (R-098) observed-signals live board, read-only; T-953 its outcomes are stored by a worker
     from ideas.family_evidence import build_router as build_family_evidence_router; app.include_router(build_family_evidence_router())   # T-870 / T-872: each idea family's rule basis + latest measured edge, read-only, never a gate
     from ideas.ideas.picks import PicksService; from ideas.picks_router import build_router as build_picks_router; app.state.picks_service = PicksService(idea_store, ideas_service); app.include_router(build_picks_router(app.state.picks_service))   # R-093 picks board
@@ -542,9 +547,18 @@ def create_app(
             now = datetime.now(timezone.utc)
             days = {'1m':7, '3m':14, '5m':14, '15m':30, '60m':60, 'day':365}[timeframe]
             try:
-                # T-1976: on the bar grid, closed bars only (barcache.read_closed): market-data serves held bars
-                candles = await read_closed(bar_source.insight_history(market.client, strict=False),
-                                            instrument_token, timeframe, now-timedelta(days=days), now)
+                # T-1976: on the bar grid, closed bars only (barcache.read_closed): market-data serves held bars.
+                # T-3051: the one bar path (today from the stream when it holds the contract) and the owner's chart in
+                # the normal Kite lane (its tag), no longer behind the bulk candle refresh.
+                history = bar_source.insight_history(market.client, strict=False, caller=WATCH_CHART_CALLER)
+                option = ({"option_contract": True, "option_source": bar_source.option_bars_source(ideas_service.params())}
+                          if instrument['exchange'] in OPTION_EXCHANGES else {})
+
+                async def read(token, interval, start, end):
+                    return await bar_source.read_candles(token, interval, start, end, history=history,
+                                                         engine=ideas_service.engine_bars, client=market.client,
+                                                         caller=WATCH_CHART_CALLER, **option)
+                candles = await read_closed(read, instrument_token, timeframe, now-timedelta(days=days), now)
             except PermissionError as exc:
                 raise HTTPException(503, str(exc)) from exc
             candles = [c for c in candles if c.is_closed and c.close_time <= now][-500:]

@@ -335,7 +335,7 @@ def test_forty_five_pending_stock_ideas_cost_one_batch_request_per_inbox_read(tm
         assert len(items) == 45
         landed()
         assert len(calls) == 1                                       # ONE request for 45 cards
-        assert sorted(calls[0].split("?ts=", 1)[1].split(",")) == sorted(symbols)
+        assert sorted(calls[0].split("?ts=", 1)[1].split("&", 1)[0].split(",")) == sorted(symbols)
         items = client.get("/api/ideas/inbox", params={"limit": 100}).json()["items"]
         assert all(item["liquidity"]["verdict"] == "OK" for item in items), items[0]["liquidity"]
         assert len(calls) == 1                                       # the next read within the TTL: no request

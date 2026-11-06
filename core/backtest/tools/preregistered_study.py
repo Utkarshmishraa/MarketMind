@@ -181,8 +181,11 @@ def trial_rows(prereg: dict, key: str, ticket: str, evaluated_at: str) -> list[d
     the baseline). ``key``: the pre-registration digest the study was scored under (its holdout marker), named as the
     row's config version since the rule sets differ in their configuration. Pure."""
     from backtest.trial_ledger import study_rows_for
-    variants = [f"{side}|{name}" for _, side in prereg["families"] for name in prereg["rule_sets"]]
-    families = {f"{side}|{name}": family for family, side in prereg["families"] for name in prereg["rule_sets"]}
+    # T-3021: two families on one side are two trials: the variant then names its family, or one row would swallow the other
+    sides = [side for _, side in prereg["families"]]
+    families = {(f"{side}|{name}" if sides.count(side) == 1 else f"{family}|{side}|{name}"): family
+                for family, side in prereg["families"] for name in prereg["rule_sets"]}
+    variants = list(families)
     layer = str(prereg["layer"]).split("|", 1)[0]
     return [{**row, "family": families[row["variant"]], "prereg": key}
             for row in study_rows_for(ticket, "backtest.tools.preregistered_study", [layer], evaluated_at, key[:12],

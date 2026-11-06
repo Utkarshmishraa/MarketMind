@@ -37,11 +37,25 @@ function Test-ExternalCopy {
     # Owner 6 Nov 2026: a backup day on D: may be deleted only once its copy is done on the external drive. True only
     # when <External>\<Computer>-volume-backup-<Day> exists: Copy-BackupToDrive.ps1 builds it as .partial and renames it
     # only after every file's SHA-256 matched. No drive, no folder or an empty setting = false (the day stays on D:).
-    param([string]$External, [Parameter(Mandatory)][string]$Day, [string]$Computer = $env:COMPUTERNAME)
+    # T-3028: -Kind snapshot answers the same for a nightly snapshot (<Computer>-snapshot-<stamp>, -Day = the stamp).
+    param([string]$External, [Parameter(Mandatory)][string]$Day, [string]$Computer = $env:COMPUTERNAME,
+          [ValidateSet('volume-backup', 'snapshot')][string]$Kind = 'volume-backup')
     if (-not $External) { return $false }
     $drive = Split-Path -Qualifier $External
     if (-not (Test-Path -LiteralPath "$drive\")) { return $false }
-    return [bool](Test-Path -LiteralPath (Join-Path $External "$Computer-volume-backup-$Day"))
+    return [bool](Test-Path -LiteralPath (Join-Path (Join-Path $External "$Computer-$Kind-$Day") 'COPIED_FROM'))
+}
+
+function Get-MmNewestVerifiedSnapshot {
+    # T-3028: the name of the newest nightly snapshot folder (yyyyMMdd-HHmmss) with COMPLETE and DRILL_OK (its restore
+    # drill passed), the base of the next incremental snapshot; '' when there is none (the next one is a full copy).
+    param([Parameter(Mandatory)][string]$Root)
+    if (-not (Test-Path -LiteralPath $Root)) { return '' }
+    $ok = @(Get-ChildItem -LiteralPath $Root -Directory | Where-Object {
+        $_.Name -match '^\d{8}-\d{6}$' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'COMPLETE')) -and (Test-Path -LiteralPath (Join-Path $_.FullName 'DRILL_OK'))
+    } | Sort-Object Name)
+    if ($ok.Count) { return $ok[-1].Name }
+    return ''
 }
 
 function Get-MmVolumeState {

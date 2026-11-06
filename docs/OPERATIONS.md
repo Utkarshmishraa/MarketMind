@@ -174,13 +174,20 @@ and `server-candles/tickers`, `orchestrator-state/morning-check` (written by `sc
 
 Copies: hourly 09:00-16:00 IST on trading days a low-priority safety copy of every database and today's tapes into the
 volume `marketmind-prod-safety` (newest 3); after the close (16:10, once a day) a verified copy of every volume to
-`local-data/volume-backup/<date>/<volume>/` (newest 2 days); the nightly snapshot (04:30, `local-data/snapshots`) reads
-the volumes too, leaving out secrets, the web build cache and refetchable caches (T-1558: the market-data history cache
+`local-data/volume-backup/<date>/<volume>/` (the newest day; an older day is deleted only once its verified copy is on
+the external drive); the nightly snapshot (04:30, `local-data/snapshots`) reads the volumes too, leaving out secrets, the web build cache and refetchable caches (T-1558: the market-data history cache
 `insight-data-state/history_days.sqlite3`, refilled from Kite after a restore; the list is the stores marked `"snapshot": {"excluded": true}` in `core/config/storage_stores.json`).
 `deploy/docker/Copy-BackupToDrive.ps1` copies the newest verified one of those (nightly snapshot with a passed restore
 drill, or after-close copy) to the external disk, never the live files (`Backup-MarketMind-Data.cmd [F:\MarketMind-Backups]`,
-default `E:\MarketMind-Backups`; it checks every file's SHA-256 and keeps its newest 2 copies; re-check a copy with
+default `E:\MarketMind-Backups`; it checks every file's SHA-256 and keeps its newest 2 copies of each kind; re-check a copy with
 `-Verify <folder>`; the Kite key, secret and session are never in a copy: enter them again in Settings after a restore).
+T-3028 (owner 6 Nov 2026): both copies are incremental and compressed: the newest verified copy is the base, an
+unchanged file is a hard link to its verified copy there, a changed database or text file is stored gzip-compressed
+(`<path>.gz`, checked by its own SHA-256 and by the SHA-256 of what it decompresses to), so every copy is still a full
+tree that verifies and restores file by file (the restore drill decompresses and re-checks every database). Measured on
+the 5 Nov copy: the full tree 12.8 GB is 5.4 GB compressed, and a day changes about 5.4 GB raw = about 1.3 GB written.
+The nightly snapshot is copied to the external drive right after it verified, and older snapshots on D: are deleted
+only once that copy exists (`Snapshot-Retention.ps1`).
 The live checkout is `D:\MarketMind`, so the host data root is `D:\MarketMind\local-data` (git-ignored). Disk: the volumes grow inside the Docker Desktop disk (C: unless
 its data root was moved): check with `docker system df -v`. Commands, rollback and restore: `docs/COMMANDS.md`, Data volumes.
 The WSL paths (`/opt/mia/...`, `/var/lib/mia/...`) and the WSL permission tooling (`marketmind perms`, runtime-perms and
@@ -217,8 +224,16 @@ trading days; a run missed while the stack was down catches up on the next start
   bars are fetched after the archive was written; the original files are never changed);
 - `manifest.json` — row counts per table and symbol, sha256 and size of each file, creation time, code commit.
 
-Snapshot pruning (`INSIGHT_SNAPSHOT_DAYS`) **never deletes a day without a verified archive** that holds all of
-its snapshots; kept days are reported in the Operations log (`insight_snapshot_prune_kept`).
+Snapshot pruning (`INSIGHT_SNAPSHOT_DAYS`, T-3028: the last 5 trading days before today stay) **never deletes a day
+without a verified archive** that holds all of its snapshots, AND without that day's Kite archive verified on D: with
+its external-drive receipt (`mirrored.json`, written by `Mirror-Archive.ps1` after every file matched on the external
+drive; the archive day then stays in `archive-outbox` as the D: compressed copy). Kept days and why are reported in the
+Operations log (`insight_snapshot_prune_kept`); a pruned day keeps its ATM IV (`atm_iv_daily`) for the option guide.
+The nightly compaction then gives the freed space back (`data-volumes.json` `compaction.also`). The prune runs once a
+day outside the change freeze, in the background (never while the recorder records in session); its result is
+`snapshot-prune.json` next to `snapshots.db` (System > Storage). **Never roll the host scripts back to a
+`Mirror-Archive.ps1` older than T-3028 once receipts exist:** the old script deletes each outbox day after the copy, and
+those D: archive days are then the only copy of the raw days the live stores already dropped besides the external drive.
 
 | Task | Command (PowerShell) |
 |---|---|
@@ -343,7 +358,7 @@ jobs batch: `jobs-state/budget_reports/budget-<date>.json` (T-1640), weighted p9
 
 | File | Holds | Hot window (`core/config/logging.yaml`, to calibrate) |
 |---|---|---|
-| `orchestrator-observability.sqlite3` | `operational_events`, `operational_reports` | `retention.operations_events_days` 14 |
+| `orchestrator-observability.sqlite3` | `operational_events`, `operational_reports` | `retention.operations_events_days` 7 (T-2972, owner 6 Nov 2026) |
 | `orchestrator-evidence.sqlite3` | `decision_evidence` (append-only; UPDATE/DELETE blocked except by retention) | `retention.decision_evidence_days` 30 |
 
 Older days of both are archived first (`ops-events-<day>`, `decision-evidence-<day>.jsonl.gz` + `.sha256`, kept
@@ -372,7 +387,10 @@ makes the platform unhealthy. Its numbers are **UNPROVEN and
 UNCALIBRATED** (no backtest or live record on this system yet); it never places orders and never notifies.
 
 **Mode (your decision).** `core/config/signal_engine.yaml` -> `gateway.mode`:
-`observe` (default) records signals and shows them in the dashboard **Engine strip**, no inbox item; `submit` lets the
+`observe` (default) records signals and shows them in the dashboard **Engine strip**, no inbox item; T-3021: an accepted
+44 EMA signal is also a silent paper idea (Being tested on paper, never an alert) for the paper ledger and the proof
+rule, capped per session and per symbol (T-3074: `ideas.yaml` `monitoring.engine_paper`; a capped signal is recorded with
+reason PAPER_CAPPED and counted in `counts.paper_capped` of `GET /api/ideas/signals`), and the family has its own backtest row (`backtest/core/ema44.py`, the live rule's code); `submit` lets the
 Orchestrator create an approvable idea (family `INTRADAY_44EMA_PULLBACK`, UNPROVEN) in the approval inbox, where the
 usual risk gate applies (with the committed `targets_r[0]=1.0` most signals will be BLOCKED by the 1.5 reward:risk gate: that is the
 fail-closed behaviour, do not widen targets). The config is baked into the image: commit the flipped file and deploy
@@ -406,7 +424,10 @@ the close and the day's end of day on a trading day, any time on a weekend or ho
 (`core/config/signal_engine.yaml`) days before today. A past day without a `.compacted` marker is turned into Parquet ticks
 first (verified), then removed; a day whose compaction fails stays and is named in `spool/cleanup.json`, the record that
 System > Storage shows as "Last clean-up" (older than 36 h, failed or missing = Check). Nothing else (batches, jobs,
-watchdog, Daily-Cleanup.ps1) deletes the spool.
+watchdog, Daily-Cleanup.ps1) deletes the spool. T-3028: right after it the same clean-up applies
+`data.ticks_keep_sessions` (5 trading days) to `market_minds/ticks/`: an older day is deleted only when its Kite archive
+day holds as many ticks, verifies on D: and has the external-drive receipt; a kept day and why are in
+`ticks/cleanup.json`. Older tick tapes are read from the archive's `ticks.parquet` (backtest.sandbox.ports).
 
 ## Change freeze, morning check, self-healing and drills (T-255, R-078)
 

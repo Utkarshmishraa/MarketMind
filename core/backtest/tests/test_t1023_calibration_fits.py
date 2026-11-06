@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from backtest.tools import calibration_fits as cf
+from quote_tape import QuoteTape
 
 
 def test_half_spread_and_unusable_quotes():
@@ -140,6 +141,7 @@ def test_run_fits_reads_holdout_once_and_refuses_a_second_read(tmp_path):
     assert vol["fitted"] == pytest.approx(0.6)
     assert rep["fits"]["SLIP_INDEX_NEAR_EXPIRY"]["status"] == "NOT_FITTED"
     assert any("index 5-minute bars" in g for g in rep["data_gaps"])
+    assert not any("none recorded" in g for g in rep["data_gaps"])        # T-2999: they are, on the quote tape
     assert "holdout" in atm and atm["holdout"]["error_fit"] < atm["holdout"]["error_current"]
     assert (out / "development.json").is_file()
     assert rep["recost"]["rows"]["REAL_OPTION|ALL"]["charged_0.9"] == -500
@@ -158,6 +160,19 @@ def _tape_line(ts, tsym, bid, ask, oi=50_000, lot=50, strike=100.0, source="KITE
 def _costs():
     import option_charges
     return option_charges.load_costs()
+
+
+def test_t2999_a_stock_option_quote_on_the_tape_gives_a_measurable_spread(tmp_path):
+    """The writer (quote_tape, market-data and the liquidity gate) and the reader T-3014 fits on agree on the fields."""
+    tape = QuoteTape(tmp_path)
+    body = {"source": "KITE_WS_LIVE", "tradingsymbol": "ABC26NOV100CE", "strike": 100, "lot_size": 500,
+            "timestamp": "2026-11-05T10:00:00+05:30",
+            "leg": {"lastPrice": 10.0, "bidprice": 9.9, "askPrice": 10.1, "openInterest": 250000}}
+    assert tape.record(body, datetime.fromisoformat("2026-11-05T10:00:01+05:30")) is True
+    assert tape.record(body, datetime.fromisoformat("2026-11-05T10:00:02+05:30")) is False   # unchanged: no new line
+    quotes = cf.tape_day(tmp_path, "2026-11-05")["ABC26NOV100CE"]
+    assert len(quotes) == 1 and quotes[0]["index"] is False
+    assert cf.half_spread_pct(quotes[0]["bid"], quotes[0]["ask"]) == pytest.approx(1.0)
 
 
 def test_tape_quote_keeps_live_kite_only():

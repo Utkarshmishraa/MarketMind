@@ -2575,6 +2575,25 @@ settings:
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: engine.paper_idea_caps
+  group: engine
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: monitoring.engine_paper
+  default:
+    max_per_session: 10
+    max_per_symbol: 2
+  label: 44 EMA paper ideas per session and per symbol
+  meaning: 'T-3074: the most accepted 44 EMA signals stored as silent paper ideas in one session and for one symbol. A signal over a limit is still recorded and shown with the reason PAPER_CAPPED and counted (GET /api/ideas/signals counts.paper_capped), with no idea and no quote read. Unreadable = no paper idea (fails closed). Not gateway.max_ideas_per_session, the inbox budget of submit mode.'
+  unit: ideas
+  range: 'max_per_session >= 0; max_per_symbol >= 0'
+  risk_class: OPERATIONS
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: ARCHITECT
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'UNCALIBRATED: a load bound set before any session has run this path, so there is no live count of these signals to fit it to. Why a bound: each open paper idea costs the slow pass its bar reads and each new one a quote read, and nothing limited them. Why 10: above what the proof rule needs per day (30 ideas over at least 10 days, at most 20% on one day). 2 per symbol is the rule''s own signal_engine.yaml rules.cooldown.max_signals_per_symbol_day. The session cap keeps the earliest signals of a busy day, so a capped day is not a full sample of the rule: read counts.paper_capped before changing it. No exchange or broker source; not a market rule.'
 - id: alerts.max_entry_age
   group: alerts
   source:
@@ -2823,16 +2842,17 @@ settings:
     kind: env
     name: INSIGHT_SNAPSHOT_DAYS
     service: insight
-  default: '30'
-  label: Snapshot days kept
-  meaning: Days of option-chain snapshots Insight keeps.
-  unit: days
-  range: 7-120
+  default: '5'
+  label: Option-chain snapshot trading days kept
+  meaning: 'Trading sessions before today whose option-chain snapshots stay in snapshots.db (counted by shared.session, so weekends and holidays never shorten it); an older day is deleted only after its archive verified on D: and its external-drive copy verified; 0 keeps every day.'
+  unit: trading days
+  range: 0-120
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  decided_by: ARCHITECT
+  decided_by: USER
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+  note: 'T-3028 (owner decision 6 Nov 2026, chat 07:00 IST): raw data stays 5 trading days in the live stores, older days only in the compressed archive (D: + verified external drive); "data on D drive only to be deleted once a copy is done on external drive". Was a calendar-day count with code default 0 (kept forever; this row said 30). Each pruned day keeps its ATM IV (atm_iv_daily) for the option guide. An operations value, not a market rule.'
 - id: data.snapshot_symbols
   group: data
   source:
@@ -4875,7 +4895,7 @@ settings:
     kind: yaml
     file: core/config/logging.yaml
     path: retention.operations_events_days
-  default: 14
+  default: 7
   label: Operations events hot store
   meaning: Days before rows are archived and removed from the live store.
   unit: days
@@ -4883,8 +4903,9 @@ settings:
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  decided_by: ARCHITECT
+  decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-2972 (owner decision 6 Nov 2026, chat 07:00 IST): 7 days (was 14, 1.3 GB on 5 Nov); older days stay in the verified daily archive files and the nightly backup on the external drive. No System page reads raw events beyond 7 days (Operations baseline 7, page timings 7). An operations value, not a market rule.'
 - id: ops.retention_decision_evidence
   group: ops
   source:
@@ -5063,7 +5084,7 @@ settings:
     service: orchestrator
   default: 'true'
   label: Freeze the long-lived heap after a slow collection
-  meaning: After a full garbage collection of 100 ms or more, the ideas service moves the objects that survived it (the day's bar cache and other long-lived data) out of later full collections, so the event loop is not held for a full walk of the heap every 30-90 s (T-2677, ideas/gc_policy.py; counted and capped at 24 per process in /api/ideas/status event_loop.gc.freeze).
+  meaning: After a full garbage collection of 100 ms or more, the ideas service moves the objects that survived it (the day's bar cache and other long-lived data) out of later full collections, so the event loop is not held for a full walk of the heap every 30-90 s (T-2677, ideas/gc_policy.py; counted; after 24 freezes it thaws once so a full collection reclaims everything, then freezes again, T-3007).
   unit: yes/no
   range: true | false
   risk_class: OPERATIONS
@@ -5418,6 +5439,10 @@ settings:
       STAGED_BREAKDOWN: same_day
       INTRADAY_BREAKOUT: same_day
       INTRADAY_BREAKDOWN: same_day
+      INTRADAY_44EMA_PULLBACK: same_day
+      TRIAL_NIFTY_ORB60: same_day
+      TRIAL_NIFTY_GAPDOWN_GO: same_day
+      TRIAL_BANKNIFTY_ST30: same_day
     exit_policy: t1_or_stop
     managed_exit:
       enabled: true
@@ -8345,8 +8370,10 @@ code_constants:
      meaning: "minutes in the 09:15-15:30 continuous session (session_schedule.yaml carries the NSE source)"}
   - {file: core/collector/outcomes.py, name: TARGETS_R, class: TRADING_VALUE, value: [1.0, 1.5], status: UNCALIBRATED,
      meaning: "shadow study targets (ideas.yaml options.targets_r[0:2])"}
-  - {file: core/collector/replay_report.py, name: BAR_MINUTES, class: TRADING_VALUE, value: 5, status: UNCALIBRATED,
-     meaning: "bar length of the replay report"}
+  - {file: core/collector/replay_walk.py, name: BAR_MINUTES, class: TRADING_VALUE, value: 5, status: UNCALIBRATED,
+     meaning: "bar length of the signal engine's offline replays (the report and the 44 EMA backtest family)"}
+  - {file: core/backtest/core/engine.py, name: TRIAL_HISTORY_DAYS, class: TRADING_VALUE, value: 7, status: UNCALIBRATED,
+     meaning: "T-3021: calendar days of 5-minute warm-up a paper trial's backtest reads (ideas/ideas/service.py FIVE_MINUTE_WINDOW_DAYS, tested equal)"}
   - {file: core/collector/replay_report.py, name: TARGETS_R, class: TRADING_VALUE, value: [1.0, 1.5], status: UNCALIBRATED,
      meaning: "replay report profit targets in R"}
   - {file: core/collector/rules.py, name: NARROW_RISK_ATR, class: TRADING_VALUE, value: 0.25, status: UNCALIBRATED,
@@ -8369,8 +8396,8 @@ code_constants:
      meaning: "ATR length (Wilder's 14, a convention)"}
   - {file: core/ideas/aiad_validation.py, class: OPERATIONS, names: ["COOLDOWN_SECONDS", "DEADLINE_SECONDS", "IDEA_FRESHNESS_SLACK_SECONDS", "MAX_PENDING"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/aiad_text.py, class: OPERATIONS, names: ["ANSWER_BUDGET_S", "EXPLAIN_BUDGET_S", "GENERATE_BUDGET_S", "NETWORK_MARGIN_S"],
-     reason: "T-2451: the time budget sent to AIAD with each AI text request and the network margin on top: plumbing with no trading value"}
+  - {file: core/ideas/aiad_text.py, class: OPERATIONS, names: ["ANSWER_BUDGET_S", "EXPLAIN_BUDGET_S", "GENERATE_BUDGET_S", "NETWORK_MARGIN_S", "OFF_PROBE_TIMEOUT_S", "OFF_RECHECK_S"],
+     reason: "T-2451: the time budget sent to AIAD with each AI text request and the network margin on top; T-3040: how often and how long the model read is tried while the AI is off: plumbing with no trading value"}
   - {file: core/ideas/alert_acks.py, class: OPERATIONS, names: ["ACK_WINDOW_MAX_DAYS", "ACK_WINDOW_SESSIONS", "DEFAULT_LOOKBACK_HOURS", "DEFAULT_SNOOZE_MINUTES", "MAX_DISMISS", "MAX_FIELD"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/budget_report.py, class: OPERATIONS, names: ["EXIT_CONFIG_ERROR", "MIN_PATH_READS", "TOP_PATHS"],
@@ -8427,7 +8454,7 @@ code_constants:
      reason: "T-2788: the option chain's wider bisection bracket (0.5 % to 500 %) for the one solver, the band market-data's own solver had, so chain IVs did not change when its copy was deleted"}
   - {file: core/ideas/bar_source.py, class: MATH, names: ["RESAMPLE_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
-  - {file: core/ideas/bar_source.py, class: OPERATIONS, names: ["ENDPOINT_BACKOFF_S", "ENGINE_TIMEOUT_S", "LEASED_UNKNOWN_BACKOFF_S", "METER_HOURS_KEPT", "METER_SAMPLES_KEPT", "SCANNER_BACKOFF_S", "UNKNOWN_TOKEN_BACKOFF_S"],
+  - {file: core/ideas/bar_source.py, class: OPERATIONS, names: ["ENDPOINT_BACKOFF_S", "ENGINE_TIMEOUT_S", "LEASED_UNKNOWN_BACKOFF_S", "METER_HOURS_KEPT", "METER_SAMPLES_KEPT", "SCANNER_BACKOFF_S", "TRANSPORT_BACKOFF_S", "UNKNOWN_TOKEN_BACKOFF_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/candles.py, class: MATH, names: ["_INTERVAL_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
@@ -8437,9 +8464,11 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/store.py, class: OPERATIONS, names: ["EVENTS_MEMO_MAX"],
      reason: "T-2940: how many ideas' compact events a compact read keeps in memory (a cache bound; no trading value)"}
-  - {file: core/ideas/day_review.py, class: OPERATIONS, names: ["BY_MAX", "CACHE_MAX_SESSIONS", "CACHE_TTL_S", "LOOKBACK_DAYS", "NOTE_MAX"],
+  - {file: core/ideas/ideas/store.py, class: OPERATIONS, names: ["OWN_LEVELS_OPEN_MAX"],
+     reason: "T-1491: how many open ideas on their own stored levels one slow pass reads (a read bound; no trading value)"}
+  - {file: core/ideas/day_review.py, class: OPERATIONS, names: ["BY_MAX", "CACHE_MAX_SESSIONS", "DISK_MAX_SESSIONS", "CACHE_TTL_S", "LOOKBACK_DAYS", "NOTE_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ask_evidence_router.py, class: OPERATIONS, names: ["ASK_AI_WAIT_S", "ASK_PART_TIMEOUT_S", "FAMILY_KEEP_S", "IDEAS_MAX", "NEWS_BUILD_S", "NEWS_KEEP_S", "NEWS_LIMIT"],
+  - {file: core/ideas/ask_evidence_router.py, class: OPERATIONS, names: ["ASK_AI_WAIT_S", "ASK_CONTRACT_PART_S", "ASK_PART_TIMEOUT_S", "FAMILY_KEEP_S", "IDEAS_MAX", "NEWS_BUILD_S", "NEWS_KEEP_S", "NEWS_LIMIT"],
      reason: "T-2450 Ask MarketMind: read deadlines, a cache window and list sizes of the facts card: plumbing with no trading value"}
   - {file: core/ideas/desk_ai_router.py, class: OPERATIONS, names: ["ASK_LOCK_WAIT_S", "CACHE_MAX", "DAY_IDEAS_MAX", "EVIDENCE_MAX_CHARS", "EXPLAIN_INLINE_WAIT_S", "FAILED_HOLD_S", "GENERATION_QUEUE_MAX", "PENDING_RETRY_S", "PREGEN_AI_FRESH_S", "PREGEN_IDS_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -8451,6 +8480,8 @@ code_constants:
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/explain.py, class: OPERATIONS, names: ["MAX_CHARS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/memory_policy.py, class: OPERATIONS, names: ["LIVE_CONTEXTS", "WORKER_THREADS"],
+     reason: "T-2943: entries of the live daily-contexts memo and worker threads of the ideas process: memory bounds measured in that module, plumbing with no trading value"}
   - {file: core/ideas/gc_policy.py, class: OPERATIONS, names: ["MAX_FREEZES", "SLOW_FULL_MS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/http_perf.py, class: MATH, names: ["_BAR_MINUTES"],
@@ -8471,7 +8502,9 @@ code_constants:
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/ideas/journal.py, class: OPERATIONS, names: ["VERDICTS_PER_PASS", "_CHUNK"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/liquidity.py, class: OPERATIONS, names: ["EQUITY_QUOTE_TIMEOUT_S", "MARKET_DATA_SERVE_WINDOW_S", "MAX_BATCH", "QUOTE_FEED_TTL_SECONDS", "REASK_S", "TAPE_LOOKBACK_SESSIONS", "WARM_HOLD_S", "WARM_TICK_S", "WS_NOWAIT_TIMEOUT"],
+  - {file: core/ideas/ideas/levels.py, class: OPERATIONS, names: ["ENTRY_SPOTS_KEPT"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/ideas/liquidity.py, class: OPERATIONS, names: ["EQUITY_QUOTE_TIMEOUT_S", "MARKET_DATA_SERVE_WINDOW_S", "MAX_BATCH", "NO_WAIT_MS", "SECOND_LOOK_ASKS", "QUOTE_FEED_TTL_SECONDS", "REASK_S", "TAPE_LOOKBACK_SESSIONS", "WARM_HOLD_S", "WARM_TICK_S", "WS_NOWAIT_TIMEOUT"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/monitor.py, class: OPERATIONS, names: ["FEED_REUSE_MAX_SECONDS", "HELD_QUOTE_BUDGET_S", "QUALITY_TTL_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -8490,6 +8523,8 @@ code_constants:
   - {file: core/ideas/ideas/router/shared.py, class: OPERATIONS, names: ["MONITOR_REUSE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/service.py, class: OPERATIONS, names: ["EQUITY_COMMIT_CHUNK", "FAST_QUOTE_MAX_AGE_S", "FIVE_MINUTE_WINDOW_DAYS", "OPTION_LANE_CHUNK", "OPTION_LANE_SESSIONS", "SECOND_LOOK_WAIT_S", "STOP_WATCH_RECOVER_S", "STOP_WATCH_REPORT_S", "UNTRACKED_SWEEP_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/signal_router.py, class: OPERATIONS, names: ["ENTRY_QUOTE_TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/staged.py, class: PROTOCOL, names: ["LEVEL_INPUTS_VERSION"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
@@ -8627,6 +8662,10 @@ code_constants:
      meaning: "T-2956: the at-the-money strikes whose call/put pair gives the parity-implied spot (median) the chain's IV is solved against"}
   - {file: core/market_data/kite.py, class: PROTOCOL, names: ["QUOTE_BATCH"],
      reason: "instruments per Kite /quote call, below Kite's limit of 500: a contract with the broker API, not a tunable value"}
+  - {file: core/market_data/atm_api.py, class: OPERATIONS, names: ["STALE_READ_WAIT_S"],
+     reason: "T-2904: how long a read of a board answer past the stale limit waits for its refresh; a load control, changes no reading"}
+  - {file: core/market_data/api.py, class: OPERATIONS, names: ["MEMORY_TRIM_SECONDS"],
+     reason: "T-2943: how often free glibc memory goes back to the system: plumbing with no trading value"}
   - {file: core/market_data/api.py, class: OPERATIONS, names: ["FLUSH_SAFE_AFTER_IST"],
      reason: "T-826: the IST time after which Kite's morning token flush is over, so a login is kept: broker plumbing, no trading value"}
   - {file: core/market_data/api.py, class: PROTOCOL, names: ["_STATUS_HTTP"],

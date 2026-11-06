@@ -8,6 +8,7 @@
 // T-2458: the answer is STREAMED (POST /api/ideas/ask/stream, server-sent events): each sentence is shown as soon as
 // AIAD has checked it, with what it rests on; readAskStream turns the stream into the panel's actions.
 import {numberText} from './ui-core/fact-format.js';   // T-2507: the one number format (was a local fmt)
+import {sentenceMoney} from './ui-core/money.js';   // the one money format (fact-homes rule 4)
 import {SYMBOL} from './ask-open.js';
 import {istClockLabel, istDate} from './ist-format.js';   // R11-30: the one IST format
 
@@ -107,6 +108,45 @@ const words = (v) => PLAIN[v] || (v ? String(v).replace(/_/g, ' ').toLowerCase()
 
 /** The facts card's rows, in a fixed order: {key, label, value, detail, available}. Every row is present; a missing
  *  part reads "not available" and why. Plain words, no internal codes. */
+// T-3045: the rows of a question about a contract, above the underlying's own; absent for a share or index.
+function contractRows(items, row) {
+  const own = items.position, c = items.contract, ev = items.events, sum = items.arithmetic, paths = items.paths;
+  if (!c) return [];
+  const amountText = (v) => (num(v) !== null ? sentenceMoney(v) : null);
+  const join = (...parts) => parts.filter(Boolean).join(' · ');
+  const out = [];
+  if (own && !own.private) {
+    out.push(own.held === false ? {key: 'position', label: 'Your position', available: true, value: 'not held', detail: null}
+      : row('position', 'Your position', own,
+        own.available ? join(`${numberText(own.quantity)} at ${numberText(own.entry)}`, num(own.last) !== null ? `now ${numberText(own.last)}` : null,
+          amountText(own.pnl_rupees), num(own.pnl_pct) !== null ? `${numberText(own.pnl_pct)}%` : null) : null,
+        own.available ? join(num(own.stop_in_force) !== null ? `stop ${numberText(own.stop_in_force)} ${own.stop_state}${own.stop_touched_at ? ` at ${istTime(own.stop_touched_at)}` : ''}` : null,
+          Array.isArray(own.targets) ? `targets ${own.targets.map(numberText).join(', ')}` : null,
+          num(own.sessions_held) !== null ? `${own.sessions_held} sessions held` : null) : null));
+  }
+  out.push(row('contract', 'Contract', c,
+    c.available ? join(c.name || c.tradingsymbol, num(c.last) !== null ? `last ${numberText(c.last)}${istTime(c.last_at) ? ` at ${istTime(c.last_at)}` : ''}` : null) : null,
+    c.available ? join(c.expiry ? `expiry ${c.expiry}` : null, num(c.sessions_left) !== null ? `${c.sessions_left} sessions left` : null,
+      num(c.bid) !== null ? `bid ${numberText(c.bid)} / ask ${numberText(c.ask)} (${numberText(c.spread_pct)}%)` : null,
+      num(c.iv_pct) !== null ? `IV ${numberText(c.iv_pct)}% (modelled)` : null, num(c.open_interest) !== null ? `OI ${numberText(c.open_interest)}` : null) : null));
+  const day = paths?.one_more_session, close = paths?.closing_now;
+  if (paths?.available) {
+    if (day) out.push({key: 'one_more', label: 'One more session', available: true,
+      value: `decay ${amountText(Math.abs(day.decay_rupees))}`, detail: join(`to ${day.next_session}`, day.basis)});
+    if (close) out.push({key: 'closing', label: 'Closing today', available: true,
+      value: join(`at ${numberText(close.price)}`, `${amountText(close.cost_against_last_rupees)} against the last price`),
+      detail: join(num(close.net_result_rupees) !== null ? `result after charges ${amountText(close.net_result_rupees)}` : null, close.basis)});
+  }
+  if (sum) out.push(row('arithmetic', 'What must happen', sum,
+    sum.available && num(sum.break_even_at_expiry) !== null ? `break-even at expiry ${numberText(sum.break_even_at_expiry)}` : null,
+    sum.available ? join(num(sum.entry_underlying_level) !== null ? `entry price today needs ${numberText(sum.entry_underlying_level)}` : null,
+      num(sum.stop_underlying_level) !== null ? `stop price today needs ${numberText(sum.stop_underlying_level)}` : null, sum.label) : null));
+  if (ev) out.push(row('events', 'Events before expiry', ev,
+    ev.available ? (ev.events?.length ? ev.events.map((e) => `${e.label || words(e.kind)} ${e.date}`).join(', ') : 'none found') : null,
+    ev.available && ev.results_before_expiry ? 'results fall before expiry' : null));
+  return out;
+}
+
 export function factRows(facts) {
   const items = (facts && facts.items) || {};
   const row = (key, label, part, value, detail) => (part && part.available
@@ -124,9 +164,11 @@ export function factRows(facts) {
   const banValue = ban?.available ? (ban.in_ban === true ? 'in the F&O ban today' : ban.in_ban === false ? 'not in the F&O ban' : `${ban.count} names in the F&O ban`) : null;
   const stories = n?.available ? (n.stories || []) : [];
   return [
-    row('price', 'Price', p, num(p?.last) !== null ? `${numberText(p.last)}${change}` : null, priceWhen),
+    ...contractRows(items, row),
+    row('price', items.contract ? `Price of ${facts.symbol}` : 'Price', p, num(p?.last) !== null ? `${numberText(p.last)}${change}` : null, priceWhen),
     row('levels', 'Levels', l, lv || null, l?.expiry ? `option expiry ${l.expiry}` : null),
     row('trend', 'Market trend', t, words(t?.bias), num(t?.score) !== null ? `score ${numberText(t.score)}` : null),
+    ...(items.market_trend ? [row('market_trend', 'Whole market (NIFTY)', items.market_trend, words(items.market_trend.bias), null)] : []),
     row('idea', 'Live idea', i, ideaValue, checks),
     row('backtest', 'Backtest', b, b?.available ? `${b.family}: ${words(b.verdict)}` : null,
       b?.available ? [num(b.n) !== null ? `${b.n} trades` : null, b.note].filter(Boolean).join(' · ') : null),
@@ -139,7 +181,8 @@ export function factRows(facts) {
 
 // T-2458: the fact names AIAD cites per sentence, in the facts card's own words
 const FACT_LABEL = Object.freeze({price: 'Price', levels: 'Levels', trend: 'Market trend', idea: 'Live idea',
-  backtest: 'Backtest', ban_list: 'Ban list', news: 'Newest stories'});
+  backtest: 'Backtest', ban_list: 'Ban list', news: 'Newest stories', position: 'Your position', contract: 'Contract',
+  events: 'Events before expiry', arithmetic: 'What must happen', paths: 'Costs of each path', market_trend: 'Whole market'});
 
 /** What one sentence rests on, for its trailing mark: "[1] [2] · Price, Levels", or '' when it cites nothing. The
  *  numbers are the Library sources list's numbers (AIAD numbers them in the same order). */
@@ -159,6 +202,15 @@ export function sourceLines(sources) {
 export function providerLabel(provider) {
   if (provider && typeof provider.label === 'string' && provider.label.trim()) return provider.label;
   return provider?.model ? `AI (${provider.model}) · not advice` : 'AI · not advice';
+}
+
+/** T-3045: the facts card's address: the subject, and the question (the server finds a contract named in it). */
+export function evidencePath(body) {
+  const query = new URLSearchParams();
+  if (body?.symbol) query.set('symbol', body.symbol);
+  if (body?.question) query.set('question', body.question);
+  const text = query.toString();
+  return `${EVIDENCE_PATH}${text ? `?${text}` : ''}`;
 }
 
 /** The request body of one question (symbol: the panel's subject, else one named in the question). */

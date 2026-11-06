@@ -27,7 +27,7 @@ def isolated(monkeypatch):
     settings.reload()
 
 
-def _repo(tmp_path, ages=(40, 20, 15, 2)):
+def _repo(tmp_path, ages=(40, 20, 8, 6, 2)):
     repo = Repository(tmp_path / 'orchestrator.sqlite3')
     Operations(repo, {})
     with observability_store(repo.database_path).connect() as conn:
@@ -49,23 +49,23 @@ def test_prune_writes_the_verified_archive_then_deletes_only_events_older_than_r
     monkeypatch.setenv('MIA_ARCHIVE_ROOT', str(root))
     settings.reload()
     keep = int(settings.get('retention', 'operations_events_days'))
-    assert keep == 14                                     # the shipped rule this test proves
+    assert keep == 7                                      # T-2972 (owner 6 Nov 2026): the shipped rule this test proves
     repo = _repo(tmp_path)
     result = Operations(repo, {}).prune(now=NOW)
     assert result['errors'] == []
-    assert _ages(repo) == [2]                              # 40, 20 and 15 days old: gone; 2 days old: kept
+    assert _ages(repo) == [2, 6]                           # 40, 20 and 8 days old: gone; 6 and 2 days old: kept
     assert result['events']['archived_rows'] == result['events']['pruned_rows'] == 12
     files = sorted(root.glob('*/*/ops-events-*.jsonl.gz'))
     assert len(files) == 3 and all(arch.verify_file(f) for f in files)
     archived = {json.loads(line)['row']['event_id'] for f in files for line in gzip.open(f, 'rt', encoding='utf-8')}
-    assert archived == {f'e-{a}-{n}' for a in (40, 20, 15) for n in range(4)}   # every deleted row is in the archive
+    assert archived == {f'e-{a}-{n}' for a in (40, 20, 8) for n in range(4)}   # every deleted row is in the archive
     record = json.loads((root / PRUNE_RECORD_NAME).read_text(encoding='utf-8'))
     assert record['schema'] == 'mm.ops_prune.v1' and record['ok'] is True and record['failed'] == []
     assert record['events_archived'] == record['events_pruned'] == 12
-    assert record['removed'] == sorted((NOW - timedelta(days=a)).date().isoformat() for a in (40, 20, 15))
+    assert record['removed'] == sorted((NOW - timedelta(days=a)).date().isoformat() for a in (40, 20, 8))
     # idempotent: a second run finds nothing new and deletes nothing more
     again = Operations(repo, {}).prune(now=NOW)
-    assert again['events']['pruned_rows'] == 0 and _ages(repo) == [2]
+    assert again['events']['pruned_rows'] == 0 and _ages(repo) == [2, 6]
     assert len(list(root.glob('*/*/ops-events-*.jsonl.gz'))) == 3
 
 
@@ -76,7 +76,7 @@ def test_an_unwritable_archive_root_deletes_nothing_and_leaves_no_ok_record(tmp_
     settings.reload()
     repo = _repo(tmp_path)
     result = Operations(repo, {}).prune(now=NOW)
-    assert result['errors'] and _ages(repo) == [2, 15, 20, 40]
+    assert result['errors'] and _ages(repo) == [2, 6, 8, 20, 40]
     assert not (blocker / 'archive' / PRUNE_RECORD_NAME).exists()
 
 
@@ -123,3 +123,11 @@ def test_system_storage_lists_the_archive_with_its_size_and_last_prune(tmp_path,
     assert row['last_cleanup']['text'].endswith(': 3 day(s) archived')
     log_row = sv._store_row(raw['operations-log'], [], today, NOW)
     assert log_row['last_cleanup']['text'].endswith(': 3 day(s) removed') and log_row['level'] == 'ok'
+
+
+def test_no_system_page_reads_raw_events_beyond_the_kept_days():
+    """T-2972: the 7-day rule is safe only while every raw-event window of the System pages fits inside it."""
+    from ideas import ops_board, reliability_day
+    from shared.observability import page_timing
+    keep = int(settings.get('retention', 'operations_events_days'))
+    assert ops_board.BASELINE_DAYS <= keep and page_timing.MAX_DAYS <= keep and reliability_day.MAX_CACHED_DAYS <= keep

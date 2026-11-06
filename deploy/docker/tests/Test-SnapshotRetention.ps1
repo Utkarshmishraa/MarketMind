@@ -24,9 +24,19 @@ function New-Snap([string]$Root, [string]$Stamp, [switch]$Complete, [switch]$Dri
     if ($Complete) { Set-Content -LiteralPath (Join-Path $dir 'COMPLETE') -Value 'done' }
     if ($Drill) { Set-Content -LiteralPath (Join-Path $dir 'DRILL_OK') -Value '{"ok": true}' }
 }
-function Invoke-Retention([string]$Root, [string[]]$Extra = @()) {
+function Invoke-Retention([string]$Root, [string[]]$Extra = @(), [switch]$NoExternalCopy) {
     if ($Extra -notcontains '-Now') { $Extra = @('-Now', $script:clock) + $Extra }
-    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $script -SnapshotRoot $Root -LockName $lockName -LockWaitMinutes 0.02 @Extra 2>&1 | ForEach-Object { "$_" }
+    # T-3028: a temp external drive folder; unless -NoExternalCopy every snapshot has its verified copy there
+    $ext = Join-Path (Split-Path -Parent $Root) 'external'
+    New-Item -ItemType Directory -Path $ext -Force | Out-Null
+    if (-not $NoExternalCopy) {
+        foreach ($s in @(Get-Stamps $Root)) {
+            $copy = Join-Path $ext "$env:COMPUTERNAME-snapshot-$s"
+            New-Item -ItemType Directory -Path $copy -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $copy 'COPIED_FROM') -Value (Join-Path $Root $s)
+        }
+    }
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $script -SnapshotRoot $Root -LockName $lockName -LockWaitMinutes 0.02 -External $ext @Extra 2>&1 | ForEach-Object { "$_" }
     return @{ Exit = $LASTEXITCODE; Out = ($out -join "`n") }
 }
 function Get-Stamps([string]$Root) { @(Get-ChildItem -LiteralPath $Root -Directory | Where-Object Name -match '^\d{8}-\d{6}$' | ForEach-Object Name | Sort-Object) }
@@ -58,6 +68,15 @@ try {
     $log = Get-Log $r
     Check (@($log | Where-Object event -eq 'delete').Count -eq 3) 'keep=1: not every deletion was logged'
     Check ($log[-1].ok -eq $true -and $log[-1].freed_bytes -gt 0) 'keep=1: the summary is not ok or freed nothing'
+
+    # 2b. T-3028: the newest verified snapshot has no verified copy on the external drive -> nothing deleted, said why
+    $r = New-Case 'no-external-copy'
+    New-Snap $r '20261016-220001' -Complete -Drill
+    New-Snap $r '20261017-220002' -Complete -Drill
+    $res = Invoke-Retention $r -NoExternalCopy
+    $last = (Get-Log $r)[-1]
+    Check (($res.Exit -eq 0) -and ((Get-Stamps $r).Count -eq 2)) "no external copy: deleted on D: (exit $($res.Exit))"
+    Check ($last.detail -match 'external drive' -and @($last.kept_no_external_copy) -contains '20261016-220001') "no external copy: $($last | ConvertTo-Json -Compress)"
 
     # 3. keep=2 -> the two newest verified copies stay (and the unverified folder between them)
     $r = New-Case 'keep2'

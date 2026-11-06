@@ -50,5 +50,22 @@ export function liveBar(live, history = []) {
     ...(Number.isFinite(volume) ? { volume } : {}) };
 }
 
+/** The forming candle to draw after `closed`, or null: newer than the last closed candle, with all four prices. */
+export function formingToDraw(closed, candle) {
+  const last = Array.isArray(closed) ? closed.at(-1) : null;
+  if (!candle || (last && candle.time <= last.time)) return null;
+  return [candle.open, candle.high, candle.low, candle.close].every(v => Number.isFinite(Number(v)) && v !== null) ? candle : null;   // T-1124
+}
+
+/**
+ * Owner 6 Nov ("zoom in and out"): every repaint set only the closed candles and added the forming one back afterwards, so
+ * the time scale lost its last bar and regained it; a window panned back from the latest bar stayed one bar further left
+ * each time. The repaint now carries the forming candle, so the bars never shrink and the library keeps the window.
+ */
+export function candlesToPaint(closed, candle) {
+  const forming = formingToDraw(closed, candle);
+  return forming ? [...closed, forming] : closed;
+}
+
 /** "time open high low close" of a drawn live candle, for the chart's data-live-ohlc attribute (tests, live checks). */
 export const liveOhlcText = c => (c ? [c.time, c.open, c.high, c.low, c.close].join(' ') : undefined);

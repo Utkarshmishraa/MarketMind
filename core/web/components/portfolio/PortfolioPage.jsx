@@ -15,7 +15,7 @@ import { brokerHoldingsState } from '@/lib/portfolio-broker';
 import { useTrustedAppAccess } from '@/lib/app-access';
 import { marketSession } from '@/lib/trading-window';
 import { usePortfolio } from '@/hooks/usePortfolio';
-import QuoteAge from './QuoteAge';
+import QuoteAge, {NoQuoteTimeNote} from './QuoteAge';
 import { mapKiteHoldings, holdingValue } from './model';
 import {PageLayout} from '@/components/ui';
 import EmptyState from '@/components/ui/EmptyState';
@@ -36,8 +36,12 @@ const holdingRupees = value => holdingValue(value) == null ? '—' : exactMoney(
 export function KiteHoldingsTable({rows = [], showRupees = false, checkedAt = null, closed = false}) {
   if (!Array.isArray(rows) || rows.length === 0) return null;
   const mappedRows = mapKiteHoldings(rows).valued;
+  const quoteTime = row => row.priceAt || row.price_at || row.priceAsOf || row.price_as_of;
+  // T-3044: no row has a quote time: one line above the table instead of the same words on every row (off-market each row keeps its last close)
+  const noQuoteTime = showRupees && !closed && !mappedRows.some(quoteTime);
   return (
     <div className={styles.kiteCards} data-testid="kite-holding-tiles">
+        {noQuoteTime ? <NoQuoteTimeNote checkedAt={checkedAt} /> : null}
         <table aria-label="Kite holdings from Kite" data-testid="kite-holdings-table">
           <thead><tr>
             <th scope="col">INSTRUMENT</th>
@@ -61,9 +65,9 @@ export function KiteHoldingsTable({rows = [], showRupees = false, checkedAt = nu
               {row.pledgedVisible && <small style={{ display: 'block', color: 'var(--muted)' }}>pledged {holdingNumber(row.pledgedQuantity)}</small>}
             </td>
             {showRupees && <td data-label="AVG COST">{holdingRupees(row.avgPrice)}</td>}
-            {showRupees && <td data-label="LTP">{holdingRupees(row.ltp)}<QuoteAge
-              at={row.priceAt || row.price_at || row.priceAsOf || row.price_as_of} checkedAt={checkedAt}
-              basis={row.priceBasis || row.price_basis} asOf={row.priceAsOf || row.price_as_of} closed={closed} /></td>}
+            {showRupees && <td data-label="LTP">{holdingRupees(row.ltp)}{noQuoteTime ? null : <QuoteAge
+              at={quoteTime(row)} checkedAt={checkedAt}
+              basis={row.priceBasis || row.price_basis} asOf={row.priceAsOf || row.price_as_of} closed={closed} />}</td>}
             <td data-label="DAY CHG%" data-dir={row.dayDirection}>
               {row.dayChangeText}
               {row.dayChange !== null && <span className={styles.pnlTrack} role="img" aria-label={row.dayChangeAccessible}>

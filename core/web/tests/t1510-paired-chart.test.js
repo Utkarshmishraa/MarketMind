@@ -118,9 +118,9 @@ describe('levels: one rule for every pane and timeframe', () => {
     const contract = paneLevels({role: 'contract', symbol: 'NIFTY26O1325200CE', trade: leg, ideas: [idea]}).lines.map(l => l.title);
     expect(contract).toEqual(expect.arrayContaining(['ENTRY 117', 'STOP 104', 'T1 130', 'RULE STOP AT ENTRY 108.00', 'RULE STOP NOW 112.00',
       'RULE T1 131.60', 'YOUR GTT STOP 105.00', 'YOUR GTT TARGET 140.00']));
-    expect(contract.some(t => /INVALIDATION/.test(t))).toBe(false);   // never an underlying price on the premium axis
+    expect(contract.some(t => /Idea stop|Rule stop on/.test(t))).toBe(false);   // never an underlying price on the premium axis
     const under = paneLevels({role: 'underlying', symbol: 'NIFTY', trade: leg, ideas: [idea]}).lines.map(l => l.title);
-    expect(under).toEqual(['INVALIDATION 25,110', 'TRIGGER 25,150 (underlying at entry)', 'RULE INVALIDATION 25,110.00 (underlying points)']);
+    expect(under).toEqual(['Idea stop 25,110 · NIFTY26O1325200CE', 'Idea trigger 25,150 · NIFTY26O1325200CE', 'Rule stop on NIFTY 25,110.00']);
   });
   it('a pane draws the same keys whatever its candles, once each; the Show menu filters MIA and your lines', () => {
     const own = paneLevels({role: 'contract', symbol: 'NIFTY26O1325200CE', trade: leg, ideas: [idea]}).lines;

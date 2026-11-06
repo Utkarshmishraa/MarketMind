@@ -104,8 +104,8 @@ def test_requests_are_counted_by_day_task_client_with_latency_and_errors(tmp_pat
     assert {r["client"]: r["count"] for r in out["by_client"]} == {"mia": 4, "orchestrator": 1}
     assert out["by_task"][0] == {"task": "text/generate", "count": 3, "by_status": {"ok": 3}, "by_reason": {}}
     assert out["by_day"][-1] == {"day": "2026-10-22", "count": 4}
-    assert out["latency"]["sample_size"] == 3 and out["latency"]["p50_seconds"] == 4.0   # knowledge excluded
-    assert out["latency"]["p95_seconds"] == 10.0
+    assert out["latency"]["sample_size"] == 2 and out["latency"]["p50_seconds"] == 2.0   # knowledge and failed excluded (T-3040)
+    assert out["latency"]["p95_seconds"] == 4.0
     assert out["errors"]["requests"] == 4 and out["errors"]["errors"] == 1 and out["errors"]["error_rate"] == 0.25
 
 

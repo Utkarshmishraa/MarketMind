@@ -959,6 +959,17 @@ def previous_session(day: date, closed=None, schedule: Schedule | None = None, *
     return cursor
 
 
+def oldest_kept_session(today: date, keep_sessions: int, closed=None, schedule: Schedule | None = None) -> date:
+    """T-3028 (owner 6 Nov 2026: raw data stays 5 TRADING days in the live stores): the oldest session a hot window of
+    ``keep_sessions`` sessions BEFORE ``today`` still holds (today itself is always held). A day earlier than the
+    answer may leave a live store (its archive permitting). Counted with ``previous_session`` (weekends and closed days
+    skipped, a served special session counts), so a weekend or a holiday never shortens the window."""
+    cursor = today
+    for _ in range(max(0, int(keep_sessions))):
+        cursor = previous_session(cursor, closed, schedule)
+    return cursor
+
+
 def expiry_day(day: date, closed=None, schedule: Schedule | None = None) -> date:
     """T-1652: the day a derivatives contract scheduled to expire on ``day`` expires: ``day`` itself when it is a
     regular session, else the previous regular session (the T-377 holiday rule). A special session on an otherwise
@@ -1040,6 +1051,24 @@ def quiet_since(now: datetime, schedule: Schedule | None = None) -> datetime | N
             return None                           # UNKNOWN / SPECIAL_PENDING: fail closed
         day -= timedelta(days=1)
     return None
+
+
+def no_bar_since(now: datetime, schedule: Schedule | None = None) -> datetime | None:
+    """T-3033: THE "no candle can open" rule: the F&O close (IST) after which no history bar has opened up to ``now``.
+    ``quiet_since``, carried on through the pre-open until the day's first continuous open over every segment (a special
+    session's own open on its day): prices can move from the pre-open, but the first bar opens only then (live 6 Nov:
+    Kite still answered yesterday's day candle at 09:12). None from that open to the F&O close, and fail closed (None)
+    when ``now``'s day or a day walked back is not verified, as ``quiet_since``."""
+    sched = schedule or load()
+    quiet = quiet_since(now, sched)
+    if quiet is not None:
+        return quiet
+    ist = now.astimezone(IST) if now.tzinfo else now.replace(tzinfo=IST)
+    era = sched.era_for(ist.date())
+    opens = [seg["continuous"][0] for seg in era.segments.values() if seg.get("continuous")] if era else []
+    if not opens or ist.time().replace(tzinfo=None) >= min(opens):
+        return None
+    return quiet_since(datetime.combine(ist.date(), time.min, IST), sched)
 
 
 def session_of(at: datetime, schedule: Schedule | None = None) -> date | None:

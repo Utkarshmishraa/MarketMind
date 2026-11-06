@@ -5,7 +5,7 @@ import { testerPageAllowed } from './components/shell/nav';
 import { serviceWritePath, viewOnlyRefused } from './lib/service-write-routes';
 // T-1575: the proxied paths come from the one route table (lib/front-door-routes.json)
 import { isProxiedPath } from './lib/front-door.cjs';
-import { PRIVATE_LINE, canonicalPath, privateReadRefused, privateStripPath, seesOwnerTrades } from './lib/owner-private.mjs';
+import { OWNER_READ_HEADER, PRIVATE_LINE, canonicalPath, privateReadRefused, privateStripPath, seesOwnerTrades } from './lib/owner-private.mjs';
 
 const LOOPBACK_ORIGIN = 'http://127.0.0.1:3000';
 
@@ -63,6 +63,7 @@ export async function middleware(request) {
       const headers = new Headers(request.headers);
       headers.delete(LOOPBACK_WRITE_HEADER);
       headers.delete('x-marketmind-service-token');
+      headers.delete(OWNER_READ_HEADER);
       return NextResponse.rewrite(target, { request: { headers } });
     }
   }
@@ -75,11 +76,14 @@ export async function middleware(request) {
   // rewrite the origin on same-origin service proxies while retaining the backend's existing protections.
   const headers = new Headers(request.headers);
   // T-1768: only the web server's write proxy sets the loopback marker; a browser copy never gets past here
-  const forged = headers.has(LOOPBACK_WRITE_HEADER);
+  // T-3045: the owner-read mark likewise; set below only for the owner on a proxied read
+  const forged = headers.has(LOOPBACK_WRITE_HEADER) || headers.has(OWNER_READ_HEADER);
   headers.delete(LOOPBACK_WRITE_HEADER);
+  headers.delete(OWNER_READ_HEADER);
   if (isProxiedPath(pathname)) {
     if (headers.get('origin')) headers.set('origin', LOOPBACK_ORIGIN);
     headers.delete('x-marketmind-service-token');   // T-1190: only the Next.js server sets it, never the browser
+    if (seesOwnerTrades(accessRole(request.headers))) headers.set(OWNER_READ_HEADER, '1');
     // T-1190: a write goes to the Node route that attaches the service token server-side (lib/service-write-routes.js)
     const writePath = serviceWritePath(request.method, pathname);
     if (writePath) {

@@ -4,7 +4,8 @@
 //   KPI strip  ./paper-board paperKpis: paper trades scored, MarketMind's paper net after costs (4 weeks), how often
 //              target 1 came first against the break-even rate, when the scores were built, replay studies.
 //   bar        PAPER / SIMULATED (REPLAY / SIMULATED), no orders, the score source (Live / Replay) and the Day review link.
-//   cards      Paper scores by idea family (one row per family; the drawer holds its scores) · Session rows ·
+//   cards      T-3068 Paper trades today (./PaperToday: the session's paper trades as they run) ·
+//              Paper scores by idea family (one row per family; the drawer holds its scores) · Session rows ·
 //              Performance by idea type · What each check adds · Research summary (T-2642).
 // The backtest family figures are Idea families' (never repeated here). Container only: hooks/usePaperLedger
 // -> ./paper-board -> PageLayout. Nothing here approves, sizes or places a trade.
@@ -12,6 +13,7 @@ import {useState} from 'react';
 import {PageLayout, Chip} from '@/components/ui';
 import {usePaperLedger} from '@/hooks/usePaperLedger';
 import {usePaperScoreCards} from './PaperLedger';
+import {usePaperTodayCard} from './PaperToday';
 import {usePerformanceCards} from './Performance';   // T-2642 performance matrix + research summary
 import {paperKpis} from './paper-board';
 import {simulationLabel} from './model';
@@ -23,6 +25,7 @@ export default function BacktestPaper() {
   const replay = usePaperLedger('REPLAY');
   const kpis = paperKpis({live: live.isError ? null : live.data, replay: replay.isError ? null : replay.data,
     errors: {paper: live.isError, replay: replay.isError}});
+  const today = usePaperTodayCard();
   const [scores, sessions] = usePaperScoreCards(kind);
   const performance = usePerformanceCards();
   const bar = <div className={own.bar} data-testid="paper-ledger-page">
@@ -39,6 +42,6 @@ export default function BacktestPaper() {
   </div>;
   return <main className={own.screen} data-page="backtest-paper">
     <h1 className="ui-sr">Backtest · Paper</h1>
-    <PageLayout label="Backtest · Paper" kpis={kpis} top={bar} cards={[scores, sessions, ...performance]} />
+    <PageLayout label="Backtest · Paper" kpis={kpis} top={bar} cards={[today, scores, sessions, ...performance]} />
   </main>;
 }

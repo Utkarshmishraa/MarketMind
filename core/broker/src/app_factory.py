@@ -161,6 +161,9 @@ def _bootstrap_schema(
     return True
 
 
+MEMORY_TRIM_SECONDS = 60.0   # T-2984: technical, no trading value
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
@@ -174,6 +177,9 @@ async def lifespan(app: FastAPI):
         backtest_years=settings.backtest_years,
     )
 
+    # T-2984: every minute the free memory glibc holds goes back (shared/memory_trim.py; this service has no pass)
+    from shared import memory_trim
+    stop_trim = memory_trim.start_periodic(MEMORY_TRIM_SECONDS, "broker")
     # Decision-evidence intake for the knowledge store now runs in AIAD (aiad-knowledge-intake timer).
     workers_enabled = 'PYTEST_CURRENT_TEST' not in os.environ and 'pytest' not in __import__('sys').modules
     if workers_enabled:
@@ -195,6 +201,7 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        stop_trim.set()
         if warm is not None:
             warm.stop()
         if workers_enabled:

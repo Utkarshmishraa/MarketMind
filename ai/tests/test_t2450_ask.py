@@ -64,7 +64,8 @@ def test_facts_in_checked_sentences_out_with_sources_provider_and_history(svc, m
     body = r.json()
     assert body["available"] is True and body["withheld"] is None and body["advisory"] is True
     assert body["sentences"] == ["TATASTEEL last traded at 812.5 at 14:32 (Kite).",
-                                 "Support is 801 and resistance is 826.", "The trend is not available."]
+                                 "Support is 801 and resistance is 826.",
+                                 "Not available right now: this share's trend."]   # T-3045: the one gaps line, not the model's sentence
     assert body["provider"]["label"] == "Local AI (qwen3:8b) · explanation only · not advice"
     assert body["subject"] == "TATASTEEL" and len(body["conversation_id"]) == 32
     assert [s["title"] for s in body["sources"]] == [DOC["title"]]

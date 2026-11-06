@@ -280,6 +280,8 @@ def test_t2929_the_closed_leg_chase_check_is_measured_against_the_linked_idea_en
     leg = {"side": "BUY", "entry_price": 72.075}
     kept = chase_check(leg, label, 10.0, True, 88.5)
     assert kept["status"] == "KEPT" and "fill 72.08 vs the idea's entry 88.5" in kept["detail"]
+    assert "18.6% better than the entry" in kept["detail"]   # old: "(-18.6% against you)"
+    assert "11.9% against you" in chase_check({"side": "BUY", "entry_price": 99.0}, label, 10.0, True, 88.5)["detail"]
     assert chase_check({"side": "BUY", "entry_price": 99.0}, label, 10.0, True, 88.5)["status"] == "BROKEN"
     assert chase_check({"side": "SELL", "entry_price": 79.0}, label, 10.0, True, 88.5)["status"] == "BROKEN"
     assert chase_check(leg, label, 10.0, True, None)["status"] == "UNAVAILABLE"

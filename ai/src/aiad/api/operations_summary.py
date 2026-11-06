@@ -98,7 +98,7 @@ class CachedView:
 # ended without an answer, read from its own stored result (runner.py: withheld, model_path, warnings; compacted rows
 # keep model_path and the first warnings). The AI page says each code in words (core/web/lib/ui-core/plain-words.js).
 FAILURE_REASONS = ("answer_withheld", "answer_failed_checks", "answer_too_long", "model_timeout", "model_busy",
-                   "model_down", "request_cancelled", "request_rejected", "service_error", "unknown_reason")
+                   "model_off", "model_down", "request_cancelled", "request_rejected", "service_error", "unknown_reason")
 _LAST_FAILURE = {"VALIDATION_FAILURE": "answer_failed_checks", "CONTEXT_FAILURE": "answer_too_long",
                  "ENVIRONMENT_FAILURE": "model_down"}
 
@@ -118,6 +118,10 @@ def failure_reason(status: str, result: Any) -> str:
         return "service_error"
     if ": cancelled" in said:
         return "request_cancelled"
+    # T-3040: the model runtime (Ollama) did not answer: the AI was off, a state of the machine, not a failed answer
+    quality = result.get("data_quality")
+    if isinstance(quality, dict) and quality.get("runtime") == RUNTIME_DOWN:
+        return "model_off"
     path = [p for p in result.get("model_path") or [] if isinstance(p, dict)]
     last = next((p.get("failure_type") for p in reversed(path) if p.get("failure_type")), None)
     if last == "RESOURCE_FAILURE":
@@ -144,7 +148,7 @@ def requests_view(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
     by_reason: dict[str, Counter[str]] = defaultdict(Counter)
     by_client: Counter[str] = Counter()
     latency: list[float] = []
-    errors_24h = total_24h = 0
+    errors_24h = total_24h = off_24h = 0
     latency_since = now - timedelta(hours=LATENCY_WINDOW_HOURS)
     for created, client, capability, status, seconds, raw in rows:
         at = _parse(created)
@@ -153,16 +157,25 @@ def requests_view(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
         by_day[at.astimezone(IST).date().isoformat()] += 1
         by_task[capability][status] += 1
         by_client[client] += 1
+        reason = None
         if status in ERROR_STATUSES:
             try:
                 result = json.loads(raw) if raw else None
             except ValueError:
                 result = None
-            by_reason[capability][failure_reason(status, result)] += 1
+            reason = failure_reason(status, result)
+            by_reason[capability][reason] += 1
         if at >= latency_since:
-            total_24h += 1
-            errors_24h += status in ERROR_STATUSES
-            if capability.startswith(MODEL_CAPABILITY_PREFIXES) and isinstance(seconds, (int, float)):
+            # T-3040 (live 6 Nov: Errors 86%, Answer time 0.0 s, the day after Ollama stayed stopped all session): a
+            # request made while the AI was off is counted apart, not as a failed answer; a time is an answer's time
+            # (a failed call stores usage.seconds 0.0, and 1,766 of those made the median 0).
+            if reason == "model_off":
+                off_24h += 1
+            else:
+                total_24h += 1
+                errors_24h += reason is not None
+            if (status == "ok" and capability.startswith(MODEL_CAPABILITY_PREFIXES)
+                    and isinstance(seconds, (int, float)) and seconds > 0):
                 latency.append(float(seconds))
     days = [(now.astimezone(IST).date() - timedelta(days=d)).isoformat() for d in range(WINDOW_DAYS - 1, -1, -1)]
     return {
@@ -175,8 +188,9 @@ def requests_view(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
         "by_client": [{"client": c, "count": n} for c, n in by_client.most_common()],
         "latency": {"window_hours": LATENCY_WINDOW_HOURS, "sample_size": len(latency),
                     "p50_seconds": _percentile(latency, 0.50), "p95_seconds": _percentile(latency, 0.95),
-                    "scope": "model requests (market/*, text/*); knowledge calls excluded"},
+                    "scope": "answered model requests (market/*, text/*); failed and knowledge calls excluded"},
         "errors": {"window_hours": LATENCY_WINDOW_HOURS, "requests": total_24h, "errors": errors_24h,
+                   "ai_off_requests": off_24h,   # asked while the model runtime was off: not in requests or errors
                    "error_rate": round(errors_24h / total_24h, 4) if total_24h else None,
                    "statuses": sorted(ERROR_STATUSES)},
     }

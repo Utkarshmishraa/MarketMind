@@ -293,8 +293,11 @@ def test_the_staged_pass_step_saves_the_trial_ideas_through_the_one_commit():
         committed.extend(ideas)
         return len(ideas)
 
+    async def tape(chosen):      # T-2981: the quote read itself is test_t2981_trial_recorded_fills.py
+        return {}
+
     fake = SimpleNamespace(cache=Cache(), _prefetch=prefetch, _lease_picks=lease, _commit=commit, state={},
-                           _prev_context=lambda symbol, today: SimpleNamespace(low=23000.0))
+                           _tape_trial_quotes=tape, _prev_context=lambda symbol, today: SimpleNamespace(low=23000.0))
     saved = asyncio.run(service.IdeasService._paper_trials(fake, at(DAY, 11, 0), [nifty], {"NIFTY": chain},
                                                          at(DAY, 9, 15), 1e18, PARAMS, None))
     assert saved == 1 and [i.family for i in committed] == ["TRIAL_NIFTY_ORB60"]
@@ -316,5 +319,5 @@ def test_the_trials_find_their_index_by_the_staged_targets_option_root():
 
 def test_the_service_keeps_trial_ideas_same_session_only():
     from ideas.ideas import service
-    assert service.TRIAL_FAMILIES == pt.FAMILIES
+    assert service.TRIAL_FAMILIES == pt.PAPER_FAMILIES and pt.FAMILIES < pt.PAPER_FAMILIES   # T-3021: the 44 EMA ideas too
     assert Path(pt.STUDIES / ST.prereg).is_file()

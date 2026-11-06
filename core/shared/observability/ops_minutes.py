@@ -1,6 +1,6 @@
 """T-489: one-minute aggregates of the Operations events, folded in when raw events are pruned.
 
-Raw `operational_events` stay in the observability store for retention.operations_events_days (14). When a day is
+Raw `operational_events` stay in the observability store for retention.operations_events_days (7, T-2972). When a day is
 pruned (archive-before-prune, shared.observability.archive), its rows are first folded into `operational_minutes`
 INSIDE THE SAME TRANSACTION as their DELETE (archive_table_days(before_delete=fold_rows)). So every raw row is counted
 exactly once, at the moment it leaves the hot store: a crash rolls back both the fold and the delete, a late arrival
@@ -15,7 +15,7 @@ from a partial day.
                           the same filter as Operations.summary)
 
 minute_stats() answers any range from both sides (folded minutes + the raw rows still present), so a total does not
-change when a day is pruned. Percentiles cannot be rebuilt from these sums; they stay a raw-window (last 14 days)
+change when a day is pruned. Percentiles cannot be rebuilt from these sums; they stay a raw-window (last 7 days, T-2972)
 figure and in the verified daily ops-events archive files. Pure standard library.
 """
 from __future__ import annotations

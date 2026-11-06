@@ -234,7 +234,7 @@ def test_snapshot_status_route(tmp_path):
     from market_data.snapshots import SnapshotStore
     app = create_app(data=InsightData(FakeKite(), ttl=0), store=SnapshotStore(tmp_path / "s.db"), record=False)
     body = TestClient(app).get("/api/snapshots/status?date=2026-10-05").json()
-    assert body["recording"] is False and body["symbols"] == {} and body["keep_days"] == 0   # T-1066: 0 = keep every day
+    assert body["recording"] is False and body["symbols"] == {} and body["keep_days"] == 5   # T-3028: 5 sessions
 
 
 def test_t1566_option_chain_symbols_route_lists_exactly_what_the_chain_route_serves(tmp_path):

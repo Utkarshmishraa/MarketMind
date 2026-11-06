@@ -108,6 +108,25 @@ def test_batch_route_is_one_kite_call_and_invalid_symbols_never_reach_kite(monke
     assert kite.quotes[1:] == [["NFO:RELIANCE26OCT1400CE"]]
 
 
+def test_batch_route_passes_a_reader_bound_on_its_wait(monkeypatch, tmp_path):
+    """T-2893: ?max_wait_ms bounds a first sight's wait for its Kite fetch (old: the parameter was ignored and the request
+    waited up to OPTION_QUOTE_WAIT); without it the wait is the route's default, as before."""
+    monkeypatch.setattr(chain_mod, "datetime", type("D", (datetime,), {"now": staticmethod(lambda tz=None: NOW)}))
+    data = InsightData(ManyKite(), ttl=3.0)
+    client = TestClient(create_app(data=data, store=SnapshotStore(tmp_path / "s.db"), record=False))
+    seen = []
+    real = data.option_quotes
+
+    async def spy(symbols, wait=None):
+        seen.append(wait)
+        return await real(symbols, wait=wait)
+    monkeypatch.setattr(data, "option_quotes", spy)
+    assert client.get("/api/market/option-quotes", params={"ts": "STOCK126OCT100PE", "max_wait_ms": 350}).status_code == 200
+    assert client.get("/api/market/option-quotes", params={"ts": "STOCK126OCT100PE"}).status_code == 200
+    assert seen == [0.35, None]
+    assert client.get("/api/market/option-quotes", params={"ts": "STOCK126OCT100PE", "max_wait_ms": 2001}).status_code == 422
+
+
 def test_batch_route_limits(monkeypatch, tmp_path):
     monkeypatch.setattr(chain_mod, "datetime", type("D", (datetime,), {"now": staticmethod(lambda tz=None: NOW)}))
     kite = ManyKite()

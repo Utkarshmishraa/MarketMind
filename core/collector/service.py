@@ -636,11 +636,17 @@ class Engine:
         """T-1551: the one owner of the spool keep rule (``data.spool_keep_days``): late-compact, prune, record."""
         self.spool_cleaned = today
         try:
-            return await asyncio.to_thread(self._mods["spool"].clean_spool, self.cfg.data_root, today,
-                                           self.cfg.data.spool_keep_days, self.parquet.compact_ticks)
+            record = await asyncio.to_thread(self._mods["spool"].clean_spool, self.cfg.data_root, today,
+                                             self.cfg.data.spool_keep_days, self.parquet.compact_ticks)
         except Exception as exc:
             emit("spool_clean_failed", error=type(exc).__name__)
             return None
+        # T-3028: then the tick keep rule (``data.ticks_keep_sessions``), after the spool's days are compacted
+        try:
+            await asyncio.to_thread(self.parquet.prune_ticks_archived, today, self.cfg.data.ticks_keep_sessions)
+        except Exception as exc:
+            emit("ticks_prune_failed", error=type(exc).__name__)
+        return record
 
     async def flush_bars(self, day: date) -> None:
         def write() -> None:
@@ -1052,7 +1058,7 @@ class Engine:
             rt.pdc = t.prev_close
         if rt.scan is not None:
             rt.scan.pdc = rt.pdc
-            rt.scan.on_tick(t.ltp, t.ts_recv.timestamp())
+            rt.scan.on_tick(t.ltp, t.ts_recv.timestamp(), t.ts_exchange or t.ts_recv)
         for bar in rt.builder.on_tick(t):
             self._on_1m(rt, bar)
 
@@ -1340,8 +1346,8 @@ class Engine:
         elif price.get("ltp") is not None:
             # T-1319 (live 22 Oct 12:19): NIFTY 50 lost its ticks at 11:21 and the scanner kept 22,750.90 while the
             # response `as_of` said "now", so the Tracker fired false STOP_HIT alerts. The price carries its own tick time.
-            at = rt.last_tick[1] if rt.last_tick is not None else None
-            price["ltp_at"] = at.isoformat() if at else None
+            # T-2902: the scanner's own tick; the display tick is a different one after an out-of-order tick.
+            price["ltp_at"] = v.get("ltp_at")
         return price
 
     def indicators_view(self, symbol: str) -> dict | None:
@@ -1474,7 +1480,8 @@ def create_app(engine: "Engine | None", config_error: str | None = None):
         day = date or engine._today().isoformat()
         rows = await asyncio.to_thread(engine.state_store.signals, day)
         return {"session": day, "mode": engine.cfg.gateway.mode, "strategy_enabled": bool(engine.cfg.rules.enabled),
-                "family_status": "UNPROVEN", "calibrated": False, "signals": rows}
+                "family_status": "UNPROVEN", "calibrated": False, "signals": rows,
+                "record": "delivery log; what ideas received and decided is ideas engine_signals (T-2837)"}
 
     @app.get("/research")
     async def research(date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):

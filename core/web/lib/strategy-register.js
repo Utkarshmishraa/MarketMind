@@ -34,7 +34,12 @@ const TREND_WORDS = {
 const CERT_WORDS = {CERTIFIED: 'passed', NOT_CERTIFIED: 'not passed', REJECTED: 'failed holdout', FAILED: 'failed'};
 const certWords = c => CERT_WORDS[c] || String(c || 'not known').replace(/_/g, ' ').toLowerCase();
 
-const plain = text => plainWords(text ?? '');
+// T-3042 (owner 5 Nov 16:10: no shadow mode): the server's stage word in its reason and change notes reads in the current
+// plain words on every screen; the stage code itself stays the data's.
+const plain = text => {
+  const words = plainWords(text ?? '');
+  return {...words, text: String(words.text).replace(/ [(]SHADOW[)]/g, '').replace(/SHADOW/g, 'watched only')};
+};
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 /** A shared format (lib/ui-core/money.js) of a value, or null when it is missing (the line is then left out). */
 const orNull = (v, format) => (num(v) === null ? null : format(v));

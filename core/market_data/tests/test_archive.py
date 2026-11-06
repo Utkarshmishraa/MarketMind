@@ -49,8 +49,15 @@ def env(tmp_path, monkeypatch):
     monkeypatch.delenv("MIA_ARCHIVE_DIR", raising=False)
     monkeypatch.setenv("MIA_MINUTE_HISTORY_DIR", str(tmp_path / "bars"))
     monkeypatch.delenv("INSIGHT_ARCHIVE_REQUIRED", raising=False)
+    monkeypatch.setenv("MIA_ARCHIVE_OUTBOX", str(tmp_path / "outbox"))   # T-3028: the external-drive receipts
     store = archive.default_store()
     return store, tmp_path
+
+
+def mirrored(tmp_path, day):
+    """T-3028: the day's Kite archive on D: with its external-drive receipt (test_t3028_hot_window.mirrored_day)."""
+    from market_data.tests.test_t3028_hot_window import mirrored_day
+    mirrored_day(tmp_path / "outbox", day, {"oi_chain": 6, "index_snapshots": 3})
 
 
 def test_archive_day_writes_verifiable_manifest_and_is_idempotent(env):
@@ -126,6 +133,8 @@ def test_prune_never_deletes_a_day_without_a_verified_archive(env, monkeypatch):
     record(store, "2026-09-22")
     record(store, DAY)
     archive.archive_day("2026-09-21", now=AFTER_CLOSE)
+    mirrored(tmp, "2026-09-21")
+    mirrored(tmp, "2026-09-22")                                    # E: copy present, market-data archive missing
     deleted = store.prune(datetime(2026, 10, 5, 9, 0, tzinfo=IST))
     assert deleted == 6                                            # 2026-09-21 only (2 symbols x 3 minutes)
     assert store.summary("2026-09-21")["symbols"] == {}
@@ -144,10 +153,12 @@ def test_prune_keeps_a_day_with_more_rows_than_its_archive(env, monkeypatch):
 
 
 def test_prune_without_archive_requirement(env, monkeypatch):
-    store, _ = env
+    store, tmp = env
     monkeypatch.setenv("INSIGHT_SNAPSHOT_DAYS", "7")
     monkeypatch.setenv("INSIGHT_ARCHIVE_REQUIRED", "off")
     record(store, "2026-09-22")
+    assert store.prune(AFTER_CLOSE) == 0                           # T-3028: never without the external-drive copy
+    mirrored(tmp, "2026-09-22")
     assert store.prune(AFTER_CLOSE) == 6
 
 

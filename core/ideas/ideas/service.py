@@ -23,6 +23,7 @@ from uuid import uuid4
 import httpx
 
 import shared.session
+from shared import memory_trim
 
 from shared.contracts.kite_history import close_moved
 from shared.observability.incidents import IncidentLog
@@ -35,6 +36,7 @@ from ideas.ideas.evidence import compute_outcome, entry_event
 from ideas.ideas.index_targets import NIFTY as NIFTY_TARGET, index_targets
 from ideas.ideas.lifecycle import STAGED_FAMILIES, TRACKING_ENDED, Idea, IdeaEvent
 from ideas.ideas import paper_trials
+from ideas.ideas import own_levels
 from ideas.ideas.options import Contract, option_bias
 from ideas.ideas.messages import render_index_levels
 from ideas.ideas.params import QuoteAgeNotConfigured, load_params, quote_max_age_seconds, staged_time
@@ -84,7 +86,8 @@ OPTION_LANE_CHUNK = 4      # T-1312: option underlyings fetched together (= Pass
 # the families simulate_options opens (ideas/simulate.py); one per symbol, side and session
 INTRADAY_OPTION_FAMILIES = frozenset({"INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN"})
 # T-2960 / T-2965 / T-2782: the forward paper trial families (ideas/ideas/paper_trials.py): same-session option ideas
-TRIAL_FAMILIES = paper_trials.FAMILIES
+# T-3021: the engine's 44 EMA paper ideas are followed the same way (one session, flat by the plan exit)
+TRIAL_FAMILIES = paper_trials.PAPER_FAMILIES
 OPTION_LANE_SESSIONS = 5       # sessions of the 5-minute series the slow option lane re-simulates (simulate_options)
 OPTION_CARRY_MAX_SESSIONS = 10  # T-1887 UNCALIBRATED: sessions a carried intraday option idea is followed (opening incl.)
 FIVE_MINUTE_WINDOW_DAYS = 7    # calendar days of 5-minute bars the slow lane and the volume profile share (five_minute_start)
@@ -462,6 +465,7 @@ class IdeasService:
         # default kite_history = the behaviour before stage 3) and the leases that record their stream
         self.option_bars = bar_source.KITE_HISTORY
         self._option_tokens: set[int] = set()
+        self._entry_spots: dict = {}   # T-3024: levels._spot_at_entry's settled answers (today's)
         self.stream_leases = StreamLeases()
         self.cache_day: date | None = None
         self.save_lock = asyncio.Lock()          # policy + save of one pass at a time (fetches overlap freely)
@@ -1426,6 +1430,10 @@ class IdeasService:
         created += await self._equity_sweep(background, tokens, start, now, deadline, params, sectors)
         stage_timing.lap("equity_quiet_wall_s", mark)
         mark = stage_timing.clock()
+        own_open, own_events = await self._advance_own_levels(now, tokens, params, deadline)   # T-1491
+        created += own_events
+        stage_timing.lap("own_levels_s", mark)
+        mark = stage_timing.clock()
         await self._persist_bars(today)
         stage_timing.lap("persist_bars_s", mark)
         history = self.history_calls["slow"] - history_before
@@ -1434,7 +1442,7 @@ class IdeasService:
             last_slow_pass_seconds=round(clk.monotonic() - began, 1),
             slow_symbols=len(watch) + len(background) + len(candidates),
             slow_equity_urgent=len(watch), slow_equity_quiet=len(background), slow_equity_triggered=len(triggered),
-            slow_option_lane=lane, slow_history_calls=history)
+            slow_option_lane=lane, slow_history_calls=history, own_levels_open=own_open)
         _log.info("idea_slow_pass seconds=%.1f equity_urgent=%d equity_quiet=%d option_candidates=%d option_reached=%d"
                   " option_skipped=%d option_entries=%d option_late=%d option_max_entry_delay_s=%s history_calls=%d",
                   clk.monotonic() - began, len(watch), len(background), lane["candidates"], lane["reached"],
@@ -1443,17 +1451,72 @@ class IdeasService:
                                 {"mode": mode, "equity_urgent": len(watch), "equity_quiet": len(background),
                                  "option_candidates": lane["candidates"], "option_reached": lane["reached"],
                                  "option_first": len(due), "history_calls": history, "created": created,
-                                 "open_past_ideas": len(_SETTLED_PAST.get()[1])})
+                                 "open_past_ideas": len(_SETTLED_PAST.get()[1]), "own_levels_open": own_open})
         return created
+
+    async def _advance_own_levels(self, now: datetime, tokens: dict[str, int], params: dict,
+                                  deadline: float) -> tuple[int, int]:
+        """T-1491: the open ideas that keep to their own stored levels (IdeaStore.own_levels_open, bounded), on the bars
+        closed since their last stored event; an idea with a new event is saved. Not through ``_commit``: the budget and
+        the duplicate rule decide new entries and would re-decide a stored idea's ``notify``; its stored routing stands.
+        A series that cannot be read this pass (failed, or the budget is over) waits for the next pass, never skipping a
+        bar. Returns (how many are open, how many alerts the save created)."""
+        rows = await asyncio.to_thread(self.store.own_levels_open)
+        plans: list[tuple[Idea, int, int, int | None, datetime]] = []
+        for row in rows:
+            try:
+                idea = idea_from_stored(row)
+                start = shared.session.fetch_start(idea.events[-1].at.astimezone(IST).date())
+                held = tokens.get(idea.symbol)
+                token = held if idea.kind != "OPTION" else int(idea.contract["instrument_token"])
+            except (IndexError, KeyError, TypeError, ValueError):
+                continue   # an unreadable record or an unknown session: nothing is decided on a guess
+            if token is not None:
+                plans.append((idea, bar_minutes(idea.family, idea.kind), token, held, start))
+        if not plans:
+            return len(rows), 0
+        interval = {5: "5m", 15: "15m"}
+        requests = [(token, interval[minutes], start) for _, minutes, token, _, start in plans]
+        ok = await self._prefetch(requests, now, False, deadline)
+        spots = [(held, "5m", start) for idea, _, _, held, start in plans if idea.kind == "OPTION" and held is not None]
+        if spots:
+            await self._prefetch(spots, now, False, deadline)   # the invalidation exit reads them when present
+        daily = await asyncio.to_thread(self._daily_many, sorted({p[0].symbol for p in plans if p[0].kind != "OPTION"}))
+        moved: list[Idea] = []
+        for (idea, minutes, token, held, start), good in zip(plans, ok):
+            if not good:
+                continue
+            option = idea.kind == "OPTION"
+            contexts = () if option else daily_contexts(
+                idea.symbol, daily.get(idea.symbol) or [], lookback=params["equity"]["breakout"]["lookback_sessions"])
+            spot = self.cache.bars(held, "5m", start) if option and held is not None else None
+            try:
+                if own_levels.advance(idea, self.cache.bars(token, interval[minutes], start), minutes, now, params,
+                                      contexts, spot):
+                    moved.append(idea)
+            except (KeyError, TypeError, ValueError) as exc:   # one bad record never stops the pass; nothing is saved
+                _log.warning("idea_own_levels_failed idea_id=%s symbol=%s error=%s", idea.idea_id, idea.symbol,
+                             type(exc).__name__)
+        if not moved:
+            return len(rows), 0
+        async with self.save_lock:
+            created = await asyncio.to_thread(self.store.save_ideas, moved, None, None, now,
+                                              live_session=now.astimezone(IST).date(),
+                                              own_levels=frozenset(i.idea_id for i in moved))
+            self._note_latency(self.store.last_save, now)
+            await asyncio.to_thread(self._record_outcomes, moved, None)
+        return len(rows), len(created)
 
     async def _record_pass(self, lane: str, now: datetime, today: date, seconds: float, stages: dict,
                            counts: dict) -> None:
         """T-3013 / T-2943: this pass's line in pass-timings/<session>.jsonl (pass_record): wall seconds, the stage
-        seconds and counts, and the heap gauge. Measurement only; never fails the pass."""
+        seconds and counts, and the heap gauge. Measurement only; never fails the pass. T-2943: first the free memory
+        glibc holds goes back to the system (shared.memory_trim), and the line says how much that was."""
+        trimmed = await asyncio.to_thread(memory_trim.trim)
         if self.pass_log_dir is None:
             return
         try:
-            heap = pass_record.heap_gauge(self)
+            heap = {**pass_record.heap_gauge(self), **trimmed}
         except Exception as exc:  # noqa: BLE001 - measurement never fails a pass
             heap = {"error": type(exc).__name__}
         row = {"at": now.isoformat(), "lane": lane, "seconds": round(seconds, 2),
@@ -2348,7 +2411,7 @@ class IdeasService:
                 lane_ideas += await work(batch, at, urgent, lane_deadline, save_each_chunk, pending, pending_quotes)
             if pending and clk.monotonic() < lane_deadline:
                 wait = min(SECOND_LOOK_WAIT_S, max(0.0, lane_deadline - clk.monotonic()))
-                await liquidity.await_background(sorted(pending_quotes), wait)
+                await liquidity.second_look_wait(sorted(pending_quotes), wait)
                 again = list(pending.values())
                 counts["second_look"] += len(again)
                 still: dict[str, tuple] = {}
@@ -2519,7 +2582,7 @@ class IdeasService:
         nifty1 = self.cache.bars(nifty.token, "1m", session_start)
         nifty5 = pt.five_minute(nifty1, at)
         state: dict[str, str] = {}
-        plans = []
+        plans, waiting = [], []
         for trial in pt.TRIALS:
             target = by_root.get(trial.root)
             if target is None:
@@ -2553,20 +2616,29 @@ class IdeasService:
                               prev_low=getattr(prev, "low", None), history=history)
             if pl is None:
                 state[trial.ticket] = why
+                if why == pt.WAITING_ENTRY and open_ids is None and (c := pt.waiting_contract(
+                        trial, p, params, day, contracts.get(trial.root, []), nifty=nifty5,
+                        prev_low=getattr(prev, "low", None), history=history)) is not None:
+                    waiting.append(c)
                 continue
             plans.append((pl, p, day))
-        if plans:
-            picks = {pl.contract.instrument_token: pl.contract.tradingsymbol for pl, _, _ in plans}
-            await self._lease_picks(picks, params)   # T-2430: on the stream (the paper ledger's quote tape), when on
-            await self._prefetch([(token, "1m", session_start) for token in picks], at, False, deadline)
-        ideas = []
+        planned = {pl.contract.instrument_token: pl.contract.tradingsymbol for pl, _, _ in plans}
+        # T-2430 / T-2981: on the stream from the signal on, when ideas.option_bars_lease_picks is on
+        if planned or waiting:
+            await self._lease_picks({**planned, **{c.instrument_token: c.tradingsymbol for c in waiting}}, params)
+        if planned:
+            await self._prefetch([(token, "1m", session_start) for token in planned], at, False, deadline)
+        ideas, quoted = [], list(waiting)
         for pl, p, day in plans:
             idea, why = pt.idea_of(pl, p, params, day, self.cache.bars(pl.contract.instrument_token, "1m", session_start),
                                    contract_payload)
             state[pl.trial.ticket] = why or ("open" if idea.status == "ACTIVE" else "closed")
+            if idea is None or idea.status == "ACTIVE":
+                quoted.append(pl.contract)
             if idea is not None and (open_ids is None or idea.idea_id in open_ids):
                 ideas.append(idea)
-        self.state["paper_trials"] = {"at": at.isoformat(), "trials": state}
+        self.state["paper_trials"] = {"at": at.isoformat(), "trials": state,
+                                      "quotes": await self._tape_trial_quotes(quoted)}
         # saved only when a trial idea changed since the last pass (a new event or status): no whole-day commit a minute
         seen = self.state.setdefault("paper_trials_saved", {})
         changed = [i for i in ideas if seen.get(i.idea_id) != (len(i.events), i.status)]
@@ -2575,6 +2647,22 @@ class IdeasService:
         saved = await self._commit(changed, [], at, params, {}, None)
         seen.update({i.idea_id: (len(i.events), i.status) for i in changed})
         return saved
+
+    async def _tape_trial_quotes(self, contracts: list[Contract]) -> dict[str, str]:
+        """T-2981 (owner decision 6 Nov 2026 05:40 IST): a trial idea has no inbox card, so no card quote prices its
+        paper entry; only the recorded tape can (paper_ledger.entry_fill TAPE), and the stream's ticks alone never reach
+        that tape. The waiting read (stream first, else one REST batch; live quotes only, nothing while the market is
+        quiet) tapes what it got, so the fill is a recorded price only when a real quote existed then, otherwise it
+        stays FALLBACK = MODELLED. Evidence only: nothing reads this answer to decide anything. -> {tradingsymbol:
+        "recorded" or the reason} for the pass state. Never raises."""
+        if not contracts:
+            return {}
+        answers = await liquidity.prefetch_contract_quotes([contract_payload(c) for c in contracts]) or {}
+        out = {}
+        for c in contracts:
+            quote, why = answers.get(c.tradingsymbol.upper()) or (None, "no quote was returned")
+            out[c.tradingsymbol] = "recorded" if quote else str(why)[:120]
+        return out
 
     def _record_near_misses(self, rows: list[tuple[str, dict]], at: datetime, today: date) -> None:
         """T-2040: append each index side's watch-rule near miss to the idea journal (a row only when the blocking

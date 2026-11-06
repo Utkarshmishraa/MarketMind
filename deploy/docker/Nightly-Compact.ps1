@@ -9,6 +9,11 @@
   one full VACUUM that switches the file to incremental auto_vacuum; afterwards only PRAGMA incremental_vacuum. The
   ideas service keeps running (WAL; its writers wait their busy_timeout).
 
+  T-3028 (owner 6 Nov 2026: option-chain snapshots stay 5 trading days in snapshots.db): the same tool, thresholds and
+  container shape then compact each database of "compaction".also (snapshots.db on insight-data-state: its prune frees
+  most of the file once, and a file keeps its peak size without a VACUUM); one JSON line per database, then one summary
+  line last (ok only when every database was ok).
+
   Refused inside the trading-day hold (MarketHoursHold.ps1, holiday-aware) and never in parallel with a deploy (the
   Run-Docker lock). Prints the tool's one JSON line last. -DryRun prints the docker command instead of running it;
   -Image, -Now, -CalendarFile and -LockName exist for deploy\docker\tests\Test-NightlyCompact.ps1.
@@ -49,20 +54,36 @@ if (-not $Image) {
     if (-not $Image) { Write-Output (@{ ok = $false; action = 'failed'; reason = "container $Prefix-ideas is not there: no image to compact with" } | ConvertTo-Json -Compress); exit 1 }
 }
 $mount = '/v'
-$db = "$mount/$($spec.database)"
-$tmp = "$mount/$($spec.tmp)"
-$run = @('run', '--rm', '--network', 'none', '--user', '10001:10001', '--cpus', '1', '-v', "$Prefix-$($spec.volume):$mount", $Image,
-         'nice', '-n', '19', 'ionice', '-c', '3', 'python', '-m', 'shared.observability.compaction',
-         '--db', $db, '--tmp', $tmp, '--min-free-mb', "$($spec.min_free_mb)", '--min-free-ratio', "$($spec.min_free_ratio)")
-if ($DryRun) { Write-Output ("docker " + ($run -join ' ')); exit 0 }
+$targets = @([pscustomobject]@{ volume = $spec.volume; database = $spec.database }) + @($spec.also | Where-Object { $_ })
+$runs = @()
+foreach ($t in $targets) {
+    $runs += ,@('run', '--rm', '--network', 'none', '--user', '10001:10001', '--cpus', '1', '-v', "$Prefix-$($t.volume):$mount", $Image,
+        'nice', '-n', '19', 'ionice', '-c', '3', 'python', '-m', 'shared.observability.compaction',
+        '--db', "$mount/$($t.database)", '--tmp', "$mount/$($spec.tmp)", '--min-free-mb', "$($spec.min_free_mb)", '--min-free-ratio', "$($spec.min_free_ratio)")
+}
+if ($DryRun) { foreach ($run in $runs) { Write-Output ("docker " + ($run -join ' ')) }; exit 0 }
 
+$results = @(); $code = 0
 $lock = Enter-RunDockerLock -Action 'compact-observability' -WaitMinutes 20 -Name $LockName
 try {
-    $out = @(& docker @run 2>&1 | ForEach-Object { "$_" })
-    $code = $LASTEXITCODE
+    foreach ($run in $runs) {
+        $out = @(& docker @run 2>&1 | ForEach-Object { "$_" })
+        if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
+        $json = @($out | Where-Object { $_.StartsWith('{') })
+        $line = if ($json.Count) { $json[-1] } else { (@{ ok = $false; action = 'failed'; reason = ($out -join ' ') } | ConvertTo-Json -Compress) }
+        $results += [pscustomobject]@{ Database = $run[$run.IndexOf('--db') + 1]; Line = $line }
+    }
 } finally {
     $lock.ReleaseMutex(); $lock.Dispose()
 }
-$json = @($out | Where-Object { $_.StartsWith('{') })
-if ($json.Count) { Write-Output $json[-1] } else { Write-Output (@{ ok = $false; action = 'failed'; reason = ($out -join ' ') } | ConvertTo-Json -Compress) }
+if ($results.Count -eq 1) { Write-Output $results[0].Line; exit $code }
+$parts = @()
+foreach ($r in $results) {
+    Write-Output $r.Line
+    $body = $null; try { $body = $r.Line | ConvertFrom-Json } catch { }
+    $parts += [ordered]@{ db = $r.Database; ok = ($body -and $body.ok -eq $true); action = $(if ($body) { $body.action } else { 'failed' })
+        reason = $(if ($body) { $body.reason } else { $r.Line }); bytes_before = $(if ($body) { $body.bytes_before }); bytes_after = $(if ($body) { $body.bytes_after }) }
+}
+Write-Output ([ordered]@{ ok = (@($parts | Where-Object { -not $_.ok }).Count -eq 0)
+    action = (@($parts | ForEach-Object { "$($_.db): $($_.action)" }) -join '; '); databases = $parts } | ConvertTo-Json -Compress -Depth 5)
 exit $code

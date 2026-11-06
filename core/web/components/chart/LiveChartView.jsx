@@ -9,7 +9,7 @@ import { candleSession } from '@/lib/market-day';
 // render every state. The chart canvas itself is passed in as `chartSlot` by LiveChart.
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import styles from './LiveChart.module.css';
-import { RANGES, TIMEFRAMES, indicatorColor, rangeForTimeframe } from '@/lib/chart-history';
+import { RANGES, TIMEFRAMES, ideaContractWords, indicatorColor, rangeForTimeframe } from '@/lib/chart-history';
 import { CHART_INDICATORS as INDICATORS } from './catalogue';
 import { hmText } from '@/lib/market-calendar';
 import PairedChart from './PairedChart';
@@ -234,7 +234,7 @@ function TimeframeWhy({ range }) {
   );
 }
 
-function LevelsCard({ groupsOn, show, onFocusLevel, lines, mineNotes, hasTrade, why, trendReason = '', loading = false }) {
+function LevelsCard({ groupsOn, show, onFocusLevel, lines, mineNotes, hasTrade, why, loading = false }) {
   return (
     // T-1394 (t617 axe "scrollable-region-focusable"): in the context column this card scrolls (overflow-y auto) and,
     // with no level drawn, holds no button, so a keyboard user could not scroll it; the card itself takes focus
@@ -243,7 +243,7 @@ function LevelsCard({ groupsOn, show, onFocusLevel, lines, mineNotes, hasTrade, 
       <ul className={styles.levelList} aria-label="Trade levels">
         {lines.map(l => (
           <li key={l.id} data-group={l.group}>
-            <button type="button" className={styles.levelButton} data-testid="live-chart-level" aria-label={`Focus chart on ${l.title} at ${fixed(l.price)}`} onClick={() => onFocusLevel(l)}>
+            <button type="button" className={styles.levelButton} data-testid="live-chart-level" aria-label={`Focus chart on ${l.title} at ${fixed(l.price)}`} title={l.source || undefined} onClick={() => onFocusLevel(l)}>
               <i aria-hidden="true" className={styles.swatch} style={{ borderTopColor: l.color, borderTopStyle: LINE_STYLE_CSS[l.lineStyle] || 'solid', borderTopWidth: (l.lineWidth || 1) + 1 }} />
               <span className={styles.levelName}><span className={styles.num}>{l.title}</span>
                 {l.source ? <small className={styles.levelSource} data-testid="live-chart-level-source">{l.source}</small> : null}</span>
@@ -256,7 +256,6 @@ function LevelsCard({ groupsOn, show, onFocusLevel, lines, mineNotes, hasTrade, 
       {lines.length === 0 && !loading && <EmptyState title="No levels drawn" reason="No level group is on, or this symbol has no levels yet. Switch a group on in the Lines menu to draw its levels here." />}
       {hasTrade && show?.mine && mineNotes.map(n => <p key={n} className={styles.reason} data-mine-note>{n}</p>)}
       {hasTrade && <p className={styles.dim}>My trade lines are drawn {styleWord(MINE_STYLES.avg)} in the text colour, stops red and targets green; market levels are grey dashes. <Why label="open average and first entry" text={why.average} /></p>}
-      {groupsOn.trend !== false && trendReason && <p className={styles.reason} data-testid="live-chart-trend-reason">{trendReason}</p>}
     </section>
   );
 }
@@ -305,12 +304,20 @@ function YourTradeCard({ trade: t, nowMs }) {
   );
 }
 
+// Owner 6 Nov ("I don't see the current trend line"): what each drawn line is, where it is only a projection and where
+// price has gone through it; with no current line, the plain reason. Under the chart, never a signal.
+function TrendNote({ trend, on }) {
+  const words = [trend?.reason, ...(trend?.notes || [])].filter(Boolean);
+  if (!on || !words.length) return null;
+  return <p className={styles.reason} data-testid="live-chart-trend-note"><b>Trend lines</b> (dashed; a drawing aid, not a signal). {words.join(' ')}</p>;
+}
+
 function PastIdeasCard({ ideas, loading = false }) {
   return (
     <section className={styles.card} aria-labelledby="live-chart-ideas" data-testid="live-chart-ideas">
       <h2 id="live-chart-ideas" className={styles.cardHead}>Past ideas on this symbol</h2>
       {ideas.length ? <ul className={styles.fillList}>
-        {ideas.map(i => <li key={i.id ?? i.symbol}>{i.kind === 'OPTION' ? 'Option idea' : 'Stock idea'} · {String(i.status || '').toLowerCase()}{i.underlying_invalidation != null ? ` · invalidation ${fixed(i.underlying_invalidation)} (underlying)` : ''}</li>)}
+        {ideas.map(i => <li key={i.id ?? i.symbol}>{i.kind === 'OPTION' ? 'Option idea' : 'Stock idea'} · {String(i.status || '').toLowerCase()}{i.underlying_invalidation != null ? ` · stop on the underlying ${fixed(i.underlying_invalidation)}` : ''}{ideaContractWords(i).name ? ` · ${ideaContractWords(i).name}` : ''}</li>)}
       </ul> : loading ? <Loading label="Loading the past ideas" lines={1} /> : <EmptyState title="No idea on this symbol today" reason="An idea shows here when the Desk raises one for this symbol." today />}
       <p><a href="/orchestrator">Open the Desk ›</a></p>
     </section>
@@ -418,6 +425,7 @@ export function LiveChartView(p) {
                 </p>
               </details>
             </div>
+            <TrendNote trend={d.trend} on={p.groupsOn?.trend !== false} />
             {d.underlyingNote && <div className={styles.banner} data-kind="frozen" role="status">{d.underlyingNote} <Why label="frozen zone" text={why.frozen} /></div>}
             {p.note && <div className={styles.banner} data-kind="info" role="status">{p.note}</div>}
             {/* T-2320: the option chain's OI levels say where they come from, how old they are and that they are untested context */}
@@ -448,7 +456,7 @@ export function LiveChartView(p) {
                 <h2 className={styles.cardHead}>{title}</h2><Loading label={`Loading ${String(title).toLowerCase()}`} lines={lines} />
               </section>))}
           </div> : null}
-          <LevelsCard trendReason={d.trend?.reason || ''} groupsOn={p.groupsOn} show={show} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why}
+          <LevelsCard groupsOn={p.groupsOn} show={show} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={!!view.trade} why={why}
             loading={firstLoad} />
           <HighLowCard facts={session} timeframe={p.timeframe} loading={firstLoad} />
           <PastIdeasCard ideas={p.symbolIdeas || []} loading={Boolean(p.symbolIdeasLoading)} />

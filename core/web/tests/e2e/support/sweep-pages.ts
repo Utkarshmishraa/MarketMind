@@ -107,6 +107,7 @@ export const PAGES: {name: string; path: string; when: Date | string | number; m
     await mockShell(page);
     await page.route('**/api/ideas/backtest/families*', r => r.fulfill(json(FAMILIES)));
     await page.route(u => u.pathname.endsWith('/api/ideas/paper-ledger'), r => r.fulfill(json(PAPER(new URL(r.request().url()).searchParams.get('kind') || 'LIVE'))));
+    await page.route(u => u.pathname.endsWith('/api/ideas/paper-today'), r => r.fulfill(json({status: 'OK', basis: 'PAPER', session: '2026-10-30', is_today: false, in_session: false, counts: {}, open: {count: 0}, closed: {count: 0}, rows: []})));   // T-3068
     await page.route('**/api/ideas/test-day/runs*', r => r.fulfill(json({days: ['2026-10-21'], runs: [], label: 'TEST / HISTORICAL REPLAY (SIMULATED)'})));
   }})),
   ...['/system', '/system?view=kite', '/system?view=services', '/system?view=storage', '/system?tab=ai']

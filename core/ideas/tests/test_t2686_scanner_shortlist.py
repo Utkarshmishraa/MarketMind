@@ -107,7 +107,9 @@ def test_the_shortlist_leads_the_screen_lane_even_when_not_hot(tmp_path, monkeyp
     tuned(service)
     targets = [("NIFTY 50", 256265, "NIFTY")] + [(n, i + 1, n) for i, n in enumerate(names)]
     now = clk.monotonic()
-    service._staged_seen = {n: now - (300.0 if n < "S006" else 10.0) for n in names}   # S006.. seen recently
+    # S006.. seen recently; the older ones inside the cold window, so none is due yet (test_t3007 covers the window)
+    older = service.tuning.cold_refresh_s - 10.0
+    service._staged_seen = {n: now - (older if n < "S006" else 10.0) for n in names}
     distance = {n: (0.1 if n in ("S000", "S001") else 2.0) for n in names}             # S000, S001 hot
     armed, screen = service._fast_lanes(targets, [], distance, True, shortlist=("S009", "S007"))
     assert [t[0] for t in armed] == ["NIFTY 50"]

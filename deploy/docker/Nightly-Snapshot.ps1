@@ -16,8 +16,10 @@
   fixed-clock test (deploy\docker\tests\Test-NightlySnapshotHold.ps1).
 
   T-1066 (owner 19 Oct): after the snapshot, Mirror-Archive.ps1 copies the finished Kite-data archive days (the 16:45
-  kite_archive batch job's outbox) to the external drive, verifies their checksums and clears them from the outbox, and
-  one "mirror" line is appended to nightly.jsonl. A missing drive or a failed copy never fails the snapshot (the days
+  kite_archive batch job's outbox) to the external drive, verifies their checksums and records each verified day with a
+  receipt (T-3028: the day stays on D: as the compressed archive), and one "mirror" line is appended to nightly.jsonl.
+  T-3028: after a VERIFIED snapshot, Copy-BackupToDrive.ps1 -Kind snapshot copies it to the external drive (one
+  "external_copy" line); the separate clean-up step deletes older snapshots on D: only once that copy exists. A missing drive or a failed copy never fails the snapshot (the days
   wait in the outbox for the next night). Runs only for the real snapshot root, or with -MirrorScript (tests).
 
   T-1649: after a VERIFIED snapshot (ok), Nightly-Compact.ps1 compacts the Operations database (one "compact" line in
@@ -39,6 +41,7 @@ param(
     [string]$RunDockerScript = '',
     [string]$MirrorScript = '',
     [string]$CompactScript = '',  # T-1649: Nightly-Compact.ps1 (tests pass a stub)
+    [string]$CopyScript = '',     # T-3028: Copy-BackupToDrive.ps1 (tests pass a stub)
     [string]$EngineProbe = '',    # T-2147: a script that exits 0 when the Docker engine answers (tests pass a stub)
     [ValidateRange(0, 60)] [int]$EngineWaitMinutes = 10
 )
@@ -152,6 +155,24 @@ if ($CompactScript -and $entry.ok) {
         $compact.detail = $_.Exception.Message
     }
     Add-Content -LiteralPath $log -Value ($compact | ConvertTo-Json -Compress) -Encoding utf8
+}
+
+# ── T-3028: copy the verified snapshot to the external drive (Copy-BackupToDrive.ps1 -Kind snapshot; never fails the
+# snapshot). The separate clean-up step deletes older snapshots on D: only once this copy exists (owner 6 Nov 2026). ──
+if (-not $CopyScript -and -not $SnapshotRoot) { $CopyScript = Join-Path $PSScriptRoot 'Copy-BackupToDrive.ps1' }
+if ($CopyScript -and $entry.ok) {
+    . (Join-Path $PSScriptRoot 'DataVolumes.ps1')
+    $external = [string](Get-MmVolumeSettings).AfterClose.external_copy
+    $copy = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); event = 'external_copy'; exit = $null; target = $external; detail = '' }
+    try {
+        $localData = Split-Path -Parent $snapRoot
+        $cpout = & powershell -NoProfile -ExecutionPolicy Bypass -File $CopyScript -Target $external -Kind snapshot -LocalData $localData 2>&1 | ForEach-Object { "$_" }
+        $copy.exit = $LASTEXITCODE
+        $copy.detail = (@($cpout) | Select-Object -Last 1) -join ''
+    } catch {
+        $copy.detail = $_.Exception.Message
+    }
+    Add-Content -LiteralPath $log -Value ($copy | ConvertTo-Json -Compress) -Encoding utf8
 }
 
 # ── T-1066: copy the market-data archive to the external drive (never fails the snapshot) ──

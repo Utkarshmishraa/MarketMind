@@ -11,7 +11,7 @@
 // ideas service without the stream route is asked the one-piece way.
 import {useCallback, useEffect, useReducer, useRef, useState} from 'react';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
-import {ASK_PATH, ASK_STREAM_PATH, EVIDENCE_PATH, askBody, askReducer, citeMark, factRows, initialAsk, providerLabel, readAskStream,
+import {ASK_PATH, ASK_STREAM_PATH, askBody, evidencePath, askReducer, citeMark, factRows, initialAsk, providerLabel, readAskStream,
   sourceLines} from '@/lib/ask-marketmind';
 import {ASK_EVENT, symbolFromSearch} from '@/lib/ask-open';
 import AskButton from './AskButton';
@@ -35,7 +35,7 @@ function FactsCard({turn}) {
   const rows = factRows(turn.facts);
   return (
     <section className={styles.facts} aria-label="Facts (computed by MarketMind, no AI)" data-testid="ask-facts">
-      <h3 className={styles.factsHead}>Facts · computed, no AI{turn.facts?.symbol ? ` · ${turn.facts.symbol}` : turn.facts?.market_symbol ? ` · market (${turn.facts.market_symbol})` : ''}</h3>
+      <h3 className={styles.factsHead}>Facts · computed, no AI{turn.facts?.contract ? ` · ${turn.facts.contract_name || turn.facts.contract}` : turn.facts?.symbol ? ` · ${turn.facts.symbol}` : turn.facts?.market_symbol ? ` · market (${turn.facts.market_symbol})` : ''}</h3>
       <dl>
         {rows.map((r) => (
           <div key={r.key} className={styles.fact} data-available={r.available ? 'true' : 'false'}>
@@ -106,7 +106,7 @@ export default function AskMarketMind({search = '', openWith = null}) {
     if (body.question.length < 3) return;
     dispatch({type: 'ask', question: body.question, symbol: body.symbol});
     const base = orchestratorBaseUrl();
-    const facts = fetchJson(`${base}${EVIDENCE_PATH}${body.symbol ? `?symbol=${encodeURIComponent(body.symbol)}` : ''}`)
+    const facts = fetchJson(`${base}${evidencePath(body)}`)
       .then((f) => dispatch({type: 'facts', facts: f}))
       .catch((e) => dispatch({type: 'factsFailed', reason: e.message}));
     const whole = async (answer, card) => {   // a one-piece answer: its checked sentences shown one by one

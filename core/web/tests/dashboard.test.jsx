@@ -356,12 +356,16 @@ describe('UNAVAILABLE paths', () => {
 describe('from the desk', () => {
   // T-2507 (design 8.2): the To approve table (premium vs entry, CHASE / DECIDE) left; the Desk decides, the Dashboard
   // says how many ideas wait, in one line that opens the Desk, and nothing at 0
-  it('Ideas on the Desk: one line "N waiting ›" to the Desk, "No idea waiting" at 0 (T-2555: always in its place), no internal words', () => {
-    const five = { ...monitor, counts: { ...monitor.counts, queue: 5 } };
-    expect(deskWaiting(five)).toEqual({ count: 5, asOf: monitor.as_of });
-    const html = page(ist(D, '11:42:07'), { monitor: { data: five, error: '' } }).html;
-    expect(html).toMatch(/data-card="desk"[\s\S]*Ideas on the Desk[\s\S]*href="\/orchestrator">5 waiting ›/);
+  it('Ideas on the Desk: only Ready - verified ideas count as ready; watch-only ones are counted apart (owner 6 Nov, T-2953), "No idea waiting" at 0, no internal words', () => {
+    const row = desk_action => ({ symbol: 'X', desk_action });
+    const ready = { ...monitor, counts: { ...monitor.counts, queue: 3 }, queue: { items: [row('TAKE'), row('TAKE'), row('WATCH')] } };
+    expect(deskWaiting(ready)).toEqual({ count: 2, watching: 1, asOf: monitor.as_of });
+    const html = page(ist(D, '11:42:07'), { monitor: { data: ready, error: '' } }).html;
+    expect(html).toMatch(/data-card="desk"[\s\S]*Ideas on the Desk[\s\S]*href="\/orchestrator">2 ready · verified ›/);
     expect(text(html)).not.toMatch(/CHASE|DECIDE|To approve|Premium now vs entry|Approve\b|Reject\b/);
+    const watch = { ...monitor, counts: { ...monitor.counts, queue: 2 }, queue: { items: [row('WATCH'), row('WATCH')] } };
+    expect(deskWaiting(watch)).toEqual({ count: 0, watching: 2, asOf: monitor.as_of });
+    expect(page(ist(D, '11:42:07'), { monitor: { data: watch, error: '' } }).html).toMatch(/None verified · 2 on watch ›/);
     const none = { ...monitor, counts: { ...monitor.counts, queue: 0 }, queue: { items: [] } };
     expect(page(ist(D, '11:42:07'), { monitor: { data: none, error: '' } }).html).toMatch(/data-card="desk"[\s\S]*No idea waiting/);
   });
@@ -436,7 +440,7 @@ describe('T-2507 Dashboard cards in urgency order (act now, watch, info)', () =>
   const level = id => (ACT.includes(id) ? 0 : WATCH.includes(id) ? 1 : INFO.includes(id) ? 2 : 3);
   it('puts every watch card before every info card, the heatmap after NIFTY 50 today, on every grid and phase', () => {
     const view = buildView(inputs(ist(D, '11:00:00')));
-    expect(view.desk.count, 'the fixture has ideas waiting on the Desk').toBeGreaterThan(0);
+    expect(view.desk.count + view.desk.watching, 'the fixture has ideas in the Desk queue').toBeGreaterThan(0);
     for (const cols of [null, 1, 2, 3, 4]) for (const pagePhase of ['preopen', 'session', 'closed']) {
       const ids = dashboardCards({view, ui, set, universe, cols, pagePhase}).map(c => c.id);
       const at = `cols ${cols}, ${pagePhase}`;

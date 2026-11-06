@@ -49,6 +49,7 @@ SCHEMA: dict[str, Any] = {
     "data": {
         "root": _leaf("str", nullable=True),
         "spool_keep_days": _leaf("int", _pos),
+        "ticks_keep_sessions": _leaf("int", _nonneg),   # T-3028: recorded ticks kept N trading sessions (0 = forever)
         "bars_flush_minutes": _leaf("int", _pos),
         "disk": {"min_free_mb": _leaf("int", _nonneg)},
     },

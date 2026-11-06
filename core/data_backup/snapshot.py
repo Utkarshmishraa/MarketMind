@@ -21,6 +21,18 @@ are in WAL mode and a reader from Windows across Docker Desktop's file sharing c
   (never the live one), re-verifies the SHA-256 of every file and the integrity and row counts of every database, and
   reports the time taken (the restore-time measurement for the RTO).
 * T-1449 (owner 1 Nov 2026): backups stay plain, verified copies; the unused encryption path was deleted.
+* T-3028 (owner 6 Nov 2026: the daily copies were full ~12 GB trees): ``--base <previous verified copy>`` makes a copy
+  INCREMENTAL. Each source file's own SHA-256 (a database: its file plus its -wal) is recorded as ``source_sha256``; a
+  file whose source SHA-256 equals the base's entry is not copied again but HARD-LINKED to the base's stored file (the
+  same bytes that verified then; checked 6 Nov 2026: a link made through a Docker Desktop bind mount is a real NTFS hard
+  link, ``fsutil hardlink list``), so every copy stays a full restorable tree and deleting an older copy frees only its
+  own files. A link that cannot be made falls back to a copy (counted in ``link_fallbacks``).
+* Compression (stdlib gzip level 1; the image's Python 3.11 has no zstd module): a copied SQLite database and text
+  files (COMPRESS_SUFFIXES) are stored as ``<path>.gz`` (``stored``); ``sha256`` is the stored file's, ``raw_sha256``
+  the original bytes'. Parquet, gzip and other already compressed files are copied as they are. ``verify`` checks the
+  stored file and that it decompresses to exactly ``raw_sha256``: the bytes whose integrity_check and row counts passed
+  when the copy was made (integrity and counts are functions of those bytes). The ``drill`` restores every file to its
+  original name (decompressed) and re-runs integrity and row counts on the restored databases, as before.
 
 SQLite note (CLAUDE.md shared-plumbing rule): connect_db() sets WAL on the database it opens, which is a write; this
 tool must not write to a live source database, so it opens sources read-only (mode=ro) with a busy timeout instead.
@@ -44,7 +56,10 @@ from pathlib import Path
 # data root carried secrets/service-token (and Copy-BackupToDrive.ps1 took it to the external disk).
 SECRET_PATTERNS = (".env", ".env.*", "*.env", "session.env", "*.key", "*.pem", "client-token", "session_token",
                    "service-token", ".kite-env-*", ".kite-session-*")
-SKIPPED_DIRS = {"client-cache", "watchdog"}            # disposable build cache; the watchdog's own state
+# disposable build cache; the watchdog's own state; T-3028: the Kite archive outbox, the compressed copy of every
+# session that Mirror-Archive.ps1 keeps on D: and verifies on the external drive itself (copying it nightly would only
+# repeat what is already on that drive twice)
+SKIPPED_DIRS = {"client-cache", "watchdog", "archive-outbox"}
 CATALOGUE = Path(__file__).resolve().parents[1] / "config" / "storage_stores.json"   # /opt/mia/config in the image
 
 
@@ -74,6 +89,12 @@ def cache_exclusions(catalogue: Path = CATALOGUE) -> dict[str, str]:
 SKIPPED_FILES = cache_exclusions()
 SQLITE_HEADER = b"SQLite format 3\x00"
 BUSY_MS = 30_000
+# T-3028: stored gzip-compressed, level 1. Measured 6 Nov 2026 on the 5 Nov after-close copy (12.76 GB, sampled per
+# file): SQLite 4.93 -> 1.16 GB, text (tapes, spool ndjson, json) 4.44 -> 0.89 GB, the rest (Parquet etc., 3.38 GB)
+# not compressible; gzip-1 ran at ~149 MB/s on one core. Anything else is copied as is.
+COMPRESS_SUFFIXES = (".ndjson", ".jsonl", ".json", ".csv", ".txt", ".log", ".md")
+GZIP_LEVEL = 1
+GZ = ".gz"
 
 
 def is_secret(name: str) -> bool:
@@ -144,32 +165,120 @@ def backup_sqlite(src: Path, dst: Path) -> None:
         source.close()
 
 
-def _copy_one(src: Path, out: Path, rel: Path) -> dict:
-    if is_sqlite(src):
+def source_sha256(src: Path, sqlite: bool) -> str:
+    """T-3028: what the source holds now: its own SHA-256, for a database also its -wal (the pages not yet checkpointed)."""
+    digest = sha256(src)
+    wal = Path(f"{src}-wal")
+    if sqlite and wal.is_file() and wal.stat().st_size:
+        digest = hashlib.sha256(f"{digest}:{sha256(wal)}".encode()).hexdigest()
+    return digest
+
+
+def gzip_file(raw: Path, out: Path) -> None:
+    import gzip
+    with raw.open("rb") as fh, out.open("wb") as dst:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=dst, compresslevel=GZIP_LEVEL, mtime=0) as gz:
+            shutil.copyfileobj(fh, gz, 1 << 20)
+
+
+def gunzip_sha256(path: Path) -> str:
+    import gzip
+    h = hashlib.sha256()
+    with gzip.open(path, "rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def compressible(path: Path, sqlite: bool) -> bool:
+    return sqlite or path.suffix.lower() in COMPRESS_SUFFIXES
+
+
+def _copy_one(src: Path, out: Path, rel: Path, compress: bool = False, fingerprint: str | None = None) -> dict:
+    kind = "sqlite" if is_sqlite(src) else "file"
+    if fingerprint is None:   # taken BEFORE the copy: a write meanwhile makes the next run's fingerprint differ
+        fingerprint = source_sha256(src, kind == "sqlite")
+    if kind == "sqlite":
         backup_sqlite(src, out)
         facts = db_facts(out)
         if facts["integrity"] != "ok":
             raise RuntimeError(f"{rel}: integrity_check of the snapshot said {facts['integrity']!r}")
-        return {"path": rel.as_posix(), "kind": "sqlite", "bytes": out.stat().st_size, "sha256": sha256(out), **facts}
-    shutil.copy2(src, out)
-    return {"path": rel.as_posix(), "kind": "file", "bytes": out.stat().st_size, "sha256": sha256(out)}
+    else:
+        shutil.copy2(src, out)
+        facts = {}
+    entry = {"path": rel.as_posix(), "kind": kind, "bytes": out.stat().st_size, "sha256": sha256(out),
+             "source_sha256": fingerprint, **facts}
+    if compress and compressible(src, kind == "sqlite"):
+        packed = out.with_name(out.name + GZ)
+        gzip_file(out, packed)
+        out.unlink()
+        entry.update({"stored": rel.as_posix() + GZ, "raw_bytes": entry["bytes"], "raw_sha256": entry["sha256"],
+                      "bytes": packed.stat().st_size, "sha256": sha256(packed)})
+    return entry
 
 
+def base_entries(base: Path | None) -> dict[str, dict]:
+    """T-3028: {path: entry} of a previous VERIFIED copy (COMPLETE, manifest), or {} (then everything is copied)."""
+    if base is None or not (base / "COMPLETE").exists():
+        return {}
+    try:
+        manifest = json.loads((base / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {e["path"]: e for e in manifest.get("files") or [] if e.get("source_sha256")}
 
 
-def snapshot(source: Path, dest: Path, include_secrets: bool = False, clock=time.monotonic, volume: str = "") -> dict:
+def _reuse(fingerprint: str, stored: Path, previous: dict, base: Path) -> tuple[dict | None, bool]:
+    """(entry, linked) when the source is unchanged since ``previous`` (same ``source_sha256``): the base's stored
+    file, hard-linked (or copied when a link cannot be made); (None, False) when it changed."""
+    if fingerprint != previous["source_sha256"]:
+        return None, False
+    old = base / "data" / previous.get("stored", previous["path"])
+    if not old.is_file():
+        return None, False
+    target = stored.with_name(stored.name + GZ) if previous.get("stored") else stored
+    try:
+        os.link(old, target)
+        linked = True
+    except OSError:
+        shutil.copy2(old, target)
+        linked = False
+    return {**previous, "reused": True}, linked
+
+
+def snapshot(source: Path, dest: Path, include_secrets: bool = False, clock=time.monotonic, volume: str = "",
+             base: Path | None = None, compress: bool = False) -> dict:
     if dest.exists():
         raise FileExistsError(f"{dest} exists: a snapshot never overwrites")
     started = clock()
     dest.mkdir(parents=True)
     entries = []
     vanished = []
-    for src in source_files(source, include_secrets, volume):
+    previous = base_entries(base)
+    linked = fallbacks = 0
+    files = source_files(source, include_secrets, volume)
+    # lead review 6 Nov: a stored "<path>.gz" must never take the name of another source file (x.json next to
+    # x.json.gz): such a file is stored as it is, uncompressed, and a base copy stored under that name is not reused
+    taken = {src.relative_to(source).as_posix() for src in files}
+    for src in files:
         rel = src.relative_to(source)
         stored = dest / "data" / rel
         stored.parent.mkdir(parents=True, exist_ok=True)
+        clash = rel.as_posix() + GZ in taken
         try:
-            entries.append(_copy_one(src, stored, rel))
+            old = previous.get(rel.as_posix())
+            if old is not None and clash and old.get("stored"):
+                old = None
+            fingerprint = None
+            if old is not None:
+                fingerprint = source_sha256(src, is_sqlite(src))
+                entry, was_linked = _reuse(fingerprint, stored, old, base)
+                if entry is not None:
+                    entries.append(entry)
+                    linked += was_linked
+                    fallbacks += not was_linked
+                    continue
+            entries.append(_copy_one(src, stored, rel, compress and not clash, fingerprint))
         except (FileNotFoundError, sqlite3.OperationalError):
             # T-1073: the live services rotate and delete files while a 5 GB snapshot runs for 20 minutes; a source file
             # gone by its turn is not data to back up. Recorded in the manifest, never silently dropped. Anything else
@@ -179,12 +288,19 @@ def snapshot(source: Path, dest: Path, include_secrets: bool = False, clock=time
             if src.exists():
                 raise
             stored.unlink(missing_ok=True)
+            stored.with_name(stored.name + GZ).unlink(missing_ok=True)
             vanished.append(rel.as_posix())
     manifest = {"schema": 1, "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "source": str(source),
                 "includes_secrets": include_secrets, "excluded_dirs": sorted(SKIPPED_DIRS),
                 "excluded_files": sorted(SKIPPED_FILES), "files": entries, "vanished": vanished,
                 "databases": sum(1 for e in entries if e["kind"] == "sqlite"), "bytes": sum(e["bytes"] for e in entries),
-                "seconds": round(clock() - started, 1)}
+                "seconds": round(clock() - started, 1),
+                # T-3028: what this copy wrote itself (the rest are hard links to the base's verified files)
+                "base": str(base) if previous else None, "compressed": bool(compress),
+                "reused_files": sum(1 for e in entries if e.get("reused")), "linked_files": linked,
+                "link_fallbacks": fallbacks,
+                "written_bytes": sum(e["bytes"] for e in entries if not e.get("reused")),
+                "raw_bytes": sum(e.get("raw_bytes", e["bytes"]) for e in entries)}
     (dest / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     (dest / "COMPLETE").write_text(manifest["created_at"], encoding="utf-8")
     return manifest
@@ -199,9 +315,17 @@ def verify(backup: Path, root: Path | None = None) -> dict:
     base = root or backup / "data"
     problems: list[str] = []
     for e in manifest["files"]:
-        path = base / e["path"]
+        # T-3028: in the copy a compressed entry is its stored .gz; a restored tree (root) holds the original file
+        packed = root is None and bool(e.get("stored"))
+        path = base / (e["stored"] if packed else e["path"])
         if not path.exists():
             problems.append(f"{e['path']}: missing")
+            continue
+        if packed:
+            if sha256(path) != e["sha256"]:
+                problems.append(f"{e['path']}: SHA-256 of the stored copy differs")
+            elif gunzip_sha256(path) != e["raw_sha256"]:
+                problems.append(f"{e['path']}: does not decompress to the bytes that were checked")
             continue
         if e["kind"] == "sqlite":
             facts = db_facts(path)
@@ -209,7 +333,7 @@ def verify(backup: Path, root: Path | None = None) -> dict:
                 problems.append(f"{e['path']}: integrity {facts['integrity']!r}")
             if facts["rows"] != e["rows"]:
                 problems.append(f"{e['path']}: row counts differ from the manifest")
-        if sha256(path) != e["sha256"]:
+        if sha256(path) != e.get("raw_sha256", e["sha256"]):
             problems.append(f"{e['path']}: SHA-256 differs")
     return {"ok": not problems, "problems": problems, "files": len(manifest["files"]), "databases": manifest["databases"],
             "rows": sum(sum(e.get("rows", {}).values()) for e in manifest["files"])}
@@ -222,7 +346,19 @@ def drill(backup: Path, scratch: Path, clock=time.monotonic) -> dict:
     started = clock()
     if not (backup / "COMPLETE").exists():
         return {"ok": False, "problems": ["no COMPLETE marker: the snapshot did not finish"]}
-    shutil.copytree(backup / "data", scratch, dirs_exist_ok=True)
+    manifest = json.loads((backup / "manifest.json").read_text(encoding="utf-8"))
+    import gzip
+    for e in manifest["files"]:   # T-3028: every file back under its original name, decompressed
+        target = scratch / e["path"]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        stored = backup / "data" / e.get("stored", e["path"])
+        if not stored.exists():
+            continue   # verify reports it missing
+        if e.get("stored"):
+            with gzip.open(stored, "rb") as fh, target.open("wb") as out:
+                shutil.copyfileobj(fh, out, 1 << 20)
+        else:
+            shutil.copy2(stored, target)
     result = verify(backup, root=scratch)
     result["restore_seconds"] = round(clock() - started, 1)
     return result
@@ -236,6 +372,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--dest", required=True)
     s.add_argument("--include-secrets", action="store_true")
     s.add_argument("--volume", default="", help="T-1558: the source is this one volume (key), not the whole data root")
+    s.add_argument("--base", default="", help="T-3028: a previous verified copy: unchanged files are hard-linked to it")
+    s.add_argument("--compress", action="store_true", help="T-3028: store databases and text files gzip-compressed")
     v = sub.add_parser("verify")
     v.add_argument("--backup", required=True)
     d = sub.add_parser("drill")
@@ -243,9 +381,13 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--scratch", required=True)
     args = ap.parse_args(argv)
     if args.cmd == "snapshot":
-        m = snapshot(Path(args.source), Path(args.dest), args.include_secrets, volume=args.volume)
+        m = snapshot(Path(args.source), Path(args.dest), args.include_secrets, volume=args.volume,
+                     base=Path(args.base) if args.base else None, compress=args.compress)
         print(json.dumps({"snapshot": args.dest, "files": len(m["files"]), "databases": m["databases"],
-                          "bytes": m["bytes"], "seconds": m["seconds"], "includes_secrets": m["includes_secrets"]}))
+                          "bytes": m["bytes"], "seconds": m["seconds"], "includes_secrets": m["includes_secrets"],
+                          "base": m["base"], "reused_files": m["reused_files"], "linked_files": m["linked_files"],
+                          "link_fallbacks": m["link_fallbacks"], "written_bytes": m["written_bytes"],
+                          "raw_bytes": m["raw_bytes"]}))
         return 0
     if args.cmd == "verify":
         result = verify(Path(args.backup))

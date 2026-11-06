@@ -23,10 +23,15 @@ A GET never writes (T-442): the feedback file is only created by the first POST.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import multiprocessing
+import os
+import pickle
 import threading
 from collections import Counter
+from concurrent.futures import BrokenExecutor, ProcessPoolExecutor
 from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -53,6 +58,7 @@ CACHE_TTL_S = 60
 SETTLED_BASIS = ("a settled session (after the next session's pre-open): kept until anything stored about its ideas "
                  "or its paper ledger run changes")
 CACHE_MAX_SESSIONS = 4   # kept bodies (each ~0.3-1 MB of rows): the sessions a review looks back over (technical)
+DISK_MAX_SESSIONS = 20   # T-2891: bodies kept on disk, newest sessions (about a month of sessions; technical, no trading value)
 LOOKBACK_DAYS = 15          # how far back the default looks for the last completed session (long holiday weeks)
 
 # the card's state on the Desk at the time (inbox status of its entry card; T-2111 lane words: Take with care is gone)
@@ -330,6 +336,40 @@ class FeedbackStore:
                 return []
             return [_feedback(dict(r)) for r in conn.execute(sql, args)]
 
+    @property
+    def kept_dir(self) -> Path:
+        """T-2891: the folder of the bodies kept on disk: derived answers one file per session beside the marks, never in
+        the marks' database (a GET creates no database and changes no stored data, T-442)."""
+        return self.database_path.with_name(f"{self.database_path.stem}-kept")
+
+    def kept_body(self, session: str) -> tuple[str, str, dict] | None:
+        """(data key, bar-source stamp, body) of the session's kept body, or None. An unreadable file is a rebuild (logged),
+        never an error on the read."""
+        try:
+            row = json.loads((self.kept_dir / f"{session}.json").read_text(encoding="utf-8"))
+            return row["data_key"], row["sources_stamp"], row["body"]
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            _log.warning("day_review_kept_body_unreadable session=%s error=%s", session, type(exc).__name__)
+            return None
+
+    def keep_body(self, session: str, data_key: str, sources_stamp: str, body: dict) -> None:
+        """Keep the session's body (atomic replace), the newest DISK_MAX_SESSIONS sessions only. A failed write costs the
+        next cold read a rebuild (logged), never this read's answer."""
+        target = self.kept_dir / f"{session}.json"
+        partial = target.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
+        try:
+            self.kept_dir.mkdir(parents=True, exist_ok=True)
+            partial.write_text(json.dumps({"data_key": data_key, "sources_stamp": sources_stamp, "body": body}),
+                               encoding="utf-8")
+            os.replace(partial, target)
+            for old in sorted(self.kept_dir.glob("*.json"), reverse=True)[DISK_MAX_SESSIONS:]:
+                old.unlink(missing_ok=True)
+        except OSError as exc:
+            _log.warning("day_review_kept_body_not_saved session=%s error=%s", session, type(exc).__name__)
+            partial.unlink(missing_ok=True)
+
     def for_session(self, session: str) -> dict[str, dict]:
         return {r["idea_id"]: r for r in self._rows("SELECT * FROM day_review_feedback WHERE session=?", (session,))}
 
@@ -486,12 +526,21 @@ def _ledger_rows(ledger, session: str) -> tuple[dict[str, dict] | None, str | No
     return rows, built_at
 
 
+def _in_own_process(fn, *args):
+    """T-2891: ``fn(*args)`` in one short-lived process of its own, so a long read of files holds this service's GIL (and
+    with it the event loop and the passes) for nothing. ``fn`` and its arguments are picklable; a failure raises."""
+    with ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn")) as pool:
+        return pool.submit(fn, *args).result()
+
+
 def bar_sources(symbols: list, session: date) -> dict:
     """recorded.session_sources of the session's underlyings, built once per state of the files it reads.
     5 Nov (slow list: Paper page 9.1 s, Day review 8.0 s; live probe 8.7 s cold, 27 ms kept, the session outcomes
     build behind it 0.1-0.3 s): the 150 underlyings' bar sources (each a 5-minute and a 1-minute series tail, the gzip
     partitions read whole) were rebuilt every time the body's 60 s window ran out, although for a reviewed session
-    they change only when the backtest cache or the recording is written. Same answer; config_cache.memo_by_stat."""
+    they change only when the backtest cache or the recording is written. Same answer; config_cache.memo_by_stat.
+    T-2891: the build runs in a process of its own (_in_own_process). A process that cannot start or fails is logged and
+    the read answers from this thread, as before."""
     from backtest.core import data_root, load_config, recorded
     from config_cache import memo_by_stat
     names = tuple(sorted({s for s in symbols if s}))
@@ -499,9 +548,37 @@ def bar_sources(symbols: list, session: date) -> dict:
     root = data_root(config)
     if root is None or not root.is_dir():
         return recorded.session_sources(list(names), session, config)
+
+    def build() -> dict:
+        try:
+            return _in_own_process(recorded.session_sources, list(names), session, config)
+        except (OSError, RuntimeError, ValueError, TypeError, AttributeError, pickle.PicklingError, BrokenExecutor) as exc:
+            _log.warning("day_review_bar_sources_own_process_failed error=%s", type(exc).__name__)
+            return recorded.session_sources(list(names), session, config)
     return memo_by_stat(("day_review_bar_sources", str(root), session.isoformat(), names),
-                        recorded.session_source_inputs(names, session, config, root),
-                        lambda: recorded.session_sources(list(names), session, config))
+                        recorded.session_source_inputs(names, session, config, root), build)
+
+
+def bar_sources_stamp(symbols: list, session: date) -> str:
+    """T-2891: the state of every file bar_sources reads for these underlyings (the same inputs as its memo), so a body
+    kept on disk is never served once the backtest cache or the recording behind its bar-source labels was written."""
+    from backtest.core import data_root, load_config, recorded
+    from ideas.read_flights import file_stamp
+    names = tuple(sorted({s for s in symbols if s}))
+    config = load_config()
+    root = data_root(config)
+    if root is None or not root.is_dir():
+        return "no-data-root"
+    inputs = recorded.session_source_inputs(names, session, config, root)
+    return hashlib.sha256(repr(file_stamp(*inputs)).encode()).hexdigest()
+
+
+def _body_from_disk(feedback: FeedbackStore, iso: str, session: date, data_key: str) -> dict | None:
+    """T-2891: the kept body when the session's data and its bar-source files are as they were when it was built."""
+    row = feedback.kept_body(iso)
+    if row is None or row[0] != data_key:
+        return None
+    return row[2] if row[1] == bar_sources_stamp([c.get("symbol") for c in row[2]["cards"]], session) else None
 
 
 def _cards(store, ledger, session: date, costs_cfg, positions, positions_reason) -> dict:
@@ -543,18 +620,34 @@ def view(store, ledger, feedback: FeedbackStore, session: date | None = None, *,
     # HISTORY session's body is kept on its own data stamp (the ledger run and store.session_version: the session's
     # ideas, events, outcomes, links, cards and notes) with no age limit; the body says so (`kept`).
     settled = state == "HISTORY" and hasattr(store, "session_version")
-    built_key = (ledger_version(ledger, iso), store.session_version(iso)) if settled else ledger_version(ledger, iso)
+    # T-2891 (live 6 Nov 10:00: the first read of 2026-11-05 took 6.23 s cold, 0.05 s kept; every restart and the night
+    # rest emptied the kept bodies): the body of a session before today, built with no Tracker match (the Tracker lists
+    # today's positions only), is kept on disk too, under the same data stamp plus the state of its bar-source files.
+    # The start-up warm reads the last completed session (ideas/startup_warm.py), so its first read in session is one
+    # row, not a rebuild. `settled` (shared.session) still decides how long a body stays in memory.
+    on_disk = positions is None and chosen < now.date() and hasattr(store, "session_version")
+    version = ledger_version(ledger, iso)
+    data_stamp = (version, store.session_version(iso)) if settled or on_disk else None
+    built_key = data_stamp if settled else version
     with _lock:
         hit = _cache.get(iso)
     kept = hit is not None and hit[1] == built_key and (settled or hit[0] > clk.monotonic())
     if kept:
         body = hit[2]
     else:
-        body = _cards(store, ledger, chosen, costs_cfg, positions, positions_reason)
-        # T-1800: where each underlying's bars come from that session (Kite, Kite-filled or our own recording, P6(a)).
-        # Imported here: the replay data layer imports the market-data gateway client, which alert_review (a user of
-        # this module's feedback store) must not load (test_t1343 test_no_market_data_or_broker_client).
-        body = {**body, "bar_sources": bar_sources([c.get("symbol") for c in body["cards"]], chosen)}
+        data_key = json.dumps(data_stamp)
+        body = _body_from_disk(feedback, iso, chosen, data_key) if on_disk else None
+        kept = body is not None
+        if body is None:
+            body = _cards(store, ledger, chosen, costs_cfg, positions, positions_reason)
+            # T-1800: where each underlying's bars come from that session (Kite, Kite-filled or our own recording, P6(a)).
+            # Imported here: the replay data layer imports the market-data gateway client, which alert_review (a user of
+            # this module's feedback store) must not load (test_t1343 test_no_market_data_or_broker_client).
+            symbols = [c.get("symbol") for c in body["cards"]]
+            stamp = bar_sources_stamp(symbols, chosen) if on_disk else ""   # before the read: a write meanwhile rebuilds
+            body = {**body, "bar_sources": bar_sources(symbols, chosen)}
+            if on_disk:
+                feedback.keep_body(iso, data_key, stamp, body)
         with _lock:
             _cache.pop(iso, None)
             _cache[iso] = (clk.monotonic() + CACHE_TTL_S, built_key, body)

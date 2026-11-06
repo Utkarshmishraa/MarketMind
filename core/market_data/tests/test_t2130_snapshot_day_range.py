@@ -114,16 +114,19 @@ def test_day_reads_use_an_index_and_return_what_like_returned(store):
         conn.close()
 
 
-def test_prune_deletes_only_the_old_part_of_a_day(store, monkeypatch):
+def test_prune_deletes_whole_sessions_before_the_hot_window(store, monkeypatch, tmp_path):
     monkeypatch.setenv("INSIGHT_SNAPSHOT_DAYS", "1")
     monkeypatch.setattr(snapshots, "keep_days", lambda: 1)
     from market_data import archive
+    from market_data.tests.test_t3028_hot_window import mirrored_day
     monkeypatch.setattr(archive, "archive_required", lambda: False)
+    monkeypatch.setenv("MIA_ARCHIVE_OUTBOX", str(tmp_path / "outbox"))
+    mirrored_day(tmp_path / "outbox", "2026-10-27", {"oi_chain": 80, "index_snapshots": 40})
     deleted = store.prune(datetime.fromisoformat("2026-10-29T09:20:00+05:30"))
     conn = sqlite3.connect(store.path)
     try:
         left = conn.execute("SELECT MIN(captured_at) FROM chain_snapshots").fetchone()[0]
     finally:
         conn.close()
-    # the cutoff is 28 Oct 09:20: all of 27 Oct (80 snapshots) and 28 Oct 09:15-09:19 (20); 28 Oct from 09:20 stays
-    assert deleted == 100 and left == "2026-10-28T09:20:00+05:30"
+    # T-3028: one session kept before Thu 29 Oct = Wed 28 Oct whole; all of 27 Oct (80 snapshots) goes
+    assert deleted == 80 and left == "2026-10-28T09:15:00+05:30"

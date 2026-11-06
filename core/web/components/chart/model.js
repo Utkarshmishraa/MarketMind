@@ -340,8 +340,9 @@ export function tradeLines(trade, fills, { basis = 'premium', journalOk = true }
   const add = (key, title, price, { tone, ...style }) => { const p = num(price); if (p !== null) lines.push({ id: `mine:${key}:${p}`, group: 'mine', owner: /^YOUR\b/.test(title) ? 'yours' : 'mia', title, price: p, color: chartColor(tone), ...style }); };
   if (basis === 'underlying') {
     const inv = num(lv.underlying_invalidation);
-    if (inv !== null) add('inv', `RULE INVALIDATION ${fixed(inv)} (underlying points)`, inv, MINE.inv);
-    else notes.push('No underlying invalidation in your trade record for this trade: not drawn.');
+    const on = trade.underlying ? String(trade.underlying).toUpperCase() : 'the underlying';
+    if (inv !== null) add('inv', `Rule stop on ${on} ${fixed(inv)}`, inv, {...MINE.inv, source: `Stop on ${on} from the rule for your trade${trade.tradingsymbol ? ` ${trade.tradingsymbol}` : ''}; not a stop you placed`});
+    else notes.push(`No stop on ${on} in your trade record for this trade: not drawn.`);
     notes.push('Entry, stop and target lines are premium prices: they are drawn on the contract chart.');
     return { lines, notes };
   }
@@ -471,4 +472,4 @@ export function chartAriaLabel(title, timeframe, lines) {
   return `Candlestick chart, ${title}, ${timeframeLabel(timeframe)} candles. ${lv.length ? `Levels: ${lv.join('; ')}.` : 'No levels drawn.'} Focus it and use the arrow keys to read candles.`;
 }
 
-export const UNDERLYING_FROZEN_NOTE = (start, end) => `Underlying frozen: trigger/invalidation not checkable ${start}–${end}.`;
+export const UNDERLYING_FROZEN_NOTE = (start, end) => `Underlying frozen: trigger/stop not checkable ${start}–${end}.`;

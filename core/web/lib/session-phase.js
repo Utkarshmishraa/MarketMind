@@ -40,8 +40,23 @@ export function sessionDayLine(era) {
   const t = sessionTimes(era);
   if (t.open === null) return '';
   const pre = t.preopen ? `Pre-open ${hmText(t.preopen[0])} to ${hmText(t.preopen[1])}` : '';
-  const fo = t.foCont && t.foCont[1] !== t.cmClose ? ` (F&O ${hmText(t.foCont[1])})` : '';
-  return [pre, `${pre ? 'opens' : 'Opens'} ${hmText(t.open)}`, t.cmClose !== null ? `closes ${hmText(t.cmClose)}${fo}` : ''].filter(Boolean).join(' · ');
+  // T-2867 (live 6 Nov: "closes 15:15"): 15:15 is where continuous trading of F&O stocks ends, before their closing
+  // auction; the cash market's close is the other stocks' (CM_NONCAS). All from the schedule, none coded.
+  const other = win(era?.segments, 'CM_NONCAS', 'continuous');
+  const close = other ? other[1] : t.cmClose;
+  const inBrackets = [t.auction ? `F&O stocks: auction ${hmText(t.auction[0])} to ${hmText(t.auction[1])}` : '',
+    t.foCont && t.foCont[1] !== close ? `F&O ${hmText(t.foCont[1])}` : ''].filter(Boolean).join('; ');
+  return [pre, `${pre ? 'opens' : 'Opens'} ${hmText(t.open)}`, close !== null ? `closes ${hmText(close)}${inBrackets ? ` (${inBrackets})` : ''}` : ''].filter(Boolean).join(' · ');
+}
+
+/** T-2867: the session answer (GET session/mode schedule) names its era but sends only the continuous windows; the full
+ *  era (pre-open, auction) is in the served schedule (config/context). The full era only when its windows are the answer's:
+ *  a special session keeps the answer's own times, nothing borrowed from a regular day. */
+export function sessionDayEra(answer, schedule) {
+  const era = (schedule?.eras || []).find(e => e.id === answer?.era);
+  const cont = segs => win(segs, 'CM_CAS', 'continuous');
+  const a = cont(answer?.segments), b = cont(era?.segments);
+  return a && b && a[0] === b[0] && a[1] === b[1] ? era : answer;
 }
 
 /** Every boundary the pages label, from the era (null when the era does not define it). */

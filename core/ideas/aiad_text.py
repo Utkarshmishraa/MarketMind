@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import os
+import threading
+import time
 from typing import Any
 from uuid import uuid4
 
@@ -39,10 +41,58 @@ ANSWER_BUDGET_S = 150
 NETWORK_MARGIN_S = 15
 
 
+# T-3040 (live 5 Nov: Ollama stopped all session, 2,157 AI requests in the day against about 500, nearly all failing at
+# once): a failed answer takes no time, so every open Desk re-asked its whole queue of six rows every two minutes. Once
+# an answer says the model runtime is down no further request is sent; the model's own read (GET /v1/model: read-only,
+# no request record, no model run) is looked at every OFF_RECHECK_S and the first answer there ends the off state. This
+# follows what the runtime answers, not the time of day: Ollama can run outside the session and stop inside it.
+OFF_RECHECK_S = 30.0
+OFF_PROBE_TIMEOUT_S = 3.0
+_off_lock = threading.Lock()
+_off_checked_at: float | None = None   # when the runtime was last found down (monotonic); None: not known to be off
+
+
+def note_runtime(result: dict[str, Any]) -> None:
+    """Every AIAD answer says whether its model runtime answered (T-2883 data_quality.runtime)."""
+    global _off_checked_at
+    with _off_lock:
+        _off_checked_at = time.monotonic() if ai_state.runtime_down(result) else None
+
+
+def _runtime_answers() -> bool:
+    """False only for a clear "Ollama does not answer" or no AI service at all; anything else is for a real call to say."""
+    base, token = _cfg()
+    try:
+        r = httpx.get(f"{base}/v1/model", headers={"Authorization": f"Bearer {token}"}, timeout=OFF_PROBE_TIMEOUT_S)
+    except httpx.HTTPError:
+        return False
+    return not (r.status_code == 200 and (r.json() or {}).get("state") == "unavailable")
+
+
+def runtime_off() -> bool:
+    """True while the model runtime is known to be down, so no AI request is sent. Answers at once unless a recheck is
+    due, and that one read is bounded by OFF_PROBE_TIMEOUT_S: call it off the event loop."""
+    global _off_checked_at
+    with _off_lock:
+        checked = _off_checked_at
+        if checked is None:
+            return False
+        if time.monotonic() - checked < OFF_RECHECK_S:
+            return True
+        _off_checked_at = time.monotonic()   # one recheck per window, also when several readers arrive together
+    if not _runtime_answers():
+        return True
+    with _off_lock:
+        _off_checked_at = None
+    return False
+
+
 async def _analyze(body: dict[str, Any], budget: int = GENERATE_BUDGET_S) -> dict[str, Any]:
     base, token = _cfg()
     if not token:
         raise AiadUnavailable("AI service not configured (AIAD_CLIENT_TOKEN)")
+    if await asyncio.to_thread(runtime_off):
+        raise AiadUnavailable(ai_state.AI_OFF_TEXT)
     from ideas.loopback_url import service_client, within
 
     body = {**body, "constraints": {**(body.get("constraints") or {}), "budget_seconds": budget}}
@@ -70,6 +120,7 @@ async def _analyze(body: dict[str, Any], budget: int = GENERATE_BUDGET_S) -> dic
         raise AiadUnavailable(f"AI service timed out: no answer within {budget} s" if job.get("status") in ("timed_out", "expired")
                               else f"AI service {job.get('status')}: {str(job.get('error') or '')[:160]}")
     result = job.get("result") or {}
+    note_runtime(result)
     if result.get("status") != "ok":
         if ai_state.runtime_down(result):   # T-2883: Ollama stopped is "AI is off: start it on System" (ai_off)
             raise AiadUnavailable(ai_state.AI_OFF_TEXT)

@@ -20,7 +20,7 @@ import {
   isOption, timeState, unavailableText, checkWord, UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE,
   kitePositionLine, openedWords, atOpenText, atOpenBookTitle,
 } from './model';
-import {atStopWords, closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor} from './plain';
+import {atStopWords, chaseLine, closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor} from './plain';
 import {LEARN, WHY} from './teaching';
 import {positionPriceStatus} from './live-prices';
 import {executionOf} from './execution';
@@ -449,6 +449,7 @@ export function tradeCards(row, ctx) {
     {reached ? <p className={styles.crit} data-testid="stop-reached">STOP REACHED: {stopReachedText(reached)}</p> : null}
     {/* a closed trade's outcome (rule tally) is part of its result card; the full review is that card's drawer */}
     {open ? null : <p className={styles.note} data-testid="rule-tally">{ruleTally(closedReview(p, ctx).checks)}</p>}
+    {!open && chaseLine(closedReview(p, ctx).checks) ? <p className={styles.dim} data-testid="chase-line">{chaseLine(closedReview(p, ctx).checks)}</p> : null}
   </div>;
   return [
     // two rows beside the list in two columns (1366: the 4-row grid keeps every card on screen); three in three columns
