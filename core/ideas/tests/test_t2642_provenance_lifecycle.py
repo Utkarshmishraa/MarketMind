@@ -16,10 +16,11 @@ from shared.contracts.provenance import Provenance
 from ideas.ideas import type_lifecycle as L
 from ideas.paper_ledger import COLUMNS
 from ideas.paper_scores import type_records
+from ideas.tests.proof_fixtures import RULE, with_days
 
 WEB = Path(__file__).resolve().parents[2] / "web" / "lib" / "ui-core" / "provenance.js"
 STAGED = ("STAGED_BREAKOUT", "BUY", "OPTION")
-CFG = {"type_proof_min_ideas": 30, "type_proof_min_mean_net_rupees": 0.0}
+CFG = RULE
 
 
 def test_the_vocabulary_is_exactly_the_six_labels():
@@ -84,7 +85,7 @@ def test_modelled_never_counts_as_paper_proof():
     rows = [row(i, "FALLBACK") for i in range(40)] + [row(i, "ALERT_QUOTE") for i in range(2)]
     rows += [row(i, "CANDLE", provenance="REPLAY") for i in range(40)] + [row(0, "FALLBACK", kind="EQUITY")]
     out = type_records(rows)
-    assert out[STAGED] == {"n": 2, "mean_net_rupees": 500.0, "mean_net_r": 0.5}
+    assert out[STAGED] == {"n": 2, "mean_net_rupees": 500.0, "mean_net_r": 0.5, "sessions": {"2026-11-02": [500.0] * 2}}
     assert out[("STAGED_BREAKOUT", "BUY", "EQUITY")]["n"] == 1   # equity is priced from real prices
     # so the type is still paper testing, never proven, although 40 modelled ideas were positive
     assert L.stage(STAGED, [_bt("CE")], out, CFG)["state"] == L.PAPER_TESTING
@@ -124,7 +125,7 @@ def _bt(side, trades=120, cert="NOT_CERTIFIED", approval=None, family="STAGED_BR
      "Ready for your review: 41 paper ideas, +0.12 R, +₹120 avg, backtest certified, owner approved"),
 ])
 def test_the_stage_from_fixed_facts(families, record, state, text):
-    records = {STAGED: record} if record else {}
+    records = {STAGED: with_days(record)} if record else {}
     out = L.stage(STAGED, families, records, CFG)
     assert (out["state"], out["text"]) == (state, text)
     assert out["label"] == "Staged breakout (option buy)"

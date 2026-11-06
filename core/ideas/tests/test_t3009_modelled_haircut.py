@@ -11,11 +11,12 @@ from __future__ import annotations
 from backtest import model_bound
 from ideas.ideas import card_readiness
 from ideas.ideas import type_lifecycle as L
+from ideas.tests.proof_fixtures import with_days
 from ideas.tests.test_t2688_idea_type_proof import cfg  # noqa: F401  (fixture)
 
 KEY = ("STAGED_BREAKOUT", "BUY", "OPTION")
 BENCH = {"measured_on": "2026-11-06", "trades": 1191, "model_gain_rs_per_trade": 180.0, "ci95_rs_per_trade": [94.0, 261.0]}
-GOOD = {KEY: {"n": 40, "mean_net_rupees": 300.0, "mean_net_r": 0.2}}
+GOOD = {KEY: with_days({"n": 40, "mean_net_rupees": 300.0, "mean_net_r": 0.2})}
 MODELLED = "MODELLED|5minute"
 
 

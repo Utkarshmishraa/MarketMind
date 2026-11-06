@@ -17,6 +17,7 @@ from ideas.ideas.params import load_params
 from ideas.ideas.series import IST
 from ideas.paper_ledger import COLUMNS, PaperLedger, ledger_path
 from ideas.paper_scores import type_records, type_records_of
+from ideas.tests.proof_fixtures import figures, with_days
 from ideas.tests.test_t2111_desk_action import take_card
 from ideas.tests.test_t362_fail_closed import app, verify, seed  # noqa: F401
 
@@ -30,14 +31,15 @@ SUPPORTED = [{"family": "STAGED_BREAKOUT", "side": "CE", "trades": 1200, "expect
 
 
 def rec(n: int, rupees: float, r: float | None = None) -> dict:
-    """A type record as paper_scores.type_records gives it (R mean defaults to the rows' net / 1000, as ``row``)."""
-    return {"n": n, "mean_net_rupees": rupees, "mean_net_r": round(rupees / 1000, 4) if r is None else r}
+    """A type record as paper_scores.type_records gives it (R mean defaults to the rows' net / 1000, as ``row``; T-2766:
+    spread over 10 trading days)."""
+    return with_days({"n": n, "mean_net_rupees": rupees, "mean_net_r": round(rupees / 1000, 4) if r is None else r})
 
 
 def row(i: int, net: float, family="STAGED_BREAKOUT", side="BUY", kind="OPTION", provenance="LIVE",
         status="CLOSED", fill="ALERT_QUOTE") -> dict:
     base = {c: None for c in COLUMNS}   # T-2642 Part 8: an option priced from a recorded quote (a live-data paper outcome)
-    base.update(idea_id=f"{family}-{side}-{kind}-{provenance}-{i}", session="2026-11-02", provenance=provenance,
+    base.update(idea_id=f"{family}-{side}-{kind}-{provenance}-{i}", session=f"2026-10-{1 + i % 10:02d}", provenance=provenance,
                 basis="PAPER", family=family, rule_version="v1", gate_verdict="NONE", targets_json="[]",
                 levels_valid=1, kind=kind, side=side, entry_fill_basis=fill, outcome="STOP_FIRST" if net < 0 else "T1_BEFORE_STOP",
                 status=status, net_rupees_1_lot=net if status == "CLOSED" else None,
@@ -64,7 +66,9 @@ def test_the_thresholds_are_named_settings(cfg):
 def test_the_record_reads_the_ledgers_own_net_after_costs():
     rows = [row(i, -210.0) for i in range(412)] + [row(0, 999.0, provenance="REPLAY"),
                                                    row(1, 0.0, status="OPEN")]
-    assert type_records(rows) == {STAGED: {"n": 412, "mean_net_rupees": -210.0, "mean_net_r": -0.21}}
+    out = type_records(rows)
+    assert list(out) == [STAGED] and figures(out[STAGED]) == {"n": 412, "mean_net_rupees": -210.0, "mean_net_r": -0.21}
+    assert len(out[STAGED]["sessions"]) == 10 and sum(map(len, out[STAGED]["sessions"].values())) == 412
 
 
 def test_an_unproven_type_is_watch_with_the_reason(cfg):
@@ -127,9 +131,12 @@ def test_the_ledger_read_follows_each_build(tmp_path):
     db = tmp_path / "orch.sqlite3"
     assert card_readiness.type_records(db) is None   # not built yet: nothing proven
     _build_ledger(db, [row(i, -210.0) for i in range(412)], "2026-11-02T16:00:00+05:30")
-    assert type_records_of(PaperLedger(ledger_path(db)))[STAGED] == {"n": 412, "mean_net_rupees": -210.0, "mean_net_r": -0.21}
+    assert figures(type_records_of(PaperLedger(ledger_path(db)))[STAGED]) == {"n": 412, "mean_net_rupees": -210.0,
+                                                                              "mean_net_r": -0.21}
     _build_ledger(db, [row(i, 50.0) for i in range(30)], "2026-11-03T16:00:00+05:30")   # the next build: proven
-    assert card_readiness.type_records(db)[STAGED] == {"n": 30, "mean_net_rupees": 50.0, "mean_net_r": 0.05}
+    built = card_readiness.type_records(db)[STAGED]
+    assert figures(built) == {"n": 30, "mean_net_rupees": 50.0, "mean_net_r": 0.05}
+    assert built["sessions"] == {f"2026-10-{d:02d}": [50.0] * 3 for d in range(1, 11)}   # T-2766: the ledger's days
 
 
 def test_the_approve_route_refuses_an_unproven_card_with_the_same_reason(app, monkeypatch):   # noqa: F811

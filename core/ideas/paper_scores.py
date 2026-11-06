@@ -21,6 +21,7 @@ through pre-registered variants and the existing promote / backtest gate, approv
 """
 from __future__ import annotations
 
+from functools import lru_cache
 from statistics import median
 
 from ideas import reward_risk
@@ -133,20 +134,50 @@ def proof_provenance(row: dict):
 
 
 def type_records(rows: list[dict]) -> dict[tuple[str, str, str], dict]:
-    """T-2688: {(family, side, kind): {n, mean_net_rupees, mean_net_r}} over the LIVE priced rows of the ledger: n
-    priced paper ideas, their mean net rupees per lot after costs (the ledger's own net_rupees_1_lot) and, on the SAME
-    rows, their mean net R after costs (the ledger's net_r; T-2878: the owner's proof rule needs both positive). No
-    outcome is recomputed. T-2642 Part 8: only a LIVE-DATA PAPER OUTCOME counts as proof; a MODELLED row (an option
-    filled without a recorded quote), a replay or a test row never does."""
+    """T-2688: {(family, side, kind): {n, mean_net_rupees, mean_net_r, sessions}} over the LIVE priced rows of the
+    ledger: n priced paper ideas, their mean net rupees per lot after costs (the ledger's own net_rupees_1_lot) and, on
+    the SAME rows, their mean net R after costs (the ledger's net_r; T-2878: the owner's proof rule needs both
+    positive). T-2766 (owner decision 6 Nov 2026): ``sessions`` {session: [net rupees of each idea]} of the same rows,
+    for the proof rule's trading-day checks and its session-clustered bootstrap (clustered_lower_bound). No outcome is
+    recomputed. T-2642 Part 8: only a LIVE-DATA PAPER OUTCOME counts as proof; a MODELLED row (an option filled without
+    a recorded quote), a replay or a test row never does."""
     from shared.contracts.provenance import counts_as_paper_proof
-    groups: dict[tuple[str, str, str], list[tuple[float, float]]] = {}
+    groups: dict[tuple[str, str, str], list[tuple[float, float, str]]] = {}
     for r in priced_rows([r for r in rows if r["provenance"] == LIVE and counts_as_paper_proof(proof_provenance(r))]):
         if r.get("net_rupees_1_lot") is None:
             continue
         groups.setdefault(type_key(r.get("family"), r.get("side"), r.get("kind")), []).append(
-            (float(r["net_rupees_1_lot"]), float(r["net_r"])))
-    return {key: {"n": len(pairs), "mean_net_rupees": round(sum(p[0] for p in pairs) / len(pairs), 2),
-                  "mean_net_r": round(sum(p[1] for p in pairs) / len(pairs), 4)} for key, pairs in groups.items()}
+            (float(r["net_rupees_1_lot"]), float(r["net_r"]), str(r.get("session") or "")))
+    out = {}
+    for key, trios in groups.items():
+        sessions: dict[str, list[float]] = {}
+        for rupees, _r, session in trios:
+            sessions.setdefault(session, []).append(rupees)
+        out[key] = {"n": len(trios), "mean_net_rupees": round(sum(t[0] for t in trios) / len(trios), 2),
+                    "mean_net_r": round(sum(t[1] for t in trios) / len(trios), 4),
+                    "sessions": {s: sessions[s] for s in sorted(sessions)}}
+    return out
+
+
+def clustered_lower_bound(sessions: dict, samples: int, ci_level: float, seed: int) -> float | None:
+    """T-2766 (owner decision 6 Nov 2026): the lower end of the session-clustered bootstrap interval (two-sided
+    ``ci_level``) of the mean net rupees per idea after costs: whole sessions are resampled, never single ideas (the
+    ideas of one session move together), with a fixed seed (the one bootstrap, backtest/baseline.expectancy_interval).
+    ``sessions``: a type record's {session: [net rupees]}. None when fewer than two ideas or two sessions (no
+    interval). Kept per input, so a Desk refresh does not resample again."""
+    groups = tuple((str(s), tuple(float(v) for v in vals)) for s, vals in sorted((sessions or {}).items()) if vals)
+    return _clustered_lower_bound(groups, int(samples), float(ci_level), int(seed))
+
+
+@lru_cache(maxsize=1024)
+def _clustered_lower_bound(groups: tuple, samples: int, ci_level: float, seed: int) -> float | None:
+    from backtest.baseline import expectancy_interval
+    if len(groups) < 2:
+        return None
+    values = [v for _s, vals in groups for v in vals]
+    labels = [s for s, vals in groups for _v in vals]
+    ci = expectancy_interval(values, labels, samples, ci_level, seed).get("ci")
+    return None if ci is None else round(float(ci[0]), 2)
 
 
 _TYPE_CACHE: dict = {}
@@ -164,7 +195,8 @@ def type_records_of(ledger: PaperLedger) -> dict[tuple[str, str, str], dict]:
         if _TYPE_CACHE.get("key") == key:
             return _TYPE_CACHE["records"]
         rows = [dict(r) for r in conn.execute(
-            "SELECT provenance, status, family, side, kind, entry_fill_basis, net_r, net_rupees_1_lot FROM paper_ledger "
+            "SELECT provenance, status, session, family, side, kind, entry_fill_basis, net_r, net_rupees_1_lot "
+            "FROM paper_ledger "
             "WHERE provenance=? AND status='CLOSED'", (LIVE,))]
     records = type_records(rows)
     _TYPE_CACHE.update(key=key, records=records)

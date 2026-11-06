@@ -285,11 +285,21 @@ market_now:
 # per lot after costs is above type_proof_min_mean_net_rupees (0: positive). T-2878 (owner 5 Nov 2026): AND their mean net R
 # after costs is positive AND the backtest of the type makes money after costs (card_readiness.type_proof, the one
 # verdict). UNCALIBRATED owner values.
+# T-2766 (owner decision 6 Nov 2026, local-data/reviews/2026-11-05-proof-rule.txt A + B): the ideas must also come from
+# at least type_proof_min_sessions trading days with no one day holding more than type_proof_max_session_share of them,
+# and the lower end of the session-clustered type_proof_ci_level bootstrap interval of the rupee average (whole days
+# resampled, type_proof_bootstrap_samples resamples, seed type_proof_bootstrap_seed) must be above
+# type_proof_min_mean_net_rupees. UNCALIBRATED owner values.
 card_readiness:
   plan_exit_buffer_minutes: 30
   levels_max_age_minutes: 30
   type_proof_min_ideas: 30
   type_proof_min_mean_net_rupees: 0
+  type_proof_min_sessions: 10
+  type_proof_max_session_share: 0.20
+  type_proof_ci_level: 0.90
+  type_proof_bootstrap_samples: 2000
+  type_proof_bootstrap_seed: 293
 
 # T-2778 (5 Nov 2026 news-impact study: moves after news ran 1.3-1.8x normal size; the direction was not predicted):
 # Desk cards whose stock had news in the last window_hours carry an advisory "Stock in play" line, labelled RESEARCH

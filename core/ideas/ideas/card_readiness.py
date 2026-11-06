@@ -18,7 +18,9 @@ at +5.2% and lost. CGPOWER's activation reached the inbox 34 min after its bar, 
   until ``type_proof`` holds (T-2878, owner decision 5 Nov 2026 10:55): its paper record (the ONE paper ledger,
   ideas/paper_ledger.py, read by paper_scores.type_records) holds at least ``card_readiness.type_proof_min_ideas``
   priced paper ideas whose mean net per lot after costs is above ``card_readiness.type_proof_min_mean_net_rupees`` AND
-  whose mean net R after costs is positive, AND the type's backtest makes money after costs. Cards keep their full
+  whose mean net R after costs is positive, AND the type's backtest makes money after costs, AND (T-2766, owner 6 Nov
+  2026) the ideas span enough trading days, no day dominates and the session-clustered bootstrap lower bound of the
+  rupee mean is above zero (a type still at Research, with no backtest evidence, is never proven). Cards keep their full
   details and stay paper-traded; a type that becomes proven is ready again after the next ledger build. A ledger or
   backtest that cannot be read proves nothing (fails closed). Not the backtest gate (D-006): the gate mode is unchanged.
 * ``against_day`` (T-2952, owner decision 5 Nov 2026 16:10, no shadow mode): every OPTION card carries ``nifty_day``,
@@ -48,7 +50,8 @@ SETTINGS_KEY = "card_readiness"
 
 def settings(params: dict | None) -> dict:
     """{max_age_s, plan_exit_buffer_minutes, levels_max_age_minutes, type_proof_min_ideas,
-    type_proof_min_mean_net_rupees, params}. Raises (KeyError / TypeError / ValueError) when a value is missing or out
+    type_proof_min_mean_net_rupees, type_proof_min_sessions, type_proof_max_session_share, type_proof_ci_level,
+    type_proof_bootstrap_samples, type_proof_bootstrap_seed, params}. Raises (KeyError / TypeError / ValueError) when a value is missing or out
     of range: the caller fails closed."""
     from ideas.ideas.entries import max_entry_age_s
     params = params or {}
@@ -64,6 +67,17 @@ def settings(params: dict | None) -> dict:
         raise ValueError(f"config/ideas.yaml {SETTINGS_KEY}.type_proof_min_ideas must be >= 1, got {need!r}")
     out["type_proof_min_ideas"] = need
     out["type_proof_min_mean_net_rupees"] = float(block["type_proof_min_mean_net_rupees"])
+    # T-2766 (owner decision 6 Nov 2026): trading-day spread and the session-clustered bootstrap lower bound
+    days = int(block["type_proof_min_sessions"])
+    share = float(block["type_proof_max_session_share"])
+    level = float(block["type_proof_ci_level"])
+    samples = int(block["type_proof_bootstrap_samples"])
+    if days < 1 or not 0 < share <= 1 or not 0 < level < 1 or samples < 100:
+        raise ValueError(f"config/ideas.yaml {SETTINGS_KEY}: type_proof_min_sessions >= 1, 0 < "
+                         "type_proof_max_session_share <= 1, 0 < type_proof_ci_level < 1 and "
+                         f"type_proof_bootstrap_samples >= 100, got {days!r}, {share!r}, {level!r}, {samples!r}")
+    out.update(type_proof_min_sessions=days, type_proof_max_session_share=share, type_proof_ci_level=level,
+               type_proof_bootstrap_samples=samples, type_proof_bootstrap_seed=int(block["type_proof_bootstrap_seed"]))
     return out
 
 
@@ -95,8 +109,15 @@ def idea_type(idea: dict | None, pay: dict | None) -> tuple[str, str, str]:
 
 
 PROOF_LABEL = "LIVE-DATA PAPER OUTCOME + MODELLED backtest"
-PROOF_RULE = ("{need}+ paper ideas whose rupee average and R average after costs are both positive, and a backtest of "
-              "the type that makes money after costs")
+PROOF_RULE = ("{need}+ paper ideas over {days}+ trading days (no day over {share:.0%} of them) whose rupee average and "
+              "R average after costs are both positive, the low end of the {level:.0%} range of the rupee average "
+              "above zero, and a backtest of the type that makes money after costs")
+
+
+def proof_rule(cfg: dict) -> str:
+    """PROOF_RULE in words with the configured thresholds (T-2766)."""
+    return PROOF_RULE.format(need=cfg["type_proof_min_ideas"], days=cfg["type_proof_min_sessions"],
+                             share=cfg["type_proof_max_session_share"], level=cfg["type_proof_ci_level"])
 
 
 def type_proof(key: tuple, records: dict | None, families: list[dict] | None, cfg: dict) -> dict:
@@ -107,6 +128,12 @@ def type_proof(key: tuple, records: dict | None, families: list[dict] | None, cf
       MODELLED, replayed or test row never counts, so new evidence is verified before it counts);
     * their mean net rupees per lot after costs is above ``type_proof_min_mean_net_rupees`` AND their mean net R after
       costs is above zero (the same rows);
+    * T-2766 (owner decision 6 Nov 2026, local-data/reviews/2026-11-05-proof-rule.txt A + B): the ideas come from at
+      least ``type_proof_min_sessions`` trading days, no one day holds more than ``type_proof_max_session_share`` of
+      them, and the lower end of the session-clustered ``type_proof_ci_level`` bootstrap interval of their rupee mean
+      (paper_scores.clustered_lower_bound: whole days resampled, ``type_proof_bootstrap_samples`` resamples, seed
+      ``type_proof_bootstrap_seed``) is above ``type_proof_min_mean_net_rupees``. A record without its days fails
+      closed. The card names each failing check in words ("only 7 trading days so far (needs 10)");
     * the backtest supports it: the backtest family rows that test the type (type_lifecycle.backtest_evidence) exist
       and their trade-weighted net rupees per modelled trade after modelled costs is positive. A missing, unreadable or
       losing backtest proves nothing (fails closed). T-2901: a type whose backtest has trades only in recent (holdout)
@@ -124,7 +151,8 @@ def type_proof(key: tuple, records: dict | None, families: list[dict] | None, cf
     key = tuple(key)
     need = cfg["type_proof_min_ideas"]
     out = {"type": list(key), "proven": False, "why": None, "line": None, "figures": None, "failing": None, "n": 0,
-           "need": need, "mean_net_rupees": None, "mean_net_r": None, "backtest": None, "label": PROOF_LABEL}
+           "need": need, "mean_net_rupees": None, "mean_net_r": None, "backtest": None, "label": PROOF_LABEL,
+           "sessions": None, "max_session_share": None, "lower_bound_rupees": None}
     if records is None:
         return {**out, "n": None, "why": f"Type not proven yet: its paper record could not be read (needs {need}+ "
                                          "paper ideas)"}
@@ -144,10 +172,11 @@ def type_proof(key: tuple, records: dict | None, families: list[dict] | None, cf
         fails.append("the R average could not be read")
     elif not float(r) > 0:
         fails.append("the R average after costs is not positive")
+    fails.extend(_spread_fails(rec, n, float(rs) > cfg["type_proof_min_mean_net_rupees"], cfg, out))
     if families is None:
         fails.append("the backtest could not be read")
     elif ev is None:
-        fails.append("the backtest does not support it yet (no backtest of this type)")
+        fails.append("the backtest does not support it yet (no backtest of this type, so its lifecycle is still Research)")
     elif ev.get("expectancy_rs") is None:
         fails.append(f"the backtest does not support it yet ({ev['trades']:,} modelled trades, no result after costs)")
     elif ev.get("modelled_trades") and ev.get("expectancy_after_haircut_rs") is None:
@@ -174,10 +203,45 @@ def type_proof(key: tuple, records: dict | None, families: list[dict] | None, cf
                 f"{rupees(float(ev['expectancy_after_haircut_rs']), signed=True)} per trade after the haircut"
                 if ev.get("modelled_trades") else f"backtest {rupees(float(ev['expectancy_rs']), signed=True)} per trade")
     return {**out, "proven": True,
-            "line": (f"Type proven: {figures}; {backtest} over {ev['trades']:,} modelled trades"
+            "line": (f"Type proven: {figures} over {out['sessions']} trading days (low end of the "
+                     f"{cfg['type_proof_ci_level']:.0%} range {rupees(float(out['lower_bound_rupees']), signed=True)}); "
+                     f"{backtest} over {ev['trades']:,} modelled trades"
                      + (" (recent sessions only)" if ev.get("basis") == RECENT_ONLY else "")
                      # T-2997: a MODELLED-premium backtest figure is an upper bound of the recorded prices
                      + (f". {ev['upper_bound']}" if ev.get("upper_bound") else ""))}
+
+
+def _spread_fails(rec: dict, n: int, mean_passes: bool, cfg: dict, out: dict) -> list[str]:
+    """T-2766 (owner decision 6 Nov 2026, local-data/reviews/2026-11-05-proof-rule.txt A + B): the trading-day and
+    confidence checks of a type record with the minimum reached, in plain words (empty = they hold). Sets
+    ``out``'s sessions, max_session_share and lower_bound_rupees. A record without its days fails closed. The lower
+    bound is judged only when the rupee average itself passes (a negative average already names the failure)."""
+    from ideas.paper_scores import clustered_lower_bound
+    days = rec.get("sessions")
+    if not isinstance(days, dict) or not days:
+        return ["its trading days could not be read"]
+    counts = {s: len(v) for s, v in days.items()}
+    biggest = max(counts.values())
+    share = biggest / n if n else 1.0
+    out.update(sessions=len(counts), max_session_share=round(share, 4))
+    fails = []
+    need_days, most = cfg["type_proof_min_sessions"], cfg["type_proof_max_session_share"]
+    if len(counts) < need_days:
+        fails.append(f"only {len(counts)} trading day{'' if len(counts) == 1 else 's'} so far (needs {need_days})")
+    if share > most:
+        fails.append(f"one trading day holds {biggest} of the {n} ideas ({share:.0%}; at most {most:.0%} allowed)")
+    if not mean_passes:
+        return fails
+    low = clustered_lower_bound(days, cfg["type_proof_bootstrap_samples"], cfg["type_proof_ci_level"],
+                                cfg["type_proof_bootstrap_seed"])
+    out["lower_bound_rupees"] = low
+    level = f"{cfg['type_proof_ci_level']:.0%}"
+    if low is None:
+        fails.append(f"its {level} range of the rupee average could not be worked out (needs 2+ trading days)")
+    elif not low > cfg["type_proof_min_mean_net_rupees"]:
+        fails.append(f"it is not yet sure to make money: the low end of its {level} range is "
+                     f"{rupees(low, signed=True)} per idea after costs (needs above {rupees(cfg['type_proof_min_mean_net_rupees'])})")
+    return fails
 
 
 def _haircut_words(ev: dict) -> str:
@@ -204,7 +268,7 @@ def proven_types(records: dict | None, families: list[dict] | None, cfg: dict | 
                "mean_net_r": v["mean_net_r"]} for v in verdicts if v["proven"]]
     if not proven:
         return {"proven": [], "text": f"Proven idea types: none yet (each needs "
-                                      f"{PROOF_RULE.format(need=cfg['type_proof_min_ideas'])}); every card is watch only"}
+                                      f"{proof_rule(cfg)}); every card is watch only"}
     return {"proven": proven, "text": "Proven idea types: " + ", ".join(
         f"{p['label']} {p['n']} ideas, {float(p['mean_net_r']):+.2f} R, {rupees(float(p['mean_net_rupees']), signed=True)} avg"
         for p in proven)}

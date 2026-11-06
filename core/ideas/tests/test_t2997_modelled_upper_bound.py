@@ -18,6 +18,7 @@ from backtest.core import gate_rules, load_config
 from ideas import backtest_summary, certification_distance
 from ideas.ideas import backtest_gate, card_readiness
 from ideas.ideas import type_lifecycle as L
+from ideas.tests.proof_fixtures import with_days
 from ideas.tests.test_t2688_idea_type_proof import cfg  # noqa: F401  (fixture)
 from ideas.tests.test_t497_modelled_screen import COMMITTED, COMMITTED_LAYER, modelled_bundle
 from ideas.tests.test_backtest_gate import EVENT, RISK, bundle, good_cell, regime, subject
@@ -118,7 +119,7 @@ def test_stage_and_proof_lines_say_upper_bound(cfg):  # noqa: F811
     modelled = [{"family": "INTRADAY_BREAKDOWN", "side": "PE", "trades": 800, "expectancy_rs": 250.0,
                  "upper_bound": model_bound.upper_bound(COMMITTED_LAYER, BENCH)}]
     plain = [{k: v for k, v in modelled[0].items() if k != "upper_bound"}]
-    good = {key: {"n": 40, "mean_net_rupees": 300.0, "mean_net_r": 0.2}}
+    good = {key: with_days({"n": 40, "mean_net_rupees": 300.0, "mean_net_r": 0.2})}
     with_label, without = (card_readiness.type_proof(key, good, f, cfg) for f in (modelled, plain))
     assert with_label["proven"] and without["proven"]                  # +250 stays positive after the ₹180 haircut
     assert with_label["line"] == (f"{without['line']}".replace("backtest +₹250 per trade", "backtest (modelled prices, "
