@@ -461,7 +461,18 @@ try {
         # coincided with 2-75 s event-loop lags on 24 Oct 04:29-04:40.
         $run = @('run', '--rm', '--no-deps', '-v', "${env:MARKETMIND_DATA_ROOT}:/data") + $volumeMounts + @('-v', "${snapMount}:/snapshots", 'ideas',
                  'nice', '-n', '19', 'ionice', '-c', '3', 'python', '-m', 'data_backup.snapshot')
-        & docker @dockerArgs @run snapshot --source /data --dest "/snapshots/$stamp"
+        # T-3028 (owner 6 Nov 2026): incremental and compressed. The newest snapshot that passed its restore drill is the
+        # base: an unchanged file is hard-linked to its verified copy there (same /snapshots mount), so a night costs
+        # only what changed and every snapshot is still a full tree for the drill below. An image whose tool has no
+        # --base (after a rollback) takes a full copy.
+        $incremental = @()
+        $help = @(& docker @dockerArgs run --rm --no-deps ideas python -m data_backup.snapshot snapshot --help 2>$null)
+        if (($help -join ' ') -match '--base') {
+            $incremental = @('--compress')
+            $baseSnap = Get-MmNewestVerifiedSnapshot -Root $snapRoot
+            if ($baseSnap) { $incremental += @('--base', "/snapshots/$baseSnap") }
+        }
+        & docker @dockerArgs @run snapshot --source /data --dest "/snapshots/$stamp" @incremental
         if ($LASTEXITCODE -ne 0) { throw "snapshot failed; the folder $snapRoot\$stamp is kept for inspection" }
         $drillOut = & docker @dockerArgs @run drill --backup "/snapshots/$stamp" --scratch "/snapshots/restore-drill-$stamp"
         $drillExit = $LASTEXITCODE

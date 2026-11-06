@@ -14,7 +14,10 @@
                      verify) writes local-data\volume-backup\<YYYY-MM-DD>\<volume>\. The day's folder is built as
                      <date>.partial and replaces the earlier copy of that day only when every volume verified; the newest
                      day folder is kept (owner 6 Nov 2026: 1 day, the external drive holds copies; data-volumes.json after_close.keep_days). Holds the Run-Docker lock (never in parallel with a deploy or the nightly
-                     snapshot). T-1449 (owner 1 Nov 2026): plain copies, checked by verify.
+                     snapshot). T-1449 (owner 1 Nov 2026): plain copies, checked by verify. T-3028 (owner 6 Nov
+                     2026): incremental and compressed (--base the newest verified day folder, --compress): an
+                     unchanged file is a hard link to its verified copy there, so the day costs only what changed;
+                     an image without those options (after a rollback) takes a full copy (full_copies in the log).
 
   Both run the code of the RUNNING image's commit (MARKETMIND_BUILD_SHA of the ideas container; the safety tool is
   that commit's deploy/docker/volume_copy.py, git show). One JSON line per run in local-data\volume-backup\copies.jsonl;
@@ -104,14 +107,20 @@ function Format-MmToolFailure($Result) {
     return "exit code $($Result.Code) with no output from the tool"
 }
 
-function Invoke-MmVolumeSnapshot([string[]]$RunArgs, [string]$Key, [string]$Dest) {
-    $r = Invoke-MmDockerCapture (@($RunArgs) + @('snapshot', '--source', '/src', '--volume', $Key, '--dest', $Dest))
+function Invoke-MmVolumeSnapshot([string[]]$RunArgs, [string]$Key, [string]$Dest, [string[]]$Incremental = @()) {
+    $r = Invoke-MmDockerCapture (@($RunArgs) + @('snapshot', '--source', '/src', '--volume', $Key, '--dest', $Dest) + @($Incremental))
+    $incrementalArg = @($Incremental).Count -gt 0
+    if ($incrementalArg -and $r.Code -eq 2 -and (($r.Err -join ' ') -match 'unrecognized arguments:.*--(base|compress)')) {
+        # T-3028: an image older than the incremental copy (after mm rollback) takes a full copy instead; recorded
+        $r = Invoke-MmDockerCapture (@($RunArgs) + @('snapshot', '--source', '/src', '--volume', $Key, '--dest', $Dest))
+        $incrementalArg = $false
+    }
     $volumeArg = $true
     if ($r.Code -eq 2 -and (($r.Err -join ' ') -match 'unrecognized arguments:.*--volume')) {
         $r = Invoke-MmDockerCapture (@($RunArgs) + @('snapshot', '--source', '/src', '--dest', $Dest))
         $volumeArg = $false
     }
-    [pscustomobject]@{ Code = $r.Code; Out = $r.Out; Err = $r.Err; VolumeArg = $volumeArg }
+    [pscustomobject]@{ Code = $r.Code; Out = $r.Out; Err = $r.Err; VolumeArg = $volumeArg; IncrementalArg = $incrementalArg }
 }
 
 function Invoke-MmVolumeVerify([string[]]$RunArgs, [string]$Backup) {
@@ -161,25 +170,38 @@ try {
     $partial = Join-Path $BackupRoot "$day.partial"
     if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Recurse -Force }   # an earlier failed run's unfinished copy
     New-Item -ItemType Directory -Path $partial -Force | Out-Null
-    $outMount = ConvertTo-MmDockerPath $partial
+    # T-3028 (owner 6 Nov 2026): incremental. The backup root is mounted ONCE (a hard link cannot cross two mounts), the
+    # newest verified day folder is the base: an unchanged file becomes a hard link to its verified copy there, a changed
+    # one is copied (databases and text gzip-compressed); every day folder stays a full tree, verified file by file.
+    $rootMount = ConvertTo-MmDockerPath $BackupRoot
+    $baseDay = @(Get-ChildItem -LiteralPath $BackupRoot -Directory | Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2}$' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'COMPLETE')) } | Sort-Object Name | Select-Object -Last 1)
+    $entry.base = if ($baseDay) { $baseDay[0].Name } else { $null }
     $summary = [ordered]@{}
-    $noVolumeArg = @()
+    $noVolumeArg = @(); $fullCopies = @()
     foreach ($v in $volumes) {
         # read-write mount as the nightly snapshot: the tool opens every database read-only (mode=ro) itself
-        $args1 = @('run', '--rm', '--network', 'none', '--user', '0', '--cpus', '2', '-v', "$($v.Name):/src", '-v', "${outMount}:/out", $image,
+        $args1 = @('run', '--rm', '--network', 'none', '--user', '0', '--cpus', '2', '-v', "$($v.Name):/src", '-v', "${rootMount}:/backup", $image,
                    'nice', '-n', '19', 'ionice', '-c', '3', 'python', '-m', 'data_backup.snapshot')
+        $incremental = @('--compress')
+        if ($baseDay -and (Test-Path -LiteralPath (Join-Path (Join-Path $baseDay[0].FullName $v.Key) 'COMPLETE'))) { $incremental += @('--base', "/backup/$($baseDay[0].Name)/$($v.Key)") }
         # T-1558: --volume names the one volume mounted at /src, so its refetchable caches are left out like in the nightly
         # snapshot; an older image's tool without it (after a rollback) copies the whole volume (Invoke-MmVolumeSnapshot)
-        $res = Invoke-MmVolumeSnapshot -RunArgs $args1 -Key $v.Key -Dest "/out/$($v.Key)"
+        $res = Invoke-MmVolumeSnapshot -RunArgs $args1 -Key $v.Key -Dest "/backup/$day.partial/$($v.Key)" -Incremental $incremental
         $snap = $res.Out
         if ($res.Code -ne 0) { Finish $false "after-close snapshot of $($v.Name) failed: $(Format-MmToolFailure $res); the unfinished copy is kept at $partial" }
         if (-not $res.VolumeArg) { $noVolumeArg += $v.Key }
-        $check = Invoke-MmVolumeVerify -RunArgs $args1 -Backup "/out/$($v.Key)"
+        if (-not $res.IncrementalArg) { $fullCopies += $v.Key }
+        $check = Invoke-MmVolumeVerify -RunArgs $args1 -Backup "/backup/$day.partial/$($v.Key)"
         if ($check.Code -ne 0) { Finish $false "after-close copy of $($v.Name) did not verify: $(Format-MmToolFailure $check); kept at $partial" }
         $summary[$v.Key] = (@($snap) | Select-Object -Last 1 | ConvertFrom-Json)
     }
     # batch 2 review #9: the running image's tool took no --volume (an image older than T-1558): recorded, never silent
     $entry.volume_arg_unsupported = @($noVolumeArg)
+    # T-3028: what the day's copy wrote itself vs the full tree it represents (the rest are links to the base day)
+    $entry.full_copies = @($fullCopies)
+    $written = [int64]0; $treeBytes = [int64]0
+    foreach ($p in $summary.Keys) { $written += [int64]$summary[$p].written_bytes; $treeBytes += [int64]$summary[$p].raw_bytes }
+    $entry.written_bytes = $written; $entry.raw_bytes = $treeBytes
     if ($noVolumeArg) { Write-Host "after-close copy: the running image's snapshot tool has no --volume (older image); copied whole volumes: $($noVolumeArg -join ', ')" -ForegroundColor Yellow }
     $report = [ordered]@{ day = $day; at_ist = $window.ClockIst; commit = $buildSha; image = $image; volumes = $summary; volume_arg_unsupported = @($noVolumeArg) }
     $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $partial 'report.json') -Encoding utf8

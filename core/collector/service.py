@@ -636,11 +636,17 @@ class Engine:
         """T-1551: the one owner of the spool keep rule (``data.spool_keep_days``): late-compact, prune, record."""
         self.spool_cleaned = today
         try:
-            return await asyncio.to_thread(self._mods["spool"].clean_spool, self.cfg.data_root, today,
-                                           self.cfg.data.spool_keep_days, self.parquet.compact_ticks)
+            record = await asyncio.to_thread(self._mods["spool"].clean_spool, self.cfg.data_root, today,
+                                             self.cfg.data.spool_keep_days, self.parquet.compact_ticks)
         except Exception as exc:
             emit("spool_clean_failed", error=type(exc).__name__)
             return None
+        # T-3028: then the tick keep rule (``data.ticks_keep_sessions``), after the spool's days are compacted
+        try:
+            await asyncio.to_thread(self.parquet.prune_ticks_archived, today, self.cfg.data.ticks_keep_sessions)
+        except Exception as exc:
+            emit("ticks_prune_failed", error=type(exc).__name__)
+        return record
 
     async def flush_bars(self, day: date) -> None:
         def write() -> None:

@@ -61,16 +61,30 @@ try {
     Check ((Copy-Run @('-Target', $target, '-LocalData', $data, '-AllowSameDrive', '-Kind', 'snapshot')) -eq 0) '-Kind snapshot copies the verified snapshot'
     Check (Test-Path -LiteralPath (Join-Path $target "$env:COMPUTERNAME-snapshot-20261022-043000\data\tracker-state\tracker.sqlite3")) 'the snapshot copy has its data'
 
-    # a third newer backup: only the newest 2 of this script's copies stay
-    $day2 = Join-Path $data 'volume-backup\2026-10-24'
-    New-Snap (Join-Path $day2 'tracker-state') 'tracker.sqlite3' 'day2 db' $t0.AddDays(2)
-    Set-Content -LiteralPath (Join-Path $day2 'COMPLETE') -Value 'done' -Encoding ascii
-    (Get-Item -LiteralPath (Join-Path $day2 'COMPLETE')).LastWriteTimeUtc = $t0.AddDays(2)
+    # two more after-close days: only the newest 2 after-close copies stay; T-3028: the snapshot copy (another kind) stays
     New-Item -ItemType Directory -Force -Path (Join-Path $target 'someone-elses-folder') | Out-Null
-    Check ((Copy-Run @('-Target', $target, '-LocalData', $data, '-AllowSameDrive')) -eq 0) 'the newer after-close copy is copied'
+    foreach ($n in 1, 2) {
+        $dayN = Join-Path $data ('volume-backup\2026-10-2' + (4 + $n - 1))
+        New-Snap (Join-Path $dayN 'tracker-state') 'tracker.sqlite3' "day$n db" $t0.AddDays(1 + $n)
+        Set-Content -LiteralPath (Join-Path $dayN 'COMPLETE') -Value 'done' -Encoding ascii
+        (Get-Item -LiteralPath (Join-Path $dayN 'COMPLETE')).LastWriteTimeUtc = $t0.AddDays(1 + $n)
+        Check ((Copy-Run @('-Target', $target, '-LocalData', $data, '-AllowSameDrive', '-Kind', 'volume-backup')) -eq 0) "after-close day $n is copied"
+    }
     $left = @(Get-ChildItem -LiteralPath $target -Directory | Where-Object { $_.Name -like "$env:COMPUTERNAME-*" }).Name
-    Check ($left.Count -eq 2 -and $left -notcontains "$env:COMPUTERNAME-volume-backup-2026-10-23") "only the newest 2 copies stay (left: $($left -join ', '))"
+    Check ($left.Count -eq 3 -and $left -notcontains "$env:COMPUTERNAME-volume-backup-2026-10-23" -and $left -contains "$env:COMPUTERNAME-snapshot-20261022-043000") "only the newest 2 copies per kind stay (left: $($left -join ', '))"
     Check (Test-Path -LiteralPath (Join-Path $target 'someone-elses-folder')) 'a folder this script did not write is never removed'
+
+    # T-3028: a compressed manifest entry (stored as <path>.gz) is checked under its stored name
+    $gzDay = Join-Path $work 'gz-data\volume-backup\2026-10-26'
+    $gzVol = Join-Path $gzDay 'tracker-state'
+    New-Item -ItemType Directory -Force -Path (Join-Path $gzVol 'data') | Out-Null
+    Set-Content -LiteralPath (Join-Path $gzVol 'data\tracker.sqlite3.gz') -Value 'gz bytes' -Encoding ascii -NoNewline
+    $gzHash = (Get-FileHash -LiteralPath (Join-Path $gzVol 'data\tracker.sqlite3.gz') -Algorithm SHA256).Hash.ToLower()
+    @{ files = @(@{ path = 'tracker.sqlite3'; stored = 'tracker.sqlite3.gz'; kind = 'sqlite'; sha256 = $gzHash; raw_sha256 = ('1' * 64) }) } |
+        ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $gzVol 'manifest.json') -Encoding utf8
+    Set-Content -LiteralPath (Join-Path $gzVol 'COMPLETE') -Value 'done' -Encoding ascii
+    Set-Content -LiteralPath (Join-Path $gzDay 'COMPLETE') -Value 'done' -Encoding ascii
+    Check ((Copy-Run @('-Target', (Join-Path $work 'gz-target'), '-LocalData', (Join-Path $work 'gz-data'), '-AllowSameDrive')) -eq 0) 'a compressed entry verifies under its stored name'
 
     # a source whose file does not match its manifest: no finished copy, exit 1
     $bad = Join-Path $work 'bad-data'

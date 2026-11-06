@@ -10,6 +10,12 @@
     restore-drill-* copies, nightly.jsonl and anything else are never touched.
   * Nothing is deleted unless the NEWEST snapshot is verified: it has COMPLETE (snapshot finished) and DRILL_OK
     (Run-Docker.ps1 writes it only after the restore drill passed).
+  * T-3028 (owner 6 Nov 2026: "data on D drive only to be deleted once a copy is done on external drive"): nothing is
+    deleted either until the newest verified snapshot has its verified copy on the external drive
+    (Test-ExternalCopy -Kind snapshot: <External>\<PC>-snapshot-<stamp>\COPIED_FROM, written by Copy-BackupToDrive.ps1,
+    which Nightly-Snapshot.ps1 runs right after the snapshot); the summary names the kept ones (kept_no_external_copy).
+    Snapshots are incremental (data_backup.snapshot --base): an unchanged file is a hard link shared with the previous
+    snapshot, so deleting an older folder frees only its own changed files (freed_bytes counts every file it listed).
   * The newest -Keep verified snapshots (default 1) are kept; only folders older than the oldest kept one are deleted.
   * A symlink or junction (the root, a snapshot folder, or anything inside one) is refused, never followed; a path
     that does not resolve to a direct child of the root is refused.
@@ -27,10 +33,15 @@ param(
     [double]$LockWaitMinutes = 20,
     [string]$LockName = 'Global\MarketMind-RunDocker',
     [string]$Now = '',            # T-1003: fixed clock for tests (ISO 8601); empty = now
-    [string]$CalendarFile = ''
+    [string]$CalendarFile = '',
+    # T-3028 (owner 6 Nov 2026: "data on D drive only to be deleted once a copy is done on external drive"): the external
+    # copy folder (default: data-volumes.json after_close.external_copy); 'none' only in tests that check other rules
+    [string]$External = ''
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
+. (Join-Path $PSScriptRoot 'DataVolumes.ps1')
+if (-not $External) { $External = [string](Get-MmVolumeSettings).AfterClose.external_copy }
 $StampPattern = '^\d{8}-\d{6}$'
 
 function Test-IsLink([System.IO.FileSystemInfo]$Item) {
@@ -73,7 +84,7 @@ if ($MyInvocation.InvocationName -eq '.') { return }
 if (-not $SnapshotRoot) { $SnapshotRoot = Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path 'local-data\snapshots' }
 $started = Get-Date
 $log = $null
-$deleted = @(); $refused = @(); $kept = @(); $freed = [int64]0
+$deleted = @(); $refused = @(); $kept = @(); $keptNoCopy = @(); $freed = [int64]0
 $newest = $null; $detail = ''; $failed = $false
 
 function Write-RetentionLog([System.Collections.IDictionary]$Entry) {
@@ -108,6 +119,13 @@ try {
             $newest = $snaps[0].Name
             $kept = @($snaps | ForEach-Object Name)
             $detail = "newest snapshot $newest has no COMPLETE + DRILL_OK (not verified); nothing deleted"
+        } elseif (-not (Test-ExternalCopy -External $External -Day $snaps[0].Name -Kind snapshot)) {
+            # T-3028: the newest verified snapshot is not yet copied and verified on the external drive (Copy-BackupToDrive.ps1
+            # -Kind snapshot after the snapshot): every older one stays on D: until it is
+            $newest = $snaps[0].Name
+            $kept = @($snaps | ForEach-Object Name)
+            $keptNoCopy = @($snaps | Select-Object -Skip 1 | ForEach-Object Name)
+            $detail = "newest snapshot $newest has no verified copy on the external drive ($External); nothing deleted"
         } else {
             $newest = $snaps[0].Name
             $keepSet = @($snaps | Where-Object { Test-VerifiedSnapshot $_ } | Select-Object -First $Keep)
@@ -157,7 +175,8 @@ try {
 $summary = [ordered]@{
     at = $started.ToUniversalTime().ToString('o'); event = 'summary'; seconds = [int]((Get-Date) - $started).TotalSeconds
     ok = (-not $failed) -and ($refused.Count -eq 0); dry_run = [bool]$DryRun; keep = $Keep; newest = $newest
-    kept = @($kept); deleted = @($deleted); refused = @($refused); freed_bytes = $freed; detail = $detail
+    kept = @($kept); deleted = @($deleted); refused = @($refused); kept_no_external_copy = @($keptNoCopy)
+    freed_bytes = $freed; detail = $detail
 }
 Write-RetentionLog $summary
 Write-Host "T-907 retention: $detail"

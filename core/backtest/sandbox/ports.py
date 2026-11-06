@@ -135,6 +135,11 @@ def _lease_segments(ticks: list, gap_s: float = LEASE_GAP_S) -> list[list]:
     return segments
 
 
+def _count(value):
+    """A tick's integer count as the engine store holds it (int64 or null); the archive's pandas copy holds float/NaN."""
+    return None if value is None or value != value else int(value)
+
+
 def tape_minutes(data_dir: Path | str, session: date, name: str) -> dict | None:
     """T-1552 / T-1553 stage 3: the 1m bars the LIVE engine builds for a leased option contract, rebuilt from its
     recorded tick tape (``<data>/market_minds/ticks/symbol=<name>/date=<d>/*.parquet``) by the engine's own code
@@ -148,18 +153,27 @@ def tape_minutes(data_dir: Path | str, session: date, name: str) -> dict | None:
     day). The bars never read ``last_trade_time``: they are built exactly as before."""
     folder = Path(data_dir) / TICKS / f"symbol={file_name(name)}" / f"date={session.isoformat()}"
     files = sorted(folder.glob("*.parquet")) if folder.is_dir() else []
-    if not files:
-        return None
     import pyarrow.parquet as pq   # the engine store's tick schema (collector/store.py _ticks_schema)
+    tables = [pq.read_table(path) for path in files]
+    if not tables:
+        # T-3028: a day older than the collector's 5-session hot window is only in the compressed archive on D:
+        # (backtest.tools.kite_archive ticks.parquet: the same columns plus the partition's symbol)
+        from shared.contracts.archive_copy import day_folder
+        archived = day_folder(session) / "ticks.parquet"
+        if archived.is_file():
+            table = pq.read_table(archived, filters=[("symbol", "=", file_name(name))])
+            tables = [table] if table.num_rows else []
+    if not tables:
+        return None
     from collector.leases import ContractRuntime
     from collector.types import Tick
     rows = []
-    for path in files:
-        t = pq.read_table(path).to_pydict()
+    for table in tables:
+        t = table.to_pydict()
         traded = t.get("last_trade_time") or [None] * len(t["seq"])     # T-2275: absent in older part files
         rows += [(t["seq"][i], Tick(token=int(t["token"][i]), symbol=name, ts_exchange=t["ts_exchange"][i],
-                                    ts_recv=t["ts_recv"][i], ltp=float(t["ltp"][i]), volume_cum=t["volume_cum"][i],
-                                    ltq=t["ltq"][i], prev_close=t["prev_close"][i], last_trade_time=traded[i]))
+                                    ts_recv=t["ts_recv"][i], ltp=float(t["ltp"][i]), volume_cum=_count(t["volume_cum"][i]),
+                                    ltq=_count(t["ltq"][i]), prev_close=t["prev_close"][i], last_trade_time=traded[i]))
                  for i in range(len(t["seq"]))]
     if not rows:
         return None

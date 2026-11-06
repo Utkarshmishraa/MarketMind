@@ -2842,16 +2842,17 @@ settings:
     kind: env
     name: INSIGHT_SNAPSHOT_DAYS
     service: insight
-  default: '30'
-  label: Snapshot days kept
-  meaning: Days of option-chain snapshots Insight keeps.
-  unit: days
-  range: 7-120
+  default: '5'
+  label: Option-chain snapshot trading days kept
+  meaning: 'Trading sessions before today whose option-chain snapshots stay in snapshots.db (counted by shared.session, so weekends and holidays never shorten it); an older day is deleted only after its archive verified on D: and its external-drive copy verified; 0 keeps every day.'
+  unit: trading days
+  range: 0-120
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  decided_by: ARCHITECT
+  decided_by: USER
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
+  note: 'T-3028 (owner decision 6 Nov 2026, chat 07:00 IST): raw data stays 5 trading days in the live stores, older days only in the compressed archive (D: + verified external drive); "data on D drive only to be deleted once a copy is done on external drive". Was a calendar-day count with code default 0 (kept forever; this row said 30). Each pruned day keeps its ATM IV (atm_iv_daily) for the option guide. An operations value, not a market rule.'
 - id: data.snapshot_symbols
   group: data
   source:
@@ -4894,7 +4895,7 @@ settings:
     kind: yaml
     file: core/config/logging.yaml
     path: retention.operations_events_days
-  default: 14
+  default: 7
   label: Operations events hot store
   meaning: Days before rows are archived and removed from the live store.
   unit: days
@@ -4902,8 +4903,9 @@ settings:
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  decided_by: ARCHITECT
+  decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-2972 (owner decision 6 Nov 2026, chat 07:00 IST): 7 days (was 14, 1.3 GB on 5 Nov); older days stay in the verified daily archive files and the nightly backup on the external drive. No System page reads raw events beyond 7 days (Operations baseline 7, page timings 7). An operations value, not a market rule.'
 - id: ops.retention_decision_evidence
   group: ops
   source:

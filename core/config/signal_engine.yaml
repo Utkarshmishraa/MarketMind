@@ -7,6 +7,12 @@ strict_stack: true            # missing pyarrow/polars/duckdb/numba -> DISABLED 
 data:
   root: null                  # null -> <mia>/replay_lab/data/market_minds ; env MIA_SIGNAL_DATA_DIR overrides
   spool_keep_days: 3
+  # T-3028 (owner 6 Nov 2026: raw data stays 5 TRADING days in the live stores): recorded ticks (market_minds/ticks) of
+  # the last N sessions before today stay; an older day is deleted only when its Kite archive day verifies on D: and its
+  # external-drive copy is recorded (shared.contracts.archive_copy), else it stays and the clean-up record says why.
+  # Older days: the archive's ticks.parquet (backtest.sandbox.ports reads it). 0 = keep every day. The spool above is a
+  # buffer of the same ticks before compaction and stays on its own calendar-day rule.
+  ticks_keep_sessions: 5
   bars_flush_minutes: 5
   disk: {min_free_mb: 500}
 universe:

@@ -1,8 +1,16 @@
 <#
-T-1066 (owner 19 Oct): copy the finished Kite-data archive days from the outbox to the external drive, verify every
-file's SHA-256 there against the day's manifest, and only then clear that day from the outbox (one live copy on D:, the
-archive on the external drive). The external drive may be unplugged: then nothing is touched, the status file says how
-many days are waiting, and the next run copies them.
+T-1066 (owner 19 Oct): copy the finished Kite-data archive days from the outbox to the external drive and verify every
+file's SHA-256 there against the day's manifest. The external drive may be unplugged: then nothing is touched, the
+status file says how many days are waiting, and the next run copies them.
+
+T-3028 (owner 6 Nov 2026: raw data stays 5 trading days in the live stores, older days only in the compressed
+archive "D: + verified E:"; "data on D drive only to be deleted once a copy is done on external drive"): the outbox day
+now STAYS on D: as the compressed copy the backtests read, and after both checks passed (every file matches its
+manifest on D: first, then on the external drive) this script writes the receipt mirrored.json into the D: day folder
+(schema mm.archive_mirror.v1, the manifest's SHA-256). The live stores delete a raw day only with that receipt
+(core/shared/contracts/archive_copy.py). A day with a receipt for its current manifest is not copied again. A day on
+the external drive that is not on D: (mirrored before T-3028, when the outbox was cleared) is verified there, copied
+back and given its receipt, so the older live days can leave the live stores too.
 
     powershell -ExecutionPolicy Bypass -File deploy\docker\Mirror-Archive.ps1 [-Outbox <path>] [-Target E:\MarketMind-archive]
 
@@ -10,7 +18,8 @@ Kite market data and account data only (backtest/tools/kite_archive.py writes th
 #>
 param(
     [string]$Outbox = '',
-    [string]$Target = 'E:\MarketMind-archive'
+    [string]$Target = 'E:\MarketMind-archive',
+    [string]$Now = ''        # tests: the receipt time
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -18,19 +27,59 @@ if (-not $Outbox) {
     $dataRoot = if ($env:MARKETMIND_DATA_ROOT) { $env:MARKETMIND_DATA_ROOT } else { Join-Path $repoRoot 'local-data\docker' }
     $Outbox = Join-Path $dataRoot 'archive-outbox'
 }
+$Receipt = 'mirrored.json'
 if (-not (Test-Path -LiteralPath $Outbox)) { Write-Host "No archive outbox at $Outbox yet."; exit 0 }
 $statusPath = Join-Path $Outbox 'mirror_status.json'
-$days = @(Get-ChildItem -LiteralPath $Outbox -Directory | Where-Object { ($_.Name -like 'date=*' -or $_.Name -eq 'base') -and (Test-Path (Join-Path $_.FullName 'manifest.json')) } | Sort-Object Name)
 $drive = Split-Path -Qualifier $Target
-function Write-Status($state, $copied, $waiting, $note) {
+
+function Get-Hash([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLower() }
+function Get-ArchiveDays([string]$Root) {
+    @(Get-ChildItem -LiteralPath $Root -Directory -ErrorAction SilentlyContinue |
+        Where-Object { ($_.Name -like 'date=*' -or $_.Name -eq 'base') -and (Test-Path -LiteralPath (Join-Path $_.FullName 'manifest.json')) } |
+        Sort-Object Name)
+}
+function Test-ArchiveFolder([string]$Dir) {
+    # every file the manifest lists with a checksum is there and matches it (an unreadable manifest: not verified)
+    try { $manifest = Get-Content -LiteralPath (Join-Path $Dir 'manifest.json') -Raw | ConvertFrom-Json } catch { return $false }
+    if (-not $manifest -or -not @($manifest.files).Count) { return $false }
+    foreach ($f in @($manifest.files)) {
+        if (-not $f.sha256) { continue }
+        $path = Join-Path $Dir $f.file
+        if (-not (Test-Path -LiteralPath $path) -or (Get-Hash $path) -ne $f.sha256) { return $false }
+    }
+    return $true
+}
+function Test-Mirrored([string]$Dir) {
+    # the receipt names exactly this manifest
+    $r = Join-Path $Dir $Receipt
+    if (-not (Test-Path -LiteralPath $r)) { return $false }
+    try { $body = Get-Content -LiteralPath $r -Raw | ConvertFrom-Json } catch { return $false }
+    return ($body.verified -eq $true) -and ($body.manifest_sha256 -eq (Get-Hash (Join-Path $Dir 'manifest.json')))
+}
+function Write-Receipt([string]$Dir, [string]$Dest, [bool]$Seeded) {
+    $at = if ($Now) { $Now } else { (Get-Date).ToString('o') }
+    $files = @((Get-Content -LiteralPath (Join-Path $Dir 'manifest.json') -Raw | ConvertFrom-Json).files | Where-Object { $_.sha256 }).Count
+    $body = [ordered]@{ schema = 'mm.archive_mirror.v1'; day = (Split-Path -Leaf $Dir); at = $at; target = $Dest
+        manifest_sha256 = (Get-Hash (Join-Path $Dir 'manifest.json')); files = $files; verified = $true
+        checked = 'every manifest file matched its SHA-256 on D: and on the external drive'; seeded_from_external = $Seeded }
+    $tmp = Join-Path $Dir "$Receipt.tmp"
+    $body | ConvertTo-Json | Set-Content -LiteralPath $tmp -Encoding utf8
+    Move-Item -LiteralPath $tmp -Destination (Join-Path $Dir $Receipt) -Force
+}
+
+$days = Get-ArchiveDays $Outbox
+function Get-Waiting { @(Get-ArchiveDays $Outbox | Where-Object { -not (Test-Mirrored $_.FullName) } | ForEach-Object Name) }
+function Write-Status($state, $copied, $waiting, $note, $seeded = @()) {
     $free = $null
     try { $free = [math]::Round((Get-PSDrive ($drive.TrimEnd(':'))).Free / 1GB, 1) } catch { }
-    @{ state = $state; at = (Get-Date).ToString('o'); target = $Target; copied = $copied; waiting = $waiting; target_free_gb = $free; note = $note } |
+    @{ state = $state; at = (Get-Date).ToString('o'); target = $Target; copied = $copied; seeded = $seeded; waiting = $waiting
+       target_free_gb = $free; note = $note } |
         ConvertTo-Json | Set-Content -LiteralPath $statusPath -Encoding utf8
 }
 if (-not (Test-Path -LiteralPath "$drive\")) {
-    Write-Status 'TARGET_MISSING' @() @($days.Name) "$drive is not connected; $($days.Count) day(s) wait in the outbox"
-    Write-Host "External drive $drive not connected: $($days.Count) day(s) waiting."
+    $waiting = Get-Waiting
+    Write-Status 'TARGET_MISSING' @() $waiting "$drive is not connected; $($waiting.Count) day(s) wait in the outbox"
+    Write-Host "External drive $drive not connected: $($waiting.Count) day(s) waiting."
     exit 0
 }
 New-Item -ItemType Directory -Force -Path $Target | Out-Null
@@ -51,21 +100,38 @@ base\              the history held before the archive started (5-minute bars by
 Open with Python (pandas.read_parquet / duckdb), DuckDB, Polars, or Excel through Power Query (Parquet connector).
 "@ | Set-Content -LiteralPath $readme -Encoding utf8
 }
-$copied = @(); $failed = @()
+$copied = @(); $failed = @(); $seeded = @()
+# lead review 6 Nov: one day's error (a corrupt manifest, a name clash, a locked file) fails that day with its reason in
+# the status; it never stops the run before the status is written
 foreach ($day in $days) {
-    $dest = Join-Path $Target $day.Name
-    $manifest = Get-Content -LiteralPath (Join-Path $day.FullName 'manifest.json') -Raw | ConvertFrom-Json
-    & robocopy $day.FullName $dest /E /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
-    if ($LASTEXITCODE -ge 8) { $failed += $day.Name; continue }
-    $ok = $true
-    foreach ($f in $manifest.files) {
-        if (-not $f.sha256) { continue }
-        $path = Join-Path $Target (Join-Path $day.Name $f.file)
-        if (-not (Test-Path -LiteralPath $path) -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLower() -ne $f.sha256) { $ok = $false; break }
-    }
-    if ($ok) { Remove-Item -LiteralPath $day.FullName -Recurse -Force; $copied += $day.Name } else { $failed += $day.Name }
+    try {
+        if (Test-Mirrored $day.FullName) { continue }   # its external copy of this manifest verified before
+        $dest = Join-Path $Target $day.Name
+        if (-not (Test-ArchiveFolder $day.FullName)) { $failed += "$($day.Name) (D: copy does not match its manifest or the manifest is unreadable)"; continue }
+        & robocopy $day.FullName $dest /E /XF $Receipt "$Receipt.tmp" /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
+        if ($LASTEXITCODE -ge 8) { $failed += "$($day.Name) (copy)"; continue }
+        $same = (Test-Path -LiteralPath (Join-Path $dest 'manifest.json')) -and ((Get-Hash (Join-Path $dest 'manifest.json')) -eq (Get-Hash (Join-Path $day.FullName 'manifest.json')))
+        if ($same -and (Test-ArchiveFolder $dest)) { Write-Receipt $day.FullName $dest $false; $copied += $day.Name }
+        else { $failed += "$($day.Name) (external copy does not match)" }
+    } catch { $failed += "$($day.Name) ($($_.Exception.Message))" }
 }
-$left = @(Get-ChildItem -LiteralPath $Outbox -Directory | Where-Object { $_.Name -like 'date=*' -or $_.Name -eq 'base' }).Name
-Write-Status ($(if ($failed.Count) { 'VERIFY_FAILED' } else { 'OK' })) $copied $left ($(if ($failed.Count) { "checksum or copy failed for: $($failed -join ', ') (kept in the outbox)" } else { '' }))
-Write-Host "Archive mirror: copied and verified $($copied.Count) day(s) to $Target; failed $($failed.Count); waiting $(@($left).Count)."
+# T-3028: days mirrored before the outbox kept its days: verified on the external drive, copied back, given a receipt
+$onD = @($days | ForEach-Object Name)
+foreach ($ext in @(Get-ArchiveDays $Target | Where-Object { $_.Name -like 'date=*' -and $onD -notcontains $_.Name })) {
+    try {
+        if (-not (Test-ArchiveFolder $ext.FullName)) { $failed += "$($ext.Name) (external copy does not match its manifest; not copied back)"; continue }
+        $back = Join-Path $Outbox $ext.Name
+        if (Test-Path -LiteralPath $back) { $failed += "$($ext.Name) (a folder of that name is already in the outbox; not copied back)"; continue }
+        $tmp = Join-Path $Outbox ".seed-$($ext.Name)"
+        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }   # this script's own unfinished copy
+        & robocopy $ext.FullName $tmp /E /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
+        if ($LASTEXITCODE -ge 8 -or -not (Test-ArchiveFolder $tmp)) { $failed += "$($ext.Name) (copy back to D:)"; continue }
+        Rename-Item -LiteralPath $tmp -NewName $ext.Name
+        Write-Receipt $back $ext.FullName $true
+        $seeded += $ext.Name
+    } catch { $failed += "$($ext.Name) ($($_.Exception.Message))" }
+}
+$left = Get-Waiting
+Write-Status ($(if ($failed.Count) { 'VERIFY_FAILED' } else { 'OK' })) $copied $left ($(if ($failed.Count) { "checksum or copy failed for: $($failed -join ', ') (kept in the outbox, no receipt)" } else { '' })) $seeded
+Write-Host "Archive mirror: copied and verified $($copied.Count) day(s) to $Target; copied back $($seeded.Count); failed $($failed.Count); waiting $(@($left).Count)."
 if ($failed.Count) { exit 1 }

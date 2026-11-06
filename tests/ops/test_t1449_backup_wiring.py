@@ -39,7 +39,7 @@ def test_no_backup_key_is_looked_up_mounted_or_passed():
 def test_the_copies_still_verify_and_the_nightly_snapshot_still_drills():
     copy = (DOCKER / "Volume-Copy.ps1").read_text(encoding="utf-8-sig")
     assert "'snapshot', '--source', '/src', '--volume', $Key, '--dest', $Dest)" in copy
-    assert 'Invoke-MmVolumeVerify -RunArgs $args1 -Backup "/out/$($v.Key)"' in copy
+    assert 'Invoke-MmVolumeVerify -RunArgs $args1 -Backup "/backup/$day.partial/$($v.Key)"' in copy   # T-3028: one root mount
     assert "did not verify" in copy
     run = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
     assert '@run snapshot --source /data --dest "/snapshots/$stamp"' in run

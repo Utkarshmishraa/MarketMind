@@ -259,6 +259,67 @@ class ParquetStore:
             _emit("store_pruned", partitions=len(removed))
         return removed
 
+    def day_rows(self, kind: str, day: date) -> tuple[int, List[Path]]:
+        """(rows, partition folders) of one recorded day of ``kind`` over every symbol (Parquet footers only)."""
+        _pa_, pq = _pa()
+        folders = sorted(p for p in (self.root / kind).glob(f"symbol=*/date={day.isoformat()}") if p.is_dir())
+        rows = sum(pq.ParquetFile(f).metadata.num_rows for d in folders for f in sorted(d.glob("*.parquet")))
+        return rows, folders
+
+    def prune_ticks_archived(self, today: date, keep_sessions: int, outbox: Optional[Path] = None,
+                             now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> dict:
+        """T-3028 (owner 6 Nov 2026: raw data stays 5 TRADING days in the live stores; "data on D drive only to be
+        deleted once a copy is done on external drive"): the one tick keep rule. A recorded tick day older than the
+        ``keep_sessions`` sessions before ``today`` (shared.session) is deleted only when its Kite archive day holds at
+        least as many ticks, verifies on D: and has the external-drive receipt (shared.contracts.archive_copy); any
+        other old day stays with its reason. Written atomically to ``ticks/cleanup.json`` (System > Storage) and
+        returned. 0 = keep every day."""
+        import json
+
+        import shared.session
+        from shared.contracts.archive_copy import external_copy_blocker
+        removed: List[str] = []
+        kept: Dict[str, str] = {}
+        base = self.root / "ticks"
+        cutoff = shared.session.oldest_kept_session(today, keep_sessions) if keep_sessions else None
+        days = sorted({d.name.split("=", 1)[1] for d in base.glob("symbol=*/date=*") if d.is_dir()}) if base.is_dir() else []
+        root = self.root.resolve()
+        for iso in days:
+            try:
+                day = date.fromisoformat(iso)
+            except ValueError:
+                continue
+            if cutoff is None or day >= cutoff:
+                continue
+            rows, folders = self.day_rows("ticks", day)
+            reason = external_copy_blocker(day, {"ticks": rows}, outbox)
+            if reason:
+                kept[iso] = reason
+                continue
+            for d in folders:
+                if d.is_symlink() or not d.resolve().is_relative_to(root):
+                    raise ValueError("unsafe retention target")
+                shutil.rmtree(d)
+                if not any(d.parent.iterdir()):
+                    d.parent.rmdir()
+            removed.append(iso)
+        record = {"schema": "mm.ticks_cleanup.v1", "at": now().astimezone(UTC).isoformat(), "day": today.isoformat(),
+                  "keep_sessions": int(keep_sessions), "oldest_kept": cutoff.isoformat() if cutoff else None,
+                  "removed": removed, "kept": kept, "ok": not kept,
+                  # System > Storage shows these lines (storage_survey last_cleanup reads "failed")
+                  "failed": [{"day": d, "error": f"kept: {r}"} for d, r in kept.items()]}
+        base.mkdir(parents=True, exist_ok=True)
+        tmp = base / "cleanup.json.tmp"
+        tmp.write_text(json.dumps(record, separators=(",", ":")), encoding="utf-8")
+        os.replace(tmp, base / "cleanup.json")
+        if removed:
+            _emit("ticks_pruned", days=removed)
+        if kept:
+            log.warning("tick prune kept %d day(s) older than %d sessions: %s", len(kept), keep_sessions,
+                        "; ".join(f"{d}: {r}" for d, r in kept.items()),
+                        extra={"log_event": "ticks_prune_kept", "log_fields": {"kept_days": kept}})
+        return record
+
 
 def duckdb_views(root: Path):
     """In-memory DuckDB connection with views ``bars_1m`` and ``ticks`` over the Hive layout. No database

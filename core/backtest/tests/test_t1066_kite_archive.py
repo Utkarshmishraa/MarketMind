@@ -109,3 +109,26 @@ def test_the_advice_rows_are_archived_and_an_older_store_without_the_table_reads
         conn.execute("CREATE TABLE personal_trade_advice (position_id TEXT, version INTEGER)")
         conn.execute("INSERT INTO personal_trade_advice VALUES ('P1', 1)")
     assert kite_archive._sql(db, q, (), needs="personal_trade_advice")["position_id"].tolist() == ["P1"]
+
+
+def test_t3028_a_day_with_an_external_drive_receipt_is_never_rewritten(tmp_path):
+    """T-3028: after Mirror-Archive.ps1's receipt the D: day is the only copy once the live stores dropped the raw day
+    (5 sessions); a catch-up run of the batch for that day must not rewrite it from the now-empty stores."""
+    bars = pd.DataFrame([{"symbol": "A", "ts": "2026-10-16T09:15:00+0530", "open": 1, "high": 2, "low": 1, "close": 2,
+                          "volume": 5, "oi": None, "suspect": False}])
+    first = kite_archive.write_day("2026-10-16", tmp_path, data={"bars_1m": bars, "ticks": None})
+    (tmp_path / "date=2026-10-16" / "mirrored.json").write_text("{}", encoding="utf-8")
+    again = kite_archive.write_day("2026-10-16", tmp_path, data={"bars_1m": None, "ticks": None})
+    assert again == first and again["core_ok"] is True
+    assert (tmp_path / "date=2026-10-16" / "bars_1m.parquet").is_file()
+    # lead review 6 Nov: a fuller write (every dataset at least as many rows) replaces it and drops the receipt, so
+    # Mirror-Archive.ps1 makes a new verified copy; a short or seeded day never blocks the prune forever
+    more = pd.concat([bars, bars.assign(ts="2026-10-16T09:16:00+0530")], ignore_index=True)
+    fuller = kite_archive.write_day("2026-10-16", tmp_path, data={"bars_1m": more, "ticks": None})
+    assert next(f for f in fuller["files"] if f["dataset"] == "bars_1m")["rows"] == 2
+    assert not (tmp_path / "date=2026-10-16" / "mirrored.json").exists()
+    assert json.loads((tmp_path / "date=2026-10-16" / "manifest.json").read_text())["files"] == fuller["files"]
+    (tmp_path / "date=2026-10-16" / "mirrored.json").write_text("{}", encoding="utf-8")
+    shorter = kite_archive.write_day("2026-10-16", tmp_path, data={"bars_1m": bars, "ticks": None})
+    assert shorter == fuller and (tmp_path / "date=2026-10-16" / "mirrored.json").exists()
+    assert not list(tmp_path.glob(".tmp-*"))
