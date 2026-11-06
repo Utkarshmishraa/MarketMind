@@ -1,0 +1,154 @@
+"""T-2891 (live check 6 Nov 2026, off-market): the first Day review read of 5 Nov took 2.8 s, of 4 and 3 Nov over 25 s
+(budget 500 ms), repeats 0.06-0.44 s.
+
+Root cause, from the code and the 6 Nov volume copy: three things stacked. (1) recorded.session_source parsed each
+underlying's WHOLE 5-minute history (8 yearly gzip files, 150 underlyings) for a session older than the last two, which
+is why 3 and 4 Nov were so much slower than 5 Nov. (2) A kept body was tied to the state of those files, and the
+after-close fetch rewrites every symbol's current-year file, so all kept bodies went stale every evening. (3) Only the
+last completed session was ever warmed. SIMULATED bars and stores, a ManualClock, no network, no wall clock."""
+from __future__ import annotations
+
+import asyncio
+import gzip
+import json
+import threading
+from pathlib import Path
+
+import httpx
+from fastapi import FastAPI
+
+from backtest.core import load_config, recorded
+from backtest.core.coverage import holds_session
+from backtest.core.data import Cache
+from ideas import clock as clk
+from ideas import day_review as dr
+from ideas import day_review_router
+from ideas import session_outcomes_router as sor
+from ideas.tests.test_t1594_day_review import AFTER_CLOSE, NEXT_0915, ist, session, stores  # noqa: F401
+from ideas.tests.test_t236_session_outcomes import DAY
+from ideas.tests.test_t2891_settled_session_reads import _stamps, counting_build
+
+
+def _partition(root: Path, symbol: str, year: str, days: list[str]) -> Path:
+    cache = Cache(root, load_config())
+    folder = cache.partition_dir("5minute", symbol)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{year}.json.gz"
+    with gzip.open(path, "wt", encoding="utf-8") as handle:
+        json.dump({"candles": [[f"{d}T09:15:00+0530", 1, 2, 0, 1, 10] for d in days]}, handle)
+    return path
+
+
+def test_an_old_session_is_found_without_parsing_the_whole_history(tmp_path, monkeypatch):
+    _partition(tmp_path, "ABB", "2025", ["2025-12-30"])
+    _partition(tmp_path, "ABB", "2026", ["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"])
+    cache = Cache(tmp_path, load_config())
+
+    def whole_history(*_a, **_k):
+        raise AssertionError("old code: every yearly file parsed for one label")
+    monkeypatch.setattr(cache, "bars", whole_history)
+    monkeypatch.setattr(cache, "candles", whole_history)
+    from datetime import date
+    assert recorded.session_source(cache, "ABB", date(2026, 11, 2), set()) == recorded.KITE
+    assert recorded.session_source(cache, "ABB", date(2026, 11, 1), set()) == recorded.MISSING
+    assert recorded.session_source(cache, "ABB", date(2026, 11, 1), {"ABB"}) == recorded.RECORDED_LIVE
+
+
+def test_holds_session_reads_only_the_sessions_year(tmp_path):
+    other = _partition(tmp_path, "ABB", "2025", ["2025-11-03"])
+    _partition(tmp_path, "ABB", "2026", ["2026-11-04"])
+    cache = Cache(tmp_path, load_config())
+    other.write_bytes(b"not gzip")                                         # a read of this file would be skipped
+    assert holds_session(cache, "5minute", "ABB", "2026-11-04") is True
+    assert holds_session(cache, "5minute", "ABB", "2025-11-03") is False   # its year's file is the one read
+
+
+def _kite_sources(monkeypatch, source: str = "KITE") -> None:
+    monkeypatch.setattr(dr, "bar_sources", lambda symbols, day: {
+        "status": "OK", "symbols": {s: {"source": source, "words": "x"} for s in symbols if s}})
+
+
+def test_a_body_all_on_kite_history_survives_the_evening_rewrite_of_the_files(tmp_path, monkeypatch):
+    s = session(tmp_path)
+    ledger, marks = stores(tmp_path)
+    calls = counting_build(monkeypatch)
+    files = {"v": "a"}
+    _stamps(monkeypatch, files)
+    _kite_sources(monkeypatch)
+    dr.invalidate()
+    with clk.use(clk.ManualClock(NEXT_0915)):
+        dr.view(s, ledger, marks, DAY, costs_cfg=None)
+        dr.invalidate()
+        files["v"] = "b"                                                    # old code: a second build
+        assert dr.view(s, ledger, marks, DAY, costs_cfg=None)["kept"]["kept"] is True
+    assert len(calls) == 1
+    dr.invalidate()
+
+
+def test_a_body_with_a_session_not_on_kite_history_still_follows_the_files(tmp_path, monkeypatch):
+    s = session(tmp_path)
+    ledger, marks = stores(tmp_path)
+    calls = counting_build(monkeypatch)
+    files = {"v": "a"}
+    _stamps(monkeypatch, files)
+    _kite_sources(monkeypatch, recorded.RECORDED_LIVE)
+    dr.invalidate()
+    with clk.use(clk.ManualClock(NEXT_0915)):
+        dr.view(s, ledger, marks, DAY, costs_cfg=None)
+        dr.invalidate()
+        files["v"] = "b"                                                    # a backfill may turn it into Kite history
+        dr.view(s, ledger, marks, DAY, costs_cfg=None)
+    assert len(calls) == 2
+    dr.invalidate()
+
+
+def test_fill_keeps_earlier_sessions_off_market_once_and_builds_nothing_in_session(tmp_path, monkeypatch):
+    s = session(tmp_path)
+    ledger, marks = stores(tmp_path)
+    calls = counting_build(monkeypatch)
+    _stamps(monkeypatch, {"v": "a"})
+    _kite_sources(monkeypatch)
+    dr.invalidate()
+    with clk.use(clk.ManualClock(NEXT_0915)):
+        assert dr.fill_kept(s, ledger, marks, NEXT_0915.date()) == 0        # the market is open: its CPU stays with it
+    assert calls == []
+    late = ist(NEXT_0915.date(), "16:30")
+    with clk.use(clk.ManualClock(late)):
+        built = dr.fill_kept(s, ledger, marks, NEXT_0915.date())
+        assert built == dr.DISK_MAX_SESSIONS - 1 == len(calls) and calls[0] == DAY   # newest first, bounded
+        assert dr.fill_kept(s, ledger, marks, NEXT_0915.date()) == 0        # stops at the first one already kept
+        dr.invalidate()
+        assert dr.view(s, ledger, marks, DAY, costs_cfg=None)["kept"]["kept"] is True
+    dr.invalidate()
+
+
+def test_the_default_read_fills_earlier_sessions_off_the_event_loop(tmp_path, monkeypatch):
+    s = session(tmp_path)
+    ledger, marks = stores(tmp_path)
+    monkeypatch.setattr(sor, "_costs", lambda: None)
+    filled, loop_thread = [], []
+
+    def fill(_store, _ledger, _marks, latest, costs_cfg=None):
+        filled.append((latest, threading.get_ident()))
+    monkeypatch.setattr(dr, "fill_kept", fill)
+    app = FastAPI()
+    app.include_router(day_review_router.build_router(s, tmp_path / "i.sqlite3", ledger=ledger, feedback=marks))
+
+    async def reads():
+        loop_thread.append(threading.get_ident())
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            one = await c.get(f"/api/ideas/day-review?session={DAY.isoformat()}")
+            none_yet = len(filled)
+            other = await c.get("/api/ideas/day-review")
+            for _ in range(100):
+                if filled:
+                    break
+                await asyncio.sleep(0)
+                await asyncio.to_thread(lambda: None)
+            return one.status_code, none_yet, other.status_code
+    dr.invalidate()
+    with clk.use(clk.ManualClock(AFTER_CLOSE)):
+        got = asyncio.run(reads())
+    assert got == (200, 0, 200)                                             # a named session's read fills nothing
+    assert len(filled) == 1 and filled[0][1] != loop_thread[0]
+    dr.invalidate()
