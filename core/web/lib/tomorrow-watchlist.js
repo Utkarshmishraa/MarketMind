@@ -60,6 +60,9 @@ export function watchlistView(block) {
     resultNote: str(block.results && block.results.note),
     results: resultsView(block.results),
     note: str(block.advisory),
+    streamText: str(block.stream_list && block.stream_list.text),
+    streamNames: list(block.stream_list && block.stream_list.names)
+      .map(n => ({symbol: str(n && n.symbol), why: str(n && n.why)})).filter(n => n.symbol),
   };
 }
 

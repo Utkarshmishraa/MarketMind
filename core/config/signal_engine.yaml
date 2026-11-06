@@ -30,6 +30,10 @@ universe:
   # bars only (no warm-up, rules or scanner): 172-311 of them a day and 439 different ones in 10 scans, so the whole list
   # above ideas' own floors, not the day's few. Ranked by 20-session turnover from universe/day; the first to go when
   # ws.instrument_ceiling is short. A load control, UNCALIBRATED. The floors equal ideas.yaml universe (a test keeps them equal).
+  # evening_list (owner 7 Nov 2026): the list the after-close job wrote for exactly today (ideas/evening_stream_list.py: the
+  # scan's stocks without options and open ideas, what ideas will watch today) replaces the ranking; 253 names on average
+  # over 16 sessions with all 96 idea stocks on it. The ranking stays the fallback: a missing or stale file. System health
+  # says which is in use (capacity.stream_list).
   stream_stocks:
     enabled: true
     max_stocks: 500
@@ -37,6 +41,7 @@ universe:
     min_sessions: 60
     min_price: 50
     min_avg_turnover_cr: 5
+    evening_list: true
 ws:
   connections: 1              # hard-asserted <= 1 (Kite allows 3 per key)
   mode: full

@@ -11,10 +11,12 @@ ops.conf without a valid window, an unknown or pending day's missing timings, or
     python3 scripts/market_hours_guard.py "release gate"     # exit 0 = go on, 2 = refused (message on stderr)
     python3 scripts/market_hours_guard.py --held             # exit 0 = inside the freeze now, 1 = not (no output)
     python3 scripts/market_hours_guard.py --json [--start S --end E] [--now ISO | --day YYYY-MM-DD] [--calendar F]
-                                         [--ops-conf F]
+                                         [--ops-conf F] [--collector-deploy]
         one JSON line (held, session, verified, state, day, clock, clock_ist, start, end, note); exit 0. --start/--end
         ask the same rule for another window (the nightly-maintenance hold, the safety copy); --day answers for that
         day's 00:00 IST (scheduled-task times); --calendar / --ops-conf replace the repository's files (tests).
+        --collector-deploy answers the collector's refusal instead (mm_policy.collector_deploy_at: the freeze with its
+        one dated exception, ``exception`` = the text to print and log).
 
 T-1773: no environment override. The one way to change code inside the freeze is the hotfix lane
 (`scripts/mm.ps1 hotfix <sha> <service>`: reduced checks, its own evidence and deploy-log row), which never runs the
@@ -101,12 +103,18 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--now", help="ISO time with offset (else MM_NOW, else now)")
     ap.add_argument("--calendar")
     ap.add_argument("--ops-conf")
+    ap.add_argument("--collector-deploy", action="store_true")
     a = ap.parse_args(argv[1:])
     conf = policy.load_conf(Path(a.ops_conf) if a.ops_conf else None, root=REPO)
     if a.day:
         now = datetime.fromisoformat(a.day).replace(tzinfo=policy.session_module(REPO).IST)
     else:
         now = _now(a.now)
+    if a.collector_deploy:
+        if a.calendar:
+            conf["CALENDAR_FILE"] = str(Path(a.calendar).resolve())
+        print(json.dumps(policy.collector_deploy_at(now, conf, root=REPO), sort_keys=True))
+        return 0
     held, why, answer = hold(now, a.calendar, conf, a.start, a.end)
     if a.json:
         print(json.dumps(answer, sort_keys=True))

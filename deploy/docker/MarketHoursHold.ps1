@@ -51,7 +51,7 @@ function Invoke-MmHoldRule {
     # one answer of scripts/market_hours_guard.py --json (the one hold rule) as a PSCustomObject, or $null when no
     # Python on this host could answer
     param([string]$Now = '', [string]$CalendarFile = '', [string]$OpsConf = '', [string]$Start = '', [string]$End = '',
-          [string]$Day = '')
+          [string]$Day = '', [switch]$CollectorDeploy)
     $guard = Join-Path (Join-Path $PSScriptRoot '..\..') 'scripts\market_hours_guard.py'
     $args2 = @($guard, '--json')
     if ($Day) { $args2 += @('--day', $Day) } elseif ($Now) { $args2 += @('--now', $Now) }
@@ -59,6 +59,7 @@ function Invoke-MmHoldRule {
     if ($OpsConf) { $args2 += @('--ops-conf', $OpsConf) }
     if ($Start) { $args2 += @('--start', $Start) }
     if ($End) { $args2 += @('--end', $End) }
+    if ($CollectorDeploy) { $args2 += '--collector-deploy' }
     foreach ($py in (Get-MmPythonCandidates)) {
         $exe = $py[0]; $pre = @($py | Select-Object -Skip 1)
         try {
@@ -85,6 +86,7 @@ function ConvertTo-MmHold($Answer) {
         Calendar   = $note
         Start      = "$($Answer.start)"
         End        = "$($Answer.end)"
+        Exception  = "$($Answer.exception)"
     }
 }
 
@@ -95,6 +97,13 @@ function Get-ChangeFreezeHold {
     # -Now, MM_NOW (an ISO time, the same test clock scripts/market_hours_guard.py reads) fixes the clock; unset = now.
     param([string]$Now = '', [string]$CalendarFile = '', [string]$OpsConf = '')
     return ConvertTo-MmHold (Invoke-MmHoldRule -Now $Now -CalendarFile $CalendarFile -OpsConf $OpsConf)
+}
+
+function Get-CollectorDeployHold {
+    # T-2123: THE refusal of a collector change: the change freeze with its one dated exception (scripts/mm_policy.py
+    # collector_deploy_at, deploy\ops.conf COLLECTOR_SESSION_DEPLOY_ON). Exception = the text to print and log, else empty.
+    param([string]$Now = '')
+    return ConvertTo-MmHold (Invoke-MmHoldRule -Now $Now -CollectorDeploy)
 }
 
 function Get-MarketHoursHold {

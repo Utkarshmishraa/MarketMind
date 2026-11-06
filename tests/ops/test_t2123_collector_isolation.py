@@ -157,6 +157,77 @@ def test_mm_now_is_ignored_outside_tests():
     assert "MM_NOW is ignored outside tests" in real.stderr
 
 
+# ---------------------------------------------------------------- the one dated exception (owner, 7 Nov 2026)
+policy = _load("mm_policy_t2123", ROOT / "scripts" / "mm_policy.py")
+OPS = policy.load_conf(root=ROOT)
+
+
+def test_the_one_dated_exception_is_exactly_muhurat_sunday_or_nothing():
+    # "exception this sunday": a new date is a new owner decision, never a quiet edit; empty once the day has passed
+    assert OPS.get("COLLECTOR_SESSION_DEPLOY_ON", "") in ("", "2026-11-08")
+    if OPS.get("COLLECTOR_SESSION_DEPLOY_ON"):
+        assert "exception this sunday" in OPS["COLLECTOR_SESSION_DEPLOY_WHY"]
+
+
+def test_the_exception_allows_a_collector_change_inside_the_freeze_on_8_nov_only():
+    conf = {**OPS, "COLLECTOR_SESSION_DEPLOY_ON": "2026-11-08", "COLLECTOR_SESSION_DEPLOY_WHY": "owner: exception this sunday"}
+    sunday = datetime(2026, 11, 8, 14, 30, tzinfo=IST)
+    assert policy.freeze_at(sunday, conf, root=ROOT)["held"] is True      # the freeze itself is unchanged that day
+    answer = policy.collector_deploy_at(sunday, conf, root=ROOT)
+    assert answer["held"] is False
+    assert "exception this sunday" in answer["exception"] and "back-fill" in answer["exception"]
+    assert "ticks" in answer["exception"]
+    # outside that day's freeze nothing needs excusing, so nothing is printed
+    morning = policy.collector_deploy_at(datetime(2026, 11, 8, 11, 0, tzinfo=IST), conf, root=ROOT)
+    assert morning["held"] is False and morning["exception"] == ""
+
+
+@pytest.mark.parametrize("when", [
+    datetime(2026, 11, 9, 10, 0, tzinfo=IST),      # the next session day
+    datetime(2026, 11, 6, 10, 0, tzinfo=IST),      # the session before
+    datetime(2026, 10, 21, 12, 0, tzinfo=IST),
+    datetime(2027, 1, 5, 10, 0, tzinfo=IST),       # an unlisted later date: it expired by itself
+])
+def test_the_exception_refuses_every_other_session_day(when):
+    conf = {**OPS, "COLLECTOR_SESSION_DEPLOY_ON": "2026-11-08", "COLLECTOR_SESSION_DEPLOY_WHY": "owner: exception this sunday"}
+    assert policy.freeze_at(when, conf, root=ROOT)["held"] is True
+    answer = policy.collector_deploy_at(when, conf, root=ROOT)
+    assert answer["held"] is True and answer["exception"] == ""
+
+
+def test_the_exception_refuses_7_nov_if_it_were_a_session_and_a_malformed_or_unverified_value_is_no_exception(monkeypatch):
+    conf = {**OPS, "COLLECTOR_SESSION_DEPLOY_ON": "2026-11-08"}
+    session = {"state": "SESSION", "session": True, "verified": True, "start": "08:15", "end": "15:45", "note": ""}
+    monkeypatch.setattr(policy, "day_window", lambda *a, **k: dict(session))
+    saturday = datetime(2026, 11, 7, 10, 0, tzinfo=IST)
+    assert policy.collector_deploy_at(saturday, conf, root=ROOT)["held"] is True
+    sunday = datetime(2026, 11, 8, 10, 0, tzinfo=IST)
+    for bad in ("", "8 Nov", "2026-11-08 ", "2026-11-8", "*", "today"):
+        answer = policy.collector_deploy_at(sunday, {**conf, "COLLECTOR_SESSION_DEPLOY_ON": bad}, root=ROOT)
+        assert answer["held"] is (bad != "2026-11-08 ")   # surrounding spaces are the only tolerated difference
+    monkeypatch.setattr(policy, "day_window", lambda *a, **k: {**session, "verified": False})
+    assert policy.collector_deploy_at(sunday, conf, root=ROOT)["held"] is True    # an unverified day fails closed
+
+
+def test_both_ways_to_change_the_collector_ask_the_one_rule_and_nothing_else_got_the_exception():
+    mm = (ROOT / "scripts" / "mm.ps1").read_text(encoding="utf-8")
+    run_docker = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8")
+    assert "Get-CollectorDeployHold" in mm and "Get-CollectorDeployHold -Now $Now" in run_docker
+    assert "COLLECTOR_SESSION_DEPLOY_ON" not in mm + run_docker              # the date has one reader: mm_policy
+    # the collector's rest stays on the plain freeze
+    rest = run_docker[run_docker.index("if ($Action -eq 'feed-down' -and $Stack -eq 'prod')"):]
+    assert "Get-ChangeFreezeHold" in rest[:500] and "Get-CollectorDeployHold" not in rest[:500]
+
+
+def test_the_guard_cli_answers_the_collectors_rule_under_the_test_clock():
+    guard = str(ROOT / "scripts" / "market_hours_guard.py")
+    base = {k: v for k, v in os.environ.items() if k not in ("MM_NOW", "MM_TEST_CLOCK")}
+    other = subprocess.run([sys.executable, guard, "--json", "--collector-deploy"],
+                           env={**base, "MM_NOW": "2026-11-09T10:00:00+05:30", "MM_TEST_CLOCK": "1"},
+                           capture_output=True, text=True, timeout=60)
+    assert json.loads(other.stdout)["held"] is True
+
+
 # ---------------------------------------------------------------- the night rest and the morning start
 def window(clock="08:05", *, session=True, verified=True, day="2026-10-29", start="08:00"):
     return {"day": day, "clock": clock, "session": session, "verified": verified, "start": start, "state": "OPEN"}

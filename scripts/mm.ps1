@@ -534,8 +534,12 @@ switch ($Command) {
         if (-not $ev.Allowed) { Say $ev.Message; exit 2 }
         if ($collector) {
             # T-2123: refused in the change freeze on trading days through the one hold rule (shared.session), whatever
-            # the evidence; there is no override flag
-            if (MarketHours) { Say "refused: the collector is changed only off-market; it waits until $($Freeze.End) IST (no override)"; exit 2 }
+            # the evidence; there is no override flag. The one dated exception (owner, 7 Nov 2026) is in that rule; it is
+            # printed here and kept in the deploy-log row.
+            . (Join-Path $repo 'deploy\docker\MarketHoursHold.ps1')
+            $collectorHold = Get-CollectorDeployHold
+            if ($collectorHold.Held) { Say "refused: the collector is changed only off-market; it waits until $($collectorHold.End) IST (no override)"; exit 2 }
+            if ($collectorHold.Exception) { Say $collectorHold.Exception; $ev.Evidence = "$($ev.Evidence); $($collectorHold.Exception)" }
             EvidenceOnly $ev
             $script:Lane = "collector/$($ev.Lane)"; $script:LaneEvidence = $ev.Evidence
             exit (DeployCollector $pos[0])

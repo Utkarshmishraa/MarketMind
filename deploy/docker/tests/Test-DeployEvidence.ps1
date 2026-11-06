@@ -284,6 +284,12 @@ try {
         Check "mm deploy collector in session: refused, exit 2 ($($r.Out.Trim()))" ($r.Code -eq 2 -and $r.Out -like '*collector is changed only off-market*')
         $r = Mm @('deploy', 'collector', $head, '-NoGate', 'owner: please')
         Check 'mm deploy collector in session with -NoGate: still refused' ($r.Code -eq 2 -and $r.Out -like '*only off-market*')
+        $env:MM_NOW = '2026-11-09T10:00:00+05:30'
+        $r = Mm @('deploy', 'collector', $head)
+        Check "mm deploy collector the day after the dated exception: refused ($($r.Out.Trim()))" ($r.Code -eq 2 -and $r.Out -like '*only off-market*')
+        $env:MM_NOW = '2026-11-08T14:30:00+05:30'
+        $r = Mm @('deploy', 'collector', $head)
+        Check "mm deploy collector on the dated exception day: allowed, says the owner's words and the cost ($($r.Out.Trim()))" ($r.Code -eq 0 -and $r.Out -like '*exception this sunday*' -and $r.Out -like '*back-fill*')
         $env:MM_NOW = '2026-10-24T10:00:00+05:30'
         $r = Mm @('deploy', 'collector', $head)
         Check "mm deploy collector off-market with its gate: allowed ($($r.Out.Trim()))" ($r.Code -eq 0 -and $r.Out -like '*evidence OK (gate:*')

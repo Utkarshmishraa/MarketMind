@@ -17,6 +17,7 @@ from collector import bars, collector as col, config as C, service, tiers, warmu
 from collector.collector import Collector, GapEvent, Universe, load_universe
 from collector.spool import SpoolWriter
 from collector.types import Bar, Tick
+from shared.contracts import evening_stream_list
 from shared.observability.service_token import service_headers
 
 try:
@@ -101,6 +102,55 @@ def test_stream_stocks_ranked_by_turnover_above_the_floors_never_the_core_twice(
     assert set(u.stream_stocks.values()) <= set(u.subscribe_tokens())    # on the socket from connect
     assert u.token_symbols()[u.stream_stocks["LIQUID"]] == "LIQUID"      # so its ticks reach the spool (tick tape)
     assert u.stream_wanted == 2
+
+
+def evening_file(tmp_path, names, target=DAY):
+    evening_stream_list.write(tmp_path / "replay", {"target_session": target.isoformat(), "names": [
+        {"symbol": n, "why": "On this evening's scan"} for n in names]})
+
+
+def test_the_evening_list_for_today_replaces_the_turnover_rank_and_health_says_so(world):
+    tmp_path, *_ = world
+    # THIN is under the turnover floors and would never be ranked; AAA is F&O (on the stream already), NOTLISTED has no token
+    evening_file(tmp_path, ["THIN", "AAA", "NOTLISTED", "MIDDLE"])
+    u = load(world, cfg(evening_list=True))
+    assert list(u.stream_stocks) == ["THIN", "MIDDLE"] and u.stream_wanted == 2
+    assert set(u.tokens) == {"NIFTY 50", "AAA", "BBB"}                   # the core universe is unchanged
+    assert u.stream_list == {"source": "evening", "for_day": DAY.isoformat(), "listed": 4}
+
+
+def test_at_the_ceiling_the_end_of_the_evening_list_goes_first(world):
+    tmp_path, *_ = world
+    evening_file(tmp_path, ["THIN", "MIDDLE", "LIQUID"])
+    u = load(world, cfg(ceiling=1004, evening_list=True))
+    assert list(u.stream_stocks) == ["THIN"] and u.stream_wanted == 3
+
+
+@pytest.mark.parametrize("why, make_file", [
+    ("missing", lambda tmp: None),
+    ("stale", lambda tmp: evening_file(tmp, ["THIN"], target=date(2026, 10, 23))),
+    ("unreadable", lambda tmp: (tmp / "replay" / evening_stream_list.RELATIVE_PATH).write_text("{not json", encoding="utf-8")),
+    ("empty", lambda tmp: evening_file(tmp, [])),
+])
+def test_a_missing_or_stale_evening_list_falls_back_to_the_turnover_rank_and_says_why(world, caplog, why, make_file):
+    tmp_path, *_ = world
+    make_file(tmp_path)
+    u = load(world, cfg(evening_list=True))
+    assert list(u.stream_stocks) == ["LIQUID", "MIDDLE"]
+    assert u.stream_list["source"] == "turnover" and u.stream_list["evening_list"].startswith(why)
+    assert "stream_list_fallback" in caplog.text
+
+
+def test_the_switch_off_uses_the_turnover_rank_with_a_file_present(world, caplog):
+    tmp_path, *_ = world
+    evening_file(tmp_path, ["THIN"])
+    u = load(world, cfg(evening_list=False))
+    assert list(u.stream_stocks) == ["LIQUID", "MIDDLE"]
+    assert u.stream_list["evening_list"] == "switched off" and "stream_list_fallback" not in caplog.text
+
+
+def test_the_real_settings_switch_the_evening_list_on():
+    assert C.load_config().universe.stream_stocks.evening_list is True
 
 
 def test_at_the_ceiling_the_stream_stocks_go_first_lowest_turnover_first_and_the_core_and_lease_room_stay(world, caplog):
@@ -210,6 +260,7 @@ def test_a_stream_stock_is_not_in_the_engine_universe_rules_scanner_or_instrumen
     stats = eng.collector.stats()
     assert SYM not in stats["instruments"] and stats["symbols"]["subscribed"] == 1   # a quiet one never degrades /health
     assert stats["capacity"]["stream_stocks"] == 1 and stats["capacity"]["core"] == 1 and stats["capacity"]["level"] == "ok"
+    assert "stream_list" in stats["capacity"]                            # stream health names the list in use
     assert stats["subscriptions"]["tiers"]["A"]["subscribed"] == 1
     assert eng.collector.watch_max == min(eng.cfg.ws.watch_max, 3000 - 2)   # the lease room stays
 
