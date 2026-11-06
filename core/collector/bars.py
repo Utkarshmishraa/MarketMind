@@ -7,11 +7,10 @@ Rules (all from the design):
 * 1m volume = delta of the cumulative day volume. A decrease on the first tick of a NEW session day is a reset (the
   new cumulative value is the delta); a decrease mid-session is a feed glitch (E-005): delta 0, the baseline is kept
   (never lowered), counted in ``volume_resets``/``volume_glitches`` and logged, so no day-sized volume spike;
-* T-2068: auction ticks never feed the cumulative baseline. A tick before the continuous open (pre-open call auction)
-  only starts the day at baseline 0, so the opening auction's matched quantity lands in the first continuous bar (as
-  in Kite's minute history); a tick at or after the continuous close (closing auction, post-close) is ignored for
-  volume, so closing-auction quantity is in no continuous bar (Kite's minute history leaves it out too). Rule and
-  sources: the T-2068 comment below;
+* T-3000: the first bar follows Kite's minute candle: the day's last pre-open tick gives the bar's open (the auction
+  price) and the volume baseline (the auction quantity stays out of the bar). A tick at or after the continuous close
+  (closing auction, post-close) is ignored for volume, so closing-auction quantity is in no continuous bar (Kite's
+  minute history leaves it out too). Rule and sources: the T-2068 and T-3000 comments below;
 * minutes without ticks produce no bar (Kite history omits them too);
 * higher timeframes are aggregated from CLOSED 1m bars only, anchored at 09:15 IST; 60m buckets are
   09:15, 10:15 ... 14:15 and, before 3 Aug 2026, a 15-minute 15:15 bucket (the same as Kite's ``60minute``); every
@@ -112,8 +111,18 @@ _emit = emitter(log)
 # open equals the first 1m open on every day (the pre-open equilibrium price opens the first continuous bar) and
 # before 3 Aug 2026 the 1m volumes add up to the day volume (median shortfall 0.27%), so the opening auction's matched
 # quantity sits in the first continuous bar; since the closing auction the 1m bars miss its volume (median shortfall
-# 2.26%). The phase times come only from the session schedule. Rule: a pre-open tick starts the day at baseline 0 (its
-# matched quantity lands in the open bar); a tick at or after the continuous close is ignored for volume.
+# 2.26%). The phase times come only from the session schedule. A tick at or after the continuous close is ignored for
+# volume.
+# T-3000 (6 Nov 2026) replaces T-2068's opening rule, which held on Kite's history before 3 Aug 2026 and no longer does.
+# The source is the broker's own candle, the one the ideas and the backtest read (Kite historical 1-minute data, 4 and 5
+# Nov 2026, against the recorded tick tape, local-data/reviews/2026-11-06-market-data-trace.txt): on 218 of 218 stocks
+# on both days the 09:15 candle opens at the last pre-open tick's price and its volume is the day volume minus that
+# tick's quantity (replayed through this builder: open 218 of 218, volume exact on 217 and 218 of 218); the 3 indices
+# open at their last pre-open value too. Index futures follow the same rule, UNVERIFIED: no Kite future candle is on
+# disk to compare with. Quantities earlier in the
+# phase rise and fall (indicative, above), so only the LAST pre-open tick counts. Rule: that tick sets the baseline and
+# the open of a bar at the session's open minute; no matched quantity (0) means no auction open; a first continuous
+# day volume below the baseline shows the quantity was still indicative, and the day then starts at 0.
 
 
 def to_ist(dt: datetime) -> datetime:
@@ -224,6 +233,14 @@ class _Open:
     last_ts: Optional[datetime] = None
 
 
+@dataclass(frozen=True)
+class _Auction:
+    """The day's last pre-open tick, waiting for the day's first continuous tick (T-3000)."""
+    day: date
+    ts: datetime
+    open_price: Optional[float]                          # None: no matched quantity, the first trade opens the bar
+
+
 class BarBuilder:
     """Builds closed 1-minute bars for one symbol from its ticks (arrival order)."""
 
@@ -240,6 +257,7 @@ class BarBuilder:
         self.volume_glitches = 0                         # mid-session decreases of the cumulative volume (E-005)
         self._last_cum: Optional[int] = None
         self._last_cum_day: Optional[date] = None        # IST session date of the tick that set ``_last_cum``
+        self._auction: Optional[_Auction] = None         # T-3000: None once the day's continuous session has started
         self.last_tick_ts: Optional[datetime] = None    # UTC, newest accepted tick time
 
     def _tick_time(self, t: Tick) -> datetime:
@@ -254,9 +272,8 @@ class BarBuilder:
         return w is not None and ts.timetz().replace(tzinfo=None) < w[0]
 
     def _start_day(self, day: date) -> None:
-        """T-2068: a pre-open tick starts ``day`` at cumulative baseline 0 (once per day). The opening auction's
-        matched quantity is in the first continuous tick's day volume, so it lands in the first continuous bar;
-        the auction's indicative quantities never become a baseline and are never read as a feed glitch."""
+        """The first pre-open tick of ``day`` replaces the previous day's baseline: a genuine day reset, never a feed
+        glitch."""
         if self._last_cum_day == day:
             return
         if self._last_cum is not None:
@@ -264,6 +281,36 @@ class BarBuilder:
             if self.volume_resets == 1:
                 _emit("volume_reset", symbol=self.symbol, previous=self._last_cum, value=0)
         self._last_cum, self._last_cum_day = 0, day
+
+    def _at_open(self, minute: datetime) -> bool:
+        w = session_window(minute.date(), self.segment)
+        return w is not None and minute.timetz().replace(tzinfo=None) == w[0]
+
+    def _continuous_started(self, day: date) -> bool:
+        return ((self._open is not None and self._open.minute.date() == day)
+                or (self._watermark is not None and self._watermark.date() == day))
+
+    def _note_auction(self, ts: datetime, t: Tick) -> None:
+        """T-3000: the latest pre-open tick is the auction's so far. A pre-open tick arriving after the day's first
+        continuous tick changes nothing (the baseline is in use)."""
+        day = ts.date()
+        if self._continuous_started(day):
+            return
+        cum = t.volume_cum
+        if cum is not None:
+            self._start_day(day)
+            self._last_cum = cum                         # may fall: indicative quantities are never a high-water mark
+        self._auction = _Auction(day, ts, t.ltp if cum is None or cum > 0 else None)
+
+    def _first_continuous(self, ts: datetime, t: Tick) -> Optional[_Auction]:
+        """The waiting auction when ``t`` is the first continuous tick of its day; its quantity then becomes a checked
+        baseline (a lower day volume: the quantity was still indicative, the day starts at 0)."""
+        auction, self._auction = self._auction, None
+        if auction is None or auction.day != ts.date():
+            return None
+        if t.volume_cum is not None and self._last_cum is not None and t.volume_cum < self._last_cum:
+            self._last_cum = 0
+        return auction
 
     def _volume_delta(self, cum: Optional[int], day: Optional[date] = None) -> int:
         """Volume traded since the previous accepted tick; never larger than the cumulative jump."""
@@ -303,9 +350,10 @@ class BarBuilder:
         ts = self._tick_time(t)
         if not in_session(ts, self.segment):
             self.out_of_session += 1
-            if t.volume_cum is not None and self._before_open(ts):
-                self._start_day(ts.date())       # T-2068: an auction quantity is never the baseline
+            if self._before_open(ts):
+                self._note_auction(ts, t)
             return []
+        auction = self._first_continuous(ts, t) if self._auction is not None else None
         minute = minute_floor(ts)
         closed: List[Bar] = []
         if self._open is not None and minute > self._open.minute:
@@ -319,6 +367,10 @@ class BarBuilder:
         o = self._open
         if o is None:
             self._open = _Open(minute, t.ltp, t.ltp, t.ltp, t.ltp, delta, 1, ts, ts)
+            if auction is not None and auction.open_price is not None and self._at_open(minute):
+                price = auction.open_price
+                self._open.o, self._open.first_ts = price, auction.ts
+                self._open.h, self._open.l = max(price, t.ltp), min(price, t.ltp)
         else:
             o.h = max(o.h, t.ltp)
             o.l = min(o.l, t.ltp)

@@ -55,12 +55,11 @@ def test_reset_on_first_tick_of_a_new_session_still_works():
     bb = BarBuilder("X")
     run(bb, [tk(at(15, 0, 5, day=6), 9_000_000), tk(at(15, 0, 30, day=6), 9_000_100)])
     bb.flush(at(15, 2, day=6))
-    # next day: the pre-open tick is a genuine reset; T-2068: the day starts at 0, so the first bar holds the whole
-    # day volume of its first tick (opening auction match included), not 3400 - 3000
+    # next day: the pre-open tick is a genuine reset; T-3000: its quantity is the baseline, the auction stays out
     assert bb.on_tick(tk(at(9, 8, day=7), 3000)) == []
     bb.on_tick(tk(at(9, 15, 5, day=7), 3400))
     out = bb.flush(at(9, 16, 5, day=7))
-    assert [b.v for b in out] == [3400]
+    assert [b.v for b in out] == [400]
     assert bb.volume_glitches == 0 and bb.volume_resets == 1
 
 
