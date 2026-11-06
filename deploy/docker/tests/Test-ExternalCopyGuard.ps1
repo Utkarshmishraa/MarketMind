@@ -6,6 +6,8 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\DataVolumes.ps1')
 . (Join-Path $PSScriptRoot '..\RunDockerLock.ps1')
+# the gate starts this from a WSL folder: cmd.exe prints a UNC-path warning on stderr for the stub docker.cmd, which PowerShell 5.1 turns into an error
+Set-Location -LiteralPath $env:TEMP
 $work = Join-Path ([IO.Path]::GetTempPath()) ("external-copy-guard-" + [guid]::NewGuid().ToString('N'))
 $failures = 0
 function Check($ok, $what) { if ($ok) { Write-Host "ok   $what" } else { Write-Host "FAIL $what"; $script:failures++ } }

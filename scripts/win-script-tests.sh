@@ -95,7 +95,7 @@ for i in "${!want[@]}"; do
     0) ;;
     missing) bad=$((bad + 1)); names="$names $name"; echo "  $name missing" ;;
     124) bad=$((bad + 1)); names="$names $name"; echo "  $name timed out (300 s)" ;;
-    *) bad=$((bad + 1)); names="$names $name"; echo "  $name failed" ;;
+    *) bad=$((bad + 1)); names="$names $name"; echo "  $name failed"; tail -12 "$res/$i.log" 2>/dev/null ;;
   esac
 done
 rm -rf "$wdir" "$res"
