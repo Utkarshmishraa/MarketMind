@@ -47,6 +47,8 @@ SPEC_7_6 = {
     # incident (service unhealthy / down / restarted / restart failed / budget used, collector stream down in session)
     "service_failure": {"kinds": ("SERVICE_DOWN",),
                         "producer": "host watchdog service-alerts.json -> alerts/ops_facts.report_from_watchdog (monitor worker)"},
+    # T-3110 (owner 6 Nov 2026): not a MASTER-SPEC 7.6 row; an event a data-safety rule keeps from being an entry says why
+    "not_offered": {"kinds": ("NOT_OFFERED",), "producer": "IdeaStore._not_offered -> inbox -> facts.from_inbox (INFO, no sound)"},
     "plan_exit_overdue": {"kinds": ("PLAN_EXIT_OVERDUE",),
                           "producer": "monitor worker pass (ideas/monitor.report_overdue) -> service.report_plan_exit_overdue_in"},
 }

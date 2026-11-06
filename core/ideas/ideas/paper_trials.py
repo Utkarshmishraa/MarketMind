@@ -1,9 +1,10 @@
 """Forward paper trials as live paper ideas (owner 5 Nov 2026 16:10: NO shadow mode).
 
 A pre-registered research rule is run on the live index bars and every trade it would make is a real, stored idea of
-its own family, shown on the Desk under "Being tested on paper" with its reason. It never raises an alert (the idea is
-stored with ``notify`` false, reason ``paper_trial``: no inbox card, so no sound, no banner, nothing to approve and never
-Ready to take) and it is never Ready - verified: the one paper ledger records its paper result, and the owner's proof
+its own family, shown on the Desk under "Being tested on paper" with its reason. The idea is stored with ``notify`` false,
+reason ``paper_trial``. T-3110 (owner 6 Nov 2026): IdeaStore.save_ideas also raises an alert labelled PAPER TRIAL under the flow
+rule of any idea, ALERT_ONLY: nothing to approve, never Ready to take. It is never Ready - verified: the one paper ledger records
+its paper result (it reads the idea and its events, never the inbox, so the alert changes no measurement), and the owner's proof
 rule (card_readiness.type_proof: >= 30 priced paper ideas with rupee AND R averages after costs positive, the backtest
 supporting it, the new evidence verified) is the only way out of paper. Nothing here approves, certifies, sizes or
 places anything.
@@ -444,7 +445,7 @@ def idea_of(pl: Plan, p: dict, params: dict, day: list[Bar], option: list[Bar],
     target_p = round(p0 + delta * float(p.get("target_r") or p["reference_target_r"]) * w.risk, 2)
     side = "CE" if sig.side == 1 else "PE"
     kept = [f"{LABEL} {t.ticket}: {t.words} (pre-registered {t.prereg}, sha256 {t.sha256[:12]}). Being tested on "
-            "paper: never alerts, never Ready to take; judged by the owner's proof rule after 30 paper ideas",
+            "paper: nothing to approve, never Ready to take; judged by the owner's proof rule after 30 paper ideas",
             *sig.facts,
             f"index entry {w.entry:,.2f}, index stop {w.stop:,.2f} (risk {w.risk:,.2f})"
             + (f", index target {w.target:,.2f}" if w.target is not None else ""),

@@ -39,10 +39,10 @@ def _late(at, shown_last_from: str) -> bool:
 
 def shown_last_note(row: dict, at, shown_last_from: str) -> str:
     """The label of an idea pushed to the bottom, '' when it is not."""
-    from ideas.ideas.card_readiness import NOW_KEY
+    from ideas.ideas.messages import MISSED_DETAIL_KEY
     pay = row.get("payload") if isinstance(row.get("payload"), dict) else {}
-    now = row.get(NOW_KEY) if isinstance(row.get(NOW_KEY), dict) else {}
-    if now.get("missed") or row.get("not_actionable") == "Missed" or str(pay.get("event_type") or "").upper() == "ENTRY_MISSED":
+    detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else {}
+    if isinstance(detail.get(MISSED_DETAIL_KEY), dict):   # T-3110: a late entry alert is shown last, whatever else holds it
         return MISSED_WORDS
     if str(pay.get("event_type") or "").upper() == "LEVELS_CORRECTED":
         return CORRECTED_WORDS

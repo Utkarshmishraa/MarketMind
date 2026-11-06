@@ -1,16 +1,11 @@
-"""T-1315 (T-1304 live 22 Oct 2026, findings B and C). Every idea, contract and price here is SIMULATED; no Kite, no
-network, no orders.
+"""T-1315 (T-1304 live 22 Oct 2026, finding C; finding B's duplicate rule is deleted, T-3110). Every idea, contract and price
+here is SIMULATED; no Kite, no network, no orders.
 
-B: BHARTIARTL26NOV1920CE: the staged idea alerted 11:18, an intraday idea for the same contract alerted again 11:27
-   (both entries on one bar time), then the staged idea's STOP_HIT 11:46 was silenced with no record (VBL TARGET_1_HIT
-   11:02 the same). The idea that alerted first owns the contract and keeps it; its later events are never silenced
-   as duplicates; a silenced follow-up is logged with its rule.
 C: entry alerts of withdrawn / cancelled / stopped ideas stayed FIRING until 15:40 (31 open, 17 COFORGE): a closing
    event of an idea resolves its open entry alerts.
 Each test fails on the code before T-1315."""
 from __future__ import annotations
 
-import logging
 from datetime import timedelta
 
 import pytest
@@ -20,8 +15,7 @@ from ideas.alerts import config as service_config
 from ideas.alerts import service
 from ideas.alerts.model import Fact
 from ideas.ideas.backtest_gate import Screen, hold_record
-from ideas.ideas.policy import silence_duplicate_options
-from ideas.ideas.store import ATTACHED_REASON, IdeaStore
+from ideas.ideas.store import IdeaStore
 from ideas.tests.test_monitor_links import at, make_idea
 from ideas.tests.test_t911_alert_service import CFG, T0
 
@@ -43,13 +37,10 @@ def _eligible(*ideas, held: tuple[str, ...] = ()) -> Screen:
 
 
 def _pass(store, *ideas, held: tuple[str, ...] = ()):
-    """One live pass the way ideas/service.py runs it: duplicate silencing over the whole list (slow before staged),
-    then save. Fresh silence marks each pass, as the engine re-derives the ideas."""
-    for idea in ideas:
-        idea.silent_events.clear()
-        idea.silent_reasons.clear()
-    silence_duplicate_options(list(ideas), set(held) or None)
-    return store.save_ideas(list(ideas), screen=_eligible(*ideas, held=held))
+    """One live pass the way ideas/service.py saves it: for today's session, seen on the bar of its newest event."""
+    seen = max(e.at for i in ideas for e in i.events)
+    return store.save_ideas(list(ideas), screen=_eligible(*ideas, held=held), detected_at=seen,
+                            live_session=ideas[0].opened_session)
 
 
 def _inbox_types(store, idea_id: str) -> list[str]:
@@ -65,83 +56,6 @@ def _staged_and_intraday(token: int = 9500):
     intraday.emit("NEW_IDEA", at("11:15"), 10.0, horizon="INTRADAY", stop=8.0, targets=[11.0, 12.0, 13.0],
                   reasons=["SIMULATED"], underlying_invalidation=1000.0, score=None)
     return staged, intraday
-
-
-# ── B: the idea that alerted first owns the contract ───────────────────────────────────────────────────────────────
-
-def test_the_idea_that_alerted_first_keeps_the_contract_on_a_bar_time_tie(store):
-    staged, intraday = _staged_and_intraday()
-    _pass(store, staged)                                             # 11:18: only the staged idea exists; it alerts
-    assert _inbox_types(store, "s-bharti") == ["IDEA"]
-    _pass(store, intraday, staged)                                   # 11:27: the intraday idea appears on the same bar
-    assert _inbox_types(store, "i-bharti") == []                     # old: its NEW_IDEA alerted the contract again
-    with store.connect() as conn:
-        row = conn.execute("SELECT shown, reason FROM idea_notify_log WHERE idea_id='i-bharti'").fetchone()
-    assert (row["shown"], row["reason"]) == (0, ATTACHED_REASON)   # T-1352: recorded on the owner, never created
-    staged.status = "CLOSED"
-    staged.emit("STOP_HIT", at("11:46"), 8.0, return_pct=-20.0, targets_hit=0)
-    _pass(store, intraday, staged)
-    assert _inbox_types(store, "s-bharti") == ["IDEA", "STOP_HIT"]   # old: silenced as duplicate_option, no inbox row
-
-
-def test_a_target_of_the_alerted_idea_is_never_silenced_and_the_duplicates_follow_ups_are(store, caplog):
-    staged, intraday = _staged_and_intraday(9501)
-    _pass(store, staged)
-    _pass(store, intraday, staged)
-    staged.emit("TARGET_1_HIT", at("12:02"), 11.0, return_pct=10.0, new_stop=10.0, final=False)
-    intraday.emit("TARGET_1_HIT", at("12:02"), 11.0, return_pct=10.0, new_stop=10.0, final=False)
-    with caplog.at_level(logging.INFO, logger="ideas.ideas.store"):
-        _pass(store, intraday, staged)
-    assert _inbox_types(store, "s-bharti") == ["IDEA", "TARGET_1_HIT"]   # old (VBL 11:02): silenced, no record
-    assert _inbox_types(store, "i-bharti") == []        # never told about the intraday idea: never its target either
-    # T-1352: the intraday idea is never created; its target is recorded on the idea that holds the contract
-    assert store.idea("i-bharti") is None
-    assert store.idea("s-bharti")["attached"][0]["last_type"] == "TARGET_1_HIT"
-
-
-def test_a_silenced_follow_up_is_logged_with_its_rule(store, caplog):
-    """The duplicate is saved before its owner in one pass (the owner's entry is earlier on the bars but later in the
-    list), so it is created silenced as duplicate_option (T-1352 attaches only to an owner already shown); its
-    follow-up is logged with that rule."""
-    first, second = make_idea("d-1", "XSIM26OCT100CE", 9502, "10:00"), make_idea("d-2", "XSIM26OCT101CE", 9503, "10:30")
-    second.family = "INTRADAY_BREAKOUT"
-    second.emit("STOP_HIT", at("10:50"), 8.0, return_pct=-20.0, targets_hit=0)
-    with caplog.at_level(logging.INFO, logger="ideas.ideas.store"):
-        _pass(store, second, first)
-    assert _inbox_types(store, "d-2") == []
-    lines = [r.getMessage() for r in caplog.records if "idea_followup_silenced" in r.getMessage()]
-    assert len(lines) == 1 and "d-2" in lines[0] and "STOP_HIT" in lines[0] and "reason=duplicate_option" in lines[0]
-
-
-def test_a_genuinely_earlier_owner_still_silences_a_later_entry(store):
-    first, second = make_idea("e-1", "XSIM26OCT100CE", 9504, "10:00"), make_idea("e-2", "XSIM26OCT101CE", 9505, "10:30")
-    second.family = "INTRADAY_BREAKOUT"
-    _pass(store, first, second)
-    assert _inbox_types(store, "e-1") == ["IDEA"] and _inbox_types(store, "e-2") == []
-
-
-def test_a_held_entry_never_owns_the_contract_against_an_eligible_one(store):
-    staged, intraday = _staged_and_intraday(9506)
-    _pass(store, staged, held=("s-bharti",))                         # routed as HELD_BACKTEST
-    _pass(store, intraday, staged, held=("s-bharti",))
-    assert _inbox_types(store, "i-bharti") == ["NEW_IDEA"]
-
-
-def test_the_same_family_on_a_held_contract_is_attached_too(store):
-    """T-1352 (RADICO 4200 PE x4): one live idea per contract whatever the lane; the alert rule alone let a same-family
-    idea through (it judged families), so the staged lane posted one contract four times."""
-    staged, other = _staged_and_intraday(9507)
-    other.family = staged.family
-    _pass(store, staged)
-    _pass(store, other, staged)
-    assert _inbox_types(store, "i-bharti") == [] and store.idea("i-bharti") is None
-
-
-def test_a_caller_that_never_de_duplicates_is_unchanged(store):
-    staged, intraday = _staged_and_intraday(9509)
-    store.save_ideas([staged], screen=_eligible(staged))           # the replay builders save without the policy
-    store.save_ideas([intraday, staged], screen=_eligible(intraday, staged))
-    assert _inbox_types(store, "i-bharti") == ["NEW_IDEA"]
 
 
 # ── C: closing events resolve the idea's open entry alerts ─────────────────────────────────────────────────────────

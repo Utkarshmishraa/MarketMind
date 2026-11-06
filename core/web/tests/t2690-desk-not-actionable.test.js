@@ -1,6 +1,6 @@
 // T-2689 / T-2690 / T-2692 (owner 2 Nov 2026: "I take 'ready to take' cards and the stock moves the opposite way"): a card
 // the server marks not actionable (desk_action.py not_actionable: premium already ran, missed - arrived late, against the
-// market now, too close to the plan exit, target already hit, watch card) is greyed with that marker as its chip and no
+// market now, target already hit, watch card) is greyed with that marker as its chip and no
 // take wording or Approve; every entry card says "alert price X, now Y (+z%)"; old levels say so; the Ready lane names
 // the book's direction count. Fails on the old code: the chip read "NOT TAKEABLE NOW" (or ENTRY REACHED), nothing was
 // greyed, and neither the alert-vs-now line nor the book count existed. SIMULATED data, fixed clock.

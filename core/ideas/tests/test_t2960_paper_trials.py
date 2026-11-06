@@ -1,7 +1,7 @@
 """T-2960 / T-2965 / T-2782 (owner 5 Nov 2026 16:10: no shadow mode): pre-registered forward paper trials run on the live
 index bars as visible paper ideas (ideas/ideas/paper_trials.py): each trade is its own idea of the trial's family,
-stored with notify off (reason paper_trial), so it is shown under Being tested on paper, never alerts, never reaches the
-inbox and is never Ready to take.
+stored with notify off (reason paper_trial), so it is shown under Being tested on paper and is never Ready to take. T-3110
+(owner 6 Nov 2026): it also raises an alert labelled PAPER TRIAL, never approvable.
 
 Fails on the old code: there was no paper_trials module, the notification budget notified every option idea it had a
 slot for, and nothing turned a pre-registered research rule into a live paper idea. Fixed clock and fixture bars only
@@ -113,7 +113,7 @@ def test_orb_trial_opens_a_paper_idea_at_the_next_open_and_trails_to_cost():
     assert (idea.family, idea.symbol, idea.kind, idea.side) == ("TRIAL_NIFTY_ORB60", "NIFTY", "OPTION", "BUY")
     assert idea.notify is False and idea.silent_reasons["*"] == {"reason": "paper_trial", "cap": None, "ticket": "T-2960"}
     assert [e.type for e in idea.events] == ["NEW_IDEA"] and idea.status == "ACTIVE"
-    assert idea.reasons[0].startswith("PAPER TRIAL T-2960") and "never alerts" in idea.reasons[0]
+    assert idea.reasons[0].startswith("PAPER TRIAL T-2960") and "never Ready to take" in idea.reasons[0]
     assert idea.stop < idea.entry < idea.targets[0]
     # later: the best close passed 1 R, the stop moved to the entry, then the fall hit it
     idea, _, _ = run(ORB, one, at(DAY, 13, 30), chain, option)
@@ -227,7 +227,7 @@ def test_the_notification_budget_never_notifies_a_trial_idea():
     assert idea.notify is False and idea.silent_reasons["*"]["reason"] == "paper_trial"
 
 
-def test_a_saved_trial_idea_is_stored_but_never_reaches_the_inbox(tmp_path):
+def test_a_saved_trial_idea_is_stored_as_before_and_its_only_inbox_row_is_a_labelled_alert(tmp_path):
     from ideas.ideas.store import IdeaStore
     one = orb_day(120)
     idea, _, _ = run(ORB, one, at(DAY, 11, 0), contracts("NIFTY", range(23900, 24300, 50)),
@@ -235,11 +235,10 @@ def test_a_saved_trial_idea_is_stored_but_never_reaches_the_inbox(tmp_path):
     store = IdeaStore(tmp_path / "ideas.sqlite3", "LIVE")
     store.initialize()
     routed = store.save_ideas([idea], detected_at=at(DAY, 11, 0), live_session=DAY)
-    assert routed == []
+    assert [r["status"] for r in routed] == ["ALERT_ONLY"] and "PAPER TRIAL" in routed[0]["title"]   # T-3110
     rows = store.ideas(None, 50, DAY.isoformat(), False, 0, "full")
     assert [(r["idea_id"], r["family"], r["notify"]) for r in rows] == [(idea.idea_id, "TRIAL_NIFTY_ORB60", False)]
     with store.connect() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM notification_inbox").fetchone()[0] == 0
         logged = conn.execute("SELECT shown, reason FROM idea_notify_log").fetchall()
     assert [tuple(r) for r in logged] == [(0, "paper_trial")]
 

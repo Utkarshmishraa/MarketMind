@@ -54,6 +54,7 @@ export function DeskRow({row, asset = null, selected, flash = false, glossary, o
         {v.watch ? <span className={styles.rwait} data-testid="watch-only">{v.watch}</span> : null}
         {v.levelsAge ? <span className={styles.rpaper} data-testid="levels-age">{v.levelsAge}</span> : null}
         {v.exposure ? <span className={styles.rpaper} data-testid="idea-exposure">{v.exposure}</span> : null}
+        {v.ideaLines.map(line => <span key={line} className={styles.rpaper} data-testid="idea-line">{line}</span>)}
         {v.paper ? <span className={styles.rpaper} data-testid="paper-result">{v.paper}</span> : null}
         {v.take ? <span className={styles.rtake} data-testid="why-take">{[v.take.why, v.take.risk, v.take.since].filter(Boolean).join(' · ')}</span> : null}
         {v.backtest ? <span className={styles.rbt} data-tone={v.backtest.tone} data-testid="backtest-advisory">{v.backtest.text}</span> : null}

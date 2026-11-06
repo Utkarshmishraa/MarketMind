@@ -1,10 +1,9 @@
 """T-1352 (one live idea per contract across lanes) and T-1351 (re-entry after a stop the same day), from the live
 engine review of 22 Oct 2026. Every idea, contract and price here is SIMULATED; no Kite, no network, no orders.
 
-T-1352: idea_notify_log had 21 duplicate_option rows: the intraday lane created NEW_IDEA ideas on contracts the staged
-lane already held (SWIGGY / KEI / MAXHEALTH / BHEL PE) and the staged lane posted RADICO 4200 PE four times. The
-duplicates were created, tracked and listed; only their alert was silenced. Now the idea store at creation is the one
-owner: a later idea on a contract whose live idea already reached the inbox is recorded on that idea, never created.
+T-1352: the staged lane posted RADICO 4200 PE four times. The idea store at creation is the one owner: a later idea of the
+same family on the exact contract its live idea already alerted is recorded on that idea, never created. T-3110 (owner
+6 Nov 2026): another family, or another strike, is another idea with its own row (test_t3110_limits_visible.py).
 
 T-1351: HDFCBANK 690 PE stopped 10:37 (entry 15.2, stop 12.6); a new idea 12:53, activated 13:26, said nothing about it.
 Now the new idea carries the fact (entry evidence, inbox title and message, the idea read, a review flaw tag). Nothing
@@ -15,7 +14,6 @@ from __future__ import annotations
 import pytest
 
 from ideas import aiad_validation, alert_review
-from ideas.ideas.policy import silence_duplicate_options
 from ideas.ideas.store import ATTACHED_REASON, REENTRY_KEY, IdeaStore
 from ideas.tests.test_monitor_links import at, make_idea
 from ideas.tests.test_t1315_contract_owner import _eligible, _inbox_types, _pass, _staged_and_intraday
@@ -42,22 +40,27 @@ def _pe(idea, strike: str = "210"):
 
 # ── T-1352: one live idea per contract ──────────────────────────────────────────────────────────────────────────────
 
-def test_one_idea_per_contract_a_second_lane_is_attached_not_created(store):
-    staged, intraday = _staged_and_intraday(9600)
-    _pass(store, staged)
-    _pass(store, intraday, staged)
-    assert _stored_ids(store) == {"s-bharti"}                       # old: i-bharti stored, tracked and listed
-    assert _inbox_types(store, "i-bharti") == []
-    listed = store.ideas(session=staged.opened_session.isoformat())
+def _same_family(token: int):
+    first = make_idea("s-bharti", "BHARTISIM26NOV1920CE", token, "11:15")
+    second = make_idea("r-bharti", "BHARTISIM26NOV1920CE", token, "11:15")
+    return first, second
+
+
+def test_one_idea_per_contract_a_repost_is_attached_not_created(store):
+    first, second = _same_family(9600)
+    _pass(store, first)
+    _pass(store, second, first)
+    assert _stored_ids(store) == {"s-bharti"}
+    assert _inbox_types(store, "r-bharti") == []
+    listed = store.ideas(session=first.opened_session.isoformat())
     assert [i["idea_id"] for i in listed] == ["s-bharti"]
     attached = listed[0]["attached"]
-    assert [(a["idea_id"], a["family"], a["first_type"]) for a in attached] == [("i-bharti", "INTRADAY_BREAKOUT",
-                                                                                  "NEW_IDEA")]
+    assert [(a["idea_id"], a["family"], a["first_type"]) for a in attached] == [("r-bharti", "STAGED_BREAKOUT", "IDEA")]
     assert "not a separate idea" in attached[0]["note"]
     with store.connect() as conn:                                   # the lane still shows it fired (GET /monitor)
-        row = conn.execute("SELECT shown, reason FROM idea_notify_log WHERE idea_id='i-bharti'").fetchone()
+        row = conn.execute("SELECT shown, reason FROM idea_notify_log WHERE idea_id='r-bharti'").fetchone()
     assert (row["shown"], row["reason"]) == (0, ATTACHED_REASON)
-    item = next(i for i in store.notify_summary(staged.opened_session)["items"] if i["idea_id"] == "i-bharti")
+    item = next(i for i in store.notify_summary(first.opened_session)["items"] if i["idea_id"] == "r-bharti")
     assert item["owner"] == "s-bharti" and item["label"] == "BHARTISIM26NOV1920CE"
 
 
@@ -73,17 +76,17 @@ def test_one_idea_per_contract_a_same_lane_repost_is_attached(store):
 
 
 def test_one_idea_per_contract_stays_attached_after_the_holder_stops(store):
-    staged, intraday = _staged_and_intraday(9602)
-    _pass(store, staged)
-    _pass(store, intraday, staged)
-    staged.status = "CLOSED"
-    staged.emit("STOP_HIT", at("11:46"), 8.0, return_pct=-20.0, targets_hit=0)
-    _pass(store, intraday, staged)
-    intraday.emit("TARGET_1_HIT", at("12:02"), 11.0, return_pct=10.0, new_stop=10.0, final=False)
-    _pass(store, intraday)
+    first, second = _same_family(9602)
+    _pass(store, first)
+    _pass(store, second, first)
+    first.status = "CLOSED"
+    first.emit("STOP_HIT", at("11:46"), 8.0, return_pct=-20.0, targets_hit=0)
+    _pass(store, second, first)
+    second.emit("TARGET_1_HIT", at("12:02"), 11.0, return_pct=10.0, new_stop=10.0, final=False)
+    _pass(store, second)
     assert _stored_ids(store) == {"s-bharti"}                       # its 11:15 entry was during the holder's life
     assert _inbox_types(store, "s-bharti") == ["IDEA", "STOP_HIT"]
-    assert store.attached_ids(staged.opened_session) == {"i-bharti"}
+    assert store.attached_ids(first.opened_session) == {"r-bharti"}
     attached = store.idea("s-bharti")["attached"][0]
     assert attached["last_type"] == "TARGET_1_HIT"                  # its later events are recorded on the holder
 
@@ -109,22 +112,20 @@ def test_one_idea_per_contract_a_new_idea_after_the_holder_ended_is_created(stor
 
 
 def test_one_idea_per_contract_a_held_holder_never_blocks_an_eligible_idea(store):
-    staged, intraday = _staged_and_intraday(9605)
-    _pass(store, staged, held=("s-bharti",))
-    _pass(store, intraday, staged, held=("s-bharti",))
-    assert "i-bharti" in _stored_ids(store) and _inbox_types(store, "i-bharti") == ["NEW_IDEA"]
+    first, second = _same_family(9605)
+    _pass(store, first, held=("s-bharti",))
+    _pass(store, second, first, held=("s-bharti",))
+    assert "r-bharti" in _stored_ids(store) and _inbox_types(store, "r-bharti") == ["IDEA"]
 
 
-def test_one_idea_per_contract_replay_store_and_non_deduplicating_callers_are_unchanged(tmp_path, store):
+def test_one_idea_per_contract_replay_store_and_callers_without_a_live_session_are_unchanged(tmp_path, store):
     replay = IdeaStore(tmp_path / "r.sqlite3", "REPLAY")
     replay.initialize()
     for target in (replay, store):
-        staged, intraday = _staged_and_intraday(9606)
-        if target is replay:
-            silence_duplicate_options([staged, intraday])
-        target.save_ideas([staged], screen=_eligible(staged))
-        target.save_ideas([intraday, staged], screen=_eligible(intraday, staged))
-        assert "i-bharti" in _stored_ids(target)
+        first, second = _same_family(9606)
+        target.save_ideas([first], screen=_eligible(first))
+        target.save_ideas([second, first], screen=_eligible(second, first))
+        assert "r-bharti" in _stored_ids(target)
 
 
 # ── T-1351: re-entry after a stop the same day ─────────────────────────────────────────────────────────────────────

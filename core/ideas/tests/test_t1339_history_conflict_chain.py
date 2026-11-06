@@ -156,11 +156,11 @@ def test_t1339_an_entry_older_than_max_age_is_a_missed_info_row_not_an_entry(tmp
     with service.store.connect() as conn:
         rows = {r["event_id"]: dict(r) for r in conn.execute("SELECT event_id, title, status FROM notification_inbox")}
     old_row, fresh_row = rows[old.events[0].event_id], rows[fresh.events[0].event_id]
-    assert old_row["status"] == "ALERT_ONLY" and old_row["title"].startswith("MISSED"), old_row
+    assert old_row["status"] == "ALERT_ONLY" and old_row["title"].startswith("NEW IDEA") and "LATE" in old_row["title"], old_row   # T-3110
     assert fresh_row["status"] == "PENDING_APPROVAL" and "LATE" not in fresh_row["title"]
     stored = service.store.idea("t1339-old")["events"][0]
     assert stored["type"] == "NEW_IDEA" and MISSED_DETAIL_KEY in stored["detail"]      # kept as evidence
-    assert "not an entry" in stored["detail"][MISSED_DETAIL_KEY]["message"]
+    assert stored["detail"][MISSED_DETAIL_KEY]["message"].startswith("Late by 150 min.")
 
 
 def test_t1339_late_band_and_unreadable_times():

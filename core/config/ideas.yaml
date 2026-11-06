@@ -17,7 +17,7 @@ equity:
   max_gap_atr: 0.5            # skip entries that open further than this beyond the trigger
   last_trigger_ist: "CM_CAS.close"   # FT-53 / T-873 / T-874: no new stock trigger on a bar closing after continuous trading
                               # in F&O stocks ends (15:15 since 3 Aug 2026, NSE/CMTR/74466); was a "15:00" literal
-  # T-876: the setup score that min_equity_score (notifications) gates. Every weight / centre below is
+  # T-876: the setup score every stock idea's alert and card state (T-3110: shown, never a cut). Every weight / centre below is
   # UNCALIBRATED (T-876): no primary source; change only through a recorded replay study.
   # score = volume_points x min(volume_ratio / volume_ratio_full, 1) + stacked_points (EMA20 > 50 > 200 in the
   # trade's direction, else unstacked_points) + rsi_points x max(0, 1 - |RSI - centre| / rsi_width)
@@ -114,9 +114,8 @@ ranking:
 # Daily notification budget (point-in-time, first-come within each session). Ideas outside the
 # budget are still tracked for evaluation but never enter the approval inbox. Uncalibrated.
 notifications:
-  equity_count_limits: false   # user 9 Oct 2026: no count cap for STOCK ideas; min_equity_score (60) and every gate still decide
+  equity_count_limits: false   # user 9 Oct 2026: no count cap for STOCK ideas; every gate still decides
   equity_per_side_per_session: 5     # used only when equity_count_limits is true (rollback path)
-  min_equity_score: 60               # UNCALIBRATED (T-876): no primary source; change only through a recorded replay study
   fno_count_limits: false   # user 8 Oct 2026: no count limits for F&O; gates still decide
   options_per_session: 3             # used only when fno_count_limits is true
   staged_watchlists_per_session: 6   # used only when fno_count_limits is true (external app: ~5 watchlists / ~3-4 ideas per day)
@@ -258,8 +257,8 @@ intraday_regime:
 # its 12:15 high; 13 of 26 stops 13:00-13:36): which way NIFTY 50 goes NOW (ideas/ideas/market_now.py), stamped on every
 # new entry card at its bar close. AGAINST (NIFTY broke its 5-min swing low for a bullish card / high for a bearish one,
 # or its slope over slope_window_minutes AND its side of the session average are both against) or UNKNOWN (no closed
-# bar within max_bar_age_minutes) = an alert-quality rule, fails closed: the card stays visible as Watch only with the
-# reason, never Ready to take. Not the backtest gate (D-006); the staged loss filter market_agrees is unchanged.
+# bar within max_bar_age_minutes) = T-3110 (owner 6 Nov 2026): a normal card with that line, never Ready to take (fails closed
+# for Ready only). Not the backtest gate (D-006); the staged loss filter market_agrees is unchanged.
 # UNCALIBRATED house values (no exchange or broker source; replay on 2 Nov only).
 # T-2952 (owner decision 5 Nov 2026 16:10, no shadow mode): "With the NIFTY day: yes / no" on every option card is the
 # T-2737 study's H4 filter (market_now.with_day): NIFTY's move since the open is with the card by at least
@@ -276,8 +275,8 @@ market_now:
   with_day_m60_against_max_pct: 0.1
 
 # T-2690 / T-2692 (same review: KEI re-offered as decidable at 15:00, 15 min before the 15:15 plan exit, on levels
-# computed at 12:24): ideas/ideas/card_readiness.py. No card is Ready to take within plan_exit_buffer_minutes of the plan
-# exit (early_exit.yaml time_stop.last_exit_ist); an activation whose levels were computed more than
+# computed at 12:24): ideas/ideas/card_readiness.py. T-3110 (owner 6 Nov 2026): within plan_exit_buffer_minutes of the plan
+# exit (early_exit.yaml time_stop.last_exit_ist) a card states the minutes left, nothing more; an activation whose levels were computed more than
 # levels_max_age_minutes before it says "levels are N min old". The lateness limit is monitoring.max_entry_age_minutes
 # (one value). UNCALIBRATED house values, no primary source.
 # T-2688 (owner decision 2 Nov 2026 night): an idea type (family + side + segment) is watch only, never "Ready to take",

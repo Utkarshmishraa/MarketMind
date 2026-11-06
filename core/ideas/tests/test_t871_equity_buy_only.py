@@ -53,7 +53,8 @@ def test_t871_store_never_inboxes_an_equity_sell_entry(tmp_path):
                family="BREAKOUT", kind="EQUITY", contract=False, entry=500.0, stop=485.0, targets=[515.0], horizon="FLASH")
     s.save_ideas([sell, buy])
     with sqlite3.connect(s.database_path) as conn:
-        inbox = {r[0] for r in conn.execute("SELECT json_extract(payload_json, '$.idea_id') FROM notification_inbox")}
+        inbox = {r[0] for r in conn.execute("SELECT json_extract(payload_json, '$.idea_id') FROM notification_inbox"
+                                            " WHERE json_extract(payload_json, '$.event_type') <> 'NOT_OFFERED'")}   # T-3110
         why = dict(conn.execute("SELECT idea_id, reason FROM idea_notify_log"))
     assert "SHORT" not in inbox and "LONG" in inbox                  # old code: both reached the inbox
     assert why["SHORT"] == "sell_not_offered"
