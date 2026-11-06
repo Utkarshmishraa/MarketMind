@@ -1,7 +1,7 @@
 // Time-awareness audit G10 (#1, #10 and the web date rules; owner 24 Oct "every process is time-aware"): ONE poll cadence
 // from the decisions service's session/mode answer (lib/poll-cadence). Old code: every poll ran at its session period at
 // any hour (Trades 1 s prices + 5 s positions all night with a carried position, ~4,300 requests an hour per browser) and
-// the Desk / Day replay / ban list / OI timeline held their own weekday and clock rules. Fixed instants only; SIMULATED
+// the Desk / ban list / OI timeline held their own weekday and clock rules. Fixed instants only; SIMULATED
 // session answers shaped like core/orchestrator/session_mode.py.
 import {createRequire} from 'node:module';
 import {afterEach, describe, expect, it} from 'vitest';
@@ -96,14 +96,6 @@ describe('the one poll cadence (lib/poll-cadence)', () => {
 });
 
 describe('web date rules from the served schedule (G10 #3, #4)', () => {
-  const days = schedule.session_days.days;
-  it('Day replay offers the previous session in IST (old: the UTC date of now - 24 h with a weekday skip)', () => {
-    expect(REVIEW.replayDefaultDate(Date.parse('2026-10-13T02:00:00+05:30'), days)).toBe('2026-10-12');   // Tue 02:00 IST (old: Fri 9 Oct)
-    expect(REVIEW.replayDefaultDate(Date.parse('2026-10-21T10:00:00+05:30'), days)).toBe('2026-10-19');   // Tue 20 Oct holiday skipped
-    expect(REVIEW.replayDefaultDate(Date.parse('2026-11-09T10:00:00+05:30'), days)).toBe('2026-11-08');   // the Muhurat session
-    expect(REVIEW.replayDefaultDate(Date.parse('2026-10-13T10:00:00+05:30'), null)).toBe('');
-  });
-
   it('the OI timeline axis is the day\'s trading window: Muhurat 14:20-15:40, a normal day from 09:15', () => {
     const pt = (day, time) => ({timestamp: `${day}T${time}:00+05:30`, time});
     const muhurat = timelineWindow(schedule, [pt('2026-11-08', '14:25'), pt('2026-11-08', '15:39')]);
