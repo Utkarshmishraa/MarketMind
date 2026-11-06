@@ -27,10 +27,13 @@ shared anything (22 Oct live: 5,723 misses, 0 hits). Now:
 - Pieces are kept on disk in ``history_days.sqlite3`` (SQLite through the shared pool: WAL + busy_timeout), bounded by
   ``INSIGHT_HISTORY_DAYS_MAX_MB`` (least recently used first), and in memory up to ``MAX_MEMORY_CANDLES`` rows. A
   restart reads held days back from disk instead of asking Kite.
-- Off-market (T-1716) no bar can open between the close that began the current quiet spell and the next pre-open
-  (``chain.quiet_since``, the T-1690 rule; None in session, pre-open or on an unverified day). A window reaching past
-  the last bar that can exist is held once that bar is held: the empty rest is never asked of Kite. Live Sat 24 Oct:
-  every chart tail read (``to`` = now) asked Kite again for the weekend's empty minutes (server-chart p50 ~0.4 s).
+- Off-market (T-1716) no bar can open between the close that began the current quiet spell and the day's first
+  continuous open (``shared.session.no_bar_since``; None in session or on an unverified day). A window reaching past
+  the last bar that can exist is cut there before anything else, so it is held once that bar is held: the empty rest is
+  never asked of Kite, and the read's outcome says ``hit_closed``. Live Sat 24 Oct: every chart tail read (``to`` = now)
+  asked Kite again for the weekend's empty minutes (server-chart p50 ~0.4 s). T-3033 (live 6 Nov, 09:00-09:15: p95
+  929 ms, nearly all of it waiting for a Kite slot): the rule stopped at the pre-open though the first bar opens only
+  at the open; and a ``to`` on a grid bar (a 09:10:00 poll) was an exact window, a Kite call each time.
 - Windows whose edges are ambiguous for Kite (a ``to`` exactly on a bar open, an intraday ``from`` inside a bar, a day
   ``from``/``to`` not at midnight / end of day) are not split: they keep exact-window behaviour (T-1173 rules: stored
   only once settled, single flight per identical window), counted as ``exact_window``.
@@ -397,7 +400,7 @@ class HistoryDays:
         self.disk = DiskStore(path, max_disk_bytes) if path is not None else None
         self.max_memory_candles, self.max_exact_candles = max_memory_candles, max_exact_candles
         self._wall, self._now = wall, now
-        self._quiet = quiet or shared.session.quiet_since   # now -> the close that began the quiet spell, or None (T-1716)
+        self._quiet = quiet or shared.session.no_bar_since  # now -> the close no bar has opened since, or None (T-3033)
         self._pieces: OrderedDict[tuple, Piece] = OrderedDict()     # (token, interval, oi, day) -> Piece
         self._candles = 0
         self.max_batch_candles = max_batch_candles
@@ -413,7 +416,7 @@ class HistoryDays:
                          "upstream_errors": 0, "day_piece_hits": 0, "day_pieces_fetched": 0, "stored": 0,
                          "empty_not_stored": 0, "exact_window": 0, "exact_hits": 0, "disk_loads": 0,
                          "disk_errors": 0, "memory_evicted": 0, "exact_evicted": 0, "rechecks": 0, "readjusted": 0,
-                         "readjust_unverified": 0, "batch_evicted": 0}
+                         "readjust_unverified": 0, "batch_evicted": 0, "closed_hits": 0}
         self._rechecked: dict[tuple, date] = {}                     # (token, interval, oi) -> session re-read (T-2636)
         self.by_caller: dict[str, dict[str, int]] = {}
 
@@ -522,22 +525,42 @@ class HistoryDays:
         if record is not None:
             record["outcome"] = OUTCOME_WORD[name]
 
+    def _closed_hit(self, record: dict) -> None:
+        """T-3033: a read cut at the last bar that can exist, answered from what is held: no source could add to it."""
+        if record.get("outcome") == "hit":
+            record["outcome"] = "hit_closed"
+            self.counters["closed_hits"] += 1
+
     async def get(self, token, interval: str, start: datetime, end: datetime, oi: bool, fetch,
                   caller: str = "unknown", record: dict | None = None) -> list:
         """Candles of [start, end] for ``token``; ``fetch(start, end)`` is the ONE upstream Kite call for a range.
-        ``record`` (optional) receives ``outcome``: hit, coalesced or miss (the read's upstream call record, T-1976)."""
+        ``record`` (optional) receives ``outcome``: hit, hit_closed (T-3033: cut at the last bar that can exist and
+        served from what is held), coalesced or miss (the read's upstream call record, T-1976)."""
         start, end = naive_ist(start), naive_ist(end)
         self._count(caller, "requests")
+        record = {} if record is None else record
+        now = self._now()
+        # The same bars either way: no bar opens after the last possible one, so the cut changes no answer. It comes
+        # first: the end it leaves lies inside a bar, so a 'to' on a grid bar no longer makes the window an exact one.
+        no_bars_after = last_possible_bar_end(interval, self._quiet(now)) if interval in INTERVALS else None
+        cut = no_bars_after is not None and end > no_bars_after
+        if cut:
+            end = no_bars_after
+            if start > end:
+                self._outcome(caller, "hits", record)
+                self._closed_hit(record)
+                return []
         if interval not in INTERVALS or not edges_are_clear(interval, start, end):
-            return await self._exact_get((str(token), interval, start, end, int(oi)), interval, end, fetch, caller,
-                                         record)
+            candles = await self._exact_get((str(token), interval, start, end, int(oi)), interval, end, fetch, caller,
+                                            record)
+            if cut:
+                self._closed_hit(record)
+            return candles
         base = (str(token).strip(), interval, int(bool(oi)))
         days = [start.date() + timedelta(days=k) for k in range((end.date() - start.date()).days + 1)]
         batch = caller in BATCH_CALLERS             # T-2983: held in the small batch pool
         await self._ensure_loaded(base, days, batch)
         wall = self._wall()
-        now = self._now()
-        no_bars_after = last_possible_bar_end(interval, self._quiet(now))
         # Live Thu 5 Nov 01:37: Kite answered the 4 Nov day candle read with nothing after midnight; that empty piece was
         # stored as a completed day and served for good, so the last session stayed 3 Nov. An EMPTY day piece of the
         # previous session (shared.session: it traded, so Kite owes a candle) is served only while fresh
@@ -550,11 +573,6 @@ class HistoryDays:
         for d in days:
             lo_d, hi_d = _day_bounds(d)
             need_lo, need_hi = max(start, lo_d), min(end, hi_d)
-            if no_bars_after is not None and need_hi > no_bars_after:
-                need_hi = no_bars_after                     # off-market: nothing opens after the last possible bar
-                if need_hi < need_lo:
-                    hit_days += 1
-                    continue
             piece = self._pieces.get(base + (d,))
             covered_to = need_lo - ONE_S                    # how far this day is held from need_lo on
             if piece is not None:
@@ -579,6 +597,8 @@ class HistoryDays:
             last_missing = need_hi                          # strictly inside a bar, or a day's end
         if first_missing is None:
             self._outcome(caller, "hits", record)
+            if cut:
+                self._closed_hit(record)
             self._count(caller, "day_piece_hits", hit_days)
             return [c for _opens, candles in held for c in candles]
         # ONE Kite call from the first to the last missing point: held days before and after it are not asked again;

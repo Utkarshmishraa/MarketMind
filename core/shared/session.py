@@ -1042,6 +1042,24 @@ def quiet_since(now: datetime, schedule: Schedule | None = None) -> datetime | N
     return None
 
 
+def no_bar_since(now: datetime, schedule: Schedule | None = None) -> datetime | None:
+    """T-3033: THE "no candle can open" rule: the F&O close (IST) after which no history bar has opened up to ``now``.
+    ``quiet_since``, carried on through the pre-open until the day's first continuous open over every segment (a special
+    session's own open on its day): prices can move from the pre-open, but the first bar opens only then (live 6 Nov:
+    Kite still answered yesterday's day candle at 09:12). None from that open to the F&O close, and fail closed (None)
+    when ``now``'s day or a day walked back is not verified, as ``quiet_since``."""
+    sched = schedule or load()
+    quiet = quiet_since(now, sched)
+    if quiet is not None:
+        return quiet
+    ist = now.astimezone(IST) if now.tzinfo else now.replace(tzinfo=IST)
+    era = sched.era_for(ist.date())
+    opens = [seg["continuous"][0] for seg in era.segments.values() if seg.get("continuous")] if era else []
+    if not opens or ist.time().replace(tzinfo=None) >= min(opens):
+        return None
+    return quiet_since(datetime.combine(ist.date(), time.min, IST), sched)
+
+
 def session_of(at: datetime, schedule: Schedule | None = None) -> date | None:
     """T-2158: the trading session an instant belongs to: the last session that had begun on or before ``at`` (its
     earliest pre-open over every segment, so segment-generic). A fill at 10:54 IST belongs to that day's session; an
