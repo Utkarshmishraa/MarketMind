@@ -27,7 +27,7 @@ CONCEPTS = {
         "known": {},
     },
     # T-1653: the kinds that end an idea; was six copies (ideas store / review / messages / simulate, replay_ideas,
-    # exit_experiments) with the same members
+    # a retired replay tool) with the same members
     "terminal event kinds": {
         "members": frozenset({"TARGET_HIT", "STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_EXIT"}),
         "home": "core/shared/contracts/event_kinds.py",
@@ -316,7 +316,7 @@ SQLITE_CONNECT_KNOWN: dict[str, tuple[int, str]] = {
     "core/backtest/core/gate_store.py": (2, _RO), "core/backtest/sandbox/day_runs.py": (1, _RO),
     "core/backtest/sandbox/day_snapshot.py": (3, _RO), "core/backtest/sandbox/report.py": (1, _RO),
     "core/backtest/sandbox/run_day.py": (2, _RO), "core/backtest/selection/news_features.py": (2, _RO),
-    "core/backtest/studies/live_ideas.py": (1, _RO), "core/backtest/tools/fetch_session_options.py": (1, _RO),
+    "core/backtest/tools/fetch_session_options.py": (1, _RO),
     "core/backtest/tools/kite_archive.py": (1, _RO),
     "core/backtest/tools/replay_gate.py": (1, _RO), "core/backtest/tools/session_review.py": (1, _RO),
     "core/backtest/tools/thin_backtest.py": (3, _RO), "core/broker/src/services/wealth_db.py": (2, _RO),
