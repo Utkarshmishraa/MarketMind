@@ -1613,10 +1613,11 @@ settings:
     path: slippage
   default:
     use_half_spread_when_quoted: true
+    friction_table: true
     fallback_pct_of_premium_per_side: 0.5
     min_rupees_per_unit_per_side: 0.05
-  label: Slippage assumed
-  meaning: Extra cost beyond the quoted price (half spread when quoted, else a fallback share of premium), never less than one tick of the contract.
+  label: Slippage on one side of a trade
+  meaning: 'Extra cost beyond the quoted price: half the spread when quoted, else the measured friction table (rules.friction_table), never less than one tick of the contract. The 0.5 % fallback is ASSUMED and prices only paper sessions before 26 Oct 2026 (paper_costs/1) so they stay as stored; nothing new reads it.'
   unit: block
   range: percent / rupees
   risk_class: TRADING_RULE
@@ -1629,6 +1630,23 @@ settings:
     retrieved: '2026-10-24'
   note: 'T-1614 (24 Oct 2026): the floor is one tick of the contract (option_charges.slippage_floor): the contract''s own Kite tick_size when known, else min_rupees_per_unit_per_side 0.05 (index options and stock options at Rs 250 or above, per the circular). The fallback percent stays UNCALIBRATED. T-2735 (2 Nov 2026): the backtest no longer labels with this fallback; it uses the paper ledger''s newest cost base (rules.paper_cost_bases, 0.9 %). This 0.5 % remains for live planning (risk budget, option guide) and paper sessions before 26 Oct 2026.'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.friction_table
+  group: rules
+  source:
+    kind: manual
+    file: core/config/friction_table.json
+    key: cells
+  default: measured half-spread of one side by class (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, STOCK), moneyness, time of day and premium band; a thin cell falls to a stated wider one
+  label: Measured spread table
+  meaning: 'What crossing the spread costs on a side of an option trade with no quote of its own: paper fills, the backtest, the planning cost and the cost filter when no live quote exists. The moneyness cells are in the file for research; the lookups in use read class, time and premium, because the moneyness cell overstated the quoted spread at the entries of ideas (1.10 % against 0.77 %). Built by backtest.tools.friction_table from the recorded Kite quotes in a read-only copy. SENSEX, BANKEX and NIFTYNXT50 have no quotes here: each reads a stated class and every read says so.'
+  unit: percent of mid per side
+  range: measured, with sample sizes and data dates in the file
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Rebuild with the tool on a newer after-close copy (docs/COMMANDS.md) and commit the file: it changes the gate version.'
+  note: 'T-3132 (owner 6 Nov 2026: no assumed values in costs, spreads or fills). MEASURED from recorded local data, not a primary source, so UNCALIBRATED: Kite quotes, the broker feed, 16 Oct to 6 Nov 2026 for stocks, not independent, one rising market, stocks barely quoted in the opening minutes. The stock cells read the contracts the system made ideas on, not every watched contract. No exchange quote data or expert review stands behind it yet.'
 - id: rules.paper_cost_bases
   group: rules
   source:
@@ -1639,7 +1657,10 @@ settings:
   - version: paper_costs/2
     from_session: '2026-10-26'
     fallback_pct_of_premium_per_side: 0.9
-  label: 'Paper trades: spread fallback per side'
+  - version: paper_costs/3
+    from_session: '2026-11-08'
+    friction_table: true
+  label: 'Paper trades: spread on an unquoted side, by session'
   meaning: 'The slippage a paper trade pays on a side with no recorded quote (card-entry fill or candle exit), as % of the premium, chosen by the trade''s session. From 26 Oct 2026 (paper_costs/2) it is the measured half-spread of stock-option entry cards, 0.9 % per side; earlier sessions keep costs.yaml''s 0.5 % (paper_costs/1), so past paper P&L is not rewritten. Each paper row names its version in cost_basis. T-2735 (owner 2 Nov 2026, "increase the slippage"): the backtest labels every replayed trade with the NEWEST base here (one shared value, option_charges.backtest_costs; trade rows and stats name it in slippage_source), so the backtest and the paper ledger charge the same 0.9 %.'
   unit: list
   range: 'percent of premium per side, 0.1-3'

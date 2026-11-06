@@ -15,7 +15,7 @@ from option_charges import load_costs
 from backtest.splits import load_validation
 
 DAY, NEXT = date(2026, 10, 1), date(2026, 10, 5)
-COSTS = load_costs()
+COSTS = __import__('option_charges').costs_on_base(load_costs(), None)   # T-3132: arithmetic on a fixed percent, not about the measured table
 POLICY = load_validation()["labelling"][MANAGED_EXIT]
 RULES = {"ambiguous_bar_rule": "stop_first", "bar_interval_minutes": 5, "symbol": "X26OCT100CE"}
 LOT = 100

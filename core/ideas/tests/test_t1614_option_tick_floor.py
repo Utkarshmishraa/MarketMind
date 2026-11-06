@@ -15,7 +15,7 @@ from shared.contracts import daily_budget
 from ideas.ideas.options import Contract
 from ideas.ideas.simulate import contract_payload
 
-COSTS = risk_budget.load_costs()
+COSTS = __import__('option_charges').costs_on_base(risk_budget.load_costs(), None)   # T-3132: arithmetic on a fixed percent, not about the measured table
 
 
 def test_the_floor_is_the_contract_tick_when_known_else_the_costs_yaml_floor():

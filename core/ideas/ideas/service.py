@@ -50,7 +50,7 @@ from ideas.ideas.pacing import LimiterDeadline, RateLimiter, next_bar_close, sec
 from ideas.ideas.stop_watch import STOP_CROSSED, STOP_CLEAR, STOP_STALE, STOP_UNAVAILABLE, stop_quote_state
 from ideas.ideas.entries import IDEA_ENTRY_EVENTS, label_late_entries, log_late_entries, max_entry_age_s
 from ideas.ideas.ranking import bias_level_distance, equity_shortfall
-from ideas.ideas.staged import (approach_spot, choose_staged_contract, find_breakout_at, find_watch,  # noqa: F401
+from ideas.ideas.staged import (spread_key, approach_spot, choose_staged_contract, find_breakout_at, find_watch,  # noqa: F401
                                        first_stage, index_levels, is_index_symbol, simulate_staged,
                                        special_session_skip,
                                        NO_LIQUID_STRIKE, QUOTE_PENDING, QUOTE_PENDING_TEXT, StrikeLiquidity,
@@ -141,6 +141,22 @@ def quote_pending_strike(strike_liq: StrikeLiquidity | None, chain: list[Contrac
 # T-3003: what the judge answers for a strike of a side whose stored idea holds another contract (never recorded: the
 # walk goes on to the stored contract, which passes)
 KEPT_ELSEWHERE = "another strike is this side's stored idea"
+
+
+def stored_spreads(ideas_today: list[dict]) -> dict:
+    """T-3132: {spread_key: the live spread a stored activation verdict read, None for the table}, so a re-derived stored
+    idea reads the same figure and keeps its stored verdict, also after a restart."""
+    out: dict = {}
+    for item in ideas_today:
+        symbol = (item.get("contract") or {}).get("tradingsymbol")
+        for event in item.get("events") or []:
+            verdict = ((event.get("detail") or {}).get(loss_filters.DETAIL_KEY) or {}).get("checks") or {}
+            read = (verdict.get("cost_share") or {}).get("cost_read")
+            at = event.get("at")
+            if symbol and read and at:
+                moment = at if isinstance(at, datetime) else datetime.fromisoformat(str(at).replace("Z", "+00:00"))
+                out[spread_key(symbol, moment)] = read.get("spread_pct")
+    return out
 
 
 def _kept_contracts(plans: list, stored: Mapping[str, Mapping[str, str]], contracts: Mapping[str, list[Contract]],
@@ -2128,7 +2144,20 @@ class IdeasService:
                 return liquidity.strike_liquidity_reason(answer,
                                                          contract_payload(contract), limits, cfg)
             return judge
-        return {root: StrikeLiquidity(judge_for(root), cfg["max_strikes"], view["refused"])
+        spreads = view.setdefault("spreads_read", {})
+        spreads.update(stored_spreads(ideas_today))   # after a restart: what each stored verdict read, so it stays
+        late = timedelta(seconds=max_entry_age_s(params))
+        now = self.clock()
+
+        def live_spread(contract: Contract, at: datetime) -> float | None:
+            """T-3132: the quoted spread the moment an activation is judged; a bar older than the entry age rule, or no
+            answer inside the approval gate's age limit: None, and the filter reads the measured table."""
+            if now - at > late:
+                return None
+            symbol = contract.tradingsymbol.upper()
+            answer = liquidity.strike_answer(symbol, answers.get(symbol) or liquidity.fresh_answer(symbol))
+            return liquidity.answer_spread_pct(answer)
+        return {root: StrikeLiquidity(judge_for(root), cfg["max_strikes"], view["refused"], live_spread, spreads)
                 for _symbol, root, *_rest in plans}
 
     async def _strike_quotes(self, contracts: list[dict]) -> dict:
@@ -2548,7 +2577,7 @@ class IdeasService:
                         derived = [i for i in derived if i.idea_id in stored_today]
                     if loss_filters.applies(filter_guard, is_index_symbol(symbol)):   # finding 2: activation is unchanged
                         for idea in derived:
-                            first_sight.stamp_posting_verdict(idea, filter_guard, market, costs)
+                            first_sight.stamp_posting_verdict(idea, filter_guard, market, costs)   # the table's verdict: a stamp only
                     vanished = [] if open_ids is not None else self._vanished_triggers(
                         symbol, root, prev, bars, params["staged"], at, ideas_today, profile)
                 except Exception as exc:   # noqa: BLE001 - P3: nothing of this symbol is saved or withdrawn

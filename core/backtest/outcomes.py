@@ -191,7 +191,7 @@ def label_option_trade(entry: float, stop: float, targets: list[float], lot_size
     # T-1157: price the trade with the fee schedule valid on its IST trade date (or a labelled current-fee scenario)
     dated, schedule = option_charges.schedule_for(costs, ist_today(entry_at))
     cost = costs_for(entry, exit_price, lot_size, lots, dated, (rules or {}).get("spread"),
-                     (rules or {}).get("exchange"), (rules or {}).get("symbol"))
+                     (rules or {}).get("exchange"), (rules or {}).get("symbol"), at_entry=entry_at, at_exit=at)
     cost["fee_schedule"] = schedule
     net = gross - cost["total"] if cost["total"] is not None else None   # T-955: unknown charges stay unknown
     minutes = round((at - entry_at).total_seconds() / 60.0, 1) if first == "t1" else None
@@ -221,7 +221,7 @@ def label_walked_exit(entry: float, stop: float, t1: float | None, exit_price: f
     qty = int(lot_size) * int(lots)
     dated, schedule = option_charges.schedule_for(costs, ist_today(entry_at))
     cost = costs_for(entry, exit_price, lot_size, lots, dated, (rules or {}).get("spread"),
-                     (rules or {}).get("exchange"), (rules or {}).get("symbol"))
+                     (rules or {}).get("exchange"), (rules or {}).get("symbol"), at_entry=entry_at, at_exit=exit_at)
     cost["fee_schedule"] = schedule
     gross = (exit_price - entry) * qty
     net = gross - cost["total"] if cost["total"] is not None else None
@@ -289,7 +289,7 @@ def label_managed_exit(entry: float, stop: float, targets: list[float], lot_size
         from shared.contracts.session_date import ist_today
         dated, _ = option_charges.schedule_for(costs, ist_today(entry_at))
         leg = costs_for(entry, price, lot_size, 1, dated, (rules or {}).get("spread"), (rules or {}).get("exchange"),
-                        (rules or {}).get("symbol"))
+                        (rules or {}).get("symbol"), at_entry=entry_at)
         if leg["total"] is None:
             return None
         g2 = (price - entry) * int(lot_size)

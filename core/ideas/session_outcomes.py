@@ -161,23 +161,31 @@ def _fail_reason(label: str, exit_event: dict | None, events: list[dict], outcom
     return exit_event["type"], "; ".join(parts) or exit_event["type"].replace("_", " ").lower()
 
 
-def _rupees(kind, entry, exit_price, side, lot_size, costs_cfg, symbol=None) -> dict:
+def _rupees(kind, entry, exit_price, side, lot_size, costs_cfg, symbol=None, base=None, entry_quoted=False,
+            exit_quoted=False, at_entry=None, at_exit=None) -> dict:
+    """T-3132 (finding 5): the one net of a trade (paper_ledger.net_of -> option_charges.trade_net) on the session's base."""
     entry, exit_price, lot = _num(entry), _num(exit_price), _num(lot_size)
     if kind != "OPTION" or costs_cfg is None or entry is None or exit_price is None or not lot or lot <= 0:
         return dict(_NO_MONEY)
     if str(side or "BUY").upper() != "BUY":   # the costs model is long premium
         return dict(_NO_MONEY)
     try:
-        from option_charges import costs_for
-        cost = costs_for(entry, exit_price, int(lot), 1, costs_cfg, symbol=symbol)["total"]   # T-955: BSE for SENSEX
+        from ideas.paper_ledger import net_of
+        money = net_of(entry, exit_price, lot, costs_cfg, base, entry_quoted, exit_quoted, symbol, None, at_entry, at_exit)
     except Exception as exc:   # a missing / broken cost file must not fake a rupee figure
         _log.warning("session_outcomes_costs_unavailable error=%s", type(exc).__name__)
         return dict(_NO_MONEY)
-    if cost is None:   # T-955: a missing rate is UNAVAILABLE, never 0
+    if money["net_rupees"] is None:   # T-955: a missing rate is UNAVAILABLE, never 0
         return dict(_NO_MONEY)
-    gross = (exit_price - entry) * int(lot)
-    return {"gross_rupees_1_lot": round(gross, 2), "costs_rupees_1_lot": round(cost, 2),
-            "net_rupees_1_lot": round(gross - cost, 2)}
+    return {"gross_rupees_1_lot": money["gross_rupees"], "costs_rupees_1_lot": money["costs_rupees"],
+            "net_rupees_1_lot": money["net_rupees"]}
+
+
+def _session_base(entry_at) -> dict | None:
+    """The paper cost base of the session a trade entered in (paper_ledger.cost_base), so old sessions stay on their own."""
+    from ideas.paper_ledger import cost_base
+    moment = _at(entry_at)
+    return cost_base(moment.astimezone(IST).date().isoformat()) if moment is not None else None
 
 
 def _at(value) -> datetime | None:
@@ -277,59 +285,108 @@ def regime_label(regime: dict | None) -> str:
     return "UNAVAILABLE"
 
 
-def _tape_quote(tape, symbol: str | None, at: datetime | None, side: str) -> tuple[dict | None, str | None]:
-    """(quote, None) for the recorded quote of ``symbol`` nearest ``at`` within STOP_TAPE_WINDOW_S that has the exit
-    side's price (bid to sell a long, ask to cover a short), else (None, why). ``tape`` is a quote_tape.TapeReplay."""
+def _sell_key(side: str) -> str:
+    return "bidprice" if side == "BUY" else "askPrice"
+
+
+def _stop_touch(tape, symbol: str | None, level: float | None, at: datetime | None, side: str) -> tuple[dict | None, str | None]:
+    """T-3132 (finding 7): (quote, None) for the first recorded quote showing the stop broken, from the start of the stop's
+    1-minute bar to STOP_TAPE_WINDOW_S after it: its exit-side price or last trade at or beyond ``level``, as a stop order
+    triggers. The fill is that quote's exit-side price, never better than the level (as an entry is floored at its trigger).
+    A quote from before the level broke is not a fill. Else (None, why). ``tape`` is a quote_tape.TapeReplay."""
     if tape is None:
         return None, "no quote tape recorded for this session"
-    if not symbol or at is None:
-        return None, "no contract or stop time to look up on the tape"
-    window = timedelta(seconds=STOP_TAPE_WINDOW_S)
-    found = []
-    for probe in (at, at + window):   # the latest quote at or before the bar close, and the latest within 60 s after it
-        quote = tape.quote_at(symbol, probe, relabel=False)
-        recorded = _at(((quote or {}).get("replay") or {}).get("recorded_at"))
-        if recorded is not None and abs((recorded - at).total_seconds()) <= STOP_TAPE_WINDOW_S:
-            found.append((abs((recorded - at).total_seconds()), recorded, quote))
-    if not found:
-        return None, f"no recorded quote within {STOP_TAPE_WINDOW_S} s of the stop bar"
-    key = "bidprice" if side == "BUY" else "askPrice"
-    for gap, recorded, quote in sorted(found, key=lambda f: f[0]):
+    if not symbol or at is None or level is None:
+        return None, "no contract, level or stop time to look up on the tape"
+    key, sign = _sell_key(side), 1 if side == "BUY" else -1
+    seen = priced = False
+    for quote in tape.quotes_between(symbol, at - timedelta(minutes=1), at + timedelta(seconds=STOP_TAPE_WINDOW_S)):
+        seen = True
         price = _num((quote.get("leg") or {}).get(key))
-        if price is not None and price > 0:
-            return {"price": price, "recorded_at": recorded.isoformat(), "gap_s": round(gap, 1),
+        if price is None or price <= 0:
+            continue
+        priced = True
+        last = _num((quote.get("leg") or {}).get("lastPrice"))
+        if sign * (level - price) >= 0 or (last is not None and last > 0 and sign * (level - last) >= 0):
+            recorded = _at(quote["replay"]["recorded_at"])
+            return {"price": min(price, level) if side == "BUY" else max(price, level), "recorded_at": recorded.isoformat(), "gap_s": round(abs((recorded - at).total_seconds()), 1),
                     "price_field": key, "source": quote.get("source")}, None
-    return None, f"the recorded quote within {STOP_TAPE_WINDOW_S} s has no {'bid' if side == 'BUY' else 'ask'}"
+    if not seen:
+        return None, f"no recorded quote within {STOP_TAPE_WINDOW_S} s of the stop bar"
+    if not priced:
+        return None, f"the recorded quote within {STOP_TAPE_WINDOW_S} s has no {'bid' if side == 'BUY' else 'ask'}"
+    return None, f"no recorded {'bid' if side == 'BUY' else 'ask'} reached the stop within {STOP_TAPE_WINDOW_S} s of the stop bar"
 
 
 def stop_slippage(close_ev: dict | None, stop, entry, risk, side: str, lot_size, symbol: str | None, tape,
                   mae_r=None) -> dict | None:
-    """T-859: how far beyond the planned stop a stop exit filled, for an idea closed by its initial stop (STOP_HIT,
-    not a trailed stop and not an underlying-invalidation exit, which leaves at the bar close by design). None for
-    every other idea. ``r_beyond_stop`` > 0 = filled worse than the stop. The stop bar's worst point (MAE - 1 R) is
+    """T-859 / T-3132 (finding 7): how far beyond its level a stop exit filled, for an idea closed by its initial stop or a
+    trailing stop (not an underlying-invalidation exit, which leaves at the bar close by design). None for every other
+    idea. The level of an initial stop is ``stop``; of a trailing stop, the stop it held when hit (the event's own detail,
+    else its candle price). ``r_beyond_stop`` > 0 = filled worse than the level. The stop bar's worst point (MAE - 1 R) is
     context: the candle model fills at the stop unless the bar opens through it, so it never shows a gap inside a bar."""
-    if close_ev is None or close_ev.get("type") != "STOP_HIT" or not risk or stop is None or entry is None:
+    kind = (close_ev or {}).get("type")
+    if close_ev is None or kind not in STOP_HIT_KINDS or not risk or entry is None or stop is None:
         return None
     if (close_ev.get("detail") or {}).get("reason") == "UNDERLYING_INVALIDATION":
         return None
     sign = 1 if side == "BUY" else -1
     candle = _num(close_ev.get("price"))
+    level = stop if kind == "STOP_HIT" else candle
     at = _at(close_ev.get("at"))
-    quote, why = _tape_quote(tape, symbol, at, side)
+    quote, why = _stop_touch(tape, symbol, level, at, side)
     fill, basis = (quote["price"], "TAPE") if quote else (candle, "CANDLE")
-    if fill is None:
+    if fill is None or level is None:
         return None
-    beyond = round(sign * (stop - fill) / risk, 3) + 0.0   # + 0.0: never a "-0.0" in the report
+    beyond = round(sign * (level - fill) / risk, 3) + 0.0   # + 0.0: never a "-0.0" in the report
     lot = _num(lot_size)
     detected = _at(close_ev.get("detected_at"))
     mae = _num(mae_r)
-    return {"basis": basis, "basis_reason": None if quote else why, "stop": stop, "fill": fill, "candle_fill": candle,
-            "r_at_fill": round(sign * (fill - entry) / risk, 3), "r_beyond_stop": beyond,
-            "rupees_beyond_stop_1_lot": round(sign * (stop - fill) * lot, 2) if lot else None,
+    return {"basis": basis, "basis_reason": None if quote else why, "stop_kind": kind, "stop": level, "fill": fill,
+            "candle_fill": candle, "r_at_fill": round(sign * (fill - entry) / risk, 3), "r_beyond_stop": beyond,
+            "rupees_beyond_stop_1_lot": round(sign * (level - fill) * lot, 2) if lot else None,
             "quote": quote, "stop_bar_at": close_ev.get("at"),
-            "stop_bar_worst_r_beyond_stop": round(mae - 1, 3) if mae is not None and mae > 1 else None,
+            "stop_bar_worst_r_beyond_stop": round(mae - 1, 3) if mae is not None and mae > 1 and kind == "STOP_HIT" else None,
             "alert_detected_after_s": round((detected - at).total_seconds(), 1) if detected and at else None,
             "label": STOP_SLIPPAGE_LABEL}
+
+
+TOUCH_NO_QUOTE = "TOUCH_NO_QUOTE"   # the plain label of finding 8: "touch, no quote"
+
+
+def target_fill(close_ev: dict, side: str, symbol: str | None, tape) -> tuple[float | None, str, str | None]:
+    """T-3132 (finding 8): (price, basis, label) of a target exit. A target counts at its level only when a recorded bid in
+    its bar reached it (TAPE_BID_TOUCH). Quotes in the bar that never bid there: the first bid after the bar, whatever it
+    is (TAPE_BID_AFTER). No quote in the bar, or none after it to price from: the level on a candle touch, labelled
+    'touch, no quote' (TOUCH_NO_QUOTE). Queue position cannot be known from these quotes."""
+    level, at = _num(close_ev.get("price")), _at(close_ev.get("at"))
+    if tape is None or not symbol or level is None or at is None:
+        return level, TOUCH_NO_QUOTE, "touch, no quote"
+    key, sign = _sell_key(side), 1 if side == "BUY" else -1
+    bids = [p for p in (_num((q.get("leg") or {}).get(key)) for q in tape.quotes_between(symbol, at - timedelta(minutes=1), at))
+            if p is not None and p > 0]
+    if not bids:
+        return level, TOUCH_NO_QUOTE, "touch, no quote"
+    if any(sign * (bid - level) >= 0 for bid in bids):
+        return level, "TAPE_BID_TOUCH", None
+    for quote in tape.quotes_between(symbol, at, at + timedelta(seconds=STOP_TAPE_WINDOW_S)):
+        price = _num((quote.get("leg") or {}).get(key))
+        if price is not None and price > 0:
+            return price, "TAPE_BID_AFTER", None
+    return level, TOUCH_NO_QUOTE, "touch, no quote"
+
+
+def exit_fill(close_ev: dict | None, side: str, symbol: str | None, slip: dict | None, tape) -> dict:
+    """T-3132: the ONE exit price of a closed idea on the recorded quotes: {price, basis, label}. Every screen and the paper
+    ledger read this, so one trade has one exit. A stop on the tape, a target by its bid, any other exit at its candle."""
+    if close_ev is None:
+        return {"price": None, "basis": None, "label": None}
+    if slip and slip.get("basis") == "TAPE":
+        return {"price": _num(slip.get("fill")), "basis": "TAPE", "label": None}
+    if str(close_ev.get("type") or "").startswith("TARGET"):
+        price, basis, label = target_fill(close_ev, side, symbol, tape)
+        return {"price": price, "basis": basis, "label": label}
+    return {"price": _num(close_ev.get("price")), "basis": "CANDLE", "label": None}
 
 
 def _minutes(a: datetime | None, b: datetime | None) -> float | None:
@@ -426,9 +483,25 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
     contract = idea.get("contract") or {}
     lot_size = contract.get("lot_size") or _first_detail(events, "lot_size")
     charge_symbol = contract.get("tradingsymbol") or idea.get("symbol")   # T-955: venue of the charges
-    money = (_rupees(idea.get("kind"), entry, exit_price, side, lot_size, costs_cfg, charge_symbol)
+    # T-3132 (finding 5): the same fills and the same one net as the paper ledger, on the session's cost base
+    record = _record(journal, entry_ev)
+    from ideas.paper_ledger import QUOTED_ENTRY, QUOTED_EXIT, entry_fill
+    filled, fill_basis, fill_at = entry_fill({"side": side, "journal": record, "entry": entry,
+                                              "entry_at": entry_ev["at"] if entry_ev else None,
+                                              "tradingsymbol": contract.get("tradingsymbol")}, tape)
+    in_quoted = fill_basis in QUOTED_ENTRY
+    slippage = (stop_slippage(close_ev, stop, entry, risk, side, lot_size, contract.get("tradingsymbol"), tape,
+                              stored.get("mae_r")) if settled else None)
+    out_fill = exit_fill(close_ev, side, contract.get("tradingsymbol"), slippage, tape) if settled else exit_fill(None, side, None, None, None)
+    at_in, at_out = entry_ev["at"] if entry_ev else None, close_ev["at"] if close_ev else None
+    base = _session_base(at_in)
+
+    def money_at(price, quoted=False, at=None):
+        return _rupees(idea.get("kind"), filled, price, side, lot_size, costs_cfg, charge_symbol, base, in_quoted, quoted,
+                       at_in, at)
+    money = (money_at(out_fill["price"], out_fill["basis"] in QUOTED_EXIT, at_out)
              if settled and issue is None else dict(_NO_MONEY))
-    cf_money = (_rupees(idea.get("kind"), entry, cf_price, side, lot_size, costs_cfg, charge_symbol)
+    cf_money = (money_at(cf_price, False, first_ev["at"] if first_ev else at_out)
                 if settled and issue is None and cf_r is not None else dict(_NO_MONEY))
     exit_ev = first_ev
     # T-494 costs in R (05 §14.9): the 1-lot cost over the 1-lot risk
@@ -437,7 +510,7 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
     carry = _carry(carry_state(events, entry_ev, close_ev, plan_exit, now or clk.now(IST)),
                    (journal or {}).get("marks") or {}, plan_exit, entry_ev, r_at, r_multiple, settled,
                    entered and issue is None, stop, side,
-                   lambda price: _rupees(idea.get("kind"), entry, price, side, lot_size, costs_cfg, charge_symbol))
+                   lambda price: money_at(price))
     merged = {**(computed or {}), **{k: v for k, v in stored.items() if v is not None}}
     code, why = _fail_reason(label, exit_ev, events, merged)
     gates = _json(stored.get("gates_json")) or {}
@@ -445,8 +518,6 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
     risk_gate = gates.get("risk_gate_at_entry")
     regime = _json(stored.get("regime_json"))
     regime = regime if isinstance(regime, dict) else None
-    slippage = (stop_slippage(close_ev, stop, entry, risk, side, lot_size, contract.get("tradingsymbol"), tape,
-                              stored.get("mae_r")) if settled else None)
     lag, left = trigger_timing(idea, events, plan_exit, plan_reason)
     return {
         "idea_id": idea.get("idea_id"), "symbol": idea.get("symbol"), "tradingsymbol": contract.get("tradingsymbol"),
@@ -474,8 +545,9 @@ def build_row(idea: dict, outcome_row: dict | None, store_mode: str, costs_cfg: 
         "regime_native": (regime or {}).get("native"), "regime_confidence": (regime or {}).get("confidence"),
         "gates": {"backtest": backtest, "risk": risk_gate if isinstance(risk_gate, dict) else None},
         "failure_code": code, "failure_reason": why,
-        "carry": carry, "journal": _record(journal, entry_ev),
-        "stop_slippage": slippage,                                   # T-859 (None unless closed by its initial stop)
+        "carry": carry, "journal": record,
+        "entry_fill": {"price": filled, "basis": fill_basis, "quote_at": fill_at}, "exit_fill": out_fill,   # T-3132
+        "stop_slippage": slippage,                                   # T-859 / T-3132: None unless closed by a stop
         "trigger_lag": lag, "minutes_to_plan_exit": left,            # T-860 (None unless a staged idea)
     }
 
@@ -677,7 +749,7 @@ def stop_slippage_summary(live: list[dict]) -> dict:
     for b in families.values():
         r, rs = b.pop("_r"), b.pop("_rs")
         b["basis"] = "TAPE" if b["n_tape"] == b["n"] else "CANDLE" if b["n_candle"] == b["n"] else "MIXED"
-        b["r_beyond_stop"] = {"sum": round(sum(r), 3), "mean": round(sum(r) / len(r), 3), "max": max(r)}
+        b["r_beyond_stop"] = {"sum": round(sum(r), 3), "mean": round(sum(r) / len(r), 3), "max": max(r)}   # T-3132: the mean
         b["rupees_beyond_stop_1_lot"] = {"sum": round(sum(rs), 2) if rs else None, "n": len(rs)}
     return {"by_family": dict(sorted(families.items())), "tape_window_s": STOP_TAPE_WINDOW_S,
             "label": STOP_SLIPPAGE_LABEL}

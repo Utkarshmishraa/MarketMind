@@ -89,7 +89,7 @@ def test_fill_basis_per_row(world):
     ok, thin = rows["i-ok"], rows["i-thin"]
     assert (ok["entry_basis"], ok["entry_fill"]) == ("TAPE", 100.8)      # the ask nearest the entry detection
     assert (ok["exit_basis"], ok["exit_fill"], ok["exit_time_basis"]) == ("TAPE", 120.0, "DETECTED")   # the bid
-    assert (thin["entry_basis"], thin["entry_fill"]) == ("TAPE", 55.0)
+    assert (thin["entry_basis"], thin["entry_fill"]) == ("CANDLE", 52.0)   # T-3132: its only quote is from before the entry
     assert (thin["exit_basis"], thin["exit_fill"]) == ("CANDLE", 47.0)   # nothing taped near the exit: labelled
     assert rows["i-open"]["scored"] is False and rows["i-open"]["skip_reason"] == "open"
 
@@ -97,24 +97,23 @@ def test_fill_basis_per_row(world):
 def test_candle_side_pays_half_the_labelling_spread(world):
     _, rows = scored(world)
     thin = rows["i-thin"]
-    expected = costs_for(55.0, 47.0, 50, 1, COSTS, {"entry": 0.0, "exit": 5.0})
+    expected = costs_for(52.0, 47.0, 50, 1, COSTS, {"entry": 5.0, "exit": 5.0})
     assert thin["costs_rupees"] == expected["total"]
     floor = float(COSTS["slippage"]["min_rupees_per_unit_per_side"])
-    assert expected["slippage"] == round((floor + max(2.5, floor)) * 50, 2)   # floor on the taped side, half of 5.0 on the candle side
+    assert expected["slippage"] == round((max(2.5, floor) + max(2.5, floor)) * 50, 2)   # half of 5.0 on each candle side
     assert thin["costs_rupees"] is not None and thin["net_r"] is not None
-    assert thin["slippage_basis"] == "floor+half_spread"
-    assert thin["net_r"] == round(((47.0 - 55.0) * 50 - expected["total"]) / (5.0 * 50), 4)
+    assert thin["net_r"] == round(((47.0 - 52.0) * 50 - expected["total"]) / (5.0 * 50), 4)
     assert thin["candle_net_r"] > thin["net_r"]                          # the candle model hides the spread
 
 
-def test_nearest_side_matches_paper_ledger_at_its_window(world):
+def test_t3132_fills_read_the_first_quote_at_or_after_the_moment(world):
     _, tapes = world
     tape = TapeReplay([tapes / SESSION / DESK_TAPE_FILE])
     at = CARD + timedelta(seconds=10)
-    assert tb.nearest_side(tape, "OKC", at, "BUY", window_s=paper_ledger.TAPE_WINDOW_S) == \
-        paper_ledger.tape_entry_quote(tape, "OKC", at, "BUY")
-    assert tb.nearest_side(tape, "OKC", EXIT - timedelta(seconds=60), "SELL") ==         {"price": 120.0, "at": (EXIT + timedelta(seconds=30)).isoformat()}                  # 90 s away: inside 120 s
-    assert tb.nearest_side(tape, "OKC", EXIT - timedelta(seconds=60), "SELL", window_s=60) is None
+    first = paper_ledger.tape_entry_quote(tape, "OKC", at, "BUY")
+    assert first is None or first["at"] >= at.isoformat()
+    assert paper_ledger.tape_entry_quote(tape, "OKC", EXIT - timedelta(seconds=60), "SELL", tb.WINDOW_S) ==         {"price": 120.0, "at": (EXIT + timedelta(seconds=30)).isoformat()}                  # 90 s away: inside 120 s
+    assert paper_ledger.tape_entry_quote(tape, "OKC", EXIT - timedelta(seconds=60), "SELL", 60) is None
 
 
 def test_wilson_interval_and_min_n_flag(world):

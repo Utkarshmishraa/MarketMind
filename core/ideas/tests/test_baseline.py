@@ -21,7 +21,7 @@ def test_break_even_after_costs_is_higher_and_capped():
 
 
 def test_cost_model_variant_uses_costs_yaml():
-    cost = b.cost_rupees_from_model(100.0, 100.0, 50, 1)
+    cost = b.cost_rupees_from_model(100.0, 100.0, 50, 1, symbol="ABC26NOV100CE")
     assert cost > 0
     c = b.cost_in_r(cost, 20.0 * 50)
     assert 0 < c < 1

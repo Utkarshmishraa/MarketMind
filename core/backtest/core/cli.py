@@ -371,6 +371,7 @@ def main(argv: list[str] | None = None) -> int:
                 "label_horizons": {f: engine.family_horizon(f, "BUY", validation.get("labelling") or {}, params)["label"]
                                    for f in (config.get("engine") or {}).get("families") or []},
                 "slippage_source": backtest_costs(load_costs())["slippage_source"],
+                "target_fill": "touch, no quote",   # T-3132 (finding 8): a backtest target counts on a candle touch
                 # T-1581: the stock layer labels each idea over its own holding period (option layers: the line above)
                 "equity_horizon_sessions": {h: time_limit_sessions(h, params) for h in ("FLASH", "SHORT_TERM",
                                                                                         "INTRADAY")},

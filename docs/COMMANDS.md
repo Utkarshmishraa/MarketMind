@@ -93,6 +93,14 @@ Rules that keep tripping agents:
 - **Nothing heavy 08:15-15:45 IST on trading days** (gate, builds, load tests share the WSL VM with the live stack).
 - **One gate at a time, and no load tests during it:** timing tests fail under extra load.
 
+## The measured spread table (T-3132)
+
+```powershell
+# Rebuild core/config/friction_table.json from an after-close copy (read-only; about 3 min, under 300 MB). Off-market only; the
+# committed file changes the gate version, so it goes with a release.
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && ARROW_DEFAULT_MEMORY_POOL=system /opt/marketmind/mia/.venv/bin/python -m backtest.tools.friction_table --data /mnt/d/MarketMind/local-data/volume-backup/<date> --out config/friction_table.json'
+```
+
 ## Tests (WSL, from PowerShell)
 
 ```powershell

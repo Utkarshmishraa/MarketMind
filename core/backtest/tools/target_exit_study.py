@@ -432,15 +432,15 @@ def simulate(c: Candidate, stop: float, targets: list[float], manage: str, param
             "final_target": first_touch(c, stop, targets[-1]) == "TARGET"}
 
 
-def net_per_lot(entry: float, legs: list[tuple[float, float]], lot: int, costs_cfg: dict) -> tuple[float, float, float]:
+def net_per_lot(entry: float, legs: list[tuple[float, float]], lot: int, costs_cfg: dict, symbol: str | None = None) -> tuple[float, float, float]:
     """(gross, costs, net) rupees per lot. A split exit is costed as 2 lots (one buy order, two sell orders) / 2."""
     from option_charges import costs_for
     if len(legs) == 1:
-        cost = costs_for(entry, legs[0][1], lot, 1, costs_cfg)["total"]
+        cost = costs_for(entry, legs[0][1], lot, 1, costs_cfg, symbol=symbol)["total"]
     else:
         import option_charges
         one_buy_order = option_charges.charges(0.0, 0.0, costs_cfg, 1)["total"]   # brokerage + its GST (T-955)
-        cost = (sum(costs_for(entry, p, lot, 1, costs_cfg)["total"] for _, p in legs) - one_buy_order) / 2
+        cost = (sum(costs_for(entry, p, lot, 1, costs_cfg, symbol=symbol)["total"] for _, p in legs) - one_buy_order) / 2
     gross = sum(f * (p - entry) for f, p in legs) * lot
     return round(gross, 2), round(cost, 2), round(gross - cost, 2)
 
@@ -661,7 +661,7 @@ def summarise(rows: list[dict], skipped: dict[str, int], with_base: bool = False
 
 def trade_row(c: Candidate, stop: float, targets: list[float], spec: dict, params: dict, costs_cfg: dict) -> dict:
     sim = simulate(c, stop, targets, spec.get("manage", "live"), params)
-    gross, cost, net = net_per_lot(c.entry, sim["legs"], c.contract.lot_size, costs_cfg)
+    gross, cost, net = net_per_lot(c.entry, sim["legs"], c.contract.lot_size, costs_cfg, c.contract.tradingsymbol)
     risk = (c.entry - stop) * c.contract.lot_size
     return {"session": c.session.isoformat(), "activated_at": c.activated_at.isoformat(),
             "t1_r": round((targets[0] - c.entry) / (c.entry - stop), 3), "reason": sim["reason"],

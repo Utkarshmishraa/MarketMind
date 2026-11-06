@@ -68,6 +68,7 @@ def pe_session(start: int) -> list[Bar]:
 BIG_LOT = [replace(c, lot_size=50000, tick_size=0.01) for c in CONTRACTS]
 CHEAP = copy.deepcopy(COSTS)
 CHEAP["slippage"]["fallback_pct_of_premium_per_side"] = 0.0
+CHEAP["slippage"]["friction_table"] = False
 
 
 def run(bars, p, market_bars, contracts=CONTRACTS, now=None, costs=COSTS):
@@ -105,7 +106,7 @@ def test_exposure_is_segment_generic(option_type, side, expected):
 def verdict(name, *, at=None, direction="BULLISH", entry=100.0, t1=120.0, lot=500, bars=UP):
     cfg = loss_filters.settings(params(only=name))
     return loss_filters.verdicts(cfg, at=at or minute(40), direction=direction, entry=entry, t1=t1, lot_size=lot,
-                                 market_bars=bars, costs=COSTS)[name]
+                                 market_bars=bars, costs=COSTS, symbol="XYZ26OCT100CE")[name]
 
 
 def test_market_agrees_keeps_only_the_index_direction_of_the_trade():
@@ -123,11 +124,14 @@ def test_market_agrees_keeps_only_the_index_direction_of_the_trade():
 
 
 def test_cost_share_uses_the_study_cost_formula_and_drops_only_above_15_pct():
-    wide = verdict("cost_share", entry=100.0, t1=120.0, lot=500)
-    assert wide["cost_rupees"] == pytest.approx(costs_for(100.0, 120.0, 500, 1, COSTS)["total"], abs=0.01)
-    assert wide["passed"] and wide["share_pct"] < 15
+    wide = verdict("cost_share", entry=100.0, t1=140.0, lot=500)
+    wide_cost = costs_for(100.0, 140.0, 500, 1, COSTS, symbol="XYZ26OCT100CE", at_entry=minute(40), at_exit=minute(40))
+    assert wide["cost_rupees"] == pytest.approx(wide_cost["total"], abs=0.01)
+    assert wide["cost_read"]["basis"] == "FRICTION_TABLE" and wide["cost_read"]["n"] > 0
+    assert wide["passed"] and wide["share_pct"] < 7.5
     thin = verdict("cost_share", entry=2.0, t1=2.4, lot=500)                 # Rs 200 reward, Rs 40+ brokerage alone
-    assert thin["cost_rupees"] == pytest.approx(costs_for(2.0, 2.4, 500, 1, COSTS)["total"], abs=0.01)
+    assert thin["cost_rupees"] == pytest.approx(costs_for(2.0, 2.4, 500, 1, COSTS, symbol="XYZ26OCT100CE", at_entry=minute(40),
+                                                          at_exit=minute(40))["total"], abs=0.01)
     assert not thin["passed"] and thin["share_pct"] > 15
     assert not verdict("cost_share", lot=None)["passed"]                     # lot unknown: fails closed
     assert not loss_filters.verdicts(loss_filters.settings(params(only="cost_share")), at=minute(40),

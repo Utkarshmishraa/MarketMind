@@ -41,7 +41,7 @@ from option_charges import load_costs
 
 UTC = timezone.utc
 STAGED = staged_defaults()
-COSTS = load_costs()
+COSTS = __import__('option_charges').costs_on_base(load_costs(), None)   # T-3132: arithmetic on a fixed percent, not about the measured table
 SPOT = minute_bars({"09:15": 99.0, "09:41": 100.6})   # closes above the 100.0 previous-day high from 09:41
 # the premium path of test_staged_alerts: posted at 10:06 (entry 5.10), trades at 10:21
 PREMIUM = minute_bars({"09:15": 4.0, "09:50": 5.0, "10:05": 4.6, "10:10": 4.62, "10:20": 5.6, "11:00": 7.5})

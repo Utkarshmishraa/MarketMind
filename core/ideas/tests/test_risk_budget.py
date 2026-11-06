@@ -92,7 +92,7 @@ def test_lots_fit_and_does_not_fit_without_tightening_stop():
 def test_costs_and_slippage_are_in_the_all_in_loss_and_buy_charges_in_the_cash_per_lot():
     cfg = {**CFG, "allowance": {"include_costs": True, "include_slippage": True}}
     b = rb.build_budget(cfg, cap(1_000_000.0))
-    r = rb.idea_sizing(b, cfg, entry=100, stop=95, lot_size=50, kind="OPTION", daily=day(b))
+    r = rb.idea_sizing(b, cfg, entry=100, stop=95, lot_size=50, kind="OPTION", daily=day(b), symbol="ABC26NOV100CE")
     assert r["costs_per_lot"] > 0 and r["slippage_per_lot"] > 0
     assert r["loss_per_lot_all_in"] == round(250 + r["costs_per_lot"] + r["slippage_per_lot"], 2)
     # T-882: no 1R constraint; the cash fit includes the buy charges
@@ -166,7 +166,7 @@ def test_risk_day_uses_tracker_previous_close_reason_instead_of_no_fills():
     budget = {"one_r": 1000.0, "daily_limit_r": 3.0, "equity": 100000.0}
     legs = [{"status": "CLOSED", "name": "CARRIED CE", "realised_gross": None, "charges": None,
              "realised_reason": "previous close unavailable for carried quantity"}]
-    body = rbr.day_block(budget, legs, None, rb.load_costs())
+    body = rbr.day_block(budget, legs, None, __import__('option_charges').costs_on_base(rb.load_costs(), None))
     used = body["unavailable"]["used"]
     assert "previous close unavailable for carried quantity" in used
     assert "(no fills)" not in used

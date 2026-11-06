@@ -75,9 +75,12 @@ def test_t859_no_tape_is_candle_and_mixed_families_are_labelled(tmp_path):
     assert by_id(rep)["B"]["stop_slippage"]["basis_reason"] == "no recorded quote within 60 s of the stop bar"
 
 
-def test_t859_only_initial_stop_exits_are_measured(tmp_path):
+def test_t3132_every_stop_exit_is_measured_a_trailing_one_too(tmp_path):
     rep = report(tmp_path, [make("WIN", [ACT, T1], "ACTIVE"), make("INV", [ACT, INVALID], "CLOSED"),
                             make("TRL", [ACT, T1, TRAIL], "CLOSED"), make("OPEN", [ACT], "ACTIVE")],
                  tape(tmp_path, [(0, 3.0)]))
-    assert all(row["stop_slippage"] is None for row in rep["items"])
-    assert rep["summary"]["stop_slippage"]["by_family"] == {}
+    rows = by_id(rep)
+    assert all(rows[i]["stop_slippage"] is None for i in ("WIN", "INV", "OPEN"))   # not stopped, or left at the bar close
+    trailing = rows["TRL"]["stop_slippage"]
+    assert trailing["stop_kind"] == "TRAILING_STOP_HIT" and trailing["stop"] == 5.1 and trailing["basis"] == "CANDLE"
+    assert rep["summary"]["stop_slippage"]["by_family"]["STAGED_BREAKOUT"]["n"] == 1

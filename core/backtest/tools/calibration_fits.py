@@ -633,7 +633,7 @@ def idea_net_r(idea: dict, q: dict, costs: dict) -> dict | None:
     if exit_price is None:
         exit_price = entry + rr * risk
     tick = 0.05 if q.get("index") else (0.05 if (q.get("strike") or 0) >= 250 else 0.01)
-    slip = option_charges.slippage_per_unit(exit_price, None, costs, tick)
+    slip = option_charges.slippage_per_unit(exit_price, None, costs, tick, idea.get("tradingsymbol") or idea.get("symbol"))
     charges = option_charges.round_trip(ask, exit_price, lot, costs, "NFO")
     if slip is None or charges is None:
         return None

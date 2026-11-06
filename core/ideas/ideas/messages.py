@@ -84,9 +84,10 @@ def _initial_stop(idea: Idea) -> float | None:
 
 
 def net_result(idea: Idea, event: IdeaEvent, costs: dict | None) -> dict:
-    """T-1222: net R after costs of the whole tracked position (one lot) closed at ``event.price``.
-    R = (exit - entry) x lot - round-trip charges (option_charges, the one formula), over (entry - initial stop) x lot.
-    ``{"net_r": None, "reason": ...}`` when any input is missing: never a made-up figure."""
+    """T-1222 / T-3132 (finding 4): net R of the whole tracked position (one lot) closed at ``event.price``, from the one net
+    of a trade (option_charges.trade_net), at the card's prices with both sides' measured spread estimate: no quote is read
+    when this message goes out, so it can differ from the evening's ledger, which prices the recorded quotes. Over
+    (entry - initial stop) x lot. ``{"net_r": None, "reason": ...}`` when any input is missing: never a made-up figure."""
     if idea.kind != "OPTION" or not idea.contract:
         return {"net_r": None, "reason": "charges are modelled for options only"}
     if not isinstance(costs, dict) or not costs:
@@ -97,23 +98,26 @@ def net_result(idea: Idea, event: IdeaEvent, costs: dict | None) -> dict:
         return {"net_r": None, "reason": "entry, stop or lot size unknown"}
     import option_charges
     exchange = str(idea.contract.get("exchange") or "").upper()
-    charges = option_charges.round_trip(entry, exit_price, lot, costs, exchange if exchange in ("BFO", "BSE") else None,
-                                        idea.contract.get("tradingsymbol"))
-    if charges is None:
-        return {"net_r": None, "reason": "a charge rate is missing"}
-    net_r = ((exit_price - entry) * lot - charges) / ((entry - stop) * lot)
-    return {"net_r": round(net_r, 2), "charges": charges, "lot": int(lot)}
+    money = option_charges.trade_net(entry, exit_price, int(lot), costs, risk=entry - stop,
+                                     exchange=exchange if exchange in ("BFO", "BSE") else None,
+                                     symbol=idea.contract.get("tradingsymbol"), at_entry=idea.entry_at, at_exit=event.at)
+    if money["net_rupees"] is None:
+        return {"net_r": None, "reason": "a charge rate or a measured spread is missing"}
+    return {"net_r": round(money["net_r"], 2), "net_rupees": money["net_rupees"], "charges": money["charges"],
+            "spread_estimate": money["slippage"], "lot": int(lot)}
 
 
 def result_line(idea: Idea, event: IdeaEvent, costs: dict | None) -> str:
-    """The standard close line: gross premium move, targets reached, net R after costs (or 'not computed')."""
+    """The standard close line: gross premium move, targets reached, net R after charges and the estimated spread at the
+    card's prices (or 'not computed')."""
     d = event.detail or {}
     parts = [f"📊 Result: {pct(d['return_pct'])} gross" if isinstance(d.get("return_pct"), (int, float)) else "📊 Result:"]
     if idea.targets:
         hit = len(idea.targets) if d.get("final") else d.get("targets_hit", idea.targets_hit)
         parts.append(f"targets reached {hit} of {len(idea.targets)}")
     res = net_result(idea, event, costs)
-    parts.append(f"net {res['net_r']:+.2f} R after costs (1 lot of {res['lot']}, charges {rupee_price(res['charges'])})"
+    parts.append(f"net {res['net_r']:+.2f} R after charges and estimated spread, at card prices (1 lot of {res['lot']}, "
+                 f"charges {rupee_price(res['charges'])}, spread {rupee_price(res['spread_estimate'])})"
                  if res["net_r"] is not None else f"net R after costs: not computed ({res['reason']})")
     return " · ".join(parts)
 

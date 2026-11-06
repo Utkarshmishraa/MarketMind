@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from datetime import timedelta
 from types import SimpleNamespace
 
 from fastapi import APIRouter, HTTPException, Request
@@ -28,6 +29,41 @@ def _costs(session: str | None) -> tuple[dict | None, dict | None]:
         return None, None
 
 
+def _closed_fills(store, items: list[dict], session: str | None, costs_cfg: dict | None) -> dict:
+    """T-3132 (finding 5): {idea_id: {entry_fill, exit_fill}} of the session's closed ideas, from the session outcomes read
+    model, the same fills the evening's ledger stores. Closed fills do not change, so each is resolved once a session; an
+    unreadable tape or store leaves the row on card prices, labelled by price_result, never a blocked read."""
+    from datetime import date
+
+    from ideas import session_outcomes
+    ids = frozenset(i.get("idea_id") for i in items if paper_today.state_of(i) == paper_today.CLOSED)
+    if not ids or not session:
+        return {}
+    if _FILLS_HELD.get("session") != session:
+        _FILLS_HELD.clear()
+        _FILLS_HELD.update(session=session, fills={}, young={}, tried=frozenset())
+    held, young = _FILLS_HELD["fills"], _FILLS_HELD["young"]
+    if ids != _FILLS_HELD["tried"] or young:
+        try:
+            report = session_outcomes.build(store, date.fromisoformat(session), costs_cfg, limit=2000)
+        except Exception as exc:  # noqa: BLE001 - the card still shows, at the card's prices and saying so
+            _log.warning("paper_today_fills_unavailable error=%s", type(exc).__name__)
+            return {**held, **young}
+        young.clear()
+        settled_before = clk.now() - timedelta(seconds=2 * session_outcomes.STOP_TAPE_WINDOW_S)
+        for row in report["items"]:
+            if row.get("idea_id") in ids and (row.get("exit_fill") or {}).get("price") is not None:
+                fills = {"entry_fill": row.get("entry_fill"), "exit_fill": row.get("exit_fill")}
+                # the first quote after a just-closed exit may not be on the tape yet: asked again on the next read
+                closed_at = session_outcomes._at(row.get("exit_at"))
+                (held if closed_at is not None and closed_at < settled_before else young)[row["idea_id"]] = fills
+        _FILLS_HELD["tried"] = ids
+    return {**held, **young}
+
+
+_FILLS_HELD: dict = {}
+
+
 def register(router: APIRouter, ctx: SimpleNamespace) -> None:
     kept: dict = {"body": None, "items": []}   # the kept list body and its parse: parsed once per body
 
@@ -43,9 +79,10 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
             session = await asyncio.to_thread(ctx.live.resolve_session, LATEST_SESSION)
             costs_cfg, base = await asyncio.to_thread(_costs, session)
             quotes = await liquidity.prefetch_contract_quotes(paper_today.open_contracts(items), wait=False)
+            fills = await asyncio.to_thread(_closed_fills, ctx.live, items, session, costs_cfg)
         except Exception as exc:  # noqa: BLE001 - the card says the read failed; nothing else depends on it
             _log.warning("paper_today_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Paper trades unavailable; check Operations.") from exc
         now = clk.now()
         return paper_today.build_body(items, quotes, session, costs_cfg, base, now, liquidity.quiet_since(now) is not None,
-                                      clk.today().isoformat())
+                                      clk.today().isoformat(), fills)

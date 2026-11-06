@@ -581,10 +581,9 @@ class Context:
         self.config, self.cache = config, cache
         self.params = params or load_params()
         self.staged = dict(self.params["staged"])
-        # T-2735: trades are labelled with the paper ledger's slippage (option_charges.backtest_costs, one value);
-        # the staged engine's own loss filter keeps the live costs (replay == live card logic)
-        self.engine_costs = load_costs()
-        self.costs = backtest_costs(self.engine_costs)
+        # T-2735 / T-3132: one cost basis: trades are labelled with it (option_charges.backtest_costs) and the staged loss
+        # filter reads it, the measured table, as the live filter does when it has no live quote
+        self.costs = backtest_costs(load_costs())
         validation = load_validation()
         # T-2346: the managed exit is flat by the one plan exit (params.load_params injects early_exit.yaml's spec)
         engine = config.get("engine") or {}
@@ -699,7 +698,7 @@ def _staged_ideas(ctx: Context, underlying: str, prev: DailyContext, bars: list[
     symbol = "NIFTY 50" if underlying == "NIFTY" else underlying
     return simulate_staged(symbol, prev, bars, contracts, option_bars, staged_params_for_bars(ctx.staged, minutes),
                            volume_profile=profile, market_bars=market_bars,
-                           costs=getattr(ctx, "engine_costs", None) or ctx.costs)
+                           costs=ctx.costs)
 
 
 def _loss_filtered(idea):

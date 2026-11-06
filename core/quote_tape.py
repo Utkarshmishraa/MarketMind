@@ -298,3 +298,20 @@ class TapeReplay:
             body["source"] = REPLAY_SOURCE
         body["replay"] = {"session": self.session, "recorded_at": datetime.fromisoformat(row["r"]).isoformat()}
         return body
+
+    def quotes_between(self, symbol: str, start: datetime, end: datetime):
+        """T-3132: every body of ``symbol`` received from ``start`` to ``end`` inclusive, oldest first, unrelabelled: the
+        one way to read what came AFTER a moment (quote_at can only answer what came before). Off-line pricing only. A
+        generator: a caller that stops at the first usable quote reads no further line from the file."""
+        with self._lock:
+            times = self._times.get(symbol)
+            if not times:
+                return
+            low = bisect.bisect_left(times, _micros(start.astimezone(IST)))
+            high = bisect.bisect_right(times, _micros(end.astimezone(IST)))
+            locs = list(self._locs[symbol][low:high])
+        for loc in locs:
+            row = self._row(loc)
+            if row is not None:
+                yield {**row["q"], "replay": {"session": self.session,
+                                              "recorded_at": datetime.fromisoformat(row["r"]).isoformat()}}
