@@ -15,15 +15,15 @@
 | jobs | `5c8a0a41` | 6 Nov 07:18 IST | deploy/gate of 5c8a0a41, check passed |
 | market-data | `5045edc7` | 6 Nov 07:50 IST | deploy/gate of 5045edc7, check passed |
 | trades | `5c8a0a41` | 6 Nov 07:18 IST | deploy/gate of 5c8a0a41, check passed |
-| web | `4a6ca4a8` | 6 Nov 09:43 IST | hotfix of 4a6ca4a8, check passed |
+| web | `a75dd216` | 6 Nov 10:24 IST | hotfix of a75dd216, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 6 Nov 10:24 IST · `a75dd216` · hotfix: web, check passed · T-3035, T-3041
 - 6 Nov 09:43 IST · `4a6ca4a8` · hotfix: web, check passed · T-3029
 - 6 Nov 07:50 IST · `5045edc7` · deployed (market-data), check passed · T-3032
 - 6 Nov 07:18 IST · `5c8a0a41` · deployed, check passed · every service at 5c8a0a41; no ticket names this commit
 - 6 Nov 07:11 IST · `54ddfb8b` · deployed (web), check passed · web at 54ddfb8b; no ticket names this commit
-- 6 Nov 07:03 IST · `a5841dc0` · deployed (web), check passed · T-3027
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (50):
