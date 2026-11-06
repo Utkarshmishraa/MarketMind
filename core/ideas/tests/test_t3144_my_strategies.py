@@ -660,7 +660,7 @@ def test_a_held_idea_passes_the_plan_exit_and_closes_at_the_next_sessions_open(t
                                 opened + timedelta(minutes=5), params, (), None)
     assert idea.status == "CLOSED" and [e.type for e in events] == ["TIME_EXIT"]
     assert events[0].price == entry + 7 and events[0].detail["next_open"] is True
-    assert "next session's open" in "\n".join(messages.render(idea, events[0]))
+    assert "next session's open" in messages.render(idea, events[0])
 
 
 def test_a_held_idea_keeps_its_stop(tmp_path, cfg_file, no_gate_block, mine_held, monkeypatch):  # noqa: F811
