@@ -5,9 +5,10 @@
 import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {POLL_DEFAULTS} from '@/hooks/query-core';
+import {sentenceMoney} from '@/lib/ui-core/money';
 
 const signedR = v => (typeof v === 'number' ? `${v >= 0 ? '+' : ''}${v.toFixed(3)} R` : 'not yet');
-const rupees = v => (typeof v === 'number' ? `${v >= 0 ? '+' : '-'}₹${Math.abs(v).toLocaleString('en-IN')}` : 'not yet');
+const rupees = v => (typeof v === 'number' ? sentenceMoney(v, {sign: true}) : 'not yet');
 const WHO = {all: 'stocks and indexes', stock: 'stocks', index: 'indexes', other_index: 'other indexes', NIFTY: 'NIFTY', BANKNIFTY: 'BANKNIFTY'};
 
 /** The lines of one setup's card, each a plain sentence. */

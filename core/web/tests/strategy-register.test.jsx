@@ -89,6 +89,8 @@ describe('Rules and strategies on Backtest › My strategies', () => {
     vi.doMock('@/components/ui', async () => ({...(await vi.importActual('@/components/ui')),
       PageLayout: ({cards}) => <div>{cards.map(c => <section key={c.id} data-card={c.id}><h3>{c.title}</h3>{c.body}</section>)}</div>}));
     vi.doMock('../components/backtesting/MyStrategies', () => ({default: () => null}));
+    vi.doMock('../components/backtesting/MyStrategyCards', () => ({useMyStrategyCards: () => []}));
+    vi.doMock('../components/backtesting/NamedSetups', () => ({useNamedSetupCards: () => []}));
     const {default: MyStrategiesTab} = await import('../components/backtesting/MyStrategiesTab.jsx');
     const html = renderToStaticMarkup(<MyStrategiesTab />);
     expect(html).toMatch(/data-card="register"><h3>Rules and strategies<\/h3><div data-testid="strategies-section"/);
