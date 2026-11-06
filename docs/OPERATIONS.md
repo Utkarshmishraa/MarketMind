@@ -229,7 +229,11 @@ without a verified archive** that holds all of its snapshots, AND without that d
 its external-drive receipt (`mirrored.json`, written by `Mirror-Archive.ps1` after every file matched on the external
 drive; the archive day then stays in `archive-outbox` as the D: compressed copy). Kept days and why are reported in the
 Operations log (`insight_snapshot_prune_kept`); a pruned day keeps its ATM IV (`atm_iv_daily`) for the option guide.
-The nightly compaction then gives the freed space back (`data-volumes.json` `compaction.also`).
+The nightly compaction then gives the freed space back (`data-volumes.json` `compaction.also`). The prune runs once a
+day outside the change freeze, in the background (never while the recorder records in session); its result is
+`snapshot-prune.json` next to `snapshots.db` (System > Storage). **Never roll the host scripts back to a
+`Mirror-Archive.ps1` older than T-3028 once receipts exist:** the old script deletes each outbox day after the copy, and
+those D: archive days are then the only copy of the raw days the live stores already dropped besides the external drive.
 
 | Task | Command (PowerShell) |
 |---|---|

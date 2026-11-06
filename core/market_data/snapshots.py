@@ -136,6 +136,7 @@ class SnapshotStore:
         self._schema_lock = threading.Lock()
         self._schema_ident: tuple[int, int] | None = None   # (st_dev, st_ino) of the file the schema was made on
         self.schema_runs = 0
+        self.last_prune: dict | None = None   # T-3028: what the last prune removed and kept (with the reasons)
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -341,6 +342,7 @@ class SnapshotStore:
 
         keep = keep_days()
         if keep == 0:   # kept forever
+            self.last_prune = {"removed": [], "kept": {}, "deleted_snapshots": 0, "cutoff": None}
             return 0
         today = now.astimezone(IST).date() if now.tzinfo else now.date()
         cutoff = shared.session.oldest_kept_session(today, keep).isoformat()   # days before it may leave
@@ -383,6 +385,7 @@ class SnapshotStore:
                 log.warning("snapshot prune kept %d day(s) older than %d sessions: %s", len(kept), keep,
                             "; ".join(f"{d}: {r}" for d, r in kept.items()),
                             extra={"log_event": "insight_snapshot_prune_kept", "log_fields": {"kept_days": kept}})
+        self.last_prune = {"removed": pruned, "kept": kept, "deleted_snapshots": deleted, "cutoff": cutoff}
         return deleted
 
     def day_counts(self, day: str) -> dict:
@@ -810,16 +813,52 @@ class Recorder:
         self.last_minute = minute.isoformat()
         return saved
 
+    prune_record = "snapshot-prune.json"   # T-3028: next to snapshots.db; System > Storage shows it (storage_stores.json)
+
+    def maybe_start_prune(self, now: datetime) -> asyncio.Task | None:
+        """T-3028 (lead review 6 Nov 2026): the day's prune (its first run deletes ~16 sessions: archive checksums, the
+        ATM IV copy, cascade deletes) runs ONLY outside the change freeze (shared.session.change_freeze: deploy/ops.conf
+        FREEZE_START/END on a trading day, so never in session) and in its own task the recording loop never awaits.
+        The day is marked attempted before it starts, so a failure is recorded once (log + the prune record), never
+        retried every minute; the next day tries again."""
+        day = now.astimezone(IST).date()
+        if getattr(self, "pruned_on", None) == day or (getattr(self, "_prune_task", None) and not self._prune_task.done()):
+            return None
+        if shared.session.change_freeze(now)["held"]:
+            return None
+        self.pruned_on = day
+        self._prune_task = asyncio.get_running_loop().create_task(self._prune(now), name="snapshot-prune")
+        return self._prune_task
+
+    async def _prune(self, now: datetime) -> dict:
+        try:
+            await asyncio.to_thread(self.store.prune, now)
+            last = self.store.last_prune or {}
+            record = {"ok": not last.get("kept"), "removed": last.get("removed") or [],
+                      "failed": [{"day": d, "error": f"kept: {r}"} for d, r in (last.get("kept") or {}).items()]}
+        except Exception as exc:  # noqa: BLE001 - recorded, never raised into the recording loop
+            log.warning("snapshot prune failed: %s", type(exc).__name__,
+                        extra={"log_event": "insight_snapshot_prune_failed", "log_fields": {"error": str(exc)[:200]}})
+            record = {"ok": False, "removed": [], "failed": [{"day": now.astimezone(IST).date().isoformat(),
+                                                             "error": f"{type(exc).__name__}: {str(exc)[:160]}"}]}
+        record = {"schema": "mm.snapshot_prune.v1", "at": datetime.now(timezone.utc).isoformat(), **record}
+        try:
+            import json
+            path = Path(self.store.path).parent / self.prune_record
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps(record, separators=(",", ":")), encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError as exc:
+            log.warning("snapshot prune record not written: %s", type(exc).__name__)
+        return record
+
     async def run(self) -> None:
-        pruned_on = None
         while True:
             now = datetime.now(IST)
             minute = now.replace(second=0, microsecond=0)
             try:
                 await self.record_once(now)
-                if pruned_on != now.date():
-                    await asyncio.to_thread(self.store.prune, now)
-                    pruned_on = now.date()
+                self.maybe_start_prune(now)   # T-3028: never awaited here
                 await self.refresh_at_half_minute(minute=minute)
             except Exception as exc:  # noqa: BLE001 — the loop must survive anything and keep recording
                 self.last_error = f"{type(exc).__name__}: {exc}"[:200]

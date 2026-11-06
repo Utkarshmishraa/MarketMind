@@ -117,6 +117,76 @@ def test_a_pruned_day_keeps_its_atm_iv_in_the_history(env):
     assert store.atm_iv_history("NIFTY", "2026-10-23") == before
 
 
+# --- lead review 6 Nov 2026 -------------------------------------------------------------------------------------
+class _Store:
+    def __init__(self, path, fail=False):
+        self.path, self.fail, self.calls, self.last_prune = path, fail, 0, None
+
+    def prune(self, now):
+        self.calls += 1
+        if self.fail:
+            raise OSError("disk busy")
+        self.last_prune = {"removed": ["2026-10-12"], "kept": {"2026-10-13": "no verified external-drive copy"}}
+        return 6
+
+
+def _recorder(tmp_path, monkeypatch, held, fail=False):
+    from market_data.snapshots import Recorder
+    monkeypatch.setattr(shared.session, "change_freeze", lambda now, *a, **k: {"held": held})
+    return Recorder(None, _Store(tmp_path / "snapshots.db", fail))
+
+
+def test_the_prune_never_runs_inside_the_change_freeze(tmp_path, monkeypatch):
+    import asyncio
+    rec = _recorder(tmp_path, monkeypatch, held=True)
+
+    async def go():
+        return rec.maybe_start_prune(datetime(2026, 10, 23, 10, 30, tzinfo=IST))
+    assert asyncio.run(go()) is None and rec.store.calls == 0
+
+
+def test_the_prune_runs_in_its_own_task_and_records_its_result(tmp_path, monkeypatch):
+    import asyncio
+    rec = _recorder(tmp_path, monkeypatch, held=False)
+
+    async def go():
+        task = rec.maybe_start_prune(NOW)
+        assert task is not None and not task.done()          # started, not awaited by the caller
+        await task
+        return rec.maybe_start_prune(NOW)                     # once a day
+    assert asyncio.run(go()) is None and rec.store.calls == 1
+    record = json.loads((tmp_path / "snapshot-prune.json").read_text(encoding="utf-8"))
+    assert record["removed"] == ["2026-10-12"] and record["ok"] is False
+    assert record["failed"][0]["day"] == "2026-10-13" and "external-drive" in record["failed"][0]["error"]
+
+
+def test_a_failed_prune_is_recorded_once_and_not_retried_every_minute(tmp_path, monkeypatch):
+    import asyncio
+    rec = _recorder(tmp_path, monkeypatch, held=False, fail=True)
+
+    async def go():
+        await rec.maybe_start_prune(NOW)
+        return rec.maybe_start_prune(NOW.replace(minute=1))
+    assert asyncio.run(go()) is None and rec.store.calls == 1
+    record = json.loads((tmp_path / "snapshot-prune.json").read_text(encoding="utf-8"))
+    assert record["ok"] is False and "OSError: disk busy" in record["failed"][0]["error"]
+
+
+def test_the_recording_loop_never_awaits_the_prune():
+    import inspect
+    from market_data.snapshots import Recorder
+    src = inspect.getsource(Recorder.run)
+    assert "self.maybe_start_prune(now)" in src and "await asyncio.to_thread(self.store.prune" not in src
+
+
+def test_a_dataset_the_live_store_did_not_hold_is_not_required(env):
+    _, outbox = env
+    mirrored_day(outbox, "2026-10-12", {"oi_chain": 6})           # no index snapshots that day, none archived
+    assert archive_copy.external_copy_blocker("2026-10-12", {"oi_chain": 6, "index_snapshots": 0}, outbox) is None
+    assert "has no index_snapshots" in archive_copy.external_copy_blocker(
+        "2026-10-12", {"oi_chain": 6, "index_snapshots": 3}, outbox)
+
+
 def test_zero_keeps_every_day(env, monkeypatch):
     store, outbox = env
     monkeypatch.setenv("INSIGHT_SNAPSHOT_DAYS", "0")

@@ -65,6 +65,8 @@ def external_copy_blocker(day: date | str, datasets: dict[str, int] | None = Non
         return f"no archive of {folder.name} on D: ({manifest_path} missing or unreadable)"
     files = {f.get("dataset"): f for f in manifest.get("files") or [] if isinstance(f, dict)}
     for name, rows in (datasets or {}).items():
+        if int(rows) <= 0:
+            continue   # the live store holds none of it that day: nothing the archive must hold (lead review 6 Nov)
         entry = files.get(name)
         if not entry or entry.get("missing") or not entry.get("sha256"):
             return f"the archive of {folder.name} has no {name}"

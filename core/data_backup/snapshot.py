@@ -256,12 +256,19 @@ def snapshot(source: Path, dest: Path, include_secrets: bool = False, clock=time
     vanished = []
     previous = base_entries(base)
     linked = fallbacks = 0
-    for src in source_files(source, include_secrets, volume):
+    files = source_files(source, include_secrets, volume)
+    # lead review 6 Nov: a stored "<path>.gz" must never take the name of another source file (x.json next to
+    # x.json.gz): such a file is stored as it is, uncompressed, and a base copy stored under that name is not reused
+    taken = {src.relative_to(source).as_posix() for src in files}
+    for src in files:
         rel = src.relative_to(source)
         stored = dest / "data" / rel
         stored.parent.mkdir(parents=True, exist_ok=True)
+        clash = rel.as_posix() + GZ in taken
         try:
             old = previous.get(rel.as_posix())
+            if old is not None and clash and old.get("stored"):
+                old = None
             fingerprint = None
             if old is not None:
                 fingerprint = source_sha256(src, is_sqlite(src))
@@ -271,7 +278,7 @@ def snapshot(source: Path, dest: Path, include_secrets: bool = False, clock=time
                     linked += was_linked
                     fallbacks += not was_linked
                     continue
-            entries.append(_copy_one(src, stored, rel, compress, fingerprint))
+            entries.append(_copy_one(src, stored, rel, compress and not clash, fingerprint))
         except (FileNotFoundError, sqlite3.OperationalError):
             # T-1073: the live services rotate and delete files while a 5 GB snapshot runs for 20 minutes; a source file
             # gone by its turn is not data to back up. Recorded in the manifest, never silently dropped. Anything else

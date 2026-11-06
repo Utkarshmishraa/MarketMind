@@ -211,11 +211,6 @@ def write_day(day: str, outbox: Path = OUTBOX, data: dict | None = None, expirin
     ``expiring`` (T-1743): the expiring idea contracts of the day, checked against what the day's datasets hold;
     ``expiring_unavailable``: why they could not be read (the check is then UNAVAILABLE, the day still written)."""
     target = outbox / f"date={day}"
-    # T-3028: a day the external drive holds a verified copy of (Mirror-Archive.ps1's receipt) is the only copy once the
-    # live stores dropped its raw data (5 trading days); rewriting it from those stores would empty it. It is kept as is.
-    from shared.contracts.archive_copy import RECEIPT
-    if (target / RECEIPT).is_file() and (target / "manifest.json").is_file():
-        return json.loads((target / "manifest.json").read_text(encoding="utf-8"))
     tmp = outbox / f".tmp-{day}"
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
@@ -253,9 +248,30 @@ def write_day(day: str, outbox: Path = OUTBOX, data: dict | None = None, expirin
                 "basis": "Kite market data and the trader's account data of one IST session; read-only copies of the "
                          "recorders' files and databases; Parquet (zstd) unless noted"}
     (tmp / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
-    shutil.rmtree(target, ignore_errors=True)
+    kept = _receipted_and_fuller(target, manifest)
+    if kept is not None:
+        shutil.rmtree(tmp, ignore_errors=True)
+        return kept
+    shutil.rmtree(target, ignore_errors=True)   # a receipted day rewritten whole: no receipt until Mirror copies it again
     tmp.rename(target)
     return manifest
+
+
+def _receipted_and_fuller(target: Path, new: dict) -> dict | None:
+    """T-3028: a day with Mirror-Archive.ps1's receipt may be the only copy once the live stores dropped its raw data
+    (5 trading days). It is replaced only when the new write holds at least as many rows in EVERY dataset the archived
+    day holds (a catch-up after a short or seeded day); then the receipt goes with the old folder and Mirror makes a new
+    verified copy. Otherwise the archived manifest is returned and the day kept as it is."""
+    from shared.contracts.archive_copy import RECEIPT
+    if not ((target / RECEIPT).is_file() and (target / "manifest.json").is_file()):
+        return None
+    try:
+        old = json.loads((target / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None   # an unreadable archived manifest is no verified copy: the new write replaces it
+    rows = {f["dataset"]: int(f.get("rows") or 0) for f in new.get("files") or []}
+    shorter = [f["dataset"] for f in old.get("files") or [] if int(f.get("rows") or 0) > rows.get(f["dataset"], 0)]
+    return old if shorter else None
 
 
 def sanitize(frame, intraday: bool = True):

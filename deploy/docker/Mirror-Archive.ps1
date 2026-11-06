@@ -39,8 +39,9 @@ function Get-ArchiveDays([string]$Root) {
         Sort-Object Name)
 }
 function Test-ArchiveFolder([string]$Dir) {
-    # every file the manifest lists with a checksum is there and matches it
-    $manifest = Get-Content -LiteralPath (Join-Path $Dir 'manifest.json') -Raw | ConvertFrom-Json
+    # every file the manifest lists with a checksum is there and matches it (an unreadable manifest: not verified)
+    try { $manifest = Get-Content -LiteralPath (Join-Path $Dir 'manifest.json') -Raw | ConvertFrom-Json } catch { return $false }
+    if (-not $manifest -or -not @($manifest.files).Count) { return $false }
     foreach ($f in @($manifest.files)) {
         if (-not $f.sha256) { continue }
         $path = Join-Path $Dir $f.file
@@ -100,28 +101,35 @@ Open with Python (pandas.read_parquet / duckdb), DuckDB, Polars, or Excel throug
 "@ | Set-Content -LiteralPath $readme -Encoding utf8
 }
 $copied = @(); $failed = @(); $seeded = @()
+# lead review 6 Nov: one day's error (a corrupt manifest, a name clash, a locked file) fails that day with its reason in
+# the status; it never stops the run before the status is written
 foreach ($day in $days) {
-    if (Test-Mirrored $day.FullName) { continue }   # its external copy of this manifest verified before
-    $dest = Join-Path $Target $day.Name
-    if (-not (Test-ArchiveFolder $day.FullName)) { $failed += "$($day.Name) (D: copy does not match its manifest)"; continue }
-    & robocopy $day.FullName $dest /E /XF $Receipt "$Receipt.tmp" /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
-    if ($LASTEXITCODE -ge 8) { $failed += "$($day.Name) (copy)"; continue }
-    $same = (Test-Path -LiteralPath (Join-Path $dest 'manifest.json')) -and ((Get-Hash (Join-Path $dest 'manifest.json')) -eq (Get-Hash (Join-Path $day.FullName 'manifest.json')))
-    if ($same -and (Test-ArchiveFolder $dest)) { Write-Receipt $day.FullName $dest $false; $copied += $day.Name }
-    else { $failed += "$($day.Name) (external copy does not match)" }
+    try {
+        if (Test-Mirrored $day.FullName) { continue }   # its external copy of this manifest verified before
+        $dest = Join-Path $Target $day.Name
+        if (-not (Test-ArchiveFolder $day.FullName)) { $failed += "$($day.Name) (D: copy does not match its manifest or the manifest is unreadable)"; continue }
+        & robocopy $day.FullName $dest /E /XF $Receipt "$Receipt.tmp" /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
+        if ($LASTEXITCODE -ge 8) { $failed += "$($day.Name) (copy)"; continue }
+        $same = (Test-Path -LiteralPath (Join-Path $dest 'manifest.json')) -and ((Get-Hash (Join-Path $dest 'manifest.json')) -eq (Get-Hash (Join-Path $day.FullName 'manifest.json')))
+        if ($same -and (Test-ArchiveFolder $dest)) { Write-Receipt $day.FullName $dest $false; $copied += $day.Name }
+        else { $failed += "$($day.Name) (external copy does not match)" }
+    } catch { $failed += "$($day.Name) ($($_.Exception.Message))" }
 }
 # T-3028: days mirrored before the outbox kept its days: verified on the external drive, copied back, given a receipt
 $onD = @($days | ForEach-Object Name)
 foreach ($ext in @(Get-ArchiveDays $Target | Where-Object { $_.Name -like 'date=*' -and $onD -notcontains $_.Name })) {
-    if (-not (Test-ArchiveFolder $ext.FullName)) { $failed += "$($ext.Name) (external copy does not match its manifest; not copied back)"; continue }
-    $back = Join-Path $Outbox $ext.Name
-    $tmp = Join-Path $Outbox ".seed-$($ext.Name)"
-    if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }   # this script's own unfinished copy
-    & robocopy $ext.FullName $tmp /E /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
-    if ($LASTEXITCODE -ge 8 -or -not (Test-ArchiveFolder $tmp)) { $failed += "$($ext.Name) (copy back to D:)"; continue }
-    Rename-Item -LiteralPath $tmp -NewName $ext.Name
-    Write-Receipt $back $ext.FullName $true
-    $seeded += $ext.Name
+    try {
+        if (-not (Test-ArchiveFolder $ext.FullName)) { $failed += "$($ext.Name) (external copy does not match its manifest; not copied back)"; continue }
+        $back = Join-Path $Outbox $ext.Name
+        if (Test-Path -LiteralPath $back) { $failed += "$($ext.Name) (a folder of that name is already in the outbox; not copied back)"; continue }
+        $tmp = Join-Path $Outbox ".seed-$($ext.Name)"
+        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }   # this script's own unfinished copy
+        & robocopy $ext.FullName $tmp /E /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
+        if ($LASTEXITCODE -ge 8 -or -not (Test-ArchiveFolder $tmp)) { $failed += "$($ext.Name) (copy back to D:)"; continue }
+        Rename-Item -LiteralPath $tmp -NewName $ext.Name
+        Write-Receipt $back $ext.FullName $true
+        $seeded += $ext.Name
+    } catch { $failed += "$($ext.Name) ($($_.Exception.Message))" }
 }
 $left = Get-Waiting
 Write-Status ($(if ($failed.Count) { 'VERIFY_FAILED' } else { 'OK' })) $copied $left ($(if ($failed.Count) { "checksum or copy failed for: $($failed -join ', ') (kept in the outbox, no receipt)" } else { '' })) $seeded

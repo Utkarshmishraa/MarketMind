@@ -127,7 +127,24 @@ def test_the_cli_takes_base_and_compress(tmp_path, capsys):
     assert out["reused_files"] == 4 and out["written_bytes"] == 0
 
 
-@pytest.mark.parametrize("name", ["client-cache", "watchdog", "archive-outbox"])
+def test_a_stored_gz_name_never_takes_another_source_files_name(tmp_path):
+    """Lead review 6 Nov: notes.json next to notes.json.gz: compressing the first would overwrite the second's copy."""
+    src = make_root(tmp_path)
+    folder = src / "orchestrator-state"
+    (folder / "notes.json").write_text('{"a": 1}' * 50, encoding="utf-8")
+    import gzip as gz
+    (folder / "notes.json.gz").write_bytes(gz.compress(b"the other file"))
+    m = sn.snapshot(src, tmp_path / "s1", compress=True)
+    by_path = {e["path"]: e for e in m["files"]}
+    assert "stored" not in by_path["orchestrator-state/notes.json"]                  # kept as it is, not compressed
+    assert gz.decompress((tmp_path / "s1" / "data" / "orchestrator-state" / "notes.json.gz").read_bytes()) == b"the other file"
+    assert sn.verify(tmp_path / "s1")["ok"] is True
+    m2 = sn.snapshot(src, tmp_path / "s2", base=tmp_path / "s1", compress=True)
+    assert sn.verify(tmp_path / "s2")["ok"] is True and m2["reused_files"] == len(m2["files"])
+    assert sn.drill(tmp_path / "s2", tmp_path / "scratch")["ok"] is True
+
+
+@pytest.mark.parametrize("name",["client-cache", "watchdog", "archive-outbox"])
 def test_the_archive_outbox_is_left_out_like_the_caches(tmp_path, name):
     src = make_root(tmp_path)
     (src / name).mkdir()

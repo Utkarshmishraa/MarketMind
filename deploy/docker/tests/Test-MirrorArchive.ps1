@@ -55,6 +55,20 @@ try {
     Check ($LASTEXITCODE -eq 0) 'a run with only mirrored days exits 0'
     Check (-not (Test-Path (Join-Path $target 'date=2026-10-16\bars_1m.parquet'))) 'a day with a receipt is not copied again'
 
+    # lead review 6 Nov: a corrupt manifest and a name clash fail their day with a reason in the status; the run goes on
+    $outbox3 = Join-Path $work 'outbox3'; $target3 = Join-Path $work 'target3'
+    New-Day $outbox3 'date=2026-10-20' 'good day' $false
+    New-Day $outbox3 'date=2026-10-21' 'corrupt' $false
+    Set-Content -LiteralPath (Join-Path $outbox3 'date=2026-10-21\manifest.json') -Value '{not json' -Encoding ascii
+    New-Item -ItemType Directory -Force -Path (Join-Path $outbox3 'date=2026-10-14') | Out-Null     # no manifest on D:
+    New-Day $target3 'date=2026-10-14' 'on the drive' $false
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $script -Outbox $outbox3 -Target $target3 | Out-Null
+    $code3 = $LASTEXITCODE
+    $status3 = Get-Content -LiteralPath (Join-Path $outbox3 'mirror_status.json') -Raw | ConvertFrom-Json
+    Check ($code3 -eq 1 -and $status3.state -eq 'VERIFY_FAILED') "a corrupt manifest fails with a status (exit $code3)"
+    Check ($status3.note -match 'date=2026-10-21' -and $status3.note -match 'date=2026-10-14 \(a folder of that name') "the status names both days and why: $($status3.note)"
+    Check ((Receipt (Join-Path $outbox3 'date=2026-10-20')) -ne $null) 'the good day is still mirrored in the same run'
+
     $outbox2 = Join-Path $work 'outbox2'
     New-Day $outbox2 'date=2026-10-16' 'good day' $false
     & powershell -NoProfile -ExecutionPolicy Bypass -File $script -Outbox $outbox2 -Target 'Q:\no-such-drive\archive' | Out-Null
