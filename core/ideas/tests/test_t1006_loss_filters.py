@@ -88,7 +88,7 @@ def types(idea):
 def test_shipped_block_is_the_study_recommendation():
     cfg = loss_filters.settings(STAGED)
     assert cfg["mode"] == "enforce" and cfg["apply_to"] == ["STOCK"]
-    assert cfg["cost_share"]["max_pct"] == 15.0
+    assert cfg["cost_share"]["max_pct"] == 7.5   # T-2757 (owner decision 6 Nov 2026, harm reduction): was 15.0
     assert cfg["late_cutoff"]["exposures"] == ["BEARISH"]
     # the late cut-off is a schedule anchor: 14:00 IST on a regular session, never a clock literal
     assert loss_filters._cutoff(cfg["late_cutoff"]["after"], SESSION) == datetime.combine(SESSION, time(14, 0), IST)

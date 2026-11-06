@@ -1,5 +1,6 @@
-"""T-2665 (live 2 Nov 2026): ideas answered 451 HTTP 503 between 09:00 and 09:15 IST, every one GET
-/api/ideas/equity-quote from the Tracker's quote monitor. shared.session.quiet_since ends at the pre-open (09:00), but the
+"""T-2665 (live 2 Nov 2026): ideas answered 451 HTTP 503 between 09:00 and 09:15 IST, every one a quote
+read from the Tracker's quote monitor (then /api/ideas/equity-quote; T-1044 retired the equity monitor, and the option
+monitor's /api/ideas/tracker-quote follows the same hold). shared.session.quiet_since ends at the pre-open (09:00), but the
 ideas quote routes answer only in an active session (from the 09:15 open), so every 2 s pass read a 503 and marked the
 item DATA_DEGRADED. The monitor's hold (quote_quiet_since) now also covers the pre-open. Mocked upstream, fixed clock.
 Fails on the old code (no quote_quiet_since; quiet_since is None at 09:05)."""
@@ -10,7 +11,7 @@ from datetime import date, datetime, time, timedelta
 
 import httpx
 
-from shared.contracts.trades import EquityIdea
+from shared.contracts.trades import TrackedSetup
 from trades import monitor
 from trades import personal_trades as pt
 from trades.personal_trades import IST, PersonalConfig
@@ -26,10 +27,11 @@ def ist(hhmm: str) -> datetime:
 def _reads(tmp_path, at: datetime) -> tuple[int, set]:
     repo = TradeRepository(tmp_path / "tracker.sqlite3")
     repo.initialize()
-    repo.accept_equity_idea(EquityIdea.model_validate({
-        "idea_id": "eq-1", "symbol": "SIMTEST", "side": "BUY", "horizon": "SWING", "entry": 100.0, "stop": 95.0,
-        "targets": [110.0], "triggered_at": at - timedelta(hours=20), "instrument_token": 4242,
-        "reasons": ["SIMULATED"]}))
+    repo.accept_setup(TrackedSetup(
+        trade_id="opt-1", forecast_id="f", decision_id="d", underlying="NIFTY", instrument_token="123",
+        provider_symbol="NFO:SIMTESTCE", option_type="CE", strike=23000, expiry=at + timedelta(days=5),
+        triggered_at=at - timedelta(hours=20), entry=100, stop=80, target_1=120, target_2=140,
+        underlying_invalidation=22900, lot_size=1, mode="PAPER"))
     calls = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -38,10 +40,10 @@ def _reads(tmp_path, at: datetime) -> tuple[int, set]:
 
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            await monitor.poll_equity_once(repo, client, "http://localhost:8001", now=at,
-                                           quiet=pt.quote_quiet_since(at, PersonalConfig()))
+            await monitor.poll_once(repo, client, "http://localhost:8001", now=at,
+                                    quiet=pt.quote_quiet_since(at, PersonalConfig()))
     asyncio.run(go())
-    return len(calls), {r["state"] for r in repo.tracked_equity_setups()}
+    return len(calls), {r["state"] for r in repo.tracked_trades()}
 
 
 def test_preopen_reads_no_quote_and_keeps_the_item_active(tmp_path):

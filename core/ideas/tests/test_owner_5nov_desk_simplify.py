@@ -15,8 +15,8 @@ from ideas.tests.test_t2688_idea_type_proof import STAGED, _verdict, cfg, rec  #
 
 
 # T-2878: the one proof verdict (paper rupees AND R positive, backtest supports it) in words
-WHY_PROVEN = ("Type proven: 42 paper ideas, +0.31 R, +₹310 avg; backtest +₹40 per trade over 1,200 modelled "
-              "trades")
+WHY_PROVEN = ("Type proven: 42 paper ideas, +0.31 R, +₹310 avg over 10 trading days (low end of the 90% range "
+              "+₹310); backtest +₹40 per trade over 1,200 modelled trades")
 
 
 def test_a_verified_card_says_why_with_its_types_paper_record_first(cfg):  # noqa: F811

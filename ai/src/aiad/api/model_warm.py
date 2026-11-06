@@ -38,9 +38,26 @@ def clear_manual_off(data_dir: Path) -> bool:
         return False   # a read-only folder must not block the start; the watchdog then keeps the manual off
 
 
+def gpu_placement(size: object, size_vram: object) -> tuple[int | None, str | None]:
+    """T-2668 (owner 6 Nov 2026: "Ollama only on GPU"): the share of a loaded model in VRAM (Ollama /api/ps size_vram
+    of size, whole percent, rounded down so 99.6 % never reads 100 %) and a plain warning when it is not all on the
+    GPU. Unknown sizes -> (None, None): no claim either way."""
+    if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
+        return None, None
+    if not isinstance(size_vram, int) or isinstance(size_vram, bool) or size_vram < 0:
+        return None, None
+    if size_vram >= size:
+        return 100, None
+    percent = size_vram * 100 // size
+    if percent == 0:
+        return 0, "Local AI runs on main memory only (0% GPU): answers are slow and it uses host RAM"
+    return percent, f"Local AI partly on main memory ({percent}% GPU): answers are slower and it uses host RAM"
+
+
 def loaded_models(endpoint: str = DEFAULT_ENDPOINT, transport: httpx.BaseTransport | None = None,
                   timeout: float = 3.0) -> list[dict] | None:
-    """Ollama's resident models (GET /api/ps) as [{name, expires_at, size_vram}], or None when Ollama does not answer."""
+    """Ollama's resident models (GET /api/ps) as [{name, expires_at, size, size_vram, gpu_percent, placement_warning}],
+    or None when Ollama does not answer."""
     try:
         with httpx.Client(base_url=endpoint, timeout=timeout, transport=transport) as client:
             response = client.get("/api/ps")
@@ -49,8 +66,15 @@ def loaded_models(endpoint: str = DEFAULT_ENDPOINT, transport: httpx.BaseTranspo
         rows = (response.json() or {}).get("models") or []
     except (httpx.HTTPError, ValueError, AttributeError):
         return None
-    return [{"name": str(m.get("name") or m.get("model") or ""), "expires_at": m.get("expires_at"),
-             "size_vram": m.get("size_vram")} for m in rows if isinstance(m, dict)]
+    out: list[dict] = []
+    for m in rows:
+        if not isinstance(m, dict):
+            continue
+        percent, warning = gpu_placement(m.get("size"), m.get("size_vram"))
+        out.append({"name": str(m.get("name") or m.get("model") or ""), "expires_at": m.get("expires_at"),
+                    "size": m.get("size"), "size_vram": m.get("size_vram"), "gpu_percent": percent,
+                    "placement_warning": warning})
+    return out
 
 
 class ModelWarmer:
@@ -86,6 +110,10 @@ class ModelWarmer:
             body["last_start"] = last
         if models is None:
             body["detail"] = "Ollama is not answering"
+        # T-2668: a visible warning (not a refusal) when a loaded model is not all on the GPU
+        warnings = [f"{m.get('name')}: {m['placement_warning']}" for m in models or [] if m.get("placement_warning")]
+        if warnings:
+            body["placement_warning"] = "; ".join(warnings)
         return body
 
     def start(self) -> tuple[bool, dict]:

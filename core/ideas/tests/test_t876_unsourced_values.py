@@ -59,8 +59,11 @@ def test_score_weights_and_pace_exponent_live_in_config_labelled_uncalibrated():
     assert (score["volume_points"], score["stacked_points"], score["unstacked_points"], score["rsi_points"],
             score["proximity_points"], score["extreme_points"], score["rsi_centre_buy"], score["rsi_centre_sell"]) \
         == (30, 25, 12, 15, 20, 10, 63, 37)   # values unchanged (no behaviour change without the replay study)
-    assert PARAMS["equity"]["volume_pace_exponent"] == 0.7
-    for key in ("min_price: 50", "min_avg_turnover_cr: 5", "min_equity_score: 60", "volume_pace_exponent"):
+    # T-3010 (owner decision 6 Nov 2026): the pace exponent left UNCALIBRATED: 0.87, VALIDATED_BY_FIT (T-1023 fit)
+    assert PARAMS["equity"]["volume_pace_exponent"] == 0.87
+    line = next(i for i, l in enumerate(RAW.splitlines()) if "volume_pace_exponent" in l and not l.lstrip().startswith("#"))
+    assert "VALIDATED_BY_FIT" in "\n".join(RAW.splitlines()[max(0, line - 2):line + 1])
+    for key in ("min_price: 50", "min_avg_turnover_cr: 5", "min_equity_score: 60"):
         line = next(i for i, l in enumerate(RAW.splitlines()) if key in l and not l.lstrip().startswith("#"))
         window = "\n".join(RAW.splitlines()[max(0, line - 2):line + 1])
         assert UNCAL in window, key
@@ -89,7 +92,7 @@ def test_volume_pace_exponent_is_read_from_config():
     pace_linear = find_trigger(setup, bars, with_(PARAMS, "equity.volume_pace_exponent", 1.0), 15).volume_pace
     # T-906 (SSOT-08): 1 Oct 2026 is in the closing-auction era, so the F&O stock session is 09:15-15:15 = 360 minutes
     # (config/session_schedule.yaml CM_CAS), not the old literal 375
-    assert pace_default == pytest.approx(round(400 / (1000 * (15 / 360) ** 0.7), 2))
+    assert pace_default == pytest.approx(round(400 / (1000 * (15 / 360) ** 0.87), 2))   # T-3010: the fitted 0.87
     assert pace_linear == pytest.approx(round(400 / (1000 * (15 / 360)), 2)) and pace_linear != pace_default
 
 

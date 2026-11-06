@@ -246,6 +246,28 @@ entries:
   - {<<: *gaptrail5nov, family: INTRADAY_BREAKOUT, from_version: intraday-v1@edc9526daae4, to_version: intraday-v1@ac621d22eb86}
   - {<<: *gaptrail5nov, family: INTRADAY_BREAKDOWN, from_version: intraday-v1@edc9526daae4, to_version: intraday-v1@ac621d22eb86}
 
+  # ---- 6 Nov 2026: owner decisions (chat 05:30 IST)
+  - &owner6nov
+    family: STAGED_BREAKOUT
+    from_version: staged-v1@d1f5963f8d53
+    to_version: staged-v1@353e037b8f27
+    date: "2026-11-06"
+    what: ideas.yaml staged.loss_filters.cost_share.max_pct 15.0 -> 7.5 (a staged idea is not taken when the round-trip cost of a T1 exit is above 7.5 % of the T1 reward).
+    why: Research batch d472649bd - the cost filter still separates losers and 7.5 % is better than 15 % in every holdout and R figure (development CE rupees per trade -217 -> -232); harm reduction, the ideas still lose money (UNCALIBRATED).
+    evidence: T-2757 core/ideas/tests/test_t1006_loss_filters.py; local-data/reviews/2026-11-06-research-batch.txt
+    approval_ref: 'owner 6 Nov 2026 05:30 IST (chat: "7.5%")'
+  - {<<: *owner6nov, family: STAGED_BREAKDOWN}
+  - {<<: *owner6nov, family: BREAKOUT, from_version: equity-breakout-v1@1f3eb15ee1f3, to_version: equity-breakout-v1@33c10b48900f,
+     what: "ideas.yaml equity.volume_pace_exponent 0.7 -> 0.87 (the volume an intraday stock needs by now is paced by the share of the session gone raised to this power); VALIDATED_BY_FIT.",
+     why: "T-1023 pre-registered fit VOL_STOCK_ALL on 1858 development / 621 holdout sessions (holdout read once, ledger digest d83c83d656f649e3); 0.7 was a guess.",
+     evidence: "T-3010 core/backtest/tests/test_t1023_calibration_fits.py; local-data/reviews/2026-11-06-calibration-fits-2.txt",
+     approval_ref: 'owner 6 Nov 2026 05:30 IST (chat: "Use 0.87")'}
+  - {<<: *owner6nov, family: PULLBACK, from_version: equity-pullback-v1@69245e2d9d92, to_version: equity-pullback-v1@681cef9a5c7d,
+     what: "ideas.yaml equity.volume_pace_exponent 0.7 -> 0.87 (the volume an intraday stock needs by now is paced by the share of the session gone raised to this power); VALIDATED_BY_FIT.",
+     why: "T-1023 pre-registered fit VOL_STOCK_ALL on 1858 development / 621 holdout sessions (holdout read once, ledger digest d83c83d656f649e3); 0.7 was a guess.",
+     evidence: "T-3010 core/backtest/tests/test_t1023_calibration_fits.py; local-data/reviews/2026-11-06-calibration-fits-2.txt",
+     approval_ref: 'owner 6 Nov 2026 05:30 IST (chat: "Use 0.87")'}
+
   # ---- research strategies (config/research_strategies.yaml), 15 Oct 2026 (T-776)
   - &research
     family: S01_ORB

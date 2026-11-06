@@ -8,6 +8,10 @@ market rules from primary sources with URL and date).
 2. core/config/strategies.yaml: a strategy class with status VALIDATED needs citation_verified: true and the same
    evidence entries.
 3. Any `evidence` written on a registry row is well-formed, whatever the status.
+3b. T-3010 (owner decision 6 Nov 2026 05:30 IST): a value fitted on our own recorded data is not a primary source, so it
+   is never VALIDATED; it may be VALIDATED_BY_FIT, and then (settings row or code constant) it carries `fit_evidence`
+   that ideas.settings_overview.fit_evidence_problems accepts: the committed pre-registration and its sha256, the
+   report, the holdout_spent.jsonl row of the one holdout read, the sessions, the fitted value and the fit date.
 4. T-1548: core/config/session_schedule.yaml (eras and special sessions) and core/config/market_calendar.json, which the
    registry excludes as exchange data, carry primary-source URLs / evidence too, and a future special session that no
    reader serves stays pending (fail closed).
@@ -117,6 +121,58 @@ def test_the_uncited_list_only_shrinks(rows):
                    or by_id[rid].get("risk_class") not in RULE_CLASSES or "evidence" in by_id[rid])
     assert not stale, f"cited or no longer VALIDATED: delete from UNCITED_VALIDATED (T-1240): {stale}"
     assert len(UNCITED_VALIDATED) <= 29, "the uncited list never grows (22 Oct: 29 rows)"
+
+
+def _settings_overview():
+    import sys
+    if str(ROOT / "core") not in sys.path:
+        sys.path.insert(0, str(ROOT / "core"))
+    from ideas import settings_overview
+    return settings_overview
+
+
+def fit_problems(registry: dict, check) -> list[str]:
+    """T-3010: every VALIDATED_BY_FIT row (settings and code constants) has fit evidence ``check`` accepts; a row with
+    fit_evidence but another status is reported too (``check``: settings_overview.fit_evidence_problems)."""
+    problems = []
+    for row in registry.get("settings") or []:
+        if row.get("status") == "VALIDATED_BY_FIT" or "fit_evidence" in row:
+            problems += [f"{row.get('id')}: {p}" for p in check(row.get("fit_evidence"), row.get("default"),
+                                                                status=row.get("status"))]
+    for row in (registry.get("code_constants") or {}).get("constants") or []:
+        if row.get("status") == "VALIDATED_BY_FIT" or "fit_evidence" in row:
+            problems += [f"{row.get('file')} {row.get('name')}: {p}"
+                         for p in check(row.get("fit_evidence"), row.get("value"), status=row.get("status"))]
+    return problems
+
+
+def test_validated_by_fit_rows_carry_well_formed_fit_evidence():
+    registry = yaml.safe_load(REGISTRY.read_text(encoding="utf-8"))
+    problems = fit_problems(registry, _settings_overview().fit_evidence_problems)
+    assert not problems, "\n".join(problems)
+    assert any(r.get("status") == "VALIDATED_BY_FIT" for r in registry["code_constants"]["constants"]), \
+        "T-3010: the volume pace exponent is VALIDATED_BY_FIT"
+
+
+def test_the_fit_checker_fails_closed_on_bad_fit_evidence():
+    check = _settings_overview().fit_evidence_problems
+    good = {"prereg": "core/backtest/studies/t1023_calibration_fits_preregistration.json",
+            "prereg_sha256": "d83c83d656f649e327c852801c92bd6149273cd994e0fbd4f4ba2df55e036dd7",
+            "report": "local-data/reviews/2026-11-06-calibration-fits.txt", "holdout_digest": "d83c83d656f649e3",
+            "sessions": {"development": 1858, "holdout": 621}, "value": 0.87, "fit_date": "2026-11-06"}
+    registry = {"code_constants": {"constants": [{"file": "f.py", "name": "X", "status": "VALIDATED_BY_FIT",
+                                                  "value": 0.87, "fit_evidence": good}]}}
+    assert fit_problems(registry, check) == []
+    for key, bad, needle in [("prereg_sha256", "0" * 64, "does not hash"), ("holdout_digest", "d83c83d656f649e4", "holdout"),
+                             ("value", 0.7, "not the row's value"), ("fit_date", "2999-01-01", "fit_date"),
+                             ("sessions", {"development": 10}, "sessions"), ("report", "", "report"),
+                             ("prereg", "core/backtest/studies/missing.json", "not a file")]:
+        registry["code_constants"]["constants"][0]["fit_evidence"] = {**good, key: bad}
+        assert any(needle in p for p in fit_problems(registry, check)), key
+    registry["code_constants"]["constants"][0].pop("fit_evidence")
+    assert any("needs fit_evidence" in p for p in fit_problems(registry, check))
+    registry["code_constants"]["constants"][0].update(status="UNCALIBRATED", fit_evidence=good)
+    assert any("only a VALIDATED_BY_FIT row" in p for p in fit_problems(registry, check))
 
 
 def test_validated_strategy_classes_are_cited():

@@ -7,7 +7,6 @@
       market_open re-parsed market_calendar.json on every call; the parsed schedule is now kept per file version.
 * #3  the order recorder stored the day's tape volume as FINAL at the end of the trading window (15:40), before the CM
       post-close session (to 16:00) ended; final now waits for bars_final_at(day_bars=True) (~16:05).
-* #4  an INTRADAY equity idea ran to the calendar date change; it now ends at its day's CM_CAS close.
 
 Calls per hour are counted on mocked upstreams (SIMULATED values, no live service). Every test fails on the code
 before this change."""
@@ -20,8 +19,7 @@ from datetime import date, datetime, time, timedelta, timezone
 import httpx
 import pytest
 
-import shared.session
-from shared.contracts.trades import EquityIdea, TrackedSetup
+from shared.contracts.trades import TrackedSetup
 from trades import monitor
 from trades import personal_trades as pt
 from trades import personal_rules
@@ -61,10 +59,6 @@ def _monitored(tmp_path, now):
         provider_symbol="NFO:SIMTESTCE", option_type="CE", strike=23000, expiry=now + timedelta(days=5),
         triggered_at=now - timedelta(hours=20), entry=100, stop=80, target_1=120, target_2=140,
         underlying_invalidation=22900, lot_size=1, mode="PAPER"))
-    repo.accept_equity_idea(EquityIdea.model_validate({
-        "idea_id": "eq-1", "symbol": "SIMTEST", "side": "BUY", "horizon": "SWING", "entry": 100.0, "stop": 95.0,
-        "targets": [110.0], "triggered_at": now - timedelta(hours=20), "instrument_token": 4242,
-        "reasons": ["SIMULATED"]}))
     return repo
 
 
@@ -79,7 +73,6 @@ def _quote_reads_per_hour(repo, now, passes=30) -> float:
                 at = now + timedelta(seconds=2 * i)
                 quiet = pt.quiet_since(at, cfg)
                 await monitor.poll_once(repo, client, BASE, now=at, quiet=quiet)
-                await monitor.poll_equity_once(repo, client, BASE, now=at, quiet=quiet)
     run(go())
     return counter.calls * 1800 / passes
 
@@ -88,17 +81,16 @@ def test_quote_monitor_reads_nothing_while_the_market_is_quiet(tmp_path):
     night = ist(SAT, "02:00")
     repo = _monitored(tmp_path, night)
     assert pt.quiet_since(night, PersonalConfig()) == ist(FRI, "15:40")
-    # before: 2 items x 1,800 passes = 3,600 quote reads an hour, each marking the item DATA_DEGRADED
+    # before: 1,800 quote reads an hour per item, each marking the item DATA_DEGRADED
     assert _quote_reads_per_hour(repo, night) == 0
     assert {r["state"] for r in repo.tracked_trades()} == {"ACTIVE"}
-    assert {r["state"] for r in repo.tracked_equity_setups()} == {"ACTIVE"}
 
 
 def test_quote_monitor_still_reads_in_the_session(tmp_path):
     session = ist(FRI, "11:00")
     repo = _monitored(tmp_path, session)
     assert pt.quiet_since(session, PersonalConfig()) is None
-    assert _quote_reads_per_hour(repo, session) == 3600   # unchanged: one read per item per pass
+    assert _quote_reads_per_hour(repo, session) == 1800   # unchanged: one read per item per pass
 
 
 def test_tracked_items_carry_the_trackers_price_state_word():
@@ -119,21 +111,6 @@ def test_active_routes_label_the_last_price(tmp_path, monkeypatch):
     monkeypatch.setattr(pt, "quiet_since", lambda now, cfg: ist(FRI, "15:40"))
     client = TestClient(create_app(repo))
     assert [i["price_state"] for i in client.get("/api/trades/active").json()["items"]] == ["market closed"]
-    assert [i["price_state"] for i in client.get("/api/trades/equity-ideas/active").json()["items"]] == ["market closed"]
-
-
-# ── #4 INTRADAY ends at the close ─────────────────────────────────────────────────────────────────────────────
-
-def test_intraday_equity_idea_ends_at_its_days_close_not_at_midnight():
-    setup = EquityIdea.model_validate({
-        "idea_id": "eq-2", "symbol": "SIMTEST", "side": "BUY", "horizon": "INTRADAY", "entry": 100.0, "stop": 95.0,
-        "targets": [110.0], "triggered_at": ist(FRI, "10:00"), "instrument_token": 4242,
-        "reasons": ["SIMULATED"]})
-    sched = shared.session.load()
-    close = sched.at(FRI, sched.close_time(FRI, "CM_CAS"))
-    assert monitor.equity_expired(setup, close - timedelta(seconds=1)) is None
-    assert monitor.equity_expired(setup, close) == "INTRADAY_SESSION_ENDED"   # before: None until midnight
-    assert monitor.equity_expired(setup, ist(FRI, "20:00")) == "INTRADAY_SESSION_ENDED"
 
 
 # ── #12 off-hours positions sync ──────────────────────────────────────────────────────────────────────────────

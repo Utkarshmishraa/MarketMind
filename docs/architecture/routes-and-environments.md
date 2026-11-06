@@ -70,8 +70,8 @@ Every browser address names the service it reaches, by its compose name, **once*
   `/api/trades/*` and the front door forwards the browser address unchanged, so the browser address IS the service's
   own path (`GET /api/ideas/monitor` is ideas' `GET /api/ideas/monitor`). ideas' other roots moved in:
   `/api/operations/*` -> `/api/ideas/operations/*`, `/api/system/*` -> `/api/ideas/system/*`, ideas' market relay
-  `/api/market/{indices,quotes}` -> `/api/ideas/market/{indices,quotes}`, `/api/providers/*` -> `/api/ideas/providers/*`;
-  trades' `/api/equity-ideas/*` -> `/api/trades/equity-ideas/*`. Their root `/health/*` stays for Docker and the
+  `/api/market/{indices,quotes}` -> `/api/ideas/market/{indices,quotes}`, `/api/providers/*` -> `/api/ideas/providers/*`
+  (trades' `/api/equity-ideas/*` moved to `/api/trades/equity-ideas/*`, then T-1044 deleted it). Their root `/health/*` stays for Docker and the
   watchdog inside the stack; the front door reaches the same probes at `/api/{ideas,trades}/health/{live,ready}`
   (and ideas' aggregate at `/api/ideas/health`).
 - **the broker's routes are domain-rooted** (`/zerodha`, `/news`, `/kite`, ...): the front door drops `/api/broker`
@@ -115,7 +115,7 @@ renamed private read can never become public) and `tests/ops/test_t2681_one_serv
 | `/mia-backend/orchestrator/api/orchestrator/<path>`, then `/api/ideas/api/ideas/<path>` | `/api/ideas/<path>` (T-2681) |
 | `/mia-backend/tracker/api/{tracker,trades}/<path>`, then `/api/trades/api/trades/<path>` | `/api/trades/<path>` (T-2681) |
 | `/api/ideas/api/{operations,system,market,providers}/<path>` | `/api/ideas/{operations,system,market,providers}/<path>` (T-2681) |
-| `/api/trades/api/equity-ideas/<path>` | `/api/trades/equity-ideas/<path>` (T-2681) |
+| `/api/trades/api/equity-ideas/<path>`, then `/api/trades/equity-ideas/<path>` | deleted (T-1044: approve-to-track AT-3 retired; with ideas' `/api/ideas/equity-quote`) |
 | `/api/broker/broker/{kite,accounts,active}/<path>` | `/api/broker/{kite,accounts,active}/<path>` (T-2681) |
 | `/api/<domain>/<path>` (`news`, `zerodha`, `tickers`, `broker`, `knowledge`, ... : the old `server_api`) | `/api/broker/<domain>/<path>` |
 | `/api/broker/kite/credentials`, `/api/broker/kite/login` (web handlers) | `/api/kite/credentials`, `/api/kite/login` |
@@ -124,7 +124,7 @@ renamed private read can never become public) and `tests/ops/test_t2681_one_serv
 | service route `/api/orchestrator/*` (ideas) | `/api/ideas/*` |
 | service route `/api/tracker/*` (trades) | `/api/trades/*` |
 | service routes `/api/operations/*`, `/api/system/*`, `/api/market/{indices,quotes}`, `/api/providers/*` (ideas) | `/api/ideas/operations/*`, `/api/ideas/system/*`, `/api/ideas/market/{indices,quotes}`, `/api/ideas/providers/*` (T-2681) |
-| service route `/api/equity-ideas/*` (trades) | `/api/trades/equity-ideas/*` (T-2681) |
+| service route `/api/equity-ideas/*` (trades), then `/api/trades/equity-ideas/*` | deleted (T-1044) |
 | service routes `/broker/{kite,accounts,active}/*` (broker) | `/kite/*`, `/accounts/*`, `/active` (T-2681) |
 | `/api/ideas/ideas`, `/api/ideas/ideas/<path>` (the idea list and its sub-routes) | `/api/ideas/list`, `/api/ideas/list/<path>` (T-2681, 2 Nov) |
 | `/api/trades/trades` (the paper-trade log, GET and POST) | `/api/trades/paper-log` (T-2681, 2 Nov) |

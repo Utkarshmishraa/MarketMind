@@ -1,55 +1,17 @@
 """Deterministic monitoring; shared contract classes re-exported for compatibility."""
 import os
 from datetime import datetime
-from shared.contracts.trades import EquityIdea, TrackedSetup, PriceObservation
+from shared.contracts.trades import TrackedSetup, PriceObservation
 
 
 def quote_max_age_seconds() -> float:
-    """Oldest quote the Tracker acts on, for options and equity alike (env `TRACKER_QUOTE_MAX_AGE_SECONDS`, default 60)."""
+    """Oldest quote the Tracker acts on (env `TRACKER_QUOTE_MAX_AGE_SECONDS`, default 60)."""
     try:
         value = float(os.getenv("TRACKER_QUOTE_MAX_AGE_SECONDS", "60").strip())
     except ValueError:
         return 60.0
     return value if value > 0 else 60.0
 
-
-def equity_quote_problem(setup: EquityIdea, observed_at: datetime, quality: str | None, mode: str | None,
-                         now: datetime) -> str | None:
-    """T-222 (F-05-4): the option staleness guard applied to equity quotes. A reason means DATA_DEGRADED, never a
-    target or stop: quality must be VALID, the quote timezone-aware, 0..max-age seconds old, not before the idea was
-    triggered, and a LIVE quote (T-2134: every equity idea; was only an ALERT-mode one, the only mode the hand-off sent)."""
-    if observed_at.tzinfo is None:
-        return "QUOTE_TIMEZONE_MISSING"
-    if quality != "VALID":
-        return "QUOTE_NOT_VALID"
-    if not 0 <= (now - observed_at).total_seconds() <= quote_max_age_seconds():
-        return "QUOTE_STALE"
-    if observed_at < setup.triggered_at:
-        return "QUOTE_BEFORE_TRIGGER"
-    if mode != "LIVE":
-        return "QUOTE_NOT_LIVE"
-    return None
-
-
-def equity_transition(setup: dict, state: str, price: float) -> str:
-    """State machine for a cash-equity idea given a fresh spot price."""
-    terminal = {"TARGET_HIT", "STOP_HIT", "CLOSED", "EXPIRED"}
-    if state in terminal:
-        return state
-    side = setup["side"]
-    stop = setup["stop"]
-    target = setup["targets"][0] if setup.get("targets") else None
-    if side == "BUY":
-        if price <= stop:
-            return "STOP_HIT"
-        if target is not None and price >= target:
-            return "TARGET_HIT"
-    else:
-        if price >= stop:
-            return "STOP_HIT"
-        if target is not None and price <= target:
-            return "TARGET_HIT"
-    return "ACTIVE"
 
 def transition(setup: TrackedSetup, state: str, quote: PriceObservation, now: datetime):
     if quote.observed_at.tzinfo is None:

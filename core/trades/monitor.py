@@ -8,13 +8,11 @@ stands, labelled "market closed" (``price_state``); expiry checks still run (the
 import asyncio
 import os
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from urllib.parse import urlparse
 
-import shared.session
-from shared.contracts.session_date import IST   # the one IST (was a second copy here)
-from shared.contracts.trades import EquityIdea, PriceObservation, TrackedSetup
-from trades.lifecycle import equity_quote_problem, quote_max_age_seconds
+from shared.contracts.trades import PriceObservation, TrackedSetup
+from trades.lifecycle import quote_max_age_seconds
 from trades.live_ticks import PRICE_STATES
 
 LIVE, _LAST_TRADE, DELAYED, MARKET_CLOSED = PRICE_STATES   # the one wording (live_ticks, T-1523)
@@ -53,16 +51,6 @@ class QuoteCache:
         return data
 
 
-def intraday_end(triggered: datetime) -> datetime:
-    """When an INTRADAY equity idea triggered at ``triggered`` ends: the CM_CAS continuous close of its IST trading
-    day from config/session_schedule.yaml (time-awareness audit G5 #4: it ran to the calendar date change, so an
-    intraday idea was still watched for 8 hours after the close). A day without a schedule row ends at midnight."""
-    day = triggered.astimezone(IST).date()
-    sched = shared.session.load()
-    end = sched.at(day, sched.close_time(day, "CM_CAS"))
-    return end if end is not None else datetime.combine(day + timedelta(days=1), datetime.min.time(), IST)
-
-
 def price_state(row: dict, now: datetime, quiet: datetime | None) -> str:
     """The Tracker's price-state word (live_ticks.PRICE_STATES) of a tracked item's last observation: "market closed"
     while the market is quiet, "live" while the last quote is within the quote age, else "delayed"."""
@@ -76,20 +64,6 @@ def price_state(row: dict, now: datetime, quiet: datetime | None) -> str:
     if at is None or at.tzinfo is None:
         return DELAYED
     return LIVE if 0 <= (now - at).total_seconds() <= quote_max_age_seconds() else DELAYED
-
-
-def equity_expired(setup, now) -> str | None:
-    """INTRADAY ideas end at their trading day's close (``intraday_end``); every other horizon after
-    TRACKER_EQUITY_MAX_AGE_DAYS (default 10)."""
-    triggered = setup.triggered_at
-    if str(setup.horizon).upper() == "INTRADAY":
-        return "INTRADAY_SESSION_ENDED" if now >= intraday_end(triggered) else None
-    try:
-        days = float(os.getenv("TRACKER_EQUITY_MAX_AGE_DAYS", "") or 10)
-    except ValueError:
-        days = 10.0
-    return "MAX_AGE_REACHED" if now - triggered > timedelta(days=days) else None
-
 
 
 def trusted_orchestrator(base: str) -> bool:
@@ -106,49 +80,9 @@ def trusted_orchestrator(base: str) -> bool:
             allowed.add(host)
     return parsed.hostname in allowed
 
-async def poll_equity_once(repo, client, base, now=None, cache=None, quiet=None):
-    """Check live prices for active equity ideas; emit state-change events. ``quiet`` (shared.session.quiet_since of
-    ``now``): the market is closed, so no quote is read and the last observation stands."""
-    now = now or datetime.now(timezone.utc)
-    parsed = urlparse(base)
-    if not trusted_orchestrator(base):
-        raise ValueError('Tracker uses a configured local ideas service only')
-    terminal = {'TARGET_HIT', 'STOP_HIT', 'CLOSED', 'EXPIRED'}
-    for row in await asyncio.to_thread(repo.tracked_equity_setups):   # T-374 (M-003): SQLite off the loop
-        if row['state'] in terminal:
-            continue
-        setup = EquityIdea.model_validate(row['setup'])
-        expired = equity_expired(setup, now)
-        if expired:
-            await asyncio.to_thread(repo.expire_equity, setup.idea_id, now, expired)
-            continue
-        if quiet is not None:
-            continue
-        try:
-            params = {'instrument_token': setup.instrument_token, 'symbol': setup.symbol}
-            if cache is not None:
-                data = await cache.get_json(client, base + '/api/ideas/equity-quote', params)
-            else:
-                response = await client.get(base + '/api/ideas/equity-quote', params=params)
-                response.raise_for_status()
-                data = response.json()
-            observed_at = datetime.fromisoformat(str(data['observed_at']).replace('Z', '+00:00'))
-            # T-222 (F-05-4): same guard as options; a stale/invalid quote degrades, never targets or stops.
-            problem = equity_quote_problem(setup, observed_at, data.get('quality'), data.get('mode'), now)
-            if problem:
-                await asyncio.to_thread(repo.equity_monitoring_state, setup.idea_id, 'DATA_DEGRADED', now, problem)
-                continue
-            # Compare with the previous quote's own time; a repeated quote is not a new observation.
-            if row['last_observed_at'] and observed_at <= datetime.fromisoformat(
-                    row['last_observed_at'].replace('Z', '+00:00')):
-                continue
-            await asyncio.to_thread(repo.observe_equity, setup.idea_id, float(data['price']), data['event_id'], now, observed_at)
-        except Exception as error:
-            await asyncio.to_thread(repo.equity_monitoring_state, setup.idea_id, 'DATA_DEGRADED', now, type(error).__name__)
-
-
 async def poll_once(repo,client,base,now=None,cache=None,quiet=None):
-    """Option trades: as poll_equity_once (``quiet``: no quote read while the market is closed)."""
+    """Check live prices for active option trades; emit state-change events. ``quiet`` (shared.session.quiet_since of
+    ``now``): the market is closed, so no quote is read and the last observation stands; expiry checks still run."""
     now=now or datetime.now(timezone.utc)
     parsed=urlparse(base)
     if not trusted_orchestrator(base):

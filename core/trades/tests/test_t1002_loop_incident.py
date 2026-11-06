@@ -11,7 +11,7 @@ from trades.api import create_app
 from trades.storage import TradeRepository
 
 
-def test_equity_monitor_failing_in_a_row_raises_one_incident_and_recovery_clears_it(tmp_path, monkeypatch):
+def test_quote_monitor_failing_in_a_row_raises_one_incident_and_recovery_clears_it(tmp_path, monkeypatch):
     import trades.monitor as monitor
     monkeypatch.setenv("APPROVAL_INBOX_URL", "")
     monkeypatch.setenv("ORCHESTRATOR_API_BASE_URL", "http://127.0.0.1:9")
@@ -33,14 +33,10 @@ def test_equity_monitor_failing_in_a_row_raises_one_incident_and_recovery_clears
     healthy = {"ok": False}
 
     async def poll_once(*_a, **_k):
-        return None
-
-    async def poll_equity_once(*_a, **_k):
         if not healthy["ok"]:
             raise ConnectionError("orchestrator quotes unreachable")
 
     monkeypatch.setattr(monitor, "poll_once", poll_once)
-    monkeypatch.setattr(monitor, "poll_equity_once", poll_equity_once)
     from shared.observability.client import TelemetryClient
     sent = []
     monkeypatch.setattr(TelemetryClient, "emit", lambda self, event, **data: sent.append((event, data)))
@@ -57,7 +53,7 @@ def test_equity_monitor_failing_in_a_row_raises_one_incident_and_recovery_clears
         wait_for("worker_recovered")
     failing = [d for e, d in sent if e == "worker_failing"]
     assert len(failing) == 1, sent
-    assert failing[0]["worker"] == "monitor_quotes.equity" and failing[0]["error_class"] == "ConnectionError"
+    assert failing[0]["worker"] == "monitor_quotes" and failing[0]["error_class"] == "ConnectionError"
     assert failing[0]["level"] == "ERROR" and failing[0]["consecutive_failures"] == 2
     recovered = [d for e, d in sent if e == "worker_recovered"]
     assert len(recovered) == 1 and recovered[0]["level"] == "INFO"

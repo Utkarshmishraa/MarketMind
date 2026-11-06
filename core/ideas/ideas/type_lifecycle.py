@@ -13,7 +13,9 @@ Ladder (each stage needs the one before it, so an untested type can never jump t
   BACKTESTED             backtest evidence, no priced paper idea yet
   PAPER TESTING          paper ideas, fewer than the proof minimum (card_readiness.type_proof_min_ideas)
   PROVEN                 card_readiness.type_proof holds (minimum reached, rupee AND R mean after costs positive,
-                         the backtest makes money after costs)
+                         T-2766: enough trading days, no day too large a share, the session-clustered bootstrap
+                         lower bound of the rupee mean above zero, the backtest makes money after costs). A type at
+                         RESEARCH (no backtest evidence) is never proven, so never Ready, whatever its paper record
   READY FOR USER REVIEW  PROVEN and the family's backtest holdout is CERTIFIED: the owner's review / approval is next
 WATCH (off the ladder): the minimum is reached but type_proof fails (it names the failing condition).
 An unreadable input gives no stage (``state`` None, the reason in words), never a guess.
@@ -45,10 +47,45 @@ def type_of_backtest_row(row: dict) -> tuple[str, str, str] | None:
     return None
 
 
+def _haircut(priced: list[dict], weight: int) -> dict:
+    """T-3009 (owner decision 6 Nov 2026 05:30 IST): a backtest figure from MODELLED option prices counts for the proof
+    only after a haircut of the measured modelled-price bias per modelled trade (the 6 Nov option-pricing benchmark:
+    the model gave Rs 180 a trade more than the recorded premiums; ONE config value, backtest.yaml
+    modelled_premium_benchmark.model_gain_rs_per_trade, which every MODELLED row carries in ``upper_bound.benchmark``).
+    A row's modelled trades are its ``modelled_trades`` (all its trades when it has an upper bound and no count).
+    -> {modelled_trades, haircut_rs_per_trade, expectancy_after_haircut_rs}: the trade-weighted net per trade with
+    every modelled trade cut by the haircut; with no modelled trade the figure is unchanged (recorded prices); with
+    modelled trades and no readable benchmark it is None (fails closed)."""
+    modelled, gains = 0, set()
+    total = 0.0
+    for f in priced:
+        trades = int(f["trades"])
+        total += float(f["expectancy_rs"]) * trades
+        bound = f.get("upper_bound") if isinstance(f.get("upper_bound"), dict) else None
+        count = f.get("modelled_trades")
+        mine = min(int(count), trades) if count is not None else (trades if bound else 0)
+        if mine <= 0:
+            continue
+        modelled += mine
+        gain = ((bound or {}).get("benchmark") or {}).get("model_gain_rs_per_trade")
+        gains.add(float(gain) if isinstance(gain, (int, float)) and not isinstance(gain, bool) and gain >= 0 else None)
+    if not weight:
+        return {"modelled_trades": modelled, "haircut_rs_per_trade": None, "expectancy_after_haircut_rs": None}
+    if not modelled:
+        return {"modelled_trades": 0, "haircut_rs_per_trade": None,
+                "expectancy_after_haircut_rs": round(total / weight, 2)}
+    if None in gains or len(gains) != 1:   # unreadable, or rows built from two different benchmarks: fail closed
+        return {"modelled_trades": modelled, "haircut_rs_per_trade": None, "expectancy_after_haircut_rs": None}
+    cut = gains.pop()
+    return {"modelled_trades": modelled, "haircut_rs_per_trade": cut,
+            "expectancy_after_haircut_rs": round((total - cut * modelled) / weight, 2)}
+
+
 def backtest_evidence(key: tuple, families: list[dict]) -> dict | None:
     """{trades, expectancy_rs, certified, approved} of the backtest rows that test this type, None when none has a
     trade. ``expectancy_rs``: the trade-weighted net rupees per modelled trade after modelled costs of the rows that
-    state one (None when none does)."""
+    state one (None when none does). T-3009: plus ``_haircut``'s modelled_trades, haircut_rs_per_trade and
+    expectancy_after_haircut_rs (the figure the proof rule judges)."""
     rows = [f for f in families if type_of_backtest_row(f) == tuple(key) and int(f.get("trades") or 0) > 0]
     if not rows:
         return None
@@ -64,6 +101,7 @@ def backtest_evidence(key: tuple, families: list[dict]) -> dict | None:
            # T-2997: rows from MODELLED option prices are an upper bound of the recorded prices (the rows' own words)
            "upper_bound": next((f["upper_bound"]["text"] for f in rows
                                 if isinstance(f.get("upper_bound"), dict) and f["upper_bound"].get("text")), None)}
+    out.update(_haircut(priced, weight))
     if not long_run:
         out.update(basis=RECENT_ONLY, sessions=min(int(f.get("sessions") or 0) for f in rows),
                    enough=all(f.get("enough") is True for f in rows), minimum=rows[0].get("minimum"))
@@ -143,10 +181,13 @@ def families_of(summary: dict | None) -> list[dict] | None:
     return list(summary.get("families") or []) + list(summary.get("recent_only_families") or [])
 
 
-RULE_TEXT = ("Each stage needs the one before it: an idea type without backtest evidence stays Research whatever its "
-             "paper record. Proven is the Desk's one proof rule (30+ paper ideas whose rupee average and R average "
-             "after costs are both positive, and a backtest that makes money after costs); modelled, replayed and "
-             "test numbers never count as paper proof.")
+def rule_text(cfg: dict | None) -> str:
+    """The ladder rule in words; the proof thresholds come from the one rule (card_readiness.proof_rule, T-2766)."""
+    from ideas.ideas import card_readiness
+    proof = card_readiness.proof_rule(cfg) if cfg is not None else "the proof rule could not be read"
+    return ("Each stage needs the one before it: an idea type without backtest evidence stays Research whatever its "
+            f"paper record. Proven is the Desk's one proof rule ({proof}); modelled, replayed and test numbers never "
+            "count as paper proof.")
 
 
 def view(trading_db, backtest_source) -> dict:
@@ -158,9 +199,10 @@ def view(trading_db, backtest_source) -> dict:
         families = families_of(backtest_source())
     except Exception:  # noqa: BLE001 - unreadable backtest: stated in every row
         families = None
+    cfg = rule()
     return {"label": "LIVE-DATA PAPER OUTCOME", "backtest_label": "MODELLED / SYNTHETIC", "ladder": list(LADDER),
-            "off_ladder": WATCH, "rule": RULE_TEXT, "decision_support_only": True,
-            "types": stages(families, card_readiness.type_records(trading_db), rule())}
+            "off_ladder": WATCH, "rule": rule_text(cfg), "decision_support_only": True,
+            "types": stages(families, card_readiness.type_records(trading_db), cfg)}
 
 
 _KEPT: dict = {"families": None}
