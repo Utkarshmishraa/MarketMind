@@ -732,11 +732,36 @@ def store_path(cache_dir: Path) -> Path:
     return Path(cache_dir) / "gift_nifty.sqlite3"
 
 
+def with_live(out: dict) -> dict:
+    """Owner 6 Nov 2026 ("why gift nifty is not getting update and so my estimate prediction even though gift is
+    open"): before the open the shown estimate follows the strip's LIVE GIFT value (same basis and previous close),
+    not only the last fixed read (night 21:30 / morning / pre-open): at 07:46 the live GIFT was -0.53 % while the
+    estimate still showed the 21:30 read's -0.82 %. The fixed reads stay the recorded and scored predictions
+    (``recorded``); this adds no Kite call (the live value is the strip's one background quote). A calibrated
+    estimate (per-slot bias) keeps its recorded read: the calibration belongs to that slot."""
+    lv = out.get("live") if isinstance(out.get("live"), dict) else {}
+    if (out.get("status") != "OK" or lv.get("state") != "LIVE" or not lv.get("ltp") or not lv.get("quote_time")
+            or "implied_gap_pct_raw" in out or out.get("basis") is None or not out.get("previous_close")):
+        return out
+    if datetime.fromisoformat(lv["quote_time"]) <= datetime.fromisoformat(out["gift_at"]):
+        return out
+    keep = ("gift_at", "gift_ltp", "implied_open", "implied_gap_pct", "implied_gap_points", "range_pct", "read_slot")
+    recorded = {k: out[k] for k in keep if k in out}
+    imp = implied_open(float(lv["ltp"]), out["basis"], out["previous_close"])
+    new = {**out, **imp, "gift_at": lv["quote_time"], "gift_ltp": lv["ltp"], "read_slot": "live", "recorded": recorded}
+    if out.get("range_pct"):
+        half = (out["range_pct"][1] - out["range_pct"][0]) / 2
+        new["range_pct"] = [round(imp["implied_gap_pct"] - half, 3), round(imp["implied_gap_pct"] + half, 3)]
+    new["line"], new["short_line"] = line_text(new), short_text(new)
+    return new
+
+
 def status_view(store: GiftStore, cfg: dict, now: datetime, last: Recording | None,
                 live: dict | None = None, nifty_last: dict | None = None) -> dict[str, Any]:
     """The route's answer: the estimate, the strip's live value (``live``: GiftLive.read) and the last recording's
     outcome (why nothing is shown, in words). ``nifty_last``: NIFTY's last-session close for near_close_basis."""
-    out = {**current_estimate(store, cfg, now, nifty_last=nifty_last), **(live or {}), "hours": gift_hours(now, cfg)}
+    out = with_live(
+        {**current_estimate(store, cfg, now, nifty_last=nifty_last), **(live or {}), "hours": gift_hours(now, cfg)})
     if last is not None:
         out["last_recording"] = {"status": last.status, "detail": last.detail}
     elif (kept := store.last_read()) is not None:    # after a restart: the last read kept in the store
