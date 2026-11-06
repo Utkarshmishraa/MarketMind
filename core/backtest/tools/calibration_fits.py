@@ -386,8 +386,11 @@ def run(data_root: Path, quotes_db: Path, out: Path, prereg: Path = PREREG, hold
     q_dev = quote_tables(db, q_split["development"])
     for c in SLIP_CLASSES:
         report["fits"][c] = fit_block(c, q_dev[c], SLIP_GRID, SLIP_CURRENT, rng)
-    report["data_gaps"].append("stock option quotes: none recorded on disk (the chain store holds indices only); "
-                               "the stock-option fallback is not fitted")
+    # T-2999: stock option bid/ask IS recorded, on the quote tape of live_sessions (TAPE_FILES, measured 3-5 Nov: 147-183
+    # thousand two-sided stock option quotes a day, 471-556 contracts, 156-185 underlyings, 93-121 MB). This fit reads
+    # only the chain store, so the class is its gap, not the data's; the fit on the tape is T-3014.
+    report["data_gaps"].append("stock option quotes are on the quote tape, not in the chain store this fit reads; "
+                               "the stock-option fallback is not fitted here")
 
     # volume: one pass, holdout statistics kept apart until the development fit is frozen
     log("volume: reading the 5-minute cache")
