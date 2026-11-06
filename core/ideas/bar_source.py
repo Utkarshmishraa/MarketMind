@@ -67,7 +67,7 @@ import os
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 
 import httpx
 
@@ -76,6 +76,7 @@ from ideas import candles as _candles
 from ideas.candles import IST, UTC, Candle
 from ideas import clock as clk
 from ideas.data_integrity import OPTION_TICK
+from shared.contracts.engine_bars import ENGINE_MAX_LAG, ONE_MINUTE, closed_days_end, group_by_bucket, parse_bars_body
 
 _log = logging.getLogger(__name__)
 
@@ -88,7 +89,6 @@ ENDPOINT_BACKOFF_S = 300.0      # engine route missing or unreadable: ask it aga
 # e.g. the night rest), so one failure costs seconds of Kite reads, not 5 minutes. A load control, UNCALIBRATED.
 TRANSPORT_BACKOFF_S = (5.0, 20.0, 80.0, 300.0)
 UNKNOWN_TOKEN_BACKOFF_S = 900.0  # the engine does not hold this token: do not ask per pass
-ENGINE_MAX_LAG = timedelta(seconds=30)   # UNCALIBRATED: engine flush grace (2 s) plus loop jitter, with margin
 RESAMPLE_MINUTES = {"1m": 1, "5m": 5, "15m": 15}
 LEASED_UNKNOWN_BACKOFF_S = 60.0  # a contract not (yet) leased: ask again soon (a lease starts within a pass)
 SCANNER_BACKOFF_S = 60.0         # T-2686: the collector's /scanner unreadable: the shortlist asks again after a minute
@@ -149,14 +149,16 @@ History = Callable[[int, str, datetime, datetime], Awaitable[list[Candle]]]
 
 
 def insight_history(client, *, strict: bool = True, before: Callable[[], Awaitable[None]] | None = None,
-                    recheck: Callable[[bool], None] | None = None) -> History:
+                    recheck: Callable[[bool], None] | None = None, caller: str | None = None) -> History:
     """The Orchestrator's ONE client of the market_data history endpoint (T-1176): the only caller of
     ``ideas.candles.fetch_zerodha_candles`` outside tests (guard tests/ops/test_t1176_one_history_gateway.py).
     ``before`` runs ahead of every request (the ideas service's limiter slot and per-lane count). ``strict`` keeps the
     E-008 typed failures (KiteHistoryError); a rejected token always raises PermissionError. ``recheck`` (T-2638): the
     read is market_data's re-adjust check and the callable receives its ``readjusted`` flag (a plain read's call is
-    unchanged)."""
+    unchanged). ``caller`` (T-3051): the caller tag, and so the Kite lane, when it is not the bulk candle refresh's."""
     extra = {"recheck": recheck} if recheck is not None else {}
+    if caller is not None:
+        extra["caller"] = caller
 
     async def history(token: int, interval: str, start: datetime, end: datetime) -> list[Candle]:
         if before is not None:
@@ -189,62 +191,23 @@ def resample(bars_1m: list[Candle], interval: str, through: datetime) -> list[Ca
     if minutes == 1:
         return [b for b in ordered if b.close_time <= through]
     step = timedelta(minutes=minutes)
-    out: list[Candle] = []
-    group: list[Candle] = []
-    start: datetime | None = None
-
-    def finish() -> None:
-        if group and start is not None and start + step <= through:
-            out.append(Candle(open_time=start, close_time=start + step, open=group[0].open,
-                              high=max(b.high for b in group), low=min(b.low for b in group), close=group[-1].close,
-                              volume=sum(b.volume for b in group), is_closed=True, interval=interval))
-
-    for bar in ordered:
-        bucket = bucket_open(bar.open_time, minutes)
-        if bucket != start:
-            finish()
-            group, start = [], bucket
-        group.append(bar)
-    finish()
-    return out
+    return [Candle(open_time=start, close_time=start + step, open=group[0].open, high=max(b.high for b in group),
+                   low=min(b.low for b in group), close=group[-1].close, volume=sum(b.volume for b in group),
+                   is_closed=True, interval=interval)
+            for start, group in group_by_bucket(ordered, lambda b: b.open_time, lambda t: bucket_open(t, minutes))
+            if start + step <= through]
 
 
 # ----------------------------------------------------------------------------- the engine's 1m bars
 
-def _ts(value) -> datetime | None:
-    if not isinstance(value, str):
-        return None
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return parsed.astimezone(UTC) if parsed.tzinfo else None   # a naive stamp is ambiguous: not an answer
-
-
 def parse_engine_bars(payload) -> tuple[list[Candle], datetime | None, datetime] | None:
     """(closed 1m candles, covers_from, complete_through) from a /bars body; None when anything is malformed."""
-    if not isinstance(payload, dict) or payload.get("tf") != "1m" or not isinstance(payload.get("bars"), list):
+    parsed = parse_bars_body(payload)
+    if parsed is None:
         return None
-    through = _ts(payload.get("complete_through"))
-    covers = _ts(payload.get("covers_from")) if payload.get("covers_from") is not None else None
-    if through is None:
-        return None
-    out: list[Candle] = []
-    for row in payload["bars"]:
-        if not isinstance(row, dict):
-            return None
-        opened = _ts(row.get("ts_open"))
-        try:
-            o, h, l, c, v = (float(row["o"]), float(row["h"]), float(row["l"]), float(row["c"]), int(float(row["v"])))
-        except (KeyError, TypeError, ValueError):
-            return None
-        if opened is None or not (l <= min(o, c) and h >= max(o, c)) or l <= 0 or v < 0:
-            return None
-        close = opened + timedelta(minutes=1)
-        if close > through:
-            continue                                  # not final yet by the engine's own watermark
-        out.append(Candle(opened, close, o, h, l, c, v, True, "1m"))
-    return out, covers, through
+    rows, covers, through = parsed
+    return ([Candle(r.open_time, r.open_time + ONE_MINUTE, r.open, r.high, r.low, r.close, r.volume, True, "1m")
+             for r in rows], covers, through)
 
 
 # ----------------------------------------------------------------------------- measurement mode (old vs new)
@@ -531,10 +494,10 @@ def _closed_days_split(start: datetime, end: datetime, minutes: int) -> tuple[da
     if not opens:
         return None
     first = bucket_open(min(opens), minutes)
-    previous_close = shared.session.quiet_since(datetime.combine(day, time.min, IST))
-    if start >= first or previous_close is None:
+    closed_end = closed_days_end(day)
+    if start >= first or closed_end is None:
         return None
-    return first, previous_close.astimezone(UTC) - timedelta(seconds=1)
+    return first, closed_end
 
 
 async def _underlying_stream(engine: EngineBars, client, token: int, interval: str, start: datetime, end: datetime,
