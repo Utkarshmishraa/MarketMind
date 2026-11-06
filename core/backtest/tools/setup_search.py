@@ -352,18 +352,55 @@ def run_split_cells(work: Path) -> None:
     print(f"{written} cells, {rows_written} rows", flush=True)
 
 
+# Reading the measured table (T-3132, % of premium per side) on replay bars, which have no contract: what crossing the spread twice costs as a move
+# of the underlying, on the same yardstick as FRICTION_ASSUMED (premium about 2 % of spot, delta 0.5: 2 sides x 2 % / 0.5 = 0.08 x the side's %). The premium
+# only picks the table's band: about 2 % of each class's spot level, Nov 2026. MODELLED. Time of day is read at the middle of each search window.
+SPOT_PCT_PER_PREMIUM_PCT = 0.08
+CLASS_PREMIUM = {"STOCK": 35.0, "NIFTY": 500.0, "BANKNIFTY": 1150.0, "FINNIFTY": 520.0, "MIDCPNIFTY": 260.0, "SENSEX": 1650.0, "BANKEX": 1250.0, "NIFTYNXT50": 1350.0}
+WHO_CLASSES = {"STOCK": ("STOCK",), "NIFTY": ("NIFTY",), "BANKNIFTY": ("BANKNIFTY",), "OTHER INDEX": ("FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50")}   # the other indexes the replay holds
+TIME_MIDDLES = {"first 45 min": (9, 45), "10:00-11:30": (10, 45), "11:30-13:30": (12, 30), "13:30-14:30": (14, 0)}
+
+
+def class_side_pct(cls: str, time_label: str, measured: dict, stat: str = "mean") -> tuple[float, float]:
+    """(one side's cost, its p90), % of premium: the table's mean half-spread (``stat`` median: the middle one, a what-if), plus the owner's measured market-order excess on an index where the table charges it."""
+    from datetime import datetime
+    import option_charges
+    hour, minute = TIME_MIDDLES.get(time_label, TIME_MIDDLES["13:30-14:30"])
+    at = datetime(2026, 11, 2, hour, minute, tzinfo=ec.shared.session.IST)
+    cell = option_charges.friction_for(cls, CLASS_PREMIUM[cls], at=at, table=measured)
+    excess = measured["execution_excess"]
+    extra = excess["groups"]["INDEX|MARKET"]["excess_mean"] if cls != "STOCK" and "INDEX|MARKET" in excess["charged"] else 0.0
+    return (cell["median"] if stat == "median" else cell["pct"]) + extra, cell["p90"] + extra
+
+
+def measured_rows(measured: dict) -> dict:
+    """The T-3132 table as this search's rows: one row per who and time of day, an equal mean over a group's classes."""
+    rows = []
+    for who, classes in WHO_CLASSES.items():
+        for label in TIME_MIDDLES:
+            sides = [class_side_pct(cls, label, measured) for cls in classes]
+            mean, p90 = (float(np.mean([s[i] for s in sides])) for i in (0, 1))
+            rows.append({"who": who, "moneyness": "*", "time": label, "premium": "*", "spot_pct": round(mean * SPOT_PCT_PER_PREMIUM_PCT, 4),
+                         "stress_spot_pct": round(max(p90 - mean, 0.0) * SPOT_PCT_PER_PREMIUM_PCT, 4)})
+        rows.append({**rows[-1], "time": "*"})          # after the last window: the last window's cost
+    return {"label": "MEASURED", "table": measured["version"], "source": measured["label"], "rows": rows}
+
+
 def load_friction(path: Path | None) -> dict:
-    return json.loads(path.read_text(encoding="utf-8")) if path else FRICTION_ASSUMED
+    if not path:
+        return FRICTION_ASSUMED
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    return measured_rows(raw) if str(raw.get("schema", "")).startswith("friction_table/") else raw
 
 
 def friction_of(table: dict, who: str, time_code: np.ndarray, field: str = "spot_pct") -> np.ndarray:
-    """The friction in % of spot per row: the first table row matching who and time of day."""
+    """The friction in % of spot per row: the first table row matching who (the group by name, or stock / index) and time of day."""
     kind = "stock" if who == "STOCK" else "index"
     labels = list(DIMS["time"]["options"])[1:]
     per_code = []
     for code in range(DIMS["time"]["codes"]):
         label = labels[code] if code < len(labels) else None
-        row = next(r for r in table["rows"] if r["who"] in (kind, "*") and r["time"] in (label, "*"))
+        row = next(r for r in table["rows"] if r["who"] in (who, kind, "*") and r["time"] in (label, "*"))
         per_code.append(row[field])
     return np.array(per_code, dtype=float)[time_code]
 
