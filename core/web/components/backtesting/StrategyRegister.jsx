@@ -91,7 +91,8 @@ export function GoLive({family, side, view, owner, onChanged, post = postAction,
   return (
     <div className={styles.goLive} data-testid="go-live" data-go-live={`${family}-${side}`} data-on={view.on ? 'true' : 'false'}>
       <span><b>{side} go-live:</b> {view.state}</span>
-      {view.reason ? <span className={styles.mu} data-testid="go-live-reason"> · {view.reason}</span> : null}
+      {/* T-2532 glance rule: the face says it in a few words; the full reason is one hover away */}
+      {view.reason ? <span className={styles.mu} data-testid="go-live-reason" title={view.reason}> · {view.reason.split(':')[0]}</span> : null}
       {owner ? (asking ? (
         <span role="group" aria-label="Confirm go-live change">
           <span className={styles.mu} data-testid="go-live-confirm"> {view.confirm} </span>
