@@ -753,12 +753,14 @@ def run_layer_a(data: Path, work: Path) -> None:
         line = defs[cfg["line"]]
         tf, side = line["tf"], setup["side"]
         passed = []
+        side_ideas = crossed = 0
         for r in rows:
             if r["direction"] != side:
                 continue
             is_stock = not r["is_index"]
             if (setup["who"] == "STOCK") != is_stock:
                 continue
+            side_ideas += 1
             if setup["who"] == "BANKNIFTY" and r["symbol"] != "BANKNIFTY":
                 continue
             if setup["who"] == "OTHER INDEX" and r["symbol"] in ("NIFTY", "BANKNIFTY"):
@@ -783,6 +785,7 @@ def run_layer_a(data: Path, work: Path) -> None:
             since = i - int(mine[pos]) if pos >= 0 else -1
             if i < 1 or pos < 0 or not side * (v.fast[i] - v.slow[i]) > 0 or (since >= cfg["within"] if cfg["within"] > 0 else since != -cfg["within"] - 1):
                 continue
+            crossed += 1
             idx, dirs = np.array([i]), np.array([side])
             known = ec.features(frames, tf, idx, dirs, facts, nifty, {}, np.sort(np.concatenate((up, down))), view=v)
             expiry = card["expiry"].get(r["id"])
@@ -792,7 +795,7 @@ def run_layer_a(data: Path, work: Path) -> None:
         y = np.array([r["recorded"]["net_r"] for r in passed], dtype=float)
         day = np.array([ec.to_day(date.fromisoformat(r["session"])) for r in passed], dtype=np.int64)
         stress = [r["recorded"]["st_r"] for r in passed if r["recorded"].get("st_r") is not None]
-        return {**ec.win_line(y, day, draws=500), "rs_total": round(sum(r["recorded"]["net_rs"] for r in passed)), "stress_r_assumed": round(float(np.mean(stress)), 3) if stress else None}
+        return {**ec.win_line(y, day, draws=500), "ideas_this_side": side_ideas, "with_the_cross": crossed, "rs_total": round(sum(r["recorded"]["net_rs"] for r in passed)), "stress_r_assumed": round(float(np.mean(stress)), 3) if stress else None}
 
     del table
     for number, setup in SETUPS.items():
@@ -827,32 +830,60 @@ def _what(c: dict) -> str:
 def preset_of(setup: dict, c: dict) -> dict:
     """The values for My strategies: what the engine holds in ``extras``/``volume``/``supertrend``, and what it cannot express yet."""
     f = c["filters"]
-    config: dict = {"timeframe_minutes": c["tf"], "ema": {"average": c["average"], "fast": c["fast"], "slow": c["slow"], "cross_within_bars": abs(c["within"])}, "volume": {"enabled": False},
-                    "supertrend": {"require_green": False}, "extras": {}}
-    missing = [f"only candle {-c['within']} after the cross (the engine passes any of the {-c['within']} candles)"] if c["within"] < 0 else []
+    config: dict = {"timeframe_minutes": c["tf"], "ema": {"average": c["average"], "fast": c["fast"], "slow": c["slow"], "cross_within_bars": abs(c["within"]), "only_that_candle": c["within"] < 0}, "volume": {"enabled": False},
+                    "supertrend": {"require_green": False},
+                    "extras": {"direction": {"enabled": True, "side": "breakout" if setup["side"] > 0 else "breakdown"},
+                               "who": {"enabled": True, "kind": {"STOCK": "stock", "BANKNIFTY": "BANKNIFTY", "OTHER INDEX": "other_index", "ALL INDEX": "index"}[setup["who"]]}}}
+    missing = []
     for name, value in f.items():
         if name == "adx":
-            config["extras"]["adx"] = {"enabled": True, "min": float(value[2:])}
+            config["extras"]["adx"] = {"enabled": True, "min": float(value[2:]), "rising": f.get("adx rising") == "rising"}
+        elif name == "days to expiry" and value != "off":
+            low, high = {"0-1": (0, 1), "2-3": (2, 3), "4-7": (4, 7), "8+": (8, 400)}[value]
+            config["extras"]["days_to_expiry"] = {"enabled": True, "min": low, "max": high}
+        elif name == "gap" and value != "off":
+            config["extras"]["gap"] = {"enabled": True, "side": "with", "min_pct": float(value.split(">=")[1])}
+        elif name == "strength" and value != "off":
+            config["extras"]["strength"] = {"enabled": True}
+            if value != ">0":
+                missing.append(f"strength {value} (the engine reads above zero)")
         elif name == "volume":
             config["volume"] = {"enabled": True, "min_ratio": float(value[2:-1])}
         elif name == "supertrend" and value != "off":
             config["supertrend"] = {"settings": {"10,3": [[10, 3]], "7,3": [[7, 3]], "both": [[7, 3], [10, 3]]}[value], "require_green": True, "require_flip": False}
         elif name == "NIFTY day" and value not in ("off", "with >=0"):
             # the engine's check also limits NIFTY's last 60 minutes against the idea; at its top value that limit reads nothing
-            config["extras"]["nifty_day"] = {"enabled": True, "since_open_pct": float(value.split(">=")[1]), "m60_against_max_pct": 20.0}
-        elif name in ("adx rising", "days to expiry", "gap", "strength", "NIFTY day") and value not in ("off", "any"):
-            missing.append(f"{name} {value}")
+            config["extras"]["nifty_day"] = {"enabled": True, "side": "with", "since_open_pct": float(value.split(">=")[1]), "m60_against_max_pct": 20.0}
+        elif name == "NIFTY day" and value == "with >=0":
+            config["extras"]["nifty_day"] = {"enabled": True, "side": "with", "since_open_pct": 0.0, "m60_against_max_pct": 20.0}
     if f.get("from min", "0") != "0" or f.get("to min", "315") != "315":
         config["extras"]["time_window"] = {"enabled": True, "from_minutes_after_open": int(f.get("from min", "0")), "to_minutes_after_open": int(f.get("to min", "315"))}
-    checked = af.validate_config(config)
-    return {"name": setup["name"], "side": "buy call" if setup["side"] > 0 else "buy put", "who": setup["who"], "config": checked, "exit_plan": {"stop_atr": c["stop_atr"], "target_atr": c["target_atr"], "trail_atr": c["trail_atr"], "exit_after_candles": c["exit_after_candles"]},
+    af.validate_config(config)
+    return {"name": setup["name"], "side": "buy call" if setup["side"] > 0 else "buy put", "who": setup["who"], "settings": config, "exit_plan": {"stop_atr": c["stop_atr"], "target_atr": c["target_atr"], "trail_atr": c["trail_atr"], "exit_after_candles": c["exit_after_candles"]},
             "not_in_engine": missing, "calibration": "UNCALIBRATED", "label": "EXPLORATORY: replay only, no holdout"}
+
+
+def yaml_row(number: int, setup: dict, name: str, variant: dict, watch: list[str]) -> str:
+    """One row in the shape of core/config/my_strategies.yaml, plus the exit plan and watchlist that file has no field for, as comments."""
+    preset = preset_of(setup, variant["tuned"])
+    stats = variant["tuned_stats"]
+    slug = f"tuned-{number}" + ("-no-expiry" if name != "as named" else "")
+    evidence = (f"exploratory tuned: {stats.get('net_r')} R all years on {stats.get('n')} replay trades, tuned on earlier years and scored on later {variant['nested_oos']['net_r']} R, "
+                f"luck 95 % {variant['luck']['p95']}; no real premium, no holdout")
+    return "\n".join([f"  - id: {slug}", f"    name: \"{setup['name']}, tuned{'' if name == 'as named' else ', no expiry filter'}\"", "    status: research", f"    evidence: \"{evidence}\"",
+                      f"    settings: {json.dumps(preset['settings'])}", f"    # exit plan: {json.dumps(preset['exit_plan'])}", f"    # watch: {', '.join(watch) or 'none'}",
+                      *([f"    # cannot express: {', '.join(preset['not_in_engine'])}"] if preset["not_in_engine"] else [])])
 
 
 def report_text(work: Path, summary_text: str) -> tuple[str, dict]:
     lines = [summary_text.rstrip(), "", LABEL, ""]
     payload: dict = {"label": LABEL, "setups": {}}
+    watch = json.loads((work / "watchlists.json").read_text(encoding="utf-8")) if (work / "watchlists.json").exists() else {}
+    payload["watchlists"] = watch
+    payload["cost_check"] = json.loads((work / "cost_check.json").read_text(encoding="utf-8")) if (work / "cost_check.json").exists() else {}
+    rows_out = []
     layer_a = json.loads((work / "layer_a.json").read_text(encoding="utf-8")) if (work / "layer_a.json").exists() else {"setups": {}}
+    flat = [a for a, move in json.loads((work / "nifty_years.json").read_text(encoding="utf-8")).items() if move < 5]
     for number, setup in SETUPS.items():
         path = work / f"tuned_{number}.json"
         if not path.exists():
@@ -870,7 +901,7 @@ def report_text(work: Path, summary_text: str) -> tuple[str, dict]:
                       f"  TUNED ON EARLIER YEARS, SCORED ON LATER: {v['nested_oos']['net_r']} R on {v['nested_oos']['trades']}; luck median {luck.get('median')}, 95 % {luck.get('p95')}, most {luck.get('max')} ({luck.get('runs')} runs); better than {v.get('beats_luck_share')} of shuffles",
                       "  What each split chose: " + " | ".join(_what(p) for p in v["nested_oos"]["picks"]),
                       f"  TUNED, all years: {_what(v['tuned'])}", f"  {_line_text(v['tuned_stats'])}", f"  Its own test windows (chosen with sight of them, so flattering): {v['tuned_oos_fixed']['net_r']} R, per split {v['tuned_oos_fixed']['per_split']}",
-                      f"  Per year {v['tuned_stats'].get('per_year')}; falling-NIFTY years {v['tuned_stats'].get('down_years')}; regime {v['tuned_stats'].get('regime')}",
+                      f"  Per year {v['tuned_stats'].get('per_year')}; years NIFTY rose under 5 % or fell {flat}: {[v['tuned_stats'].get('per_year', {}).get(a) for a in flat]}; regime {v['tuned_stats'].get('regime')}",
                       f"  {'setting':<16}{'chosen':<34}{'neighbours net R':<22}neighbours (value: trades, net R, test windows)"]
             for dim, t in v["neighbours"].items():
                 def show(o):
@@ -890,11 +921,18 @@ def report_text(work: Path, summary_text: str) -> tuple[str, dict]:
                           f"  Profile by calendar days to expiry: {e.get('profile')}", f"  By year {e.get('per_year')}"]
         a = layer_a["setups"].get(str(number))
         if a:
-            lines.append("  RECORDED REAL PREMIUMS (own stops and targets, kept apart): " + "; ".join(f"{k}: n {x.get('n')}, win {x.get('win_pct')} %, net {x.get('net_r')} {x.get('net_ci')}, Rs {x.get('rs_total')}" for k, x in a.items()))
+            lines.append("  RECORDED REAL PREMIUMS (own stops and targets, kept apart): " + "; ".join(f"{k}: {x.get('ideas_this_side')} ideas this side and group, {x.get('with_the_cross')} with the cross, {x.get('n')} pass, win {x.get('win_pct')} %, net {x.get('net_r')} {x.get('net_ci')}, Rs {x.get('rs_total')}" for k, x in a.items()))
+        w = watch.get(str(number))
+        if w:
+            lines.append(f"  WATCHLIST ({w['variant']}, at least {w['least_test_trades']} test trades): names picked on earlier years scored {w['picked_then_scored']} R on {w['picked_trades']} later trades, all names {w['all_symbols']} on {w['all_trades']}. "
+                         + (", ".join(f"{r['symbol']} {r['test_net_r']:+.2f} on {r['test_trades']}" for r in w["list"]) or "no name passes"))
         lines.append("")
         payload.setdefault("presets", {})[str(number)] = {name: preset_of(setup, v["tuned"]) for name, v in got["variants"].items()}
+        for name, v in got["variants"].items():
+            names = [r["symbol"] for r in w["list"]] if w and w["variant"] == name else []
+            rows_out.append(yaml_row(number, setup, name, v, names))
     payload["layer_a"] = layer_a
-    lines += ["VALUES FOR my_strategies.yaml (each loads through alert_filter.validate_config; not_in_engine = the engine cannot express it yet)", json.dumps({k: {n: {kk: vv for kk, vv in p.items()} for n, p in v.items()} for k, v in payload.get("presets", {}).items()}, indent=1, default=str)]
+    lines += ["VALUES FOR my_strategies.yaml (each settings line loads through alert_filter.validate_config; this file has no field for the exit plan or the watchlist, so they are comments)", *rows_out]
     return "\n".join(lines) + "\n", payload
 
 

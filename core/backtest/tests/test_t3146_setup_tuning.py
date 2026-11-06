@@ -122,9 +122,44 @@ def test_every_preset_loads_in_the_engine_and_says_what_it_cannot_express():
         tuned, dims, start = st.dims_of(setup, defs)
         assert all(start[name] in options for name, (options, _) in dims.items()), number
         preset = st.preset_of(setup, st.describe_cfg(start, defs, tuned))
-        assert af.validate_config(preset["config"])["ema"]["fast"] == setup["fast"]
-    one = st.preset_of(st.SETUPS[2], st.describe_cfg(st.dims_of(st.SETUPS[2], st.signal_defs(st.SETUPS[2]))[2], st.signal_defs(st.SETUPS[2]), st.dims_of(st.SETUPS[2], st.signal_defs(st.SETUPS[2]))[0]))
-    assert set(one["not_in_engine"]) == {"adx rising rising", "gap with >=0.5", "days to expiry 0-1"}
+        assert af.validate_config(preset["settings"])["ema"]["fast"] == setup["fast"]
+    defs = st.signal_defs(st.SETUPS[2])
+    tuned, _, start = st.dims_of(st.SETUPS[2], defs)
+    one = st.preset_of(st.SETUPS[2], st.describe_cfg(start, defs, tuned))
+    extras = one["settings"]["extras"]
+    assert one["not_in_engine"] == [] and extras["adx"]["rising"] and extras["gap"]["min_pct"] == 0.5 and extras["days_to_expiry"]["max"] == 1 and extras["direction"]["side"] == "breakdown"
+    only = st.preset_of(st.SETUPS[2], st.describe_cfg({**start, "within": -3}, defs, tuned))["settings"]["ema"]
+    assert only["only_that_candle"] is True and only["cross_within_bars"] == 3
+
+
+def test_the_engine_can_pass_only_on_candle_n_after_the_cross():
+    from datetime import datetime, timedelta, timezone
+    from ideas.ideas.series import Bar
+    ist = timezone(timedelta(hours=5, minutes=30))
+    rows = [Bar(datetime(2026, 11, 5, 9, 15, tzinfo=ist) + timedelta(minutes=5 * k), 100.0, 100.0, 100.0, 100.0, 1000) for k in range(75)]
+    rows += [Bar(datetime(2026, 11, 6, 9, 15, tzinfo=ist) + timedelta(minutes=5 * k), 110.0 + k, 110.5 + k, 109.5 + k, 110.0 + k, 1000) for k in range(75)]
+
+    def state(within, only):
+        cfg = af.validate_config({"timeframe_minutes": 15, "ema": {"fast": 2, "slow": 3, "cross_within_bars": within, "only_that_candle": only}, "volume": {"enabled": False}, "supertrend": {"settings": [[2, 1]], "require_green": False}})
+        out = af.evaluate_idea(af.IdeaFacts("i", "ABC", 1, datetime(2026, 11, 6, 11, 0, tzinfo=ist), False, None, None, None), rows, cfg)
+        return next(c for c in out["conditions"] if c["key"] == "ema_cross")
+
+    since = state(20, False)["value"]["candles_since_cross"]
+    assert since >= 1
+    assert state(since + 1, True)["state"] == af.PASS and state(since + 2, True)["state"] == af.FAIL and state(since + 2, False)["state"] == af.PASS
+    assert af.validate_config()["ema"]["only_that_candle"] is False
+
+
+def test_picking_names_is_scored_on_later_years_and_the_list_needs_both_windows():
+    train, test = ss.split_masks()
+    n = len(ss.YEARS)
+    good = {"sums": np.full(n, 2.0), "counts": np.full(n, 10.0)}
+    late = {"sums": np.array([-1.0] * 4 + [1.0] * (n - 4)), "counts": np.full(n, 10.0)}
+    bad = {"sums": np.full(n, -2.0), "counts": np.full(n, 10.0)}
+    got = st.pick_watchlist({"GOOD": good, "LATE": late, "BAD": bad}, train, test, 10)
+    assert [r["symbol"] for r in got["list"]] == ["GOOD"]                      # above zero before and in the test years
+    assert got["per_split"][0]["picked_trades"] < got["per_split"][0]["all_trades"]
+    assert got["picked_then_scored"] > got["all_symbols"]
 
 
 def test_the_neighbours_of_a_line_are_one_step_away():
