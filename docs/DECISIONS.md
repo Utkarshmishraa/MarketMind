@@ -351,3 +351,7 @@ no collector deploy (data collection stays untouched, T-2123), and the rule is t
 Each signal takes the gateway's route (contract, levels, costs, gates as they stand) into a card and alert of its own family; the paper
 ledger keeps its forward record, real quotes only; T-3092's flow control decides how loudly it arrives.
 Viewers see none of it (owner's own setups, as Test a setup). A value changes in the file, no code.
+Owner's additions, same night: each setup has a watchlist (the names where its backtest had results, chosen after seeing them, so biased, stated on its
+card; the owner edits it in the file); days to expiry is a per-setup switch, off live on the two stock setups so they do not sit idle, each alert saying
+"Without the expiry filter, not as tested"; the session's end compares three sides per session (My strategies, the system's paper trades on the same
+recorded prices and costs, the owner's real fills, owner only).

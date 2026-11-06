@@ -26,7 +26,7 @@ import { deskSections } from './desk-list';
 import { useShellSession } from '@/lib/shell-session';
 import { liveResult } from '@/lib/use-live-query';
 import { PRICE_AXIS_PX, RIGHT_OFFSET, createTimeSync } from './time-sync';
-import { candlesToPaint, formingToDraw, liveBar, nextLiveCandle, liveIntervalSeconds, liveOhlcText } from './live-candle';
+import { candlesToPaint, formingToDraw, liveBar, liveCandleNote, nextLiveCandle, liveIntervalSeconds, liveOhlcText } from './live-candle';
 import { LiveChartView } from './LiveChartView';
 import { ChartZoom } from './ChartZoom';
 import { alertMarker, chartLinkTimeframe, drawnLines, drawnMarkers, sessionDividers, paintPriceLines, parseChartLink, replayLines, replayNote } from './display';
@@ -673,7 +673,7 @@ export default function LiveChart({ config }) {
       liveStatus={chartStreamStatus} liveCandleTime={liveCandle?.time} liveOhlc={liveOhlcText(drawnLive)} staleSeconds={config?.staleSeconds ?? null}
       sessionDividerDate={(() => { const dates = [...new Set(d.closed.map(c => istDate(c.time)))]; return dates.length > 1 ? dates[0] : undefined; })()}
       trendState={(d.trend?.lines || []).map(l => `${l.id}:${l.broken ? 'broken' : 'intact'}`).join(' ') || undefined}
-      indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggle={b => setToggles(prev => flipToggle(prev, b.kind, b.id))} oiOn={oiOn} oiSymbol={oiSym} oi={oi} loading={loading} painted={paintedKey === key} note={[replayLink && view?.chartSymbol === replayLink.chartSymbol ? replayNote(replayLink) : '', note].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas} symbolIdeasLoading={!ideasRead.data && !ideasRead.error}
+      indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggle={b => setToggles(prev => flipToggle(prev, b.kind, b.id))} oiOn={oiOn} oiSymbol={oiSym} oi={oi} loading={loading} painted={paintedKey === key} note={[replayLink && view?.chartSymbol === replayLink.chartSymbol ? replayNote(replayLink) : '', note, liveCandleNote(selectedLiveTick, liveIntervalSeconds(timeframe), deskSession)].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas} symbolIdeasLoading={!ideasRead.data && !ideasRead.error}
       pair={pair} peerLevels={peerLevels} decided={decided} onFocusLevel={focusLevel} timeSync={timeSync}
       onAligned={times => setAlignTimes(prev => (prev?.key === `${key}|${pairKey}` && timesSignature(prev.times) === timesSignature(times) ? prev : { key: `${key}|${pairKey}`, times }))}
       historyStart={d.closed[0]?.time} nowMs={nowSec * 1000} marketClosed={marketShut}

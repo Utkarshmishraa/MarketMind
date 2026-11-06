@@ -50,7 +50,7 @@ from shared.contracts.kite_names import INDEX_ROOT_ALIASES, INDEX_SPOT_NAMES, in
 
 from ideas.ideas import ban_gate, my_strategies, paper_trials
 from ideas.ideas.lifecycle import open_idea, stable_id
-from ideas.ideas.options import choose_contract, premium_levels
+from ideas.ideas.options import choose_contract, premium_at, premium_levels
 from ideas.ideas.series import IST
 from ideas.ideas.simulate import contract_payload
 from ideas.http_perf import off_loop_json
@@ -129,6 +129,7 @@ class SignalIn(BaseModel):
     trigger_bar: BarIn
     trigger_close: float
     invalidation: float
+    target_level: float | None = None   # T-3144: a My strategy's own target on the underlying
     pdc: float | None = None
     conditions: list[ConditionIn] = Field(min_length=1, max_length=24)
     config_hash: str = Field(default="", max_length=64)
@@ -484,16 +485,21 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
         if levels is None:
             return "blocked", f"LEVELS: premium levels unavailable for {contract.tradingsymbol}", None
         family = signal.family if signal.mine else FAMILY
+        targets = list(levels.targets)
+        if signal.mine and signal.target_level:   # T-3144: the setup's own target, mapped to the premium as the stop is
+            own = premium_at(signal.target_level, contract, bar_close, levels.implied_vol, params)
+            if own is not None and own > levels.entry:
+                targets = [own]
         idea = open_idea(
             idea_id=stable_id(family, root, signal.side, signal.session, signal.trigger_bar.ts_open.isoformat()),
             kind="OPTION", symbol=root, side="BUY", family=family, horizon="OPTION", entry=levels.entry,
-            entry_at=bar_close, stop=levels.stop, targets=list(levels.targets),
+            entry_at=bar_close, stop=levels.stop, targets=targets,
             reasons=build_reasons(signal, root) + [f"IV {levels.implied_vol * 100:.0f}%, delta {levels.delta}"],
             opened_session=session_date, contract=contract_payload(contract),
             underlying_invalidation=signal.invalidation)
         from ideas.ideas.evidence import entry_evidence
         first = idea.events[0].detail
-        first["evidence"] = entry_evidence(entry=levels.entry, stop=levels.stop, targets=list(levels.targets),
+        first["evidence"] = entry_evidence(entry=levels.entry, stop=levels.stop, targets=targets,
                                            lot_size=contract.lot_size, underlying_price=signal.trigger_close)
         first["engine_signal"] = {"signal_id": signal.signal_id, "config_hash": signal.config_hash,
                                   "family_status": "UNPROVEN", "calibrated": False,
@@ -508,7 +514,7 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
         from ideas.ideas import risk_gate
         gate_config, _ = await asyncio.to_thread(risk_gate.load_config)
         verdict = risk_gate.evaluate({"idea_id": idea.idea_id, "event_type": "NEW_IDEA", "kind": "OPTION",
-                                      "entry": levels.entry, "stop": levels.stop, "targets": list(levels.targets),
+                                      "entry": levels.entry, "stop": levels.stop, "targets": targets,
                                       "contract": idea.contract, "at": bar_close.isoformat()}, {}, gate_config)
         if verdict.get("verdict") == "BLOCK":
             return "blocked", "RISK_GATE: " + "; ".join(verdict.get("reasons") or ["blocked"]), None

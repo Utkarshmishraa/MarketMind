@@ -21,9 +21,10 @@ from ideas.tests.test_signal_router import CONTRACT, Harness, cfg_file, no_gate_
 DAY = date(2026, 11, 3)        # a normal Tuesday session
 MUHURAT = date(2026, 11, 8)    # Sun 8 Nov 2026: continuous from 14:20 (NSE/FAOP/76940)
 LINE = "My strategy, not proven: did not beat the luck test"
+OWN_METHOD = ("late-day-index-calls", "strong-running-trend")
 REAL = Path(__file__).resolve().parents[2] / "config" / "my_strategies.yaml"
-FIRST_FIVE = ["stock_breakout_ema920_45", "stock_breakdown_ema921_30", "other_index_breakdown_dema513_45",
-              "banknifty_breakdown_dema1020_15", "index_breakout_ema920_45"]
+FIRST_FIVE = ["stock-breakout-ema-45", "stock-breakdown-ema-30", "other-index-breakdown-dema-45",
+              "banknifty-breakdown-dema-15", "index-breakout-ema-45"]
 
 
 def at(day: date, hhmm: str) -> datetime:
@@ -31,18 +32,20 @@ def at(day: date, hhmm: str) -> datetime:
     return datetime(day.year, day.month, day.day, int(h), int(m), tzinfo=IST)
 
 
-def strategy_raw(**over) -> dict:
-    raw = {"name": "Test cross", "family": "MY_TEST", "enabled": True, "direction": "breakout", "universe": "all",
-           "evidence": "Did not beat the luck test.", "backtest": {"net_r": 0.1, "trades": 10, "win_pct": 50},
-           "config": {"timeframe_minutes": 15, "ema": {"average": "EMA", "fast": 3, "slow": 5, "cross_within_bars": 1},
-                      "volume": {"enabled": False}, "supertrend": {"require_green": False}}}
-    return {**raw, **over}
+def strategy_raw(family="MY_TEST", name="Test cross", enabled=True, direction="breakout", universe="all", config=None, **over) -> dict:
+    extras = {"direction": {"enabled": True, "side": direction}}
+    if universe != "all":
+        extras["who"] = {"enabled": True, "kind": universe}
+    settings = {"timeframe_minutes": 15, "ema": {"average": "EMA", "fast": 3, "slow": 5, "cross_within_bars": 1},
+                "volume": {"enabled": False}, "supertrend": {"require_green": False}, **(config or {}), "extras": extras}
+    return {"id": family[3:].lower(), "name": name, "status": "live" if enabled else "research",
+            "evidence": "Did not beat the luck test.", "backtest": {"net_r": 0.1, "trades": 10, "win_pct": 50}, "settings": settings, **over}
 
 
 def settings(tmp_path, *strategies, **over) -> my.Settings:
     data = {"schema_version": 1, "enabled": True, "line": LINE, "index_roots": ["NIFTY", "BANKNIFTY"], "max_signal_age_min": 15,
             "run_minutes_after_close": 4, "entry_until_minutes_before_exit": 5, "warm_days": 21, "min_minute_share": 0.5, "stop_atr": 1.0,
-            "strategies": {f"s{i}": s for i, s in enumerate(strategies or (strategy_raw(),))}, **over}
+            "strategies": list(strategies or (strategy_raw(),)), **over}
     path = tmp_path / "my_strategies.yaml"
     path.write_text(yaml.safe_dump(data), encoding="utf-8")
     return my.load(path)
@@ -80,23 +83,30 @@ def test_the_file_is_valid_and_the_owner_five_come_first_each_saying_it_did_not_
     loaded = my.load(REAL)
     assert loaded.problems == () and loaded.enabled and loaded.line == LINE
     assert [s.id for s in loaded.strategies[:5]] == FIRST_FIVE
-    assert len(loaded.strategies) == 9
+    assert len(loaded.strategies) == 11
+    assert all("holds overnight" in by_id.live_note for by_id in loaded.strategies if by_id.id in ("late-day-index-calls", "strong-running-trend"))
     for s in loaded.strategies:
-        assert s.family.startswith("MY_") and "luck test" in s.evidence and s.config["calibration"] == "UNCALIBRATED"
+        assert s.family.startswith("MY_") and s.config["calibration"] == "UNCALIBRATED"
+        assert ("luck" in s.evidence or s.id in OWN_METHOD)
     by = {s.id: s for s in loaded.strategies}
-    one = by["stock_breakout_ema920_45"].config
-    assert (one["timeframe_minutes"], one["ema"]["fast"], one["ema"]["slow"]) == (45, 9, 20)
+    one = by["stock-breakout-ema-45"].config
+    assert (one["timeframe_minutes"], one["ema"]["average"], one["ema"]["fast"], one["ema"]["slow"]) == (45, "DEMA", 9, 20)
+    assert one["ema"]["only_that_candle"] is True
     assert one["extras"]["adx"]["min"] == 25.0 and one["volume"]["min_ratio"] == 1.5
-    assert (one["extras"]["days_to_expiry"]["min"], one["extras"]["days_to_expiry"]["max"]) == (2, 3)
-    two = by["stock_breakdown_ema921_30"].config
-    assert two["ema"]["slow"] == 21 and two["extras"]["adx"]["rising"] and two["extras"]["gap"]["side"] == "with"
-    assert by["banknifty_breakdown_dema1020_15"].universe == "BANKNIFTY"
-    assert by["index_breakout_ema920_45"].config["supertrend"]["settings"] == [[7, 3], [10, 3]]
+    assert one["extras"]["days_to_expiry"]["enabled"] is False   # owner 6 Nov: off live, stated on the alert
+    assert by["stock-breakout-ema-45"].live_note == "Without the expiry filter"
+    assert by["stock-breakdown-ema-30"].stop_atr == 0.75 and by["stock-breakdown-ema-30"].target_atr == 3.0
+    assert by["stock-breakout-ema-45"].target_atr is None and by["banknifty-breakdown-dema-15"].watchlist == frozenset({"BANKNIFTY"})
+    assert "KOTAKBANK" in by["stock-breakout-ema-45"].watchlist and by["other-index-breakdown-dema-45"].watchlist == frozenset()
+    two = by["stock-breakdown-ema-30"].config
+    assert two["ema"]["slow"] == 17 and two["extras"]["adx"]["rising"] and two["extras"]["gap"]["side"] == "with"
+    assert by["banknifty-breakdown-dema-15"].universe == "BANKNIFTY"
+    assert by["index-breakout-ema-45"].config["supertrend"]["settings"] == [[7, 3], [10, 3]]
 
 
 def test_a_value_comes_from_the_file_so_a_change_needs_no_code(tmp_path):
     raw = yaml.safe_load(REAL.read_text(encoding="utf-8"))
-    raw["strategies"]["stock_breakout_ema920_45"]["config"]["extras"]["adx"]["min"] = 31.0
+    raw["strategies"][0]["settings"]["extras"]["adx"]["min"] = 31.0
     path = tmp_path / "tuned.yaml"
     path.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
     assert my.load(path).strategies[0].config["extras"]["adx"]["min"] == 31.0
@@ -172,7 +182,7 @@ def test_the_entry_window_reads_the_session_owner(tmp_path):
 
 
 def test_an_index_needs_no_volume_and_a_stock_does(tmp_path):
-    raw = strategy_raw(config={**strategy_raw()["config"], "volume": {"enabled": True, "min_ratio": 1.5}})
+    raw = strategy_raw(config={"volume": {"enabled": True, "min_ratio": 1.5}})
     loaded = settings(tmp_path, raw)
     index_row = my.Row("NIFTY", True, [Bar(b.ts, b.open, b.high, b.low, b.close, 0) for b in cross_row().bars], "2026-11-10", 2)
     assert len(my.scan(loaded, [index_row], None, at(DAY, "09:31"), {})[0]) == 1
@@ -187,6 +197,30 @@ def test_a_universe_keeps_a_setup_to_its_group(tmp_path):
     assert [s["symbol"] for s in my.scan(loaded, rows, None, at(DAY, "09:31"), {})[0]] == ["BANKNIFTY"]
 
 
+def test_a_watchlist_keeps_a_setup_to_its_names_and_an_empty_one_fires_nothing(tmp_path):
+    rows = [cross_row("AAA"), cross_row("BBB")]
+    listed = settings(tmp_path, strategy_raw(watchlist=["bbb"]))
+    assert [s["symbol"] for s in my.scan(listed, rows, None, at(DAY, "09:31"), {})[0]] == ["BBB"]
+    empty = settings(tmp_path, strategy_raw(watchlist=[]))
+    assert my.scan(empty, rows, None, at(DAY, "09:31"), {})[0] == []
+
+
+def test_a_setting_off_live_is_stated_on_the_alert_and_the_tested_settings_stay(tmp_path):
+    raw = strategy_raw(live_settings={"extras": {"days_to_expiry": {"enabled": False}}}, live_note="Without the expiry filter, not as tested")
+    raw["settings"]["extras"]["days_to_expiry"] = {"enabled": True, "min": 2, "max": 3}
+    one = settings(tmp_path, raw).strategies[0]
+    assert one.config["extras"]["days_to_expiry"]["enabled"] is False and raw["settings"]["extras"]["days_to_expiry"]["enabled"] is True
+    lines = my.alert_lines(my.detail_of(one, LINE))
+    assert lines == [LINE, "Strategy: Test cross", "Without the expiry filter, not as tested"]
+
+
+def test_a_research_row_never_runs_live_and_a_live_row_needs_a_direction(tmp_path):
+    raw = strategy_raw()
+    del raw["settings"]["extras"]["direction"]
+    loaded = settings(tmp_path, strategy_raw(family="MY_OFF", enabled=False), raw)
+    assert loaded.strategies == () and "direction" in loaded.problems[0]
+
+
 # ── gaps and failures ───────────────────────────────────────────────────────────────────────────────────────────
 def test_a_data_gap_in_the_candle_is_marked_and_the_next_candle_is_judged_as_normal(tmp_path):
     old = history(-1)
@@ -194,6 +228,17 @@ def test_a_data_gap_in_the_candle_is_marked_and_the_next_candle_is_judged_as_nor
     row = my.Row("AAA", False, my.series_of(old, today, DAY), "2026-11-24", 1)
     signals, _ = my.scan(settings(tmp_path), [row], None, at(DAY, "09:31"), {})
     assert len(signals) == 1 and signals[0]["data_quality"]["gap_open"] is True
+
+
+def test_a_running_trend_says_it_once_a_day(tmp_path):
+    raw = strategy_raw(config={"ema": {"average": "EMA", "fast": 3, "slow": 5, "cross_within_bars": 20}})
+    loaded = settings(tmp_path, raw)
+    seen: dict = {}
+    first, _ = my.scan(loaded, [cross_row(count=15)], None, at(DAY, "09:31"), seen)
+    again, _ = my.scan(loaded, [cross_row(count=30)], None, at(DAY, "09:46"), seen)
+    assert len(first) == 1 and len(again) == 1 and first[0]["signal_id"] == again[0]["signal_id"]   # the route's id repeats: a duplicate
+    cross = at(DAY, "09:15")
+    assert my.signal_id("MY_TEST", "AAA", "CE", cross, DAY) != my.signal_id("MY_TEST", "AAA", "CE", cross, date(2026, 11, 4))
 
 
 def test_a_series_without_bars_today_is_counted_and_never_read_as_today(tmp_path):
@@ -234,7 +279,7 @@ def test_due_is_only_just_after_a_candle_closes(tmp_path):
 def mine(tmp_path, monkeypatch):
     path = tmp_path / "my.yaml"
     data = yaml.safe_load(REAL.read_text(encoding="utf-8"))
-    data["strategies"] = {"s0": strategy_raw()}
+    data["strategies"] = [strategy_raw()]
     path.write_text(yaml.safe_dump(data), encoding="utf-8")
     monkeypatch.setenv(my.CONFIG_ENV, str(path))
     return path
@@ -290,6 +335,26 @@ def test_a_signal_becomes_an_alert_and_card_of_its_own_family_with_the_owner_lin
     assert accept(h, route_signal())["status"] == "duplicate" and len(h.live.ideas(limit=5)) == 1
 
 
+def test_a_setups_own_target_and_stop_reach_the_card(tmp_path, cfg_file, no_gate_block, mine, monkeypatch):  # noqa: F811
+    h = make(tmp_path, cfg_file, monkeypatch, at(date(2026, 10, 6), "10:31"))
+    assert accept(h, route_signal(target_level=24800.0))["status"] == "accepted"
+    idea = h.live.ideas(limit=5)[0]
+    assert len(idea["targets"]) == 1 and idea["targets"][0] > idea["entry"]
+    # a plan with no target of its own keeps the route's
+    assert accept(h, route_signal(signal_id="cd" * 16, family="MY_TEST", trigger_bar={"tf": "15m", "ts_open": at(date(2026, 10, 6), "10:16").isoformat(), "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 0}))["status"] == "accepted"
+    rows = {len(i["targets"]) for i in h.live.ideas(limit=5)}
+    assert 1 in rows and max(rows) > 1
+
+
+def test_a_setups_atr_multiples_set_the_signal(tmp_path):
+    loaded = settings(tmp_path, strategy_raw(exit_plan={"stop_atr": 0.75, "target_atr": 3.0}))
+    one = my.scan(loaded, [cross_row()], None, at(DAY, "09:31"), {})[0][0]
+    plain = my.scan(settings(tmp_path, strategy_raw()), [cross_row()], None, at(DAY, "09:31"), {})[0][0]
+    close = one["trigger_close"]
+    assert abs((close - one["invalidation"]) / (close - plain["invalidation"]) - 0.75) < 1e-3   # the file's stop_atr is 1.0
+    assert abs((one["target_level"] - close) / (close - one["invalidation"]) - 4.0) < 1e-2 and "target_level" not in plain
+
+
 def test_it_never_reads_ready_the_one_proof_rule_decides_and_it_has_no_backtest():
     records = {("MY_TEST", "BUY", "OPTION"): {"n": 500, "mean_net_rupees": 900.0, "mean_net_r": 0.5,
                                               "sessions": {f"2026-10-{d:02d}": [900.0] * 25 for d in range(1, 21)}}}
@@ -324,7 +389,7 @@ def test_flow_control_ranks_it_as_any_idea_never_as_verified(tmp_path, cfg_file,
 def test_the_same_symbol_and_side_keeps_both_rows_with_the_agree_line(tmp_path, cfg_file, no_gate_block, mine, monkeypatch):  # noqa: F811
     h = make(tmp_path, cfg_file, monkeypatch, at(date(2026, 10, 6), "10:31"))
     data = yaml.safe_load(Path(mine).read_text(encoding="utf-8"))
-    data["strategies"]["s1"] = strategy_raw(family="MY_OTHER", name="Other cross")
+    data["strategies"].append(strategy_raw(family="MY_OTHER", name="Other cross"))
     Path(mine).write_text(yaml.safe_dump(data), encoding="utf-8")
     assert accept(h, route_signal())["status"] == "accepted"
     assert accept(h, route_signal(family="MY_OTHER", signal_id="cd" * 16))["status"] == "accepted"
@@ -340,7 +405,7 @@ def test_switched_off_stale_a_gap_and_outside_the_window_store_no_idea_and_say_w
     old = accept(h, route_signal(close=at(date(2026, 10, 6), "10:00"), signal_id="a2" * 16))
     assert old["status"] == "blocked" and old["reason"].startswith("STALE")
     data = yaml.safe_load(Path(mine).read_text(encoding="utf-8"))
-    data["strategies"]["s0"]["enabled"] = False
+    data["strategies"][0]["status"] = "research"
     Path(mine).write_text(yaml.safe_dump(data), encoding="utf-8")
     off = accept(h, route_signal(signal_id="a3" * 16))
     assert off["status"] == "blocked" and off["reason"].startswith("SWITCHED_OFF")
@@ -425,15 +490,125 @@ def test_a_viewer_gets_no_my_strategies_read(tmp_path, mine):
     assert body["line"] == LINE and body["strategies"][0]["family"] == "MY_TEST" and body["strategies"][0]["forward"] is None
 
 
+def _led(family, sym, net_r, rupees, **over):
+    return ledger_row(net_r, rupees, family=family, session="2026-11-09", tradingsymbol=sym, symbol=sym[:3], idea_id=f"{family}:{sym}",
+                      entry_fill=100.0, exit_fill=110.0, entry_at="t", exit_at="u", **over)
+
+
+def test_the_day_has_three_sides_and_says_what_each_caught():
+    from ideas import my_strategies_day as d
+    rows = [_led("MY_TEST", "AAACE", 0.5, 500), _led("MY_TEST", "BBBPE", -1.0, -900),
+            _led("STAGED_BREAKOUT", "AAACE", 0.3, 300), _led("STAGED_BREAKOUT", "CCCCE", 0.2, 200)]
+    owner = [d.owner_trade({"tradingsymbol": "AAACE", "entry_price": 101.5, "exit_price": 108.0, "net_pnl": 700, "side": "BUY"}),
+             d.owner_trade({"tradingsymbol": "ZZZCE", "entry_price": 50.0, "exit_price": 40.0, "net_pnl": -300})]
+    out = d.compare("2026-11-09", rows, owner, {"MY_TEST": "Test cross", "MY_IDLE": "Idle"})
+    assert out["sides"]["my_strategies"]["trades"] == 2 and out["sides"]["my_strategies"]["win_pct"] == 50.0
+    assert out["sides"]["system"]["net_rupees_1_lot"] == 500 and out["sides"]["system"]["label"] == out["sides"]["my_strategies"]["label"]
+    assert out["sides"]["owner"]["net_rupees"] == 400 and "Real fills" in out["sides"]["owner"]["label"]
+    one = next(s for s in out["strategies"] if s["family"] == "MY_TEST")
+    assert one["taken"] == 1 and one["missed"] == 1
+    taken = next(s for s in one["signals"] if s["taken"])
+    assert taken["owner"][0]["entry_diff"] == 1.5 and taken["owner"][0]["exit_diff"] == -2.0
+    assert next(s for s in out["strategies"] if s["family"] == "MY_IDLE")["trades"] == 0
+    assert out["overlap"]["all_three"] == ["AAACE"]
+    assert out["caught_only_by"] == {"my_strategies": ["BBBPE"], "system": ["CCCCE"], "owner": ["ZZZCE"]}
+    assert [t["tradingsymbol"] for t in out["owner_not_signalled"]] == ["ZZZCE"]
+
+
+def test_the_day_is_stored_per_session_and_an_unknown_tracker_is_said_not_guessed(tmp_path):
+    from ideas import my_strategies_day as d
+    from ideas.paper_ledger import PaperLedger
+    ledger = PaperLedger(tmp_path / "ledger.sqlite3")
+    with ledger.connect() as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS placeholder (a)")
+    assert d.read_day(ledger)["session"] is None
+    body = d.compare("2026-11-09", [_led("MY_TEST", "AAACE", 0.5, 500)], None, {"MY_TEST": "T"}, "Trade Tracker unreachable")
+    assert body["sides"]["owner"] is None and body["tracker_reason"] == "Trade Tracker unreachable"
+    d.write_day(ledger, "2026-11-09", body, at(date(2026, 11, 9), "16:30"))
+    got = d.read_day(ledger)
+    assert got["session"] == "2026-11-09" and got["sessions"] == ["2026-11-09"] and got["strategies"][0]["signals"][0]["taken"] is False
+
+
 def test_the_front_door_refuses_it_to_a_viewer():
     import json
     import re
     root = Path(__file__).resolve().parents[2]
     private = json.loads((root / "web" / "lib" / "front-door-routes.json").read_text(encoding="utf-8"))["private"]
     assert any(re.search(r["pattern"], "/api/ideas/my-strategies") for r in private["refused"])
+    assert any(re.search(r["pattern"], "/api/ideas/my-strategies/day") for r in private["refused"])
 
 
 def test_no_order_call_in_the_module():
     source = Path(my.__file__).read_text(encoding="utf-8")
     for word in ("place_order", "modify_order", "cancel_order"):
         assert word not in source
+
+
+# ── the service's pass ──────────────────────────────────────────────────────────────────────────────────────────
+class _Cache:
+    def __init__(self, series):
+        self.series = series
+
+    def bars(self, token, interval, start):
+        return self.series.get((token, interval), [])
+
+
+def _service(series, sink):
+    from types import SimpleNamespace
+
+    from ideas.ideas.service import IdeasService
+
+    async def prefetch(requests, now, urgent, deadline=None):
+        return [True] * len(requests)
+    fake = SimpleNamespace(cache=_Cache(series), _prefetch=prefetch, _my_warm=set(), _my_seen={}, _my_warmed_day=None, state={},
+                           my_strategy_sink=sink, _my_task=None)
+    return fake, IdeasService._my_strategies_pass, IdeasService._start_my_strategies
+
+
+def test_the_pass_sends_each_signal_through_the_route_and_one_failure_stays_its_own(tmp_path):
+    old = history(-1)
+    today = minutes(DAY, "09:15", 15, old[-1].close, 8.0)
+    series = {(tok, "15m"): old for tok in (1, 2, 256265)} | {(tok, "1m"): today for tok in (1, 2, 256265)}
+    sent = []
+
+    async def sink(signal):
+        sent.append(signal["symbol"])
+        if signal["symbol"] == "AAA":
+            raise OSError("disk")
+        return {"status": "accepted"}
+    fake, run, _ = _service(series, sink)
+    contract = type("C", (), {"expiry": date(2026, 11, 24)})
+    loaded = settings(tmp_path, strategy_raw(universe="stock"))
+    out = asyncio.run(run(fake, at(DAY, "09:31"), {"AAA": 1, "BBB": 2}, {"AAA": [contract], "BBB": [contract]}, at(DAY, "09:15"), loaded))
+    assert sent == ["AAA", "BBB"] and out["answers"] == {"failed": 1, "accepted": 1} and out["signals"] == 2
+
+
+def test_the_pass_with_a_data_gap_on_every_series_finishes_and_says_so(tmp_path):
+    async def sink(signal):
+        raise AssertionError("no signal without today's bars")
+    fake, run, _ = _service({}, sink)
+    loaded = settings(tmp_path, strategy_raw())
+    out = asyncio.run(run(fake, at(DAY, "09:31"), {"AAA": 1}, {"AAA": []}, at(DAY, "09:15"), loaded))
+    assert out["signals"] == 0 and out["no_bars_today"] >= 1
+
+
+def test_the_pass_starts_once_to_warm_then_only_after_a_candle_and_never_without_its_route(tmp_path, mine):
+    calls = []
+    fake, _, start = _service({}, None)
+    start(fake, at(DAY, "09:31"), {}, {}, at(DAY, "09:15"))
+    assert fake._my_task is None   # a Test-a-day sandbox has no route
+
+    async def go():
+        async def sink(signal):
+            return {"status": "accepted"}
+        fake.my_strategy_sink = sink
+
+        async def body(*a):
+            calls.append(a[0])
+            fake._my_warmed_day = DAY
+        fake._my_strategies_pass = body
+        for hhmm in ("09:16", "09:20", "09:31"):   # the first warms; 09:20 is not due; 09:31 is
+            start(fake, at(DAY, hhmm), {}, {}, at(DAY, "09:15"))
+            await fake._my_task
+    asyncio.run(go())
+    assert calls == [at(DAY, "09:16"), at(DAY, "09:31")]

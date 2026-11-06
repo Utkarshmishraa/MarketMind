@@ -482,6 +482,7 @@ class IdeasService:
         self._my_seen: dict[tuple[str, str], datetime] = {}   # (family, symbol) -> last candle close judged today
         self._my_warm: set[tuple[date, int]] = set()          # (day, token) whose closed sessions' bars are held
         self._my_task: asyncio.Future | None = None
+        self._my_warmed_day: date | None = None
         # T-1552 stage 3: where option contracts' intraday bars come from (ideas.option_bars_source, read per pass;
         # default kite_history = the behaviour before stage 3) and the leases that record their stream
         self.option_bars = bar_source.KITE_HISTORY
@@ -2728,7 +2729,11 @@ class IdeasService:
         """T-3144: after a candle of a live My strategy closed, its pass beside the fast pass, one at a time: it never
         lengthens the entry lanes. Every other minute this reads one file's stat and does nothing."""
         settings = my_strategies.load()
-        if self.my_strategy_sink is None or not my_strategies.due(settings, at):
+        day = at.astimezone(IST).date()
+        if self.my_strategy_sink is None or not settings.live():
+            return
+        # the first pass of the session warms the indicators from earlier closed bars, so the first candle is judged on time
+        if not my_strategies.due(settings, at) and self._my_warmed_day == day:
             return
         if self._my_task is not None and not self._my_task.done():
             return
@@ -2754,12 +2759,16 @@ class IdeasService:
         indexes = {t.root: t.token for t in index_list if t.root in contracts or t.root == "NIFTY"}
         wanted = [(root, token, True) for root, token in indexes.items()]
         if any(s.universe not in ("index", "other_index", "NIFTY", "BANKNIFTY") for s in live):
-            wanted += [(s, tokens[s], False) for s in sorted(contracts) if s in tokens and s not in indexes]
+            # a setup with a watchlist reads only those; one without reads every F&O underlying
+            listed = None if any(s.watchlist is None for s in live) else frozenset().union(*(s.watchlist for s in live))
+            wanted += [(s, tokens[s], False) for s in sorted(contracts) if s in tokens and s not in indexes
+                       and (listed is None or s.upper() in listed)]
         warm_from = shared.session.fetch_start(day - timedelta(days=settings.warm_days))
         cold = [token for _, token, _ in wanted if (day, token) not in self._my_warm]
         deadline = clk.monotonic() + 40.0
         ok = await self._prefetch([(token, "15m", warm_from) for token in cold], at, False, deadline)
         self._my_warm.update((day, token) for token, got in zip(cold, ok) if got)
+        self._my_warmed_day = day
         # a series that already holds the newest closed candle's last minute asks for nothing: its later passes cost no read
         newest = max((c for c in (my_strategies.latest_close(s.minutes, at) for s in live) if c is not None), default=None)
 

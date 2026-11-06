@@ -237,7 +237,13 @@ def test_a_candidate_becomes_a_config_the_engine_accepts():
     assert config["supertrend"]["require_flip"] is True and config["volume"]["min_ratio"] == 1.5 and config["extras"]["adx"]["min"] == 25.0
     assert config["extras"]["time_window"]["from_minutes_after_open"] == 45
     assert missing == ["VIX <14"]
-    assert ss.preset(parts, {"adx": ">=20 rising"})[1] == ["adx >=20 rising"]
+    # T-3125: the engine now reads what the search's candidates lean on, so a preset runs as tested
+    rising, missing = ss.preset(parts, {"adx": ">=20 rising", "days to expiry": "8+", "gap": "against", "NIFTY day": "with", "strength vs NIFTY": "stronger"})
+    assert missing == []
+    assert rising["extras"]["adx"]["rising"] is True and rising["extras"]["adx"]["min"] == 20.0
+    assert (rising["extras"]["days_to_expiry"]["min"], rising["extras"]["days_to_expiry"]["max"]) == (8, 400)
+    assert rising["extras"]["gap"]["side"] == "against" and rising["extras"]["nifty_day"]["since_open_pct"] == 0.15 and rising["extras"]["strength"]["enabled"]
+    assert rising["extras"]["direction"]["side"] == "breakout" and rising["extras"]["who"]["kind"] == "stock"
     assert af.validate_config(json.loads(json.dumps(config)))
 
 

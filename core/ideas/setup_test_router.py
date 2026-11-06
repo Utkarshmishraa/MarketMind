@@ -8,6 +8,8 @@
     POST /api/ideas/setup-test/runs           queue one run for the jobs worker (one at a time, refused in session)
     GET  /api/ideas/setup-test/runs/{id}      a finished run's result page (readable at any time)
     GET  /api/ideas/setup-test/compare?a=&b=  two saved runs side by side
+    GET  /api/ideas/setup-test/chart?run=&idea=  one idea's saved chart of a run (T-3129; recorded bars, saved by the run)
+    GET  /api/ideas/setup-test/named          the named setups of Backtest > My strategies (T-3125; saved files only)
 
 Reads the jobs-owned run folders read-only; the POSTs write only this service's own volume. Research only: nothing here
 changes an alert, approves, sizes or orders anything.
@@ -97,5 +99,17 @@ def build_router(clock=lambda: datetime.now(timezone.utc)) -> APIRouter:
     def setup_test_compare(request: Request, a: str = Query(..., max_length=40), b: str = Query(..., max_length=40)):
         _read_mark(request)
         return _answer(lambda: setup_runs.compare(a, b))
+
+    @router.get("/api/ideas/setup-test/chart")
+    @off_loop_json
+    def setup_test_chart(request: Request, run: str = Query(..., max_length=40), idea: str = Query(..., max_length=200)):
+        _read_mark(request)
+        return _answer(lambda: setup_runs.chart(run, idea))
+
+    @router.get("/api/ideas/setup-test/named")
+    @off_loop_json
+    def setup_test_named(request: Request):
+        _read_mark(request)
+        return _answer(lambda: setup_runs.named_setups(clock()))
 
     return router

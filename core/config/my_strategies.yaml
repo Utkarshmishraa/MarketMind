@@ -1,150 +1,122 @@
-# T-3144: the owner's named setups, published as live alerts (OWNER DECISION 6 Nov 2026, docs/DECISIONS.md). The owner approves them
-# fully informed that NOTHING HERE BEAT THE LUCK TEST (local-data/reviews/2026-11-06-alert-review/setup-search.txt): every value
-# is decided_by USER and UNCALIBRATED, every number under `backtest` is research, not proof. Each alert says so in one plain line.
-# Every value is read from this file: a change needs no code (the file is read again when it changes; a bad strategy is left out
-# alone and named in the log, the others go on). `enabled: false` silences that strategy only. `enabled` at the top silences all.
-# `config` is a backtest.alert_filter config: that module's defaults fill what a setup leaves out, its ranges check what it sets.
-# A `family` must start MY_ and is the key of the setup's forward record: keep it when you tune a value, change it for a new setup.
+# T-3125 / T-3144 (owner, 6 Nov 2026, docs/DECISIONS.md): the one list of named setups. Backtest > My strategies draws a card per row, and
+# the live alerts and the Desk's My strategy column read the same rows, so they stay one list.
+# NOTHING HERE BEAT THE LUCK TEST (local-data/reviews/2026-11-06-alert-review/setup-search.txt). The owner approved the live ones fully
+# informed; each alert says so in one plain line. Every value is decided_by USER and UNCALIBRATED; a change here needs no code.
+#   id, name    what every screen calls it; the id names the setup's forward record (family MY_<ID>): keep it when you tune a value
+#   status      research = runs only in Test a setup; live = reaches alerts, labelled with its evidence, never an order. research silences that setup only
+#   evidence    one line of plain words, shown wherever the setup is. None of these passed the proof rule (card_readiness.type_proof), whatever the status here says.
+#   settings    backtest.alert_filter settings over its defaults, as tested (validate_config checks them; a typo fails its test)
+#   live_settings   over settings, for live alerts only, each stated on the alert through live_note (owner, 6 Nov: days to expiry is a
+#               per-setup switch; the first two run without it, on values tuned without it)
+#   watchlist   the option roots watched from the open (the stocks and indexes where this setup's backtest had results; chosen after seeing
+#               the results, so selection bias applies). The owner edits it here. Absent: its whole group; empty []: fires nothing
+#   backtest    the research figure shown beside the forward result
+#   exit_plan   the setup's own stop and target on the underlying, in ATR(14) of its candles (target_atr null: no target of its own, the
+#               route's targets stay on the card); absent: the file's stop_atr and the route's targets
+# Figures and tuning notes per id: core/backtest/setup_cards.json.
 schema_version: 1
-enabled: true
+enabled: true                   # false silences every live setup; open ideas are still followed to their exit
 line: "My strategy, not proven: did not beat the luck test"   # the one plain line on every alert and card (owner's words)
 index_roots: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY]         # the option roots an index setup reads (instruments.yaml rows)
-max_signal_age_min: 15          # a candle closed longer ago than this is recorded STALE, no idea (load control, UNCALIBRATED)
+max_signal_age_min: 15          # a candle closed longer ago than this is recorded STALE, no idea (load control)
 run_minutes_after_close: 4      # a candle is looked for this long after its close (a symbol can lag a pass)
 entry_until_minutes_before_exit: 5   # no new idea this close to the plan exit (5: the 15:05 candle of a 14:20 Muhurat open still counts)
 warm_days: 21                   # calendar days of closed 15-minute bars behind today's candles (the slow pass's own series)
 min_minute_share: 0.5           # a candle with fewer of its 1-minute bars held is a data gap: recorded, no idea
 stop_atr: 1.0                   # the underlying's stop, in ATR(14) of the signal's candles: the study's walk (stop 1 ATR)
 strategies:
-  # ---- The five the owner named first, 6 Nov 2026, live from the Muhurat session of Sun 8 Nov ----
-  stock_breakout_ema920_45:
-    name: "Stock breakout, EMA 9/20, 45 min"
-    family: MY_STOCK_UP_EMA920_45
-    enabled: true
-    direction: breakout
-    universe: stock
-    evidence: "Test windows +0.306 R on 233 trades, 52.6 % wins, underlying move on replay bars, ASSUMED costs, no option premium. Did not beat the luck test."
-    backtest: {net_r: 0.306, trades: 233, win_pct: 52.6, source: "setup-search candidate 1 (T-3121), Layer B test windows"}
-    config:
-      timeframe_minutes: 45
-      ema: {average: EMA, fast: 9, slow: 20, cross_within_bars: 2}
-      volume: {enabled: true, min_ratio: 1.5}
-      supertrend: {require_green: false}
-      extras:
-        adx: {enabled: true, period: 14, min: 25.0}
-        days_to_expiry: {enabled: true, min: 2, max: 3}
-  stock_breakdown_ema921_30:
-    name: "Stock breakdown, EMA 9/21, 30 min"
-    family: MY_STOCK_DOWN_EMA921_30
-    enabled: true
-    direction: breakdown
-    universe: stock
-    evidence: "Test windows +0.717 R on 200 trades, 61.4 % wins, mostly in falling markets, underlying move on replay bars, ASSUMED costs, no option premium. Did not beat the luck test."
-    backtest: {net_r: 0.717, trades: 200, win_pct: 61.4, source: "setup-search candidate 2 (T-3121), Layer B test windows"}
-    config:
-      timeframe_minutes: 30
-      ema: {average: EMA, fast: 9, slow: 21, cross_within_bars: 5}
-      volume: {enabled: false}
-      supertrend: {require_green: false}
-      extras:
-        adx: {enabled: true, period: 14, min: 25.0, rising: true, rising_over_bars: 3}
-        gap: {enabled: true, side: with, min_pct: 0.5}
-        days_to_expiry: {enabled: true, min: 0, max: 1}
-  other_index_breakdown_dema513_45:
-    name: "Other indexes breakdown, DEMA 5/13, 45 min"
-    family: MY_INDEX_DOWN_DEMA513_45
-    enabled: true
-    direction: breakdown
-    universe: other_index
-    evidence: "Test windows +0.226 R on 198 trades, 53.0 % wins, underlying move on replay bars, ASSUMED costs, no option premium. Did not beat the luck test."
-    backtest: {net_r: 0.226, trades: 198, win_pct: 53.0, source: "setup-search candidate 3 (T-3121), Layer B test windows"}
-    config:
-      timeframe_minutes: 45
-      ema: {average: DEMA, fast: 5, slow: 13, cross_within_bars: 2}
-      volume: {enabled: false}
-      supertrend: {settings: [[10, 3]], require_green: true}
-      extras:
-        strength: {enabled: true}
-  banknifty_breakdown_dema1020_15:
-    name: "BANKNIFTY breakdown, DEMA 10/20, 15 min"
-    family: MY_BANKNIFTY_DOWN_DEMA1020_15
-    enabled: true
-    direction: breakdown
-    universe: BANKNIFTY
-    evidence: "Test windows +0.331 R on 122 trades, 49.7 % wins, nearly all from range days, underlying move on replay bars, ASSUMED costs, no option premium. Did not beat the luck test."
-    backtest: {net_r: 0.331, trades: 122, win_pct: 49.7, source: "setup-search candidate 4 (T-3121), Layer B test windows"}
-    config:
-      timeframe_minutes: 15
-      ema: {average: DEMA, fast: 10, slow: 20, cross_within_bars: 2}
-      volume: {enabled: false}
-      supertrend: {settings: [[7, 3], [10, 3]], require_green: true}
-      extras:
-        # the search's "NIFTY day with": NIFTY at least 0.15 % the trade's way since the open; it had no 60-minute check (20 = off)
-        nifty_day: {enabled: true, since_open_pct: 0.15, m60_against_max_pct: 20.0}
-  index_breakout_ema920_45:
-    name: "Index breakout, EMA 9/20, 45 min"
-    family: MY_INDEX_UP_EMA920_45
-    enabled: true
-    direction: breakout
-    universe: index
-    evidence: "+0.070 R on 625 trades (-0.05 to +0.19), 52.0 % wins across 5 indexes, close to zero, underlying move on replay bars, ASSUMED costs, no option premium. Did not beat the luck test."
-    backtest: {net_r: 0.07, trades: 625, win_pct: 52.0, source: "T-3121 study, candidate 5, not from the search"}
-    config:
-      timeframe_minutes: 45
-      ema: {average: EMA, fast: 9, slow: 20, cross_within_bars: 1}
-      volume: {enabled: false}
-      supertrend: {settings: [[7, 3], [10, 3]], require_green: true}
+  # ---- The five the owner named first, 6 Nov 2026, live from the Muhurat session of Sun 8 Nov. Values: T-3146 tuning on measured costs
+  # (local-data/reviews/2026-11-06-alert-review/setup-tuning.txt): tuned-1-no-expiry, tuned-2-no-expiry, tuned-3, tuned-4, tuned-6 ----
+  - id: stock-breakout-ema-45
+    name: "Stock breakout, DEMA 9/20, 45 min"
+    status: live
+    evidence: "exploratory tuned, did not beat the luck test: -0.025 R all years on 10649 replay trades, scored on later years -0.009 R, luck 95 % -0.003; no real premium, no holdout"
+    backtest: {net_r: -0.025, trades: 10649, win_pct: null, source: "setup-tuning tuned-1-no-expiry (T-3146), all years, underlying move, measured costs"}
+    settings: {"timeframe_minutes": 45, "ema": {"average": "DEMA", "fast": 9, "slow": 20, "cross_within_bars": 3, "only_that_candle": true}, "volume": {"enabled": true, "min_ratio": 1.5}, "supertrend": {"require_green": false}, "extras": {"direction": {"enabled": true, "side": "breakout"}, "who": {"enabled": true, "kind": "stock"}, "adx": {"enabled": true, "min": 25.0, "rising": false}}}
+    exit_plan: {stop_atr: 1.5, target_atr: null}
+    live_note: "Without the expiry filter"
+    watchlist: [KOTAKBANK, RECLTD, IDEA, YESBANK, COLPAL, ASTRAL, BAJFINANCE, MARICO, DIXON, CIPLA, INDUSINDBK, UPL, COALINDIA, CGPOWER, OIL, SBIN, PERSISTENT, ADANIENSOL, PIIND, SRF, ASIANPAINT, GAIL, NAUKRI, SHREECEM, PNBHOUSING, BAJAJFINSV]
+  - id: stock-breakdown-ema-30
+    name: "Stock breakdown, EMA 11/17, 30 min"
+    status: live
+    evidence: "exploratory tuned, barely past its luck line; up in 4 of 9 years: 0.106 R all years on 2181 replay trades, scored on later years 0.09 R, luck 95 % 0.069; no real premium, no holdout"
+    backtest: {net_r: 0.106, trades: 2181, win_pct: null, source: "setup-tuning tuned-2-no-expiry (T-3146), all years, underlying move, measured costs"}
+    settings: {"timeframe_minutes": 30, "ema": {"average": "EMA", "fast": 11, "slow": 17, "cross_within_bars": 3, "only_that_candle": true}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "extras": {"direction": {"enabled": true, "side": "breakdown"}, "who": {"enabled": true, "kind": "stock"}, "adx": {"enabled": true, "min": 25.0, "rising": true}, "gap": {"enabled": true, "side": "with", "min_pct": 0.5}, "time_window": {"enabled": true, "from_minutes_after_open": 0, "to_minutes_after_open": 180}}}
+    exit_plan: {stop_atr: 0.75, target_atr: 3.0}
+    live_note: "Without the expiry filter"
+    watchlist: [YESBANK, BHEL, BAJFINANCE, GMRAIRPORT, SAIL, OIL, ADANIPORTS, PNB, TCS, KOTAKBANK, FEDERALBNK, OFSS, VEDL, JSWSTEEL]
+  - id: other-index-breakdown-dema-45
+    name: "Other indexes breakdown, DEMA 7/11, 45 min"
+    status: live
+    evidence: "exploratory tuned, did not beat the luck test: loses at the measured spread on every other index: -0.256 R all years on 218 replay trades, scored on later years -0.281 R, luck 95 % -0.28; no real premium, no holdout"
+    backtest: {net_r: -0.256, trades: 218, win_pct: null, source: "setup-tuning tuned-3 (T-3146), all years, underlying move, measured costs"}
+    settings: {"timeframe_minutes": 45, "ema": {"average": "DEMA", "fast": 7, "slow": 11, "cross_within_bars": 2, "only_that_candle": false}, "volume": {"enabled": false}, "supertrend": {"settings": [[10, 3]], "require_green": true, "require_flip": false}, "extras": {"direction": {"enabled": true, "side": "breakdown"}, "who": {"enabled": true, "kind": "other_index"}, "strength": {"enabled": true}}}
+    exit_plan: {stop_atr: 1.5, target_atr: 2.5}
+    watchlist: []                # empty: fires nothing, stays on the list; add a root (FINNIFTY, MIDCPNIFTY) to watch it
+  - id: banknifty-breakdown-dema-15
+    name: "BANKNIFTY breakdown, DEMA 10/21, 15 min"
+    status: live
+    evidence: "exploratory tuned, did not beat the luck test: 0.516 R all years on 184 replay trades, scored on later years 0.459 R, luck 95 % 0.788; no real premium, no holdout"
+    backtest: {net_r: 0.516, trades: 184, win_pct: null, source: "setup-tuning tuned-4 (T-3146), all years, underlying move, measured costs"}
+    settings: {"timeframe_minutes": 15, "ema": {"average": "DEMA", "fast": 10, "slow": 21, "cross_within_bars": 2, "only_that_candle": false}, "volume": {"enabled": false}, "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": true, "require_flip": false}, "extras": {"direction": {"enabled": true, "side": "breakdown"}, "who": {"enabled": true, "kind": "BANKNIFTY"}, "nifty_day": {"enabled": true, "side": "with", "since_open_pct": 0.3, "m60_against_max_pct": 20.0}, "time_window": {"enabled": true, "from_minutes_after_open": 0, "to_minutes_after_open": 225}}}
+    exit_plan: {stop_atr: 0.75, target_atr: 3.0}
+    watchlist: [BANKNIFTY]
+  - id: index-breakout-ema-45
+    name: "Index breakout, NIFTY and BANKNIFTY, EMA 10/22, 45 min"
+    status: live
+    evidence: "exploratory tuned, did not beat the luck test: 0.287 R all years on 254 replay trades, scored on later years 0.216 R, luck 95 % 0.22; no real premium, no holdout"
+    backtest: {net_r: 0.287, trades: 254, win_pct: null, source: "setup-tuning tuned-6 (T-3146), all years, underlying move, measured costs"}
+    settings: {"timeframe_minutes": 45, "ema": {"average": "EMA", "fast": 10, "slow": 22, "cross_within_bars": 1, "only_that_candle": false}, "volume": {"enabled": false}, "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": true, "require_flip": false}, "extras": {"direction": {"enabled": true, "side": "breakout"}, "who": {"enabled": true, "kind": "index"}, "time_window": {"enabled": true, "from_minutes_after_open": 0, "to_minutes_after_open": 225}}}
+    exit_plan: {stop_atr: 0.75, target_atr: 3.0}
+    watchlist: [BANKNIFTY, NIFTY]
+  # ---- The owner's own method, added 7 Nov: a trend already running, held overnight. Until the running-trend setting arrives (T-3154),
+  # "cross within 20 candles" stands for "fast above slow, no fresh cross needed": cross_within_bars is the value it replaces ----
+  - id: late-day-index-calls
+    name: "Late-day index calls"
+    status: live
+    evidence: "From your own 16 sessions, one rising market; years test running."
+    live_note: "Plan closes today; your method holds overnight"
+    settings: {"timeframe_minutes": 45, "ema": {"fast": 9, "slow": 20, "cross_within_bars": 20, "average": "DEMA"}, "volume": {"enabled": false}, "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": true}, "extras": {"who": {"enabled": true, "kind": "index"}, "direction": {"enabled": true, "side": "breakout"}, "time_window": {"enabled": true, "from_minutes_after_open": 255, "to_minutes_after_open": 375}}}
+  - id: strong-running-trend
+    name: "Strong running trend"
+    status: live
+    evidence: "From your own 16 sessions, one rising market; years test running."
+    live_note: "Plan closes today; your method holds overnight"
+    settings: {"timeframe_minutes": 45, "ema": {"fast": 9, "slow": 20, "cross_within_bars": 20, "average": "DEMA"}, "volume": {"enabled": false}, "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": true}, "extras": {"rsi": {"enabled": true, "period": 14, "min": 60.0, "max": 100.0}, "direction": {"enabled": true, "side": "breakout"}}}
   # ---- The other setups with a somewhat positive line on the recorded ideas (real premiums, one rising month). On 7.5 years of
   # replay bars the same crosses are about zero or below: each evidence line says so ----
-  ema920_30_breakout:
+  - id: ema-9-20-30-breakout
     name: "EMA 9/20 cross, 30 min breakout"
-    family: MY_UP_EMA920_30
-    enabled: true
-    direction: breakout
-    universe: all
-    evidence: "+0.060 R on 61 recorded option ideas (-0.25 to +0.37), one rising month; on 7.5 years of stock bars the same cross loses. Did not beat the luck test."
-    backtest: {net_r: 0.06, trades: 61, win_pct: null, source: "ema-cross-timeframes, Layer A, recorded ideas with this cross"}
-    config:
-      timeframe_minutes: 30
-      ema: {average: EMA, fast: 9, slow: 20, cross_within_bars: 1}
-      volume: {enabled: false}
-      supertrend: {require_green: false}
-  ema920_45_breakout:
+    status: live
+    evidence: "exploratory, did not beat the luck test: +0.06 R on 61 recorded option ideas, one rising month; on 7.5 years of stock bars the same cross loses"
+    backtest: {net_r: 0.06, trades: 61, win_pct: null, source: "ema-cross-timeframes, recorded ideas with this cross"}
+    settings: {"timeframe_minutes": 30, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "extras": {"direction": {"enabled": true, "side": "breakout"}}}
+  - id: ema-9-20-45-breakout
     name: "EMA 9/20 cross, 45 min breakout"
-    family: MY_UP_EMA920_45
-    enabled: true
-    direction: breakout
-    universe: all
-    evidence: "+0.230 R on 60 recorded option ideas (-0.01 to +0.47), one rising month; on 7.5 years of stock bars the same cross loses. Did not beat the luck test."
-    backtest: {net_r: 0.23, trades: 60, win_pct: null, source: "ema-cross-timeframes, Layer A, recorded ideas with this cross"}
-    config:
-      timeframe_minutes: 45
-      ema: {average: EMA, fast: 9, slow: 20, cross_within_bars: 1}
-      volume: {enabled: false}
-      supertrend: {require_green: false}
-  dema1020_60_breakout:
+    status: live
+    evidence: "exploratory, did not beat the luck test: +0.23 R on 60 recorded option ideas, one rising month; on 7.5 years of stock bars the same cross loses"
+    backtest: {net_r: 0.23, trades: 60, win_pct: null, source: "ema-cross-timeframes, recorded ideas with this cross"}
+    settings: {"timeframe_minutes": 45, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "extras": {"direction": {"enabled": true, "side": "breakout"}}}
+  - id: dema-10-20-60-breakout
     name: "DEMA 10/20 cross, 60 min breakout"
-    family: MY_UP_DEMA1020_60
-    enabled: true
-    direction: breakout
-    universe: all
-    evidence: "+0.183 R on 44 recorded option ideas (-0.06 to +0.49), one rising month; no edge on 7.5 years of bars. Did not beat the luck test."
-    backtest: {net_r: 0.183, trades: 44, win_pct: null, source: "ema-cross-timeframes, Layer A, recorded ideas with this cross"}
-    config:
-      timeframe_minutes: 60
-      ema: {average: DEMA, fast: 10, slow: 20, cross_within_bars: 1}
-      volume: {enabled: false}
-      supertrend: {require_green: false}
-  dema1020_15_breakdown:
+    status: live
+    evidence: "exploratory, did not beat the luck test: +0.18 R on 44 recorded option ideas, one rising month; no edge on 7.5 years of bars"
+    backtest: {net_r: 0.183, trades: 44, win_pct: null, source: "ema-cross-timeframes, recorded ideas with this cross"}
+    settings: {"timeframe_minutes": 60, "ema": {"average": "DEMA", "fast": 10, "slow": 20}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "extras": {"direction": {"enabled": true, "side": "breakout"}}}
+  - id: dema-10-20-15-breakdown
     name: "DEMA 10/20 cross, 15 min breakdown"
-    family: MY_DOWN_DEMA1020_15
-    enabled: true
-    direction: breakdown
-    universe: all
-    evidence: "+0.195 R on 30 recorded option ideas (-0.39 to +0.56), mostly one day (-0.157 without it); no edge on 7.5 years of bars. Did not beat the luck test."
-    backtest: {net_r: 0.195, trades: 30, win_pct: null, source: "ema-cross-timeframes, Layer A, recorded ideas with this cross"}
-    config:
-      timeframe_minutes: 15
-      ema: {average: DEMA, fast: 10, slow: 20, cross_within_bars: 1}
-      volume: {enabled: false}
-      supertrend: {require_green: false}
+    status: live
+    evidence: "exploratory, did not beat the luck test: +0.20 R on 30 recorded option ideas, mostly one day (-0.16 without it); no edge on 7.5 years of bars"
+    backtest: {net_r: 0.195, trades: 30, win_pct: null, source: "ema-cross-timeframes, recorded ideas with this cross"}
+    settings: {"timeframe_minutes": 15, "ema": {"average": "DEMA", "fast": 10, "slow": 20}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "extras": {"direction": {"enabled": true, "side": "breakdown"}}}
+  # ---- Research only: run in Test a setup ----
+  - id: ema-9-20-supertrend
+    name: "EMA 9/20 + Supertrend"
+    status: research
+    evidence: "exploratory: 17 ideas with a result in 8 days, +0.15 R, the range crosses zero, nearly all from one idea"
+    settings: {}
+  - id: dema-10-20-supertrend
+    name: "DEMA 10/20 + Supertrend"
+    status: research
+    evidence: "exploratory: on stocks at 15 minutes, breakout -0.32 R on 36 ideas, breakdown +0.17 R on 13, range crosses zero"
+    settings: {"ema": {"average": "DEMA", "fast": 10, "slow": 20}}

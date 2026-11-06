@@ -1,0 +1,734 @@
+{
+ "refreshed": "2026-11-06",
+ "source": "Saved reports of 6 Nov: setup-search, ema-cross-timeframes and setup-ema-supertrend (exploratory, no holdout read)",
+ "cards": {
+  "ema-9-20-supertrend": {
+   "label": "Exploratory, chosen after seeing 6 Nov",
+   "runs_on": "A rerun here tests the same recorded ideas, on real premiums.",
+   "result": {
+    "net_r": 0.148,
+    "ci": [
+     -0.44,
+     0.69
+    ],
+    "words": "Net per trade on recorded ideas, 15 Oct to 6 Nov; the range is by whole days"
+   },
+   "sample": {
+    "trades": 17,
+    "words": "30 option ideas qualified of 2,103; 17 have a result, in 8 days, in a rising market"
+   },
+   "facts": [
+    {
+     "label": "Without 6 Nov, net per trade",
+     "value": 0.021,
+     "kind": "r"
+    },
+    {
+     "label": "After realistic spread",
+     "value": 0.033,
+     "kind": "r"
+    },
+    {
+     "label": "Total, one lot each",
+     "value": 32724,
+     "kind": "rupees"
+    },
+    {
+     "label": "Calls, 10 ideas",
+     "value": 0.393,
+     "kind": "r"
+    },
+    {
+     "label": "Puts, 7 ideas",
+     "value": -0.202,
+     "kind": "r"
+    },
+    {
+     "label": "Replay history, stock breakout",
+     "value": -0.199,
+     "kind": "r"
+    },
+    {
+     "label": "Replay history, stock breakdown",
+     "value": -0.087,
+     "kind": "r"
+    },
+    {
+     "label": "Basis",
+     "value": "Real recorded premiums, paper fills. Replay rows: the underlying's move, 2016 to 2024, after an assumed cost",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "54 nearby settings: EMA 9/20 and 9/21; volume 1.2, 1.5 and 2 times; crossed within 1, 2 and 3 candles; each Supertrend alone and both.",
+     "Two other readings of crossing Supertrend, and judging at the first card instead of at entry.",
+     "6 candle lengths, 5 to 60 minutes, and with no volume or Supertrend rule (T-3121)."
+    ],
+    "helped": [
+     "Crossed within 3 candles was the steadiest: 64 ideas, +0.16 R, +0.14 R without 6 Nov. Its range still touches zero.",
+     "On replay history, price on the right side of VWAP in 19 of 24 stock groups, and NIFTY already 0.5 % or more the trade's way."
+    ],
+    "did_not": [
+     "Almost all the profit is one idea, GLENMARK, on the day the setup was chosen after.",
+     "The crossover itself has no edge at any candle length on replay history.",
+     "Supertrend barely filters these ideas, and is no better for stocks. Large volume gave no steady help.",
+     "No index idea qualified: 0 of 24."
+    ],
+    "tries": 57,
+    "tries_words": "Counted in the first study of this setup (T-3103)."
+   }
+  },
+  "dema-10-20-supertrend": {
+   "label": "Exploratory, no edge against EMA 9/20",
+   "runs_on": "A rerun here tests the same recorded ideas, on real premiums.",
+   "result": {
+    "net_r": -0.316,
+    "ci": [
+     -0.7,
+     -0.16
+    ],
+    "words": "Net per trade, stock option breakouts on recorded ideas at 15 minutes; the range is by whole days"
+   },
+   "sample": {
+    "trades": 36,
+    "words": "59 stock option breakouts qualified, 36 have a result; breakdowns 27 and 13; 15 Oct to 6 Nov, a rising market"
+   },
+   "facts": [
+    {
+     "label": "Stock option breakdown, 13 ideas",
+     "value": 0.171,
+     "kind": "r"
+    },
+    {
+     "label": "Breakdown range low",
+     "value": -0.64,
+     "kind": "r"
+    },
+    {
+     "label": "Breakdown range high",
+     "value": 0.77,
+     "kind": "r"
+    },
+    {
+     "label": "Breakout total, one lot each",
+     "value": -26376,
+     "kind": "rupees"
+    },
+    {
+     "label": "Breakdown total, one lot each",
+     "value": 7814,
+     "kind": "rupees"
+    },
+    {
+     "label": "Replay history, stock breakout",
+     "value": -0.183,
+     "kind": "r"
+    },
+    {
+     "label": "Replay history, stock breakdown",
+     "value": -0.063,
+     "kind": "r"
+    },
+    {
+     "label": "Basis",
+     "value": "Real recorded premiums, paper fills. Replay rows: the underlying's move, 2016 to 2024, after an assumed cost",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "DEMA 10/20 at 6 candle lengths, 5 to 60 minutes, each direction, with and without volume and Supertrend (T-3121).",
+     "Compared with EMA 9/20 in 24 groups."
+    ],
+    "helped": [
+     "It signals 1.2 to 2.2 candles before the EMA, first 57 to 73 % of the time.",
+     "Stock 10 minute breakdown beats the EMA after the correction, by a little: both still lose."
+    ],
+    "did_not": [
+     "It whipsaws more and is about 1.7 times as frequent. Net per trade on stocks is within 0.02 R of the EMA.",
+     "On indexes at 45 and 60 minutes it is clearly worse. The crosses only DEMA has are the worst group."
+    ],
+    "tries": 12300,
+    "tries_words": "Comparisons registered for the EMA and DEMA study, shared by both setups (T-3121)."
+   }
+  },
+  "stock-breakout-ema-45": {
+   "label": "Exploratory, did not beat the luck test",
+   "runs_on": "A rerun here tests the recorded ideas since 31 Aug on real premiums: a different sample from the report's figure, and far fewer ideas pass.",
+   "result": {
+    "net_r": 0.306,
+    "ci": [
+     0.098,
+     0.32
+    ],
+    "words": "Net per trade in the test windows; the range is over all years"
+   },
+   "sample": {
+    "trades": 233,
+    "words": "392 replay trades in all years, about 52 a year, 8 of 8 years above zero"
+   },
+   "facts": [
+    {
+     "label": "After the assumed stress cost",
+     "value": 0.227,
+     "kind": "r"
+    },
+    {
+     "label": "All years, net per trade",
+     "value": 0.211,
+     "kind": "r"
+    },
+    {
+     "label": "Won",
+     "value": 52.6,
+     "kind": "pct"
+    },
+    {
+     "label": "Average win",
+     "value": 1.075,
+     "kind": "r"
+    },
+    {
+     "label": "Average loss",
+     "value": -0.745,
+     "kind": "r"
+    },
+    {
+     "label": "Worst year",
+     "value": 0.042,
+     "kind": "r"
+    },
+    {
+     "label": "Basis",
+     "value": "Test windows of the replay history, 2020 to 2024: the underlying's move, no option premium, after an assumed 0.07 % of spot",
+     "kind": "text"
+    },
+    {
+     "label": "Against it",
+     "value": "Only about 2 days a month, and the 2-3 day window has no clear reason behind it",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "The search over 8,226,062 combinations with enough trades: EMA or DEMA, 7 period pairs, 6 candle lengths, 2 directions, 5 entries, 4 groups, up to 3 of 15 filters together.",
+     "Chosen on the earlier years, scored on the next years in rolling splits, then against 200 shuffled runs of the same search."
+    ],
+    "helped": [
+     "Nearby periods agree: 8/21 +0.359 R, 9/21 +0.295 R.",
+     "2-3 days to expiry recurs in all 20 of the top 20; the 45 minute breakout is also the best line on the recorded ideas."
+    ],
+    "did_not": [
+     "Nothing here beats the luck line for stock breakouts: real best +0.374 R, luck typical +0.404, luck 95 % line +0.512.",
+     "Fewer than 5 recorded ideas passed it on real premiums: too few to read."
+    ],
+    "tries": 8226062,
+    "tries_words": "Carried from the search: every candidate named from it carries this total."
+   }
+  },
+  "stock-breakdown-ema-30": {
+   "label": "Exploratory, did not beat the luck test",
+   "runs_on": "A rerun here tests the recorded ideas since 31 Aug on real premiums: a different sample from the report's figure, and far fewer ideas pass.",
+   "result": {
+    "net_r": 0.717,
+    "ci": [
+     0.046,
+     0.974
+    ],
+    "words": "Net per trade in the test windows; the range is over all years"
+   },
+   "sample": {
+    "trades": 200,
+    "words": "303 replay trades in all years, about 40 a year, 8 of 8 years above zero"
+   },
+   "facts": [
+    {
+     "label": "After the assumed stress cost",
+     "value": 0.56,
+     "kind": "r"
+    },
+    {
+     "label": "All years, net per trade",
+     "value": 0.555,
+     "kind": "r"
+    },
+    {
+     "label": "Won",
+     "value": 61.4,
+     "kind": "pct"
+    },
+    {
+     "label": "Average win",
+     "value": 1.43,
+     "kind": "r"
+    },
+    {
+     "label": "Average loss",
+     "value": -0.835,
+     "kind": "r"
+    },
+    {
+     "label": "Worst year",
+     "value": 0.051,
+     "kind": "r"
+    },
+    {
+     "label": "Basis",
+     "value": "Test windows of the replay history, 2020 to 2024: the underlying's move, no option premium, after an assumed 0.07 % of spot",
+     "kind": "text"
+    },
+    {
+     "label": "Against it",
+     "value": "Mostly falling markets; few days, wide range; expiry-day stock trades are the hardest to fill",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "The search over 8,226,062 combinations with enough trades: EMA or DEMA, 7 period pairs, 6 candle lengths, 2 directions, 5 entries, 4 groups, up to 3 of 15 filters together.",
+     "Chosen on the earlier years, scored on the next years in rolling splits, then against 200 shuffled runs of the same search."
+    ],
+    "helped": [
+     "10/20 agrees: +0.678 R.",
+     "Gap with the trade and 0-1 days to expiry recur in the top 20."
+    ],
+    "did_not": [
+     "Real best +0.741 R against luck typical +0.733 and 95 % line +0.841.",
+     "Fewer than 5 recorded ideas passed it on real premiums: too few to read."
+    ],
+    "tries": 8226062,
+    "tries_words": "Carried from the search: every candidate named from it carries this total."
+   }
+  },
+  "other-index-breakdown-dema-45": {
+   "label": "Exploratory, did not beat the luck test",
+   "runs_on": "A rerun here tests the recorded ideas since 31 Aug on real premiums: a different sample from the report's figure, and far fewer ideas pass.",
+   "result": {
+    "net_r": 0.226,
+    "ci": [
+     0.045,
+     0.331
+    ],
+    "words": "Net per trade in the test windows; the range is over all years"
+   },
+   "sample": {
+    "trades": 198,
+    "words": "315 replay trades in all years, about 42 a year, 6 of 8 years above zero"
+   },
+   "facts": [
+    {
+     "label": "After the assumed stress cost",
+     "value": 0.17,
+     "kind": "r"
+    },
+    {
+     "label": "All years, net per trade",
+     "value": 0.194,
+     "kind": "r"
+    },
+    {
+     "label": "Won",
+     "value": 53.0,
+     "kind": "pct"
+    },
+    {
+     "label": "Average win",
+     "value": 1.141,
+     "kind": "r"
+    },
+    {
+     "label": "Average loss",
+     "value": -0.875,
+     "kind": "r"
+    },
+    {
+     "label": "Worst year",
+     "value": -0.115,
+     "kind": "r"
+    },
+    {
+     "label": "Basis",
+     "value": "Test windows of the replay history, 2020 to 2024: the underlying's move, no option premium, after an assumed 0.07 % of spot",
+     "kind": "text"
+    },
+    {
+     "label": "Against it",
+     "value": "6 of 8 years above zero; falling markets do worst",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "The search over 8,226,062 combinations with enough trades: EMA or DEMA, 7 period pairs, 6 candle lengths, 2 directions, 5 entries, 4 groups, up to 3 of 15 filters together.",
+     "Chosen on the earlier years, scored on the next years in rolling splits, then against 200 shuffled runs of the same search."
+    ],
+    "helped": [
+     "Stronger than NIFTY the trade's way, with Supertrend 10,3."
+    ],
+    "did_not": [
+     "Real best +0.249 R against luck typical +0.328 and 95 % line +0.419.",
+     "Falling markets do worst: -0.05 R. Fewer than 5 recorded ideas passed on real premiums."
+    ],
+    "tries": 8226062,
+    "tries_words": "Carried from the search: every candidate named from it carries this total."
+   }
+  },
+  "banknifty-breakdown-dema-15": {
+   "label": "Exploratory, did not beat the luck test",
+   "runs_on": "A rerun here tests the recorded ideas since 31 Aug on real premiums: a different sample from the report's figure, and far fewer ideas pass.",
+   "result": {
+    "net_r": 0.331,
+    "ci": [
+     -0.005,
+     0.31
+    ],
+    "words": "Net per trade in the test windows; the range is over all years"
+   },
+   "sample": {
+    "trades": 122,
+    "words": "286 replay trades in all years, about 38 a year, 5 of 8 years above zero"
+   },
+   "facts": [
+    {
+     "label": "After the assumed stress cost",
+     "value": 0.222,
+     "kind": "r"
+    },
+    {
+     "label": "All years, net per trade",
+     "value": 0.151,
+     "kind": "r"
+    },
+    {
+     "label": "Won",
+     "value": 49.7,
+     "kind": "pct"
+    },
+    {
+     "label": "Average win",
+     "value": 1.468,
+     "kind": "r"
+    },
+    {
+     "label": "Average loss",
+     "value": -1.147,
+     "kind": "r"
+    },
+    {
+     "label": "Worst year",
+     "value": -0.196,
+     "kind": "r"
+    },
+    {
+     "label": "Basis",
+     "value": "Test windows of the replay history, 2020 to 2024: the underlying's move, no option premium, after an assumed 0.07 % of spot",
+     "kind": "text"
+    },
+    {
+     "label": "Against it",
+     "value": "5 of 8 years above zero; nearly all from range days",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "The search over 8,226,062 combinations with enough trades: EMA or DEMA, 7 period pairs, 6 candle lengths, 2 directions, 5 entries, 4 groups, up to 3 of 15 filters together.",
+     "Chosen on the earlier years, scored on the next years in rolling splits, then against 200 shuffled runs of the same search."
+    ],
+    "helped": [
+     "NIFTY already the same way, and both Supertrends: NIFTY day recurs in 16 of the top 20."
+    ],
+    "did_not": [
+     "Real best +0.331 R against luck typical +0.340 and 95 % line +0.374.",
+     "No recorded idea passed it on real premiums."
+    ],
+    "tries": 8226062,
+    "tries_words": "Carried from the search: every candidate named from it carries this total."
+   }
+  },
+  "index-breakout-ema-45": {
+   "label": "Exploratory, did not beat the luck test",
+   "runs_on": "A rerun here tests the recorded ideas since 31 Aug on real premiums: a different sample from the report's figure, and far fewer ideas pass.",
+   "result": {
+    "net_r": 0.07,
+    "ci": [
+     -0.05,
+     0.19
+    ],
+    "words": "Net per trade on replay history, 5 indexes, 2016 to 2024; the range is by whole days"
+   },
+   "sample": {
+    "trades": 625,
+    "words": "625 trades; earlier years +0.064 R, later years +0.078 R"
+   },
+   "facts": [
+    {
+     "label": "Won",
+     "value": 52.0,
+     "kind": "pct"
+    },
+    {
+     "label": "Cross alone against its control",
+     "value": "About 0.2 R better, in both windows, after the correction",
+     "kind": "text"
+    },
+    {
+     "label": "Basis",
+     "value": "From the T-3121 study, not the search: the underlying's move, no option premium, after an assumed 0.07 % of spot",
+     "kind": "text"
+    },
+    {
+     "label": "Against it",
+     "value": "Net per trade is close to zero; on 7.5 years of stocks the same cross loses",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "EMA 9/20 and DEMA 10/20 at 6 candle lengths on stocks and indexes, each direction, with the owner's rules (T-3121)."
+    ],
+    "helped": [
+     "The cross alone beats evenly spaced candles at 45 and 60 minutes on indexes: the one such result that holds in both windows.",
+     "It has the fewest choices behind it."
+    ],
+    "did_not": [
+     "No line has its range clear of zero. Volume cannot be read on an index in replay.",
+     "DEMA is clearly worse here."
+    ],
+    "tries": 12300,
+    "tries_words": "Comparisons registered for the EMA and DEMA study (T-3121)."
+   }
+  },
+  "ema-9-20-30-breakout": {
+   "label": "Exploratory, did not beat the luck test",
+   "runs_on": "A rerun here tests the same recorded ideas, on real premiums.",
+   "result": {
+    "net_r": 0.06,
+    "ci": [
+     -0.25,
+     0.37
+    ],
+    "words": "Net per recorded option idea with this cross, real premiums after real costs, one rising month; the range is by whole days"
+   },
+   "sample": {
+    "trades": 61,
+    "words": "61 recorded ideas with a result"
+   },
+   "facts": [
+    {
+     "label": "Basis",
+     "value": "The recorded ideas that happened to have this cross (T-3121), not every cross",
+     "kind": "text"
+    },
+    {
+     "label": "Against it",
+     "value": "On 7.5 years of stock bars the same cross loses",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "EMA 9/20 and DEMA 10/20 at 6 candle lengths on stocks and indexes, each direction (T-3121)."
+    ],
+    "helped": [
+     "This line was among the somewhat positive ones on recorded ideas."
+    ],
+    "did_not": [
+     "On 7.5 years of stock bars the same cross loses"
+    ],
+    "tries": 12300,
+    "tries_words": "Comparisons registered for the EMA and DEMA study (T-3121)."
+   }
+  },
+  "ema-9-20-45-breakout": {
+   "label": "Exploratory, did not beat the luck test",
+   "runs_on": "A rerun here tests the same recorded ideas, on real premiums.",
+   "result": {
+    "net_r": 0.23,
+    "ci": [
+     -0.01,
+     0.47
+    ],
+    "words": "Net per recorded option idea with this cross, real premiums after real costs, one rising month; the range is by whole days"
+   },
+   "sample": {
+    "trades": 60,
+    "words": "60 recorded ideas with a result"
+   },
+   "facts": [
+    {
+     "label": "Basis",
+     "value": "The recorded ideas that happened to have this cross (T-3121), not every cross",
+     "kind": "text"
+    },
+    {
+     "label": "Against it",
+     "value": "On 7.5 years of stock bars the same cross loses",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "EMA 9/20 and DEMA 10/20 at 6 candle lengths on stocks and indexes, each direction (T-3121)."
+    ],
+    "helped": [
+     "This line was among the somewhat positive ones on recorded ideas."
+    ],
+    "did_not": [
+     "On 7.5 years of stock bars the same cross loses"
+    ],
+    "tries": 12300,
+    "tries_words": "Comparisons registered for the EMA and DEMA study (T-3121)."
+   }
+  },
+  "dema-10-20-60-breakout": {
+   "label": "Exploratory, did not beat the luck test",
+   "runs_on": "A rerun here tests the same recorded ideas, on real premiums.",
+   "result": {
+    "net_r": 0.183,
+    "ci": [
+     -0.06,
+     0.49
+    ],
+    "words": "Net per recorded option idea with this cross, real premiums after real costs, one rising month; the range is by whole days"
+   },
+   "sample": {
+    "trades": 44,
+    "words": "44 recorded ideas with a result"
+   },
+   "facts": [
+    {
+     "label": "Basis",
+     "value": "The recorded ideas that happened to have this cross (T-3121), not every cross",
+     "kind": "text"
+    },
+    {
+     "label": "Against it",
+     "value": "No edge on 7.5 years of bars",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "EMA 9/20 and DEMA 10/20 at 6 candle lengths on stocks and indexes, each direction (T-3121)."
+    ],
+    "helped": [
+     "This line was among the somewhat positive ones on recorded ideas."
+    ],
+    "did_not": [
+     "No edge on 7.5 years of bars"
+    ],
+    "tries": 12300,
+    "tries_words": "Comparisons registered for the EMA and DEMA study (T-3121)."
+   }
+  },
+  "dema-10-20-15-breakdown": {
+   "label": "Exploratory, did not beat the luck test",
+   "runs_on": "A rerun here tests the same recorded ideas, on real premiums.",
+   "result": {
+    "net_r": 0.195,
+    "ci": [
+     -0.39,
+     0.56
+    ],
+    "words": "Net per recorded option idea with this cross, real premiums after real costs, one rising month; the range is by whole days"
+   },
+   "sample": {
+    "trades": 30,
+    "words": "30 recorded ideas with a result"
+   },
+   "facts": [
+    {
+     "label": "Basis",
+     "value": "The recorded ideas that happened to have this cross (T-3121), not every cross",
+     "kind": "text"
+    },
+    {
+     "label": "Against it",
+     "value": "Mostly one day: -0.157 R without it; no edge on 7.5 years of bars",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "EMA 9/20 and DEMA 10/20 at 6 candle lengths on stocks and indexes, each direction (T-3121)."
+    ],
+    "helped": [
+     "This line was among the somewhat positive ones on recorded ideas."
+    ],
+    "did_not": [
+     "Mostly one day: -0.157 R without it; no edge on 7.5 years of bars"
+    ],
+    "tries": 12300,
+    "tries_words": "Comparisons registered for the EMA and DEMA study (T-3121)."
+   }
+  },
+  "late-day-index-calls": {
+   "label": "Exploratory, from the owner's own sessions",
+   "runs_on": "A rerun here tests the recorded ideas on real premiums: a different sample from the owner's own trades.",
+   "result": {
+    "net_r": null,
+    "ci": null,
+    "words": "No figure yet: the years test is running (T-3154)"
+   },
+   "sample": {
+    "trades": null,
+    "words": "From your own 16 sessions, one rising market"
+   },
+   "facts": [
+    {
+     "label": "Against it",
+     "value": "One rising market; the plan closes the same day while your method holds overnight",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "Read from your own trades of 16 sessions."
+    ],
+    "helped": [
+     "It is how you have traded: the settings were read from your own trades."
+    ],
+    "did_not": [
+     "Not tested over the years yet."
+    ],
+    "tries": 1,
+    "tries_words": "One reading of your own trades; the years test is running (T-3154)."
+   }
+  },
+  "strong-running-trend": {
+   "label": "Exploratory, from the owner's own sessions",
+   "runs_on": "A rerun here tests the recorded ideas on real premiums: a different sample from the owner's own trades.",
+   "result": {
+    "net_r": null,
+    "ci": null,
+    "words": "No figure yet: the years test is running (T-3154)"
+   },
+   "sample": {
+    "trades": null,
+    "words": "From your own 16 sessions, one rising market"
+   },
+   "facts": [
+    {
+     "label": "Against it",
+     "value": "One rising market; the plan closes the same day while your method holds overnight",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "Read from your own trades of 16 sessions."
+    ],
+    "helped": [
+     "It is how you have traded: the settings were read from your own trades."
+    ],
+    "did_not": [
+     "Not tested over the years yet."
+    ],
+    "tries": 1,
+    "tries_words": "One reading of your own trades; the years test is running (T-3154)."
+   }
+  }
+ }
+}

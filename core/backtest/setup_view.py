@@ -20,6 +20,7 @@ KEEP_FOR_ONE_LINE = ("ideas", "priced", "sessions", "t1", "t2", "t3", "stopped",
                      "ci95", "rs_per_lot", "rs_total", "stress_r", "stress_rs_per_lot")
 PROOF_KEY = ("ALERT_FILTER_SETUP", "ANY", "ANY")   # no backtest row carries it: the rule's backtest check fails closed
 IDEAS_SHOWN = 200          # the longest list the page draws; the count of the rest is said
+NEAR_SHOWN = 40            # T-3129: the ideas that did not qualify, closest first, each with its chart
 
 # path -> (label, one line of help). A new parameter without words fails test_every_parameter_has_plain_words.
 WORDS: dict[str, tuple[str, str]] = {
@@ -43,6 +44,19 @@ WORDS: dict[str, tuple[str, str]] = {
     "extras.adx.enabled": ("Need trend strength (ADX)", "A crossover in a flat, choppy market is usually noise."),
     "extras.adx.period": ("ADX period (candles)", "The candles the trend strength is measured over."),
     "extras.adx.min": ("ADX at least", "Higher asks for a stronger trend."),
+    "extras.adx.rising": ("ADX must be rising", "Trend strength higher than it was a few candles ago."),
+    "extras.adx.rising_over_bars": ("Rising over (candles)", "Compared with the ADX this many candles back."),
+    "extras.days_to_expiry.enabled": ("Only near an expiry", "Calendar days from the idea's day to its contract's expiry. A cash idea has no expiry, so it reads as no data."),
+    "extras.days_to_expiry.min": ("Days to expiry from", "0 is expiry day."),
+    "extras.days_to_expiry.max": ("Days to expiry to", "The last day counted."),
+    "extras.gap.enabled": ("Need a gap at the open", "Today's first price against yesterday's close."),
+    "extras.gap.side": ("Which gap", "With the idea means up for a buyer of a call; against is the opposite."),
+    "extras.gap.min_pct": ("Gap at least (%)", "Smaller than this counts as no gap."),
+    "extras.strength.enabled": ("Need it stronger than NIFTY", "Moved further than NIFTY since the open, the idea's way."),
+    "extras.direction.enabled": ("Only one direction", "Breakouts are bought calls and stocks; breakdowns are bought puts."),
+    "extras.direction.side": ("Direction", "The direction kept."),
+    "extras.who.enabled": ("Only one kind of symbol", "Keeps ideas on stocks only, or on the indexes named."),
+    "extras.who.kind": ("Symbols", "The ideas kept."),
     "extras.vwap.enabled": ("Need price on the right side of VWAP", "Today's average traded price: buyers ahead of it, sellers behind."),
     "extras.rsi.enabled": ("Need momentum in a band (RSI)", "Strong enough to move, not already stretched; mirrored for a bought put."),
     "extras.rsi.period": ("RSI period (candles)", "The candles momentum is measured over."),
@@ -58,7 +72,8 @@ WORDS: dict[str, tuple[str, str]] = {
     "extras.spread.max_pct": ("Spread at most (%)", "Of the option's middle price at entry."),
     "extras.premium.enabled": ("Limit the cost of a lot", "A dear lot risks more per idea and needs a larger move to pay its costs."),
     "extras.premium.max_rupees_per_lot": ("Cost of a lot at most (₹)", "Premium times lot size."),
-    "extras.nifty_day.enabled": ("Need the idea with the NIFTY day", "The idea is on the side NIFTY has moved today, as the card's own check."),
+    "extras.nifty_day.enabled": ("Need a NIFTY day check", "NIFTY's move today against the idea's side, as the card's own check."),
+    "extras.nifty_day.side": ("NIFTY day must be", "With the idea, or against it."),
     "extras.nifty_day.since_open_pct": ("NIFTY moved since the open at least (%)", "How far from the open counts as a direction."),
     "extras.nifty_day.m60_against_max_pct": ("Last hour against it at most (%)", "How far the last hour may have gone the other way."),
 }
@@ -67,7 +82,12 @@ CHOICES = {"timeframe_minutes": [{"value": m, "label": f"{m} minutes"} for m in 
            "ema.average": [{"value": a, "label": a} for a in af.AVERAGES],
            "supertrend.min_timeframe_minutes": [{"value": m, "label": f"{m} minutes"} for m in af.SUPERTREND_TIMEFRAMES],
            "evaluate_at": [{"value": "entry", "label": "the entry (else the first card)"}, {"value": "card", "label": "the first card"}],
-           "supertrend.flip_scope": [{"value": "all", "label": "every one"}, {"value": "any", "label": "at least one"}]}
+           "supertrend.flip_scope": [{"value": "all", "label": "every one"}, {"value": "any", "label": "at least one"}],
+           "extras.nifty_day.side": [{"value": "with", "label": "with the idea"}, {"value": "against", "label": "against the idea"}],
+           "extras.gap.side": [{"value": "with", "label": "with the idea"}, {"value": "against", "label": "against the idea"}, {"value": "none", "label": "no gap"}],
+           "extras.direction.side": [{"value": "breakout", "label": "breakout"}, {"value": "breakdown", "label": "breakdown"}],
+           "extras.who.kind": [{"value": "stock", "label": "stocks"}, {"value": "index", "label": "any index"}, {"value": "NIFTY", "label": "NIFTY"},
+                               {"value": "BANKNIFTY", "label": "BANKNIFTY"}, {"value": "other_index", "label": "other indexes"}]}
 GROUPS = (("When and which candle", ("evaluate_at", "timeframe_minutes")),
           ("Moving average crossover", ("ema.average", "ema.fast", "ema.slow", "ema.cross_within_bars")),
           ("Volume", ("volume.enabled", "volume.index_volume", "volume.min_ratio", "volume.profile_sessions", "volume.profile_min_sessions")),
@@ -76,12 +96,14 @@ GROUPS = (("When and which candle", ("evaluate_at", "timeframe_minutes")),
           *((title, tuple(f"extras.{name}.{key}" for key in af.DEFAULT_CONFIG["extras"][name])) for title, name in (
               ("Extra: trend strength", "adx"), ("Extra: VWAP", "vwap"), ("Extra: momentum", "rsi"), ("Extra: time window", "time_window"),
               ("Extra: larger trend", "higher_timeframe"), ("Extra: option spread", "spread"), ("Extra: cost of a lot", "premium"),
-              ("Extra: NIFTY day", "nifty_day"))))
+              ("Extra: NIFTY day", "nifty_day"), ("Extra: days to expiry", "days_to_expiry"), ("Extra: gap at the open", "gap"),
+              ("Extra: stronger than NIFTY", "strength"), ("Extra: one direction", "direction"), ("Extra: one kind of symbol", "who"))))
 GROUP_WORDS = {"extras.time_window": "Time window", "supertrend": "Supertrend", "ema": "Moving average crossover"}
 DATE_WORDS = {"date_from": "From date", "date_to": "To date"}
 CONDITION_WORDS = {"ema_cross": "Moving average crossover", "volume": "Large volume", "adx": "Trend strength (ADX)", "vwap": "Side of VWAP",
                    "rsi": "Momentum band (RSI)", "time_window": "Time window", "higher_timeframe": "Larger trend", "spread": "Option spread",
-                   "premium": "Cost of a lot", "nifty_day": "With the NIFTY day", "bars": "Candles of that day held", "time": "Idea time recorded",
+                   "premium": "Cost of a lot", "nifty_day": "NIFTY day", "days_to_expiry": "Days to expiry", "gap": "Gap at the open",
+                   "strength": "Stronger than NIFTY", "direction": "Direction", "who": "Kind of symbol", "bars": "Candles of that day held", "time": "Idea time recorded",
                    "supertrend_flip_any": "A Supertrend turned"}
 EXIT_WORDS = {"STOP_HIT": "Stopped", "NO_MORE_BARS": "Still open at the last recorded price"}
 FILL_WORDS = {"FALLBACK": "entry price modelled (card price plus slippage)", "ALERT_QUOTE": "entry at the recorded quote",
@@ -200,6 +222,20 @@ def ranked_ideas(qualifying: list[dict]) -> list[dict]:
     return sorted((idea_row(q) for q in qualifying), key=lambda r: (not r["has_result"], -(r["net_r"] or 0), r["session"]))
 
 
+def closest_misses(ideas: list[dict] | None) -> list[dict]:
+    """T-3129: the ideas that did not qualify, those stopped by the fewest rules first, those with a result before the rest,
+    each naming what stopped it, so a failed idea can be opened and checked too."""
+    missed = [q for q in ideas or [] if q.get("verdict") == af.FAILS]
+    ranked = sorted(missed, key=lambda q: (len(q.get("failed") or []), q.get("net_r") is None, q["session"], q["id"]))
+    return [{**idea_row(q), "stopped_by": [condition_label(k) for k in q.get("failed") or []]} for q in ranked[:NEAR_SHOWN]]
+
+
+def listed_ids(saved: dict) -> list[str]:
+    """Every idea the saved page lists: the ones that open a chart."""
+    rows = [*saved["ideas"], *saved.get("near", []), *saved["winners"]["rows"]]
+    return list(dict.fromkeys(r["id"] for r in rows if r.get("id")))
+
+
 def condition_rows(counts: dict) -> list[dict]:
     """Which condition stopped most ideas first."""
     rows = [{"label": condition_label(key), "stopped": c["fail"], "alone": c["only_failure"], "passed": c["pass"], "no_data": c["no data"]}
@@ -213,7 +249,7 @@ def winner_rows(day: dict | None) -> list[dict]:
         conditions = w.get("conditions") or {}
         stopped = [condition_label(k) for k, c in conditions.items() if c["state"] == af.FAIL]
         unknown = [condition_label(k) for k, c in conditions.items() if c["state"] == af.NO_DATA]
-        rows.append({"idea": w["idea"], "caught": w["verdict"] == af.QUALIFIES, "time": _hhmm(w.get("at")), "net_r": w.get("net_r"), "net_rs": w.get("net_rs"),
+        rows.append({"id": w.get("id"), "idea": w["idea"], "caught": w["verdict"] == af.QUALIFIES, "time": _hhmm(w.get("at")), "net_r": w.get("net_r"), "net_rs": w.get("net_rs"),
                      "stopped_by": stopped, "no_data": unknown})
     return rows
 
@@ -248,7 +284,7 @@ def warnings_of(result: dict, reading: dict, ideas: list[dict], tries: dict, win
     priced = sum(1 for r in ideas if r["has_result"])
     out = [f"Exploratory: this kind of setup was chosen after seeing {winners_day}, so these days are the ones it was chosen on. Nothing here is proof.",
            "Paper fills on real recorded option prices, not your trades.",
-           f"Try number {tries['total']} of this kind of setup: more tries mean more chance of a lucky result."]
+           f"Try number {tries['total']} of this setup: more tries mean more chance of a lucky result."]
     if enough is None or priced < enough:
         out.insert(0, f"Only {priced} idea{'' if priced == 1 else 's'} with a result: too few to trust.")
     ci = line.get("ci95")
@@ -295,7 +331,7 @@ def page(result: dict, tries: dict, *, proof_cfg: dict | None, reading_name: str
                    "without_best_idea": one_line(robust.get("without_best_idea")), "without_chosen_day": one_line(robust.get("without_report_day")),
                    "chosen_day": winners_day},
         "random": reading.get("random_as_recorded"), "conditions": condition_rows(reading["conditions"]),
-        "ideas": ideas[:IDEAS_SHOWN], "ideas_not_shown": max(0, len(ideas) - IDEAS_SHOWN),
+        "ideas": ideas[:IDEAS_SHOWN], "ideas_not_shown": max(0, len(ideas) - IDEAS_SHOWN), "near": closest_misses(result.get("ideas")), "charts": False,
         "winners": {"day": winners_day, "in_range": bool(result.get("day")), "rows": winner_rows(result.get("day"))},
         "nearby": grid_rows(result.get("grid"), result["config"]),
     }
@@ -313,6 +349,8 @@ def _flat(config: dict, prefix: str = "") -> dict:
 
 
 def value_words(path: str, value) -> str:
+    if value is None:
+        return "Not in that run"
     if isinstance(value, bool):
         return "On" if value else "Off"
     if path == "supertrend.settings":
@@ -333,7 +371,7 @@ def compare(a: dict, b: dict) -> dict:
     """Two saved result pages side by side: what differs in the setup, and each figure of its qualified ideas."""
     flat_a, flat_b = _flat(a["config"]), _flat(b["config"])
     changed = [{"label": label_of(p), "a": value_words(p, flat_a.get(p)), "b": value_words(p, flat_b.get(p))}
-               for p in flat_a if flat_a.get(p) != flat_b.get(p)]
+               for p in dict.fromkeys((*flat_a, *flat_b)) if flat_a.get(p) != flat_b.get(p)]
     if (a["from"], a["to"]) != (b["from"], b["to"]):
         changed.append({"label": "Dates", "a": f"{a['from']} to {a['to']}", "b": f"{b['from']} to {b['to']}"})
     line = lambda view: next(g for g in view["groups"] if g["key"] == "qualifies")   # noqa: E731

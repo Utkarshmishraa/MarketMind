@@ -506,6 +506,19 @@ published web origin only, fails closed, and is scheduled Mon-Fri 08:30 IST by `
 at most `RESTART_BUDGET` times an hour (`deploy/ops.conf`). The WSL watchdog and the systemd fault drills are retired
 (T-1204).
 
+**The jobs service's CPU limit follows market time (T-3134, owner 6 Nov 2026).** `deploy/ops.conf` `JOBS_CPUS_SESSION`
+(14) inside the FREEZE window of a session day and all day on a day the calendar cannot verify, `JOBS_CPUS_OFF_MARKET`
+(16) otherwise; memory stays at 6 GB. Each watchdog run compares the running limit with that value and, only when they
+differ, runs `docker update --cpus` on `marketmind-prod-jobs`: no restart, never the collector's project, never a one-off
+`docker run` of the jobs image, not while the stack rests or a deploy runs. Each change is one `jobs_cpus` row in
+`local-data\docker\watchdog\rest-log.jsonl`. A failed update is one row per failing streak and a `CPU limit not changed`
+incident line on System (retried every run); the container is otherwise left alone. `compose.yaml` starts at the session
+value, so a recreated container is safe and the watchdog corrects it within a minute. Backtest workers come from the limit:
+min(`parallel.max_workers`, CPUs - 1), at most half the CPUs in the fetch blackout: 10 off-market, 7 in session. A worker
+pool keeps the size it started with. `max_workers` is set by memory, not CPUs: 10 is the most observed under 6 GB
+(`core/config/backtest.yaml` has the numbers). Editing `backtest.yaml` leaves the gate version alone unless `engine` or
+`gate_cache` change, but its whole-file `config_version` moves, so the per-symbol statistics read STALE until the next run.
+
 **Dev perf probe and slowness tickets (T-1661 part B, owner 24 Oct: "capture slowness automatically ... keep these
 checks till we are developing").** Only while `PERF_CAPTURE_ENABLED=1` in `deploy/ops.conf` (missing or 0 = off), the
 watchdog (`deploy/docker/perf_capture.py`, called once per run; no other scheduled task):

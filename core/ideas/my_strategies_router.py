@@ -7,9 +7,9 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 
-from ideas import ask_contract, clock as clk
+from ideas import ask_contract, clock as clk, my_strategies_day as day_store
 from ideas.http_perf import off_loop_json
 from ideas.ideas import my_strategies as my
 from ideas.paper_ledger import PaperLedger, ledger_path
@@ -32,7 +32,7 @@ def view(ledger: PaperLedger, today_counts: dict[str, int]) -> dict:
     for s in settings.strategies:
         rows.append({"id": s.id, "name": s.name, "family": s.family, "enabled": s.enabled and settings.enabled,
                      "direction": "breakout" if s.direction > 0 else "breakdown", "universe": s.universe,
-                     "timeframe_minutes": s.minutes, "average": s.config["ema"]["average"], "fast": s.config["ema"]["fast"],
+                     "live_note": s.live_note, "watchlist": None if s.watchlist is None else sorted(s.watchlist), "timeframe_minutes": s.minutes, "average": s.config["ema"]["average"], "fast": s.config["ema"]["fast"],
                      "slow": s.config["ema"]["slow"], "evidence": s.evidence, "backtest": s.backtest,
                      "forward": forward.get(s.family), "today": today_counts.get(s.family, 0)})
     return {"line": settings.line, "enabled": settings.enabled, "strategies": rows, "problems": list(settings.problems),
@@ -56,5 +56,13 @@ def build_router(trading_db: "str | Path", live) -> APIRouter:
         if request.headers.get(ask_contract.OWNER_READ_HEADER) != "1":
             raise HTTPException(403, OWNER_ONLY)
         return await asyncio.to_thread(lambda: view(ledger, today_counts()))
+
+    @router.get("/api/ideas/my-strategies/day")
+    @off_loop_json
+    async def my_strategies_day(request: Request, date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")):
+        """The stored end-of-day comparison (ideas.my_strategies_day, an after-close job): the latest session, or ``date``."""
+        if request.headers.get(ask_contract.OWNER_READ_HEADER) != "1":
+            raise HTTPException(403, OWNER_ONLY)
+        return await asyncio.to_thread(day_store.read_day, ledger, date)
 
     return router

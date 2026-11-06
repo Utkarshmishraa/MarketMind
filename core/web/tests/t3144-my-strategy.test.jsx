@@ -6,7 +6,7 @@ import {createRequire} from 'node:module';
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {stripPrivate} from '../lib/owner-private.mjs';
-import {strategyLines} from '../components/backtesting/MyStrategyCards.jsx';
+import {dayLines, strategyLines} from '../components/backtesting/MyStrategyCards.jsx';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/orchestrator', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams()}));
 
@@ -64,6 +64,22 @@ describe('Backtest > My strategies', () => {
     expect(lines).toContain('no finished trade with a recorded quote yet');
     expect(lines).toContain('+0.306 R on 233 trades, 52.6 % wins');
     expect(lines).toContain('Did not beat the luck test.');
+  });
+  it('says the watchlist, its bias and what differs from the test', () => {
+    const lines = strategyLines({...base, forward: null, watchlist: ['SBIN'], live_note: 'Without the expiry filter, not as tested'}).join(' ');
+    expect(lines).toContain('on SBIN');
+    expect(lines).toContain('selection bias');
+    expect(lines).toContain('Without the expiry filter, not as tested.');
+    expect(strategyLines({...base, forward: null, watchlist: []})[0]).toContain('fires nothing');
+  });
+  it('the day card has three sides and an honest first day', () => {
+    expect(dayLines({session: null})[0]).toContain('first comparison');
+    const side = {trades: 2, win_pct: 50, mean_net_r: 0.1, net_rupees_1_lot: 500, label: 'Paper'};
+    const lines = dayLines({session: '2026-11-09', sides: {my_strategies: side, system: side, owner: {trades: 1, win_pct: 100, net_rupees: 700, label: 'Real fills'}},
+      caught_only_by: {my_strategies: ['A'], system: [], owner: ['B']}, overlap: {my_and_system: [], my_and_owner: []}, strategies: [], owner_not_signalled: [{tradingsymbol: 'B'}]}).join(' ');
+    expect(lines).toContain('Real fills');
+    expect(lines).toContain('Only My strategies caught: A');
+    expect(lines).toContain('You took and no setup signalled: B');
   });
   it('states the forward result in words, modelled fills apart', () => {
     const lines = strategyLines({...base, forward: {trades: 4, sessions: 2, wins: 2, win_pct: 50, mean_net_r: -0.1, net_rupees: -1200, unpriced: 3}}).join(' ');

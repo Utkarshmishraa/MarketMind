@@ -555,11 +555,16 @@ def filter_mask(codes: dict[str, np.ndarray], filters: dict[str, str]) -> np.nda
     return mask
 
 
+WHO_KINDS = {"STOCK": "stock", "OTHER INDEX": "other_index", "INDEX": "index"}
+
+
 def preset(parts: dict, filters: dict[str, str]) -> tuple[dict, list[str]]:
     """The Test a setup config of a candidate, and the filters the engine cannot express yet."""
     within = int(parts["entry"].split()[1]) if parts["entry"] != "pullback" else 1
     config: dict = {"timeframe_minutes": parts["tf"], "ema": {"average": parts["average"], "fast": parts["fast"], "slow": parts["slow"], "cross_within_bars": within},
-                    "volume": {"enabled": False}, "supertrend": {"require_green": False}, "extras": {}}
+                    "volume": {"enabled": False}, "supertrend": {"require_green": False},
+                    "extras": {"direction": {"enabled": True, "side": parts["direction"]},
+                               "who": {"enabled": True, "kind": WHO_KINDS.get(parts["who"], parts["who"])}}}
     missing = [] if parts["entry"] != "pullback" else ["pullback entry"]
     for name, option in filters.items():
         if name == "volume":
@@ -567,8 +572,17 @@ def preset(parts: dict, filters: dict[str, str]) -> tuple[dict, list[str]]:
         elif name == "supertrend":
             which = {"7,3": [[7, 3]], "10,3": [[10, 3]], "both": [[7, 3], [10, 3]]}[option.split()[0]]
             config["supertrend"] = {"settings": which, "require_green": True, "require_flip": option.endswith("flipped"), "flip_within_bars": 1, "flip_scope": "all"}
-        elif name == "adx" and not option.endswith("rising") and option != "rising":
-            config["extras"]["adx"] = {"enabled": True, "min": float(option[2:])}
+        elif name == "adx":   # T-3125: the engine reads ADX rising too (3 candles, as ``adx_slope``)
+            config["extras"]["adx"] = {"enabled": True, "min": 0.0 if option == "rising" else float(option.split()[0][2:]), "rising": option.endswith("rising")}
+        elif name == "days to expiry":
+            low, _, high = option.rstrip("+").partition("-")
+            config["extras"]["days_to_expiry"] = {"enabled": True, "min": int(low), "max": int(high) if high else af.RANGES["extras.days_to_expiry.max"][2]}
+        elif name == "gap":
+            config["extras"]["gap"] = {"enabled": True, "side": option}
+        elif name == "NIFTY day":   # bins above: +-0.15 % since the open, no last-hour rule
+            config["extras"]["nifty_day"] = {"enabled": True, "side": option, "since_open_pct": 0.15, "m60_against_max_pct": af.RANGES["extras.nifty_day.m60_against_max_pct"][2]}
+        elif name == "strength vs NIFTY":
+            config["extras"]["strength"] = {"enabled": True}
         elif name == "vwap":
             config["extras"]["vwap"] = {"enabled": True}
         elif name == "rsi":

@@ -36,12 +36,14 @@ import shared.session
 from config_cache import load_yaml
 from ideas.ideas.series import IST, Bar
 from shared.contracts import indicators as ind
+from shared.contracts.kite_names import index_root
 
 _log = logging.getLogger(__name__)
 CONFIG_ENV = "MIA_MY_STRATEGIES_CONFIG"
 DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "config" / "my_strategies.yaml"
 FAMILY_PREFIX = "MY_"
 SOURCE = "MY_STRATEGY"
+LIVE_STATUS = "live"
 DETAIL_KEY = "my_strategy"
 FAMILY = re.compile(r"^MY_[A-Z0-9_]{1,40}$")
 NAME_LINE = "Strategy: "
@@ -62,7 +64,11 @@ class Strategy:
     universe: str
     evidence: str
     backtest: dict
-    config: dict
+    config: dict                  # settings with live_settings over them, checked by alert_filter.validate_config
+    live_note: str = ""           # what differs from the setup as tested, stated on its alerts
+    watchlist: frozenset | None = None   # option roots watched; None: its whole group; empty: fires nothing
+    stop_atr: float | None = None        # its own stop in ATR; None: the file's
+    target_atr: float | None = None      # its own target in ATR; None: the route's targets stay
 
     @property
     def minutes(self) -> int:
@@ -111,18 +117,36 @@ def is_mine(family: str | None) -> bool:
     return str(family or "").startswith(FAMILY_PREFIX)
 
 
-def _strategy(key: str, raw: dict) -> Strategy:
+def _over(base: dict, top: dict) -> dict:
+    """``top``'s values over ``base``, group by group."""
+    out = dict(base)
+    for key, value in top.items():
+        out[key] = _over(out[key], value) if isinstance(value, dict) and isinstance(out.get(key), dict) else value
+    return out
+
+
+def _strategy(raw: dict) -> Strategy:
+    """One row of the shared list. The direction and the group are its settings' own extras.direction and extras.who, so the
+    research run and the live pass read one value. A live row must name its direction."""
     af = _af()
-    family = str(raw["family"])
+    key = str(raw["id"])
+    family = FAMILY_PREFIX + re.sub(r"[^A-Z0-9]+", "_", key.upper())
     if not FAMILY.match(family):
-        raise ValueError(f"family {family!r} must match {FAMILY.pattern}")
-    if raw["direction"] not in af.DIRECTIONS:
-        raise ValueError(f"direction {raw['direction']!r}: one of {list(af.DIRECTIONS)}")
-    universe = str(raw["universe"])
-    if universe != "all" and universe not in af.WHO:
-        raise ValueError(f"universe {universe!r}: all or one of {list(af.WHO)}")
-    return Strategy(key, str(raw["name"]), family, raw["enabled"] is True, af.DIRECTIONS[raw["direction"]], universe,
-                    str(raw["evidence"]), dict(raw.get("backtest") or {}), af.validate_config(raw["config"]))
+        raise ValueError(f"id {key!r} gives the family {family!r}, not {FAMILY.pattern}")
+    config = af.validate_config(_over(raw["settings"], raw.get("live_settings") or {}))
+    extras = config["extras"]
+    if not extras["direction"]["enabled"]:
+        raise ValueError("a live setup needs extras.direction: breakout or breakdown")
+    plan = raw.get("exit_plan") or {}
+    for name in ("stop_atr", "target_atr"):
+        if plan.get(name) is not None and not (isinstance(plan[name], (int, float)) and 0.1 <= plan[name] <= 20):
+            raise ValueError(f"exit_plan.{name}: a number from 0.1 to 20, or null")
+    return Strategy(key, str(raw["name"]), family, raw["status"] == LIVE_STATUS, af.DIRECTIONS[extras["direction"]["side"]],
+                    extras["who"]["kind"] if extras["who"]["enabled"] else "all", str(raw["evidence"]), dict(raw.get("backtest") or {}),
+                    config, str(raw.get("live_note") or ""),
+                    # any index name the alias owner knows (NIFTY BANK, BANKNIFTY) is its option root
+                    None if raw.get("watchlist") is None else frozenset(index_root(r) or str(r).upper() for r in raw["watchlist"]),
+                    plan.get("stop_atr"), plan.get("target_atr"))
 
 
 def _parse(raw: dict) -> Settings:
@@ -136,9 +160,12 @@ def _parse(raw: dict) -> Settings:
     if not line:
         raise ValueError("line: the plain line every alert states cannot be empty")
     problems, strategies, families = [], [], set()
-    for key, item in (raw.get("strategies") or {}).items():
+    for item in raw.get("strategies") or []:
+        key = item.get("id") if isinstance(item, dict) else item
         try:
-            strategy = _strategy(str(key), item)
+            if item.get("status") != LIVE_STATUS:   # research runs only in Test a setup
+                continue
+            strategy = _strategy(item)
             if strategy.family in families:
                 raise ValueError(f"family {strategy.family} is used twice")
             families.add(strategy.family)
@@ -207,9 +234,9 @@ def series_of(closed_15m: Iterable[Bar], today_1m: Iterable[Bar], day: date) -> 
 
 
 # ── the pass ─────────────────────────────────────────────────────────────────────────────────────────────────────
-def signal_id(family: str, symbol: str, side: str, cross_at: datetime) -> str:
-    """One signal per cross: a setup that allows the cross some candles ago still says it once."""
-    return hashlib.sha256(f"{family}|{symbol}|{side}|{cross_at.isoformat()}".encode()).hexdigest()[:32]
+def signal_id(family: str, symbol: str, side: str, cross_at: datetime, session: date) -> str:
+    """One signal per cross and session: a setup that allows the cross some candles ago says it once, a running trend once a day."""
+    return hashlib.sha256(f"{family}|{symbol}|{side}|{cross_at.isoformat()}|{session}".encode()).hexdigest()[:32]
 
 
 def _condition(row: dict) -> dict:
@@ -234,15 +261,17 @@ def _signal(strategy: Strategy, row: Row, at_close: datetime, verdict: dict, mem
     held = sum(1 for b in view.bars if last.ts <= b.ts < last.ts + timedelta(minutes=minutes))
     day = at_close.astimezone(IST).date()
     gap = last.session == day and held < settings.min_minute_share * minutes
-    stop = last.close - strategy.direction * settings.stop_atr * atr
+    stop = last.close - strategy.direction * (strategy.stop_atr or settings.stop_atr) * atr
+    target = last.close + strategy.direction * strategy.target_atr * atr if strategy.target_atr else None
     if stop <= 0:
         return None
-    return {"schema_version": 1, "source": SOURCE, "mode": "LIVE", "signal_id": signal_id(strategy.family, row.symbol, side, cross_at),
+    return {"schema_version": 1, "source": SOURCE, "mode": "LIVE", "signal_id": signal_id(strategy.family, row.symbol, side, cross_at, day),
             "family": strategy.family, "family_status": "UNPROVEN", "calibrated": False, "symbol": row.symbol, "token": row.token,
             "side": side, "session": day.isoformat(),
             "trigger_bar": {"tf": f"{minutes}m", "ts_open": last.ts.isoformat(), "o": last.open, "h": last.high, "l": last.low,
                             "c": last.close, "v": last.volume or 0, "source": "BARS"},
-            "trigger_close": last.close, "invalidation": round(stop, 2), "conditions": [_condition(c) for c in verdict["conditions"]],
+            "trigger_close": last.close, "invalidation": round(stop, 2),
+            **({"target_level": round(target, 2)} if target is not None and target > 0 else {}), "conditions": [_condition(c) for c in verdict["conditions"]],
             "config_hash": hashlib.sha256(json.dumps(strategy.config, sort_keys=True).encode()).hexdigest()[:16],
             "engine_version": "my-strategies-1", "gateway_mode": "submit",
             "data_quality": {"gap_open": bool(gap), "warm": True, "minutes_held": held}}
@@ -266,6 +295,8 @@ def scan(settings: Settings, rows: Iterable[Row], nifty: Sequence[Bar] | None, a
         memo: dict = {}
         for strategy in live:
             if strategy.universe != "all" and not af._who_matches(strategy.universe, _facts(row, strategy, known_to)):
+                continue
+            if strategy.watchlist is not None and row.symbol.upper() not in strategy.watchlist:
                 continue
             try:
                 close = latest_close(strategy.minutes, known_to)
@@ -298,14 +329,15 @@ def _facts(row: Row, strategy: Strategy, at: datetime):
 # ── what an idea carries ─────────────────────────────────────────────────────────────────────────────────────────
 def detail_of(strategy: Strategy, line: str) -> dict:
     """Stamped on the idea's first event: the card, the alert and the ledger's reader name it from here."""
-    return {"id": strategy.id, "family": strategy.family, "name": strategy.name, "line": line}
+    return {"id": strategy.id, "family": strategy.family, "name": strategy.name, "line": line, "note": strategy.live_note}
 
 
 def alert_lines(detail: dict | None) -> list[str]:
     """The plain lines of an alert of this idea: the owner's one line, then the setup's name."""
     if not isinstance(detail, dict) or not detail.get("line"):
         return []
-    return [str(detail["line"]), f"{NAME_LINE}{detail.get('name') or detail.get('family')}"]
+    return [str(detail["line"]), f"{NAME_LINE}{detail.get('name') or detail.get('family')}",
+            *([str(detail["note"])] if detail.get("note") else [])]
 
 
 def name_in_lines(lines: Iterable[str] | None) -> str | None:

@@ -10,7 +10,8 @@ export default async function BacktestingPage({searchParams}) {
   if (params.tab === 'alert-review') return <BacktestAlertReview />;
   if (params.tab === 'my-strategies') return <MyStrategiesTab />;
   if (params.tab === 'test-day') return <BacktestTestDayRuns />;
-  if (params.tab === 'setup-test') return <BacktestSetupTest />;
+  // T-3125: ?card=<id> opens a named setup of My strategies; only its plain id passes
+  if (params.tab === 'setup-test') return <BacktestSetupTest card={/^[a-z0-9-]{1,60}$/.test(String(params.card || '')) ? params.card : null} />;
   // T-2491: ?family=<FAMILY-SIDE> opens that family's full card (the drawer) on load
   const family = /^[A-Z_]+-[A-Z]+$/.test(String(params.family || '')) ? params.family : null;
   return <BacktestFamilies family={family} />;
