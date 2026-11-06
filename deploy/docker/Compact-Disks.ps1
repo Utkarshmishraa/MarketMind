@@ -45,5 +45,9 @@ foreach ($d in $Disks) {
     Remove-Item -LiteralPath $script -Force
     Write-Host "$d : $($before[$d]) GB -> $(SizeGb $d) GB"
 }
+# Owner 6 Nov 2026: from now on Ubuntu's disk gives freed space back by itself (sparseVhd only covers new disks).
+# Docker's own disk has no such switch here, so it is compacted by this script about monthly. A refusal only warns.
+& wsl.exe --manage $Distro --set-sparse true 2>&1 | Out-Host
+if ($LASTEXITCODE -ne 0) { Write-Host "Note: could not make $Distro's disk sparse (exit $LASTEXITCODE); compacting still worked." }
 Write-Host "D: free $free GB -> $([math]::Round((Get-PSDrive D).Free / 1GB, 1)) GB. Start again with: scripts\mm.ps1 start"
 exit $(if ($failed) { 1 } else { 0 })
