@@ -15,7 +15,6 @@ const STAGE_CHIP = {
   RESEARCH: {state: 'RESEARCH'},
   OFF: {state: 'OFF'},
 };
-export const STAGE_ORDER = ['LIVE', 'UNCALIBRATED', 'SHADOW', 'RESEARCH', 'OFF'];
 export const STAGE_WORDS = {
   LIVE: 'reaches the inbox with a certified backtest',
   UNCALIBRATED: 'reaches the inbox, not certified yet',
@@ -102,15 +101,17 @@ export function goLiveView(family, side, sw, certification) {
 }
 
 export function backtestView(bt = {}, family = '') {
-  if (bt?.state === 'NOT_APPLICABLE') return {state: 'NOT_APPLICABLE', short: 'Not applicable', line: plain(bt.reason).text, sides: []};
-  if (!bt || !['OK', 'OLDER_VERSION', 'NONE', 'EMPTY'].includes(bt.state)) return {state: 'UNAVAILABLE', short: 'Not available', line: plain(bt?.reason || 'no answer').text, sides: []};
+  if (bt?.state === 'NOT_APPLICABLE') return {state: 'NOT_APPLICABLE', short: 'Not in the nightly backtest', line: plain(bt.reason).text, sides: []};
+  if (!bt || !['OK', 'OLDER_VERSION', 'RECENT_ONLY', 'NONE', 'EMPTY'].includes(bt.state)) return {state: 'UNAVAILABLE', short: 'Not available', line: plain(bt?.reason || 'no answer').text, sides: []};
   const sides = (bt.sides || []).map(s => ({
-    side: s.side, certification: s.certification || 'NOT_CERTIFIED', result: certWords(s.certification || 'NOT_CERTIFIED'),
+    side: s.side, basis: s.basis || 'LONG_RUN', trades: num(s.trades), perTrade: num(s.expectancy_rs), sessions: num(s.sessions), minimum: s.minimum || null,
+    from: s.from_session || null, to: s.to_session || null, modelledBound: Boolean(s.upper_bound),
+    certification: s.certification || 'NOT_CERTIFIED', result: certWords(s.certification || 'NOT_CERTIFIED'),
     line: [`${s.trades ?? 0} modelled trades`, num(s.expectancy_rs) !== null ? `${exactMoney(num(s.expectancy_rs), {sign: true, digits: 1})} per trade after costs` : null,
       orNull(s.t1_rate, percentOf) ? `T1 ${orNull(s.t1_rate, percentOf)}` : null].filter(Boolean).join(' · '),
     goLive: goLiveView(family, s.side, s.owner_go_live, s.certification),
   }));
-  return {state: bt.state, short: sides.length ? sides.map(s => `${s.side} ${s.result}`).join(' · ') : 'No backtest yet',
+  return {state: bt.state, short: bt.state === 'RECENT_ONLY' ? 'Recent sessions only' : sides.length ? sides.map(s => `${s.side} ${s.result}`).join(' · ') : 'No backtest yet',
     line: sides.length ? (bt.state === 'OLDER_VERSION' ? 'built for an older rules version' : '') : plain(bt.reason || 'no backtest yet').text, sides};
 }
 
@@ -163,20 +164,65 @@ export function changelogView(entries = []) {
   });
 }
 
+// T-3100 (owner 6 Nov 2026: "why many says not tested and watch only"): the card's chip says what was tested, from the
+// server's test_status (ideas/strategy_register.py test_status). The old chip was the stage's word: "NOT YET TESTED" on
+// every card that reaches the inbox without a certificate, even with thousands of modelled trades.
+const STATUS_CHIP = {
+  RECENT_ONLY: {state: 'UNCALIBRATED', label: 'RECENT SESSIONS ONLY'},
+  WAITING_REBUILD: {state: 'UNCALIBRATED', label: 'WAITING FOR THE REBUILD'},
+  NO_TRADES: {state: 'UNCALIBRATED', label: 'TESTED, NO TRADES'},
+  NO_ENGINE: {state: 'UNCALIBRATED', label: 'CANNOT BE TESTED YET'},
+  WATCHED_ONLY: {state: 'SHADOW'},
+  SWITCHED_OFF: {state: 'OFF'},
+};
+function statusChip(status, backtest, stage) {
+  if (status?.state === 'LONG_RUN') {
+    if (backtest.sides.some(s => s.certification === 'CERTIFIED')) return {state: 'APPROVED', label: 'PASSED'};
+    return {state: 'UNCALIBRATED', label: backtest.state === 'OLDER_VERSION' ? 'TESTED ON OLDER RULES' : 'TESTED, NOT PASSED'};
+  }
+  return STATUS_CHIP[status?.state] || stageChip(stage);
+}
+
+const perTrade = s => (s.perTrade === null ? `${s.side} unknown` : `${s.side} ${exactMoney(s.perTrade, {sign: true, digits: 0})} a trade`);
+const yearOf = d => String(d || '').slice(0, 4);
+
+/** What a trader reads first: the result and its sample, from the backtest sides or, for a watched rule, its live record. */
+export function resultView(backtest, shadow) {
+  const {sides} = backtest;
+  if (sides.length) {
+    const recent = sides.some(s => s.basis === 'RECENT_ONLY');
+    const least = sides.find(s => s.minimum)?.minimum;
+    const bound = sides.some(s => s.modelledBound) ? ' Modelled option prices: an upper bound.' : '';
+    return {result: sides.map(perTrade).join(' · '), resultWhy: `Backtest result after costs: ${sides.map(perTrade).join(', ')}.${bound}`,
+      sample: sides.map(s => `${(s.trades ?? 0).toLocaleString('en-IN')} trades${recent ? ` · ${s.sessions ?? 0} days` : ''}`).join(' · '),
+      sampleWhy: recent ? `Recent sessions only${least ? `; the certification minimum is ${least.min_trades} trades over ${least.min_sessions} sessions` : ''}.`
+        : `Modelled trades on the development sessions${sides[0].from ? `, ${yearOf(sides[0].from)} to ${yearOf(sides[0].to)}` : ''}.`};
+  }
+  const out = shadow?.outcomes;
+  if (out?.n) return {result: `1R first ${orNull(out.rate, percentOf) ?? `${out.hit_1r} of ${out.n}`}`, resultWhy: `${out.hit_1r} of ${out.n} watched signals reached 1R before the stop. Live record, not a backtest.`,
+    sample: `${out.n} of ${shadow.observed ?? 0} scored`, sampleWhy: `${shadow.observed ?? 0} signals watched live, ${out.n} with a scored outcome.`};
+  return {result: 'No result yet', resultWhy: 'No backtest result and no scored live record yet.', sample: `${shadow?.observed ?? 0} watched`, sampleWhy: `${shadow?.observed ?? 0} signals watched live.`};
+}
+
 /** One card per family, in the server's order (stage, then name). */
 export function registerView(body) {
   const families = Array.isArray(body?.families) ? body.families : [];
   const rows = families.map(f => {
     const reason = plain(f.stage_reason);
+    const backtest = backtestView(f.backtest, f.family);
+    const status = f.test_status || null;
     return {
-      id: f.family, label: plain(f.label || f.family).text, stage: f.stage, chip: stageChip(f.stage),
+      id: f.family, label: plain(f.label || f.family).text, stage: f.stage, chip: statusChip(status, backtest, f.stage),
+      status: status ? {short: status.short, why: status.why, next: status.next, nextShort: status.next_short, owner: status.owner || null} : null,
+      ...resultView(backtest, f.shadow),
       stageWords: STAGE_WORDS[f.stage] || '', stageReason: reason.text,
       version: f.rule_version?.label || f.rule_version?.version || 'UNVERSIONED', hash: f.rule_version?.hash || null,
-      live: liveView(f.live), backtest: backtestView(f.backtest, f.family), shadow: shadowView(f.shadow), trend: trendView(f.trend),
+      live: liveView(f.live), backtest, shadow: shadowView(f.shadow), trend: trendView(f.trend),
       evidence: evidenceView(f.evidence), changelog: changelogView(f.changelog), changelogMissing: f.changelog_state === 'MISSING',
     };
   });
-  const counts = STAGE_ORDER.map(s => [s, rows.filter(r => r.stage === s).length]).filter(([, n]) => n);
+  // T-3100: the strip counts what the cards' chips say, in the stage order of the server's rows
+  const counts = [...rows.reduce((m, r) => { const k = r.chip.label || r.chip.state; m.set(k, [k, (m.get(k)?.[1] || 0) + 1, r.chip]); return m; }, new Map()).values()];
   const unavailable = Object.entries(body?.sources || {}).filter(([, v]) => v === 'UNAVAILABLE').map(([k]) => k.replace(/_/g, ' '));
   return {rows, counts, unavailable, stageRule: body?.stage_rule || '', trendBasis: body?.trend_basis || '',
     minN: body?.min_n ?? null, paperLabel: body?.paper_label || 'PAPER / SIMULATED'};

@@ -279,9 +279,9 @@
 
   // ── T-1392: Test a day (GET / POST /test-day/runs, GET .../desk?at=): the one runner, one view ─────────────────────
   const TEST_DAY_TEXT = Object.freeze({queued: 'Queued: the night worker starts it within a minute (never inside the change freeze).',
-    failed: m => `The run did not start: ${m}`, none: 'No day tested yet. Pick a recorded day and press Run this day.',
+    failed: m => `The run did not start: ${m}`, none: 'No day tested yet. It runs by itself after each trading day\'s close; to test a day now, pick it and press Run this day.',
     unconfigured: 'Test a day is not set up on this machine.', unavailable: m => `Test a day unavailable: ${m}`});
-  const DAY_STATE = Object.freeze({QUEUED: 'waiting for the worker', RUNNING: 'running', DONE: 'finished', FAILED: 'failed', REFUSED: 'refused (change freeze)'});
+  const DAY_STATE = Object.freeze({QUEUED: 'waiting for the worker', RUNNING: 'running', DONE: 'finished', FAILED: 'failed', REFUSED: 'refused', NOT_RUN: 'not run'});
   const countsText = o => Object.entries(o || {}).sort(([x], [y]) => x.localeCompare(y)).map(([k, n]) => `${F.words(k).toLowerCase()} ${n}`).join(' · ');
   /** body = GET /test-day/runs (or null), t = /test-mode, readOnly -> {blocks, days, run: {disabled, title}, rows}.
    *  The Run button is disabled with its reason: read-only screen, TEST off (the live session), not set up, inside the
@@ -295,18 +295,22 @@
       : body && body.configured === false ? TEST_DAY_TEXT.unconfigured
         : fz?.held ? `Runs outside ${fz.start}–${fz.end} IST on trading days (the change freeze): a run is heavy`
           : busy ? `One run at a time: ${busy.session} is ${DAY_STATE[busy.state]}` : '';
-    const rows = runs.map(r => {
+    const runRow = r => {
       const s = r.summary || null;
       const facts = s ? [`${s.alerts} alert${s.alerts === 1 ? '' : 's'}`, `${s.watch_only} watch only`, s.diff ? `vs live: ${countsText(s.diff)}` : (s.live_unavailable ? `vs live: ${s.live_unavailable}` : ''),
         s.status === 'CLEAR' ? 'data complete' : s.status === 'DATA_GAP' ? 'data gaps (see report)' : s.status ? String(s.status).toLowerCase() : ''].filter(Boolean).join(' · ') : '';
-      return {id: r.run_id, session: r.session, state: r.state, window: r.window || null,
-        text: `${r.session} · ${DAY_STATE[r.state] || String(r.state || 'unknown').toLowerCase()}${facts ? ` · ${facts}` : ''}${r.error ? ` · ${runError(r.error)}` : ''}`,
-        canShow: r.state === 'DONE' && Boolean(r.window) && gate.available};
-    });
+      return {id: r.run_id || r.session, session: r.session, state: r.state, window: r.window || null,
+        text: `${r.session} · ${DAY_STATE[r.state] || String(r.state || 'unknown').toLowerCase()}${facts ? ` · ${facts}` : ''}${r.error ? ` · ${runError(r.error)}` : ''}${r.reason ? `: ${r.reason}` : ''}`,
+        // T-3101: an older run keeps its report, not its sandbox store (desk_store false): the Desk cannot open it
+        canShow: r.state === 'DONE' && Boolean(r.window) && r.desk_store !== false && gate.available};
+    };
+    const rows = runs.map(runRow);
+    // T-3101 (owner 6 Nov 2026: "are you not running it daily?"): one row per recorded day, a day with no run says why
+    const dayRows = (Array.isArray(body?.daily) ? body.daily : []).map(runRow);
     return {blocks: [{t: 'kv', rows: [{k: 'Label', v: body?.label || 'TEST / HISTORICAL REPLAY (SIMULATED)'},
       {k: 'Change freeze', v: fz ? (fz.held ? `now (${fz.start}–${fz.end} IST)` : fz.start ? `${fz.start}–${fz.end} IST on trading days` : 'not today') : '—'}]},
       ...(rows.length ? [] : [{t: 'empty', text: TEST_DAY_TEXT.none}])],
-      days: (Array.isArray(body?.days) ? body.days : []), run: {disabled: Boolean(why), title: why || 'Runs the day in the jobs container (SIMULATED, temporary stores, no Kite, no orders)'}, rows};
+      days: (Array.isArray(body?.days) ? body.days : []), run: {disabled: Boolean(why), title: why || 'Runs the day in the jobs container (SIMULATED, temporary stores, no Kite, no orders)'}, rows, dayRows};
   }
   /** T-2080: a run's failure reason in words (the shared plain-words map: "MemoryError" -> "ran out of its memory allowance"). */
   const runError = e => (e ? P.plainCode(String(e)) : '');

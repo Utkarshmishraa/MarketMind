@@ -649,6 +649,23 @@ jobs:
     config_error_exit_codes: [2]              # no runs folder configured
     require_output: false                     # no OPEN candidate is a normal night
 
+  - name: test_day_run
+    # T-3101 (owner 6 Nov 2026: "are you not running it daily?": it never was; only the Run this day button started one):
+    # the session as a whole recorded day through the live idea lanes (backtest.sandbox.day_runs daily -> run_day, one
+    # low-priority child; SIMULATED / TEST, its own folder under MIA_TEST_DAY_RUNS_DIR), then at most one recent recorded
+    # day that has no run yet. About 25 min per day (T-1595). Recorded data only, no Kite, never an order. A failed or
+    # refused day fails this job, so the chain summary and Backtest > Test a day both say it.
+    module: backtest.sandbox.day_runs
+    args: ["daily", "--session", "{session}"]
+    schedule: {after_close_minutes: 30, hold: night}   # in the after-close chain, listed after the night's backtest
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 7500                     # both steps of the session and of one older day at their real length
+    max_retries: 0
+    kite_heavy: true                          # CPU beside the live stack: under the live-window guard
+    config_error_exit_codes: [2]              # no runs folder configured
+    require_output: false
+
   - name: user_strategies_replay
     # T-1243 (owner 22 Oct: the user's own strategies, research only): each ACTIVE user strategy (at most 5) replayed
     # once per night on the DEVELOPMENT split only (never the holdout, T-1155), each run in the trial ledger

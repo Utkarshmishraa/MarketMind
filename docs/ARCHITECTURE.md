@@ -252,7 +252,8 @@ Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests che
   how they ended; one row per session in the paper-ledger file (`tomorrow_watchlist`, jobs writes, ideas reads). The
   premarket plan serves it with the GIFT NIFTY gap of its session: Morning brief, a Desk line before 09:15, Dashboard.
 - **Test a day** (T-1383): a sealed sandbox (`backtest/sandbox`: no network, no subprocess, no live DB) runs the live
-  engines on a recorded day.
+  engines on a recorded day: each trading day by itself in the after-close chain (`test_day_run`, T-3101), or any
+  recorded day from the button.
 - **Automatic tuning with one-click approval** (T-1346): nightly candidate search, holdout scored once, forward paper
   track; only proven winners reach the owner, whose click is the only switch.
 - **Option alerts** are on (`OPTION_PAPER_ONLY` default OFF, owner 27 Oct, live).

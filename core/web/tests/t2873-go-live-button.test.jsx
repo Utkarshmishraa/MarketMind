@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {GoLive, pressGoLive, RegisterBody} from '../components/backtesting/StrategyRegister.jsx';
+import {GoLive, pressGoLive, registerCards} from '../components/backtesting/StrategyRegister.jsx';
 import {backtestView, goLivePath, goLiveView, NOT_CERTIFIED_REASON} from '../lib/strategy-register.js';
 import {REGISTER} from './e2e/support/strategy-register-fixture';
 
@@ -10,6 +10,7 @@ import {REGISTER} from './e2e/support/strategy-register-fixture';
 // SIMULATED register fixture; the POST is a mock (no network).
 vi.mock('@/hooks/useBacktest', () => ({useStrategyRegister: () => ({data: REGISTER, error: null})}));
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
+const RegisterBody = props => <>{registerCards(props).map(c => <section key={c.id}>{c.body}</section>)}</>;
 const OFF = {switch: 'OFF', certified: true, owner_hold: null};
 
 describe('go-live button model', () => {

@@ -16,6 +16,14 @@ Flow (each service writes only its own store, T-1640):
 3. The read side (decisions, read-only mount of the jobs volume): ``runs``, ``report`` and ``desk_at`` (the queue the
    Desk would have shown at a simulated instant, from the run's sandbox store, for the Desk TEST time slider).
 
+T-3101 (owner 6 Nov 2026, "why it shows nothing are you not running it daily?": it never was, a run started only when
+someone pressed the button): the after-close chain's job ``test_day_run`` (config/batches.yaml) runs the session itself
+(``daily``), plus at most one recent recorded day that has no run yet. Jobs cannot write the decisions-owned spool, so
+such a run's request lives in its own run folder (``request.json``); ``all_runs`` reads both. A failed or refused day
+exits non-zero: the chain summary and the page both say so. ``days_view`` is the page's one row per recorded day,
+including why a day has no run. Each finished run keeps its report; only the newest ``KEEP_DESK_STORES`` keep their
+sandbox database (a copy of the decisions store per run, derived data a run recreates).
+
 Every answer is labelled SIMULATED / TEST. Sandbox only: temporary stores in the run folder, never the live store
 (opened read-only to be copied), never Kite. Nothing here places, modifies or cancels an order.
 """
@@ -25,6 +33,7 @@ import argparse
 import json
 import math
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -34,6 +43,8 @@ from pathlib import Path
 LABEL = "TEST / HISTORICAL REPLAY (SIMULATED)"
 REQUESTS_ENV, RUNS_ENV = "MIA_TEST_DAY_REQUESTS_DIR", "MIA_TEST_DAY_RUNS_DIR"
 STATUS_FILE = "status.json"
+REQUEST_FILE = "request.json"   # T-3101: the chain's own runs (jobs cannot write the decisions-owned spool)
+SANDBOX_DB = "sandbox/orchestrator.sqlite3"   # backtest.sandbox.run_day SANDBOX_DB
 QUEUED, RUNNING, DONE, FAILED, REFUSED = "QUEUED", "RUNNING", "DONE", "FAILED", "REFUSED"
 OPEN_STATES = (QUEUED, RUNNING)
 MIA = Path(__file__).resolve().parents[2]
@@ -42,6 +53,12 @@ MIA = Path(__file__).resolve().parents[2]
 # --memory-budget-mb, a clean ABORTED stop after the pass that passes it), inside the jobs container's 6 GB.
 MEMORY_BUDGET_MB = 2048
 TIMEOUT_S = 3600       # one step (run or report) stops after this; a full day measured 24 min on 24 Oct (T-1595)
+ABANDONED_AFTER_S = 2 * TIMEOUT_S + 600   # T-3101: RUNNING longer than both steps' limits: its worker is gone
+KEEP_DESK_STORES = 5   # T-3101: finished runs that keep their sandbox database (the Desk TEST slider); reports stay
+BACKFILL_DAYS = 10     # T-3101: how far back the chain fills a recorded day with no run, one day per night
+DAYS_SHOWN = 30
+CONFIG_ERROR = 2       # batches.yaml config_error_exit_codes: no runs folder configured
+ABANDONED = "stopped without finishing (the jobs container restarted during the run)"
 
 
 class TestDayError(Exception):
@@ -111,29 +128,45 @@ def _valid_run_id(run_id: str) -> str:
     return run_id
 
 
-def state_of(request: dict, runs: Path | None) -> dict:
+def _abandoned(status: dict | None, now: datetime) -> bool:
+    """T-3101: a RUNNING status older than both steps' limits: nothing can still be running it, and left as it was it
+    would refuse every later run ("one run at a time"), the daily one included."""
+    if not status or status.get("state") != RUNNING:
+        return False
+    started = _epoch(status.get("started_at"))
+    return started is not None and now.timestamp() - started > ABANDONED_AFTER_S
+
+
+def state_of(request: dict, runs: Path | None, now: datetime | None = None) -> dict:
     """A request with its run folder's status.json (QUEUED while the jobs worker has not started it)."""
     status = _read_json(runs / request["run_id"] / STATUS_FILE) if runs else None
     out = {**request, **(status or {"state": QUEUED})}
+    if _abandoned(status, now or datetime.now(timezone.utc)):
+        out.update(state=FAILED, error=ABANDONED)
     manifest = _read_json(runs / request["run_id"] / "manifest.json") if runs and status else None
     if manifest and isinstance(manifest.get("window"), dict):
         out["window"] = manifest["window"]   # the simulated span (the Desk TEST slider's range)
+    # T-3101: an older finished run keeps its report but not its sandbox database: the Desk cannot open it
+    out["desk_store"] = bool(runs and (runs / request["run_id"] / SANDBOX_DB).is_file())
     return out
 
 
-def all_runs(requests: Path | None = None, runs: Path | None = None) -> list[dict]:
-    """Every request with its state, newest first."""
+def all_runs(requests: Path | None = None, runs: Path | None = None, now: datetime | None = None) -> list[dict]:
+    """Every request (the button's spool and the chain's own run folders) with its state, newest first."""
     requests = requests or requests_dir()
     runs = runs or runs_dir()
-    if requests is None or not requests.is_dir():
-        return []
-    rows = [r for p in requests.glob("*.json") if (r := _read_json(p)) and r.get("run_id")]
-    return sorted((state_of(r, runs) for r in rows), key=lambda r: r["run_id"], reverse=True)
+    rows = {}
+    if requests is not None and requests.is_dir():
+        rows.update({r["run_id"]: r for p in requests.glob("*.json") if (r := _read_json(p)) and r.get("run_id")})
+    if runs is not None and runs.is_dir():
+        rows.update({r["run_id"]: r for p in runs.glob(f"*/{REQUEST_FILE}") if (r := _read_json(p)) and r.get("run_id")})
+    return sorted((state_of(r, runs, now) for r in rows.values()), key=lambda r: r["run_id"], reverse=True)
 
 
 def waiting(requests: Path | None = None, runs: Path | None = None) -> list[dict]:
-    """Requests the worker has not started yet, oldest first."""
-    return sorted((r for r in all_runs(requests, runs) if r["state"] == QUEUED), key=lambda r: r["requested_at"])
+    """Requests the worker has not started yet, oldest first (never a chain run: the chain starts its own at once)."""
+    return sorted((r for r in all_runs(requests, runs) if r["state"] == QUEUED and not r.get("scheduled")),
+                  key=lambda r: r["requested_at"])
 
 
 def submit(day: str, now: datetime, *, requests: Path | None = None, runs: Path | None = None,
@@ -170,6 +203,29 @@ def summary(run_id: str, runs: Path | None = None) -> dict | None:
             "alerts": len(sim.get("alerts") or []), "watch_only": len(sim.get("watch_only") or []),
             "diff": (rep.get("diff") or {}).get("counts"), "data_gaps": rep.get("data_gaps"),
             "live_unavailable": rep.get("live_unavailable")}
+
+
+def days_view(days: list[str], runs_list: list[dict], limit: int = DAYS_SHOWN) -> list[dict]:
+    """T-3101: one row per recorded day, newest first: its newest run (``all_runs`` order), or why it has none. Pure."""
+    newest: dict[str, dict] = {}
+    for run in runs_list:
+        newest.setdefault(run.get("session"), run)
+    daily_days = [r["session"] for r in runs_list if r.get("scheduled")]
+    since = min(daily_days) if daily_days else None
+    rows = []
+    for day in days[:limit]:
+        run = newest.get(day)
+        if run is not None:
+            rows.append({"session": day, "state": run["state"], "run_id": run["run_id"], "error": run.get("error"),
+                         "scheduled": bool(run.get("scheduled")), "desk_store": run.get("desk_store"),
+                         "window": run.get("window"), "summary": run.get("summary")})
+        elif since is None or day < since:
+            rows.append({"session": day, "state": "NOT_RUN", "reason": "before the daily test started: the last "
+                         f"{BACKFILL_DAYS} days fill in one per night, or press Run this day"})
+        else:
+            rows.append({"session": day, "state": "NOT_RUN", "reason": "the after-close chain did not run it (see "
+                         "System > Jobs for that night); it fills in on a later night, or press Run this day"})
+    return rows
 
 
 def report(run_id: str, runs: Path | None = None) -> dict:
@@ -251,7 +307,7 @@ def desk_at(run_id: str, at: datetime, runs: Path | None = None) -> dict:
     as it stood at that minute (``desk_item``)."""
     runs = runs or runs_dir()
     _valid_run_id(run_id)
-    db = runs / run_id / "sandbox" / "orchestrator.sqlite3" if runs else None
+    db = runs / run_id / SANDBOX_DB if runs else None
     status = _read_json(runs / run_id / STATUS_FILE) if runs else None
     if db is None or not db.is_file() or (status or {}).get("state") != DONE:
         raise TestDayError(404, f"run {run_id} has no finished sandbox store")
@@ -300,7 +356,11 @@ def work(now: datetime | None = None, *, requests: Path | None = None, runs: Pat
     pending = waiting(requests, runs)
     if not pending or runs is None:
         return None
-    req = pending[0]
+    return _execute(pending[0], now, runs, runner)
+
+
+def _execute(req: dict, now: datetime, runs: Path, runner=None) -> dict | None:
+    """One day through its two steps in the run folder; the final status.json is the answer."""
     out = runs / req["run_id"]
     base = {"run_id": req["run_id"], "session": req["session"], "label": LABEL}
     f = freeze(now)
@@ -328,13 +388,85 @@ def work(now: datetime | None = None, *, requests: Path | None = None, runs: Pat
     return _read_json(out / STATUS_FILE)
 
 
+def _start_scheduled(day: str, now: datetime, runs: Path, runner=None, refused: str | None = None) -> dict | None:
+    """A chain run: its request in its own run folder (shown like any run), refused with the reason or executed."""
+    req = {"run_id": run_id_for(day, now), "session": day, "requested_at": now.isoformat(), "label": LABEL,
+           "scheduled": True}
+    _write_json(runs / req["run_id"] / REQUEST_FILE, req)
+    if refused:
+        _write_json(runs / req["run_id"] / STATUS_FILE, {"run_id": req["run_id"], "session": day, "label": LABEL,
+                                                         "state": REFUSED, "finished_at": now.isoformat(), "error": refused})
+        return _read_json(runs / req["run_id"] / STATUS_FILE)
+    return _execute(req, now, runs, runner)
+
+
+def prune_desk_stores(requests: Path | None, runs: Path, keep: int = KEEP_DESK_STORES) -> list[str]:
+    """Finished runs beyond the newest ``keep`` lose their sandbox database (a copy of the decisions store each, which
+    a new run of that day recreates); status, manifest and report stay, so the day's result stays on the page."""
+    done = [r for r in all_runs(requests, runs) if r["state"] not in OPEN_STATES and r.get("desk_store")]
+    dropped = []
+    for run in done[keep:]:
+        shutil.rmtree(runs / run["run_id"] / Path(SANDBOX_DB).parent, ignore_errors=True)
+        dropped.append(run["run_id"])
+    return dropped
+
+
+def daily(session: str, now: datetime | None = None, *, requests: Path | None = None, runs: Path | None = None,
+          runner=None, days: list[str] | None = None, backfill_days: int = BACKFILL_DAYS) -> list[dict]:
+    """T-3101: the chain's run: ``session`` unless it already has a finished run, then at most one recent recorded day
+    with no run at all (a day that failed keeps its failure; the button re-runs it). Recorded data only. Returns the
+    final status of each run started; a session with no recorded data or a run in the way is REFUSED with the reason,
+    so the failure shows on the page and in the chain summary."""
+    clock = (lambda: now) if now is not None else (lambda: datetime.now(timezone.utc))
+    requests, runs = requests or requests_dir(), runs or runs_dir()
+    if runs is None:
+        raise TestDayError(503, f"Test a day is not set up on this machine ({RUNS_ENV} unset)")
+    recorded = days if days is not None else recorded_days()
+    known = all_runs(requests, runs, clock())
+    busy = next((r for r in known if r["state"] in OPEN_STATES), None)
+    ran: list[dict] = []
+    if not any(r.get("session") == session and r["state"] == DONE for r in known):
+        why = (f"a run of {busy['session']} was still {busy['state'].lower()}; one run at a time" if busy
+               else None if session in recorded else f"no recorded data for {session}")
+        ran.append(_start_scheduled(session, clock(), runs, runner, refused=why))
+    if not busy and backfill_days:
+        have = {r.get("session") for r in known} | {session}
+        missing = [d for d in recorded[:backfill_days] if d not in have]
+        if missing:   # the newest missing day; the next night takes the next one
+            ran.append(_start_scheduled(missing[0], clock(), runs, runner))
+    prune_desk_stores(requests, runs)
+    return ran
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Test a day: the jobs-spool worker (SIMULATED; no Kite, no orders).")
-    parser.add_argument("command", choices=("work",))
-    parser.parse_args(argv)
+    parser.add_argument("command", choices=("work", "daily"))
+    parser.add_argument("--session", help="daily: the session to test, YYYY-MM-DD")
+    parser.add_argument("--backfill-days", type=int, default=BACKFILL_DAYS)
+    args = parser.parse_args(argv)
+    if args.command == "daily":
+        return _daily_main(args)
     result = work()
     print(json.dumps(result or {"state": "NOTHING_WAITING"}), flush=True)
     return 0 if not result or result.get("state") != FAILED else 1
+
+
+def _daily_main(args) -> int:
+    """The chain job: exit 0 when every started run finished, 1 with the reason on stderr (the chain records it)."""
+    if not args.session:
+        print("daily needs --session", file=sys.stderr)
+        return CONFIG_ERROR
+    try:
+        ran = daily(args.session, backfill_days=args.backfill_days)
+    except TestDayError as exc:
+        print(str(exc), file=sys.stderr)
+        return CONFIG_ERROR
+    print(json.dumps(ran or [{"state": "ALREADY_DONE", "session": args.session}]), flush=True)
+    bad = [r for r in ran if not r or r.get("state") != DONE]
+    for r in bad:
+        print(f"Test a day {(r or {}).get('session')}: {(r or {}).get('state')} {(r or {}).get('error') or ''}".strip(),
+              file=sys.stderr)
+    return 1 if bad else 0
 
 
 if __name__ == "__main__":

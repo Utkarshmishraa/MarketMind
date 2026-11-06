@@ -92,6 +92,7 @@ JOB_WORDS = {
     "alert_candidates": "replays one-change alert candidates at night",
     "forward_paper_trial": "records the session's forward paper trials (simulated) at night",
     "sandbox_candidates": "runs each open alert candidate as a whole test day at night",
+    "test_day_run": "runs the session as a whole recorded test day (Test a day)",
     "knowledge_refresh": "AI knowledge index refresh (CPU)",
     "news_summaries": "AI summaries of new news stories (local model)",
     "budget_report": "how fast each service answered vs its budget",
