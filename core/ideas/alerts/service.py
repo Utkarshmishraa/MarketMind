@@ -220,7 +220,8 @@ ENTRY_CLOSED_BY = ("IDEA_WITHDRAWN", "IDEA_CANCELLED", "SIGNAL_INVALIDATED", "ID
 
 def entry_closers(cfg: dict) -> dict[str, tuple[str, ...]]:
     """kind -> the entry kinds it resolves: the alerts.yaml supersedes rows that name an entry kind, else the defaults."""
-    named = {k: tuple(x for x in v if x in ENTRY_KINDS) for k, v in (cfg.get("supersedes") or {}).items()}
+    named = {k: tuple(x for x in v if x in ENTRY_KINDS) for k, v in (cfg.get("supersedes") or {}).items()
+             if k not in ENTRY_KINDS}   # T-3092: ACTIVATED replacing its IDEA row in the rail closes no idea
     return {k: v for k, v in named.items() if v} or {k: ENTRY_KINDS for k in ENTRY_CLOSED_BY}
 
 

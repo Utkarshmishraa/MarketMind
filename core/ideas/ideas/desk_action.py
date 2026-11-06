@@ -457,6 +457,14 @@ def readiness_reason(item: dict) -> tuple[str, str] | None:
     return None
 
 
+def near_exit_reason(item: dict) -> str | None:
+    """T-2690 (live 2 Nov: KEI re-offered at 15:00, 15 min before the 15:15 plan exit): never Ready this close to the plan
+    exit, card_readiness.near_plan_exit at read time. T-3110: the idea still alerts and states the minutes left."""
+    from ideas.ideas.card_readiness import NOW_KEY
+    now = item.get(NOW_KEY) if isinstance(item.get(NOW_KEY), dict) else {}
+    return str(now["near_plan_exit"]) if now.get("near_plan_exit") else None
+
+
 def idea_lines(item: dict) -> list[str]:
     """T-3110 (owner 6 Nov 2026: verification informs, it does not silence): the plain lines a row states whatever its
     verdict: what the store stamped on it (stock score, another idea type agrees, PAPER TRIAL) and the minutes left to the
@@ -492,7 +500,7 @@ def _ran_word(item: dict) -> str:
 
 # T-2690: the card's plain marker when it must look non-actionable on the Desk (greyed, no take wording)
 NOT_ACTIONABLE = {"target_hit": "Target already hit", "against_market": "Against the market now", "missed": "Missed",
-                  "chased": "Premium already ran",
+                  "near_exit": "Close to the plan exit", "chased": "Premium already ran",
                   "watch_card": "Watch card - no entry yet", "unreadable": "Not takeable",
                   "unproven": "Watch only - type not proven", "against_trend": "Contradicted by trend now",
                   "against_day": "Not with the NIFTY day", "no_backtest_support": "No backtest support"}
@@ -566,6 +574,8 @@ def _verdict(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
         return watch(str(item["held_window_passed"]), "too_late")
     if (why := _window(item)) is not None:
         return watch(why, _window_group(item))
+    if (why := near_exit_reason(item)) is not None:
+        return watch(why, "near_exit")
     liquid, liq_words = liquidity_check(item)
     if not liquid:
         return watch(liq_words, "liquidity")
@@ -779,7 +789,7 @@ def fact_of(item: dict, now: datetime):
 # listed in this order.
 NOT_READY_WORDS = {
     "backtest": "held by the backtest", "paper_only": "paper only (options are being rebuilt)",
-    "approved": "already approved", "not_open": "no longer open",
+    "near_exit": "too close to the plan exit", "approved": "already approved", "not_open": "no longer open",
     "too_late": "too late to enter", "market_closed": "market closed", "expiry": "contract expiring",
     "liquidity": "failed liquidity", "risk": "failed a risk check", "no_price": "no live price",
     "stopped": "already through the stop", "waiting": "entry not reached yet",

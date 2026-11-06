@@ -183,7 +183,7 @@ def test_a_late_entry_of_an_idea_that_already_ended_is_a_quiet_row_saying_so(sto
 
 # ── 5. Near plan exit: a line with the minutes left, no suppression ─────────────────
 
-def test_near_the_plan_exit_is_a_line_with_the_minutes_left_and_never_blocks():
+def test_near_the_plan_exit_states_the_minutes_left_and_is_never_ready():
     cfg = card_readiness.settings(load_params())
     now = datetime(2026, 11, 6, 15, 0, tzinfo=IST)
     line = card_readiness.near_plan_exit(now, cfg)
@@ -193,7 +193,7 @@ def test_near_the_plan_exit_is_a_line_with_the_minutes_left_and_never_blocks():
             card_readiness.NOW_KEY: {"near_plan_exit": line}}
     assert desk_action.idea_lines(item) == [line]
     out, group = desk_action._judge(item, "items", True)
-    assert group != "near_exit" and "not_actionable" not in out      # old: Watch, greyed 'Too close to the plan exit'
+    assert group == "near_exit" and out["desk_action"] != desk_action.TAKE   # the alert still rings; Ready stays true
     assert out["idea_lines"] == [line]
 
 

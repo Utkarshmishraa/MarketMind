@@ -336,7 +336,8 @@ def test_monitor_body_shape(client):
     assert set(body) >= {"as_of", "version", "active", "waiting", "queue", "alerts", "closed_today", "catalogue",
                          "counts", "config"}
     assert body["catalogue"]["status"] == "UNAVAILABLE" and body["active"][0]["contract_state"] == "UNVERIFIED"
-    assert [a["event_id"] for a in body["alerts"]] == ["p-alert"]
+    rows = [a["event_id"] for a in body["alerts"]]   # T-3092: the idea's own entry alert is listed beside the trade's
+    assert "p-alert" in rows and len(rows) == 2
     assert [i["payload"]["idea_id"] for i in body["queue"]["items"] + body["queue"]["blocked"]] == ["a"]
     assert body["queue"]["items"] + body["queue"]["blocked"] and \
         (body["queue"]["items"] + body["queue"]["blocked"])[0]["contract_state"] == "UNVERIFIED"
