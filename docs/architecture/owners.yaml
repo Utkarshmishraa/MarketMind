@@ -470,6 +470,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/ideas/backtest_gate.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ideas/ban_gate.py, imports: jobs, reason: *BS, ticket: T-3004}
     - {path: core/ideas/ideas/event_check.py, imports: market_events, reason: *ME, ticket: T-2994}
+    - {path: core/ideas/ideas/my_strategies.py, imports: backtest, reason: "the owner's named setups run live on the research evaluator itself (backtest.alert_filter), so each runs as it was tested: one cross rule, one Supertrend floor (owner decision 6 Nov 2026)", ticket: T-3144}
     - {path: core/ideas/ideas/picks.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ideas/router/card_annotation.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ideas/router/links.py, imports: backtest, reason: *RL, ticket: T-3004}

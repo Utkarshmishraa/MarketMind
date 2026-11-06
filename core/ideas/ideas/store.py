@@ -20,7 +20,7 @@ from ideas.ideas.entries import late_words
 from ideas.ideas.messages import (DERIVATION_KEY, IDEA_LINES_KEY, LATE_DETAIL_KEY, LEVELS_CORRECTED_EVENT, MISSED_DETAIL_KEY,
                                   NOT_OFFERED_EVENT, render)
 from shared.contracts.money import rupee_price
-from ideas.ideas import first_sight, paper_trials
+from ideas.ideas import first_sight, my_strategies, paper_trials
 from ideas.ideas.series import IST, Bar
 from ideas.inbox import ALERT_ONLY, HELD_BACKTEST, Inbox
 from ideas.sqlite_rows import SchemaCache, rows_at_once
@@ -813,15 +813,16 @@ class IdeaStore:
         stored levels are all they have, so this one walk gives them their stop, target and time exit."""
         terminal = sorted(IDEA_TERMINAL_STATUS)
         ended = ",".join("?" * len(terminal))
-        engine = sorted(paper_trials.ENGINE_PAPER)
+        engine = sorted(paper_trials.ENGINE_PAPER)   # T-3144: and the open My strategy ideas (below), the same way
         with self.connect() as conn:
             ids = [r["idea_id"] for r in conn.execute(
                 "SELECT o.idea_id FROM idea_own_levels o JOIN ideas i ON i.idea_id=o.idea_id WHERE o.mode=? AND"
                 f" i.status NOT IN ({ended}) ORDER BY o.marked_at, o.idea_id LIMIT ?",
                 (self.mode, *terminal, limit))]
             ids += [r["idea_id"] for r in conn.execute(
-                f"SELECT idea_id FROM ideas WHERE family IN ({','.join('?' * len(engine))}) AND status NOT IN ({ended})"
-                " ORDER BY idea_id LIMIT ?", (*engine, *terminal, limit))
+                f"SELECT idea_id FROM ideas WHERE (family IN ({','.join('?' * len(engine))}) OR family LIKE ?)"
+                f" AND status NOT IN ({ended}) ORDER BY idea_id LIMIT ?",
+                (*engine, f"{my_strategies.FAMILY_PREFIX}%", *terminal, limit))
                 if self.mode == "LIVE" and r["idea_id"] not in ids]
         return self.ideas(limit=len(ids), idea_ids=ids, events="full") if ids else []
 
@@ -1266,6 +1267,12 @@ class IdeaStore:
                             lines.append(agrees)
                             note = f" · ANOTHER IDEA TYPE AGREES{note}"
                             message = f"{agrees}\n{message}"
+                    # T-3144: every alert of a My strategy idea says the owner's plain line and the setup's name
+                    if (mine_lines := my_strategies.alert_lines(idea.events[0].detail.get(my_strategies.DETAIL_KEY))):
+                        lines = [*mine_lines, *lines]
+                        event.detail.setdefault(my_strategies.DETAIL_KEY, idea.events[0].detail[my_strategies.DETAIL_KEY])
+                        note = f" · MY STRATEGY: {idea.events[0].detail[my_strategies.DETAIL_KEY]['name']}{note}"
+                        message = "\n".join([*mine_lines, message])
                     if trial:
                         lines.append(paper_trials.LABEL)
                         payload["paper_trial"] = {"label": paper_trials.LABEL, "ticket": paper_trials.BY_FAMILY[idea.family].ticket}

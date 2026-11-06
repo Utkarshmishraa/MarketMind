@@ -38,7 +38,7 @@ def idea_types_proven_unless_testing_it(request, monkeypatch):
     the one verdict). Test stores have no paper ledger nor backtest, so the older suites, which test approvals and the
     other readiness steps, read every type as proven; test_t2688_idea_type_proof.py, test_t2878_one_proof_verdict.py
     and test_t2766_proof_rule_upgrade.py (T-2766: trading days + the clustered bootstrap bound) run the real rule."""
-    if request.module.__name__.endswith(("test_t2688_idea_type_proof", "test_t2642_provenance_lifecycle",
+    if request.module.__name__.endswith(("test_t2688_idea_type_proof", "test_t2642_provenance_lifecycle", "test_t3144_my_strategies",
                                          "test_owner_5nov_desk_simplify", "test_t2878_one_proof_verdict",
                                          "test_t2901_intraday_backtest_rows", "test_t3009_modelled_haircut",
                                          "test_t2766_proof_rule_upgrade")):

@@ -84,6 +84,7 @@ JOB_WORDS = {
     "insight_archive": "archive of the day's market-data snapshots",
     "scoreboard": "the session's idea scoreboard",
     "paper_ledger": "paper results of every entered idea",
+    "my_strategies_day": "My strategies against the system's paper trades and your trades",
     "paper_replay": "replay of the candidate rule versions",
     "alert_review": "flaw tags per entered idea",
     "outcome_records": "outcome record per idea + research summary",

@@ -7,13 +7,16 @@
 import {PageLayout} from '@/components/ui';
 import MyStrategies from './MyStrategies';
 import {useRegisterCards} from './StrategyRegister';
+import {useMyStrategyCards} from './MyStrategyCards';
 import {useNamedSetupCards} from './NamedSetups';
 import own from './BacktestScreens.module.css';
 
 export default function MyStrategiesTab() {
   const register = useRegisterCards();
+  const live = useMyStrategyCards();   // T-3144: the setups that alert, forward results beside the research figure
   const named = useNamedSetupCards();
   const cards = [
+    ...live,
     {id: 'mine', title: 'My strategies', chip: <span className="ui-chip" data-tone="info">RESEARCH / USER</span>, body: <MyStrategies />},
     ...named,
     ...register,

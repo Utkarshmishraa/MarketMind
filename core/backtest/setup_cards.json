@@ -157,16 +157,13 @@
    "label": "Exploratory, did not beat the luck test",
    "runs_on": "A rerun here tests the recorded ideas since 31 Aug on real premiums: a different sample from the report's figure, and far fewer ideas pass.",
    "result": {
-    "net_r": 0.306,
-    "ci": [
-     0.098,
-     0.32
-    ],
-    "words": "Net per trade in the test windows; the range is over all years"
+    "net_r": -0.025,
+    "ci": null,
+    "words": "Tuned on measured costs (T-3146), all years; scored on later years -0.009 R against a luck line of -0.003 R. Underlying move, no real premium, no holdout"
    },
    "sample": {
-    "trades": 233,
-    "words": "392 replay trades in all years, about 52 a year, 8 of 8 years above zero"
+    "trades": 10649,
+    "words": "10649 replay trades"
    },
    "facts": [
     {
@@ -178,11 +175,6 @@
      "label": "All years, net per trade",
      "value": 0.211,
      "kind": "r"
-    },
-    {
-     "label": "Won",
-     "value": 52.6,
-     "kind": "pct"
     },
     {
      "label": "Average win",
@@ -231,16 +223,13 @@
    "label": "Exploratory, did not beat the luck test",
    "runs_on": "A rerun here tests the recorded ideas since 31 Aug on real premiums: a different sample from the report's figure, and far fewer ideas pass.",
    "result": {
-    "net_r": 0.717,
-    "ci": [
-     0.046,
-     0.974
-    ],
-    "words": "Net per trade in the test windows; the range is over all years"
+    "net_r": 0.106,
+    "ci": null,
+    "words": "Tuned on measured costs (T-3146), all years; scored on later years +0.090 R against a luck line of +0.069 R. Underlying move, no real premium, no holdout"
    },
    "sample": {
-    "trades": 200,
-    "words": "303 replay trades in all years, about 40 a year, 8 of 8 years above zero"
+    "trades": 2181,
+    "words": "2181 replay trades"
    },
    "facts": [
     {
@@ -252,11 +241,6 @@
      "label": "All years, net per trade",
      "value": 0.555,
      "kind": "r"
-    },
-    {
-     "label": "Won",
-     "value": 61.4,
-     "kind": "pct"
     },
     {
      "label": "Average win",
@@ -305,16 +289,13 @@
    "label": "Exploratory, did not beat the luck test",
    "runs_on": "A rerun here tests the recorded ideas since 31 Aug on real premiums: a different sample from the report's figure, and far fewer ideas pass.",
    "result": {
-    "net_r": 0.226,
-    "ci": [
-     0.045,
-     0.331
-    ],
-    "words": "Net per trade in the test windows; the range is over all years"
+    "net_r": -0.256,
+    "ci": null,
+    "words": "Tuned on measured costs (T-3146), all years; scored on later years -0.281 R against a luck line of -0.280 R. Underlying move, no real premium, no holdout"
    },
    "sample": {
-    "trades": 198,
-    "words": "315 replay trades in all years, about 42 a year, 6 of 8 years above zero"
+    "trades": 218,
+    "words": "218 replay trades"
    },
    "facts": [
     {
@@ -326,11 +307,6 @@
      "label": "All years, net per trade",
      "value": 0.194,
      "kind": "r"
-    },
-    {
-     "label": "Won",
-     "value": 53.0,
-     "kind": "pct"
     },
     {
      "label": "Average win",
@@ -378,16 +354,13 @@
    "label": "Exploratory, did not beat the luck test",
    "runs_on": "A rerun here tests the recorded ideas since 31 Aug on real premiums: a different sample from the report's figure, and far fewer ideas pass.",
    "result": {
-    "net_r": 0.331,
-    "ci": [
-     -0.005,
-     0.31
-    ],
-    "words": "Net per trade in the test windows; the range is over all years"
+    "net_r": 0.516,
+    "ci": null,
+    "words": "Tuned on measured costs (T-3146), all years; scored on later years +0.459 R against a luck line of +0.788 R. Underlying move, no real premium, no holdout"
    },
    "sample": {
-    "trades": 122,
-    "words": "286 replay trades in all years, about 38 a year, 5 of 8 years above zero"
+    "trades": 184,
+    "words": "184 replay trades"
    },
    "facts": [
     {
@@ -399,11 +372,6 @@
      "label": "All years, net per trade",
      "value": 0.151,
      "kind": "r"
-    },
-    {
-     "label": "Won",
-     "value": 49.7,
-     "kind": "pct"
     },
     {
      "label": "Average win",
@@ -451,23 +419,15 @@
    "label": "Exploratory, did not beat the luck test",
    "runs_on": "A rerun here tests the recorded ideas since 31 Aug on real premiums: a different sample from the report's figure, and far fewer ideas pass.",
    "result": {
-    "net_r": 0.07,
-    "ci": [
-     -0.05,
-     0.19
-    ],
-    "words": "Net per trade on replay history, 5 indexes, 2016 to 2024; the range is by whole days"
+    "net_r": 0.287,
+    "ci": null,
+    "words": "Tuned on measured costs (T-3146), all years; scored on later years +0.216 R against a luck line of +0.220 R. Underlying move, no real premium, no holdout"
    },
    "sample": {
-    "trades": 625,
-    "words": "625 trades; earlier years +0.064 R, later years +0.078 R"
+    "trades": 254,
+    "words": "254 replay trades"
    },
    "facts": [
-    {
-     "label": "Won",
-     "value": 52.0,
-     "kind": "pct"
-    },
     {
      "label": "Cross alone against its control",
      "value": "About 0.2 R better, in both windows, after the correction",
@@ -703,6 +663,236 @@
     ],
     "tries": 132256,
     "tries_words": "Combinations tried in the T-3154 search, kept apart from the study register."
+   }
+  },
+  "ema-9-20-30-breakout": {
+   "label": "Exploratory, did not beat the luck test",
+   "runs_on": "A rerun here tests the same recorded ideas, on real premiums.",
+   "result": {
+    "net_r": 0.06,
+    "ci": [
+     -0.25,
+     0.37
+    ],
+    "words": "Net per recorded option idea with this cross, real premiums after real costs, one rising month; the range is by whole days"
+   },
+   "sample": {
+    "trades": 61,
+    "words": "61 recorded ideas with a result"
+   },
+   "facts": [
+    {
+     "label": "Basis",
+     "value": "The recorded ideas that happened to have this cross (T-3121), not every cross",
+     "kind": "text"
+    },
+    {
+     "label": "Against it",
+     "value": "On 7.5 years of stock bars the same cross loses",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "EMA 9/20 and DEMA 10/20 at 6 candle lengths on stocks and indexes, each direction (T-3121)."
+    ],
+    "helped": [
+     "This line was among the somewhat positive ones on recorded ideas."
+    ],
+    "did_not": [
+     "On 7.5 years of stock bars the same cross loses"
+    ],
+    "tries": 12300,
+    "tries_words": "Comparisons registered for the EMA and DEMA study (T-3121)."
+   }
+  },
+  "ema-9-20-45-breakout": {
+   "label": "Exploratory, did not beat the luck test",
+   "runs_on": "A rerun here tests the same recorded ideas, on real premiums.",
+   "result": {
+    "net_r": 0.23,
+    "ci": [
+     -0.01,
+     0.47
+    ],
+    "words": "Net per recorded option idea with this cross, real premiums after real costs, one rising month; the range is by whole days"
+   },
+   "sample": {
+    "trades": 60,
+    "words": "60 recorded ideas with a result"
+   },
+   "facts": [
+    {
+     "label": "Basis",
+     "value": "The recorded ideas that happened to have this cross (T-3121), not every cross",
+     "kind": "text"
+    },
+    {
+     "label": "Against it",
+     "value": "On 7.5 years of stock bars the same cross loses",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "EMA 9/20 and DEMA 10/20 at 6 candle lengths on stocks and indexes, each direction (T-3121)."
+    ],
+    "helped": [
+     "This line was among the somewhat positive ones on recorded ideas."
+    ],
+    "did_not": [
+     "On 7.5 years of stock bars the same cross loses"
+    ],
+    "tries": 12300,
+    "tries_words": "Comparisons registered for the EMA and DEMA study (T-3121)."
+   }
+  },
+  "dema-10-20-60-breakout": {
+   "label": "Exploratory, did not beat the luck test",
+   "runs_on": "A rerun here tests the same recorded ideas, on real premiums.",
+   "result": {
+    "net_r": 0.183,
+    "ci": [
+     -0.06,
+     0.49
+    ],
+    "words": "Net per recorded option idea with this cross, real premiums after real costs, one rising month; the range is by whole days"
+   },
+   "sample": {
+    "trades": 44,
+    "words": "44 recorded ideas with a result"
+   },
+   "facts": [
+    {
+     "label": "Basis",
+     "value": "The recorded ideas that happened to have this cross (T-3121), not every cross",
+     "kind": "text"
+    },
+    {
+     "label": "Against it",
+     "value": "No edge on 7.5 years of bars",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "EMA 9/20 and DEMA 10/20 at 6 candle lengths on stocks and indexes, each direction (T-3121)."
+    ],
+    "helped": [
+     "This line was among the somewhat positive ones on recorded ideas."
+    ],
+    "did_not": [
+     "No edge on 7.5 years of bars"
+    ],
+    "tries": 12300,
+    "tries_words": "Comparisons registered for the EMA and DEMA study (T-3121)."
+   }
+  },
+  "dema-10-20-15-breakdown": {
+   "label": "Exploratory, did not beat the luck test",
+   "runs_on": "A rerun here tests the same recorded ideas, on real premiums.",
+   "result": {
+    "net_r": 0.195,
+    "ci": [
+     -0.39,
+     0.56
+    ],
+    "words": "Net per recorded option idea with this cross, real premiums after real costs, one rising month; the range is by whole days"
+   },
+   "sample": {
+    "trades": 30,
+    "words": "30 recorded ideas with a result"
+   },
+   "facts": [
+    {
+     "label": "Basis",
+     "value": "The recorded ideas that happened to have this cross (T-3121), not every cross",
+     "kind": "text"
+    },
+    {
+     "label": "Against it",
+     "value": "Mostly one day: -0.157 R without it; no edge on 7.5 years of bars",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "EMA 9/20 and DEMA 10/20 at 6 candle lengths on stocks and indexes, each direction (T-3121)."
+    ],
+    "helped": [
+     "This line was among the somewhat positive ones on recorded ideas."
+    ],
+    "did_not": [
+     "Mostly one day: -0.157 R without it; no edge on 7.5 years of bars"
+    ],
+    "tries": 12300,
+    "tries_words": "Comparisons registered for the EMA and DEMA study (T-3121)."
+   }
+  },
+  "late-day-index-calls": {
+   "label": "Exploratory, from the owner's own sessions",
+   "runs_on": "A rerun here tests the recorded ideas on real premiums: a different sample from the owner's own trades.",
+   "result": {
+    "net_r": null,
+    "ci": null,
+    "words": "No figure yet: the years test is running (T-3154)"
+   },
+   "sample": {
+    "trades": null,
+    "words": "From your own 16 sessions, one rising market"
+   },
+   "facts": [
+    {
+     "label": "Against it",
+     "value": "One rising market; the plan closes the same day while your method holds overnight",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "Read from your own trades of 16 sessions."
+    ],
+    "helped": [
+     "It is how you have traded: the settings were read from your own trades."
+    ],
+    "did_not": [
+     "Not tested over the years yet."
+    ],
+    "tries": 1,
+    "tries_words": "One reading of your own trades; the years test is running (T-3154)."
+   }
+  },
+  "strong-running-trend": {
+   "label": "Exploratory, from the owner's own sessions",
+   "runs_on": "A rerun here tests the recorded ideas on real premiums: a different sample from the owner's own trades.",
+   "result": {
+    "net_r": null,
+    "ci": null,
+    "words": "No figure yet: the years test is running (T-3154)"
+   },
+   "sample": {
+    "trades": null,
+    "words": "From your own 16 sessions, one rising market"
+   },
+   "facts": [
+    {
+     "label": "Against it",
+     "value": "One rising market; the plan closes the same day while your method holds overnight",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "Read from your own trades of 16 sessions."
+    ],
+    "helped": [
+     "It is how you have traded: the settings were read from your own trades."
+    ],
+    "did_not": [
+     "Not tested over the years yet."
+    ],
+    "tries": 1,
+    "tries_words": "One reading of your own trades; the years test is running (T-3154)."
    }
   }
  }
