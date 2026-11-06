@@ -10,7 +10,7 @@
 <text class="mm-t mm-small" x="18" y="69" text-anchor="start" font-size="12" fill="currentColor">Decision evidence</text>
 <text class="mm-t mm-small mm-muted" x="582" y="69" text-anchor="end" font-size="12" fill="currentColor">30 days (logging.yaml)</text>
 <text class="mm-t mm-small" x="18" y="86" text-anchor="start" font-size="12" fill="currentColor">Operations log</text>
-<text class="mm-t mm-small mm-muted" x="582" y="86" text-anchor="end" font-size="12" fill="currentColor">14 days (logging.yaml)</text>
+<text class="mm-t mm-small mm-muted" x="582" y="86" text-anchor="end" font-size="12" fill="currentColor">7 days (logging.yaml)</text>
 <text class="mm-t mm-small" x="18" y="103" text-anchor="start" font-size="12" fill="currentColor">Operations archive</text>
 <text class="mm-t mm-small mm-muted" x="582" y="103" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
 <text class="mm-t mm-small" x="18" y="120" text-anchor="start" font-size="12" fill="currentColor">Copies made before upgrades</text>
@@ -28,7 +28,7 @@
 <text class="mm-t mm-small mm-muted" x="582" y="258" text-anchor="end" font-size="12" fill="currentColor">writes: market-data, jobs  ·  reads only: collector</text>
 <line class="mm-rule" x1="18" y1="267" x2="582" y2="267" stroke="currentColor" stroke-opacity="0.25"/>
 <text class="mm-t mm-small" x="18" y="283" text-anchor="start" font-size="12" fill="currentColor">Option chain snapshots</text>
-<text class="mm-t mm-small mm-muted" x="582" y="283" text-anchor="end" font-size="12" fill="currentColor">kept forever (env INSIGHT_SNAPSHOT_DAYS, default 0)</text>
+<text class="mm-t mm-small mm-muted" x="582" y="283" text-anchor="end" font-size="12" fill="currentColor">5 trading days (env INSIGHT_SNAPSHOT_DAYS)</text>
 <text class="mm-t mm-small" x="18" y="300" text-anchor="start" font-size="12" fill="currentColor">Instrument lists</text>
 <text class="mm-t mm-small mm-muted" x="582" y="300" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
 <text class="mm-t mm-small" x="18" y="317" text-anchor="start" font-size="12" fill="currentColor">Market-data history cache</text>
@@ -40,7 +40,7 @@
 <text class="mm-t mm-small" x="18" y="390" text-anchor="start" font-size="12" fill="currentColor">Quote tapes (live sessions)</text>
 <text class="mm-t mm-small mm-muted" x="582" y="390" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
 <text class="mm-t mm-small" x="18" y="407" text-anchor="start" font-size="12" fill="currentColor">Live ticks</text>
-<text class="mm-t mm-small mm-muted" x="582" y="407" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<text class="mm-t mm-small mm-muted" x="582" y="407" text-anchor="end" font-size="12" fill="currentColor">5 trading days (signal_engine.yaml)</text>
 <text class="mm-t mm-small" x="18" y="424" text-anchor="start" font-size="12" fill="currentColor">Live 1-minute bars</text>
 <text class="mm-t mm-small mm-muted" x="582" y="424" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
 <text class="mm-t mm-small" x="18" y="441" text-anchor="start" font-size="12" fill="currentColor">Tick spool</text>

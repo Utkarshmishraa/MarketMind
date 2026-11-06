@@ -81,7 +81,8 @@ def _entries(manifest: dict) -> list[dict]:
         raise ValueError("manifest has no file list")
     out = []
     for e in files:
-        path = e.get("path") if isinstance(e, dict) else None
+        # T-3028: a compressed entry's file is its stored <path>.gz (sha256 and bytes are the stored file's)
+        path = (e.get("stored") or e.get("path")) if isinstance(e, dict) else None
         size, digest = (e.get("bytes"), e.get("sha256")) if isinstance(e, dict) else (None, None)
         p = PurePosixPath(path) if isinstance(path, str) and path else None
         if p is None or p.is_absolute() or ".." in p.parts or "\\" in path or ":" in path:

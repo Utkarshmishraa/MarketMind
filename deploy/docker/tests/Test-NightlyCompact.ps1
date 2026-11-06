@@ -32,11 +32,18 @@ Set-Content -LiteralPath '$marker' -Value 'ran'
 Write-Output '{"ok": true, "action": "skip", "reason": "stub"}'
 exit 0
 "@
+    # T-3028: the external-drive copy of the snapshot (Copy-BackupToDrive.ps1 stub): records its arguments
+    $copyMarker = Join-Path $Dir 'copy-args'
+    Set-Content -LiteralPath (Join-Path $Dir 'copy.ps1') -Encoding utf8 -Value @"
+Set-Content -LiteralPath '$copyMarker' -Value (`$args -join ' ')
+Write-Output 'Copied and verified (stub)'
+exit 0
+"@
     return $snap
 }
 function Invoke-Nightly([string]$Dir, [string]$Snap) {
     $null = & powershell -NoProfile -ExecutionPolicy Bypass -File $nightly -Now $weekend -SnapshotRoot $Snap -CalendarFile $calendar `
-        -RunDockerScript (Join-Path $Dir 'rd.ps1') -CompactScript (Join-Path $Dir 'compact.ps1') 2>&1
+        -RunDockerScript (Join-Path $Dir 'rd.ps1') -CompactScript (Join-Path $Dir 'compact.ps1') -CopyScript (Join-Path $Dir 'copy.ps1') 2>&1
     @(Get-Content -LiteralPath (Join-Path $Snap 'nightly.jsonl') | ForEach-Object { $_ | ConvertFrom-Json })
 }
 
@@ -47,12 +54,18 @@ try {
     $c = @($lines | Where-Object { $_.event -eq 'compact' })
     Check (Test-Path -LiteralPath (Join-Path $d 'compact-ran')) 'verified snapshot: the compaction did not run'
     Check ($c.Count -eq 1 -and $c[0].exit -eq 0 -and $c[0].detail -match '"action": "skip"') "compact line: $($c | ConvertTo-Json -Compress)"
+    # T-3028: a verified snapshot is copied to the external drive (-Kind snapshot) and the run logs it
+    $x = @($lines | Where-Object { $_.event -eq 'external_copy' })
+    $copyArgs = if (Test-Path -LiteralPath (Join-Path $d 'copy-args')) { Get-Content -LiteralPath (Join-Path $d 'copy-args') -Raw } else { '' }
+    Check ($copyArgs -match '-Kind snapshot' -and $copyArgs -match '-Target') "external copy args: $copyArgs"
+    Check ($x.Count -eq 1 -and $x[0].exit -eq 0) "external_copy line: $($x | ConvertTo-Json -Compress)"
 
     # 2. no DRILL_OK (snapshot not verified) -> no compaction: never rewrite the file without a fresh verified copy
     $d = Join-Path $base 'undrilled'; $s = New-Stubs $d $false
     $lines = Invoke-Nightly $d $s
     Check (-not (Test-Path -LiteralPath (Join-Path $d 'compact-ran'))) 'unverified snapshot: the compaction ran anyway'
     Check (@($lines | Where-Object { $_.event -eq 'compact' }).Count -eq 0) 'unverified snapshot: a compact line was logged'
+    Check (-not (Test-Path -LiteralPath (Join-Path $d 'copy-args'))) 'unverified snapshot: it was copied to the external drive'
 
     # 3. Nightly-Compact refuses inside market hours and runs no docker
     $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $compact -Now $session -CalendarFile $calendar -Image 'stub:never' 2>&1 | ForEach-Object { "$_" }
@@ -66,6 +79,11 @@ try {
                         "--min-free-mb $($spec.min_free_mb)", "--min-free-ratio $($spec.min_free_ratio)")) {
         Check ($cmd.Contains($want)) "dry run lacks '$want': $cmd"
     }
+    # T-3028: each extra database of "compaction".also gets the same container shape on its own volume
+    foreach ($extra in @($spec.also)) {
+        Check ($cmd.Contains("-v mm-test-$($extra.volume):/v stub:img") -and $cmd.Contains("--db /v/$($extra.database)")) "dry run lacks $($extra.database): $cmd"
+    }
+    Check (@($spec.also | Where-Object { $_.database -eq 'snapshots.db' -and $_.volume -eq 'insight-data-state' }).Count -eq 1) 'snapshots.db is compacted after its 5-session prune'
 } finally {
     if (Test-Path -LiteralPath $base) { Remove-Item -LiteralPath $base -Recurse -Force }   # this test's own temp folder
 }

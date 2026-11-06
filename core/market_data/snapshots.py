@@ -51,6 +51,11 @@ CREATE TABLE IF NOT EXISTS index_snapshots (
 -- T-2424: a session minute the Recorder did not capture (market-data restarted, a pass skipped, every chain failed) is
 -- stored as a labelled gap, never a silent hole and never a filled bar. A minute later recorded from a real source
 -- is no longer a gap (gaps() leaves out every minute that has a snapshot).
+-- T-3028: each pruned session's ATM IV per symbol (the value ATM_IV_SQL gives for that day), kept when the session's
+-- snapshots leave the store after 5 trading days, so the option guide's IV history never shrinks to the hot window.
+CREATE TABLE IF NOT EXISTS atm_iv_daily (
+    symbol TEXT NOT NULL, day TEXT NOT NULL, iv REAL NOT NULL, PRIMARY KEY (symbol, day)
+);
 CREATE TABLE IF NOT EXISTS snapshot_gaps (
     captured_at TEXT PRIMARY KEY,         -- IST, the minute that was not captured
     reason TEXT NOT NULL
@@ -91,13 +96,17 @@ def _days_clause(column: str, days: list[str]) -> tuple[str, list[str]]:
             [min(lo for lo, _ in bounds), max(hi for _, hi in bounds), *args])
 
 
+KEEP_SESSIONS_DEFAULT = 5   # T-3028 (owner 6 Nov 2026): the raw-data hot window, in trading sessions before today
+
+
 def keep_days() -> int:
-    """T-1066 (owner 19 Oct: "keep only one copy of data all the time", archived nightly to the external drive):
-    0 = keep every day (the default; snapshots used to be deleted after 30 days); N > 0 = keep N days."""
+    """T-3028 (owner 6 Nov 2026: raw data stays 5 TRADING days in the live stores, older days only in the compressed
+    archive on D: and the verified external copy): the sessions before today kept in this store (shared.session counts
+    them: weekends and holidays never shorten the window). 0 = keep every day. Was a calendar-day count, default 0."""
     try:
-        return max(0, int(os.getenv("INSIGHT_SNAPSHOT_DAYS", "0")))
+        return max(0, int(os.getenv("INSIGHT_SNAPSHOT_DAYS", str(KEEP_SESSIONS_DEFAULT))))
     except ValueError:
-        return 0
+        return KEEP_SESSIONS_DEFAULT
 
 
 # T-2191 / T-2202 (live 29 Oct: confluence p95 1.8 s, atm-signals p95 4.4 s in session): every signal model computation
@@ -321,44 +330,60 @@ class SnapshotStore:
                 "atm_strike": atm,
                 "strike_comparison": list(strikes.values())}
 
-    def prune(self, now: datetime) -> int:
-        """Delete sessions older than INSIGHT_SNAPSHOT_DAYS. With INSIGHT_ARCHIVE_REQUIRED on (default), a day is
-        deleted only when its archive (T-183, `market_data.archive`) verifies and holds at least as many
-        snapshots as the database; every other old day is kept and reported."""
+    def prune(self, now: datetime, outbox: Path | str | None = None) -> int:
+        """T-3028: delete every session older than the hot window (``keep_days`` trading sessions before today, counted
+        by shared.session). With INSIGHT_ARCHIVE_REQUIRED on (default) a day is deleted only when BOTH copies verify:
+        the market-data archive on D: (T-183, ``market_data.archive.prune_blocker``: checksums and at least as many
+        snapshots as stored) and the day's Kite archive with its external-drive receipt (``shared.contracts.
+        archive_copy``, owner 6 Nov: "data on D drive only to be deleted once a copy is done on external drive").
+        Every other old day is kept and its reason logged (``insight_snapshot_prune_kept``). A pruned day's ATM IV
+        per symbol moves to ``atm_iv_daily`` first, so the IV history stays whole."""
         from market_data import archive   # lazy: archive imports this module
+        from shared.contracts.archive_copy import external_copy_blocker
 
-        if keep_days() == 0:   # T-1066: nothing is deleted by default
+        keep = keep_days()
+        if keep == 0:   # kept forever
             return 0
-        cutoff = (now - timedelta(days=keep_days())).isoformat()
+        today = now.astimezone(IST).date() if now.tzinfo else now.date()
+        cutoff = shared.session.oldest_kept_session(today, keep).isoformat()   # days before it may leave
         required = archive.archive_required()
         deleted, pruned, kept = 0, [], {}
+        lo_cut = day_range(cutoff)[0]
         with self.connect() as conn:
             days = [d for (d,) in conn.execute(
                 "SELECT DISTINCT substr(captured_at, 1, 10) FROM chain_snapshots WHERE captured_at < ? UNION "
                 "SELECT DISTINCT substr(captured_at, 1, 10) FROM index_snapshots WHERE captured_at < ? ORDER BY 1",
-                (cutoff, cutoff))]
+                (lo_cut, lo_cut))]
         for day in days:
-            if required:
-                reason = archive.prune_blocker(self, day)
-                if reason:
-                    kept[day] = reason
-                    continue
-            # Only the part of the day before the cutoff: a day straddling the cutoff loses nothing newer.
+            # the external-drive rule always applies; INSIGHT_ARCHIVE_REQUIRED off skips only the market-data archive
+            counts = self.day_counts(day)
+            reason = (archive.prune_blocker(self, day) if required else None) or external_copy_blocker(
+                day, {"oi_chain": sum(counts["chain_snapshots"].values()),
+                      "index_snapshots": counts["index_snapshots"]}, outbox)
+            if reason:
+                kept[day] = reason
+                continue
             lo, hi = day_range(day)
             with self.connect() as conn:
-                n = conn.execute("DELETE FROM chain_snapshots WHERE captured_at >= ? AND captured_at < ? AND captured_at < ?",
-                                 (lo, hi, cutoff)).rowcount
-                conn.execute("DELETE FROM index_snapshots WHERE captured_at >= ? AND captured_at < ? AND captured_at < ?",
-                             (lo, hi, cutoff))
+                conn.execute("INSERT OR REPLACE INTO atm_iv_daily (symbol, day, iv) "
+                             "SELECT s.symbol, ?, AVG(r.iv) FROM chain_snapshots s "
+                             "JOIN chain_rows r ON r.snapshot_id = s.id AND r.strike = s.atm "
+                             "WHERE s.captured_at >= ? AND s.captured_at < ? AND r.iv IS NOT NULL AND r.iv > 0 "
+                             "AND s.captured_at = (SELECT MAX(x.captured_at) FROM chain_snapshots x "
+                             "WHERE x.symbol = s.symbol AND x.captured_at >= ? AND x.captured_at < ?) GROUP BY s.symbol",
+                             (day, lo, hi, lo, hi))
+                n = conn.execute("DELETE FROM chain_snapshots WHERE captured_at >= ? AND captured_at < ?", (lo, hi)).rowcount
+                conn.execute("DELETE FROM index_snapshots WHERE captured_at >= ? AND captured_at < ?", (lo, hi))
             deleted += n
             pruned.append(day)
         if days:
-            fields = {"cutoff": cutoff, "archive_required": required, "pruned_days": pruned,
+            fields = {"cutoff": cutoff, "keep_sessions": keep, "archive_required": required, "pruned_days": pruned,
                       "deleted_snapshots": deleted, "kept_days": kept}
             log.info("snapshot prune: pruned %s, kept %s", pruned, kept,
                      extra={"log_event": "insight_snapshot_prune", "log_fields": fields})
             if kept:
-                log.warning("snapshot prune kept %d unarchived day(s)", len(kept),
+                log.warning("snapshot prune kept %d day(s) older than %d sessions: %s", len(kept), keep,
+                            "; ".join(f"{d}: {r}" for d, r in kept.items()),
                             extra={"log_event": "insight_snapshot_prune_kept", "log_fields": {"kept_days": kept}})
         return deleted
 
@@ -569,7 +594,10 @@ class SnapshotStore:
         of each day, oldest first. The recorder keeps the nearest expiries only, so this is a near-expiry ATM IV
         history, not a constant-maturity series (option guide design doc). Served by GET /api/snapshots/atm-iv-history."""
         with self.connect() as conn:
-            return [(str(d), float(v)) for d, v in conn.execute(ATM_IV_SQL, (symbol.upper(), before_day))]
+            live = {str(d): float(v) for d, v in conn.execute(ATM_IV_SQL, (symbol.upper(), before_day))}
+            kept = {str(d): float(v) for d, v in conn.execute(   # T-3028: the pruned sessions' values
+                "SELECT day, iv FROM atm_iv_daily WHERE symbol = ? AND day < ?", (symbol.upper(), before_day))}
+        return sorted({**kept, **live}.items())
 
     def summary(self, day: str) -> dict:
         """The day's chain snapshots per symbol (``minutes``: distinct minutes captured; the two nearest expiries make

@@ -959,6 +959,17 @@ def previous_session(day: date, closed=None, schedule: Schedule | None = None, *
     return cursor
 
 
+def oldest_kept_session(today: date, keep_sessions: int, closed=None, schedule: Schedule | None = None) -> date:
+    """T-3028 (owner 6 Nov 2026: raw data stays 5 TRADING days in the live stores): the oldest session a hot window of
+    ``keep_sessions`` sessions BEFORE ``today`` still holds (today itself is always held). A day earlier than the
+    answer may leave a live store (its archive permitting). Counted with ``previous_session`` (weekends and closed days
+    skipped, a served special session counts), so a weekend or a holiday never shortens the window."""
+    cursor = today
+    for _ in range(max(0, int(keep_sessions))):
+        cursor = previous_session(cursor, closed, schedule)
+    return cursor
+
+
 def expiry_day(day: date, closed=None, schedule: Schedule | None = None) -> date:
     """T-1652: the day a derivatives contract scheduled to expire on ``day`` expires: ``day`` itself when it is a
     regular session, else the previous regular session (the T-377 holiday rule). A special session on an otherwise

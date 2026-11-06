@@ -55,6 +55,10 @@ function docker {
         Write-Error 'snapshot.py snapshot: error: unrecognized arguments: --volume server' -ErrorAction Continue
         $global:LASTEXITCODE = 2; return
     }
+    if ($env:STUB_MODE -eq 'noincr' -and $line -match '--compress') {
+        Write-Error 'snapshot.py snapshot: error: unrecognized arguments: --compress --base /backup/2026-11-05/server' -ErrorAction Continue
+        $global:LASTEXITCODE = 2; return
+    }
     if ($env:STUB_MODE -eq 'broken') { Write-Error 'disk full' -ErrorAction Continue; $global:LASTEXITCODE = 2; return }
     if ($env:STUB_MODE -eq 'silent') { $global:LASTEXITCODE = 2; return }
     if ($env:STUB_MODE -eq 'badverify' -and $line -match ' verify ') {
@@ -67,10 +71,11 @@ function docker {
 
 CALL = r"""
 $ErrorActionPreference = 'Stop'
-$r = Invoke-MmVolumeSnapshot -RunArgs @('run', '--rm', 'img', 'python', '-m', 'data_backup.snapshot') -Key 'server' -Dest '/out/server'
+$incr = if ($env:STUB_MODE -eq 'noincr' -or $env:STUB_MODE -eq 'incr') { @('--compress', '--base', '/backup/2026-11-05/server') } else { @() }
+$r = Invoke-MmVolumeSnapshot -RunArgs @('run', '--rm', 'img', 'python', '-m', 'data_backup.snapshot') -Key 'server' -Dest '/out/server' -Incremental $incr
 $snapshotCalls = @($global:calls)
 $v = Invoke-MmVolumeVerify -RunArgs @('run', '--rm', 'img', 'python', '-m', 'data_backup.snapshot') -Backup '/out/server'
-[pscustomobject]@{ code = $r.Code; out = @($r.Out); volume_arg = $r.VolumeArg; calls = $snapshotCalls; verify_call = $global:calls[-1]; why = (Format-MmToolFailure $r); verify_code = $v.Code; verify_why = (Format-MmToolFailure $v) } | ConvertTo-Json -Compress
+[pscustomobject]@{ code = $r.Code; out = @($r.Out); volume_arg = $r.VolumeArg; incremental_arg = $r.IncrementalArg; calls = $snapshotCalls; verify_call = $global:calls[-1]; why = (Format-MmToolFailure $r); verify_code = $v.Code; verify_why = (Format-MmToolFailure $v) } | ConvertTo-Json -Compress
 """
 
 
@@ -124,3 +129,21 @@ def test_the_after_close_copy_skips_a_day_without_a_session():
     text = PS.read_text(encoding="utf-8-sig")
     after = text[text.index("$freeze = Get-ChangeFreezeHold"):text.index("New-Item -ItemType Directory -Path $BackupRoot")]
     assert "if (-not $freeze.TradingDay -and -not $Force) {" in after and "exit 0" in after
+
+
+def test_t3028_the_incremental_copy_passes_its_base_and_compress_after_the_volume():
+    out = _run("incr")
+    assert out["code"] == 0 and out["incremental_arg"] is True and len(out["calls"]) == 1
+    assert "--volume server --dest /out/server --compress --base /backup/2026-11-05/server" in out["calls"][0]
+
+
+def test_t3028_an_image_without_the_incremental_copy_takes_a_full_copy_instead_of_failing():
+    out = _run("noincr")
+    assert out["code"] == 0 and out["incremental_arg"] is False and out["volume_arg"] is True
+    assert len(out["calls"]) == 2 and "--compress" not in out["calls"][1] and "--volume server" in out["calls"][1]
+
+
+def test_t3028_the_after_close_copy_mounts_the_backup_root_once_with_the_newest_verified_day_as_base():
+    text = PS.read_text(encoding="utf-8-sig")
+    assert '"${rootMount}:/backup"' in text and "-Incremental $incremental" in text
+    assert "'--base', \"/backup/$($baseDay[0].Name)/$($v.Key)\"" in text and "$incremental = @('--compress')" in text

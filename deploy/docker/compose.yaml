@@ -553,6 +553,7 @@ services:
       MIA_MINUTE_HISTORY_DIR: /opt/mia/replay_lab/data/minute_history
       MIA_QUOTE_TAPE_DIR: *quote-tape-dir   # T-827: live option quotes for the off-hours replay
       MIA_ARCHIVE_DIR: *archive-dir         # T-1640: the nightly archive, read-only here (jobs-state)
+      MIA_ARCHIVE_OUTBOX: /var/lib/mia/archive-outbox   # T-3028: the Kite archive days + external-drive receipts, read-only
       SIGNAL_ENGINE_URL: http://collector:8005   # T-1314: option quotes from the engine's live ticks first, REST fallback
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
@@ -591,6 +592,14 @@ services:
         read_only: true
         volume:
           nocopy: true
+      # T-3028 (owner 6 Nov 2026): a snapshot day older than 5 sessions leaves only with its Kite archive day verified on
+      # D: and the external-drive receipt Mirror-Archive.ps1 writes there (shared.contracts.archive_copy), read-only
+      - type: bind
+        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/archive-outbox
+        target: /var/lib/mia/archive-outbox
+        read_only: true
+        bind:
+          create_host_path: true
     # T-1137 (owner 25 Oct): market-mirror is the only network the dev stack's web may join (compose.dev-mirror.yaml);
     # on it only this container answers, so the dev web reaches market data and never broker / ideas / trades
     networks: [backend, kite-egress, market-mirror]

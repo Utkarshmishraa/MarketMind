@@ -19,10 +19,11 @@ logging:
 
 retention:
   # Hot-store windows. Rows older than this are archived (compressed, checksummed, verified) and only then deleted.
-  # T-567: these tables live in orchestrator-observability.sqlite3 (not the trading database). 14 days (to calibrate):
-  # two trading weeks of request/incident history for the Operations views; at the measured ~105,000 rows / 53 MB a
-  # day (B-performance 9 Oct 2026) that is ~0.75 GB in that file; older days stay in the archive files.
-  operations_events_days: 14
+  # T-567: these tables live in orchestrator-observability.sqlite3 (not the trading database). T-2972 (owner 6 Nov
+  # 2026): 7 days (was 14; 1.3 GB on 5 Nov). No System page reads raw events further back: the Operations board baseline
+  # is 7 days (ops_board.BASELINE_DAYS), page timings at most 7 (page_timing.MAX_DAYS), the reliability day cache 7;
+  # totals come from operational_minutes (kept), older days stay in the verified archive files and the nightly backup.
+  operations_events_days: 7
   operations_reports_days: 14
   # T-567: decision evidence (orchestrator-evidence.sqlite3) older than this is archived (verified daily
   # decision-evidence-<day>.jsonl.gz under archive.root, kept indefinitely) and only then removed from the hot file.

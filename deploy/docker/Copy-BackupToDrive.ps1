@@ -1,7 +1,8 @@
 <#
 Owner 24 Oct 2026 ("everything old should be removed"; one backup copy): copy the NEWEST VERIFIED backup the machine
 already made to another drive (an external disk), check every file's SHA-256 there against its manifest, and keep the
-newest -Keep copies this script wrote on that drive. Replaces scripts\Backup-MarketMindData.ps1, which copied the
+newest -Keep copies of that kind this script wrote on that drive (T-3028: per kind; a compressed entry is checked under
+its stored name <path>.gz). Replaces scripts\Backup-MarketMindData.ps1, which copied the
 local-data bind folders with the stack stopped and missed the Docker named volumes (T-946).
 
 Sources (only finished, verified ones; nothing is stopped, nothing on D: is changed):
@@ -40,7 +41,9 @@ function Test-Copy([string]$dir) {
     foreach ($m in $manifests) {
         $body = Get-Content -LiteralPath $m.FullName -Raw | ConvertFrom-Json
         foreach ($e in @($body.files)) {
-            $file = Join-Path (Join-Path $m.DirectoryName 'data') ($e.path -replace '/', '\')
+            # T-3028: a compressed entry is stored as <path>.gz (its "stored" name); sha256 is the stored file's
+            $rel = if ($e.stored) { $e.stored } else { $e.path }
+            $file = Join-Path (Join-Path $m.DirectoryName 'data') ($rel -replace '/', '\')
             if (-not (Test-Path -LiteralPath $file)) { $problems += "missing: $($e.path)"; continue }
             if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLower() -ne "$($e.sha256)".ToLower()) { $problems += "changed: $($e.path)" }
             $checked++
@@ -117,9 +120,11 @@ if ($problems.Count) {
 }
 Set-Content -LiteralPath (Join-Path $partial 'COPIED_FROM') -Value $source -Encoding utf8
 Rename-Item -LiteralPath $partial -NewName $name
-# retention: only this script's verified copies (COPIED_FROM) of this PC; anything else on the drive is never touched
+# retention: only this script's verified copies (COPIED_FROM) of this PC; anything else on the drive is never touched.
+# T-3028: -Keep counts per kind (the nightly snapshot is now copied every night too): the D: retentions delete a day or a
+# snapshot only behind its own external copy (Test-ExternalCopy), so one kind's copies never push out the other's.
 $mine = @(Get-ChildItem -LiteralPath $Target -Directory | Where-Object {
-    $_.Name -like "$env:COMPUTERNAME-*" -and $_.Name -notlike '*.partial' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'COPIED_FROM'))
+    $_.Name -like "$env:COMPUTERNAME-$($pick.Kind)-*" -and $_.Name -notlike '*.partial' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'COPIED_FROM'))
 } | Sort-Object { (Get-Item -LiteralPath (Join-Path $_.FullName 'COPIED_FROM')).LastWriteTimeUtc })
 $removed = @()
 if ($mine.Count -gt $Keep) { foreach ($d in $mine[0..($mine.Count - $Keep - 1)]) { Remove-Item -LiteralPath $d.FullName -Recurse -Force; $removed += $d.Name } }

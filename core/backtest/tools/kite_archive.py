@@ -10,8 +10,9 @@ It only READS the live data (the recorders' files and databases) and writes to t
     <outbox>/date=YYYY-MM-DD/<dataset>.parquet | <dataset>.csv.gz    + manifest.json
 
 The Windows side (deploy/docker/Mirror-Archive.ps1) copies each finished day to the external drive
-(E:\\MarketMind-archive), checks every checksum there, and only then clears that day from the outbox. Kite market data
-and the trader's own account data only: no news, logs or app settings (owner 19 Oct). A trading day whose core market
+(E:\\MarketMind-archive), checks every checksum there, then writes its receipt (mirrored.json) into the day, which
+stays in the outbox as the D: compressed copy (T-3028; a day with a receipt is never rewritten). Kite market data and
+the trader's own account data only: no news, logs or app settings (owner 19 Oct). A trading day whose core market
 data is empty is a FAILURE (exit 1), never a quiet success (the session_options lesson: a month of "SUCCESS" with
 nothing saved). Read-only on every source; no Kite call, no order.
 """
@@ -210,6 +211,11 @@ def write_day(day: str, outbox: Path = OUTBOX, data: dict | None = None, expirin
     ``expiring`` (T-1743): the expiring idea contracts of the day, checked against what the day's datasets hold;
     ``expiring_unavailable``: why they could not be read (the check is then UNAVAILABLE, the day still written)."""
     target = outbox / f"date={day}"
+    # T-3028: a day the external drive holds a verified copy of (Mirror-Archive.ps1's receipt) is the only copy once the
+    # live stores dropped its raw data (5 trading days); rewriting it from those stores would empty it. It is kept as is.
+    from shared.contracts.archive_copy import RECEIPT
+    if (target / RECEIPT).is_file() and (target / "manifest.json").is_file():
+        return json.loads((target / "manifest.json").read_text(encoding="utf-8"))
     tmp = outbox / f".tmp-{day}"
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)

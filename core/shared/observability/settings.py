@@ -12,7 +12,7 @@ from pathlib import Path
 DEFAULTS: dict[str, dict] = {
     'logging': {'journal_level': 'INFO', 'operations_plain_min_level': 'WARNING', 'message_max_chars': 2000,
                 'traceback_max_chars': 6000, 'request_success_get_sample': 0.25, 'request_slow_ms': 1000},
-    'retention': {'operations_events_days': 14, 'operations_reports_days': 14,
+    'retention': {'operations_events_days': 7, 'operations_reports_days': 14,
                   'prune_interval_seconds': 3600, 'decision_evidence_days': 30},
     'telemetry_writer': {'flush_seconds': 5, 'flush_rows': 500, 'queue_max': 20000},   # T-567
     'archive': {'root': '/var/lib/mia/orchestrator/archive'},

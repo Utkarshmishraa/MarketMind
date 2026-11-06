@@ -128,3 +128,26 @@ def test_compare_runs_the_day_both_ways_and_reports_identical(tmp_path, monkeypa
     assert manifest_b["option_bars"]["source"] == "stream" and manifest_b["status"] != "ABORTED"
     manifest_a = json.loads((out / "A_kite_history" / "manifest.json").read_text(encoding="utf-8"))
     assert manifest_a["option_bars"] == {"source": "kite_history", "stream": {}}
+
+
+def test_t3028_a_day_past_the_tick_hot_window_is_rebuilt_from_the_d_archive(tmp_path, monkeypatch):
+    """T-3028: once the collector's 5-session rule removed the day's live tick folder, the Test-a-day replay reads the
+    same tape from the compressed archive on D: (kite_archive's ticks.parquet) and rebuilds the same bars."""
+    import shutil
+    from backtest.tools import kite_archive
+    day = make_day(tmp_path)
+    rows = contract_rows()
+    write_contract(day, rows, rows[5:])
+    live = tape_minutes(day.data, SESSION, CE)
+    outbox = tmp_path / "outbox"
+    monkeypatch.setenv("MIA_ARCHIVE_OUTBOX", str(outbox))
+    folder = outbox / f"date={SESSION.isoformat()}"
+    folder.mkdir(parents=True)
+    kite_archive._partitions(day.data / "market_minds" / "ticks", SESSION.isoformat()).to_parquet(
+        folder / "ticks.parquet", compression="zstd", index=False)           # exactly as write_day stores the dataset
+    shutil.rmtree(day.data / "market_minds" / "ticks")                        # the live day is gone
+    archived = tape_minutes(day.data, SESSION, CE)
+    assert archived is not None and archived["ticks"] == live["ticks"]
+    assert [(c.open_time, c.open, c.high, c.low, c.close, c.volume) for c in archived["bars"]] == \
+        [(c.open_time, c.open, c.high, c.low, c.close, c.volume) for c in live["bars"]]
+    assert tape_minutes(day.data, SESSION, "NIFTY26OCT22600PE") is None       # not in the archive either
