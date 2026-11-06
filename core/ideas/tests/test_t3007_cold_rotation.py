@@ -22,11 +22,12 @@ def test_a_far_symbol_is_due_after_the_window_and_leads_the_near_ones(tmp_path, 
     targets = [(n, i + 1, n) for i, n in enumerate(names)]
     now = clk.monotonic()
     service._staged_seen = {n: now - 20.0 for n in names}
-    service._staged_seen["S007"] = now - 301.0                     # far from its level
+    window = service.tuning.cold_refresh_s
+    service._staged_seen["S007"] = now - window - 1.0              # far from its level
     distance = {n: (0.1 if n != "S007" else 3.0) for n in names}
     _, screen = service._fast_lanes(targets, [], distance, True)
     assert [t[0] for t in screen][0] == "S007"                     # old: not in the lane until 900 s
-    service._staged_seen["S007"] = now - 299.0
+    service._staged_seen["S007"] = now - window + 1.0
     _, screen = service._fast_lanes(targets, [], distance, True)
     assert "S007" not in [t[0] for t in screen]
 
