@@ -5,7 +5,9 @@ trades flip from a loss to a gain. So a figure from a MODELLED layer is an UPPER
 would have shown, and every reader that shows or uses one says so in the same words, from here.
 
 The benchmark figures are ONE config value (backtest.yaml ``modelled_premium_benchmark``, settings registry
-``backtest.modelled_premium_benchmark``). DISPLAY ONLY: nothing here passes, certifies, ranks or sizes anything; a
+``backtest.modelled_premium_benchmark``). T-3009: the idea-type proof rule (ideas.ideas.card_readiness.type_proof)
+takes ``model_gain_rs_per_trade`` off every modelled trade, read from the ``benchmark`` each label carries. Otherwise
+DISPLAY ONLY: nothing here passes, certifies, ranks or sizes anything; a
 MODELLED layer still only holds at the gate and is never certified (backtest.core.gate_rules.screen_only, T-497). A
 benchmark block that cannot be read still labels the figure an upper bound (the label never disappears with the
 number). Not in the gate cache version (this module is outside the backtest's import closure, T-1358).

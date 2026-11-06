@@ -31,7 +31,7 @@ def idea_types_proven_unless_testing_it(request, monkeypatch):
     run the real rule."""
     if request.module.__name__.endswith(("test_t2688_idea_type_proof", "test_t2642_provenance_lifecycle",
                                          "test_owner_5nov_desk_simplify", "test_t2878_one_proof_verdict",
-                                         "test_t2901_intraday_backtest_rows")):
+                                         "test_t2901_intraday_backtest_rows", "test_t3009_modelled_haircut")):
         return
     from ideas.ideas import card_readiness
     real = card_readiness.type_proof

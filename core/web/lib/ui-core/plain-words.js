@@ -47,6 +47,7 @@ export const CODES = {
   AT_CHANCE: 'no better than chance',
   UNCALIBRATED: 'not yet tested on past data',
   UNVALIDATED: 'not yet confirmed from an official source',
+  VALIDATED_BY_FIT: 'fitted on recorded data',   // T-3010: a pre-registered fit, holdout read once (not an official source)
   // P&L bases (the Trade Tracker labels every figure with how it was counted)
   SINCE_ENTRY_FILLS_FIFO_V1: 'counted from your own fills since entry, first in first out; before charges',
   TODAY_CARRY_AT_PREV_CLOSE_FILLS_FIFO_V1: "carried lots valued from yesterday's close, today's fills first in first out",

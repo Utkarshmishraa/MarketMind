@@ -37,8 +37,9 @@ equity:
     extreme_floor: 0.85
     extreme_span: 0.15
   # T-876: exponent of the front-loaded intraday volume curve (expected share of the day's volume = (elapsed / 375)
-  # ^ exponent) behind the trigger's volume pace. UNCALIBRATED (T-876): no primary source; change only through a recorded replay study.
-  volume_pace_exponent: 0.7
+  # ^ exponent) behind the trigger's volume pace. T-3010 (owner decision 6 Nov 2026): VALIDATED_BY_FIT 0.87 (was 0.7),
+  # the T-1023 step 2 pre-registered fit on 640 stocks, holdout read once (evidence: settings registry code_constants).
+  volume_pace_exponent: 0.87
   allow_sell: false           # T-871 (owner 16 Oct 2026: "equity should tell which stock to buy only"): no SELL (cash
                               # short) stock idea reaches the inbox, Desk, picks or Tracker. Primary source (read 16 Oct
                               # 2026): SEBI circular SEBI/HO/MRD/MRD-PoD-3/P/CIR/2024/1, 5 Jan 2024, "Framework for Short
@@ -224,7 +225,7 @@ staged:
       max_bar_age_minutes: 5    # the last closed index bar may be at most this old at activation, else unknown (not taken)
     cost_share:                 # V4: round-trip cost of a T1 exit (charges + slippage) at most max_pct % of the T1 reward
       enabled: true
-      max_pct: 15.0
+      max_pct: 7.5              # T-2757 (owner decision 6 Nov 2026, harm reduction; research batch d472649bd): was 15.0
     late_cutoff:                # V2: no activation after this session-relative time for these exposures
       enabled: true
       after: CM_CAS.open+285m   # 285 minutes after the cash open: the study's 14:00 in every schedule era

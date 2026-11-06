@@ -45,7 +45,7 @@ def _book(n_sessions: int, per_session: int = 5) -> tuple[list[dict], list[str]]
     trades = []
     for d in days:
         for i in range(per_session):
-            net = 600.0 if i < 3 else -500.0   # +160 per trade
+            net = 700.0 if i < 3 else -500.0   # +220 per trade (+40 after T-3009's ₹180 modelled-price haircut)
             trades += [_trade(d, net), _trade(d, net, interval="minute"),   # the same signal on both intervals
                        _trade(d, net, layer="REAL_OPTION", interval="minute")]
     return trades, days
@@ -71,7 +71,7 @@ def test_a_family_with_only_recent_trades_gets_its_own_row():
     row = rows[0]
     # the deciding layer only: the 1-minute replay of the same signals is not counted a second time
     assert row["layer"] == "MODELLED|5minute" and row["trades"] == 70 and row["sessions"] == 14
-    assert row["expectancy_rs"] == 160.0 and row["enough"] is False and row["minimum"] == MIN
+    assert row["expectancy_rs"] == 220.0 and row["enough"] is False and row["minimum"] == MIN
     assert row["real_option"]["trades"] == 70 and row["certification"] == "NOT_CERTIFIED"
     assert row["text"].startswith("Recent sessions only: 70 modelled trades over 14 sessions")
 
@@ -115,9 +115,11 @@ def test_a_recent_only_backtest_that_reaches_the_minimum_proves_the_type(cfg):  
     families = _row(trades, days)
     assert families[0]["enough"] is True and families[0]["sessions"] == 45
     proof = card_readiness.type_proof(BREAKDOWN, RECORDS, families, cfg)
-    # T-2997: the row's deciding layer is MODELLED, so the line also says the figure is an upper bound
+    # T-2997: the row's deciding layer is MODELLED, so the line also says the figure is an upper bound; T-3009: and
+    # it counts after the modelled-price haircut
     assert proof["proven"] is True and proof["line"].endswith(
-        f"over 225 modelled trades (recent sessions only). {families[0]['upper_bound']['text']}")
+        "backtest (modelled prices, ₹180/trade haircut) supports it: +₹40 per trade after the haircut over 225 "
+        f"modelled trades (recent sessions only). {families[0]['upper_bound']['text']}")
     assert families[0]["upper_bound"]["text"].startswith("Modelled option prices: an upper bound")
     losing = [{**families[0], "expectancy_rs": -5.0}]
     assert card_readiness.type_proof(BREAKDOWN, RECORDS, losing, cfg)["proven"] is False

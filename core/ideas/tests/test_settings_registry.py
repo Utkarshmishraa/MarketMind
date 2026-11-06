@@ -144,6 +144,29 @@ def test_the_code_guard_catches_a_silently_changed_trading_value(tmp_path):
     assert any("differs from the code" in p for p in so.code_constant_problems(registry, root))
 
 
+def test_a_validated_by_fit_constant_needs_its_fit_evidence(tmp_path):
+    """T-3010: VALIDATED_BY_FIT is an allowed status (it was "bad status" before) only with fit evidence that holds:
+    the pre-registration hashes to its sha256 (LF line ends), the holdout ledger has its row, the value matches."""
+    import hashlib
+    import json
+    root, registry = _guard_fixture(tmp_path, "STOP_ATR = 1.5\nTIMEOUT_S = 2.0\n")
+    (root / "core" / "backtest" / "studies").mkdir(parents=True)
+    pre = root / "core" / "backtest" / "studies" / "t9_preregistration.json"
+    pre.write_bytes(b'{"fit": "stop"}\r\n')                       # a CRLF checkout of an LF-committed file
+    sha = hashlib.sha256(b'{"fit": "stop"}\n').hexdigest()
+    (root / "core" / "backtest" / "holdout_spent.jsonl").write_text(
+        json.dumps({"digest": sha[:16], "prereg_file": pre.name, "spent_at": "2026-11-05"}) + "\n", encoding="utf-8")
+    entry = registry["code_constants"]["constants"][0]
+    entry["status"] = "VALIDATED_BY_FIT"
+    assert any("needs fit_evidence" in p for p in so.code_constant_problems(registry, root))
+    entry["fit_evidence"] = {"prereg": "core/backtest/studies/t9_preregistration.json", "prereg_sha256": sha,
+                             "report": "local-data/reviews/x.txt", "holdout_digest": sha[:16],
+                             "sessions": {"development": 40, "holdout": 12}, "value": 1.5, "fit_date": "2026-11-06"}
+    assert so.code_constant_problems(registry, root) == []
+    (root / "core" / "backtest" / "holdout_spent.jsonl").write_text("", encoding="utf-8")
+    assert any("holdout not read once" in p for p in so.code_constant_problems(registry, root))
+
+
 def test_the_code_guard_reports_stale_entries_and_unsourced_validated_values(tmp_path):
     root, registry = _guard_fixture(tmp_path, "STOP_ATR = 1.5\n")
     assert any("TIMEOUT_S" in p and "stale" in p for p in so.code_constant_problems(registry, root))

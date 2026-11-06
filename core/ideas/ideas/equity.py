@@ -308,7 +308,7 @@ class EquityTrigger:
     level: float | None = None        # T-361 (H-003): the trigger level (incl. buffer) the bar crossed
 
 
-VOLUME_PACE_EXPONENT_DEFAULT = 0.7   # = ideas.yaml equity.volume_pace_exponent (UNCALIBRATED, T-876); callers pass it
+VOLUME_PACE_EXPONENT_DEFAULT = 0.87   # = ideas.yaml equity.volume_pace_exponent (VALIDATED_BY_FIT, T-3010); callers pass it
 
 
 def session_minutes(day: date) -> int | None:
@@ -322,9 +322,10 @@ def session_minutes(day: date) -> int | None:
 def expected_volume_share(elapsed_minutes: float, exponent: float = VOLUME_PACE_EXPONENT_DEFAULT,
                           minutes_in_session: int | None = None) -> float | None:
     """Front-loaded intraday volume curve (share of the day's volume expected by ``elapsed_minutes`` of a session of
-    ``minutes_in_session`` continuous minutes, from the schedule); with the configured exponent 0.7 roughly 10% after
-    15 minutes, 28% after an hour. T-876: the exponent is UNCALIBRATED (no primary source) and read from ideas.yaml
-    equity.volume_pace_exponent by ``find_trigger``. None when the session length is unknown."""
+    ``minutes_in_session`` continuous minutes, from the schedule); with the configured exponent 0.87 roughly 6% after
+    15 minutes, 21% after an hour of a 360-minute session. T-3010: the exponent is VALIDATED_BY_FIT (the T-1023 step 2
+    pre-registered fit, holdout read once; no primary source) and read from ideas.yaml equity.volume_pace_exponent by
+    ``find_trigger``. None when the session length is unknown."""
     if not minutes_in_session:
         return None
     return min(max(elapsed_minutes / minutes_in_session, 0.0), 1.0) ** exponent

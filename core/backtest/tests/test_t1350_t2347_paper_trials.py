@@ -32,7 +32,7 @@ RUNS = {
 def test_the_live_rule_switch_stays_off_and_the_trials_are_paper_only():
     ideas = yaml.safe_load((MIA / "config" / "ideas.yaml").read_text(encoding="utf-8"))
     assert ideas["staged"]["cancel_premium_below_stop"] is False                 # owner: paper only
-    assert ideas["staged"]["loss_filters"]["cost_share"]["max_pct"] == 15.0       # the live cap is unchanged
+    assert ideas["staged"]["loss_filters"]["cost_share"]["max_pct"] == 7.5        # T-2757 owner decision (was 15.0)
     assert fpt.TRIALS["T-1350"]["sessions"] == 10 and fpt.TRIALS["T-2347"]["sessions"] == 40
     assert fpt.RULE_VARIANTS["LIVE_RULE"]["overrides"] == {}                      # the live config as it runs
 
