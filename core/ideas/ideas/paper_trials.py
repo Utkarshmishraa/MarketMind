@@ -30,6 +30,12 @@ The option leg is the ATM contract of the nearest expiry at least ``min_days_to_
 its own traded 1-minute bars (PAPER: the first price in the entry slot, the last in the exit slot). The card's premium
 stop and target are the index levels times ``option_delta``: a MODELLED display approximation; the trial's exits are
 decided on the index rules. Pure: the caller passes the bars, the contracts and the clock.
+
+T-2981 (owner decision 6 Nov 2026): a trial earns evidence by recording its contract's real quotes. From the signal on the
+pass leases the contract and tapes its live quote (IdeasService._tape_trial_quotes); the paper ledger's entry is then a
+recorded price (TAPE) when a quote exists within 60 s of the entry, otherwise it stays FALLBACK = MODELLED, labelled, and
+never counts. Evidence only: no gate reads it. The proof rule's backtest check still fails closed for a trial type: no
+backtest family row tests it (type_lifecycle.backtest_evidence), and a pre-registration is not a certified backtest.
 """
 from __future__ import annotations
 
@@ -50,6 +56,7 @@ STUDIES = Path(__file__).resolve().parents[2] / "backtest" / "studies"
 LABEL = "PAPER TRIAL"
 SILENT_REASON = "paper_trial"   # the notify reason of every trial idea (policy.apply_notification_budget keeps it)
 STEP = timedelta(minutes=5)
+WAITING_ENTRY = "waiting for the entry bar"   # plan()'s answer between the signal and the entry bar's first minute
 
 
 @dataclass(frozen=True)
@@ -375,24 +382,43 @@ def plan(trial: Trial, p: dict, params: dict, day: list[Bar], first_open, contra
     if not day:
         return None, "no bars yet"
     session = day[0].session
-    times = times_of(session, p, params)
-    if times is None:
-        return None, "the session schedule is unknown (fails closed)"
-    if trial.kind == "orb":
-        sig, why = orb_signal(day, nifty or [], p, times)
-    elif trial.kind == "gap_down":
-        sig, why = gap_down_signal(day, prev_low, p, times)
-    else:
-        sig, why = supertrend_signal(history or [], day, p, times)
+    sig, why = _signal(trial, p, params, day, nifty, prev_low, history)
     if sig is None:
         return None, why
     entry = first_open(day[sig.i].ts + STEP)
     if entry is None:
-        return None, "waiting for the entry bar"
+        return None, WAITING_ENTRY
     contract = choose_atm(contracts, entry, sig.side, session, int(p["min_days_to_expiry"]))
     if contract is None:
         return None, "no eligible contract"
     return Plan(trial, sig, entry, contract), ""
+
+
+def _signal(trial: Trial, p: dict, params: dict, day: list[Bar], nifty: list[Bar] | None, prev_low: float | None,
+            history: list[list[Bar]] | None) -> tuple[Signal | None, str]:
+    """The trial's first signal of the session of ``day``, or (None, why)."""
+    times = times_of(day[0].session, p, params)
+    if times is None:
+        return None, "the session schedule is unknown (fails closed)"
+    if trial.kind == "orb":
+        return orb_signal(day, nifty or [], p, times)
+    if trial.kind == "gap_down":
+        return gap_down_signal(day, prev_low, p, times)
+    return supertrend_signal(history or [], day, p, times)
+
+
+def waiting_contract(trial: Trial, p: dict, params: dict, day: list[Bar], contracts: list[Contract], *,
+                     nifty: list[Bar] | None = None, prev_low: float | None = None,
+                     history: list[list[Bar]] | None = None) -> Contract | None:
+    """T-2981: the contract a signal is about to enter, while plan() says WAITING_ENTRY. plan() needs the entry slot's
+    first CLOSED index minute, so it answers at least 60 s after the idea's entry time, and the paper ledger takes a
+    recorded quote only within 60 s of that time (paper_ledger.TAPE_WINDOW_S): a quote read from plan() on can never
+    price the entry. Here the ATM is taken at the signal bar's close, the last price known. If the first open then
+    picks another strike, that contract has no quote at the entry and its fill stays MODELLED, labelled."""
+    sig, _ = _signal(trial, p, params, day, nifty, prev_low, history)
+    if sig is None:
+        return None
+    return choose_atm(contracts, day[sig.i].close, sig.side, day[0].session, int(p["min_days_to_expiry"]))
 
 
 def idea_of(pl: Plan, p: dict, params: dict, day: list[Bar], option: list[Bar],

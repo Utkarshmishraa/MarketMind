@@ -8,6 +8,7 @@ the contracts it will read next (the engine's lease lasts ``leases.ttl_s``, 5 mi
   so a card past its first target lost its stream quote);
 * tier C: today's option ideas still waiting for their entry (the service's ENTRY_PENDING_STATUSES; T-1148: WATCH_ONLY
   was missing). These are the Desk's cards and what its quick view opens, so every contract a reader quotes is held.
+  T-2981: also open paper trial ideas (paper_trials.is_trial), so their quotes are recorded and a position still wins.
 
 T-2430: with ``ideas.option_bars_lease_picks`` on (default off) and ``ideas.option_bars_source`` measure or stream, the
 fast pass also leases (tier P, ``PICK_LEASE_TTL_S``) the contracts it is about to read for its hot symbols (the staged
@@ -29,6 +30,7 @@ import os
 import re
 
 from ideas import clock as clk
+from ideas.ideas import paper_trials
 from ideas.ideas.picks import OPEN_STATUSES
 from shared.observability.service_token import service_headers   # T-2502: the engine's POST /leases needs the token
 
@@ -72,12 +74,15 @@ def lease_targets(active_ideas: list[dict], today_ideas: list[dict], entered_lin
         if (link.get("state") == "ENTERED" and isinstance(token, int) and not isinstance(token, bool) and token > 0
                 and _SYMBOL.match(symbol) and (link.get("exchange") or "NFO") in OPTION_EXCHANGES):
             held[token] = symbol
+    trials: dict[int, str] = {}
     for item in [*active_ideas, *today_ideas]:
         if item.get("kind") == "OPTION" and item.get("status") in OPEN_STATUSES and (c := _contract(item)):
-            held[c[0]] = c[1]
+            (trials if paper_trials.is_trial(item.get("family")) else held)[c[0]] = c[1]
     for item in today_ideas:
         if item.get("kind") == "OPTION" and item.get("status") in waiting_statuses and (c := _contract(item)) and c[0] not in held:
             waiting[c[0]] = c[1]
+    # T-2981: an open paper trial is leased in C, never D: it records its quotes, and a position's D lease can evict it
+    waiting.update({token: symbol for token, symbol in trials.items() if token not in held})
     for card in desk_cards or []:
         pay = card.get("payload") if isinstance(card.get("payload"), dict) else {}
         option = card.get("category") == "OPTION_IDEA" or pay.get("kind") == "OPTION"
