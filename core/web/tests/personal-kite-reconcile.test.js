@@ -29,6 +29,17 @@ describe('T-796 Kite reconcile', () => {
     expect(r.short).toBe('Reconcile: Δ ₹1,372');   // the pill's words: the gap, never cut (live 23 Oct)
   });
 
+  // T-3043 (live 6 Nov footer "Δ ₹14,600"): M&M 3150 CE, 400 bought at 62, 200 sold at 135, 200 open at 124.75. Kite's
+  // P&L counts the lots sold; day_net.closed_gross has fully closed legs only, so the part exit was on one side
+  it("counts the lots already sold from a leg that is still open, as Kite's P&L does", () => {
+    const kite = {net: [{tradingsymbol: 'MM26NOV3150CE', quantity: 200, average_price: 62, buy_quantity: 400, sell_quantity: 200, last_price: 124.75, pnl: 27150, overnight_quantity: 0}]};
+    const mine = {day: {day_net: {closed_gross: 0, gross: 27150}}, items: [{tradingsymbol: 'MM26NOV3150CE', status: 'OPEN', side: 'BUY', quantity: 200, avg_price: 62, ltp: 124.75, realised: 14600}]};
+    const r = kiteReconcile(kite, mine);
+    expect(r.miaTotal).toBe(27150);                       // old: 12,550, "Δ ₹14,600"
+    expect(r.state).toBe('match');
+    expect(kiteBreakdown(r, mine).rows.map(row => row.symbol)).toEqual(['MM26NOV3150CE']);   // old: also an "Unallocated" row
+  });
+
   // T-825 (16 Oct 06:15 IST: "Kite ₹15,100 · MIA ₹0 · MISMATCH" before the open): only the same session is compared
   const AT_0615 = Date.parse('2026-10-16T00:45:00Z');   // 06:15 IST
   const AT_1030 = Date.parse('2026-10-16T05:00:00Z');   // 10:30 IST
