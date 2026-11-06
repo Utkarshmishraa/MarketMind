@@ -92,6 +92,16 @@ def test_the_owners_rule_on_floats_and_arrays(prev, now, bull, bear):
     assert bool(af.crossed(1, np.array([prev]), np.array([now]))[0]) is bull
 
 
+def test_the_condition_says_aligned_from_the_exact_values_not_the_rounded_ones():
+    closes = [100.0] * 20 + [100.000001]        # the first closed candle where fast is a hair above slow
+    rows = [Bar(datetime(2026, 11, 2, 9, 15, tzinfo=IST) + timedelta(minutes=15 * k), c, c, c, c, 1000.0) for k, c in enumerate(closes)]
+    at = rows[-1].ts + timedelta(minutes=15)
+    cfg = af.validate_config(study.cross_config(15, 1))
+    got = af.evaluate_idea(af.IdeaFacts("i", "X", 1, at), rows, cfg)
+    value = next(c for c in got["conditions"] if c["key"] == "ema_cross")["value"]
+    assert value["fast"] == value["slow"] and value["aligned"] is True and got["verdict"] == af.QUALIFIES
+
+
 def test_the_replay_events_and_the_idea_evaluator_see_the_same_crosses():
     assert ec.crossed is af.crossed
     bars = bars_of(12, seed=11)

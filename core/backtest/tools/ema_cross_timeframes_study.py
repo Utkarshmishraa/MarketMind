@@ -772,7 +772,7 @@ def run_layer_a(data: Path, work: Path) -> dict:
             for r in lab.evaluate_rows(rows, bars.underlying, cross_config(tf, 1, False, average), nifty_bars, memo):
                 cross = next((c for c in r["conditions"] if c["key"] == "ema_cross"), None)
                 value = (cross or {}).get("value") or {}
-                aligned = bool(value) and r["direction"] * (value["fast"] - value["slow"]) > 0
+                aligned = bool(value.get("aligned"))     # never from the rounded values: a fresh cross can round to no gap
                 states[tf][r["id"]] = {"state": (cross or {}).get("state", af.NO_DATA), "aligned": aligned,
                                        "since": value.get("candles_since_cross") if aligned else None, "at": r["evaluated_at"]}
             for r in lab.evaluate_rows(rows, bars.underlying, cross_config(tf, 20, True, average), nifty_bars, memo):

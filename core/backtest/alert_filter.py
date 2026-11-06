@@ -303,7 +303,7 @@ def _ema_condition(view: _Known, tf: int, direction: int, cfg: dict) -> tuple[di
             break
     aligned = direction * (fast[-1] - slow[-1]) > 0
     ok = aligned and since is not None and since < within
-    value = {"fast": round(fast[-1], 2), "slow": round(slow[-1], 2), "candles_since_cross": since,
+    value = {"fast": round(fast[-1], 2), "slow": round(slow[-1], 2), "aligned": aligned, "candles_since_cross": since,
              "last_closed": rows[-1].ts.isoformat()}
     side = "above" if direction > 0 else "below"
     why = ("" if ok else f"fast EMA not {side} slow" if not aligned else
