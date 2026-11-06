@@ -107,7 +107,7 @@ def _underlying_label(t: dict, minute: dict, step: int, sessions: list, atr: dic
         bars = bt.mirror_bars(bars, spot)
     label = label_option_trade(spot, spot - stop_d, [spot + t1_d], 1, bars, at, ctx.costs,
                                {"ambiguous_bar_rule": ctx.labelling.get("ambiguous_bar_rule", "stop_first"),
-                                "bar_interval_minutes": step})
+                                "bar_interval_minutes": step, "symbol": t["symbol"]})
     return {"outcome": label["outcome"], "r": label.get("r_multiple"), "rr": round(t1_d / stop_d, 4)}
 
 
