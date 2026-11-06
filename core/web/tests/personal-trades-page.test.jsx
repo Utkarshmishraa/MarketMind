@@ -22,7 +22,7 @@ function TradeFile({ row, ctx }) {
 import { positionPriceStatus } from '../components/personal/live-prices.js';
 import { tradeRisk } from '../lib/open-risk.js';
 import { istEventTime } from '../lib/ist-format.js';
-import { closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor, underlyingLine } from '../components/personal/plain.js';
+import { chaseLine, closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor, underlyingLine } from '../components/personal/plain.js';
 import Performance, { TradingCalendar } from '../components/personal/Performance.jsx';
 import AfterMount from '../components/ui/AfterMount.jsx';
 import { PersonalTradesView, tickFlash, todaySections } from '../components/personal/PersonalTrades.jsx';
@@ -786,7 +786,16 @@ describe('trade file reads in one look (key figures, summary tooltip, Details cl
     const words = [closedSentence(C2), openSentence(T2), riskSentence(T2).text, ...all.map(([, v]) => v)].join(' ');
     expect(words).not.toMatch(/\b(approve|you should|recommend|place an order)\b/i);
     expect(ruleTally([{ status: 'KEPT', label: 'A' }, { status: 'BROKEN', label: 'Exit at or before the stop' }, { status: 'UNAVAILABLE', label: 'C' }]))
-      .toBe('You kept 1 rule and broke 1 (exit at or before the stop); 1 could not be checked.');
+      .toBe('You kept 1 rule and broke 1 (exit at or before the stop); 1 could not be checked (c).');
+  });
+  // T-2929 (live 6 Nov MUTHOOTFIN 2850 CE "kept 4, broke 1, 1 could not be checked", no chase check in sight): the one
+  // unchecked is the size check; a kept chase check has no tag, so the result card says it in words
+  it('T-2929 names what could not be checked and says a linked trade\'s chase check', () => {
+    const checks = [{id: 'chase', status: 'KEPT', label: 'Fill within the chase limit 5%', detail: "fill 72.08 vs the idea's entry 88.50 (18.6% better than the entry)"},
+      {id: 'size', status: 'UNAVAILABLE', label: 'Size within the lots the cash allowed', detail: 'sizing at entry is not stored with a closed leg'}];
+    expect(ruleTally(checks)).toBe('You kept 1 rule and broke none; 1 could not be checked (size within the lots the cash allowed).');
+    expect(chaseLine(checks)).toBe("Fill vs the idea: fill 72.08 vs the idea's entry 88.50 (18.6% better than the entry).");
+    expect(chaseLine([{id: 'chase', status: 'N/A', detail: 'personal trade, no alert linked'}])).toBeNull();
   });
 });
 

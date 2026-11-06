@@ -563,7 +563,8 @@ def chase_check(pos: dict, label: str, chase: float | None, idea_linked: bool, i
                 else "the leg's fill price is unknown"}
     sell = str(pos.get("side") or "").upper() == "SELL"
     pct = ((idea_entry - fill) if sell else (fill - idea_entry)) / idea_entry * 100
-    words = f"fill {_fmt_price(fill)} vs the idea's entry {_fmt_price(idea_entry)} ({pct:+.1f}% against you)"
+    how = f"{pct:.1f}% against you" if pct > 0 else f"{-pct:.1f}% better than the entry" if pct < 0 else "at the entry"
+    words = f"fill {_fmt_price(fill)} vs the idea's entry {_fmt_price(idea_entry)} ({how})"
     if chase is None:
         return {"id": "chase", "label": label, "status": "UNAVAILABLE",
                 "detail": f"{words}; the chase limit (risk.yaml) is not readable"}

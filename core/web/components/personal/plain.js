@@ -216,11 +216,21 @@ export function termsFor(p = {}, {open} = {}) {
   return out;
 }
 
-/** Step 7 rule tally in words: "You kept 3 rules and broke 1; 2 could not be checked." */
+/** Step 7 rule tally in words: "You kept 3 rules and broke 1; 2 could not be checked (a, b)." T-2929 (live 6 Nov,
+ *  MUTHOOTFIN 2850 CE "1 could not be checked"): the one is the size check, which a closed leg can never answer, and
+ *  the tally now says so instead of reading like the chase check was lost. */
 export function ruleTally(checks = []) {
   const kept = checks.filter(c => c.status === 'KEPT').length, broken = checks.filter(c => c.status === 'BROKEN');
-  const unchecked = checks.filter(c => c.status !== 'KEPT' && c.status !== 'BROKEN' && c.status !== 'N/A').length;
+  const unchecked = checks.filter(c => c.status !== 'KEPT' && c.status !== 'BROKEN' && c.status !== 'N/A');
   const parts = [`You kept ${plural(kept, 'rule')}`];
   parts.push(broken.length ? `broke ${broken.length} (${broken.map(c => c.label.toLowerCase()).join(', ')})` : 'broke none');
-  return `${parts.join(' and ')}${unchecked ? `; ${unchecked} could not be checked` : ''}.`;
+  return `${parts.join(' and ')}${unchecked.length ? `; ${unchecked.length} could not be checked (${unchecked.map(c => c.label.toLowerCase()).join(', ')})` : ''}.`;
+}
+
+/** T-2929: a linked trade's chase check in one line on its result card ("Fill vs the idea: fill 72.08 vs the idea's entry
+ *  88.50 (18.6% better than the entry)."): it was only inside the card's drawer, and the Chased tag shows only when the
+ *  limit is broken, so a kept check looked like no check. No linked idea (N/A): no line. */
+export function chaseLine(checks = []) {
+  const chase = checks.find(c => c.id === 'chase');
+  return chase && chase.status !== 'N/A' && chase.detail ? `Fill vs the idea: ${chase.detail}.` : null;
 }
