@@ -43,27 +43,72 @@ def annotate(conn, alerts: list[dict], now: datetime) -> list[dict]:
 
 # T-1270: alert kinds the service raises with no inbox row behind them, listed in the feed so the Desk shows them
 # (MONITORING_FAILED: the monitor pass, subject monitor:desk; T-1335 LIQUIDITY_WORSENED / LIQUIDITY_IMPROVED: the
-# liquidity watch, on the position or the idea card; T-1041 ENTRY_DETECTED: a link entered; T-2126 SERVICE_DOWN: the
+# liquidity watch, on the position; T-1041 ENTRY_DETECTED: a link entered; T-2126 SERVICE_DOWN: the
 # watchdog's service incidents, alerts/ops_facts.py, with their compact ``service`` block). Read-only; firing is unchanged.
+# T-3092: an idea's notification has its row here too: its inbox card (pending or held) is a queue row, not a feed row.
 SERVICE_ONLY_PRODUCERS = (service.MONITOR, "LIQUIDITY_WATCH", service.LINKS, "watchdog")
+SERVICE_ONLY_KINDS = (service.READY_TO_TAKE, *service.ENTRY_KINDS)
+SERVICE_ONLY_READ = 500   # T-3092: every open alert of a busy day, not capped to hide ideas (the service's own bound)
 
 
 def service_only(conn, now: datetime, skip: set[str] | None = None) -> list[dict]:
     rows = []
-    for view in service.read(conn, open_only=True, now=now, limit=50):
-        if view.get("producer") not in SERVICE_ONLY_PRODUCERS or view["alert_id"] in (skip or set()):
+    for view in service.read(conn, open_only=True, now=now, limit=SERVICE_ONLY_READ):
+        idea_row = view["kind"] in SERVICE_ONLY_KINDS and not view.get("test")
+        if not (idea_row or view.get("producer") in SERVICE_ONLY_PRODUCERS) or view["alert_id"] in (skip or set()):
             continue
         rows.append({"event_id": view["event_id"] or view["alert_id"], "category": view.get("category") or view["producer"],
                      "status": "ALERT_ONLY", "event_at": view.get("fired_at"), "title": view.get("title"),
                      "symbol": view.get("symbol"), "segment": None, "event_type": view["kind"],
                      "position_id": view.get("position_id"), "idea_id": view.get("idea_id"),
-                     "tradingsymbol": view.get("tradingsymbol"), "name": None,
+                     "tradingsymbol": view.get("tradingsymbol"), "name": (view.get("detail") or {}).get("label"),
                      **{k: view.get(k) for k in FEED_FIELDS}, "alert_state": view["state"], "kind": view["kind"],
                      "alert_detail": view.get("detail") or {}})
         if view.get("producer") == "watchdog":   # T-2126: what failed, restarted or not, the Restart button offer
             from ideas.alerts import ops_facts
             rows[-1]["service"] = ops_facts.feed_view(view.get("detail") or {})
     return rows
+
+
+# T-3115 (6 Nov, T-3092 put every open idea alert in the feed: 1.15 KB a row, 60 rows took /monitor over both budgets, a
+# real day reaches ~184): the fields of an idea's feed row with a reader, kept once the monitor has stamped it. Readers:
+# alerts-fx.js classify, desk-rows.js groupAlerts / attachAlerts, alert-box.js, personal-alert.js, trade-focus.js. No reader
+# in core/web or core/ideas: alert_detail (only serviceAlertText reads it, for SERVICE_ALERT_KINDS, never an idea kind; the
+# stamp reads it before this runs), alert_id, fire_no, data_as_of, data_age_s, data_source, expires_at, acked (the Desk's
+# acks come from GET /alerts/acks), alert_state, status, kind, segment and position_id (always null here), title (only a
+# fallback after name / tradingsymbol / symbol, which this row has). The alert keeps all of them in the service: GET
+# /api/ideas/alerts and the alert history. category is only read to ask "is it your trade?", so it stays on such a row.
+IDEA_ROW_KEYS = ("event_id", "event_type", "category", "event_at", "symbol", "idea_id", "tradingsymbol", "name",
+                 "alert_key", "severity", "tier", "reports", "verification", "direction", "direction_exposure", "rank",
+                 "order_note", "idea_cost", "card", "my_strategy")   # T-3144: the setup's name, a short string
+OWN_TRADE_CATEGORIES = ("PERSONAL_TRADE", "TRADE")
+
+
+def _is_idea_row(row: dict) -> bool:
+    return row.get("status") == "ALERT_ONLY" and row.get("kind") in SERVICE_ONLY_KINDS
+
+
+def _idea_row(row: dict) -> dict:
+    """The row with its readers' fields; a value a reader takes from another field in the same way leaves out too:
+    reports of 1 (groupAlerts counts 1), a name equal to the symbol (a.name || a.tradingsymbol), a severity equal to
+    the tier. fired_at is event_at on this row (service_only; classify reads event_at without it)."""
+    out = {k: row[k] for k in IDEA_ROW_KEYS if row.get(k) is not None}
+    if (out.get("reports") or 0) <= 1:
+        out.pop("reports", None)
+    if out.get("category") not in OWN_TRADE_CATEGORIES:
+        out.pop("category", None)
+    if out.get("name") == out.get("tradingsymbol"):
+        out.pop("name", None)
+    if out.get("severity") == out.get("tier"):
+        out.pop("severity", None)
+    if isinstance(out.get("verification"), dict):   # its text already states its lines (desk_action._with_lines)
+        out["verification"] = {k: v for k, v in out["verification"].items() if k != "lines"}
+    return out
+
+
+def trim_idea_rows(alerts: list[dict]) -> list[dict]:
+    """T-3115: the stamped feed with each idea row cut to IDEA_ROW_KEYS; every other row is unchanged."""
+    return [_idea_row(a) if _is_idea_row(a) else a for a in alerts]
 
 
 def derived(conn, active: list[dict] | None, now: datetime) -> list[dict]:

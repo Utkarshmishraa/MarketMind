@@ -144,5 +144,19 @@
 .scanline[data-tone="mute"] { color: var(--muted); }
 .scanline summary { cursor: pointer; }
 .scanlist { margin: 4px 0 2px; padding-left: 16px; overflow-wrap: break-word; }
+/* T-3098: how the last watchlist did: one small card per share, in columns that fill from the top (no holes) */
+.wlResults { margin-top: 6px; overflow-wrap: break-word; }
+.wlResults p { margin: 3px 0; }
+.wlMuted { color: var(--muted); }
+.wlShares { columns: 220px; column-gap: var(--gap); margin: 6px 0; }
+.wlShare { break-inside: avoid; margin: 0 0 var(--gap); padding: 5px 8px; border: 1px solid var(--line); border-radius: var(--radius); }
+.wlHead { display: flex; justify-content: space-between; gap: var(--gap); }
+.wlWord { color: var(--muted); }
+.wlShare[data-verdict="WORKED"] .wlWord { color: var(--ok); }
+.wlShare[data-verdict="FADED"] .wlWord, .wlShare[data-verdict="NOT_REACHED"] .wlWord { color: var(--crit); }
+.wlMetrics { margin: 4px 0; }
+.wlMetrics > div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: var(--gap); }
+.wlMetrics dt { color: var(--muted); }
+.wlMetrics dd { margin: 0; }
 /* T-1645: a case step's Learn line (the header's Learn mode), as the old Desk's .dv-learn */
 .learn { margin: 6px 0 0; max-width: 72ch; color: var(--text); background: color-mix(in srgb, var(--ok) 12%, transparent); border: 1px solid color-mix(in srgb, var(--ok) 40%, transparent); border-radius: 6px; padding: 5px 9px; }

@@ -88,7 +88,7 @@ def test_the_pass_stamps_new_entries_only(nifty, cfg):
     assert off.events[0].detail[market_now.KEY]["held"] is True   # unreadable rule: fails closed
 
 
-def test_an_against_the_market_activation_is_stored_as_information_and_is_watch_only(store, monkeypatch, nifty, cfg):  # noqa: F811
+def test_an_against_the_market_activation_is_a_normal_card_and_watch_only(store, monkeypatch, nifty, cfg):  # noqa: F811
     _config(monkeypatch)
     idea = _option(1, side="CE", status="ACTIVE", when="12:30")
     idea.emit("ACTIVATED", at2("12:33"), 10.0, stop=8.0, targets=[11.0, 12.0, 13.0])
@@ -96,8 +96,8 @@ def test_an_against_the_market_activation_is_stored_as_information_and_is_watch_
     _save(store, idea, when="12:33")
     rows = {etype: (status, title) for etype, status, title, _ in _inbox(store, idea.idea_id)}
     status, title = rows["ACTIVATED"]
-    assert status == "ALERT_ONLY" and "AGAINST MARKET NOW" in title        # old: PENDING_APPROVAL ("with the trend")
-    card = next(r for r in store.inbox.select(statuses=["ALERT_ONLY"], limit=50)
+    assert status == "PENDING_APPROVAL" and "AGAINST MARKET NOW" in title   # T-3110: the line, not a hold
+    card = next(r for r in store.inbox.select(statuses=["PENDING_APPROVAL"], limit=50)
                 if r["payload"]["event_type"] == "ACTIVATED")
     out = desk_action.verdict({**take_card(), "payload": {**take_card()["payload"], **{
         "detail": {**take_card()["payload"]["detail"], **card["payload"]["detail"]}}}}, "items", advisory=True)
@@ -132,44 +132,28 @@ def ready() -> dict:
 
 
 def _kei(**over) -> dict:
-    """KEI 3900 CE as shown at 15:00 on 2 Nov: ACTIVATED for the 14:46 bar, levels computed 12:24, re-offered by the
-    side cap at 15:00 (09:30 UTC). SIMULATED card on the recorded times."""
+    """KEI 3900 CE as shown at 15:00 on 2 Nov: ACTIVATED for the 14:46 bar, levels computed 12:24. SIMULATED card on the
+    recorded times."""
     card = take_card(event_at=at2("14:46").isoformat(), received_at="2026-11-02T09:16:06+00:00")
-    card["payload"].update(price=110.55, symbol="KEI", side_cap={"capped": False, "reopened_at": "2026-11-02T09:30:06+00:00"})
+    card["payload"].update(price=110.55, symbol="KEI")
     card["payload"]["detail"] = {"stop": 81.1, "targets": [132.35, 152.95], "level_inputs": {"at": at2("12:24").isoformat()}}
     card["liquidity"].update(bid=110.6, ask=110.8, ltp=110.7)
     card.update(over)
     return card
 
 
-def test_kei_at_1500_is_not_decidable(ready):
+def test_kei_at_1500_states_the_minutes_left_and_its_old_levels(ready):
     card = _kei()
     assert desk_action.verdict(card, "items", advisory=True)["desk_action"] == desk_action.TAKE   # old: Ready to take
     fact = card_readiness.annotate(card, {"events": []}, at2("15:00"), ready)
-    assert fact["missed"].startswith("Missed - arrived 14 min late (signal bar 14:46, shown 15:00")
-    assert fact["near_plan_exit"].startswith("Too close to the plan exit: 15 min left before the 15:15 plan exit")
+    assert fact["near_plan_exit"] == "15 min left before the 15:15 plan exit"   # T-3110: a line, no longer a step of the rule
     assert fact["levels"] == {"minutes": 142, "stale": True,
                               "text": "Levels are 142 min old (computed 12:24, limit 30 min)"}
     out = desk_action.verdict({**card, card_readiness.NOW_KEY: fact}, "items", advisory=True)
-    assert out["desk_action"] == desk_action.WATCH and out["watch_reason"].startswith("Missed - arrived 14 min late")
-    assert out["not_actionable"] == "Missed"
+    assert out["idea_lines"] == ["15 min left before the 15:15 plan exit"]
     assert out["levels_age"] == "Levels are 142 min old (computed 12:24, limit 30 min)"
-    # the same card shown on time is still held by the plan-exit buffer
-    on_time = card_readiness.annotate(_kei(payload={**card["payload"], "side_cap": {}}), None, at2("15:00"), ready)
-    assert "missed" not in on_time
-    out = desk_action.verdict({**card, card_readiness.NOW_KEY: on_time}, "items", advisory=True)
-    assert out["watch_reason"].startswith("Too close to the plan exit") and out["not_actionable"] == "Too close to the plan exit"
-
-
-def test_a_side_capped_card_is_not_reopened_late(store, monkeypatch):  # noqa: F811
-    _config(monkeypatch)
-    ces = [_option(n, side="CE") for n in range(1, 5)]   # IDEA cards for the 10:05 bar; the fourth is capped
-    _save(store, *ces)
-    store.inbox.lapse(next(r for r in store.inbox.select(statuses=["PENDING_APPROVAL"], limit=50)
-                           if r["payload"]["idea_id"] == ces[0].idea_id)["event_id"], "simulated lapse")
-    _save(store, when="10:20")   # a slot frees 15 min after the bar: old code re-offered it (PENDING_APPROVAL)
-    assert {s for e, s, _, _ in _inbox(store, ces[3].idea_id)} == {"ALERT_ONLY"}
-    assert not store.last_save.get("side_cap_reopened")
+    # T-3110 (a59c96507, owner 6 Nov 2026): this close to the plan exit never reads Ready; the alert still rings with the minutes
+    assert out["desk_action"] != desk_action.TAKE and out["not_actionable"] == "Close to the plan exit"
 
 
 def test_a_six_percent_premium_run_greys_the_card():
@@ -222,7 +206,8 @@ def test_a_34_min_late_successor_activation_is_missed(store, monkeypatch):  # no
     rows = _inbox(store, idea.idea_id)
     assert [s for _, s, _, _ in rows] == ["ALERT_ONLY"]                   # old: PENDING_APPROVAL entry cards
     etype, _, title, payload = rows[0]
-    assert title.startswith("MISSED") and payload["detail"]["missed"]["message"].startswith("Missed - arrived 34 min late")
+    assert title.startswith(etype.replace("_", " ")) and "LATE" in title   # T-3110: rings as its entry, says how late
+    assert payload["detail"][MISSED_DETAIL_KEY]["message"].startswith("Late by 34 min.")
 
 
 def test_a_14_min_late_entry_is_missed_not_just_late():
@@ -232,4 +217,4 @@ def test_a_14_min_late_entry_is_missed_not_just_late():
     idea = _option(1, side="PE", when="13:35")
     rows = label_late_entries([idea], set(), idea.events[0].at.replace(minute=49), 90, max_entry_age_s(params))
     assert rows and rows[0]["missed"] is True
-    assert idea.events[0].detail[MISSED_DETAIL_KEY]["message"].startswith("Missed - arrived 14 min late")
+    assert idea.events[0].detail[MISSED_DETAIL_KEY]["message"].startswith("Late by 14 min.")

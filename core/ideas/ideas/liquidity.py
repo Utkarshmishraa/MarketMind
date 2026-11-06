@@ -43,7 +43,7 @@ from ideas.ideas.params import QuoteAgeNotConfigured, quote_max_age_seconds
 from shared.contracts.numeric import finite_number as _num
 from quote_tape import DESK_TAPE_FILE, TAPE_FILES, QuoteTape, TapeReplay
 from single_flight import Flight, SingleFlight
-from ideas import chain_symbols, clock as clk
+from ideas import chain_symbols, clock as clk, memory_policy
 from shared.observability.incidents import IncidentLog
 from ideas.inbox import HELD_BACKTEST
 from shared.observability.supervisor import report_process
@@ -52,7 +52,7 @@ from ideas.loopback_url import caller_headers
 _TAPE = QuoteTape.from_env(DESK_TAPE_FILE)   # T-827: off unless MIA_QUOTE_TAPE_DIR is set
 
 _log = logging.getLogger(__name__)
-CACHE: dict[str, tuple[float, dict | None]] = {}
+CACHE: dict[str, tuple[float, dict | None]] = memory_policy.BoundedDict(memory_policy.LIQUIDITY_CACHE_MAX)   # T-3062
 _INFLIGHT: dict[str, asyncio.Future] = {}
 _QSTATE: dict = {"backoff_until": 0.0, "backoff_reason": None, "pending": {}}   # T-526 batch state
 MAX_BATCH = 100                  # contracts per Insight option-quotes request (one request per read cycle)
@@ -73,7 +73,8 @@ _FLIGHTS = SingleFlight(MAX_BATCH)
 # warm_tick, its own loop: the probe asks in bursts, one fast pass a minute or so apart), so it stays held between visits
 # and its refresh rides the shared fetch instead of a fetch of its own. The gate is unchanged: every answer is still
 # judged by its own exchange timestamp against approval_quote.max_quote_age_seconds (config/ideas.yaml, read by
-# params.quote_max_age_seconds, applied in _judge: older fails closed), and an expired copy is still pending (stale_copy).
+# params.quote_max_age_seconds, applied in _judge: older fails closed), and a copy past that limit is still pending
+# (strike_answer).
 # Technical bounds, no trading value: HELD_ASK_S keeps 15 s of margin below market-data's 60 s window; REASK_S (+ one
 # WARM_TICK_S) is how old an ask gets before it is repeated, so what market-data holds for a revisit was fetched at most
 # about REASK_S + WARM_TICK_S + its 10 s TTL ago; WARM_HOLD_S covers two of the probe's ~75 s revisits, after which a
@@ -305,6 +306,22 @@ def stale_copy(answer) -> bool:
     return isinstance(read, dict) and read.get("read") in NOT_FRESH_READS
 
 
+def strike_answer(tradingsymbol: str, answer) -> tuple | None:
+    """Alert review 6 Nov (finding 1): the answer the strike probe judges a contract on, None while there is nothing to
+    judge. One age rule with approval: a no-wait read that has no fresh answer (quote still coming, or an expired copy)
+    is judged on the contract's newest live quote while its OWN exchange time is within the gate's limit
+    (_last_live, approval_quote.max_quote_age_seconds, 60 s). The probe used to demand a read within the 10 s cache
+    window (_ttl), stricter than approving the trade, so a visit 11 s after the quote landed was pending again. Beyond
+    the limit it stays pending, never a verdict on the strike (T-2402: 'option chain is stale (61s old)' refused liquid
+    strikes and flipped the contract). A read that failed (no quote, backoff) is not pending: it fails closed."""
+    if answer is None:
+        return None, "no quote read"
+    if not (quote_coming(answer) or stale_copy(answer)):
+        return answer
+    last = _last_live(tradingsymbol)
+    return None if last is None else (last, None)
+
+
 async def await_background(tradingsymbols, timeout: float) -> int:
     """T-2402: wait at most ``timeout`` seconds for the background option-quote batches ALREADY in flight that cover
     ``tradingsymbols`` (the strike probe's no-wait read sent them); never starts a batch, never raises. Returns how many
@@ -355,6 +372,21 @@ def _cached(tradingsymbol: str) -> tuple[tuple | None, float | None]:
     if not hit or not isinstance(hit[1], tuple) or len(hit[1]) != 2:
         return None, None
     return hit[1], clk.monotonic() - hit[0]
+
+
+def fresh_answer(tradingsymbol: str):
+    """T-3132: the newest answer this process already holds for a contract, read from memory: never a fetch."""
+    return _cached(tradingsymbol)[0]
+
+
+def answer_spread_pct(answer) -> float | None:
+    """T-3132: the two-sided spread of a quote answer, % of mid (the same figure ``build_quote`` judges); None without one."""
+    quote = answer[0] if isinstance(answer, tuple) and len(answer) == 2 else None
+    leg = quote.get("leg") if isinstance(quote, dict) and isinstance(quote.get("leg"), dict) else {}
+    bid, ask = _num(leg.get("bidprice")), _num(leg.get("askPrice"))
+    if not bid or not ask or bid <= 0 or ask <= bid:
+        return None
+    return round((ask - bid) / ((ask + bid) / 2) * 100, 2)
 
 
 def _fresh_quote(tradingsymbol: str):
@@ -412,6 +444,11 @@ def _store(tradingsymbol: str, now: float, answer: tuple[dict | None, str | None
 
 def _live_key(tradingsymbol: str) -> str:
     return f"{_base()}|live|{tradingsymbol}"
+
+
+def chains_held() -> int:
+    """T-3062: how many of the CACHE entries are whole option chains (the heavy ones); for the pass line's heap gauge."""
+    return sum(1 for key in list(CACHE) if "|quote|" not in key and "|live|" not in key and not key.endswith("|health"))
 
 
 def _last_live(tradingsymbol: str) -> dict | None:

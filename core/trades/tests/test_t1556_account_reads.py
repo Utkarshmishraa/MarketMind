@@ -562,4 +562,4 @@ def test_underlying_invalidation_is_checked_every_pass_without_an_account_read(t
     before = asyncio.run(scenario())
     assert upstream.count("/kite/positions") == before            # no account read on this pass ...
     hits = [e for e in upstream.inbox if e["event_type"] == "STOP_HIT"]
-    assert len(hits) == 1 and "invalidation" in hits[0]["message"]       # ... and the stop still fired at once
+    assert len(hits) == 1 and "rule stop on the underlying" in hits[0]["message"]       # ... and the stop still fired at once

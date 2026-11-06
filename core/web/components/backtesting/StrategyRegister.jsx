@@ -8,16 +8,16 @@
 // T-2873 (owner 6 Nov 2026): the one write here is the owner's go-live button per backtest side: off by default,
 // disabled with the reason until the side holds a passing backtest certificate, a confirm step, then the state after
 // (POST /api/ideas/backtest/go-live; owner only: the web proxy and ideas refuse anyone else). Never an order.
+// T-3100 (owner 6 Nov 2026: "page right side is wide empty utilize it"): every strategy is its own card of the page's grid
+// (registerCards), so the columns fill the whole width; the result, the sample, the status and the next step come first.
 import {useState} from 'react';
-import PageGrid from '@/components/ui/PageGrid';
-import Card from '@/components/ui/Card';
 import StatusChip from '@/components/ui/StatusChip';
 import ErrorState from '@/components/ui/ErrorState';
 import Loading from '@/components/ui/Loading';
 import {EmptyState} from '@/components/ui/EmptyState';
 import {useStrategyRegister} from '@/hooks/useBacktest';
 import GlanceRows from '@/components/ui/GlanceRows';
-import {goLivePath, registerView, stageChip, STAGE_SHORT, STAGE_WORDS} from '@/lib/strategy-register';
+import {goLivePath, registerView, STAGE_SHORT} from '@/lib/strategy-register';
 import {useOnThisPc} from '@/lib/app-access';
 import {postAction} from './ResearchLoop';
 import styles from './StrategyRegister.module.css';
@@ -49,17 +49,23 @@ const join = parts => parts.filter(Boolean).join(' · ');
 /** T-2532: one rule set's facts as glance rows (a short answer each); every line is the row's sentence in the drawer. */
 export function strategyRows(row) {
   const {live, backtest, shadow, trend, evidence} = row;
+  const {status} = row;
   return [
+    {key: 'result', testId: 'strategy-result', label: 'Result', value: row.result, sentence: row.resultWhy},
+    {key: 'sample', testId: 'strategy-sample', label: 'Sample', value: row.sample, sentence: row.sampleWhy},
+    ...(status ? [{key: 'status', testId: 'strategy-status', label: 'Status', value: status.short, sentence: status.why},
+      {key: 'next', testId: 'strategy-next', label: 'Next step', value: status.nextShort, level: status.owner ? 'act' : undefined, sentence: status.next}] : []),
     {key: 'stage', label: 'Stage', value: STAGE_SHORT[row.stage] || 'Not known', sentence: join([row.stageWords, row.stageReason])},
     {key: 'live', testId: 'live-line', label: 'Live paper result', value: live.short, sentence: live.line},
     {key: 'trend', testId: 'trend-line', label: 'Change vs previous rules', value: trend.short, level: trend.state === 'DEGRADING' ? 'watch' : undefined,
       sentence: join([trend.line, trend.basis])},
-    {key: 'backtest', testId: 'backtest-line', label: 'Backtest', value: backtest.short,
-      sentence: join([...backtest.sides.map(s => `${s.side}: ${s.line} · ${s.result}`), backtest.line])},
+    // T-3100: a family with no backtest side says why in its status row; "No backtest yet" beside it only repeated it
+    ...(status && !backtest.sides.length ? [] : [{key: 'backtest', testId: 'backtest-line', label: 'Backtest', value: backtest.short,
+      sentence: join([...backtest.sides.map(s => `${s.side}: ${s.line} · ${s.result}`), backtest.line])}]),
     {key: 'shadow', testId: 'shadow-line', label: 'Watched', value: shadow.short, sentence: join([shadow.line, shadow.ledgerLine])},
     {key: 'evidence', testId: 'evidence-line', label: 'Evidence', value: evidence.short,
       sentence: join([evidence.classLine, evidence.registryLine, evidence.edgeLine, evidence.edgeTitle])},
-    {key: 'version', label: 'Rule version', value: row.version, sentence: join([`${row.label} (${row.id})`, `rules ${row.version}`, row.hash ? `rule hash ${row.hash}` : null])},
+    {key: 'version', label: 'Rule version', value: row.version, sentence: join([row.label, `rules ${row.version}`])},
   ];
 }
 
@@ -108,47 +114,49 @@ export function GoLive({family, side, view, owner, onChanged, post = postAction,
   );
 }
 
-/** One rule set or strategy as a card. */
-function StrategyCard({row, owner, onChanged}) {
+/** One rule set or strategy: the body of its grid card. */
+function StrategyBody({row, owner, onChanged}) {
   return (
-    <div className={styles.strategyCard} data-family={row.id} data-stage={row.stage}>
-      <Card title={row.label} state={<StatusChip {...row.chip} title={row.stageReason} />}>
-        <div className={styles.strategyBody}>
-          <GlanceRows scope={`register-${row.id}`} label={row.label} rows={strategyRows(row)} />
-          {row.backtest.sides.filter(sd => sd.goLive).map(sd => <GoLive key={sd.side} family={row.id} side={sd.side} view={sd.goLive} owner={owner} onChanged={onChanged} />)}
-          <RuleChanges entries={row.changelog} missing={row.changelogMissing} />
-        </div>
-      </Card>
+    <div className={styles.strategyBody} data-family={row.id} data-stage={row.stage}>
+      <GlanceRows scope={`register-${row.id}`} label={row.label} rows={strategyRows(row)} />
+      {row.backtest.sides.filter(sd => sd.goLive && sd.basis !== 'RECENT_ONLY').map(sd => <GoLive key={sd.side} family={row.id} side={sd.side} view={sd.goLive} owner={owner} onChanged={onChanged} />)}
+      <RuleChanges entries={row.changelog} missing={row.changelogMissing} />
     </div>
   );
 }
 
-/** The register's card body from one read ({data, error}): stage counts, then one card per rule set. */
-export function RegisterBody({data, error, owner = false, onChanged = null}) {
-  const view = data ? registerView(data) : null;
+/** The register's summary card body: what the counts say, the links, the one read's error or loading state. */
+function RegisterSummary({view, error, loading}) {
   return (
-    <div data-testid="strategies-section">
+    <div data-testid="strategies-section" className={styles.strategyBody}>
       <p className={styles.note}>{provenanceLabel(view?.paperLabel || 'PAPER', 'paper')} · never an order · <a href="/backtesting">Idea types</a> · <a href="/paper-ledger">Paper</a></p>
       {error ? <ErrorState title="Rules and strategies unavailable" message={error} /> : null}
-      {!data && !error ? <Loading label="Loading rules and strategies" /> : null}
-      {view ? (view.rows.length ? (
-        <PageGrid label="Rules and strategies" column="md" strip={
-          <div className={styles.strategyStrip} data-testid="stage-counts">
-            {view.counts.map(([stage, n]) => <span key={stage} title={STAGE_WORDS[stage]}><StatusChip {...stageChip(stage)} detail={String(n)} /></span>)}
-            {view.unavailable.length ? <span className={styles.mu}>Not readable now: {view.unavailable.join(', ')}</span> : null}
-          </div>}>
-          {view.rows.map(row => <StrategyCard key={row.id} row={row} owner={owner} onChanged={onChanged} />)}
-        </PageGrid>
-      ) : <EmptyState title="No rules or strategies declared">The register lists none.</EmptyState>) : null}
+      {loading ? <Loading label="Loading rules and strategies" /> : null}
+      {view?.rows.length ? <div className={styles.strategyStrip} data-testid="stage-counts">
+        {view.counts.map(([key, n, chip]) => <span key={key}><StatusChip {...chip} detail={String(n)} /></span>)}
+        {view.unavailable.length ? <span className={styles.mu}>Not readable now: {view.unavailable.join(', ')}</span> : null}
+      </div> : null}
+      {view && !view.rows.length ? <EmptyState title="No rules or strategies declared">The register lists none.</EmptyState> : null}
       {view ? <GlanceRows scope="register-rule" rows={[{key: 'rule', label: 'Better or worse', value: 'Only when clear', title: 'When a change counts',
         sentence: join([`A change counts as better or worse only when the 95% intervals of the two rule versions do not overlap${view.minN ? `, and only from ${view.minN} decided ideas per version` : ''}.`, view.trendBasis])}]} /> : null}
     </div>
   );
 }
 
-export default function StrategyRegister() {
+/** The page's grid cards from one read ({data, error}): the summary, then one card per rule set, each in a column. */
+export function registerCards({data, error, owner = false, onChanged = null}) {
+  const view = data ? registerView(data) : null;
+  return [
+    {id: 'register', title: 'Rules and strategies', body: <RegisterSummary view={view} error={error} loading={!data && !error} />},
+    ...(view?.rows || []).map(row => ({id: `register-${row.id}`, title: row.label, chip: <StatusChip {...row.chip} title={row.status?.why || row.stageReason} />,
+      body: <StrategyBody row={row} owner={owner} onChanged={onChanged} />})),
+  ];
+}
+
+/** The live read behind registerCards. */
+export function useRegisterCards() {
   const q = useStrategyRegister();
   const owner = useOnThisPc() === true;
-  return <RegisterBody data={q.data ?? null} error={q.error ? q.error.message || 'unavailable' : ''} owner={owner}
-    onChanged={async () => { await q.refetch?.(); }} />;
+  return registerCards({data: q.data ?? null, error: q.error ? q.error.message || 'unavailable' : '', owner,
+    onChanged: async () => { await q.refetch?.(); }});
 }

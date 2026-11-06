@@ -6,7 +6,7 @@ import logging
 import sqlite3
 import threading
 from contextlib import contextmanager
-from dataclasses import asdict, fields, replace
+from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
@@ -16,11 +16,11 @@ from shared.contracts.event_kinds import STOP_HIT_KINDS, closes_idea
 from ideas import rule_version
 from ideas.ideas.level_check import ENTRY_TYPES, levels_issue
 from ideas.ideas.lifecycle import STAGED_FAMILIES, Idea, IdeaEvent, event_id_for, instant_key, stable_id
-from ideas.ideas.messages import (DERIVATION_KEY, LATE_DETAIL_KEY, LEVELS_CORRECTED_EVENT, MISSED_DETAIL_KEY,
-                                         MISSED_EVENT, render)
+from ideas.ideas.entries import late_words
+from ideas.ideas.messages import (DERIVATION_KEY, IDEA_LINES_KEY, LATE_DETAIL_KEY, LEVELS_CORRECTED_EVENT, MISSED_DETAIL_KEY,
+                                  NOT_OFFERED_EVENT, render)
 from shared.contracts.money import rupee_price
-from ideas.ideas import paper_trials
-from ideas.ideas.policy import DUPLICATE_CHECKED
+from ideas.ideas import first_sight, my_strategies, paper_trials
 from ideas.ideas.series import IST, Bar
 from ideas.inbox import ALERT_ONLY, HELD_BACKTEST, Inbox
 from ideas.sqlite_rows import SchemaCache, rows_at_once
@@ -86,7 +86,7 @@ if not IDEA_TERMINAL_STATUS <= CARRY_ENDED:   # a config edit that drops one ref
 WITHDRAWAL_EVENT = "IDEA_WITHDRAWN"
 CONFLICT_REASON = "a later pass on closed bars derives a different entry for this setup (history conflict)"
 ABSENT_REASON = "the trigger is no longer found on closed bars (the bar it came from did not close that way)"
-CANCELLED_REASON = "the underlying closed beyond the idea's invalidation level before the entry traded"
+CANCELLED_REASON = "the underlying closed beyond the idea's stop before the entry traded"
 # T-1491 (owner 6 Nov 2026): an idea of an earlier session whose re-derivation disagreed keeps to its own stored levels
 # (ideas/own_levels.py). This table names them with the rule version each opened under: the slow pass reads the open ones
 # from here (bounded), and a re-derivation of a named idea never reaches its history again. Nothing else is rewritten.
@@ -99,7 +99,7 @@ OWN_LEVELS_KEY = "own_levels"   # event detail: this event was decided on the id
 OWN_LEVELS_REASON = "decided on this idea's own stored levels; a later pass under newer rules derives it differently"
 OWN_LEVELS_OPEN_MAX = 200   # T-1491: a bound on one pass's read; the live count is 16
 # T-1491: a pre-entry notice stage of a staged idea; a re-derivation may drop or gain it (history_check ignores it)
-NOTICE_STAGES = frozenset({"APPROACHING"})
+NOTICE_STAGES = frozenset({"APPROACHING", first_sight.SETUP_SEEN})
 # T-365 (P-001 / K-003 / K-004): provenance stamp columns on idea_events (additive) and the quarantine of events a live
 # pass re-simulated for an earlier session. Quarantined ideas live in idea_quarantine (never deleted; the ideas row
 # is left untouched); reads skip them unless include_quarantined.
@@ -122,11 +122,10 @@ CREATE TABLE IF NOT EXISTS contract_checks (
   tradingsymbol TEXT NOT NULL, instrument_token INTEGER NOT NULL, session TEXT NOT NULL, reason TEXT NOT NULL,
   checked_at TEXT NOT NULL, PRIMARY KEY (tradingsymbol, instrument_token, session));
 """
-# T-1352 (live 22 Oct: 21 duplicate_option rows; the intraday lane created NEW_IDEA ideas on contracts the staged lane
-# already held, SWIGGY / KEI / MAXHEALTH / BHEL PE, and the staged lane posted RADICO 4200 PE four times). One live idea
-# per option contract (underlying, CE / PE, session; the key of policy.silence_duplicate_options): a later idea of any
-# lane on a contract whose live idea already reached the inbox is never created; it is recorded here, against the idea
-# that holds the contract, once per derived idea id, and stays attached for the session (also after the holder ends).
+# T-1352 (live 22 Oct: the staged lane posted RADICO 4200 PE four times). T-3110 (owner 6 Nov 2026): the same trade from the
+# same idea type stays one alert: a later idea of one family on the exact contract its family's live idea already alerted
+# is never created; it is recorded here against that idea, once per derived idea id, and stays attached for the session.
+# Another family, or another strike, is another idea: it gets its own row and says who agrees (``_live_entries``).
 ATTACHED_REASON = "attached_to_live_idea"
 _ATTACH_SCHEMA = """
 CREATE TABLE IF NOT EXISTS idea_contract_attachments (
@@ -147,16 +146,6 @@ CREATE TABLE IF NOT EXISTS idea_direction_conflicts (
   PRIMARY KEY (idea_id, other_idea_id, mode));
 CREATE INDEX IF NOT EXISTS idea_direction_conflicts_other ON idea_direction_conflicts(other_idea_id, mode);
 CREATE INDEX IF NOT EXISTS idea_direction_conflicts_session ON idea_direction_conflicts(mode, session, symbol);
-"""
-# T-2014: the same-side cap's decision in force for an option idea (direction_arbiter.side_cap_*), written at each of its
-# entry events and when a freed slot re-decides it (owner 30 Oct 2026). counted = 1: the idea was raised (approvable),
-# so it holds one of the side's slots while it is live and its entry card is open (IdeaStore._open_same_side).
-_SIDE_CAP_SCHEMA = """
-CREATE TABLE IF NOT EXISTS idea_side_cap (
-  idea_id TEXT NOT NULL, mode TEXT NOT NULL, session TEXT NOT NULL, direction INTEGER NOT NULL,
-  capped INTEGER NOT NULL, counted INTEGER NOT NULL, open_same_side INTEGER NOT NULL, max_open_same_side INTEGER NOT NULL,
-  recorded_at TEXT NOT NULL, PRIMARY KEY (idea_id, mode));
-CREATE INDEX IF NOT EXISTS idea_side_cap_session ON idea_side_cap(mode, session, direction);
 """
 # T-1351 (live 22 Oct HDFCBANK 690 PE: stopped 10:37, a new idea 12:53 activated 13:26 with nothing saying so): a new
 # entry on a contract (same underlying, side and CE / PE; same stock and side) whose earlier idea of the same session
@@ -224,7 +213,7 @@ def rederived_mark(event_at: datetime, version: tuple[str, str], live_since: str
 
 
 # Event-detail keys dropped from non-first events in the compact list view (the full record stays one call away).
-_COMPACT_DROP = {"backtest_gate", "backtest_hold", "evidence", "reasons"}
+_COMPACT_DROP = {"backtest_gate", "backtest_hold", "evidence", "reasons", first_sight.POSTING_KEY}
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 # T-2940 / T-2925 (5 Nov: the Desk list p95 745 ms, its build's `rows` step 300 ms alone off-market and 600 ms with
 # events=full; the monitor reads today's ideas the same way): every compact read decoded every event of every idea
@@ -318,12 +307,6 @@ def _with_events(idea: Idea, new_id: str, events: list[IdeaEvent]) -> Idea:
                          silent_events={mapping.get(e, e) for e in idea.silent_events},
                          annotations={mapping.get(k, k): v for k, v in idea.annotations.items()},
                          silent_reasons={mapping.get(k, k): v for k, v in idea.silent_reasons.items()})
-    # T-1339: marks set on the instance by the pass (policy.DUPLICATE_CHECKED) are not dataclass fields; ``replace``
-    # dropped them, so a re-keyed idea lost the duplicate check it had been through
-    names = {f.name for f in fields(idea)}
-    for key, value in vars(idea).items():
-        if key not in names:
-            setattr(fresh_idea, key, value)
     return fresh_idea
 
 
@@ -507,7 +490,6 @@ class IdeaStore:
             conn.executescript(_NOTIFY_LOG_SCHEMA)
             conn.executescript(_ATTACH_SCHEMA)
             conn.executescript(_DIRECTION_SCHEMA)   # T-1353
-            conn.executescript(_SIDE_CAP_SCHEMA)    # T-2014
             self._void_premature_expiries(conn)
             self._annotate_double_lifecycles(conn)
             if self.mode == "LIVE":
@@ -666,6 +648,22 @@ class IdeaStore:
         return [Bar(datetime.combine(date.fromisoformat(r["session"]), datetime.min.time(), IST), r["open"], r["high"],
                     r["low"], r["close"], r["volume"]) for r in rows]
 
+    def daily_bars_since(self, symbols: list[str], since: date) -> dict[str, list[Bar]]:
+        """T-3098: several names' stored day candles from ``since`` on, one read ({symbol: bars in session order})."""
+        out: dict[str, list[Bar]] = {}
+        if not symbols:
+            return out
+        marks = ",".join("?" * len(symbols))
+        with self.connect() as conn:
+            rows = rows_at_once(conn, "idea_daily_bars", ("symbol", *DAILY_BAR_COLUMNS),
+                                where=f"symbol IN ({marks}) AND session>=?", params=(*symbols, since.isoformat()),
+                                order="symbol, session")
+        for r in rows:
+            out.setdefault(r["symbol"], []).append(
+                Bar(datetime.combine(date.fromisoformat(r["session"]), datetime.min.time(), IST), r["open"], r["high"],
+                    r["low"], r["close"], r["volume"]))
+        return out
+
     def last_daily_session(self, symbol: str) -> date | None:
         with self.connect() as conn:
             row = conn.execute("SELECT MAX(session) AS s FROM idea_daily_bars WHERE symbol=?", (symbol,)).fetchone()
@@ -684,7 +682,7 @@ class IdeaStore:
 
     # Event types whose arrival is an entry decision: they carry the entry evidence stamp (T-252 / R-082 section 6).
     EVIDENCE_EVENT_TYPES = ("IDEA", "ACTIVATED", "NEW_IDEA")
-    EARLY_NOTICE_TYPES = ("WATCHLIST", "APPROACHING")   # T-2402: heads-ups before an entry (a late one = information)
+    EARLY_NOTICE_TYPES = ("WATCHLIST", "APPROACHING", first_sight.SETUP_SEEN)   # T-2402: heads-ups before an entry (a late one = information)
     regime_source = None   # () -> JSON-able dict | None, wired by the Orchestrator (market regime at detection time)
 
     def _stored_state(self, conn: sqlite3.Connection, idea_ids: list[str]) -> dict[str, dict]:
@@ -815,15 +813,16 @@ class IdeaStore:
         stored levels are all they have, so this one walk gives them their stop, target and time exit."""
         terminal = sorted(IDEA_TERMINAL_STATUS)
         ended = ",".join("?" * len(terminal))
-        engine = sorted(paper_trials.ENGINE_PAPER)
+        engine = sorted(paper_trials.ENGINE_PAPER)   # T-3144: and the open My strategy ideas (below), the same way
         with self.connect() as conn:
             ids = [r["idea_id"] for r in conn.execute(
                 "SELECT o.idea_id FROM idea_own_levels o JOIN ideas i ON i.idea_id=o.idea_id WHERE o.mode=? AND"
                 f" i.status NOT IN ({ended}) ORDER BY o.marked_at, o.idea_id LIMIT ?",
                 (self.mode, *terminal, limit))]
             ids += [r["idea_id"] for r in conn.execute(
-                f"SELECT idea_id FROM ideas WHERE family IN ({','.join('?' * len(engine))}) AND status NOT IN ({ended})"
-                " ORDER BY idea_id LIMIT ?", (*engine, *terminal, limit))
+                f"SELECT idea_id FROM ideas WHERE (family IN ({','.join('?' * len(engine))}) OR family LIKE ?)"
+                f" AND status NOT IN ({ended}) ORDER BY idea_id LIMIT ?",
+                (*engine, f"{my_strategies.FAMILY_PREFIX}%", *terminal, limit))
                 if self.mode == "LIVE" and r["idea_id"] not in ids]
         return self.ideas(limit=len(ids), idea_ids=ids, events="full") if ids else []
 
@@ -886,8 +885,10 @@ class IdeaStore:
             try:
                 from ideas.ideas import risk_gate
                 gate_config[0] = risk_gate.load_config()[0]
-            except Exception:
+            except Exception as exc:  # noqa: BLE001 - T-3111: never silent: logged, and a monitoring alert (monitor.monitoring_causes)
                 gate_config[0] = {}
+                _log.warning("save_ideas_rules_unreadable rules=risk error=%s", type(exc).__name__)
+                self.last_save.setdefault("rules_unreadable", []).append("risk settings")
         from ideas import rule_version
         from shared.observability import provenance
         prov = provenance.stamp(self.data_source)
@@ -912,29 +913,23 @@ class IdeaStore:
         from ideas.ideas import direction_arbiter, intraday_regime, market_now
         if test:
             arbiter, regime_cfg = dict(direction_arbiter.DEFAULTS), dict(intraday_regime.DEFAULTS)
-            cap_cfg = {**direction_arbiter.SIDE_CAP_DEFAULTS, "enabled": False}
-            window_cfg = None
             ready_cfg = None
         else:   # T-1353 / T-1354: files only, before the transaction; unreadable -> rules off, labels on
             try:
                 from ideas.ideas.params import load_params
                 params = load_params()
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001 - T-3111: never silent: logged, and a monitoring alert (monitor.monitoring_causes)
                 params = {}
+                _log.warning("save_ideas_rules_unreadable rules=ideas error=%s", type(exc).__name__)
+                self.last_save.setdefault("rules_unreadable", []).append("idea settings")
             arbiter, regime_cfg = direction_arbiter.settings(params), intraday_regime.settings(params)
-            cap_cfg = direction_arbiter.side_cap_settings(params)   # T-2014: unreadable -> the cap stays on
-            from ideas.ideas import monitor
-            try:   # T-2014: the approval window a capped card is re-decided inside; unreadable -> never re-decided
-                window_cfg = monitor.load_monitoring(params or None)
-            except monitor.MonitoringConfigError:
-                _log.warning("side_cap_window_rules_unreadable", exc_info=True)
-                window_cfg = None
             from ideas.ideas import card_readiness
-            try:   # T-2690 / T-2692: a capped card is never re-offered late or near the plan exit; unreadable -> never
+            try:   # T-2690 / T-2692: the entry-age limit of a late card; unreadable -> no label
                 ready_cfg = card_readiness.settings(params)
             except (KeyError, TypeError, ValueError):
                 _log.warning("card_readiness_rules_unreadable", exc_info=True)
                 ready_cfg = None
+                self.last_save.setdefault("rules_unreadable", []).append("card readiness settings")
         self._arbiter_out_now: set[str] = set()   # T-1353: ids the arbiter withdrew in this call
         # T-1725: when an idea of this call ends (its last event); an older side that ended at or before the newer
         # side's post is not live at that post, whichever of the two this call writes first
@@ -945,9 +940,14 @@ class IdeaStore:
             except Exception:  # noqa: BLE001 - evidence helper; never blocks saving
                 _log.warning("t365_config_registry_failed", exc_info=True)
             live_since = {} if test else self._derivation_versions(conn, ideas, rule_versions, prov["code_commit"], now)
-            for refused, state in self._contract_refused:   # alert-flow audit 9 Oct: a refused entry leaves a trace
+            for refused, state, why in self._contract_refused:   # alert-flow audit 9 Oct: a refused entry leaves a trace
                 for event in refused.events:                     # (GET /monitor silenced), not only a log line
                     self._log_notify(conn, refused, event, {"reason": f"contract_{str(state).lower()}"})
+                if refused.events and guard is not None and refused.opened_session >= guard:
+                    row = self._not_offered(conn, refused, refused.events[0], "contract_refused",   # T-3110: it says why
+                                            f"Contract refused: {why}")
+                    if row is not None:
+                        created.append(row)
             stored = self._stored_state(conn, [i.idea_id for i in ideas])
             back = self._withdrawn_back(conn, ideas)   # T-1339: the successor chains of today's withdrawn ideas
             kept_on_own = {r["idea_id"]: r["opened_rule_version"] for r in conn.execute(
@@ -1017,14 +1017,14 @@ class IdeaStore:
                     if outcome == "BEHIND":
                         self.last_save["behind"] += 1
                         continue
-                if prior is None and not test:
-                    holder = self._live_contract_holder(conn, idea, replaced, holds)
+                if (prior is None or first_sight.stored_without_contract(prior)) and not test:
+                    holder = self._live_contract_holder(conn, idea, replaced, holds, guard is not None)
                     if holder is not None:   # T-1352: never a second live idea on the contract; recorded on the holder
                         self._attach(conn, idea, holder, now)
                         continue
                 reentry = self._UNSET   # T-1351: looked up once per idea, only when it has a new entry event
                 conflict = self._UNSET  # T-1353: the direction arbiter, once per idea, only on a new entry event
-                side_cap = self._UNSET  # T-2014: the same-side cap, once per idea, only on a new entry event
+                agrees = self._UNSET    # T-3110: another live idea on this underlying and CE / PE, once per idea
                 payload_json = _json(idea_payload(idea))
                 if prior is None or prior["payload_json"] != payload_json or prior["status"] != idea.status:
                     conn.execute("INSERT OR REPLACE INTO ideas VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -1048,7 +1048,7 @@ class IdeaStore:
                 for event in idea.events:
                     if event.event_id in known:
                         continue
-                    message = render(idea, event, test=test, costs=costs)
+                    message = first_sight.plain_message(idea, event, test) or render(idea, event, test=test, costs=costs)
                     verdict = gate.get(event.event_id)
                     hold = holds.get(event.event_id)   # enforce only: held by the backtest gate
                     detail = {**event.detail, "backtest_gate": verdict} if verdict is not None else event.detail
@@ -1066,18 +1066,10 @@ class IdeaStore:
                         # and the idea must read the same with the gate off or advisory (T-225 parity)
                         regime_fact = intraday_regime.assess(idea.kind, idea.side, idea.contract, stamp.get("regime"),
                                                              detected, regime_cfg)
-                        if side_cap is self._UNSET:
-                            other_hold = (hold is not None or regime_fact["held"]
-                                          or bool(conflict and conflict.get("holds_newer"))
-                                          or bool(((event.detail or {}).get(market_now.KEY) or {}).get("held")))
-                            side_cap = self._side_cap(conn, idea, cap_cfg, other_hold, now)
                         detail = {**detail, "evidence": {**(detail.get("evidence") or {}), **stamp,
                                                          REENTRY_KEY: reentry,
                                                          direction_arbiter.CONFLICT_KEY: conflict,
-                                                         intraday_regime.INTRADAY_KEY: regime_fact,
-                                                         direction_arbiter.SIDE_CAP_KEY: side_cap}}
-                        if side_cap is not None and side_cap["capped"]:   # T-2014
-                            message = f"{side_cap['label']}\n{message}"
+                                                         intraday_regime.INTRADAY_KEY: regime_fact}}
                         if reentry is not None:   # T-1351: the trader sees it on the alert itself
                             message = f"{reentry['label']}\n{message}"
                         if conflict is not None:   # T-1353
@@ -1104,8 +1096,14 @@ class IdeaStore:
                                   provenance.REPLAYED_INTO_LIVE if replayed else None, version[0],
                                   _json(mark) if mark is not None else None))
                     self.last_save["new_events"] += 1
-                    if replayed:   # T-365: stored as evidence of what the pass derived, never an alert
+                    if replayed:   # T-365: stored as evidence of what the pass derived, never an entry or a sound
                         self.last_save["replayed_into_live"] = self.last_save.get("replayed_into_live", 0) + 1
+                        row = self._not_offered(conn, idea, event, "replayed",   # T-3110: one info row per idea says so
+                                                f"Replayed: this {event.type.replace('_', ' ').lower()} is from "
+                                                f"{event.at.astimezone(IST):%d %b %H:%M} IST, seen only now",
+                                                at=detected)
+                        if row is not None:
+                            created.append(row)
                         continue
                     if event.type == "IDEA_CANCELLED":   # T-361 (H-004): the pending entry stops being approvable now
                         for earlier in known | {e.event_id for e in idea.events if e is not event}:
@@ -1117,11 +1115,15 @@ class IdeaStore:
                              "family": idea.family, "kind": idea.kind,
                              "bar_time": event.at.isoformat(), "detected_at": now,
                              "seconds": round((detected - event.at).total_seconds(), 1)})
+                    # T-3110: a forward paper trial is stored and measured exactly as before (notify false, its reason in
+                    # idea_notify_log) and also raises a labelled alert: information only, never approvable, never Ready
+                    trial = idea.family in paper_trials.FAMILIES and not test
                     if not idea.notify or event.event_id in idea.silent_events:
                         why = idea.silent_reasons.get(event.event_id) or (
                             idea.silent_reasons.get("*") if not idea.notify else None) or {"reason": "unknown"}
-                        if self._log_notify(conn, idea, event, why) is not None:
-                            continue   # T-1315: None = this idea alerted first and keeps its contract: routed
+                        self._log_notify(conn, idea, event, why)
+                        if not trial:
+                            continue
                     if event.type in ENTRY_TYPES and "stop" in event.detail and levels_issue(
                             idea.side, event.price, event.detail.get("stop"), event.detail.get("targets")):
                         # T-335: the event stays as evidence but an entry with incoherent levels never reaches the inbox
@@ -1129,16 +1131,27 @@ class IdeaStore:
                                      levels_issue(idea.side, event.price, event.detail.get("stop"),
                                                   event.detail.get("targets")))
                         self._log_notify(conn, idea, event, {"reason": "levels_invalid"})
+                        row = None if test else self._not_offered(
+                            conn, idea, event, "levels_invalid", "Levels do not check out: "
+                            f"{levels_issue(idea.side, event.price, event.detail.get('stop'), event.detail.get('targets'))}")
+                        if row is not None:   # T-3110: it says why, no sound
+                            created.append(row)
                         continue
                     if (idea.kind == "EQUITY" and idea.side == "SELL" and event.type in ENTRY_TYPES
                             and not sell_ok):
                         # T-871: defence in depth: a cash-equity SELL entry is stored as evidence but never offered
                         self._log_notify(conn, idea, event, {"reason": "sell_not_offered"})
+                        row = None if test else self._not_offered(
+                            conn, idea, event, "sell_not_offered", "A cash-equity sell is not offered: stock ideas are "
+                            "buy only (ideas.yaml equity.allow_sell)")
+                        if row is not None:   # T-3110: it says why, no sound
+                            created.append(row)
                         continue
+                    late_entry = None
                     if event.type in ENTRY_TYPES and not test:
-                        # T-1339 alert-quality gates (fail closed): an entry found too long after its bar closed, or the
-                        # entry of a successor whose replaced idea already reached the owner, is stored as evidence and
-                        # shown once as information, never as an approvable entry
+                        # T-1339: an entry found too long after its bar closed, or the entry of a successor whose replaced
+                        # idea already reached the owner, is never an approvable entry. T-3110 (owner 6 Nov 2026): a late
+                        # one still reaches the owner as an entry alert saying how late; its status stays information only
                         missed = (event.detail or {}).get(MISSED_DETAIL_KEY)
                         earlier = None if missed else self._shown_entry_idea(conn, replaced)
                         if not missed and not earlier and guard is not None and ready_cfg is not None:
@@ -1148,24 +1161,49 @@ class IdeaStore:
                             # entry reaching this point, whichever path derived it.
                             from ideas.ideas import card_readiness
                             if (why := card_readiness.missed(event.at, detected, ready_cfg)) is not None:
-                                missed = {"message": f"{why}; not an entry.", "reason": why,
-                                          "bar_time": event.at.isoformat(), "detected_at": detected.isoformat()}
-                        if missed or earlier:
-                            notice = self._entry_notice(conn, idea, event, subject, missed, earlier)
+                                missed = {"message": late_words(card_readiness.lateness_minutes(event.at, detected),
+                                                                event.price, None),
+                                          "reason": why, "bar_time": event.at.isoformat(),
+                                          "detected_at": detected.isoformat()}
+                                event.detail[MISSED_DETAIL_KEY] = missed
+                        if earlier:
+                            notice = self._levels_corrected_notice(conn, idea, event, subject, earlier)
                             if notice is not None:
                                 created.append(notice)
                             continue
+                        if missed:
+                            first = self._first_late_entry(conn, idea, event)
+                            if not first:
+                                continue
+                            if idea.status in IDEA_TERMINAL_STATUS:
+                                # T-2402 (live 2-4 Nov: UNIONBANK IDEA 11:10 + CANCELLED 11:11 both first seen at 14:32):
+                                # nothing is left to act on, so it is no entry alert. T-3110: it still says what happened
+                                self.last_save["missed_ended"] = self.last_save.get("missed_ended", 0) + 1
+                                row = self._not_offered(conn, idea, event, "missed_ended",
+                                                        f"{missed.get('message') or 'Late'} The idea had already ended "
+                                                        f"({str(idea.status).replace('_', ' ').lower()})")
+                                if row is not None:
+                                    created.append(row)
+                                continue
+                            late_entry = missed
                     if not test and self._superseded_notice(idea, event, detected, ready_cfg):
                         continue   # T-2402: stored as evidence, never a heads-up for a stage already passed
-                    if self._log_notify(conn, idea, event, None, held=hold is not None) is not None:
-                        continue   # T-1315: another family's idea already alerted this contract (or this is its follow-up)
-                    if not test and hold is None:
-                        triggered.append((idea_payload(idea), event))
-                    category = ("WATCHLIST" if event.type == "WATCHLIST" else
+                    if not trial and late_entry is None:   # (a trial and a late entry have their own reason in the log)
+                        self._log_notify(conn, idea, event, None)
+                        if not test and hold is None:
+                            triggered.append((idea_payload(idea), event))
+                    category = ("WATCHLIST" if event.type in ("WATCHLIST", first_sight.SETUP_SEEN) else
                                 "OPTION_IDEA" if idea.kind == "OPTION" else "STOCK_IDEA")
                     note = f" · {idea.annotations[event.event_id]}" if event.event_id in idea.annotations else ""
-                    if (event.detail or {}).get(LATE_DETAIL_KEY):   # T-1249: labelled LATE, still routed as before
+                    if (event.detail or {}).get(first_sight.STRIKE_PENDING_KEY):   # finding 1: never a price to read
+                        note = f" · no strike yet{note}"
+                    if (event.detail or {}).get(LATE_DETAIL_KEY) or late_entry is not None:   # T-1249: labelled LATE, routed
                         note = f" · LATE{note}"
+                    if late_entry is not None:   # T-3110: 'Late by N min. Entry was X, price now Y' leads the alert
+                        message = f"{late_entry.get('message')}\n{message}"
+                    if trial:
+                        note = f" · {paper_trials.LABEL}{note}"
+                        message = f"{paper_trials.LABEL}: measured on paper, not an entry to take.\n{message}"
                     late_notice = None
                     if event.type in self.EARLY_NOTICE_TYPES and not test and ready_cfg is not None:
                         # T-2402 (live 2 Nov: WATCHLIST / APPROACHING shown 44-178 min after their bar, replayed when a
@@ -1188,14 +1226,10 @@ class IdeaStore:
                     if regime_fact is not None and regime_fact["alignment"] == intraday_regime.AGAINST:   # T-1354
                         note = f" · AGAINST MARKET{' (held)' if regime_fact['held'] else ''}{note}"
                     market = (event.detail or {}).get(market_now.KEY) if event.type in ENTRY_TYPES else None
-                    if isinstance(market, dict) and market.get("held"):   # T-2689: against the market now / unknown
+                    if isinstance(market, dict) and market.get("held"):   # T-2689: against the market now / unknown (a line)
                         word = "AGAINST MARKET NOW" if market.get("alignment") == market_now.AGAINST else "MARKET UNKNOWN"
                         note = f" · {word}{note}"
                         message = f"{market.get('label')}\n{message}"
-                    capped = (side_cap if event.type in self.EVIDENCE_EVENT_TYPES and side_cap is not self._UNSET
-                              and side_cap is not None and side_cap["capped"] else None)
-                    if capped is not None:   # T-2014
-                        note = f" · SIDE CAP{note}"
                     payload = {"idea_id": idea.idea_id, "event_type": event.type, "price": event.price,
                                "detail": event.detail, "mode": "TEST" if test else "ALERT", "kind": idea.kind,
                                "symbol": idea.symbol, "side": idea.side, "contract": idea.contract}
@@ -1219,19 +1253,36 @@ class IdeaStore:
                         payload[intraday_regime.INTRADAY_KEY] = regime_fact
                         if regime_fact["held"] and event.type in ENTRY_TYPES and "status" not in extra:
                             extra["status"] = ALERT_ONLY   # T-1354 rule hold_against: information only
-                    if isinstance(market, dict) and market.get("held") and "status" not in extra:
-                        extra["status"] = ALERT_ONLY   # T-2689 alert-quality rule (fails closed): information only
-                    if capped is not None:
-                        payload[direction_arbiter.SIDE_CAP_KEY] = capped
-                        if event.type in ENTRY_TYPES and "status" not in extra:
-                            extra["status"] = ALERT_ONLY   # T-2014 same-side cap: information only
+                    # T-3110 (owner 6 Nov 2026; T-2689 asked for "marked", it was built as a hold): against the market now,
+                    # or unknown, is a normal card with the line; desk_action keeps it from ever reading Ready
+                    if trial or (late_entry is not None and "status" not in extra):
+                        extra["status"] = ALERT_ONLY   # T-3110: stated on the alert, never a card to approve
+                    lines = []
+                    if idea.kind == "EQUITY" and event.type in ENTRY_TYPES and idea.score is not None:
+                        lines.append(f"Setup score {idea.score:.1f} (weights UNCALIBRATED)")   # T-3110: shown, never a cut
+                    if not test and event.type in ENTRY_TYPES and not trial:
+                        if agrees is self._UNSET:
+                            agrees = self._agreeing_line(conn, idea)
+                        if agrees is not None:
+                            lines.append(agrees)
+                            note = f" · ANOTHER IDEA TYPE AGREES{note}"
+                            message = f"{agrees}\n{message}"
+                    # T-3144: every alert of a My strategy idea says the owner's plain line and the setup's name
+                    if (mine_lines := my_strategies.alert_lines(idea.events[0].detail.get(my_strategies.DETAIL_KEY))):
+                        lines = [*mine_lines, *lines]
+                        event.detail.setdefault(my_strategies.DETAIL_KEY, idea.events[0].detail[my_strategies.DETAIL_KEY])
+                        note = f" · MY STRATEGY: {idea.events[0].detail[my_strategies.DETAIL_KEY]['name']}{note}"
+                        message = "\n".join([*mine_lines, message])
+                    if trial:
+                        lines.append(paper_trials.LABEL)
+                        payload["paper_trial"] = {"label": paper_trials.LABEL, "ticket": paper_trials.BY_FAMILY[idea.family].ticket}
+                    if lines:
+                        payload[IDEA_LINES_KEY] = lines
                     created.append(self.inbox.accept_in(
                         conn, event_id=event.event_id, source="REPLAY" if test else "IDEAS",
                         category=category,
                         title=f"{prefix}{event.type.replace('_', ' ')} · {subject}{note}", message=message,
                         payload=payload, symbol=idea.symbol, event_at=event.at.isoformat(), **extra))
-            if not test:   # T-2014: a slot freed in this pass (an idea ended, a card lapsed) re-decides a held idea
-                self._reopen_side_capped(conn, cap_cfg, window_cfg, detected, now, ready_cfg)
         if triggered:
             from ideas import aiad_validation  # advisory only; never affects the idea or its alert
             for payload, event in triggered:
@@ -1254,20 +1305,14 @@ class IdeaStore:
             out[family] = row["first_saved_at"]
         return out
 
-    def _log_notify(self, conn: sqlite3.Connection, idea: Idea, event, why: dict | None, held: bool = False) -> dict | None:
-        """Record whether a new event reached the inbox (``why`` None) or which rule kept it out, and return the final
-        verdict (None = route it). ENTRY events go to idea_notify_log; a silenced follow-up (target, stop, exit, ...)
-        is logged with its rule (T-1315: before, it left no record at all). ``held``: the event is routed as
-        HELD_BACKTEST (it competes for the contract only with other held entries, like policy ``held_ideas``)."""
-        final = self._contract_owner(conn, idea, event, why, held)
-        if why is not None and final is None:
-            return None   # un-silenced: the routing path logs it once it is really routed
-        why = final
+    def _log_notify(self, conn: sqlite3.Connection, idea: Idea, event, why: dict | None) -> None:
+        """Record whether a new event reached the inbox (``why`` None) or which rule kept it out. ENTRY events go to
+        idea_notify_log; a silenced follow-up (target, stop, exit, ...) is logged with its rule."""
         if event.type not in ENTRY_TYPES:
             if why is not None:
                 _log.info("idea_followup_silenced idea_id=%s event_id=%s type=%s reason=%s owner=%s", idea.idea_id,
                           event.event_id, event.type, why.get("reason"), why.get("owner") or "-")
-            return why
+            return
         try:
             conn.execute("INSERT OR IGNORE INTO idea_notify_log (event_id, idea_id, mode, session, type, segment, family,"
                          " at, shown, reason, cap) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -1277,96 +1322,99 @@ class IdeaStore:
                           (why or {}).get("reason"), (why or {}).get("cap")))
         except sqlite3.Error:   # visibility aid only: never blocks saving an idea or routing its alert
             _log.warning("idea_notify_log_failed event_id=%s", event.event_id, exc_info=True)
-        return why
 
-    def _contract_owner(self, conn: sqlite3.Connection, idea: Idea, event, why: dict | None, held: bool) -> dict | None:
-        """T-1315 (live 22 Oct: BHARTIARTL26NOV1920CE staged IDEA alerted 11:18, an intraday NEW_IDEA for the same
-        contract alerted 11:27, then the staged STOP_HIT 11:46 was silenced; VBL TARGET_1_HIT 11:02 the same). Root
-        cause: policy.silence_duplicate_options re-picks the owner on every pass from the bar time of the first entry
-        only; two families' entries on one bar tie, the list order decides, so the owner flipped to the newcomer.
-        The pass has no record of what reached the inbox; this log has it, in save order. So, for option ideas:
-        * the owner is the idea of another family whose ENTRY reached the inbox first (same underlying, option type and
-          session; held entries compete only among held ones) and it keeps the contract: a later entry is silenced;
-        * no later event of an idea whose entry reached the inbox is silenced as a duplicate (the trader was told about
-          the trade, so its ACTIVATED / stop / target / exit reaches them);
-        * a follow-up of an idea whose entry was silenced as a duplicate is silenced too.
-        Any other rule's verdict (budget, levels, contract) is returned unchanged."""
-        dup = why is not None and why.get("reason") == "duplicate_option"
-        if idea.kind != "OPTION" or not isinstance(idea.contract, dict) or (why is not None and not dup):
-            return why
+    def _live_entries(self, conn: sqlite3.Connection, idea: Idea) -> list[dict]:
+        """The stored live option ideas of this mode and session on this idea's underlying and CE / PE whose ENTRY reached
+        the inbox (idea_notify_log, in save order), newest last, without the idea itself: {idea_id, status, family, side,
+        at, contract, held}. Unreadable: []."""
+        ended = sorted(IDEA_TERMINAL_STATUS)
         try:
             rows = conn.execute(
-                "SELECT n.idea_id, n.shown, n.reason, n.family, i.payload_json, e.detail_json FROM idea_notify_log n"
-                " JOIN ideas i ON i.idea_id = n.idea_id LEFT JOIN idea_events e ON e.event_id = n.event_id"
-                f" WHERE n.mode=? AND n.session=? AND i.symbol=? AND n.type IN ({','.join('?' * len(ENTRY_TYPES))})"
-                " ORDER BY n.rowid", (self.mode, idea.opened_session.isoformat(), idea.symbol, *ENTRY_TYPES)).fetchall()
-        except sqlite3.Error:   # unreadable log: the pass's own verdict stands
-            _log.warning("idea_contract_owner_read_failed idea_id=%s", idea.idea_id, exc_info=True)
-            return why
-        own = [r for r in rows if r["idea_id"] == idea.idea_id]
-        if any(r["shown"] for r in own):
-            return None   # this idea reached the inbox: it keeps the contract and its later events reach the trader
-        if why is not None:
-            return why
-        if event.type not in ENTRY_TYPES:
-            silenced = next((r for r in own if r["reason"] == "duplicate_option"), None)
-            return None if silenced is None else {"reason": "duplicate_option", "cap": None, "owner": None}
-        if not getattr(idea, DUPLICATE_CHECKED, False):
-            return None   # the caller never de-duplicates (replay builders): no new rule for it
-        option_type = idea.contract.get("option_type")
-        for row in rows:
-            if row["idea_id"] == idea.idea_id or not row["shown"] or row["family"] == idea.family:
-                continue
-            try:
-                other = (json.loads(row["payload_json"] or "{}").get("contract") or {}).get("option_type")
-            except (TypeError, ValueError, AttributeError):
-                continue
-            if other == option_type and ('"backtest_hold"' in (row["detail_json"] or "")) == held:
-                return {"reason": "duplicate_option", "cap": None, "owner": row["idea_id"]}
-        return None
-
-    def _live_contract_holder(self, conn: sqlite3.Connection, idea: Idea, replaced: list[str],
-                              holds: dict) -> dict | None:
-        """T-1352: the live idea that already holds this new option idea's contract, else None (create it).
-
-        The holder is a stored idea of the same mode and session, the same underlying and CE / PE, any lane or family,
-        not ended (IDEA_TERMINAL_STATUS), whose ENTRY reached the inbox first (idea_notify_log in save order: the owner
-        T-1315 ``_contract_owner`` keeps; a held entry competes only with held ones, as policy ``held_ideas``). An idea
-        attached once stays attached for the session. Only ideas the pass de-duplicated (``DUPLICATE_CHECKED``: the
-        live ideas pass) are judged; replay builders and fixtures are unchanged. The ids this idea replaces (successor
-        chain) never hold it: they were withdrawn."""
-        if idea.kind != "OPTION" or not isinstance(idea.contract, dict) or paper_trials.is_trial(idea.family):
-            return None   # T-2960: a forward paper trial is its own measured rule, never alerted: never attached
-        try:
-            known = conn.execute("SELECT owner_idea_id FROM idea_contract_attachments WHERE idea_id=? AND mode=?",
-                                 (idea.idea_id, self.mode)).fetchone()
-            if known is not None:
-                return {"idea_id": known["owner_idea_id"], "status": None}
-            if not getattr(idea, DUPLICATE_CHECKED, False):
-                return None
-            ended = sorted(IDEA_TERMINAL_STATUS)
-            rows = conn.execute(
-                "SELECT n.idea_id, i.status, i.family, i.payload_json, e.detail_json FROM idea_notify_log n"
+                "SELECT n.idea_id, n.at, i.status, i.family, i.side, i.payload_json, e.detail_json FROM idea_notify_log n"
                 " JOIN ideas i ON i.idea_id = n.idea_id LEFT JOIN idea_events e ON e.event_id = n.event_id"
                 f" WHERE n.mode=? AND n.session=? AND n.shown=1 AND i.symbol=? AND i.kind='OPTION'"
                 f" AND n.type IN ({','.join('?' * len(ENTRY_TYPES))}) AND i.status NOT IN ({','.join('?' * len(ended))})"
                 " ORDER BY n.rowid",
                 (self.mode, idea.opened_session.isoformat(), idea.symbol, *ENTRY_TYPES, *ended)).fetchall()
-        except sqlite3.Error:   # unreadable: create the idea (the alert rules downstream still de-duplicate)
-            _log.warning("idea_contract_holder_read_failed idea_id=%s", idea.idea_id, exc_info=True)
-            return None
-        held = any(e.event_id in holds for e in idea.events if e.type in ENTRY_TYPES)
-        option_type = idea.contract.get("option_type")
+        except sqlite3.Error:
+            _log.warning("idea_live_entries_read_failed idea_id=%s", idea.idea_id, exc_info=True)
+            return []
+        option_type = (idea.contract or {}).get("option_type")
+        out: list[dict] = []
         for row in rows:
-            if row["idea_id"] == idea.idea_id or row["idea_id"] in replaced:
-                continue
             try:
-                other = (json.loads(row["payload_json"] or "{}").get("contract") or {}).get("option_type")
+                contract = json.loads(row["payload_json"] or "{}").get("contract") or {}
             except (TypeError, ValueError, AttributeError):
                 continue
-            if other == option_type and ('"backtest_hold"' in (row["detail_json"] or "")) == held:
-                return {"idea_id": row["idea_id"], "status": row["status"], "family": row["family"]}
+            if row["idea_id"] != idea.idea_id and contract.get("option_type") == option_type:
+                out.append({"idea_id": row["idea_id"], "status": row["status"], "family": row["family"],
+                            "side": row["side"], "at": row["at"], "contract": contract,
+                            "held": '"backtest_hold"' in (row["detail_json"] or "")})
+        return out
+
+    def _live_contract_holder(self, conn: sqlite3.Connection, idea: Idea, replaced: list[str], holds: dict,
+                              live_pass: bool) -> dict | None:
+        """T-1352 / T-3110: the live idea of the same family on the exact contract of this new option idea, else None
+        (create it). It holds the idea only when its ENTRY reached the inbox first; a held entry competes only with held
+        ones. An idea attached once stays attached for the session. Only a live pass is judged (replay builders and
+        fixtures save with no ``live_session``). The ids this idea replaces never hold it: they were withdrawn."""
+        if idea.kind != "OPTION" or not isinstance(idea.contract, dict) or paper_trials.is_trial(idea.family):
+            return None   # T-2960: a forward paper trial is its own measured rule: never attached
+        try:
+            known = conn.execute("SELECT owner_idea_id FROM idea_contract_attachments WHERE idea_id=? AND mode=?",
+                                 (idea.idea_id, self.mode)).fetchone()
+        except sqlite3.Error:   # unreadable: create the idea
+            _log.warning("idea_contract_holder_read_failed idea_id=%s", idea.idea_id, exc_info=True)
+            return None
+        if known is not None:
+            return {"idea_id": known["owner_idea_id"], "status": None}
+        if not live_pass:
+            return None
+        held = any(e.event_id in holds for e in idea.events if e.type in ENTRY_TYPES)
+        symbol = idea.contract.get("tradingsymbol")
+        for row in self._live_entries(conn, idea):
+            if (row["family"] == idea.family and row["idea_id"] not in replaced and row["held"] == held
+                    and symbol and row["contract"].get("tradingsymbol") == symbol):
+                return row
         return None
+
+    def _agreeing_line(self, conn: sqlite3.Connection, idea: Idea) -> str | None:
+        """T-3110 (owner 6 Nov 2026; evidence: 85 ideas this rule silenced, +0.146 R, no worse than those shown): the plain
+        line of an option idea that another live idea already alerted on the same underlying and CE / PE, naming it. A
+        label only: two ideas agreeing is said, never scored."""
+        if idea.kind != "OPTION" or not isinstance(idea.contract, dict):
+            return None
+        from ideas.ideas.card_readiness import type_label
+        others = [r for r in self._live_entries(conn, idea) if r["side"] == idea.side]
+        if not others:
+            return None
+        first = others[0]
+        name = first["contract"].get("label") or first["contract"].get("tradingsymbol") or idea.symbol
+        more = f" and {len(others) - 1} more" if len(others) > 1 else ""
+        return (f"Another idea type agrees: {type_label((first['family'], first['side'], 'OPTION'))} on {name}, "
+                f"since {clk.ist_hhmm(datetime.fromisoformat(first['at']))}{more}")
+
+    def _not_offered(self, conn: sqlite3.Connection, idea: Idea, event, reason: str, why: str,
+                     at: datetime | None = None) -> dict | None:
+        """T-3110 (owner 6 Nov 2026: data-safety drops no longer vanish): an event a data-safety rule keeps from being an
+        entry (``reason``: levels_invalid, contract_refused, sell_not_offered, replayed, missed_ended) raises ONE info row
+        per idea and reason, saying why: ALERT_ONLY, kind NOT_OFFERED (no tier names it, so INFO: no sound, no banner, and
+        an old bar never rings), never approvable. ``at``: when it is reported, for an event of an earlier day. Returns
+        the new inbox row, or None when this idea already said so."""
+        event_id = stable_id(idea.idea_id, NOT_OFFERED_EVENT, reason)
+        if conn.execute("SELECT 1 FROM notification_inbox WHERE event_id=?", (event_id,)).fetchone() is not None:
+            return None
+        subject = (idea.contract or {}).get("label") or idea.symbol
+        when = (at or event.at).astimezone(IST)
+        message = "\n".join([f"Not offered: {subject}", f"{why}.", "Information only: it cannot be acted on.",
+                             f"{when:%d %b %Y %H:%M IST}"])
+        payload = {"idea_id": idea.idea_id, "event_type": NOT_OFFERED_EVENT, "entry_event": event.type, "price": event.price,
+                   "detail": {"reason": reason, "why": why, "bar_time": event.at.isoformat()}, "mode": "ALERT",
+                   "kind": idea.kind, "symbol": idea.symbol, "side": idea.side, "contract": idea.contract}
+        return self.inbox.accept_in(conn, event_id=event_id, source="IDEAS",
+                                    category="OPTION_IDEA" if idea.kind == "OPTION" else "STOCK_IDEA",
+                                    title=f"NOT OFFERED · {subject}", message=message, payload=payload,
+                                    symbol=idea.symbol, event_at=when.isoformat(), status=ALERT_ONLY)
 
     def _attach(self, conn: sqlite3.Connection, idea: Idea, holder: dict, now: str) -> None:
         """T-1352: record ``idea`` (not created) against the idea that holds its contract; its entry events are logged
@@ -1632,138 +1680,16 @@ class IdeaStore:
                 "holds_newer": holds_newer,
                 "label": da.fact(top["idea_side"], top["other_side"], top["other_label"], since, posted, shown)}
 
-    def _side_cap(self, conn: sqlite3.Connection, idea: Idea, cfg: dict, other_hold: bool, now: str) -> dict | None:
-        """T-2014: the same-side cap for an OPTION idea with a new entry event: capped when ``max_open_same_side`` ideas
-        of the same direction (any underlying, this session) hold a LIVE slot (``_open_same_side``). Owner 30 Oct 2026:
-        decided again on every new entry event (no longer once per idea), so an idea held at its IDEA card is raised at
-        its ACTIVATED one when a slot has freed. An idea held for another reason is not counted, so it never takes a
-        slot. Returns the fact, or None (cap off, not an option, direction unknown)."""
+    def live_ideas_today(self, session: date) -> list[dict]:
+        """T-3093: today's live ideas, oldest first, for the exposure fact (direction_arbiter.exposure_of). Read only."""
         from ideas.ideas import direction_arbiter as da
-        dirn = da.direction(idea.kind, idea.side, idea.contract)
-        if not cfg.get("enabled") or idea.kind != "OPTION" or dirn is None:
-            return None
-        limit = int(cfg["max_open_same_side"])
-        open_count = self._open_same_side(conn, idea.opened_session.isoformat(), dirn, idea.idea_id)
-        capped = open_count >= limit
-        conn.execute("INSERT OR REPLACE INTO idea_side_cap VALUES (?,?,?,?,?,?,?,?,?)",
-                     (idea.idea_id, self.mode, idea.opened_session.isoformat(), dirn, int(capped),
-                      int(not capped and not other_hold), open_count, limit, now))
-        if capped:
-            self.last_save.setdefault("side_capped", []).append(idea.idea_id)
-        return da.side_cap_fact(capped, open_count, limit, dirn)
-
-    def _open_same_side(self, conn: sqlite3.Connection, session: str, dirn: int, exclude: str) -> int:
-        """T-2014 (owner 30 Oct 2026: count only LIVE ideas): the ideas of direction ``dirn`` holding a slot now. A slot
-        is held by an idea raised as approvable (``counted``), still live (direction_arbiter.LIVE_STATUSES) and with an
-        entry card still open to the trader (direction_arbiter.SIDE_CAP_SLOT_STATUSES: pending or approved). A LAPSED,
-        rejected or information-only card frees it. Live 30 Oct 10:03: three CE ideas raised at 09:45, two of them
-        already LAPSED in the inbox, kept a NIFTY CE idea information only."""
-        from ideas.ideas import direction_arbiter as da
-        from ideas.inbox import IDEA_ID_EXPR
-        live, slot = sorted(da.LIVE_STATUSES), da.SIDE_CAP_SLOT_STATUSES
-        return conn.execute(
-            f"SELECT COUNT(*) FROM idea_side_cap c JOIN ideas i ON i.idea_id = c.idea_id AND i.mode = c.mode"
-            f" WHERE c.mode=? AND c.session=? AND c.direction=? AND c.counted=1 AND c.idea_id<>?"
-            f" AND i.status IN ({','.join('?' * len(live))})"
-            f" AND EXISTS (SELECT 1 FROM notification_inbox WHERE {IDEA_ID_EXPR} = c.idea_id"
-            f" AND status IN ({','.join('?' * len(slot))})"
-            f" AND json_extract(payload_json, '$.event_type') IN ({','.join('?' * len(ENTRY_TYPES))}))",
-            (self.mode, session, dirn, exclude, *live, *slot, *ENTRY_TYPES)).fetchone()[0]
-
-    def _reopen_side_capped(self, conn: sqlite3.Connection, cfg: dict, window_cfg: dict | None,
-                            detected: datetime, now: str, ready_cfg: dict | None = None) -> None:
-        """T-2014 (owner 30 Oct 2026: the cap is no longer sticky): a live idea held by the cap alone is decided again
-        when a slot of its side frees (an idea ends, or its card lapses), oldest held first. Its latest entry card - the
-        card the trader was shown, same levels - becomes approvable (ALERT_ONLY -> PENDING_APPROVAL, recorded in the
-        card's history) inside that card's own approval window, never a fresh one. Fails closed: with the window rules
-        unreadable (``window_cfg`` None), the card past its window, or held by another rule, it stays as it is.
-        T-2690 / T-2692 (live 2 Nov: KEI re-offered at 15:00 for its 14:46 bar, 15 min before the 15:15 plan exit): a
-        card is never re-offered more than the entry-age limit after its bar, nor inside the plan-exit buffer
-        (card_readiness); with those rules unreadable (``ready_cfg`` None) nothing is re-offered."""
-        from ideas.ideas import card_readiness, direction_arbiter as da, monitor
-        if window_cfg is None or ready_cfg is None or not cfg.get("enabled"):
-            return
-        if card_readiness.near_plan_exit(detected, ready_cfg) is not None:
-            return
-        limit = int(cfg["max_open_same_side"])
         live = sorted(da.LIVE_STATUSES)
-        session = detected.astimezone(IST).date().isoformat()
-        held = conn.execute(
-            f"SELECT c.idea_id, c.direction, i.status FROM idea_side_cap c JOIN ideas i ON i.idea_id = c.idea_id"
-            f" AND i.mode = c.mode WHERE c.mode=? AND c.session=? AND c.capped=1"
-            f" AND i.status IN ({','.join('?' * len(live))}) ORDER BY c.recorded_at, c.idea_id",
-            (self.mode, session, *live)).fetchall()
-        for row in held:
-            open_count = self._open_same_side(conn, session, row["direction"], row["idea_id"])
-            if open_count >= limit:
-                continue
-            card = self._side_capped_card(conn, row["idea_id"])
-            if card is None:
-                continue
-            events = [{"type": e["type"], "at": e["at"], "detected_at": e["detected_at"]} for e in conn.execute(
-                "SELECT type, at, detected_at FROM idea_events WHERE idea_id=? AND void_reason IS NULL ORDER BY rowid",
-                (row["idea_id"],))]
-            if monitor.window_reason(card, {"status": row["status"], "events": events}, detected, window_cfg):
-                continue
-            if card_readiness.missed(card.get("event_at"), detected, ready_cfg) is not None:
-                continue   # stays information only; the Desk names it "Missed - arrived N min late"
-            hhmm = clk.ist_hhmm(detected)
-            fact = da.side_cap_fact(False, open_count, limit, row["direction"])
-            fact.update(reopened_at=now, held_from=card["payload"][da.SIDE_CAP_KEY],
-                        label=f"A {fact['direction']} slot freed at {hhmm}: {open_count} {fact['direction']} option "
-                              f"ideas open (limit {limit}); this card can now be decided.")
-            reopened = self.inbox.reopen_in(conn, card["event_id"], note=f"side cap decided again: {fact['label']}",
-                                            by="side cap", payload={**card["payload"], da.SIDE_CAP_KEY: fact},
-                                            title=card["title"].replace(" · SIDE CAP", ""))
-            if reopened is None:
-                continue
-            conn.execute("UPDATE idea_side_cap SET capped=0, counted=1, open_same_side=?, recorded_at=? WHERE idea_id=?"
-                         " AND mode=?", (open_count, now, row["idea_id"], self.mode))
-            self._note(conn, "idea_state_changed", [row["idea_id"]], status=row["status"])
-            self.last_save.setdefault("side_cap_reopened", []).append(row["idea_id"])
-
-    def _side_capped_card(self, conn: sqlite3.Connection, idea_id: str) -> dict | None:
-        """T-2014: the idea's latest entry card when the side cap alone holds it (ALERT_ONLY with a capped side-cap fact
-        and no other hold: backtest, regime, direction conflict); None otherwise."""
-        from ideas.ideas import direction_arbiter as da, intraday_regime
-        from ideas.inbox import IDEA_ID_EXPR
-        row = conn.execute(
-            f"SELECT * FROM notification_inbox WHERE {IDEA_ID_EXPR} = ?"
-            f" AND json_extract(payload_json, '$.event_type') IN ({','.join('?' * len(ENTRY_TYPES))})"
-            " ORDER BY COALESCE(event_at, received_at) DESC, rowid DESC LIMIT 1", (idea_id, *ENTRY_TYPES)).fetchone()
-        if row is None or row["status"] != ALERT_ONLY:
-            return None
-        card = Inbox._row(row)
-        pay = card.get("payload") or {}
-        cap, regime, clash = pay.get(da.SIDE_CAP_KEY), pay.get(intraday_regime.INTRADAY_KEY), pay.get(da.CONFLICT_KEY)
-        if not (isinstance(cap, dict) and cap.get("capped")) or pay.get("backtest_hold") is not None:
-            return None
-        if (isinstance(regime, dict) and regime.get("held")) or (isinstance(clash, dict) and clash.get("holds_newer")):
-            return None
-        from ideas.ideas import market_now
-        market = (pay.get("detail") or {}).get(market_now.KEY) if isinstance(pay.get("detail"), dict) else None
-        if isinstance(market, dict) and market.get("held"):   # T-2689: against the market at its activation
-            return None
-        return card
-
-    def side_cap_now(self, idea_ids) -> dict[str, dict]:
-        """T-2014: {idea_id: the same-side cap decision in force} for the ideas the cap has decided. Read by the card
-        annotation, so the Desk says why a capped idea is information only and the approve route refuses it."""
-        from ideas.ideas import direction_arbiter as da
-        ids = sorted({i for i in idea_ids if i})
-        out: dict[str, dict] = {}
-        if not ids:
-            return out
         with self.connect() as conn:
-            for start in range(0, len(ids), 500):
-                chunk = ids[start:start + 500]
-                for row in rows_at_once(   # T-2670: one sqlite3 step per chunk (card annotation of every list read)
-                        conn, "idea_side_cap", ("idea_id", "direction", "capped", "open_same_side", "max_open_same_side"),
-                        where=f"mode=? AND idea_id IN ({','.join('?' * len(chunk))})", params=(self.mode, *chunk),
-                        order="idea_id"):
-                    out[row["idea_id"]] = da.side_cap_fact(bool(row["capped"]), row["open_same_side"],
-                                                           row["max_open_same_side"], row["direction"])
-        return out
+            rows = conn.execute(
+                "SELECT idea_id, kind, side, json_extract(payload_json, '$.contract.option_type') AS option_type FROM ideas"
+                f" WHERE mode=? AND opened_session=? AND status IN ({','.join('?' * len(live))}) ORDER BY entry_at, idea_id",
+                (self.mode, session.isoformat(), *live)).fetchall()
+        return [dict(r) for r in rows]
 
     def _record_conflicts(self, conn: sqlite3.Connection, idea: Idea, event, mine: int, rule: str,
                           detected: datetime, now: str, routable: bool) -> list[dict]:
@@ -1899,51 +1825,44 @@ class IdeaStore:
                   minutes, later.type)
         return True
 
-    def _entry_notice(self, conn: sqlite3.Connection, idea: Idea, event, subject: str, missed: dict | None,
-                      earlier: str | None) -> dict | None:
-        """T-1339: an entry that may not reach the owner as an entry (``missed`` too old, or the successor of the
-        already shown ``earlier`` idea) is logged with its rule; the first such entry of the idea posts ONE information
-        row (ALERT_ONLY: alerts feed, never pending or approvable). Returns the new inbox row, or None."""
-        reason = "missed_entry" if missed else "levels_corrected"
+    def _first_late_entry(self, conn: sqlite3.Connection, idea: Idea, event) -> bool:
+        """T-1339: log this late entry with its rule; True when it is the idea's first (one alert per idea says so)."""
+        posted = conn.execute("SELECT 1 FROM idea_notify_log WHERE mode=? AND idea_id=? AND reason='missed_entry' LIMIT 1",
+                              (self.mode, idea.idea_id)).fetchone()
+        self._log_notify(conn, idea, event, {"reason": "missed_entry", "cap": None})
+        _log.warning("idea_entry_late idea_id=%s event=%s first=%s", idea.idea_id, event.type, posted is None)
+        return posted is None
+
+    def _levels_corrected_notice(self, conn: sqlite3.Connection, idea: Idea, event, subject: str,
+                                 earlier: str) -> dict | None:
+        """T-1339: the entry of the successor of the already shown ``earlier`` idea is logged with its rule; the first such
+        entry of the idea posts ONE information row (ALERT_ONLY: alerts feed, never pending or approvable). Returns the
+        new inbox row, or None."""
+        reason = "levels_corrected"
         posted = conn.execute("SELECT 1 FROM idea_notify_log WHERE mode=? AND idea_id=? AND reason=? LIMIT 1",
                               (self.mode, idea.idea_id, reason)).fetchone()
         self._log_notify(conn, idea, event, {"reason": reason, "cap": None})
         _log.warning("idea_entry_not_offered idea_id=%s event=%s reason=%s earlier=%s", idea.idea_id, event.type,
-                     reason, earlier or "-")
+                     reason, earlier)
         if posted is not None:
             return None
-        if missed and idea.status in IDEA_TERMINAL_STATUS:
-            # T-2402 (live 2-4 Nov: 17 of 31 MISSED rows 30-202 min late, e.g. UNIONBANK IDEA 11:10 + CANCELLED 11:11
-            # both first seen at 14:32): the idea already ended in the derivation that first saw it, so a MISSED row
-            # has nothing left to act on. The rule stays recorded in idea_notify_log (missed_entry) and the events as
-            # evidence; no inbox row.
-            self.last_save["missed_ended"] = self.last_save.get("missed_ended", 0) + 1
-            return None
         when = event.at.astimezone(IST)
-        if missed:
-            kind, title = MISSED_EVENT, f"MISSED · {subject}"
-            message = missed.get("message") or (f"Missed: the setup triggered at {when:%H:%M} at {rupee_price(event.price)}; "
-                                                "not an entry.")
-            detail = {"missed": missed}
-        else:
-            kind, title = LEVELS_CORRECTED_EVENT, f"LEVELS CORRECTED · {subject}"
-            stop, targets = event.detail.get("stop", idea.stop), event.detail.get("targets", idea.targets)
-            message = "\n".join([
-                f"Levels corrected: {subject}",
-                f"This replaces the earlier idea {earlier}, withdrawn because a later pass on closed bars derived "
-                "different levels for the same setup.",
-                f"Corrected {event.type.replace('_', ' ').lower()} {when:%H:%M}: entry {rupee_price(event.price)}, stop {rupee_price(stop)}, "
-                f"targets {', '.join(rupee_price(t) for t in targets or [])}.",
-                "Information only: not a new entry. Do not act on the earlier entry alert.",
-                f"{when:%d %b %Y %H:%M IST}"])
-            detail = {"replaces": earlier, "entry_event": event.type, "stop": stop, "targets": targets}
-        payload = {"idea_id": idea.idea_id, "event_type": kind, "entry_event": event.type, "price": event.price,
-                   "detail": detail, "mode": "ALERT", "kind": idea.kind, "symbol": idea.symbol, "side": idea.side,
-                   "contract": idea.contract}
+        stop, targets = event.detail.get("stop", idea.stop), event.detail.get("targets", idea.targets)
+        message = "\n".join([
+            f"Levels corrected: {subject}",
+            f"This replaces the earlier idea {earlier}, withdrawn because a later pass on closed bars derived "
+            "different levels for the same setup.",
+            f"Corrected {event.type.replace('_', ' ').lower()} {when:%H:%M}: entry {rupee_price(event.price)}, stop {rupee_price(stop)}, "
+            f"targets {', '.join(rupee_price(t) for t in targets or [])}.",
+            "Information only: not a new entry. Do not act on the earlier entry alert.",
+            f"{when:%d %b %Y %H:%M IST}"])
+        payload = {"idea_id": idea.idea_id, "event_type": LEVELS_CORRECTED_EVENT, "entry_event": event.type,
+                   "price": event.price, "detail": {"replaces": earlier, "entry_event": event.type, "stop": stop, "targets": targets},
+                   "mode": "ALERT", "kind": idea.kind, "symbol": idea.symbol, "side": idea.side, "contract": idea.contract}
         return self.inbox.accept_in(conn, event_id=event.event_id, source="IDEAS",
-                                    category="OPTION_IDEA" if idea.kind == "OPTION" else "STOCK_IDEA", title=title,
-                                    message=message, payload=payload, symbol=idea.symbol, event_at=when.isoformat(),
-                                    status=ALERT_ONLY)
+                                    category="OPTION_IDEA" if idea.kind == "OPTION" else "STOCK_IDEA",
+                                    title=f"LEVELS CORRECTED · {subject}", message=message, payload=payload,
+                                    symbol=idea.symbol, event_at=when.isoformat(), status=ALERT_ONLY)
 
     def _withdraw(self, conn: sqlite3.Connection, idea_id: str, reason: str, at: datetime) -> bool:
         """Mark a stored non-terminal idea WITHDRAWN: append an IDEA_WITHDRAWN event with the reason (append-only
@@ -2017,7 +1936,8 @@ class IdeaStore:
             for start in range(0, len(ids), 500):
                 chunk = ids[start:start + 500]
                 stored |= {r["idea_id"] for r in conn.execute(
-                    f"SELECT idea_id FROM ideas WHERE idea_id IN ({','.join('?' * len(chunk))})", chunk)}
+                    f"SELECT idea_id FROM ideas WHERE idea_id IN ({','.join('?' * len(chunk))})"
+                    " AND json_extract(payload_json, '$.contract') IS NOT NULL", chunk)}   # finding 1: no contract yet
         refused: set[str] = set()
         today = clk.now(IST).date()
         for idea in candidates:
@@ -2028,7 +1948,7 @@ class IdeaStore:
             check = contract_check(idea.contract, day_rows, idea.opened_session)
             if check and (check["state"] in NOT_LIVE):
                 refused.add(idea.idea_id)
-                self.__dict__.setdefault("_contract_refused", []).append((idea, check["state"]))
+                self.__dict__.setdefault("_contract_refused", []).append((idea, check["state"], check["reason"]))
                 _log.warning("idea_contract_invalid idea_id=%s contract=%s state=%s reason=%s", idea.idea_id,
                              idea.contract.get("tradingsymbol"), check["state"], check["reason"])
         return [i for i in ideas if i.idea_id not in refused]
@@ -2102,7 +2022,8 @@ class IdeaStore:
     def alerted_entry_cards(self, start_utc: str, end_utc: str, tradingsymbols: set[str]) -> list[dict]:
         """T-1338: the inbox entry cards MIA put up between ``start_utc`` and ``end_utc`` (received_at, UTC ISO) on these
         exact option contracts, oldest first. Rejected cards and replay rows quarantined into live are left out (the
-        user said no / it was never a live alert). Read-only."""
+        user said no / it was never a live alert). T-3110: so is a paper trial's labelled alert: a buy never links to a
+        trial, so its ledger row stays as measured. Read-only."""
         if not tradingsymbols:
             return []
         symbols = sorted(tradingsymbols)
@@ -2110,6 +2031,7 @@ class IdeaStore:
             visible = self.inbox._visible(conn, False)
             rows = conn.execute(
                 "SELECT * FROM notification_inbox WHERE received_at >= ? AND received_at < ? AND status <> 'REJECTED'"
+                " AND json_extract(payload_json, '$.paper_trial') IS NULL"
                 f" AND json_extract(payload_json, '$.contract.tradingsymbol') IN ({','.join('?' * len(symbols))})"
                 + (f" AND {visible}" if visible else "") + " ORDER BY received_at, rowid",
                 (start_utc, end_utc, *symbols)).fetchall()

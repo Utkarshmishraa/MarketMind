@@ -227,6 +227,16 @@ def premium_floor_levels(entry: float, contract: Contract, params: dict,
     return stop, r_targets(entry, stop, contract.tick_size, opts)
 
 
+def premium_at(level: float, contract: Contract, at: datetime, vol: float, params: dict) -> float | None:
+    """T-3144: the premium when the underlying is at ``level``, at the entry's implied volatility: the same mapping as the stop
+    in ``premium_levels``. Rounded to the contract's tick."""
+    years = (shared.session.option_expiry_at(contract.expiry) - at).total_seconds() / (365 * 86400)
+    if years <= 0 or vol <= 0:
+        return None
+    return round_premium(bs_price(level, contract.strike, years, vol, params["options"]["risk_free_rate"], contract.option_type),
+                         tick=contract.tick_size)
+
+
 def premium_levels(entry: float, spot: float, invalidation: float, contract: Contract, at: datetime,
                    params: dict) -> OptionLevels | None:
     """Map the underlying invalidation to a premium stop with the entry's implied volatility; targets are R multiples."""

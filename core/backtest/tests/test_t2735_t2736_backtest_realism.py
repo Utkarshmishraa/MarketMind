@@ -42,19 +42,18 @@ def bar(hh, mm, o, h, low, c, day=DAY):
 def test_backtest_labels_with_the_paper_ledger_slippage(tmp_path):
     newest = option_charges.paper_cost_bases()[-1]
     got = option_charges.backtest_costs(COSTS)
-    assert newest["fallback_pct_of_premium_per_side"] == 0.9
-    assert got["slippage"]["fallback_pct_of_premium_per_side"] == 0.9          # was costs.yaml's 0.5
-    assert COSTS["slippage"]["fallback_pct_of_premium_per_side"] == 0.5        # the live planning value is untouched
-    assert "paper_costs/2" in got["slippage_source"]
+    assert newest["friction_table"] is True and got["slippage"]["friction_table"] is True   # T-3132: the measured table
+    assert "paper_costs/3" in got["slippage_source"] and "Kite quotes" in got["slippage_source"]
     # a later base in the paper ledger moves the backtest with it (one value)
     other = tmp_path / "paper_ledger.yaml"
     other.write_text("cost_bases:\n  - {version: paper_costs/2, from_session: '2026-10-26', fallback_pct_of_premium_per_side: 0.9}\n"
                      "  - {version: paper_costs/3, from_session: '2026-12-01', fallback_pct_of_premium_per_side: 1.2}\n",
                      encoding="utf-8")
     assert option_charges.backtest_costs(COSTS, other)["slippage"]["fallback_pct_of_premium_per_side"] == 1.2
-    # 100 -> 110, 65 units: slippage 0.9 % per side = (0.9 + 0.99) x 65
-    cost = option_charges.costs_for(100.0, 110.0, 65, 1, got)
-    assert cost["slippage"] == round((0.9 + 0.99) * 65, 2)
+    # 100 -> 110, 65 units of NIFTY: the table's cell of each side, per side
+    cost = option_charges.costs_for(100.0, 110.0, 65, 1, got, symbol="NIFTY26NOV24000CE")
+    pct = option_charges.friction_for("NIFTY26NOV24000CE", 100.0)["pct"]
+    assert cost["slippage"] == round((100.0 + 110.0) * pct / 100 * 65, 2) and cost["slippage_basis"] == "friction_table"
 
 
 def test_paper_ledger_still_picks_the_base_of_the_session():
@@ -63,10 +62,10 @@ def test_paper_ledger_still_picks_the_base_of_the_session():
     assert cost_base("2026-10-26")["version"] == "paper_costs/2"
 
 
-def test_the_engine_context_labels_with_the_paper_value_and_filters_with_the_live_one():
+def test_the_engine_context_has_one_cost_basis_for_labels_and_the_loss_filter():
     ctx = engine.Context(load_config(), cache=None)
-    assert ctx.costs["slippage"]["fallback_pct_of_premium_per_side"] == 0.9
-    assert ctx.engine_costs["slippage"]["fallback_pct_of_premium_per_side"] == 0.5   # live loss filter (replay == live)
+    assert ctx.costs["slippage"]["friction_table"] is True
+    assert not hasattr(ctx, "engine_costs")
 
 
 # ── 2. IV path ───────────────────────────────────────────────────────────────────────────────────────────────────

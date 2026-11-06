@@ -9,6 +9,8 @@
 export const MONITOR_PATH = '/api/ideas/monitor?mode=live&view=alerts';
 // T-1510: the Desk's list read, so the Charts list is the Desk's list
 export const DESK_MONITOR_PATH = '/api/ideas/monitor?mode=live&view=desk';
+// T-3114: a hidden tab's safety read: served the kept snapshot while one background build runs, and no viewer lease
+export const HIDDEN_MONITOR_PATH = `${MONITOR_PATH}&hidden=1`;
 
 let deskClaims = 0;
 const listeners = new Set();
@@ -17,7 +19,7 @@ const listeners = new Set();
  *  a hidden tab (pages never poll while hidden) takes the compact view. */
 export const monitorView = (hidden = false) => (deskClaims > 0 && !hidden ? 'desk' : 'alerts');
 /** The tab's one /monitor path now. */
-export const monitorPath = (hidden = false) => (monitorView(hidden) === 'desk' ? DESK_MONITOR_PATH : MONITOR_PATH);
+export const monitorPath = (hidden = false) => (hidden ? HIDDEN_MONITOR_PATH : monitorView() === 'desk' ? DESK_MONITOR_PATH : MONITOR_PATH);
 
 /** The Desk (or the Charts Desk list) needs view=desk while it is drawn: returns the release (call it once). */
 export function claimDeskMonitor() {

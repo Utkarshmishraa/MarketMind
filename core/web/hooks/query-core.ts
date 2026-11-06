@@ -30,6 +30,7 @@ export const QUERY_KEYS = {
   dashboardMarket: (resource: string, params = '') => ['server', `/kite/dashboard/${resource}`, params] as const,
   opsBoard: ['ops-board'] as const,
   serviceRestart: ['orchestrator', '/api/ideas/system/restart'] as const,   // T-1519: System › Health Restart (hooks/useServiceRestart.ts)
+  chromeDelivery: ['orchestrator', '/api/ideas/alerts/delivery'] as const,   // T-3102: System › Health's Chrome notifications
   paperLedger: (kind: 'LIVE' | 'REPLAY') => ['orchestrator', '/api/ideas/paper-ledger', kind] as const,
   paperToday: ['orchestrator', '/api/ideas/paper-today'] as const,   // T-3068: Backtest > Paper's live card
   aiModel: ['ai-model'] as const,   // T-1221: GET /ai/model on the server (hooks/useAiModel.ts)

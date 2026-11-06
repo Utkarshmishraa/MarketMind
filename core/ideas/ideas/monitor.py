@@ -26,7 +26,7 @@ from ideas.ideas import trade_evidence_log
 from ideas.ideas.trade_attribution import evidence_state, execution_comparison, link_association
 from ideas.contract_validity import NOT_LIVE, UNVERIFIED, contract_check
 from ideas.ideas.series import IST
-from ideas.inbox import ALERT_ONLY, HELD_BACKTEST, LAPSED
+from ideas.inbox import ALERT_ONLY, HELD_BACKTEST, LAPSED, lifecycle_note
 from ideas import clock as clk
 from ideas.read_flights import ReadFlights
 
@@ -280,7 +280,7 @@ def window_reason(item: dict, idea: dict | None, now: datetime, cfg: dict, contr
         last = next((e["type"] for e in reversed(idea.get("events") or [])), None)
         if status == "EXPIRED":
             return "idea expired"
-        return f"idea invalidated ({last or status})"
+        return f"idea no longer valid ({last or status})"
     if contract is not None and contract["state"] in NOT_LIVE:
         return f"contract {contract['state']} ({contract['reason']})"
     cutoff, reason = cutoff_for(item, idea, cfg)
@@ -327,18 +327,19 @@ def _sweep(store, now: datetime, today: date, catalogue_rows, cfg: dict, before:
     # earlier item, that second connection waited on its own thread's lock for the 30 s busy timeout, per contract, and
     # every other writer of the Orchestrator queued behind it ('database is locked', /health unanswered). Decide every
     # lapse first, with no transaction open; then apply them in one short transaction.
-    due: list[tuple[str, str]] = []
+    due: list[tuple[str, str, bool]] = []
     for item in items:
         idea = ideas.get((item.get("payload") or {}).get("idea_id"))
         reason = lapse_reason(item, idea, now, cfg, _item_contract(item, catalogue_rows, today))
         if reason:
-            due.append((item["event_id"], reason))
+            due.append((item["event_id"], reason, queue_kind(item, cfg) == "lifecycle"))
     lapsed: list[tuple[str, str]] = []
     if not due:
         return []
     with store.connect() as conn:
-        for event_id, reason in due:
-            if store.inbox.lapse(event_id, f"{prefix}{reason}", by=by, conn=conn):
+        for event_id, reason, lifecycle in due:   # T-3111: a target or trail row is an update, never a lapsed decision
+            ended = store.inbox.close_notice if lifecycle else store.inbox.lapse
+            if ended(event_id, f"{prefix}{reason}", by=by, conn=conn):
                 lapsed.append((event_id, reason))
     if lapsed:
         _log.info("inbox_lapsed count=%d by=%s", len(lapsed), by)
@@ -368,10 +369,13 @@ def project_lapses(store, items: list[dict], now: datetime | None = None, catalo
                               _item_contract(item, catalogue_rows, today))
         if not reason:
             continue
-        note = (reason if reason.startswith("lapsed: ") else f"lapsed: {reason}")[:500]   # Inbox.lapse's note
+        lifecycle = queue_kind(item, cfg) == "lifecycle"   # T-3111: Inbox.close_notice's status and note
+        status = ALERT_ONLY if lifecycle else LAPSED
+        note = (lifecycle_note(reason) if lifecycle else reason if reason.startswith("lapsed: ")
+                else f"lapsed: {reason}")[:500]   # Inbox.lapse's note
         item["history"] = [*(item.get("history") or []),
-                           {"at": at, "from": PENDING, "to": LAPSED, "note": note, "by": "lapse sweep (due, not yet stored)"}]
-        item.update(status=LAPSED, decided_at=at, decision_note=note)
+                           {"at": at, "from": PENDING, "to": status, "note": note, "by": "lapse sweep (due, not yet stored)"}]
+        item.update(status=status, decided_at=at, decision_note=note)
         out.append((item["event_id"], reason))
     return out
 
@@ -498,7 +502,7 @@ def _waiting_lapse_reason(link: dict, idea: dict | None, now: datetime, today: d
     """Why a WAITING_ENTRY link has lapsed at ``now`` (one rule for the sweep and the T-442 read-time projection)."""
     if idea is not None and idea.get("status") not in cfg["actionable"]:
         last = next((e["type"] for e in reversed(idea.get("events") or [])), None)
-        return "idea expired" if idea.get("status") == "EXPIRED" else f"idea invalidated ({last or idea.get('status')})"
+        return "idea expired" if idea.get("status") == "EXPIRED" else f"idea no longer valid ({last or idea.get('status')})"
     if idea is not None and idea.get("contract"):
         check = contract_check(idea["contract"], catalogue_rows if link["session"] == today.isoformat() else None, today)
         if check and check["state"] in NOT_LIVE:
@@ -1257,6 +1261,29 @@ def _service_feed(store, alerts: list[dict], active: list[dict] | None, now: dat
         return alerts, None
 
 
+def _stamp_idea_alerts(store, alerts: list[dict], lanes: dict[str, list[dict]], active: list[dict] | None, now: datetime) -> None:
+    """T-3092 / T-3093: every idea alert states its verification status and direction exposure now and carries its rank."""
+    from ideas.ideas import desk_action, direction_arbiter
+    try:
+        desk_action.stamp_alert_verification(alerts, lanes)
+    except Exception:  # noqa: BLE001 - T-3114: a stamping failure never takes down the feed; no alert then says Ready
+        _log.warning("idea_alert_verification_failed", exc_info=True)
+        desk_action.stamp_unverified(alerts)
+    try:
+        flow = alert_budget.load_config()["idea_flow"]
+    except alert_budget.AlertConfigError:   # the load control is off and says so (_alert_load): every idea rings
+        flow = None
+    try:
+        live = store.live_ideas_today(now.astimezone(IST).date())
+    except (sqlite3.Error, AttributeError):
+        _log.warning("live_ideas_unreadable", exc_info=True)   # the exposure line is left out, never a wrong count
+        live = []
+    try:
+        desk_action.stamp_idea_flow(alerts, lanes, direction_arbiter.exposure_of(live, active), flow)
+    except Exception:  # noqa: BLE001 - T-3114: no rank, no exposure line; every alert stays in the feed
+        _log.warning("idea_alert_flow_failed", exc_info=True)
+
+
 def _alert_load(store, cfg: dict, alerts: list[dict], lifecycle: list[dict], now: datetime,
                 reads: _FeedReads | None = None, active: list[dict] | None = None) -> tuple[dict, dict | None]:
     """R-090: stamp each feed alert with its tier and return the active load-control policy and today's statistics.
@@ -1289,6 +1316,9 @@ def _alert_load(store, cfg: dict, alerts: list[dict], lifecycle: list[dict], now
     for row in rows + lifecycle:
         if row.get("event_at") or row.get("received_at"):
             seen.setdefault(row["event_id"], _alert(row))
+    for alert in alerts:   # T-3092: an idea notification's inbox card is a queue row, so today's count takes it from the feed
+        if alert_budget.is_new_idea_alert(alert, acfg) and alert.get("event_id"):
+            seen.setdefault(alert["event_id"], alert)
     alert_budget.mark_held_ideas(seen.values(), _idea_links(store, (a.get("idea_id") for a in seen.values()), reads))
     return ({"enabled": True, **alert_budget.public_policy(acfg, now)},
             alert_budget.compute_stats(seen.values(), now, acfg))
@@ -1364,6 +1394,22 @@ def option_quality() -> dict:
     return _QUALITY["limits"]
 
 
+def _leg_side(given, tradingsymbol) -> str | None:
+    """CE / PE of an option leg: the given side, else its tradingsymbol's suffix (_option_leg's own rule). T-3111: a row
+    read while the instrument list is not loaded (just after a restart) has no option_type."""
+    side = str(given or "").upper()
+    symbol = str(tradingsymbol or "").upper()
+    return side if side in ("CE", "PE") else symbol[-2:] if symbol[-2:] in ("CE", "PE") else None
+
+
+def _with_side(quote: dict, tradingsymbol) -> dict:
+    """T-3111 (6 Nov 10:35:13: all 6 open legs "contract not found in the live option chain" for one pass after the ideas
+    restart): chain_from_contract_quote files the leg under the quote's option_type. A quote without one made a chain the
+    contract could not be found in, whatever the book said; the side comes from the tradingsymbol then."""
+    side = _leg_side(quote.get("option_type"), tradingsymbol)
+    return quote if side == quote.get("option_type") else {**quote, "option_type": side}
+
+
 def _watch_subject(subject: str, answer, built: dict, now: datetime, **meta) -> dict:
     """T-1335: one liquidity-watch input (alerts.facts.liquidity_watch): the judged quote and whether its read is fresh."""
     from ideas.ideas import liquidity
@@ -1395,7 +1441,7 @@ async def _exit_values(state: dict, quotes, now: datetime, watch: bool = False) 
         return
     contracts = [{"tradingsymbol": str(r["tradingsymbol"]).upper(), "instrument_token": r.get("instrument_token"),
                   "lot_size": r.get("lot_size"), "strike": r.get("strike"),
-                  "option_type": r.get("option_type")} for r in rows]
+                  "option_type": _leg_side(r.get("option_type"), r["tradingsymbol"])} for r in rows]
     contracts += [c for _, c in cards]
     try:
         answers = await quotes(contracts)
@@ -1414,7 +1460,8 @@ async def _exit_values(state: dict, quotes, now: datetime, watch: bool = False) 
         if isinstance(read, dict) and isinstance(row["exit_value"], dict):
             row["exit_value"]["quote_read"] = read
             row["exit_value"]["stale"] = read.get("read") == "STALE_CACHE"
-        built = liquidity.build_quote(liquidity.chain_from_contract_quote(quote, row.get("underlying") or "")
+        built = liquidity.build_quote(liquidity.chain_from_contract_quote(_with_side(quote, row["tradingsymbol"]),
+                                                                          row.get("underlying") or "")
                                       if quote else None,
                                       {"tradingsymbol": row["tradingsymbol"], "lot_size": row.get("lot_size")},
                                       limits, now)
@@ -1498,17 +1545,21 @@ def _stamp_desk(store, lanes: dict[str, list[dict]], now: datetime, writes: bool
             return {}
     seen: list = []
     takes = desk_action.stamp(lanes, ready(), seen=seen)
-    if not (writes and takes and getattr(store, "mode", "LIVE") == "LIVE"):
-        return desk_action.why_none(seen, now)
-    try:
-        with store.connect() as conn:
-            alert_service.report_ready_in(conn, takes, now, getattr(store, "change_bus", None))
-    except Exception:  # noqa: BLE001 - retried on the next pass (one alert per idea and session)
-        _log.warning("ready_to_take_report_failed", exc_info=True)
-        return desk_action.why_none(seen, now)
-    seen.clear()
-    desk_action.stamp(lanes, ready(), seen=seen)
-    return desk_action.why_none(seen, now)
+    live_pass = writes and getattr(store, "mode", "LIVE") == "LIVE"
+    if live_pass and takes:
+        try:
+            with store.connect() as conn:
+                alert_service.report_ready_in(conn, takes, now, getattr(store, "change_bus", None))
+            seen.clear()
+            desk_action.stamp(lanes, ready(), seen=seen)
+        except Exception:  # noqa: BLE001 - retried on the next pass (one alert per idea and session)
+            _log.warning("ready_to_take_report_failed", exc_info=True)
+    why = desk_action.why_none(seen, now)
+    if live_pass:   # T-3111: why_none lived only in this read; the verdict and failing check are kept when they change
+        from ideas.ideas import quiet_log
+        session = now.astimezone(IST).date()
+        quiet_log.record_verdicts(store, [(i, g) for i, g in seen if desk_action._row_day(i) == session], why, now)
+    return why
 
 
 def _book(store, today) -> dict | None:
@@ -1662,10 +1713,13 @@ def _report_desk_checks(store, active: list[dict] | None, now: datetime) -> None
 
 
 def monitoring_causes(store, state: dict, tracker_reason: str | None) -> list[str]:
-    """T-1187: why this pass could not watch approved trades. POSITIONS_UNREADABLE: the Tracker read failed while an
+    """T-1187: why this pass could not watch approved trades (or, T-3111, could not read its rules). POSITIONS_UNREADABLE: the Tracker read failed while an
     approved idea is waiting or bought; APPROVED_DATA_STALE: every bought approved idea's price is stale (a single stale
     position is QUOTE_STALE, its own Desk check)."""
     causes = []
+    # T-3111: rules that could not be read inside the last save (IdeaStore.last_save.rules_unreadable): it saved with those
+    # rules off. Named here, so it is an alert until a save reads them again, never only a line nobody reads.
+    causes += [f"RULES_UNREADABLE: {name}" for name in (getattr(store, "last_save", None) or {}).get("rules_unreadable") or []]
     if tracker_reason and store.links(states=("WAITING_ENTRY", "ENTERED")):
         causes.append("POSITIONS_UNREADABLE")
     approved = [r for r in state.get("active") or [] if r.get("link") and not r.get("closing")]
@@ -2126,8 +2180,11 @@ def _monitor_finish(store, cfg: dict, now: datetime, rows, loaded_at, segment: s
     # T-911: one row per alert of the one alert service (alert_id / alert_key, data age at fire time, expiry); an
     # expired, resolved or suppressed alert is history. The Desk checks (stale price, approaching) come from it too.
     alerts, alerts_derived = stage_timing.timed("build.finish.service_feed", _service_feed, store, alerts, active, now)
+    stage_timing.timed("build.finish.stamp_ideas", _stamp_idea_alerts, store, alerts, lanes, active, now)
     alerts_policy, alert_stats = stage_timing.timed("build.finish.alert_stats", _alert_load, store, cfg, alerts,
                                                     lifecycle, now, reads, active)
+    from ideas.alerts import feed as alert_feed
+    alerts = alert_feed.trim_idea_rows(alerts)   # T-3115: stamped and tiered: only what a reader uses goes in the body
     stages = stage_timing.current()
     if stages is not None:   # how many feed / statistics store reads this build made (0: every row was reused)
         stages["build.finish.feed_reads"] = float(reads.reads - before)

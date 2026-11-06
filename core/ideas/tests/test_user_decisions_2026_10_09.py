@@ -29,19 +29,18 @@ def stock(n: int, score: float = 80.0, side: str = "BUY"):
                      opened_session=DAY, score=score)
 
 
-# ── (2) stock ideas: no count cap, min score kept ──
+# ── (2) stock ideas: no count cap; T-3110 (owner 6 Nov 2026): no score cut either ──
 
-def test_committed_config_has_no_stock_count_cap_and_keeps_min_score_and_old_cap():
+def test_committed_config_has_no_stock_count_cap_and_keeps_the_old_cap():
     budget = PARAMS["notifications"]
     assert budget["equity_count_limits"] is False
-    assert budget["min_equity_score"] == 60 and budget["equity_per_side_per_session"] == 5   # kept for rollback
+    assert budget["equity_per_side_per_session"] == 5   # kept for rollback
 
 
-def test_without_the_stock_cap_every_qualifying_idea_notifies_and_low_scores_stay_out():
+def test_without_the_stock_cap_every_stock_idea_notifies_whatever_its_score():
     ideas = [stock(n) for n in range(12)] + [stock(20, score=59.0)]
     apply_notification_budget(ideas, PARAMS)
-    assert all(i.notify for i in ideas[:12])
-    assert ideas[-1].notify is False and ideas[-1].silent_reasons["*"] == {"reason": "min_score", "cap": None}
+    assert all(i.notify for i in ideas)
 
 
 def test_rollback_switch_restores_the_per_side_cap():
@@ -51,11 +50,11 @@ def test_rollback_switch_restores_the_per_side_cap():
     apply_notification_budget(ideas, params)
     assert [i.notify for i in ideas] == [True] * 5 + [False] * 2
     assert ideas[5].silent_reasons["*"] == {"reason": "session_budget", "cap": 5}
-    # a missing key also keeps the old cap
+    # T-3092 (owner 6 Nov 2026): a missing key means off
     del params["notifications"]["equity_count_limits"]
     ideas = [stock(n) for n in range(7)]
     apply_notification_budget(ideas, params)
-    assert sum(i.notify for i in ideas) == 5
+    assert sum(i.notify for i in ideas) == 7
 
 
 # ── (3) approve lane shows 15 rows ──

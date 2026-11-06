@@ -35,8 +35,10 @@ def _inbox_kinds() -> set[str]:
                               "EARLY_EXIT_WARNING", "TARGET_1_HIT", "TARGET_2_HIT", "TARGET_3_HIT", "TARGET_HIT",
                               "STOP_NEAR", "STOP_HIT", "TRAILING_STOP_HIT", "WATCH_LOST")]
     rows += [_row(k, "OPTION_IDEA", "PENDING_APPROVAL", idea_id="I-SIM") for k in ("IDEA", "NEW_IDEA", "ACTIVATED")]
+    rows.append(_row("NOT_OFFERED", "OPTION_IDEA", "ALERT_ONLY", idea_id="I-SIM", position_id=None))   # T-3110
     rows.append(_row("IDEA_CANCELLED", "OPTION_IDEA", idea_id="I-SIM", position_id=None,
                      detail={"reason": "UNDERLYING_INVALIDATION", "invalidation": 100.0, "underlying": 99.0}))
+    rows.append(_row("LEVEL_BROKEN", "OPTION_IDEA", "PENDING_APPROVAL", position_id=None))   # alert review 6 Nov, finding 3
     return {f.kind for f in (facts.from_inbox(r, None, T0) for r in rows) if f is not None}
 
 
@@ -50,16 +52,14 @@ def _derived_kinds() -> set[str]:
 
 
 def _liquidity_kinds() -> set[str]:
-    """T-1335: the liquidity watch (a thin open leg worsens; it clears and improves; a thin idea improves)."""
+    """T-1335: the liquidity watch (a thin open leg worsens; it clears and improves)."""
     limits = {"max_spread_pct": 2.0, "min_volume_lots": 100, "min_oi_lots": 500}
     thin = {"verdict": "THIN", "bid": 9.0, "spread_pct": 5.0, "volume_lots": 500, "oi_lots": 900, "limits": limits}
     ok = {"verdict": "OK", "bid": 9.9, "spread_pct": 1.0, "volume_lots": 500, "oi_lots": 900, "limits": limits}
     cfg = {"liquidity": {"clear_margin": 0.1}}
     worse, _ = facts.liquidity_watch([{"subject": "pos:A", "position_id": "A", "quote": thin, "fresh": True}], T0, cfg)
     opened = frozenset(f.alert_id for f in worse)
-    better, _ = facts.liquidity_watch([{"subject": "pos:A", "position_id": "A", "quote": ok, "fresh": True},
-                                       {"subject": "idea:I", "idea_id": "I", "quote": ok, "fresh": True}], T0, cfg,
-                                      opened, thin_ideas=frozenset({"I"}))
+    better, _ = facts.liquidity_watch([{"subject": "pos:A", "position_id": "A", "quote": ok, "fresh": True}], T0, cfg, opened)
     return {f.kind for f in worse + better}
 
 

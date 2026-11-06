@@ -19,13 +19,14 @@ import {
   CHART_DEFAULT, PAGE_DAYS, TREND_LINE_STYLE, mergeCandles, needsOlder, rangeForTimeframe, readFirstThenOlder, timeframeForRange, seriesPoints, trendBreakMarkers,
 } from '@/lib/chart-history';
 import { chartNow, deriveChart } from './derive';
-import { chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, defaultSelection, historyRequest, inFreeze, isIntraday, indexPicks, istDate, railModel, readoutText, resolveView } from './model';
+import { chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, defaultSelection, historyRequest, inFreeze, isIntraday, indexPicks, istDate, nextCandleReadMs, railModel, readoutText, resolveView } from './model';
+import { marketPhase } from '@/lib/poll-cadence';
 import { pairForTrade, paneLevels, resolvePair, timesSignature, withWhitespace } from './pairing';
 import { deskSections } from './desk-list';
 import { useShellSession } from '@/lib/shell-session';
 import { liveResult } from '@/lib/use-live-query';
 import { PRICE_AXIS_PX, RIGHT_OFFSET, createTimeSync } from './time-sync';
-import { candlesToPaint, formingToDraw, liveBar, nextLiveCandle, liveIntervalSeconds, liveOhlcText } from './live-candle';
+import { candlesToPaint, formingToDraw, liveBar, liveCandleNote, nextLiveCandle, liveIntervalSeconds, liveOhlcText } from './live-candle';
 import { LiveChartView } from './LiveChartView';
 import { ChartZoom } from './ChartZoom';
 import { alertMarker, chartLinkTimeframe, drawnLines, drawnMarkers, sessionDividers, paintPriceLines, parseChartLink, replayLines, replayNote } from './display';
@@ -317,6 +318,7 @@ export default function LiveChart({ config }) {
   const pairKey = pair ? `${pair.underlying.symbol}|${pair.contract.symbol}` : '';
   // only the bar times PairedChart worked out for THIS chart and pair (never another timeframe's)
   const pairAlign = pair && alignTimes?.key === `${key}|${pairKey}` ? alignTimes.times : null;
+  const lastReadRef = useRef(null);   // T-3097: the last candle answer, for the next read's time
   const rawCandlesRef = useRef([]);
   rawCandlesRef.current = payload?.__key === key ? payload.candles || [] : [];
   // T-1452: the forming candle drawn is the ticks' bar on the read's bar of the same time
@@ -377,7 +379,7 @@ export default function LiveChart({ config }) {
       };
       const got = { at: null };
       const show = (complete, { first }) => {
-        if (first) { got.at = Math.floor(Date.now() / 1000); rangeStartRef.current = Number(complete.candles?.[0]?.time); }
+        if (first) { got.at = Math.floor(Date.now() / 1000); rangeStartRef.current = Number(complete.candles?.[0]?.time); lastReadRef.current = complete; }
         cacheRef.current.set(key, { payload: complete, receivedSec: got.at });
         setPayload(prev => (prev && prev.__key === key && prev.candles?.length > (complete.candles?.length || 0)
           ? { ...complete, __key: key, candles: mergeCandles(prev.candles, complete.candles) } : { ...complete, __key: key }));   // keep scrolled-back history
@@ -422,8 +424,9 @@ export default function LiveChart({ config }) {
   }, [ready, selection, key, timeframe, fetchCandles]);
   // T-1405: the candle poll is a React Query poll (one per chart instance: fetchCandles keeps this chart's own payload,
   // abort, retry backoff and scrolled-back history). Every run of the effect above (its cleanup aborts the read in
-  // flight) starts a new poll generation, read at once; then every 60 s intraday (1 h daily), paused in a hidden tab
-  // and re-read when it is shown again; never while a retry is scheduled.
+  // flight) starts a new poll generation, read at once; then every 60 s intraday (T-3097: just after each whole minute, so
+  // just after a bar closes; 1 h daily), paused in a hidden tab and re-read when it is shown again; never while a retry is
+  // scheduled.
   const chartId = useId();
   const pollGenRef = useRef(0);
   const pollGen = useMemo(() => ++pollGenRef.current, [ready, selection, key, timeframe, fetchCandles]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -432,7 +435,8 @@ export default function LiveChart({ config }) {
     queryFn: async () => { if (retryRef.current.timer === null) await fetchCandles(); return Date.now(); },
     enabled: Boolean(ready && selection),
     staleTime: 0, gcTime: 0, retry: false,
-    refetchInterval: isIntraday(timeframe) ? 60_000 : 3_600_000, refetchIntervalInBackground: false,
+    refetchInterval: () => nextCandleReadMs(timeframe, { nowMs: Date.now(), phase: marketPhase(), candles: lastReadRef.current?.candles, tailPending: lastReadRef.current?.tail_pending === true }),
+    refetchIntervalInBackground: false,
     refetchOnWindowFocus: 'always',
   });
 
@@ -474,12 +478,12 @@ export default function LiveChart({ config }) {
     error: oiError }), [oiWanted, oiRead.data, oiError, oiOn, oiSym, minuteSec, config?.staleSeconds]);
   const oiMain = pair ? NO_LINES : oi.lines;   // a pair draws them on its underlying pane (peerLevels below)
   const base = useMemo(() => {
-    const derived = deriveChart({ payload: loaded ? payload : null, timeframe, nowSec: minuteSec, receivedSec, config, view, journal, ideas, groupsOn, visible: visibleRef.current, error });   // visibleTick (deps) re-runs this on pan / zoom
+    const derived = deriveChart({ payload: loaded ? payload : null, timeframe, nowSec: minuteSec, receivedSec, config, view, journal, ideas, recordId: selection?.ideaId ?? null, groupsOn, visible: visibleRef.current, error });   // visibleTick (deps) re-runs this on pan / zoom
     if (replayLink && replayLink.chartSymbol === view?.chartSymbol) derived.lines = [...(derived.lines || []), ...replayLines(replayLink)];
     if (oiMain.length) derived.lines = [...(derived.lines || []), ...oiMain];
     return derived;
   },
-    [payload, loaded, timeframe, minuteSec, receivedSec, config, view, journal, ideas, groupsOn, error, visibleTick, replayLink, oiMain]); // eslint-disable-line react-hooks/exhaustive-deps
+    [payload, loaded, timeframe, minuteSec, receivedSec, config, view, journal, ideas, selection?.ideaId, groupsOn, error, visibleTick, replayLink, oiMain]); // eslint-disable-line react-hooks/exhaustive-deps
   // T-844 / T-1648 / T-1051 / T-1445: the loading line, the retry countdown and the last price's age and tone (chartNow)
   const d = useMemo(() => chartNow(base, { nowSec, config, view, liveTick, symbol, exchange, error, retryAt, loaded }),
     [base, nowSec, config, view, liveTick, symbol, exchange, error, retryAt, loaded]);
@@ -600,9 +604,9 @@ export default function LiveChart({ config }) {
   const peerRole = pair ? (pair.main === 'underlying' ? 'contract' : 'underlying') : null;
   const peerTrade = pair ? (view.trade || positions.find(p => p.status === 'OPEN' && String(p.tradingsymbol || '').toUpperCase() === pair.contract.symbol) || null) : null;
   const journalOk = journal?.status === 'AVAILABLE';
-  const peerLevels = useMemo(() => (pair ? { [peerRole]: [...paneLevels({ role: peerRole, symbol: pair[peerRole].symbol, trade: peerTrade, fills: d.fills, journalOk, ideas }).lines,
+  const peerLevels = useMemo(() => (pair ? { [peerRole]: [...paneLevels({ role: peerRole, symbol: pair[peerRole].symbol, trade: peerTrade, fills: d.fills, journalOk, ideas, recordId: selection?.ideaId ?? null }).lines,
     ...(peerRole === 'underlying' ? oi.lines : [])] } : {}),
-    [pair, peerRole, peerTrade, d.fills, journalOk, ideas, oi.lines]);
+    [pair, peerRole, peerTrade, d.fills, journalOk, ideas, selection?.ideaId, oi.lines]);
   const pickIndices = useMemo(() => indexPicks(), []);
   const selectedKey = selection ? (selection.key || (selection.kind === 'trade' ? `trade:${selection.id}` : `index:${selection.symbol}`)) : '';
   const symbolIdeas = useMemo(() => ideas.filter(i => String(i?.underlying || i?.symbol || '').toUpperCase() === String(view.ideasSymbol || view.underlying || '').toUpperCase()), [ideas, view]);
@@ -669,7 +673,7 @@ export default function LiveChart({ config }) {
       liveStatus={chartStreamStatus} liveCandleTime={liveCandle?.time} liveOhlc={liveOhlcText(drawnLive)} staleSeconds={config?.staleSeconds ?? null}
       sessionDividerDate={(() => { const dates = [...new Set(d.closed.map(c => istDate(c.time)))]; return dates.length > 1 ? dates[0] : undefined; })()}
       trendState={(d.trend?.lines || []).map(l => `${l.id}:${l.broken ? 'broken' : 'intact'}`).join(' ') || undefined}
-      indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggle={b => setToggles(prev => flipToggle(prev, b.kind, b.id))} oiOn={oiOn} oiSymbol={oiSym} oi={oi} loading={loading} painted={paintedKey === key} note={[replayLink && view?.chartSymbol === replayLink.chartSymbol ? replayNote(replayLink) : '', note].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas} symbolIdeasLoading={!ideasRead.data && !ideasRead.error}
+      indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggle={b => setToggles(prev => flipToggle(prev, b.kind, b.id))} oiOn={oiOn} oiSymbol={oiSym} oi={oi} loading={loading} painted={paintedKey === key} note={[replayLink && view?.chartSymbol === replayLink.chartSymbol ? replayNote(replayLink) : '', note, liveCandleNote(selectedLiveTick, liveIntervalSeconds(timeframe), deskSession)].filter(Boolean).join(' · ')} readout={readout} showTable={showTable} symbolIdeas={symbolIdeas} symbolIdeasLoading={!ideasRead.data && !ideasRead.error}
       pair={pair} peerLevels={peerLevels} decided={decided} onFocusLevel={focusLevel} timeSync={timeSync}
       onAligned={times => setAlignTimes(prev => (prev?.key === `${key}|${pairKey}` && timesSignature(prev.times) === timesSignature(times) ? prev : { key: `${key}|${pairKey}`, times }))}
       historyStart={d.closed[0]?.time} nowMs={nowSec * 1000} marketClosed={marketShut}

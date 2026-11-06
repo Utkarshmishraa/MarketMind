@@ -312,7 +312,7 @@ def test_monitor_returns_policy_stats_and_tiers(env):
     assert tiers["stop"] == "critical" and tiers["target"] == "info"                 # a position_id makes it held
     stats = body["alert_stats"]
     assert stats["by_tier"]["critical"] == 2 and stats["flood"] is False and stats["level"] == "green"
-    assert "idea" not in tiers                                                       # entry ideas are the queue
+    assert tiers["idea"] == "action"                                                 # T-3092: every new idea notifies
 
 
 def test_monitor_survives_an_invalid_alerts_config(env, monkeypatch):

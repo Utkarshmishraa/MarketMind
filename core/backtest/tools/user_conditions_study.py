@@ -498,7 +498,7 @@ def premium_leg(mk: Market, day: date, day_open: float, entry: float, entry_at: 
     p_out = bs_price(exit_px, strike, _years(expiry, exit_at), vol, rate, "CE")
     if p_in <= 0:
         return None
-    cost = costs_for(p_in, p_out, mk.lot, 1, mk.costs)["total"]
+    cost = costs_for(p_in, p_out, mk.lot, 1, mk.costs, symbol="NIFTY")["total"]   # T-3132: this study models NIFTY only
     return (p_out - p_in) * mk.lot - cost
 
 

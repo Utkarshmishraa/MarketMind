@@ -11,6 +11,11 @@ order API. Behaviour:
   the proof rule can read it. A research strategy stays on the observed board only. T-3074: those paper ideas are capped
   per session and per symbol (ideas.yaml monitoring.engine_paper; a capped signal is recorded and counted, no idea), and
   the entry quote is one no-wait read after the write lock is released (a miss stays MODELLED, labelled).
+* T-3144 (OWNER DECISION 6 Nov 2026, docs/DECISIONS.md): a My strategy signal (ideas/my_strategies.py) comes in-process only
+  (``router.accept_my_strategy``; the POST refuses it), through these same checks, contract, levels and risk gate, on its own
+  candle length, entry window and age limit, outside the engine's idea budget. Accepted, it is a normal alert and card of its own
+  family with the owner's plain line, whatever ``gateway.mode``: the owner's decision overrides certified first for these only.
+  It never reads Ready through this route: only the one proof rule says that. Switched off in the file: recorded, no idea.
 * ``gateway.mode: submit``: the existing machinery names the contract and levels (``options.choose_contract`` /
   ``premium_levels``), the static risk gate is consulted, and an idea of family ``INTRADAY_44EMA_PULLBACK``
   (status UNPROVEN) enters the approval inbox via ``IdeaStore.save_ideas``. Telegram forwarding is untouched.
@@ -43,9 +48,9 @@ import shared.session
 from config_cache import load_yaml
 from shared.contracts.kite_names import INDEX_ROOT_ALIASES, INDEX_SPOT_NAMES, index_root
 
-from ideas.ideas import ban_gate, paper_trials
-from ideas.ideas.lifecycle import open_idea, stable_id
-from ideas.ideas.options import choose_contract, premium_levels
+from ideas.ideas import ban_gate, my_strategies, paper_trials
+from ideas.ideas.lifecycle import HOLD_TO_NEXT_OPEN, open_idea, stable_id
+from ideas.ideas.options import choose_contract, premium_at, premium_levels
 from ideas.ideas.series import IST
 from ideas.ideas.simulate import contract_payload
 from ideas.http_perf import off_loop_json
@@ -98,7 +103,7 @@ class ConditionIn(BaseModel):
 
 
 class BarIn(BaseModel):
-    tf: Literal["5m"]
+    tf: Literal["5m", "15m", "30m", "45m", "60m"]   # T-3144: a My strategy's candle; the engine sends 5m
     ts_open: datetime
     o: float
     h: float
@@ -110,10 +115,10 @@ class BarIn(BaseModel):
 
 class SignalIn(BaseModel):
     schema_version: Literal[1]
-    source: Literal["SIGNAL_ENGINE"]
+    source: Literal["SIGNAL_ENGINE", "MY_STRATEGY"]
     mode: str = Field(max_length=16)
     signal_id: str = Field(min_length=8, max_length=64, pattern=r"^[0-9a-f]+$")
-    family: Literal["INTRADAY_44EMA_PULLBACK", "S01_ORB", "S02_TREND_PULLBACK", "S03_VOL_COMPRESSION"]
+    family: str = Field(pattern=r"^(INTRADAY_44EMA_PULLBACK|S01_ORB|S02_TREND_PULLBACK|S03_VOL_COMPRESSION|MY_[A-Z0-9_]{1,40})$")
     family_status: str = Field(default="UNPROVEN", max_length=16)
     calibrated: bool = False
     symbol: str = Field(min_length=1, max_length=40)
@@ -124,6 +129,7 @@ class SignalIn(BaseModel):
     trigger_bar: BarIn
     trigger_close: float
     invalidation: float
+    target_level: float | None = None   # T-3144: a My strategy's own target on the underlying
     pdc: float | None = None
     conditions: list[ConditionIn] = Field(min_length=1, max_length=24)
     config_hash: str = Field(default="", max_length=64)
@@ -137,6 +143,15 @@ class SignalIn(BaseModel):
         if not math.isfinite(v) or v <= 0:
             raise ValueError("must be a positive finite price")
         return v
+
+    @property
+    def mine(self) -> bool:
+        return my_strategies.is_mine(self.family)
+
+    @property
+    def bar_close(self) -> datetime:
+        """The trigger candle's close, IST."""
+        return self.trigger_bar.ts_open.astimezone(IST) + timedelta(minutes=int(self.trigger_bar.tf[:-1]))
 
 
 def _hhmm(text: str) -> dtime:
@@ -233,7 +248,7 @@ def failed_data_quality(signal: SignalIn) -> str | None:
 def build_reasons(signal: SignalIn, root: str) -> list[str]:
     side_word = "below" if signal.side == "CE" else "above"
     return ([UNPROVEN_LINE] + condition_lines(signal)
-            + [f"pullback invalidation: {root} {side_word} {signal.invalidation:,.2f}",
+            + [f"rule stop on the underlying: {root} {side_word} {signal.invalidation:,.2f}",
                f"engine config {signal.config_hash or 'unknown'} · signal {signal.signal_id}"])
 
 
@@ -378,65 +393,130 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
         except Exception:   # the idea and the signal are stored; what failed is logged
             _log.warning("signal_paper_idea_failed signal_id=%s saved=True", signal_id, exc_info=True)
 
-    async def evaluate(signal: SignalIn, cfg: dict, at_now: datetime):
-        """-> (status, reason, idea_or_None). status is 'accepted' (an idea is ready to save) or 'blocked'."""
-        root = root_for(signal.symbol, signal.underlying_label)
+    async def gate_reason(signal: SignalIn, root: str, cfg: dict, at_now: datetime) -> str | None:
+        """Why this signal is blocked before any price is read (the checks in verdict order), or None."""
         wrong = wrong_side_invalidation(signal) or failed_data_quality(signal)
         if wrong:
-            return "blocked", wrong, None
-        bar_close = signal.trigger_bar.ts_open.astimezone(IST) + timedelta(minutes=5)
+            return wrong
+        bar_close = signal.bar_close
         age = (at_now - bar_close).total_seconds() / 60
-        if age > cfg["max_age_min"] or age < -1:
-            return "blocked", f"STALE: signal bar closed {age:.1f} min ago (limit {cfg['max_age_min']:g})", None
-        start, end = cfg["window"]
-        if not (start <= bar_close.time() <= end) or signal.session != bar_close.date().isoformat():
-            return "blocked", f"WINDOW: bar close {bar_close:%H:%M} is outside {start:%H:%M}-{end:%H:%M} IST", None
+        if signal.mine:
+            mine = my_strategies.load()
+            strategy = mine.by_family(signal.family)
+            if strategy is None or not mine.enabled or not strategy.enabled:
+                return f"SWITCHED_OFF: {signal.family} is off in my_strategies.yaml"
+            limit = mine.max_signal_age_min
+            window = my_strategies.entry_window(mine, service.params(), bar_close.date(), strategy)
+            if window is None:   # an unverified day fails closed (shared.session)
+                return f"WINDOW: {bar_close.date()} has no verified session or plan exit"
+            if not (window[0] < bar_close <= window[1]) or signal.session != bar_close.date().isoformat():
+                return (f"WINDOW: candle close {bar_close:%H:%M} is outside {window[0]:%H:%M}-{window[1]:%H:%M} IST "
+                        f"({mine.entry_until_minutes_before_exit:g} min before the plan exit)")
+        else:
+            limit = cfg["max_age_min"]
+            start, end = cfg["window"]
+        if age > limit or age < -1:
+            return f"STALE: signal bar closed {age:.1f} min ago (limit {limit:g})"
+        if not signal.mine and (not (start <= bar_close.time() <= end) or signal.session != bar_close.date().isoformat()):
+            return f"WINDOW: bar close {bar_close:%H:%M} is outside {start:%H:%M}-{end:%H:%M} IST"
         if signal.session != at_now.astimezone(IST).date().isoformat():
-            return "blocked", "WINDOW: signal is not from today's session", None
+            return "WINDOW: signal is not from today's session"
         # T-564: every SQLite read here runs in a worker thread (POST /signals ran them on the event loop)
-        if await asyncio.to_thread(accepted_today, signal.session) >= cfg["max_ideas"]:
-            return "blocked", f"BUDGET: {cfg['max_ideas']} engine ideas already accepted this session", None
+        if not signal.mine and await asyncio.to_thread(accepted_today, signal.session) >= cfg["max_ideas"]:
+            return f"BUDGET: {cfg['max_ideas']} engine ideas already accepted this session"
         # F&O ban (stock derivatives only; indices have no MWPL, see ideas/ban_gate.py): fail closed when unknown.
         ban = await asyncio.to_thread(ban_gate.status, getattr(service, "ban_list", None), at_now.astimezone(IST).date())
         if ban is not None and str(root).upper() not in ban_gate.index_underlyings():
             if root in ban["symbols"]:
-                return "blocked", f"BAN_LIST: {root} is in the F&O ban list" + (f" ({ban['label']})" if ban.get("label") else ""), None
+                return f"BAN_LIST: {root} is in the F&O ban list" + (f" ({ban['label']})" if ban.get("label") else "")
             if not ban["loaded"]:
-                return "blocked", f"BAN_LIST_UNKNOWN: {ban_gate.unknown_reason(ban['date'])} ({root} stock option)", None
+                return f"BAN_LIST_UNKNOWN: {ban_gate.unknown_reason(ban['date'])} ({root} stock option)"
+        return None
+
+    async def read_pricing(signal: SignalIn, root: str, at_now: datetime) -> tuple:
+        """-> (contract, priced, failure). The catalogue and the premium's history call can take seconds, so this runs
+        before the write lock (T-3076). A failure is carried to evaluate, which turns it into the transient block."""
+        try:
+            params = service.params() if hasattr(service, "params") else {}
+            _tokens, contracts = await get_catalogue()
+            session_date = datetime.fromisoformat(signal.session).date()
+            contract = choose_contract(contracts.get(root, []), signal.trigger_close, signal.side, session_date, params)
+            return contract, (await get_premium(contract, at_now) if contract is not None else None), None
+        except Exception as exc:
+            return None, None, exc
+
+    async def pricing_before_lock(signal: SignalIn, cfg: dict, at_now: datetime) -> tuple | None:
+        """T-3076: the pricing of a signal that may still become an idea, None for one the lock will settle without it
+        (a duplicate, a signal already blocked). A failed check here is judged and recorded under the lock."""
+        root = root_for(signal.symbol, signal.underlying_label)
+        try:
+            prior = await asyncio.to_thread(existing, signal.signal_id)
+            settled = prior is not None and not (prior["status"] == "blocked"
+                                                 and str(prior["reason"]).startswith(TRANSIENT_BLOCKS))
+            if settled or await gate_reason(signal, root, cfg, at_now):
+                return None
+        except Exception:
+            _log.warning("signal_precheck_failed signal_id=%s", signal.signal_id, exc_info=True)
+            return None
+        return await read_pricing(signal, root, at_now)
+
+    async def evaluate(signal: SignalIn, cfg: dict, at_now: datetime, pricing: tuple | None):
+        """-> (status, reason, idea_or_None). status is 'accepted' (an idea is ready to save) or 'blocked'. Runs under the
+        write lock: the budget is counted here, the price comes from ``pricing`` read before it."""
+        root = root_for(signal.symbol, signal.underlying_label)
+        blocked = await gate_reason(signal, root, cfg, at_now)
+        if blocked:
+            return "blocked", blocked, None
+        # None only when the checks changed between the two looks (a ban list that loaded meanwhile): a rare short hold.
+        contract, priced, failure = pricing or await read_pricing(signal, root, at_now)
+        if failure is not None:
+            raise failure
+        bar_close = signal.bar_close
         params = service.params() if hasattr(service, "params") else {}
-        _tokens, contracts = await get_catalogue()
         session_date = datetime.fromisoformat(signal.session).date()
-        contract = choose_contract(contracts.get(root, []), signal.trigger_close, signal.side, session_date, params)
         if contract is None:
             return "blocked", f"NO_CONTRACT: no eligible {root} {signal.side} contract", None
-        priced = await get_premium(contract, at_now)
         if priced is None:
             return "blocked", f"NO_PREMIUM: no 1-minute premium for {contract.tradingsymbol}", None
         entry, priced_at = priced
-        if (at_now - priced_at).total_seconds() / 60 > cfg["max_age_min"]:
+        if (at_now - priced_at).total_seconds() / 60 > (my_strategies.load().max_signal_age_min if signal.mine else cfg["max_age_min"]):
             return "blocked", f"STALE_PREMIUM: last {contract.tradingsymbol} premium is older than the signal limit", None
         levels = premium_levels(entry, signal.trigger_close, signal.invalidation, contract, bar_close, params)
         if levels is None:
             return "blocked", f"LEVELS: premium levels unavailable for {contract.tradingsymbol}", None
+        family = signal.family if signal.mine else FAMILY
+        targets = list(levels.targets)
+        if signal.mine and signal.target_level:   # T-3144: the setup's own target, mapped to the premium as the stop is
+            own = premium_at(signal.target_level, contract, bar_close, levels.implied_vol, params)
+            if own is not None and own > levels.entry:
+                targets = [own]
         idea = open_idea(
-            idea_id=stable_id(FAMILY, root, signal.side, signal.session, signal.trigger_bar.ts_open.isoformat()),
-            kind="OPTION", symbol=root, side="BUY", family=FAMILY, horizon="OPTION", entry=levels.entry,
-            entry_at=bar_close, stop=levels.stop, targets=list(levels.targets),
+            idea_id=stable_id(family, root, signal.side, signal.session, signal.trigger_bar.ts_open.isoformat()),
+            kind="OPTION", symbol=root, side="BUY", family=family, horizon="OPTION", entry=levels.entry,
+            entry_at=bar_close, stop=levels.stop, targets=targets,
             reasons=build_reasons(signal, root) + [f"IV {levels.implied_vol * 100:.0f}%, delta {levels.delta}"],
             opened_session=session_date, contract=contract_payload(contract),
             underlying_invalidation=signal.invalidation)
         from ideas.ideas.evidence import entry_evidence
         first = idea.events[0].detail
-        first["evidence"] = entry_evidence(entry=levels.entry, stop=levels.stop, targets=list(levels.targets),
+        first["evidence"] = entry_evidence(entry=levels.entry, stop=levels.stop, targets=targets,
                                            lot_size=contract.lot_size, underlying_price=signal.trigger_close)
         first["engine_signal"] = {"signal_id": signal.signal_id, "config_hash": signal.config_hash,
                                   "family_status": "UNPROVEN", "calibrated": False,
                                   "conditions": [c.model_dump() for c in signal.conditions]}
+        if signal.mine:   # T-3144: the owner's plain line first, the setup's name and evidence on the card and the alert
+            mine = my_strategies.load()
+            detail = my_strategies.detail_of(mine.by_family(signal.family), mine.line)
+            first[my_strategies.DETAIL_KEY] = detail
+            if mine.by_family(signal.family).holds_to_next_open:   # T-3164
+                idea.exit_state[HOLD_TO_NEXT_OPEN] = True
+            idea.reasons[0] = detail["line"]
+            idea.reasons.insert(1, f"{my_strategies.NAME_LINE}{detail['name']}. {mine.by_family(signal.family).evidence}")
         # Static risk gate (T-181/T-198) before the inbox: a BLOCK is shown here with its reasons, no inbox row.
         from ideas.ideas import risk_gate
         gate_config, _ = await asyncio.to_thread(risk_gate.load_config)
         verdict = risk_gate.evaluate({"idea_id": idea.idea_id, "event_type": "NEW_IDEA", "kind": "OPTION",
-                                      "entry": levels.entry, "stop": levels.stop, "targets": list(levels.targets),
+                                      "entry": levels.entry, "stop": levels.stop, "targets": targets,
                                       "contract": idea.contract, "at": bar_close.isoformat()}, {}, gate_config)
         if verdict.get("verdict") == "BLOCK":
             return "blocked", "RISK_GATE: " + "; ".join(verdict.get("reasons") or ["blocked"]), None
@@ -461,6 +541,9 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
 
     async def decide(signal: SignalIn, raw: dict) -> tuple[JSONResponse, dict | None]:
         """One signal under the write lock -> (the answer, the contract of a new paper idea whose entry quote to read)."""
+        cfg = engine_settings(settings_path)
+        at_now = clock()
+        pricing = await pricing_before_lock(signal, cfg, at_now)   # T-3076: a slow read never holds the next signal
         async with write_lock:       # one signal at a time: budget counting and idempotency stay exact
             prior = await asyncio.to_thread(existing, signal.signal_id)
             if prior is not None and prior["status"] == "blocked" and str(prior["reason"]).startswith(TRANSIENT_BLOCKS):
@@ -471,18 +554,17 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             if prior is not None:
                 return JSONResponse({"status": "duplicate", "idea_id": prior["idea_id"],
                                      "reason": f"already {prior['status']}", "previous_status": prior["status"]}), None
-            cfg = engine_settings(settings_path)
-            at_now = clock()
-            observe = (cfg["mode"] != "submit" or signal.gateway_mode != "submit"
-                       or signal.family in RESEARCH_FAMILIES)       # research is never submitted
+            # T-3144: a My strategy is the owner's own decision, whatever the engine's mode (docs/DECISIONS.md)
+            observe = not signal.mine and (cfg["mode"] != "submit" or signal.gateway_mode != "submit"
+                                           or signal.family in RESEARCH_FAMILIES)       # research is never submitted
             refused = None
-            if not observe:   # T-1776: submit (yaml or machine override) also needs a certified, owner-approved family
+            if not observe and not signal.mine:   # T-1776: submit (yaml or machine override) also needs a certified, owner-approved family
                 ok, why_not = await asyncio.to_thread(family_check, signal.family)
                 if not ok:
                     observe, refused = True, f"SUBMIT_REFUSED: {why_not}; recorded and shown only, no inbox item"
                     _log.warning("signal_submit_refused family=%s reason=%s", signal.family, why_not)
             try:
-                status, reason, idea = await evaluate(signal, cfg, at_now)
+                status, reason, idea = await evaluate(signal, cfg, at_now, pricing)
             except Exception as exc:     # an unexpected failure must never create an idea
                 status, reason, idea = "blocked", f"EVALUATION_ERROR: {type(exc).__name__}", None
             would_be = {"status": status, "reason": reason}
@@ -520,7 +602,9 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             await asyncio.to_thread(live.save_ideas, [idea], None, None, at_now)
             if not await asyncio.to_thread(record, signal, "accepted", reason, idea.idea_id, None, raw):
                 return JSONResponse({"status": "duplicate", "idea_id": idea.idea_id, "reason": "concurrent duplicate"}), None
-            return JSONResponse({"status": "accepted", "idea_id": idea.idea_id, "reason": reason}), None
+            # T-3144: the entry's real quote, read when the lock is free: the forward record counts only a recorded fill
+            return (JSONResponse({"status": "accepted", "idea_id": idea.idea_id, "reason": reason}),
+                    idea.contract if signal.mine else None)
 
     @router.post("/api/ideas/signals")
     @router.post("/api/ideas/signals/intraday")
@@ -533,6 +617,8 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             return error(403, "signals are accepted from the loopback interface or with the service token only")
         if is_browser(request):
             return error(403, "browser requests are not accepted on the signal gateway")
+        if str(body.get("source")) == my_strategies.SOURCE or my_strategies.is_mine(body.get("family")):
+            return error(403, "a My strategy signal comes from the ideas service's own pass only")
         if not limiter.allow():
             return error(429, "rate limit exceeded", "refused")
         return await handle(body)
@@ -550,7 +636,7 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
                         "would_be": json.loads(row["would_be_json"]) if row["would_be_json"] else None,
                         "trigger_close": payload.get("trigger_close"), "invalidation": payload.get("invalidation"),
                         "pdc": payload.get("pdc"), "conditions": payload.get("conditions") or [],
-                        "config_hash": payload.get("config_hash"), "family": FAMILY, "family_status": "UNPROVEN",
+                        "config_hash": payload.get("config_hash"), "family": payload.get("family") or FAMILY, "family_status": "UNPROVEN",
                         "code_commit": row["code_commit"] if "code_commit" in row.keys() else None,
                         "config_id": row["config_id"] if "config_id" in row.keys() else None,
                         "calibrated": False})
@@ -628,5 +714,10 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             return JSONResponse(status_code=502, content={"engine": "UNREACHABLE", "symbol": sym, "reason": "ENGINE_UNREACHABLE"})
         return JSONResponse(status_code=got[0] if got[0] in (200, 404, 422) else 502, content=got[1])
 
+    async def accept_my_strategy(raw: dict) -> dict:
+        """T-3144: one signal of IdeasService's My strategy pass through this route -> {status, idea_id, reason}."""
+        return json.loads((await handle(raw)).body)
+
+    router.accept_my_strategy = accept_my_strategy
     router.ensure_schema = ensure   # T-948: api.py's startup creates engine_signals, so a first GET finds it made
     return router

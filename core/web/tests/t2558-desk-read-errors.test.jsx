@@ -78,6 +78,23 @@ describe('T-2558 each Desk card with its own read', () => {
     const {PORTED} = await import('../components/desk/ReviewSections.jsx');
     await failedCard(<PORTED.quiet />, 'why no alert came', '/why-quiet');
   });
+  it("Review > Why no alert: a viewer refused the day's story (it holds the owner's alerts) sees no failure", async () => {
+    const {PORTED} = await import('../components/desk/ReviewSections.jsx');
+    const failing = globalThis.fetch;
+    globalThis.fetch = vi.fn(async url => (String(url).includes('/why-quiet/day')
+      ? new Response(JSON.stringify({detail: 'owner only'}), {status: 403, headers: {'content-type': 'application/json'}})
+      : new Response(JSON.stringify({families: []}), {status: 200, headers: {'content-type': 'application/json'}})));
+    const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    act(() => root.render(<QueryClientProvider client={client}><PORTED.quiet /></QueryClientProvider>));
+    await flush();
+    expect(globalThis.fetch.mock.calls.some(([u]) => String(u).includes('/why-quiet/day'))).toBe(true);
+    expect(text(host)).not.toContain('Could not read');
+    act(() => root.unmount());
+    client.clear();
+    globalThis.fetch = failing;
+  });
   it('Review > Alert history', async () => {
     const {PORTED} = await import('../components/desk/ReviewSections.jsx');
     await failedCard(<PORTED.alerts />, "today's alert history", '/alerts/history');

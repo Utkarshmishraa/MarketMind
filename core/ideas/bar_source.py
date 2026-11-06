@@ -73,10 +73,12 @@ import httpx
 
 import shared.session
 from ideas import candles as _candles
-from ideas.candles import IST, UTC, Candle
+from ideas.candles import IST, NO_TRADED_VOLUME, UTC, Candle
 from ideas import clock as clk
 from ideas.data_integrity import OPTION_TICK
+from ideas.ideas.index_targets import index_tokens
 from shared.contracts.engine_bars import ENGINE_MAX_LAG, ONE_MINUTE, closed_days_end, group_by_bucket, parse_bars_body
+from shared.contracts.kite_history import known_grid_open
 
 _log = logging.getLogger(__name__)
 
@@ -170,13 +172,24 @@ def insight_history(client, *, strict: bool = True, before: Callable[[], Awaitab
 
 # ----------------------------------------------------------------------------- resampler (the one 1m -> 5m/15m)
 
-def bucket_open(ts: datetime, minutes: int) -> datetime:
-    """Open (UTC) of the 09:15-IST-anchored ``minutes`` bucket holding ``ts`` (Kite's intraday anchor).
+class UnknownSessionGrid(ValueError):
+    """T-3149: the day's times are not known (a pending special session, no era): it has no bucket."""
 
-    Both continuous-session lengths in config/session_schedule.yaml (09:15-15:30 = 375 min before 3 Aug 2026,
-    09:15-15:15 = 360 min since) are whole multiples of 5 and 15, so no bucket is clipped at the close."""
+
+def bucket_open(ts: datetime, minutes: int, schedule=None) -> datetime:
+    """Open (UTC) of the ``minutes`` bucket holding ``ts``, anchored on the day's real continuous open (T-3149:
+    shared.session.grid_open through known_grid_open; was a 09:15 literal, wrong on Muhurat Sun 8 Nov 2026, 14:20).
+    Raises UnknownSessionGrid on a day whose times are not known.
+
+    Both regular continuous-session lengths in config/session_schedule.yaml (09:15-15:30 = 375 min before 3 Aug 2026,
+    09:15-15:15 = 360 min since) are whole multiples of 5 and 15, so no bucket is clipped at the close. A special session
+    may clip: Muhurat 14:20-15:15 has a last 15-minute bucket 15:05-15:20, which ``resample`` returns once ``through``
+    passes its end."""
     local = ts.astimezone(IST)
-    anchor = local.replace(hour=9, minute=15, second=0, microsecond=0)
+    opened = known_grid_open(local.date(), schedule)
+    if opened is None:
+        raise UnknownSessionGrid(f"the session times of {local.date().isoformat()} are not known")
+    anchor = local.replace(hour=opened.hour, minute=opened.minute, second=0, microsecond=0)
     step = timedelta(minutes=minutes)
     return (anchor + step * ((local - anchor) // step)).astimezone(UTC)
 
@@ -185,16 +198,24 @@ def resample(bars_1m: list[Candle], interval: str, through: datetime) -> list[Ca
     """Closed 1m candles -> closed ``interval`` candles whose bucket ends at or before ``through``.
 
     Like Kite, a bucket is built from the minutes that traded (a minute without trades has no 1m bar); a bucket that
-    can still receive a minute (its end is after ``through``) is never returned."""
+    can still receive a minute (its end is after ``through``) is never returned. T-3149: the minutes of a day whose
+    session times are not known make no bucket (logged, fails closed)."""
     minutes = RESAMPLE_MINUTES[interval]
     ordered = sorted((b for b in bars_1m if b.is_closed), key=lambda b: b.open_time)
     if minutes == 1:
         return [b for b in ordered if b.close_time <= through]
     step = timedelta(minutes=minutes)
+    schedule = shared.session.load()    # once per call: bucket_open runs per bar
+    unknown = {d for d in {b.open_time.astimezone(IST).date() for b in ordered}
+               if known_grid_open(d, schedule) is None}
+    if unknown:
+        _log.warning("bar_grid_unknown_day days=%s interval=%s: no bucket", sorted(map(str, unknown)), interval)
+        ordered = [b for b in ordered if b.open_time.astimezone(IST).date() not in unknown]
     return [Candle(open_time=start, close_time=start + step, open=group[0].open, high=max(b.high for b in group),
                    low=min(b.low for b in group), close=group[-1].close, volume=sum(b.volume for b in group),
                    is_closed=True, interval=interval)
-            for start, group in group_by_bucket(ordered, lambda b: b.open_time, lambda t: bucket_open(t, minutes))
+            for start, group in group_by_bucket(ordered, lambda b: b.open_time,
+                                                lambda t: bucket_open(t, minutes, schedule))
             if start + step <= through]
 
 
@@ -448,7 +469,10 @@ async def _engine_part(engine: EngineBars, client, token: int, interval: str, st
     ``first`` the open of the first whole bucket its gap-free series holds (a bucket the series starts inside is not
     the engine's). None when the engine cannot answer at all (down, unknown token, a gap open)."""
     minutes = RESAMPLE_MINUTES[interval]
-    since = bucket_open(start, minutes)
+    try:
+        since = bucket_open(start, minutes)
+    except UnknownSessionGrid:
+        return None                 # T-3149: no bucket on a day of unknown times: history answers with what Kite sends
     answer = await engine.minute_bars(client, token, since, leased=leased) if leased else \
         await engine.minute_bars(client, token, since)
     if answer is None:
@@ -456,7 +480,11 @@ async def _engine_part(engine: EngineBars, client, token: int, interval: str, st
     bars, covers_from, through = answer
     if covers_from is None:
         return None
-    first = max(since, bucket_open(covers_from, minutes))
+    try:
+        first = max(since, bucket_open(covers_from, minutes))
+        bucket_open(through, minutes)   # every caller grids the watermark next
+    except UnknownSessionGrid:
+        return None
     if first < covers_from:
         first += timedelta(minutes=minutes)
     # T-1313: [start, end] selects bars by OPEN time, like the history API (a completed-window caller ends inside the
@@ -626,10 +654,26 @@ async def _measured(engine: EngineBars, meter: BarMeter, client, token: int, int
     return fetched
 
 
-async def read_candles(token: int, interval: str, start: datetime, end: datetime, *, history: History,
-                       engine: EngineBars | None = None, client=None, option_contract: bool = False,
-                       option_source: str = KITE_HISTORY, mode: str | None = None,
-                       caller: str = "other") -> list[Candle]:
+def without_index_volume(token: int, candles: list[Candle]) -> list[Candle]:
+    """T-3141, THE rule: an index trades no volume, so ideas read an index's bars with volume 0, labelled
+    ``volume_source`` = NO_TRADED_VOLUME, from every source. Owner reminder 6 Nov: the collector serves its nearest
+    future's volume on an index for its own rules (T-3002, ``INDEX_FUTURE``), Kite's index candles say 0, so one index read
+    "VWAP" on engine bars and "session average" on Kite bars, flipping with the source inside a day. The future's volume
+    stays the collector's own; the chart (broker is_index) and the backtest (Kite bars) already read none."""
+    if int(token) not in index_tokens():
+        return candles
+    return [replace(c, volume=0, volume_source=NO_TRADED_VOLUME) for c in candles]
+
+
+async def read_candles(token: int, interval: str, start: datetime, end: datetime, **options) -> list[Candle]:
+    """The one read of ideas' bars: ``_read_candles``' source order under the one index-volume rule."""
+    return without_index_volume(token, await _read_candles(token, interval, start, end, **options))
+
+
+async def _read_candles(token: int, interval: str, start: datetime, end: datetime, *, history: History,
+                        engine: EngineBars | None = None, client=None, option_contract: bool = False,
+                        option_source: str = KITE_HISTORY, mode: str | None = None,
+                        caller: str = "other") -> list[Candle]:
     """Candles of ``token`` for [start, end]. An underlying follows the T-1176 switch ``mode`` (None = read
     ORCHESTRATOR_UNDERLYING_BARS): kite_history = ``history`` alone (the market_data endpoint; its typed failures
     propagate unchanged); measure = ``history``'s answer, with the engine's bars of the window read alongside and

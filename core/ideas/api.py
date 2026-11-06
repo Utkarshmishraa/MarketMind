@@ -386,6 +386,8 @@ def create_app(
     app.include_router(build_ideas_router(config, ideas_service, idea_store))
     from ideas.signal_router import build_router as build_signal_router  # R-084 signal engine gateway
     app.include_router(signal_gateway := build_signal_router(config, ideas_service, idea_store))
+    ideas_service.my_strategy_sink = signal_gateway.accept_my_strategy   # T-3144: the My strategy pass's one route
+    from ideas.my_strategies_router import build_router as build_my_strategies_router; app.include_router(build_my_strategies_router(config.database_path, idea_store))   # T-3144 Backtest > My strategies: the owner's live setups and forward results; owner only
     from ideas.desk_day import build_router as build_desk_day_router; app.include_router(build_desk_day_router(idea_store))   # 8 Oct user decisions: new-idea sound policy, ranked shortlist, NSE calendar
     from ideas.nifty_context_router import build_router as build_nifty_context_router; app.include_router(build_nifty_context_router(repo, idea_store, config))   # T-409 U1: NIFTY market-context card, read-only
     from ideas.desk_watch_router import build_router as build_desk_watch_router; app.include_router(build_desk_watch_router(repo, idea_store, config, ideas_service))   # 9 Oct demo: stable NIFTY bias, rule's contract + checks, morning watchlist, read-only
@@ -408,11 +410,12 @@ def create_app(
     from ideas.strategy_register import build_router as build_strategy_register_router; app.include_router(build_strategy_register_router(config.database_path, idea_store))   # owner 22 Oct: rules and strategies with their results and changelog, read-only
     from ideas.backtest_summary import build_router as build_backtest_summary_router; app.include_router(build_backtest_summary_router())   # T-1021 Backtest page: per-family results, read-only
     from ideas.day_runs_router import build_router as build_day_runs_router; app.include_router(build_day_runs_router())   # T-1392 Test a day: the runner via the jobs spool + the read-only TEST API (SIMULATED)
+    from ideas.setup_test_router import build_router as build_setup_test_router; app.include_router(build_setup_test_router())   # T-3103 Backtest > Test a setup: owner only, through the jobs spool; never changes an alert
     from ideas.user_strategies_router import build_router as build_user_strategies_router; app.include_router(build_user_strategies_router())   # T-1242/T-1245 the user's own strategies: RESEARCH / USER, strategy_lab store only
     from ideas.why_quiet import build_router as build_why_quiet_router; app.include_router(build_why_quiet_router(idea_store))   # T-1060 why no alert: per family, ideas vs alerts vs held back, read-only
     from ideas.alert_acks import AlertAcks; from ideas.alert_acks_router import build_router as build_alert_acks_router; app.include_router(build_alert_acks_router(alert_acks := AlertAcks(repo))); alert_acks.change_bus = decision_events   # T-283 ack/snooze + session mode
     from ideas.alerts.router import build_router as build_alerts_router; app.include_router(build_alerts_router(idea_store, alert_acks))   # T-911 the one alert read API (Desk, app shell, AIAD) + ack by alert id
-    from ideas.alert_history import AlertHistory, default_source, default_states; from ideas.alert_history_router import build_router as build_alert_history_router; app.include_router(build_alert_history_router(alert_history := AlertHistory(repo, default_source(idea_store), states=default_states(idea_store)))); alert_history.change_bus = decision_events   # R-101 alert history + daily alert cap
+    from ideas.alert_history import AlertHistory, default_source, default_states, idea_contracts; from ideas.alert_history_router import build_router as build_alert_history_router; app.include_router(build_alert_history_router(alert_history := AlertHistory(repo, default_source(idea_store), states=default_states(idea_store), contracts=idea_contracts(idea_store)))); alert_history.change_bus = decision_events   # R-101 alert history + daily alert cap
     # T-948: the tables these routes keep are created once at startup (lifespan), so a first GET never writes.
     from ideas import aiad_validation as _aiad_validation, capital_snapshot as _capital_snapshot, observed_signals as _observed
     app.state.startup_schema = (lambda: _aiad_validation.ensure_schema(repo), alert_acks.ensure, alert_history.ensure,

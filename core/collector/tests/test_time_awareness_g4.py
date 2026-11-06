@@ -128,6 +128,7 @@ def test_backfill_and_reconcile_wait_for_the_schedule_open():
 
 def test_contract_backfill_window_starts_at_the_fo_open():
     c = ContractRuntime.__new__(ContractRuntime)
+    c.segment = "FO"
     c.stream_from = at(MUHURAT, 14, 50)
     start, end = c.backfill_window(MUHURAT)
     assert start == at(MUHURAT, 14, 20) and end == at(MUHURAT, 14, 49)   # old: 09:15

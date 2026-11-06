@@ -58,7 +58,7 @@ IMPLEMENTATION_FILES = (
     "shared/contracts/strikes.py", "market_rates.py",
     "shared/contracts/option_facts.py",   # 5 Nov: the one IV solver (implied_vol) the staged/confirmation rules call
     "shared/contracts/broker_mis.py",   # T-2235: cash_short reads the MIS square-off times through it (T-1642)
-    "shared/session.py", "option_charges.py", "ideas/ideas/cash_short.py", "ideas/ideas/equity.py",
+    "shared/session.py", "option_charges.py", "quote_tape.py", "ideas/ideas/cash_short.py", "ideas/ideas/equity.py",
     "ideas/ideas/evidence.py", "ideas/ideas/lifecycle.py", "ideas/ideas/messages.py",
     "ideas/ideas/loss_filters.py",   # T-1006: the staged loss filters (simulate_staged, live and backtest)
     "ideas/ideas/options.py", "ideas/ideas/params.py", "ideas/ideas/rvol.py",
@@ -70,6 +70,8 @@ IMPLEMENTATION_FILES = (
     "backtest/core/data.py", "backtest/core/engine.py", "backtest/core/gate_rules.py",
     "data_quality/__init__.py", "data_quality/validate.py",   # T-2799: the one candle check the data read runs
     "backtest/core/gate_store.py", "backtest/core/incremental.py", "backtest/core/stats.py",
+    "backtest/core/stored_universe.py",   # T-2756: the one liquidity rule; the stored-bars universe it builds
+    "backtest/data/fo_list_monthly.json",   # T-2756: the monthly NSE F&O lists fo_member reads
     "backtest/baseline.py",
     "backtest/outcomes.py", "backtest/selection/__init__.py", "backtest/selection/regime.py",
     "backtest/splits.py", "strategy_lab/stats.py",
@@ -77,6 +79,7 @@ IMPLEMENTATION_FILES = (
     "config/selection.yaml", "config/market_rates.yaml", "config/broker_rules.yaml",   # T-1358: regime labels, rates, MIS
     "config/early_exit.yaml",   # T-2348: the one plan exit time (time_stop.last_exit_ist) the idea lifecycle exits at
     "config/paper_ledger.yaml",   # T-2735: the backtest labels with the paper ledger's newest slippage base
+    "config/friction_table.json",   # T-3132: the measured spread that base reads, and the staged cost filter
     "config/event_calendar.yaml", "config/option_guide.yaml",   # 5 Nov: read by shared/contracts/option_facts.py
     # T-3021: the 44 EMA family runs the live rule's own code, so the rule and its settings are backtest inputs
     "backtest/core/ema44.py", "collector/__init__.py", "collector/bars.py", "collector/config.py",

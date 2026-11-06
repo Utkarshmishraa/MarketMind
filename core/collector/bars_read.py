@@ -19,6 +19,9 @@ The contract is the one in ``ideas/bar_source.py`` (its module docstring and ``p
   touched that no successful REST refill has made whole (``mark_hole`` / ``heal_holes``, called from service.py).
   Truncation to ``BARS_READ_MAX`` moves it to the first returned bar.
 
+* ``volume_source`` (T-3002): ``TRADED``, or ``INDEX_FUTURE`` on an index: an index trades no volume, so ``v`` there is
+  its nearest future's (store.py).
+
 Read-only: no Kite call, no store write. Runs on the event-loop thread (it reads deques the loop mutates).
 """
 from __future__ import annotations
@@ -26,6 +29,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from .bars import ONE_MIN, SEGMENT, minute_floor, session_window, to_ist
+from .store import INDEX_FUTURE_VOLUME, TRADED_VOLUME
 
 UTC = timezone.utc
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)       # "nothing is known final" (bar_source needs a timestamp, never null)
@@ -68,6 +72,9 @@ def find_runtime(engine, token: int, leased: bool = False):
     for rt in engine.runtimes.values():
         if rt.token == token:
             return rt
+    stock = (getattr(engine, "stream_stocks", None) or {}).get(int(token))   # T-3050: on the stream for bars only
+    if stock is not None:
+        return stock
     if leased:
         return (getattr(engine, "contracts", None) or {}).get(int(token))
     return None
@@ -150,6 +157,7 @@ def bars_view(engine, rt, since: datetime | None, now: datetime) -> dict:
         rows = rows[-BARS_READ_MAX:]
         covers = max(covers, to_ist(rows[0].ts_open)) if covers is not None else None
     return {"token": int(rt.token), "tf": "1m", "symbol": rt.symbol, "kind": getattr(rt, "kind", None),
+            "volume_source": INDEX_FUTURE_VOLUME if getattr(rt, "kind", None) == "INDEX" else TRADED_VOLUME,
             "covers_from": _iso(covers) if covers is not None else None,
             "complete_through": _iso(through), "gap_open": _gap_open(engine, rt), "truncated": truncated,
             "bars": [{"ts_open": _iso(b.ts_open), "o": float(b.o), "h": float(b.h), "l": float(b.l), "c": float(b.c),

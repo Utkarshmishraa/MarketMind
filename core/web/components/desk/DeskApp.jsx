@@ -222,6 +222,9 @@ export default function DeskApp() {
     const hit = M.focusTarget(desk, focusReq, isAcked);
     // T-2507 B2: an alert on a trade of yours opens that trade on Trades (its one home), never a Desk copy
     const trades = M.tradeFocusHref(hit);
+    // T-3092: the icon asks for the waiting idea's card; an idea not on this list must not throw the page to Trades because
+    // a stop of yours is the newest critical (gate 6 Nov: the rail closed under the click). The stop keeps its own link.
+    if (trades && hit.fallback) { setFocusReq(null); return; }
     if (trades) { setFocusReq(null); window.location.assign(trades); return; }
     if (hit) {
       laneFoldKeys(hit.row.lane).forEach(k => { if (folds[k] === false) setFold(k, true); });

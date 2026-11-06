@@ -45,7 +45,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
 
     @router.get("/api/ideas/monitor")
     async def monitor_view(request: Request, mode: str = "live", segment: str | None = None,
-                           view: str | None = Query(default=None, pattern=MONITOR_VIEWS)):
+                           view: str | None = Query(default=None, pattern=MONITOR_VIEWS), hidden: bool = False):
         """Active trades (open personal positions, enriched when linked to an approved idea), approved ideas waiting
         for entry, the compact approval queue and the alerts feed, with a version hash for patch-only UIs.
 
@@ -57,12 +57,13 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         T-1267: `view=alerts` is the compact body for the global alerts poll (alerts_view), with its own ETag / 304.
         T-1380: every view is served from the one-writer snapshot (desk_snapshot.MonitorSnapshot: one build per change
         per (mode, segment), rendered once per view, quote ages as of the serve instant, `snapshot` block + headers);
-        a new build is announced as `monitor_changed` on GET /api/ideas/events."""
+        a new build is announced as `monitor_changed` on GET /api/ideas/events. T-3114: `hidden=1` is a hidden tab's safety
+        read: served from the kept snapshot while one background build replaces it; it holds no viewer lease."""
         if mode != "live":
             raise HTTPException(422, "The monitor covers live positions only")
         if segment is not None and segment.upper() not in SEGMENTS:
             raise HTTPException(422, "segment must be STOCK or FNO")
-        body, etag, how, meta = await monitor_snapshot.serve((mode, segment.upper() if segment else None), view)
+        body, etag, how, meta = await monitor_snapshot.serve((mode, segment.upper() if segment else None), view, hidden=hidden)
         headers = {"ETag": etag, "Cache-Control": "no-cache", "X-Monitor-Built-At": meta["built_at"],
                    "X-Monitor-Snapshot-Age": str(meta["age_seconds"])}
         if etag_matches(request.headers.get("if-none-match"), etag):

@@ -67,7 +67,7 @@ problems) → `docs/CURRENT_STATE.md` → `docs/BOARD.md` (status block + your t
   releases any other time, night included. The hotfix lane (`scripts/mm.ps1 hotfix`) is for urgent fixes inside it.
 - **Data collection is never touched by a deploy (owner, 28-29 Oct 2026, T-2123).** The collector runs
   in its own compose project `<stack>-feed` with its own image; `scripts/mm.ps1 deploy collector <sha>` is the ONLY way
-  to change it, refused 08:15–15:45 IST on trading days (shared.session) with no override. No app deploy, rollback,
+  to change it, refused 08:15–15:45 IST on trading days (shared.session) with no override (one dated exception: Muhurat Sun 8 Nov 2026 only, owner 7 Nov, `deploy/ops.conf` COLLECTOR_SESSION_DEPLOY_ON). No app deploy, rollback,
   `--remove-orphans` or watchdog restart touches it; a capture problem is an alert, never an automatic restart. The
   night rest after the after-close chain stops everything (both projects, Ollama; never the PC) and the host watchdog
   starts it all again on a trading morning (MORNING_START) or after a PC restart; the owner's only step is the Kite
@@ -98,7 +98,7 @@ permission allowlist; it does not change Codex application permissions.
    of the changed area (commands in `docs/COMMANDS.md`); a push to `develop` runs the dev gate (syntax + the
    architecture lane); every deploy is gated by the change-impact gate (`scripts/mm.ps1 gate`: the guards, the tests
    the change reaches, and always the safety tests: no order path, read-only Kite, no secrets; data-integrity tests on
-   a schema change, collector continuity tests on capture code; on a web change also the browser set: the 39
+   a schema change, collector continuity tests on capture code; on a web change also the browser set: the 40
    Playwright specs of `core/web/playwright.config.ts` BROWSER_SET, T-2307). The full suite (Playwright included) runs nightly
    off-market as a report, never a blocker; its failures become tickets. After a deploy: the HTTP post-deploy check
    (container health + key reads), no browser test. Never run heavy test suites in market hours.

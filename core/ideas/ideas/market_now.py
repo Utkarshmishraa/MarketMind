@@ -22,8 +22,8 @@ NIFTY broke its 5-minute swing low for a bullish card, high for a bearish one; o
 are both against it), WITH (slope and side of the average both agree, structure not against), MIXED (anything else, not
 held) or UNKNOWN (no closed bar, or the last one older than ``max_bar_age_minutes``: fails closed, held like AGAINST).
 
-AGAINST and UNKNOWN cards stay visible as Watch only with this reason (IdeaStore.save_ideas stores the entry card as
-information only; desk_action names the reason).
+AGAINST and UNKNOWN cards are normal cards that state this line and never read Ready (``held``: desk_action names the
+reason). T-3110 (owner 6 Nov 2026): T-2689 asked for "marked (advisory)", so this no longer makes a card information only.
 
 T-2952 (owner decision 5 Nov 2026 16:10, no shadow mode): ``with_day`` (shared.contracts.nifty_day) is THE definition of
 "with the NIFTY day", the T-2737 study's H4 filter (backtest/studies/t2737_owner_pattern_preregistration.json;

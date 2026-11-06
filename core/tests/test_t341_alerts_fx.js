@@ -145,10 +145,10 @@ test('derived: stop approaching and target approaching from a live row; stale or
   const effs = fx.plan(fx.classify({now: NOW, active: [row]}), ctx());
   assert.deepEqual([effs[0].sound, effs[0].severity], ['siren', 'warn']);
 });
-test('picks and ideas never make an effect (user 6 Oct: only trades the user has taken)', () => {
+test('picks never make an effect; a new idea does (T-3092, owner 6 Nov 2026, reversing the user decision of 6 Oct)', () => {
   const picks = {mode: 'observe', picks: [{symbol: 'ITC', status: 'NEAR'}, {symbol: 'SBIN', status: 'TRIGGERED'}]};
   assert.equal(fx.classify({now: NOW, picks, prevPicks: new Map([['ITC', 'WATCHING']])}).length, 0);
-  assert.equal(fx.classify({now: NOW, alerts: [alert('NEW_IDEA', {position_id: null, category: 'OPTION_IDEA'}), alert('IDEA', {position_id: null})]}).length, 0);
+  assert.equal(fx.classify({now: NOW, alerts: [alert('NEW_IDEA', {position_id: null, category: 'OPTION_IDEA'}), alert('IDEA', {position_id: null})]}).length, 2);
   assert.ok(!Object.keys(fx.CONFIG.events).some(k => /^PICK_/.test(k)));
 });
 test('sound budget: non-CRITICAL sounds are rate limited, CRITICAL never gap-limited', () => {
@@ -253,7 +253,7 @@ test('T-400.10: the new Tracker event types map to the alerts.yaml tiers (critic
 });
 
 // ── user 8 Oct 2026: relevant sounds on the Orchestrator desk (siren / coins / new-idea chime), SIMULATED events ──────
-test('8 Oct: event -> sound mapping (siren for stop-side, coins for book-profit, chime for a card that became Ready to take)', () => {
+test('8 Oct: event -> sound mapping (siren for stop-side, coins for book-profit, chime for a new idea, its own sounds for entry reached and Ready, verified)', () => {
   const sound = (type, extra) => one([alert(type, extra)]).sound;
   for (const t of ['STOP_HIT', 'TRAILING_STOP_HIT', 'STOP_NEAR', 'EARLY_EXIT_WARNING']) assert.equal(sound(t), 'siren', t);
   for (const t of ['TARGET_1_HIT', 'TARGET_REACHED', 'TRAIL_MOVED', 'STOP_TRAILED', 'PLAN_EXIT_NEAR', 'PLAN_EXIT_REACHED']) assert.equal(sound(t), 'coins', t);
@@ -261,16 +261,11 @@ test('8 Oct: event -> sound mapping (siren for stop-side, coins for book-profit,
   const sirenLen = Math.max(...fx.TONES.siren.map(([, at, dur]) => at + dur));
   assert.ok(sirenLen >= 2.0 && sirenLen <= 2.6, `siren lasts about 2.2 s (9 Oct: a bit longer) (${sirenLen})`);
   assert.ok(fx.TONES.siren.every(t => Number.isFinite(t[4])), 'siren rises and falls (glide)');
-  // T-2111: only a row the server judged TAKE whose READY_TO_TAKE alert exists chimes, once per alert key
-  const q = (id, over = {}) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', payload: {event_type: 'IDEA'},
-    desk_action: 'TAKE', ready_alert_key: `rk-${id}`, ...over});
-  const st = {};
-  assert.deepEqual(fx.newIdeaIds([q('a')], st), []);                       // the first payload only primes (a reload never chimes)
-  assert.deepEqual(fx.newIdeaIds([q('a'), q('b'), q('s', {category: 'STOCK_IDEA', payload: {event_type: 'ACTIVATED'}})], st), ['b', 's']);
-  assert.deepEqual(fx.newIdeaIds([q('a'), q('b'), q('s')], st), []);       // once per alert
-  assert.deepEqual(fx.newIdeaIds([q('x', {desk_action: 'WATCH'}), q('n', {ready_alert_key: null}), q('t', {test: true})], st), [],
-    'old code chimed every new PENDING card: a WATCH card, a TAKE row before its alert, a TEST row never chime');
-  assert.deepEqual(fx.newIdeaIds([q('n2', {event_id: 'n2-activated', ready_alert_key: 'rk-b'})], st), [], 'a new event of the same alert never chimes again');
+  assert.equal(sound('IDEA', {position_id: null}), 'chime');
+  assert.equal(sound('ACTIVATED', {position_id: null}), 'rise');
+  // T-3114: Ready rings only from the server's verification (fails closed), never from the event's type
+  assert.equal(sound('READY_TO_TAKE', {position_id: null, verification: {ready: true, text: 'Ready, verified'}}), 'double');
+  assert.equal(sound('READY_TO_TAKE', {position_id: null}), null);
 });
 test('8 Oct: coalescing plays the highest-priority sound once inside 5 s (siren > coins > chime), never delays a siren', () => {
   const s = {};
@@ -284,13 +279,12 @@ test('8 Oct: coalescing plays the highest-priority sound once inside 5 s (siren 
   assert.equal(fx.COALESCE_MS, 5000);
   assert.ok(fx.SOUND_PRIORITY.siren > fx.SOUND_PRIORITY.coins && fx.SOUND_PRIORITY.coins > fx.SOUND_PRIORITY.chime);
 });
-test('8 Oct: mute is respected (no siren / coins effect sound, no chime); quiet window and flood keep the chime silent', () => {
+test('8 Oct: mute is respected; T-3092: the quiet window and flood never silence an idea', () => {
   assert.equal(one([alert('STOP_HIT')], ctx({muted: true})).sound, null);
   assert.equal(one([alert('TARGET_1_HIT')], ctx({muted: true})).sound, null);
-  assert.equal(fx.chimeAllowed(ctx({muted: true})), false);
-  assert.equal(fx.chimeAllowed(ctx({quiet: true})), false);
-  assert.equal(fx.chimeAllowed(ctx({flood: true})), false);
-  assert.equal(fx.chimeAllowed(ctx()), true);
+  assert.equal(one([alert('IDEA', {position_id: null})], ctx({muted: true})).sound, null);
+  assert.equal(one([alert('IDEA', {position_id: null})], ctx({quiet: true})).sound, 'chime');
+  assert.equal(one([alert('IDEA', {position_id: null})], ctx({flood: true})).sound, 'chime');
 });
 test('8 Oct: three sound families (T-909: the Sound test button is gone with the other extra sound controls)', () => {
   assert.deepEqual(Object.keys(fx.TONES).filter(n => ['siren', 'coins', 'chime'].includes(n)), ['siren', 'coins', 'chime']);
@@ -300,55 +294,7 @@ test('8 Oct: three sound families (T-909: the Sound test button is gone with the
   assert.match(src, /siren[\s\S]*\|[\s\S]*coins[\s\S]*\|[\s\S]*chime/);   // the mapping table in the code comment
 });
 
-// ── User decisions 8 Oct 2026 (market expert panel Q4): new-idea sound only for top-ranked ideas, none from 14:45 IST;
-// exit and stop sounds always play. SIMULATED policy and queue items; expected values written out by hand.
-const POLICY = {
-  new_idea_sound: {mode: 'top_ranked', until_ist: '14:45', summary_from_ist: '15:45', valid: true, reason: null},
-  ranking: {available: true, top_n: 6, index_underlyings: ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'], buy: [{symbol: 'RELIANCE', rank: 1}, {symbol: 'TCS', rank: 4}], sell: [{symbol: 'INFY', rank: 2}]},
-};
-const at = hm => Date.parse(`2026-10-08T${hm}:00+05:30`);
-const qItem = (id, symbol, optionType, extra = {}) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'FNO_IDEA', segment: 'FNO',
-  payload: {event_type: 'IDEA', idea_id: `I-${id}`, symbol, contract: {underlying: symbol, option_type: optionType, tradingsymbol: `${symbol}26OCT100${optionType}`}}, ...extra});
-
-test('8 Oct: a top-ranked new idea chimes before 14:45; a not-top-ranked one is silent with its note', () => {
-  const top = fx.newIdeaSound(qItem('A', 'RELIANCE', 'CE'), POLICY, at('11:00'));
-  assert.equal(top.sound, true); assert.equal(top.note, 'top-ranked #1');
-  const rest = fx.newIdeaSound(qItem('B', 'SBIN', 'CE'), POLICY, at('11:00'));
-  assert.equal(rest.sound, false); assert.equal(rest.note, "no sound: not in today's top-6 scan");
-  // the direction matters: INFY is ranked on the SELL side only, so an INFY CE (bullish) is not top-ranked; INFY PE is
-  assert.equal(fx.newIdeaSound(qItem('C', 'INFY', 'CE'), POLICY, at('11:00')).sound, false);
-  assert.equal(fx.newIdeaSound(qItem('D', 'INFY', 'PE'), POLICY, at('11:00')).note, 'top-ranked #2');
-  // a stock idea uses its side
-  assert.equal(fx.newIdeaSound({event_id: 'S', payload: {symbol: 'TCS', side: 'BUY'}}, POLICY, at('11:00')).sound, true);
-});
-
-test('8 Oct: no new-idea sound from 14:45 IST, even for a top-ranked idea; 14:44 still chimes', () => {
-  assert.equal(fx.newIdeaSound(qItem('A', 'RELIANCE', 'CE'), POLICY, at('14:44')).sound, true);
-  const late = fx.newIdeaSound(qItem('A', 'RELIANCE', 'CE'), POLICY, at('14:45'));
-  assert.equal(late.sound, false); assert.equal(late.note, 'no sound after 14:45');
-  assert.equal(fx.newIdeaSound(qItem('A', 'RELIANCE', 'CE'), POLICY, at('15:10')).note, 'no sound after 14:45');
-  // the cut-off is the configured value, not a constant in this file
-  const p2 = {...POLICY, new_idea_sound: {...POLICY.new_idea_sound, until_ist: '13:00'}};
-  assert.equal(fx.newIdeaSound(qItem('A', 'RELIANCE', 'CE'), p2, at('13:30')).note, 'no sound after 13:00');
-  const src = fs.readFileSync(path.join(dashboard, 'alerts-fx.js'), 'utf8');
-  assert.doesNotMatch(src, /['"`]14:45['"`]/);
-});
-
-test('8 Oct: modes all / off, rank unavailable, and a missing or invalid policy (earlier behaviour: may chime)', () => {
-  const all = {...POLICY, new_idea_sound: {...POLICY.new_idea_sound, mode: 'all'}};
-  assert.equal(fx.newIdeaSound(qItem('B', 'SBIN', 'CE'), all, at('11:00')).sound, true);
-  assert.equal(fx.newIdeaSound(qItem('B', 'SBIN', 'CE'), all, at('15:00')).sound, false);
-  const off = {...POLICY, new_idea_sound: {...POLICY.new_idea_sound, mode: 'off'}};
-  assert.equal(fx.newIdeaSound(qItem('A', 'RELIANCE', 'CE'), off, at('10:00')).note, 'no sound: new-idea sound is off');
-  const noRank = {...POLICY, ranking: {available: false, reason: 'no daily scan stored yet'}};
-  assert.equal(fx.newIdeaSound(qItem('A', 'RELIANCE', 'CE'), noRank, at('10:00')).note, 'no sound: rank unavailable (no daily scan stored yet)');
-  assert.equal(fx.newIdeaSound(qItem('B', 'SBIN', 'CE'), null, at('15:00')).sound, true);
-  assert.equal(fx.newIdeaSound(qItem('B', 'SBIN', 'CE'), {new_idea_sound: {valid: false, reason: 'bad'}}, at('15:00')).sound, true);
-  // the listed note is decided at the idea's own event time
-  assert.equal(fx.ideaSoundNote({...qItem('A', 'RELIANCE', 'CE'), event_at: '2026-10-08T14:30:00+05:30'}, POLICY, at('15:30')), 'top-ranked #1');
-});
-
-test('8 Oct: exit and stop sounds always play, also after 14:45 and for any rank (plan() is unchanged)', () => {
+test('8 Oct: exit and stop sounds always play, at any time (plan() is unchanged)', () => {
   const late = Date.parse('2026-10-08T15:05:00+05:30');
   const stop = fx.plan(fx.classify({now: late, alerts: [{event_id: 'X1', event_type: 'STOP_HIT', position_id: 'P1', category: 'PERSONAL_TRADE', event_at: new Date(late - 5000).toISOString()}], active: []}), ctx());
   assert.equal(stop[0].sound, 'siren');
@@ -356,16 +302,6 @@ test('8 Oct: exit and stop sounds always play, also after 14:45 and for any rank
   assert.equal(tgt[0].sound, 'coins');
 });
 
-test('8 Oct (user): index ideas always count as top-ranked, also with a missing scan; none after 14:45', () => {
-  const nifty = qItem('N', 'NIFTY', 'PE');
-  assert.deepEqual([fx.newIdeaSound(nifty, POLICY, at('10:00')).sound, fx.newIdeaSound(nifty, POLICY, at('10:00')).note], [true, 'index idea: always sounds']);
-  const noScan = {...POLICY, ranking: {available: false, reason: 'no daily scan stored yet', index_underlyings: ['NIFTY', 'BANKNIFTY']}};
-  assert.equal(fx.newIdeaSound(qItem('N2', 'BANKNIFTY', 'CE'), noScan, at('14:44')).sound, true);
-  assert.equal(fx.newIdeaSound(qItem('S2', 'SBIN', 'CE'), noScan, at('11:00')).sound, false);   // a stock idea needs the scan
-  assert.equal(fx.newIdeaSound(qItem('N3', 'NIFTY', 'CE'), POLICY, at('14:45')).note, 'no sound after 14:45');
-  // the index list is served from config (instruments.yaml), never a list inside this file
-  assert.doesNotMatch(fs.readFileSync(path.join(dashboard, 'alerts-fx.js'), 'utf8'), /['"]BANKNIFTY['"]/);
-});
 
 test('T-801: a target note on a position closed today leaves; a stop alert on it stays until acknowledged', () => {
   const at = new Date(NOW - 78 * 60000).toISOString();

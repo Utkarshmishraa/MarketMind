@@ -1033,6 +1033,54 @@ class PersonalTracker(LivePriceMixin):
     async def _stored_fills(self, client: httpx.AsyncClient, session: str) -> list[dict | None] | None:
         """The server's stored broker fills of ``session`` (read-only GET /kite/trade-journal?session_date=),
         parsed (fills_basis.parse_fill: an unusable fill is None); None when the store could not be read."""
+        body = await self._stored_journal(client, session)
+        return None if body is None else [fills_basis.parse_fill(r) for r in body["items"]]
+
+    async def booked_fills(self, now: datetime) -> dict | None:
+        """T-3089: every fill the server's store holds up to ``now``, for the calendar's booked P&L: {"fills", "unusable"
+        (per session, fills that cannot be parsed)}. The sessions come from the store's own list; earlier sessions are
+        read once per read day (``_session_fills``), today's at each read. None when the store cannot be read."""
+        today = now.astimezone(IST).date().isoformat()
+        fills, unusable = [], {}
+        async with self._client() as client:
+            body = await self._stored_journal(client, today)
+            if body is None:
+                return None
+            listed = {s for s in body.get("available_sessions") or [] if isinstance(s, str) and s < today}
+            for session in sorted(listed):
+                parsed = await self._session_fills(client, session, today)
+                if parsed is None:
+                    return None
+                fills += [f for f in parsed if f is not None]
+                unusable[session] = sum(1 for f in parsed if f is None)
+        parsed = [fills_basis.parse_fill(r) for r in body["items"]]
+        return {"fills": fills + [f for f in parsed if f is not None],
+                "unusable": {**unusable, today: sum(1 for f in parsed if f is None)}}
+
+    def booked_days(self, stored: dict) -> dict[str, dict]:
+        """T-3089: fills_basis.booked_by_day over ``booked_fills``, with what only the leg records know: each contract's
+        kind (for the charges) and the quantity and price Kite carried into a day (``carry_day``). SUPERSEDED records
+        (audited repair T-407) say nothing."""
+        self.initialize()
+        with self.repo.connect() as conn:
+            rows = conn.execute("SELECT payload FROM personal_positions").fetchall()
+        kinds: dict[str, str] = {}
+        evidence: dict[str, list[tuple]] = {}
+        for pos in (json.loads(r["payload"]) for r in rows):
+            key = pos.get("position_key")
+            if not key or pos.get("status") == "SUPERSEDED":
+                continue
+            kinds[key] = pos.get("kind") or kinds.get(key)
+            carry = pos.get("carry_day") or {}
+            quantity = abs(int(_num(carry.get("quantity")) or 0))
+            if carry.get("day") and quantity:
+                signed = quantity if pos.get("side") == "BUY" else -quantity
+                evidence.setdefault(key, []).append((carry["day"], signed, _num(carry.get("carry_price"))))
+        return fills_basis.booked_by_day(stored["fills"], lambda at: session_day(_parse(at), self.cfg), kinds,
+                                         self._costs_cfg(), self._square_off_charge_cfg(), evidence, stored["unusable"])
+
+    async def _stored_journal(self, client: httpx.AsyncClient, session: str) -> dict | None:
+        """The server's stored journal of ``session``; None when the store could not be read."""
         try:
             _local(self.cfg.server_base)
             response = await client.get(self.cfg.server_base + "/kite/trade-journal",
@@ -1045,7 +1093,7 @@ class PersonalTracker(LivePriceMixin):
         if not isinstance(body, dict) or not isinstance(body.get("items"), list) \
                 or body.get("status") not in ("AVAILABLE", "NO_CAPTURED_HISTORY"):
             return None
-        return [fills_basis.parse_fill(r) for r in body["items"]]
+        return body
 
     async def _carried_entries(self, client: httpx.AsyncClient, net: dict, today: str) -> dict[str, dict]:
         """T-2809: per contract Kite carried overnight (not a delivery: T-2389), the carried quantity's own entry fills
@@ -2096,13 +2144,13 @@ class PersonalTracker(LivePriceMixin):
             elif not stop_hit and yours and near and near.get("broken"):
                 self._emit(conn, pos, MIA_STOP_REACHED, f"INVALIDATION|{near['level']}", ltp, now,
                            f"{name}: {near['symbol']} closed a {near['timeframe']} bar at {near['bar_close']:,.2f}, "
-                           f"through the rule's underlying invalidation {near['level']:,.2f}; {force['label']} {stop} is "
+                           f"through the rule stop on the underlying {near['level']:,.2f}; {force['label']} {stop} is "
                            f"the stop in force and still holds. Information only: the rule level is a reference.",
                            {"stop_source": force["source"], "stop_in_force": stop})
             elif not stop_hit and near and near.get("broken"):
                 if self._emit(conn, pos, "STOP_HIT", self._plan_key(pos, "INVALIDATION"), ltp, now,
                               f"{name}: {near['symbol']} closed a {near['timeframe']} bar at {near['bar_close']:,.2f}, "
-                              f"through the underlying invalidation {near['level']:,.2f}, before the premium stop "
+                              f"through the rule stop on the underlying {near['level']:,.2f}, before the premium stop "
                               f"{stop}.{loss} No SL-M on options: exit with a limit order."):
                     pos["events_seen"].append("STOP_HIT")
                 stop_hit = True
@@ -2114,14 +2162,14 @@ class PersonalTracker(LivePriceMixin):
             # stop in force, T-2050).
             elif not stop_hit and yours and near and near.get("touched"):
                 self._emit(conn, pos, MIA_STOP_REACHED, f"INVALIDATION_TOUCH|{near['level']}", ltp, now,
-                           f"{name}: {near['symbol']} {near['spot']:,.2f} touched the rule's underlying invalidation "
+                           f"{name}: {near['symbol']} {near['spot']:,.2f} touched the rule stop on the underlying "
                            f"{near['level']:,.2f} (no {near['timeframe']} bar has closed through it); "
                            f"{force['label']} {stop} is the stop in force and still holds. Information only: "
                            f"the rule level is a reference, not your stop.",
                            {"stop_source": force["source"], "stop_in_force": stop})
             elif not stop_hit and not yours and near and near.get("touched"):
                 self._emit(conn, pos, "STOP_NEAR", self._plan_key(pos, f"{near['path']}|{near['level']}"), ltp, now,
-                           f"{name}: {near['symbol']} {near['spot']:,.2f} touched the invalidation "
+                           f"{name}: {near['symbol']} {near['spot']:,.2f} touched the rule stop on the underlying "
                            f"{near['level']:,.2f}; no {near['timeframe']} bar has closed through it and the premium "
                            f"{ltp} is {'above' if sign > 0 else 'below'} the stop in force, the rule stop "
                            f"{stop}. Watch it: a close through is the rule stop.{loss}",
@@ -2129,7 +2177,7 @@ class PersonalTracker(LivePriceMixin):
             elif not stop_hit and not yours and near and near.get("near"):
                 self._emit(conn, pos, "STOP_NEAR", self._plan_key(pos, f"{near['path']}|{near['level']}"), ltp, now,
                            f"{name}: {near['symbol']} {near['spot']:,.2f} is {near['distance']:g} pts "
-                           f"({near['distance_atr']:.1f} ATR {near['timeframe']}) from the invalidation "
+                           f"({near['distance_atr']:.1f} ATR {near['timeframe']}) from the rule stop on the underlying "
                            f"{near['level']:,.2f}: one average bar from the stop in force, the rule stop "
                            f"{stop}.{loss}",
                            {"stop_source": force["source"] or "MIA_RULE", "stop_in_force": stop})

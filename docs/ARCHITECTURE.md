@@ -145,8 +145,11 @@ flowchart LR
 - **Desk take or watch** (T-2111, T-2112, *merged, not yet live*): ideas stamps every queue row with `desk_action`
   `TAKE` only when every check passes (backtest, time window, liquidity, risk gate, entry triggered on the right side),
   else `WATCH` with its one plain reason and a paper line. The worker pass raises one `READY_TO_TAKE` alert per idea and
-  session (`ready_since`); the Desk shows the lanes My trades, Ready to take, Watch only, Finished, and chimes only on
-  `READY_TO_TAKE`. The browser never decides take or watch.
+  session (`ready_since`); the Desk shows the lanes My trades, Ready to take, Watch only, Finished. The browser never decides take or watch.
+- **Every idea notifies** (T-3092, T-3093, owner 6 Nov 2026, `docs/DECISIONS.md`): a new idea and its entry reached are action-tier alerts in
+  the one alert service whatever the card's status, stating verification and direction exposure; the rail lists them from the alert rows.
+  `alerts.yaml idea_flow` + `ideas/ideas/idea_rank.py` (shown first, not quality) decide only how loud: per window the first ones ring, the
+  rest share one notice with one sound; Ready, verified always rings. No count blocks an idea. Delivery is in-app (a tab that is open).
 - **Shared monitor facts** (T-2131, T-2128, *merged, not yet live*): `/monitor` sends market-wide facts once per body
   in `body.shared` (India VIX, option-quality limits, risk config stamp, backtest build stamp, guardrails policy,
   calendar events by id); the Desk's `joinSharedFacts` puts them back on each card. Default body 457.7 -> 437.5 KB,
@@ -239,6 +242,9 @@ Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests che
 - **Backtest gate:** `risk.yaml backtest_gate.mode: enforce_negative`: an entry is held only when its family's
   expectancy after costs is negative; on a version mismatch the last complete negative figure still holds. Held cards
   are approvable with a written reason (`backtest/core/gate_store.py`, `gate_rules.py`).
+- **Chrome notifications** (T-3102): the owner's tab that owns sound (`components/alerts-global/chrome-notify.js`, one call in
+  `useGlobalAlerts` ingest) shows what the sound step says rings; no service worker and no server send. The record is the alert's
+  own log (`alerts/service.py` `record_delivery`, `delivery_read`; `/api/ideas/alerts/delivery`, owner only).
 - **Alert review** (T-1343): nightly flaw tags per live alert with paper outcomes; board in Desk Review.
 - **Outcome intelligence** (T-2642, *merged, not yet live*): the nightly `outcome_records` job writes one record per
   idea (lifecycle state, failure reasons, the signal-time facts copied from the idea store and the paper ledger row)
@@ -251,8 +257,18 @@ Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests che
   level, backtest / paper record and lifecycle stage, and records which picks of the previous list became ideas and
   how they ended; one row per session in the paper-ledger file (`tomorrow_watchlist`, jobs writes, ideas reads). The
   premarket plan serves it with the GIFT NIFTY gap of its session: Morning brief, a Desk line before 09:15, Dashboard.
+- **Evening stream list** (owner, 7 Nov 2026): the after-close `evening_stream_list` job writes the stocks without options
+  that the next session's passes will watch (the scan's watchlist and open stock ideas, each with why) to
+  `universe/evening_stream_list.json` on the shared data volume (`shared/contracts/evening_stream_list.py`). The
+  collector reads it at start for its stream-only stocks; a missing or stale file falls back to the turnover ranking, and
+  health `capacity.stream_list` says which is in use. Tomorrow's watchlist shows the list.
+- **Test a setup** (T-3103): Backtest > Test a setup edits every parameter of the alert filter (`backtest/alert_filter.py`) and
+  reruns it over the recorded ideas as a job: ideas writes one request (`setup_test_router`, owner only), the jobs loop runs
+  `backtest.setup_runs` outside the change freeze, one heavy run at a time, read-only over the stores (`alert_filter_lab`, no Kite).
+  Each new setup adds trial rows (`trial_ledger`) and the result page (`setup_view`) reads the one proof verdict. It changes no alert.
 - **Test a day** (T-1383): a sealed sandbox (`backtest/sandbox`: no network, no subprocess, no live DB) runs the live
-  engines on a recorded day.
+  engines on a recorded day: each trading day by itself in the after-close chain (`test_day_run`, T-3101), or any
+  recorded day from the button.
 - **Automatic tuning with one-click approval** (T-1346): nightly candidate search, holdout scored once, forward paper
   track; only proven winners reach the owner, whose click is the only switch.
 - **Option alerts** are on (`OPTION_PAPER_ONLY` default OFF, owner 27 Oct, live).
@@ -358,12 +374,21 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   service's stored fills (`carried_entries`: net quantity added back over the stored sessions to Kite's overnight
   quantity proves where the leg started; FIFO remainder, each fill listed with its `session`, carry basis
   `STORED_SESSION_FILLS_FIFO_V1`); only when the store does not hold them is its entry Kite's average, said in
-  `fills_reason` with the store's reason (Kite `/trades` is today only). The
+  `fills_reason` with the store's reason (Kite `/trades` is today only). The Trades calendar (`analytics.booked_calendar`,
+  T-3089) shows the P&L booked each day from those stored fills (`fills_basis.booked_by_day`: every exit on its own day,
+  FIFO from the legs' own fills, minus that day's orders' charges); today's open legs are a separate figure, and the
+  equity curve, overview and "Daily figures" stay per closed trade. The
   open risk at the stops (day block, `/risk-day`) sums each open leg's `risk_now` inputs (since entry, `since_entry` in
   `risk_inputs`), a locked-profit leg counting 0. Personal trades never count in MIA's risk-day state. Kite
   returns only today's orders; older history comes from the daily `trade_journal` capture and a Console tradebook CSV
   import. Costs (`config/costs.yaml`) cover bought options only; other kinds report gross. Tracker settings are
   environment variables read in `trades/personal_trades.py` (defaults there).
+- **Spreads, fills and one net** (T-3132, 6 Nov): an unquoted side reads the measured table `config/friction_table.json`
+  (`option_charges.friction_for`; built by `backtest.tools.friction_table` from recorded Kite quotes: not independent, one
+  rising market). A quoted side pays no spread on top of its fill. An entry fills at the first quote at or after its trigger,
+  floored at it; a stop at the first quote showing it broken; a target at its level only on a recorded bid touch, else the
+  first bid after, or labelled `touch, no quote`. `option_charges.trade_net` is the one net of a trade for every screen; the
+  cost filter reads the live spread, else the table. Old paper sessions keep their own cost base (`config/paper_ledger.yaml`).
 - **Initial and current stop** (T-543, 9 Oct): a long option's initial stop is always below entry (`staged_levels` and
   `premium_levels` return no levels otherwise); after targets the trail moves the current stop, which may then sit at
   or above entry by design. Level checks (`level_check.annotate_levels`) validate the initial stop and report
@@ -438,15 +463,15 @@ inventory test):
 | --- | ---: | ---: | --- |
 | Web Next.js pages | 15 | — | web client views |
 | Web Next.js API | 0 pages | 12 across 9 route modules | same-origin controllers |
-| Server FastAPI | — | 116 declarations | Server |
-| Orchestrator FastAPI | — | 162 declarations | Orchestrator |
-| Trade Tracker FastAPI | — | 29 declarations | Tracker |
-| Insight Data FastAPI | — | 42 declarations | Insight Data |
+| Server FastAPI | — | 117 declarations | Server |
+| Orchestrator FastAPI | — | 176 declarations | Orchestrator |
+| Trade Tracker FastAPI | — | 30 declarations | Tracker |
+| Insight Data FastAPI | — | 43 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.
 2, broker and account routes: All 10 route modules delegate to a shared controller and server service with response
 DTOs.
 The migration remains incomplete: waves 3–6 are still open (portfolio and trades, market insight and charts, the
 remaining pages, the Python routers).
-The migration is complete only when all 15 pages and all 362 declared HTTP handlers are accounted for in their target
+The migration is complete only when all 15 pages and all 365 declared HTTP handlers are accounted for in their target
 layers.

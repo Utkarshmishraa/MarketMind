@@ -1626,6 +1626,96 @@ def live_checks_step(conf: dict, state: dict, new_state: dict, now: float, *, bl
     return {"action": "run", "reason": "due", "result": result}
 
 
+# ── T-3134 (owner 6 Nov 2026): the jobs service's CPU limit follows market time ───────────────────────────────────────
+# deploy/ops.conf JOBS_CPUS_SESSION inside the change-freeze window of a session day and on any day the calendar cannot
+# vouch for, JOBS_CPUS_OFF_MARKET otherwise: the one hold rule answers, no clock rule here. `docker update --cpus` changes
+# only the running container's quota: no restart, memory untouched, the app project's own jobs container only (never the
+# collector's project, never a one-off `docker run` of the jobs image). compose.yaml starts at the session value, so a
+# container recreated in session is safe and the next run corrects it off-market.
+JOBS_CPU_SERVICE = "jobs"
+JOBS_CPU_CONTAINER = f"{PROJECT}-{JOBS_CPU_SERVICE}"
+NANO = 1_000_000_000
+JOBS_CPU_FAILED = "CPU limit not changed"   # a report row, not a "container ..." one: never reads as the service being down
+
+
+def jobs_cpu_target(now: datetime, conf: dict, schedule_fn=_load_schedule) -> dict:
+    """{"cpus", "phase", "state"} for the instant ``now`` (aware), or {"error"} when ops.conf has no usable value (there
+    is no second copy of the numbers: the container then keeps its limit). A day that is not a verified session and not
+    a known closed day (UNKNOWN, a special session with timings pending, an unreadable calendar) takes the session value
+    all day: fail closed, the live services keep their room."""
+    window = freeze_now(now, conf, schedule_fn)
+    state = window.get("state")
+    closed = (POLICY.session_module().HOLIDAY, POLICY.session_module().WEEKEND)
+    unverified = not window.get("verified") and state not in closed
+    phase = "session" if window.get("held") else "unverified day" if unverified else "off-market"
+    key = "JOBS_CPUS_OFF_MARKET" if phase == "off-market" else "JOBS_CPUS_SESSION"
+    try:
+        cpus = float(str(conf.get(key)).strip())
+    except ValueError:
+        cpus = 0.0
+    if not 1 <= cpus < float("inf"):
+        return {"error": f"deploy/ops.conf {key} is missing or not a CPU count", "phase": phase, "state": state}
+    return {"cpus": cpus, "phase": phase, "state": state}
+
+
+def jobs_container(inspect: list[dict] | None) -> dict | None:
+    """The app project's own jobs container, from `docker inspect` rows; None when it is not there. Exact name and
+    project label: the watchdog also inspects the collector's project, and a `docker run` of the image carries labels."""
+    for c in inspect or []:
+        labels = (c.get("Config") or {}).get("Labels") or {}
+        if (str(c.get("Name", "")).lstrip("/") == JOBS_CPU_CONTAINER and labels.get("com.docker.compose.project") == PROJECT
+                and labels.get("com.docker.compose.service") == JOBS_CPU_SERVICE
+                and str(labels.get("com.docker.compose.oneoff", "")).lower() != "true"):
+            return c
+    return None
+
+
+def jobs_cpu_step(inspect: list[dict] | None, state: dict, new_state: dict, conf: dict, now: float, *, blocked: str,
+                  dry_run: bool, state_dir: Path, docker=None, schedule_fn=_load_schedule) -> tuple[dict, list[dict]]:
+    """One watchdog run: (note for the report, actions). Updates only when the running limit differs from the target.
+    A change writes one rest-log row; a failed update writes one row per failing streak (``new_state['jobs_cpu_failed']``)
+    and is a report line on every run until it works, and nothing else happens to the container."""
+    failed = state.get("jobs_cpu_failed")
+    if failed is not None:
+        new_state["jobs_cpu_failed"] = failed
+    if blocked:
+        return {"action": "none", "reason": blocked}, []
+    target = jobs_cpu_target(datetime.fromtimestamp(now, timezone.utc), conf, schedule_fn)
+    if "error" in target:
+        return {"action": "none", "reason": target["error"]}, []
+    row = jobs_container(inspect)
+    if row is None or (row.get("State") or {}).get("Status") != "running":
+        return {"action": "none", "reason": "the jobs container is not running", "want": target["cpus"]}, []
+    nano = (row.get("HostConfig") or {}).get("NanoCpus")
+    if not isinstance(nano, int):
+        return {"action": "none", "reason": "Docker did not report the CPU limit", "want": target["cpus"]}, []
+    note = {"want": target["cpus"], "have": nano / NANO, "phase": target["phase"]}
+    if nano == round(target["cpus"] * NANO):
+        new_state.pop("jobs_cpu_failed", None)
+        return {"action": "none", "reason": f"already {target['cpus']:g} CPUs ({target['phase']})", **note}, []
+    if dry_run:
+        return {"action": "update", "reason": f"{target['phase']}: {target['cpus']:g} CPUs", "skipped": "dry run", **note}, []
+    run_docker = docker or _docker
+    log = {"at": datetime.fromtimestamp(now, timezone.utc).isoformat(), "event": "jobs_cpus", "container": JOBS_CPU_CONTAINER,
+           "from": nano / NANO, "to": target["cpus"], "phase": target["phase"], "day_state": target["state"]}
+    try:
+        result = run_docker("update", "--cpus", f"{target['cpus']:g}", JOBS_CPU_CONTAINER, timeout=30)
+        error = "" if result.returncode == 0 else redact(str(result.stderr or "").strip()[:200]) or f"exit {result.returncode}"
+    except (OSError, subprocess.SubprocessError) as exc:
+        error = type(exc).__name__
+    if not error:
+        new_state.pop("jobs_cpu_failed", None)
+        REST.log_row(state_dir, {**log, "result": "changed"})
+        return {"action": "update", "reason": f"{target['phase']}: {target['cpus']:g} CPUs", "result": "changed", **note}, []
+    if failed != target["cpus"]:
+        new_state["jobs_cpu_failed"] = target["cpus"]
+        REST.log_row(state_dir, {**log, "result": "failed", "error": error})
+    return ({"action": "update", "reason": f"{target['phase']}: {target['cpus']:g} CPUs", "result": "failed", **note},
+            [{"service": JOBS_CPU_SERVICE, "name": JOBS_CPU_CONTAINER, "action": "report",
+              "reason": f"{JOBS_CPU_FAILED} ({note['have']:g} to {target['cpus']:g}, {target['phase']}): {error}; "
+                        "the container keeps running as it is"}])
+
+
 def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, stream_reader=None) -> dict:
     conf = POLICY.load_conf()   # T-1532: the one ops.conf parser (scripts/mm_policy.py)
     now = time.time()
@@ -1778,6 +1868,14 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                      else "a deploy is running" if (paused or deploying) else ""))
     except Exception as exc:   # noqa: BLE001
         live_checks_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
+    try:   # T-3134: never breaks a watchdog run; tests (another data root) only decide, Docker is not called
+        jobs_cpu_note, jobs_cpu_actions = jobs_cpu_step(
+            raw, state, new_state, conf, now, dry_run=dry_run or data_root != DATA_ROOT, state_dir=state_dir,
+            blocked=("the stack is resting for the night" if resting else f"Docker is not answering ({stalled})" if stalled
+                     else "a deploy is running" if (paused or deploying) else ""))
+        actions += jobs_cpu_actions
+    except Exception as exc:   # noqa: BLE001
+        jobs_cpu_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     if resting or stalled or data_root != DATA_ROOT:   # tests: another data root, never Docker or a real rest
         rest_note = {"action": "none", "reason": "resting" if resting else "docker not answering" if stalled
                      else "not the production data root"}
@@ -1786,7 +1884,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
             rest_note = REST.rest_step(state, new_state, conf, now, dry_run=dry_run, maintenance=bool(paused or deploying),
                                        freeze_held=freeze_held,
                                        schedule=_load_schedule(), docker=_docker, launch=REST.launch_hidden,
-                                       state_dir=state_dir)
+                                       state_dir=state_dir, rebuild=REST.read_rebuild)
             # T-2344: the collector rests on its own once its after-close work is done (not when the whole stack does)
             if rest_note.get("result") != "rest started":
                 rest_note["collector"] = REST.collector_rest_step(
@@ -1794,7 +1892,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                     schedule=_load_schedule(), docker=_docker, launch=REST.launch_hidden, state_dir=state_dir)
         except Exception as exc:   # noqa: BLE001
             rest_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
-    report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "live_checks": live_checks_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
+    report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "live_checks": live_checks_note, "jobs_cpu": jobs_cpu_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
               "resting": bool(resting), "rest": rest_note, "start": start_note, "deploying": deploying,
               "ai_mode": ai_host["mode"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "actions": actions,
@@ -1870,8 +1968,11 @@ def main(argv: list[str] | None = None) -> int:
         lc = report.get("live_checks") or {}   # T-2685
         print(f"  live checks: {lc.get('action')} - {lc.get('reason', lc.get('error', ''))}"
               f"{' -> ' + str(lc.get('result', lc.get('skipped', ''))) if lc.get('action') == 'run' else ''}")
+        jc = report.get("jobs_cpu") or {}   # T-3134
+        print(f"  jobs CPU: {jc.get('action')} - {jc.get('reason', jc.get('error', ''))}"
+              f"{' -> ' + str(jc.get('result', jc.get('skipped', ''))) if jc.get('action') == 'update' else ''}")
         for a in report["actions"]:
-            print(f"  {a['service']}:{a['action']} - {a['reason']}{' -> ' + a.get('result', a.get('skipped', '')) if a['action'] == 'restart' else ''}")
+            print(f"  {a['service']}:{a['action']} -{a['reason']}{' -> ' + a.get('result', a.get('skipped', '')) if a['action'] == 'restart' else ''}")
     return exit_code(report)
 
 

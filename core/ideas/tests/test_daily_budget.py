@@ -4,7 +4,7 @@ from __future__ import annotations
 from shared.contracts import daily_budget as db
 from ideas import risk_budget as rb
 
-COSTS = rb.load_costs()
+COSTS = __import__('option_charges').costs_on_base(rb.load_costs(), None)   # T-3132: arithmetic on a fixed percent, not about the measured table
 A = {"status": "CLOSED", "name": "A", "realised_gross": -2340.00, "charges": 59.65}       # 110 -> 74, 1 lot
 B = {"status": "OPEN", "name": "B", "side": "BUY", "kind": "OPTION", "realised_gross": 0.0, "entry_charges": 27.11,
      "partial_exit_charges": 0.0, "avg_entry": 120.0, "open_quantity": 65, "current_stop": 96.0}

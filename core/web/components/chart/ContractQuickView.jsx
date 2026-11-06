@@ -60,8 +60,8 @@ export function ContractQuickView({contract}) {
     kind: position?.kind || contract.kind, underlying: position?.underlying || contract.underlying, label: view.title}),
   [target?.symbol, target?.exchange, contract.symbol, contract.exchange, contract.kind, contract.underlying, position?.kind, position?.underlying, view.title]);
   const underSymbol = pair?.mode === 'pair' ? pair.underlying.symbol : null;
-  const underLines = useMemo(() => (underSymbol ? paneLevels({role: 'underlying', symbol: underSymbol, trade: position, ideas: idea ? [idea] : []}).lines : []),
-    [underSymbol, position, idea]);
+  const underLines = useMemo(() => (underSymbol ? paneLevels({role: 'underlying', symbol: underSymbol, trade: position, ideas: idea ? [idea] : [], recordId: contract.ideaId ?? null}).lines : []),
+    [underSymbol, position, idea, contract.ideaId]);
   // A price line does not widen the price scale, so a stop below today's range was off the chart: two invisible series
   // at the lowest and highest level stretch the scale over every level (nothing is drawn for them).
   const t0 = candles[0]?.time, t1 = candles.at(-1)?.time;

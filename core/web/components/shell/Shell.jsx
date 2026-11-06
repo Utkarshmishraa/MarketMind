@@ -23,12 +23,15 @@ import GlobalAlerts from '../alerts-global/GlobalAlerts';
 import {ALERT_FOCUS_EVENT, ALERTS_SEEN_KEY, alertsClick} from '../alerts-global/alert-count';
 import CardGuide, {PageAbout} from '../CardGuide';
 import styles from './Shell.module.css';
-import Strip from './Strip';
+import Strip, {SoundSign} from './Strip';
 import MarketPanel from './MarketPanel';
-import StatusChips from './StatusChips';
+import StatusChips, {ChromeSign} from './StatusChips';
 import {CLOSED_PHASES, sessionView} from './market-panel';
 import {decisionsDownNotice} from './system-health';
-import {criticalNotice, railInitial, railReducer} from '@/lib/ui-core/rail.js';
+import {criticalNotice, ideaNotice, railInitial, railReducer} from '@/lib/ui-core/rail.js';
+import {BUILD_NOTICE, buildChanged, buildPlan, loadedBuild} from '@/lib/build-watch';
+import {clearChunkFlagWhenHealthy, noteBuilds} from '@/lib/page-crash';
+import {soundToggle} from '@/components/alerts-global/sound-toggle';
 import {quoteStaleLimit} from '@/lib/ui-core/age.js';
 import {breakpointFor} from '@/lib/ui-core/breakpoint.js';
 import {ContractQuickViewDrawer, ContractQuickViewProvider} from '../chart/quick-view-context';
@@ -143,7 +146,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const [rail, railDo] = useReducer(railReducer, LAYOUT.alertsRail.openOnLoad, railInitial);
   const [alerts, setAlerts] = useState({open: 0, critical: 0, state: 'loading', announce: '', focus: null, top: null, times: []});
   const onAlertSummary = useCallback((next) => setAlerts((old) => (old.open === next.open && old.critical === next.critical && old.state === next.state
-    && old.announce === next.announce && old.focus === next.focus && old.top?.id === next.top?.id && old.top?.line === next.top?.line
+    && old.announce === next.announce && old.focus === next.focus && old.top?.id === next.top?.id && old.top?.line === next.top?.line && old.idea?.id === next.idea?.id && old.idea?.line === next.idea?.line && old.idea?.count === next.idea?.count && old.idea?.more === next.idea?.more
     && String(old.times) === String(next.times) ? old : next)), []);
   // T-2507 (design 8.4.6): when this viewer last opened the rail, for the strip's "new since HH:MM" (this browser only)
   const [seenAt, setSeenAt] = useState(null);
@@ -260,8 +263,25 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const hideTitle = !KEEP_TITLE.has(pathname);
   // T-1475: the one Contract quick view of the app (opened from any page, the Alert box and the framed Desk)
   const quoteClosed = CLOSED_PHASES.has(sessionView(status, now).id);
-  const notice = criticalNotice(alerts, rail.open);
+  const notice = criticalNotice(alerts, rail.open) || ideaNotice(alerts, rail.open);
   const down = decisionsDownNotice(status);   // T-2132: the front door says decisions (the alert service) is not answering
+  // T-3111: a new build went live while this tab stayed open: a hidden tab with no audio running reloads, any other says so
+  const firstBuild = useRef('');
+  firstBuild.current = loadedBuild(firstBuild.current, status?.machine?.build);
+  const staleBuild = buildChanged(firstBuild.current, status?.machine?.build);
+  // T-3133: a crash records which build this tab runs and which the server runs; a healthy load ends the one chunk reload's guard
+  useEffect(() => { noteBuilds(firstBuild.current, status?.machine?.build); }, [status?.machine?.build]);
+  useEffect(() => clearChunkFlagWhenHealthy(), []);
+  useEffect(() => {
+    if (!staleBuild) return undefined;
+    const act = () => {
+      const sound = soundToggle.get();
+      if (buildPlan({changed: true, hidden: document.hidden, audioRunning: sound.ready && !sound.muted}) === 'reload') window.location.reload();
+    };
+    act();
+    document.addEventListener('visibilitychange', act);
+    return () => document.removeEventListener('visibilitychange', act);
+  }, [staleBuild]);
   // "Skip to alerts" opens the rail, then takes the focus into the Alert box once it is drawn
   const focusAlerts = useRef(false);
   const skipToAlerts = (event) => { event.preventDefault(); focusAlerts.current = true; railDo('open'); };
@@ -288,6 +308,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
           chips={<StatusChips status={status} now={now} risk={risk} learn={learn} />} />
         <div className={styles.mktSlot}>
           <MarketPanel status={status} now={now} risk={risk} />
+          <div className={styles.signs} data-testid="shell-signs"><SoundSign /><ChromeSign access={status?.machine?.access} /></div>
           {/* a waiting CRITICAL is never hidden by the closed rail (owner 29 Oct): one line, it opens the rail. T-2160: it
               lies over the Market & status strip (same height), never over the page: over the page top it covered drawer
               heads and card titles (t1666: Back and card clicks blocked). Its arrival still never moves the page. */}
@@ -297,9 +318,13 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
               <b>{down.text}</b><span>{down.line}</span>
             </p>
           ) : notice ? (
-            <button type="button" className={`${styles.critNotice} ui-plain`} data-testid="critical-notice" data-control="alerts"
+            <button type="button" className={`${styles.critNotice} ui-plain`} data-testid={notice.critical ? 'critical-notice' : 'idea-notice'} data-tone={notice.critical ? 'crit' : 'act'} data-control="alerts"
               aria-controls="shell-rail" aria-expanded={false} onClick={() => railDo('open')} title={notice.line || notice.text}>
               <b>{notice.text}</b>{notice.line ? <span>{notice.line}</span> : null}<span className={styles.critOpen}>Open alerts</span>
+            </button>
+          ) : staleBuild ? (
+            <button type="button" className={`${styles.critNotice} ui-plain`} data-testid="build-notice" data-tone="act" onClick={() => window.location.reload()} title={BUILD_NOTICE.line}>
+              <b>{BUILD_NOTICE.text}</b><span>{BUILD_NOTICE.line}</span><span className={styles.critOpen}>{BUILD_NOTICE.action}</span>
             </button>
           ) : null}
         </div>

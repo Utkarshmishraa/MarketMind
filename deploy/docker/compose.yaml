@@ -403,6 +403,9 @@ services:
       # whole trading day is held)
       MIA_TEST_DAY_REQUESTS_DIR: &test-day-requests /var/lib/mia/orchestrator/test-day/requests
       MIA_TEST_DAY_RUNS_DIR: &test-day-runs /var/lib/mia/jobs/test-day
+      # T-3103 Test a setup: requests and saved setups ideas writes (its own volume), the run folders jobs writes
+      MIA_SETUP_TEST_DIR: &setup-test-home /var/lib/mia/orchestrator/setup-test
+      MIA_SETUP_TEST_RUNS_DIR: &setup-test-runs /var/lib/mia/jobs/setup-test
       MIA_FREEZE_START: ${MIA_FREEZE_START:-}
       MIA_FREEZE_END: ${MIA_FREEZE_END:-}
     networks: [backend, kite-egress]
@@ -505,6 +508,8 @@ services:
     command: [uvicorn, trades.api:create_app, --factory, --host, 0.0.0.0, --port, "8002"]
     environment:
       <<: *python-environment
+      # T-3082: same as broker and market-data (T-2984 / T-2943): worker threads each kept their own glibc arena
+      MALLOC_ARENA_MAX: "2"
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       SERVER_API_BASE_URL: http://broker:8000
       APPROVAL_INBOX_URL: http://ideas:8001/api/ideas/inbox/events
@@ -531,9 +536,13 @@ services:
     # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
     # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
     # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
-    # Peak RSS 90 MiB (22 Oct 10:02 UTC; median 69 MiB) -> 192m (unchanged). Peak CPU 26% of one core (19 Oct) -> 1: never
+    # Peak RSS 90 MiB (22 Oct 10:02 UTC; median 69 MiB) then. Peak CPU 26% of one core (19 Oct) -> 1: never
     # below one full core, the start-up imports run on one core at 100% and fall between the one-minute samples.
-    mem_limit: 192m
+    # T-3082: session peaks by docker stats (watchdog memory.jsonl) 129 / 112 / 131 / 172 MiB on 3-6 Nov; 6 Nov 90% of the old
+    # 192m by 15:18, oom_kill 0. Held-trade alerts depend on this service, so an out-of-memory kill is the worst outcome:
+    # 2x 172 -> 352m. The T-3089 calendar's kept fills are not the reason (1.2 MB at today's 17 sessions, 14.6 MB at 100
+    # sessions x 200 fills, measured). Host: session peaks of all containers together 3.9-4.9 GiB of the VM's 11.7 GiB.
+    mem_limit: 352m
     cpus: 1
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8002/health/live', timeout=3)"]
@@ -671,6 +680,9 @@ services:
       # T-1392 Test a day: the requests (ideas' volume, read-only here) and the run folders this service writes
       MIA_TEST_DAY_REQUESTS_DIR: *test-day-requests
       MIA_TEST_DAY_RUNS_DIR: *test-day-runs
+      # T-3103 Test a setup: the requests (ideas' volume, read-only here) and the run folders this service writes
+      MIA_SETUP_TEST_DIR: *setup-test-home
+      MIA_SETUP_TEST_RUNS_DIR: *setup-test-runs
       MIA_FREEZE_START: ${MIA_FREEZE_START:-}
       MIA_FREEZE_END: ${MIA_FREEZE_END:-}
     volumes:
@@ -749,11 +761,14 @@ services:
       market-data: {condition: service_healthy}
     # Batch jobs (backtests) are CPU heavy: keep them from starving the live services. 17 Oct: the backtest-result
     # rebuild hit 3 GB and thrashed (equity phase, 50 of 755 symbols in ~45 min); heavy jobs run after the close, when the
-    # live services are idle (16 CPUs / 12 GB in WSL), so 6 GB and 4 CPUs; still bounded so a runaway job cannot starve them.
+    # live services are idle, so 6 GB; still bounded so a runaway job cannot starve them.
     # T-1417: unchanged (never below the current value). Peak RSS: no operational_reports sample; docker stats peak 739 MiB
     # / 108% CPU after the close, 22 Oct (the 17 Oct backtest rebuild reached 3 GB).
     mem_limit: 6g
-    cpus: 4
+    # T-3134 (owner 6 Nov): the CPU limit follows market time: deploy/ops.conf JOBS_CPUS_SESSION here, because a container
+    # recreated in session must be safe; the host watchdog then sets JOBS_CPUS_OFF_MARKET with `docker update --cpus`
+    # (no restart; compose does not see it as a change, so a later deploy recreates only for its own reasons).
+    cpus: 14
     healthcheck:
       test: [CMD, python, -c, "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/scheduler-heartbeat') < 180 else 1)"]
       interval: 30s
@@ -827,6 +842,7 @@ services:
       AIAD_OLLAMA_DOCKER_HOST: "1"
       AIAD_OLLAMA_HOST: windows_host
       AIAD_ANALYSIS_PROVIDERS: local
+      AIAD_NEWS_EMBED_BESIDE_MODEL: "1"   # T-3122 (owner 6 Nov): Ollama holds two models on the GPU (OLLAMA_MAX_LOADED_MODELS=2 on the host)
     volumes:
       - type: volume
         source: aiad-state

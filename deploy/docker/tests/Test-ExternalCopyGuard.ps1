@@ -5,6 +5,9 @@
 # Run: powershell -ExecutionPolicy Bypass -File deploy\docker\tests\Test-ExternalCopyGuard.ps1
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\DataVolumes.ps1')
+. (Join-Path $PSScriptRoot '..\RunDockerLock.ps1')
+# the gate starts this from a WSL folder: cmd.exe prints a UNC-path warning on stderr for the stub docker.cmd, which PowerShell 5.1 turns into an error
+Set-Location -LiteralPath $env:TEMP
 $work = Join-Path ([IO.Path]::GetTempPath()) ("external-copy-guard-" + [guid]::NewGuid().ToString('N'))
 $failures = 0
 function Check($ok, $what) { if ($ok) { Write-Host "ok   $what" } else { Write-Host "FAIL $what"; $script:failures++ } }
@@ -42,6 +45,93 @@ try {
     Check ($vc -match 'if \(Test-ExternalCopy -External \$external -Day \$d\.Name\) \{ Remove-Item') 'the retention removes a day only behind Test-ExternalCopy'
     $spec = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\data-volumes.json') -Raw | ConvertFrom-Json
     Check ([string]$spec.after_close.external_copy -ne '') 'data-volumes.json names the external copy folder'
+
+    # ── T-3084 (6 Nov 2026: a deploy waited 30 min on the Run-Docker lock while the after-close copy wrote to E:, and gave
+    # up): Volume-Copy.ps1 end to end with a stub docker, a stub copy script and test-only locks, fixed clock. ──
+    $dockerLock = "Global\MarketMind-RunDocker-t3084-$PID"; $externalLock = "Global\MarketMind-ExternalCopy-t3084-$PID"
+    $stubs = Join-Path $work 'stubs'; New-Item -ItemType Directory -Force -Path $stubs | Out-Null
+    $prefix = 't3084'
+    @(Get-MmDataVolumes -Prefix $prefix | ForEach-Object { $_.Name }) | Set-Content -LiteralPath (Join-Path $stubs 'volumes.txt') -Encoding ascii
+    Set-Content -LiteralPath (Join-Path $stubs 'docker.cmd') -Encoding ascii -Value @(
+        '@echo off'
+        'if "%~1"=="volume" ( type "%~dp0volumes.txt" & exit /b 0 )'
+        'if "%~1"=="inspect" ( echo MARKETMIND_BUILD_SHA=abc12345 & exit /b 0 )'
+        'echo {"files":1,"written_bytes":1,"raw_bytes":1}'
+        'exit /b 0')
+    # the stub copy script runs in its own process, as the real one does: it records which lock is free at that moment and
+    # writes the verified-copy marker for the days named in STUB_COPY_DAYS
+    $probe = Join-Path $work 'probe.txt'
+    $stubCopy = Join-Path $stubs 'copy.ps1'
+    Set-Content -LiteralPath $stubCopy -Encoding utf8 -Value @'
+param([string]$Target, [string]$Kind, [string]$LocalData, [switch]$LockHeldByCaller)
+function Free([string]$name) { $m = New-Object System.Threading.Mutex($false, $name); try { $got = $m.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $got = $true }; if ($got) { $m.ReleaseMutex() }; $m.Dispose(); return $got }
+$day = Get-ChildItem -LiteralPath (Join-Path $LocalData 'volume-backup') -Directory | Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2}$' } | Sort-Object Name | Select-Object -Last 1
+"docker_free=$(Free $env:STUB_DOCKER_LOCK) external_free=$(Free $env:STUB_EXTERNAL_LOCK) held_by_caller=$LockHeldByCaller newest=$($day.Name)" | Set-Content -LiteralPath $env:STUB_PROBE
+foreach ($d in ($env:STUB_COPY_DAYS -split ',' | Where-Object { $_ })) {
+    $dir = Join-Path $Target "$env:COMPUTERNAME-volume-backup-$d"; New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    Set-Content -LiteralPath (Join-Path $dir 'COPIED_FROM') -Value 'stub'
+}
+'@
+    function Run-VolumeCopy([string]$Root, [string]$Ext, [string]$CopyDays) {
+        $ErrorActionPreference = 'Continue'   # the exit code decides; PowerShell 5.1 would throw on a native stderr line
+        $env:STUB_DOCKER_LOCK = $dockerLock; $env:STUB_EXTERNAL_LOCK = $externalLock; $env:STUB_PROBE = $probe; $env:STUB_COPY_DAYS = $CopyDays
+        $savedPath = $env:PATH; $env:PATH = "$stubs;$env:PATH"
+        try {
+            $null = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot '..\Volume-Copy.ps1') -Mode after-close -Force `
+                -Now '2026-11-07T10:00:00+05:30' -Prefix $prefix -BackupRoot $Root -LockName $dockerLock -ExternalLockName $externalLock -External $Ext -CopyScript $stubCopy *>&1
+            return $LASTEXITCODE
+        } finally { $env:PATH = $savedPath }
+    }
+    function New-OldDay([string]$Root) {
+        $old = Join-Path $Root '2026-11-06'; New-Item -ItemType Directory -Force -Path $old | Out-Null
+        Set-Content -LiteralPath (Join-Path $old 'COMPLETE') -Value 'x'
+        return $old
+    }
+    $root1 = Join-Path $work 'data1\volume-backup'; $old1 = New-OldDay $root1; $ext1 = Join-Path $work 'ext1'
+    $code = Run-VolumeCopy $root1 $ext1 ''
+    Check ($code -eq 0) "the after-close copy runs with the stubs (exit $code)"
+    $seen = if (Test-Path -LiteralPath $probe) { Get-Content -LiteralPath $probe -Raw } else { '' }
+    Check ($seen -match 'docker_free=True') "the Run-Docker lock is free during the external copy, so a deploy need not wait ($seen)"
+    Check ($seen -match 'external_free=False') 'the external-copy lock is held during the external copy'
+    Check ($seen -match 'held_by_caller=True') 'the copy is told its caller holds that lock (no wait on itself)'
+    Check ($seen -match 'newest=2026-11-07') 'the external copy runs on the finished day folder (after the swap)'
+    Check (Test-Path -LiteralPath (Join-Path $root1 '2026-11-07\COMPLETE')) 'the day folder is finished'
+    Check (Test-Path -LiteralPath $old1) 'no verified copy on the external drive: the older day stays on D: (the prune is behind Test-ExternalCopy)'
+    $logged = @(Get-Content -LiteralPath (Join-Path $root1 'copies.jsonl') | ForEach-Object { $_ | ConvertFrom-Json })[-1]
+    Check ($logged.kept_no_external_copy -contains '2026-11-06') 'the log names the day kept for want of an external copy'
+    $root2 = Join-Path $work 'data2\volume-backup'; $old2 = New-OldDay $root2; $ext2 = Join-Path $work 'ext2'
+    Check ((Run-VolumeCopy $root2 $ext2 '2026-11-06') -eq 0 -and -not (Test-Path -LiteralPath $old2)) 'a verified copy of the older day allows its removal, after the copy ran'
+
+    # the external-copy lock keeps a second copy, a direct copy and Compact-Disks out; a held lock is a test holder process
+    $lockFile = (Resolve-Path (Join-Path $PSScriptRoot '..\RunDockerLock.ps1')).Path
+    $holdFor = 600   # far past the checks below under a loaded gate; the finally stops the holder as soon as they end
+    $ready = Join-Path $work 'holder-ready'
+    $holder = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-Command',
+        ". '$lockFile'; `$l = Enter-MmExternalCopyLock -Action holder -WaitMinutes 0.05 -Name '$externalLock'; Set-Content -LiteralPath '$ready' -Value x; Start-Sleep -Seconds $holdFor")
+    try {
+        $deadline = (Get-Date).AddSeconds(30)
+        while (-not (Test-Path -LiteralPath $ready) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+        Check (Test-Path -LiteralPath $ready) 'the test holder has the external-copy lock'
+        $refused = ''
+        try { $second = Enter-MmExternalCopyLock -Action second -WaitMinutes 0.01 -Name $externalLock; $second.ReleaseMutex(); $second.Dispose() } catch { $refused = $_.Exception.Message }
+        Check ($refused -match 'T-3084') "a second copy is refused while the external copy runs ($refused)"
+        $copyOut = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot '..\Copy-BackupToDrive.ps1') -Target (Join-Path $work 'ext3') -LocalData (Join-Path $work 'none') -LockName $externalLock -LockWaitMinutes 0.01 *>&1)
+        Check ($LASTEXITCODE -eq 1 -and "$copyOut" -match 'T-3084') 'a direct Copy-BackupToDrive waits and then refuses, nothing copied'
+        $savedPath = $env:PATH; $env:PATH = "$stubs;$env:PATH"
+        try {
+            $compactOut = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot '..\Compact-Disks.ps1') -DryRun -Now '2026-11-07T10:00:00+05:30' -ExternalLockName $externalLock *>&1)
+            Check ($LASTEXITCODE -eq 2 -and "$compactOut" -match 'copy to the external drive') 'Compact-Disks refuses during an external copy'
+        } finally { $env:PATH = $savedPath }
+    } finally {
+        if (-not $holder.HasExited) { Stop-Process -Id $holder.Id -Force -ErrorAction SilentlyContinue }
+        $holder.WaitForExit()
+    }
+    # the lock free: Compact-Disks passes that check and reaches its next one (the stub docker reports a container)
+    $savedPath = $env:PATH; $env:PATH = "$stubs;$env:PATH"
+    try {
+        $compactOut = @(& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot '..\Compact-Disks.ps1') -DryRun -Now '2026-11-07T10:00:00+05:30' -ExternalLockName $externalLock *>&1)
+        Check ($LASTEXITCODE -eq 2 -and "$compactOut" -match 'container' -and "$compactOut" -notmatch 'external drive') 'with no external copy running Compact-Disks goes on to its other checks'
+    } finally { $env:PATH = $savedPath }
 } finally {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }

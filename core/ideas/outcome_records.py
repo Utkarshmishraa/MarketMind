@@ -5,7 +5,7 @@ orders anything; no live rule reads it.
 One source of truth, extended, never copied:
 * the idea, its stable id and its immutable event history (WATCHLIST -> APPROACHING -> IDEA -> ACTIVATED -> exits) are
   the idea store's append-only ``idea_events`` (IdeaStore.save_ideas stamps, at signal time, the regime, the risk gate,
-  the backtest gate verdict, the market-now judgement, the intraday regime, the direction conflict, the side cap and the
+  the backtest gate verdict, the market-now judgement, the intraday regime, the direction conflict and the
   loss-filter checks on the entry event);
 * how it ended (R, rupees, exit) is the session outcomes read model (ideas/session_outcomes.build_row) and the paper
   result is the ONE paper ledger row (ideas/paper_ledger.py: its fills, costs and provenance);
@@ -59,7 +59,7 @@ STATES = {
     "TRIGGERED": "triggered", "READY_FOR_REVIEW": "ready for review", "PAPER_OPEN": "paper open",
     "TARGET_HIT": "target hit", "STOP_HIT": "stop hit", "MANAGED_PROFIT_EXIT": "managed profitable exit",
     "MANAGED_LOSS_EXIT": "managed losing exit", "TIME_EXIT": "time exit", "NEVER_TRIGGERED": "never triggered",
-    "INVALIDATED_BEFORE_ENTRY": "invalidated before entry", "MISSED_LATE": "missed (late)", "EXPIRED": "expired",
+    "INVALIDATED_BEFORE_ENTRY": "cancelled before entry", "MISSED_LATE": "missed (late)", "EXPIRED": "expired",
     "UNSCORABLE_DATA": "unscorable (data)",
 }
 # states that carry a result (the idea traded on paper and its horizon completed)
@@ -202,7 +202,7 @@ def confirmations(event: dict | None) -> dict:
 
 def contradictions(event: dict | None, checks: dict) -> list[str]:
     """Plain facts that spoke against the idea at the signal: a failed check, an opposite-direction idea live on the
-    same underlying (T-1353), the same-side cap (T-2014)."""
+    same underlying (T-1353)."""
     detail = (event or {}).get("detail") or {}
     evidence = detail.get("evidence") or {}
     out = [f"{name}: {c.get('why') or 'failed'}" for name, c in sorted(checks.items())
@@ -210,9 +210,6 @@ def contradictions(event: dict | None, checks: dict) -> list[str]:
     conflict = evidence.get("direction_conflict")
     if isinstance(conflict, dict):
         out.append(f"direction conflict: {conflict.get('label') or conflict.get('other_word') or 'opposite idea live'}")
-    cap = evidence.get("side_cap")
-    if isinstance(cap, dict) and cap.get("capped"):
-        out.append(f"side cap: {cap.get('label') or 'too many open ideas on this side'}")
     return out
 
 
@@ -229,9 +226,6 @@ def watch_reason(event: dict | None, card: dict | None) -> str | None:
     intraday = evidence.get("intraday_regime")
     if isinstance(intraday, dict) and intraday.get("held"):
         return intraday.get("label") or "against the intraday regime"
-    cap = evidence.get("side_cap")
-    if isinstance(cap, dict) and cap.get("capped"):
-        return cap.get("label") or "same-side cap"
     if detail.get("backtest_hold") is not None:
         return "held by the backtest gate"
     if (card or {}).get("status") in WATCH_STATUSES:

@@ -253,17 +253,14 @@ def find_setups(ctx: DailyContext, params: dict) -> list[EquitySetup]:
     vr = f"{ctx.volume_ratio:.1f}x" if ctx.volume_ratio else "n/a"
     setups: list[EquitySetup] = []
 
-    min_score = (params.get("notifications") or {}).get("min_equity_score")
-
     def add(side: str, family: str, trigger: float, reasons: list[str]) -> None:
         distance = (trigger - ctx.close) / ctx.atr if side == "BUY" else (ctx.close - trigger) / ctx.atr
         if 0 <= distance <= eq["approach_atr"]:
             breakdown = score_parts(ctx, side, distance, params)
             score = breakdown["total"]
-            # T-876: the score, its weights and the inbox minimum have no primary source; the card says so, and names
-            # the long high by the sessions actually used (a 52-week high only with 252 sessions)
-            notes = [f"setup score {score:.1f} (UNCALIBRATED weights"
-                     + (f"; inbox minimum {min_score} (UNCALIBRATED)" if min_score is not None else "") + ")"
+            # T-876: the score and its weights have no primary source; the card says so, and names the long high by the
+            # sessions actually used (a 52-week high only with 252 sessions). T-3110: shown, never a cut
+            notes = [f"setup score {score:.1f} (UNCALIBRATED weights)"
                      + (f"; extreme vs the {ctx.long_high_label} {ctx.hh252:,.2f}" if side == "BUY" else "")]
             if not ctx.tick_size:
                 notes.append(f"price tick {equity_tick(ctx)} assumed from NSE's price bands (instrument tick_size not "

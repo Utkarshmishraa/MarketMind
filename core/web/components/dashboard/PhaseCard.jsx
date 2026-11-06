@@ -72,7 +72,10 @@ export function briefMarketLines(plan, today = null) {
 export function phaseCardView(phase, plan, gift = null) {
   const view = phaseCardBase(phase, plan);
   const line = giftLine(gift);
-  return view && line ? {...view, lines: [line, ...view.lines]} : view;
+  // T-3167: each idea held to the next open, with GIFT NIFTY's implied open against its side
+  const held = (plan?.held_overnight?.rows || []).map(row => row.line).filter(Boolean);
+  const top = [...(line ? [line] : []), ...held];
+  return view && top.length ? {...view, lines: [...top, ...view.lines]} : view;
 }
 
 function phaseCardBase(phase, plan) {

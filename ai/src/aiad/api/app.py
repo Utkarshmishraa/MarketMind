@@ -80,6 +80,10 @@ class AskMarketMindRequest(BaseModel):
 ASK_WAIT_SECONDS = 110.0      # under the web write proxy's 120 s; a slower answer says so instead of hanging
 
 
+class NewsWatchRequest(BaseModel):
+    symbols: list[str] = Field(max_length=500)
+
+
 class RetentionRequest(BaseModel):
     """T-159: change the request detail window. None = back to the machine default (AIAD_REQUEST_DETAIL_DAYS).
     Without confirm=true nothing changes; the answer shows what would be compacted."""
@@ -518,7 +522,8 @@ def create_app(
 
     @app.get("/v1/news")
     def news_page(region: str = "IN", large_only: bool = False, include_us_macro: bool = True, min_sources: int = 1,
-                  offset: int = 0, limit: int = 18, window_hours: int = 72, client: str = Depends(client_guard)) -> dict:
+                  offset: int = 0, limit: int = 18, window_hours: int = 72, linked_only: bool = False,
+                  about: str = "", client: str = Depends(client_guard)) -> dict:
         """A page of stored stories (contract aiad.news.v1). Never fetches feeds itself: the news job is the writer."""
         import sqlite3
 
@@ -532,7 +537,7 @@ def create_app(
             try:
                 body = news_store.page(conn, region=region, large_only=large_only, include_us_macro=include_us_macro,
                                        min_sources=max(1, min(100, min_sources)), offset=offset, limit=limit,
-                                       window_hours=window_hours)
+                                       window_hours=window_hours, linked_only=linked_only, about=about)
             finally:
                 conn.close()
         except sqlite3.Error as exc:
@@ -574,28 +579,55 @@ def create_app(
             raise HTTPException(status_code=404, detail="news item not found")
         return story
 
-    summaries_lock = threading.Lock()
+    @app.get("/v1/news/items/{key}/briefing")
+    def news_briefing(key: str, client: str = Depends(client_guard)) -> dict:
+        """T-3109: a story's briefing as stored right now (its checked summary, earlier related stories), at once: a read
+        never waits for a model. A missing one is asked for (bounded queue); "no briefing yet" is an answer, not an error."""
+        import sqlite3
 
-    @app.post("/v1/news/summaries")
-    def news_summaries(client: str = Depends(client_guard)) -> dict:
-        """T-2151: summarise the newest unsummarised stories with the local model (MIA's after-close chain job
-        news_summaries, before the night rest stops Ollama). The jobs client's run grant (knowledge/intake, the same as
-        the knowledge refresh); one run at a time (409). A model failure leaves stories unsummarised, never an error."""
+        from aiad.news import briefing as news_briefing_module
         from aiad.news import store as news_store
-        from aiad.news import summaries as news_summaries_module
 
-        require_capability(client, "knowledge/intake")
-        if not summaries_lock.acquire(blocking=False):
-            raise HTTPException(status_code=409, detail="a news summary run is already running")
+        require_capability(client, "news/read")
+        if not re.fullmatch(r"[0-9a-f]{32}", key):
+            raise HTTPException(status_code=404, detail="news item not found")
         try:
-            conn, obs = news_store.connect(), open_db()   # obs: the model observation rows of each call
+            conn = news_store.connect()
             try:
-                return news_summaries_module.run_once(conn, news_summaries_module.local_runner(obs))
+                body = news_briefing_module.view(conn, key)
             finally:
                 conn.close()
-                obs.close()
+        except sqlite3.Error as exc:
+            return {"schema_version": news_briefing_module.SCHEMA, "key": key, "status": "UNAVAILABLE",
+                    "reason": f"the AI news store could not be read ({type(exc).__name__})"}
+        if body is None:
+            raise HTTPException(status_code=404, detail="news item not found")
+        return body
+
+    @app.post("/v1/news/briefings/watch")
+    def news_briefing_watch(body: NewsWatchRequest, client: str = Depends(client_guard)) -> dict:
+        """T-3109: the symbols whose stories get a briefing before anyone opens them (the broker's holdings, today's ideas).
+        Symbols only, no quantity; kept in the news store and used for nothing else. The run grant, as the knowledge intake."""
+        from datetime import UTC, datetime
+
+        from aiad.news import briefing as news_briefing_module
+        from aiad.news import store as news_store
+
+        require_capability(client, "knowledge/intake")
+        conn = news_store.connect()
+        try:
+            return {"status": "OK", "symbols": news_briefing_module.save_watch(conn, body.symbols, datetime.now(UTC))}
         finally:
-            summaries_lock.release()
+            conn.close()
+
+    @app.post("/v1/news/embed")
+    def news_embed(client: str = Depends(client_guard)) -> dict:
+        """T-3109 / T-3119: the after-close chain job news_vectors: Qwen's day is done, so the day's reports get their
+        meaning vectors (one queued task, aiad.news.briefing). The jobs client's run grant (knowledge/intake)."""
+        from aiad.news import briefing as news_briefing_module
+
+        require_capability(client, "knowledge/intake")
+        return {"status": "OK", "queued": news_briefing_module.embed_after_close()}
 
     def _aiad_jobs() -> list[dict]:
         """The one job list (Jobs page and the operations summary): news (the AI app is the one writer), evidence intake,

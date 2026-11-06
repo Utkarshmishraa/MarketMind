@@ -11,6 +11,8 @@ import { loadChartLibrary } from '@/lib/chart-library';   // T-2103: the one loa
 // load fits the content, later loads keep the user's scroll / zoom.
 // T-853: optional `overlays` ([{id, color, points: [{time, value}]}], line series on the price pane) and `lines`
 // ([{price, title, color, lineWidth, lineStyle}], price lines), so a second chart can show indicators and levels too.
+// T-3129: optional `markers` (the library's series markers, in time order), and an overlay's `scale` puts it on another price
+// scale (the volume pane's 'vol').
 /** T-1124: only bars with a time and four finite prices (lightweight-charts throws 'Value is null' on a missing one). Pure. */
 // T-1510: an explicit whitespace bar ({time, whitespace: true}, pairing.withWhitespace) passes as a time without prices,
 // so the two charts of a pair carry the same bar times and their candles stand under each other.
@@ -34,13 +36,14 @@ export function liveOnlyChange(prev, next) {
   return a.time === b.time && a.close === b.close && a.high === b.high && a.low === b.low && Boolean(a.whitespace) === Boolean(b.whitespace);
 }
 
-export default function CandlesChart({ candles, contractKey, height = 380, volume = false, label, overlays = null, lines = null, timeSync = null }) {
+export default function CandlesChart({ candles, contractKey, height = 380, volume = false, label, overlays = null, lines = null, timeSync = null, markers = null }) {
   const box = useRef(null);
   const chart = useRef(null);
   const series = useRef({});
   const fitted = useRef(false);
   const libRef = useRef(null);
   const priceLines = useRef([]);
+  const markerSet = useRef(null);
   const applyRef = useRef(() => {});
 
   useEffect(() => {
@@ -67,6 +70,7 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
       chart.current = c;
       libRef.current = mod;
       series.current.candle = c.addSeries(mod.CandlestickSeries, candleColors(pal));
+      markerSet.current = mod.createSeriesMarkers(series.current.candle, []);
       if (volume) {
         series.current.volume = c.addSeries(mod.HistogramSeries, { priceFormat: { type: 'volume' }, priceScaleId: 'vol', color: pal.neutral });
         c.priceScale('vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
@@ -87,7 +91,7 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
       if (ro) ro.disconnect();
       if (unsync) unsync();
       if (chart.current) { try { chart.current.remove(); } catch { /* already gone */ } }
-      chart.current = null; series.current = {}; priceLines.current = [];
+      chart.current = null; series.current = {}; priceLines.current = []; markerSet.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contractKey, height, volume, timeSync]);
@@ -101,13 +105,14 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
     // T-1121: a live tick changes only the last (forming) bar. Then update that bar alone instead of re-setting every series
     // and re-creating the price lines on each tick (the Charts tab churned ~250 MB per 30 s and grew to 14.9 GB in a day).
     const prev = appliedRef.current;
-    if (prev && prev.overlays === overlays && prev.lines === lines && list.length && liveOnlyChange(prev.list, list)) {
+    if (prev && prev.overlays === overlays && prev.lines === lines && prev.markers === markers && list.length && liveOnlyChange(prev.list, list)) {
       const c = list.at(-1);
-      try { series.current.candle.update(barData(c)); appliedRef.current = { list, overlays, lines }; return; }
+      try { series.current.candle.update(barData(c)); appliedRef.current = { list, overlays, lines, markers }; return; }
       catch { /* out of order: fall through to a full repaint */ }
     }
-    appliedRef.current = { list, overlays, lines };
+    appliedRef.current = { list, overlays, lines, markers };
     series.current.candle.setData(list.map(barData));
+    markerSet.current?.setMarkers(markers || []);
     if (series.current.volume) series.current.volume.setData(list.filter(c => !c.whitespace && typeof c.volume === 'number' && Number.isFinite(c.volume)).map(c => ({ time: c.time, value: c.volume })));
     const mod = libRef.current;
     const want = new Map((overlays || []).map(o => [`ov:${o.id}`, o]));
@@ -115,7 +120,7 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
       if (!want.has(key)) { series.current[key].setData([]); }
     }
     for (const [key, o] of want) {
-      if (!series.current[key] && mod) series.current[key] = chart.current.addSeries(mod.LineSeries, { color: o.color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      if (!series.current[key] && mod) series.current[key] = chart.current.addSeries(mod.LineSeries, { color: o.color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...(o.scale ? { priceScaleId: o.scale } : {}) });
       series.current[key]?.setData(o.points || []);
     }
     priceLines.current.forEach(h => { try { series.current.candle.removePriceLine(h); } catch { /* already gone */ } });

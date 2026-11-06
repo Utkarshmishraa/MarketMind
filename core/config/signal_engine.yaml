@@ -26,6 +26,22 @@ universe:
   # tokens come from market-data's cached Kite instrument master (instruments-NSE / -NFO), never a Kite call.
   core_indices: ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "INDIA VIX"]   # F&O root (shared.contracts.kite_names) or NSE index name
   core_fno_underlyings: true  # every stock with NFO options in the cached master (the ideas option lane's candidates)
+  # T-3050 (owner 6 Nov 2026): the stocks with no options that ideas' daily scan watches, on the socket for tick tape and 1m
+  # bars only (no warm-up, rules or scanner): 172-311 of them a day and 439 different ones in 10 scans, so the whole list
+  # above ideas' own floors, not the day's few. Ranked by 20-session turnover from universe/day; the first to go when
+  # ws.instrument_ceiling is short. A load control, UNCALIBRATED. The floors equal ideas.yaml universe (a test keeps them equal).
+  # evening_list (owner 7 Nov 2026): the list the after-close job wrote for exactly today (ideas/evening_stream_list.py: the
+  # scan's stocks without options and open ideas, what ideas will watch today) replaces the ranking; 253 names on average
+  # over 16 sessions with all 96 idea stocks on it. The ranking stays the fallback: a missing or stale file. System health
+  # says which is in use (capacity.stream_list).
+  stream_stocks:
+    enabled: true
+    max_stocks: 500
+    lookback_sessions: 20
+    min_sessions: 60
+    min_price: 50
+    min_avg_turnover_cr: 5
+    evening_list: true
 ws:
   connections: 1              # hard-asserted <= 1 (Kite allows 3 per key)
   mode: full
@@ -35,6 +51,10 @@ ws:
   stale_after_s: 10
   symbol_live_after_s: 180   # review 23 Oct: one symbol counts as still ticking when it ticked this recently (idle minutes)
   watch_max: 1000            # T-1314: leased contracts on top of the universe; Kite allows 3000 per connection
+  # T-3050: everything pinned + the whole of watch_max stays inside this; 300 under Kite's "up to 3000 instruments on a single
+  # WebSocket connection" (https://kite.trade/docs/connect/v3/websocket/, retrieved 2026-11-06). A safety margin, UNCALIBRATED
+  instrument_ceiling: 2700
+  instrument_warn_pct: 80    # /health instrument_capacity.level warn, and a log line, at this share of Kite's 3000. UNCALIBRATED
 leases:                       # T-1552 / T-1553 stage 3: decisions lease the option contracts of active ideas and open positions
                               # into the ONE WebSocket; the engine builds their 1m bars and records their tick tape (replay proof)
   enabled: true

@@ -159,7 +159,7 @@ def _tape_line(ts, tsym, bid, ask, oi=50_000, lot=50, strike=100.0, source="KITE
 
 def _costs():
     import option_charges
-    return option_charges.load_costs()
+    return option_charges.costs_on_base(option_charges.load_costs(), None)
 
 
 def test_t2999_a_stock_option_quote_on_the_tape_gives_a_measurable_spread(tmp_path):

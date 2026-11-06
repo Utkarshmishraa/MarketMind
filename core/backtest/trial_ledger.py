@@ -30,6 +30,10 @@ from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its fo
 
 STUDY_REGISTER = Path(__file__).resolve().parent / "research_trials.jsonl"
 STUDY_KEY = ("ticket", "study", "layer", "variant", "config_version")
+# T-3123 (owner, 6 Nov 2026): tries of Test a setup count per setup in their own research file (backtest.setup_runs TRIES_FILE),
+# not in the certification count of every family; a promoted setup carries its total. Rows of it already written stay on file
+# and leave the count here.
+OWN_COUNT_FAMILIES = ("ALERT_FILTER_EMA_ST",)
 
 
 def append_jsonl(path: Path, rows: list[dict]) -> None:
@@ -73,8 +77,9 @@ def ledger_path(root: Path | None = None) -> Path:
 
 
 def all_trials(path: Path, register: Path = STUDY_REGISTER) -> list[dict]:
-    """The runtime ledger's rows followed by the study register's: the one trial count."""
-    return read_rows(path) + read_rows(register)
+    """The runtime ledger's rows followed by the study register's: the one trial count (T-3123: without the setups, which
+    count in their own file)."""
+    return [r for r in read_rows(path) + read_rows(register) if r.get("family") not in OWN_COUNT_FAMILIES]
 
 
 def study_rows(ticket: str, module: str, layers: list[str], evaluated_at: str, config_version: str,

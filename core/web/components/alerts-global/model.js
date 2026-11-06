@@ -9,19 +9,30 @@ import {planServiceEffects} from './service-alerts';
 // The /monitor URLs: ./monitor-paths.js (the web app's one GET /monitor module).
 export const ACKS_PATH = '/api/ideas/alerts/acks';
 export const ACK_PATH = '/api/ideas/alerts/ack';
-export const DAY_POLICY_PATH = '/api/ideas/desk/day-policy';
 export const ALERTS_POLL_MS = 15000;
 /** The alerts poll period now: PUSH_SAFETY_MS while the event stream is open, else ALERTS_POLL_MS; off-market (the shell's
  *  session/mode answer, lib/poll-cadence) at least PUSH_SAFETY_MS, a hidden tab included (time-awareness G10 #10: a hidden
  *  tab polled every 15 s all night while the stream was down). The poll footer's stale mark uses the same period. */
 export const alertsPollMs = (pushOpen = false, session = undefined) =>
   sessionPeriod(pushOpen ? deskPoll.PUSH_SAFETY_MS : ALERTS_POLL_MS, session, deskPoll.PUSH_SAFETY_MS);
+// T-3092: a hidden owner tab with the stream open still reads this often (a lost change hint never costs a whole safety period)
+export const HIDDEN_OWNER_SAFETY_MS = 60000;
+/** How long the shell waits between alert reads: visible tabs as before; a hidden owner tab at the safety period. */
+export const shellPollMs = (hidden, pushOpen) => (hidden && pushOpen ? HIDDEN_OWNER_SAFETY_MS : alertsPollMs(pushOpen));
+/** T-3092: a stream frame that says an alert was raised: it wakes a hidden owner tab at once. */
+export function isAlertRaised(ev) {
+  let hint = ev?.data;
+  if (typeof hint === 'string') { try { hint = JSON.parse(hint); } catch { return false; } }
+  return Boolean(hint) && hint.type === 'alert_raised';
+}
 export const FIRED_KEY = 'mm-alert-fired';   // ids an owner tab (or the desk) already handled, per IST day, same origin
 export const ACKED_KEY = 'mm-alert-acked';   // ids acknowledged in this browser, per IST day (server acks are read too)
 export const RECEIVED_KEY = 'mm-alert-received';   // T-2404: id -> ms this browser first received the alert, per IST day
 export const PREFS_KEY = fx.PREFS_KEY;       // T-909: the one sound on / off (shared with /orchestrator-ui on this origin)
-// The shell plays the desk's three sound families only (siren = stop / money at risk, coins = exit as planned, chime = idea).
-export const SHELL_SOUNDS = Object.freeze(['siren', 'coins']);
+// The shell's sound families for your trades (siren = stop / money at risk, coins = exit as planned, T-3111 consider = a
+// stale price or a failed monitoring pass: nothing is watching this trade; it was marked handled with no sound, so "not
+// being watched" was silent); an idea's notification (everyEvent, T-3092) plays its own sound.
+export const SHELL_SOUNDS = Object.freeze(['siren', 'coins', 'consider']);
 
 const num = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
 const str = (v) => (v === null || v === undefined ? '' : String(v));
@@ -47,8 +58,18 @@ export function readDaySet(storage, key, day) {
     return new Set(v && v.day === day && Array.isArray(v.ids) ? v.ids.map(String) : []);
   } catch { return new Set(); }
 }
-export function writeDaySet(storage, key, day, set) {
-  try { storage?.setItem(key, JSON.stringify({day, ids: [...set].slice(-500)})); } catch { /* preference store blocked */ }
+const DAY_SET_MAX = 500;
+/** T-3114: the ids a day set keeps past its cap: every id still in the payload (``listed``), else the alert would ring
+ *  again; only ids no longer listed are pruned, oldest first. */
+export function dayIdsToKeep(set, listed = new Set()) {
+  const ids = [...set];
+  if (ids.length <= DAY_SET_MAX) return ids;
+  const gone = ids.filter((id) => !listed.has(id));
+  const drop = new Set(gone.slice(0, Math.min(gone.length, ids.length - DAY_SET_MAX)));
+  return ids.filter((id) => !drop.has(id));
+}
+export function writeDaySet(storage, key, day, set, listed) {
+  try { storage?.setItem(key, JSON.stringify({day, ids: dayIdsToKeep(set, listed)})); } catch { /* preference store blocked */ }
 }
 
 /** T-2404: id -> ms when this browser first received each alert (per IST day, kept across reloads and shared by the
@@ -88,8 +109,9 @@ export function evaluate({monitor, now, fired = new Set(), acked = () => false, 
   if (!monitor) return {effects: [], ctx: null};
   const ctx = fxContext({monitor, now, fired, acked, prefs, soundReady});
   // T-911: the Desk checks come from the one alert service (monitor.alerts_derived), with the ids the desk uses
-  const effects = fx.plan(fx.classify({now, alerts: monitor.alerts || [], active: monitor.active || [], day: fx.istDayOf(now), derived: monitor.alerts_derived,
+  const planned = fx.plan(fx.classify({now, alerts: monitor.alerts || [], active: monitor.active || [], day: fx.istDayOf(now), derived: monitor.alerts_derived,
     receivedAt: received ? (id) => received.get(id) : undefined}), ctx);
+  const effects = fx.applyFlow(planned, monitor.alerts_policy?.idea_flow);   // T-3092: how loudly ideas arrive; every row stays
   // T-2126: the watchdog's service alerts (all CRITICAL), planned by the same alerts-fx rules (./service-alerts); they
   // join after the trade CRITICALs, so plan's most-severe-first order holds
   const service = planServiceEffects(monitor, now, ctx);
@@ -113,6 +135,7 @@ export function bannerItems(effects, monitor, now) {
       id: e.id, event: e.event, severity: e.severity, source: e.source, label: e.label, text: e.text,
       // T-1115: alerts-fx sets a STOP_HIT's detail only after a trail ("Trailing stop reached: … · Trail history: …")
       ...(e.event === 'STOP_HIT' && e.detail ? {trail: e.detail} : {}),
+      ...(e.everyEvent && e.detail ? {verification: e.detail} : {}),   // T-3092: 'Not verified: ...' or 'Ready, verified'
       contract: str(e.tradingsymbol || row?.tradingsymbol || e.symbol), symbol: e.symbol,
       stop: num(row ? fx.rowStop(row) : null), ltp: num(row?.ltp),   // T-2050: the stop in force (alerts-fx rowStop)
       ...(timestampAge(t, now).title ? {ageTitle: timestampAge(t, now).title} : {}),
@@ -129,7 +152,8 @@ export function bannerLine(item) {
   const stop = price(item.stop);
   const what = item.event === 'STOP_HIT' && item.trail ? item.trail
     : item.event === 'STOP_HIT' && stop ? `rule stop ${stop} reached`
-    : item.event === 'STOP_APPROACHING' && stop ? `stop ${stop} approaching` : item.label;
+    : item.event === 'STOP_APPROACHING' && stop ? `stop ${stop} approaching`
+    : item.verification ? `${item.label}: ${item.verification}` : item.label;
   return [item.contract, what, price(item.ltp) ? `LTP ${price(item.ltp)}` : null, ageLabel(item.ageS), 'your decision']
     .filter(Boolean).join(' · ');
 }
@@ -194,4 +218,52 @@ export function activeSnoozes(acks, now) {
 }
 
 /** The sounds the owner tab plays for this evaluation: new effects with a siren / coins sound (alerts-fx decided mute etc.). */
-export const soundsToPlay = (effects) => (effects || []).filter((e) => e.isNew && e.sound && SHELL_SOUNDS.includes(e.sound));
+export const soundsToPlay = (effects) => (effects || []).filter((e) => e.isNew && e.sound && (e.everyEvent || SHELL_SOUNDS.includes(e.sound)));
+
+export const handledIds = fx.handledIds;
+
+/** T-3092: what the sound queue does now. Ready, verified first, then by rank, the group's notice last; one sound at a time
+ *  (coalesce spaces them). {drop: acknowledged, no sound; merged: older than ``freshMs`` (a tab that just opened or unlocked):
+ *  one sound for them all; next: the next idea to ring}. Pure. */
+export function nextRings(queue, now, isAcked, freshMs) {
+  const rank = (e) => (e.flow === 'group' ? -Infinity : e.verified ? Infinity : e.rank ?? -1);
+  const list = [...queue].sort((a, b) => rank(b) - rank(a));
+  const drop = list.filter((e) => isAcked(e.id));
+  const open = list.filter((e) => !isAcked(e.id));
+  const old = (e) => now - (e.firedAt ?? e.at ?? now) > freshMs;
+  return {drop, merged: open.filter(old), next: open.find((e) => !old(e)) || null};
+}
+
+/** T-3114: the sound queues of a tab that no longer plays are empty (the owner tab plays them: they are not handled), and so
+ *  are yesterday's. q = {pending, rings, queueDay}. */
+export function rollSoundQueues(q, owner, day) {
+  if (!owner || (q.queueDay && q.queueDay !== day)) { q.pending.clear(); q.rings.clear(); }
+  q.queueDay = day;
+}
+
+/** T-3114: on each payload a queued sound stays only while its alert is still open and not handled elsewhere: not resolved,
+ *  acknowledged, snoozed, dismissed (plan: visual 'none') or played by another tab (the fired set). */
+export function pruneSoundQueue(queue, effects, fired) {
+  const open = new Set((effects || []).filter(fx.isOpenEffect).map((e) => e.id));
+  for (const id of [...queue.keys()]) if (!open.has(id) || fired.has(id)) queue.delete(id);
+  return queue;
+}
+
+/** T-3114: one pass of the sound queues. q.pending = id -> {eff, at}: sounds about your trades, first, and marked handled only
+ *  once played (or when past ``freshMs``, acknowledged or muted); q.rings = the ideas (nextRings). ``play(eff)`` -> played;
+ *  ``fired`` is updated in place; returns whether it changed. */
+export function drainSounds(q, {fired, isAcked, muted, now, freshMs, play, onPlayed = () => {}}) {
+  const before = fired.size;
+  const done = (queue, id) => { queue.delete(id); fired.add(id); };
+  const gone = (id) => muted || fired.has(id) || isAcked(id);
+  for (const [id, p] of [...q.pending]) {
+    // T-3111: a critical sound is never silenced for being late (plan's Q-009 rule): it plays once unless acknowledged
+    if (gone(id) || (now - p.at > freshMs && p.eff?.severity !== 'critical')) done(q.pending, id);
+    else if (play(p.eff)) { done(q.pending, id); onPlayed(p.eff); }
+  }
+  const {drop, merged, next} = nextRings(q.rings.values(), now, gone, freshMs);
+  drop.forEach((e) => done(q.rings, e.id));
+  if (merged.length) { if (play(merged[0])) merged.forEach((e) => done(q.rings, e.id)); }
+  else if (next && play(next)) done(q.rings, next.id);
+  return fired.size !== before;
+}

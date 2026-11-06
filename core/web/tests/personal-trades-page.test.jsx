@@ -457,9 +457,38 @@ describe('calendar from the served session schedule', () => {
     // a day the schedule reader cannot answer is unverified, never guessed from the weekday
     const unread = { ...config.schedule, session_days: { days: {}, special: {} } };
     expect(tradingMonth('2026-11', unread, []).flat().find(c => c?.date === '2026-11-09')).toMatchObject({ kind: 'unverified' });
-    const html = renderToStaticMarkup(<TradingCalendar months={['2026-11']} schedule={config.schedule} cells={[{ date: '2026-11-08', net_pnl: 250, n_trades: 1 }]} />);
+    const html = renderToStaticMarkup(<TradingCalendar months={['2026-11']} schedule={config.schedule} calendar={{days: [{ date: '2026-11-08', net_pnl: 250, n_sells: 1 }]}} />);
     expect(html).toContain('data-kind="special"');
     expect(html).not.toContain('P&amp;L on a non-trading day');
+  });
+  const booked = {
+    days: [{date: '2026-11-05', gross: 1000, charges: 100, net_pnl: 900, n_sells: 3, n_part_sales: 2, n_unpriced: 1, n_charges_unknown: 0, n_older: 0},
+      {date: '2026-11-06', gross: 500, charges: 50, net_pnl: 450, n_sells: 1, n_part_sales: 0, n_unpriced: 0, n_charges_unknown: 0, n_older: 1}],
+    months: [{month: '2026-11', gross: 1500, charges: 150, net_pnl: 1350, n_unpriced: 1, days: 2}],
+    open_today: {date: '2026-11-06', gross: 29073.25, open_legs: 8, label: 'open legs now, not booked'},
+  };
+  it('T-3089: a cell is booked after charges; its tooltip names gross, charges and part-sales; an unknown price shows the known part', () => {
+    const html = renderToStaticMarkup(<TradingCalendar months={['2026-11']} schedule={config.schedule} calendar={booked} />);
+    expect(html).toContain('2026-11-05: booked after charges');
+    expect(html).toMatch(/gross \+?₹?1,000/);
+    expect(html).toMatch(/charges ₹?100/);
+    expect(html).toContain('2 part-sales included');
+    expect(html).toContain('1 unpriced');
+    expect(html).toContain('older record');
+  });
+  it('T-3089: today alone carries the open-leg figure, labelled and apart from the booked figure', () => {
+    const cells = tradingMonth('2026-11', config.schedule, booked.days, booked.open_today).flat();
+    expect(cells.find(c => c?.date === '2026-11-06')).toMatchObject({net: 450, open: {gross: 29073.25}});
+    expect(cells.find(c => c?.date === '2026-11-05').open).toBeNull();
+    const html = renderToStaticMarkup(<TradingCalendar months={['2026-11']} schedule={config.schedule} calendar={booked} />);
+    expect(html.match(/data-testid="calendar-open"/g)).toHaveLength(1);
+    expect(html).toContain('not booked until sold');
+  });
+  it('T-3089: the month total is the served sum of the cells; fills that cannot be read are said', () => {
+    const html = renderToStaticMarkup(<TradingCalendar months={['2026-11']} schedule={config.schedule} calendar={{...booked, reason: 'your recorded fills could not be read now'}} />);
+    expect(html).toContain('data-testid="calendar-month-total"');
+    expect(html).toMatch(/booked after charges \+?₹?1,350/);
+    expect(html).toContain('your recorded fills could not be read now');
   });
 });
 
@@ -728,7 +757,7 @@ describe('trade file reads in one look (key figures, summary tooltip, Details cl
     expect(html).toMatch(/data-testid="trade-sentence">You bought 1 lot \(65 qty\) of NIFTY 13th w OCT 25150 CE/);
     expect(keyCards(C2, { open: false }).map((c) => c.label)).toEqual(['Entry premium ₹', 'Exit premium ₹', 'Stop at entry ₹', 'Target ₹', 'P&L', 'Trade R']);
     expect(keyCards(C2, { open: false }).find((c) => c.key === 'pnl')).toMatchObject({ value: '−₹1,410.87', sub: 'net after ₹58.87 charges', tone: 'down' });
-    expect(priceLadder(C2, { open: false }).map((r) => r.label)).toEqual(['Target 3', 'Target 2', 'Target 1', 'Entry', 'Stop at entry', 'Exit', 'Invalidation']);
+    expect(priceLadder(C2, { open: false }).map((r) => r.label)).toEqual(['Target 3', 'Target 2', 'Target 1', 'Entry', 'Stop at entry', 'Exit', 'Rule stop on NIFTY']);
     expect(text(html)).toMatch(/You kept \d+ rules? and broke 1 \(exit at or before the stop\)/);
     expect(html).not.toMatch(/<svg|<img|<canvas/);
   });
@@ -807,7 +836,7 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     const lad = priceLadder(E1, { open: true });
     expect(lad.map((r) => r.key)).toEqual(['t3', 't2', 't1', 'entry', 'now', 'stop', 'invalid']);
     expect(lad.find((r) => r.key === 't3')).toMatchObject({ value: '—', missing: true, note: 'the rule set no T3', rupees: null });
-    expect(lad.find((r) => r.key === 'invalid')).toMatchObject({ value: '—', missing: true, note: 'the rule levels carry no invalidation' });
+    expect(lad.find((r) => r.key === 'invalid')).toMatchObject({ value: '—', missing: true, note: 'the rule set no stop on the underlying' });
     // levels UNAVAILABLE: every empty slot names the Tracker's reason
     const t2 = priceLadder(T2, { open: true });
     expect(t2.filter((r) => r.missing).map((r) => r.note)).toEqual(Array(4).fill('Rule levels not available: Orchestrator levels unreachable (ConnectError)'));
@@ -817,7 +846,7 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     const lad = priceLadder(full, { open: true });
     expect(lad.map((r) => r.key)).toEqual(['t3', 't2', 't1', 'entry', 'now', 'stop', 'invalid']);
     expect(lad[0]).toMatchObject({ label: 'Target 3', value: '266.50', rupees: '+₹1,695.00' });   // (266.50 − 210) × 30
-    expect(lad.at(-1)).toMatchObject({ label: 'Invalidation', value: '56,900.00', rupees: null, note: 'BANKNIFTY spot, not premium', missing: false });
+    expect(lad.at(-1)).toMatchObject({ label: 'Rule stop on BANKNIFTY', value: '56,900.00', rupees: null, note: 'BANKNIFTY spot, not premium', missing: false });
     // a sell is the mirror: targets below the entry, the empty slot below them
     const sell = served({ ...E1, side: 'SELL', avg_price: 200, ltp: 198, levels: { status: 'AVAILABLE', stop: 220, targets: [190, 180] }, risk_now: { ...E1.risk_now, stop: 220 } });
     expect(priceLadder(sell, { open: true }).map((r) => r.key)).toEqual(['stop', 'entry', 'now', 't1', 't2', 't3', 'invalid']);

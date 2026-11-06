@@ -7,6 +7,7 @@
 // "approval" field only says whether the UI may SHOW an Approve button (the server decides and records).
 (function () {
   const F = require('./desk-format.js');
+  const {plainText, ruleStopOn} = require('../ui-core/plain-words.js');
   const {percentOf, sentenceMoney, signedNumber} = require('../ui-core/money.js');   // T-2507: the shared rupee format (whole rupees, true minus)
   const {moneyFromEntry} = require('./fmt-core.js');   // T-2376: the one per-lot money rule
   const TF = require('../trade-focus.js');   // where an alert on your own trade opens (shared with the alert rail)
@@ -55,7 +56,7 @@
     if (kind === 'SIGNAL_INVALIDATED') {
       // ideas/staged.py: detail.invalidation = the level, detail.underlying = the underlying's close that broke it
       const und = String(a.symbol || 'the underlying'), lvl = levelWord(d.invalidation), close = levelWord(d.underlying);
-      return `idea cancelled: ${und} broke ${lvl || 'its invalidation level (level not reported)'}${close ? ` (closed ${close})` : ''}`;
+      return `idea cancelled: ${und} broke ${lvl || 'its stop level (level not reported)'}${close ? ` (closed ${close})` : ''}`;
     }
     if (kind === 'LIQUIDITY_WORSENED' || kind === 'LIQUIDITY_IMPROVED') {
       // alerts/facts.liquidity_watch: detail = the judged quote (read FRESH) or why no fresh read holds it (UNAVAILABLE)
@@ -69,7 +70,8 @@
       return `${head}: ${bits.join(' · ')}${n(d.age_s) !== null ? ` · quote ${Math.round(d.age_s)} s old` : ''}`;
     }
     if (kind === 'MONITORING_FAILED') {
-      const causes = (Array.isArray(d.causes) ? d.causes : []).map(c => MONITORING_CAUSES[String(c).toUpperCase()] || String(c).toLowerCase().replace(/_/g, ' '));
+      const causes = (Array.isArray(d.causes) ? d.causes : []).map(c => MONITORING_CAUSES[String(c).toUpperCase()]
+        || (String(c).startsWith('RULES_UNREADABLE: ') ? `the ${String(c).slice(18)} could not be read: rules that need them are off until they are` : String(c).toLowerCase().replace(/_/g, ' ')));
       return `monitoring failed: ${causes.length ? causes.join('; ') : 'reason not reported'}`;
     }
     return null;
@@ -423,10 +425,10 @@
         actions: acts, group: newest,
         headline: [kv('Event', `${F.eventWords(a.event_type)}${newest.count > 1 ? ` ×${newest.count}` : ''}`, crit ? 'crit' : newest.tier === 'action' ? 'act' : ''), kv('Time', istClock(a.event_at)),
           ...(num(a.price) ? [kv('Price', price(a.price))] : []), ...(isAcked(newest) ? [kv('Status', 'ACKNOWLEDGED')] : isSnoozed(newest.id) ? [kv('Status', 'SNOOZED')] : [])]});
-    } else if (kind === 'idea') steps.push({n: 1, id: 'alert', title: 'Alert', state: row.approvable ? 'dec' : 'done', chip: {text: row.chip.text, tone: row.chip.tone}, lines: [kv('Event', `${F.eventWords(row.src.payload?.event_type || 'new idea')} · ${stamp(itemTimeIso(row.src))}`)], notes: [row.approvable ? 'New idea to approve (needs decision; no sound).' : 'Information.'], actions: [],
+    } else if (kind === 'idea') steps.push({n: 1, id: 'alert', title: 'Alert', state: row.approvable ? 'dec' : 'done', chip: {text: row.chip.text, tone: row.chip.tone}, lines: [kv('Event', `${F.eventWords(row.src.payload?.event_type || 'new idea')} · ${stamp(itemTimeIso(row.src))}`)], notes: [row.approvable ? 'New idea to approve (needs decision).' : 'Information.'], actions: [],
       headline: [kv('Event', F.eventWords(row.src.payload?.event_type || 'new idea')), kv('Detected', istClock(itemTimeIso(row.src))),
         kv('Tier', row.approvable ? 'Decide now (no siren)' : row.chip.text, row.approvable ? '' : row.chip.tone === 'crit' ? 'crit' : row.chip.tone === 'act' ? 'act' : ''),
-        ...(row.soundNote ? [kv('Sound', row.soundNote)] : [])]});
+]});
     else if (row.lane === 'ended' && row.stage) steps.push({n: 1, id: 'alert', title: 'Ended', state: 'done', chip: {text: row.stage.label, tone: row.chip.tone}, lines: [kv('Ended', `${row.stage.label}${row.stage.at ? ` ${istClock(row.stage.at)}` : ''}`), ...(row.stage.reason ? [kv('Reason', row.stage.reason)] : []), ...(row.stage.paperText ? [kv('Paper', row.stage.paperText)] : [])],
       notes: ['Ended today: read-only. It stays listed in the time order it first fired.', row.stage.paper ? 'Paper: the engine kept tracking an idea you did not approve; its result is information only and never sounds.' : ''].filter(Boolean), actions: [],
       headline: [kv('Ended', `${row.stage.label}${row.stage.at ? ` ${istClock(row.stage.at)}` : ''}`, row.chip.tone === 'crit' ? 'crit' : ''), ...(row.stage.reason ? [kv('Reason', row.stage.reason)] : []), ...(row.stage.paperText ? [kv('Paper', row.stage.paperText)] : []), kv('First fired', row.sortAt > 0 ? istClock(new Date(row.sortAt).toISOString()) : 'UNKNOWN')]});
@@ -453,7 +455,7 @@
           kv('Entry condition', num(entry) ? `only if the ${c ? 'premium' : 'price'} trades ${below ? 'below' : 'above'} ${price(entry)} (stop-limit: trigger ${price(entry)}, limit a little ${below ? 'below' : 'above'})` : appr ? appr.entryText : '—'),
           ...(appr ? [kv('Stop', appr.stopText)] : []),
           ...facts.map(f => kv(f.label, levelText(f), f.label === 'SL' ? 'crit' : 'up')),
-          ...(num(idea?.underlying_invalidation) ? [kv('Invalid if', `${idea.symbol || c?.underlying || 'underlying'} crosses ${price(idea.underlying_invalidation)} (points)${row.flags.includes('INDEX FROZEN') ? ' · UNAVAILABLE while the index is frozen' : ''}`)] : []),
+          ...(num(idea?.underlying_invalidation) ? [kv(ruleStopOn(), `${idea.symbol || c?.underlying || 'underlying'} crosses ${price(idea.underlying_invalidation)} (points)${row.flags.includes('INDEX FROZEN') ? ' · UNAVAILABLE while the index is frozen' : ''}`)] : []),
           kv('Horizon', horizonOf(row.src, idea, c))],
         notes: reasons.map(r => `why: ${r}`),   // T-887: no R against a personal 1R
         actions: [], message: messageOf(row.src, idea),
@@ -598,7 +600,7 @@
           kv('Open risk', rd.text, rd.ok ? '' : 'act'),
           kv('1 lot', oneLot),
           kv('Kite cash', num(budget?.live_cash) ? `${sentenceMoney(budget.live_cash)}${budget.capital?.live_cash_as_of ? ` (${istClock(budget.capital.live_cash_as_of)})` : ''}` : `UNAVAILABLE (${(budget?.unavailable || {}).live_cash || 'not read'})`, num(budget?.live_cash) ? '' : 'act'),
-          ...(num(sz.modelled) ? [kv('Sized on', `${sz.sizedOn || 'the larger loss'} · modelled invalidation loss ${sentenceMoney(sz.modelled)} (MODELLED)`)] : []),
+          ...(num(sz.modelled) ? [kv('Sized on', `${plainText(sz.sizedOn) || 'the larger loss'} · modelled loss at the stop on the underlying ${sentenceMoney(sz.modelled)} (MODELLED)`)] : []),
           kv('Lots that fit', sz.text, sz.fit === 'DOES_NOT_FIT' ? 'act' : sz.fit === 'UNAVAILABLE' ? 'act' : ''),
           kv('Worst case', num(sz.worstCase) ? `${sentenceMoney(sz.worstCase)} per lot if the premium goes to zero` : `UNAVAILABLE${sz.server ? ' (buy charges unknown)' : ' (no server sizing)'}`),
           ...(it.c ? [(f => kv('If the stop fills', f.text, f.tone))(stopFillFacts(sz))] : []),   // T-373
@@ -752,7 +754,7 @@
         kv('Entry window', f.window || 'not in this answer'),
         ...(f.targets && f.targets.length ? [kv('Targets', f.targets.map((t, n) => `T${n + 1} ${price(t)}`).join(' · '))] : []),
         ...(num(f.stop) ? [kv('Stop', price(f.stop))] : []),
-        ...(num(f.voidAt) ? [kv('Void if', `${f.sym || 'underlying'} crosses ${price(f.voidAt)} (underlying)`)] : []),
+        ...(num(f.voidAt) ? [kv('Idea cancelled if', `${f.sym || 'underlying'} crosses ${price(f.voidAt)} (underlying)`)] : []),
         ...((d.reasons || []).slice(0, 2).map(w => kv('Why', w)))];
     }
     if (row.kind === 'watch') {
@@ -840,10 +842,10 @@
       const why = seg === 'FNO'
         ? (limitsOn ? 'F&O count limits are ON (session cap, one per 15-minute window, one per sector), so some ideas were held back. ' : 'F&O has no count limit (your decision, 8 Oct): every idea whose gates all pass is alerted. ')
           + 'An idea that fails a check (risk, ban list, liquidity, entry not reached, time window) is never dropped: it is listed under Being tested on paper with its one blocking reason. The backtest result is shown on every card as advice, never as a block (owner, 29 Oct). '
-          + 'Only an idea that passes every check is Ready, and only that change makes a sound. '
-          + 'A duplicate is the same underlying and option type already alerted this session. Held-back ideas are still tracked (Review -> Paper ideas). '
+          + 'Every new idea and its entry reached make a sound and state whether they are verified; Ready, verified has its own sound (owner, 6 Nov). '
+          + 'Another idea type or another strike on the same underlying gets its own row and says who agrees; only the same contract from the same idea type stays one alert. Held-back ideas are still tracked (Review -> Paper ideas). '
           + 'The count-limit switch is notifications.fno_count_limits in config/ideas.yaml (off since 8 Oct). Counts start from when this record was added.'
-        : 'Stock ideas need the minimum score in config/ideas.yaml (notifications.min_equity_score); the per-session count cap is off unless notifications.equity_count_limits is on. Held-back ideas are still tracked (Review -> Paper ideas).';
+        : 'Every stock idea alerts and states its setup score (never a cut); the per-session count cap is off unless notifications.equity_count_limits is on. Held-back ideas are still tracked (Review -> Paper ideas).';
       out.push({segment: seg, alerted, gateFailed, duplicates: dup, heldBack: otherCount, text, why});
     }
     return out.length ? out : null;
@@ -915,9 +917,11 @@
     const byId = id !== 'latest' && crit.find(c => hit(c.group));
     if (byId) return byId;
     const open = model.rows.filter(r => r.lane !== 'ended').flatMap(r => (r.alerts || []).filter(g => needsYou(g, acked(g))).map(g => ({key: r.key, row: r, group: g})));
-    const idea = id !== 'latest' ? model.rows.find(r => r.lane !== 'ended' && r.kind === 'idea' && String(r.src?.event_id ?? '') === id) : null;
-    return (id !== 'latest' && open.find(o => hit(o.group))) || (idea ? {key: idea.key, row: idea, group: null} : null)
-      || crit[0] || open.sort((x, y) => atOf(y.group) - atOf(x.group))[0] || null;
+    const idea = id !== 'latest' ? model.rows.find(r => r.lane !== 'ended' && (r.kind === 'idea' || r.kind === 'watch') && String(r.src?.event_id ?? '') === id) : null;   // T-3114: a watch-lane idea too
+    const found = (id !== 'latest' && open.find(o => hit(o.group))) || (idea ? {key: idea.key, row: idea, group: null} : null);
+    if (found) return found;
+    const newest = crit[0] || open.sort((x, y) => atOf(y.group) - atOf(x.group))[0] || null;
+    return newest && id !== 'latest' ? {...newest, fallback: true} : newest;   // fallback: not the alert that was asked for
   }
   // T-2507 B2: where a focus request opens when its alert is on a trade of yours: that trade on Trades (?trade=<position id>,
   // components/personal PersonalTrades), else Trades sorted by risk. null = an idea's alert, opened on the Desk. The
@@ -967,7 +971,8 @@
         since: row.desk.readySince ? `Ready since ${istClock(row.desk.readySince)}` : 'Ready now'} : null,
       watch: R.verdictText(row).watch,
       // T-2690: the alert price against the price now, and how old the card's levels are when past their limit
-      alertNow: row.alertNow || '', levelsAge: row.levelsAge || '',
+      alertNow: row.alertNow || '', levelsAge: row.levelsAge || '', exposure: row.exposure || '', ideaLines: row.ideaLines || [],
+      myStrategy: row.myStrategy || '',   // T-3144
       paper: row.desk && row.desk.action !== 'TAKE' ? row.desk.paper || '' : '',
       // T-2261 (owner 29 Oct 2026): the backtest verdict as advice on every card (amber when it loses or has no figure,
       // green when it makes money after costs); it never decides the lane
@@ -985,7 +990,7 @@
       // T-2507 (design 8.4.1): days to expiry on every row with a contract ("Expires in 2 sessions", "Expires today")
       dte: row.expiry ? {text: row.expiry.text.split(' · ')[0], today: Boolean(row.expiry.today)} : null,
       ariaLabel: `${row.name}${row.side ? ` · ${row.side}` : ''}. ${row.chip ? row.chip.text : ''}${row.pastSl ? `. ${PAST_SL}` : ''}${weak ? `. ${weak.text}` : ''}`,
-      sig: [row.name, row.side, line2, row.sub, row.dist, row.desk && [row.desk.action, row.desk.reason, row.desk.why, row.desk.risk, row.desk.readySince, row.desk.paper, row.desk.backtest && row.desk.backtest.text], row.lvl || row.holdLine || '', row.metric, row.chip, row.ideaStatus && row.ideaStatus.word, row.tier, row.flags, row.dim, row.alertNow, row.levelsAge, row.test, row.snoozed, row.capped, selected, weak && weak.text, plain && plain.answers.map(a => [a.colour, a.text])],
+      sig: [row.name, row.side, line2, row.sub, row.dist, row.exposure, row.ideaLines, row.desk && [row.desk.action, row.desk.reason, row.desk.why, row.desk.risk, row.desk.readySince, row.desk.paper, row.desk.backtest && row.desk.backtest.text], row.lvl || row.holdLine || '', row.metric, row.chip, row.ideaStatus && row.ideaStatus.word, row.tier, row.flags, row.dim, row.alertNow, row.levelsAge, row.test, row.snoozed, row.capped, selected, weak && weak.text, plain && plain.answers.map(a => [a.colour, a.text])],
     };
   }
   // T-2083 / T-2111: Watch only keeps its first three cards (newest first) at every desktop width; expanding reveals the
@@ -1005,7 +1010,7 @@
     return {monitor: r.monitor || null, testQueue: r.testQueue || null, picks: r.picks || null, observed: r.observed || null,
       ideas: r.ideas || null, history: r.history || null, budget: r.budget || null, session: r.session || null, limits: r.limits || {},
       outcomes: r.outcomes || null, riskDay: r.riskDay || null, seen: r.seen || new Map(), alertHistory: r.alertHistory || null,
-      dayPolicy: r.dayPolicy || null, sessionDays: r.sessionDays || null, familyEvidence: r.familyEvidence || null, indices: r.indices || null, soundNote: typeof r.soundNote === 'function' ? r.soundNote : () => ''};
+      dayPolicy: r.dayPolicy || null, sessionDays: r.sessionDays || null, familyEvidence: r.familyEvidence || null, indices: r.indices || null};
   }
   const CASE_DETAIL_KEYS = Object.freeze(['sizing', 'risk_day', 'time_facts', 'stop_check', 'exposure', 'guardrails', 'message', 'history', 'backtest', 'idea_status']);   // idea_status: the list row has its word only (T-1586)
   // T-373 / T-2243 (live 29 Oct): a view=desk entry row carries idea_status in its list form (word and reason, no
@@ -1100,7 +1105,13 @@
       source: 'The NIFTY trend rule on closed five-minute candles: context, not a price and not a signal'});
     return k;
   }
-  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, SETTINGS, LANES: DESK_LANES, laneEmpty, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, ideaStage, endedCounts, laneOrder, lanesInOrder, viewRows, assetSections: R.assetSections, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, stopFillFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines,
+  // T-3144: the Desk's My strategy filter: only the rows that name a setup, in their lanes, with their own counts
+  const myStrategyLanes = lanes => lanes.map(l => {
+    const rows = (l.rows || []).filter(r => r.myStrategy);
+    return {...l, rows, total: rows.length, summary: '', more: 0, historyCapped: false};
+  });
+  const myStrategyCount = lanes => lanes.reduce((n, l) => n + (l.rows || []).filter(r => r.myStrategy).length, 0);
+  const api = Object.freeze({myStrategyLanes, myStrategyCount, RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, SETTINGS, LANES: DESK_LANES, laneEmpty, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, ideaStage, endedCounts, laneOrder, lanesInOrder, viewRows, assetSections: R.assetSections, orderLane, stickyVerdict, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, MONITORING_CAUSES, alertKindOf, serviceAlertText, severityTone, levelFacts, levelText, ideaSideOf, sizingFacts, stopFillFacts, premiumFacts, approachPlan, liquidityFacts, hardToExitLine, exitFactLines,
     unitOf, instrumentOf, plainOf, PLAIN_TONE, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, pastResults, deskDayLine,
     levelsOfItem, displayName, phaseOf, expiryFacts, decidedEntriesToday, buildDesk, defaultSelection, neighbour, stripFacts, insightPill, dayStripFacts, disciplineFacts, caseSteps, whyLine,
     capFold, floodGroups, closedReview, riskDayFacts, cardFactLines, STEP_LEARN, decisionNote, horizonOf, infoAlertLine, silencedLine, keptForReview, composeTitle,

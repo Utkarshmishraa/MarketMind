@@ -264,3 +264,94 @@ covered (`targets_answered`), so a target reached since restarts the trail as th
 taken but the trail ran on in the same answer from the old trail level, tighter than the engine; NIFTY NOV 23450 CE,
 5 Nov). A gap through several targets takes the highest rung and trails from the highest target reached. No owner
 decision was needed: no second rule is kept, and a caller that does not send `targets_answered` gets the T-2844 answer.
+
+## 6 Nov 2026: limits become lines; verification informs, it does not silence (owner, T-3110)
+Owner, Fri 6 Nov 2026 evening: "check what all can be removed which is user request or hardcoded". Evidence:
+local-data/reviews/2026-11-06-alert-review/ (limits.txt, funnel.txt, evidence.txt). Each of these used to keep an idea from the
+owner; now it reaches him with the reason as a plain line. Only a verified idea reads Ready and approval still checks quality
+before anything shows as takeable: an idea may be approvable and say Not verified; the Desk's TAKE rule is otherwise unchanged.
+- Market now: against, or unknown, is a normal card with its line, never Ready (T-2689 asked for "marked (advisory)"; it was
+  built as information only). Replay on 2 Nov only, UNCALIBRATED.
+- Stock score cut of 60 (T-876, UNCALIBRATED; 54 % hit target below it, 53 % above): deleted; every stock idea states its score.
+- Duplicates (85 ideas, +0.146 R, no worse than those shown): the rule is deleted. Another family or another strike has its own
+  row with "Another idea type agrees: ...". The same contract from the same family stays one alert (T-1352).
+- Entry over 5 minutes late (66 ideas, -0.174 R): rings as its entry, once per idea, "Late by N min. Entry was X, price now Y",
+  shown last (`idea_rank`), never approvable or Ready. No live price: it says it cannot be acted on. The 5 minutes stays.
+- Near the plan exit: a line with the minutes left, no longer a step of the Ready rule (T-2690 replaced; T-874 removed the same
+  14:45 clock rule). An unreadable plan exit still fails closed.
+- Paper trials (T-2960, T-2965, T-2782): an alert labelled PAPER TRIAL under the same flow rule; ALERT_ONLY, so never approvable
+  and never Ready. A trial's silence was its design, so its measurement is kept intact: `paper_trials.py` and the stored idea are
+  unchanged (notify false, reason paper_trial, idea_notify_log shown 0); the ledger reads ideas and events, not the inbox; no AI
+  read; no attachment or arbiter; nothing to Take, so no link. The 44 EMA paper family (T-3021) stays recorded only: its own
+  evidence ticket is open (limits.txt 50).
+- Data-safety drops (levels invalid, contract refused, cash sell, replayed, a late entry of an ended idea): still never an entry,
+  now ONE info row per idea and reason (NOT_OFFERED) saying why and that it cannot be acted on. No tier names the kind: no sound,
+  so a replayed row can never ring.
+Stay, with reasons: the loss filter until a replay of its cancelled ideas (another change moves its timing); the 30-minute lapse
+until its measurement (limits.txt 21); the intraday regime hold (limits.txt 27), not part of this decision. No figure here says
+removing a limit makes money: 6 Nov was one strong up day; more notifications means more losing cards too, which is why each
+line is stated and late ideas are shown last.
+
+## 6 Nov 2026: every new idea notifies; no same-side limit; flow control decides only how loudly (owner, T-3092, T-3093)
+Owner, Fri 6 Nov 2026 evening: on 6 Nov the idea NIFTY 17th w NOV 24500 CE (Staged breakout, entry 369.05 at 10:29) reached
+all 3 targets, +53.7 % on paper, and the owner got no notification. The owner removed the "only Ready, verified ideas alert"
+rule (T-2953, 5 Nov) and the same-side limit (T-2014, 30 Oct; T-2914). This reverses both, and T-2000 for a held idea's new
+entry. A new option or stock idea and its entry reached are ACTION alerts with sound and banner, approvable or information
+only or held; the alert states its status in plain words ("Not verified: <reason>" or "Ready, verified"), and it stays
+decision support: no order code, unproven stays labelled unproven. One notification per idea per event.
+Owner, same evening: "The same-side limit did protect you on bad days: then somehow we have to optimize this right" and
+"Alert volume will jump: have some mechanism in place to control the flow but dont block them all." So no idea is blocked or
+hidden by count. The cap's block and re-offer are deleted (the old `idea_side_cap` rows stay, unread); a stated exposure fact
+takes its place on the alert and card ("5th bullish idea open now; you hold 1 bullish position: these tend to win or lose
+together"), information only, never a gate. Flow (`alerts.yaml idea_flow`, UNCALIBRATED, 5-minute window from the evidence
+review's load: 131 new ideas a day median, peak 20 and 68 in 5 minutes): every idea has its row; per window the ideas shown
+first ring one by one, the rest share one notice ("+6 more bullish ideas") with one sound; a Ready, verified idea always rings;
+flood mode never silences an idea and ideas do not load its count. The order (`ideas/ideas/idea_rank.py`, one pure function) is
+NOT quality: nothing measured picks winners ahead of time (0 of 68 session tests pass correction,
+local-data/reviews/2026-11-06-alert-review/evidence.txt), so the screen says "shown first", never "best": Ready first, index
+ideas next, then the rest, last (labelled) a missed entry, corrected levels, an entry from 14:30 on. Tier and rank are stamped
+on each alert when it fires so later sessions can measure them. A missing count-limit key now means off. The new-idea sound
+policy (top-ranked only, none after the close) is deleted. Other limits (market-now hold, min_equity_score, approval lapse,
+missed entry, duplicates, loss filter) are unchanged: the lead decides them after the evidence review.
+
+## 6 Nov 2026: a setup can be tuned and rerun on screen; it never changes an alert and never reads as proven (owner, T-3103)
+Owner: "lets make each parameter configurable and rerunnable on ui". Backtest > Test a setup: a job, owner only, refused in
+session, with saved results readable at any time. The verdict is the one proof rule (`card_readiness.type_proof`), which needs
+a backtest a setup does not have, so a good-looking sample still reads "Not proven". Every new setup, and every nearby setting
+tried, is a row in the runtime trial ledger: the count is on the page, because more tries mean more chance of a lucky result.
+That ledger is the one count (`all_trials`), so these tries also raise the certification bar. The same setup again adds none.
+A later step may link a setup to alerts; not now.
+
+## 6 Nov 2026: alerts as Chrome notifications while a tab is open; no phone push for now (owner, T-3102)
+Owner, evening: first "Yes, build web push", then "lets not focus more on phone... web view is the current target on
+chrome". So: Chrome on the desktop, with a MarketMind tab open, visible or in the background. A plain `new Notification`
+from the tab that owns sound. No service worker, so T-480 UD-6 stands unchanged and `manifest.test.js` is untouched; no
+server sender, key pair, push library or outbound call, so T-1182 (nothing forwarded outside the app) stands too. With
+Chrome closed or every tab closed nothing arrives, and the control says so; a phone gets nothing.
+What rings is decided once (T-3092): the notification follows the sound step's list (`soundsToPlay` over alerts-fx `plan`
+and `applyFlow`), one per ringing alert or idea and one per group notice. Sound off silences only the sound. It does not wait
+for the audio unlock that `drainRings` waits for, because a background tab nobody clicked has no audio. Text is kind, symbol
+and a plain status, never a price, P&L or the alert's title. The record is the alert's own append-only log (`alert_events`:
+NOTIFY_SHOWN, NOTIFY_CLICKED, NOTIFY_NOT_SHOWN with the reason), no new table; Seen stays the alert's ack; owner only.
+Web push remains the way to reach a locked phone, if the owner asks again: analysis in
+`local-data/reviews/2026-11-06-alert-review/delivery.txt` section 6.
+policy (top-ranked only, none after the close) is deleted. Other limits were decided after the evidence review (T-3110, above).
+
+## My strategy: live alerts from the owner's setups (owner, 6 Nov 2026 night, T-3144)
+Owner's words, with the whole T-3121 search result in front of him: "with the entire result show above, i am willing to try this
+strategy; add new column which say my strategy; publish all the alerts here, not just 45 min, any other which is giving somewhat
+positive results; no such restriction going forward anymore." And later that night, naming the first five for the Muhurat session of
+Sun 8 Nov and Mon 9 Nov onward: he has followed this approach for years.
+The owner approves, fully informed that NOTHING HERE BEAT THE LUCK TEST (`local-data/reviews/2026-11-06-alert-review/setup-search.txt`).
+This overrides "certified first" for the families of `core/config/my_strategies.yaml` only. Still in force: no order code; AI does not
+approve; every alert states "My strategy, not proven: did not beat the luck test"; never Ready, verified unless the one proof rule says
+so (a family has no backtest row, so it stays RESEARCH); the data-safety checks; time-aware rules; market rules as in CLAUDE.md.
+How: a pass in the ideas service, on the candles that just closed, on bars it already reads: the ideas service owns decisions and needs
+no collector deploy (data collection stays untouched, T-2123), and the rule is the research evaluator itself, so a setup runs as tested.
+Each signal takes the gateway's route (contract, levels, costs, gates as they stand) into a card and alert of its own family; the paper
+ledger keeps its forward record, real quotes only; T-3092's flow control decides how loudly it arrives.
+Viewers see none of it (owner's own setups, as Test a setup). A value changes in the file, no code.
+Owner's additions, same night: each setup has a watchlist (the names where its backtest had results, chosen after seeing them, so biased, stated on its
+card; the owner edits it in the file); days to expiry is a per-setup switch, off live on the two stock setups so they do not sit idle, each alert saying
+"Without the expiry filter, not as tested"; the session's end compares three sides per session (My strategies, the system's paper trades on the same
+recorded prices and costs, the owner's real fills, owner only).

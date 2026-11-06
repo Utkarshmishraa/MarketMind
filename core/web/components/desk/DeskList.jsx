@@ -53,6 +53,8 @@ export function DeskRow({row, asset = null, selected, flash = false, glossary, o
         {v.alertNow ? <span className={styles.rpaper} data-testid="alert-vs-now">{v.alertNow}</span> : null}
         {v.watch ? <span className={styles.rwait} data-testid="watch-only">{v.watch}</span> : null}
         {v.levelsAge ? <span className={styles.rpaper} data-testid="levels-age">{v.levelsAge}</span> : null}
+        {v.exposure ? <span className={styles.rpaper} data-testid="idea-exposure">{v.exposure}</span> : null}
+        {v.ideaLines.map(line => <span key={line} className={styles.rpaper} data-testid="idea-line">{line}</span>)}
         {v.paper ? <span className={styles.rpaper} data-testid="paper-result">{v.paper}</span> : null}
         {v.take ? <span className={styles.rtake} data-testid="why-take">{[v.take.why, v.take.risk, v.take.since].filter(Boolean).join(' · ')}</span> : null}
         {v.backtest ? <span className={styles.rbt} data-tone={v.backtest.tone} data-testid="backtest-advisory">{v.backtest.text}</span> : null}
@@ -66,6 +68,7 @@ export function DeskRow({row, asset = null, selected, flash = false, glossary, o
         {v.dte ? <Chip text={v.dte.text} tone={v.dte.today ? 'act' : 'mute'} testid="row-expiry" /> : null}
         {v.status ? <Chip text={v.status.word} tone={v.status.tone} title={v.status.title} testid="idea-status" /> : null}
         {v.weak ? <Chip text={v.weak.short} tone="crit" title={v.weak.tip} testid="weak-entry" /> : null}
+        {v.myStrategy ? <Chip text="My strategy" tone="info" title={v.myStrategy} testid="my-strategy" /> : null}
         {v.chips.map(c => <Chip key={c.text} text={c.text} tone={c.tone} data-field="chip" />)}
       </span>
     </button>
@@ -81,7 +84,10 @@ export function PaperRow({row, selected, onSelect}) {
     <button type="button" className={`ui-side-item ${styles.row}`} role="option" data-key={row.key} {...sideActive(selected, 'selected')}
       data-dim="true" data-paper="true" data-testid="desk-row" aria-label={`${row.name} · being tested on paper: ${reason}`} onClick={() => onSelect(row.key)}>
       <span className={styles.rname} title={row.name} data-field="name">{row.name}</span>
-      <span className={styles.rsub}><span className={styles.rwait} data-testid="paper-reason">{reason}</span></span>
+      <span className={styles.rsub}>
+        {row.myStrategy ? (row.ideaLines || []).map(line => <span key={line} className={styles.rpaper} data-testid="my-strategy-line">{line}</span>) : null}
+        <span className={styles.rwait} data-testid="paper-reason">{reason}</span>
+      </span>
     </button>
   );
 }
@@ -167,7 +173,11 @@ export default function DeskList({desk, selected, flash = null, glossary, onSele
   // T-2009 (owner 26 Oct) / T-2951: top-level sections Index options, Stock options, Stocks (equity) (desk-rows.js assetSections), each with the
   // same lanes in the same order (urgency order set once from the whole list, lib/urgency.js) and its own counts. Lane-wide
   // lines (the Finished summary, older rows, the cap line) are drawn once, in the first section.
-  const lanes = orderedSections('desk', phase, desk.lanes.filter(l => !l.hideLane), l => (l.rows || []).some(r => rowUrgency(r) === 'act'));
+  // T-3144: the My strategy filter: only those rows, in their lanes, with their own counts; nothing is hidden until asked
+  const [mineOnly, setMineOnly] = useState(false);
+  const mineCount = M.myStrategyCount(desk.lanes);
+  const shown = mineOnly ? M.myStrategyLanes(desk.lanes) : desk.lanes;
+  const lanes = orderedSections('desk', phase, shown.filter(l => !l.hideLane), l => (l.rows || []).some(r => rowUrgency(r) === 'act'));
   const drawLane = (sec, first) => lane => {
     const fkey = `${sec.id}:${lane.id}`;
     const folded = folds[fkey] === false;
@@ -207,6 +217,8 @@ export default function DeskList({desk, selected, flash = null, glossary, onSele
     <SideNav ref={host} label="Desk list" className={styles.lists} testid="desk-list" data-phase={phase} data-drawer-keep={CHART_DRAWERS}
       controls={controls} controlsLabel="Desk views">
       <OpenTradesLink riskDay={riskDay} />
+      {mineCount || mineOnly ? <button type="button" className="ui-btn" aria-pressed={mineOnly} data-testid="my-strategy-filter" onClick={() => setMineOnly(on => !on)}>
+        {mineOnly ? 'Show all ideas' : `My strategy only (${mineCount})`}</button> : null}
       {M.assetSections(lanes).map((sec, i) => {
         const open = folds[`asset:${sec.id}`] !== false;
         return (

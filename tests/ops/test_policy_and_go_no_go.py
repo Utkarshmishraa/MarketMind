@@ -60,12 +60,12 @@ class FakeEnv(go_no_go.Env):
                  rows=None, ai=None, ai_host=None):
         self.routes = {
             "/dashboard": (200, None),
-            "/api/ideas/health": (200, GOOD_HEALTH),
+            "/api/ideas/health": (200, {**GOOD_HEALTH, "version": {"commit": deployed[:8]}}),
             "/api/trades/status": (200, {}),
             "/api/ideas/contract-facts": (200, {"symbols": {"NIFTY": {"state": "FRESH"}}}),
             "/api/ideas/batch-health": (200, GOOD_BATCH),
             "/api/ideas/test-mode": (200, {"active": False}), "/api/ideas/status": (200, {"service": "market-orchestrator"}),
-            "/version": (200, {"commit": deployed[:8]}),
+            "/api/broker/version": (200, {"commit": deployed[:8]}), "/api/trades/version": (200, {"commit": deployed[:8]}),
         }
         self.routes.update(routes or {})
         self.rows = ([row(s) for s in go_no_go.TIER1] + ([ai] if ai else [])) if rows is None else rows
@@ -82,6 +82,7 @@ class FakeEnv(go_no_go.Env):
         assert url.startswith(WEB), f"probed outside the web origin: {url}"
         # T-1575 / T-2508 R2: through the web app's front door (/api/<service>), never another /api/* path
         path = url[len(WEB):]
+        assert path.count("/api/") <= 1, f"doubled service prefix (T-2651: every read answered 404 live): {url}"
         assert not path.startswith("/api/") or path.startswith(("/api/broker/", "/api/ideas/", "/api/trades/")), \
             f"probed an /api path outside a service proxy: {url}"
         for key, value in sorted(self.routes.items(), key=lambda kv: -len(kv[0])):

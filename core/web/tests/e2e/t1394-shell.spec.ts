@@ -47,7 +47,10 @@ for (const [w, h, bp] of SIZES) {
           // T-1561: every page tab is drawn in full inside the header (a fit that hid or clipped a tab would pass the line check)
           tabsCut: [...hdr.querySelectorAll<HTMLElement>('[data-testid="page-tabs"] .ui-tab')].filter(t => {
             const r = t.getBoundingClientRect();
-            return r.width === 0 || r.right > end.left + 1 || t.scrollWidth > t.clientWidth + 1;
+            // T-3103 (six Backtest tabs on the first row, the clock group on the second, owner 4 Nov): the clock group
+            // can cut a tab only on its own row; the header's right edge cuts on any
+            const sameRow = r.top < end.bottom && r.bottom > end.top;
+            return r.width === 0 || r.right > hb.right + 1 || (sameRow && r.right > end.left + 1) || t.scrollWidth > t.clientWidth + 1;
           }).map(t => t.textContent),
           footers: document.querySelector('[data-shell="app"]')!.querySelectorAll(':scope > footer, :scope > div > footer, [data-testid="shell-strip"]').length,
           mktH: (document.querySelector('[data-testid="market-panel"]') as HTMLElement).getBoundingClientRect().height,

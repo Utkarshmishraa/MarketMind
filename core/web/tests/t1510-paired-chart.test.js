@@ -112,7 +112,7 @@ describe('levels: one rule for every pane and timeframe', () => {
   const leg = {id: 'P1', tradingsymbol: 'NIFTY26O1325200CE', underlying: 'NIFTY', kind: 'OPTION', option_type: 'CE', status: 'OPEN', side: 'BUY',
     avg_price: 118.6, anchor_entry: 118.2, levels: {status: 'AVAILABLE', stop: 108, current_stop: 112, targets: [131.6], underlying_invalidation: 25110},
     level_sources: {mia: {initial_stop: 108, stop: 112, targets: [131.6]}, yours: {gtt_stop: 105, gtt_target: 140, own_stop: null}}};
-  const idea = {id: 'I2', kind: 'OPTION', symbol: 'NIFTY', underlying: 'NIFTY', entry: 117, stop: 104, targets: [130],
+  const idea = {id: 'I2', status: 'ACTIVE', kind: 'OPTION', symbol: 'NIFTY', underlying: 'NIFTY', entry: 117, stop: 104, targets: [130],
     contract: {tradingsymbol: 'NIFTY26O1325200CE'}, underlying_invalidation: 25110, evidence: {underlying_price: 25150}};
   it('the contract pane: the idea premium levels, MIA levels and YOUR GTT; the underlying pane: invalidation and trigger', () => {
     const contract = paneLevels({role: 'contract', symbol: 'NIFTY26O1325200CE', trade: leg, ideas: [idea]}).lines.map(l => l.title);

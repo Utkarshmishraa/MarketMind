@@ -90,7 +90,7 @@ def test_b02_lots_that_fit_are_floored_not_rounded():
     budget = {"one_r": None, "max_capital_per_trade_rupees": None, "live_cash": 10_000.0, "confirmed": False}
     cfg = {"allowance": {"include_costs": False, "include_slippage": False}, "expectancy": {}}
     out = rb.idea_sizing(budget, cfg, entry=100.0, stop=90.0, lot_size=60, kind="OPTION",
-                         daily={"one_r_available": None, "unavailable": {}}, costs=rb.load_costs())
+                         daily={"one_r_available": None, "unavailable": {}}, costs=__import__('option_charges').costs_on_base(rb.load_costs(), None))
     assert 6000 < out["cash_per_lot"] < 6667 and round(10_000.0 / out["cash_per_lot"]) == 2
     assert out["lots_that_fit_by_cash"] == 1 and out["lots_that_fit"] == 1 and "lots_that_fit_by_risk" not in out
 
@@ -118,7 +118,7 @@ def test_og08_open_risk_reduces_the_remaining_daily_budget():
     open_leg = {"status": "OPEN", "name": "B", "side": "BUY", "kind": "OPTION", "realised_gross": 0.0,
                 "entry_charges": 27.11, "partial_exit_charges": 0.0, "avg_entry": 120.0, "open_quantity": 65,
                 "current_stop": 96.0}
-    day = daily_budget.compute(3000.0, 1, [open_leg], og_cfg()["costs"])      # budget 3,000; open risk 1,653.90 (T-955 parts to paise)
+    day = daily_budget.compute(3000.0, 1, [open_leg], __import__('option_charges').costs_on_base(og_cfg()["costs"], None))      # budget 3,000; open risk 1,653.90 (T-955 parts to paise)
     b = og.budget(day)
     assert b["remaining"] == 1346.10 and b["effective"] == 1346.10
 

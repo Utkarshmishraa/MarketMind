@@ -120,10 +120,10 @@ def expected_alerts(rows: list[dict], rules: dict) -> dict:
 
     R1  a retired alert type (alerts.yaml retired.events) is never an alert.
     R2  a WATCHLIST / INDEX_PLAN row is a watch card, never an alert.
-    R3  a row held by the backtest gate (HELD_BACKTEST) or info-only (INFO_ONLY) is never an alert.
-    R4  an entry event (risk.yaml idea_gate.entry_events) is an entry alert only while it can be approved
-        (PENDING_APPROVAL); an entry alert is an INFO record (owner decision 5 Nov 2026 16:10, T-2953: only a Ready -
-        verified idea raises an alert, its READY_TO_TAKE; the entry row stays in the history without sound or banner).
+    R3  any other row held by the backtest gate (HELD_BACKTEST) or info-only (INFO_ONLY) is never an alert.
+    R4  a new entry event (risk.yaml idea_gate.entry_events), approvable, information only or held, is an ACTION alert
+        (owner decision 6 Nov 2026, T-3092, reversing T-2953: every new idea notifies and states its verification); an
+        entry card already decided (LAPSED, REJECTED, APPROVED) is history.
     R5  any other row: about a held position (tiers.held.categories, or a position_id) -> critical / action by
         tiers.critical / tiers.action, else info; not held -> ACTION when the type is in tiers.idea_action.events for an
         idea of tiers.idea_action.categories (T-502) that the trader tracks (AT-8: an approved link), else INFO.
@@ -174,16 +174,16 @@ def expected_alerts(rows: list[dict], rules: dict) -> dict:
         if category in ("WATCHLIST", "INDEX_PLAN") or kind == "WATCHLIST":
             none("R2", "watch card")
             continue
-        if status in ("HELD_BACKTEST", "INFO_ONLY"):
-            none("R3", f"status {status}")
-            continue
         held = category in rules["held_categories"] or bool(payload.get("position_id"))
         entry = kind in rules["entry_events"] and not held
-        if entry and status != "PENDING_APPROVAL":
-            none("R4", f"entry card not approvable (status {status})")
+        if status in ("HELD_BACKTEST", "INFO_ONLY") and not entry:
+            none("R3", f"status {status}")
+            continue
+        if entry and status not in ("PENDING_APPROVAL", "ALERT_ONLY", "HELD_BACKTEST", "INFO_ONLY"):
+            none("R4", f"entry card already decided (status {status})")
             continue
         if entry:
-            tier, tier_rule = "info", "R4"
+            tier, tier_rule = "action", "R4"
         elif held:
             tier = "critical" if kind in rules["critical"] else "action" if kind in rules["action"] else "info"
             tier_rule = "R5 held"

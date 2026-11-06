@@ -136,7 +136,7 @@ def test_a_late_approaching_superseded_by_the_entry_is_evidence_not_a_notice(tmp
                             ).fetchone()[0] == 1
 
 
-def test_a_missed_entry_of_an_idea_that_already_ended_posts_no_row(tmp_path, monkeypatch):
+def test_a_missed_entry_of_an_idea_that_already_ended_is_a_quiet_row_not_an_entry(tmp_path, monkeypatch):
     store = _store(tmp_path, monkeypatch)
     # UNIONBANK-like: IDEA 11:10 and its cancellation 11:11 first seen at 14:32; an ACTIVE missed idea still gets one
     ended = _idea("ENDED", [("IDEA", "11:10", 10.0, dict(LEVELS, condition="above")),
@@ -146,8 +146,8 @@ def test_a_missed_entry_of_an_idea_that_already_ended_posts_no_row(tmp_path, mon
                           ("ACTIVATED", "11:12", 10.0, dict(LEVELS))], "ACTIVE")
     store.save_ideas([ended, live], screen=None, detected_at=at3("14:32"), live_session=DAY)
     rows = _inbox(store)
-    assert "ENTRY_MISSED" not in rows.get("ENDED", [])        # old: a MISSED row 202 min after the bar
-    assert rows["LIVE"].count("ENTRY_MISSED") == 1
+    assert rows["ENDED"].count("NOT_OFFERED") == 1 and "IDEA" not in rows["ENDED"]   # T-3110: says what happened, no sound
+    assert rows["LIVE"].count("IDEA") == 1 and "ACTIVATED" not in rows["LIVE"]       # one late alert per idea
     assert store.last_save["missed_ended"] == 1
     with store.connect() as conn:                              # the rule stays recorded
         reasons = {r[0] for r in conn.execute("SELECT reason FROM idea_notify_log WHERE idea_id='ENDED'")}

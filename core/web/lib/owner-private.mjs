@@ -61,13 +61,18 @@ export function privateStripPath(pathname) {
 // keys that carry the owner's positions, P&L or which ideas the owner took
 const PRIVATE_ARRAYS = new Set(['active', 'positions', 'personal_positions', 'my_trades']);
 const PRIVATE_DROP = new Set(['closed_today', 'personal_match', 'personal_match_basis', 'personal', 'taken', 'not_taken',
-  'open_risk', 'your_trade']);
+  'open_risk', 'your_trade',
+  'held_overnight',   // T-3167: the owner's My strategy ideas held overnight
+  'direction_exposure',   // T-3114: "you hold 2 bullish positions" on an idea row
+  'exposure']);   // T-3114: the correlated-exposure block names held contracts (card_risk)
 
 /** A row about the owner's own position: a PERSONAL_TRADE event, one naming a position or a held link. */
 export function isPersonalRow(row) {
   if (!row || typeof row !== 'object' || Array.isArray(row)) return false;
   return String(row.category || '').toUpperCase() === 'PERSONAL_TRADE' || String(row.source || '').toUpperCase() === 'PERSONAL'
-    || Boolean(row.position_id) || Boolean(row.held_link_id);
+    || Boolean(row.position_id) || Boolean(row.held_link_id)
+    // T-3144: the owner's own setups, as Test a setup: an idea or alert of a My strategy is his alone
+    || Boolean(row.my_strategy) || String(row.family || '').startsWith('MY_') || Boolean(row.payload?.detail?.my_strategy);
 }
 
 /** The body without anything personal (a new value; the input is not changed). */

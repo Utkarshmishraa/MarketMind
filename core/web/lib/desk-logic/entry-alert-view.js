@@ -11,7 +11,7 @@ function entryAlertsView(body) {
   return {status: `${items.length} entry alert${items.length === 1 ? '' : 's'} · reference charts only; watching is never approval`, rows: items.map(a => {
     const c = a.trade_setup || {};
     return {id: a.decision_id, title: `${a.decision} · ${c.provider_symbol || 'contract not selected'} · ${a.created_at}`,
-      line: c.option_type ? `${c.underlying} trigger: ${c.entry_trigger_level ?? (a.setup && a.setup.entry_trigger) ?? 'unavailable'} | Underlying invalidation: ${c.underlying_invalidation ?? 'unavailable'} | ${c.option_type} · strike ${c.strike} · expiry ${c.expiry}`
+      line: c.option_type ? `${c.underlying} trigger: ${c.entry_trigger_level ?? (a.setup && a.setup.entry_trigger) ?? 'unavailable'} | Idea stop: ${c.underlying_invalidation ?? 'unavailable'} | ${c.option_type} · strike ${c.strike} · expiry ${c.expiry}`
         : `${c.display_name || c.provider_symbol} · underlying chart · no option selected. Index volume and VWAP may be unavailable.`,
       // the shell's Contract quick view request (desk-quick-view.js contractOf shape)
       contract: c.provider_symbol ? {symbol: c.provider_symbol, exchange: c.option_type ? 'NFO' : (c.exchange || 'NSE'), label: c.display_name || c.provider_symbol,

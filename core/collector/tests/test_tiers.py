@@ -13,7 +13,7 @@ except ImportError:                                                     # pragma
 
 def test_priority_order_modes_and_what_may_be_leased():
     assert T.ORDER == ("D", "C", "P", "V", "B", "A")                   # T-2526: P (fast-pass picks) below C
-    assert T.MODE == {"D": "full", "C": "full", "P": "full", "V": "full", "B": "full", "A": "ltp"}
+    assert set(T.MODE) == set(T.ORDER) and set(T.MODE.values()) == {"full"}   # T-3050: bars need the exchange time
     assert T.normalise(None) == "D" and T.normalise("c") == "C" and T.normalise("v") == "V" and T.normalise("p") == "P"
     assert T.normalise("B") == "D" and T.normalise("x") == "D"          # B/A are not leased: positions by default
 
@@ -29,7 +29,7 @@ def test_only_a_strictly_lower_tier_is_evicted_lowest_tier_then_oldest():
 def test_report_never_claims_coverage_a_tier_does_not_have():
     r = T.report(universe=213, leases={1: ("D", 0.0), 2: ("C", 0.0)}, capacity=3000, refused={"C": 4}, evicted={"C": 1})
     assert {t: r["tiers"][t]["subscribed"] for t in T.ORDER} == {"D": 1, "C": 1, "P": 0, "V": 0, "B": 213, "A": 0}
-    assert r["tiers"]["A"]["note"].startswith("not configured") and r["used"] == 215 and r["free"] == 2785
+    assert r["used"] == 215 and r["free"] == 2785
     assert r["tiers"]["C"]["refused"] == 4 and r["tiers"]["C"]["evicted"] == 1
 
 

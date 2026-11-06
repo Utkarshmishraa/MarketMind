@@ -6,24 +6,25 @@
 import fx from './fx';
 
 /**
- * env = {storage, now, id, onChange(owner), deskInPage(), isPhone()}.
+ * env = {storage, now, id, onChange(owner), deskInPage(), isPhone(), audioReady()}.
  * T-909: the shell's top-bar button owns the sound preference.
  */
 export function createShellSound(env = {}) {
   const now = env.now || (() => Date.now());
-  let focusedAt = 0, beatAt = 0, deskFlag = false;
+  let focusedAt = 0, beatAt = 0, deskFlag = false, audioFlag = false;
   const deskTab = () => Boolean(env.deskInPage?.());
+  const audioRuns = () => Boolean(env.audioReady?.());   // T-3111: a tab that can sound outranks one that cannot
   const owner = fx.createSoundOwner({storage: env.storage, id: env.id, now, focusedAt: 0, onChange: (o) => env.onChange?.(o)});
-  function sync() { beatAt = now(); deskFlag = deskTab(); owner.update({desk: deskFlag, focusedAt}); }
+  function sync() { beatAt = now(); deskFlag = deskTab(); audioFlag = audioRuns(); owner.update({desk: deskFlag, focusedAt, audio: audioFlag}); }
 
   return {
     get id() { return owner.id; },
     start() { sync(); },
     setPath() { sync(); },
     focus(at) { focusedAt = Number.isFinite(at) ? at : now(); sync(); },
-    /** Called every second by the hook: heartbeat, and the election again when the Desk came or went. */
+    /** Called every second by the hook: heartbeat, and the election again when the Desk came or went or the audio changed. */
     tick() {
-      if (deskTab() !== deskFlag) { sync(); return; }
+      if (deskTab() !== deskFlag || audioRuns() !== audioFlag) { sync(); return; }
       if (now() - beatAt >= fx.OWNER_BEAT_MS) { beatAt = now(); owner.beat(); }
     },
     onStorage(ev) { owner.onStorage(ev); },

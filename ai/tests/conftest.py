@@ -17,6 +17,14 @@ def _no_live_news_clock(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_live_briefing_worker(monkeypatch):
+    """T-3109: no test starts the briefing worker (it would ask Ollama); a test runs a queued task by hand."""
+    from aiad.news import briefing
+
+    monkeypatch.setattr(briefing, "_work", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _own_knowledge_store(monkeypatch, tmp_path):
     """T-2143: desk answers now search the knowledge library; a test that does not name a store gets its own empty one,
     never the machine's data folder (a test's own AIAD_KNOWLEDGE_DB setting still wins: it runs after this one)."""

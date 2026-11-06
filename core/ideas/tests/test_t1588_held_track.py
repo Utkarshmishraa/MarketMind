@@ -43,6 +43,11 @@ class Tape:
         rec, bid, ask = found[-1]
         return {"leg": {"bidprice": bid, "askPrice": ask}, "replay": {"recorded_at": rec}}
 
+    def quotes_between(self, symbol, start, end):
+        from ideas.paper_ledger import _at
+        return [{"leg": {"bidprice": bid, "askPrice": ask}, "replay": {"recorded_at": rec}}
+                for rec, bid, ask in self.quotes.get(symbol, []) if start <= _at(rec) <= end]
+
 
 def inbox(store, event_id, idea_id, event_type, status, gate=GATE, category="OPTION_IDEA"):
     with store.inbox.connect() as conn:

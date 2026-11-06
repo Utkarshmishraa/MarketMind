@@ -50,6 +50,8 @@ _INTERVAL_MINUTES: dict[str, int] = {
     "day": 375,
 }
 
+NO_TRADED_VOLUME = "NO_TRADED_VOLUME"
+
 
 @dataclass(frozen=True)
 class Candle:
@@ -63,6 +65,7 @@ class Candle:
     is_closed: bool       # False for the current (incomplete) candle
     interval: str         # "1m" | "5m" | "15m" | "day"
     source: str = ""      # T-1130: "KITE_HISTORY_REFILL" for a bar refilled into a gap; "" = the normal bar path
+    volume_source: str = ""   # T-3141: NO_TRADED_VOLUME on an index's bar (bar_source.without_index_volume); "" = as read
 
 
 class CandleBuffer:

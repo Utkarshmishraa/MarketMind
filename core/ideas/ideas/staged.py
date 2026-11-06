@@ -87,7 +87,7 @@ def staged_defaults() -> dict:
 @functools.lru_cache(maxsize=8)
 def configured_index_roots(path: str | None = None) -> frozenset[str]:
     """T-415: names of config/instruments.yaml rows with segment INDEX (underlying, option_root, instrument_id,
-    upper-cased; enabled or not; same rule as desk_day.index_underlyings). Cached. Missing or unreadable file: empty
+    upper-cased; enabled or not). Cached. Missing or unreadable file: empty
     set (callers fall back to INDEX_ROOTS), never raises."""
     try:
         raw = yaml.safe_load(Path(path or INSTRUMENTS_PATH).read_text(encoding="utf-8")) or {}
@@ -302,6 +302,23 @@ class StrikeLiquidity:
     judge: Callable[[Contract], str | None]
     max_strikes: int = 3
     refused: dict = field(default_factory=dict)
+    # T-3132 (finding 1): the contract's live quoted spread, % of mid, for the cost filter at an activation at this time;
+    # None = no usable live quote (the filter then reads the measured table). ``spreads_read`` keeps each answer for its
+    # activation, so a later pass re-deriving the same idea reads the same figure (a stored idea only grows).
+    live_spread: Callable[[Contract, datetime], float | None] | None = None
+    spreads_read: dict = field(default_factory=dict)
+
+    def spread_at(self, contract: Contract, at: datetime) -> float | None:
+        if self.live_spread is None:
+            return None
+        key = spread_key(contract.tradingsymbol, at)
+        if key not in self.spreads_read:
+            self.spreads_read[key] = self.live_spread(contract, at)
+        return self.spreads_read[key]
+
+
+def spread_key(tradingsymbol: str, at: datetime) -> str:
+    return f"{tradingsymbol}|{at.timestamp():.0f}"
 
 
 def choose_staged_contract(contracts: list[Contract], spot: float, side: str, session: date, atr: float,
@@ -945,7 +962,9 @@ def simulate_staged(symbol: str, prev: DailyContext, bars: list[Bar], contracts:
                 checks = loss_filters.verdicts(guard, at=activation_at, direction=loss_filters.exposure(side, "BUY"),
                                                entry=entry, t1=targets[0], lot_size=contract.lot_size,
                                                market_bars=market_bars, costs=costs, exchange=contract.kite_exchange,
-                                               symbol=contract.tradingsymbol, tick=contract.tick_size)
+                                               symbol=contract.tradingsymbol, tick=contract.tick_size,
+                                               spread_pct=(strike_liquidity.spread_at(contract, activation_at)
+                                                           if strike_liquidity is not None else None))
                 filtered = {loss_filters.DETAIL_KEY: {"mode": guard["mode"], "failed": loss_filters.failed(checks),
                                                       "checks": checks}}
                 if guard["mode"] == "enforce" and filtered[loss_filters.DETAIL_KEY]["failed"]:

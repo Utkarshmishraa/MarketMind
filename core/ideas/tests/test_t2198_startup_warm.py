@@ -110,6 +110,14 @@ def _wait_warm(c: TestClient) -> None:
     c.portal.call(finished)
 
 
+@pytest.fixture
+def no_day_review_fill(monkeypatch):
+    """T-2891's off-market fill of earlier sessions runs on its own worker thread; it is no part of what the first reads build."""
+    from ideas import day_review
+    monkeypatch.setattr(day_review, "fill_kept", lambda *a, **k: None)
+
+
+@pytest.mark.usefixtures("no_day_review_fill")
 def test_t2198_after_the_start_up_warm_the_first_desk_inbox_and_ideas_reads_build_nothing(warm_on, tmp_path,
                                                                                           monkeypatch):
     """Old code: the first Inbox / Ideas read after a start read the store and built the list on the request path."""

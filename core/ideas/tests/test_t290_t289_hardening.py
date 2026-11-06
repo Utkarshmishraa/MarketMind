@@ -153,8 +153,8 @@ T453_GOLDEN = [   # captured from the former notifier's _format_message before t
                 "target_1": 130, "target_2": 160, "underlying_invalidation": 22300},
       "trade_id": "T1", "premium": 101.2, "provider_symbol": "NIFTY26O0622450CE", "event_timestamp": "2026-10-05T05:30:00Z"},
      "Market Inteli Assist — [ALERT CE]\nInstrument: NIFTY\nWatch level: 22400\nEntry trigger: 22450\n"
-     "Invalidation: 22350\nTrade ID: T1\nOption premium: 101.2\nContract: NIFTY26O0622450CE\nPremium entry: 100.5\n"
-     "Premium stop: 80\nTarget 1: 130\nTarget 2: 160\nUnderlying invalidation: 22300\nTime: 2026-10-05 11:00:00 IST\n"
+     "Rule stop: 22350\nTrade ID: T1\nOption premium: 101.2\nContract: NIFTY26O0622450CE\nPremium entry: 100.5\n"
+     "Premium stop: 80\nTarget 1: 130\nTarget 2: 160\nRule stop on the underlying: 22300\nTime: 2026-10-05 11:00:00 IST\n"
      "Decision support only: MarketMind never places orders."),
     ({"event_type": "TRADE_CLOSED", "instrument": "BANKNIFTY", "mode": "PAPER", "created_at": "2026-10-05T10:00:00+05:30"},
      "Market Inteli Assist — [TRADE_CLOSED]\nInstrument: BANKNIFTY\nMode: PAPER\nTime: 2026-10-05 10:00:00 IST\n"

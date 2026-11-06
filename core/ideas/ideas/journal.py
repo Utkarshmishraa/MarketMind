@@ -33,7 +33,7 @@ import threading
 from datetime import date, datetime, time, timedelta, timezone
 
 from ideas.ideas.series import IST
-from ideas import clock as clk
+from ideas import clock as clk, memory_policy
 from ideas.inbox import IDEA_ID_EXPR
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
@@ -49,7 +49,8 @@ CHECKS_MAX, REASONS_MAX, TEXT_MAX = 40, 10, 300   # T-1579: the bounds of one id
 VERDICT_STATUSES = ("PENDING_APPROVAL", "HELD_BACKTEST")   # T-1579: the queue states a card is judged in
 VERDICTS_PER_PASS = 50
 _ready: set[str] = set()
-_shown: set[tuple[str, str]] = set()   # (database, event_id) already snapshotted by this process: no repeat writes
+# (database, event_id) already snapshotted by this process: no repeat writes (a forgotten key costs one INSERT OR IGNORE)
+_shown: dict[tuple[str, str], bool] = memory_policy.BoundedDict(memory_policy.SEEN_KEYS_MAX)   # T-3062
 _lock = threading.Lock()
 
 
@@ -126,7 +127,7 @@ def record_first_shown(store, item: dict, now: datetime | None = None) -> bool:
              _num(quote.get("bid")) if two_sided else None, _num(quote.get("ask")) if two_sided else None,
              _num(quote.get("ltp")) if quote else None, _num(quote.get("spread_pct")) if two_sided else None,
              (quote or {}).get("as_of"), (quote or {}).get("source"), (quote or {}).get("verdict"), missing))
-    _shown.add(key)
+    _shown[key] = True
     return cursor.rowcount == 1
 
 

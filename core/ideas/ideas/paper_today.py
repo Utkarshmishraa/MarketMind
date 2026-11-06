@@ -4,11 +4,11 @@ session's paper trades as one light read, GET /api/ideas/paper-today, for the to
 PAPER only: every row is an idea the system follows by itself; no order exists, nothing here approves, sizes or places
 a trade, and the owner's own trades (links, positions) are never read or sent. Pure: rows are the Desk's kept session
 list (router ``idea_lists``), prices are the display quote read that never waits (liquidity.prefetch_contract_quotes,
-wait=False; liquidity.exit_value values a leg at the best bid or says why not), and every cost comes from the one cost
-call of the paper ledger (paper_ledger.option_costs -> option_charges.costs_for), so the day's figures are costed like
-the evening's scores. They can still differ from those scores: this read prices the card's entry and the recorded exit,
-the ledger the alert quote and the tape when it has them. A cost that cannot be computed is None with its basis, never
-a made-up figure.
+wait=False; liquidity.exit_value values a leg at the best bid or says why not), and every net comes from the one function
+(paper_ledger.net_of -> option_charges.trade_net). T-3132 (finding 5): a closed row takes its fills from the session
+outcomes read model's resolved fills (``fills``, the router's), the same ones the evening's ledger stores, so one trade
+shows one figure; a row whose fills are not resolved yet is priced at the card's entry and its recorded exit and says so
+(``fill_basis`` CARD). A cost that cannot be computed is None with its basis, never a made-up figure.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from datetime import datetime
 from typing import Any
 
 from ideas.ideas import liquidity
-from ideas.paper_ledger import option_costs
+from ideas.paper_ledger import QUOTED_ENTRY, QUOTED_EXIT, net_of
 
 IN_TRADE, CLOSED, WAITING, NOT_TRADED = "in_trade", "closed", "waiting", "not_traded"
 WAITING_STATUSES = frozenset({"PENDING", "APPROACHING", "WATCH", "WATCH_ONLY"})
@@ -79,19 +79,27 @@ def mark(item: dict, answer, now: datetime, quiet: bool) -> dict | None:
     return None
 
 
-def price_result(item: dict, price: float, costs_cfg: dict | None, base: dict | None, exit_quoted: bool = False) -> dict:
-    """The whole paper position (1 lot) at ``price``, as the paper ledger costs it (paper_ledger.paper_row): gross, R
-    before costs, and for a bought option the round trip's costs and the rupees and R after them. Costs that cannot be
-    computed stay None with their basis, so a row without them is never added to an after-costs total."""
+def price_result(item: dict, price: float, costs_cfg: dict | None, base: dict | None, exit_quoted: bool = False,
+                 fills: dict | None = None, at_exit=None) -> dict:
+    """The whole paper position (1 lot) at ``price``, through the paper ledger's one net: gross, R before costs, and for a
+    bought option the round trip's costs and the rupees and R after them. ``fills``: this idea's resolved
+    {"entry_fill", "exit_fill"} (session_outcomes.build_row), when known; a closed row then prices those fills. Costs that
+    cannot be computed stay None with their basis, so a row without them is never added to an after-costs total."""
     side = str(item.get("side") or "BUY").upper()
     sign = 1 if side == "BUY" else -1
-    entry = _num(item.get("leg_entry")) or _num(item.get("entry"))
+    card = _num(item.get("leg_entry")) or _num(item.get("entry"))
+    entry_info = (fills or {}).get("entry_fill") or {}
+    exit_info = (fills or {}).get("exit_fill") or {}
+    entry = _num(entry_info.get("price")) if _num(entry_info.get("price")) is not None else card
+    fill_basis = entry_info.get("basis") if _num(entry_info.get("price")) is not None else "CARD"
+    if _num(exit_info.get("price")) is not None:
+        price, exit_quoted = _num(exit_info["price"]), exit_info.get("basis") in QUOTED_EXIT
     stop = _num(item.get("initial_stop"))
     stop = stop if stop is not None else _num(item.get("stop"))
     lot = _num((item.get("contract") or {}).get("lot_size"))
-    risk = abs(entry - stop) if entry is not None and stop is not None and entry != stop else None
+    risk = abs(card - stop) if card is not None and stop is not None and card != stop else None
     out = {"gross_rupees": None, "gross_r": None, "costs_rupees": None, "net_rupees": None, "net_r": None,
-           "cost_basis": NOT_MODELLED}
+           "cost_basis": NOT_MODELLED, "fill_basis": fill_basis, "exit_price": price}
     if entry is None:
         return out
     if risk:
@@ -104,15 +112,13 @@ def price_result(item: dict, price: float, costs_cfg: dict | None, base: dict | 
     if costs_cfg is None:
         out["cost_basis"] = COSTS_UNAVAILABLE
         return out
-    spread = {"entry": None, "exit": 0.0 if exit_quoted else None}   # a quoted exit's spread is in its price already
-    total = option_costs(entry, price, lot, costs_cfg, spread, (item.get("contract") or {}).get("tradingsymbol"), base)["total"]
-    if total is None:
+    money = net_of(entry, price, lot, costs_cfg, base, fill_basis in QUOTED_ENTRY, exit_quoted,   # a quoted side paid its spread
+                   (item.get("contract") or {}).get("tradingsymbol"), risk, _iso(item.get("entry_at")), at_exit)
+    if money["net_rupees"] is None:
         out["cost_basis"] = COSTS_UNAVAILABLE
         return out
-    out.update(costs_rupees=round(float(total), 2), net_rupees=round(out["gross_rupees"] - float(total), 2),
-               cost_basis="AFTER_COSTS")
-    if risk:
-        out["net_r"] = round(out["net_rupees"] / (risk * int(lot)), 2)
+    out.update(costs_rupees=money["costs_rupees"], net_rupees=money["net_rupees"], cost_basis="AFTER_COSTS",
+               net_r=round(money["net_r"], 2) if money["net_r"] is not None else None)
     return out
 
 
@@ -146,9 +152,10 @@ def open_contracts(items: list[dict]) -> list[dict]:
 
 
 def build_body(items: list[dict], quotes: dict, session: str | None, costs_cfg: dict | None, base: dict | None, now: datetime,
-               quiet: bool, today: str) -> dict:
+               quiet: bool, today: str, fills: dict | None = None) -> dict:
     """The read's body. Rows: in a trade first, the worst open result first (the nearest to its stop), unpriced after;
-    then closed, newest exit first. Waiting and not traded ideas are counts only. All sums are the server's."""
+    then closed, newest exit first. Waiting and not traded ideas are counts only. All sums are the server's. ``fills``:
+    {idea_id: resolved fills} of closed rows (T-3132); missing = priced at the card and labelled so."""
     counts = {IN_TRADE: 0, CLOSED: 0, WAITING: 0, NOT_TRADED: 0}
     in_trade, closed = [], []
     for item in items:
@@ -164,7 +171,8 @@ def build_body(items: list[dict], quotes: dict, session: str | None, costs_cfg: 
         elif state == CLOSED:
             row, event = _row(item, state, session or ""), _last_priced_event(item)
             row["exit"] = {"price": _num(event.get("price")), "at": _iso(event.get("at")), "type": event.get("type")} if event else None
-            row["result"] = price_result(item, row["exit"]["price"], costs_cfg, base) if event else None
+            row["result"] = (price_result(item, row["exit"]["price"], costs_cfg, base, False,
+                                          (fills or {}).get(item.get("idea_id")), row["exit"]["at"]) if event else None)
             closed.append(row)
     in_trade.sort(key=lambda r: (not (r["open"] and r["open"]["net_r"] is not None),
                                  (r["open"] or {}).get("net_r") or 0.0))

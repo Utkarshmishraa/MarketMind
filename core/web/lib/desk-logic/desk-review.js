@@ -130,6 +130,22 @@
   }
 
   // Why no alert, per idea family (GET /ideas/why-quiet?session=)
+  // T-3111: the end of the day (GET /list/why-quiet/day): what fired, what it did on paper, why anything was held
+  const dayPaper = p => {
+    if (!p) return 'not known';
+    const r = Number.isFinite(p.net_r) ? `${p.net_r >= 0 ? '+' : ''}${p.net_r.toFixed(2)} R net` : null;
+    const words = [r, p.last_event ? F.words(p.last_event).toLowerCase() : null, !r && !p.last_event && p.status ? F.words(p.status).toLowerCase() : null].filter(Boolean).join(' · ');
+    return `${words || 'no result yet'} (paper)`;
+  };
+  function dayStoryView(d) {
+    const rows = Array.isArray(d && d.ideas) ? d.ideas : [];
+    const held = rows.filter(r => r.held && !r.held.ready).length;
+    return {status: `${rows.length} idea${rows.length === 1 ? '' : 's'} · ${held} not ready at the last check. ${d?.ledger_built_at ? 'Paper figures: nightly ledger, simulated.' : "Tonight's paper ledger is not built yet; simulated."}`,
+      blocks: rows.length ? [{t: 'table', testid: 'why-quiet-day', head: true, headers: ['First alert', 'Contract', 'What fired', 'On paper', 'Last check', 'Why'],
+        rows: rows.map(r => [r.fired?.[0]?.at ? F.istClock(r.fired[0].at) : 'no alert', r.contract || r.symbol || '—',
+          (r.fired || []).map(a => F.words(a.kind).toLowerCase()).join(', ') || 'nothing', dayPaper(r.paper), r.held?.words || 'not recorded', r.held?.reason || ''])}]
+        : [{t: 'empty', text: 'No alert and no stored check for this session (checks are stored from 7 Nov 2026).'}]};
+  }
   function quietView(d, day) {
     if (d.state === 'UNAVAILABLE') return {status: null, blocks: [{t: 'empty', text: `Why-no-alert summary unavailable: ${d.reason || 'no reason given'}`}]};
     const gateText = g => (!g ? 'not recorded' : [g.verdict, g.code, g.mode && `(${g.mode})`].filter(Boolean).join(' ') || 'not recorded');
@@ -251,13 +267,14 @@
       statusTitle: `${d.label} · ${first === last ? first : `${first} to ${last}`} · ${d.chains} alerts (repeats counted once)`, rows, notes};
   }
 
-  // Alert history (GET /alerts/history?date=): every alert today with how it was shown
-  const shownAs = r => [r.shown && 'shown', r.collapsed && 'collapsed', r.capped && 'capped', r.acked && 'acked', r.snoozed && 'snoozed'].filter(Boolean).join(' · ') || 'recorded';
+  // Alert history (GET /alerts/history?date=): every alert today and what became of it. T-3111: "seen" = a person pressed Seen
+  // or cleared it, the only proof anyone saw it; nothing is called "shown".
+  const shownAs = r => [r.acked && 'seen', r.snoozed && 'snoozed', r.collapsed && 'grouped', r.capped && 'over the cap'].filter(Boolean).join(' · ') || 'no one marked it seen';
   function alertsView(d, cap) {
     const items = (d && d.items) || [];
     return {capText: `Alerts/day cap: ${cap ? cap : 'no cap'} (change it in the ? menu; your own-trade alerts are never capped)`,
       status: `Today: ${d?.count ?? items.length} · critical ${d?.by_tier?.critical ?? 0} · action ${d?.by_tier?.action ?? 0} · info ${d?.by_tier?.info ?? 0}. Study data: every alert generated today.`,
-      blocks: [items.length ? {t: 'table', headers: ['Time', 'Tier', 'Type', 'Symbol', 'Shown as', 'Summary', 'Chart'],
+      blocks: [items.length ? {t: 'table', headers: ['Time', 'Tier', 'Type', 'Symbol', 'Seen', 'Summary', 'Chart'],
         rows: items.map(r => [F.istClock(r.event_at), r.tier, F.words(r.event_type).toLowerCase(), r.name || r.tradingsymbol || r.symbol || '—', shownAs(r), r.summary || '', alertChart(r)])}
         : {t: 'empty', text: 'No alerts recorded today yet.'}]};
   }
@@ -279,9 +296,9 @@
 
   // ── T-1392: Test a day (GET / POST /test-day/runs, GET .../desk?at=): the one runner, one view ─────────────────────
   const TEST_DAY_TEXT = Object.freeze({queued: 'Queued: the night worker starts it within a minute (never inside the change freeze).',
-    failed: m => `The run did not start: ${m}`, none: 'No day tested yet. Pick a recorded day and press Run this day.',
+    failed: m => `The run did not start: ${m}`, none: 'No day tested yet. It runs by itself after each trading day\'s close; to test a day now, pick it and press Run this day.',
     unconfigured: 'Test a day is not set up on this machine.', unavailable: m => `Test a day unavailable: ${m}`});
-  const DAY_STATE = Object.freeze({QUEUED: 'waiting for the worker', RUNNING: 'running', DONE: 'finished', FAILED: 'failed', REFUSED: 'refused (change freeze)'});
+  const DAY_STATE = Object.freeze({QUEUED: 'waiting for the worker', RUNNING: 'running', DONE: 'finished', FAILED: 'failed', REFUSED: 'refused', NOT_RUN: 'not run'});
   const countsText = o => Object.entries(o || {}).sort(([x], [y]) => x.localeCompare(y)).map(([k, n]) => `${F.words(k).toLowerCase()} ${n}`).join(' · ');
   /** body = GET /test-day/runs (or null), t = /test-mode, readOnly -> {blocks, days, run: {disabled, title}, rows}.
    *  The Run button is disabled with its reason: read-only screen, TEST off (the live session), not set up, inside the
@@ -295,18 +312,22 @@
       : body && body.configured === false ? TEST_DAY_TEXT.unconfigured
         : fz?.held ? `Runs outside ${fz.start}–${fz.end} IST on trading days (the change freeze): a run is heavy`
           : busy ? `One run at a time: ${busy.session} is ${DAY_STATE[busy.state]}` : '';
-    const rows = runs.map(r => {
+    const runRow = r => {
       const s = r.summary || null;
       const facts = s ? [`${s.alerts} alert${s.alerts === 1 ? '' : 's'}`, `${s.watch_only} watch only`, s.diff ? `vs live: ${countsText(s.diff)}` : (s.live_unavailable ? `vs live: ${s.live_unavailable}` : ''),
         s.status === 'CLEAR' ? 'data complete' : s.status === 'DATA_GAP' ? 'data gaps (see report)' : s.status ? String(s.status).toLowerCase() : ''].filter(Boolean).join(' · ') : '';
-      return {id: r.run_id, session: r.session, state: r.state, window: r.window || null,
-        text: `${r.session} · ${DAY_STATE[r.state] || String(r.state || 'unknown').toLowerCase()}${facts ? ` · ${facts}` : ''}${r.error ? ` · ${runError(r.error)}` : ''}`,
-        canShow: r.state === 'DONE' && Boolean(r.window) && gate.available};
-    });
+      return {id: r.run_id || r.session, session: r.session, state: r.state, window: r.window || null,
+        text: `${r.session} · ${DAY_STATE[r.state] || String(r.state || 'unknown').toLowerCase()}${facts ? ` · ${facts}` : ''}${r.error ? ` · ${runError(r.error)}` : ''}${r.reason ? `: ${r.reason}` : ''}`,
+        // T-3101: an older run keeps its report, not its sandbox store (desk_store false): the Desk cannot open it
+        canShow: r.state === 'DONE' && Boolean(r.window) && r.desk_store !== false && gate.available};
+    };
+    const rows = runs.map(runRow);
+    // T-3101 (owner 6 Nov 2026: "are you not running it daily?"): one row per recorded day, a day with no run says why
+    const dayRows = (Array.isArray(body?.daily) ? body.daily : []).map(runRow);
     return {blocks: [{t: 'kv', rows: [{k: 'Label', v: body?.label || 'TEST / HISTORICAL REPLAY (SIMULATED)'},
       {k: 'Change freeze', v: fz ? (fz.held ? `now (${fz.start}–${fz.end} IST)` : fz.start ? `${fz.start}–${fz.end} IST on trading days` : 'not today') : '—'}]},
       ...(rows.length ? [] : [{t: 'empty', text: TEST_DAY_TEXT.none}])],
-      days: (Array.isArray(body?.days) ? body.days : []), run: {disabled: Boolean(why), title: why || 'Runs the day in the jobs container (SIMULATED, temporary stores, no Kite, no orders)'}, rows};
+      days: (Array.isArray(body?.days) ? body.days : []), run: {disabled: Boolean(why), title: why || 'Runs the day in the jobs container (SIMULATED, temporary stores, no Kite, no orders)'}, rows, dayRows};
   }
   /** T-2080: a run's failure reason in words (the shared plain-words map: "MemoryError" -> "ran out of its memory allowance"). */
   const runError = e => (e ? P.plainCode(String(e)) : '');
@@ -364,6 +385,7 @@
   const REPLAY_TEXT = Object.freeze({
     start: 'Pick a session date and press "Load session from Kite". The chart opens then (on demand); nothing loads by itself.',
     loading: 'Fetching session from Kite…', noTimeline: 'Replay response is missing its timeline',
+    noOpen: s => `${s} · The session's open time is not known, so no candles are drawn.`,
     empty: s => `${s} · No closed session candles. Select an earlier session.`,
     emptyBox: s => `No closed session candles for ${s}. Pick an earlier session date.`,
     fail: m => `Kite replay unavailable: ${m}`,
@@ -375,12 +397,16 @@
   function replayDefaultDate(nowMs, days) {
     return sessionStep(days, F.todayIst(nowMs), -1).day || '';
   }
-  /** Bars {time, open, high, low, close} of the timeline up to `pos`, grouped by `minutes` from the 09:15 IST open. */
-  function replayBars(timeline, pos, minutes) {
+  /** Bars {time, open, high, low, close} of the timeline up to `pos`, grouped by `minutes` from `sessionOpen`, the day's
+   *  real open 'HH:MM' IST the report names (shared.session.grid_open; T-3149: was a 09:15 literal, wrong on Muhurat 8 Nov
+   *  2026, 14:20). No readable open: no bars (REPLAY_TEXT.noOpen says why), never an assumed grid. */
+  function replayBars(timeline, pos, minutes, sessionOpen) {
+    const clock = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(sessionOpen || ''));
+    if (!clock) return [];
     const rows = (timeline || []).slice(0, Number(pos) + 1), groups = new Map();
     for (const row of rows) {
       const c = row.candle, ts = Date.parse(c.open_time) / 1000;
-      const day = Math.floor((ts + 19800) / 86400) * 86400 - 19800, origin = day + 9 * 3600 + 15 * 60;   // NSE opens at 03:45 UTC
+      const day = Math.floor((ts + 19800) / 86400) * 86400 - 19800, origin = day + Number(clock[1]) * 3600 + Number(clock[2]) * 60;
       const key = origin + Math.floor((ts - origin) / (minutes * 60)) * minutes * 60;
       const item = groups.get(key);
       if (item) { item.high = Math.max(item.high, c.high); item.low = Math.min(item.low, c.low); item.close = c.close; }
@@ -396,7 +422,7 @@
   }
   const replaySummary = (d, session) => `${session} · ${d.summary.candles_replayed} candles · ${d.summary.recorded_alerts} recorded alerts. Ctrl + scroll to zoom, drag to pan. ${(d.limitations || []).join(' ')}`;
 
-  const VIEWS = {outcomesView, quietView, flawsView, candidatesView, CANDIDATE_TEXT, alertsView, alertsCsvHref,
+  const VIEWS = {outcomesView, quietView, dayStoryView, flawsView, candidatesView, CANDIDATE_TEXT, alertsView, alertsCsvHref,
     watchingView, testDayView, testDaySteps, testDayLatest, testDayNoRun, testDayFirstStep, testDayEmpty, testDayBanner, TEST_DAY_TEXT, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary};
   // T-2507: `?review=alerts|today` (the alert rail's "see all", the Dashboard's "Ideas today") opens the Review on that
   // section; the id or null

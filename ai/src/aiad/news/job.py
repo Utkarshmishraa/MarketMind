@@ -9,6 +9,7 @@ from writing at the same time.
 """
 from __future__ import annotations
 
+import logging
 import os
 import socket
 import threading
@@ -84,6 +85,7 @@ def run_once(*, fetch: collector.Fetch | None = None, now: datetime | None = Non
                 store.record_run(conn, now, {**result, "status": "OK" if ok else "ERROR"})
                 retention = store.prune(conn, now)   # T-1067: counted, never silent
                 result["pruned"], result["retention"] = retention["pruned"], retention
+                store.warm_default_window(conn, now)   # T-3099: the next read does not pay for the grouping
                 return result
             finally:
                 store.release_lease(conn, holder, datetime.now(UTC))
@@ -93,12 +95,28 @@ def run_once(*, fetch: collector.Fetch | None = None, now: datetime | None = Non
         _run_lock.release()
 
 
+def rag_step() -> dict:
+    """T-3109: after a run has let go of the writer lease: embed what is new and ask for the briefings to write ahead
+    (aiad.news.briefing.after_run: bounded, resumable; a failure is logged and the page keeps its keyword search)."""
+    from aiad.news import briefing
+
+    conn = store.connect(timeout=10.0)
+    try:
+        return briefing.after_run(conn)
+    finally:
+        conn.close()
+
+
 def _loop() -> None:
     while True:
         try:
             run_once()
         except Exception:  # noqa: BLE001 - the clock keeps running; the failed run is visible as a missing OK row
             pass
+        try:
+            rag_step()
+        except Exception:  # noqa: BLE001 - a story briefing is extra; it never stops the news clock
+            logging.getLogger(__name__).warning("news_rag_step_failed", exc_info=True)
         if _stop.wait(interval_seconds()):
             return
 

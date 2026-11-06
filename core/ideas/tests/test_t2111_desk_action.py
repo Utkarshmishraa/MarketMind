@@ -14,6 +14,13 @@ from ideas.alerts import service
 from ideas.ideas import desk_action, monitor
 from ideas.ideas.store import IdeaStore
 
+
+@pytest.fixture(autouse=True)
+def _no_idea_cost(monkeypatch):
+    """T-3153's cost figure is its own test's (test_t3153); here the verdict's other words are compared whole."""
+    from ideas.ideas import desk_action as _desk
+    monkeypatch.setattr(_desk, "plan_cost", lambda item, costs=None: None)
+
 T0 = datetime(2026, 10, 28, 5, 0, tzinfo=timezone.utc)   # 10:30 IST, SIMULATED
 LIMITS = {"max_spread_pct": 2.0, "min_volume_lots": 100, "min_oi_lots": 250}
 

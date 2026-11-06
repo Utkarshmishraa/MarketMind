@@ -48,6 +48,8 @@
 .alertsBtn[data-tone='watch'] { color: var(--act); border-color: var(--actL); }
 .alertsBtn[data-tone='crit'] { color: var(--crit); background: var(--critBg); border-color: var(--critL); }
 .alertsBtn[aria-expanded='true'] { color: var(--text); background: var(--panel2); border-color: var(--lineStrong); }
+.soundBlocked { color: var(--act); border-color: var(--actL); white-space: nowrap; }   /* T-3092: blocked audio, said in sight */
+.signs .soundBlocked { height: 24px; background: var(--bg); }
 .alertsCrit[data-zero='true'] { visibility: hidden; }   /* its place is kept: a critical arriving never moves the header */
 .alertsCrit { min-width: 14px; padding: 0 3px; border-radius: var(--r-pill); background: var(--crit); color: var(--bg); line-height: 14px; font-size: var(--f12); }
 .menuWrap { position: relative; }
@@ -67,10 +69,20 @@
    covers the page: over the page top (z 50 over the drawer's z 30) it hid drawer heads (Back, Close) and card titles,
    and t1666's clicks timed out on Holdings, News India and Backtest run ---- */
 .mktSlot { position: relative; min-width: 0; }
+/* T-3092 / T-3102 (gate 6 Nov: in the header's tail they arrived after the first paint, wrapped the row and pushed the page
+   17 px, CLS 0.14 at 1920): the signs only the browser knows lie at the strip's right end, over a critical notice too,
+   so their arrival moves nothing; the strip's words and the notice's keep clear of them */
+.signs { position: absolute; z-index: 61; top: 0; right: 6px; height: 100%; display: flex; align-items: center; gap: 4px; font-size: var(--f12); white-space: nowrap; }
+.signs:empty { display: none; }
+.mktSlot:has(.signs > *) .mkt { padding-right: var(--signs-room); }
+.mktSlot:has(.signs > *) .critNotice { padding-right: var(--signs-room); }
+.mktSlot { --signs-room: 290px; }
+@media (min-width: 1280px) { .bar .seatHeader { display: none; } }
 .critNotice { position: absolute; z-index: 60; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: max(var(--strip-h), var(--tap-min)); box-sizing: border-box;
   padding: 0 12px; border: 0; border-bottom: 1px solid var(--critL); background: var(--critBg); color: var(--crit); font: inherit; font-size: var(--f12);
   text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; }
 .critNotice > span:not(.critOpen) { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.critNotice[data-tone='act'] { background: var(--actBg, var(--panel2)); border-color: var(--actL); }   /* T-3092: an idea's banner */
 p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down line (a status, not a button) */
 .critNotice:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }   /* T-1484: full width at the strip's edge, the shell clips an outer ring */
 .critOpen { margin-left: auto; flex: none; text-decoration: underline; }
@@ -193,6 +205,8 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 
 /* Narrow screens keep the main navigation first, with page tabs below it (a second row only when the page has tabs). */
 @media (max-width: 1279px) {
+  .mktSlot { --signs-room: 0px; }
+  .signs { display: none; }   /* below 1280 they sit in the header's grid cells: no row wraps */
   .root, .root:global(.viewport-layout) { --rail-top: max(var(--top-h), var(--touch-target)); }
   .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: max(var(--top-h), var(--touch-target)); height: auto; gap: 0; }
   .bar[data-tabs='true'] { grid-template-rows: max(var(--top-h), var(--touch-target)) var(--touch-target); }

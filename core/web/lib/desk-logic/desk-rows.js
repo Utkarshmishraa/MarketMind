@@ -13,7 +13,7 @@
   const {percentOf, sentenceMoney, signedNumber} = require('../ui-core/money.js');   // T-2507: the shared money and percent formats
   const {provenanceLabel} = require('../ui-core/provenance.js');   // T-2642 Part 8: TEST rows are a historical replay
   const {dayLabel, expiryInfo, expiryWords} = require('../market-calendar.js');   // T-2507: the one day label ("Fri 9 Oct")
-  const {levelsOfItem, riskText} = require('../position-levels.js');   // T-2383: a card's levels, one place (shared with the Alert box)
+  const {levelsOfItem, riskText, ideaCostText} = require('../position-levels.js');   // T-2383: a card's levels, one place (shared with the Alert box)
   const {needsYou} = require('../alert-view.js');   // T-2592: the one alert view-model (needs you)
   const {num, price, words, istClock, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
     gateVerdict, gateValue, approveBlockReason, istDay} = F;
@@ -557,11 +557,6 @@
     const exp = expiryFacts(lv.c?.expiry, ctx.phase, ctx.now, ctx.sessionDays);   // T-2507: the row's expiry chip (rowView dte)
     if (ctx.phase.indexFrozen && /^(NIFTY|BANKNIFTY|FINNIFTY|MIDCPNIFTY)$/.test(String(lv.c?.underlying || item.payload?.symbol || ''))) flags.push('INDEX FROZEN');
     const lvl = lv.approaching ? approachText(lv.trigger, lv.spot, lv.d.distance_atr) : [num(lv.entry) && `E ${price(lv.entry)}`, num(lv.stop) && `SL ${price(lv.stop)}`, num(lv.targets[0]) && `T1 ${price(lv.targets[0])}`].filter(Boolean).join(' · ');
-    // 8 Oct 2026 (user decision): why a new idea did or did not chime ("no sound: not top-ranked", "no sound after 14:45").
-    // ctx.soundNote = alerts-fx.js ideaSoundNote with the day policy (desk-v2 passes it); the idea is listed either way.
-    const soundBase = !test && kind === 'pending' && typeof ctx.soundNote === 'function' ? String(ctx.soundNote(item) || '') : '';
-    // T-1348: thin-only cards never chime; T-2111: only a card the server moved to Ready to take chimes (alerts-fx newIdeaIds)
-    const soundNote = entryAlertRaw ? 'hard to exit: skipped, no sound' : !test && item.desk_action !== 'TAKE' ? 'watch only: no sound' : soundBase;
     // T-520 (user 9 Oct, live): a notice (APPROACHING) is never approvable, so it leaves "To decide" for "Watching"
     // (group 'approaching'): still listed, never hidden (alert-flow audit), and its alerts still attach to it.
     const notice = !test && approval.mode === 'none' && /^(APPROACHING|NOTICE)$/.test(chip.text);
@@ -587,18 +582,21 @@
     const whenAt = idea ? ideaTime(idea, String(item.payload?.event_type || idea.status).toUpperCase())
       : timeOf(/^APPROACHING$/i.test(String(item.payload?.event_type || '')) ? 'approaching at' : ENTRY_EVENT.test(String(item.payload?.event_type || '')) ? 'triggered' : 'updated', itemTimeIso(item));
     const when = ideaTimeText(whenAt.label, whenAt.at);
-    return baseRow({soundNote, desk, key: `q:${item.event_id}`, lane: notice ? 'entrywait' : held ? 'held' : entryAlert ? 'hardexit' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, hardToExit: thin ? hardToExitLine(item) : '', hardToExitFacts: thin ? hardToExitFacts(item) : [],
-      side: sideText, pastSl, alertNow, dim: Boolean(na), notActionable: na, levelsAge: !test && typeof item.levels_age === 'string' ? item.levels_age : '',
+    return baseRow({desk, key: `q:${item.event_id}`, lane: notice ? 'entrywait' : held ? 'held' : entryAlert ? 'hardexit' : 'approve', group: notice ? 'approaching' : undefined, kind: 'idea', queueKind: kind, src: item, idea, symbol: lv.c?.tradingsymbol || null, hardToExit: thin ? hardToExitLine(item) : '', hardToExitFacts: thin ? hardToExitFacts(item) : [],
+      side: sideText, pastSl, alertNow, dim: Boolean(na), notActionable: na, exposure: !test && typeof item.direction_exposure === 'string' ? item.direction_exposure : '', levelsAge: !test && typeof item.levels_age === 'string' ? item.levels_age : '',
       niftyDay: niftyDayOf(item, test),   // T-2952: the option card's "With the NIFTY day: yes / no" verification line
       // T-2961: the server's "No backtest support since BANKNIFTY weekly options ended ..." line (display only)
       backtestSupport: !test && typeof item.backtest_support === 'string' ? item.backtest_support : '',
       newsInPlay,   // T-2778 (display only)
+      // T-3110: the plain lines the server states on the card whatever its verdict (stock score, another idea type agrees, minutes to the plan exit)
+      ideaLines: test ? [] : [...(Array.isArray(item.idea_lines) ? item.idea_lines.map(String) : []), ideaCostText(item.idea_cost)].filter(Boolean),
+      myStrategy: test ? '' : myStrategyOf(item.idea_lines),   // T-3144: the setup's name, from the line the server states
       dist: notice ? approachDist(lv.trigger, lv.spot) : toEntryText(prem.vsEntry), distPct: notice ? approachPct(lv.trigger, lv.spot) : (num(prem.vsEntry) ? Math.abs(prem.vsEntry) : null),
       holdLine: held ? backtestHoldLine(item) : '',
       ideaStatus: item.idea_status && typeof item.idea_status === 'object' ? item.idea_status : null,   // T-1586 (display only)
       exchange: lv.c?.exchange || (lv.c ? 'NFO' : 'NSE'), ideaId: item.payload?.idea_id || null, token: lv.c?.instrument_token, segment: item.segment || (item.category === 'STOCK_IDEA' ? 'STOCK' : 'FNO'),
       sortAt: tsOf(itemTimeIso(item)), triggerAt: triggerAtOf(whenAt), name: displayName(lv.c, item.payload?.symbol || item.symbol || item.title),
-      sub: `${sideText} · ${when}${lv.c ? ` · ${prem.text}` : ''}${soundNote ? ` · ${soundNote}` : ''}`, line2: [notice ? (num(lv.spot) ? `${lv.c?.underlying || item.payload?.symbol || 'spot'} ${price(lv.spot)}` : 'spot —') : lv.c ? premiumLine(prem) : '', when].filter(Boolean).join(' · '),
+      sub: `${sideText} · ${when}${lv.c ? ` · ${prem.text}` : ''}`, line2: [notice ? (num(lv.spot) ? `${lv.c?.underlying || item.payload?.symbol || 'spot'} ${price(lv.spot)}` : 'spot —') : lv.c ? premiumLine(prem) : '', when].filter(Boolean).join(' · '),
       lvl: lvl || 'levels —', metric: num(lv.rr) ? `R:R ${lv.rr.toFixed(2)}` : '—',
       chip, approval, approvable: approval.mode !== 'none', test, tier: approval.mode !== 'none' ? 'decide' : 'info', flags, premium: prem, expiry: exp});
   }
@@ -636,18 +634,21 @@
   // T-2877 (live 5 Nov 09:30, QPOWER PULLBACK: an ACTIVE idea the notify budget kept silent had no inbox card, and the
   // Desk's ideas read kept only notified ideas, so it was on no list). Owner 5 Nov: every idea is listed, Ready - verified
   // or Being tested on paper with its one reason. An idea the ideas service did not alert (idea.notify false, its
-  // silent_reasons rule) says so; the minimum score is the ideas config's notifications.min_equity_score.
+  // silent_reasons rule) says so.
   const LIVE_PAPER_STATUSES = Object.freeze(['ACTIVE']);
-  function notAlertedReason(idea, limits) {
+  // T-3144 (owner decision 6 Nov 2026): a My strategy card states "Strategy: <its name>" among its plain lines
+  const MY_STRATEGY_PREFIX = 'Strategy: ';
+  function myStrategyOf(lines) {
+    const hit = (Array.isArray(lines) ? lines : []).map(String).find(l => l.startsWith(MY_STRATEGY_PREFIX));
+    return hit ? hit.slice(MY_STRATEGY_PREFIX.length) : '';
+  }
+  function notAlertedReason(idea) {
+    if (idea?.silent_reasons?.not_taken) return `Not taken: ${idea.silent_reasons.not_taken.why || 'a loss filter fails'}`;   // the verdict its entry would meet
     if (!idea || idea.notify !== false) return '';
     const r = idea.silent_reasons && typeof idea.silent_reasons === 'object' ? (idea.silent_reasons['*'] || Object.values(idea.silent_reasons)[0] || {}) : {};
     const code = String(r.reason || 'unknown');
     // T-2960 / T-2965 / T-2782 (owner 5 Nov 16:10, no shadow mode): a pre-registered forward paper trial's idea
-    if (code === 'paper_trial') return `Being tested on paper: forward paper trial ${r.ticket || ''}`.trim() + ' (pre-registered); it never alerts and is judged by your proof rule after 30 paper ideas';
-    if (code === 'min_score') {
-      const min = num(limits?.min_equity_score) ? limits.min_equity_score : null;
-      return `Not alerted: setup score ${num(idea.score) ? idea.score.toFixed(1) : 'unknown'} is below the alert minimum${min !== null ? ` of ${min}` : ''}`;
-    }
+    if (code === 'paper_trial') return `Being tested on paper: forward paper trial ${r.ticket || ''}`.trim() + ' (pre-registered); never Ready, judged by your proof rule after 30 paper ideas';
     return `Not alerted: ${REASON_TEXT[code] || words(code).toLowerCase()}${num(r.cap) ? ` (${r.cap})` : ''}`;
   }
   function entryWaitRows(src, ctx) {
@@ -661,6 +662,7 @@
       const level = num(d.level) && d.level > 0 ? d.level : null, spot = num(d.spot) && d.spot > 0 ? d.spot : null;
       const since = `watching since ${stamp(itemTimeIso(item))} IST`;
       const idx = !c;   // an index-levels watch (above / below levels, no contract)
+      const noStrike = idx && d.strike_pending ? String(d.strike_pending.text || 'No strike chosen yet') : '';   // a setup seen before a strike passed its quote check
       const side = idx ? '' : watchSide(ideaSideOf(item, null).label);
       // T-1348 audit: the live premium (item.quote_display: LIVE / STALE with its age, or why there is none) and the
       // event's spot labelled with its time and age (no live underlying is on this answer, so the distance is from it)
@@ -672,12 +674,12 @@
         targets: (idea?.targets || []).filter(num), stop: num(idea?.stop) ? idea.stop : null, voidAt: num(idea?.underlying_invalidation) ? idea.underlying_invalidation : null, sym};
       out.push(baseRow({key: `watch:${item.event_id}`, lane: 'entrywait', kind: 'watch', group: idx ? 'index' : 'watch', src: item, sortAt: tsOf(itemTimeIso(item)),
         symbol: c ? c.tradingsymbol : null, exchange: c ? (c.exchange || 'NFO') : 'NSE', ideaId: pay.idea_id || null, token: c ? c.instrument_token : null, segment: item.segment || 'FNO',
-        name: idx ? `${pay.symbol || item.symbol || 'NIFTY'} levels` : displayName(c, pay.symbol || item.symbol), side,
-        sub: idx ? `${num(pay.bullish_above) ? `above ${price(pay.bullish_above)}` : ''}${num(pay.bearish_below) ? ` · below ${price(pay.bearish_below)}` : ''} · ${since}`
+        name: noStrike ? `${pay.symbol || item.symbol} ${d.option_type || ''} setup` : idx ? `${pay.symbol || item.symbol || 'NIFTY'} levels` : displayName(c, pay.symbol || item.symbol), side,
+        sub: noStrike ? `${noStrike} · ${since}` : idx ? `${num(pay.bullish_above) ? `above ${price(pay.bullish_above)}` : ''}${num(pay.bearish_below) ? ` · below ${price(pay.bearish_below)}` : ''} · ${since}`
           : `${side} · ${approachText(level, spot, null)} · ${since}`,
-        line2: idx ? '' : [`premium ${premiumLine(prem)}`, facts.spotText].join(' · '), waitFacts: facts, indexQuote,
+        line2: noStrike ? noStrike : idx ? '' : [`premium ${premiumLine(prem)}`, facts.spotText].join(' · '), waitFacts: facts, indexQuote,
         dist: approachDist(level, spot) ? `${approachDist(level, spot)} (from the ${stamp(itemTimeIso(item))} spot)` : '', distPct: approachPct(level, spot),
-        lvl: idx ? '' : level !== null ? `trigger ${price(level)} (underlying) · entry not set yet` : 'trigger not in this answer',
+        lvl: idx && !noStrike ? '' : level !== null ? `trigger ${price(level)} (underlying) · entry not set yet` : 'trigger not in this answer',
         metric: indexQuote ? price(indexQuote.value) : '', chip: {text: waitChip(approachPct(level, spot)), tone: 'info'}, tier: 'info', test: Boolean(ctx.test), desk: deskVerdict(item)}));
     }
     const today = istDay(new Date(ctx.now).toISOString());
@@ -712,7 +714,7 @@
         sub: `${words(i.family || 'idea')} · ${ideaTimeLabel(i)} · ${trial ? 'paper trial' : 'paper idea · not alerted'} · not your trade`,
         line2: `paper: running · ${ideaTimeLabel(i)}`, dist: '', distPct: null, lvl,
         metric: entrySet ? price(i.entry) : '—', chip: {text: trial ? 'PAPER TRIAL' : 'NOT ALERTED', tone: 'info'}, tier: 'info',
-        desk: {action: 'WATCH', reason: notAlertedReason(i, ctx.limits), why: '', risk: '', readySince: null, paper: 'paper: running (not your trade)'}}));
+        desk: {action: 'WATCH', reason: notAlertedReason(i), why: '', risk: '', readySince: null, paper: 'paper: running (not your trade)'}}));
     }
     return out;
   }
@@ -726,16 +728,17 @@
   const ENTRY_EVENT = /^(IDEA|ACTIVATED|NEW_IDEA)$/;
   const EXIT_LABEL = [[/^TARGET_(\d)_HIT$/, m => `T${m[1]} ✓`], [/^TARGET_HIT$/, () => 'TARGET ✓'], [/^TRAILING_STOP_HIT$/, () => 'TRAIL STOP'], [/^STOP_HIT$/, () => 'STOPPED'],
     [/^TIME_EXIT$/, () => 'TIME EXIT'], [/^EXPIRY_EXIT$/, () => 'EXPIRY EXIT'], [/^PLAN_EXIT$/, () => 'PLAN EXIT'], [/^CONVERTED$/, () => 'CONVERTED'], [/^IDEA_EXPIRED$/, () => 'EXPIRED'],
-    [/^(IDEA_CANCELLED|CANCELLED)$/, () => 'CANCELLED'], [/^IDEA_WITHDRAWN$/, () => 'WITHDRAWN'], [/^UNDERLYING_INVALIDATION$/, () => 'INVALIDATED'], [/^TRACKING_ENDED$/, () => 'NO LONGER TRACKED']];   // T-1886
+    [/^(IDEA_CANCELLED|CANCELLED)$/, () => 'CANCELLED'], [/^IDEA_WITHDRAWN$/, () => 'WITHDRAWN'], [/^UNDERLYING_INVALIDATION$/, () => 'STOPPED ON UNDERLYING'], [/^TRACKING_ENDED$/, () => 'NO LONGER TRACKED']];   // T-1886
   const exitOf = events => {
     for (const e of (Array.isArray(events) ? events : []).slice().reverse()) {
       const t = String(e && e.type || '').toUpperCase();
+      if (t === 'IDEA_CANCELLED' && e.detail?.reason === 'LOSS_FILTER') return {label: 'NOT TAKEN', at: e.at || null, type: t};
       for (const [re, f] of EXIT_LABEL) { const m = re.exec(t); if (m) return {label: f(m), at: e.at || null, type: t}; }
     }
     return null;
   };
   const STOPPED_LABELS = new Set(['STOPPED', 'TRAIL STOP', 'CONVERTED']);
-  const ENDED_STATUS = {EXPIRED: 'EXPIRED', CANCELLED: 'CANCELLED', WITHDRAWN: 'WITHDRAWN', UNDERLYING_INVALIDATION: 'INVALIDATED', INVALID: 'INVALID', NOT_LISTED: 'NOT LISTED', INVALID_CONTRACT: 'INVALID CONTRACT'};
+  const ENDED_STATUS = {EXPIRED: 'EXPIRED', CANCELLED: 'CANCELLED', WITHDRAWN: 'WITHDRAWN', UNDERLYING_INVALIDATION: 'STOPPED ON UNDERLYING', INVALID: 'INVALID', NOT_LISTED: 'NOT LISTED', INVALID_CONTRACT: 'INVALID CONTRACT'};
   function ideaStage(idea, o = {}) {
     const i = idea || {}, ap = i.approval || {};
     const st = String(i.status || '').toUpperCase();
@@ -768,7 +771,7 @@
       const label = exit ? exit.label : st === 'CONVERTED' ? 'CONVERTED' : 'CLOSED';
       return out('ended', label, {sub: STOPPED_LABELS.has(label) ? 'stopped' : 'win/exit', at: exit ? exit.at : null, ...(approved ? {} : {paper: true, paperText: `paper: ${label}${exit && exit.at ? ` ${istClock(exit.at)}` : ''}`})});
     }
-    if (ENDED_STATUS[st]) return out('ended', ENDED_STATUS[st], {sub: 'did not happen', at: exit ? exit.at : null, ...(st === 'EXPIRED' ? {reason: 'entry not triggered'} : {})});
+    if (ENDED_STATUS[st]) return out('ended', exit?.label === 'NOT TAKEN' ? exit.label : ENDED_STATUS[st], {sub: 'did not happen', at: exit ? exit.at : null, ...(st === 'EXPIRED' ? {reason: 'entry not triggered'} : {})});
     if (inbox) return out('approve', inbox || 'UNKNOWN', {sub: 'UNKNOWN STATE'});
     return out('watch', st || 'UNKNOWN', {sub: 'UNKNOWN STATE'});
   }
@@ -857,7 +860,7 @@
   }
   // the fold header of Ended today: counts by label, every row of the lane on this tab
   const COUNT_WORD = l => (l === 'LAPSED' ? 'lapsed' : l === 'REJECTED' ? 'rejected' : l === 'SKIPPED' ? 'skipped' : STOPPED_LABELS.has(l) ? 'stopped' : /✓/.test(l) ? 'target'
-    : ['EXPIRED', 'CANCELLED', 'WITHDRAWN', 'INVALIDATED', 'INVALID', 'NOT LISTED', 'INVALID CONTRACT'].includes(l) ? 'expired' : ['TIME EXIT', 'EXPIRY EXIT', 'PLAN EXIT', 'CLOSED'].includes(l) ? 'closed' : l === 'OPEN AT CLOSE' ? 'open at close' : 'other');
+    : ['EXPIRED', 'CANCELLED', 'NOT TAKEN', 'WITHDRAWN', 'STOPPED ON UNDERLYING', 'INVALID', 'NOT LISTED', 'INVALID CONTRACT'].includes(l) ? 'expired' : ['TIME EXIT', 'EXPIRY EXIT', 'PLAN EXIT', 'CLOSED'].includes(l) ? 'closed' : l === 'OPEN AT CLOSE' ? 'open at close' : 'other');
   function endedCounts(rows) {
     const by = {};
     for (const r of rows || []) if (r.lane === 'ended') { const w = COUNT_WORD(r.stage?.label || r.chip?.text || ''); by[w] = (by[w] || 0) + 1; }
@@ -1085,7 +1088,8 @@
     if (sharedBodies.has(body)) return sharedBodies.get(body);
     const facts = Object.values(sh.facts && typeof sh.facts === 'object' ? sh.facts : {}).filter(f => f && typeof f.key === 'string' && Array.isArray(f.path));
     const events = sh.events && typeof sh.events === 'object' ? sh.events : {};
-    const fill = (block, path, key, value) => {   // a copy of the blocks on the path, the key put back where it was left out
+    const checks = sh.checks && typeof sh.checks === 'object' ? sh.checks : {};   // T-3115: a gate check's words, sent once
+    const fill =(block, path, key, value) => {   // a copy of the blocks on the path, the key put back where it was left out
       if (!block || typeof block !== 'object' || Array.isArray(block)) return block;
       if (!path.length) return key in block ? block : {...block, [key]: value};
       const inner = block[path[0]];
@@ -1099,6 +1103,10 @@
       const ev = out.event_check;
       if (ev && Array.isArray(ev.events) && ev.events.some(e => typeof e === 'string')) {
         out = {...out, event_check: {...ev, events: ev.events.map(e => (typeof e === 'string' ? events[e] : e)).filter(Boolean)}};
+      }
+      const gate = out.risk_gate;
+      if (gate && Array.isArray(gate.checks) && gate.checks.some(c => c && checks[c.name])) {   // a check's own value wins
+        out = {...out, risk_gate: {...gate, checks: gate.checks.map(c => (c && checks[c.name] ? {...checks[c.name], ...c} : c))}};
       }
       return out;
     };
@@ -1128,7 +1136,7 @@
     const m = src.monitor || {};
     const phase = phaseOf(src.session, m.alerts_policy, now);
     const ideasById = new Map((src.ideas || []).map(i => [i.idea_id, i]));
-    const ctx = {now, phase, ideasById, limits: src.limits || {}, test: false, thinShown: typeof o.thinShown === 'function' ? o.thinShown : null, soundNote: typeof src.soundNote === 'function' ? src.soundNote : null,
+    const ctx = {now, phase, ideasById, limits: src.limits || {}, test: false, thinShown: typeof o.thinShown === 'function' ? o.thinShown : null,
       quoteFeed: m.quote_feed || null, quoteLimit: m.config?.quote_stale_seconds ?? null, indices: src.indices || null, sessionDays: src.sessionDays || null};   // T-826: Insight's quote feed state (one shared cause for "no quote")
     const rows = [];
     const trackerDown = m.active == null && Boolean(src.monitor);

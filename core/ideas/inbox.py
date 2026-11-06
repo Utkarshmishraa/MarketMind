@@ -21,11 +21,18 @@ STATUSES = ("PENDING_APPROVAL", "APPROVED", "REJECTED", "HELD_BACKTEST", "INFO_O
 # INFO_ONLY = the NIFTY 09:30 index plan under backtest_gate.index_plan: info_only (shown, never approvable).
 # Neither is counted as pending. With the committed config (mode: advisory) no row ever gets either status.
 HELD_BACKTEST, INFO_ONLY = "HELD_BACKTEST", "INFO_ONLY"
-# T-229 (R-074): ALERT_ONLY = a PERSONAL_TRADE event about the user's own position (alerts feed only, never
-# approvable, never pending); LAPSED = a pending item whose actionable window passed (decision_note 'lapsed: ...').
+# T-229 (R-074): ALERT_ONLY = information in the alerts feed, never approvable, never pending: an event about the user's
+# own position, a notice, an entry card held by a rule (hold_note says which), a lifecycle row once its session is over
+# (T-3111, close_notice); LAPSED = an ENTRY card whose actionable window passed (decision_note 'lapsed: ...').
 # Neither is counted as pending. Every status change is appended to history_json; no row is ever deleted.
 ALERT_ONLY, LAPSED = "ALERT_ONLY", "LAPSED"
-PERSONAL_NOTE = "T-229: personal event, not approvable"
+PERSONAL_NOTE = "Your own position's event: shown in alerts, nothing to approve"
+OLD_PERSONAL_NOTE = "T-229: personal event, not approvable"   # every ALERT_ONLY row stored before T-3111 carries it
+NOTICE_NOTES = {"IDEA_CANCELLED": "Cancelled before its entry traded: a notice, nothing to approve",
+                "SIGNAL_INVALIDATED": "Cancelled before its entry traded: a notice, nothing to approve",
+                "IDEA_WITHDRAWN": "Withdrawn: a notice, nothing to approve",
+                "ENTRY_MISSED": "Seen too late to enter: a notice, nothing to approve",
+                "LEVELS_CORRECTED": "Levels corrected: a notice, nothing to approve"}
 SEGMENTS = ("STOCK", "FNO")
 FNO_CATEGORIES = {"OPTION_IDEA", "WATCHLIST", "INDEX_PLAN"}
 _log = logging.getLogger(__name__)
@@ -42,6 +49,28 @@ def segment_of(category: str, payload: dict | None = None) -> str:
 
 def _now() -> str:
     return clk.now().isoformat()
+
+
+def hold_note(category: str | None, payload: dict | None) -> str:
+    """T-3111 (6 Nov: 85 held entry cards read "T-229: personal event, not approvable"; every ALERT_ONLY row got the
+    personal note): why an ALERT_ONLY row cannot be approved, in plain words, from what its own payload recorded."""
+    body = payload if isinstance(payload, dict) else {}
+    if category in ALERT_CATEGORIES:
+        return PERSONAL_NOTE
+    kind = str(body.get("event_type") or "").upper()
+    if kind in NOTICE_NOTES:
+        return NOTICE_NOTES[kind]
+    detail = body.get("detail") if isinstance(body.get("detail"), dict) else {}
+    for fact in (detail.get("market_now"), body.get("intraday_regime")):
+        if isinstance(fact, dict) and fact.get("held") and fact.get("label"):
+            return f"Information only: {fact['label']}"
+    conflict = body.get("direction_conflict")
+    if isinstance(conflict, dict) and conflict.get("holds_newer"):
+        return f"Information only: an idea on the other side of {body.get('symbol') or 'this stock'} is live"
+    cap = body.get("side_cap")   # rows stored while the same-side limit existed (before T-3092)
+    if isinstance(cap, dict):
+        return f"Information only: same-side limit. {cap.get('reason') or cap.get('text') or ''}".strip()
+    return "Information only: nothing to approve (no reason recorded)"
 
 
 def _json(value: Any) -> str:
@@ -61,8 +90,13 @@ IDEA_ID_EXPR = "(CASE WHEN json_valid(payload_json) THEN json_extract(payload_js
 # withdrawals, level corrections) are left out of the summary; they still carry the field.
 LATENCY_SKIP_EVENTS = frozenset({"TRACKING_ENDED", "IDEA_EXPIRED", "IDEA_WITHDRAWN", "LEVELS_CORRECTED"})
 LATENCY_ENTRY_EVENTS = frozenset({"IDEA", "ACTIVATED", "NEW_IDEA"})
-LATENCY_NOTICE_EVENTS = frozenset({"WATCHLIST", "APPROACHING", "ENTRY_MISSED", "IDEA_CANCELLED"})
+LATENCY_NOTICE_EVENTS = frozenset({"WATCHLIST", "APPROACHING", "SETUP_SEEN", "LEVEL_BROKEN", "ENTRY_MISSED", "IDEA_CANCELLED"})
 LATENCY_IDEA_CATEGORIES = ("OPTION_IDEA", "STOCK_IDEA", "WATCHLIST")
+
+
+def lifecycle_note(reason: str) -> str:
+    """The note of a lifecycle row whose window ended (Inbox.close_notice and its read-time copy, monitor.project_lapses)."""
+    return f"Update kept for the record, nothing to decide ({reason})"[:500]
 
 
 def latency_seconds(received_at: Any, event_at: Any) -> float | None:
@@ -248,27 +282,21 @@ class Inbox:
         with self.connect() as own:
             return self._transition(own, event_id, LAPSED, note, by)
 
+    def close_notice(self, event_id: str, reason: str, by: str = "lapse sweep",
+                     conn: sqlite3.Connection | None = None) -> bool:
+        """T-3111 (6 Nov: target rows read "lapsed: end of session"): a lifecycle row (target, trail, stop) was never a
+        decision, so nothing lapsed: PENDING_APPROVAL -> ALERT_ONLY with what happened. Idempotent."""
+        note = lifecycle_note(reason)
+        if conn is not None:
+            return self._transition(conn, event_id, ALERT_ONLY, note, by)
+        with self.connect() as own:
+            return self._transition(own, event_id, ALERT_ONLY, note, by)
+
     def restore(self, event_id: str, note: str = "restored by operator") -> bool:
         """Undo a lapse (LAPSED -> PENDING_APPROVAL), recorded in the history. The next sweep applies the lapse rules
         again, so this corrects a wrong rule or migration; it does not revive an item whose window has passed."""
         with self.connect() as conn:
             return self._transition(conn, event_id, "PENDING_APPROVAL", note, "restore", only_from=LAPSED)
-
-    def reopen_in(self, conn: sqlite3.Connection, event_id: str, *, note: str, by: str, payload: dict,
-                  title: str) -> dict | None:
-        """T-2014: an information-only card whose hold has gone (the same-side cap freed a slot) becomes approvable:
-        ALERT_ONLY -> PENDING_APPROVAL inside the caller's transaction, recorded in the history, with the producer's
-        updated payload and title (same event, same levels: the card the trader was shown). The row keeps its
-        received_at, so its approval window is the one it had. The one alert service judges the row again. Returns the
-        row, or None when it is no longer ALERT_ONLY."""
-        if not self._transition(conn, event_id, "PENDING_APPROVAL", note, by, only_from=ALERT_ONLY):
-            return None
-        conn.execute("UPDATE notification_inbox SET payload_json=?, title=? WHERE event_id=?",
-                     (_json(payload), title, event_id))
-        row = self._row(conn.execute("SELECT * FROM notification_inbox WHERE event_id=?", (event_id,)).fetchone())
-        from ideas.alerts import service as alert_service
-        alert_service.report_reopened_row(conn, row, bus=self.change_bus)
-        return row
 
     def accept(self, **fields) -> dict:
         with self.connect() as conn:
@@ -290,7 +318,7 @@ class Inbox:
             if existing["payload_json"] != body:
                 raise ValueError("event_id already exists with different content")
             return self._row(existing)
-        note = PERSONAL_NOTE if status == ALERT_ONLY else None
+        note = hold_note(category, payload) if status == ALERT_ONLY else None
         conn.execute("INSERT INTO notification_inbox (event_id, received_at, event_at, source, category, symbol,"
                      " test, title, message, payload_json, status, segment, decision_note)"
                      " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -485,6 +513,8 @@ class Inbox:
         for retired in ("forwarded_at", "forward_status"):   # T-1183: no forwarder; old rows keep the columns
             item.pop(retired, None)
         item["payload"] = json.loads(item.pop("payload_json"))
+        if item.get("decision_note") == OLD_PERSONAL_NOTE:   # T-3111: a row stored before says its real reason on read
+            item["decision_note"] = hold_note(item.get("category"), item["payload"])
         item["test"] = bool(item["test"])
         item["history"] = json.loads(item.pop("history_json", None) or "[]")
         snapshot = item.get("decision_snapshot")

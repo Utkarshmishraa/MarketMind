@@ -30,6 +30,7 @@ from .types import Bar, Tick
 
 UTC = timezone.utc
 FO = "FO"                                   # config/session_schedule.yaml segment of equity derivatives
+STREAM_STOCK_SEGMENT = "CM_NONCAS"          # same file: equity cash, stocks without derivatives (T-3050)
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 BARS_PER_SESSION = 375                     # 09:15-15:30 continuous F&O session
 BACKFILL_SETTLE_S = 5.0                    # after the close grace: the minute before stream_from is final at Kite
@@ -63,10 +64,10 @@ class ContractRuntime:
     has_fut = False
 
     def __init__(self, token: int, symbol: str, tier: str, leased_epoch: float, grace_s: float, sessions: int,
-                 backfill: bool):
+                 backfill: bool, segment: str = FO):
         self.token, self.symbol, self.tier = int(token), symbol, tier
-        self.segment = FO
-        self.builder = BarBuilder(symbol, grace_s, segment=FO)
+        self.segment = segment
+        self.builder = BarBuilder(symbol, grace_s, segment=segment)
         self.pending_idx: dict = {}
         self.stack = _MinuteSeries(BARS_PER_SESSION * (max(1, sessions) + 1))
         self.sessions = max(1, int(sessions))
@@ -115,11 +116,11 @@ class ContractRuntime:
 
     # -- the back-fill ------------------------------------------------------------------------------------------
     def _needs_backfill(self) -> bool:
-        """False when no FO-session minute of its day lies before ``stream_from`` (a lease before the open)."""
+        """False when no session minute of its day lies before ``stream_from`` (a lease before the open)."""
         sf = self.stream_from
         if sf is None or self.sessions > 1:
             return True
-        window = session_window(sf.date(), FO)
+        window = session_window(sf.date(), self.segment)
         if window is None:
             return True
         return sf > sf.replace(hour=window[0].hour, minute=window[0].minute)   # a session minute before the stream
@@ -129,18 +130,18 @@ class ContractRuntime:
                 and to_ist(now) >= self.stream_from + timedelta(seconds=grace_s + BACKFILL_SETTLE_S))
 
     def backfill_window(self, first_day: date) -> tuple:
-        """[start, end] for the history read: the schedule's FO open of ``first_day`` (Muhurat 14:20) through the last
+        """[start, end] for the history read: the schedule's open of ``first_day`` (Muhurat 14:20) through the last
         minute before stream_from. No era for the day: 00:00 IST (shared.session.fetch_start: a wider bound never
         invents an open; merge_backfill keeps FO-session minutes only)."""
-        start = shared.session.fetch_start(first_day, FO, current_schedule())
+        start = shared.session.fetch_start(first_day, self.segment, current_schedule())
         return start, self.stream_from - ONE_MIN
 
     def merge_backfill(self, bars: List[Bar], start: datetime) -> int:
-        """History bars before ``stream_from`` (FO session only); then the hole before the stream is healed."""
+        """History bars before ``stream_from`` (its session only); then the hole before the stream is healed."""
         n = 0
         for b in bars:
             ts = to_ist(b.ts_open)
-            if start <= ts < self.stream_from and in_session(ts, FO):
+            if start <= ts < self.stream_from and in_session(ts, self.segment):
                 self.stack.put(Bar(self.symbol, "1m", ts, b.o, b.h, b.l, b.c, b.v, "HIST_BACKFILL", 0))
                 n += 1
         self.bar_holes = [h for h in self.bar_holes if not (h[1] == self.stream_from and h[0] <= start)]
@@ -156,3 +157,14 @@ class ContractRuntime:
                 "stream_from": self.stream_from.astimezone(UTC).isoformat() if self.stream_from else None,
                 "backfill": self.backfill, "backfill_bars": self.backfill_bars, "bars": len(series),
                 "ticks": self.ticks, "partial_dropped": self.partial_dropped, "holes": len(self.bar_holes)}
+
+
+class StreamStockRuntime(ContractRuntime):
+    """T-3050: one stream-only stock (``universe.stream_stocks``): pinned on the socket from connect, tick tape and today's
+    1m bars for /bars, nothing else (no warm-up history, indicators, rules or scanner row), so an extra stock costs a few
+    hundred KB where a full engine stock costs its indicator series. A first tick after the open (a late login, a restart)
+    takes the same one back-fill as a lease; ideas read the closed days from market-data's stored days (T-3024)."""
+    kind = "STOCK"
+
+    def __init__(self, token: int, symbol: str, grace_s: float, epoch: float, backfill: bool):
+        super().__init__(token, symbol, "A", epoch, grace_s, 1, backfill, segment=STREAM_STOCK_SEGMENT)

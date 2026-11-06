@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from ideas.ideas import backtest_gate, risk_gate
-from ideas.ideas.policy import apply_notification_budget, apply_staged_budget, silence_duplicate_options
+from ideas.ideas.policy import apply_notification_budget, apply_staged_budget
 from ideas.ideas.series import IST, Bar
 from ideas.ideas.staged import simulate_staged, staged_defaults
 from ideas.tests.test_backtest_gate import (BT, GATE, LAYER, PROMOTING_RISK, RISK,  # noqa: F401
@@ -173,9 +173,6 @@ def test_advisory_budget_and_silencing_ignore_the_gate():
     apply_notification_budget(plain, {"notifications": {**PARAMS["notifications"], "options_per_session": 1, "fno_count_limits": True}})
     apply_notification_budget(explicit, {"notifications": {**PARAMS["notifications"], "options_per_session": 1, "fno_count_limits": True}}, None)
     assert [i.notify for i in plain] == [i.notify for i in explicit] == [True, False, False, False]
-    silence_duplicate_options(plain)
-    silence_duplicate_options(explicit, set())
-    assert [sorted(i.silent_events) for i in plain] == [sorted(i.silent_events) for i in explicit]
 
 
 def plan_service(store):
@@ -283,17 +280,6 @@ def test_enforce_budget_skips_held_ideas(tmp_path, gate_root, monkeypatch):
     assert [bad.notify, good.notify] == [True, True]
     created = store.save_ideas([bad, good], screen=screen)
     assert sorted(c["status"] for c in created) == ["HELD_BACKTEST", "PENDING_APPROVAL"]
-
-
-def test_held_ideas_never_silence_an_eligible_duplicate():
-    held = idea("STAGED_BREAKDOWN", "PE", idea_id="held")
-    later = idea("INTRADAY_BREAKDOWN", "PE", idea_id="ok")
-    later.events = [dataclasses.replace(e, at=e.at + timedelta(minutes=5)) for e in later.events]
-    before = [copy.deepcopy(held), copy.deepcopy(later)]
-    silence_duplicate_options(before)
-    assert before[1].silent_events                                   # without the gate the earlier idea wins
-    silence_duplicate_options([held, later], {"held"})
-    assert not later.silent_events and not held.silent_events
 
 
 def staged(symbol: str) -> list:

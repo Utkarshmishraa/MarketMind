@@ -22,14 +22,19 @@ Rules (one answer everywhere):
   * Rounding: contract-note style, each part rounded to paise (``rounding.decimals``, default 2) and the total is the
     sum of the rounded parts, so a breakdown always adds up to its total.
   * Charges are charges only. The modelled slippage (a labelled addition; real fills already contain the spread) has
-    its own ONE helper here too, ``slippage_per_unit`` (T-1614): half the quoted spread per side, else costs.yaml's
-    fallback percent of premium (UNCALIBRATED), never less than one tick of THE CONTRACT (its own Kite tick_size when
-    known: stock options on underlyings below Rs 250 tick at 0.01 since 3 Nov 2025, NSE/FAOP/70382), else costs.yaml
-    ``min_rupees_per_unit_per_side`` (0.05, the index / Rs 250+ stock option tick).
+    its own ONE helper here too, ``slippage_per_unit`` (T-1614): half the quoted spread per side, else the measured
+    friction table (T-3132, ``friction_for``; a config without the table flag: its fallback percent of premium, which is
+    how paper sessions before the table stay as they were stored), never less than one tick of THE CONTRACT (its own Kite
+    tick_size when known: stock options on underlyings below Rs 250 tick at 0.01 since 3 Nov 2025, NSE/FAOP/70382), else
+    costs.yaml ``min_rupees_per_unit_per_side`` (0.05, the index / Rs 250+ stock option tick).
+  * One net figure (T-3132): ``trade_net`` is the only rupees-and-R-after-costs of one option trade; each caller states
+    which of its fills came from a quote.
 """
 from __future__ import annotations
 
+import json
 import math
+from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -65,27 +70,47 @@ def paper_cost_bases(path: Path | None = None) -> list[dict]:
     from datetime import date
     source = Path(path or PAPER_COSTS)
     data = parse_yaml(source.read_bytes(), str(source)) or {}
-    return sorted(({"version": str(b["version"]), "from_session": date.fromisoformat(str(b["from_session"])),
-                    "fallback_pct_of_premium_per_side": float(b["fallback_pct_of_premium_per_side"])}
-                   for b in data["cost_bases"]), key=lambda b: b["from_session"])
+    return sorted((_paper_base(b, date) for b in data["cost_bases"]), key=lambda b: b["from_session"])
+
+
+def _paper_base(raw: dict, date_type) -> dict:
+    """One dated base: its fallback percent, or (T-3132) ``friction_table: true``, the measured table instead."""
+    table = raw.get("friction_table") is True
+    return {"version": str(raw["version"]), "from_session": date_type.fromisoformat(str(raw["from_session"])),
+            "friction_table": table,
+            "fallback_pct_of_premium_per_side": None if table else float(raw["fallback_pct_of_premium_per_side"])}
+
+
+def costs_on_base(costs: dict, base: dict | None) -> dict:
+    """``costs`` under one paper cost base. None (a session before the first base, paper_costs/1): costs.yaml's own
+    fallback percent. A percent base: that percent. A friction-table base: the measured table. The ONE place a base is
+    applied, so a session keeps its stored basis whichever screen prices it (finding 6: old sessions are never rewritten)."""
+    slip = dict((costs or {}).get("slippage") or {})
+    if base is not None and base.get("friction_table"):
+        slip["friction_table"] = True
+    else:
+        slip["friction_table"] = False
+        if base is not None:
+            slip["fallback_pct_of_premium_per_side"] = base["fallback_pct_of_premium_per_side"]
+    return {**(costs or {}), "slippage": slip}
 
 
 def backtest_costs(costs: dict, path: Path | None = None) -> dict:
-    """T-2735 (owner 2 Nov 2026: "increase the slippage"): the costs the backtest labels trades with: costs.yaml with
-    ``slippage.fallback_pct_of_premium_per_side`` replaced by the paper ledger's NEWEST cost base (0.9 % per side,
-    paper_costs/2, the measured half-spread of stock-option entry cards), so the backtest and the paper ledger charge
-    ONE value. The newest base applies to every replayed date: it is the best measured estimate of the spread, not a
-    dated fee (the paper ledger dates its bases only so past paper P&L is never rewritten). ``slippage_source`` names
-    the base. Without a base, costs.yaml's own fallback stands (labelled)."""
+    """T-2735 / T-3132: the costs the backtest labels trades with: costs.yaml under the paper ledger's NEWEST cost base, so
+    the backtest and the paper ledger charge ONE thing (from paper_costs/3 the measured friction table: NIFTY and
+    BANKNIFTY apart from FINNIFTY, MIDCPNIFTY and stocks). The newest base applies to every replayed date, which is a
+    stated limit: it is the only measured spread we have, a few weeks of 2026, not a spread of those years (the paper
+    ledger dates its bases only so past paper P&L is never rewritten). ``slippage_source`` names the base and the
+    data. Without a base, costs.yaml's own settings stand (labelled)."""
     bases = paper_cost_bases(path)
-    out = {**costs, "slippage": dict(costs.get("slippage") or {})}
     if not bases:
-        out["slippage_source"] = "costs.yaml slippage.fallback_pct_of_premium_per_side"
-        return out
+        return {**costs, "slippage": dict(costs.get("slippage") or {}),
+                "slippage_source": "costs.yaml slippage.fallback_pct_of_premium_per_side"}
     newest = bases[-1]
-    out["slippage"]["fallback_pct_of_premium_per_side"] = newest["fallback_pct_of_premium_per_side"]
-    out["slippage_source"] = (f"paper_ledger.yaml {newest['version']} "
-                              f"({newest['fallback_pct_of_premium_per_side']:g} % of premium per side)")
+    out = costs_on_base(costs, newest)
+    out["slippage_source"] = (f"paper_ledger.yaml {newest['version']} ({friction_source()})" if newest["friction_table"]
+                              else (f"paper_ledger.yaml {newest['version']} "
+                                    f"({newest['fallback_pct_of_premium_per_side']:g} % of premium per side)"))
     return out
 
 
@@ -245,37 +270,185 @@ def slippage_floor(costs: dict | None, tick: float | None = None) -> float | Non
     return _rate({"s": slip}, "s", "min_rupees_per_unit_per_side")
 
 
-def slippage_per_unit(price: float, spread: float | None, costs: dict | None, tick: float | None = None) -> float | None:
-    """T-1614: the ONE modelled slippage of one side, rupees per unit: half the quoted ``spread`` when known (and
-    ``use_half_spread_when_quoted``), else ``fallback_pct_of_premium_per_side`` % of ``price`` (UNCALIBRATED), never
-    less than ``slippage_floor``. None (UNAVAILABLE, never 0) when the floor or the needed rate is missing."""
+# -- T-3132: the measured friction table (config/friction_table.json, built by backtest.tools.friction_table) ----------
+FRICTION = CONFIG / "friction_table.json"
+INDEX_CLASSES = ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX", "BANKEX", "NIFTYNXT50")
+UNMEASURED = "UNMEASURED"
+_friction_held: dict[str, tuple[tuple[int, int], dict]] = {}
+
+
+def load_friction(path: Path | None = None) -> dict | None:
+    """The table, parsed once per file state; None when the file is missing or unreadable (a slippage asked of it is then
+    UNAVAILABLE, never a guess)."""
+    source = Path(path or FRICTION)
+    try:
+        stat = source.stat()
+        stamp = (stat.st_mtime_ns, stat.st_size)
+        held = _friction_held.get(str(source))
+        if held is not None and held[0] == stamp:
+            return held[1]
+        table = json.loads(source.read_bytes())
+    except (OSError, ValueError):
+        return None
+    _friction_held[str(source)] = (stamp, table)
+    return table
+
+
+def friction_source(table: dict | None = None) -> str:
+    """The table's own words for a label: where its numbers come from and how far they go."""
+    table = table or load_friction()
+    return f"friction table {table['version']}: {table['label']}" if table else "friction table unavailable"
+
+
+def option_class(symbol: str | None) -> str:
+    """The table's class of a tradingsymbol or underlying: the index by name, anything else STOCK. NIFTY's derivatives share
+    the prefix with NIFTYNXT50, so the longest name wins."""
+    name = str(symbol or "").strip().upper().replace(" ", "")
+    if not name:
+        return UNMEASURED
+    if name in ("NIFTY50", "NIFTYBANK"):
+        return "NIFTY" if name == "NIFTY50" else "BANKNIFTY"
+    for root in sorted(INDEX_CLASSES, key=len, reverse=True):
+        if name.startswith(root):
+            return root
+    return "STOCK"
+
+
+def moneyness_band(option_type: str | None, strike, spot) -> str | None:
+    """The table's moneyness band of a contract at ``spot``; None when a figure is missing (the lookup then widens)."""
+    kind = str(option_type or "").upper()
+    if kind not in ("CE", "PE") or not _real(strike) or not _real(spot) or spot <= 0:
+        return None
+    otm = (strike - spot) / spot * 100 if kind == "CE" else (spot - strike) / spot * 100
+    if otm < -1:
+        return "ITM>1%"
+    return "ATM+-1%" if otm <= 1 else "OTM1-3%" if otm <= 3 else "OTM3-7%" if otm <= 7 else "OTM>7%"
+
+
+def premium_band(premium: float, table: dict) -> str:
+    for ceiling, label in table["premium_bands"]:
+        if ceiling is None or premium < ceiling:
+            return label
+    raise ValueError("premium bands end without an open top")
+
+
+def time_band(at, table: dict) -> str | None:
+    """The table's time-of-day band of ``at`` (aware datetime or ISO text, IST); None when unknown or outside them."""
+    if isinstance(at, str):
+        try:
+            at = datetime.fromisoformat(at.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if not isinstance(at, datetime) or at.tzinfo is None:
+        return None
+    from quote_tape import IST   # the zone home this module may read (standard library only): the table's bands are IST
+    local = at.astimezone(IST)
+    minute = local.hour * 60 + local.minute
+    return next((label for start, end, label in table["time_bands"] if start <= minute < end), None)
+
+
+def friction_for(symbol: str | None, premium: float, at=None, moneyness: str | None = None,
+                 table: dict | None = None) -> dict | None:
+    """The measured half-spread of one unquoted side: the narrowest cell of class x moneyness x time x premium band that
+    holds the table's minimum sample, else the stated wider cell (no time, then no moneyness, then the class alone).
+    {pct: mean % of mid, median, p90, n, sessions, cell, asked, sparse, source}. ``sparse``: even the class alone is
+    below the minimum, and it is used because nothing narrower or better exists. None: a class with no quotes at all
+    (no symbol) or no table, and the caller's costs are then UNAVAILABLE. An index the quotes do not hold (SENSEX, BANKEX,
+    NIFTYNXT50) reads the file's stated ``unmeasured_falls_to`` class and says so (``unmeasured_class``, ``sparse``)."""
+    table = table or load_friction()
+    if table is None or not _real(premium) or premium <= 0:
+        return None
+    named = option_class(symbol)
+    cls = named if named in table["classes"] else table["unmeasured_falls_to"].get(named)
+    if cls is None:
+        return None
+    measured = _cell_lookup(cls, premium, at, moneyness, table)
+    return measured if cls == named else {**measured, "sparse": True, "unmeasured_class": named}
+
+
+def class_half_spread(symbol: str | None, table: dict | None = None) -> float | None:
+    """T-3153: the measured mean half-spread (% of mid) of the symbol's own class, the same figure for every contract of that
+    class. None: no table, or a class with no quotes of its own (a stated stand-in is not a measurement of it)."""
+    table = table or load_friction()
+    named = option_class(symbol)
+    if table is None or named not in table["classes"]:
+        return None
+    return float(table["cells"][f"{named}|*|*|*"][2])
+
+
+def _cell_lookup(cls: str, premium: float, at, moneyness: str | None, table: dict) -> dict:
+    band, when = premium_band(premium, table), time_band(at, table)
+    money = moneyness or "*"
+    asked = f"{cls}|{money}|{when or '*'}|{band}"
+    cells, least_n, least_sessions = table["cells"], table["min_n"], table["min_sessions"]
+    for key in (asked, f"{cls}|{money}|*|{band}", f"{cls}|*|{when or '*'}|{band}", f"{cls}|*|*|{band}"):
+        cell = cells.get(key)
+        if cell and cell[0] >= least_n and cell[1] >= least_sessions:
+            return _cell(key, cell, asked, False, table)
+    key = f"{cls}|*|*|*"
+    cell = cells[key]
+    return _cell(key, cell, asked, cell[0] < least_n or cell[1] < least_sessions, table)
+
+
+def _cell(key: str, cell: list, asked: str, sparse: bool, table: dict) -> dict:
+    n, sessions, mean, median, p90 = cell
+    return {"pct": mean, "median": median, "p90": p90, "n": n, "sessions": sessions, "cell": key, "asked": asked,
+            "wider": key != asked, "sparse": sparse, "source": table["classes"][key.split("|")[0]]["source"],
+            "table": table["version"]}
+
+
+def slippage_per_unit(price: float, spread: float | None, costs: dict | None, tick: float | None = None,
+                      symbol: str | None = None, at=None) -> float | None:
+    """T-1614 / T-3132: the ONE modelled slippage of one side, rupees per unit: half the quoted ``spread`` when known (and
+    ``use_half_spread_when_quoted``), else the measured table for this class, time and premium when the config
+    says ``friction_table`` (``friction_for``), else ``fallback_pct_of_premium_per_side`` % of ``price``; never less
+    than ``slippage_floor``. None (UNAVAILABLE, never 0) when the floor, the cell or the needed rate is missing."""
     floor = slippage_floor(costs, tick)
     if floor is None or not _real(price):
         return None
     slip = (costs or {}).get("slippage") if isinstance((costs or {}).get("slippage"), dict) else {}
     if _real(spread) and spread >= 0 and slip.get("use_half_spread_when_quoted", True):
         return max(float(spread) / 2.0, floor)
+    if slip.get("friction_table"):
+        cell = friction_for(symbol, price, at)
+        return None if cell is None else max(float(price) * cell["pct"] / 100.0, floor)
     pct = _rate({"s": slip}, "s", "fallback_pct_of_premium_per_side")
     return None if pct is None else max(float(price) * pct / 100.0, floor)
 
 
-def _slippage_per_unit(price: float, spread: float | None, cfg: dict, tick: float | None = None) -> float:
-    """T-1614: the one helper slippage_per_unit (at least one tick of the contract). A costs config
-    without a slippage block (the stock-horizon labeller passes {}) adds no slippage, as before; its charges are
-    UNAVAILABLE anyway (costs_for total None, T-955)."""
-    per_unit = slippage_per_unit(price, spread, cfg, tick)
+def _slippage_basis(price: float, spread, costs: dict | None, symbol, at) -> dict:
+    """Where one side's slippage came from, for the label (a quoted side says so; a table side names its cell)."""
+    slip = (costs or {}).get("slippage") if isinstance((costs or {}).get("slippage"), dict) else {}
+    if _real(spread) and spread >= 0 and slip.get("use_half_spread_when_quoted", True):
+        return {"basis": "QUOTED"}
+    if slip.get("friction_table"):
+        cell = friction_for(symbol, price, at)
+        return {"basis": UNMEASURED} if cell is None else {"basis": "FRICTION_TABLE", **cell}
+    return {"basis": "FALLBACK_PCT"}
+
+
+def _slippage_per_unit(price: float, spread: float | None, cfg: dict, tick: float | None = None, symbol=None,
+                       at=None) -> float | None:
+    """T-1614: the one helper slippage_per_unit (at least one tick of the contract). A costs config without a slippage
+    block (the stock-horizon labeller passes {}) adds no slippage, as before; its charges are UNAVAILABLE anyway (costs_for
+    total None, T-955). T-3132: a side the friction table does not measure stays None, so the total is UNAVAILABLE."""
+    per_unit = slippage_per_unit(price, spread, cfg, tick, symbol, at)
+    if per_unit is None and ((cfg or {}).get("slippage") or {}).get("friction_table"):
+        return None
     return 0.0 if per_unit is None else per_unit
 
 
 def costs_for(entry: float, exit: float, lot_size: int, lots: int, costs_cfg: dict, spread=None,
-              exchange: str | None = None, symbol: str | None = None) -> dict:
+              exchange: str | None = None, symbol: str | None = None, *, at_entry=None, at_exit=None) -> dict:
     """Round-trip cost breakdown (rupees) for buying ``lots`` lots at ``entry`` and selling at ``exit``.
 
     T-1250: moved here from backtest.outcomes. Charges come from the one formula :func:`charges` (T-955): exchange-aware (``exchange`` BFO, or a
     SENSEX/BANKEX ``symbol``, takes the BSE rate), contract-note rounding, and a missing rate gives
     ``statutory_and_broker`` and ``total`` None (UNAVAILABLE, never 0). Slippage is added on top here.
     ``spread`` is the quoted bid-ask spread in premium points: a number (same at both sides), a dict
-    ``{"entry": x, "exit": y}``, or ``None`` (fallback % of premium from costs.yaml).
+    ``{"entry": x, "exit": y}``, or ``None`` (the measured table or the config's fallback). A side the table does not
+    measure gives ``total`` None too: unmeasured is never priced as nothing. ``at_entry`` and ``at_exit`` narrow the table's
+    cell by time of day; ``slippage_sides`` says what each side read.
     """
     qty = int(lot_size) * int(lots)
     buy_value, sell_value = entry * qty, exit * qty
@@ -287,12 +460,38 @@ def costs_for(entry: float, exit: float, lot_size: int, lots: int, costs_cfg: di
     else:
         s_entry = s_exit = spread
     places = decimals(costs_cfg)
-    slippage = round((_slippage_per_unit(entry, s_entry, costs_cfg) + _slippage_per_unit(exit, s_exit, costs_cfg))
-                     * qty, places)
+    sides = (_slippage_per_unit(entry, s_entry, costs_cfg, None, symbol, at_entry),
+             _slippage_per_unit(exit, s_exit, costs_cfg, None, symbol, at_exit))
+    slippage = round(sum(side or 0.0 for side in sides) * qty, places)
+    basis = {"entry": _slippage_basis(entry, s_entry, costs_cfg, symbol, at_entry),
+             "exit": _slippage_basis(exit, s_exit, costs_cfg, symbol, at_exit)}
+    table_side = any(b["basis"] == "FRICTION_TABLE" for b in basis.values())
     out = {"quantity": qty, "buy_value": round(buy_value, places), "sell_value": round(sell_value, places),
            **{k: (parts or {}).get(k) for k in PARTS}, "slippage": slippage,
-           "slippage_basis": "half_spread" if spread is not None else "fallback_pct",
-           "venue": (parts or {}).get("venue")}
+           "slippage_basis": "friction_table" if table_side else "half_spread" if spread is not None else "fallback_pct",
+           "slippage_sides": basis, "venue": (parts or {}).get("venue")}
     out["statutory_and_broker"] = parts["total"] if parts else None
-    out["total"] = round(parts["total"] + slippage, places) if parts else None
+    out["total"] = round(parts["total"] + slippage, places) if parts and None not in sides else None
     return out
+
+
+def trade_net(entry: float, exit_price: float, lot_size: int, costs: dict, *, risk: float | None = None,
+              entry_quoted: bool = False, exit_quoted: bool = False, exchange: str | None = None,
+              symbol: str | None = None, at_entry=None, at_exit=None) -> dict:
+    """T-3132 (finding 5): THE net of one long-premium trade of 1 lot: every screen that shows an after-costs figure calls
+    this, so one trade on the same fills shows one figure. ``entry_quoted`` / ``exit_quoted``: that fill already crossed
+    a recorded quote, so only the per-unit floor is added (no double count of the spread); an unquoted side pays the
+    slippage of ``costs``. ``risk``: premium per unit from entry to the initial stop, for ``net_r``. Figures that cannot
+    be computed are None, never 0."""
+    qty = int(lot_size)
+    gross = round((exit_price - entry) * qty, 2)
+    spread = {"entry": 0.0 if entry_quoted else None, "exit": 0.0 if exit_quoted else None}
+    out = costs_for(entry, exit_price, qty, 1, costs, spread, exchange, symbol, at_entry=at_entry, at_exit=at_exit)
+    total = out["total"]
+    if total is None:
+        return {"gross_rupees": gross, "charges": None, "slippage": None, "costs_rupees": None, "net_rupees": None,
+                "net_r": None, "slippage_sides": out["slippage_sides"]}
+    net = round(gross - float(total), 2)
+    return {"gross_rupees": gross, "charges": out["statutory_and_broker"], "slippage": out["slippage"],
+            "costs_rupees": round(float(total), 2), "net_rupees": net,
+            "net_r": round(net / (risk * qty), 4) if risk and qty else None, "slippage_sides": out["slippage_sides"]}

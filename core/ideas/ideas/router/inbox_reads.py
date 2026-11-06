@@ -112,6 +112,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
             if status == "LAPSED" and due:   # T-948: due-but-unswept rows are LAPSED at read time (monitor.project_lapses)
                 have = {i["event_id"] for i in items}
                 extra = [dict(row) for row in due.values() if row["event_id"] not in have
+                         and row.get("status") == "LAPSED"   # T-3111: a due lifecycle row is an update, not a lapse
                          and (not category or row.get("category") == category)
                          and (not segment or row.get("segment") == segment.upper())
                          and (include_quarantined or row.get("provenance") != "REPLAYED_INTO_LIVE")]

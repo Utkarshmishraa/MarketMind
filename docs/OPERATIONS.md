@@ -61,6 +61,13 @@ describe the retired WSL layout and are kept as history until each section is re
   morning catch-up). While it rests the watchdog shows one "resting" row (no incident, no healing, no perf probe). The
   04:30 nightly snapshot still runs (it needs the Docker engine only). Off: `CHAIN_REST_ENABLED=0` in `deploy/ops.conf`.
   Log: `local-data\docker\watchdog\rest-log.jsonl`. Code: `deploy/docker/rest_cycle.py`.
+- **The rest waits for a running backtest rebuild (T-3085).** Before it stops the stack the watchdog reads the rebuild's own
+  state over HTTP (`GET /api/ideas/batch-health` on the web front door, `backtest_version.rebuild`: the rebuild's progress
+  file; one that wrote no progress for 45 min counts as killed, not running). While it runs, or the state cannot be read,
+  the rest waits: one `rest_held` row saying so; then `rest_wait_ended` and the normal rest. Hard limit: `NIGHTLY_RUN_MINUTES`
+  before the next `MORNING_START` (`deploy/ops.conf`), so the night's full suite still fits; past it the rest goes ahead
+  with one `rest_wait_over` row. `scripts\mm.ps1 rest` by hand does not wait. `start_failed` now means an attempt that never
+  brought the stack up (not a stack that came up and then rested or was being deployed).
 - **The collector rests first (T-2344).** The collector does not wait for the whole chain (backtests until ~18:30-19:00):
   on today's verified trading day after the close, once its own end of day is done (the day's tick tape compacted:
   the spool `.compacted` marker) and every `collector: true` job of `core/config/batches.yaml` succeeded
@@ -117,7 +124,7 @@ describe the retired WSL layout and are kept as history until each section is re
 | Backtest stale / version mismatch on System > Health, cards say "Backtest not available" | A deploy changed an input of the backtest fingerprint (`gate_config_version`, `core/backtest/core/gate_store.py`; the status names the input). Advisory only since D-011: cards still reach Ready to take. `backtest_stale_rebuild` runs after each close; off-market run `backtest_run` now with the `jobs.cli run --job ... --force-session` pattern of section 7 (about 20 minutes, never in market hours) |
 | The stack is still up late (`rest_held` / `collector_rest_held` in `rest-log.jsonl`) | Read the chain summary (System > Jobs): usually a `critical: true` job failed or waits for a retry. Re-run it off-market with `--force-session`, or rest anyway with `mm rest <session>`; the next morning start catches the session up |
 | Disk or memory high | Disk: the watchdog warns at 20 GB free and fails at 10 GB (System > Storage); free space with `mm cleanup [-DryRun]` and the gate's `--cleanup`, never by deleting a volume. Memory: `docker stats --no-stream`; free the AI's memory with `ollama stop <model>`, not `mm ai off` (COMMANDS known problem 15); leftover test processes: `scripts/agent-scratch-cleanup.sh --processes`. Never `wsl --shutdown` inside the freeze |
-| Collector (live-signals) stream down in session | An alert, not an automatic restart: ticks lost in the gap are lost for good; its card says what a restart costs. Never deploy it in session |
+| Collector (live-signals) stream down in session | An alert, not an automatic restart: ticks lost in the gap are lost for good; its card says what a restart costs. Never deploy it in session. One dated exception (owner, 7 Nov 2026: "exception this sunday"): on Muhurat Sun 8 Nov 2026 only, `deploy/ops.conf` `COLLECTOR_SESSION_DEPLOY_ON` lets `scripts\mm.ps1 deploy collector <sha>` run inside the freeze (13:20-15:50) so a stream problem can be fixed that day. It costs the ticks until the collector is back and a back-fill, and the command prints and logs that. The gate is refused inside the freeze, so have the fix gated before 13:20 or pass `-NoGate '<reason>'`. Owner restart, rest and every other date stay refused; empty the value at the next change after that day |
 | Git says `Unable to create '...\.git\index.lock': File exists` | Another Git is running or one crashed. `Get-Process git -ErrorAction SilentlyContinue` must print nothing (wait, or restart the PC); then `Remove-Item .git\index.lock` in the MarketMind folder and repeat the command |
 
 ## 4. A deploy broke something — roll back
@@ -175,7 +182,9 @@ and `server-candles/tickers`, `orchestrator-state/morning-check` (written by `sc
 Copies: hourly 09:00-16:00 IST on trading days a low-priority safety copy of every database and today's tapes into the
 volume `marketmind-prod-safety` (newest 3); after the close (16:10, once a day) a verified copy of every volume to
 `local-data/volume-backup/<date>/<volume>/` (the newest day; an older day is deleted only once its verified copy is on
-the external drive); the nightly snapshot (04:30, `local-data/snapshots`) reads the volumes too, leaving out secrets, the web build cache and refetchable caches (T-1558: the market-data history cache
+the external drive; T-3084: the Run-Docker lock is held only while the volumes are copied, so a deploy never waits for the
+external drive, and that copy and the delete behind it hold their own lock, `Global\MarketMind-ExternalCopy`: a second
+copy waits 20 min then stops, `Compact-Disks.ps1` refuses); the nightly snapshot (04:30, `local-data/snapshots`) reads the volumes too, leaving out secrets, the web build cache and refetchable caches (T-1558: the market-data history cache
 `insight-data-state/history_days.sqlite3`, refilled from Kite after a restore; the list is the stores marked `"snapshot": {"excluded": true}` in `core/config/storage_stores.json`).
 `deploy/docker/Copy-BackupToDrive.ps1` copies the newest verified one of those (nightly snapshot with a passed restore
 drill, or after-close copy) to the external disk, never the live files (`Backup-MarketMind-Data.cmd [F:\MarketMind-Backups]`,
@@ -301,6 +310,40 @@ backups, stops the stack in the freeze or flips a trading switch; record what ha
 | Historical backtest (T-190) | Approval cards show a Backtest row (REAL_OPTION or MODELLED); `docs/ARCHITECTURE.md` section 11 | "UNAVAILABLE" until the nightly fetch/run has data for that symbol; fetches never run 08:45-15:45 IST |
 | Manual trade journal (T-166) | MIA Session control → Manual trades; records are evidence only | Never changes MIA's risk or notifications |
 | AIAD model admission (T-117) | AIAD → Overview → Model admission: why a model is allowed or refused (VRAM/RAM after reserves) | A refusal means the model is not loaded at all — see the reason shown |
+
+## 8a. News meaning search and story briefing (T-3109, T-2453)
+
+A News story's drawer holds its briefing (`GET /api/broker/news/{id}/briefing`): what is known (local model, every sentence
+checked by code against the reports it cites), earlier related stories (30 days), the price since the first report (recorded
+bars, `GET /api/market/recorded`, no Kite call) and what it touches. Code: `ai/src/aiad/news/vectors.py`, `briefing.py`,
+`core/broker/src/services/news_briefing.py`, `core/web/components/ai/news/StoryBriefing.tsx`. A machine needs
+`ollama pull nomic-embed-text` once; without it meaning search answers "unavailable", keyword search and everything else stay.
+
+Measured on this PC, 6 Nov 2026 off-market, 3,600 real stories, RTX 5070 Ti laptop 12 GB:
+
+| What | Result |
+|---|---|
+| Speed | 120-127 stories a second (162 requests, one request p50 0.17 s); a day's 900 reports in 8 s, 30 days in under 4 minutes |
+| A request's limit | the model's context is 2048 tokens; a request above it answers HTTP 400, so a request carries at most 4,000 characters |
+| GPU memory beside Qwen | 7,355 -> 7,866 MiB (+510 MiB), both 100% GPU, when two models are allowed |
+| This PC's Ollama today | `OLLAMA_MAX_LOADED_MODELS=1`: one embedding request **evicts Qwen** (GPU 7,388 -> 2,414 MiB). The next Ask's first word went from 0.03 s to 3.6-4.2 s; with both running, 6.9 s, and embedding fell to 2.9 stories a second |
+| With two models allowed (a scratch server, the real one untouched) | no eviction; an Ask 1.34 s -> 2.19 s only while a request runs, the same 1.4 s after; embedding 71 stories a second meanwhile |
+| Search quality, 24 real queries on the 3,600 stories, judged by a title rule per query | precision at 5: learned 0.592, learned cut to 256 dimensions 0.525, BM25 0.417, hashed 0.058. MRR: 0.844 / 0.825 / 0.795 / 0.164. Found in the top 5: 0.958 / 0.917 / 0.875 / 0.208 |
+| The library's held-out set (24 documents, 36 questions, a draft, small) | recall at 1: BM25 0.786, hashed 0.25, today's hybrid 0.821, learned 0.821, BM25 + learned 0.964. Recall at 3: 0.964 / 0.393 / 0.929 / 0.964 / 1.0 |
+| A plain scan at 27,000 vectors (768 dimensions, one core, Python 3.11) | 0.47 s, 107 MiB in the file; sqlite-vec 0.026 s, the same file |
+
+So the rule is: **embedding never pushes Qwen out while it is in use.** `vectors.embed_pending` asks `/api/ps` before every
+request and waits while another model is resident, except off-session when that model has been idle for 10 minutes or more
+(its 30-minute keep-alive has under 20 left), and in the after-close chain's pass. In a session on this setting, new stories
+are found by keyword (labelled) on one model. Owner 6 Nov chose two, GPU only (T-3122): `OLLAMA_MAX_LOADED_MODELS=2` on the host
+and `AIAD_NEWS_EMBED_BESIDE_MODEL=1` on `ai` removes the wait: an owner decision (a machine setting). `AIAD_NEWS_EMBED_MODEL=`
+(empty) switches meaning search off.
+
+Store: a blob column in `news.sqlite3` (`news_vectors`, through `store.connect`), a plain scan. Chosen over sqlite-vec because
+the scan runs once per story and is then remembered, so 0.47 s against 0.026 s buys little, while sqlite-vec adds a native
+wheel to the hash-locked requirements and `enable_load_extension` on the connect path. Vectors are kept 30 days of publication
+and go with their story when the store prunes it. The ask-question side of the library (T-2453) would embed a question just
+before Qwen answers, so it waits for the same setting.
 
 ## 9. Why one machine works and another does not (same code)
 
@@ -463,6 +506,19 @@ published web origin only, fails closed, and is scheduled Mon-Fri 08:30 IST by `
 at most `RESTART_BUDGET` times an hour (`deploy/ops.conf`). The WSL watchdog and the systemd fault drills are retired
 (T-1204).
 
+**The jobs service's CPU limit follows market time (T-3134, owner 6 Nov 2026).** `deploy/ops.conf` `JOBS_CPUS_SESSION`
+(14) inside the FREEZE window of a session day and all day on a day the calendar cannot verify, `JOBS_CPUS_OFF_MARKET`
+(16) otherwise; memory stays at 6 GB. Each watchdog run compares the running limit with that value and, only when they
+differ, runs `docker update --cpus` on `marketmind-prod-jobs`: no restart, never the collector's project, never a one-off
+`docker run` of the jobs image, not while the stack rests or a deploy runs. Each change is one `jobs_cpus` row in
+`local-data\docker\watchdog\rest-log.jsonl`. A failed update is one row per failing streak and a `CPU limit not changed`
+incident line on System (retried every run); the container is otherwise left alone. `compose.yaml` starts at the session
+value, so a recreated container is safe and the watchdog corrects it within a minute. Backtest workers come from the limit:
+min(`parallel.max_workers`, CPUs - 1), at most half the CPUs in the fetch blackout: 10 off-market, 7 in session. A worker
+pool keeps the size it started with. `max_workers` is set by memory, not CPUs: 10 is the most observed under 6 GB
+(`core/config/backtest.yaml` has the numbers). Editing `backtest.yaml` leaves the gate version alone unless `engine` or
+`gate_cache` change, but its whole-file `config_version` moves, so the per-symbol statistics read STALE until the next run.
+
 **Dev perf probe and slowness tickets (T-1661 part B, owner 24 Oct: "capture slowness automatically ... keep these
 checks till we are developing").** Only while `PERF_CAPTURE_ENABLED=1` in `deploy/ops.conf` (missing or 0 = off), the
 watchdog (`deploy/docker/perf_capture.py`, called once per run; no other scheduled task):
@@ -524,6 +580,15 @@ batch,ops}` and `/var/lib/mia/secrets/kite.env` (600, service user), set through
 (`ORCHESTRATOR_DB_PATH`, `TRACKER_DB_PATH`, `SERVER_KITE_ENV_FILE`, ...). Migration (separate PR, outside market hours):
 stop services, copy with checksums, point units at the new paths, start, verify, keep the old copy until a clean
 session, then remove; rollback = point units back. Prerequisite: a restore test from the nightly session bundle.
+
+## NSE history files (owner 6 Nov 2026: no bulk download)
+
+No daily owner downloads. From 14 Oct 2026 history builds from the app's own daily F&O and stock lists. Before that, back to 1 Oct 2025 (T-2756):
+
+- **F&O stocks:** `core/backtest/data/fo_list_monthly.json`, symbols only, from the owner's monthly NSE UDiFF F&O bhavcopy files (`local-data/bhavcopy-inbox/fo`; rebuild command in `docs/COMMANDS.md`; a new list changes the backtest fingerprint). Trades say `fo_membership_basis: FO_LIST_MONTHLY`. NSE changes the list on circular dates, so a join or exit can be up to about a month off. A stock that has left today's NFO catalogue is not replayed and counts `FO_MEMBER_NOT_REPLAYED`.
+- **Cash stocks:** the house liquidity rule on the stored daily bars, built inside the backtest run (`catalogue/stored_daily_universe.json.gz`). Trades say `universe_basis: STORED_DAILY_SURVIVORS`. It cannot see delisted stocks, so these trades count as labelled evidence in the recent-only sample and never in a gate cell or a certification. `stats.json` `evidence_basis` counts each basis apart.
+
+Earlier sessions stay NOT_EVALUATED. All of these sessions fall in the holdout, so a family still has no development sessions and stays "recent sessions only". More NSE files are optional, for a later decision to look further back (T-1582).
 
 ## F&O ban list (T-216)
 
@@ -853,6 +918,16 @@ calendar (`config/market_calendar.json` through `MarketSessionEngine`), never fr
 calendar is not verified for today. PRE_OPEN is the schedule's pre-open (`core/shared/session.py`: 09:00-09:15 on a regular day). The
 dashboard shows it as a badge in the top bar (`alert-acks.js`). Hooks wanted in `ideas-view.js`: `543472879:docs/designs/T-283-hooks.md`.
 
+## Chrome notifications for alerts (T-3102)
+
+System > Health, card "Chrome notifications": **Enable Chrome notifications** (Chrome asks once), its state for this browser
+(on, off, blocked by Chrome), **Send a test**, today's counts and the last alert's chain. The header shows "Chrome alerts off"
+or "Chrome alerts blocked" to the owner until it is on. It needs Chrome running with a MarketMind tab open, visible or in the
+background: with every tab closed nothing arrives, and a phone gets nothing (`docs/DECISIONS.md`, 6 Nov 2026). If a test shows
+nothing, check Windows notification settings for Chrome and Focus assist. Blocked: allow it from the lock icon beside the
+address, then reload. `GET /api/ideas/alerts/delivery[?key=<alert id>]` reads the record (owner only). "With no tab open" in the
+counts means no owner tab handled that alert. Places, modifies or cancels no order.
+
 ## Early-exit warnings before the stop (T-331, R-096)
 
 "Consider exiting before the stop: <reason>" appears on an open position's row in the monitor (and in its detail and chart
@@ -946,4 +1021,4 @@ container. Check: `docker inspect marketmind-prod-web --format '{{range .Config.
   (the first two of `ideas.yaml options.targets_r: [1.0, 1.5, 2.33]`), with no premium and no costs (shadow evidence).
 - Paper ideas and picks show their own T1-T3 from `ideas.yaml` / `picks.yaml`; the two are not the same measurement.
 - Expected alert load: the alert budget in `alerts.yaml` (tiers, dedupe 300 s) was measured at most 5 interrupting alerts an
-  hour on 8 Oct (T-273, verified live; board and stakeholder status doc); new-idea sounds are top-ranked only (indices + scan top 6) until 14:45; exits always sound.
+  hour on 8 Oct (T-273, verified live; board and stakeholder status doc); exits always sound. T-3092 (6 Nov 2026): every new idea notifies; `alerts.yaml idea_flow` decides how loudly.

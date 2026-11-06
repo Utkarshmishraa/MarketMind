@@ -220,7 +220,7 @@ def r_now(trade: dict, price: float) -> float:
 def _cause_invalidation(trade, bars, ctx):
     level, usign = trade["invalidation"], trade["usign"]
     if level is None or usign is None:
-        return "no underlying invalidation level or direction"
+        return "no rule stop on the underlying or no direction"
     sess = ctx["underlying"]
     if not sess:
         return "no closed underlying bars"
@@ -231,7 +231,7 @@ def _cause_invalidation(trade, bars, ctx):
         return None
     name = trade["underlying"] or "Underlying"
     word = "below" if usign > 0 else "above"
-    return {"reason": f"{name} closed {_fmt(last.close)} {word} the invalidation level {_fmt(level)} "
+    return {"reason": f"{name} closed {_fmt(last.close)} {word} the rule stop on the underlying {_fmt(level)} "
                       f"(5m bar {clk.ist_hhmm(last.ts)}): the level your idea depended on has failed on a closed bar.",
             "evidence": {"underlying_close": last.close, "invalidation": level, "bar_time": last.ts.isoformat()}}
 

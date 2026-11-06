@@ -277,7 +277,8 @@ class ReplayBars:
             out = bar_source.resample(self.minute_window(name, first, now), interval, through=now)
         else:
             raise self._gap(f"{interval}:{name}", f"interval {interval!r} is not replayed")
-        return [c for c in out if start <= c.open_time <= end and c.close_time <= now]
+        # T-3141: a recorded index day holds its future's volume; a Test-a-day run reads it as live ideas do
+        return bar_source.without_index_volume(token, [c for c in out if start <= c.open_time <= end and c.close_time <= now])
 
 
 class ReplayQuotes:

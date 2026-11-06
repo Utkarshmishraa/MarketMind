@@ -166,7 +166,7 @@ describe('an idea\'s stop in plain words', () => {
   });
 
   it('a contract with no strike still tells the lines apart by its name', () => {
-    const [l] = ideaLevelsFor('NIFTY', [{ symbol: 'NIFTY', kind: 'OPTION', underlying_invalidation: 24000, contract: { tradingsymbol: 'NIFTY26N1724500CE' } }]);
+    const [l] = ideaLevelsFor('NIFTY', [{ symbol: 'NIFTY', status: 'ACTIVE', kind: 'OPTION', underlying_invalidation: 24000, contract: { tradingsymbol: 'NIFTY26N1724500CE' } }]);
     expect(l.title).toBe('Idea stop 24,000 · NIFTY26N1724500CE');
   });
 

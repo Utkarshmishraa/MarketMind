@@ -72,7 +72,8 @@ def cfg_file(tmp_path):
 
 class Harness:
     def __init__(self, tmp_path, cfg_path, *, ban=(), premium=(120.0, None), contracts=None, clock=NOW, loopback=True,
-                 rate=60, ban_loaded=True, submit_allowed=lambda family: (True, "test: certified + approved")):
+                 rate=60, ban_loaded=True, submit_allowed=lambda family: (True, "test: certified + approved"),
+                 hold=None, premium_error=None):
         self.live = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
         self.live.initialize()
         self.premium_calls = 0
@@ -84,6 +85,11 @@ class Harness:
 
         async def premium_fn(contract, at):
             self.premium_calls += 1
+            if premium_error is not None:
+                raise premium_error
+            if hold is not None and contract is CONTRACT:   # T-3076: a slow history read on the call side only
+                hold["reading"].set()
+                await hold["release"].wait()
             if premium is None:
                 return None
             price, when = premium
@@ -376,3 +382,52 @@ def test_family_submit_allowed_fails_closed_on_a_read_error():
     def boom():
         raise OSError("disk")
     assert family_submit_allowed(FAMILY, boom) == (False, "backtest summary unreadable (OSError)")
+
+
+PUT_SIGNAL = {"signal_id": "aa3c1a77b2d04e22", "side": "PE", "invalidation": 24600.0}
+
+
+def run_with_first_held(h, hold):
+    """The first signal sits in a slow premium read while a second one is posted -> (first, second)."""
+    async def run():
+        transport = httpx.ASGITransport(app=h.app, client=(h.host, 50000))
+        async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8001") as c:
+            first = asyncio.create_task(c.post("/api/ideas/signals", json=payload()))
+            await asyncio.wait_for(hold["reading"].wait(), 5)
+            second = await asyncio.wait_for(c.post("/api/ideas/signals", json=payload(**PUT_SIGNAL)), 5)
+            hold["release"].set()
+            return (await first).json(), second.json()
+    return asyncio.run(run())
+
+
+def test_t3076_a_slow_premium_read_does_not_hold_the_next_signal(tmp_path, cfg_file, no_gate_block):
+    hold = {"reading": asyncio.Event(), "release": asyncio.Event()}
+    h = Harness(tmp_path, cfg_file("submit"), hold=hold)
+    first, second = run_with_first_held(h, hold)
+    assert second["status"] == "accepted", second
+    assert first["status"] == "accepted", first
+
+
+def test_t3076_the_budget_stays_exact_when_prices_are_read_outside_the_lock(tmp_path, cfg_file, no_gate_block):
+    hold = {"reading": asyncio.Event(), "release": asyncio.Event()}
+    h = Harness(tmp_path, cfg_file("submit", max_ideas_per_session=1), hold=hold)
+    first, second = run_with_first_held(h, hold)
+    assert second["status"] == "accepted", second
+    assert first["status"] == "blocked" and first["reason"].startswith("BUDGET"), first   # it passed the first look
+
+
+def test_t3076_a_duplicate_or_blocked_signal_reads_no_price(tmp_path, cfg_file, no_gate_block):
+    h = Harness(tmp_path, cfg_file("submit"))
+    assert h.post(payload()).json()["status"] == "accepted" and h.premium_calls == 1
+    assert h.post(payload()).json()["status"] == "duplicate" and h.premium_calls == 1
+    assert h.post(payload(**PUT_SIGNAL, data_quality={"gap_open": True, "warm": False})).json()["status"] == "blocked"
+    assert h.premium_calls == 1
+
+
+def test_t3076_a_failed_premium_read_is_still_a_retryable_block(tmp_path, cfg_file, no_gate_block):
+    h = Harness(tmp_path, cfg_file("submit"), premium_error=RuntimeError("history down"))
+    body = h.post(payload()).json()
+    assert body["status"] == "blocked" and body["reason"] == "EVALUATION_ERROR: RuntimeError", body
+    assert h.inbox() == []
+    assert h.post(payload()).json()["reason"] == "EVALUATION_ERROR: RuntimeError"   # re-evaluated, not a duplicate
+    assert h.premium_calls == 2

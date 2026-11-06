@@ -269,7 +269,7 @@ def test_waiting_link_lapses_at_session_close_or_when_the_idea_is_invalidated(en
     with store.connect() as conn:   # the idea closes (stop hit) before the user enters
         conn.execute("UPDATE ideas SET payload_json=json_set(payload_json, '$.status', 'CLOSED') WHERE idea_id='b'")
     monitor.lapse_waiting(store, at("10:10"), CFG)
-    assert store.link(other["link_id"])["state_reason"].startswith("lapsed: idea invalidated")
+    assert store.link(other["link_id"])["state_reason"].startswith("lapsed: idea no longer valid")
 
 
 # ── HTTP: approve creates the link; enter / skip / unlink; guard ──
@@ -336,7 +336,8 @@ def test_monitor_body_shape(client):
     assert set(body) >= {"as_of", "version", "active", "waiting", "queue", "alerts", "closed_today", "catalogue",
                          "counts", "config"}
     assert body["catalogue"]["status"] == "UNAVAILABLE" and body["active"][0]["contract_state"] == "UNVERIFIED"
-    assert [a["event_id"] for a in body["alerts"]] == ["p-alert"]
+    rows = [a["event_id"] for a in body["alerts"]]   # T-3092: the idea's own entry alert is listed beside the trade's
+    assert "p-alert" in rows and len(rows) == 2
     assert [i["payload"]["idea_id"] for i in body["queue"]["items"] + body["queue"]["blocked"]] == ["a"]
     assert body["queue"]["items"] + body["queue"]["blocked"] and \
         (body["queue"]["items"] + body["queue"]["blocked"])[0]["contract_state"] == "UNVERIFIED"

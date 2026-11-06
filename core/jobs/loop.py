@@ -34,7 +34,9 @@ invalid schedule refuses startup). On any host (the Windows laptop and the Linux
   fixed ``loop.gift_nifty`` reads on verified trading days only (basis before the close, night, morning with retries
   while Kite is not logged in, pre-open) and once at start-up before the open (``gift_due``);
 - T-1392 Test a day: ``backtest.sandbox.day_runs work`` while a run request waits in the decisions-owned spool (read
-  only here), outside the change freeze (shared.session.change_freeze), one run at a time.
+  only here), outside the change freeze (shared.session.change_freeze), one run at a time;
+- T-3103 Test a setup: ``backtest.setup_runs work`` the same way: a waiting request, outside the change freeze, never beside
+  a Test-a-day run (a Test-a-day request goes first).
 
 Day rules (G8 #20, shared.session only, no weekday arithmetic): "session day" = ``may_be_session`` (a trading day, a
 served special session such as Muhurat, or an UNKNOWN weekday: the holds stay on when the calendar cannot answer); a
@@ -77,6 +79,7 @@ AIAD_INTAKE = ("aiad_intake", [sys.executable, "-m", "jobs.aiad_intake"])
 # T-2284: NSE Clearing's combined OI (MWPL) file of the previous session, at the morning slots (skips once stored)
 COMBINED_OI = ("combined_oi", [sys.executable, "-m", "market_events.combined_oi", "--previous-session"])
 TEST_DAY = ("test_day", [sys.executable, "-m", "backtest.sandbox.day_runs", "work"])
+SETUP_TEST = ("setup_test", [sys.executable, "-m", "backtest.setup_runs", "work"])
 # T-2764: one GIFT NIFTY read (market-data's read-only /quote) at a loop.gift_nifty slot (gift_command adds --slot)
 GIFT_NIFTY = ("gift_nifty", [sys.executable, "-m", "jobs.gift_nifty"])
 
@@ -268,11 +271,13 @@ def day_held(now: datetime) -> bool:
 
 
 def due_actions(now: datetime, state: LoopState, retry_at: datetime | None = None,
-                login: tuple[int | None, bool] = (None, False), test_day_waiting: bool = False) -> list[str]:
+                login: tuple[int | None, bool] = (None, False), test_day_waiting: bool = False,
+                setup_test_waiting: bool = False) -> list[str]:
     """Names of the actions to start at ``now`` (IST-aware), and record them in ``state``. ``retry_at`` is the
     earliest back-off retry recorded by the runner (T-930). ``login`` = (login file stamp, a job waits for a login):
     a changed stamp while a job waits starts one pass (G8 item 4); the first stamp seen is only the baseline.
-    ``test_day_waiting``: a Test-a-day request waits (T-1392); its worker starts outside the change freeze only."""
+    ``test_day_waiting``: a Test-a-day request waits (T-1392); its worker starts outside the change freeze only.
+    ``setup_test_waiting``: a Test-a-setup request waits (T-3103): the same, and one heavy run at a time."""
     now = now.astimezone(IST)
     today, clock = now.date(), now.time()
     times = SCHEDULE.on(today)
@@ -327,8 +332,8 @@ def due_actions(now: datetime, state: LoopState, retry_at: datetime | None = Non
         if start <= clock < stop and not state.recorder_running and starts < RECORDER_MAX_STARTS:
             actions.append("recorder")
             state.recorder_starts[today], state.recorder_running = starts + 1, True
-    if test_day_waiting and not shared.session.change_freeze(now)["held"]:
-        actions.append("test_day")
+    if (test_day_waiting or setup_test_waiting) and not shared.session.change_freeze(now)["held"]:
+        actions.append("test_day" if test_day_waiting else "setup_test")
     return actions
 
 
@@ -337,6 +342,15 @@ def test_day_waiting() -> bool:
     from backtest.sandbox import day_runs
     try:
         return bool(day_runs.waiting())
+    except OSError:
+        return False
+
+
+def setup_test_waiting() -> bool:
+    """T-3103: a Test-a-setup request waits for the worker (read-only look at the spool; unreadable = no)."""
+    from backtest import setup_runs
+    try:
+        return bool(setup_runs.waiting())
     except OSError:
         return False
 
@@ -359,7 +373,7 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
     telemetry = configure("BATCH_SCHEDULER")
     _emit = telemetry.emit
     state = LoopState()
-    commands = dict((BATCH, BAN, AIAD_INTAKE, COMBINED_OI, TEST_DAY, GIFT_NIFTY))
+    commands = dict((BATCH, BAN, AIAD_INTAKE, COMBINED_OI, TEST_DAY, SETUP_TEST, GIFT_NIFTY))
     running: dict[str, subprocess.Popen] = {}
     try:
         from jobs.jobs import load_settings
@@ -418,7 +432,8 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
     now = datetime.now(IST)
     retry_at = earliest_retry(state_file) if state_file else None
     login = (login_stamp(), login_waiting(state_file, now) if state_file else False)
-    for name in due_actions(now, state, retry_at, login, test_day_waiting() if "test_day" not in running else False):
+    heavy = "test_day" in running or "setup_test" in running   # T-3103: one heavy run at a time
+    for name in due_actions(now, state, retry_at, login, not heavy and test_day_waiting(), not heavy and setup_test_waiting()):
         if name in running:                  # a long batch is still going: the next tick catches up
             _emit("scheduler_action_skipped", action=name, reason="still_running")
             continue

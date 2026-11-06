@@ -151,11 +151,20 @@ engine:
     # replays the same). Stocks: the NFO
     # catalogue snapshot in force at the open (snapshots start 14 Oct 2026). Stock F&O eligibility changes by SEBI's
     # entry/exit criteria (SEBI/HO/MRD/MRD-PoD-2/P/CIR/2024/116, 30 Aug 2024), so today's list is never used for an
-    # earlier date: missing_history exclude records those sessions NOT_EVALUATED (NO_POINT_IN_TIME_FO_LIST). The fix is
-    # NSE F&O bhavcopy history (every underlying traded each day), not held; current_list (today's list, labelled
-    # CURRENT_LIST_SURVIVORSHIP) is for a labelled sensitivity run only.
+    # earlier date: missing_history exclude records those sessions NOT_EVALUATED (NO_POINT_IN_TIME_FO_LIST).
+    # current_list (today's list, labelled CURRENT_LIST_SURVIVORSHIP) is for a labelled sensitivity run only.
+    # T-2756 (owner 6 Nov 2026): monthly_list = the stocks with STF / STO rows in NSE UDiFF F&O bhavcopy files of the first
+    # trading day of each month from 1 Oct 2025 (https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_YYYYMMDD_F_0000.csv.zip,
+    # retrieved 2026-11-06; symbols only, backtest/data/fo_list_monthly.json, tool backtest.tools.fo_monthly_list). A
+    # session before the first NFO snapshot uses the latest list at or before it, labelled FO_LIST_MONTHLY; the snapshot
+    # wins where it exists; before the first list stays NOT_EVALUATED. NSE changes the list on the dates its circulars
+    # state, not monthly (joins NSE/FAOP/76899, 14 Oct 2026, w.e.f. 28 Oct 2026; exits NSE/FAOP/70954, 24 Oct 2025, last
+    # contracts till expiry, none from 31 Dec 2025; both read 6 Nov 2026, https://archives.nseindia.com/content/circulars/
+    # FAOP76899.pdf and FAOP70954.pdf), so a join or an exit can be up to about a month off, and a stock that has left
+    # today's NFO catalogue is not replayed (FO_MEMBER_NOT_REPLAYED). Renames from NSE's circulars are in the file.
     fo_membership:
       missing_history: exclude
+      monthly_list: {file: data/fo_list_monthly.json, until: "2026-10-13"}   # the day before the first NFO snapshot
       index_since:
         NIFTY: {from: "2001-06-04", status: UNVALIDATED}
         BANKNIFTY: {from: "2005-06-13", status: VALIDATED, source: {url: "https://nsearchives.nseindia.com/content/circulars/faop6245.htm", title: "NSE/F&O/120/2005 (10 Jun 2005): Introduction of futures and options contracts on BANKNIFTY, available for trading from June 13, 2005", retrieved: "2026-11-05"}}
@@ -303,6 +312,15 @@ engine:
       file: catalogue/cm_liquidity_universe.json.gz
       bhavcopy_dir: cm_bhavcopy
       series: [EQ]                       # NSE series counted (EQ = rolling settlement equity)
+    # T-2756 (owner 6 Nov 2026: no daily CM files): the same house rule on the daily bars the backtest holds, built inside
+    # the run (backtest.core.stored_universe) for sessions no snapshot or CM file covers. It cannot see a stock delisted
+    # and never fetched: trades say STORED_DAILY_SURVIVORS, are counted apart, and never count toward a gate cell or a
+    # certification (stats.certifying_rows). Members without replay bars count NOT_EVALUATED (NO_REPLAY_BARS).
+    stored_universe:
+      file: catalogue/stored_daily_universe.json.gz
+      from: "2025-10-01"
+      until: "2026-10-13"                # the day before the first NIFTY Total Market snapshot
+      lookback_days: 60                  # calendar days of bars read before ``from`` for the 20-session average
 
 stats:
   # Statistics are computed per (symbol, family, side), per (family, side) across the universe and per
@@ -339,9 +357,13 @@ gate_cache:
 # T-971: how `run` computes (never what): changing these never changes a trade, so they are not in the gate cache
 # version. Workers: env MIA_BACKTEST_WORKERS or `run --workers N` win; 0 = min(max_workers, CPUs - 1); inside
 # market hours (fetch.blackout_ist weekdays) at most half the CPUs. CPUs = the container's quota, not the host's.
+# T-3134 (owner 6 Nov 2026): 16 CPUs off-market give 10 workers, 14 in session give 7. Memory sets this, not the CPUs:
+# the jobs limit stays 6 GB; 10 workers is the most ever observed (6 Nov rebuild, T-3130: 3,335 MB of 6,144 MB in the
+# hourly memory series, about 334 MB a worker, no out-of-memory row). Hourly samples can miss the peak, and a 5 Nov run at
+# 4 CPUs also reached 3,464 MB, so 14 workers (about 350 MB each) is unproven: raise it only after a measured run.
 parallel:
   workers: 0
-  max_workers: 4
+  max_workers: 10
   max_tasks_per_worker: 200             # a worker process is replaced after this many symbols (bounds memory growth)
   incremental: true                     # compute only sessions after each symbol's stored resume point; `run --full` ignores it
 
@@ -355,8 +377,9 @@ lookup:
 # same minutes and costs, the model's premiums gave +Rs 180 a trade more than the recorded ones (95 % session-bootstrap
 # interval +94 .. +261); every family looked better on the model, the STAGED families' sign turns within +-20 % IV and
 # all stock trades flip from a loss to a gain. So every MODELLED-layer figure is shown as an UPPER BOUND
-# (backtest/model_bound.py, the one reader). DISPLAY ONLY: no gate, certification or ranking reads it (a MODELLED cell
-# already never certifies, T-497) and it is not part of the gate cache version (only engine and gate_cache are).
+# (backtest/model_bound.py, the one reader). NOT display only since T-3009: the proof check of a modelled family takes
+# this figure off each trade's rupees (ideas/ideas/type_lifecycle.py). One flat figure over all families; per family is
+# T-3017. A MODELLED cell itself still never certifies (T-497).
 # A MEASUREMENT of our model, not a market rule; replace the figures when the benchmark is run again.
 modelled_premium_benchmark:
   measured_on: "2026-11-06"

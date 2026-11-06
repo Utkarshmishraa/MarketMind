@@ -2,16 +2,17 @@
 entry card is too late, too close to the plan exit or built on old levels to be "Ready to take". Alert-quality rules
 (fail closed), never the backtest gate (D-006).
 
-Live 2 Nov: KEI 3900 CE ACTIVATED for the 14:46 bar was re-offered as decidable at 15:00 when a side-cap slot freed:
+Live 2 Nov: KEI 3900 CE ACTIVATED for the 14:46 bar was offered as decidable at 15:00:
 14 min after its bar, 15 min before the 15:15 plan exit, on levels computed at 12:24 (142 min old); the owner bought it
 at +5.2% and lost. CGPOWER's activation reached the inbox 34 min after its bar, NTPC 16, UPL 14.
 
-* ``missed``: a card shown (put up, or re-offered by the side cap) more than ``monitoring.max_entry_age_minutes``
+* ``missed``: a card shown more than ``monitoring.max_entry_age_minutes``
   (config/ideas.yaml, the ONE entry-age limit that ideas/ideas/entries.py applies at save time too) after its signal
   bar closed is "Missed - arrived N min late", never ready. Unreadable times count as too late.
-* ``near_plan_exit``: no card is ready within ``card_readiness.plan_exit_buffer_minutes`` of the plan exit
-  (lifecycle.plan_exit_time: early_exit.yaml time_stop.last_exit_ist via shared.session, 15:15 today). A day with no
-  plan exit time (schedule unknown) fails closed.
+* ``near_plan_exit``: T-3110 (owner 6 Nov 2026, replacing the T-2690 block): within
+  ``card_readiness.plan_exit_buffer_minutes`` of the plan exit (lifecycle.plan_exit_time: early_exit.yaml
+  time_stop.last_exit_ist via shared.session, 15:15 today) the card states the minutes left, and nothing is suppressed by
+  it. A day with no plan exit time (schedule unknown) fails closed: the card is not takeable.
 * ``levels_age``: the levels were computed at ``detail.level_inputs.at``; older than
   ``card_readiness.levels_max_age_minutes`` at the card's activation, the card says "levels are N min old".
 * ``unproven`` (T-2688, owner decision 2 Nov 2026 night): an idea type (family + side + segment kind) is WATCH ONLY
@@ -147,7 +148,7 @@ def type_proof(key: tuple, records: dict | None, families: list[dict] | None, cf
 
     -> {type, proven, why (the card's one-line reason, None when proven), line (the proven type in words), figures,
     failing, n, need, mean_net_rupees, mean_net_r, backtest, label}. Pure."""
-    from ideas.ideas.type_lifecycle import RECENT_ONLY, backtest_evidence
+    from ideas.ideas.type_lifecycle import RECENT_ONLY, backtest_evidence, recent_words
     key = tuple(key)
     need = cfg["type_proof_min_ideas"]
     out = {"type": list(key), "proven": False, "why": None, "line": None, "figures": None, "failing": None, "n": 0,
@@ -206,7 +207,7 @@ def type_proof(key: tuple, records: dict | None, families: list[dict] | None, cf
             "line": (f"Type proven: {figures} over {out['sessions']} trading days (low end of the "
                      f"{cfg['type_proof_ci_level']:.0%} range {rupees(float(out['lower_bound_rupees']), signed=True)}); "
                      f"{backtest} over {ev['trades']:,} modelled trades"
-                     + (" (recent sessions only)" if ev.get("basis") == RECENT_ONLY else "")
+                     + recent_words(ev)
                      # T-2997: a MODELLED-premium backtest figure is an upper bound of the recorded prices
                      + (f". {ev['upper_bound']}" if ev.get("upper_bound") else ""))}
 
@@ -316,21 +317,23 @@ def plan_exit_at(day: date, cfg: dict) -> datetime | None:
     return datetime.combine(day, t, IST) if t is not None else None
 
 
+PLAN_EXIT_UNREADABLE = "Not takeable: today's plan exit time could not be read"
+
+
 def near_plan_exit(now: datetime, cfg: dict) -> str | None:
-    """'Too close to the plan exit ...' within the buffer of the plan exit (or the plan exit cannot be read: fails
-    closed); None otherwise. A plan that carries (no flat-by-close plan) has no plan exit: None."""
+    """'N min left before the 15:15 plan exit' within the buffer of the plan exit, a line and never a block;
+    PLAN_EXIT_UNREADABLE when the plan exit cannot be read (annotate holds the card: fails closed); None otherwise. A plan
+    that carries (no flat-by-close plan) has no plan exit: None."""
     if not (cfg["params"].get("plan_exit") or {}).get("flat_by_close"):
         return None
     day = now.astimezone(IST).date()
     exit_at = plan_exit_at(day, cfg)
     if exit_at is None:
-        return "Too close to the plan exit: today's plan exit time could not be read"
+        return PLAN_EXIT_UNREADABLE
     left = (exit_at - now).total_seconds() / 60
-    buffer = cfg["plan_exit_buffer_minutes"]
-    if left > buffer:
+    if left > cfg["plan_exit_buffer_minutes"]:
         return None
-    return (f"Too close to the plan exit: {max(left, 0):.0f} min left before the {exit_at:%H:%M} plan exit "
-            f"(no new entry inside {buffer:g} min)")
+    return f"{max(left, 0):.0f} min left before the {exit_at:%H:%M} plan exit"
 
 
 # T-2961: {index option root: (the families its cards come from, the line they carry)}. A research finding, not a
@@ -378,7 +381,7 @@ _UNSET = object()
 
 def annotate(item: dict, idea: dict | None, now: datetime, cfg: dict | None, near=_UNSET,
              records=_UNSET, families: list[dict] | None = None, proofs: dict | None = None) -> dict | None:
-    """The read-time readiness facts of one entry card (None for any other row): {target_hit, missed, near_plan_exit,
+    """The read-time readiness facts of one entry card (None for any other row): {target_hit, near_plan_exit,
     levels, nifty_day + against_day (option cards, T-2952), no_backtest_support (T-2961), unproven | proven} (absent keys pass; ``proven`` is the type's proof in words, never a check). ``cfg`` None
     (rules unreadable): {"unreadable": why}, which desk_action holds.
     ``near``: near_plan_exit(now, cfg) when the caller already worked it out for many cards (one schedule read).
@@ -395,13 +398,12 @@ def annotate(item: dict, idea: dict | None, now: datetime, cfg: dict | None, nea
     if (hit := _target_hit(idea)) is not None:
         out["target_hit"] = hit
     # a card's first showing is aged when it is saved (entries.label_late_entries and IdeaStore.save_ideas: a late
-    # entry never becomes a card); a card re-offered later by the side cap is aged here, at its re-offer time
-    cap = pay.get("side_cap") if isinstance(pay.get("side_cap"), dict) else {}
-    if cap.get("reopened_at") and (late := missed(item.get("event_at"), cap["reopened_at"], cfg)) is not None:
-        out["missed"] = late
+    # entry never becomes a card)
     if near is _UNSET:
         near = near_plan_exit(now, cfg)
-    if near is not None:
+    if near == PLAN_EXIT_UNREADABLE:
+        out["unreadable"] = near
+    elif near is not None and not ((idea or {}).get("exit_state") or {}).get("hold_to_next_open"):   # T-3164: no exit today
         out["near_plan_exit"] = near
     detail = pay.get("detail") if isinstance(pay.get("detail"), dict) else None
     if (lv := levels_age(detail, item.get("event_at"), cfg)) is not None:

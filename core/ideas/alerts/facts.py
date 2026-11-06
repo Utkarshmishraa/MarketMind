@@ -19,6 +19,10 @@ DERIVED_KINDS = ("QUOTE_STALE", "STOP_APPROACHING", "TARGET_APPROACHING")
 SIGNAL_INVALIDATED = "SIGNAL_INVALIDATED"
 INVALIDATION_REASON = "UNDERLYING_INVALIDATION"
 NOT_ALERT_STATUSES = ("HELD_BACKTEST", "INFO_ONLY")
+# Owner decision 6 Nov 2026 (T-3092, reversing T-2953; docs/DECISIONS.md): every new idea notifies. A new entry row raises
+# its alert whatever its card's status at intake: approvable, information only or held. Verification is stated on the
+# alert, never a reason for silence. A later status (LAPSED, REJECTED, APPROVED: a backfill) is history, no new alert.
+NEW_ENTRY_STATUSES = ("PENDING_APPROVAL", "ALERT_ONLY", *NOT_ALERT_STATUSES)
 # T-2049 (live 26 Oct: 45 ideas EXPIRED, no 'Entry not triggered' in alert history): every follow-up of a held idea is
 # stored HELD_BACKTEST (backtest_gate.holds_for), and a held row was never an alert, so the end of a watch card the
 # Desk showed never reached history. The expiry note of a held idea is an INFO alert (no sound, no banner); the row
@@ -69,6 +73,15 @@ def data_time(item: dict, payload: dict) -> tuple[datetime | None, str | None]:
     return None, None
 
 
+def _new_idea_detail(item: dict, contract: dict, severity: str, when: datetime | None, acfg: dict) -> dict:
+    """T-3092: what a new idea's alert states and stamps when it fires: its contract's name, its verification status, its
+    tier and rank (idea_rank.fired_stamp: measured by later sessions)."""
+    from ideas.ideas.desk_action import intake_verification
+    from ideas.ideas.idea_rank import fired_detail
+    return {"label": contract.get("display_name") or contract.get("label"), "verification": intake_verification(item),
+            "fired": fired_detail(item, when, severity, acfg["idea_flow"])}
+
+
 def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fact | None:
     """The fact behind an inbox row; None when the row is not an alert (an index plan or watchlist note, a held or
     info-only item, a retired type). ``acfg`` = ideas.alert_budget.load_config() (None when invalid: every
@@ -82,7 +95,8 @@ def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fac
     if invalidated:   # T-1187 (spec 7.6 "signal invalidation"): the setup broke before its entry traded
         kind = SIGNAL_INVALIDATED
     held_end = status == "HELD_BACKTEST" and kind in HELD_END_NOTES
-    if (status in NOT_ALERT_STATUSES and not held_end) or category in ("INDEX_PLAN", "WATCHLIST") \
+    entry = acfg is not None and kind in acfg["entry_events"] and category not in ("TRADE", "PERSONAL_TRADE")
+    if (status in NOT_ALERT_STATUSES and not held_end and not entry) or category in ("INDEX_PLAN", "WATCHLIST") \
             or kind == "WATCHLIST" or not kind:
         return None
     if acfg is not None and kind in acfg["retired_events"]:
@@ -90,16 +104,13 @@ def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fac
     from ideas.ideas import paper_only
     if paper_only.applies(item):   # owner 26 Oct 2026: option ideas are paper only (tracked, never alerted)
         return None
-    entry = acfg is not None and kind in acfg["entry_events"] and category not in ("TRADE", "PERSONAL_TRADE")
-    if entry and status != "PENDING_APPROVAL":
+    if entry and status not in NEW_ENTRY_STATUSES:
         return None
     view = {"category": category, "event_type": kind, "position_id": payload.get("position_id"),
             "idea_id": payload.get("idea_id"), "status": status}
-    # T-2953 (owner decision 5 Nov 2026 16:10): only a Ready - verified idea raises an alert, and that alert is
-    # READY_TO_TAKE (desk_action.fact_of, when the Desk's one rule says TAKE: sound + action tier). A new idea's entry
-    # row is not verified when it arrives, so it is an INFORMATION-ONLY record (info: no sound, no banner, not counted)
-    # that keeps it in the alert history; the idea itself is listed on the Desk with its verification status.
-    severity = ("info" if held_end or entry else "critical" if acfg is None else alert_budget.tier_of(view, acfg))
+    # T-3092: a new idea and its entry being reached are ACTION tier (alert_budget.tier_of): sound and
+    # banner, stating their verification status (detail.verification) in plain words.
+    severity = ("info" if held_end else "critical" if acfg is None else alert_budget.tier_of(view, acfg))
     when = parse_time(item.get("event_at")) or parse_time(item.get("received_at")) or at
     as_of, source = data_time(item, payload)
     return Fact(kind=kind, subject=subject_of(payload, kind, item["event_id"]), severity=severity,
@@ -112,6 +123,7 @@ def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fac
                         "underlying": detail.get("underlying")} if invalidated
                 # T-1115: a trailed stop hit on a personal trade names the trail (initial stop, stop hit, each move)
                 else {"trail": detail["trail"]} if kind == "TRAILING_STOP_HIT" and isinstance(detail.get("trail"), dict)
+                else _new_idea_detail(item, _contract(payload), severity, when, acfg) if entry
                 else {})
 
 
@@ -208,16 +220,22 @@ def derived(active: list[dict] | None, now: datetime, cfg: dict, open_ids=frozen
 
 
 # ── T-1335: the liquidity watch (owner 22 Oct 2026 13:45: "it should be kept under check and watch for liquidity") ───
-# Inputs come from the monitor worker pass (monitor._exit_values: every open option leg and pending option card judged
-# with risk.yaml option_quality from the ONE batched quote read). LIQUIDITY_WORSENED: an open leg's live quote is thin
-# (spread past the limit, volume / OI under it) or has no bid; it stays open until a FRESH read is better than the
-# limits by alerts.yaml liquidity_hysteresis.clear_margin (UNCALIBRATED, ADVISORY), then clears and LIQUIDITY_IMPROVED
-# fires. A thin idea card (its first shown quote was THIN) fires LIQUIDITY_IMPROVED once when a fresh read clears the
-# limits by that margin. A read that is not fresh (stale copy, too old, pending, backoff) HOLDS an open alert with the
-# reason and age and never fires IMPROVED. Severity action, no sound (alerts-fx maps neither kind).
+# Inputs come from the monitor worker pass (monitor._exit_values: every open option leg judged with risk.yaml
+# option_quality from the ONE batched quote read). LIQUIDITY_WORSENED (action): an open leg's live quote is thin (spread
+# past the limit, volume / OI under it) or has no bid; it stays open until a FRESH read is better than the limits by
+# alerts.yaml liquidity_hysteresis.clear_margin (UNCALIBRATED, ADVISORY), then clears and LIQUIDITY_IMPROVED (info: good
+# news on a leg, nothing to do) fires. A read that is not fresh (stale copy, too old, pending, backoff) or that could not
+# judge the contract (T-3111: NO_QUOTE: 6 Nov 10:35:13 all 6 open legs read "contract not found", cleared 66 s later) says
+# nothing about the book: it HOLDS an open alert with the reason and age, never opens one and never fires IMPROVED.
+# T-3111: only an open leg is watched. An idea card's liquidity is judged on the card (desk_action.liquidity_check): the
+# old idea branch took the card's title ("NEW IDEA · ULTRACEMCO", "APPROACHING · HAVELLS NOV 1080 CE") at action tier for
+# a contract nobody held. A title comes from the alert's kind, never from an inbox row.
 LIQUIDITY_WATCH = "LIQUIDITY_WATCH"
 LIQUIDITY_WORSENED, LIQUIDITY_IMPROVED = "LIQUIDITY_WORSENED", "LIQUIDITY_IMPROVED"
 LIQUIDITY_KINDS = (LIQUIDITY_WORSENED, LIQUIDITY_IMPROVED)
+LIQUIDITY_WORDS = {LIQUIDITY_WORSENED: "Harder to exit", LIQUIDITY_IMPROVED: "Easier to exit"}
+LIQUIDITY_SEVERITY = {LIQUIDITY_WORSENED: "action", LIQUIDITY_IMPROVED: "info"}
+NO_BID_REASON = "no two-sided bid/ask"   # liquidity._judge's words for a contract that was found and has no real book
 
 
 def _quote_facts(q: dict) -> dict:
@@ -229,6 +247,12 @@ def liquidity_worse(q: dict) -> bool:
     """A judged quote (liquidity.build_quote) past a limit: THIN, or no bid to sell into."""
     bid = _num(q.get("bid"))
     return q.get("verdict") == "THIN" or bid is None or bid <= 0
+
+
+def read_failed(q: dict) -> bool:
+    """T-3111: NO_QUOTE because OUR read could not judge the contract (not found, no lot size, a limit missing), not
+    because the contract has no book. The one NO_QUOTE that is a real fact about the market is "no two-sided bid/ask"."""
+    return q.get("verdict") == "NO_QUOTE" and not any(str(r).startswith(NO_BID_REASON) for r in q.get("reasons") or [])
 
 
 def liquidity_clear(q: dict, margin: float) -> bool:
@@ -258,11 +282,10 @@ def material_step(q: dict, before: dict, step: float) -> bool:
     return spread is not None and (was is None or spread >= was * (1 + step))
 
 
-def liquidity_watch(subjects: list[dict] | None, now: datetime, cfg: dict, open_ids=frozenset(), fired_ids=frozenset(),
-                    thin_ideas=frozenset(), known=None) -> tuple[list[Fact], list[str]]:
-    """(facts that hold now, ids of open WORSENED alerts to clear). ``open_ids``: the open liquidity alerts; ``fired_ids``:
-    every liquidity alert id of this session (an idea's IMPROVED fires once); ``thin_ideas``: idea ids whose first shown
-    quote was THIN (idea_alert_snapshots.quote_verdict).
+def liquidity_watch(subjects: list[dict] | None, now: datetime, cfg: dict, open_ids=frozenset(),
+                    known=None) -> tuple[list[Fact], list[str]]:
+    """(facts that hold now, ids of open WORSENED alerts to clear). ``open_ids``: the open liquidity alerts. A subject
+    that is not an open leg (``pos:``) is no alert's business here.
     T-2002 (live 26 Oct: 60 of 92 shown alerts LIQUIDITY_WORSENED, IREDA 10x on a 2.48% spread around the 2% limit):
     ``known`` = {position subject: the read already told to the user}: the last firing of a WORSENED alert that has
     since cleared, or the THIN quote the leg's idea was shown with (its buy raised ENTRY_AGAINST_EVIDENCE, T-2001).
@@ -275,30 +298,29 @@ def liquidity_watch(subjects: list[dict] | None, now: datetime, cfg: dict, open_
     clears: list[str] = []
     for s in subjects or []:
         subject, q = s.get("subject"), s.get("quote") if isinstance(s.get("quote"), dict) else {}
-        if not subject:
+        if not subject or not subject.startswith("pos:"):
             continue
-        leg = subject.startswith("pos:")
         worsened_id = alert_id(LIQUIDITY_WORSENED, subject, session)
-        improved_id = alert_id(LIQUIDITY_IMPROVED, subject, session)
-        base = dict(subject=subject, severity="action", producer=LIQUIDITY_WATCH, producer_ref="", at=now,
-                    position_id=s.get("position_id"), idea_id=s.get("idea_id"), tradingsymbol=s.get("tradingsymbol"),
-                    symbol=s.get("symbol"), title=s.get("title"), category=s.get("category"),
+        name = s.get("title") or s.get("tradingsymbol") or s.get("symbol")
+        base = dict(subject=subject, producer=LIQUIDITY_WATCH, producer_ref="", at=now, position_id=s.get("position_id"),
+                    tradingsymbol=s.get("tradingsymbol"), symbol=s.get("symbol"), category=s.get("category"),
                     data_as_of=parse_time(q.get("as_of")), data_source="quote")
-        if not s.get("fresh"):
-            if leg and worsened_id in open_ids:   # hold, never clear on a read that is not fresh
-                out.append(Fact(kind=LIQUIDITY_WORSENED, detail={"read": "UNAVAILABLE", "reason": s.get("why"),
-                                                                "age_s": s.get("age_s")}, **base))
+
+        def fact(kind: str, detail: dict) -> Fact:
+            return Fact(kind=kind, severity=LIQUIDITY_SEVERITY[kind], detail=detail,
+                        title=f"{LIQUIDITY_WORDS[kind]} · {name}" if name else LIQUIDITY_WORDS[kind], **base)
+        if not s.get("fresh") or read_failed(q):
+            if worsened_id in open_ids:   # hold, never clear on a read that says nothing about the book
+                why = s.get("why") or "; ".join(str(r) for r in q.get("reasons") or []) or "no usable quote"
+                out.append(fact(LIQUIDITY_WORSENED, {"read": "UNAVAILABLE", "reason": why, "age_s": s.get("age_s")}))
             continue
         detail = {"read": "FRESH", "age_s": s.get("age_s"), **_quote_facts(q)}
-        if leg:
-            if worsened_id in open_ids and not liquidity_clear(q, margin):
-                out.append(Fact(kind=LIQUIDITY_WORSENED, detail=detail, **base))
-            elif worsened_id not in open_ids and liquidity_worse(q):
-                if subject not in known or material_step(q, known[subject], step):
-                    out.append(Fact(kind=LIQUIDITY_WORSENED, detail=detail, **base))
-            elif worsened_id in open_ids:
-                clears.append(worsened_id)
-                out.append(Fact(kind=LIQUIDITY_IMPROVED, detail=detail, **base))
-        elif s.get("idea_id") in thin_ideas and improved_id not in fired_ids and liquidity_clear(q, margin):
-            out.append(Fact(kind=LIQUIDITY_IMPROVED, detail=detail, **base))
+        if worsened_id in open_ids and not liquidity_clear(q, margin):
+            out.append(fact(LIQUIDITY_WORSENED, detail))
+        elif worsened_id not in open_ids and liquidity_worse(q):
+            if subject not in known or material_step(q, known[subject], step):
+                out.append(fact(LIQUIDITY_WORSENED, detail))
+        elif worsened_id in open_ids:
+            clears.append(worsened_id)
+            out.append(fact(LIQUIDITY_IMPROVED, detail))
     return out, clears

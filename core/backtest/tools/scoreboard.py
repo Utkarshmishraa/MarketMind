@@ -249,8 +249,9 @@ def label_trades(trades: list[dict], bars: PremiumBars, cfg: dict) -> None:
             continue
         series, fine, interval = bars.get(t["tradingsymbol"])
         window, until = horizon_bars(series, t["entry_at"], sessions)
+        # T-1342: the contract names the friction-table class; without it (T-3132) every net came back None, unmeasured
         rules = dict(rules_base, fine_bars=fine if interval != "1minute" else [], until=until,
-                     bar_interval_minutes={"1minute": 1, "5minute": 5}.get(interval))
+                     bar_interval_minutes={"1minute": 1, "5minute": 5}.get(interval), symbol=t["tradingsymbol"])
         label = label_option_trade(float(t["entry"]), float(t["stop"]), t["targets"], int(t["lot_size"]), window,
                                    t["entry_at"], cfg["costs"], rules)
         label["bar_source"] = interval

@@ -23,6 +23,7 @@ state.readiness = servedReadiness(FIXING);
 vi.mock('@/lib/api-client', () => ({KITE_LOGIN_PATH: '/api/kite/login'}));
 vi.mock('@/components/BanListPanel', () => ({default: () => <div data-testid="ban-list" />}));
 // the template's grid places cards after mount; here it draws them in the order given (the order is what is tested)
+vi.mock('@/components/system/ChromeNotify', () => ({ChromeChip: () => null, ChromeNotifyBody: () => null}));   // T-3102: tested in t3102-chrome-notify
 vi.mock('@/components/ui', () => ({
   useDrawer: () => ({open: () => {}}),
   PageLayout: ({kpis, cards, top}) => <div>{top}<p data-kpis={kpis.map(k => `${k.id}=${k.value}`).join(' ')} />
@@ -38,7 +39,7 @@ describe('T-2507 System › Health screen', () => {
   it('Needs fixing leads, then the areas in the design order; the five KPIs', async () => {
     const html = await render();
     const order = [...html.matchAll(/data-card="([^"]+)"/g)].map(m => m[1]);
-    expect(order).toEqual(['health-fix', 'health-trading', 'health-automation', 'health-safety', 'health-ai']);
+    expect(order).toEqual(['health-fix', 'health-trading', 'health-automation', 'health-safety', 'health-ai', 'chrome-notify']);
     expect(html).toMatch(/data-card="health-fix" data-urgency="act" data-detail="yes"/);
     expect(html).toMatch(/data-kpis="ready=2 to fix kite=Act now services=\d+ of \d+ jobs=Not run backups=\d of \d"/);
     expect(html).not.toContain('reliability');   // daily reliability moved to Services and jobs

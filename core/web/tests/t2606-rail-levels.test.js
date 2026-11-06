@@ -22,7 +22,9 @@ describe('T-2606 the rail\'s new-idea levels line is the same on every page', ()
   });
   it('the rail item carries it from either answer', () => {
     const now = Date.parse('2026-11-02T05:45:00Z');
-    const levels = monitor => alertBox({monitor: {alerts: [], alerts_derived: [], active: [], queue: {items: [monitor]}}, now}).items[0].levels;
+    const alert = {event_id: 'q1', alert_key: 'k1', event_type: 'ACTIVATED', category: 'OPTION_IDEA', tier: 'action', event_at: '2026-11-02T05:44:00Z', idea_id: 'I1', tradingsymbol: 'NIFTY26N0324400CE'};
+    const withId = row => ({...row, payload: {...row.payload, idea_id: 'I1'}});
+    const levels = row => alertBox({monitor: {alerts: [alert], alerts_derived: [], active: [], queue: {items: [withId(row)]}}, now}).items[0].levels;
     expect(levels(ALERTS_ROW)).toBe(levels(DESK_ROW));
     expect(levels(ALERTS_ROW)).not.toBe('');
   });

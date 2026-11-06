@@ -182,6 +182,7 @@ domains:
         exceptions:
           - {path: core/backtest/tools/fetch_session_options.py, store: snapshots.db, reason: "research tool reads the Insight snapshot store offline", ticket: T-2994}
           - {path: core/backtest/tools/kite_archive.py, store: snapshots.db, reason: "nightly archive copies the Insight snapshot store", ticket: T-2994}
+          - {path: core/backtest/tools/friction_table.py, store: snapshots.db, reason: "research tool measures FINNIFTY and MIDCPNIFTY spreads on a read-only after-close copy (mode=ro), never the live store", ticket: T-3132}
 
   - id: signals
     domain: "Signals"
@@ -205,6 +206,7 @@ domains:
       - fact: sqlite_store
         exceptions:
           - {path: core/backtest/alert_check.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-2994}
+          - {path: core/backtest/tools/alert_filter_lab.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-3103}
           - {path: core/backtest/sandbox/run_day.py, store: orchestrator.sqlite3, reason: "Test a day: copies an after-close backup of the ideas store into the run folder (read-only source) and runs the live store on that copy", ticket: T-1390}
           - {path: core/backtest/sandbox/day_runs.py, store: orchestrator.sqlite3, reason: "Test a day: reads a finished run's sandbox copy of the ideas store (read-only, in the run folder) for the Desk TEST time slider; never the live store", ticket: T-1392}
           - {path: core/backtest/sandbox/sample_run.py, store: orchestrator.sqlite3, reason: "local copy only: writes the SIMULATED sample run's sandbox inbox in its run folder of the dev stack (never the live store)", ticket: T-2585}
@@ -237,6 +239,7 @@ domains:
       - fact: sqlite_store
         exceptions:
           - {path: core/backtest/tools/kite_archive.py, store: tracker.sqlite3, reason: "nightly archive copies the tracker store", ticket: T-2994}
+          - {path: core/backtest/tools/friction_table.py, store: tracker.sqlite3, reason: "research tool measures real order cost against quotes on a read-only after-close copy (mode=ro); only aggregates leave it, never an order, price or quantity", ticket: T-3132}
           - {path: scripts/runtime_state.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-2994}
 
   - id: desk_trade_link
@@ -467,6 +470,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/ideas/backtest_gate.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ideas/ban_gate.py, imports: jobs, reason: *BS, ticket: T-3004}
     - {path: core/ideas/ideas/event_check.py, imports: market_events, reason: *ME, ticket: T-2994}
+    - {path: core/ideas/ideas/my_strategies.py, imports: backtest, reason: "the owner's named setups run live on the research evaluator itself (backtest.alert_filter), so each runs as it was tested: one cross rule, one Supertrend floor (owner decision 6 Nov 2026)", ticket: T-3144}
     - {path: core/ideas/ideas/picks.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ideas/router/card_annotation.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ideas/router/links.py, imports: backtest, reason: *RL, ticket: T-3004}
@@ -479,11 +483,14 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/paper_scores.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/research_loop.py, imports: backtest, reason: "the nightly research loop runs the one bounded search (backtest.tools.param_search: split, folds, trial ledger, report) and its multiple-testing helpers (backtest.core.certify, backtest.splits), as alert_candidates.py does", ticket: T-2733}
     - {path: core/ideas/performance.py, imports: backtest, reason: "the performance matrix uses the one reporting baseline (backtest.baseline: Wilson, after-costs break-even, session bootstrap, validation.yaml min_n), exactly as paper_scores.py does", ticket: T-2642}
+    - {path: core/ideas/setup_test_router.py, imports: backtest, reason: "the API of the Backtest tab Test a setup reads its run folders and queues a run through its owner (backtest.setup_runs); research only, never an alert", ticket: T-3103}
     - {path: core/ideas/day_runs_router.py, imports: backtest, reason: "the TEST API of the one Test-a-day runner reads its run folders through its owner (backtest.sandbox.day_runs)", ticket: T-1392}
     - {path: core/ideas/day_review.py, imports: backtest, reason: "Day Review names each card's bar source (Kite, Kite-filled, our own recording) through the one reader backtest.core.recorded (design P6(a), display only)", ticket: T-1800}
     - {path: core/ideas/settings_overview.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/user_strategies_router.py, imports: strategy_lab, reason: *SL, ticket: T-2994}
     - {path: core/backtest/alert_check.py, imports: ideas, reason: *JO, ticket: T-2994}
+    - {path: core/backtest/alert_filter.py, imports: ideas, reason: *JO, ticket: T-3103}
+    - {path: core/backtest/tools/alert_filter_lab.py, imports: ideas, reason: *JO, ticket: T-3103}
     - {path: core/backtest/core/certify.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/core/cli.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/core/data.py, imports: ideas, reason: *JO, ticket: T-2994}
@@ -497,6 +504,8 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/core/ema44.py, imports: collector, reason: "the 44 EMA backtest family replays the live rule's own code (collector.state.step, rules.evaluate) offline; no copied rule, no capture code", ticket: T-3021}
     - {path: core/backtest/sandbox/day_snapshot.py, imports: ideas, reason: "Test a day: the snapshot finds the live paper-ledger file by the ONE location rule (ideas.paper_ledger.ledger_path; the jobs-owned volume for the live store) instead of a copy of it", ticket: T-1640}
     - {path: core/backtest/sandbox/candidates.py, imports: ideas, reason: "Test a day 8/8: the candidate batch reads the OPEN alert candidates with their own store (ideas.alert_candidates.CandidateStore on the paper-ledger side file, read only) instead of a copy of that search", ticket: T-1393}
+    - {path: core/backtest/setup_view.py, imports: ideas, reason: "Test a setup: the verdict is the one proof verdict (ideas.ideas.card_readiness.type_proof), never a second rule", ticket: T-3103}
+    - {path: core/backtest/setup_runs.py, imports: ideas, reason: "Test a setup: reads the proof rule's settings with their owner's reader (card_readiness.settings, ideas.ideas.params)", ticket: T-3103}
     - {path: core/backtest/sandbox/day_runs.py, imports: ideas, reason: "Test a day: the runner's Desk view reads a run's sandbox inbox with the inbox's own row decoder (ideas.inbox.Inbox._row) and the change freeze from shared.session", ticket: T-1392}
     - {path: core/backtest/sandbox/sample_run.py, imports: ideas, reason: "local copy only: the SIMULATED sample run's sandbox inbox is written with the inbox's own writer (ideas.inbox.Inbox) so the Desk's TEST read decodes it unchanged; IST from ideas.clock like the rest of the sandbox", ticket: T-2585}
     - {path: core/backtest/sandbox/ports.py, imports: ideas, reason: "Test a day: the replay bars / quotes ports implement ideas.ideas.ports on the clock seam so the sandbox runs the live engine on a recorded day", ticket: T-1389}

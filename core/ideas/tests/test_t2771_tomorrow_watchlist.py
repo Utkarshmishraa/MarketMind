@@ -209,7 +209,7 @@ def test_the_fired_record_is_stored_and_shown_as_the_last_watchlist(tmp_path):
     row = tw.read(ledger, TARGET.isoformat())
     assert row["fired"]["text"] == "0 of 2 picks became ideas"
     shown = twr.view(row, row, None, datetime(2026, 11, 5, 17, 0, tzinfo=IST))
-    assert shown["previous"]["text"] == "Last watchlist (Thu 05 Nov): 0 of 2 picks became ideas"
+    assert shown["previous"]["text"] == "Thu 5 Nov list: 0 of 2 shares became ideas."
 
 
 def test_the_settings_file_loads():

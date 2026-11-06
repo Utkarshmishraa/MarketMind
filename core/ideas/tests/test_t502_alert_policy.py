@@ -87,7 +87,7 @@ def test_t1042_a_waiting_or_entered_link_marks_the_idea_tracked():
 
 
 @pytest.mark.parametrize("event_type", ["TIME_EXIT", "EXPIRY_EXIT", "TARGET_1_HIT", "STOP_TRAILED", "TRAILING_STOP_HIT",
-                                        "IDEA_EXPIRED", "IDEA_CANCELLED", "ACTIVATED", "IDEA", ""])
+                                        "IDEA_EXPIRED", "IDEA_CANCELLED", ""])   # T-3092: IDEA and ACTIVATED alert
 def test_other_lifecycle_of_an_idea_you_do_not_hold_stays_info(event_type):
     assert ab.tier_of(idea_alert(event_type), CFG) == ab.INFO
 

@@ -59,7 +59,7 @@ def test_t828_excluded_subpath_and_other_equity_family(cfg):
 
 def test_t828_unrelated_edits_change_no_family(cfg):
     before = rv.versions(cfg)
-    edit(cfg / "ideas.yaml", lambda d: (d["monitoring"].update(_t828_probe=1), d["notifications"].update(min_equity_score=61)))
+    edit(cfg / "ideas.yaml", lambda d: (d["monitoring"].update(_t828_probe=1), d["notifications"].update(options_per_session=4)))
     (cfg / "risk.yaml").write_text((cfg / "risk.yaml").read_text(encoding="utf-8") + "\n# T-828 comment-only edit\n", encoding="utf-8")
     edit(cfg / "strategies.yaml", lambda d: d["families"]["INTRADAY_BREAKOUT"].update(status="VALIDATED"))   # a verdict
     assert rv.versions(cfg) == before

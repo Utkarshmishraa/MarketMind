@@ -9,7 +9,6 @@ from pathlib import Path
 
 import yaml
 
-from ideas import desk_day
 from ideas.instruments import InstrumentRegistry
 
 SHIPPED = Path(__file__).resolve().parents[2] / "config" / "instruments.yaml"
@@ -18,13 +17,6 @@ SHIPPED = Path(__file__).resolve().parents[2] / "config" / "instruments.yaml"
 def _sensex_row() -> dict:
     rows = yaml.safe_load(SHIPPED.read_text(encoding="utf-8"))["instruments"]
     return next(r for r in rows if r.get("instrument_id") == "SENSEX")
-
-
-def test_sensex_is_an_index_in_the_desk_index_list():
-    idx = desk_day.index_underlyings()
-    assert idx["reason"] is None
-    assert "SENSEX" in idx["symbols"]
-    assert {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"} <= set(idx["symbols"])
 
 
 def test_sensex_row_carries_the_verified_bse_facts():

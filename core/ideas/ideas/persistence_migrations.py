@@ -108,7 +108,24 @@ _MIGRATIONS = [Migration(1, "journal and alert history", sql=(
         "CREATE INDEX IF NOT EXISTS index_near_misses_session ON index_near_misses(session, symbol, side, id)",
         """CREATE TRIGGER IF NOT EXISTS index_near_misses_no_update BEFORE UPDATE ON index_near_misses
           BEGIN SELECT RAISE(ABORT, 'index_near_misses is append-only (T-2040)'); END""",
-    ))]
+    )),
+    # T-3111: why an idea was quiet, stored when it changes (ideas/quiet_log.py). Recording only: nothing decides on it.
+    Migration(9, "card verdicts, pass counts, first strike refusals (T-3111)", sql=(
+        """CREATE TABLE IF NOT EXISTS card_verdict_log (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, idea_id TEXT NOT NULL, event_id TEXT, symbol TEXT,
+          label TEXT, at TEXT NOT NULL, verdict TEXT NOT NULL, failing_check TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '')""",
+        "CREATE INDEX IF NOT EXISTS card_verdict_log_session ON card_verdict_log(session, idea_id, id)",
+        """CREATE TRIGGER IF NOT EXISTS card_verdict_log_no_update BEFORE UPDATE ON card_verdict_log
+          BEGIN SELECT RAISE(ABORT, 'card_verdict_log is append-only (T-3111)'); END""",
+        """CREATE TABLE IF NOT EXISTS desk_pass_counts (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, lane TEXT NOT NULL, at TEXT NOT NULL,
+          counts_json TEXT NOT NULL)""",
+        "CREATE INDEX IF NOT EXISTS desk_pass_counts_session ON desk_pass_counts(session, lane, id)",
+        """CREATE TABLE IF NOT EXISTS strike_first_refusals (
+          session TEXT NOT NULL, side_key TEXT NOT NULL, first_at TEXT NOT NULL, record_json TEXT NOT NULL,
+          PRIMARY KEY (session, side_key))""",
+    )),
+]
 
 
 def _links_close_kind(conn) -> None:

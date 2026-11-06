@@ -24,6 +24,8 @@ from typing import Any
 
 import httpx
 
+from ideas import memory_policy
+
 log = logging.getLogger(__name__)
 
 # Saved-decision labels eligible for AIAD validation; live ideas use the separate ACTIVATED path.
@@ -131,7 +133,7 @@ _stop = threading.Event()
 _executor = _DaemonWorker(MAX_PENDING)
 _lock = threading.Lock()
 _pending = 0
-_recent: dict[tuple, float] = {}
+_recent: dict[tuple, float] = memory_policy.BoundedDict(memory_policy.SEEN_KEYS_MAX)   # T-3062
 _schema_ready: set[str] = set()
 
 

@@ -11,16 +11,18 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from aiad.intelligence.safety import WITHHELD_TRADE_WORDS, forbidden_content
 from aiad.knowledge.store import connect_db
 from aiad.news.contracts import RETENTION_DAYS_DEFAULT, STALE_AFTER_SECONDS, NewsEvidence
+from aiad.news.vectors import KEEP_DAYS
 
 LEASE_SECONDS = 15 * 60
 MAX_SCAN = 5000
+MAX_SCAN_WINDOW = 40000   # T-3099: a page's window (30 days: about 14,300 stories; MAX_SCAN cut it to 6 days)
 
 
 def db_path() -> Path:
@@ -63,10 +65,16 @@ def connect(timeout: float = 3.0) -> sqlite3.Connection:
             captured_at TEXT NOT NULL, dedup_key TEXT NOT NULL, row_sha256 TEXT NOT NULL,
             PRIMARY KEY (item_id, capture_date));
         CREATE INDEX IF NOT EXISTS idx_news_archive_captures_date ON news_archive_captures(capture_date);
-        -- T-2151: one AI summary per story (aiad.news.summaries, the after-close chain job news_summaries), labelled
-        -- with the provider and model that wrote it; a story without a row is "not summarised yet"
-        CREATE TABLE IF NOT EXISTS news_ai_summaries (dedup_key TEXT PRIMARY KEY, text TEXT NOT NULL,
-            provider TEXT NOT NULL, model TEXT NOT NULL, created_at TEXT NOT NULL);
+        -- T-3119: the uncited after-close summaries are retired; the cited briefing below is the one AI text of a story
+        -- T-3109: one meaning vector per report (aiad.news.vectors), and one checked briefing per story (aiad.news.briefing)
+        CREATE TABLE IF NOT EXISTS news_vectors (dedup_key TEXT PRIMARY KEY, published_ts REAL NOT NULL, model TEXT NOT NULL,
+            vector BLOB NOT NULL, embedded_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_news_vectors_published ON news_vectors(published_ts);
+        CREATE TABLE IF NOT EXISTS news_briefings (story_key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, lines_json TEXT NOT NULL,
+            dropped_json TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, created_at TEXT NOT NULL);
+        -- T-3109: the symbols a story's briefing is written ahead for (the broker's holdings, today's ideas); symbols only
+        CREATE TABLE IF NOT EXISTS news_watch (id INTEGER PRIMARY KEY CHECK (id = 1), symbols_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL);
         -- T-1067: every retention prune, counted (never a silent delete)
         CREATE TABLE IF NOT EXISTS news_retention_runs (run_at TEXT PRIMARY KEY, window_days INTEGER NOT NULL,
             rows_before INTEGER NOT NULL, rows_after INTEGER NOT NULL, pruned INTEGER NOT NULL,
@@ -159,10 +167,12 @@ def prune(conn: sqlite3.Connection, now: datetime) -> dict:
                 drop.append((key,))
         conn.executemany("DELETE FROM news_items WHERE dedup_key = ?", drop)
         removed = len(drop)
-        conn.execute("DELETE FROM news_ai_summaries WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items) "
-                     "AND dedup_key NOT IN (SELECT dedup_key FROM news_archive)")
         conn.execute("DELETE FROM news_aliases WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items) "
                      "AND dedup_key NOT IN (SELECT dedup_key FROM news_archive)")   # the copied old ids stay resolvable
+        # T-3109: vectors and briefings go with their story, and vectors past their 30 days (aiad.news.vectors.KEEP_DAYS)
+        conn.execute("DELETE FROM news_vectors WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items) OR published_ts < ?",
+                     (now.timestamp() - KEEP_DAYS * 86400,))
+        conn.execute("DELETE FROM news_briefings WHERE story_key NOT IN (SELECT dedup_key FROM news_items)")
         conn.execute("DELETE FROM news_runs WHERE run_at NOT IN (SELECT run_at FROM news_runs ORDER BY run_at DESC LIMIT 200)")
         after = conn.execute("SELECT COUNT(1) FROM news_items").fetchone()[0]
         conn.execute("INSERT OR REPLACE INTO news_retention_runs VALUES (?, ?, ?, ?, ?, ?)",
@@ -190,19 +200,6 @@ def mark_indexed(conn: sqlite3.Connection, keys: list[str]) -> None:
         conn.executemany("UPDATE news_items SET rag_indexed = 1 WHERE dedup_key = ?", [(k,) for k in keys])
 
 
-def unsummarised(conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
-    """T-2151: the newest current stories that have no AI summary yet (newest publication first, undated last)."""
-    rows = conn.execute("SELECT payload_json FROM news_items WHERE dedup_key NOT IN (SELECT dedup_key FROM news_ai_summaries) "
-                        "ORDER BY published_at IS NULL, published_at DESC, ingested_at DESC LIMIT ?",
-                        (max(1, int(limit)),)).fetchall()
-    return [json.loads(r[0]) for r in rows]
-
-
-def save_summary(conn: sqlite3.Connection, key: str, text: str, *, provider: str, model: str, now: datetime) -> None:
-    with conn:
-        conn.execute("INSERT OR REPLACE INTO news_ai_summaries VALUES (?, ?, ?, ?, ?)", (key, text, provider, model, _iso(now)))
-
-
 def verified_tags(stories: list[dict]) -> list[dict]:
     """T-1882: each story's stock tags re-checked against its own headline and lede on every read, so a tag stored by an
     older collector (Google's related-coverage list, a joined report's stocks, "SBI Securities" as SBIN) is dropped
@@ -220,27 +217,14 @@ def verified_tags(stories: list[dict]) -> list[dict]:
     return out
 
 
-def with_summaries(conn: sqlite3.Connection, stories: list[dict]) -> list[dict]:
-    """Each story with its stored AI summary (`ai_summary`), or None when it has not been summarised yet. A summary the
-    output guard rejects (trade words, advice, a price level to act on) is shown as withheld, never as itself."""
-    keys = [s["dedup_key"] for s in stories if s.get("dedup_key")]
-    found: dict[str, dict] = {}
-    for i in range(0, len(keys), 500):
-        part = keys[i:i + 500]
-        for key, text, provider, model, at in conn.execute(
-                "SELECT dedup_key, text, provider, model, created_at FROM news_ai_summaries WHERE dedup_key IN "
-                f"({','.join('?' * len(part))})", part):
-            found[key] = {"text": text, "provider": provider, "model": model, "created_at": at}
-            if forbidden_content(text, levels=True):   # T-2227: the one output guard, on every summary read
-                found[key] = {**found[key], "text": WITHHELD_TRADE_WORDS, "withheld": True}
-    return [{**s, "ai_summary": found.get(s.get("dedup_key"))} for s in stories]
-
-
 def get(conn: sqlite3.Connection, key: str) -> dict | None:
     """A story by dedup key: a current one, else one copied from MIA's old store (T-1257)."""
     row = (conn.execute("SELECT payload_json FROM news_items WHERE dedup_key = ?", (key,)).fetchone()
            or conn.execute("SELECT payload_json FROM news_archive WHERE dedup_key = ?", (key,)).fetchone())
-    return with_summaries(conn, verified_tags([json.loads(row[0])]))[0] if row else None
+    if not row:
+        return None
+    from aiad.news import grouping
+    return grouping.merged_story(verified_tags([json.loads(row[0])]))
 
 
 def recent_runs(conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
@@ -309,39 +293,123 @@ def symbol_counts(conn: sqlite3.Connection, *, window_hours: int = 24, now: date
             "window_hours": hours, "as_of": now.isoformat(), "status": status, "reason": reason}
 
 
-def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = False, include_us_macro: bool = True,
-         min_sources: int = 1, offset: int = 0, limit: int = 18, window_hours: int = 72, now: datetime | None = None) -> dict:
-    """The server's list_news filters over the stored stories, newest publication first (undated last)."""
-    now = now or datetime.now(UTC)
-    cutoff = now.timestamp() - max(24, min(720, window_hours)) * 3600
-    rows = conn.execute("SELECT payload_json FROM news_items ORDER BY COALESCE(published_at, '') DESC LIMIT ?", (MAX_SCAN,)).fetchall()
-    stories = [json.loads(r[0]) for r in rows]
+# T-3099: grouping is the costly part of a read and only changes when the store does, so each window's groups are kept
+# for the store's state, one entry per window (read-only for the callers). A run replaces the default window
+# (warm_default_window) and drops the longer ones, which cost the most memory and are seldom open.
+_WINDOWS: dict[tuple[str, int], tuple[tuple, float, list[tuple[dict, list[dict]]]]] = {}
+DEFAULT_WINDOW_HOURS = 72
 
-    def fresh(s: dict) -> bool:   # stories without a date are kept rather than hidden (server rule)
-        ts = _ts(s.get("published_at"))
-        return ts is None or ts >= cutoff
+
+def _window_groups(conn: sqlite3.Connection, hours: int, now: datetime) -> list[tuple[dict, list[dict]]]:
+    """Every (merged story, its reports) published in the last `hours` (undated stories too), newest first."""
+    from aiad.news import grouping
+
+    cutoff = now.timestamp() - hours * 3600
+    state = tuple(conn.execute("SELECT COUNT(1), MAX(last_seen_at) FROM news_items").fetchone())
+    key = (str(db_path()), hours)
+    held = _WINDOWS.get(key)
+    if held and held[0] == state and abs(held[1] - cutoff) < 3600:
+        return held[2]
+    since = datetime.fromtimestamp(cutoff - 86400, UTC).isoformat()   # text order; the exact check is on each story
+    rows = conn.execute("SELECT payload_json FROM news_items WHERE published_at IS NULL OR published_at >= ? "
+                        "ORDER BY COALESCE(published_at, '') DESC LIMIT ?", (since, MAX_SCAN_WINDOW)).fetchall()
+    stories = []
+    for row in rows:
+        story = json.loads(row[0])
+        ts = _ts(story.get("published_at"))
+        if ts is None or ts >= cutoff:   # stories without a date are kept rather than hidden (server rule)
+            stories.append(story)
+    stories.sort(key=lambda s: (_ts(s.get("published_at")) is not None, _ts(s.get("published_at")) or 0.0,
+                                float(s.get("rank_score") or 0)), reverse=True)
+    groups = [(grouping.merged_story(g), g) for g in grouping.group_stories(stories)]
+    _WINDOWS[key] = (state, cutoff, groups)
+    return groups
+
+
+def warm_default_window(conn: sqlite3.Connection, now: datetime) -> None:
+    """After a news run: the page's default window is ready before the next read; the other windows are let go."""
+    for key in [k for k in _WINDOWS if k[0] == str(db_path()) and k[1] != DEFAULT_WINDOW_HOURS]:
+        del _WINDOWS[key]
+    _window_groups(conn, DEFAULT_WINDOW_HOURS, now)
+
+
+STORY_SEARCH_HOURS = 96   # a report's story is found among the reports this close to it (grouping joins within 48 h)
+
+
+def story_group(conn: sqlite3.Connection, key: str, now: datetime | None = None) -> list[dict]:
+    """T-3109: every report of the story that holds report `key`, newest first (the same rule as the page: grouping). The
+    default window's groups when it is held there, else the reports around it; [] for a key not in news_items."""
+    from aiad.news import grouping
+
+    row = conn.execute("SELECT payload_json FROM news_items WHERE dedup_key = ?", (key,)).fetchone()
+    if not row:
+        return []
+    now = now or datetime.now(UTC)
+    for _, group in _window_groups(conn, DEFAULT_WINDOW_HOURS, now):
+        if any(s.get("dedup_key") == key for s in group):
+            return group
+    story = json.loads(row[0])
+    at = _ts(story.get("published_at"))
+    if at is None:
+        return [story]
+    lo = datetime.fromtimestamp(at - STORY_SEARCH_HOURS * 3600, UTC).isoformat()
+    hi = datetime.fromtimestamp(at + STORY_SEARCH_HOURS * 3600, UTC).isoformat()
+    rows = conn.execute("SELECT payload_json FROM news_items WHERE published_at >= ? AND published_at <= ? "
+                        "ORDER BY published_at DESC", (lo, hi)).fetchall()
+    for group in grouping.group_stories([json.loads(r[0]) for r in rows]):
+        if any(s.get("dedup_key") == key for s in group):
+            return group
+    return [story]
+
+
+def _about(story: dict, terms: list[str]) -> bool:
+    """A story that names one of `terms`: by its stock tags, or (an index is rarely tagged) as a word of its headline."""
+    title = str(story.get("title") or "").upper()
+    return any(t in (story.get("symbols") or []) or re.search(rf"(?<![A-Z0-9&]){re.escape(t)}(?![A-Z0-9&])", title)
+               for t in terms)
+
+
+def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = False, include_us_macro: bool = True,
+         min_sources: int = 1, offset: int = 0, limit: int = 18, window_hours: int = 72, linked_only: bool = False,
+         about: str = "", now: datetime | None = None) -> dict:
+    """A page of stories, newest publication first (undated last), with the server's list_news filters. T-3099: a story
+    is every report of it (aiad.news.grouping), and the filters run here, before the page is cut: the web asked for the
+    newest 60 of everything and filtered those, so News > India drew 21 of 2,786 stories. region WORLD = outside India;
+    linked_only = names a stock; about = comma-separated symbols or names."""
+    from aiad.news import grouping
+
+    now = now or datetime.now(UTC)
+    window = _window_groups(conn, max(24, min(720, window_hours)), now)
+    news = [g for g in window if not grouping.is_not_news(g[0])]
 
     def count(s: dict) -> int:
         return int((s.get("provenance") or {}).get("source_count") or 0)
 
     region = (region or "IN").upper()
-    candidates = [s for s in stories if count(s) >= min_sources and fresh(s)]
+    candidates = [g for g in news if count(g[0]) >= min_sources]
     if region == "IN":
-        candidates = [s for s in candidates if s.get("region") == "IN"
-                      or (include_us_macro and s.get("region") == "US" and s.get("market_cap_bucket") == "MACRO")]
+        candidates = [g for g in candidates if g[0].get("region") == "IN"
+                      or (include_us_macro and g[0].get("region") == "US" and g[0].get("market_cap_bucket") == "MACRO")]
     elif region == "US":
-        candidates = [s for s in candidates if s.get("region") == "US"]
+        candidates = [g for g in candidates if g[0].get("region") == "US"]
+    elif region == "WORLD":
+        candidates = [g for g in candidates if g[0].get("region") != "IN"]
     if large_only:
-        candidates = [s for s in candidates if s.get("market_cap_bucket") == "LARGE"]
+        candidates = [g for g in candidates if g[0].get("market_cap_bucket") == "LARGE"]
     if not candidates and min_sources > 1:   # avoid a blank board under a strict threshold (server rule)
-        candidates = [s for s in stories if count(s) >= 1 and fresh(s)]
-    candidates.sort(key=lambda s: (_ts(s.get("published_at")) is not None, _ts(s.get("published_at")) or 0.0,
-                                   float(s.get("rank_score") or 0)), reverse=True)
-    paged = with_summaries(conn, verified_tags(candidates[offset: offset + limit]))
+        candidates = [g for g in news if count(g[0]) >= 1]
+    if linked_only:
+        candidates = [g for g in candidates if g[0].get("symbols")]
+    terms = [t.strip().upper() for t in str(about or "").split(",") if t.strip()]
+    if terms:
+        candidates = [g for g in candidates if _about(g[0], terms)]
+    # the tags of each report are re-checked here (verified_tags: only the page, it is the slow part), then joined
+    paged = [grouping.merged_story(verified_tags(g[1])) for g in candidates[offset: offset + limit]]
     has_more = offset + limit < len(candidates)
+    merged = [g[0] for g in candidates]
     info = ingestion(conn)
     last_ok = _ts(info.get("last_ok_at"))
-    if last_ok is None and not stories:
+    if last_ok is None and not window:
         status, reason = "UNAVAILABLE", "no news has been ingested by the AI service yet"
     elif last_ok is None or now.timestamp() - last_ok > STALE_AFTER_SECONDS:
         status, reason = "STALE", "the last successful news run is older than 45 minutes; stored stories are shown"
@@ -351,5 +419,6 @@ def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = Fal
     return {"status": status, "reason": reason, "items": paged, "total": len(candidates),
             "page": {"offset": offset, "limit": limit, "returned": len(paged), "hasMore": has_more,
                      "nextOffset": offset + limit if has_more else None},
-            "market_mood": market_mood(candidates), "ingestion": info, "fetched_at": info.get("last_ok_at"),
-            "retention_days": retention_days()}
+            "market_mood": market_mood(merged), "ingestion": info, "fetched_at": info.get("last_ok_at"),
+            "retention_days": retention_days(), "reports_total": sum(len(g[1]) for g in candidates),
+            "hidden_not_news": len(window) - len(news)}

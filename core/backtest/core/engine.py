@@ -51,9 +51,11 @@ from ideas.ideas.rvol import SessionProfiles
 from ideas.ideas import cash_short, loss_filters, paper_trials
 from ideas.ideas.simulate import contract_payload
 from ideas.ideas.staged import simulate_staged
-from backtest.core import MODELLED, REAL_OPTION, data_root, ema44, load_config
-from backtest.core.data import (INTERVAL_MINUTES, Cache, by_session, intraday_bars, liquidity_universe,
-                                     nse_symbol, resample, total_market_symbols)
+from backtest.core import (FO_LIST_MONTHLY, MODELLED, REAL_OPTION, STORED_DAILY_SURVIVORS, data_root, ema44,
+                          load_config)
+from backtest.core import stored_universe as stored_universe_build
+from backtest.core.data import (INTERVAL_MINUTES, Cache, Sessions, by_session, fo_monthly_list, intraday_bars,
+                                liquidity_universe, nse_symbol, resample, stored_universe, total_market_symbols)
 from backtest.core.data import strike_step as catalogue_strike_step
 from backtest.outcomes import (MANAGED_EXIT, MARKET, STOP, STOP_NEXT_OPEN, label_managed_exit, label_walked_exit,
                                label_option_trade)
@@ -579,10 +581,9 @@ class Context:
         self.config, self.cache = config, cache
         self.params = params or load_params()
         self.staged = dict(self.params["staged"])
-        # T-2735: trades are labelled with the paper ledger's slippage (option_charges.backtest_costs, one value);
-        # the staged engine's own loss filter keeps the live costs (replay == live card logic)
-        self.engine_costs = load_costs()
-        self.costs = backtest_costs(self.engine_costs)
+        # T-2735 / T-3132: one cost basis: trades are labelled with it (option_charges.backtest_costs) and the staged loss
+        # filter reads it, the measured table, as the live filter does when it has no live quote
+        self.costs = backtest_costs(load_costs())
         validation = load_validation()
         # T-2346: the managed exit is flat by the one plan exit (params.load_params injects early_exit.yaml's spec)
         engine = config.get("engine") or {}
@@ -613,6 +614,7 @@ def iv_inputs(ctx, session: date) -> tuple[list[Bar], list[Bar]]:
 
 NO_POINT_IN_TIME_FO_LIST = "NO_POINT_IN_TIME_FO_LIST"
 FO_SNAPSHOT, FO_INDEX, FO_CURRENT = "NFO_CATALOGUE_SNAPSHOT", "INDEX_FO_SINCE", "CURRENT_LIST_SURVIVORSHIP"
+FO_MONTHLY = FO_LIST_MONTHLY
 
 
 def fo_member(ctx, underlying: str, session: date) -> tuple[bool | None, str | None]:
@@ -621,7 +623,9 @@ def fo_member(ctx, underlying: str, session: date) -> tuple[bool | None, str | N
     engine.modelled.fo_membership:
     - an index with an ``index_since`` row: a member from that date (INDEX_FO_SINCE);
     - otherwise the NFO catalogue snapshot in force at the open (``Cache.contracts(as_of)``; NFO_CATALOGUE_SNAPSHOT);
-    - no snapshot that early: ``missing_history`` exclude -> (None, None), the session is NOT_EVALUATED
+    - T-2756: no snapshot, and the session is in ``monthly_list``'s range: the latest monthly NSE list at or before the
+      session (FO_LIST_MONTHLY: a join or an exit can be up to about a month off);
+    - no snapshot that early and no list: ``missing_history`` exclude -> (None, None), the session is NOT_EVALUATED
       (NO_POINT_IN_TIME_FO_LIST); current_list -> today's list, labelled CURRENT_LIST_SURVIVORSHIP (a sensitivity
       run only, never the default). No membership block = the old behaviour (today's list, labelled)."""
     spec = (getattr(ctx, "model", None) or {}).get("fo_membership")
@@ -637,6 +641,12 @@ def fo_member(ctx, underlying: str, session: date) -> tuple[bool | None, str | N
     snapshot = memo[session]
     if snapshot:
         return underlying in snapshot, FO_SNAPSHOT
+    monthly = spec.get("monthly_list") or {}
+    if monthly and session <= date.fromisoformat(str(monthly["until"])):
+        fo_list = fo_monthly_list(monthly)
+        members = fo_list.in_force(session) if fo_list is not None else None
+        if members is not None:
+            return underlying in members, FO_MONTHLY
     if spec.get("missing_history", "exclude") == "current_list":
         return True, FO_CURRENT
     return None, None
@@ -688,7 +698,7 @@ def _staged_ideas(ctx: Context, underlying: str, prev: DailyContext, bars: list[
     symbol = "NIFTY 50" if underlying == "NIFTY" else underlying
     return simulate_staged(symbol, prev, bars, contracts, option_bars, staged_params_for_bars(ctx.staged, minutes),
                            volume_profile=profile, market_bars=market_bars,
-                           costs=getattr(ctx, "engine_costs", None) or ctx.costs)
+                           costs=ctx.costs)
 
 
 def _loss_filtered(idea):
@@ -768,6 +778,7 @@ NOT_LISTED_AT_SESSION = "NOT_LISTED_AT_SESSION"
 NO_POINT_IN_TIME_UNIVERSE = "NO_POINT_IN_TIME_UNIVERSE"
 CONTRACT_NOT_CAPTURED = "CONTRACT_NOT_CAPTURED"
 NO_REPLAY_BARS = "NO_REPLAY_BARS"
+FO_MEMBER_NOT_REPLAYED = "FO_MEMBER_NOT_REPLAYED"
 NO_VOLUME_HISTORY = "NO_VOLUME_HISTORY"
 UNVERIFIED_CALENDAR = "UNVERIFIED_CALENDAR"
 PREVIOUS_SESSION_MISSING = "PREVIOUS_SESSION_MISSING"
@@ -782,16 +793,20 @@ NOT_EVALUATED_REASONS = {
                          "market_calendar.json), so the session open is unknown and the signal fails closed",
     NO_POINT_IN_TIME_CATALOGUE: "no NFO catalogue snapshot existed by the session open (snapshots start later); "
                                 "a later catalogue is never used, so the session is not evaluated",
-    NOT_LISTED_AT_SESSION: "the underlying is not in the NFO catalogue snapshot in force at the session open",
-    NO_POINT_IN_TIME_UNIVERSE: "no NIFTY Total Market snapshot and no CM bhavcopy liquidity universe existed for the "
-                               "session open; a later universe is never used, so the session is not evaluated",
+    NOT_LISTED_AT_SESSION: "the underlying is not in the NFO catalogue snapshot or monthly NSE F&O list in force at the "
+                           "session open",
+    NO_POINT_IN_TIME_UNIVERSE: "no NIFTY Total Market snapshot, CM bhavcopy liquidity universe or stored daily bar universe "
+                               "(from 1 Oct 2025) existed for the session open; a later universe is never used, so the "
+                               "session is not evaluated",
     CONTRACT_NOT_CAPTURED: "the family's strike rule picked a contract (strike or expiry) whose bars were never "
                            "captured; another strike is never substituted, so the session is not evaluated",
     NO_REPLAY_BARS: "in the point-in-time liquidity universe that session, but no replay bars are cached for the stock "
                     "(delisted or never fetched); counted so the universe is not survivors only",
-    NO_POINT_IN_TIME_FO_LIST: "no point-in-time F&O list covers the session (NFO catalogue snapshots start 14 Oct 2026; "
-                              "no NSE F&O bhavcopy history is held), so whether the stock was derivatives-eligible is "
+    NO_POINT_IN_TIME_FO_LIST: "no point-in-time F&O list covers the session (NFO catalogue snapshots start 14 Oct 2026, "
+                              "monthly NSE F&O lists 1 Oct 2025), so whether the stock was derivatives-eligible is "
                               "unknown; today's list is never used, so the session is not evaluated",
+    FO_MEMBER_NOT_REPLAYED: "on the monthly NSE F&O list that session, but no longer in today's NFO catalogue, so the "
+                            "modelled layer does not replay it (no current lot); counted so the sample's survivors show",
 }
 
 
@@ -1481,13 +1496,34 @@ def equity_universe(ctx: "Context", symbols: list[str] | None = None) -> list[st
         return list(symbols)
     if ctx.equity.get("universe", "total_market") == "total_market":
         names = total_market_symbols(ctx.cache.root, ctx.config, all_snapshots=True)
-        liquid = liquidity_universe(ctx.cache.root, ctx.config)
-        if liquid is not None:
-            have = set(names)
-            names = names + sorted(s for s in liquid.runs if s not in have and _has_daily(ctx.cache, s))
+        for extra in (liquidity_universe(ctx.cache.root, ctx.config), stored_universe(ctx.cache.root, ctx.config)):
+            if extra is not None:   # T-2756: the stored universe's members hold daily bars by construction
+                have = set(names)
+                names = names + sorted(s for s in extra.runs if s not in have and _has_daily(ctx.cache, s))
         if names:
             return names
     return [u for u in ctx.cache.underlyings() if nse_symbol(u, ctx.config) == u]  # stocks only
+
+
+def _stored_universe_stocks(ctx: "Context") -> list[str]:
+    """Every stock whose daily bars the backtest holds: the Total Market snapshots and today's F&O underlyings."""
+    names = set(total_market_symbols(ctx.cache.root, ctx.config, all_snapshots=True))
+    names |= {u for u in ctx.cache.underlyings() if nse_symbol(u, ctx.config) == u}
+    return sorted(s for s in names if _has_daily(ctx.cache, s))
+
+
+def record_unreplayed_fo_members(ctx: "Context", replayed: list[str], sink: dict) -> None:
+    """T-2756 survivorship: a stock on a monthly F&O list that has since left the NFO catalogue is not replayed by the
+    MODELLED layer; each such session is NOT_EVALUATED (FO_MEMBER_NOT_REPLAYED), never dropped."""
+    monthly = (ctx.model.get("fo_membership") or {}).get("monthly_list") or {}
+    fo_list = fo_monthly_list(monthly)
+    if fo_list is None or not fo_list.days:
+        return
+    have = set(replayed)
+    until = date.fromisoformat(str(monthly["until"]))
+    for session in Sessions().between(fo_list.days[0], until):
+        for symbol in sorted(fo_list.in_force(session) - have):
+            _record_not_evaluated(sink, MODELLED, symbol, session, FO_MEMBER_NOT_REPLAYED)
 
 
 def record_unreplayed_members(ctx: "Context", stocks: list[str], sink: dict) -> None:
@@ -1530,6 +1566,18 @@ def _universe_members(ctx, cutoff: datetime) -> list[str]:
     return memo[cutoff]
 
 
+def _record_no_replay_bars(ctx, survivors, symbol: str, held: set, since: date | None, sink) -> None:
+    """T-2756: the sessions ``symbol`` is in the stored universe (and the CM universe does not decide) without bars."""
+    if survivors is None or sink is None:
+        return
+    liquid = liquidity_universe(ctx.cache.root, ctx.config)
+    for a, b in survivors.runs.get(symbol, ()):
+        for day in survivors.days[a:b + 1]:
+            if (survivors.defined(day) and day not in held and (since is None or day >= since)
+                    and not (liquid is not None and liquid.defined(day))):
+                _record_not_evaluated(sink, EQUITY, symbol, day, NO_REPLAY_BARS)
+
+
 def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | None],
                   rejected_candidates: list[dict] | None = None, not_evaluated: dict | list | None = None, *,
                   resume: Resume | None = None, marks: list | None = None, spans: list | None = None) -> list[dict]:
@@ -1545,13 +1593,18 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
     # session only with a full bar count, else the evening Kite bars of the layer's own interval (labelled)
     raw, filled = intraday_bars(cache, source, symbol, coarse=f"{minutes}minute" if minutes > source_minutes else None)
     daily = cache.daily(symbol)
+    root = getattr(cache, "root", None)
+    survivors = stored_universe(root, ctx.config) if root and eq.get("universe", "total_market") == "total_market" else None
     if not raw or len(daily) < int(eq.get("min_daily_sessions", 60)):
+        if not raw:   # T-2756: a stored-universe member without replay bars is counted, never dropped
+            _record_no_replay_bars(ctx, survivors, symbol, set(), None, not_evaluated)
         return []
     bars = resample(raw, minutes)
     grouped = by_session(bars)
     sessions = sorted(grouped)
     since = resume({"series": bars, "daily": daily, "sessions": sessions}) if resume is not None else None
     run_sessions = sessions if since is None else [s for s in sessions if s >= since]
+    _record_no_replay_bars(ctx, survivors, symbol, set(sessions), since, not_evaluated)
     eligible_sessions = None
     universe_basis: dict[date, str] = {}
     if eq.get("universe", "total_market") == "total_market":
@@ -1568,6 +1621,11 @@ def equity_trades(ctx: "Context", symbol: str, regime: Callable[[date], str | No
             if liquid is not None and liquid.defined(session):   # T-1582: the house liquidity rule as of that open
                 universe_basis[session] = "CM_BHAVCOPY_LIQUIDITY"
                 if liquid.member(symbol, session):
+                    eligible_sessions.add(session)
+                continue
+            if survivors is not None and survivors.defined(session):   # T-2756: labelled, counted apart, never certifies
+                universe_basis[session] = STORED_DAILY_SURVIVORS
+                if survivors.member(symbol, session):
                     eligible_sessions.add(session)
                 continue
             # never a later universe: the session is NOT_EVALUATED, recorded, not eligible
@@ -1823,6 +1881,8 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
         tasks += [("FO", u, tuple(intervals), tuple(layers)) for u in universe]
     stocks: list[str] = []
     if EQUITY in layers and ctx.families & set(EQUITY_FAMILIES):
+        if ctx.equity.get("universe", "total_market") == "total_market":   # T-2756: before the units and the checkpoint key
+            stored_universe_build.ensure(ctx, _stored_universe_stocks(ctx), only_if_missing=bool(symbols), progress=progress)
         stocks = equity_universe(ctx, symbols)
         tasks += [("EQ", s) for s in stocks]
     use_store = par.get("incremental", True) if incremental is None else incremental
@@ -1866,6 +1926,8 @@ def run(config: dict | None = None, root: Path | None = None, symbols: list[str]
         checkpoint.clear()   # every unit is merged: the next run starts fresh (and resumes from the store as before)
     if stocks and not symbols:
         record_unreplayed_members(ctx, stocks, gaps)   # T-1582: liquidity members without replay bars are counted
+    if MODELLED in layers and not symbols:
+        record_unreplayed_fo_members(ctx, universe, gaps)   # T-2756: left the F&O list since, so never replayed
     import shared.session
     shared.session.pin()
     try:

@@ -14,7 +14,7 @@ No network, no Kite call, no service imports (shared.session only: IST and the b
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 import shared.session
@@ -68,6 +68,14 @@ def close_moved(old, new, tol: float = READJUST_TOLERANCE) -> bool:
     return bool(new) and abs(new - old) > tol * abs(new)
 
 
+def candle_readjusted(old: list, new: list, tol: float = READJUST_TOLERANCE) -> bool:
+    """T-2053: two reads of one Kite candle ``[ts, open, high, low, close, ...]`` show a re-adjustment only when the open
+    moved with the close: an adjustment rewrites the whole bar, while the evening's day candle is later corrected in close
+    and volume alone (measured on the 6 Nov 2026 volume copy, backtest/day vs universe/day, 26 Oct-5 Nov: 375 of 6,696 bars
+    had another close, 366 of them the same open)."""
+    return close_moved(old[4], new[4], tol) and close_moved(old[1], new[1], tol)
+
+
 # T-820 / T-2798: how far back a history fetcher re-reads candles it already stores, so a re-adjustment shows up as a
 # moved close on a completed stored session. Calendar days (a technical choice, no trading value). Shared by the
 # backtest's night fetch (backtest/core/data.py) and the minute archive (backtest/tools/fetch_minute_history.py).
@@ -107,6 +115,37 @@ def bar_step(interval: str) -> timedelta:
     if interval not in HISTORY_INTERVALS:
         raise ValueError(f"unknown Kite interval {interval!r}")
     return timedelta(minutes=int(interval[:-len("minute")] or 1))
+
+
+def known_grid_open(day: date, schedule=None) -> time | None:
+    """T-3149: the anchor (shared.session.grid_open) of ``day``'s intraday buckets, or None when the day's times are not
+    known: a special session still pending its circular, or no era covers the date. None means no bucket on that day:
+    a resampler has nothing honest to anchor on. Every other day answers as grid_open does, whether or not it trades."""
+    sched = schedule or shared.session.load()
+    if sched.era_of(day) is None or day.isoformat() in sched.pending_special:
+        return None
+    return shared.session.grid_open(day, schedule=sched)
+
+
+SESSION_GRID_MATCH, SESSION_GRID_DIFFERS = "ON_SESSION_OPEN", "OFF_SESSION_OPEN"
+
+
+def session_grid_check(interval: str, opens: list[datetime], schedule=None) -> dict | None:
+    """T-3149 (Muhurat Sun 8 Nov 2026 opens 14:20, off every earlier 15-minute grid; audit F5): whether the intraday bars
+    Kite sent for a SPECIAL session sit on that session's open. The bars are kept as Kite sent them either way; this
+    only says which grid they are on. None on any other day, or with no bar of a special session."""
+    sched = schedule or shared.session.load()
+    naive = sorted(naive_ist(t) for t in opens)
+    day = next((t.date() for t in naive if sched.special_session(t.date()) is not None), None)
+    if interval == "day" or day is None:
+        return None
+    opened = shared.session.grid_open(day, schedule=sched)
+    bars = [t for t in naive if t.date() == day]
+    anchor = datetime.combine(day, opened)
+    on_grid = not (bars[0] < anchor) and all((t - anchor) % bar_step(interval) == timedelta(0) for t in bars)
+    return {"day": day.isoformat(), "interval": interval, "session_open": opened.strftime("%H:%M"),
+            "first_bar": bars[0].strftime("%H:%M"), "bars": len(bars),
+            "verdict": SESSION_GRID_MATCH if on_grid else SESSION_GRID_DIFFERS}
 
 
 def last_bar_open(interval: str, at: datetime) -> datetime:

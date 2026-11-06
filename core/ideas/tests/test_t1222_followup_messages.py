@@ -65,11 +65,12 @@ def test_final_target_closes_with_net_r_after_costs():
     final = events[-1]
     assert final.type == "TARGET_3_HIT" and final.detail["final"] and idea.status == "CLOSED"
     text = render(idea, final, costs=COSTS)
-    charges = option_charges.round_trip(10.0, 13.0, 100, COSTS, None, "X26OCT100CE")
-    expected = ((13.0 - 10.0) * 100 - charges) / ((10.0 - 8.0) * 100)
+    money = option_charges.trade_net(10.0, 13.0, 100, COSTS, risk=2.0, symbol="X26OCT100CE", at_entry=idea.entry_at, at_exit=final.at)
+    expected = money["net_r"]
+    assert money["slippage"] > 0 and expected < ((13.0 - 10.0) * 100 - money["charges"]) / ((10.0 - 8.0) * 100)
     assert net_result(idea, final, COSTS)["net_r"] == round(expected, 2)
     assert "🏁 Final target 3 hit" in text and "Book full profit" not in text
-    assert f"📊 Result: +30.00% gross · targets reached 3 of 3 · net {expected:+.2f} R after costs (1 lot of 100" in text
+    assert f"📊 Result: +30.00% gross · targets reached 3 of 3 · net {expected:+.2f} R after charges and estimated spread, at card prices (1 lot of 100" in text
 
 
 def test_stop_after_target_1_reports_targets_reached_and_net_r():
@@ -78,7 +79,7 @@ def test_stop_after_target_1_reports_targets_reached_and_net_r():
     [stop] = step(idea, "10:20", 10.4, 10.5, 9.9, 10.0)
     assert stop.type == "TRAILING_STOP_HIT" and stop.price == 10.0
     text = render(idea, stop, costs=COSTS)
-    assert "targets reached 1 of 3" in text and " R after costs (1 lot of 100" in text
+    assert "targets reached 1 of 3" in text and " R after charges and estimated spread, at card prices (1 lot of 100" in text
     assert net_result(idea, stop, COSTS)["net_r"] < 0                     # flat premium: the charges make it a small loss
 
 
@@ -118,7 +119,7 @@ def test_follow_ups_are_stored_once_and_reach_the_alert_service_once(tmp_path):
     again = store.save_ideas([idea])                                      # the next pass sees the same events
     assert [i["payload"]["event_type"] for i in first] == ["TARGET_1_HIT", "TRAILING_STOP_HIT"] and again == []
     closed = next(i for i in first if i["payload"]["event_type"] == "TRAILING_STOP_HIT")
-    assert "📊 Result:" in closed["message"] and " R after costs" in closed["message"]   # the store passes costs.yaml
+    assert "📊 Result:" in closed["message"] and " R after charges and estimated spread" in closed["message"]   # the store passes costs.yaml
     with store.connect() as conn:
         refs = conn.execute("SELECT producer_ref, COUNT(*) FROM alert_refs WHERE producer_ref IN (?, ?) GROUP BY producer_ref",
                             [i["event_id"] for i in first]).fetchall()

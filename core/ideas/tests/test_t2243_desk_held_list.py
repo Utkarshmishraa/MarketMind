@@ -1,7 +1,7 @@
 """T-2243: /monitor?view=desk stays under its 400,000 B budget with 150 held cards.
 
 Root cause (live 29 Oct 2026): view=desk was 399,516 B at 12:08 with 86 held cards and 416,924 B at 12:36 with 89: each
-held card was ~4 KB, about 1.7 KB of it fields its list card never shows (the market-alignment block, the side-cap and
+held card was ~4 KB, about 1.7 KB of it fields its list card never shows (the market-alignment block and
 late-detection blocks, the display quote's bookkeeping: no reader in core/web; the later idea reasons, the gate and hold
 reasons, the plain block's next step and rupees, the status reason: read only by the case file, which takes the full
 card from GET /inbox/{event_id} when it opens). read_views.DESK_HELD_LIST_CUT leaves them out of the held list rows only.
@@ -44,9 +44,6 @@ def live_held(i: int, family: str, side: str) -> dict:
                                          "direction": 1, "max_age_minutes": 15.0, "native": "TRENDING_BULLISH",
                                          "qualifier": None, "source": "live regime snapshot (NIFTY 5m)", "stale": False,
                                          "trend": "TREND_UP"}}
-    pay["side_cap"] = None if i % 30 else {"capped": True, "direction": "bullish", "max_open_same_side": 3, "open_same_side": 3,
-                                           "label": "SIDE CAP: 3 bullish option ideas already open (limit 3); this one is "
-                                                    "information only.", "reason": "SIDE_CAP"}
     pay["contract"] = {"display_name": f"{sym} NOV 900 {side}", "exchange": "NFO", "expiry": "2026-11-23",
                        "expiry_display": "23 Nov 2026", "instrument_token": 35450370 + i, "label": f"{sym} NOV 900 {side}",
                        "lot_size": 625, "option_type": side, "strike": 900.0, "strike_display": "900", "tick_size": 0.05,
@@ -158,7 +155,7 @@ def test_the_cut_fields_are_left_out_of_the_held_list_and_kept_on_the_default_bo
     body = json.loads(read_views.render_monitor(copy.deepcopy(result), "desk")[0])
     for card in join(body):
         pay = card["payload"]
-        assert not {"intraday_regime", "side_cap"} & set(pay)
+        assert "intraday_regime" not in pay
         assert "late_detection" not in pay["detail"] and len(pay["detail"]["reasons"]) == 1
         assert "reason" not in pay.get("backtest_gate", {}) and "reason" not in pay["backtest_hold"]
         assert not {"ci_low", "sessions"} & set(pay["backtest_hold"]["figures"])
@@ -191,7 +188,7 @@ def test_no_desk_reader_uses_a_field_with_no_reader():
     """If a Desk script starts reading one of these, this fails: take it out of DESK_HELD_LIST_CUT first."""
     for name in DESK_READERS:
         text = name.read_text(encoding="utf-8")
-        for pattern in (r"\bintraday_regime\b", r"\bside_cap\b", r"\blate_detection\b", r"\bdisplay_only\b",
+        for pattern in (r"\bintraday_regime\b", r"\blate_detection\b", r"\bdisplay_only\b",
                         r"\bcache_age_s\b", r"quote_display\??\.(source|read|age_s)\b"):
             hit = re.search(pattern, text)
             assert hit is None, f"{name.name} reads {hit.group(0)!r}"

@@ -82,7 +82,8 @@ def test_store_keeps_incoherent_entry_as_evidence_but_never_routes_it(tmp_path):
     bad = dict(LEVELS, stop=5.1)   # stop == entry (5.1)
     created = s.save_ideas([make("BAD", [("IDEA", "10:06", 5.1, dict(bad)), ("ACTIVATED", "10:20", 5.1, dict(bad))],
                                  "ACTIVE")])
-    assert created == []
+    # T-3110: never an entry; one quiet row says why
+    assert [(c["status"], c["payload"]["event_type"]) for c in created] == [("ALERT_ONLY", "NOT_OFFERED")]
     assert [e["type"] for e in s.idea("BAD")["events"]] == ["IDEA", "ACTIVATED"]
     good = s.save_ideas([make("GOOD", [IDEA, ACTIVATED], "ACTIVE")])
     assert len(good) == 2

@@ -371,6 +371,7 @@ def main(argv: list[str] | None = None) -> int:
                 "label_horizons": {f: engine.family_horizon(f, "BUY", validation.get("labelling") or {}, params)["label"]
                                    for f in (config.get("engine") or {}).get("families") or []},
                 "slippage_source": backtest_costs(load_costs())["slippage_source"],
+                "target_fill": "touch, no quote",   # T-3132 (finding 8): a backtest target counts on a candle touch
                 # T-1581: the stock layer labels each idea over its own holding period (option layers: the line above)
                 "equity_horizon_sessions": {h: time_limit_sessions(h, params) for h in ("FLASH", "SHORT_TERM",
                                                                                         "INTRADAY")},
@@ -379,6 +380,8 @@ def main(argv: list[str] | None = None) -> int:
                 "elapsed_seconds": round(clock.monotonic() - started, 1),
                 # coverage gaps the replay refused to fill with a later catalogue / universe (never a pass)
                 "not_evaluated": engine.not_evaluated_summary(not_evaluated),
+                # T-2756: how many trades stand on each point-in-time basis (monthly list and survivors counted apart)
+                "evidence_basis": stats.evidence_basis_counts(trades),
                 "data_coverage": data_coverage,
                 # T-1741: sessions filled from Kite data on disk because the backtest cache lacked them (labelled)
                 "filled": summary.get("filled")}

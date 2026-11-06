@@ -21,6 +21,7 @@ function New-Snap($dir, $rel, $text, [datetime]$at, [switch]$BadHash) {
     (Get-Item -LiteralPath (Join-Path $dir 'COMPLETE')).LastWriteTimeUtc = $at
 }
 function Copy-Run([string[]]$extra) {
+    $extra = @($extra) + @('-LockName', "Global\MarketMind-ExternalCopy-test-$PID")   # T-3084: never the machine's lock (Copy-Run never verifies)
     & powershell -NoProfile -ExecutionPolicy Bypass -File $script @extra *> $null
     return $LASTEXITCODE
 }

@@ -578,7 +578,39 @@ def _body_from_disk(feedback: FeedbackStore, iso: str, session: date, data_key: 
     row = feedback.kept_body(iso)
     if row is None or row[0] != data_key:
         return None
+    if _sources_final(row[2]):
+        return row[2]
     return row[2] if row[1] == bar_sources_stamp([c.get("symbol") for c in row[2]["cards"]], session) else None
+
+
+def _sources_final(body: dict) -> bool:
+    """A kept body whose every underlying's bars are Kite exchange history: that label cannot change. Live 6 Nov: the
+    after-close fetch rewrites each symbol's current-year file, so the stamp moved every evening and every kept body of
+    every past session was rebuilt on its next read."""
+    from backtest.core.recorded import KITE
+    sources = body.get("bar_sources") or {}
+    rows = (sources.get("symbols") or {}).values()
+    return sources.get("status") == "OK" and bool(rows) and all(r.get("source") == KITE for r in rows)
+
+
+def fill_kept(store, ledger, feedback: FeedbackStore, latest: date, *, costs_cfg=None, now: datetime | None = None,
+              sched=None) -> int:
+    """T-2891: build and keep the bodies of the sessions before ``latest``, newest first, until one is already kept (the
+    ones behind it were built by an earlier fill) or DISK_MAX_SESSIONS is reached, so a past session's first read is one
+    file. Off-market only, one at a time (the caller's thread). A session in progress keeps its CPU: nothing is built.
+    Returns the bodies built."""
+    import shared.session
+    now = (now or clk.now(IST)).astimezone(IST)
+    if shared.session.settled_since(now) is None:
+        return 0
+    sched, built, day = sched or _schedule(), 0, latest
+    for _ in range(DISK_MAX_SESSIONS - 1):
+        day = _before(sched, day)
+        if day is None or feedback.kept_body(day.isoformat()) is not None:
+            break
+        view(store, ledger, feedback, day, costs_cfg=costs_cfg, now=now, sched=sched)
+        built += 1
+    return built
 
 
 def _cards(store, ledger, session: date, costs_cfg, positions, positions_reason) -> dict:

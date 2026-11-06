@@ -80,9 +80,9 @@ describe('level lines', () => {
   });
   it('adds entry / stop / targets of this symbol only; option ideas give only the spot invalidation', () => {
     const ideas = [
-      { id: 1, symbol: 'RELIANCE', kind: 'STOCK', side: 'BUY', entry: 1300, stop: 1280, targets: [1330, 1350, 1380, 1400] },
-      { id: 2, symbol: 'INFY', kind: 'STOCK', entry: 1500, stop: 1480, targets: [1530] },
-      { id: 3, symbol: 'NIFTY', kind: 'OPTION', entry: 120, stop: 80, targets: [160], underlying_invalidation: 24500 },
+      { id: 1, status: 'ACTIVE', symbol: 'RELIANCE', kind: 'STOCK', side: 'BUY', entry: 1300, stop: 1280, targets: [1330, 1350, 1380, 1400] },
+      { id: 2, status: 'ACTIVE', symbol: 'INFY', kind: 'STOCK', entry: 1500, stop: 1480, targets: [1530] },
+      { id: 3, status: 'ACTIVE', symbol: 'NIFTY', kind: 'OPTION', entry: 120, stop: 80, targets: [160], underlying_invalidation: 24500 },
     ];
     const rel = ideaLevelsFor('NSE:RELIANCE', ideas);
     expect(rel.map(l => l.price)).toEqual([1300, 1280, 1330, 1350, 1380]);
@@ -91,11 +91,18 @@ describe('level lines', () => {
     expect(ideaLevelsFor('NIFTY', ideas).map(l => l.price)).toEqual([24500]);
     expect(ideaLevelsFor('TCS', ideas)).toEqual([]);
   });
+  it('T-3096: two stock ideas on one symbol keep their own line ids (the API sends idea_id)', () => {
+    const idea = idea_id => ({ idea_id, status: 'ACTIVE', symbol: 'RELIANCE', kind: 'STOCK', side: 'BUY', entry: 1300, stop: 1280, targets: [1330] });
+    const ids = ideaLevelsFor('RELIANCE', [idea('a1'), idea('b2')]).map(l => l.id);
+    expect(new Set(ids).size).toBe(6);
+    expect(ids.join(' ')).not.toContain('undefined');
+    expect(ids).toContain('idea:ea1:1300');
+  });
   it('series points skip undefined indicator values', () => {
     expect(seriesPoints([{ time: 1 }, { time: 2 }, { time: 3 }], [null, 5, 6])).toEqual([{ time: 2, value: 5 }, { time: 3, value: 6 }]);
   });
   it('option premium levels are drawn only for their exact contract, never on the underlying', () => {
-    const idea = {id: 'fixture', symbol: 'LICHSGFIN', kind: 'OPTION', entry: 17.25, stop: 14.1,
+    const idea = {id: 'fixture', status: 'ACTIVE', symbol: 'LICHSGFIN', kind: 'OPTION', entry: 17.25, stop: 14.1,
       targets: [19.5, 21.55, 23.75], underlying_invalidation: 510.12,
       contract: {tradingsymbol: 'LICHSGFIN26NOV500PE'}};
     expect(ideaLevelsFor('LICHSGFIN26NOV500PE', [idea]).map(line => line.price)).toEqual([17.25, 14.1, 19.5, 21.55, 23.75]);
@@ -126,7 +133,7 @@ describe('T-1947 default timeframe and the levels to watch', () => {
   });
   it('maps previous day, session and idea levels to labelled lines with their source and date', () => {
     const lines = buildLevelLines({ pdh: 995, pdl: 890, pdc: 950, prev_session: '2026-10-07', session: '2026-10-08' },
-      { candles, symbol: 'RELIANCE', ideas: [{ id: 7, symbol: 'RELIANCE', side: 'BUY', entry: 1015, stop: 1000, targets: [1030, 1045] }] });
+      { candles, symbol: 'RELIANCE', ideas: [{ id: 7, status: 'ACTIVE', symbol: 'RELIANCE', side: 'BUY', entry: 1015, stop: 1000, targets: [1030, 1045] }] });
     const by = Object.fromEntries(lines.map(l => [l.title.split(' ').slice(0, -1).join(' '), l]));
     expect(lines.map(l => l.title)).toEqual(expect.arrayContaining(['PDH 995', 'PDL 890', 'PDC 950', 'DAY H 1,024.5', 'DAY L 998.25',
       'BUY ENTRY 1,015', 'STOP 1,000', 'T1 1,030', 'T2 1,045']));

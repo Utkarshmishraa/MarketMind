@@ -46,6 +46,7 @@ export const RISK_DAY = {open_risk: 16394, realised_net: -42264, used: 58658, le
 
 export const ALERTS_VIEW = {mode: 'live', as_of: iso(2000), view: 'alerts',
   alerts: [
+    {event_id: 'i-bharti', alert_key: 'k-bharti', event_type: 'IDEA', tier: 'action', category: 'OPTION_IDEA', event_at: iso(20_000), idea_id: 'i-b', tradingsymbol: 'BHARTIARTL25NOV1880CE', symbol: 'BHARTIARTL', verification: {ready: false, text: 'Not verified: live checks have not finished yet'}},
     {event_id: 'e-stop', alert_key: 'k-stop', event_type: 'STOP_HIT', tier: 'critical', category: 'PERSONAL_TRADE', event_at: iso(40_000), position_id: 'p1', name: 'AXISBANK NOV 1200 PE (SIMULATED)', tradingsymbol: 'AXISBANK25NOV1200PE'},
     {event_id: 'e-t1', alert_key: 'k-t1', event_type: 'TARGET_HIT', tier: 'action', category: 'PERSONAL_TRADE', event_at: iso(240_000), position_id: 'p2', name: 'KALYANKJIL OCT 530 PE (SIMULATED)', tradingsymbol: 'KALYANKJIL25OCT530PE'},
   ],
@@ -110,9 +111,16 @@ export async function mockShell(page: Page, o: ShellMockOptions = {}) {
  * dispatched (not a real pointer gesture), so it does not unlock audio: sound specs keep their "before any gesture" state. */
 export async function openAlerts(page: Page) {
   const button = page.getByTestId('alerts-button'), rail = page.getByTestId('shell-rail');
+  let goes = false;
   // until the page is hydrated the dispatched click does nothing: try again until the rail shows
   await expect(async () => {
-    if (await button.getAttribute('aria-expanded') !== 'true') await button.dispatchEvent('click');
+    if (await button.getAttribute('aria-expanded') !== 'true') {
+      goes = Boolean(await button.getAttribute('data-focus')) && new URL(page.url()).pathname !== '/orchestrator';
+      await button.dispatchEvent('click');
+    }
     await expect(rail).toBeVisible({timeout: 1000});
   }).toPass({timeout: 30_000});
+  // T-1261: with an alert on a Desk card the icon also goes to that card. Wait for that page change: under load it landed
+  // after the spec's next step (a later close or reload), and it closed the rail again or aborted the reload (gate 6 Nov).
+  if (goes) await page.waitForURL(u => u.pathname === '/orchestrator', {timeout: 30_000});
 }

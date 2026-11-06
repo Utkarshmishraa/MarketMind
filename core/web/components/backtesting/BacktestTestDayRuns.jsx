@@ -17,8 +17,8 @@ import GlanceRows from '@/components/ui/GlanceRows';
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';
 import own from './BacktestScreens.module.css';
 
-const STATE_LEVEL = {DONE: 'info', FAILED: 'watch', REFUSED: 'watch'};
-const ABOUT = 'Runs one recorded day through the real idea lanes in the jobs container (temporary stores, no Kite, no orders).';
+const STATE_LEVEL = {DONE: 'info', FAILED: 'watch', REFUSED: 'watch', NOT_RUN: 'info'};
+const ABOUT = 'Each trading day runs by itself after the close, and the button runs any recorded day: the real idea lanes in the jobs container (temporary stores, no Kite, no orders).';
 
 export default function BacktestTestDayRuns() {
   const {status} = useTestMode();
@@ -30,6 +30,7 @@ export default function BacktestTestDayRuns() {
     refetchInterval: query => ((query.state.data?.runs || []).some(run => run.state === 'QUEUED' || run.state === 'RUNNING') ? 15000 : false)});
   const view = REVIEW.testDayView(runs.data ?? null, status ?? null, false);
   const day = picked || view.days[0] || '';
+  const shown = view.dayRows.length ? view.dayRows : view.rows;
   const facts = Object.fromEntries((view.blocks.find(b => b.t === 'kv')?.rows || []).map(r => [r.k, r.v]));
   const run = async () => {
     if (busy || view.run.disabled || !day) return;
@@ -50,7 +51,7 @@ export default function BacktestTestDayRuns() {
     {id: 'run', title: 'Run a recorded day', urgency: 'info', chip: label, provenance: replayLabel, body: <section aria-label="Recorded-day test" data-testid="backtest-test-day-runs">
       {/* T-2532: what it runs and the change freeze as glance rows (the sentence opens in the drawer) */}
       <GlanceRows scope="test-day" label="Recorded-day test" rows={[
-        {key: 'about', label: 'Runs', value: 'One recorded day', sentence: ABOUT},
+        {key: 'about', label: 'Runs', value: 'Daily, after the close', sentence: ABOUT},
         {key: 'freeze', label: 'Change freeze', value: facts['Change freeze'] || '—', sentence: `Change freeze: ${facts['Change freeze'] || '—'}.`},
         ...(view.run.disabled && view.run.title ? [{key: 'why', testId: 'test-day-why', label: 'Run now', value: 'Not now', level: 'watch', sentence: view.run.title}] : []),
       ]} />
@@ -62,10 +63,11 @@ export default function BacktestTestDayRuns() {
       {runs.error ? <p className={own.said} data-ok="no" role="status">{REVIEW.TEST_DAY_TEXT.unavailable(runs.error.message || 'network')}</p> : null}
       {message ? <p className={own.said} role="status">{message}</p> : null}
     </section>},
-    // T-2532: one glance row per run (day, state); what it found is the row's sentence; a finished run opens on the Desk
-    {id: 'runs', title: 'Runs', urgency: 'info', count: view.rows.length, provenance: replayLabel, body: view.rows.length
-      ? <GlanceRows scope="test-day-runs" label="Runs" testId="test-day-runs" rows={view.rows.map(row => ({key: row.id, label: row.session,
-        value: String(row.state || 'unknown').charAt(0) + String(row.state || 'unknown').slice(1).toLowerCase(), level: STATE_LEVEL[row.state], sentence: row.text,
+    // T-2532: one glance row per run (day, state); what it found is the row's sentence; a finished run opens on the Desk.
+    // T-3101: one row per recorded day; a day with no run says "Not run" and why
+    {id: 'runs', title: 'Recorded days', urgency: 'info', count: shown.length, provenance: replayLabel, body: shown.length
+      ? <GlanceRows scope="test-day-runs" label="Recorded days" testId="test-day-runs" rows={shown.map(row => ({key: row.id, label: row.session,
+        value: String(row.state || 'unknown').replace('_', ' ').charAt(0) + String(row.state || 'unknown').replace('_', ' ').slice(1).toLowerCase(), level: STATE_LEVEL[row.state], sentence: row.text,
         action: row.canShow ? <a className="ui-btn" href={`/orchestrator?testRun=${encodeURIComponent(row.id)}`}>Show on the Desk</a> : null}))} />
       : <p className={own.line} title={REVIEW.TEST_DAY_TEXT.none}>No day tested yet</p>},
     {id: 'replay', title: 'Day replay', w: 2, urgency: 'info', provenance: provenanceLabel('REPLAY', 'market'), body: <BacktestDayReplay />},

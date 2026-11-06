@@ -68,7 +68,7 @@ def effective_cpus(cgroup_root: Path = Path("/sys/fs/cgroup"), available: int | 
 def worker_count(config: dict, now: datetime | None = None, cpus: int | None = None,
                  requested: int | None = None) -> int:
     """Processes for one run: ``requested`` (CLI), else env MIA_BACKTEST_WORKERS, else backtest.yaml
-    ``parallel.workers``, else min(parallel.max_workers (4), CPUs - 1). Never more than the CPUs, at least 1, and
+    ``parallel.workers``, else min(parallel.max_workers, CPUs - 1). Never more than the CPUs, at least 1, and
     inside market hours (the fetch blackout window, weekdays 08:45-15:45 IST) at most half the CPUs, so a catch-up
     run never starves the live services."""
     from backtest.core.data import in_blackout
@@ -347,7 +347,7 @@ def _modelled(underlying: str, interval: str) -> dict:
 
 def _equity(symbol: str) -> dict:
     from backtest.core import engine
-    from backtest.core.data import liquidity_universe, snapshot_entries
+    from backtest.core.data import liquidity_universe, snapshot_entries, stored_universe
     ctx, regime, config = _W["ctx"], _W["regime"], _W["config"]
     rel = (config.get("fetch") or {}).get("total_market_catalogue")
     interval = f"{int(ctx.equity.get('bar_minutes', 15))}minute"
@@ -370,10 +370,12 @@ def _equity(symbol: str) -> dict:
     def compute(rejected, gaps, marks, spans, resume):
         return engine.equity_trades(ctx, symbol, regime, rejected, gaps, resume=resume, marks=marks, spans=spans)
 
-    liquid = liquidity_universe(ctx.cache.root, config)   # T-1582: a rebuilt liquidity universe recomputes
-    liquidity = liquid.signature if liquid is not None else None
+    # T-1582, T-2756: a universe enters as what this stock read from it before the resume point, not as the whole file:
+    # one night's new session inside a universe's window changed the file's digest and recomputed every stock in full
+    universes = (liquidity_universe(ctx.cache.root, config), stored_universe(ctx.cache.root, config))
     return _incremental(_W["store"], _W["full"], engine.EQUITY, interval, symbol, compute,
-                        lambda before: {"universe": universe(before), "liquidity": liquidity,
+                        lambda before: {"universe": universe(before),
+                                        "liquidity": [u.as_of(symbol, before) if u is not None else None for u in universes],
                                         "bench": _bench_digest(before)})
 
 

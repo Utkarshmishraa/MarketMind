@@ -48,7 +48,7 @@ def format_message(alert: dict[str, Any]) -> str:
     if entry:
         lines.append(f"Entry trigger: {entry}")
     if inv:
-        lines.append(f"Invalidation: {inv}")
+        lines.append(f"Rule stop: {inv}")
     if alert.get("trade_id"):
         lines.append(f"Trade ID: {alert['trade_id']}")
     if alert.get("premium") is not None:
@@ -57,7 +57,7 @@ def format_message(alert: dict[str, Any]) -> str:
         lines.append(f"Contract: {alert['provider_symbol']}")
     for key, title in (("entry", "Premium entry"), ("stop", "Premium stop"),
                        ("target_1", "Target 1"), ("target_2", "Target 2"),
-                       ("underlying_invalidation", "Underlying invalidation")):
+                       ("underlying_invalidation", "Rule stop on the underlying")):
         if setup.get(key) is not None:
             lines.append(f"{title}: {setup[key]}")
     timestamp = alert.get("event_timestamp") or alert.get("created_at")

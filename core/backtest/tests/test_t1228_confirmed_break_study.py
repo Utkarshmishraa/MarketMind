@@ -49,7 +49,7 @@ def test_confirmed_entry_waits_for_the_first_hourly_close_beyond_the_level():
 
 
 def test_chase_cap_skips_a_confirmation_premium_too_far_above_the_entry():
-    fns = cb.variant_functions(load_params()["staged"], load_costs())
+    fns = cb.variant_functions(load_params()["staged"], __import__('option_charges').costs_on_base(load_costs(), None))
     c = cand([("10:15", 1259.0), ("11:15", 1263.0)])            # confirmed at 11:15: premium 20 + 0.05 x 43 = 22.15
     assert isinstance(fns["H1 hourly-close confirmation"](c), dict)                       # +10.75 % above the entry
     assert fns["H3 H1 + skip if > 10 % above entry"](c) == "premium more than 10 % above the entry"

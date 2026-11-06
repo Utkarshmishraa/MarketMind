@@ -25,6 +25,11 @@ param(
     [Parameter(ParameterSetName = 'Copy')][string]$LocalData = '',
     # tests or a second internal disk; a copy on the source drive does not survive that drive failing
     [Parameter(ParameterSetName = 'Copy')][switch]$AllowSameDrive,
+    # T-3084: one copy to the external drive at a time (RunDockerLock.ps1 Enter-MmExternalCopyLock). Volume-Copy.ps1 holds
+    # that lock itself, across this copy and its prune, and says so; -LockName / -LockWaitMinutes are for tests
+    [Parameter(ParameterSetName = 'Copy')][switch]$LockHeldByCaller,
+    [Parameter(ParameterSetName = 'Copy')][string]$LockName = 'Global\MarketMind-ExternalCopy',
+    [Parameter(ParameterSetName = 'Copy')][double]$LockWaitMinutes = 20,
     [Parameter(ParameterSetName = 'Verify', Mandatory = $true)][string]$Verify
 )
 $ErrorActionPreference = 'Stop'
@@ -60,6 +65,11 @@ if ($PSCmdlet.ParameterSetName -eq 'Verify') {
     exit 0
 }
 
+if (-not $LockHeldByCaller) {
+    . (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
+    try { $externalLock = Enter-MmExternalCopyLock -Action 'copy to the external drive' -WaitMinutes $LockWaitMinutes -Name $LockName }   # released when this process exits
+    catch { Write-Host $_.Exception.Message -ForegroundColor Red; exit 1 }
+}
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (-not $LocalData) { $LocalData = Join-Path $repoRoot 'local-data' }
 $candidates = @()

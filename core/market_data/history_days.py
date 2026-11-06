@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import threading
 import time
@@ -56,8 +57,10 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import shared.session
-from shared.contracts.kite_history import (HISTORY_COMPLETE_GRACE_SECONDS, bar_step, close_moved,  # T-2995: one grid
-                                          last_bar_open, naive_ist)
+from shared.contracts.kite_history import (HISTORY_COMPLETE_GRACE_SECONDS, bar_step, candle_readjusted,  # T-2995: one grid
+                                          last_bar_open, naive_ist, session_grid_check)
+
+_log = logging.getLogger(__name__)
 
 IST = timezone(timedelta(hours=5, minutes=30))
 ONE_S = timedelta(seconds=1)
@@ -416,7 +419,8 @@ class HistoryDays:
                          "upstream_errors": 0, "day_piece_hits": 0, "day_pieces_fetched": 0, "stored": 0,
                          "empty_not_stored": 0, "exact_window": 0, "exact_hits": 0, "disk_loads": 0,
                          "disk_errors": 0, "memory_evicted": 0, "exact_evicted": 0, "rechecks": 0, "readjusted": 0,
-                         "readjust_unverified": 0, "batch_evicted": 0, "closed_hits": 0}
+                         "readjust_unverified": 0, "batch_evicted": 0, "closed_hits": 0, "forming_bar_not_stored": 0}
+        self.session_grid: dict[tuple, dict] = {}                   # T-3149: (day, interval) -> session_grid_check
         self._rechecked: dict[tuple, date] = {}                     # (token, interval, oi) -> session re-read (T-2636)
         self.by_caller: dict[str, dict[str, int]] = {}
 
@@ -439,6 +443,7 @@ class HistoryDays:
         return {**counters, "entries": len(self._pieces), "candles": self._candles,
                 "batch_entries": len(self._batch), "batch_candles": self._batch_candles,
                 "exact_entries": len(self._exact), "exact_candles": self._exact_candles,
+                "session_grid": list(self.session_grid.values()),
                 "disk": None if disk is None else {"path": disk.path.name, "bytes": disk.bytes,
                                                    "max_bytes": disk.max_bytes, "evicted": disk.evicted},
                 "by_caller": {name: dict(row) for name, row in sorted(self.by_caller.items())},
@@ -659,7 +664,13 @@ class HistoryDays:
         nothing is marked. When Kite applies an adjustment is not documented (UNVERIFIED: Kite Connect historical docs
         and the Zerodha support article say nothing on timing, retrieved 2026-11-01), so one re-read per session
         catches both an ex-date-morning and a weekend adjustment on the next session. The one Kite call goes through
-        ``fetch`` (the shared limiter)."""
+        ``fetch`` (the shared limiter).
+
+        T-2053 (RECURRING, evening scans 5 and 6 Nov: 688 and 183+ whole-series refetches): the ideas scan's day window runs
+        09:15 to 15:35, an exact window, so no day piece ever held its days; T-2639 then read "nothing to compare" as a
+        re-adjustment on every token, every evening, and dropped all its held bars. So the fresh day bars are now held (the
+        next session has something to compare, and a corrected close replaces the held one), and only a bar whose open
+        moved with its close counts as re-adjusted (``candle_readjusted``)."""
         start, end = naive_ist(start), naive_ist(end)
         base = (str(token).strip(), interval, int(bool(oi)))
         session = shared.session.session_of(self._now()) if interval in INTERVALS else None
@@ -678,16 +689,16 @@ class HistoryDays:
             self.counters["upstream_errors"] += 1
             raise                                   # nothing marked: the next read re-reads again
         self._rechecked[base] = session
-        held: dict[datetime, float] = {}
+        held: dict[datetime, list] = {}
         for d in days:
             piece = self._pieces.get(base + (d,))
             if piece is not None:
                 for opened, c in zip(piece.opens, piece.candles):
                     if opened <= piece.settled and len(c) > 4:
-                        held[opened] = c[4]
+                        held[opened] = c
         opens = [bar_open(c[0]) for c in fresh]
         compared = [(o, c) for o, c in zip(opens, fresh) if len(c) > 4 and o in held]
-        moved = [c for o, c in compared if close_moved(held[o], c[4])]
+        moved = [c for o, c in compared if candle_readjusted(held[o], c)]
         # T-2639: no held completed bar fell in the re-read range, yet the token holds other pieces (older days, other
         # intervals, exact windows): a move cannot be checked, so the token is treated as re-adjusted (dropped, the
         # body says readjusted) rather than serving held days that may predate an adjustment next to fresh ones.
@@ -695,6 +706,9 @@ class HistoryDays:
         if moved or unverified:
             self.counters["readjusted" if moved else "readjust_unverified"] += 1
             await self.drop_token(base[0])
+        if interval == "day" and opens:   # whole days only, from the first bar Kite gave to the last: no empty day invented
+            await self._store(base, interval, (_day_bounds(min(opens).date())[0], _day_bounds(max(opens).date())[1]),
+                              list(zip(opens, fresh)), caller in BATCH_CALLERS)
         return [c for o, c in zip(opens, fresh) if start <= o <= end], bool(moved or unverified)
 
     async def _holds_token(self, token: str) -> bool:
@@ -736,6 +750,19 @@ class HistoryDays:
         await self._store(base, interval, span, pairs, batch)
         return pairs
 
+    def _note_session_grid(self, interval: str, pairs: list) -> None:
+        """T-3149: which grid Kite's bars of a special session sit on, on /health (historical_cache.session_grid) and in
+        one log line per change, so the Sunday 15-minute check reads a verdict, not candle times."""
+        note = session_grid_check(interval, [o for o, _ in pairs])
+        if note is None:
+            return
+        key = (note["day"], interval)
+        before = self.session_grid.get(key)
+        self.session_grid[key] = note
+        if before is None or before["verdict"] != note["verdict"]:
+            _log.warning("session_grid day=%s interval=%s session_open=%s first_bar=%s verdict=%s", note["day"], interval,
+                         note["session_open"], note["first_bar"], note["verdict"])
+
     async def _store(self, base: tuple, interval: str, span: tuple[datetime, datetime], pairs: list,
                      batch: bool = False) -> None:
         if not pairs and base not in self._known:
@@ -746,6 +773,13 @@ class HistoryDays:
         settled = complete_through(interval, now, TODAY_TTL_SECONDS)
         # The caller's 'to' is strictly inside a bar (edges_are_clear), so the bars it selected run to that bar's end.
         top = min(last_bar_open(interval, span[1]) + bar_step(interval) - ONE_S, complete)
+        self._note_session_grid(interval, pairs)
+        # T-3149 (audit F5): on the session's grid a bar opening by ``top`` has ended by ``complete``. A bar Kite sends off
+        # that grid (a special session anchored elsewhere) may still be forming: stored, it would be served as final for
+        # good. Nothing is stored while one is, so the reader gets what Kite sends on every read until it has ended.
+        if interval != "day" and any(span[0] <= o <= top and o + bar_step(interval) - ONE_S > complete for o, _ in pairs):
+            self.counters["forming_bar_not_stored"] += 1
+            return
         by_day: dict[date, list] = {}
         for opened, c in pairs:
             if span[0] <= opened <= top:

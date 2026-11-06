@@ -389,6 +389,21 @@ jobs:
     config_error_exit_codes: [2]              # risk.yaml family_ladder unreadable / no gate cache: not retried
     require_output: false                     # no certified family yet is a normal result
 
+  - name: my_strategies_day
+    # T-3144 (owner 6 Nov 2026): the end-of-day comparison of My strategies, the system's paper trades and the owner's own trades, per
+    # session, into the paper-ledger file (ideas/my_strategies_day.py). Reads the ledger above and the Trade Tracker's closed trades. No
+    # Kite call, never an order. Read by GET /api/ideas/my-strategies/day, owner only.
+    module: ideas.my_strategies_day
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # T-2063: the chain start (16:00 IST); runs in chain order
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 120
+    max_retries: 0
+    kite_heavy: false
+    config_error_exit_codes: [2]
+    require_output: true
+
   - name: alert_review
     # T-1343: flaw tags per LIVE entered idea of the session (ideas/alert_review.py; review labels, never a rule
     # change or an order) from the paper ledger above, the idea events and the archived 1-minute bars (minute_history),
@@ -442,6 +457,24 @@ jobs:
     config_error_exit_codes: [2]              # idea database not found / config/tomorrow_watchlist.yaml unreadable
     require_output: false                     # a session with nothing to rank is a normal result
 
+  - name: evening_stream_list
+    # Owner, 7 Nov 2026: tonight's list of the stocks without options that tomorrow's stream should carry
+    # (ideas/evening_stream_list.py: the after-close scan's watchlist and open stock ideas, with why each is on it), one
+    # JSON file on the shared data volume, read by the collector at its next start and by Tomorrow's watchlist. Exit 1 =
+    # the session's scan is not stored yet: retried by the back-off. A missing file only means the collector uses its
+    # turnover ranking. Local data only, no Kite call, never an order.
+    module: ideas.evening_stream_list
+    args: ["night", "--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order
+    not_before: day_bars_final
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 300                      # local reads, seconds in practice
+    max_retries: 0                            # a transient failure is retried by later passes (T-930 back-off)
+    kite_heavy: false
+    config_error_exit_codes: [2]              # idea database not found / ideas.yaml unreadable
+    require_output: false                     # the file is the output; a missing one has its own fallback
+
   - name: knowledge_refresh
     # T-2143 (owner 29 Oct: "RAG is not visible and not used"): AIAD's knowledge index refresh (POST
     # http://ai:8766/v1/knowledge/refresh with the AIAD client token): repairs and merges the search index, drops
@@ -459,15 +492,13 @@ jobs:
     kite_heavy: false
     require_output: true
 
-  - name: news_summaries
-    # T-2151: AIAD's news story summaries (POST http://ai:8766/v1/news/summaries with the AIAD client token): the local
-    # model (Qwen via AIAD's provider layer) writes a short summary of each new story from the story's own text, labelled
-    # with provider and model, which /news shows as the story's AI summary. In the chain, well before chain_summary,
-    # because the night rest stops Ollama after the chain. Up to AIAD_NEWS_SUMMARY_BATCH (default 40) stories per run;
-    # a model failure leaves the rest "not summarised yet" (the next session tries again). AI off (exit 3) or nothing
-    # summarised fails this run; the chain goes on. Reads stored news only, no Kite call, never an order.
+  - name: news_vectors
+    # T-3109 / T-3119: asks AIAD to give the day's news reports their meaning vectors (POST http://ai:8766/v1/news/embed with
+    # the AIAD client token): one queued task on AIAD's own briefing worker, in the chain because Qwen's day is done here and
+    # well before chain_summary, because the night rest stops Ollama after the chain. AI off (exit 3) fails this run; the
+    # chain goes on. Reads stored news only, no Kite call, never an order.
     module: jobs.aiad_intake
-    args: ["--news-summaries"]
+    args: ["--news-vectors"]
     schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order
     trading_days_only: true
     catch_up: latest
@@ -648,6 +679,23 @@ jobs:
     kite_heavy: true                          # CPU beside the live stack: under the live-window guard
     config_error_exit_codes: [2]              # no runs folder configured
     require_output: false                     # no OPEN candidate is a normal night
+
+  - name: test_day_run
+    # T-3101 (owner 6 Nov 2026: "are you not running it daily?": it never was; only the Run this day button started one):
+    # the session as a whole recorded day through the live idea lanes (backtest.sandbox.day_runs daily -> run_day, one
+    # low-priority child; SIMULATED / TEST, its own folder under MIA_TEST_DAY_RUNS_DIR), then at most one recent recorded
+    # day that has no run yet. About 25 min per day (T-1595). Recorded data only, no Kite, never an order. A failed or
+    # refused day fails this job, so the chain summary and Backtest > Test a day both say it.
+    module: backtest.sandbox.day_runs
+    args: ["daily", "--session", "{session}"]
+    schedule: {after_close_minutes: 30, hold: night}   # in the after-close chain, listed after the night's backtest
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 7500                     # both steps of the session and of one older day at their real length
+    max_retries: 0
+    kite_heavy: true                          # CPU beside the live stack: under the live-window guard
+    config_error_exit_codes: [2]              # no runs folder configured
+    require_output: false
 
   - name: user_strategies_replay
     # T-1243 (owner 22 Oct: the user's own strategies, research only): each ACTIVE user strategy (at most 5) replayed

@@ -14,6 +14,7 @@ from uuid import uuid4
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 
+from shared import memory_trim
 from trades.storage import TradeRepository
 from trades.lifecycle import TrackedSetup, PriceObservation
 
@@ -160,6 +161,8 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     async def lifespan(app_: FastAPI):
         _repo.initialize()
         _personal.initialize()   # T-494: run numbered personal-evidence migrations before the read routes start.
+        # T-3082: every minute the free memory glibc holds goes back (shared/memory_trim.py; this service has no pass)
+        stop_trim = memory_trim.start_periodic(memory_trim.PERIODIC_SECONDS, "trades")
         supervisor.spawn("deliver_events", deliver_events, max_silence=_LOOP_SILENCE["deliver_events"])
         supervisor.spawn("monitor_quotes", monitor_quotes, max_silence=_LOOP_SILENCE["monitor_quotes"])
         supervisor.spawn("personal_sync", _personal.worker, max_silence=personal_silence)
@@ -183,6 +186,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         try:
             yield
         finally:
+            stop_trim.set()
             warm.stop()
             # T-222 (F-05-9): every worker, the personal one included, is awaited so none is destroyed while pending.
             await supervisor.stop(timeout=2.0)
@@ -228,6 +232,10 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     install_service_token_guard(app, 'trades')  # T-1190: every write needs the machine's service token
     from shared.observability.version import install_version_route
     install_version_route(app, 'tracker')
+    @app.get("/api/trades/version", include_in_schema=False)
+    async def front_door_version() -> dict:   # the web app reaches trades only under /api/trades: the morning check reads this
+        from shared.observability.version import build_info
+        return build_info('tracker')
     from trades.manual_trades import manual_trades_router
     app.include_router(manual_trades_router(_repo))  # T-166: evidence only, never a trading decision
     app.include_router(personal_router(_personal))  # personal trades: never a decision, never in risk_day

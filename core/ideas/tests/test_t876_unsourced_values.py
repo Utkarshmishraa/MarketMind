@@ -63,7 +63,7 @@ def test_score_weights_and_pace_exponent_live_in_config_labelled_uncalibrated():
     assert PARAMS["equity"]["volume_pace_exponent"] == 0.87
     line = next(i for i, l in enumerate(RAW.splitlines()) if "volume_pace_exponent" in l and not l.lstrip().startswith("#"))
     assert "VALIDATED_BY_FIT" in "\n".join(RAW.splitlines()[max(0, line - 2):line + 1])
-    for key in ("min_price: 50", "min_avg_turnover_cr: 5", "min_equity_score: 60"):
+    for key in ("min_price: 50", "min_avg_turnover_cr: 5"):
         line = next(i for i, l in enumerate(RAW.splitlines()) if key in l and not l.lstrip().startswith("#"))
         window = "\n".join(RAW.splitlines()[max(0, line - 2):line + 1])
         assert UNCAL in window, key
@@ -78,7 +78,7 @@ def test_the_score_is_read_from_config():
 
 def test_the_score_reason_says_uncalibrated():
     reasons = " | ".join(find_setups(ctx(), PARAMS)[0].reasons)
-    assert "UNCALIBRATED weights" in reasons and "inbox minimum 60 (UNCALIBRATED)" in reasons
+    assert "UNCALIBRATED weights" in reasons and "inbox minimum" not in reasons   # T-3110: no minimum any more
 
 
 def bar15(i: int, o, h, l, c, v) -> Bar:

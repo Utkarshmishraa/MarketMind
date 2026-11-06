@@ -72,8 +72,9 @@ def test_t1922_nightly_job_is_a_night_job_after_bar_finality_and_mirrored():
     assert job.at_ist is None
 
 
-def test_t1922_nightly_records_both_trials_once_and_skips_before_start(tmp_path):
+def test_t1922_nightly_records_both_trials_once_and_skips_before_start(tmp_path, monkeypatch):
     extracted, staged_days = [], []
+    monkeypatch.setattr(fpt, "staged_input", lambda root, session: {"symbols": 1, "session_bars": True})
 
     def extract(layer, path, since):
         extracted.append((layer, path.name, since))

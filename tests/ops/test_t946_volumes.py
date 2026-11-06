@@ -366,7 +366,7 @@ def _minutes(hhmm: str) -> int:
 
 def test_safety_copy_runs_only_inside_the_session_window():
     assert SPEC["safety"]["window_ist"] == ["09:00", "16:00"] and SPEC["safety"]["interval_minutes"] == 60
-    assert SPEC["safety"]["keep"] == 3
+    assert SPEC["safety"]["keep"] == 1
     code = _code("Volume-Copy.ps1")
     safety = code[code.index("if ($Mode -eq 'safety') {"):code.index("} else {")]
     assert "-Start $settings.Safety.window_ist[0] -End $settings.Safety.window_ist[1]" in safety

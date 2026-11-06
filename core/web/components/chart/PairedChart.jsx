@@ -22,8 +22,9 @@ import {subscribeLivePricesStream} from '@/lib/api-client';
 import {mergeCandles} from '@/lib/chart-history';
 import {useQuery} from '@tanstack/react-query';
 import {liveQueryOptions} from '@/lib/use-live-query';
-import {liveBar, liveIntervalSeconds, liveOhlcText, nextLiveCandle} from './live-candle';
-import {HISTORY_TIMEOUT_MS, INTERVAL_SECONDS, closeKnownMinFor, closedCandles, historyRequest, historyRetryDelay} from './model';
+import {liveBar, liveCandleNote, liveIntervalSeconds, liveOhlcText, nextLiveCandle} from './live-candle';
+import {marketPhase, sessionPeriod} from '@/lib/poll-cadence';
+import {CANDLE_POLL_MS, HISTORY_TIMEOUT_MS, INTERVAL_SECONDS, closeKnownMinFor, closedCandles, historyRequest, historyRetryDelay, nextCandleReadMs} from './model';
 import {SHOW_DEFAULT} from './display';
 import {alignedTimes, levelKeys, timesSignature, withWhitespace} from './pairing';
 import {cleanHistory, paneDrawing, panePrice, tickFor, withLiveCandle} from './pane-data';
@@ -46,8 +47,11 @@ export function usePaneHistory({identity, range, timeframe, historyStart, enable
     intervalMs: 60_000, market: true, queryFn: async ({signal}) => {
       const body = await getJson(`${serverBaseUrl()}/zerodha/candles/history?${historyRequest(identity, {timeframe, range})}`, signal, HISTORY_TIMEOUT_MS);
       return {key: dataKey, candles: cleanHistory(body), levels: body?.levels || null, index: Boolean(body?.is_index), error: body?.error || '',
-        source: body?.source || body?.provider || 'source unavailable'};
-    }}), retry: 2, retryDelay: n => historyRetryDelay(n)});
+        source: body?.source || body?.provider || 'source unavailable', tailPending: body?.tail_pending === true};
+    }}), retry: 2, retryDelay: n => historyRetryDelay(n),
+    // T-3097: in session just after each whole minute, as the main chart; off-market the one slow cadence
+    refetchInterval: read => (marketPhase() === 'off' ? sessionPeriod(CANDLE_POLL_MS)
+      : nextCandleReadMs(timeframe, {nowMs: Date.now(), phase: marketPhase(), candles: read.state.data?.candles, tailPending: read.state.data?.tailPending}))});
   const base = q.data && q.data.key === dataKey ? q.data : null;
   const rangeStart = base?.candles[0]?.time;
   const olderNeeded = Boolean(enabled && symbol && Number.isFinite(historyStart) && Number.isFinite(rangeStart) && historyStart < rangeStart);
@@ -131,6 +135,7 @@ function LoadedPane({role, identity, word, under, title, range, timeframe, histo
     source: hist.data?.source, nowMs: nowMs ?? Date.now(), staleSeconds, closed: marketClosed});
   // T-2564: a failed read is the shared error state (what, last good time, Retry of this pane's read only; the raw error
   // under Details); a failed refresh over drawn candles says so in words (the raw error in its tooltip)
+  const liveNote = liveCandleNote(live.tick, liveIntervalSeconds(timeframe));   // T-3142: no session answer, no forming candle
   const meta = hist.error && !hist.loading ? (
     <div className={styles.meta} data-testid="paired-chart-meta" data-state="error">
       <ErrorState what={`the ${identity.label} candles`} lastGood={hist.at} onRetry={hist.refetch} detail={hist.error} />
@@ -143,6 +148,7 @@ function LoadedPane({role, identity, word, under, title, range, timeframe, histo
         {price.chip ? <span className="ui-age" data-state={price.state} data-testid="paired-chart-age"> {price.chip}</span> : null}</>}
       {hist.refreshError ? <span data-stale="true" title={hist.refreshError}>{' · refresh failed · showing the last candles read '}
         <button type="button" className={styles.retry} onClick={hist.refetch} data-testid="paired-chart-retry">Retry</button></span> : null}
+      {liveNote ? <span data-testid="paired-chart-live-note"> · {liveNote}</span> : null}
     </p>
   );
   return (

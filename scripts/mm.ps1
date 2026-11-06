@@ -411,9 +411,10 @@ function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [string
             # right after every good deploy. It keeps the running images and the rollback images of last-good and the newest
             # smoke-passed commits, never touches volumes, and skips itself in market hours and while a gate runs.
             Say 'post-deploy cleanup (images, build cache, old build contexts)'
-            # after a good deploy keep only what a rollback needs: the running images and ONE earlier smoke-passed commit;
+            # owner 6 Nov 2026: after a good deploy keep only the last good commit's images (the running ones): at the next
+            # deploy they are what a rollback reuses; a rollback further back rebuilds from its commit;
             # builds of commits that never passed a smoke (e.g. a rolled-back deploy) go at once, whatever their age
-            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') -KeepRollbackShas 2 -KeepImageHours 0 | Out-Host
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'deploy\docker\Daily-Cleanup.ps1') -KeepRollbackShas 1 -KeepImageHours 0 | Out-Host
             return 0
         }
         if ($code -ne -1) { Record $sha $service "SMOKE FAILED (smoke exit $code, Run-Docker exit $deployExit)" (LatestSmoke) }
@@ -533,8 +534,12 @@ switch ($Command) {
         if (-not $ev.Allowed) { Say $ev.Message; exit 2 }
         if ($collector) {
             # T-2123: refused in the change freeze on trading days through the one hold rule (shared.session), whatever
-            # the evidence; there is no override flag
-            if (MarketHours) { Say "refused: the collector is changed only off-market; it waits until $($Freeze.End) IST (no override)"; exit 2 }
+            # the evidence; there is no override flag. The one dated exception (owner, 7 Nov 2026) is in that rule; it is
+            # printed here and kept in the deploy-log row.
+            . (Join-Path $repo 'deploy\docker\MarketHoursHold.ps1')
+            $collectorHold = Get-CollectorDeployHold
+            if ($collectorHold.Held) { Say "refused: the collector is changed only off-market; it waits until $($collectorHold.End) IST (no override)"; exit 2 }
+            if ($collectorHold.Exception) { Say $collectorHold.Exception; $ev.Evidence = "$($ev.Evidence); $($collectorHold.Exception)" }
             EvidenceOnly $ev
             $script:Lane = "collector/$($ev.Lane)"; $script:LaneEvidence = $ev.Evidence
             exit (DeployCollector $pos[0])

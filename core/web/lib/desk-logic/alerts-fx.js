@@ -2,7 +2,8 @@
 // T-341 (user 6 Oct 2026): urgent-event effects for trades the user HAS TAKEN (open positions from /monitor): stop hit / approaching,
 // early-exit warning, target approaching / hit, daily limit. The row pulses, a banner may stay until acknowledged and a short
 // synthesised tone (WebAudio, no audio files) plays. Picks and ideas that merely appear get NO effect; an idea waiting in the approval
-// queue only gets a highlighted background + "Needs your decision" (no sound, no fast flashing). PRESENTATION ONLY: it reads the same JSON the dashboard already
+// queue only gets a highlighted background. T-3092 (owner decision 6 Nov 2026, reversing T-2953): every new idea, its entry
+// reached and Ready, verified are alerts too (everyEvent below), held or not. PRESENTATION ONLY: it reads the same JSON the dashboard already
 // (nothing below writes anything): it polls the same JSON the dashboard already
 // polls (/monitor), never writes a trading value, never approves, orders or hides anything. Design:
 // docs/designs/T-341-urgent-effects.md. Alert load control (config/alerts.yaml, R-090) is obeyed: opening quiet window (stop
@@ -14,7 +15,10 @@
   // T-1724: only price is used here, so the small fmt-core.js, not the whole Desk formatting file; T-2507: HH:MM is
   // lib/ist-format.js istClock
   const F = require('./fmt-core.js');
+  const {istClock} = require('../ist-format.js');
+  const istHHMM = ms => { try { return istClock(ms); } catch { return ''; } };
   const {stopInForce} = require('../stop-in-force.js');   // T-2050: the one stop of an open leg
+  const {ideaCostText} = require('../position-levels.js');   // T-3153: an idea's measured round trip in words
   // UNCALIBRATED defaults: every number below is a first guess, not tuned to any data. Edit here. Nothing here is a trading value or a stop / target rule.
   const DEFAULT_CONFIG = {
     uncalibrated: true,
@@ -42,8 +46,10 @@
       //   coins    | TARGET_HIT (TARGET_n_HIT, TARGET_REACHED), TRAIL_PROFIT (TRAIL_MOVED,       | time to book / exit as
       //            | STOP_TRAILED, STOP_TO_COST), PLAN_EXIT_NEAR, PLAN_EXIT_REACHED, an idea's   | planned
       //            | TIME_EXIT / EXPIRY_EXIT (T-905)                                          |
-      //   chime    | a card that became Ready to take (T-2111: server desk_action TAKE); an     | a decision is waiting /
-      //            | APPROACHING notice (staged row nearing its level, user 9 Oct 2026)         | check this row now
+      //   chime    | a new idea (T-3092); an APPROACHING notice (staged row nearing its level,  | a decision is waiting /
+      //            | user 9 Oct 2026)                                                           | check this row now
+      //   rise     | an idea's entry reached (T-3092); TARGET_APPROACHING                       | its entry level traded
+      //   double   | Ready, verified (T-3092): its own sound, every check passed                | every check passed
       //   (others) | TARGET_APPROACHING rise, QUOTE_STALE consider; INFO events stay silent     |
       // Several sounds inside COALESCE_MS: a lower or equal priority one is skipped (siren > coins > chime); a higher one
       // still plays at once (a siren is never delayed). This limits noise, never an alert: every visual stays.
@@ -79,6 +85,12 @@
       // 9 Oct 2026 (user): a staged row nearing its trigger (ideas.yaml entry_timing.approaching ON): row flash + one chime
       // (never the siren: the siren is for money at risk on a held / approved trade). Not approvable, no banner.
       APPROACHING:        {severity: 'good',     sound: 'chime',    banner: false, hold: false, label: 'Approaching its level: check this row (not an entry)'},
+      // T-3092 (owner decision 6 Nov 2026, reversing T-2953): every idea notifies whatever its verification; the alert
+      // states its status in plain words. everyEvent: not about a held trade, never silenced by flood or the quiet window,
+      // no rate cap (when many arrive coalesce merges the SOUND; every row stays listed), kept until Seen. Decision support only.
+      NEW_IDEA:           {severity: 'warn',     sound: 'chime',    banner: true,  hold: true,  everyEvent: true, label: 'New idea'},
+      ENTRY_REACHED:      {severity: 'warn',     sound: 'rise',     banner: true,  hold: true,  everyEvent: true, label: 'Entry reached'},
+      READY_VERIFIED:     {severity: 'good',     sound: 'double',   banner: true,  hold: true,  everyEvent: true, label: 'Ready, verified'},
       // T-1041 (approve-to-track AT-7): your buy of a tracked idea was linked. Quiet ACTION: shown, no sound, no banner.
       ENTRY_DETECTED:     {severity: 'info',     sound: null,       banner: false, hold: false, label: 'Entry found: your buy is now tracked with the plan'},
       // T-2001 (P0, owner 26 Oct): your buy of an idea the backtest holds, or of a contract that was thin when shown:
@@ -101,6 +113,7 @@
       WATCH_LOST: 'WATCH_LOST', MONITORING_FAILED: 'MONITORING_FAILED', TRAIL_MOVED: 'TRAIL_PROFIT', STOP_TRAILED: 'TRAIL_PROFIT', POSITION_ADDED: 'POSITION_ADDED', USER_STOP_MOVED: 'USER_STOP_MOVED',
       MIA_STOP_REACHED: 'MIA_STOP_REACHED',
       ENTRY_DETECTED: 'ENTRY_DETECTED', ENTRY_AGAINST_EVIDENCE: 'ENTRY_AGAINST_EVIDENCE', SERVICE_DOWN: 'SERVICE_DOWN',
+      IDEA: 'NEW_IDEA', NEW_IDEA: 'NEW_IDEA', ACTIVATED: 'ENTRY_REACHED', READY_TO_TAKE: 'READY_VERIFIED',
     },
   };
   // Per-alert-type wording for stop-related events that share the STOP_HIT effect. The exit is the user's own plan, never an instruction.
@@ -194,7 +207,11 @@
       const row = byPos.get(str(a.position_id)) || byIdea.get(str(a.idea_id));
       if (!row && a.position_id && closed.has(str(a.position_id)) && !(cfg.events[ev] || {}).stopRelated) continue;
       const held = Boolean(a.position_id) || Boolean(row) || a.category === 'PERSONAL_TRADE' || a.category === 'TRADE' || /^DAILY_(LIMIT|BUDGET)/.test(ev) || ev === 'WATCH_LOST' || ev === 'MONITORING_FAILED';
-      if (!held || /EXPIRED/.test(type)) continue;
+      const everyEvent = Boolean((cfg.events[ev] || {}).everyEvent);   // T-3092: an idea notifies, held or not
+      // T-3114: Ready is said only from the server's verification now (fails closed), never from the event's type
+      const verified = everyEvent && Boolean(a.verification && a.verification.ready);
+      const lapsed = ev === 'READY_VERIFIED' && !verified;
+      if ((!held && !everyEvent) || /EXPIRED/.test(type)) continue;
       const at = Date.parse(a.event_at);
       const ageS = Number.isFinite(at) ? Math.max(0, (now - at) / 1000) : Infinity;
       // T-366 (X4a): an event from an earlier session day, or older than the configured cap, never reaches the effects layer
@@ -214,9 +231,12 @@
         positionId, category: str(a.category), tradingsymbol: str(a.tradingsymbol || (row && row.tradingsymbol)), ageS, level,   // category: lib/trade-focus.js
         type, at: Number.isFinite(at) ? at : null, ideaId: str(a.idea_id || (row && row.link && row.link.idea_id)),   // T-888: event identity for the one-line merge
         dedupe: `${positionId || a.tradingsymbol || a.symbol}|${ev}`,
-        detail: trail ? `${trailLabel} · ${trail}` : ev === 'ENTRY_AGAINST_EVIDENCE' ? str(a.title) : ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '',
-        label: trailLabel || TYPE_LABELS[type] || '',
-        late, lateText: late ? `LATE: reached you ${minutesText(lateS)} after the event` : ''});
+        detail: everyEvent ? [str(a.verification && a.verification.text) || (lapsed ? NO_LONGER_READY : ''), ideaCostText(a.idea_cost)].filter(Boolean).join('. ') : trail ? `${trailLabel} · ${trail}` : ev === 'ENTRY_AGAINST_EVIDENCE' ? str(a.title) : ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '',
+        label: lapsed ? NO_LONGER_READY : trailLabel || TYPE_LABELS[type] || '',
+        late, lateText: late ? `LATE: reached you ${minutesText(lateS)} after the event` : '',
+        // T-3092: an idea's rank and direction for applyFlow, its exposure line
+        ...(everyEvent ? {rank: fin(a.rank) ? Number(a.rank) : null, direction: str(a.direction), exposure: str(a.direction_exposure), orderNote: str(a.order_note), verified, lapsed,
+          firedAt: Number.isFinite(Date.parse(a.fired_at)) ? Date.parse(a.fired_at) : (Number.isFinite(at) ? at : null)} : {})});
     }
     // T-911: the Desk checks are evaluated by the one alert service on the server (monitor alerts_derived: one id per
     // check and position, acknowledged on every device, cooldown and history). Only a payload without that list (an
@@ -276,27 +296,29 @@
       if (!def) continue;
       const critical = def.severity === 'critical', isNew = !ctx.fired.has(e.id);
       // a CRITICAL server event on a held position is never silenced for being late (Q-009): it alerts and says LATE
-      const fresh = e.ageS <= cfg.fresh_seconds || (critical && e.source === 'alert' && Number.isFinite(e.ageS));
+      const fresh = e.ageS <= cfg.fresh_seconds || ((critical || def.everyEvent) && e.source === 'alert' && Number.isFinite(e.ageS));
       const eff = {id: e.id, event: e.event, severity: def.severity, symbol: e.symbol, positionId: e.positionId, category: e.category || '', tradingsymbol: e.tradingsymbol, source: e.source,
         level: e.level || null, label: e.label || def.label, text: `${e.symbol ? e.symbol + ': ' : ''}${e.detail || e.label || def.label}${e.late ? ` · ${e.lateText}` : ''}`, banner: false, hold: Boolean(def.hold),
         // T-888: the banner line in parts (instrument, message, lateness), each a short run; the event identity for the merge
         parts: {subject: e.symbol ? `${e.symbol}:` : '', message: e.detail || e.label || def.label, late: e.late ? ` · ${e.lateText}` : ''},
         type: e.type || '', at: Number.isFinite(e.at) ? e.at : null, ideaId: e.ideaId || '', detail: e.detail || '',   // T-1115: the app banner reads a trailed stop's detail
-        visual: 'none', sound: null, repeat: null, period_ms: timing.period_ms, count: timing.count, dedupe: e.dedupe, why: [], isNew};
+        visual: 'none', sound: null, repeat: null, period_ms: timing.period_ms, count: timing.count, dedupe: e.dedupe, why: [], isNew, everyEvent: Boolean(def.everyEvent),
+        ...(def.everyEvent ? {rank: e.rank ?? null, direction: e.direction || '', exposure: e.exposure || '', orderNote: e.orderNote || '', verified: Boolean(e.verified), lapsed: Boolean(e.lapsed), firedAt: e.firedAt ?? null} : {})};
       out.push(eff);
       if (ctx.acked(e.id)) { eff.why.push('acknowledged'); continue; }
       // server alerts: critical and target hit stay until acknowledged; everything else fades from the highlight after transient_hold_seconds
-      const holdsUntilAck = e.source === 'alert' && def.hold && (critical || e.event === 'TARGET_HIT');
+      const holdsUntilAck = e.source === 'alert' && def.hold && (critical || e.event === 'TARGET_HIT' || def.everyEvent);
       if (e.source === 'alert' && !holdsUntilAck && e.ageS > cfg.transient_hold_seconds) { eff.why.push('too old'); continue; }
       eff.banner = Boolean(def.banner);
       eff.visual = 'static';
       if (!isNew) continue;
       if (def.severity === 'info') { eff.why.push('info: no flash, no sound'); continue; }   // alerts.yaml: INFO is collapsed and silent
+      if (e.lapsed) { eff.why.push('no longer ready: no sound'); continue; }   // T-3114: never a Ready sound on an idea that is not
       if (!fresh) { eff.why.push('stale event: static highlight only'); continue; }
-      if (ctx.quiet && !def.stopRelated) { eff.why.push('opening quiet window: no flash, no sound'); continue; }   // stop-related events are never held back
+      if (ctx.quiet && !def.stopRelated && !def.everyEvent) { eff.why.push('opening quiet window: no flash, no sound'); continue; }   // stop-related events are never held back
       if (!ctx.reduced) eff.visual = 'flash'; else eff.why.push('reduced motion: static outline');
       if (ctx.muted) eff.why.push('muted');
-      else if (ctx.flood && !critical) eff.why.push('flood mode: sound for CRITICAL only');
+      else if (ctx.flood && !critical && !def.everyEvent) eff.why.push('flood mode: sound for CRITICAL only');
       else {
         eff.sound = def.sound;
         if (def.repeat) eff.repeat = {...def.repeat};
@@ -339,8 +361,9 @@
     chime:    [[659, 0, .3, 'sine'], [880, .32, .45, 'sine']],
   };
   // Coalescing (see the table above). Pure: state is passed in.
-  const SOUND_PRIORITY = {siren: 3, coins: 2, chime: 1};
+  const SOUND_PRIORITY = {siren: 3, coins: 2, double: 2, chime: 1, rise: 1, consider: 1};
   const COALESCE_MS = 5000;   // default of CONFIG.sound.coalesce_ms
+  const NO_LONGER_READY = 'No longer ready';
   // The bounded repeats of one CRITICAL event (repeat.times) are not coalesced: they are that event's own sound.
   function coalesce(state, now, sound, windowMs = COALESCE_MS) {
     const prio = SOUND_PRIORITY[sound] || 0;
@@ -348,22 +371,19 @@
     state.until = now + windowMs; state.prio = prio;
     return true;
   }
-  // T-2111 (owner 28 Oct: "a new card is never an instruction"): the chime is for a card that BECAME Ready to take, never
-  // for a new card. The server decides (orchestrator/ideas/desk_action.py: desk_action TAKE only when every check passes)
-  // and its one alert service records the transition once per idea and session (READY_TO_TAKE, ready_alert_key). This
-  // only plays it: a row chimes once per alert key, a reload never chimes (the first payload primes), and a row without
-  // the server's key (a GET built before the worker pass reported it) waits for it. Pure.
-  function newIdeaIds(items, state) {
-    const list = Array.isArray(items) ? items : [];
-    const rows = list.filter(i => i && i.event_id && !i.test && i.desk_action === 'TAKE' && i.ready_alert_key);
-    state.seen = state.seen || new Set();
-    const fresh = state.primed ? rows.filter(i => !state.seen.has(String(i.ready_alert_key))).map(i => String(i.event_id)) : [];
-    rows.forEach(i => state.seen.add(String(i.ready_alert_key)));
-    state.primed = true;
-    return fresh;
+  // T-3114: may this effect's sound start now? state = {coal, ideaCoal}. An idea's ring has its own coalesce state: it waits
+  // while a sound about a held position is in its window and never writes to that state, so it can never cost an exit its
+  // sound. ``budget()`` (optional) is the rate limit, asked last, so a refused sound spends nothing and can be retried. Pure.
+  function trySound(state, now, eff, windowMs = COALESCE_MS, budget = null) {
+    const key = eff.everyEvent ? 'ideaCoal' : 'coal';
+    if (eff.everyEvent && state.coal.until && now < state.coal.until) return false;
+    const next = {...state[key]};
+    if (!coalesce(next, now, eff.sound, windowMs) || (budget && !budget())) return false;
+    state[key] = next;
+    return true;
   }
-  // 9 Oct 2026 (user): APPROACHING notices (monitor.queue.items, event_type APPROACHING; never approvable). Same priming
-  // rule as newIdeaIds (a reload never chimes); once per notice; TEST rows and lapsed / closed rows never count. Pure.
+  // 9 Oct 2026 (user): APPROACHING notices (monitor.queue.items, event_type APPROACHING; never approvable). The first
+  // payload only primes (a reload never chimes); once per notice; TEST rows and lapsed / closed rows never count. Pure.
   const APPROACH_DONE = /^(LAPSED|EXPIRED|REJECTED|DISMISSED|CLOSED|WITHDRAWN|VOID)/;
   const approachType = i => String((i && i.payload && i.payload.event_type) || (i && i.event_type) || '').toUpperCase();
   function approachingIds(items, state) {
@@ -374,75 +394,6 @@
     ids.forEach(id => state.seen.add(id));
     state.primed = true;
     return fresh;
-  }
-  // Whether the new-idea chime may play: sound off, the opening quiet window and flood mode keep it silent. Pure.
-  const chimeAllowed = c => !(c.muted || c.quiet || c.flood);
-  // ── New-idea sound policy (user decisions 8 Oct 2026, market expert panel Q4; DECISION-LEDGER NOTE 8 Oct) ─────────────
-  // Only top-ranked new ideas chime, and none from new_idea_sound_until (14:45 IST) on. The values come from
-  // config/alerts.yaml through GET /api/ideas/desk/day-policy (orchestrator/desk_day.py), never from this file.
-  // A silent idea is still listed with its note; exit and stop sounds (plan() above) are never touched by this.
-  // Top-ranked = the idea's underlying + direction (CE / long = BUY, PE / short = SELL) is in the day's ranked shortlist
-  // (the daily scan ranked by score, cut to ideas.yaml ranking.top_n). Policy not loaded or invalid: the earlier behaviour
-  // (every new idea may chime), so a config or network error never silences anything. Pure.
-  const {istClock} = require('../ist-format.js');
-  const istHHMM = ms => { try { return istClock(ms); } catch { return ''; } };
-  function ideaSubject(item) {
-    const p = (item && item.payload) || {}, c = p.contract || item?.contract || {};
-    const ts = str(c.tradingsymbol || item?.tradingsymbol).toUpperCase();
-    const ot = str(c.option_type || p.option_type).toUpperCase() || (/(CE|PE)$/.test(ts) ? ts.slice(-2) : '');
-    const side = str(p.side || item?.side).toUpperCase();
-    return {symbol: str(c.underlying || p.underlying || p.symbol || item?.symbol).toUpperCase(),
-      direction: ot === 'CE' ? 'BUY' : ot === 'PE' ? 'SELL' : side === 'SELL' ? 'SELL' : 'BUY'};
-  }
-  // User decision 8 Oct 2026: an INDEX idea (underlying in ranking.index_underlyings = config/instruments.yaml segment INDEX)
-  // is always top-ranked, also when the day's scan is missing; a stock idea needs its underlying + direction in the scan's top-N.
-  function rankOf(subject, ranking) {
-    const idx = ranking && Array.isArray(ranking.index_underlyings) ? ranking.index_underlyings.map(s => str(s).toUpperCase()) : [];
-    if (subject && idx.includes(subject.symbol)) return {known: true, top: true, rank: null, index: true, reason: null};
-    if (!ranking || ranking.available !== true) return {known: false, top: false, rank: null, reason: (ranking && ranking.reason) || 'ranked shortlist not loaded'};
-    const list = subject.direction === 'SELL' ? ranking.sell : ranking.buy;
-    const hit = (Array.isArray(list) ? list : []).find(r => r && str(r.symbol).toUpperCase() === subject.symbol);
-    return {known: true, top: Boolean(hit), rank: hit ? hit.rank : null, reason: null};
-  }
-  function newIdeaSound(item, policy, atMs) {
-    const p = policy && policy.new_idea_sound;
-    if (!p || p.valid !== true) return {sound: true, note: '', rank: null, top: null, why: p ? `sound policy UNAVAILABLE: ${p.reason}` : 'sound policy not loaded'};
-    const rk = rankOf(ideaSubject(item), policy.ranking);
-    const base = {rank: rk.rank, top: rk.known ? rk.top : null, why: ''};
-    if (p.mode === 'off') return {...base, sound: false, note: 'no sound: new-idea sound is off'};
-    const t = istHHMM(atMs);
-    if (p.until_ist && t && t >= p.until_ist) return {...base, sound: false, note: `no sound after ${p.until_ist}`};
-    if (p.mode === 'all') return {...base, sound: true, note: ''};
-    if (!rk.known) return {...base, sound: false, note: `no sound: rank unavailable (${rk.reason})`};
-    if (rk.index) return {...base, sound: true, note: 'index idea: always sounds'};
-    const n = policy.ranking && policy.ranking.top_n;
-    return rk.top ? {...base, sound: true, note: `top-ranked #${rk.rank}`} : {...base, sound: false, note: `no sound: not in today's top-${n || 'N'} scan`};
-  }
-  // The note a listed idea carries (decided at the idea's own event time, so a 14:30 idea viewed at 15:00 says why it
-  // did or did not chime then). '' when there is nothing to say. Pure.
-  const ideaEventMs = item => { const t = Date.parse((item && (item.event_at || item.received_at)) || ''); return Number.isNaN(t) ? null : t; };
-  function ideaSoundNote(item, policy, nowMs) {
-    const id = String((item && item.event_id) || '');
-    if (id && ideaChimeNotes.has(id)) return ideaChimeNotes.get(id);
-    const at = ideaEventMs(item);
-    return newIdeaSound(item, policy, at === null ? nowMs : at).note;
-  }
-  // Keep the actual runtime outcome beside the existing policy note shown on each pending idea row.
-  const ideaChimeNotes = new Map();
-  function rememberIdeaChime(ids, note) {
-    for (const id of ids) ideaChimeNotes.set(String(id), note);
-    while (ideaChimeNotes.size > 200) ideaChimeNotes.delete(ideaChimeNotes.keys().next().value);
-  }
-  function chimeSuppressionReason({muted, quiet, flood, audioReady, owner, rateAllowed, coalesced, played}) {
-    if (muted) return 'no chime: sound is muted';
-    if (quiet) return 'no chime: opening quiet window';
-    if (flood) return 'no chime: flood mode';
-    if (audioReady === false) return 'no chime: enable browser sound';
-    if (owner !== true) return 'no chime: another tab owns sound';
-    if (rateAllowed === false) return 'no chime: sound rate limit';
-    if (coalesced === false) return 'no chime: merged into the current sound batch';
-    if (played === false) return 'no chime: browser audio could not play';
-    return '';
   }
   // Banner tone (2026-10-07 desk review item 3): CRITICAL is URGENT; any warn item (STALE PRICE: stop and target not watched)
   // is red DANGER, never a green NOTE; green only when every item is good news (target reached). Pure.
@@ -492,18 +443,20 @@
   const marketOpenFor = mode => !['PRE_OPEN', 'CLOSED', 'HOLIDAY'].includes(String(mode || 'UNKNOWN'));
 
   // ── T-394.3 sound ownership (docs/designs/T-394-app-shell.md §5; docs/reviews/2026-10/ux-T-394-review.md must-fix 3) ──
-  // Exactly ONE MarketMind tab plays alert sounds: a Desk tab if one is open, otherwise the most recently focused tab.
+  // Exactly ONE MarketMind tab plays alert sounds: a tab that can sound first (T-3111: `audio`, its AudioContext is running: a
+  // hidden Desk tab nobody clicked outranked a visible tab with sound on, so nothing played), then a Desk tab, then the most recently focused tab.
   // Every tab writes one small record to localStorage and runs the same election, so all of them agree without a leader
   // (T-1758: the framed Desk and its parent-verdict rule are gone with the old Desk, T-1645). Sound only: every banner,
   // flash and title change stays in every tab. No storage (blocked): each tab owns itself (never silent by error).
   const OWNER_PREFIX = 'mm-sound-peer:';
   const OWNER_STALE_MS = 90000;   // longer than Chrome's 1-minute timer alignment for long-hidden tabs; a closed tab removes its record
   const OWNER_BEAT_MS = 10000;
-  // Pure: the winning record id, or null. Desk records first; then the most recent focus; then the smaller id (stable tie).
+  // Pure: the winning record id, or null. Records whose audio runs first; then Desk records; then the most recent focus; then the smaller id (stable tie).
   function electSoundOwner(peers, now, staleMs = OWNER_STALE_MS) {
     const live = (Array.isArray(peers) ? peers : []).filter(p => p && p.id && Number.isFinite(Number(p.seen)) && now - Number(p.seen) <= staleMs);
     if (!live.length) return null;
-    const pool = live.some(p => p.desk) ? live.filter(p => p.desk) : live;
+    const heard = live.some(p => p.audio) ? live.filter(p => p.audio) : live;
+    const pool = heard.some(p => p.desk) ? heard.filter(p => p.desk) : heard;
     pool.sort((a, b) => (Number(b.focusedAt) || 0) - (Number(a.focusedAt) || 0) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
     return String(pool[0].id);
   }
@@ -511,7 +464,7 @@
   // the caller calls beat() on its own tick and onStorage() from the window 'storage' event (both tested in node).
   function createSoundOwner(env = {}) {
     const prefix = env.prefix || OWNER_PREFIX, staleMs = env.staleMs || OWNER_STALE_MS, now = env.now || (() => Date.now());
-    const self = {id: str(env.id) || `t-${Math.random().toString(36).slice(2, 10)}`, desk: Boolean(env.desk), focusedAt: Number(env.focusedAt) || 0};
+    const self = {id: str(env.id) || `t-${Math.random().toString(36).slice(2, 10)}`, desk: Boolean(env.desk), focusedAt: Number(env.focusedAt) || 0, audio: false};
     let owner = false, winner = null, stopped = false;
     const store = () => env.storage || null;
     const remove = key => { try { if (store()) store().removeItem(key); } catch { /* storage blocked */ } };
@@ -547,9 +500,10 @@
     return {
       get id() { return self.id; },
       beat, elect,
-      // patch: {desk, focusedAt}
+      // patch: {desk, focusedAt, audio}
       update(patch = {}) {
         if ('desk' in patch) self.desk = Boolean(patch.desk);
+        if ('audio' in patch) self.audio = Boolean(patch.audio);
         if ('focusedAt' in patch) self.focusedAt = Number(patch.focusedAt) || 0;
         return beat();
       },
@@ -607,11 +561,57 @@
     if (eff.repeat && (played || eff.severity === 'critical')) { rec.plays = 1; rec.nextRepeat = now + eff.repeat.every_s * 1000; }
     return rec;
   }
+  // T-3092 (owner 6 Nov 2026: "control the flow but dont block them all"): how loudly ideas arrive, never whether they are
+  // listed. Per window (alerts.yaml idea_flow) the rings_per_window ideas shown first (the server's order, not a quality
+  // score: on screen 'shown first', never 'best') keep their own sound; a Ready,
+  // verified idea always does and takes no place; the rest give up their sound to ONE notice per window that names the
+  // count and direction ("+6 more bullish ideas"). Every effect stays in the list. No rank = last in the order, never silent.
+  // No valid policy (alerts.yaml invalid or an old server): every idea rings. Stateless, so every tab and a reload agree. Pure.
+  function groupWords(members) {
+    const by = new Map();
+    for (const m of members) by.set(m.direction || '', (by.get(m.direction || '') || 0) + 1);
+    const parts = [...by].sort((a, b) => b[1] - a[1]).map(([word, n]) => `+${n} more${word ? ` ${word}` : ''}`);
+    return `${parts.join(', ')} idea${members.length === 1 ? '' : 's'}`;
+  }
+  function applyFlow(effects, flow) {
+    const w = Number(flow && flow.window_seconds), max = Number(flow && flow.rings_per_window);
+    if (!(w > 0) || !(max >= 0)) return effects;
+    const buckets = new Map();
+    for (const e of effects) {
+      if (!e.everyEvent || e.verified || e.lapsed || !Number.isFinite(e.firedAt)) continue;
+      const key = Math.floor(e.firedAt / (w * 1000));
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(e);
+    }
+    const groups = [];
+    for (const [key, list] of buckets) {
+      const order = [...list].sort((a, b) => (b.rank ?? -Infinity) - (a.rank ?? -Infinity) || a.firedAt - b.firedAt || String(a.id).localeCompare(String(b.id)));
+      const rest = order.slice(max);
+      if (!rest.length) continue;
+      const sound = rest.some(e => e.isNew && e.sound) ? 'chime' : null;
+      for (const e of rest) { e.flow = 'grouped'; e.sound = null; }
+      const id = `ideas:${key}`, text = groupWords(rest), first = rest[0];
+      groups.push({id, event: 'IDEA_GROUP', severity: 'warn', symbol: '', positionId: '', category: '', tradingsymbol: '', source: 'group', level: null,
+        label: text, text, banner: true, hold: false, parts: {subject: '', message: text, late: ''}, type: '', at: Math.max(...rest.map(e => e.firedAt)), ideaId: '',
+        detail: text, visual: rest.every(e => e.visual === 'none') ? 'none' : 'static', sound, repeat: null, period_ms: first.period_ms, count: first.count,
+        dedupe: id, why: [], isNew: Boolean(sound), everyEvent: true,   // T-3114: every member that gave up its sound rings the notice (each only once: it is then handled)
+        flow: 'group',
+        members: rest.map(e => ({id: e.id, direction: e.direction}))});
+    }
+    return groups.length ? [...effects, ...groups] : effects;
+  }
+  // T-3092: the ids an evaluation has handled, written to the day's fired set. A sound still queued (``waiting``: its turn has
+  // not come, or the browser's audio is locked) is not handled yet: it plays then, also after a reload (T-3114: your trades'
+  // sounds too). T-3114: a Ready alert no longer ready is not handled: it rings if it becomes Ready again. Pure.
+  const handledIds = (effects, waiting) => (effects || [])
+    .filter(e => e.isNew && e.visual !== 'none' && !e.lapsed && !(waiting && waiting.has(e.id))).map(e => e.id);
   // T-1181: the app-wide CRITICAL banner rule (web shell banner and the top-bar count): a critical event, or a stop
   // approaching on a held trade. Here, in the one alert rule module, so no page keeps its own copy. Pure.
-  const isBannerEffect = e => Boolean(e) && e.visual !== 'none' && (e.severity === 'critical' || e.event === 'STOP_APPROACHING');
-  const api = {rowStop, alertId, isBannerEffect, PREFS_KEY, readSoundPrefs, soundPrefsValue, soundAction, soundButton, approachingIds, armRepeats, outputBus, toneLength, soundTimes, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
-    SOUND_PRIORITY, COALESCE_MS, coalesce, newIdeaIds, chimeAllowed, istHHMM, ideaSubject, rankOf, newIdeaSound, ideaSoundNote, chimeSuppressionReason,
+  // T-3114: an effect still open: not resolved, acknowledged, snoozed or too old (plan). Pure.
+  const isOpenEffect = e => Boolean(e) && e.visual !== 'none';
+  const isBannerEffect = e => Boolean(e) && e.visual !== 'none' && (e.severity === 'critical' || e.event === 'STOP_APPROACHING' || (e.everyEvent === true && e.flow !== 'grouped'));
+  const api = {rowStop, alertId, isBannerEffect, isOpenEffect, PREFS_KEY, readSoundPrefs, soundPrefsValue, soundAction, soundButton, approachingIds, armRepeats, outputBus, toneLength, soundTimes, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
+    SOUND_PRIORITY, COALESCE_MS, coalesce, trySound, istHHMM, applyFlow, groupWords, handledIds,
     OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, electSoundOwner, createSoundOwner, synth,
     MERGE_WINDOW_MS, sameEvent, mergeAlertLines, capLines};
   module.exports = api;

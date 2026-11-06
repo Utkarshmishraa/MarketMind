@@ -92,6 +92,9 @@ def joined(body: dict) -> dict:
             ev = row.get("event_check")
             if isinstance(ev, dict) and isinstance(ev.get("events"), list):
                 ev["events"] = [shared["events"][i] for i in ev["events"]]
+            gate = row.get("risk_gate")   # T-3115: a gate check's words, sent once
+            if isinstance(gate, dict) and isinstance(gate.get("checks"), list):
+                gate["checks"] = [{**(shared.get("checks") or {}).get(ch["name"], {}), **ch} for ch in gate["checks"]]
     return body
 
 
@@ -114,7 +117,7 @@ def test_desk_monitor_with_60_pending_cards_is_under_the_budget(realistic):  # n
         assert not {"config_source", "hard_failures", "unavailable"} & set(row["risk_gate"])
         assert all("passed" not in ch for ch in row["risk_gate"]["checks"])
         if "event_check" in row:
-            assert not {"coverage", "unavailable", "notes", "checklist_item"} & set(row["event_check"])
+            assert not {"coverage", "unavailable", "notes", "checklist_item", "symbol"} & set(row["event_check"])
     # nothing is lost: the default body and the case-file detail read keep every trimmed field
     full = {r["event_id"]: r for r in _entry_rows(c.get(MONITOR).json())}
     one = entry_ids[0]
@@ -136,9 +139,9 @@ def test_view_desk_rows_keep_every_field_the_desk_reads(realistic):  # noqa: F81
     for row in rows:
         old = full[row["event_id"]]
         for k in ("event_id", "status", "category", "event_at", "received_at", "title", "symbol", "segment", "test",
-                  "contract_state", "reward_risk", "rr_used", "rr_basis", "decided_at", "decision_note", "provenance",
-                  "decision_snapshot"):
+                  "contract_state", "reward_risk", "rr_used", "rr_basis", "decided_at", "decision_note", "provenance"):
             assert k in row and row[k] == old[k], k
+        assert "decision_snapshot" not in row                            # T-3153: no desk reader (guarded below)
         assert row.get("blocked_by") == old.get("blocked_by")            # present only on a blocked card
         pay = row["payload"]
         for k in ("event_type", "symbol", "price", "side", "kind", "mode", "idea_id", "contract", "backtest_gate"):
@@ -176,14 +179,16 @@ def test_no_desk_reader_uses_a_trimmed_field():
     """If a desk script starts reading a trimmed field, this fails: take it out of DESK_LIST_TRIM first."""
     patterns = [r"\blevel_inputs\b", r"\bshort_rule\b", r"detail\??\.evidence\b", r"approval\??\.(override|why)\b",
                 r"\bconfig_source\b", r"\bhard_failures\b", r"risk_gate\??\.unavailable\b", r"\.passed\b",
-                r"\bchecklist_item\b", r"(event_check|\bev)\??\.(coverage|unavailable|notes)\b",
+                r"\bchecklist_item\b", r"(event_check|\bev)\??\.(coverage|unavailable|notes|symbol)\b",
+                r"\bmin_override_chars\b", r"risk_gate\??\.event_type\b",   # T-3115
+                r"\bdecision_snapshot\b",   # T-3153
                 r"\[['\"](level_inputs|short_rule|override|why|config_source|hard_failures|passed)['\"]\]"]
     for name in DESK_READERS:
         text = name.read_text(encoding="utf-8")
         for pattern in patterns:
             hit = re.search(pattern, text)
             assert hit is None, f"{name.name} reads {hit.group(0)!r}"
-    assert set(read_views.DESK_LIST_TRIM) == {"payload.detail", "approval", "risk_gate", "risk_gate.checks",
+    assert set(read_views.DESK_LIST_TRIM) == {"row", "payload.detail", "approval", "risk_gate", "risk_gate.checks",
                                                  "event_check"}
 
 
@@ -201,3 +206,80 @@ def test_desk_trim_is_a_copy_and_leaves_other_fields_alone():
     assert read_views.desk_trim({"event_id": "e2"}) == {"event_id": "e2"}
     ev = {"flag": None, "state": "OK", "detail": "d", "coverage": [], "unavailable": [], "notes": [], "checklist_item": {}}
     assert read_views.desk_trim({"event_check": ev})["event_check"] == {"flag": None, "state": "OK", "detail": "d"}
+
+
+# T-3115: a real day reaches about 184 open idea alerts (T-3092 lists every one). Stated budgets for that day, 60 cards plus
+# 180 alerts: view=desk under 450,000 B (the 400,000 B of the 60-card body plus 120 more alerts, about 330 B each, measured
+# 437,467 B); view=alerts, the rail's poll on every page, under 100,000 B (measured 91,151 B).
+OPEN_ALERTS, DESK_180_BUDGET, ALERTS_180_BUDGET = 180, 450_000, 100_000
+
+
+def _idea_alerts(body: dict) -> list[dict]:
+    return [a for a in body["alerts"] if a.get("idea_id")]
+
+
+def test_180_open_idea_alerts_stay_under_their_budgets(realistic):  # noqa: F811
+    c, store = realistic
+    entry_ids, _ = seed_desk(store)
+    for n in range(OPEN_ALERTS - len(entry_ids)):   # the day's other ideas: card gone, alert still open
+        event_id = f"gone{n:04d}"
+        sym = f"Y26OCT{100 + n}CE"
+        store.inbox.accept(event_id=event_id, source="IDEAS", category="OPTION_IDEA", title=f"IDEA · {sym} (SIMULATED)",
+                           message="SIMULATED", symbol="Y", event_at=at("10:00").isoformat(),
+                           payload={"idea_id": event_id, "event_type": "IDEA", "kind": "OPTION", "mode": "ALERT",
+                                    "side": "BUY", "symbol": "Y", "price": 10.0, "contract": contract(sym, 5000 + n),
+                                    "detail": {"stop": 8.0, "targets": [11.0]}})
+        store.inbox.lapse(event_id, "SIMULATED: past its window")
+    desk = c.get(MONITOR, params={"view": "desk"})
+    assert len(_idea_alerts(desk.json())) == OPEN_ALERTS
+    print(f"T-3115 180 alerts: view=desk {len(desk.content)} B")
+    assert len(desk.content) < DESK_180_BUDGET, len(desk.content)
+    rail = c.get(MONITOR, params={"view": "alerts"})
+    assert len(_idea_alerts(rail.json())) == OPEN_ALERTS
+    print(f"T-3115 180 alerts: view=alerts {len(rail.content)} B")
+    assert len(rail.content) < ALERTS_180_BUDGET, len(rail.content)
+
+
+def test_an_idea_alert_row_keeps_what_its_readers_use_and_no_stored_copy(realistic):  # noqa: F811
+    """T-3115. Old: every idea row carried alert_detail and the service's bookkeeping, about 1.15 KB a row."""
+    c, store = realistic
+    seed_desk(store, entry=2, watch=0)
+    rows = _idea_alerts(c.get(MONITOR).json())
+    assert len(rows) == 2
+    for row in rows:
+        assert {"event_id", "event_type", "event_at", "alert_key", "idea_id", "tradingsymbol", "verification", "tier",
+                "card"} <= set(row)
+        assert not {"alert_detail", "alert_id", "fire_no", "data_as_of", "data_age_s", "data_source", "expires_at", "acked",
+                    "alert_state", "status", "kind", "segment", "position_id", "fired_at", "title", "category"} & set(row)
+        assert row["verification"]["text"]            # stamped from the stored detail before it left the row
+    for view in ("desk", "alerts"):                   # the rail reads either: its levels and focus need the card
+        alerts = _idea_alerts(c.get(MONITOR, params={"view": view}).json())
+        assert {a["alert_key"] for a in alerts} == {a["alert_key"] for a in rows}
+        assert all(a["card"]["event_id"] for a in alerts)
+
+
+def test_another_alert_row_keeps_its_detail():
+    """T-3115: serviceAlertText reads alert_detail of a service kind (SIGNAL_INVALIDATED, LIQUIDITY_*, MONITORING_FAILED)."""
+    from ideas.alerts import feed
+    row = {"status": "ALERT_ONLY", "kind": "MONITORING_FAILED", "event_id": "m", "alert_detail": {"causes": ["PASS_FAILED"]}}
+    assert feed.trim_idea_rows([row]) == [row]
+
+
+def test_a_gate_checks_words_are_sent_once_and_a_check_keeps_its_own():
+    """T-3115: the module rule of monitor_shared for label / unit."""
+    def check(name, **more):
+        return {"name": name, "status": "PASS", **more}
+    words = {"label": "Bid-ask spread", "unit": "percent"}
+    body = {"queue": {"items": [{"risk_gate": {"checks": [check("spread", **words)]}},
+                                {"risk_gate": {"checks": [check("spread", **words)]}},
+                                {"risk_gate": {"checks": [check("spread", label="Own words", unit="percent")]}},
+                                {"risk_gate": {"checks": [check("spread", label="Bid-ask spread")]}}]}}
+    out = monitor_shared.share(copy.deepcopy(body))
+    assert out["shared"]["checks"] == {"spread": words}
+    rows = [r["risk_gate"]["checks"][0] for r in out["queue"]["items"]]
+    assert rows[0] == check("spread")
+    assert rows[2] == check("spread", label="Own words")
+    assert rows[3] == check("spread", unit=None)      # had no unit: never borrows one
+    back = joined(out)["queue"]["items"]
+    assert back[0]["risk_gate"]["checks"][0] == check("spread", **words)
+    assert back[2]["risk_gate"]["checks"][0] == check("spread", label="Own words", unit="percent")

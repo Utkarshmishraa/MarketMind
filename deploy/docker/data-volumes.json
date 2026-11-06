@@ -36,7 +36,8 @@
     {"host_dir": "archive-outbox", "why": "read on the HOST by Mirror-Archive.ps1 (copies to the external drive)"},
     {"host_dir": "restart-requests", "why": "T-1519: ideas writes the owner's restart request file; the HOST watchdog reads it (one small file)"}
   ],
-  "safety": {"volume": "safety", "keep": 3, "window_ist": ["09:00", "16:00"], "interval_minutes": 60},
+  "safety": {"volume": "safety", "keep": 1, "window_ist": ["09:00", "16:00"], "interval_minutes": 60},
+  "compact": {"day": "Saturday", "time_ist": "10:00", "every_days": 7, "retry_minutes": 60, "why": "T-3026: weekly compact of the disk files (Install-CompactDisks.ps1); it skips itself if anything runs"},
   "after_close": {"folder": "local-data\\volume-backup", "keep_days": 1, "times_ist": ["16:10"], "external_copy": "E:\\MarketMind-Backups"},
   "compaction": {"volume": "orchestrator-state", "database": "orchestrator-observability.sqlite3", "tmp": ".compact-tmp",
                  "min_free_mb": 200, "min_free_ratio": 0.2,

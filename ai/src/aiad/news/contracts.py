@@ -73,16 +73,16 @@ class SymbolEvidence(BaseModel):
     confidence: Literal["high", "medium"]
 
 
-class AiSummary(BaseModel):
-    """T-2151: a story's AI summary, written after the close by the news_summaries job from the story's own title and
-    source text only. Always labelled with the provider and model that wrote it; a reading aid, never a trade signal.
-    A story without one has `ai_summary` None (not summarised yet), never a placeholder text."""
+class StoryReport(BaseModel):
+    """T-3099: one outlet's report of a story on a read (aiad.news.grouping.merged_story). `summary` is that report's own
+    text, "" when its feed gave only the headline."""
     model_config = ConfigDict(extra="forbid")
-    text: str = Field(min_length=1, max_length=1200)
-    provider: str = Field(min_length=1, max_length=40)
-    model: str = Field(min_length=1, max_length=120)
-    created_at: str
-    withheld: bool = False   # T-2227: the output guard withheld the model's text; `text` says so in plain words
+    dedup_key: str
+    title: str
+    publisher: str = ""
+    url: str | None = None
+    published_at: str | None = None
+    summary: str = ""
 
 
 class NewsEvidence(BaseModel):
@@ -105,7 +105,12 @@ class NewsEvidence(BaseModel):
     market_cap_bucket: str = "LARGE"
     india_impact: list[dict[str, str]] = Field(default_factory=list)
     rank_score: float = 0.0
-    ai_summary: AiSummary | None = None    # T-2151: None = not summarised yet
+    # T-3099, set on a read, never stored. detail: SOURCE_TEXT = `summary` is the feed's own text; HEADLINE_ONLY = the
+    # feeds gave only the headline. published_at is the newest report's time, first_reported_at the oldest's.
+    detail: Literal["SOURCE_TEXT", "HEADLINE_ONLY"] | None = None
+    first_reported_at: str | None = None
+    reports: list[StoryReport] = Field(default_factory=list)
+    report_count: int = 1
 
 
 class PageInfo(BaseModel):
@@ -146,6 +151,8 @@ class NewsPage(BaseModel):
     market_mood: MarketMood = Field(default_factory=MarketMood)
     ingestion: Ingestion = Field(default_factory=Ingestion)
     fetched_at: str | None = None          # the last successful ingestion run
+    reports_total: int = 0                 # T-3099: the stored reports behind `total` stories
+    hidden_not_news: int = 0               # T-3099: price pages, sport and film left out (grouping.is_not_news)
     retention_days: int = RETENTION_DAYS_DEFAULT
     writer: str = "aiad"
 

@@ -36,10 +36,10 @@ test('Review views: results by day, why no alert, flaws, alert history, and watc
   assert.equal(flaws.rows[0].verdict.key, 'NONE');
   assert.equal(flaws.rows[0].uncheckedTitle, '2 × r');
   assert.equal(R.flawsView({status: 'EMPTY', reason: 'none yet'}).empty, 'Not available yet: none yet');
-  const al = R.alertsView({count: 1, by_tier: {critical: 1}, items: [{event_at: '2026-10-16T11:29:00+05:30', tier: 'critical', event_type: 'STOP_HIT', tradingsymbol: 'X', shown: true, capped: true, summary: 's'}]}, 10);
+  const al = R.alertsView({count: 1, by_tier: {critical: 1}, items: [{event_at: '2026-10-16T11:29:00+05:30', tier: 'critical', event_type: 'STOP_HIT', tradingsymbol: 'X', acked: true, capped: true, summary: 's'}]}, 10);
   assert.equal(al.capText, 'Alerts/day cap: 10 (change it in the ? menu; your own-trade alerts are never capped)');
   // Part 9: the last cell opens the alert on Charts at its time (the one alert link)
-  assert.deepEqual(al.blocks[0].rows[0], ['11:29', 'critical', 'stop hit', 'X', 'shown · capped', 's',
+  assert.deepEqual(al.blocks[0].rows[0], ['11:29', 'critical', 'stop hit', 'X', 'seen · over the cap', 's',
     {href: '/chart?symbol=X&kind=stock&tf=5minute&date=2026-10-16&at=2026-10-16T05%3A59%3A00.000Z&replay=stop+hit', text: 'Chart ›'}]);
   assert.equal(R.alertsCsvHref('/api/ideas', '2026-10-16'), '/api/ideas/alerts/history.csv?date=2026-10-16');
   const w = R.watchingView([{key: 'pick:1', kind: 'pick', name: 'SIMSTK1', sub: 'sub', metric: null, chip: {text: 'WATCHING'}, flags: []}]);

@@ -16,6 +16,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence
 
+from shared.contracts.kite_names import INDEX_SPOT_NAMES
 from .bars import IST, to_ist
 from .spool import ReplayStats, day_dir, mark_compacted, replay_spool_seq
 from .types import Bar
@@ -27,6 +28,13 @@ PART_NAME = "part.parquet"
 # T-1066 (owner 19 Oct: one full copy of the data on D:, archived nightly to the external drive): ticks and 1-minute
 # bars are kept (None = never deleted; they were deleted after 30 / 400 days). A caller may still pass a limit.
 DEFAULT_RETENTION_DAYS = {"ticks": None, "bars_1m": None}   # no config key exists (config.py is strict)
+# T-3002 (6 Nov trace): an index trades no volume (its ticks carry none, Kite's candles say 0), but the rules' relative volume
+# needs one, so an index's stored and served ``v`` is its nearest future's (service._release_join, _overlay_index_volume;
+# 0 when the future's minute is missing). It stays, and says so: the bars_1m file's Parquet metadata and /bars body.
+TRADED_VOLUME = "TRADED"
+INDEX_FUTURE_VOLUME = "INDEX_FUTURE"
+_VOLUME_SOURCE_KEY = b"volume_source"
+_INDEX_SYMBOLS = frozenset(INDEX_SPOT_NAMES.values())
 _UNSAFE = re.compile(r"[^A-Za-z0-9_.&-]")
 
 
@@ -112,10 +120,22 @@ class ParquetStore:
         if any(b.tf != "1m" or not b.complete for b in bars):
             raise ValueError("minute archive accepts completed 1m bars only")
         pa, _pq = _pa()
-        table = pa.Table.from_pydict(self._rows(bars), schema=_bars_schema(pa))
+        schema = _bars_schema(pa)
+        if symbol in _INDEX_SYMBOLS:   # T-3002: a reader of the file can tell this volume is not the index's own
+            schema = schema.with_metadata({_VOLUME_SOURCE_KEY: INDEX_FUTURE_VOLUME.encode()})
+        table = pa.Table.from_pydict(self._rows(bars), schema=schema)
         path = self.part_path("bars_1m", symbol, day)
         self._atomic_table(table, path)
         return path
+
+    def bars_volume_source(self, symbol: str, day: date) -> Optional[str]:
+        """T-3002: what ``v`` means in a stored day (None: no file). A file from before the label is read by its symbol."""
+        _pa_, pq = _pa()
+        path = self.part_path("bars_1m", symbol, day)
+        if not path.exists():
+            return None
+        label = (pq.read_schema(path).metadata or {}).get(_VOLUME_SOURCE_KEY)
+        return label.decode() if label else INDEX_FUTURE_VOLUME if symbol in _INDEX_SYMBOLS else TRADED_VOLUME
 
     def read_bars(self, symbol: str, day: date) -> List[Bar]:
         _pa_, pq = _pa()

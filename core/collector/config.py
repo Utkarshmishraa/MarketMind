@@ -61,6 +61,15 @@ SCHEMA: dict[str, Any] = {
         "index_volume_from": _leaf("str", choices=("FUT",)),
         "core_indices": _leaf("list_str"),         # T-1314: pinned index quotes (F&O root or NSE index tradingsymbol)
         "core_fno_underlyings": _leaf("bool"),     # T-1314: pin every F&O stock underlying of the instrument master
+        "stream_stocks": {                         # T-3050: liquid stocks on the socket for tick tape and 1m bars only
+            "enabled": _leaf("bool"),
+            "max_stocks": _leaf("int", _nonneg),
+            "lookback_sessions": _leaf("int", _pos),
+            "min_sessions": _leaf("int", _pos),
+            "min_price": _leaf("float", _nonneg),
+            "min_avg_turnover_cr": _leaf("float", _nonneg),
+            "evening_list": _leaf("bool"),         # owner 7 Nov 2026: tonight's list for tomorrow; the turnover rank is the fallback
+        },
     },
     "ws": {
         "connections": _leaf("int", lambda x: x == 1),
@@ -71,6 +80,8 @@ SCHEMA: dict[str, Any] = {
         "stale_after_s": _leaf("float", _pos),
         "symbol_live_after_s": _leaf("float", _pos),   # review 23 Oct: per-symbol liveness for idle-minute completion
         "watch_max": _leaf("int", lambda x: 0 <= x <= 3000),   # T-1314: Kite 3000 instruments / connection
+        "instrument_ceiling": _leaf("int", lambda x: 1 <= x <= 3000),   # T-3050: all pinned + ws.watch_max stay inside it
+        "instrument_warn_pct": _leaf("float", lambda x: 0 < x <= 100),  # T-3050: health warns at this share of Kite's limit
     },
     "leases": {                                   # T-1552 / T-1553 stage 3: option contracts leased into the stream
         "enabled": _leaf("bool"),

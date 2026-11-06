@@ -1,0 +1,3 @@
+{"evaluated_at":"2026-11-06","exploratory":true,"layer_a_combinations_tried":27236,"layer_b_combinations_tried":8226062,"note":"any candidate promoted later carries this total","shuffles":200,"study":"backtest.tools.setup_search","ticket":"T-3121"}
+{"evaluated_at":"2026-11-07","exploratory":true,"note":"on top of the T-3121 search total; any candidate promoted later carries both","settings_tried_per_setup":{"1":786,"2":839,"3":479,"4":553,"5":295,"6":305,"7":541},"study":"backtest.tools.setup_tuning","ticket":"T-3146"}
+{"evaluated_at":"2026-11-07","exploratory":true,"layer_b_combinations_tried":132256,"note":"any candidate promoted later carries this total; on top of the T-3121 total","shuffles":200,"study":"backtest.tools.owner_method_study","ticket":"T-3154"}

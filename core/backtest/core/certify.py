@@ -33,6 +33,10 @@ market type no longer needs its own 200 trades and the per-cell trial count no l
    2026 option pricing benchmark: the model's premiums gave about Rs 180 a trade more than the recorded ones) asks for
    exactly this, so the rule is unchanged; the readers of this report label a MODELLED cell's figures as an UPPER
    BOUND from the one benchmark value (backtest/model_bound.py, backtest.yaml modelled_premium_benchmark).
+5. T-2756: a STORED_DAILY_SURVIVORS trade (universe from stored daily bars, blind to delisted stocks) is never counted:
+   not in a development or holdout minimum, not in a gate cell (stats.certifying_rows). A cell with only such trades is
+   SURVIVORS_ONLY (no record, no holdout look, no trial). No threshold changes. FO_LIST_MONTHLY trades are MODELLED, so
+   rule 4 already keeps them out.
 
 Trades come from ``trades.jsonl`` of the last ``run --gate``; certification runs only when the latest completed gate
 run was built for the live config version (otherwise the trades may belong to another configuration).
@@ -63,13 +67,14 @@ from backtest import trial_ledger
 from backtest.baseline import holm
 from backtest.core import data_root, load_config
 from backtest.core.gate_rules import ALL_MARKETS
-from backtest.core.stats import (LABELLED, cell_metrics, certify_exit, gate_cells, judged_rows, known_as_of,
-                                      layer_key, month_folds)
+from backtest.core.stats import (LABELLED, cell_metrics, certify_exit, certifying_rows, gate_cells, judged_rows,
+                                      known_as_of, layer_key, month_folds)
 from backtest.splits import (calibration_sessions, embargo_sessions, embargoed_split, horizon_embargo,
                                load_validation, widen_embargo)
 from strategy_lab.stats import deflated_sharpe_from_returns, pbo_cscv
 
 CERTIFIED, FAILED = "CERTIFIED", "FAILED"
+SURVIVORS_ONLY = "SURVIVORS_ONLY"
 
 
 def kind_of(layer: str) -> str:
@@ -258,6 +263,16 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
             entry.update(status="MODELLED_SCREEN_ONLY",
                          note="modelled evidence may only hold; certification needs real-option trades")
             continue
+        # T-2756: a STORED_DAILY_SURVIVORS trade never counts: the cell must clear every minimum without them
+        kept = certifying_rows(rows)
+        if len(kept) < len(rows):
+            entry["survivors_excluded"] = len(rows) - len(kept)
+        if not kept:
+            entry.update(status=SURVIVORS_ONLY,
+                         note="every trade comes from the stored-daily universe, which cannot see delisted stocks: "
+                              "evidence with its label, never a certification")
+            continue
+        rows = kept
         # T-1581: the cell's gap before its holdout is at least its longest labelling horizon (a 10-session stock
         # idea entered on the last development day must not be scored on holdout bars); development is unchanged
         cell_split = widen_embargo(split_result, horizon_embargo(rows, validation))
@@ -301,7 +316,7 @@ def certify(trades: list[dict], gate: dict, cache_cfg: dict, validation: dict, l
     passing = benjamini_hochberg(p_values, q)
     # Modelled cells are display-only screens, not certification attempts. They
     # must not consume trial numbers or inflate the multiple-testing ledger.
-    trial_results = [row for row in results if not screen_only(row["layer"])]
+    trial_results = [row for row in results if not screen_only(row["layer"]) and row.get("status") != SURVIVORS_ONLY]
     cumulative_trials = int(prior_trials) + len(trial_results)
     # Deflated Sharpe Ratio (report only, no gate): variance of the trial Sharpe ratios over every run's trials
     sharpes = list(prior_trial_sharpes or []) + [s for s in (trial_sharpe(r.get("development")) for r in trial_results)

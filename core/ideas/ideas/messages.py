@@ -14,10 +14,13 @@ TEST_LABEL = "🧪 TEST / HISTORICAL REPLAY — not a live recommendation"
 LATE_LABEL = "⏰ LATE"
 LATE_DETAIL_KEY = "late_detection"
 # T-1339 alert-quality gate (fails closed): an entry detected more than monitoring.max_entry_age_minutes after its bar
-# CLOSED (or with an unreadable bar / detection time) carries detail[MISSED_DETAIL_KEY]; it is stored as evidence and
-# reaches the owner only as one information row (MISSED_EVENT), never as an approvable entry.
+# CLOSED (or with an unreadable bar / detection time) carries detail[MISSED_DETAIL_KEY]; it is never an approvable entry.
+# T-3110 (owner 6 Nov 2026): it reaches the owner as its entry alert, saying how late (entries.late_words), shown last.
 MISSED_DETAIL_KEY = "missed_entry"
-MISSED_EVENT = "ENTRY_MISSED"
+# T-3110: the info row of an event a data-safety rule keeps from being an entry (IdeaStore._not_offered). No sound.
+NOT_OFFERED_EVENT = "NOT_OFFERED"
+# T-3110: the plain lines an entry row states besides its verification status (payload key; desk_action reads it)
+IDEA_LINES_KEY = "idea_lines"
 # T-1339: a successor of an idea whose entry already reached the owner is shown as one information row, never as a
 # second IDEA / ACTIVATED.
 LEVELS_CORRECTED_EVENT = "LEVELS_CORRECTED"
@@ -81,9 +84,10 @@ def _initial_stop(idea: Idea) -> float | None:
 
 
 def net_result(idea: Idea, event: IdeaEvent, costs: dict | None) -> dict:
-    """T-1222: net R after costs of the whole tracked position (one lot) closed at ``event.price``.
-    R = (exit - entry) x lot - round-trip charges (option_charges, the one formula), over (entry - initial stop) x lot.
-    ``{"net_r": None, "reason": ...}`` when any input is missing: never a made-up figure."""
+    """T-1222 / T-3132 (finding 4): net R of the whole tracked position (one lot) closed at ``event.price``, from the one net
+    of a trade (option_charges.trade_net), at the card's prices with both sides' measured spread estimate: no quote is read
+    when this message goes out, so it can differ from the evening's ledger, which prices the recorded quotes. Over
+    (entry - initial stop) x lot. ``{"net_r": None, "reason": ...}`` when any input is missing: never a made-up figure."""
     if idea.kind != "OPTION" or not idea.contract:
         return {"net_r": None, "reason": "charges are modelled for options only"}
     if not isinstance(costs, dict) or not costs:
@@ -94,23 +98,26 @@ def net_result(idea: Idea, event: IdeaEvent, costs: dict | None) -> dict:
         return {"net_r": None, "reason": "entry, stop or lot size unknown"}
     import option_charges
     exchange = str(idea.contract.get("exchange") or "").upper()
-    charges = option_charges.round_trip(entry, exit_price, lot, costs, exchange if exchange in ("BFO", "BSE") else None,
-                                        idea.contract.get("tradingsymbol"))
-    if charges is None:
-        return {"net_r": None, "reason": "a charge rate is missing"}
-    net_r = ((exit_price - entry) * lot - charges) / ((entry - stop) * lot)
-    return {"net_r": round(net_r, 2), "charges": charges, "lot": int(lot)}
+    money = option_charges.trade_net(entry, exit_price, int(lot), costs, risk=entry - stop,
+                                     exchange=exchange if exchange in ("BFO", "BSE") else None,
+                                     symbol=idea.contract.get("tradingsymbol"), at_entry=idea.entry_at, at_exit=event.at)
+    if money["net_rupees"] is None:
+        return {"net_r": None, "reason": "a charge rate or a measured spread is missing"}
+    return {"net_r": round(money["net_r"], 2), "net_rupees": money["net_rupees"], "charges": money["charges"],
+            "spread_estimate": money["slippage"], "lot": int(lot)}
 
 
 def result_line(idea: Idea, event: IdeaEvent, costs: dict | None) -> str:
-    """The standard close line: gross premium move, targets reached, net R after costs (or 'not computed')."""
+    """The standard close line: gross premium move, targets reached, net R after charges and the estimated spread at the
+    card's prices (or 'not computed')."""
     d = event.detail or {}
     parts = [f"📊 Result: {pct(d['return_pct'])} gross" if isinstance(d.get("return_pct"), (int, float)) else "📊 Result:"]
     if idea.targets:
         hit = len(idea.targets) if d.get("final") else d.get("targets_hit", idea.targets_hit)
         parts.append(f"targets reached {hit} of {len(idea.targets)}")
     res = net_result(idea, event, costs)
-    parts.append(f"net {res['net_r']:+.2f} R after costs (1 lot of {res['lot']}, charges {rupee_price(res['charges'])})"
+    parts.append(f"net {res['net_r']:+.2f} R after charges and estimated spread, at card prices (1 lot of {res['lot']}, "
+                 f"charges {rupee_price(res['charges'])}, spread {rupee_price(res['spread_estimate'])})"
                  if res["net_r"] is not None else f"net R after costs: not computed ({res['reason']})")
     return " · ".join(parts)
 
@@ -390,6 +397,10 @@ def render(idea: Idea, event: IdeaEvent, test: bool = False, costs: dict | None 
                  f"{idea.symbol} closed {side} the invalidation level {rupee_price(d['invalidation'])}"
                  f" (spot {rupee_price(d['underlying'])}).",
                  f"Exit at the current premium {rupee_price(event.price)} ({pct(d['return_pct'])}). Idea closed."]
+    elif event.type == "TIME_EXIT" and d.get("next_open"):   # T-3164: a My strategy held overnight
+        lines = [f"⌛ Next-open exit — {label}",
+                 "This plan holds overnight and ends at the next session's open.",
+                 f"Exit at {rupee_price(event.price)} ({pct(d['return_pct'])}). Idea closed."]
     elif event.type == "TIME_EXIT" and d.get("reason") == PLAN_EXIT_REASON:   # T-2348: flat by the plan exit
         when = (d.get("plan_exit_at") or "")[11:16]
         lines = [f"⌛ Plan exit — {label}",

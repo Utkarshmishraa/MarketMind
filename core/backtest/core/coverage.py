@@ -133,6 +133,21 @@ def series_sessions(cache: Cache, kind: str, symbol: str, keep: int = 2) -> dict
     return out
 
 
+def holds_session(cache: Cache, kind: str, symbol: str, session: str) -> bool:
+    """T-2891: does the series hold bars of ``session`` (YYYY-MM-DD)? Only the session year's partition and the plain files
+    are read, searched as text; the whole history (eight yearly gzip files per symbol) is never parsed for this."""
+    files, parts = _series_files(cache, kind, symbol)
+    needle = f'"{session}T'.encode()
+    for path in [*(p for p in parts if p.name.startswith(session[:4])), *files]:
+        try:
+            with (gzip.open(path, "rb") if path.suffix == ".gz" else open(path, "rb")) as handle:
+                if needle in handle.read():
+                    return True
+        except (OSError, EOFError):
+            continue
+    return False
+
+
 def _head_session(path: Path) -> str | None:
     """The first session of a cache file (candles are stored in time order): its first 4 KB, at most 64 KB when a
     header comes first."""

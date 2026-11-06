@@ -420,30 +420,6 @@ def build(ctx: SimpleNamespace) -> None:
             if fact:
                 item[card_readiness.NOW_KEY] = fact
 
-    def mark_side_capped(store: IdeaStore, items: list[dict]) -> None:
-        """T-2014: item[desk_action.SIDE_CAP_NOW] = the same-side cap decision in force for the card's idea, when the
-        cap holds it now (IdeaStore.side_cap_now): the Desk's take-or-watch rule then says "Information only" and the
-        approve route refuses it. Live 30 Oct: 34 capped ACTIVE ideas read "Plan levels only: no entry yet"."""
-        import sqlite3
-
-        from ideas.ideas import desk_action
-        for item in items:
-            item.pop(desk_action.SIDE_CAP_NOW, None)
-        ids = [(i.get("payload") or {}).get("idea_id") for i in items]
-        if not any(ids):
-            return
-        try:
-            now = store.side_cap_now(ids)
-        except sqlite3.Error:   # fail closed: an option card is not takeable while its side cap cannot be read
-            logging.getLogger(__name__).warning("side_cap_read_failed", exc_info=True)
-            for item, idea_id in zip(items, ids):
-                if idea_id and str((item.get("payload") or {}).get("kind") or "").upper() == "OPTION":
-                    item[desk_action.SIDE_CAP_NOW] = {"capped": True, "unreadable": True}
-            return
-        for item, idea_id in zip(items, ids):
-            if idea_id in now and now[idea_id]["capped"]:
-                item[desk_action.SIDE_CAP_NOW] = now[idea_id]
-
     async def annotate_gate(store: IdeaStore, items: list[dict], mode: str, full=None, use_cache: bool = True) -> None:
         """The one card annotation (_annotate_rows) plus the display premiums. T-1316 (live 22 Oct: /monitor views and
         /inbox each ran the same per-card annotation at once on the 2-CPU decisions container): a live read
@@ -452,7 +428,6 @@ def build(ctx: SimpleNamespace) -> None:
         each card once. The approval and detail reads (use_cache=False) and replay rows always compute fresh."""
         if mode == "live" and store is live:   # T-1731: before the row keys and the full / light split read it
             await asyncio.to_thread(mark_held_windows, items, catalogue_snapshot()[0])
-            await asyncio.to_thread(mark_side_capped, store, items)
             await asyncio.to_thread(mark_readiness, store, items)
             from ideas import news_in_play   # T-2778: the advisory "stock in play" label (RESEARCH, never a gate)
             await news_in_play.mark(items)

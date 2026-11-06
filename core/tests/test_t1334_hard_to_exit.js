@@ -28,16 +28,15 @@ const src = queue => ({session: {mode: 'LIVE', calendar_verified: true, schedule
   monitor: {version: 'v1', view: 'desk', config: {}, alerts_policy: {enabled: false}, active: [], waiting: [], alerts: [],
     queue: {items: [], blocked: [], hard_to_exit: [], held: [], watch: [], ...queue}}});
 
-test('T-2111: a hard-to-exit card is Watch only with its liquidity reason: HARD TO EXIT chip, no sound, no Approve', () => {
+test('T-2111: a hard-to-exit card is Watch only with its liquidity reason: HARD TO EXIT chip, no Approve', () => {
   const take = card('OK3', {desk_action: 'TAKE', why_take: 'Backtest +₹420/lot after costs · Risk checks pass'});
   const h3 = thin('H3', {desk_action: 'WATCH', watch_reason: 'Too little volume: 2 lots (min 100)'});
-  const d = M.buildDesk({...src({items: [take], hard_to_exit: [h3]}), soundNote: () => 'top-ranked'}, {now: NOW});
+  const d = M.buildDesk(src({items: [take], hard_to_exit: [h3]}), {now: NOW});
   const row = d.byKey.get('q:H3');
   assert.deepEqual(row.chip, {text: 'HARD TO EXIT', tone: 'act'});
   assert.equal(row.approval.mode, 'none', 'old code: approvable with a written reason (Take with care)');
   assert.equal(row.approval.reason, 'Being tested on paper: Too little volume: 2 lots (min 100).');
   assert.equal(row.hardToExit, thinLine);
-  assert.equal(row.soundNote, 'hard to exit: skipped, no sound');
   const lane = id => d.lanes.find(l => l.id === id);
   assert.deepEqual(lane('watch').rows.map(r => r.key), ['q:H3']);
   assert.deepEqual(lane('decide').rows.map(r => r.key), ['q:OK3'], 'only the TAKE card is Ready to take');
@@ -61,5 +60,5 @@ test('a skipped hard-to-exit card counts as failed a gate, never as alerted', ()
   assert.equal(line[0].alerted, 1);
   assert.match(line[0].why, /listed under Being tested on paper with its one blocking reason\./);
   assert.match(line[0].why, /The backtest result is shown on every card as advice, never as a block/);   // owner D-011, 29 Oct (T-2261)
-  assert.match(line[0].why, /Only an idea that passes every check is Ready,/);
+  assert.match(line[0].why, /Every new idea and its entry reached make a sound and state whether they are verified/);
 });

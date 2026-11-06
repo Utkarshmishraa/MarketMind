@@ -29,8 +29,9 @@ describe('T-2574 the page tabs fit the header; the rest are in a More menu', () 
 
   it('System keeps the open tab and every tab that still fits, in order; the rest fold into More', () => {
     const health = foldTabs(pageTabs('/system', '', true));
-    expect(labels(health.shown)).toEqual(['Health', 'Kite and accounts', 'Services and jobs', 'AI']);
-    expect(labels(health.more)).toEqual(['Storage and settings', 'Dev board']);
+    // T-3103: header.tabChars 56 holds Backtest's six tabs, and with them Dev board here
+    expect(labels(health.shown)).toEqual(['Health', 'Kite and accounts', 'Services and jobs', 'AI', 'Dev board']);
+    expect(labels(health.more)).toEqual(['Storage and settings']);
     for (const view of SYSTEM_VIEWS) {
       const {shown, more} = foldTabs(pageTabs('/system', view, true));
       expect(shown.some((t) => t.active), `${view}: the open tab is drawn`).toBe(true);
@@ -52,7 +53,7 @@ describe('T-2574 the page tabs fit the header; the rest are in a More menu', () 
     const html = renderToStaticMarkup(<Strip pages={[{href: '/system', label: 'System', active: true}]} tabs={pageTabs('/system', '', true)}
       now={NOW} pollMs={1000} />);
     expect(html).toContain('data-testid="page-tabs-more"');
-    expect(html).toContain('aria-label="More tabs: Storage and settings, Dev board"');
+    expect(html).toContain('aria-label="More tabs: Storage and settings"');
     expect(html).not.toMatch(/class="ui-tab"[^>]*>Storage and settings</);
     const backtest = renderToStaticMarkup(<Strip pages={[]} tabs={pageTabs('/backtesting', '', true)} now={NOW} pollMs={1000} />);
     expect(backtest).not.toContain('page-tabs-more');

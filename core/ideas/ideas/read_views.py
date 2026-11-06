@@ -208,11 +208,15 @@ def project(value: Any, spec: Any) -> Any:
 # check's `passed` flag (its `status` says the same), and the event check's coverage table, its unavailable / notes
 # lists and checklist copy (the case file shows its `flag` / `state` / `detail` line). Everything stays on GET /api/ideas/inbox/{event_id} and on
 # the default /monitor body.
-DESK_LIST_TRIM = {"payload.detail": ("level_inputs", "evidence", "short_rule"),
-                  "approval": ("override",),
-                  "risk_gate": ("config_source", "hard_failures", "unavailable", "hard_unavailable"),
+# T-3115: also no reader: approval.min_override_chars (Settings reads it from risk.yaml), the gate's event_type and the event
+# check's symbol (copies of the row's own).
+# T-3153: row.decision_snapshot has no reader in core/web (25 B a row, null on an open card): it pays for the idea's cost numbers.
+DESK_LIST_TRIM = {"row": ("decision_snapshot",),
+                  "payload.detail": ("level_inputs", "evidence", "short_rule"),
+                  "approval": ("override", "min_override_chars"),
+                  "risk_gate": ("config_source", "hard_failures", "unavailable", "hard_unavailable", "event_type"),
                   "risk_gate.checks": ("passed",),
-                  "event_check": ("coverage", "unavailable", "notes", "checklist_item")}
+                  "event_check": ("coverage", "unavailable", "notes", "checklist_item", "symbol")}
 
 
 def _without(block, keys) -> Any:
@@ -221,7 +225,7 @@ def _without(block, keys) -> Any:
 
 def desk_trim(item: dict) -> dict:
     """T-566: a queue row without DESK_LIST_TRIM (a copy; the computed body is shared with the default view)."""
-    out = dict(item)
+    out = _without(item, DESK_LIST_TRIM["row"])
     pay = out.get("payload")
     if isinstance(pay, dict) and isinstance(pay.get("detail"), dict):
         out["payload"] = {**pay, "detail": _without(pay["detail"], DESK_LIST_TRIM["payload.detail"])}
@@ -274,7 +278,7 @@ DESK_HELD_BACKTEST_KEYS = {
 }
 # T-2243 (live 29 Oct 12:36: view=desk 416,924 B with 89 held cards, ~4 KB each, budget 400,000 B): what else a held card
 # carried that its list card never shows (pinned by test_t2243_desk_held_list):
-# - no reader in core/web at all: the market-alignment block (~455 B), the side-cap block, the late-detection block
+# - no reader in core/web at all: the market-alignment block (~455 B), the late-detection block
 #   (~200 B), the display quote's own bookkeeping (display_only, age_s, source, read, cache_age_s);
 # - read only by the case file, which takes the card's full records from GET /inbox/{event_id} when it opens
 #   (desk-model.js withCaseDetail: payload.detail / backtest_gate / backtest_hold, plain, idea_status): every idea reason
@@ -282,7 +286,7 @@ DESK_HELD_BACKTEST_KEYS = {
 #   line never shows (the interval and the session count), the plain block's next step and rupees (the list card draws
 #   its four answers and the chase warning), the status reason (the held chip's tooltip is the card's own backtest line).
 # The default /monitor body keeps everything; the lanes and their rows are not changed (T-1972).
-DESK_HELD_LIST_CUT = {"payload": ("intraday_regime", "side_cap"),
+DESK_HELD_LIST_CUT = {"payload": ("intraday_regime",),
                       "payload.detail": ("late_detection",),
                       "backtest_hold.figures": ("ci_high", "ci_low", "sessions"),
                       "quote_display": ("display_only", "age_s", "source", "read", "cache_age_s"),
@@ -484,10 +488,15 @@ def desk_view(result: dict) -> dict:
 
 # T-1269 contract: view=alerts carries, under the FULL body's own key names, only the fields the app shell's global
 # alerts read (core/web/components/alerts-global/model.js evaluate / criticalAlertKeys / bannerItems, useGlobalAlerts.js,
-# through the Desk's alerts-fx.js classify / plan / newIdeaIds / newIdeaSound), so the shell runs the same rules on it.
+# through the Desk's alerts-fx.js classify / plan), so the shell runs the same rules on it.
 ALERTS_VIEW_ALERT_KEYS = ("event_id", "alert_key", "event_type", "tier", "category", "event_at", "position_id",
                           "idea_id", "name", "tradingsymbol", "symbol", "title",
-                          "service")   # T-2126: a watchdog service alert's compact block (alerts/ops_facts.VIEW_KEYS)
+                          "service",   # T-2126: a watchdog service alert's compact block (alerts/ops_facts.VIEW_KEYS)
+                          "verification", "direction_exposure", "direction", "rank", "order_note",   # T-3092: status, flow order
+                          "my_strategy",   # T-3144: the setup's name on the alert
+                          "idea_cost",   # T-3153: [rupees, share %, sessions]; words in lib/position-levels.js
+                          "card",   # T-3114: the idea's Desk card in any lane (the rail's levels line and link)
+                          "fired_at")
 ALERTS_VIEW_DERIVED_KEYS = ("alert_key", "kind", "event_type", "position_id", "title", "tradingsymbol")
 ALERTS_VIEW_DERIVED_DETAIL = ("quote_age_seconds", "level")
 # position_id / key / name / tradingsymbol / link.idea_id: alert to position match; current_stop / stop / ltp: the banner
@@ -503,13 +512,13 @@ ALERTS_VIEW_EVIDENCE_KEYS = ("state", "reason")   # T-2513: the Trades evidence 
 TRAIL_EVENT_TYPES = ("STOP_TRAILED", "TRAIL_MOVED", "STOP_TO_COST")   # alerts-fx trailHistory (T-1115 banner detail)
 TRAIL_EVENT_KEYS = ("event_type", "type", "kind", "event_at", "at", "created_at")
 TRAIL_STOP_KEYS = ("previous_stop", "old_stop", "from", "new_stop", "current_stop", "stop", "to")
-# T-2111: desk_action / ready_alert_key: the shell chimes only a TAKE row whose READY_TO_TAKE alert the server raised
+# T-3092: the rail's idea lines come from the alert rows; a queue row gives them their levels (idea_id, desk_action)
 ALERTS_VIEW_QUEUE_KEYS = ("event_id", "status", "test", "category", "event_type", "tradingsymbol", "side", "symbol",
-                          "desk_action", "ready_alert_key")
+                          "desk_action", "direction_exposure")
 # T-2606: price, detail.stop and risk_1_lot.text: a new idea's "Entry · Stop · Risk 1 lot" line in the rail (alert-box.js
 # ideaLevelsLine through lib/position-levels.js levelsOfItem / riskText), so every page's rail shows it, not only the
 # Desk's (whose view=desk answer carried them). A few numbers per waiting idea.
-ALERTS_VIEW_PAYLOAD_KEYS = ("event_type", "option_type", "side", "underlying", "symbol", "price")
+ALERTS_VIEW_PAYLOAD_KEYS = ("event_type", "option_type", "side", "underlying", "symbol", "price", "idea_id")
 ALERTS_VIEW_DETAIL_KEYS = ("stop",)
 ALERTS_VIEW_CONTRACT_KEYS = ("tradingsymbol", "option_type", "underlying")
 

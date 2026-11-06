@@ -139,6 +139,22 @@ def freeze_at(now: datetime, conf: dict[str, str], root: Path = ROOT, schedule=R
     return hold_at(now, conf.get("FREEZE_START"), conf.get("FREEZE_END"), conf, root, schedule)
 
 
+def collector_deploy_at(now: datetime, conf: dict[str, str], root: Path = ROOT, schedule=READ) -> dict:
+    """THE refusal of a collector change (T-2123; `mm deploy collector` and Run-Docker feed-up ask it): freeze_at, with one
+    dated exception (owner, 7 Nov 2026, Muhurat): inside the freeze on exactly the verified day ops.conf
+    COLLECTOR_SESSION_DEPLOY_ON names, the change is allowed and ``exception`` carries what to print and log. Any other
+    day, a malformed value or an unverified day: the plain freeze, no override. It expires by itself with its date."""
+    h = freeze_at(now, conf, root, schedule)
+    named = str(conf.get("COLLECTOR_SESSION_DEPLOY_ON") or "").strip()
+    allowed = bool(h["held"] and named and named == h.get("day") and h.get("verified"))
+    note = ""
+    if allowed:
+        words = str(conf.get("COLLECTOR_SESSION_DEPLOY_WHY") or "").strip() or "no words recorded"
+        note = (f"dated exception for {named} ({words}): the collector may change inside the freeze today only. "
+                "A restart in session loses the ticks until it is back and costs a back-fill.")
+    return {**h, "held": bool(h["held"]) and not allowed, "exception": note}
+
+
 def machine_role(root: Path = ROOT, conf: dict[str, str] | None = None, hostname: str | None = None,
                  env: dict | None = None, mia_conf: Path = Path("/etc/mia/mia.conf")) -> str:
     """live | dev. Order: MARKETMIND_ROLE env, MIA_ROLE in /etc/mia/mia.conf (ADR-12), hostname listed in

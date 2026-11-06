@@ -23,7 +23,7 @@ describe('a forward paper trial idea on the Desk', () => {
     const d = desk([TRIAL]);
     const row = d.lanes.find(l => l.id === 'watch').rows.find(r => r.ideaId === 'TR1');
     expect(row.desk).toMatchObject({action: 'WATCH'});
-    expect(row.desk.reason).toBe('Being tested on paper: forward paper trial T-2960 (pre-registered); it never alerts and is judged by your proof rule after 30 paper ideas');
+    expect(row.desk.reason).toBe('Being tested on paper: forward paper trial T-2960 (pre-registered); never Ready, judged by your proof rule after 30 paper ideas');
     expect(row.chip.text).toBe('PAPER TRIAL');
     expect(row.sub).toMatch(/paper trial · not your trade$/);
     expect(d.lanes.find(l => l.id === 'decide').rows.some(r => r.ideaId === 'TR1')).toBe(false);

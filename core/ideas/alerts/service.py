@@ -220,7 +220,8 @@ ENTRY_CLOSED_BY = ("IDEA_WITHDRAWN", "IDEA_CANCELLED", "SIGNAL_INVALIDATED", "ID
 
 def entry_closers(cfg: dict) -> dict[str, tuple[str, ...]]:
     """kind -> the entry kinds it resolves: the alerts.yaml supersedes rows that name an entry kind, else the defaults."""
-    named = {k: tuple(x for x in v if x in ENTRY_KINDS) for k, v in (cfg.get("supersedes") or {}).items()}
+    named = {k: tuple(x for x in v if x in ENTRY_KINDS) for k, v in (cfg.get("supersedes") or {}).items()
+             if k not in ENTRY_KINDS}   # T-3092: ACTIVATED replacing its IDEA row in the rail closes no idea
     return {k: v for k, v in named.items() if v} or {k: ENTRY_KINDS for k in ENTRY_CLOSED_BY}
 
 
@@ -231,6 +232,7 @@ def _resolve_idea_entries(conn: sqlite3.Connection, fact: Fact, now: datetime, c
     kinds = closers.get(fact.kind) or closers.get(tier_kind(fact.kind))
     if not kinds or not fact.idea_id or fact.entry:
         return
+    kinds = (*kinds, READY_TO_TAKE)   # T-3092: "Ready, verified" is in the feed now; it ends with its idea
     rows = _dicts(conn.execute(f"SELECT alert_id, state, expires_at FROM alerts WHERE idea_id=? AND kind IN"
                                f" ({','.join('?' * len(kinds))}) AND state IN ('FIRING','ACKED')", (fact.idea_id, *kinds)))
     for row in rows:
@@ -363,16 +365,6 @@ def report_inbox_row(conn: sqlite3.Connection, item: dict, now: datetime | None 
     return report_in(conn, tracked_idea(conn, linked_trade(conn, fact)), now, bus)
 
 
-def report_reopened_row(conn: sqlite3.Connection, item: dict, now: datetime | None = None, bus=None) -> dict | None:
-    """T-2014: an inbox row raised from information only to PENDING_APPROVAL after intake (Inbox.reopen_in) is judged
-    again like a new row. Its earlier NOT_ALERT verdict was about the old status, so it is dropped first (a real alert
-    recorded for the row stays, and the report is then a DUPLICATE of it)."""
-    if not has_tables(conn):
-        return None
-    conn.execute("DELETE FROM alert_refs WHERE producer_ref=? AND decision=?", (item["event_id"], NOT_ALERT))
-    return report_inbox_row(conn, item, now, bus)
-
-
 def tracked_idea(conn: sqlite3.Connection, fact: Fact) -> Fact:
     """AT-8 (T-1042): an unheld idea's STOP_HIT is ACTION only while the trader tracks the idea (a WAITING_ENTRY or
     ENTERED link: alert_budget.TRACKED_LINK_STATES); facts.from_inbox tiers it INFO without that knowledge, so it is
@@ -430,9 +422,11 @@ def resolve_keys(conn: sqlite3.Connection, keys: Iterable[str]) -> dict[str, str
     for start in range(0, len(ids), 400):
         chunk = ids[start:start + 400]
         marks = ",".join("?" * len(chunk))
-        direct = {r[0] for r in conn.execute(f"SELECT alert_id FROM alerts WHERE alert_id IN ({marks})", chunk)}
-        refs = dict(conn.execute(f"SELECT producer_ref, alert_id FROM alert_refs WHERE alert_id IS NOT NULL AND"
-                                 f" producer_ref IN ({marks})", chunk).fetchall())
+        # one sqlite3 step per read (T-2673: the day's history resolves every row's key on each read)
+        direct = set(json.loads(conn.execute(f"SELECT json_group_array(alert_id) FROM alerts WHERE alert_id IN ({marks})",
+                                             chunk).fetchone()[0]))
+        refs = dict(json.loads(conn.execute(f"SELECT json_group_array(json_array(producer_ref, alert_id)) FROM alert_refs"
+                                            f" WHERE alert_id IS NOT NULL AND producer_ref IN ({marks})", chunk).fetchone()[0]))
         for key, base in wanted.items():
             if base in direct:
                 out[key] = base
@@ -504,6 +498,58 @@ def current_keys(conn: sqlite3.Connection, ids: Iterable[str]) -> dict[str, str]
     """alert id -> its current ``alert_key`` (``id`` for the first firing, ``id#n`` after a re-fire)."""
     rows, _ = _rows_and_refs(conn, {i for i in ids if i}) if has_tables(conn) else ({}, {})
     return {aid: alert_key(aid, row["fire_no"]) for aid, row in rows.items()}
+
+
+# T-3102 (owner 6 Nov 2026, scope: Chrome on the desktop): what became of an alert's Chrome notification, in the alert's own
+# append-only log. Written by the tab that owns sound and read back on System. No row at all = no owner tab handled it.
+NOTIFY_SHOWN, NOTIFY_CLICKED, NOTIFY_NOT_SHOWN = "NOTIFY_SHOWN", "NOTIFY_CLICKED", "NOTIFY_NOT_SHOWN"
+DELIVERY_ACTIONS = (NOTIFY_SHOWN, NOTIFY_CLICKED, NOTIFY_NOT_SHOWN)
+
+
+def record_delivery(conn: sqlite3.Connection, key: str, action: str, reason: str = "", now: datetime | None = None) -> bool:
+    """One row per firing and action (a second tab, or a repeat after a reload, adds nothing). False: the key names no
+    alert of the service (a browser-only check)."""
+    if action not in DELIVERY_ACTIONS:
+        raise ValueError(f"unknown delivery action {action!r}")
+    now = now or _now()
+    aid = resolve_keys(conn, [key]).get(key) if has_tables(conn) else None
+    row = get(conn, aid) if aid else None
+    if row is None:
+        return False
+    done = conn.execute("SELECT 1 FROM alert_events WHERE alert_id=? AND action=? AND at>=? LIMIT 1",
+                        (aid, action, row["fired_at"])).fetchone()
+    if done is None:
+        _event(conn, aid, now, action, None, reason)
+    return True
+
+
+def _delivery_of(conn: sqlite3.Connection, row: dict) -> dict:
+    """One firing's chain, from its log rows since it fired: shown, clicked (or why not shown), then Seen."""
+    events = {r[0]: (r[1], r[2]) for r in conn.execute(
+        "SELECT action, MIN(at), MIN(reason) FROM alert_events WHERE alert_id=? AND at>=? AND action IN (?,?,?) GROUP BY action",
+        (row["alert_id"], row["fired_at"], *DELIVERY_ACTIONS))}
+    return {"alert_id": row["alert_id"], "kind": row["kind"], "symbol": row["symbol"], "severity": row["severity"],
+            "fired_at": row["fired_at"], "shown_at": events.get(NOTIFY_SHOWN, (None,))[0],
+            "in_group": events.get(NOTIFY_SHOWN, (None, None))[1] == "grouped",
+            "clicked_at": events.get(NOTIFY_CLICKED, (None,))[0],
+            "not_shown": events.get(NOTIFY_NOT_SHOWN, (None, None))[1], "seen_at": row["acked_at"]}
+
+
+def delivery_read(conn: sqlite3.Connection, session: str, key: str | None = None) -> dict:
+    """GET /api/ideas/alerts/delivery: one alert's chain when ``key`` names it, the session's last chain and its counts.
+    Counts: the critical and action firings of the session; ``no_record`` = no tab of the owner handled the firing."""
+    rows = _dicts(conn.execute("SELECT alert_id, kind, symbol, severity, fired_at, acked_at FROM alerts WHERE session=? AND"
+                               " severity IN ('critical','action') AND test=0 ORDER BY fired_at DESC", (session,)))
+    chains = [_delivery_of(conn, r) for r in rows]
+    handled = [c for c in chains if c["shown_at"] or c["not_shown"]]
+    aid = resolve_keys(conn, [key]).get(key) if key and has_tables(conn) else None
+    one = _dicts(conn.execute("SELECT alert_id, kind, symbol, severity, fired_at, acked_at FROM alerts WHERE alert_id=?", (aid,))) if aid else []
+    return {"alert": _delivery_of(conn, one[0]) if one else None, "last": handled[0] if handled else None,
+            "today": {"alerts": len(chains), "shown": sum(1 for c in chains if c["shown_at"]),
+                      "clicked": sum(1 for c in chains if c["clicked_at"]),
+                      "not_shown": sum(1 for c in chains if c["not_shown"] and not c["shown_at"]),
+                      "seen": sum(1 for c in chains if c["shown_at"] and c["seen_at"]),
+                      "no_record": len(chains) - len(handled)}}
 
 
 def is_critical_alert(conn: sqlite3.Connection, key: str) -> bool:
@@ -815,16 +861,6 @@ def _absent_positions(conn: sqlite3.Connection, still_open: set[str], now: datet
     return sorted(str(r[0]) for r in rows if str(r[0]) not in still_open)
 
 
-def _thin_ideas(conn: sqlite3.Connection, idea_ids: set[str]) -> frozenset[str]:
-    """T-1335: the ideas whose first shown quote was THIN (idea_alert_snapshots.quote_verdict, ideas/journal.py)."""
-    if not idea_ids or not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='idea_alert_snapshots'").fetchone():
-        return frozenset()
-    marks = ",".join("?" * len(idea_ids))
-    rows = conn.execute(f"SELECT DISTINCT idea_id FROM idea_alert_snapshots WHERE quote_verdict='THIN' AND idea_id IN ({marks})",
-                        tuple(idea_ids)).fetchall()
-    return frozenset(str(r[0]) for r in rows)
-
-
 def _known_liquidity(conn: sqlite3.Connection, rows: list[dict], open_ids, subjects: list[dict] | None) -> dict:
     """T-2002: {position subject: the thin read the user was already told}: the last firing of this session's
     LIQUIDITY_WORSENED that is no longer open, else the THIN quote its linked idea was shown with (the buy's
@@ -867,9 +903,7 @@ def report_liquidity_in(conn: sqlite3.Connection, subjects: list[dict] | None, n
     rows = _dicts(conn.execute(f"SELECT {','.join(COLUMNS)} FROM alerts WHERE producer=? AND session=?",
                                (LIQUIDITY_WATCH, session)))
     open_ids = frozenset(r["alert_id"] for r in rows if effective_state(r, now) in OPEN_STATES)
-    ideas = {str(s.get("idea_id")) for s in subjects or [] if s.get("idea_id")}
-    facts_now, clears = liquidity_watch(subjects, now, cfg, open_ids, frozenset(r["alert_id"] for r in rows),
-                                        _thin_ideas(conn, ideas), _known_liquidity(conn, rows, open_ids, subjects))
+    facts_now, clears = liquidity_watch(subjects, now, cfg, open_ids, _known_liquidity(conn, rows, open_ids, subjects))
     counts: dict[str, int] = {}
     bucket = int(now.timestamp() // 60)   # one evidence ref per minute per alert (bounded audit rows)
     for aid in clears:
@@ -973,12 +1007,12 @@ def _held_hold(conn: sqlite3.Connection, idea_id: str | None) -> dict | None:
 
 
 def _thin_quote(conn: sqlite3.Connection, idea_id: str | None) -> dict | None:
-    """The idea's first shown quote when it was THIN (idea_alert_snapshots, the same rule as _thin_ideas)."""
-    if not idea_id or not _thin_ideas(conn, {str(idea_id)}):
+    """The idea's first shown quote when it was THIN (idea_alert_snapshots.quote_verdict, ideas/journal.py)."""
+    if not idea_id or not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='idea_alert_snapshots'").fetchone():
         return None
     row = conn.execute("SELECT spread_pct, quote_as_of FROM idea_alert_snapshots WHERE idea_id=? AND quote_verdict='THIN'"
                        " ORDER BY first_shown_at LIMIT 1", (idea_id,)).fetchone()
-    return {"spread_pct": row[0], "as_of": row[1]} if row else {"spread_pct": None, "as_of": None}
+    return {"spread_pct": row[0], "as_of": row[1]} if row else None
 
 
 def advisory_hold_line(hold: dict) -> str:
