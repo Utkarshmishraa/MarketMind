@@ -37,7 +37,7 @@ vi.mock('@/hooks/useAiModel', () => ({useAiModel: () => read(F.model), useStartA
 vi.mock('@/hooks/useBacktest', () => ({useBacktestFamilies: () => read(F.families), useStrategyRegister: () => read(F.register)}));
 vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: () => read(F.paper)}));
 vi.mock('@/hooks/usePerformance', () => ({usePerformance: () => read(F.performance), useResearchSummary: () => read(F.summary)}));   // T-2642
-vi.mock('@/components/backtesting/ResearchLoop', () => ({useResearchLoopCard: () => null}));   // T-2733 (own test)
+vi.mock('@/components/backtesting/ResearchLoop', () => ({useResearchLoopCard: () => null, postAction: async () => ({})}));   // T-2733 (own test)
 vi.mock('@/hooks/useTestMode', () => ({useTestMode: () => ({status: null})}));
 vi.mock('@/hooks/useUserStrategies', () => ({useStrategyCatalogue: () => read(F.catalogue), useUserStrategies: () => read(F.strategies),
   useUserStrategyResults: () => read(F.runs), useSaveStrategy: () => ({mutateAsync: async () => ({}), isPending: false, error: null}),
