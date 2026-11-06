@@ -165,6 +165,18 @@ def test_rows_only_from_development_bars_through_the_guard():
     assert "study.development_bars(cache.bars(" in text and "holdout_once" not in text and "trial_ledger.register" not in text
 
 
+def test_friction_is_one_replaceable_table():
+    time_code = np.array([0, 1, 2, 3, 4])
+    held = {"r": np.array([1.0] * 5), "atr_pct": np.array([0.5] * 5), f"c{ss.DIM_NAMES.index('time')}": time_code}
+    assumed = ss.net_rows(held, "STOCK", ss.FRICTION_ASSUMED)
+    assert assumed == pytest.approx(1.0 - ss.ec.COST_PCT_OF_SPOT / 0.5) and ss.FRICTION_ASSUMED["label"] == "ASSUMED"
+    measured = {"label": "MEASURED", "rows": [{"who": "stock", "moneyness": "*", "time": "first 45 min", "premium": "*", "spot_pct": 0.2, "stress_spot_pct": 0.0},
+                                              {"who": "*", "moneyness": "*", "time": "*", "premium": "*", "spot_pct": 0.1, "stress_spot_pct": 0.0}]}
+    got = ss.net_rows(held, "STOCK", measured)
+    assert got[0] == pytest.approx(0.6) and got[1] == pytest.approx(0.8)
+    assert ss.net_rows(held, "NIFTY", measured)[0] == pytest.approx(0.8)
+
+
 def test_cell_ids_round_trip():
     cell = ss.cell_id(8, 3, 1, 4, 2)
     parts = ss.cell_parts(cell)

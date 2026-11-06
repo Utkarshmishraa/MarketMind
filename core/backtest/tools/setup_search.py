@@ -58,9 +58,15 @@ SPLITS = (((2016, 2017, 2018, 2019), (2020,)), ((2016, 2017, 2018, 2019, 2020), 
           ((2016, 2017, 2018, 2019, 2020, 2021), (2022,)), ((2016, 2017, 2018, 2019, 2020, 2021, 2022), (2023, 2024)))
 YEARS = tuple(range(2016, 2025))
 TOP_PER_CELL = 40
-STRESS_SPOT_PCT = {"stock": 0.08, "index": 0.024}  # alert_filter_lab.STRESS_EXTRA_PCT, 2 sides x premium 2 % of spot / delta 0.5
-LABEL = ("EXPLORATORY search. Layer B: underlying move net of a 0.07 % of spot yardstick, no option premium, stocks = today's F&O list "
-         "(survivorship), development sessions only, no holdout spent. Layer A: recorded real premiums, kept apart.")
+# Friction is one replaceable table: rows are read in order, the first match wins, "*" matches anything. Costs come off at search time from
+# the rows' gross R and ATR, so a rerun with a measured table (--friction, T-3132) rebuilds no feature. On replay bars only who and time of
+# day can be told apart (the underlying has no contract), so moneyness and premium stay "*" here. spot_pct: the cost of a trade; stress_spot_pct:
+# on top of it. Both ASSUMED: 0.9 % slippage per side on a premium of about 2 % of spot at delta 0.5; stress 1 % (stock) and 0.3 % (index) per side.
+FRICTION_ASSUMED = {"label": "ASSUMED", "rows": [
+    {"who": "stock", "moneyness": "*", "time": "*", "premium": "*", "spot_pct": ec.COST_PCT_OF_SPOT, "stress_spot_pct": 0.08},
+    {"who": "index", "moneyness": "*", "time": "*", "premium": "*", "spot_pct": ec.COST_PCT_OF_SPOT, "stress_spot_pct": 0.024}]}
+LABEL = ("EXPLORATORY search. Layer B: underlying move net of friction, no option premium, stocks = today's F&O list (survivorship), development "
+         "sessions only, no holdout spent. Layer A: recorded real premiums, kept apart. Every indicator threshold and period is a PARAMETER UNDER TEST, not a fact.")
 
 # A dimension: its options, and which codes pass each. Option 0 is always "off". The last code is "unknown": it passes only "off".
 DIMS: dict[str, dict] = {
@@ -304,8 +310,26 @@ def run_split_cells(work: Path) -> None:
     print(f"{len(cells)} cells, {len(rows['cell'])} rows", flush=True)
 
 
-def net_of(r: np.ndarray, atr_pct: np.ndarray) -> np.ndarray:
-    return ec.net_r(r, atr_pct)
+def load_friction(path: Path | None) -> dict:
+    return json.loads(path.read_text(encoding="utf-8")) if path else FRICTION_ASSUMED
+
+
+def friction_of(table: dict, who: str, time_code: np.ndarray, field: str = "spot_pct") -> np.ndarray:
+    """The friction in % of spot per row: the first table row matching who and time of day."""
+    kind = "stock" if who == "STOCK" else "index"
+    labels = list(DIMS["time"]["options"])[1:]
+    per_code = []
+    for code in range(DIMS["time"]["codes"]):
+        label = labels[code] if code < len(labels) else None
+        row = next(r for r in table["rows"] if r["who"] in (kind, "*") and r["time"] in (label, "*"))
+        per_code.append(row[field])
+    return np.array(per_code, dtype=float)[time_code]
+
+
+def net_rows(held: dict, who: str, table: dict) -> np.ndarray:
+    """Net R of each row under the friction table. Nothing else depends on friction."""
+    cost = friction_of(table, who, held[f"c{DIM_NAMES.index('time')}"])
+    return np.asarray(held["r"], dtype=float) - cost / np.asarray(held["atr_pct"], dtype=float)
 
 
 def fold_of_years(day: np.ndarray) -> np.ndarray:
@@ -415,9 +439,10 @@ def split_masks(splits=SPLITS) -> tuple[list[np.ndarray], list[np.ndarray]]:
     return [np.isin(years, s[0]) for s in splits], [np.isin(years, s[1]) for s in splits]
 
 
-def run_search(work: Path, shard: str | None, shuffles: int, max_filters: int) -> None:
+def run_search(work: Path, shard: str | None, shuffles: int, max_filters: int, friction: Path | None = None) -> None:
     """Every cell of this shard; one result file per cell, so a stop loses at most one cell."""
-    out_dir = work / f"r{shuffles}_{max_filters}"
+    table = load_friction(friction)
+    out_dir = work / f"r{shuffles}_{max_filters}_{table['label']}"
     out_dir.mkdir(parents=True, exist_ok=True)
     cells = sorted((work / "cells").glob("*.npz"), key=lambda p: int(p.stem))
     train_masks, test_masks = split_masks()
@@ -427,7 +452,7 @@ def run_search(work: Path, shard: str | None, shuffles: int, max_filters: int) -
             continue
         with np.load(path) as held:
             codes = [held[f"c{i}"] for i in range(len(DIM_NAMES))]
-            y = net_of(held["r"], held["atr_pct"]).astype(np.float64)
+            y = net_rows(held, cell_parts(int(path.stem))["who"], table)
             day = held["day"]
         got = search_cell(codes, y, fold_of_years(day), day, len(YEARS), train_masks, test_masks, MIN_TRAIN, MIN_TEST, MIN_SPLITS, shuffles,
                           seed=int(path.stem), max_filters=max_filters)
@@ -486,14 +511,14 @@ def preset(parts: dict, filters: dict[str, str]) -> tuple[dict, list[str]]:
     return af.validate_config(config), missing
 
 
-def candidate_line(parts: dict, filters: dict[str, str], held: dict, totals: dict, cell: int, score: float, oos_n: int, chosen: int) -> dict:
+def candidate_line(parts: dict, filters: dict[str, str], held: dict, totals: dict, cell: int, score: float, oos_n: int, chosen: int, table: dict) -> dict:
     """Everything the report shows of one combination, from its rows."""
     codes = {name: held[f"c{i}"] for i, name in enumerate(DIM_NAMES)}
     mask = filter_mask(codes, filters)
-    y, r = net_of(held["r"], held["atr_pct"]).astype(np.float64), held["r"].astype(np.float64)
+    y, r = net_rows(held, parts["who"], table), held["r"].astype(np.float64)
     day = held["day"]
     years = np.array([ec.from_day(int(d)).year for d in day])
-    stress = STRESS_SPOT_PCT["index" if parts["who"] != "STOCK" else "stock"] / held["atr_pct"]
+    stress = friction_of(table, parts["who"], held[f"c{DIM_NAMES.index('time')}"], "stress_spot_pct") / held["atr_pct"]
     line = ec.win_line(y[mask], day[mask], draws=500)
     per_year = {str(a): round(float(y[mask & (years == a)].mean()), 3) for a in YEARS if (mask & (years == a)).sum() >= 10}
     regime = {name: round(float(y[mask & (held["regime"] == code)].mean()), 3) for name, code in ec.REGIME_CODES.items() if (mask & (held["regime"] == code)).sum() >= 20}
@@ -508,8 +533,9 @@ def candidate_line(parts: dict, filters: dict[str, str], held: dict, totals: dic
             "positive_years": sum(v > 0 for v in per_year.values()), "regime": regime, "preset": config, "not_in_engine": missing}
 
 
-def run_report(work: Path, shuffles: int, max_filters: int, out: Path, txt: Path, summary: Path | None, record: bool) -> None:
-    results = work / f"r{shuffles}_{max_filters}"
+def run_report(work: Path, shuffles: int, max_filters: int, out: Path, txt: Path, summary: Path | None, record: bool, friction: Path | None = None) -> None:
+    table = load_friction(friction)
+    results = work / f"r{shuffles}_{max_filters}_{table['label']}"
     totals = json.loads((work / "cell_totals.json").read_text(encoding="utf-8"))
     by_part: dict[tuple, list] = defaultdict(list)
     luck: dict[tuple, list] = defaultdict(list)
@@ -524,7 +550,7 @@ def run_report(work: Path, shuffles: int, max_filters: int, out: Path, txt: Path
         cells_done += 1
         luck[key].append([np.nan if v is None else v for v in got["luck"]])
         by_part[key] += [(score, cell, dims, index, n, chosen) for score, dims, index, n, chosen in got["found"]]
-    report: dict = {"label": LABEL, "cells": cells_done, "rows": rows, "tried_combinations": tried, "grid_per_cell": grid_size(max_filters), "full_product_per_cell": full_product(),
+    report: dict = {"label": LABEL, "friction": table, "cells": cells_done, "rows": rows, "tried_combinations": tried, "grid_per_cell": grid_size(max_filters), "full_product_per_cell": full_product(),
                     "max_filters": max_filters, "shuffles": shuffles, "min_train": MIN_TRAIN, "min_test": MIN_TEST, "min_splits": MIN_SPLITS, "splits": SPLITS, "partitions": {}}
     filter_use: dict[str, Counter] = defaultdict(Counter)
     for key in sorted(by_part):
@@ -535,7 +561,7 @@ def run_report(work: Path, shuffles: int, max_filters: int, out: Path, txt: Path
         lines = []
         for score, cell, dims, index, n, chosen in ranked:
             with np.load(work / "cells" / f"{cell}.npz") as held:
-                line = candidate_line(cell_parts(cell), describe(tuple(dims), tuple(index)), {k: held[k] for k in held.files}, totals, cell, score, n, chosen)
+                line = candidate_line(cell_parts(cell), describe(tuple(dims), tuple(index)), {k: held[k] for k in held.files}, totals, cell, score, n, chosen, table)
             line["beats_luck_share"] = round(float((best_luck < score).mean()), 3) if best_luck.size else None
             lines.append(line)
             for f, option in line["filters"].items():
@@ -577,7 +603,7 @@ def _line(c: dict) -> str:
 
 def text_of(report: dict, summary: Path | None) -> str:
     lines = [summary.read_text(encoding="utf-8").rstrip(), ""] if summary and summary.exists() else []
-    lines += [report["label"], f"Layer B: {report['cells']} cells, {report['rows']} rows, {report['tried_combinations']} combinations with enough trades to judge; grid {report['grid_per_cell']} per cell at most {report['max_filters']} filters (full product {report['full_product_per_cell']} per cell). "
+    lines += [report["label"], f"Every net R and stress figure in Layer B rests on the friction table labelled {report['friction']['label']}: {report['friction']['rows']}", f"Layer B: {report['cells']} cells, {report['rows']} rows, {report['tried_combinations']} combinations with enough trades to judge; grid {report['grid_per_cell']} per cell at most {report['max_filters']} filters (full product {report['full_product_per_cell']} per cell). "
               f"{report['shuffles']} shuffled repeats. Minimum: {report['min_train']} trades to choose, {report['min_test']} to score, chosen in {report['min_splits']} of {len(report['splits'])} splits.", ""]
     for name, part in report["partitions"].items():
         lines += [f"== {name}: best {part['real_best']}; by luck alone the best reaches median {part['luck_best_median']}, 95 % {part['luck_best_95']}, most {part['luck_best_max']}; beats luck: {part['beats_luck_95']}"]
@@ -697,6 +723,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path)
     parser.add_argument("--txt", type=Path)
     parser.add_argument("--summary", type=Path)
+    parser.add_argument("--friction", type=Path, help="a measured friction table, same shape as FRICTION_ASSUMED")
     args = parser.parse_args(argv)
     args.work.mkdir(parents=True, exist_ok=True)
     if args.data:
@@ -706,11 +733,11 @@ def main(argv: list[str] | None = None) -> int:
     elif args.split_cells:
         run_split_cells(args.work)
     elif args.search:
-        run_search(args.work, args.shard, args.shuffles, args.max_filters)
+        run_search(args.work, args.shard, args.shuffles, args.max_filters, args.friction)
     elif args.ideas:
         run_ideas(args.data, args.work, args.shuffles)
     elif args.report:
-        run_report(args.work, args.shuffles, args.max_filters, args.out, args.txt, args.summary, args.record)
+        run_report(args.work, args.shuffles, args.max_filters, args.out, args.txt, args.summary, args.record, args.friction)
     print("done", flush=True)
     return 0
 
