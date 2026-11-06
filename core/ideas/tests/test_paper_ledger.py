@@ -142,6 +142,6 @@ def test_t829_no_order_call_in_the_ledger_code():
 def test_t829_costs_are_not_modelled_for_a_short(side):
     row = {"idea_id": "S", "side": side, "entry": 5.0, "stop": 6.0, "targets": [4.0], "levels_valid": True,
            "outcome": "STOP_FIRST", "exit_type": "STOP_HIT", "exit_price": 6.0, "kind": "OPTION", "lot_size": 100,
-           "provenance": "LIVE", "gates": {}, "rule_version": "v@1"}
+           "exit_fill": {"price": 6.0, "basis": "CANDLE", "label": None}, "provenance": "LIVE", "gates": {}, "rule_version": "v@1"}
     out = pl.paper_row(row, DAY.isoformat(), load_costs(), None)
     assert out["gross_r"] == -1.0 and out["net_r"] is None and out["cost_basis"] == "NOT_MODELLED"

@@ -219,7 +219,7 @@ def test_entry_charges_are_estimated_when_fills_were_never_stored():
     from option_charges import load_costs
     from shared.contracts import daily_budget
     from trades import fills_basis
-    costs = load_costs()
+    costs = __import__('option_charges').costs_on_base(load_costs(), None)
     old = fills_basis.open_leg_charges("OPTION", "NRML", "BUY", None, None, None, None, costs, exchange="NFO",
                                        tradingsymbol="NIFTY26NOV23450CE")
     assert old["entry"] is None                              # no estimate asked: unknown stays unknown

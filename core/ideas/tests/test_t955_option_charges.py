@@ -76,16 +76,19 @@ def test_a_sensex_trade_is_charged_the_same_everywhere():
     entry, exit_, lot = 180.0, 240.0, 20
     planning = risk_budget.round_trip_costs(entry, exit_, lot, COSTS, symbol=SENSEX)
     assert planning == option_facts.round_trip_costs(entry, exit_, lot, COSTS, symbol=SENSEX)
-    labelled = costs_for(entry, exit_, lot, 1, COSTS, symbol=SENSEX)
+    from option_charges import costs_on_base
+    old_basis = costs_on_base(COSTS, None)   # the session below is before the first paper cost base: its stored 0.5 %
+    labelled = costs_for(entry, exit_, lot, 1, old_basis, symbol=SENSEX)
     assert labelled["statutory_and_broker"] == planning and labelled["venue"] == "BSE"
     money = session_outcomes._rupees("OPTION", entry, exit_, "BUY", lot, COSTS, SENSEX)
     assert money["costs_rupees_1_lot"] == labelled["total"]
     row = {"idea_id": "S", "side": "BUY", "entry": entry, "stop": 150.0, "targets": [exit_], "levels_valid": True,
            "outcome": "T1_BEFORE_STOP", "exit_type": "T1_HIT", "exit_price": exit_, "kind": "OPTION", "lot_size": lot,
+           "exit_fill": {"price": exit_, "basis": "CANDLE", "label": None},
            "provenance": "LIVE", "gates": {}, "rule_version": "v@1", "symbol": "SENSEX", "tradingsymbol": SENSEX}
     paper = paper_ledger.paper_row(row, "2026-10-16", COSTS, None)
     assert paper["costs_rupees_1_lot"] == labelled["total"]
-    nse_total = costs_for(entry, exit_, lot, 1, COSTS, symbol=NIFTY)["total"]
+    nse_total = costs_for(entry, exit_, lot, 1, old_basis, symbol=NIFTY)["total"]
     assert paper["costs_rupees_1_lot"] < nse_total                       # the BSE fee, not the NSE fee
 
 

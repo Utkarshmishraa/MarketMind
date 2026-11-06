@@ -10,7 +10,7 @@ import pytest
 from ideas import risk_budget as rb
 from shared.contracts import daily_budget
 
-COSTS = rb.load_costs()
+COSTS = __import__('option_charges').costs_on_base(rb.load_costs(), None)   # T-3132: arithmetic on a fixed percent, not about the measured table
 CFG = {"risk_pct": 1.0, "daily_limit_r": 3, "max_capital_per_trade_pct": 4, "confirmed_by_user": True,
        "allowance": {"include_costs": True, "include_slippage": True},
        "expectancy": {"wilson_z": 1.96}}

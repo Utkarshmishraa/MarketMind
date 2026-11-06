@@ -79,6 +79,7 @@ IMPLEMENTATION_FILES = (
     "config/selection.yaml", "config/market_rates.yaml", "config/broker_rules.yaml",   # T-1358: regime labels, rates, MIS
     "config/early_exit.yaml",   # T-2348: the one plan exit time (time_stop.last_exit_ist) the idea lifecycle exits at
     "config/paper_ledger.yaml",   # T-2735: the backtest labels with the paper ledger's newest slippage base
+    "config/friction_table.json",   # T-3132: the measured spread that base reads, and the staged cost filter
     "config/event_calendar.yaml", "config/option_guide.yaml",   # 5 Nov: read by shared/contracts/option_facts.py
     # T-3021: the 44 EMA family runs the live rule's own code, so the rule and its settings are backtest inputs
     "backtest/core/ema44.py", "collector/__init__.py", "collector/bars.py", "collector/config.py",

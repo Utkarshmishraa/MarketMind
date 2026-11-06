@@ -43,8 +43,9 @@ from pathlib import Path
 from statistics import mean, stdev
 
 from ideas.inbox import IDEA_ID_EXPR
-from ideas.paper_ledger import (LABEL, LIVE, PaperLedger, _at, _num, basis_label, cost_base, ledger_path,
-                                       load_costs_config, option_costs, tape_entry_quote)
+from quote_tape import first_side_quote
+from ideas.paper_ledger import (TAPE_WINDOW_S, LABEL, LIVE, PaperLedger, _at, _num, basis_label, cost_base, ledger_path,
+                                       floored_at_trigger, load_costs_config, option_costs)
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
@@ -156,9 +157,9 @@ def held_row(row: dict, hold: dict, tape, costs_cfg: dict | None, multiplier: fl
     """One HELD track row from one LIVE paper-ledger row (dict with paper_ledger columns) and its hold."""
     side = str(row.get("side") or "BUY").upper()
     symbol = row.get("tradingsymbol")
-    quote = tape_entry_quote(tape, symbol, _at(row.get("entry_at")), side)
-    if quote is not None:
-        fill, fill_basis = quote["price"], "TAPE"
+    quote = first_side_quote(tape, symbol, _at(row.get("entry_at")), side, TAPE_WINDOW_S)
+    if quote is not None:   # T-3132: the first ask at or after the entry, floored at the card's trigger
+        fill, fill_basis = floored_at_trigger(quote["price"], _num(row.get("card_entry")), side), "TAPE"
     elif row.get("entry_fill_basis") == "ALERT_QUOTE" and _num(row.get("entry_fill")) is not None:
         fill, fill_basis = _num(row["entry_fill"]), "ALERT_QUOTE"
     else:
@@ -167,7 +168,7 @@ def held_row(row: dict, hold: dict, tape, costs_cfg: dict | None, multiplier: fl
     status = row.get("status") or "OPEN"
     exit_fill = exit_basis = None
     if status == "CLOSED":
-        out = tape_entry_quote(tape, symbol, _at(row.get("exit_at")), "SELL" if side == "BUY" else "BUY")
+        out = first_side_quote(tape, symbol, _at(row.get("exit_at")), "SELL" if side == "BUY" else "BUY", TAPE_WINDOW_S)
         if out is not None:
             exit_fill, exit_basis = out["price"], "TAPE"
         elif _num(row.get("exit_fill")) is not None:
@@ -181,7 +182,8 @@ def held_row(row: dict, hold: dict, tape, costs_cfg: dict | None, multiplier: fl
             spread = {"entry": 0.0 if fill_basis in ("TAPE", "ALERT_QUOTE") else None,
                       "exit": 0.0 if exit_basis == "TAPE" else None}
             base = cost_base(row.get("session"))    # T-1593: the session's paper cost basis
-            parts = option_costs(fill, exit_fill, lot, costs_cfg, spread, symbol or row.get("symbol"), base)
+            parts = option_costs(fill, exit_fill, lot, costs_cfg, spread, symbol or row.get("symbol"), base,
+                                 row.get("entry_at"), row.get("exit_at"))
             if parts["total"] is not None:
                 costs = round(float(parts["total"]), 2)
                 gross = round((exit_fill - fill) * int(lot), 2)

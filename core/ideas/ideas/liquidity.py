@@ -374,6 +374,21 @@ def _cached(tradingsymbol: str) -> tuple[tuple | None, float | None]:
     return hit[1], clk.monotonic() - hit[0]
 
 
+def fresh_answer(tradingsymbol: str):
+    """T-3132: the newest answer this process already holds for a contract, read from memory: never a fetch."""
+    return _cached(tradingsymbol)[0]
+
+
+def answer_spread_pct(answer) -> float | None:
+    """T-3132: the two-sided spread of a quote answer, % of mid (the same figure ``build_quote`` judges); None without one."""
+    quote = answer[0] if isinstance(answer, tuple) and len(answer) == 2 else None
+    leg = quote.get("leg") if isinstance(quote, dict) and isinstance(quote.get("leg"), dict) else {}
+    bid, ask = _num(leg.get("bidprice")), _num(leg.get("askPrice"))
+    if not bid or not ask or bid <= 0 or ask <= bid:
+        return None
+    return round((ask - bid) / ((ask + bid) / 2) * 100, 2)
+
+
 def _fresh_quote(tradingsymbol: str):
     answer, age = _cached(tradingsymbol)
     return answer if answer is not None and age < _ttl() else None

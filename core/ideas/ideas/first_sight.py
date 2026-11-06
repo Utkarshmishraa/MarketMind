@@ -133,7 +133,8 @@ def plain_message(idea: Idea, event, test: bool = False) -> str | None:
 
 
 # ── finding 2: the loss filters' answer at posting ───────────────────────────────────────────────────────────────────
-def stamp_posting_verdict(idea: Idea, guard: dict, market_bars: list[Bar] | None, costs: dict | None) -> None:
+def stamp_posting_verdict(idea: Idea, guard: dict, market_bars: list[Bar] | None, costs: dict | None,
+                          spread_pct: float | None = None) -> None:
     """Store on the IDEA event what ``loss_filters.verdicts`` (the one definition) answers at the posting bar; in enforce
     mode a failing idea then stays out of the inbox (``silence_not_taken``). Nothing about the idea's levels, status or
     activation changes. ``guard``: loss_filters.settings when they apply to this underlying, else {} (nothing stamped)."""
@@ -144,7 +145,8 @@ def stamp_posting_verdict(idea: Idea, guard: dict, market_bars: list[Bar] | None
     checks = loss_filters.verdicts(guard, at=event.at, direction=loss_filters.exposure(contract.get("option_type"), "BUY"),
                                    entry=event.price, t1=event.detail["targets"][0], lot_size=contract.get("lot_size"),
                                    market_bars=market_bars, costs=costs, exchange=contract.get("exchange"),
-                                   symbol=contract.get("tradingsymbol"), tick=contract.get("tick_size"))
+                                   symbol=contract.get("tradingsymbol"), tick=contract.get("tick_size"),
+                                   spread_pct=spread_pct)
     event.detail[POSTING_KEY] = {"mode": guard["mode"], "failed": loss_filters.failed(checks), "checks": checks,
                                  "why": loss_filters.plain(checks)}
     silence_not_taken(idea)

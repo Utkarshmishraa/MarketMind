@@ -85,11 +85,12 @@ def cost_in_r(cost_rupees: float | None, risk_rupees: float | None) -> float | N
     return float(cost_rupees) / float(risk_rupees)
 
 
-def cost_rupees_from_model(entry: float, exit: float, lot_size: int, lots: int = 1, costs_cfg: dict | None = None) -> float:
+def cost_rupees_from_model(entry: float, exit: float, lot_size: int, lots: int = 1, costs_cfg: dict | None = None,
+                           symbol: str | None = None) -> float:
     """Round-trip cost in rupees from config/costs.yaml (charges plus slippage), via option_charges.costs_for."""
     from option_charges import costs_for
     from option_charges import load_costs
-    return float(costs_for(entry, exit, lot_size, lots, costs_cfg or load_costs())["total"])
+    return float(costs_for(entry, exit, lot_size, lots, costs_cfg or load_costs(), symbol=symbol)["total"])
 
 
 def break_even_rate_after_costs(rr: float | None, cost_r: float | None) -> float | None:

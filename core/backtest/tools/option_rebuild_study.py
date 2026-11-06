@@ -156,7 +156,7 @@ def liquid(spreads: dict, underlying: str) -> bool:
 
 def costs_with(costs_cfg: dict, pct: float) -> dict:
     return {**costs_cfg, "slippage": {**costs_cfg["slippage"], "use_half_spread_when_quoted": False,
-                                      "fallback_pct_of_premium_per_side": pct}}
+                                      "friction_table": False, "fallback_pct_of_premium_per_side": pct}}
 
 
 # ── NIFTY direction (session open vs the last closed minute) ─────────────────────────────────────────────────
@@ -289,7 +289,7 @@ def variant_trade(c, spec: dict, params: dict, costs_cfg: dict, spreads: dict):
     rr = spec["rr"]
     target = math.inf if rr == math.inf else raise_to_rr(trade.entry, stop, [trade.entry + 1e-6], rr)[0]
     price, exit_at, reason = static_exit(trade.premium, stop, target)
-    gross, cost, net = net_per_lot(trade.entry, [(1.0, price)], trade.contract.lot_size, cfg)
+    gross, cost, net = net_per_lot(trade.entry, [(1.0, price)], trade.contract.lot_size, cfg, trade.contract.tradingsymbol)
     risk = (trade.entry - stop) * trade.contract.lot_size
     return {"session": c.session.isoformat(), "activated_at": c.activated_at.isoformat(), "reason": reason,
             "gross": gross, "cost": cost, "net": net, "net_r": round(net / risk, 3) if risk > 0 else 0.0,

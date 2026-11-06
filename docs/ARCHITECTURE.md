@@ -378,6 +378,12 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   returns only today's orders; older history comes from the daily `trade_journal` capture and a Console tradebook CSV
   import. Costs (`config/costs.yaml`) cover bought options only; other kinds report gross. Tracker settings are
   environment variables read in `trades/personal_trades.py` (defaults there).
+- **Spreads, fills and one net** (T-3132, 6 Nov): an unquoted side reads the measured table `config/friction_table.json`
+  (`option_charges.friction_for`; built by `backtest.tools.friction_table` from recorded Kite quotes: not independent, one
+  rising market). A quoted side pays no spread on top of its fill. An entry fills at the first quote at or after its trigger,
+  floored at it; a stop at the first quote showing it broken; a target at its level only on a recorded bid touch, else the
+  first bid after, or labelled `touch, no quote`. `option_charges.trade_net` is the one net of a trade for every screen; the
+  cost filter reads the live spread, else the table. Old paper sessions keep their own cost base (`config/paper_ledger.yaml`).
 - **Initial and current stop** (T-543, 9 Oct): a long option's initial stop is always below entry (`staged_levels` and
   `premium_levels` return no levels otherwise); after targets the trail moves the current stop, which may then sit at
   or above entry by design. Level checks (`level_check.annotate_levels`) validate the initial stop and report

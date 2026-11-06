@@ -14,9 +14,14 @@ Outcomes, two samples, never mixed:
   the ledger is re-walked with the live lifecycle (step_option) on its recorded 1-minute bars, labelled REWALK; with no
   bars it is UNPRICED and counted as such.
 * TODAY'S RULES: each option idea with recorded bars re-walked with today's targets, trailing on, flat by the plan exit.
-No premium here is modelled. Entry fill basis FALLBACK = the card price plus the fallback slippage, counted in the result.
-Stress = the review's realistic extra spread (T-3094 evidence section 0): STRESS_EXTRA_PCT per side, more when the idea's
-own quoted half spread is wider, plus the measured median stop slippage.
+No premium here is modelled. Entry fill basis FALLBACK = the card price plus the table's slippage, counted in the result.
+T-3132 (finding 6): AS RECORDED is re-costed on one basis here (``recost``, the newest cost base, the measured friction
+table), so old and new sessions pool; the stored row keeps its own session's basis.
+Stress = measured, never assumed (T-3132, config/friction_table.json, ``stressed``): on a side with no quote, the cell's p90
+half-spread instead of its mean; a side with a quote already paid its spread and pays no more of it; the measured
+execution excess of real index market orders on each side of an index trade (stock not charged: its sample is
+favourably selected, the table says so); and the MEAN overrun of the stops priced from quotes, only on a stop exit
+that has no quote of its own. Label: Kite quotes, not independent, one rising market.
 
     python -m backtest.tools.alert_filter_lab --data <copy dir> --from 2026-11-06 --to 2026-11-06 --out result.json
     python -m backtest.tools.alert_filter_lab --data <copy dir> --from 2026-10-15 --to 2026-11-06 --report-day 2026-11-06
@@ -39,7 +44,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from itertools import product
 from pathlib import Path
-from statistics import median
+from statistics import mean
 
 from backtest import alert_filter as af
 from backtest import alert_filter_report as rep
@@ -49,7 +54,7 @@ from ideas.ideas.lifecycle import Idea, step_option
 from ideas.ideas.params import load_params
 from ideas.ideas.series import IST, Bar, bars_from_kite
 from jobs.store_move import _read_only
-from option_charges import backtest_costs, costs_for, load_costs
+from option_charges import backtest_costs, costs_for, friction_for, load_costs, load_friction, trade_net
 from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.kite_names import INDEX_SPOT_NAMES
 
@@ -61,7 +66,7 @@ KITE_1M = "KITE_MINUTE_ARCHIVE"
 FUT_VOLUME = "NEAR_MONTH_FUTURE_AS_RECORDED"
 RESEARCH_FROM = "2026-08-31"         # first day of the 1-minute archive: indicator warm-up; nothing older is read
 MIN_INDEX_VOLUME_MINUTES = 300       # of 360: 21 and 22 Oct NIFTY hold 275 and 95, so a partial day is not "volume"
-STRESS_EXTRA_PCT = {"stock": 1.0, "index": 0.3}
+QUOTED_EXIT = ("TAPE", "TAPE_BID_TOUCH", "TAPE_BID_AFTER")
 ENTRY_EVENTS, CARD_EVENTS = ("ACTIVATED", "NEW_IDEA"), ("IDEA", "NEW_IDEA", "WATCHLIST")
 TARGET_EVENTS = ("TARGET_1_HIT", "TARGET_2_HIT", "TARGET_3_HIT")
 WINNERS_DAY = "2026-11-06"           # the day the owner named the winners below, and the day the setup was chosen after
@@ -268,29 +273,75 @@ def walk_option(row: dict, bars: list[Bar], targets: list[float], params: dict, 
         exit_type, price, hits = last.type, last.price, idea.targets_hit
     fill = row["fill"] or card
     quoted = row["fill_basis"] in ("ALERT_QUOTE", "TAPE")
+    at_exit = idea.events[-1].at if idea.events else entry_at
     charges = costs_for(fill, price, int(lot), 1, costs_cfg, {"entry": 0.0 if quoted else None, "exit": None},
-                        symbol=row["tradingsymbol"])["total"]
+                        symbol=row["tradingsymbol"], at_entry=entry_at, at_exit=at_exit)["total"]
     risk = row["risk"]
     if charges is None or not risk:
         return None
     net = (price - fill) * int(lot) - float(charges)
     return {"net_r": round(net / (risk * int(lot)), 4), "net_rs": round(net, 2), "exit_type": exit_type, "exit": price,
-            "hits": hits}
+            "exit_basis": "TOUCH_NO_QUOTE" if str(exit_type).startswith("TARGET") else "CANDLE", "exit_at": at_exit, "hits": hits}
+
+
+def recost(led: dict, costs_cfg: dict) -> dict | None:
+    """T-3132 (finding 6): one stored ledger row's fills priced on one basis through the one net of a trade, so research
+    never pools 0.5 % sessions with later ones. None when it cannot be priced. The stored row is not changed."""
+    risk = led.get("risk_points") or (abs(led["card_entry"] - led["stop"]) if led.get("card_entry") and led.get("stop") else None)
+    if not (led.get("entry_fill") and led.get("exit_fill") and led.get("lot_size") and risk):
+        return None
+    money = trade_net(led["entry_fill"], led["exit_fill"], int(led["lot_size"]), costs_cfg, risk=risk,
+                      entry_quoted=led.get("entry_fill_basis") in ("ALERT_QUOTE", "TAPE"),
+                      exit_quoted=led.get("exit_fill_basis") in QUOTED_EXIT, symbol=led.get("tradingsymbol"),
+                      at_entry=led.get("entry_at"), at_exit=led.get("exit_at"))
+    return None if money["net_rupees"] is None else {"net_r": money["net_r"], "net_rs": money["net_rupees"]}
+
+
+def stop_overrun_mean(ledger: dict) -> float:
+    """The MEAN R beyond the level of every stop priced from quotes (initial and trailing), because the tail is what it pays
+    for: the old median of initial stops hid it (finding 7). 0 when no stop has a quote."""
+    overruns = []
+    for r in ledger.values():
+        risk = r.get("risk_points")
+        if r["kind"] != "OPTION" or r["exit_fill_basis"] != "TAPE" or r["exit_type"] not in STOP_HIT_KINDS or not risk:
+            continue
+        level = r.get("exit_level") or (r["stop"] if r["exit_type"] == "STOP_HIT" else None)   # rows before the column: initial stops
+        if level is not None:
+            overruns.append((level - r["exit_fill"]) / risk)
+    return mean(overruns) if overruns else 0.0
+
+
+def _side_extra(symbol: str | None, price: float, at, quoted: bool) -> float:
+    """Rupees per unit one side's stress adds to what it already pays: p90 over mean of its cell on an unquoted side."""
+    if quoted or not price:
+        return 0.0
+    cell = friction_for(symbol, price, at)
+    return price * (cell["p90"] - cell["pct"]) / 100 if cell else 0.0
+
+
+def execution_excess_pct(is_index: bool) -> float:
+    """The table's measured excess of real orders, % of premium per side, only where the table charges it."""
+    table = load_friction() or {}
+    excess = table.get("execution_excess") or {}
+    group = "INDEX|MARKET" if is_index else "STOCK|LIMIT"
+    return max(((excess.get("groups") or {}).get(group) or {}).get("excess_mean", 0.0), 0.0) if group in (excess.get("charged") or ()) else 0.0
 
 
 def _stressed(row: dict, p: dict, slip_r: float) -> dict:
-    """p with st_r and st_rs: the review's stress on one priced option idea (T-3094 evidence section 0)."""
+    """p with st_r and st_rs: the measured stress on one priced option idea (module docstring). No double count: a quoted
+    side's spread is in its fill; a stop with its own quote already holds its overrun."""
     lot, risk = row["lot"], row["risk"]
     if not (lot and risk) or row["kind"] != "OPTION":
         return {**p, "st_r": None, "st_rs": None}
-    base = STRESS_EXTRA_PCT["index" if row["is_index"] else "stock"]
-    spread = row.get("spread_pct")
-    if spread is not None:
-        base = max(base, spread / 2) if row["is_index"] else max(base, spread / 2 - 0.9 + 0.5)
-    premium = (row["fill"] or row["card"] or 0) * lot
-    side_value = premium + (p.get("exit") or 0) * lot
-    slip = slip_r * risk * lot if p["exit_type"] in STOP_HIT_KINDS else 0
-    stressed = p["net_rs"] - side_value * base / 100 - slip
+    entry = row["fill"] or row["card"] or 0
+    exit_price = p.get("exit") or 0
+    in_quoted = row["fill_basis"] in ("ALERT_QUOTE", "TAPE")
+    out_quoted = p.get("exit_basis") in QUOTED_EXIT
+    extra = _side_extra(row["tradingsymbol"], entry, row["entry_at"], in_quoted) \
+        + _side_extra(row["tradingsymbol"], exit_price, p.get("exit_at"), out_quoted)
+    extra += (entry + exit_price) * execution_excess_pct(row["is_index"]) / 100
+    slip = slip_r * risk * lot if p["exit_type"] in STOP_HIT_KINDS and not out_quoted else 0
+    stressed = p["net_rs"] - extra * lot - slip
     return {**p, "st_r": round(stressed / (risk * lot), 4), "st_rs": round(stressed, 2)}
 
 
@@ -311,10 +362,7 @@ def load_ideas(root: Path, date_from: str, date_to: str, bars: RecordedBars | No
     params = load_params()
     staged_r = params["staged"]["targets_r"]
     costs_cfg = backtest_costs(load_costs())
-    slips = [(r["stop"] - r["exit_fill"]) / abs(r["card_entry"] - r["stop"]) for r in ledger.values()
-             if r["kind"] == "OPTION" and r["exit_fill_basis"] == "TAPE" and r["exit_type"] == "STOP_HIT"
-             and r["card_entry"] != r["stop"]]
-    slip_r = median(slips) if slips else 0.0
+    slip_r = stop_overrun_mean(ledger)
     out = []
     for i in ideas:
         p = json.loads(i["payload_json"])
@@ -351,9 +399,11 @@ def load_ideas(root: Path, date_from: str, date_to: str, bars: RecordedBars | No
             if kind == "OPTION" and bars is not None and row["tradingsymbol"] and row["entry_at"]:
                 option_bars = bars.option(row["tradingsymbol"], row["entry_at"].date().isoformat())
             ledger_targets = json.loads(led["targets_json"] or "[]")
-            if led["status"] == "CLOSED" and led["net_r"] is not None:
-                row["recorded"] = {"net_r": led["net_r"], "net_rs": led["net_rupees_1_lot"], "exit_type": led["exit_type"],
-                                   "exit": led["exit_fill"], "hits": hits, "source": "LEDGER"}
+            recosted = recost(led, costs_cfg) if led["status"] == "CLOSED" and led["net_r"] is not None else None
+            if recosted:
+                row["recorded"] = {**recosted, "stored_net_r": led["net_r"], "exit_type": led["exit_type"],
+                                   "exit": led["exit_fill"], "exit_basis": led["exit_fill_basis"], "exit_at": led.get("exit_at"),
+                                   "hits": hits, "source": "LEDGER"}
             elif option_bars:
                 walked = walk_option(row, option_bars, ledger_targets, params, costs_cfg)
                 row["recorded"] = {**walked, "source": "REWALK"} if walked else None

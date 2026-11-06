@@ -7,7 +7,7 @@ contacted. The orchestrator database is read from a read-only COPY (``copy_db``:
 
 Reused, not re-implemented:
 * THIN label: ``replay_gate.replay_verdict`` (liquidity.build_quote on the taped quote at the card time, risk.yaml limits);
-* fills: the ``paper_ledger.tape_entry_quote`` probe (nearest recorded side), window 120 s (T-496 amendment 1);
+* fills: ``quote_tape.first_side_quote`` (T-3132: the first recorded side at or after the moment), window 120 s (T-496 amendment 1);
 * costs: ``option_charges.costs_for`` (a taped side paid the spread: floor only, as paper_ledger.paper_row; a
   CANDLE side pays half the labelling quote's spread, else the costs.yaml fallback);
 * Wilson interval: ``backtest.baseline.wilson_interval``; split: ``backtest.splits.chronological_split``.
@@ -27,7 +27,7 @@ from pathlib import Path
 from statistics import mean, median
 
 import shared.session
-from quote_tape import IST, TAPE_FILES, TapeReplay
+from quote_tape import IST, TAPE_FILES, TapeReplay, first_side_quote
 from backtest import splits
 from backtest.baseline import wilson_interval
 from option_charges import costs_for
@@ -70,28 +70,6 @@ def _num(value) -> float | None:
     except (TypeError, ValueError):
         return None
     return number if number == number and abs(number) != float("inf") else None
-
-
-def nearest_side(tape, symbol: str | None, at: datetime | None, side: str, window_s: int = WINDOW_S) -> dict | None:
-    """The recorded ask (``side`` BUY) or bid (SELL) of ``symbol`` nearest ``at`` within ``window_s``, or None.
-    The ``paper_ledger.tape_entry_quote`` probe with a configurable window (test: equal to it at 60 s)."""
-    if tape is None or not symbol or at is None:
-        return None
-    window = timedelta(seconds=window_s)
-    key = "askPrice" if side == "BUY" else "bidprice"
-    found = []
-    for probe in (at, at + window):
-        quote = tape.quote_at(symbol, probe, relabel=False)
-        recorded = _at(((quote or {}).get("replay") or {}).get("recorded_at"))
-        if recorded is None or abs((recorded - at).total_seconds()) > window_s:
-            continue
-        price = _num((quote.get("leg") or {}).get(key))
-        if price is not None and price > 0:
-            found.append((abs((recorded - at).total_seconds()), price, recorded))
-    if not found:
-        return None
-    _, price, recorded = min(found, key=lambda f: f[0])
-    return {"price": price, "at": recorded.isoformat()}
 
 
 def label_card(card: dict, tape, limits: dict) -> dict:
@@ -180,9 +158,9 @@ def score_idea(idea: dict, session: str, tape, limits: dict, costs_cfg: dict) ->
     if row["status"] != "CLOSED" or risk is None or lot is None or exit_price is None:
         row.update({"scored": False, "skip_reason": "open" if row["status"] != "CLOSED" else "levels, lot or exit missing"})
         return row
-    entry_q = nearest_side(tape, symbol, _at(idea.get("entry_detected_at")), "BUY")
+    entry_q = first_side_quote(tape, symbol, _at(idea.get("entry_detected_at")), "BUY", WINDOW_S)
     x_at, x_basis = exit_time(session, idea.get("exit_at"), idea.get("exit_detected_at"))
-    exit_q = nearest_side(tape, symbol, x_at, "SELL")
+    exit_q = first_side_quote(tape, symbol, x_at, "SELL", WINDOW_S)
     entry_fill, entry_basis = (entry_q["price"], "TAPE") if entry_q else (card_entry, "CANDLE")
     exit_fill, exit_basis = (exit_q["price"], "TAPE") if exit_q else (exit_price, "CANDLE")
     half = label["spread_points"]   # costs_for halves it

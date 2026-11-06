@@ -177,11 +177,11 @@ def buy_charges(entry: float, quantity: int, costs: dict, exchange: str | None =
 
 
 def slippage(entry: float, exit_price: float, quantity: int, costs: dict,
-             spread: float | None = None, tick: float | None = None) -> float | None:
+             spread: float | None = None, tick: float | None = None, symbol: str | None = None) -> float | None:
     """Both sides, from the one helper option_charges.slippage_per_unit (half the live spread per side when quoted,
-    else the labelled costs.yaml fallback, never less than one tick of the contract: ``tick`` = its own tick_size when
-    known, T-1614). None when the block is missing (never 0)."""
-    sides = [option_charges.slippage_per_unit(p, spread, costs, tick) for p in (entry, exit_price)]
+    else the measured table of ``symbol``'s class and that side's premium, never less than one tick of the contract:
+    ``tick`` = its own tick_size when known, T-1614). None when the block or the cell is missing (never 0)."""
+    sides = [option_charges.slippage_per_unit(p, spread, costs, tick, symbol) for p in (entry, exit_price)]
     return None if None in sides else round(sum(sides) * quantity, 2)
 
 
@@ -253,7 +253,7 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
     all_in = None
     if kind == "OPTION":
         c = round_trip_costs(entry, stop, lot, costs, exchange, symbol) if allow.get("include_costs", True) else 0.0
-        s = slippage(entry, stop, lot, costs, spread, tick) if allow.get("include_slippage", True) else 0.0
+        s = slippage(entry, stop, lot, costs, spread, tick, symbol) if allow.get("include_slippage", True) else 0.0
         out["costs_per_lot"], out["slippage_per_lot"] = c, s
         out["slippage_basis"] = ("half the live spread per side" if _num(spread) is not None
                                  else "costs.yaml fallback 0.5 % per side (UNCALIBRATED)")
@@ -353,7 +353,7 @@ def idea_sizing(budget: dict, cfg: dict, *, entry: float | None, stop: float | N
     if kind == "OPTION" and all_in is not None and targets:
         def win(t: float) -> float | None:
             ct = round_trip_costs(entry, t, lot, costs, exchange, symbol) if allow.get("include_costs", True) else 0.0
-            st = slippage(entry, t, lot, costs, spread, tick) if allow.get("include_slippage", True) else 0.0
+            st = slippage(entry, t, lot, costs, spread, tick, symbol) if allow.get("include_slippage", True) else 0.0
             return None if ct is None or st is None else round(abs(t - entry) * lot - ct - st, 2)
         if label == "blended":
             wins = [win(t) for t in targets]

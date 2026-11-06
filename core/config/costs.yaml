@@ -37,7 +37,10 @@ schedules:
       effective_from: "2026-03-01"   # NSE/FA/73061: today's NSE transaction charge and IPFT, from 1 Mar 2026 [NTX]
       until: "2026-04-01"
       # STT before the Finance Act 2026: option sale 0.10 %, exercised option 0.125 %, futures sale 0.02 %
-      # ("upto March 31, 2026"), the new rates apply to contracts entered into on or after 1 Apr 2026.
+      # ("upto March 31, 2026"); T-3132: the new rates apply to transactions executed on or after 1 Apr 2026, so a sale
+      # is taxed by its own date (NSE/FATAX/73524: "transactions executed on the Exchange on or after April 1, 2026", read
+      # 6 Nov 2026, https://archives.nseindia.com/content/circulars/FATAX73524.pdf); schedule_for prices a trade by its
+      # entry date, which differs only for a trade open across a rate change.
       overrides:
         stt: {sell_side_pct_of_premium: 0.10, exercised_pct_of_intrinsic: 0.125}
         futures: {stt_sell_pct: 0.02}
@@ -199,9 +202,15 @@ gst:
 slippage:
   # When the bid/ask is known at the decision time (live quote, chain snapshot), pay half the spread per side.
   use_half_spread_when_quoted: true
-  # Otherwise a fallback per side, as % of the premium at that side. UNCALIBRATED engineering estimate for
-  # liquid monthly stock options (typical quoted spread ~1 % of premium -> half = 0.5 %); replace with the
-  # measured median half-spread from archived chain snapshots (T-164 / T-183) once >= 20 sessions exist.
+  # T-3132 (owner 6 Nov 2026: no assumed values): otherwise the measured table config/friction_table.json, by class,
+  # moneyness, time of day and premium band (option_charges.friction_for; label in the file: Kite quotes, not independent,
+  # one rising market). A class with no quotes is UNAVAILABLE, not a guess.
+  friction_table: true
+  # These indices have no quotes in the table: each reads this measured class, and every read says so. A stated stand-in,
+  # not a measurement of them.
+  unmeasured_falls_to: {SENSEX: NIFTY, BANKEX: BANKNIFTY, NIFTYNXT50: MIDCPNIFTY}
+  # The old engineering estimate, ASSUMED: kept ONLY so paper sessions before the first cost base (before 26 Oct 2026,
+  # cost basis paper_costs/1) stay as stored (option_charges.costs_on_base). Nothing new is priced with it.
   fallback_pct_of_premium_per_side: 0.5
   # Never less than one tick per side (NSE option tick 0.05) — a fill cannot improve on the quote by less.
   # T-1548 (24 Oct 2026): 0.05 is the tick of index options (NSE/FAOP/73928 consolidated circular, 28 Apr 2026,

@@ -76,7 +76,7 @@ def test_t860_cutoffs_drop_late_activations_and_report_what_they_avoided():
                            bar("10:03", 14.2, 16.5, 14.0, 16.2)])                    # all three targets
     midday = cand("13:00", [bar("13:01", 10.0, 10.1, 9.0, 9.2), bar("13:02", 9.2, 9.3, 7.5, 7.6)])   # stopped
     late = cand("14:50", [bar("14:51", 10.0, 10.1, 7.9, 8.0)])                       # stopped, 25 min before 15:15
-    report = lts.score([early, midday, late], PARAMS, load_costs(), lambda d: (time(15, 15), None))
+    report = lts.score([early, midday, late], PARAMS, __import__('option_charges').costs_on_base(load_costs(), None), lambda d: (time(15, 15), None))
     v = report["variants"]
     b0, e1, e2 = (v[name]["ALL"] for name in lts.SCORED)
     assert (b0["n"], e1["n"], e2["n"]) == (3, 2, 1)

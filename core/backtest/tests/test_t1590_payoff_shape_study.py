@@ -13,7 +13,7 @@ from backtest.tools import study_common
 from backtest.tools import target_exit_study as tes
 
 PARAMS = load_params()["staged"]
-COSTS = load_costs()
+COSTS = __import__('option_charges').costs_on_base(load_costs(), None)   # T-3132: arithmetic on a fixed percent, not about the measured table
 CONTRACT = Contract("AXISBANK26OCT1240CE", 1, "AXISBANK", date(2026, 10, 27), 1240.0, "CE", 625)
 DAY = date(2026, 10, 6)
 

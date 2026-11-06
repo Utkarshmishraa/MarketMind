@@ -396,6 +396,7 @@ def build_router(repository=None, tracker_url: str | None = None, market_data_ur
                               kind=kind, side=side,
                               t1_rate=rb._num(g("t1_rate")), n=int(g("n")) if rb._num(g("n")) else None,
                               hit_rate_lb=rb._num(g("hit_rate_lb")),
-                              spread=rb._num(g("spread")), rr_basis=str(g("rr_basis") or "t1").lower(), margin=margin)
+                              spread=rb._num(g("spread")), rr_basis=str(g("rr_basis") or "t1").lower(), margin=margin,
+                              symbol=g("tradingsymbol") if isinstance(g("tradingsymbol"), str) else None)
 
     return router

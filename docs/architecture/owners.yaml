@@ -182,6 +182,7 @@ domains:
         exceptions:
           - {path: core/backtest/tools/fetch_session_options.py, store: snapshots.db, reason: "research tool reads the Insight snapshot store offline", ticket: T-2994}
           - {path: core/backtest/tools/kite_archive.py, store: snapshots.db, reason: "nightly archive copies the Insight snapshot store", ticket: T-2994}
+          - {path: core/backtest/tools/friction_table.py, store: snapshots.db, reason: "research tool measures FINNIFTY and MIDCPNIFTY spreads on a read-only after-close copy (mode=ro), never the live store", ticket: T-3132}
 
   - id: signals
     domain: "Signals"
@@ -238,6 +239,7 @@ domains:
       - fact: sqlite_store
         exceptions:
           - {path: core/backtest/tools/kite_archive.py, store: tracker.sqlite3, reason: "nightly archive copies the tracker store", ticket: T-2994}
+          - {path: core/backtest/tools/friction_table.py, store: tracker.sqlite3, reason: "research tool measures real order cost against quotes on a read-only after-close copy (mode=ro); only aggregates leave it, never an order, price or quantity", ticket: T-3132}
           - {path: scripts/runtime_state.py, store: tracker.sqlite3, reason: *OPS_READER, ticket: T-2994}
 
   - id: desk_trade_link

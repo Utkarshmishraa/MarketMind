@@ -11,16 +11,23 @@ ideas/paper_replay.py to their own table (``paper_replay``) of the same file and
 
 Fills (every price says where it came from):
 * entry_fill_basis ALERT_QUOTE: the live ask (bid for a short) the inbox recorded when the entry card was first shown
-  (T-494 journal, idea_alert_snapshots);
-* TAPE: the recorded option-quote tape (T-827 / quote_tape) within TAPE_WINDOW_S of the entry event;
-* FALLBACK: the card's entry (candle trigger) with config/costs.yaml fallback slippage in the costs.
-* exit_fill_basis TAPE for a stop exit the T-859 stop-slippage measure found on the tape (the recorded bid), else
-  CANDLE: the idea's own closing event price (candle model).
-Costs: config/costs.yaml through option_charges.costs_for (long premium; option BUY ideas only, else null with
-cost_basis NOT_MODELLED). A quoted side already paid the spread, so only the per-unit floor is added there.
+  (T-494 journal, idea_alert_snapshots), when that quote is from at or after the trigger;
+* TAPE: the first recorded ask (bid for a short) at or after the trigger (T-827 / quote_tape), within TAPE_WINDOW_S;
+  of the two, the earlier. T-3132 (finding 2): a quote from BEFORE the trigger never fills a buy-stop, and a quoted fill is
+  floored at the trigger (a stop-entry cannot fill better than its level);
+* FALLBACK: the card's entry (candle trigger) with the unquoted side's slippage in the costs.
+* exit_fill_basis, from session_outcomes.exit_fill (T-3132, findings 7 and 8): TAPE for a stop exit (initial or trailing) priced
+  from the first recorded bid at or below its level; TAPE_BID_TOUCH for a target the recorded bid reached; TAPE_BID_AFTER
+  for a target the quotes inside its bar never bid (the first bid after that bar); TOUCH_NO_QUOTE for a target with no quote
+  in its bar (counted at the level on a candle touch, and labelled so); else CANDLE: the idea's own closing event price.
+Costs: option_charges.trade_net, the one net of a trade (long premium; option BUY ideas only, else null with cost_basis
+NOT_MODELLED). A quoted side already paid the spread, so only the per-unit floor is added there.
 T-1593 (owner 24 Oct): the fallback slippage of an unquoted side comes from the session's paper cost basis
 (config/paper_ledger.yaml cost_bases; from 26 Oct 2026 paper_costs/2 = the measured 0.9 % per side); a session before
 the first base keeps costs.yaml's 0.5 %, so past paper P&L is not rewritten, and the version is in cost_basis.
+T-3132: from paper_costs/3 an unquoted side reads the measured friction table (config/friction_table.json). What a run
+recomputes: the session asked for and every earlier session (newest REFRESH_OPEN_SESSIONS) still holding an OPEN row, all
+of that session's rows, with today's fill rules and that session's own cost base. Nothing else is rewritten.
 
 The owner's take (T-1587): taken / take_basis / position_id from the idea's recorded idea-position link (LINK_COLUMNS).
 The held-idea counterfactual track (T-1588) is written by the same run to its own table (ideas/held_track.py).
@@ -49,6 +56,7 @@ from pathlib import Path
 
 import yaml
 
+from quote_tape import first_side_quote
 from shared.observability.sqlite_pool import pooled_connection
 from ideas import clock as clk
 
@@ -90,7 +98,8 @@ COLUMNS = ("idea_id", "session", "provenance", "basis", "family", "rule_version"
 # automatic AUTO_ALERT link of a buy made in Kite): taken 1 / 0 / NULL (no link), the link's basis and the Trade
 # Tracker position id (the join key to the owner's fill). Only the LIVE ledger table has them (paper_replay keeps
 # COLUMNS); older ledger files get them by ALTER TABLE on the next write.
-LINK_COLUMNS = (("taken", "INTEGER"), ("take_basis", "TEXT"), ("position_id", "TEXT"))
+# T-3132: exit_level: the level a stop exit was hit at (initial or trailing), so its overrun reads from the row.
+LINK_COLUMNS = (("taken", "INTEGER"), ("take_basis", "TEXT"), ("position_id", "TEXT"), ("exit_level", "REAL"))
 LEDGER_COLUMNS = COLUMNS + tuple(name for name, _ in LINK_COLUMNS)
 
 
@@ -161,42 +170,37 @@ def _entry_card(row: dict) -> dict | None:
     return jr.get("at_alert") if isinstance(jr.get("at_alert"), dict) else None
 
 
-def tape_entry_quote(tape, symbol: str | None, at: datetime | None, side: str) -> dict | None:
-    """The recorded ask (bid for a short) of ``symbol`` nearest ``at`` within TAPE_WINDOW_S, or None."""
-    if tape is None or not symbol or at is None:
-        return None
-    window = timedelta(seconds=TAPE_WINDOW_S)
-    key = "askPrice" if side == "BUY" else "bidprice"
-    found = []
-    for probe in (at, at + window):
-        quote = tape.quote_at(symbol, probe, relabel=False)
-        recorded = _at(((quote or {}).get("replay") or {}).get("recorded_at"))
-        if recorded is None or abs((recorded - at).total_seconds()) > TAPE_WINDOW_S:
-            continue
-        price = _num((quote.get("leg") or {}).get(key))
-        if price is not None and price > 0:
-            found.append((abs((recorded - at).total_seconds()), price, recorded))
-    if not found:
-        return None
-    _, price, recorded = min(found, key=lambda f: f[0])
-    return {"price": price, "at": recorded.isoformat()}
+def floored_at_trigger(price: float, trigger: float | None, side: str) -> float:
+    """A stop-entry cannot fill better than its trigger: a buy never below it, a sell never above it."""
+    if trigger is None:
+        return price
+    return max(price, trigger) if side == "BUY" else min(price, trigger)
 
 
 def entry_fill(row: dict, tape, alert_quote: bool = True) -> tuple[float | None, str | None, str | None]:
-    """(price, basis, quote time) of the paper entry: ALERT_QUOTE, else TAPE, else FALLBACK (the card's entry).
-    T-831 REPLAY (``alert_quote=False``): the recorded tape within TAPE_WINDOW_S, else CANDLE (the card's entry, the
-    candle trigger); a replayed rule version is filled from the recorded market, not from a card it did not show."""
+    """(price, basis, quote time) of the paper entry: the first quote at or after the trigger, the alert's or the tape's,
+    floored at the trigger; else FALLBACK (the card's entry).
+    T-831 REPLAY (``alert_quote=False``): the recorded tape alone, else CANDLE (the card's entry, the candle trigger); a
+    replayed rule version is filled from the recorded market, not from a card it did not show."""
     side = row.get("side") or "BUY"
+    at, entry = _at(row.get("entry_at")), _num(row.get("entry"))
+    found = []
     if alert_quote:
         card = _entry_card(row) or {}
-        price = _num(card.get("ask") if side == "BUY" else card.get("bid"))
-        if price is not None and price > 0:
-            return price, "ALERT_QUOTE", card.get("quote_as_of")
-    quote = tape_entry_quote(tape, row.get("tradingsymbol"), _at(row.get("entry_at")), side)
+        price, quoted = _num(card.get("ask") if side == "BUY" else card.get("bid")), _at(card.get("quote_as_of"))
+        if price is not None and price > 0 and quoted is not None and at is not None and quoted >= at:
+            found.append((quoted, price, "ALERT_QUOTE", card.get("quote_as_of")))
+    quote = first_side_quote(tape, row.get("tradingsymbol"), at, side, TAPE_WINDOW_S)
     if quote is not None:
-        return quote["price"], "TAPE", quote["at"]
-    entry = _num(row.get("entry"))
+        found.append((_at(quote["at"]), quote["price"], "TAPE", quote["at"]))
+    if found:
+        _, price, basis, when = min(found, key=lambda f: f[0])
+        return floored_at_trigger(price, entry, side), basis, when
     return entry, (("FALLBACK" if alert_quote else "CANDLE") if entry is not None else None), None
+
+
+QUOTED_ENTRY = ("ALERT_QUOTE", "TAPE")
+QUOTED_EXIT = ("TAPE", "TAPE_BID_TOUCH", "TAPE_BID_AFTER")
 
 
 PAPER_COSTS_PATH = Path(__file__).resolve().parents[1] / "config" / "paper_ledger.yaml"
@@ -218,6 +222,8 @@ def basis_label(text: str, base: dict | None) -> str:
     tagged with the version and its fallback, e.g. 'costs.yaml fallback slippage; paper_costs/2 fallback 0.9 %/side'."""
     if base is None:
         return text
+    if base.get("friction_table"):
+        return f"{text}; {base['version']} measured friction table"
     return f"{text}; {base['version']} fallback {base['fallback_pct_of_premium_per_side']:g} %/side"
 
 
@@ -235,16 +241,24 @@ def run_costs_version(costs_cfg: dict | None, session: str) -> str | None:
 
 
 def option_costs(fill: float, exit_fill: float, lot: float, costs_cfg: dict, spread: dict, symbol: str | None,
-                 base: dict | None = None) -> dict:
-    """The round-trip cost breakdown of 1 lot of a long option (option_charges.costs_for, config/costs.yaml): the
-    one cost call of the LIVE ledger, its T-831 replay and the T-1588 held track. ``spread`` {"entry", "exit"}: 0.0 for
-    a quoted side (the spread is already in the fill; only the per-unit floor is added), None for the fallback
-    slippage. ``base`` (cost_base of the session): its fallback replaces costs.yaml's for an unquoted side."""
-    from option_charges import costs_for
-    if base is not None:
-        costs_cfg = {**costs_cfg, "slippage": {**(costs_cfg.get("slippage") or {}),
-                                               "fallback_pct_of_premium_per_side": base["fallback_pct_of_premium_per_side"]}}
-    return costs_for(fill, exit_fill, int(lot), 1, costs_cfg, spread, symbol=symbol)
+                 base: dict | None = None, at_entry=None, at_exit=None) -> dict:
+    """The round-trip cost breakdown of 1 lot of a long option (option_charges.costs_for): the cost call of the T-831
+    replay and the T-1588 held track, which also need the slippage on its own. ``spread`` {"entry", "exit"}: 0.0 for a
+    quoted side (the spread is already in the fill; only the per-unit floor is added), None for an unquoted side, which
+    pays the session's base (``base``, cost_base of the session; applied by the one option_charges.costs_on_base)."""
+    from option_charges import costs_for, costs_on_base
+    return costs_for(fill, exit_fill, int(lot), 1, costs_on_base(costs_cfg, base), spread, symbol=symbol,
+                     at_entry=at_entry, at_exit=at_exit)
+
+
+def net_of(fill: float, exit_fill: float, lot: float, costs_cfg: dict, base: dict | None, entry_quoted: bool,
+           exit_quoted: bool, symbol: str | None, risk: float | None = None, at_entry=None, at_exit=None,
+           exchange: str | None = None) -> dict:
+    """T-3132 (finding 5): the net of one paper trade on its session's base: option_charges.trade_net, the one function.
+    Ledger, session outcomes, the day's paper card and the research re-cost all come through here."""
+    from option_charges import costs_on_base, trade_net
+    return trade_net(fill, exit_fill, int(lot), costs_on_base(costs_cfg, base), risk=risk, entry_quoted=entry_quoted,
+                     exit_quoted=exit_quoted, exchange=exchange, symbol=symbol, at_entry=at_entry, at_exit=at_exit)
 
 
 def load_costs_config() -> dict:
@@ -276,11 +290,8 @@ def paper_row(row: dict, session: str, costs_cfg: dict | None, tape, alert_quote
     status = "CLOSED" if row.get("exit_type") and row.get("outcome") != "OPEN" else "OPEN"
     exit_fill = exit_basis = None
     if status == "CLOSED":
-        slip = row.get("stop_slippage") or {}
-        if slip.get("basis") == "TAPE" and _num(slip.get("fill")) is not None:
-            exit_fill, exit_basis = _num(slip["fill"]), "TAPE"
-        elif _num(row.get("exit_price")) is not None:
-            exit_fill, exit_basis = _num(row["exit_price"]), "CANDLE"
+        resolved = row.get("exit_fill") or {}
+        exit_fill, exit_basis = _num(resolved.get("price")), resolved.get("basis")
     gross_r = gross = costs = net = net_r = None
     cost_basis = "NOT_MODELLED"
     lot = _num(row.get("lot_size"))
@@ -288,23 +299,22 @@ def paper_row(row: dict, session: str, costs_cfg: dict | None, tape, alert_quote
         gross_r = round(sign * (exit_fill - fill) / risk, 4)
         if row.get("kind") == "OPTION" and side == "BUY" and lot and lot > 0 and costs_cfg is not None:
             try:
-                spread = {"entry": 0.0 if fill_basis in ("ALERT_QUOTE", "TAPE") else None,
-                          "exit": 0.0 if exit_basis == "TAPE" else None}
                 base = cost_base(session)    # T-1593: the session's paper cost basis
-                costs = round(float(option_costs(fill, exit_fill, lot, costs_cfg, spread,   # T-955: BSE fee for SENSEX
-                                                 row.get("tradingsymbol") or row.get("symbol"), base)["total"]), 2)
-                gross = round((exit_fill - fill) * int(lot), 2)
-                net = round(gross - costs, 2)
-                net_r = round(net / (risk * int(lot)), 4)
-                cost_basis = basis_label("costs.yaml " + ("quoted entry" if spread["entry"] == 0.0
-                                                          else "fallback slippage"), base)
+                quoted_in = fill_basis in QUOTED_ENTRY
+                money = net_of(fill, exit_fill, lot, costs_cfg, base, quoted_in, exit_basis in QUOTED_EXIT,
+                               row.get("tradingsymbol") or row.get("symbol"), risk,   # T-955: BSE fee for SENSEX
+                               row.get("entry_at"), row.get("exit_at"))
+                if money["net_rupees"] is None:
+                    raise ValueError("a rate or a measured cell is missing")
+                costs, gross, net, net_r = money["costs_rupees"], money["gross_rupees"], money["net_rupees"], money["net_r"]
+                cost_basis = basis_label("costs.yaml " + ("quoted entry" if quoted_in else "fallback slippage"), base)
             except Exception as exc:   # a broken cost file never fakes a rupee figure
                 _log.warning("paper_ledger_costs_unavailable error=%s", type(exc).__name__)
                 costs = gross = net = net_r = None
                 cost_basis = "COSTS_UNAVAILABLE"
     backtest = (row.get("gates") or {}).get("backtest") or {}
     take = take_of(row)
-    return {**take, "idea_id": row["idea_id"], "session": session, "provenance": row.get("provenance") or "UNKNOWN",
+    return {**take, "exit_level": _num((row.get("stop_slippage") or {}).get("stop")), "idea_id": row["idea_id"], "session": session, "provenance": row.get("provenance") or "UNKNOWN",
             "basis": "PAPER", "family": row.get("family") or "UNKNOWN",
             "rule_version": row.get("rule_version") or "pre-T-828",
             "gate_verdict": backtest.get("verdict") or "NONE", "gate_code": backtest.get("code"),

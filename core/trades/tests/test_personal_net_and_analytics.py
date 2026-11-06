@@ -20,7 +20,7 @@ from trades.storage import TradeRepository
 from fixtures.personal_synth import digest, generate
 from option_charges import load_costs
 
-COSTS = load_costs()
+COSTS = __import__('option_charges').costs_on_base(load_costs(), None)   # T-3132: arithmetic on a fixed percent, not about the measured table
 KEY = ("NFO", "NIFTY26O0725000CE", "NRML")
 
 

@@ -153,6 +153,21 @@ def _micros(at: datetime) -> int:
     return (at - _EPOCH) // _US
 
 
+def first_side_quote(tape, symbol: str | None, at: datetime | None, side: str, window_s: float) -> dict | None:
+    """T-3132 (finding 2): the FIRST recorded ask (bid for a sell) of ``symbol`` at or after ``at``, within ``window_s``, as
+    {"price", "at"}, or None. Never a quote from before ``at``: the old nearest-either-side probe could fill a buy-stop from
+    before its bar closed, at a price no order could have had. The one such read: paper entries, held-track exits, the
+    thin backtest. ``tape``: a TapeReplay."""
+    if tape is None or not symbol or at is None:
+        return None
+    key = "askPrice" if side == "BUY" else "bidprice"
+    for quote in tape.quotes_between(symbol, at, at + timedelta(seconds=window_s)):
+        price = _finite((quote.get("leg") or {}).get(key))
+        if price is not None and price > 0:
+            return {"price": price, "at": quote["replay"]["recorded_at"]}
+    return None
+
+
 class TapeReplay:
     """Read-only view of one recorded session's tape files (one session folder), queried at a replay clock.
 
@@ -298,3 +313,20 @@ class TapeReplay:
             body["source"] = REPLAY_SOURCE
         body["replay"] = {"session": self.session, "recorded_at": datetime.fromisoformat(row["r"]).isoformat()}
         return body
+
+    def quotes_between(self, symbol: str, start: datetime, end: datetime):
+        """T-3132: every body of ``symbol`` received from ``start`` to ``end`` inclusive, oldest first, unrelabelled: the
+        one way to read what came AFTER a moment (quote_at can only answer what came before). Off-line pricing only. A
+        generator: a caller that stops at the first usable quote reads no further line from the file."""
+        with self._lock:
+            times = self._times.get(symbol)
+            if not times:
+                return
+            low = bisect.bisect_left(times, _micros(start.astimezone(IST)))
+            high = bisect.bisect_right(times, _micros(end.astimezone(IST)))
+            locs = list(self._locs[symbol][low:high])
+        for loc in locs:
+            row = self._row(loc)
+            if row is not None:
+                yield {**row["q"], "replay": {"session": self.session,
+                                              "recorded_at": datetime.fromisoformat(row["r"]).isoformat()}}

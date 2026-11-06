@@ -23,17 +23,20 @@ def item(session: str) -> dict:
     return {"idea_id": f"I-{session}", "side": "BUY", "kind": "OPTION", "symbol": "X", "tradingsymbol": "X26NOV100CE",
             "entry": 100.0, "stop": 90.0, "targets": [120.0], "levels_valid": True, "lot_size": 50.0,
             "entry_at": f"{session}T10:00:00+05:30", "exit_at": f"{session}T11:00:00+05:30",
-            "exit_type": "STOP_HIT", "outcome": "STOP_FIRST", "exit_price": 90.0}
+            "exit_type": "STOP_HIT", "outcome": "STOP_FIRST", "exit_price": 90.0,
+            "exit_fill": {"price": 90.0, "basis": "CANDLE", "label": None}}
 
 
 def test_the_measured_fallback_is_in_its_own_config_with_its_start_session():
     data = yaml.safe_load(pl.PAPER_COSTS_PATH.read_text(encoding="utf-8"))
-    assert data["cost_bases"] == [{"version": "paper_costs/2", "from_session": NEW,
-                                   "fallback_pct_of_premium_per_side": 0.9}]
+    assert data["cost_bases"][0] == {"version": "paper_costs/2", "from_session": NEW,
+                                     "fallback_pct_of_premium_per_side": 0.9}
+    assert data["cost_bases"][1] == {"version": "paper_costs/3", "from_session": "2026-11-08", "friction_table": True}
     assert COSTS["slippage"]["fallback_pct_of_premium_per_side"] == 0.5, "costs.yaml (backtest library) is unchanged"
     assert pl.cost_base(OLD) is None
     assert pl.cost_base(NEW)["version"] == "paper_costs/2"
-    assert pl.cost_base("2026-11-30")["fallback_pct_of_premium_per_side"] == 0.9
+    assert pl.cost_base("2026-11-06")["fallback_pct_of_premium_per_side"] == 0.9
+    assert pl.cost_base("2026-11-30")["friction_table"] is True
 
 
 def test_new_sessions_pay_the_measured_fallback_and_past_sessions_keep_theirs():

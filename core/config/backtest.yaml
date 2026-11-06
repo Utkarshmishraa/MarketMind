@@ -373,8 +373,9 @@ lookup:
 # same minutes and costs, the model's premiums gave +Rs 180 a trade more than the recorded ones (95 % session-bootstrap
 # interval +94 .. +261); every family looked better on the model, the STAGED families' sign turns within +-20 % IV and
 # all stock trades flip from a loss to a gain. So every MODELLED-layer figure is shown as an UPPER BOUND
-# (backtest/model_bound.py, the one reader). DISPLAY ONLY: no gate, certification or ranking reads it (a MODELLED cell
-# already never certifies, T-497) and it is not part of the gate cache version (only engine and gate_cache are).
+# (backtest/model_bound.py, the one reader). NOT display only since T-3009: the proof check of a modelled family takes
+# this figure off each trade's rupees (ideas/ideas/type_lifecycle.py). One flat figure over all families; per family is
+# T-3017. A MODELLED cell itself still never certifies (T-497).
 # A MEASUREMENT of our model, not a market rule; replace the figures when the benchmark is run again.
 modelled_premium_benchmark:
   measured_on: "2026-11-06"

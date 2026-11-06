@@ -79,14 +79,32 @@ def market_return(market_bars: Iterable[Bar], at: datetime, max_age_minutes: flo
 
 
 def round_trip_cost(entry: float, exit_price: float, quantity: int, costs: dict | None, exchange: str | None = None,
-                    symbol: str | None = None, tick: float | None = None) -> float | None:
-    """Charges + modelled slippage (both sides, no live spread) in rupees of a round trip ``entry`` -> ``exit_price``:
-    the shared formulas of ``option_charges`` (the sum ``option_charges.costs_for`` reports). None: UNAVAILABLE."""
+                    symbol: str | None = None, tick: float | None = None, *, at=None,
+                    spread_pct: float | None = None) -> float | None:
+    """T-3132 (finding 1): what the trade pays on a round trip ``entry`` -> ``exit_price``, in rupees: charges plus crossing
+    the spread on both sides. ``spread_pct``: the contract's live quoted spread, % of mid, charged as half that percent of
+    each side's premium; without it the measured table for this class, time and premium, labelled by ``cost_basis``. It
+    does not narrow by moneyness: on the ideas' own quotes that cell read 1.10 % against 0.77 % quoted, the wider one 0.90 %,
+    so the narrow cell would refuse ideas on a cost they do not pay. The shared formulas of ``option_charges``. None: UNAVAILABLE."""
     charges = option_charges.round_trip(entry, exit_price, quantity, costs, exchange, symbol)
-    sides = [option_charges.slippage_per_unit(p, None, costs, tick) for p in (entry, exit_price)]
+    sides = [option_charges.slippage_per_unit(p, None if spread_pct is None else p * spread_pct / 100.0, costs, tick,
+                                              symbol, at) for p in (entry, exit_price)]
     if charges is None or None in sides:
         return None
     return round(charges + sum(sides) * quantity, option_charges.decimals(costs))
+
+
+def cost_basis(entry: float, symbol: str | None, costs: dict | None, at, spread_pct: float | None) -> dict:
+    """What the cost filter read, for the stored verdict: the live quote, or the table's cell with its sample."""
+    if spread_pct is not None:
+        return {"basis": "LIVE_QUOTE", "spread_pct": round(spread_pct, 3)}
+    if ((costs or {}).get("slippage") or {}).get("friction_table"):
+        cell = option_charges.friction_for(symbol, entry, at)
+        if cell is None:
+            return {"basis": option_charges.UNMEASURED}
+        return {"basis": "FRICTION_TABLE", "cell": cell["cell"], "asked": cell["asked"], "half_spread_pct": cell["pct"],
+                "n": cell["n"], "sessions": cell["sessions"], "sparse": cell["sparse"], "table": cell["table"]}
+    return {"basis": "FALLBACK_PCT"}
 
 
 def _cutoff(value: Any, day: date) -> datetime | None:
@@ -99,7 +117,7 @@ def _cutoff(value: Any, day: date) -> datetime | None:
 
 def verdicts(cfg: dict, *, at: datetime, direction: str, entry: float, t1: float, lot_size: int | None,
              market_bars: list[Bar] | None, costs: dict | None, exchange: str | None = None,
-             symbol: str | None = None, tick: float | None = None) -> dict[str, dict]:
+             symbol: str | None = None, tick: float | None = None, spread_pct: float | None = None) -> dict[str, dict]:
     """{name: {"passed": bool, "why": plain words, ...measured values}} for every filter in ``cfg``, all evaluated (no
     short cut), so a study can read each filter alone and the combination from one run."""
     out: dict[str, dict] = {}
@@ -120,14 +138,16 @@ def verdicts(cfg: dict, *, at: datetime, direction: str, entry: float, t1: float
         limit = float(f["max_pct"])
         qty = int(lot_size or 0)
         reward = abs(t1 - entry) * qty
-        cost = round_trip_cost(entry, t1, qty, costs, exchange, symbol, tick) if qty > 0 else None
+        cost = round_trip_cost(entry, t1, qty, costs, exchange, symbol, tick, at=at,
+                               spread_pct=spread_pct) if qty > 0 else None
+        read = cost_basis(entry, symbol, costs, at, spread_pct)
         if cost is None or reward <= 0:
             out["cost_share"] = {"passed": False, "cost_rupees": cost, "reward_rupees": round(reward, 2),
-                                 "max_pct": limit, "why": "the round-trip cost of a T1 exit is unknown"}
+                                 "max_pct": limit, "cost_read": read, "why": "the round-trip cost of a T1 exit is unknown"}
         else:
             share = 100 * cost / reward
             out["cost_share"] = {"passed": share <= limit, "cost_rupees": cost, "reward_rupees": round(reward, 2),
-                                 "share_pct": round(share, 1), "max_pct": limit,
+                                 "share_pct": round(share, 1), "max_pct": limit, "cost_read": read,
                                  "why": f"round-trip cost of a T1 exit {rupees(cost)} is {share:.0f}% of the T1 reward "
                                         f"{rupees(reward)} (limit {limit:g}%)"}
     if "late_cutoff" in cfg:
