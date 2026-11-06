@@ -940,8 +940,7 @@ registered in the settings registry; `enabled: false` switches it off). Each cau
 alert budget; a near-stop warning after the Tracker's STOP_NEAR is merged, not repeated. Causes without data (no bars, no
 invalidation level) are listed under `early_exit.not_evaluated` in `/api/ideas/monitor`, never shown as "all clear".
 The bar source must be registered once (`early_exit.set_bars_source`, see `543472879:docs/designs/T-331-early-exit.md`). Evidence of
-usefulness: `python -m backtest.tools.early_exit_study --sessions ... --out local-data/reports/14-early-exit-study.md`
-(read-only; run it on the machine with the replay cache).
+usefulness: `docs/reviews/2026-10/14-early-exit-study.md` (the tool that wrote it was retired, T-3170).
 
 ## Engine leftovers, optional filters and scanner universe (T-280, T-281, T-303, T-306; all observe-only, UNPROVEN)
 

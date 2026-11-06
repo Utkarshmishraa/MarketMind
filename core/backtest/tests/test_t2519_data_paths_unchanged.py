@@ -23,10 +23,9 @@ def _no_overrides(monkeypatch):
 
 def test_backtest_paths_unchanged():
     from backtest import alert_check
-    from backtest.tools import exit_experiments, fetch_session_options
+    from backtest.tools import fetch_session_options
     assert (MIA / "orchestrator" / "data" / "orchestrator.sqlite3").resolve() in alert_check._forbidden_paths()
     assert fetch_session_options.LIVE_DB == MIA / "orchestrator" / "data" / "orchestrator.sqlite3"
-    assert exit_experiments.DEPLOYED_DATA == Path("/opt/marketmind/mia/replay_lab/data")
 
 
 def test_module_level_env_defaults_unchanged():
