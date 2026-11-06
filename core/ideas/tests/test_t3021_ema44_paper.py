@@ -54,6 +54,26 @@ def test_a_refused_submit_also_stays_a_silent_paper_idea(tmp_path, cfg_file, no_
     assert h.inbox() == []
 
 
+def test_the_entry_quote_is_read_so_the_ledger_can_count_the_idea_as_live_evidence(tmp_path, cfg_file, no_gate_block):
+    h = Harness(tmp_path, cfg_file("observe"))
+    assert h.post(payload()).json()["idea_id"]
+    assert h.entry_quotes == [h.live.ideas(limit=10)[0]["contract"]["tradingsymbol"]]
+
+
+def test_a_blocked_signal_reads_no_entry_quote(tmp_path, cfg_file, no_gate_block):
+    h = Harness(tmp_path, cfg_file("observe"), contracts={"NIFTY": []})
+    h.post(payload())
+    assert h.entry_quotes == []
+
+
+def test_a_failed_entry_quote_keeps_the_idea_and_the_signal(tmp_path, cfg_file, no_gate_block, caplog):
+    h = Harness(tmp_path, cfg_file("observe"))
+    h.quote_error = OSError("no quote")
+    body = h.post(payload()).json()
+    assert body["status"] == "observed" and body["idea_id"] and len(h.live.ideas(limit=10)) == 1
+    assert any("signal_paper_idea_failed" in r.getMessage() for r in caplog.records)
+
+
 def test_a_failed_paper_save_still_records_the_signal(tmp_path, cfg_file, no_gate_block, monkeypatch, caplog):
     h = Harness(tmp_path, cfg_file("observe"))
 

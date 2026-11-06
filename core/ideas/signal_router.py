@@ -53,6 +53,7 @@ FAMILY = "INTRADAY_44EMA_PULLBACK"
 RESEARCH_FAMILIES = ("S01_ORB", "S02_TREND_PULLBACK", "S03_VOL_COMPRESSION")
 _log = logging.getLogger(__name__)   # routed through shared.observability by the service setup
 UNPROVEN_LINE = "UNPROVEN: rules not validated on this system (T-246 report pending)"
+ENTRY_QUOTE_TIMEOUT_S = 5.0   # T-3021: the one quote read of a paper idea's entry; a signal is never held longer
 PAPER_LINE = ("PAPER: being tested on paper (T-3021): never alerts, never Ready to take; judged by the owner's proof rule "
               "after 30 paper ideas")
 CONFIG_ENV = "MIA_SIGNAL_ENGINE_CONFIG"
@@ -242,7 +243,8 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
                  catalogue: Callable | None = None, premium: Callable | None = None,
                  settings_path: Path | None = None, engine_url: str | None = None,
                  loopback_only: bool = True, rate_per_minute: int | None = None,
-                 submit_allowed: Callable[[str], tuple[bool, str]] | None = None) -> APIRouter:
+                 submit_allowed: Callable[[str], tuple[bool, str]] | None = None,
+                 entry_quote: Callable | None = None) -> APIRouter:
     """``service``: IdeasService (catalogue, history, ban list, session engine); ``live``: the LIVE IdeaStore.
     The keyword hooks exist for tests (clock, instrument catalogue, option premium) and default to the real ones."""
     router = APIRouter()
@@ -278,8 +280,16 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
         closed = [b for b in bars if b.ts + timedelta(minutes=1) <= at]
         return (closed[-1].close, closed[-1].ts + timedelta(minutes=1)) if closed else None
 
+    async def default_entry_quote(contract: dict) -> None:
+        """T-3021: one quote read at the entry: the read tapes what it gets (liquidity T-827), and the paper ledger counts
+        an option idea as live-data evidence only with a recorded quote within a minute of its entry (TAPE), else MODELLED
+        (provenance.record_label), which never proves a type."""
+        from ideas.ideas import liquidity
+        await liquidity.prefetch_contract_quotes([contract])
+
     get_catalogue = catalogue or default_catalogue
     get_premium = premium or default_premium
+    get_entry_quote = entry_quote or default_entry_quote
 
     def error(status: int, reason: str, body_status: str = "refused") -> JSONResponse:
         return JSONResponse(status_code=status, content={"status": body_status, "reason": reason, "idea_id": None})
@@ -445,8 +455,10 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
                     try:
                         await asyncio.to_thread(live.save_ideas, [idea], None, None, at_now)
                         paper_id = idea.idea_id
-                    except Exception:   # the signal is still recorded and shown; the missing paper idea is logged
-                        _log.warning("signal_paper_idea_failed signal_id=%s", signal.signal_id, exc_info=True)
+                        await asyncio.wait_for(get_entry_quote(idea.contract), ENTRY_QUOTE_TIMEOUT_S)
+                    except Exception:   # the signal is still recorded and shown; what failed is logged
+                        _log.warning("signal_paper_idea_failed signal_id=%s saved=%s", signal.signal_id, paper_id is not None,
+                                     exc_info=True)
                 await asyncio.to_thread(record, signal, "observed", why, paper_id, would_be, raw)
                 return JSONResponse({"status": "observed", "idea_id": paper_id, "reason": why, "would_be": would_be})
             if idea is None:

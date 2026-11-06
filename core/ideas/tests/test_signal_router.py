@@ -76,6 +76,7 @@ class Harness:
         self.live = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
         self.live.initialize()
         self.premium_calls = 0
+        self.entry_quotes, self.quote_error = [], None
         contracts = contracts if contracts is not None else {"NIFTY": [CONTRACT, PUT]}
 
         async def catalogue():
@@ -91,10 +92,15 @@ class Harness:
         self.app = FastAPI()
         self.service = FakeService(ban, ban_loaded)
         self.app.include_router(build_router(None, self.service, self.live, now=lambda: clock, catalogue=catalogue,
-                                             premium=premium_fn, settings_path=cfg_path,
+                                             premium=premium_fn, entry_quote=self.quoted_entry, settings_path=cfg_path,
                                              engine_url="http://engine.invalid", loopback_only=loopback,
                                              rate_per_minute=rate, submit_allowed=submit_allowed))
         self.host = "127.0.0.1"
+
+    async def quoted_entry(self, contract):
+        if self.quote_error is not None:
+            raise self.quote_error
+        self.entry_quotes.append(contract["tradingsymbol"])
 
     def call(self, method, url, **kw):
         async def run():
