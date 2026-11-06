@@ -77,9 +77,9 @@ def _new_idea_detail(item: dict, contract: dict, severity: str, when: datetime |
     """T-3092: what a new idea's alert states and stamps when it fires: its contract's name, its verification status, its
     tier and rank (idea_rank.fired_stamp: measured by later sessions)."""
     from ideas.ideas.desk_action import intake_verification
-    from ideas.ideas.idea_rank import fired_stamp
+    from ideas.ideas.idea_rank import fired_detail
     return {"label": contract.get("display_name") or contract.get("label"), "verification": intake_verification(item),
-            "fired": fired_stamp(item, when, severity, acfg["idea_flow"])}
+            "fired": fired_detail(item, when, severity, acfg["idea_flow"])}
 
 
 def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fact | None:

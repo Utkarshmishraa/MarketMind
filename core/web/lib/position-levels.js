@@ -10,7 +10,7 @@
 (function () {
   const {num} = require('./desk-logic/fmt-core.js');
   const {sourceWord, stopInForce} = require('./stop-in-force.js');
-  const {fixed} = require('./ui-core/money.js');
+  const {fixed, sentenceMoney} = require('./ui-core/money.js');
 
   function levelsOfItem(item, idea) {
     const pay = (item && item.payload) || {};
@@ -30,6 +30,13 @@
   }
   // T-2111: the server's risk for one lot of a card (desk_action.py risk_1_lot.text, "Risk 1 lot: ₹2,380 (...)"), or ''
   const riskText = item => (item && item.risk_1_lot && typeof item.risk_1_lot.text === 'string' ? item.risk_1_lot.text : '');
+
+  // T-3153 (owner 6 Nov 2026): the server's [rupees, share %, sessions] of an idea (desk_action.py plan_cost) in plain words, or ''
+  const ideaCostText = cost => {
+    if (!Array.isArray(cost) || cost.length !== 3 || !cost.every(v => Number.isFinite(v))) return '';
+    const [rupees, share, sessions] = cost;
+    return `Round trip ${sentenceMoney(rupees)} for 1 lot, ${share}% of the gain to target 1 (measured, from Kite quotes, ${sessions} sessions; charges in)`;
+  };
 
   // T-1311 rule (owner 22 Oct ~14:50: "system should keep its own sl and mine for reference"): SL and targets are MIA's
   // own levels and the stop in force; the owner's GTT triggers and own stop ride along as "your GTT", for reference only.
@@ -61,5 +68,5 @@
     return {stop, source, word, sourceText, trail, trailText, targets, yours: gtt, yoursText, unavailable: !mia, status: mia ? mia.status ?? null : null};
   }
 
-  module.exports = Object.freeze({levelsOfItem, riskText, positionLevels});
+  module.exports = Object.freeze({levelsOfItem, riskText, ideaCostText, positionLevels});
 })();

@@ -366,6 +366,16 @@ def friction_for(symbol: str | None, premium: float, at=None, moneyness: str | N
     return measured if cls == named else {**measured, "sparse": True, "unmeasured_class": named}
 
 
+def class_half_spread(symbol: str | None, table: dict | None = None) -> float | None:
+    """T-3153: the measured mean half-spread (% of mid) of the symbol's own class, the same figure for every contract of that
+    class. None: no table, or a class with no quotes of its own (a stated stand-in is not a measurement of it)."""
+    table = table or load_friction()
+    named = option_class(symbol)
+    if table is None or named not in table["classes"]:
+        return None
+    return float(table["cells"][f"{named}|*|*|*"][2])
+
+
 def _cell_lookup(cls: str, premium: float, at, moneyness: str | None, table: dict) -> dict:
     band, when = premium_band(premium, table), time_band(at, table)
     money = moneyness or "*"

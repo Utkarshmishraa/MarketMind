@@ -6352,14 +6352,15 @@ settings:
     window_seconds: 300
     rings_per_window: 6
     shown_last_from: '14:30'
+    low_cost_half_spread_pct: 0.5
     rank_weights:
       verified: 8
-      index: 4
+      low_cost: 4
       shown_last: -8
   label: How loudly new ideas arrive
-  meaning: 'T-3092 (owner 6 Nov 2026). Every idea always has its row in the alert box and on the Desk. In each window the highest-ranked rings_per_window ideas ring one by one; the rest share one notice that names the count and direction, with one sound. A Ready, verified idea always rings on its own. Nothing is blocked or dropped by count.'
+  meaning: 'T-3092 (owner 6 Nov 2026). Every idea always has its row in the alert box and on the Desk. In each window the highest-ranked rings_per_window ideas ring one by one; the rest share one notice that names the count and direction, with one sound. A Ready, verified idea always rings on its own. T-3153: next, an option whose class has a measured half-spread (friction table) at or under low_cost_half_spread_pct, so the order follows the cost of trading it, never a list of names. Nothing is blocked or dropped by count.'
   unit: block
-  range: 'window_seconds > 0; rings_per_window >= 0; shown_last_from HH:MM or a session anchor; rank_weights numbers'
+  range: 'window_seconds > 0; rings_per_window >= 0; shown_last_from HH:MM or a session anchor; low_cost_half_spread_pct > 0; rank_weights numbers'
   risk_class: DISPLAY
   status: UNCALIBRATED
   enforcement: ADVISORY

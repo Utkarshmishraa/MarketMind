@@ -36,7 +36,7 @@ only: nothing here approves, sizes or orders anything; the approve route keeps i
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 from ideas.clock import ist_hhmm
 from ideas.ideas import direction_arbiter
@@ -387,6 +387,51 @@ def risk_1_lot(item: dict, lv: dict) -> dict | None:
     return {"rupees": round(abs(value), 2), "text": f"Risk {unit}: {rupees(abs(value))} ({basis})"}
 
 
+def plan_cost(item: dict, costs: dict | None = None) -> list[int] | None:
+    """T-3153 (owner 6 Nov 2026): [rupees, share %, sessions]: what one lot pays to go in and out at T1 (charges plus crossing the
+    spread on both sides, the cost filter's one formula on the measured friction table, never this row's own quote), its share of
+    the T1 gain, and the sessions behind the cell read. Numbers only (T-3115: a day holds 180 alert rows; the words are
+    lib/position-levels.js ideaCostText). ``costs``: costs.yaml, read once by a list. None: not an option, no T1 yet, or no
+    measurement of its own class."""
+    from ideas.ideas import loss_filters
+    from ideas.risk_budget import load_costs
+    if kind_of(item) != "OPTION":
+        return None
+    lv = levels_of(item)
+    reward = abs(lv["t1"] - lv["entry"]) * lv["lot"] if lv["t1"] and lv["entry"] and lv["lot"] else 0.0
+    if reward <= 0:
+        return None
+    pay = _pay(item)
+    contract = pay.get("contract") if isinstance(pay.get("contract"), dict) else {}
+    symbol, at = contract.get("underlying") or pay.get("symbol") or item.get("symbol"), item.get("event_at")
+    costs = load_costs() if costs is None else costs
+    read = loss_filters.cost_basis(lv["entry"], symbol, costs, at, None)
+    cost = loss_filters.round_trip_cost(lv["entry"], lv["t1"], int(lv["lot"]), costs, contract.get("exchange"), symbol,
+                                        _num(contract.get("tick_size")), at=at)
+    if cost is None or read.get("basis") != "FRICTION_TABLE" or read.get("sparse"):
+        return None
+    return [round(cost), round(100 * cost / reward), int(read["sessions"])]
+
+
+def expiry_line(item: dict) -> str | None:
+    """T-3153: an index option's card and alert say which expiry it picked and the calendar days left on the idea's own IST day
+    (time decay eats an index move; the contract's Kite expiry). None: another kind, or no date to read."""
+    if kind_of(item) != "OPTION" or asset_lane(item) != INDEX_OPTION:
+        return None
+    pay = _pay(item)
+    contract = pay.get("contract") if isinstance(pay.get("contract"), dict) else {}
+    try:
+        expiry = date.fromisoformat(str(contract.get("expiry") or "")[:10])
+        day = datetime.fromisoformat(str(item.get("event_at")).replace("Z", "+00:00")).astimezone(IST).date()
+    except (TypeError, ValueError):
+        return None
+    left = (expiry - day).days
+    if left < 0:
+        return None
+    named = f"{expiry:%a} {expiry.day} {expiry:%b}"
+    return f"Expiry {named}: expires today" if left == 0 else f"Expiry {named}: {left} day{'' if left == 1 else 's'} left"
+
+
 def paper_block(item: dict, lv: dict | None = None) -> str | None:
     """T-2112: the paper result if entered at the trigger (side-signed, exit-side live price) and the distance of the
     live price to the entry, stop and T1, as one line ("(paper)" is in it, so it is never read as real P&L; one string
@@ -468,12 +513,14 @@ def near_exit_reason(item: dict) -> str | None:
 def idea_lines(item: dict) -> list[str]:
     """T-3110 (owner 6 Nov 2026: verification informs, it does not silence): the plain lines a row states whatever its
     verdict: what the store stamped on it (stock score, another idea type agrees, PAPER TRIAL) and the minutes left to the
-    plan exit (card_readiness.near_plan_exit at read time)."""
+    plan exit (card_readiness.near_plan_exit at read time). T-3153: an index option's expiry and days left."""
     from ideas.ideas.card_readiness import NOW_KEY
     from ideas.ideas.messages import IDEA_LINES_KEY
     stamped = _pay(item).get(IDEA_LINES_KEY)
     now = item.get(NOW_KEY) if isinstance(item.get(NOW_KEY), dict) else {}
+    expiry = expiry_line(item)
     return [*(str(x) for x in (stamped if isinstance(stamped, list) else [])),
+            *([expiry] if expiry else []),
             *([str(now["near_plan_exit"])] if now.get("near_plan_exit") else [])]
 
 
@@ -516,7 +563,7 @@ def verdict(item: dict, lane: str, advisory: bool | None = None) -> dict:
     return _judge(item, lane, advisory)[0]
 
 
-def _judge(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
+def _judge(item: dict, lane: str, advisory: bool, costs: dict | None = None) -> tuple[dict, str | None]:
     """(verdict, why group): the group (a NOT_READY_WORDS key, "take", or None for a row that is no setup) is the step
     of the one rule that decided the row; it is never sent with the row (T-2431: why_none counts it)."""
     out, group = _verdict(item, lane, advisory)
@@ -526,6 +573,8 @@ def _judge(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
         group = None   # a watch row is no setup (why_none)
     if (lines := idea_lines(item)):
         out["idea_lines"] = lines
+    if (cost := plan_cost(item, costs)):
+        out["idea_cost"] = cost
     from ideas.ideas.card_readiness import NOW_KEY
     now = item.get(NOW_KEY) if isinstance(item.get(NOW_KEY), dict) else {}
     if isinstance(now.get("levels"), dict) and now["levels"].get("stale"):   # T-2690: "levels are N min old"
@@ -617,6 +666,8 @@ def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None, ad
     if advisory is None:
         from ideas.ideas import backtest_gate
         advisory = backtest_gate.advisory_mode()
+    from ideas.risk_budget import load_costs
+    costs = load_costs()   # T-3153: once per build (a parse and a hash per card would add up)
     takes = []
     for lane in LANES:
         for item in lanes.get(lane) or []:
@@ -624,9 +675,9 @@ def stamp(lanes: dict[str, list[dict]], ready: dict[str, dict] | None = None, ad
                 continue
             for key in ("desk_action", "watch_reason", "why_take", "risk_1_lot", "ready_since", "ready_alert_key", "paper",
                         "backtest_advisory", "not_actionable", "levels_age", "nifty_day", "backtest_support",
-                        "asset_lane", "idea_lines"):
+                        "asset_lane", "idea_lines", "idea_cost"):
                 item.pop(key, None)
-            out, group = _judge(item, lane, advisory)
+            out, group = _judge(item, lane, advisory, costs)
             item.update(out)
             if asset_lane(item) == INDEX_OPTION:   # T-2951: only the index rows say it (the Desk body stays in budget)
                 item["asset_lane"] = INDEX_OPTION
@@ -752,6 +803,9 @@ def stamp_idea_flow(alerts: list[dict], lanes: dict[str, list[dict]], exposure: 
                                        verified=row.get("desk_action") == TAKE) if flow is not None and row is not None else fired)
         if stamp.get("rank") is not None:
             alert["rank"] = stamp["rank"]
+        cost = (row or {}).get("idea_cost") or fired.get("cost")
+        if cost:
+            alert["idea_cost"] = cost
         if stamp.get("note"):
             alert["order_note"] = stamp["note"]
 
@@ -759,12 +813,12 @@ def stamp_idea_flow(alerts: list[dict], lanes: dict[str, list[dict]], exposure: 
 def _fired_stamp(item: dict, now: datetime) -> dict:
     """T-3092: the READY_TO_TAKE alert's tier and rank when it fires (alerts.yaml invalid: the tier alone)."""
     from ideas import alert_budget
-    from ideas.ideas.idea_rank import fired_stamp
+    from ideas.ideas.idea_rank import fired_detail
     try:
         flow = alert_budget.load_config()["idea_flow"]
     except alert_budget.AlertConfigError:
         flow = None
-    return fired_stamp(item, item.get("event_at") or now, "action", flow, verified=True)
+    return fired_detail(item, item.get("event_at") or now, "action", flow, verified=True)
 
 
 def fact_of(item: dict, now: datetime):
