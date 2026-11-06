@@ -70,7 +70,7 @@ families:
     status: UNPROVEN
   INTRADAY_44EMA_PULLBACK:
     label: Signal engine 44-EMA pullback
-    basis: "signal-engine 44-EMA pullback; thresholds uncalibrated, observe-only"
+    basis: "signal-engine 44-EMA pullback; thresholds uncalibrated, being tested on paper (T-3021), never alerts"
     source: "core/config/signal_engine.yaml header (every threshold UNCALIBRATED, T-246); core/ideas/observed_signals.py LABEL"
     status: UNPROVEN
   # T-2960 / T-2965 / T-2782 forward paper trials (core/ideas/ideas/paper_trials.py): visible paper ideas, never alerts

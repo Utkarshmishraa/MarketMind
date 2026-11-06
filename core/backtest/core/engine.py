@@ -48,13 +48,14 @@ from shared.contracts.indicators import ema
 from ideas.ideas.series import IST, Bar
 from ideas.ideas.simulate import fo_close_at, simulate_equity
 from ideas.ideas.rvol import SessionProfiles
-from ideas.ideas import cash_short, loss_filters
+from ideas.ideas import cash_short, loss_filters, paper_trials
+from ideas.ideas.simulate import contract_payload
 from ideas.ideas.staged import simulate_staged
-from backtest.core import MODELLED, REAL_OPTION, data_root, load_config
+from backtest.core import MODELLED, REAL_OPTION, data_root, ema44, load_config
 from backtest.core.data import (INTERVAL_MINUTES, Cache, by_session, intraday_bars, liquidity_universe,
                                      nse_symbol, resample, total_market_symbols)
 from backtest.core.data import strike_step as catalogue_strike_step
-from backtest.outcomes import (MANAGED_EXIT, MARKET, STOP, STOP_NEXT_OPEN, label_managed_exit,
+from backtest.outcomes import (MANAGED_EXIT, MARKET, STOP, STOP_NEXT_OPEN, label_managed_exit, label_walked_exit,
                                label_option_trade)
 from option_charges import backtest_costs, load_costs
 from backtest.splits import load_validation
@@ -351,6 +352,87 @@ def bar_fill(filled: dict[date, str], window: list[date]) -> dict:
     return {"bar_fill": {"sessions": [s.isoformat() for s in used], "sources": sorted({filled[s] for s in used}),
                          "basis": "Kite bars already on disk for a session the backtest cache lacked; replaced by the "
                                   "next Kite fetch"}}
+
+
+EXIT_REASONS = {"TARGET_1_HIT": "TARGET", "STOP_HIT": "STOP", "TRAILING_STOP_HIT": "TRAILING_STOP",
+                "TIME_EXIT": "PLAN_EXIT"}   # anything else a trial's walk ends on (the opposite flip): SIGNAL_EXIT
+TRIAL_HISTORY_DAYS = 7   # ideas/ideas/service.py FIVE_MINUTE_WINDOW_DAYS: the 5-minute warm-up the live trial reads
+
+
+def _walked_trade(layer: str, interval: str, symbol: str, session: date, idea, contract: Contract, costs: dict,
+                  labelling: dict, lots: int, extra: dict) -> dict | None:
+    """T-3021: the row of one closed paper-trial idea (paper_trials.idea_of: its own walk on the index, its own slot
+    prices of the option). The same row shape as ``_trade``; ``managed_exit`` is the trial's own exit, so the gate and
+    the study judge what the trial does. None when the idea has not closed (no exit price held)."""
+    final = idea.events[-1]
+    first = idea.events[0]
+    if idea.status != "CLOSED" or final.price is None:
+        return None
+    stop, targets = first.detail["stop"], list(first.detail["targets"])
+    reason = EXIT_REASONS.get(final.type, "SIGNAL_EXIT")
+    label = label_walked_exit(idea.entry, stop, targets[0], float(final.price), reason, final.at, contract.lot_size,
+                              idea.entry_at, costs, {"symbol": contract.tradingsymbol}, lots=lots)
+    qty = int(contract.lot_size) * int(lots)
+    side = str(idea.contract["option_type"])
+    return {"quantity": qty, "lot_size_basis": "CONTRACT" if layer == REAL_OPTION else CURRENT_LOT,
+            "slippage_rupees": (label["costs"] or {}).get("slippage"),
+            "risk_rupees": round((idea.entry - stop) * qty, 2),
+            "reward_rupees": round((targets[0] - idea.entry) * qty, 2),
+            "layer": layer, "interval": interval, "symbol": symbol, "family": idea.family, "side": side,
+            "session": session.isoformat(), "entry_at": idea.entry_at.isoformat(), "entry": idea.entry,
+            "planned_entry": idea.entry, "fill_basis": label["fill_basis"], "stop": stop, "t1": targets[0],
+            "lot_size": contract.lot_size, "contract": contract.tradingsymbol, "expiry": contract.expiry.isoformat(),
+            "strike": contract.strike, "outcome": label["outcome"], "net_rupees": label["net_rupees"],
+            "gross_rupees": label["gross_rupees"], "cost_rupees": label["cost_rupees"],
+            "time_to_t1_minutes": label["time_to_t1_minutes"], "ambiguous": False, "exit_reason": reason,
+            "first_touch_at": label["first_touch_at"], "label_horizon": label_horizon(idea.family, labelling), **extra,
+            MANAGED_EXIT: {k: label[k] for k in ("outcome", "exit_reason", "net_rupees", "gross_rupees", "cost_rupees",
+                                                 "net_r_multiple")}}
+
+
+def trial_day_ideas(ctx, underlying: str, session: date, bars: list[Bar], sessions_bars: dict, sessions: list[date],
+                    prev, interval: str, contracts: list[Contract], option_bars: Callable[[Contract], list[Bar]],
+                    not_ready: Callable[[str, str], None]) -> list[tuple[Any, Contract]]:
+    """T-3021: the closed trial ideas of one session on this underlying, from the trials' own rule code
+    (paper_trials.plan + idea_of, the functions the live pass calls), with every bar of the session known. Pure given
+    its inputs; a trial whose rule gives no trade gives nothing, one that cannot be priced says why (``not_ready``)."""
+    trials = [t for t in paper_trials.TRIALS if t.family in ctx.families and t.root == underlying]
+    if not trials:
+        return []
+    end = datetime.combine(session + timedelta(days=1), datetime.min.time(), IST)
+    day = paper_trials.five_minute(bars, end)
+    out = []
+    for trial in trials:
+        p = paper_trials.params_of(trial)
+        nifty = bars if trial.root == "NIFTY" else _nifty_session(ctx, interval, session)
+        history = None
+        if trial.kind == "supertrend":
+            since = session - timedelta(days=TRIAL_HISTORY_DAYS)
+            history = [paper_trials.five_minute(sessions_bars[s], end) for s in sessions if since <= s < session]
+
+        def first_open(start, rows=bars):
+            inside = [b for b in rows if start <= b.ts < start + paper_trials.STEP]
+            return float(min(inside, key=lambda b: b.ts).open) if inside else None
+        plan, _why = paper_trials.plan(trial, p, ctx.params, day, first_open, contracts, end,
+                                       nifty=paper_trials.five_minute(nifty or [], end),
+                                       prev_low=getattr(prev, "low", None), history=history)
+        if plan is None:
+            continue
+        idea, why = paper_trials.idea_of(plan, p, ctx.params, day, option_bars(plan.contract), contract_payload)
+        if idea is None or idea.status != "CLOSED":
+            not_ready(trial.family, why or "the option has no price at the trial's exit")
+            continue
+        out.append((idea, plan.contract))
+    return out
+
+
+def _nifty_session(ctx, interval: str, session: date) -> list[Bar] | None:
+    """NIFTY 50's own bars of ``session`` at ``interval``, memoised on ``ctx`` (the T-2952 with-the-day rule reads them)."""
+    memo = ctx.__dict__.setdefault("trial_nifty_memo", {})
+    if interval not in memo:
+        raw = intraday_bars(ctx.cache, interval, "NIFTY 50")[0] if interval != "minute" else ctx.cache.bars("minute", "NIFTY 50")
+        memo[interval] = by_session(raw or [])
+    return memo[interval].get(session)
 
 
 def _trade(layer: str, interval: str, symbol: str, family: str, side: str, session: date, entry_at: datetime,
@@ -835,6 +917,8 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
     since = resume({"series": raw, "daily": daily, "sessions": sessions}) if resume is not None else None
     trades: list[dict] = []
     busy_until: datetime | None = None
+    ema_busy: datetime | None = None   # T-3021: the 44 EMA family's own, so adding it changes no other family's trades
+    ema_signals: dict | None = None    # computed once, when the first session is computed (the whole series warms it up)
     for session in sessions:
         if since is not None and session < since:
             continue
@@ -937,6 +1021,56 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
                                      labelled, minutes, ctx.costs, ctx.labelling, ctx.lots,
                                      {**extra, **fields, **_loss_filter_fields(act)}, entry_order=staged_order(plan),
                                      lot_basis=lot_basis(contract)))
+        def enter_on(signal, family: str, candidate: dict, busy: datetime | None, more: dict) -> datetime | None:
+            """The one option entry of a same-day signal (the INTRADAY families, the 44 EMA family): -> the busy time."""
+            at = signal.confirmed_at
+            if busy is not None and at < busy:
+                _record_rejection(rejected_candidates, MODELLED, interval, underlying, candidate,
+                                  "BUSY_UNTIL", "a previous trade remains active through this signal time", at)
+                return busy
+            contract = choose_contract(contracts, signal.spot, signal.side, session, ctx.params)
+            if contract is None:
+                _record_rejection(rejected_candidates, MODELLED, interval, underlying, candidate,
+                                  "NO_CONTRACT", "contract selection returned no contract", at)
+                return busy
+            entry_premium = premium_bars([signal.bar], contract, vol, ctx.rate, 5)[0].close
+            levels = premium_levels(entry_premium, signal.spot, signal.invalidation, contract, at, ctx.params)
+            if levels is None:
+                _record_rejection(rejected_candidates, MODELLED, interval, underlying,
+                                  {**candidate, "entry": entry_premium, "contract": _contract_inputs(contract)},
+                                  "NO_LEVELS", "premium level builder returned no levels", at)
+                return busy
+            horizon_bars, fields, window = family_bars(family)
+            labelled, cut = expiry_week_cut(premium_bars(horizon_bars, contract, vol, ctx.rate, minutes), contract,
+                                            session, minutes)   # T-1610: same-day exit from E-4, as live
+            trade = _trade(MODELLED, interval, underlying, family, signal.side, session, at,
+                           levels.entry, levels.stop, list(levels.targets), contract, labelled, minutes, ctx.costs,
+                           ctx.labelling, ctx.lots, {**extra, **fields, **cut, **more}, entry_order=MARKET,
+                           lot_basis=lot_basis(contract))
+            trades.append(trade)
+            return (datetime.fromisoformat(trade["first_touch_at"]) if trade.get("first_touch_at")
+                    else shared.session.fetch_end(session if cut else window[-1]).astimezone(IST))   # T-492
+
+        if ema44.FAMILY in ctx.families:   # T-3021: the live rule's own signals; its own busy time, no other family's
+            if not any((b.volume or 0) > 0 for b in bars):
+                if not_evaluated is not None:
+                    _record_not_evaluated(not_evaluated, MODELLED, underlying, session, NO_VOLUME_HISTORY)
+            else:
+                if ema_signals is None:
+                    ema_signals = ema44.signals_by_session(symbol, raw, minutes)
+                for sig in ema_signals.get(session, ()):
+                    ema_busy = enter_on(sig, ema44.FAMILY, ema44.candidate(sig), ema_busy, ema44.fields(sig))
+
+        def trial_rejected(family: str, why: str) -> None:
+            _record_rejection(rejected_candidates, MODELLED, interval, underlying,
+                              {"family": family, "entry_at": datetime.combine(session, datetime.min.time(), IST)},
+                              "PREMIUM_UNAVAILABLE_OR_STALE", why)
+        for idea, contract in trial_day_ideas(ctx, underlying, session, bars, sessions_bars, sessions, prev, interval,
+                                              contracts, session_premium, trial_rejected):
+            row = _walked_trade(MODELLED, interval, underlying, session, idea, contract, ctx.costs, ctx.labelling,
+                                ctx.lots, {**extra, **_horizon_fields([session], 1), **bar_fill(filled, [session])})
+            if row is not None:
+                trades.append(row)
         if ctx.families & set(INTRADAY.values()):
             untestable = intraday_untestable(bars, session)   # T-2496: recorded, never silently 0 rows
             if untestable:
@@ -957,33 +1091,7 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
                 _record_rejection(rejected_candidates, MODELLED, interval, underlying, candidate,
                                   "FAMILY_NOT_SELECTED", "signal family is excluded by backtest.engine.families")
                 continue
-            at = signal.confirmed_at
-            if busy_until is not None and at < busy_until:
-                _record_rejection(rejected_candidates, MODELLED, interval, underlying, candidate,
-                                  "BUSY_UNTIL", "a previous trade remains active through this signal time", at)
-                continue
-            contract = choose_contract(contracts, signal.spot, signal.side, session, ctx.params)
-            if contract is None:
-                _record_rejection(rejected_candidates, MODELLED, interval, underlying, candidate,
-                                  "NO_CONTRACT", "contract selection returned no contract", at)
-                continue
-            entry_premium = premium_bars([signal.bar], contract, vol, ctx.rate, 5)[0].close
-            levels = premium_levels(entry_premium, signal.spot, signal.invalidation, contract, at, ctx.params)
-            if levels is None:
-                _record_rejection(rejected_candidates, MODELLED, interval, underlying,
-                                  {**candidate, "entry": entry_premium, "contract": _contract_inputs(contract)},
-                                  "NO_LEVELS", "premium level builder returned no levels", at)
-                continue
-            horizon_bars, fields, window = family_bars(family)
-            labelled, cut = expiry_week_cut(premium_bars(horizon_bars, contract, vol, ctx.rate, minutes), contract,
-                                            session, minutes)   # T-1610: same-day exit from E-4, as live
-            trade = _trade(MODELLED, interval, underlying, INTRADAY[signal.side], signal.side, session, at,
-                           levels.entry, levels.stop, list(levels.targets), contract, labelled, minutes, ctx.costs,
-                           ctx.labelling, ctx.lots, {**extra, **fields, **cut}, entry_order=MARKET,
-                           lot_basis=lot_basis(contract))
-            trades.append(trade)
-            busy_until = (datetime.fromisoformat(trade["first_touch_at"]) if trade.get("first_touch_at")
-                          else shared.session.fetch_end(session if cut else window[-1]).astimezone(IST))   # T-492
+            busy_until = enter_on(signal, family, candidate, busy_until, {})
     return trades
 
 
@@ -1129,6 +1237,8 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
         return []
     trades: list[dict] = []
     busy_until: datetime | None = None
+    ema_busy: datetime | None = None   # T-3021: the 44 EMA family's own, so adding it changes no other family's trades
+    ema_signals: dict | None = None
     for session in sessions:
         contracts = contracts_by_session.get(session)
         if session < first_option or contracts is None:   # None: NOT_EVALUATED above (no point-in-time catalogue)
@@ -1192,6 +1302,72 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
                                      {**base, **fields,
                                       "months_to_expiry": round((contract.expiry - session).days / 30, 1),
                                       **_loss_filter_fields(act)}, entry_order=staged_order(plan)))
+        def enter_on(signal, family: str, candidate: dict, busy: datetime | None, more: dict) -> datetime | None:
+            """The one recorded-premium entry of a same-day signal (INTRADAY, the 44 EMA family): -> the busy time."""
+            at = signal.confirmed_at
+            if busy is not None and at < busy:
+                _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, candidate,
+                                  "BUSY_UNTIL", "a previous trade remains active through this signal time", at)
+                return busy
+            contract = choose_contract(contracts, signal.spot, signal.side, session, ctx.params)
+            if contract is None:
+                _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, candidate,
+                                  "NO_CONTRACT", "contract selection returned no contract", at)
+                return busy
+            if contract.tradingsymbol.endswith(UNCAPTURED):   # T-1583: never another strike in its place
+                uncaptured.add(session)
+                _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying,
+                                  {**candidate, "contract": _contract_inputs(contract)}, CONTRACT_NOT_CAPTURED,
+                                  NOT_EVALUATED_REASONS[CONTRACT_NOT_CAPTURED], at)
+                return busy
+            series, fields, last_day = family_premium(contract, family)
+            known = [b for b in series if b.ts + timedelta(minutes=1) <= at]
+            if not known or at - (known[-1].ts + timedelta(minutes=1)) > timedelta(minutes=15):
+                _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying,
+                                  {**candidate, "contract": _contract_inputs(contract),
+                                   "known_premium_bars": len(known),
+                                   "latest_known_premium_at": known[-1].ts.isoformat() if known else None},
+                                  "PREMIUM_UNAVAILABLE_OR_STALE",
+                                  "no closed premium bar is available at the signal time or it is over 15 minutes old", at)
+                return busy
+            levels = premium_levels(known[-1].close, signal.spot, signal.invalidation, contract, at, ctx.params)
+            if levels is None:
+                _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying,
+                                  {**candidate, "entry": known[-1].close, "contract": _contract_inputs(contract)},
+                                  "NO_LEVELS", "premium level builder returned no levels", at)
+                return busy
+            series, cut = expiry_week_cut(series, contract, session, 1)   # T-1610: same-day exit from E-4, as live
+            trade = _trade(REAL_OPTION, "minute", underlying, family, signal.side, session, at,
+                           levels.entry, levels.stop, list(levels.targets), contract, series, 1, ctx.costs,
+                           ctx.labelling, ctx.lots,
+                           {**base, **fields, "months_to_expiry": round((contract.expiry - session).days / 30, 1),
+                            **cut, **more},
+                           entry_order=MARKET)
+            trades.append(trade)
+            return (datetime.fromisoformat(trade["first_touch_at"]) if trade.get("first_touch_at")
+                    else shared.session.fetch_end(session if cut else last_day).astimezone(IST))   # T-492
+
+        if ema44.FAMILY in ctx.families:   # T-3021: the live rule on recorded premiums; its own busy time
+            if not any((b.volume or 0) > 0 for b in bars):
+                if not_evaluated is not None:
+                    _record_not_evaluated(not_evaluated, REAL_OPTION, underlying, session, NO_VOLUME_HISTORY)
+            else:
+                if ema_signals is None:
+                    ema_signals = ema44.signals_by_session(symbol, minutes_bars, 1)
+                for sig in ema_signals.get(session, ()):
+                    ema_busy = enter_on(sig, ema44.FAMILY, ema44.candidate(sig), ema_busy, ema44.fields(sig))
+
+        def trial_rejected(family: str, why: str) -> None:
+            _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying,
+                              {"family": family, "entry_at": datetime.combine(session, datetime.min.time(), IST)},
+                              "PREMIUM_UNAVAILABLE_OR_STALE", why)
+        for idea, contract in trial_day_ideas(ctx, underlying, session, bars, sessions_bars, sessions, prev, "minute",
+                                              contracts, option_bars, trial_rejected):
+            row = _walked_trade(REAL_OPTION, "minute", underlying, session, idea, contract, ctx.costs, ctx.labelling,
+                                ctx.lots, {**base, **_horizon_fields([session], 1),
+                                           "months_to_expiry": round((contract.expiry - session).days / 30, 1)})
+            if row is not None:
+                trades.append(row)
         if ctx.families & set(INTRADAY.values()):
             untestable = intraday_untestable(bars, session)   # T-2496: recorded, never silently 0 rows
             if untestable:
@@ -1211,48 +1387,7 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
                 _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, candidate,
                                   "FAMILY_NOT_SELECTED", "signal family is excluded by backtest.engine.families")
                 continue
-            at = signal.confirmed_at
-            if busy_until is not None and at < busy_until:
-                _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, candidate,
-                                  "BUSY_UNTIL", "a previous trade remains active through this signal time", at)
-                continue
-            contract = choose_contract(contracts, signal.spot, signal.side, session, ctx.params)
-            if contract is None:
-                _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, candidate,
-                                  "NO_CONTRACT", "contract selection returned no contract", at)
-                continue
-            if contract.tradingsymbol.endswith(UNCAPTURED):   # T-1583: never another strike in its place
-                uncaptured.add(session)
-                _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying,
-                                  {**candidate, "contract": _contract_inputs(contract)}, CONTRACT_NOT_CAPTURED,
-                                  NOT_EVALUATED_REASONS[CONTRACT_NOT_CAPTURED], at)
-                continue
-            series, fields, last_day = family_premium(contract, family)
-            known = [b for b in series if b.ts + timedelta(minutes=1) <= at]
-            if not known or at - (known[-1].ts + timedelta(minutes=1)) > timedelta(minutes=15):
-                _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying,
-                                  {**candidate, "contract": _contract_inputs(contract),
-                                   "known_premium_bars": len(known),
-                                   "latest_known_premium_at": known[-1].ts.isoformat() if known else None},
-                                  "PREMIUM_UNAVAILABLE_OR_STALE",
-                                  "no closed premium bar is available at the signal time or it is over 15 minutes old", at)
-                continue
-            levels = premium_levels(known[-1].close, signal.spot, signal.invalidation, contract, at, ctx.params)
-            if levels is None:
-                _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying,
-                                  {**candidate, "entry": known[-1].close, "contract": _contract_inputs(contract)},
-                                  "NO_LEVELS", "premium level builder returned no levels", at)
-                continue
-            series, cut = expiry_week_cut(series, contract, session, 1)   # T-1610: same-day exit from E-4, as live
-            trade = _trade(REAL_OPTION, "minute", underlying, INTRADAY[signal.side], signal.side, session, at,
-                           levels.entry, levels.stop, list(levels.targets), contract, series, 1, ctx.costs,
-                           ctx.labelling, ctx.lots,
-                           {**base, **fields, "months_to_expiry": round((contract.expiry - session).days / 30, 1),
-                            **cut},
-                           entry_order=MARKET)
-            trades.append(trade)
-            busy_until = (datetime.fromisoformat(trade["first_touch_at"]) if trade.get("first_touch_at")
-                          else shared.session.fetch_end(session if cut else last_day).astimezone(IST))   # T-492
+            busy_until = enter_on(signal, family, candidate, busy_until, {})
     current["session"] = None
     for session in sorted(uncaptured):
         _record_not_evaluated(not_evaluated, REAL_OPTION, underlying, session, CONTRACT_NOT_CAPTURED)

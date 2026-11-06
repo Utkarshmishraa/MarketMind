@@ -60,6 +60,10 @@ def import_closure() -> list[str]:
                 names = [a.name for a in node.names]
             elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
                 names = [node.module] + [f"{node.module}.{a.name}" for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level:   # T-3021: collector's modules import each other this way
+                package = module.split(".") if path.name == "__init__.py" else module.split(".")[:-1]
+                base = ".".join(package[:len(package) - node.level + 1] + ([node.module] if node.module else []))
+                names = [base] + [f"{base}.{a.name}" for a in node.names]
             todo += [n for n in names if _module_file(n) is not None]
     return sorted(found)
 

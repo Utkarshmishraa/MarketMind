@@ -87,16 +87,20 @@ TRIALS = (
 )
 FAMILIES = frozenset(t.family for t in TRIALS)
 BY_FAMILY = {t.family: t for t in TRIALS}
+# T-3021 (owner 6 Nov 2026, T-2953: visible, never an alert until verified): the signal engine's 44 EMA signals are stored
+# as paper ideas the same way (ideas/signal_router.py); their rule is signal_engine.yaml, so no Trial row here.
+ENGINE_PAPER = {"INTRADAY_44EMA_PULLBACK": "T-3021"}
+PAPER_FAMILIES = FAMILIES | frozenset(ENGINE_PAPER)
 
 
 def is_trial(family: str | None) -> bool:
-    return family in FAMILIES
+    return family in PAPER_FAMILIES
 
 
 def silent_reason(family: str) -> dict:
-    """The notify reason a trial idea is stored with (the Desk says it in words: Being tested on paper)."""
-    t = BY_FAMILY[family]
-    return {"reason": SILENT_REASON, "cap": None, "ticket": t.ticket}
+    """The notify reason a paper idea is stored with (the Desk says it in words: Being tested on paper)."""
+    ticket = ENGINE_PAPER[family] if family in ENGINE_PAPER else BY_FAMILY[family].ticket
+    return {"reason": SILENT_REASON, "cap": None, "ticket": ticket}
 
 
 @functools.lru_cache(maxsize=8)

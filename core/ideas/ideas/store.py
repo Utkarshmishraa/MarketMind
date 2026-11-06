@@ -810,13 +810,21 @@ class IdeaStore:
         return opened
 
     def own_levels_open(self, limit: int = OWN_LEVELS_OPEN_MAX) -> list[dict]:
-        """T-1491: the stored ideas (full events) that keep to their own levels and have not ended, oldest mark first."""
+        """T-1491: the stored ideas (full events) that keep to their own levels and have not ended, oldest mark first.
+        T-3021: plus the open paper ideas of the signal engine (paper_trials.ENGINE_PAPER): no pass derives them, their
+        stored levels are all they have, so this one walk gives them their stop, target and time exit."""
         terminal = sorted(IDEA_TERMINAL_STATUS)
+        ended = ",".join("?" * len(terminal))
+        engine = sorted(paper_trials.ENGINE_PAPER)
         with self.connect() as conn:
             ids = [r["idea_id"] for r in conn.execute(
                 "SELECT o.idea_id FROM idea_own_levels o JOIN ideas i ON i.idea_id=o.idea_id WHERE o.mode=? AND"
-                f" i.status NOT IN ({','.join('?' * len(terminal))}) ORDER BY o.marked_at, o.idea_id LIMIT ?",
+                f" i.status NOT IN ({ended}) ORDER BY o.marked_at, o.idea_id LIMIT ?",
                 (self.mode, *terminal, limit))]
+            ids += [r["idea_id"] for r in conn.execute(
+                f"SELECT idea_id FROM ideas WHERE family IN ({','.join('?' * len(engine))}) AND status NOT IN ({ended})"
+                " ORDER BY idea_id LIMIT ?", (*engine, *terminal, limit))
+                if self.mode == "LIVE" and r["idea_id"] not in ids]
         return self.ideas(limit=len(ids), idea_ids=ids, events="full") if ids else []
 
     def _entry_stamp(self, idea: Idea, event, gate_config) -> dict:

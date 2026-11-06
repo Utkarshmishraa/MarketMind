@@ -1,0 +1,38 @@
+{
+  "id": "T-3021 the 44 EMA pullback (INTRADAY_44EMA_PULLBACK) as a backtest family, live rule unchanged",
+  "written": "2026-11-06 ~13:00 IST, before any backtest trade of this family exists and before any holdout row is read",
+  "owner_direction": "owner 6 Nov 2026: the 44 EMA pullback is called a verified strategy; the proof rule must be able to judge it. No trade, row or result of this study exists when this file is committed; nothing here says it is proven",
+  "label": "RESEARCH evidence. MODELLED option premiums are an upper bound of the recorded ones (T-2997); the proof rule cuts every modelled trade by the measured haircut (T-3009, backtest.yaml modelled_premium_benchmark). This study approves, certifies, sizes and places nothing",
+  "code": "the commit that adds this file; engine = backtest.core.engine.run through backtest.core.ema44: collector.replay_walk, collector.state.step and collector.rules.evaluate on config/signal_engine.yaml as shipped",
+  "families": [["INTRADAY_44EMA_PULLBACK", "CE"], ["INTRADAY_44EMA_PULLBACK", "PE"]],
+  "layer": "MODELLED|5minute",
+  "other_layers_reported_not_scored": ["MODELLED|minute", "REAL_OPTION|minute"],
+  "common_rules": {
+    "signal": "the live rule unchanged: 15m EMA200 and 1H RSI macro, 5m EMA44 touch within the pullback limits, 5m RSI zone then the cross of 50, big candle, volume 1.5 x, ATR floor, previous close, the 09:30-14:30 window, 30-minute cooldown, 2 signals a symbol a day, the T-312 move pre-filter",
+    "contract_and_levels": "as the live router: options.choose_contract on the trigger close, options.premium_levels from the entry premium and the rule's invalidation",
+    "entry": "market after the signal bar's close: the next bar's open (backtest.outcomes MARKET), slippage on top",
+    "exits": "stop first, T1 / managed exit, flat by the plan exit the same day (validation.yaml labelling.family_horizon same_day); the expiry week cut (T-1610)",
+    "one_at_a_time": "a signal while this family's previous trade on the symbol is open is rejected (BUSY_UNTIL, recorded); its own busy time, so no other family's trades change",
+    "costs": "dated statutory schedules (costs.yaml), the paper ledger's slippage (option_charges.backtest_costs), 1 lot",
+    "universe": "F&O underlyings on the point-in-time list (fo_membership)"
+  },
+  "known_differences_from_live": {
+    "index_volume": "live reads the near-month future's volume for an index; the backtest series has none, so index sessions are NOT_EVALUATED NO_VOLUME_HISTORY: this row tests STOCK options only",
+    "pre_filter_tags": "scanner.prefilter.require_tag is off, so the tags decide nothing; they are not tracked",
+    "gaps": "a missing bar is no bar; the live gap flag does not exist in history"
+  },
+  "rule_sets": {
+    "live_rule": {"label": "PRIMARY and only rule set: signal_engine.yaml rules as shipped on 6 Nov 2026. Every threshold stays UNCALIBRATED; none is tuned here"}
+  },
+  "development": ["2016-10-18", "2024-04-24"],
+  "holdout_from": "2024-04-29",
+  "folds": {"fold_sessions": 245, "embargo_sessions": 2, "rule": "splits.walk_forward over development sessions: expanding train, purged gap, about-yearly test blocks"},
+  "objective": {"exit_policy": "managed_exit", "unit": "mean net R per SESSION after costs (each session's trades averaged first); per-trade R reported next to it"},
+  "prior_trials": 4,
+  "prior_trials_note": "the descriptive T-246 replay and the T-312 pre-filter comparison (3 variants) looked at this rule on cached history (underlying moves only, no option result; docs/reviews/2026-10/08-signal-engine-replay.md and 10-prefilter-replay.md). The owner's 'verified' has no recorded trial count; the T-312 pre-filter was chosen after those looks",
+  "holdout_caveat": "those replays read history that may overlap the holdout period at the underlying level, so this holdout is not fully untouched; say so with the result",
+  "prior_sharpe_variance": {"INTRADAY_44EMA_PULLBACK|CE": 0.008753, "INTRADAY_44EMA_PULLBACK|PE": 0.008753},
+  "prior_sharpe_variance_note": "no prior for this family: the larger of T-2736's two staged family values, a stated stand-in chosen before any run",
+  "success_bar": "a side is SUPPORTED only if: holdout mean net R per session > 0 and per trade > 0 with holdout session t >= 2.0; holdout net rupees per trade after the T-3009 modelled-price haircut > 0; development: per-session walk-forward folds positive in >= 50 % and DSR >= 0.95. Anything else is NOT PROVEN. SUPPORTED is only the backtest half of the owner's proof rule (card_readiness.type_proof); the family stays Being tested on paper, with no alert, until that rule holds on live-data paper ideas. No threshold moves on this result: a change is a new pre-registration",
+  "holdout_policy": "scored ONCE (backtest.tools.preregistered_study --holdout; backtest.core.holdout_once ledger; a second call is REFUSED_SPENT_HOLDOUT)"
+}

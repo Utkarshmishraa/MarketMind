@@ -28,7 +28,7 @@ import os
 import statistics
 import sys
 import time as _time
-from collections import Counter, defaultdict, deque
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -38,18 +38,17 @@ import shared.data_dirs   # T-2519: the one list of the data folders
 
 from . import bars as bars_mod
 from . import scanner as scanner_mod
-from .bars import IST, bucket_end
+from .bars import IST
 from .config import DEFAULT_CONFIG, MIA_ROOT, load_config
-from .indicators import IndicatorSeries
+from .replay_walk import BAR_MINUTES, walk_contexts
 from .rules import CONDITION_ORDER, evaluate, to_ist, window_open
 from .state import step
-from .types import Bar, MarketContext, SymbolState
+from .types import Bar, SymbolState
 from .warmup import load_minute_history
 
 # --- config-free outcome constants (documented in the report; NOT engine parameters) -----------------------------------
 TARGETS_R = (1.0, 1.5)             # profit targets in multiples of R = |trigger close - invalidation level|
 TIME_EXIT = time(14, 30)           # an open trade is marked to market at the close of the last 1m bar before 14:30 IST
-BAR_MINUTES = 5
 SCAN_SNAPSHOTS = ("10:15", "14:30")  # 5m-close times at which the scanner state is sampled for the pre-filter comparison (T-312)
 
 # The user's eight conditions (spec) and the engine condition ids that implement each.
@@ -263,9 +262,7 @@ def run_symbol_variants(symbol: str, bars_1m: list[Bar], cfgs: dict, eval_sessio
         if a != b:
             raise ValueError("replay variants may differ only in scanner.prefilter")
     results = {n: SymbolResult(symbol=symbol) for n in names}
-    ind = cfg.rules.indicators
     rules = cfg.rules
-    k = cfg.warmup.bars_multiple
     for res in results.values():
         res.n_1m = len(bars_1m)
         res.has_volume = any(b.v > 0 for b in bars_1m)
@@ -289,12 +286,6 @@ def run_symbol_variants(symbol: str, bars_1m: list[Bar], cfgs: dict, eval_sessio
     b5 = bars_mod.aggregate(flat, "5m")
     b15 = bars_mod.aggregate(flat, "15m")
     b60 = bars_mod.aggregate(flat, "60m")
-    ind5 = IndicatorSeries("5m", tuple(ind.ema), ind.rsi, ind.atr, ind.vol_ma, k)
-    ind15 = IndicatorSeries("15m", (200,), ind.rsi, ind.atr, ind.vol_ma, k)
-    ind60 = IndicatorSeries("60m", (), ind.rsi, ind.atr, ind.vol_ma, k)
-    n_look = int(rules.pullback.arm_lookback_bars) + 1
-    recent5: deque = deque(maxlen=n_look)
-    i15 = i60 = 0
     states = {n: SymbolState(symbol=symbol) for n in names}
     exit_t = TIME_EXIT
     warm_days: set = set()
@@ -302,21 +293,15 @@ def run_symbol_variants(symbol: str, bars_1m: list[Bar], cfgs: dict, eval_sessio
     tracker_day: Optional[date] = None
     j = 0                                             # next 1m bar of the day not yet fed to the tracker
 
-    for bar5 in b5:
-        close = to_ist(bar5.ts_open) + timedelta(minutes=BAR_MINUTES)
-        while i15 < len(b15) and bucket_end(to_ist(b15[i15].ts_open), "15m") <= close:
-            ind15.push(b15[i15])
-            i15 += 1
-        while i60 < len(b60) and bucket_end(to_ist(b60[i60].ts_open), "60m") <= close:
-            ind60.push(b60[i60])
-            i60 += 1
-        snap = ind5.push(bar5)
-        prev = recent5[-1] if recent5 else None
-        recent5.append(bar5)
+    def pdc_of(d: date) -> Optional[float]:
+        before = prev_day.get(d)
+        return last_close[before] if before is not None else None
+
+    for bar5, close, snap, base_ctx in walk_contexts(symbol, b5, b15, b60, cfg, pdc_of, has_volume):
         day = close.date()
         sess = day.isoformat()
         pd = prev_day.get(day)
-        pdc = last_close[pd] if pd is not None else None
+        pdc = base_ctx.pdc
         # price-action tracker: PDH/PDL of the previous session, today's CLOSED 1m bars up to this 5m close, then the 5m bar
         if tracker_day != day:
             tracker_day, j = day, 0
@@ -329,11 +314,6 @@ def run_symbol_variants(symbol: str, bars_1m: list[Bar], cfgs: dict, eval_sessio
         tracker.on_5m(bar5)
         tags = scanner_mod.tags_for(tracker, price=bar5.c, pdh=tracker.pdh, pdl=tracker.pdl)
         tags_known = tracker.pdh is not None or tracker.orb_formed
-        s15, s60 = ind15.snapshots(1), ind60.snapshots(1)
-        base_ctx = MarketContext(
-            symbol=symbol, ts_close=close, bar5=bar5, prev5=prev, snaps5=ind5.snapshots(n_look),
-            snap15=s15[-1] if s15 else None, snap60=s60[-1] if s60 else None, pdc=pdc,
-            bars5=tuple(recent5), gap_open=False, volume_known=has_volume)
         in_eval = eval_sessions is None or sess in eval_sessions
         in_window = window_open(close, rules)
         warm_all = bool(snap.warm and base_ctx.snap15 is not None and base_ctx.snap15.warm

@@ -86,7 +86,8 @@ OPTION_LANE_CHUNK = 4      # T-1312: option underlyings fetched together (= Pass
 # the families simulate_options opens (ideas/simulate.py); one per symbol, side and session
 INTRADAY_OPTION_FAMILIES = frozenset({"INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN"})
 # T-2960 / T-2965 / T-2782: the forward paper trial families (ideas/ideas/paper_trials.py): same-session option ideas
-TRIAL_FAMILIES = paper_trials.FAMILIES
+# T-3021: the engine's 44 EMA paper ideas are followed the same way (one session, flat by the plan exit)
+TRIAL_FAMILIES = paper_trials.PAPER_FAMILIES
 OPTION_LANE_SESSIONS = 5       # sessions of the 5-minute series the slow option lane re-simulates (simulate_options)
 OPTION_CARRY_MAX_SESSIONS = 10  # T-1887 UNCALIBRATED: sessions a carried intraday option idea is followed (opening incl.)
 FIVE_MINUTE_WINDOW_DAYS = 7    # calendar days of 5-minute bars the slow lane and the volume profile share (five_minute_start)

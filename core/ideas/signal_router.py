@@ -4,8 +4,11 @@ The Market Minds signal engine (a separate process, :8005) POSTs each TRIGGERED 
 imports the engine's packages: the contract is HTTP + JSON. Nothing here forwards a notification or touches an
 order API. Behaviour:
 
-* ``gateway.mode: observe`` (default, user decision): the signal is recorded and shown, NO idea / inbox item.
-  A dry run still records what *would* have happened (``would_be``) so the user can judge before enabling submit.
+* ``gateway.mode: observe`` (default, user decision): the signal is recorded and shown, NO inbox item. A dry run still
+  records what *would* have happened (``would_be``) so the user can judge before enabling submit. T-3021 (owner 5-6 Nov
+  2026, no shadow mode; T-2953 verified only alert): a 44 EMA signal the checks accept is also stored as a PAPER idea
+  (notify off, reason paper_trial: visible as Being tested on paper, no inbox card, no alert), so the paper ledger and
+  the proof rule can read it. A research strategy stays on the observed board only.
 * ``gateway.mode: submit``: the existing machinery names the contract and levels (``options.choose_contract`` /
   ``premium_levels``), the static risk gate is consulted, and an idea of family ``INTRADAY_44EMA_PULLBACK``
   (status UNPROVEN) enters the approval inbox via ``IdeaStore.save_ideas``. Telegram forwarding is untouched.
@@ -38,7 +41,7 @@ import shared.session
 from config_cache import load_yaml
 from shared.contracts.kite_names import INDEX_ROOT_ALIASES, INDEX_SPOT_NAMES, index_root
 
-from ideas.ideas import ban_gate
+from ideas.ideas import ban_gate, paper_trials
 from ideas.ideas.lifecycle import open_idea, stable_id
 from ideas.ideas.options import choose_contract, premium_levels
 from ideas.ideas.series import IST
@@ -50,6 +53,9 @@ FAMILY = "INTRADAY_44EMA_PULLBACK"
 RESEARCH_FAMILIES = ("S01_ORB", "S02_TREND_PULLBACK", "S03_VOL_COMPRESSION")
 _log = logging.getLogger(__name__)   # routed through shared.observability by the service setup
 UNPROVEN_LINE = "UNPROVEN: rules not validated on this system (T-246 report pending)"
+ENTRY_QUOTE_TIMEOUT_S = 5.0   # T-3021: the one quote read of a paper idea's entry; a signal is never held longer
+PAPER_LINE = ("PAPER: being tested on paper (T-3021): never alerts, never Ready to take; judged by the owner's proof rule "
+              "after 30 paper ideas")
 CONFIG_ENV = "MIA_SIGNAL_ENGINE_CONFIG"
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config" / "signal_engine.yaml"
 ENGINE_URL_ENV = "SIGNAL_ENGINE_URL"
@@ -237,7 +243,8 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
                  catalogue: Callable | None = None, premium: Callable | None = None,
                  settings_path: Path | None = None, engine_url: str | None = None,
                  loopback_only: bool = True, rate_per_minute: int | None = None,
-                 submit_allowed: Callable[[str], tuple[bool, str]] | None = None) -> APIRouter:
+                 submit_allowed: Callable[[str], tuple[bool, str]] | None = None,
+                 entry_quote: Callable | None = None) -> APIRouter:
     """``service``: IdeasService (catalogue, history, ban list, session engine); ``live``: the LIVE IdeaStore.
     The keyword hooks exist for tests (clock, instrument catalogue, option premium) and default to the real ones."""
     router = APIRouter()
@@ -273,8 +280,16 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
         closed = [b for b in bars if b.ts + timedelta(minutes=1) <= at]
         return (closed[-1].close, closed[-1].ts + timedelta(minutes=1)) if closed else None
 
+    async def default_entry_quote(contract: dict) -> None:
+        """T-3021: one quote read at the entry: the read tapes what it gets (liquidity T-827), and the paper ledger counts
+        an option idea as live-data evidence only with a recorded quote within a minute of its entry (TAPE), else MODELLED
+        (provenance.record_label), which never proves a type."""
+        from ideas.ideas import liquidity
+        await liquidity.prefetch_contract_quotes([contract])
+
     get_catalogue = catalogue or default_catalogue
     get_premium = premium or default_premium
+    get_entry_quote = entry_quote or default_entry_quote
 
     def error(status: int, reason: str, body_status: str = "refused") -> JSONResponse:
         return JSONResponse(status_code=status, content={"status": body_status, "reason": reason, "idea_id": None})
@@ -431,8 +446,21 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
                     why = refused
                 if cfg["error"]:
                     why = "CONFIG_UNREADABLE: observing (fail closed)"
-                await asyncio.to_thread(record, signal, "observed", why, None, would_be, raw)
-                return JSONResponse({"status": "observed", "idea_id": None, "reason": why, "would_be": would_be})
+                paper_id = None
+                if idea is not None and signal.family == FAMILY and not cfg["error"]:
+                    # T-3021: the idea first, then the marker (T-374). It never alerts: no inbox row, no slot, no arbiter.
+                    idea.notify = False
+                    idea.silent_reasons["*"] = paper_trials.silent_reason(FAMILY)
+                    idea.reasons.insert(0, PAPER_LINE)
+                    try:
+                        await asyncio.to_thread(live.save_ideas, [idea], None, None, at_now)
+                        paper_id = idea.idea_id
+                        await asyncio.wait_for(get_entry_quote(idea.contract), ENTRY_QUOTE_TIMEOUT_S)
+                    except Exception:   # the signal is still recorded and shown; what failed is logged
+                        _log.warning("signal_paper_idea_failed signal_id=%s saved=%s", signal.signal_id, paper_id is not None,
+                                     exc_info=True)
+                await asyncio.to_thread(record, signal, "observed", why, paper_id, would_be, raw)
+                return JSONResponse({"status": "observed", "idea_id": paper_id, "reason": why, "would_be": would_be})
             if idea is None:
                 await asyncio.to_thread(record, signal, "blocked", reason, None, None, raw)
                 return JSONResponse({"status": "blocked", "idea_id": None, "reason": reason})

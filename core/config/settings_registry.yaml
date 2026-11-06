@@ -5418,6 +5418,10 @@ settings:
       STAGED_BREAKDOWN: same_day
       INTRADAY_BREAKOUT: same_day
       INTRADAY_BREAKDOWN: same_day
+      INTRADAY_44EMA_PULLBACK: same_day
+      TRIAL_NIFTY_ORB60: same_day
+      TRIAL_NIFTY_GAPDOWN_GO: same_day
+      TRIAL_BANKNIFTY_ST30: same_day
     exit_policy: t1_or_stop
     managed_exit:
       enabled: true
@@ -8345,8 +8349,10 @@ code_constants:
      meaning: "minutes in the 09:15-15:30 continuous session (session_schedule.yaml carries the NSE source)"}
   - {file: core/collector/outcomes.py, name: TARGETS_R, class: TRADING_VALUE, value: [1.0, 1.5], status: UNCALIBRATED,
      meaning: "shadow study targets (ideas.yaml options.targets_r[0:2])"}
-  - {file: core/collector/replay_report.py, name: BAR_MINUTES, class: TRADING_VALUE, value: 5, status: UNCALIBRATED,
-     meaning: "bar length of the replay report"}
+  - {file: core/collector/replay_walk.py, name: BAR_MINUTES, class: TRADING_VALUE, value: 5, status: UNCALIBRATED,
+     meaning: "bar length of the signal engine's offline replays (the report and the 44 EMA backtest family)"}
+  - {file: core/backtest/core/engine.py, name: TRIAL_HISTORY_DAYS, class: TRADING_VALUE, value: 7, status: UNCALIBRATED,
+     meaning: "T-3021: calendar days of 5-minute warm-up a paper trial's backtest reads (ideas/ideas/service.py FIVE_MINUTE_WINDOW_DAYS, tested equal)"}
   - {file: core/collector/replay_report.py, name: TARGETS_R, class: TRADING_VALUE, value: [1.0, 1.5], status: UNCALIBRATED,
      meaning: "replay report profit targets in R"}
   - {file: core/collector/rules.py, name: NARROW_RISK_ATR, class: TRADING_VALUE, value: 0.25, status: UNCALIBRATED,
@@ -8496,6 +8502,8 @@ code_constants:
   - {file: core/ideas/ideas/router/shared.py, class: OPERATIONS, names: ["MONITOR_REUSE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/service.py, class: OPERATIONS, names: ["EQUITY_COMMIT_CHUNK", "FAST_QUOTE_MAX_AGE_S", "FIVE_MINUTE_WINDOW_DAYS", "OPTION_LANE_CHUNK", "OPTION_LANE_SESSIONS", "SECOND_LOOK_WAIT_S", "STOP_WATCH_RECOVER_S", "STOP_WATCH_REPORT_S", "UNTRACKED_SWEEP_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/signal_router.py, class: OPERATIONS, names: ["ENTRY_QUOTE_TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/staged.py, class: PROTOCOL, names: ["LEVEL_INPUTS_VERSION"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}

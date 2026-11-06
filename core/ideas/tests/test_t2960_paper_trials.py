@@ -319,5 +319,5 @@ def test_the_trials_find_their_index_by_the_staged_targets_option_root():
 
 def test_the_service_keeps_trial_ideas_same_session_only():
     from ideas.ideas import service
-    assert service.TRIAL_FAMILIES == pt.FAMILIES
+    assert service.TRIAL_FAMILIES == pt.PAPER_FAMILIES and pt.FAMILIES < pt.PAPER_FAMILIES   # T-3021: the 44 EMA ideas too
     assert Path(pt.STUDIES / ST.prereg).is_file()

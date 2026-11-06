@@ -493,6 +493,8 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/core/incremental.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/core/stale_check.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/replay_ideas.py, imports: ideas, reason: *JO, ticket: T-2994}
+    - {path: core/backtest/core/ema44.py, imports: ideas, reason: *JO, ticket: T-3021}
+    - {path: core/backtest/core/ema44.py, imports: collector, reason: "the 44 EMA backtest family replays the live rule's own code (collector.state.step, rules.evaluate) offline; no copied rule, no capture code", ticket: T-3021}
     - {path: core/backtest/sandbox/day_snapshot.py, imports: ideas, reason: "Test a day: the snapshot finds the live paper-ledger file by the ONE location rule (ideas.paper_ledger.ledger_path; the jobs-owned volume for the live store) instead of a copy of it", ticket: T-1640}
     - {path: core/backtest/sandbox/candidates.py, imports: ideas, reason: "Test a day 8/8: the candidate batch reads the OPEN alert candidates with their own store (ideas.alert_candidates.CandidateStore on the paper-ledger side file, read only) instead of a copy of that search", ticket: T-1393}
     - {path: core/backtest/sandbox/day_runs.py, imports: ideas, reason: "Test a day: the runner's Desk view reads a run's sandbox inbox with the inbox's own row decoder (ideas.inbox.Inbox._row) and the change freeze from shared.session", ticket: T-1392}
