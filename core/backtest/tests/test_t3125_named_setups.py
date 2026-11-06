@@ -117,7 +117,7 @@ def strategies() -> list[dict]:
 
 def test_the_one_list_has_every_named_setup_and_each_runs_as_tested():
     rows = {s["id"]: s for s in strategies()}
-    assert len(rows) == 7 and {"EMA 9/20 + Supertrend", "DEMA 10/20 + Supertrend"} <= {s["name"] for s in rows.values()}
+    assert len(rows) == 12 and {"EMA 9/20 + Supertrend", "DEMA 10/20 + Supertrend"} <= {s["name"] for s in rows.values()}
     for row in rows.values():
         assert af.validate_config(row["settings"]) and row["evidence"] and row["status"] in ("research", "live")
     one = af.validate_config(rows["stock-breakout-ema-45"]["settings"])

@@ -1,1 +1,2 @@
 {"evaluated_at":"2026-11-06","exploratory":true,"layer_a_combinations_tried":27236,"layer_b_combinations_tried":8226062,"note":"any candidate promoted later carries this total","shuffles":200,"study":"backtest.tools.setup_search","ticket":"T-3121"}
+{"evaluated_at":"2026-11-07","exploratory":true,"layer_b_combinations_tried":132256,"note":"any candidate promoted later carries this total; on top of the T-3121 total","shuffles":200,"study":"backtest.tools.owner_method_study","ticket":"T-3154"}

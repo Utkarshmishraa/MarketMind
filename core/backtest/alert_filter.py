@@ -42,6 +42,13 @@ T-3125 (owner, 6 Nov 2026): the filters the search's candidates lean on, read as
 preset runs as tested: ADX rising (higher than ``rising_over_bars`` candles ago, 3 in the search), days to expiry (calendar days
 from the session to the contract's expiry), gap at the open (signed with the idea, at least ``min_pct``), NIFTY since the open
 with or against the idea, strength against NIFTY, the idea's direction and who it is on.
+
+T-3154 (owner, 7 Nov 2026), additive, the defaults change nothing: the owner buys a trend already running and holds it.
+``ema.mode`` "running": the fast average on the idea's side of the slow on the last closed candle, for at least
+``ema.min_age_bars`` candles before it, with no upper limit and no cross search limit; "cross" is the rule above. ``hold`` is the
+plan after entry, read by ``held_exit``: same day, next session's open or close, up to N sessions, or stop and target only; add on
+strength is a switch. ``hold`` decides nothing about whether an idea qualifies, and Test a setup still scores recorded same-day
+outcomes.
 """
 from __future__ import annotations
 
@@ -61,6 +68,8 @@ from shared.contracts.nifty_day import LOOKBACK_MINUTES, with_day
 PASS, FAIL, NO_DATA = "pass", "fail", "no data"
 QUALIFIES, FAILS, UNKNOWN = "QUALIFIES", "FAILS", "NO_DATA"
 CALIBRATION = "UNCALIBRATED"
+EMA_MODES = ("cross", "running")   # T-3154: a fresh cross, or a trend already running with no age limit
+HOLD_HORIZONS = ("same_day", "next_open", "next_close", "sessions", "stop_target")   # T-3154
 EVALUATE_AT = ("entry", "card")   # the idea's time: the entry alert (else the first card), or always the first card
 FLIP_SCOPES = ("all", "any")
 AVERAGES = ("EMA", "DEMA")
@@ -75,10 +84,14 @@ DEFAULT_CONFIG: dict = {
     "calibration": CALIBRATION,
     "evaluate_at": "entry",
     "timeframe_minutes": 15,
-    "ema": {"fast": 9, "slow": 20, "cross_within_bars": 1, "average": "EMA"},
+    "ema": {"fast": 9, "slow": 20, "cross_within_bars": 1, "average": "EMA", "mode": "cross", "min_age_bars": 0},
     "volume": {"enabled": True, "min_ratio": 1.5, "profile_sessions": 10, "profile_min_sessions": 5, "index_volume": "off"},
     "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": True, "require_flip": False, "flip_within_bars": 1,
                    "flip_scope": "all", "min_timeframe_minutes": 15},
+    # T-3154: the plan after entry (``held_exit``). Every value UNCALIBRATED; never an order. ATR = of the signal's candle at entry;
+    # 0 leaves that level out. stop_target needs at least one level.
+    "hold": {"horizon": "same_day", "sessions": 1, "stop_atr": 0.0, "target_atr": 0.0,
+             "add_on_strength": {"enabled": False, "after_atr": 1.0, "max_adds": 1}},
     "extras": {
         # trend strength: a crossover in a flat, choppy market is usually noise
         "adx": {"enabled": False, "period": 14, "min": 20.0, "rising": False, "rising_over_bars": 3},
@@ -111,7 +124,9 @@ DEFAULT_CONFIG: dict = {
 
 # path -> (kind, lowest, highest): the validated ranges, the same list the Backtest page will read
 RANGES: dict[str, tuple[type, float, float]] = {
-    "ema.fast": (int, 2, 100), "ema.slow": (int, 3, 300), "ema.cross_within_bars": (int, 1, 20),
+    "ema.fast": (int, 2, 100), "ema.slow": (int, 3, 300), "ema.cross_within_bars": (int, 1, 20), "ema.min_age_bars": (int, 0, 5000),
+    "hold.sessions": (int, 1, 20), "hold.stop_atr": (float, 0, 50), "hold.target_atr": (float, 0, 100),
+    "hold.add_on_strength.after_atr": (float, 0.1, 50), "hold.add_on_strength.max_adds": (int, 1, 5),
     "volume.min_ratio": (float, 0.1, 20), "volume.profile_sessions": (int, 2, 60),
     "volume.profile_min_sessions": (int, 1, 60),
     "supertrend.flip_within_bars": (int, 1, 20), "supertrend.min_timeframe_minutes": (int, 15, 60),
@@ -124,12 +139,12 @@ RANGES: dict[str, tuple[type, float, float]] = {
     "extras.spread.max_pct": (float, 0, 100), "extras.premium.max_rupees_per_lot": (float, 1, 10_000_000),
     "extras.nifty_day.since_open_pct": (float, 0, 20), "extras.nifty_day.m60_against_max_pct": (float, 0, 20),
 }
-SWITCHES = ("volume.enabled", "supertrend.require_green", "supertrend.require_flip", "extras.adx.rising",
+SWITCHES = ("volume.enabled", "supertrend.require_green", "supertrend.require_flip", "extras.adx.rising", "hold.add_on_strength.enabled",
             *(f"extras.{name}.enabled" for name in DEFAULT_CONFIG["extras"]))
 NIFTY_SIDES, GAP_SIDES = ("with", "against"), ("with", "against", "none")
 DIRECTIONS = {"breakout": 1, "breakdown": -1}
 WHO = ("stock", "index", "NIFTY", "BANKNIFTY", "other_index")
-CHOICE_LISTS = {"extras.nifty_day.side": NIFTY_SIDES, "extras.gap.side": GAP_SIDES, "extras.direction.side": tuple(DIRECTIONS), "extras.who.kind": WHO}
+CHOICE_LISTS = {"ema.mode": EMA_MODES, "hold.horizon": HOLD_HORIZONS, "extras.nifty_day.side": NIFTY_SIDES, "extras.gap.side": GAP_SIDES, "extras.direction.side": tuple(DIRECTIONS), "extras.who.kind": WHO}
 
 
 class ConfigError(ValueError):
@@ -207,6 +222,8 @@ def validate_config(raw: Mapping | None = None) -> dict:
     if not problems:
         for bad, text in (
                 (cfg["ema"]["fast"] >= cfg["ema"]["slow"], "ema.fast: must be below ema.slow"),
+                (cfg["hold"]["horizon"] == "stop_target" and not cfg["hold"]["stop_atr"] and not cfg["hold"]["target_atr"],
+                 "hold.horizon: stop and target only needs hold.stop_atr or hold.target_atr"),
                 (cfg["volume"]["profile_min_sessions"] > cfg["volume"]["profile_sessions"],
                  "volume.profile_min_sessions: cannot exceed volume.profile_sessions"),
                 (cfg["extras"]["rsi"]["min"] >= cfg["extras"]["rsi"]["max"], "extras.rsi.min: must be below extras.rsi.max"),
@@ -328,8 +345,82 @@ def last_cross(fast: Sequence, slow: Sequence, direction: int, search: int) -> i
     return None
 
 
+def trend_age(fast: Sequence, slow: Sequence, direction: int) -> int | None:
+    """T-3154: how many closed candles before the last the fast average has stayed on ``direction``'s side of the slow, with no
+    limit: 0 = it got there on the last candle. None when the last candle is not on that side or the averages are not warm."""
+    last = len(fast) - 1
+    if last < 0 or fast[last] is None or slow[last] is None or not direction * (fast[last] - slow[last]) > 0:
+        return None
+    i = last
+    while i > 0 and fast[i - 1] is not None and slow[i - 1] is not None and direction * (fast[i - 1] - slow[i - 1]) > 0:
+        i -= 1
+    return last - i
+
+
+def _trend_condition(view: _Known, tf: int, direction: int, cfg: dict) -> dict:
+    rows = view.candles(tf)
+    fast, slow = _lines(view, tf, cfg)
+    if not rows or fast[-1] is None or slow[-1] is None:
+        return _condition("ema_trend", NO_DATA, None, f"fewer than {cfg['slow']} closed candles")
+    age, least = trend_age(fast, slow, direction), cfg["min_age_bars"]
+    ok = age is not None and age >= least
+    value = {"fast": round(fast[-1], 2), "slow": round(slow[-1], 2), "age_candles": age, "last_closed": rows[-1].ts.isoformat()}
+    why = "" if ok else ("fast average on the other side" if age is None else f"running {age} candles, needs {least}")
+    return _condition("ema_trend", PASS if ok else FAIL, value, why)
+
+
+def held_exit(entry: float, direction: int, atr: float | None, at: datetime, bars: Sequence[Bar], hold: Mapping,
+              last_day: date | None = None) -> dict:
+    """T-3154: where the ``hold`` plan leaves a trade entered at ``entry`` at ``at``, on the underlying. Reads the prices of ``bars`` opened
+    at or after ``at``, in order, up to the exit; of the bar after a session's last it uses only the date, to see the session ended.
+    {exit_at, price, reason, complete, adds: [{at, price}]}; ``complete`` False: the bars ran out before the plan did (NO_MORE_BARS),
+    so the result is unknown, not a loss or a win.
+    A stop or target is checked at each bar's open first, so a gap through it fills at the open, not at the level; both inside one
+    bar counts as the stop. An add is known at a bar's close and fills at the next bar's open. ``last_day``: the contract's last day."""
+    horizon, wanted = hold["horizon"], hold["sessions"]
+    stop_atr, target_atr = (hold["stop_atr"], hold["target_atr"]) if atr else (0.0, 0.0)
+    stop = entry - direction * stop_atr * atr if stop_atr else None
+    target = entry + direction * target_atr * atr if target_atr else None
+    add = hold["add_on_strength"]
+    adds: list[dict] = []
+    add_next = False
+    seen, last = 0, None      # sessions after the entry's; the last bar read
+
+    def done(when, price, reason, complete=True) -> dict:
+        return {"exit_at": when, "price": price, "reason": reason, "complete": complete, "adds": adds}
+
+    for k in range(bisect_left(bars, at, key=lambda b: b.ts), len(bars)):
+        bar = bars[k]
+        if last is not None and bar.session != last.session:
+            seen += 1
+            if horizon == "same_day" or (horizon == "next_close" and seen > 1) or (horizon == "sessions" and seen > wanted):
+                return done(last.ts, last.close, "HORIZON")
+            if last_day is not None and last.session >= last_day:
+                return done(last.ts, last.close, "CONTRACT_LAST_DAY")
+            if horizon == "next_open":
+                return done(bar.ts, bar.open, "HORIZON")
+        if add_next:
+            adds.append({"at": bar.ts, "price": bar.open})
+            add_next = False
+        if stop is not None and direction * (bar.open - stop) <= 0:
+            return done(bar.ts, bar.open, "STOP_GAP")
+        if target is not None and direction * (bar.open - target) >= 0:
+            return done(bar.ts, bar.open, "TARGET_GAP")
+        worst, best = (bar.low, bar.high) if direction > 0 else (bar.high, bar.low)
+        if stop is not None and direction * (worst - stop) <= 0:
+            return done(bar.ts, stop, "STOP")
+        if target is not None and direction * (best - target) >= 0:
+            return done(bar.ts, target, "TARGET")
+        if add["enabled"] and atr and len(adds) < add["max_adds"] and direction * (bar.close - entry) >= add["after_atr"] * atr * (len(adds) + 1):
+            add_next = True
+        last = bar
+    return done(last.ts if last else None, last.close if last else None, "NO_MORE_BARS", False)
+
+
 def _ema_condition(view: _Known, tf: int, direction: int, cfg: dict) -> tuple[dict, int | None]:
-    """(the crossover condition, index of the crossing candle or None)."""
+    """(the crossover condition, index of the crossing candle or None). T-3154: mode running reads ``_trend_condition`` instead."""
+    if cfg["mode"] == "running":
+        return _trend_condition(view, tf, direction, cfg), None
     slow_n, within = cfg["slow"], cfg["cross_within_bars"]
     rows = view.candles(tf)
     fast, slow = _lines(view, tf, cfg)

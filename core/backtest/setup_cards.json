@@ -1,6 +1,6 @@
 {
  "refreshed": "2026-11-06",
- "source": "Saved reports of 6 Nov: setup-search, ema-cross-timeframes and setup-ema-supertrend (exploratory, no holdout read)",
+ "source": "Saved reports of 6 Nov: setup-search, ema-cross-timeframes and setup-ema-supertrend (exploratory, no holdout read); owner-method-test (T-3154, 7 Nov, exploratory, no holdout read)",
  "cards": {
   "ema-9-20-supertrend": {
    "label": "Exploratory, chosen after seeing 6 Nov",
@@ -498,6 +498,211 @@
     ],
     "tries": 12300,
     "tries_words": "Comparisons registered for the EMA and DEMA study (T-3121)."
+   }
+  },
+  "owner-p1-index-calls-late": {
+   "label": "Exploratory, modelled premium, upper bound",
+   "runs_on": "A rerun here tests the recorded ideas since 31 Aug on real premiums and their same-day outcomes: it does not test this overnight hold.",
+   "result": {
+    "net_r": null,
+    "ci": null,
+    "words": "NIFTY +2.3 % of premium, BANKNIFTY +2.6 %, range clear of zero on both; about +1.0 and +1.4 after the model benchmark"
+   },
+   "sample": {
+    "trades": 630,
+    "words": "630 NIFTY and 602 BANKNIFTY trades, one a day at most, 2016 to 2024"
+   },
+   "facts": [
+    {
+     "label": "Basis",
+     "value": "A modelled option premium with time decay and measured friction, never a recorded price",
+     "kind": "text"
+    },
+    {
+     "label": "Against it",
+     "value": "Depends on a rising market: falling quarters lose, and one gap can take most of the premium overnight",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "Running trend or recent cross, 4 averages, 4 candle lengths, 5 parts of the day, 6 holds, near and 15+ day contracts, NIFTY and BANKNIFTY apart (T-3154)."
+    ],
+    "helped": [
+     "Holding one night on a 15+ day contract is the one hold that clears the shuffled days on both indexes.",
+     "A running trend adds a little over buying every day at the same clock."
+    ],
+    "did_not": [
+     "Entering late in the day adds nothing over other times.",
+     "Holds of 2 sessions or more do not beat luck as they stand, and lose heavily in falling quarters.",
+     "A running trend with no age limit is weaker than a recent cross."
+    ],
+    "tries": 132256,
+    "tries_words": "Combinations tried in the T-3154 search, kept apart from the study register."
+   }
+  },
+  "owner-p2-strong-running-trend": {
+   "label": "Exploratory, modelled premium, upper bound",
+   "runs_on": "A rerun here tests the recorded ideas since 31 Aug on real premiums and their same-day outcomes: it does not test this overnight hold.",
+   "result": {
+    "net_r": null,
+    "ci": null,
+    "words": "NIFTY +2.4 % of premium, BANKNIFTY +2.9 %, range clear of zero on both; about +1.1 and +1.7 after the model benchmark"
+   },
+   "sample": {
+    "trades": 693,
+    "words": "693 NIFTY and 650 BANKNIFTY trades, one a day at most, 2016 to 2024"
+   },
+   "facts": [
+    {
+     "label": "Basis",
+     "value": "A modelled option premium with time decay and measured friction, never a recorded price",
+     "kind": "text"
+    },
+    {
+     "label": "Against it",
+     "value": "Depends on a rising market: falling quarters lose, and one gap can take most of the premium overnight",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "Running trend or recent cross, 4 averages, 4 candle lengths, 5 parts of the day, 6 holds, near and 15+ day contracts, NIFTY and BANKNIFTY apart (T-3154)."
+    ],
+    "helped": [
+     "Holding one night on a 15+ day contract is the one hold that clears the shuffled days on both indexes.",
+     "A running trend adds a little over buying every day at the same clock."
+    ],
+    "did_not": [
+     "Entering late in the day adds nothing over other times.",
+     "Holds of 2 sessions or more do not beat luck as they stand, and lose heavily in falling quarters.",
+     "A running trend with no age limit is weaker than a recent cross."
+    ],
+    "tries": 132256,
+    "tries_words": "Combinations tried in the T-3154 search, kept apart from the study register."
+   }
+  },
+  "owner-p3-slower-clock": {
+   "label": "Exploratory, modelled premium, upper bound, did not beat the luck test",
+   "runs_on": "A rerun here tests the recorded ideas since 31 Aug on real premiums and their same-day outcomes: it does not test this overnight hold.",
+   "result": {
+    "net_r": null,
+    "ci": null,
+    "words": "NIFTY +1.7 % of premium, BANKNIFTY +1.0 %; about +0.4 and -0.2 after the model benchmark"
+   },
+   "sample": {
+    "trades": 594,
+    "words": "594 NIFTY and 578 BANKNIFTY trades, one a day at most, 2016 to 2024"
+   },
+   "facts": [
+    {
+     "label": "Basis",
+     "value": "A modelled option premium with time decay and measured friction, never a recorded price",
+     "kind": "text"
+    },
+    {
+     "label": "Against it",
+     "value": "Depends on a rising market: falling quarters lose, and one gap can take most of the premium overnight",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "Running trend or recent cross, 4 averages, 4 candle lengths, 5 parts of the day, 6 holds, near and 15+ day contracts, NIFTY and BANKNIFTY apart (T-3154)."
+    ],
+    "helped": [
+     "Holding one night on a 15+ day contract is the one hold that clears the shuffled days on both indexes.",
+     "A running trend adds a little over buying every day at the same clock."
+    ],
+    "did_not": [
+     "Entering late in the day adds nothing over other times.",
+     "Holds of 2 sessions or more do not beat luck as they stand, and lose heavily in falling quarters.",
+     "A running trend with no age limit is weaker than a recent cross."
+    ],
+    "tries": 132256,
+    "tries_words": "Combinations tried in the T-3154 search, kept apart from the study register."
+   }
+  },
+  "owner-tuned-nifty-calls": {
+   "label": "Exploratory, modelled premium, upper bound, tuned after the search, did not beat the luck test",
+   "runs_on": "A rerun here tests the recorded ideas since 31 Aug on real premiums and their same-day outcomes: it does not test this overnight hold.",
+   "result": {
+    "net_r": null,
+    "ci": null,
+    "words": "+6.7 % of premium, range crosses zero, median trade -0.9 %; +21.9 in rising quarters, -26.1 in falling"
+   },
+   "sample": {
+    "trades": 301,
+    "words": "301 trades, 2016 to 2024"
+   },
+   "facts": [
+    {
+     "label": "Basis",
+     "value": "A modelled option premium with time decay and measured friction, never a recorded price",
+     "kind": "text"
+    },
+    {
+     "label": "Against it",
+     "value": "Depends on a rising market: falling quarters lose, and one gap can take most of the premium overnight",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "Running trend or recent cross, 4 averages, 4 candle lengths, 5 parts of the day, 6 holds, near and 15+ day contracts, NIFTY and BANKNIFTY apart (T-3154)."
+    ],
+    "helped": [
+     "Holding one night on a 15+ day contract is the one hold that clears the shuffled days on both indexes.",
+     "A running trend adds a little over buying every day at the same clock."
+    ],
+    "did_not": [
+     "Entering late in the day adds nothing over other times.",
+     "Holds of 2 sessions or more do not beat luck as they stand, and lose heavily in falling quarters.",
+     "A running trend with no age limit is weaker than a recent cross."
+    ],
+    "tries": 132256,
+    "tries_words": "Combinations tried in the T-3154 search, kept apart from the study register."
+   }
+  },
+  "owner-tuned-banknifty-calls": {
+   "label": "Exploratory, modelled premium, upper bound, tuned after the search, below the search's luck line",
+   "runs_on": "A rerun here tests the recorded ideas since 31 Aug on real premiums and their same-day outcomes: it does not test this overnight hold.",
+   "result": {
+    "net_r": null,
+    "ci": null,
+    "words": "+10.7 % of premium, range crosses zero, median trade -7.3 %; +28.5 in rising quarters, -33.8 in falling"
+   },
+   "sample": {
+    "trades": 267,
+    "words": "267 trades, 2016 to 2024"
+   },
+   "facts": [
+    {
+     "label": "Basis",
+     "value": "A modelled option premium with time decay and measured friction, never a recorded price",
+     "kind": "text"
+    },
+    {
+     "label": "Against it",
+     "value": "Depends on a rising market: falling quarters lose, and one gap can take most of the premium overnight",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "Running trend or recent cross, 4 averages, 4 candle lengths, 5 parts of the day, 6 holds, near and 15+ day contracts, NIFTY and BANKNIFTY apart (T-3154)."
+    ],
+    "helped": [
+     "Holding one night on a 15+ day contract is the one hold that clears the shuffled days on both indexes.",
+     "A running trend adds a little over buying every day at the same clock."
+    ],
+    "did_not": [
+     "Entering late in the day adds nothing over other times.",
+     "Holds of 2 sessions or more do not beat luck as they stand, and lose heavily in falling quarters.",
+     "A running trend with no age limit is weaker than a recent cross."
+    ],
+    "tries": 132256,
+    "tries_words": "Combinations tried in the T-3154 search, kept apart from the study register."
    }
   }
  }
