@@ -111,6 +111,17 @@ def test_a_thin_recent_only_backtest_does_not_prove_the_type(cfg):  # noqa: F811
     assert stage["state"] == L.WATCH and stage["backtest_trades"] == 70
 
 
+def test_t2756_a_recent_only_row_counts_its_labelled_trades_apart(cfg):  # noqa: F811
+    trades, days = _book(45)
+    for t in trades:
+        t["fo_membership_basis"] = "FO_LIST_MONTHLY" if t["session"] < days[20] else "NFO_CATALOGUE_SNAPSHOT"
+    families = _row(trades, days)
+    assert families[0]["evidence_basis"] == {"FO_LIST_MONTHLY": 100, "NFO_CATALOGUE_SNAPSHOT": 125}   # 5 trades a session
+    assert families[0]["enough"] is True and families[0]["certification"] == "NOT_CERTIFIED"
+    proof = card_readiness.type_proof(BREAKDOWN, RECORDS, families, cfg)
+    assert proof["proven"] is True and "100 on a monthly F&O list" in proof["line"]
+
+
 def test_a_recent_only_backtest_that_reaches_the_minimum_proves_the_type(cfg):  # noqa: F811
     trades, days = _book(45)
     families = _row(trades, days)

@@ -29,15 +29,13 @@ import argparse
 import gzip
 import json
 import os
-from collections import deque
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
+from backtest.core.stored_universe import TURNOVER_SESSIONS, liquidity_runs
 from backtest.tools.fo_bhavcopy_iv import read_rows
 
-# the same 20 sessions ideas.ideas.equity.daily_contexts averages turnover over (turnover_cr)
-TURNOVER_SESSIONS = 20
 SOURCE = "NSE CM bhavcopy (every security traded that day, delisted ones included; prices as traded, unadjusted)"
 UNVERIFIED = ("CM bhavcopy column names (UDiFF TradDt/TckrSymb/SctySrs/ClsPric/TtlTrfVal/ISIN, legacy TIMESTAMP/SYMBOL/"
               "SERIES/CLOSE/TOTTRDVAL/ISIN) from NSE file layouts as recalled 24 Oct 2026; check one real file of each "
@@ -95,49 +93,9 @@ def bhavcopy_files(folder: Path) -> list[Path]:
 
 def build(days_rows: Iterable[list[dict]], min_price: float, min_avg_turnover_cr: float,
           series: Iterable[str] = ("EQ",), sessions: int = TURNOVER_SESSIONS) -> dict:
-    """Membership per session from per-day normalised rows (any order). Day k's members come from days before k only."""
-    wanted = {s.strip().upper() for s in series}
-    by_day: dict[date, list[dict]] = {}
-    for rows in days_rows:
-        for r in rows:
-            if r["series"].upper() in wanted:
-                by_day.setdefault(r["date"], []).append(r)
-    days = sorted(by_day)
-    latest_name: dict[str, str] = {}            # ISIN (or symbol when the file has none) -> symbol on its latest day
-    for day in days:
-        for r in by_day[day]:
-            latest_name[r["isin"] or r["symbol"]] = r["symbol"]
-    values: dict[str, deque] = {}
-    last: dict[str, tuple[int, float]] = {}     # key -> (day index, close) of its latest traded day
-    runs: dict[str, list[list[int]]] = {}
-    floor = float(min_avg_turnover_cr) * 1e7
-    for k, day in enumerate(days):
-        if k:                                   # members at day k's open: state after day k-1, nothing from day k
-            for key, (at, close) in last.items():
-                window = values[key]
-                if at != k - 1 or close < min_price or len(window) < sessions or sum(window) / len(window) < floor:
-                    continue
-                name = latest_name[key]
-                spans = runs.setdefault(name, [])
-                if spans and spans[-1][1] == k - 1:
-                    spans[-1][1] = k
-                elif not spans or spans[-1][1] != k:
-                    spans.append([k, k])
-        for r in by_day[day]:
-            key = r["isin"] or r["symbol"]
-            values.setdefault(key, deque(maxlen=sessions)).append(r["value"])
-            last[key] = (k, r["close"])
-    renamed = {}
-    for day in days:
-        for r in by_day[day]:
-            current = latest_name[r["isin"] or r["symbol"]]
-            if r["symbol"] != current:
-                renamed[r["symbol"]] = current
-    return {"schema": 1, "source": SOURCE, "unverified": UNVERIFIED,
-            "rule": {"min_price": min_price, "min_avg_turnover_cr": min_avg_turnover_cr, "turnover_sessions": sessions,
-                     "series": sorted(wanted),
-                     "as_of": "session open: previous session's close and the stock's last traded sessions before it"},
-            "days": [d.isoformat() for d in days], "runs": dict(sorted(runs.items())), "renamed": renamed}
+    """The house rule (backtest.core.stored_universe.liquidity_runs) on these files, with their source."""
+    return {**liquidity_runs(days_rows, min_price, min_avg_turnover_cr, series, sessions), "source": SOURCE,
+            "unverified": UNVERIFIED}
 
 
 def write(result: dict, path: Path, files: int) -> None:

@@ -379,6 +379,8 @@ def main(argv: list[str] | None = None) -> int:
                 "elapsed_seconds": round(clock.monotonic() - started, 1),
                 # coverage gaps the replay refused to fill with a later catalogue / universe (never a pass)
                 "not_evaluated": engine.not_evaluated_summary(not_evaluated),
+                # T-2756: how many trades stand on each point-in-time basis (monthly list and survivors counted apart)
+                "evidence_basis": stats.evidence_basis_counts(trades),
                 "data_coverage": data_coverage,
                 # T-1741: sessions filled from Kite data on disk because the backtest cache lacked them (labelled)
                 "filled": summary.get("filled")}

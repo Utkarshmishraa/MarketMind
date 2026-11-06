@@ -70,6 +70,8 @@ IMPLEMENTATION_FILES = (
     "backtest/core/data.py", "backtest/core/engine.py", "backtest/core/gate_rules.py",
     "data_quality/__init__.py", "data_quality/validate.py",   # T-2799: the one candle check the data read runs
     "backtest/core/gate_store.py", "backtest/core/incremental.py", "backtest/core/stats.py",
+    "backtest/core/stored_universe.py",   # T-2756: the one liquidity rule; the stored-bars universe it builds
+    "backtest/data/fo_list_monthly.json",   # T-2756: the monthly NSE F&O lists fo_member reads
     "backtest/baseline.py",
     "backtest/outcomes.py", "backtest/selection/__init__.py", "backtest/selection/regime.py",
     "backtest/splits.py", "strategy_lab/stats.py",

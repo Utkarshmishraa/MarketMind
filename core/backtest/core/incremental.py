@@ -347,7 +347,7 @@ def _modelled(underlying: str, interval: str) -> dict:
 
 def _equity(symbol: str) -> dict:
     from backtest.core import engine
-    from backtest.core.data import liquidity_universe, snapshot_entries
+    from backtest.core.data import liquidity_universe, snapshot_entries, stored_universe
     ctx, regime, config = _W["ctx"], _W["regime"], _W["config"]
     rel = (config.get("fetch") or {}).get("total_market_catalogue")
     interval = f"{int(ctx.equity.get('bar_minutes', 15))}minute"
@@ -371,7 +371,8 @@ def _equity(symbol: str) -> dict:
         return engine.equity_trades(ctx, symbol, regime, rejected, gaps, resume=resume, marks=marks, spans=spans)
 
     liquid = liquidity_universe(ctx.cache.root, config)   # T-1582: a rebuilt liquidity universe recomputes
-    liquidity = liquid.signature if liquid is not None else None
+    survivors = stored_universe(ctx.cache.root, config)   # T-2756: same; its digest covers the membership only
+    liquidity = [u.signature if u is not None else None for u in (liquid, survivors)]
     return _incremental(_W["store"], _W["full"], engine.EQUITY, interval, symbol, compute,
                         lambda before: {"universe": universe(before), "liquidity": liquidity,
                                         "bench": _bench_digest(before)})
