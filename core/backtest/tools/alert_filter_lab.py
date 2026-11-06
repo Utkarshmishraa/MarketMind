@@ -1,0 +1,585 @@
+"""T-3103: run a setup over the recorded ideas of a date range and write the result. RESEARCH ONLY: nothing here changes a
+live rule, card or setting; no Kite; every database opens read-only (mode=ro) on an after-close copy.
+
+The setup and its readings are ``backtest.alert_filter``; the tables ``backtest.alert_filter_report``. This file only
+finds the data and prices the outcomes.
+
+Underlying bars: the Kite 5-minute cache (RESEARCH_FROM on, bars only, for indicators and the usual volume), then for a
+session after the cache's last one the Kite 1-minute archive, then our own recording (labelled per idea; own bars are not
+exchange history). An index's volume is the near-month future's as the collector records it on the index's 1-minute bars
+(collector.service joins them); a session with most of its minutes missing counts as no volume.
+
+Outcomes, two samples, never mixed:
+* AS RECORDED: the paper ledger's closed rows (real recorded premiums, a candle-touch paper fill); an option still open in
+  the ledger is re-walked with the live lifecycle (step_option) on its recorded 1-minute bars, labelled REWALK; with no
+  bars it is UNPRICED and counted as such.
+* TODAY'S RULES: each option idea with recorded bars re-walked with today's targets, trailing on, flat by the plan exit.
+No premium here is modelled. Entry fill basis FALLBACK = the card price plus the fallback slippage, counted in the result.
+Stress = the review's realistic extra spread (T-3094 evidence section 0): STRESS_EXTRA_PCT per side, more when the idea's
+own quoted half spread is wider, plus the measured median stop slippage.
+
+    python -m backtest.tools.alert_filter_lab --data <copy dir> --from 2026-11-06 --to 2026-11-06 --out result.json
+    python -m backtest.tools.alert_filter_lab --data <copy dir> --from 2026-10-15 --to 2026-11-06 --report-day 2026-11-06
+           --grid --out result.json --txt result.txt [--config setup.json]
+    python -m backtest.tools.alert_filter_lab --register <12-hex gate version>   (the tried variants, trial register)
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import gzip
+import json
+import re
+import sqlite3
+from collections import Counter, defaultdict
+from datetime import date, datetime, timedelta
+from itertools import product
+from pathlib import Path
+from statistics import median
+
+from backtest import alert_filter as af
+from backtest import alert_filter_report as rep
+from backtest.core import file_name
+from backtest.core.recorded import KITE, RECORDED_LIVE
+from ideas.ideas.lifecycle import Idea, step_option
+from ideas.ideas.params import load_params
+from ideas.ideas.series import IST, Bar, bars_from_kite
+from option_charges import backtest_costs, costs_for, load_costs
+from shared.contracts.kite_names import INDEX_SPOT_NAMES
+
+TICKET = "T-3103"
+FAMILY = "ALERT_FILTER_EMA_ST"
+LABEL = ("RESEARCH, EXPLORATORY: setup chosen after looking at 6 Nov; defaults UNCALIBRATED; paper fills on real recorded "
+         "premiums; not a market rule and not advice")
+KITE_1M = "KITE_MINUTE_ARCHIVE"
+FUT_VOLUME = "NEAR_MONTH_FUTURE_AS_RECORDED"
+RESEARCH_FROM = "2026-08-31"         # first day of the 1-minute archive: indicator warm-up; nothing older is read
+MIN_INDEX_VOLUME_MINUTES = 300       # of 360: 21 and 22 Oct NIFTY hold 275 and 95, so a partial day is not "volume"
+STRESS_EXTRA_PCT = {"stock": 1.0, "index": 0.3}
+ENTRY_EVENTS, CARD_EVENTS = ("ACTIVATED", "NEW_IDEA"), ("IDEA", "NEW_IDEA", "WATCHLIST")
+TARGET_EVENTS = ("TARGET_1_HIT", "TARGET_2_HIT", "TARGET_3_HIT")
+WINNERS = (("NIFTY", "24500"), ("BANKNIFTY", "57900"), ("ICICIBANK", None), ("GLENMARK", None), ("HAVELLS", None),
+           ("YESBANK", None))
+GRID = {"ema_slow": (20, 21), "min_ratio": (1.2, 1.5, 2.0), "cross_within": (1, 2, 3),
+        "supertrends": (((7, 3),), ((10, 3),), ((7, 3), (10, 3)))}
+READINGS = {"A is green (default)": {},
+            "B crossing: both flip within 1": {"supertrend": {"require_flip": True}},
+            "B2 crossing: any flips within 3": {"supertrend": {"require_flip": True, "flip_scope": "any", "flip_within_bars": 3}}}
+
+
+def grid_name(slow: int, ratio: float, within: int, sts) -> str:
+    return f"EMA9/{slow}|V{ratio:g}|X{within}|ST{'+'.join(f'{p},{m}' for p, m in sts)}|GREEN"
+
+
+GRID_VARIANTS = [grid_name(*combo) for combo in product(*GRID.values())]
+VARIANTS = GRID_VARIANTS + ["EMA9/20|V1.5|X1|ST7,3+10,3|FLIP_ALL_1", "EMA9/20|V1.5|X1|ST7,3+10,3|FLIP_ANY_3",
+                            "EMA9/20|V1.5|X1|ST7,3+10,3|GREEN|AT_CARD"]
+
+
+def grid_config(slow: int, ratio: float, within: int, sts) -> dict:
+    return {"ema": {"slow": slow, "cross_within_bars": within}, "volume": {"min_ratio": ratio},
+            "supertrend": {"settings": [list(s) for s in sts]}}
+
+
+def _parse(text) -> datetime | None:
+    if not text:
+        return None
+    try:
+        moment = datetime.fromisoformat(str(text).replace(" ", "T", 1).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (moment if moment.tzinfo else moment.replace(tzinfo=IST)).astimezone(IST)
+
+
+def _ro(path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(f"file:{path}?mode=ro&immutable=1", uri=True)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def direction_of(kind: str, side: str | None, option_type: str | None) -> int:
+    """+1 bullish, -1 bearish: a bought CE or stock is bullish; selling flips it; a bought PE is bearish."""
+    sign = -1 if (side or "BUY").upper() == "SELL" else 1
+    return -sign if kind == "OPTION" and option_type == "PE" else sign
+
+
+def spread_at_entry(quote: dict, why: str, card_spread) -> float | None:
+    """% of mid from the entry quote, else the execution check's recorded text, else the card's verdict."""
+    bid, ask = quote.get("bid"), quote.get("ask")
+    if bid and ask and ask > bid > 0:
+        return (ask - bid) / ((ask + bid) / 2) * 100
+    found = re.search(r"spread ([\d.]+)%", why or "")
+    return float(found.group(1)) if found else card_spread
+
+
+class RecordedBars:
+    """Read-only bars of one after-close copy. Files per ``root``: replay-data/data/{backtest/5minute, minute_history/
+    minute, market_minds/bars_1m}."""
+
+    def __init__(self, root: Path, sessions: list[str]) -> None:
+        self.data = Path(root) / "replay-data" / "data"
+        self.sessions = sessions
+        self.sources: dict[str, dict[str, str]] = {}
+        self._held: dict[str, list[Bar]] = {}
+
+    def _recorded(self, name: str, day: str) -> list[Bar] | None:
+        path = self.data / "market_minds" / "bars_1m" / f"symbol={name}" / f"date={day}" / "part.parquet"
+        if not path.exists():
+            return None
+        import pyarrow.parquet as pq
+        rows = pq.read_table(path, columns=["ts_open", "o", "h", "l", "c", "v"]).to_pylist()
+        return sorted((Bar(r["ts_open"].astimezone(IST), r["o"], r["h"], r["l"], r["c"], r["v"]) for r in rows),
+                      key=lambda b: b.ts)
+
+    def option(self, tradingsymbol: str, day: str) -> list[Bar] | None:
+        return self._recorded(file_name(tradingsymbol), day)
+
+    def _cached_5m(self, name: str) -> list[list]:
+        path = self.data / "backtest" / "5minute" / name / f"{RESEARCH_FROM[:4]}.json.gz"
+        if not path.exists():
+            return []
+        with gzip.open(path, "rt", encoding="utf-8") as handle:
+            return [c for c in json.load(handle)["candles"] if c[0][:10] >= RESEARCH_FROM]
+
+    def _archive_1m(self, name: str) -> list[list]:
+        path = self.data / "minute_history" / "minute" / f"{name}.json"
+        if not path.exists():
+            return []
+        with path.open(encoding="utf-8") as handle:
+            return json.load(handle).get("candles") or []
+
+    def underlying(self, symbol: str) -> list[Bar]:
+        """The symbol's bars from RESEARCH_FROM to the last session asked for, per-session source in ``self.sources``."""
+        if symbol in self._held:
+            return self._held[symbol]
+        spot = INDEX_SPOT_NAMES.get(symbol)
+        name = file_name(spot or symbol)
+        rows = self._cached_5m(name)
+        have = {c[0][:10] for c in rows}
+        sources = {day: KITE for day in have}
+        missing = [d for d in self.sessions if d not in have]
+        bars = bars_from_kite(rows)
+        if missing:
+            archive = defaultdict(list)
+            for c in self._archive_1m(name):
+                archive[c[0][:10]].append(c)
+            for day in missing:
+                if archive.get(day):
+                    bars += bars_from_kite(archive[day])
+                    sources[day] = KITE_1M
+                else:
+                    recorded = self._recorded(name, day)
+                    if recorded:
+                        bars += recorded
+                        sources[day] = RECORDED_LIVE
+        bars.sort(key=lambda b: b.ts)
+        if spot:
+            bars = self._with_future_volume(name, bars)
+        self.sources[symbol] = sources
+        self._held[symbol] = bars
+        return bars
+
+    def _with_future_volume(self, name: str, bars: list[Bar]) -> list[Bar]:
+        """Index bars with the recorded near-month future volume in place of their own zero; none = 0, read as no data."""
+        minutes: dict[datetime, float] = {}
+        for day in self.sessions:
+            recorded = self._recorded(name, day) or []
+            if len(recorded) >= MIN_INDEX_VOLUME_MINUTES:
+                minutes.update((b.ts, float(b.volume)) for b in recorded)
+        out = []
+        for i, bar in enumerate(bars):
+            following = bars[i + 1].ts if i + 1 < len(bars) else bar.ts + timedelta(minutes=1)
+            span = min(int((following - bar.ts).total_seconds() // 60), 5)
+            total = sum(minutes.get(bar.ts + timedelta(minutes=k), 0.0) for k in range(max(span, 1)))
+            out.append(Bar(bar.ts, bar.open, bar.high, bar.low, bar.close, total))
+        return out
+
+
+def walk_option(row: dict, bars: list[Bar], targets: list[float], params: dict, costs_cfg: dict) -> dict | None:
+    """The live lifecycle over the idea's recorded 1-minute bars from entry; net of the same costs the review used."""
+    entry_at, card, stop, lot = row["entry_at"], row["card"], row["stop"], row["lot"]
+    if not (entry_at and card and stop and lot and targets):
+        return None
+    idea = Idea(idea_id=f"{TICKET}:{row['id']}", kind="OPTION", symbol=row["symbol"], side="BUY", family=row["family"] or "",
+                horizon="OPTION", entry=card, entry_at=entry_at, stop=stop, targets=list(targets), reasons=[],
+                opened_session=entry_at.date(), contract={"option_type": row["side"]}, status="ACTIVE", leg_entry=card)
+    last_close = None
+    for bar in bars:
+        if bar.ts < entry_at:
+            continue
+        step_option(idea, bar, 1, params)
+        last_close = bar.close
+        if idea.status != "ACTIVE":
+            break
+    if idea.status == "ACTIVE":
+        if last_close is None:
+            return None
+        exit_type, price, hits = "NO_MORE_BARS", last_close, idea.targets_hit
+    else:
+        last = idea.events[-1]
+        exit_type, price, hits = last.type, last.price, idea.targets_hit
+    fill = row["fill"] or card
+    quoted = row["fill_basis"] in ("ALERT_QUOTE", "TAPE")
+    charges = costs_for(fill, price, int(lot), 1, costs_cfg, {"entry": 0.0 if quoted else None, "exit": None},
+                        symbol=row["tradingsymbol"])["total"]
+    risk = row["risk"]
+    if charges is None or not risk:
+        return None
+    net = (price - fill) * int(lot) - float(charges)
+    return {"net_r": round(net / (risk * int(lot)), 4), "net_rs": round(net, 2), "exit_type": exit_type, "exit": price,
+            "hits": hits}
+
+
+def _stressed(row: dict, p: dict, slip_r: float) -> dict:
+    """p with st_r: the review's stress on one priced option idea (T-3094 evidence section 0)."""
+    lot, risk = row["lot"], row["risk"]
+    if not (lot and risk) or row["kind"] != "OPTION":
+        return {**p, "st_r": None}
+    base = STRESS_EXTRA_PCT["index" if row["is_index"] else "stock"]
+    spread = row.get("spread_pct")
+    if spread is not None:
+        base = max(base, spread / 2) if row["is_index"] else max(base, spread / 2 - 0.9 + 0.5)
+    premium = (row["fill"] or row["card"] or 0) * lot
+    side_value = premium + (p.get("exit") or 0) * lot
+    slip = slip_r * risk * lot if p["exit_type"] in ("STOP_HIT", "TRAILING_STOP_HIT") else 0
+    return {**p, "st_r": round((p["net_rs"] - side_value * base / 100 - slip) / (risk * lot), 4)}
+
+
+def load_ideas(root: Path, date_from: str, date_to: str, bars: RecordedBars | None = None) -> list[dict]:
+    """One row per stored idea of the range with its facts and both outcome samples (read-only)."""
+    main = _ro(Path(root) / "orchestrator-state" / "data" / "orchestrator.sqlite3")
+    ledger_db = _ro(Path(root) / "jobs-state" / "data" / "orchestrator-paper-ledger.sqlite3")
+    span = (date_from, date_to)
+    ideas = main.execute("select idea_id,kind,symbol,side,family,status,opened_session,entry_at,payload_json from ideas "
+                         "where opened_session between ? and ?", span).fetchall()
+    ledger = {r["idea_id"]: dict(r) for r in ledger_db.execute("select * from paper_ledger")}
+    records = {r["idea_id"]: dict(r) for r in ledger_db.execute("select idea_id,quote_json,confirmations_json from idea_outcome_records")}
+    events: dict[str, list] = defaultdict(list)
+    for r in main.execute("select idea_id,type,at from idea_events order by at"):
+        events[r["idea_id"]].append((r["type"], r["at"]))
+    cards = {r["idea_id"]: r["spread_pct"] for r in main.execute("select idea_id,spread_pct from idea_card_verdicts order by recorded_at")}
+    params = load_params()
+    staged_r = params["staged"]["targets_r"]
+    costs_cfg = backtest_costs(load_costs())
+    slips = [(r["stop"] - r["exit_fill"]) / abs(r["card_entry"] - r["stop"]) for r in ledger.values()
+             if r["kind"] == "OPTION" and r["exit_fill_basis"] == "TAPE" and r["exit_type"] == "STOP_HIT"
+             and r["card_entry"] != r["stop"]]
+    slip_r = median(slips) if slips else 0.0
+    out = []
+    for i in ideas:
+        p = json.loads(i["payload_json"])
+        contract = p.get("contract") or {}
+        led = ledger.get(i["idea_id"])
+        ev = events.get(i["idea_id"], [])
+        first_card = next((_parse(at) for t, at in ev if t in CARD_EVENTS), None) or (_parse(ev[0][1]) if ev else None)
+        option_type = contract.get("option_type")
+        kind = i["kind"]
+        side = option_type if kind == "OPTION" else f"STOCK_{(i['side'] or 'BUY').upper()}"
+        rec = records.get(i["idea_id"]) or {}
+        try:
+            quote = json.loads(rec.get("quote_json") or "{}") or {}
+            why = (json.loads(rec.get("confirmations_json") or "{}").get("group:execution") or {}).get("why") or ""
+        except ValueError:
+            quote, why = {}, ""
+        lot = (led or {}).get("lot_size") or contract.get("lot_size")
+        card = (led or {}).get("card_entry") or p.get("entry")
+        stop = (led or {}).get("stop") or p.get("stop")
+        row = {"id": i["idea_id"], "session": i["opened_session"], "symbol": i["symbol"], "kind": kind, "side": side,
+               "label": contract.get("label") or i["symbol"], "strike": contract.get("strike"),
+               "direction": direction_of(kind, i["side"], option_type), "is_index": i["symbol"] in INDEX_SPOT_NAMES,
+               "family": i["family"], "status": i["status"], "entered": led is not None,
+               "tradingsymbol": (led or {}).get("tradingsymbol") or contract.get("tradingsymbol"),
+               "entry_at": _parse((led or {}).get("entry_at")), "card_at": first_card or _parse(i["entry_at"]),
+               "card": card, "stop": stop, "lot": lot, "risk": abs(card - stop) if card and stop and card != stop else None,
+               "fill": (led or {}).get("entry_fill"), "fill_basis": (led or {}).get("entry_fill_basis"),
+               "spread_pct": spread_at_entry(quote if isinstance(quote, dict) else {}, why, cards.get(i["idea_id"])),
+               "premium_per_lot": round(card * lot) if card and lot and kind == "OPTION" else None,
+               "recorded": None, "todays": None}
+        if led:
+            hits = sum(t in TARGET_EVENTS for t, _ in ev) or (1 if any(t == "TARGET_HIT" for t, _ in ev) else 0)
+            option_bars = None
+            if kind == "OPTION" and bars is not None and row["tradingsymbol"] and row["entry_at"]:
+                option_bars = bars.option(row["tradingsymbol"], row["entry_at"].date().isoformat())
+            ledger_targets = json.loads(led["targets_json"] or "[]")
+            if led["status"] == "CLOSED" and led["net_r"] is not None:
+                row["recorded"] = {"net_r": led["net_r"], "net_rs": led["net_rupees_1_lot"], "exit_type": led["exit_type"],
+                                   "exit": led["exit_fill"], "hits": hits, "source": "LEDGER"}
+            elif option_bars:
+                walked = walk_option(row, option_bars, ledger_targets, params, costs_cfg)
+                row["recorded"] = {**walked, "source": "REWALK"} if walked else None
+            if option_bars and row["risk"]:
+                staged = (i["family"] or "").startswith("STAGED")
+                targets = [round(card + k * row["risk"], 2) for k in staged_r] if staged else ledger_targets
+                walked = walk_option(row, option_bars, targets, params, costs_cfg)
+                row["todays"] = {**walked, "source": "TODAYS_RULES"} if walked else None
+            for key in ("recorded", "todays"):
+                if row[key]:
+                    row[key] = _stressed(row, row[key], slip_r)
+        out.append(row)
+    main.close()
+    ledger_db.close()
+    return out
+
+
+def attached_count(root: Path, date_from: str, date_to: str) -> int:
+    """Ideas attached to a live idea (the notify log only): no symbol, contract or levels are stored, so none can run."""
+    main = _ro(Path(root) / "orchestrator-state" / "data" / "orchestrator.sqlite3")
+    try:
+        return main.execute("select count(distinct idea_id) from idea_notify_log where reason='attached_to_live_idea' "
+                            "and session between ? and ?", (date_from, date_to)).fetchone()[0]
+    finally:
+        main.close()
+
+
+def facts_of(row: dict, config: dict) -> af.IdeaFacts | None:
+    """The evaluator's input; None when the idea has no recorded time at all."""
+    at = row["card_at"] if config["evaluate_at"] == "card" else (row["entry_at"] or row["card_at"])
+    if at is None:
+        return None
+    return af.IdeaFacts(row["id"], row["symbol"], row["direction"], at, row["is_index"], row["spread_pct"], row["premium_per_lot"])
+
+
+def evaluate_rows(rows: list[dict], bars_of, config: dict, nifty: list[Bar], memo: dict) -> list[dict]:
+    """Each row with verdict, failed, no_data, conditions under ``config`` (validated here)."""
+    cfg = af.validate_config(config)
+    out = []
+    for row in rows:
+        facts = facts_of(row, cfg)
+        if facts is None:
+            result = {"verdict": af.UNKNOWN, "failed": [], "no_data": ["time"], "conditions": []}
+        else:
+            result = af.evaluate_idea(facts, bars_of(row["symbol"]), cfg, nifty, memo)
+        out.append({**row, **result, "evaluated_at": facts.at.isoformat() if facts else None})
+    return out
+
+
+def _options(rows: list[dict]) -> list[dict]:
+    return [r for r in rows if r["kind"] == "OPTION"]
+
+
+def robustness(picked: list[dict], options: list[dict], report_day: str | None) -> dict:
+    """The same figures without the day the setup was chosen on, and without the single best idea of each sample."""
+    out = {}
+    for key in ("recorded", "todays"):
+        priced = [r for r in picked if r.get(key)]
+        rest = [r for r in priced if r["session"] != report_day]
+        best = max(priced, key=lambda r: r[key]["net_r"]) if priced else None
+        out[key] = {"without_report_day": rep.group_line(rest, key),
+                    "without_report_day_random": rep.random_pick_benchmark(rest, options, key),
+                    "without_best_idea": rep.group_line([r for r in priced if r is not best], key)}
+    return out
+
+
+def reading_summary(rows: list[dict], report_day: str | None = None) -> dict:
+    """One reading of the setup: the tables on both outcome samples, conditions, and the random-pick benchmark."""
+    options = _options(rows)
+    picked = [r for r in options if r["verdict"] == af.QUALIFIES]
+    return {"verdicts": dict(Counter(r["verdict"] for r in rows)),
+            "robustness": robustness(picked, options, report_day),
+            "options_verdicts": dict(Counter(r["verdict"] for r in options)),
+            "conditions": rep.condition_counts(rows),
+            "as_recorded": rep.verdict_tables(options, "recorded"), "todays_rules": rep.verdict_tables(options, "todays"),
+            "stocks_as_recorded": rep.group_line([r for r in rows if r["kind"] == "EQUITY" and r["verdict"] == af.QUALIFIES], "recorded"),
+            "random_as_recorded": rep.random_pick_benchmark(picked, options, "recorded"),
+            "random_todays_rules": rep.random_pick_benchmark(picked, options, "todays"),
+            "fill_basis_qualifying": dict(Counter(r["fill_basis"] for r in picked if r["recorded"])),
+            "outcome_source_qualifying": dict(Counter(r["recorded"]["source"] for r in picked if r["recorded"])),
+            "unpriced_qualifying_entered": sum(1 for r in picked if r["entered"] and not r["recorded"]),
+            "qualifying_not_entered": sum(1 for r in picked if not r["entered"]),
+            "qualifying": [idea_line(r) for r in rows if r["verdict"] == af.QUALIFIES]}
+
+
+def idea_line(r: dict) -> dict:
+    rec, tod = r.get("recorded") or {}, r.get("todays") or {}
+    return {"id": r["id"], "session": r["session"], "idea": r["label"], "side": r["side"], "family": r["family"],
+            "at": r.get("evaluated_at"), "entered": r["entered"], "verdict": r["verdict"], "failed": r["failed"],
+            "no_data": r["no_data"], "net_r": rec.get("net_r"), "net_rs": rec.get("net_rs"), "hits": rec.get("hits"),
+            "exit": rec.get("exit_type"), "source": rec.get("source"), "fill_basis": r.get("fill_basis"),
+            "todays_net_r": tod.get("net_r"), "todays_hits": tod.get("hits")}
+
+
+def winners_check(rows: list[dict], day: str) -> list[dict]:
+    """The owner's named winners of ``day``: every entered idea on each, with the condition states."""
+    out = []
+    for symbol, strike in WINNERS:
+        for r in rows:
+            if r["session"] != day or r["symbol"] != symbol or not r["entered"]:
+                continue
+            if strike is not None and str(int(r["strike"] or 0)) != strike:
+                continue
+            out.append({**idea_line(r), "conditions": {c["key"]: {"state": c["state"], "value": c["value"], "why": c["why"]}
+                                                       for c in r["conditions"]}})
+    return out
+
+
+def run_grid(rows: list[dict], bars_of, nifty: list[Bar], memo: dict, report_day: str | None = None) -> list[dict]:
+    """The sensitivity grid on one sample of ideas; both outcome samples per combination."""
+    out = []
+    for combo in product(*GRID.values()):
+        evaluated = _options(evaluate_rows(rows, bars_of, grid_config(*combo), nifty, memo))
+        picked = [r for r in evaluated if r["verdict"] == af.QUALIFIES]
+        rec, tod = rep.group_line(picked, "recorded"), rep.group_line(picked, "todays")
+        rest = rep.group_line([r for r in picked if r["session"] != report_day], "recorded")
+        out.append({"variant": grid_name(*combo), "qualify": len(picked),
+                    "without_report_day": {k: rest.get(k) for k in ("priced", "mean_r", "ci95")},
+                    "winners_caught": [w["idea"] for w in winners_check(evaluated, report_day) if w["verdict"] == af.QUALIFIES]
+                    if report_day else [],
+                    "recorded": {k: rec.get(k) for k in ("priced", "sessions", "t1", "t2", "t3", "stopped", "mean_r", "ci95", "sum_r", "rs_total", "stress_r")},
+                    "todays": {k: tod.get(k) for k in ("priced", "sessions", "mean_r", "ci95", "sum_r", "stress_r")},
+                    "ce_mean_r": rep.group_line([r for r in picked if r["side"] == "CE"], "recorded").get("mean_r"),
+                    "pe_mean_r": rep.group_line([r for r in picked if r["side"] == "PE"], "recorded").get("mean_r"),
+                    "random": rep.random_pick_benchmark(picked, evaluated, "recorded", draws=500)})
+    return out
+
+
+def extras_coverage(rows: list[dict], bars_of, nifty: list[Bar], memo: dict) -> dict:
+    """Is the data there for each extra filter? Condition counts only: no outcome is read, so this is not a trial."""
+    cfg = copy.deepcopy(af.DEFAULT_CONFIG)
+    for extra in cfg["extras"].values():
+        extra["enabled"] = True
+    counts = rep.condition_counts(evaluate_rows(rows, bars_of, cfg, nifty, memo))
+    return {k: {s: v[s] for s in ("pass", "fail", "no data")} for k, v in counts.items() if k in cfg["extras"]}
+
+
+def source_counts(rows: list[dict], bars: RecordedBars) -> dict:
+    return dict(Counter((bars.sources.get(r["symbol"]) or {}).get(r["session"], "MISSING") for r in rows))
+
+
+def run(root: Path, date_from: str, date_to: str, config: dict | None = None, report_day: str | None = None,
+        grid: bool = False) -> dict:
+    """The whole lab on one copy of the data; returns the result (the job's call; nothing is written here)."""
+    cfg = af.validate_config(config)
+    root = Path(root)
+    main = _ro(root / "orchestrator-state" / "data" / "orchestrator.sqlite3")
+    sessions = [r[0] for r in main.execute("select distinct opened_session from ideas where opened_session between ? and ? "
+                                           "order by 1", (date_from, date_to))]
+    main.close()
+    bars = RecordedBars(root, sessions)
+    rows = load_ideas(root, date_from, date_to, bars)
+    memo: dict = {}
+    nifty = bars.underlying("NIFTY")
+    bars_of = bars.underlying
+    evaluated = {}
+    for name, change in READINGS.items():
+        merged = copy.deepcopy(cfg)
+        merged["supertrend"].update(change.get("supertrend", {}))
+        evaluated[name] = evaluate_rows(rows, bars_of, merged, nifty, memo)
+    default = next(iter(READINGS))
+    result = {"label": LABEL, "ticket": TICKET, "from": date_from, "to": date_to, "sessions": sessions, "config": cfg,
+              "counts": {"ideas": len(rows), "kinds": dict(Counter(r["kind"] for r in rows)),
+                         "entered": sum(r["entered"] for r in rows),
+                         "options_entered": sum(r["entered"] and r["kind"] == "OPTION" for r in rows),
+                         "options_priced_recorded": sum(bool(r["recorded"]) and r["kind"] == "OPTION" for r in rows),
+                         "options_priced_todays": sum(bool(r["todays"]) and r["kind"] == "OPTION" for r in rows),
+                         "attached_not_evaluable": attached_count(root, date_from, date_to)},
+              "bars_source_by_idea": source_counts(rows, bars),
+              "premium_label": "REAL recorded option premiums (paper candle-touch fills); no modelled premium",
+              "index_volume_label": FUT_VOLUME,
+              "readings": {name: reading_summary(ev, report_day) for name, ev in evaluated.items()},
+              "ideas": [idea_line(r) for r in evaluated[default]]}
+    if report_day:
+        day_rows = {name: [r for r in ev if r["session"] == report_day] for name, ev in evaluated.items()}
+        result["day"] = {"session": report_day, "ideas": len(day_rows[default]),
+                         "readings": {name: reading_summary(ev) for name, ev in day_rows.items()},
+                         "winners": winners_check(day_rows[default], report_day),
+                         "attached_not_evaluable": attached_count(root, report_day, report_day)}
+    if grid:
+        result["grid"] = run_grid(rows, bars_of, nifty, memo, report_day)
+        at_card = evaluate_rows(rows, bars_of, {**cfg, "evaluate_at": "card"}, nifty, memo)
+        result["at_card"] = {"verdicts": dict(Counter(r["verdict"] for r in _options(at_card))),
+                             "as_recorded": rep.group_line([r for r in _options(at_card) if r["verdict"] == af.QUALIFIES], "recorded")}
+        result["extras_coverage"] = extras_coverage(rows, bars_of, nifty, memo)
+        result["combinations_tried"] = len(VARIANTS)
+    return result
+
+
+def _reading_text(summary: dict, lines: list[str]) -> None:
+    lines.append(f"Verdicts, option ideas: {summary['options_verdicts']}")
+    lines += rep.text_tables(summary["as_recorded"], "AS RECORDED (ledger, else re-walk; 1 lot)")
+    lines += rep.text_tables({"all": summary["todays_rules"]["all"]}, "TODAY'S RULES (re-walk)")
+    lines.append(f"Against random picks, same session and side: recorded {summary['random_as_recorded']}; "
+                 f"today's rules {summary['random_todays_rules']}")
+    robust = summary["robustness"]["recorded"]
+    lines.append(rep.text_line("without the report day", robust["without_report_day"]))
+    lines.append(rep.text_line("without the best idea", robust["without_best_idea"]))
+    lines.append(f"Without the report day against random picks: {robust['without_report_day_random']}")
+    lines.append(f"Stock (cash) ideas that qualify, as recorded: {rep.text_line('stocks', summary['stocks_as_recorded'])}")
+    lines.append("Conditions (all ideas): pass / fail / no data / alone stopped the idea")
+    for key, c in sorted(summary["conditions"].items()):
+        lines.append(f"  {key:28}{c['pass']:>6}{c['fail']:>6}{c['no data']:>6}{c['only_failure']:>6}")
+    lines.append(f"Qualifying entered without a price: {summary['unpriced_qualifying_entered']}; qualifying never entered: "
+                 f"{summary['qualifying_not_entered']}; fills {summary['fill_basis_qualifying']}; outcome source {summary['outcome_source_qualifying']}")
+    lines.append("Qualifying ideas:")
+    for q in summary["qualifying"][:80]:
+        lines.append(f"  {q['session']} {str(q['at'])[11:16]} {q['idea'][:26]:26} entered {str(q['entered'])[0]} hits {q['hits']} "
+                     f"exit {q['exit']} netR {q['net_r']} Rs {q['net_rs']} today's netR {q['todays_net_r']}")
+
+
+def to_text(result: dict) -> str:
+    lines = [f"ALERT FILTER LAB ({TICKET}) {result['from']} .. {result['to']}", result["label"], "",
+             f"Counts: {result['counts']}", f"Bars source per idea: {result['bars_source_by_idea']}",
+             f"Premiums: {result['premium_label']}", f"Index volume: {result['index_volume_label']}", ""]
+    if result.get("day"):
+        day = result["day"]
+        lines.append(f"=== {day['session']} alone ({day['ideas']} stored ideas, {day['attached_not_evaluable']} attached not evaluable) ===")
+        for name, summary in day["readings"].items():
+            lines += ["", f"--- Reading {name} ---"]
+            _reading_text(summary, lines)
+        lines += ["", "Named winners:"]
+        for w in day["winners"]:
+            states = ", ".join(f"{k} {v['state']}" + (f" {v['value']}" if k == "volume" and v["value"] else "")
+                               for k, v in w["conditions"].items())
+            lines.append(f"  {w['idea'][:26]:26} at {str(w['at'])[11:16]} {w['verdict']} netR {w['net_r']} Rs {w['net_rs']} | {states}")
+        lines.append("")
+    lines.append(f"=== All sessions ({len(result['sessions'])}) ===")
+    for name, summary in result["readings"].items():
+        lines += ["", f"--- Reading {name} ---"]
+        _reading_text(summary, lines)
+    if result.get("grid"):
+        lines += ["", f"=== Sensitivity grid: {len(result['grid'])} combinations (of {result['combinations_tried']} tried in all), as recorded ==="]
+        lines.append(f"{'variant':38}{'qual':>5}{'priced':>7}{'ses':>4}{'T1':>4}{'stop':>5}{'meanR':>8}{'95% CI':>16}{'sumR':>7}{'Rs':>9}{'stress':>8}{'todayR':>8}{'randR':>7}{'p>=':>6}{'exDayR':>8}{'won':>4}")
+        for g in result["grid"]:
+            r, t, b = g["recorded"], g["todays"], g["random"] or {}
+            ci = f"[{r['ci95'][0]:+.2f},{r['ci95'][1]:+.2f}]" if r.get("ci95") else "-"
+            lines.append(f"{g['variant']:38}{g['qualify']:>5}{r['priced']:>7}{r['sessions']:>4}{str(r.get('t1','-')):>4}{str(r.get('stopped','-')):>5}"
+                         f"{str(r.get('mean_r','-')):>8}{ci:>16}{str(r.get('sum_r','-')):>7}{str(r.get('rs_total','-')):>9}{str(r.get('stress_r','-')):>8}"
+                         f"{str(t.get('mean_r','-')):>8}{str(b.get('random_mean_r','-')):>7}{str(b.get('share_at_least','-')):>6}"
+                         f"{str(g['without_report_day'].get('mean_r','-')):>8}{len(g['winners_caught']):>4}")
+        lines += ["", f"At the first card instead of entry: {result['at_card']['verdicts']}; {result['at_card']['as_recorded']}",
+                  f"Extras: data coverage only, no outcome read: {result['extras_coverage']}"]
+    return "\n".join(lines) + "\n"
+
+
+def register_trials(config_version: str, evaluated_at: str = "2026-11-06") -> int:
+    """Every tried combination in the study register, marked exploratory (the setup was chosen after seeing 6 Nov)."""
+    from backtest import trial_ledger
+    rows = trial_ledger.study_rows_for(TICKET, "backtest.tools.alert_filter_lab", ["REAL_OPTION"], evaluated_at, config_version,
+                                       FAMILY, VARIANTS)
+    return trial_ledger.register([{**r, "exploratory": True} for r in rows])
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--data", type=Path)
+    parser.add_argument("--from", dest="date_from")
+    parser.add_argument("--to", dest="date_to")
+    parser.add_argument("--config", type=Path)
+    parser.add_argument("--report-day")
+    parser.add_argument("--grid", action="store_true")
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--txt", type=Path)
+    parser.add_argument("--register")
+    args = parser.parse_args()
+    if args.register:
+        print(f"registered {register_trials(args.register)} of {len(VARIANTS)} variants")
+        return
+    config = json.loads(args.config.read_text(encoding="utf-8")) if args.config else None
+    result = run(args.data, args.date_from, args.date_to, config, args.report_day, args.grid)
+    args.out.write_text(json.dumps(result, indent=1, default=str), encoding="utf-8")
+    if args.txt:
+        args.txt.write_text(to_text(result), encoding="utf-8")
+    print(f"wrote {args.out}")
+
+
+if __name__ == "__main__":
+    main()
