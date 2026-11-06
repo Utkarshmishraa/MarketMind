@@ -23,7 +23,8 @@ belongs to), each computed only from what is ALREADY recorded. A measure that is
    reports, ops_board.restart_events) and the watchdog folder's ``last-deploy`` line.
 5. ``restart_latency`` - per service, the read times (operational_events http_request, GET/HEAD, no stream, no
    expected-unavailable answer, no /health) in the AFTER_RESTART_S after each restart that day vs the rest of the
-   day; over its perf-budget.json ``apiP95Ms`` budget after a restart = watch.
+   day (T-3025: that rest also split in session / off session and user-facing / batch); over its perf-budget.json
+   ``apiP95Ms`` budget after a restart = watch.
 6. ``memory`` (T-2603) - per service from the host watchdog's hourly ``docker stats`` samples (watchdog folder
    memory.jsonl): now, the day's high, the day's first sample, growth since the container started, the limit; watch
    above the watchdog's UNCALIBRATED ops.conf MEMORY_SERIES_WARN_PCT / MEMORY_SERIES_GROWTH_MB_PER_HOUR (status.json).
@@ -439,7 +440,7 @@ def http_rows(conn: sqlite3.Connection, lo: datetime, hi: datetime) -> list[tupl
     from shared.observability.ops_minutes import request_weight
     sql = ("SELECT timestamp, service, json_extract(payload,'$.data.duration_ms'), "
            "COALESCE(json_extract(payload,'$.data.route'), json_extract(payload,'$.data.path')), "
-           "json_extract(payload,'$.data.sampled') "
+           "json_extract(payload,'$.data.sampled'), json_extract(payload,'$.data.caller') "
            "FROM operational_events{idx} WHERE event='http_request' AND timestamp >= ? AND timestamp < ? "
            "AND service != 'CLIENT' AND json_extract(payload,'$.data.method') IN ('GET','HEAD') "
            "AND COALESCE(json_extract(payload,'$.data.streaming'),0) IN (0,'false') "
@@ -452,8 +453,30 @@ def http_rows(conn: sqlite3.Connection, lo: datetime, hi: datetime) -> list[tupl
         if "no such index" not in str(exc):
             raise
         raw = conn.execute(sql.format(idx=""), args).fetchall()
-    return [(str(ts), str(svc), float(ms), request_weight(sampled)) for ts, svc, ms, path, sampled in raw
+    return [(str(ts), str(svc), float(ms), request_weight(sampled), caller) for ts, svc, ms, path, sampled, caller in raw
             if isinstance(ms, (int, float)) and not str(path or "").startswith("/health")]
+
+
+def _user_facing(caller: str | None) -> bool:
+    """T-3025: a read a person waits for: the browser, the web server (or its tagged reads ``server-*``, ``desk-*``), or a
+    row that names no caller. Everything else is a service's own or a batch's read (shared.observability.caller_class)."""
+    name = str(caller or "")
+    return name in ("", "browser", "web-server") or name.startswith(("server-", "desk-"))
+
+
+def _read_times(rows: list[tuple[float, float]]) -> dict[str, Any]:
+    values, weights = [r[0] for r in rows], [r[1] for r in rows]
+    return {"reads": len(values), "p50_ms": _pct(values, 0.5, weights), "p95_ms": _pct(values, 0.95, weights)}
+
+
+def _session_span(lo: datetime) -> tuple[datetime, datetime] | None:
+    """The trading span of the IST day ``lo`` opens, or None on a day with no session."""
+    import shared.session
+    from ideas.clock import IST
+    day = lo.astimezone(IST).date()
+    if shared.session.load().day_state(day) != shared.session.OPEN:
+        return None
+    return shared.session.fetch_start(day), shared.session.fetch_end(day)
 
 
 def restart_latency(conn: sqlite3.Connection, lo: datetime, hi: datetime, budgets: dict[str, float],
@@ -479,29 +502,34 @@ def restart_latency(conn: sqlite3.Connection, lo: datetime, hi: datetime, budget
                 "after_seconds": after_s}, 0
     rows = http_rows(conn, lo, hi)
     after: dict[str, list[tuple[datetime, float, float]]] = defaultdict(list)
-    steady: dict[str, list[tuple[float, float]]] = defaultdict(list)
-    for ts, svc, ms, weight in rows:
+    steady: dict[str, dict[str, list[tuple[float, float]]]] = defaultdict(lambda: defaultdict(list))
+    span = _session_span(lo)
+    for ts, svc, ms, weight, caller in rows:
         at = _parse(ts)
         if at is None:
             continue
         if any(a <= at < b for a, b in windows.get(svc, ())):
             after[svc].append((at, ms, weight))
         else:
-            steady[svc].append((ms, weight))
+            # T-3025: the whole IST day hid what a trader waits for: the total stays, with its splits beside it
+            groups = steady[svc]
+            groups["all"].append((ms, weight))
+            groups["session" if span and span[0] <= at < span[1] else "off_session"].append((ms, weight))
+            groups["user_facing" if _user_facing(caller) else "batch"].append((ms, weight))
     out = []
     for svc in sorted(windows):
         first = sorted(after.get(svc, []))
         values, weights = [r[1] for r in first], [r[2] for r in first]
-        calm = steady.get(svc, [])
-        calm_ms, calm_weights = [r[0] for r in calm], [r[1] for r in calm]
+        calm = steady.get(svc, {})
         budget = budgets.get(svc)
         p95 = _pct(values, 0.95, weights)
         over = bool(budget and p95 is not None and len(values) >= MIN_READS and p95 > budget)
         out.append({"service": service_name(svc), "restarts": len(windows[svc]),
                     "after": {"reads": len(values), "p50_ms": _pct(values, 0.5, weights), "p95_ms": p95,
                               "first_ms": round(first[0][1], 1) if first else None},
-                    "steady": {"reads": len(calm), "p50_ms": _pct(calm_ms, 0.5, calm_weights),
-                               "p95_ms": _pct(calm_ms, 0.95, calm_weights)},
+                    "steady": {**_read_times(calm.get("all", [])),
+                               **{part: _read_times(calm.get(part, []))
+                                  for part in ("session", "off_session", "user_facing", "batch")}},
                     "budget_ms": budget, "over_budget": over})
     return {"id": "restart_latency", "status": "measured", "level": "watch" if any(s["over_budget"] for s in out) else "info",
             "restarts": len(events), "after_seconds": after_s, "services": out,

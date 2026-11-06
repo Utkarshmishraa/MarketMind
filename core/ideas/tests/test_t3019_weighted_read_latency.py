@@ -5,7 +5,7 @@ budget report and the slow list already did. Old code on these rows: p95 900 ms 
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from ideas import ops_board
 from ideas import reliability_day as rd
@@ -43,6 +43,34 @@ def test_the_board_baseline_reads_p95_the_same_way(tmp_path):
                          (f"b{i}", at, "INSIGHT_DATA", "http_request", json.dumps(_payload(ms, sampled))))
         base = ops_board.baseline(conn, now)
     assert base["INSIGHT_DATA"]["p95_ms"] == FAST and base["INSIGHT_DATA"]["sample_size"] == 101
+
+
+def test_t3025_steady_reads_split_session_and_caller_and_keep_the_total(tmp_path):
+    """T-3025: market-data's day figure mixed a night batch with what a trader waits for."""
+    reports = [(ist(10, m), (100.0 + m if m < 5 else 1.0 + m, 50.0 + m)) for m in range(0, 11)]   # restart 10:04-10:05
+    store = ops_store(tmp_path, reports, [])
+    rows = [(ist(11, i), 100.0, "browser") for i in range(20)] + [(ist(12, i), 200.0, "orchestrator-candles") for i in range(20)]
+    rows += [(ist(20, i), 3000.0, "jobs") for i in range(20)]                                      # after the close
+    with store.connect() as conn:
+        for i, (at, ms, caller) in enumerate(rows):
+            payload = _payload(ms, None)
+            payload["data"]["caller"] = caller
+            conn.execute("INSERT INTO operational_events VALUES (?,?,?,?,?)",
+                         (f"r{i}", at, "ORCHESTRATOR", "http_request", json.dumps(payload)))
+    lo, hi = rd.day_bounds(DAY)
+    with store.connect() as conn:
+        out, _stack = rd.restart_latency(conn, lo, hi, {"ORCHESTRATOR": 500.0})
+    calm = out["services"][0]["steady"]
+    assert calm["reads"] == 60 and calm["p95_ms"] == 3000.0                 # the total stays
+    assert calm["session"]["reads"] == 40 and calm["session"]["p95_ms"] == 200.0
+    assert calm["off_session"]["reads"] == 20 and calm["off_session"]["p50_ms"] == 3000.0
+    assert calm["user_facing"]["reads"] == 20 and calm["user_facing"]["p95_ms"] == 100.0
+    assert calm["batch"]["reads"] == 40 and calm["batch"]["p95_ms"] == 3000.0
+
+
+def test_the_steady_reads_of_a_day_with_no_session_are_all_off_session(tmp_path):
+    assert rd._session_span(rd.day_bounds(date(2026, 11, 7))[0]) is None    # Sat 7 Nov 2026
+    assert rd._user_facing("server-chart") and rd._user_facing("desk-watch-chart") and not rd._user_facing("service")
 
 
 def test_the_day_report_weighs_reads_after_a_restart_and_steady_reads(tmp_path):
