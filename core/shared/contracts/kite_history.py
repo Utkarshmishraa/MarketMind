@@ -68,6 +68,14 @@ def close_moved(old, new, tol: float = READJUST_TOLERANCE) -> bool:
     return bool(new) and abs(new - old) > tol * abs(new)
 
 
+def candle_readjusted(old: list, new: list, tol: float = READJUST_TOLERANCE) -> bool:
+    """T-2053: two reads of one Kite candle ``[ts, open, high, low, close, ...]`` show a re-adjustment only when the open
+    moved with the close: an adjustment rewrites the whole bar, while the evening's day candle is later corrected in close
+    and volume alone (measured on the 6 Nov 2026 volume copy, backtest/day vs universe/day, 26 Oct-5 Nov: 375 of 6,696 bars
+    had another close, 366 of them the same open)."""
+    return close_moved(old[4], new[4], tol) and close_moved(old[1], new[1], tol)
+
+
 # T-820 / T-2798: how far back a history fetcher re-reads candles it already stores, so a re-adjustment shows up as a
 # moved close on a completed stored session. Calendar days (a technical choice, no trading value). Shared by the
 # backtest's night fetch (backtest/core/data.py) and the minute archive (backtest/tools/fetch_minute_history.py).

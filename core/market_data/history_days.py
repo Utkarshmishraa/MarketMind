@@ -57,7 +57,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import shared.session
-from shared.contracts.kite_history import (HISTORY_COMPLETE_GRACE_SECONDS, bar_step, close_moved,  # T-2995: one grid
+from shared.contracts.kite_history import (HISTORY_COMPLETE_GRACE_SECONDS, bar_step, candle_readjusted, close_moved,  # T-2995: one grid
                                           last_bar_open, naive_ist, session_grid_check)
 
 _log = logging.getLogger(__name__)
@@ -664,7 +664,13 @@ class HistoryDays:
         nothing is marked. When Kite applies an adjustment is not documented (UNVERIFIED: Kite Connect historical docs
         and the Zerodha support article say nothing on timing, retrieved 2026-11-01), so one re-read per session
         catches both an ex-date-morning and a weekend adjustment on the next session. The one Kite call goes through
-        ``fetch`` (the shared limiter)."""
+        ``fetch`` (the shared limiter).
+
+        T-2053 (RECURRING, evening scans 5 and 6 Nov: 688 and 183+ whole-series refetches): the ideas scan's day window runs
+        09:15 to 15:35, an exact window, so no day piece ever held its days; T-2639 then read "nothing to compare" as a
+        re-adjustment on every token, every evening, and dropped all its held bars. So the fresh day bars are now held (the
+        next session has something to compare, and a corrected close replaces the held one), and only a bar whose open
+        moved with its close counts as re-adjusted (``candle_readjusted``)."""
         start, end = naive_ist(start), naive_ist(end)
         base = (str(token).strip(), interval, int(bool(oi)))
         session = shared.session.session_of(self._now()) if interval in INTERVALS else None
@@ -683,16 +689,16 @@ class HistoryDays:
             self.counters["upstream_errors"] += 1
             raise                                   # nothing marked: the next read re-reads again
         self._rechecked[base] = session
-        held: dict[datetime, float] = {}
+        held: dict[datetime, list] = {}
         for d in days:
             piece = self._pieces.get(base + (d,))
             if piece is not None:
                 for opened, c in zip(piece.opens, piece.candles):
                     if opened <= piece.settled and len(c) > 4:
-                        held[opened] = c[4]
+                        held[opened] = c
         opens = [bar_open(c[0]) for c in fresh]
         compared = [(o, c) for o, c in zip(opens, fresh) if len(c) > 4 and o in held]
-        moved = [c for o, c in compared if close_moved(held[o], c[4])]
+        moved = [c for o, c in compared if candle_readjusted(held[o], c)]
         # T-2639: no held completed bar fell in the re-read range, yet the token holds other pieces (older days, other
         # intervals, exact windows): a move cannot be checked, so the token is treated as re-adjusted (dropped, the
         # body says readjusted) rather than serving held days that may predate an adjustment next to fresh ones.
@@ -700,6 +706,9 @@ class HistoryDays:
         if moved or unverified:
             self.counters["readjusted" if moved else "readjust_unverified"] += 1
             await self.drop_token(base[0])
+        if interval == "day" and opens:   # whole days only, from the first bar Kite gave to the last: no empty day invented
+            await self._store(base, interval, (_day_bounds(min(opens).date())[0], _day_bounds(max(opens).date())[1]),
+                              list(zip(opens, fresh)), caller in BATCH_CALLERS)
         return [c for o, c in zip(opens, fresh) if start <= o <= end], bool(moved or unverified)
 
     async def _holds_token(self, token: str) -> bool:

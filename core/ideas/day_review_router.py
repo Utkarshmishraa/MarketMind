@@ -28,6 +28,19 @@ def build_router(store, trading_db: "str | Path", tracker_url: str | None = None
     paper = ledger or PaperLedger(ledger_path(trading_db))
     marks = feedback or day_review.FeedbackStore(day_review.feedback_path(trading_db))
     flights = ReadFlights()   # T-2891: concurrent first reads of one past session share one build
+    filling = asyncio.Lock()  # T-2891: at most one fill of earlier sessions at a time
+    tasks: set[asyncio.Task] = set()
+
+    async def fill_earlier(latest: Date, costs_cfg) -> None:
+        """After the default read (the start-up warm, the page's first open): the earlier sessions' bodies, off the event
+        loop, so the Previous button is one file. A failure costs a later read a build, never this read's answer."""
+        if filling.locked():
+            return
+        async with filling:
+            try:
+                await asyncio.to_thread(day_review.fill_kept, store, paper, marks, latest, costs_cfg=costs_cfg)
+            except Exception as exc:
+                _log.warning("day_review_fill_failed error=%s", type(exc).__name__)
 
     @router.get("/api/ideas/day-review")
     async def day_review_view(session: Date | None = Query(default=None)):
@@ -41,7 +54,12 @@ def build_router(store, trading_db: "str | Path", tracker_url: str | None = None
             return await asyncio.to_thread(lambda: json_body(day_review.view(
                 store, paper, marks, chosen, costs_cfg=_costs(), positions=positions, positions_reason=reason)))
         try:
-            return await (build() if positions is not None or reason is not None else flights.run(chosen, build))
+            answer = await (build() if positions is not None or reason is not None else flights.run(chosen, build))
+            if session is None and chosen is not None:
+                task = asyncio.create_task(fill_earlier(chosen, _costs()))
+                tasks.add(task)
+                task.add_done_callback(tasks.discard)
+            return answer
         except Exception as exc:
             _log.warning("day_review_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Day review unavailable; check Operations.") from exc

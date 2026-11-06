@@ -63,6 +63,35 @@ def paired(current: list[dict], candidate: list[dict]) -> dict:
 T1342_ENGINE = {"cancel_premium_below_stop": True}
 
 
+def _point_at(data: Path):
+    """The replay's stores on ``data``; returns the staged_replay module (reached only here, see run_variant)."""
+    from backtest import staged_replay as sr
+    from backtest.tools import catalogue
+    sr.DATA, sr.HISTORY, sr.UNIVERSE = data, data / "history", data / "universe"
+    sr.OPTION_MINUTES = data / "universe" / "options_minute"
+    catalogue.CATALOGUE_DIR = data / "catalogue"
+    catalogue._by_underlying.cache_clear()
+    return sr
+
+
+def _replay_symbols(sr, session: date) -> list[str]:
+    """The stocks with minute bars that had options by the first replayed session's open: a stock added to F&O later has
+    no catalogue snapshot for that day, and asking for one stops the whole replay (load_contracts refuses a later
+    catalogue, as it must)."""
+    import shared.session
+    from backtest.tools import catalogue
+    held = catalogue.option_underlyings(as_of=shared.session.fetch_start(session))
+    return [s for s in sr.minute_symbols() if s in held]
+
+
+def replay_input(data: Path, session: date) -> dict:
+    """T-1342: what a replay of ``session`` would read: F&O symbols with minute bars, and whether the index holds the
+    session (the minute_history job writes every symbol in one run)."""
+    sr = _point_at(data)
+    return {"symbols": len(_replay_symbols(sr, session)),
+            "session_bars": any(b.session == session for b in sr.underlying_minutes("NIFTY 50"))}
+
+
 def run_variant(days: list[date], data: Path, filters: dict, overrides: dict | None = None,
                 managed: bool = False) -> list[dict]:
     """The staged engine on recorded ``days`` with ``filters`` (activation_filters) and ``overrides`` (top-level staged
@@ -71,21 +100,15 @@ def run_variant(days: list[date], data: Path, filters: dict, overrides: dict | N
     entry and a 2 x T1-distance target, flat by the plan exit), None when it cannot be labelled."""
     # the staged engine is reached only through backtest.staged_replay / tools.promote (their listed import
     # exceptions, docs/architecture/owners.yaml); this tool imports no orchestrator module itself
-    from backtest import staged_replay as sr
-    from backtest.tools import catalogue
     from backtest.tools.promote import _payload
     from backtest.tools.scoreboard import PremiumBars, label_trades, load_configs, mia_trades
-    sr.DATA, sr.HISTORY, sr.UNIVERSE = data, data / "history", data / "universe"
-    sr.OPTION_MINUTES = data / "universe" / "options_minute"
-    catalogue.CATALOGUE_DIR = data / "catalogue"
-    catalogue._by_underlying.cache_clear()
+    sr = _point_at(data)
     params = copy.deepcopy(sr.staged_defaults())
     for key, value in (T1342_ENGINE if overrides is None else overrides).items():
         params[key] = {**params[key], **value} if isinstance(value, dict) and isinstance(params.get(key), dict) \
             else value
     params["activation_filters"] = {**(params.get("activation_filters") or {}), **filters}
-    symbols = ["NIFTY 50"] + sorted(p.stem for p in (data / "universe" / "minute").glob("*.json")
-                                    if p.stem in catalogue.option_underlyings())
+    symbols = ["NIFTY 50"] + _replay_symbols(sr, min(days))
     ideas, _ = sr.run(days, symbols, params, sr.OptionMinutes(min(days), max(days), fetch=False))
     sessions = {d.isoformat() for d in days}
     trades = mia_trades([_payload(i) for i in ideas], sessions)
@@ -119,7 +142,7 @@ def _managed_net(t: dict, bars, cfgs: dict, spec: str | None) -> float | None:
     lab = cfgs["validation"]["labelling"]
     rules = {"ambiguous_bar_rule": lab.get("ambiguous_bar_rule", "stop_first"),
              "fine_bars": fine if interval != "1minute" else [],
-             "bar_interval_minutes": {"1minute": 1, "5minute": 5}.get(interval)}
+             "bar_interval_minutes": {"1minute": 1, "5minute": 5}.get(interval), "symbol": t["tradingsymbol"]}
     label = label_managed_exit(float(t["entry"]), float(t["stop"]), t["targets"], int(t["lot_size"]), window,
                                t["entry_at"], cfgs["costs"], rules, datetime.combine(day, cut, shared.session.IST),
                                lab[MANAGED_EXIT])
