@@ -76,7 +76,9 @@ function RowButtons({rows, empty, extra, onSelect}) {
 function kpiDetail(k, desk, reads, now, onSelect) {
   const lane = id => desk.lanes.find(l => l.id === id) || {rows: [], total: 0};
   if (k.id === 'decide') return <RowButtons rows={lane('decide').rows} empty={lane('decide').empty || M.laneEmpty('decide')} onSelect={onSelect} />;
-  if (k.id === 'watch') return <RowButtons rows={lane('watch').rows} empty={M.laneEmpty('watch')} extra={r => r.desk?.reason || r.chip?.text || ''} onSelect={onSelect} />;
+  // T-3068: the rows here wait for entry; the paper trades themselves are on Backtest > Paper
+  if (k.id === 'watch') return <><a className="ui-btn" href="/paper-ledger" data-testid="desk-paper-trades-link">Paper trades today ›</a>
+    <RowButtons rows={lane('watch').rows} empty={M.laneEmpty('watch')} extra={r => r.desk?.reason || r.chip?.text || ''} onSelect={onSelect} /></>;
   if (k.id === 'alerts') {
     const d = M.deskDayLine(desk, reads.monitor), s = reads.monitor?.alert_stats;
     return <div data-testid="desk-alerts-detail"><p className={styles.notice}>{d.text}</p>

@@ -58,6 +58,8 @@ SLOW_BUILDS_KEPT = 20
 step_clock = time.perf_counter   # the step timer's clock (tests pin it; no test asserts elapsed time)
 QUERY_KEYS = ("status", "limit", "notified_only", "segment", "session", "carry", "include_quarantined", "offset",
               "events")
+# T-3068: GET /api/ideas/list?mode=live&limit=400&session=latest&carry=true as that read's kept-body key (QUERY_KEYS' order)
+DESK_SESSION_QUERY = (None, 400, False, None, LATEST_SESSION, True, False, 0, "compact")
 
 
 def slow_steps(steps: StepTimer, threshold_ms: float = SLOW_BUILD_MS) -> dict | None:
@@ -190,9 +192,16 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         # change hint of a type the list reads (IDEAS_CHANGE_TYPES), a new IST day or a new instrument list is built
         # at once; any other write is served from the kept body for at most READ_REVALIDATE_SECONDS while one
         # background build replaces it (the same window a 304 of this read already reuses a body for, T-1564).
+        query = (status, limit, notified_only, segment, session, carry, include_quarantined, offset, events)
+        how, (body, built) = await _kept_list(request, store, mode, query, steps)
+        steps.lap("read")
+        return _list_response(body, steps, built if how == "built" else None, how)
+
+    async def _kept_list(request: Request, store: IdeaStore, mode: str, query: tuple, steps: StepTimer) -> tuple:
+        """One list read through the kept bodies: (how, (body, build steps)), keyed by ``query`` (QUERY_KEYS' values)."""
+        status, limit, notified_only, segment, session, carry, include_quarantined, offset, events = query
         bus = getattr(live, "change_bus", None)
         versions = read_versions(request, bus, IDEAS_CHANGE_TYPES) if mode == "live" else None
-        query = (status, limit, notified_only, segment, session, carry, include_quarantined, offset, events)
 
         async def build() -> tuple[bytes, dict]:
             # T-250 V2 / T-1963: the build runs in a worker thread, never on the event loop
@@ -204,15 +213,20 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
                 slow_builds.append({"at": clk.now().isoformat(), "mode": mode, **dict(zip(QUERY_KEYS, query)), **slow})
             return response.body, built.steps
 
-        if versions is not None:
-            rows, loaded_at = catalogue_snapshot()
-            hard = (versions[0], datetime.now(IST).date(), loaded_at, len(rows) if rows is not None else None)
-            steps.lap("versions")
-            how, (body, built) = await ideas_kept.read(query, hard, versions[1], build)
-        else:
-            how, (body, built) = "built", await build()
-        steps.lap("read")
-        return _list_response(body, steps, built if how == "built" else None, how)
+        if versions is None:
+            return "built", await build()
+        rows, loaded_at = catalogue_snapshot()
+        hard = (versions[0], datetime.now(IST).date(), loaded_at, len(rows) if rows is not None else None)
+        steps.lap("versions")
+        return await ideas_kept.read(query, hard, versions[1], build)
+
+    async def desk_session_list(request: Request) -> bytes:
+        """T-3068: the kept body of the Desk's session list (session=latest&carry=true&limit=400), so another read of
+        the session's ideas shares the Desk's build instead of adding its own."""
+        _how, (body, _built) = await _kept_list(request, live, "live", DESK_SESSION_QUERY, StepTimer(clock=step_clock))
+        return body
+
+    ctx.desk_session_list = desk_session_list
 
     def _list_response(body: bytes, steps: StepTimer, built: dict | None, how: str) -> Response:
         """T-2623: the list body; a read at or over SLOW_BUILD_MS names its steps as Server-Timing: ``versions``, then
