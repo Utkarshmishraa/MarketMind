@@ -4505,10 +4505,10 @@ settings:
     max_retries: 1
     kite_heavy: false
     require_output: true
-  - name: news_summaries
+  - name: news_vectors
     module: jobs.aiad_intake
     args:
-    - --news-summaries
+    - --news-vectors
     schedule:
       after_close_minutes: 30
     trading_days_only: true

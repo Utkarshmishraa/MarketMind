@@ -269,7 +269,7 @@ def test_waiting_link_lapses_at_session_close_or_when_the_idea_is_invalidated(en
     with store.connect() as conn:   # the idea closes (stop hit) before the user enters
         conn.execute("UPDATE ideas SET payload_json=json_set(payload_json, '$.status', 'CLOSED') WHERE idea_id='b'")
     monitor.lapse_waiting(store, at("10:10"), CFG)
-    assert store.link(other["link_id"])["state_reason"].startswith("lapsed: idea invalidated")
+    assert store.link(other["link_id"])["state_reason"].startswith("lapsed: idea no longer valid")
 
 
 # ── HTTP: approve creates the link; enter / skip / unlink; guard ──

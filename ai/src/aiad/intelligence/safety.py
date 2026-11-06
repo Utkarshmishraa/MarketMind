@@ -286,7 +286,6 @@ def forbidden_content(text: str, *, levels: bool = False) -> list[str]:
 
 
 # T-2227: what a reader sees in place of an AI text the guard withheld (a news summary): never the text itself.
-WITHHELD_TRADE_WORDS = "Summary withheld: it used trade words."
 
 
 _KIND = {"trade_instruction": "the instruction word", "advice": "the advice phrase", "prediction": "the prediction"}

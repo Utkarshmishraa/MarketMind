@@ -59,7 +59,7 @@ STATES = {
     "TRIGGERED": "triggered", "READY_FOR_REVIEW": "ready for review", "PAPER_OPEN": "paper open",
     "TARGET_HIT": "target hit", "STOP_HIT": "stop hit", "MANAGED_PROFIT_EXIT": "managed profitable exit",
     "MANAGED_LOSS_EXIT": "managed losing exit", "TIME_EXIT": "time exit", "NEVER_TRIGGERED": "never triggered",
-    "INVALIDATED_BEFORE_ENTRY": "invalidated before entry", "MISSED_LATE": "missed (late)", "EXPIRED": "expired",
+    "INVALIDATED_BEFORE_ENTRY": "cancelled before entry", "MISSED_LATE": "missed (late)", "EXPIRED": "expired",
     "UNSCORABLE_DATA": "unscorable (data)",
 }
 # states that carry a result (the idea traded on paper and its horizon completed)

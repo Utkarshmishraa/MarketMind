@@ -71,7 +71,7 @@ def test_with_your_gtt_stop_in_force_a_touch_of_mias_invalidation_is_an_info_not
     notes = [e for e in up.inbox if e["event_type"] == MIA_STOP_REACHED]
     assert len(notes) == 1                                    # once per level
     msg = notes[0]["message"]
-    assert "touched the rule's underlying invalidation 24,940.00" in msg
+    assert "touched the rule stop on the underlying 24,940.00" in msg
     assert "your broker GTT stop 80.0 is the stop in force and still holds" in msg
     assert (notes[0]["stop_source"], notes[0]["stop_in_force"]) == ("BROKER_GTT", 80.0)
     fact = from_inbox({"event_id": notes[0]["event_id"], "status": "ALERT_ONLY", "category": "PERSONAL_TRADE",

@@ -349,3 +349,37 @@ def test_allowlisted_session_keys_still_reject_opaque_strings():
     check_context({"session": "2026-10-05", "market_session": "OPEN", "instrument_token": "256265"})
     with pytest.raises(ContextRejected):
         check_context({"session": "a8f3kq92lmz0x7v1c4b6n2p9q8r7s5t3"})
+
+
+# ---- the news briefing's level rules (T-2227, live 29 Oct: a model wrote "Traders might buy if the stock stays above Rs 2,020") ----
+
+@pytest.mark.parametrize("text", [
+    "APL Apollo Tubes may rise if it breaks above \u20b92,260. Traders might buy if the stock stays above \u20b92,020.",
+    "Traders might buy if the stock stays above Rs 2,020.",
+    "Investors may want to sell below Rs 1,900 after the results.",
+    "Buy above \u20b92,020 with a stop-loss at \u20b91,980.",
+    "Entry near 2,020; target \u20b92,260 and stop loss 1,980.",
+    "Analysts set a target of Rs 2,500 for the stock.",
+    "The shares may rally if Reliance stays above its recent high.",
+    "Accumulate the stock on dips, the brokerage said.",
+    "T r a d e r s might b u y the stock.",
+])
+def test_trade_words_and_levels_are_found_with_the_level_rules(text):
+    assert forbidden_content(text, levels=True), text
+
+
+@pytest.mark.parametrize("text", [
+    "APL Apollo Tubes reported a 12% rise in quarterly profit; its shares rose 3% on Tuesday.",
+    "Sellers pushed the Nifty lower as oil prices climbed.",
+    "The company targets 20 lakh units of annual capacity by 2028.",
+    "Tata Motors' bid for Iveco cleared the 80% acceptance threshold, the company said.",
+])
+def test_plain_news_passes_the_level_rules(text):
+    assert forbidden_content(text, levels=True) == []
+
+
+def test_the_level_rules_are_only_for_text_without_trade_evidence():
+    # The market explain / Desk path describes MIA's own idea's levels; its guard is unchanged (levels off).
+    described = "The idea's entry at 24500 and its stop at 24300 were set by MIA."
+    assert forbidden_content(described) == []
+    assert forbidden_content(described, levels=True)

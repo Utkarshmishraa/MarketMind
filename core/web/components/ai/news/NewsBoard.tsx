@@ -18,7 +18,7 @@
 // already make (one React Query key each), and one batched price read of your stocks in the news.
 import {useEffect, useState, type ReactNode} from 'react';
 import {useQueries, useQueryClient} from '@tanstack/react-query';
-import {AiLabel, PageLayout, useDrawer, type GridCard} from '@/components/ui';
+import {PageLayout, useDrawer, type GridCard} from '@/components/ui';
 import {getMarketNews} from '@/lib/api-client';
 import {istDateTime, istDateTimeLong} from '@/lib/ist-format';
 import {safeHttpUrl} from '@/lib/safe-url';
@@ -62,17 +62,14 @@ export const HEADLINE_ONLY_NOTE = 'Only the headline was captured: this feed giv
 
 /** The full text of one story (the drawer). */
 export function StoryFull({story, briefing = null}: {story: StoryView; briefing?: 'open' | 'on-demand' | null}) {
-  // T-3109: with a briefing the drawer has one AI text: the checked summary; the older uncited one only while there is none
-  const older = story.ai ? <div className={own.ai} data-testid="news-ai-summary"><AiLabel model={story.ai.model} provider={story.ai.provider} /><p className={own.text}>{story.ai.text}</p></div> : null;
   return <section className={own.full} data-story-full={story.key}>
     <p className={own.fullHead}>{story.url ? <a href={story.url} target="_blank" rel="noopener noreferrer">{story.title}</a> : story.title}</p>
     <p className={own.meta}><span title={story.publishedTitle}>{story.published}</span> · {story.attribution} · {placeOf(story)}</p>
     {story.symbols.length ? <p className={own.meta}>{story.symbols.map((sym) => <ContractLink key={sym} contract={{symbol: sym, exchange: 'NSE', kind: 'EQUITY'}} className="ui-chip"
       data-testid="news-symbol-chip" title={`${sym}: quick view (chart, price, levels)`}>{sym}</ContractLink>)}</p> : null}
-    {briefing ? null : older}
     {story.summary ? <p className={own.text}><span className={own.label}>From the source:</span> {story.summary}</p>
       : <p className={own.note} data-testid="news-headline-only">{HEADLINE_ONLY_NOTE}</p>}
-    {briefing ? <StoryBriefing id={story.id} open={briefing === 'open'} older={older} /> : null}
+    {briefing ? <StoryBriefing id={story.id} open={briefing === 'open'} /> : null}
     {story.context.map((c) => <p key={c.key} className={own.text}><span className={own.label}>{c.label}</span> {c.text}</p>)}
     {story.reports.length > 1 ? <ul className={own.reports} data-testid="news-reports" aria-label="Every outlet's report of this story">
       {story.reports.map((r) => {
@@ -143,7 +140,6 @@ export function StoryRows({stories, now}: {stories: StoryView[]; now: number}) {
           <time className={own.timeLead} dateTime={s.publishedAt || undefined} title={s.publishedTitle}>{rowTime(s.publishedAt, now)}</time>
           <span className={own.src}>{s.outlet}</span>
           {s.outletCount > 1 ? <span className="ui-chip" data-tone={widelyReported(s) ? 'act' : 'info'} data-testid="news-outlets" title={s.outlets}>{s.outletCount} outlets</span> : null}
-          {s.ai ? <span className="ui-chip" data-tone="info" title="An AI summary is in the drawer, labelled with its provider">AI summary</span> : null}
         </span>
         {s.summary ? <span className={own.lede} data-testid="news-lede">{s.summary}</span> : null}
       </button>

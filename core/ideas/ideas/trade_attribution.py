@@ -168,6 +168,6 @@ def evidence_state(position: dict, association: dict | None, idea: dict | None, 
                    else "the entry time or the alert time is not known", **checks)
     broke = [t for e, t in events if e.get("type") in INVALIDATING_EVENTS and t is not None and t >= opened]
     if broke:
-        return out("INVALIDATED", "supported at entry; the idea's stop or invalidation broke after the trade opened",
+        return out("INVALIDATED", "supported at entry; the idea's stop, on the premium or the underlying, broke after the trade opened",
                    **checks, invalidated_at=min(broke).isoformat())
     return out("SUPPORTED", "same underlying direction, opened at or after the alert", **checks)

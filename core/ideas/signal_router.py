@@ -233,7 +233,7 @@ def failed_data_quality(signal: SignalIn) -> str | None:
 def build_reasons(signal: SignalIn, root: str) -> list[str]:
     side_word = "below" if signal.side == "CE" else "above"
     return ([UNPROVEN_LINE] + condition_lines(signal)
-            + [f"pullback invalidation: {root} {side_word} {signal.invalidation:,.2f}",
+            + [f"rule stop on the underlying: {root} {side_word} {signal.invalidation:,.2f}",
                f"engine config {signal.config_hash or 'unknown'} · signal {signal.signal_id}"])
 
 

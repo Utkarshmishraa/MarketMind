@@ -48,12 +48,6 @@ class AiPreview(BaseModel):
     model: str
     runId: str
     keyTakeaways: List[str]
-    # T-2151: AIAD's AI summary of the story, labelled with its provider; status NOT_SUMMARISED_YET (summary None)
-    # until the after-close news_summaries job has written one. Stories from the old server store keep the defaults.
-    status: str = "NOT_SUMMARISED_YET"
-    provider: str | None = None
-    summary: str | None = None
-    summarisedAt: str | None = None
 
 
 class NewsReport(BaseModel):
@@ -156,8 +150,6 @@ class AiExplain(BaseModel):
 
 class AiAnalysis(BaseModel):
     model: str
-    provider: str | None = None   # T-2151: who wrote `summary` (None with model NOT_RUN: not summarised yet)
-    summary: str | None = None
     runId: str
     thesis: str
     confidenceRationale: str

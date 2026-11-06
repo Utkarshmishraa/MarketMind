@@ -91,6 +91,13 @@ describe('level lines', () => {
     expect(ideaLevelsFor('NIFTY', ideas).map(l => l.price)).toEqual([24500]);
     expect(ideaLevelsFor('TCS', ideas)).toEqual([]);
   });
+  it('T-3096: two stock ideas on one symbol keep their own line ids (the API sends idea_id)', () => {
+    const idea = idea_id => ({ idea_id, status: 'ACTIVE', symbol: 'RELIANCE', kind: 'STOCK', side: 'BUY', entry: 1300, stop: 1280, targets: [1330] });
+    const ids = ideaLevelsFor('RELIANCE', [idea('a1'), idea('b2')]).map(l => l.id);
+    expect(new Set(ids).size).toBe(6);
+    expect(ids.join(' ')).not.toContain('undefined');
+    expect(ids).toContain('idea:ea1:1300');
+  });
   it('series points skip undefined indicator values', () => {
     expect(seriesPoints([{ time: 1 }, { time: 2 }, { time: 3 }], [null, 5, 6])).toEqual([{ time: 2, value: 5 }, { time: 3, value: 6 }]);
   });

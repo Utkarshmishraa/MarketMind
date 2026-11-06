@@ -2144,13 +2144,13 @@ class PersonalTracker(LivePriceMixin):
             elif not stop_hit and yours and near and near.get("broken"):
                 self._emit(conn, pos, MIA_STOP_REACHED, f"INVALIDATION|{near['level']}", ltp, now,
                            f"{name}: {near['symbol']} closed a {near['timeframe']} bar at {near['bar_close']:,.2f}, "
-                           f"through the rule's underlying invalidation {near['level']:,.2f}; {force['label']} {stop} is "
+                           f"through the rule stop on the underlying {near['level']:,.2f}; {force['label']} {stop} is "
                            f"the stop in force and still holds. Information only: the rule level is a reference.",
                            {"stop_source": force["source"], "stop_in_force": stop})
             elif not stop_hit and near and near.get("broken"):
                 if self._emit(conn, pos, "STOP_HIT", self._plan_key(pos, "INVALIDATION"), ltp, now,
                               f"{name}: {near['symbol']} closed a {near['timeframe']} bar at {near['bar_close']:,.2f}, "
-                              f"through the underlying invalidation {near['level']:,.2f}, before the premium stop "
+                              f"through the rule stop on the underlying {near['level']:,.2f}, before the premium stop "
                               f"{stop}.{loss} No SL-M on options: exit with a limit order."):
                     pos["events_seen"].append("STOP_HIT")
                 stop_hit = True
@@ -2162,14 +2162,14 @@ class PersonalTracker(LivePriceMixin):
             # stop in force, T-2050).
             elif not stop_hit and yours and near and near.get("touched"):
                 self._emit(conn, pos, MIA_STOP_REACHED, f"INVALIDATION_TOUCH|{near['level']}", ltp, now,
-                           f"{name}: {near['symbol']} {near['spot']:,.2f} touched the rule's underlying invalidation "
+                           f"{name}: {near['symbol']} {near['spot']:,.2f} touched the rule stop on the underlying "
                            f"{near['level']:,.2f} (no {near['timeframe']} bar has closed through it); "
                            f"{force['label']} {stop} is the stop in force and still holds. Information only: "
                            f"the rule level is a reference, not your stop.",
                            {"stop_source": force["source"], "stop_in_force": stop})
             elif not stop_hit and not yours and near and near.get("touched"):
                 self._emit(conn, pos, "STOP_NEAR", self._plan_key(pos, f"{near['path']}|{near['level']}"), ltp, now,
-                           f"{name}: {near['symbol']} {near['spot']:,.2f} touched the invalidation "
+                           f"{name}: {near['symbol']} {near['spot']:,.2f} touched the rule stop on the underlying "
                            f"{near['level']:,.2f}; no {near['timeframe']} bar has closed through it and the premium "
                            f"{ltp} is {'above' if sign > 0 else 'below'} the stop in force, the rule stop "
                            f"{stop}. Watch it: a close through is the rule stop.{loss}",
@@ -2177,7 +2177,7 @@ class PersonalTracker(LivePriceMixin):
             elif not stop_hit and not yours and near and near.get("near"):
                 self._emit(conn, pos, "STOP_NEAR", self._plan_key(pos, f"{near['path']}|{near['level']}"), ltp, now,
                            f"{name}: {near['symbol']} {near['spot']:,.2f} is {near['distance']:g} pts "
-                           f"({near['distance_atr']:.1f} ATR {near['timeframe']}) from the invalidation "
+                           f"({near['distance_atr']:.1f} ATR {near['timeframe']}) from the rule stop on the underlying "
                            f"{near['level']:,.2f}: one average bar from the stop in force, the rule stop "
                            f"{stop}.{loss}",
                            {"stop_source": force["source"] or "MIA_RULE", "stop_in_force": stop})

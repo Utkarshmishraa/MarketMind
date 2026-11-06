@@ -73,6 +73,8 @@ def test_underlying_invalidation_breached_on_a_closed_bar():
     warning = next(w for w in found if w["id"] == ee.UNDERLYING_INVALIDATION)
     assert warning["severity"] == "high" and warning["evidence"]["invalidation"] == 24400.0
     assert warning["r_now"] == -0.3 and warning["r_lost"] == 0.3 and "24,400.00" in warning["reason"]
+    assert "rule stop on the underlying 24,400.00" in warning["reason"]   # T-3095: plain words on the screen
+    assert "invalidat" not in warning["reason"].lower()
 
 
 def test_underlying_above_the_level_or_still_open_does_not_fire():
