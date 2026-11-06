@@ -206,7 +206,7 @@ def test_t2396_a_late_quote_is_pending_not_illiquid_and_the_pass_never_waits(mon
     insight = {"calls": [], "held": None}
 
     async def get_json(factory, timeout, url, lenient=False, error_detail=False):
-        asked = unquote(url.split("?ts=", 1)[1]).split(",")
+        asked = unquote(url.split("?ts=", 1)[1].split("&", 1)[0]).split(",")
         insight["calls"].append(asked)
         if len(insight["calls"]) == 1:   # Kite still fetching: Insight's cap runs out and it answers 'pending'
             await insight["held"].wait()

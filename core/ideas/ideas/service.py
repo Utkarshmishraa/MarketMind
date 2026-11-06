@@ -2349,7 +2349,7 @@ class IdeasService:
                 lane_ideas += await work(batch, at, urgent, lane_deadline, save_each_chunk, pending, pending_quotes)
             if pending and clk.monotonic() < lane_deadline:
                 wait = min(SECOND_LOOK_WAIT_S, max(0.0, lane_deadline - clk.monotonic()))
-                await liquidity.await_background(sorted(pending_quotes), wait)
+                await liquidity.second_look_wait(sorted(pending_quotes), wait)
                 again = list(pending.values())
                 counts["second_look"] += len(again)
                 still: dict[str, tuple] = {}

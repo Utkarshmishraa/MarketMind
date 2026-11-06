@@ -376,13 +376,18 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         return await data.option_quote(tradingsymbol)
 
     @app.get("/api/market/option-quotes")
-    async def option_quotes(ts: str = Query(default="", max_length=4096)):
+    async def option_quotes(ts: str = Query(default="", max_length=4096),
+                            max_wait_ms: int | None = Query(default=None, ge=0, le=2000)):
         """T-526 batching: ?ts=A,B,C (at most 100) in ONE Kite /quote call; per-symbol bodies as the single route.
-        Unknown, non-option or expired symbols are listed in `invalid` and never sent to Kite."""
+        Unknown, non-option or expired symbols are listed in `invalid` and never sent to Kite.
+        T-2893 ``max_wait_ms``: a reader nothing waits on (the strike probe) is answered within this, its contracts
+        listed `pending` while the one Kite fetch runs; without it a first sight waits up to OPTION_QUOTE_WAIT."""
         symbols = [s for s in (part.strip() for part in ts.split(",")) if s]
         if not symbols:
             raise KiteError("ts is required: comma-separated NFO option tradingsymbols", "INVALID")
-        return await data.option_quotes(symbols)
+        if max_wait_ms is None:
+            return await data.option_quotes(symbols)
+        return await data.option_quotes(symbols, wait=max_wait_ms / 1000)
 
     @app.get("/api/instruments/{symbol}")
     async def instrument_facts(symbol: str):

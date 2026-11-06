@@ -83,6 +83,18 @@ HELD_ASK_S = MARKET_DATA_SERVE_WINDOW_S - 15.0
 REASK_S = 20.0
 WARM_HOLD_S = 150.0
 _HELD_FLIGHTS = SingleFlight(MAX_BATCH)
+# T-2893 (live 6 Nov 09:35-10:10: option-quotes p95 1.3-2.0 s, p50 20 ms, budget 500 ms). Not the batching: one request
+# carries 59-66 contracts in ONE Kite /quote call of 60-90 ms. The slow requests are the first-sight batches, which waited
+# for their Kite fetch while it queued in the normal lane for the 0.8/s quote budget (one slot = 1.25 s): 3-5 calls fall in
+# the same seconds after each minute (recorder 2, indices 1, this probe at bar close + 5 s), so queue_wait_ms read
+# 1.15-1.19 s. A reader nothing waits on (the strike probe, a Desk build, the keep-warm) now asks with NO_WAIT_MS: answered
+# inside it, `pending` while the one fetch runs, and the lane's second look collects the landed quote (second_look_wait).
+# Waiting reads (approval, card annotation) keep OPTION_QUOTE_WAIT in their own flights. Technical bound under the route's
+# 500 ms budget (core/config/ui/perf-budget.json); it covers market-data's engine read too. The gate is unchanged.
+NO_WAIT_MS = 350
+_NO_WAIT_FLIGHTS = SingleFlight(MAX_BATCH)
+_MAX_WAIT_MS: contextvars.ContextVar[int | None] = contextvars.ContextVar("ideas_quote_max_wait_ms", default=None)
+SECOND_LOOK_ASKS = 4   # T-2893: at most this many re-asks in one second look, each answered inside NO_WAIT_MS (technical)
 _ASKED: dict[str, float] = {}     # tradingsymbol -> when this process last sent it to market-data (engine monotonic)
 _PROBED: dict[str, float] = {}    # tradingsymbol -> when the strike probe last asked for it (engine monotonic)
 # T-2396: the reason of a contract whose quote was asked in the background and has not arrived yet (not a refusal of
@@ -265,6 +277,7 @@ def reset_quote_state() -> None:
     _QSTATE.update({"backoff_until": 0.0, "backoff_reason": None, "pending": {}})
     _FLIGHTS.clear()
     _HELD_FLIGHTS.clear()
+    _NO_WAIT_FLIGHTS.clear()
     _ASKED.clear()
     _PROBED.clear()
     _WARM_LOOP["task"] = None
@@ -272,7 +285,7 @@ def reset_quote_state() -> None:
 
 def _running_flights() -> list[Flight]:
     """Every option-quotes batch in flight: the cold ones and the held ones (T-2919)."""
-    return _FLIGHTS.running() + _HELD_FLIGHTS.running()
+    return _FLIGHTS.running() + _HELD_FLIGHTS.running() + _NO_WAIT_FLIGHTS.running()
 
 
 def quote_coming(answer) -> bool:
@@ -307,6 +320,28 @@ async def await_background(tradingsymbols, timeout: float) -> int:
     # asyncio.wait never raises for a batch that failed (_load_batch never raises; its backoff is the next read's answer)
     await asyncio.wait(set(tasks), timeout=timeout)
     return len(tasks)
+
+
+async def second_look_wait(tradingsymbols, timeout: float) -> int:
+    """T-2893: the lane's second look. Waits for the batches in flight (await_background), then re-asks the contracts
+    market-data answered ``pending``: those batches now end inside NO_WAIT_MS while the Kite fetch still runs, and a re-ask
+    is answered as soon as the fetch landed. At most SECOND_LOOK_ASKS re-asks and never past ``timeout``, so the pass stays
+    bounded; a contract still pending goes to the next pass (keep_warm holds it). Returns how many batches it awaited."""
+    wanted = sorted({str(s).upper() for s in tradingsymbols or [] if isinstance(s, str)})
+    deadline = clk.monotonic() + timeout
+    awaited = await await_background(wanted, timeout)
+    for _ in range(SECOND_LOOK_ASKS):
+        pending = _QSTATE.get("pending") or {}
+        still = [s for s in wanted if s in pending and _fresh_quote(s) is None]
+        left = deadline - clk.monotonic()
+        if not still or left <= 0:
+            break
+        flights = _batches(still, None, background=True)
+        if not flights:   # the backoff holds: nothing was sent
+            break
+        await asyncio.wait(set(flights), timeout=left)
+        awaited += len(flights)
+    return awaited
 
 
 def _quote_key(tradingsymbol: str) -> str:
@@ -645,7 +680,7 @@ def _refresh_in_background(symbols: list[str], client_factory, tape: bool = Fals
     """T-1267: ask Insight for these symbols without waiting: they join the batches in flight that cover them and ONE
     batch is sent for the rest, unless the backoff holds (_batches, the shared single flight).
     ``tape`` (T-1501, a Desk build's card read): the batch's quotes are taped when it lands, as the waiting read did."""
-    _batches(symbols, client_factory, tape)
+    _batches(symbols, client_factory, tape, background=True)
 
 
 def keep_warm(probed: list[str], client_factory=None) -> None:
@@ -673,7 +708,7 @@ def warm_tick(client_factory=None) -> list[str]:
     # every held contract not asked within one TTL rides along: market-data refreshes them all in the one fetch this
     # ask starts anyway, and their asks stay in step (one re-ask round per REASK_S, not one per contract group)
     due = [s for s in held if now - _ASKED[s] >= _ttl()][:MAX_BATCH]
-    _batches(due, client_factory)
+    _batches(due, client_factory, background=True)
     return due
 
 
@@ -703,28 +738,42 @@ def _start_warm_loop(client_factory=None) -> None:
     _WARM_LOOP["task"] = loop.create_task(run())
 
 
-def _batches(symbols: list[str], client_factory, tape: bool = False) -> list[asyncio.Future]:
+def _batches(symbols: list[str], client_factory, tape: bool = False, background: bool = False) -> list[asyncio.Future]:
     """T-1967: THE single flight of the Insight option-quotes batches (core/single_flight.py): the batches this read may
     wait for, i.e. those in flight covering its symbols plus ONE new batch for the rest (none while the backoff holds).
     A new batch is sent with every symbol readers joined it with before it ran, at most MAX_BATCH.
     T-2919: contracts held at market-data (asked within HELD_ASK_S) and cold ones never share a batch (_HELD_FLIGHTS):
     market-data answers a whole request at once when any of its contracts is held, which would answer a cold first
-    sight 'pending' instead of waiting for its fetch. A held contract already in a cold batch in flight joins that one."""
+    sight 'pending' instead of waiting for its fetch. A held contract already in a cold batch in flight joins that one.
+    T-2893 ``background`` (a reader nothing waits on): contracts a waiting batch already covers join it; all others, held
+    or cold, go in ONE batch that asks with NO_WAIT_MS (_NO_WAIT_FLIGHTS), so a re-ask of a contract whose fetch has not
+    landed never waits either. A waiting reader never joins that batch."""
     now = clk.monotonic()
     names = list(dict.fromkeys(symbols))
-    in_cold = _FLIGHTS.covered()
-    held = [s for s in names if now - _ASKED.get(s, float("-inf")) < HELD_ASK_S and s not in in_cold]
-    cold = [s for s in names if s not in set(held)]
-    if now < (_QSTATE.get("backoff_until") or 0.0):
-        return _FLIGHTS.join(cold, None)[0] + _HELD_FLIGHTS.join(held, None)[0]
+    hold_off = now < (_QSTATE.get("backoff_until") or 0.0)
 
-    async def load(flight: Flight) -> dict:
+    async def load(flight: Flight, max_wait_ms: int | None = None) -> dict:
+        _MAX_WAIT_MS.set(max_wait_ms)   # this batch's own task: read by _load_batch
         answers = await _load_batch(flight.close(), client_factory)
         if tape:
             for quote, _reason in answers.values():
                 if quote:
                     _TAPE.record(quote)
         return answers
+
+    async def load_no_wait(flight: Flight) -> dict:
+        return await load(flight, NO_WAIT_MS)
+    if background:
+        waiting = _FLIGHTS.covered() | _HELD_FLIGHTS.covered()
+        covered = [s for s in names if s in waiting]
+        rest = [s for s in names if s not in waiting]
+        tasks = (_FLIGHTS.join(covered, None)[0] + _HELD_FLIGHTS.join(covered, None)[0]) if covered else []
+        return tasks + (_NO_WAIT_FLIGHTS.join(rest, None if hold_off else load_no_wait)[0] if rest else [])
+    in_cold = _FLIGHTS.covered()
+    held = [s for s in names if now - _ASKED.get(s, float("-inf")) < HELD_ASK_S and s not in in_cold]
+    cold = [s for s in names if s not in set(held)]
+    if hold_off:
+        return _FLIGHTS.join(cold, None)[0] + _HELD_FLIGHTS.join(held, None)[0]
     return (_FLIGHTS.join(cold, load)[0] if cold else []) + (_HELD_FLIGHTS.join(held, load)[0] if held else [])
 
 
@@ -792,8 +841,10 @@ async def _load_batch(symbols: list[str], client_factory) -> dict:
         # T-789: encode each symbol; a raw '&' (GVT&D, M&M) split the query and every later contract read as
         # "Kite returned no quote", blocking the whole Desk.
         ts = ",".join(_url_quote(s, safe="") for s in symbols)
+        wait_ms = _MAX_WAIT_MS.get()
+        limit = "" if wait_ms is None else f"&max_wait_ms={wait_ms}"
         status, body = await _get_json(client_factory or _client, timeout,
-                                       f"{_base()}/api/market/option-quotes?ts={ts}", lenient=True)
+                                       f"{_base()}/api/market/option-quotes?ts={ts}{limit}", lenient=True)
     except Exception as exc:   # noqa: BLE001 - upstream trouble is NO_QUOTE, never an error
         fail(f"Insight not reachable ({type(exc).__name__})", exc)
         return {}
