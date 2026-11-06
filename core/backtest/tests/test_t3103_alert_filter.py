@@ -331,6 +331,32 @@ def test_walk_uses_the_live_lifecycle_and_nets_costs():
     assert out["exit_type"] == "STOP_HIT" and out["hits"] == 0 and out["net_r"] < -1.0
 
 
+def recording(day: date, minutes: int, volume=2.0) -> list[Bar]:
+    return [candle(day, k, 100, 100, 100, 100, volume, minutes=1) for k in range(minutes)]
+
+
+def test_index_bars_take_the_recorded_future_volume_and_a_partial_day_has_none(monkeypatch, tmp_path):
+    full, partial = date(2026, 10, 30), date(2026, 10, 22)
+    source = lab.RecordedBars(tmp_path, [partial.isoformat(), full.isoformat()])
+    monkeypatch.setattr(source, "_recorded", lambda name, day: recording(full, 360) if day == full.isoformat() else recording(partial, 95))
+    index_bars = [candle(full, k, 100, 100, 100, 100, 0, minutes=5) for k in range(3)] + [candle(partial, 0, 100, 100, 100, 100, 0, minutes=5)]
+    index_bars.sort(key=lambda b: b.ts)
+    out = {b.ts: b.volume for b in source._with_future_volume("NIFTY_50", index_bars)}
+    assert out[index_bars[0].ts] == 0   # 22 Oct: 95 minutes recorded of 360, so no volume, never a small one
+    assert [out[b.ts] for b in index_bars[1:]] == [10.0, 10.0, 10.0]   # five minutes of 2 each
+
+
+def test_a_session_after_the_cache_comes_from_the_archive_then_the_recording(monkeypatch, tmp_path):
+    cached, archived, recorded = "2026-11-04", "2026-11-05", "2026-11-06"
+    source = lab.RecordedBars(tmp_path, [cached, archived, recorded])
+    row = lambda day: [[f"{day}T09:15:00+0530", 1, 1, 1, 1, 5]]
+    monkeypatch.setattr(source, "_cached_5m", lambda name: row(cached))
+    monkeypatch.setattr(source, "_archive_1m", lambda name: row(archived))
+    monkeypatch.setattr(source, "_recorded", lambda name, day: recording(date(2026, 11, 6), 1) if day == recorded else None)
+    assert len(source.underlying("ABC")) == 3
+    assert source.sources["ABC"] == {cached: lab.KITE, archived: lab.KITE_1M, recorded: lab.RECORDED_LIVE}
+
+
 def test_every_grid_combination_is_a_named_trial():
     assert len(lab.GRID_VARIANTS) == 54 and len(set(lab.VARIANTS)) == len(lab.VARIANTS) == 57
     assert lab.grid_name(20, 1.5, 1, ((7, 3), (10, 3))) == "EMA9/20|V1.5|X1|ST7,3+10,3|GREEN"

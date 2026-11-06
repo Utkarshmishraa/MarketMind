@@ -12,6 +12,8 @@ import random
 from collections import Counter, defaultdict
 from statistics import mean, median
 
+from shared.contracts.event_kinds import STOP_HIT_KINDS
+
 DRAWS = 1000
 SEED = 20261106
 
@@ -60,7 +62,7 @@ def group_line(rows: list[dict], key: str) -> dict:
     out.update(
         t1=sum(p["hits"] >= 1 for p in results), t2=sum(p["hits"] >= 2 for p in results),
         t3=sum(p["hits"] >= 3 for p in results),
-        stopped=sum(p["hits"] == 0 and p["exit_type"] in ("STOP_HIT", "TRAILING_STOP_HIT") for p in results),
+        stopped=sum(p["hits"] == 0 and p["exit_type"] in STOP_HIT_KINDS for p in results),
         mean_r=round(mean(net), 3), median_r=round(median(net), 3), sum_r=round(sum(net), 1), ci95=ci,
         winners=sum(v > 0 for v in net), rs_per_lot=round(mean(p["net_rs"] for p in results)),
         rs_total=round(sum(p["net_rs"] for p in results)),

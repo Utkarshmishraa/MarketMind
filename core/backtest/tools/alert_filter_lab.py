@@ -44,7 +44,9 @@ from backtest.core.recorded import KITE, RECORDED_LIVE
 from ideas.ideas.lifecycle import Idea, step_option
 from ideas.ideas.params import load_params
 from ideas.ideas.series import IST, Bar, bars_from_kite
+from jobs.store_move import _read_only
 from option_charges import backtest_costs, costs_for, load_costs
+from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.kite_names import INDEX_SPOT_NAMES
 
 TICKET = "T-3103"
@@ -92,7 +94,7 @@ def _parse(text) -> datetime | None:
 
 
 def _ro(path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(f"file:{path}?mode=ro&immutable=1", uri=True)
+    conn = _read_only(Path(path).resolve())   # the one read-only open of a copy: no -wal or -shm written beside it
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -188,8 +190,8 @@ class RecordedBars:
                 minutes.update((b.ts, float(b.volume)) for b in recorded)
         out = []
         for i, bar in enumerate(bars):
-            following = bars[i + 1].ts if i + 1 < len(bars) else bar.ts + timedelta(minutes=1)
-            span = min(int((following - bar.ts).total_seconds() // 60), 5)
+            gap = bars[i + 1].ts - bar.ts if i + 1 < len(bars) else bar.ts - bars[i - 1].ts if i else timedelta(minutes=1)
+            span = min(int(gap.total_seconds() // 60), 5)
             total = sum(minutes.get(bar.ts + timedelta(minutes=k), 0.0) for k in range(max(span, 1)))
             out.append(Bar(bar.ts, bar.open, bar.high, bar.low, bar.close, total))
         return out
@@ -241,7 +243,7 @@ def _stressed(row: dict, p: dict, slip_r: float) -> dict:
         base = max(base, spread / 2) if row["is_index"] else max(base, spread / 2 - 0.9 + 0.5)
     premium = (row["fill"] or row["card"] or 0) * lot
     side_value = premium + (p.get("exit") or 0) * lot
-    slip = slip_r * risk * lot if p["exit_type"] in ("STOP_HIT", "TRAILING_STOP_HIT") else 0
+    slip = slip_r * risk * lot if p["exit_type"] in STOP_HIT_KINDS else 0
     return {**p, "st_r": round((p["net_rs"] - side_value * base / 100 - slip) / (risk * lot), 4)}
 
 
