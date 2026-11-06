@@ -8701,6 +8701,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/my_strategies.py, class: OPERATIONS, names: ["TOP_NUMBERS"],
      reason: "T-3144: the ranges a value of my_strategies.yaml is checked against; the values are in the file."}
+  - {file: core/ideas/ideas/my_strategies.py, class: OPERATIONS, names: ["LIVE_HOLD_SESSIONS"],
+     reason: "T-3165: the sessions a live row may hold, the owner's words (monthly contract for 2-3 days); a range check on the setup file, the plan itself is each row's own value."}
   - {file: core/ideas/ideas/my_strategies.py, class: MATH, names: ["ATR_PERIOD"],
      reason: "T-3144: the ATR behind the stop_atr multiple, the period the study walked (Wilder 14)."}
   - {file: core/ideas/my_strategies_day.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"],

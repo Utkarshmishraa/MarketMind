@@ -441,7 +441,7 @@ DESK_ACTIVE_LIST_CUT = {"": ("execution_comparison", "last_alert", "link_candida
                                        "theta_to_plan_exit_rupees_per_lot_calendar"),
                         "evidence": ("association", "inputs_hash"),
                         "early_exit": ("not_evaluated",),
-                        "verdict": ("advised_stop", "rules_basis", "rules_broken", "facts"),
+                        "verdict": ("advised_stop", "rules_basis", "rules_broken"),
                         "risk_now": ("r_multiple_basis",),
                         "exit_value": ("quote_ltp", "quote_read", "vs_ltp")}
 DESK_ACTIVE_ALERT_CUT = ("latency_seconds", "retired_label")

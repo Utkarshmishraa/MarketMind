@@ -999,7 +999,8 @@ def engine_settings(cfg: dict, side: str | None, horizon: str, who: str = "index
 # ------------------------------------------------------------------------------------------------- T-3165: the owner's index rule
 
 INDEX_TICKET = "T-3165"
-INDEX_ROOTS = {"NIFTY_50": "NIFTY", "NIFTY_BANK": "BANKNIFTY"}
+RULE_ROOTS = ("NIFTY", "BANKNIFTY")
+INDEX_ROOTS = {name: root for name, root in SYMBOL_ROOT.items() if root in RULE_ROOTS}
 # Every value is a PARAMETER UNDER TEST and every combination is counted in the record. EMA 9/20 is the owner's starting value, the others are neighbours.
 TREND_TRIES = {"EMA9/20": ("EMA", 9, 20), "EMA5/13": ("EMA", 5, 13), "EMA20/50": ("EMA", 20, 50), "DEMA9/20": ("DEMA", 9, 20)}
 FIRST_TREND = "EMA9/20"
