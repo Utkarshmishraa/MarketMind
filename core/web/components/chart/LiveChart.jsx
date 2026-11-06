@@ -474,12 +474,12 @@ export default function LiveChart({ config }) {
     error: oiError }), [oiWanted, oiRead.data, oiError, oiOn, oiSym, minuteSec, config?.staleSeconds]);
   const oiMain = pair ? NO_LINES : oi.lines;   // a pair draws them on its underlying pane (peerLevels below)
   const base = useMemo(() => {
-    const derived = deriveChart({ payload: loaded ? payload : null, timeframe, nowSec: minuteSec, receivedSec, config, view, journal, ideas, groupsOn, visible: visibleRef.current, error });   // visibleTick (deps) re-runs this on pan / zoom
+    const derived = deriveChart({ payload: loaded ? payload : null, timeframe, nowSec: minuteSec, receivedSec, config, view, journal, ideas, recordId: selection?.ideaId ?? null, groupsOn, visible: visibleRef.current, error });   // visibleTick (deps) re-runs this on pan / zoom
     if (replayLink && replayLink.chartSymbol === view?.chartSymbol) derived.lines = [...(derived.lines || []), ...replayLines(replayLink)];
     if (oiMain.length) derived.lines = [...(derived.lines || []), ...oiMain];
     return derived;
   },
-    [payload, loaded, timeframe, minuteSec, receivedSec, config, view, journal, ideas, groupsOn, error, visibleTick, replayLink, oiMain]); // eslint-disable-line react-hooks/exhaustive-deps
+    [payload, loaded, timeframe, minuteSec, receivedSec, config, view, journal, ideas, selection?.ideaId, groupsOn, error, visibleTick, replayLink, oiMain]); // eslint-disable-line react-hooks/exhaustive-deps
   // T-844 / T-1648 / T-1051 / T-1445: the loading line, the retry countdown and the last price's age and tone (chartNow)
   const d = useMemo(() => chartNow(base, { nowSec, config, view, liveTick, symbol, exchange, error, retryAt, loaded }),
     [base, nowSec, config, view, liveTick, symbol, exchange, error, retryAt, loaded]);
@@ -600,9 +600,9 @@ export default function LiveChart({ config }) {
   const peerRole = pair ? (pair.main === 'underlying' ? 'contract' : 'underlying') : null;
   const peerTrade = pair ? (view.trade || positions.find(p => p.status === 'OPEN' && String(p.tradingsymbol || '').toUpperCase() === pair.contract.symbol) || null) : null;
   const journalOk = journal?.status === 'AVAILABLE';
-  const peerLevels = useMemo(() => (pair ? { [peerRole]: [...paneLevels({ role: peerRole, symbol: pair[peerRole].symbol, trade: peerTrade, fills: d.fills, journalOk, ideas }).lines,
+  const peerLevels = useMemo(() => (pair ? { [peerRole]: [...paneLevels({ role: peerRole, symbol: pair[peerRole].symbol, trade: peerTrade, fills: d.fills, journalOk, ideas, recordId: selection?.ideaId ?? null }).lines,
     ...(peerRole === 'underlying' ? oi.lines : [])] } : {}),
-    [pair, peerRole, peerTrade, d.fills, journalOk, ideas, oi.lines]);
+    [pair, peerRole, peerTrade, d.fills, journalOk, ideas, selection?.ideaId, oi.lines]);
   const pickIndices = useMemo(() => indexPicks(), []);
   const selectedKey = selection ? (selection.key || (selection.kind === 'trade' ? `trade:${selection.id}` : `index:${selection.symbol}`)) : '';
   const symbolIdeas = useMemo(() => ideas.filter(i => String(i?.underlying || i?.symbol || '').toUpperCase() === String(view.ideasSymbol || view.underlying || '').toUpperCase()), [ideas, view]);

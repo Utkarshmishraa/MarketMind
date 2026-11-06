@@ -7,6 +7,7 @@
 // "approval" field only says whether the UI may SHOW an Approve button (the server decides and records).
 (function () {
   const F = require('./desk-format.js');
+  const {plainText} = require('../ui-core/plain-words.js');
   const {percentOf, sentenceMoney, signedNumber} = require('../ui-core/money.js');   // T-2507: the shared rupee format (whole rupees, true minus)
   const {moneyFromEntry} = require('./fmt-core.js');   // T-2376: the one per-lot money rule
   const TF = require('../trade-focus.js');   // where an alert on your own trade opens (shared with the alert rail)
@@ -55,7 +56,7 @@
     if (kind === 'SIGNAL_INVALIDATED') {
       // ideas/staged.py: detail.invalidation = the level, detail.underlying = the underlying's close that broke it
       const und = String(a.symbol || 'the underlying'), lvl = levelWord(d.invalidation), close = levelWord(d.underlying);
-      return `idea cancelled: ${und} broke ${lvl || 'its invalidation level (level not reported)'}${close ? ` (closed ${close})` : ''}`;
+      return `idea cancelled: ${und} broke ${lvl || 'its stop level (level not reported)'}${close ? ` (closed ${close})` : ''}`;
     }
     if (kind === 'LIQUIDITY_WORSENED' || kind === 'LIQUIDITY_IMPROVED') {
       // alerts/facts.liquidity_watch: detail = the judged quote (read FRESH) or why no fresh read holds it (UNAVAILABLE)
@@ -598,7 +599,7 @@
           kv('Open risk', rd.text, rd.ok ? '' : 'act'),
           kv('1 lot', oneLot),
           kv('Kite cash', num(budget?.live_cash) ? `${sentenceMoney(budget.live_cash)}${budget.capital?.live_cash_as_of ? ` (${istClock(budget.capital.live_cash_as_of)})` : ''}` : `UNAVAILABLE (${(budget?.unavailable || {}).live_cash || 'not read'})`, num(budget?.live_cash) ? '' : 'act'),
-          ...(num(sz.modelled) ? [kv('Sized on', `${sz.sizedOn || 'the larger loss'} · modelled invalidation loss ${sentenceMoney(sz.modelled)} (MODELLED)`)] : []),
+          ...(num(sz.modelled) ? [kv('Sized on', `${plainText(sz.sizedOn) || 'the larger loss'} · modelled loss at the stop on the underlying ${sentenceMoney(sz.modelled)} (MODELLED)`)] : []),
           kv('Lots that fit', sz.text, sz.fit === 'DOES_NOT_FIT' ? 'act' : sz.fit === 'UNAVAILABLE' ? 'act' : ''),
           kv('Worst case', num(sz.worstCase) ? `${sentenceMoney(sz.worstCase)} per lot if the premium goes to zero` : `UNAVAILABLE${sz.server ? ' (buy charges unknown)' : ' (no server sizing)'}`),
           ...(it.c ? [(f => kv('If the stop fills', f.text, f.tone))(stopFillFacts(sz))] : []),   // T-373

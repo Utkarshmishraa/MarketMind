@@ -104,10 +104,11 @@ export const timesSignature = times => (Array.isArray(times) && times.length ? `
  * The idea and trade lines of one pane. role 'contract' (or 'single'): the ideas priced on this contract (entry, stop,
  * targets) and your leg's MIA levels vs YOUR GTT / own stop (model.tradeLines, T-1311); role 'underlying': the ideas'
  * underlying invalidation and trigger, an equity idea's levels, and your leg's underlying invalidation. The same rule on
- * every pane and every timeframe: price levels never depend on the candle interval.
+ * every pane and every timeframe: price levels never depend on the candle interval. T-3080: only live ideas, plus the
+ * one ended idea this screen was opened on (`recordId`), labelled as ended (chart-history.ideaLevelsFor).
  */
-export function paneLevels({role, symbol, trade = null, fills = [], journalOk = true, ideas = []}) {
-  const idea = ideaLevelsFor(symbol, ideas);
+export function paneLevels({role, symbol, trade = null, fills = [], journalOk = true, ideas = [], recordId = null}) {
+  const idea = ideaLevelsFor(symbol, ideas, {recordId});
   const mine = trade ? tradeLines(trade, fills, {basis: role === 'underlying' ? 'underlying' : 'premium', journalOk}) : {lines: [], notes: []};
   return {lines: [...idea, ...mine.lines], notes: mine.notes};
 }

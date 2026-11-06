@@ -141,8 +141,15 @@ export function ideaContractWords(idea) {
   return {name, tag: strike != null && c.option_type ? `${strike} ${c.option_type}` : name};
 }
 
+// T-3080: the one rule for "is this idea still live": from its post (or its watchlist notice) until it ends. The server's
+// words: ideas/service.py ENTRY_PENDING_STATUSES + ACTIVE. Anything else, or no status at all, is not live (fails closed).
+const LIVE_IDEA_STATUSES = new Set(['WATCH', 'WATCH_ONLY', 'PENDING', 'APPROACHING', 'ACTIVE']);
+export const ideaIsLive = idea => LIVE_IDEA_STATUSES.has(String(idea?.status || '').toUpperCase());
+
 // Idea / pick levels for one symbol, from the Orchestrator ideas API ({entry, stop, targets, symbol, status, side}).
-export function ideaLevelsFor(symbol, ideas) {
+// T-3080 (a closed BANKNIFTY idea's stop stayed on the chart): only a live idea draws its levels. `recordId` names the one
+// ended idea the screen was opened on, to show its own record: its lines stay, and each says it has ended.
+export function ideaLevelsFor(symbol, ideas, { recordId = null } = {}) {
   const want = String(symbol || '').toUpperCase().replace(/^NSE:/, '');
   const out = [];
   for (const idea of Array.isArray(ideas) ? ideas : []) {
@@ -150,26 +157,30 @@ export function ideaLevelsFor(symbol, ideas) {
     const kind = idea.kind === 'OPTION' ? 'opt' : 'stk';
     const premium = kind === 'opt' && String(idea.contract?.tradingsymbol || '').toUpperCase() === want;
     if (!sym || (sym !== want && !premium)) continue;
+    const live = ideaIsLive(idea);
+    if (!live && (recordId === null || recordId === '' || String(idea.idea_id ?? idea.id) !== String(recordId))) continue;
+    const ended = live ? '' : ' · ended';
+    const whose = live ? 'not your trade' : 'this idea has ended; not your trade';
     // Option ideas price the contract, not the underlying: their premium levels would be wrong on a spot chart.
     if (kind === 'opt' && !premium) {
       // Owner 6 Nov ("there is text saying invalidation"): plain words, and the contract tells two ideas' lines apart;
       // the server field keeps its name. `source` is the line's tooltip and its small print in the Trade levels list.
       const {tag: contract, name} = ideaContractWords(idea);
       const inv = num(idea.underlying_invalidation);
-      if (inv !== null) add(out, 'idea', `inv${idea.id ?? name}`, `Idea stop ${price(inv)}${contract ? ` · ${contract}` : ''}`, inv,
-        { styleKey: 'SL_IDEA', lineStyle: 2, source: `Stop on ${sym} for idea ${name || 'with no contract named'}; not your trade` });
+      if (inv !== null) add(out, 'idea', `inv${idea.id ?? name}`, `Idea stop ${price(inv)}${contract ? ` · ${contract}` : ''}${ended}`, inv,
+        { styleKey: 'SL_IDEA', lineStyle: 2, source: `Stop on ${sym} for idea ${name || 'with no contract named'}; ${whose}` });
       // T-1510: the underlying price when the option idea triggered (the server's underlying_at_entry, ideas/router.py)
       const opened = Array.isArray(idea.events) && idea.events[0]?.detail ? idea.events[0].detail : {};
       const at = num(idea.evidence?.underlying_price ?? idea.underlying_price ?? opened.evidence?.underlying_price);
-      if (at !== null) add(out, 'idea', `trg${idea.id ?? name}`, `Idea trigger ${price(at)}${contract ? ` · ${contract}` : ''}`, at,
-        { styleKey: 'ENTRY', lineStyle: 2, source: `${sym} when idea ${name || 'with no contract named'} triggered; not your trade` });
+      if (at !== null) add(out, 'idea', `trg${idea.id ?? name}`, `Idea trigger ${price(at)}${contract ? ` · ${contract}` : ''}${ended}`, at,
+        { styleKey: 'ENTRY', lineStyle: 2, source: `${sym} when idea ${name || 'with no contract named'} triggered; ${whose}` });
       continue;
     }
     const tag = idea.side ? `${String(idea.side).toUpperCase()} ` : '';
-    add(out, 'idea', `e${idea.id}`, `${tag}ENTRY ${price(idea.entry)}`, idea.entry, { styleKey: 'ENTRY' });
-    add(out, 'idea', `s${idea.id}`, `STOP ${price(idea.stop)}`, idea.stop, { styleKey: 'SL_IDEA' });
+    add(out, 'idea', `e${idea.id}`, `${tag}ENTRY ${price(idea.entry)}${ended}`, idea.entry, { styleKey: 'ENTRY' });
+    add(out, 'idea', `s${idea.id}`, `STOP ${price(idea.stop)}${ended}`, idea.stop, { styleKey: 'SL_IDEA' });
     (Array.isArray(idea.targets) ? idea.targets : []).slice(0, 3).forEach((t, i) =>
-      add(out, 'idea', `t${i}${idea.id}`, `T${i + 1} ${price(t)}`, t, { styleKey: 'TARGET' }));
+      add(out, 'idea', `t${i}${idea.id}`, `T${i + 1} ${price(t)}${ended}`, t, { styleKey: 'TARGET' }));
   }
   return out;
 }

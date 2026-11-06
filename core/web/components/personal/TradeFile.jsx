@@ -7,6 +7,7 @@ import Popover from '../ui/Popover';
 import {DASH, IN, LEVELS_LABEL, displayNameOf, eventLabel, eventMessage, fmtHold, fmtInt, isNum, kiteExpiryLabel, outcomeLabel, sizingOf, sortedEvents, verdictOf} from '@/lib/personal-trades';
 import {tradeRisk} from '@/lib/open-risk';
 import {formatNumber} from '@/lib/ui-core/intl-cache.js';
+import {ruleStopOn} from '@/lib/ui-core/plain-words.js';
 import CopyKiteSymbol from './CopyKiteSymbol';
 import PnlContractFigures from './PnlContractFigures';
 import {plainBasis} from './plain-basis';
@@ -62,7 +63,7 @@ function RuleLevels({p}) {
   if (!lv.available) return <p className={styles.note} data-testid="levels-unavailable">Rule levels: {unavailableText(lv.reason)}</p>;
   return <>
     <KV items={[...lv.rows.map(levelRow),
-      lv.invalidation != null ? [`${lv.underlying || 'Underlying'} invalidation`, fixed(lv.invalidation)] : null]} />
+      lv.invalidation != null ? [ruleStopOn(lv.underlying), fixed(lv.invalidation)] : null]} />
     <p className={styles.note}>{LEVELS_LABEL}{lv.method ? ` · method ${lv.method}` : ''}{lv.configVersion ? ` · config ${lv.configVersion}` : ''}. Measured from the entry; trade R from the stop recorded at entry.</p>
   </>;
 }

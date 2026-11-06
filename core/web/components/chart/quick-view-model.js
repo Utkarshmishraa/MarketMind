@@ -6,7 +6,7 @@
 // rule here is unit-tested (tests/t1475-contract-quick-view.test.js). Read-only research display: nothing here places,
 // changes or suggests an order.
 import {fixed} from '@/lib/ui-core/money.js';   // T-2507: the one price format (was chart/model.js fmtPrice)
-import {ideaLevelsFor} from '@/lib/chart-history';
+import {ideaIsLive, ideaLevelsFor} from '@/lib/chart-history';
 import {ageChip} from '@/lib/ui-core/age.js';
 import {isoText} from '@/lib/ui-core/fact-format.js';
 import {istDateKey, istDateWeekday} from '@/lib/ist-format.js';
@@ -14,7 +14,6 @@ import {contractLabel, HISTORY_EXCHANGES, tradeLines} from './model';
 import {positionPriceStatus} from '../personal/live-prices';
 
 import {num, str, toMs} from './quick-contract';
-const TERMINAL = new Set(['CANCELLED', 'WITHDRAWN', 'EXPIRED', 'CLOSED', 'LAPSED', 'INVALIDATED', 'REJECTED', 'DONE', 'STOPPED']);
 
 /** "Open full chart": the Charts page on that symbol (a Tracker leg opens on the leg itself, with its fills and levels). */
 export function chartHref(c) {
@@ -52,7 +51,7 @@ export function findIdea(ideas, c, position, monitorRow) {
   if (!c) return null;
   const id = c.ideaId || position?.idea_link?.idea_id || monitorRow?.link?.idea_id || null;
   if (id) { const hit = list.find(i => String(i?.idea_id ?? i?.id) === String(id)); if (hit) return hit; }
-  const live = list.filter(i => !TERMINAL.has(str(i?.status).toUpperCase()));
+  const live = list.filter(ideaIsLive);
   return live.find(i => str(i?.contract?.tradingsymbol || i?.tradingsymbol).toUpperCase() === c.symbol)
     || live.find(i => i?.kind !== 'OPTION' && str(i?.symbol).toUpperCase() === c.symbol) || null;
 }
@@ -102,15 +101,17 @@ const OWNER = title => (/^(YOUR|MY)\b/.test(String(title || '')) ? 'yours' : 'mi
 /**
  * The level lines, labelled exactly as on the Charts page: a Tracker leg's MIA rule stop / targets vs YOUR GTT and own
  * stop (model.tradeLines, T-1311); without a leg, the MIA idea's entry / stop / targets (chart-history.ideaLevelsFor).
- * Each line also says whose it is ('mia' | 'yours') for the legend.
+ * Each line also says whose it is ('mia' | 'yours') for the legend. T-3080: an ended idea draws nothing, unless this view
+ * was opened on that idea (`recordId`), where its lines say it has ended.
  */
-export function quickLevels({position, idea, symbol}) {
+export function quickLevels({position, idea, symbol, recordId = null}) {
   if (position) {
     const {lines, notes} = tradeLines(position, [], {basis: 'premium'});
     return {lines: lines.map(l => ({...l, owner: OWNER(l.title)})), notes};
   }
-  const lines = idea ? ideaLevelsFor(symbol, [idea]).map(l => ({...l, title: `IDEA ${l.title}`, owner: 'mia'})) : [];
-  return {lines, notes: idea ? [] : ['No levels: no trade of yours and no idea on this contract.']};
+  const lines = idea ? ideaLevelsFor(symbol, [idea], {recordId}).map(l => ({...l, title: `IDEA ${l.title}`, owner: 'mia'})) : [];
+  if (!idea) return {lines, notes: ['No levels: no trade of yours and no idea on this contract.']};
+  return {lines, notes: lines.length || ideaIsLive(idea) ? [] : ['No levels: the idea on this contract has ended.']};
 }
 
 /** OI / IV / spread / liquidity, only those that are known (never a guessed value). */
@@ -155,7 +156,7 @@ export function quickViewModel({contract, position = null, idea = null, queue = 
   return {
     title, symbol: c.symbol, exchange: c.exchange,
     ltp: {...ltp, text: ltp.value === null ? '—' : fixed(ltp.value), ...ltpFreshness(ltp, {nowMs, staleSeconds, closed})},
-    levels: quickLevels({position, idea, symbol: c.symbol}),
+    levels: quickLevels({position, idea, symbol: c.symbol, recordId: c.ideaId ?? null}),
     facts: quickFacts(c, queue),
     links: quickLinks({position, idea}),
     session: candlesSessionWords(candles, nowMs),

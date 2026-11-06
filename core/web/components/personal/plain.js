@@ -11,6 +11,7 @@ import {entryStopOf, extendedOf, fmtTradeR, isOption, istHM, stopSourceWord, und
 const {moneyFromEntry} = fmtCore;
 import {isIndexSymbol} from '@/components/chart/quick-contract';   // T-1697: the light module, not the Charts model
 import {exactMoney, fixed, sentenceMoney} from '@/lib/ui-core/money.js';
+import {ruleStopOn} from '@/lib/ui-core/plain-words.js';
 import {istRecentTime} from '@/lib/ist-format';
 
 const n = v => (isNum(v) ? Number(v) : null);
@@ -197,8 +198,8 @@ export function priceLadder(p = {}, {open, now = Date.now()} = {}) {
   const und = p.underlying || 'underlying';
   // T-1537: its own unit (an index in points, a stock's spot price in ₹), shown in its own section of the ladder
   const unit = isIndexSymbol(p.underlying) ? 'index pts' : 'spot ₹';
-  const invalid = {key: 'invalid', label: 'Invalidation', kind: 'invalid', missing: inv == null, value: inv != null ? fixed(inv) : DASH, rupees: null, unit, underlying: und,
-    note: inv != null ? `${und} spot, not premium` : lvOk ? 'the rule levels carry no invalidation' : lvWhy};
+  const invalid = {key: 'invalid', label: ruleStopOn(p.underlying), kind: 'invalid', missing: inv == null, value: inv != null ? fixed(inv) : DASH, rupees: null, unit, underlying: und,
+    note: inv != null ? `${und} spot, not premium` : lvOk ? 'the rule set no stop on the underlying' : lvWhy};
   return sell ? [...priced, ...missing, invalid] : [...missing, ...priced, invalid];
 }
 

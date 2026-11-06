@@ -20,7 +20,7 @@ describe('shared option entry-alert view', () => {
   it('keeps the reference-only words, selected-contract facts and quick-view identity', () => {
     const view = entryAlertsView({items: [alert]});
     expect(view.status).toBe('1 entry alert · reference charts only; watching is never approval');
-    expect(view.rows[0].line).toBe('NIFTY trigger: 25210 | Underlying invalidation: 25120 | PE · strike 25200 · expiry 2026-10-28');
+    expect(view.rows[0].line).toBe('NIFTY trigger: 25210 | Idea stop: 25120 | PE · strike 25200 · expiry 2026-10-28');
     expect(view.rows[0].contract).toEqual({symbol: 'NIFTY26OCT25200PE', exchange: 'NFO', label: 'NIFTY26OCT25200PE', underlying: 'NIFTY', kind: 'OPTION'});
   });
 

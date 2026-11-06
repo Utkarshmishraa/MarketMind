@@ -13,6 +13,8 @@
 // lower case. Anything not listed falls back to its own words (underscores to spaces, version suffix dropped).
 export const CODES = {
   // statuses and states
+  UNDERLYING_INVALIDATION: 'stop on the underlying hit',
+  underlying_invalidation: 'stop on the underlying',
   NO_RECORDED_REPORTS: 'no report yet',
   WORKER_RUNNING: 'running',
   CONDITION_CLEARED: 'condition cleared',
@@ -187,6 +189,9 @@ function words(id) {
   const parts = String(id).replace(/_v\d+$/i, '').split('_').filter(Boolean);
   return parts.map(p => ABBR[p.toLowerCase()] ?? p.toLowerCase()).join(' ');
 }
+/** T-3080: the one name of the rule's stop that sits on the underlying's price, not on the premium (owner 6 Nov: plain words, not "invalidation"): the chart line, the Trades ladder and the trade file. */
+export const ruleStopOn = underlying => `Rule stop on ${underlying ? String(underlying).toUpperCase() : 'the underlying'}`;
+
 /** One code or field name -> its plain phrase. */
 export function plainCode(code) {
   if (code === null || code === undefined) return '';
@@ -228,6 +233,7 @@ const WORD_RX = /\b(?:UNCALIBRATED|UNVALIDATED)\b/g;
 const HASH = String.raw`[0-9a-f]{7,40}`;
 const STALE_RESULTS = "the backtest results are from before today's rule change; rebuilt after the close";
 export const PHRASES = [
+  [/\bmodelled invalidation loss\b/g, 'modelled loss at the stop on the underlying'],   // T-3080: risk_budget.py sized_on
   [/the backtest results were built for an older code version \(rebuilt after the close\)/g, STALE_RESULTS],
   [new RegExp(String.raw`\s*\(cache ${HASH} vs live ${HASH}\)`, 'g'), ''],
   [new RegExp(String.raw`\bcache ${HASH} vs live ${HASH};\s*`, 'g'), ''],
