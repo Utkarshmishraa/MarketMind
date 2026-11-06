@@ -26,7 +26,7 @@
 - 6 Nov 17:16 IST · `5045edc7` · rolled back to 5045edc7 after 9d391510 · market-data at 5045edc7; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (54):
+**Open P0/P1 tickets** (55):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -53,7 +53,7 @@
 - T-2797 P1 (in review): Backtest night fetch: meta.json coverage counts the evening caches, so the own cache never fetches its holes…
 - T-2798 P1 (in review): Backtest night fetch has no re-adjust detection (T-820 exists only in fetch_minute_history): COALINDIA, INFY,…
 - T-2892 P1 (todo): Option bars still fall back to Kite history in session (~520 option history reads 09:30-10:30, historical bus…
-- … and 29 more (Development page)
+- … and 30 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 

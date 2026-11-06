@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 06 Nov 2026 21:23 IST (after `3e7730fa7`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 06 Nov 2026 21:24 IST (after `7a5f22a54`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 5 | 128 | 7 | 125 | 1721 |
+| Claude | 5 | 128 | 7 | 126 | 1721 |
 | Codex |  | 3 |  | 1 | 391 |
 | User |  |  |  |  | 10 |
-| **All (2401)** | **5** | **131** | **7** | **126** | **2122** |
+| **All (2402)** | **5** | **131** | **7** | **127** | **2122** |
 
 **In Progress:** T-1023 (Claude), T-2439 (Claude), T-2784 (Claude), T-2908 (Claude), T-3094 (Claude)
 
@@ -1733,6 +1733,7 @@ history. MIA's **Development** page reads this file.
 | T-3127 | P3 S3 · Backtest: replay exited stocks from file lot sizes (2,175 stock-sessions, 17 stocks); NIFTYFPI index_since row | Claude | TODO | From T-2756 6 Nov. Test: `fo_member tests`. |
 | T-3128 | P2 S2 · Backtest trades.jsonl grows about 6 times (to about 73,000 rows, 100 MB): watch ideas memory on the recent-only read (4 GB limit); a type can read Proven on survivor trades with a stated label: owner to know | Claude | TODO | From T-2756 6 Nov. Test: `memory read after rebuild`. |
 | T-3129 | P1 S2 · Test a setup results: a chart per idea to verify the cross: candles, EMA or DEMA lines, cross marker, Supertrend, volume, entry, stop, targets, exit; how long from the crossing candle's close to the system's idea | Claude | TODO | Owner 6 Nov. From recorded bars only, no Kite in a read. Build with T-3125 after the EMA cross study. Test: `chart model test: cross marker on the right candle, delay figure; live on a saved run`. |
+| T-3130 | P1 S2 · TEMPORARY jobs service at 12 CPUs and 10 backtest workers for the release night rebuild: back to 4 CPUs and no worker override before Sat 7 Nov night (owner 6 Nov) | Claude | TODO | Owner: 'increase the job cpus for now and downgrade once done before saturday night'. docker update --cpus 12 applied live 6 Nov; compose carries it for the release deploy. Undo: compose lines, docker update --cpus 4. Test: `docker inspect NanoCpus 4e9 after`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Recovered: within budget for 24 h (last over budget 04 Nov 12:58 IST); not closed automatically, the lead closes after a live check. 5 Nov: merged duplicates T-2743 (desk watch read); fixes today: rows_at_once, kept answers, market-data chain/quote fixes; check the in-session p95 on 6 Nov |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -4270,6 +4271,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3127 | 2026-11-06 |  |  |  |
 | T-3128 | 2026-11-06 |  |  |  |
 | T-3129 | 2026-11-06 |  |  |  |
+| T-3130 | 2026-11-06 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
