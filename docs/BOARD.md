@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 07 Nov 2026 02:08 IST (after `7b7e17680`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 07 Nov 2026 02:09 IST (after `a749d3473`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 5 | 139 | 7 | 130 | 1744 |
+| Claude | 5 | 139 | 7 | 131 | 1744 |
 | Codex |  | 3 |  | 1 | 391 |
 | User |  |  |  |  | 10 |
-| **All (2440)** | **5** | **142** | **7** | **131** | **2145** |
+| **All (2441)** | **5** | **142** | **7** | **132** | **2145** |
 
 **In Progress:** T-1023 (Claude), T-2439 (Claude), T-2784 (Claude), T-2908 (Claude), T-3094 (Claude)
 
@@ -1772,6 +1772,7 @@ history. MIA's **Development** page reads this file.
 | T-3167 | P1 GIFT NIFTY implied open shown on each idea held to the next open | Claude | IN REVIEW; targeted tests; live check at the first held idea | Owner 7 Nov: keep GIFT NIFTY values in check for predictions; in this build. Dashboard phase card lists each held idea with the estimate, with or against its side, and label. Statement only, no gate. Test: `core/ideas/tests/test_t3167_gift_held_overnight.py`. |
 | T-3168 | P0 Late-day index calls buys the contract it was tested on: at least 15 days from expiry, not the nearest weekly | Claude | IN REVIEW; targeted tests passed; goes with the Sunday release | Found 7 Nov from owner_method_study: next open near contract about zero and -42 to -156 Rs a lot, far contract +2.3/+2.6 % and +289/+323 Rs a lot; the live route chose the nearest eligible expiry (at least 3 sessions, a weekly). Row value min_days_to_expiry 15. Test: `core/ideas/tests/test_t3144_my_strategies.py`. |
 | T-3169 | P0 News page empty after release: stories saved before T-3119 hold the retired field and the page refuses them | Claude | DONE; live 7b7e1768 7 Nov ai only, News read returned stories, no contract error in the AI log | Live 7 Nov after bde29c887. T-3119's test only used fresh stories. Test: `ai/tests/test_t3119_news_summaries_retired.py`. |
+| T-3170 | P1 Keep retiring old and dead code each release | Claude | TODO | Owner 7 Nov: keep retiring old and dead code. Delete, no shims. Start: research tools reading universe/minute that no job runs (promote, direction_rules_study, early_exit_study, exit_experiments, idea_rules_study, opening_window_study: check each is unused, then delete with its tests), close_moved if nothing but its tests use it, the old news_ai_summaries read paths, other unreferenced modules. Data files on D: stay until copied to E:. Test: `scripts/mm.ps1 guards; bash scripts/cleanup-check.sh`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Recovered: within budget for 24 h (last over budget 04 Nov 12:58 IST); not closed automatically, the lead closes after a live check. 5 Nov: merged duplicates T-2743 (desk watch read); fixes today: rows_at_once, kept answers, market-data chain/quote fixes; check the in-session p95 on 6 Nov |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -4348,6 +4349,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3167 | 2026-11-07 |  | 2026-11-07 |  |
 | T-3168 | 2026-11-07 | 2026-11-07 | 2026-11-07 |  |
 | T-3169 | 2026-11-07 |  | 2026-11-07 | 2026-11-07 |
+| T-3170 | 2026-11-07 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  |  |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
