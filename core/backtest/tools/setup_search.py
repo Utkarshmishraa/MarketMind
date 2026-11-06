@@ -390,20 +390,28 @@ def canonical_pattern(dims: tuple[int, ...], n_dims: int) -> np.ndarray:
     return out
 
 
-def table_counts(codes: list[np.ndarray], fold: np.ndarray, n_folds: int, dims: tuple[int, ...], matrices, weights=None) -> np.ndarray:
-    """options[d1] x options[d2] x ... x folds: rows (or the sum of ``weights``) for each combination in one pass over the rows."""
+def table_code(codes: list[np.ndarray], fold: np.ndarray, n_folds: int, dims: tuple[int, ...], matrices) -> tuple[np.ndarray, tuple[int, ...]]:
+    """The one number per row that a table counts on, and the raw shape: folds, then the code sizes of dims[-1] .. dims[0]."""
     sizes = [matrices[d].shape[1] for d in dims]
     code = np.zeros(len(fold), dtype=np.int64)
     scale = 1
     for d, size in zip(dims, sizes):
         code += codes[d].astype(np.int64) * scale
         scale *= size
-    code += fold.astype(np.int64) * scale
-    raw = np.bincount(code, weights=weights, minlength=scale * n_folds)
-    tensor = raw.reshape((n_folds, *sizes[::-1]))
+    return code + fold.astype(np.int64) * scale, (n_folds, *sizes[::-1])
+
+
+def contract(code: np.ndarray, shape: tuple[int, ...], dims: tuple[int, ...], matrices, weights=None) -> np.ndarray:
+    """folds x options[dims[-1]] x ... x options[dims[0]]: rows (or the sum of ``weights``) of each combination, one pass over the rows."""
+    tensor = np.bincount(code, weights=weights, minlength=int(np.prod(shape))).reshape(shape)
     for position, d in zip(range(len(dims)), reversed(dims)):
         tensor = np.moveaxis(np.tensordot(matrices[d], tensor, axes=(1, position + 1)), 0, position + 1)
-    return tensor     # folds x options[dims[-1]] x ... x options[dims[0]]
+    return tensor
+
+
+def table_counts(codes: list[np.ndarray], fold: np.ndarray, n_folds: int, dims: tuple[int, ...], matrices, weights=None) -> np.ndarray:
+    code, shape = table_code(codes, fold, n_folds, dims, matrices)
+    return contract(code, shape, dims, matrices, weights)
 
 
 def walk_forward(sums: np.ndarray, counts: np.ndarray, train_masks: list[np.ndarray], test_masks: list[np.ndarray], min_train: int,
@@ -426,51 +434,73 @@ def walk_forward(sums: np.ndarray, counts: np.ndarray, train_masks: list[np.ndar
 
 def search_cell(codes: list[np.ndarray], y: np.ndarray, fold: np.ndarray, day: np.ndarray, n_folds: int, train_masks, test_masks, min_train: int,
                 min_test: int, min_splits: int, shuffles: int, seed: int, max_filters: int = MAX_FILTERS, top: int = TOP_PER_CELL) -> dict:
-    """The real search of one cell and its shuffled repeats. Rows must be sorted by day."""
+    """The real search of one cell and its shuffled repeats. Rows must be sorted by day. Each table's combinations that can be judged are
+    fixed from the counts once; a shuffle then only re-adds the outcomes over them."""
     matrices = [option_matrix(d) for d in DIM_NAMES]
     n_dims = len(matrices)
     rng = np.random.default_rng(seed)
+    train_matrix, test_matrix = np.array(train_masks, dtype=float), np.array(test_masks, dtype=float)
     tables = []
     for dims in combinations(range(n_dims), max_filters):
-        counts = table_counts(codes, fold, n_folds, dims, matrices).astype(np.float64)
+        code, shape = table_code(codes, fold, n_folds, dims, matrices)
+        counts = contract(code, shape, dims, matrices).astype(np.float64)
         pattern = canonical_pattern(dims, n_dims)
-        shape = counts.shape[1:]
-        keep = np.zeros(shape, dtype=bool)
-        for index in np.ndindex(*shape):
-            on = tuple(int(i > 0) for i in index[::-1])
-            keep[index] = pattern[on]
-        enough = np.zeros(shape, dtype=bool)
-        for train, test in zip(train_masks, test_masks):
-            enough = enough | ((counts[train].sum(axis=0) >= min_train) & (counts[test].sum(axis=0) >= min_test))
-        keep &= enough
-        if keep.any():
-            tables.append((dims, counts, keep))
-    tried = sum(int(k.sum()) for _, _, k in tables)
+        options = counts.shape[1:]
+        keep = np.zeros(options, dtype=bool)
+        for index in np.ndindex(*options):
+            keep[index] = pattern[tuple(int(i > 0) for i in index[::-1])]
+        kept_counts = counts[(slice(None), keep)]                   # folds x kept combinations
+        train_n, test_n = train_matrix @ kept_counts, test_matrix @ kept_counts
+        can = (train_n >= min_train) & (test_n >= min_test)         # splits x kept
+        worth = can.sum(axis=0) >= min_splits
+        tried_here = int(can.any(axis=0).sum())
+        if not worth.any():
+            if tried_here:
+                tables.append((dims, None, None, None, None, None, tried_here))
+            continue
+        where = np.array(np.nonzero(keep)).T[worth]
+        mask = np.zeros(options, dtype=bool)
+        mask[tuple(where.T)] = True
+        rows = where.shape[0]
+        order = np.nonzero(mask.ravel())[0]
+        tables.append((dims, code.astype(np.int32), shape, (can[:, worth], test_n[:, worth]), mask, (where, order, rows), tried_here))
+    tried = sum(t[6] for t in tables)
+    active = [t for t in tables if t[1] is not None]
+
+    def scores(table, values: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        dims, code, shape, (can, test_n), mask, _, _ = table
+        sums = contract(code, shape, dims, matrices, values)[(slice(None), mask)]
+        picked = can & ((train_matrix @ sums) > 0)
+        chosen = picked.sum(axis=0)
+        oos_n = (picked * test_n).sum(axis=0)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            score = np.where(chosen >= min_splits, (picked * (test_matrix @ sums)).sum(axis=0) / np.maximum(oos_n, 1), np.nan)
+        return score, oos_n, chosen
+
     best_real = float("-inf")
     found: list[tuple] = []
-    for dims, counts, keep in tables:
-        sums = table_counts(codes, fold, n_folds, dims, matrices, y)
-        score, oos_n, chosen = walk_forward(sums, counts, train_masks, test_masks, min_train, min_test, min_splits)
-        good = keep & np.isfinite(score)
-        if good.any():
+    for table in active:
+        score, oos_n, chosen = scores(table, y)
+        good = np.nonzero(np.isfinite(score))[0]
+        if len(good):
             best_real = max(best_real, float(score[good].max()))
-            for index in zip(*np.nonzero(good)):
-                found.append((float(score[index]), dims, tuple(int(i) for i in index), int(oos_n[index]), int(chosen[index])))
+            where = table[5][0]
+            # ``mask`` lists its combinations in array order, the same order as ``where`` sorted
+            in_order = where[np.lexsort(where.T[::-1])]
+            for i in good:
+                found.append((float(score[i]), table[0], tuple(int(v) for v in in_order[i]), int(oos_n[i]), int(chosen[i])))
     found.sort(key=lambda x: -x[0])
     found = found[:top]
     luck = np.full(shuffles, np.nan)
-    if tables:
+    if active:
         n = len(y)
         for s in range(shuffles):
-            order = np.lexsort((rng.random(n), day))
-            ys = y[order]
+            ys = y[np.lexsort((rng.random(n), day))]
             best = float("-inf")
-            for dims, counts, keep in tables:
-                sums = table_counts(codes, fold, n_folds, dims, matrices, ys)
-                score, _, _ = walk_forward(sums, counts, train_masks, test_masks, min_train, min_test, min_splits)
-                good = keep & np.isfinite(score)
-                if good.any():
-                    best = max(best, float(score[good].max()))
+            for table in active:
+                score = scores(table, ys)[0]
+                if np.isfinite(score).any():
+                    best = max(best, float(np.nanmax(score)))
             luck[s] = best if np.isfinite(best) else np.nan
     return {"tried": tried, "best": best_real if np.isfinite(best_real) else None, "found": found, "luck": luck}
 

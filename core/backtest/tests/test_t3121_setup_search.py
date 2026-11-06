@@ -100,6 +100,19 @@ def test_the_luck_test_flags_a_real_filter_and_not_noise():
     assert any("supertrend" in ss.describe(c[1], c[2]) for c in real["found"][:3])
 
 
+def test_the_search_finds_what_the_slow_walk_finds():
+    train, test = ss.split_masks()
+    codes, y, fold, day = _cell(n=6000, seed=9, edge=0.4)
+    got = ss.search_cell(codes, y, fold, day, 9, train, test, 50, 15, 3, 0, seed=1, max_filters=2, top=5)
+    matrices = [ss.option_matrix(d) for d in ss.DIM_NAMES]
+    for score, dims, index, oos_n, chosen in got["found"]:
+        sums = ss.table_counts(codes, fold, 9, dims, matrices, y)
+        counts = ss.table_counts(codes, fold, 9, dims, matrices)
+        s, n, c = ss.walk_forward(sums, counts, train, test, 50, 15, 3)
+        assert s[index] == pytest.approx(score) and n[index] == oos_n and c[index] == chosen
+    assert got["found"] and got["best"] == pytest.approx(got["found"][0][0])
+
+
 def test_a_shuffle_keeps_each_session_and_its_values():
     day = np.array([1, 1, 1, 2, 2, 3])
     y = np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
