@@ -385,6 +385,7 @@
   const REPLAY_TEXT = Object.freeze({
     start: 'Pick a session date and press "Load session from Kite". The chart opens then (on demand); nothing loads by itself.',
     loading: 'Fetching session from Kite…', noTimeline: 'Replay response is missing its timeline',
+    noOpen: s => `${s} · The session's open time is not known, so no candles are drawn.`,
     empty: s => `${s} · No closed session candles. Select an earlier session.`,
     emptyBox: s => `No closed session candles for ${s}. Pick an earlier session date.`,
     fail: m => `Kite replay unavailable: ${m}`,
@@ -396,12 +397,16 @@
   function replayDefaultDate(nowMs, days) {
     return sessionStep(days, F.todayIst(nowMs), -1).day || '';
   }
-  /** Bars {time, open, high, low, close} of the timeline up to `pos`, grouped by `minutes` from the 09:15 IST open. */
-  function replayBars(timeline, pos, minutes) {
+  /** Bars {time, open, high, low, close} of the timeline up to `pos`, grouped by `minutes` from `sessionOpen`, the day's
+   *  real open 'HH:MM' IST the report names (shared.session.grid_open; T-3149: was a 09:15 literal, wrong on Muhurat 8 Nov
+   *  2026, 14:20). No readable open: no bars (REPLAY_TEXT.noOpen says why), never an assumed grid. */
+  function replayBars(timeline, pos, minutes, sessionOpen) {
+    const clock = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(sessionOpen || ''));
+    if (!clock) return [];
     const rows = (timeline || []).slice(0, Number(pos) + 1), groups = new Map();
     for (const row of rows) {
       const c = row.candle, ts = Date.parse(c.open_time) / 1000;
-      const day = Math.floor((ts + 19800) / 86400) * 86400 - 19800, origin = day + 9 * 3600 + 15 * 60;   // NSE opens at 03:45 UTC
+      const day = Math.floor((ts + 19800) / 86400) * 86400 - 19800, origin = day + Number(clock[1]) * 3600 + Number(clock[2]) * 60;
       const key = origin + Math.floor((ts - origin) / (minutes * 60)) * minutes * 60;
       const item = groups.get(key);
       if (item) { item.high = Math.max(item.high, c.high); item.low = Math.min(item.low, c.low); item.close = c.close; }
