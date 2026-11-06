@@ -209,7 +209,7 @@ export default function SetupTest() {
       </div>
       {['date_from', 'date_to', 'name'].map(path => problemFor(problems, path)).filter(Boolean).map(p => <p className={own.bad} key={p.path}>{p.label}: {p.text}</p>)}
       <label className={own.check}><input type="checkbox" data-testid="setup-nearby-switch" checked={nearby} onChange={e => setNearby(e.target.checked)} />Add nearby settings</label>
-      <p className={own.say}>Also tries the settings around yours, about 10 minutes instead of 2, and counts every one as a try.</p>
+      <p className={own.say}>Also tries the settings around yours. It takes several times longer, and every one counts as a try.</p>
       <div className={own.row}><button type="button" className="ui-btn" data-testid="setup-run" disabled={busy || running || Boolean(held)} onClick={run}>▶ Run this setup</button></div>
       {held ? <p className={own.say} role="status" data-testid="setup-held">{held}</p> : null}
       {running ? <p className={own.say} role="status">A run is going; one at a time.</p> : null}

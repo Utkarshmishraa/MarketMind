@@ -378,6 +378,7 @@ def test_the_verdict_stays_not_proven_however_good_the_sample():
 
 
 def test_the_verdict_fails_closed_without_the_rule():
+    assert "of 30 paper ideas. A setup also has no backtest" in page([qual(1, DAY)])["verdict"]["why"]
     view = page([qual(1, DAY)], cfg=None)
     assert view["verdict"]["word"] == "Not proven" and "could not be read" in view["verdict"]["why"]
     assert view["warnings"][0].startswith("Only 1 idea with a result")

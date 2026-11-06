@@ -163,7 +163,8 @@ def verdict_of(qualifying: list[dict], proof_cfg: dict | None) -> dict:
     proof = type_proof(PROOF_KEY, {PROOF_KEY: record}, [], proof_cfg)
     if proof["proven"]:
         return {"word": PROVEN, "proven": True, "why": proof["line"]}
-    return {"word": NOT_PROVEN, "proven": False, "why": _sentence(str(proof["why"]).partition(": ")[2])}
+    why = _sentence(str(proof["why"]).partition(": ")[2])
+    return {"word": NOT_PROVEN, "proven": False, "why": why if "backtest" in why else f"{why} A setup also has no backtest of its own yet."}
 
 
 def _sentence(text: str) -> str:
@@ -240,7 +241,7 @@ def warnings_of(result: dict, reading: dict, ideas: list[dict], tries: dict, win
     line = reading["as_recorded"]["all"]["qualifies"]
     priced = sum(1 for r in ideas if r["has_result"])
     out = [f"Exploratory: this kind of setup was chosen after seeing {winners_day}, so these days are the ones it was chosen on. Nothing here is proof.",
-           "Paper fills on real recorded option prices, not your trades. No option price here is modelled.",
+           "Paper fills on real recorded option prices, not your trades.",
            f"Try number {tries['total']} of this kind of setup: more tries mean more chance of a lucky result."]
     if enough is None or priced < enough:
         out.insert(0, f"Only {priced} idea{'' if priced == 1 else 's'} with a result: too few to trust.")
