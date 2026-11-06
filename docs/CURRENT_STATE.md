@@ -15,18 +15,18 @@
 | jobs | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed |
 | market-data | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed |
 | trades | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed |
-| web | `f7228204` | 6 Nov 06:47 IST | deploy/gate of f7228204, check passed |
+| web | `a5841dc0` | 6 Nov 07:03 IST | deploy/gate of a5841dc0, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 6 Nov 07:03 IST · `a5841dc0` · deployed (web), check passed · web at a5841dc0; no ticket names this commit
 - 6 Nov 06:47 IST · `f7228204` · deployed, check passed · T-2873, T-3018, T-3019, T-3020, T-3026
 - 6 Nov 06:04 IST · `0e845832` · deployed, check passed · T-1044, T-2766, T-2994, T-3006
 - 6 Nov 05:55 IST · `1e3d2313` · deployed, check passed · T-2757, T-3009, T-3010
 - 6 Nov 05:38 IST · `47b65e35` · deployed (ideas), check passed · T-2943, T-3013
-- 6 Nov 05:31 IST · `ba33bc62` · deployed (ai), check passed · T-2668
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (62):
+**Open P0/P1 tickets** (63):
 
 - T-2897 P0 (in review): After an add a held leg shows three different risk figures (NIFTY26NOV24500CE 5 Nov 11:03: risk_at_stop Rs 11…
 - T-1581 P1 (blocked): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
@@ -53,7 +53,7 @@
 - T-2757 P1 (in review): Staged T1 at 1.5 R doubles ideas passing the live cost_share loss filter (CE dev trades 22.7k -> 43.0k): revi…
 - T-2759 P1 (todo): EMA 9/20 vs 9/21 study done (64 variants, both indices, 5m/15m): no variant supported; 5m loses 0.16-0.77 R/t…
 - T-2762 P1 (in review): Confirmation groups (mandate 4.1-4.2): 7 groups, one vote each, stored at signal time, trend-contradiction wa…
-- … and 37 more (Development page)
+- … and 38 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 

@@ -221,7 +221,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   const deskLine = !view.desk && !view.readFailures?.monitor?.error
     ? <span role="status" aria-busy="true">Reading waiting ideas…</span>
     : view.desk?.count ? <a href="/orchestrator">{view.desk.count} waiting ›</a> : <span className={styles.dim}>No idea waiting</span>;
-  cards.push({id: 'desk', title: 'Ideas on the Desk', urgency: 'act', ...(view.desk?.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
+  cards.push({id: 'desk', title: 'Ideas on the Desk', urgency: 'act', calm: !view.desk?.count, ...(view.desk?.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
     body: <p className={styles.line} data-testid="desk-waiting">{deskLine}</p>});
   // T-1448: the day's NIFTY plan in every phase; its drawer keeps the status, set time, next levels, contracts and history
   const planBody = view.planCard ? <NiftyPlanCard view={view.planCard} />
