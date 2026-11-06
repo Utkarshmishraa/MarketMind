@@ -38,7 +38,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import shared.session
-from shared.contracts.kite_history import HISTORY_COMPLETE_GRACE_SECONDS
+from shared.contracts.kite_history import HISTORY_COMPLETE_GRACE_SECONDS, known_grid_open
 from ideas.ideas.series import IST, Bar, untrack
 
 INTERVAL_MINUTES = {"1m": 1, "3m": 3, "5m": 5, "15m": 15, "60m": 60}
@@ -48,18 +48,25 @@ _LAST_SECOND = timedelta(seconds=1)
 ANSWERED_GRACE = timedelta(seconds=HISTORY_COMPLETE_GRACE_SECONDS)
 
 
-def _grid(interval: str, at: datetime) -> tuple[datetime, datetime, timedelta]:
-    """(``at`` in IST, the day's 09:15-IST bar-grid anchor, the bar length) of ``interval``; a naive ``at`` is IST."""
+def _grid(interval: str, at: datetime) -> tuple[datetime, datetime | None, timedelta]:
+    """(``at`` in IST, the anchor of the day's bar grid, the bar length) of ``interval``; a naive ``at`` is IST. T-3149:
+    the anchor is the day's real open (shared.session.grid_open; was a 09:15 literal), None when the day's times are not
+    known (known_grid_open)."""
     local = at.astimezone(IST) if at.tzinfo else at.replace(tzinfo=IST)
-    anchor = local.replace(hour=9, minute=15, second=0, microsecond=0)
+    opened = known_grid_open(local.date())
+    anchor = None if opened is None else local.replace(hour=opened.hour, minute=opened.minute, second=0, microsecond=0)
     return local, anchor, timedelta(minutes=INTERVAL_MINUTES[interval])
 
 
 def last_completed_open(interval: str, now: datetime) -> datetime:
-    """Open (IST) of the last bar of ``interval`` that has closed by ``now``. Kite's intraday bars open on a grid
-    anchored at 09:15 IST (60m bars at 09:15, 10:15, ...), so the bar holding ``now`` opens at ``now`` aligned down to
-    that grid and the one before it is the last closed bar. A naive ``now`` is read as IST."""
+    """Open (IST) of the last bar of ``interval`` that has closed by ``now``, on the day's grid: the bar holding ``now``
+    opens at ``now`` aligned down to the anchor (09:15 on a regular day: 60m bars at 09:15, 10:15, ...; Muhurat 8 Nov 2026:
+    14:20, 15:20) and the one before it is the last closed bar. A naive ``now`` is read as IST. What Kite sends for a
+    special session is kept as sent (bars are judged closed on their own open: is_closed); these only bound what is
+    asked. T-3149: on a day of unknown times no bar of that day counts as closed (the window ends before the day)."""
     local, anchor, step = _grid(interval, now)
+    if anchor is None:
+        return local.replace(hour=0, minute=0, second=0, microsecond=0) - step
     return anchor + step * ((local - anchor) // step) - step
 
 
@@ -71,10 +78,10 @@ def completed_end(interval: str, now: datetime) -> datetime:
 
 
 def first_open_from(interval: str, at: datetime) -> datetime:
-    """Open (IST) of the first bar of ``interval`` that opens at or after ``at`` (the 09:15-IST grid of
-    ``last_completed_open``). A naive ``at`` is read as IST."""
+    """Open (IST) of the first bar of ``interval`` that opens at or after ``at`` (the grid of ``last_completed_open``).
+    A naive ``at`` is read as IST. A day of unknown times has no grid: ``at`` itself."""
     local, anchor, step = _grid(interval, at)
-    return anchor - step * ((anchor - local) // step)
+    return local if anchor is None else anchor - step * ((anchor - local) // step)
 
 
 async def read_closed(read, token: int, interval: str, start: datetime, now: datetime) -> list:
