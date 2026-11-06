@@ -57,7 +57,7 @@ def test_a_store_that_had_the_summaries_table_loses_it(tmp_path, monkeypatch):
     conn = store.connect()
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     conn.close()
-    assert "news_ai_summaries" not in tables
+    assert "news_ai_summaries" in tables   # kept, unread: D: data goes only behind a verified E: copy (owner 6 Nov)
 
 
 def test_the_embed_route_queues_the_vectors_for_the_jobs_client_only(news, tmp_path, monkeypatch):
