@@ -118,6 +118,11 @@ def test_t2892_every_stream_mode_history_read_says_why():
             "option_history_behind")
     assert [[e.counters[k] for k in whys] for e in (unknown, starting, head, behind)] == [
         [1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
+    backing_off = Engine(None)
+    backing_off._down_until = 60.0                          # T-3172: the engine is down, the contract may be on it
+    read(backing_off, History(), T0, T0 + 9 * MIN, bar_source.STREAM)
+    assert (backing_off.counters["option_history_engine_backoff"],
+            backing_off.counters["option_history_not_on_stream"]) == (1, 0)
     for e in (unknown, starting, head, behind):
         assert sum(e.counters[k] for k in whys) == e.counters["option_history_reads"] == 1
 

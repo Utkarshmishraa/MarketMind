@@ -339,7 +339,7 @@ function handle(req, res) {
   if (p === '/api/ideas/alerts/history/marks') return json(res, {ok: true});
   if (p === '/api/ideas/session-outcomes') return json(res, {session: 'SIMULATED', as_of: iso(0), note: 'SIMULATED fixture', summary: {counts: {triggered: 1, t1_before_stop: 1, entered: 1}, win_rate: 1, net_rupees_1_lot: 900, rupees_known: 1, by_family: {ORB: {t1: 1, stop_first: 0, expired: 0, open: 0}}, by_reason: {}, excluded_from_live: {SIMULATED: 1}},
     items: [{idea_id: 'oc1', tradingsymbol: 'NIFTY26OCT25100CE', symbol: 'NIFTY', family: 'ORB', entry: 100, stop: 80, targets: [130], outcome: 'T1_BEFORE_STOP', r_multiple: 1.5, net_rupees_1_lot: 900, gross_rupees_1_lot: 950, costs_rupees_1_lot: 50, provenance: 'SIMULATED', entry_at: iso(90)}]});
-  // T-1607: Review › Diagnostics (decision audit trail), Markets (entry alerts), Operations and Day replay (SIMULATED)
+  // T-1607: Review › Diagnostics (decision audit trail), Markets (entry alerts) and Operations (SIMULATED)
   if (p === '/api/ideas/history') return json(res, {items: [
     {decision_id: 'SIM-d2', created_at: iso(5), decision: 'CONTEXT', data_confidence: 'HIGH', data_conflict: false, reasons: ['SIMULATED EMA stack bullish', 'SIMULATED above VWAP'], methodology_version: 'sim-1'},
     {decision_id: 'SIM-d1', created_at: iso(20), decision: 'NO_TRADE', data_confidence: 'PARTIAL', data_conflict: true, reasons: ['SIMULATED providers disagree'], methodology_version: 'sim-1'}], limit: 20, offset: 0, view: 'list'});

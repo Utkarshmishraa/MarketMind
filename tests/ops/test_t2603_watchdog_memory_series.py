@@ -18,7 +18,7 @@ ROWS = [{"name": "marketmind-prod-ideas", "service": "ideas", "status": "running
         {"name": "marketmind-prod-trades", "service": "trades", "status": "exited", "health": None}]
 IDS = {"ideas": {"started_at": "2026-11-02T03:45:00Z"}, "collector": {"started_at": "2026-11-01T03:00:00Z"},
        "trades": {"started_at": "2026-11-01T03:00:00Z"}}
-STATS = "marketmind-prod-ideas\t463.2MiB / 4GiB\nmarketmind-prod-feed-collector\t1.2GiB / 2GiB\n"
+STATS = "marketmind-prod-ideas\t463.2MiB / 4GiB\t12.50%\nmarketmind-prod-feed-collector\t1.2GiB / 2GiB\t40.00%\n"
 
 
 class FakeDocker:
@@ -33,8 +33,8 @@ class FakeDocker:
 def test_docker_stats_sizes_are_read_in_mb():
     assert wd.mem_mb("463.2MiB") == 463.2 and wd.mem_mb("4GiB") == 4096.0 and wd.mem_mb("1.3GB") == 1331.2
     assert wd.mem_mb("512KiB") == 0.5 and wd.mem_mb("--") is None
-    assert wd.parse_stats(STATS + "bad line\n") == {"marketmind-prod-ideas": (463.2, 4096.0),
-                                                    "marketmind-prod-feed-collector": (1228.8, 2048.0)}
+    assert wd.parse_stats(STATS + "bad line\n") == {"marketmind-prod-ideas": (463.2, 4096.0, 12.5),
+                                                    "marketmind-prod-feed-collector": (1228.8, 2048.0, 40.0)}
 
 
 def test_a_sample_at_each_container_start_then_hourly_and_never_for_a_stopped_one():
@@ -50,12 +50,13 @@ def test_the_step_appends_names_and_numbers_only_and_waits_an_hour(tmp_path):
     docker, state, new = FakeDocker(), {}, {}
     note = wd.memory_series_step(ROWS, IDS, state, new, NOW, CFG, state_dir=tmp_path, dry_run=False, docker=docker)
     assert note["sampled"] == ["collector", "ideas"]
-    assert docker.calls == [("stats", "--no-stream", "--format", "{{.Name}}\t{{.MemUsage}}",
+    assert docker.calls == [("stats", "--no-stream", "--format", "{{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}",
                              "marketmind-prod-feed-collector", "marketmind-prod-ideas")]
     rows = [json.loads(x) for x in (tmp_path / "memory.jsonl").read_text(encoding="utf-8").splitlines()]
-    assert {tuple(sorted(r)) for r in rows} == {("at", "limit_mb", "name", "service", "started_at", "used_mb", "why")}
+    assert {tuple(sorted(r)) for r in rows} == {("at", "cpu_pct", "limit_mb", "name", "service", "started_at", "used_mb", "why")}
     assert [(r["service"], r["used_mb"], r["limit_mb"], r["why"]) for r in rows] == [
         ("collector", 1228.8, 2048.0, "start"), ("ideas", 463.2, 4096.0, "start")]
+    assert [r["cpu_pct"] for r in rows] == [40.0, 12.5]   # T-2991
     # the next minute: nothing is due, Docker is not asked
     again = FakeDocker()
     wd.memory_series_step(ROWS, IDS, new, {}, NOW + 60, CFG, state_dir=tmp_path, dry_run=False, docker=again)

@@ -4,7 +4,6 @@
 //   Run a recorded day   the label (TEST / HISTORICAL REPLAY, SIMULATED), the change-freeze window, the day picker and
 //                        Run this day (or why it cannot run now)
 //   Runs                 one row per run: state chip, day, what it found; a finished run opens on the Desk
-//   Day replay           the NIFTY day replay chart (wide)
 // The run model is the Desk's shared one (desk-review testDayView); nothing here approves, sizes or places a trade.
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
@@ -12,7 +11,6 @@ import {PageLayout, Chip} from '@/components/ui';
 import {useTestMode} from '@/hooks/useTestMode';
 import {getJson} from '@/lib/get-json';
 import {REVIEW, deskApi} from '@/components/desk/desk-core';
-import BacktestDayReplay from './BacktestDayReplay';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';
 import own from './BacktestScreens.module.css';
@@ -70,7 +68,6 @@ export default function BacktestTestDayRuns() {
         value: String(row.state || 'unknown').replace('_', ' ').charAt(0) + String(row.state || 'unknown').replace('_', ' ').slice(1).toLowerCase(), level: STATE_LEVEL[row.state], sentence: row.text,
         action: row.canShow ? <a className="ui-btn" href={`/orchestrator?testRun=${encodeURIComponent(row.id)}`}>Show on the Desk</a> : null}))} />
       : <p className={own.line} title={REVIEW.TEST_DAY_TEXT.none}>No day tested yet</p>},
-    {id: 'replay', title: 'Day replay', w: 2, urgency: 'info', provenance: provenanceLabel('REPLAY', 'market'), body: <BacktestDayReplay />},
   ];
   return <main className={own.screen} data-page="backtest-test-day-runs">
     <h1 className="ui-sr">Backtest · Test a day</h1>

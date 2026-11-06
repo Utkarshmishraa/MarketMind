@@ -16,6 +16,7 @@ import pytest
 from ideas import rule_version
 from ideas.ideas import own_levels
 from ideas.ideas.equity import daily_contexts
+from ideas.ideas.index_targets import NIFTY as NIFTY_TARGET
 from ideas.ideas.lifecycle import open_idea
 from ideas.ideas.params import load_params
 from ideas.ideas.series import Bar
@@ -40,11 +41,11 @@ def _equity(entry: float = 100.0, stop: float = 95.0, target: float = 110.0, ses
                      reasons=["SIMULATED"], opened_session=session, score=9.0)
 
 
-def _option(entry: float = 50.0, stop: float = 40.0, targets: tuple = (60.0, 70.0, 80.0)):
-    return open_idea(idea_id="sim-apollo-ce", kind="OPTION", symbol="APOLLOHOSP", side="BUY", family="INTRADAY_BREAKOUT",
+def _option(entry: float = 50.0, stop: float = 40.0, targets: tuple = (60.0, 70.0, 80.0), symbol: str = "APOLLOHOSP"):
+    return open_idea(idea_id="sim-apollo-ce", kind="OPTION", symbol=symbol, side="BUY", family="INTRADAY_BREAKOUT",
                      horizon="OPTION", entry=entry, entry_at=at_ist(APOLLO_DAY, "11:00"), stop=stop,
                      targets=list(targets), reasons=["SIMULATED"], opened_session=APOLLO_DAY, contract=dict(CONTRACT),
-                     underlying_invalidation=None)
+                     underlying_invalidation=None if symbol == "APOLLOHOSP" else 24000.0)
 
 
 def _versions(monkeypatch, version: str) -> None:
@@ -270,6 +271,19 @@ class _Pass:
 
 def _seed(run: _Pass, monkeypatch, first, disagreeing, session: date) -> None:
     _kept_on_own_levels(run.service.store, monkeypatch, first, disagreeing, session)
+
+
+def test_t3160_an_index_option_reads_its_spot_series_under_the_spot_name(tmp_path, monkeypatch):
+    """T-3160: the card says "NIFTY", the bars are the NIFTY 50 token, and the catalogue holds no index: no spot series,
+    so the invalidation exit never saw the underlying."""
+    run = _Pass(tmp_path, monkeypatch, {777: [_bar(APOLLO_DAY, "11:00", 45, 46, 39, 41)],
+                                        NIFTY_TARGET.token: [_bar(APOLLO_DAY, "11:00", 100, 101, 99, 100)]})
+    _seed(run, monkeypatch, _option(symbol="NIFTY"), _option(entry=30.0, stop=20.0, symbol="NIFTY"), APOLLO_DAY)
+    seen = []
+    monkeypatch.setattr(own_levels, "advance", lambda idea, bars, minutes, now, params, contexts, spot: seen.append(spot))
+    run.run()
+    assert (NIFTY_TARGET.token, "5m", at_ist(APOLLO_DAY, "09:15")) in run.requests
+    assert seen == [run.bars[NIFTY_TARGET.token]]
 
 
 def test_the_slow_pass_step_advances_only_kept_ideas_and_records_once(tmp_path, monkeypatch):

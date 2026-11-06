@@ -8607,7 +8607,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/reliability_day.py, class: OPERATIONS, names: ["TTL_SECONDS", "SNAPSHOT_TIMEOUT_S", "MAX_HTTP_ROWS", "MAX_CACHED_DAYS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/reliability_day.py, class: DISPLAY, names: ["WITHDRAWN_WITHIN_S", "AFTER_RESTART_S", "MIN_READS"],
+  - {file: core/ideas/reliability_day.py, class: DISPLAY, names: ["WITHDRAWN_WITHIN_S", "AFTER_RESTART_S", "MIN_READS", "MEMORY_WARM_UP_S"],
      reason: "T-2443: the windows the System > Health daily reliability numbers count in (reliability review 30 Oct: alerts withdrawn within 60 s, first reads in the 5 minutes after a restart, at least 5 reads before a restart is judged); information only, no trading value, no gate reads them"}
   - {file: core/ideas/room_today.py, class: DISPLAY, names: ["NEAR_SHARE", "MAX_RUPEES"],
      reason: "T-2509: the Desk Room today turns amber once the room left is at or under a quarter of your own daily-loss limit (the same share as the web reader lib/room-today.js), and an input bound on the limit you type (a typo guard); warning colour only, no gate, alert or approval reads them (D-006)"}

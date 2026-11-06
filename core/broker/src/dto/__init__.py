@@ -10,11 +10,7 @@ from .canonical_contracts import (
     ValidationStatus,
 )
 from .news_dto import (
-    DedupeCluster,
-    DedupeRequest,
-    DedupeResponse,
     Recommendation,
-    Story,
 )
 from .domain_dto import (
     AuditResponse,
@@ -57,9 +53,6 @@ from .research_dto import (
 __all__ = [
     "AuditResponse",
     "CanonicalBaseDTO",
-    "DedupeCluster",
-    "DedupeRequest",
-    "DedupeResponse",
     "FreshnessStatus",
     "FNOAnalyticsDTO",
     "FNOContractDTO",
@@ -97,6 +90,5 @@ __all__ = [
     "RiskVerdictDTO",
     "SettingsResponse",
     "SignalDTO",
-    "Story",
     "ValidationStatus",
 ]

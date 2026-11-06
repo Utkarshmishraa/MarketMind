@@ -49,6 +49,8 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
+from ideas import stage_timing
+
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
 monotonic = time.monotonic           # tests and benchmarks replace it
@@ -196,10 +198,11 @@ class MonitorSnapshot:
         self.stats["builds"] += 1
         result = await self.build(key)
         done = monotonic()
+        stages = dict(stage_timing.current() or {})   # T-3065: this task's build; the read names the step that waited
         config = result.get("config") or {}
         active = result.get("active")
         entry = {"result": result, "built_mono": done, "built_at": datetime.now(timezone.utc).isoformat(),
-                 "build_seconds": round(done - started, 3), "changes": flight.changes, "generation": flight.generation,
+                 "build_seconds": round(done - started, 3), "stages": stages, "changes": flight.changes, "generation": flight.generation,
                  "started_wall": started_wall,
                  "idle": isinstance(active, list) and not active, "renders": {}, "aged": {},
                  "poll_seconds": float(config.get("poll_seconds") or 15.0),
@@ -296,7 +299,7 @@ class MonitorSnapshot:
         suffix = json.dumps(meta, separators=(",", ":")).encode()
         if body.endswith(b"}") and body != b"{}":
             body = body[:-1] + b',"snapshot":' + suffix + b"}"
-        return body, etag, how, meta
+        return body, etag, how, {**meta, "stages": entry["stages"]}   # not in the body: request timing only
 
     def _encode(self, entry: dict, view: str | None) -> tuple[dict, bytes, str]:
         started = time.perf_counter()

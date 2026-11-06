@@ -3,30 +3,6 @@ from typing import Any, Dict, List
 from pydantic import BaseModel
 
 
-class Story(BaseModel):
-    id: str
-    title: str
-    description: str = ""
-    source: str = ""
-    publishedAt: str = ""
-
-
-class DedupeRequest(BaseModel):
-    stories: List[Story]
-    title_similarity_threshold: float = 0.72
-
-
-class DedupeCluster(BaseModel):
-    clusterId: str
-    representativeId: str
-    storyIds: List[str]
-    sourceCount: int
-
-
-class DedupeResponse(BaseModel):
-    clusters: List[DedupeCluster]
-
-
 class Recommendation(BaseModel):
     priority: str
     reason: str

@@ -199,3 +199,21 @@ def test_the_sunday_check_says_which_grid_kite_is_on():
     assert session_grid_check("15minute", [datetime(2026, 11, 6, 9, 15)]) is None     # a normal day: nothing to check
     assert session_grid_check("15minute", []) is None
     assert session_grid_check("day", [naive(0, 0)]) is None
+
+
+def test_t3162_confirmation_buckets_from_the_real_open():
+    from ideas.ideas import confirmation
+    from ideas.ideas.series import Bar
+
+    def ones(day, hh, mm, n):
+        return [Bar(at(day, hh, mm) + timedelta(minutes=i), 100.0, 101.0, 99.0, 100.0, 1.0) for i in range(n)]
+    clock = lambda bars: [b.ts.strftime("%H:%M") for b in bars]   # noqa: E731
+    assert clock(confirmation.bucket_bars(ones(MUHURAT, 14, 20, 30), at(MUHURAT, 14, 50), 15)) == ["14:20", "14:35"]
+    assert clock(confirmation.bucket_bars(ones(NORMAL, 9, 15, 30), at(NORMAL, 9, 45), 15)) == ["09:15", "09:30"]
+
+
+def test_t3162_confirmation_has_no_bars_on_a_day_of_unknown_times(pending_day):
+    from ideas.ideas import confirmation
+    from ideas.ideas.series import Bar
+    bars = [Bar(at(PENDING, 10, i), 100.0, 101.0, 99.0, 100.0, 1.0) for i in range(10)]
+    assert confirmation.bucket_bars(bars, at(PENDING, 11, 0), 5) == []

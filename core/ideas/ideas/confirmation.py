@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from shared.contracts import indicators as mi
+from shared.contracts.kite_history import known_grid_open
 from shared.observability.percentile import percent_rank
 from ideas.clock import ist_hhmm
 from ideas.ideas.series import IST, Bar
@@ -122,17 +123,20 @@ def parse_settings(raw: dict) -> dict | None:
 
 # ── bars ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 def bucket_bars(bars_1m: Iterable[Bar], at: datetime, minutes: int = 5) -> list[Bar]:
-    """Closed 1-minute bars -> the ``minutes`` bars that ended by ``at``, on the clock grid of ``minutes`` (the IST
-    minute of the day rounded down: the grid Kite's 5- and 15-minute bars use, since the session opens on it). Like
-    Kite, a bucket is built from the minutes that traded."""
+    """Closed 1-minute bars -> the ``minutes`` bars that ended by ``at``, from the day's real open (T-3162: the one grid,
+    shared.session.grid_open; the clock grid put Muhurat's 14:20 open in a 14:15 bucket). A day of unknown times has no
+    bars. Like Kite, a bucket is built from the minutes that traded."""
     step = timedelta(minutes=minutes)
     groups: dict[datetime, list[Bar]] = {}
     for bar in sorted(bars_1m or [], key=lambda b: b.ts):
         if bar.ts + timedelta(minutes=1) > at:
             continue
         local = bar.ts.astimezone(IST).replace(second=0, microsecond=0)
-        midnight = local.replace(hour=0, minute=0)
-        start = midnight + ((local - midnight) // step) * step
+        opened = known_grid_open(local.date())
+        if opened is None:
+            continue
+        anchor = local.replace(hour=opened.hour, minute=opened.minute)
+        start = anchor + ((local - anchor) // step) * step
         groups.setdefault(start, []).append(bar)
     return [Bar(start, g[0].open, max(b.high for b in g), min(b.low for b in g), g[-1].close, sum(b.volume for b in g))
             for start, g in sorted(groups.items()) if start + step <= at]

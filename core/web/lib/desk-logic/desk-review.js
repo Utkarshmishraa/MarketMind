@@ -380,50 +380,8 @@
   /** The TEST line while the Desk shows a Test-a-day run at the slider time. */
   const testDayBanner = (run, atMs) => `TEST DATA · Test a day of ${run.session} at ${F.istClock(new Date(atMs).toISOString())} IST (${REPLAY_WORDS}) · never forwarded, never approvable · press Live to return`;
 
-  // ── T-1607: Day replay (POST /replay/kite), one set of rules for both Desks (replay-view.js and the React Desk) ─────
-  const REPLAY_TFS = Object.freeze([[5, '5m'], [15, '15m'], [60, '1h']]);
-  const REPLAY_TEXT = Object.freeze({
-    start: 'Pick a session date and press "Load session from Kite". The chart opens then (on demand); nothing loads by itself.',
-    loading: 'Fetching session from Kite…', noTimeline: 'Replay response is missing its timeline',
-    noOpen: s => `${s} · The session's open time is not known, so no candles are drawn.`,
-    empty: s => `${s} · No closed session candles. Select an earlier session.`,
-    emptyBox: s => `No closed session candles for ${s}. Pick an earlier session date.`,
-    fail: m => `Kite replay unavailable: ${m}`,
-    failBox: m => `No replay chart: the historical candles come from Kite and Kite is not available (${m}). Log in from Settings → Connect Zerodha, then press Load. Recorded sessions can still be reviewed under Triggered → Replay.`,
-  });
-  /** The session before today (IST) that the Day replay offers first (YYYY-MM-DD), from the served session days
-   *  (schedule.session_days.days); '' when they cannot say (the trader picks). Time-awareness G10 #3: was the UTC date of
-   *  `now - 24 h` with a weekday skip (before 05:30 IST "yesterday" was two days back; holidays were offered). */
-  function replayDefaultDate(nowMs, days) {
-    return sessionStep(days, F.todayIst(nowMs), -1).day || '';
-  }
-  /** Bars {time, open, high, low, close} of the timeline up to `pos`, grouped by `minutes` from `sessionOpen`, the day's
-   *  real open 'HH:MM' IST the report names (shared.session.grid_open; T-3149: was a 09:15 literal, wrong on Muhurat 8 Nov
-   *  2026, 14:20). No readable open: no bars (REPLAY_TEXT.noOpen says why), never an assumed grid. */
-  function replayBars(timeline, pos, minutes, sessionOpen) {
-    const clock = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(sessionOpen || ''));
-    if (!clock) return [];
-    const rows = (timeline || []).slice(0, Number(pos) + 1), groups = new Map();
-    for (const row of rows) {
-      const c = row.candle, ts = Date.parse(c.open_time) / 1000;
-      const day = Math.floor((ts + 19800) / 86400) * 86400 - 19800, origin = day + Number(clock[1]) * 3600 + Number(clock[2]) * 60;
-      const key = origin + Math.floor((ts - origin) / (minutes * 60)) * minutes * 60;
-      const item = groups.get(key);
-      if (item) { item.high = Math.max(item.high, c.high); item.low = Math.min(item.low, c.low); item.close = c.close; }
-      else groups.set(key, {time: key, open: c.open, high: c.high, low: c.low, close: c.close});
-    }
-    return [...groups.values()].sort((a, b) => a.time - b.time);
-  }
-  /** The detail lines under the chart for the timeline row at the replay time. */
-  function replayDetail(row) {
-    if (!row) return '';
-    const bc = row.broader_context || {};
-    return `${F.istClock(row.timestamp)} IST · NIFTY ${row.spot}\n5m ${row.regime} · 15m ${(bc['15m'] && bc['15m'].trend) || 'unavailable'} · 1h ${(bc['60m'] && bc['60m'].trend) || 'unavailable'}\nRecorded: ${(row.recorded_decisions || []).map(d => d.decision).join(', ') || 'none'} · eligibility ${row.trade_eligibility}\nMissing evidence: ${(row.blocks || []).join(', ')}\nHigher timeframe candles are reconstructed through the selected replay time; the last may be partial. Decisions remain based on closed original candles.`;
-  }
-  const replaySummary = (d, session) => `${session} · ${d.summary.candles_replayed} candles · ${d.summary.recorded_alerts} recorded alerts. Ctrl + scroll to zoom, drag to pan. ${(d.limitations || []).join(' ')}`;
-
   const VIEWS = {outcomesView, quietView, dayStoryView, flawsView, candidatesView, CANDIDATE_TEXT, alertsView, alertsCsvHref,
-    watchingView, testDayView, testDaySteps, testDayLatest, testDayNoRun, testDayFirstStep, testDayEmpty, testDayBanner, TEST_DAY_TEXT, REPLAY_TFS, REPLAY_TEXT, replayDefaultDate, replayBars, replayDetail, replaySummary};
+    watchingView, testDayView, testDaySteps, testDayLatest, testDayNoRun, testDayFirstStep, testDayEmpty, testDayBanner, TEST_DAY_TEXT};
   // T-2507: `?review=alerts|today` (the alert rail's "see all", the Dashboard's "Ideas today") opens the Review on that
   // section; the id or null
   function sectionFromSearch(search) {

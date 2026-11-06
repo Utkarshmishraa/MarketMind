@@ -143,9 +143,11 @@ def default_labeller() -> Callable[..., dict]:
     rules = dict(load_validation().get("labelling", {}))
     sessions = int(rules.get("horizon_sessions", 1))
 
-    def label(entry, stop, targets, lot_size, bars, entry_at, lots=1):
+    def label(entry, stop, targets, lot_size, bars, entry_at, lots=1, symbol=None):
         window, until = horizon_bars(bars, entry_at, sessions)
-        bound = {**rules, "until": until} if until is not None else dict(rules)
+        bound = {**rules, "symbol": symbol}   # T-3166: the measured costs are per name; none gives no net (T-3132)
+        if until is not None:
+            bound["until"] = until
         return outcomes.label_option_trade(entry, stop, targets, lot_size, window, entry_at, costs,
                                            bound, lots=lots)
     label.costs_version = costs.get("config_version")
@@ -273,7 +275,7 @@ def build_dataset(config: dict, sessions: list[date] | None = None, ideas: list[
         else:
             bars = [b for b in market.option_label_bars(row["contract"] or "") if b.session >= signal.session]
             result = labeller(signal.entry, signal.stop, info["targets"], signal.lot_size, bars, entry_at,
-                              lots=config["dataset"]["lots"])
+                              lots=config["dataset"]["lots"], symbol=signal.symbol)
             outcome = result.get("outcome")
             row.update(outcome=outcome, label=LABELLED.get(outcome), net_rupees=result.get("net_rupees"),
                        r_multiple=result.get("r_multiple"))
