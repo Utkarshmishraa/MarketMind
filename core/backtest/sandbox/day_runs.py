@@ -21,8 +21,8 @@ someone pressed the button): the after-close chain's job ``test_day_run`` (confi
 (``daily``), plus at most one recent recorded day that has no run yet. Jobs cannot write the decisions-owned spool, so
 such a run's request lives in its own run folder (``request.json``); ``all_runs`` reads both. A failed or refused day
 exits non-zero: the chain summary and the page both say so. ``days_view`` is the page's one row per recorded day,
-including why a day has no run. Each finished run keeps its report; only the newest ``KEEP_DESK_STORES`` keep their
-sandbox database (a copy of the decisions store per run, derived data a run recreates).
+including why a day has no run. Each finished run keeps its report and its sandbox database (owner 6 Nov: data on D: is
+deleted only behind a verified copy on E:; T-3112 owns that cleanup).
 
 Every answer is labelled SIMULATED / TEST. Sandbox only: temporary stores in the run folder, never the live store
 (opened read-only to be copied), never Kite. Nothing here places, modifies or cancels an order.
@@ -33,7 +33,6 @@ import argparse
 import json
 import math
 import os
-import shutil
 import sqlite3
 import subprocess
 import sys
@@ -54,7 +53,6 @@ MIA = Path(__file__).resolve().parents[2]
 MEMORY_BUDGET_MB = 2048
 TIMEOUT_S = 3600       # one step (run or report) stops after this; a full day measured 24 min on 24 Oct (T-1595)
 ABANDONED_AFTER_S = 2 * TIMEOUT_S + 600   # T-3101: RUNNING longer than both steps' limits: its worker is gone
-KEEP_DESK_STORES = 5   # T-3101: finished runs that keep their sandbox database (the Desk TEST slider); reports stay
 BACKFILL_DAYS = 10     # T-3101: how far back the chain fills a recorded day with no run, one day per night
 DAYS_SHOWN = 30
 CONFIG_ERROR = 2       # batches.yaml config_error_exit_codes: no runs folder configured
@@ -400,17 +398,6 @@ def _start_scheduled(day: str, now: datetime, runs: Path, runner=None, refused: 
     return _execute(req, now, runs, runner)
 
 
-def prune_desk_stores(requests: Path | None, runs: Path, keep: int = KEEP_DESK_STORES) -> list[str]:
-    """Finished runs beyond the newest ``keep`` lose their sandbox database (a copy of the decisions store each, which
-    a new run of that day recreates); status, manifest and report stay, so the day's result stays on the page."""
-    done = [r for r in all_runs(requests, runs) if r["state"] not in OPEN_STATES and r.get("desk_store")]
-    dropped = []
-    for run in done[keep:]:
-        shutil.rmtree(runs / run["run_id"] / Path(SANDBOX_DB).parent, ignore_errors=True)
-        dropped.append(run["run_id"])
-    return dropped
-
-
 def daily(session: str, now: datetime | None = None, *, requests: Path | None = None, runs: Path | None = None,
           runner=None, days: list[str] | None = None, backfill_days: int = BACKFILL_DAYS) -> list[dict]:
     """T-3101: the chain's run: ``session`` unless it already has a finished run, then at most one recent recorded day
@@ -434,7 +421,6 @@ def daily(session: str, now: datetime | None = None, *, requests: Path | None = 
         missing = [d for d in recorded[:backfill_days] if d not in have]
         if missing:   # the newest missing day; the next night takes the next one
             ran.append(_start_scheduled(missing[0], clock(), runs, runner))
-    prune_desk_stores(requests, runs)
     return ran
 
 

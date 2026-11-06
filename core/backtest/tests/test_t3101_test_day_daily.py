@@ -109,17 +109,6 @@ def test_every_recorded_day_says_what_happened_or_why_not():
     assert all("reason" in r for r in day_runs.days_view(DAYS, []))
 
 
-def test_only_the_newest_runs_keep_their_sandbox_store_and_every_report_stays(spool):
-    requests, runs = spool
-    for i in range(3):
-        rid = f"2026-10-2{i}_20261020T00000{i}Z"
-        day_runs._write_json(runs / rid / day_runs.REQUEST_FILE, {"run_id": rid, "session": f"2026-10-2{i}", "requested_at": "x"})
-        day_runs._write_json(runs / rid / day_runs.STATUS_FILE, {"state": day_runs.DONE})
-        day_runs._write_json(runs / rid / "report.json", {"label": "SIMULATED"})
-        (runs / rid / "sandbox").mkdir()
-        (runs / rid / day_runs.SANDBOX_DB).write_text("db")
-    assert day_runs.prune_desk_stores(requests, runs, keep=2) == ["2026-10-20_20261020T000000Z"]
-    gone = runs / "2026-10-20_20261020T000000Z"
-    assert not (gone / "sandbox").exists() and json.loads((gone / "report.json").read_text())["label"] == "SIMULATED"
-    rows = {r["session"]: r["desk_store"] for r in day_runs.all_runs(requests, runs)}
-    assert rows == {"2026-10-22": True, "2026-10-21": True, "2026-10-20": False}
+def test_a_nightly_run_deletes_no_earlier_sandbox_store(spool):
+    """Owner 6 Nov: data on D: is deleted only behind a verified copy on E:."""
+    assert not hasattr(day_runs, "prune_desk_stores")
