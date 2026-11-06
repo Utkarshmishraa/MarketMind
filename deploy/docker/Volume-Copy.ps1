@@ -13,8 +13,9 @@
                      running image (data_backup.snapshot: backup API for SQLite, SHA-256 manifest, COMPLETE, then
                      verify) writes local-data\volume-backup\<YYYY-MM-DD>\<volume>\. The day's folder is built as
                      <date>.partial and replaces the earlier copy of that day only when every volume verified; the newest
-                     day folder is kept (owner 6 Nov 2026: 1 day, the external drive holds copies; data-volumes.json after_close.keep_days). Holds the Run-Docker lock (never in parallel with a deploy or the nightly
-                     snapshot). T-1449 (owner 1 Nov 2026): plain copies, checked by verify. T-3028 (owner 6 Nov
+                     day folder is kept (owner 6 Nov 2026: 1 day, the external drive holds copies; data-volumes.json after_close.keep_days). Holds the Run-Docker lock while it copies the volumes (never in parallel with a deploy or the nightly
+                     snapshot); T-3084: that lock is released before the copy to the external drive, which keeps its own
+                     lock (RunDockerLock.ps1 Enter-MmExternalCopyLock) until the prune has run. T-1449 (owner 1 Nov 2026): plain copies, checked by verify. T-3028 (owner 6 Nov
                      2026): incremental and compressed (--base the newest verified day folder, --compress): an
                      unchanged file is a hard link to its verified copy there, so the day costs only what changed;
                      an image without those options (after a rollback) takes a full copy (full_copies in the log).
@@ -31,7 +32,12 @@ param(
     [string]$Now = '',
     [string]$Prefix = '',   # T-1575: default = production's name from deploy/docker/environments.json
     [string]$CalendarFile = '',
-    [string]$BackupRoot = ''
+    [string]$BackupRoot = '',
+    # tests only (deploy\docker\tests\Test-ExternalCopyGuard.ps1): their own locks, external folder and a stub copy script
+    [string]$LockName = 'Global\MarketMind-RunDocker',
+    [string]$ExternalLockName = 'Global\MarketMind-ExternalCopy',
+    [string]$External = '',
+    [string]$CopyScript = ''
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -165,8 +171,11 @@ try {
 
     # ── after-close: one verified snapshot per volume into <date>.partial, then swap ──
     . (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
-    $lock = Enter-RunDockerLock -Action 'after-close-copy' -WaitMinutes 20
-    $day = [DateTime]::Parse($window.ClockIst.Substring(0, 10)).ToString('yyyy-MM-dd')
+    # T-3084: the external-copy lock first (Enter-MmExternalCopyLock): a second copy never rebuilds the folders this one
+    # is still copying to the external drive; held until the prune below has run, released when this process exits
+    $externalLock = Enter-MmExternalCopyLock -Action 'after-close-copy' -WaitMinutes 20 -Name $ExternalLockName
+    $lock = Enter-RunDockerLock -Action 'after-close-copy' -WaitMinutes 20 -Name $LockName
+    $day =[DateTime]::Parse($window.ClockIst.Substring(0, 10)).ToString('yyyy-MM-dd')
     $partial = Join-Path $BackupRoot "$day.partial"
     if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Recurse -Force }   # an earlier failed run's unfinished copy
     New-Item -ItemType Directory -Path $partial -Force | Out-Null
@@ -217,15 +226,19 @@ try {
     } else {
         Rename-Item -LiteralPath $partial -NewName $day
     }
+    # T-3084: the volumes are copied and no docker call follows: a deploy need not wait for the external drive
+    $lock.ReleaseMutex(); $lock.Dispose(); $lock = $null
+    $entry.docker_lock_seconds = [int]((Get-Date) - $started).TotalSeconds
     # retention: the newest N verified day folders; only folders named like a day are ever removed, and (owner 6 Nov
     # 2026: "data on D drive only to be deleted once a copy is done on external drive") only when Copy-BackupToDrive.ps1
     # has a verified copy of that day on the external drive (<external_copy>\<PC>-volume-backup-<day>; that folder is
     # renamed from .partial only after every file's SHA-256 matched). No drive or no copy = the day stays on D:.
     $keep = [int]$settings.AfterClose.keep_days
-    $external = [string]$settings.AfterClose.external_copy
+    $external = if ($External) { $External } else { [string]$settings.AfterClose.external_copy }
+    if (-not $CopyScript) { $CopyScript = Join-Path $PSScriptRoot 'Copy-BackupToDrive.ps1' }
     # copy today's verified day to the external drive first (exit 2 = drive not attached: nothing is removed below)
     if ($external) {
-        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Copy-BackupToDrive.ps1') -Target $external -Kind volume-backup -LocalData (Split-Path -Parent $BackupRoot) *>&1 | Out-Host
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $CopyScript -Target $external -Kind volume-backup -LocalData (Split-Path -Parent $BackupRoot) -LockHeldByCaller *>&1 | Out-Host
     }
     $days = @(Get-ChildItem -LiteralPath $BackupRoot -Directory | Where-Object { $_.Name -match '^\d{4}-\d{2}-\d{2}$' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'COMPLETE')) } | Sort-Object Name)
     $removed = @(); $keptNoCopy = @()

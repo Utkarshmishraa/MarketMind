@@ -7,7 +7,8 @@
   Deletes nothing inside the disks: it trims free blocks and compacts the file. Run it by hand, from a PowerShell opened
   AS ADMINISTRATOR (diskpart needs it), only with the stack at rest:
       powershell -NoProfile -ExecutionPolicy Bypass -File D:\MarketMind\deploy\docker\Compact-Disks.ps1
-  Refuses (exit 2) in the change freeze on a trading day, while any container runs, or without administrator rights.
+  Refuses (exit 2) in the change freeze on a trading day, during a copy to the external drive, while any container runs,
+  or without administrator rights.
   WSL and Docker are stopped and stay stopped; `scripts\mm.ps1 start` brings everything back. A .wslconfig change takes
   effect at this restart too. -DryRun prints the checks and sizes and changes nothing.
 #>
@@ -15,15 +16,22 @@
 param(
     [switch]$DryRun,
     [string[]]$Disks = @('D:\DockerDesktop\DockerDesktopWSL\disk\docker_data.vhdx', 'D:\WSL\Ubuntu-22.04\ext4.vhdx'),
-    [string]$Distro = 'Ubuntu-22.04'
+    [string]$Distro = 'Ubuntu-22.04',
+    # tests only: the clock of the freeze check and their own external-copy lock
+    [string]$Now = '',
+    [string]$ExternalLockName = 'Global\MarketMind-ExternalCopy'
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
+. (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
 
 function SizeGb([string]$path) { if (Test-Path -LiteralPath $path) { [math]::Round((Get-Item -LiteralPath $path).Length / 1GB, 1) } else { $null } }
 
-$freeze = Get-ChangeFreezeHold
+$freeze = Get-ChangeFreezeHold -Now $Now
 if ($freeze.Held) { Write-Host "Refused: the change freeze holds until $($freeze.End) IST."; exit 2 }
+# T-3084: never across a copy to the external drive (which no longer holds the Run-Docker lock); held until this run ends
+try { $externalLock = Enter-MmExternalCopyLock -Action 'Compact-Disks' -WaitMinutes 0 -Name $ExternalLockName }
+catch { Write-Host "Refused: a copy to the external drive is running. Try again when it finishes."; exit 2 }
 $running = @(& docker ps -q 2>$null)
 if ($running.Count) { Write-Host "Refused: $($running.Count) container(s) still run. Compact only at rest (scripts\mm.ps1 rest, or after the night rest)."; exit 2 }
 # A gate, the nightly suite or a study in WSL would die at the shutdown: skip this run instead.

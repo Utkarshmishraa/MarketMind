@@ -1786,7 +1786,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
             rest_note = REST.rest_step(state, new_state, conf, now, dry_run=dry_run, maintenance=bool(paused or deploying),
                                        freeze_held=freeze_held,
                                        schedule=_load_schedule(), docker=_docker, launch=REST.launch_hidden,
-                                       state_dir=state_dir)
+                                       state_dir=state_dir, rebuild=REST.read_rebuild)
             # T-2344: the collector rests on its own once its after-close work is done (not when the whole stack does)
             if rest_note.get("result") != "rest started":
                 rest_note["collector"] = REST.collector_rest_step(
