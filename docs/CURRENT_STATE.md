@@ -8,14 +8,14 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `ba33bc62` | 6 Nov 05:31 IST | deploy/gate of ba33bc62, check passed |
-| broker | `5932a9ea` | 6 Nov 03:30 IST | deploy/gate of 5932a9ea, check passed |
+| ai | `1e3d2313` | 6 Nov 05:52 IST | deploy/gate of 1e3d2313 (record says deploying) |
+| broker | `1e3d2313` | 6 Nov 05:52 IST | deploy/gate of 1e3d2313 (record says deploying) |
 | collector | `27c31858` | 5 Nov 01:18 IST | deploy collector 27c31858, check passed |
-| ideas | `47b65e35` | 6 Nov 05:38 IST | deploy/gate of 47b65e35, check passed |
-| jobs | `5932a9ea` | 6 Nov 03:30 IST | deploy/gate of 5932a9ea, check passed |
-| market-data | `5932a9ea` | 6 Nov 03:30 IST | deploy/gate of 5932a9ea, check passed |
-| trades | `5932a9ea` | 6 Nov 03:30 IST | deploy/gate of 5932a9ea, check passed |
-| web | `5932a9ea` | 6 Nov 03:30 IST | deploy/gate of 5932a9ea, check passed |
+| ideas | `1e3d2313` | 6 Nov 05:52 IST | deploy/gate of 1e3d2313 (record says deploying) |
+| jobs | `1e3d2313` | 6 Nov 05:52 IST | deploy/gate of 1e3d2313 (record says deploying) |
+| market-data | `1e3d2313` | 6 Nov 05:52 IST | deploy/gate of 1e3d2313 (record says deploying) |
+| trades | `1e3d2313` | 6 Nov 05:52 IST | deploy/gate of 1e3d2313 (record says deploying) |
+| web | `1e3d2313` | 6 Nov 05:52 IST | deploy/gate of 1e3d2313 (record says deploying) |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
@@ -26,7 +26,7 @@
 - 5 Nov 15:49 IST · `8ead4567` · deployed, check passed · T-2767, T-2792, T-2813, T-2822, T-2844, T-2846, T-2847, T-2877, T-2878, T-2883, T-2897, T-2901, T-2913, T-2919, T-2921, T-2922
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (58):
+**Open P0/P1 tickets** (59):
 
 - T-2897 P0 (in review): After an add a held leg shows three different risk figures (NIFTY26NOV24500CE 5 Nov 11:03: risk_at_stop Rs 11…
 - T-1581 P1 (blocked): Bug: stock ideas are backtested over 2 sessions though they hold up to 10 (Flash) and 63 (Short Term)
@@ -53,13 +53,13 @@
 - T-2757 P1 (in review): Staged T1 at 1.5 R doubles ideas passing the live cost_share loss filter (CE dev trades 22.7k -> 43.0k): revi…
 - T-2759 P1 (todo): EMA 9/20 vs 9/21 study done (64 variants, both indices, 5m/15m): no variant supported; 5m loses 0.16-0.77 R/t…
 - T-2762 P1 (in review): Confirmation groups (mandate 4.1-4.2): 7 groups, one vote each, stored at signal time, trend-contradiction wa…
-- … and 33 more (Development page)
+- … and 34 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
 - T-2917 (in review): Ideas memory grows ~0.17 GB/h all session (1.03 GB 09:39 -> 1.5 GB 12:37); gc.freeze hit its 24 cap by 12:00…
 
-**In-session checks pending** (49; open tickets whose notes say Monday or in session):
+**In-session checks pending** (50; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -86,7 +86,7 @@
 - T-2740 (in review): [perf] api ideas /api/ideas/paper-ledger over budget
 - T-2760 (in review): Still slow: inbox 'annotate' card facts (up to 630 ms) and the ideas list 'links' step (497 ms once); test_t1…
 - T-2830 (todo): Desk Explain read still 0.5-1.1 s in session perf probes (4 Nov) after the async explain change; acceptance:…
-- … and 24 more (Development page)
+- … and 25 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
