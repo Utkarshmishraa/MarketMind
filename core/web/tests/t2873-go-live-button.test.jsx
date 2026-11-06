@@ -49,7 +49,8 @@ describe('go-live button on the family card', () => {
     expect(viewer).not.toContain('<button');
     const blocked = renderToStaticMarkup(<GoLive family="F" side="CE" view={goLiveView('F', 'CE', undefined, 'NOT_CERTIFIED')} owner />);
     expect(blocked).toMatch(/<button[^>]*disabled/);
-    expect(text(blocked)).toContain(NOT_CERTIFIED_REASON);
+    expect(text(blocked)).toContain('Not certified yet');                  // the face, in a few words (T-2532)
+    expect(blocked).toContain(`title="${NOT_CERTIFIED_REASON}"`);           // the full reason, one hover away
   });
 
   it('the confirm step names what changes and offers Yes / Cancel', () => {
