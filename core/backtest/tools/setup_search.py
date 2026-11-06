@@ -250,6 +250,36 @@ def who_of(symbol: str, group: int) -> int:
     return {"NIFTY 50": 1, "NIFTY BANK": 2}.get(symbol, 0)
 
 
+MIN_FREE_GB = 6.0        # owner's machine rule, 6 Nov 2026: a worker waits while the PC has less free
+SPLIT_BATCHES = 12       # cells written per pass of the symbol files, so only a twelfth of the rows is in memory
+
+
+def free_memory_gb() -> float:
+    if os.name == "nt":
+        import ctypes
+
+        class Status(ctypes.Structure):
+            _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong), ("avail", ctypes.c_ulonglong),
+                        ("total_page", ctypes.c_ulonglong), ("avail_page", ctypes.c_ulonglong), ("total_virtual", ctypes.c_ulonglong),
+                        ("avail_virtual", ctypes.c_ulonglong), ("extended", ctypes.c_ulonglong)]
+        status = Status()
+        status.length = ctypes.sizeof(Status)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
+        return status.avail / 2 ** 30
+    with open("/proc/meminfo", encoding="ascii") as handle:
+        for line in handle:
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) / 2 ** 20
+    return float("inf")
+
+
+def wait_for_memory(minimum: float = MIN_FREE_GB, read=free_memory_gb, pause=None) -> None:
+    """Back off between units of work while free memory is under the machine's floor."""
+    import time
+    while read() < minimum:
+        (pause or time.sleep)(30)
+
+
 def run_features(work: Path, shard: str | None) -> None:
     """Rows of each symbol to ``work/s/<symbol>.npz``. A killed run resumes."""
     from backtest.core import data_root, engine, file_name, load_config
@@ -272,6 +302,7 @@ def run_features(work: Path, shard: str | None) -> None:
         path = target / f"{file_name(symbol)}.npz"
         if path.exists():
             continue
+        wait_for_memory()
         bars = study.development_bars(cache.bars("5minute", symbol), development, holdout_from)
         if len(bars) < 2000:
             continue
@@ -285,29 +316,39 @@ def run_features(work: Path, shard: str | None) -> None:
 
 
 def run_split_cells(work: Path) -> None:
-    """All symbols' rows, one file per cell, sorted by day; totals per cell for the scale of trades per year."""
+    """All symbols' rows, one file per cell, sorted by day; totals per cell for the scale of trades per year. Batches of cells, so
+    memory holds a part of the rows at a time; a written cell is not written again."""
     files = sorted((work / "s").glob("*.npz"))
-    parts: dict[str, list] = defaultdict(list)
     totals: Counter = Counter()
     for path in files:
         with np.load(path) as held:
-            for name in held.files:
-                if name == "counts":
-                    for cell, n, _ in held[name]:
-                        totals[int(cell)] += int(n)
-                else:
-                    parts[name].append(held[name])
-    rows = {k: np.concatenate(v) for k, v in parts.items()}
-    order = np.lexsort((rows["day"], rows["cell"]))
-    rows = {k: v[order] for k, v in rows.items()}
-    cells, first = np.unique(rows["cell"], return_index=True)
-    ends = np.append(first[1:], len(rows["cell"]))
+            for cell, n, _ in held["counts"]:
+                totals[int(cell)] += int(n)
     target = work / "cells"
     target.mkdir(parents=True, exist_ok=True)
-    for cell, a, b in zip(cells, first, ends):
-        np.savez(target / f"{cell}.npz", **{k: v[a:b] for k, v in rows.items() if k != "cell"})
+    written = rows_written = 0
+    for batch in range(SPLIT_BATCHES):
+        parts: dict[str, list] = defaultdict(list)
+        for path in files:
+            with np.load(path) as held:
+                cell = held["cell"]
+                keep = cell % SPLIT_BATCHES == batch
+                for name in held.files:
+                    if name != "counts":
+                        parts[name].append(held[name][keep])
+        rows = {k: np.concatenate(v) for k, v in parts.items()}
+        del parts
+        order = np.lexsort((rows["day"], rows["cell"]))
+        rows = {k: v[order] for k, v in rows.items()}
+        cells, first = np.unique(rows["cell"], return_index=True)
+        ends = np.append(first[1:], len(rows["cell"]))
+        for cell, a, b in zip(cells, first, ends):
+            np.savez(target / f"{cell}.npz", **{k: v[a:b] for k, v in rows.items() if k != "cell"})
+        written += len(cells)
+        rows_written += len(rows["cell"])
+        del rows
     (work / "cell_totals.json").write_text(json.dumps({str(k): v for k, v in totals.items()}), encoding="utf-8")
-    print(f"{len(cells)} cells, {len(rows['cell'])} rows", flush=True)
+    print(f"{written} cells, {rows_written} rows", flush=True)
 
 
 def load_friction(path: Path | None) -> dict:
@@ -450,6 +491,7 @@ def run_search(work: Path, shard: str | None, shuffles: int, max_filters: int, f
         target = out_dir / f"{path.stem}.json"
         if target.exists():
             continue
+        wait_for_memory()
         with np.load(path) as held:
             codes = [held[f"c{i}"] for i in range(len(DIM_NAMES))]
             y = net_rows(held, cell_parts(int(path.stem))["who"], table)

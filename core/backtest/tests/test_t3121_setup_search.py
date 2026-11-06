@@ -177,6 +177,25 @@ def test_friction_is_one_replaceable_table():
     assert ss.net_rows(held, "NIFTY", measured)[0] == pytest.approx(0.8)
 
 
+def test_a_worker_waits_while_free_memory_is_under_the_floor():
+    readings = iter([3.0, 5.9, 6.5])
+    waits = []
+    ss.wait_for_memory(6.0, read=lambda: next(readings), pause=waits.append)
+    assert len(waits) == 2 and ss.free_memory_gb() > 0
+
+
+def test_split_cells_writes_every_row_once_sorted_by_day(tmp_path):
+    (tmp_path / "s").mkdir()
+    for k in range(2):
+        rows = {"cell": np.array([1, 25, 1, 25]), "day": np.array([5 - k, 3, 2 + k, 9]), "r": np.array([1.0, 2.0, 3.0, 4.0]) + k,
+                "counts": np.array([[1, 2, 2], [25, 2, 2]])}
+        np.savez(tmp_path / "s" / f"{k}.npz", **rows)
+    ss.run_split_cells(tmp_path)
+    with np.load(tmp_path / "cells" / "1.npz") as held:
+        assert list(held["day"]) == sorted(held["day"]) and len(held["day"]) == 4
+    assert json.loads((tmp_path / "cell_totals.json").read_text(encoding="utf-8")) == {"1": 4, "25": 4}
+
+
 def test_cell_ids_round_trip():
     cell = ss.cell_id(8, 3, 1, 4, 2)
     parts = ss.cell_parts(cell)
