@@ -31,6 +31,7 @@ OLD_REFUSED = [re.compile(p) for p in (
     r"^/api/ideas/api/ideas/(?:personal|risk-day|risk-budget)(?:/|$)",
     r"^/api/ideas/api/ideas/desk/ai/debrief(?:/|$)",
     r"^/api/ideas/api/ideas/signal-plan(?:/|$)",   # 5 Nov: made owner-only after the move (T-2792 held-contract plan)
+    r"^/api/ideas/api/ideas/backtest/go-live(?:/|$)",   # 6 Nov: new, owner-only from the start (T-2873 go-live presses)
     r"^/api/broker/(?:portfolio|orders)(?:/|$)",
     r"^/api/broker/zerodha/(?:positions|holdings|orders|trades|margins|funds|profile|portfolio-analysis|portfolios)(?:/|$)",
     r"^/api/broker/broker/kite/(?:positions|orders|trades|trade-journal|margins|gtts)(?:/|$)",

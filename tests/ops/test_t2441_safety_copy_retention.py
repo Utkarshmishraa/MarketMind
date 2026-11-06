@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCKER = ROOT / "deploy" / "docker"
-KEEP = json.loads((DOCKER / "data-volumes.json").read_text(encoding="utf-8"))["safety"]["keep"]
+KEEP = 3   # the tool under test takes any N; the live setting (1, owner 6 Nov) is held by test_t946_volumes.py
 NOW = datetime(2026, 11, 5, 3, 30, tzinfo=timezone.utc)   # Thu 5 Nov 09:00 IST
 
 
