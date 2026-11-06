@@ -59,7 +59,7 @@
 
 - none
 
-**In-session checks pending** (35; open tickets whose notes say Monday or in session):
+**In-session checks pending** (37; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (todo): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -86,7 +86,7 @@
 - T-2891 (todo): Past-session Day Review read takes 4.9 s in session (GET /api/ideas/day-review?session=2026-11-04, budget 500…
 - T-2893 (todo): market-data /api/market/option-quotes still ~1.4-2.0 s p95 in session for orchestrator-liquidity (budget 500…
 - T-2930 (todo): Desk (/orchestrator) page settles 4.0 s p95 on 5 Nov (38 views; desk/watch read 1.4-2.2 s) - acceptance: 15:3…
-- … and 10 more (Development page)
+- … and 12 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
