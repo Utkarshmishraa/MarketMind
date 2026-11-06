@@ -457,9 +457,38 @@ describe('calendar from the served session schedule', () => {
     // a day the schedule reader cannot answer is unverified, never guessed from the weekday
     const unread = { ...config.schedule, session_days: { days: {}, special: {} } };
     expect(tradingMonth('2026-11', unread, []).flat().find(c => c?.date === '2026-11-09')).toMatchObject({ kind: 'unverified' });
-    const html = renderToStaticMarkup(<TradingCalendar months={['2026-11']} schedule={config.schedule} cells={[{ date: '2026-11-08', net_pnl: 250, n_trades: 1 }]} />);
+    const html = renderToStaticMarkup(<TradingCalendar months={['2026-11']} schedule={config.schedule} calendar={{days: [{ date: '2026-11-08', net_pnl: 250, n_sells: 1 }]}} />);
     expect(html).toContain('data-kind="special"');
     expect(html).not.toContain('P&amp;L on a non-trading day');
+  });
+  const booked = {
+    days: [{date: '2026-11-05', gross: 1000, charges: 100, net_pnl: 900, n_sells: 3, n_part_sales: 2, n_unpriced: 1, n_charges_unknown: 0, n_older: 0},
+      {date: '2026-11-06', gross: 500, charges: 50, net_pnl: 450, n_sells: 1, n_part_sales: 0, n_unpriced: 0, n_charges_unknown: 0, n_older: 1}],
+    months: [{month: '2026-11', gross: 1500, charges: 150, net_pnl: 1350, n_unpriced: 1, days: 2}],
+    open_today: {date: '2026-11-06', gross: 29073.25, open_legs: 8, label: 'open legs now, not booked'},
+  };
+  it('T-3089: a cell is booked after charges; its tooltip names gross, charges and part-sales; an unknown price shows the known part', () => {
+    const html = renderToStaticMarkup(<TradingCalendar months={['2026-11']} schedule={config.schedule} calendar={booked} />);
+    expect(html).toContain('2026-11-05: booked after charges');
+    expect(html).toMatch(/gross \+?₹?1,000/);
+    expect(html).toMatch(/charges ₹?100/);
+    expect(html).toContain('2 part-sales included');
+    expect(html).toContain('1 unpriced');
+    expect(html).toContain('older record');
+  });
+  it('T-3089: today alone carries the open-leg figure, labelled and apart from the booked figure', () => {
+    const cells = tradingMonth('2026-11', config.schedule, booked.days, booked.open_today).flat();
+    expect(cells.find(c => c?.date === '2026-11-06')).toMatchObject({net: 450, open: {gross: 29073.25}});
+    expect(cells.find(c => c?.date === '2026-11-05').open).toBeNull();
+    const html = renderToStaticMarkup(<TradingCalendar months={['2026-11']} schedule={config.schedule} calendar={booked} />);
+    expect(html.match(/data-testid="calendar-open"/g)).toHaveLength(1);
+    expect(html).toContain('not booked until sold');
+  });
+  it('T-3089: the month total is the served sum of the cells; fills that cannot be read are said', () => {
+    const html = renderToStaticMarkup(<TradingCalendar months={['2026-11']} schedule={config.schedule} calendar={{...booked, reason: 'your recorded fills could not be read now'}} />);
+    expect(html).toContain('data-testid="calendar-month-total"');
+    expect(html).toMatch(/booked after charges \+?₹?1,350/);
+    expect(html).toContain('your recorded fills could not be read now');
   });
 });
 

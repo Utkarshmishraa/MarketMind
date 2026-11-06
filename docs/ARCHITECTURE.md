@@ -358,7 +358,10 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   service's stored fills (`carried_entries`: net quantity added back over the stored sessions to Kite's overnight
   quantity proves where the leg started; FIFO remainder, each fill listed with its `session`, carry basis
   `STORED_SESSION_FILLS_FIFO_V1`); only when the store does not hold them is its entry Kite's average, said in
-  `fills_reason` with the store's reason (Kite `/trades` is today only). The
+  `fills_reason` with the store's reason (Kite `/trades` is today only). The Trades calendar (`analytics.booked_calendar`,
+  T-3089) shows the P&L booked each day from those stored fills (`fills_basis.booked_by_day`: every exit on its own day,
+  FIFO from the legs' own fills, minus that day's orders' charges); today's open legs are a separate figure, and the
+  equity curve, overview and "Daily figures" stay per closed trade. The
   open risk at the stops (day block, `/risk-day`) sums each open leg's `risk_now` inputs (since entry, `since_entry` in
   `risk_inputs`), a locked-profit leg counting 0. Personal trades never count in MIA's risk-day state. Kite
   returns only today's orders; older history comes from the daily `trade_journal` capture and a Console tradebook CSV
