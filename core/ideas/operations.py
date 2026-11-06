@@ -357,14 +357,19 @@ class Operations:
         with self.store.connect() as conn:
             rows = conn.execute("SELECT service, json_extract(payload,'$.data.duration_ms') AS duration_ms,"
                 " json_extract(payload,'$.data.status') AS status, json_extract(payload,'$.data.sampled') AS sampled,"
-                " json_extract(payload,'$.data.unavailable') AS unavailable FROM operational_events"
+                " json_extract(payload,'$.data.unavailable') AS unavailable,"
+                # T-3046: which route answered a 5xx (read for those rows only; every other row stays as cheap as before)
+                " CASE WHEN json_extract(payload,'$.data.status') >= 500 THEN COALESCE("
+                "json_extract(payload,'$.data.route'), json_extract(payload,'$.data.path')) END AS failed_route"
+                " FROM operational_events"
                 " WHERE event='http_request' AND timestamp >= strftime('%Y-%m-%dT%H:%M:%S','now','-1 hour')"
                 " AND COALESCE(json_extract(payload,'$.data.streaming'),0)=0 ORDER BY timestamp DESC LIMIT 10000").fetchall()
             latest = conn.execute('SELECT payload FROM operational_reports ORDER BY captured_at DESC LIMIT 1').fetchone()
         groups = {}
         for row in rows:
             groups.setdefault(row['service'], []).append({'duration_ms': row['duration_ms'], 'status': row['status'] if isinstance(row['status'], (int, float)) else 0,
-                                                          'sampled': row['sampled'], 'unavailable': row['unavailable']})
+                                                          'sampled': row['sampled'], 'unavailable': row['unavailable'],
+                                                          'failed_route': row['failed_route']})
         metrics = {}
         for name, items in groups.items():
             durations = [i['duration_ms'] for i in items if isinstance(i.get('duration_ms'), (int, float))]
@@ -374,6 +379,8 @@ class Operations:
                 'requests': round(sum(request_weight(i.get('sampled')) for i in items), 1),
                 'errors': sum(counts_as_server_error(i.get('status'), i.get('unavailable')) for i in items),
                 'unavailable': sum(bool(i.get('unavailable')) for i in items),
+                'failed_routes': dict(collections.Counter(i['failed_route'] for i in items if i.get('failed_route')
+                                              and counts_as_server_error(i.get('status'), i.get('unavailable')))),
                 'p50_ms': nearest_rank(durations, .50), 'p95_ms': nearest_rank(durations, .95), 'p99_ms': nearest_rank(durations, .99)}
         market_data_requests = _kite_usage(self.insight_base)
         result = {'window': 'last hour, at most 10000 events', 'request_metrics': metrics,

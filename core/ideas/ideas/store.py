@@ -737,20 +737,49 @@ class IdeaStore:
         trader was not shown."""
         if prior["status"] in IDEA_TERMINAL_STATUS:
             return "TERMINAL"
+        if IdeaStore.history_disagreement(prior, event_ids, notices, levels) is not None:
+            return "CONFLICT"
+        stored = [e for e in prior["event_ids"] if e not in prior.get("notice_ids", ())]
+        return "BEHIND" if len([e for e in event_ids if e not in notices]) < len(stored) else "OK"
+
+    @staticmethod
+    def history_disagreement(prior: dict, event_ids: list[str], notices=frozenset(),
+                             levels: dict | None = None) -> tuple[str, object, object] | None:
+        """The rule of ``history_check``: what a pass disagrees with its stored history on, None when it does not.
+        (part, stored, pass): "events" = the event ids at the first position that differs; "levels" = the card levels
+        of the entry event that differs (T-2399). T-3046: the warning names this, so a conflict can be traced."""
         stored = [e for e in prior["event_ids"] if e not in prior.get("notice_ids", ())]
         event_ids = [e for e in event_ids if e not in notices]
         common = min(len(stored), len(event_ids))
-        if stored[:common] != event_ids[:common]:
-            return "CONFLICT"
+        for had, derived in zip(stored[:common], event_ids[:common]):
+            if had != derived:
+                return "events", had, derived
         if levels:
             sent = prior.get("levels") or {}
-            if any(sent.get(e) is not None and levels.get(e) is not None and sent[e] != levels[e]
-                   for e in event_ids[:common]):
-                return "CONFLICT"
+            for e in event_ids[:common]:
+                if sent.get(e) is not None and levels.get(e) is not None and sent[e] != levels[e]:
+                    return "levels", sent[e], levels[e]
             card = next((sent[e] for e in reversed(stored) if e in sent), None)
-            if card is not None and any(levels.get(e) is not None and levels[e] != card for e in event_ids[common:]):
-                return "CONFLICT"
-        return "BEHIND" if len(event_ids) < len(stored) else "OK"
+            for e in event_ids[common:]:
+                if card is not None and levels.get(e) is not None and levels[e] != card:
+                    return "levels", card, levels[e]
+        return None
+
+    def _log_conflict(self, idea: Idea, prior: dict, event_ids: list[str]) -> None:
+        """T-3046 (live 6 Nov: 16 ideas, stored_events=1 pass_events=1, nothing said which part differed or which idea it
+        was): one warning per idea and disagreement with the idea, the part, both sides and each side's stage and bar
+        time. A repeat of the same disagreement on a later pass is counted in ``last_save`` only."""
+        found = self.history_disagreement(prior, event_ids, self._notice_ids(idea), pass_levels(idea))
+        part, had, derived = found if found is not None else ("unknown", None, None)
+        said = self.__dict__.setdefault("_conflicts_said", set())
+        if (idea.idea_id, part, str(had), str(derived)) in said:
+            return
+        said.add((idea.idea_id, part, str(had), str(derived)))
+        _log.warning("idea_history_conflict idea_id=%s symbol=%s family=%s session=%s stored_events=%d pass_events=%d"
+                     " part=%s stored=%s pass=%s stored_stages=%s pass_stages=%s", idea.idea_id, idea.symbol,
+                     idea.family, idea.opened_session.isoformat(), len(prior["event_ids"]), len(event_ids), part, had,
+                     derived, ",".join(f"{kind}@{at}" for _, kind, at in prior.get("events") or []),
+                     ",".join(f"{e.type}@{e.at.isoformat()}" for e in idea.events))
 
     def _entry_stamp(self, idea: Idea, event, gate_config) -> dict:
         """Regime and the risk-gate verdict as known when MIA detected the entry (never recomputed later)."""
@@ -897,8 +926,7 @@ class IdeaStore:
                         continue
                     if outcome == "CONFLICT":
                         self.last_save["conflicts"].append(idea.idea_id)
-                        _log.warning("idea_history_conflict idea_id=%s stored_events=%d pass_events=%d",
-                                     idea.idea_id, len(prior["event_ids"]), len(event_ids))
+                        self._log_conflict(idea, prior, event_ids)
                         if idea.family not in STAGED_FAMILIES:
                             continue
                         if chained:
