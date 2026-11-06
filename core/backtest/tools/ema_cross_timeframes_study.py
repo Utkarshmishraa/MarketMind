@@ -114,15 +114,27 @@ def comparison_count() -> dict:
     return {"registered_rows": dict(rows), "comparisons": dict(per_layer), "total_comparisons": sum(per_layer.values())}
 
 
-def register_trials(evaluated_at: str = "2026-11-06") -> int:
+def register_rows(evaluated_at: str = "2026-11-06") -> list[dict]:
+    """One row per family and layer, carrying its comparisons: the shared register's count raises the certification bar of every family
+    (T-3123), so the 12,300 comparisons named by ``registered_variants`` are not one row each. They were committed row by row before any result
+    was read (git history of the register, 6 Nov 2026)."""
     from backtest import trial_ledger
-    version = TRIAL_VERSION
-    rows = []
+    totals: Counter = Counter()
+    named: Counter = Counter()
     for d, layer, variant, n in registered_variants():
         average = next((a for a in AVERAGE_NAMES if f"|{a}|" in variant), AVERAGE_NAMES[1])   # DEMA_VS_EMA counts for DEMA
-        rows += [{**r, "exploratory": True, "comparisons": n} for r in trial_ledger.study_rows_for(
-            TICKET, MODULE, [layer], evaluated_at, version, FAMILIES[average][d], [variant])]
-    return trial_ledger.register(rows)
+        totals[(FAMILIES[average][d], layer)] += n
+        named[(FAMILIES[average][d], layer)] += 1
+    rows = []
+    for (family, layer), n in sorted(totals.items()):
+        rows += [{**r, "exploratory": True, "comparisons": n, "named_rows": named[(family, layer)]} for r in trial_ledger.study_rows_for(
+            TICKET, MODULE, [layer], evaluated_at, TRIAL_VERSION, family, [f"ALL COMPARISONS OF {family}"])]
+    return rows
+
+
+def register_trials(evaluated_at: str = "2026-11-06") -> int:
+    from backtest import trial_ledger
+    return trial_ledger.register(register_rows(evaluated_at))
 
 
 # ---------------------------------------------------------------------------------------------------- the holdout guard

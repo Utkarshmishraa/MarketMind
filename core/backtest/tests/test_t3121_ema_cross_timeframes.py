@@ -538,6 +538,13 @@ def test_shards_cover_every_symbol_once():
     assert sorted(x for p in parts for x in p) == names and study.shard_of(names, None) == names
 
 
+def test_the_register_gets_one_row_per_family_and_layer_carrying_every_comparison():
+    rows = study.register_rows()
+    assert len(rows) == 8 and {r["family"] for r in rows} == {"EMA_CROSS_TF_BREAKOUT", "EMA_CROSS_TF_BREAKDOWN", "DEMA_CROSS_TF_BREAKOUT", "DEMA_CROSS_TF_BREAKDOWN"}
+    assert sum(r["comparisons"] for r in rows) == study.comparison_count()["total_comparisons"]
+    assert all(r["exploratory"] for r in rows)
+
+
 def test_last_hour_is_about_one_clock_hour():
     assert [study.last_hour_bars(tf) for tf in af.TIMEFRAMES] == [12, 6, 4, 2, 2, 1]
 
