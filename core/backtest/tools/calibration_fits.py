@@ -16,6 +16,9 @@ Fits #3-#5 (second pre-registration ``t1023_calibration_fits_2_preregistration.j
    option quote tape; 4. ``rules.max_premium_chase_pct`` and 5. ``alerts.max_entry_age`` on the recorded option ideas
    priced at the tape ask of their alert time, after costs (``option_charges``).
 
+T-3014 (``t3014_stock_option_slippage_preregistration.json``, ``--fits stock_slippage``): the stock option half-spread
+per side on the same tape, on the first 40 sessions, against 0.5 (live planning) and 0.9 (backtest, paper).
+
 Read-only inputs (a nightly volume copy); writes only ``--out``. No Kite call, no setting, registry or config change.
 """
 from __future__ import annotations
@@ -508,7 +511,7 @@ def tape_quote(line: str) -> dict | None:
         return None
     return {"ts": ts, "tsym": tsym, "bid": _num(leg.get("bidprice")), "ask": _num(leg.get("askPrice")),
             "oi": _num(leg.get("openInterest")), "lot": _num(q.get("lot_size")), "strike": _num(q.get("strike")),
-            "index": is_index(tsym)}
+            "index": is_index(tsym), "quoted_at": q.get("timestamp"), "expiry": q.get("expiry")}
 
 
 def tape_sessions(live_root: Path) -> list[str]:
@@ -839,16 +842,204 @@ def run_2(data_root: Path, ideas_db: Path, out: Path, prereg: Path = PREREG_2, h
     return report
 
 
+# ================================================================ T-3014: stock option slippage on the quote tape
+# Method fixed in core/backtest/studies/t3014_stock_option_slippage_preregistration.json (committed first).
+
+PREREG_3 = CORE / "backtest" / "studies" / "t3014_stock_option_slippage_preregistration.json"
+PREREG_3_DIGEST = "a243176a1c1422b6"     # holdout_once.digest of the committed file: another text is another study
+STOCK_SLIP_POPS = ("SLIP_STOCK_ALL", "SLIP_STOCK_SELECTABLE")
+STOCK_SLIP_CURRENT = {"LIVE_FALLBACK_0.5": SLIP_CURRENT, "PAPER_BACKTEST_0.9": BACKTEST_SLIP_PCT}
+STOCK_SLIP_SEED = 3014
+LAST_SEEN_SESSION = "2026-11-05"         # T-1023 reported this tape's spreads up to here: never holdout
+STOCK_SLIP_MIN_DEV_OBS, STOCK_SLIP_MIN_HOLD_OBS = 1000, 300
+PREMIUM_BANDS = (0, 20, 50, 150, 1e12)
+DTE_BANDS = ((0, 2), (3, 6), (7, 13), (14, 29), (30, 10 ** 6))
+
+
+def _quote_stale(q: dict) -> bool:
+    """The quote's own time is more than the allowed age older than its record time (a missing time is not stale)."""
+    at = _ist_naive(q.get("quoted_at")) if q.get("quoted_at") else None
+    return at is not None and (q["ts"] - at).total_seconds() > QUOTE_MATCH_S
+
+
+def _passes_live_cuts(f: dict) -> bool:
+    return (f["spread_pct"] <= LIQ_CURRENT["LIQ_MAX_SPREAD"] and (f["oi_lots"] or 0) >= LIQ_CURRENT["LIQ_MIN_OI_LOTS"]
+            and f["ticks"] >= LIQ_CURRENT["LIQ_MIN_PREMIUM_TICKS"])
+
+
+def _slip_row(q: dict, day: date) -> tuple | None:
+    """(half-spread %, mid, calendar days to expiry) of a usable quote, else None."""
+    h = half_spread_pct(q.get("bid"), q.get("ask"))
+    if h is None:
+        return None
+    exp = str(q.get("expiry") or "")[:10]
+    return h, (q["bid"] + q["ask"]) / 2.0, (date.fromisoformat(exp) - day).days if exp else None
+
+
+def stock_slippage_day(per: dict, day: date) -> dict:
+    """One session: {population: [_slip_row]} and the counts of grid quotes seen, one-sided and stale."""
+    start, end = quote_window(day)
+    minutes, t = [], datetime.combine(day, start)
+    while t.time() <= end:
+        minutes.append(t)
+        t += timedelta(minutes=5)
+    out = {"SLIP_STOCK_ALL": [], "SLIP_STOCK_SELECTABLE": [], "one_sided": 0, "stale": 0, "seen": 0}
+    for quotes in per.values():
+        if not quotes or quotes[0].get("index"):
+            continue
+        keys = [q["ts"] for q in quotes]
+        for m in minutes:
+            q0 = _first_in(quotes, m, m + timedelta(seconds=60), keys)
+            if not q0:
+                continue
+            out["seen"] += 1
+            if _quote_stale(q0):
+                out["stale"] += 1
+                continue
+            r0 = _slip_row(q0, day)
+            if r0 is None:
+                out["one_sided"] += 1
+                continue
+            out["SLIP_STOCK_ALL"].append(r0)
+            f = liquidity_features(q0)
+            if not (f and _passes_live_cuts(f)):
+                continue
+            later = m + timedelta(minutes=FILL_AFTER_MIN)
+            q1 = _first_in(quotes, later, later + timedelta(seconds=60), keys)
+            r1 = _slip_row(q1, day) if q1 and not _quote_stale(q1) else None
+            if r1 is not None:
+                out["SLIP_STOCK_SELECTABLE"].append(r1)
+    return out
+
+
+def stock_slip_table(days: dict, sessions: list[str], pop: str) -> dict:
+    vals = [[r[0] for r in days[s][pop]] for s in sessions]
+    return {"table": np.array([abs_loss_row(v) for v in vals]).reshape(len(sessions), len(SLIP_GRID)),
+            "counts": np.array([len(v) for v in vals], dtype=float), "values": [x for v in vals for x in v]}
+
+
+def _median_cell(values: list) -> dict:
+    return {"n": len(values), "median": round(float(np.median(values)), 3) if values else None}
+
+
+def stock_slip_information(days: dict, sessions: list[str]) -> dict:
+    """Development only, not judged: the means a cost sums to, and the median by premium band and days to expiry."""
+    info = {}
+    for pop in STOCK_SLIP_POPS:
+        rows = [r for s in sessions for r in days[s][pop]]
+        if not rows:
+            continue
+        h, mid = np.array([r[0] for r in rows]), np.array([r[1] for r in rows])
+        info[pop] = {"n": len(rows), "mean_half_spread_pct": round(float(h.mean()), 3),
+                     "rupee_weighted_half_spread_pct": round(float((h * mid).sum() / mid.sum()), 3),
+                     "median_by_premium_band": {f"{lo:g}..{hi:g}": _median_cell([r[0] for r in rows if lo <= r[1] < hi])
+                                                for lo, hi in zip(PREMIUM_BANDS, PREMIUM_BANDS[1:])},
+                     "median_by_days_to_expiry": {f"{lo}-{hi}": _median_cell([r[0] for r in rows if r[2] is not None
+                                                                              and lo <= r[2] <= hi])
+                                                  for lo, hi in DTE_BANDS}}
+    seen = max(sum(days[s]["seen"] for s in sessions), 1)
+    info["one_sided_share"] = round(sum(days[s]["one_sided"] for s in sessions) / seen, 4)
+    info["stale_share"] = round(sum(days[s]["stale"] for s in sessions) / seen, 4)
+    return info
+
+
+def _development_size(need: int) -> int:
+    """How many of the first ``need`` sessions the validation.yaml split keeps as development (dates play no part)."""
+    return len(split_sessions([(date(2000, 1, 1) + timedelta(days=i)).isoformat() for i in range(need)])["development"])
+
+
+def run_3(data_root: Path, out: Path, prereg: Path = PREREG_3, digest: str = PREREG_3_DIGEST, holdout: bool = True,
+          log=print) -> dict:
+    """T-3014. Below the minimum sessions only sessions that will be development are read, labelled INSUFFICIENT, and
+    nothing is spent. A session after the first ``need`` is never read."""
+    from backtest.core import holdout_once
+    if holdout_once.digest(prereg) != digest:
+        raise SystemExit(f"{prereg.name} is not the committed pre-registration ({digest}); refused")
+    out.mkdir(parents=True, exist_ok=True)
+    live_root = data_root / "replay-data" / "data" / "live_sessions"
+    need = min_sessions()
+    rng = np.random.default_rng(STOCK_SLIP_SEED)
+    report = {"prereg": prereg.name, "prereg_digest": digest, "label": "RESEARCH", "minimum_sessions": need, "fits": {}}
+    dev_size = _development_size(need)
+    days, used = {}, []
+    for d in tape_sessions(live_root):       # the holdout's tables stay unused until the fit is frozen and written
+        if len(used) == need:
+            break
+        got = stock_slippage_day(tape_day(live_root, d), date.fromisoformat(d))
+        if got["SLIP_STOCK_ALL"]:
+            days[d] = got
+            used.append(d)
+    enough = len(used) >= need
+    report["sessions_available"], report["sessions"] = len(used), used
+    if enough:
+        sp = split_sessions(used)
+        dev, embargo, hold = sp["development"], sp["embargo"], sp["holdout"]
+        if hold and hold[0] <= LAST_SEEN_SESSION:
+            raise SystemExit(f"holdout session {hold[0]} was already looked at (<= {LAST_SEEN_SESSION}); refused")
+    else:
+        dev, embargo, hold = used[:dev_size], [], []
+    report["split"] = {"development": dev, "embargo": embargo, "holdout": hold}
+    report["observations_per_session"] = {d: len(days[d]["SLIP_STOCK_ALL"]) for d in dev}
+    for pop in STOCK_SLIP_POPS:
+        tab = stock_slip_table(days, dev, pop)
+        if tab["counts"].sum() < STOCK_SLIP_MIN_DEV_OBS:
+            report["fits"][pop] = {"fit": pop, "status": "NOT_FITTED", "reason": "fewer development observations than "
+                                   f"{STOCK_SLIP_MIN_DEV_OBS}", "dev_observations": int(tab["counts"].sum())}
+            continue
+        f = fit_block(pop, tab, SLIP_GRID, SLIP_CURRENT, rng)
+        f["dev_error_current_0.9"] = float(tab["table"][:, int(np.argmin(np.abs(SLIP_GRID - BACKTEST_SLIP_PCT)))].sum()
+                                           / tab["counts"].sum())
+        f["dev_error_current_0.5"] = f.pop("dev_error_current")
+        f.pop("current")
+        report["fits"][pop] = f
+    report["information"] = stock_slip_information(days, dev)
+    report["decision"] = "INSUFFICIENT" if not enough else "PENDING_HOLDOUT"
+    (out / "development.json").write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
+    log(f"development frozen on {len(dev)} sessions ({len(used)} of {need} needed)")
+
+    if holdout and enough:
+        marker = holdout_once.marker(prereg, out)
+        if marker.exists():
+            raise SystemExit(f"holdout already spent for {prereg.name} ({marker.key}); refused")
+        tests, cells = {}, {}
+        for pop, f in report["fits"].items():
+            if f.get("status") == "NOT_FITTED":
+                continue
+            tab = stock_slip_table(days, hold, pop)
+            if tab["counts"].sum() < STOCK_SLIP_MIN_HOLD_OBS:
+                f.update(status="NOT_FITTED", reason=f"fewer holdout observations than {STOCK_SLIP_MIN_HOLD_OBS}")
+                continue
+            i_fit = int(np.argmin(np.abs(SLIP_GRID - f["fitted"])))
+            for label, current in STOCK_SLIP_CURRENT.items():
+                i_cur = int(np.argmin(np.abs(SLIP_GRID - current)))
+                cells[f"{pop}|{label}"] = (pop, current, holdout_test(tab["table"], tab["counts"], i_fit, i_cur, rng))
+                tests[f"{pop}|{label}"] = cells[f"{pop}|{label}"][2]["p_one_sided"]
+        report["comparisons"] = {}
+        for name, (p_adj, rej) in holm(tests).items():
+            pop, current, h = cells[name]
+            report["comparisons"][name] = {**h, "p_holm": p_adj, "holm_rejected": rej, "decision": decide_2(
+                len(used), need, h["error_fit"], h["error_current"], report["fits"][pop]["interval95"], current, rej)}
+        report["decision"] = "SEE_COMPARISONS"
+        marker.write_text(json.dumps({"study": "T-3014 stock option slippage", "ticket": "T-3014",
+                                      "comparisons": sorted(tests)}))
+        report["holdout_spent"] = marker.key
+    (out / "calibration_fits_t3014.json").write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
+    return report
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--data", required=True, type=Path, help="a volume-backup day folder (read-only)")
     ap.add_argument("--quotes-db", type=Path, help="read-only copy of the recorded index option chain store (fits #1-#2)")
     ap.add_argument("--ideas-db", type=Path, help="read-only copy of the recorded ideas store (fits #3-#5)")
-    ap.add_argument("--fits", choices=("slippage_volume", "liquidity_chase_age"), default="slippage_volume")
+    ap.add_argument("--fits", choices=("slippage_volume", "liquidity_chase_age", "stock_slippage"),
+                    default="slippage_volume")
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--no-holdout", action="store_true")
     a = ap.parse_args(argv)
-    if a.fits == "liquidity_chase_age":
+    if a.fits == "stock_slippage":
+        run_3(a.data, a.out, holdout=not a.no_holdout)
+    elif a.fits == "liquidity_chase_age":
         if a.ideas_db is None:
             ap.error("--ideas-db is required for the liquidity / chase / age fits")
         run_2(a.data, a.ideas_db, a.out, holdout=not a.no_holdout)
