@@ -127,8 +127,8 @@
 <text class="mm-t mm-small mm-muted" x="252" y="580" text-anchor="start" font-size="12" fill="currentColor">AI knowledge index refresh (CPU)</text>
 <text class="mm-t mm-small mm-muted" x="14" y="598" text-anchor="start" font-size="12" fill="currentColor">22</text>
 <text class="mm-t mm-small" x="34" y="598" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="598" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">news_summaries</text>
-<text class="mm-t mm-small mm-muted" x="252" y="598" text-anchor="start" font-size="12" fill="currentColor">AI summaries of new news stories (local model)</text>
+<text class="mm-t mm-small mm-strong" x="76" y="598" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">news_vectors</text>
+<text class="mm-t mm-small mm-muted" x="252" y="598" text-anchor="start" font-size="12" fill="currentColor">meaning vectors of the day&#x27;s news reports (local model)</text>
 <text class="mm-t mm-small mm-muted" x="14" y="616" text-anchor="start" font-size="12" fill="currentColor">23</text>
 <text class="mm-t mm-small" x="34" y="616" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
 <text class="mm-t mm-small mm-strong" x="76" y="616" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">budget_report</text>

@@ -4,7 +4,7 @@
 // its local model), earlier related stories, the price since the first report (data times shown, never a cause), and what
 // it touches (the stocks named, with your holdings, positions and ideas on them, from the reads this page already makes).
 // The story has already opened: a missing briefing says "No briefing yet" and this read asks again for a short while.
-import {useState, type ReactNode} from 'react';
+import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {AiLabel} from '@/components/ui';
 import {getJson} from '@/lib/get-json';
@@ -78,7 +78,7 @@ function PriceLine({move}: {move: PriceMove}) {
 }
 
 /** The whole briefing, from its body; `aiHidden` (the owner's demo switch) leaves the AI-written part out. */
-export function BriefingView({body, mine, aiHidden = false, older = null}: {body: Briefing; mine: MineSymbols; aiHidden?: boolean; older?: ReactNode}) {
+export function BriefingView({body, mine, aiHidden = false}: {body: Briefing; mine: MineSymbols; aiHidden?: boolean}) {
   const {known, related, price, symbols} = body;
   const ties = (symbol: string) => (['position', 'holding', 'idea'] as const).filter((tie) =>
     ({position: mine.positions, holding: mine.holdings, idea: mine.ideas}[tie]).includes(symbol));
@@ -86,7 +86,7 @@ export function BriefingView({body, mine, aiHidden = false, older = null}: {body
     {aiHidden ? null : <section aria-label="What is known">
       <p className={own.label}>What is known</p>
       {known.status === 'HEADLINE_ONLY' ? <p className={own.note} data-testid="news-briefing-headline-only">{ONLY_HEADLINE}</p> : null}
-      {known.status === 'NOT_YET' ? <>{older}<p className={own.note} data-testid="news-briefing-not-yet">{known.note || NO_BRIEFING_YET}</p></> : null}
+      {known.status === 'NOT_YET' ? <p className={own.note} data-testid="news-briefing-not-yet">{known.note || NO_BRIEFING_YET}</p> : null}
       {known.status === 'CHECKS_FAILED' ? <p className={own.note}>{known.note}</p> : null}
       {known.status === 'READY' ? <>
         <p className={own.meta}><span data-testid="news-briefing-label">{known.label}</span><AiLabel model={known.model} provider={known.provider} /></p>
@@ -119,23 +119,23 @@ export function BriefingView({body, mine, aiHidden = false, older = null}: {body
 }
 
 /** The read and the view. */
-function BriefingRead({id, older}: {id: string; older?: ReactNode}) {
+function BriefingRead({id}: {id: string}) {
   const read = useQuery(briefingQuery(id));
   const {mine} = useNewsMine();
   const aiHidden = useAiHidden();
   if (read.isPending) return <p className={own.note} data-testid="news-briefing-reading">Reading the briefing…</p>;
   if (!read.data) return <p className={own.note} data-testid="news-briefing-not-yet">{NO_BRIEFING_YET}</p>;
-  return <BriefingView body={read.data} mine={mine} aiHidden={aiHidden} older={older} />;
+  return <BriefingView body={read.data} mine={mine} aiHidden={aiHidden} />;
 }
 
 /** The drawer's slot. `open`: read at once (a drawer of one story). Otherwise read on first opening, so a symbol's drawer of
  * 30 stories does not ask for 30 briefings. */
-export default function StoryBriefing({id, open = true, older = null}: {id: string | null; open?: boolean; older?: ReactNode}) {
+export default function StoryBriefing({id, open = true}: {id: string | null; open?: boolean}) {
   const [shown, setShown] = useState(open);
-  if (!hasBriefing(id)) return older ? <>{older}</> : null;
-  if (open) return <BriefingRead id={id as string} older={older} />;
+  if (!hasBriefing(id)) return null;
+  if (open) return <BriefingRead id={id as string} />;
   return <details className={own.briefingMore} onToggle={(e) => { if ((e.target as HTMLDetailsElement).open) setShown(true); }}>
     <summary>Briefing</summary>
-    {shown ? <BriefingRead id={id as string} older={older} /> : null}
+    {shown ? <BriefingRead id={id as string} /> : null}
   </details>;
 }

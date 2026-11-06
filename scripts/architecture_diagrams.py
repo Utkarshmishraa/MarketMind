@@ -94,7 +94,7 @@ JOB_WORDS = {
     "sandbox_candidates": "runs each open alert candidate as a whole test day at night",
     "test_day_run": "runs the session as a whole recorded test day (Test a day)",
     "knowledge_refresh": "AI knowledge index refresh (CPU)",
-    "news_summaries": "AI summaries of new news stories (local model)",
+    "news_vectors": "meaning vectors of the day's news reports (local model)",
     "budget_report": "how fast each service answered vs its budget",
     "kite_archive": "the day's Kite data as Parquet + checksums",
     "backtest_fetch": "more Kite history for the backtest",

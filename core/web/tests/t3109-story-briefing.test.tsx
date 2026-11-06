@@ -21,8 +21,8 @@ const base: Briefing = {
     {symbol: 'SBIN', status: 'OK', start: {price: 900.5, at: '2026-11-05T05:30:00+00:00'}, end: {price: 945, at: '2026-11-05T10:00:00+00:00', kind: 'close'}, pct: 4.94},
     {symbol: 'ITC', status: 'NO_RECORD', start: null, end: null, pct: null}]},
 };
-const view = (body: Briefing, mine = none, aiHidden = false, older = null as any) => renderToStaticMarkup(
-  <QueryClientProvider client={new QueryClient()}><DrawerProvider><BriefingView body={body} mine={mine} aiHidden={aiHidden} older={older} /></DrawerProvider></QueryClientProvider>);
+const view = (body: Briefing, mine = none, aiHidden = false) => renderToStaticMarkup(
+  <QueryClientProvider client={new QueryClient()}><DrawerProvider><BriefingView body={body} mine={mine} aiHidden={aiHidden} /></DrawerProvider></QueryClientProvider>);
 
 describe('T-3109 story briefing', () => {
   it('every sentence carries its reports as links, and the one outside-link rule holds', () => {
@@ -45,10 +45,8 @@ describe('T-3109 story briefing', () => {
     expect(html).not.toContain('news-briefing-line');
     expect(html).not.toContain('AI summary, local model');
   });
-  it('no briefing yet is a label, with the older summary while there is one', () => {
-    const html = view({...base, known: {status: 'NOT_YET', note: NO_BRIEFING_YET, lines: []}}, none, false, <p>older words</p>);
-    expect(html).toContain(NO_BRIEFING_YET);
-    expect(html).toContain('older words');
+  it('no briefing yet is a label', () => {
+    expect(view({...base, known: {status: 'NOT_YET', note: NO_BRIEFING_YET, lines: []}})).toContain(NO_BRIEFING_YET);
   });
   it('earlier stories have dates and links', () => {
     const html = view(base);
@@ -92,10 +90,10 @@ describe('T-3109 story briefing', () => {
     expect(asked('NOT_YET', 99)).toBe(false);
     expect(asked('READY', 1)).toBe(false);
   });
-  it('without a briefing asked for, StoryFull stays as it was and shows its older summary', () => {
+  it('T-3119: the retired uncited summary is gone from the drawer, even on an answer that still carries it', () => {
     const story = mapStory({id: 'a'.repeat(32), title: 'T', url: 'https://x.test/1', publishedAt: '2026-11-05T05:00:00Z', tickers: [],
       aiPreview: {status: 'SUMMARISED', summary: 'Older words.', provider: 'local', model: 'qwen3:8b'}} as any, Date.parse('2026-11-05T06:00:00Z'));
     expect(story.id).toBe('a'.repeat(32));
-    expect(renderToStaticMarkup(<DrawerProvider><StoryFull story={story} /></DrawerProvider>)).toContain('Older words.');
+    expect(renderToStaticMarkup(<DrawerProvider><StoryFull story={story} /></DrawerProvider>)).not.toContain('Older words.');
   });
 });
