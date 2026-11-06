@@ -86,19 +86,19 @@ else
   done
   wait
 fi
-n=0; bad=0
+n=0; bad=0; names=""
 for i in "${!want[@]}"; do
   rel="${want[$i]}"; name="$(basename "$rel")"; n=$((n + 1))
   echo "== $name" >>"$LOG"; cat "$res/$i.log" >>"$LOG" 2>/dev/null
   rc="$(cat "$res/$i.rc" 2>/dev/null)"; rc="${rc:-no exit code}"
   case "$rc" in
     0) ;;
-    missing) bad=$((bad + 1)); echo "  $name missing" ;;
-    124) bad=$((bad + 1)); echo "  $name timed out (300 s)" ;;
-    *) bad=$((bad + 1)); echo "  $name failed" ;;
+    missing) bad=$((bad + 1)); names="$names $name"; echo "  $name missing" ;;
+    124) bad=$((bad + 1)); names="$names $name"; echo "  $name timed out (300 s)" ;;
+    *) bad=$((bad + 1)); names="$names $name"; echo "  $name failed" ;;
   esac
 done
 rm -rf "$wdir" "$res"
 if [ "$n" = 0 ]; then echo "[FAIL] Windows script tests — no deploy/docker/tests/Test-*.ps1 to run"; exit 1; fi
 if [ "$bad" = 0 ]; then echo "[PASS] Windows script tests — $n scripts passed"; exit 0; fi
-echo "[FAIL] Windows script tests — $bad of $n scripts failed"; tail -25 "$LOG"; exit 1
+echo "[FAIL] Windows script tests — $bad of $n scripts failed:$names"; tail -25 "$LOG"; exit 1
