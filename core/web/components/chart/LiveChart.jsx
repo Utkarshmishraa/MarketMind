@@ -12,11 +12,11 @@ import { deskMonitorOf } from '@/components/alerts-global/monitor-paths';
 import { subscribeLivePricesStream } from '@/lib/api-client';
 import { istDateTimeLong, istTickFormatter } from '@/lib/ist-format';
 import { useAgeNow } from '@/components/ui/use-now';
-import { chartInteractionOptions, wireChartInteraction, wireTouchPan, stepCrosshairIndex } from '@/lib/chart-interaction';
+import { chartInteractionOptions, defaultWindow, wireChartInteraction, wireTouchPan, stepCrosshairIndex, zoomChart } from '@/lib/chart-interaction';
 import {createLineSeriesAdder} from '@/lib/chart-line-series';
 import {loadChartLibrary} from '@/lib/chart-library';   // T-2103: only the library parts MIA draws with
 import {
-  CHART_DEFAULT, PAGE_DAYS, mergeCandles, needsOlder, rangeForTimeframe, readFirstThenOlder, timeframeForRange, seriesPoints,
+  CHART_DEFAULT, PAGE_DAYS, TREND_LINE_STYLE, mergeCandles, needsOlder, rangeForTimeframe, readFirstThenOlder, timeframeForRange, seriesPoints, trendBreakMarkers,
 } from '@/lib/chart-history';
 import { chartNow, deriveChart } from './derive';
 import { chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, defaultSelection, historyRequest, inFreeze, isIntraday, indexPicks, istDate, railModel, readoutText, resolveView } from './model';
@@ -25,8 +25,9 @@ import { deskSections } from './desk-list';
 import { useShellSession } from '@/lib/shell-session';
 import { liveResult } from '@/lib/use-live-query';
 import { PRICE_AXIS_PX, RIGHT_OFFSET, createTimeSync } from './time-sync';
-import { liveBar, nextLiveCandle, liveIntervalSeconds, liveOhlcText } from './live-candle';
+import { candlesToPaint, formingToDraw, liveBar, nextLiveCandle, liveIntervalSeconds, liveOhlcText } from './live-candle';
 import { LiveChartView } from './LiveChartView';
+import { ChartZoom } from './ChartZoom';
 import { alertMarker, chartLinkTimeframe, drawnLines, drawnMarkers, sessionDividers, paintPriceLines, parseChartLink, replayLines, replayNote } from './display';
 import { alertWindow, parseAlertChartLink } from '@/lib/alert-chart-link';   // Part 9: the one alert -> chart link
 import { chartToggleDefaults, flipToggle, readChartToggles, writeChartToggles } from './toolbar-model';
@@ -78,9 +79,11 @@ export default function LiveChart({ config }) {
   const olderRef = useRef({ loading: false, exhausted: false }), loadOlderRef = useRef(() => {}), fitKeyRef = useRef(''), alignFitRef = useRef('');
   const autoHistoryKeyRef = useRef('');
   const derivedRef = useRef(null), crossRef = useRef(null), visibleRef = useRef(null), stretchRef = useRef({ on: {}, other: false });
-  // T-1051: panning/zooming re-derives the trend lines for the swings in view (the ref alone never repainted)
+  // panning / zooming re-derives the swing and range levels in view (the ref alone never repainted); trend lines come
+  // from everything loaded and do not follow the view
   const [visibleTick, setVisibleTick] = useState(0);
   const visibleTimer = useRef(null);
+  const rangeStartRef = useRef(null), resetViewRef = useRef(() => {});   // the selected range's first bar; the Fit button and R
   const [ready, setReady] = useState(false);
   const [selection, setSelection] = useState(null);
   const [manualWatch, setManualWatch] = useState([]);
@@ -233,7 +236,7 @@ export default function LiveChart({ config }) {
       if (disposed || !el) return;
       const { createChart, CandlestickSeries, HistogramSeries, LineSeries, createSeriesMarkers } = mod;
       const pal = chartPalette();
-      const { plot, text, grid, up, down } = pal;
+      const { plot, text, grid } = pal;
       const chart = createChart(el, chartInteractionOptions({
         layout: { background: { color: plot }, textColor: text, fontFamily: pal.font },
         grid: { vertLines: { color: grid }, horzLines: { color: grid } },
@@ -245,7 +248,7 @@ export default function LiveChart({ config }) {
       }));
       chartRef.current = chart;
       if (pendingFocusRef.current && focusPriceScale(chart, pendingFocusRef.current)) pendingFocusRef.current = null;
-      const unwire = wireChartInteraction(chart, el);
+      const unwire = wireChartInteraction(chart, el, { reset: () => resetViewRef.current() });
       const unTouch = wireTouchPan(chart, el);
       const s = {};
       s.candle = chart.addSeries(CandlestickSeries, candleColors(pal), 0);
@@ -257,11 +260,9 @@ export default function LiveChart({ config }) {
       // T-1486: indicators are 1 px context lines (VWAP was a 2 px yellow line, the loudest mark on the chart)
       OVERLAYS.forEach(id => { s[id] = line(indicatorColor(INDICATORS.find(i => i.id === id)), id === 'supertrend' ? 2 : 1, 0, id === 'vwap' ? { lineStyle: VWAP_LINE_STYLE } : {}); });
       ['bb_upper', 'bb_mid', 'bb_lower'].forEach(k => { s[k] = line(chartColor('faint'), 1, 0, k === 'bb_mid' ? { lineStyle: 2 } : {}); });
-      // T-1029: trend lines (dashed, no last-value label); drawn only through confirmed swings
-      // T-1051: 2 px dashed in the palette's up / down colours, so a trend line never reads as one of the dotted levels
-      s.trend_support = line(up, 2, 0, { lineStyle: 1 }); s.trend_resist = line(down, 2, 0, { lineStyle: 1 });
-      // T-1123: the session's main trend from bigger swings, solid and thicker so it reads apart from the short-term lines
-      s.trend_main_support = line(up, 3, 0, { lineStyle: 0 }); s.trend_main_resist = line(down, 3, 0, { lineStyle: 0 });
+      // T-1029: trend lines (no last-value label), drawn only through confirmed swings. T-1123: the main trend from bigger
+      // swings is thicker. Their look is one table (TREND_LINE_STYLE): never to be mistaken for the Supertrend.
+      Object.entries(TREND_LINE_STYLE).forEach(([id, st]) => { s[id] = line(chartColor(st.tone), st.lineWidth, 0, { lineStyle: st.lineStyle }); });
       s.volavg = chart.addSeries(LineSeries, { color: chartColor('muted'), lineWidth: 1, priceScaleId: 'volume', priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, 0);
       // T-1051: pane values keep their axis number but no title (the names crowded the price axis); the chip names the pane
       PANES.forEach((id, n) => { s[id] = line(indicatorColor(INDICATORS.find(i => i.id === id)), 1, n + 1, { lastValueVisible: true }); });
@@ -376,7 +377,7 @@ export default function LiveChart({ config }) {
       };
       const got = { at: null };
       const show = (complete, { first }) => {
-        if (first) got.at = Math.floor(Date.now() / 1000);
+        if (first) { got.at = Math.floor(Date.now() / 1000); rangeStartRef.current = Number(complete.candles?.[0]?.time); }
         cacheRef.current.set(key, { payload: complete, receivedSec: got.at });
         setPayload(prev => (prev && prev.__key === key && prev.candles?.length > (complete.candles?.length || 0)
           ? { ...complete, __key: key, candles: mergeCandles(prev.candles, complete.candles) } : { ...complete, __key: key }));   // keep scrolled-back history
@@ -410,7 +411,7 @@ export default function LiveChart({ config }) {
     autoHistoryKeyRef.current = '';
     setReceivedSec(cached ? cached.receivedSec : null);
     setError(''); setNote(''); setReadout(''); crossRef.current = null;
-    armedRef.current = false; olderRef.current = { loading: false, exhausted: false };
+    armedRef.current = false; olderRef.current = { loading: false, exhausted: false }; rangeStartRef.current = null;
     retryRef.current.failures = 0;
     setRetryAt(null);
     return () => {
@@ -512,7 +513,7 @@ export default function LiveChart({ config }) {
     const edge = frozenEdge();
     const frozenStyle = c => (inFreeze(c, dd.zones) ? { color: 'rgba(0,0,0,0)', borderColor: edge, wickColor: edge } : {});
     // T-1510: in a pair the main chart carries the other pane's bar times too (whitespace), so the candles line up
-    s.candle.setData(withWhitespace(dd.closed, pairAlign).map(c => (c.whitespace ? { time: c.time }
+    s.candle.setData(withWhitespace(candlesToPaint(dd.closed, drawnLive), pairAlign).map(c => (c.whitespace ? { time: c.time }
       : { time: c.time, open: c.open, high: c.high, low: c.low, close: c.close, ...frozenStyle(c) })));
     s.freeze.setData(dd.closed.filter(c => inFreeze(c, dd.zones)).map(c => ({ time: c.time, value: 1 })));
     const ind = dd.indicators, other = dd.rules.other.ok;
@@ -536,7 +537,7 @@ export default function LiveChart({ config }) {
     }
     linesRef.current = paintPriceLines(s.candle, linesRef.current, dd.lines, show, dd.closed.at(-1)?.close);
     const alertMark = replayLink && replayLink.chartSymbol === view?.chartSymbol ? alertMarker(replayLink, dd.closed) : null;   // Part 9
-    markersRef.current?.setMarkers([...drawnMarkers(dd.markers, show), ...sessionDividers(dd.closed, istDate, show, timeframe), ...(alertMark ? [alertMark] : [])]
+    markersRef.current?.setMarkers([...drawnMarkers(dd.markers, show), ...trendBreakMarkers(dd.trend, show), ...sessionDividers(dd.closed, istDate, show, timeframe), ...(alertMark ? [alertMark] : [])]
       .sort((x, y) => x.time - y.time));
     // T-1648: the chart lays its data out on its next frame (the price axis widens to the prices): the pane is shown after it
     if (dd.closed.length && paintedKey !== key) requestAnimationFrame(() => requestAnimationFrame(() => setPaintedKey(key)));
@@ -552,11 +553,9 @@ export default function LiveChart({ config }) {
 
   // Live ticks update the forming intraday candle. Indicators and levels stay based on closed candles.
   useEffect(() => {
-    const candle = drawnLive;
+    const candle = formingToDraw(d.closed, drawnLive);
     const series = seriesRef.current.candle;
-    const lastClosed = d.closed.at(-1);
-    if (!series || !candle || (lastClosed && candle.time <= lastClosed.time)) return;
-    if (![candle.open, candle.high, candle.low, candle.close].every(v => Number.isFinite(Number(v)) && v !== null)) return;   // T-1124
+    if (!series || !candle) return;
     try { series.update({ time: candle.time, open: candle.open, high: candle.high, low: candle.low, close: candle.close }); }
     catch { /* history refresh will restore a consistent series if ticks arrive out of order */ }
   }, [drawnLive, paintSig]);
@@ -644,6 +643,22 @@ export default function LiveChart({ config }) {
     setFocusedLevel({ price, label: `${level.title} at ${fixed(price)}` });
     if (focusPriceScale(chartRef.current, level)) pendingFocusRef.current = null;
   }, []);
+  // Fit and R: the opening view of this range, on auto-scale (a focused level's pinned price scale goes too)
+  resetViewRef.current = () => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    armedRef.current = false;
+    pendingFocusRef.current = null;
+    setFocusedLevel(null);
+    try { chart.priceScale('right').setAutoScale(true); } catch { /* chart not laid out yet: it starts on auto-scale */ }
+    const win = defaultWindow((seriesRef.current.candle?.data() || []).map(b => b.time), rangeStartRef.current, RIGHT_OFFSET);
+    if (win) chart.timeScale().setVisibleLogicalRange(win); else chart.timeScale().fitContent();
+  };
+  const onZoom = useCallback(direction => {
+    if (direction === 'fit') { resetViewRef.current(); return; }
+    armedRef.current = true;   // zooming out past the loaded bars reads older candles, as a drag does
+    zoomChart(chartRef.current, direction);
+  }, []);
   const shownLines = drawnLines(d.lines, show);
   const ariaLabel = chartAriaLabel(view.title, timeframe, shownLines);
 
@@ -678,6 +693,7 @@ export default function LiveChart({ config }) {
       focusedLevel={focusedLevel?.label || ''}
       chartSlot={<div ref={containerRef} className="liveChartCanvas" data-testid="live-chart-canvas" data-vwap-line-style={VWAP_LINE_STYLE === 2 ? 'dashed' : 'other'} role="group" aria-roledescription="chart" aria-label={ariaLabel} aria-busy={loading} style={{ width: '100%', height: '100%' }}>
         {loading && !d.closed.length && <span style={{ position: 'absolute', left: 12, top: 12 }}>Loading candles…</span>}
+        <ChartZoom onZoom={onZoom} />
       </div>}
     />
   );

@@ -256,11 +256,19 @@ export function seriesPoints(candles, values) {
 // rising support or a falling resistance, so a range or a pullback drew nothing. A drawing aid, never a signal.
 export const TREND_BREAK_TOLERANCE = 0.0005;
 
+// Owner 6 Nov (Bank NIFTY zoomed out: trend lines lost among the Supertrend's steps, which are solid and blue / orange):
+// a trend line is the neutral text tone and never solid, so it reads apart from the Supertrend and the grey levels at any
+// zoom. lineStyle (lightweight-charts): 2 dashed, 3 large dashed; the pattern is in pixels, so bar spacing never closes it.
+export const TREND_LINE_STYLE = {
+  trend_support: {tone: 'text', lineWidth: 2, lineStyle: 2}, trend_resist: {tone: 'text', lineWidth: 2, lineStyle: 2},
+  trend_main_support: {tone: 'text', lineWidth: 3, lineStyle: 3}, trend_main_resist: {tone: 'text', lineWidth: 3, lineStyle: 3},
+};
+
 // T-1123 (owner 19 Oct: "keep the short-term lines and also draw the session's main trend lines from bigger swings"):
 // the main trend uses swings that stand above / below the MAIN_TREND_K candles on each side (25 minutes on 5-minute bars).
 export const MAIN_TREND_K = 5;
 
-function recentTrendLines(swings, candles, lastTime, prefix = 'trend', title = '') {
+function recentTrendLines(swings, candles, lastTime, prefix = 'trend', title = '', currentTime = null) {
   const lines = [];
   const istHM = t => new Date((t + 19_800) * 1000).toISOString().slice(11, 16);
   for (const [kind, id, noun] of [['swing_low', `${prefix}_support`, 'support (swing lows)'], ['swing_high', `${prefix}_resist`, 'resistance (swing highs)']]) {
@@ -280,17 +288,42 @@ function recentTrendLines(swings, candles, lastTime, prefix = 'trend', title = '
     const slope = (b.price - a.price) / (b.time - a.time);
     const at = t => b.price + slope * (t - b.time);
     const broke = candles.find(c => c.time > b.time && (support ? Number(c.close) < at(c.time) * (1 - TREND_BREAK_TOLERANCE) : Number(c.close) > at(c.time) * (1 + TREND_BREAK_TOLERANCE)));
-    const end = broke ? Number(broke.time) : lastTime;
+    const end = broke ? Number(broke.time) : lineEnd(lastTime, currentTime);
     const points = [{time: a.time, value: a.price}, {time: b.time, value: b.price}];
     if (end !== null && end > b.time) points.push({time: end, value: Number(at(end).toFixed(2))});
     const diff = b.price - a.price;
-    let label = `${title}${diff > 0 ? (title ? 'rising' : 'Rising') : diff < 0 ? (title ? 'falling' : 'Falling') : (title ? 'flat' : 'Flat')} ${noun}`;
-    if (broke) label += ` · broken ${istHM(Number(broke.time))}`;
-    lines.push({id, kind, label, points, broken: broke ? Number(broke.time) : null});
+    const name = `${title}${diff > 0 ? (title ? 'rising' : 'Rising') : diff < 0 ? (title ? 'falling' : 'Falling') : (title ? 'flat' : 'Flat')} ${noun}`;
+    const label = broke ? `${name} · broken ${istHM(Number(broke.time))}` : name;
+    lines.push({id, kind, name, label, points, anchors: [a.time, b.time], broken: broke ? Number(broke.time) : null});
   }
-  return {lines, reason: lines.length ? '' : 'No trend line: fewer than two confirmed swing lows or highs in view. Zoom out or pick a longer range.'};
+  return lines;
 }   // a close 0.05 % beyond the line counts as a break (ignores tick noise)
 const istClock = t => new Date((t + 19_800) * 1000).toISOString().slice(11, 16);
+// Owner 6 Nov ("I don't see the current trend line"): at 14:26 the 14:15 candle is forming, so a line that stopped at the
+// last closed candle stopped short of the candle being watched. An unbroken line runs on to the forming bar too, as a
+// labelled projection; a break still counts only on closed candles.
+function lineEnd(lastTime, currentTime) {
+  return Number.isFinite(currentTime) && (lastTime === null || currentTime > lastTime) ? currentTime : lastTime;
+}
+
+const NO_CURRENT_LINE = 'No current trend line yet: a line needs two confirmed swings of one kind that price has not closed through. One shows when two new swings confirm.';
+/** The words under the chart: what each line is, where it is only a projection, and where price has gone through it. */
+function trendWords(lines, lastTime, daily) {
+  const day = t => new Date((t + 19_800) * 1000).toLocaleDateString('en-IN', {day: 'numeric', month: 'short', timeZone: 'UTC'});
+  const when = t => (daily ? day(t) : lastTime !== null && day(t) !== day(lastTime) ? `${day(t)} ${istClock(t)}` : istClock(t));
+  const notes = lines.map(l => {
+    if (l.broken !== null) return `${l.name}: price ${l.kind === 'swing_low' ? 'below' : 'above'} this line since ${when(l.broken)}; the line ends there.`;
+    const end = l.points.at(-1).time;
+    return `${l.name}: through the swings at ${when(l.anchors[0])} and ${when(l.anchors[1])}${end > l.anchors[1] ? `, projected on to ${when(end)}` : ''}.`;
+  });
+  return {notes, reason: lines.some(l => l.broken === null) ? '' : NO_CURRENT_LINE};
+}
+
+/** A round mark where a broken line ends, so the end reads as a break and not as a line cut short. */
+export function trendBreakMarkers(trend, {labels = true} = {}) {
+  return (trend?.lines || []).filter(l => Number.isFinite(l.broken)).map(l => ({time: l.broken, position: 'atPriceMiddle', price: l.points.at(-1).value,
+    shape: 'circle', color: chartColor(TREND_LINE_STYLE[l.id]?.tone), text: labels ? 'trend broke' : ''}));
+}
 
 /** T-1122: fractal swings from the candles (the server rule, chart_history_service.swing_points: a high above the k bars
  * on both sides, a low below them), so trend lines follow every newly closed candle instead of the history snapshot. */
@@ -310,25 +343,28 @@ export function swingPoints(candles, k = 2) {
   return out;
 }
 
-export function trendLines(swings, candles = [], visible = null) {
+// Owner 6 Nov ("zoom in and out"): the lines come from everything loaded, never from the swings in view (T-1051), so their
+// values are the same at every zoom. `currentTime`: the forming bar, when there is one; `daily`: bars without a time of day.
+export function trendLines(swings, candles = [], {currentTime = null, daily = false} = {}) {
   const lastTime = candles.length ? Number(candles[candles.length - 1].time) : null;
-  const inView = t => !visible || (t >= visible.from && t <= visible.to);
   // T-1122 (owner 19 Oct: "trend line is totally wrong and not dynamic at all"): with OHLC candles the line runs through
   // the two most recent swings of its kind found in the candles themselves (recomputed on every closed candle), stepping
   // back to an earlier anchor while a candle between the anchors closed through the line. Without OHLC (old callers),
   // The server swings and the earlier rule are used.
   const ohlc = candles.length > 4 && candles.every(c => Number.isFinite(Number(c.high)) && Number.isFinite(Number(c.low)) && Number.isFinite(Number(c.close)));
   if (ohlc) {
-    const short = recentTrendLines(swingPoints(candles).filter(s => inView(s.time)), candles, lastTime);
-    const main = recentTrendLines(swingPoints(candles, MAIN_TREND_K).filter(s => inView(s.time)), candles, lastTime, 'trend_main', 'Main ');
-    const lines = [...short.lines, ...main.lines];
-    return {lines, reason: lines.length ? '' : short.reason};
+    const short = recentTrendLines(swingPoints(candles), candles, lastTime, 'trend', '', currentTime);
+    // a main line through the same two swings as the short line is one line, drawn and named once (6 Nov Bank NIFTY)
+    const main = recentTrendLines(swingPoints(candles, MAIN_TREND_K), candles, lastTime, 'trend_main', 'Main ', currentTime)
+      .filter(m => !short.some(l => l.kind === m.kind && l.anchors[0] === m.anchors[0] && l.anchors[1] === m.anchors[1]));
+    const lines = [...short, ...main];
+    return {lines, ...trendWords(lines, lastTime, daily)};
   }
   // T-1051 (live check 18 Oct): through the LAST two swings the lines were an hour-long stub at the right edge (invisible);
   // now through the most important swing of each half of the view: the lowest low (support) / highest high (resistance)
   // of the earlier half and of the later half, so a line spans what you are looking at
   const pick = kind => {
-    const pts = (swings || []).filter(s => s && s.kind === kind && Number.isFinite(Number(s.price)) && Number.isFinite(Number(s.time)) && inView(Number(s.time)))
+    const pts = (swings || []).filter(s => s && s.kind === kind && Number.isFinite(Number(s.price)) && Number.isFinite(Number(s.time)))
       .sort((a, b) => Number(a.time) - Number(b.time));
     if (pts.length < 2) return [];
     const mid = (Number(pts[0].time) + Number(pts[pts.length - 1].time)) / 2;
@@ -345,30 +381,28 @@ export function trendLines(swings, candles = [], visible = null) {
     const slope = (Number(b.price) - Number(a.price)) / (Number(b.time) - Number(a.time));
     const at = t => Number(b.price) + slope * (t - Number(b.time));
     const diff = Number(b.price) - Number(a.price);
-    let label = `${diff > 0 ? 'Rising' : diff < 0 ? 'Falling' : 'Flat'} ${noun}`;
+    const name = `${diff > 0 ? 'Rising' : diff < 0 ? 'Falling' : 'Flat'} ${noun}`;
     const points = [{time: Number(a.time), value: Number(a.price)}, {time: Number(b.time), value: Number(b.price)}];
     const support = noun.startsWith('support');
     const broke = candles.find(c => Number(c.time) > Number(b.time) && Number.isFinite(Number(c.close))
       && (support ? Number(c.close) < at(Number(c.time)) * (1 - TREND_BREAK_TOLERANCE) : Number(c.close) > at(Number(c.time)) * (1 + TREND_BREAK_TOLERANCE)));
-    const end = broke ? Number(broke.time) : lastTime;
+    const end = broke ? Number(broke.time) : lineEnd(lastTime, currentTime);
     if (end !== null && end > Number(b.time)) points.push({time: end, value: Number(at(end).toFixed(2))});
-    if (broke) label += ` · broken ${istClock(Number(broke.time))}`;
-    return {label, points, broken: broke ? Number(broke.time) : null};
+    return {name, label: broke ? `${name} · broken ${istClock(Number(broke.time))}` : name, points, anchors: [Number(a.time), Number(b.time)], broken: broke ? Number(broke.time) : null};
   };
   const build = (kind, id, noun) => {
     const [a, b] = pick(kind);
     if (!a || !b || Number(b.time) <= Number(a.time)) return;
     let line = lineFrom(a, b, noun);
     if (line.broken !== null) {
-      const after = (swings || []).filter(s => s && s.kind === kind && Number(s.time) >= line.broken && inView(Number(s.time)))
+      const after = (swings || []).filter(s => s && s.kind === kind && Number(s.time) >= line.broken)
         .sort((x, y) => Number(x.time) - Number(y.time)).slice(-2);
       if (after.length === 2 && Number(after[1].time) > Number(after[0].time)) line = lineFrom(after[0], after[1], noun);
     }
-    lines.push({id, kind, label: line.label, points: line.points, broken: line.broken});
+    lines.push({id, kind, ...line});
   };
   build('swing_low', 'trend_support', 'support (swing lows)');
   build('swing_high', 'trend_resist', 'resistance (swing highs)');
-  const reason = lines.length ? '' : 'No trend line: fewer than two confirmed swing lows or highs in view. Zoom out or pick a longer range.';
-  return {lines, reason};
+  return {lines, ...trendWords(lines, lastTime, daily)};
 }
 

@@ -6,6 +6,7 @@ import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 import ChartSwitch from '../components/chart/ChartSwitch.jsx';
 import { liveBucketTime, liveIntervalSeconds, nextLiveCandle } from '../components/chart/live-candle.js';
 import { LiveChartView } from '../components/chart/LiveChartView.jsx';
+import { ChartZoom } from '../components/chart/ChartZoom.jsx';
 import { deriveChart } from '../components/chart/derive.js';
 import { drawnLines, SHOW_DEFAULT } from '../components/chart/display.js';
 import { computeIndicators, ema } from '../components/chart/indicators.js';
@@ -14,7 +15,7 @@ import {
 } from '../components/chart/model.js';
 import { stepCrosshairIndex } from '../lib/chart-interaction.js';
 import { pairForTrade, resolvePair } from '../components/chart/pairing.js';
-import { LEVEL_GROUPS_DEFAULT } from '../lib/chart-history.js';
+import { LEVEL_GROUPS_DEFAULT, ideaLevelsFor } from '../lib/chart-history.js';
 import { CHART_INDICATORS_DEFAULT } from '../components/chart/catalogue.js';
 import { themeTokens } from '../lib/chart-palette.js';
 import { configContext } from './support/config-context.js';
@@ -169,6 +170,30 @@ function viewProps(d, view, extra = {}) {
     onSelect: noop, onStockChange: noop, onStockSubmit: noop, onBasis: noop, onRange: noop, onTimeframe: noop, onRefresh: noop, onFocusLevel: noop,
     onToggleTable: noop, onToggle: noop, chartSlot: <div />, ...extra };
 }
+
+describe('owner 6 Nov: zoom buttons, the trend line in words, no "invalidation" on the page', () => {
+  const view = resolveView({ kind: 'index', symbol: 'NIFTY' }, []);
+  const d = deriveChart({ payload: payloadOf(candles5m('11:45:00'), { is_index: true }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
+  const idea = { id: 7, symbol: 'NIFTY', kind: 'OPTION', status: 'ACTIVE', underlying_invalidation: 24514.2, contract: { display_name: 'NIFTY 17th w NOV 24500 CE' } };
+  it('one zoom in / zoom out / fit set on the chart; the fit button says it goes back to the default view', () => {
+    const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { chartSlot: <div><ChartZoom onZoom={() => {}} /></div> })} />);
+    for (const id of ['live-chart-zoom-in', 'live-chart-zoom-out', 'live-chart-zoom-fit']) expect(html.split(`data-testid="${id}"`)).toHaveLength(2);   // old code: none
+    expect(html).toContain('aria-label="Back to the default view"');
+  });
+  it('the reason shows under the chart when there is no current line, and goes when trend lines are off', () => {
+    const none = { ...d, trend: { lines: [], reason: 'No current trend line yet: test.', notes: [] } };
+    expect(renderToStaticMarkup(<LiveChartView {...viewProps(none, view)} />)).toMatch(/data-testid="live-chart-trend-note"[^>]*>.*No current trend line yet/);
+    expect(renderToStaticMarkup(<LiveChartView {...viewProps(none, view, { groupsOn: { ...groupsOn, trend: false } })} />)).not.toContain('live-chart-trend-note');
+  });
+  it('Past ideas and the Trade levels list use plain words and name the contract', () => {
+    const lines = ideaLevelsFor('NIFTY', [idea]);
+    const html = renderToStaticMarkup(<LiveChartView {...viewProps({ ...d, lines }, view, { symbolIdeas: [idea], shownLines: lines })} />);
+    expect(text(html)).toContain('stop on the underlying 24,514.20 · NIFTY 17th w NOV 24500 CE');
+    expect(text(html)).toContain('Idea stop 24,514.2 · NIFTY 17th w NOV 24500 CE');
+    expect(html).toContain('title="Stop on NIFTY for idea NIFTY 17th w NOV 24500 CE; not your trade"');
+    expect(text(html)).not.toMatch(/invalidation/i);   // old code: 'invalidation 24,514.20 (underlying)'
+  });
+});
 
 describe('indicators: no volume and no VWAP on any index series; closed candles only', () => {
   const cs = candles5m('11:45:00');
