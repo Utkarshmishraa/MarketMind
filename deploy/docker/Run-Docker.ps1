@@ -138,10 +138,11 @@ if ($Action -eq 'feed-up' -and $Stack -eq 'prod') {
     # nothing), so it is allowed any time. 4 Nov 08:38 IST: refusing it for a running collector made `mm start` report
     # "collector start FAILED" while the collector ran healthy on its recorded image.
     . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
-    $feedHold = Get-ChangeFreezeHold -Now $Now
+    $feedHold = Get-CollectorDeployHold -Now $Now
     if ($feedHold.Held -and -not $StartOnly) {
         throw "T-2123: the collector is not changed $($feedHold.Start)-$($feedHold.End) IST on trading day $($feedHold.Day) (no override); deploy it after $($feedHold.End) IST: scripts\mm.ps1 deploy collector <sha>"
     }
+    if ($feedHold.Exception -and -not $StartOnly) { Write-Host $feedHold.Exception -ForegroundColor Yellow }
 }
 if ($Action -eq 'feed-down' -and $Stack -eq 'prod') {
     # T-2344: the collector is never stopped inside the change freeze (it would lose ticks for good); no override
