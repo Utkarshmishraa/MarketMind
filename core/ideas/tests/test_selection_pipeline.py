@@ -100,7 +100,7 @@ def _idea(idea_id="I1", activated=True, at=SIGNAL_AT):
 
 
 def _labeller(calls):
-    def label(entry, stop, targets, lot_size, bars, entry_at, lots=1):
+    def label(entry, stop, targets, lot_size, bars, entry_at, lots=1, symbol=None):
         calls.append({"bars": len(bars), "entry_at": entry_at})
         return {"outcome": "T1_BEFORE_STOP", "net_rupees": 400.0, "r_multiple": 1.0}
     return label
