@@ -30,6 +30,7 @@ WORDS: dict[str, tuple[str, str]] = {
     "ema.slow": ("Slow average (candles)", "The longer moving average; the fast one must cross it. Must be above the fast one."),
     "ema.cross_within_bars": ("Crossed within (candles)", "1 means on the last closed candle; more allows a recent cross."),
     "volume.enabled": ("Need large volume", "The crossing candle must trade more than usual for that time of day."),
+    "volume.index_volume": ("Volume rule for an index", "An index has no traded volume. Off leaves the rule out for index ideas; the other choice reads the near-month future's recorded volume."),
     "volume.min_ratio": ("Volume at least (times usual)", "1.5 means one and a half times the usual volume at that time of day."),
     "volume.profile_sessions": ("Usual volume from (days)", "How many earlier days set the usual volume."),
     "volume.profile_min_sessions": ("Fewest days for usual volume", "With fewer earlier days the idea reads as no data, never a pass."),
@@ -62,13 +63,14 @@ WORDS: dict[str, tuple[str, str]] = {
     "extras.nifty_day.m60_against_max_pct": ("Last hour against it at most (%)", "How far the last hour may have gone the other way."),
 }
 CHOICES = {"timeframe_minutes": [{"value": m, "label": f"{m} minutes"} for m in af.TIMEFRAMES],
+           "volume.index_volume": [{"value": "off", "label": "off"}, {"value": "future", "label": "near-month future's volume"}],
            "ema.average": [{"value": a, "label": a} for a in af.AVERAGES],
            "supertrend.min_timeframe_minutes": [{"value": m, "label": f"{m} minutes"} for m in af.SUPERTREND_TIMEFRAMES],
            "evaluate_at": [{"value": "entry", "label": "the entry (else the first card)"}, {"value": "card", "label": "the first card"}],
            "supertrend.flip_scope": [{"value": "all", "label": "every one"}, {"value": "any", "label": "at least one"}]}
 GROUPS = (("When and which candle", ("evaluate_at", "timeframe_minutes")),
           ("Moving average crossover", ("ema.average", "ema.fast", "ema.slow", "ema.cross_within_bars")),
-          ("Volume", ("volume.enabled", "volume.min_ratio", "volume.profile_sessions", "volume.profile_min_sessions")),
+          ("Volume", ("volume.enabled", "volume.index_volume", "volume.min_ratio", "volume.profile_sessions", "volume.profile_min_sessions")),
           ("Supertrend", ("supertrend.settings", "supertrend.min_timeframe_minutes", "supertrend.require_green", "supertrend.require_flip",
                           "supertrend.flip_within_bars", "supertrend.flip_scope")),
           *((title, tuple(f"extras.{name}.{key}" for key in af.DEFAULT_CONFIG["extras"][name])) for title, name in (

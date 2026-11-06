@@ -18,8 +18,10 @@ The owner's sentence (6 Nov 2026) and how each part is read here. Every reading 
 * "with large volume": the crossing candle's volume (the last closed candle when no cross is in range) is at least
   ``volume.min_ratio`` times that symbol's usual volume at that time of day (``ideas.ideas.rvol``: the same slot over
   earlier sessions, never the session mean). Default 1.5, the house ``min_rvol`` of config/research_strategies.yaml; no
-  source calibrates it. An index has no traded volume: the caller passes the near-month future's recorded volume on the
-  index bars, and a bar with none is "no data", never a pass.
+  source calibrates it. An index has no traded volume (owner, 6 Nov 2026, T-3121): ``volume.index_volume`` "off", the
+  default, leaves the rule out for an index idea, neither a fail nor no data. "future" reads the near-month future's
+  recorded volume, which the caller passes on the index bars, labelled as such; there a bar with none is "no data", never
+  a pass.
 * ``timeframe_minutes`` (T-3121): 5, 10, 15, 30, 45 or 60. ``backtest.core.data.resample`` anchors every candle on the
   session open of ``shared.session`` (open + k x minutes), restarting each session. A 45-minute candle opens at 09:15,
   10:00, 10:45, 11:30, 12:15, 13:00, 13:45, 14:30 and 15:15; the last is a 15-minute stub, as 15:25 is on 10 minutes,
@@ -57,6 +59,7 @@ CALIBRATION = "UNCALIBRATED"
 EVALUATE_AT = ("entry", "card")   # the idea's time: the entry alert (else the first card), or always the first card
 FLIP_SCOPES = ("all", "any")
 AVERAGES = ("EMA", "DEMA")
+INDEX_VOLUMES = ("off", "future")
 TIMEFRAMES = (5, 10, 15, 30, 45, 60)   # T-3121: 45 added; every candle is anchored on the session open (see below)
 SUPERTREND_FLOOR = 15             # owner, 6 Nov 2026: Supertrend only on 15 minutes or higher
 SUPERTREND_TIMEFRAMES = tuple(m for m in TIMEFRAMES if m >= SUPERTREND_FLOOR)
@@ -68,7 +71,7 @@ DEFAULT_CONFIG: dict = {
     "evaluate_at": "entry",
     "timeframe_minutes": 15,
     "ema": {"fast": 9, "slow": 20, "cross_within_bars": 1, "average": "EMA"},
-    "volume": {"enabled": True, "min_ratio": 1.5, "profile_sessions": 10, "profile_min_sessions": 5},
+    "volume": {"enabled": True, "min_ratio": 1.5, "profile_sessions": 10, "profile_min_sessions": 5, "index_volume": "off"},
     "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": True, "require_flip": False, "flip_within_bars": 1,
                    "flip_scope": "all", "min_timeframe_minutes": 15},
     "extras": {
@@ -167,6 +170,8 @@ def validate_config(raw: Mapping | None = None) -> dict:
         problems.append(f"timeframe_minutes: one of {list(TIMEFRAMES)}")
     if cfg["supertrend"]["min_timeframe_minutes"] not in SUPERTREND_TIMEFRAMES:
         problems.append(f"supertrend.min_timeframe_minutes: one of {list(SUPERTREND_TIMEFRAMES)}")
+    if cfg["volume"]["index_volume"] not in INDEX_VOLUMES:
+        problems.append(f"volume.index_volume: one of {list(INDEX_VOLUMES)}")
     if cfg["ema"]["average"] not in AVERAGES:
         problems.append(f"ema.average: one of {list(AVERAGES)}")
     if cfg["evaluate_at"] not in EVALUATE_AT:
@@ -463,7 +468,7 @@ def evaluate_idea(idea: IdeaFacts, bars: Sequence[Bar], config: dict, nifty_bars
         return {"idea_id": idea.idea_id, "verdict": UNKNOWN, "conditions": [missing], "failed": [], "no_data": ["bars"]}
     cross, cross_at = _ema_condition(view, tf, idea.direction, config["ema"])
     conditions = [cross]
-    if config["volume"]["enabled"]:
+    if config["volume"]["enabled"] and not (idea.is_index and config["volume"]["index_volume"] == "off"):
         conditions.append(_volume_condition(view, idea, tf, cross_at, config["volume"]))
     st_tf = supertrend_timeframe(tf, config["supertrend"]["min_timeframe_minutes"])
     conditions += _supertrend_conditions(view, st_tf, idea.direction, config["supertrend"])

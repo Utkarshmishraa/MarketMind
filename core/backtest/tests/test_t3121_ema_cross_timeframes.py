@@ -106,6 +106,47 @@ def test_the_replay_events_and_the_idea_evaluator_see_the_same_crosses():
             assert got == (i in found), (i, d)
 
 
+# ------------------------------------------------------------------------------------------- an index has no traded volume
+
+def _index_case():
+    closes = [100 - 0.5 * k for k in range(30)] + [100 + 3 * k for k in range(1, 4)]
+    rows = [Bar(datetime(2026, 11, 2, 9, 15, tzinfo=IST) + timedelta(days=k // 25, minutes=15 * (k % 25)), c, c + 0.5, c - 0.5, c, 0.0)
+            for k, c in enumerate(closes)]
+    return rows, rows[-1].ts + timedelta(minutes=15)
+
+
+def test_the_index_volume_setting_is_off_by_default_and_validated():
+    assert af.validate_config({})["volume"]["index_volume"] == "off"
+    assert af.validate_config({"volume": {"index_volume": "future"}})["volume"]["index_volume"] == "future"
+    with pytest.raises(af.ConfigError, match="index_volume"):
+        af.validate_config({"volume": {"index_volume": "spot"}})
+
+
+def test_an_index_with_the_rule_off_has_no_volume_condition_at_all():
+    rows, at = _index_case()
+    got = af.evaluate_idea(af.IdeaFacts("i", "NIFTY", 1, at, is_index=True), rows, af.validate_config({"ema": {"cross_within_bars": 20}}))
+    assert "volume" not in {c["key"] for c in got["conditions"]} and "volume" not in got["no_data"] and "volume" not in got["failed"]
+
+
+def test_an_index_on_future_volume_with_none_recorded_is_no_data_never_a_pass():
+    rows, at = _index_case()
+    cfg = af.validate_config({"ema": {"cross_within_bars": 20}, "volume": {"index_volume": "future"}})
+    got = af.evaluate_idea(af.IdeaFacts("i", "NIFTY", 1, at, is_index=True), rows, cfg)
+    assert "volume" in got["no_data"] and got["verdict"] != af.QUALIFIES
+
+
+def test_a_stock_keeps_the_volume_rule_whatever_the_index_setting_says():
+    rows, at = _index_case()
+    got = af.evaluate_idea(af.IdeaFacts("i", "X", 1, at), rows, af.validate_config({"ema": {"cross_within_bars": 20}}))
+    assert "volume" in {c["key"] for c in got["conditions"]}
+
+
+def test_the_form_offers_the_index_volume_setting():
+    from backtest import setup_view
+    fields = [f for g in setup_view.form_fields() for f in g["fields"]]
+    assert [c["value"] for c in next(f for f in fields if f["path"] == "volume.index_volume")["choices"]] == ["off", "future"]
+
+
 # ------------------------------------------------------------------------------------------- DEMA
 
 def test_dema_against_values_worked_by_hand():

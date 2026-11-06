@@ -43,6 +43,10 @@ PREREG = Path(__file__).resolve().parents[1] / "studies" / "t3121_ema_cross_time
 FAMILIES = {"EMA9/20": {1: "EMA_CROSS_TF_BREAKOUT", -1: "EMA_CROSS_TF_BREAKDOWN"},
             "DEMA10/20": {1: "DEMA_CROSS_TF_BREAKOUT", -1: "DEMA_CROSS_TF_BREAKDOWN"}}
 AVERAGE_NAMES = tuple(ec.AVERAGES)
+TRIAL_VERSION = "fce4db0b3f17"   # the pre-registration's digest when the trials were registered; its later addenda add rows only
+INDEX_READINGS = {"cross alone": lambda tf, n, avg: cross_config(tf, n, False, avg),
+                  "cross + Supertrend, volume rule off": lambda tf, n, avg: owner_config(tf, n, avg, "off"),
+                  "cross + Supertrend + future's volume": lambda tf, n, avg: owner_config(tf, n, avg, "future")}
 DIRECTIONS = {1: "breakout", -1: "breakdown"}
 GROUPS = {0: "INDEX", 1: "STOCK"}
 TIMEFRAMES = af.TIMEFRAMES
@@ -97,6 +101,7 @@ def registered_variants() -> list[tuple[int, str, str, int]]:
                 out += [(d, "REAL_OPTION", f"{head}|WITHIN={w}", 1) for w in (1, 2, 3, "LAST_HOUR")]
                 out += [(d, "REAL_OPTION", f"{head}|WITHIN={w}|ST_BOTH", 1) for w in (1, "LAST_HOUR")]
                 out.append((d, "REAL_OPTION", f"{head}|PULLBACK", 1))
+                out += [(d, "REAL_OPTION", f"{head}|INDEX|{reading}", 1) for reading in ("CROSS", "VOLUME_OFF", "FUTURE_VOLUME")]
                 out += [(d, "REAL_OPTION", f"{head}|CUT={cut}", len(levels)) for cut, levels in {**ec.CUT_LEVELS, **EXTRA_CUTS}.items()]
     return out
 
@@ -112,8 +117,7 @@ def comparison_count() -> dict:
 
 def register_trials(evaluated_at: str = "2026-11-06") -> int:
     from backtest import trial_ledger
-    from backtest.core.holdout_once import digest
-    version = digest(PREREG)[:12]
+    version = TRIAL_VERSION
     rows = []
     for d, layer, variant, n in registered_variants():
         average = next((a for a in AVERAGE_NAMES if f"|{a}|" in variant), AVERAGE_NAMES[1])   # DEMA_VS_EMA counts for DEMA
@@ -519,6 +523,12 @@ def cross_config(tf: int, within: int, with_supertrend: bool = False, average: s
             "supertrend": {"require_green": with_supertrend}}
 
 
+def owner_config(tf: int, within: int, average: str, index_volume: str) -> dict:
+    """The owner's setup: cross, volume at the default ratio, both Supertrends on the idea's side, on the engine's floor."""
+    return {"timeframe_minutes": tf, "ema": {"cross_within_bars": within, **ec.AVERAGES[average]},
+            "volume": {"index_volume": index_volume}}
+
+
 def side_rows(rows: list[dict], d: int, kind: str | None = None) -> list[dict]:
     return [r for r in rows if r["direction"] == d and (kind is None or r["kind"] == kind)]
 
@@ -659,6 +669,47 @@ def run_layer_a(data: Path, work: Path) -> dict:
                    "judged": [r for r in tests.rows if r["verdict"] != ec.CANNOT_TELL]}
     (work / "a.json").write_text(json.dumps(out, indent=1, default=str), encoding="utf-8")
     return out
+
+
+def run_layer_a_index(data: Path, work: Path) -> dict:
+    """The index ideas under the three readings of the volume rule, per average, timeframe and direction (``work/a_index.json``)."""
+    from backtest.tools import alert_filter_lab as lab
+    main = lab._ro(Path(data) / "orchestrator-state" / "data" / "orchestrator.sqlite3")
+    sessions = [r[0] for r in main.execute("select distinct opened_session from ideas where opened_session between ? and ? order by 1", (A_FROM, A_TO))]
+    main.close()
+    bars = lab.RecordedBars(Path(data), sessions)
+    rows = [r for r in lab.load_ideas(Path(data), A_FROM, A_TO, bars) if r["is_index"]]
+    nifty_bars, memo = bars.underlying("NIFTY"), {}
+    out: dict = {"label": "Index ideas. Future volume = NEAR_MONTH_FUTURE_AS_RECORDED; a partial day counts as no volume.",
+                 "ideas": len(rows), "options": sum(r["kind"] == "OPTION" for r in rows),
+                 "priced": sum(bool(r["recorded"]) and r["kind"] == "OPTION" for r in rows),
+                 "priced_all": group_full([r for r in rows if r["kind"] == "OPTION"]), "tables": {}}
+    for average in AVERAGE_NAMES:
+        for tf in TIMEFRAMES:
+            for within_name, n in (("within 1", 1), ("within 3", 3), ("last hour", last_hour_bars(tf))):
+                for reading, make in INDEX_READINGS.items():
+                    done = lab.evaluate_rows(rows, bars.underlying, make(tf, n, average), nifty_bars, memo)
+                    for d, name in DIRECTIONS.items():
+                        mine = side_rows(done, d, "OPTION")
+                        picked = [r for r in mine if r["verdict"] == af.QUALIFIES]
+                        out["tables"][f"{average}|{tf}|{within_name}|{reading}|{name}"] = {
+                            "ideas": len(mine), "qualify": len(picked), "no_data": sum(r["verdict"] == af.UNKNOWN for r in mine),
+                            "options": group_full(picked)}
+    (work / "a_index.json").write_text(json.dumps(out, indent=1, default=str), encoding="utf-8")
+    return out
+
+
+def text_a_index(x: dict) -> list[str]:
+    lines = ["INDEX IDEAS (the volume rule, owner 6 Nov)", x["label"], f"{x['ideas']} index ideas, {x['options']} option ideas, {x['priced']} priced",
+             a_line("all index", x["priced_all"]), ""]
+    for key, t in x["tables"].items():
+        average, tf, within_name, reading, name = key.split("|")
+        if within_name == "within 3" and tf != "15":
+            continue
+        lines.append(f"{average} {tf}m {within_name} {name}, {reading}: qualify {t['qualify']} of {t['ideas']}, no data {t['no_data']}")
+        if t["options"].get("priced"):
+            lines.append(a_line("  priced", t["options"]))
+    return lines
 
 
 def _layer_a_side_by_side(rows: list[dict], states: dict) -> dict:
@@ -1033,6 +1084,12 @@ def write_report(work: Path, out: Path, txt: Path, summary: Path | None) -> None
     lines = [summary.read_text(encoding="utf-8").rstrip()] if summary and summary.exists() else []
     lines += ["", "=" * 40 + " LAYER A TABLES " + "=" * 40]
     lines += text_a(a) if a else ["Layer A not run"]
+    index_file = work / "a_index.json"
+    if index_file.exists():
+        index_ideas = json.loads(index_file.read_text(encoding="utf-8"))
+        result["layer_a_index"] = index_ideas
+        lines += [""] + text_a_index(index_ideas)
+        out.write_text(json.dumps(result, indent=1, default=str), encoding="utf-8")
     lines += ["", "=" * 40 + " LAYER B TABLES " + "=" * 40]
     lines += text_b(b, meta) if b else ["Layer B not run"]
     lines += ["", f"Registered: {result['counted']}; holdout spent: none; last session read in Layer B: {(b or {}).get('last_session_read')}"]
@@ -1043,7 +1100,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--register", action="store_true")
     parser.add_argument("--data", type=Path)
-    parser.add_argument("--layer", choices=("a", "b"))
+    parser.add_argument("--layer", choices=("a", "a-index", "b"))
     parser.add_argument("--work", type=Path)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--shard", help="k/n: this process's share of the symbols (Layer B)")
@@ -1065,6 +1122,8 @@ def main(argv: list[str] | None = None) -> int:
     args.work.mkdir(parents=True, exist_ok=True)
     if args.layer == "a":
         run_layer_a(args.data, args.work)
+    elif args.layer == "a-index":
+        run_layer_a_index(args.data, args.work)
     else:
         run_layer_b(args.work, args.limit, args.shard)
     print("done", flush=True)
