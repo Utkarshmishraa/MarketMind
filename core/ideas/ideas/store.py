@@ -666,6 +666,22 @@ class IdeaStore:
         return [Bar(datetime.combine(date.fromisoformat(r["session"]), datetime.min.time(), IST), r["open"], r["high"],
                     r["low"], r["close"], r["volume"]) for r in rows]
 
+    def daily_bars_since(self, symbols: list[str], since: date) -> dict[str, list[Bar]]:
+        """T-3098: several names' stored day candles from ``since`` on, one read ({symbol: bars in session order})."""
+        out: dict[str, list[Bar]] = {}
+        if not symbols:
+            return out
+        marks = ",".join("?" * len(symbols))
+        with self.connect() as conn:
+            rows = rows_at_once(conn, "idea_daily_bars", ("symbol", *DAILY_BAR_COLUMNS),
+                                where=f"symbol IN ({marks}) AND session>=?", params=(*symbols, since.isoformat()),
+                                order="symbol, session")
+        for r in rows:
+            out.setdefault(r["symbol"], []).append(
+                Bar(datetime.combine(date.fromisoformat(r["session"]), datetime.min.time(), IST), r["open"], r["high"],
+                    r["low"], r["close"], r["volume"]))
+        return out
+
     def last_daily_session(self, symbol: str) -> date | None:
         with self.connect() as conn:
             row = conn.execute("SELECT MAX(session) AS s FROM idea_daily_bars WHERE symbol=?", (symbol,)).fetchone()
