@@ -7,6 +7,10 @@ marker, so the holdout of T-2954 / T-2882 (marked under their LF digests) read a
 Now: ``digest`` hashes the text with line endings normalised, and a spent holdout is also appended to one committed
 ledger (``core/backtest/holdout_spent.jsonl``). ``marker(prereg, out)`` answers spent when the out folder holds a marker
 under the normalised or the raw digest, or the ledger names either; writing it records both. RESEARCH tooling only.
+
+T-3189 (live 7 Nov: the ledger is read-only in the jobs image and the marker was written first, so a holdout crashed after
+computing and then refused every rerun): the ledger is written first, and one that cannot be written raises
+``LedgerNotWritable`` with no marker left behind. ``ensure_writable`` lets a study refuse before it reads the holdout.
 """
 from __future__ import annotations
 
@@ -16,6 +20,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 LEDGER = Path(__file__).resolve().parents[1] / "holdout_spent.jsonl"
+
+
+class LedgerNotWritable(RuntimeError):
+    """The committed ledger cannot record a spent holdout here (a read-only image): the read is not spent."""
 
 
 def digest(path: Path | str) -> str:
@@ -66,9 +74,21 @@ class Marker:
     def read_text(self, encoding: str = "utf-8") -> str:
         return json.dumps(self._found() or {})
 
+    def _not_writable(self, exc: OSError) -> LedgerNotWritable:
+        return LedgerNotWritable(
+            f"the holdout ledger {self.ledger} cannot be written here ({type(exc).__name__}: a read-only image?), so this "
+            f"holdout was not spent. Run it from a checkout where that file is writable and commit the new row.")
+
+    def ensure_writable(self) -> None:
+        """Raises LedgerNotWritable when a spent row could not be recorded. Writes nothing to an existing ledger."""
+        try:
+            with self.ledger.open("a", encoding="utf-8"):
+                pass
+        except OSError as exc:
+            raise self._not_writable(exc) from exc
+
     def write_text(self, text: str, encoding: str = "utf-8") -> None:
-        self.out.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(text, encoding=encoding)
+        """The ledger first: a ledger that cannot be written leaves no marker, so nothing reads as spent."""
         try:
             detail = json.loads(text)
         except ValueError:
@@ -76,8 +96,13 @@ class Marker:
         row = {"digest": self.key, "raw_digest": self.old_key, "prereg_file": self.prereg.name,
                "out": str(self.out), "spent_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                "detail": detail}
-        with self.ledger.open("a", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(row, sort_keys=True) + "\n")
+        try:
+            with self.ledger.open("a", encoding="utf-8", newline="\n") as fh:
+                fh.write(json.dumps(row, sort_keys=True) + "\n")
+        except OSError as exc:
+            raise self._not_writable(exc) from exc
+        self.out.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(text, encoding=encoding)
 
 
 def marker(prereg: Path | str, out: Path | str, ledger: Path | None = None) -> Marker:

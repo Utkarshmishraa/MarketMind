@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import date, datetime, timedelta
 
+from backtest.core import holdout_once
 from backtest.tools import gift_gap_study as study
 from shared.contracts import gift_nifty as g
 
@@ -83,3 +84,30 @@ def test_the_holdout_is_read_once(tmp_path):
     assert study.study(rows, prereg, study.PREREG, tmp_path / "again", True, CFG)["status"] == study.REFUSED_SPENT_HOLDOUT
     dev_only = study.study(rows, prereg, copy, tmp_path, False, CFG)
     assert "holdout" not in dev_only and dev_only["holdout_sessions_held_back"] > 0
+
+
+def _copy(tmp_path, prereg):
+    copy = tmp_path / "prereg_copy.json"
+    copy.write_text(json.dumps({**prereg, "trial": "t3189"}), encoding="utf-8")   # another digest than the spent one
+    return copy
+
+
+def test_t3189_a_holdout_with_nothing_to_score_is_refused_and_not_spent(tmp_path):
+    prereg = json.loads(study.PREREG.read_text(encoding="utf-8"))
+    copy = _copy(tmp_path, prereg)
+    empty = study.study([], prereg, copy, tmp_path, True, CFG)
+    assert empty["status"] == study.REFUSED_NO_SCORED_SESSIONS and "not spent" in empty["detail"]
+    assert not holdout_once.marker(copy, tmp_path).exists() and not (tmp_path / "result_holdout.json").exists()
+
+
+def test_t3189_a_holdout_whose_ledger_cannot_be_written_stops_before_the_read_and_can_run_again(tmp_path, monkeypatch):
+    prereg = json.loads(study.PREREG.read_text(encoding="utf-8"))
+    copy, rows = _copy(tmp_path, prereg), study.session_rows(*synthetic(), prereg, CFG)
+    blocked = tmp_path / "read-only-image"
+    blocked.mkdir()                                  # a folder at the ledger's path: open() fails, also for root
+    monkeypatch.setattr(holdout_once, "LEDGER", blocked)
+    first = study.study(rows, prereg, copy, tmp_path, True, CFG)
+    assert first["status"] == study.REFUSED_LEDGER_NOT_WRITABLE and "not spent" in first["detail"]
+    assert "holdout" not in first and not (tmp_path / "result_holdout.json").exists()
+    monkeypatch.setattr(holdout_once, "LEDGER", tmp_path / "ledger.jsonl")
+    assert "holdout" in study.study(rows, prereg, copy, tmp_path, True, CFG)      # old code: refused every rerun
