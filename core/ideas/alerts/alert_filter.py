@@ -1,4 +1,4 @@
-"""T-3200 (owner, 7 Nov 2026): the filter that decides which ideas may SOUND. Default off (alerts.yaml alert_filter.enabled) until the owner picks a ladder option.
+"""T-3200 (owner, 7 Nov 2026): the filter that decides which ideas may SOUND. On at level E (alerts.yaml alert_filter.enabled; the owner's pick and his words are in that file).
 
 "Lets not time bound the alerts, instead try to filter our the alerts and make sure no duplicate contracts, no same side multiple contracts, stock options with good liquidity."
 
@@ -8,7 +8,8 @@ sound or notify. This file decides nothing about levels, sizing, verification or
 Hard filters, always on when the block is on (the owner's):
 * one contract once a session; one open alert per stock and side, first in: a side already open stops the next one until it ends;
 * liquidity: quoted half-spread, depth on both sides, day volume, open interest at or inside the limits set; a fact not held fails (alert-quality gates fail closed).
-Then the named switches of the chosen ladder option (``SWITCHES``): each value is a list of (fact, op, value) on facts known when the alert fires; a fact not held fails it.
+Then the named switches of the chosen ladder option (``SWITCHES``): each value is a list of (fact, op, value) on facts known when the alert fires; a fact not held fails it, and the reason says it was not known (code ``<switch>_unknown``), never that the idea failed the test.
+Every reason has plain words (``REASON_WORDS``): the Desk's Why no alert list and its Alerts today line show those, never a code.
 An invalid block turns the filter off and says so: every idea then sounds as before (alerts.yaml rule: a bad file never hides an alert).
 """
 from __future__ import annotations
@@ -59,7 +60,7 @@ SWITCHES: dict[str, dict[str, tuple]] = {
                 "lot under Rs 15,000": (("premium_lot", "<=", 15000),), "lot under Rs 30,000": (("premium_lot", "<=", 30000),)},
     "dte": {"expiry >= 7 days": _ge("dte", 7), "expiry >= 15 days": _ge("dte", 15), "expiry 3-14 days": _band("dte", 3, 14), "expiry <= 7 days": (("dte", "<=", 7),)},
     "time": {"09:30-11:30": _band("minutes", 15, 135), "10:00-14:00": _band("minutes", 45, 285), "after 10:00": _ge("minutes", 45), "before 14:30": (("minutes", "<=", 315),)},
-    "gift": {"GIFT read with": _ge("gift", 0.1), "GIFT read not against": (("gift", ">", -0.1),)},
+    "gift": {"GIFT read with": _ge("gift", 0.1), "GIFT read not against": (("gift", ">", -0.1),), "GIFT gap with by 0.3 % or more": _ge("gift", 0.3), "GIFT gap not against by 0.3 % or more": (("gift", ">", -0.3),), "GIFT gap small, within 0.3 %": _band("gift", -0.3, 0.3)},
     "gap": {"own gap with": _ge("gap_own", 0.25), "own gap against": (("gap_own", "<=", -0.25),), "NIFTY gap with": _ge("gap_nifty", 0.1)},
     "results": {"not near results": (("results", "==", 0),), "near results": (("results", ">", 0),)},
     "cheap": {"cheap spread class only": (("cheap", ">", 0),)},
@@ -68,6 +69,53 @@ SWITCHES: dict[str, dict[str, tuple]] = {
     "regime_rule": {"calls in up, puts in down, none in sideways": (("regime_with", ">", 0),), "not against the regime": (("regime_with", ">=", 0),), "no alerts in sideways": (("regime", ">=", -1), ("regime", "!=", 0)),
                     "with the regime; in sideways only volume >= 2 x usual": (("regime_fewer", ">", 0),)},
 }
+
+
+# switch -> (what the switch asks, what it could not read). One line per switch: a switch with no words fails its test.
+SWITCH_WORDS: dict[str, tuple[str, str]] = {
+    "spread": ("the option's bid and ask are too far apart", "no fresh quote for the option"),
+    "depth": ("too little waiting to buy and sell in the option", "no fresh quote depth for the option"),
+    "volume": ("too little traded in the option today", "the option's volume today is not known"),
+    "oi": ("too little open interest in the option", "the option's open interest is not known"),
+    "d_ema": ("the stock's daily trend is against it", "the stock's daily trend could not be read"),
+    "w_ema": ("the stock's weekly trend is against it", "the stock's weekly trend could not be read"),
+    "st_day": ("the stock's daily SuperTrend is against it", "the stock's daily SuperTrend could not be read"),
+    "st_candle": ("the stock's candle SuperTrend is against it", "the stock's candle SuperTrend could not be read"),
+    "rsi_day": ("the stock's daily RSI is outside the range", "the stock's daily RSI could not be read"),
+    "rsi_candle": ("the stock's candle RSI is too weak", "the stock's candle RSI could not be read"),
+    "volume_ratio": ("the stock's volume is not above its usual", "the stock's usual volume could not be read"),
+    "close_pos": ("the candle did not close strongly", "the candle could not be read"),
+    "reclaim": ("the stock did not just close back over its 20 EMA", "the stock's 20 EMA could not be read"),
+    "stretch": ("the stock is on the wrong side of, or too far from, its daily 20 EMA", "the stock's daily 20 EMA could not be read"),
+    "nifty_side": ("NIFTY is not moving this way today", "NIFTY's move today could not be read"),
+    "strength": ("the stock is not stronger than NIFTY today", "the stock's move against NIFTY could not be read"),
+    "who": ("not the kind of underlying this filter takes", "the underlying could not be read"),
+    "side": ("not the side this filter takes", "the side could not be read"),
+    "premium": ("the premium is outside the range", "the premium is not known"),
+    "dte": ("too close to expiry", "the expiry is not known"),
+    "time": ("outside the hours this filter takes", "the time could not be read"),
+    "gift": ("GIFT NIFTY's morning read points the other way", "GIFT NIFTY's morning read is not held"),
+    "gap": ("the opening gap is not with it", "the opening gap could not be read"),
+    "results": ("results are due today or tomorrow", "the results calendar could not be read"),
+    "cheap": ("this option class costs too much to trade", "this option class's cost is not known"),
+    "agree": ("too few setups agree on this stock and side", "the setups agreeing could not be read"),
+    "regime_rule": ("the market's trend is against it", "the market's trend could not be read"),
+    "row": ("this setup is left out of the filter", "the setup could not be read"),
+}
+LIQUIDITY = ("spread", "depth", "volume", "oi")
+REASON_WORDS: dict[str, str] = {
+    "duplicate_contract": "this contract already alerted today", "side_held": "this stock and side is already open", "side_full": "enough open on this side",
+    "liquidity": "the option is not liquid enough", "liquidity_unknown": "the option's quote could not be read",
+    **{name: words[0] for name, words in SWITCH_WORDS.items() if name not in LIQUIDITY}, **{f"{name}_unknown": words[1] for name, words in SWITCH_WORDS.items() if name not in LIQUIDITY},
+}
+FILTER_PREFIX_WORDS = "the alert filter: "
+
+
+def reason_words(reason: str) -> str | None:
+    """The plain words of a stored reason (``alert_filter:<code>``), None for a reason that is not this filter's."""
+    if not str(reason).startswith(REASON_PREFIX):
+        return None
+    return FILTER_PREFIX_WORDS + REASON_WORDS.get(str(reason)[len(REASON_PREFIX):], "kept quiet (reason not recorded)")
 
 
 class AlertFilterConfigError(ValueError):
@@ -84,13 +132,18 @@ def conditions_of(name: str, value: str) -> tuple:
     return SWITCHES[name][value]
 
 
+def _unheld(got) -> bool:
+    return got is None or (isinstance(got, float) and math.isnan(got))
+
+
 def holds(facts: Mapping, conditions: tuple) -> bool:
     """A fact not held, or NaN, fails: never a pass."""
-    for fact, op, want in conditions:
-        got = facts.get(fact)
-        if got is None or (isinstance(got, float) and math.isnan(got)) or not OPS[op](got, want):
-            return False
-    return True
+    return all(not _unheld(facts.get(fact)) and OPS[op](facts[fact], want) for fact, op, want in conditions)
+
+
+def unknown(facts: Mapping, conditions: tuple) -> bool:
+    """A condition of this switch could not be read: the reason says so instead of saying the idea failed it."""
+    return any(_unheld(facts.get(fact)) for fact, _op, _want in conditions)
 
 
 def load(raw: Mapping | None) -> dict | None:
@@ -112,7 +165,7 @@ def load(raw: Mapping | None) -> dict | None:
             table[name] = conditions_of(name, value)
         except KeyError as exc:
             raise AlertFilterConfigError(f"switches.{name}: unknown value {value!r}") from exc
-    return {"pick": pick, "max_open_per_side": cap, "switches": dict(switches), "conditions": table, "rung": raw.get("rung")}
+    return {"pick": pick, "max_open_per_side": cap, "switches": dict(switches), "conditions": table, "rung": raw.get("rung"), "line": str(raw.get("line") or "")}
 
 
 def settings(raw: Mapping | None) -> dict | None:
@@ -139,11 +192,9 @@ def judge(facts: Mapping, state: Mapping, cfg: Mapping) -> dict | None:
     for name, conditions in cfg["conditions"].items():
         if not holds(facts, conditions):
             code = "liquidity" if name in LIQUIDITY else name
-            return {"code": code, "why": f"needs {cfg['switches'][name]}"}
+            missing = unknown(facts, conditions)
+            return {"code": f"{code}_unknown" if missing else code, "why": f"not known, so it stays quiet: needs {cfg['switches'][name]}" if missing else f"needs {cfg['switches'][name]}"}
     return None
-
-
-LIQUIDITY = ("spread", "depth", "volume", "oi")
 
 
 def state_in(conn, mode: str, session: str, idea_id: str) -> dict:
@@ -173,16 +224,20 @@ def agreeing_in(conn, mode: str, session: str, idea, at, seconds: float = 1800.0
     return float(len({r[0] for r in rows} | {idea.family}))
 
 
+def wanted_facts(cfg: Mapping) -> set[str]:
+    return {c[0] for conditions in cfg["conditions"].values() for c in conditions}
+
+
 def needs_market(cfg: Mapping) -> bool:
     """Whether the chosen switches read the bars at all, so a hard-filters-only option costs no bar read."""
-    own = {"half_spread", "depth_lots", "volume_lots", "oi_lots", "premium", "premium_lot", "dte", "minutes", "cheap", "agree", "is_index", "is_long", "family"}
-    return any(c[0] not in own for conditions in cfg["conditions"].values() for c in conditions)
+    own = {"half_spread", "depth_lots", "volume_lots", "oi_lots", "premium", "premium_lot", "dte", "minutes", "cheap", "agree", "is_index", "is_long", "family", "gift", "results"}
+    return bool(wanted_facts(cfg) - own)
 
 
 def apply_in(conn, idea, entry_event, cfg: Mapping, mode: str, now, quote_of, market_of) -> dict | None:
     """Inside the store's transaction, before the idea is written: an idea the filter keeps quiet gets ``notify`` false and its reason, so the store's one silent path records it, logs it and lists it. A decision sticks: an idea
     that passed stays heard, an idea filtered stays quiet with its first reason. Returns the verdict, or None when it may sound."""
-    from ideas.alerts.filter_facts import contract_facts, quote_facts
+    from ideas.alerts.filter_facts import contract_facts, gift_fact, quote_facts, results_fact
     if idea.kind != "OPTION" or not idea.contract or not idea.notify:
         return None
     logged = conn.execute("SELECT shown, reason FROM idea_notify_log WHERE idea_id=? AND mode=? ORDER BY rowid", (idea.idea_id, mode)).fetchall()
@@ -191,7 +246,7 @@ def apply_in(conn, idea, entry_event, cfg: Mapping, mode: str, now, quote_of, ma
     earlier = next((r[1] for r in logged if str(r[1] or "").startswith(REASON_PREFIX)), None)
     if earlier:
         idea.notify = False
-        idea.silent_reasons["*"] = {"reason": earlier, "cap": None}
+        idea.silent_reasons["*"] = {"reason": earlier, "cap": None, "words": reason_words(earlier)}
         return {"code": earlier[len(REASON_PREFIX):], "why": "as first decided"}
     if entry_event is None:
         return None
@@ -200,9 +255,14 @@ def apply_in(conn, idea, entry_event, cfg: Mapping, mode: str, now, quote_of, ma
     facts = contract_facts(idea, at)
     facts.update(quote_facts(quote_of(facts["tradingsymbol"]), facts["lot"], now, QUOTE_MAX_AGE_S))
     facts["agree"] = agreeing_in(conn, mode, session, idea, at)
+    direction = 1 if facts["side"] == "CE" else -1
     if needs_market(cfg):
-        direction = 1 if facts["side"] == "CE" else -1
         facts.update(market_of(idea.symbol, direction, at) if market_of else {})
+    wanted = wanted_facts(cfg)   # read only when a chosen switch asks; a missing read is unknown, and the reason says so
+    if "gift" in wanted:
+        facts["gift"] = gift_fact(direction, at)
+    if "results" in wanted:
+        facts["results"] = results_fact(idea.symbol, at)
     verdict = judge(facts, state_in(conn, mode, session, idea.idea_id), cfg)
     if verdict is None:
         return None
@@ -218,4 +278,5 @@ def _ist():
 
 def quiet_reason(verdict: Mapping) -> dict:
     """The notify log's row for a filtered idea: the Desk's Why no alert list counts it under this reason."""
-    return {"reason": f"{REASON_PREFIX}{verdict['code']}", "cap": None, "why": verdict["why"]}
+    reason = f"{REASON_PREFIX}{verdict['code']}"
+    return {"reason": reason, "cap": None, "why": verdict["why"], "words": reason_words(reason)}

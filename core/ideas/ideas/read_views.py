@@ -504,7 +504,7 @@ ALERTS_VIEW_DERIVED_DETAIL = ("quote_age_seconds", "level")
 # only when alerts_derived is not a list (the alert service unreadable)
 # underlying / symbol (T-2592): the Dashboard's news match of your open trades (core/web/lib/story-match.js monitorSymbols)
 ALERTS_VIEW_ACTIVE_KEYS = ("position_id", "key", "name", "tradingsymbol", "current_stop", "stop", "ltp", "closing",
-                           "quote_stale", "quote_age_seconds", "avg_price", "side", "targets", "underlying", "symbol")
+                           "quote_stale", "quote_age_seconds", "avg_price", "side", "targets", "underlying", "symbol", "exit_read")
 # T-2592 (target architecture view 03, one /monitor read per tab): the Dashboard reads this view too (its own
 # view=dashboard is deleted); counts.queue is its "Ideas on the Desk" count (components/dashboard/model.js deskWaiting)
 ALERTS_VIEW_COUNT_KEYS = ("queue",)

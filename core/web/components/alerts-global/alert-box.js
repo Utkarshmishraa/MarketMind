@@ -67,6 +67,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
       .filter((i) => i && i.payload?.idea_id).map((i) => [str(i.payload.idea_id), i]));
     // T-3114: a blocked, held or watch idea has no queue.items row: its alert carries its card
     for (const a of monitor.alerts || []) if (a?.card && a.idea_id && !cards.has(str(a.idea_id))) cards.set(str(a.idea_id), a.card);
+    const plans = new Map((monitor.alerts || []).filter(a => a?.card?.plan_line && a.idea_id).map(a => [str(a.idea_id), a.card.plan_line]));   // owner 7 Nov: levels are the plan
     for (const e of effects) {
       if ((e.why || []).includes('too old')) continue;   // a transient event past its hold (alerts-fx rule)
       if (e.flow === 'group') { groups.push(e); continue; }   // T-3092: listed after its ideas, for those still waiting
@@ -82,7 +83,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
         // T-3114: word and tier follow the verification now, never the event alone
         put({id: e.id, tier: e.verified ? 'dec' : e.lapsed ? 'act' : TIER[e.severity], word: e.lapsed ? 'NO LONGER READY' : e.verified ? WORD.READY_VERIFIED : WORD[e.event], event: e.event, severity: e.severity, source: e.source,
           symbol: e.symbol, contract: str(e.symbol || e.tradingsymbol), quick: {symbol: str(e.tradingsymbol || e.symbol)},
-          line: `${[str(e.detail) || str(e.label), str(e.exposure).replace(/\.$/, ''), str(e.orderNote)].filter(Boolean).join('. ')}. ${DECIDE}${str(e.parts?.late)}`, levels: card ? ideaLevelsLine(card) : '',
+          line: `${[str(plans.get(str(e.ideaId))).replace(/\.$/, ''), str(e.detail) || str(e.label), str(e.exposure).replace(/\.$/, ''), str(e.orderNote)].filter(Boolean).join('. ')}. ${DECIDE}${str(e.parts?.late)}`, levels: card ? ideaLevelsLine(card) : '',
           at: Number.isFinite(e.at) ? e.at : null, desk: true, focus: str(card?.event_id || e.id)});
         continue;
       }

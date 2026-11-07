@@ -48,9 +48,52 @@ def stored(store, idea_id: str) -> bool:  # noqa: F811
         return conn.execute("SELECT 1 FROM ideas WHERE idea_id=?", (idea_id,)).fetchone() is not None
 
 
-def test_the_shipped_filter_is_off_and_the_label_is_on():
+def test_the_shipped_filter_is_on_at_level_e_and_the_label_is_on():
     cfg = alert_budget.load_config()
-    assert cfg["alert_filter"] is None and cfg["alert_confidence"] is True
+    assert cfg["alert_confidence"] is True
+    f = cfg["alert_filter"]
+    assert f["rung"] == "E very strict" and f["max_open_per_side"] == 0
+    assert f["switches"] == {"spread": "half-spread <= 3 %", "oi": "OI >= 100 lots", "dte": "expiry >= 7 days", "nifty_side": "NIFTY today with >= 0.2 %", "row": "not row STAGED_BREAKDOWN", "rsi_candle": "RSI candle >=60",
+                             "strength": "stronger than NIFTY", "stretch": "on the right side of day EMA20", "volume_ratio": "volume >= 1.5 x usual"}   # level E as the report wrote it
+
+
+def test_every_reason_reads_in_plain_words_never_a_code():
+    codes = ["duplicate_contract", "side_held", "side_full", "liquidity", "liquidity_unknown", *[n for n in af.SWITCHES if n not in af.LIQUIDITY], "row"]
+    codes += [f"{c}_unknown" for c in [*af.SWITCHES, "row"] if c not in af.LIQUIDITY]
+    for code in codes:
+        words = why_quiet.reason_text(f"alert_filter:{code}")
+        assert words.startswith("the alert filter: ") and "_" not in words and "not recorded" not in words, code
+    assert set(af.SWITCHES) <= set(af.SWITCH_WORDS)
+    assert why_quiet.reason_text("session_budget") == "the day's alert budget was full"
+
+
+def test_the_family_verdict_says_why_in_words():
+    ideas = [{"idea_id": "a", "family": "MY_X", "entry_at": "t"}]
+    notify = [{"idea_id": "a", "family": "MY_X", "shown": 0, "reason": "alert_filter:results_unknown"}]
+    verdict = why_quiet.summarize(ideas, notify, {})[0]["verdict"]
+    assert verdict == "Nothing alerted: 1 held back (1 the alert filter: the results calendar could not be read)"
+
+
+def test_the_desk_states_the_level_and_that_it_alerts_calls():
+    line = why_quiet.filter_line(alert_budget.load_config()["alert_filter"])
+    assert "level E very strict" in line["text"] and "mostly calls" in line["text"] and "not a rule against puts" in line["text"]
+    assert why_quiet.filter_line(None) is None   # off: nothing is said
+
+
+def test_a_filtered_idea_never_reaches_the_alert_service_so_it_never_joins_a_signal_group(store, monkeypatch):  # noqa: F811
+    """Filter and grouping on one idea: the filter decides first, in the store. A side already open keeps the next row quiet before grouping could list it; the first alert's group stays that one setup."""
+    _config(monkeypatch)
+    switched(monkeypatch, store)
+    a = _option(1)
+    b = _option(1, when="10:10")
+    b.idea_id = "another-row"
+    b.contract = {**b.contract, "tradingsymbol": "SIM126NOV110PE"}
+    _save(store, a)
+    _save(store, b, when="10:12")
+    with store.connect() as conn:
+        alerted = {r[0] for r in conn.execute("SELECT idea_id FROM alerts WHERE entry=1")}
+    assert a.idea_id in alerted and "another-row" not in alerted
+    assert log(store, "another-row")[0][2] == "alert_filter:side_held"
 
 
 def test_off_every_idea_sounds_as_before(store, monkeypatch):  # noqa: F811
@@ -77,7 +120,7 @@ def test_a_second_idea_on_the_same_contract_stays_quiet_and_stays_in_the_record(
     assert a.idea_id in inbox_ids(store) and b.idea_id not in inbox_ids(store)
     assert stored(store, b.idea_id)                                                # the record and forward results keep it
     assert log(store, b.idea_id)[0][1:] == (0, "alert_filter:duplicate_contract")   # the Desk's Why no alert list
-    assert why_quiet.REASON_WORDS["alert_filter:duplicate_contract"].startswith("the alert filter")
+    assert why_quiet.reason_text("alert_filter:duplicate_contract").startswith("the alert filter")
 
 
 def test_a_side_already_open_stops_the_next_contract_until_it_ends(store, monkeypatch):  # noqa: F811
@@ -108,7 +151,7 @@ def test_a_call_and_a_put_on_one_stock_are_two_sides(store, monkeypatch):  # noq
     assert {p.idea_id, c.idea_id} <= inbox_ids(store)
 
 
-@pytest.mark.parametrize("held,reason", [(None, "alert_filter:liquidity"), (quote(90, 110), "alert_filter:liquidity"), (quote(when="09:30"), "alert_filter:liquidity"), (quote(), None)])
+@pytest.mark.parametrize("held,reason", [(None, "alert_filter:liquidity_unknown"), (quote(90, 110), "alert_filter:liquidity"), (quote(when="09:30"), "alert_filter:liquidity_unknown"), (quote(), None)])
 def test_liquidity_fails_closed_on_no_quote_wide_or_stale(store, monkeypatch, held, reason):  # noqa: F811
     _config(monkeypatch)
     switched(monkeypatch, store)
@@ -146,8 +189,66 @@ def test_an_unknown_fact_fails_every_switch():
     cfg = af.load({"enabled": True, "switches": {"spread": "half-spread <= 1.5 %", "d_ema": "day EMA 9/20 with"}})
     good = {"half_spread": 1.0, "d_ema": 1.0, "symbol": "X", "side": "CE", "tradingsymbol": "XCE"}
     assert af.judge(good, {}, cfg) is None
-    assert af.judge({**good, "d_ema": math.nan}, {}, cfg)["code"] == "d_ema"
-    assert af.judge({**good, "half_spread": None}, {}, cfg)["code"] == "liquidity"
+    assert af.judge({**good, "d_ema": math.nan}, {}, cfg)["code"] == "d_ema_unknown"
+    assert af.judge({**good, "d_ema": -1.0}, {}, cfg)["code"] == "d_ema"
+    assert af.judge({**good, "half_spread": None}, {}, cfg)["code"] == "liquidity_unknown"
+    assert af.judge({**good, "half_spread": 2.0}, {}, cfg)["code"] == "liquidity"
+
+
+# ── results and GIFT, live: a missing read is unknown and is stated ──
+GIFT_OK = {"status": "OK", "read_slot": "preopen", "target_session": "2026-11-09", "gift_at": "2026-11-09T09:00:00+05:30", "implied_gap_pct": 0.6}
+
+
+@pytest.fixture
+def no_gift():
+    ff._gift_held.clear()
+    yield
+    ff._gift_held.clear()
+
+
+def test_gift_is_market_datas_morning_or_preopen_read_as_side_and_size(no_gift):
+    when = datetime(2026, 11, 9, 10, 0, tzinfo=IST)
+    assert math.isnan(ff.gift_fact(1, when))                        # none held: unknown
+    ff.hold_gift({**GIFT_OK, "read_slot": "night"})                 # the night read is not used
+    ff.hold_gift({**GIFT_OK, "gift_at": "2026-11-09T09:20:00+05:30"})    # after the open: history
+    ff.hold_gift({**GIFT_OK, "status": "STALE"})
+    assert math.isnan(ff.gift_fact(1, when))
+    ff.hold_gift(GIFT_OK)
+    assert ff.gift_fact(1, when) == 0.6 and ff.gift_fact(-1, when) == -0.6          # with a call, against a put, and its size
+    assert math.isnan(ff.gift_fact(1, datetime(2026, 11, 10, 10, 0, tzinfo=IST)))   # another session's read is no read
+
+
+def test_results_read_the_event_calendar_and_say_when_they_cannot(monkeypatch):
+    from ideas.ideas import event_check
+    when = datetime(2026, 11, 9, 10, 0, tzinfo=IST)
+    ff._events_read.clear()
+    inputs = {"sources": {}, "calendar": ([], None), "universe": set(), "holidays": set(), "schedule": None}
+    monkeypatch.setattr(event_check, "shared_inputs", lambda: inputs)
+    answers = iter([{"events": [{"kind": "RESULTS"}], "coverage": []}, {"events": [], "coverage": [{"kind": "RESULTS", "state": "OK"}]}, {"events": [], "coverage": [{"kind": "RESULTS", "state": "UNAVAILABLE"}]}])
+    monkeypatch.setattr(event_check, "evaluate", lambda *a, **k: next(answers))
+    assert ff.results_fact("RELIANCE", when) == 1.0
+    assert ff.results_fact("RELIANCE", when) == 0.0
+    assert math.isnan(ff.results_fact("RELIANCE", when))           # stale or missing: unknown, never "no results"
+    assert ff.results_fact("NIFTY", when) == 0.0                   # an index has none
+    ff._events_read.clear()
+    monkeypatch.setattr(event_check, "shared_inputs", lambda: (_ for _ in ()).throw(OSError("no store")))
+    assert math.isnan(ff.results_fact("RELIANCE", when))
+    ff._events_read.clear()
+
+
+def test_a_missing_read_keeps_the_idea_quiet_and_says_it_was_not_known(store, monkeypatch, no_gift):  # noqa: F811
+    _config(monkeypatch)
+    switched(monkeypatch, store, {"enabled": True, "switches": {"spread": "half-spread <= 1.5 %", "gift": "GIFT read with"}})
+    a = _option(1)
+    _save(store, a)
+    assert log(store, a.idea_id)[0][2] == "alert_filter:gift_unknown"
+
+
+def test_the_market_read_leaves_the_ideas_own_minutes_alone(monkeypatch):
+    """Old code: the bar read returned minutes 0, over the idea's own, so a time switch read every idea as 09:15."""
+    when = datetime(2026, 11, 3, 11, 0, tzinfo=IST)
+    got = ff.market_facts("RELIANCE", "RELIANCE", 1, when, lambda name: [], lambda name: [])
+    assert "minutes" not in got and math.isnan(got["results"]) and math.isnan(got["gift"])   # old code: results 0, "no results"
 
 
 def test_the_market_wide_side_cap():

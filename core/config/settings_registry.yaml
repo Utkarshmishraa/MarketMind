@@ -6559,6 +6559,7 @@ settings:
     - DAILY_LIMIT_NEAR
     - DAILY_LIMIT_REACHED
     - DAILY_LIMIT_HIT
+    - LIQUIDITY_IMPROVED
   label: Retired alert types
   meaning: Alert types that are no longer produced (the removed personal limits and the retired rupee-stop rule). Stored rows stay as history; the Desk never shows, counts or sounds them, and the Tracker labels them "retired rule". One list for the Desk, the Tracker and the alert load control (T-905).
   unit: block
@@ -6715,7 +6716,6 @@ settings:
       STOP_APPROACHING: 1800
       TARGET_APPROACHING: 1800
       LIQUIDITY_WORSENED: 1800
-      LIQUIDITY_IMPROVED: 1800
     cooldown_seconds:
       default: 300
       by_kind:
@@ -6726,7 +6726,6 @@ settings:
         TARGET_APPROACHING: 900
         EARLY_EXIT_WARNING: 3600
         LIQUIDITY_WORSENED: 900
-        LIQUIDITY_IMPROVED: 900
         PULLBACK_HOLDING: 0
         PULLBACK_FAILING: 0
         PULLBACK_UNCLEAR: 0
@@ -6877,12 +6876,21 @@ settings:
     file: core/config/alerts.yaml
     path: alert_filter
   default:
-    enabled: false
-    rung: null
+    enabled: true
+    rung: E very strict
+    line: 'Expect mostly calls: across the 16 recorded sessions about 4 in 5 alerts at this level were calls, and on the 6 later sessions, a rising stretch, the priced alerts held no put. It is not a rule against puts: a put passes only on a day NIFTY falls 0.2 % and the stock falls more.'
     pick: first
     max_open_per_side: 0
     switches:
-      spread: half-spread <= 1.5 %
+      spread: half-spread <= 3 %
+      oi: OI >= 100 lots
+      dte: expiry >= 7 days
+      nifty_side: NIFTY today with >= 0.2 %
+      row: not row STAGED_BREAKDOWN
+      rsi_candle: RSI candle >=60
+      strength: stronger than NIFTY
+      stretch: on the right side of day EMA20
+      volume_ratio: volume >= 1.5 x usual
   label: The alert filter (which ideas may sound)
   meaning: 'Owner 7 Nov 2026. OFF until the owner picks a ladder option. When on: one contract once a session, one open alert per stock and side, option liquidity, then the switches of the chosen option. A filtered idea stays in the record, keeps its forward result and shows on the Why no alert list with its reason; it only does not sound or notify.'
   unit: block
@@ -8106,11 +8114,11 @@ settings:
   default:
     clear_margin: 0.1
     refire_step: 0.5
+    hard_spread_factor: 2.0
   label: 'Liquidity watch: clear buffer'
-  meaning: 'An open "harder to exit" alert on an option position clears, and "easier to exit" fires, only when a fresh
-    live quote beats every option_quality limit by this share of it (spread at most 90% of the maximum, volume and open
-    interest at least 110% of the minimum at 0.1), so a spread sitting on the limit raises one alert instead of one per
-    poll. A thin idea card says "easier to exit" on the same rule. refire_step (T-2002): a position whose thin read you
+  meaning: 'T-3201: a held option leg sounds "hard to exit" only with no bid, or a fresh spread past hard_spread_factor x the option_quality limit; every other read is a word on its state line. The alert clears in silence
+    when a fresh quote is back under that line by clear_margin of it, so a spread sitting on the line raises one alert instead of one per
+    poll. refire_step (T-2002): a position whose thin read you
     were already told (an earlier alert that cleared, or the thin quote its idea was shown with) alerts again only when
     the spread rose by this share of that read (0.5 = +50%), the bid vanished or another limit is past.'
   unit: fraction of each option_quality limit
@@ -9178,7 +9186,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/alert_confidence_job.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"], reason: "T-3200: the job's exit code for a missing database, the jobs runner's convention."}
   - {file: core/ideas/alerts/alert_confidence.py, class: DISPLAY, names: ["DRAWS", "ROUND_TO", "SEED_RNG"], reason: "T-3200: how the confidence label's interval is drawn and rounded for the screen; a label, nothing decides on it."}
-  - {file: core/ideas/alerts/alert_filter.py, class: OPERATIONS, names: ["QUOTE_MAX_AGE_S"], reason: "T-3200: a quote older than this at the alert is no quote; default-off filter, UNCALIBRATED, an unknown fails closed."}
+  - {file: core/ideas/alerts/alert_filter.py, class: OPERATIONS, names: ["QUOTE_MAX_AGE_S"], reason: "T-3200: a quote older than this at the alert is no quote; UNCALIBRATED, an unknown fails closed."}
+  - {file: core/ideas/alerts/filter_facts.py, class: OPERATIONS, names: ["EVENTS_READ_SECONDS"], reason: "T-3200: how long the results files read for the filter are kept in memory; plumbing, no trading value."}
   - {file: core/ideas/ideas/my_strategies.py, class: OPERATIONS, names: ["TOP_NUMBERS"],
      reason: "T-3144: the ranges a value of my_strategies.yaml is checked against; the values are in the file."}
   - {file: core/ideas/ideas/my_strategies.py, class: OPERATIONS, names: ["LIVE_HOLD_SESSIONS"],

@@ -58,10 +58,10 @@
       const und = String(a.symbol || 'the underlying'), lvl = levelWord(d.invalidation), close = levelWord(d.underlying);
       return `idea cancelled: ${und} broke ${lvl || 'its stop level (level not reported)'}${close ? ` (closed ${close})` : ''}`;
     }
-    if (kind === 'LIQUIDITY_WORSENED' || kind === 'LIQUIDITY_IMPROVED') {
+    if (kind === 'LIQUIDITY_WORSENED') {
       // alerts/facts.liquidity_watch: detail = the judged quote (read FRESH) or why no fresh read holds it (UNAVAILABLE)
       const lim = d.limits || {}, n = v => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
-      const head = kind === 'LIQUIDITY_WORSENED' ? 'harder to exit' : 'easier to exit';
+      const head = 'hard to exit';
       if (d.read === 'UNAVAILABLE') return `${head}: still open, no fresh quote (UNAVAILABLE: ${d.reason || 'reason not reported'}${n(d.age_s) !== null ? `; last quote ${Math.round(d.age_s)} s old` : ''})`;
       const bits = [n(d.bid) !== null && n(d.bid) > 0 ? `bid ${F.price(n(d.bid))}` : 'no bid',
         n(d.spread_pct) !== null ? `spread ${n(d.spread_pct).toFixed(1)}%${n(lim.max_spread_pct) !== null ? ` (max ${n(lim.max_spread_pct)}%)` : ''}` : null,
@@ -832,7 +832,7 @@
       const others = Object.entries(reasons).sort((a, b) => b[1] - a[1]);
       const otherText = others.map(([r, n]) => r === 'session_budget'
         ? `${n} ${REASON_TEXT[r]}${num(s.budget_cap) ? ` of ${s.budget_cap}` : ''}${s.budget_full_at ? ` (from ${istClock(s.budget_full_at)})` : ''}`
-        : `${n} ${REASON_TEXT[r] || words(r).toLowerCase()}`).join('; ');
+        : `${n} ${REASON_TEXT[r] || silenced.reason_words?.[r] || words(r).toLowerCase()}`).join('; ');
       const otherCount = others.reduce((n, [, c]) => n + c, 0);
       const alerted = Math.max(0, (s.shown || 0) - gateFailed);
       const text = seg === 'FNO'
@@ -873,7 +873,7 @@
     const items = silenced && Array.isArray(silenced.items) ? silenced.items : [];
     const rows = items.filter(i => i && (!segment || segment === 'ALL' || (i.segment || 'FNO') === segment)).map(i => ({
       key: String(i.event_id || ''), at: i.at || null,
-      text: `${istClock(i.at)} · ${words(String(i.type || 'IDEA'))} · ${i.label || i.symbol || i.idea_id || '—'} — ${REASON_TEXT[i.reason] || words(String(i.reason || 'unknown')).toLowerCase()}`}));
+      text: `${istClock(i.at)} · ${words(String(i.type || 'IDEA'))} · ${i.label || i.symbol || i.idea_id || '—'} — ${REASON_TEXT[i.reason] || silenced.reason_words?.[i.reason] || words(String(i.reason || 'unknown')).toLowerCase()}`}));
     const more = num(silenced?.total) && silenced.total > items.length ? silenced.total - items.length : 0;
     return {rows, more};
   }

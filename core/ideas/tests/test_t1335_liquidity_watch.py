@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from ideas.alerts import service
-from ideas.alerts.facts import LIQUIDITY_IMPROVED, LIQUIDITY_WORSENED
+from ideas.alerts.facts import LIQUIDITY_WORSENED
 from ideas.ideas import liquidity, monitor
 from ideas.ideas.store import IdeaStore
 
@@ -96,17 +96,13 @@ def test_liquidity_watch_read_state_is_fresh_only_for_a_live_recent_first_hand_r
 
 def test_liquidity_watch_spread_oscillating_around_the_limit_raises_one_alert(store):
     with store.connect() as conn:
-        for i, spread in enumerate((2.5, 1.95, 2.1, 2.6, 1.85)):   # never better than 2 x (1 - 0.1) = 1.8
+        for i, spread in enumerate((4.5, 3.9, 4.1, 5.0, 3.7)):   # never better than 2 x 2 x (1 - 0.1) = 3.6
             service.report_liquidity_in(conn, [_leg(_quote(spread))], T0 + timedelta(minutes=i))
         got = _alerts(conn)
         assert got[LIQUIDITY_WORSENED]["state"] == "FIRING" and got[LIQUIDITY_WORSENED]["fire_no"] == 1
-        assert LIQUIDITY_IMPROVED not in got, "no improvement inside the hysteresis band"
         service.report_liquidity_in(conn, [_leg(_quote(1.5))], T0 + timedelta(minutes=6))
         got = _alerts(conn)
-        assert got[LIQUIDITY_WORSENED]["state"] == "RESOLVED"
-        assert got[LIQUIDITY_IMPROVED]["state"] == "FIRING" and got[LIQUIDITY_IMPROVED]["detail"]["spread_pct"] == 1.5
-        service.report_liquidity_in(conn, [_leg(_quote(1.5))], T0 + timedelta(minutes=7))
-        assert _alerts(conn)[LIQUIDITY_IMPROVED]["state"] == "FIRING", "IMPROVED is not cleared by the next pass"
+        assert got[LIQUIDITY_WORSENED]["state"] == "RESOLVED" and set(got) == {LIQUIDITY_WORSENED}, "T-3201: clears in silence, no second kind"
 
 
 def test_liquidity_watch_no_bid_worsens_an_ok_leg(store):
@@ -118,13 +114,12 @@ def test_liquidity_watch_no_bid_worsens_an_ok_leg(store):
 
 def test_liquidity_watch_stale_read_neither_clears_nor_fires(store):
     with store.connect() as conn:
-        service.report_liquidity_in(conn, [_leg(_quote(3.0))], T0)
+        service.report_liquidity_in(conn, [_leg(_quote(5.0))], T0)
         stale = _leg(_quote(1.0), fresh=False, why="STALE_CACHE copy of an earlier read (a fresh read is being fetched)")
         service.report_liquidity_in(conn, [stale], T0 + timedelta(minutes=1))
         got = _alerts(conn)
         assert got[LIQUIDITY_WORSENED]["state"] == "FIRING", "a stale read must hold the open alert"
         assert got[LIQUIDITY_WORSENED]["detail"]["read"] == "UNAVAILABLE"
         assert "STALE_CACHE" in got[LIQUIDITY_WORSENED]["detail"]["reason"] and got[LIQUIDITY_WORSENED]["detail"]["age_s"] == 95.0
-        assert LIQUIDITY_IMPROVED not in got
         service.report_liquidity_in(conn, [], T0 + timedelta(minutes=2))   # the position closed: no longer watched
         assert _alerts(conn)[LIQUIDITY_WORSENED]["state"] == "RESOLVED"

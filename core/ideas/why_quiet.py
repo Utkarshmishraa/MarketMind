@@ -25,9 +25,7 @@ GATE_WORDS = {   # the backtest gate's codes in plain words (owner 19 Oct: sensi
     "INSUFFICIENT_SAMPLE": "too few past trades to judge",
 }
 REASON_WORDS = {
-    # T-3200: the alert filter (config/alerts.yaml alert_filter): kept quiet, still recorded and measured
-    "alert_filter:duplicate_contract": "the alert filter: this contract already alerted today", "alert_filter:side_held": "the alert filter: this stock and side is already open",
-    "alert_filter:side_full": "the alert filter: enough open on this side", "alert_filter:liquidity": "the alert filter: the option is not liquid enough",
+    # T-3200: the alert filter's reasons come from its own table (reason_text below)
     "min_score": "score below the minimum", "session_budget": "the day's alert budget was full",
     "follows_silenced_idea": "follows a held-back idea", "levels_invalid": "levels did not check out",
     "duplicate": "repeat of an alert already shown", "cap": "your daily alert cap was reached",
@@ -37,6 +35,22 @@ REASON_WORDS = {
     "liquidity": "quote too thin to trade", "quote_pending": "no live quote yet",
     "information_only": "shown as information only",
 }
+
+
+def reason_text(reason: str) -> str:
+    """One held-back reason in plain words, a filter reason from the filter's own table; never a code on screen."""
+    from ideas.alerts import alert_filter
+    return alert_filter.reason_words(reason) or REASON_WORDS.get(reason, reason.replace("_", " "))
+
+
+def filter_line(cfg: dict | None) -> dict | None:
+    """T-3200: what the Desk says about the alert filter while it is on (None when off, or when the file is invalid and every idea sounds): the level's own line from alerts.yaml."""
+    if not cfg:
+        return None
+    level = str(cfg.get("rung") or "the chosen level")
+    return {"level": level, "text": f"The alert filter is on at level {level}. {cfg.get('line') or ''} What it keeps quiet stays recorded here, with its reason.".replace("  ", " ")}
+
+
 # T-2401: the holds a routed entry card can carry, in the order the idea store applies them (IdeaStore.save_ideas: the
 # backtest hold first, then the direction arbiter, the regime rule)
 CARD_HOLDS = ("backtest_hold", "direction_conflict", "regime_against")
@@ -133,8 +147,7 @@ def summarize(ideas: list[dict], notify: list[dict], gates: dict[str, dict],
         f["setups"] = len(seen.get(name, ()))
         f["waiting"] = f["setups"] - f["alerted"] - f["held"]   # stored, no entry event yet (not at an entry)
         gate = gates.get(name)
-        held = ", ".join(f"{n} {REASON_WORDS.get(r, r.replace('_', ' '))}" for r, n in
-                         sorted(f["held_by"].items(), key=lambda kv: -kv[1]))
+        held = ", ".join(f"{n} {reason_text(r)}" for r, n in sorted(f["held_by"].items(), key=lambda kv: -kv[1]))
         if not f["ideas"] and not f["alerted"] and not f["held"]:
             verdict = "No setup found yet"
         elif f["alerted"]:
@@ -200,10 +213,15 @@ def build(store, session: date) -> dict:
     rows = summarize(ideas, notify, gates, holds)
     return {"session": day, "state": "OK" if rows else "EMPTY", "families": rows,
             "by_lane": by_lane(ideas, notify, gates, holds),   # T-2951
-            "as_of": datetime.now(IST).isoformat(),
+            "as_of": datetime.now(IST).isoformat(), "alert_filter": _filter_now(),
             "basis": "Ideas the engine produced on this session, the alerts that reached you and the rules that held the rest "
                      "back (idea_notify_log, and each idea's entry card: market trend, backtest, quote), "
                      "with the latest backtest-gate verdict per family. Read-only."}
+
+
+def _filter_now() -> dict | None:
+    from ideas.alerts import service as alert_service
+    return filter_line((alert_service.inbox_tiers() or {}).get("alert_filter"))
 
 
 def _cards(conn, mode: str, day: str) -> tuple[list[dict], dict[str, str | None]]:
