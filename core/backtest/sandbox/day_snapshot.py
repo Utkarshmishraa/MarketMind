@@ -341,10 +341,11 @@ def build_manifest(day: date, snapshot: Path, rows: dict, data_dir: Path | None,
     covered_tape = set().union(*[set(c["contract_list"]) for c in tape.values()]) if tape else set()
     not_bars = sorted(set(live_used) - covered_bars)
     not_any = sorted(set(live_used) - covered_bars - covered_tape)
-    if trading and not_bars:
+    # T-3186: with no data folder nothing was checked (DATA_DIR_UNSET says so); "93 of 93 have no bars" was not a finding
+    if trading and not_bars and data_dir is not None:
         _gap(gaps, "OPTION_BARS_MISSING", f"{len(not_bars)} of {len(live_used)} option contracts live used have no "
                                           f"1-minute bars: {', '.join(not_bars[:20])}{' ...' if len(not_bars) > 20 else ''}")
-    if trading and not_any:
+    if trading and not_any and data_dir is not None:
         _gap(gaps, "OPTION_CONTRACT_UNCOVERED", f"{len(not_any)} contracts live used have neither bars nor tape quotes")
 
     config = _config(snapshot)

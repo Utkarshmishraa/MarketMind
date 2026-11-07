@@ -15,6 +15,11 @@ describe('test a day row', () => {
     expect(line).toContain('finished · far from live: 5 alerts');
     expect(line.indexOf('far from live')).toBeLessThan(line.indexOf('5 alerts ·') === -1 ? line.length : line.lastIndexOf('5 alerts'));
   });
+  it('T-3186: says the gaps in plain words, and that no data was lost', () => {
+    const line = text(run({data_gaps: {plain: 'no data lost; 179 stocks never on the stream'}}));
+    expect(line).toContain('no data lost; 179 stocks never on the stream');
+    expect(line).not.toContain('data complete');
+  });
   it('stays as it was without a warning, also for an older report that has none', () => {
     expect(text(run({}))).toContain('finished · 5 alerts');
     expect(text(run({warnings: undefined}))).toContain('finished · 5 alerts');
