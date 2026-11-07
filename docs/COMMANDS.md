@@ -177,6 +177,8 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 # Owner 7 Nov: the pullback read: the AI's checks and record (ai), the trigger, facts and panel data (trades), the after-close score (jobs); web Vitest file tests/pullback-read.test.jsx
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/ai && PYTHONPATH=src TMPDIR=/dev/shm /opt/marketmind/aiad/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_pullback_read.py'
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider trades/tests/test_pullback_read.py jobs/tests/test_pullback_outcomes.py'
+# T-3217 the GIFT NIFTY read of the next open on Trades: per leg with / against, the held-back record, stale says so (web Vitest file tests/t3217-gift-read.test.jsx)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider trades/tests/test_t3217_gift_read.py market_data/tests/test_t3217_gift_held_back.py'
 # Measure it off-market (step 1 refuses in session; Windows Python, from core/ with PYTHONPATH=core): reads a day from a volume backup, then a sample for step 2
 python -m trades.pullback_replay --backup local-data/volume-backup/<DATE> --out reads.jsonl --sample 30
 # Step 2: seconds per read, GPU and memory on local Qwen. WSL cannot reach Ollama and Windows Python is 3.10, so a throwaway container of the AI image runs this worktree's code (no stack volume, no token); from PowerShell (known problem 18)

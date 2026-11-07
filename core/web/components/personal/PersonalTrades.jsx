@@ -41,7 +41,7 @@ import {layoutPhase} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
 import {glossaryFor} from '@/lib/glossary';
 import {EVENING_NOTES_ANCHOR} from './evening-notes';
-import {AtOpenLine, Tag, TradeHead, pendingTradeCards, tradeCards} from './TradeFile';
+import {AtOpenLine, GiftReadLine, Tag, TradeHead, pendingTradeCards, tradeCards} from './TradeFile';
 import KeepAdvisories from './KeepAdvisories';
 import {useContractQuickView} from '@/components/chart/quick-view-context';
 import styles from './PersonalTrades.module.css';
@@ -162,6 +162,8 @@ function OpenCard({v, p, selected, onClick}) {
       {c.risk ? <span data-testid="card-risk" data-tone={c.risk.tone} title={c.risk.title}> · {c.risk.text}</span> : null}
     </span>
     {c.atOpen?.valued ? <span className={styles.oopen} data-testid="card-at-open" data-tone={c.atOpen.tone} title={c.atOpen.title}>{c.atOpen.text}</span> : null}
+    {/* T-3217: the leg's GIFT NIFTY read of the next open in few words; the sentence is the tooltip */}
+    {c.gift ? <span className={styles.oline} data-testid="card-gift-read" data-effect={c.gift.effect} title={c.gift.text}>{c.gift.short}</span> : null}
     {c.chips.length || p.carried ? <span className={styles.ochips}>
       {c.chips.map(ch => <span key={ch.key} data-testid={`card-chip-${ch.key}`} title={ch.title}><Tag tier={ch.tier}>{ch.text}</Tag></span>)}
       {p.carried ? <span data-testid="card-chip-carried" title={openedWords(p) || 'carried from an earlier session'}><Tag tier="info">carried</Tag></span> : null}
@@ -291,6 +293,8 @@ function TradesList(props) {
       {loading ? <p className={`${styles.empty} ${styles.listLoading}`} aria-busy="true" data-testid="personal-list-skeleton">Reading your trades…</p> : <>
       {/* T-2764: the book's expected change at the GIFT NIFTY implied open (the Tracker's at_open; RESEARCH, advisory) */}
       <AtOpenLine a={ctx.atOpen} testId="at-open-total" total />
+      {/* T-3217: the GIFT NIFTY read of the next open, its held-back record and time (a planning read; stale says so) */}
+      <GiftReadLine g={ctx.atOpen?.gift_read} testId="book-gift-read" />
       {/* T-2691: advisory lines (give-back from today's best, re-entry after a losing exit); words only, never a block */}
       <KeepAdvisories day={ctx.day} />
       <div data-testid="pt-today-sections" data-phase={phase}>

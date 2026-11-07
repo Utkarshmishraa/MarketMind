@@ -3127,7 +3127,11 @@ class PersonalTracker(LivePriceMixin):
             spots = PersonalTracker._at_open_spots.get(wanted) if wanted else {}
             # owner 5 Nov 2026: the underlying level at each level of the Targets & stop table (same inputs)
             at_open.attach_underlying_at(items, now, vols, spots)
-            return at_open.attach(items, estimate, now, vols, spots)
+            block = at_open.attach(items, estimate, now, vols, spots)
+            # T-3217: the GIFT NIFTY read of the next open per leg (with / against), its held-back record and time
+            from trades import gift_read
+            block["gift_read"] = gift_read.attach(items, estimate, now)
+            return block
         except Exception:  # noqa: BLE001 - logged; the rows stay without the line
             log.warning("at_open_failed", exc_info=True)
             return None

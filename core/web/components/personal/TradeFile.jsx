@@ -36,6 +36,7 @@ import ErrorState from '@/components/ui/ErrorState';
 import {exactMoney, fixed, sentenceMoney, signedNumber} from '@/lib/ui-core/money.js';
 import {needsYouTier} from '@/lib/alert-view';
 import {openWords} from '@/components/shell/market-panel.js';   // the one few-words reader of the implied open
+import {GIFT_READ_LABEL, giftBookText, giftLegText} from './gift-read';
 
 const tone = v => (!isNum(v) || Number(v) === 0 ? undefined : Number(v) > 0 ? 'up' : 'down');
 
@@ -136,6 +137,21 @@ export function AtOpenLine({a, p, testId = 'at-open', total = false}) {
   return <p className={styles.note} data-testid={testId} data-tone={v?.valued ? v.tone : undefined} data-muted={v && !v.valued ? 'true' : undefined}
     title={(total ? atOpenBookTitle(a) : v?.title) || undefined}>
     {text} <Tag tier="info">RESEARCH</Tag></p>;
+}
+
+/** T-3217: the GIFT NIFTY read of the next open (trades/gift_read.py): for the book (`g`, with its held-back record and
+ * time) or one leg (`r`: with or against it). Labelled a planning read; stale or missing says so and shows no direction. */
+export function GiftReadLine({g, r, testId = 'gift-read'}) {
+  const book = g ? giftBookText(g) : null;
+  const legv = r ? giftLegText(r) : null;
+  if (!book && !legv) return null;
+  if (book) {
+    return <div data-testid={testId} data-state={book.state}>
+      <p className={styles.note}>{book.text} <Tag tier="info">{GIFT_READ_LABEL}</Tag></p>
+      {book.record ? <p className={styles.dim} data-testid={`${testId}-record`}>{book.record} {book.note}</p> : null}
+    </div>;
+  }
+  return <p className={styles.note} data-testid={testId} data-effect={legv.effect}>{legv.text} <Tag tier="info">{GIFT_READ_LABEL}</Tag></p>;
 }
 
 function OpenTrade({p, ctx}) {
@@ -451,6 +467,7 @@ export function tradeCards(row, ctx) {
     {/* owner 5 Nov: the open card's sentence repeated the price and average the tables show: it is the tooltip now */}
     <p className={styles.big} data-tone={stale ? undefined : tone(money)} title={open ? sentence : undefined}>{sentenceMoney(money, {sign: true})}<small> {open ? 'before charges' : isNum(p.net_since_entry) ? 'net after charges' : 'gross'}</small></p>
     {open ? <AtOpenLine a={p.at_open} p={p} /> : <p className={`${styles.lead} ${styles.clamp2}`} title={sentence} data-testid="trade-sentence">{sentence}</p>}
+    {open ? <GiftReadLine r={p.gift_read} testId="leg-gift-read" /> : null}
     {stale ? <p className={styles.warn}>Prices are STALE (last Kite read {istHM(at)}): P&amp;L is as of then and stop alerts are paused.</p> : null}
     {reached ? <p className={styles.crit} data-testid="stop-reached">STOP REACHED: {stopReachedText(reached)}</p> : null}
     {/* a closed trade's outcome (rule tally) is part of its result card; the full review is that card's drawer */}
