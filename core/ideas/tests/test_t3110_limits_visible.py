@@ -27,6 +27,9 @@ AGAINST = {"alignment": market_now.AGAINST, "held": True, "label": "Against the 
 UNKNOWN = {"alignment": market_now.UNKNOWN, "held": True, "label": "Market direction now unknown (no bar); a bullish card is not ready."}
 
 
+PLAN = "Plan: exit at target ₹11 or stop ₹8; holding longer is your own call."   # owner 7 Nov: every option alert states its plain exit; these tests compare the whole alert with it
+
+
 @pytest.fixture
 def store(tmp_path, monkeypatch):
     monkeypatch.setattr(aiad_validation, "submit_idea", lambda *a, **k: None)
@@ -69,7 +72,7 @@ def test_against_the_market_now_is_a_normal_card_with_the_line_and_never_ready(s
     verdict = _verdict(row)
     assert verdict["desk_action"] == desk_action.WATCH and verdict["watch_reason"] == fact["label"]
     alert = facts.from_inbox(row, _acfg())
-    assert alert.detail["verification"] == {"ready": False, "text": f"Not verified: {fact['label']}"}
+    assert alert.detail["verification"] == {"ready": False, "lines": [PLAN], "text": f"{PLAN} Not verified: {fact['label']}"}   # the status stays last
     assert ("MARKET UNKNOWN" if fact is UNKNOWN else "AGAINST MARKET NOW") in row["title"]
 
 
@@ -102,12 +105,12 @@ def test_a_second_family_on_the_same_contract_gets_its_own_row_saying_who_agrees
     staged, intraday = _staged_and_intraday(9200)
     _pass(store, staged)
     _pass(store, intraday, staged)
-    assert _one(store, "s-bharti")["payload"].get("idea_lines") is None
+    assert _one(store, "s-bharti")["payload"].get("idea_lines") == [PLAN]
     row = _one(store, "i-bharti")                                    # old: attached, never created, no row
     line = row["message"].splitlines()[0]
     assert line.startswith("Another idea type agrees: Staged breakout (option buy) on ")
     assert line.endswith("since 11:15")
-    assert row["payload"]["idea_lines"] == [line] and "ANOTHER IDEA TYPE AGREES" in row["title"]
+    assert row["payload"]["idea_lines"] == [line, PLAN] and "ANOTHER IDEA TYPE AGREES" in row["title"]
 
 
 def test_a_different_strike_of_the_same_family_gets_its_own_row_too(store):
@@ -134,7 +137,7 @@ def test_the_other_side_never_agrees(store):
     intraday.contract = {**intraday.contract, "option_type": "PE"}
     _pass(store, staged)
     _pass(store, intraday, staged)
-    assert "idea_lines" not in _one(store, "i-bharti")["payload"]
+    assert _one(store, "i-bharti")["payload"]["idea_lines"] == [PLAN]   # the plan alone: no line says another idea type agrees
 
 
 # ── 4. Late entry: says how late, shown last, never Ready ──────────────────────────
@@ -162,7 +165,8 @@ def test_a_late_entry_rings_as_its_entry_says_how_late_and_is_shown_last_never_r
     alert = facts.from_inbox(row, _acfg())
     assert alert.severity == "action" and alert.entry
     assert alert.detail["verification"]["ready"] is False
-    assert alert.detail["verification"]["text"].startswith("Not verified: Late by 14 min.")
+    assert alert.detail["verification"]["text"].startswith(f"{PLAN} Not verified: Late by 14 min.")   # the status stays last
+    assert alert.detail["verification"]["text"].count("Not verified: ") == 1
     assert alert.detail["fired"]["note"] == idea_rank.MISSED_WORDS
     assert alert.detail["fired"]["inputs"]["shown_last"] is True
     assert _verdict(row)["desk_action"] == desk_action.WATCH

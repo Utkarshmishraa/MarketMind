@@ -47,8 +47,9 @@ def filter_line(cfg: dict | None) -> dict | None:
     """T-3200: what the Desk says about the alert filter while it is on (None when off, or when the file is invalid and every idea sounds): the level's own line from alerts.yaml."""
     if not cfg:
         return None
+    from ideas.alerts import alert_filter
     level = str(cfg.get("rung") or "the chosen level")
-    return {"level": level, "text": f"The alert filter is on at level {level}. {cfg.get('line') or ''} What it keeps quiet stays recorded here, with its reason.".replace("  ", " ")}
+    return {"level": level, "text": f"The alert filter is on at level {level}. {cfg.get('line') or ''} {alert_filter.bar_words(cfg.get('rising_bar'))} What it keeps quiet stays recorded here, with its reason.".replace("  ", " ")}
 
 
 # T-2401: the holds a routed entry card can carry, in the order the idea store applies them (IdeaStore.save_ideas: the

@@ -945,15 +945,16 @@ class IdeaStore:
                 _log.warning("card_readiness_rules_unreadable", exc_info=True)
                 ready_cfg = None
                 self.last_save.setdefault("rules_unreadable", []).append("card readiness settings")
-        filter_cfg, confidence_table, filter_tier = None, None, None
+        filter_cfg, confidence_table, filter_tier, label_table = None, None, None, None
         if not test:   # T-3200: files only, before the transaction; unreadable: no filter, the alert says too few to say
             from ideas.alerts import alert_confidence, alert_filter as filter_rule, service as alert_service
             from ideas.paper_ledger import ledger_path
             alert_cfg = alert_service.inbox_tiers() or {}
             filter_cfg = alert_cfg.get("alert_filter")
             filter_tier = (filter_cfg or {}).get("rung") or alert_confidence.ALL_TIERS
-            if alert_cfg.get("alert_confidence"):
-                confidence_table = alert_confidence.read_table(ledger_path(self.database_path))
+            if alert_cfg.get("alert_confidence") or (filter_cfg or {}).get("rising_bar"):   # the rising bar reads the label even with the label off; no table: too few, which fails a raised bar
+                label_table = alert_confidence.read_table(ledger_path(self.database_path))
+            confidence_table = label_table if alert_cfg.get("alert_confidence") else None
         self._arbiter_out_now: set[str] = set()   # T-1353: ids the arbiter withdrew in this call
         # T-1725: when an idea of this call ends (its last event); an older side that ended at or before the newer
         # side's post is not live at that post, whichever of the two this call writes first
@@ -1052,7 +1053,7 @@ class IdeaStore:
                 if filter_cfg is not None and idea.family not in paper_trials.FAMILIES:
                     # T-3200: quiet, never lost: notify false and its reason, then the one silent path below records and lists it
                     entry_event = next((e for e in idea.events if e.type in ENTRY_TYPES), None)
-                    filter_rule.apply_in(conn, idea, entry_event, filter_cfg, self.mode, detected, self.alert_filter_quote, self.alert_filter_market)
+                    filter_rule.apply_in(conn, idea, entry_event, filter_cfg, self.mode, detected, self.alert_filter_quote, self.alert_filter_market, label_table)
                 payload_json = _json(idea_payload(idea))
                 if prior is None or prior["payload_json"] != payload_json or prior["status"] != idea.status:
                     conn.execute("INSERT OR REPLACE INTO ideas VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
