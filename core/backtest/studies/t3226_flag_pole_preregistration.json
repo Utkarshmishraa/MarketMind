@@ -36,5 +36,21 @@
   "splits": {"years": "by the breakout day's year", "halves": "development sessions cut at the middle session", "market": "NIFTY's closed day and week EMA 9/20 trend at the breakout day's close (momentum_continuation_study.closed_trends): up = both up, down = both down, else mixed"},
   "primary": "trade_rule net % of entry after the futures round trip",
   "passes": "ALL of: (1) primary mean > 0 with a day-clustered t >= 3; (2) primary minus its control (the control held to the same time exit, after the same fee) > 0 with a day-clustered t >= 2; (3) primary mean and its excess over the control > 0 in BOTH halves; (4) every neighbour reading's primary mean > 0. The modelled premium is shown beside it and never makes a pass on its own.",
+  "video_set": {
+    "added": "2026-11-08T04:15:00+05:30, at the owner's request through the lead, BEFORE any run of this study (no event, count or outcome had been computed); counted as its own set of tries",
+    "source": {"url": "https://www.youtube.com/watch?v=s-nNC0idizE", "title": "What Millionaire Traders will not Tell You about Trading (Trading with Groww)", "published": "2026-08-06",
+               "note": "one trader's own method as he states it, not a backtest and not a primary market-rule source; translated to numbers here, PARAMETERS UNDER TEST"},
+    "timeframe": "day only (his candles are day candles); bull flags only (he describes the long side only)",
+    "pattern": "the same pole and flag tests and the same six K x R readings, with flag_bars [2, 15] and the whole pattern resolved within 20 candles: breakout bar k - the pole's low bar <= 20",
+    "trend_filter": {"words": "structurally trending up on the monthly: its last monthly pivot high is its all-time high, and price is not far below it (about 10 % below accepted)",
+                     "reading": "month candles from the stored day candles of development sessions (the stored history begins in 2016, so 'all-time' = the stored-history high, labelled). A month is a pivot high when its high is above the highs of the 2 months before and the 2 months after; it is confirmed once those 2 later months are complete, before the breakout day's month. Filter holds when the last confirmed pivot high is the highest month high of all months up to it, and the breakout day's close is at least 90 % of the highest day high up to that day",
+                     "tested": "with and without the filter (both are readings)"},
+    "stop": "the reference pivot low minus 1 daily ATR: the flag's lowest low minus ATR(14) of the breakout day",
+    "target": "measured move as the main set (flag high + H)",
+    "time_exit": "close of the 4th session after the breakout day (he expects the target within 3-4 candles of the break)",
+    "readings": "6 K x R readings x filter on / off = 12, x 2 pools",
+    "pass": "the same bar as the main set (neighbours: the K x R neighbours with the same filter setting)",
+    "persistence": "on the stock pool, for the main central day bull reading and the video central reading without the filter: (a) each breakout's trade net split by whether the same stock had an earlier breakout of the same reading whose trade closed above zero (after costs) and exited before this breakout day, day-clustered difference; (b) stocks with at least one such success in the first half of the development sessions: their second-half breakouts per 100 sessions and second-half mean trade net, against the other stocks. 2 tries per reading, 4 in all"
+  },
   "tries": "every reading x side x timeframe x pool x reported outcome (trade rule, each fixed horizon, each premium plan) is one try; the total goes to research_searches.jsonl and one research_trials.jsonl row per reading x side x timeframe x pool"
 }
