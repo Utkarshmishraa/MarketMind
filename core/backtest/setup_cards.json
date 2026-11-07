@@ -1315,12 +1315,16 @@
    ],
    "tuning": {
     "tried": [
-     "T-3131: 32 lines looked at; this one read once on held-back data, nothing tuned."
+     "T-3131: 32 lines looked at; this one read once on held-back data."
     ],
-    "helped": [],
-    "next": [
-     "Forward record on real premiums"
-    ]
+    "helped": [
+     "Nothing was tuned; this read changed no value."
+    ],
+    "did_not": [
+     "No other line, window or setting was tried after the read."
+    ],
+    "tries": 32,
+    "tries_words": "32 lines looked at before this one was picked, on top of the earlier searches; one held-back read."
    }
   },
   "index-ema-9-20-45-breakdown": {
@@ -1359,12 +1363,16 @@
    ],
    "tuning": {
     "tried": [
-     "T-3131: 32 lines looked at; this one read once on held-back data, nothing tuned."
+     "T-3131: 32 lines looked at; this one read once on held-back data."
     ],
-    "helped": [],
-    "next": [
-     "Forward record on real premiums"
-    ]
+    "helped": [
+     "Nothing was tuned; this read changed no value."
+    ],
+    "did_not": [
+     "No other line, window or setting was tried after the read."
+    ],
+    "tries": 32,
+    "tries_words": "32 lines looked at before this one was picked, on top of the earlier searches; one held-back read."
    }
   }
  }
