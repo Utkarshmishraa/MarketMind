@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sqlite3
 import sys
+import tempfile
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -27,6 +29,7 @@ from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.kite_names import index_spot_name
 from shared.contracts.session_date import IST
 from trades import pullback_read as pr
+from trades.storage import TradeRepository
 
 HISTORY_CANDLES = 400   # candles of history behind each line: EMA50 has long forgotten its seed by then
 
@@ -195,9 +198,16 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     cfg = pr.load_config()
     s = rule.settings_of(cfg)
-    database = args.backup / "tracker-state" / "data" / "tracker.sqlite3"
-    conn = sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro&immutable=1", uri=True)
-    conn.row_factory = sqlite3.Row
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:   # a copy, so the backup is never touched
+        copy = Path(folder) / "tracker.sqlite3"
+        shutil.copyfile(args.backup / "tracker-state" / "data" / "tracker.sqlite3", copy)
+        with TradeRepository(copy).connect() as conn:
+            report = _run(args, conn, cfg, s)
+    print(json.dumps(report, indent=1))
+    return 0
+
+
+def _run(args: argparse.Namespace, conn, cfg: dict, s: rule.Settings) -> dict:
     since = datetime.combine(date.fromisoformat(args.since), datetime.min.time(), IST)
     legs = [leg for leg in legs_of(conn) if _when(leg["opened_at"]) >= since]
     history = args.backup / "replay-data" / "data" / "minute_history"
@@ -213,9 +223,7 @@ def main(argv: list[str] | None = None) -> int:
     with args.out.open("w", encoding="utf-8") as out:
         for read in reads[::step][:args.sample]:
             out.write(json.dumps(context_of(read, conn, series, day_rows, s, cfg), default=str) + "\n")
-    print(json.dumps(report, indent=1))
-    conn.close()
-    return 0
+    return report
 
 
 if __name__ == "__main__":  # pragma: no cover
