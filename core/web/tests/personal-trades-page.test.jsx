@@ -83,7 +83,7 @@ const C2 = {
 const T2 = served({
   id: 'T2', status: 'OPEN', tradingsymbol: 'NIFTY26O1325200CE', display_name: 'NIFTY 13th w OCT 25200 CE', underlying: 'NIFTY', option_type: 'CE',
   kind: 'OPTION', exchange: 'NFO', product: 'NRML', side: 'BUY', quantity: 65, lots: 1, lot_size: 65, max_quantity: 65, avg_price: 118.20, anchor_entry: 118.20,
-  ltp: 131.60, pnl: 871, unrealised: 871, gross_since_entry: 871, gross_since_entry_basis: 'Kite mark × quantity', gross_since_entry_reason: null, charges_since_entry: null, charges_since_entry_reason: 'final charges are known after exit', net_since_entry: null, net_since_entry_reason: 'final charges are known after exit', pnl_today: 871, pnl_today_basis: 'Kite mark × quantity', charges_today: null, charges_today_reason: 'final charges are known after exit', net_today: null, net_today_reason: 'final charges are known after exit', realised: 0, pnl_pct: 11.34, opened_at: at('11:05:00'),
+  ltp: 131.60, pnl: 871, unrealised: 871, open_pnl: 871, gross_since_entry: 871, gross_since_entry_basis: 'Kite mark × quantity', gross_since_entry_reason: null, charges_since_entry: null, charges_since_entry_reason: 'final charges are known after exit', net_since_entry: null, net_since_entry_reason: 'final charges are known after exit', pnl_today: 871, pnl_today_basis: 'Kite mark × quantity', charges_today: null, charges_today_reason: 'final charges are known after exit', net_today: null, net_today_reason: 'final charges are known after exit', realised: 0, pnl_pct: 11.34, opened_at: at('11:05:00'),
   levels: { status: 'UNAVAILABLE', stop: null, targets: [], reasons: ['Orchestrator levels unreachable (ConnectError)'] },
   user_plan: { stop: 104.00, initial_stop: 108.00, initial_set_at: at('11:13:00'), set_at: at('11:30:00'), source: 'USER', moves: [{ from: 108.00, to: 104.00, at: at('11:30:00') }] },
   risk_inputs: { status: 'OPEN', entry_charges: 20.5, partial_exit_charges: 0, current_stop: 104.00, stop_source: 'USER' },
@@ -95,7 +95,7 @@ const T2 = served({
 // T3: open, no stop at all (NO STOP).
 const T3 = {
   ...T2, id: 'T3', tradingsymbol: 'NIFTY26O1325100PE', display_name: 'NIFTY 13th w OCT 25100 PE', option_type: 'PE', product: 'MIS', avg_price: 71.35, anchor_entry: 71.35, ltp: 74.10,
-  pnl: 178.75, unrealised: 178.75, gross_since_entry: 178.75, pnl_today: 178.75, user_plan: null, events: [],
+  pnl: 178.75, unrealised: 178.75, open_pnl: 178.75, gross_since_entry: 178.75, pnl_today: 178.75, user_plan: null, events: [],
   risk_inputs: { status: 'OPEN', entry_charges: 20.1, partial_exit_charges: 0, current_stop: null, stop_source: null },
   risk_now: { stop: null, stop_source: null, risk_at_stop: null, risk_at_stop_r: null, r_multiple_now: null, text: 'UNKNOWN: no stop set' },
   time_facts: { ...T2.time_facts, mis_applies: true, mis_note: null },
@@ -103,7 +103,7 @@ const T3 = {
 // E1: partial exit (BANKNIFTY, lot 30): bought 60 @ 210.00, sold 30 @ 224.00, 30 still open.
 const E1 = served({
   ...T2, id: 'E1', tradingsymbol: 'BANKNIFTY26OCT56500PE', display_name: 'BANKNIFTY OCT 56500 PE', underlying: 'BANKNIFTY', lot_size: 30, quantity: 30, lots: 1,
-  max_quantity: 60, avg_price: 210, anchor_entry: 210, ltp: 205, realised: 420, unrealised: -150, pnl: -150, gross_since_entry: 270, gross_since_entry_basis: 'realised + open gross', charges_since_entry: null, charges_since_entry_reason: 'final charges are known after exit', net_since_entry: null, net_since_entry_reason: 'final charges are known after exit', pnl_today: -150, charges_today: null, charges_today_reason: 'final charges are known after exit', net_today: null, net_today_reason: 'final charges are known after exit', user_plan: null, events: [],
+  max_quantity: 60, avg_price: 210, anchor_entry: 210, ltp: 205, realised: 420, unrealised: -150, pnl: -150, open_pnl: -150, booked_today: 420, gross_since_entry: 270, gross_since_entry_basis: 'realised + open gross', charges_since_entry: null, charges_since_entry_reason: 'final charges are known after exit', net_since_entry: null, net_since_entry_reason: 'final charges are known after exit', pnl_today: -150, charges_today: null, charges_today_reason: 'final charges are known after exit', net_today: null, net_today_reason: 'final charges are known after exit', user_plan: null, events: [],
   levels: { status: 'AVAILABLE', stop: 196, targets: [238, 252] }, risk_now: { stop: 196, stop_source: 'MIA_RULE', risk_at_stop: 512, risk_at_stop_r: 0.09, r_multiple_now: -0.36 },
   risk_inputs: { status: 'OPEN', entry_charges: 40.2, partial_exit_charges: 39.95, current_stop: 196, stop_source: 'MIA_RULE' },
 });
@@ -268,7 +268,7 @@ describe('owner 5 Nov: the open card and the one Open list', () => {
   it('owner 5 Nov: a leg whose fills were never stored shows its estimated P&L on the card, labelled, and in Open P&L', () => {
     // the trades service's estimate (fills not stored): gross = (621.75 − 519.60) × 65, net if closed now after charges
     const p = {...T2, ltp: 621.75, avg_price: 519.6, quantity: 65, pnl: null, unrealised: null, fill_count: null,
-      gross_since_entry: 6639.75, gross_since_entry_reason: null,
+      open_pnl: 6639.75, gross_since_entry: 6639.75, gross_since_entry_reason: null,
       gross_since_entry_basis: 'ESTIMATE_AVERAGE_ENTRY_NO_FILLS: open quantity x (price - average entry (fills not stored)); before charges',
       net_since_entry: null, net_since_entry_estimate: 6580.12};
     const c = openCardView(p, {now: NOW, config}, {word: 'OPEN', tier: 'info'});
@@ -580,7 +580,7 @@ describe('the page: owner controls, strip, lanes', () => {
     expect([...sorted.closedToday, ...sorted.earlier].map(r => r.id)).toEqual(['EXPIRED', 'C1']);
   });
   it('open P&L header uses the same open-leg snapshot as the trade file, not the stale day aggregate', () => {
-    const onlyOpen = {...T2, pnl: 143, unrealised: 143, gross_since_entry: 143};
+    const onlyOpen = {...T2, pnl: 143, unrealised: 143, open_pnl: 143, gross_since_entry: 143};
     const strip = stripFigures({day: {...DAY, unrealised: 578.5, open_legs: 1}, positions: [onlyOpen], phone: false, now: NOW});
     expect(strip.open.value).toBe(143);
     expect(strip.open.count).toBe(1);

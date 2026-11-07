@@ -318,3 +318,29 @@ def test_a_read_from_before_the_close_is_not_served_after_it_and_in_session_ever
         bp.positions(client, now=_ist("2026-10-30T16:00:00"))            # after the close: the 15:10 read is too old
         kept = bp.positions(client, now=_ist("2026-10-30T20:00:00"))
     assert calls.count("/portfolio/positions") == 3 and kept["kept"] is True
+
+
+def test_t3180_a_kept_answer_stands_for_kite_s_book_only_on_its_session_s_day():
+    """Owner 7 Nov 07:15: the page said "match" on the 01:32 answer while Kite's own book had reset. Old: no such word."""
+    calls = []
+    with _counting_kite(calls) as client:
+        first = bp.positions(client, now=_ist("2026-10-30T16:30:00"))
+        evening = bp.positions(client, now=_ist("2026-10-30T20:00:00"))
+        morning = bp.positions(client, now=_ist("2026-10-31T07:15:00"))
+    assert calls.count("/portfolio/positions") == 1
+    assert first["book_current"] is True and first["book_session"] == "2026-10-30"
+    assert evening["kept"] is True and evening["book_current"] is True
+    assert morning["kept"] is True and morning["book_current"] is False and morning["book_session"] == "2026-10-30"
+
+
+def test_t3180_a_new_login_reads_kite_again_off_market(monkeypatch):
+    """Old: the answer kept since Friday's close was served after Monday's early login, so the reset book stayed unseen."""
+    calls = []
+    with _counting_kite(calls) as client:
+        bp.positions(client, now=_ist("2026-10-30T16:30:00"))
+        monkeypatch.setattr(bp.kite_auth_service, "_read_env", lambda key: "new-login")
+        fresh = bp.positions(client, now=_ist("2026-11-02T08:30:00"))
+        kept = bp.positions(client, now=_ist("2026-11-02T08:31:00"))
+    assert calls.count("/portfolio/positions") == 2
+    assert fresh["kept"] is False and fresh["book_current"] is True
+    assert kept["kept"] is True and kept["book_current"] is True    # that read IS the morning's book

@@ -597,10 +597,14 @@ def day_summary(items: list[dict], day: str, entries_limit: int | None = None) -
 # 27,909.40 gross on 29 Oct against Kite's 19,603.15). The headline is now each leg's gross_since_entry (realised +
 # unrealised from the leg's own entry, FIFO from fills; directional, so a short leg is right as it is) minus today's
 # charges; the M2M move stays a separate, labelled figure (`m2m`), never mixed into the headline.
+# T-3180 (owner 7 Nov 07:15: Kite +29,073 against Open P&L +1.18 L after Kite's morning reset): Kite's book holds what was
+# booked since its last reset plus open quantity x (LTP - average), so the headline adds each leg's `book_gross`
+# (pnl_contract), which leaves out money a carried leg booked in an earlier session; `open_gross` is open quantity x
+# (LTP - average) alone and `closed_gross` everything booked in this book: closed legs and part exits of open legs.
 DAY_NET_VERSION = "DAY_NET_V2"
-DAY_NET_BASIS = ("Kite positions P&L (from each leg's entry) minus today's charges: every leg closed today or open now "
-                 "(carried or not), realised + open P&L at the latest price, FIFO from the leg's own entry fills; "
-                 "charges paid today (closed legs: charges_today incl. a square-off charge; open legs: today's entry "
+DAY_NET_BASIS = ("Kite positions P&L minus today's charges: every leg closed today or open now (carried or not), booked "
+                 "today + open P&L at the latest price, FIFO from the leg's own entry fills; money booked in an earlier "
+                 "session stays out (Kite's book no longer holds it); charges paid today (closed legs: charges_today incl. a square-off charge; open legs: today's entry "
                  "and partial-exit orders)")
 DAY_NET_M2M_LABEL = "today's move from the previous close"
 DAY_NET_M2M_BASIS = ("today's move from the previous close (Kite's day / M2M view): realised today + open P&L today, "
@@ -611,9 +615,10 @@ DAY_NET_SOURCE = ("your trade record: your Kite fills (oldest fills closed first
 
 
 def day_net(legs: list[dict]) -> dict:
-    """The day's net over today's legs (pure). Each leg: {"name", "status", "gross_since_entry", "since_entry_reason",
-    "realised_today", "unrealised_today", "reason" (today figures), "charges_today", "charges_reason"}. The headline `value` = sum of gross_since_entry -
-    sum of charges_today; an unknown since-entry figure or charge makes it None with the legs' reasons (fail closed,
+    """The day's net over today's legs (pure). Each leg: {"name", "status", "book_gross", "open_pnl" (open legs),
+    "book_reason", "realised_today", "unrealised_today", "reason" (today figures), "charges_today", "charges_reason"}.
+    The headline `value` = sum of book_gross - sum of charges_today; `gross` = `closed_gross` (booked) + `open_gross`
+    (open quantity x (LTP - average)). An unknown figure or charge makes it None with the legs' reasons (fail closed,
     never the M2M figure in its place). `m2m` = the sum of the legs' today figures (realised_today + unrealised_today),
     reported on its own with its own reason when unknown. A closed leg's unrealised_today is 0; an open leg's
     charges_today are the charges of today's orders already executed (its exit is not paid yet)."""
@@ -623,18 +628,20 @@ def day_net(legs: list[dict]) -> dict:
 
     def name(leg: dict) -> str:
         return leg.get("name") or "a leg"
-    unknown = [f"{name(leg)}: {leg.get('since_entry_reason') or 'since-entry P&L unknown'}" for leg in legs
-               if leg.get("gross_since_entry") is None]
+    unknown = [f"{name(leg)}: {leg.get('book_reason') or 'P&L unknown'}" for leg in legs
+               if leg.get("book_gross") is None]
     unknown += [f"{name(leg)}: {leg.get('charges_reason') or leg.get('reason') or 'charges unknown'}" for leg in legs
                 if leg.get("charges_today") is None]
-    gross, charges_all = total("gross_since_entry"), total("charges_today")
+    gross, charges_all = total("book_gross"), total("charges_today")
+    open_gross = total("open_pnl", "OPEN")
     net = None if unknown or gross is None or charges_all is None else round(gross - charges_all, 2)
     m_unknown = [f"{name(leg)}: {leg.get('reason') or 'figure unknown'}" for leg in legs
                  if leg.get("realised_today") is None or leg.get("unrealised_today") is None]
     m_real, m_unreal = total("realised_today"), total("unrealised_today")
     m_gross = None if m_real is None or m_unreal is None else round(m_real + m_unreal, 2)
     return {"version": DAY_NET_VERSION, "value": net, "gross": gross,
-            "closed_gross": total("gross_since_entry", "CLOSED"), "open_gross": total("gross_since_entry", "OPEN"),
+            "closed_gross": None if gross is None or open_gross is None else round(gross - open_gross, 2),
+            "open_gross": open_gross,
             "charges": charges_all, "charges_closed": total("charges_today", "CLOSED"),
             "charges_open": total("charges_today", "OPEN"), "legs": len(legs),
             "open_legs": sum(1 for leg in legs if leg.get("status") == "OPEN"),
@@ -942,11 +949,32 @@ def open_estimate(pos: dict, cfg: dict | None) -> dict | None:
             "reason": None if total is not None else f"estimated charges unknown: {ch.get('reason') or 'costs.yaml'}"}
 
 
+OPEN_PNL_BASIS = "open quantity x (LTP - average), FIFO from fills; before charges; lots already sold are not in it"
+
+
+def book_figures(realised: float | None, unreal: float | None, before: float | None, closed: bool) -> dict:
+    """T-3180: one leg against Kite's book (pure). A leg's ``realised`` is the part booked in the session of its last
+    fills read, ``before`` (carry_in.realised_before) what it booked in earlier sessions. Kite's positions book, as the
+    owner's screens showed it on 6 Nov (total 1,43,578 with the sales) and 7 Nov 07:15 (total 29,073, open lots only),
+    holds the sales since its last reset plus open quantity x (LTP - average); a reset drops the sales.
+      open_pnl        open quantity x (LTP - average): equal to Kite's row whenever its book has no sales on the row
+      booked_today    realised: the sales Kite's book still counts until it resets
+      booked_earlier  before: money Kite's book no longer holds, kept here so that it is never lost
+      book_gross      booked_today + open_pnl: Kite's row P&L in the session of the sales"""
+    open_pnl = None if closed else unreal
+    gross = None if realised is None or (not closed and unreal is None) else round(realised + (open_pnl or 0.0), 2)
+    return {"open_pnl": open_pnl, "open_pnl_basis": None if closed else OPEN_PNL_BASIS,
+            "booked_today": realised, "booked_earlier": before, "book_gross": gross}
+
+
 def pnl_contract(pos: dict, cfg: dict | None, carried: bool, square_off_cfg: dict | None = None) -> dict:
     """The explicit per-leg P&L contract of one stored leg record (pure). Six figures, each with a basis label and,
     when unknown, None + `<field>_reason` (never 0):
 
       gross_since_entry    realised (+ carry_in.realised_before) + unrealised, FIFO fills from the leg's entry
+
+    Beside them, the split Kite's book needs (T-3180, ``book_figures``): open_pnl, booked_today, booked_earlier, book_gross.
+
       charges_since_entry  closed leg: leg_charges (costs.yaml, every executed order of the leg) + square-off charge
       net_since_entry      gross_since_entry - charges_since_entry
       pnl_today            today_figures: a carried quantity marked from the previous session close (Kite day / M2M)
@@ -973,12 +1001,14 @@ def pnl_contract(pos: dict, cfg: dict | None, carried: bool, square_off_cfg: dic
            "pnl_today": tf["pnl_today"], "pnl_today_basis": tf["pnl_today_basis"],
            "pnl_today_reason": tf["pnl_today_reason"],
            "net_since_entry_basis": NET_SINCE_ENTRY_BASIS, "net_today_basis": NET_TODAY_BASIS,
-           "charges_source": CHARGES_SOURCE}
+           "charges_source": CHARGES_SOURCE, **book_figures(realised, unreal, before, closed)}
     if not closed:
         est = open_estimate(pos, cfg) if gross is None else None
         if est is not None:
             out.update(gross_since_entry=est["gross"], gross_since_entry_basis=GROSS_NO_FILLS_BASIS,
                        gross_since_entry_reason=None)
+            if out["open_pnl"] is None:   # no fills basis: the labelled estimate is the open figure too
+                out.update(open_pnl=est["gross"], open_pnl_basis=GROSS_NO_FILLS_BASIS, book_gross=est["gross"])
         out.update(net_since_entry_estimate=None if est is None else est["net"],
                    charges_since_entry_estimate=None if est is None else est["charges"],
                    net_since_entry_estimate_basis=NET_ESTIMATE_BASIS if est is not None else None,

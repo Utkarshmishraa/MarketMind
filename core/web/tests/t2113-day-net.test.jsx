@@ -33,7 +33,7 @@ describe('T-2113 one day net on every screen (28 Oct shape)', () => {
     const trades = tradesTile();
     expect(trades.asOf).toBe(AS_OF);
     expect(trades.source).toMatch(/^Your trade record, day net: /);
-    expect(dayNetView(day()).partsLine).toBe('Kite positions P&L −₹10,860 (closed −₹2,400, open −₹8,460) − charges ₹171 paid today');
+    expect(dayNetView(day()).partsLine).toBe('Kite positions P&L −₹10,860 (closed and booked −₹2,400, open −₹8,460) − charges ₹171 paid today');
     expect(dayNetView(day()).m2mLine).toBe("Today's move from the previous close: −₹13,223 before charges (not the day net)");
   });
   it('a stale figure says so (the Tracker verdict), after the close it is labelled closed', () => {
@@ -93,7 +93,7 @@ describe('T-2113 V2 headline = Kite positions P&L minus charges (29 Oct shape)',
   });
   it('the secondary line says the M2M move and the charges, apart from the headline', () => {
     const dn = dayNetView(day29);
-    expect(dn.partsLine).toBe('Kite positions P&L +₹19,603 (closed +₹19,613, open −₹10) − charges ₹2,672 paid today');
+    expect(dn.partsLine).toBe('Kite positions P&L +₹19,603 (closed and booked +₹19,613, open −₹10) − charges ₹2,672 paid today');
     expect(dn.m2mLine).toBe("Today's move from the previous close: +₹27,909 before charges (not the day net)");
     const kpi = dayNetKpi(day29);
     expect(kpi.source).toContain(dn.partsLine);

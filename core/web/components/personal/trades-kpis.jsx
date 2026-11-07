@@ -7,7 +7,7 @@ import {fixed, kpiMoney, percentOf, sentenceMoney} from '@/lib/ui-core/money.js'
 import {istDate, istDateKey, istDateWeekday} from '@/lib/ist-format';
 import {dayNetKpi, dayNetView, isNum} from '@/lib/personal-trades';
 import {emptyLine} from '@/lib/ui-core/empty-words.js';
-import {closedReview, isHoldingsSale, matchesFilter} from './model';
+import {closedReview, figuresDay, isHoldingsSale, matchesFilter} from './model';
 import {keptTodayLine} from '@/lib/keep-gains';
 
 const num = v => (isNum(v) ? Number(v) : null);
@@ -45,7 +45,7 @@ export function ruleBreaks(lanes, ctx, tab = 'today') {
  *  from, then what to do when it is amber or red. Plain words only (tests/t2567-kpi-help.test.js). */
 export const TRADES_KPI_HELP = Object.freeze({
   net: 'Today’s profit or loss on all your trades after charges, from the trades service’s day net of your Kite fills. Red means the day is down: check Rules broken and your open trades’ stops before the next trade.',
-  openpnl: 'The profit or loss of your open trades now, before charges, from the trades service’s live prices. Red means an open trade has reached its stop: look at Needs you in the list first.',
+  openpnl: 'The lots you still hold: open quantity × (price − your average) before charges, from the trades service; lots already sold are in Net. Red means an open trade has reached its stop: look at Needs you first.',
   wonlost: 'How many of today’s closed trades made money and how many lost, from the trades service. Amber means fewer than half won: read the losing trades’ reviews in the list.',
   giveback: 'How much of today’s best day net (after charges) you have given back since, from the trades service’s record of the day. Amber means you are below your best; it is a fact about your trades and nothing is blocked.',
   broken: 'Your own trading rules broken on the trades this tab lists, by name (a trade without a stop counts as No stop), from the trades service’s checks. Red means at least one: the red chips above the list show those trades.',
@@ -88,7 +88,7 @@ export function tradesKpis({day, strip, lanes, ctx, loading, error, staleAfterS 
   return [
     // T-1012: an empty day is no trades closed, not zero and not "not available". T-2113: the one day-net KPI (lib
     // dayNetKpi): ₹0 + "no trades today" for a day without trades, the last session's figure + "Closed · <date>" off-market
-    na({...base, ...dayNetKpi(day, {id: 'net', label: 'Net today', loading, staleAfterS: base.staleAfterS}), help: TRADES_KPI_HELP.net,
+    na({...base, ...dayNetKpi(day, {id: 'net', label: strip?.view?.is_today === false ? `Net · ${figuresDay(strip.view)}` : 'Net today', loading, staleAfterS: base.staleAfterS}), help: TRADES_KPI_HELP.net,
       ...(day?.day_net ? {} : {asOf: base.asOf, closed: base.closed,
         value: net === null && (trades === 0 || (trades === null && !error && !loading && !(lanes?.closedToday || []).length)) ? 'No trades' : net === null ? null : kpiMoney(net, {sign: true})}),
       ...(day?.day_net && (dn.closed || day.day_net.legs === 0) ? {} : {change: trades === null ? '' : `${trades} trade${trades === 1 ? '' : 's'} · after charges`}),
@@ -107,7 +107,7 @@ export function tradesKpis({day, strip, lanes, ctx, loading, error, staleAfterS 
       state: open.some(r => r.p?.stop_reached || r.p?.risk_now?.stop_reached) ? 'crit' : undefined,
       rules: [{op: '<', value: 0, state: 'act'}],
       help: TRADES_KPI_HELP.openpnl,
-      source: 'Your trade record: open trades, profit or loss since entry',
+      source: 'Your trade record: open quantity × (price − your average) of each open trade',
       detail: <p>{strip?.open?.sub || 'gross · open trade rows'}{strip?.livePrices ? ` · ${strip.livePrices.text}` : ''}.</p>}),
     na({id: 'wonlost', label: 'Won / lost', ...base, loading, value: wins === null || losses === null ? null : `${wins} / ${losses}`, unit: 'trades',
       reason: wins === null || losses === null ? 'your trade record has no wins / losses for today' : undefined,

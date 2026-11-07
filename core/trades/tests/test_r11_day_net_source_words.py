@@ -6,7 +6,7 @@ from trades import fills_basis
 
 
 def test_day_net_source_is_plain_words():
-    net = fills_basis.day_net([{"name": "NIFTY CE", "status": "CLOSED", "gross_since_entry": 120.0, "realised_today": 120.0,
+    net = fills_basis.day_net([{"name": "NIFTY CE", "status": "CLOSED", "book_gross": 120.0, "realised_today": 120.0,
                                 "unrealised_today": 0.0, "charges_today": 40.0}])
     assert net["value"] == 80.0
     source = net["source"]

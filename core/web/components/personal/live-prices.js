@@ -55,7 +55,7 @@ export function mergeLivePrices(body, live) {
     const out = {...p, ltp: l.ltp, price_source: l.source, price_at: l.price_at, price_delayed: Boolean(l.delayed),
       price_stale: l.stale === true, price_label: l.price_label || null, price_state: l.price_state || null,
       price_answered_at: num(live.receivedAt) ? live.receivedAt : null};
-    if (num(l.pnl)) { out.pnl = l.pnl; out.unrealised = l.unrealised; }
+    if (num(l.pnl)) { out.pnl = l.pnl; out.unrealised = l.unrealised; out.open_pnl = l.pnl; }
     if (num(l.leg_pnl)) out.leg_pnl = l.leg_pnl;
     return out;
   });
