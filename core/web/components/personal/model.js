@@ -108,7 +108,7 @@ const ADVISORY = Object.freeze([
   {re: /^TRAILING_STOP_HIT$/, rank: 2, why: 'trailHit', word: () => 'Rule exit hit'},
   // owner 5 Nov 2026 13:45: held past the rule stop, the rule plan restarted (trades.plan_restart); a later stop hit
   // (same rank, later) says "Rule exit hit" again
-  {re: /^PLAN_RESTARTED$/, rank: 2, why: 'planRestarted', word: () => 'Held past the rule stop'},
+  {re: /^PLAN_RESTARTED$/, rank: 2, why: 'planRestarted', word: () => 'Past rule stop'},
   {re: /^TARGET_(\d+)_HIT$/, rank: 1, why: 'targetHit', word: m => `Target ${m[1]} hit`},
 ]);
 
@@ -134,7 +134,7 @@ export function latestAdvisory(p = {}, now = Date.now()) {
   const {spec, e} = best;
   const m = spec.re.exec(e.type);
   const when = istRecentTime(e.at, now);
-  let word = spec.why === 'planRestarted' ? `${spec.word(m)} (restarted ${when})` : `${spec.word(m)} · ${when}`;
+  let word = spec.why === 'planRestarted' ? `${spec.word(m)} · plan restarted ${when}` : `${spec.word(m)} · ${when}`;
   if (spec.why === 'targetHit') {
     // the level the hit was recorded against, said beside today's when they differ (the row shows today's)
     const today = m[1] === '1' ? target1Today(p).value : null;
@@ -466,6 +466,9 @@ export function rowChip(row, ctx = {}) {
     if (ts?.tier === 'action') return {word: ts.word, tier: 'action', why: 'planExit'};
     // T-2622: the latest advice (plan exit reached, trailing stop hit) with its time; a target hit ranks below an early exit
     const advice = latestAdvisory(p, ctx.now);
+    // T-3194 (owner 7 Nov: "Held past the rule stop" on a card that is up read like a telling-off): a restarted plan on a leg
+    // in profit is a state, not an alarm
+    if (advice?.why === 'planRestarted' && num(p.open_pnl ?? p.unrealised) > 0) return {word: advice.word, tier: 'info', why: advice.why, title: advice.title};
     if (advice && advice.rank >= 2) return {word: advice.word, tier: 'action', why: advice.why, title: advice.title};
     if (hasEventType(p, 'EARLY_EXIT_WARNING') || hasEventType(p, 'EARLY_EXIT')) return {word: 'EARLY EXIT', tier: 'action', why: 'earlyExit'};
     if (advice) return {word: advice.word, tier: 'action', why: advice.why, title: advice.title};
