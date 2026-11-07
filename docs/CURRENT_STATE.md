@@ -26,7 +26,7 @@
 - 7 Nov 01:35 IST · `bde29c88` · collector deployed, check passed · collector at bde29c88; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (75):
+**Open P0/P1 tickets** (76):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -53,13 +53,13 @@
 - T-2642 P1 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
 - T-2646 P1 (todo): Mandate W4: two-layer backtest - Layer A underlying edge (direction, MAE/MFE, hit by horizon, target-before-s…
 - T-2755 P1 (todo): Wire approved research-loop candidates into live cards (effective_config in the card builder), owner go-ahead…
-- … and 50 more (Development page)
+- … and 51 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
 - T-3109 (in review): News story briefing by local RAG (owner 6 Nov): per story what is known from all its reports, related earlier…
 
-**In-session checks pending** (45; open tickets whose notes say Monday or in session):
+**In-session checks pending** (46; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -86,7 +86,7 @@
 - T-3051 (in review): Charts still wait 0.4-1.5 s: chart tail reads ask Kite for today's bars on every read and burst 3-7 reads; se…
 - T-3052 (todo): [perf] api ideas /api/ideas/inbox over budget
 - T-3054 (todo): [perf] api ideas /api/ideas/monitor over budget
-- … and 20 more (Development page)
+- … and 21 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
