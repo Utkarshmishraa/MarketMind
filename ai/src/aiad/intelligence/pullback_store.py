@@ -1,0 +1,159 @@
+"""Every pullback read, its facts, who answered, and what happened next (table pullback_reads, aiad.sqlite3).
+
+The record is the point: it says whether these reads work. It counts every scored read of a provider, a bad record
+shows exactly as a good one, and nothing here filters, hides or rounds it away. Plain base rate: how often the line held
+across ALL scored triggers, whatever was read, so "HOLDING 14 of 20" can be set against "the line held 15 of 20 anyway".
+
+Right, on the same-day outcome: HOLDING when the line held through that session, FAILING when it did not. UNCLEAR is
+never right or wrong; it is counted apart. The next two sessions are recorded beside it.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+PENDING = "PENDING"
+NO_RECORD = "AI record: no record yet"
+HORIZONS = ("held_day", "held_next", "held_second")
+PREMIUM_CLOSES = {"held_day": "price_day_close", "held_next": "price_next_close", "held_second": "price_second_close"}
+JSON_COLUMNS = {"facts": "facts_json", "why": "why_json", "add": "add_json", "outcome": "outcome_json"}
+
+
+def _iso(at: datetime) -> str:
+    return at.astimezone(UTC).isoformat()
+
+
+def create(conn: sqlite3.Connection, read_id: str, row: dict[str, Any], now: datetime) -> bool:
+    """One row per read id (position, level, candle): False when it already exists."""
+    with conn:
+        cursor = conn.execute(
+            "INSERT OR IGNORE INTO pullback_reads (read_id, position_id, tradingsymbol, underlying, timeframe, candle_at,"
+            " trigger_at, facts_json, state, limit_seconds, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (read_id, row["position_id"], row.get("tradingsymbol"), row.get("underlying"), row["timeframe"],
+             row["candle_at"], row["trigger_at"], json.dumps(row["facts"], default=str), PENDING,
+             row["limit_seconds"], _iso(now)))
+    return cursor.rowcount == 1
+
+
+def finish(conn: sqlite3.Connection, read_id: str, outcome: dict[str, Any], now: datetime) -> None:
+    """Store a finished run. Only a PENDING row changes: an answer later than the stated limit stays not available."""
+    with conn:
+        conn.execute(
+            "UPDATE pullback_reads SET state=?, read=?, confidence=?, why_json=?, add_json=?, provider=?, model=?, "
+            "seconds=?, reason=?, answered_at=? WHERE read_id=? AND state=?",
+            (outcome["state"], outcome.get("read"), outcome.get("confidence"),
+             json.dumps(outcome["why"]) if outcome.get("why") else None,
+             json.dumps(outcome["add"]) if outcome.get("add") else None,
+             outcome.get("provider"), outcome.get("model"), outcome.get("seconds"), outcome.get("reason"), _iso(now),
+             read_id, PENDING))
+
+
+def _expire(conn: sqlite3.Connection, now: datetime, reason: str) -> None:
+    """A read still pending past its stated limit is over: the queue dropped it or the model ran out of time."""
+    rows = conn.execute("SELECT read_id, created_at, limit_seconds FROM pullback_reads WHERE state=?", (PENDING,))
+    late = [r[0] for r in rows.fetchall()
+            if datetime.fromisoformat(r[1]) + timedelta(seconds=float(r[2])) < now]
+    for read_id in late:
+        finish(conn, read_id, {"state": "NOT_AVAILABLE", "reason": reason}, now)
+
+
+def _row(row: sqlite3.Row | tuple, names: list[str]) -> dict[str, Any]:
+    out = dict(zip(names, row))
+    for key, column in JSON_COLUMNS.items():
+        raw = out.pop(column, None)
+        out[key] = json.loads(raw) if raw else None
+    return out
+
+
+def _select(conn: sqlite3.Connection, where: str, args: tuple) -> list[dict[str, Any]]:
+    cursor = conn.execute(f"SELECT * FROM pullback_reads {where}", args)
+    names = [d[0] for d in cursor.description]
+    return [_row(r, names) for r in cursor.fetchall()]
+
+
+def reads_for(conn: sqlite3.Connection, position_id: str, now: datetime, reason: str, limit: int = 20) -> list[dict]:
+    """A position's reads, newest first."""
+    _expire(conn, now, reason)
+    return _select(conn, "WHERE position_id=? ORDER BY trigger_at DESC, created_at DESC LIMIT ?", (position_id, limit))
+
+
+def get(conn: sqlite3.Connection, read_id: str, now: datetime, reason: str) -> dict | None:
+    _expire(conn, now, reason)
+    found = _select(conn, "WHERE read_id=?", (read_id,))
+    return found[0] if found else None
+
+
+def due(conn: sqlite3.Connection, before: datetime, limit: int = 500) -> list[dict]:
+    """Reads triggered before ``before`` whose outcome is not complete: the job fills in what is known each session."""
+    rows = _select(conn, "WHERE trigger_at < ? ORDER BY trigger_at LIMIT ?", (_iso(before), limit * 4))
+    return [r for r in rows if not (r["outcome"] or {}).get("complete")][:limit]
+
+
+def set_outcome(conn: sqlite3.Connection, read_id: str, outcome: dict[str, Any], now: datetime) -> bool:
+    with conn:
+        cursor = conn.execute("UPDATE pullback_reads SET outcome_json=?, scored_at=? WHERE read_id=?",
+                              (json.dumps(outcome, default=str), _iso(now), read_id))
+    return cursor.rowcount == 1
+
+
+def _money_if_stayed(row: dict[str, Any], close_key: str) -> float | None:
+    """Rupees per lot of staying in from the read until that close (negative: staying cost money)."""
+    out = row["outcome"] or {}
+    start, end, lot = out.get("price_at_read"), out.get(close_key), out.get("lot_size")
+    if start is None or end is None or lot is None:
+        return None
+    return round((end - start) * (1 if out.get("gains_when_price", "rises") == "rises" else -1) * lot, 2)
+
+
+def _kind_row(rows: list[dict], kind: str, base_held: float | None, horizon: str) -> dict[str, Any]:
+    judged = [r for r in rows if (r["outcome"] or {}).get(horizon) is not None]
+    right = sum(1 for r in judged if bool(r["outcome"][horizon]) == (kind == "HOLDING"))
+    money = [m for m in (_money_if_stayed(r, PREMIUM_CLOSES[horizon]) for r in judged) if m is not None]
+    worse = [m for m in money if m < 0]
+    base = None if base_held is None else (base_held if kind == "HOLDING" else round(1 - base_held, 4))
+    return {"n": len(judged), "right": right, "hit_rate": round(right / len(judged), 4) if judged else None,
+            "base_rate": base, "priced": len(money), "staying_lost": len(worse),
+            "rupees_per_lot_lost": round(sum(worse) / len(worse), 2) if worse else None,
+            "rupees_per_lot_mean": round(sum(money) / len(money), 2) if money else None}
+
+
+def record(conn: sqlite3.Connection) -> dict[str, Any]:
+    """The whole record: one row per provider and read kind on each horizon. FAILING's ``staying_lost`` is how often the
+    read would have saved money; HOLDING's is how often it would have cost money."""
+    rows = _select(conn, "WHERE outcome_json IS NOT NULL", ())
+    out: dict[str, Any] = {"horizons": {}, "providers": {}}
+    base: dict[str, float | None] = {}
+    for horizon in HORIZONS:
+        known = [bool(r["outcome"][horizon]) for r in rows if (r["outcome"] or {}).get(horizon) is not None]
+        base[horizon] = round(sum(known) / len(known), 4) if known else None
+        out["horizons"][horizon] = {"triggers": len(known), "line_held": sum(known), "base_rate_held": base[horizon]}
+    answered = [r for r in rows if r.get("state") == "READY" and r.get("provider")]
+    for provider in sorted({r["provider"] for r in answered}):
+        mine = [r for r in answered if r["provider"] == provider]
+        kinds = {kind: {h: _kind_row([r for r in mine if r["read"] == kind], kind, base[h], h) for h in HORIZONS}
+                 for kind in ("HOLDING", "FAILING")}
+        out["providers"][provider] = {
+            "model": sorted({r["model"] for r in mine if r.get("model")}), "reads": len(mine), "kinds": kinds,
+            "unclear": sum(1 for r in mine if r["read"] == "UNCLEAR"),
+            "not_scored_yet": sum(1 for r in mine if (r["outcome"] or {}).get("held_day") is None)}
+    out["reads_unanswered"] = sum(1 for r in rows if r.get("state") != "READY")
+    return out
+
+
+def record_line(rec: dict[str, Any], provider: str | None = None) -> str:
+    """The line on the alert: "AI record: 12 of 20 right ...". All answered reads of ``provider``, or of every provider
+    when none is named. Nothing is left out for being bad."""
+    names = [provider] if provider else sorted(rec.get("providers") or {})
+    right = judged = 0
+    for name in names:
+        kinds = ((rec.get("providers") or {}).get(name) or {}).get("kinds") or {}
+        for kind in kinds.values():
+            right += kind["held_day"]["right"]
+            judged += kind["held_day"]["n"]
+    if not judged:
+        return NO_RECORD
+    day = (rec.get("horizons") or {}).get("held_day") or {}
+    return (f"AI record: {right} of {judged} right, same day. Line held {day.get('line_held', 0)} of "
+            f"{day.get('triggers', 0)} anyway")

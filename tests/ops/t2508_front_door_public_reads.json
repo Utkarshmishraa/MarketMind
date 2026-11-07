@@ -122,6 +122,7 @@
   "/api/ideas/performance/summary",
   "/api/ideas/picks",
   "/api/ideas/premarket-plan",
+  "/api/ideas/premarket-plan/watchlist-live",
   "/api/ideas/providers/insight/status",
   "/api/ideas/quote-tape/book",
   "/api/ideas/research-loop",

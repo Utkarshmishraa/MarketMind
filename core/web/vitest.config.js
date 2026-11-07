@@ -6,6 +6,8 @@ export default defineConfig({
   esbuild: { jsx: 'automatic' }, // components rely on Next's automatic runtime (no React import)
   resolve: { alias: { '@': fileURLToPath(new URL('.', import.meta.url)) } },
   test: {
+    // 7 Nov 2026: page tests load a whole module tree; under a shared machine 5 s timed out with nothing wrong (6 files on dd3f65d2). A real hang still fails.
+    testTimeout: 20000,
     include: ['tests/**/*.test.{js,jsx,ts,tsx}'],
     setupFiles: ['tests/setup-data-hub.js'],
   },

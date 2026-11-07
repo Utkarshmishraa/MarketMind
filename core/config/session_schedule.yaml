@@ -212,6 +212,15 @@ eras:
     #     (para 3.1.2.7) expiring stock derivatives settle on the underlying's VWAP over the last 30 minutes of CTS.
     #   para 4.2.7 special sessions: a CAS of the same 10 minutes, derivatives close 5 minutes after the CAS, a
     #     10-minute post-close 5 minutes after that (a special_sessions row from 7 Dec 2026 must follow this).
+    # Re-read 7 Nov 2026, every date held (comments only: the parsed schedule, so the backtest version, did not change):
+    #   SEBI HO/47/11/11(3)2025-MRD-POD2/I/2765/2026, 16 Jan 2026, "Introduction of Closing Auction Session (CAS) in the Equity
+    #   Cash Segment and certain modifications in the Pre-Open Auction Session"
+    #   (https://www.sebi.gov.in/sebi_data/attachdocs/jan-2026/1768576287344.pdf): para 6.1 CAS from 3 Aug 2026 (4.2.1 15:15-15:35,
+    #   4.2.3 derivatives to 15:40, 4.2.4 post-close 15:50-16:00); para 6.2 pre-open from 7 Sep 2026 (5.1, 09:00 / 09:05 / 09:10
+    #   / 09:12); para 4.9.1 expiry settlement on the closing prices of the CAS. The SEBI circular of 15 Oct 2026 above: para 6.1
+    #   7 Dec 2026, 6.2 para 4.8 from 8 Feb 2027, and paras 4.2.1-4.2.6, 4.3.1, 4.9.1 as listed above. NSE/FAOP/76186 (4 Sep 2026)
+    #   confirms 7 Sep live. NSE's SOP for 7 Dec could NOT be settled that day: nseindia.com timed out from here and a search of
+    #   its archive domains found no such circular, so the UNVALIDATED rows below stand.
     # UNVALIDATED (dated 29 Oct 2026; re-check NSE's SOP / implementing circulars in Nov 2026, before 7 Dec 2026):
     #   * CAS matching end and the time the official close is published: SEBI 4.2.3 says only "as soon as practicable"
     #     after order entry closes. CM_CAS.official_close_known_at and the INDEX.frozen end are 15:50, the post-close

@@ -42,7 +42,7 @@ from ideas.ideas.options import Contract, option_bias
 from ideas.ideas.messages import render_index_levels
 from ideas.ideas.params import QuoteAgeNotConfigured, load_params, quote_max_age_seconds, staged_time
 from ideas.ideas.picks import OPEN_STATUSES
-from ideas.ideas.stream_leases import StreamLeases, lease_targets
+from ideas.ideas.stream_leases import StreamLeases, lease_targets, scan_stock_targets
 from ideas.ideas.stream_leases import enabled as stream_leases_enabled
 from ideas.ideas.stream_leases import pick_lease_max
 from ideas.ideas.policy import apply_notification_budget, apply_staged_budget
@@ -926,6 +926,34 @@ class IdeasService:
             if bars and bars[-1].session == target:
                 contexts[symbol] = daily_contexts(symbol, bars)[-1]
         return contexts
+
+    def alert_filter_market(self, symbol: str, direction: int, at: datetime) -> dict:
+        """T-3200: the bar and day facts the alert filter reads, from what this service already holds; no network. Anything not held is unknown, and an unknown fails its switch. Only asked when the chosen option needs it."""
+        from ideas.alerts import filter_facts
+        try:
+            params = self.params()
+            targets = _index_spots(params)
+            spot_names = {root: t.symbol for root, t in targets.items()}
+            tokens = dict((getattr(self, "_catalogue_memo", None) or (None, ({}, {})))[1][0])
+            tokens.update({t.symbol: t.token for t in targets.values()})
+            day = at.astimezone(IST).date()
+
+            def bars_of(name: str) -> list[Bar]:
+                token = tokens.get(name)
+                if not token:
+                    return []
+                before = self.cache.bars(token, "5m", five_minute_start(day))
+                today = [b for b in self.cache.bars(token, "1m", shared.session.fetch_start(day)) if b.ts < at]
+                return [b for b in before if b.session < day] + today
+
+            def daily_of(name: str) -> list[tuple]:
+                return [(b.session, b.open, b.high, b.low, b.close) for b in self.store.daily_bars(name) if b.session < day]
+
+            memo = self.__dict__.setdefault("_filter_views", {})
+            return filter_facts.market_facts(symbol, spot_names.get(index_root(symbol), symbol), direction, at, bars_of, daily_of, memo)
+        except Exception:   # never a failed pass: the facts stay unknown and the switch fails closed
+            _log.warning("alert_filter_market_unread symbol=%s", symbol, exc_info=True)
+            return {}
 
     def _daily_many(self, symbols) -> dict[str, list[Bar]]:
         """T-564: {symbol: stored daily bars} in ONE worker-thread call (was one synchronous read per symbol on the
@@ -1902,6 +1930,7 @@ class IdeasService:
         self.option_bars = bar_source.option_bars_source(params)   # T-1552
         tokens, contracts = await self.catalogue()
         await self._renew_stream_leases(today, params)            # T-1552 / T-1553: before the pass reads them
+        await self._lease_scan_stocks(today, params, tokens, contracts, scan)   # T-3195: the morning scan's new stocks
         sectors = {s: m.get("industry", s) for s, m in (scan.get("members") or {}).items()}
         created = 0
 
@@ -1967,6 +1996,30 @@ class IdeasService:
         targets = lease_targets(active, waiting, links, ENTRY_PENDING_STATUSES, desk_cards=cards)
         if targets["D"] or targets["C"]:
             await self.stream_leases.renew(self.manager.client, targets)
+
+    def _evening_list(self, today: date) -> set[str]:
+        """T-3195: the stream-only stocks the collector took at start, read once a day. A missing or stale list only means more
+        names asked for once: the engine answers UNIVERSE and they are not asked for again."""
+        memo = getattr(self, "_evening_list_memo", None)
+        if memo is None or memo[0] != today:
+            from shared.contracts import evening_stream_list
+            memo = (today, {n.upper() for n in evening_stream_list.names_for(evening_stream_list.data_dir(), today)[0]})
+            self._evening_list_memo = memo
+        return memo[1]
+
+    async def _lease_scan_stocks(self, today: date, params: dict, tokens: dict[str, int], contracts: dict, scan: dict) -> None:
+        """T-3195: a stock the settled morning scan added goes on the stream today, through a lease (StreamLeases.lease_stocks).
+        Same conditions as the option leases; never fails the pass."""
+        if (not stream_leases_enabled(params) or ports.bars() is not None or self.engine_bars is None
+                or self.manager.client is None):
+            return
+        try:
+            on_stream = await asyncio.to_thread(self._evening_list, today)
+            wanted = scan_stock_targets(scan.get("watchlist"), tokens, on_stream | {s.upper() for s in contracts})   # F&O: always on
+            await self.stream_leases.lease_stocks(self.manager.client, wanted, today)
+        except Exception as exc:  # noqa: BLE001 - leasing is an optimisation
+            _log.warning("stream_stock_lease_failed error=%s", type(exc).__name__)
+        self.engine_bars.leased_stocks = set(self.stream_leases.stock_tokens)
 
     async def _lease_picks(self, picks: dict[int, str], params: dict) -> None:
         """T-2430: the fast pass's picked contracts go on the stream (StreamLeases.lease_picks) before the pass reads

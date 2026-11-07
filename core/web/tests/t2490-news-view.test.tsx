@@ -43,6 +43,18 @@ describe('T-2490 your own symbols', () => {
   it('reads the underlying of a contract and ignores closed positions and sold shares', () => {
     expect(underlyingOf('RELIANCE26NOVFUT')).toBe('RELIANCE');
     expect(underlyingOf('M&M26NOV3000CE')).toBe('M&M');
+    // T-3180: old code dropped every digit: NIFTYNXT50 read NIFTYNXT, and 360ONE read nothing, so their news never matched
+    expect(underlyingOf('NIFTYNXT5026NOV70000CE')).toBe('NIFTYNXT50');
+    expect(underlyingOf('NIFTYNXT5026NOVFUT')).toBe('NIFTYNXT50');
+    expect(underlyingOf('360ONE26NOV1100PE')).toBe('360ONE');
+    expect(underlyingOf('360ONE')).toBe('360ONE');
+    expect(underlyingOf('3MINDIA')).toBe('3MINDIA');
+    expect(underlyingOf('NIFTY2511324500CE')).toBe('NIFTY');
+    expect(underlyingOf('NIFTY25N1324500PE')).toBe('NIFTY');
+    expect(underlyingOf('WIPRO26NOV202.5CE')).toBe('WIPRO');
+    expect(underlyingOf('BAJAJ-AUTO26NOV9000CE')).toBe('BAJAJ-AUTO');
+    expect(underlyingOf('NIFTY 50')).toBe('NIFTY');
+    expect(underlyingOf(null)).toBe('');
     expect(mine).toEqual({positions: ['RELIANCE'], holdings: ['INFY'], ideas: ['HDFCBANK', 'TATAMOTORS']});
   });
 });

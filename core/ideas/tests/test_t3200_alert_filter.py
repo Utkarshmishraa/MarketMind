@@ -1,0 +1,292 @@
+"""T-3200 (owner, 7 Nov 2026): the filter on what may sound and the confidence label. Ideas and times are SIMULATED (fixed clock); no Kite, no orders. Each test fails on the code before the change."""
+from __future__ import annotations
+
+import math
+from datetime import date, datetime, timedelta
+
+import pytest
+
+from ideas import alert_budget, why_quiet
+from ideas.alerts import alert_confidence as ac
+from ideas.alerts import alert_filter as af
+from ideas.alerts import filter_facts as ff
+from ideas.alerts import service as alert_service
+from ideas.ideas import desk_action
+from ideas.ideas.series import IST
+from ideas.tests.test_monitor_links import at
+from ideas.tests.test_t2014_side_cap_and_direction import _config, _option, _save, store  # noqa: F401
+
+REAL = alert_budget.load_config()
+ON = {"enabled": True, "pick": "first", "max_open_per_side": 0, "switches": {"spread": "half-spread <= 1.5 %"}}
+
+
+def quote(bid=99.0, ask=100.0, when="10:05", oi=100000, volume=50000, depth=True) -> dict:
+    body = {"timestamp": at(when).isoformat(), "leg": {"bidprice": bid, "askPrice": ask, "totalTradedVolume": volume, "openInterest": oi}}
+    if depth:
+        body["depth"] = {"buy": [[bid, 500, 1]], "sell": [[ask, 400, 1]]}
+    return body
+
+
+def switched(monkeypatch, store, raw=None, quotes=None, confidence=False) -> None:  # noqa: F811
+    cfg = af.load(raw or ON)
+    monkeypatch.setattr(alert_service, "inbox_tiers", lambda: {**REAL, "alert_filter": cfg, "alert_confidence": confidence})
+    held = quotes if quotes is not None else {}
+    store.alert_filter_quote = lambda ts: held.get(ts, quote())
+
+
+def log(store, idea_id: str) -> list[tuple]:  # noqa: F811
+    with store.connect() as conn:
+        return [tuple(r) for r in conn.execute("SELECT type, shown, reason FROM idea_notify_log WHERE idea_id=? ORDER BY rowid", (idea_id,))]
+
+
+def inbox_ids(store) -> set[str]:  # noqa: F811
+    return {r["payload"].get("idea_id") for r in store.inbox.select(statuses=["PENDING_APPROVAL", "ALERT_ONLY", "HELD_BACKTEST"], limit=500)}
+
+
+def stored(store, idea_id: str) -> bool:  # noqa: F811
+    with store.connect() as conn:
+        return conn.execute("SELECT 1 FROM ideas WHERE idea_id=?", (idea_id,)).fetchone() is not None
+
+
+def test_the_shipped_filter_is_off_and_the_label_is_on():
+    cfg = alert_budget.load_config()
+    assert cfg["alert_filter"] is None and cfg["alert_confidence"] is True
+
+
+def test_off_every_idea_sounds_as_before(store, monkeypatch):  # noqa: F811
+    _config(monkeypatch)
+    monkeypatch.setattr(alert_service, "inbox_tiers", lambda: {**REAL, "alert_filter": None, "alert_confidence": False})
+    a, b = _option(1), _option(1, when="10:10")
+    b.idea_id = "second"
+    _save(store, a)
+    _save(store, b, when="10:12")
+    assert {a.idea_id, b.idea_id} <= inbox_ids(store)
+
+
+def test_a_second_idea_on_the_same_contract_stays_quiet_and_stays_in_the_record(store, monkeypatch):  # noqa: F811
+    _config(monkeypatch)
+    switched(monkeypatch, store)
+    a = _option(1)
+    _save(store, a)
+    a.status = "CLOSED"     # the first has ended: only the contract's once-a-session rule can stop the second
+    with store.connect() as conn:
+        conn.execute("UPDATE ideas SET status='CLOSED' WHERE idea_id=?", (a.idea_id,))
+    b = _option(1, when="10:20")
+    b.idea_id = "same-contract"
+    _save(store, b, when="10:22")
+    assert a.idea_id in inbox_ids(store) and b.idea_id not in inbox_ids(store)
+    assert stored(store, b.idea_id)                                                # the record and forward results keep it
+    assert log(store, b.idea_id)[0][1:] == (0, "alert_filter:duplicate_contract")   # the Desk's Why no alert list
+    assert why_quiet.REASON_WORDS["alert_filter:duplicate_contract"].startswith("the alert filter")
+
+
+def test_a_side_already_open_stops_the_next_contract_until_it_ends(store, monkeypatch):  # noqa: F811
+    _config(monkeypatch)
+    switched(monkeypatch, store)
+    a = _option(1)
+    other = _option(1, when="10:10")
+    other.idea_id = "other-strike"
+    other.contract = {**other.contract, "tradingsymbol": "SIM126NOV110PE"}
+    _save(store, a)
+    _save(store, other, when="10:12")
+    assert other.idea_id not in inbox_ids(store) and log(store, other.idea_id)[0][2] == "alert_filter:side_held"
+    with store.connect() as conn:
+        conn.execute("UPDATE ideas SET status='CLOSED' WHERE idea_id=?", (a.idea_id,))
+    later = _option(1, when="11:00")
+    later.idea_id = "after-it-ended"
+    later.contract = {**later.contract, "tradingsymbol": "SIM126NOV120PE"}
+    store.alert_filter_quote = lambda ts: quote(when="11:01")
+    _save(store, later, when="11:02")
+    assert later.idea_id in inbox_ids(store)
+
+
+def test_a_call_and_a_put_on_one_stock_are_two_sides(store, monkeypatch):  # noqa: F811
+    _config(monkeypatch)
+    switched(monkeypatch, store)
+    p, c = _option(1, side="PE"), _option(1, side="CE")
+    _save(store, p, c)
+    assert {p.idea_id, c.idea_id} <= inbox_ids(store)
+
+
+@pytest.mark.parametrize("held,reason", [(None, "alert_filter:liquidity"), (quote(90, 110), "alert_filter:liquidity"), (quote(when="09:30"), "alert_filter:liquidity"), (quote(), None)])
+def test_liquidity_fails_closed_on_no_quote_wide_or_stale(store, monkeypatch, held, reason):  # noqa: F811
+    _config(monkeypatch)
+    switched(monkeypatch, store)
+    store.alert_filter_quote = lambda ts: held
+    a = _option(1)
+    _save(store, a)
+    assert (a.idea_id in inbox_ids(store)) is (reason is None)
+    assert log(store, a.idea_id)[0][2] == reason
+
+
+def test_a_passed_idea_is_never_judged_against_itself_and_a_filtered_one_stays_quiet(store, monkeypatch):  # noqa: F811
+    _config(monkeypatch)
+    switched(monkeypatch, store)
+    a = _option(1)
+    _save(store, a)
+    assert a.idea_id in inbox_ids(store)
+    assert af.apply_in(store.connect().__enter__(), a, a.events[0], af.load(ON), "LIVE", at("10:07"), lambda ts: quote(when="10:07"), None) is None
+    wide = _option(2)
+    store.alert_filter_quote = lambda ts: quote(90, 110)
+    _save(store, wide)
+    store.alert_filter_quote = lambda ts: quote()     # a tighter quote later does not turn a quiet idea loud
+    again = _option(2)
+    _save(store, again, when="10:30")
+    assert wide.idea_id not in inbox_ids(store)
+
+
+def test_a_bad_block_means_off():
+    assert af.settings({"enabled": True, "switches": {"spread": "no such value"}}) is None
+    assert af.settings({"enabled": True, "switches": {"who": "index only"}}) is None     # liquidity is not optional
+    with pytest.raises(af.AlertFilterConfigError):
+        af.load({"enabled": True, "pick": "best", "switches": ON["switches"]})
+
+
+def test_an_unknown_fact_fails_every_switch():
+    cfg = af.load({"enabled": True, "switches": {"spread": "half-spread <= 1.5 %", "d_ema": "day EMA 9/20 with"}})
+    good = {"half_spread": 1.0, "d_ema": 1.0, "symbol": "X", "side": "CE", "tradingsymbol": "XCE"}
+    assert af.judge(good, {}, cfg) is None
+    assert af.judge({**good, "d_ema": math.nan}, {}, cfg)["code"] == "d_ema"
+    assert af.judge({**good, "half_spread": None}, {}, cfg)["code"] == "liquidity"
+
+
+def test_the_market_wide_side_cap():
+    cfg = af.load({**ON, "max_open_per_side": 2})
+    facts = {"half_spread": 1.0, "symbol": "X", "side": "CE", "tradingsymbol": "XCE"}
+    assert af.judge(facts, {"open_sides": {"CE": 2}}, cfg)["code"] == "side_full"
+    assert af.judge(facts, {"open_sides": {"PE": 5, "CE": 1}}, cfg) is None
+
+
+def test_quote_facts_read_spread_depth_and_lots():
+    got = ff.quote_facts(quote(99, 101), 100, at("10:05"), 120)
+    assert got["half_spread"] == pytest.approx(1.0) and got["depth_lots"] == 4.0 and got["volume_lots"] == 500.0 and got["oi_lots"] == 1000.0
+    assert math.isnan(ff.quote_facts(quote(depth=False), 100, at("10:05"), 120)["depth_lots"])
+
+
+# ── the market regime ──
+def _days(start: date, n: int, step: float) -> list[tuple[date, float]]:
+    out, value, day = [], 1000.0, start
+    while len(out) < n:
+        if day.weekday() < 5:
+            out.append((day, value))
+            value += step
+        day += timedelta(days=1)
+    return out
+
+
+def test_the_regime_reads_days_before_the_session_only():
+    up = _days(date(2025, 1, 1), 300, 1.0)
+    day = up[-1][0] + timedelta(days=7)
+    assert ff.market_regime(up, day) == 1.0
+    assert ff.market_regime(_days(date(2025, 1, 1), 300, -1.0), day) == -1.0
+    assert math.isnan(ff.market_regime(up[:5], day))
+    poisoned = up + [(day, 1.0), (day + timedelta(days=1), 1.0)]   # the session itself and later prove nothing
+    assert ff.market_regime(poisoned, day) == 1.0
+
+
+def test_day_and_week_disagreeing_is_sideways():
+    fall = _days(date(2025, 1, 1), 300, 1.0)
+    turned = fall + [(fall[-1][0] + timedelta(days=k + 1), fall[-1][1] - 12 * (k + 1)) for k in range(7)]
+    assert ff.market_regime(turned, turned[-1][0] + timedelta(days=1)) == 0.0
+
+
+# ── the confidence label ──
+def _cells(wins_per_day=4, n_per_day=10, days=8, net=100.0, key="my stock cross|all|stock|CE") -> dict:
+    return {key: {f"2026-10-{10 + d:02d}": [n_per_day, wins_per_day + (d % 2), net * n_per_day] for d in range(days)}}
+
+
+def test_the_label_says_a_range_a_sample_and_sessions_never_a_promise():
+    table = ac.build(_cells(), "2026-11-06")
+    said = ac.label(table, "MY_EMA_9_20_45_BREAKOUT", ac.ALL_TIERS, False, "CE")
+    low, high = said["band"]
+    assert low % 5 == 0 and high % 5 == 0 and low <= 45 <= high and said["alerts"] == 80
+    assert f"Right about {low}-{high} % on 80 like this" in said["line"] and "8 sessions" in said["line"] and "A label, not a promise" in said["line"] and "net +₹100 a lot" in said["line"]
+
+
+def test_under_the_minimum_it_says_too_few_to_say():
+    table = ac.build(_cells(n_per_day=2), "2026-11-06")
+    said = ac.label(table, "MY_EMA_9_20_45_BREAKOUT", ac.ALL_TIERS, False, "CE")
+    assert said["band"] is None and said["line"] == f"{ac.TOO_FEW}."
+    assert ac.label(None, "X", ac.ALL_TIERS, True, "PE")["line"] == f"{ac.TOO_FEW}."
+
+
+def test_a_thin_row_falls_to_its_own_stream_never_the_other():
+    rows = [{"session": f"2026-10-{10 + d}", "group": "my index", "tier": "all", "is_index": False, "side": "CE", "t1": d % 2, "net_rs": 10.0} for d in range(6) for _ in range(10)]
+    table = ac.build(ac.accumulate(rows), "x")
+    assert ac.find(table, "my stock cross", "all", False, "CE")["bucket"] == "my *|all|stock|CE"
+    assert ac.find(table, "staged", "all", False, "CE") is None
+
+
+def test_the_label_has_a_regime_line_where_the_sample_allows():
+    rows = [{"session": f"2026-10-{10 + d}", "group": "staged", "tier": "all", "is_index": False, "side": "CE", "t1": k < 4, "net_rs": 10.0, "regime": "up"} for d in range(6) for k in range(10)]
+    table = ac.build(ac.accumulate(rows), "x")
+    said = ac.label(table, "STAGED_BREAKOUT", ac.ALL_TIERS, False, "CE")["line"]
+    assert "in up markets" in said and "sideways and down: too few to say" in said
+
+
+def test_widening_widens():
+    narrow = ac.summarise(next(iter(_cells().values())))
+    wide = ac.summarise(next(iter(_cells().values())), widen=3.0)
+    assert wide["band"][1] - wide["band"][0] > narrow["band"][1] - narrow["band"][0]
+
+
+def test_the_forward_record_replaces_a_session_and_adds_new_ones():
+    seed = {"s|t|stock|CE": {"2026-10-10": [10, 5, 0.0]}}
+    merged = ac.merge(seed, {"s|t|stock|CE": {"2026-10-10": [12, 6, 0.0], "2026-11-09": [3, 1, 0.0]}})
+    assert merged["s|t|stock|CE"] == {"2026-10-10": [12, 6, 0.0], "2026-11-09": [3, 1, 0.0]}
+    assert ac.build(merged, "x")["sessions"] == 2
+
+
+def test_the_nightly_job_counts_only_priced_live_rows(monkeypatch):
+    from ideas import alert_confidence_job as job
+    from ideas import paper_scores
+    monkeypatch.setattr(paper_scores, "proof_provenance", lambda row: row["provenance"])
+    monkeypatch.setattr("shared.contracts.provenance.counts_as_paper_proof", lambda p: True)
+    rows = [{"idea_id": "a", "kind": "OPTION", "provenance": paper_scores.LIVE, "net_rupees_1_lot": 100.0, "tradingsymbol": "XCE", "session": "2026-11-09", "family": "STAGED_BREAKOUT", "symbol": "X"},
+            {"idea_id": "b", "kind": "OPTION", "provenance": "REPLAY", "net_rupees_1_lot": 100.0, "tradingsymbol": "XCE", "session": "2026-11-09", "family": "STAGED_BREAKOUT", "symbol": "X"},
+            {"idea_id": "c", "kind": "OPTION", "provenance": paper_scores.LIVE, "net_rupees_1_lot": None, "tradingsymbol": "XCE", "session": "2026-11-09", "family": "STAGED_BREAKOUT", "symbol": "X"}]
+    got = job.forward_rows(rows, {"a"}, {"a": "C tight"}, {"2026-11-09": "up"})
+    assert [(r["tier"], r["t1"], r["regime"]) for r in got] == [("all", True, "up"), ("C tight", True, "up")]
+
+
+def test_the_nightly_job_writes_the_table_beside_the_ledger(store, tmp_path):  # noqa: F811
+    from ideas import alert_confidence_job as job
+    from ideas.paper_ledger import PaperLedger
+    ledger = tmp_path / "o-paper-ledger.sqlite3"
+    with PaperLedger(ledger).connect():
+        pass
+    assert job.main(["--session", "2026-11-09", "--db", str(store.database_path), "--ledger", str(ledger)]) == 0
+    table = ac.read_table(ledger)
+    assert table["as_of"] == "2026-11-09" and table["sessions"] >= 16     # no forward row yet: the seed alone
+    assert job.main(["--session", "2026-11-09", "--db", str(tmp_path / "missing"), "--ledger", str(ledger)]) == job.EXIT_CONFIG_ERROR
+
+
+def test_the_shipped_seed_gives_a_table():
+    assert ac.SEED.exists()
+    table = ac.read_table(None)
+    assert table and table["sessions"] >= 16 and any(b.get("enough") for b in table["buckets"].values())
+
+
+def test_the_label_reaches_the_alert_line_when_on(store, monkeypatch):  # noqa: F811
+    _config(monkeypatch)
+    monkeypatch.setattr(alert_service, "inbox_tiers", lambda: {**REAL, "alert_filter": None, "alert_confidence": True})
+    a = _option(1)
+    _save(store, a)
+    rows = [r for r in store.inbox.select(statuses=["PENDING_APPROVAL", "ALERT_ONLY"], limit=50) if r["payload"].get("idea_id") == a.idea_id]
+    assert any("Right" in line for line in rows[0]["payload"]["idea_lines"]) and rows[0]["payload"]["detail"][ac.DETAIL_KEY]["tier"] == ac.ALL_TIERS
+
+
+def test_the_label_leaves_the_status_last_and_never_reads_ready(store, monkeypatch):  # noqa: F811
+    _config(monkeypatch)
+    monkeypatch.setattr(alert_service, "inbox_tiers", lambda: {**REAL, "alert_filter": None, "alert_confidence": True})
+    a = _option(1)
+    _save(store, a)
+    rows = [r for r in store.inbox.select(statuses=["PENDING_APPROVAL", "ALERT_ONLY"], limit=50) if r["payload"].get("idea_id") == a.idea_id]
+    said = desk_action.intake_verification(rows[0])
+    assert said["ready"] is False and said["text"].index("A label, not a promise") < said["text"].index("Not verified: ")
+
+
+def test_a_clock_is_never_read_for_the_facts():
+    idea = _option(1)
+    facts = ff.contract_facts(idea, datetime(2026, 11, 5, 10, 5, tzinfo=IST))
+    assert facts["minutes"] == 50 and facts["side"] == "PE" and facts["is_long"] == 0.0

@@ -95,8 +95,10 @@ Rules that keep tripping agents:
 
 ## Backfill never-recorded 1-minute bars from Kite history (T-3187)
 
+The after-close chain does this by itself for the session just closed (job `session_backfill`, System > Data shows the line); nothing to run after a normal session. These commands are for another span.
+
 ```powershell
-# Owner, off-market only (the real run refuses 08:15-15:45 IST on a trading day; a run that reaches that window stops and the next run carries on). Needs the Kite login and this code released to jobs. Not while the after-close chain runs: it spends the same budget.
+# Off-market only (the real run refuses 08:15-15:45 IST on a trading day; a run that reaches that window stops and the next run carries on). Needs the Kite login. Not while the after-close chain runs: it spends the same budget.
 # 1. What it would do, no network, nothing written (6 Nov backup: 526 stocks + 348 Nov option contracts = 874 reads, about 6 minutes at 2.5 per second; the 6 Nov nightly fetch ran nearer 2 per second, so allow 8):
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.tools.fetch_minute_history --set both --dry-run"
 # 2. The real run, resumable (ledger minute_history/backfill_ledger.json). --set non-fno or --set options alone; --from/--to change the span (default 26 Oct - 6 Nov 2026); --only A,B narrows:
@@ -104,7 +106,20 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.tools.
 # 3. How much came back, per session and class (no Kite call), into the reviews folder:
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.tools.backfill_coverage --out /tmp/backfill-coverage.txt"
 docker cp marketmind-prod-jobs:/tmp/backfill-coverage.txt local-dataeviews6-11-07-backfill-coverage.txt
-# Tests: core/backtest/tests/test_t3187_minute_backfill.py. Bid and ask quotes and expired contracts cannot be recovered from Kite history (the report says why, with the source).
+# One session as the chain runs it, with its report reconcile/backfill_coverage-<session>.json:
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --job session_backfill --force-session <YYYY-MM-DD>"
+# Tests: core/backtest/tests/test_t3187_minute_backfill.py, core/backtest/tests/test_t3187_session_backfill.py. Bid and ask quotes and expired contracts cannot be recovered from Kite history (the report says why, with the source).
+```
+
+## The alert filter search and the confidence label (T-3200)
+
+```powershell
+# One command to rerun, off-market, on an after-close copy; each step keeps its result in --work and is skipped when present (--fresh search luck history replay recorded redoes one; a rerun tries new filters and adds to the count). About 30 minutes at 12 CPUs. Refused nowhere: read-only, no Kite. Run from a Linux copy of core (known problem 13); --record adds the tries to core/backtest/research_searches.jsonl; --seed-out writes core/config/alert_confidence_seed.json.
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/var/tmp ARROW_DEFAULT_MEMORY_POOL=system /opt/marketmind/mia/.venv/bin/python -m backtest.tools.alert_noise_search --data /mnt/d/MarketMind/local-data/volume-backup/<date> --work /var/tmp/noise --out /mnt/d/MarketMind/local-data/reviews/<date>-alert-noise-search.txt --cpus 12 --history --record'
+# The rule and label tests:
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3200_alert_filter.py backtest/tests/test_t3200_alert_noise_search.py'
+# The label's figures for one session, by hand (the after-close chain's job alert_confidence does this by itself):
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m ideas.alert_confidence_job --session <YYYY-MM-DD>"
 ```
 
 ## The measured spread table (T-3132)
@@ -132,14 +147,25 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core/broker && 
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && PATH=/opt/node/bin:$PATH node --test scripts/page-timing.test.cjs'
 # T-1515 mocked page-load budget spec: core/web/tests/e2e/t1515-page-load-budget.spec.ts (run it with the targeted
 # Playwright runner in an isolated Linux copy, "T-1434" bullet below; the gate's client e2e runs it too)
+# T-3197 research cards: the move since the list against its call, the level's state, a corrected close is not a split (web Vitest file tests/t3197-watchlist-live.test.jsx)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3197_watchlist_live.py ideas/tests/test_t3098_watchlist_results.py'
 # T-3141 an index reaches ideas with no volume, from every source; T-3142 the session answer names the open the live candle anchors on (web Vitest file tests/t3142-live-candle-session.test.js)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3141_index_no_volume.py ideas/tests/test_t3142_session_answer_open.py'
+# T-3194 stops read on believable prices, one state per position, the at-the-line fact (web Vitest file tests/owner-5nov-plan-restart.test.jsx)
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider trades/tests/test_t3194_stop_read.py trades/tests/test_t3194_position_state.py trades/tests/test_t3194_at_line.py'
 # T-3177 Trades against Kite's book: open figure, sold lots in words, the session named, the check on what Kite shows now (web Vitest file tests/t3180-kite-book-basis.test.js; broker tests/test_broker_positions.py)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider trades/tests/test_t3180_kite_book_basis.py'
 # T-3144 My strategy live alerts: config, closed candles, Muhurat anchor, route, three-sided day (web Vitest file tests/t3144-my-strategy.test.jsx)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3144_my_strategies.py'
 # T-3148 an index card reads its bars and levels; T-3149 every resampler and bar clock anchors on the day's real open, Kite's special-session grid is reported. Sunday check: after 14:35 on 8 Nov open a 15-minute NIFTY chart, then read `session_grid` in market-data's /health (`historical_cache.session_grid`) or its log line `session_grid day=... verdict=`: ON_SESSION_OPEN = Kite anchors on 14:20, OFF_SESSION_OPEN = it does not (bars are kept as Kite sends them, not stored while forming)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3148_index_card_bars.py ideas/tests/test_t3149_session_grid.py market_data/tests/test_t3149_special_session_grid.py'
+# Owner 7 Nov: the pullback read: the AI's checks and record (ai), the trigger, facts and panel data (trades), the after-close score (jobs); web Vitest file tests/pullback-read.test.jsx
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/ai && PYTHONPATH=src TMPDIR=/dev/shm /opt/marketmind/aiad/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_pullback_read.py'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider trades/tests/test_pullback_read.py jobs/tests/test_pullback_outcomes.py'
+# Measure it off-market (step 1 refuses in session; Windows Python, from core/ with PYTHONPATH=core): reads a day from a volume backup, then a sample for step 2
+python -m trades.pullback_replay --backup local-data/volume-backup/<DATE> --out reads.jsonl --sample 30
+# Step 2: seconds per read, GPU and memory on local Qwen. WSL cannot reach Ollama and Windows Python is 3.10, so a throwaway container of the AI image runs this worktree's code (no stack volume, no token); from PowerShell (known problem 18)
+docker run --rm --gpus all --add-host host.docker.internal:host-gateway -v <worktree>/ai/src:/wt:ro -v <folder with reads.jsonl>:/sp -e PYTHONPATH=/wt -e AIAD_DATA_DIR=/tmp/aiad -e AIAD_OLLAMA_URL=http://host.docker.internal:11434 -e AIAD_OLLAMA_DOCKER_HOST=1 -e AIAD_OLLAMA_HOST=windows_host -e AIAD_ANALYSIS_PROVIDERS=local --entrypoint python marketmind/ai:prod -m aiad.intelligence.pullback_measure --reads /sp/reads.jsonl --off-market --also-load nomic-embed-text:latest
 # T-3111 alert truth: liquidity alerts on open legs only, a failed read never opens one, real hold words, history acks through the alert, stored Desk verdicts and the day's story (web Vitest file tests/t3111-delivery.test.js)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3111_alert_truth.py'
 # T-3109 News story briefing: vectors, citation and figure check, bounded queue (ai); price reaction (broker); recorded bars (market-data); web Vitest file tests/t3109-story-briefing.test.tsx
@@ -551,6 +577,7 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 ## Tomorrow's watchlist (T-2771: RESEARCH list for the next session from the stored closes, read-only inputs, no Kite call)
 
 ```powershell
+# Nothing to run after a normal session: the chain builds the list and the jobs loop rebuilds it from the corrected closes each morning (`morning`, T-3190).
 # One-off right after a deploy (no list yet for the next session): build it from the newest stored close (e.g. Wed 4 Nov
 # -> the list for Thu 5 Nov). Idempotent: an existing list is kept; --force rebuilds; --session YYYY-MM-DD picks the close
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m ideas.tomorrow_watchlist build"
@@ -560,7 +587,7 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m ideas.tomorrow_
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --job tomorrow_watchlist --force-session <YYYY-MM-DD>"
 # The evening stream list (batches.yaml evening_stream_list): tomorrow's stream stocks for the collector, with why each is on it
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --job evening_stream_list --force-session <YYYY-MM-DD>"
-# T-3183 the stretch rule's test on rebuilt past lists (RESEARCH, development sessions only, about 10 s; off-market). Its 30 tries are in backtest/research_trials.jsonl; `register` adds a changed study's tries
+# T-3183 the test of removing stretched picks on rebuilt past lists (the list now keeps and flags them) (RESEARCH, development sessions only, about 10 s; off-market). Its 30 tries are in backtest/research_trials.jsonl; `register` adds a changed study's tries
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && PYTHONPATH=. /opt/marketmind/mia/.venv/bin/python -m backtest.tools.tomorrow_watchlist_stretch_study run --data /mnt/d/MarketMind/local-data/volume-backup/<date>/replay-data/data/backtest/day --out /dev/shm/stretch.json --workers 6'
 # Tests (WSL; Vitest of the card: "One client unit-test file" bullet, tests/t2771-tomorrow-watchlist.test.jsx)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t2771_tomorrow_watchlist.py'

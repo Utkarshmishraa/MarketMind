@@ -50,6 +50,7 @@ MONTHLY = "monthly"           # T-3165, contract: the last expiry of its calenda
 DETAIL_KEY = "my_strategy"
 FAMILY = re.compile(r"^MY_[A-Z0-9_]{1,40}$")
 NAME_LINE = "Strategy: "
+WEIGHT_LINE = "Weight: "   # quant review 7 Nov: how much the evidence carries, in plain words; never a rank
 ATR_PERIOD = 14
 ONE_MINUTE = timedelta(minutes=1)
 SIDES = {1: "CE", -1: "PE"}
@@ -74,6 +75,7 @@ class Strategy:
     target_atr: float | None = None      # its own target in ATR; None: the route's targets stay
     min_days_to_expiry: int | None = None   # T-3168: its contract expires at least this many calendar days after entry; None: the route's
     contract: str | None = None   # T-3165: "monthly"; None: the route's nearest eligible expiry
+    weight: str = ""              # a few plain words on how much the evidence carries, on its alerts and card; no ranking reads it
 
     @property
     def holds_to_next_open(self) -> bool:
@@ -207,7 +209,7 @@ def _strategy(raw: dict) -> Strategy:
                     config, str(raw.get("live_note") or ""),
                     # any index name the alias owner knows (NIFTY BANK, BANKNIFTY) is its option root
                     None if raw.get("watchlist") is None else frozenset(index_root(r) or str(r).upper() for r in raw["watchlist"]),
-                    plan.get("stop_atr"), plan.get("target_atr"), _min_days(raw), raw.get("contract"))
+                    plan.get("stop_atr"), plan.get("target_atr"), _min_days(raw), raw.get("contract"), str(raw.get("weight") or ""))
 
 
 def _parse(raw: dict) -> Settings:
@@ -397,14 +399,15 @@ def _facts(row: Row, strategy: Strategy, at: datetime):
 # ── what an idea carries ─────────────────────────────────────────────────────────────────────────────────────────
 def detail_of(strategy: Strategy, line: str) -> dict:
     """Stamped on the idea's first event: the card, the alert and the ledger's reader name it from here."""
-    return {"id": strategy.id, "family": strategy.family, "name": strategy.name, "line": line, "note": strategy.live_note}
+    return {"id": strategy.id, "family": strategy.family, "name": strategy.name, "line": line, "note": strategy.live_note, "weight": strategy.weight}
 
 
 def alert_lines(detail: dict | None) -> list[str]:
-    """The plain lines of an alert of this idea: the owner's one line, then the setup's name."""
+    """The plain lines of an alert of this idea: the owner's one line, the setup's name, its weight, what differs live."""
     if not isinstance(detail, dict) or not detail.get("line"):
         return []
     return [str(detail["line"]), f"{NAME_LINE}{detail.get('name') or detail.get('family')}",
+            *([f"{WEIGHT_LINE}{detail['weight']}"] if detail.get("weight") else []),
             *([str(detail["note"])] if detail.get("note") else [])]
 
 

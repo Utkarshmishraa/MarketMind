@@ -1,0 +1,138 @@
+"""The pullback read's service routes (intelligence/pullback.py): the host posts facts, the read runs as one job and is
+stored when it ends, the host reads it back by position. Same client guard, capability and job queue as every analysis.
+Never blocks the caller: POST answers at once. No route here can reach an order, a gate or an idea's approval."""
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
+
+from aiad.intelligence import pullback, pullback_store as store
+from aiad.intelligence.contracts import IntelligenceRequest, IntelligenceResult
+from aiad.intelligence.safety import ContextRejected, check_context
+
+LATE = f"{pullback.AI_NOT_AVAILABLE}: no answer inside the time limit"
+
+
+class ReadRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    read_id: str = Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_.:-]+$")
+    position_id: str = Field(min_length=1, max_length=120)
+    tradingsymbol: str | None = Field(default=None, max_length=60)
+    underlying: str | None = Field(default=None, max_length=40)
+    timeframe: str = Field(pattern="^(5m|15m)$")
+    candle_at: str = Field(min_length=10, max_length=40)
+    trigger_at: str = Field(min_length=10, max_length=40)
+    limit_seconds: float = Field(gt=0, le=300)
+    context: pullback.PullbackContext
+    scoring: dict[str, Any] = Field(default_factory=dict)   # what the scoring job needs; stored, never sent to a model
+
+
+class Outcome(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    read_id: str = Field(min_length=8, max_length=64)
+    outcome: dict[str, Any]
+
+
+class OutcomesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    outcomes: list[Outcome] = Field(max_length=1000)
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _view(row: dict[str, Any], rec: dict[str, Any]) -> dict[str, Any]:
+    return {**row, "label": "AI", "record_line": store.record_line(rec, row.get("provider"))}
+
+
+def register(app: FastAPI, *, client_guard: Callable[..., str], require_capability: Callable[[str, str], None],
+             open_db: Callable[[], Any], submit_job: Callable[..., str]) -> None:
+    """Mount the routes. ``submit_job`` is the app's one job path; ``on_result`` stores the run when it ends."""
+
+    @app.post("/v1/pullback/reads", status_code=202)
+    def create_read(body: ReadRequest, request: Request, client: str = Depends(client_guard)) -> dict:
+        require_capability(client, "market/pullback_read")
+        try:
+            check_context({"context": body.context.model_dump(mode="json"), "scoring": body.scoring})
+        except ContextRejected as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        conn = open_db()
+        try:
+            created = store.create(conn, body.read_id, {
+                "position_id": body.position_id, "tradingsymbol": body.tradingsymbol, "underlying": body.underlying,
+                "timeframe": body.timeframe, "candle_at": body.candle_at, "trigger_at": body.trigger_at,
+                "facts": {**body.context.facts, **({"scoring": body.scoring} if body.scoring else {})},
+                "limit_seconds": body.limit_seconds}, _now())
+            line = store.record_line(store.record(conn))
+        finally:
+            conn.close()
+        if not created:
+            return {"read_id": body.read_id, "state": "EXISTS", "record_line": line}
+
+        def on_result(conn, result: dict[str, Any]) -> None:
+            store.finish(conn, body.read_id,
+                         pullback.outcome_of(IntelligenceResult.model_validate(result), body.context), _now())
+
+        job = IntelligenceRequest(domain=pullback.DOMAIN, task=pullback.TASK, context=body.context.model_dump(mode="json"),
+                                  constraints={"budget_seconds": body.limit_seconds, "priority": "high"})
+        try:
+            submit_job(job, client, on_result=on_result)
+        except HTTPException:
+            conn = open_db()
+            try:
+                store.finish(conn, body.read_id, {"state": "NOT_AVAILABLE", "reason": pullback.AI_NOT_AVAILABLE}, _now())
+            finally:
+                conn.close()
+            raise
+        return {"read_id": body.read_id, "state": store.PENDING, "limit_seconds": body.limit_seconds, "record_line": line}
+
+    @app.get("/v1/pullback/reads")
+    def list_reads(position_id: str, client: str = Depends(client_guard)) -> dict:
+        require_capability(client, "market/pullback_read")
+        conn = open_db()
+        try:
+            rows = store.reads_for(conn, position_id, _now(), LATE)
+            rec = store.record(conn)
+        finally:
+            conn.close()
+        return {"reads": [_view(r, rec) for r in rows], "record_line": store.record_line(rec)}
+
+    @app.get("/v1/pullback/record")
+    def read_record(client: str = Depends(client_guard)) -> dict:
+        require_capability(client, "market/pullback_read")
+        conn = open_db()
+        try:
+            rec = store.record(conn)
+        finally:
+            conn.close()
+        return {**rec, "record_line": store.record_line(rec)}
+
+    @app.get("/v1/pullback/due")
+    def due_reads(before: str, client: str = Depends(client_guard)) -> dict:
+        require_capability(client, "market/pullback_read")
+        try:
+            when = datetime.fromisoformat(before)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="before must be an ISO time") from exc
+        if when.tzinfo is None:
+            raise HTTPException(status_code=422, detail="before needs its offset")
+        conn = open_db()
+        try:
+            return {"reads": store.due(conn, when)}
+        finally:
+            conn.close()
+
+    @app.post("/v1/pullback/outcomes")
+    def save_outcomes(body: OutcomesRequest, client: str = Depends(client_guard)) -> dict:
+        require_capability(client, "market/pullback_read")
+        conn = open_db()
+        try:
+            saved = sum(store.set_outcome(conn, o.read_id, o.outcome, _now()) for o in body.outcomes)
+        finally:
+            conn.close()
+        return {"saved": saved}

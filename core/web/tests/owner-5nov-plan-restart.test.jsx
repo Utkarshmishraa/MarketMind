@@ -1,11 +1,11 @@
 // Owner decision 5 Nov 2026 13:45 ("Restart the plan"): NIFTY NOV 23450 CE was still held at ~1,129 a day after its
 // trailing stop 594.30 was hit (Wed 10:17); the card kept "Rule exit hit" and T3 681.15. Now the Tracker restarts the
-// rule plan (PLAN_RESTARTED, trades.plan_restart): the chip and the Targets & stop lead say "Held past the rule stop
-// (restarted HH:MM)", the events list shows the restart line, the restarted plan's stop and targets are the live ones.
+// rule plan (PLAN_RESTARTED, trades.plan_restart): the chip and the Targets & stop lead say "Past rule stop · plan
+// restarted HH:MM" (T-3194: a state, not an alarm), the events list shows the restart line, the restarted plan's stop and targets are the live ones.
 // Fixed clock, SIMULATED fixture of the live leg's expected numbers; fails on the old code.
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {latestAdvisory} from '../components/personal/model.js';
+import {latestAdvisory, rowChip} from '../components/personal/model.js';
 
 const NOW = Date.parse('2026-11-05T13:55:00+05:30');
 const RESTART_AT = '2026-11-05T08:20:00Z';   // 13:50 IST
@@ -32,10 +32,26 @@ const LEG = {
 };
 
 describe('owner 5 Nov 13:45: the rule plan restarts for a leg held past its rule stop', () => {
-  it('the chip says held past the rule stop with the restart time, not "Rule exit hit"', () => {
+  it('the chip says past the rule stop with the restart time, not "Rule exit hit"', () => {
     const chip = latestAdvisory(LEG, NOW);
-    expect(chip.word).toBe('Held past the rule stop (restarted 13:50)');      // old: "Rule exit hit · Wed 10:17"
+    expect(chip.word).toBe('Past rule stop · plan restarted 13:50');      // old: "Rule exit hit · Wed 10:17"
     expect(chip.title).toContain(SUMMARY);
+  });
+
+  it('T-3194: on a leg that is up the restart is a state (info), on a leg that is down it stays an action', () => {
+    const chipOf = p => rowChip({id: p.id, kind: 'open', p}, {now: NOW, config: {}});
+    const stop = {risk_now: {stop: 1015.15}};
+    const up = chipOf({...LEG, ...stop, open_pnl: 39000});
+    expect(up.tier).toBe('info');                                             // old: 'action', "Held past the rule stop"
+    expect(up.word).toBe('Past rule stop · plan restarted 13:50');
+    expect(chipOf({...LEG, ...stop, open_pnl: -500}).tier).toBe('action');
+  });
+
+  it('T-3194: a price through the stop that was not believed has plain words in the events list', async () => {
+    const {eventLine} = await import('../components/personal/TradeFile.jsx');
+    const doubt = ev('STOP_PRICE_DOUBT', RESTART_AT, 889.75, 900, {message: 'FORCEMOT: Price not believable: one trade ...'});
+    expect(eventLine(doubt)).toBe('Price not believable · 889.75 against the stop 900.00');   // old: "Stop price doubt · 900.00 ..."
+    expect(eventLine({...doubt, message: 'NIFTY: Read again: ...'})).toMatch(/^Opening price, read again/);
   });
 
   it('a later stop hit says the rule exit again', () => {
@@ -47,7 +63,7 @@ describe('owner 5 Nov 13:45: the rule plan restarts for a leg held past its rule
     const {tradeCards, eventLine} = await import('../components/personal/TradeFile.jsx');
     const card = tradeCards({id: LEG.id, kind: 'open', p: LEG}, {now: NOW, config: {}, strip: {}}).find(c => c.id === 'targets');
     const html = renderToStaticMarkup(card.body);
-    expect(html).toContain('Held past the rule stop (restarted 13:50): Stop in force ₹1,015.15');
+    expect(html).toContain('Past rule stop, plan restarted 13:50: Stop in force ₹1,015.15');
     expect(html).toContain('next target T9 ₹1,182.15 · extended');
     expect(eventLine(EVENTS.at(-1))).toBe(SUMMARY);
   });

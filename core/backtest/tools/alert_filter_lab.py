@@ -253,7 +253,7 @@ def walk_option(row: dict, bars: list[Bar], targets: list[float], params: dict, 
         return None
     idea = Idea(idea_id=f"{TICKET}:{row['id']}", kind="OPTION", symbol=row["symbol"], side="BUY", family=row["family"] or "",
                 horizon="OPTION", entry=card, entry_at=entry_at, stop=stop, targets=list(targets), reasons=[],
-                opened_session=entry_at.date(), contract={"option_type": row["side"]}, status="ACTIVE", leg_entry=card)
+                opened_session=entry_at.date(), contract={"option_type": row["side"]}, status="ACTIVE", leg_entry=card, exit_state=dict(row.get("exit_state") or {}))
     last_close = None
     for bar in bars:
         if bar.ts < entry_at:

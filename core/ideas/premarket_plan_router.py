@@ -4,6 +4,7 @@ Contract: docs/designs/T-337-premarket-plan.md."""
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import time
 from datetime import timedelta
@@ -17,11 +18,16 @@ from ideas import clock as clk
 from ideas import premarket_plan as pp
 from ideas.session import IST
 
+_log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
+
 OUTCOMES_CACHE_S = 120.0   # T-1194: how long one session-outcomes report serves the plan (operational, not a market rule)
 # T-1677 (24 Oct: the Dashboard's first plan read after a quiet spell took 0.8-1.7 s): a plan older than 120 s was
 # rebuilt while the read waited (14 sources, two session-outcome builds). Up to PLAN_SERVE_STALE_S old it is served at
 # once with ``rebuilding: true`` and its own ``as_of`` (the page marks it stale) while one background build replaces it.
 PLAN_SERVE_STALE_S = 1800.0
+WATCHLIST_LIVE_CACHE_S = 5.0   # owner 7 Nov: every tab's live read of the watchlist shares one answer this long (load control)
+CROSSING_RETRY_S = 60.0        # how soon one crossed level's minute is asked for again (the stream's bars close each minute)
+QUOTE_DEADLINE_S = 3.0         # the live read's wait for the quote batch; past it the card says there is no quote
 
 
 def jobs_written_stamp(trading_db) -> tuple:
@@ -173,5 +179,73 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
     @router.get("/api/ideas/premarket-plan")
     async def premarket_plan():
         return await service.plan()
+
+    live_lock = asyncio.Lock()
+    live_kept: dict = {}          # the shared answer {at, body}
+    crossed: dict = {}            # (session, symbol, level) -> 'HH:MM': a crossing's minute never changes
+    asked: dict = {}              # (session, symbol, level) -> monotonic time of the last ask
+
+    async def crossing_minute(item: dict, session: str) -> str | None:
+        """The minute a level was crossed, from the stream's closed 1-minute bars (no Kite call: market-data's stored
+        instrument master names the token, the collector holds the bars). None for a name off the stream."""
+        import shared.session
+        from urllib.parse import urlencode
+        from datetime import date
+        from ideas import bar_source, tomorrow_watchlist_read as twr
+        engine, opens = bar_source.default_engine(), shared.session.session_open_at(date.fromisoformat(session))
+        if engine is None or opens is None:
+            return None
+        base = market_data_url(str(getattr(config, "insight_data_url", "") or "") or None)
+        span = urlencode({"symbol": item["symbol"], "from": f"{session} 00:00:00", "to": f"{session} 00:00:00"})
+        reply = await within(get(f"{base}/api/market/recorded?{span}"), 3.0)
+        token = reply.json().get("token") if reply.status_code == 200 else None
+        if not token:
+            return None
+        async with service_client(3.0) as client:
+            answer = await engine.minute_bars(client, int(token), opens)
+        return twr.first_crossing(answer[0], item["level"], item["way"]) if answer else None
+
+    async def fill_crossings(inputs, body, now) -> dict:
+        from ideas import tomorrow_watchlist_read as twr
+        session = body.get("target_session")
+        for kept in (crossed, asked):
+            for old in [k for k in kept if k[0] != session]:
+                kept.pop(old)
+
+        async def one(item: dict) -> None:
+            key = (session, item["symbol"], item["level"])
+            if key in crossed or clk.monotonic() - asked.get(key, -CROSSING_RETRY_S) < CROSSING_RETRY_S:
+                return
+            asked[key] = clk.monotonic()
+            try:
+                minute = await crossing_minute(item, session)
+            except Exception as exc:   # noqa: BLE001 - display input: the card says the time was not recorded
+                _log.info("watchlist_crossing_unread error=%s", type(exc).__name__)
+                return
+            if minute:
+                crossed[key] = minute
+        await asyncio.gather(*(one(item) for item in twr.crossings_due(inputs, body, now)))
+        return {k[1:]: v for k, v in crossed.items()}
+
+    @router.get("/api/ideas/premarket-plan/watchlist-live")
+    async def watchlist_live():
+        """Owner 7 Nov 2026: the move of each pick since the list, against its call, and its level's state. One answer for
+        every tab, one quote batch at most (only while the list's session trades), no Kite call per card. Read only."""
+        from ideas import tomorrow_watchlist_read as twr
+        async with live_lock:
+            if live_kept and clk.monotonic() - live_kept["at"] < WATCHLIST_LIVE_CACHE_S:
+                return live_kept["body"]
+            now = clk.now(IST)
+            inputs = await asyncio.to_thread(twr.live_inputs, idea_store.database_path, idea_store.daily_bars_since)
+            names, quotes = twr.quotes_wanted(inputs, now), None
+            if names:
+                try:
+                    quotes = await within(manager.fetch_zerodha_quotes(names), QUOTE_DEADLINE_S)
+                except Exception as exc:   # noqa: BLE001 - display input: the card says there is no quote
+                    _log.info("watchlist_live_no_quotes error=%s", type(exc).__name__)
+            body = twr.live_view(inputs, quotes, {}, now)
+            body = twr.live_view(inputs, quotes, await fill_crossings(inputs, body, now), now)
+            live_kept.update(at=clk.monotonic(), body=body)
+            return body
 
     return router

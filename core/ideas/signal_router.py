@@ -446,6 +446,10 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             held = my_strategies.load().by_family(signal.family) if signal.mine else None   # T-3168: its tested expiry
             contract = choose_contract(my_strategies.contracts_for(held, contracts.get(root, []), session_date),
                                        signal.trigger_close, signal.side, session_date, params)
+            if contract is not None and signal.mine:   # T-3200: when the alert filter is on, it reads this contract's quote: ask before the lock
+                from ideas.alerts import service as alert_service
+                if (alert_service.inbox_tiers() or {}).get("alert_filter"):
+                    await read_paper_entry_quote(signal.signal_id, contract_payload(contract))
             return contract, (await get_premium(contract, at_now) if contract is not None else None), None
         except Exception as exc:
             return None, None, exc

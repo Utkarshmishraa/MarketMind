@@ -9,7 +9,7 @@
 // Fails on the old code: "Kite login needed: the token has expired" (7 words) was a Health row's state, and every view
 // had longer lines. A second test checks that the sentences moved off the faces are still one click away (each glance
 // row's sentence is its tooltip and its drawer body).
-import {describe, expect, it, vi} from 'vitest';
+import {beforeAll, describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {LAYOUT} from '../lib/ui-layout.js';
 
@@ -173,6 +173,9 @@ const VIEWS = {
   'Backtest › Test a day': async () => { const V = (await import('../components/backtesting/BacktestTestDayRuns.jsx')).default; return <V />; },
   'Backtest › My strategies': async () => { const V = (await import('../components/backtesting/MyStrategiesTab.jsx')).default; return <V />; },
 };
+
+// the ten views' module trees load here, not inside a test's 5 s: under the gate's load the first import alone took longer
+beforeAll(() => Promise.all(Object.values(VIEWS).map(view => view())), 60_000);
 
 // ── the parser: each element's own text on a card face ────────────────────────────────────────────────────────────
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);

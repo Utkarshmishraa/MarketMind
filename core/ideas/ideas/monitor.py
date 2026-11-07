@@ -1319,9 +1319,16 @@ def _alert_load(store, cfg: dict, alerts: list[dict], lifecycle: list[dict], now
     for alert in alerts:   # T-3092: an idea notification's inbox card is a queue row, so today's count takes it from the feed
         if alert_budget.is_new_idea_alert(alert, acfg) and alert.get("event_id"):
             seen.setdefault(alert["event_id"], alert)
+    for alert in alerts:   # a signal folded under its stock and side's one alert is not a second alert today
+        if (alert.get("signal_group") or {}).get("joined") and alert.get("event_id"):
+            seen.pop(alert["event_id"], None)
     alert_budget.mark_held_ideas(seen.values(), _idea_links(store, (a.get("idea_id") for a in seen.values()), reads))
-    return ({"enabled": True, **alert_budget.public_policy(acfg, now)},
-            alert_budget.compute_stats(seen.values(), now, acfg))
+    stats = alert_budget.compute_stats(seen.values(), now, acfg)
+    try:
+        stats["my_signals"] = store.my_signal_sides(now.astimezone(IST).date())
+    except (sqlite3.Error, AttributeError):
+        _log.warning("my_signal_sides_unreadable", exc_info=True)   # the Desk line is left out, never a wrong count
+    return {"enabled": True, **alert_budget.public_policy(acfg, now)}, stats
 
 
 def _market_open(now: datetime, kind: str | None) -> bool | None:

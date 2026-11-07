@@ -108,7 +108,7 @@ const ADVISORY = Object.freeze([
   {re: /^TRAILING_STOP_HIT$/, rank: 2, why: 'trailHit', word: () => 'Rule exit hit'},
   // owner 5 Nov 2026 13:45: held past the rule stop, the rule plan restarted (trades.plan_restart); a later stop hit
   // (same rank, later) says "Rule exit hit" again
-  {re: /^PLAN_RESTARTED$/, rank: 2, why: 'planRestarted', word: () => 'Held past the rule stop'},
+  {re: /^PLAN_RESTARTED$/, rank: 2, why: 'planRestarted', word: () => 'Past rule stop'},
   {re: /^TARGET_(\d+)_HIT$/, rank: 1, why: 'targetHit', word: m => `Target ${m[1]} hit`},
 ]);
 
@@ -134,7 +134,7 @@ export function latestAdvisory(p = {}, now = Date.now()) {
   const {spec, e} = best;
   const m = spec.re.exec(e.type);
   const when = istRecentTime(e.at, now);
-  let word = spec.why === 'planRestarted' ? `${spec.word(m)} (restarted ${when})` : `${spec.word(m)} · ${when}`;
+  let word = spec.why === 'planRestarted' ? `${spec.word(m)} · plan restarted ${when}` : `${spec.word(m)} · ${when}`;
   if (spec.why === 'targetHit') {
     // the level the hit was recorded against, said beside today's when they differ (the row shows today's)
     const today = m[1] === '1' ? target1Today(p).value : null;
@@ -396,7 +396,9 @@ export function dayDiscipline(day) {
 // ── Lanes, rows, filters ───────────────────────────────────────────────────────────────────────────────────────
 /** Live open legs first; closed and expired legs are kept in History. */
 export function buildLanes({positions, trades, now = Date.now()} = {}) {
-  const today = istDay(now);
+  // T-3178: the session the page's figures belong to (the Tracker's day.view, from shared.session), so off-market and before
+  // the open the closed list is that session's, like the Net tile above it; a calendar day with no session listed nothing
+  const today = positions?.day?.view?.session || istDay(now);
   const items = Array.isArray(positions?.items) ? positions.items : [];
   const byId = Object.fromEntries(items.map(p => [p.id, p]));
   const openSort = (a, b) => (Date.parse(b.p.opened_at || b.p.entry_at) || 0) - (Date.parse(a.p.opened_at || a.p.entry_at) || 0);
@@ -466,6 +468,9 @@ export function rowChip(row, ctx = {}) {
     if (ts?.tier === 'action') return {word: ts.word, tier: 'action', why: 'planExit'};
     // T-2622: the latest advice (plan exit reached, trailing stop hit) with its time; a target hit ranks below an early exit
     const advice = latestAdvisory(p, ctx.now);
+    // T-3194 (owner 7 Nov: "Held past the rule stop" on a card that is up read like a telling-off): a restarted plan on a leg
+    // in profit is a state, not an alarm
+    if (advice?.why === 'planRestarted' && num(p.open_pnl ?? p.unrealised) > 0) return {word: advice.word, tier: 'info', why: advice.why, title: advice.title};
     if (advice && advice.rank >= 2) return {word: advice.word, tier: 'action', why: advice.why, title: advice.title};
     if (hasEventType(p, 'EARLY_EXIT_WARNING') || hasEventType(p, 'EARLY_EXIT')) return {word: 'EARLY EXIT', tier: 'action', why: 'earlyExit'};
     if (advice) return {word: advice.word, tier: 'action', why: advice.why, title: advice.title};
@@ -580,6 +585,10 @@ export function openCardView(p = {}, ctx = {}, chip = {}) {
 
 /** T-3177: what the page's figures are called: "Today", or off-market and before the open the session they belong to. */
 export const figuresDay = view => (view?.is_today === false && view.words ? view.words : 'Today');
+
+/** T-3178: the closed list's title and empty line for that session. */
+export const closedLaneTitle = view => (view?.is_today === false && view.words ? `Closed · ${view.words}` : 'Closed today');
+export const closedLaneEmpty = view => (view?.is_today === false && view.words ? `No trades closed on ${view.words}` : 'No trades closed today');
 
 /**
  * T-3177: the money this open leg already booked from lots sold, in words (it is not in the open figure, and never lost).
@@ -791,10 +800,9 @@ export function kiteReconcile(kiteBody, positionsBody, read = {}) {
   if (!rows) return {state: 'unavailable', text: `Reconcile: ${UNAVAILABLE}`, title: 'Kite positions could not be read.', bySymbol: {}};
   // T-825 (16 Oct 06:15: "Kite ₹15,100 · MIA ₹0 · MISMATCH" before the open): only the same session is ever compared.
   // (1) the latest Kite read failed: the kept rows are the last good read, not now; (2) that read is from another IST
-  // day than MIA's day block; (3) before 09:00 Kite still lists the previous session's closed positions until its
-  // beginning-of-day reset, while MIA's day has no trades yet. Each says why instead of a false MISMATCH.
+  // day than MIA's day block; (3) before the open Kite can still list the previous session's closed positions while MIA's
+  // figure for its book is already on the new day, with no trades. Each says why instead of a false MISMATCH.
   const readAt = isNum(read?.at) ? Number(read.at) : null;
-  const now = isNum(read?.now) ? Number(read.now) : Date.now();
   const miaDay = positionsBody?.day?.date || null;
   const notNow = (text, title) => ({state: 'not-comparable', bySymbol: {}, kiteTotal: null, miaTotal: null, text, title});
   if (read?.error) {
@@ -810,8 +818,11 @@ export function kiteReconcile(kiteBody, positionsBody, read = {}) {
     return notNow('Reconcile: not comparable', `Kite's last read is from ${istDay(readAt)} and your trade record's day is ${miaDay}: different sessions are never compared.`);
   }
   const day0 = positionsBody?.day || {};
-  if (istHM(now) < '09:00' && rows.length && rows.every(r => !Number(r.quantity)) && !Number(day0.trades) && !Number(day0.open_legs)) {
-    return notNow('Reconcile: from the open', "Before 09:00 Kite still lists the previous session's closed positions (cleared at its beginning-of-day reset) while today has no trades yet; the reconcile starts once today's trades exist.");
+  // T-3178: "before the open" is the Tracker's day.view (shared.session), not a clock here. A book still on the session of the
+  // page's figures is compared: Saturday's flat Kite book against Friday's booked money is a real check.
+  const beforeOpen = day0.view?.is_today === false && day0.kite_book?.session !== day0.view.session;
+  if (beforeOpen && rows.length && rows.every(r => !Number(r.quantity)) && !Number(day0.trades) && !Number(day0.open_legs)) {
+    return notNow('Reconcile: from the open', "Before the open Kite still lists the previous session's closed positions (cleared at its beginning-of-day reset) while today has no trades yet; the reconcile starts once today's trades exist.");
   }
   // Kite's positions API prices open quantity at its own last_price, which lags the tick stream by seconds (15 Oct:
   // 205.20 there vs 200.65 in a fresh quote). Comparing totals at two different prices is not a reconcile, so Kite's open

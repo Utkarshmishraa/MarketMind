@@ -125,6 +125,8 @@ def test_alert_statistics_read_only_todays_rows_and_count_the_same(env, monkeypa
     # the same statistics as over every stored row (the old, unbounded read)
     acfg = alert_budget.load_config()
     everything = [monitor._alert(r) for r in real_select(statuses=["ALERT_ONLY"], oldest_first=False, limit=10 ** 6)]
+    # my_signals is the Desk's own fact on top (My strategy signals by side, read from the ideas table), not an alert count
+    assert stats.pop("my_signals") == {"long": 0, "short": 0}
     assert stats == alert_budget.compute_stats(everything, now, acfg)
     assert stats["total"] == 7 and stats["by_tier"]["critical"] == 4, stats
     assert now.astimezone(IST).date() == DAY

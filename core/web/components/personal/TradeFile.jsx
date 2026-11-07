@@ -10,6 +10,7 @@ import {formatNumber} from '@/lib/ui-core/intl-cache.js';
 import {ruleStopOn} from '@/lib/ui-core/plain-words.js';
 import CopyKiteSymbol from './CopyKiteSymbol';
 import PnlContractFigures from './PnlContractFigures';
+import PullbackRead from './PullbackRead';
 import {plainBasis} from './plain-basis';
 import SetStopForm from './SetStopForm';
 import TrackWithPlan from './TrackWithPlan';
@@ -320,6 +321,8 @@ export function eventLine(e) {
   // T-2792: a held trade's levels followed the latest signal (or a looser signal stop was refused): the Tracker's line
   // owner 5 Nov 2026: "Targets extended 13:20 · T4 164.90 · ..." (the rule's extension after the last target)
   if (['LEVELS_UPDATED', 'SIGNAL_STOP_NOT_APPLIED', 'TARGETS_EXTENDED', 'PLAN_RESTARTED'].includes(e.type) && e.summary) return String(e.summary);
+  // T-3194: a price through the stop that was not believed; the Tracker's whole reading is the line's tooltip
+  if (e.type === 'STOP_PRICE_DOUBT') return `${String(e.message || '').includes('Read again') ? 'Opening price, read again' : 'Price not believable'}${isNum(e.price) ? ` · ${fixed(e.price)}` : ''}${isNum(e.level) ? ` against the stop ${fixed(e.level)}` : ''}`;
   if (e.type === 'TRAIL_MOVED' && isNum(e.level)) return `Stop trailed to ₹${fixed(e.level)}${isNum(e.price) ? ` (peak ₹${fixed(e.price)})` : ''}`;
   if (isNum(e.level)) return `${eventLabel(e)} · ${fixed(e.level)}${isNum(e.price) && Math.abs(Number(e.price) - Number(e.level)) > 1e-6 ? ` (traded ${fixed(e.price)})` : ''}`;
   return `${eventLabel(e)}${isNum(e.price) ? ` · ${fixed(e.price)}` : ''}`;
@@ -425,7 +428,7 @@ export function tradeCards(row, ctx) {
   const lvExt = open ? extendedOf(p) : null;
   // owner 5 Nov 2026 13:45: held past the rule stop, the rule plan restarted (no stop hit since the restart)
   const restartAt = open && p.level_hits?.restart && !p.level_hits?.stop ? istHM(p.level_hits.restart.at) : null;
-  const restartWords = restartAt ? `Held past the rule stop (restarted ${restartAt}): ` : '';
+  const restartWords = restartAt ? `Past rule stop, plan restarted ${restartAt}: ` : '';
   const nextN = lvNext ? Number(lvNext.key.slice(1)) : null;
   const sgn = String(p.side || '').toUpperCase() === 'SELL' ? -1 : 1;
   const passedAfterStop = Boolean(lvNext && open && p.level_hits?.stop && isNum(p.ltp) && sgn * (Number(p.ltp) - lvNext.value) >= 0);
@@ -491,6 +494,8 @@ export function tradeCards(row, ctx) {
       body: <p className={styles.lead} data-testid="trade-lead">{open ? `Open lots (from your fills, oldest lots sold first): ${p.side || DASH} ${qtyAbs != null ? fmtInt(qtyAbs) : DASH}${qtyAbs != null && lot ? ` (${fmtInt(qtyAbs / lot)} × ${fmtInt(lot)})` : ''} at an average ₹${fixed(p.avg_price)}${openedWords(p, ctx.now) ? `, ${openedWords(p, ctx.now)}` : ''}.${kiteLine ? ` ${kiteLine}` : ''}`
         : `In at ${istHM(p.entry_at) || DASH}, out at ${istHM(p.exit_at) || DASH}${isNum(p.hold_minutes) ? ` (held ${fmtHold(p.hold_minutes)})` : ''}${exitSourceOf(p) ? ` · ${exitSourceOf(p).text}` : ''}.`}</p>,
       full: <>{open ? <OpenTrade p={p} ctx={ctx} /> : <ClosedTrade p={p} />}{learn.trade ? <p className={styles.learnLine}>{learn.trade}</p> : null}</>},
+    // owner 7 Nov 2026: one in-place panel per held position, labelled AI (PullbackRead.jsx)
+    ...(open ? [{id: 'pullback', title: 'Pullback read', chip: <Tag tier="info">AI</Tag>, body: <PullbackRead positionId={p.id} />}] : []),
     {id: 'events', title: 'Events', body: <div data-testid="trade-events"><EventsList p={p} now={ctx.now} /></div>},
     {id: 'basis', title: 'How the money is counted',
       // short facts in the card; the whole explanation (contract figures, terms, steps that do not apply, the page's
@@ -505,7 +510,7 @@ export function tradeCards(row, ctx) {
         <p className={styles.note}>Net is gross minus charges. Gross stays before charges until the trade closes.</p>
         <Details label="More">
           <PnlContractFigures items={p} testid="pnl-contract" />
-          <PnlContractFigures items={p} scope="today" testid="pnl-contract-today" />
+          <PnlContractFigures items={p} scope="today" testid="pnl-contract-today" dayWords={ctx?.strip?.view?.is_today === false ? ctx.strip.view.words : null} />
           {!open ? <p className={styles.note} data-testid="charges-line" title={plainBasis(p.charges_since_entry_basis).title}>Charges: {exactMoney(p.charges_since_entry)} · {plainBasis(p.charges_since_entry_basis).text || `${UNAVAILABLE_VALUE}: ${plainBasis(p.charges_since_entry_reason).text || 'Your trade record did not send charges_since_entry'}`}</p> : null}
           <dl className={styles.terms} aria-label="What these words mean">{termsFor(p, {open}).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
           <ul className={styles.naRow} data-testid="na-steps" aria-label="Steps that do not apply to this trade">{NA_STEPS(open, learn, p).map(t => <li key={t} className={styles.naChip}>{t}</li>)}</ul>

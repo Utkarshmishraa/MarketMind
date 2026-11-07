@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `7b7e1768` | 7 Nov 02:07 IST | deploy/gate of 7b7e1768, check passed |
-| broker | `bde29c88` | 7 Nov 01:33 IST | deploy/gate of bde29c88, check passed |
-| collector | `bde29c88` | 7 Nov 01:37 IST | deploy collector bde29c88, check passed |
-| ideas | `bde29c88` | 7 Nov 01:33 IST | deploy/gate of bde29c88, check passed |
-| jobs | `bde29c88` | 7 Nov 01:33 IST | deploy/gate of bde29c88, check passed |
-| market-data | `bde29c88` | 7 Nov 01:33 IST | deploy/gate of bde29c88, check passed |
-| trades | `bde29c88` | 7 Nov 01:33 IST | deploy/gate of bde29c88, check passed |
-| web | `bde29c88` | 7 Nov 01:33 IST | deploy/gate of bde29c88, check passed |
+| ai | `d2c18e4a` | 7 Nov 09:33 IST | deploy/gate of d2c18e4a, check passed |
+| broker | `d2c18e4a` | 7 Nov 09:33 IST | deploy/gate of d2c18e4a, check passed |
+| collector | `d2c18e4a` | 7 Nov 09:34 IST | deploy collector d2c18e4a, check passed |
+| ideas | `d2c18e4a` | 7 Nov 09:33 IST | deploy/gate of d2c18e4a, check passed |
+| jobs | `d2c18e4a` | 7 Nov 09:33 IST | deploy/gate of d2c18e4a, check passed |
+| market-data | `d2c18e4a` | 7 Nov 09:33 IST | deploy/gate of d2c18e4a, check passed |
+| trades | `d2c18e4a` | 7 Nov 09:33 IST | deploy/gate of d2c18e4a, check passed |
+| web | `d2c18e4a` | 7 Nov 09:33 IST | deploy/gate of d2c18e4a, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 7 Nov 09:34 IST · `d2c18e4a` · collector deployed, check passed · collector at d2c18e4a; no ticket names this commit
+- 7 Nov 09:33 IST · `d2c18e4a` · deployed, check passed · T-3131, T-3177, T-3185
 - 7 Nov 02:07 IST · `7b7e1768` · deployed (ai), check passed · ai at 7b7e1768; no ticket names this commit
 - 7 Nov 01:37 IST · `bde29c88` · collector deployed, check passed · collector at bde29c88; no ticket names this commit
 - 7 Nov 01:35 IST · `bde29c88` · collector deployed, check passed · collector at bde29c88; no ticket names this commit
-- 7 Nov 01:33 IST · `bde29c88` · deployed, check passed · T-1342, T-1350, T-2347, T-2756, T-2891, T-3050, T-3062, T-3076, T-3080, T-3082, T-3084, T-3085, T-3089, T-3090, T-3091, T-3092, T-3093, T-3095, T-3096, T-3098, T-3099, T-3100, T-3101, T-3102, T-3103, T-3104, T-3109, T-3110, T-3111, T-3114, T-3115, T-3119, T-3121, T-3123, T-3125, T-3126, T-3129, T-3132, T-3133, T-3134, T-3141, T-3142, T-3144, T-3146, T-3148, T-3149, T-3151, T-3152, T-3153, T-3154, T-3157, T-3158, T-3164, T-3169
-- 6 Nov 18:20 IST · `62902b41` · deployed (trades), check passed · trades at 62902b41; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (75):
+**Open P0/P1 tickets** (86):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -38,10 +38,13 @@
 - T-3146 P0 (in review): Tune the five My strategy candidates for the best honest outcome on measured costs; live on Sun 8 Nov Muhurat…
 - T-3165 P0 (in review): Owner's index rule: NIFTY and BANKNIFTY either direction by daily and weekly trend; weekly contract for a day…
 - T-3168 P0 (in review): Late-day index calls buys the contract it was tested on: at least 15 days from expiry, not the nearest weekly
-- T-3177 P0 (in review): Trades page differs from Kite after its morning reset and says match
 - T-3186 P0 (in review): Day close stored before the closing auction's final price; no check that the day's capture was complete
-- T-3187 P0 (in review): Backfill never-streamed 1-minute bars from Kite history and report how much is recoverable
 - T-3188 P0 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
+- T-3191 P0 (in progress): Predict 1-2 day continuation for moves like M&M's run; options held at most 3 days
+- T-3193 P0 (in progress): Review: 20 EMA pullback on stop alerts, every recent run and edge, how to improve prediction and alerts
+- T-3194 P0 (in review): False stop alerts: a zero-volume candle carried an old price into a stop hit (FORCEMOT 6 Nov 14:46), and one…
+- T-3196 P0 (in review): AI read at a 20 EMA pullback on a held position: predict hold or fail, suggest adding and how much, recorded…
+- T-3200 P0 (in review): Alert filter search: no duplicate contracts, one contract per stock and side, liquid options only, owner's fi…
 - T-1613 P1 (in review): Special-session reader: Muhurat Sun 8 Nov 2026 (cited in session_schedule.yaml) must open the app's session,…
 - T-1642 P1 (in review): Muhurat MIS square-off times from a cited Zerodha source (broker_rules.yaml)
 - T-1652 P1 (in review): Special sessions: watchdog in_freeze/ai_warm_decision, Insight expiry holiday shift and session-page MIS disp…
@@ -50,16 +53,13 @@
 - T-2302 P1 (blocked): KT-1 Handover (owner 29 Oct, end-of-project task): the owner runs MarketMind independently - one guided walkt…
 - T-2404 P1 (in review): Target-reached alert arrived 20 min late: POWERGRID 265CE 'T1 reached' shown at 11:02 marked 'LATE: the event…
 - T-2642 P1 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
-- T-2646 P1 (todo): Mandate W4: two-layer backtest - Layer A underlying edge (direction, MAE/MFE, hit by horizon, target-before-s…
-- T-2755 P1 (todo): Wire approved research-loop candidates into live cards (effective_config in the card builder), owner go-ahead…
-- T-2756 P1 (in review): Owner decision: point-in-time F&O history (fetch NSE F&O bhavcopy history) vs keep stock backtests index-only
-- … and 50 more (Development page)
+- … and 61 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
 - T-3109 (in review): News story briefing by local RAG (owner 6 Nov): per story what is known from all its reports, related earlier…
 
-**In-session checks pending** (45; open tickets whose notes say Monday or in session):
+**In-session checks pending** (48; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -86,7 +86,7 @@
 - T-3051 (in review): Charts still wait 0.4-1.5 s: chart tail reads ask Kite for today's bars on every read and burst 3-7 reads; se…
 - T-3052 (todo): [perf] api ideas /api/ideas/inbox over budget
 - T-3054 (todo): [perf] api ideas /api/ideas/monitor over budget
-- … and 20 more (Development page)
+- … and 23 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in

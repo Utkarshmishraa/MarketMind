@@ -31,11 +31,19 @@ const EARLY_GESTURE_SCRIPT = "(function(){var t=['pointerdown','keydown'];functi
   + "window.__mmGesture={type:e.type,target:e.target};t.forEach(function(x){document.removeEventListener(x,f,true);});}"
   + "t.forEach(function(x){document.addEventListener(x,f,true);});})();";
 
+// T-3181 RECURRING (a tab reloading after a release waited up to 2 minutes on a blank page; the browser test failed under load):
+// the page's HTML names its chunks in script tags. When such a tag fails before webpack starts, webpack later finds that dead tag
+// by its src, waits on it, and only its own 120 s timeout raises the chunk error. Removing a failed tag at once (capture phase,
+// script errors do not bubble) makes webpack ask again: a passing fault heals, a lasting one reaches app/error.jsx straight away.
+const FAILED_CHUNK_SCRIPT = "window.addEventListener('error',function(e){var s=e.target;"
+  + "if(s&&s.tagName==='SCRIPT'&&s.src.indexOf('/_next/static/')>=0)s.remove();},true);";
+
 export default function RootLayout({ children }) {
   return (
     <html lang="en" data-density="comfort">
       <head>
         <script dangerouslySetInnerHTML={{ __html: EARLY_GESTURE_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: FAILED_CHUNK_SCRIPT }} />
       </head>
       <body>
         <QueryProvider>

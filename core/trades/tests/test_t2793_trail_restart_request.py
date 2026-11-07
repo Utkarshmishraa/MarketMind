@@ -40,5 +40,5 @@ def test_the_tracker_says_the_targets_answered_and_keeps_a_restarted_trail_base(
     assert first_t1 and first_t1[0]["targets_answered"] == 0             # old: no targets_answered sent
     with tracker.repo.connect() as conn:
         pos = json.loads(conn.execute("SELECT payload FROM personal_positions").fetchone()["payload"])
-    assert moves(up) == []                                               # the restart moved no stop
+    assert moves(tracker) == []                                             # the restart moved no stop
     assert (pos.get("trail_state") or {}).get("trail_level") == 150.0    # old: the base was dropped

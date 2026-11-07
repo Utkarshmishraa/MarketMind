@@ -5,6 +5,9 @@
 Per session and class: asked, returned, full minutes, partial, none, and for a symbol with none why (Kite returned
 empty, unknown instrument, refused). A partial session is not by itself a loss: Kite publishes no candle for a minute
 with no trade, so a thinly traded stock stays partial however often it is read.
+
+The after-close chain's job (backtest.tools.session_backfill) writes ``session_report`` beside the capture check, as
+``reconcile/backfill_coverage-<session>.json``; System > Data shows its ``plain`` line (ideas/data_collection.py).
 """
 from __future__ import annotations
 
@@ -12,14 +15,14 @@ import argparse
 import json
 import sys
 from collections import Counter
+from datetime import date
 from pathlib import Path
 
-from backtest.tools.fetch_minute_history import LEDGER_FILE, NON_FNO, OPTIONS, load_ledger
-from shared.contracts.kite_history import history_reads_per_second
+from backtest.tools.fetch_minute_history import LEDGER_FILE, NON_FNO, OPTIONS, RETRY_OUTCOMES, load_ledger
 from shared.data_dirs import BACKTEST_DATA_DIR
 
-EVENING_BUDGET_READS = 750   # the owner's brief of 7 Nov: about 750 Kite reads in the evening chain; a planning figure
-NIGHTLY_F_AND_O_READS = 242  # minute_history's own reads on 6 Nov: 220 stocks + 22 indices, one read per symbol
+REPORT_PREFIX = "backfill_coverage-"
+COMPLETE, WAITING, WAITING_LOGIN = "COMPLETE", "WAITING", "WAITING_LOGIN"
 LABELS = {NON_FNO: "Stocks without derivatives", OPTIONS: "Option contracts"}
 NOT_RECOVERABLE = (
     "What Kite history cannot give back",
@@ -41,7 +44,7 @@ def session_table(rows: list[dict]) -> dict[str, dict]:
             line = table.setdefault(session, Counter())
             line["asked"] += 1
             line["returned"] += bool(count.get("returned"))
-            line[{"FULL": "full", "PARTIAL": "partial"}.get(count.get("state"), "none")] += 1
+            line[{"FULL": "full", "PARTIAL": "partial", "STREAM": "stream"}.get(count.get("state"), "none")] += 1
     return {s: dict(table[s]) for s in sorted(table)}
 
 
@@ -55,17 +58,41 @@ def none_reasons(rows: list[dict]) -> dict[str, list[str]]:
     return out
 
 
-def nightly_section(stocks: int) -> list[str]:
-    """Whether the nightly job should keep doing this: reads a night against the evening budget."""
-    total = NIGHTLY_F_AND_O_READS + stocks
-    return ["Should the nightly minute_history job also read these stocks?",
-            f"- One read per stock per night: {stocks} reads, {stocks / history_reads_per_second() / 60:.1f} minutes at the budget. "
-            f"With the job's own {NIGHTLY_F_AND_O_READS} reads that is {total} against the evening budget of about "
-            f"{EVENING_BUDGET_READS}, before session_options, traded_contracts and the rest of the chain.",
-            "- Recommendation: do not add them all to the nightly job. The stream-only stocks (T-3050) are built to record "
-            "these bars live, though the 7 Nov capture audit found none stored (asked 0, stored 0, 30 Oct - 6 Nov). Fix "
-            "that first; then read from Kite only the stocks whose stream bars for the session are missing or short. Until "
-            "then, run this tool by hand after the chain, with --from and --to set to the session."]
+def _class_words(name: str, line: dict) -> str:
+    have = line.get("full", 0) + line.get("partial", 0) + line.get("stream", 0)
+    return (f"{name} {have} of {line.get('asked', 0)} have minutes ({line.get('full', 0)} full, {line.get('partial', 0)} partial, "
+            f"{line.get('stream', 0)} complete on the stream)")
+
+
+def session_report(ledger: dict, session: str, *, state: str, stopped: str | None, at: str) -> dict:
+    """One session's coverage for the Data page and the chain, from the ledger, so a resumed run counts its earlier reads
+    too. No Kite call."""
+    rows = [r for r in (ledger.get("rows") or {}).values() if session in (r.get("sessions") or {})]
+    only = {cls: session_table([{**r, "sessions": {session: r["sessions"][session]}} for r in rows if r.get("cls") == cls]).get(session, {})
+            for cls in (NON_FNO, OPTIONS)}
+    failed = sum(str(r["sessions"][session].get("why") or "").startswith(RETRY_OUTCOMES) for r in rows)
+    reads = sum(r["sessions"][session].get("returned") is not None for r in rows)
+    day = date.fromisoformat(session)
+    words = [_class_words(plain, only[cls])
+             for cls, plain in ((NON_FNO, "stocks without derivatives"), (OPTIONS, "option contracts")) if only[cls]]
+    plain = f"{day:%a} {day.day} {day:%b} minute backfill from Kite: {'; '.join(words) or 'nothing to read'}; {reads} Kite reads."
+    if failed:
+        plain += f" {failed} refused or failed."
+    if state == WAITING_LOGIN:
+        plain += " Waiting for the Kite login; it carries on by itself after the next login."
+    elif state == WAITING:
+        plain += f" Stopped: {stopped}; the next pass carries on."
+    return {"schema": "mm.backfill_coverage.v1", "session": session, "state": state, "reads": reads, "failed": failed,
+            "classes": only, "stopped": stopped, "source": ledger.get("source", "KITE_HISTORICAL"), "at": at, "plain": plain}
+
+
+def write_session_report(data: Path, report: dict) -> None:
+    folder = data / "reconcile"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{REPORT_PREFIX}{report['session']}.json"
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(report), encoding="utf-8")
+    tmp.replace(path)
 
 
 def render(ledger: dict) -> str:
@@ -73,7 +100,8 @@ def render(ledger: dict) -> str:
     lines = [f"MarketMind backfill coverage: 1-minute bars recovered from Kite history (source {ledger.get('source', 'KITE_HISTORICAL')}), "
              f"span {ledger.get('first', '-')} to {ledger.get('last', '-')}. Read from {LEDGER_FILE}; no Kite call.",
              "asked = symbols asked for that session; returned = Kite gave at least one candle in this run; full = every "
-             "minute of the session stored; partial = some; none = no minute stored.", ""]
+             "minute of the session stored; partial = some; stream = complete on the live stream, not read; none = no "
+             "minute stored.", ""]
     if not rows:
         lines += ["Nothing asked yet: the backfill has not run.", ""]
     for cls in (NON_FNO, OPTIONS):
@@ -82,10 +110,10 @@ def render(ledger: dict) -> str:
             continue
         outcomes = Counter(str(r.get("outcome")) for r in own)
         lines += [f"== {LABELS[cls]}: {len(own)} symbols ({', '.join(f'{k} {v}' for k, v in sorted(outcomes.items()))})",
-                  f"  {'session':<12}{'asked':>7}{'returned':>10}{'full':>7}{'partial':>9}{'none':>7}"]
+                  f"  {'session':<12}{'asked':>7}{'returned':>10}{'full':>7}{'partial':>9}{'stream':>8}{'none':>7}"]
         for session, c in session_table(own).items():
             lines.append(f"  {session:<12}{c.get('asked', 0):>7}{c.get('returned', 0):>10}{c.get('full', 0):>7}"
-                         f"{c.get('partial', 0):>9}{c.get('none', 0):>7}")
+                         f"{c.get('partial', 0):>9}{c.get('stream', 0):>8}{c.get('none', 0):>7}")
         reasons = none_reasons(own)
         if reasons:
             lines.append("  Sessions with no minutes, why:")
@@ -93,9 +121,6 @@ def render(ledger: dict) -> str:
                 lines.append(f"    {why}: {len(items)}: {', '.join(items[:40])}{' ...' if len(items) > 40 else ''}")
         lines.append("")
     lines += [*NOT_RECOVERABLE, ""]
-    stocks = sum(r.get("cls") == NON_FNO for r in rows)
-    if stocks:
-        lines += nightly_section(stocks)
     return "\n".join(lines).rstrip() + "\n"
 
 

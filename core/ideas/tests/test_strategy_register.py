@@ -33,6 +33,29 @@ def test_every_current_rule_version_has_a_changelog_entry():
     assert not missing, f"rule version changed without a config/rule_changelog.yaml entry: {missing}"
 
 
+def test_held_position_readings_leave_the_rule_version_alone(tmp_path):
+    """T-3194's exits.stop_read, position_alerts and at_the_line are read only by trades/ (a personal position's alerts):
+    no idea's outcome changes, so no family starts a new sample. Any other value under exits still moves the version."""
+    for name in ("rule_sets.yaml", "ideas.yaml", "signal_engine.yaml", "strategies.yaml"):
+        shutil.copy(CONFIG / name, tmp_path / name)
+    before = rule_version.versions(tmp_path)
+
+    def changed(change):
+        ideas = yaml.safe_load((CONFIG / "ideas.yaml").read_text(encoding="utf-8"))
+        change(ideas["exits"])
+        (tmp_path / "ideas.yaml").write_text(yaml.safe_dump(ideas), encoding="utf-8")
+        return rule_version.versions(tmp_path)
+
+    def readings(exits):
+        exits["stop_read"]["confirm_prints"] += 1
+        exits["position_alerts"]["deeper_r"] += 1
+        exits["at_the_line"]["band_atr"] += 1
+    assert changed(readings) == before
+    moved = changed(lambda exits: exits["restart_after_stop"].update(after_minutes=99))
+    for family in ("STAGED_BREAKOUT", "STAGED_BREAKDOWN", "INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN"):
+        assert moved[family] != before[family]
+
+
 def test_changelog_entries_are_complete_and_chained():
     raw = yaml.safe_load((CONFIG / sr.CHANGELOG).read_text(encoding="utf-8"))
     fields = ("family", "from_version", "to_version", "date", "what", "why", "evidence", "approval_ref")

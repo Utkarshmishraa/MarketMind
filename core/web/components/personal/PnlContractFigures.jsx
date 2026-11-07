@@ -20,9 +20,10 @@ const FIGURES = {
 };
 
 /** Display the Trade Tracker's contract outputs as provided; never reconstruct net or replace unknowns with zero. */
-export default function PnlContractFigures({items, scope = 'since_entry', testid = 'pnl-contract'}) {
+export default function PnlContractFigures({items, scope = 'since_entry', testid = 'pnl-contract', dayWords = null}) {
   const rows = Array.isArray(items) ? items : items ? [items] : [];
-  const figures = FIGURES[scope] || FIGURES.since_entry;
+  // T-3178: off-market a row's day figures are the last session's, so they carry that session's name, never "today"
+  const figures = (FIGURES[scope] || FIGURES.since_entry).map(([label, field]) => [dayWords ? label.replace(/today$/, `· ${dayWords}`) : label, field]);
   if (!rows.length) return null;
   const values = figures.map(([label, field]) => {
     const known = rows.filter(row => isNum(row?.[field]));

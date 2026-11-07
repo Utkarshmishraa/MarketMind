@@ -18,6 +18,12 @@ them (``lease_picks``), so their bars come from the stream and the live measure 
 picks never take most of the engine's lease cap (leases.max_contracts). T-2526: picks are their own lowest tier P, so
 when that cap is full the engine evicts the oldest pick for an idea's C or a position's D lease instead of refusing it.
 
+T-3195 (owner 7 Nov): the collector reads its stream-only stocks at start (evening_stream_list), so a stock the morning's
+settled scan adds has no tick tape or stream bars that day. Every fast pass leases those few stocks too (tier C,
+``lease_stocks``, at most ``STOCK_LEASE_MAX``), which puts them on the socket with no collector restart. A stock the
+collector already carries answers UNIVERSE and is not asked for again that day. Its reader asks the engine with
+``leased=true`` (``EngineBars.leased_stocks``).
+
 The engine then subscribes them on its one Kite WebSocket, records their tick tape (so a replay can prove stage 3)
 and builds their 1-minute bars. Reading those bars is a separate switch (``ideas.option_bars_source``, default
 kite_history): leasing changes no idea, no entry and no exit. Lease failures are logged at most once a minute and never
@@ -44,6 +50,10 @@ LEASE_TTL_S = 300.0                 # the engine's default (config/signal_engine
 PICK_LEASE_TTL_S = 150.0
 PICK_RENEW_S = 45.0                 # a pick renewed this recently is not posted again within the pass (chunks repeat)
 MAX_PER_CALL = 200                  # the engine's per-request limit
+# T-3195: stocks new on the morning scan held on leases at once, out of the engine's leases.max_contracts (400). The evening
+# list holds what the scan held the night before, so this is the day's changes, a few names. UNCALIBRATED, a load control.
+STOCK_LEASE_MAX = 100
+STOCK_SETTLED = ("UNIVERSE", "BAD_SYMBOL")   # the engine's refusals a retry cannot change today (UNIVERSE: already streamed)
 OPTION_EXCHANGES = ("NFO", "BFO")
 WAITING = ("PENDING", "APPROACHING", "WATCH")
 _SYMBOL = re.compile(r"^[A-Z0-9][A-Z0-9&_-]{0,39}$")
@@ -91,6 +101,18 @@ def lease_targets(active_ideas: list[dict], today_ideas: list[dict], entered_lin
     return {"D": held, "C": waiting}
 
 
+def scan_stock_targets(watchlist, tokens: dict[str, int], on_stream: set[str]) -> dict[int, str]:
+    """T-3195: {token: symbol} of the scan's stocks, best first, that the collector did not take at start: not an F&O stock
+    or a stream-only stock of today's list (``on_stream``) and with a token in the catalogue."""
+    out: dict[int, str] = {}
+    for name in watchlist or []:
+        symbol, token = str(name).upper(), tokens.get(name)
+        if (symbol not in on_stream and isinstance(token, int) and not isinstance(token, bool) and token > 0
+                and _SYMBOL.match(symbol)):
+            out[token] = symbol
+    return out
+
+
 def _on(value) -> bool:
     return value is True or str(value).strip().lower() in ("true", "1", "yes", "on")
 
@@ -117,11 +139,15 @@ class StreamLeases:
         self._base, self._clock = base, clock
         self._logged_at = -1e18
         self.counters = {"renewals": 0, "leased": 0, "refused": 0, "failed": 0, "last_tokens": 0,
-                         "pick_leased": 0, "pick_refused": 0, "pick_over_max": 0, "pick_displaced": 0}
+                         "pick_leased": 0, "pick_refused": 0, "pick_over_max": 0, "pick_displaced": 0,
+                         "stock_leased": 0, "stock_refused": 0, "stock_on_stream": 0, "stock_over_max": 0}
         self.last_refused: dict[str, str] = {}
         self._picked: dict[int, float] = {}          # T-2430: pick token -> when its lease was last posted
         self._last_pick: dict[int, float] = {}       # T-2892: pick token -> when a pass last picked it
         self._pick_symbol: dict[int, str] = {}       # T-2892: a held pick's symbol (renewed while not picked)
+        self._stock_day = None                       # T-3195: the session the two sets below are about
+        self._stock_settled: set[int] = set()        # the engine will not lease these today (already on the stream)
+        self.stock_tokens: set[int] = set()          # held after the last answer: read with leased=true
 
     def base(self) -> str:
         if self._base:
@@ -170,6 +196,33 @@ class StreamLeases:
         if out["refused"]:
             self._warn("stream_lease_refused count=%d reasons=%s", len(out["refused"]),
                        ",".join(sorted(set(out["refused"].values()))))
+        return out
+
+    async def lease_stocks(self, client, stocks: dict[int, str], day) -> dict:
+        """T-3195: lease or renew the morning scan's new stocks (tier C), best first, at most STOCK_LEASE_MAX. A refusal for
+        room (CAP, WATCH_CAP) is asked again next pass, and until then its bars keep coming from history. Never raises."""
+        out = {"leased": 0, "refused": {}, "failed": 0}
+        if day != self._stock_day:
+            self._stock_day, self._stock_settled, self.stock_tokens = day, set(), set()
+        due = {t: s for t, s in stocks.items() if t not in self._stock_settled}
+        self.counters["stock_over_max"] = max(0, len(due) - STOCK_LEASE_MAX)
+        due = dict(list(due.items())[:STOCK_LEASE_MAX])
+        if client is None or not due:
+            self.stock_tokens = set()
+            return out
+        await self._post(client, "C", due, LEASE_TTL_S, out)
+        if out["failed"]:
+            return out               # no answer: what was held stays what it was until a lease runs out
+        refused = {int(t): why for t, why in out["refused"].items()}
+        settled = {t for t, why in refused.items() if why in STOCK_SETTLED}
+        self._stock_settled |= settled
+        self.stock_tokens = set(due) - set(refused)
+        self.counters["stock_leased"] = len(self.stock_tokens)
+        self.counters["stock_on_stream"] = len(self._stock_settled)
+        self.counters["stock_refused"] = len(refused) - len(settled)
+        if len(refused) > len(settled):
+            self._warn("stream_stock_lease_refused count=%d reasons=%s", len(refused) - len(settled),
+                       ",".join(sorted({why for why in refused.values() if why not in STOCK_SETTLED})))
         return out
 
     async def lease_picks(self, client, picks: dict[int, str], max_leases: int) -> dict:

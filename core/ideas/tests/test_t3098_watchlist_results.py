@@ -93,10 +93,40 @@ def test_an_open_past_the_level_is_said_and_a_second_level_is_reported_apart():
     assert out["also"] == ["Also watched 110.00: not reached."]
 
 
-def test_prices_adjusted_after_the_list_are_not_compared_with_its_level():
-    out = res.pick_result(_pick(close=200.0), _history() + [_day((101.0, 104.0, 100.0, 103.0, 1e6))], THU)
+def test_a_split_after_the_list_moves_the_whole_candle_and_its_level_is_not_compared():
+    """The list saw 200 / 202 / 198; the stored candle now reads 100 / 101 / 99: every price halved."""
+    out = res.pick_result(_pick(close=200.0, day_high=202.0, day_low=198.0), _history() + [_day((101.0, 104.0, 100.0, 103.0, 1e6))], THU)
     assert out["verdict"] == res.UNKNOWN and "cannot be compared" in out["verdict_text"]
+    assert out["level_adjusted"] is True
     assert out["change_pct"] == 3.0 and not any(m["label"] == "Close against the level" for m in out["metrics"])
+
+
+def test_a_corrected_close_is_not_a_split_and_the_pick_is_judged_against_its_level():
+    """CUMMINSIND, list for Fri 6 Nov: it fell about 14% on Thu 5 Nov, the list read the evening's close 4,135.00 and Kite
+    later corrected that close to 4,058.90 with the same high and low. Old code: "a split or bonus", no result."""
+    thu = _day((4270.0, 4283.5, 4031.2, 4058.9, 5.8e6), THU)
+    fri = _day((4050.9, 4059.0, 3902.1, 4048.8, 2.9e6), FRI)
+    pick = _pick("CUMMINSIND", close=4135.0, day_high=4283.5, day_low=4031.2, previous_close=4725.7,
+                 types=[_type("INTRADAY_BREAKDOWN", level=4031.2)])
+    out = res.pick_result(pick, _history(THU, closes=4700.0) + [thu, fri], FRI, built_from=THU)
+    assert out["measured"] and out["verdict"] == res.FADED and not out["level_adjusted"]
+    assert out["verdict_text"] == "Went below 4,031.20 but closed back above it."
+    assert out["also"] == ["The close the list saw, 4,135.00, was corrected to 4,058.90 after the list was made. "
+                           "The level stands as listed."]
+
+
+def test_a_stored_high_and_low_that_match_with_no_close_difference_say_nothing_of_a_correction():
+    out = res.pick_result(_pick(day_high=101.0, day_low=99.0), _history() + [_day((101.0, 104.0, 100.0, 103.0, 1e6))], THU)
+    assert out["verdict"] == res.WORKED and out["also"] == []
+
+
+def test_a_closed_day_says_its_move_against_the_call_with_the_session_named():
+    bars = _history() + [_day((101.0, 104.0, 100.0, 103.0, 1e6))]
+    assert res.pick_result(_pick(), bars, THU)["move"] == {"call": "CE, bullish", "pct": 3.0, "word": res.WITH_CALL,
+                                                           "since": "since Wed close", "at": "Thu 5 Nov close"}
+    down = res.pick_result(_pick(types=[_type("INTRADAY_BREAKDOWN", level=98.0)]), bars, THU)["move"]
+    assert down["call"] == "PE, bearish" and down["word"] == res.AGAINST_CALL
+    assert res.pick_result(_pick(types=[]), bars, THU)["move"]["word"] == res.NO_CALL
 
 
 def test_an_index_has_no_volume_figure_and_a_share_without_a_candle_is_said_not_counted():

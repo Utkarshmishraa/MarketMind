@@ -43,13 +43,14 @@ describe("Tomorrow's watchlist", () => {
     expect(html.indexOf('PE, bearish')).toBeLessThan(html.indexOf('Opened 2.2% higher'));
     expect(html).toContain('16.8% under EMA 20');
   });
-  it('names a pick the stretch rule left out, with the rule (T-3183)', () => {
-    const block = {...UPCOMING, stretch_rule: 'A pick 10% or more from EMA 20 the way it points is left out.',
-      left_out: [{symbol: 'PIIND', direction: 'PE, bearish', stretch: 'How stretched: 16.8% under EMA 20.'}]};
-    const html = render(<TomorrowWatchlist block={block} />);
-    expect(html).toContain('Left out as stretched: PIIND');
-    expect(html).toContain('A pick 10% or more from EMA 20 the way it points is left out.');
-    expect(render(<TomorrowWatchlist block={UPCOMING} />)).not.toContain('watchlist-left-out');
+  it('flags a stretched pick on its own line and keeps it on the list (T-3183)', () => {
+    const pick = {symbol: 'M&M', plain: {direction: 'CE, bullish', stretched: 'Stretched: already 10.5% above EMA 20',
+      stretch: 'How stretched: 10.5% over EMA 20.'}};
+    const html = render(<TomorrowWatchlist block={{...UPCOMING, picks: [pick]}} />);
+    expect(html).toContain('M&amp;M');
+    expect(html).toContain('<div data-testid="watchlist-stretched"><b>Stretched: already 10.5% above EMA 20</b></div>');
+    expect(html).not.toContain('watchlist-left-out');
+    expect(render(<TomorrowWatchlist block={{...UPCOMING, picks: [{symbol: 'SBIN', plain: {}}]}} />)).not.toContain('watchlist-stretched');
   });
   it("lists this evening's stream stocks, each with why it is on the list", () => {
     const block = {...UPCOMING, stream_list: {state: 'READY', count: 1, text: 'Stocks on the live stream: 1 chosen this evening',

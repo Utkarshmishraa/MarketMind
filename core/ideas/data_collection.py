@@ -207,6 +207,18 @@ def read_capture(root: Path | None) -> dict | None:
     return newest(root)
 
 
+def read_backfill(root: Path | None) -> dict | None:
+    """The newest session's Kite minute backfill report (backtest.tools.session_backfill), or None. Backfill words only: the
+    job's failure is an Operations incident of its own, and this line never raises the card's level."""
+    from ideas.alerts.ops_facts import read_newest_report
+    body = read_newest_report(root, "backfill_coverage-")
+    if not body or not body.get("plain"):
+        return None
+    done = body.get("state") == "COMPLETE"
+    return {"session": body.get("session"), "state": body.get("state"), "tone": "ok" if done else "check",
+            "label": "Kite minute backfill", "word": "Done" if done else "Waiting", "text": str(body["plain"])}
+
+
 def live_row(key: str, entry: dict, window: list[str], phase: str, collecting: bool | None,
              capture: dict | None = None) -> dict:
     label, what = LIVE[key]
@@ -286,7 +298,7 @@ def ticks_block(engine: dict | None, engine_error: str | None, phase: str, today
 
 def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict | None, record_error: str | None,
                engine: dict | None, engine_error: str | None, night: date | None,
-               collector_rest: str | None = None, capture: dict | None = None) -> dict:
+               collector_rest: str | None = None, capture: dict | None = None, backfill: dict | None = None) -> dict:
     """The page body (pure: every fact is passed in; ``collector_rest``: ops_board.collector_resting at ``now``)."""
     import shared.session
     phase, newest_closed = phase_of(now, schedule)
@@ -317,7 +329,7 @@ def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict |
             "window": {"sessions": WINDOW_SESSIONS, "from": live_window[0] if live_window else None,
                        "to": live_window[-1] if live_window else None,
                        "history_to": history_window[-1] if history_window else None},
-            "datasets": datasets, "ticks": ticks,
+            "datasets": datasets, "ticks": ticks, "backfill": backfill,
             "record": {"written_at": (record or {}).get("written_at"), "error": record_error},
             "read_only": True}
 
@@ -350,7 +362,7 @@ def collect(now: datetime) -> dict:
     rest = ops_board.collector_resting(now, schedule=schedule) if engine is None else None
     return build_view(now, schedule=schedule, live=read_live(root, quote_tape.tape_dir()),
                       record=record, record_error=record_error, engine=engine, engine_error=engine_error,
-                      night=backtest_freshness.night_session(now), collector_rest=rest, capture=read_capture(root))
+                      night=backtest_freshness.night_session(now), collector_rest=rest, capture=read_capture(root), backfill=read_backfill(root))
 
 
 class DataCollectionView:

@@ -15,9 +15,11 @@ from datetime import date, datetime
 from typing import Mapping
 
 import shared.session
+from ideas import clock as clk
 from ideas import tomorrow_watchlist_result as result
 from ideas.clock import IST
 from shared.contracts import evening_stream_list as stream_list_file
+from shared.contracts.kite_names import INDEX_EXCHANGE, index_root, index_spot_name
 from shared.contracts.money import rupees
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
@@ -109,23 +111,6 @@ def plain_trigger(pick_type: Mapping) -> str:
     return f"{'Call' if way == 'above' else 'Put'} option buy if it goes {way} {level}."
 
 
-def _ways(pick: Mapping) -> list[str]:
-    """The sides the pick names: its first level's side, both on a mixed day that names both."""
-    types = [t for t in pick.get("types") or [] if t.get("level") is not None]
-    if not types:
-        return []
-    ways = {result.direction(t) for t in types}
-    return ["up", "down"] if pick.get("direction_note") and len(ways) > 1 else [result.direction(types[0])]
-
-
-def plain_direction(pick: Mapping) -> str:
-    """'PE, bearish', 'CE, bullish', or both on a mixed day: the side at a glance. '' with no level."""
-    ways = _ways(pick)
-    if len(ways) > 1:
-        return "CE or PE, could go either way"
-    return "" if not ways else "CE, bullish" if ways[0] == "up" else "PE, bearish"
-
-
 def _from_year(pct, word: str) -> str:
     if pct is None:
         return f"Its 1-year {word} is not known."
@@ -144,7 +129,7 @@ def plain_stretch(pick: Mapping) -> str:
     day, week = s.get("rsi_day"), s.get("rsi_week")
     rsi_words = (f"RSI {'not known' if day is None else f'{day:.0f}'} on the day, "
                  f"{'not known' if week is None else f'{week:.0f}'} on the last closed week.")
-    ways = _ways(pick)
+    ways = result.ways(pick)
     years = []
     if "up" in ways:
         years.append(_from_year(s.get("pct_from_year_high"), "high"))
@@ -153,14 +138,12 @@ def plain_stretch(pick: Mapping) -> str:
     return " ".join(["How stretched:", ema_words, rsi_words, *years])
 
 
-def _left_out(body: Mapping) -> dict:
-    """The picks the stretch rule took off the list, said on the card: never a silent removal."""
-    rows = [{"symbol": p.get("symbol"), "direction": plain_direction(p), "stretch": plain_stretch(p)}
-            for p in body.get("left_out") or []]
-    settings = body.get("settings") or {}
-    pct = settings.get("stretch_leave_out_ema20_pct")
-    return {"left_out": rows, "stretch_rule": "" if pct is None else
-            f"A pick {float(pct):.0f}% or more from EMA 20 the way it points is left out. {settings.get('stretch_evidence') or ''}".strip()}
+def plain_stretched(pick: Mapping) -> str:
+    """T-3183: the plain flag of a pick stretched the way it points; '' otherwise, and for a list made before the flag."""
+    ema = (pick.get("stretch") or {}).get("pct_from_ema20")
+    if not pick.get("stretched") or ema is None:
+        return ""
+    return f"Stretched: already {abs(ema):.1f}% {'above' if ema >= 0 else 'below'} EMA 20"
 
 
 def _per(n: int, unit: str, value, tail: str = "") -> str:
@@ -202,10 +185,190 @@ def plain_pick(pick: Mapping) -> dict:
     reasons = [plain_reason(r) for r in pick.get("reasons") or []]
     shown, rest = reasons[:REASONS_SHOWN], len(reasons) - REASONS_SHOWN
     note = f"{pick['direction_note']}. " if pick.get("direction_note") else ""   # T-3104: a mixed day says so
-    return {"direction": plain_direction(pick), "stretch": plain_stretch(pick), "why": ". ".join(shown) + ("." if shown else "") + (f" And {rest} more." if rest > 0 else ""),
+    return {"direction": result.call_words(pick), "stretched": plain_stretched(pick), "stretch": plain_stretch(pick), "why": ". ".join(shown) + ("." if shown else "") + (f" And {rest} more." if rest > 0 else ""),
             "why_all": ". ".join(reasons) + ("." if reasons else ""),
             "trigger": note + plain_trigger(types[0]) if types else "", "also": [plain_trigger(t) for t in types[1:]],
             "record": plain_record(types[0].get("evidence")) if types else ""}
+
+
+# ── the move since the list (owner 7 Nov 2026: "how much rose or fall ... going in or again our prediction") ──────────
+# One answer per pick from what the service already holds: the stored day candles and, only while the list's session is
+# trading, one batch of the shared quote path (market_client.fetch_zerodha_quotes: stream first, no Kite call per card).
+# Time of day only through shared.session. Display only: no gate, sizing or order path reads it. RESEARCH, advisory only.
+WAITING, LIVE, CLOSED, UNVERIFIED = "WAITING", "LIVE", "CLOSED", "UNVERIFIED"
+
+
+def live_phase(target: str, now: datetime) -> str:
+    """Where the list's session stands (shared.session). A day the calendar cannot confirm fails closed: no figure."""
+    day = date.fromisoformat(target)
+    try:
+        current, opens, quiet = shared.session.session_of(now), shared.session.session_open_at(day), shared.session.quiet_since(now)
+    except Exception:  # noqa: BLE001 - an unreadable calendar is said, never guessed
+        return UNVERIFIED
+    if opens is None or current is None:
+        return UNVERIFIED
+    if now < opens:
+        return WAITING
+    return LIVE if current == day and quiet is None else CLOSED
+
+
+def _session_in_hand(target: str, now: datetime) -> bool:
+    """The list's session is the one ``now`` belongs to (shared.session): a later session's price is not its result."""
+    try:
+        return shared.session.session_of(now) == date.fromisoformat(target)
+    except Exception:  # noqa: BLE001 - an unreadable calendar: live_phase has said so
+        return False
+
+
+def quote_name(pick: Mapping) -> str | None:
+    """The pick's name on the NSE quote batch: an index card reads the index; an index off NSE has no quote here."""
+    symbol = str(pick.get("symbol") or "")
+    root = index_root(symbol) if pick.get("segment") == "INDEX" else None
+    if root:
+        return f"NSE:{index_spot_name(root)}" if INDEX_EXCHANGE.get(root, "NSE") == "NSE" else None
+    return f"NSE:{symbol}" if symbol else None
+
+
+def _made_from(body: Mapping) -> str:
+    return body.get("built_from") or shared.session.previous_session(date.fromisoformat(body["target_session"])).isoformat()
+
+
+def _bar_of(bars: list, session: str):
+    day = date.fromisoformat(session)
+    return next((b for b in bars if b.session == day), None)
+
+
+def _triggers(pick: Mapping, phase: str, high, low, crossings: Mapping, adjusted: bool) -> list[dict]:
+    """Each side's first level: not reached yet, or crossed (at the minute the stream recorded, else said it is not known)."""
+    out = []
+    types = [t for t in pick.get("types") or [] if t.get("level") is not None]
+    for way in result.ways(pick):
+        level = float(next(t for t in types if result.direction(t) == way)["level"])
+        extreme = high if way == "up" else low
+        if adjusted:
+            state = "cannot be compared: prices were adjusted after the list"
+        elif phase == WAITING:
+            state = "not reached yet"
+        elif extreme is None:
+            state = "not known: no day high or low to compare"
+        elif (extreme >= level) if way == "up" else (extreme <= level):
+            at = crossings.get((pick.get("symbol"), level))
+            state = f"crossed at {at}" if at else "crossed, the time was not recorded"
+        else:
+            state = "not reached yet"
+        out.append({"level": level, "state": state})
+    return out
+
+
+def _quote_at(quote: Mapping) -> str:
+    """The price's own time in words."""
+    if quote.get("price_label"):
+        return str(quote["price_label"])
+    stamp = quote.get("timestamp")
+    return f"at {clk.ist_hhmm(datetime.fromisoformat(stamp))}" if stamp else "time not known"
+
+
+def live_pick(pick: Mapping, body: Mapping, phase: str, bars: list, quote: Mapping | None, crossings: Mapping) -> dict:
+    """{call, word, pct, since, price, at, note, triggers}: a figure only from a price the service can stand behind; the
+    note says why there is none. The reference is the stored close the list was made from (the close Kite corrected, and a
+    split's adjusted price), else the list's own."""
+    target, made = body["target_session"], _made_from(body)
+    listed = _bar_of(bars, made)
+    reference = listed.close if listed is not None else pick.get("close")
+    adjusted = result.readjusted(pick, listed)
+    out = {"state": phase, "call": result.call_words(pick), "since": f"since {date.fromisoformat(made):%a} close",
+           "reference": reference, "pct": None, "price": None, "at": "", "note": "", "word": ""}
+    high = low = None
+    if phase == UNVERIFIED:
+        return {**out, "note": "The market calendar cannot confirm this session, so no figure here.", "triggers": []}
+    if phase == WAITING:
+        out.update(note=f"Waits for {result.day_words(target)} to open", price=reference, at=f"{result.day_words(made)} close")
+    elif phase == CLOSED and (bar := _bar_of(bars, target)) is not None:
+        out.update(price=bar.close, at=f"{result.day_words(target)} close")
+        high, low = bar.high, bar.low
+    elif quote is None or quote.get("status") not in ("VALID", "STALE") or quote.get("last_price") is None:
+        out["note"] = (f"The close of {result.day_words(target)} is not recorded yet, so no figure here." if phase == CLOSED
+                       else "No quote for this share right now, so no figure here.")
+    elif quote["status"] == "STALE" and phase == LIVE:
+        out["note"] = f"Only a delayed quote ({_quote_at(quote)}), so no figure here."
+    else:
+        out.update(price=quote["last_price"], at=f"{result.day_words(target)} close" if phase == CLOSED else _quote_at(quote))
+        high, low = quote.get("high"), quote.get("low")
+    if phase != WAITING and out["price"] is not None and reference:
+        out["pct"] = round((float(out["price"]) - float(reference)) / float(reference) * 100.0, 2)
+    if out["pct"] is not None or not result.ways(pick):
+        out["word"] = result.call_word(pick, out["pct"])
+    return {**out, "triggers": _triggers(pick, phase, high, low, crossings, adjusted)}
+
+
+def first_crossing(minute_bars: list, level: float, way: str) -> str | None:
+    """The IST minute of the first closed bar whose high or low reached the level; None when none did yet."""
+    for bar in minute_bars:
+        if (bar.high >= level) if way == "up" else (bar.low <= level):
+            return clk.ist_hhmm(bar.open_time)
+    return None
+
+
+def live_inputs(trading_db, daily_bars) -> dict:
+    """The live read's stored inputs: the newest list and its day candles (no Kite call). {error} when unreadable."""
+    from ideas.paper_ledger import PaperLedger, ledger_path
+    try:
+        row = read(PaperLedger(ledger_path(trading_db)))
+        if not row:
+            return {"row": None, "bars": {}}
+        keys = sorted({str(p["daily_key"]) for p in row["body"].get("picks") or [] if p.get("daily_key")})
+        return {"row": row, "bars": daily_bars(keys, date.fromisoformat(_made_from(row["body"]))) if keys else {}}
+    except Exception as exc:  # noqa: BLE001 - display input: said in the answer
+        _log.warning("tomorrow_watchlist_live_unreadable error=%s", type(exc).__name__)
+        return {"error": type(exc).__name__}
+
+
+def quotes_wanted(inputs: Mapping, now: datetime) -> list[str]:
+    """The batch the live read asks for: nothing before the open, nothing once the day's candle is stored, so off-market
+    never waits on a source that cannot change."""
+    row = inputs.get("row")
+    if not row:
+        return []
+    body, bars = row["body"], inputs.get("bars") or {}
+    target = body["target_session"]
+    phase = live_phase(target, now)
+    if phase not in (LIVE, CLOSED) or not _session_in_hand(target, now):
+        return []
+    names = [quote_name(p) for p in body.get("picks") or []
+             if phase == LIVE or _bar_of(bars.get(p.get("daily_key")) or [], target) is None]
+    return list(dict.fromkeys(n for n in names if n))
+
+
+def crossings_due(inputs: Mapping, answer: Mapping, now: datetime) -> list[dict]:
+    """The levels this session has crossed whose minute is not known yet: {symbol, level, way}. Only the session in hand:
+    an earlier session's minutes are not on the stream."""
+    row = inputs.get("row")
+    if not row or answer.get("session_today") is not True:
+        return []
+    due = []
+    for pick in row["body"].get("picks") or []:
+        live = (answer.get("picks") or {}).get(pick.get("symbol")) or {}
+        for way, trigger in zip(result.ways(pick), live.get("triggers") or []):
+            if trigger["state"].startswith("crossed,"):
+                due.append({"symbol": pick.get("symbol"), "level": trigger["level"], "way": way})
+    return due
+
+
+def live_view(inputs: Mapping, quotes: list | None, crossings: Mapping, now: datetime) -> dict:
+    """GET /api/ideas/premarket-plan/watchlist-live: the move of each pick of the newest list, by symbol."""
+    base = {"label": LABEL, "decision_support_only": True, "as_of": now.isoformat(), "picks": {}}
+    if inputs.get("error"):
+        return {**base, "state": "UNAVAILABLE", "note": f"The list could not be read ({inputs['error']})."}
+    row = inputs.get("row")
+    if not row:
+        return {**base, "state": "NONE", "target_session": None}
+    body, bars = row["body"], inputs.get("bars") or {}
+    target = body["target_session"]
+    phase = live_phase(target, now)
+    by_name = {str(q.get("instrument")): q for q in quotes or [] if isinstance(q, Mapping)}
+    return {**base, "state": phase, "target_session": target, "session_today": _session_in_hand(target, now), "picks": {
+        p.get("symbol"): live_pick(p, body, phase, bars.get(p.get("daily_key")) or [], by_name.get(quote_name(p) or ""), crossings)
+        for p in body.get("picks") or []}}
 
 
 # ── read view (the premarket plan: Morning brief, Desk card, Dashboard) ──────────────────────────────────────────────
@@ -242,7 +405,12 @@ def view(row: dict | None, previous: dict | None, gift: Mapping | None, now: dat
         opens = shared.session.session_open_at(target)
     except Exception:  # noqa: BLE001 - an unreadable calendar: never shown as upcoming (fail closed)
         opens = None
-    picks = [{**p, "plain": plain_pick(p)} for p in body.get("picks") or []]
+    # the plan's first answer for the move: before the open and after the close it is the answer; in the session the
+    # page's live read replaces it
+    phase = live_phase(body["target_session"], now)
+    picks = [{**p, "plain": plain_pick(p), "live": {"state": LIVE, "note": "Reading the live price", "triggers": []} if phase == LIVE
+              else live_pick(p, body, phase, (bars or {}).get(p.get("daily_key")) or [], None, {})}
+             for p in body.get("picks") or []]
     n = len(picks)
     upcoming = opens is not None and now < opens
     title = "Tomorrow's watchlist" if upcoming \
@@ -256,7 +424,7 @@ def view(row: dict | None, previous: dict | None, gift: Mapping | None, now: dat
     out = {**base, "state": "UPCOMING" if upcoming else "PAST", "desk_visible": upcoming, "title": title,
            "text": f"{title}: {count_words}{tail}", "heading": heading, "count": n, "picks": picks,
            "target_session": body["target_session"], "built_from": body.get("built_from"), "built_at": body.get("built_at"),
-           "notes": body.get("notes") or [], "fired": row.get("fired"), "gap": None, **_left_out(body)}
+           "notes": body.get("notes") or [], "fired": row.get("fired"), "gap": None}
     if gift and gift.get("status") == "OK" and gift.get("target_session") == body["target_session"] \
             and isinstance(gift.get("implied_gap_pct"), (int, float)):
         gap = float(gift["implied_gap_pct"])

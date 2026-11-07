@@ -56,6 +56,9 @@
       STOP_HIT:           {severity: 'critical', sound: 'siren',    repeat: {every_s: 20, times: 3}, banner: true,  hold: true,  stopRelated: true, label: 'Stop level reached: your plan says exit'},
       STOP_APPROACHING:   {severity: 'warn',     sound: 'siren',    banner: false, hold: false, stopRelated: true, label: 'Stop approaching'},
       EARLY_EXIT_WARNING: {severity: 'warn',     sound: 'siren',    banner: false, hold: true,  stopRelated: true, label: "Early-exit warning: review the position (not a stop; uncalibrated)"},
+      // Owner 7 Nov 2026: one sound at a leg's first pullback read and one at each change of read; the answer itself
+      // updates the panel quietly. Not a stop: nothing here says the money is at risk, the read is AI and labelled.
+      PULLBACK_READ:      {severity: 'warn',     sound: 'consider', banner: false, hold: false, label: 'Pullback read (AI): at its 20 EMA'},
       TARGET_APPROACHING: {severity: 'good',     sound: 'rise',     banner: false, hold: false, label: 'Target approaching'},
       TARGET_HIT:         {severity: 'good',     sound: 'coins',    banner: true,  hold: true,  label: 'Target reached: time for the exit you planned (take profit or trail)'},
       // T-366 (Q-009): a held position whose quote is stale is NOT being watched: say so instead of staying silent
@@ -81,6 +84,8 @@
       USER_STOP_MOVED:    {severity: 'info',     sound: null,       banner: false, hold: false, label: 'You moved your stop'},
       // T-2182 (T-2139): MIA's trailed / rule stop or invalidation crossed while YOUR plan / GTT stop is the stop in force.
       // INFO (alerts.yaml: no tier): no sound, no banner, no badge; MIA's level is a reference, your stop still holds.
+      // T-3194: a price through your stop that is not believed: one warning, no siren (the stop itself still sirens if real)
+      STOP_PRICE_DOUBT:   {severity: 'warn',     sound: 'consider', banner: false, hold: false, stopRelated: true, label: 'Price not believable: the stop is not reported yet; check it on Kite'},
       MIA_STOP_REACHED:   {severity: 'info',     sound: null,       banner: false, hold: false, label: 'Rule trail reached (your stop still holds)'},
       // 9 Oct 2026 (user): a staged row nearing its trigger (ideas.yaml entry_timing.approaching ON): row flash + one chime
       // (never the siren: the siren is for money at risk on a held / approved trade). Not approvable, no banner.
@@ -112,7 +117,9 @@
       TIME_EXIT: 'TIME_EXIT', EXPIRY_EXIT: 'EXPIRY_EXIT', STOP_TO_COST: 'TRAIL_PROFIT',
       WATCH_LOST: 'WATCH_LOST', MONITORING_FAILED: 'MONITORING_FAILED', TRAIL_MOVED: 'TRAIL_PROFIT', STOP_TRAILED: 'TRAIL_PROFIT', POSITION_ADDED: 'POSITION_ADDED', USER_STOP_MOVED: 'USER_STOP_MOVED',
       MIA_STOP_REACHED: 'MIA_STOP_REACHED',
+      STOP_PRICE_DOUBT: 'STOP_PRICE_DOUBT',
       ENTRY_DETECTED: 'ENTRY_DETECTED', ENTRY_AGAINST_EVIDENCE: 'ENTRY_AGAINST_EVIDENCE', SERVICE_DOWN: 'SERVICE_DOWN',
+      PULLBACK_READ: 'PULLBACK_READ', PULLBACK_HOLDING: 'PULLBACK_READ', PULLBACK_FAILING: 'PULLBACK_READ', PULLBACK_UNCLEAR: 'PULLBACK_READ',
       IDEA: 'NEW_IDEA', NEW_IDEA: 'NEW_IDEA', ACTIVATED: 'ENTRY_REACHED', READY_TO_TAKE: 'READY_VERIFIED',
     },
   };
@@ -193,6 +200,12 @@
   // the delay from the event to that receipt, frozen: an alert on time that stays in the box until acknowledged is not
   // "late" 20 minutes later (30 Oct: TARGET 11:02 recorded the same second, shown at 11:22 as "the event is 20 min
   // old"). Without a receipt time (the Desk, the first read) the receipt is now, as before.
+  // Owner 7 Nov 2026: the one alert of a stock and side lists its setups (the server's signal_group, ideas/alerts/signal_groups.py). Pure.
+  function setupsWords(group) {
+    const setups = group && group.head && Array.isArray(group.setups) ? group.setups : [];
+    if (setups.length < 2) return '';
+    return `${setups.length} setups on this stock and side: ${setups.map(s => (s.weight ? `${s.name} (${s.weight})` : s.name)).join('; ')}`;
+  }
   function classify(input, cfg = CONFIG) {
     const out = [], now = input.now, alerts = input.alerts || [], active = input.active || [], day = input.day || istDayOf(now);
     const byPos = new Map(active.map(r => [str(r.position_id || r.key), r]));
@@ -231,11 +244,11 @@
         positionId, category: str(a.category), tradingsymbol: str(a.tradingsymbol || (row && row.tradingsymbol)), ageS, level,   // category: lib/trade-focus.js
         type, at: Number.isFinite(at) ? at : null, ideaId: str(a.idea_id || (row && row.link && row.link.idea_id)),   // T-888: event identity for the one-line merge
         dedupe: `${positionId || a.tradingsymbol || a.symbol}|${ev}`,
-        detail: everyEvent ? [str(a.verification && a.verification.text) || (lapsed ? NO_LONGER_READY : ''), ideaCostText(a.idea_cost)].filter(Boolean).join('. ') : trail ? `${trailLabel} · ${trail}` : ev === 'ENTRY_AGAINST_EVIDENCE' ? str(a.title) : ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '',
+        detail: everyEvent ? [setupsWords(a.signal_group), str(a.verification && a.verification.text) || (lapsed ? NO_LONGER_READY : ''), ideaCostText(a.idea_cost)].filter(Boolean).join('. ') : trail ? `${trailLabel} · ${trail}` : ev === 'ENTRY_AGAINST_EVIDENCE' ? str(a.title) : ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '',
         label: lapsed ? NO_LONGER_READY : trailLabel || TYPE_LABELS[type] || '',
         late, lateText: late ? `LATE: reached you ${minutesText(lateS)} after the event` : '',
         // T-3092: an idea's rank and direction for applyFlow, its exposure line
-        ...(everyEvent ? {rank: fin(a.rank) ? Number(a.rank) : null, direction: str(a.direction), exposure: str(a.direction_exposure), orderNote: str(a.order_note), verified, lapsed,
+        ...(everyEvent ? {group: a.signal_group || null, rank: fin(a.rank) ? Number(a.rank) : null, direction: str(a.direction), exposure: str(a.direction_exposure), orderNote: str(a.order_note), verified, lapsed,
           firedAt: Number.isFinite(Date.parse(a.fired_at)) ? Date.parse(a.fired_at) : (Number.isFinite(at) ? at : null)} : {})});
     }
     // T-911: the Desk checks are evaluated by the one alert service on the server (monitor alerts_derived: one id per
@@ -303,7 +316,7 @@
         parts: {subject: e.symbol ? `${e.symbol}:` : '', message: e.detail || e.label || def.label, late: e.late ? ` · ${e.lateText}` : ''},
         type: e.type || '', at: Number.isFinite(e.at) ? e.at : null, ideaId: e.ideaId || '', detail: e.detail || '',   // T-1115: the app banner reads a trailed stop's detail
         visual: 'none', sound: null, repeat: null, period_ms: timing.period_ms, count: timing.count, dedupe: e.dedupe, why: [], isNew, everyEvent: Boolean(def.everyEvent),
-        ...(def.everyEvent ? {rank: e.rank ?? null, direction: e.direction || '', exposure: e.exposure || '', orderNote: e.orderNote || '', verified: Boolean(e.verified), lapsed: Boolean(e.lapsed), firedAt: e.firedAt ?? null} : {})};
+        ...(def.everyEvent ? {group: e.group || null, rank: e.rank ?? null, direction: e.direction || '', exposure: e.exposure || '', orderNote: e.orderNote || '', verified: Boolean(e.verified), lapsed: Boolean(e.lapsed), firedAt: e.firedAt ?? null} : {})};
       out.push(eff);
       if (ctx.acked(e.id)) { eff.why.push('acknowledged'); continue; }
       // server alerts: critical and target hit stay until acknowledged; everything else fades from the highlight after transient_hold_seconds
@@ -573,12 +586,24 @@
     const parts = [...by].sort((a, b) => b[1] - a[1]).map(([word, n]) => `+${n} more${word ? ` ${word}` : ''}`);
     return `${parts.join(', ')} idea${members.length === 1 ? '' : 's'}`;
   }
+  // Owner 7 Nov 2026: a signal that joined its stock and side's one alert is not new: no sound, whatever the policy, and it takes no place in
+  // the window. Its row folds under the one that speaks for the group (group.head, the server's); its idea stays on the Desk.
+  function foldJoined(effects) {
+    for (const e of effects) {
+      if (!e.everyEvent || !e.group || !e.group.joined) continue;
+      e.sound = null;
+      e.repeat = null;
+      if (e.visual === 'flash') e.visual = 'static';
+      if (!e.group.head) e.flow = 'joined';
+    }
+  }
   function applyFlow(effects, flow) {
+    foldJoined(effects);
     const w = Number(flow && flow.window_seconds), max = Number(flow && flow.rings_per_window);
     if (!(w > 0) || !(max >= 0)) return effects;
     const buckets = new Map();
     for (const e of effects) {
-      if (!e.everyEvent || e.verified || e.lapsed || !Number.isFinite(e.firedAt)) continue;
+      if (!e.everyEvent || e.verified || e.lapsed || !Number.isFinite(e.firedAt) || (e.group && e.group.joined)) continue;
       const key = Math.floor(e.firedAt / (w * 1000));
       if (!buckets.has(key)) buckets.set(key, []);
       buckets.get(key).push(e);
@@ -609,9 +634,9 @@
   // approaching on a held trade. Here, in the one alert rule module, so no page keeps its own copy. Pure.
   // T-3114: an effect still open: not resolved, acknowledged, snoozed or too old (plan). Pure.
   const isOpenEffect = e => Boolean(e) && e.visual !== 'none';
-  const isBannerEffect = e => Boolean(e) && e.visual !== 'none' && (e.severity === 'critical' || e.event === 'STOP_APPROACHING' || (e.everyEvent === true && e.flow !== 'grouped'));
+  const isBannerEffect = e => Boolean(e) && e.visual !== 'none' && (e.severity === 'critical' || e.event === 'STOP_APPROACHING' || (e.everyEvent === true && e.flow !== 'grouped' && e.flow !== 'joined'));
   const api = {rowStop, alertId, isBannerEffect, isOpenEffect, PREFS_KEY, readSoundPrefs, soundPrefsValue, soundAction, soundButton, approachingIds, armRepeats, outputBus, toneLength, soundTimes, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
-    SOUND_PRIORITY, COALESCE_MS, coalesce, trySound, istHHMM, applyFlow, groupWords, handledIds,
+    SOUND_PRIORITY, COALESCE_MS, coalesce, trySound, istHHMM, applyFlow, groupWords, setupsWords, handledIds,
     OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, electSoundOwner, createSoundOwner, synth,
     MERGE_WINDOW_MS, sameEvent, mergeAlertLines, capLines};
   module.exports = api;

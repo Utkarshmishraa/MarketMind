@@ -13,6 +13,10 @@ export function WatchlistItems({items}) {
   return <ul className={styles.scanlist}>
     {items.map(i => <li key={i.symbol} data-testid="watchlist-item"><b>{i.symbol}</b>
       {i.direction ? <> <b data-testid="watchlist-direction">{i.direction}</b></> : null}
+      {i.live?.line ? <div data-testid="watchlist-live" data-state={i.live.state}><b>{i.live.line}</b></div> : null}
+      {i.live?.price ? <div className={styles.wlMuted} data-testid="watchlist-live-price">{i.live.price}</div> : null}
+      {i.live?.triggers.map(t => <div key={t} data-testid="watchlist-live-level">{t}</div>)}
+      {i.stretched ? <div data-testid="watchlist-stretched"><b>{i.stretched}</b></div> : null}
       {i.stretch ? <div data-testid="watchlist-stretch">{i.stretch}</div> : null}
       {i.why ? <div title={i.whyAll || undefined}>{i.why}</div> : null}
       {i.trigger ? <div>{i.trigger}</div> : null}
@@ -21,18 +25,6 @@ export function WatchlistItems({items}) {
       {i.gapNote ? <div>{i.gapNote}</div> : null}
     </li>)}
   </ul>;
-}
-
-/** T-3183: what the stretch rule took off the list, with the rule itself, so nothing leaves the list unsaid. */
-export function WatchlistLeftOut({items, rule}) {
-  if (!items.length) return null;
-  return <details data-testid="watchlist-left-out">
-    <summary>Left out as stretched: {items.map(i => i.symbol).join(', ')} · {OPEN_WORD}</summary>
-    {rule ? <p className={styles.wlMuted}>{rule}</p> : null}
-    <ul className={styles.scanlist}>
-      {items.map(i => <li key={i.symbol}><b>{i.symbol}</b>{i.direction ? ` ${i.direction}` : ''}{i.stretch ? <div>{i.stretch}</div> : null}</li>)}
-    </ul>
-  </details>;
 }
 
 /** T-3098: how the last closed list did on its day: the list's summary first, its record over time, then one small card
@@ -51,6 +43,7 @@ export function WatchlistResults({results, previous, note = '', heading = false}
     <div className={styles.wlShares}>
       {results.picks.map(r => <article key={r.symbol} className={styles.wlShare} data-testid="watchlist-result" data-verdict={r.verdict}>
         <header className={styles.wlHead}><b>{r.symbol}</b><span className={styles.wlWord}>{r.word}</span></header>
+        {r.move ? <p data-testid="watchlist-result-move"><b>{r.move}</b></p> : null}
         <p>{r.text}</p>
         {r.metrics.length ? <dl className={styles.wlMetrics}>
           {r.metrics.map(m => <div key={m.label}><dt>{m.label}</dt><dd>{m.value}</dd></div>)}
@@ -86,7 +79,6 @@ export default function TomorrowWatchlist({block}) {
     </summary>
     {v.gap ? <p>{v.gap}</p> : null}
     <WatchlistItems items={v.items} />
-    <WatchlistLeftOut items={v.leftOut} rule={v.stretchRule} />
     <StreamList text={v.streamText} names={v.streamNames} />
     {v.results ? <WatchlistResults results={v.results} previous={v.previous} note={v.resultNote} heading />
       : <>{v.resultNote ? <p data-testid="watchlist-result-note">{v.resultNote}</p> : null}{v.previous ? <p>{v.previous}</p> : null}</>}

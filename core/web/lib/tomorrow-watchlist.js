@@ -2,16 +2,40 @@
 // (components/desk/TomorrowWatchlist.jsx), the Dashboard card and the Morning brief line. Pure: no DOM, no fetch, no
 // clock; the ideas service decides the picks, the window (before the open only), every number and every sentence.
 // RESEARCH, advisory only: a pick is not an alert, an idea or an order.
+// Owner 7 Nov 2026: the move since the list, against the call. The service decides the phase, the price and every word
+// (ideas/tomorrow_watchlist_read.py live_pick); here it is only put in a line, with the shared number formats.
+import {fixed, signedNumber} from './ui-core/money.js';
 
 const str = v => (typeof v === 'string' ? v : v == null ? '' : String(v));
 const list = v => (Array.isArray(v) ? v : []);
 
+const isNum = v => typeof v === 'number' && Number.isFinite(v);
+
+/** '−1.2 % since Fri close · with the call'; the sign and the word say it, never a colour alone. */
+export function moveWords(m) {
+  if (!m || !isNum(m.pct)) return '';
+  return [`${signedNumber(m.pct, 1, ' %')} ${str(m.since)}`.trim(), str(m.word)].filter(Boolean).join(' · ');
+}
+
+/** One pick's live answer in lines. null before any answer. */
+export function liveView(l) {
+  if (!l || typeof l !== 'object') return null;
+  return {
+    state: str(l.state),
+    line: moveWords(l) || [str(l.note), str(l.word)].filter(Boolean).join(' · '),
+    price: isNum(l.price) ? `Price ${fixed(l.price)}, ${str(l.at)}` : '',
+    triggers: list(l.triggers).map(t => `Level ${fixed(t.level)}: ${str(t.state)}`),
+  };
+}
+
 /** One pick's lines, in the words the ideas service made (ideas/tomorrow_watchlist_read.py plain_pick). */
-export function pickView(p) {
+export function pickView(p, liveAnswer = null) {
   const plain = (p && p.plain) || {};
   return {
+    live: liveView(liveAnswer || (p && p.live)),
     symbol: str(p && p.symbol),
     direction: str(plain.direction),
+    stretched: str(plain.stretched),
     stretch: str(plain.stretch),
     why: str(plain.why),
     whyAll: str(plain.why_all),
@@ -37,6 +61,7 @@ export function resultsView(results) {
       symbol: str(r.symbol),
       verdict: str(r.verdict),
       word: str(r.verdict_word),
+      move: r.move && isNum(r.move.pct) ? `${[str(r.move.call), moveWords(r.move)].filter(Boolean).join(' · ')} · ${str(r.move.at)}` : '',
       text: str(r.verdict_text),
       also: list(r.also).map(str),
       ideas: str(r.ideas_text),
@@ -46,10 +71,11 @@ export function resultsView(results) {
 }
 
 /** The list's view, or null before any read. ``desk``: the Desk shows it only while the service says so (before the
- *  list's session opens). */
-export function watchlistView(block) {
+ *  list's session opens). ``live``: the page's live read (GET /premarket-plan/watchlist-live), used only for this list. */
+export function watchlistView(block, live = null) {
   if (!block || typeof block !== 'object') return null;
-  const items = list(block.picks).map(pickView).filter(i => i.symbol);
+  const moves = live && live.target_session === block.target_session && live.picks ? live.picks : {};
+  const items = list(block.picks).map(p => pickView(p, moves[p && p.symbol])).filter(i => i.symbol);
   return {
     title: str(block.title) || 'Tomorrow\'s watchlist',
     text: str(block.text) || 'Tomorrow\'s watchlist: not available',
@@ -59,10 +85,6 @@ export function watchlistView(block) {
     tone: block.state === 'UPCOMING' ? '' : 'mute',
     label: str(block.label) || 'RESEARCH',
     items,
-    // T-3183: the picks the stretch rule took off the list, and the rule, in the service's words
-    leftOut: list(block.left_out).map(p => ({symbol: str(p && p.symbol), direction: str(p && p.direction), stretch: str(p && p.stretch)}))
-      .filter(p => p.symbol),
-    stretchRule: str(block.stretch_rule),
     gap: block.gap && block.gap.line ? str(block.gap.line) : '',
     previous: block.previous ? str(block.previous.text) : '',
     resultNote: str(block.results && block.results.note),

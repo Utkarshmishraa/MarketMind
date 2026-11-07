@@ -133,6 +133,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
                 await asyncio.sleep(2)
 
     from trades.personal_trades import PersonalTracker, personal_router
+    from trades.pullback_read import pullback_router
     _personal = PersonalTracker(_repo)  # personal trades: the user's own positions, evidence only (PERSONAL)
     # T-261 (ADR-2): the Tracker's loops run under the same supervisor as the Orchestrator's: a crash is logged with its
     # traceback, recorded as an Operations incident (worker_failed) and restarted with back-off; heartbeats feed
@@ -239,6 +240,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     from trades.manual_trades import manual_trades_router
     app.include_router(manual_trades_router(_repo))  # T-166: evidence only, never a trading decision
     app.include_router(personal_router(_personal))  # personal trades: never a decision, never in risk_day
+    app.include_router(pullback_router(_personal))  # owner 7 Nov: the Pullback read panel, stored reads only
     from trades.at_open import holdings_router
     app.include_router(holdings_router(_personal))  # T-2959: the holdings at the GIFT NIFTY implied open (RESEARCH)
     from trades.analytics_router import analytics_router

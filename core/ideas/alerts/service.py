@@ -23,7 +23,7 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Iterable
 
-from ideas.alerts import config as service_config
+from ideas.alerts import config as service_config, signal_groups
 from ideas.alerts.model import (DISMISSED, DUPLICATE, ESCALATE, FIRE, NOOP, NOT_ALERT, NOTIFYING, OPEN_STATES,
                                        RANK, REFIRE, REFRESH, RESOLVE, SUPPRESS, Fact, alert_key, data_age, decide,
                                        effective_state, expires_at, legacy_alert_ids, parse_time, shown_kind, split_key,
@@ -358,11 +358,23 @@ def report_inbox_row(conn: sqlite3.Connection, item: dict, now: datetime | None 
     from ideas.alerts import facts
     if not has_tables(conn):
         return None
-    fact = facts.from_inbox(item, inbox_tiers() if acfg is False else acfg, now or _now())
+    tiers = inbox_tiers() if acfg is False else acfg
+    fact = facts.from_inbox(item, tiers, now or _now())
     if fact is None:
         not_alert_in(conn, item["event_id"], now)
         return None
-    return report_in(conn, tracked_idea(conn, linked_trade(conn, fact)), now, bus)
+    return report_in(conn, tracked_idea(conn, linked_trade(conn, grouped(conn, fact, now or _now(), (tiers or {}).get("signal_groups")))), now, bus)
+
+
+def grouped(conn: sqlite3.Connection, fact: Fact, now: datetime, cfg: dict | None) -> Fact:
+    """The fact with its stock and side's group (signal_groups); the first alert of the group lists a new setup, in place: no firing, no
+    acknowledgement cleared, one audit row."""
+    fact, grown = signal_groups.stamp_in(conn, fact, cfg)
+    if grown is not None:
+        lead, detail, name = grown
+        conn.execute("UPDATE alerts SET detail_json=?, last_seen_at=? WHERE alert_id=?", (_json(detail), _iso(now), lead))
+        _event(conn, lead, now, signal_groups.JOINED, fact, name)
+    return fact
 
 
 def tracked_idea(conn: sqlite3.Connection, fact: Fact) -> Fact:
@@ -467,6 +479,10 @@ def dismiss(conn: sqlite3.Connection, keys: Iterable[str], *, by: str = "operato
     keys = [str(k) for k in keys if str(k or "").strip()]
     mapping = resolve_keys(conn, keys)
     out = {"dismissed": [], "acked": [], "skipped": [k for k in keys if k not in mapping]}
+    # the one alert of a stock and side: clearing it clears the signals folded under it; each stays in history and on the Desk
+    for member in signal_groups.members_of(conn, set(mapping.values())):
+        keys.append(member)
+        mapping[member] = member
     rows, _ = _rows_and_refs(conn, set(mapping.values()))
     done: set[str] = set()
     for key in keys:

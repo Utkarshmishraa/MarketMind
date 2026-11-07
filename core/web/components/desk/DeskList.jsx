@@ -217,6 +217,7 @@ export default function DeskList({desk, selected, flash = null, glossary, onSele
     <SideNav ref={host} label="Desk list" className={styles.lists} testid="desk-list" data-phase={phase} data-drawer-keep={CHART_DRAWERS}
       controls={controls} controlsLabel="Desk views">
       <OpenTradesLink riskDay={riskDay} />
+      {M.myStrategySides(desk.mySignals) ? <p className={styles.lanesum} data-testid="my-strategy-sides">{M.myStrategySides(desk.mySignals)}</p> : null}
       {mineCount || mineOnly ? <button type="button" className="ui-btn" aria-pressed={mineOnly} data-testid="my-strategy-filter" onClick={() => setMineOnly(on => !on)}>
         {mineOnly ? 'Show all ideas' : `My strategy only (${mineCount})`}</button> : null}
       {M.assetSections(lanes).map((sec, i) => {

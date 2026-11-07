@@ -1,0 +1,88 @@
+// Owner 7 Nov 2026: the Pullback read panel. Old code: no panel, no alert kinds. Mocked bodies, SIMULATED.
+import {describe, expect, it} from 'vitest';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {PullbackView, answerWords, factRows} from '../components/personal/PullbackRead.jsx';
+import alertsFx from '../lib/desk-logic/alerts-fx.js';
+
+const FACTS = {
+  clock_and_line: {timeframe: '15m', line: 3233, underlying_now: 3240, distance_atr: 0.2, other_timeframe: {timeframe: '5m', line: 3250}},
+  candle: {at_ist: '11:30', close: 3240, low: 3225, closed_back_over_line: true},
+  volume_on_dip: {ratio_to_prior: 0.6, source: 'traded'}, depth_under_line: {atr: 0.2},
+  nifty: {trend_same_way: true, above_its_line: true}, sector: {available: false, why: 'no stock-to-sector list is held'},
+  daily_trend: {same_way: true}, weekly_trend: {available: false, why: 'weekly candles not held'},
+  futures_oi: {available: false, why: 'not held'},
+  premium_change: {since_entry: -20, price: -17, decay: -2, iv: -1, basis: 'modelled at the entry IV'},
+  time_left: {clock_ist: '11:40', session_minutes_left: 230, sessions_to_expiry: 16},
+  own_record: {trade_type: 'OPTION CE bought', won: 3, closed: 10, days: 60, net_rupees: -1200},
+  book: {open_legs: 8, open_rupees: 287000, delta_rupees: 9000000, legs_without_delta: 0},
+  gift: {available: false, why: 'the market is open, so GIFT is not read'},
+  proves_it_wrong: {failure_level: 3213, words: 'A 15m close below 3,213.00'},
+};
+const body = read => ({limit_seconds: 120, note: 'Read of the facts by AI.', tested_record: 'Tested record: no better than random.',
+  reads: read ? [{read_id: 'r1', timeframe: '15m', at: '2026-11-09T06:10:00+00:00', facts: FACTS, record_line: 'AI record: no record yet', ...read}] : []});
+const html = read => renderToStaticMarkup(<PullbackView body={body(read)} />);
+
+describe('Pullback read panel', () => {
+  it('shows the rule facts, the failure level, the record and the tested record while the answer is coming', () => {
+    const out = html({state: 'PENDING'});
+    expect(out).toContain('AI read coming, up to 120 s');
+    expect(out).toContain('A 15m close below 3,213.00');
+    expect(out).toContain('AI record: no record yet');
+    expect(out).toContain('Tested record: no better than random.');
+    expect(out).toContain('closed back over the line');
+  });
+
+  it('a failed read says so and the facts stand', () => {
+    const out = html({state: 'NOT_AVAILABLE', reason: 'AI read not available'});
+    expect(out).toContain('AI read not available');
+    expect(out).toContain('A 15m close below 3,213.00');
+    expect(out).toContain('NIFTY');
+  });
+
+  it('a rejected read says why and shows no read', () => {
+    const out = html({state: 'REJECTED', reason: 'AI read rejected: this line cites no fact'});
+    expect(out).toContain('AI read rejected: this line cites no fact');
+    expect(out).not.toContain('HOLDING');
+  });
+
+  it('a read names its provider, its lines and the bad record as it is', () => {
+    const out = html({state: 'READY', read: 'FAILING', confidence: 'low', provider: 'local', model: 'qwen3:8b', seconds: 8.2,
+      why: [{text: 'The candle did not close back.', cites: ['candle']}], record_line: 'AI record: 2 of 20 right, same day. Line held 15 of 20 anyway'});
+    expect(out).toContain('FAILING, low confidence');
+    expect(out).toContain('AI: local (qwen3:8b), 8 s');
+    expect(out).toContain('The candle did not close back.');
+    expect(out).toContain('AI record: 2 of 20 right');
+  });
+
+  it('an add suggestion carries its arithmetic, the cap label and the averaging words', () => {
+    const out = html({state: 'READY', read: 'HOLDING', confidence: 'low', why: [],
+      add: {words: 'You could add 1 lot. This averages a losing option: new average 93.33.', cap_lots: 1, cap_label: 'UNCALIBRATED'}});
+    expect(out).toContain('You could add 1 lot. This averages a losing option');
+    expect(out).toContain('Cap 1 lot, UNCALIBRATED');
+  });
+
+  it('a fact not held says why, never a softer read', () => {
+    const rows = Object.fromEntries(factRows(FACTS));
+    expect(rows['Futures open interest']).toBe('not available: not held');
+    expect(rows['Day and week']).toBe('Day: your way. Week: not available: weekly candles not held');
+    expect(rows['Premium since entry']).toContain('price −17.00, decay −2.00, IV −1.00');   // the one shared signed format (lib/ui-core/money.js)
+  });
+
+  it('earlier reads each show their IST time', () => {
+    const b = body({state: 'READY', read: 'HOLDING', confidence: 'low', why: []});
+    b.reads.push({read_id: 'r0', timeframe: '5m', at: '2026-11-09T05:40:00+00:00', state: 'NOT_AVAILABLE'});
+    expect(renderToStaticMarkup(<PullbackView body={b} />)).toContain('11:10 5m: AI read not available');
+  });
+
+  it('no read yet says when one starts', () => {
+    expect(html(null)).toContain('No read yet');
+    expect(answerWords({state: 'NOT_AVAILABLE'}, 120)).toBe('AI read not available');
+  });
+
+  it('every pullback alert kind has one effect, and it is not a stop siren', () => {
+    const {alert_types: types, events} = alertsFx.CONFIG;
+    for (const kind of ['PULLBACK_READ', 'PULLBACK_HOLDING', 'PULLBACK_FAILING', 'PULLBACK_UNCLEAR']) expect(types[kind]).toBe('PULLBACK_READ');
+    expect(events.PULLBACK_READ.sound).toBe('consider');
+    expect(events.PULLBACK_READ.stopRelated).toBeFalsy();
+  });
+});

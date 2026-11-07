@@ -314,6 +314,260 @@ settings:
     retrieved: '2026-10-22'
   note: 'T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal. CM_CAS.open resolves to 09:15 in config/session_schedule.yaml (NSE-CAS-2026-08 era).'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.pullback_read_run
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: enabled
+  default: true
+  label: 'Pullback read: on or off'
+  meaning: 'OWNER DECISION 7 Nov 2026 (docs/DECISIONS.md, AI assists on live positions): a held position near its 20 EMA in a trend the same way starts one AI read of the rule facts. No edge was found at the line (ema-pullback-stops.txt); every read is scored and states its record. false stops new reads; stored reads stay. It starts a read, never an order or a gate.'
+  unit: true/false
+  range: 'true / false'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'trades/pullback_read.py PullbackWatch.tick.'
+  decided_by: USER
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the owner''s switch.'
+- id: rules.pullback_read_band_atr
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: band_atr
+  default: 0.5
+  label: 'Pullback read: how near the line, in ATR'
+  meaning: 'Owner 7 Nov 2026: within this many ATR of the 5 or 15 minute 20 EMA starts a read; the same distance past the line is the level that proves it wrong. The study''s definition, fixed before any result was read; no edge found, so it starts a read only.'
+  unit: ATR
+  range: '0.1 to 2'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'shared/contracts/ema_pullback.py near.'
+  decided_by: USER
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: owner''s value, tested as no better than a random time.'
+- id: rules.pullback_read_add_cap_lots
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: add_cap_lots
+  default: 1
+  label: 'Pullback read: hard cap on an add suggestion, in lots'
+  meaning: 'Owner 7 Nov 2026 asked for a hard cap and the label UNCALIBRATED. A read naming more lots than this is rejected and says so; 0 offers no add. The tested add had a worst day 86 % larger. It is words for the owner to weigh, never an order.'
+  unit: lots
+  range: '0 to 20'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ai/src/aiad/intelligence/pullback.py check_answer.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: 1 is the lead''s cautious starting value, no replay behind it.'
+- id: rules.pullback_read_ai_limit_seconds
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: ai_limit_seconds
+  default: 120
+  label: 'Pullback read: the stated time limit for the AI'
+  meaning: 'Past this the read says AI read not available and the rule facts stand. Queue wait and model time together.'
+  unit: seconds
+  range: '10 to 300'
+  risk_class: DISPLAY
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  enforcement_evidence: 'ai/src/aiad/api/pullback_routes.py create_read.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'Operations value; no exchange, SEBI or broker source applies.'
+- id: rules.pullback_read_timeframes
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: timeframes
+  default: 
+  - 5m
+  - 15m
+  label: 'Pullback read: which clocks start a read'
+  meaning: 'Owner 7 Nov 2026: the 5 and 15 minute 20 EMA.'
+  unit: list
+  range: '5m, 15m'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'shared/contracts/ema_pullback.py line_state.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
+- id: rules.pullback_read_trend_fast
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: trend.fast
+  default: 20
+  label: 'Pullback read: the line'
+  meaning: 'The EMA a dip comes to, and the fast side of the trend.'
+  unit: bars
+  range: 'whole number'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'shared/contracts/ema_pullback.py line_state.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
+- id: rules.pullback_read_trend_slow
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: trend.slow
+  default: 50
+  label: 'Pullback read: the trends slow EMA'
+  meaning: 'Trend the same way: EMA20 over EMA50, the studys definition.'
+  unit: bars
+  range: 'whole number'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'shared/contracts/ema_pullback.py line_state.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
+- id: rules.pullback_read_trend_rising_bars
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: trend.rising_bars
+  default: 5
+  label: 'Pullback read: how far back the line must have risen'
+  meaning: 'Trend the same way also needs EMA20 above its value this many closed candles ago.'
+  unit: bars
+  range: 'whole number'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'shared/contracts/ema_pullback.py line_state.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
+- id: rules.pullback_read_atr_period
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: atr_period
+  default: 14
+  label: 'Pullback read: the ATR'
+  meaning: 'Wilder ATR of the same clock, for the band and the failure level.'
+  unit: bars
+  range: 'whole number'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'shared/contracts/ema_pullback.py line_state.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
+- id: rules.pullback_read_volume_recent_bars
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: volume_on_dip.recent_bars
+  default: 3
+  label: 'Pullback read: volume, recent candles'
+  meaning: 'The studys volume falling on the dip: these candles against those before.'
+  unit: bars
+  range: 'whole number'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'trades/pullback_read.py volume_fact.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
+- id: rules.pullback_read_volume_prior_bars
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: volume_on_dip.prior_bars
+  default: 10
+  label: 'Pullback read: volume, candles before'
+  meaning: 'The candles the recent volume is set against.'
+  unit: bars
+  range: 'whole number'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'trades/pullback_read.py volume_fact.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
+- id: rules.pullback_read_max_pending_reads
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: max_pending_reads
+  default: 3
+  label: 'Pullback read: reads waiting at once'
+  meaning: 'A position with a read waiting starts no second, and at most this many wait on the model, so the queue cannot grow in a market-wide dip.'
+  unit: reads
+  range: 'whole number'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'trades/pullback_read.py _trigger_pass.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
+- id: rules.pullback_read_own_record_days
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: own_record_days
+  default: 60
+  label: 'Pullback read: look-back of your own record'
+  meaning: 'The owners closed legs of this trade type shown as a fact.'
+  unit: days
+  range: 'whole number'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'trades/pullback_read.py own_record_fact.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
+- id: rules.pullback_read_tested_record
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: tested_record
+  default: "Tested record: over 7.5 years a touch of the line was no better than a random time; on 15 live sessions a wider stop and an added lot had a worst day 86 % larger."
+  label: 'Pullback read: the tested record line'
+  meaning: 'Always shown beside a read and any add suggestion (ema-pullback-stops.txt, 7 Nov 2026; docs/DECISIONS.md).'
+  unit: text
+  range: 'not empty'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'trades/pullback_read.py panel.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
 - id: rules.my_strategies_run
   group: rules
   source:
@@ -586,6 +840,72 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Owner report 5 Nov 2026 13:05 (NIFTY NOV 24500 CE: targets all passed at 09:15 still shown hours later). The rule (extend by 1 R steps, 3 ahead, R from the first entry) is the lead''s product decision of the same day; no replay evidence yet. Read by trades/target_extension.py.'
+- id: rules.stop_read
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: exits.stop_read
+  default:
+    confirm_prints: 2
+    stale_trade_seconds: 60
+    book_max_age_seconds: 30
+    opening_wait_seconds: 60
+    quote_retry_seconds: 15
+  label: What counts as a believable price for a stop on a held trade
+  meaning: A read through the stop of a held trade is the stop only on the best bid (best ask for a short) through it, or on this many trades in a row through it. An old price, one small trade, or a lagging positions read raises one "price not believable" alert and keeps being read. The first seconds after the open wait, then are judged afresh.
+  unit: block
+  range: confirm_prints 1 or more; seconds 0 or more
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3194, owner report 7 Nov 2026. First values, no replay of the book exists (bids of stock options are not stored). The opening wait is from stored stops 15 Oct - 5 Nov: 10 of 16 opening stops came back inside a minute and no more by 10 minutes; a small sample in one rally. Read by trades/stop_read.py.'
+- id: rules.position_alerts
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: exits.position_alerts
+  default:
+    deeper_r: 0.5
+  label: When a stop already reported sounds once more on a held trade
+  meaning: One state per held position; only a change of state sounds and every event stays in the position's Events. A stop level already reported today sounds once more only when the price has gone this many R further past it.
+  unit: block
+  range: deeper_r above 0
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3194, owner report 7 Nov 2026 ("our system keeps buzzing"). A first value so a folded re-hit is never silence on a real fall; no replay evidence. Read by trades/position_state.py.'
+- id: rules.at_the_line
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: exits.at_the_line
+  default:
+    band_atr: 0.5
+    trend_lookback_bars: 5
+    ema_fast: 20
+    ema_slow: 50
+    atr_period: 14
+    history_days_5m: 12
+    history_days_15m: 30
+    read_timeout_seconds: 2
+    measured_words: "Measured on calls in one rally: back to entry the same day 10 of 20 at the line, 11 of 88 away. Over 7.5 years of history a touch of the line did no better than a random time."
+  label: The at-the-line fact on a stop alert
+  meaning: When a stop event of a held position happens within this many ATR of the underlying's 5 or 15 minute 20 EMA, in a trend the position's way, the alert names the line and the measured fact and says it is not a reason to hold. Information only; nothing is added, sized or held by it.
+  unit: block
+  range: every number above 0
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3194, owner report 7 Nov 2026. The definitions are the 7 Nov stop study''s; the tested results show no edge from holding or adding at the line, so this is a fact on the alert, never a rule. Read by trades/at_line.py.'
 - id: rules.restart_after_stop
   group: rules
   source:
@@ -4752,6 +5072,24 @@ settings:
     - 2
     require_output: true
     critical: true
+  - name: session_backfill
+    module: backtest.tools.session_backfill
+    depends_on:
+    - market-data
+    args:
+    - --session
+    - '{session}'
+    - --max-reads
+    - '1200'
+    schedule:
+      after_close_minutes: 30
+      hold: night
+    not_before: day_bars_final
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 2400
+    max_retries: 0
+    kite_heavy: true
   - name: data_coverage
     module: backtest.core.coverage
     args: []
@@ -4890,6 +5228,33 @@ settings:
     timeout_seconds: 2400
     max_retries: 0
     kite_heavy: true
+  - name: alert_confidence
+    module: ideas.alert_confidence_job
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 300
+    max_retries: 0
+    kite_heavy: false
+  - name: pullback_outcomes
+    module: jobs.pullback_outcomes
+    depends_on:
+    - market-data
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 1
+    kite_heavy: true
+    require_output: false
   - name: research_loop
     module: ideas.research_loop
     args:
@@ -5334,9 +5699,7 @@ settings:
     near_atr: 0.3
     narrow_range_sessions: 7
     high52_within_pct: 3.0
-    stretch_rule:
-      leave_out_from_ema20_pct: 10.0
-      evidence: "On 1,679 past sessions (lists rebuilt from day candles, the share's move after fees, not option results) such picks made -0.39% a trade next session, the rest -0.13%. Not calibrated: the rule is new and the kept picks also lost on this measure."
+    stretched_flag_from_ema20_pct: 10.0
     scores:
       near_level: 1.0
       narrow_range: 1.0
@@ -5347,14 +5710,14 @@ settings:
   label: Tomorrow's watchlist (size and daily cut-offs)
   meaning: 'T-2771 (owner 5 Nov 2026): after the close the F&O stocks and indices are ranked on their closing facts with the scanner shortlist scoring plus these daily facts (close near the day high / low within near_atr ATR, the narrowest range of narrow_range_sessions sessions, the equity setup detectors, within high52_within_pct of the 52-week high, next-session results / expiries; points per fact in scores) and the top_n are the next session list shown in the Morning brief, on the Desk before the open and on the Dashboard. RESEARCH, advisory only: it never creates, approves, sizes or orders anything.'
   unit: block
-  range: 'top_n 1-50; near_atr 0-2; narrow_range_sessions 2-20; high52_within_pct 0-20; stretch_rule.leave_out_from_ema20_pct 1-50; scores >= 0'
+  range: 'top_n 1-50; near_atr 0-2; narrow_range_sessions 2-20; high52_within_pct 0-20; stretched_flag_from_ema20_pct 1-50; scores >= 0'
   risk_class: DISPLAY
   status: UNCALIBRATED
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/tomorrow_watchlist.py: display only; no gate, sizing or order path reads it.'
   decided_by: ARCHITECT
   how_to_change: 'Edit core/config/tomorrow_watchlist.yaml outside the freeze window; ask Claude, the change is logged. The next after-close list uses it.'
-  note: 'No source or measurement fixes these yet; each list records which picks became ideas next session and how they ended (the measurement), so UNCALIBRATED. T-3183 stretch_rule: tested on rebuilt lists, figures in the file.'
+  note: 'No source or measurement fixes these yet; each list records which picks became ideas next session and how they ended (the measurement), so UNCALIBRATED. T-3183 stretched_flag_from_ema20_pct: a card flag only, the pick stays on the list; the removal test is in backtest/research_trials.jsonl.'
 - id: ops.ideas_scanner_gap_pct
   group: engine
   source:
@@ -6145,8 +6508,13 @@ settings:
       - STOP_NEAR
       - EARLY_EXIT_WARNING
       - PLAN_EXIT_NEAR
+      - STOP_PRICE_DOUBT
       - WATCH_LOST
       - ENTRY_DETECTED
+      - PULLBACK_READ
+      - PULLBACK_HOLDING
+      - PULLBACK_FAILING
+      - PULLBACK_UNCLEAR
     idea_action:
       categories:
       - OPTION_IDEA
@@ -6359,7 +6727,22 @@ settings:
         EARLY_EXIT_WARNING: 3600
         LIQUIDITY_WORSENED: 900
         LIQUIDITY_IMPROVED: 900
+        PULLBACK_HOLDING: 0
+        PULLBACK_FAILING: 0
+        PULLBACK_UNCLEAR: 0
     supersedes:
+      PULLBACK_HOLDING:
+      - PULLBACK_READ
+      - PULLBACK_FAILING
+      - PULLBACK_UNCLEAR
+      PULLBACK_FAILING:
+      - PULLBACK_READ
+      - PULLBACK_HOLDING
+      - PULLBACK_UNCLEAR
+      PULLBACK_UNCLEAR:
+      - PULLBACK_READ
+      - PULLBACK_HOLDING
+      - PULLBACK_FAILING
       ACTIVATED:
       - IDEA
       - NEW_IDEA
@@ -6469,6 +6852,65 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'User request 9 Oct 2026 (live client demo). 3 bars = 15 min = ideas.yaml staged.watch_hold_minutes; 1.0 ATR(5m) = one bar''s average true range (Wilder). Both UNCALIBRATED; replay before trusting them. T-1023 (18 Oct 2026): replayed on a price-only proxy of the NIFTY direction (the real context series was never stored) over 10 years of 5-minute bars, pre-registered, holdout Feb 2023 to Oct 2026 (914 sessions). The shown side has a small but real directional edge (current 3 bars / 1.0 ATR: +0.80 bp over 60 minutes, 95% interval 0.18 to 1.43, passes Holm); the whole grid of confirm bars and band is flat, no cell beats the current one, and the hysteresis cuts flips from about 14 to 3 a day. So the values are neither fitted nor wrong; they stay as chosen and are not changed. Proxy only: repeat on the real context series when enough sessions are recorded. Study: docs/reviews/2026-10/t1023-calibration-study.md.'
+- id: alerts.signal_groups
+  group: alerts
+  source:
+    kind: yaml
+    file: core/config/alerts.yaml
+    path: signal_groups
+  default:
+    window_seconds: 1800
+  label: One alert per stock and side for My strategies
+  meaning: 'Owner 7 Nov 2026. My strategy signals of several rows on one stock and side within this window of the first are one alert that lists the setups; a further row joining updates it in place with no new sound. Every signal keeps its idea, Desk card, alert record and its own row''s forward result. Loudness only: nothing is blocked, ranked or sized by it.'
+  unit: block
+  range: 'window_seconds > 0'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Chosen on a replay of the 23 rows over 16 stored sessions, 15 Oct - 6 Nov 2026, one month, mocked premium: 378 alerts a day to 320 at 30 minutes (5 min 350, 60 min 310). An invalid block costs the grouping only.'
+- id: alerts.alert_filter
+  group: alerts
+  source:
+    kind: yaml
+    file: core/config/alerts.yaml
+    path: alert_filter
+  default:
+    enabled: false
+    rung: null
+    pick: first
+    max_open_per_side: 0
+    switches:
+      spread: half-spread <= 1.5 %
+  label: The alert filter (which ideas may sound)
+  meaning: 'Owner 7 Nov 2026. OFF until the owner picks a ladder option. When on: one contract once a session, one open alert per stock and side, option liquidity, then the switches of the chosen option. A filtered idea stays in the record, keeps its forward result and shows on the Why no alert list with its reason; it only does not sound or notify.'
+  unit: block
+  range: 'pick first or tightest; max_open_per_side a whole number; switches: values of ideas.alerts.alert_filter.SWITCHES, spread required'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Search and figures: local-data/reviews/2026-11-07-system-review/alert-noise-search.txt, 16 sessions of one rising month plus modelled history, backtest.tools.alert_noise_search. An invalid block means off.'
+- id: alerts.alert_confidence
+  group: alerts
+  source:
+    kind: yaml
+    file: core/config/alerts.yaml
+    path: alert_confidence
+  default:
+    enabled: true
+  label: The confidence label on idea alerts
+  meaning: 'Owner 7 Nov 2026. A label on every option idea alert: how often alerts like it reached the first target before the stop, with an interval, sample, net rupees and sessions. Too few alerts says so. Nothing decides on it.'
+  unit: block
+  range: 'enabled true or false'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Calibration on later sessions: local-data/reviews/2026-11-07-system-review/alert-noise-search.txt. Figures: config/alert_confidence_seed.json, then the nightly job alert_confidence.'
 - id: alerts.idea_flow
   group: alerts
   source:
@@ -7969,6 +8411,9 @@ settings:
       - -ideas.yaml:staged.index_target_atr
       - -ideas.yaml:staged.index_targets
       - ideas.yaml:exits
+      - -ideas.yaml:exits.stop_read
+      - -ideas.yaml:exits.position_alerts
+      - -ideas.yaml:exits.at_the_line
       - ideas.yaml:entry_timing
       - ideas.yaml:ambiguous_bar_rule
     STAGED_BREAKDOWN:
@@ -7978,6 +8423,9 @@ settings:
       - -ideas.yaml:staged.index_target_atr
       - -ideas.yaml:staged.index_targets
       - ideas.yaml:exits
+      - -ideas.yaml:exits.stop_read
+      - -ideas.yaml:exits.position_alerts
+      - -ideas.yaml:exits.at_the_line
       - ideas.yaml:entry_timing
       - ideas.yaml:ambiguous_bar_rule
     INTRADAY_BREAKOUT:
@@ -7985,12 +8433,18 @@ settings:
       keys:
       - ideas.yaml:options
       - ideas.yaml:exits
+      - -ideas.yaml:exits.stop_read
+      - -ideas.yaml:exits.position_alerts
+      - -ideas.yaml:exits.at_the_line
       - ideas.yaml:ambiguous_bar_rule
     INTRADAY_BREAKDOWN:
       label: intraday-v1
       keys:
       - ideas.yaml:options
       - ideas.yaml:exits
+      - -ideas.yaml:exits.stop_read
+      - -ideas.yaml:exits.position_alerts
+      - -ideas.yaml:exits.at_the_line
       - ideas.yaml:ambiguous_bar_rule
     INDEX_LEVELS:
       label: index-levels-v1
@@ -8431,6 +8885,8 @@ code_constants:
      meaning: "T-2756: the sessions of the backtest liquidity universe's traded-value mean, the same 20 the live rule averages (ideas.ideas.equity.daily_contexts, min_avg_turnover_cr); a house value, no exchange source"}
   - {file: core/broker/src/services/signal_params.py, name: SIGNAL_PARAMS, class: TRADING_VALUE, value: {"breakout_score_threshold": 1.2, "buy_score_threshold": 0.75, "buy_watch_score_threshold": 0.4, "watch_score_threshold": 0.1, "watch_negative_score_threshold": -0.35, "book_profit_watch_score_threshold": -0.75, "sell_score_threshold": -1.2, "actionable_confidence_floor": 0.8, "informational_confidence_floor": 0.72, "actionable_confidence_relax_max": 0.08, "actionable_confidence_tighten_max": 0.04, "breakout_volume_floor": 1.3, "breakout_volume_relax_max": 0.3, "breakout_volume_tighten_max": 0.3, "partial_confidence_margin": 0.04, "partial_volume_margin": 0.2, "rsi_oversold_strong_weight": 0.3, "rsi_oversold_weight": 0.15, "rsi_neutral_weight": 0.05, "rsi_overbought_weight": 0.2, "rsi_overbought_strong_weight": 0.3, "macd_positive_weight": 0.3, "sma200_trend_weight": 0.25, "sma50_trend_weight": 0.2, "sma20_trend_weight": 0.15, "bollinger_extreme_weight": 0.2, "support_proximity_weight": 0.2, "resistance_proximity_weight": 0.2, "breakout_confirmation_weight": 0.65, "breakout_confirmation_volume_ratio": 1.5, "breakout_confirmation_pct_change": 2.5, "entry_adverse_day_watch_pct": -2.0, "entry_adverse_day_block_pct": -5.0, "entry_risk_reward_watch_floor": 1.5, "entry_risk_reward_block_floor": 1.0, "entry_resistance_gap_watch_pct": 2.0, "entry_resistance_gap_block_pct": 1.0, "entry_day_chase_watch_pct": 6.0, "entry_day_chase_block_pct": 9.0, "entry_rsi_watch_threshold": 75.0, "entry_rsi_block_threshold": 80.0, "entry_exceptional_volume_ratio": 3.0, "entry_exceptional_breakout_quality_floor": 0.8, "confidence_penalty_rsi_watch_threshold": 75.0, "confidence_penalty_rsi_block_threshold": 85.0, "confidence_penalty_day_move_watch_pct": 8.0, "confidence_penalty_day_move_block_pct": 15.0, "confidence_penalty_support_distance_watch_pct": 8.0, "confidence_penalty_support_distance_block_pct": 12.0, "confidence_penalty_near_52w_high_pct": 1.5, "confidence_penalty_rsi_watch": 0.06, "confidence_penalty_rsi_block": 0.12, "confidence_penalty_day_move_watch": 0.06, "confidence_penalty_day_move_block": 0.12, "confidence_penalty_support_distance_watch": 0.05, "confidence_penalty_support_distance_block": 0.1, "confidence_penalty_near_52w_high": 0.05, "confidence_penalty_exceptional_relief_factor": 0.5, "breakout_close_buffer_pct": 0.15, "breakout_close_near_high_pct": 1.5, "breakout_quality_confidence_floor": 0.76, "breakout_market_breadth_floor": 0.48, "breakout_sector_strength_floor": 0.5, "indicator_single_cap": 0.35}, status: UNCALIBRATED,
      meaning: "T-2455 (owner 30 Oct 2026): the server technical-scan score weights, entry-gate limits and alert confidence floors (market_data_service, ticker_intelligence_service). Frozen at the last calibrated state (the code defaults; the live parameter store held no saved profile) when the old signal calibration stack was retired; no primary source, never backtest certified, so UNCALIBRATED and advisory scan context only"}
+  - {file: core/ideas/tomorrow_watchlist.py, class: PROTOCOL, names: ["MORNING_WAIT"],
+     reason: "T-3190: the exit code that tells the jobs loop the settled scan is not saved yet; no trading value"}
   - {file: core/ideas/backtest_freshness.py, name: PARTIAL_CURRENT_MAX_SHORT_SERIES, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
      meaning: "T-2079: up to this many series a few bars short in the newest session, backtest results read current with a note"}
   - {file: core/ideas/alert_review.py, name: TAPE_WINDOW_S, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
@@ -8720,6 +9176,9 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/service.py, class: OPERATIONS, names: ["EQUITY_COMMIT_CHUNK", "FAST_QUOTE_MAX_AGE_S", "FIVE_MINUTE_WINDOW_DAYS", "OPTION_LANE_CHUNK", "OPTION_LANE_SESSIONS", "SECOND_LOOK_WAIT_S", "STOP_WATCH_RECOVER_S", "STOP_WATCH_REPORT_S", "UNTRACKED_SWEEP_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/alert_confidence_job.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"], reason: "T-3200: the job's exit code for a missing database, the jobs runner's convention."}
+  - {file: core/ideas/alerts/alert_confidence.py, class: DISPLAY, names: ["DRAWS", "ROUND_TO", "SEED_RNG"], reason: "T-3200: how the confidence label's interval is drawn and rounded for the screen; a label, nothing decides on it."}
+  - {file: core/ideas/alerts/alert_filter.py, class: OPERATIONS, names: ["QUOTE_MAX_AGE_S"], reason: "T-3200: a quote older than this at the alert is no quote; default-off filter, UNCALIBRATED, an unknown fails closed."}
   - {file: core/ideas/ideas/my_strategies.py, class: OPERATIONS, names: ["TOP_NUMBERS"],
      reason: "T-3144: the ranges a value of my_strategies.yaml is checked against; the values are in the file."}
   - {file: core/ideas/ideas/my_strategies.py, class: OPERATIONS, names: ["LIVE_HOLD_SESSIONS"],
@@ -8732,7 +9191,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/staged.py, class: PROTOCOL, names: ["LEVEL_INPUTS_VERSION"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
-  - {file: core/ideas/ideas/stream_leases.py, class: OPERATIONS, names: ["LEASE_TTL_S", "MAX_PER_CALL", "PICK_LEASE_TTL_S", "PICK_RENEW_S", "TIMEOUT_S"],
+  - {file: core/ideas/ideas/stream_leases.py, class: OPERATIONS, names: ["LEASE_TTL_S", "MAX_PER_CALL", "PICK_LEASE_TTL_S", "PICK_RENEW_S", "STOCK_LEASE_MAX", "TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/ws_quotes.py, class: OPERATIONS, names: ["MAX_TOKENS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -8788,8 +9247,10 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/tomorrow_watchlist_read.py, class: DISPLAY, names: ["REASONS_SHOWN"],
      reason: "T-3098: how many reasons a watchlist pick shows before 'And N more'; words only"}
-  - {file: core/ideas/tomorrow_watchlist_result.py, class: DISPLAY, names: ["ADJUSTED_PCT", "HISTORY_LISTS", "USUAL_VOLUME_SESSIONS"],
-     reason: "T-3098: how a closed watchlist is described on the screen (when stored prices read as re-adjusted, how many lists the over-time line covers, the 20 sessions of the usual volume as equity avg_volume20); no gate, sizing or order path reads them"}
+  - {file: core/ideas/tomorrow_watchlist_result.py, class: DISPLAY, names: ["CLOSE_CORRECTED_PCT", "HISTORY_LISTS", "USUAL_VOLUME_SESSIONS"],
+     reason: "T-3098: how a closed watchlist is described on the screen (when the card says a close was corrected after the list, how many lists the over-time line covers, the 20 sessions of the usual volume as equity avg_volume20); no gate, sizing or order path reads them"}
+  - {file: core/ideas/premarket_plan_router.py, class: OPERATIONS, names: ["WATCHLIST_LIVE_CACHE_S", "CROSSING_RETRY_S", "QUOTE_DEADLINE_S"],
+     reason: "owner 7 Nov: the watchlist's live read: how long tabs share one answer, how soon a crossed level's minute is asked again, the wait for the quote batch; load control, no trading value"}
   - {file: core/ideas/tomorrow_watchlist_result.py, class: OPERATIONS, names: ["BARS_LOOKBACK_DAYS"],
      reason: "T-3098: calendar days of stored day candles one read fetches before the oldest list; a read size"}
   - {file: core/ideas/strategy_register.py, class: PROTOCOL, names: ["SCHEMA"],
@@ -8898,6 +9359,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/trades/api.py, class: OPERATIONS, names: ["_LOOP_SILENCE", "_PERSONAL_SILENCE_MIN"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/trades/pullback_replay.py, class: OPERATIONS, names: ["HISTORY_CANDLES"],
+     reason: "Off-market measuring tool only: candles of history behind each line in the replay, long past what an EMA50 remembers of its seed; no trading value."}
   - {file: core/trades/at_open.py, class: OPERATIONS, names: ["CACHE_SECONDS"],
      reason: "T-2764: how long the GIFT NIFTY estimate read from market-data is kept (it changes at most every 5 min): a cache, no trading value"}
   - {file: core/trades/target_extension.py, class: OPERATIONS, names: ["MAX_NEW"],
@@ -8912,6 +9375,8 @@ code_constants:
      reason: "how much is shown on screen (rows, characters): no trading value"}
   - {file: core/trades/order_history.py, class: OPERATIONS, names: ["WAIT_CUT_S", "WAKE_MIN_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/trades/position_state.py, class: OPERATIONS, names: ["FOLDED"],
+     reason: "a status value of personal_events.delivered (kept in History, not sent to the alert service): plumbing with no trading value"}
   - {file: core/trades/personal_rules.py, class: DISPLAY, names: ["OWN_PLAN_SOURCE_MAX"],
      reason: "how much is shown on screen (rows, characters): no trading value"}
   - {file: core/trades/personal_trades.py, class: OPERATIONS, names: ["OFFHOURS_BACKOFF_MAX", "POLL_FLOOR_SECONDS"],

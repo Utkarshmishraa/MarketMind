@@ -21,6 +21,7 @@ from ideas.ideas.messages import (DERIVATION_KEY, IDEA_LINES_KEY, LATE_DETAIL_KE
                                   NOT_OFFERED_EVENT, render)
 from shared.contracts.money import rupee_price
 from ideas.ideas import first_sight, my_strategies, paper_trials
+from shared.contracts.kite_names import index_root
 from ideas.ideas.series import IST, Bar
 from ideas.inbox import ALERT_ONLY, HELD_BACKTEST, Inbox
 from ideas.sqlite_rows import SchemaCache, rows_at_once
@@ -399,6 +400,10 @@ def _link_contract(item: dict, idea: dict | None) -> dict:
     return contract
 
 
+def _no_quote(_tradingsymbol: str | None) -> None:
+    return None
+
+
 class IdeaStore:
     # T-586: the Orchestrator's SSE bus (ideas.events.attach); None = silent (replay stores, tests).
     change_bus = None
@@ -412,6 +417,9 @@ class IdeaStore:
         self.inbox = Inbox(self.database_path, test=mode == "REPLAY")
         # T-229: () -> (catalogue rows | None, loaded_at | None) from the cached Kite instrument list (never a fetch).
         self.catalogue_source = None
+        # T-3200: the alert filter's reads, set by the live service: tradingsymbol -> held quote body; (symbol, direction, at) -> the market facts. Unset: unknown, and an unknown fails its switch.
+        self.alert_filter_quote = _no_quote
+        self.alert_filter_market = None
         # T-365: where this store's bars come from (stamped on every new event); the live worker reads Kite historical
         self.data_source = "ZERODHA_HISTORICAL" if mode == "LIVE" else "REPLAY"
         self.last_save: dict = {"latencies": [], "terminal": 0, "conflicts": [], "behind": 0, "new_events": 0}
@@ -937,6 +945,15 @@ class IdeaStore:
                 _log.warning("card_readiness_rules_unreadable", exc_info=True)
                 ready_cfg = None
                 self.last_save.setdefault("rules_unreadable", []).append("card readiness settings")
+        filter_cfg, confidence_table, filter_tier = None, None, None
+        if not test:   # T-3200: files only, before the transaction; unreadable: no filter, the alert says too few to say
+            from ideas.alerts import alert_confidence, alert_filter as filter_rule, service as alert_service
+            from ideas.paper_ledger import ledger_path
+            alert_cfg = alert_service.inbox_tiers() or {}
+            filter_cfg = alert_cfg.get("alert_filter")
+            filter_tier = (filter_cfg or {}).get("rung") or alert_confidence.ALL_TIERS
+            if alert_cfg.get("alert_confidence"):
+                confidence_table = alert_confidence.read_table(ledger_path(self.database_path))
         self._arbiter_out_now: set[str] = set()   # T-1353: ids the arbiter withdrew in this call
         # T-1725: when an idea of this call ends (its last event); an older side that ended at or before the newer
         # side's post is not live at that post, whichever of the two this call writes first
@@ -1032,6 +1049,10 @@ class IdeaStore:
                 reentry = self._UNSET   # T-1351: looked up once per idea, only when it has a new entry event
                 conflict = self._UNSET  # T-1353: the direction arbiter, once per idea, only on a new entry event
                 agrees = self._UNSET    # T-3110: another live idea on this underlying and CE / PE, once per idea
+                if filter_cfg is not None and idea.family not in paper_trials.FAMILIES:
+                    # T-3200: quiet, never lost: notify false and its reason, then the one silent path below records and lists it
+                    entry_event = next((e for e in idea.events if e.type in ENTRY_TYPES), None)
+                    filter_rule.apply_in(conn, idea, entry_event, filter_cfg, self.mode, detected, self.alert_filter_quote, self.alert_filter_market)
                 payload_json = _json(idea_payload(idea))
                 if prior is None or prior["payload_json"] != payload_json or prior["status"] != idea.status:
                     conn.execute("INSERT OR REPLACE INTO ideas VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -1280,6 +1301,10 @@ class IdeaStore:
                         event.detail.setdefault(my_strategies.DETAIL_KEY, idea.events[0].detail[my_strategies.DETAIL_KEY])
                         note = f" · MY STRATEGY: {idea.events[0].detail[my_strategies.DETAIL_KEY]['name']}{note}"
                         message = "\n".join([*mine_lines, message])
+                    if confidence_table is not None and event.type in ENTRY_TYPES and idea.kind == "OPTION" and not trial:   # T-3200: a label only, on the alert and the card
+                        said = alert_confidence.label(confidence_table, idea.family, filter_tier, index_root(idea.symbol) is not None, (idea.contract or {}).get("option_type"))
+                        lines.append(said["line"])
+                        event.detail.setdefault(alert_confidence.DETAIL_KEY, {**said, "tier": filter_tier})
                     if trial:
                         lines.append(paper_trials.LABEL)
                         payload["paper_trial"] = {"label": paper_trials.LABEL, "ticket": paper_trials.BY_FAMILY[idea.family].ticket}
@@ -1697,6 +1722,15 @@ class IdeaStore:
                 f" WHERE mode=? AND opened_session=? AND status IN ({','.join('?' * len(live))}) ORDER BY entry_at, idea_id",
                 (self.mode, session.isoformat(), *live)).fetchall()
         return [dict(r) for r in rows]
+
+    def my_signal_sides(self, session: date) -> dict[str, int]:
+        """Today's My strategy signals by side, whatever became of them: a bought call long, a bought put short. Read only, a fact on the Desk."""
+        with self.connect() as conn:
+            rows = conn.execute("SELECT json_extract(payload_json, '$.contract.option_type') AS option_type, COUNT(*) AS n FROM ideas"
+                                " WHERE mode=? AND opened_session=? AND family LIKE ? GROUP BY 1",
+                                (self.mode, session.isoformat(), f"{my_strategies.FAMILY_PREFIX}%")).fetchall()
+        found = {r["option_type"]: r["n"] for r in rows}
+        return {"long": found.get("CE", 0), "short": found.get("PE", 0)}
 
     def _record_conflicts(self, conn: sqlite3.Connection, idea: Idea, event, mine: int, rule: str,
                           detected: datetime, now: str, routable: bool) -> list[dict]:

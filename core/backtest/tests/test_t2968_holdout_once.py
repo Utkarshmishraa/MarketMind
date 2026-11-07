@@ -5,8 +5,10 @@ T-2954 pre-registration hashed to e5c9af97... while its holdout was marked under
 output folder held no marker at all: the holdout read as unspent."""
 import json
 
+import pytest
+
 from backtest.core import holdout_once
-from backtest.core.holdout_once import digest, marker
+from backtest.core.holdout_once import LedgerNotWritable, digest, marker
 
 STUDIES = holdout_once.LEDGER.parent / "studies"
 
@@ -42,3 +44,21 @@ def test_the_holdouts_already_read_are_in_the_committed_ledger(tmp_path):
     (tmp_path / "never_read.json").write_text("{}", encoding="utf-8")
     assert not marker(tmp_path / "never_read.json", tmp_path / "other").exists()
     assert (holdout_once.Path(holdout_once.__file__).resolve().parents[1] / "holdout_spent.jsonl").is_file()
+
+
+def test_t3189_the_ledger_goes_first_and_a_blocked_ledger_leaves_no_marker(tmp_path):
+    prereg = tmp_path / "p.json"
+    prereg.write_text('{"trial": 2}', encoding="utf-8")
+    blocked = tmp_path / "ledger-is-a-folder"
+    blocked.mkdir()
+    spent = marker(prereg, tmp_path / "run", blocked)
+    with pytest.raises(LedgerNotWritable, match="not spent"):
+        spent.write_text("{}", encoding="utf-8")
+    assert not spent.path.exists() and not spent.exists()    # old code: marker written, then the crash, then refused for good
+    with pytest.raises(LedgerNotWritable):
+        spent.ensure_writable()
+    ledger = tmp_path / "ledger.jsonl"
+    marker(prereg, tmp_path / "run", ledger).ensure_writable()
+    assert ledger.read_text(encoding="utf-8") == ""          # checking writes no row
+    marker(prereg, tmp_path / "run", ledger).write_text("{}", encoding="utf-8")
+    assert marker(prereg, tmp_path / "run2", ledger).exists()

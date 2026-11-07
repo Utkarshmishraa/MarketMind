@@ -87,4 +87,12 @@ MIGRATIONS = (
     Migration(9, "the matched idea's entry price on each leg's idea match (T-2928)", sql=(
         "ALTER TABLE personal_idea_match ADD COLUMN idea_entry REAL",
     )),
+    # Owner 7 Nov 2026 (trades/pullback_read.py): each pullback read's rule facts and what ai/ answered, one row per
+    # position, level and candle. The panel reads only this, so it never waits on ai/. A new table, no data rewrite.
+    Migration(10, "pullback reads of held positions (owner 7 Nov 2026)", sql=(
+        "CREATE TABLE IF NOT EXISTS personal_pullback_reads (read_id TEXT PRIMARY KEY, position_id TEXT NOT NULL, "
+        "session TEXT NOT NULL, timeframe TEXT NOT NULL, candle_at TEXT NOT NULL, at TEXT NOT NULL, facts TEXT NOT NULL, "
+        "state TEXT NOT NULL, read TEXT, ai TEXT, reason TEXT, record_line TEXT)",
+        "CREATE INDEX IF NOT EXISTS idx_pullback_reads_position ON personal_pullback_reads(position_id, at)",
+    )),
 )

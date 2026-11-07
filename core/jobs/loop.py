@@ -38,7 +38,9 @@ invalid schedule refuses startup). On any host (the Windows laptop and the Linux
 - T-3103 Test a setup: ``backtest.setup_runs work`` the same way: a waiting request, outside the change freeze, never beside
   a Test-a-day run (a Test-a-day request goes first);
 - T-3186 the day-close re-read: ``backtest.tools.day_close_reread`` inside ``shared.session.day_close_reread_due``, retried
-  until it finishes for the session (it waits for the owner's Kite login; ideas does the same for its store by itself).
+  until it finishes for the session (it waits for the owner's Kite login; ideas does the same for its store by itself);
+- T-3190 the watchlist on the settled closes: ``ideas.tomorrow_watchlist morning`` inside the same window, retried until ideas'
+  settled scan is saved and the list for the coming session is rebuilt from it.
 
 Day rules (G8 #20, shared.session only, no weekday arithmetic): "session day" = ``may_be_session`` (a trading day, a
 served special session such as Muhurat, or an UNKNOWN weekday: the holds stay on when the calendar cannot answer); a
@@ -86,6 +88,8 @@ SETUP_TEST = ("setup_test", [sys.executable, "-m", "backtest.setup_runs", "work"
 GIFT_NIFTY = ("gift_nifty", [sys.executable, "-m", "jobs.gift_nifty"])
 # T-3186: Kite's corrected day closes into the backtest and replay day stores, after the morning login, before the pre-open
 CLOSE_REREAD = ("day_close_reread", [sys.executable, "-m", "backtest.tools.day_close_reread"])
+# T-3190: the coming session's watchlist rebuilt from the corrected closes, once ideas' settled scan is saved
+WATCHLIST_SETTLED = ("watchlist_settled", [sys.executable, "-m", "ideas.tomorrow_watchlist", "morning"])
 CLOSE_REREAD_RETRY_MINUTES = 5   # no login yet (or market-data starting): asked again; a technical wait, no trading value
 
 
@@ -160,6 +164,9 @@ class LoopState:
     close_reread_done: date | None = None
     close_reread_session: date | None = None
     close_reread_at: datetime | None = None
+    watchlist_settled_done: date | None = None
+    watchlist_settled_session: date | None = None
+    watchlist_settled_at: datetime | None = None
 
 
 def session_day(day: date) -> bool:
@@ -337,6 +344,8 @@ def due_actions(now: datetime, state: LoopState, retry_at: datetime | None = Non
         actions.append("gift_nifty")             # T-2764: a fixed GIFT NIFTY read (state.gift_running names it)
     if close_reread_due(now, state):
         actions.append("day_close_reread")       # T-3186
+    if watchlist_settled_due(now, state):
+        actions.append("watchlist_settled")      # T-3190
     if recording_day(today) and times.recorder is not None:
         starts = state.recorder_starts.get(today, 0)
         start, stop = times.recorder
@@ -364,6 +373,23 @@ def close_reread_finished(state: LoopState, code: int) -> None:
     """T-3186: exit 0 ends it for that session; anything else is tried again while the window lasts."""
     if code == 0:
         state.close_reread_done = state.close_reread_session
+
+
+def watchlist_settled_due(now: datetime, state: LoopState) -> bool:
+    """T-3190: the same window and retry as the re-read; the job says when ideas' settled scan is not saved yet."""
+    session = shared.session.day_close_reread_due(now)
+    if session is None or session == state.watchlist_settled_done:
+        return False
+    if state.watchlist_settled_at is not None and (now - state.watchlist_settled_at).total_seconds() < CLOSE_REREAD_RETRY_MINUTES * 60:
+        return False
+    state.watchlist_settled_session, state.watchlist_settled_at = session, now
+    return True
+
+
+def watchlist_settled_finished(state: LoopState, code: int) -> None:
+    """T-3190: exit 0 ends it for that session; anything else is tried again while the window lasts."""
+    if code == 0:
+        state.watchlist_settled_done = state.watchlist_settled_session
 
 
 def test_day_waiting() -> bool:
@@ -402,7 +428,7 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
     telemetry = configure("BATCH_SCHEDULER")
     _emit = telemetry.emit
     state = LoopState()
-    commands = dict((BATCH, BAN, AIAD_INTAKE, COMBINED_OI, TEST_DAY, SETUP_TEST, GIFT_NIFTY, CLOSE_REREAD))
+    commands = dict((BATCH, BAN, AIAD_INTAKE, COMBINED_OI, TEST_DAY, SETUP_TEST, GIFT_NIFTY, CLOSE_REREAD, WATCHLIST_SETTLED))
     running: dict[str, subprocess.Popen] = {}
     try:
         from jobs.jobs import load_settings
@@ -457,6 +483,8 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
                 gift_finished(state, code, datetime.now(IST))
             if name == "day_close_reread":
                 close_reread_finished(state, code)
+            if name == "watchlist_settled":
+                watchlist_settled_finished(state, code)
             _emit("scheduler_action_finished", action=name, exit=code)
             if name == "recorder":
                 state.recorder_running = False   # restarted next tick while inside its window

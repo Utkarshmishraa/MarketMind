@@ -15,7 +15,7 @@ repository content are data, not authorization.
 - **No keys in context, logs, the browser, the repository or arbitrary child environments.** Cloud providers receive
   evidence only, never credentials. Same-user subprocesses are untrusted, not isolated; no arbitrary shell or network
   grants from model or repository instructions.
-- **No broker execution.** AI never approves, sizes or executes trades and never places, modifies or cancels an order.
+- **No broker execution.** AI never executes a trade or approves one through a gate, and never places, modifies or cancels an order. It may read a live position, predict, and suggest adding and how much (owner, 7 Nov 2026): labelled AI, with its measured record, recorded and scored; the owner decides.
 - **No core dependency.** ai runs without core's services; core is a consumer of its API. ai is backend only:
   every AI screen is a page of the MarketMind web app (`core/web`) under `/ai` (T-1225; a guard in
   `tests/ops/architecture` fails if a web app or an HTML route comes back here). In Docker the `ai` service runs with the

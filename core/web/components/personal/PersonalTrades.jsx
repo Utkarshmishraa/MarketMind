@@ -31,6 +31,8 @@ import {plainLabel} from '@/lib/ui-core/plain-words.js';
 import {
   ageText, closedSummary, isHoldingsSale, istDay, istHM, istHMS, matchesFilter, openedWords, readPlan, rowView, UNAVAILABLE,
   figuresDay,
+  closedLaneEmpty,
+  closedLaneTitle,
 } from './model';
 import {personalLanes, personalPositions, personalScreen} from './page-model';
 import {historyKpis, ruleCounts, tradesKpis} from './trades-kpis';
@@ -153,6 +155,8 @@ function OpenCard({v, p, selected, onClick}) {
       {c.booked ? <span className={styles.onow} data-testid="card-booked" title="Money from lots already sold; not in the open figure">{c.booked}</span> : null}
       <span className={`${styles.num} ${styles.onow}`} data-testid="card-now" data-stale={c.now.stale || undefined} title={c.now.title}>Now {c.now.text}</span>
     </span>
+    {/* T-3194: the position's one state line; every event behind it stays in the trade's Events */}
+    {p?.state_line ? <span className={styles.onow} data-testid="card-state-line">{p.state_line}</span> : null}
     <span className={styles.oline} data-testid="card-stop">
       <span data-tone={c.stop.tone} title={c.stop.title}>{c.stop.text}</span>
       {c.risk ? <span data-testid="card-risk" data-tone={c.risk.tone} title={c.risk.title}> · {c.risk.text}</span> : null}
@@ -233,7 +237,7 @@ function TradeAlerts({now}) {
 
 // T-1098: the list's empty states are the shared EmptyState (waiting / nothing today); its session words come from the
 // shell's session/mode answer. No Kite fills read yet = waiting for them, never "no positions".
-const CLOSED_TODAY_EMPTY = {state: 'none', title: 'No trades closed today', reason: 'A trade shows here once Kite reports its exit fill.', today: true};
+const closedEmpty = view => ({state: 'none', title: closedLaneEmpty(view), reason: 'A trade shows here once Kite reports its exit fill.', today: true});
 // T-2543: the alerts card's honest empty (what is missing, why, when it fills; the session words from the shell)
 const TRADE_ALERTS_EMPTY = {state: 'none', title: 'No alert on your trades today',
   reason: 'An alert shows here when an open trade nears its stop or target, or its exit time comes.', today: true};
@@ -263,7 +267,7 @@ function TradesList(props) {
   const sections = {
     open: <Section key="open" title={sortByRisk ? 'Open · most at risk first' : 'Open'} testid="lane-open" rows={s.open} {...sel}
       empty={!errors.positions && !positionsNotice ? openEmpty(strip) : null} />,
-    closedToday: <Section key="closedToday" title="Closed today" testid="lane-closed-today" rows={s.closedToday} {...sel} empty={CLOSED_TODAY_EMPTY} />,
+    closedToday: <Section key="closedToday" title={closedLaneTitle(strip?.view)} testid="lane-closed-today" rows={s.closedToday} {...sel} empty={closedEmpty(strip?.view)} />,
   };
   // T-1474: after Needs you, the sections in the phase order of core/config/ui/order.json (T-2196: your open trades lead)
   const todayOrder = orderSections('trades', phase, () => 'info');
@@ -303,7 +307,7 @@ function TradesList(props) {
         <label>To <input type="date" value={range?.to || ''} min={range?.from || undefined} onChange={e => onRange({...range, to: e.target.value})} /></label>
       </div>
       {execPattern ? <p className={styles.note} data-testid="exec-patterns" title={execPattern.title}>Range · {execPattern.text}</p> : null}
-      <Section title="Closed today" testid="lane-closed-today" rows={pick(lanes.closedToday)} {...sel} empty={errors.trades ? null : CLOSED_TODAY_EMPTY} />
+      <Section title={closedLaneTitle(strip?.view)} testid="lane-closed-today" rows={pick(lanes.closedToday)} {...sel} empty={errors.trades ? null : closedEmpty(strip?.view)} />
       <div className="ui-side-head"><span className="ui-side-title">Earlier · range</span><span className={`ui-side-count ${styles.num}`} data-tone={tone(earlierSum.net)} title={earlierSum.title}>{earlierSum.text}</span></div>
       {pick(lanes.earlier).map(row => <Row key={row.id} row={row} ctx={ctx} selected={selectedId === row.id} onSelect={onSelect} viewed={viewed} />)}
       {!lanes.earlier.length && !errors.trades ? <EmptyState title="No earlier trades in this range" reason="A day with no rows had no trades recorded; it is not a zero result. Widen the range to see older trades." /> : null}

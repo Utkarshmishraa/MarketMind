@@ -278,12 +278,12 @@ def test_coverage_report_says_how_much_came_back_and_what_cannot(data):
     run(data, fake)
     text = bc.render(ledger(data))
     line = next(x for x in text.splitlines() if x.strip().startswith("2026-11-02"))
-    assert line.split() == ["2026-11-02", "2", "1", "1", "0", "1"]     # asked, returned, full, partial, none
+    assert line.split() == ["2026-11-02", "2", "1", "1", "0", "0", "1"]     # asked, returned, full, partial, stream, none
     line = next(x for x in text.splitlines() if x.strip().startswith("2026-11-03"))
-    assert line.split() == ["2026-11-03", "2", "1", "0", "1", "1"]
+    assert line.split() == ["2026-11-03", "2", "1", "0", "1", "0", "1"]
     assert "UNKNOWN_INSTRUMENT: 2: ABLBL 2026-11-02, ABLBL 2026-11-03" in text
     assert "Bid and ask quotes" in text and "https://kite.trade/docs/connect/v3/historical/" in text
-    assert "evening budget" in text and "244 against" in text    # 242 + these 2 stocks
+    assert "by hand" not in text and "evening budget" not in text   # the chain runs it now, on its own budget
     out = data / "report.txt"
     assert bc.main(["--out", str(out), "--data", str(data)]) == 0 and out.read_text(encoding="utf-8") == text
 
