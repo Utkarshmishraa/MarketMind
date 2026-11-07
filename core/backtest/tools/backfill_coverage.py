@@ -14,7 +14,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from backtest.tools.fetch_minute_history import LEDGER_FILE, NON_FNO, OPTIONS, load_ledger, reads_per_second
+from backtest.tools.fetch_minute_history import LEDGER_FILE, NON_FNO, OPTIONS, load_ledger
+from shared.contracts.kite_history import history_reads_per_second
 from shared.data_dirs import BACKTEST_DATA_DIR
 
 EVENING_BUDGET_READS = 750   # the owner's brief of 7 Nov: about 750 Kite reads in the evening chain; a planning figure
@@ -58,7 +59,7 @@ def nightly_section(stocks: int) -> list[str]:
     """Whether the nightly job should keep doing this: reads a night against the evening budget."""
     total = NIGHTLY_F_AND_O_READS + stocks
     return ["Should the nightly minute_history job also read these stocks?",
-            f"- One read per stock per night: {stocks} reads, {stocks / reads_per_second() / 60:.1f} minutes at the budget. "
+            f"- One read per stock per night: {stocks} reads, {stocks / history_reads_per_second() / 60:.1f} minutes at the budget. "
             f"With the job's own {NIGHTLY_F_AND_O_READS} reads that is {total} against the evening budget of about "
             f"{EVENING_BUDGET_READS}, before session_options, traded_contracts and the rest of the chain.",
             "- Recommendation: do not add them all to the nightly job. The stream-only stocks (T-3050) are built to record "

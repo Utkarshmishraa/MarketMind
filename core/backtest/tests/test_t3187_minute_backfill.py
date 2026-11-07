@@ -17,6 +17,7 @@ from backtest.tools import fetch_minute_history as fmh
 from collector import collector as col
 from data_quality import split_valid
 from shared.contracts import minute_universe as mu
+from shared.contracts.kite_history import history_reads_per_second
 
 FIRST, LAST = date(2026, 11, 2), date(2026, 11, 3)
 EVENING = datetime(2026, 11, 7, 20, 0, tzinfo=fmh.IST)   # a Saturday evening
@@ -256,12 +257,11 @@ def test_options_are_the_replay_gaps_and_short_leases_only_live_ones_are_read(da
     assert len(RecordedBars(data, FIRST).minute("RELIANCE26NOV1500CE")) == 385
 
 
-def test_dry_run_reads_nothing_writes_nothing_and_counts(data, tmp_path, monkeypatch):
+def test_dry_run_reads_nothing_writes_nothing_and_counts(data, tmp_path):
     runs = tmp_path / "runs"
     _manifest(runs, "2026-11-02", ["bars:1m:RELIANCE26NOV1500CE", "bars:1m:NIFTY26N0425000PE"])
     before = sorted(p for p in data.rglob("*"))
     plan = fmh.backfill_plan(data, "both", FIRST, LAST, runs=runs)
-    monkeypatch.setattr(fmh, "reads_per_second", lambda: 2.5)
     text = fmh.dry_run_text(plan, data)
     assert sorted(p for p in data.rglob("*")) == before
     assert "Reads: 3 (one per symbol)" in text and "0.0 minutes" in text and "2.5 per second" in text
@@ -270,7 +270,7 @@ def test_dry_run_reads_nothing_writes_nothing_and_counts(data, tmp_path, monkeyp
 
 
 def test_the_read_rate_is_the_limiter_budget_of_kite_limits():
-    assert fmh.reads_per_second() == pytest.approx(2.5)
+    assert history_reads_per_second() == pytest.approx(2.5)
 
 
 def test_coverage_report_says_how_much_came_back_and_what_cannot(data):

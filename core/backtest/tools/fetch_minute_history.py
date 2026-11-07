@@ -36,7 +36,7 @@ from backtest.kite_session import KiteSessionInvalid, exit_session_invalid, rais
 from backtest.tools.catalogue import option_underlyings
 from backtest.tools.fetch_universe import IST
 from shared.contracts.market_data_client import historical, instruments
-from shared.contracts.kite_history import READJUST_OVERLAP_DAYS, moved_closes
+from shared.contracts.kite_history import READJUST_OVERLAP_DAYS, history_reads_per_second, moved_closes
 from shared.contracts.minute_universe import NON_FNO_KIND, SECTOR_INDICES  # T-2262: the one universe (minute_history_symbols)
 from shared.contracts.minute_universe import recorded_non_fno_stocks
 
@@ -385,19 +385,13 @@ def backfill_plan(data: Path, which: str, first: date, last: date, *, only: set[
     return plan
 
 
-def reads_per_second() -> float:
-    """The Kite budget of a history read (config/kite_limits.yaml, through the limiter that spends it)."""
-    import kite_limiter
-    return 1.0 / kite_limiter.interval("historical")
-
-
 def dry_run_text(plan: dict, data: Path) -> str:
     """The dry run's words, from recorded files alone: the real run takes tokens from market-data's live lists."""
     catalogue = data / "catalogue" / "nfo_options.json"
     listed = {r.get("tradingsymbol") for r in json.loads(catalogue.read_text(encoding="utf-8"))["rows"]} if catalogue.is_file() else set()
     gone = [j.symbol for j in plan["reads"] if j.cls == OPTIONS and j.symbol not in listed]
     reads = len(plan["reads"]) - len(gone)
-    per_second = reads_per_second()
+    per_second = history_reads_per_second()
     days = plan["sessions"]
     lines = [f"DRY RUN, nothing read or written. Sessions {days[0] if days else '-'} to {days[-1] if days else '-'}: {len(days)}.",
              f"Reads: {reads} (one per symbol), about {reads / per_second / 60:.1f} minutes at the Kite budget of "
