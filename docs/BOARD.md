@@ -26,14 +26,14 @@ history. MIA's **Development** page reads this file.
 
 **IN REVIEW audit 13 Oct 2026:** 8 evidence-complete tickets moved to `docs/board-archive/2026-10.md`; 51 remain open for documented partial scope, required live/session checks, incomplete acceptance tests, or owner/reviewer decisions. Evidence and dispositions: `docs/reviews/2026-10/review-closure-2026-10-13.md`.
 <!-- status:start -->
-**Status at a glance** — generated 07 Nov 2026 12:06 IST (after `434dc05f7`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 07 Nov 2026 12:13 IST (after `026586223`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 13 | 165 | 7 | 90 | 1784 |
+| Claude | 13 | 165 | 7 | 92 | 1784 |
 | Codex |  | 3 |  | 1 | 391 |
 | User |  |  |  |  | 10 |
-| **All (2474)** | **13** | **168** | **7** | **91** | **2185** |
+| **All (2476)** | **13** | **168** | **7** | **93** | **2185** |
 
 **In Progress:** T-1023 (Claude), T-2439 (Claude), T-2273 (Claude), T-2784 (Claude), T-3065 (Claude), T-3071 (Claude), T-3094 (Claude), T-3166 (Claude), T-3178 (Claude), T-3191 (Claude), T-3193 (Claude), T-3200 (Claude), T-3202 (Claude)
 
@@ -1806,6 +1806,8 @@ history. MIA's **Development** page reads this file.
 | T-3201 | P1 Fold the alert service's trade alerts: LIQUIDITY_WORSENED 38, LIQUIDITY_IMPROVED 23, STOP_APPROACHING 18 in 2-6 Nov | Claude | TODO | After T-3194 these 85 of 137 are the largest remaining noise on the owner's trades. Make liquidity a field of the position state. Test: `core/ideas/tests`. |
 | T-3202 | P1 Machine health guard: one heavy job at a time, memory and heat watched, jobs wait when the PC is short | Claude | IN PROGRESS; WSL set to 12 GB for the next restart | Owner 7 Nov: PC at 80-90 % memory and heating, with AI on top; do not lose the laptop. Measured 11:57: available 3.7 GB of 31.4 at worst 0.9 GB free, CPU 70-94 %, load 32, GPU 70 C. WSL 10.7-12.2 GB, Ollama 5.4 GB, study 3.3 GB, Claude 2.3 GB. Add a check before heavy runs, a warning on the System page, keep 6 GB free. Test: `deploy/docker tests`. |
 | T-3203 | P1 Nightly improvement loop: score the day's alerts, update confidence, try challengers against the best rule set, ready before the next morning | Claude | TODO; after the filter search | Owner 7 Nov: target is enhancing alerts by perfecting strategies and rules; heavy lifting post market so we are ready for next day every time. Chain: capture check, backfill, replay the day, score alerts and AI reads, refresh confidence ranges, run challengers against the current best on sessions kept out of choosing, a morning ready line saying what changed and what is waiting for approval. Rule changes go live only by a release, never by themselves. One heavy job at a time; stops before MORNING_START. Test: `core/jobs/tests`. |
+| T-3204 | P1 Hold sector membership and per-stock futures OI, for the pullback read and alerts | Claude | TODO | Owner 7 Nov: sector and futures OI should be held, not 'not available'. Sector: stock-to-sector list from NSE index constituents, primary source, refreshed by a job. OI: per-stock near-month futures OI and its change through the quote path, recorded in session; check capacity and whether the stream or a timed batch fits. Falling price with rising OI is the strongest warning named in the practitioner review. Test: `core/market_data/tests`. |
+| T-3205 | P1 Alerts adjust by market type: up, down, sideways | Claude | TODO; after the filter search reports its regime table | Owner 7 Nov agreed: adjust by market type rather than one rule set. Target: no market type where the system loses badly, steady results across all three; fewer alerts in sideways. Test: `core/ideas/tests`. |
 | T-2479 | P2 · [perf] read today over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read today 4067.0 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 30 Oct 22:26 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 31 Oct 03:00 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 8-33 ms (median 12); within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
 | T-2480 | P2 · [perf] read watchlist over budget | Claude | DONE; not on the live weighted slow list, 24 h window read 7 Nov 03:08 IST covering the 6 Nov session | Auto-created by the host watchdog's dev perf capture: data read watchlist 3358 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 31 Oct 01:29 IST: 3312 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 31 Oct 17:36 IST: 700 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). 1 Nov: live 9-18 ms; rare 900 ms spikes, cause not proven (positions read from trades or the instrument list); check in session. Recovered: within budget for 24 h (last over budget 31 Oct 17:36 IST); not closed automatically, the lead closes after a live check. Over budget again 04 Nov 12:58 IST: 780 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Recovered: within budget for 24 h (last over budget 04 Nov 12:58 IST); not closed automatically, the lead closes after a live check. 5 Nov: merged duplicates T-2743 (desk watch read); fixes today: rows_at_once, kept answers, market-data chain/quote fixes; check the in-session p95 on 6 Nov |
 | T-2481 | P2 · [perf] read status over budget | Claude | DONE | Auto-created by the host watchdog's dev perf capture: data read status 3483 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 30 Oct 22:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Recovered: within budget for 24 h (last over budget 30 Oct 23:59 IST); not closed automatically, the lead closes after a live check. Live 1 Nov ~11:00 IST, off-market (10 curl reads 20 s apart + 24 h slow list with start-up reads excluded): live 19-28 ms; within budget. The old over-budget readings were the 30 Oct browser stall behind /api/shell/stream and start-up windows. Session-time regressions are caught by the slow list. |
@@ -4416,6 +4418,8 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-3201 | 2026-11-07 |  |  |  |
 | T-3202 | 2026-11-07 | 2026-11-07 |  |  |
 | T-3203 | 2026-11-07 |  |  |  |
+| T-3204 | 2026-11-07 |  |  |  |
+| T-3205 | 2026-11-07 |  |  |  |
 | T-2479 | 2026-10-30 |  |  | 2026-11-01 |
 | T-2480 | 2026-10-30 |  |  | 2026-11-07 |
 | T-2481 | 2026-10-30 |  |  | 2026-11-01 |
