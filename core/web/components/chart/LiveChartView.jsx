@@ -89,6 +89,8 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
       <SideHead open={open} onToggle={toggle(sec)} title={sec.title} testid="rail-head" foldCount={null}
         count={reading ? null : <span title={sec.pending ? 'Open to read today\'s decided entries' : undefined}>{sec.pending ? `${sec.items.length}+` : sec.items.length}</span>} />
       {!open ? null : reading ? <p className={styles.dim} role="status">Reading your trades…</p> : <>
+        {/* T-3235: a list section names its source and session (RESEARCH · For Mon 9 Nov, from Fri 6 Nov's close) */}
+        {sec.note ? <p className={styles.dim} data-rail-note="">{sec.note}</p> : null}
         {sec.pending && historyNote && <p className={styles.dim} role="status" data-testid="live-chart-history-note">{historyNote}</p>}
         {sec.items.length === 0 && !sec.pending && <EmptyState title={sec.empty} reason={RAIL_FILLS[sec.lane] || undefined} today={Boolean(sec.lane)} />}
         {items(sec.items)}

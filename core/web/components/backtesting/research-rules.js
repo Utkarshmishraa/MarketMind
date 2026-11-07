@@ -38,13 +38,12 @@ export function lineWords(line) {
   return SIDE_LINES[line] || String(line || '');
 }
 
-const pct = v => signedNumber(v, 2, '%');
 const tText = v => (typeof v === 'number' && Number.isFinite(v) ? fixed(v, 2) : '—');
 
 /** "n 312 · +0.18% a trade after costs · t 2.4" (the figures every row and fired signal shows). */
 export function figures(p) {
   if (!p || !p.n) return 'no trades yet';
-  return `n ${p.n} · ${pct(p.mean)} a trade after costs · t ${tText(p.t)}`;
+  return `n ${p.n} · ${signedNumber(p.mean, 2, '%')} a trade after costs · t ${tText(p.t)}`;
 }
 
 /** One rule x line -> its glance row. */

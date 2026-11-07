@@ -6,19 +6,15 @@
 import {useQuery} from '@tanstack/react-query';
 import {Chip} from '@/components/ui';
 import GlanceRows from '@/components/ui/GlanceRows';
-import {orchestratorBaseUrl} from '@/lib/backend-transport';
-import {getJson} from '@/lib/get-json';
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';
-import {RESEARCH_LOOP_PATH} from './research-loop';
+import {researchLoopQuery} from './research-loop-read';
 import {researchRulesModel} from './research-rules';
 import own from './BacktestScreens.module.css';
 
-const SLOW = {staleTime: 60_000, refetchInterval: 300_000, retry: false, refetchOnWindowFocus: false};
 export const RESEARCH_RULES_HELP = 'Each night every research rule runs on past sessions and on new ones as they arrive: its tier after costs and where it fired today. Research only: never an idea or an alert.';
 
 export function useResearchRulesCard() {
-  const q = useQuery({queryKey: ['orchestrator', RESEARCH_LOOP_PATH],
-    queryFn: () => getJson(`${orchestratorBaseUrl()}${RESEARCH_LOOP_PATH}`, 15_000), ...SLOW});
+  const q = useQuery(researchLoopQuery());
   const v = researchRulesModel(q?.data, Boolean(q?.isError));
   const base = {id: 'research-rules', title: 'Research rules', help: RESEARCH_RULES_HELP};
   if (v.state === 'loading') return {...base, body: <p className="ui-state" role="status">Loading…</p>};
