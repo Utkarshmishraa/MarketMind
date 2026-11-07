@@ -40,7 +40,7 @@
 - T-3168 P0 (in review): Late-day index calls buys the contract it was tested on: at least 15 days from expiry, not the nearest weekly
 - T-3177 P0 (in review): Trades page differs from Kite after its morning reset and says match
 - T-3186 P0 (in progress): Day close stored before the closing auction's final price; no check that the day's capture was complete
-- T-3187 P0 (in progress): Backfill never-streamed 1-minute bars from Kite history and report how much is recoverable
+- T-3187 P0 (in review): Backfill never-streamed 1-minute bars from Kite history and report how much is recoverable
 - T-3188 P0 (in progress): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
 - T-1613 P1 (in review): Special-session reader: Muhurat Sun 8 Nov 2026 (cited in session_schedule.yaml) must open the app's session,…
 - T-1642 P1 (in review): Muhurat MIS square-off times from a cited Zerodha source (broker_rules.yaml)

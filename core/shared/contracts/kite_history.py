@@ -36,6 +36,17 @@ def load_history_max_days(path: Path = LIMITS_FILE) -> dict[str, int]:
 HISTORY_MAX_DAYS: dict[str, int] = load_history_max_days()
 
 
+def history_reads_per_second(path: Path = LIMITS_FILE) -> float:
+    """T-3187: the historical family's target (kite_limits.yaml), for a planning estimate only: the spending and its
+    spacing stay in market-data's limiter. Raises ValueError when the value is missing or not positive."""
+    import yaml
+    family = ((yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}).get("families") or {}).get("historical") or {}
+    value = family.get("target_per_second")
+    if not isinstance(value, (int, float)) or value <= 0:
+        raise ValueError(f"kite_limits.yaml families.historical.target_per_second is invalid: {value!r}")
+    return float(value)
+
+
 def load_history_complete_grace_seconds(path: Path = LIMITS_FILE) -> float:
     """Seconds after a bar's end from which it counts as complete. A missing, non-numeric or negative value is an
     error, never a guess."""

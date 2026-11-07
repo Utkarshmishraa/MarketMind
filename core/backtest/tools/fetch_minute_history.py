@@ -4,14 +4,29 @@ Feeds the sector-input test on past sessions (docs/PROJECT_TRACKER.md). Resumabl
 skipped when it already covers the requested range. The Insight data service owns Kite credentials and rate limits.
 
     python -m backtest.tools.fetch_minute_history --from 2026-07-01 --to 2026-10-01
+
+T-3187, the backfill of what the replay read and live never recorded (owner 7 Nov): ``--set non-fno`` the recorded
+universe's stocks without derivatives, ``--set options`` the option contracts the replay asked for or a late lease
+left short, ``--set both``; ``--only A,B`` narrows, ``--from`` / ``--to`` change the span (default 26 Oct - 6 Nov 2026),
+``--dry-run`` prints the reads and minutes without one network call. One read per symbol, through market-data's limiter
+(caller replay-lab, the bulk lane). Refused in the change freeze (shared.session); a run that reaches it stops, and the
+next run carries on from ``minute_history/backfill_ledger.json``. A session's stored bars are replaced only by more
+minutes; the one exception is a Kite re-adjustment (T-820). backtest.tools.backfill_coverage reports the ledger.
+
+What Kite history cannot give: bid and ask quotes (a record is "Timestamp, Open, High, Low, Close, Volume, OI"), and
+expired contracts ("It is not possible to retrieve instrument_tokens for expired contracts from the API", the exchange
+flushes them at each expiry; https://kite.trade/docs/connect/v3/historical/, retrieved 2026-11-07). A contract the live
+list no longer holds is therefore never asked, also not with an old recorded token.
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
 import json
+import re
 import sys
-from datetime import date, datetime, timedelta
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its folder (core/replay_lab/data)
 
@@ -21,14 +36,23 @@ from backtest.kite_session import KiteSessionInvalid, exit_session_invalid, rais
 from backtest.tools.catalogue import option_underlyings
 from backtest.tools.fetch_universe import IST
 from shared.contracts.market_data_client import historical, instruments
-from shared.contracts.kite_history import READJUST_OVERLAP_DAYS, moved_closes
-from shared.contracts.minute_universe import SECTOR_INDICES  # T-2262: the one universe (minute_history_symbols)
+from shared.contracts.kite_history import READJUST_OVERLAP_DAYS, history_reads_per_second, moved_closes
+from shared.contracts.minute_universe import NON_FNO_KIND, SECTOR_INDICES  # T-2262: the one universe (minute_history_symbols)
+from shared.contracts.minute_universe import recorded_non_fno_stocks
 
 OUT = BACKTEST_DATA_DIR / "minute_history"
 CHUNK_DAYS = 55  # Kite serves at most 60 days of 1-minute candles per request
 ATTEMPTS = 4                 # DF-3: per chunk; 429, 5xx and network errors back off exponentially
 BACKOFF_S = 2.0
 RETRYABLE = {429, 500, 502, 503, 504}
+BACKFILL_FIRST, BACKFILL_LAST = date(2026, 10, 26), date(2026, 11, 6)   # T-3187: the span the owner asked for
+NON_FNO, OPTIONS = "NON_FNO_STOCK", "OPTION"                            # T-3187: the backfill's classes
+CLASS_SEGMENT = {NON_FNO: "CM_NONCAS", OPTIONS: "FO"}                   # their sessions (config/session_schedule.yaml)
+LEDGER_FILE = "backfill_ledger.json"
+LEDGER_EVERY = 25
+RETRY_OUTCOMES = ("REFUSED", "FAILED")                                  # a later run asks these again
+OPTION_NAME = re.compile(r"\d(CE|PE)$")
+GAP_PREFIX = "bars:1m:"                                                 # backtest.sandbox.run_day's manifest key
 
 
 async def fetch(client, settings, headers, limiter, token: int, interval: str, start: datetime, end: datetime,
@@ -91,6 +115,28 @@ def merge_candles(existing: list, fresh: list) -> list:
     return [merged[key] for key in sorted(merged)]
 
 
+async def read_stock_minutes(client, settings, symbol: str, token: int, kind: str, old: dict | None, first: date,
+                             start: datetime, end: datetime) -> tuple[list, dict | None]:
+    """(1-minute rows, the re-adjustment note or None) of one stock or index. T-820: a stock with stored bars is read
+    from READJUST_OVERLAP_DAYS before its last stored day; a moved close refetches the whole stored span, to replace."""
+    old_candles = (old or {}).get("candles") or []
+    fetch_start = start
+    if kind != "INDEX" and old_candles:   # T-820: always overlap stored completed days to detect re-adjustment
+        last_stored = date.fromisoformat(max(str(r[0])[:10] for r in old_candles))
+        fetch_start = min(start, datetime.combine(last_stored - timedelta(days=READJUST_OVERLAP_DAYS), datetime.min.time(), IST))
+    minute = await fetch(client, settings, None, None, token, "minute", fetch_start, end)
+    moved = moved_closes(old_candles, minute) if kind != "INDEX" else []
+    if not moved:
+        return minute, None
+    # Kite re-adjusted this stock's history: refetch the whole stored span and replace it
+    span_start = datetime.combine(min(first, date.fromisoformat(old.get("from") or first.isoformat())),
+                                  datetime.min.time(), IST)
+    minute = await fetch(client, settings, None, None, token, "minute", span_start, end)
+    print(f"{symbol}: history re-adjusted by Kite ({moved[0]}); whole span refetched", flush=True)
+    return minute, {"detected_at": datetime.now(IST).isoformat(timespec="seconds"), "moved": moved[:3],
+                    "basis": "Kite re-adjusts past candles on a corporate-action ex-date; span refetched"}
+
+
 async def main(first: date, last: date, daily_days: int, *, settings=None, client_factory=None,
                out: Path | None = None) -> dict:
     """Raises KiteSessionInvalid on the first HTTP 401/403. Returns {"written", "skipped", "failed", "symbols"}."""
@@ -125,21 +171,9 @@ async def main(first: date, last: date, daily_days: int, *, settings=None, clien
                     continue
             old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
             old_candles = (old or {}).get("candles") or []
-            fetch_start = start
-            if kind == "STOCK" and old_candles:   # T-820: always overlap stored completed days to detect re-adjustment
-                last_stored = date.fromisoformat(max(str(r[0])[:10] for r in old_candles))
-                fetch_start = min(start, datetime.combine(last_stored - timedelta(days=READJUST_OVERLAP_DAYS), datetime.min.time(), IST))
             readjusted = None
             try:
-                minute = await fetch(client, settings, None, None, token, "minute", fetch_start, end)
-                moved = moved_closes(old_candles, minute) if kind == "STOCK" else []
-                if moved:   # Kite re-adjusted this stock's history: refetch the whole stored span and replace it
-                    span_start = datetime.combine(min(first, date.fromisoformat(old.get("from") or first.isoformat())),
-                                                  datetime.min.time(), IST)
-                    minute = await fetch(client, settings, None, None, token, "minute", span_start, end)
-                    readjusted = {"detected_at": datetime.now(IST).isoformat(timespec="seconds"), "moved": moved[:3],
-                                  "basis": "Kite re-adjusts past candles on a corporate-action ex-date; span refetched"}
-                    print(f"{symbol}: history re-adjusted by Kite ({moved[0]}); whole span refetched", flush=True)
+                minute, readjusted = await read_stock_minutes(client, settings, symbol, token, kind, old, first, start, end)
                 daily = (await fetch(client, settings, None, None, token, "day", end - timedelta(days=daily_days), end)
                          if kind == "INDEX" else None)
             except (httpx.HTTPError, KeyError, ValueError) as exc:
@@ -190,12 +224,331 @@ def exit_code(summary: dict) -> int:
     return 1 if summary["failed"] and not summary["written"] else 0
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--from", dest="first", required=True, help="first session (YYYY-MM-DD)")
-    parser.add_argument("--to", dest="last", required=True, help="last session (YYYY-MM-DD)")
-    parser.add_argument("--daily-days", type=int, default=500, help="daily history for indices")
-    args = parser.parse_args()
+# --- T-3187: the backfill ----------------------------------------------------------------------------------------------
+def sessions_in(first: date, last: date) -> list[str]:
+    """The verified sessions of [first, last] (shared.session); a day the calendar cannot verify is not asked."""
+    import shared.session
+    sched, day, out = shared.session.load(), first, []
+    while day <= last:
+        if sched.is_trading_day(day):
+            out.append(day.isoformat())
+        day += timedelta(days=1)
+    return out
+
+
+def expected_minutes(session: str, cls: str) -> int | None:
+    """Minutes of the class's continuous session that day (shared.session); None when the schedule has no answer."""
+    import shared.session
+    window = shared.session.load().window(date.fromisoformat(session), CLASS_SEGMENT[cls], any_day=True)
+    if window is None:
+        return None
+    return (window[1].hour * 60 + window[1].minute) - (window[0].hour * 60 + window[0].minute)
+
+
+def rows_by_session(rows: list) -> dict[str, list]:
+    out: dict[str, list] = {}
+    for row in rows:
+        out.setdefault(str(row[0])[:10], []).append(row)
+    return out
+
+
+def merge_sessions(stored: list, fresh: list) -> list:
+    """Stored and fresh rows by session: a session's bars are replaced only by more minutes, so a shorter answer from
+    Kite never overwrites a better day; a session only one side holds is kept. Sorted by time."""
+    held, got = rows_by_session(stored), rows_by_session(fresh)
+    better = {day: rows for day, rows in got.items() if len(rows) > len(held.get(day, []))}
+    return sorted((row for rows in {**held, **better}.values() for row in rows), key=lambda row: str(row[0]))
+
+
+@dataclass(frozen=True)
+class BackfillJob:
+    cls: str
+    symbol: str
+    sessions: tuple[str, ...]
+
+    @property
+    def key(self) -> str:
+        return f"{self.cls}:{self.symbol}"
+
+    def path(self, data: Path) -> Path:
+        folder = data / "minute_history" / "minute" if self.cls == NON_FNO else data / "universe" / "options_minute"
+        return folder / f"{self.symbol.replace(' ', '_').replace('/', '_')}.json"
+
+
+def read_stored(path: Path) -> dict | None:
+    """A stored bar file, or None when there is none. Raises on an unreadable one: it is never overwritten blind."""
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+
+def peek_stored(path: Path) -> dict | None:
+    """For planning only: an unreadable file counts as none here; ``backfill_one`` reports it and leaves it alone."""
+    try:
+        return read_stored(path)
+    except (OSError, ValueError) as exc:
+        print(f"{path.name}: stored file not read ({type(exc).__name__})", flush=True)
+        return None
+
+
+def option_gaps(data: Path, runs: Path | None, sessions: list[str]) -> dict[str, set[str]]:
+    """{contract: sessions} the replay would read and the archive does not hold: every ``bars:1m:<contract>`` gap of a
+    Test-a-day run's manifest, and every contract with live bars of a session (a lease, often started late) but none in
+    ``universe/options_minute``, where the replay then reads the short Parquet series. Read-only."""
+    wanted = set(sessions)
+    found: dict[str, set[str]] = {}
+    for path in sorted(Path(runs).glob("*/manifest.json")) if runs else []:
+        try:
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            print(f"{path.parent.name}: manifest not read ({type(exc).__name__})", flush=True)
+            continue
+        if manifest.get("session") not in wanted:
+            continue
+        for gap in manifest.get("data_gaps") or []:
+            key = str(gap.get("key") or "")
+            if key.startswith(GAP_PREFIX) and OPTION_NAME.search(key):
+                found.setdefault(key[len(GAP_PREFIX):], set()).add(manifest["session"])
+    live = data / "market_minds" / "bars_1m"
+    for folder in sorted(live.glob("symbol=*")) if live.is_dir() else []:
+        name = folder.name[len("symbol="):]
+        if not OPTION_NAME.search(name):
+            continue
+        days = {d.name[len("date="):] for d in folder.glob("date=*")} & wanted
+        if days:
+            stored = peek_stored(data / "universe" / "options_minute" / f"{name}.json") or {}
+            days -= set(rows_by_session(stored.get("candles") or []))
+        if days:
+            found.setdefault(name, set()).update(days)
+    return found
+
+
+def backfill_jobs(data: Path, which: str, sessions: list[str], only: set[str] | None, runs: Path | None) -> list[BackfillJob]:
+    jobs: list[BackfillJob] = []
+    if which in ("non-fno", "both"):
+        recorded = recorded_non_fno_stocks(data / "universe" / "day", data / "catalogue" / "nfo_options.json")
+        if recorded["unreadable"]:
+            print("daily files not read:", ", ".join(recorded["unreadable"]), flush=True)
+        jobs += [BackfillJob(NON_FNO, s, tuple(sessions)) for s in sorted(recorded["stocks"])]
+    if which in ("options", "both"):
+        jobs += [BackfillJob(OPTIONS, name, tuple(sorted(days))) for name, days in sorted(option_gaps(data, runs, sessions).items())]
+    return [j for j in jobs if only is None or j.symbol in only]
+
+
+def load_ledger(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"rows": {}}
+
+
+def save_ledger(path: Path, ledger: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(ledger), encoding="utf-8")
+    tmp.replace(path)
+
+
+def session_counts(job: BackfillJob, stored: list, returned: list | None, *, outcome: str, why: str | None) -> dict:
+    """One row per asked session: expected, returned (None: not read this time) and stored minutes, and its state."""
+    held, got = rows_by_session(stored), rows_by_session(returned or [])
+    out = {}
+    for session in job.sessions:
+        expected, have = expected_minutes(session, job.cls), len(held.get(session, []))
+        state = "NONE" if not have else "FULL" if expected is not None and have >= expected else "PARTIAL"
+        out[session] = {"expected": expected, "returned": None if returned is None else len(got.get(session, [])),
+                        "stored": have, "state": state,
+                        "why": None if have else (why or ("KITE_EMPTY" if outcome == "OK" else outcome))}
+    return out
+
+
+def row_settled(row: dict | None, job: BackfillJob) -> bool:
+    """A ledger row that needs no new read: this job's sessions asked, with an answer a retry would not change."""
+    return bool(row) and row.get("outcome") not in RETRY_OUTCOMES and set(job.sessions) <= set(row.get("sessions") or {})
+
+
+def backfill_plan(data: Path, which: str, first: date, last: date, *, only: set[str] | None = None,
+                  runs: Path | None = None) -> dict:
+    """What a run would do, no network. Per job one of: ``reads``; ``settled`` (the ledger has the answer); ``full``
+    (the stored bars hold every session); ``nightly`` (a ``STOCK`` file: BAJAJHLDNG, JPL, on the stream and owned by the
+    nightly path, left alone so no replacement changes what the collector warms up from)."""
+    sessions = sessions_in(first, last)
+    jobs = backfill_jobs(data, which, sessions, only, runs)
+    rows = load_ledger(data / "minute_history" / LEDGER_FILE)["rows"]
+    plan: dict = {"sessions": sessions, "jobs": jobs, "reads": [], "settled": [], "full": [], "nightly": []}
+    for job in jobs:
+        stored = peek_stored(job.path(data))
+        if stored and stored.get("kind") == "STOCK":
+            plan["nightly"].append(job)
+        elif row_settled(rows.get(job.key), job):
+            plan["settled"].append(job)
+        elif stored and all(c["state"] == "FULL" for c in session_counts(
+                job, stored.get("candles") or [], None, outcome="OK", why=None).values()):
+            plan["full"].append(job)
+        else:
+            plan["reads"].append(job)
+    return plan
+
+
+def dry_run_text(plan: dict, data: Path) -> str:
+    """The dry run's words, from recorded files alone: the real run takes tokens from market-data's live lists."""
+    catalogue = data / "catalogue" / "nfo_options.json"
+    listed = {r.get("tradingsymbol") for r in json.loads(catalogue.read_text(encoding="utf-8"))["rows"]} if catalogue.is_file() else set()
+    gone = [j.symbol for j in plan["reads"] if j.cls == OPTIONS and j.symbol not in listed]
+    reads = len(plan["reads"]) - len(gone)
+    per_second = history_reads_per_second()
+    days = plan["sessions"]
+    lines = [f"DRY RUN, nothing read or written. Sessions {days[0] if days else '-'} to {days[-1] if days else '-'}: {len(days)}.",
+             f"Reads: {reads} (one per symbol), about {reads / per_second / 60:.1f} minutes at the Kite budget of "
+             f"{per_second:g} per second; longer if market-data answers slower or shares the budget."]
+    for cls in (NON_FNO, OPTIONS):
+        total = [j for j in plan["jobs"] if j.cls == cls]
+        if total:
+            due = [j.symbol for j in plan["reads"] if j.cls == cls and j.symbol not in gone]
+            done = {name: sum(j.cls == cls for j in plan[name]) for name in ("settled", "full", "nightly")}
+            lines.append(f"{cls}: {len(total)} symbols, {len(due)} to read, {done['settled']} answered in the ledger, "
+                         f"{done['full']} already full, {done['nightly']} kept by the nightly fetch. To fetch: "
+                         f"{', '.join(due[:12])}{' ...' if len(due) > 12 else ''}")
+    if gone:
+        lines.append(f"Not asked, {len(gone)} contracts no longer in the recorded option list (expired; the real run "
+                     f"reports them UNKNOWN_INSTRUMENT): {', '.join(gone[:12])}{' ...' if len(gone) > 12 else ''}")
+    return "\n".join(lines)
+
+
+def freeze_note(now: datetime) -> str | None:
+    """The refusal's words inside the change freeze (the one window of shared.session), else None."""
+    import shared.session
+    frozen = shared.session.change_freeze(now)
+    if not frozen["held"]:
+        return None
+    return f"refused: change freeze {frozen['start']}-{frozen['end']} IST on {frozen['day']} ({frozen['clock']} now)"
+
+
+def backfill_write(job: BackfillJob, data: Path, token: int, stored: dict | None, rows: list, readjusted: dict | None,
+                   refused: list[dict], now: datetime) -> list:
+    """Merge into the file the replay reads, source KITE_HISTORICAL. Returns the rows now stored; no rows, no file."""
+    old = stored or {}
+    merged = rows if readjusted else merge_sessions(old.get("candles") or [], rows)
+    if not merged:
+        return []
+    days = sorted(rows_by_session(merged))
+    path = job.path(data)
+    body = {"symbol": job.symbol, "kind": old.get("kind") or (NON_FNO_KIND if job.cls == NON_FNO else OPTIONS),
+            "instrument_token": token, "interval": "minute",
+            "from": min(old.get("from") or days[0], days[0]), "to": max(old.get("to") or days[-1], days[-1]),
+            "source": "KITE_HISTORICAL",
+            "quality": {"refused": len(refused), "refused_sample": refused[:5],
+                        "validated_at": now.isoformat(timespec="seconds")},
+            **({"readjusted": readjusted} if readjusted else {}), "candles": merged}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(body), encoding="utf-8")
+    tmp.replace(path)
+    return merged
+
+
+async def backfill_one(client, settings, job: BackfillJob, data: Path, token: int | None, first: date, now: datetime) -> dict:
+    """One symbol: read, merge, count. Only a Kite session problem raises (KiteSessionInvalid)."""
+    from data_quality import split_valid
+    try:
+        stored = read_stored(job.path(data))
+    except (OSError, ValueError) as exc:   # never overwrite a file that could not be read
+        why = f"stored file unreadable: {type(exc).__name__}"
+        return {"outcome": "FAILED", "why": why, "sessions": session_counts(job, [], None, outcome="FAILED", why=why)}
+    now_stored = (stored or {}).get("candles") or []
+    if token is None:
+        why = "not in market-data's live Kite list (expired or renamed)"
+        return {"outcome": "UNKNOWN_INSTRUMENT", "why": why,
+                "sessions": session_counts(job, now_stored, None, outcome="UNKNOWN_INSTRUMENT", why="UNKNOWN_INSTRUMENT")}
+    start = datetime.combine(date.fromisoformat(min(job.sessions)), time.min, IST)
+    end = datetime.combine(date.fromisoformat(max(job.sessions)), time.min, IST) + timedelta(hours=16)
+    outcome, why, refused, returned, readjusted = "OK", None, [], None, None
+    try:
+        if job.cls == NON_FNO:
+            returned, readjusted = await read_stock_minutes(client, settings, job.symbol, token, NON_FNO_KIND, stored,
+                                                            first, start, end)
+            valid, refused = split_valid(returned, kind=NON_FNO_KIND)
+        else:
+            returned = valid = await fetch(client, settings, None, None, token, "minute", start, end)
+        now_stored = backfill_write(job, data, token, stored, valid, readjusted, refused, now) or now_stored
+    except httpx.HTTPStatusError as exc:
+        outcome, why = "REFUSED", f"HTTP {exc.response.status_code}"
+    except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
+        outcome, why = "FAILED", type(exc).__name__
+    if why:
+        print(f"{job.symbol}: {outcome} {why}", flush=True)
+    return {"outcome": outcome, "why": why, "token": token, "refused": len(refused), "readjusted": bool(readjusted),
+            "sessions": session_counts(job, now_stored, returned, outcome=outcome, why=why and f"{outcome} {why}")}
+
+
+async def live_tokens(client, jobs: list[BackfillJob]) -> dict[str, int]:
+    """Symbol -> today's instrument token from market-data's Kite lists, only the lists the jobs need."""
+    tokens: dict[str, int] = {}
+    for exchange, cls in (("NSE", NON_FNO), ("NFO", OPTIONS)):
+        if any(j.cls == cls for j in jobs):
+            tokens.update({r["tradingsymbol"]: int(r["instrument_token"]) for r in await instruments(client, exchange)})
+    return tokens
+
+
+async def backfill(data: Path, which: str, first: date, last: date, *, only: set[str] | None = None,
+                   runs: Path | None = None, client_factory=None, settings=None, clock=None) -> dict:
+    """The real run. Returns {"asked", "read", "settled", "full", "nightly", "stopped"}; ``stopped`` names the change
+    freeze (at the start: nothing is read; on the way: the next run carries on). Raises KiteSessionInvalid on the first
+    401/403, with the ledger saved."""
+    clock = clock or (lambda: datetime.now(IST))
+    plan = backfill_plan(data, which, first, last, only=only, runs=runs)
+    summary = {"asked": len(plan["jobs"]), "read": 0, "settled": len(plan["settled"]), "full": len(plan["full"]),
+               "nightly": len(plan["nightly"]), "stopped": freeze_note(clock())}
+    if summary["stopped"]:
+        return summary
+    ledger_path = data / "minute_history" / LEDGER_FILE
+    ledger = load_ledger(ledger_path)
+    ledger.update(source="KITE_HISTORICAL", first=first.isoformat(), last=last.isoformat())
+    stamp = clock().isoformat(timespec="seconds")
+    for name, outcome in (("full", "ALREADY_FULL"), ("nightly", "NIGHTLY_FILE")):
+        for job in plan[name]:
+            ledger["rows"][job.key] = {"cls": job.cls, "symbol": job.symbol, "outcome": outcome, "at": stamp,
+                                       "sessions": session_counts(job, read_stored(job.path(data))["candles"], None,
+                                                                  outcome="OK", why=None)}
+    factory = client_factory or (lambda: httpx.AsyncClient(timeout=90))
+    try:
+        async with factory() as client:
+            tokens = await live_tokens(client, plan["reads"]) if plan["reads"] else {}
+            for job in plan["reads"]:
+                now = clock()
+                summary["stopped"] = freeze_note(now)
+                if summary["stopped"]:
+                    break
+                row = await backfill_one(client, settings, job, data, tokens.get(job.symbol), first, now)
+                ledger["rows"][job.key] = {"cls": job.cls, "symbol": job.symbol, "at": now.isoformat(timespec="seconds"), **row}
+                summary["read"] += 1
+                if summary["read"] % LEDGER_EVERY == 0:
+                    save_ledger(ledger_path, ledger)
+                    print(f"{summary['read']} of {len(plan['reads'])} done", flush=True)
+    finally:
+        save_ledger(ledger_path, ledger)
+    return summary
+
+
+def backfill_cli(args) -> int:
+    from backtest.sandbox.day_runs import runs_dir
+    data = Path(args.data) if args.data else BACKTEST_DATA_DIR
+    first = date.fromisoformat(args.first) if args.first else BACKFILL_FIRST
+    last = date.fromisoformat(args.last) if args.last else BACKFILL_LAST
+    only = {s.strip() for s in args.only.split(",") if s.strip()} if args.only else None
+    runs = Path(args.runs) if args.runs else runs_dir()
+    if args.dry_run:
+        print(dry_run_text(backfill_plan(data, args.set, first, last, only=only, runs=runs), data))
+        return 0
+    try:
+        result = asyncio.run(backfill(data, args.set, first, last, only=only, runs=runs))
+    except KiteSessionInvalid as exc:
+        exit_session_invalid(exc)
+    if result["stopped"] and not result["read"]:
+        print(result["stopped"], file=sys.stderr, flush=True)
+        return 2
+    print(f"complete: {result['read']} read, {result['settled']} answered earlier, {result['full']} already full, "
+          f"{result['nightly']} kept by the nightly fetch, of {result['asked']} symbols"
+          + (f"; stopped, {result['stopped']}; run it again after the window" if result["stopped"] else ""))
+    return 0
+
+
+def nightly_cli(args) -> None:
     try:
         result = asyncio.run(main(date.fromisoformat(args.first), date.fromisoformat(args.last), args.daily_days))
     except KiteSessionInvalid as exc:
@@ -208,3 +561,21 @@ if __name__ == "__main__":
     if code:
         print(f"FAILED: nothing written ({result['failed']} of {result['symbols']} symbols failed)", file=sys.stderr)
     sys.exit(code)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--from", dest="first", help="first session (YYYY-MM-DD)")
+    parser.add_argument("--to", dest="last", help="last session (YYYY-MM-DD)")
+    parser.add_argument("--daily-days", type=int, default=500, help="daily history for indices")
+    parser.add_argument("--set", choices=("non-fno", "options", "both"), help="T-3187: backfill this set (default span 26 Oct - 6 Nov 2026)")
+    parser.add_argument("--only", help="T-3187: only these symbols of the set (A,B)")
+    parser.add_argument("--dry-run", action="store_true", help="T-3187: print reads and minutes; no network, nothing written")
+    parser.add_argument("--data", help="T-3187: data folder (default: the replay's)")
+    parser.add_argument("--runs", help="T-3187: Test-a-day runs folder (default: MIA_TEST_DAY_RUNS_DIR)")
+    cli = parser.parse_args()
+    if cli.set:
+        sys.exit(backfill_cli(cli))
+    if cli.dry_run or cli.only or not (cli.first and cli.last):
+        parser.error("--from and --to are required without --set; --only and --dry-run need --set")
+    nightly_cli(cli)
