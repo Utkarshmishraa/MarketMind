@@ -257,6 +257,20 @@ jobs:
     kite_heavy: false
     collector: true                           # T-2344: reads the collector's live 1-minute bars
 
+  - name: capture_recover
+    # T-3186 (owner 7 Nov 2026: data lost in session is always filled from Kite history): what live_reconcile's capture check found
+    # missing goes into minute_history, which the replay reads first. No read on a day with nothing lost; at most 100 reads a run.
+    # No login = exit 77, run again after the next login. Never restarts anything.
+    module: backtest.tools.capture_recover
+    depends_on: [market-data]
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, after live_reconcile
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 1800
+    max_retries: 0
+    kite_heavy: true
+
   - name: settle_reconcile
     # T-1774 (MM-08): market-data's held 1-minute bars versus the evening's Kite historical archive (minute_history),
     # to calibrate shared.session.BAR_SETTLE_SECONDS. Disk only: no Kite call; report only

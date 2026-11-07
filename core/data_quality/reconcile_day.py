@@ -28,17 +28,22 @@ from pathlib import Path
 import shared.session
 from data_quality.validate import parse_kite_ts
 from shared.contracts import evening_stream_list
-from shared.contracts.minute_universe import SECTOR_INDICES, fno_underlyings
+from shared.contracts.minute_universe import NON_FNO_KIND, SECTOR_INDICES, fno_underlyings
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the data folders
 
 DATA = Path(os.getenv("MIA_BACKTEST_DATA_DIR") or BACKTEST_DATA_DIR)
 
 
 def kite_bars(history_dir: Path, session: date) -> dict:
+    """The archive's bars of the session. T-3187's STOCK_NONCAS files (stocks the engine did not carry when they were filled from
+    Kite) are history, not something the engine was asked for: they never count as missing from it. The stream-only check goes by
+    the evening list and the store."""
     from collector.types import Bar
     out = {}
     for path in sorted(history_dir.glob("*.json")):
         meta = json.loads(path.read_text(encoding="utf-8"))
+        if meta.get("kind") == NON_FNO_KIND:
+            continue
         symbol = str(meta.get("symbol") or path.stem)
         bars = []
         for row in meta.get("candles") or []:
@@ -171,6 +176,9 @@ def capture_check(session: date, kite: dict, store_root: Path, data_dir: Path, *
               "absent": sorted(s for s in listed if not read(s)), "list": why or "the evening list for this session",
               # a stream-only stock trades thinly, so a hole is only judged in the minutes the whole stream lost
               "in_outage": sorted(s for s in listed if read(s) and outage - _minutes(read(s)))}
+    known = {safe_symbol(s) for s in stocks} | indices
+    # T-3050: what the stream really stored beyond the F&O stocks, also when the list is stale or the turnover fallback chose
+    stream["stored_any"] = sum(1 for s in stored if not OPTION.search(s) and s not in known)
     contracts = [s for s in stored if OPTION.search(s)]
     counts = sorted(len(read(s)) for s in contracts)
     options = {"contracts": len(contracts), "median_minutes": counts[len(counts) // 2] if counts else 0,
@@ -189,11 +197,13 @@ def capture_check(session: date, kite: dict, store_root: Path, data_dir: Path, *
         plain = f"Data lost on {_day_text(session)}: {', '.join(parts)}. Kite holds them, we do not. Nothing was restarted."
     elif stream["absent"]:
         verdict = "PARTIAL"
-        plain = f"{_day_text(session)}: {len(stream['absent'])} of {stream['expected']} stream-only stocks not stored; indices and F&O stocks complete"
+        plain = (f"{_day_text(session)}: {len(stream['absent'])} of {stream['expected']} stream-only stocks not stored; "
+                 "indices and F&O stocks complete")
     else:
         verdict = "COMPLETE"
         plain = (f"{_day_text(session)}: {index_rows['stored']} indices and {stock_rows['stored']} stocks complete, "
-                 f"{stream['stored']} stream-only stocks, {options['contracts']} option contracts")
+                 f"{stream['stored_any']} stream-only stocks stored ({stream['expected']} on the list), "
+                 f"{options['contracts']} option contracts")
     return {"schema": "mm.capture_check.v1", "session": session.isoformat(), "verdict": verdict, "plain": plain,
             "indices": index_rows, "stocks": stock_rows, "stream_only": stream, "options": options}
 

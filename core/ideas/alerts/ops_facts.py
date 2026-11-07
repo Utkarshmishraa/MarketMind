@@ -152,7 +152,8 @@ def report_capture_in(conn, body: dict | None, now: datetime, bus=None) -> dict:
     if not body or not body.get("session"):
         return out
     subject = f"capture:{body['session']}"
-    loss = body.get("verdict") == CAPTURE_LOSS
+    # owner 7 Nov: filled from Kite history (backtest.tools.capture_recover) ends it; what cannot be recovered stays an alert
+    loss = body.get("verdict") == CAPTURE_LOSS and (body.get("recovery") or {}).get("state") != "RECOVERED"
     if loss:
         detail = {"service": "collector", "label": LABELS["collector"], "stage": "capture_loss", "kind": "capture",
                   "restarted": False, "restart_offer": False, "capture": True, "what": str(body.get("plain") or "")[:300],

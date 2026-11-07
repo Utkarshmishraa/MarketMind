@@ -226,7 +226,9 @@ def live_row(key: str, entry: dict, window: list[str], phase: str, collecting: b
         text = f"held, but far fewer symbols than usual on {', '.join(_day_text(d) for d in partial[-3:])}"
     verdict = (capture or {}).get("verdict")
     if key == "bars_1m" and phase != "session" and (capture or {}).get("session") in window:
-        if verdict == "LOSS":
+        if verdict == "LOSS" and (capture.get("recovery") or {}).get("state") == "RECOVERED":
+            word, tone, text = "Recovered from Kite", "check", str(capture.get("plain"))
+        elif verdict == "LOSS":
             word, tone, text = "Data lost", "act", str(capture.get("plain"))
         elif verdict == "PARTIAL" and tone == "ok":
             word, tone, text = "Partial", "check", str(capture.get("plain"))

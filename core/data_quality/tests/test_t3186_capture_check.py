@@ -85,6 +85,34 @@ def test_a_universe_stock_that_neither_the_stream_nor_the_archive_holds_is_a_los
     assert capture["verdict"] == "LOSS" and capture["stocks"]["absent"] == ["TCS"]
 
 
+def test_a_filled_non_fno_file_is_history_never_a_missing_stock(tmp_path):
+    """T-3187 adds STOCK_NONCAS files to this folder; the old walk counted each as 360 minutes missing from the engine."""
+    kite = {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN")}
+    folder = history(tmp_path, kite)
+    rows = [["2026-11-06T09:15:00+0530", 1, 2, 0.5, 1.5, 3]]
+    (folder / "THINCO.json").write_text(json.dumps({"symbol": "THINCO", "kind": "STOCK_NONCAS", "candles": rows}), encoding="utf-8")
+    root = stored(tmp_path, {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN")})
+    summary = rd.run(DAY, folder, root, tmp_path / "rec", data_dir=tmp_path, indices=INDICES, expected_stocks=frozenset())
+    capture = json.loads((tmp_path / "rec" / "capture-2026-11-06.json").read_text())
+    assert summary["status"] == "OK" and summary["missing_in_engine"] == 0 and capture["verdict"] == "COMPLETE"
+
+
+def test_the_check_says_how_many_stream_only_stocks_were_stored(tmp_path):
+    kite = {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN")}
+    engine = {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN"), "THINCO": bars("THINCO", count=30)}
+    _s, _r, capture = _run(tmp_path, kite, engine)                  # no evening list: the store still answers
+    assert capture["stream_only"]["stored_any"] == 1 and "1 stream-only stocks stored (0 on the list)" in capture["plain"]
+
+
+def test_a_stream_only_stock_that_sat_through_the_outage_is_named(tmp_path):
+    from shared.contracts import evening_stream_list
+    evening_stream_list.write(tmp_path, {"target_session": DAY.isoformat(), "names": [{"symbol": "THINCO"}]})
+    kite = {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN")}
+    engine = {"NIFTY_50": bars("NIFTY_50", skip={108}), "SBIN": bars("SBIN", skip={108}), "THINCO": bars("THINCO", skip={108})}
+    _s, _r, capture = _run(tmp_path, kite, engine)
+    assert capture["stocks"]["outage_minutes"] == ["11:03"] and capture["stream_only"]["in_outage"] == ["THINCO"]
+
+
 def test_a_minute_neither_side_holds_is_thin_trading_not_a_loss(tmp_path):
     kite = {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN", skip={5})}
     _s, _r, capture = _run(tmp_path, kite, {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN", skip={5})})

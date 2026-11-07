@@ -49,6 +49,16 @@ def test_a_complete_day_raises_nothing_and_a_newer_check_ends_the_old_alert(stor
         assert _open(conn, later) == []
 
 
+def test_a_recovered_loss_ends_the_alert_and_an_unrecovered_one_stays(store):
+    with store.connect() as conn:
+        partly = {**LOSS, "recovery": {"state": "PARTLY"}}
+        assert ops_facts.report_capture_in(conn, partly, T0)["fired"] == 1
+        later = T0 + timedelta(minutes=5)
+        assert _open(conn, later) and ops_facts.report_capture_in(conn, partly, later)["fired"] == 0
+        assert ops_facts.report_capture_in(conn, {**LOSS, "recovery": {"state": "RECOVERED"}}, later)["resolved"] == 1
+        assert _open(conn, later) == []
+
+
 def test_the_newest_report_is_read(tmp_path):
     folder = tmp_path / "reconcile"
     folder.mkdir()
@@ -81,4 +91,6 @@ def test_the_days_capture_check_speaks_on_the_row():
     held = {d: 223 for d in WINDOW}
     row = _row(held, {"session": WINDOW[-1], "verdict": "LOSS", "plain": "Data lost on Wed 28 Oct"})
     assert row["word"] == "Data lost" and row["tone"] == "act" and row["text"] == "Data lost on Wed 28 Oct"
+    done = _row(held, {"session": WINDOW[-1], "verdict": "LOSS", "plain": "x", "recovery": {"state": "RECOVERED"}})
+    assert done["word"] == "Recovered from Kite" and done["tone"] == "check"
     assert _row(held, {"session": "2020-01-01", "verdict": "LOSS", "plain": "old"})["word"] == "Healthy"
