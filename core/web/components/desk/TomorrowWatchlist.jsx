@@ -13,6 +13,9 @@ export function WatchlistItems({items}) {
   return <ul className={styles.scanlist}>
     {items.map(i => <li key={i.symbol} data-testid="watchlist-item"><b>{i.symbol}</b>
       {i.direction ? <> <b data-testid="watchlist-direction">{i.direction}</b></> : null}
+      {i.live?.line ? <div data-testid="watchlist-live" data-state={i.live.state}><b>{i.live.line}</b></div> : null}
+      {i.live?.price ? <div className={styles.wlMuted} data-testid="watchlist-live-price">{i.live.price}</div> : null}
+      {i.live?.triggers.map(t => <div key={t} data-testid="watchlist-live-level">{t}</div>)}
       {i.stretched ? <div data-testid="watchlist-stretched"><b>{i.stretched}</b></div> : null}
       {i.stretch ? <div data-testid="watchlist-stretch">{i.stretch}</div> : null}
       {i.why ? <div title={i.whyAll || undefined}>{i.why}</div> : null}
@@ -40,6 +43,7 @@ export function WatchlistResults({results, previous, note = '', heading = false}
     <div className={styles.wlShares}>
       {results.picks.map(r => <article key={r.symbol} className={styles.wlShare} data-testid="watchlist-result" data-verdict={r.verdict}>
         <header className={styles.wlHead}><b>{r.symbol}</b><span className={styles.wlWord}>{r.word}</span></header>
+        {r.move ? <p data-testid="watchlist-result-move"><b>{r.move}</b></p> : null}
         <p>{r.text}</p>
         {r.metrics.length ? <dl className={styles.wlMetrics}>
           {r.metrics.map(m => <div key={m.label}><dt>{m.label}</dt><dd>{m.value}</dd></div>)}
