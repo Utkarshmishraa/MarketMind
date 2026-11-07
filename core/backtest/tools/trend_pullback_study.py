@@ -596,7 +596,7 @@ def text_of(out: dict) -> str:
         L.append(f"  {'':<11} first half: {_s(x['first_half'])}")
         L.append(f"  {'':<11} second half: {_s(x['second_half'])}")
         if plan == "chandelier":
-            L.append(f"  {'':<11} still open at the span's end (closed at the last close): {x['ended_open']}; top 10 % of trades: {x['top10']}")
+            L.append(f"  {'':<11} still open at the span's end (closed at the last close): {x['ended_open']}; top 10 % of trades: {x.get('top10')}")
     p = out["readings"]["primary"]["chandelier"]
     for cut in ("by_year", "by_regime", "by_pattern"):
         L.append(f"  Chandelier {cut.replace('_', ' ')}:")
