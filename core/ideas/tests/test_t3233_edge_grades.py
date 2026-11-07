@@ -137,3 +137,12 @@ def test_the_real_rows_keep_their_grade_on_an_empty_record():
 def test_every_live_row_of_the_file_and_no_research_row_is_graded():
     data = yaml.safe_load(REAL.read_text(encoding="utf-8"))
     assert all(("grade" in r) == (r["status"] == "live") for r in data["strategies"])
+
+
+def test_strong_running_trend_alerts_only_where_its_edge_was_measured():
+    """Owner 8 Nov 2026: its small edge was measured on NIFTY and BANKNIFTY only, so the row watches only those."""
+    import yaml
+    from pathlib import Path
+    rows = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "my_strategies.yaml").read_text(encoding="utf-8"))
+    row = next(r for r in rows["strategies"] if r["id"] == "strong-running-trend")
+    assert sorted(row["watchlist"]) == ["BANKNIFTY", "NIFTY"] and row["grade"] == "SMALL EDGE"

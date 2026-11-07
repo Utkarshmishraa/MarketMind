@@ -116,6 +116,7 @@ strategies:
     status: live
     evidence: "Read from your own 16 sessions, one rising market. Modelled premium, upper bound, 2016-2024, calls on a contract 15+ days out: next open +2.4 % NIFTY on 693, +2.9 % BANKNIFTY on 650, about +1.1 and +1.7 after the model benchmark; same day -0.8 % and +0.1 %; FINNIFTY -5.3 % and MIDCPNIFTY -3.7 % at next open; stocks not finished in that test."
     live_note: "Plan holds overnight and ends at the next session's open, on a contract at least 15 days from expiry: in the study only next open paid. Tested on NIFTY and BANKNIFTY; FINNIFTY and MIDCPNIFTY lost and stocks were not tested, so on those this is your own call; check GIFT NIFTY's implied open on the Dashboard"
+    watchlist: [NIFTY, BANKNIFTY]   # owner 8 Nov 2026: its edge was measured only here (FINNIFTY -5.3 %, MIDCPNIFTY -3.7 % at next open in the same study)
     min_days_to_expiry: 15   # owner_method_study P2, the "far" contract behind the next-open result
     settings: {"timeframe_minutes": 45, "ema": {"fast": 9, "slow": 20, "cross_within_bars": 20, "average": "DEMA"}, "volume": {"enabled": false}, "hold": {"horizon": "next_open"}, "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": true}, "extras": {"rsi": {"enabled": true, "period": 14, "min": 60.0, "max": 100.0}, "direction": {"enabled": true, "side": "breakout"}}}
   # ---- The owner's index rule, 7 Nov (T-3165): calls when the closed day and closed week trends are both up, puts when both down, otherwise
