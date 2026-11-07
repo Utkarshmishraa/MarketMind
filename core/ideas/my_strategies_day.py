@@ -141,7 +141,7 @@ def grades(settings: my.Settings, rows: list[dict]) -> dict[str, dict]:
     """T-3233: each live setup's grade re-read from its whole forward record joined to its backtest grade, stored with the night's
     comparison. Pure. {family: grade_now(...)}"""
     forward = my.forward_results(rows)
-    return {s.family: my.grade_now(s, forward.get(s.family), settings) for s in settings.strategies}
+    return {s.family: my.grade_now(s, forward.get(s.family)) for s in settings.strategies}
 
 
 def _session_rows(ledger: PaperLedger, session: str) -> list[dict]:

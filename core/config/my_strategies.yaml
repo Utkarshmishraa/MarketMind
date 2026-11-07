@@ -8,11 +8,11 @@
 #   id, name    what every screen calls it; the id names the setup's forward record (family MY_<ID>): keep it when you tune a value
 #   status      research = runs only in Test a setup; live = reaches alerts, labelled with its evidence, never an order. research silences that setup only
 #   weight      a few plain words on how much the evidence carries (quant review 7 Nov: local-data/reviews/2026-11-07-system-review/quant-review.txt), on the alert and the card; never a rank
-#   grade, grade_line   T-3233: proven / small_edge / no_edge and the plain record behind it (n, mean after costs, t, halves, neighbours,
-#               tries), shown as "Small edge: <record>" on the alert, the Desk and the card. PROVEN: after costs t >= grade_proven_t, both
-#               halves and the neighbours agree. SMALL EDGE: after costs above zero, t >= grade_small_edge_t, both halves above zero, most
-#               neighbours above zero, the tries accounted. NO EDGE: anything else. A modelled premium (an upper bound) never makes an edge by
-#               itself; an option row is graded proven only on its option result recorded (real premiums or its forward record)
+#   grade, grade_line   T-3233: PROVEN / SMALL EDGE / NO EDGE and the plain record behind it (n, mean after costs, t, halves, neighbours,
+#               tries), shown as "Small edge: <record>" on the alert, the Desk and the card. The tiers and their bars are the research
+#               library's one grader (backtest/research_rules.py tier_of, TIER_BASIS; T-3231): never a second definition here. A modelled
+#               premium (an upper bound) never makes an edge by itself; an option row is graded PROVEN only on its option result recorded.
+#               Each night the forward record (paper trades with a recorded quote) is joined to it by the library's walk-forward rule
 #   evidence    one line of plain words, shown wherever the setup is. None of these passed the proof rule (card_readiness.type_proof), whatever the status here says.
 #   settings    backtest.alert_filter settings over its defaults, as tested (validate_config checks them; a typo fails its test)
 #   live_settings   over settings, for live alerts only, each stated on the alert through live_note (owner, 6 Nov: days to expiry is a
@@ -35,15 +35,12 @@ entry_until_minutes_before_exit: 5   # no new idea this close to the plan exit (
 warm_days: 21                   # calendar days of closed 15-minute bars behind today's candles (the slow pass's own series)
 min_minute_share: 0.5           # a candle with fewer of its 1-minute bars held is a data gap: recorded, no idea
 stop_atr: 1.0                   # the underlying's stop, in ATR(14) of the signal's candles: the study's walk (stop 1 ATR)
-grade_proven_t: 3               # T-3233, the owner's grade rule: PROVEN needs t of at least this after costs
-grade_small_edge_t: 2           # T-3233: SMALL EDGE needs t of at least this after costs; a forward record at minus this is against the row
-grade_min_forward_trades: 30    # T-3233: forward trades with a recorded quote before that record can move a row's grade (UNCALIBRATED)
 strategies:
   # ---- The five the owner named first, 6 Nov 2026, live from the Muhurat session of Sun 8 Nov. Values: T-3146 tuning on measured costs
   # (local-data/reviews/2026-11-06-alert-review/setup-tuning.txt): tuned-1-no-expiry, tuned-2-no-expiry, tuned-3, tuned-4, tuned-6 ----
   - id: stock-breakout-ema-45
     weight: "No edge, kept as you asked"
-    grade: no_edge
+    grade: NO EDGE
     grade_line: "-0.025 R a trade after costs on 10649 replay trades (the share's move, not the option), t -2.0, both halves below zero, all 11 neighbours below zero"
     name: "Stock breakout, DEMA 9/20, 45 min"
     status: live
@@ -55,7 +52,7 @@ strategies:
     watchlist: [KOTAKBANK, RECLTD, IDEA, YESBANK, COLPAL, ASTRAL, BAJFINANCE, MARICO, DIXON, CIPLA, INDUSINDBK, UPL, COALINDIA, CGPOWER, OIL, SBIN, PERSISTENT, ADANIENSOL, PIIND, SRF, ASIANPAINT, GAIL, NAUKRI, SHREECEM, PNBHOUSING, BAJAJFINSV]
   - id: stock-breakdown-ema-30
     weight: "Lost after time decay"
-    grade: no_edge
+    grade: NO EDGE
     grade_line: "+0.106 R a trade after costs on 2181 replay trades but t 1.2; earlier years -0.11 R, later +0.22 R; past its own luck line (+0.09 against +0.07), -0.031 R after modelled time decay"
     name: "Stock breakdown, EMA 11/17, 30 min"
     status: live
@@ -67,7 +64,7 @@ strategies:
     watchlist: [YESBANK, BHEL, BAJFINANCE, GMRAIRPORT, SAIL, OIL, ADANIPORTS, PNB, TCS, KOTAKBANK, FEDERALBNK, OFSS, VEDL, JSWSTEEL]
   - id: other-index-breakdown-dema-45
     weight: "No edge, kept as you asked"
-    grade: no_edge
+    grade: NO EDGE
     grade_line: "-0.256 R a trade after costs on 218 replay trades, t -3.6, both halves and all 18 neighbours below zero"
     name: "Other indexes breakdown, DEMA 7/11, 45 min"
     status: live
@@ -78,7 +75,7 @@ strategies:
     watchlist: []                # empty: fires nothing, stays on the list; add a root (FINNIFTY, MIDCPNIFTY) to watch it
   - id: banknifty-breakdown-dema-15
     weight: "Picks the day, not the trigger"
-    grade: no_edge
+    grade: NO EDGE
     grade_line: "the nearest to an edge: +0.516 R a trade after costs on 184 replay trades, t 3.1, both halves and all 20 neighbours above zero, +0.178 R after modelled time decay; but shuffled candles on the same days earn as much (+0.53 against its +0.46 on later years), so the 553 tries are not accounted and the trigger shows nothing beyond the days it picks"
     name: "BANKNIFTY breakdown, DEMA 10/21, 15 min"
     status: live
@@ -89,7 +86,7 @@ strategies:
     watchlist: [BANKNIFTY]
   - id: index-breakout-ema-45
     weight: "Lost after time decay"
-    grade: no_edge
+    grade: NO EDGE
     grade_line: "+0.287 R a trade after costs on 254 replay trades, t 2.7, both halves and all 17 neighbours above zero; on later years +0.216 R, at the luck line (+0.220) and not past it after 305 tries; -0.144 R after modelled time decay"
     name: "Index breakout, NIFTY and BANKNIFTY, EMA 10/22, 45 min"
     status: live
@@ -102,7 +99,7 @@ strategies:
   # "cross within 20 candles" stands for "fast above slow, no fresh cross needed": cross_within_bars is the value it replaces ----
   - id: late-day-index-calls
     weight: "Mostly the market's overnight rise"
-    grade: small_edge
+    grade: SMALL EDGE
     grade_line: "on the index move after costs (measured spread plus futures charges), bought late and sold at the next open: NIFTY +0.09 % a night on 630 (t 2.9), BANKNIFTY +0.12 % on 602 (t 4.0), both halves above zero, the same rule at other times of day agrees, it beats shuffled days; mostly the market's overnight rise, which may be fading; the option figure is a model upper bound and falling quarters lose"
     name: "Late-day index calls"
     status: live
@@ -113,7 +110,7 @@ strategies:
     settings: {"timeframe_minutes": 45, "ema": {"fast": 9, "slow": 20, "cross_within_bars": 20, "average": "DEMA"}, "volume": {"enabled": false}, "hold": {"horizon": "next_open"}, "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": true}, "extras": {"who": {"enabled": true, "kind": "index"}, "direction": {"enabled": true, "side": "breakout"}, "time_window": {"enabled": true, "from_minutes_after_open": 255, "to_minutes_after_open": 375}}}
   - id: strong-running-trend
     weight: "Fitted to your own sessions; only next open paid, on NIFTY and BANKNIFTY"
-    grade: small_edge
+    grade: SMALL EDGE
     grade_line: "NIFTY and BANKNIFTY only: on the index move after costs, held to the next open, NIFTY +0.09 % a night on 693 (t 4.4), BANKNIFTY +0.13 % on 650 (t 4.7), both halves above zero, it beats shuffled days; mostly the market's overnight rise; FINNIFTY and MIDCPNIFTY lose on the option and stocks were not tested, so there it has no edge yet; the option figure is a model upper bound"
     name: "Strong running trend"
     status: live
@@ -126,7 +123,7 @@ strategies:
   # measured result is the evidence whatever it is (local-data/reviews/2026-11-06-alert-review/owner-index-rule.txt) ----
   - id: nifty-trend-calls-2-sessions
     weight: "Lost after the model gain"
-    grade: no_edge
+    grade: NO EDGE
     grade_line: "modelled premium, an upper bound, so it cannot make an edge by itself: calls Rs -74 a lot on 357, about Rs 180 lower after the model's known gain; the search of 256 tries around this rule did not beat luck; no index-move figure measured for it"
     name: "NIFTY calls, day and week trend up, monthly for 2 sessions"
     status: live
@@ -138,7 +135,7 @@ strategies:
     settings: {"timeframe_minutes": 15, "ema": {"mode": "off"}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "hold": {"horizon": "sessions", "sessions": 2}, "extras": {"day_week_trend": {"enabled": true, "average": "EMA", "fast": 9, "slow": 20}, "direction": {"enabled": true, "side": "breakout"}, "who": {"enabled": true, "kind": "NIFTY"}, "time_window": {"enabled": true, "from_minutes_after_open": 314, "to_minutes_after_open": 316}}}
   - id: nifty-trend-puts-2-sessions
     weight: "Cover: pays when the market falls, expect to lose otherwise"
-    grade: no_edge
+    grade: NO EDGE
     grade_line: "modelled premium, an upper bound, so it cannot make an edge by itself: puts Rs -343 a lot on 73, about Rs 180 lower after the model's known gain; the search of 256 tries around this rule did not beat luck; no index-move figure measured for it"
     name: "NIFTY puts, day and week trend down, monthly for 2 sessions"
     status: live
@@ -150,7 +147,7 @@ strategies:
     settings: {"timeframe_minutes": 15, "ema": {"mode": "off"}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "hold": {"horizon": "sessions", "sessions": 2}, "extras": {"day_week_trend": {"enabled": true, "average": "EMA", "fast": 9, "slow": 20}, "direction": {"enabled": true, "side": "breakdown"}, "who": {"enabled": true, "kind": "NIFTY"}, "time_window": {"enabled": true, "from_minutes_after_open": 314, "to_minutes_after_open": 316}}}
   - id: banknifty-trend-calls-2-sessions
     weight: "Lost after the model gain"
-    grade: no_edge
+    grade: NO EDGE
     grade_line: "modelled premium, an upper bound, so it cannot make an edge by itself: calls Rs -562 a lot on 326, about Rs 180 lower after the model's known gain; the search of 256 tries around this rule did not beat luck; no index-move figure measured for it"
     name: "BANKNIFTY calls, day and week trend up, monthly for 2 sessions"
     status: live
@@ -162,7 +159,7 @@ strategies:
     settings: {"timeframe_minutes": 15, "ema": {"mode": "off"}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "hold": {"horizon": "sessions", "sessions": 2}, "extras": {"day_week_trend": {"enabled": true, "average": "EMA", "fast": 9, "slow": 20}, "direction": {"enabled": true, "side": "breakout"}, "who": {"enabled": true, "kind": "BANKNIFTY"}, "time_window": {"enabled": true, "from_minutes_after_open": 314, "to_minutes_after_open": 316}}}
   - id: banknifty-trend-puts-2-sessions
     weight: "Cover: pays when the market falls, expect to lose otherwise"
-    grade: no_edge
+    grade: NO EDGE
     grade_line: "modelled premium, an upper bound, so it cannot make an edge by itself: puts Rs -1657 a lot on 89, about Rs 180 lower after the model's known gain; the search of 256 tries around this rule did not beat luck; no index-move figure measured for it"
     name: "BANKNIFTY puts, day and week trend down, monthly for 2 sessions"
     status: live
@@ -174,7 +171,7 @@ strategies:
     settings: {"timeframe_minutes": 15, "ema": {"mode": "off"}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "hold": {"horizon": "sessions", "sessions": 2}, "extras": {"day_week_trend": {"enabled": true, "average": "EMA", "fast": 9, "slow": 20}, "direction": {"enabled": true, "side": "breakdown"}, "who": {"enabled": true, "kind": "BANKNIFTY"}, "time_window": {"enabled": true, "from_minutes_after_open": 314, "to_minutes_after_open": 316}}}
   - id: nifty-trend-calls-same-day
     weight: "Lost after the model gain"
-    grade: no_edge
+    grade: NO EDGE
     grade_line: "modelled premium, an upper bound, so it cannot make an edge by itself: calls Rs -155 a lot on 1044, about Rs 180 lower after the model's known gain; the search of 256 tries around this rule did not beat luck; no index-move figure measured for it"
     name: "NIFTY calls, day and week trend up, nearest expiry for the day"
     status: live
@@ -185,7 +182,7 @@ strategies:
     settings: {"timeframe_minutes": 15, "ema": {"mode": "off"}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "extras": {"day_week_trend": {"enabled": true, "average": "EMA", "fast": 9, "slow": 20}, "direction": {"enabled": true, "side": "breakout"}, "who": {"enabled": true, "kind": "NIFTY"}, "time_window": {"enabled": true, "from_minutes_after_open": 14, "to_minutes_after_open": 16}}}
   - id: nifty-trend-puts-same-day
     weight: "Cover: pays when the market falls, expect to lose otherwise"
-    grade: no_edge
+    grade: NO EDGE
     grade_line: "modelled premium, an upper bound, so it cannot make an edge by itself: puts Rs +144 a lot on 205, about Rs 180 lower after the model's known gain; the search of 256 tries around this rule did not beat luck; no index-move figure measured for it"
     name: "NIFTY puts, day and week trend down, nearest expiry for the day"
     status: live
@@ -198,7 +195,7 @@ strategies:
   # Discontinuation of weekly Derivatives contracts on BANKNIFTY, MIDCPNIFTY and FINNIFTY index", retrieved 2026-11-07. The 6 Nov catalogue lists BANKNIFTY monthlies and quarterlies only.
   - id: banknifty-trend-calls-same-day
     weight: "Lost after the model gain"
-    grade: no_edge
+    grade: NO EDGE
     grade_line: "modelled premium, an upper bound, so it cannot make an edge by itself: calls Rs -9 a lot on 953, about Rs 180 lower after the model's known gain; the search of 256 tries around this rule did not beat luck; no index-move figure measured for it"
     name: "BANKNIFTY calls, day and week trend up, nearest expiry for the day"
     status: live
@@ -209,7 +206,7 @@ strategies:
     settings: {"timeframe_minutes": 15, "ema": {"mode": "off"}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "extras": {"day_week_trend": {"enabled": true, "average": "EMA", "fast": 9, "slow": 20}, "direction": {"enabled": true, "side": "breakout"}, "who": {"enabled": true, "kind": "BANKNIFTY"}, "time_window": {"enabled": true, "from_minutes_after_open": 14, "to_minutes_after_open": 16}}}
   - id: banknifty-trend-puts-same-day
     weight: "Cover: pays when the market falls, expect to lose otherwise"
-    grade: no_edge
+    grade: NO EDGE
     grade_line: "modelled premium, an upper bound, so it cannot make an edge by itself: puts Rs +95 a lot on 247, about Rs 180 lower after the model's known gain; the search of 256 tries around this rule did not beat luck; no index-move figure measured for it"
     name: "BANKNIFTY puts, day and week trend down, nearest expiry for the day"
     status: live
@@ -222,7 +219,7 @@ strategies:
   # replay bars the same crosses are about zero or below: each evidence line says so ----
   - id: ema-9-20-30-breakout
     weight: "One month only"
-    grade: no_edge
+    grade: NO EDGE
     grade_line: "+0.06 R on 61 recorded option ideas from one rising month, too few to read; the same cross loses on 7.5 years of stock bars"
     name: "EMA 9/20 cross, 30 min breakout"
     status: live
@@ -231,7 +228,7 @@ strategies:
     settings: {"timeframe_minutes": 30, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "extras": {"direction": {"enabled": true, "side": "breakout"}}}
   - id: ema-9-20-45-breakout
     weight: "One month only"
-    grade: no_edge
+    grade: NO EDGE
     grade_line: "+0.23 R on 60 recorded option ideas from one rising month, too few to read; the same cross loses on 7.5 years of stock bars"
     name: "EMA 9/20 cross, 45 min breakout"
     status: live
@@ -242,7 +239,7 @@ strategies:
   # evidence whatever it is (local-data/reviews/2026-11-06-alert-review/stock-ema45-hold.txt): positive only as an upper bound, a loss after the model benchmark ----
   - id: stock-ema-9-20-45-hold-2-sessions
     weight: "Lost after the model gain"
-    grade: no_edge
+    grade: NO EDGE
     grade_line: "modelled premium, an upper bound: Rs +142 a lot on 48422 trades, Rs -38 after the model's known gain, median trade Rs -529, falling quarters Rs -878"
     name: "Stock EMA 9/20 cross, 45 min breakout, monthly for 2 sessions"
     status: live
@@ -253,7 +250,7 @@ strategies:
     settings: {"timeframe_minutes": 45, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "hold": {"horizon": "sessions", "sessions": 2}, "extras": {"direction": {"enabled": true, "side": "breakout"}, "who": {"enabled": true, "kind": "stock"}}}
   - id: stock-ema-9-20-45-hold-3-sessions
     weight: "Lost after the model gain"
-    grade: no_edge
+    grade: NO EDGE
     grade_line: "modelled premium, an upper bound: Rs +65 a lot on 43008 trades, Rs -115 after the model's known gain, median trade Rs -742, falling quarters Rs -700"
     name: "Stock EMA 9/20 cross, 45 min breakout, monthly for 3 sessions"
     status: live
@@ -264,7 +261,7 @@ strategies:
     settings: {"timeframe_minutes": 45, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "hold": {"horizon": "sessions", "sessions": 3}, "extras": {"direction": {"enabled": true, "side": "breakout"}, "who": {"enabled": true, "kind": "stock"}}}
   - id: dema-10-20-60-breakout
     weight: "One month only"
-    grade: no_edge
+    grade: NO EDGE
     grade_line: "+0.18 R on 44 recorded option ideas from one rising month, too few to read; no edge on 7.5 years of bars"
     name: "DEMA 10/20 cross, 60 min breakout"
     status: live
@@ -273,7 +270,7 @@ strategies:
     settings: {"timeframe_minutes": 60, "ema": {"average": "DEMA", "fast": 10, "slow": 20}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "extras": {"direction": {"enabled": true, "side": "breakout"}}}
   - id: dema-10-20-15-breakdown
     weight: "One month only"
-    grade: no_edge
+    grade: NO EDGE
     grade_line: "+0.20 R on 30 recorded option ideas, mostly one day (-0.16 R without it); no edge on 7.5 years of bars"
     name: "DEMA 10/20 cross, 15 min breakdown"
     status: live
@@ -283,7 +280,7 @@ strategies:
   # ---- T-3131, owner 7 Nov: the one line with a held-back read, both directions ----
   - id: index-ema-9-20-45-breakout
     weight: "Held-back test passed by a thin margin; not after the model gain"
-    grade: no_edge
+    grade: NO EDGE
     grade_line: "held-back read on modelled premium only, an upper bound: +0.311 R on 43 (t 2.2), earlier years +0.126 R; after the model's known gain its low end is below zero, the near neighbour DEMA 45 loses, 72 % of its R is FINNIFTY and MIDCPNIFTY, and 32 lines were tried; not measured on the index move"
     name: "Index breakout, EMA 9/20, 45 min, held-back test passed"
     status: live
@@ -293,7 +290,7 @@ strategies:
     settings: {"timeframe_minutes": 45, "ema": {"average": "EMA", "fast": 9, "slow": 20, "cross_within_bars": 1, "only_that_candle": true}, "volume": {"enabled": false}, "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": true}, "extras": {"who": {"enabled": true, "kind": "index"}, "direction": {"enabled": true, "side": "breakout"}}}
   - id: index-ema-9-20-45-breakdown
     weight: "Held-back test too thin"
-    grade: no_edge
+    grade: NO EDGE
     grade_line: "held-back read on modelled premium only, an upper bound: +0.252 R on 41 (t 1.3), its range crosses zero; the near neighbour DEMA 45 loses and 32 lines were tried; not measured on the index move"
     name: "Index breakdown, EMA 9/20, 45 min, held-back test too thin"
     status: live

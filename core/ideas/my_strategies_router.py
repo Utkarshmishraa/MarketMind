@@ -22,7 +22,7 @@ def view(ledger: PaperLedger, today_counts: dict[str, int]) -> dict:
     forward = my.forward_results(day_store.ledger_rows(ledger))
     rows = []
     for s in settings.strategies:
-        graded = my.grade_now(s, forward.get(s.family), settings)   # T-3233: the grade with its record, the forward record joined
+        graded = my.grade_now(s, forward.get(s.family))   # T-3233: the grade with its record, the forward record joined
         rows.append({"id": s.id, "name": s.name, "family": s.family, "enabled": s.enabled and settings.enabled,
                      "grade": graded["grade"], "grade_word": graded["word"], "grade_label": graded["label"], "grade_forward": graded["forward"],
                      "direction": "breakout" if s.direction > 0 else "breakdown", "universe": s.universe,

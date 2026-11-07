@@ -33,6 +33,7 @@ from typing import Iterable, Sequence
 import yaml
 
 import shared.session
+from backtest import research_rules as rr   # T-3233: the one tier grader (standard library only at import)
 from config_cache import load_yaml
 from ideas.ideas.series import IST, Bar
 from shared.contracts import indicators as ind
@@ -51,19 +52,15 @@ DETAIL_KEY = "my_strategy"
 FAMILY = re.compile(r"^MY_[A-Z0-9_]{1,40}$")
 NAME_LINE = "Strategy: "
 WEIGHT_LINE = "Weight: "   # quant review 7 Nov: how much the evidence carries, in plain words; never a rank
-# T-3233 (owner 8 Nov 2026: look for an edge, not 100 % accuracy): every row's grade, the one rule of the ticket. PROVEN: after costs
-# t >= proven_t, positive in both halves, neighbour readings agree. SMALL EDGE: after costs mean > 0, t >= small_edge_t, both halves
-# positive, most neighbours positive, the number of tries accounted. NO EDGE: anything else. A modelled premium is an upper bound and
+# T-3233 (owner 8 Nov 2026: look for an edge, not 100 % accuracy): every row's grade is one of the research library's tiers, the app's one
+# grader (backtest.research_rules tier_of / TIER_BASIS, T-3231): never a second definition here. A modelled premium is an upper bound and
 # never makes an edge by itself. A label on the alert, the Desk and the card: it never ranks, sizes, gates or orders anything.
-PROVEN, SMALL_EDGE, NO_EDGE = "proven", "small_edge", "no_edge"
-GRADES = {PROVEN: "Proven", SMALL_EDGE: "Small edge", NO_EDGE: "No edge yet"}
-OPTIONAL_NUMBERS = frozenset({"grade_proven_t", "grade_small_edge_t", "grade_min_forward_trades"})   # absent: the forward record re-grades nothing
+GRADES = {rr.PROVEN: "Proven", rr.SMALL_EDGE: "Small edge", rr.NO_EDGE: "No edge yet"}
 ATR_PERIOD = 14
 ONE_MINUTE = timedelta(minutes=1)
 SIDES = {1: "CE", -1: "PE"}
 TOP_NUMBERS = {"max_signal_age_min": (1, 120), "run_minutes_after_close": (1, 14), "entry_until_minutes_before_exit": (0, 120),
-               "warm_days": (7, 60), "min_minute_share": (0, 1), "stop_atr": (0.1, 10),
-               "grade_proven_t": (1, 10), "grade_small_edge_t": (1, 10), "grade_min_forward_trades": (5, 1000)}
+               "warm_days": (7, 60), "min_minute_share": (0, 1), "stop_atr": (0.1, 10)}
 
 
 @dataclass(frozen=True)
@@ -84,7 +81,7 @@ class Strategy:
     min_days_to_expiry: int | None = None   # T-3168: its contract expires at least this many calendar days after entry; None: the route's
     contract: str | None = None   # T-3165: "monthly"; None: the route's nearest eligible expiry
     weight: str = ""              # a few plain words on how much the evidence carries, on its alerts and card; no ranking reads it
-    grade: str = ""               # T-3233: proven / small_edge / no_edge from the backtest evidence; "" not graded
+    grade: str = ""               # T-3233: PROVEN / SMALL EDGE / NO EDGE (research_rules tiers) from the backtest evidence; "" not graded
     grade_line: str = ""          # T-3233: the plain record behind the grade (n, mean after costs, t, halves, neighbours, tries)
 
     @property
@@ -124,9 +121,6 @@ class Settings:
     warm_days: int = 21
     min_minute_share: float = 0.5
     stop_atr: float = 1.0
-    grade_proven_t: float | None = None          # T-3233: the grade rule's t bars and the forward trades it needs to re-grade a row
-    grade_small_edge_t: float | None = None
-    grade_min_forward_trades: float | None = None
     strategies: tuple[Strategy, ...] = ()
     problems: tuple[str, ...] = ()
 
@@ -234,8 +228,6 @@ def _strategy(raw: dict) -> Strategy:
 def _parse(raw: dict) -> Settings:
     numbers = {}
     for key, (low, high) in TOP_NUMBERS.items():
-        if key in OPTIONAL_NUMBERS and key not in raw:
-            continue
         value = raw[key]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
             raise ValueError(f"{key}: a number from {low} to {high}")
@@ -505,33 +497,31 @@ def forward_results(rows: Iterable[dict]) -> dict[str, dict]:
                      "sessions": len(f.sessions), "unpriced": f.unpriced, "t": f.t(), "halves": f.halves()} for family, f in kept.items()}
 
 
-def grade_now(strategy: Strategy, forward: dict | None, settings: Settings) -> dict:
-    """T-3233: the row's grade now, its backtest grade joined to its forward record (paper trades with a recorded quote, after costs),
-    read on every card read and stored each night by the after-close job (ideas.my_strategies_day). The forward record is out of
-    sample and on real premiums, so with enough trades it moves the grade: against it (mean below zero, t at or under minus the small
-    edge bar) is no edge; for it (mean above zero, t at the small edge bar, both halves above zero) is a small edge, or proven at the
-    proven bar when the backtest already found an edge (its neighbours). Otherwise the backtest grade stands. A label: it never
-    switches a row off, ranks, sizes or gates anything.
-    {grade, word, label, forward, moved}: ``label`` the grade with its backtest record, ``forward`` one plain line on the record."""
+def grade_now(strategy: Strategy, forward: dict | None) -> dict:
+    """T-3233: the row's grade now: its backtest grade joined to its forward record (paper trades with a recorded quote, after costs),
+    read on every card read and stored each night by the after-close job (ideas.my_strategies_day). The join is the research library's
+    walk-forward rule (backtest.research_rules.tier_of, the one grader): a forward record of rr.MIN_N or more trades with a mean at or
+    below zero lowers the grade one tier; the forward record alone never raises it (a raise needs the library's own tests). Under
+    rr.MIN_N trades the backtest grade stands and the line says how many are needed. A label: it never switches a row off, ranks,
+    sizes or gates anything. {grade, word, label, forward, moved}: ``label`` the grade with its backtest record, ``forward`` one plain
+    line on the forward record."""
     base = strategy.grade
     out = {"grade": base, "word": GRADES.get(base, ""), "label": grade_label(GRADES.get(base), strategy.grade_line), "forward": "", "moved": False}
-    need, small, proven = settings.grade_min_forward_trades, settings.grade_small_edge_t, settings.grade_proven_t
-    if not base or need is None or small is None or proven is None:
+    if not base:
         return out
     f = forward or {}
     trades = int(f.get("trades") or 0)
-    if trades < need:
+    if trades < rr.MIN_N:
         out["forward"] = (f"Going forward: {trades} trade{'' if trades == 1 else 's'} with a recorded quote; "
-                          f"{int(need)} are needed before that record can move the grade.")
+                          f"{rr.MIN_N} are needed before that record can move the grade.")
         return out
-    mean, t, halves = f.get("mean_net_r"), f.get("t"), f.get("halves")
-    if mean is None or t is None or not halves:
-        return out
-    record = f"{mean:+.3f} R a trade on {trades} trades with a recorded quote, t {t:.1f}, earlier half {halves[0]:+.3f} R, later half {halves[1]:+.3f} R"
-    grade, word = base, "does not move it"
-    if mean < 0 and t <= -small:
-        grade, word = NO_EDGE, "is against it"
-    elif mean > 0 and t >= small and min(halves) > 0:
-        grade, word = (PROVEN if t >= proven and base in (SMALL_EDGE, PROVEN) else SMALL_EDGE), "supports it"
+    mean, t, halves = f.get("mean_net_r"), f.get("t"), f.get("halves") or [None, None]
+    said = lambda x: "not known" if x is None else f"{x:+.3f} R"   # noqa: E731
+    record = (f"{said(mean)} a trade on {trades} trades with a recorded quote, t {'not known' if t is None else f'{t:.1f}'}, "
+              f"earlier half {said(halves[0])}, later half {said(halves[1])}")
+    grade = base
+    if base != rr.NO_EDGE and mean is not None and mean <= 0:
+        grade = rr.TIERS[rr.TIERS.index(base) - 1]
+    word = "is at or below zero: one grade lower" if grade != base else "does not move it"
     return {"grade": grade, "word": GRADES[grade], "label": grade_label(GRADES[grade], strategy.grade_line),
             "forward": f"Going forward its record {word}: {record}.", "moved": grade != base}
