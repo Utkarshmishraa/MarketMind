@@ -23,7 +23,11 @@ host does it:
   the morning start brings both projects up again;
 * ``rest`` writes the resting marker (the watchdog then stays quiet instead of reporting a stack it knows is down),
   stops the production stack (Run-Docker.ps1 -Action down: containers stop, volumes and images stay) and the local AI
-  (Ollama on Windows; the AIAD container goes with the stack);
+  (Ollama on Windows; the AIAD container goes with the stack). T-3220 (owner 7 Nov 2026: "keep AI up for news"): when
+  the rested session is followed by a day without a session (a weekend, a holiday; ``keep_ai_tonight``), the ai
+  container (news collection and cleaning) and Ollama (its embeddings) keep running: the down names every other app
+  service (Run-Docker.ps1 -Action down -Service ...) and the resting marker lists them as ``kept``; ops.conf
+  REST_KEEP_AI_OFF_DAYS=0 turns it off;
 * ``start`` (``scripts\\mm.ps1 start`` / ``morning``, the one command of the morning) starts Ollama and the stack as
   the desired-stack record says (T-2442: ``scripts\\mm.ps1 start-desired``, per service the commit deploy / rollback /
   hotfix last set, never a build; last-good.txt only while no record exists), waits until every service is healthy,
@@ -64,6 +68,7 @@ STATE_DIR = DATA_ROOT / "watchdog"
 RESTING_FILE, AWAKE_FILE, REST_LOG = "resting", "awake", "rest-log.jsonl"
 JOBS_CONTAINER = f"{PROJECT}-jobs"
 SERVICES = json.loads((ROOT / "deploy" / "docker" / "services.json").read_text(encoding="utf-8"))["services"]
+KEEP_AI_SERVICES = ("ai",)   # T-3220: what the rest before a day without a session keeps running (news + its embeddings)
 TIER1 = tuple(s["name"] for s in SERVICES if s["tier"] == 1)
 FEED = frozenset(s["name"] for s in SERVICES if s.get("project") == "feed")   # T-2123: the collector's own project
 BATCHES = ROOT / "core" / "config" / "batches.yaml"
@@ -1003,26 +1008,67 @@ def do_rest(host, session: str, *, state_dir: Path = STATE_DIR, freeze_held: boo
         lock.close()
 
 
-def _rest(host, session: str, *, state_dir: Path, conf: dict | None, schedule) -> int:
-    write_marker(state_dir, RESTING_FILE, {"session": session, "since": host.now().isoformat(), "by": "mm rest"})
-    host.say(f"resting after the after-close chain of {session}: stopping the production stack (volumes and images stay)")
-    code, out = host.run(run_docker("down"))
-    row = {"at": host.now().isoformat(), "event": "rest", "session": session, "docker_down_exit": code}
+def keep_ai_tonight(session: str, conf: dict, schedule, *, ai_on: bool) -> dict:
+    """Pure (T-3220, owner 7 Nov 2026: "keep AI up for news: on weekend and holiday nights the rest stops everything
+    except the AI service, so news keeps collecting and cleaning. Ollama embeds as usual"): does the rest after
+    ``session`` keep the ai container and Ollama running? Yes when ops.conf REST_KEEP_AI_OFF_DAYS is on (default 1), the
+    machine's ai-mode is always (the ai container runs: ``ai_on``) and the next session (core/shared/session.py
+    next_session) is not the next calendar day (a Friday, a pre-holiday, a special-session gap). An unreadable
+    schedule or session is a full rest (the old behaviour). {"keep": bool, "reason": str}."""
+    if not conf_flag(conf, "REST_KEEP_AI_OFF_DAYS", True):
+        return {"keep": False, "reason": "full rest (deploy/ops.conf REST_KEEP_AI_OFF_DAYS=0)"}
+    if not ai_on:
+        return {"keep": False, "reason": "full rest (this machine's ai-mode is on-demand: no news container to keep)"}
+    ms = POLICY.session_module()
+    try:
+        day = date.fromisoformat(str(session))
+    except ValueError:
+        day = None
+    if schedule is None or ms is None or day is None:
+        return {"keep": False, "reason": "full rest (the session schedule or the session could not be read)"}
+    following = ms.next_session(day, schedule=schedule)
+    if following <= day + timedelta(days=1):
+        return {"keep": False, "reason": f"full rest (the next session is tomorrow, {following.isoformat()})"}
+    return {"keep": True, "reason": f"the next session is {following.isoformat()}: the ai service and Ollama keep "
+                                    "running for news (deploy/ops.conf REST_KEEP_AI_OFF_DAYS)"}
+
+
+def _rest(host, session: str, *, state_dir: Path, conf: dict | None, schedule, ai_on: bool | None = None) -> int:
+    conf = POLICY.load_conf() if conf is None else conf
+    sched = POLICY.session_reader(conf) if schedule is POLICY.READ else schedule
+    keep = keep_ai_tonight(session, conf, sched, ai_on=ai_always(state_dir.parent) if ai_on is None else ai_on)
+    kept = list(KEEP_AI_SERVICES) if keep["keep"] else []
+    marker = {"session": session, "since": host.now().isoformat(), "by": "mm rest"}
+    if kept:
+        marker["kept"] = kept   # the watchdog: these run on purpose while resting (watchdog.started_since_rest)
+    write_marker(state_dir, RESTING_FILE, marker)
+    if kept:
+        host.say(f"resting after the after-close chain of {session}: stopping the production stack except "
+                 f"{', '.join(kept)} ({keep['reason']})")
+        code, out = host.run(run_docker("down", "-Service", ",".join(s for s in APP_SERVICES if s not in kept)))
+    else:
+        host.say(f"resting after the after-close chain of {session}: stopping the production stack (volumes and images stay)")
+        code, out = host.run(run_docker("down"))
+    row = {"at": host.now().isoformat(), "event": "rest", "session": session, "docker_down_exit": code,
+           "keep_ai": keep["reason"]}
+    if kept:
+        row["kept"] = kept
     if code != 0:
         clear_marker(state_dir, RESTING_FILE)   # the watchdog must see and report what still runs
         row["detail"] = out.strip().splitlines()[-1][:200] if out.strip() else ""
         log_row(state_dir, row)
         host.say(f"stack stop FAILED (Run-Docker exit {code}); nothing else stopped")
         return 1
-    stopped = []
-    for name in OLLAMA_PROCESSES:   # the local AI: Ollama on Windows (the AIAD container stopped with the stack)
+    # T-3220: kept for the news job's embeddings (nomic-embed-text); an idle chat model unloads on its own keep-alive
+    stopped = ["Ollama kept running (news embeddings)"] if kept else []
+    for name in () if kept else OLLAMA_PROCESSES:   # the local AI: Ollama on Windows (the AIAD container stopped with the stack)
         c, _ = host.run(["taskkill", "/IM", name, "/F"], timeout=60)
         stopped.append(f"{name}: {'stopped' if c == 0 else 'not running'}")
     row["ollama"] = stopped
     # T-2123: the night is the full suite's time (Playwright included, off-market, a report and never a release
     # blocker): `mm nightly` runs it on develop in the background; its failures become board tickets. T-2387: only when
     # it can finish before the next morning start.
-    nightly = nightly_decision(host.now(), POLICY.load_conf() if conf is None else conf, schedule)
+    nightly = nightly_decision(host.now(), conf, sched)
     if nightly["action"] == "start":
         host.start(NIGHTLY)
         row["nightly"] = f"full suite started (scripts\\mm.ps1 nightly): {nightly['reason']}"
@@ -1031,7 +1077,8 @@ def _rest(host, session: str, *, state_dir: Path, conf: dict | None, schedule) -
         row["nightly"] = nightly["reason"]
         said = nightly["reason"]
     log_row(state_dir, row)
-    host.say(f"stack stopped; local AI: {'; '.join(stopped)}; {said}. Morning: scripts\\mm.ps1 start")
+    host.say(f"stack stopped{' except ' + ', '.join(kept) if kept else ''}; local AI: {'; '.join(stopped)}; {said}. "
+             "Morning: scripts\\mm.ps1 start")
     return 0
 
 

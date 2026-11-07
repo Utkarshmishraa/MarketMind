@@ -648,7 +648,11 @@ try {
             # collector's project first, then the app (whose network it joins); volumes and images stay
             & docker @feedDown
             if ($LASTEXITCODE -ne 0) { throw "docker compose down of $Project-feed failed with exit code $LASTEXITCODE" }
-            $dockerArgs += $aiProfile + @('down', '--remove-orphans')
+            # T-3220 (owner 7 Nov 2026: "keep AI up for news"): -Service names what stops; the rest before a day without
+            # a session names every app service except ai (rest_cycle.py keep_ai_tonight). Containers are removed like
+            # a down; the project network stays for the services left running.
+            if ($Service.Count -gt 0) { $dockerArgs += $aiProfile + @('rm', '--stop', '--force') + $Service }
+            else { $dockerArgs += $aiProfile + @('down', '--remove-orphans') }
         }
         'feed-down' {
             # T-2344: only the collector's project, the same command 'down' runs first; the app project keeps running
