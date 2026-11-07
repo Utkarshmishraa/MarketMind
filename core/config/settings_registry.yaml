@@ -5240,6 +5240,21 @@ settings:
     timeout_seconds: 300
     max_retries: 0
     kite_heavy: false
+  - name: pullback_outcomes
+    module: jobs.pullback_outcomes
+    depends_on:
+    - market-data
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 1
+    kite_heavy: true
+    require_output: false
   - name: research_loop
     module: ideas.research_loop
     args:
@@ -5262,21 +5277,6 @@ settings:
     kite_heavy: true
     config_error_exit_codes:
     - 2
-    require_output: false
-  - name: pullback_outcomes
-    module: jobs.pullback_outcomes
-    depends_on:
-    - market-data
-    args:
-    - --session
-    - '{session}'
-    schedule:
-      after_close_minutes: 30
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 900
-    max_retries: 1
-    kite_heavy: true
     require_output: false
   - name: chain_summary
     module: jobs.chain

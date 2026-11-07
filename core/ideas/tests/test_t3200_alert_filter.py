@@ -11,6 +11,7 @@ from ideas.alerts import alert_confidence as ac
 from ideas.alerts import alert_filter as af
 from ideas.alerts import filter_facts as ff
 from ideas.alerts import service as alert_service
+from ideas.ideas import desk_action
 from ideas.ideas.series import IST
 from ideas.tests.test_monitor_links import at
 from ideas.tests.test_t2014_side_cap_and_direction import _config, _option, _save, store  # noqa: F401
@@ -273,6 +274,16 @@ def test_the_label_reaches_the_alert_line_when_on(store, monkeypatch):  # noqa: 
     _save(store, a)
     rows = [r for r in store.inbox.select(statuses=["PENDING_APPROVAL", "ALERT_ONLY"], limit=50) if r["payload"].get("idea_id") == a.idea_id]
     assert any("Right" in line for line in rows[0]["payload"]["idea_lines"]) and rows[0]["payload"]["detail"][ac.DETAIL_KEY]["tier"] == ac.ALL_TIERS
+
+
+def test_the_label_leaves_the_status_last_and_never_reads_ready(store, monkeypatch):  # noqa: F811
+    _config(monkeypatch)
+    monkeypatch.setattr(alert_service, "inbox_tiers", lambda: {**REAL, "alert_filter": None, "alert_confidence": True})
+    a = _option(1)
+    _save(store, a)
+    rows = [r for r in store.inbox.select(statuses=["PENDING_APPROVAL", "ALERT_ONLY"], limit=50) if r["payload"].get("idea_id") == a.idea_id]
+    said = desk_action.intake_verification(rows[0])
+    assert said["ready"] is False and said["text"].index("A label, not a promise") < said["text"].index("Not verified: ")
 
 
 def test_a_clock_is_never_read_for_the_facts():

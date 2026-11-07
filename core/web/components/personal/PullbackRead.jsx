@@ -6,13 +6,14 @@
 import {useEffect, useState} from 'react';
 import {trackerBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
-import {istHM} from '@/lib/ist-format';
+import {istClock} from '@/lib/ist-format';
+import {signedNumber} from '@/lib/ui-core/money';
 
 const POLL_WAITING_MS = 5000;
 const POLL_QUIET_MS = 30000;
 const NOT_AVAILABLE = 'not available';
 const num = v => (typeof v === 'number' ? v.toLocaleString('en-IN', {maximumFractionDigits: 2}) : null);
-const signed = v => (typeof v === 'number' ? `${v > 0 ? '+' : ''}${num(v)}` : '?');
+const change = v => (typeof v === 'number' ? signedNumber(v) : '?');
 const yesNo = (v, yes, no) => (v ? yes : no);
 
 /** One fact in plain words; a fact we do not hold says why, never a softer read. */
@@ -22,7 +23,7 @@ export function factRows(f = {}) {
   const line = f.clock_and_line || {}, candle = f.candle || {}, time = f.time_left || {};
   const other = line.other_timeframe;
   return [
-    ['Clock and line', `${line.timeframe} 20 EMA ${num(line.line)}, price ${num(line.underlying_now)}, ${signed(line.distance_atr)} ATR from it`
+    ['Clock and line', `${line.timeframe} 20 EMA ${num(line.line)}, price ${num(line.underlying_now)}, ${change(line.distance_atr)} ATR from it`
       + (other ? `. ${other.timeframe} 20 EMA ${num(other.line)}` : '')],
     ['Candle', `${candle.at_ist} candle closed ${num(candle.close)}, low ${num(candle.low)}, ${yesNo(candle.closed_back_over_line, 'closed back over the line', 'did not close back over the line')}`],
     ['Volume on the dip', held(f.volume_on_dip, v => `${num(v.ratio_to_prior)} times the candles before (${v.source})`)],
@@ -31,7 +32,7 @@ export function factRows(f = {}) {
     ['Sector', held(f.sector, () => '')],
     ['Day and week', `Day: ${held(f.daily_trend, v => yesNo(v.same_way, 'your way', 'not your way'))}. Week: ${held(f.weekly_trend, v => yesNo(v.same_way, 'your way', 'not your way'))}`],
     ['Futures open interest', held(f.futures_oi, () => '')],
-    ['Premium since entry', held(f.premium_change, v => `${signed(v.since_entry)}: price ${signed(v.price)}, decay ${signed(v.decay)}, IV ${signed(v.iv)} (${v.basis})`)],
+    ['Premium since entry', held(f.premium_change, v => `${change(v.since_entry)}: price ${change(v.price)}, decay ${change(v.decay)}, IV ${change(v.iv)} (${v.basis})`)],
     ['Time left', `${time.clock_ist}, ${time.session_minutes_left ?? '?'} min left today`
       + (time.sessions_to_expiry != null ? `, ${time.sessions_to_expiry} sessions to expiry` : '')],
     ['Your record on this type', held(f.own_record, v => `${v.trade_type}: ${v.won} of ${v.closed} won in ${v.days} days, net ₹${num(v.net_rupees)}`)],
@@ -68,7 +69,7 @@ export function PullbackView({body}) {
       {factRows(facts).map(([name, words]) => <div key={name}><dt>{name}</dt><dd>{words}</dd></div>)}
     </dl>
     {earlier.length ? <details data-testid="pullback-earlier"><summary>Earlier reads ({earlier.length})</summary>
-      {earlier.map(r => <p key={r.read_id}>{istHM(r.at)} {r.timeframe}: {answerWords(r, body.limit_seconds)}</p>)}
+      {earlier.map(r => <p key={r.read_id}>{istClock(r.at)} {r.timeframe}: {answerWords(r, body.limit_seconds)}</p>)}
     </details> : null}
     <p>{body.note}</p>
   </div>;

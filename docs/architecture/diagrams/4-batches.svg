@@ -219,14 +219,14 @@
 <text class="mm-t mm-small mm-muted" x="252" y="904" text-anchor="start" font-size="12" fill="currentColor">the confidence label&#x27;s figures from the forward record</text>
 <text class="mm-t mm-small mm-muted" x="14" y="922" text-anchor="start" font-size="12" fill="currentColor">40</text>
 <text class="mm-t mm-small" x="34" y="922" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="922" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">research_loop</text>
-<text class="mm-t mm-small mm-muted" x="252" y="922" text-anchor="start" font-size="12" fill="currentColor">bounded search, live-vs-backtest drift, morning research report, candidates for approval</text>
-<text class="mm-t mm-small mm-muted" x="548" y="922" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
+<text class="mm-t mm-small mm-strong" x="76" y="922" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">pullback_outcomes</text>
+<text class="mm-t mm-small mm-muted" x="252" y="922" text-anchor="start" font-size="12" fill="currentColor">what happened after each AI pullback read</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="922" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="940" text-anchor="start" font-size="12" fill="currentColor">41</text>
 <text class="mm-t mm-small" x="34" y="940" text-anchor="start" font-size="12" fill="currentColor">16:00</text>
-<text class="mm-t mm-small mm-strong" x="76" y="940" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">pullback_outcomes</text>
-<text class="mm-t mm-small mm-muted" x="252" y="940" text-anchor="start" font-size="12" fill="currentColor">what happened after each AI pullback read</text>
+<text class="mm-t mm-small mm-strong" x="76" y="940" text-anchor="start" font-size="12" font-weight="600" fill="currentColor">research_loop</text>
+<text class="mm-t mm-small mm-muted" x="252" y="940" text-anchor="start" font-size="12" fill="currentColor">bounded search, live-vs-backtest drift, morning research report, candidates for approval</text>
+<text class="mm-t mm-small mm-muted" x="548" y="940" text-anchor="end" font-size="12" fill="currentColor">heavy</text>
 <text class="mm-t mm-small mm-crit-text" x="588" y="940" text-anchor="end" font-size="12" fill="currentColor">Kite</text>
 <text class="mm-t mm-small mm-muted" x="14" y="958" text-anchor="start" font-size="12" fill="currentColor">42</text>
 <text class="mm-t mm-small" x="34" y="958" text-anchor="start" font-size="12" fill="currentColor">16:00</text>

@@ -11,7 +11,7 @@ from aiad.models.registry import build_registry
 from aiad.providers.ollama_discovery import MAX_SHOW_RESPONSE_BYTES, discover
 from aiad.security.env import build_child_env
 from aiad.security.redact import REDACTED, redact
-from aiad.storage.db import connect, migrate
+from aiad.storage.db import MIGRATIONS, connect, migrate
 
 SMI = "0, NVIDIA GeForce RTX 2060, 6144, 5828, 316, 12, 610.47\n"
 
@@ -209,7 +209,8 @@ def test_redaction():
 
 def test_migrations_idempotent(tmp_path):
     conn = connect(tmp_path / "t.sqlite3")
-    assert migrate(conn) == 35 and migrate(conn) == 35
+    newest = max(version for version, _sql in MIGRATIONS)
+    assert migrate(conn) == newest and migrate(conn) == newest
     conn.execute("SELECT * FROM meta")
     conn.close()
     assert isinstance(sqlite3.sqlite_version, str)
