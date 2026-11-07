@@ -121,6 +121,38 @@ NOT_RUN = {
 }
 
 
+BAN_UNKNOWN = ("ban list unknown at open: no record shows this day's F&O ban list was held before the open, so the gate "
+               "kept stock options closed all day and this replay under-counts them")
+
+
+def tape_names(tapes: list[Path]) -> set[str]:
+    """Every contract on the day's quote tapes; an unreadable line is skipped (the snapshot counts those)."""
+    names: set[str] = set()
+    for path in tapes:
+        with path.open(encoding="utf-8") as handle:
+            for line in handle:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                name = row.get("symbol") or row.get("tradingsymbol")
+                if name:
+                    names.add(str(name).rsplit(":", 1)[-1])
+    return names
+
+
+def report_gaps(gaps: list[tuple[str, str]], data_dir: Path, session: date, tapes: list[Path]) -> list[dict]:
+    """T-3186: run_day used to call any gap a DATA_GAP (2-6 Nov: every day, capture complete). Each now says why."""
+    from backtest.sandbox.report import classified
+    from shared.contracts.minute_universe import fno_underlyings
+    stored = {p.parent.name.removeprefix("symbol=") for p in (data_dir / "market_minds" / "bars_1m").glob(f"symbol=*/date={session}")}
+    try:
+        fno = {s.replace(" ", "_") for s in fno_underlyings(data_dir / "catalogue" / "nfo_options.json", session)}
+    except (OSError, ValueError, KeyError):
+        fno = set()
+    return classified(gaps, stored=stored, fno=fno, tape=tape_names(tapes))
+
+
 class RefusedInFreeze(SystemExit):
     pass
 
@@ -210,6 +242,9 @@ def rewind(db: Path, session: date, start: datetime) -> dict:
                     cur = conn.execute(f"DELETE FROM {table} WHERE ts_epoch({column}) >= ? AND as_of_date NOT IN"
                                        f" ({marks})", (cutoff, *sorted(known)))
                     report["deleted"][table] = cur.rowcount
+            if "fno_ban_list_loads" in tables:   # T-3182: the gate still fails closed; the run says so
+                held = conn.execute("SELECT 1 FROM fno_ban_list_loads WHERE as_of_date = ?", (day,)).fetchone()
+                report["ban_list_known_at_open"] = held is not None
         for table, column, kind in REWIND:
             if table not in tables:
                 continue
@@ -630,10 +665,13 @@ def run(args) -> dict:
         gaps.append(("quotes:tape", f"no quote tape recorded for {session}: strike liquidity (T-2013) not judged"))
     sim = counts(events)
     sim.update(sim_counts_by_family(db, session))
+    gap_items = report_gaps(gaps, data_dir, session, tapes)
     manifest = {
         "schema": SCHEMA, "label": f"{LABEL}: replay of {session} (TEST / HISTORICAL REPLAY, not live)",
         "session": session.isoformat(), "window": {"start": start.isoformat(), "end": end.isoformat()},
-        "status": "ABORTED" if aborted else "DATA_GAP" if gaps else "CLEAR", "aborted": aborted,
+        "status": "ABORTED" if aborted else "DATA_GAP" if any(g["state"] == "DATA_GAP" for g in gap_items) else "CLEAR",
+        "aborted": aborted,
+        "warnings": [BAN_UNKNOWN] if rewound.get("ban_list_known_at_open") is False else [],
         "inputs": {"orchestrator_db": str(source_db), "data_dir": str(data_dir), "gate_cache": str(gate_db),
                    "tapes": [str(p) for p in tapes], "catalogue": catalogue.source},
         "option_bars": {"source": option_bars,
@@ -658,7 +696,7 @@ def run(args) -> dict:
                    "speed": float(args.speed or 0),
                    "note": "a pass takes no simulated time: detected_at = bar close + settle (live passes took "
                            "real seconds, so live latencies are longer)"},
-        "data_gaps": [{"key": k, "detail": v, "state": "DATA_GAP"} for k, v in gaps],
+        "data_gaps": gap_items,
         "sim": sim, "live": live,
         "events": len(events), "fingerprint": fingerprint(events),
         "outputs": {"sandbox_db": SANDBOX_DB, "events": "events.jsonl", "passes": "passes.jsonl",

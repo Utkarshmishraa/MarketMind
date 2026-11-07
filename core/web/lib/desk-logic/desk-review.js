@@ -314,8 +314,9 @@
           : busy ? `One run at a time: ${busy.session} is ${DAY_STATE[busy.state]}` : '';
     const runRow = r => {
       const s = r.summary || null;
-      const facts = s ? [`${s.alerts} alert${s.alerts === 1 ? '' : 's'}`, `${s.watch_only} watch only`, s.diff ? `vs live: ${countsText(s.diff)}` : (s.live_unavailable ? `vs live: ${s.live_unavailable}` : ''),
-        s.status === 'CLEAR' ? 'data complete' : s.status === 'DATA_GAP' ? 'data gaps (see report)' : s.status ? String(s.status).toLowerCase() : ''].filter(Boolean).join(' · ') : '';
+      // T-3182: a run far from live, or one that never knew the ban list, says so first: "finished" alone reads as a good day
+      const facts = s ? [...(s.warnings || []), `${s.alerts} alert${s.alerts === 1 ? '' : 's'}`, `${s.watch_only} watch only`, s.diff ? `vs live: ${countsText(s.diff)}` : (s.live_unavailable ? `vs live: ${s.live_unavailable}` : ''),
+        s.data_gaps?.plain ? s.data_gaps.plain : s.status === 'CLEAR' ? 'data complete' : s.status === 'DATA_GAP' ? 'data gaps (see report)' : s.status ? String(s.status).toLowerCase() : ''].filter(Boolean).join(' · ') : '';
       return {id: r.run_id || r.session, session: r.session, state: r.state, window: r.window || null,
         text: `${r.session} · ${DAY_STATE[r.state] || String(r.state || 'unknown').toLowerCase()}${facts ? ` · ${facts}` : ''}${r.error ? ` · ${runError(r.error)}` : ''}${r.reason ? `: ${r.reason}` : ''}`,
         // T-3101: an older run keeps its report, not its sandbox store (desk_store false): the Desk cannot open it

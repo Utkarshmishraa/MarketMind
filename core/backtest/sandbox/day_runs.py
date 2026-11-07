@@ -200,7 +200,7 @@ def summary(run_id: str, runs: Path | None = None) -> dict | None:
     return {"label": rep.get("label"), "status": (rep.get("run") or {}).get("status"),
             "alerts": len(sim.get("alerts") or []), "watch_only": len(sim.get("watch_only") or []),
             "diff": (rep.get("diff") or {}).get("counts"), "data_gaps": rep.get("data_gaps"),
-            "live_unavailable": rep.get("live_unavailable")}
+            "live_unavailable": rep.get("live_unavailable"), "warnings": (rep.get("run") or {}).get("warnings") or []}
 
 
 def days_view(days: list[str], runs_list: list[dict], limit: int = DAYS_SHOWN) -> list[dict]:

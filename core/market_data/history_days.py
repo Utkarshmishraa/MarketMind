@@ -419,9 +419,11 @@ class HistoryDays:
                          "upstream_errors": 0, "day_piece_hits": 0, "day_pieces_fetched": 0, "stored": 0,
                          "empty_not_stored": 0, "exact_window": 0, "exact_hits": 0, "disk_loads": 0,
                          "disk_errors": 0, "memory_evicted": 0, "exact_evicted": 0, "rechecks": 0, "readjusted": 0,
+                         "close_rereads": 0, "closes_corrected": 0,
                          "readjust_unverified": 0, "batch_evicted": 0, "closed_hits": 0, "forming_bar_not_stored": 0}
         self.session_grid: dict[tuple, dict] = {}                   # T-3149: (day, interval) -> session_grid_check
         self._rechecked: dict[tuple, date] = {}                     # (token, interval, oi) -> session re-read (T-2636)
+        self._close_reread: dict[tuple, date] = {}                  # (token, interval, oi) -> session close read (T-3186)
         self.by_caller: dict[str, dict[str, int]] = {}
 
     # -- counters ---------------------------------------------------------------------------------------------------
@@ -710,6 +712,52 @@ class HistoryDays:
             await self._store(base, interval, (_day_bounds(min(opens).date())[0], _day_bounds(max(opens).date())[1]),
                               list(zip(opens, fresh)), caller in BATCH_CALLERS)
         return [c for o, c in zip(opens, fresh) if start <= o <= end], bool(moved or unverified)
+
+    async def reread_close(self, token, interval: str, start: datetime, end: datetime, oi: bool, fetch,
+                           caller: str = "unknown", record: dict | None = None) -> tuple[list, bool]:
+        """(candles, readjusted): T-3186, the settled read of the newest day candles. ``recheck`` allows one read per
+        session and that read is the same evening's, before Kite's correction (6 Nov 2026: 193 of 223 names); plain reads
+        then serve the held candle for good. So once per (token, interval, oi) inside ``day_close_reread_due`` the range is
+        read fresh and the held days (and this token's exact day windows) take Kite's values. A corrected close keeps every
+        held bar (T-2053: nothing is dropped, not even when no held bar could be compared); only a bar whose open moved with
+        its close is a re-adjustment (``candle_readjusted``). Outside that spell, or a second time, it is the plain read."""
+        start, end = naive_ist(start), naive_ist(end)
+        base = (str(token).strip(), interval, int(bool(oi)))
+        session = shared.session.day_close_reread_due(self._now()) if interval == "day" else None
+        if session is None or self._close_reread.get(base) == session:
+            return await self.get(token, interval, start, end, oi, fetch, caller=caller, record=record), False
+        days = [start.date() + timedelta(days=k) for k in range((end.date() - start.date()).days + 1)]
+        await self._ensure_loaded(base, days)
+        self._count(caller, "requests")
+        self._count(caller, "upstream_calls")
+        self.counters["close_rereads"] += 1
+        if record is not None:
+            record["outcome"] = "miss"
+        try:
+            fresh = list(await fetch(start, end))
+        except BaseException:
+            self.counters["upstream_errors"] += 1
+            raise                                   # nothing marked: the next read tries again
+        self._close_reread[base] = session
+        held: dict[datetime, list] = {}
+        for d in days:
+            piece = self._pieces.get(base + (d,))
+            if piece is not None:
+                held.update({o: c for o, c in zip(piece.opens, piece.candles) if len(c) > 4})
+        opens = [bar_open(c[0]) for c in fresh]
+        compared = [(held[o], c) for o, c in zip(opens, fresh) if len(c) > 4 and o in held]
+        readjusted = any(candle_readjusted(old, new) for old, new in compared)
+        if readjusted:
+            self.counters["readjusted"] += 1
+            await self.drop_token(base[0])
+        else:
+            self.counters["closes_corrected"] += sum(1 for old, new in compared if old[4] != new[4])
+            for key in [k for k in self._exact if k[0] == base[0] and k[1] == interval]:
+                self._exact_drop(key)
+        if opens:   # whole days only, from the first bar Kite gave to the last: no empty day invented
+            await self._store(base, interval, (_day_bounds(min(opens).date())[0], _day_bounds(max(opens).date())[1]),
+                              list(zip(opens, fresh)), caller in BATCH_CALLERS)
+        return [c for o, c in zip(opens, fresh) if start <= o <= end], readjusted
 
     async def _holds_token(self, token: str) -> bool:
         """T-2639: any held piece with bars, or exact window, of ``token`` in memory or on disk."""

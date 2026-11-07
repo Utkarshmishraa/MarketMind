@@ -4430,6 +4430,20 @@ settings:
     max_retries: 1
     kite_heavy: false
     collector: true
+  - name: capture_recover
+    module: backtest.tools.capture_recover
+    depends_on:
+    - market-data
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 1800
+    max_retries: 0
+    kite_heavy: true
   - name: settle_reconcile
     module: market_data.settle_reconcile
     args:
@@ -8614,6 +8628,10 @@ code_constants:
      reason: "T-2443: the windows the System > Health daily reliability numbers count in (reliability review 30 Oct: alerts withdrawn within 60 s, first reads in the 5 minutes after a restart, at least 5 reads before a restart is judged); information only, no trading value, no gate reads them"}
   - {file: core/ideas/room_today.py, class: DISPLAY, names: ["NEAR_SHARE", "MAX_RUPEES"],
      reason: "T-2509: the Desk Room today turns amber once the room left is at or under a quarter of your own daily-loss limit (the same share as the web reader lib/room-today.js), and an input bound on the limit you type (a typo guard); warning colour only, no gate, alert or approval reads them (D-006)"}
+  - {file: core/ideas/data_collection.py, class: DISPLAY, names: ["PARTIAL_SHARE"],
+     reason: "T-3186: a stored session with under this share of the window's usual symbols says partial on System > Data collection; a line for far fewer than usual, UNCALIBRATED, no trading value"}
+  - {file: core/backtest/sandbox/report.py, class: DISPLAY, names: ["FAR_FROM_LIVE_SHARE", "MIN_LIVE_ALERTS"],
+     reason: "T-3182: when a Test-a-day replay's row says it is far from live (one side under half the other, at least 10 alerts); a warning in words, UNCALIBRATED, no gate or approval reads it"}
   - {file: core/ideas/data_collection.py, class: DISPLAY, names: ["WINDOW_SESSIONS"],
      reason: "T-2124: how many recent trading sessions System > Data collection checks for gaps (owner 28 Oct: the last 20); no trading value"}
   - {file: core/ideas/backtest_summary.py, class: DISPLAY, names: ["WINDOWS"],

@@ -334,11 +334,13 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
     async def market_historical(instrument_token: int, interval: str,
                                 from_: str = Query(alias="from", min_length=19, max_length=19),
                                 to: str = Query(min_length=19, max_length=19), oi: bool = False,
-                                recheck: bool = False):
+                                recheck: bool = False, close_reread: bool = False):
         """Bounded historical candles through the shared, rate-limited Kite client (T-287); held days are served from
         the T-1520 day-piece cache, identical concurrent misses share one Kite call (counters on /health).
         T-2636 ``recheck=true``: the range is read fresh from Kite once per token, interval and trading session; the
-        body's ``readjusted`` says Kite re-adjusted the history (the token's held days were dropped)."""
+        body's ``readjusted`` says Kite re-adjusted the history (the token's held days were dropped).
+        T-3186 ``close_reread=true``: the settled read of the newest day candles, after the morning login and before the
+        pre-open; a corrected close keeps every held bar (``HistoryDays.reread_close``)."""
         from datetime import datetime
         if interval not in {"minute", "3minute", "5minute", "10minute", "15minute", "30minute", "60minute", "day"}:
             raise KiteError("Unsupported historical interval", "INVALID")
@@ -348,9 +350,9 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
             raise KiteError("Historical range must use YYYY-MM-DD HH:MM:SS", "INVALID") from exc
         if start > end:
             raise KiteError("Historical range start must not follow end", "INVALID")
-        if recheck:
+        if recheck or close_reread:
             candles, readjusted = await data.kite.historical_read(instrument_token, interval, start, end, oi=oi,
-                                                                  recheck=True)
+                                                                  recheck=recheck, close_reread=close_reread)
             body = {"candles": candles, "readjusted": readjusted}
         else:
             body = {"candles": await data.kite.historical(instrument_token, interval, start, end, oi=oi)}
