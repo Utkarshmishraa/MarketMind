@@ -10,6 +10,7 @@ import {formatNumber} from '@/lib/ui-core/intl-cache.js';
 import {ruleStopOn} from '@/lib/ui-core/plain-words.js';
 import CopyKiteSymbol from './CopyKiteSymbol';
 import PnlContractFigures from './PnlContractFigures';
+import PullbackRead from './PullbackRead';
 import {plainBasis} from './plain-basis';
 import SetStopForm from './SetStopForm';
 import TrackWithPlan from './TrackWithPlan';
@@ -491,6 +492,8 @@ export function tradeCards(row, ctx) {
       body: <p className={styles.lead} data-testid="trade-lead">{open ? `Open lots (from your fills, oldest lots sold first): ${p.side || DASH} ${qtyAbs != null ? fmtInt(qtyAbs) : DASH}${qtyAbs != null && lot ? ` (${fmtInt(qtyAbs / lot)} × ${fmtInt(lot)})` : ''} at an average ₹${fixed(p.avg_price)}${openedWords(p, ctx.now) ? `, ${openedWords(p, ctx.now)}` : ''}.${kiteLine ? ` ${kiteLine}` : ''}`
         : `In at ${istHM(p.entry_at) || DASH}, out at ${istHM(p.exit_at) || DASH}${isNum(p.hold_minutes) ? ` (held ${fmtHold(p.hold_minutes)})` : ''}${exitSourceOf(p) ? ` · ${exitSourceOf(p).text}` : ''}.`}</p>,
       full: <>{open ? <OpenTrade p={p} ctx={ctx} /> : <ClosedTrade p={p} />}{learn.trade ? <p className={styles.learnLine}>{learn.trade}</p> : null}</>},
+    // owner 7 Nov 2026: one in-place panel per held position, labelled AI (PullbackRead.jsx)
+    ...(open ? [{id: 'pullback', title: 'Pullback read', chip: <Tag tier="info">AI</Tag>, body: <PullbackRead positionId={p.id} />}] : []),
     {id: 'events', title: 'Events', body: <div data-testid="trade-events"><EventsList p={p} now={ctx.now} /></div>},
     {id: 'basis', title: 'How the money is counted',
       // short facts in the card; the whole explanation (contract figures, terms, steps that do not apply, the page's
