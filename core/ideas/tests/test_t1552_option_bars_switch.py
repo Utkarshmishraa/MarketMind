@@ -39,6 +39,7 @@ class FakeEngine:
                          "option_history_reads": 0, "option_engine_shadow": 0}
         self.meter = bar_source.BarMeter()
         self.option_meter = bar_source.BarMeter()
+        self.leased_stocks = set()     # as EngineBars: no stock on a scan lease (T-3195)
 
     async def minute_bars(self, client, token, since, leased=False):
         self.asked.append((token, leased))

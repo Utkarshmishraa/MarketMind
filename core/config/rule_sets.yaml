@@ -7,7 +7,9 @@
 # Each key is "<file>:<dotted.path>" under config/; a leading "-" excludes a sub-path of an included block. The family's
 # strategies.yaml families.<F> entry and its class params (classes.<class>) are always included. Left out on purpose:
 # notifications / ranking / monitoring / approval_quote (routing and UI), risk.yaml (the gate verdict is its own axis in
-# T-830) and early_exit.yaml (warnings; they never change a lifecycle outcome).
+# T-830), early_exit.yaml (warnings; they never change a lifecycle outcome) and the held-position readings under
+# ideas.yaml exits read only by trades/ (T-3194: stop_read, position_alerts, at_the_line; a personal position's alerts,
+# never an idea's outcome).
 #
 # Kept apart from strategies.yaml on purpose: that file is part of the backtest gate's config version
 # (backtest/core/gate_store.py), and editing this declaration must not void the gate cache.
@@ -16,11 +18,13 @@ families:
   STAGED_BREAKOUT: &staged
     label: staged-v1
     keys: ["ideas.yaml:staged", "-ideas.yaml:staged.index_target_atr", "-ideas.yaml:staged.index_targets",
-           "ideas.yaml:exits", "ideas.yaml:entry_timing", "ideas.yaml:ambiguous_bar_rule"]
+           "ideas.yaml:exits", "-ideas.yaml:exits.stop_read", "-ideas.yaml:exits.position_alerts",
+           "-ideas.yaml:exits.at_the_line", "ideas.yaml:entry_timing", "ideas.yaml:ambiguous_bar_rule"]
   STAGED_BREAKDOWN: *staged
   INTRADAY_BREAKOUT: &intraday
     label: intraday-v1
-    keys: ["ideas.yaml:options", "ideas.yaml:exits", "ideas.yaml:ambiguous_bar_rule"]
+    keys: ["ideas.yaml:options", "ideas.yaml:exits", "-ideas.yaml:exits.stop_read", "-ideas.yaml:exits.position_alerts",
+           "-ideas.yaml:exits.at_the_line", "ideas.yaml:ambiguous_bar_rule"]
   INTRADAY_BREAKDOWN: *intraday
   INDEX_LEVELS:
     label: index-levels-v1

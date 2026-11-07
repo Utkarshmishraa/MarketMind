@@ -9,7 +9,7 @@ import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {describe, expect, it, vi} from 'vitest';
+import {beforeAll, describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup, renderToString} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {installMiniDom} from './support/mini-dom.js';
@@ -43,6 +43,12 @@ async function renderDesk(testMode) {
 }
 
 describe('Part 9 · the Desk list', () => {
+  // the Desk's module tree loads here, not inside a test's 5 s: under the gate's load the first import alone took longer
+  beforeAll(async () => {
+    installMiniDom();
+    await import('../components/desk/DeskApp.jsx');
+  }, 60_000);
+
   it('has no "Your watchlist" (outside calls) section; Review, Watching and TEST data sit right-aligned above the first row', async () => {
     const html = await renderDesk({enabled: true, available: true, active: true, reason: 'ENABLED', label: 'TEST / HISTORICAL REPLAY'});
     expect(html).not.toMatch(/Your watchlist|outside-add|data-testid="desk-outside/);   // old code: the section sat above the Desk

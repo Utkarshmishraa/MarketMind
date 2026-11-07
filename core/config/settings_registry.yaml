@@ -8358,6 +8358,9 @@ settings:
       - -ideas.yaml:staged.index_target_atr
       - -ideas.yaml:staged.index_targets
       - ideas.yaml:exits
+      - -ideas.yaml:exits.stop_read
+      - -ideas.yaml:exits.position_alerts
+      - -ideas.yaml:exits.at_the_line
       - ideas.yaml:entry_timing
       - ideas.yaml:ambiguous_bar_rule
     STAGED_BREAKDOWN:
@@ -8367,6 +8370,9 @@ settings:
       - -ideas.yaml:staged.index_target_atr
       - -ideas.yaml:staged.index_targets
       - ideas.yaml:exits
+      - -ideas.yaml:exits.stop_read
+      - -ideas.yaml:exits.position_alerts
+      - -ideas.yaml:exits.at_the_line
       - ideas.yaml:entry_timing
       - ideas.yaml:ambiguous_bar_rule
     INTRADAY_BREAKOUT:
@@ -8374,12 +8380,18 @@ settings:
       keys:
       - ideas.yaml:options
       - ideas.yaml:exits
+      - -ideas.yaml:exits.stop_read
+      - -ideas.yaml:exits.position_alerts
+      - -ideas.yaml:exits.at_the_line
       - ideas.yaml:ambiguous_bar_rule
     INTRADAY_BREAKDOWN:
       label: intraday-v1
       keys:
       - ideas.yaml:options
       - ideas.yaml:exits
+      - -ideas.yaml:exits.stop_read
+      - -ideas.yaml:exits.position_alerts
+      - -ideas.yaml:exits.at_the_line
       - ideas.yaml:ambiguous_bar_rule
     INDEX_LEVELS:
       label: index-levels-v1
