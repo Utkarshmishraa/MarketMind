@@ -65,7 +65,13 @@ describe('Pullback read panel', () => {
     const rows = Object.fromEntries(factRows(FACTS));
     expect(rows['Futures open interest']).toBe('not available: not held');
     expect(rows['Day and week']).toBe('Day: your way. Week: not available: weekly candles not held');
-    expect(rows['Premium since entry']).toContain('price -17, decay -2, IV -1');
+    expect(rows['Premium since entry']).toContain('price −17.00, decay −2.00, IV −1.00');   // the one shared signed format (lib/ui-core/money.js)
+  });
+
+  it('earlier reads each show their IST time', () => {
+    const b = body({state: 'READY', read: 'HOLDING', confidence: 'low', why: []});
+    b.reads.push({read_id: 'r0', timeframe: '5m', at: '2026-11-09T05:40:00+00:00', state: 'NOT_AVAILABLE'});
+    expect(renderToStaticMarkup(<PullbackView body={b} />)).toContain('11:10 5m: AI read not available');
   });
 
   it('no read yet says when one starts', () => {

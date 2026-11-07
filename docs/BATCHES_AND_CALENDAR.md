@@ -137,8 +137,8 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `test_day_run` | `backtest.sandbox.day_runs` | close + 30 min | trading days | latest | 125 min | - |
 | `user_strategies_replay` | `strategy_lab.user_replay` | close + 30 min | trading days | latest | 40 min | - |
 | `alert_confidence` | `ideas.alert_confidence_job` | close + 30 min | trading days | latest | 5 min | - |
-| `research_loop` | `ideas.research_loop` | close + 30 min | trading days | latest | 165 min | - |
 | `pullback_outcomes` | `jobs.pullback_outcomes` | close + 30 min | trading days | latest | 15 min | market-data |
+| `research_loop` | `ideas.research_loop` | close + 30 min | trading days | latest | 165 min | - |
 | `chain_summary` | `jobs.chain` | close + 30 min | trading days | latest | 2 min | - |
 <!-- /batches-table -->
 

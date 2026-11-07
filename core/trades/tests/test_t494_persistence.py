@@ -4,7 +4,11 @@ from __future__ import annotations
 import sqlite3
 
 from shared.observability.sqlite_migrations import user_version
+from trades.migrations import MIGRATIONS
 from trades.personal_migrations import ensure_personal_schema
+
+NEWEST = MIGRATIONS[-1].version
+CHAIN = list(range(1, NEWEST + 1))   # one numbered chain with no gap, whatever its newest number
 
 
 def test_t494_tracker_migration_creates_schema_on_empty_database(tmp_path):
@@ -12,9 +16,9 @@ def test_t494_tracker_migration_creates_schema_on_empty_database(tmp_path):
 
     result = ensure_personal_schema(path)
 
-    assert result.applied == [1, 2, 3, 4, 5, 6, 7, 8, 9]   # one chain: broker orders (T-977), personal (T-494), advice (T-1185), indexes (T-2125, T-2130), kept day nets (T-2113), idea matches (T-2512), day best points (T-993), idea entry on the match (T-2928)
+    assert result.applied == CHAIN
     with sqlite3.connect(path) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 9
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == NEWEST
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"personal_positions", "personal_events", "personal_carry_outcomes", "personal_idea_link_events", "personal_idea_match"} <= tables
 
@@ -37,13 +41,13 @@ def test_t494_tracker_migration_preserves_copy_shaped_legacy_rows(tmp_path):
 
     result = ensure_personal_schema(path)
 
-    assert result.applied == [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    assert result.applied == CHAIN
     assert result.backup_path
     with sqlite3.connect(path) as conn:
         assert conn.execute("SELECT id, payload FROM personal_positions").fetchone() == (
             "position-1", '{"status":"CLOSED"}')
         assert conn.execute("SELECT event_id, delivered FROM personal_events").fetchone() == ("event-1", 1)
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 9
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == NEWEST
 
 
 def test_t494_personal_tables_exist_after_the_trade_repository_migrated_first(tmp_path):
@@ -58,6 +62,6 @@ def test_t494_personal_tables_exist_after_the_trade_repository_migrated_first(tm
     PersonalTracker(repo, PersonalConfig()).initialize()
     with sqlite3.connect(path) as conn:
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        assert user_version(conn) == 9
+        assert user_version(conn) == NEWEST
     assert {"broker_orders", "broker_order_events", "personal_positions", "personal_events",
             "personal_carry_outcomes", "personal_idea_link_events", "personal_day_net", "personal_idea_match", "personal_day_best"} <= tables
