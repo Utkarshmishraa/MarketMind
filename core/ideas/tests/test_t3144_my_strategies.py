@@ -630,9 +630,9 @@ def mine_held(tmp_path, monkeypatch):
     return path
 
 
-def test_the_late_day_setup_is_the_only_row_held_to_the_next_open():
+def test_the_owners_two_method_rows_are_the_ones_held_to_the_next_open():
     rows = {s.id: s for s in my.load(REAL).strategies}
-    assert [k for k, s in rows.items() if s.enabled and s.holds_to_next_open] == ["late-day-index-calls"]
+    assert [k for k, s in rows.items() if s.enabled and s.holds_to_next_open] == ["late-day-index-calls", "strong-running-trend"]   # owner_method_study: only next open paid
     assert "next session's open" in rows["late-day-index-calls"].live_note
 
 
@@ -699,7 +699,8 @@ def test_the_late_day_setup_keeps_to_contracts_15_days_out_and_others_to_the_rou
     day = date(2026, 11, 9)
     book = [C(expiry=date(2026, 11, 10)), C(expiry=date(2026, 11, 17)), C(expiry=date(2026, 11, 24)), C(expiry=date(2026, 12, 29))]
     assert [c.expiry for c in my.contracts_for(loaded["late-day-index-calls"], book, day)] == [date(2026, 11, 24), date(2026, 12, 29)]
-    assert my.contracts_for(loaded["strong-running-trend"], book, day) == book
+    assert [c.expiry for c in my.contracts_for(loaded["strong-running-trend"], book, day)] == [date(2026, 11, 24), date(2026, 12, 29)]   # the same "far" contract
+    assert my.contracts_for(loaded["ema-9-20-45-breakout"], book, day) == book
     assert my.contracts_for(None, book, day) == book
 
 

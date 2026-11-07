@@ -70,6 +70,7 @@ export function alertBox({monitor, error = '', feedAt = null, isAcked = () => fa
     for (const e of effects) {
       if ((e.why || []).includes('too old')) continue;   // a transient event past its hold (alerts-fx rule)
       if (e.flow === 'group') { groups.push(e); continue; }   // T-3092: listed after its ideas, for those still waiting
+      if (e.flow === 'joined') continue;   // owner 7 Nov: listed in its stock and side's one alert; its own card stays on the Desk
       if (e.service) {   // T-2126: a service alert (./service-alerts): what is down, no contract, no Desk link
         put({id: e.id, tier: TIER[e.severity] || 'crit', word: WORD[e.event], event: e.event, severity: e.severity, source: e.source,
           contract: str(e.service.label || e.service.service), line: str(e.parts?.message || e.label) + str(e.parts?.late),

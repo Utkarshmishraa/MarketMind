@@ -18,13 +18,14 @@ export function strategyLines(s) {
   return [
     `${s.average} ${s.fast}/${s.slow}, ${s.timeframe_minutes} min ${s.direction}, on ${s.watchlist ? (s.watchlist.length ? s.watchlist.join(', ') : 'nothing: its watchlist is empty, so it fires nothing') : WHO[s.universe] || s.universe}.`,
     ...(s.watchlist && s.watchlist.length ? ['Watchlist chosen after seeing the backtest, so selection bias applies.'] : []),
+    ...(s.weight ? [`Weight: ${s.weight}.`] : []),
     ...(s.live_note ? [`${s.live_note}.`] : []),
     f && f.trades
       ? `Going forward: ${signedR(f.mean_net_r)} a trade on ${f.trades} trades over ${f.sessions} session${f.sessions === 1 ? '' : 's'}, ${f.win_pct} % wins, ${moneyOrWait(f.net_rupees)} after costs for one lot.`
       : 'Going forward: no finished trade with a recorded quote yet.',
     ...(f && f.unpriced ? [`${f.unpriced} more with no recorded quote, kept out of the result.`] : []),
     `Today: ${s.today} idea${s.today === 1 ? '' : 's'}.`,
-    ...(typeof b.net_r === 'number' ? [`The research figure: ${signedR(b.net_r)} on ${b.trades ?? '?'} trades${typeof b.win_pct === 'number' ? `, ${b.win_pct} % wins` : ''}.`] : []),
+    ...(typeof b.net_r === 'number' ? [`The research figure: ${signedR(b.net_r)} on ${b.trades ?? '?'} trades${typeof b.win_pct === 'number' ? `, ${b.win_pct} % wins` : ''}${typeof b.after_decay_r === 'number' ? `; after modelled time decay ${signedR(b.after_decay_r)}` : ''}.`] : []),
     s.evidence,
   ];
 }

@@ -32,7 +32,7 @@ def view(ledger: PaperLedger, today_counts: dict[str, int]) -> dict:
     for s in settings.strategies:
         rows.append({"id": s.id, "name": s.name, "family": s.family, "enabled": s.enabled and settings.enabled,
                      "direction": "breakout" if s.direction > 0 else "breakdown", "universe": s.universe,
-                     "live_note": s.live_note, "watchlist": None if s.watchlist is None else sorted(s.watchlist), "timeframe_minutes": s.minutes, "average": s.config["ema"]["average"], "fast": s.config["ema"]["fast"],
+                     "live_note": s.live_note, "weight": s.weight, "watchlist": None if s.watchlist is None else sorted(s.watchlist), "timeframe_minutes": s.minutes, "average": s.config["ema"]["average"], "fast": s.config["ema"]["fast"],
                      "slow": s.config["ema"]["slow"], "evidence": s.evidence, "backtest": s.backtest,
                      "forward": forward.get(s.family), "today": today_counts.get(s.family, 0)})
     return {"line": settings.line, "enabled": settings.enabled, "strategies": rows, "problems": list(settings.problems),

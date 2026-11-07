@@ -79,6 +79,17 @@ def _market_open(value):
         raise AlertConfigError(f"risk.yaml idea_gate.market_open_ist: no schedule anchor {value!r} for today")
     return resolved
 
+def _signal_groups(raw: dict) -> dict | None:
+    """Owner 7 Nov 2026 ("control the flow but dont block them all"): My strategy signals on one stock and side within the window
+    are one alert (ideas/alerts/signal_groups.py). Read on its own: a bad or missing block costs the grouping only (None: every signal is
+    its own alert)."""
+    try:
+        return {"window_seconds": _positive(raw["signal_groups"]["window_seconds"], "signal_groups.window_seconds")}
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:   # AlertConfigError is a ValueError
+        _log.warning("signal_groups_invalid: every signal is its own alert: %r", exc)
+        return None
+
+
 def _idea_flow(raw: dict) -> dict | None:
     """T-3092: how loudly ideas arrive, never whether they are listed. T-3114: read on its own: a bad or missing block costs
     the flow control only (None: every idea rings), never the tiers, the feed or the monitor build."""
@@ -137,6 +148,7 @@ def load_config(alerts_path: Path | None = None, risk: dict | None = None) -> di
         }
         quiet_minutes = quiet["minutes"]
         cfg["idea_flow"] = _idea_flow(raw)
+        cfg["signal_groups"] = _signal_groups(raw)
     except (KeyError, TypeError) as exc:
         raise AlertConfigError(f"alerts config incomplete or invalid: {exc!r}") from exc
     if critical & action:

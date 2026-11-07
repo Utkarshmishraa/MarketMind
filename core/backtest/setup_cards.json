@@ -167,6 +167,11 @@
    },
    "facts": [
     {
+     "label": "After modelled time decay",
+     "value": -0.074,
+     "kind": "r"
+    },
+    {
      "label": "After the assumed stress cost",
      "value": 0.227,
      "kind": "r"
@@ -232,6 +237,11 @@
     "words": "2181 replay trades"
    },
    "facts": [
+    {
+     "label": "After modelled time decay",
+     "value": -0.031,
+     "kind": "r"
+    },
     {
      "label": "After the assumed stress cost",
      "value": 0.56,
@@ -299,6 +309,11 @@
    },
    "facts": [
     {
+     "label": "After modelled time decay",
+     "value": -0.357,
+     "kind": "r"
+    },
+    {
      "label": "After the assumed stress cost",
      "value": 0.17,
      "kind": "r"
@@ -364,6 +379,11 @@
    },
    "facts": [
     {
+     "label": "After modelled time decay",
+     "value": 0.178,
+     "kind": "r"
+    },
+    {
      "label": "After the assumed stress cost",
      "value": 0.222,
      "kind": "r"
@@ -428,6 +448,11 @@
     "words": "254 replay trades"
    },
    "facts": [
+    {
+     "label": "After modelled time decay",
+     "value": -0.144,
+     "kind": "r"
+    },
     {
      "label": "Cross alone against its control",
      "value": "About 0.2 R better, in both windows, after the correction",
@@ -830,21 +855,26 @@
    }
   },
   "late-day-index-calls": {
-   "label": "Exploratory, from the owner's own sessions",
-   "runs_on": "A rerun here tests the recorded ideas on real premiums: a different sample from the owner's own trades.",
+   "label": "Exploratory, modelled premium, upper bound",
+   "runs_on": "A rerun here tests the recorded ideas on real premiums: a different sample from this modelled test.",
    "result": {
     "net_r": null,
     "ci": null,
-    "words": "No figure yet: the years test is running (T-3154)"
+    "words": "+2.3 % of premium NIFTY, +2.6 % BANKNIFTY at next open, 15+ day contract; about +1.0 and +1.4 after the model benchmark"
    },
    "sample": {
-    "trades": null,
-    "words": "From your own 16 sessions, one rising market"
+    "trades": 630,
+    "words": "630 NIFTY and 602 BANKNIFTY sessions, 2016 to 2024; no holdout spent"
    },
    "facts": [
     {
      "label": "Against it",
-     "value": "One rising market; the plan closes the same day while your method holds overnight",
+     "value": "Mostly the market's overnight rise; entering late adds nothing; falling quarters lose",
+     "kind": "text"
+    },
+    {
+     "label": "Other indexes",
+     "value": "FINNIFTY -4.6 %, MIDCPNIFTY -2.5 % in the same test: it watches NIFTY and BANKNIFTY only",
      "kind": "text"
     }
    ],
@@ -856,28 +886,28 @@
      "It is how you have traded: the settings were read from your own trades."
     ],
     "did_not": [
-     "Not tested over the years yet."
+     "Lateness: the same rule at other times of day does about as well."
     ],
     "tries": 1,
-    "tries_words": "One reading of your own trades; the years test is running (T-3154)."
+    "tries_words": "Part of the owner-method test (T-3154), which beats shuffled days at next open only."
    }
   },
   "strong-running-trend": {
-   "label": "Exploratory, from the owner's own sessions",
-   "runs_on": "A rerun here tests the recorded ideas on real premiums: a different sample from the owner's own trades.",
+   "label": "Exploratory, from the owner's own sessions; modelled premium, upper bound",
+   "runs_on": "A rerun here tests the recorded ideas on real premiums: a different sample from this modelled test.",
    "result": {
     "net_r": null,
     "ci": null,
-    "words": "No figure yet: the years test is running (T-3154)"
+    "words": "+2.4 % of premium NIFTY, +2.9 % BANKNIFTY at next open, 15+ day contract; about +1.1 and +1.7 after the model benchmark"
    },
    "sample": {
-    "trades": null,
-    "words": "From your own 16 sessions, one rising market"
+    "trades": 693,
+    "words": "693 NIFTY and 650 BANKNIFTY sessions, 2016 to 2024; no holdout spent; settings read from your own 16 sessions"
    },
    "facts": [
     {
      "label": "Against it",
-     "value": "One rising market; the plan closes the same day while your method holds overnight",
+     "value": "Same day did not pay (-0.8 % and +0.1 %), so the plan holds to the next open; FINNIFTY -5.3 %, MIDCPNIFTY -3.7 %; stocks not finished",
      "kind": "text"
     }
    ],
@@ -889,10 +919,10 @@
      "It is how you have traded: the settings were read from your own trades."
     ],
     "did_not": [
-     "Not tested over the years yet."
+     "Same-day exit, other indexes; stocks were not finished in the test."
     ],
     "tries": 1,
-    "tries_words": "One reading of your own trades; the years test is running (T-3154)."
+    "tries_words": "One reading of your own trades, then the owner-method test (T-3154)."
    }
   },
   "nifty-trend-calls-2-sessions": {
@@ -1215,6 +1245,11 @@
      "label": "Luck test",
      "value": "Typical Rs 277.94, 95 % line Rs 412.92: does not beat it",
      "kind": "text"
+    },
+    {
+     "label": "Contract",
+     "value": "Tested on weekly contracts; NSE ended BANKNIFTY weeklies (last 13 Nov 2024, NSE/FAOP/64506): the nearest expiry now is the monthly",
+     "kind": "text"
     }
    ],
    "tuning": {
@@ -1262,6 +1297,11 @@
     {
      "label": "Luck test",
      "value": "Typical Rs 277.94, 95 % line Rs 412.92: does not beat it",
+     "kind": "text"
+    },
+    {
+     "label": "Contract",
+     "value": "Tested on weekly contracts; NSE ended BANKNIFTY weeklies (last 13 Nov 2024, NSE/FAOP/64506): the nearest expiry now is the monthly",
      "kind": "text"
     }
    ],
