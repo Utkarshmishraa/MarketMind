@@ -9,6 +9,8 @@
 // shell's one status read (market-panel.js marketPanelView). Read-only: nothing here changes a mode, a setting or an order.
 // T-2970: while the checks are read the Ready chip shows '…' in the room 'Ready' takes (its name says 'Checking…'), so the
 // answer never widens or narrows the header row (the old 'Checking…' frame was 32 px wider than 'Ready': header CLS).
+// T-3185: data-short = the words a chip keeps where the header's one row has no room (Shell.module.css draws them, by the
+// widths of layout.json header.fold; the DOM text and the title stay the full words); rank 1 gives way first.
 import Link from 'next/link';
 import {Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {chromeState, onChromeState} from '../alerts-global/chrome-notify';
@@ -27,8 +29,8 @@ const WHY_LOADING = <p role="status" data-testid="market-why-loading">Reading th
 export function chromeSign(access, state) {
   if (access !== 'owner' || (state !== 'off' && state !== 'blocked')) return null;
   return state === 'blocked'
-    ? {text: 'Chrome alerts blocked', tone: 'crit', title: 'Chrome is blocking alert notifications. Open System › Health.'}
-    : {text: 'Chrome alerts off', tone: 'act', title: 'Chrome notifications are off. Turn them on in System › Health.'};
+    ? {text: 'Chrome alerts blocked', short: 'Chrome off', tone: 'crit', title: 'Chrome is blocking alert notifications. Open System › Health.'}
+    : {text: 'Chrome alerts off', short: 'Chrome off', tone: 'act', title: 'Chrome notifications are off. Turn them on in System › Health.'};
 }
 
 /** Known only in the browser, so it appears after the first paint: from 1280 it lies over the Market strip (Shell.jsx .signs),
@@ -36,7 +38,7 @@ export function chromeSign(access, state) {
  *  grid row. */
 export function ChromeSign({access, seat = false}) {
   const sign = chromeSign(access, useSyncExternalStore(onChromeState, chromeState, () => 'unsupported'));
-  return sign ? <Link href="/system" prefetch={false} className={`ui-chip ${styles.chip} ${seat ? styles.seatHeader : ''}`} data-testid="chrome-sign" data-tone={sign.tone} title={sign.title}>{sign.text}</Link> : null;
+  return sign ? <Link href="/system" prefetch={false} className={`ui-chip ${styles.chip} ${seat ? styles.seatHeader : ''}`} data-testid="chrome-sign" data-tone={sign.tone} data-short={sign.short} title={sign.title}>{sign.text}</Link> : null;
 }
 
 export default function StatusChips({status, now, risk, learn = false}) {
@@ -56,17 +58,17 @@ export default function StatusChips({status, now, risk, learn = false}) {
   }, [details]);
   return (
     <div className={styles.chips} data-testid="status-chips" role="group" aria-label="Status">
-      <span className={`ui-chip ${styles.chip}`} data-tone={v.session.tone} data-chip="phase" data-phase={v.session.id} title={v.session.title}>
+      <span className={`ui-chip ${styles.chip}`} data-tone={v.session.tone} data-chip="phase" data-phase={v.session.id} data-short={v.short.phase} data-short-rank="1" title={v.session.title}>
         {v.session.text}{v.session.line ? <span className={styles.dayLine} data-testid="session-day-line"> · {v.session.line}</span> : null}</span>
-      <span className={`ui-tone ${styles.chip}`} data-chip="kite" data-tone={v.kite.tone} title={v.kite.full}>{v.kite.text}</span>
+      <span className={`ui-tone ${styles.chip}`} data-chip="kite" data-tone={v.kite.tone} data-short={v.short.kite} data-short-rank="2" title={v.kite.full}>{v.kite.text}</span>
       {v.kite.loggedOut ? <span className={styles.chip} data-tone="crit" role="status" data-testid="kite-warn"
         title="Kite logged out: prices stop updating. Log in on System › Kite and accounts (the live PC only).">
-        <Link href="/system?view=kite" prefetch={false} aria-label="Log in to Kite: System › Kite and accounts">Log in to Kite ›</Link></span> : null}
-      <span className={`ui-tone ${styles.chip}`} data-chip="data" data-tone={v.data.tone} title={v.data.title}>{v.data.text}</span>
-      <Link href="/system" prefetch={false} className={`ui-chip ${styles.chip} ${styles.ready}`} data-chip="ready" data-state={v.ready.state} data-tone={v.ready.tone}
+        <Link href="/system?view=kite" prefetch={false} aria-label="Log in to Kite: System › Kite and accounts" data-short="Log in ›" data-short-rank="2">Log in to Kite ›</Link></span> : null}
+      <span className={`ui-tone ${styles.chip}`} data-chip="data" data-tone={v.data.tone} data-short={v.short.data} data-short-rank="1" title={v.data.title}>{v.data.text}</span>
+      <Link href="/system" prefetch={false} className={`ui-chip ${styles.chip} ${styles.ready}`} data-chip="ready" data-state={v.ready.state} data-tone={v.ready.tone} data-short={v.short.ready} data-short-rank="1"
         title={v.ready.title} aria-label={`${v.ready.word}: open System › Health`}>{v.ready.state === 'pending' ? '…' : v.ready.word}</Link>
       <Link href={OPEN_RISK_HREF} prefetch={false} className={`${styles.chip} ${styles.risk}`} data-chip="risk" data-testid="market-open-risk" data-state={v.risk.state}
-        data-tone={v.risk.tone} title={v.risk.title || v.risk.text}>{v.risk.text}</Link>
+        data-tone={v.risk.tone} data-short={v.short.risk} data-short-rank="2" title={v.risk.title || v.risk.text}>{v.risk.text}</Link>
       <ChromeSign access={status?.machine?.access} seat />
       {/* T-2169: the button is a plain (unpainted) touch target; the small themed "?" circle is its inner ui-q mark */}
       <button type="button" ref={whyButton} className={`ui-plain ${styles.why}`} data-control="status-why" aria-expanded={details} aria-controls="status-why"

@@ -115,7 +115,7 @@ export function riskFirst(rows, ctx) {
   return byUrgency(byMoney, r => urgencyOf(views.get(r).chip.tier));
 }
 
-/** One list row: 2 lines (name + money; state + tags), an open row adds its levels as a third line. */
+/** One list row: 2 lines (name + money; state + tags), an open row adds its levels as a third line. Nothing is cut: every part wraps. */
 function Row({row, ctx, selected, onSelect, viewed}) {
   const v = rowView(row, ctx);
   const ready = row.kind === 'closed' && !isHoldingsSale(row.p) && istDay(row.p.exit_at) === istDay(ctx.now) && !viewed?.has(row.id);
@@ -136,7 +136,8 @@ function Row({row, ctx, selected, onSelect, viewed}) {
   </button>;
 }
 
-/** Owner 5 Nov 2026 02:00-02:08: an open leg's card, glance-and-pick (model.js openCardView): name + one urgency chip,
+/** Owner 5 Nov 2026 02:00-02:08: an open leg's card, glance-and-pick (model.js openCardView): name, its one urgency chip
+ * under it (T-3185: side by side the name took three lines and the chip was cut),
  * the P&L (largest) and the price now, the stop line, the expected open when valued, and chips only when they matter. */
 function OpenCard({v, p, selected, onClick}) {
   const c = v.card;

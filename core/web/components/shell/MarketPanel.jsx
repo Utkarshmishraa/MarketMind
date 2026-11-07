@@ -6,10 +6,17 @@
 // (session, Kite, data, ready, open risk) left this strip for the header, next to the clock (StatusChips.jsx); the alert
 // count is the bell. T-2764 (owner 4 Nov): GIFT NIFTY (price, change since the NSE close) follows India VIX, with
 // market-data's implied-open line labelled RESEARCH; every item keeps its full words and the row wraps to another line
-// where they do not fit (T-2767: the old moving loop, never reached since the row wraps, is deleted).
+// where they do not fit (T-2767: the old moving loop, never reached since the row wraps, is deleted). T-3185: from 1280 the
+// usual row fits one line, the alert signs beside it in their short words.
 import {marketPanelView} from './market-panel';
 import LiveValue from '../dashboard/LiveValue';
 import styles from './Shell.module.css';
+
+/** T-3185: the change with its arrow in its own span: where the alert signs share the strip the arrow gives way, the sign stays. */
+export function changeCell(text) {
+  const m = /^([▲▼]) (.*)$/.exec(String(text ?? ''));
+  return m ? <><span className={styles.cue}>{m[1]} </span>{m[2]}</> : text;
+}
 
 /** The index rows and their ONE shared data age (T-2580; each index's own age is its title, a stale one that lags
  *  the others shows its own). */
@@ -23,7 +30,7 @@ function IndexRows({rows, age, implied = null}) {
             <th scope="row" aria-label={r.name}>{r.short || r.name}</th>
             {/* a new price cues up / down for 400 ms (T-584); T-1616: each value in a .cell span (no shift when it gains a digit) */}
             <LiveValue as="td" className={styles.num} value={r.lastValue}><span className={styles.cell}>{r.last}</span></LiveValue>
-            <td className={`${styles.num} ui-tone`} data-tone={r.tone}><span className={styles.cell}>{r.change}</span></td>
+            <td className={`${styles.num} ui-tone`} data-tone={r.tone}><span className={styles.cell}>{changeCell(r.change)}</span></td>
             {r.marked ? <td className={styles.age} data-age-tone={r.ageTone} data-marked="true" title={r.ageTitle || undefined}><span className={styles.cell}>{r.age}</span></td> : null}
           </tr>
         ))}
