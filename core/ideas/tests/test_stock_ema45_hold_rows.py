@@ -10,9 +10,10 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
+from backtest.tools import stock_ema45_hold_study as study
 from ideas.ideas import messages, my_strategies as my, own_levels
 from ideas.ideas.lifecycle import HOLD_UNTIL
-from ideas.ideas.options import sessions_to_expiry
+from ideas.ideas.options import EXPIRY_WEEK_SESSIONS, sessions_to_expiry
 from ideas.ideas.params import load_params
 from ideas.ideas.series import Bar
 from ideas.tests.test_signal_router import cfg_file, no_gate_block  # noqa: F401 - fixtures
@@ -40,6 +41,10 @@ def test_a_stock_hold_that_would_run_into_its_expiry_week_takes_the_next_month()
     assert expiries(held(), "M&M", date(2026, 9, 21))[0] == SEP     # exits Wed 23 Sep, on E-4: the plan ends as stated
     assert expiries(held(), "M&M", date(2026, 9, 22))[0] == OCT     # old: September, closed early on E-4 with the alert saying 2 sessions
     assert expiries(held(3), "M&M", date(2026, 9, 21))[0] == OCT
+
+
+def test_the_study_reads_the_same_expiry_week_as_the_live_rule():
+    assert study.EXPIRY_WEEK_SESSIONS == EXPIRY_WEEK_SESSIONS
 
 
 def test_an_index_settles_in_cash_so_it_keeps_the_months_last_expiry():

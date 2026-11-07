@@ -37,8 +37,6 @@ from backtest import model_bound
 from backtest.tools import ema_cross_timeframes_study as study
 from backtest.tools import owner_method_study as o
 from backtest.tools.setup_search import wait_for_memory
-from ideas.ideas.options import EXPIRY_WEEK_SESSIONS
-from ideas.ideas.params import load_params
 from shared.contracts import indicators as ind
 from shared.contracts.option_facts import bs_price
 from shared.contracts.strikes import atm_strike
@@ -56,6 +54,7 @@ EVERY_DAY_SLOT = SLOTS45.index(135)
 TURN_VOLUME_LOOKBACK = 20
 TURN_VOLUME_MIN = 2.0
 ROLLED, CUT = 1, 2      # per cell: the contract is not the first monthly after the entry; the expiry week ended the hold early
+EXPIRY_WEEK_SESSIONS = 4     # the E-4 window, ideas.ideas.options.EXPIRY_WEEK_SESSIONS (ideas/tests/test_stock_ema45_hold_rows.py holds the two equal)
 
 
 # ------------------------------------------------------------------------------------------------- pure parts
@@ -194,7 +193,8 @@ def build_stock(symbol: str, root: str, ctx, cache, windows: dict, calendar: lis
     ivs, expiries, steps, pricing, lot_of = o.model_inputs(ctx, cache, root, 1, days, daily, daily_days, day_open)
     daily_read = daily_facts([b.high for b in daily], [b.low for b in daily], [b.close for b in daily], [b.volume or 0 for b in daily])
     masks = filter_masks(daily_read, daily_days, days)
-    minimum = int(load_params()["options"]["min_sessions_to_expiry"])
+    from backtest.core import engine
+    minimum = int(engine.load_params()["options"]["min_sessions_to_expiry"])
     left = lambda day, expiry: sessions_left(calendar, day, expiry)
     shape = (len(PLANS), len(days), len(SLOTS45))
     rupees, money, net, stress = (np.full(shape, np.nan, dtype=np.float32) for _ in range(4))
