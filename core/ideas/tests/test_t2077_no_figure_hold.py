@@ -28,6 +28,14 @@ def _no_idea_cost(monkeypatch):
     monkeypatch.setattr(_desk, "plan_cost", lambda item, costs=None: None)
 
 
+@pytest.fixture(autouse=True)
+def _no_confidence_label(monkeypatch):
+    """T-3200's label is an idea line and its own test's (test_t3200); here the verdict's other words are compared whole."""
+    from ideas.alerts import service as alert_service
+    tiers = alert_service.inbox_tiers()
+    monkeypatch.setattr(alert_service, "inbox_tiers", lambda: {**tiers, "alert_confidence": False})
+
+
 class _Idea:
     def __init__(self, idea_id, events):
         self.idea_id, self.events = idea_id, events

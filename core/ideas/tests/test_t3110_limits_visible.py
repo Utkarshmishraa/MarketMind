@@ -10,6 +10,7 @@ import pytest
 
 from ideas import aiad_validation
 from ideas.alerts import facts
+from ideas.alerts import service as alert_service
 from ideas.ideas import card_readiness, desk_action, idea_rank, journal, market_now, paper_trials
 from ideas.ideas.entries import label_late_entries, late_words
 from ideas.ideas.lifecycle import Idea
@@ -29,6 +30,8 @@ UNKNOWN = {"alignment": market_now.UNKNOWN, "held": True, "label": "Market direc
 @pytest.fixture
 def store(tmp_path, monkeypatch):
     monkeypatch.setattr(aiad_validation, "submit_idea", lambda *a, **k: None)
+    tiers = alert_service.inbox_tiers()   # T-3200's label is an idea line and its own test's; here the other lines are compared whole
+    monkeypatch.setattr(alert_service, "inbox_tiers", lambda: {**tiers, "alert_confidence": False})
     s = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
     s.initialize()
     return s
