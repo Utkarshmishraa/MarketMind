@@ -175,7 +175,7 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
   .scope :global(.ui-kpi[data-kpi='event']) { grid-template-rows: 14px minmax(0, 1fr); row-gap: 0; padding-block: 3px; }
   .scope :global(.ui-kpi[data-kpi='event'] .ui-kpi-l2) { display: block; height: auto; white-space: normal; font-size: var(--f12); line-height: 13px; }
   .scope :global(.ui-kpi[data-kpi='event'] .ui-kpi-value) { display: inline; font-size: var(--f12); line-height: 13px; font-weight: 600; white-space: normal; }
-  .scope :global(.ui-kpi[data-kpi='event'] .ui-kpi-change) { display: inline; margin-left: 6px; }
+  .scope :global(.ui-kpi[data-kpi='event'] .ui-kpi-change) { display: inline; margin-left: 6px; line-height: 13px; }
 }
 .idxSpark { position: absolute; top: 24px; right: 8px; width: 44%; height: 26px; pointer-events: none; }
 span.idxSpark { display: none; }
