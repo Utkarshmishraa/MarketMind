@@ -21,6 +21,7 @@ import SizeCard from './SizeCard';
 import {CardChartButton} from './DeskChart';
 import {stageLineOf} from '@/components/backtesting/idea-type-stages';
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';
+import {onListLine} from '@/lib/tomorrow-watchlist.js';
 import styles from './Desk.module.css';
 
 // T-2642 Part 8: where each case card's numbers come from (the one vocabulary)
@@ -87,8 +88,10 @@ function decisionBody(row, plain, st, ctx) {
   const verdict = v.take ? {tone: 'ok', text: `Ready - verified: ${v.take.why.replace(/^Why verified:\s*/, '') || 'every check passes'}`}
     : v.watch ? {tone: 'act', text: v.watch} : row.kind === 'waiting' ? {tone: 'info', text: 'Approved: waiting for your entry'} : null;
   const lapse = row.kind === 'waiting' ? F.leftText(row.src.lapse_at) : '';
+  const listed = onListLine(row.idea || row.src?.idea, row.src);   // T-3216: a plain fact, never a reason to take it
   return <div className={styles.facts} data-testid="decision-card">
     {verdict ? <p className={styles.notice} data-tone={verdict.tone} data-testid="decision-verdict">{text(verdict.text)}</p> : null}
+    {listed ? <p className={styles.state} data-testid="on-tonights-list">{text(listed)}</p> : null}
     {lapse ? <p className={styles.state} data-testid="decision-expiry">{text(lapse)}</p> : null}
     {plain && plain.answers.length ? <ul className={styles.plainlist} data-testid="plain-card">
       {plain.answers.map(a => <li key={a.id} className={styles.plainq} data-q={a.id} data-tone={a.tone} title={a.basis ? `${a.question} ${a.text} (${a.basis})` : `${a.question} ${a.text}`}>

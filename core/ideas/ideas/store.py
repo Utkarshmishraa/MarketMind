@@ -24,6 +24,7 @@ from ideas.ideas import first_sight, my_strategies, paper_trials
 from shared.contracts.kite_names import index_root
 from ideas.ideas.series import IST, Bar
 from ideas.inbox import ALERT_ONLY, HELD_BACKTEST, Inbox
+from ideas.tomorrow_watchlist_read import ON_LIST_KEY, annotate_on_list
 from ideas.sqlite_rows import SchemaCache, rows_at_once
 from ideas import clock as clk
 
@@ -822,10 +823,15 @@ class IdeaStore:
             return conn.execute(f"SELECT 1 FROM ideas WHERE family=? AND symbol=? AND status NOT IN ({','.join('?' * len(terminal))}) LIMIT 1",
                                 (family, symbol, *terminal)).fetchone() is not None
 
-    def own_levels_open(self, limit: int = OWN_LEVELS_OPEN_MAX) -> list[dict]:
+    def own_levels_open(self, limit: int = OWN_LEVELS_OPEN_MAX, before: date | None = None) -> list[dict]:
         """T-1491: the stored ideas (full events) that keep to their own levels and have not ended, oldest mark first.
         T-3021: plus the open paper ideas of the signal engine (paper_trials.ENGINE_PAPER): no pass derives them, their
-        stored levels are all they have, so this one walk gives them their stop, target and time exit."""
+        stored levels are all they have, so this one walk gives them their stop, target and time exit.
+        T-3221 ``before`` (the live slow pass's session): plus every open stock idea opened before it. The re-derivation
+        reaches a stock idea only while its session is inside the equity sweep's window (15 sessions of a 21-day series)
+        and only while today's rules derive the very same id; an idea it no longer derives (16 Oct HAL, KARURVYSYA,
+        SGMART: ACTIVE for 15 sessions on a 10-session Flash limit) never got a stop, target or time exit. The walk is
+        the one lifecycle on the stored levels, so an agreeing re-derivation adds the same event ids (history_check)."""
         terminal = sorted(IDEA_TERMINAL_STATUS)
         ended = ",".join("?" * len(terminal))
         engine = sorted(paper_trials.ENGINE_PAPER)   # T-3144: and the open My strategy ideas (below), the same way
@@ -839,7 +845,28 @@ class IdeaStore:
                 f" AND status NOT IN ({ended}) ORDER BY idea_id LIMIT ?",
                 (*engine, f"{my_strategies.FAMILY_PREFIX}%", *terminal, limit))
                 if self.mode == "LIVE" and r["idea_id"] not in ids]
+            if before is not None:
+                ids += [r["idea_id"] for r in conn.execute(
+                    f"SELECT idea_id FROM ideas WHERE mode=? AND kind='EQUITY' AND opened_session<? AND status NOT IN ({ended})"
+                    " ORDER BY opened_session, idea_id LIMIT ?", (self.mode, before.isoformat(), *terminal, limit))
+                    if r["idea_id"] not in ids]
         return self.ideas(limit=len(ids), idea_ids=ids, events="full") if ids else []
+
+    def _on_tonights_list(self, idea: Idea) -> dict | None:
+        """T-3216: the fact for ``idea`` when its share (a stock idea) or underlying (an option idea) is a pick of the
+        evening list for its session (the paper-ledger file the jobs container writes, read only), else None. Read when
+        the idea's first entry event is saved (one keyed row, a few new ideas a pass), so the list as it stands then,
+        the morning rebuild (T-3190) included; an unreadable file is no fact, never a failed save."""
+        from ideas import tomorrow_watchlist_read as watchlist
+        from ideas.paper_ledger import PaperLedger, ledger_path
+        day = idea.opened_session.isoformat()
+        try:
+            row = watchlist.read(PaperLedger(ledger_path(self.database_path)), day)
+        except Exception as exc:  # noqa: BLE001 - a display fact: unreadable is no fact, never a failed save
+            _log.warning("idea_on_list_unreadable session=%s error=%s", day, type(exc).__name__)
+            row = None
+        underlying = (idea.contract or {}).get("underlying") if isinstance(idea.contract, dict) else None
+        return watchlist.on_list_fact(row["body"] if row else None, idea.symbol, underlying)
 
     def _entry_stamp(self, idea: Idea, event, gate_config) -> dict:
         """Regime and the risk-gate verdict as known when MIA detected the entry (never recomputed later)."""
@@ -1049,6 +1076,7 @@ class IdeaStore:
                 reentry = self._UNSET   # T-1351: looked up once per idea, only when it has a new entry event
                 conflict = self._UNSET  # T-1353: the direction arbiter, once per idea, only on a new entry event
                 agrees = self._UNSET    # T-3110: another live idea on this underlying and CE / PE, once per idea
+                on_list = self._UNSET   # T-3216: the name is on its session's evening list, once per idea
                 if filter_cfg is not None and idea.family not in paper_trials.FAMILIES:
                     # T-3200: quiet, never lost: notify false and its reason, then the one silent path below records and lists it
                     entry_event = next((e for e in idea.events if e.type in ENTRY_TYPES), None)
@@ -1100,6 +1128,11 @@ class IdeaStore:
                                                          intraday_regime.INTRADAY_KEY: regime_fact}}
                         if reentry is not None:   # T-1351: the trader sees it on the alert itself
                             message = f"{reentry['label']}\n{message}"
+                        if on_list is self._UNSET:
+                            on_list = self._on_tonights_list(idea)
+                        if on_list is not None:   # T-3216: a plain fact on the alert and the idea; nothing reads it as a rule
+                            detail = {**detail, ON_LIST_KEY: on_list}
+                            message = f"{on_list['label']}\n{message}"
                         if conflict is not None:   # T-1353
                             message = f"{conflict['label']}\n{message}"
                         if regime_fact["alignment"] == intraday_regime.AGAINST:   # T-1354
@@ -1261,6 +1294,8 @@ class IdeaStore:
                     payload = {"idea_id": idea.idea_id, "event_type": event.type, "price": event.price,
                                "detail": event.detail, "mode": "TEST" if test else "ALERT", "kind": idea.kind,
                                "symbol": idea.symbol, "side": idea.side, "contract": idea.contract}
+                    if isinstance(on_list, dict) and event.type in self.EVIDENCE_EVENT_TYPES:   # T-3216: the alert says it too
+                        payload["detail"] = {**(event.detail or {}), ON_LIST_KEY: on_list}
                     if verdict is not None:   # advisory: stored and shown only; status/category/routing unchanged
                         payload["backtest_gate"] = verdict
                     if again is not None:
@@ -2526,6 +2561,7 @@ class IdeaStore:
             fact = hit[2] if hit is not None else _reentry_fact(idea.get("events") or [])
             if fact is not None:
                 idea[REENTRY_KEY] = fact
+            annotate_on_list(idea)   # T-3216: ``on_list``, the fact stamped on its entry event (kept by the compact view)
         if events == "compact":
             for idea in ideas:
                 if idea["idea_id"] not in memo_hits:   # kept events are compact already
