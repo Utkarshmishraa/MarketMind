@@ -46,10 +46,10 @@ export const LAYOUT = deepFreeze({
       "data": 22,
       "ready": 7,
       "risk": 22,
-      "phaseShort": 11,
-      "kiteShort": 8,
+      "phaseShort": 13,
+      "kiteShort": 9,
       "dataShort": 12,
-      "readyShort": 7,
+      "readyShort": 8,
       "riskShort": 15
     },
     "_fold": "T-3185 (owner 7 Nov: at 1366 the chips dropped to a second header row and the page started low): from oneRowFrom the header is one row. Each number is the window width BELOW which that step applies, so words give way in a fixed order: shortMost = the Session, Data and Ready chips use their short words; shortAll = Kite and Open risk too; navWords = the page links lose their icons; navIcons = the page links are icons, the open page keeps its word; noBrand = the name goes. few = a page with few tabs, tight = a page with many (Strip.jsx data-fit). A chip's full words stay its title and a page's name stays its link's accessible name. Applied by the @media rules of components/shell/Shell.module.css (a media query cannot read a token; tests/t3185-header-one-row.test.jsx holds them equal). A row with more than the usual words still wraps rather than cuts.",

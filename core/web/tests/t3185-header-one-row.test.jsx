@@ -75,6 +75,10 @@ describe('T-3185 the one config holds the widths', () => {
     expect(css).toContain(`${between(oneRowFrom, few.noBrand)} { .bar .brand`);
     expect(css).toContain(`${between(few.noBrand, tight.noBrand)} { .bar[data-fit='tight'] .brand`);
   });
+  it('the short room covers the usual short words, so an answer arriving moves nothing in the row', () => {
+    const usual = {phaseShort: '3 h 19 min left', kiteShort: 'Kite unsure', dataShort: 'Prices closed', readyShort: '1 to watch', riskShort: '3 open · ₹16,394'};
+    for (const [key, words] of Object.entries(usual)) expect(LAYOUT.header.chipCh[key], key).toBeGreaterThanOrEqual(Math.ceil(words.length * 0.8));
+  });
   it('the short chips reserve their own room in the generated tokens', () => {
     const tokens = read('../app/ui-tokens.css');
     for (const chip of ['phase', 'kite', 'data', 'ready', 'risk']) {
