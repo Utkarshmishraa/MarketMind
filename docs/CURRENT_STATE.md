@@ -26,7 +26,7 @@
 - 7 Nov 01:35 IST · `bde29c88` · collector deployed, check passed · collector at bde29c88; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (73):
+**Open P0/P1 tickets** (74):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -41,6 +41,7 @@
 - T-3186 P0 (in review): Day close stored before the closing auction's final price; no check that the day's capture was complete
 - T-3188 P0 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
 - T-3191 P0 (in progress): Predict 1-2 day continuation for moves like M&M's run; options held at most 3 days
+- T-3193 P0 (in progress): Review: 20 EMA pullback on stop alerts, every recent run and edge, how to improve prediction and alerts
 - T-1613 P1 (in review): Special-session reader: Muhurat Sun 8 Nov 2026 (cited in session_schedule.yaml) must open the app's session,…
 - T-1642 P1 (in review): Muhurat MIS square-off times from a cited Zerodha source (broker_rules.yaml)
 - T-1652 P1 (in review): Special sessions: watchdog in_freeze/ai_warm_decision, Insight expiry holiday shift and session-page MIS disp…
@@ -52,8 +53,7 @@
 - T-2646 P1 (todo): Mandate W4: two-layer backtest - Layer A underlying edge (direction, MAE/MFE, hit by horizon, target-before-s…
 - T-2755 P1 (todo): Wire approved research-loop candidates into live cards (effective_config in the card builder), owner go-ahead…
 - T-2756 P1 (in review): Owner decision: point-in-time F&O history (fetch NSE F&O bhavcopy history) vs keep stock backtests index-only
-- T-2759 P1 (todo): EMA 9/20 vs 9/21 study done (64 variants, both indices, 5m/15m): no variant supported; 5m loses 0.16-0.77 R/t…
-- … and 48 more (Development page)
+- … and 49 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
