@@ -282,6 +282,11 @@ Import exceptions added 30 Oct: `core/backtest/tools/strategy_research_study.py`
 read-only to replay them (research report only, T-2350); listed in `docs/architecture/owners.yaml` like the other
 research tools.
 
+Import exceptions added 7 Nov: `core/backtest/tools/alert_noise_search.py` and `core/backtest/tools/alert_filter_read.py`
+import the ideas service's live alert filter and route read-only, so a searched level is what would ring; and
+`core/ideas/alerts/filter_facts.py` reads candles through the one research reader in backtest (T-3200). All in
+`docs/architecture/owners.yaml`.
+
 Structure moves of 29 Oct (no behaviour change, `543472879:docs/reviews/2026-10-29-service-structure-A.md` section 7):
 - the jobs' market-data HTTP client is `shared/contracts/market_data_client.py` (was `insight_data/gateway_client.py`;
   backtest no longer imports the market-data package, 7 import exceptions deleted).

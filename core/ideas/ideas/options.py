@@ -240,7 +240,7 @@ def premium_at(level: float, contract: Contract, at: datetime, vol: float, param
 def premium_levels(entry: float, spot: float, invalidation: float, contract: Contract, at: datetime,
                    params: dict, far_backstop: bool = False) -> OptionLevels | None:
     """Map the underlying invalidation to a premium stop with the entry's implied volatility; targets are R multiples.
-    T-3199: ``far_backstop``: a row tested with no stop (its 20 ATR is only a far backstop, config/my_strategies.yaml): a mapped premium that rounds to nothing is the one tick above it, so the stop is
+    T-3199: ``far_backstop``: a row tested with no stop (its 20 ATR is only a far backstop, set by its My strategies row; the caller passes it): a mapped premium that rounds to nothing is the one tick above it, so the stop is
     still a level on the card and the whole premium is the risk, as tested; a refusal here hid the row at low volatility and a tighter stop would be a rule the test never had."""
     opts = params["options"]
     expiry_close = shared.session.option_expiry_at(contract.expiry)     # T-360: schedule (15:30, XD-007)
