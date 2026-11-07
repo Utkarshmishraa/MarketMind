@@ -183,6 +183,21 @@ strategies:
     evidence: "exploratory, did not beat the luck test: +0.20 R on 30 recorded option ideas, mostly one day (-0.16 without it); no edge on 7.5 years of bars"
     backtest: {net_r: 0.195, trades: 30, win_pct: null, source: "ema-cross-timeframes, recorded ideas with this cross"}
     settings: {"timeframe_minutes": 15, "ema": {"average": "DEMA", "fast": 10, "slow": 20}, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "extras": {"direction": {"enabled": true, "side": "breakdown"}}}
+  # ---- T-3131, owner 7 Nov: the one line with a held-back read, both directions ----
+  - id: index-ema-9-20-45-breakout
+    name: "Index breakout, EMA 9/20, 45 min, held-back test passed"
+    status: live
+    evidence: "Held-back data 2024-2026, modelled premium, upper bound: +0.311 R on 43 trades, range +0.012 to +0.575, 60.5 % wins, supported by a thin margin; picked after 32 lines, so luck is not ruled out; 0 recorded index ideas yet"
+    live_note: "Tested on staged index ideas that had this setup; live it finds its own crosses with the normal contract, so results can differ"
+    backtest: {net_r: 0.311, trades: 43, win_pct: 60.5, source: "T-3131 holdout read 7 Nov 2026, prereg 738ddfc55, modelled premium, upper bound"}
+    settings: {"timeframe_minutes": 45, "ema": {"average": "EMA", "fast": 9, "slow": 20, "cross_within_bars": 1, "only_that_candle": true}, "volume": {"enabled": false}, "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": true}, "extras": {"who": {"enabled": true, "kind": "index"}, "direction": {"enabled": true, "side": "breakout"}}}
+  - id: index-ema-9-20-45-breakdown
+    name: "Index breakdown, EMA 9/20, 45 min, held-back test too thin"
+    status: live
+    evidence: "Held-back data 2024-2026, modelled premium, upper bound: +0.252 R on 41 trades, range -0.161 to +0.615, 61.0 % wins, too thin to call; picked after 32 lines, so luck is not ruled out; 0 recorded index ideas yet"
+    live_note: "Tested on staged index ideas that had this setup; live it finds its own crosses with the normal contract, so results can differ"
+    backtest: {net_r: 0.252, trades: 41, win_pct: 61.0, source: "T-3131 holdout read 7 Nov 2026, prereg 738ddfc55, modelled premium, upper bound"}
+    settings: {"timeframe_minutes": 45, "ema": {"average": "EMA", "fast": 9, "slow": 20, "cross_within_bars": 1, "only_that_candle": true}, "volume": {"enabled": false}, "supertrend": {"settings": [[7, 3], [10, 3]], "require_green": true}, "extras": {"who": {"enabled": true, "kind": "index"}, "direction": {"enabled": true, "side": "breakdown"}}}
   # ---- Research only: run in Test a setup ----
   - id: ema-9-20-supertrend
     name: "EMA 9/20 + Supertrend"

@@ -1278,6 +1278,94 @@
     "tries": 256,
     "tries_words": "256 combinations (T-3165); EMA 9/20 is the owner's starting value, not the best of them."
    }
+  },
+  "index-ema-9-20-45-breakout": {
+   "label": "Exploratory, one held-back read, modelled premium, upper bound",
+   "runs_on": "A rerun here tests the recorded ideas since 31 Aug on real premiums: no recorded index idea has passed this setup yet.",
+   "result": {
+    "net_r": 0.311,
+    "ci": null,
+    "words": "+0.311 R on 43 trades, range +0.012 to +0.575, against -0.167 R for the rest of its type"
+   },
+   "sample": {
+    "trades": 43,
+    "words": "43 staged index ideas, 30 Apr 2024 to 14 Oct 2026"
+   },
+   "facts": [
+    {
+     "label": "Held-back read",
+     "value": "Earlier years +0.126 R on 80, range crossing zero",
+     "kind": "text"
+    },
+    {
+     "label": "Before the read",
+     "value": "Supported by a thin margin: no correction for judging two directions",
+     "kind": "text"
+    },
+    {
+     "label": "Against it",
+     "value": "Picked after looking at 32 lines; costs of those years are unmeasured; about Rs 180 a trade of known model gain",
+     "kind": "text"
+    },
+    {
+     "label": "Live differs",
+     "value": "Tested on staged index ideas that had this setup; live it finds its own crosses with the normal contract, so results can differ",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "T-3131: 32 lines looked at; this one read once on held-back data, nothing tuned."
+    ],
+    "helped": [],
+    "next": [
+     "Forward record on real premiums"
+    ]
+   }
+  },
+  "index-ema-9-20-45-breakdown": {
+   "label": "Exploratory, one held-back read, modelled premium, upper bound",
+   "runs_on": "A rerun here tests the recorded ideas since 31 Aug on real premiums: no recorded index idea has passed this setup yet.",
+   "result": {
+    "net_r": 0.252,
+    "ci": null,
+    "words": "+0.252 R on 41 trades, range -0.161 to +0.615, against -0.075 R for the rest of its type"
+   },
+   "sample": {
+    "trades": 41,
+    "words": "41 staged index ideas, 30 Apr 2024 to 14 Oct 2026"
+   },
+   "facts": [
+    {
+     "label": "Held-back read",
+     "value": "Earlier years +0.290 R on 78, range above zero",
+     "kind": "text"
+    },
+    {
+     "label": "Before the read",
+     "value": "Not refuted, too thin to call",
+     "kind": "text"
+    },
+    {
+     "label": "Against it",
+     "value": "Picked after looking at 32 lines; costs of those years are unmeasured; about Rs 180 a trade of known model gain",
+     "kind": "text"
+    },
+    {
+     "label": "Live differs",
+     "value": "Tested on staged index ideas that had this setup; live it finds its own crosses with the normal contract, so results can differ",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "T-3131: 32 lines looked at; this one read once on held-back data, nothing tuned."
+    ],
+    "helped": [],
+    "next": [
+     "Forward record on real premiums"
+    ]
+   }
   }
  }
 }

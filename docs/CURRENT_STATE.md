@@ -26,7 +26,7 @@
 - 6 Nov 18:20 IST · `62902b41` · deployed (trades), check passed · trades at 62902b41; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (67):
+**Open P0/P1 tickets** (68):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -53,7 +53,7 @@
 - T-2762 P1 (in review): Confirmation groups (mandate 4.1-4.2): 7 groups, one vote each, stored at signal time, trend-contradiction wa…
 - T-2769 P1 (in review): Forward paper test: NIFTY BANK Supertrend(7,4) flip on 30m, ATM option, exit on opposite flip or 15:15 (PROMI…
 - T-2892 P1 (in review): Option bars still fall back to Kite history in session (~520 option history reads 09:30-10:30, historical bus…
-- … and 42 more (Development page)
+- … and 43 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
