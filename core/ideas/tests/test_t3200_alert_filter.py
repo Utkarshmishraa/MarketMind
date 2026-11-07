@@ -23,6 +23,7 @@ from ideas.tests.test_monitor_links import at
 from ideas.tests.test_t2014_side_cap_and_direction import _config, _option, _save, store  # noqa: F401
 
 REAL = alert_budget.load_config()
+RAW_BLOCK = yaml.safe_load((Path(alert_budget.__file__).resolve().parents[1] / "config" / "alerts.yaml").read_text(encoding="utf-8"))["alert_filter"]
 ON = {"enabled": True, "pick": "first", "max_open_per_side": 0, "switches": {"spread": "half-spread <= 1.5 %"}}
 
 
@@ -106,7 +107,7 @@ def test_the_desk_states_the_level_and_expects_mostly_calls_never_calls_only():
     line = why_quiet.filter_line(alert_budget.load_config()["alert_filter"])
     assert "level E very strict" in line["text"] and "mostly calls" in line["text"] and "not a rule against puts" in line["text"]
     assert "134 calls and 23 puts" in line["text"] and "calls only" not in line["text"].lower()
-    assert "volume at least 3 x its usual for that time of day" in line["text"] and "Index options do not alert at this level" in line["text"]
+    assert "volume at least 3 x its usual for that time of day" in line["text"] and "an index option skips two of them, the volume check and the stronger-than-NIFTY check" in line["text"] and "Index options do not alert" not in line["text"]
     assert "bar" not in line["text"].lower() and "confidence" not in line["text"].lower()     # the rising bar is deleted; the label decides nothing
     assert why_quiet.filter_line(None) is None   # off: nothing is said
 
@@ -493,12 +494,40 @@ def test_unknown_volume_keeps_the_alert_quiet_and_says_so_in_plain_words(what):
 
 
 @pytest.mark.parametrize("missing", ["strength", "vol_ratio"])
-def test_an_index_option_stays_quiet_with_its_own_reason_never_as_not_known(missing):
-    """Old code: an index option read "the stock's move against NIFTY could not be read". An index has neither; the research never passed one at level E either."""
-    verdict = af.judge({**GOOD_FACTS, "is_index": 1.0, missing: math.nan}, {}, REAL["alert_filter"])
-    assert verdict["code"] == "index_not_taken"
-    assert why_quiet.reason_text("alert_filter:index_not_taken") == "the alert filter: index options do not alert at this level: an index has no traded volume and no move against NIFTY to read"
-    assert af.judge({**GOOD_FACTS, "is_index": 0.0, missing: math.nan}, {}, REAL["alert_filter"])["code"].endswith("_unknown")     # a stock's missing read stays "not known"
+def test_an_index_option_skips_the_two_unreadable_checks_and_a_stock_still_fails_them(missing):
+    """Old code: an index option stayed quiet with "index options do not alert at this level". Owner 7 Nov 2026: it skips volume and strength only."""
+    cfg = REAL["alert_filter"]
+    assert cfg["index_exempt"] == ("volume_ratio", "strength")
+    assert af.judge({**GOOD_FACTS, "is_index": 1.0, missing: math.nan}, {}, cfg) is None
+    assert af.judge({**GOOD_FACTS, "is_index": 0.0, missing: math.nan}, {}, cfg)["code"].endswith("_unknown")     # a stock's missing read stays "not known"
+    assert af.judge({**GOOD_FACTS, "is_index": 0.0, missing: -1.0}, {}, cfg)["code"] in ("volume_ratio", "strength")
+
+
+@pytest.mark.parametrize("fact,value,code", [("rsi_candle", 40.0, "rsi_candle"), ("dte", 2, "dte"), ("oi_lots", 5.0, "liquidity"), ("half_spread", 9.0, "liquidity"), ("nifty_open", -1.0, "nifty_side")])
+def test_an_index_option_still_meets_every_other_check(fact, value, code):
+    facts = {**GOOD_FACTS, "is_index": 1.0, "strength": math.nan, "vol_ratio": math.nan, fact: value}
+    assert af.judge(facts, {}, REAL["alert_filter"])["code"] == code
+
+
+def test_an_index_option_still_meets_the_duplicate_and_one_per_side_checks():
+    cfg, facts = REAL["alert_filter"], {**GOOD_FACTS, "is_index": 1.0, "symbol": "NIFTY", "strength": math.nan, "vol_ratio": math.nan}
+    assert af.judge(facts, {"contracts": {"XCE"}}, cfg)["code"] == "duplicate_contract"
+    assert af.judge(facts, {"open_pairs": {("NIFTY", "CE")}}, cfg)["code"] == "side_held"
+
+
+def test_the_exemption_is_config_and_an_unknown_or_liquidity_name_turns_the_filter_off():
+    block = RAW_BLOCK
+    assert block["index_exempt"] == ["volume_ratio", "strength"]
+    assert af.load({**block, "index_exempt": []})["index_exempt"] == ()
+    no_exemption = af.load({k: v for k, v in block.items() if k != "index_exempt"})
+    assert af.judge({**GOOD_FACTS, "is_index": 1.0, "strength": math.nan}, {}, no_exemption)["code"] == "strength_unknown"     # nothing exempt unless the file says so
+    for bad in (["nonsense"], ["spread"], "strength"):
+        assert af.settings({**block, "index_exempt": bad}) is None
+
+
+def test_no_reason_says_index_options_do_not_alert():
+    assert "index_not_taken" not in af.REASON_WORDS and not hasattr(af, "STOCK_ONLY")
+    assert why_quiet.reason_text("alert_filter:index_not_taken") == "the alert filter: kept quiet (reason not recorded)"
 
 
 def test_an_index_reads_unknown_volume_live_even_when_todays_minutes_carry_the_futures():
