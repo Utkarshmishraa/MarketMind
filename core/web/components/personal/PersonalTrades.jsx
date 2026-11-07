@@ -30,6 +30,7 @@ import {needsYouTier, tradeAlertLines} from '@/lib/alert-view';   // T-2592: the
 import {plainLabel} from '@/lib/ui-core/plain-words.js';
 import {
   ageText, closedSummary, isHoldingsSale, istDay, istHM, istHMS, matchesFilter, openedWords, readPlan, rowView, UNAVAILABLE,
+  figuresDay,
 } from './model';
 import {personalLanes, personalPositions, personalScreen} from './page-model';
 import {historyKpis, ruleCounts, tradesKpis} from './trades-kpis';
@@ -148,6 +149,7 @@ function OpenCard({v, p, selected, onClick}) {
     <span className={styles.omoney}>
       <LiveNumber className={`${styles.num} ${styles.opnl}`} tone={tone(v.metricValue)} value={v.metric} />
       {c.pnl ? <span className={styles.onow} data-testid="card-pnl-estimate" title={c.pnl.title}>{c.pnl.text}</span> : null}
+      {c.booked ? <span className={styles.onow} data-testid="card-booked" title="Money from lots already sold; not in the open figure">{c.booked}</span> : null}
       <span className={`${styles.num} ${styles.onow}`} data-testid="card-now" data-stale={c.now.stale || undefined} title={c.now.title}>Now {c.now.text}</span>
     </span>
     <span className={styles.oline} data-testid="card-stop">
@@ -187,6 +189,7 @@ function ListFooter({strip, demo, positionsError, reconcile, breakdown}) {
   const tone = reconcile?.state === 'match' ? 'ok' : ['unavailable', 'mismatch'].includes(reconcile?.state) || !reconcile ? 'act' : undefined;
   return <footer className={styles.listFoot} data-testid="pt-footer">
     <span className={styles.dim} data-testid="fills-sync" data-market={afterClose ? 'closed' : undefined} data-tone={strip.stale && !afterClose ? 'act' : undefined} title={syncTitle}>{syncLabel}</span>
+    {strip.pricesRead && afterClose ? <span className={styles.dim} data-testid="prices-read">{strip.pricesRead}</span> : null}
     {strip.livePrices && !afterClose ? <span className={styles.dim} data-testid="live-prices" data-tone={strip.livePrices.delayed || strip.livePrices.stale ? 'act' : undefined} title={strip.livePrices.title || strip.livePrices.text}>{strip.livePrices.text}</span> : null}
     {demo ? <span className={styles.demo}>DEMO DATA</span> : null}
     <details className={styles.breakdown} data-testid="reconcile-breakdown">
@@ -324,6 +327,8 @@ export function PersonalTradesView(props) {
   const glossary = <section data-testid="pt-glossary"><h3>Words on this page</h3><dl>{glossaryFor('trades').map(g => <div key={g.id}><dt>{g.term}</dt><dd>{g.text}</dd></div>)}</dl></section>;
   const withGlossary = cards.map(c => (c.id === 'basis' ? {...c, detail: <>{c.detail}{glossary}</>} : c));
   const showTrade = tab === 'today' || view === 'trade';
+  // T-3180: off-market and before the open the figures are the last session's: the header names it, never "Today"
+  const pageLabel = `Trades · ${tab !== 'today' ? 'History' : figuresDay(ctx?.strip?.view)}`;
   const top = <>
     {tab === 'history' ? <div className={styles.viewTop} role="group" aria-label="History view" data-testid="history-views">
       {HISTORY_VIEWS.map(([k, label]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => onView?.(k)}>{label}</button>)}
@@ -333,8 +338,8 @@ export function PersonalTradesView(props) {
   // owner 5 Nov 03:08: every element here has its own tooltip (CardGuide adds no generic glossary text; the page's
   // words are the "How the money is counted" card's glossary)
   return <main className={styles.scope} data-testid="pt-page" data-tab={tab} data-view={showTrade ? 'trades' : view} data-own-tooltip="true">
-    <h1 className="ui-sr">Trades · {tab === 'today' ? 'Today' : 'History'}</h1>
-    <PageLayout label={`Trades · ${tab === 'today' ? 'Today' : 'History'}`} kpis={props.kpis} list={<TradesList {...props} tab={tab} />} top={top}
+    <h1 className="ui-sr">{pageLabel}</h1>
+    <PageLayout label={pageLabel} kpis={props.kpis} list={<TradesList {...props} tab={tab} />} top={top}
       cards={showTrade ? withGlossary : undefined}>
       {showTrade ? null : <div className={styles.viewBody} data-testid={`history-${view}`}>
         <HistoryView views={historyViews}>{view === 'performance' ? Performance && <Performance {...performance} ctx={ctx} />

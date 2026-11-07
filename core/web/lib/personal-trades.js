@@ -190,7 +190,7 @@ export function dayNetView(day) {
   const m = d.m2m && typeof d.m2m === 'object' ? d.m2m : null;
   const m2m = m ? {gross: val(m.gross), label: m.label || "today's move from the previous close", reason: m.reason || null, basis: m.basis || null} : null;
   const gross = val(d.gross), closedGross = val(d.closed_gross), openGross = val(d.open_gross), charges = val(d.charges);
-  const partsLine = `Kite positions P&L ${sentenceMoney(gross, {sign: true})} (closed ${sentenceMoney(closedGross, {sign: true})}, open ${sentenceMoney(openGross, {sign: true})}) − charges ${sentenceMoney(charges)} paid today`;
+  const partsLine = `Kite positions P&L ${sentenceMoney(gross, {sign: true})} (closed and booked ${sentenceMoney(closedGross, {sign: true})}, open ${sentenceMoney(openGross, {sign: true})}) − charges ${sentenceMoney(charges)} paid today`;
   const m2mLine = m2m ? `${m2m.label[0].toUpperCase()}${m2m.label.slice(1)}: ${m2m.gross === null ? `not available${m2m.reason ? ` (${m2m.reason})` : ''}` : sentenceMoney(m2m.gross, {sign: true})} before charges (not the day net)` : '';
   return {value: val(d.value), gross, closedGross, openGross, charges, chargesClosed: val(d.charges_closed), chargesOpen: val(d.charges_open),
     m2m, partsLine, m2mLine, version: d.version || null,

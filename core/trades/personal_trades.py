@@ -1890,7 +1890,7 @@ class PersonalTracker(LivePriceMixin):
             else:
                 with self.repo.connect() as conn:
                     self._save(conn, pos, now)
-        return {"open_positions": len(current), "opened": opened, "closed": closed}
+        return {"open_positions": len(current), "opened": opened, "closed": closed, "book_day": today}
 
     def _quote_ok(self, quote_at: datetime | None, now: datetime) -> bool:
         """No alert from a stale, undated or off-session quote (T-253)."""
@@ -2962,7 +2962,10 @@ class PersonalTracker(LivePriceMixin):
         priced = [self._at_price(p, now) for p in open_now]
         open_now = [p for p, _ in priced]
         self._open_figures(day, open_now, today)
-        day["day_net"] = self._served_day_net(self._day_net(records, priced, today, now), today, now)
+        live_net = self._day_net(records, priced, today, now)
+        day["day_net"] = self._served_day_net(live_net, today, now)
+        day["kite_book"] = self._kite_book(live_net, priced, today, now)
+        day["view"] = self._view_day(priced, today, now)
         day.update(self._keep_gains(day["day_net"], records, now))
         # T-2764: each open leg's expected change at the GIFT NIFTY implied open (market-data's ONE estimate; RESEARCH)
         expected = self._at_open(items, now, {p["id"]: ((p.get("levels") or {}).get("inputs") or {}).get("implied_vol")
@@ -3039,13 +3042,12 @@ class PersonalTracker(LivePriceMixin):
                 continue
             c = self._contract(r, costs_cfg, self._carried_on(r, today))
             legs.append({"name": r.get("display_name") or r.get("tradingsymbol"), "status": "CLOSED",
-                         "gross_since_entry": c["gross_since_entry"],
-                         "since_entry_reason": c["gross_since_entry_reason"],
+                         "book_gross": c["book_gross"], "book_reason": c["gross_since_entry_reason"],
                          "realised_today": c["pnl_today"], "unrealised_today": 0.0, "reason": c["pnl_today_reason"],
                          "charges_today": c["charges_today"], "charges_reason": c["charges_today_reason"]})
         for pos, _ in priced:
             tf = self._today(pos, today)
-            # V2 (owner 29 Oct): the headline is the leg's P&L from its own entry (Kite positions P&L)
+            # V2 (owner 29 Oct): the headline is the leg's P&L from its own entry (Kite positions P&L), T-3180: on Kite's book
             since = self._contract(pos, costs_cfg, self._carried_on(pos, today))
             of_today = self._session_day(pos) == today or self._carried_on(pos, today)
             paid = fills_basis.open_leg_charges(pos.get("kind"), pos.get("product"), pos.get("side"),
@@ -3055,8 +3057,8 @@ class PersonalTracker(LivePriceMixin):
             charges = (None if paid["entry"] is None or paid["partial_exit"] is None
                        else round(paid["entry"] + paid["partial_exit"], 2)) if of_today else 0.0
             legs.append({"name": pos.get("display_name") or pos.get("tradingsymbol"), "status": "OPEN",
-                         "gross_since_entry": since["gross_since_entry"],
-                         "since_entry_reason": since["gross_since_entry_reason"],
+                         "book_gross": since["book_gross"], "open_pnl": since["open_pnl"],
+                         "book_reason": since["gross_since_entry_reason"],
                          "realised_today": tf["realised_today"] if of_today else 0.0,
                          "unrealised_today": tf["unrealised_today"], "reason": tf["pnl_today_reason"],
                          "charges_today": charges, "charges_reason": paid["reason"]})
@@ -3082,17 +3084,43 @@ class PersonalTracker(LivePriceMixin):
             # T-2791 (5 Nov: "Closed · 4 Nov · last price 02:56"): the label is the closed session only; the prices'
             # basis is that session's close, and their time is said for what it is ("read 02:56" for a REST snapshot,
             # "traded 15:29" for a stream tick), in the tooltip only (owner 5 Nov: a card shows a time only when stale)
-            oldest = min(((_parse(p.get("price_at")), p.get("source")) for _, p in priced if p.get("price_at")),
-                         default=(None, None), key=lambda t: t[0])
             closed = price_session(now, today, self.cfg)   # T-2854: before the open, the previous session's close
-            out.update(stale=False, state="MARKET_CLOSED", label=_closed_words(closed),
-                       price_basis=session_close_words(closed),
-                       price_time=price_time_words(closed, *oldest) if priced else None)
+            out.update(stale=False, state="MARKET_CLOSED", label=_closed_words(closed), **self._price_words(priced, closed))
         else:
             out.update(stale=False, state="SESSION_UNKNOWN", label=f"market session unknown ({market})")
         if out["legs"] == 0 and out["value"] is not None:
             out["label"] = f"no trades today · {out['label']}"   # ₹0 is the day, said as such (never "not available")
         return out
+
+    @staticmethod
+    def _price_words(priced: list[tuple[dict, dict]], session: str) -> dict:
+        """T-2791: the off-market prices' basis ("Fri 6 Nov close") and what their time is ("read Sat 01:32")."""
+        oldest = min(((_parse(p.get("price_at")), p.get("source")) for _, p in priced if p.get("price_at")),
+                     default=(None, None), key=lambda t: t[0])
+        return {"price_basis": session_close_words(session),
+                "price_time": price_time_words(session, *oldest) if priced else None}
+
+    def _view_day(self, priced: list[tuple[dict, dict]], today: str, now: datetime) -> dict:
+        """T-3180 (owner 7 Nov: "Trades · Today" over Friday's figures): the session the page's figures belong to
+        (price_session: shared.session), its words for the header, and off-market where the prices come from. The
+        tracker's calendar says it; a screen never works it out from a clock of its own."""
+        session = price_session(now, today, self.cfg)
+        day = date.fromisoformat(session)
+        open_, _ = market_open(now, self.cfg)
+        return {"session": session, "is_today": session == today, "words": f"{day:%a} {day.day} {day:%b}",
+                **({} if open_ else self._price_words(priced, session))}
+
+    def _kite_book(self, live: dict, priced: list[tuple[dict, dict]], today: str, now: datetime) -> dict:
+        """T-3180: what Kite's positions book should total on the last read's broker day (``_read_day``, kept by
+        ``_apply``), for the check against Kite: on Friday night that is Friday's sales + open lots; once Kite's read shows
+        the reset the next session's (no sales yet). ``live``: the day net of ``today``, used when the book is on it."""
+        book_day = self.state.get("book_day") or session_day(now, self.cfg)
+        net = live
+        if book_day != today:
+            with self.repo.connect() as conn:
+                net = self._day_net(self._records_today(conn, book_day), priced, book_day, now)
+        return {"session": book_day, "gross": net.get("gross"), "booked": net.get("closed_gross"),
+                "open": net.get("open_gross"), "reason": net.get("reason")}
 
     def _served_day_net(self, live: dict, today: str, now: datetime) -> dict:
         """T-2113 (live 29 Oct 03:20, 776ac4f2: "My day, net: Not available" on every screen): off-market the day net
