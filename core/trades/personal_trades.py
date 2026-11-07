@@ -2323,8 +2323,9 @@ class PersonalTracker(LivePriceMixin):
         params = {"from": start.strftime("%Y-%m-%d %H:%M:%S"), "to": local.strftime("%Y-%m-%d %H:%M:%S")}
         bars: list[tuple[float, float, float]] = []
         try:
-            response = await client.get(f"{market_data_client.base_url()}/api/market/historical/{token}/{interval}",
-                                        params=params, headers=service_headers(), timeout=cfg["read_timeout_seconds"])
+            response = await client.get(market_data_client.historical_url(token, interval), params=params,
+                                        headers={**service_headers(), "X-MarketMind-Caller": "trades"},   # T-1313
+                                        timeout=cfg["read_timeout_seconds"])
             response.raise_for_status()
             for row in response.json().get("candles") or []:
                 opened = _parse(row[0]) if isinstance(row[0], str) else None
