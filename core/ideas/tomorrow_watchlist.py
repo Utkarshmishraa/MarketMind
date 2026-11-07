@@ -17,7 +17,8 @@ record (card_readiness.type_records) and the ONE lifecycle stage (ideas/ideas/ty
 Reads attach the GIFT NIFTY implied gap (market-data's one estimate, recorded from 06:30) when it is for the list's
 session (``view``); a read never writes. The next session's after-close run records which picks fired (became ideas)
 and how those ideas ended (ideas/outcome_records rows), so every list is scored against what happened. T-3098: reads also
-show how each pick's share did on its day, from the recorded day candles (ideas/tomorrow_watchlist_result.py).
+show how each pick's share did on its day, from the recorded day candles (ideas/tomorrow_watchlist_result.py). T-3183: each pick
+stores how stretched its close is, and a pick stretched the way it points leaves the list by name (config stretch_rule, UNCALIBRATED).
 
 Store: table ``tomorrow_watchlist`` of the paper-ledger file (written by the jobs container, read only by the ideas
 service, as outcome_records / research_loop), one row per target session.
@@ -44,12 +45,14 @@ from typing import Any, Iterable, Mapping
 import yaml
 
 import shared.session
+from shared.contracts.indicators import rsi
 from shared.contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
 from ideas import clock as clk
 from ideas.clock import IST
 from ideas.ideas import scanner_shortlist as shortlist
+from ideas.ideas.equity import LONG_HIGH_SESSIONS, daily_contexts, find_setups, rolling_extreme
 from ideas.tomorrow_watchlist_read import ADVISORY, LABEL, read, read_rows, view_of
-from ideas.tomorrow_watchlist_result import price as _price
+from ideas.tomorrow_watchlist_result import direction as _direction, price as _price
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
@@ -80,6 +83,8 @@ class Settings:
     near_atr: float = 0.3
     narrow_range_sessions: int = 7
     high52_within_pct: float = 3.0
+    stretch_leave_out_ema20_pct: float | None = None   # T-3183: None = the list only states the stretch
+    stretch_evidence: str = ""
     scores: dict = field(default_factory=lambda: {"near_level": 1.0, "narrow_range": 1.0, "setup": 1.5, "high52": 1.0,
                                                   "results": 1.0, "expiry": 0.5})
 
@@ -88,9 +93,11 @@ def load_settings(path: Path = CONFIG_FILE) -> Settings:
     """Raises when the file or a key is missing (the job's configuration error)."""
     block = (yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {})["tomorrow_watchlist"]
     scores = {k: float(v) for k, v in dict(block["scores"]).items()}
+    rule = dict(block["stretch_rule"])
     out = Settings(top_n=int(block["top_n"]), near_atr=float(block["near_atr"]),
                    narrow_range_sessions=int(block["narrow_range_sessions"]),
-                   high52_within_pct=float(block["high52_within_pct"]), scores=scores)
+                   high52_within_pct=float(block["high52_within_pct"]), scores=scores,
+                   stretch_leave_out_ema20_pct=float(rule["leave_out_from_ema20_pct"]), stretch_evidence=str(rule["evidence"]))
     if out.top_n < 1 or out.narrow_range_sessions < 2:
         raise ValueError("config/tomorrow_watchlist.yaml: top_n >= 1 and narrow_range_sessions >= 2")
     return out
@@ -148,6 +155,64 @@ def direction_note(today, prev) -> str | None:
             "so it could go either way")
 
 
+# ── how stretched the close is (T-3183) ────────────────────────────────────────────────────────────────────────────
+def _closed_week_rsi(bars: list, next_session: date | None) -> list[float | None]:
+    """Per bar, the RSI of the CLOSED weekly candles known at that bar's close (shared.contracts.indicators through
+    equity.rsi). A week closes on its last session: the next bar is in a later ISO week; for the last bar that is
+    ``next_session`` (the calendar's answer), and without one the forming week is left out (fail closed)."""
+    closes, closed_at = [], []
+    for i, bar in enumerate(bars):
+        after = bars[i + 1].session if i + 1 < len(bars) else next_session
+        if after is not None and after.isocalendar()[:2] != bar.session.isocalendar()[:2]:
+            closes.append(bar.close)
+            closed_at.append(i)
+    values = rsi(closes) if closes else []
+    out, k = [], -1
+    for i in range(len(bars)):
+        while k + 1 < len(closed_at) and closed_at[k + 1] <= i:
+            k += 1
+        out.append(values[k] if k >= 0 else None)
+    return out
+
+
+def _rounded(value: float | None, digits: int = 1) -> float | None:
+    return None if value is None else round(value, digits)
+
+
+def stretch_series(bars: list, contexts: list, next_session: date | None = None) -> list[dict]:
+    """One stretch per closed daily bar, each from that bar and earlier ones: % from EMA 20 and RSI 14 of the day (the
+    daily contexts, the one indicator code), RSI 14 of the closed weeks, % from the 252-session high and low (None with
+    a shorter history; the same 252 sessions as the 52-week high fact)."""
+    weeks = _closed_week_rsi(bars, next_session)
+    highs = rolling_extreme([b.high for b in bars], LONG_HIGH_SESSIONS, True)
+    lows = rolling_extreme([b.low for b in bars], LONG_HIGH_SESSIONS, False)
+    out = []
+    for i, ctx in enumerate(contexts):
+        year = i + 1 >= LONG_HIGH_SESSIONS
+        out.append({"pct_from_ema20": _rounded(_pct(ctx.close, ctx.ema20)), "rsi_day": _rounded(ctx.rsi),
+                    "rsi_week": _rounded(weeks[i]), "pct_from_year_high": _rounded(_pct(ctx.close, highs[i])) if year else None,
+                    "pct_from_year_low": _rounded(_pct(ctx.close, lows[i])) if year else None})
+    return out
+
+
+def far_from_ema20(way: str, stretch: Mapping, pct: float) -> bool:
+    """The close is at least ``pct`` % from EMA 20 on the side the pick points to (under it for 'down', over it for 'up')."""
+    value = stretch.get("pct_from_ema20")
+    return value is not None and (value <= -pct if way == "down" else value >= pct)
+
+
+def leave_out_stretched(picks: list[dict], pct: float | None) -> tuple[list[dict], list[dict]]:
+    """(kept, left out) under the T-3183 rule, tested in backtest/tools/tomorrow_watchlist_stretch_study.py: a stretched
+    pick leaves the list and nothing takes its place. ``pct`` None: every pick stays. The pick's way is its first named level."""
+    if pct is None:
+        return picks, []
+    kept, left = [], []
+    for p in picks:
+        stretched = p["types"] and far_from_ema20(_direction(p["types"][0]), p.get("stretch") or {}, pct)
+        (left if stretched else kept).append(p)
+    return kept, left
+
+
 def candidate_types(key: str, today, prev, setups: Iterable) -> list[dict]:
     """The idea types that could trigger next session and their levels: the previous-day-level option families on the
     side the day points to (day_direction; an index: the staged rule; a stock: the intraday rule), both sides on a mixed
@@ -165,22 +230,30 @@ def candidate_types(key: str, today, prev, setups: Iterable) -> list[dict]:
         out = [up if way == "up" else down]
     for s in setups:
         verb = "above" if s.side == "BUY" else "below"
-        what = "trend breakout" if s.family == "BREAKOUT" else "trend pullback"
+        what = "trend pullback" if s.family != "BREAKOUT" else "trend breakout" if s.side == "BUY" else "trend breakdown"
         out.append(_type(s.family, s.side, "EQUITY", s.trigger,
                          f"stock {'buy' if s.side == 'BUY' else 'sell'} ({what}) {verb} {_price(s.trigger)}"))
     return out
 
 
 def score_close(key: str, bars: list, *, nifty_change: float | None, events: list[dict], params: dict,
-                cfg: Settings, shortlist_cfg: shortlist.ShortlistSettings | None = None) -> dict | None:
+                cfg: Settings, shortlist_cfg: shortlist.ShortlistSettings | None = None,
+                next_session: date | None = None) -> dict | None:
     """One stock's / index's pick from its closed daily bars (the last bar = the session ranked), or None when it has
-    too little history or no reason. ``events``: the market_events rows of the NEXT session for this name."""
-    from ideas.ideas.equity import daily_contexts, find_setups
+    too little history or no reason. ``events``: the market_events rows of the NEXT session for this name;
+    ``next_session``: the calendar's next session (says whether this week's candle has closed)."""
     if len(bars) < 2:
         return None
-    lookback = int(params["equity"]["breakout"]["lookback_sessions"])
-    ctxs = daily_contexts(key, list(bars), lookback=lookback)
-    today, prev = ctxs[-1], ctxs[-2]
+    ctxs = daily_contexts(key, list(bars), lookback=int(params["equity"]["breakout"]["lookback_sessions"]))
+    return score_day(key, bars, ctxs, len(bars) - 1, stretch_series(bars, ctxs, next_session)[-1],
+                     nifty_change=nifty_change, events=events, params=params, cfg=cfg, shortlist_cfg=shortlist_cfg)
+
+
+def score_day(key: str, bars: list, ctxs: list, i: int, stretch: dict, *, nifty_change: float | None, events: list[dict],
+              params: dict, cfg: Settings, shortlist_cfg: shortlist.ShortlistSettings | None = None) -> dict | None:
+    """The pick of bar ``i`` from the name's daily contexts: nothing after ``i`` is read (the T-3183 study walks a whole
+    history through this one scoring)."""
+    today, prev = ctxs[i], ctxs[i - 1]
     quote = {"last_price": today.close, "open": today.open, "close": prev.close, "volume": today.volume}
     score, words = shortlist.score_symbol(quote, prev, nifty_change=nifty_change, collector=None, near=None,
                                           hot_atr=0.0, vwap=None, elapsed=1.0,
@@ -194,7 +267,7 @@ def score_close(key: str, bars: list, *, nifty_change: float | None, events: lis
             score += pts["near_level"]
             reasons.append(f"closed near the day's {'high' if high else 'low'} "
                            f"{_price(today.high if high else today.low)} (tomorrow's previous-day level)")
-    span = [b.high - b.low for b in bars[-cfg.narrow_range_sessions:]]
+    span = [b.high - b.low for b in bars[max(0, i + 1 - cfg.narrow_range_sessions):i + 1]]
     if len(span) == cfg.narrow_range_sessions and span[-1] < min(span[:-1]):
         score += pts["narrow_range"]
         reasons.append(f"narrowest day range in {cfg.narrow_range_sessions} sessions (a squeeze)")
@@ -224,7 +297,8 @@ def score_close(key: str, bars: list, *, nifty_change: float | None, events: lis
             "score": round(score, 2), "reasons": reasons, "close": round(today.close, 2),
             "day_high": round(today.high, 2), "day_low": round(today.low, 2), "previous_close": round(prev.close, 2),
             "change_pct": None if _pct(today.close, prev.close) is None else round(_pct(today.close, prev.close), 2),
-            "direction_note": direction_note(today, prev), "types": candidate_types(key, today, prev, setups)}
+            "direction_note": direction_note(today, prev), "stretch": stretch,
+            "types": candidate_types(key, today, prev, setups)}
 
 
 def rank(bars_by_key: Mapping[str, list], session: date, *, events_by_name: Mapping[str, list[dict]], params: dict,
@@ -238,19 +312,24 @@ def rank(bars_by_key: Mapping[str, list], session: date, *, events_by_name: Mapp
     nifty_change = (_pct(nifty[-1].close, nifty[-2].close)
                     if len(nifty) >= 2 and nifty[-1].session == session else None)
     picks, skipped = [], 0
+    try:
+        after = shared.session.next_session(session)
+    except Exception:  # noqa: BLE001 - an unreadable calendar: this week's candle is not called closed (fail closed)
+        after = None
     for key in sorted(bars_by_key):
         bars = closed(bars_by_key[key])
         if not bars or bars[-1].session != session:
             skipped += 1
             continue
         pick = score_close(key, bars, nifty_change=nifty_change, params=params, cfg=cfg,
-                           events=events_by_name.get(display_name(key).upper()) or [])
+                           events=events_by_name.get(display_name(key).upper()) or [], next_session=after)
         if pick is not None:
             picks.append(pick)
     picks.sort(key=lambda p: (-p["score"], p["symbol"]))
-    for i, p in enumerate(picks[:cfg.top_n], 1):
+    kept, left_out = leave_out_stretched(picks[:cfg.top_n], cfg.stretch_leave_out_ema20_pct)
+    for i, p in enumerate(kept, 1):
         p["rank"] = i
-    return {"picks": picks[:cfg.top_n], "candidates": len(picks), "universe": len(bars_by_key), "skipped": skipped,
+    return {"picks": kept, "left_out": left_out, "candidates": len(picks), "universe": len(bars_by_key), "skipped": skipped,
             "nifty_change_pct": None if nifty_change is None else round(nifty_change, 2)}
 
 
@@ -378,7 +457,9 @@ def build(store, session: date, *, now: datetime, cfg: Settings, params: dict, f
     return {"schema": SCHEMA, "label": LABEL, "target_session": target.isoformat(), "built_from": session.isoformat(),
             "built_at": now.isoformat(timespec="seconds"), **ranked,
             "settings": {"top_n": cfg.top_n, "near_atr": cfg.near_atr, "narrow_range_sessions": cfg.narrow_range_sessions,
-                         "high52_within_pct": cfg.high52_within_pct, "status": "UNCALIBRATED"},
+                         "high52_within_pct": cfg.high52_within_pct, "status": "UNCALIBRATED",
+                         "stretch_leave_out_ema20_pct": cfg.stretch_leave_out_ema20_pct,
+                         "stretch_evidence": cfg.stretch_evidence},
             "notes": notes}
 
 
