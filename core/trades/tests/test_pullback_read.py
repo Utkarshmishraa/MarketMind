@@ -391,6 +391,15 @@ def test_a_pending_read_ends_at_its_limit_when_ai_cannot_be_asked(watch):
     assert services.ai == "down"
 
 
+def test_switched_off_starts_nothing(watch, monkeypatch):
+    monkeypatch.setattr(pr, "load_config", lambda: {**CFG, "enabled": False})
+
+    async def go():
+        watch.tick(MON)
+        return watch._task
+    assert asyncio.run(go()) is None
+
+
 def test_tick_never_blocks_and_a_failing_pass_does_not_raise(watch):
     async def go():
         async def boom(now, cfg):

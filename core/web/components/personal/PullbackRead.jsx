@@ -4,6 +4,7 @@
 // service reads only what it has stored, so this never waits on the model). It shows; every figure was worked out by the
 // trades service or ai/. Nothing on it places, changes or blocks anything: you decide.
 import {useEffect, useState} from 'react';
+import {trackerBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {istHM} from '@/lib/ist-format';
 
@@ -81,7 +82,7 @@ export default function PullbackRead({positionId}) {
     const read = async () => {
       let waiting = false;
       try {
-        const got = await getJson(`/api/trades/personal/positions/${encodeURIComponent(positionId)}/pullback-read`);
+        const got = await getJson(`${trackerBaseUrl()}/api/trades/personal/positions/${encodeURIComponent(positionId)}/pullback-read`);
         if (!live) return;
         setBody(got);
         setFailed(false);
