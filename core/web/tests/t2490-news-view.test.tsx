@@ -70,7 +70,7 @@ describe('T-2490 grouping by symbol and ranking', () => {
   });
   it('moves come from Kite holdings or the batched price read, else "not available"; never invented', () => {
     expect(view.mine.map((r) => r.move.text)).toEqual(['+3.00% today', '−1.20% today']);
-    expect(view.watch[0].move).toEqual({pct: null, text: MOVE_UNAVAILABLE});
+    expect(view.watch[0].move).toMatchObject({pct: null, text: MOVE_UNAVAILABLE});
     expect(moveText(undefined)).toBe(MOVE_UNAVAILABLE);
   });
   it('asks prices only for your stocks in the news that Kite holdings did not price, capped', () => {

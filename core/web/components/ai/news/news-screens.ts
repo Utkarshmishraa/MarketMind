@@ -99,7 +99,8 @@ export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {storie
     (mineState === 'none' ? {id, label, value: null, reason: noneWhy, help, source, ...base}
       : {id, label, value: String(rows.length), unit: rows.length === 1 ? 'stock' : 'stocks',
         change: `${stories_(rows)} ${stories_(rows) === 1 ? 'story' : 'stories'}`, state: rows.length ? tone : 'info', help, source, ...base});
-  return [count(i0, l0, h0, s0, view.mine, 'act'), count(i1, l1, h1, s1, view.watch, 'dec'), marketKpi, newestKpi, feedKpi];
+  // a line that says "no story" is not a stock in the news
+  return [count(i0, l0, h0, s0, view.mine.filter((r) => r.stories.length), 'act'), count(i1, l1, h1, s1, view.watch, 'dec'), marketKpi, newestKpi, feedKpi];
 }
 
 /** Rows a card shows before "more" (the rest under "more" in place; every row opens the drawer). T-3099: 6 rows left

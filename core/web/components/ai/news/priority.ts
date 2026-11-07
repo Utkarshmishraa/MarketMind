@@ -11,6 +11,9 @@
 // The stock's move today: Kite's own day change for a holding, else the batched price read the page already has;
 // nothing is invented ("move today not available"). Read only: nothing here is an order, approves or sizes a trade.
 import type {StoryView} from './model';
+import {INDICES} from '@/components/chart/quick-contract';
+import {istDateWeekday} from '@/lib/ist-format';
+import {storiesOn} from '@/lib/story-match';
 
 export type Tie = 'position' | 'holding' | 'idea' | 'other';
 export const TIES: readonly Tie[] = ['position', 'holding', 'idea', 'other'];
@@ -18,8 +21,10 @@ export const TIES: readonly Tie[] = ['position', 'holding', 'idea', 'other'];
 export const TIE_WORD: Record<Tie, string> = {position: 'Position', holding: 'Holding', idea: 'Idea', other: 'In the news'};
 export const MOVE_UNAVAILABLE = 'move today not available';
 
-export interface StockMove {pct: number | null; text: string}
-export interface SymbolRow {symbol: string; tie: Tie; ties: Tie[]; why: string; move: StockMove; stories: StoryView[]; newestAt: string | null; india: boolean}
+/** `session`: the closed session the move belongs to ("Fri 6 Nov"), empty for today's; `reason`: why it is not known. */
+export interface StockMove {pct: number | null; text: string; session?: string; reason?: string}
+/** `note`: the plain line of a symbol of yours with no story (it was checked, or why it could not be). */
+export interface SymbolRow {symbol: string; tie: Tie; ties: Tie[]; why: string; move: StockMove; stories: StoryView[]; newestAt: string | null; india: boolean; note?: string}
 export interface NewsView {
   mine: SymbolRow[];
   watch: SymbolRow[];
@@ -83,10 +88,58 @@ export function movesBySymbol(holdingRows: ReadonlyArray<unknown> | null | undef
 /** "+1.20%" / "−0.40%" (a true minus sign), or the honest "move today not available". */
 export const movePct = (pct: number | null | undefined): string | null => (typeof pct === 'number' && Number.isFinite(pct)
   ? `${pct >= 0 ? '+' : '−'}${Math.abs(pct).toFixed(2)}%` : null);
-export const moveText = (pct: number | null | undefined): string => {
+export const moveText = (pct: number | null | undefined, session = ''): string => {
   const t = movePct(pct);
-  return t ? `${t} today` : MOVE_UNAVAILABLE;
+  return t ? `${t} ${session ? `on ${session}` : 'today'}` : MOVE_UNAVAILABLE;
 };
+
+export interface MoveNote {session?: string; reason?: string}
+export interface MoveFactsInput {
+  holdingRows?: ReadonlyArray<unknown> | null;
+  /** the batched price read (GET /zerodha/live-prices) and the symbols it was asked for */
+  prices?: unknown;
+  asked?: ReadonlyArray<string>;
+  priceFailed?: boolean;
+  /** the shell's index read (GET /market/indices): today's change, and off-market its `last_session` */
+  indices?: unknown;
+  /** the shell's session answer says the market is not in session */
+  offMarket?: boolean;
+}
+
+/** Owner, 7 Nov 2026 ("move n/a" with the market closed): each stock's move from the reads the page already holds, with
+ *  the session it belongs to, and the reason when there is none. No clock here: the dates are the reads' own. */
+export function moveFacts({holdingRows, prices, asked = [], priceFailed = false, indices, offMarket = false}: MoveFactsInput): {moves: Map<string, number>; notes: Map<string, MoveNote>} {
+  const moves = movesBySymbol(holdingRows, prices);
+  const notes = new Map<string, MoveNote>();
+  const indexRows = ((indices as {indices?: unknown[]} | null | undefined)?.indices || []) as Array<Record<string, any>>;
+  const lastDate = indexRows.find((i) => i?.last_session?.date)?.last_session?.date;
+  const lastSession = istDateWeekday(lastDate) || 'the last session';
+  if (offMarket) for (const sym of moves.keys()) notes.set(sym, {session: lastSession});
+  for (const raw of ((prices as {prices?: unknown[]} | null | undefined)?.prices || []) as Array<Record<string, any>>) {
+    const sym = String(raw?.symbol || '').toUpperCase();
+    if (!sym) continue;
+    if (moves.has(sym)) {
+      if (raw.priceBasis === 'DAY_CLOSE') notes.set(sym, {session: istDateWeekday(raw.priceAsOf) || lastSession});
+    } else {
+      notes.set(sym, {reason: Number(raw.ltp) > 0
+        ? `Only a stored price of ${sym} is at hand, with no earlier close to compare it with.`
+        : offMarket ? `The market is closed and no close of ${sym} from the last session is stored.` : `No price of ${sym} came back from Kite.`});
+    }
+  }
+  for (const row of indexRows) {
+    const sym = String(row?.symbol || '').toUpperCase();
+    const last = row?.last_session;
+    const pct = offMarket ? last?.change_pct : row?.percent_change;
+    if (!sym || typeof pct !== 'number' || !Number.isFinite(pct)) continue;
+    moves.set(sym, pct);
+    notes.set(sym, offMarket ? {session: istDateWeekday(last?.date) || lastSession} : {});
+  }
+  for (const sym of asked) {
+    if (moves.has(sym) || notes.has(sym)) continue;
+    notes.set(sym, {reason: priceFailed ? `The price read failed, so the move of ${sym} is not known.` : prices ? `The price read did not answer for ${sym}.` : `The price of ${sym} is still being read.`});
+  }
+  return {moves, notes};
+}
 
 const ms = (iso: string | null | undefined) => Date.parse(String(iso)) || 0;
 const newestFirst = (a: StoryView, b: StoryView) => ms(b.publishedAt) - ms(a.publishedAt);
@@ -109,7 +162,7 @@ export function symbolKind(symbol: string): SymbolKind {
   return 'stock';
 }
 
-export interface Mine {positions?: string[]; holdings?: string[]; ideas?: string[]; moves?: ReadonlyMap<string, number>}
+export interface Mine {positions?: string[]; holdings?: string[]; ideas?: string[]; moves?: ReadonlyMap<string, number>; notes?: ReadonlyMap<string, MoveNote>}
 
 const WHY: Record<Tie, (s: string) => string> = {
   position: (s) => `You have an open position in ${s}`,
@@ -118,11 +171,80 @@ const WHY: Record<Tie, (s: string) => string> = {
   other: () => 'A stock you do not hold or watch',
 };
 
+const tieSets = (mine: Mine): Record<Exclude<Tie, 'other'>, Set<string>> => ({position: new Set(mine.positions || []), holding: new Set(mine.holdings || []), idea: new Set(mine.ideas || [])});
+
+/** One symbol's row (the one builder): its ties, why it touches you, its move, its stories newest first. */
+function rowOf(symbol: string, list: ReadonlyArray<StoryView>, mine: Mine): SymbolRow {
+  const sets = tieSets(mine);
+  const ties = TIES.filter((t) => t !== 'other' && sets[t].has(symbol));
+  const tie: Tie = ties[0] || 'other';
+  const sorted = [...list].sort(newestFirst);
+  const pct = mine.moves?.has(symbol) ? (mine.moves.get(symbol) as number) : null;
+  const note = mine.notes?.get(symbol) || {};
+  const reason = note.reason || (tie === 'other' ? 'Prices are read only for your own stocks and today\u2019s ideas.' : MOVE_UNAVAILABLE);
+  return {symbol, tie, ties: ties.length ? ties : ['other'], why: ties.length === 2 && ties[0] === 'position' && ties[1] === 'holding'
+    ? `You hold ${symbol} and have an open position in it` : WHY[tie](symbol),
+  move: {pct, text: moveText(pct, note.session), session: note.session || '', reason: pct === null ? reason : ''},
+  stories: sorted, newestAt: sorted[0]?.publishedAt || null, india: sorted.some((s) => s.india)};
+}
+
+/** Owner, 7 Nov 2026: "i see only M&M". The card answers per symbol from one server read, not from whichever pages of
+ *  the feed happened to load. The window that read covers, and the words for it. */
+export const HOLDINGS_NEWS_HOURS = 72;
+export const HOLDINGS_NEWS_LIMIT = 200;
+export const NO_STORY_LINE = 'No story in the last 3 days';
+
+/** Every name an index goes by in a headline, from its one label (INDICES): "Bank NIFTY" -> BANK NIFTY, BANKNIFTY,
+ *  NIFTY BANK and its F&O root. [] for a stock. */
+export function indexNames(symbol: string): string[] {
+  const index = (INDICES as ReadonlyArray<{symbol: string; label: string}>).find((i) => i.symbol === symbol);
+  if (!index) return [];
+  const label = index.label.toUpperCase();
+  const before = /^(\w+) NIFTY$/.exec(label);
+  return [...new Set([symbol, label, label.replace(/ /g, ''), ...(before ? [`NIFTY ${before[1]}`] : [])])];
+}
+
+/** The symbols of your positions and holdings in one sorted `about` value (with each index's names): one stable
+ *  read for the whole card, whatever order the reads answered in. '' when you have none: nothing is asked. */
+export function holdingsAbout(mine: Pick<Mine, 'positions' | 'holdings'>): string {
+  const own = [...(mine.positions || []), ...(mine.holdings || [])];
+  return [...new Set(own.flatMap((s) => [s, ...indexNames(s)]))].sort().join(',');
+}
+
+/** The stories on one symbol of yours. An index is rarely tagged, so its headline names count; the bare word NIFTY
+ *  inside another index's name ("Nifty Bank") is not NIFTY. */
+export function storiesOnSymbol(stories: ReadonlyArray<StoryView>, symbol: string): StoryView[] {
+  const names = indexNames(symbol);
+  if (!names.length) return storiesOn(stories, symbol) as StoryView[];
+  const others = (INDICES as ReadonlyArray<{symbol: string}>).filter((i) => i.symbol !== symbol)
+    .flatMap((i) => indexNames(i.symbol)).filter((n) => n !== 'NIFTY');
+  const byKey = new Map(stories.map((s) => [s.key, s]));
+  const cut = stories.map((s) => ({...s, title: others.reduce((t, n) => t.split(n).join(' '), String(s.title || '').toUpperCase())}));
+  return (storiesOn(cut, symbol, names) as StoryView[]).map((s) => byKey.get(s.key) as StoryView);
+}
+
+export type HoldingsRead = 'ok' | 'loading' | 'failed' | 'cut';
+const NOT_CHECKED: Record<Exclude<HoldingsRead, 'ok'>, string> = {
+  loading: 'Checking the news\u2026',
+  failed: 'The news read failed, so this was not checked',
+  cut: 'No story among the newest read; more stories exist',
+};
+
+/** One row for EVERY symbol you hold or trade: its stories, or plainly that none was found, or why it was not checked. */
+export function holdingLines(stories: ReadonlyArray<StoryView>, mine: Mine, read: HoldingsRead): SymbolRow[] {
+  const symbols = [...new Set([...(mine.positions || []), ...(mine.holdings || [])])];
+  const unique = [...new Map(stories.map((s) => [s.key, s])).values()];
+  const rows = symbols.map((symbol) => {
+    const row = rowOf(symbol, storiesOnSymbol(unique, symbol), mine);
+    return row.stories.length ? row : {...row, note: read === 'ok' ? NO_STORY_LINE : NOT_CHECKED[read]};
+  });
+  return rows.sort((a, b) => Number(!a.stories.length) - Number(!b.stories.length) || TIES.indexOf(a.tie) - TIES.indexOf(b.tie)
+    || ms(b.newestAt) - ms(a.newestAt) || a.symbol.localeCompare(b.symbol));
+}
+
 /** The page's grouped, ranked view. */
 export function groupBySymbol(stories: ReadonlyArray<StoryView>, mine: Mine = {}): NewsView {
-  const sets: Record<Exclude<Tie, 'other'>, Set<string>> = {position: new Set(mine.positions || []), holding: new Set(mine.holdings || []),
-    idea: new Set(mine.ideas || [])};
-  const moves = mine.moves || new Map<string, number>();
+  const sets = tieSets(mine);
   const bySym = new Map<string, StoryView[]>();
   const market: StoryView[] = [];
   // an index, commodity or currency is a row only when it is yours (an index position); otherwise the story is market news
@@ -139,15 +261,7 @@ export function groupBySymbol(stories: ReadonlyArray<StoryView>, mine: Mine = {}
       bySym.set(sym, list);
     }
   }
-  const rows: SymbolRow[] = [...bySym].map(([symbol, list]) => {
-    const ties = TIES.filter((t) => t !== 'other' && sets[t].has(symbol));
-    const tie: Tie = ties[0] || 'other';
-    const sorted = [...list].sort(newestFirst);
-    const pct = moves.has(symbol) ? (moves.get(symbol) as number) : null;
-    return {symbol, tie, ties: ties.length ? ties : ['other'], why: ties.length === 2 && ties[0] === 'position' && ties[1] === 'holding'
-      ? `You hold ${symbol} and have an open position in it` : WHY[tie](symbol),
-    move: {pct, text: moveText(pct)}, stories: sorted, newestAt: sorted[0]?.publishedAt || null, india: sorted.some((s) => s.india)};
-  });
+  const rows: SymbolRow[] = [...bySym].map(([symbol, list]) => rowOf(symbol, list, mine));
   rows.sort((a, b) => TIES.indexOf(a.tie) - TIES.indexOf(b.tie) || ms(b.newestAt) - ms(a.newestAt) || a.symbol.localeCompare(b.symbol));
   const mineRows = rows.filter((r) => r.tie === 'position' || r.tie === 'holding');
   const watchRows = rows.filter((r) => r.tie === 'idea');
@@ -159,5 +273,6 @@ export function groupBySymbol(stories: ReadonlyArray<StoryView>, mine: Mine = {}
 /** The symbols the page should ask prices for: every stock of yours in the news that Kite's holdings did not already
  *  price, capped so one batched read stays small. */
 export function symbolsNeedingPrice(view: Pick<NewsView, 'mine' | 'watch'>, have: ReadonlyMap<string, number>, cap = 20): string[] {
-  return [...view.mine, ...view.watch].map((r) => r.symbol).filter((s) => !have.has(s)).slice(0, cap);
+  // an index's move comes from the index read the shell already makes, never from a stock price read
+  return [...view.mine, ...view.watch].map((r) => r.symbol).filter((s) => !have.has(s) && symbolKind(s) !== 'index').slice(0, cap);
 }

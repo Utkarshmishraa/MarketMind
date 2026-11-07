@@ -51,6 +51,8 @@ export function watchlistView(block) {
   return {
     title: str(block.title) || 'Tomorrow\'s watchlist',
     text: str(block.text) || 'Tomorrow\'s watchlist: not available',
+    // the session it is for and the close it comes from, in the service's words
+    heading: str(block.heading) || str(block.text) || 'Tomorrow\'s watchlist: not available',
     desk: block.desk_visible === true,
     tone: block.state === 'UPCOMING' ? '' : 'mute',
     label: str(block.label) || 'RESEARCH',

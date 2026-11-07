@@ -74,7 +74,7 @@ def news(
     limit: int = Query(default=18, ge=1),
     window_hours: int = Query(default=72, ge=24, le=720),
     linked_only: bool = Query(default=False),
-    about: str = Query(default="", max_length=200),
+    about: str = Query(default="", max_length=2000),   # the News card asks once for every symbol you hold or trade
 ) -> NewsListResponse:
     from src.services.news_briefing import push_watch_soon
 
@@ -85,7 +85,7 @@ def news(
         include_us_macro=include_us_macro,
         min_sources=max(1, min(100, min_sources)),
         offset=max(0, offset),
-        limit=min(60, max(1, limit)),
+        limit=min(200 if about else 60, max(1, limit)),
         force=False,
         window_hours=window_hours,
         linked_only=linked_only,

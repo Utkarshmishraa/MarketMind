@@ -193,8 +193,13 @@ def view(row: dict | None, previous: dict | None, gift: Mapping | None, now: dat
     title = "Tomorrow's watchlist" if upcoming \
         else "Today's watchlist (picked at the last close)" if target == now.date() else "Last watchlist"
     tail = " for today" if upcoming and target == now.date() else ""
+    # owner, 7 Nov 2026 ("i only see previous data here"): the card says which session the list is for and which close made it
+    built = body.get("built_from")
+    count_words = f"{n} pick{'' if n == 1 else 's'}"
+    source = f", from {result.day_words(built)}'s close" if built else ""
+    heading = f"For {result.day_words(body['target_session'])}{source}: {count_words}"
     out = {**base, "state": "UPCOMING" if upcoming else "PAST", "desk_visible": upcoming, "title": title,
-           "text": f"{title}: {n} pick{'' if n == 1 else 's'}{tail}", "count": n, "picks": picks,
+           "text": f"{title}: {count_words}{tail}", "heading": heading, "count": n, "picks": picks,
            "target_session": body["target_session"], "built_from": body.get("built_from"), "built_at": body.get("built_at"),
            "notes": body.get("notes") or [], "fired": row.get("fired"), "gap": None}
     if gift and gift.get("status") == "OK" and gift.get("target_session") == body["target_session"] \

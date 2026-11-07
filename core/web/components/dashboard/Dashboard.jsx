@@ -253,14 +253,17 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
     ...(view.phaseCard.asOf ? {asOf: view.phaseCard.asOf, staleAfterS: 24 * 3600} : {}), body: <PhaseCard view={view.phaseCard} />});
   // T-2771: Tomorrow's watchlist (RESEARCH): the picks for the next session from the last close, and the last list's record
   const wl = watchlistView(view.plan?.tomorrow_watchlist);
-  if (wl) cards.push({id: 'watchlist', title: wl.title, urgency: 'watch', body: <div data-testid="dashboard-watchlist">
-    <p className={styles.line}>{wl.text} · {wl.label}</p>
-    {wl.resultNote ? <p className={styles.line} data-testid="watchlist-result-note">{wl.resultNote}</p> : null}
+  // Owner, 7 Nov 2026: the title names the session it is for and the close it comes from; the picks come first; a note
+  // about results sits with the results.
+  if (wl) cards.push({id: 'watchlist', title: wl.heading, urgency: 'watch', body: <div data-testid="dashboard-watchlist">
+    <p className={styles.line}>{wl.label}</p>
     {wl.gap ? <p className={styles.line}>{wl.gap}</p> : null}
-    <WatchlistItems items={wl.items} />{wl.previous && !wl.results ? <p className={styles.line}>{wl.previous}</p> : null}</div>});
+    <WatchlistItems items={wl.items} />
+    {!wl.results && wl.resultNote ? <p className={styles.line} data-testid="watchlist-result-note">{wl.resultNote}</p> : null}
+    {wl.previous && !wl.results ? <p className={styles.line}>{wl.previous}</p> : null}</div>});
   // T-3098: how the last closed list did on its day (its own card: the picks above stay first before the open)
   if (wl?.results) cards.push({id: 'watchlist-results', title: wl.results.title, urgency: 'watch',
-    body: <WatchlistResults results={wl.results} previous={wl.previous} />});
+    body: <WatchlistResults results={wl.results} previous={wl.previous} note={wl.resultNote} />});
   return finish(cards, true);
 
   function finish(list, withHeat = false) {
