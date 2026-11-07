@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `741ed8c4` | 8 Nov 03:36 IST | deploy/gate of 741ed8c4, check passed |
-| broker | `741ed8c4` | 8 Nov 03:36 IST | deploy/gate of 741ed8c4, check passed |
+| ai | `b2ef1973` | 8 Nov 04:37 IST | deploy/gate of b2ef1973, check passed |
+| broker | `b2ef1973` | 8 Nov 04:37 IST | deploy/gate of b2ef1973, check passed |
 | collector | `d2c18e4a` | 7 Nov 09:34 IST | deploy collector d2c18e4a, check passed |
-| ideas | `741ed8c4` | 8 Nov 03:36 IST | deploy/gate of 741ed8c4, check passed |
-| jobs | `741ed8c4` | 8 Nov 03:36 IST | deploy/gate of 741ed8c4, check passed |
-| market-data | `741ed8c4` | 8 Nov 03:36 IST | deploy/gate of 741ed8c4, check passed |
-| trades | `741ed8c4` | 8 Nov 03:36 IST | deploy/gate of 741ed8c4, check passed |
-| web | `741ed8c4` | 8 Nov 03:36 IST | deploy/gate of 741ed8c4, check passed |
+| ideas | `b2ef1973` | 8 Nov 04:37 IST | deploy/gate of b2ef1973, check passed |
+| jobs | `b2ef1973` | 8 Nov 04:37 IST | deploy/gate of b2ef1973, check passed |
+| market-data | `b2ef1973` | 8 Nov 04:37 IST | deploy/gate of b2ef1973, check passed |
+| trades | `b2ef1973` | 8 Nov 04:37 IST | deploy/gate of b2ef1973, check passed |
+| web | `b2ef1973` | 8 Nov 04:37 IST | deploy/gate of b2ef1973, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 8 Nov 04:37 IST · `b2ef1973` · deployed, check passed · T-3226, T-3227, T-3228, T-3229, T-3231, T-3232, T-3233, T-3235
 - 8 Nov 03:36 IST · `741ed8c4` · deployed, check passed · T-3225, T-3230
 - 7 Nov 16:05 IST · `d1a6a2eb` · deployed, check passed · T-3214, T-3215, T-3216, T-3217, T-3218, T-3219, T-3220, T-3221
 - 7 Nov 14:50 IST · `98bcd5ad` · deployed, check passed · T-3200, T-3207, T-3211, T-3213
 - 7 Nov 13:24 IST · `6479264d` · deployed, check passed · every service at 6479264d; no ticket names this commit
-- 7 Nov 09:34 IST · `d2c18e4a` · collector deployed, check passed · collector at d2c18e4a; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (99):
