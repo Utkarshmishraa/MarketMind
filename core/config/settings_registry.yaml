@@ -6878,7 +6878,7 @@ settings:
   default:
     enabled: true
     rung: E very strict
-    line: 'An alert sounds only when the option is liquid (bid and ask within 3 % of their middle, open interest at least 100 lots) with at least 7 days to expiry, NIFTY has moved at least 0.2 % its way today, the stock is stronger than NIFTY and on the right side of its daily 20 EMA, and the stock''s last 15-minute candle has RSI 60 or more its way and volume at least 3 x its usual for that time of day. Staged breakdowns do not alert. Index options do not alert at this level: an index has no traded volume and no move against NIFTY to read. Expect mostly calls: every signal under this rule across the 16 recorded sessions counts 134 calls and 23 puts, and on the 6 later sessions, a rising stretch, the priced alerts held no put. It is not a rule against puts: a put passes only on a day NIFTY falls 0.2 % and the stock falls more.'
+    line: 'An alert sounds only when the option is liquid (bid and ask within 3 % of their middle, open interest at least 100 lots) with at least 7 days to expiry, NIFTY has moved at least 0.2 % its way today, the stock is stronger than NIFTY and on the right side of its daily 20 EMA, and the stock''s last 15-minute candle has RSI 60 or more its way and volume at least 3 x its usual for that time of day. Staged breakdowns do not alert. A stock must pass every check above; an index option skips two of them, the volume check and the stronger-than-NIFTY check, because an index has no traded volume and no move against NIFTY to read, and must still pass all the others (one alert per contract and per side, liquidity, expiry, NIFTY''s move, RSI, the daily 20 EMA side). Expect mostly calls: every signal under this rule across the 16 recorded sessions counts 134 calls and 23 puts, and on the 6 later sessions, a rising stretch, the priced alerts held no put. It is not a rule against puts: a put passes only on a day NIFTY falls 0.2 % and the stock falls more.'
     pick: first
     max_open_per_side: 0
     switches:
@@ -6891,10 +6891,11 @@ settings:
       strength: stronger than NIFTY
       stretch: on the right side of day EMA20
       volume_ratio: volume >= 3 x usual
+    index_exempt: [volume_ratio, strength]
   label: The alert filter (which ideas may sound)
-  meaning: 'Owner 7 Nov 2026. On at level E. One contract once a session, one open alert per stock and side, option liquidity, then the switches of the chosen option, among them volume at least 3 x usual for that time of day. Index options stay quiet at this level, with their own reason: an index has no traded volume and no move against NIFTY. A filtered idea stays in the record, keeps its forward result and shows on the Why no alert list with its reason; it only does not sound or notify.'
+  meaning: 'Owner 7 Nov 2026. On at level E. One contract once a session, one open alert per stock and side, option liquidity, then the switches of the chosen option, among them volume at least 3 x usual for that time of day. Stocks pass every switch; an index option skips two (volume at least 3 x usual and stronger than NIFTY: an index has no traded volume and no move against NIFTY), named by alert_filter.index_exempt, and still passes the duplicate, one-per-side, liquidity and other checks (owner 7 Nov 2026; 11.6 alerts a day, 18.2 later; engine 30 %, R +0.10, Rs +1,542 a lot, n 37; 4 priced index alerts, too few to say). A filtered idea stays in the record, keeps its forward result and shows on the Why no alert list with its reason; it only does not sound or notify.'
   unit: block
-  range: 'pick first or tightest; max_open_per_side a whole number; switches: values of ideas.alerts.alert_filter.SWITCHES, spread required'
+  range: 'pick first or tightest; max_open_per_side a whole number; switches: values of ideas.alerts.alert_filter.SWITCHES, spread required; index_exempt: switch names, never a liquidity one'
   risk_class: DISPLAY
   status: UNCALIBRATED
   enforcement: ADVISORY

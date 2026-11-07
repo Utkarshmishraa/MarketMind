@@ -8,7 +8,7 @@ sound or notify. This file decides nothing about levels, sizing, verification or
 Hard filters, always on when the block is on (the owner's):
 * one contract once a session; one open alert per stock and side, first in: a side already open stops the next one until it ends;
 * liquidity: quoted half-spread, depth on both sides, day volume, open interest at or inside the limits set; a fact not held fails (alert-quality gates fail closed).
-Then the named switches of the chosen ladder option (``SWITCHES``): each value is a list of (fact, op, value) on facts known when the alert fires; a fact not held fails it, and the reason says it was not known (code ``<switch>_unknown``), never that the idea failed the test. An index option fails a stock-only switch with its own reason (``index_not_taken``): the research never passed one either, so level E has no index alerts.
+Then the named switches of the chosen ladder option (``SWITCHES``): each value is a list of (fact, op, value) on facts known when the alert fires; a fact not held fails it, and the reason says it was not known (code ``<switch>_unknown``), never that the idea failed the test. An index option skips the switches the config names in ``index_exempt`` (owner, 7 Nov 2026: the two checks that cannot be read for an index, its traded volume and its move against NIFTY); the duplicate, one-per-side and liquidity checks and every other switch still apply to it. Whether an idea is an index is the fact ``is_index``, set from ``shared.contracts.kite_names.index_root``: this file holds no list of index names.
 Every reason has plain words (``REASON_WORDS``): the Desk's Why no alert list and its Alerts today line show those, never a code.
 An invalid block turns the filter off and says so: every idea then sounds as before (alerts.yaml rule: a bad file never hides an alert).
 """
@@ -103,10 +103,9 @@ SWITCH_WORDS: dict[str, tuple[str, str]] = {
     "row": ("this setup is left out of the filter", "the setup could not be read"),
 }
 LIQUIDITY = ("spread", "depth", "volume", "oi")
-STOCK_ONLY = ("strength", "volume_ratio")     # an index has no move against NIFTY and no traded volume (owner, 6 Nov 2026, T-3121): not "unknown", it does not exist
 REASON_WORDS: dict[str, str] = {
     "duplicate_contract": "this contract already alerted today", "side_held": "this stock and side is already open", "side_full": "enough open on this side",
-    "index_not_taken": "index options do not alert at this level: an index has no traded volume and no move against NIFTY to read", "liquidity": "the option is not liquid enough", "liquidity_unknown": "the option's quote could not be read",
+    "liquidity": "the option is not liquid enough", "liquidity_unknown": "the option's quote could not be read",
     **{name: words[0] for name, words in SWITCH_WORDS.items() if name not in LIQUIDITY}, **{f"{name}_unknown": words[1] for name, words in SWITCH_WORDS.items() if name not in LIQUIDITY},
 }
 FILTER_PREFIX_WORDS = "the alert filter: "
@@ -167,7 +166,10 @@ def load(raw: Mapping | None) -> dict | None:
             table[name] = conditions_of(name, value)
         except KeyError as exc:
             raise AlertFilterConfigError(f"switches.{name}: unknown value {value!r}") from exc
-    return {"pick": pick, "max_open_per_side": cap, "switches": dict(switches), "conditions": table, "rung": raw.get("rung"), "line": str(raw.get("line") or "")}
+    exempt = raw.get("index_exempt") or []
+    if isinstance(exempt, (str, bytes)) or not isinstance(exempt, (list, tuple)) or any(name not in SWITCHES or name in LIQUIDITY for name in exempt):
+        raise AlertFilterConfigError(f"index_exempt: a list of switch names, never a liquidity one ({', '.join(LIQUIDITY)}), from {sorted(SWITCHES)}")
+    return {"pick": pick, "max_open_per_side": cap, "switches": dict(switches), "conditions": table, "index_exempt": tuple(exempt), "rung": raw.get("rung"), "line": str(raw.get("line") or "")}
 
 
 def settings(raw: Mapping | None) -> dict | None:
@@ -191,10 +193,11 @@ def judge(facts: Mapping, state: Mapping, cfg: Mapping) -> dict | None:
     cap = cfg.get("max_open_per_side") or 0
     if cap and state.get("open_sides", {}).get(facts.get("side"), 0) >= cap:
         return {"code": "side_full", "why": f"{cap} {facts.get('side')} alerts already open across the market"}
+    index = facts.get("is_index") == 1
     for name, conditions in cfg["conditions"].items():
+        if index and name in cfg.get("index_exempt", ()):
+            continue
         if not holds(facts, conditions):
-            if name in STOCK_ONLY and facts.get("is_index"):
-                return {"code": "index_not_taken", "why": f"needs {cfg['switches'][name]}, which an index does not have"}
             code = "liquidity" if name in LIQUIDITY else name
             missing = unknown(facts, conditions)
             return {"code": f"{code}_unknown" if missing else code, "why": f"not known, so it stays quiet: needs {cfg['switches'][name]}" if missing else f"needs {cfg['switches'][name]}"}

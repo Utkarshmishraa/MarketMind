@@ -42,7 +42,7 @@ STRICTER = (("volume_ratio", "volume >= 2 x usual"), ("volume_ratio", "volume >=
 def level_e() -> dict:
     """The level as it is in the live file."""
     raw = json.loads(json.dumps(_alerts_block()))
-    return {"pick": raw.get("pick", "first"), "cap": raw.get("max_open_per_side", 0), "switches": dict(raw["switches"])}
+    return {"pick": raw.get("pick", "first"), "cap": raw.get("max_open_per_side", 0), "switches": dict(raw["switches"]), "index_exempt": tuple(raw.get("index_exempt") or ())}
 
 
 def _alerts_block() -> dict:
@@ -68,7 +68,7 @@ def unpriced_events(routed: list[dict]) -> list[dict]:
             contract = r.get("contract")
             if r.get("status") == "blocked" and r.get("reason") == "NO_PREMIUM" and contract and contract.get("tradingsymbol"):
                 direction = 1 if r["side"] == "CE" else -1
-                out.append({"id": f"unpriced:{r['family']}:{r['symbol']}:{r['close']}", "session": part["session"], "symbol": r["symbol"], "family": r["family"], "side": r["side"], "direction": direction, "is_index": r["symbol"] in s.INDEX_SPOT_NAMES,
+                out.append({"id": f"unpriced:{r['family']}:{r['symbol']}:{r['close']}", "session": part["session"], "symbol": r["symbol"], "family": r["family"], "side": r["side"], "direction": direction, "is_index": s.index_root(r["symbol"]) is not None,
                             "at": r["at"], "tradingsymbol": contract["tradingsymbol"], "lot": contract.get("lot") or 0, "premium": math.nan, "expiry": contract.get("expiry"), "risk": math.nan, "t1_r": math.nan, "t1": math.nan,
                             "r2": math.nan, "rs2": math.nan, "r3": math.nan, "rs3": math.nan, "exit_at": None, "complete": True, "fallback_spread": None})
     return out
@@ -89,7 +89,7 @@ def with_unknown(t: dict, masks: dict, cand: dict, draw: np.ndarray | None = Non
     with np.errstate(invalid="ignore"):
         for name, value in cand["switches"].items():
             conditions = live.conditions_of(name, value)
-            mask = masks[name][value].copy()
+            mask = s.exempt_mask(t, masks[name][value], name, cand).copy()
             if name in live.LIQUIDITY:
                 unknown = np.zeros(t["n"], dtype=bool)
                 for fact, _op, _want in conditions:
@@ -110,7 +110,7 @@ def liquid_share(t: dict, masks: dict, cand: dict) -> float:
             for fact, _op, _want in live.conditions_of(name, value):
                 known &= ~np.isnan(t[fact])
         else:
-            other &= masks[name][value]
+            other &= s.exempt_mask(t, masks[name][value], name, cand)
     base = other & known
     return float((liquid & base).sum() / base.sum()) if base.any() else 0.0
 
