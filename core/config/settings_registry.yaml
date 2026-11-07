@@ -9187,7 +9187,7 @@ code_constants:
   - {file: core/ideas/alert_confidence_job.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"], reason: "T-3200: the job's exit code for a missing database, the jobs runner's convention."}
   - {file: core/ideas/alerts/alert_confidence.py, class: DISPLAY, names: ["DRAWS", "ROUND_TO", "SEED_RNG"], reason: "T-3200: how the confidence label's interval is drawn and rounded for the screen; a label, nothing decides on it."}
   - {file: core/ideas/alerts/alert_filter.py, class: OPERATIONS, names: ["QUOTE_MAX_AGE_S"], reason: "T-3200: a quote older than this at the alert is no quote; UNCALIBRATED, an unknown fails closed."}
-  - {file: core/ideas/alerts/filter_facts.py, class: OPERATIONS, names: ["EVENTS_READ_SECONDS"], reason: "T-3200: how long the results files read for the filter are kept in memory; plumbing, no trading value."}
+  - {file: core/ideas/alerts/filter_facts.py, class: OPERATIONS, names: ["EVENTS_READ_SECONDS", "USUAL_HISTORY_DAYS"], reason: "T-3200: how long the results files read for the filter are kept in memory, and how many calendar days of held 15-minute bars the live read asks for so it reaches the usual volume's 10 earlier sessions; plumbing, no trading value (the usual's own rule is SymbolView._usual)."}
   - {file: core/ideas/ideas/my_strategies.py, class: OPERATIONS, names: ["TOP_NUMBERS"],
      reason: "T-3144: the ranges a value of my_strategies.yaml is checked against; the values are in the file."}
   - {file: core/ideas/ideas/my_strategies.py, class: OPERATIONS, names: ["LIVE_HOLD_SESSIONS"],
