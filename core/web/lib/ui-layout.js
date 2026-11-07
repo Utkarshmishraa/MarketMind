@@ -57,13 +57,13 @@ export const LAYOUT = deepFreeze({
       "oneRowFrom": 1280,
       "few": {
         "shortMost": 1810,
-        "shortAll": 1530,
+        "shortAll": 1600,
         "navWords": 1440,
         "noBrand": 1320
       },
       "tight": {
         "shortMost": 2100,
-        "shortAll": 1820,
+        "shortAll": 1900,
         "navWords": 1720,
         "navIcons": 1580,
         "noBrand": 1380
