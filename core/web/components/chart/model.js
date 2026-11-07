@@ -50,6 +50,23 @@ export function railModel({ desk = [] } = {}) {
   return ownTradesFirst('chart', Array.isArray(desk) ? desk : []);
 }
 
+/**
+ * The chart a rail row (or a pick-bar index) opens. A trade opens its Tracker leg; a Manual watch row and (T-3235) a
+ * Tonight's list or research-rule row its saved chart; a Desk row its own contract (an option idea: the option with its
+ * underlying on top) or stock; anything else its index. null: a Desk row with no symbol opens nothing.
+ */
+export function railSelection(it) {
+  if (!it) return null;
+  if (it.kind === 'trade') return { kind: 'trade', id: it.id, key: it.key };
+  if (it.kind === 'watch' || it.kind === 'list') return { ...it.selection, key: it.key };
+  if (it.kind === 'desk') {
+    if (!it.symbol) return null;
+    const exchange = String(it.exchange || '').toUpperCase();
+    return { kind: 'stock', symbol: String(it.symbol).toUpperCase(), label: it.label, key: it.key, ideaId: it.ideaId || null, ...(exchange && exchange !== 'NSE' ? { exchange } : {}) };
+  }
+  return { kind: 'index', symbol: it.symbol, key: it.key };
+}
+
 /** T-2340: the index buttons of the pick bar above the charts (same keys as a rail row, so the chosen one is marked). */
 export function indexPicks() {
   return INDICES.map(i => ({ key: `index:${i.symbol}`, kind: 'index', symbol: i.symbol, label: i.label }));

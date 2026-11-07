@@ -19,10 +19,12 @@ import {
   CHART_DEFAULT, PAGE_DAYS, TREND_LINE_STYLE, mergeCandles, needsOlder, rangeForTimeframe, readFirstThenOlder, timeframeForRange, seriesPoints, trendBreakMarkers,
 } from '@/lib/chart-history';
 import { chartNow, deriveChart } from './derive';
-import { chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, defaultSelection, historyRequest, inFreeze, isIntraday, indexPicks, istDate, nextCandleReadMs, railModel, readoutText, resolveView } from './model';
+import { chartAriaLabel, HISTORY_TIMEOUT_MS, historyRetryDelay, defaultSelection, historyRequest, inFreeze, isIntraday, indexPicks, istDate, nextCandleReadMs, railModel, railSelection, readoutText, resolveView } from './model';
 import { marketPhase } from '@/lib/poll-cadence';
 import { pairForTrade, paneLevels, resolvePair, timesSignature, withWhitespace } from './pairing';
 import { deskSections } from './desk-list';
+import { withEveningLists } from './evening-lists';
+import { researchLoopQuery } from '@/components/backtesting/research-loop-read';
 import { useShellSession } from '@/lib/shell-session';
 import { liveResult } from '@/lib/use-live-query';
 import { PRICE_AXIS_PX, RIGHT_OFFSET, createTimeSync } from './time-sync';
@@ -116,6 +118,10 @@ export default function LiveChart({ config }) {
   const positions = useMemo(() => positionsRead.data?.items || [], [positionsRead.data]);
   const ideasRead = useDataset('deskIdeas', { select: itemsOf });
   const ideas = useMemo(() => ideasRead.data || [], [ideasRead.data]);
+  // T-3235: tonight's list (the Dashboard's premarket plan read) and the research rules fired today (Backtest > Tuning's
+  // research-loop read, the same query key): two rail sections after Manual watch (./evening-lists)
+  const planRead = useDataset('premarketPlan');
+  const loopRead = useQuery(researchLoopQuery());
   // T-2564: a failed list read names the read, its last good time and a Retry of that read only (raw text in Details)
   const ideasError = ideasRead.error ? {what: 'the ideas list', message: 'Listed rows may be stale.', detail: ideasRead.error?.message || 'unavailable',
     at: ideasRead.dataUpdatedAt || null, retry: () => ideasRead.refetch()} : null;
@@ -597,8 +603,8 @@ export default function LiveChart({ config }) {
     // the manual watch list follows My trades (My trades leads the rail: T-2196; T-2340: the indices are in the pick bar)
     all.splice(all.findIndex(s => s.id === 'desk-active') + 1, 0, { id: 'manual-watch', title: 'Manual watch', open: true, empty: 'No charts saved yet. Add an index, stock or listed contract to watch it here.',
       items: manualWatch.map(item => ({ ...item, kind: 'watch', selection: item, key: manualWatchKey(item) })) });
-    return all;
-  }, [deskMonitor.data, ideas, deskHistory.data, deskSession, nowMinute, manualWatch]);
+    return withEveningLists(all, { plan: planRead.data, planError: Boolean(planRead.error), loop: loopRead.data, loopError: Boolean(loopRead.error) });
+  }, [deskMonitor.data, ideas, deskHistory.data, deskSession, nowMinute, manualWatch, planRead.data, planRead.error, loopRead.data, loopRead.error]);
   // T-1510: the other pane's idea and trade lines from the same rule as the main chart's (pairing.paneLevels). On an
   // idea's contract your open leg on it (if any) adds its MIA levels vs YOUR GTT.
   const peerRole = pair ? (pair.main === 'underlying' ? 'contract' : 'underlying') : null;
@@ -610,17 +616,7 @@ export default function LiveChart({ config }) {
   const pickIndices = useMemo(() => indexPicks(), []);
   const selectedKey = selection ? (selection.key || (selection.kind === 'trade' ? `trade:${selection.id}` : `index:${selection.symbol}`)) : '';
   const symbolIdeas = useMemo(() => ideas.filter(i => String(i?.underlying || i?.symbol || '').toUpperCase() === String(view.ideasSymbol || view.underlying || '').toUpperCase()), [ideas, view]);
-  const onSelect = it => {
-    if (it.kind === 'trade') setSelection({ kind: 'trade', id: it.id, key: it.key });
-    else if (it.kind === 'watch') setSelection({ ...it.selection, key: it.key });
-    else if (it.kind === 'desk') {
-      // a Desk row opens its own contract (an option idea: the option with its underlying on top) or stock
-      if (!it.symbol) return;
-      const exchange = String(it.exchange || '').toUpperCase();
-      setSelection({ kind: 'stock', symbol: String(it.symbol).toUpperCase(), label: it.label, key: it.key, ideaId: it.ideaId || null, ...(exchange && exchange !== 'NSE' ? { exchange } : {}) });
-    }
-    else setSelection({ kind: 'index', symbol: it.symbol, key: it.key });
-  };
+  const onSelect = it => { const next = railSelection(it); if (next) setSelection(next); };
   const currentWatchItem = !view.trade && selection?.symbol ? {
     kind: selection.kind === 'index' ? 'index' : 'stock', symbol: view.chartSymbol, label: view.title,
     ...(view.exchange ? { exchange: view.exchange } : {}),

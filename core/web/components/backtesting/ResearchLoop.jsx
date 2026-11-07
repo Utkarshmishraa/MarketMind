@@ -7,13 +7,12 @@ import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {Chip} from '@/components/ui';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
-import {getJson} from '@/lib/get-json';
 import {useOnThisPc} from '@/lib/app-access';
-import {RESEARCH_LOOP_PATH, approvePath, rejectPath, researchLoopModel, rollbackPath} from './research-loop';
+import {researchLoopQuery} from './research-loop-read';
+import {approvePath, rejectPath, researchLoopModel, rollbackPath} from './research-loop';
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';   // T-2642 Part 8: modelled trades, one label
 import own from './BacktestScreens.module.css';
 
-const SLOW = {staleTime: 60_000, refetchInterval: 300_000, retry: false, refetchOnWindowFocus: false};
 
 /** POST one owner action; throws the server's words when refused (a viewer: "View only from this device"). */
 export async function postAction(path, body = undefined, post = fetch) {
@@ -68,8 +67,7 @@ function Body({v, owner, refetch}) {
 
 /** The card for the Backtest page's PageLayout (one read, GET /api/ideas/research-loop). */
 export function useResearchLoopCard() {
-  const q = useQuery({queryKey: ['orchestrator', RESEARCH_LOOP_PATH],
-    queryFn: () => getJson(`${orchestratorBaseUrl()}${RESEARCH_LOOP_PATH}`, 15_000), ...SLOW});
+  const q = useQuery(researchLoopQuery());
   const owner = useOnThisPc() === true;
   const v = researchLoopModel(q?.data, Boolean(q?.isError));
   if (v.state === 'loading') return null;
