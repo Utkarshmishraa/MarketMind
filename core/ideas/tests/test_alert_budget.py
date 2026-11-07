@@ -28,7 +28,11 @@ def _quiet_cfg(minutes: float = 15, tmp: Path | None = None) -> dict:
     return ab.load_config(path, risk={"idea_gate": {"market_open_ist": "CM_CAS.open"}})
 
 
-QUIET = _quiet_cfg()
+# the anchor CM_CAS.open resolves on the fixture DAY (a regular session), never on the real day: on a special session
+# (Muhurat Sun 8 Nov 2026 opens 14:20) the real day gave another open
+from ideas import clock as clk  # noqa: E402
+with clk.use(clk.ManualClock(at("08:00"))):
+    QUIET = _quiet_cfg()
 
 
 def alert(event_type, hm="10:00", *, position_id="p1", category="PERSONAL_TRADE", symbol="NIFTY", sec=0, eid=None):
@@ -236,7 +240,8 @@ def test_quiet_window_edges_use_the_risk_value(tmp_path):
     assert ab.in_quiet_window(opens + timedelta(minutes=minutes) - timedelta(seconds=1), QUIET)
     assert not ab.in_quiet_window(opens + timedelta(minutes=minutes), QUIET)           # ends exclusive
     assert not ab.in_quiet_window(None, QUIET) and not ab.in_quiet_window("not a time", QUIET)
-    longer = _quiet_cfg(30, tmp_path)
+    with clk.use(clk.ManualClock(at("08:00"))):   # the fixture DAY, not the real day
+        longer = _quiet_cfg(30, tmp_path)
     assert ab.in_quiet_window(at("09:44"), longer) and not ab.in_quiet_window(at("09:45"), longer)
 
 

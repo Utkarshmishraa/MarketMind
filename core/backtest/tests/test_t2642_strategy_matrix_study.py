@@ -111,7 +111,10 @@ def test_daily_signals_enter_next_session_and_hold_their_horizon():
     assert t.i_entry == d.first[1] and t.outcome == "TIME" and t.i_exit == d.last[2]
 
 
-def test_the_plan_window_comes_from_shared_session():
+def test_the_plan_window_comes_from_shared_session(monkeypatch):
+    # a regular session day, never the real day (Muhurat Sun 8 Nov 2026 opens 14:20: its window differs)
+    from shared.contracts import session_date
+    monkeypatch.setattr(session_date, "ist_today", lambda now=None: date(2026, 10, 5))
     entry_from, until, exit_by = sm.session_times()
     assert (entry_from, until, exit_by) == ("09:20", "14:30", "15:15")
 
