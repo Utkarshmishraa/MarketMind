@@ -1294,7 +1294,7 @@
     const infoGroups = groups.filter(g => g.tier === 'info');
     const infoAlerts = {groups: infoGroups.length, events: infoGroups.reduce((n, g) => n + g.count, 0), loose: loose.filter(g => g.tier === 'info').length};
     // byKey also finds the Desk › Watching rows (plan, picks, observed): no lane lists them
-    return {lanes, rows, byKey: new Map([...reviewRows, ...rows].map(r => [r.key, r])), phase, loose, looseOpen, criticalRows, critical, closedRows: closedLegs, trackerDown, flood, infoAlerts, now,
+    return {lanes, rows, mySignals: m.alert_stats?.my_signals || null, byKey: new Map([...reviewRows, ...rows].map(r => [r.key, r])), phase, loose, looseOpen, criticalRows, critical, closedRows: closedLegs, trackerDown, flood, infoAlerts, now,
       reviewRows};
   }
   // R-101 (user 6 Oct) per-user daily cap, GET /api/ideas/ui-prefs/alert-cap: the first `cap` new ideas of today

@@ -1698,6 +1698,15 @@ class IdeaStore:
                 (self.mode, session.isoformat(), *live)).fetchall()
         return [dict(r) for r in rows]
 
+    def my_signal_sides(self, session: date) -> dict[str, int]:
+        """Today's My strategy signals by side, whatever became of them: a bought call long, a bought put short. Read only, a fact on the Desk."""
+        with self.connect() as conn:
+            rows = conn.execute("SELECT json_extract(payload_json, '$.contract.option_type') AS option_type, COUNT(*) AS n FROM ideas"
+                                " WHERE mode=? AND opened_session=? AND family LIKE ? GROUP BY 1",
+                                (self.mode, session.isoformat(), f"{my_strategies.FAMILY_PREFIX}%")).fetchall()
+        found = {r["option_type"]: r["n"] for r in rows}
+        return {"long": found.get("CE", 0), "short": found.get("PE", 0)}
+
     def _record_conflicts(self, conn: sqlite3.Connection, idea: Idea, event, mine: int, rule: str,
                           detected: datetime, now: str, routable: bool) -> list[dict]:
         """T-1353: record (once) every live opposite-direction idea on this idea's underlying when it posts, and apply

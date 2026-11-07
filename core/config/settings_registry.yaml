@@ -6485,6 +6485,24 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'User request 9 Oct 2026 (live client demo). 3 bars = 15 min = ideas.yaml staged.watch_hold_minutes; 1.0 ATR(5m) = one bar''s average true range (Wilder). Both UNCALIBRATED; replay before trusting them. T-1023 (18 Oct 2026): replayed on a price-only proxy of the NIFTY direction (the real context series was never stored) over 10 years of 5-minute bars, pre-registered, holdout Feb 2023 to Oct 2026 (914 sessions). The shown side has a small but real directional edge (current 3 bars / 1.0 ATR: +0.80 bp over 60 minutes, 95% interval 0.18 to 1.43, passes Holm); the whole grid of confirm bars and band is flat, no cell beats the current one, and the hysteresis cuts flips from about 14 to 3 a day. So the values are neither fitted nor wrong; they stay as chosen and are not changed. Proxy only: repeat on the real context series when enough sessions are recorded. Study: docs/reviews/2026-10/t1023-calibration-study.md.'
+- id: alerts.signal_groups
+  group: alerts
+  source:
+    kind: yaml
+    file: core/config/alerts.yaml
+    path: signal_groups
+  default:
+    window_seconds: 1800
+  label: One alert per stock and side for My strategies
+  meaning: 'Owner 7 Nov 2026. My strategy signals of several rows on one stock and side within this window of the first are one alert that lists the setups; a further row joining updates it in place with no new sound. Every signal keeps its idea, Desk card, alert record and its own row''s forward result. Loudness only: nothing is blocked, ranked or sized by it.'
+  unit: block
+  range: 'window_seconds > 0'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Chosen on a replay of the 23 rows over 16 stored sessions, 15 Oct - 6 Nov 2026, one month, mocked premium: 378 alerts a day to 320 at 30 minutes (5 min 350, 60 min 310). An invalid block costs the grouping only.'
 - id: alerts.idea_flow
   group: alerts
   source:

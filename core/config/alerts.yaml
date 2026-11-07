@@ -86,6 +86,14 @@ idea_flow:
   low_cost_half_spread_pct: 0.5     # % of premium, one side; compared with the measured class figure, never a contract's quote
   rank_weights: {verified: 8, low_cost: 4, shown_last: -8}
 
+signal_groups:
+  # Owner 7 Nov 2026 ("have some mechanism in place to control the flow but dont block them all"; ideas/alerts/signal_groups.py). My strategy signals of
+  # several rows on one stock and side within window_seconds of the first are ONE alert that lists the setups; a further row joining updates it in place
+  # with no new sound. Loudness goes by what is new, never by how many rows agree. Every signal keeps its idea, Desk card, alert record and its own row's
+  # forward result. Replay of 16 stored sessions, 15 Oct - 6 Nov 2026 (one rising month): see the setting's note in settings_registry.yaml. UNCALIBRATED.
+  # An invalid block costs the grouping only: every signal is then its own alert.
+  window_seconds: 1800
+
 grouping:
   window_seconds: 300              # repeats of the same symbol + type inside this window fold into one row with xN
 

@@ -78,8 +78,10 @@ def _new_idea_detail(item: dict, contract: dict, severity: str, when: datetime |
     tier and rank (idea_rank.fired_stamp: measured by later sessions)."""
     from ideas.ideas.desk_action import intake_verification
     from ideas.ideas.idea_rank import fired_detail
+    from ideas.alerts.signal_groups import setup_of
+    setup = setup_of(item.get("payload"))
     return {"label": contract.get("display_name") or contract.get("label"), "verification": intake_verification(item),
-            "fired": fired_detail(item, when, severity, acfg["idea_flow"])}
+            "fired": fired_detail(item, when, severity, acfg["idea_flow"]), **({"setup": setup} if setup else {})}
 
 
 def from_inbox(item: dict, acfg: dict | None, at: datetime | None = None) -> Fact | None:

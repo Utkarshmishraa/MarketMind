@@ -782,7 +782,9 @@ def stamp_idea_flow(alerts: list[dict], lanes: dict[str, list[dict]], exposure: 
     """T-3092 / T-3093: every card and idea alert states its direction exposure (information, never a gate); every idea
     alert carries its direction and rank for the flow control (alerts-fx applyFlow). ``flow``: alert_budget's idea_flow, None
     when alerts.yaml is invalid (no rank: the browser then rings every idea)."""
+    from ideas.alerts import signal_groups
     from ideas.ideas import idea_rank
+    signal_groups.stamp_feed(alerts)
     rows = {}
     for lane in LANES:
         for item in lanes.get(lane) or []:

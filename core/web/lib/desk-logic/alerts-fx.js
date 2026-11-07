@@ -193,6 +193,12 @@
   // the delay from the event to that receipt, frozen: an alert on time that stays in the box until acknowledged is not
   // "late" 20 minutes later (30 Oct: TARGET 11:02 recorded the same second, shown at 11:22 as "the event is 20 min
   // old"). Without a receipt time (the Desk, the first read) the receipt is now, as before.
+  // Owner 7 Nov 2026: the one alert of a stock and side lists its setups (the server's signal_group, ideas/alerts/signal_groups.py). Pure.
+  function setupsWords(group) {
+    const setups = group && group.head && Array.isArray(group.setups) ? group.setups : [];
+    if (setups.length < 2) return '';
+    return `${setups.length} setups on this stock and side: ${setups.map(s => (s.weight ? `${s.name} (${s.weight})` : s.name)).join('; ')}`;
+  }
   function classify(input, cfg = CONFIG) {
     const out = [], now = input.now, alerts = input.alerts || [], active = input.active || [], day = input.day || istDayOf(now);
     const byPos = new Map(active.map(r => [str(r.position_id || r.key), r]));
@@ -231,11 +237,11 @@
         positionId, category: str(a.category), tradingsymbol: str(a.tradingsymbol || (row && row.tradingsymbol)), ageS, level,   // category: lib/trade-focus.js
         type, at: Number.isFinite(at) ? at : null, ideaId: str(a.idea_id || (row && row.link && row.link.idea_id)),   // T-888: event identity for the one-line merge
         dedupe: `${positionId || a.tradingsymbol || a.symbol}|${ev}`,
-        detail: everyEvent ? [str(a.verification && a.verification.text) || (lapsed ? NO_LONGER_READY : ''), ideaCostText(a.idea_cost)].filter(Boolean).join('. ') : trail ? `${trailLabel} · ${trail}` : ev === 'ENTRY_AGAINST_EVIDENCE' ? str(a.title) : ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '',
+        detail: everyEvent ? [setupsWords(a.signal_group), str(a.verification && a.verification.text) || (lapsed ? NO_LONGER_READY : ''), ideaCostText(a.idea_cost)].filter(Boolean).join('. ') : trail ? `${trailLabel} · ${trail}` : ev === 'ENTRY_AGAINST_EVIDENCE' ? str(a.title) : ev === 'TARGET_HIT' && level ? `T${level} reached: time for the exit you planned (take profit or trail)` : '',
         label: lapsed ? NO_LONGER_READY : trailLabel || TYPE_LABELS[type] || '',
         late, lateText: late ? `LATE: reached you ${minutesText(lateS)} after the event` : '',
         // T-3092: an idea's rank and direction for applyFlow, its exposure line
-        ...(everyEvent ? {rank: fin(a.rank) ? Number(a.rank) : null, direction: str(a.direction), exposure: str(a.direction_exposure), orderNote: str(a.order_note), verified, lapsed,
+        ...(everyEvent ? {group: a.signal_group || null, rank: fin(a.rank) ? Number(a.rank) : null, direction: str(a.direction), exposure: str(a.direction_exposure), orderNote: str(a.order_note), verified, lapsed,
           firedAt: Number.isFinite(Date.parse(a.fired_at)) ? Date.parse(a.fired_at) : (Number.isFinite(at) ? at : null)} : {})});
     }
     // T-911: the Desk checks are evaluated by the one alert service on the server (monitor alerts_derived: one id per
@@ -303,7 +309,7 @@
         parts: {subject: e.symbol ? `${e.symbol}:` : '', message: e.detail || e.label || def.label, late: e.late ? ` · ${e.lateText}` : ''},
         type: e.type || '', at: Number.isFinite(e.at) ? e.at : null, ideaId: e.ideaId || '', detail: e.detail || '',   // T-1115: the app banner reads a trailed stop's detail
         visual: 'none', sound: null, repeat: null, period_ms: timing.period_ms, count: timing.count, dedupe: e.dedupe, why: [], isNew, everyEvent: Boolean(def.everyEvent),
-        ...(def.everyEvent ? {rank: e.rank ?? null, direction: e.direction || '', exposure: e.exposure || '', orderNote: e.orderNote || '', verified: Boolean(e.verified), lapsed: Boolean(e.lapsed), firedAt: e.firedAt ?? null} : {})};
+        ...(def.everyEvent ? {group: e.group || null, rank: e.rank ?? null, direction: e.direction || '', exposure: e.exposure || '', orderNote: e.orderNote || '', verified: Boolean(e.verified), lapsed: Boolean(e.lapsed), firedAt: e.firedAt ?? null} : {})};
       out.push(eff);
       if (ctx.acked(e.id)) { eff.why.push('acknowledged'); continue; }
       // server alerts: critical and target hit stay until acknowledged; everything else fades from the highlight after transient_hold_seconds
@@ -573,12 +579,24 @@
     const parts = [...by].sort((a, b) => b[1] - a[1]).map(([word, n]) => `+${n} more${word ? ` ${word}` : ''}`);
     return `${parts.join(', ')} idea${members.length === 1 ? '' : 's'}`;
   }
+  // Owner 7 Nov 2026: a signal that joined its stock and side's one alert is not new: no sound, whatever the policy, and it takes no place in
+  // the window. Its row folds under the one that speaks for the group (group.head, the server's); its idea stays on the Desk.
+  function foldJoined(effects) {
+    for (const e of effects) {
+      if (!e.everyEvent || !e.group || !e.group.joined) continue;
+      e.sound = null;
+      e.repeat = null;
+      if (e.visual === 'flash') e.visual = 'static';
+      if (!e.group.head) e.flow = 'joined';
+    }
+  }
   function applyFlow(effects, flow) {
+    foldJoined(effects);
     const w = Number(flow && flow.window_seconds), max = Number(flow && flow.rings_per_window);
     if (!(w > 0) || !(max >= 0)) return effects;
     const buckets = new Map();
     for (const e of effects) {
-      if (!e.everyEvent || e.verified || e.lapsed || !Number.isFinite(e.firedAt)) continue;
+      if (!e.everyEvent || e.verified || e.lapsed || !Number.isFinite(e.firedAt) || (e.group && e.group.joined)) continue;
       const key = Math.floor(e.firedAt / (w * 1000));
       if (!buckets.has(key)) buckets.set(key, []);
       buckets.get(key).push(e);
@@ -609,9 +627,9 @@
   // approaching on a held trade. Here, in the one alert rule module, so no page keeps its own copy. Pure.
   // T-3114: an effect still open: not resolved, acknowledged, snoozed or too old (plan). Pure.
   const isOpenEffect = e => Boolean(e) && e.visual !== 'none';
-  const isBannerEffect = e => Boolean(e) && e.visual !== 'none' && (e.severity === 'critical' || e.event === 'STOP_APPROACHING' || (e.everyEvent === true && e.flow !== 'grouped'));
+  const isBannerEffect = e => Boolean(e) && e.visual !== 'none' && (e.severity === 'critical' || e.event === 'STOP_APPROACHING' || (e.everyEvent === true && e.flow !== 'grouped' && e.flow !== 'joined'));
   const api = {rowStop, alertId, isBannerEffect, isOpenEffect, PREFS_KEY, readSoundPrefs, soundPrefsValue, soundAction, soundButton, approachingIds, armRepeats, outputBus, toneLength, soundTimes, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
-    SOUND_PRIORITY, COALESCE_MS, coalesce, trySound, istHHMM, applyFlow, groupWords, handledIds,
+    SOUND_PRIORITY, COALESCE_MS, coalesce, trySound, istHHMM, applyFlow, groupWords, setupsWords, handledIds,
     OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, electSoundOwner, createSoundOwner, synth,
     MERGE_WINDOW_MS, sameEvent, mergeAlertLines, capLines};
   module.exports = api;
