@@ -687,7 +687,8 @@ def run_report(data: Path, work: Path, out: Path, txt: Path, record: bool) -> No
     report = {"label": LABEL, "ticket": TICKET, "config_version": config_version(), "development": win["range"], "holdout_from_not_read": win["holdout_from"],
               "half_cut": cut, "stocks": sum(1 for r in rows if r["group"] == 1), "indexes": [r["symbol"] for r in rows if r["group"] == 0], "pools": {}}
     from backtest import model_bound
-    report["model_benchmark"] = (model_bound.benchmark() or {}).get(model_bound.BENCHMARK_KEY)
+    from backtest.tools.momentum_continuation_study import BENCHMARK_KEY
+    report["model_benchmark"] = (model_bound.benchmark() or {}).get(BENCHMARK_KEY)
     for pool in ("stock", "index"):
         read = read_pool(rows, pool, priced, cut)
         report["pools"][pool] = {"readings": read, "verdicts": verdicts(read)}
