@@ -45,7 +45,8 @@ describe('Backtest > Tuning fills the page with cards', () => {
     const cols = gridCols(w, false, LAYOUT, h);
     expect(cols).toBeGreaterThanOrEqual(2);
     expect(F.fill).toBe(true);
-    expect(F.cards.map(c => c.id)).toEqual(['tuning-so-far', 'flaws', 'research-loop']);   // 5 Nov: no candidate waiting, no card
+    // 5 Nov: no candidate waiting, no card; T-3231: the research rule library's card
+    expect(F.cards.map(c => c.id)).toEqual(['tuning-so-far', 'flaws', 'research-loop', 'research-rules']);
     const widths = fillRows(F.cards.map(c => c.w || 1), cols);
     let used = 0;
     for (const x of widths) used += x;

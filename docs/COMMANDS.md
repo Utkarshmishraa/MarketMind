@@ -65,6 +65,7 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 | 11 | A good deploy reports exit code 127 in Git Bash (255 / -1 in PowerShell) when Run-Docker.ps1 is called as `powershell.exe -Command "& ...; exit $LASTEXITCODE"` | not a missing command: `& docker ... \| Select-Object -First 1` cuts the pipe, so PowerShell 5.1 sets `$LASTEXITCODE = -1`, and the wrapper exits with it | Run-Docker.ps1 takes `@(& docker ...)[0]` and ends with `exit 0`; `mm.ps1` runs it with `-File` and was never affected; guard `tests/ops/test_t1468_native_exit_code.py` |
 | 21 | Vitest `portfolio-xlsx.test.jsx` fails "expected 0.18.5 to match /^0\.20\./" outside any change (29 Oct, T-2135) | the shared WSL `/opt/marketmind/mia/web/node_modules` (a 15 Oct install, no provisioning script) has xlsx 0.18.5; the lock pins the SheetJS 0.20.3 tarball from cdn.sheetjs.com. Linking it by hand skips the lock check | never link `/opt/marketmind/mia/web/node_modules` by hand: `nm_for` (`scripts/nm-cache.sh`) checks the installed versions against the commit's lock (`node scripts/nm-check.cjs <lock> <node_modules>`, `[FAIL]` names each differing package) and otherwise uses a cached `npm ci` of the lock; one Vitest file runs through `scripts/collaboration-targeted.sh`. T-2290: every script (gates, hotfix check, smoke, perf probe, e2e node tests) calls `nm_for` with no default folder, so nothing needs `/opt/marketmind/mia/web/node_modules`; a `CLIENT_NM` override is checked against the lock first. T-2440: a new machine provisions WSL with `core/scripts/bootstrap-wsl.sh` (venvs, `/opt/node`, jq; never a web node_modules; `--dry-run` first) |
 | 22 | A replay or study that was a minute's work runs for over an hour at 12 % CPU, with thousands of tiny file calls a second (7 Nov, T-3207: `trades.pullback_replay` over an hour unfinished from `/mnt/d`, 52 s from a Linux copy) | `shared.session.load()` stats its two files on every call; `rule.closed_candles` with no schedule calls it per row, and each stat crosses the Windows-drive bridge (known problem 13) | pass one loaded schedule (`Series` and the model bench now do), and run any study from a Linux copy (`git -c core.eol=lf archive <sha> core \| tar -x -C /var/tmp/<own folder>`); reading data from `/mnt/d` is fine |
+| 23 | `python -m backtest.tools.fetch_history 'NIFTY 50' --end-date 2024-10-21 --minute-days 1756` in the jobs container stops at once: `NameError: name 'settings' is not defined` (8 Nov, T-3225) | a dead `settings` parameter threaded through `_catalogue` / `resolve` / `fetch_interval` that `main` never defined; that tool also writes `history/<SYMBOL>_<interval>.json` (not the backtest's own 1-minute store the research tools read) and rewrote every interval | parameter deleted, `--intervals` fetches only what is named; for 1-minute bars of a span use `backtest.core.cli fetch --symbols "NIFTY 50" --only minute --from 2020-01-01` (section "Backtest 1-minute bars for a span"); test `core/backtest/tests/test_t3225_minute_span_fetch.py` |
 
 ## Which shell runs what
 
@@ -93,6 +94,33 @@ Rules that keep tripping agents:
   `bash scripts/heavy-run.sh tmp-report /dev/shm` (WSL).
 - **Nothing heavy 08:15-15:45 IST on trading days** (gate, builds, load tests share the WSL VM with the live stack).
 - **One gate at a time, and no load tests during it:** timing tests fail under extra load.
+
+## Backtest 1-minute bars for a span (T-3225)
+
+The backtest's own 1-minute store (`data/backtest/minute/<SYMBOL>/<year>.json.gz` + `meta.json` "asked"), which the research tools read (`backtest.tools.groww_orb_replication`), fills over any span with the night fetch's own code: only the sessions the store has not asked, in windows under the Kite cap, recorded after each window (resumable).
+
+```powershell
+# Off-market only (refused, and a running one stops resumable, in the change freeze 08:15-15:45 IST on a trading day and the fetch blackout). Needs the Kite login. Not while the after-close chain or the night fetch runs.
+# 1. What it would ask, no request (NIFTY 50 Jan 2020 - 21 Oct 2024: about 32 windows of 55 days + 1 instrument list, about 1-3 minutes):
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.core.cli fetch --symbols 'NIFTY 50' --only minute --from 2020-01-01 --plan"
+# 2. The real run (re-run it if it stops: it carries on from meta.json):
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.core.cli fetch --symbols 'NIFTY 50' --only minute --from 2020-01-01"
+# Tests: core/backtest/tests/test_t3225_minute_span_fetch.py, core/backtest/tests/test_t2797_t2798_night_fetch.py
+```
+
+## Research rules: run, check, add one (T-3231)
+
+The after-close job `research_rules` runs every row of `core/backtest/studies/research_rules.yaml` by itself (Backtest > Tuning shows the result); nothing to run after a normal session. No Kite call, never an idea or an order.
+
+```powershell
+# Validate the registry and import every detector (no data read; seconds):
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.research_rules check"
+# One rule again for a session, off-market (writes <data root>/backtest/research_rules/; measured 6 Nov backup: all 5 rules 2.1 min, 282 MB):
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m backtest.research_rules night --session 2026-11-09 --rule FLAG_POLE"
+# Add a rule: pre-register it, give its study tool a research_rule(inp) function with a `tries` list (backtest/research_rules.py RuleInput, event()),
+# then add ONE row to core/backtest/studies/research_rules.yaml (status NOT CERTIFIED). Tests: core/backtest/tests/test_t3231_research_rules.py,
+# web Vitest file tests/t3231-research-rules.test.jsx
+```
 
 ## Backfill never-recorded 1-minute bars from Kite history (T-3187)
 

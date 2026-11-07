@@ -88,7 +88,11 @@ def _raw():
     lambda r: r["loop"].update(extra_slots=["10:00"]),                       # unknown key
     lambda r: r["loop"].pop("ban_list_slots_ist"),                           # missing key
 ])
-def test_an_invalid_loop_schedule_refuses_startup(change):
+def test_an_invalid_loop_schedule_refuses_startup(change, monkeypatch):
+    # the order rules are checked on "today": pinned to a regular weekday (Muhurat Sun 8 Nov 2026 resolves its anchors
+    # to other times, so the retry-hold rule did not trip on that day)
+    import jobs.jobs as jobs_module
+    monkeypatch.setattr(jobs_module, "datetime", type("FixedDatetime", (datetime,), {"now": classmethod(lambda cls, tz=None: THU)}))
     raw = copy.deepcopy(_raw())
     change(raw)
     with pytest.raises(ConfigError):

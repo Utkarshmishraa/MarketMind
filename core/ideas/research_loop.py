@@ -836,6 +836,16 @@ def _forward_candidate() -> dict | None:
         return None
 
 
+def _research_rules() -> dict:
+    """T-3231: the nightly research rule library (backtest/research_rules.py ``view``, replay data root); stated UNAVAILABLE when unreadable."""
+    try:
+        from backtest import research_rules
+        return research_rules.view()
+    except Exception as exc:  # noqa: BLE001 - the card says the library is unreadable, never "no edge"
+        _log.warning("research_rules_view_unreadable error=%s", type(exc).__name__)
+        return {"state": "UNAVAILABLE", "reason": f"the research rules could not be read ({type(exc).__name__})"}
+
+
 def view(repo, ledger: PaperLedger, cfg: dict | None = None) -> dict:
     base = {"schema": SCHEMA, "label": LABEL, "orders": ORDERS, "live_cards": LIVE_CARDS,
             "owner_only": "Approve, reject and roll back work only for the owner on this PC; every other device reads."}
@@ -847,6 +857,7 @@ def view(repo, ledger: PaperLedger, cfg: dict | None = None) -> dict:
     from backtest import study_results
     from ideas import tuning_progress
     base["tuning"] = tuning_progress.summary(bodies, cfgs, decided, study_results.read_all(), _forward_candidate())
+    base["research_rules"] = _research_rules()   # T-3231: the research rule library's tiers and where it fired today
     latest_ids = {c["candidate_id"] for c in (latest or {}).get("candidates") or []}
     candidates = [{**c, "status": candidate_status(c["candidate_id"], latest_ids, cfgs, decided, set())}
                   for c in (latest or {}).get("candidates") or []]

@@ -1,0 +1,55 @@
+{
+  "id": "T-3229 Trend pullback method from Trading with Groww, 'What Millionaire Traders will not Tell You about Trading' (https://www.youtube.com/watch?v=s-nNC0idizE, 6 Aug 2026), as the owner asked on 8 Nov 2026",
+  "written": "2026-11-08 IST (about 04:00), before the study tool existed and before any outcome was computed; EXPLORATORY: the trader's own account, not a backtest, so every value below is a PARAMETER UNDER TEST",
+  "module": "backtest.tools.trend_pullback_study (PREREG in the module repeats these values; its digest is the config_version of every recorded try)",
+  "data": {
+    "bars": "stored Kite day candles of today's F&O stocks (backtest/day, read through backtest.core.data.Cache.daily); weekly and monthly bars built from them in the tool (a week / month closes on its last session: the next session lies in a later ISO week / calendar month)",
+    "span": "development sessions only (backtest.tools.index_study_common.development_windows via ema_cross_timeframes_study.study_windows: S2 holdout and embargo dropped, short special sessions left out), cut with ema_cross_timeframes_study.development_bars before any bar is built; no holdout read or spent",
+    "history_start": "the day store begins on 20 May 2016, so 'life high' means the highest high since the stored history began, NOT the listing life high; a stock needs 24 closed months of stored history before the filter can pass (so the first possible setup is mid 2018)",
+    "survivorship": "today's F&O list: survivorship is in every figure",
+    "banded_rows": "a setup day inside a fixed price-band regime (momentum_continuation_study.price_banded) is left out: nothing could be bought then"
+  },
+  "primary_rule": {
+    "trend_filter": "on the setup (pattern) day: the last CONFIRMED monthly pivot high (a closed month whose high is above the highs of the 2 closed months before and the 2 closed months after it) is the life high so far (no higher high since, the forming month included), and that day's close is within 15 % of that life high. 15 %, not 10 %, because the trader's own example (Titan 4,000 against a life high of 4,600) is 13 % below",
+    "oversold": "weekly RSI 14 (Wilder, shared.contracts.indicators.rsi on closed weekly closes) below 40 on at least one of the last 3 closed weeks known at the setup day's close",
+    "daily_base_candle": "one of: hammer / pin bar (one definition: lower tail at least 2 x body and at least half the range, upper tail at most a quarter of the range), bullish engulfing (previous candle red, this one green, this body covers the previous body and is larger), bullish harami (previous candle red, this one green, this body inside the previous body and smaller). Base low = the lowest low of the pattern's candles",
+    "base": "no daily low below the base low on the next 5 sessions after the pattern candle",
+    "entry": "the first session after those 5 whose CLOSE is above the base's high (highest high from the pattern candle to the session before); the trade is bought at the NEXT session's open. Void when a low goes under the base low before the break, or no break within 20 sessions after the 5",
+    "stop": "base low minus 1 daily ATR 14 (Wilder) of the break day; hit intraday, filled at the stop or at the open when the open is already below it; no trade when the next open is at or below the stop",
+    "exit_verdict": "Chandelier: from the entry day on, the stop for the next session is max(initial stop, highest high since entry minus 3 x ATR 14 of that day); hit as the stop above. A trade still open when the development span ends closes at its last close (counted, labelled)",
+    "exits_for_comparison": "fixed holds: the close of the 5th, 10th, 20th and 60th session after the break day, with the initial stop active",
+    "one_position": "one position per stock at a time per exit plan; a later break before the open trade's exit is not taken (counted)",
+    "costs": "equity delivery, core/config/costs.yaml equity_delivery through backtest.core.engine.equity_costs, on Rs 1,00,000 a trade (shares rounded down); result in net % of money, net R (move after costs over entry minus stop) and rupees",
+    "premium": "MODELLED, an UPPER BOUND (backtest.model_bound): the at-the-money monthly CALL (stock_ema45_hold_study.roll_plan: first monthly whose E-4 is not before the exit), bought at the next open and sold at the close of the 2nd and 3rd session after the break day, Black-Scholes at the engine's modelled IV, measured friction and dated charges (owner_method_study.Pricing, momentum_continuation_study.price_one), one lot of the dated lot; the model benchmark's rupees a trade are shown taken off. No stop on the premium plans"
+  },
+  "neighbour_readings": {
+    "rule": "each changes ONE value of the primary rule; all are run and counted, none is chosen afterwards",
+    "list": [
+      "weekly RSI below 30 (instead of 40)",
+      "RSI on the last closed week only (instead of any of the last 3)",
+      "within 10 % of the life high",
+      "within 20 % of the life high",
+      "monthly pivot of 1 month each side",
+      "monthly pivot of 3 months each side",
+      "6 sessions of no new low (instead of 5)",
+      "break read on the HIGH: bought on the break day with a buy-stop at the base high (fill at the higher of the open and the base high; the break day's low is not used for the stop, its order inside the day is not known)",
+      "Chandelier 2.5 ATR",
+      "Chandelier 3.5 ATR"
+    ]
+  },
+  "descriptive_cuts": "per base candle type, per entry year, per market type at entry (backtest.core.engine.regime_labeller: NIFTY's daily trend before the session, TREND_UP / TREND_DOWN / RANGE), first and second half of the development span (split at the median development session). Descriptive only, never chosen from",
+  "claim_check": "the trader's '90 % of gains come from 10 % of trades': the share of the net rupees, and of the winners' rupees, that the top 10 % of trades (by net rupees) carry; the same share on control (a), since a trailing exit makes a skewed result by itself",
+  "controls": {
+    "a_random_days": "the same stocks on random development days: 20 draws per taken primary trade from that stock's sessions (seed fixed), bought at the next open with the same stop distance in ATR as the trade, the same exits",
+    "b_trend_only": "the trend filter alone, without the oversold and base conditions: every 5th development session of each stock on which the primary trend filter passes, bought at the next open, stop at the lowest low of the last 6 sessions minus 1 ATR, the same exits; overlapping, so t is clustered by day",
+    "c_ema_pullback": "the 20 EMA pullback study of 7 Nov 2026 (local-data/reviews/2026-11-07-system-review/ema-pullback-stops.txt), quoted as written: intraday, a different horizon, so it is set beside, not subtracted",
+    "life_high_filter_alone": "every 5th development session of each stock with 24 closed months: next 20 and 60 session close-to-close return less NIFTY 50's over the same sessions, stocks passing the primary trend filter (and the 10 % reading) against those failing it; the difference of the day means, t over days"
+  },
+  "success_bar": "project bar: on the primary rule with the Chandelier exit, mean net R per trade after delivery costs with a day-clustered t of at least 3 (momentum_continuation_study.clustered_t); positive in both halves of the development span; every neighbour reading's Chandelier mean net R positive; and above control (a). Passing proposes, never builds, a setup on the evening watchlist (core/ideas/tomorrow_watchlist*.py)",
+  "not_measured": [
+    "the listing life high (history starts May 2016)",
+    "point-in-time F&O membership",
+    "recorded option premiums (premium is modelled, an upper bound)",
+    "the trader's discretionary reading of a base"
+  ]
+}

@@ -108,6 +108,7 @@ JOB_WORDS = {
     "backtest_certify": "holdout certification of family cells",
     "backtest_stale_rebuild": "after-close gate cache rebuild when the code changed it",
     "user_strategies_replay": "your own strategies, research only",
+    "research_rules": "the research rule library: each pre-registered rule on development and forward sessions, its tier and where it fired today",
     "alert_confidence": "the confidence label's figures from the forward record",
     "research_loop": "bounded search, live-vs-backtest drift, morning research report, candidates for approval",
     "chain_summary": "checks every job, writes the summary, then the host rests",

@@ -1,0 +1,662 @@
+"""T-3231 (owner 8 Nov 2026): the research rule library, run every night after the backtest. RESEARCH ONLY: no Kite call, no idea, no alert, no
+order; nothing here is read by the live pipeline. A rule becomes an idea family only when it is certified and the owner approves it (CLAUDE.md).
+
+ONE way to plug a pre-registered research rule into the nightly backtest: a row of ``backtest/studies/research_rules.yaml`` (fields documented
+there) naming the study's own detector, ``module:function``. The function takes a ``RuleInput`` and returns events built with ``event()``: one per
+signal and reading, with its levels and, once the trade is over, its gross % on the rule's side. Each study keeps its detector; this module never
+copies a rule.
+
+Per row, every night (``night``):
+  development  the rule over its universe on the development sessions of ``backtest.splits`` (``ema_cross_timeframes_study.study_windows``,
+               the same split as every study): bars are cut to development BEFORE the detector sees them, and a bar at or past the holdout start
+               is refused (``HoldoutReadError``). Every reading the detector declares runs here (the primary and its pre-registered neighbours).
+               Cached per rule version and development span, so a night whose span did not move reuses it.
+  forward      the primary reading on the sessions after the row's ``registered`` day, as they arrive (walk-forward). The detector reads the
+               ``warmup_sessions`` before the first forward session as look-back only; ``first_signal`` stops it computing an outcome for any
+               earlier signal, so no holdout outcome is ever computed. There is no holdout path in this module at all: a holdout read goes through
+               ``backtest.core.holdout_once`` with a recorded owner approval.
+  fired today  the forward events whose signal day is the session (symbol, side, level, stop, target, rule), labelled RESEARCH.
+
+Every figure is net after costs (``costs``: one futures round trip, ``tomorrow_watchlist_stretch_study.fee_pct``; or equity delivery through
+``engine.equity_costs`` on Rs 1,00,000), as % of entry: n, win rate, mean, median, day-clustered t (``flag_pole_study.line``), both halves of
+development, by year and by market type (NIFTY's ``cup_handle_study.market_types`` on its own day closes).
+
+The tier (owner 8 Nov 2026: "we should not target 100 % accuracy from these results but should look for an edge that can help us"), per line on
+development, re-read every night:
+  PROVEN      n >= 30, mean > 0, t >= 3, both halves > 0, every neighbour reading's mean > 0, and Holm-adjusted p <= 0.05 with m = EVERY try the
+              library has counted (the studies' recorded tries in research_searches.jsonl / research_trials.jsonl plus the nightly rows of the
+              runtime trial ledger). May become an idea family only with certification and the owner's approval.
+  SMALL EDGE  n >= 30, mean > 0, t >= 2, both halves > 0, more than half of the neighbour readings > 0, and Benjamini-Hochberg q <= 0.10 over the
+              library's primary lines scored tonight (each fixed before any outcome). A labelled tilt or ranking input later, scored forward.
+  NO EDGE     anything else.
+  Walk-forward: a forward record of 30 or more trades with a mean <= 0 lowers the tier by one, said in its reasons.
+p is one-sided from the day-clustered t (normal approximation). There is no Hansen SPA test in the project; Holm over every counted try is the
+stated adjustment for PROVEN (conservative), BH over the registered primary lines for SMALL EDGE.
+
+Every rule x line x reading x layer (development, forward) is a try in the runtime trial ledger (``trial_ledger.register``: once per rule
+version, so the nightly re-read of the same rule adds no try; a changed rule is a new version and new tries).
+
+Output under the replay data root: ``backtest/research_rules/latest.json`` (what Backtest > Tuning shows through GET /api/ideas/research-loop
+``research_rules``), ``fired/<session>.json`` and the development cache ``dev/<rule>.json``.
+
+    python -m backtest.research_rules night --session 2026-11-09 [--max-minutes 45] [--rule FLAG_POLE]
+    python -m backtest.research_rules check          # validate the registry and import every detector (no data read)
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib
+import json
+import logging
+import math
+import os
+import sys
+import time as _time
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+REGISTRY = Path(__file__).resolve().parent / "studies" / "research_rules.yaml"
+STUDIES = REGISTRY.parent
+STRATEGIES = Path(__file__).resolve().parents[1] / "config" / "strategies.yaml"
+OUT = Path("backtest") / "research_rules"
+SCHEMA = "research_rules/1"
+STATUS = "NOT CERTIFIED"
+UNIVERSES = ("FNO_STOCKS", "NIFTY", "BANKNIFTY")
+TIMEFRAMES = {"day": None, "5minute": 5}
+COSTS = ("futures", "delivery")
+SIDES = ("both", "long", "short")
+REQUIRED = ("name", "title", "ticket", "source", "preregistration", "detector", "universe", "timeframe", "sides", "costs", "registered",
+            "warmup_sessions", "status")
+PRIMARY = "primary"
+MIN_N = 30
+PROVEN_T, EDGE_T = 3.0, 2.0
+HOLM_ALPHA, BH_Q = 0.05, 0.10
+DELIVERY_NOTIONAL = 100_000.0
+MIN_DEV_BARS = 60
+LAYERS = {"development": "UNDERLYING_REPLAY", "forward": "UNDERLYING_FORWARD"}
+PROVEN, SMALL_EDGE, NO_EDGE = "PROVEN", "SMALL EDGE", "NO EDGE"
+TIERS = (NO_EDGE, SMALL_EDGE, PROVEN)
+LABEL = ("RESEARCH · NOT CERTIFIED · paper, not advice. Development sessions (holdout never read) and forward sessions after each rule was fixed. "
+         "Net after costs (costs.yaml) as % of entry, on the underlying. F&O stocks are today's list, so survivorship is in every stock figure. "
+         "No idea, alert or order comes from a research rule.")
+TIER_BASIS = (f"PROVEN: n >= {MIN_N}, after-cost mean > 0, t >= {PROVEN_T:g}, both halves > 0, every neighbour reading > 0, Holm p <= {HOLM_ALPHA:g} "
+              f"over every try counted. SMALL EDGE: n >= {MIN_N}, mean > 0, t >= {EDGE_T:g}, both halves > 0, most neighbours > 0, BH q <= {BH_Q:g} "
+              f"over tonight's primary lines. A forward record of {MIN_N}+ trades with mean <= 0 lowers the tier one step.")
+_log = logging.getLogger(__name__)
+
+
+class RegistryError(ValueError):
+    """The registry file breaks a rule of its own header."""
+
+
+# ------------------------------------------------------------------------------------------------- the contract a detector implements
+
+@dataclass(frozen=True)
+class RuleInput:
+    """What a rule's detector reads. ``daily``: day bars (``session``, ``open``, ``high``, ``low``, ``close``, ``volume``), ascending; for an
+    intraday rule ``intraday``: {session: that session's bars} and ``bar_minutes``. ``first_signal``: no event (and no outcome) for a signal before
+    this day (the forward run's look-back is detection input only). ``readings``: "all" (development: the primary and its neighbours) or
+    "primary" (forward). ``schedule``: shared.session's loaded schedule (intraday rules)."""
+    symbol: str
+    daily: list
+    intraday: dict | None = None
+    bar_minutes: int | None = None
+    first_signal: date | None = None
+    readings: str = "all"
+    params: dict = field(default_factory=dict)
+    schedule: Any = None
+
+    def wants(self, reading: str) -> bool:
+        return self.readings == "all" or reading == PRIMARY
+
+    def scored(self, day: date) -> bool:
+        return self.first_signal is None or day >= self.first_signal
+
+
+def event(line: str, reading: str, side: int, signal_day: date, entry_day: date | None, level: float, stop: float | None, target: float | None,
+          gross_pct: float | None, outcome: str, entry_price: float | None = None, exit_price: float | None = None) -> dict:
+    """One signal of one reading. ``line``: what is scored as one result (e.g. "bull", "BREAKOUT|30"); ``reading``: "primary" or a neighbour's
+    name; ``side`` +1 long / -1 short; levels in real prices; ``gross_pct`` the trade's % on its side before costs, None while it is open
+    (``outcome`` "OPEN"); ``entry_price`` / ``exit_price`` for the delivery cost."""
+    return {"line": line, "reading": reading, "side": int(side), "signal_day": signal_day.isoformat(),
+            "entry_day": entry_day.isoformat() if entry_day else None, "level": _round(level), "stop": _round(stop), "target": _round(target),
+            "gross_pct": None if gross_pct is None else float(gross_pct), "outcome": outcome,
+            "entry_price": _round(entry_price), "exit_price": _round(exit_price)}
+
+
+def _round(x, digits: int = 4):
+    return None if x is None or not math.isfinite(float(x)) else round(float(x), digits)
+
+
+# ------------------------------------------------------------------------------------------------- the registry
+
+def _parse_yaml(path: Path) -> dict:
+    from config_cache import parse_yaml
+    return parse_yaml(path.read_bytes(), str(path)) or {}
+
+
+def load_registry(path: Path = REGISTRY, strategies: Path = STRATEGIES) -> dict:
+    """The registry, validated: every field of the header, a unique name, a known universe / timeframe / costs / sides, the pre-registration file
+    present, the nearest class a strategies.yaml class, the status NOT CERTIFIED. Raises RegistryError naming the row."""
+    body = _parse_yaml(Path(path))
+    if body.get("schema") != SCHEMA:
+        raise RegistryError(f"{path}: schema must be {SCHEMA}")
+    classes = set(((_parse_yaml(strategies).get("classes")) or {}).keys()) if strategies and Path(strategies).is_file() else None
+    seen, rows = set(), []
+    for i, row in enumerate(body.get("rules") or []):
+        name = (row or {}).get("name") or f"row {i + 1}"
+        missing = [k for k in REQUIRED if k not in (row or {})]
+        if missing:
+            raise RegistryError(f"{name}: missing {missing}")
+        if name in seen or not str(name).replace("_", "").isalnum() or name != str(name).upper():
+            raise RegistryError(f"{name}: names are unique UPPER_SNAKE")
+        seen.add(name)
+        if not row["universe"] or any(u not in UNIVERSES for u in row["universe"]):
+            raise RegistryError(f"{name}: universe must be from {UNIVERSES}")
+        if row["timeframe"] not in TIMEFRAMES or row["costs"] not in COSTS or row["sides"] not in SIDES:
+            raise RegistryError(f"{name}: timeframe {tuple(TIMEFRAMES)}, costs {COSTS}, sides {SIDES}")
+        if row["status"] != STATUS:
+            raise RegistryError(f"{name}: status must be {STATUS} (a certified rule is a strategies.yaml family, not a research row)")
+        if row["preregistration"] is not None and not (STUDIES / row["preregistration"]).is_file():
+            raise RegistryError(f"{name}: pre-registration {row['preregistration']} not found in {STUDIES}")
+        if ":" not in str(row["detector"]):
+            raise RegistryError(f"{name}: detector is module:function")
+        warm = row["warmup_sessions"]
+        if not (warm == "all" or (isinstance(warm, int) and not isinstance(warm, bool) and warm >= 0)):
+            raise RegistryError(f"{name}: warmup_sessions is a whole number >= 0 or 'all'")
+        reg = row["registered"]
+        row = {**row, "registered": reg if isinstance(reg, date) else date.fromisoformat(str(reg)), "params": dict(row.get("params") or {})}
+        if row.get("nearest_class") and classes is not None and row["nearest_class"] not in classes:
+            raise RegistryError(f"{name}: nearest_class {row['nearest_class']} is not a strategies.yaml class")
+        rows.append(row)
+    return {"night": dict(body.get("night") or {}), "rules": rows}
+
+
+def detector(row: dict) -> Callable[[RuleInput], list[dict]]:
+    module, fn = str(row["detector"]).split(":", 1)
+    return getattr(importlib.import_module(module), fn)
+
+
+def declared_tries(row: dict) -> list[tuple[str, str]]:
+    """(line, reading) pairs the detector declares (its ``tries`` attribute): every one is a try, whether or not it fires."""
+    return [tuple(x) for x in getattr(detector(row), "tries")]
+
+
+def _lf(raw: bytes) -> bytes:
+    return raw.replace(b"\r\n", b"\n")
+
+
+def rule_version(row: dict) -> str:
+    """Hash of the row, its pre-registration and its detector module's source: any change is a new version (and new tries)."""
+    digest = hashlib.sha256(json.dumps({k: v for k, v in row.items()}, sort_keys=True, default=str).encode())
+    if row["preregistration"]:
+        digest.update(_lf((STUDIES / row["preregistration"]).read_bytes()))
+    source = getattr(importlib.import_module(str(row["detector"]).split(":", 1)[0]), "__file__", None)
+    if source:
+        digest.update(_lf(Path(source).read_bytes()))
+    return digest.hexdigest()[:12]
+
+
+# ------------------------------------------------------------------------------------------------- data
+
+class HoldoutReadError(RuntimeError):
+    """A bar at or past the holdout start reached a development run."""
+
+
+class Data:
+    """The read-only view a night runs on: the backtest cache, the development split, the session's schedule."""
+
+    def __init__(self, cache, windows: dict, schedule, root: Path) -> None:
+        self.cache, self.windows, self.schedule, self.root = cache, windows, schedule, Path(root)
+        self.development = set(windows["development"])
+        self.holdout_from = windows["holdout_from"]
+
+    @classmethod
+    def load(cls, root: Path) -> "Data":
+        import shared.session
+        from backtest.core import load_config
+        from backtest.core.data import Cache
+        from backtest.tools import ema_cross_timeframes_study as study
+        from shared.contracts.kite_names import INDEX_SPOT_NAMES
+        config = load_config()
+        cache = Cache(root, config)
+        return cls(cache, study.study_windows(cache.bars("5minute", INDEX_SPOT_NAMES["NIFTY"])), shared.session.load(), root)
+
+    def symbols(self, universe: str) -> list[str]:
+        from shared.contracts.kite_names import INDEX_SPOT_NAMES
+        if universe in INDEX_SPOT_NAMES:
+            return [INDEX_SPOT_NAMES[universe]]
+        from backtest.tools import ema_cross_timeframes_study as study
+        return [s for s, _, group in study.universe(self.cache, self.root) if group == 1]
+
+    def daily(self, symbol: str) -> list:
+        return self.cache.daily(symbol)
+
+    def intraday(self, symbol: str, minutes: int) -> list:
+        return self.cache.bars(f"{minutes}minute", symbol)
+
+    def nifty_daily(self) -> list:
+        from shared.contracts.kite_names import INDEX_SPOT_NAMES
+        return self.daily(INDEX_SPOT_NAMES["NIFTY"])
+
+
+def _iso(b) -> str:
+    return b.session.isoformat()
+
+
+def development_input(row: dict, data: Data, symbol: str) -> RuleInput | None:
+    """The symbol's development bars only, cut before the detector sees any; a bar at or past the holdout start is refused."""
+    daily = [b for b in data.daily(symbol) if _iso(b) in data.development]
+    if data.holdout_from and any(_iso(b) >= data.holdout_from for b in daily):
+        raise HoldoutReadError(f"{symbol}: a day bar at or past the holdout start {data.holdout_from} reached the development run")
+    minutes = TIMEFRAMES[row["timeframe"]]
+    intraday = None
+    if minutes:
+        from backtest.core.data import by_session
+        intraday = {d: rows for d, rows in by_session(data.intraday(symbol, minutes)).items() if d.isoformat() in data.development}
+        if data.holdout_from and any(d.isoformat() >= data.holdout_from for d in intraday):
+            raise HoldoutReadError(f"{symbol}: an intraday bar at or past the holdout start reached the development run")
+        if not intraday:
+            return None
+    elif len(daily) < MIN_DEV_BARS:
+        return None
+    return RuleInput(symbol, daily, intraday, minutes, None, "all", row["params"], data.schedule)
+
+
+def forward_input(row: dict, data: Data, symbol: str, session: date) -> RuleInput | None:
+    """The primary reading on the sessions after ``registered`` up to ``session``, with ``warmup_sessions`` of look-back before them."""
+    reg = row["registered"]
+    bars = [b for b in data.daily(symbol) if b.session <= session]
+    first = next((i for i, b in enumerate(bars) if b.session > reg), None)
+    if first is None:
+        return None
+    warm = row["warmup_sessions"]
+    start = 0 if warm == "all" else max(0, first - int(warm))
+    minutes = TIMEFRAMES[row["timeframe"]]
+    intraday = None
+    if minutes:
+        from backtest.core.data import by_session
+        intraday = {d: rows for d, rows in by_session(data.intraday(symbol, minutes)).items() if reg < d <= session}
+        if not intraday:
+            return None
+    return RuleInput(symbol, bars[start:], intraday, minutes, bars[first].session, PRIMARY, row["params"], data.schedule)
+
+
+def market_of(nifty: list) -> dict[str, str]:
+    """NIFTY's market type per session from its own day closes up to that day (``cup_handle_study.market_types``)."""
+    from backtest.tools.cup_handle_study import market_types
+    words = {1: "up", -1: "down", 0: "sideways"}
+    kinds = market_types([b.close for b in nifty]) if nifty else []
+    return {b.session.isoformat(): words[int(k)] for b, k in zip(nifty, kinds)}
+
+
+# ------------------------------------------------------------------------------------------------- costs and scoring
+
+def cost_pct(row: dict, ev: dict, costs: dict, memo: dict) -> float:
+    """The rule's cost of one trade, % of entry."""
+    day = date.fromisoformat(ev["entry_day"] or ev["signal_day"])
+    if row["costs"] == "futures":
+        if day not in memo:
+            from backtest.tools.tomorrow_watchlist_stretch_study import fee_pct
+            memo[day] = fee_pct(costs, day)
+        return memo[day]
+    from backtest.core.engine import equity_costs
+    entry, exit_price = ev.get("entry_price"), ev.get("exit_price")
+    if not entry or not exit_price:
+        return float("nan")
+    qty = max(int(DELIVERY_NOTIONAL // entry), 1)
+    total = equity_costs(entry, exit_price, qty, "BUY" if ev["side"] > 0 else "SELL", costs["equity_delivery"])["total"]
+    return total / (entry * qty) * 100
+
+
+def priced(row: dict, events: list[dict], costs: dict) -> list[dict]:
+    memo: dict = {}
+    out = []
+    for ev in events:
+        if ev["gross_pct"] is None:
+            continue
+        net = ev["gross_pct"] - cost_pct(row, ev, costs, memo)
+        if math.isfinite(net):
+            out.append({**ev, "net_pct": net})
+    return out
+
+
+def _line(values: list[float], days: list[str]) -> dict:
+    from backtest.tools.flag_pole_study import line
+    return line(values, days)
+
+
+def score(trades: list[dict], half_cut: str | None, market: dict[str, str]) -> dict:
+    """n, days, mean, median, win %, t of the net; both halves; by year; by market type."""
+    net, days = [t["net_pct"] for t in trades], [t["signal_day"] for t in trades]
+    out = {"all": _line(net, days), "outcomes": dict(sorted(_count(t["outcome"] for t in trades).items()))}
+    if half_cut:
+        first = [t for t in trades if t["signal_day"] < half_cut]
+        second = [t for t in trades if t["signal_day"] >= half_cut]
+        out["halves"] = {"first": _line([t["net_pct"] for t in first], [t["signal_day"] for t in first]),
+                         "second": _line([t["net_pct"] for t in second], [t["signal_day"] for t in second]), "second_from": half_cut}
+    by_year, by_market = defaultdict(list), defaultdict(list)
+    for t in trades:
+        by_year[t["signal_day"][:4]].append(t)
+        by_market[market.get(t["signal_day"], "unknown")].append(t)
+    out["years"] = {y: _line([t["net_pct"] for t in v], [t["signal_day"] for t in v]) for y, v in sorted(by_year.items())}
+    out["market"] = {k: _line([t["net_pct"] for t in v], [t["signal_day"] for t in v]) for k, v in sorted(by_market.items())}
+    return out
+
+
+def _count(items) -> dict:
+    out: dict = defaultdict(int)
+    for x in items:
+        out[x] += 1
+    return out
+
+
+def one_sided_p(t: float | None) -> float | None:
+    return None if t is None else 0.5 * math.erfc(t / math.sqrt(2))
+
+
+def _positive(block: dict | None) -> bool:
+    return bool(block and block.get("n") and (block.get("mean") or 0) > 0)
+
+
+def tier_of(line: dict, neighbours: list[dict], holm_p: float | None, bh_q: float | None, forward: dict | None) -> dict:
+    """The line's tier with every check and the reasons it is not higher."""
+    a = line.get("all") or {}
+    halves = line.get("halves") or {}
+    t = a.get("t")
+    both = _positive(halves.get("first")) and _positive(halves.get("second"))
+    pos = sum(1 for n in neighbours if _positive(n))
+    common = {"n>=30": (a.get("n") or 0) >= MIN_N, "mean>0": (a.get("mean") or 0) > 0 and bool(a.get("n")), "both halves>0": both}
+    proven = {**common, "t>=3": t is not None and t >= PROVEN_T, "every neighbour>0": bool(neighbours) and pos == len(neighbours),
+              f"Holm p<={HOLM_ALPHA:g}": holm_p is not None and holm_p <= HOLM_ALPHA}
+    edge = {**common, "t>=2": t is not None and t >= EDGE_T, "most neighbours>0": bool(neighbours) and pos * 2 > len(neighbours),
+            f"BH q<={BH_Q:g}": bh_q is not None and bh_q <= BH_Q}
+    tier = PROVEN if all(proven.values()) else SMALL_EDGE if all(edge.values()) else NO_EDGE
+    missing = [k for k, ok in (proven if tier == SMALL_EDGE else edge).items() if not ok] if tier != PROVEN else []
+    reasons = [f"not {k}" for k in missing]
+    f = (forward or {}).get("all") or {}
+    if tier != NO_EDGE and (f.get("n") or 0) >= MIN_N and (f.get("mean") or 0) <= 0:
+        tier = TIERS[TIERS.index(tier) - 1]
+        reasons.append(f"forward record of {f['n']} trades has mean {f.get('mean')} % <= 0: one tier lower")
+    return {"tier": tier, "neighbours_positive": f"{pos}/{len(neighbours)}", "holm_p": holm_p, "bh_q": bh_q, "checks": {"proven": proven, "small_edge": edge},
+            "reasons": reasons}
+
+
+# ------------------------------------------------------------------------------------------------- tries
+
+def study_tries(ticket: str, searches: Path | None = None, register: Path | None = None) -> int:
+    """The tries the rule's own study recorded: its research_searches rows' combinations_tried, or its research_trials rows if more."""
+    from backtest import trial_ledger
+    folder = Path(trial_ledger.__file__).resolve().parent
+    searched = sum(int(r.get("combinations_tried") or 0) for r in trial_ledger.read_rows(searches or folder / "research_searches.jsonl")
+                   if r.get("ticket") == ticket)
+    registered = sum(1 for r in trial_ledger.read_rows(register or trial_ledger.STUDY_REGISTER) if r.get("ticket") == ticket)
+    return max(searched, registered)
+
+
+def trial_rows(row: dict, version: str, evaluated_at: str) -> list[dict]:
+    from backtest import trial_ledger
+    names = [f"{line} · {reading}" for line, reading in declared_tries(row)]
+    rows = trial_ledger.study_rows_for(row["ticket"], f"backtest.research_rules:{row['name']}", [LAYERS["development"]], evaluated_at, version,
+                                       row["name"], names)
+    rows += trial_ledger.study_rows_for(row["ticket"], f"backtest.research_rules:{row['name']}", [LAYERS["forward"]], evaluated_at, version,
+                                        row["name"], [f"{line} · {PRIMARY}" for line, reading in declared_tries(row) if reading == PRIMARY])
+    return [{**r, "source": "RESEARCH_RULE"} for r in rows]
+
+
+def nightly_tries(ledger: Path, name: str) -> int:
+    from backtest import trial_ledger
+    return sum(1 for r in trial_ledger.read_rows(ledger) if r.get("source") == "RESEARCH_RULE" and r.get("family") == name)
+
+
+# ------------------------------------------------------------------------------------------------- one rule
+
+def run_events(row: dict, inputs) -> list[dict]:
+    fn = detector(row)
+    out = []
+    for inp in inputs:
+        if inp is None:
+            continue
+        for ev in fn(inp):
+            out.append({**ev, "symbol": inp.symbol})
+    return out
+
+
+def development_block(row: dict, data: Data, costs: dict, market: dict) -> dict:
+    """Every line x reading on development, scored."""
+    dev = sorted(data.development)
+    half_cut = dev[len(dev) // 2] if dev else None
+    symbols = [s for u in row["universe"] for s in data.symbols(u)]
+    events = run_events(row, (development_input(row, data, s) for s in symbols))
+    trades = priced(row, events, costs)
+    groups: dict = defaultdict(list)
+    for t in trades:
+        groups[(t["line"], t["reading"])].append(t)
+    lines: dict = {}
+    for line, reading in declared_tries(row):
+        lines.setdefault(line, {})[reading] = score(groups.get((line, reading), []), half_cut, market)
+    return {"span": [dev[0], dev[-1]] if dev else None, "sessions": len(dev), "holdout_from": data.holdout_from, "symbols": len(symbols),
+            "signals": len(events), "lines": lines}
+
+
+def forward_block(row: dict, data: Data, costs: dict, market: dict, session: date) -> tuple[dict, list[dict]]:
+    """The primary reading after ``registered``, scored, and the session's signals."""
+    symbols = [s for u in row["universe"] for s in data.symbols(u)]
+    events = run_events(row, (forward_input(row, data, s, session) for s in symbols))
+    trades = priced(row, events, costs)
+    lines = {}
+    for line, reading in declared_tries(row):
+        if reading == PRIMARY:
+            lines[line] = score([t for t in trades if t["line"] == line], None, market)
+    fired = [ev for ev in events if ev["signal_day"] == session.isoformat()]
+    still_open = sum(1 for ev in events if ev["gross_pct"] is None)
+    return {"from": (row["registered"]).isoformat(), "to": session.isoformat(), "signals": len(events), "open": still_open, "lines": lines}, fired
+
+
+def _dev_key(row: dict, version: str, data: Data) -> str:
+    dev = sorted(data.development)
+    return hashlib.sha256(json.dumps([version, dev[:1], dev[-1:], len(dev), data.holdout_from], default=str).encode()).hexdigest()[:16]
+
+
+def run_rule(row: dict, data: Data, costs: dict, session: date, out_dir: Path) -> dict:
+    started = _time.monotonic()
+    version = rule_version(row)
+    nifty = data.nifty_daily()
+    dev_market = market_of([b for b in nifty if _iso(b) in data.development])
+    fwd_market = market_of([b for b in nifty if b.session <= session])
+    key = _dev_key(row, version, data)
+    cache_file = out_dir / "dev" / f"{row['name']}.json"
+    cached = _read_json(cache_file)
+    if cached and cached.get("key") == key:
+        dev, reused = cached["development"], True
+    else:
+        dev, reused = development_block(row, data, costs, dev_market), False
+        _write_json(cache_file, {"key": key, "version": version, "development": dev})
+    fwd, fired = forward_block(row, data, costs, fwd_market, session)
+    return {"name": row["name"], "title": row["title"], "ticket": row["ticket"], "source": row["source"], "preregistration": row["preregistration"],
+            "detector": row["detector"], "universe": row["universe"], "timeframe": row["timeframe"], "sides": row["sides"], "costs": row["costs"],
+            "registered": row["registered"].isoformat(), "nearest_class": row.get("nearest_class"), "status": STATUS, "version": version,
+            "state": "OK", "development": dev, "development_reused": reused, "forward": fwd, "fired": fired,
+            "seconds": round(_time.monotonic() - started, 1)}
+
+
+# ------------------------------------------------------------------------------------------------- the library's tiers
+
+def tiers(results: list[dict], library_tries: int) -> None:
+    """Adds ``tiers`` to every rule result: per line, its primary's tier (Holm over every counted try, BH over the primary lines)."""
+    from backtest.baseline import holm
+    from backtest.core.certify import bh_adjusted
+    primary_p = {}
+    for r in results:
+        for line, readings in ((r.get("development") or {}).get("lines") or {}).items():
+            if PRIMARY in readings:
+                primary_p[(r["name"], line)] = one_sided_p((readings[PRIMARY].get("all") or {}).get("t"))
+    every = {**{("try", i): 1.0 for i in range(max(0, library_tries - len(primary_p)))}, **primary_p}
+    adjusted = holm(every, HOLM_ALPHA)
+    q = bh_adjusted(primary_p) if primary_p else {}
+    for r in results:
+        r["tiers"] = {}
+        for line, readings in ((r.get("development") or {}).get("lines") or {}).items():
+            if PRIMARY not in readings:
+                continue
+            key = (r["name"], line)
+            neighbours = [(v.get("all") or {}) for k, v in readings.items() if k != PRIMARY]
+            fwd = ((r.get("forward") or {}).get("lines") or {}).get(line)
+            got = tier_of(readings[PRIMARY], neighbours, (adjusted.get(key) or (None,))[0], q.get(key), fwd)
+            got["primary"] = readings[PRIMARY].get("all")
+            got["forward"] = (fwd or {}).get("all")
+            r["tiers"][line] = got
+
+
+def fired_rows(results: list[dict]) -> list[dict]:
+    """The session's signals of every rule (primary reading), with the line's tier, n, after-cost mean and t. RESEARCH."""
+    out = []
+    for r in results:
+        for ev in r.get("fired") or []:
+            t = (r.get("tiers") or {}).get(ev["line"]) or {}
+            p = t.get("primary") or {}
+            out.append({"label": "RESEARCH", "rule": r["name"], "title": r["title"], "symbol": ev["symbol"], "line": ev["line"],
+                        "side": "long" if ev["side"] > 0 else "short", "level": ev["level"], "stop": ev["stop"], "target": ev["target"],
+                        "signal_day": ev["signal_day"], "entry_day": ev["entry_day"], "outcome": ev["outcome"], "tier": t.get("tier", NO_EDGE),
+                        "n": p.get("n"), "mean_net_pct": p.get("mean"), "t": p.get("t")})
+    order = {PROVEN: 0, SMALL_EDGE: 1, NO_EDGE: 2}
+    return sorted(out, key=lambda x: (order.get(x["tier"], 3), x["rule"], x["symbol"]))
+
+
+# ------------------------------------------------------------------------------------------------- the night
+
+def out_dir(root: Path | None = None) -> Path:
+    if root is None:
+        from backtest.tools.forward_paper_trial import default_root
+        root = default_root()
+    return Path(root) / OUT
+
+
+def _read_json(path: Path) -> dict | None:
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _write_json(path: Path, body: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(body, indent=1, sort_keys=True, default=str), encoding="utf-8")
+    tmp.replace(path)
+
+
+def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, ledger: Path, max_minutes: float | None = None,
+          only: str | None = None, now: Callable[[], datetime] | None = None) -> dict:
+    """Every registry row, least recently run first, inside ``max_minutes``; a rule left over keeps its last result (WAITING_BUDGET); a failed rule
+    is recorded FAILED with its reason and the next one still runs. Writes latest.json and fired/<session>.json; registers the tries."""
+    from backtest import trial_ledger
+    clock = now or (lambda: datetime.now(timezone.utc))
+    started = _time.monotonic()
+    budget = float(max_minutes if max_minutes is not None else registry["night"].get("max_minutes", 45))
+    previous = {r["name"]: r for r in ((_read_json(out / "latest.json") or {}).get("rules") or [])}
+    rows = [r for r in registry["rules"] if not only or r["name"] == only]
+    rows.sort(key=lambda r: ((previous.get(r["name"]) or {}).get("ran_at") or "", r["name"]))
+    results, stopped = [], None
+    for row in rows:
+        if stopped is None and results and (_time.monotonic() - started) / 60 >= budget:
+            stopped = f"tonight's {budget:g}-minute budget is spent: this rule runs first next night"
+        if stopped:
+            kept = previous.get(row["name"]) or {"name": row["name"], "title": row["title"], "status": STATUS}
+            results.append({**kept, "state": "WAITING_BUDGET", "reason": stopped, "fired": []})
+            continue
+        try:
+            got = run_rule(row, data, costs, session, out)
+            got["ran_at"] = clock().isoformat(timespec="seconds")
+            trial_ledger.register(trial_rows(row, got["version"], session.isoformat()), ledger)
+            results.append(got)
+            print(f"{row['name']}: {got['seconds']} s, development {'reused' if got['development_reused'] else 'run'}, "
+                  f"{len(got['fired'])} fired on {session}", flush=True)
+        except HoldoutReadError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - one broken rule is recorded and the library goes on; the job still exits 1
+            _log.warning("research_rule_failed rule=%s error=%s", row["name"], type(exc).__name__)
+            results.append({"name": row["name"], "title": row["title"], "status": STATUS, "state": "FAILED",
+                            "reason": f"{type(exc).__name__}: {exc}", "fired": []})
+    library = sum(study_tries(r["ticket"]) + nightly_tries(ledger, r["name"]) for r in registry["rules"])
+    tiers([r for r in results if r.get("state") in ("OK", "WAITING_BUDGET")], library)
+    fired = fired_rows([r for r in results if r.get("state") == "OK"])
+    body = {"schema": SCHEMA, "label": LABEL, "status": STATUS, "session": session.isoformat(), "built_at": clock().isoformat(timespec="seconds"),
+            "minutes": round((_time.monotonic() - started) / 60, 2), "budget_minutes": budget, "tries_counted": library, "tier_basis": TIER_BASIS,
+            "development": {"span": [min(data.development), max(data.development)] if data.development else None, "holdout_from": data.holdout_from,
+                            "holdout": "never read"},
+            "rules": [{k: v for k, v in r.items() if k != "fired"} | {"fired_today": len(r.get("fired") or [])} for r in results],
+            "fired": fired, "orders": "none: research rules never make an idea, an alert or an order"}
+    _write_json(out / "latest.json", body)
+    _write_json(out / "fired" / f"{session.isoformat()}.json", {"schema": SCHEMA, "label": "RESEARCH", "session": session.isoformat(), "fired": fired})
+    return body
+
+
+# ------------------------------------------------------------------------------------------------- the read (Backtest > Tuning)
+
+def view(root: Path | None = None) -> dict:
+    """What GET /api/ideas/research-loop carries as ``research_rules``: per rule its tiers (n, after-cost mean, t), development and forward
+    figures, and the session's fired list. Read only; UNAVAILABLE with the reason when the night has not run. Parsed once per file state
+    (config_cache.memo_by_stat); callers never change the result."""
+    from config_cache import memo_by_stat
+    path = out_dir(root) / "latest.json"
+    return memo_by_stat(("t3231_research_rules_view", str(path)), [path], lambda: _view_of(_read_json(path)))
+
+
+def _view_of(body: dict | None) -> dict:
+    if not body or body.get("schema") != SCHEMA:
+        return {"state": "UNAVAILABLE", "label": LABEL, "reason": "the research rules have not run yet (nightly job research_rules)"}
+    rules = []
+    for r in body.get("rules") or []:
+        dev = r.get("development") or {}
+        rules.append({"name": r.get("name"), "title": r.get("title"), "ticket": r.get("ticket"), "state": r.get("state"), "reason": r.get("reason"),
+                      "status": r.get("status", STATUS), "universe": r.get("universe"), "timeframe": r.get("timeframe"), "costs": r.get("costs"),
+                      "registered": r.get("registered"), "nearest_class": r.get("nearest_class"), "seconds": r.get("seconds"),
+                      "development": {k: dev.get(k) for k in ("span", "sessions", "symbols", "signals")},
+                      "forward": {k: (r.get("forward") or {}).get(k) for k in ("from", "to", "signals", "open")},
+                      "tiers": r.get("tiers") or {}, "lines": {line: {"years": (x.get(PRIMARY) or {}).get("years"), "market": (x.get(PRIMARY) or {}).get("market"),
+                                                                       "halves": (x.get(PRIMARY) or {}).get("halves")}
+                                                                for line, x in (dev.get("lines") or {}).items()},
+                      "fired_today": r.get("fired_today", 0)})
+    return {"state": "OK", **{k: body.get(k) for k in ("label", "status", "session", "built_at", "minutes", "budget_minutes", "tries_counted",
+                                                        "tier_basis", "development", "fired", "orders")}, "rules": rules}
+
+
+# ------------------------------------------------------------------------------------------------- entry
+
+def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process entry; night() carries the logic
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    n = sub.add_parser("night")
+    n.add_argument("--session", required=True, type=date.fromisoformat)
+    n.add_argument("--max-minutes", type=float)
+    n.add_argument("--rule")
+    sub.add_parser("check")
+    args = parser.parse_args(argv)
+    registry = load_registry()
+    if args.cmd == "check":
+        for row in registry["rules"]:
+            print(f"{row['name']}: {len(declared_tries(row))} tries declared, version {rule_version(row)}")
+        return 0
+    from backtest.core import data_root, load_config
+    from backtest.tools import ema_cross_timeframes_study as study
+    from backtest import trial_ledger
+    from option_charges import load_costs
+    root = data_root(load_config())
+    if root is None:
+        print("no replay data root found", file=sys.stderr)
+        return 2
+    study.lower_priority()
+    body = night(args.session, Data.load(root), registry=registry, costs=load_costs(), out=out_dir(root), ledger=trial_ledger.ledger_path(root),
+                 max_minutes=args.max_minutes, only=args.rule)
+    print(f"research rules: {len(body['rules'])} rules in {body['minutes']} min, {len(body['fired'])} fired on {body['session']}, "
+          f"{body['tries_counted']} tries counted", flush=True)
+    return 1 if any(r.get("state") == "FAILED" for r in body["rules"]) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
