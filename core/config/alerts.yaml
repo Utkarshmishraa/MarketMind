@@ -122,6 +122,7 @@ alert_filter:
   # The rising bar on top of level E, owner 7 Nov 2026: "Yes, add it", to reach 5-10 alerts a day. After `after` alerts passed this session, an alert needs a confidence label whose low end is at least low_pct. Not a first-come cap: a strong alert still passes late.
   # A label that says too few does not pass a raised bar (decided with the owner's pick: "too few" is no evidence, and alert-quality gates fail closed). Counted from the notify log by shared.session's day: resets each session, a restart recounts, no time rule of its own. Below the bar: recorded, and on the quiet list with the bar and the label in plain words.
   # Measured, backtest.tools.alert_filter_read 7 Nov: 5.0 alerts a day (5.0 on later sessions), first target 52 %, R +0.07, Rs +427 a lot, n 27 priced alerts on later sessions. In-sample, the steps chosen on those same sessions, with no random-pick test; one rising month. UNCALIBRATED. The nightly label table can move the bands, so the day's count can move with them.
+  # What these values do on the 6 Nov table: no level E label has a low of 20 % or more (engine stock calls 15-70, staged stock calls 10-75, My strategy stock calls 5-70; puts say too few), so until the bands narrow the bar works as the session's first 5 alerts and then none. The figures above are those first 5.
   rising_bar:
     - {after: 5, low_pct: 20}
     - {after: 8, low_pct: 25}
