@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `d1a6a2eb` | 7 Nov 16:05 IST | deploy/gate of d1a6a2eb, check passed |
-| broker | `d1a6a2eb` | 7 Nov 16:05 IST | deploy/gate of d1a6a2eb, check passed |
+| ai | `741ed8c4` | 8 Nov 03:36 IST | deploy/gate of 741ed8c4, check passed |
+| broker | `741ed8c4` | 8 Nov 03:36 IST | deploy/gate of 741ed8c4, check passed |
 | collector | `d2c18e4a` | 7 Nov 09:34 IST | deploy collector d2c18e4a, check passed |
-| ideas | `d1a6a2eb` | 7 Nov 16:05 IST | deploy/gate of d1a6a2eb, check passed |
-| jobs | `d1a6a2eb` | 7 Nov 16:05 IST | deploy/gate of d1a6a2eb, check passed |
-| market-data | `d1a6a2eb` | 7 Nov 16:05 IST | deploy/gate of d1a6a2eb, check passed |
-| trades | `d1a6a2eb` | 7 Nov 16:05 IST | deploy/gate of d1a6a2eb, check passed |
-| web | `d1a6a2eb` | 7 Nov 16:05 IST | deploy/gate of d1a6a2eb, check passed |
+| ideas | `741ed8c4` | 8 Nov 03:36 IST | deploy/gate of 741ed8c4, check passed |
+| jobs | `741ed8c4` | 8 Nov 03:36 IST | deploy/gate of 741ed8c4, check passed |
+| market-data | `741ed8c4` | 8 Nov 03:36 IST | deploy/gate of 741ed8c4, check passed |
+| trades | `741ed8c4` | 8 Nov 03:36 IST | deploy/gate of 741ed8c4, check passed |
+| web | `741ed8c4` | 8 Nov 03:36 IST | deploy/gate of 741ed8c4, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 8 Nov 03:36 IST · `741ed8c4` · deployed, check passed · T-3225, T-3230
 - 7 Nov 16:05 IST · `d1a6a2eb` · deployed, check passed · T-3214, T-3215, T-3216, T-3217, T-3218, T-3219, T-3220, T-3221
 - 7 Nov 14:50 IST · `98bcd5ad` · deployed, check passed · T-3200, T-3207, T-3211, T-3213
 - 7 Nov 13:24 IST · `6479264d` · deployed, check passed · every service at 6479264d; no ticket names this commit
 - 7 Nov 09:34 IST · `d2c18e4a` · collector deployed, check passed · collector at d2c18e4a; no ticket names this commit
-- 7 Nov 09:33 IST · `d2c18e4a` · deployed, check passed · T-3131, T-3177, T-3185
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (96):
