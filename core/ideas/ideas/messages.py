@@ -33,10 +33,19 @@ STAGED_EVENTS = {"APPROACHING", "WATCHLIST", "IDEA", "ACTIVATED", "IDEA_EXPIRED"
 # T-1224), so no line suggests it. Every follow-up is an idea event: stored once per event_id and routed through the
 # inbox to the one alert service (in-app only; nothing is forwarded outside the app).
 NO_TRADE_YET = "⏸ No trade yet: the engine is waiting for its entry level; there is nothing to act on until an entry alert."
+EXIT_PLAN_PREFIX = "Plan: "
 WHOLE_PLAN = "The plan tracks the whole position to the next target or the stop; exit or hold is your decision."
 FOOTER = ("Market Inteli Assist · UNPROVEN rules: no validated edge; the card shows the backtest n and its sign after costs "
           "(do not trade on this message alone) · most retail F&O traders lose money (SEBI FY25: 91%) · "
           "Education, not advice · no orders placed")
+
+
+def exit_plan_line(targets: list, stop: float, held_until: str | None = None, tick: float = 0.05) -> str:
+    """Owner 7 Nov 2026: "user should exit at levels if its reached". The plain exit on every option alert and its card, with both levels. A row held for sessions says when its plan ends; a stop of one tick says what it is (T-3199)."""
+    words = f"stop {rupee_price(stop)}" + (" (a far backstop: the whole premium is at risk)" if stop <= tick else "")
+    target = f"target {rupee_price(targets[0])}" if targets else "the plan's end"
+    until = f", or the plan's end on {held_until}" if held_until and targets else ""
+    return f"{EXIT_PLAN_PREFIX}exit at {target} or {words}{until}; holding longer is your own call."
 
 
 def _if_reached(event_price: float, targets: list, stop: float) -> str:

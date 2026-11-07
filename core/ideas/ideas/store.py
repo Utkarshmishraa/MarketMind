@@ -15,10 +15,10 @@ from typing import Iterator
 from shared.contracts.event_kinds import STOP_HIT_KINDS, closes_idea
 from ideas import rule_version
 from ideas.ideas.level_check import ENTRY_TYPES, levels_issue
-from ideas.ideas.lifecycle import STAGED_FAMILIES, Idea, IdeaEvent, event_id_for, instant_key, stable_id
+from ideas.ideas.lifecycle import HOLD_UNTIL, STAGED_FAMILIES, Idea, IdeaEvent, event_id_for, instant_key, stable_id
 from ideas.ideas.entries import late_words
 from ideas.ideas.messages import (DERIVATION_KEY, IDEA_LINES_KEY, LATE_DETAIL_KEY, LEVELS_CORRECTED_EVENT, MISSED_DETAIL_KEY,
-                                  NOT_OFFERED_EVENT, render)
+                                  NOT_OFFERED_EVENT, exit_plan_line, render)
 from shared.contracts.money import rupee_price
 from ideas.ideas import first_sight, my_strategies, paper_trials
 from shared.contracts.kite_names import index_root
@@ -1308,6 +1308,10 @@ class IdeaStore:
                     if trial:
                         lines.append(paper_trials.LABEL)
                         payload["paper_trial"] = {"label": paper_trials.LABEL, "ticket": paper_trials.BY_FAMILY[idea.family].ticket}
+                    if not test and not trial and event.type in ENTRY_TYPES and idea.kind == "OPTION" and idea.stop is not None:   # owner 7 Nov: levels are the plan; on the alert, the card and the message
+                        exit_line = exit_plan_line(list(idea.targets or ()), float(idea.stop), idea.exit_state.get(HOLD_UNTIL))
+                        lines.append(exit_line)
+                        message = f"{message}\n{exit_line}"
                     if lines:
                         payload[IDEA_LINES_KEY] = lines
                     created.append(self.inbox.accept_in(
