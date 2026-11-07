@@ -100,7 +100,6 @@ CREATE TABLE IF NOT EXISTS idea_own_levels (
 OWN_LEVELS_KEY = "own_levels"   # event detail: this event was decided on the idea's stored levels
 OWN_LEVELS_REASON = "decided on this idea's own stored levels; a later pass under newer rules derives it differently"
 OWN_LEVELS_OPEN_MAX = 200   # T-1491: a bound on one pass's read; the live count is 16
-ON_LIST_REREAD_S = 60.0     # T-3216: how long a read of the evening list is kept (technical: one small read a minute)
 # T-1491: a pre-entry notice stage of a staged idea; a re-derivation may drop or gain it (history_check ignores it)
 NOTICE_STAGES = frozenset({"APPROACHING", first_sight.SETUP_SEEN})
 # T-365 (P-001 / K-003 / K-004): provenance stamp columns on idea_events (additive) and the quarantine of events a live
@@ -416,7 +415,6 @@ class IdeaStore:
         # T-2940: idea_id -> (stamp of its stored events, compact events, re-entry fact); EVENTS_MEMO_MAX ideas
         self._events_memo: dict[str, tuple] = {}
         self._events_memo_lock = threading.Lock()
-        self._on_list_memo: dict[str, tuple] = {}   # T-3216: session -> (read at, the evening list's body or None)
         self.inbox = Inbox(self.database_path, test=mode == "REPLAY")
         # T-229: () -> (catalogue rows | None, loaded_at | None) from the cached Kite instrument list (never a fetch).
         self.catalogue_source = None
@@ -856,22 +854,19 @@ class IdeaStore:
 
     def _on_tonights_list(self, idea: Idea) -> dict | None:
         """T-3216: the fact for ``idea`` when its share (a stock idea) or underlying (an option idea) is a pick of the
-        evening list for its session (the paper-ledger file the jobs container writes, read only), else None. The list is
-        re-read at most every ON_LIST_REREAD_S, so the morning rebuild (T-3190) is seen; an unreadable file is no fact."""
+        evening list for its session (the paper-ledger file the jobs container writes, read only), else None. Read when
+        the idea's first entry event is saved (one keyed row, a few new ideas a pass), so the list as it stands then,
+        the morning rebuild (T-3190) included; an unreadable file is no fact, never a failed save."""
         from ideas import tomorrow_watchlist_read as watchlist
         from ideas.paper_ledger import PaperLedger, ledger_path
-        day, mark = idea.opened_session.isoformat(), clk.monotonic()
-        kept = self._on_list_memo.get(day)
-        if kept is None or mark - kept[0] > ON_LIST_REREAD_S:
-            try:
-                row = watchlist.read(PaperLedger(ledger_path(self.database_path)), day)
-            except Exception as exc:  # noqa: BLE001 - a display fact: unreadable is no fact, never a failed save
-                _log.warning("idea_on_list_unreadable session=%s error=%s", day, type(exc).__name__)
-                row = None
-            kept = (mark, row["body"] if row else None)
-            self._on_list_memo = {day: kept}
+        day = idea.opened_session.isoformat()
+        try:
+            row = watchlist.read(PaperLedger(ledger_path(self.database_path)), day)
+        except Exception as exc:  # noqa: BLE001 - a display fact: unreadable is no fact, never a failed save
+            _log.warning("idea_on_list_unreadable session=%s error=%s", day, type(exc).__name__)
+            row = None
         underlying = (idea.contract or {}).get("underlying") if isinstance(idea.contract, dict) else None
-        return watchlist.on_list_fact(kept[1], idea.symbol, underlying)
+        return watchlist.on_list_fact(row["body"] if row else None, idea.symbol, underlying)
 
     def _entry_stamp(self, idea: Idea, event, gate_config) -> dict:
         """Regime and the risk-gate verdict as known when MIA detected the entry (never recomputed later)."""
