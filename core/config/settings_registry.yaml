@@ -314,6 +314,78 @@ settings:
     retrieved: '2026-10-22'
   note: 'T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal. CM_CAS.open resolves to 09:15 in config/session_schedule.yaml (NSE-CAS-2026-08 era).'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.pullback_read_run
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: enabled
+  default: true
+  label: 'Pullback read: on or off'
+  meaning: 'OWNER DECISION 7 Nov 2026 (docs/DECISIONS.md, AI assists on live positions): a held position near its 20 EMA in a trend the same way starts one AI read of the rule facts. No edge was found at the line (ema-pullback-stops.txt); every read is scored and states its record. false stops new reads; stored reads stay. It starts a read, never an order or a gate.'
+  unit: true/false
+  range: 'true / false'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'trades/pullback_read.py PullbackWatch.tick.'
+  decided_by: USER
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the owner''s switch.'
+- id: rules.pullback_read_band_atr
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: band_atr
+  default: 0.5
+  label: 'Pullback read: how near the line, in ATR'
+  meaning: 'Owner 7 Nov 2026: within this many ATR of the 5 or 15 minute 20 EMA starts a read; the same distance past the line is the level that proves it wrong. The study''s definition, fixed before any result was read; no edge found, so it starts a read only.'
+  unit: ATR
+  range: '0.1 to 2'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'shared/contracts/ema_pullback.py near.'
+  decided_by: USER
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: owner''s value, tested as no better than a random time.'
+- id: rules.pullback_read_add_cap_lots
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: add_cap_lots
+  default: 1
+  label: 'Pullback read: hard cap on an add suggestion, in lots'
+  meaning: 'Owner 7 Nov 2026 asked for a hard cap and the label UNCALIBRATED. A read naming more lots than this is rejected and says so; 0 offers no add. The tested add had a worst day 86 % larger. It is words for the owner to weigh, never an order.'
+  unit: lots
+  range: '0 to 20'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ai/src/aiad/intelligence/pullback.py check_answer.'
+  decided_by: LEAD
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: 1 is the lead''s cautious starting value, no replay behind it.'
+- id: rules.pullback_read_ai_limit_seconds
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: ai_limit_seconds
+  default: 120
+  label: 'Pullback read: the stated time limit for the AI'
+  meaning: 'Past this the read says AI read not available and the rule facts stand. Queue wait and model time together.'
+  unit: seconds
+  range: '10 to 300'
+  risk_class: DISPLAY
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  enforcement_evidence: 'ai/src/aiad/api/pullback_routes.py create_read.'
+  decided_by: LEAD
+  how_to_change: 'Edit the file.'
+  note: 'Operations value; no exchange, SEBI or broker source applies.'
 - id: rules.my_strategies_run
   group: rules
   source:
