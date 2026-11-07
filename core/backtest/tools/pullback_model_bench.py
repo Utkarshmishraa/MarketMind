@@ -67,7 +67,7 @@ import shared.session
 from shared.contracts import ema_pullback as rule
 from shared.contracts import option_facts
 from shared.contracts.pullback_features import F, FEATURES, Bars, DayTable, Market, assemble, at_trigger, bars_of, day_facts, day_table, frame_context, market_facts, market_of
-from shared.contracts.kite_names import index_spot_name, is_index
+from shared.contracts.kite_names import index_root, index_spot_name, is_index
 from shared.contracts.session_date import IST
 
 TICKET = "T-3207"
@@ -718,7 +718,7 @@ def _pricing(name: str) -> Any:
 
 
 def _root(name: str) -> str:
-    return {"NIFTY_50": "NIFTY", "NIFTY_BANK": "BANKNIFTY", "NIFTY_FIN_SERVICE": "FINNIFTY", "NIFTY_MID_SELECT": "MIDCPNIFTY", "NIFTY_NEXT_50": "NIFTYNXT50"}.get(name, name)
+    return index_root(name) or name
 
 
 def _index_names() -> list[str]:

@@ -18,7 +18,7 @@ FEATURES = ("depth_atr", "close_vs_line", "closed_back", "vol_log_ratio", "vol_m
             "ema_slope", "daily_gap", "daily_same", "weekly_gap", "weekly_same", "nifty_same", "nifty_dist", "nifty_day_pct", "atr_bp",
             "day_atr_pct", "gap", "to_year_extreme", "from_year_opposite", "rsi", "is_short")
 F = {name: k for k, name in enumerate(FEATURES)}
-SESSION_MINUTES = 375.0   # the scale of "time left" the models were fitted on: a regular session's length, not a clock rule
+TIME_LEFT_UNIT = 375.0   # the unit "time left" was fitted in (minutes per unit); a model constant, not a session rule: time left comes from shared.session
 
 
 class Bars(NamedTuple):
@@ -168,8 +168,8 @@ def assemble(*, sign: int, line: np.ndarray, atr: np.ndarray, reach: np.ndarray,
         out[:, F["closed_back"]] = (sign * (price - line) > 0).astype(float)
         out[:, F["vol_log_ratio"]] = np.where(vol_ok, np.log(np.where(vol_ok, vol_recent / np.where(vol_ok, vol_prior, 1.0), 1.0)), np.nan)
         out[:, F["vol_missing"]] = (~vol_ok).astype(float)
-        out[:, F["minutes_left"]] = left / SESSION_MINUTES
-        out[:, F["sqrt_left"]] = np.sqrt(left / SESSION_MINUTES)
+        out[:, F["minutes_left"]] = left / TIME_LEFT_UNIT
+        out[:, F["sqrt_left"]] = np.sqrt(left / TIME_LEFT_UNIT)
         out[:, F["trend_age"]] = np.log1p(age)
         out[:, F["trend_gap"]] = sign * (e20 - e50) / atr
         out[:, F["ema_slope"]] = sign * (e20 - e20_before) / atr
