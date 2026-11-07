@@ -121,6 +121,10 @@ NOT_RUN = {
 }
 
 
+BAN_UNKNOWN = ("ban list unknown at open: no record shows this day's F&O ban list was held before the open, so the gate "
+               "kept stock options closed all day and this replay under-counts them")
+
+
 class RefusedInFreeze(SystemExit):
     pass
 
@@ -210,6 +214,9 @@ def rewind(db: Path, session: date, start: datetime) -> dict:
                     cur = conn.execute(f"DELETE FROM {table} WHERE ts_epoch({column}) >= ? AND as_of_date NOT IN"
                                        f" ({marks})", (cutoff, *sorted(known)))
                     report["deleted"][table] = cur.rowcount
+            if "fno_ban_list_loads" in tables:   # T-3182: the gate still fails closed; the run says so
+                held = conn.execute("SELECT 1 FROM fno_ban_list_loads WHERE as_of_date = ?", (day,)).fetchone()
+                report["ban_list_known_at_open"] = held is not None
         for table, column, kind in REWIND:
             if table not in tables:
                 continue
@@ -634,6 +641,7 @@ def run(args) -> dict:
         "schema": SCHEMA, "label": f"{LABEL}: replay of {session} (TEST / HISTORICAL REPLAY, not live)",
         "session": session.isoformat(), "window": {"start": start.isoformat(), "end": end.isoformat()},
         "status": "ABORTED" if aborted else "DATA_GAP" if gaps else "CLEAR", "aborted": aborted,
+        "warnings": [BAN_UNKNOWN] if rewound.get("ban_list_known_at_open") is False else [],
         "inputs": {"orchestrator_db": str(source_db), "data_dir": str(data_dir), "gate_cache": str(gate_db),
                    "tapes": [str(p) for p in tapes], "catalogue": catalogue.source},
         "option_bars": {"source": option_bars,

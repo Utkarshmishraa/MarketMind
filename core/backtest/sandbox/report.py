@@ -453,6 +453,21 @@ def quiet_windows(live_db: Path, sim_events: list[dict], start: datetime, end: d
 
 # ----------------------------------------------------------------------------- the report
 
+# T-3182: a replay this far from what live alerted is not a plain "finished" (4 Nov: 5 alerts against 186). UNCALIBRATED: a
+# line for "far", no trading value; below MIN_LIVE_ALERTS live alerted too little to judge by a share.
+FAR_FROM_LIVE_SHARE = 0.5
+MIN_LIVE_ALERTS = 10
+
+
+def far_from_live(sim_alerts: int, live_alerts: int | None) -> str | None:
+    """The plain warning when the replay's alerts are far from live's, in either direction, else None."""
+    if live_alerts is None or max(sim_alerts, live_alerts) < MIN_LIVE_ALERTS:
+        return None
+    if min(sim_alerts, live_alerts) >= FAR_FROM_LIVE_SHARE * max(sim_alerts, live_alerts):
+        return None
+    return f"far from live: {sim_alerts} alerts in this replay against {live_alerts} live; do not read it as that day"
+
+
 def gap_summary(gaps: list[dict]) -> dict:
     kinds = Counter(":".join(g["key"].split(":")[:2]) if g["key"].count(":") >= 2 else g["key"].split(":")[0]
                     for g in gaps)
@@ -503,6 +518,8 @@ def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = No
         quiet = quiet_windows(live_path, run["events"], start, end)
 
     sim_counts = Counter(e["stream"] for e in run["events"])
+    far = far_from_live(sum(1 for i in sim["ideas"] if i["entered"]),
+                        sum(1 for i in live["ideas"] if i["entered"]) if live_path is not None else None)
     report = {
         "schema": SCHEMA, "label": banner(session.isoformat()), "simulated": True, "basis": "PAPER",
         "orders": "none: decision support only, nothing here places, modifies or cancels an order",
@@ -511,7 +528,8 @@ def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = No
                 "fingerprint": manifest.get("fingerprint"), "events": len(run["events"]),
                 "events_by_stream": dict(sorted(sim_counts.items())), "passes": manifest.get("passes"),
                 "timing": manifest.get("timing"), "lanes_not_run": manifest.get("lanes_not_run"),
-                "guard_violations": manifest.get("guard_violations")},
+                "guard_violations": manifest.get("guard_violations"),
+                "warnings": [*(manifest.get("warnings") or []), *([far] if far else [])]},
         "data_gaps": gap_summary(manifest.get("data_gaps") or []),
         "sim": {"basis": SIM_BASIS, "alerts": [i for i in sim["ideas"] if i["entered"]],
                 "watch_only": [i for i in sim["ideas"] if not i["entered"]],
@@ -566,6 +584,7 @@ def markdown(report: dict) -> str:
            f"Run: status **{report['run']['status']}**, {report['run']['events']} events, passes "
            f"{(report['run']['passes'] or {}).get('total')}, window {_hm(report['window']['start'])}-"
            f"{_hm(report['window']['end'])} IST, fingerprint `{str(report['run']['fingerprint'])[:16]}`.", "",
+           *[f"**Warning: {w}.**\n" for w in report["run"].get("warnings") or []],
            f"## Data gaps ({gaps['state']}: {gaps['total']})", ""]
     out += [f"- {k}: {v}" for k, v in gaps["by_kind"].items()] or ["- none"]
     out += ["", f"## Trades, stops and targets (SIMULATED, paper)", "",
