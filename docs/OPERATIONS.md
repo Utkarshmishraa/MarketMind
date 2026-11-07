@@ -322,6 +322,13 @@ bars, `GET /api/market/recorded`, no Kite call) and what it touches. Code: `ai/s
 `core/broker/src/services/news_briefing.py`, `core/web/components/ai/news/StoryBriefing.tsx`. A machine needs
 `ollama pull nomic-embed-text` once; without it meaning search answers "unavailable", keyword search and everything else stay.
 
+T-3220 (owner 7 Nov 2026): the news clock (`ai/src/aiad/news/job.py`) runs whenever the ai container runs, at one cadence
+at every hour (AIAD_NEWS_INTERVAL_SECONDS, default 900, never under 300), weekends and holidays included; it reads no
+session rule and calls no broker (public RSS only). Only the night rest pauses it (the whole stack stops). Every item goes
+through the one sanitiser, `ai/src/aiad/knowledge/sanitize.py` (markup and scripts, unicode, tracking links, instructions
+to an AI, e-mail and phone numbers, length), in the collector and in `knowledge.store.ingest_document`; a run's
+`dropped` counts what it refused. The news store finds a story by its link or its content hash (`news_fingerprints`).
+
 Measured on this PC, 6 Nov 2026 off-market, 3,600 real stories, RTX 5070 Ti laptop 12 GB:
 
 | What | Result |

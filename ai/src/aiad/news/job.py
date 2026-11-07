@@ -24,11 +24,21 @@ _started = False
 _start_lock = threading.Lock()
 
 
+log = logging.getLogger(__name__)   # routed through shared logging by the service setup
+
+DEFAULT_INTERVAL_SECONDS = 900
+MIN_INTERVAL_SECONDS = 300   # T-3220: polite to the publishers' feeds at every hour of the day
+
+
 def interval_seconds() -> int:
+    """T-3220 (owner 7 Nov 2026: news is gathered whenever the system is on): ONE cadence at every hour, in and out of
+    a session, at night, on weekends and holidays. No time of day, session or calendar rule is read here on purpose: the
+    feeds are public publisher RSS (never Kite, never a broker credential), so the market's hours do not limit them.
+    Only the night rest (the whole stack stops) pauses it."""
     try:
-        return max(60, int(os.environ.get("AIAD_NEWS_INTERVAL_SECONDS", "900")))
+        return max(MIN_INTERVAL_SECONDS, int(os.environ.get("AIAD_NEWS_INTERVAL_SECONDS", str(DEFAULT_INTERVAL_SECONDS))))
     except ValueError:
-        return 900
+        return DEFAULT_INTERVAL_SECONDS
 
 
 def _index_into_knowledge(conn) -> tuple[int, str | None]:
@@ -80,7 +90,7 @@ def run_once(*, fetch: collector.Fetch | None = None, now: datetime | None = Non
                 result = {"status": "OK" if ok and not got["errors"] else "DEGRADED" if ok else "ERROR",
                           "source_ok": ok, "source_total": len(got["stats"]), "raw": got["raw_count"],
                           "stored": len(stories), "new": len(new_keys), "indexed": indexed, "errors": errors,
-                          "universe": names}
+                          "universe": names, "dropped": got.get("dropped", {})}   # T-3220: by the sanitiser, by reason
                 # A partly failed batch still counts as fresh data: OK in the run table means "stories arrived".
                 store.record_run(conn, now, {**result, "status": "OK" if ok else "ERROR"})
                 retention = store.prune(conn, now)   # T-1067: counted, never silent
@@ -107,17 +117,23 @@ def rag_step() -> dict:
         conn.close()
 
 
+def tick() -> int:
+    """One turn of the news clock: a batch, then its RAG step. Returns the seconds to wait before the next turn (the
+    same at any hour: interval_seconds). A failure is logged and the clock goes on (T-3220: it was swallowed)."""
+    try:
+        run_once()
+    except Exception:  # noqa: BLE001 - the clock keeps running; the failed run is also a missing OK row
+        log.warning("news_run_failed", exc_info=True)
+    try:
+        rag_step()
+    except Exception:  # noqa: BLE001 - a story briefing is extra; it never stops the news clock
+        log.warning("news_rag_step_failed", exc_info=True)
+    return interval_seconds()
+
+
 def _loop() -> None:
-    while True:
-        try:
-            run_once()
-        except Exception:  # noqa: BLE001 - the clock keeps running; the failed run is visible as a missing OK row
-            pass
-        try:
-            rag_step()
-        except Exception:  # noqa: BLE001 - a story briefing is extra; it never stops the news clock
-            logging.getLogger(__name__).warning("news_rag_step_failed", exc_info=True)
-        if _stop.wait(interval_seconds()):
+    while True:   # the listed AIAD news clock (docs/architecture/owners.yaml, T-1159)
+        if _stop.wait(tick()):
             return
 
 
