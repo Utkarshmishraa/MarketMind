@@ -106,8 +106,7 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.tools.
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.tools.fetch_minute_history --set both"
 # 3. How much came back, per session and class (no Kite call), into the reviews folder:
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.tools.backfill_coverage --out /tmp/backfill-coverage.txt"
-docker cp marketmind-prod-jobs:/tmp/backfill-coverage.txt local-data
-eviews6-11-07-backfill-coverage.txt
+docker cp marketmind-prod-jobs:/tmp/backfill-coverage.txt local-dataeviews6-11-07-backfill-coverage.txt
 # One session as the chain runs it, with its report reconcile/backfill_coverage-<session>.json:
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --job session_backfill --force-session <YYYY-MM-DD>"
 # Tests: core/backtest/tests/test_t3187_minute_backfill.py, core/backtest/tests/test_t3187_session_backfill.py. Bid and ask quotes and expired contracts cannot be recovered from Kite history (the report says why, with the source).

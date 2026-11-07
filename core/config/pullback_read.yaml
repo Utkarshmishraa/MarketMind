@@ -12,6 +12,7 @@ ai_limit_seconds: 120       # the stated limit: past it the read says "AI read n
 max_pending_reads: 3        # reads waiting on the model at once; a position with one waiting starts no second
 add_cap_lots: 1             # hard cap on "you could add N lots"; lots above it reject the read. 0 = no add suggestion
 own_record_days: 60         # the owner's own record on this trade type looks back this far
+model_probability: true     # T-3207: send the numeric facts so ai/'s numeric model states a hold probability (stocks only), labelled MODEL
 # Always shown beside a read and any add suggestion (ema-pullback-stops.txt, 7 Nov 2026: Q3 and Q2, worst day -14,129
 # exiting at the stop against -26,214 with a wider stop and an added lot).
 tested_record: "Tested record: over 7.5 years a touch of the line was no better than a random time; on 15 live sessions a wider stop and an added lot had a worst day 86 % larger."

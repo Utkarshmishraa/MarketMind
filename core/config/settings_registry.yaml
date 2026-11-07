@@ -332,6 +332,24 @@ settings:
   decided_by: USER
   how_to_change: 'Edit the file.'
   note: 'UNCALIBRATED: the owner''s switch.'
+- id: rules.pullback_read_model_probability
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: model_probability
+  default: true
+  label: 'Pullback read: numeric model hold probability on or off'
+  meaning: 'T-3207 (owner 7 Nov 2026): beside the AI read, a numeric model states how often a dip like this held its failure level the rest of the session and through two more sessions, with the measured range of its probability band, labelled MODEL. Stocks only. It passed the seven tests fixed before any fit (backtest/tools/pullback_model_bench.py; walk-forward 2019 to 28 Apr 2024, AUC 0.660 same day; most of it is time left and distance: 0.655 from those alone). false sends no numbers and shows none. It never sizes, approves or places anything.'
+  unit: true/false
+  range: 'true / false'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'trades/pullback_read.py PullbackWatch._start_read; ai/src/aiad/intelligence/pullback_model.py.'
+  decided_by: USER
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED as a switch: the model is scored on every live read (ai pullback_store.model_record).'
 - id: rules.pullback_read_band_atr
   group: rules
   source:

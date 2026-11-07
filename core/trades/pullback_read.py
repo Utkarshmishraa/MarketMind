@@ -35,6 +35,7 @@ from shared.contracts import ema_pullback as rule
 from shared.contracts import option_facts
 from shared.contracts.aiad_client import client_token
 from shared.contracts.engine_bars import parse_bars_body
+from shared.contracts.kite_names import is_index
 from shared.contracts.market_data_client import recorded_url
 from shared.contracts.session_date import IST
 
@@ -44,6 +45,7 @@ READ_KINDS = {"HOLDING": "PULLBACK_HOLDING", "FAILING": "PULLBACK_FAILING", "UNC
 AI_NOT_AVAILABLE = "AI read not available"
 RECORD_NOT_AVAILABLE = "AI record: not available"
 PENDING = "PENDING"
+MODEL_KEYS = ("model_read", "model_record_line")   # T-3207: the numeric model's numbers and record, from ai/
 log = logging.getLogger(__name__)
 
 
@@ -286,6 +288,61 @@ def add_inputs(pos: dict[str, Any], hit: dict[str, Any], book: dict[str, Any], n
             "book_delta_rupees": book.get("delta_rupees"), "delta_rupees_per_lot": _n(per_lot)}
 
 
+def _minute_of(at: datetime) -> int:
+    local = at.astimezone(IST)
+    return local.date().toordinal() * 1440 + local.hour * 60 + local.minute
+
+
+def _bars(candles: list[rule.Candle]):
+    from shared.contracts import pullback_features as pf
+    return pf.bars_of([(_minute_of(c.at), c.open, c.high, c.low, c.close, c.volume) for c in candles])
+
+
+def _day_table(rows: list[Any], today: date):
+    """Closed days before ``today`` from market-data's recorded day candles ([time, o, h, l, c, v]); None when too few."""
+    from shared.contracts import pullback_features as pf
+    days: dict[int, tuple[float, float, float]] = {}
+    for row in rows or []:
+        try:
+            when = datetime.fromisoformat(str(row[0]).replace("Z", "+00:00"))
+            local = when.astimezone(IST).date() if when.tzinfo else when.date()
+            if local < today:
+                days[local.toordinal()] = (float(row[2]), float(row[3]), float(row[4]))
+        except (TypeError, ValueError, IndexError):
+            continue
+    if len(days) < 30:
+        return None
+    keys = sorted(days)
+    import numpy as np
+    return pf.day_table(np.array(keys, dtype=np.int64), *(np.array([days[k][j] for k in keys], dtype=np.float64) for j in range(3)))
+
+
+def model_facts(pos: dict[str, Any], timeframe: str, hit: dict[str, Any], frames: dict[str, list[rule.Candle]], minutes: list[Any],
+                day_rows: list[Any], nifty_frames: dict[str, list[rule.Candle]] | None, nifty_day_rows: list[Any], now: datetime,
+                minutes_left: int | None) -> dict[str, Any] | None:
+    """T-3207: the numbers the numeric model in ai/ reads (shared.contracts.pullback_features, the bench's own definition), from
+    what this service holds: closed candles, the forming candle's minutes so far, recorded day candles, NIFTY's. Stocks only (on
+    indices the model was no better than time left and distance). None when anything it needs is missing: no number then."""
+    from shared.contracts import pullback_features as pf
+    if is_index(str(pos.get("underlying"))) or minutes_left is None or not nifty_frames:
+        return None
+    candles = frames[timeframe]
+    today = now.astimezone(IST).date()
+    table, nifty_table = _day_table(day_rows, today), _day_table(nifty_day_rows, today)
+    if len(candles) < 60 or table is None or nifty_table is None or hit["candle"].at != candles[-1].at:
+        return None
+    bars = _bars(candles)
+    end = candles[-1].at + timedelta(minutes=rule.TIMEFRAME_MINUTES[timeframe])
+    forming = [r for r in minutes if end <= r.open_time and r.open_time + timedelta(minutes=1) <= now]
+    reach = (min(r.low for r in forming), max(r.high for r in forming)) if forming else None
+    todays = [r for r in minutes if r.open_time.astimezone(IST).date() == today]
+    market = pf.market_of(_bars(nifty_frames["5m"]), nifty_table)
+    values = pf.at_trigger(direction=hit["direction"], line=float(hit["line"]), atr=float(hit["atr"]), price=float(hit["price"]), reach=reach,
+                           minutes_left=float(minutes_left), bars=bars, frame=pf.frame_context(bars), k=len(candles) - 1, table=table, market=market,
+                           market_bar_open=_minute_of(now) - 5, session_ord=today.toordinal(), session_open=float(todays[0].open) if todays else float("nan"))
+    return {"lane": "stock", "features": list(pf.FEATURES), "values": [None if v != v else round(float(v), 6) for v in values]}
+
+
 def first_alert_text(pos: dict[str, Any], timeframe: str, hit: dict[str, Any], limit: float, record_line: str) -> str:
     fails = "below" if hit["direction"] == 1 else "above"
     return (f"{pos.get('underlying')} at its {timeframe} 20 EMA {hit['line']:,.2f}. Fails {fails} {hit['failure_level']:,.2f}. "
@@ -304,6 +361,8 @@ class PullbackWatch:
         self.tracker = tracker
         self._task: asyncio.Task | None = None
         self._minutes: dict[str, tuple[datetime, dict[str, list[rule.Candle]], str | None]] = {}
+        self._rows: dict[str, list[Any]] = {}       # underlying -> the minute rows its candles came from
+        self._day_rows: dict[tuple[str, date], list[Any]] = {}
         self._tokens: dict[str, int] = {}   # underlying -> its instrument token, read with its bars
         self._day_facts: dict[tuple[str, int, date], dict[str, dict[str, Any]]] = {}
         self.state: dict[str, Any] = {"last_pass_at": None, "reads_started": 0, "last_error": None}
@@ -390,6 +449,7 @@ class PullbackWatch:
             return None
         rows, _covers, through = parsed
         self._tokens[underlying] = token
+        self._rows[underlying] = rows
         frames = {tf: rule.closed_candles(rows, minutes, through) for tf, minutes in rule.TIMEFRAME_MINUTES.items()}
         source = "nearest future" if body.get("volume_source") == "INDEX_FUTURE" else "traded"
         self._minutes[underlying] = (mark, frames, source)
@@ -409,6 +469,8 @@ class PullbackWatch:
                 rows = []
             self._day_facts = {k: v for k, v in self._day_facts.items() if k[2] == today}
             self._day_facts[key] = day_and_week(rows or [], direction, today)
+            self._day_rows = {k: v for k, v in self._day_rows.items() if k[1] == today}
+            self._day_rows[(underlying, today)] = rows or []
         return self._day_facts[key]
 
     async def _start_read(self, client, pos, timeframe, hit, frames, source, open_legs, s, cfg, now, read_id) -> None:
@@ -425,6 +487,16 @@ class PullbackWatch:
             own = own_record_fact(conn, pos, now, int(cfg["own_record_days"]))
         facts = build_facts(pos, timeframe, hit, frames[timeframe], s, cfg, now, market=market, own_record=own, book=book,
                             other_line=other_line, volume_source=source)
+        numbers = None
+        if cfg.get("model_probability"):
+            await self._higher(client, "NIFTY", direction, now)
+            today = now.astimezone(IST).date()
+            try:
+                numbers = model_facts(pos, timeframe, hit, frames, self._rows.get(str(pos.get("underlying"))) or [],
+                                      self._day_rows.get((str(pos.get("underlying")), today)) or [], nifty[0] if nifty else None,
+                                      self._day_rows.get(("NIFTY", today)) or [], now, facts["time_left"].get("session_minutes_left"))
+            except (ValueError, IndexError, KeyError, TypeError, ZeroDivisionError) as exc:   # the read goes on without a number
+                log.warning("pullback_model_facts_failed error=%s", type(exc).__name__, extra={"error_class": type(exc).__name__})
         limit = float(cfg["ai_limit_seconds"])
         session = now.astimezone(IST).date().isoformat()
         with self.tracker.repo.connect() as conn:
@@ -432,14 +504,16 @@ class PullbackWatch:
                          " at, facts, state, record_line) VALUES (?,?,?,?,?,?,?,?,?)",
                          (read_id, pos["id"], session, timeframe, hit["candle"].at.isoformat(), now.isoformat(),
                           json.dumps(facts, allow_nan=False), PENDING, RECORD_NOT_AVAILABLE))
-        answer = await self._post(client, pos, timeframe, hit, facts, book, cfg, now, read_id, limit)
+        answer = await self._post(client, pos, timeframe, hit, facts, book, cfg, now, read_id, limit, numbers)
         record_line = (answer or {}).get("record_line") or RECORD_NOT_AVAILABLE
+        model = {k: (answer or {}).get(k) for k in MODEL_KEYS if (answer or {}).get(k)}
         with self.tracker.repo.connect() as conn:
             if answer is None:
                 conn.execute("UPDATE personal_pullback_reads SET state='NOT_AVAILABLE', reason=?, record_line=? WHERE read_id=?",
                              (AI_NOT_AVAILABLE, record_line, read_id))
-            else:
-                conn.execute("UPDATE personal_pullback_reads SET record_line=? WHERE read_id=?", (record_line, read_id))
+            else:   # the model's numbers come back at once and show before the AI's words
+                conn.execute("UPDATE personal_pullback_reads SET record_line=?, ai=? WHERE read_id=?",
+                             (record_line, json.dumps(model) if model else None, read_id))
             first = conn.execute("SELECT COUNT(*) FROM personal_pullback_reads WHERE position_id=? AND session=?",
                                  (pos["id"], session)).fetchone()[0] == 1
             if first:   # the first read of this leg today: one alert, facts first, the answer updates the panel
@@ -447,7 +521,7 @@ class PullbackWatch:
                                    first_alert_text(pos, timeframe, hit, limit, record_line),
                                    {"pullback_read": read_id, "label": "AI"})
 
-    async def _post(self, client, pos, timeframe, hit, facts, book, cfg, now, read_id, limit) -> dict[str, Any] | None:
+    async def _post(self, client, pos, timeframe, hit, facts, book, cfg, now, read_id, limit, numbers=None) -> dict[str, Any] | None:
         url, token = _ai()
         if not token:
             return None
@@ -460,7 +534,7 @@ class PullbackWatch:
                 "underlying": pos.get("underlying"), "timeframe": timeframe, "candle_at": hit["candle"].at.isoformat(),
                 "trigger_at": now.isoformat(), "limit_seconds": limit, "scoring": scoring,
                 "context": {"facts": facts, "add_cap_lots": int(cfg["add_cap_lots"]) if inputs else 0,
-                            "tested_record": str(cfg["tested_record"]), "add_inputs": inputs}}
+                            "tested_record": str(cfg["tested_record"]), "add_inputs": inputs, **({"model_facts": numbers} if numbers else {})}}
         try:
             response = await client.post(f"{url}/v1/pullback/reads", json=body, headers={"Authorization": f"Bearer {token}"})
             return response.json() if response.status_code == 202 else None
@@ -499,7 +573,7 @@ class PullbackWatch:
         for row in sorted(rows, key=lambda r: str(r.get("trigger_at"))):
             if row.get("state") == PENDING:
                 continue
-            ai = {k: row.get(k) for k in ("read", "confidence", "why", "add", "provider", "model", "seconds", "answered_at")}
+            ai = {k: row.get(k) for k in ("read", "confidence", "why", "add", "provider", "model", "seconds", "answered_at") + MODEL_KEYS}
             cursor = conn.execute(
                 "UPDATE personal_pullback_reads SET state=?, read=?, ai=?, reason=?, record_line=COALESCE(?, record_line) "
                 "WHERE read_id=? AND state=?", (row["state"], row.get("read"), json.dumps(ai), row.get("reason"),

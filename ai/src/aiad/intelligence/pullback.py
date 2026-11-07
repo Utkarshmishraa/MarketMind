@@ -67,9 +67,18 @@ class AddInputs(BaseModel):
     delta_rupees_per_lot: float | None = None
 
 
+class ModelFacts(BaseModel):
+    """T-3207: the numbers the numeric model reads (aiad.intelligence.pullback_model). Never shown to a language model."""
+    model_config = ConfigDict(extra="forbid")
+    lane: str = Field(pattern="^(stock|index)$")
+    features: list[str] = Field(max_length=40)
+    values: list[float | None] = Field(max_length=40)
+
+
 class PullbackContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
     facts: dict[str, Any] = Field(min_length=1)
+    model_facts: ModelFacts | None = None
     add_cap_lots: int = Field(default=0, ge=0, le=20)
     tested_record: str = Field(min_length=10, max_length=400)
     add_inputs: AddInputs | None = None

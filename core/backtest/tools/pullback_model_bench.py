@@ -65,8 +65,9 @@ import numpy as np
 
 import shared.session
 from shared.contracts import ema_pullback as rule
-from shared.contracts import indicators, option_facts
-from shared.contracts.kite_names import INDEX_SPOT_NAMES, index_spot_name
+from shared.contracts import option_facts
+from shared.contracts.pullback_features import F, FEATURES, Bars, DayTable, Market, assemble, at_trigger, bars_of, day_facts, day_table, frame_context, market_facts, market_of
+from shared.contracts.kite_names import index_spot_name, is_index
 from shared.contracts.session_date import IST
 
 TICKET = "T-3207"
@@ -82,10 +83,6 @@ ENTRY_DAILY_ATR = 0.44             # ideas.yaml staged.stop_atr, the review's "b
 OPTION_DAYS = 14
 ONE_LOT_RUPEES = 1_500_000.0
 
-FEATURES = ("depth_atr", "close_vs_line", "closed_back", "vol_log_ratio", "vol_missing", "minutes_left", "sqrt_left", "trend_age", "trend_gap",
-            "ema_slope", "daily_gap", "daily_same", "weekly_gap", "weekly_same", "nifty_same", "nifty_dist", "nifty_day_pct", "atr_bp",
-            "day_atr_pct", "gap", "to_year_extreme", "from_year_opposite", "rsi", "is_short")
-F = {name: k for k, name in enumerate(FEATURES)}
 TARGETS = ("held_day", "held_next", "held_second", "q5_hold")
 HOLD_TARGETS = ("held_day", "held_next", "held_second")
 OUTCOMES = TARGETS + ("ret_day_bp", "ret_two_bp", "prem_day", "prem_two", "prem_day_stress", "bad")
@@ -102,7 +99,7 @@ BOOST = {"stump": {"rounds": 300, "depth": 1}, "tree3": {"rounds": 150, "depth":
 LEARNING_RATE, SUBSAMPLE, MIN_LEAF, L2 = 0.05, 0.5, 50, 1.0
 SHUFFLES = 200
 PIPELINE_SHUFFLES = {"logit": 20, "tree3": 5}
-STEP_LIMITS = {"build": (3600, 900), "fit": (21600, 3600), "live": (1800, 600), "report": (7200, 1800)}   # seconds: whole step, no item finished
+STEP_LIMITS = {"build": (3600, 900), "fit": (21600, 3600), "live": (1800, 600), "report": (7200, 1800), "export": (600, 600)}   # seconds: whole step, no item finished
 PROGRESS_SECONDS = 60.0
 HARD_STOP_GRACE = 120.0
 
@@ -234,15 +231,6 @@ def run_items(log: StepLog, fn: Any, items: list, cpus: int) -> None:
 
 # ---- candles ----
 
-class Bars(NamedTuple):
-    t: np.ndarray   # minutes: date ordinal x 1440 + minute of the day, IST
-    o: np.ndarray
-    h: np.ndarray
-    l: np.ndarray
-    c: np.ndarray
-    v: np.ndarray
-
-
 def _stamp(text: str) -> tuple[date, int]:
     return date(int(text[:4]), int(text[5:7]), int(text[8:10])), int(text[11:13]) * 60 + int(text[14:16])
 
@@ -257,14 +245,6 @@ def development_rows(candles: list[list], before: date = HOLDOUT_FROM) -> list[t
     return rows
 
 
-def bars_of(rows: list[tuple]) -> Bars | None:
-    if not rows:
-        return None
-    a = np.array(rows, dtype=np.float64)
-    a = a[np.argsort(a[:, 0], kind="stable")]
-    return Bars(a[:, 0].astype(np.int64), a[:, 1], a[:, 2], a[:, 3], a[:, 4], a[:, 5])
-
-
 def load_development(data: Path, name: str) -> Bars | None:
     rows: list[tuple] = []
     for year in range(FIRST_YEAR, HOLDOUT_FROM.year + 1):   # a later year's file is never opened
@@ -273,120 +253,6 @@ def load_development(data: Path, name: str) -> Bars | None:
             with gzip.open(path, "rt", encoding="utf-8") as fh:
                 rows.extend(development_rows(json.load(fh)["candles"]))
     return bars_of(rows)
-
-
-def series(values: list) -> np.ndarray:
-    return np.array(values, dtype=np.float64)
-
-
-def run_length(mask: np.ndarray) -> np.ndarray:
-    """How many bars in a row ``mask`` has held, this one included; 0 where it does not hold."""
-    index = np.arange(len(mask))
-    return index - np.maximum.accumulate(np.where(mask, -1, index))
-
-
-def frame_context(b: Bars) -> dict[str, np.ndarray]:
-    """The line, ATR, RSI and trend of each bar, from that bar and earlier only (shared.contracts.indicators, as live)."""
-    closes, highs, lows = b.c.tolist(), b.h.tolist(), b.l.tolist()
-    e20, e50 = series(indicators.ema(closes, 20)), series(indicators.ema(closes, 50))
-    earlier = np.full(len(e20), np.nan)
-    earlier[5:] = e20[:-5]
-    with np.errstate(invalid="ignore"):
-        up, down = (e20 > e50) & (e20 > earlier), (e20 < e50) & (e20 < earlier)
-    return {"e20": e20, "e50": e50, "earlier": earlier, "atr": series(indicators.atr(highs, lows, closes, 14)), "rsi": series(indicators.rsi(closes, 14)),
-            "up": up, "down": down, "age_up": run_length(up), "age_down": run_length(down)}
-
-
-class DayTable(NamedTuple):
-    days: np.ndarray    # ordinals, closed sessions
-    close: np.ndarray
-    atr: np.ndarray
-    e20: np.ndarray
-    high_year: np.ndarray
-    low_year: np.ndarray
-    vol20: np.ndarray
-    week_keys: np.ndarray
-    week_close: np.ndarray
-    week_e20: np.ndarray
-
-
-def _week_key(ordinal: int) -> int:
-    year, week, _ = date.fromordinal(int(ordinal)).isocalendar()
-    return year * 100 + week
-
-
-def day_table(days: np.ndarray, high: np.ndarray, low: np.ndarray, close: np.ndarray) -> DayTable:
-    n = len(days)
-    atr = series(indicators.atr(high.tolist(), low.tolist(), close.tolist(), 14))
-    e20 = series(indicators.ema(close.tolist(), 20))
-    high_year, low_year, vol20 = np.full(n, np.nan), np.full(n, np.nan), np.full(n, np.nan)
-    with np.errstate(invalid="ignore", divide="ignore"):
-        logs = np.r_[np.nan, np.diff(np.log(np.where(close > 0, close, np.nan)))]
-    for i in range(n):
-        if i >= 59:
-            high_year[i], low_year[i] = high[max(0, i - 249):i + 1].max(), low[max(0, i - 249):i + 1].min()
-        if i >= 20:
-            vol20[i] = float(np.nanstd(logs[i - 19:i + 1])) * math.sqrt(252)
-    keys = np.array([_week_key(d) for d in days], dtype=np.int64)
-    week_keys, reversed_first = np.unique(keys[::-1], return_index=True)
-    last_of_week = n - 1 - reversed_first
-    week_close = close[last_of_week]
-    return DayTable(days, close, atr, e20, high_year, low_year, vol20, week_keys, week_close, series(indicators.ema(week_close.tolist(), 20)))
-
-
-def day_facts(table: DayTable, session_ord: np.ndarray, session_open: np.ndarray, price: np.ndarray, sign: int) -> dict[str, np.ndarray]:
-    """Facts of the closed days before each session, and of its open. The session's own high, low and close are never read."""
-    prev = np.searchsorted(table.days, session_ord, side="left") - 1
-    has = prev >= 5
-    p = np.where(has, prev, 0)
-    atr = np.where(has, table.atr[p], np.nan)
-    with np.errstate(invalid="ignore", divide="ignore"):
-        daily_gap = sign * (table.close[p] - table.e20[p]) / atr
-        moving = sign * (table.e20[p] - table.e20[np.maximum(p - 5, 0)]) > 0
-        extreme, opposite = (table.high_year[p], table.low_year[p]) if sign > 0 else (table.low_year[p], table.high_year[p])
-        keys = np.array([_week_key(d) for d in session_ord], dtype=np.int64)
-        w = np.searchsorted(table.week_keys, keys, side="left") - 1
-        known = w >= 19
-        wi = np.where(known, w, 0)
-        weekly_gap = np.where(known, sign * (table.week_close[wi] - table.week_e20[wi]) / atr, np.nan)
-        return {"daily_gap": daily_gap, "daily_same": np.where(np.isfinite(daily_gap), ((daily_gap > 0) & moving).astype(float), np.nan),
-                "weekly_gap": weekly_gap, "weekly_same": np.where(np.isfinite(weekly_gap), (weekly_gap > 0).astype(float), np.nan),
-                "gap": sign * (session_open - table.close[p]) / atr, "day_atr_pct": atr / price * 100,
-                "to_year_extreme": np.log1p(np.maximum(sign * (extreme - price) / atr, 0)),
-                "from_year_opposite": np.log1p(np.maximum(sign * (price - opposite) / atr, 0)), "day_atr": atr, "vol20": np.where(has, table.vol20[p], np.nan)}
-
-
-class Market(NamedTuple):
-    t: np.ndarray
-    c: np.ndarray
-    e20: np.ndarray
-    atr: np.ndarray
-    up: np.ndarray
-    down: np.ndarray
-    day_open: np.ndarray
-    table: DayTable
-
-
-def market_of(b: Bars) -> Market:
-    frame = frame_context(b)
-    days = b.t // 1440
-    unique, first = np.unique(days, return_index=True)
-    last = np.r_[first[1:] - 1, len(days) - 1]
-    high = np.array([b.h[s:e + 1].max() for s, e in zip(first, last)])
-    low = np.array([b.l[s:e + 1].min() for s, e in zip(first, last)])
-    return Market(b.t, b.c, frame["e20"], frame["atr"], frame["up"], frame["down"], b.o[first][np.searchsorted(unique, days)], day_table(unique, high, low, b.c[last]))
-
-
-def market_facts(m: Market, bar_open: np.ndarray, sign: int) -> dict[str, np.ndarray]:
-    """NIFTY at its bar closing with this one (known at this close)."""
-    j = np.searchsorted(m.t, bar_open, side="right") - 1
-    has = j >= 0
-    k = np.where(has, j, 0)
-    with np.errstate(invalid="ignore", divide="ignore"):
-        same = np.where(has, (m.up if sign > 0 else m.down)[k].astype(float), np.nan)
-        dist = np.where(has, sign * (m.c[k] - m.e20[k]) / m.atr[k], np.nan)
-        day = np.where(has, sign * (m.c[k] - m.day_open[k]) / m.day_open[k] * 100, np.nan)
-    return {"nifty_same": same, "nifty_dist": dist, "nifty_day_pct": day}
 
 
 def regime_of(table: DayTable, session_ord: np.ndarray) -> np.ndarray:
@@ -398,36 +264,6 @@ def regime_of(table: DayTable, session_ord: np.ndarray) -> np.ndarray:
         up = (table.close[k] > table.e20[k]) & (table.e20[k] > earlier)
         down = (table.close[k] < table.e20[k]) & (table.e20[k] < earlier)
     return np.where(p < 5, 0, np.where(up, 1, np.where(down, -1, 0)))
-
-
-def assemble(*, sign: int, line: np.ndarray, atr: np.ndarray, reach: np.ndarray, price: np.ndarray, minute_end: np.ndarray, vol_recent: np.ndarray,
-             vol_prior: np.ndarray, age: np.ndarray, e20: np.ndarray, e50: np.ndarray, e20_before: np.ndarray, rsi: np.ndarray,
-             day: dict[str, np.ndarray], market: dict[str, np.ndarray]) -> np.ndarray:
-    """The fact matrix, in one place for history and live, mirrored for falls: every value reads as "the good way is up".
-    ``reach``: the bar's extreme towards the line; ``price``: the close known at this moment; both unmirrored."""
-    n = len(line)
-    out = np.full((n, len(FEATURES)), np.nan, dtype=np.float32)
-    with np.errstate(invalid="ignore", divide="ignore"):
-        left = np.maximum(CLOSE_MIN - minute_end, 0.0)
-        vol_ok = (vol_recent > 0) & (vol_prior > 0)
-        out[:, F["depth_atr"]] = np.maximum(sign * (line - reach) / atr, 0.0)
-        out[:, F["close_vs_line"]] = sign * (price - line) / atr
-        out[:, F["closed_back"]] = (sign * (price - line) > 0).astype(float)
-        out[:, F["vol_log_ratio"]] = np.where(vol_ok, np.log(np.where(vol_ok, vol_recent / np.where(vol_ok, vol_prior, 1.0), 1.0)), np.nan)
-        out[:, F["vol_missing"]] = (~vol_ok).astype(float)
-        out[:, F["minutes_left"]] = left / (CLOSE_MIN - OPEN_MIN)
-        out[:, F["sqrt_left"]] = np.sqrt(left / (CLOSE_MIN - OPEN_MIN))
-        out[:, F["trend_age"]] = np.log1p(age)
-        out[:, F["trend_gap"]] = sign * (e20 - e50) / atr
-        out[:, F["ema_slope"]] = sign * (e20 - e20_before) / atr
-        out[:, F["atr_bp"]] = np.log(atr / price * 1e4)
-        out[:, F["rsi"]] = (rsi if sign > 0 else 100.0 - rsi) / 100.0
-    out[:, F["is_short"]] = float(sign < 0)
-    for key in ("daily_gap", "daily_same", "weekly_gap", "weekly_same", "day_atr_pct", "gap", "to_year_extreme", "from_year_opposite"):
-        out[:, F[key]] = day[key]
-    for key in ("nifty_same", "nifty_dist", "nifty_day_pct"):
-        out[:, F[key]] = market[key]
-    return out
 
 
 def find_touches(frame_long: dict[str, np.ndarray], h: np.ndarray, l: np.ndarray, c: np.ndarray, minutes: np.ndarray) -> list[int]:
@@ -553,7 +389,7 @@ def symbol_rows(symbol_id: int, name: str, b: Bars, market: Market, pricing: Any
             vol_prior = np.array([b.v[i - 12:i - 2].mean() if i >= 12 else np.nan for i in idx])
             day = day_facts(table, unique[ses], b.o[first[ses]], price, sign)
             nifty = market_facts(market, t[idx], sign)
-            X = assemble(sign=sign, line=real_line, atr=a, reach=(b.l[idx] if sign > 0 else b.h[idx]), price=price, minute_end=(minutes[idx] + 5).astype(float),
+            X = assemble(sign=sign, line=real_line, atr=a, reach=(b.l[idx] if sign > 0 else b.h[idx]), price=price, minutes_left=(CLOSE_MIN - minutes[idx] - 5).astype(float),
                          vol_recent=vol_recent, vol_prior=vol_prior, age=age[idx - 1].astype(float), e20=frame["e20"][idx - 1], e50=frame["e50"][idx - 1],
                          e20_before=frame["e20"][np.maximum(idx - 6, 0)], rsi=frame["rsi"][idx], day=day, market=nifty)
             Yrows = np.full((len(idx), len(OUTCOMES)), np.nan, dtype=np.float32)
@@ -1017,25 +853,6 @@ def _day_table_of(data: Path, name: str, before: date) -> DayTable | None:
     return day_table(days, *(np.array([r[k] for _, r in rows], dtype=np.float64) for k in (2, 3, 4)))
 
 
-def live_point_row(point: dict[str, Any], frame: dict[str, np.ndarray], bars: Bars, partial: tuple[float, float] | None, table: DayTable, market: Market, session_open: float) -> np.ndarray:
-    """One live trigger as facts: the last closed candle's line and ATR (rule.trigger's), the price at that minute, the reach of the forming
-    candle so far, volume of closed candles only. Mirrors ``symbol_rows`` at the moment the live read starts."""
-    k, sign = int(point["index"]), int(point["direction"])
-    at = datetime.fromisoformat(point["at"]).astimezone(IST)
-    price = float(point["price"])
-    reach = partial if partial is not None else (float(bars.l[k]), float(bars.h[k]))
-    minute_end = at.hour * 60.0 + at.minute
-    one = lambda v: np.array([v], dtype=np.float64)
-    ord_ = np.array([at.date().toordinal()], dtype=np.int64)
-    day = day_facts(table, ord_, one(session_open), one(price), sign)
-    nifty_open = at.date().toordinal() * 1440 + (at.hour * 60 + at.minute) - 5
-    nifty = market_facts(market, np.array([nifty_open]), sign)
-    return assemble(sign=sign, line=one(float(point["line"])), atr=one(float(point["atr"])), reach=one(reach[0] if sign > 0 else reach[1]), price=one(price),
-                    minute_end=one(minute_end), vol_recent=one(bars.v[max(k - 2, 0):k + 1].mean()), vol_prior=one(bars.v[max(k - 12, 0):max(k - 2, 0)].mean() if k >= 12 else float("nan")),
-                    age=one(float((frame["age_up"] if sign > 0 else frame["age_down"])[k])), e20=one(frame["e20"][k]), e50=one(frame["e50"][k]),
-                    e20_before=one(frame["e20"][max(k - 5, 0)]), rsi=one(frame["rsi"][k]), day=day, market=nifty)[0]
-
-
 def _load_minutes(folder: Path, name: str) -> list:
     path = folder / f"{name}.json"
     if not path.exists():
@@ -1095,10 +912,7 @@ def run_live(data: Path, work: Path, points_path: Path, minutes: Path, log: Step
     nifty_rows = _load_minutes(minutes, "NIFTY_50")
     nifty_bars, _ = _live_frame(nifty_rows, 5, end)
     nifty_table = _day_table_of(data, "NIFTY_50", closed_through)
-    nifty_frame = frame_context(nifty_bars)
-    nifty_days = nifty_bars.t // 1440
-    uniq, first = np.unique(nifty_days, return_index=True)
-    market = Market(nifty_bars.t, nifty_bars.c, nifty_frame["e20"], nifty_frame["atr"], nifty_frame["up"], nifty_frame["down"], nifty_bars.o[first][np.searchsorted(uniq, nifty_days)], nifty_table)
+    market = market_of(nifty_bars, nifty_table)
     X, y, info = [], [], []
     for point in points:
         log.done()
@@ -1121,7 +935,13 @@ def run_live(data: Path, work: Path, points_path: Path, minutes: Path, log: Step
         forming = [r for r in rows if closed_at <= r.open_time and r.open_time + timedelta(minutes=1) <= at]
         partial = (min(r.low for r in forming), max(r.high for r in forming)) if forming else None
         day_rows = [r for r in rows if r.open_time.astimezone(IST).date() == at.astimezone(IST).date()]
-        row = live_point_row(point, frame, bars, partial, table, market, day_rows[0].open if day_rows else float("nan"))
+        local = at.astimezone(IST)
+        close = shared.session.load().close_time(local.date(), "FO")
+        left = (close.hour * 60 + close.minute) - (local.hour * 60 + local.minute) if close else float("nan")
+        row = at_trigger(direction=int(point["direction"]), line=float(point["line"]), atr=float(point["atr"]), price=float(point["price"]), reach=partial,
+                         minutes_left=float(left), bars=bars, frame=frame, k=k, table=table, market=market,
+                         market_bar_open=local.date().toordinal() * 1440 + local.hour * 60 + local.minute - 5, session_ord=local.date().toordinal(),
+                         session_open=day_rows[0].open if day_rows else float("nan"), no_volume=is_index(point["underlying"]))
         five, five_candles = frames[(name, "5m")][0], frames[(name, "5m")][2]
         by_day: dict[date, list] = {}
         for c in five_candles:
@@ -1137,7 +957,7 @@ def run_live(data: Path, work: Path, points_path: Path, minutes: Path, log: Step
         basis, net = premium_outcome(point, data / "options_minute", (broke.at + timedelta(minutes=5)) if broke is not None else None, session_end, float(point["price"]), spot_out, vol_prior, rate)
         X.append(row)
         y.append([np.nan if scored[k2] is None else float(scored[k2]) for k2 in HOLD_TARGETS])
-        info.append({"name": name, "lane": "index" if point["underlying"] in INDEX_SPOT_NAMES or name in _index_names() else "stock", "timeframe": point["timeframe"],
+        info.append({"name": name, "lane": "index" if is_index(point["underlying"]) else "stock", "timeframe": point["timeframe"],
                      "date": day0.isoformat(), "ord": day0.toordinal(), "sampled": bool(point.get("sampled")), "premium_basis": basis, "premium_net": net, "direction": int(point["direction"]),
                      "candle": f"{name}|{point['timeframe']}|{k}"})
     used = [i for i in info if "skip" not in i]
@@ -1382,6 +1202,60 @@ def text_of(report: dict[str, Any], work: Path) -> str:
     return "\n".join(lines) + "\n"
 
 
+EXPORT_LANE, EXPORT_MODEL, EXPORT_TARGETS = "stock", "tree3", ("held_day", "held_second")
+
+
+def _round(value: Any) -> Any:
+    if isinstance(value, float):
+        return float(f"{value:.6g}")
+    if isinstance(value, list):
+        return [_round(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _round(v) for k, v in value.items()}
+    return value
+
+
+def probability_bands(y: np.ndarray, p: np.ndarray, dates: np.ndarray, bands: int = 10) -> list[dict[str, Any]]:
+    """The walk-forward record of each probability band: what it said and what happened, with a 90 % interval by date.
+    The live read states the band its probability falls in, so its range is a measured one, not a model's own claim."""
+    order = np.argsort(p, kind="stable")
+    out = []
+    for part in np.array_split(order, bands):
+        held, low, high = date_interval(y[part], dates[part])
+        out.append({"from": float(p[part].min()), "to": float(p[part].max()), "n": int(len(part)), "said": float(p[part].mean()), "held": held, "low": low, "high": high})
+    return out
+
+
+def export_model(work: Path, out: Path) -> dict[str, Any]:
+    """The models that passed the rule, for ai/ (aiad.intelligence.pullback_model), with their measured bands, the figures they
+    passed with and a few check rows whose probabilities ai/ must reproduce exactly. Only a passing lane and target is written."""
+    report = json.loads((work / "report.json").read_text(encoding="utf-8"))
+    X, _, _ = lane_arrays(work, EXPORT_LANE, "touch")
+    checks_x = np.asarray(X[np.linspace(0, len(X) - 1, 6).astype(int)], dtype=np.float64)
+    checks_x[0, F["vol_log_ratio"]] = np.nan   # one check row with a missing value
+    body: dict[str, Any] = {"version": f"{TICKET}-{EXPORT_LANE}-{EXPORT_MODEL}", "lane": EXPORT_LANE, "features": list(FEATURES), "targets": {},
+                            "label": "MODEL", "basis": "numeric model, walk-forward on stock touches of the 20 EMA, development sessions 2019 to 28 Apr 2024",
+                            "checks": {"values": [[None if not np.isfinite(v) else float(v) for v in row] for row in checks_x], "probabilities": {}}}
+    for target in EXPORT_TARGETS:
+        key = f"{EXPORT_LANE}|{target}|{EXPORT_MODEL}"
+        if not report["verdicts"].get(key, {}).get("passed"):
+            continue
+        model = _round(json.loads((work / "final" / f"{EXPORT_LANE}-{target}-{EXPORT_MODEL}.json").read_text(encoding="utf-8")))
+        rows, p, _ = oos(work, EXPORT_LANE, "touch", target, EXPORT_MODEL)
+        _, Yall, meta = lane_arrays(work, EXPORT_LANE, "touch")
+        y = np.array(Yall[rows, Y[target]], dtype=np.float64)
+        s = report["summaries"][key]
+        geometry = report["summaries"][f"{EXPORT_LANE}|{target}|geometry"]
+        body["targets"][target] = {**{k: model[k] for k in ("kind", "start", "edges", "bins", "trees", "depth", "platt", "base", "fitted_through", "calibrated_on")},
+                                   "bands": _round(probability_bands(y, p, np.asarray(meta[rows, M["ord"]]))),
+                                   "walk_forward": _round({"n": s["n"], "dates": s["dates"], "auc": s["auc"], "auc_time_and_distance_only": geometry["auc"],
+                                                           "held": s["base"], "top_decile": s["top_decile"], "bottom_decile": s["bottom_decile"],
+                                                           "calibration_gap_points": s["calibration_gap"]})}
+        body["checks"]["probabilities"][target] = [float(v) for v in predict(body["targets"][target], checks_x)]
+    out.write_text(json.dumps(body, separators=(",", ":")), encoding="utf-8")
+    return body
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--data", type=Path)
@@ -1395,6 +1269,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--record", action="store_true")
     parser.add_argument("--cpus", type=int, default=6)
     parser.add_argument("--log", type=Path)
+    parser.add_argument("--export", type=Path, help="write the models that passed, for ai/")
     args = parser.parse_args(argv)
     args.work.mkdir(parents=True, exist_ok=True)
     log = StepLog(args.log)
@@ -1407,6 +1282,8 @@ def main(argv: list[str] | None = None) -> int:
         steps.append(("live", lambda: run_live(args.data, args.work, args.live, args.minutes, log)))
     if args.report:
         steps.append(("report", lambda: run_report(args.work, args.out, args.record, log)))
+    if args.export:
+        steps.append(("export", lambda: export_model(args.work, args.export)))
     return run_steps(log, steps)
 
 

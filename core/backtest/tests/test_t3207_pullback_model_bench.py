@@ -12,6 +12,7 @@ import pytest
 
 from backtest.tools import pullback_model_bench as b
 from shared.contracts import ema_pullback as rule
+from shared.contracts import pullback_features as pf
 from shared.contracts.session_date import IST
 from trades import pullback_replay as replay
 
@@ -29,7 +30,7 @@ def days_from(start: date, count: int) -> list[date]:
     return out
 
 
-def walk_bars(sessions: int = 40, seed: int = 1, start: date = date(2023, 1, 2), drift: float = 0.2) -> b.Bars:
+def walk_bars(sessions: int = 40, seed: int = 1, start: date = date(2023, 1, 2), drift: float = 0.2) -> pf.Bars:
     rng = np.random.default_rng(seed)
     rows, price = [], 1000.0
     for day in days_from(start, sessions):
@@ -39,19 +40,19 @@ def walk_bars(sessions: int = 40, seed: int = 1, start: date = date(2023, 1, 2),
             close = price + move
             rows.append((day.toordinal() * 1440 + minute, price, max(price, close) + 0.5, min(price, close) - 0.5, close, 100.0 + rng.integers(50)))
             price = close
-    return b.bars_of(rows)
+    return pf.bars_of(rows)
 
 
-def table_of(bars: b.Bars) -> b.DayTable:
+def table_of(bars: pf.Bars) -> pf.DayTable:
     days = bars.t // 1440
     unique, first = np.unique(days, return_index=True)
     last = np.r_[first[1:] - 1, len(days) - 1]
-    return b.day_table(unique, np.array([bars.h[s:e + 1].max() for s, e in zip(first, last)]), np.array([bars.l[s:e + 1].min() for s, e in zip(first, last)]), bars.c[last])
+    return pf.day_table(unique, np.array([bars.h[s:e + 1].max() for s, e in zip(first, last)]), np.array([bars.l[s:e + 1].min() for s, e in zip(first, last)]), bars.c[last])
 
 
-def facts_for(bars: b.Bars, sign: int = 1, *, market: b.Market | None = None) -> tuple[np.ndarray, np.ndarray]:
+def facts_for(bars: pf.Bars, sign: int = 1, *, market: pf.Market | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Rows through symbol_rows; the market is the same name unless given."""
-    got = b.symbol_rows(10, "X", bars, market or b.market_of(bars), None, 0.07, 3)
+    got = b.symbol_rows(10, "X", bars, market or pf.market_of(bars), None, 0.07, 3)
     return got["touch_X"], got["touch_Y"]
 
 
@@ -77,15 +78,15 @@ def test_load_never_opens_a_later_year(tmp_path):
 def test_changing_only_the_future_changes_no_fact_and_changes_the_outcome():
     bars = walk_bars(60, seed=4)
     X, Yrows = facts_for(bars)
-    meta = b.symbol_rows(10, "X", bars, b.market_of(bars), None, 0.07, 3)["touch_M"]
+    meta = b.symbol_rows(10, "X", bars, pf.market_of(bars), None, 0.07, 3)["touch_M"]
     assert len(X) > 5
     day = int(np.median(meta[:, b.M["ord"]]))
     cut = int(np.searchsorted(bars.t // 1440, day, side="right"))   # everything after this session changes
     changed = bars._replace(o=bars.o.copy(), h=bars.h.copy(), l=bars.l.copy(), c=bars.c.copy())
     for arr in (changed.o, changed.h, changed.l, changed.c):
         arr[cut:] = arr[cut:] * 0.5
-    X2, _ = facts_for(changed, market=b.market_of(bars))
-    meta2 = b.symbol_rows(10, "X", changed, b.market_of(bars), None, 0.07, 3)["touch_M"]
+    X2, _ = facts_for(changed, market=pf.market_of(bars))
+    meta2 = b.symbol_rows(10, "X", changed, pf.market_of(bars), None, 0.07, 3)["touch_M"]
     early, early2 = meta[:, b.M["ord"]] <= day, meta2[:, b.M["ord"]] <= day
     assert early.sum() == early2.sum() > 0
     order, order2 = np.lexsort((meta[early, b.M["side"]], meta[early, b.M["ord"]], meta[early, b.M["slot"]])), np.lexsort((meta2[early2, b.M["side"]], meta2[early2, b.M["ord"]], meta2[early2, b.M["slot"]]))
@@ -97,11 +98,11 @@ def test_a_later_bar_of_the_same_day_does_not_reach_the_day_facts():
     table = table_of(bars)
     ord_ = np.array([bars.t[-1] // 1440])
     one = np.array([1000.0])
-    before = b.day_facts(table, ord_, one, one, 1)
+    before = pf.day_facts(table, ord_, one, one, 1)
     last_day = int(np.searchsorted(bars.t // 1440, ord_[0]))
     h2 = bars.h.copy()
     h2[last_day:] = 1e6
-    after = b.day_facts(table_of(bars._replace(h=h2)), ord_, one, one, 1)
+    after = pf.day_facts(table_of(bars._replace(h=h2)), ord_, one, one, 1)
     for key in before:
         np.testing.assert_array_equal(before[key], after[key])
 
@@ -110,8 +111,8 @@ def test_weekly_fact_reads_only_a_closed_week():
     bars = walk_bars(200, seed=5)
     table = table_of(bars)
     ord_ = np.array([int(bars.t[-1] // 1440)])
-    got = b.day_facts(table, ord_, np.array([1000.0]), np.array([1000.0]), 1)["weekly_gap"]
-    this_week = b._week_key(ord_[0])
+    got = pf.day_facts(table, ord_, np.array([1000.0]), np.array([1000.0]), 1)["weekly_gap"]
+    this_week = pf.week_key(ord_[0])
     w = int(np.searchsorted(table.week_keys, this_week)) - 1
     assert table.week_keys[w] < this_week
     assert got[0] == pytest.approx((table.week_close[w] - table.week_e20[w]) / table.atr[np.searchsorted(table.days, ord_[0]) - 1])
@@ -167,51 +168,51 @@ def test_mirrored_facts_read_the_same_way():
     arrays = {"line": np.array([100.0]), "atr": np.array([2.0])}
     day = {k: np.array([0.5]) for k in ("daily_gap", "daily_same", "weekly_gap", "weekly_same", "day_atr_pct", "gap", "to_year_extreme", "from_year_opposite")}
     market = {k: np.array([0.25]) for k in ("nifty_same", "nifty_dist", "nifty_day_pct")}
-    common = {"minute_end": np.array([700.0]), "vol_recent": np.array([50.0]), "vol_prior": np.array([100.0]), "age": np.array([9.0]), "day": day, "market": market}
-    up = b.assemble(sign=1, reach=np.array([99.0]), price=np.array([100.5]), e20=np.array([100.0]), e50=np.array([96.0]), e20_before=np.array([99.0]), rsi=np.array([40.0]), **arrays, **common)
-    down = b.assemble(sign=-1, reach=np.array([101.0]), price=np.array([99.5]), e20=np.array([100.0]), e50=np.array([104.0]), e20_before=np.array([101.0]), rsi=np.array([60.0]), **arrays, **common)
+    common = {"minutes_left": np.array([230.0]), "vol_recent": np.array([50.0]), "vol_prior": np.array([100.0]), "age": np.array([9.0]), "day": day, "market": market}
+    up = pf.assemble(sign=1, reach=np.array([99.0]), price=np.array([100.5]), e20=np.array([100.0]), e50=np.array([96.0]), e20_before=np.array([99.0]), rsi=np.array([40.0]), **arrays, **common)
+    down = pf.assemble(sign=-1, reach=np.array([101.0]), price=np.array([99.5]), e20=np.array([100.0]), e50=np.array([104.0]), e20_before=np.array([101.0]), rsi=np.array([60.0]), **arrays, **common)
     assert n == len(up)
-    same = [k for k in range(len(b.FEATURES)) if b.FEATURES[k] not in ("is_short", "atr_bp")]   # the two prices differ, so ATR in bp does
+    same = [k for k in range(len(pf.FEATURES)) if pf.FEATURES[k] not in ("is_short", "atr_bp")]   # the two prices differ, so ATR in bp does
     np.testing.assert_allclose(up[0, same], down[0, same], rtol=1e-5)
-    assert up[0, b.F["is_short"]] == 0.0 and down[0, b.F["is_short"]] == 1.0
-    assert up[0, b.F["depth_atr"]] == pytest.approx(0.5)
-    assert up[0, b.F["closed_back"]] == 1.0
+    assert up[0, pf.F["is_short"]] == 0.0 and down[0, pf.F["is_short"]] == 1.0
+    assert up[0, pf.F["depth_atr"]] == pytest.approx(0.5)
+    assert up[0, pf.F["closed_back"]] == 1.0
 
 
 def test_no_volume_is_missing_never_light():
     arrays = {"line": np.array([100.0]), "atr": np.array([2.0]), "reach": np.array([99.0]), "price": np.array([100.5])}
     day = {k: np.array([0.0]) for k in ("daily_gap", "daily_same", "weekly_gap", "weekly_same", "day_atr_pct", "gap", "to_year_extreme", "from_year_opposite")}
     market = {k: np.array([0.0]) for k in ("nifty_same", "nifty_dist", "nifty_day_pct")}
-    row = b.assemble(sign=1, minute_end=np.array([700.0]), vol_recent=np.array([0.0]), vol_prior=np.array([0.0]), age=np.array([1.0]), e20=np.array([100.0]), e50=np.array([96.0]), e20_before=np.array([99.0]), rsi=np.array([50.0]), day=day, market=market, **arrays)
-    assert np.isnan(row[0, b.F["vol_log_ratio"]]) and row[0, b.F["vol_missing"]] == 1.0
+    row = pf.assemble(sign=1, minutes_left=np.array([230.0]), vol_recent=np.array([0.0]), vol_prior=np.array([0.0]), age=np.array([1.0]), e20=np.array([100.0]), e50=np.array([96.0]), e20_before=np.array([99.0]), rsi=np.array([50.0]), day=day, market=market, **arrays)
+    assert np.isnan(row[0, pf.F["vol_log_ratio"]]) and row[0, pf.F["vol_missing"]] == 1.0
 
 
 # ---- the models ----
 
 def _table(n=20000, seed=7):
     rng = np.random.default_rng(seed)
-    X = rng.normal(size=(n, len(b.FEATURES)))
-    X[:, b.F["sqrt_left"]] = rng.uniform(0.2, 1.0, n)
+    X = rng.normal(size=(n, len(pf.FEATURES)))
+    X[:, pf.F["sqrt_left"]] = rng.uniform(0.2, 1.0, n)
     return X, rng
 
 
 def test_logistic_recovers_a_known_coefficient():
     X, rng = _table()
-    y = (rng.random(len(X)) < b.sigmoid(1.5 * X[:, b.F["rsi"]] - 0.5)).astype(float)
+    y = (rng.random(len(X)) < b.sigmoid(1.5 * X[:, pf.F["rsi"]] - 0.5)).astype(float)
     model = b.fit_linear_model("logit", X, y)
     model["platt"] = [0.0, 1.0]
     assert b.auc(y, b.predict(model, X)) > 0.75
     keep = np.array(model["keep"])
-    rsi_at = int(np.flatnonzero(keep)[:].tolist().index(b.F["rsi"])) + 1
+    rsi_at = int(np.flatnonzero(keep)[:].tolist().index(pf.F["rsi"])) + 1
     assert model["beta"][rsi_at] == pytest.approx(1.5, abs=0.15)
 
 
 def test_stump_and_tree_find_a_threshold_and_a_tree_finds_an_interaction():
     X, rng = _table()
-    y = (rng.random(len(X)) < np.where(X[:, b.F["gap"]] > 0.5, 0.8, 0.2)).astype(float)
+    y = (rng.random(len(X)) < np.where(X[:, pf.F["gap"]] > 0.5, 0.8, 0.2)).astype(float)
     stump = b.fit_boost(X, y, 60, 1, subsample=1.0)
     assert b.auc(y, b.raw_score(stump, X)) > 0.65
-    xor = (X[:, b.F["rsi"]] > 0) ^ (X[:, b.F["atr_bp"]] > 0)
+    xor = (X[:, pf.F["rsi"]] > 0) ^ (X[:, pf.F["atr_bp"]] > 0)
     y2 = (rng.random(len(X)) < np.where(xor, 0.85, 0.15)).astype(float)
     tree = b.fit_boost(X, y2, 80, 3)
     flat = b.fit_boost(X, y2, 80, 1)
@@ -220,8 +221,8 @@ def test_stump_and_tree_find_a_threshold_and_a_tree_finds_an_interaction():
 
 def test_boost_sends_a_missing_value_its_own_way():
     X, rng = _table(5000)
-    X[:, b.F["gap"]] = np.where(rng.random(len(X)) < 0.3, np.nan, X[:, b.F["gap"]])
-    y = np.isnan(X[:, b.F["gap"]]).astype(float)
+    X[:, pf.F["gap"]] = np.where(rng.random(len(X)) < 0.3, np.nan, X[:, pf.F["gap"]])
+    y = np.isnan(X[:, pf.F["gap"]]).astype(float)
     model = b.fit_boost(X, y, 30, 1, subsample=1.0)
     assert b.auc(y, b.raw_score(model, X)) > 0.99
 
@@ -250,7 +251,7 @@ def test_platt_corrects_an_overconfident_score():
 def test_geometry_control_reads_only_time_left_and_distance():
     X, _ = _table(100)
     Y2 = X.copy()
-    others = [k for k in range(len(b.FEATURES)) if b.FEATURES[k] not in ("sqrt_left", "close_vs_line", "is_short")]
+    others = [k for k in range(len(pf.FEATURES)) if pf.FEATURES[k] not in ("sqrt_left", "close_vs_line", "is_short")]
     Y2[:, others] = 123.0
     np.testing.assert_array_equal(b.design_columns("geometry", X), b.design_columns("geometry", Y2))
     np.testing.assert_array_equal(b.design_columns("clock", X), b.design_columns("clock", Y2))
@@ -335,33 +336,43 @@ def test_a_nan_never_passes():
 
 def test_touch_rows_exist_both_ways_with_their_controls():
     bars = walk_bars(120, seed=11, drift=0.05)
-    got = b.symbol_rows(10, "X", bars, b.market_of(bars), None, 0.07, 3)
+    got = b.symbol_rows(10, "X", bars, pf.market_of(bars), None, 0.07, 3)
     assert len(got["touch_X"]) > 0 and len(got["random_X"]) > 0
-    assert got["touch_X"].shape[1] == len(b.FEATURES) and got["touch_Y"].shape[1] == len(b.OUTCOMES)
+    assert got["touch_X"].shape[1] == len(pf.FEATURES) and got["touch_Y"].shape[1] == len(b.OUTCOMES)
     held = got["touch_Y"][:, [b.Y["held_day"], b.Y["held_next"], b.Y["held_second"]]]
     known = np.isfinite(held).all(axis=1)
     assert ((held[known, 0] >= held[known, 1]) & (held[known, 1] >= held[known, 2])).all()   # cumulative
-    assert (got["touch_X"][:, b.F["close_vs_line"]] >= -b.BAND_ATR - 1e-4).all()   # a bar that already closed past the level is not a read
+    assert (got["touch_X"][:, pf.F["close_vs_line"]] >= -b.BAND_ATR - 1e-4).all()   # a bar that already closed past the level is not a read
     assert set(np.unique(got["touch_M"][:, b.M["regime"]])) <= {-1, 0, 1}
     assert got["touches_seen"][0] >= len(got["touch_X"])
 
 
 def test_live_facts_are_the_same_facts_as_history_on_the_same_bar():
     bars = walk_bars(80, seed=4)
-    market = b.market_of(bars)
+    market = pf.market_of(bars)
     got = b.symbol_rows(10, "X", bars, market, None, 0.07, 3)
-    frame = b.frame_context(bars)
+    frame = pf.frame_context(bars)
     meta, X = got["touch_M"], got["touch_X"]
-    pick = int(np.flatnonzero(meta[:, b.M["side"]] == 1)[len(meta) // 3 if (meta[:, b.M["side"]] == 1).sum() > len(meta) // 3 else 0])
+    longs = np.flatnonzero(meta[:, b.M["side"]] == 1)
+    pick = int(longs[len(longs) // 2])
     ord_, slot = int(meta[pick, b.M["ord"]]), int(meta[pick, b.M["slot"]])
     i = int(np.flatnonzero(bars.t == ord_ * 1440 + b.OPEN_MIN + slot * 5)[0])
     table = table_of(bars)
-    at = datetime.fromordinal(ord_).replace(tzinfo=IST) + timedelta(minutes=b.OPEN_MIN + slot * 5 + 5)
-    point = {"index": i - 1, "direction": 1, "at": at.isoformat(), "price": float(bars.c[i]), "line": float(frame["e20"][i - 1]), "atr": float(frame["atr"][i - 1])}
-    session_open = float(bars.o[np.searchsorted(bars.t // 1440, ord_)])
-    live = b.live_point_row(point, frame, bars, (float(bars.l[i]), float(bars.h[i])), table, market, session_open)
-    for name in ("depth_atr", "close_vs_line", "closed_back", "minutes_left", "sqrt_left", "trend_age", "trend_gap", "ema_slope", "daily_gap", "weekly_gap", "gap", "to_year_extreme", "atr_bp", "is_short"):
-        assert live[b.F[name]] == pytest.approx(X[pick, b.F[name]], abs=1e-3, nan_ok=True), name
+    live = pf.at_trigger(direction=1, line=float(frame["e20"][i - 1]), atr=float(frame["atr"][i - 1]), price=float(bars.c[i]), reach=(float(bars.l[i]), float(bars.h[i])),
+                         minutes_left=float(b.CLOSE_MIN - (b.OPEN_MIN + slot * 5 + 5)), bars=bars, frame=frame, k=i - 1, table=table, market=market,
+                         market_bar_open=ord_ * 1440 + b.OPEN_MIN + slot * 5, session_ord=ord_, session_open=float(bars.o[np.searchsorted(bars.t // 1440, ord_)]))
+    for name in ("depth_atr", "close_vs_line", "closed_back", "minutes_left", "sqrt_left", "trend_age", "trend_gap", "ema_slope", "daily_gap", "weekly_gap", "gap",
+                 "to_year_extreme", "atr_bp", "nifty_same", "nifty_dist", "is_short"):
+        assert live[pf.F[name]] == pytest.approx(X[pick, pf.F[name]], abs=1e-3, nan_ok=True), name
+
+
+def test_an_index_reads_no_volume_live_as_in_history():
+    bars = walk_bars(40, seed=6)
+    frame = pf.frame_context(bars)
+    k = len(bars.t) - 2
+    row = pf.at_trigger(direction=1, line=float(frame["e20"][k]), atr=float(frame["atr"][k]), price=float(bars.c[k]), reach=None, minutes_left=100.0, bars=bars, frame=frame, k=k,
+                        table=table_of(bars), market=pf.market_of(bars), market_bar_open=int(bars.t[k]), session_ord=int(bars.t[k] // 1440), session_open=1000.0, no_volume=True)
+    assert np.isnan(row[pf.F["vol_log_ratio"]]) and row[pf.F["vol_missing"]] == 1.0
 
 
 def test_the_replay_writes_every_trigger_as_plain_numbers(tmp_path):
