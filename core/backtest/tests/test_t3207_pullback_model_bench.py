@@ -4,6 +4,7 @@ rises, the numpy models learn what is there and find nothing where nothing is, a
 from __future__ import annotations
 
 import json
+import time
 from datetime import date, datetime, timedelta
 
 import numpy as np
@@ -378,3 +379,97 @@ def test_the_replay_writes_every_trigger_as_plain_numbers(tmp_path):
 
 def test_tries_are_counted_in_full():
     assert b.tries_counted() == (3 + 2) * 4 * 2 + (3 + 2) * 2
+
+
+# ---- the step log (owner 7 Nov: a run must say what it is doing and must not wait forever) ----
+
+def log_at(tmp_path, **over):
+    return b.StepLog(tmp_path / "run.log", also_print=False, **over), tmp_path / "run.log"
+
+
+def test_each_step_writes_stamped_start_and_end_with_memory(tmp_path):
+    log, path = log_at(tmp_path)
+    with log.step("build", total=2, limit=60, stall=60):
+        log.done(2)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert "START build" in lines[0] and "END build" in lines[1] and "2 of 2 done" in lines[1]
+    assert all(line[:4].isdigit() and " IST " in line and "memory" in line for line in lines)
+
+
+def test_a_line_is_readable_while_the_step_still_runs(tmp_path):
+    log, path = log_at(tmp_path)
+    with log.step("fit", total=1, limit=60, stall=60):
+        assert "START fit" in path.read_text(encoding="utf-8")
+
+
+def test_progress_comes_on_its_own_during_one_long_call(tmp_path):
+    log, path = log_at(tmp_path, every=0.1)
+    with log.step("fit", total=10, limit=60, stall=60):
+        log.done(5)
+        time.sleep(0.5)
+    progress = [line for line in path.read_text(encoding="utf-8").splitlines() if "PROGRESS" in line]
+    assert progress and "5 of 10 done" in progress[0] and "a minute" in progress[0] and "min left" in progress[0] and "memory" in progress[0]
+
+
+@pytest.mark.parametrize("limits, word", [({"limit": 0.2, "stall": 60}, "time limit"), ({"limit": 60, "stall": 0.2}, "stalled")])
+def test_past_a_limit_the_step_writes_why_and_stops(tmp_path, limits, word):
+    log, path = log_at(tmp_path, every=0.05)
+    started = time.monotonic()
+    with pytest.raises(b.StepStopped, match=word):
+        with log.step("live", total=3, **limits):
+            time.sleep(30)
+    assert time.monotonic() - started < 10
+    text = path.read_text(encoding="utf-8")
+    assert "STOPPED live" in text and word in text and "END live" not in text
+
+
+def test_steady_progress_is_not_a_stall(tmp_path):
+    log, path = log_at(tmp_path, every=0.05)
+    with log.step("build", total=8, limit=60, stall=0.5):
+        for _ in range(8):
+            time.sleep(0.1)
+            log.done()
+    assert "STOPPED" not in path.read_text(encoding="utf-8")
+
+
+def test_an_error_is_logged_with_its_traceback_and_later_steps_do_not_run(tmp_path):
+    log, path = log_at(tmp_path)
+    ran = []
+
+    def broken():
+        raise ValueError("a bad candle file")
+    code = b.run_steps(log, [("build", broken), ("fit", lambda: ran.append("fit"))])
+    text = path.read_text(encoding="utf-8")
+    assert code == 1 and ran == []
+    assert "ERROR build" in text and "Traceback" in text and "a bad candle file" in text
+
+
+def _maybe_fails(item):
+    if item == "bad":
+        raise ValueError("this one item")
+    return item
+
+
+def test_one_bad_item_keeps_the_rest_and_shows_its_traceback(tmp_path):
+    log, path = log_at(tmp_path)
+    with log.step("build", total=3, limit=60, stall=60):
+        b.run_items(log, _maybe_fails, ["a", "bad", "c"], 2)
+    text = path.read_text(encoding="utf-8")
+    assert log.count == 3 and log.errors == 1
+    assert "this one item" in text and "Traceback" in text and "1 errors" in text
+
+
+def test_the_replay_reads_the_schedule_once_not_per_row(monkeypatch):
+    """Known problem 22: a stat per row across /mnt/d took a replay from a minute to over an hour."""
+    from shared import session
+    calls = []
+    real = session.load
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+    monkeypatch.setattr(session, "load", counted)
+    t0 = datetime(2026, 11, 2, 9, 15, tzinfo=IST)
+    rows = [replay.Row(t0 + timedelta(minutes=k), 100.0, 101.0, 99.0, 100.0, 1.0) for k in range(300)]
+    replay.Series(rows, rule.settings_of({"band_atr": 0.5, "trend": {"fast": 20, "slow": 50, "rising_bars": 5}, "atr_period": 14}))
+    assert len(calls) <= 1

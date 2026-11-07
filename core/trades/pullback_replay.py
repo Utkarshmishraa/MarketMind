@@ -72,8 +72,9 @@ class Series:
         self.frames: dict[str, list[rule.Candle]] = {}
         self.states: dict[str, list[dict | None]] = {}
         end = (rows[-1].open_time + timedelta(minutes=1)) if rows else None
+        schedule = shared.session.load() if rows else None   # once: a look-up per row stats its files (COMMANDS known problem 22)
         for tf, minutes in rule.TIMEFRAME_MINUTES.items():
-            candles = rule.closed_candles(rows, minutes, end) if rows else []
+            candles = rule.closed_candles(rows, minutes, end, schedule) if rows else []
             self.frames[tf] = candles
             self.states[tf] = [rule.line_state(candles[max(0, i - HISTORY_CANDLES):i + 1], s) for i in range(len(candles))]
 

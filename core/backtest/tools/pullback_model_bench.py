@@ -36,15 +36,26 @@ The friction table is 16 sessions of one rising market; decay of a shorter contr
     python -m backtest.tools.pullback_model_bench --work <dir> --fit --cpus 6
     python -m backtest.tools.pullback_model_bench --data ... --work <dir> --live <points.jsonl> --minutes <backup>/replay-data/data/minute_history/minute
     python -m backtest.tools.pullback_model_bench --work <dir> --report --out <txt> [--record]
+
+Add ``--log <file>``: every step writes a stamped line at its start and end, progress at least every 60 seconds (done of total, rate, time left,
+memory), any error with its traceback, each line flushed so it can be read while it runs. Each step has a time limit and a stall limit
+(``STEP_LIMITS``): past either it writes why and stops that step, and the steps after it do not run. Run from a Linux copy of core, never /mnt/d
+(COMMANDS known problem 22: a schedule look-up stats its files per row across the Windows-drive bridge).
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import gzip
 import json
 import math
+import multiprocessing
 import os
+import signal
 import sys
+import threading
+import time
+import traceback
 from datetime import date, datetime, timedelta
 from multiprocessing import Pool
 from pathlib import Path
@@ -91,6 +102,134 @@ BOOST = {"stump": {"rounds": 300, "depth": 1}, "tree3": {"rounds": 150, "depth":
 LEARNING_RATE, SUBSAMPLE, MIN_LEAF, L2 = 0.05, 0.5, 50, 1.0
 SHUFFLES = 200
 PIPELINE_SHUFFLES = {"logit": 20, "tree3": 5}
+STEP_LIMITS = {"build": (3600, 900), "fit": (21600, 3600), "live": (1800, 600), "report": (7200, 1800)}   # seconds: whole step, no item finished
+PROGRESS_SECONDS = 60.0
+HARD_STOP_GRACE = 120.0
+
+
+# ---- the step log ----
+
+class StepStopped(Exception):
+    """A step ran past its time limit or stalled; the message says which."""
+
+
+def memory_words() -> str:
+    """This run's own memory (itself and its workers) and what the machine still has available. Linux only; elsewhere it says so."""
+    try:
+        own = 0
+        for pid in [os.getpid()] + [c.pid for c in multiprocessing.active_children()]:
+            with contextlib.suppress(OSError), open(f"/proc/{pid}/status", encoding="ascii") as fh:
+                own += next((int(line.split()[1]) for line in fh if line.startswith("VmRSS:")), 0)
+        with open("/proc/meminfo", encoding="ascii") as fh:
+            free = next(int(line.split()[1]) for line in fh if line.startswith("MemAvailable:"))
+        return f"memory run {own // 1024} MB, machine available {free // 1024} MB"
+    except (OSError, StopIteration, ValueError):
+        return "memory not readable here"
+
+
+class StepLog:
+    """One log file for a run: stamped, flushed lines. ``step`` watches a step from a side thread, so a line appears even while the step sits in
+    one long call, and a limit is enforced even then: SIGALRM stops Python code, and past a grace period a stuck C call ends the process."""
+
+    def __init__(self, path: Path | None, *, every: float = PROGRESS_SECONDS, grace: float = HARD_STOP_GRACE, also_print: bool = True) -> None:
+        self.path, self.every, self.grace, self.also_print = path, every, grace, also_print
+        self.lock = threading.Lock()
+        self.name, self.total, self.count = "", 0, 0
+        self.why: str | None = None
+        self.errors = 0
+        self._progress_at = time.monotonic()
+
+    def line(self, text: str) -> None:
+        stamped = f"{datetime.now(IST).strftime('%Y-%m-%d %H:%M:%S')} IST {text}"
+        with self.lock:
+            if self.path is not None:
+                with open(self.path, "a", encoding="utf-8") as fh:
+                    fh.write(stamped + "\n")
+                    fh.flush()
+                    os.fsync(fh.fileno())
+            if self.also_print:
+                print(stamped, flush=True)
+
+    def done(self, count: int = 1) -> None:
+        self.count += count
+        self._progress_at = time.monotonic()
+
+    def error(self, where: str, text: str) -> None:
+        self.errors += 1
+        self.line(f"ERROR {self.name} {where}:\n{text.rstrip()}")
+
+    def progress_words(self, elapsed: float) -> str:
+        rate = self.count / elapsed if elapsed > 0 else 0.0
+        left = f"{(self.total - self.count) / rate / 60:.1f} min left" if rate > 0 and self.total else "time left not known yet"
+        return f"{self.name}: {self.count} of {self.total or '?'} done, {rate * 60:.1f} a minute, {left}, {memory_words()}"
+
+    def _watch(self, started: float, limit: float, stall: float, stop: threading.Event, main: int) -> None:
+        last = started
+        ended_at = None
+        while not stop.wait(min(1.0, self.every)):
+            now = time.monotonic()
+            if ended_at is not None:
+                if now - ended_at > self.grace:
+                    self.line(f"HARD STOP {self.name}: still inside one call {self.grace:.0f} s after it was told to stop. Ending the process.")
+                    os._exit(3)
+                continue
+            if now - last >= self.every:
+                self.line("PROGRESS " + self.progress_words(now - started))
+                last = now
+            why = None
+            if now - started > limit:
+                why = f"past its time limit of {limit:.0f} s with {self.count} of {self.total or '?'} done"
+            elif now - self._progress_at > stall:
+                why = f"stalled: nothing finished for {now - self._progress_at:.0f} s (limit {stall:.0f} s), {self.count} of {self.total or '?'} done"
+            if why:
+                self.why, ended_at = why, now
+                if hasattr(signal, "pthread_kill"):
+                    signal.pthread_kill(main, signal.SIGALRM)
+
+    @contextlib.contextmanager
+    def step(self, name: str, *, total: int = 0, limit: float, stall: float):
+        self.name, self.total, self.count, self.why = name, total, 0, None
+        started = self._progress_at = time.monotonic()
+        self.line(f"START {name}: limit {limit:.0f} s, stall limit {stall:.0f} s, {memory_words()}")
+
+        def stopped(*_: Any) -> None:
+            raise StepStopped(self.why or "stopped")
+        previous = signal.signal(signal.SIGALRM, stopped) if hasattr(signal, "SIGALRM") else None
+        stop = threading.Event()
+        watcher = threading.Thread(target=self._watch, args=(started, limit, stall, stop, threading.main_thread().ident), daemon=True)
+        watcher.start()
+        try:
+            yield self
+            self.line(f"END {name}: finished in {time.monotonic() - started:.0f} s, {self.count} of {self.total or '?'} done, {self.errors} errors, {memory_words()}")
+        except StepStopped as exc:
+            self.line(f"STOPPED {name}: {exc}. It wrote what it had finished; the steps after it do not run.")
+            raise
+        except Exception:
+            self.line(f"ERROR {name}: failed after {time.monotonic() - started:.0f} s:\n{traceback.format_exc().rstrip()}")
+            raise
+        finally:
+            stop.set()
+            watcher.join(timeout=5)
+            if previous is not None:
+                signal.signal(signal.SIGALRM, previous)
+
+
+def guarded(job: tuple) -> tuple[Any, str | None]:
+    """A pool item: its result, or its traceback for the log; one bad item never loses the rest of a step."""
+    fn, arg = job
+    try:
+        return fn(arg), None
+    except Exception:
+        return arg, traceback.format_exc()
+
+
+def run_items(log: StepLog, fn: Any, items: list, cpus: int) -> None:
+    """Every item on the pool, counted on the log. A stopped step leaves the pool through ``with``, which ends the workers."""
+    with Pool(cpus) as pool:
+        for result, failure in pool.imap_unordered(guarded, [(fn, item) for item in items]):
+            log.done()
+            if failure:
+                log.error(str(result)[:120], failure)
 
 
 # ---- candles ----
@@ -765,7 +904,7 @@ def _build_one(arg: tuple[int, str, str, str]) -> tuple[str, int]:
     return name, len(rows["touch_X"])
 
 
-def run_build(data: Path, work: Path, cpus: int) -> None:
+def run_build(data: Path, work: Path, cpus: int, log: StepLog) -> None:
     global _MARKET
     (work / "symbols").mkdir(parents=True, exist_ok=True)
     nifty = load_development(data, "NIFTY_50")
@@ -777,10 +916,8 @@ def run_build(data: Path, work: Path, cpus: int) -> None:
     names = [(k, n) for k, n in enumerate(indices)] + [(k + 10, n) for k, n in enumerate(stocks)]
     (work / "symbols.json").write_text(json.dumps(names), encoding="utf-8")
     _pricing("NIFTY_50")   # the imports happen once, before the fork
-    with Pool(cpus) as pool:
-        for k, got in enumerate(pool.imap_unordered(_build_one, [(i, n, str(data), str(work)) for i, n in names])):
-            if k % 20 == 0:
-                print("built", k, got, flush=True)
+    log.total = len(names)
+    run_items(log, _build_one, [(i, n, str(data), str(work)) for i, n in names], cpus)
     merge(work, indices)
 
 
@@ -840,7 +977,7 @@ def fit_fold(arg: tuple[str, str, str, str, int, int, str]) -> str:
     return key
 
 
-def run_fit(work: Path, cpus: int) -> None:
+def run_fit(work: Path, cpus: int, log: StepLog) -> None:
     (work / "oos").mkdir(exist_ok=True)
     (work / "final").mkdir(exist_ok=True)
     tasks = []
@@ -853,16 +990,14 @@ def run_fit(work: Path, cpus: int) -> None:
         for name, count in PIPELINE_SHUFFLES.items():
             for seed in range(1, count + 1):
                 tasks += [(lane, "touch", "held_day", name, year, seed, str(work)) for year in TEST_YEARS]
-    with Pool(cpus) as pool:
-        for k, key in enumerate(pool.imap_unordered(fit_fold, tasks)):
-            if k % 25 == 0:
-                print("fit", k, "of", len(tasks), key, flush=True)
+    log.total = len(tasks)
+    run_items(log, fit_fold, tasks, cpus)
 
 
 # ---- live trigger points ----
 
 def _live_frame(rows: list, minutes: int, end: datetime) -> tuple[Bars, list[rule.Candle]]:
-    candles = rule.closed_candles(rows, minutes, end)
+    candles = rule.closed_candles(rows, minutes, end, shared.session.load())
     t = np.array([c.at.astimezone(IST).date().toordinal() * 1440 + c.at.astimezone(IST).hour * 60 + c.at.astimezone(IST).minute for c in candles], dtype=np.int64)
     return Bars(t, *(np.array([getattr(c, k) for c in candles], dtype=np.float64) for k in ("open", "high", "low", "close", "volume"))), candles
 
@@ -948,8 +1083,9 @@ def _index_name_for(point: dict[str, Any]) -> str:
     return str(index_spot_name(point["underlying"]) or point["underlying"]).replace(" ", "_")
 
 
-def run_live(data: Path, work: Path, points_path: Path, minutes: Path) -> None:
+def run_live(data: Path, work: Path, points_path: Path, minutes: Path, log: StepLog) -> None:
     points = [json.loads(line) for line in points_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    log.total = len(points)
     closed_through = max(datetime.fromisoformat(p["at"]) for p in points).astimezone(IST).date()
     end = datetime.combine(closed_through + timedelta(days=1), datetime.min.time(), IST)
     rate = float(option_facts.load_config()["model"]["risk_free_rate"])
@@ -965,6 +1101,7 @@ def run_live(data: Path, work: Path, points_path: Path, minutes: Path) -> None:
     market = Market(nifty_bars.t, nifty_bars.c, nifty_frame["e20"], nifty_frame["atr"], nifty_frame["up"], nifty_frame["down"], nifty_bars.o[first][np.searchsorted(uniq, nifty_days)], nifty_table)
     X, y, info = [], [], []
     for point in points:
+        log.done()
         name = _index_name_for(point)
         if name not in minutes_of:
             minutes_of[name] = _load_minutes(minutes, name)
@@ -1140,15 +1277,16 @@ def tries_counted() -> int:
     return real + random_runs
 
 
-def run_report(work: Path, out: Path, record: bool, draws: int = SHUFFLES) -> dict[str, Any]:
+def run_report(work: Path, out: Path, record: bool, log: StepLog, draws: int = SHUFFLES) -> dict[str, Any]:
     summaries: dict[str, Any] = {}
+    log.total = len(LANES) * len(TARGETS) * (len(MODELS) + len(CONTROLS))
     for lane in LANES:
         for target in TARGETS:
             for name in MODELS + CONTROLS:
                 got = summarise(work, lane, target, name, draws if name in MODELS and target in ("held_day", "held_second") else 20)
                 if got is not None:
                     summaries[f"{lane}|{target}|{name}"] = got
-                    print("summarised", lane, target, name, flush=True)
+                log.done()
     random_side: dict[str, Any] = {}
     for lane in LANES:
         for name in MODELS + CONTROLS:
@@ -1256,16 +1394,31 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path)
     parser.add_argument("--record", action="store_true")
     parser.add_argument("--cpus", type=int, default=6)
+    parser.add_argument("--log", type=Path)
     args = parser.parse_args(argv)
     args.work.mkdir(parents=True, exist_ok=True)
+    log = StepLog(args.log)
+    steps = []
     if args.build:
-        run_build(args.data, args.work, args.cpus)
+        steps.append(("build", lambda: run_build(args.data, args.work, args.cpus, log)))
     if args.fit:
-        run_fit(args.work, args.cpus)
+        steps.append(("fit", lambda: run_fit(args.work, args.cpus, log)))
     if args.live:
-        run_live(args.data, args.work, args.live, args.minutes)
+        steps.append(("live", lambda: run_live(args.data, args.work, args.live, args.minutes, log)))
     if args.report:
-        run_report(args.work, args.out, args.record)
+        steps.append(("report", lambda: run_report(args.work, args.out, args.record, log)))
+    return run_steps(log, steps)
+
+
+def run_steps(log: StepLog, steps: list[tuple[str, Any]]) -> int:
+    """Each step under its limits. A step that stops or fails ends the run, with the reason in the log: later steps read its output."""
+    for name, job in steps:
+        limit, stall = STEP_LIMITS[name]
+        try:
+            with log.step(name, limit=limit, stall=stall):
+                job()
+        except (StepStopped, Exception):   # already written, traceback included, by the step
+            return 1
     return 0
 
 
