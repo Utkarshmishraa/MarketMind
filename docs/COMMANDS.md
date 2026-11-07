@@ -105,7 +105,8 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.tools.
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.tools.fetch_minute_history --set both"
 # 3. How much came back, per session and class (no Kite call), into the reviews folder:
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.tools.backfill_coverage --out /tmp/backfill-coverage.txt"
-docker cp marketmind-prod-jobs:/tmp/backfill-coverage.txt local-dataeviews6-11-07-backfill-coverage.txt
+docker cp marketmind-prod-jobs:/tmp/backfill-coverage.txt local-data
+eviews6-11-07-backfill-coverage.txt
 # One session as the chain runs it, with its report reconcile/backfill_coverage-<session>.json:
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --job session_backfill --force-session <YYYY-MM-DD>"
 # Tests: core/backtest/tests/test_t3187_minute_backfill.py, core/backtest/tests/test_t3187_session_backfill.py. Bid and ask quotes and expired contracts cannot be recovered from Kite history (the report says why, with the source).
@@ -116,8 +117,10 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
 ```powershell
 # One command to rerun, off-market, on an after-close copy; each step keeps its result in --work and is skipped when present (--fresh search luck history replay recorded redoes one; a rerun tries new filters and adds to the count). About 30 minutes at 12 CPUs. Refused nowhere: read-only, no Kite. Run from a Linux copy of core (known problem 13); --record adds the tries to core/backtest/research_searches.jsonl; --seed-out writes core/config/alert_confidence_seed.json.
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/var/tmp ARROW_DEFAULT_MEMORY_POOL=system /opt/marketmind/mia/.venv/bin/python -m backtest.tools.alert_noise_search --data /mnt/d/MarketMind/local-data/volume-backup/<date> --work /var/tmp/noise --out /mnt/d/MarketMind/local-data/reviews/<date>-alert-noise-search.txt --cpus 12 --history --record'
+# What the chosen level really sends (every signal, also with no recorded premium), its options for 5-10 a day, and the results and GIFT switches on a rule declared first. Reuses --work when present; MM_GIFT_BARS names a gift_gap_study folder for the sessions the store has no read for.
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/var/tmp ARROW_DEFAULT_MEMORY_POOL=system /opt/marketmind/mia/.venv/bin/python -m backtest.tools.alert_filter_read --data /mnt/d/MarketMind/local-data/volume-backup/<date> --work /var/tmp/noise --out /mnt/d/MarketMind/local-data/reviews/<date>-alert-filter-read.txt --cpus 12 --record'
 # The rule and label tests:
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3200_alert_filter.py backtest/tests/test_t3200_alert_noise_search.py'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3200_alert_filter.py ideas/tests/test_t3201_trade_alert_fold.py backtest/tests/test_t3200_alert_noise_search.py backtest/tests/test_t3200_alert_filter_read.py'
 # The label's figures for one session, by hand (the after-close chain's job alert_confidence does this by itself):
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m ideas.alert_confidence_job --session <YYYY-MM-DD>"
 ```

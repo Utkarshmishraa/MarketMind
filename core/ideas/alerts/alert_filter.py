@@ -60,7 +60,7 @@ SWITCHES: dict[str, dict[str, tuple]] = {
                 "lot under Rs 15,000": (("premium_lot", "<=", 15000),), "lot under Rs 30,000": (("premium_lot", "<=", 30000),)},
     "dte": {"expiry >= 7 days": _ge("dte", 7), "expiry >= 15 days": _ge("dte", 15), "expiry 3-14 days": _band("dte", 3, 14), "expiry <= 7 days": (("dte", "<=", 7),)},
     "time": {"09:30-11:30": _band("minutes", 15, 135), "10:00-14:00": _band("minutes", 45, 285), "after 10:00": _ge("minutes", 45), "before 14:30": (("minutes", "<=", 315),)},
-    "gift": {"GIFT read with": _ge("gift", 0.1), "GIFT read not against": (("gift", ">", -0.1),)},
+    "gift": {"GIFT read with": _ge("gift", 0.1), "GIFT read not against": (("gift", ">", -0.1),), "GIFT gap with by 0.3 % or more": _ge("gift", 0.3), "GIFT gap not against by 0.3 % or more": (("gift", ">", -0.3),), "GIFT gap small, within 0.3 %": _band("gift", -0.3, 0.3)},
     "gap": {"own gap with": _ge("gap_own", 0.25), "own gap against": (("gap_own", "<=", -0.25),), "NIFTY gap with": _ge("gap_nifty", 0.1)},
     "results": {"not near results": (("results", "==", 0),), "near results": (("results", ">", 0),)},
     "cheap": {"cheap spread class only": (("cheap", ">", 0),)},
@@ -224,16 +224,20 @@ def agreeing_in(conn, mode: str, session: str, idea, at, seconds: float = 1800.0
     return float(len({r[0] for r in rows} | {idea.family}))
 
 
+def wanted_facts(cfg: Mapping) -> set[str]:
+    return {c[0] for conditions in cfg["conditions"].values() for c in conditions}
+
+
 def needs_market(cfg: Mapping) -> bool:
     """Whether the chosen switches read the bars at all, so a hard-filters-only option costs no bar read."""
-    own = {"half_spread", "depth_lots", "volume_lots", "oi_lots", "premium", "premium_lot", "dte", "minutes", "cheap", "agree", "is_index", "is_long", "family"}
-    return any(c[0] not in own for conditions in cfg["conditions"].values() for c in conditions)
+    own = {"half_spread", "depth_lots", "volume_lots", "oi_lots", "premium", "premium_lot", "dte", "minutes", "cheap", "agree", "is_index", "is_long", "family", "gift", "results"}
+    return bool(wanted_facts(cfg) - own)
 
 
 def apply_in(conn, idea, entry_event, cfg: Mapping, mode: str, now, quote_of, market_of) -> dict | None:
     """Inside the store's transaction, before the idea is written: an idea the filter keeps quiet gets ``notify`` false and its reason, so the store's one silent path records it, logs it and lists it. A decision sticks: an idea
     that passed stays heard, an idea filtered stays quiet with its first reason. Returns the verdict, or None when it may sound."""
-    from ideas.alerts.filter_facts import contract_facts, quote_facts
+    from ideas.alerts.filter_facts import contract_facts, gift_fact, quote_facts, results_fact
     if idea.kind != "OPTION" or not idea.contract or not idea.notify:
         return None
     logged = conn.execute("SELECT shown, reason FROM idea_notify_log WHERE idea_id=? AND mode=? ORDER BY rowid", (idea.idea_id, mode)).fetchall()
@@ -251,9 +255,14 @@ def apply_in(conn, idea, entry_event, cfg: Mapping, mode: str, now, quote_of, ma
     facts = contract_facts(idea, at)
     facts.update(quote_facts(quote_of(facts["tradingsymbol"]), facts["lot"], now, QUOTE_MAX_AGE_S))
     facts["agree"] = agreeing_in(conn, mode, session, idea, at)
+    direction = 1 if facts["side"] == "CE" else -1
     if needs_market(cfg):
-        direction = 1 if facts["side"] == "CE" else -1
         facts.update(market_of(idea.symbol, direction, at) if market_of else {})
+    wanted = wanted_facts(cfg)   # read only when a chosen switch asks; a missing read is unknown, and the reason says so
+    if "gift" in wanted:
+        facts["gift"] = gift_fact(direction, at)
+    if "results" in wanted:
+        facts["results"] = results_fact(idea.symbol, at)
     verdict = judge(facts, state_in(conn, mode, session, idea.idea_id), cfg)
     if verdict is None:
         return None

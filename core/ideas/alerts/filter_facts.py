@@ -9,6 +9,7 @@ the one rule, days before the session only): both up = up (+1), both down = down
 from __future__ import annotations
 
 import collections
+import logging
 import math
 from bisect import bisect_left, bisect_right
 from datetime import date, datetime
@@ -17,6 +18,7 @@ from typing import Mapping, Sequence
 from ideas.ideas.series import IST, Bar
 from shared.contracts import indicators as ind
 
+_log = logging.getLogger(__name__)
 REGIME_TREND = {"average": "EMA", "fast": 9, "slow": 20}
 REGIME_WORDS = {1.0: "up", 0.0: "sideways", -1.0: "down"}
 
@@ -174,9 +176,11 @@ def features_of(ev: dict, view: SymbolView, nifty: SymbolView, gift: dict, resul
             f["strength"] = direction * ((own_now / own_open - 1) * 100 - move)
     implied = gift.get(ev["session"])
     f["gift"] = direction * implied if implied is not None else math.nan
-    known = results.get(ev["symbol"])
+    known = (results or {}).get(ev["symbol"])
     if ev["is_index"]:
         f["results"] = 0.0
+    elif results is None:   # the live pass reads this fact itself (results_fact): never a silent "no results"
+        f["results"] = math.nan
     else:   # results today or tomorrow, as public when the alert fires; a stock with no stored date reads 0: the store is thin, the report says how thin
         f["results"] = float(any(0 <= (d - day).days <= 1 and str(k)[:19] <= datetime.fromtimestamp(epoch, IST).isoformat()[:19] for d, k in known or []))
     f["minutes"] = minute_of_day
@@ -200,7 +204,62 @@ def market_facts(symbol: str, spot: str, direction: int, at: datetime, bars_of, 
     day = at.astimezone(IST).date()
     from shared.contracts.kite_names import INDEX_SPOT_NAMES, index_root
     ev = {"at": at.timestamp(), "direction": direction, "session": day.isoformat(), "symbol": symbol, "is_index": index_root(symbol) is not None}
-    return features_of(ev, view_of(spot), view_of(INDEX_SPOT_NAMES["NIFTY"]), {}, {}, 0.0)
+    out = features_of(ev, view_of(spot), view_of(INDEX_SPOT_NAMES["NIFTY"]), {}, None, 0.0)
+    out.pop("minutes")    # the idea's own fact (contract_facts); gift and results come from their own reads below
+    return out
+
+
+# ── GIFT NIFTY and results, live ────────────────────────────────────────────────────────────
+GIFT_READ_SLOTS = ("morning", "preopen")   # the night read is too far from the open: its holdout coverage fails (local-data/reviews/2026-11-07-gift-holdout)
+_gift_held: dict[str, float] = {}
+
+
+def hold_gift(estimate: Mapping | None) -> None:
+    """Market-data's one estimate, as ``market_client.fetch_kite_indices`` receives it: keeps today's morning or pre-open read, read before the open. Nothing later replaces it: after the open the gap is history."""
+    import shared.session
+    if not isinstance(estimate, Mapping) or estimate.get("status") != "OK" or estimate.get("read_slot") not in GIFT_READ_SLOTS or not isinstance(estimate.get("implied_gap_pct"), (int, float)):
+        return
+    try:
+        target = date.fromisoformat(str(estimate["target_session"]))
+        read_at = datetime.fromisoformat(str(estimate["gift_at"]))
+        opens = shared.session.session_open_at(target)
+    except (KeyError, TypeError, ValueError):
+        return
+    if opens is not None and read_at < opens:
+        _gift_held.clear()
+        _gift_held[target.isoformat()] = float(estimate["implied_gap_pct"])
+
+
+def gift_fact(direction: int, at: datetime) -> float:
+    """The morning read's implied gap in %, signed with the idea: its side and its size. NaN when none is held for this session (market-data had none, or this service started after the open)."""
+    implied = _gift_held.get(at.astimezone(IST).date().isoformat())
+    return math.nan if implied is None else direction * implied
+
+
+_events_read: dict = {}
+EVENTS_READ_SECONDS = 300.0
+
+
+def results_fact(symbol: str, at: datetime) -> float:
+    """1 when the event calendar (``event_check``, the one reader of the market_events store) holds results of this stock today or tomorrow, 0 when every source was read, fresh and has none, NaN when that cannot be said. An index has no results."""
+    from datetime import timedelta
+    from ideas.ideas import event_check
+    from shared.contracts.kite_names import index_root
+    if index_root(symbol) is not None:
+        return 0.0
+    try:
+        if not _events_read or at.timestamp() - _events_read["at"] > EVENTS_READ_SECONDS or at.timestamp() < _events_read["at"]:
+            _events_read.update(at=at.timestamp(), inputs=event_check.shared_inputs())
+        got = _events_read["inputs"]
+        day = at.astimezone(IST).date()
+        answer = event_check.evaluate(symbol, day, day + timedelta(days=1), now=at, sources=got["sources"], calendar=got["calendar"], universe=got["universe"], holidays=got["holidays"], schedule=got["schedule"])
+    except Exception:   # stated as not known on the Why no alert list, never as "no results"
+        _log.warning("alert_filter_results_unread symbol=%s", symbol, exc_info=True)
+        return math.nan
+    if any(e.get("kind") == "RESULTS" for e in answer.get("events") or []):
+        return 1.0
+    coverage = next((c for c in answer.get("coverage") or [] if c.get("kind") == "RESULTS"), None)
+    return 0.0 if coverage is not None and coverage.get("state") == "OK" else math.nan
 
 
 # ── a live idea's facts ─────────────────────────────────────────────────────────────────────

@@ -189,8 +189,66 @@ def test_an_unknown_fact_fails_every_switch():
     cfg = af.load({"enabled": True, "switches": {"spread": "half-spread <= 1.5 %", "d_ema": "day EMA 9/20 with"}})
     good = {"half_spread": 1.0, "d_ema": 1.0, "symbol": "X", "side": "CE", "tradingsymbol": "XCE"}
     assert af.judge(good, {}, cfg) is None
-    assert af.judge({**good, "d_ema": math.nan}, {}, cfg)["code"] == "d_ema"
-    assert af.judge({**good, "half_spread": None}, {}, cfg)["code"] == "liquidity"
+    assert af.judge({**good, "d_ema": math.nan}, {}, cfg)["code"] == "d_ema_unknown"
+    assert af.judge({**good, "d_ema": -1.0}, {}, cfg)["code"] == "d_ema"
+    assert af.judge({**good, "half_spread": None}, {}, cfg)["code"] == "liquidity_unknown"
+    assert af.judge({**good, "half_spread": 2.0}, {}, cfg)["code"] == "liquidity"
+
+
+# ── results and GIFT, live: a missing read is unknown and is stated ──
+GIFT_OK = {"status": "OK", "read_slot": "preopen", "target_session": "2026-11-09", "gift_at": "2026-11-09T09:00:00+05:30", "implied_gap_pct": 0.6}
+
+
+@pytest.fixture
+def no_gift():
+    ff._gift_held.clear()
+    yield
+    ff._gift_held.clear()
+
+
+def test_gift_is_market_datas_morning_or_preopen_read_as_side_and_size(no_gift):
+    when = datetime(2026, 11, 9, 10, 0, tzinfo=IST)
+    assert math.isnan(ff.gift_fact(1, when))                        # none held: unknown
+    ff.hold_gift({**GIFT_OK, "read_slot": "night"})                 # the night read is not used
+    ff.hold_gift({**GIFT_OK, "gift_at": "2026-11-09T09:20:00+05:30"})    # after the open: history
+    ff.hold_gift({**GIFT_OK, "status": "STALE"})
+    assert math.isnan(ff.gift_fact(1, when))
+    ff.hold_gift(GIFT_OK)
+    assert ff.gift_fact(1, when) == 0.6 and ff.gift_fact(-1, when) == -0.6          # with a call, against a put, and its size
+    assert math.isnan(ff.gift_fact(1, datetime(2026, 11, 10, 10, 0, tzinfo=IST)))   # another session's read is no read
+
+
+def test_results_read_the_event_calendar_and_say_when_they_cannot(monkeypatch):
+    from ideas.ideas import event_check
+    when = datetime(2026, 11, 9, 10, 0, tzinfo=IST)
+    ff._events_read.clear()
+    inputs = {"sources": {}, "calendar": ([], None), "universe": set(), "holidays": set(), "schedule": None}
+    monkeypatch.setattr(event_check, "shared_inputs", lambda: inputs)
+    answers = iter([{"events": [{"kind": "RESULTS"}], "coverage": []}, {"events": [], "coverage": [{"kind": "RESULTS", "state": "OK"}]}, {"events": [], "coverage": [{"kind": "RESULTS", "state": "UNAVAILABLE"}]}])
+    monkeypatch.setattr(event_check, "evaluate", lambda *a, **k: next(answers))
+    assert ff.results_fact("RELIANCE", when) == 1.0
+    assert ff.results_fact("RELIANCE", when) == 0.0
+    assert math.isnan(ff.results_fact("RELIANCE", when))           # stale or missing: unknown, never "no results"
+    assert ff.results_fact("NIFTY", when) == 0.0                   # an index has none
+    ff._events_read.clear()
+    monkeypatch.setattr(event_check, "shared_inputs", lambda: (_ for _ in ()).throw(OSError("no store")))
+    assert math.isnan(ff.results_fact("RELIANCE", when))
+    ff._events_read.clear()
+
+
+def test_a_missing_read_keeps_the_idea_quiet_and_says_it_was_not_known(store, monkeypatch, no_gift):  # noqa: F811
+    _config(monkeypatch)
+    switched(monkeypatch, store, {"enabled": True, "switches": {"spread": "half-spread <= 1.5 %", "gift": "GIFT read with"}})
+    a = _option(1)
+    _save(store, a)
+    assert log(store, a.idea_id)[0][2] == "alert_filter:gift_unknown"
+
+
+def test_the_market_read_leaves_the_ideas_own_minutes_alone(monkeypatch):
+    """Old code: the bar read returned minutes 0, over the idea's own, so a time switch read every idea as 09:15."""
+    when = datetime(2026, 11, 3, 11, 0, tzinfo=IST)
+    got = ff.market_facts("RELIANCE", "RELIANCE", 1, when, lambda name: [], lambda name: [])
+    assert "minutes" not in got and math.isnan(got["results"]) and math.isnan(got["gift"])   # old code: results 0, "no results"
 
 
 def test_the_market_wide_side_cap():

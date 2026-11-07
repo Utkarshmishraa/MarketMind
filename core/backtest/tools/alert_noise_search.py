@@ -162,15 +162,34 @@ class Store:
         return out
 
     def gift_reads(self) -> dict[str, float]:
-        """Session -> the pre-open GIFT implied gap %, as read before the open (never its actual columns)."""
+        """Session -> the pre-open GIFT implied gap %, as read before the open (never its actual columns). ``gift_bars`` (MM_GIFT_BARS, a gift_gap_study fetch folder) scores the sessions the store has no read for, with the live formula."""
         path = self.data / "insight-data-state" / "data" / "gift_nifty.sqlite3"
-        if not path.exists():
+        held: dict[str, float] = {}
+        if path.exists():
+            conn = lab._ro(path)
+            try:
+                held = {r["session"]: r["implied_gap_pct"] for r in conn.execute("select session, implied_gap_pct from gift_slot_scores where slot='preopen' and implied_gap_pct is not null")}
+            finally:
+                conn.close()
+        return {**self.gift_from_bars(set(held)), **held}
+
+    def gift_from_bars(self, held: set[str]) -> dict[str, float]:
+        root = os.environ.get("MM_GIFT_BARS")
+        if not root:
             return {}
-        conn = lab._ro(path)
-        try:
-            return {r["session"]: r["implied_gap_pct"] for r in conn.execute("select session, implied_gap_pct from gift_slot_scores where slot='preopen' and implied_gap_pct is not null")}
-        finally:
-            conn.close()
+        from backtest.tools import gift_gap_study
+        from shared.contracts import gift_nifty as gift
+        bars, cfg, slots, out = gift_gap_study.load_minutes(Path(root)), gift.load_config(), gift.read_slots(), {}
+        days = self.daily("NIFTY")
+        for (before, *_rest), (day, opened, *_more) in zip(days, days[1:]):
+            if day.isoformat() in held or day.isoformat() < lab.RESEARCH_FROM:
+                continue
+            close = next(d[4] for d in days if d[0] == before)
+            rows = gift.score_history(bars, before, day, close, opened, cfg, slots)["rows"]
+            read = next((r for r in rows if r["slot"] == "preopen" and r["status"] == gift.SCORED), None)
+            if read:
+                out[day.isoformat()] = read["implied_gap_pct"]
+        return out
 
 
 def tape_read(store: Store, session: str, wanted: set[str]) -> dict[str, list[tuple]]:
@@ -391,7 +410,10 @@ def _route_session(job: tuple[str, str, list[dict]]) -> dict:
     async def quoted(contract):
         return None
 
+    asked: list = [None]    # the contract the rule chose: a signal with no recorded premium still has one (backtest.tools.alert_filter_read counts it)
+
     async def premium(contract, at):
+        asked[0] = contract
         bars = minutes_of(contract.tradingsymbol).get(session) or []
         k = bisect_right([b.ts for b in bars], at - timedelta(minutes=1)) - 1
         return (bars[k].close, bars[k].ts + timedelta(minutes=1)) if k >= 0 else None
@@ -415,8 +437,11 @@ def _route_session(job: tuple[str, str, list[dict]]) -> dict:
                 close = datetime.fromisoformat(s["trigger_bar"]["ts_open"]) + timedelta(minutes=int(s["trigger_bar"]["tf"][:-1]))
                 clock[0] = close + timedelta(seconds=ALERT_DELAY_S)
                 answer = await router.accept_my_strategy(s)
+                chosen = asked[0]
                 results.append({"family": s["family"], "symbol": s["symbol"], "side": s["side"], "close": close.isoformat(), "at": clock[0].timestamp(), "status": answer.get("status"),
-                                "reason": str(answer.get("reason") or "").split(":")[0], "idea_id": answer.get("idea_id")})
+                                "reason": str(answer.get("reason") or "").split(":")[0], "idea_id": answer.get("idea_id"),
+                                "contract": {"tradingsymbol": chosen.tradingsymbol, "lot": chosen.lot_size, "expiry": str(chosen.expiry)} if chosen is not None else None})
+                asked[0] = None
         asyncio.run(go())
         with live.connect() as conn:
             ideas = {r["idea_id"]: r["payload_json"] for r in conn.execute("SELECT idea_id, payload_json FROM ideas")}
