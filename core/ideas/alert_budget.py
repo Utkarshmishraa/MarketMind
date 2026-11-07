@@ -79,6 +79,18 @@ def _market_open(value):
         raise AlertConfigError(f"risk.yaml idea_gate.market_open_ist: no schedule anchor {value!r} for today")
     return resolved
 
+def _alert_filter(raw: dict) -> dict | None:
+    """T-3200 (owner 7 Nov 2026): the filter on what may sound; off by default until the owner picks a ladder option (ideas/alerts/alert_filter.py). A bad block means off, logged: every idea sounds."""
+    from ideas.alerts import alert_filter
+    return alert_filter.settings(raw.get("alert_filter"))
+
+
+def _alert_confidence(raw: dict) -> bool:
+    """T-3200: the confidence label on every option idea alert (ideas/alerts/alert_confidence.py): a label only, on unless the block says off."""
+    block = raw.get("alert_confidence")
+    return not isinstance(block, dict) or block.get("enabled") is not False
+
+
 def _signal_groups(raw: dict) -> dict | None:
     """Owner 7 Nov 2026 ("control the flow but dont block them all"): My strategy signals on one stock and side within the window
     are one alert (ideas/alerts/signal_groups.py). Read on its own: a bad or missing block costs the grouping only (None: every signal is
@@ -149,6 +161,8 @@ def load_config(alerts_path: Path | None = None, risk: dict | None = None) -> di
         quiet_minutes = quiet["minutes"]
         cfg["idea_flow"] = _idea_flow(raw)
         cfg["signal_groups"] = _signal_groups(raw)
+        cfg["alert_filter"] = _alert_filter(raw)
+        cfg["alert_confidence"] = _alert_confidence(raw)
     except (KeyError, TypeError) as exc:
         raise AlertConfigError(f"alerts config incomplete or invalid: {exc!r}") from exc
     if critical & action:

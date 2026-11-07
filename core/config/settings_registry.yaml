@@ -4908,6 +4908,18 @@ settings:
     timeout_seconds: 2400
     max_retries: 0
     kite_heavy: true
+  - name: alert_confidence
+    module: ideas.alert_confidence_job
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 300
+    max_retries: 0
+    kite_heavy: false
   - name: research_loop
     module: ideas.research_loop
     args:
@@ -6503,6 +6515,47 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Chosen on a replay of the 23 rows over 16 stored sessions, 15 Oct - 6 Nov 2026, one month, mocked premium: 378 alerts a day to 320 at 30 minutes (5 min 350, 60 min 310). An invalid block costs the grouping only.'
+- id: alerts.alert_filter
+  group: alerts
+  source:
+    kind: yaml
+    file: core/config/alerts.yaml
+    path: alert_filter
+  default:
+    enabled: false
+    rung: null
+    pick: first
+    max_open_per_side: 0
+    switches:
+      spread: half-spread <= 1.5 %
+  label: The alert filter (which ideas may sound)
+  meaning: 'Owner 7 Nov 2026. OFF until the owner picks a ladder option. When on: one contract once a session, one open alert per stock and side, option liquidity, then the switches of the chosen option. A filtered idea stays in the record, keeps its forward result and shows on the Why no alert list with its reason; it only does not sound or notify.'
+  unit: block
+  range: 'pick first or tightest; max_open_per_side a whole number; switches: values of ideas.alerts.alert_filter.SWITCHES, spread required'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Search and figures: local-data/reviews/2026-11-07-system-review/alert-noise-search.txt, 16 sessions of one rising month plus modelled history, backtest.tools.alert_noise_search. An invalid block means off.'
+- id: alerts.alert_confidence
+  group: alerts
+  source:
+    kind: yaml
+    file: core/config/alerts.yaml
+    path: alert_confidence
+  default:
+    enabled: true
+  label: The confidence label on idea alerts
+  meaning: 'Owner 7 Nov 2026. A label on every option idea alert: how often alerts like it reached the first target before the stop, with an interval, sample, net rupees and sessions. Too few alerts says so. Nothing decides on it.'
+  unit: block
+  range: 'enabled true or false'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'Calibration on later sessions: local-data/reviews/2026-11-07-system-review/alert-noise-search.txt. Figures: config/alert_confidence_seed.json, then the nightly job alert_confidence.'
 - id: alerts.idea_flow
   group: alerts
   source:
@@ -8756,6 +8809,9 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/service.py, class: OPERATIONS, names: ["EQUITY_COMMIT_CHUNK", "FAST_QUOTE_MAX_AGE_S", "FIVE_MINUTE_WINDOW_DAYS", "OPTION_LANE_CHUNK", "OPTION_LANE_SESSIONS", "SECOND_LOOK_WAIT_S", "STOP_WATCH_RECOVER_S", "STOP_WATCH_REPORT_S", "UNTRACKED_SWEEP_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/alert_confidence_job.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"], reason: "T-3200: the job's exit code for a missing database, the jobs runner's convention."}
+  - {file: core/ideas/alerts/alert_confidence.py, class: DISPLAY, names: ["DRAWS", "ROUND_TO", "SEED_RNG"], reason: "T-3200: how the confidence label's interval is drawn and rounded for the screen; a label, nothing decides on it."}
+  - {file: core/ideas/alerts/alert_filter.py, class: OPERATIONS, names: ["QUOTE_MAX_AGE_S"], reason: "T-3200: a quote older than this at the alert is no quote; default-off filter, UNCALIBRATED, an unknown fails closed."}
   - {file: core/ideas/ideas/my_strategies.py, class: OPERATIONS, names: ["TOP_NUMBERS"],
      reason: "T-3144: the ranges a value of my_strategies.yaml is checked against; the values are in the file."}
   - {file: core/ideas/ideas/my_strategies.py, class: OPERATIONS, names: ["LIVE_HOLD_SESSIONS"],

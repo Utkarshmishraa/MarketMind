@@ -94,6 +94,22 @@ signal_groups:
   # An invalid block costs the grouping only: every signal is then its own alert.
   window_seconds: 1800
 
+alert_filter:
+  # T-3200 (owner 7 Nov 2026: "try to filter our the alerts and make sure no duplicate contracts, no same side multiple contracts, stock options with good liquidity"; ideas/alerts/alert_filter.py). OFF until the owner picks a ladder option:
+  # local-data/reviews/2026-11-07-system-review/alert-noise-search.txt; to switch one on, set enabled true and copy its values here. A filtered idea stays in the record, keeps its forward result and shows on the Desk's Why no alert list with
+  # its reason; it only does not sound or notify. Always on with it: one contract once a session, one open alert per stock and side. A fact not held fails (alert-quality gates fail closed). An invalid block means off: every idea sounds. UNCALIBRATED.
+  enabled: false
+  rung: null                        # the ladder option's name: the confidence label's tier
+  pick: first                       # first | tightest, among one minute's ideas
+  max_open_per_side: 0              # 0 = no market-wide cap
+  switches:                         # name: value of ideas.alerts.alert_filter.SWITCHES; spread is required
+    spread: "half-spread <= 1.5 %"
+
+alert_confidence:
+  # T-3200 (owner 7 Nov 2026: "range of confidence"): a label on every option idea alert: how often alerts like it reached the first target before the stop, with its interval, sample, net rupees and sessions (ideas/alerts/alert_confidence.py).
+  # On because it is only a label: nothing reads it to decide anything. Figures: config/alert_confidence_seed.json, then the nightly job alert_confidence over the forward record.
+  enabled: true
+
 grouping:
   window_seconds: 300              # repeats of the same symbol + type inside this window fold into one row with xN
 

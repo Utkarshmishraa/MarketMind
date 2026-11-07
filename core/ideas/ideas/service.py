@@ -927,6 +927,34 @@ class IdeasService:
                 contexts[symbol] = daily_contexts(symbol, bars)[-1]
         return contexts
 
+    def alert_filter_market(self, symbol: str, direction: int, at: datetime) -> dict:
+        """T-3200: the bar and day facts the alert filter reads, from what this service already holds; no network. Anything not held is unknown, and an unknown fails its switch. Only asked when the chosen option needs it."""
+        from ideas.alerts import filter_facts
+        try:
+            params = self.params()
+            targets = _index_spots(params)
+            spot_names = {root: t.symbol for root, t in targets.items()}
+            tokens = dict((getattr(self, "_catalogue_memo", None) or (None, ({}, {})))[1][0])
+            tokens.update({t.symbol: t.token for t in targets.values()})
+            day = at.astimezone(IST).date()
+
+            def bars_of(name: str) -> list[Bar]:
+                token = tokens.get(name)
+                if not token:
+                    return []
+                before = self.cache.bars(token, "5m", five_minute_start(day))
+                today = [b for b in self.cache.bars(token, "1m", shared.session.fetch_start(day)) if b.ts < at]
+                return [b for b in before if b.session < day] + today
+
+            def daily_of(name: str) -> list[tuple]:
+                return [(b.session, b.open, b.high, b.low, b.close) for b in self.store.daily_bars(name) if b.session < day]
+
+            memo = self.__dict__.setdefault("_filter_views", {})
+            return filter_facts.market_facts(symbol, spot_names.get(index_root(symbol), symbol), direction, at, bars_of, daily_of, memo)
+        except Exception:   # never a failed pass: the facts stay unknown and the switch fails closed
+            _log.warning("alert_filter_market_unread symbol=%s", symbol, exc_info=True)
+            return {}
+
     def _daily_many(self, symbols) -> dict[str, list[Bar]]:
         """T-564: {symbol: stored daily bars} in ONE worker-thread call (was one synchronous read per symbol on the
         event loop; with another writer holding the lock each read could freeze the loop for the 30 s busy wait)."""
