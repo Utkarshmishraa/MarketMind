@@ -108,6 +108,20 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.core.c
 # Tests: core/backtest/tests/test_t3225_minute_span_fetch.py, core/backtest/tests/test_t2797_t2798_night_fetch.py
 ```
 
+## Research rules: run, check, add one (T-3231)
+
+The after-close job `research_rules` runs every row of `core/backtest/studies/research_rules.yaml` by itself (Backtest > Tuning shows the result); nothing to run after a normal session. No Kite call, never an idea or an order.
+
+```powershell
+# Validate the registry and import every detector (no data read; seconds):
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.research_rules check"
+# One rule again for a session, off-market (writes <data root>/backtest/research_rules/; measured 6 Nov backup: all 5 rules 2.1 min, 282 MB):
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m backtest.research_rules night --session 2026-11-09 --rule FLAG_POLE"
+# Add a rule: pre-register it, give its study tool a research_rule(inp) function with a `tries` list (backtest/research_rules.py RuleInput, event()),
+# then add ONE row to core/backtest/studies/research_rules.yaml (status NOT CERTIFIED). Tests: core/backtest/tests/test_t3231_research_rules.py,
+# web Vitest file tests/t3231-research-rules.test.jsx
+```
+
 ## Backfill never-recorded 1-minute bars from Kite history (T-3187)
 
 The after-close chain does this by itself for the session just closed (job `session_backfill`, System > Data shows the line); nothing to run after a normal session. These commands are for another span.

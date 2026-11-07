@@ -761,6 +761,51 @@ def run_illustrate(data: Path, out: Path, symbol: str, since: str, warmup_from: 
     return result
 
 
+# ------------------------------------------------------------------------------------------------- T-3231: the nightly research rule (backtest/research_rules.py)
+
+def _reading_name(reading: tuple) -> str:
+    return "primary" if tuple(reading) == CENTRAL else f"K{reading[0]} R{reading[1]}"
+
+
+def research_rule(inp) -> list[dict]:
+    """The pre-registered trade rule on day candles (``find_flags`` + ``walk_trade``: flag-low stop, pole-height target, out at the close of the
+    ``TRADE_HOLD["day"]``-th session), the central reading and its neighbours, both sides; lines "bull" / "bear". A breakout whose time exit is
+    past the bars is OPEN."""
+    from backtest.research_rules import event
+    tf, hold_n = PREREG["timeframes"]["day"], TRADE_HOLD["day"]
+    daily = inp.daily
+    if len(daily) < tf["pole_bars"] + 2:
+        return []
+    op, hi, lo, cl = (np.array([getattr(b, f) for b in daily], dtype=float) for f in ("open", "high", "low", "close"))
+    atr = mc._floats(ind.atr(list(hi), list(lo), list(cl), tf["atr_period"]))
+    n, out = len(daily), []
+    for side, _, word in SIDES:
+        so, sh, sl, sc = (op, hi, lo, cl) if side == 1 else mirrored(op, hi, lo, cl)
+        for reading in [CENTRAL] + neighbours(CENTRAL):
+            name = _reading_name(reading)
+            if not inp.wants(name):
+                continue
+            for f in find_flags(sh, sl, sc, atr, tf["pole_bars"], tf["flag_bars"][0], tf["flag_bars"][1], *reading):
+                k = f["k"]
+                if not inp.scored(daily[k].session):
+                    continue
+                stop, target = f["flag_low"], f["flag_high"] + f["H"]
+                entry_day = daily[k + 1].session if k + 1 < n else None
+                if k + hold_n >= n:
+                    out.append(event(word, name, side, daily[k].session, entry_day, side * f["flag_high"], side * stop, side * target, None, "OPEN"))
+                    continue
+                got = walk_trade(so, sh, sl, sc, k + 1, k + hold_n, stop, target)
+                if got is None:
+                    continue
+                price, _, outcome = got
+                out.append(event(word, name, side, daily[k].session, entry_day, side * f["flag_high"], side * stop, side * target,
+                                 side * (price / so[k + 1] - 1) * 100, outcome, float(op[k + 1]), abs(price)))
+    return out
+
+
+research_rule.tries = [(word, _reading_name(r)) for _, _, word in SIDES for r in [CENTRAL] + neighbours(CENTRAL)]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     for flag in ("--events", "--premium", "--report", "--record", "--illustrate"):

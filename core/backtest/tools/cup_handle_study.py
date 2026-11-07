@@ -743,6 +743,56 @@ def text_of(rep: dict) -> str:
     return "\n".join(L) + "\n"
 
 
+# ------------------------------------------------------------------------------------------------- T-3231: the nightly research rule (backtest/research_rules.py)
+
+def _rule_readings(side: int) -> list[tuple[str, str]]:
+    """(name in the research rule, READINGS key): the primary first, then its pre-registered neighbours."""
+    return [("primary", PRIMARY[side])] + [(k, k) for k in NEIGHBOURS[side] if k != PRIMARY[side]]
+
+
+def research_rule(inp) -> list[dict]:
+    """The breakout (``breakouts`` + ``reading_cup``) entered at the next OPEN (THE VERDICT entry) and out at the close of the ``params["hold"]``-th
+    session (one of the pre-registered holds, default 3), the primary reading and its neighbours; lines "cup" (long) and "inverted" (short). The
+    level is the pivot, the stop shown is the handle's low (the hold exit does not use it). A breakout whose hold is past the bars is OPEN."""
+    from backtest.research_rules import event
+    hold = int((inp.params or {}).get("hold", 3))
+    if hold not in HOLDS:
+        raise ValueError(f"hold {hold} is not one of the pre-registered holds {HOLDS}")
+    daily = inp.daily
+    if len(daily) < HANDLE[1] + LIP_SIDE + CUP_MIN:
+        return []
+    sessions = [b.session for b in daily]
+    o, h, lo, c = (np.array([getattr(b, k) for b in daily], dtype=float) for k in ("open", "high", "low", "close"))
+    v = np.array([getattr(b, "volume", 0) or 0 for b in daily], dtype=float)
+    has_volume = bool((v > 0).mean() > 0.9)
+    monthly = monthly_structure(sessions, h, c)
+    n, out = len(c), []
+    for side, word in ((1, "cup"), (-1, "inverted")):
+        names = [(name, key) for name, key in _rule_readings(side) if inp.wants(name)]
+        if not names:
+            continue
+        so, sh, sl, sc = (o, h, lo, c) if side > 0 else mirror(o, h, lo, c)
+        for bo in breakouts(sh, sl, sc, v, has_volume):
+            t = bo.t
+            if not inp.scored(sessions[t]):
+                continue
+            for name, key in names:
+                if reading_cup(bo, READINGS[key][1], has_volume, bool(monthly[t]) if side > 0 else False) is None:
+                    continue
+                level = bo.pivot if side > 0 else 1 / bo.pivot
+                stop = bo.handle_low if side > 0 else 1 / bo.handle_low
+                entry_day = sessions[t + 1] if t + 1 < n else None
+                if t + hold >= n:
+                    out.append(event(word, name, side, sessions[t], entry_day, level, stop, None, None, "OPEN"))
+                else:
+                    out.append(event(word, name, side, sessions[t], entry_day, level, stop, None, side_move(side, o[t + 1], c[t + hold]), "TIME",
+                                     float(o[t + 1]), float(c[t + hold])))
+    return out
+
+
+research_rule.tries = [(word, name) for side, word in ((1, "cup"), (-1, "inverted")) for name, _ in _rule_readings(side)]
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--data", type=Path)

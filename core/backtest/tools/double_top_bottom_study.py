@@ -616,6 +616,39 @@ def text_of(report: dict) -> str:
     return "\n".join(out)
 
 
+# ------------------------------------------------------------------------------------------------- T-3231: the nightly research rule (backtest/research_rules.py)
+
+def research_rule(inp) -> list[dict]:
+    """The CONFIRMED version on day candles (``patterns`` + ``trades``: entry at the next open after the neckline close, stop beyond the lower low,
+    target from the height, out after the reading's hold), the primary reading and its day neighbours, W (long) and M (short); lines "W" / "M".
+    A confirmation whose hold runs past the bars is OPEN."""
+    from backtest.research_rules import event
+    daily = inp.daily
+    if len(daily) < 2 * ATR_N:
+        return []
+    base, n, out = daily_series(daily), len(daily), []
+    for side, word, _ in SIDES:
+        s = base if side == 1 else base.mirror()
+        for name, r in readings_for("day").items():
+            if not inp.wants(name):
+                continue
+            found = [p for p in patterns(s, r) if p["confirmed"] is not None and inp.scored(daily[p["confirmed"]].session)]
+            rows, _ = trades(s, r, "confirmed", side, found)
+            for row in rows:
+                out.append(event(word, name, side, daily[row["signal"]].session, daily[row["entry_i"]].session, side * row["neck"], side * row["stop"],
+                                 side * row["target"], row["points"] / abs(row["entry"]) * 100, row["outcome"], abs(row["entry"]), abs(row["exit"])))
+            for p in found:
+                t = p["confirmed"]
+                if t + r.hold >= n:
+                    frac = BULKOWSKI_TARGET[side] if r.target == "bulkowski" else 1.0
+                    out.append(event(word, name, side, daily[t].session, daily[t + 1].session if t + 1 < n else None, side * p["neck"], side * p["stop"],
+                                     side * (p["neck"] + frac * p["height"]), None, "OPEN"))
+    return out
+
+
+research_rule.tries = [(word, name) for _, word, _ in SIDES for name in readings_for("day")]
+
+
 def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process entry; the functions carry the logic
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--data", type=Path, required=True)
