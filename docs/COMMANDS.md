@@ -93,6 +93,20 @@ Rules that keep tripping agents:
 - **Nothing heavy 08:15-15:45 IST on trading days** (gate, builds, load tests share the WSL VM with the live stack).
 - **One gate at a time, and no load tests during it:** timing tests fail under extra load.
 
+## Backfill never-recorded 1-minute bars from Kite history (T-3187)
+
+```powershell
+# Owner, off-market only (the real run refuses 08:15-15:45 IST on a trading day; a run that reaches that window stops and the next run carries on). Needs the Kite login and this code released to jobs. Not while the after-close chain runs: it spends the same budget.
+# 1. What it would do, no network, nothing written (6 Nov backup: 526 stocks + 348 Nov option contracts = 874 reads, about 6 minutes at 2.5 per second; the 6 Nov nightly fetch ran nearer 2 per second, so allow 8):
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.tools.fetch_minute_history --set both --dry-run"
+# 2. The real run, resumable (ledger minute_history/backfill_ledger.json). --set non-fno or --set options alone; --from/--to change the span (default 26 Oct - 6 Nov 2026); --only A,B narrows:
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.tools.fetch_minute_history --set both"
+# 3. How much came back, per session and class (no Kite call), into the reviews folder:
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.tools.backfill_coverage --out /tmp/backfill-coverage.txt"
+docker cp marketmind-prod-jobs:/tmp/backfill-coverage.txt local-dataeviews6-11-07-backfill-coverage.txt
+# Tests: core/backtest/tests/test_t3187_minute_backfill.py. Bid and ask quotes and expired contracts cannot be recovered from Kite history (the report says why, with the source).
+```
+
 ## The measured spread table (T-3132)
 
 ```powershell
