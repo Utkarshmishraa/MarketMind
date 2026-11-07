@@ -15,6 +15,8 @@ import random
 from pathlib import Path
 from typing import Iterable, Mapping
 
+from shared.contracts.money import rupees
+
 _log = logging.getLogger(__name__)
 SEED = Path(__file__).resolve().parents[2] / "config" / "alert_confidence_seed.json"
 TABLE_NAME = "alert_confidence.json"
@@ -162,7 +164,7 @@ def words(found: Mapping | None, table: Mapping | None) -> str:
         return f"{TOO_FEW}."
     low, high = found["band"]
     money = found.get("net_rs")
-    net = f", net Rs {money:+,d} a lot" if money is not None else ""
+    net = f", net {rupees(money, signed=True)} a lot" if money is not None else ""
     kind = "modelled" if found.get("modelled") else "paper"
     return f"Right about {low}-{high} % on {found['alerts']:,d} like this ({BASIS}{net}; {kind}, {found['sessions']} sessions; {regime_words(table, found['bucket'])}). A label, not a promise."
 

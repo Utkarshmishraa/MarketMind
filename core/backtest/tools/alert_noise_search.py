@@ -52,6 +52,7 @@ from ideas.ideas.series import IST, Bar
 from option_charges import backtest_costs, friction_for, load_costs
 from shared.contracts import indicators as ind
 from shared.contracts.kite_names import INDEX_SPOT_NAMES
+from shared.contracts.session_date import ist_today
 
 try:
     from numba import njit
@@ -298,18 +299,7 @@ def _scan_series(symbol: str, spot: str | None, day: date, settings, store: Stor
     if name not in cache:
         cache[name] = [(datetime.fromisoformat(c[0]).astimezone(IST), c[1], c[2], c[3], c[4], c[5] or 0) for c in store._candles("5minute", name, ("2026",)) if c[0][:10] >= "2026-09-01"]
     warm = day - timedelta(days=settings.warm_days)
-    grid: dict = {}
-    for ts, o, h, l, c, v in cache[name]:
-        if warm <= ts.date() < day:
-            m = (ts.hour * 60 + ts.minute - 555) // 15
-            key = (ts.date(), m)
-            if key not in grid:
-                grid[key] = [ts.replace(hour=(555 + m * 15) // 60, minute=(555 + m * 15) % 60), o, h, l, c, v]
-            else:
-                g = grid[key]
-                g[2], g[3], g[4] = max(g[2], h), min(g[3], l), c
-                g[5] += v
-    closed = [Bar(*grid[k]) for k in sorted(grid)]
+    closed = resample([Bar(*row) for row in cache[name] if warm <= row[0].date() < day], 15)
     today = store.recorded_minutes(spot or symbol, day.isoformat())
     if len(today) <= 100:
         today = []
@@ -1409,6 +1399,42 @@ def split_read(t: dict, cand: dict, masks: dict, orders: dict, choose: int) -> d
     return {"chosen": chosen, "choose": read_candidate(t, chosen, (0, choose)), "holdout": read_candidate(t, chosen, (choose, len(t["days"]))), "all": read_candidate(t, chosen)}
 
 
+def random_control(t: dict, chosen: np.ndarray, window: tuple[int, int], draws: int = 2000, seed: int = 5) -> dict | None:
+    """Against picking the same number at random from the same session and side: does the filter pick better inside the day, or only ride the day? Managed R and T1 %. Small p: better than chance before counting tries."""
+    part = chosen[(t["day"][chosen] >= window[0]) & (t["day"][chosen] < window[1])]
+    if not len(part):
+        return None
+    rng = np.random.default_rng(seed)
+    r_sum, t_sum = np.zeros(draws), np.zeros(draws)
+    for (day, long), count in collections.Counter(zip(t["day"][part].tolist(), t["is_long"][part].tolist())).items():
+        pool = np.flatnonzero((t["day"] == day) & (t["is_long"] == long))
+        picks = np.argsort(rng.random((draws, len(pool))), axis=1)[:, :count]
+        r_sum += t["r3"][pool[picks]].sum(1)
+        t_sum += t["t1"][pool[picks]].sum(1)
+    n = len(part)
+    real_r, real_t = float(t["r3"][part].mean()), float(t["t1"][part].mean())
+    return {"random_r": round(float(r_sum.mean() / n), 3), "real_r": round(real_r, 3), "p_r": round(float((r_sum / n >= real_r).mean()), 3), "random_t1": round(float(t_sum.mean() / n * 100), 1), "real_t1": round(real_t * 100, 1), "p_t1": round(float((t_sum / n >= real_t).mean()), 3)}
+
+
+def market_by_regime(store: Store, days: list[str]) -> dict:
+    """What NIFTY actually did on the sessions each morning's regime named: the label lags, and this shows by how much."""
+    daily = store.daily("NIFTY")
+    closes = [d[4] for d in daily]
+    when = [d[0] for d in daily]
+    view = list(zip(when, closes))
+    out: dict = {}
+    for s in days:
+        day = date.fromisoformat(s)
+        k = bisect_left(when, day)
+        if 0 < k < len(when) and when[k] == day:
+            from ideas.alerts.filter_facts import market_regime
+            word = REGIME_WORDS.get(market_regime(view, day), "unknown")
+            cell = out.setdefault(word, {"sessions": 0, "nifty_pct": 0.0})
+            cell["sessions"] += 1
+            cell["nifty_pct"] = round(cell["nifty_pct"] + (closes[k] / closes[k - 1] - 1) * 100, 2)
+    return out
+
+
 def can_read(t: dict, cand: dict, masks: dict) -> bool:
     return all(k in masks and v in masks[k] for k, v in cand["switches"].items())
 
@@ -1475,14 +1501,34 @@ def calibrate(t: dict, chosen_by_tier: dict[str, np.ndarray], choose: int) -> di
     good = next((x["widen"] for x in tries if x["buckets"] and x["inside"] / x["buckets"] >= 0.8), factors[-1])
     held = [r for tier, chosen in chosen_by_tier.items() for r in calibration_rows(buckets_of(t, chosen, tier, 0, choose), buckets_of(t, chosen, tier, choose), good)]
     plain = [r for tier, chosen in chosen_by_tier.items() for r in calibration_rows(buckets_of(t, chosen, tier, 0, choose), buckets_of(t, chosen, tier, choose), 1.0)]
-    return {"tries": tries, "widen": good, "holdout": held, "holdout_unwidened_inside": sum(r["inside"] for r in plain), "holdout_unwidened_buckets": len(plain)}
+    return {"tries": tries, "widen": good, "holdout": held, "holdout_unwidened_inside": sum(r["inside"] for r in plain), "holdout_unwidened_buckets": len(plain), "blocks": leave_block_out(t, chosen_by_tier)}
 
 
-def write_record(tried: dict, shuffles: int, history: bool) -> None:
+def leave_block_out(t: dict, chosen_by_tier: dict[str, np.ndarray], size: int = 4) -> dict:
+    """The holdout showed the bands from the first sessions miss (the month's parts differ). The widening for the label is therefore set leaving out each block of sessions in turn: the band from the other sessions against the block. No data is left untouched by this: the forward record is its check."""
+    n_days = len(t["days"])
+    factors = (1.0, 1.5, 2.0, 3.0, 4.0, 6.0)
+    rows = []
+    for f in factors:
+        inside = total = 0
+        for start in range(0, n_days, size):
+            keep = np.array([d for d in range(n_days) if not start <= d < start + size])
+            for tier, chosen in chosen_by_tier.items():
+                train = buckets_of(t, chosen[np.isin(t["day"][chosen], keep)], tier)
+                test = buckets_of(t, chosen[~np.isin(t["day"][chosen], keep)], tier)
+                for r in calibration_rows(train, test, f):
+                    inside += int(r["inside"])
+                    total += 1
+        rows.append({"widen": f, "buckets": total, "inside": inside})
+    good = next((x["widen"] for x in rows if x["buckets"] and x["inside"] / x["buckets"] >= 0.8), factors[-1])
+    return {"tries": rows, "widen": good}
+
+
+def write_record(tried: dict, shuffles: int, history: bool, prior: int = 0) -> None:
     """One row per full run, in the search ledger, never the study register (T-3123)."""
     from backtest import trial_ledger
     path = Path(trial_ledger.__file__).resolve().parent / "research_searches.jsonl"
-    trial_ledger.append_jsonl(path, [{"ticket": TICKET, "study": "backtest.tools.alert_noise_search", "exploratory": True, "evaluated_at": date.today().isoformat(), "combinations_tried": sum(tried.values()), "by_sample": tried,
+    trial_ledger.append_jsonl(path, [{"ticket": TICKET, "study": "backtest.tools.alert_noise_search", "exploratory": True, "evaluated_at": ist_today().isoformat(), "combinations_tried": sum(tried.values()) + prior, "by_sample": tried, "earlier_runs_tried": prior,
                                       "shuffles": shuffles, "history_read": history, "note": "the alert filter search; any filter promoted later carries this total; on top of the earlier totals"}])
 
 
@@ -1569,7 +1615,7 @@ def run_all(args) -> str:
             lpath.write_text(json.dumps(luck[name]), encoding="utf-8")
     report = make_report(args, tables, results, luck)
     if args.record:
-        write_record({k: v["tried"] for k, v in results.items()}, args.shuffles, bool(args.history))
+        write_record({k: v["tried"] for k, v in results.items()}, args.shuffles, bool(args.history), args.prior_tries)
     return report
 
 
@@ -1600,6 +1646,7 @@ def make_report(args, tables: dict, results: dict, luck: dict) -> str:
             row[sample] = split_read(t, use, masks[sample], orders[sample], choose)
             checks.append(live_rule_check(t, use, row[sample]["chosen"]))
             row[sample + "_regime"] = by_regime(t, row[sample]["chosen"])
+            row[sample + "_control"] = random_control(t, row[sample]["chosen"], (choose, len(days)))
             row[sample + "_mm"] = named_catch(t, row[sample]["chosen"])
             row[sample + "_missed"] = missed_moves(t, row[sample]["chosen"], 6)
         both = run_candidate(tables["both"], masks["both"], orders["both"], cand)
@@ -1622,7 +1669,8 @@ def make_report(args, tables: dict, results: dict, luck: dict) -> str:
     conf = confidence_part(args, tables, reads)
     hist = history_part(args, reads) if args.history else None
     chase = {k: t1_chase(results[k]) for k in ("recorded", "my_strategy", "both")}
-    text = report_text(tables, results, luck, reads, wf, eg, chase, singles, conf, hist, routes, unpriced, checks, worst, regime_tries, switch_rows)
+    realised = market_by_regime(Store(args.data), days)
+    text = report_text(tables, results, luck, reads, wf, eg, chase, singles, conf, hist, routes, unpriced, checks, worst, regime_tries, switch_rows, realised)
     if args.summary and args.summary.exists():
         text = text.replace("SUMMARY_HERE", args.summary.read_text(encoding="utf-8").rstrip())
     args.out.write_text(text, encoding="utf-8")
@@ -1642,7 +1690,7 @@ def confidence_part(args, tables: dict, reads: list[dict]) -> dict:
         for tier, chosen in tiers.items():
             for key, day_cells in buckets_of(t, chosen, tier).items():
                 cells.setdefault(key, {}).update(day_cells)
-    widen = max(v["widen"] for v in out["samples"].values())
+    widen = max(v["blocks"]["widen"] for v in out["samples"].values())
     out["widen"] = widen
     out["table"] = ac.build(cells, "2026-11-06", widen=widen)
     if args.seed_out:
@@ -1694,16 +1742,16 @@ def _hist_line(r: dict) -> str:
             f"{x['days_none_pct']:>6.0f}%   left out, not there: {','.join(r['absent']) or '-'}")
 
 
-def report_text(tables, results, luck, reads, wf, eg, chase, singles, conf, hist, routes, unpriced, checks, worst, regime_tries, switch_rows) -> str:
+def report_text(tables, results, luck, reads, wf, eg, chase, singles, conf, hist, routes, unpriced, checks, worst, regime_tries, switch_rows, realised) -> str:
     days = tables["both"]["days"]
-    L = [f"ALERT NOISE SEARCH ({TICKET}), run {date.today().isoformat()}. PRIVATE. {LABEL}", "SUMMARY_HERE", "",
+    L = [f"ALERT NOISE SEARCH ({TICKET}), run {ist_today().isoformat()}. PRIVATE. {LABEL}", "SUMMARY_HERE", "",
          "1. SAMPLES, NEVER POOLED",
          f"  RECORDED: {unpriced['ideas']} stored ideas, {unpriced['priced']} with a real premium outcome; not priced {unpriced['not_priced']}. {days[0]} to {days[-1]}: {len(days)} sessions. The ideas store starts 15 Oct; 31 Aug is only the warm-up of the bars.",
          f"  MY STRATEGY: the live rows replayed through the real rule and route on the same sessions; route answers {routes['route']}; {routes['priced']} walked on real 1-minute premiums; {routes['held_dropped']} dropped by the one-position rule of hold rows. NO_PREMIUM = the contract the rule chose has no recorded minute: its result does not exist, so it is out of every figure, and the live alert count would be higher by about that share.",
          f"  Choosing: first {CHOOSE_SESSIONS} sessions ({days[0]} to {days[CHOOSE_SESSIONS - 1]}). Held out: {days[CHOOSE_SESSIONS]} to {days[-1]}, read only for the chosen. Minimum sample {MIN_TRADES} alerts on {MIN_DAYS} sessions.",
          f"  Facts held: half-spread on {_coverage(tables['recorded'], 'half_spread')} of recorded, {_coverage(tables['my_strategy'], 'half_spread')} of My strategy; depth {_coverage(tables['recorded'], 'depth_lots')} / {_coverage(tables['my_strategy'], 'depth_lots')}; an unknown fails (fail closed). The rule used here is the live rule: replay through judge() matched on {sum(checks)} of {len(checks)} ladder reads.",
          "  Tries: " + ", ".join(f"{k} {v['tried']:,} in {len(v['rounds'])} rounds" for k, v in results.items()) + f"; total {sum(v['tried'] for v in results.values()):,}. Each round mutates the best of the choose sessions; it stops when the round's best stops improving.", "",
-         f"  Market regime as read each morning, NIFTY's closed day and week EMA 9/20 (ideas.alerts.filter_facts.market_regime, declared first): sessions recorded {regime_counts(tables['recorded'])}, My strategy {regime_counts(tables['my_strategy'])}. Modelled history below.",
+         f"  Market regime as read each morning, NIFTY's closed day and week EMA 9/20 (ideas.alerts.filter_facts.market_regime, declared first): sessions recorded {regime_counts(tables['recorded'])}, My strategy {regime_counts(tables['my_strategy'])}. What NIFTY actually did on those sessions, each day's close to close added up: {realised}. The label lags: a rising month read as down. No recorded session reads up. Modelled history below.", "",
          "2. THE LADDER, gentle to strict (one filter set, chosen on the choose sessions with both streams running; each sample read alone)",
          "  T1 = first target before the stop; R>0 = bracket net R above 0; mgd = managed exit net rupees above 0. Rupees and win shares on the managed exit. HELD OUT is the figure to read."]
     for r in reads:
@@ -1711,6 +1759,8 @@ def report_text(tables, results, luck, reads, wf, eg, chase, singles, conf, hist
         for sample in ("recorded", "my_strategy"):
             L.append(ladder_line(f"{sample}, choose", r[sample]["choose"]))
             L.append(ladder_line(f"{sample}, HELD OUT", r[sample]["holdout"]))
+            if r.get(sample + "_control"):
+                L.append(f"    Held out against random picks, same session and side: {r[sample + '_control']}")
             if r.get(sample + "_regime"):
                 L += regime_line(sample, r[sample + "_regime"])
             mm = r.get(sample + "_mm")
@@ -1749,9 +1799,10 @@ def report_text(tables, results, luck, reads, wf, eg, chase, singles, conf, hist
         L.append(f"  {k}: switch, n, a day, T1 %, managed win %, managed R, Rs a lot")
         for x in rows:
             L.append(f"    {x['switch'][:48]:48}{x['n']:>6}{(x['alerts_day'] or 0):>7.1f}{_fmt_pct(x['t1_pct']):>5}{_fmt_pct(x['managed_win_pct']):>5}{_fmt_r(x['managed_r']):>7}{_fmt_rs(x['rs_a_lot']):>8}")
-    L += ["", f"7. CONFIDENCE LABEL CALIBRATION (band built on the choose sessions, checked on the held-out ones). Widening set on the choose sessions alone: {conf['widen']}"]
+    L += ["", f"7. CONFIDENCE LABEL CALIBRATION (band built on the choose sessions, checked on the held-out ones). The label ships with the half-width multiplied by {conf['widen']}, set leaving out each block of 4 sessions in turn (target 4 in 5 buckets inside)"]
     for sample, cal in conf["samples"].items():
-        L.append(f"  {sample}: tries on the choose sessions {cal['tries']}; widen {cal['widen']}; held out unwidened inside {cal['holdout_unwidened_inside']} of {cal['holdout_unwidened_buckets']}; widened inside {sum(r['inside'] for r in cal['holdout'])} of {len(cal['holdout'])}")
+        L.append(f"  {sample}: first check, built on the choose sessions: widening from those sessions alone {cal['widen']}; held out inside {cal['holdout_unwidened_inside']} of {cal['holdout_unwidened_buckets']} unwidened, {sum(r['inside'] for r in cal['holdout'])} of {len(cal['holdout'])} at that widening: NOT calibrated if far below 4 in 5")
+        L.append(f"    leaving out each block in turn: {cal['blocks']['tries']}; widen {cal['blocks']['widen']}")
         L.append(f"    {'bucket':52}{'band':>10}{'built on':>9}{'held-out n':>11}{'won %':>7}  inside  Rs a lot")
         for r in cal["holdout"]:
             L.append(f"    {r['bucket']:52}{str(r['band'][0]) + '-' + str(r['band'][1]):>10}{r['train_n']:>9}{r['test_n']:>11}{r['test_pct']:>7}  {'yes' if r['inside'] else 'NO':6}{r['rs_test']:>8}")
@@ -1791,6 +1842,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--seed-out", type=Path)
     parser.add_argument("--summary", type=Path)
+    parser.add_argument("--prior-tries", type=int, default=0, help="tries of earlier runs whose results were read, added to the ledger row")
     parser.add_argument("--cpus", type=int, default=12)
     parser.add_argument("--per-round", type=int, default=200_000)
     parser.add_argument("--max-rounds", type=int, default=6)

@@ -199,7 +199,7 @@ def test_the_label_says_a_range_a_sample_and_sessions_never_a_promise():
     said = ac.label(table, "MY_EMA_9_20_45_BREAKOUT", ac.ALL_TIERS, False, "CE")
     low, high = said["band"]
     assert low % 5 == 0 and high % 5 == 0 and low <= 45 <= high and said["alerts"] == 80
-    assert f"Right about {low}-{high} % on 80 like this" in said["line"] and "8 sessions" in said["line"] and "A label, not a promise" in said["line"] and "net Rs +100 a lot" in said["line"]
+    assert f"Right about {low}-{high} % on 80 like this" in said["line"] and "8 sessions" in said["line"] and "A label, not a promise" in said["line"] and "net +₹100 a lot" in said["line"]
 
 
 def test_under_the_minimum_it_says_too_few_to_say():
@@ -246,6 +246,18 @@ def test_the_nightly_job_counts_only_priced_live_rows(monkeypatch):
             {"idea_id": "c", "kind": "OPTION", "provenance": paper_scores.LIVE, "net_rupees_1_lot": None, "tradingsymbol": "XCE", "session": "2026-11-09", "family": "STAGED_BREAKOUT", "symbol": "X"}]
     got = job.forward_rows(rows, {"a"}, {"a": "C tight"}, {"2026-11-09": "up"})
     assert [(r["tier"], r["t1"], r["regime"]) for r in got] == [("all", True, "up"), ("C tight", True, "up")]
+
+
+def test_the_nightly_job_writes_the_table_beside_the_ledger(store, tmp_path):  # noqa: F811
+    from ideas import alert_confidence_job as job
+    from ideas.paper_ledger import PaperLedger
+    ledger = tmp_path / "o-paper-ledger.sqlite3"
+    with PaperLedger(ledger).connect():
+        pass
+    assert job.main(["--session", "2026-11-09", "--db", str(store.database_path), "--ledger", str(ledger)]) == 0
+    table = ac.read_table(ledger)
+    assert table["as_of"] == "2026-11-09" and table["sessions"] >= 16     # no forward row yet: the seed alone
+    assert job.main(["--session", "2026-11-09", "--db", str(tmp_path / "missing"), "--ledger", str(ledger)]) == job.EXIT_CONFIG_ERROR
 
 
 def test_the_shipped_seed_gives_a_table():

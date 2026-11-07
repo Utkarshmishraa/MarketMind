@@ -62,40 +62,30 @@ def main(argv=None) -> int:
     from ideas.alerts.filter_facts import REGIME_WORDS, market_regime
     from ideas.config import trading_db_path
     from ideas.ideas.store import IdeaStore
-    from ideas.paper_ledger import ledger_path
-    from jobs.store_move import _read_only
+    from ideas.paper_ledger import PaperLedger, ledger_path
     from shared.contracts.kite_names import INDEX_SPOT_NAMES
     db = Path(args.db) if args.db else trading_db_path()
     ledger = Path(args.ledger) if args.ledger else ledger_path(db)
     if not db.is_file() or not ledger.is_file():
         print(f"CONFIG: database not found: {db if not db.is_file() else ledger}", file=sys.stderr, flush=True)
         return EXIT_CONFIG_ERROR
-    book = _read_only(ledger.resolve())
-    book.row_factory = dict_row
-    main_db = _read_only(db.resolve())
-    main_db.row_factory = dict_row
-    try:
-        rows = book.execute("SELECT * FROM paper_ledger WHERE status='CLOSED'").fetchall()
-        hits = {r["idea_id"] for r in main_db.execute(f"SELECT DISTINCT idea_id FROM idea_events WHERE type IN ({','.join('?' * len(TARGET_EVENTS))})", TARGET_EVENTS)}
+    with PaperLedger(ledger).read() as book:
+        rows = [dict(r) for r in book.execute("SELECT * FROM paper_ledger WHERE status='CLOSED'")]
+    store = IdeaStore(db, "LIVE")
+    with store.connect() as conn:
+        hits = {r["idea_id"] for r in conn.execute(f"SELECT DISTINCT idea_id FROM idea_events WHERE type IN ({','.join('?' * len(TARGET_EVENTS))})", TARGET_EVENTS)}
         tiers = {}
-        for r in main_db.execute("SELECT idea_id, detail_json FROM idea_events WHERE detail_json LIKE ?", (f'%"{ac.DETAIL_KEY}"%',)):
+        for r in conn.execute("SELECT idea_id, detail_json FROM idea_events WHERE detail_json LIKE ?", (f'%"{ac.DETAIL_KEY}"%',)):
             tier = (json.loads(r["detail_json"] or "{}").get(ac.DETAIL_KEY) or {}).get("tier")
             if tier and tier != ac.ALL_TIERS:
                 tiers[r["idea_id"]] = tier
-    finally:
-        book.close()
-        main_db.close()
-    closes = [(b.session, b.close) for b in IdeaStore(db, "LIVE").daily_bars(INDEX_SPOT_NAMES["NIFTY"])]
+    closes = [(b.session, b.close) for b in store.daily_bars(INDEX_SPOT_NAMES["NIFTY"])]
     regimes = {s: REGIME_WORDS.get(market_regime(closes, date.fromisoformat(s))) for s in {r["session"] for r in rows}}
     seed = json.loads(ac.SEED.read_text(encoding="utf-8")) if ac.SEED.exists() else {}
     table = rebuild(seed, forward_rows(rows, hits, tiers, regimes), args.session)
     write_atomic(ledger.with_name(ac.TABLE_NAME), table)
     print(f"alert confidence {args.session}: {table['sessions']} sessions, {len(table['buckets'])} buckets", flush=True)
     return 0
-
-
-def dict_row(cursor, row) -> dict:
-    return {c[0]: v for c, v in zip(cursor.description, row)}
 
 
 if __name__ == "__main__":
