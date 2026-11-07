@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from aiad.api.jobs import DEFAULT_DEADLINE_SECONDS, MAX_ANSWER_WAIT_SECONDS, JobManager, answer_budget
 from aiad.api.proposals import ProposalStore
 from aiad.api.propose_stream import propose_events
-from aiad.api import knowledge_routes
+from aiad.api import knowledge_routes, pullback_routes
 from aiad.api.sse import stream_sync_events
 from aiad.context.repository import RepositoryIndex
 from aiad.core.apply import apply_proposal
@@ -349,7 +349,7 @@ def create_app(
         if not client_registry.capability_allowed(allowed, capability):
             raise HTTPException(status_code=403, detail=f"capability {capability} is not granted to client {client}")
 
-    def submit_job(req: IntelligenceRequest, client: str) -> str:
+    def submit_job(req: IntelligenceRequest, client: str, on_result=None) -> str:
         require_capability(client, f"{req.domain}/{req.task}")
         try:
             deadline = float(req.constraints.get("deadline_seconds", DEFAULT_DEADLINE_SECONDS))
@@ -370,6 +370,8 @@ def create_app(
             try:
                 result = run_intelligence(req, conn, cancelled=cancel.is_set, **run_kw).model_dump(mode="json")
                 request_log.finish(conn, row, result)
+                if on_result is not None:
+                    on_result(conn, result)
                 return result
             except Exception:
                 request_log.finish(conn, row, None, "the analysis failed unexpectedly")
@@ -381,6 +383,9 @@ def create_app(
             return jobs.submit(client, work, deadline, priority=priority)
         except OverflowError as exc:
             raise HTTPException(status_code=429, detail="too many jobs are queued") from exc
+
+    pullback_routes.register(app, client_guard=client_guard, require_capability=require_capability, open_db=open_db,
+                             submit_job=submit_job)
 
     def job_view(job) -> dict:
         view: dict = {"job_id": job.job_id, "status": job.status}

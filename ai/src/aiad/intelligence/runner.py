@@ -7,6 +7,7 @@ result is `unavailable` with the reasons; a failed answer is never returned as i
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import UTC, datetime
 from typing import Any
@@ -20,7 +21,7 @@ from aiad.core.staging import think_options, thinking_available
 from aiad.core.trials import run_trial
 from aiad.hardware.detector import HardwareSnapshot, snapshot
 from aiad.hardware.planner import max_model_weight_for_gguf_probe, should_probe_gguf
-from aiad.intelligence import assessment, library, market, text, trade_desk
+from aiad.intelligence import assessment, library, market, pullback, text, trade_desk
 from aiad.knowledge import store as knowledge
 from aiad.intelligence.contracts import (
     IntelligenceRequest,
@@ -41,7 +42,7 @@ from aiad.providers import cli_agents
 from aiad.providers.ollama_discovery import DEFAULT_ENDPOINT, RUNTIME_DOWN, discover
 
 SUPPORTED = {(market.DOMAIN, market.TASK_EXPLAIN), (text.DOMAIN, text.TASK_GENERATE),
-             (trade_desk.DOMAIN, trade_desk.TASK_ANSWER)}
+             (trade_desk.DOMAIN, trade_desk.TASK_ANSWER), (pullback.DOMAIN, pullback.TASK)}
 DEFAULT_FAST_ATTEMPTS = 2
 DEFAULT_THINK_ATTEMPTS = 1
 
@@ -92,6 +93,9 @@ def _run_intelligence(
     if (req.domain, req.task) == (trade_desk.DOMAIN, trade_desk.TASK_ANSWER):
         return _run_desk(req, conn, now=now, max_attempts=max_attempts, endpoint=endpoint, transport=transport,
                          snap=snap, providers=providers, **run_kw)
+    if (req.domain, req.task) == (pullback.DOMAIN, pullback.TASK):
+        return _run_pullback(req, conn, max_attempts=max_attempts, endpoint=endpoint, transport=transport, snap=snap,
+                             providers=providers, **run_kw)
     try:
         check_context(req.context)
         ctx = market.DecisionContext.model_validate(req.context)
@@ -245,7 +249,8 @@ def _run_text(
         output, checks, errors = text.validate(answer, ctx)
         guard["hits"] = text.violations(checks)
         if not errors and extra_check is not None and output is not None:
-            more_checks, more = extra_check(output.get("text", ""))   # one check or a list (trade desk: T-1292)
+            # one check or a list (trade desk: T-1292); a JSON answer is handed over as JSON (pullback read)
+            more_checks, more = extra_check(output["text"] if "text" in output else json.dumps(output.get("json")))
             checks = [*checks, *(more_checks if isinstance(more_checks, list) else [more_checks])]
             if more:
                 return None, checks, more
@@ -406,6 +411,21 @@ def _run_desk(req: IntelligenceRequest, conn: sqlite3.Connection, *, search: lib
         out.result = {**out.result, "text": trade_desk.plain_field_names(out.result["text"])}
     out.sources, out.retrieval = sources, retrieval
     return out
+
+
+def _run_pullback(req: IntelligenceRequest, conn: sqlite3.Connection, **kw: Any) -> IntelligenceResult:
+    """`market/pullback_read` (owner 7 Nov 2026): the rule facts in, a checked read out. Same model choice, provider order
+    and wording guard as every text answer; pullback.answer_checks adds the citation rules."""
+    try:
+        check_context(req.context)
+        ctx = pullback.PullbackContext.model_validate(req.context)
+    except ContextRejected as exc:
+        return _rejected(req, str(exc))
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        return _rejected(req, "context is not a valid read: " + ".".join(str(p) for p in first["loc"]) + ": " + first["msg"])
+    return _run_text(req, conn, ctx_override=pullback.text_context(ctx),
+                     extra_check=lambda answer: pullback.answer_checks(answer, ctx), **kw)
 
 
 # ---- provider order: local Qwen and, where a machine allows it, the Claude/Codex command-line tools ----
