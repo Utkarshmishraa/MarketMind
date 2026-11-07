@@ -74,18 +74,18 @@ export function dayLine(phase, ctx) {
 export function kiteChip(status, now, phase) {
   const k = kiteItem(status?.operations?.header);
   if (!k) {
-    if (status?.operationsPending && !status?.operationsError) return {text: 'Kite …', full: 'Reading the Kite status', tone: 'info'};
-    return {text: 'Kite not known', full: 'The Kite status could not be read (the readiness answer did not arrive)', tone: 'act'};
+    if (status?.operationsPending && !status?.operationsError) return {text: 'Kite …', short: 'Kite …', full: 'Reading the Kite status', tone: 'info'};
+    return {text: 'Kite not known', short: 'Kite unsure', full: 'The Kite status could not be read (the readiness answer did not arrive)', tone: 'act'};
   }
-  if (k.state === 'dev') return {text: 'Dev PC', full: `Dev PC, no Kite. ${k.words}: Kite is never logged in here (one login per key would log the live PC out)`, tone: 'info'};
+  if (k.state === 'dev') return {text: 'Dev PC', short: 'Dev PC', full: `Dev PC, no Kite. ${k.words}: Kite is never logged in here (one login per key would log the live PC out)`, tone: 'info'};
   if (k.state === 'connected') {
-    return {text: `Kite OK until ${KITE_TOKEN.expiresAt}`, full: `Logged in; good until ${kiteValidUntil(now)} (Kite ends every login then)`, tone: 'ok'};
+    return {text: `Kite OK until ${KITE_TOKEN.expiresAt}`, short: 'Kite OK', full: `Logged in; good until ${kiteValidUntil(now)} (Kite ends every login then)`, tone: 'ok'};
   }
   if (k.state !== 'expired' && k.state !== 'unconfigured') {
-    return {text: 'Kite not verified', full: `${k.words}. This is not the same as logged out`, tone: 'act'};
+    return {text: 'Kite not verified', short: 'Kite unsure', full: `${k.words}. This is not the same as logged out`, tone: 'act'};
   }
   const live = phase && !['CLOSED', 'HOLIDAY', 'UNVERIFIED'].includes(phase.id);
-  return {text: 'Kite logged out', full: `${k.words}: log in on the live PC`, tone: live ? 'crit' : 'act', loggedOut: true};
+  return {text: 'Kite logged out', short: 'Kite out', full: `${k.words}: log in on the live PC`, tone: live ? 'crit' : 'act', loggedOut: true};
 }
 
 /** One row per index (last, change %, direction cue, age) and the panel's honest state. */
@@ -232,12 +232,31 @@ export function sharedAge(rows, staleAfterS) {
 }
 
 
+/**
+ * T-3185: the words each status chip keeps where the header's one row has no room for its full words (the full words stay
+ * its title): the time left in session, else the phase; the prices part of Data, or the part in trouble; what to watch or
+ * how many to fix; the count and the money at the stops. Pure.
+ */
+export function chipShortWords({session, kite, data, ready, risk}) {
+  const parts = String(data?.text || '').replace(/^Data: not /, 'Data un').split(' · ');
+  const quiet = data?.tone === 'ok' || data?.tone === 'info';
+  const left = /· (.+ left)$/.exec(String(session?.text || ''));
+  return {
+    phase: left ? left[1] : String(session?.text || '').split(' · ')[0],
+    kite: kite?.short || kite?.text || '',
+    data: parts[quiet ? 0 : parts.length - 1] || '',
+    ready: ready?.state === 'pending' ? '…' : ready?.state === 'unknown' ? 'Ready ?' : String(ready?.word || '').replace(/^Ready · /, '').replace(/:.*$/, ''),
+    risk: String(risk?.text || '').replace(/ at stops$/, '').replace(/^Open risk not known$/, 'Risk ?').replace(/risk not known$/, 'risk ?'),
+  };
+}
+
 /** The whole strip in one pure call. */
 export function marketPanelView(status, now, risk) {
   const session = sessionView(status, now);
   const phase = session.phase || null;
-  return {session, kite: kiteChip(status, now, phase),
+  const view = {session, kite: kiteChip(status, now, phase),
     data: dataFreshness({lean: status?.operations || null, pending: Boolean(status?.operationsPending), failed: Boolean(status?.operationsError), at: status?.at, now}),
     ready: headerReadiness(status?.operations || null, {pending: Boolean(status?.operationsPending), failed: Boolean(status?.operationsError)}),
     risk: openRiskTotal(risk?.data ?? null, risk || {}), indices: indicesView(status, now, phase)};
+  return {...view, short: chipShortWords(view)};
 }

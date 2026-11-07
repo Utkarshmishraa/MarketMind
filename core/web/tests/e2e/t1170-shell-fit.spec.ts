@@ -1,5 +1,6 @@
 import {test, expect} from './support/test';
 import {BASE_URL} from './support/env';
+import {LAYOUT} from '../../lib/ui-layout.js';
 
 // Owner 21 Oct 2026: "Footer and header look like they are getting cut ... and too squeezed", "our UI should be responsive
 // on all the screens". Every page at phone, tablet and laptop sizes: the top bar and the footer contain every item they
@@ -46,6 +47,16 @@ for (const [width, height] of SIZES) {
       if (path === '/system' && width >= 1280) {
         const doc = await page.evaluate(() => ({h: document.documentElement.scrollHeight, vh: innerHeight}));
         if (doc.h > doc.vh + 1) r.push(`document ${doc.h}px tall in a ${doc.vh}px screen (System cards must fit the desktop screen)`);
+      }
+      // T-3185 (owner 7 Nov: at 1366 the chips took a second header row and the index strip a second line): from the config's
+      // one-row width the header and the strip each stay one row, on every page (the row heights are the config's). The
+      // app's font is the system's: Segoe UI on the owner's PC, but DejaVu Sans here, about 15% wider. Liberation Sans has
+      // Arial's widths, close to Segoe UI's, so this measures what the owner's screen draws.
+      if (width >= LAYOUT.header.fold.oneRowFrom) {
+        await page.addStyleTag({content: ":root { --font-sans: 'Liberation Sans', Arial, sans-serif !important; --font-mono: 'Liberation Mono', Consolas, monospace !important; }"});
+        const rows = await page.evaluate(() => [document.querySelector('[data-testid="shell-header"]')!, document.querySelector('[data-testid="market-panel"]')!].map(e => e.getBoundingClientRect().height));
+        if (rows[0] > LAYOUT.topH + 1) r.push(`header ${rows[0]}px tall, one row is ${LAYOUT.topH}px`);
+        if (rows[1] > LAYOUT.stripH + 1) r.push(`index strip ${rows[1]}px tall, one line is ${LAYOUT.stripH}px`);
       }
       for (const p of r) problems.push(`${path}: ${p}`);
     }

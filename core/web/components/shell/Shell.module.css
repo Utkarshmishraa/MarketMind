@@ -22,6 +22,7 @@
    take a second line together (the chips stay next to the clock), never cut */
 .bar { position: relative; z-index: 60; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--header-gap); min-height: var(--top-h); box-sizing: border-box;
   padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--text); white-space: nowrap; min-width: 0; overflow: hidden; }
+/* T-3185: from 1280 the bar stays one row through the steps at the end of this file; flex-wrap stays as the last resort */
 /* T-2828 (e2e t1484, nightly 4 Nov): two header rows put the page links and the clock group's buttons against the bar's
    clipped edges, so their outer focus ring was cut; inside the clipping bar the ring is drawn inset, as ui.css does in
    lists and cards (T-2428) */
@@ -135,6 +136,11 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 .chip[data-chip='data'] { min-width: var(--chip-data-w); }
 .chip[data-chip='risk'] { min-width: var(--chip-risk-w); }
 .chip[data-chip='ready'] { min-width: var(--chip-ready-w); }
+.chip[data-chip='phase'] { --short-w: var(--chip-phaseShort-w); }
+.chip[data-chip='kite'] { --short-w: var(--chip-kiteShort-w); }
+.chip[data-chip='data'] { --short-w: var(--chip-dataShort-w); }
+.chip[data-chip='ready'] { --short-w: var(--chip-readyShort-w); }
+.chip[data-chip='risk'] { --short-w: var(--chip-riskShort-w); }
 .chip[data-tone='act'] { border-color: var(--actL); }
 .chip[data-tone='crit'] { border-color: var(--critL); color: var(--crit); }
 :where(.chip) a { color: inherit; }
@@ -202,6 +208,46 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
   .bar[data-fit='tight'] .link { padding: 4px 2px; }
   .bar[data-fit='tight'] :global(.ui-tab) { padding: 4px 3px; }
 }
+
+/* ---- T-3185 (owner 7 Nov): one header row from 1280. The widths are layout.json header.fold, each step below the width
+   named there (few tabs, then Strip.jsx data-fit='tight'). Short words are drawn from data-short: the element's own text
+   stays in the DOM and in its title, so nothing is lost and no script measures anything (nothing moves after the first frame).
+   The room for the short words is on ::before: a ch is the element's own font size, 0 on the chip itself (14px = the chip's
+   padding and border, which the chip's room includes). ---- */
+@media (min-width: 1280px) and (max-width: 1809px) {
+  .bar [data-short-rank='1'] { font-size: 0; min-width: 0; }
+  .bar [data-short-rank='1']::before { content: attr(data-short); display: inline-block; font-size: var(--f12); min-width: calc(var(--short-w, 14px) - 14px); }
+}
+@media (min-width: 1810px) and (max-width: 2099px) {
+  .bar[data-fit='tight'] [data-short-rank='1'] { font-size: 0; min-width: 0; }
+  .bar[data-fit='tight'] [data-short-rank='1']::before { content: attr(data-short); display: inline-block; font-size: var(--f12); min-width: calc(var(--short-w, 14px) - 14px); }
+}
+@media (min-width: 1280px) and (max-width: 1599px) {
+  .bar [data-short-rank='2'] { font-size: 0; min-width: 0; }
+  .bar [data-short-rank='2']::before { content: attr(data-short); display: inline-block; font-size: var(--f12); min-width: calc(var(--short-w, 14px) - 14px); }
+}
+@media (min-width: 1600px) and (max-width: 1899px) {
+  .bar[data-fit='tight'] [data-short-rank='2'] { font-size: 0; min-width: 0; }
+  .bar[data-fit='tight'] [data-short-rank='2']::before { content: attr(data-short); display: inline-block; font-size: var(--f12); min-width: calc(var(--short-w, 14px) - 14px); }
+}
+@media (min-width: 1280px) and (max-width: 1439px) { .bar:not([data-fit='tight']) .link > svg { display: none; } }
+@media (min-width: 1580px) and (max-width: 1719px) { .bar[data-fit='tight'] .link > svg { display: none; } }
+@media (min-width: 1280px) and (max-width: 1579px) { .bar[data-fit='tight'] .link:not([aria-current='page']) > span { display: none; } }
+@media (min-width: 1280px) and (max-width: 1319px) { .bar .brand { display: none; } }
+@media (min-width: 1320px) and (max-width: 1379px) { .bar[data-fit='tight'] .brand { display: none; } }
+/* the index strip: one line from 1280: below 1520 the alert signs take their short words and the arrows give way (the + or - of
+   the change stays). Whether a sign shows is known only after the first paint, so nothing here depends on it, but the room kept
+   for wrapping (T-3102: their arrival moves nothing). flex-wrap stays as the last resort: a price is never cut. */
+@media (min-width: 1280px) { .mktTable td.implied { white-space: nowrap; } }
+@media (min-width: 1280px) and (max-width: 1519px) {
+  .mktSlot { --signs-room: 80px; }
+  .mktSlot:has(.signs > :nth-child(2)) { --signs-room: 140px; }
+  .signs [data-short] { font-size: 0; }
+  .signs [data-short]::before { content: attr(data-short); font-size: var(--f12); }
+  .cue { display: none; }
+  .mktTable td:nth-of-type(2) { min-width: var(--ticker-changeBare-w); }
+}
+@media (min-width: 1280px) and (max-width: 1339px) { .mktSlot { --ticker-index-gap: 4px; } }
 
 /* Narrow screens keep the main navigation first, with page tabs below it (a second row only when the page has tabs). */
 @media (max-width: 1279px) {

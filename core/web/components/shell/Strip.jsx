@@ -71,7 +71,7 @@ function HelpMenu({learn, onLearn, density, onDensity, onAbout, onHelp, onTour, 
 export function SoundSign({seat = false}) {
   const sound = useSoundToggle();
   return sound.attached && sound.state === 'blocked' ? <button type="button" className={`${styles.iconBtn} ${styles.alertsBtn} ${styles.soundBlocked} ${seat ? styles.seatHeader : ''} ui-plain`}
-    data-testid="alerts-sound-blocked" data-sound-toggle="" aria-label={sound.text} title={sound.title} onClick={sound.onClick}>{sound.text}</button> : null;
+    data-testid="alerts-sound-blocked" data-sound-toggle="" data-short="Sound off" aria-label={sound.text} title={sound.title} onClick={sound.onClick}>{sound.text}</button> : null;
 }
 
 /** T-2116: the header's alert icon: the open-alert count (critical highlighted); it opens and closes the alerts rail.
@@ -129,7 +129,7 @@ export default function Strip({pages, tabs, control = null, now, refreshedAt, st
         {pages.map((p) => (p.held
           // T-1953: an owner-only page while the role is unknown: its space is kept, nothing shows, nothing to click
           ? <span key={p.href} className={styles.link} data-held="role" aria-hidden="true" aria-current={p.active ? 'page' : undefined}>{p.icon ? <Icon name={p.icon} size={14} /> : null}<span>{p.label}</span></span>
-          : <Link key={p.href} href={p.href} prefetch={false} className={styles.link} aria-current={p.active ? 'page' : undefined} title={p.desc || undefined}>
+          : <Link key={p.href} href={p.href} prefetch={false} className={styles.link} aria-current={p.active ? 'page' : undefined} aria-label={p.label} title={p.desc || undefined}>
               {p.icon ? <Icon name={p.icon} size={14} /> : null}<span>{p.label}</span></Link>
         ))}
       </nav>
