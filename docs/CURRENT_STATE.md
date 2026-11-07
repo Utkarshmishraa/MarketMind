@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `6479264d` | 7 Nov 13:24 IST | deploy/gate of 6479264d, check passed |
-| broker | `6479264d` | 7 Nov 13:24 IST | deploy/gate of 6479264d, check passed |
+| ai | `98bcd5ad` | 7 Nov 14:50 IST | deploy/gate of 98bcd5ad, check passed |
+| broker | `98bcd5ad` | 7 Nov 14:50 IST | deploy/gate of 98bcd5ad, check passed |
 | collector | `d2c18e4a` | 7 Nov 09:34 IST | deploy collector d2c18e4a, check passed |
-| ideas | `6479264d` | 7 Nov 13:24 IST | deploy/gate of 6479264d, check passed |
-| jobs | `6479264d` | 7 Nov 13:24 IST | deploy/gate of 6479264d, check passed |
-| market-data | `6479264d` | 7 Nov 13:24 IST | deploy/gate of 6479264d, check passed |
-| trades | `6479264d` | 7 Nov 13:24 IST | deploy/gate of 6479264d, check passed |
-| web | `6479264d` | 7 Nov 13:24 IST | deploy/gate of 6479264d, check passed |
+| ideas | `98bcd5ad` | 7 Nov 14:50 IST | deploy/gate of 98bcd5ad, check passed |
+| jobs | `98bcd5ad` | 7 Nov 14:50 IST | deploy/gate of 98bcd5ad, check passed |
+| market-data | `98bcd5ad` | 7 Nov 14:50 IST | deploy/gate of 98bcd5ad, check passed |
+| trades | `98bcd5ad` | 7 Nov 14:50 IST | deploy/gate of 98bcd5ad, check passed |
+| web | `98bcd5ad` | 7 Nov 14:50 IST | deploy/gate of 98bcd5ad, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 7 Nov 14:50 IST · `98bcd5ad` · deployed, check passed · T-3200, T-3207, T-3211, T-3213
 - 7 Nov 13:24 IST · `6479264d` · deployed, check passed · every service at 6479264d; no ticket names this commit
 - 7 Nov 09:34 IST · `d2c18e4a` · collector deployed, check passed · collector at d2c18e4a; no ticket names this commit
 - 7 Nov 09:33 IST · `d2c18e4a` · deployed, check passed · T-3131, T-3177, T-3185
 - 7 Nov 02:07 IST · `7b7e1768` · deployed (ai), check passed · ai at 7b7e1768; no ticket names this commit
-- 7 Nov 01:37 IST · `bde29c88` · collector deployed, check passed · collector at bde29c88; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (87):
@@ -60,7 +60,7 @@
 - T-3109 (in review): News story briefing by local RAG (owner 6 Nov): per story what is known from all its reports, related earlier…
 - T-3212 (todo): One pre-registered holdout: 15:15 close entry, and volume 3x plus day and week up plus daily EMA 20 pullback
 
-**In-session checks pending** (49; open tickets whose notes say Monday or in session):
+**In-session checks pending** (48; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -87,7 +87,7 @@
 - T-3051 (in review): Charts still wait 0.4-1.5 s: chart tail reads ask Kite for today's bars on every read and burst 3-7 reads; se…
 - T-3052 (todo): [perf] api ideas /api/ideas/inbox over budget
 - T-3054 (todo): [perf] api ideas /api/ideas/monitor over budget
-- … and 24 more (Development page)
+- … and 23 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
