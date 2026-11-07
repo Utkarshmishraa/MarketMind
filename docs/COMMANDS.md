@@ -111,6 +111,17 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
 # Tests: core/backtest/tests/test_t3187_minute_backfill.py, core/backtest/tests/test_t3187_session_backfill.py. Bid and ask quotes and expired contracts cannot be recovered from Kite history (the report says why, with the source).
 ```
 
+## The alert filter search and the confidence label (T-3200)
+
+```powershell
+# One command to rerun, off-market, on an after-close copy; each step keeps its result in --work and is skipped when present (--fresh search luck history replay recorded redoes one; a rerun tries new filters and adds to the count). About 30 minutes at 12 CPUs. Refused nowhere: read-only, no Kite. Run from a Linux copy of core (known problem 13); --record adds the tries to core/backtest/research_searches.jsonl; --seed-out writes core/config/alert_confidence_seed.json.
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/var/tmp ARROW_DEFAULT_MEMORY_POOL=system /opt/marketmind/mia/.venv/bin/python -m backtest.tools.alert_noise_search --data /mnt/d/MarketMind/local-data/volume-backup/<date> --work /var/tmp/noise --out /mnt/d/MarketMind/local-data/reviews/<date>-alert-noise-search.txt --cpus 12 --history --record'
+# The rule and label tests:
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3200_alert_filter.py backtest/tests/test_t3200_alert_noise_search.py'
+# The label's figures for one session, by hand (the after-close chain's job alert_confidence does this by itself):
+docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m ideas.alert_confidence_job --session <YYYY-MM-DD>"
+```
+
 ## The measured spread table (T-3132)
 
 ```powershell

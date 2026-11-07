@@ -754,6 +754,18 @@ jobs:
     max_retries: 0          # one run per strategy per night; the next night tries again
     kite_heavy: true        # CPU work beside the live stack: also deferred inside the live window
 
+  - name: alert_confidence
+    # T-3200 (owner 7 Nov 2026): the confidence label's figures: the seed plus the forward record, session by session (ideas/alert_confidence_job.py), into alert_confidence.json beside the paper ledger. Listed after paper_ledger, before
+    # chain_summary. Local data only, no Kite call, never a rule or an order.
+    module: ideas.alert_confidence_job
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # in the after-close chain
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 300
+    max_retries: 0
+    kite_heavy: false
+
   - name: research_loop
     # T-2733 (owner 2 Nov: the system backtests, tunes and reports by itself; the owner only approves): ideas/research_loop.py
     # in three steps, in order: (1) the T-1154 bounded search (backtest.tools.param_search) on DEVELOPMENT folds of each

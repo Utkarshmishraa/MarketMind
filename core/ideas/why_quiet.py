@@ -25,6 +25,9 @@ GATE_WORDS = {   # the backtest gate's codes in plain words (owner 19 Oct: sensi
     "INSUFFICIENT_SAMPLE": "too few past trades to judge",
 }
 REASON_WORDS = {
+    # T-3200: the alert filter (config/alerts.yaml alert_filter): kept quiet, still recorded and measured
+    "alert_filter:duplicate_contract": "the alert filter: this contract already alerted today", "alert_filter:side_held": "the alert filter: this stock and side is already open",
+    "alert_filter:side_full": "the alert filter: enough open on this side", "alert_filter:liquidity": "the alert filter: the option is not liquid enough",
     "min_score": "score below the minimum", "session_budget": "the day's alert budget was full",
     "follows_silenced_idea": "follows a held-back idea", "levels_invalid": "levels did not check out",
     "duplicate": "repeat of an alert already shown", "cap": "your daily alert cap was reached",
