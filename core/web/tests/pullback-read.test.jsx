@@ -26,8 +26,8 @@ describe('Pullback read panel', () => {
   it('T-3207: the numeric model line is labelled not AI, with its measured range and the base rate, before the AI answer', () => {
     const model_read = {label: 'MODEL', held_day: {probability: 0.412, range: [0.414, 0.424], base_rate: 0.295}, held_second: {probability: 0.13, range: [0.12, 0.13], base_rate: 0.107}};
     const out = html({state: 'PENDING', model_read, model_record_line: 'Model record: no record yet'});
-    expect(out).toContain('Numeric model, not AI: 41 % hold the failure level the rest of today (such reads held 41 % to 42 %; every touch 30 %)');
-    expect(out).toContain('13 % hold it two more sessions');
+    expect(out).toContain('Numeric model, not AI: 41% hold the failure level the rest of today (such reads held 41% to 42%; every touch 30%)');
+    expect(out).toContain('13% hold it two more sessions');
     expect(out).toContain('Model record: no record yet');
     expect(out).toContain('AI read coming');
     expect(html({state: 'PENDING'})).not.toContain('Numeric model');

@@ -7,7 +7,7 @@ import {useEffect, useState} from 'react';
 import {trackerBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {istClock} from '@/lib/ist-format';
-import {signedNumber} from '@/lib/ui-core/money';
+import {percentOf, signedNumber} from '@/lib/ui-core/money';
 
 const POLL_WAITING_MS = 5000;
 const POLL_QUIET_MS = 30000;
@@ -49,12 +49,10 @@ export function answerWords(read, limitSeconds) {
   return read.reason || 'AI read not available';
 }
 
-const pct = v => `${Math.round(v * 100)} %`;
-
 /** T-3207: the numeric model's line, labelled MODEL, never AI: how often dips like this held, its measured range, the base rate. */
 export function modelWords(m) {
   if (!m) return null;
-  const part = (k, words) => (m[k] ? `${pct(m[k].probability)} ${words} (such reads held ${pct(m[k].range[0])} to ${pct(m[k].range[1])}; every touch ${pct(m[k].base_rate)})` : null);
+  const part = (k, words) => (m[k] ? `${percentOf(m[k].probability)} ${words} (such reads held ${percentOf(m[k].range[0])} to ${percentOf(m[k].range[1])}; every touch ${percentOf(m[k].base_rate)})` : null);
   const parts = [part('held_day', 'hold the failure level the rest of today'), part('held_second', 'hold it two more sessions')].filter(Boolean);
   return parts.length ? `Numeric model, not AI: ${parts.join('; ')}. Mostly time left and distance to the failure level.` : null;
 }
