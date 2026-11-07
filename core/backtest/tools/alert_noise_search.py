@@ -402,7 +402,9 @@ def _route_session(job: tuple[str, str, list[dict]]) -> dict:
         live = IdeaStore(Path(tmp) / "o.sqlite3", "LIVE")
         live.initialize()
         settings_path = Path(tmp) / "signal_engine.yaml"
-        settings_path.write_text('gateway: {mode: observe, max_ideas_per_session: 3, max_signal_age_min: 5}\nrules: {window: {start: "09:30", end: "14:30"}}\n', encoding="utf-8")
+        day = date.fromisoformat(session)   # the engine's window is not read for a My strategy signal; it only has to parse
+        window = f'{{start: "{shared.session.fetch_start(day).astimezone(IST):%H:%M}", end: "{shared.session.option_expiry_at(day).astimezone(IST):%H:%M}"}}'
+        settings_path.write_text(f"gateway: {{mode: observe, max_ideas_per_session: 3, max_signal_age_min: 5}}\nrules: {{window: {window}}}\n", encoding="utf-8")
         clock: list = [None]
         router = signal_router.build_router(None, Svc(), live, now=lambda: clock[0], catalogue=catalogue, premium=premium, entry_quote=quoted, settings_path=settings_path, engine_url="http://engine.invalid",
                                             loopback_only=True, rate_per_minute=10 ** 6, submit_allowed=lambda f: (True, "replay"))
