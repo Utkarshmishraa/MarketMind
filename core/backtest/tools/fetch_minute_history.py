@@ -388,14 +388,11 @@ def stream_complete(data: Path, symbol: str, session: str, capture: dict | None)
     """The stream's 1-minute bars hold this stock's day, so Kite has nothing to add. Every minute of the session; or, by the
     capture check's own rule for a stream-only stock (it trades thinly, and Kite has no candle for a minute with no trade
     either), every minute the whole stream lost that day. No capture check: only every minute counts. Read only."""
-    from collector.store import ParquetStore, safe_symbol
-    from data_quality.reconcile_day import _minutes
-    store = ParquetStore(data / "market_minds")
+    from backtest.sandbox.ports import RecordedBars
     day = date.fromisoformat(session)
-    if not store.part_path("bars_1m", safe_symbol(symbol), day).exists():
-        return False
     try:
-        held = _minutes(store.read_bars(safe_symbol(symbol), day))
+        rows = RecordedBars(data, day).recorded_rows(symbol)
+        held = {datetime.fromisoformat(row[0]).astimezone(IST).strftime("%H:%M") for row in rows}
     except (OSError, ValueError, KeyError) as exc:
         print(f"{symbol}: stream bars not read ({type(exc).__name__})", flush=True)
         return False

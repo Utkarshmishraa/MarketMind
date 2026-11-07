@@ -76,7 +76,7 @@ class RecordedBars:
                     return rows
         return []
 
-    def _parquet(self, name: str) -> list[list]:
+    def recorded_rows(self, name: str) -> list[list]:
         folder = self.root / PARQUET_1M / f"symbol={file_name(name)}" / f"date={self.session.isoformat()}"
         files = sorted(folder.glob("*.parquet")) if folder.is_dir() else []
         if not files:
@@ -101,7 +101,7 @@ class RecordedBars:
                 return any(c.open_time.astimezone(clk.IST).date() == self.session for c in candles)
             recorded = of_session(self._candles("minute", name))
             if not has_session(recorded):   # the JSON file lacks the session: the engine's live Parquet bars
-                live = of_session(self._parquet(name))
+                live = of_session(self.recorded_rows(name))
                 if live:
                     recorded = [c for c in recorded if c.open_time.astimezone(clk.IST).date() < self.session] + live
             recorded.sort(key=lambda c: c.open_time)
