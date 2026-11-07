@@ -514,6 +514,36 @@ def text_of(report: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+# ── T-3231: the nightly research rule (backtest/research_rules.py) ──────────────────────────────────────────────────────
+RULE_PRIMARY = "R0 plain"
+RULE_LINES = tuple(f"{k}|{m}" for k in KINDS for m in RANGES) + tuple(FILTERS)
+
+
+def research_rule(inp) -> list[dict]:
+    """Their rules (``run_trades`` / ``day_trades`` and ``FILTERS``) on the full regular sessions of ``inp.intraday`` (``regular_session``), every
+    reading of their words (R0 plain is the primary; R1-R7 its neighbours); one line per kind x range and per filter. A trade is in and out the
+    same session, so nothing stays OPEN. On 5-minute bars this is the labelled PROXY_5M of the tool."""
+    from backtest.research_rules import event
+    sched, minutes = inp.schedule, int(inp.bar_minutes)
+    days = {d: rows for d, rows in sorted((inp.intraday or {}).items()) if inp.scored(d) and regular_session(d, len(rows), minutes, sched)[0]}
+    out = []
+    for name, reading in READINGS.items():
+        label = "primary" if name == RULE_PRIMARY else name
+        if not inp.wants(label):
+            continue
+        for t in run_trades(days, minutes, reading, sched):
+            side = 1 if t.side == "LONG" else -1
+            day = date.fromisoformat(t.session)
+            lines = [f"{t.kind}|{t.minutes}"] + [f for f, (kind, m, keep) in FILTERS.items() if kind == t.kind and m == t.minutes and keep(t)]
+            for line in lines:
+                out.append(event(line, label, side, day, day, t.entry, t.range_low if side > 0 else t.range_high, None, t.points / t.entry * 100,
+                                 t.outcome, t.entry, t.exit))
+    return out
+
+
+research_rule.tries = [(line, "primary" if name == RULE_PRIMARY else name) for line in RULE_LINES for name in READINGS]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", required=True, type=Path)

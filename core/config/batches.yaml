@@ -754,6 +754,24 @@ jobs:
     max_retries: 0          # one run per strategy per night; the next night tries again
     kite_heavy: true        # CPU work beside the live stack: also deferred inside the live window
 
+  - name: research_rules
+    # T-3231 (owner 8 Nov 2026: every rule discussed must scan the stocks daily in the backtest, and more rules keep being added): each row of
+    # backtest/studies/research_rules.yaml (a pre-registered rule naming its study's own detector) over its universe on the DEVELOPMENT sessions
+    # (the holdout never read; cached while the span does not move) and FORWARD on the sessions after the rule was fixed, with its tier (PROVEN /
+    # SMALL EDGE / NO EDGE, adjusted for every try counted) and the session's "where it fired" list, RESEARCH, on Backtest > Tuning. Every try in
+    # the trial ledger. Listed after the backtest run / certification and the user strategies. Local data only, no Kite call, never an idea, an
+    # alert or an order. Budget: research_rules.yaml night.max_minutes (45; the rules left over run first next night).
+    module: backtest.research_rules
+    args: ["night", "--session", "{session}"]
+    schedule: {after_close_minutes: 30, hold: night}   # in the after-close chain; never inside the market-day hold
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 3600     # the 45-minute budget plus one rule's overrun
+    max_retries: 0            # the next night runs it again
+    kite_heavy: true          # CPU beside the live stack: under the live-window guard
+    config_error_exit_codes: [2]   # no replay data root found
+    require_output: false
+
   - name: alert_confidence
     # T-3200 (owner 7 Nov 2026): the confidence label's figures: the seed plus the forward record, session by session (ideas/alert_confidence_job.py), into alert_confidence.json beside the paper ledger. Listed after paper_ledger, before
     # chain_summary. Local data only, no Kite call, never a rule or an order.

@@ -628,6 +628,46 @@ def text_of(out: dict) -> str:
     return "\n".join(L) + "\n"
 
 
+# ------------------------------------------------------------------------------------------------- T-3231: the nightly research rule (backtest/research_rules.py)
+
+def research_rule(inp) -> list[dict]:
+    """The primary plan (``find_signals`` + ``simulate``, Chandelier exit, one position at a time as ``trade_rows``) of the primary reading and its
+    neighbours, long only; line "pullback". The stop is the base low minus one ATR; a position the Chandelier has not closed is OPEN."""
+    from backtest.research_rules import event
+    if len(inp.daily) < 300:
+        return []
+    st = Stock(inp.symbol, inp.daily)
+    n, out = len(st.c), []
+    for name, cfg in READINGS.items():
+        if not inp.wants(name):
+            continue
+        free = -1
+        for b, t, lo, top in find_signals(st.h, st.l, st.c, st.setup(cfg), st.code, st.base_low, cfg["base"], cfg["entry"]):
+            if not np.isfinite(st.atr[t]) or not inp.scored(st.days[t]):
+                continue
+            stop = float(lo - st.atr[t])
+            if cfg["entry"] == "close":
+                if t + 1 >= n:
+                    out.append(event("pullback", name, 1, st.days[t], None, float(top), stop, None, None, "OPEN"))
+                    continue
+                e, price = t + 1, float(st.o[t + 1])
+            else:
+                e, price = t, float(max(st.o[t], top))
+            if price <= stop or e <= free:
+                continue
+            x, x_price, reason = simulate(st.o, st.h, st.l, st.c, st.atr, e, stop, "chandelier", t, cfg["chandelier"], skip_first_low=cfg["entry"] == "high")
+            free = x
+            if reason == "end":
+                out.append(event("pullback", name, 1, st.days[t], st.days[e], float(top), stop, None, None, "OPEN", price))
+            else:
+                out.append(event("pullback", name, 1, st.days[t], st.days[e], float(top), stop, None, (x_price / price - 1) * 100, reason.upper(),
+                                 price, x_price))
+    return out
+
+
+research_rule.tries = [("pullback", name) for name in READINGS]
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--data", type=Path, required=True)

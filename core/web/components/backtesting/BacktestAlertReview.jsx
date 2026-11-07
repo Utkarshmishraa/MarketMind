@@ -13,6 +13,7 @@ import {DeskLiveProvider} from '@/components/desk/DeskLive';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {AlertCandidates, AlertFlaws, useAlertCandidates} from './AlertReviewSections';
 import {useResearchLoopCard} from './ResearchLoop';
+import {useResearchRulesCard} from './ResearchRules';
 import {useTuningSoFarCard} from './TuningProgress';
 import styles from './BacktestScreens.module.css';
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';
@@ -27,6 +28,7 @@ export default function BacktestAlertReview() {
   const replay = provenanceLabel('REPLAY / SIMULATED', 'paper');   // T-2642 Part 8: recorded sessions, one label per card
   const tuning = useTuningSoFarCard();
   const research = useResearchLoopCard();
+  const rules = useResearchRulesCard();   // T-3231: the research rule library, its tiers and where it fired today
   // Owner 5 Nov 2026: the flaws card is one column of compact rows (layout.json tuning.flawsW); with no candidate
   // waiting there is no Tuning candidates card (it stood as a tall empty column): the flaws card ends "None waiting"
   const candidates = useAlertCandidates();
@@ -38,6 +40,7 @@ export default function BacktestAlertReview() {
     candidates.none ? null : {id: 'candidates', title: 'Tuning candidates', urgency: candidates.view?.cards.length ? 'watch' : 'info', provenance: replay, help: TUNING_CARD_HELP.candidates,
       body: <section aria-label="Tuning candidates"><AlertCandidates /></section>},
     research ? {...research, help: TUNING_CARD_HELP.research} : null,
+    rules,
   ].filter(Boolean);
   return <DeskLiveProvider value={{readOnly: false}}>
     <main className={styles.screen} data-page="backtest-alert-review" data-testid="backtest-alert-review">
