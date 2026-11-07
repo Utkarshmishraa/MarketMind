@@ -20,7 +20,7 @@ import { whyTexts } from './teaching';
 import { plain } from '@/lib/plain-words';
 import { positionPriceStatus } from '../personal/live-prices';
 import { SHOW_DEFAULT } from './display';
-import { learnNotes, toolbarButtons } from './toolbar-model';
+import { learnNotes, toolbarButtons, trendReasonFor } from './toolbar-model';
 import {stockChoices, stockResultsView} from './stock-search';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {ageLabel} from '@/lib/ist-format';
@@ -356,7 +356,8 @@ export function LiveChartView(p) {
   const firstLoad = d.empty?.kind === 'loading' || (d.closed.length > 0 && p.painted === false);   // T-1648
   const kpis = chartKpis({ d, view, staleSeconds: p.staleSeconds, loading: p.loading || d.empty?.kind === 'loading' });
   // T-2340: every switch of the toolbar with its state (toolbar-model.js); T-2320: the option-chain group needs an index chain
-  const buttons = toolbarButtons({ indOn: p.indOn, groupsOn: p.groupsOn, show, oiOn: p.oiOn || {} }, { rules: d.rules, indexSeries: d.indexSeries, oiSymbol: p.oiSymbol ?? null });
+  const buttons = toolbarButtons({ indOn: p.indOn, groupsOn: p.groupsOn, show, oiOn: p.oiOn || {} }, { rules: d.rules, indexSeries: d.indexSeries, oiSymbol: p.oiSymbol ?? null,
+    trendReason: trendReasonFor(view, p.pair) });
   const notes = learnNotes(buttons, why);
   // T-2507 (design 8.2): the newest closed candle's time and age sit in the chart's corner (was the "Last candle" KPI)
   const session = candleSession(d.closed, {indexSeries: d.indexSeries});

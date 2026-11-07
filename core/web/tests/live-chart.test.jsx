@@ -588,6 +588,6 @@ describe('T-853 second chart overlays', () => {
     expect(on.overlays.map(o => o.id).sort()).toEqual(['ema20', 'ema9', 'vwap']);   // RSI is a pane: main chart only
     expect(on.lines.map(l => l.title.split(' ')[0])).toEqual(['PDH', 'PDL', 'PDC']);
     const off = paneDrawing(candles, levels, { indOn: {}, groupsOn: {} });
-    expect(off).toEqual({ overlays: [], lines: [] });
+    expect(off).toEqual({ overlays: [], lines: [], markers: [], trend: null });   // T-3219: no trend switch, no trend lines or marks
   });
 });

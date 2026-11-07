@@ -86,6 +86,11 @@ function savedChartOverrides(storage, defaults) {
   return overrides;
 }
 
+/** T-3219: why trend lines cannot draw for this chart: an option premium chart without its underlying pane. */
+export function trendReasonFor(view, pair) {
+  return view?.option && view?.basis === 'premium' && pair?.mode !== 'pair' ? 'trend lines are drawn on the underlying chart only; open the underlying to see them' : '';
+}
+
 /** The flat {"kind:id": on} map of every toolbar switch in `state`. */
 function flatten(state) {
   return Object.fromEntries(ALL.map(b => [toggleKey(b), Boolean(state?.[MAP[b.kind]]?.[b.id])]));
@@ -120,7 +125,8 @@ export function flipToggle(state, kind, id) {
 }
 
 /** Why an indicator switch cannot draw on this chart, or '' (an index has no traded volume; too few closed candles). */
-function unavailable(b, {rules, indexSeries, oiSymbol}) {
+function unavailable(b, {rules, indexSeries, oiSymbol, trendReason}) {
+  if (b.kind === 'group' && b.id === 'trend') return trendReason || '';
   if (b.kind === 'oi') return oiSymbol === undefined ? '' : oiReason(oiSymbol);
   if (b.kind !== 'ind') return '';
   if (indexSeries && (b.id === 'vwap' || b.id === 'volume')) return 'indices have no traded volume';
@@ -133,10 +139,12 @@ function unavailable(b, {rules, indexSeries, oiSymbol}) {
  * The toolbar's groups with each switch's state: {key, kind, id, label, title, on, pressed, reason}. `on` is the
  * viewer's choice, `pressed` whether it draws (an unavailable switch is never pressed and says why).
  */
-export function toolbarButtons(state, {rules = null, indexSeries = false, oiSymbol = undefined} = {}) {
+// T-3219: `trendReason`: why the Trend lines switch draws nothing on this chart (an option premium with no underlying pane;
+// trend lines belong on the underlying, owner 7 Nov), or '' (a pair's switch drives its underlying pane).
+export function toolbarButtons(state, {rules = null, indexSeries = false, oiSymbol = undefined, trendReason = ''} = {}) {
   return TOOLBAR_GROUPS.map(g => ({id: g.id, label: g.label, items: g.items.map(b => {
     const on = Boolean(state?.[MAP[b.kind]]?.[b.id]);
-    const reason = unavailable(b, {rules, indexSeries, oiSymbol});
+    const reason = unavailable(b, {rules, indexSeries, oiSymbol, trendReason});
     return {...b, key: toggleKey(b), on, pressed: on && !reason, reason,
       title: reason ? `${b.title}: ${reason}` : `${b.title}: ${on ? 'on, press to hide' : 'off, press to show'}`};
   })}));
