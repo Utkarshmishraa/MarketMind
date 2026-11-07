@@ -49,7 +49,7 @@ SYMBOL, ROOT = "NIFTY 50", "NIFTY"
 RANGES = (5, 15, 30, 60)
 KINDS = ("BREAKOUT", "RETEST", "REVERSAL")
 SPAN = ("2020-01-01", "2026-09-30")            # Groww's span
-NOON_SPEC = "CM_NONCAS.open+165m"              # their "12:00" (noon) as a schedule anchor: 09:15 + 2 h 45 in every era
+NOON_SPEC = "CM_NONCAS.open+165m"              # their noon cut as a schedule anchor: the open + 2 h 45 in every era
 SPREAD_SCENARIO_POINTS = 0.5                    # ASSUMED, a scenario only: half a point of spread paid per side
 SOURCE = "https://www.youtube.com/watch?v=A0PszCOfm5s (Trading with Groww, 7 Nov 2026; description and narration)"
 LABEL = "RESEARCH · NIFTY 50 spot points (Kite index bars) · replication of a published study · not a strategy of ours"
