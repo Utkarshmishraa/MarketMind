@@ -4752,6 +4752,24 @@ settings:
     - 2
     require_output: true
     critical: true
+  - name: session_backfill
+    module: backtest.tools.session_backfill
+    depends_on:
+    - market-data
+    args:
+    - --session
+    - '{session}'
+    - --max-reads
+    - '1200'
+    schedule:
+      after_close_minutes: 30
+      hold: night
+    not_before: day_bars_final
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 2400
+    max_retries: 0
+    kite_heavy: true
   - name: data_coverage
     module: backtest.core.coverage
     args: []
@@ -5334,9 +5352,7 @@ settings:
     near_atr: 0.3
     narrow_range_sessions: 7
     high52_within_pct: 3.0
-    stretch_rule:
-      leave_out_from_ema20_pct: 10.0
-      evidence: "On 1,679 past sessions (lists rebuilt from day candles, the share's move after fees, not option results) such picks made -0.39% a trade next session, the rest -0.13%. Not calibrated: the rule is new and the kept picks also lost on this measure."
+    stretched_flag_from_ema20_pct: 10.0
     scores:
       near_level: 1.0
       narrow_range: 1.0
@@ -5347,14 +5363,14 @@ settings:
   label: Tomorrow's watchlist (size and daily cut-offs)
   meaning: 'T-2771 (owner 5 Nov 2026): after the close the F&O stocks and indices are ranked on their closing facts with the scanner shortlist scoring plus these daily facts (close near the day high / low within near_atr ATR, the narrowest range of narrow_range_sessions sessions, the equity setup detectors, within high52_within_pct of the 52-week high, next-session results / expiries; points per fact in scores) and the top_n are the next session list shown in the Morning brief, on the Desk before the open and on the Dashboard. RESEARCH, advisory only: it never creates, approves, sizes or orders anything.'
   unit: block
-  range: 'top_n 1-50; near_atr 0-2; narrow_range_sessions 2-20; high52_within_pct 0-20; stretch_rule.leave_out_from_ema20_pct 1-50; scores >= 0'
+  range: 'top_n 1-50; near_atr 0-2; narrow_range_sessions 2-20; high52_within_pct 0-20; stretched_flag_from_ema20_pct 1-50; scores >= 0'
   risk_class: DISPLAY
   status: UNCALIBRATED
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/tomorrow_watchlist.py: display only; no gate, sizing or order path reads it.'
   decided_by: ARCHITECT
   how_to_change: 'Edit core/config/tomorrow_watchlist.yaml outside the freeze window; ask Claude, the change is logged. The next after-close list uses it.'
-  note: 'No source or measurement fixes these yet; each list records which picks became ideas next session and how they ended (the measurement), so UNCALIBRATED. T-3183 stretch_rule: tested on rebuilt lists, figures in the file.'
+  note: 'No source or measurement fixes these yet; each list records which picks became ideas next session and how they ended (the measurement), so UNCALIBRATED. T-3183 stretched_flag_from_ema20_pct: a card flag only, the pick stays on the list; the removal test is in backtest/research_trials.jsonl.'
 - id: ops.ideas_scanner_gap_pct
   group: engine
   source:

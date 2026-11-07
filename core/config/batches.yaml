@@ -579,10 +579,33 @@ jobs:
     require_output: true
     critical: true                 # T-2098: the night rest waits for its SUCCESS
 
+  - name: session_backfill
+    # T-3187 made automatic (owner 7 Nov 2026: "make everything automatic", the reads are spent on purpose): the session's 1-minute
+    # bars of the stocks without derivatives and the option contracts live or the replay asked for, from Kite history into the files
+    # the replay reads. Its own budget, not inside the evening's roughly 750 reads: one read per symbol, about 527 stocks + 26-54
+    # contracts a night (measured on the 26 Oct-6 Nov backup) + 2 instrument lists, about 575 reads, 4-5 minutes at the 2-2.5 reads a
+    # second of config/kite_limits.yaml (limit 3 a second; Kite's page lists no daily cap on history,
+    # https://kite.trade/docs/connect/v3/exceptions/, retrieved 2026-11-07). market-data's limiter governs. A stock whose stream bars
+    # are complete costs no read, so the count falls by itself as the stream-only stocks record. --max-reads is a stop against a bad
+    # plan (UNCALIBRATED), the rest next pass. After backtest_fetch, the chain's last Kite-heavy step, so nothing shares the budget.
+    # No login = exit 77, run again after the next login; the morning's run stops at the night hold and the next chain carries on.
+    # Resumable (minute_history/backfill_ledger.json). Writes reconcile/backfill_coverage-<session>.json; System > Data shows it, and
+    # only the job's failure is an incident. Sessions before 26 Oct, the start of T-3187's span, are not asked. Never an order.
+    module: backtest.tools.session_backfill
+    depends_on: [market-data]
+    args: ["--session", "{session}", "--max-reads", "1200"]
+    schedule: {after_close_minutes: 30, hold: night}   # in the after-close chain; never inside the market-day hold
+    not_before: day_bars_final
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 2400
+    max_retries: 0            # resumable: a later pass carries on
+    kite_heavy: true
+
   - name: data_coverage
     # T-2148 (28 Oct: System > Data collection said "Unknown gaps" for every Kite-history layer after the chain): the
     # coverage record was written only by backtest_run --gate, so it was as old as the newest gate run. Listed right
-    # after backtest_fetch, the last job that adds Kite history, so the card shows the day's real gaps even when the
+    # after backtest_fetch and session_backfill, the last jobs that add Kite history, so the card shows the day's real gaps even when the
     # night run is deferred or fails; backtest_run rewrites it for its own run. Reads file tails only (seconds), no Kite.
     module: backtest.core.coverage
     args: []

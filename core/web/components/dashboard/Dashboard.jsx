@@ -33,7 +33,7 @@ import {EventsBody, GlossaryBody, HeatBody, HeatControls, IndexToday, MoversBody
 import ResearchDrawer from './ResearchDrawer';
 import NiftyPlanCard, {niftyPlanView, PlanHistory} from './NiftyPlanCard';
 import PhaseCard, {phaseCardView} from './PhaseCard';
-import {WatchlistItems, WatchlistLeftOut, WatchlistResults} from '@/components/desk/TomorrowWatchlist';
+import {WatchlistItems, WatchlistResults} from '@/components/desk/TomorrowWatchlist';
 import {watchlistView} from '@/lib/tomorrow-watchlist.js';
 import {indexTiles, niftyPlanTiles} from './drawerTiles';
 import {useAiHidden} from '@/lib/ai-visibility';
@@ -259,7 +259,6 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
     <p className={styles.line}>{wl.label}</p>
     {wl.gap ? <p className={styles.line}>{wl.gap}</p> : null}
     <WatchlistItems items={wl.items} />
-    <WatchlistLeftOut items={wl.leftOut} rule={wl.stretchRule} />
     {!wl.results && wl.resultNote ? <p className={styles.line} data-testid="watchlist-result-note">{wl.resultNote}</p> : null}
     {wl.previous && !wl.results ? <p className={styles.line}>{wl.previous}</p> : null}</div>});
   // T-3098: how the last closed list did on its day (its own card: the picks above stay first before the open)

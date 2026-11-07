@@ -12,6 +12,8 @@ left short, ``--set both``; ``--only A,B`` narrows, ``--from`` / ``--to`` change
 (caller replay-lab, the bulk lane). Refused in the change freeze (shared.session); a run that reaches it stops, and the
 next run carries on from ``minute_history/backfill_ledger.json``. A session's stored bars are replaced only by more
 minutes; the one exception is a Kite re-adjustment (T-820). backtest.tools.backfill_coverage reports the ledger.
+The after-close chain runs it for the session just closed (backtest.tools.session_backfill); a stock whose stream bars are
+complete for the day costs no read, so reads fall by themselves as the stream-only stocks start recording.
 
 What Kite history cannot give: bid and ask quotes (a record is "Timestamp, Open, High, Low, Close, Volume, OI"), and
 expired contracts ("It is not possible to retrieve instrument_tokens for expired contracts from the API", the exchange
@@ -51,6 +53,7 @@ CLASS_SEGMENT = {NON_FNO: "CM_NONCAS", OPTIONS: "FO"}                   # their 
 LEDGER_FILE = "backfill_ledger.json"
 LEDGER_EVERY = 25
 RETRY_OUTCOMES = ("REFUSED", "FAILED")                                  # a later run asks these again
+STREAM_COMPLETE = "STREAM_COMPLETE"                                     # the stream holds the day: no read
 OPTION_NAME = re.compile(r"\d(CE|PE)$")
 GAP_PREFIX = "bars:1m:"                                                 # backtest.sandbox.run_day's manifest key
 
@@ -358,19 +361,70 @@ def session_counts(job: BackfillJob, stored: list, returned: list | None, *, out
 
 
 def row_settled(row: dict | None, job: BackfillJob) -> bool:
-    """A ledger row that needs no new read: this job's sessions asked, with an answer a retry would not change."""
-    return bool(row) and row.get("outcome") not in RETRY_OUTCOMES and set(job.sessions) <= set(row.get("sessions") or {})
+    """A ledger row that needs no new read: this job's sessions asked, each with an answer a retry would not change. One
+    row holds many sessions, so a session refused earlier stays due whatever a later session's read answered."""
+    sessions = (row or {}).get("sessions") or {}
+    return (bool(row) and row.get("outcome") not in RETRY_OUTCOMES and set(job.sessions) <= set(sessions)
+            and not any(str(sessions[s].get("why") or "").startswith(RETRY_OUTCOMES) for s in job.sessions))
+
+
+def ledger_row(ledger: dict, job: BackfillJob, at: str, row: dict) -> None:
+    """Write one symbol's answer. Its earlier sessions stay: a nightly run asks one session of a row that holds many."""
+    prior = (ledger["rows"].get(job.key) or {}).get("sessions") or {}
+    ledger["rows"][job.key] = {"cls": job.cls, "symbol": job.symbol, "at": at, **row,
+                               "sessions": {**prior, **(row.get("sessions") or {})}}
+
+
+def read_capture_check(data: Path, session: str) -> dict | None:
+    """The session's capture check (data_quality.reconcile_day), or None when there is none to rely on."""
+    try:
+        body = json.loads((data / "reconcile" / f"capture-{session}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return body if isinstance(body, dict) and body.get("verdict") != "UNVERIFIED" else None
+
+
+def stream_complete(data: Path, symbol: str, session: str, capture: dict | None) -> bool:
+    """The stream's 1-minute bars hold this stock's day, so Kite has nothing to add. Every minute of the session; or, by the
+    capture check's own rule for a stream-only stock (it trades thinly, and Kite has no candle for a minute with no trade
+    either), every minute the whole stream lost that day. No capture check: only every minute counts. Read only."""
+    from collector.store import ParquetStore, safe_symbol
+    from data_quality.reconcile_day import _minutes
+    store = ParquetStore(data / "market_minds")
+    day = date.fromisoformat(session)
+    if not store.part_path("bars_1m", safe_symbol(symbol), day).exists():
+        return False
+    try:
+        held = _minutes(store.read_bars(safe_symbol(symbol), day))
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"{symbol}: stream bars not read ({type(exc).__name__})", flush=True)
+        return False
+    if not held:
+        return False
+    expected = expected_minutes(session, NON_FNO)
+    if expected is not None and len(held) >= expected:
+        return True
+    return capture is not None and not set((capture.get("stocks") or {}).get("outage_minutes") or []) - held
+
+
+def stream_counts(job: BackfillJob) -> dict:
+    return {s: {"expected": expected_minutes(s, job.cls), "returned": None, "stored": None, "state": "STREAM", "why": None}
+            for s in job.sessions}
 
 
 def backfill_plan(data: Path, which: str, first: date, last: date, *, only: set[str] | None = None,
                   runs: Path | None = None) -> dict:
     """What a run would do, no network. Per job one of: ``reads``; ``settled`` (the ledger has the answer); ``full``
-    (the stored bars hold every session); ``nightly`` (a ``STOCK`` file: BAJAJHLDNG, JPL, on the stream and owned by the
-    nightly path, left alone so no replacement changes what the collector warms up from)."""
+    (the stored bars hold every session); ``stream`` (the stream's bars hold every session: no read); ``nightly`` (a
+    ``STOCK`` file: BAJAJHLDNG, JPL, on the stream and owned by the nightly path, left alone so no replacement changes what
+    the collector warms up from)."""
     sessions = sessions_in(first, last)
     jobs = backfill_jobs(data, which, sessions, only, runs)
     rows = load_ledger(data / "minute_history" / LEDGER_FILE)["rows"]
-    plan: dict = {"sessions": sessions, "jobs": jobs, "reads": [], "settled": [], "full": [], "nightly": []}
+    plan: dict = {"sessions": sessions, "jobs": jobs, "reads": [], "settled": [], "full": [], "stream": [], "nightly": []}
+    checks: dict[str, dict | None] = {}
+    for session in sessions if any(j.cls == NON_FNO for j in jobs) else []:
+        checks[session] = read_capture_check(data, session)
     for job in jobs:
         stored = peek_stored(job.path(data))
         if stored and stored.get("kind") == "STOCK":
@@ -380,6 +434,8 @@ def backfill_plan(data: Path, which: str, first: date, last: date, *, only: set[
         elif stored and all(c["state"] == "FULL" for c in session_counts(
                 job, stored.get("candles") or [], None, outcome="OK", why=None).values()):
             plan["full"].append(job)
+        elif job.cls == NON_FNO and all(stream_complete(data, job.symbol, s, checks.get(s)) for s in job.sessions):
+            plan["stream"].append(job)
         else:
             plan["reads"].append(job)
     return plan
@@ -400,9 +456,10 @@ def dry_run_text(plan: dict, data: Path) -> str:
         total = [j for j in plan["jobs"] if j.cls == cls]
         if total:
             due = [j.symbol for j in plan["reads"] if j.cls == cls and j.symbol not in gone]
-            done = {name: sum(j.cls == cls for j in plan[name]) for name in ("settled", "full", "nightly")}
+            done = {name: sum(j.cls == cls for j in plan[name]) for name in ("settled", "full", "stream", "nightly")}
             lines.append(f"{cls}: {len(total)} symbols, {len(due)} to read, {done['settled']} answered in the ledger, "
-                         f"{done['full']} already full, {done['nightly']} kept by the nightly fetch. To fetch: "
+                         f"{done['full']} already full, {done['stream']} complete on the stream, {done['nightly']} kept by "
+                         f"the nightly fetch. To fetch: "
                          f"{', '.join(due[:12])}{' ...' if len(due) > 12 else ''}")
     if gone:
         lines.append(f"Not asked, {len(gone)} contracts no longer in the recorded option list (expired; the real run "
@@ -468,6 +525,8 @@ async def backfill_one(client, settings, job: BackfillJob, data: Path, token: in
         now_stored = backfill_write(job, data, token, stored, valid, readjusted, refused, now) or now_stored
     except httpx.HTTPStatusError as exc:
         outcome, why = "REFUSED", f"HTTP {exc.response.status_code}"
+    except (httpx.ConnectError, httpx.ConnectTimeout):
+        raise                              # market-data is gone: not this symbol's answer, the run stops here
     except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
         outcome, why = "FAILED", type(exc).__name__
     if why:
@@ -486,25 +545,28 @@ async def live_tokens(client, jobs: list[BackfillJob]) -> dict[str, int]:
 
 
 async def backfill(data: Path, which: str, first: date, last: date, *, only: set[str] | None = None,
-                   runs: Path | None = None, client_factory=None, settings=None, clock=None) -> dict:
-    """The real run. Returns {"asked", "read", "settled", "full", "nightly", "stopped"}; ``stopped`` names the change
-    freeze (at the start: nothing is read; on the way: the next run carries on). Raises KiteSessionInvalid on the first
-    401/403, with the ledger saved."""
+                   runs: Path | None = None, client_factory=None, settings=None, clock=None,
+                   max_reads: int | None = None) -> dict:
+    """The real run. Returns {"asked", "read", "failed", "settled", "full", "stream", "nightly", "stopped"}; ``stopped``
+    names the change freeze (at the start: nothing is read; on the way: the next run carries on) or the spent ``max_reads``.
+    Raises KiteSessionInvalid on the first 401/403 and httpx's connection errors, with the ledger saved."""
     clock = clock or (lambda: datetime.now(IST))
     plan = backfill_plan(data, which, first, last, only=only, runs=runs)
-    summary = {"asked": len(plan["jobs"]), "read": 0, "settled": len(plan["settled"]), "full": len(plan["full"]),
-               "nightly": len(plan["nightly"]), "stopped": freeze_note(clock())}
+    summary = {"asked": len(plan["jobs"]), "read": 0, "failed": 0, "settled": len(plan["settled"]), "full": len(plan["full"]),
+               "stream": len(plan["stream"]), "nightly": len(plan["nightly"]), "stopped": freeze_note(clock())}
     if summary["stopped"]:
         return summary
     ledger_path = data / "minute_history" / LEDGER_FILE
     ledger = load_ledger(ledger_path)
-    ledger.update(source="KITE_HISTORICAL", first=first.isoformat(), last=last.isoformat())
+    ledger.update(source="KITE_HISTORICAL", first=min(ledger.get("first") or first.isoformat(), first.isoformat()),
+                  last=max(ledger.get("last") or last.isoformat(), last.isoformat()))
     stamp = clock().isoformat(timespec="seconds")
     for name, outcome in (("full", "ALREADY_FULL"), ("nightly", "NIGHTLY_FILE")):
         for job in plan[name]:
-            ledger["rows"][job.key] = {"cls": job.cls, "symbol": job.symbol, "outcome": outcome, "at": stamp,
-                                       "sessions": session_counts(job, read_stored(job.path(data))["candles"], None,
-                                                                  outcome="OK", why=None)}
+            ledger_row(ledger, job, stamp, {"outcome": outcome, "sessions": session_counts(
+                job, read_stored(job.path(data))["candles"], None, outcome="OK", why=None)})
+    for job in plan["stream"]:
+        ledger_row(ledger, job, stamp, {"outcome": STREAM_COMPLETE, "sessions": stream_counts(job)})
     factory = client_factory or (lambda: httpx.AsyncClient(timeout=90))
     try:
         async with factory() as client:
@@ -512,11 +574,14 @@ async def backfill(data: Path, which: str, first: date, last: date, *, only: set
             for job in plan["reads"]:
                 now = clock()
                 summary["stopped"] = freeze_note(now)
+                if not summary["stopped"] and max_reads is not None and summary["read"] >= max_reads:
+                    summary["stopped"] = f"the night's budget of {max_reads} reads is spent"
                 if summary["stopped"]:
                     break
                 row = await backfill_one(client, settings, job, data, tokens.get(job.symbol), first, now)
-                ledger["rows"][job.key] = {"cls": job.cls, "symbol": job.symbol, "at": now.isoformat(timespec="seconds"), **row}
+                ledger_row(ledger, job, now.isoformat(timespec="seconds"), row)
                 summary["read"] += 1
+                summary["failed"] += row["outcome"] in RETRY_OUTCOMES
                 if summary["read"] % LEDGER_EVERY == 0:
                     save_ledger(ledger_path, ledger)
                     print(f"{summary['read']} of {len(plan['reads'])} done", flush=True)
@@ -543,7 +608,7 @@ def backfill_cli(args) -> int:
         print(result["stopped"], file=sys.stderr, flush=True)
         return 2
     print(f"complete: {result['read']} read, {result['settled']} answered earlier, {result['full']} already full, "
-          f"{result['nightly']} kept by the nightly fetch, of {result['asked']} symbols"
+          f"{result['stream']} complete on the stream, {result['nightly']} kept by the nightly fetch, of {result['asked']} symbols"
           + (f"; stopped, {result['stopped']}; run it again after the window" if result["stopped"] else ""))
     return 0
 

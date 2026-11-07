@@ -18,7 +18,8 @@ Reads attach the GIFT NIFTY implied gap (market-data's one estimate, recorded fr
 session (``view``); a read never writes. The next session's after-close run records which picks fired (became ideas)
 and how those ideas ended (ideas/outcome_records rows), so every list is scored against what happened. T-3098: reads also
 show how each pick's share did on its day, from the recorded day candles (ideas/tomorrow_watchlist_result.py). T-3183: each pick
-stores how stretched its close is, and a pick stretched the way it points leaves the list by name (config stretch_rule, UNCALIBRATED).
+stores how stretched its close is, and a pick stretched the way it points is flagged and stays at its rank (config
+stretched_flag_from_ema20_pct, UNCALIBRATED; owner 7 Nov: M&M's run is the target, a stretched pick is never removed).
 
 Store: table ``tomorrow_watchlist`` of the paper-ledger file (written by the jobs container, read only by the ideas
 service, as outcome_records / research_loop), one row per target session.
@@ -30,6 +31,10 @@ records the fired picks of the list FOR that session, then builds the list for t
 (docs/COMMANDS.md): ``python -m ideas.tomorrow_watchlist build`` builds the list for the session after the newest stored
 close when none exists (``--force`` rebuilds). Exit 2 = configuration / missing input (not retried); 1 = the session's
 day bars are not stored yet (retried by the scheduler's back-off).
+
+T-3190 (owner 7 Nov: everything automatic): the evening's closes are provisional (T-3186), so after ideas' morning re-read the
+loop runs ``python -m ideas.tomorrow_watchlist morning`` (jobs/loop.py): once the settled scan is saved the list for the coming
+session is rebuilt from the corrected closes, once. Exit 3 = that scan is not saved yet (the loop asks again); 0 otherwise.
 """
 from __future__ import annotations
 
@@ -57,6 +62,7 @@ from ideas.tomorrow_watchlist_result import direction as _direction, price as _p
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
 SCHEMA = "tomorrow_watchlist/1"
+MORNING_WAIT = 3   # T-3190: the settled scan is not saved yet; the loop asks again
 CONFIG_FILE = Path(__file__).resolve().parents[1] / "config" / "tomorrow_watchlist.yaml"
 TABLE = """
 CREATE TABLE IF NOT EXISTS tomorrow_watchlist (
@@ -83,8 +89,7 @@ class Settings:
     near_atr: float = 0.3
     narrow_range_sessions: int = 7
     high52_within_pct: float = 3.0
-    stretch_leave_out_ema20_pct: float | None = None   # T-3183: None = the list only states the stretch
-    stretch_evidence: str = ""
+    stretched_flag_from_ema20_pct: float | None = None   # T-3183: None = the list only states the stretch
     scores: dict = field(default_factory=lambda: {"near_level": 1.0, "narrow_range": 1.0, "setup": 1.5, "high52": 1.0,
                                                   "results": 1.0, "expiry": 0.5})
 
@@ -93,11 +98,10 @@ def load_settings(path: Path = CONFIG_FILE) -> Settings:
     """Raises when the file or a key is missing (the job's configuration error)."""
     block = (yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {})["tomorrow_watchlist"]
     scores = {k: float(v) for k, v in dict(block["scores"]).items()}
-    rule = dict(block["stretch_rule"])
     out = Settings(top_n=int(block["top_n"]), near_atr=float(block["near_atr"]),
                    narrow_range_sessions=int(block["narrow_range_sessions"]),
                    high52_within_pct=float(block["high52_within_pct"]), scores=scores,
-                   stretch_leave_out_ema20_pct=float(rule["leave_out_from_ema20_pct"]), stretch_evidence=str(rule["evidence"]))
+                   stretched_flag_from_ema20_pct=float(block["stretched_flag_from_ema20_pct"]))
     if out.top_n < 1 or out.narrow_range_sessions < 2:
         raise ValueError("config/tomorrow_watchlist.yaml: top_n >= 1 and narrow_range_sessions >= 2")
     return out
@@ -201,16 +205,11 @@ def far_from_ema20(way: str, stretch: Mapping, pct: float) -> bool:
     return value is not None and (value <= -pct if way == "down" else value >= pct)
 
 
-def leave_out_stretched(picks: list[dict], pct: float | None) -> tuple[list[dict], list[dict]]:
-    """(kept, left out) under the T-3183 rule, tested in backtest/tools/tomorrow_watchlist_stretch_study.py: a stretched
-    pick leaves the list and nothing takes its place. ``pct`` None: every pick stays. The pick's way is its first named level."""
-    if pct is None:
-        return picks, []
-    kept, left = [], []
+def mark_stretched(picks: list[dict], pct: float | None) -> None:
+    """T-3183: each pick says whether it is stretched the way it points. The flag changes no score, rank or place on the list."""
     for p in picks:
-        stretched = p["types"] and far_from_ema20(_direction(p["types"][0]), p.get("stretch") or {}, pct)
-        (left if stretched else kept).append(p)
-    return kept, left
+        p["stretched"] = bool(pct is not None and p["types"]
+                              and far_from_ema20(_direction(p["types"][0]), p.get("stretch") or {}, pct))
 
 
 def candidate_types(key: str, today, prev, setups: Iterable) -> list[dict]:
@@ -326,10 +325,11 @@ def rank(bars_by_key: Mapping[str, list], session: date, *, events_by_name: Mapp
         if pick is not None:
             picks.append(pick)
     picks.sort(key=lambda p: (-p["score"], p["symbol"]))
-    kept, left_out = leave_out_stretched(picks[:cfg.top_n], cfg.stretch_leave_out_ema20_pct)
+    kept = picks[:cfg.top_n]
+    mark_stretched(kept, cfg.stretched_flag_from_ema20_pct)
     for i, p in enumerate(kept, 1):
         p["rank"] = i
-    return {"picks": kept, "left_out": left_out, "candidates": len(picks), "universe": len(bars_by_key), "skipped": skipped,
+    return {"picks": kept, "candidates": len(picks), "universe": len(bars_by_key), "skipped": skipped,
             "nifty_change_pct": None if nifty_change is None else round(nifty_change, 2)}
 
 
@@ -458,8 +458,7 @@ def build(store, session: date, *, now: datetime, cfg: Settings, params: dict, f
             "built_at": now.isoformat(timespec="seconds"), **ranked,
             "settings": {"top_n": cfg.top_n, "near_atr": cfg.near_atr, "narrow_range_sessions": cfg.narrow_range_sessions,
                          "high52_within_pct": cfg.high52_within_pct, "status": "UNCALIBRATED",
-                         "stretch_leave_out_ema20_pct": cfg.stretch_leave_out_ema20_pct,
-                         "stretch_evidence": cfg.stretch_evidence},
+                         "stretched_flag_from_ema20_pct": cfg.stretched_flag_from_ema20_pct},
             "notes": notes}
 
 
@@ -480,6 +479,29 @@ def ensure(store, ledger, session: date, *, force: bool = False, **inputs) -> tu
     body = build(store, session, **inputs)
     write(ledger, body)
     return "BUILT", body
+
+
+def morning_rebuild(store, ledger, now: datetime, build_inputs) -> str:
+    """T-3190: "OUTSIDE" (not in shared.session.day_close_reread_due), "WAITING" (ideas' settled scan is not saved yet), "KEPT"
+    (already rebuilt from the settled closes) or "BUILT". The saved scan is the record ideas' re-read finished, as
+    ideas.service.closes_reread_due reads it; the coming session has not begun, so no fired record is lost."""
+    session = shared.session.day_close_reread_due(now)
+    if session is None:
+        return "OUTSIDE"
+    scan = store.latest_scan()
+    if not scan or scan.get("as_of") != session.isoformat() or shared.session.day_close_provisional(
+            session, datetime.fromisoformat(str(scan.get("created_at")))):
+        return "WAITING"
+    have = read(ledger, shared.session.next_session(session).isoformat())
+    if have is not None and have["body"].get("closes_settled"):
+        return "KEPT"
+    if not closes_stored(store, session):
+        return "WAITING"
+    body = build(store, session, **build_inputs(session))
+    body["closes_settled"] = True
+    body["notes"].append("Rebuilt this morning from the corrected closes.")
+    write(ledger, body)
+    return "BUILT"
 
 
 # ── next session: which picks fired ──────────────────────────────────────────────────────────────────────────────────
@@ -546,7 +568,7 @@ def _inputs(trading_db, now: datetime) -> dict:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="T-2771 Tomorrow's watchlist (RESEARCH, advisory; never an order).")
-    parser.add_argument("action", choices=("night", "build", "show"))
+    parser.add_argument("action", choices=("night", "build", "show", "morning"))
     parser.add_argument("--session", default=None, help="IST session date YYYY-MM-DD whose closes are ranked "
                                                         "(night: the session that just closed; build: default newest stored)")
     parser.add_argument("--force", action="store_true", help="build: rebuild a list that exists")
@@ -563,6 +585,16 @@ def main(argv=None) -> int:
     if args.action == "show":
         print(json.dumps(view_of(read_rows(db, store.daily_bars_since), None, now), indent=2, default=str))
         return 0
+    if args.action == "morning":
+        try:      # the inputs are read only when a rebuild is due: the loop asks every few minutes until the scan is saved
+            state = morning_rebuild(store, ledger, now, lambda s: {
+                **_inputs(db, now), "events": next_events(shared.session.next_session(s), now)})
+        except (OSError, KeyError, TypeError, ValueError, yaml.YAMLError) as exc:
+            print(f"CONFIG: config/tomorrow_watchlist.yaml or ideas.yaml unreadable ({type(exc).__name__}: {exc})",
+                  file=sys.stderr, flush=True)
+            return 2
+        print(f"tomorrow's watchlist, morning rebuild: {state}", flush=True)
+        return MORNING_WAIT if state == "WAITING" else 0
     session = date.fromisoformat(args.session) if args.session else store.last_daily_session("NIFTY_50")
     if session is None:
         print("CONFIG: no stored NIFTY 50 close (the ideas service's daily scan has not run here)", file=sys.stderr)

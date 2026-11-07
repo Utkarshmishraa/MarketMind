@@ -136,10 +136,15 @@ CAPTURE_LOSS = "LOSS"
 
 def read_capture(data_dir: Path | None) -> dict | None:
     """The newest session's capture check, or None."""
+    return read_newest_report(data_dir, "capture-")
+
+
+def read_newest_report(data_dir: Path | None, prefix: str) -> dict | None:
+    """The newest session's ``reconcile/<prefix><session>.json``, or None."""
     if data_dir is None:
         return None
     try:
-        newest = max((data_dir / "reconcile").glob("capture-*.json"), default=None)
+        newest = max((data_dir / "reconcile").glob(f"{prefix}*.json"), default=None)
         body = json.loads(newest.read_text(encoding="utf-8")) if newest else None
         return body if isinstance(body, dict) else None
     except (OSError, ValueError):
