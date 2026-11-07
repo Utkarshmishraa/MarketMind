@@ -68,11 +68,11 @@ def recorded_url() -> str:
 
 
 async def historical(client: Any, instrument_token: int, interval: str, start: datetime, end: datetime,
-                     *, oi: bool = False) -> list[list]:
+                     *, oi: bool = False, close_reread: bool = False) -> list[list]:
     response = await client.get(
         historical_url(instrument_token, interval),
         params={"from": start.strftime("%Y-%m-%d %H:%M:%S"), "to": end.strftime("%Y-%m-%d %H:%M:%S"),
-                "oi": oi},
+                "oi": oi, **({"close_reread": "true"} if close_reread else {})},
         headers={"X-MarketMind-Caller": "replay-lab"},   # T-1313: market-data records who used the Kite budget
     )
     response.raise_for_status()

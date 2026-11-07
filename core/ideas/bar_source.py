@@ -151,14 +151,18 @@ History = Callable[[int, str, datetime, datetime], Awaitable[list[Candle]]]
 
 
 def insight_history(client, *, strict: bool = True, before: Callable[[], Awaitable[None]] | None = None,
-                    recheck: Callable[[bool], None] | None = None, caller: str | None = None) -> History:
+                    recheck: Callable[[bool], None] | None = None, caller: str | None = None,
+                    close_reread: bool = False) -> History:
     """The Orchestrator's ONE client of the market_data history endpoint (T-1176): the only caller of
     ``ideas.candles.fetch_zerodha_candles`` outside tests (guard tests/ops/test_t1176_one_history_gateway.py).
     ``before`` runs ahead of every request (the ideas service's limiter slot and per-lane count). ``strict`` keeps the
     E-008 typed failures (KiteHistoryError); a rejected token always raises PermissionError. ``recheck`` (T-2638): the
     read is market_data's re-adjust check and the callable receives its ``readjusted`` flag (a plain read's call is
-    unchanged). ``caller`` (T-3051): the caller tag, and so the Kite lane, when it is not the bulk candle refresh's."""
-    extra = {"recheck": recheck} if recheck is not None else {}
+    unchanged). ``caller`` (T-3051): the caller tag, and so the Kite lane, when it is not the bulk candle refresh's.
+    ``close_reread`` (T-3186): the read is market_data's settled read of the newest day candles."""
+    extra: dict = {"recheck": recheck} if recheck is not None else {}
+    if close_reread:
+        extra["close_reread"] = True
     if caller is not None:
         extra["caller"] = caller
 

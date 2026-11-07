@@ -18,12 +18,16 @@
 #     3 requests/second historical limit (https://kite.trade/docs/connect/v3/exceptions/, retrieved 24 Oct 2026);
 #   - the Kite token: it expires at 6 AM the next day (https://kite.trade/docs/connect/v3/user/, retrieved 24 Oct 2026),
 #     so the evening, while the day's login is known to be good, is safer than 01:30 (23/24 Oct night fetch failures);
-#   - data finality: KEPT for the jobs that read day candles (not_before: day_bars_final = shared.session.bars_final_at,
+#   - prices have stopped: KEPT for the jobs that read day candles (not_before: day_bars_final = shared.session.bars_final_at,
 #     the CM post-close end from the NSE session schedule + BAR_SETTLE_SECONDS); intraday bars are final at the F&O
-#     close + 5 min, before the chain starts. A late VIX close correction was seen once (22 Oct: 15.73 at 16:17, 15.76 at
-#     01:30, docs/designs/backtest-data-freshness.md); no Kite or NSE document says when it settles, so no wait is
-#     invented for it (UNCALIBRATED). T-2073: backtest_fetch records the session's day bars as provisional (to the
-#     session's open), so the next night's chain re-reads them and a late correction replaces the evening's bar.
+#     close + 5 min, before the chain starts. T-3186: that does NOT make the evening's day close final. Read at 16:19-16:28
+#     on 6 Nov, 193 of 223 names held the pre-auction price (M&M 3,261; final 3,287.20 at 08:03 next morning), and no Kite
+#     or NSE document says when it settles, so no evening wait is invented (UNCALIBRATED). Every day close read in this
+#     chain is PROVISIONAL (shared.session.day_close_provisional): after the morning login and before the pre-open
+#     (shared.session.day_close_reread_due) ideas re-reads idea_daily_bars and the loop's day_close_reread action re-reads
+#     backtest/day and universe/day; both go through market-data's one settled read per token (about 750 Kite reads).
+#     T-2073: backtest_fetch records the session's day bars as provisional (to the session's open), so the next night's
+#     chain re-reads them too.
 
 settings:
   # Per-job, per-session state. Relative paths resolve from the `core/` folder; env BATCH_SCHEDULER_STATE overrides.

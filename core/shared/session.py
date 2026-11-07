@@ -1094,10 +1094,14 @@ def session_of(at: datetime, schedule: Schedule | None = None) -> date | None:
 
 
 def bars_final_at(now: datetime, schedule: Schedule | None = None, *, day_bars: bool = False) -> datetime | None:
-    """When candles read off-market became final: the close that began the quiet spell (``quiet_since``) plus
-    ``BAR_SETTLE_SECONDS``; for day candles the end of that day's last trading phase (``Schedule.day_bar_end``: the CM
-    post-close session changes day volume) plus the same settle. A read made at or after it holds the values Kite
-    serves until the next pre-open. None while prices can move or the calendar cannot say (fail closed)."""
+    """When prices stopped moving and a read off-market stops changing with the market: the close that began the quiet
+    spell (``quiet_since``) plus ``BAR_SETTLE_SECONDS``; for day candles the end of that day's last trading phase
+    (``Schedule.day_bar_end``: the CM post-close session changes day volume) plus the same settle. None while prices can
+    move or the calendar cannot say (fail closed).
+
+    T-3186: this is the QUIET rule (one read per quiet spell), NOT a promise about the day candle's close. Measured
+    6 Nov 2026: read at 16:19 and 16:28 IST, 193 of 223 names held the last price before the closing auction (M&M 3,261;
+    final 3,287.20 next morning). A same-evening day candle is PROVISIONAL (``day_close_provisional``)."""
     since = quiet_since(now, schedule)
     if since is None:
         return None
@@ -1112,11 +1116,38 @@ def settled_since(now: datetime, schedule: Schedule | None = None, *, day_bars: 
     """THE "bars are final now" answer (batch 3, 24 Oct 2026): ``bars_final_at`` only once it has PASSED (<= ``now``),
     else None. ``bars_final_at`` alone is not that answer: right after the F&O close it already returns the instant the
     bars WILL be final (close + settle; for day bars the CM post-close end + settle), which is still in the future.
-    Not None: a read made at or after the returned instant holds the values Kite serves until the next pre-open (one
-    read per quiet spell). None while prices can move, while the bars are settling, or when the calendar cannot say."""
+    Not None: no price can move before the next pre-open, so one read per quiet spell is enough (a same-evening day
+    candle may still be corrected by Kite: ``day_close_provisional``, T-3186). None while prices can move, while the bars
+    are settling, or when the calendar cannot say."""
     final = bars_final_at(now, schedule, day_bars=day_bars)
     ist = now.astimezone(IST) if now.tzinfo else now.replace(tzinfo=IST)
     return final if final is not None and final <= ist else None
+
+
+# T-3186: when Kite's day candle holds the session's final close. UNCALIBRATED, measured once (6 Nov 2026 session, audit
+# local-data/reviews/2026-11-07-capture-audit.txt): still the pre-auction price at 16:28 IST, Kite's final close (the
+# owner's chart) at 08:03 IST next morning. No Kite or NSE document gives the time, so this is the earliest instant seen
+# good, not a published rule.
+DAY_CLOSE_SEEN_FINAL_NEXT_DAY = time(8, 3)
+
+
+def day_close_settled_at(session: date) -> datetime:
+    """T-3186: from this instant a read of ``session``'s day candle counts as settled: the next calendar day at
+    ``DAY_CLOSE_SEEN_FINAL_NEXT_DAY``."""
+    return datetime.combine(session + timedelta(days=1), DAY_CLOSE_SEEN_FINAL_NEXT_DAY, tzinfo=IST)
+
+
+def day_close_provisional(session: date, read_at: datetime) -> bool:
+    """T-3186: True when a day candle of ``session`` read at ``read_at`` may still hold the pre-auction close."""
+    return (read_at.astimezone(IST) if read_at.tzinfo else read_at.replace(tzinfo=IST)) < day_close_settled_at(session)
+
+
+def day_close_reread_due(now: datetime, schedule: Schedule | None = None) -> date | None:
+    """T-3186: the session whose newest day candle may be read again now, or None. Inside the spell after
+    ``day_close_settled_at`` and before the next session's earliest pre-open (``session_of`` moves on at that pre-open, so
+    a read never takes Kite slots from the live session). None on a day the calendar cannot verify (fail closed)."""
+    session = session_of(now, schedule)
+    return None if session is None or day_close_provisional(session, now) else session
 
 
 # ----------------------------------------------------------------------------- holds (the change freeze)
