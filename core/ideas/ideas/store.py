@@ -822,10 +822,15 @@ class IdeaStore:
             return conn.execute(f"SELECT 1 FROM ideas WHERE family=? AND symbol=? AND status NOT IN ({','.join('?' * len(terminal))}) LIMIT 1",
                                 (family, symbol, *terminal)).fetchone() is not None
 
-    def own_levels_open(self, limit: int = OWN_LEVELS_OPEN_MAX) -> list[dict]:
+    def own_levels_open(self, limit: int = OWN_LEVELS_OPEN_MAX, before: date | None = None) -> list[dict]:
         """T-1491: the stored ideas (full events) that keep to their own levels and have not ended, oldest mark first.
         T-3021: plus the open paper ideas of the signal engine (paper_trials.ENGINE_PAPER): no pass derives them, their
-        stored levels are all they have, so this one walk gives them their stop, target and time exit."""
+        stored levels are all they have, so this one walk gives them their stop, target and time exit.
+        T-3221 ``before`` (the live slow pass's session): plus every open stock idea opened before it. The re-derivation
+        reaches a stock idea only while its session is inside the equity sweep's window (15 sessions of a 21-day series)
+        and only while today's rules derive the very same id; an idea it no longer derives (16 Oct HAL, KARURVYSYA,
+        SGMART: ACTIVE for 15 sessions on a 10-session Flash limit) never got a stop, target or time exit. The walk is
+        the one lifecycle on the stored levels, so an agreeing re-derivation adds the same event ids (history_check)."""
         terminal = sorted(IDEA_TERMINAL_STATUS)
         ended = ",".join("?" * len(terminal))
         engine = sorted(paper_trials.ENGINE_PAPER)   # T-3144: and the open My strategy ideas (below), the same way
@@ -839,6 +844,11 @@ class IdeaStore:
                 f" AND status NOT IN ({ended}) ORDER BY idea_id LIMIT ?",
                 (*engine, f"{my_strategies.FAMILY_PREFIX}%", *terminal, limit))
                 if self.mode == "LIVE" and r["idea_id"] not in ids]
+            if before is not None:
+                ids += [r["idea_id"] for r in conn.execute(
+                    f"SELECT idea_id FROM ideas WHERE mode=? AND kind='EQUITY' AND opened_session<? AND status NOT IN ({ended})"
+                    " ORDER BY opened_session, idea_id LIMIT ?", (self.mode, before.isoformat(), *terminal, limit))
+                    if r["idea_id"] not in ids]
         return self.ideas(limit=len(ids), idea_ids=ids, events="full") if ids else []
 
     def _entry_stamp(self, idea: Idea, event, gate_config) -> dict:
