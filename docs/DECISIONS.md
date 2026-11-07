@@ -10,7 +10,7 @@ Requirements are recorded as R-xxx in `docs/BOARD.md`. This file collects the de
 | One Kite calculation is allowed beside the reads (owner, 31 Oct 2026, T-2509): Kite's order-margin calculation `POST /margins/orders` (Kite Connect v3 "Margin calculation", https://kite.trade/docs/connect/v3/margins/, retrieved 2026-10-31), only in `core/market_data/order_margin.py` and guarded by `tests/ops/test_t2498_no_order_path.py`. It calculates the margin one lot needs; it places, modifies and cancels nothing | the Desk Size card states what one lot of an option sell or a future needs; no order path exists |
 | Secrets only in the machine's env files. Never read, printed, logged or committed | credential leak risk; R-004 fix (host allowlist, https only) |
 | No order code and a read-only Kite allowlist; approval checks every alert's quality before it is shown as takeable; a strategy family goes live only when certified and approved by the owner (owner, 28 Oct 2026; replaces "approval first; trading mode SHADOW; signal engine observe-only") | the SHADOW / PAPER / ALERT mode was a label nothing acted on; the real rails are the missing order path and the certification (T-2122) |
-| AI never approves, sizes or executes trades; AI work lives in AIAD | user 4 Oct; audit confirmed no LLM output reaches trading state |
+| AI never executes a trade or approves one through a gate; it may read, predict and suggest adding and how much (owner 7 Nov 2026, section below); AI work lives in AIAD | user 4 Oct, changed 7 Nov; no LLM output reaches an order or a gate |
 | D-004: market rules are verified from primary sources with URL and date; the user's statements are not evidence. The user decides products, the lead decides technical correctness | several believed rules were wrong (15:30 close after 3 Aug 2026) |
 | R-086 (revised by the owner 18 Oct): DONE needs a recorded live check on the live machine; Claude as PM closes tickets | agents marked work DONE on their own review |
 
@@ -355,3 +355,9 @@ Owner's additions, same night: each setup has a watchlist (the names where its b
 card; the owner edits it in the file); days to expiry is a per-setup switch, off live on the two stock setups so they do not sit idle, each alert saying
 "Without the expiry filter, not as tested"; the session's end compares three sides per session (My strategies, the system's paper trades on the same
 recorded prices and costs, the owner's real fills, owner only).
+
+## AI assists on live positions (owner, 7 Nov 2026)
+
+Owner, on "the project rule says AI never sizes a trade": "then it should change we are actively using ai to assist and this is major part where it can help predict things faster then human". So AI may read a live position, predict how a pullback will resolve, and suggest adding and how much.
+
+What stays: no order path, ever. No AI output reaches an order, a gate or an idea's approval; the owner decides. New: every read is labelled AI, states its measured record (none yet, until scored), and is stored with what happened next, so the record is real. Known against it at the time of the change: on 15 live sessions, adding a lot at the line had a worst day 86 % larger; 7.5 years of history showed a touch of the line no better than a random time. Those figures are shown with any add suggestion.

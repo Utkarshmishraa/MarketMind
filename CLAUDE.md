@@ -43,7 +43,7 @@ problems) → `docs/CURRENT_STATE.md` → `docs/BOARD.md` (status block + your t
   checks every alert's quality before it is shown as takeable; a strategy family goes live only when certified and
   approved by the owner.
 - **Honest data.** Demo, replay and simulated data are always labelled.
-- **AI.** AI never approves, sizes or executes trades. Local Qwen is first-class. Claude and Codex CLIs are allowed
+- **AI.** AI never executes a trade or approves one through a gate. It may read a live position, predict, and suggest adding and how much (owner, 7 Nov 2026): every such read is labelled AI, shows its measured record and is scored; the decision stays with the owner. Local Qwen is first-class. Claude and Codex CLIs are allowed
   only on machines that opt in via `AIAD_ANALYSIS_PROVIDERS`; they receive evidence only, never credentials, and every
   answer is labelled with its provider. New AI features go to ai/, not core/ (`docs/AI_MIGRATION_PLAN.md`).
 - **Market rules from primary sources.** Market rules and trading logic are verified from primary sources (NSE,
