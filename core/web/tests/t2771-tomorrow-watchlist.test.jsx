@@ -35,6 +35,22 @@ const UPCOMING = {state: 'UPCOMING', desk_visible: true, label: 'RESEARCH', titl
   results: RESULTS, advisory: 'Picked from closing prices. For research only.'};
 
 describe("Tomorrow's watchlist", () => {
+  it('says each pick\'s side first and how stretched it is (T-3183)', () => {
+    const pick = {...PICK, symbol: 'PIIND', plain: {...PICK.plain, direction: 'PE, bearish',
+      stretch: 'How stretched: 16.8% under EMA 20. RSI 25 on the day, 32 on the last closed week. 1.0% above its 1-year low.'}};
+    const html = render(<TomorrowWatchlist block={{...UPCOMING, picks: [pick]}} />);
+    expect(html).toContain('<b data-testid="watchlist-direction">PE, bearish</b>');
+    expect(html.indexOf('PE, bearish')).toBeLessThan(html.indexOf('Opened 2.2% higher'));
+    expect(html).toContain('16.8% under EMA 20');
+  });
+  it('names a pick the stretch rule left out, with the rule (T-3183)', () => {
+    const block = {...UPCOMING, stretch_rule: 'A pick 10% or more from EMA 20 the way it points is left out.',
+      left_out: [{symbol: 'PIIND', direction: 'PE, bearish', stretch: 'How stretched: 16.8% under EMA 20.'}]};
+    const html = render(<TomorrowWatchlist block={block} />);
+    expect(html).toContain('Left out as stretched: PIIND');
+    expect(html).toContain('A pick 10% or more from EMA 20 the way it points is left out.');
+    expect(render(<TomorrowWatchlist block={UPCOMING} />)).not.toContain('watchlist-left-out');
+  });
   it("lists this evening's stream stocks, each with why it is on the list", () => {
     const block = {...UPCOMING, stream_list: {state: 'READY', count: 1, text: 'Stocks on the live stream: 1 chosen this evening',
       names: [{symbol: 'RAIN', why: '0.9% from its upside level 239.10'}]}};

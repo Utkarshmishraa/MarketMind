@@ -10,6 +10,17 @@ tomorrow_watchlist:
   near_atr: 0.3                 # "closed near the day's high / low": within this many ATR(14) of it
   narrow_range_sessions: 7      # NR7: the day's high-low range is the narrowest of this many sessions
   high52_within_pct: 3.0        # "near its 52-week high": the close within this % of the 252-session high
+  # T-3183 (owner 7 Nov 2026), UNCALIBRATED: a pick this % or more from EMA 20 the way it points leaves the list and nothing
+  # takes its place (the card names it). Tested once with backtest/tools/tomorrow_watchlist_stretch_study.py, 7 Nov 2026, label
+  # RECONSTRUCTED: 1,679 development sessions 7 Jun 2017 to 13 Mar 2024, no holdout read, 30 tries in backtest/research_trials.jsonl
+  # (config version c9d4bdafdb44). Against the unchanged list, next session, net of futures fees, per list slot: +0.064 % (t 4.38; +0.097 %
+  # with 0.20 % unmeasured slippage), every one of 8 years better; +0.024 % (t 2.74) beyond removing as many at random. Stretched
+  # picks made -0.39 % a trade (median -0.21 %), the rest -0.13 % (median -0.20 %), so it is mostly the bad tail that goes. Limits: the
+  # kept list still loses on this measure (-0.13 % -> -0.07 % a slot); ranking down instead passed nothing; 3 sessions on it is no
+  # better (t 0.62); downward picks alone did not pass (t 2.07), upward ones did (t 4.13). Share moves, not option results.
+  stretch_rule:
+    leave_out_from_ema20_pct: 10.0
+    evidence: "On 1,679 past sessions (lists rebuilt from day candles, the share's move after fees, not option results) such picks made -0.39% a trade next session, the rest -0.13%. Not calibrated: the rule is new and the kept picks also lost on this measure."
   scores:                       # points one daily fact adds to the scanner shortlist score
     near_level: 1.0
     narrow_range: 1.0
