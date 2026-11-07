@@ -46,20 +46,31 @@ describe('T-796 Kite reconcile', () => {
   const YESTERDAY = {net: [{tradingsymbol: 'APOLLOHOSP26OCT8000CE', quantity: 0, buy_quantity: 125, sell_quantity: 125, pnl: 15100, overnight_quantity: 0}]};
   const TODAY_EMPTY = {day: {date: '2026-10-16', trades: 0, open_legs: 0, realised: 0, total: 0, kite_book: {booked: 0, gross: 0}}, items: []};
 
-  it("before 09:00 Kite's previous-session rows are not compared with today's empty day (no false MISMATCH)", () => {
-    const r = kiteReconcile(YESTERDAY, TODAY_EMPTY, {at: AT_0615, now: AT_0615});
+  const viewed = (view, session = '2026-10-16') => ({...TODAY_EMPTY, day: {...TODAY_EMPTY.day, view, kite_book: {...TODAY_EMPTY.day.kite_book, session}}});
+  const BEFORE_OPEN = {session: '2026-10-15', is_today: false, words: 'Thu 15 Oct'};
+
+  it("before the open Kite's previous-session rows are not compared with today's empty day (no false MISMATCH)", () => {
+    const r = kiteReconcile(YESTERDAY, viewed(BEFORE_OPEN), {at: AT_0615});
     expect(r.state).toBe('not-comparable');
     expect(r.text).toBe('Reconcile: from the open');
     expect(r.title).toMatch(/previous session's closed positions/);
-    expect(kiteReconcile(YESTERDAY, TODAY_EMPTY, {at: AT_1030, now: AT_1030}).state).toBe('mismatch');   // after the open it is real
+    expect(kiteReconcile(YESTERDAY, viewed({session: '2026-10-16', is_today: true}), {at: AT_1030}).state).toBe('mismatch');   // after the open it is real
+  });
+  it('T-3178: the session owner says when, not a clock here: 09:05 before the open stays not compared', () => {
+    const at0905 = Date.parse('2026-10-16T03:35:00Z');   // old code: past its 09:00 rule, a false MISMATCH until 09:15
+    expect(kiteReconcile(YESTERDAY, viewed(BEFORE_OPEN), {at: at0905}).text).toBe('Reconcile: from the open');
+  });
+  it("T-3178: a book still on the page's session is compared at any hour (old code: not compared before 09:00)", () => {
+    const friday = {day: {date: '2026-10-16', trades: 0, open_legs: 0, view: BEFORE_OPEN, kite_book: {session: '2026-10-15', booked: 15100, gross: 15100}}, items: []};
+    expect(kiteReconcile(YESTERDAY, friday, {at: AT_0615}).state).toBe('match');
   });
 
   it('a failed latest read or a read from another day is never compared', () => {
-    const failed = kiteReconcile(KITE, {...MIA, day: {...MIA.day, date: '2026-10-16'}}, {at: AT_0615 - 7200000, error: 'HTTP 503', now: AT_1030});
+    const failed = kiteReconcile(KITE, {...MIA, day: {...MIA.day, date: '2026-10-16'}}, {at: AT_0615 - 7200000, error: 'HTTP 503'});
     expect(failed.state).toBe('not-comparable');
     expect(failed.text).toBe('Reconcile: Kite not read now');
     expect(failed.title).toMatch(/HTTP 503.*last good read was at 04:15/);
-    const other = kiteReconcile(KITE, {...MIA, day: {...MIA.day, date: '2026-10-16'}}, {at: Date.parse('2026-10-15T10:00:00Z'), now: AT_1030});
+    const other = kiteReconcile(KITE, {...MIA, day: {...MIA.day, date: '2026-10-16'}}, {at: Date.parse('2026-10-15T10:00:00Z')});
     expect(other.state).toBe('not-comparable');
     expect(other.title).toMatch(/2026-10-15.*2026-10-16/);
   });

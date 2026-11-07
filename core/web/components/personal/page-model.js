@@ -26,7 +26,7 @@ export function personalScreen({base, positions, live, kitePositions, trades, co
     asOf: posData?.as_of, now, staleSeconds: config?.staleSeconds, market: marketSession(config, now)});
   strip.livePrices = demoView.show ? livePriceLine(live?.data || null, now) : null;   // 8 Oct: live vs delayed, age counting up
   const kite = demoView.show && kitePositions?.data
-    ? kiteReconcile(kitePositions.data, posData, {at: kitePositions.at, error: kitePositions.error, now}) : null;
+    ? kiteReconcile(kitePositions.data, posData, {at: kitePositions.at, error: kitePositions.error}) : null;
   return {
     strip, kite, kiteBreakdown: kiteBreakdown(kite, posData), positionsNotice,
     execPattern: executionPattern(trades?.data?.executionSummary),

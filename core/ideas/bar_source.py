@@ -342,6 +342,8 @@ class EngineBars:
         self._down_until = 0.0
         self._scanner_down_until = 0.0   # T-2686: GET /scanner's own back-off
         self._unknown: dict[int, float] = {}
+        # T-3195: stocks on a lease for today (the morning scan's new names), whose series the engine serves on leased=true
+        self.leased_stocks: set[int] = set()
         self.counters = {"engine_reads": 0, "engine_served": 0, "engine_unavailable": 0, "history_reads": 0,
                          "engine_shadow": 0, "option_engine_reads": 0, "option_engine_served": 0,
                          "option_history_reads": 0, "option_engine_shadow": 0,
@@ -537,7 +539,7 @@ async def _underlying_stream(engine: EngineBars, client, token: int, interval: s
                              history: History, caller: str) -> list[Candle] | None:
     """An underlying's engine answer: the whole window, or (T-3024) today's bars with the closed sessions from history;
     None when the engine cannot prove today from its first bucket (one history read of the window, as before)."""
-    part = await _engine_part(engine, client, token, interval, start, end)
+    part = await _engine_part(engine, client, token, interval, start, end, leased=token in engine.leased_stocks)
     if part is None:
         return None
     bars, first, through = part

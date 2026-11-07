@@ -134,3 +134,14 @@ def test_t2242_same_company_untagged_reports_still_join():
     a = {"title": "Acme Steel Q2 profit rises 12% on strong demand", "tickers": []}
     b = {"title": "Acme Steel Q2 profit rises 12% on strong demand, says report", "tickers": []}
     assert title_match(a, b)
+
+
+def test_t3180_a_stock_named_only_in_a_direct_feeds_text_is_found_and_a_google_list_is_not():
+    """A feed's text is the lede (feeds carry about 500 characters; nothing longer is stored). A direct publisher's lede tags the
+    stock, so the holdings read finds a story with no name in its headline. A Google item's text is other outlets' headlines
+    (T-1882): untagged stays better than wrong."""
+    title, lede = "Software results round-up", "Infosys raised its guidance for the year."
+    direct, _ = collector.tag_story(False, title, lede, STATIC)
+    google, _ = collector.tag_story(True, title, lede, STATIC)
+    assert store._about({"title": title, "symbols": direct}, ["INFY"])
+    assert not store._about({"title": title, "symbols": google}, ["INFY"])

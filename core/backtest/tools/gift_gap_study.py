@@ -41,6 +41,10 @@ GIFT_DIR = BACKTEST_DATA_DIR / "gift_nifty"
 STUDY_ROOTS = ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY")   # the spot names come from kite_names (T-905)
 INDICES = {root: index_spot_name(root) for root in STUDY_ROOTS}
 REFUSED_SPENT_HOLDOUT = "REFUSED_SPENT_HOLDOUT"
+# T-3189: refused with the read NOT spent: nothing to score (a default --root with no GIFT bars), or no ledger to record it in
+REFUSED_NO_SCORED_SESSIONS = "REFUSED_NO_SCORED_SESSIONS"
+REFUSED_LEDGER_NOT_WRITABLE = "REFUSED_LEDGER_NOT_WRITABLE"
+REFUSALS = (REFUSED_SPENT_HOLDOUT, REFUSED_NO_SCORED_SESSIONS, REFUSED_LEDGER_NOT_WRITABLE)
 
 
 def digest(path: Path) -> str:
@@ -401,13 +405,22 @@ def calibration_block(tuned: dict, prereg_path: Path, window: tuple[str, str]) -
 
 def study(rows: list[dict], prereg: dict, prereg_path: Path, out: Path, holdout: bool, cfg: dict) -> dict:
     out.mkdir(parents=True, exist_ok=True)
+    from backtest.core.holdout_once import LedgerNotWritable
     from backtest.core.holdout_once import marker as spent_marker   # T-2968: also the committed ledger
     marker = spent_marker(prereg_path, out)
     if holdout and marker.is_file():
         return {"status": REFUSED_SPENT_HOLDOUT, "detail": f"the holdout of this pre-registration was read ({marker})"}
+    if holdout:
+        try:
+            marker.ensure_writable()
+        except LedgerNotWritable as exc:
+            return {"status": REFUSED_LEDGER_NOT_WRITABLE, "detail": str(exc)}
     dev, hold = split(rows, prereg)
     basis = choose_basis(dev, prereg)
     rolls = mark_rolls(rows, basis, prereg)
+    if holdout and not any(scored([r for r in hold if not r.get("roll")], basis, slot) for slot in prereg["slots_tuned"]):
+        return {"status": REFUSED_NO_SCORED_SESSIONS, "sessions": len(rows), "holdout_sessions_held_back": len(hold),
+                "detail": "no holdout session could be scored (no GIFT bars under --root?), so the read was not spent"}
     result = {"ticket": "T-2908", "label": "RESEARCH", "prereg_digest": digest(prereg_path),
               "sessions": len(rows), "development": [dev[0]["session"], dev[-1]["session"]] if dev else None,
               "development_sessions": len(dev), "holdout_sessions_held_back": len(hold), "basis_time": basis,
@@ -461,9 +474,9 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process en
     prereg = json.loads(PREREG.read_text(encoding="utf-8"))
     rows = session_rows(load_minutes(Path(args.root)), _load_days(), prereg, g.load_config())
     res = study(rows, prereg, PREREG, Path(args.out), args.holdout, g.load_config())
-    print(json.dumps({k: res.get(k) for k in ("status", "sessions", "development_sessions",
+    print(json.dumps({k: res.get(k) for k in ("status", "detail", "sessions", "development_sessions",
                                               "holdout_sessions_held_back", "basis_time")}), flush=True)
-    return 0 if res.get("status") != REFUSED_SPENT_HOLDOUT else 2
+    return 2 if res.get("status") in REFUSALS else 0
 
 
 if __name__ == "__main__":  # pragma: no cover
