@@ -363,13 +363,16 @@ def trend_only_rows(st: Stock, cfg: dict, block: dict) -> dict:
     return out
 
 
-def filter_rows(st: Stock, nifty_close: dict) -> list[dict]:
-    """The life-high filter alone: every EVERY_NTH session with MIN_MONTHS closed months, the next 20 and 60 sessions' return less NIFTY 50's."""
+def filter_rows(st: Stock, nifty_close: dict, sampled: set[date]) -> list[dict]:
+    """The life-high filter alone: on the sampled sessions (every EVERY_NTH session of the common calendar, so stocks share days) with MIN_MONTHS closed
+    months, the next 20 and 60 sessions' return less NIFTY 50's."""
     pivot, months = st.pivot(PRIMARY["pivot"])
     passes = {d: trend_filter(st.c, st.h, pivot, months, d) for d in (PRIMARY["dist"], 0.10)}
     rows = []
-    for i in np.flatnonzero(months >= MIN_MONTHS)[::EVERY_NTH]:
+    for i in np.flatnonzero(months >= MIN_MONTHS):
         i = int(i)
+        if st.days[i] not in sampled:
+            continue
         row = {"day_no": st.days[i].toordinal(), "pass": bool(passes[PRIMARY["dist"]][i]), "pass10": bool(passes[0.10][i]), "year": st.days[i].year}
         for hzn in (20, 60):
             if i + hzn < len(st.c):
@@ -433,6 +436,7 @@ def run(data: Path, symbols: list[str] | None = None) -> dict:
     nifty = study.development_bars(cache.daily(o.INDEX_SPOT_NAMES["NIFTY"]), dev, holdout_from)
     calendar = [b.session for b in nifty]
     nifty_close = {b.session: b.close for b in nifty}
+    sampled = set(calendar[::EVERY_NTH])
     names = [(s, r) for s, r, g in study.universe(cache, root) if g == 1 and (not symbols or s in symbols)]
     trades = {name: defaultdict(list) for name in READINGS}
     control_a, control_b = defaultdict(list), defaultdict(list)
@@ -455,7 +459,7 @@ def run(data: Path, symbols: list[str] | None = None) -> dict:
                 for plan, r in trend_only_rows(st, cfg, block).items():
                     control_b[plan].extend(r)
                 premium.extend(premium_rows(st, entries, ctx, cache, root_name, calendar))
-        filt.extend(filter_rows(st, nifty_close))
+        filt.extend(filter_rows(st, nifty_close, sampled))
         if k % 25 == 0:
             print(f"{k + 1}/{len(names)} {symbol}", file=sys.stderr, flush=True)
     return {"windows": {"range": windows["range"], "holdout_from": holdout_from}, "calendar": calendar, "trades": trades, "control_a": control_a, "control_b": control_b,
@@ -482,11 +486,11 @@ def filter_table(rows: list[dict], flag: str) -> dict:
         by_day = defaultdict(lambda: ([], []))
         for r in good:
             by_day[r["day_no"]][0 if r[flag] else 1].append(r[key])
-        diffs = np.array([np.mean(a) - np.mean(b) for a, b in by_day.values() if a and b])
+        diffs = np.array([np.mean(a) - np.mean(b) for _, (a, b) in sorted(by_day.items()) if a and b])
         p = np.array([r[key] for r in good if r[flag]])
         f = np.array([r[key] for r in good if not r[flag]])
-        # overlapping 20/60-session windows: the day differences are not independent, so t is read on every hzn-th day only
-        thin = diffs[::hzn] if len(diffs) >= 2 * hzn else diffs
+        # overlapping 20/60-session windows: the sampled days' differences are not independent, so t is read on days hzn sessions apart only
+        thin = diffs[::max(1, hzn // EVERY_NTH)]
         t = float(thin.mean() / (thin.std(ddof=1) / np.sqrt(len(thin)))) if len(thin) > 2 and thin.std(ddof=1) > 0 else None
         out[f"{hzn} sessions"] = {"pass_n": len(p), "fail_n": len(f), "pass_mean": round(float(p.mean()), 2) if len(p) else None, "fail_mean": round(float(f.mean()), 2) if len(f) else None,
                                   "day_diff_mean": round(float(diffs.mean()), 2) if len(diffs) else None, "days": len(diffs), "t_thinned": round(t, 2) if t is not None else None}
