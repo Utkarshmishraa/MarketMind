@@ -81,6 +81,8 @@
       USER_STOP_MOVED:    {severity: 'info',     sound: null,       banner: false, hold: false, label: 'You moved your stop'},
       // T-2182 (T-2139): MIA's trailed / rule stop or invalidation crossed while YOUR plan / GTT stop is the stop in force.
       // INFO (alerts.yaml: no tier): no sound, no banner, no badge; MIA's level is a reference, your stop still holds.
+      // T-3194: a price through your stop that is not believed: one warning, no siren (the stop itself still sirens if real)
+      STOP_PRICE_DOUBT:   {severity: 'warn',     sound: 'consider', banner: false, hold: false, stopRelated: true, label: 'Price not believable: the stop is not reported yet; check it on Kite'},
       MIA_STOP_REACHED:   {severity: 'info',     sound: null,       banner: false, hold: false, label: 'Rule trail reached (your stop still holds)'},
       // 9 Oct 2026 (user): a staged row nearing its trigger (ideas.yaml entry_timing.approaching ON): row flash + one chime
       // (never the siren: the siren is for money at risk on a held / approved trade). Not approvable, no banner.
@@ -112,6 +114,7 @@
       TIME_EXIT: 'TIME_EXIT', EXPIRY_EXIT: 'EXPIRY_EXIT', STOP_TO_COST: 'TRAIL_PROFIT',
       WATCH_LOST: 'WATCH_LOST', MONITORING_FAILED: 'MONITORING_FAILED', TRAIL_MOVED: 'TRAIL_PROFIT', STOP_TRAILED: 'TRAIL_PROFIT', POSITION_ADDED: 'POSITION_ADDED', USER_STOP_MOVED: 'USER_STOP_MOVED',
       MIA_STOP_REACHED: 'MIA_STOP_REACHED',
+      STOP_PRICE_DOUBT: 'STOP_PRICE_DOUBT',
       ENTRY_DETECTED: 'ENTRY_DETECTED', ENTRY_AGAINST_EVIDENCE: 'ENTRY_AGAINST_EVIDENCE', SERVICE_DOWN: 'SERVICE_DOWN',
       IDEA: 'NEW_IDEA', NEW_IDEA: 'NEW_IDEA', ACTIVATED: 'ENTRY_REACHED', READY_TO_TAKE: 'READY_VERIFIED',
     },

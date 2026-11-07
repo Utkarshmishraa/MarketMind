@@ -281,6 +281,7 @@ def test_review_silent_subscription_old_tick_loses_to_rest_and_the_stop_fires(se
     tracker.feed.apply({"ws": {"state": "connected", "connected": True}, "ticks": {}, "subscribed": []})   # silent
     upstream.ltp = 41.0                                                  # the market went through the stop
     later = at + timedelta(seconds=40)
+    upstream.quote = {"leg": {"bidprice": 40.5, "askPrice": 41.0}, "timestamp": later.isoformat()}   # T-3194: a quote agrees
     run(sync(upstream, tracker, later))
     view = tracker.positions(later)["items"][0]
     assert view["ltp"] == view["price"]["ltp"] == 41.0 and view["price"]["source"] == REST_SOURCE
@@ -404,6 +405,7 @@ def test_code_review_2_a_held_old_tick_never_hides_a_rest_price_through_the_stop
     tracker.feed.apply({**HEARTBEAT, "subscribed": [1]})                              # still listed, but quiet
     upstream.ltp = 38.50
     later = at + timedelta(seconds=40)
+    upstream.quote = {"leg": {"bidprice": 38.0, "askPrice": 38.5}, "timestamp": later.isoformat()}   # T-3194: a quote agrees
     run(sync(upstream, tracker, later))
     view = tracker.positions(later)["items"][0]
     assert view["ltp"] == 38.50 and view["price"]["source"] == REST_SOURCE

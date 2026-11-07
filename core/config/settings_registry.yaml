@@ -586,6 +586,72 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Owner report 5 Nov 2026 13:05 (NIFTY NOV 24500 CE: targets all passed at 09:15 still shown hours later). The rule (extend by 1 R steps, 3 ahead, R from the first entry) is the lead''s product decision of the same day; no replay evidence yet. Read by trades/target_extension.py.'
+- id: rules.stop_read
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: exits.stop_read
+  default:
+    confirm_prints: 2
+    stale_trade_seconds: 60
+    book_max_age_seconds: 30
+    opening_wait_seconds: 60
+    quote_retry_seconds: 15
+  label: What counts as a believable price for a stop on a held trade
+  meaning: A read through the stop of a held trade is the stop only on the best bid (best ask for a short) through it, or on this many trades in a row through it. An old price, one small trade, or a lagging positions read raises one "price not believable" alert and keeps being read. The first seconds after the open wait, then are judged afresh.
+  unit: block
+  range: confirm_prints 1 or more; seconds 0 or more
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3194, owner report 7 Nov 2026. First values, no replay of the book exists (bids of stock options are not stored). The opening wait is from stored stops 15 Oct - 5 Nov: 10 of 16 opening stops came back inside a minute and no more by 10 minutes; a small sample in one rally. Read by trades/stop_read.py.'
+- id: rules.position_alerts
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: exits.position_alerts
+  default:
+    deeper_r: 0.5
+  label: When a stop already reported sounds once more on a held trade
+  meaning: One state per held position; only a change of state sounds and every event stays in the position's Events. A stop level already reported today sounds once more only when the price has gone this many R further past it.
+  unit: block
+  range: deeper_r above 0
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3194, owner report 7 Nov 2026 ("our system keeps buzzing"). A first value so a folded re-hit is never silence on a real fall; no replay evidence. Read by trades/position_state.py.'
+- id: rules.at_the_line
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: exits.at_the_line
+  default:
+    band_atr: 0.5
+    trend_lookback_bars: 5
+    ema_fast: 20
+    ema_slow: 50
+    atr_period: 14
+    history_days_5m: 12
+    history_days_15m: 30
+    read_timeout_seconds: 2
+    measured_words: "Measured on calls in one rally: back to entry the same day 10 of 20 at the line, 11 of 88 away. Over 7.5 years of history a touch of the line did no better than a random time."
+  label: The at-the-line fact on a stop alert
+  meaning: When a stop event of a held position happens within this many ATR of the underlying's 5 or 15 minute 20 EMA, in a trend the position's way, the alert names the line and the measured fact and says it is not a reason to hold. Information only; nothing is added, sized or held by it.
+  unit: block
+  range: every number above 0
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3194, owner report 7 Nov 2026. The definitions are the 7 Nov stop study''s; the tested results show no edge from holding or adding at the line, so this is a fact on the alert, never a rule. Read by trades/at_line.py.'
 - id: rules.restart_after_stop
   group: rules
   source:
@@ -6161,6 +6227,7 @@ settings:
       - STOP_NEAR
       - EARLY_EXIT_WARNING
       - PLAN_EXIT_NEAR
+      - STOP_PRICE_DOUBT
       - WATCH_LOST
       - ENTRY_DETECTED
     idea_action:
@@ -8950,6 +9017,8 @@ code_constants:
      reason: "how much is shown on screen (rows, characters): no trading value"}
   - {file: core/trades/order_history.py, class: OPERATIONS, names: ["WAIT_CUT_S", "WAKE_MIN_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/trades/position_state.py, class: OPERATIONS, names: ["FOLDED"],
+     reason: "a status value of personal_events.delivered (kept in History, not sent to the alert service): plumbing with no trading value"}
   - {file: core/trades/personal_rules.py, class: DISPLAY, names: ["OWN_PLAN_SOURCE_MAX"],
      reason: "how much is shown on screen (rows, characters): no trading value"}
   - {file: core/trades/personal_trades.py, class: OPERATIONS, names: ["OFFHOURS_BACKOFF_MAX", "POLL_FLOOR_SECONDS"],

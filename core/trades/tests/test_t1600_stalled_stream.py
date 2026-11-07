@@ -55,6 +55,7 @@ def test_stalled_contract_stop_fires_on_rest_within_the_quote_age(setup):
     tracker.feed.apply({**HEARTBEAT, "subscribed": [1]})
     upstream.ltp = 41.0                                                  # the market went through the stop
     later = at + timedelta(seconds=6)
+    upstream.quote = {"leg": {"bidprice": 40.5, "askPrice": 41.0}, "timestamp": later.isoformat()}   # T-3194: a quote agrees
     run(sync(upstream, tracker, later))
     view = tracker.positions(later)["items"][0]
     assert view["ltp"] == view["price"]["ltp"] == 41.0 and view["price"]["source"] == REST_SOURCE

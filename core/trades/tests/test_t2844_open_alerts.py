@@ -130,8 +130,11 @@ def trail_env(tmp_path):
     return PersonalTracker(repo, cfg, transport=httpx.MockTransport(up.handler)), up
 
 
-def moves(up):
-    return [e["new_stop"] for e in up.inbox if e["event_type"] == "TRAIL_MOVED"]
+def moves(tracker):
+    """T-3194: a trail move stays in the position's History (it is no longer delivered as an alert)."""
+    with tracker.repo.connect() as conn:
+        rows = conn.execute("SELECT payload FROM personal_events WHERE type='TRAIL_MOVED' ORDER BY at, rowid").fetchall()
+    return [json.loads(r[0])["new_stop"] for r in rows]
 
 
 def test_a_target_reached_below_the_next_trail_step_still_moves_the_stop_to_its_ladder_rung(trail_env):
@@ -141,10 +144,10 @@ def test_a_target_reached_below_the_next_trail_step_still_moves_the_stop_to_its_
     for minute, ltp in ((0, 121.5), (1, 151.0), (2, 165.0)):
         up.rows = [row(65, ltp)]
         poll(tracker, up, NOW + timedelta(minutes=minute))
-    assert moves(up) == [133.0, 147.0]                        # trailed at 151 and 165
+    assert moves(tracker) == [133.0, 147.0]                        # trailed at 151 and 165
     up.rows = [row(65, 171.0)]                                # T2 170 reached; 171 < 165 + one step (177)
     poll(tracker, up, NOW + timedelta(minutes=3))
-    assert moves(up) == [133.0, 147.0, 150.0]                 # old: no trail call, the stop stayed 147
+    assert moves(tracker) == [133.0, 147.0, 150.0]                 # old: no trail call, the stop stayed 147
     calls = len(up.trail_calls)
     poll(tracker, up, NOW + timedelta(minutes=4))             # the same targets are asked about once
     assert len(up.trail_calls) == calls

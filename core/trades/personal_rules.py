@@ -187,14 +187,14 @@ def _hit_time(at) -> str:
 
 def verdict_for(p: dict) -> dict | None:
     """THE verdict (``_verdict``); a leg whose rule plan restarted after its stop was hit (owner 5 Nov 2026 13:45,
-    trades.plan_restart) says so first: "Held past the rule stop (restarted 13:50) · ..."."""
+    trades.plan_restart) says so first: "Past rule stop, plan restarted 13:50 · ...": a state, not an alarm (T-3194)."""
     out = _verdict(p)
     restart = recorded_hits(p.get("events"))["restart"]
     if out is None or restart is None or out.get("reason") in ("STOP", "STOP_HIT_RECORDED"):
         return out
     at = _parse(restart["at"]) if restart.get("at") else None
-    when = f" (restarted {at.astimezone(IST):%H:%M})" if at else " (restarted)"
-    return {**out, "restarted_at": restart.get("at"), "headline": f"Held past the rule stop{when} · {out['headline']}"}
+    when = f", plan restarted {at.astimezone(IST):%H:%M}" if at else ", plan restarted"
+    return {**out, "restarted_at": restart.get("at"), "headline": f"Past rule stop{when} · {out['headline']}"}
 
 
 def _verdict(p: dict) -> dict | None:

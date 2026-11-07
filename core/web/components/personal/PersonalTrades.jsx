@@ -155,6 +155,8 @@ function OpenCard({v, p, selected, onClick}) {
       {c.booked ? <span className={styles.onow} data-testid="card-booked" title="Money from lots already sold; not in the open figure">{c.booked}</span> : null}
       <span className={`${styles.num} ${styles.onow}`} data-testid="card-now" data-stale={c.now.stale || undefined} title={c.now.title}>Now {c.now.text}</span>
     </span>
+    {/* T-3194: the position's one state line; every event behind it stays in the trade's Events */}
+    {p?.state_line ? <span className={styles.onow} data-testid="card-state-line">{p.state_line}</span> : null}
     <span className={styles.oline} data-testid="card-stop">
       <span data-tone={c.stop.tone} title={c.stop.title}>{c.stop.text}</span>
       {c.risk ? <span data-testid="card-risk" data-tone={c.risk.tone} title={c.risk.title}> · {c.risk.text}</span> : null}

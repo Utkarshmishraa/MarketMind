@@ -2,7 +2,7 @@
 10:17 and the leg was still held at ~1,129 a day later; its card said "Exit — the trailing stop 594.30 was hit" with T3
 681.15 as its last target, and nothing (targets, trail, alerts) ran for it any more. Now a leg still open after its rule
 stop was recorded hit restarts the rule plan once per hit (trades.plan_restart): targets, the +1 R extension and the
-ladder run again from the price, one PLAN_RESTARTED event, the verdict says "Held past the rule stop (restarted HH:MM)",
+ladder run again from the price, one PLAN_RESTARTED event, the verdict says "Past rule stop, plan restarted HH:MM",
 and a later stop hit ends it again. Mocked server and ideas service, fixed clock, SIMULATED prices; no Kite, no orders.
 Each tracker test fails on the old code (no restart: the stop hit stays the end of the plan)."""
 from __future__ import annotations
@@ -39,7 +39,7 @@ def test_a_leg_held_past_its_rule_stop_restarts_the_plan_once(env):
     assert view["levels"]["current_stop"] == 170.0               # the ladder after T3 (T2), above the old stop 120
     assert view["levels"]["targets"][3:] == [214.0, 238.0, 262.0]  # extended from the first entry's R 24
     assert view["level_hits"]["targets_hit"] == 3 and view["level_hits"]["stop"] is None
-    assert view["verdict"]["headline"].startswith("Held past the rule stop (restarted 10:20) · ")
+    assert view["verdict"]["headline"].startswith("Past rule stop, plan restarted 10:20 · ")
     assert view["verdict"]["action"] != "EXIT"
     view = at_price(tracker, up, 21, 205.0)
     assert len(of(view, plan_restart.PLAN_RESTARTED)) == 1        # once per hit
@@ -52,7 +52,7 @@ def test_a_later_stop_hit_ends_the_restarted_plan_again(env):
     view = at_price(tracker, up, 21, 169.0)                       # through the restarted plan's stop 170
     hits = [e for e in view["events"] if e["type"] == "TRAILING_STOP_HIT"]
     assert len(hits) == 2 and hits[-1]["level"] == 170.0          # old: the second hit was the first one's event id
-    assert view["verdict"]["action"] == "EXIT" and not view["verdict"]["headline"].startswith("Held past")
+    assert view["verdict"]["action"] == "EXIT" and not view["verdict"]["headline"].startswith("Past rule stop")
     view = at_price(tracker, up, 25, 200.0)                       # back above: the second hit now ends the plan
     assert view["verdict"]["reason"] == "STOP_HIT_RECORDED"
     view = at_price(tracker, up, 30, 200.0)                     # 9 minutes later: not yet
