@@ -26,7 +26,8 @@ describe('charges today (rupees only, T-885)', () => {
   });
   it('the page labels it "Charges paid today" in rupees only (T-1402: in the Net today KPI\'s drawer)', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'personal', 'trades-kpis.jsx'), 'utf8');
-    expect(src).toMatch(/Charges paid today: <b>\{charges === null \? 'not available' : sentenceMoney\(charges\)\}<\/b>/);
+    expect(src).toMatch(/Charges paid \{chargesDay\}: <b>\{charges === null \? 'not available' : sentenceMoney\(charges\)\}<\/b>/);
+    expect(src).toMatch(/chargesDay = keptSession \? `on [^`]+` : 'today';/);   // T-3178: a kept figure names its session, a live day says today
     expect(src).not.toContain('charges.rText');
   });
 });
