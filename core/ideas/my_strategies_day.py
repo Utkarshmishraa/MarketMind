@@ -6,7 +6,8 @@ quote; a modelled fill is counted apart, never in a result). The owner's side is
 reports it, per his own quantity: never added to the paper figures. Owner only (front door and the route's mark).
 
 Per setup: each signal, taken or missed (same contract traded by the owner that day), the entry and exit difference and the P&L of each.
-Then the owner's trades no setup signalled, and which side caught what the others missed. An after-close job, after paper_ledger
+Then the owner's trades no setup signalled, and which side caught what the others missed. T-3233: each night also stores every live
+setup's grade, re-read from its whole forward record joined to its backtest grade (my_strategies.grade_now). An after-close job, after paper_ledger
 (batches.yaml my_strategies_day), writes into the paper-ledger file. Nothing here decides anything. No order path; no Kite call.
 """
 from __future__ import annotations
@@ -128,6 +129,21 @@ def read_day(ledger: PaperLedger, session: str | None = None) -> dict:
     return {**json.loads(row["body_json"]), "computed_at": row["computed_at"], "sessions": days}
 
 
+def ledger_rows(ledger: PaperLedger) -> list[dict]:
+    """Every My strategy row of the ledger, all sessions (each setup's whole forward record); none before its first night."""
+    if not ledger.exists():
+        return []
+    with ledger.read() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM paper_ledger WHERE family LIKE ?", (f"{my.FAMILY_PREFIX}%",))]
+
+
+def grades(settings: my.Settings, rows: list[dict]) -> dict[str, dict]:
+    """T-3233: each live setup's grade re-read from its whole forward record joined to its backtest grade, stored with the night's
+    comparison. Pure. {family: grade_now(...)}"""
+    forward = my.forward_results(rows)
+    return {s.family: my.grade_now(s, forward.get(s.family), settings) for s in settings.strategies}
+
+
 def _session_rows(ledger: PaperLedger, session: str) -> list[dict]:
     with ledger.read() as conn:
         return [dict(r) for r in conn.execute("SELECT * FROM paper_ledger WHERE session=?", (session,))]
@@ -149,12 +165,15 @@ def main(argv=None) -> int:
     body, reason = asyncio.run(fetch_past_day(os.environ.get("TRADE_TRACKER_URL"), session))
     items = body.get("items") if isinstance(body, dict) else None
     owner = [owner_trade(i) for i in items if isinstance(i, dict)] if isinstance(items, list) else None
-    names = {s.family: s.name for s in my.load().strategies}
+    settings = my.load()
+    names = {s.family: s.name for s in settings.strategies}
     report = compare(session, _session_rows(ledger, session), owner, names, reason)
+    report["grades"] = grades(settings, ledger_rows(ledger))   # T-3233: the night's grade per setup, the dated record of it
     write_day(ledger, session, report, datetime.now(timezone.utc))
     n = sum(len(s["signals"]) for s in report["strategies"])
     detail = f"my strategies day {session}: {n} signals, {report['sides']['system']['trades']} system paper trades, " + (
-        f"{len(owner)} of your trades" if owner is not None else f"your trades unknown ({reason})")
+        f"{len(owner)} of your trades" if owner is not None else f"your trades unknown ({reason})") + (
+        f", {sum(1 for g in report['grades'].values() if g['moved'])} grades moved by the forward record")
     report_job(1, 1, 1, detail=detail)
     print(detail)
     return 0

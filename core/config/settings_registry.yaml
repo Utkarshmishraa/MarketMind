@@ -610,7 +610,7 @@ settings:
     kind: yaml
     file: core/config/my_strategies.yaml
     path: line
-  default: 'My strategy, not proven: did not beat the luck test'
+  default: 'My strategy, not proven: its grade says what the evidence found'
   label: 'My strategies: the plain line every alert states'
   meaning: 'T-3144: the owner''s honest label on every alert and card of a My strategy.'
   unit: text

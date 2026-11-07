@@ -27,12 +27,14 @@ MY_STRATEGY_KEY = "my_strategy"   # ideas.ideas.my_strategies.DETAIL_KEY (that m
 
 
 def setup_of(payload: dict | None) -> dict | None:
-    """{family, name, weight} of an inbox row's named setup; None for any other idea."""
+    """{family, name, weight} of an inbox row's named setup; None for any other idea. T-3233: the weight leads with the row's grade
+    word ("Small edge · ..."), so the group's line says it beside each setup."""
     detail = payload.get("detail") if isinstance(payload, dict) and isinstance(payload.get("detail"), dict) else {}
     mine = detail.get(MY_STRATEGY_KEY)
     if not isinstance(mine, dict) or not mine.get("family"):
         return None
-    return {"family": mine["family"], "name": mine.get("name") or mine["family"], "weight": mine.get("weight") or ""}
+    weight = " · ".join(str(w) for w in (mine.get("grade_word"), mine.get("weight")) if w)
+    return {"family": mine["family"], "name": mine.get("name") or mine["family"], "weight": weight}
 
 
 def _side(fact: Fact) -> str | None:

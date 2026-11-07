@@ -17,27 +17,21 @@ from ideas.paper_ledger import PaperLedger, ledger_path
 OWNER_ONLY = "Only the owner's own browser can read My strategies."
 
 
-def _ledger_rows(ledger: PaperLedger) -> list[dict]:
-    """The My strategy rows of the ledger; none before its first night."""
-    if not ledger.exists():
-        return []
-    with ledger.read() as conn:
-        return [dict(r) for r in conn.execute("SELECT * FROM paper_ledger WHERE family LIKE ?", (f"{my.FAMILY_PREFIX}%",))]
-
-
 def view(ledger: PaperLedger, today_counts: dict[str, int]) -> dict:
     settings = my.load()
-    forward = my.forward_results(_ledger_rows(ledger))
+    forward = my.forward_results(day_store.ledger_rows(ledger))
     rows = []
     for s in settings.strategies:
+        graded = my.grade_now(s, forward.get(s.family), settings)   # T-3233: the grade with its record, the forward record joined
         rows.append({"id": s.id, "name": s.name, "family": s.family, "enabled": s.enabled and settings.enabled,
+                     "grade": graded["grade"], "grade_word": graded["word"], "grade_label": graded["label"], "grade_forward": graded["forward"],
                      "direction": "breakout" if s.direction > 0 else "breakdown", "universe": s.universe,
                      "live_note": s.live_note, "weight": s.weight, "watchlist": None if s.watchlist is None else sorted(s.watchlist), "timeframe_minutes": s.minutes, "average": s.config["ema"]["average"], "fast": s.config["ema"]["fast"],
                      "slow": s.config["ema"]["slow"], "evidence": s.evidence, "backtest": s.backtest,
                      "forward": forward.get(s.family), "today": today_counts.get(s.family, 0)})
     return {"line": settings.line, "enabled": settings.enabled, "strategies": rows, "problems": list(settings.problems),
             "basis": "Forward results: paper ideas with a recorded quote, after costs, from the paper ledger after each close. "
-                     "Against the backtest figure: that figure is research, it did not beat the luck test."}
+                     "Against the backtest figure: that figure is research; each setup's grade says what it found, joined to its forward record."}
 
 
 def build_router(trading_db: "str | Path", live) -> APIRouter:

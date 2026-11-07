@@ -19,6 +19,8 @@ export function strategyLines(s) {
   return [
     `${s.average} ${s.fast}/${s.slow}, ${s.timeframe_minutes} min ${s.direction}, on ${s.watchlist ? (s.watchlist.length ? s.watchlist.join(', ') : 'nothing: its watchlist is empty, so it fires nothing') : WHO[s.universe] || s.universe}.`,
     ...(s.watchlist && s.watchlist.length ? ['Watchlist chosen after seeing the backtest, so selection bias applies.'] : []),
+    ...(s.grade_label ? [`${s.grade_label}.`] : []),        // T-3233: the grade with its record, read with the forward record
+    ...(s.grade_forward ? [s.grade_forward] : []),
     ...(s.weight ? [`Weight: ${s.weight}.`] : []),
     ...(s.live_note ? [`${s.live_note}.`] : []),
     f && f.trades
