@@ -597,7 +597,7 @@ def day_summary(items: list[dict], day: str, entries_limit: int | None = None) -
 # 27,909.40 gross on 29 Oct against Kite's 19,603.15). The headline is now each leg's gross_since_entry (realised +
 # unrealised from the leg's own entry, FIFO from fills; directional, so a short leg is right as it is) minus today's
 # charges; the M2M move stays a separate, labelled figure (`m2m`), never mixed into the headline.
-# T-3180 (owner 7 Nov 07:15: Kite +29,073 against Open P&L +1.18 L after Kite's morning reset): Kite's book holds what was
+# T-3177 (owner 7 Nov 07:15: Kite +29,073 against Open P&L +1.18 L after Kite's morning reset): Kite's book holds what was
 # booked since its last reset plus open quantity x (LTP - average), so the headline adds each leg's `book_gross`
 # (pnl_contract), which leaves out money a carried leg booked in an earlier session; `open_gross` is open quantity x
 # (LTP - average) alone and `closed_gross` everything booked in this book: closed legs and part exits of open legs.
@@ -953,7 +953,7 @@ OPEN_PNL_BASIS = "open quantity x (LTP - average), FIFO from fills; before charg
 
 
 def book_figures(realised: float | None, unreal: float | None, before: float | None, closed: bool) -> dict:
-    """T-3180: one leg against Kite's book (pure). A leg's ``realised`` is the part booked in the session of its last
+    """T-3177: one leg against Kite's book (pure). A leg's ``realised`` is the part booked in the session of its last
     fills read, ``before`` (carry_in.realised_before) what it booked in earlier sessions. Kite's positions book, as the
     owner's screens showed it on 6 Nov (total 1,43,578 with the sales) and 7 Nov 07:15 (total 29,073, open lots only),
     holds the sales since its last reset plus open quantity x (LTP - average); a reset drops the sales.
@@ -973,7 +973,7 @@ def pnl_contract(pos: dict, cfg: dict | None, carried: bool, square_off_cfg: dic
 
       gross_since_entry    realised (+ carry_in.realised_before) + unrealised, FIFO fills from the leg's entry
 
-    Beside them, the split Kite's book needs (T-3180, ``book_figures``): open_pnl, booked_today, booked_earlier, book_gross.
+    Beside them, the split Kite's book needs (T-3177, ``book_figures``): open_pnl, booked_today, booked_earlier, book_gross.
 
       charges_since_entry  closed leg: leg_charges (costs.yaml, every executed order of the leg) + square-off charge
       net_since_entry      gross_since_entry - charges_since_entry

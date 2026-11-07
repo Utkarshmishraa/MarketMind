@@ -1,4 +1,4 @@
-"""T-3180 (owner Sat 7 Nov 07:15): Kite after its morning reset +29,073; Trades "Open P&L +1.18 L, Check against Kite: match".
+"""T-3177 (owner Sat 7 Nov 07:15): Kite after its morning reset +29,073; Trades "Open P&L +1.18 L, Check against Kite: match".
 
 Kite's book holds the sales since its last reset + open quantity x (LTP - average); a reset drops the sales. The old row
 figure (gross_since_entry) kept them, the old day net added money booked in EARLIER sessions, and the header said Today

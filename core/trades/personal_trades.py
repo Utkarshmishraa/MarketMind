@@ -3047,7 +3047,7 @@ class PersonalTracker(LivePriceMixin):
                          "charges_today": c["charges_today"], "charges_reason": c["charges_today_reason"]})
         for pos, _ in priced:
             tf = self._today(pos, today)
-            # V2 (owner 29 Oct): the headline is the leg's P&L from its own entry (Kite positions P&L), T-3180: on Kite's book
+            # V2 (owner 29 Oct): the headline is the leg's P&L from its own entry (Kite positions P&L), T-3177: on Kite's book
             since = self._contract(pos, costs_cfg, self._carried_on(pos, today))
             of_today = self._session_day(pos) == today or self._carried_on(pos, today)
             paid = fills_basis.open_leg_charges(pos.get("kind"), pos.get("product"), pos.get("side"),
@@ -3101,7 +3101,7 @@ class PersonalTracker(LivePriceMixin):
                 "price_time": price_time_words(session, *oldest) if priced else None}
 
     def _view_day(self, priced: list[tuple[dict, dict]], today: str, now: datetime) -> dict:
-        """T-3180 (owner 7 Nov: "Trades · Today" over Friday's figures): the session the page's figures belong to
+        """T-3177 (owner 7 Nov: "Trades · Today" over Friday's figures): the session the page's figures belong to
         (price_session: shared.session), its words for the header, and off-market where the prices come from. The
         tracker's calendar says it; a screen never works it out from a clock of its own."""
         session = price_session(now, today, self.cfg)
@@ -3111,7 +3111,7 @@ class PersonalTracker(LivePriceMixin):
                 **({} if open_ else self._price_words(priced, session))}
 
     def _kite_book(self, live: dict, priced: list[tuple[dict, dict]], today: str, now: datetime) -> dict:
-        """T-3180: what Kite's positions book should total on the last read's broker day (``_read_day``, kept by
+        """T-3177: what Kite's positions book should total on the last read's broker day (``_read_day``, kept by
         ``_apply``), for the check against Kite: on Friday night that is Friday's sales + open lots; once Kite's read shows
         the reset the next session's (no sales yet). ``live``: the day net of ``today``, used when the book is on it."""
         book_day = self.state.get("book_day") or session_day(now, self.cfg)

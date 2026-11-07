@@ -30,7 +30,7 @@ describe('T-796 Kite reconcile', () => {
   });
 
   // T-3043 (live 6 Nov footer "Δ ₹14,600"): M&M 3150 CE, 400 bought at 62, 200 sold at 135, 200 open at 124.75. Kite's
-  // P&L counts the lots sold; T-3180: the part exit is in kite_book.booked, with the closed legs
+  // P&L counts the lots sold; T-3177: the part exit is in kite_book.booked, with the closed legs
   it("counts the lots already sold from a leg that is still open, as Kite's P&L does", () => {
     const kite = {net: [{tradingsymbol: 'MM26NOV3150CE', quantity: 200, average_price: 62, buy_quantity: 400, sell_quantity: 200, last_price: 124.75, pnl: 27150, overnight_quantity: 0}]};
     const mine = {day: {kite_book: {booked: 14600, gross: 27150}}, items: [{tradingsymbol: 'MM26NOV3150CE', status: 'OPEN', side: 'BUY', quantity: 200, avg_price: 62, ltp: 124.75, booked_today: 14600}]};

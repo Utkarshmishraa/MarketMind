@@ -71,7 +71,7 @@ def test_tracker_carried_leg_with_unknown_earlier_part_fails_closed(env):  # noq
     read(upstream, tracker, at(D29, 9, 20), [row(500, 30.0, 36.0, overnight=500, close=33.0)], [])
     body = tracker.positions(at(D29, 9, 20, 30), "open")
     net, leg_ = body["day"]["day_net"], body["items"][0]
-    # T-3180: the earlier part is not in Kite's book, so it no longer blanks the day: 500 x (36 - 30), Kite's row
+    # T-3177: the earlier part is not in Kite's book, so it no longer blanks the day: 500 x (36 - 30), Kite's row
     assert net["gross"] == 3000.0 and net["version"] == "DAY_NET_V2"
     assert leg_["booked_earlier"] is None and leg_["open_pnl"] == 3000.0     # the leg's own unknown stays unknown, never 0
     assert "earlier session is unknown" in leg_["gross_since_entry_reason"] or leg_["gross_since_entry_basis"].startswith("ESTIMATE")

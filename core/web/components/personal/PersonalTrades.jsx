@@ -327,7 +327,7 @@ export function PersonalTradesView(props) {
   const glossary = <section data-testid="pt-glossary"><h3>Words on this page</h3><dl>{glossaryFor('trades').map(g => <div key={g.id}><dt>{g.term}</dt><dd>{g.text}</dd></div>)}</dl></section>;
   const withGlossary = cards.map(c => (c.id === 'basis' ? {...c, detail: <>{c.detail}{glossary}</>} : c));
   const showTrade = tab === 'today' || view === 'trade';
-  // T-3180: off-market and before the open the figures are the last session's: the header names it, never "Today"
+  // T-3177: off-market and before the open the figures are the last session's: the header names it, never "Today"
   const pageLabel = `Trades · ${tab !== 'today' ? 'History' : figuresDay(ctx?.strip?.view)}`;
   const top = <>
     {tab === 'history' ? <div className={styles.viewTop} role="group" aria-label="History view" data-testid="history-views">

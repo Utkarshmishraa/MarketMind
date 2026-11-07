@@ -23,7 +23,7 @@ import {exactMoney, fixed, sentenceMoney, signedNumber} from '@/lib/ui-core/mone
 const {carryWords} = carryWordsModule;
 
 const num = v => (isNum(v) ? Number(v) : null);
-// T-3180: an open row's figure is open quantity x (LTP - average), Kite's row once its book has no sales on the row
+// T-3177: an open row's figure is open quantity x (LTP - average), Kite's row once its book has no sales on the row
 const openPnlOf = p => num(p?.open_pnl);
 const openPnlSnapshot = positions => {
   const open = positions.filter(p => p?.status === 'OPEN');
@@ -346,7 +346,7 @@ export function stripFigures({day, positions, sync, asOf, now = Date.now(), stal
   const marketClosed = Boolean(market?.closed);
   const stale = !marketClosed && isNum(age) && isNum(staleSeconds) && age > Number(staleSeconds);
   const out = {lastSync, age, stale, marketClosed, marketTitle: market?.title || '', asOf, ...(reading.title ? {ageTitle: reading.title} : {})};
-  // T-3180: the session the figures belong to (the Tracker's day.view, from shared.session) and where the prices come from
+  // T-3177: the session the figures belong to (the Tracker's day.view, from shared.session) and where the prices come from
   out.view = day?.view || null;
   out.pricesRead = day?.view?.price_basis ? `Prices: ${day.view.price_basis}${day.view.price_time ? ` · ${day.view.price_time}` : ''}` : '';
   const dayKey = new Date(Number(now) + 330 * 60_000).toISOString().slice(0, 10);
@@ -578,11 +578,11 @@ export function openCardView(p = {}, ctx = {}, chip = {}) {
   };
 }
 
-/** T-3180: what the page's figures are called: "Today", or off-market and before the open the session they belong to. */
+/** T-3177: what the page's figures are called: "Today", or off-market and before the open the session they belong to. */
 export const figuresDay = view => (view?.is_today === false && view.words ? view.words : 'Today');
 
 /**
- * T-3180: the money this open leg already booked from lots sold, in words (it is not in the open figure, and never lost).
+ * T-3177: the money this open leg already booked from lots sold, in words (it is not in the open figure, and never lost).
  * `booked_today` is the session of the leg's last fills read: today's only while the page's figures are today's.
  */
 export function bookedWords(p = {}, view = null) {
@@ -800,7 +800,7 @@ export function kiteReconcile(kiteBody, positionsBody, read = {}) {
   if (read?.error) {
     return notNow('Reconcile: Kite not read now', `The latest Kite positions read failed (${read.error})${readAt ? `; the last good read was at ${istHM(readAt)}` : ''}. Nothing is compared until Kite answers again; reconnect Kite in Settings if this continues.`);
   }
-  // T-3180 (owner 7 Nov 07:15: "match" while Kite's own book had reset to +29,073): a kept answer past its session's own
+  // T-3177 (owner 7 Nov 07:15: "match" while Kite's own book had reset to +29,073): a kept answer past its session's own
   // day is the last known book, not what Kite shows now, so nothing is compared with it (the broker says which)
   if (kiteBody.book_current === false) {
     const when = kiteBody.as_of ? `${istDateWeekday(istDay(kiteBody.as_of))} ${istHM(kiteBody.as_of)}` : UNKNOWN;
@@ -822,7 +822,7 @@ export function kiteReconcile(kiteBody, positionsBody, read = {}) {
     if (String(it?.status || '').toUpperCase() !== 'OPEN' || !it.tradingsymbol) continue;
     if (isNum(it.ltp)) live[String(it.tradingsymbol).toUpperCase()] = Number(it.ltp);
     // MIA's open legs at the SAME live price (the Tracker's day total uses its own, older price). T-3043 (live 6 Nov:
-    // "Δ ₹14,600", exactly M&M 3150 CE: 200 of 400 sold at 135, the rest open): Kite's P&L counts lots sold; T-3180:
+    // "Δ ₹14,600", exactly M&M 3150 CE: 200 of 400 sold at 135, the rest open): Kite's P&L counts lots sold; T-3177:
     // those part exits are in day.kite_book.booked, with the closed legs, for the session Kite's book is on.
     if (isNum(it.ltp) && isNum(it.avg_price) && isNum(it.quantity)) {
       miaOpen += (Number(it.ltp) - Number(it.avg_price)) * Math.abs(Number(it.quantity)) * (String(it.side).toUpperCase() === 'SELL' ? -1 : 1);
@@ -843,7 +843,7 @@ export function kiteReconcile(kiteBody, positionsBody, read = {}) {
       sold: isNum(r.sell_quantity) ? Number(r.sell_quantity) : null, repriced: atLive !== pnl,
       overnight: isNum(r.overnight_quantity) ? Number(r.overnight_quantity) : null};
   }
-  // T-2260: a carried position is compared too. T-3180: MIA's side is the Tracker's figure for Kite's book (kite_book:
+  // T-2260: a carried position is compared too. T-3177: MIA's side is the Tracker's figure for Kite's book (kite_book:
   // booked in that book's session + open lots), never the off-market day net of a session the book has left.
   const book = positionsBody?.day?.kite_book || {};
   const miaTotal = isNum(book.booked) && miaOpenKnown ? Number(book.booked) + miaOpen : isNum(book.gross) ? Number(book.gross) : null;

@@ -62,7 +62,7 @@ def session_close_words(session: str) -> str:
 
 def price_time_words(session: str, at: datetime | None, source: str | None) -> str:
     """What the time of a price is: "traded 15:29" for a stream tick (its exchange time; the date too when it is not
-    that session's), "read 02:56" for a REST snapshot (when MarketMind read it, never a trade time; T-3180: "read Sat
+    that session's), "read 02:56" for a REST snapshot (when MarketMind read it, never a trade time; T-3177: "read Sat
     01:32" when that is not the session's own day, so a read after midnight is not taken for that session's time)."""
     if at is None:
         return "time unknown"

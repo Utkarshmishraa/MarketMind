@@ -668,7 +668,7 @@ def order_history(order_id: str, client: httpx.Client | None = None) -> dict:
 # T-2434 step 2: the last good positions answer and when it was read. While both markets are closed (shared.session's
 # quiet spell: NSE / BSE, the only exchanges counted since step 1) a position cannot change, so an answer read after
 # the close that began the spell is served again, labelled with its read time, and Kite is not called.
-# T-3180 (owner 7 Nov 07:15: the page said "match" on an answer read at 01:32 while Kite's own book had reset): a position
+# T-3177 (owner 7 Nov 07:15: the page said "match" on an answer read at 01:32 while Kite's own book had reset): a position
 # cannot change off-market but Kite's BOOK can: its morning reset drops the sales and moves the rows onto the open lots,
 # at a time its docs do not give. So a new login always reads again (a token Kite no longer accepts cannot read at all,
 # which the morning's expired session is), and a kept answer says whether it can still stand for Kite's book now:
@@ -682,7 +682,7 @@ def positions(client: httpx.Client | None = None, *, now: datetime | None = None
     """Normalised net and day positions. Raises KiteUnconfigured / KiteSessionInvalid / KiteUnavailable.
     Off-market (both markets closed, shared.session.quiet_since) the last answer read since that close and on the same
     login is returned with ``kept`` true and its own ``as_of``, without a Kite call; in session every call reads Kite
-    (freshness rules). ``book_session`` / ``book_current``: see T-3180 above."""
+    (freshness rules). ``book_session`` / ``book_current``: see T-3177 above."""
     from src.services import market_state_service
     wall = now or datetime.now(timezone.utc)
     quiet = market_state_service.quiet_since(wall)

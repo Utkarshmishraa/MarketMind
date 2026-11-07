@@ -4,7 +4,7 @@ import {tradesKpis} from '../components/personal/trades-kpis.jsx';
 import {mergeLivePrices} from '../components/personal/live-prices.js';
 import {openSentence} from '../components/personal/plain.js';
 
-// T-3180 (owner Sat 7 Nov 07:15): Kite after its morning reset +29,073; Trades "Open P&L +1.18 L", rows +49,306 and +51,614,
+// T-3177 (owner Sat 7 Nov 07:15): Kite after its morning reset +29,073; Trades "Open P&L +1.18 L", rows +49,306 and +51,614,
 // header "Today", "Check against Kite: match". The owner's two part-exited legs; the other six agree with Kite.
 const leg = (id, tradingsymbol, quantity, avg_price, ltp, open_pnl, booked_today, gross_since_entry) => ({id, tradingsymbol,
   status: 'OPEN', side: 'BUY', quantity, avg_price, ltp, open_pnl, booked_today, booked_earlier: 0, gross_since_entry});
@@ -19,7 +19,7 @@ const MORNING = Date.parse('2026-11-07T07:15:00+05:30');
 const FRIDAY_KITE = {kept: true, book_current: false, book_session: '2026-11-06', as_of: '2026-11-06T20:02:23+00:00',
   net: [{tradingsymbol: A.tradingsymbol, quantity: 65, pnl: 49305.75, last_price: 447}, {tradingsymbol: 'OTHERS', quantity: 0, pnl: 94272.25, last_price: 1}]};
 
-describe('T-3180 open figure', () => {
+describe('T-3177 open figure', () => {
   it('Open P&L is the open lots: +29,073.25, not +1.18 L', () => {
     const s = stripFigures({day: FRIDAY, positions: [A, B, SIX], sync: {last_ok_sync_at: '2026-11-07T01:40:00Z'}, now: MORNING, market: {closed: true}});
     expect(s.open.value).toBeCloseTo(29073.25);
@@ -48,7 +48,7 @@ describe('T-3180 open figure', () => {
   });
 });
 
-describe('T-3180 the session the figures belong to', () => {
+describe('T-3177 the session the figures belong to', () => {
   it("names Friday on Saturday and on Monday before the open, and today's figures Today", () => {
     expect(figuresDay(FRIDAY.view)).toBe('Fri 6 Nov');
     expect(figuresDay({is_today: true, words: 'Mon 9 Nov'})).toBe('Today');
@@ -59,7 +59,7 @@ describe('T-3180 the session the figures belong to', () => {
   });
 });
 
-describe('T-3180 check against Kite', () => {
+describe('T-3177 check against Kite', () => {
   it("never says match on a kept answer past its session's day: the 07:15 Saturday page", () => {
     const r = kiteReconcile(FRIDAY_KITE, {day: FRIDAY, items: [A, B, SIX]}, {now: MORNING});
     expect(r.state).toBe('not-comparable');
