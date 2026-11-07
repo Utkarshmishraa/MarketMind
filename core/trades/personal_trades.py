@@ -35,11 +35,11 @@ from fastapi import APIRouter, Body, HTTPException, Query, Request, Response
 
 import shared.session
 from shared.contracts import market_data_client
-from shared.contracts.event_kinds import STOP_HIT_KINDS
+from shared.contracts.event_kinds import STOP_HIT_KINDS, target_number
 from shared.contracts.money import rupees   # T-2976: the one money formatter
 from shared.contracts.kite_names import index_spot_name   # T-850: NIFTY -> "NIFTY 50" for the underlying spot
 from shared.contracts.session_date import IST   # the one IST (was a second copy here)
-from trades import account_reads, delivery, fills_basis, holdings_sale_repair, idea_match, keep_gains, plan_restart, signal_levels, stop_read, target_extension, trade_advice
+from trades import account_reads, delivery, fills_basis, holdings_sale_repair, idea_match, keep_gains, plan_restart, position_state, signal_levels, stop_read, target_extension, trade_advice
 from trades.live_ticks import REST_SOURCE, LivePriceMixin, price_time_words, session_close_words   # 8 Oct 2026: live position prices from the Kite stream
 from trades.personal_rules import (
     PLAN_BASES, _fmt_rupees, _iso, _num, _parse, _plan_exit_at, _plan_source, _superseded_carry_close,
@@ -592,9 +592,24 @@ class PersonalTracker(LivePriceMixin):
                    "current_stop": pos.get("current_stop"),
                    "provenance": _provenance(),   # T-365: code commit + effective config id that raised it
                    "message": f"{PREFIX}. {text}", **(extra or {})}
-        cursor = conn.execute("INSERT OR IGNORE INTO personal_events (event_id, position_id, type, at, payload)"
-                              " VALUES (?,?,?,?,?)", (event_id, pos["id"], type_, _iso(now),
-                                                      json.dumps(payload, sort_keys=True, allow_nan=False)))
+        # T-3194: every event is stored (the position's History); only a change of the position's state is delivered
+        level = (extra or {}).get("stop_in_force") if type_ == "STOP_NEAR" else event_level(payload)
+        if level is None and type_ in STOP_HIT_KINDS:
+            level = pos.get("current_stop")
+        sounds, why, memory = position_state.decide(pos.get("alert_memory"), type_, level, position_state.day_of(now),
+                                                    quiet=bool((extra or {}).get("quiet")),
+                                                    deeper=bool((extra or {}).get("deeper")),
+                                                    cfg=position_state.load_config())
+        line = position_state.state_line(pos)
+        payload.update(alert={"sounds": sounds, "why": why}, state_line=line)
+        if sounds and (type_ in STOP_HIT_KINDS or target_number(type_) is not None):
+            payload["message"] = f"{payload['message']} Now: {line}."
+        cursor = conn.execute("INSERT OR IGNORE INTO personal_events (event_id, position_id, type, at, payload, delivered)"
+                              " VALUES (?,?,?,?,?,?)", (event_id, pos["id"], type_, _iso(now),
+                                                        json.dumps(payload, sort_keys=True, allow_nan=False),
+                                                        0 if sounds else position_state.FOLDED))
+        if cursor.rowcount == 1:
+            pos["alert_memory"] = memory
         return cursor.rowcount == 1
 
     def _new_id(self, key: str, first_day: str) -> str:
@@ -2107,8 +2122,14 @@ class PersonalTracker(LivePriceMixin):
         near = await self._stop_near_inputs(client, pos, now) if mia_ok else None
         already_hit = any(e in STOP_HIT_KINDS for e in pos.get("events_seen", []))
         read = await self._read_stop(client, pos, stop, sign, now) if not already_hit else stop_read.Read()
+        deeper = await self._read_deeper(client, pos, sign, now) if already_hit else None
         with self.repo.connect() as conn:
             stop_hit = already_hit
+            if deeper:
+                self._emit(conn, pos, deeper["kind"], self._plan_key(pos, f"DEEPER|{deeper['level']}"), ltp, now,
+                           f"{name} traded {ltp}, further past the stop {deeper['level']} already reported today, read on "
+                           f"{deeper['basis']}.{self._loss_text(pos, deeper['level'])} No SL-M on options: "
+                           "exit with a limit order.", {"level": deeper["level"], "deeper": True})
             self._record_target_hits(conn, pos, targets if mia_ok else [], ltp, now, stop_hit)
             # owner 5 Nov 2026 13:05: every target reached -> the plan extends (target_extension; T4... recorded
             # reached like any target when the price is already beyond them, so the ladder below moves the stop)
@@ -2134,8 +2155,8 @@ class PersonalTracker(LivePriceMixin):
                 if trail:
                     extra["detail"] = {"trail": trail}
                 if self._emit(conn, pos, kind, key, ltp, now,
-                              f"{name} traded {ltp} — at or through {what}, read on {read.basis}.{loss} No SL-M on "
-                              f"options: exit with a limit order.", extra):
+                              f"{name} traded {ltp} — at or through {what}, read on {read.basis}.{loss} "
+                              f"No SL-M on options: exit with a limit order.", extra):
                     pos["events_seen"].append(kind)
                 stop_read.clear(pos)
                 stop_hit = True
@@ -2255,6 +2276,19 @@ class PersonalTracker(LivePriceMixin):
         book = await self._stop_quote(client, pos)
         return stop_read.judge(pos, stop, sign, now, cfg, opens, book) if book is not None else read
 
+    async def _read_deeper(self, client, pos: dict, sign: int, now: datetime) -> dict | None:
+        """T-3194: a leg past a stop already reported today, a believable price ``exits.position_alerts.deeper_r`` R further
+        past it: one more stop alert for that level, so a folded re-hit is never silence on a real fall."""
+        found = position_state.deeper_level(pos, sign, position_state.load_config(), position_state.day_of(now))
+        ltp = _num(pos.get("ltp"))
+        if found is None or ltp is None or sign * (ltp - found[0]) > 0:
+            return None
+        read = await self._read_stop(client, pos, found[0], sign, now)
+        if not read.hit:
+            return None
+        kinds = [e for e in pos.get("events_seen") or [] if e in STOP_HIT_KINDS]
+        return {"kind": kinds[-1] if kinds else "STOP_HIT", "level": found[1], "basis": read.basis}
+
     async def _stop_quote(self, client, pos: dict) -> dict | None:
         """One option quote {bid, ask, at} of the leg's contract from market-data; None when there is no answer."""
         if pos.get("kind") != "OPTION":
@@ -2274,6 +2308,8 @@ class PersonalTracker(LivePriceMixin):
             return
         name = pos.get("display_name") or pos["tradingsymbol"]
         word = "Read again" if read.quiet else "Price not believable"
+        if not read.quiet:
+            pos["stop_doubt"] = {"at": _iso(now), "level": stop}
         key = self._plan_key(pos, f"{'OPENING' if read.quiet else 'DOUBT'}|{stop}")
         self._emit(conn, pos, stop_read.STOP_PRICE_DOUBT, key, ltp, now,
                    f"{name}: {word}: {read.doubt} The stop is not reported and is still being read. Check it on Kite.",
@@ -3480,6 +3516,7 @@ class PersonalTracker(LivePriceMixin):
         # render it. Sizing (risk at the rule stop, facts only, T-887) is separate information, never a stop.
         view["verdict"] = verdict_for({**view, "levels": view["levels"]}) if is_open else None
         view["sizing"] = sizing_for(view) if is_open else None
+        view["state_line"] = position_state.state_line({**pos, **{k: view[k] for k in ("unrealised", "realised") if k in view}}) if is_open else None   # T-3194
         if view["verdict"] is not None:
             at = (now or datetime.now(timezone.utc)).astimezone(IST)
             bounds = session_bounds(self.cfg, at.date())

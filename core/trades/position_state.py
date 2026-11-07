@@ -1,0 +1,148 @@
+"""T-3194 (owner 7 Nov 2026, measured 2-6 Nov on his trades: 353 action or critical alerts, 78 on 6 Nov; "our system keeps
+buzzing"): one state per held position; only a change of that state reaches the alert service. Nothing is lost: every event
+stays in ``personal_events``, so in the position's Events, with why it stayed quiet; only ``delivered`` differs (FOLDED).
+
+What sounds, per position and session:
+  * a stop hit on a level not yet hit (a restart followed by a re-hit of the same level is the same state: M&M 136.55 at
+    10:31 / 10:32, BANKNIFTY 58000 CE 653.85 four times);
+  * the same level again only when the price has gone ``deeper_r`` R past it, once, so holding past a stop is never silence
+    on a real fall;
+  * STOP_NEAR on a stop not yet hit and not yet warned about (HEROMOTOCO: STOP_NEAR after its STOP_HIT);
+  * the first target reached (RUNNER); T2 to T6 are the state line;
+  * "price not believable" once per level; the opening wait's note never.
+TRAIL_MOVED, TARGETS_EXTENDED and PLAN_RESTARTED change details of the state: History only. Every other kind (opened, closed,
+plan exit, watch lost, ...) is delivered as before and its tier decides.
+
+Pure. An unreadable config delivers everything (a config fault never hides an alert). Decision support only: nothing here
+places, modifies or cancels an order.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import datetime
+from pathlib import Path
+
+from shared.contracts.event_kinds import STOP_HIT_KINDS, target_number
+from shared.contracts.money import rupees
+from shared.contracts.session_date import IST
+from trades.personal_rules import _num
+from trades.stop_read import STOP_PRICE_DOUBT
+
+FOLDED = 3   # personal_events.delivered: kept in History, never sent to the alert service (0 pending, 1 sent, 2 rejected)
+STATE_DETAILS = ("TRAIL_MOVED", "TARGETS_EXTENDED", "PLAN_RESTARTED")
+CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "ideas.yaml"
+log = logging.getLogger(__name__)
+
+
+def load_config(path: Path | str | None = None) -> dict | None:
+    """exits.position_alerts {deeper_r}; None when missing or invalid (logged): every event is delivered then."""
+    from config_cache import load_yaml_view
+    try:
+        raw = ((load_yaml_view(path or CONFIG_PATH) or {}).get("exits") or {}).get("position_alerts") or {}
+    except (OSError, ValueError) as exc:
+        log.warning("position_alerts config unreadable (every event delivered): %s", exc)
+        return None
+    deeper = _num(raw.get("deeper_r"))
+    if deeper is None or deeper <= 0:
+        log.warning("position_alerts config invalid (every event delivered): %r", raw)
+        return None
+    return {"deeper_r": deeper}
+
+
+def _key(level) -> str | None:
+    number = _num(level)
+    return None if number is None else f"{number:.2f}"
+
+
+def decide(memory: dict | None, kind: str, level, day: str, *, quiet: bool = False, deeper: bool = False,
+           cfg: dict | None) -> tuple[bool, str, dict]:
+    """(sounds, why, the leg's new memory) of one new event. ``memory`` is the leg's ``alert_memory``, started afresh on a
+    new session; the caller keeps the returned one only when the event was really new."""
+    was = memory if isinstance(memory, dict) and memory.get("day") == day else {}
+    out = {"day": day, "stops": list(was.get("stops") or []), "near": list(was.get("near") or []),
+           "doubts": list(was.get("doubts") or []), "deeper": list(was.get("deeper") or []),
+           "target": bool(was.get("target"))}
+    if cfg is None:
+        return True, "no fold rule read", out
+    key = _key(level)
+    if kind in STATE_DETAILS:
+        return False, "a detail of the position's state", out
+    if kind in STOP_HIT_KINDS:
+        if deeper:
+            out["deeper"].append(key)
+            return True, "the price went further past a stop already hit", out
+        if key is not None and key in out["stops"]:
+            return False, "this stop level was already reported today", out
+        if key is not None:
+            out["stops"].append(key)
+        return True, "a new stop hit", out
+    if kind == "STOP_NEAR":
+        if key is not None and (key in out["stops"] or key in out["near"]):
+            return False, "this stop was already reported today", out
+        if key is not None:
+            out["near"].append(key)
+        return True, "a new stop warning", out
+    if target_number(kind) is not None:
+        if out["target"]:
+            return False, "a further target: the state line says it", out
+        out["target"] = True
+        return True, "the first target of the session", out
+    if kind == STOP_PRICE_DOUBT:
+        if quiet:
+            return False, "the opening wait: read again when it ends", out
+        if key in out["doubts"]:
+            return False, "already said for this stop level", out
+        out["doubts"].append(key)
+        return True, "a price through the stop that is not believed", out
+    return True, "delivered as always", out
+
+
+def day_of(now: datetime) -> str:
+    return now.astimezone(IST).date().isoformat()
+
+
+def deeper_level(pos: dict, sign: int, cfg: dict | None, day: str) -> tuple[float, float] | None:
+    """(the level the price must pass, the stop level it belongs to) while a stop hit of today has not had its one 'deeper'
+    alert; None otherwise. R = the leg's entry to its stop at entry."""
+    memory = pos.get("alert_memory")
+    if cfg is None or not isinstance(memory, dict) or memory.get("day") != day or not memory.get("stops"):
+        return None
+    last = memory["stops"][-1]
+    if last in (memory.get("deeper") or []):
+        return None
+    entry, initial, level = _num(pos.get("anchor_entry")), _num((pos.get("levels") or {}).get("stop")), _num(last)
+    if entry is None or initial is None or level is None or entry == initial:
+        return None
+    return level - sign * cfg["deeper_r"] * abs(entry - initial), level
+
+
+def word_of(pos: dict) -> str:
+    """The position's one state word. A state, never an alarm: a leg up after its rule stop is a runner."""
+    seen = set(pos.get("events_seen") or [])
+    if pos.get("stop_doubt"):
+        return "PRICE NOT BELIEVABLE"
+    if STOP_HIT_KINDS & seen:
+        return "PAST RULE STOP"
+    if int(pos.get("targets_hit") or 0) > 0:
+        return "RUNNER"
+    if pos.get("plan_restarts"):
+        return "BACK OVER RULE STOP"
+    return "ON PLAN"
+
+
+def state_line(pos: dict) -> str:
+    """"BANKNIFTY NOV 58000 CE · RUNNER · +₹7,370 open, ₹44,244 booked · T6 passed"."""
+    name = pos.get("display_name") or pos.get("tradingsymbol") or "Position"
+    money = []
+    if (opened := _num(pos.get("unrealised"))) is not None:
+        money.append(f"{rupees(opened, signed=True)} open")
+    if (booked := _num(pos.get("realised"))):
+        money.append(f"{rupees(booked)} booked")
+    parts = [name, word_of(pos)]
+    if money:
+        parts.append(", ".join(money))
+    if (hit := int(pos.get("targets_hit") or 0)) > 0:
+        parts.append(f"T{hit} passed")
+    if pos.get("stop_doubt"):
+        parts.append("stop not read on this price")
+    return " · ".join(parts)

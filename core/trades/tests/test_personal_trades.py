@@ -330,7 +330,8 @@ def test_t1115_a_trailed_stop_hit_is_a_trailing_stop_hit_with_its_history(setup)
     run(sync(upstream, tracker, NOW + timedelta(minutes=5)))
     run(sync(upstream, tracker, NOW + timedelta(minutes=6)))
     assert types(tracker)[-1] == "TRAIL_MOVED"
-    moved = upstream.inbox[-1]
+    with tracker.repo.connect() as conn:   # T-3194: a trail move stays in History, it is no longer delivered as an alert
+        moved = json.loads(conn.execute("SELECT payload FROM personal_events WHERE type='TRAIL_MOVED'").fetchone()[0])
     assert moved["event_type"] == "TRAIL_MOVED" and (moved["previous_stop"], moved["new_stop"]) == (42.0, 54.25)
     upstream.ltp = 54.0
     run(sync(upstream, tracker, NOW + timedelta(minutes=7)))

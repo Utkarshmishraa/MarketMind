@@ -107,6 +107,7 @@ def _state(pos: dict, stop: float) -> dict:
 def clear(pos: dict) -> None:
     """A stop was recorded, or the price is back on the good side: nothing is in doubt any more."""
     pos.pop("stop_read", None)
+    pos.pop("stop_doubt", None)
 
 
 def judge(pos: dict, stop: float, sign: int, now: datetime, cfg: dict | None, opening_ends: datetime | None = None,
