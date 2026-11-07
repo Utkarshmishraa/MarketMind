@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RUN_DOCKER = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8")
 # T-2159 (Structure B A1): the knowledge routes are in api/knowledge_routes.py, registered by app.py create_app
 AIAD_APP = "\n".join((ROOT / "ai" / "src" / "aiad" / "api" / name).read_text(encoding="utf-8")
-                     for name in ("app.py", "knowledge_routes.py"))
+                     for name in ("app.py", "knowledge_routes.py", "pullback_routes.py"))
 SOURCES = ("*.py", "*.ts", "*.tsx", "*.js", "*.mjs")
 SKIP = re.compile(r"(^|/)(tests?|__tests__|node_modules|\.next)(/|$)")
 PATH_RE = re.compile(r"/v1/[a-z][a-z_/{}]*")

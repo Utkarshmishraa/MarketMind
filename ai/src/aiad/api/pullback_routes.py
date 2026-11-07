@@ -14,7 +14,6 @@ from aiad.intelligence import pullback, pullback_store as store
 from aiad.intelligence.contracts import IntelligenceRequest, IntelligenceResult
 from aiad.intelligence.safety import ContextRejected, check_context
 
-CAPABILITY = f"{pullback.DOMAIN}/{pullback.TASK}"
 LATE = f"{pullback.AI_NOT_AVAILABLE}: no answer inside the time limit"
 
 
@@ -57,7 +56,7 @@ def register(app: FastAPI, *, client_guard: Callable[..., str], require_capabili
 
     @app.post("/v1/pullback/reads", status_code=202)
     def create_read(body: ReadRequest, request: Request, client: str = Depends(client_guard)) -> dict:
-        require_capability(client, CAPABILITY)
+        require_capability(client, "market/pullback_read")
         try:
             check_context({"context": body.context.model_dump(mode="json"), "scoring": body.scoring})
         except ContextRejected as exc:
@@ -94,7 +93,7 @@ def register(app: FastAPI, *, client_guard: Callable[..., str], require_capabili
 
     @app.get("/v1/pullback/reads")
     def list_reads(position_id: str, client: str = Depends(client_guard)) -> dict:
-        require_capability(client, CAPABILITY)
+        require_capability(client, "market/pullback_read")
         conn = open_db()
         try:
             rows = store.reads_for(conn, position_id, _now(), LATE)
@@ -105,7 +104,7 @@ def register(app: FastAPI, *, client_guard: Callable[..., str], require_capabili
 
     @app.get("/v1/pullback/record")
     def read_record(client: str = Depends(client_guard)) -> dict:
-        require_capability(client, CAPABILITY)
+        require_capability(client, "market/pullback_read")
         conn = open_db()
         try:
             rec = store.record(conn)
@@ -115,7 +114,7 @@ def register(app: FastAPI, *, client_guard: Callable[..., str], require_capabili
 
     @app.get("/v1/pullback/due")
     def due_reads(before: str, client: str = Depends(client_guard)) -> dict:
-        require_capability(client, CAPABILITY)
+        require_capability(client, "market/pullback_read")
         try:
             when = datetime.fromisoformat(before)
         except ValueError as exc:
@@ -130,7 +129,7 @@ def register(app: FastAPI, *, client_guard: Callable[..., str], require_capabili
 
     @app.post("/v1/pullback/outcomes")
     def save_outcomes(body: OutcomesRequest, client: str = Depends(client_guard)) -> dict:
-        require_capability(client, CAPABILITY)
+        require_capability(client, "market/pullback_read")
         conn = open_db()
         try:
             saved = sum(store.set_outcome(conn, o.read_id, o.outcome, _now()) for o in body.outcomes)
