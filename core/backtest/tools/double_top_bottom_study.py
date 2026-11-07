@@ -456,8 +456,10 @@ def verdict(primary: dict, neighbours: dict[str, dict]) -> dict:
 
 # ------------------------------------------------------------------------------------------------- the run
 
-def build_inputs(data: Path):
-    """Per instrument: the daily and intraday series (development only) and the pricing inputs."""
+def instrument_inputs(ctx, cache, windows: dict, name: str, root: str, group: int, timeframes: tuple = TIMEFRAMES, costs: dict | None = None,
+                      schedule=None) -> dict | None:
+    """One instrument's daily and intraday series (development only) and its pricing inputs; ``group`` 0 index, 1 stock (owner_method_study.model_inputs).
+    T-3232 (swing structure study) calls it for the indexes and every F&O stock. None when it has no development bars."""
     from backtest import ema_cross_cuts as ec
     from backtest.core import engine
     from backtest.tools import index_study_common as ix
@@ -465,37 +467,43 @@ def build_inputs(data: Path):
     from backtest.tools import owner_method_study as om
     from option_charges import load_costs
     import shared.session
-    ctx, cache, windows, _ = om.load_context(data)
     dev, holdout_from = windows["development"], windows["holdout_from"]
     dev_first = min(dev)
-    schedule = shared.session.load()
+    schedule = schedule or shared.session.load()
     spec = engine.load_params()["plan_exit"]["spec"]
     last_entry = int(ix.LAST_ENTRY_BEFORE_EXIT.total_seconds() // 60)
+    daily = [b for b in cache.daily(name) if b.session.isoformat() < holdout_from and (b.session.isoformat() < dev_first or b.session.isoformat() in dev)]
+    if any(b.session.isoformat() >= holdout_from for b in daily):
+        raise study.HoldoutReadError("a daily bar at or past the holdout reached the study")
+    if not daily:
+        return None
+    d_series = daily_series(daily)
+    days = [b.session for b in daily]
+    exit_minute = {}
+    for d in days:
+        at = shared.session.resolve_time(spec, d, schedule)
+        if at is not None:
+            exit_minute[ec.to_day(d)] = at.hour * 60 + at.minute
+    series = {"day": d_series}
+    bars = study.development_bars(cache.bars("5minute", name), dev, holdout_from) if len(timeframes) > 1 else []
+    for tf in timeframes[1:]:     # the intraday candle sizes
+        series[tf] = intraday_series(ec.build_frame(bars, tf), d_series, exit_minute, last_entry) if bars else None
+    ivs, expiries, steps, pricing, lot_of = om.model_inputs(ctx, cache, root, group, days, daily, days, np.array([b.open for b in daily], dtype=float))
+    prices = Prices(root, costs if costs is not None else load_costs(), {ec.to_day(d): i for i, d in enumerate(days)}, days, ivs, expiries, steps, pricing, lot_of)
+    words = om.quarter_words(np.array([b.close for b in daily], dtype=float), days)
+    return {"series": series, "prices": prices, "words": {ec.to_day(d): w for d, w in zip(days, words)},
+            "range": {"daily": [days[0].isoformat(), days[-1].isoformat(), len(days)],
+                      "intraday": [bars[0].ts.date().isoformat(), bars[-1].ts.date().isoformat(), len({b.ts.date() for b in bars})] if bars else None}}
+
+
+def build_inputs(data: Path):
+    """Per instrument: the daily and intraday series (development only) and the pricing inputs."""
+    from backtest.tools import index_study_common as ix
+    from backtest.tools import owner_method_study as om
+    from option_charges import load_costs
+    ctx, cache, windows, _ = om.load_context(data)
     costs = load_costs()
-    out = {}
-    for name, root in ix.INSTRUMENTS.items():
-        daily_all = cache.daily(name)
-        daily = [b for b in daily_all if b.session.isoformat() < holdout_from and (b.session.isoformat() < dev_first or b.session.isoformat() in dev)]
-        if any(b.session.isoformat() >= holdout_from for b in daily):
-            raise study.HoldoutReadError("a daily bar at or past the holdout reached the study")
-        d_series = daily_series(daily)
-        days = [b.session for b in daily]
-        exit_minute = {}
-        for d in days:
-            at = shared.session.resolve_time(spec, d, schedule)
-            if at is not None:
-                exit_minute[ec.to_day(d)] = at.hour * 60 + at.minute
-        bars = study.development_bars(cache.bars("5minute", name), dev, holdout_from)
-        series = {"day": d_series}
-        for tf in TIMEFRAMES[1:]:     # the intraday candle sizes
-            series[tf] = intraday_series(ec.build_frame(bars, tf), d_series, exit_minute, last_entry)
-        ivs, expiries, steps, pricing, lot_of = om.model_inputs(ctx, cache, root, 0, days, daily, days, np.array([b.open for b in daily], dtype=float))
-        prices = Prices(root, costs, {ec.to_day(d): i for i, d in enumerate(days)}, days, ivs, expiries, steps, pricing, lot_of)
-        words = om.quarter_words(np.array([b.close for b in daily], dtype=float), days)
-        out[name] = {"series": series, "prices": prices, "words": {ec.to_day(d): w for d, w in zip(days, words)},
-                     "range": {"daily": [days[0].isoformat(), days[-1].isoformat(), len(days)],
-                               "intraday": [bars[0].ts.date().isoformat(), bars[-1].ts.date().isoformat(), len({b.ts.date() for b in bars})]}}
-    return out, windows
+    return {name: instrument_inputs(ctx, cache, windows, name, root, 0, TIMEFRAMES, costs) for name, root in ix.INSTRUMENTS.items()}, windows
 
 
 def run(data: Path) -> dict:
