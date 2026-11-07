@@ -1902,7 +1902,7 @@ class IdeasService:
         self.option_bars = bar_source.option_bars_source(params)   # T-1552
         tokens, contracts = await self.catalogue()
         await self._renew_stream_leases(today, params)            # T-1552 / T-1553: before the pass reads them
-        await self._lease_scan_stocks(today, params, tokens, scan)   # T-3195: the morning scan's new stocks
+        await self._lease_scan_stocks(today, params, tokens, contracts, scan)   # T-3195: the morning scan's new stocks
         sectors = {s: m.get("industry", s) for s, m in (scan.get("members") or {}).items()}
         created = 0
 
@@ -1969,30 +1969,25 @@ class IdeasService:
         if targets["D"] or targets["C"]:
             await self.stream_leases.renew(self.manager.client, targets)
 
-    def _stocks_on_stream(self, today: date) -> set[str]:
-        """T-3195: what the collector took at start: the F&O names and today's evening list, read once a day. An unreadable
-        part only means more names asked for once: the engine answers UNIVERSE and they are not asked for again."""
-        memo = getattr(self, "_on_stream_memo", None)
-        if memo is not None and memo[0] == today:
-            return memo[1]
-        from ideas.tomorrow_watchlist import fno_names
-        from shared.contracts import evening_stream_list
-        fno = fno_names()
-        names = {*(fno or ()), *evening_stream_list.names_for(evening_stream_list.data_dir(), today)[0]}
-        names = {str(n).upper() for n in names}
-        if fno is not None:
-            self._on_stream_memo = (today, names)
-        return names
+    def _evening_list(self, today: date) -> set[str]:
+        """T-3195: the stream-only stocks the collector took at start, read once a day. A missing or stale list only means more
+        names asked for once: the engine answers UNIVERSE and they are not asked for again."""
+        memo = getattr(self, "_evening_list_memo", None)
+        if memo is None or memo[0] != today:
+            from shared.contracts import evening_stream_list
+            memo = (today, {n.upper() for n in evening_stream_list.names_for(evening_stream_list.data_dir(), today)[0]})
+            self._evening_list_memo = memo
+        return memo[1]
 
-    async def _lease_scan_stocks(self, today: date, params: dict, tokens: dict[str, int], scan: dict) -> None:
+    async def _lease_scan_stocks(self, today: date, params: dict, tokens: dict[str, int], contracts: dict, scan: dict) -> None:
         """T-3195: a stock the settled morning scan added goes on the stream today, through a lease (StreamLeases.lease_stocks).
         Same conditions as the option leases; never fails the pass."""
         if (not stream_leases_enabled(params) or ports.bars() is not None or self.engine_bars is None
                 or self.manager.client is None):
             return
         try:
-            on_stream = await asyncio.to_thread(self._stocks_on_stream, today)
-            wanted = scan_stock_targets(scan.get("watchlist"), tokens, on_stream)
+            on_stream = await asyncio.to_thread(self._evening_list, today)
+            wanted = scan_stock_targets(scan.get("watchlist"), tokens, on_stream | {s.upper() for s in contracts})   # F&O: always on
             await self.stream_leases.lease_stocks(self.manager.client, wanted, today)
         except Exception as exc:  # noqa: BLE001 - leasing is an optimisation
             _log.warning("stream_stock_lease_failed error=%s", type(exc).__name__)

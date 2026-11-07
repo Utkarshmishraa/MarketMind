@@ -124,28 +124,29 @@ def service_with(client):
     service.engine_bars = bar_source.EngineBars(base="http://e")
     service.stream_leases = leases()
     service.manager = type("M", (), {"client": client})()
-    service._stocks_on_stream = lambda day: {"INFY", "EVENING"}
+    service._evening_list = lambda day: {"EVENING"}
     return service
 
 
 SCAN = {"watchlist": ["INFY", "NEWCO", "EVENING"]}
 TOKENS = {"INFY": 1, "EVENING": 2, "NEWCO": NEW}
+OPTIONS = {"INFY": []}
 
 
 def test_the_fast_pass_leases_the_new_stock_and_tells_the_reader(monkeypatch):
     monkeypatch.setattr(ports, "bars", lambda: None)
     service = service_with(Client())
-    run(service._lease_scan_stocks(DAY, {}, TOKENS, SCAN))
+    run(service._lease_scan_stocks(DAY, {}, TOKENS, OPTIONS, SCAN))
     assert [r["symbol"] for r in service.manager.client.posts[0]["contracts"]] == ["NEWCO"]
     assert service.engine_bars.leased_stocks == {NEW}
-    run(service._lease_scan_stocks(DAY, {}, TOKENS, {"watchlist": ["INFY"]}))    # off the scan: no longer held or read
+    run(service._lease_scan_stocks(DAY, {}, TOKENS, OPTIONS, {"watchlist": ["INFY"]}))    # off the scan: no longer held or read
     assert service.engine_bars.leased_stocks == set() and len(service.manager.client.posts) == 1
 
 
 def test_the_lease_switch_and_a_sandbox_run_stop_it(monkeypatch):
     monkeypatch.setattr(ports, "bars", lambda: None)
     service = service_with(Client())
-    run(service._lease_scan_stocks(DAY, {"option_bars_lease": False}, TOKENS, SCAN))
+    run(service._lease_scan_stocks(DAY, {"option_bars_lease": False}, TOKENS, OPTIONS, SCAN))
     monkeypatch.setattr(ports, "bars", lambda: object())
-    run(service._lease_scan_stocks(DAY, {}, TOKENS, SCAN))
+    run(service._lease_scan_stocks(DAY, {}, TOKENS, OPTIONS, SCAN))
     assert service.manager.client.posts == []
