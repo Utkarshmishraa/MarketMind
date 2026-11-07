@@ -74,9 +74,11 @@ def test_the_family_verdict_says_why_in_words():
     assert verdict == "Nothing alerted: 1 held back (1 the alert filter: the results calendar could not be read)"
 
 
-def test_the_desk_states_the_level_and_that_it_alerts_calls():
+def test_the_desk_states_the_level_and_expects_mostly_calls_never_calls_only():
     line = why_quiet.filter_line(alert_budget.load_config()["alert_filter"])
     assert "level E very strict" in line["text"] and "mostly calls" in line["text"] and "not a rule against puts" in line["text"]
+    assert "303 calls and 68 puts" in line["text"] and "calls only" not in line["text"].lower()
+    assert "After 5 alerts in a session an alert needs a confidence label low of at least 20 %; after 8, at least 25 %." in line["text"]
     assert why_quiet.filter_line(None) is None   # off: nothing is said
 
 
@@ -391,3 +393,146 @@ def test_a_clock_is_never_read_for_the_facts():
     idea = _option(1)
     facts = ff.contract_facts(idea, datetime(2026, 11, 5, 10, 5, tzinfo=IST))
     assert facts["minutes"] == 50 and facts["side"] == "PE" and facts["is_long"] == 0.0
+
+
+# ── The rising bar (owner, 7 Nov 2026: "Yes, add it") ───────────────────────────────────────
+BAR = {**ON, "rung": "E very strict", "rising_bar": [{"after": 2, "low_pct": 20}, {"after": 3, "low_pct": 25}]}
+STRONG, MIDDLE, WEAK = (30, 40), (20, 25), (15, 20)
+
+
+def sim(n: int):
+    """One idea on its own stock: the bar is what these tests read, not the one open alert per stock and side."""
+    idea = _option(n)
+    idea.symbol = f"SIM{n}"
+    return idea
+
+
+def bar_table(band) -> dict:
+    """Every STAGED_BREAKDOWN (PE) stock idea reads ``band``; ``None``: the label says too few."""
+    cell = {"alerts": 80, "sessions": 8, "enough": True, "band": list(band), "win_pct": 40.0} if band else {"alerts": 3, "sessions": 1, "enough": False}
+    return {"buckets": {ac.bucket("staged", "E very strict", False, "PE"): cell}}
+
+
+def barred(monkeypatch, store, band) -> None:  # noqa: F811
+    _config(monkeypatch)
+    switched(monkeypatch, store, BAR)
+    monkeypatch.setattr(ac, "read_table", lambda _ledger: bar_table(band))
+
+
+def three_passed(store) -> None:  # noqa: F811
+    for n in (1, 2, 3):
+        _save(store, sim(n))
+
+
+def test_the_bar_is_the_steps_read_from_the_count():
+    steps = af.load(BAR)["rising_bar"]
+    assert steps == ((2, 20.0), (3, 25.0))
+    assert [af.bar_now(steps, n) for n in (0, 1, 2, 3, 9)] == [None, None, 20.0, 25.0, 25.0]
+
+
+def test_the_shipped_bar_is_the_owners():
+    assert REAL["alert_filter"]["rising_bar"] == ((5, 20.0), (8, 25.0))
+
+
+@pytest.mark.parametrize("steps", ["no", [{"after": 0, "low_pct": 20}], [{"after": 2, "low_pct": 0}], [{"after": 2.5, "low_pct": 20}], [{"after": 2, "low_pct": 101}], [{"after": 5, "low_pct": 20}, {"after": 3, "low_pct": 25}], [{"after": 3, "low_pct": 25}, {"after": 5, "low_pct": 20}], ["x"]])
+def test_a_bad_bar_means_off(steps):
+    assert af.settings({**BAR, "rising_bar": steps}) is None
+
+
+def test_below_the_bar_stays_recorded_and_on_the_quiet_list_in_plain_words(store, monkeypatch):  # noqa: F811
+    barred(monkeypatch, store, WEAK)
+    three_passed(store)     # the first two pass (no bar yet); the third meets the 20 % bar with 15-20
+    assert {sim(1).idea_id, sim(2).idea_id} <= inbox_ids(store) and sim(3).idea_id not in inbox_ids(store)
+    assert stored(store, sim(3).idea_id)
+    assert log(store, sim(3).idea_id)[0][1:] == (0, "alert_filter:rising_bar:20:15-20")
+    assert why_quiet.reason_text("alert_filter:rising_bar:25:15-20") == "the alert filter: today's bar is 25 %, this one reads 15-20 %"
+    assert store.notify_summary(at("10:05").date())["reason_words"]["alert_filter:rising_bar:20:15-20"].endswith("today's bar is 20 %, this one reads 15-20 %")
+
+
+def test_a_strong_label_still_passes_late_and_the_bar_is_never_a_first_come_cap(store, monkeypatch):  # noqa: F811
+    barred(monkeypatch, store, STRONG)
+    for n in range(1, 7):
+        _save(store, sim(n))
+    assert {sim(n).idea_id for n in range(1, 7)} <= inbox_ids(store)
+
+
+def test_the_low_end_meeting_the_bar_passes_and_the_next_step_stops_it(store, monkeypatch):  # noqa: F811
+    barred(monkeypatch, store, MIDDLE)     # low 20: reaches the 20 % step, not the 25 % step
+    for n in (1, 2, 3, 4):
+        _save(store, sim(n))
+    assert {sim(n).idea_id for n in (1, 2, 3)} <= inbox_ids(store)
+    assert log(store, sim(4).idea_id)[0][1:] == (0, "alert_filter:rising_bar:25:20-25")
+
+
+def test_too_few_to_say_does_not_pass_a_raised_bar_and_says_so(store, monkeypatch):  # noqa: F811
+    barred(monkeypatch, store, None)
+    three_passed(store)
+    assert sim(2).idea_id in inbox_ids(store)      # before the bar rises, too few is only a label
+    assert log(store, sim(3).idea_id)[0][1:] == (0, "alert_filter:rising_bar:20:too_few")
+    assert why_quiet.reason_text("alert_filter:rising_bar:20:too_few") == "the alert filter: today's bar is 20 %, and too few alerts like this one to say, so it does not pass"
+
+
+def test_no_table_at_all_fails_a_raised_bar(store, monkeypatch):  # noqa: F811
+    barred(monkeypatch, store, None)
+    monkeypatch.setattr(ac, "read_table", lambda _ledger: None)
+    three_passed(store)
+    assert log(store, sim(3).idea_id)[0][1:] == (0, "alert_filter:rising_bar:20:too_few")
+
+
+def test_ideas_of_one_save_count_each_other(store, monkeypatch):  # noqa: F811
+    barred(monkeypatch, store, WEAK)
+    _save(store, sim(1), sim(2), sim(3))
+    quiet = [n for n in (1, 2, 3) if log(store, sim(n).idea_id)[0][1] == 0]
+    assert len(quiet) == 1     # only two pass, in whichever order the save takes them
+
+
+def test_only_passed_alerts_count(store, monkeypatch):  # noqa: F811
+    barred(monkeypatch, store, WEAK)
+    three_passed(store)
+    _save(store, sim(4))     # the third stayed quiet: the count stays 2, so the bar reads the 20 % step, not the 25 %
+    assert log(store, sim(4).idea_id)[0][1:] == (0, "alert_filter:rising_bar:20:15-20")
+
+
+def test_a_restart_recounts_from_the_store(store, monkeypatch, tmp_path):  # noqa: F811
+    from ideas.ideas.store import IdeaStore
+    barred(monkeypatch, store, WEAK)
+    for n in (1, 2):
+        _save(store, sim(n))
+    again = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
+    again.initialize()
+    again.alert_filter_quote = store.alert_filter_quote
+    _save(again, sim(3))
+    assert log(again, sim(3).idea_id)[0][1:] == (0, "alert_filter:rising_bar:20:15-20")
+
+
+def test_each_session_starts_again_by_the_session_owners_day(store, monkeypatch):  # noqa: F811
+    barred(monkeypatch, store, WEAK)
+    with store.connect() as conn:
+        for n in (1, 2, 3):
+            af_day_passed(conn, f"earlier-{n}")
+        assert af.passed_today(conn, "LIVE", at("10:05"), "x") == 0     # the session before does not count
+        assert af.passed_today(conn, "LIVE", datetime(2026, 11, 2, 10, 5, tzinfo=IST), "x") == 3
+        # 06:30 on the next calendar day is still that earlier session's by the session owner, never a clock rule of its own
+        assert af.passed_today(conn, "LIVE", datetime(2026, 11, 3, 6, 30, tzinfo=IST), "x") == 3
+
+
+def af_day_passed(conn, idea_id: str) -> None:
+    conn.execute("INSERT INTO ideas VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (idea_id, "LIVE", "OPTION", "SIM", "BUY", "STAGED_BREAKOUT", "OPTION", "OPEN", "2026-11-02", "2026-11-02T10:05:00+05:30", "2026-11-02T10:05:00+05:30", "{}"))
+    conn.execute("INSERT INTO idea_notify_log (event_id, idea_id, mode, session, type, segment, family, at, shown) VALUES (?,?,?,?,?,?,?,?,1)", (f"{idea_id}:NEW", idea_id, "LIVE", "2026-11-02", "IDEA", "FNO", "STAGED_BREAKOUT", "2026-11-02T10:05:00+05:30"))
+
+
+def test_an_unverified_day_fails_closed_and_says_so(store, monkeypatch):  # noqa: F811
+    import shared.session
+    barred(monkeypatch, store, STRONG)
+    monkeypatch.setattr(shared.session, "session_of", lambda _at, schedule=None: None)
+    _save(store, sim(1))
+    assert log(store, sim(1).idea_id)[0][1:] == (0, "alert_filter:rising_bar_unknown")
+    assert "not known" in why_quiet.reason_text("alert_filter:rising_bar_unknown")
+
+
+def test_a_decision_below_the_bar_sticks_with_its_first_words(store, monkeypatch):  # noqa: F811
+    barred(monkeypatch, store, WEAK)
+    three_passed(store)
+    third = sim(3)
+    _save(store, third, when="10:30")
+    assert third.notify is False and third.silent_reasons["*"]["words"].endswith("today's bar is 20 %, this one reads 15-20 %")

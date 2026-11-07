@@ -6878,7 +6878,7 @@ settings:
   default:
     enabled: true
     rung: E very strict
-    line: 'Expect mostly calls: across the 16 recorded sessions about 4 in 5 alerts at this level were calls, and on the 6 later sessions, a rising stretch, the priced alerts held no put. It is not a rule against puts: a put passes only on a day NIFTY falls 0.2 % and the stock falls more.'
+    line: 'Expect mostly calls: every signal at this level across the 16 recorded sessions counts 303 calls and 68 puts, and on the 6 later sessions, a rising stretch, the priced alerts held no put. It is not a rule against puts: a put passes only on a day NIFTY falls 0.2 % and the stock falls more.'
     pick: first
     max_open_per_side: 0
     switches:
@@ -6891,16 +6891,21 @@ settings:
       strength: stronger than NIFTY
       stretch: on the right side of day EMA20
       volume_ratio: volume >= 1.5 x usual
+    rising_bar:
+    - after: 5
+      low_pct: 20
+    - after: 8
+      low_pct: 25
   label: The alert filter (which ideas may sound)
-  meaning: 'Owner 7 Nov 2026. OFF until the owner picks a ladder option. When on: one contract once a session, one open alert per stock and side, option liquidity, then the switches of the chosen option. A filtered idea stays in the record, keeps its forward result and shows on the Why no alert list with its reason; it only does not sound or notify.'
+  meaning: 'Owner 7 Nov 2026. On at level E. One contract once a session, one open alert per stock and side, option liquidity, then the switches of the chosen option, then the rising bar: after 5 alerts passed this session an alert needs a confidence label low of at least 20 %, after 8 at least 25 %; a label that says too few does not pass a raised bar. A filtered idea stays in the record, keeps its forward result and shows on the Why no alert list with its reason; it only does not sound or notify.'
   unit: block
-  range: 'pick first or tightest; max_open_per_side a whole number; switches: values of ideas.alerts.alert_filter.SWITCHES, spread required'
+  range: 'pick first or tightest; max_open_per_side a whole number; switches: values of ideas.alerts.alert_filter.SWITCHES, spread required; rising_bar: steps of after (whole, 1 or more) and low_pct (above 0, up to 100), both rising'
   risk_class: DISPLAY
   status: UNCALIBRATED
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Search and figures: local-data/reviews/2026-11-07-system-review/alert-noise-search.txt, 16 sessions of one rising month plus modelled history, backtest.tools.alert_noise_search. An invalid block means off.'
+  note: 'Search and figures: local-data/reviews/2026-11-07-system-review/alert-noise-search.txt, 16 sessions of one rising month plus modelled history, backtest.tools.alert_noise_search. Rising bar, backtest.tools.alert_filter_read 7 Nov: 5.0 a day (5.0 later), first target 52 %, R +0.07, Rs +427 a lot, n 27, in-sample with no random-pick test. An invalid block means off.'
 - id: alerts.alert_confidence
   group: alerts
   source:
@@ -6910,7 +6915,7 @@ settings:
   default:
     enabled: true
   label: The confidence label on idea alerts
-  meaning: 'Owner 7 Nov 2026. A label on every option idea alert: how often alerts like it reached the first target before the stop, with an interval, sample, net rupees and sessions. Too few alerts says so. Nothing decides on it.'
+  meaning: 'Owner 7 Nov 2026. A label on every option idea alert: how often alerts like it reached the first target before the stop, with an interval, sample, net rupees and sessions. Too few alerts says so. Only the alert filter''s rising bar decides on it, and only whether an idea sounds.'
   unit: block
   range: 'enabled true or false'
   risk_class: DISPLAY

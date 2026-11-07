@@ -186,7 +186,7 @@ def rising_bar(t: dict, chosen: np.ndarray, lows: np.ndarray, steps: tuple) -> n
     keep = []
     for i in chosen[np.argsort(t["at"][chosen], kind="stable")].tolist():
         day = int(t["day"][i])
-        bar = max((need for after, need in steps if count[day] >= after), default=None)
+        bar = live.bar_now(steps, count[day])
         if bar is not None and not lows[i] >= bar:
             continue
         count[day] += 1

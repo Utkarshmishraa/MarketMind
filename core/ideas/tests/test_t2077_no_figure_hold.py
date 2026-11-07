@@ -99,4 +99,6 @@ def test_live_save_holds_the_no_cell_idea_and_the_desk_shows_watch_with_the_reas
     row = {"status": unknown["status"], "payload": unknown["payload"]}
     passes, words = desk_action.backtest_figure(row)
     assert passes is False and words == f"Backtest held it: {hold['reason']}"
-    assert desk_action.verdict(row, "held") == {"desk_action": "WATCH", "watch_reason": words}
+    plan = "Plan: exit at target ₹60 or stop ₹42; holding longer is your own call."   # owner 7 Nov: every option alert states its plain exit
+    assert unknown["payload"]["idea_lines"] == [plan]
+    assert desk_action.verdict(row, "held") == {"desk_action": "WATCH", "watch_reason": words, "idea_lines": [plan]}
