@@ -5,7 +5,8 @@ import { useSearchParams } from 'next/navigation';
 import s from './InsightScreen.module.css';
 import { plainText } from '@/lib/plain-words';
 import { OiTable, QUESTION_VIEWS } from './Questions';
-import { SIGNAL_LINES, crowdingWords, nearPriceSignals, optionsKpis } from './options-model';
+import { LEAD_LINES, LEAD_NOTE, changeLead, costLead, crowdingWords, nearPriceLead, nearPriceSignals, optionsKpis, roomLead } from './options-model';
+import { beforeOpenLine } from '@/lib/ui-core/empty-words.js';
 import { DASH, isNum, lakhs, strike as fmtStrike } from './lib/format';
 import { fixed, signedNumber } from '@/lib/ui-core/money.js';
 import OiLadder from './OiLadder';
@@ -174,7 +175,7 @@ export function OptionReadError({read, what}) {
 /** A read that has not answered yet (T-2561: the reads that wait for the OI answer, while it is pending). */
 const PENDING_READ = Object.freeze({ data: null, error: '', loading: true });
 
-export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actions, renderers = DEFAULT_RENDERERS, data, staleAfter = null, testStatus = null, pvoLink = null, placed = false, find = null, drawPending = true }) {
+export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actions, renderers = DEFAULT_RENDERERS, data, staleAfter = null, testStatus = null, pvoLink = null, placed = false, find = null, drawPending = true, shellSession = null }) {
   // T-2561: until the OI read has answered the grid shows every card with its title and its loading state (the ladder's
   // own, the ATM ±2 cards' reserved skeletons, the shared Loading); the ATM ±2 and quotes reads have not answered either,
   // so their cards say loading, never "no rows"
@@ -211,6 +212,23 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   const atmAge = atmStamp ? { asOf: atmStamp, staleAfterS: staleAfter ?? undefined, closed } : {};
   const words = crowdingWords(oi);
   const near = nearPriceSignals(entry, oi);
+  // T-3218 (owner 7 Nov 2026): each reading card's face is ONE plain line for a call or put buyer (options-model.js); the
+  // reasoning and the raw numbers are the card's drawer (its title)
+  const chainData = data.chain?.data || null;
+  const leads = {
+    signals: nearPriceLead(near, { closed }),
+    change: changeLead(entry, { since: windowText, closed }),
+    means: roomLead(oi, { spot }),
+    iv: costLead(chainData, { contract: strike, lotSize, waiting: beforeOpenLine(shellSession, 'traded option prices') }),
+  };
+  const chainAge = chainData?.timestamp ? { asOf: chainData.timestamp, staleAfterS: staleAfter ?? undefined, closed } : {};
+  // T-2582 / T-2561: one reserved box per lead (the line, its loading lines or its message), so a read landing moves nothing
+  const leadBox = (id, lead, { loading = '', empty = null } = {}) => (
+    <div className={s.leadBox} data-reserved-lines={LEAD_LINES} data-lead-card={id}>
+      {lead ? <p className={s.cardLead} data-lead={id}>{lead.text}</p> : loading ? <Loading label={loading} lines={LEAD_LINES} /> : empty}
+    </div>);
+  const leadDetail = lead => (lead ? <><p className={s.cardLead}>{lead.text}</p><p className="ui-state">{LEAD_NOTE}</p></> : null);
+  const atmLoading = !entry && data.atm?.loading ? `Loading the ATM ±2 rows for ${symbol}…` : '';
   // T-1394 6.4: the old banners are chips on the card they describe (one word; the detail is that card's drawer)
   const chips = [
     optionDated ? <Chip key="dated" tone="info">DATED {shortDate(optionDated)}</Chip> : null,
@@ -225,16 +243,13 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     {optionDated ? <p className="ui-state">DATED: option data from {shortDate(optionDated)}, not today.</p> : null}
   </>;
   const view = id => { const V = QUESTION_VIEWS[id]; return <div className={s.cardQ} data-question={id}><V ctx={ctx} /></div>; };
-  // the card shows the answer's facts (compact); the whole view is the card's drawer (click the title)
-  const cctx = { ...ctx, compact: true };
-  const compactView = id => { const V = QUESTION_VIEWS[id]; return <V ctx={cctx} />; };
-  // T-2582: the Near-price signals card's box holds SIGNAL_LINES lines whatever fills it (skeleton, lines or a message)
-  const signalsInner = near ? (near.lines.length
-    ? <ul className={s.cardSignals} data-testid="near-price">{near.lines.slice(0, SIGNAL_LINES).map(l => <li key={l.key} data-leg={l.leg} title={l.text}>{l.text}</li>)}</ul>
-    : <div data-testid="near-price"><EmptyState title={`No new or closing positions near the price yet (${near.strikes} strikes read).`} reason="Changes appear when the next recorded snapshot contains new or closing positions." today /></div>)
-    : data.atm?.loading ? <Loading label={`Loading the ATM ±2 rows for ${symbol}…`} lines={SIGNAL_LINES} />
-    : <div data-testid="near-price-pending"><EmptyState state="unavailable" title={data.atm?.error ? `Could not load the ATM ±2 rows for ${symbol}.` : `No near-price option rows for ${symbol} yet.`} reason="This card fills when the selected index has a recorded option snapshot." today /></div>;
-  const signalsBody = <div className={s.signalsBox} data-reserved-lines={SIGNAL_LINES}>{signalsInner}</div>;
+  // the near-price signals card: the lean in one line on the face; every signal line is its drawer's
+  const signalsBody = leadBox('signals', leads.signals, { loading: near ? '' : atmLoading,
+    empty: near
+      ? <div data-testid="near-price-none"><EmptyState title={`No new or closing positions near the price yet (${near.strikes} strikes read).`} reason="Changes appear when the next recorded snapshot contains new or closing positions." today /></div>
+      : <div data-testid="near-price-pending"><EmptyState state="unavailable" title={data.atm?.error ? `Could not load the ATM ±2 rows for ${symbol}.` : `No near-price option rows for ${symbol} yet.`} reason="This card fills when the selected index has a recorded option snapshot." today /></div> });
+  const signalLines = near?.lines.length
+    ? <ul className={s.cardSignals} data-testid="near-price">{near.lines.map(l => <li key={l.key} data-leg={l.leg} title={l.text}>{l.text}</li>)}</ul> : null;
   // T-2561: Find a contract keeps its urgency (and so its place) until both reads it depends on have answered: the
   // contract settings and the catalogue; a read the caller does not pass counts as answered
   const answered = read => !read || Boolean(read.data || read.error || (read.loading === false && 'data' in read));
@@ -247,21 +262,31 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     { id: 'ladder', title: 'Positions by strike', urgency: frozen.frozen ? 'act' : 'watch', ...age, chip: chips.length && !pending ? <>{chips}</> : null,
       body: <OiLadder ctx={ctx} />,
       detail: <>{notices}<p className="ui-state">{isNum(oi?.max_pain) ? `Max pain ${fmtStrike(oi.max_pain)} · ${frozen.frozen ? 'distance n/a' : pts(oi.max_pain)} · descriptive only; not a forecast.` : 'Max pain: not in the OI payload.'} {MAXPAIN_WHY}</p><OiTable ctx={ctx} /></> },
-    { id: 'change', title: 'Change in positions today', urgency: 'watch', w: 2, ...atmAge, body: compactView('q2'), detail: view('q2') },
-    // T-2507 (design 8.2): the near-price signals in plain words from lib/option-context ("Calls being written at 25,050");
-    // the corridor ratio and the class codes are in the drawer (T-2507 L: never on the face, not even under "more")
-    { id: 'signals', title: 'Near-price signals', urgency: near?.lines.length ? 'watch' : 'info', ...atmAge, body: signalsBody,
-      detail: near ? <>{signalsBody}<p className="ui-state">{near.pcr !== null ? `Puts vs calls (ATM ±2): ${near.pcr}. ` : ''}{windowText}. {BUILDUP_WHY} Calls: {countsWords(near.counts.ce)}. Puts: {countsWords(near.counts.pe)}. Written = sold to open (short build-up); bought = bought to open (long build-up); bought back = short covering; sold off = long unwinding.</p></> : null,
+    // T-3218: the face is one line (how calls and puts near the price changed); the strike rows, counts and mirror bars
+    // are the drawer's
+    { id: 'change', title: 'Change in positions today', urgency: 'watch', ...atmAge,
+      body: leadBox('change', leads.change, { loading: atmLoading,
+        empty: <EmptyState title="No option facts for this index yet" reason="This card fills when the selected index read includes its option facts." today /> }),
+      detail: <>{leadDetail(leads.change)}{view('q2')}</> },
+    // T-2507 (design 8.2) / T-3218: the face is the lean near the price in one line; the signal lines in plain words from
+    // lib/option-context ("Calls being written at 25,050"), the corridor ratio and the class codes are the drawer's
+    { id: 'signals', title: 'Near-price signals', urgency: leads.signals && leads.signals.lean !== 'mixed' ? 'watch' : 'info', ...atmAge, body: signalsBody,
+      detail: near ? <>{leadDetail(leads.signals)}{signalLines}<p className="ui-state">{near.pcr !== null ? `Puts vs calls (ATM ±2): ${near.pcr}. ` : ''}{windowText}. {BUILDUP_WHY} Calls: {countsWords(near.counts.ce)}. Puts: {countsWords(near.counts.pe)}. Written = sold to open (short build-up); bought = bought to open (long build-up); bought back = short covering; sold off = long unwinding.</p></> : null,
       footer: <DrawerLauncher id="matrix" onOpen={actions.openDrawer} /> },
-    // T-2507 L: the face is one sentence (the gap); the strikes and puts vs calls are KPI tiles, so the figures behind
-    // them (largest put / call, max pain, the windows, change by strike) are this card's drawer, never its face
+    // T-2507 L / T-3218: the face is one line, how far the index is from the most crowded put and call strikes (the strikes
+    // and puts vs calls are KPI tiles), so the gap, the figures behind them (largest put / call, max pain, the windows,
+    // change by strike) and the caveat are this card's drawer, never its face
     { id: 'means', title: 'What this means', urgency: 'info', ...age,
-      // T-2561: one box for the sentence, its loading lines and its waiting words, so the card keeps its height when OI lands
-      body: <div className={s.meansBox} data-reserved-lines="3">{words ? <p className={s.cardLead} data-sentence>{words.lead}</p> : pending ? <Loading label="Loading the option positions" lines={2} /> : <EmptyState state="waiting" what="the option positions read" reason="This card is drawn from the largest put and call positions." />}</div>,
-      detail: <>{words ? <p className={s.cardLead}>{words.lead}</p> : null}{words ? <p className="ui-state">{words.more} {words.caveat}</p> : null}{view('q1')}</> },
+      body: leadBox('means', leads.means, { loading: pending ? 'Loading the option positions' : '',
+        empty: <EmptyState state="waiting" what="the option positions read" reason="This card is drawn from the largest put and call positions." /> }),
+      detail: <>{leadDetail(leads.means)}{words ? <p className="ui-state">{words.lead} {words.more} {words.caveat}</p> : null}{view('q1')}</> },
     // Part 9 (owner 4 Nov 2026): the "Easy to trade?" liquidity comparison is removed; the card keeps the premium and the
-    // model IV by strike (the entry-quality liquidity checks stay in the ideas service and on the Desk)
-    { id: 'iv', title: 'Volatility by strike', urgency: 'info', body: compactView('q3'), detail: view('q3') },
+    // model IV by strike (the entry-quality liquidity checks stay in the ideas service and on the Desk). T-3218: the face is
+    // what the contract last traded at, per lot, and its volatility in one line; the smile and the facts are the drawer's
+    { id: 'iv', title: 'Volatility by strike', urgency: 'info', ...chainAge,
+      body: leadBox('iv', leads.iv, { loading: data.chain?.loading && !chainData ? `Loading the option chain for ${symbol}…` : '',
+        empty: <EmptyState state="unavailable" title={`No option quotes for ${symbol} yet.`} reason="This card fills when the selected index's option chain is read." today /> }),
+      detail: <>{leadDetail(leads.iv)}{view('q3')}</> },
     // T-2507 (design 8.2) / T-2507 L: the contract search, three tools in plain words and the rest behind "More tools"
     // (the index is picked once, above the page: NIFTY · BANK NIFTY · FIN NIFTY · MIDCAP)
     { id: 'find', title: 'Find a contract', urgency: findAct ? 'act' : 'info',
@@ -284,8 +309,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     const failures = (cardReads[card.id] || []).filter(key => data[key]?.error);
     if (!failures.length) return {urgency: 'info', ...card};
     const errors = failures.map(key => <OptionReadError key={key} read={data[key]} what={readNames[key]} />);
-    const body = card.id === 'change' ? <div className={s.cardQ} data-reserved-rows="5">{errors}</div>
-      : card.id === 'signals' ? <div className={s.signalsBox} data-reserved-lines={SIGNAL_LINES}>{errors}</div> : <>{errors}</>;
+    const body = ['change', 'signals', 'means', 'iv'].includes(card.id) ? <div className={s.leadBox} data-reserved-lines={LEAD_LINES}>{errors}</div> : <>{errors}</>;
     return {...card, urgency: 'act', body};
   }), demoView };
 }
@@ -321,9 +345,10 @@ export function keepCardOrder(placedIds, cards) {
 export function InsightScreenView(props) {
   const { symbol, drawer = null, drawers = null, chartRequest = null, ui, actions, layoutToggle = null, extraCards = null } = props;
   const openDrawers = drawers || (drawer ? [drawer] : []);
-  const { ctx, kpis, cards, demoView } = optionsScreen(props);
+  const shellSession = useShellSession();
+  const { ctx, kpis, cards, demoView } = optionsScreen({ ...props, shellSession });
   const drawnOrder = useRef(null);
-  const kept = keepCardOrder(drawnOrder.current, gridCards(cards, extraCards, layoutPhase(useShellSession())));
+  const kept = keepCardOrder(drawnOrder.current, gridCards(cards, extraCards, layoutPhase(shellSession)));
   if (kept.cards.length) drawnOrder.current = kept.ids;
   const orderedCards = kept.cards;
   return (

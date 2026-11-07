@@ -33,7 +33,7 @@ describe('T-2561 Options cards while the OI read is pending', () => {
     // the ATM ±2 read has not answered either (no data, no error, not flagged loading by its caller yet)
     const html = render({oi: WAIT, atm: {data: null, error: '', loading: false}});
     const signals = gridCards(html).find(c => c.id === 'signals');
-    expect(signals.body).toMatch(/data-reserved-lines="4"/);
+    expect(signals.body).toMatch(/data-reserved-lines="3"/);   // T-3218: the one lead line's box
     expect(signals.body).toContain('role="status"');
     expect(signals.body).not.toContain('near-price-pending');
   });

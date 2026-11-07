@@ -4,11 +4,12 @@
 // words them). The spot price is never a KPI here: index prices live only in the header strip; `spot_price` only places
 // the ladder's spot line and the distances. Plain words on the face ("positions", never OI / PCR / ATM: those terms are in
 // the drawers); the largest open interest is crowding, never support or resistance.
-import { buildupCounts, pcrWindows } from './model';
+import { buildupCounts, chainLeg, pcrWindows } from './model';
+import { ivCardFact } from './lib/charts';
 import { BUILDUP_KEYS } from './lib/labels';
 import { chainWalls, positionWords } from '@/lib/option-context';
 import { expiryWords } from '@/lib/market-calendar';
-import { fixed } from '@/lib/ui-core/money.js';
+import { exactMoney, fixed } from '@/lib/ui-core/money.js';
 import { istDate } from '@/lib/ist-format.js';
 import { numberText } from '@/lib/ui-core/fact-format.js';
 import { isNum, strike as fmtStrike } from './lib/format';
@@ -99,10 +100,9 @@ export function crowdingWords(oi) {
   };
 }
 
-/** T-2582: the two ATM ±2 cards' reserved boxes: the Change in positions card's mirror rows (ATM ±2 = 5 strikes) and the
- *  Near-price signals card's line slots. The loading skeleton, the answer and a failed or empty answer fill the same box. */
-export const ATM_ROWS = 5;
-export const SIGNAL_LINES = 4;
+/** T-2582 / T-3218: every reading card's face is one lead line in a box of LEAD_LINES lines; the loading skeleton, the
+ *  line and a failed or empty answer fill the same box, so nothing below the card moves when its read lands (CLS 0). */
+export const LEAD_LINES = 3;
 
 // strongest first: new positions, then closing ones
 const SIGNAL_ORDER = ['SHORT_BUILDUP', 'LONG_BUILDUP', 'SHORT_COVERING', 'LONG_UNWINDING'];
@@ -124,4 +124,134 @@ export function nearPriceSignals(entry, oi) {
     }
   }
   return { strikes: counts.strikes, pcr: isNum(pcr.corridor) ? fixed(pcr.corridor, 2) : null, lines, counts };
+}
+
+// ── T-3218 (owner 7 Nov 2026: "a user does not understand what to do with this information") ──────────────────────────
+// Each Options card leads with ONE plain line a call or put buyer can read at a glance; the reasoning and the raw numbers
+// (strike rows, counts, lakh units) are the card's drawer (its title). The lines say what the position changes FIT, never
+// who traded (OI does not show who holds a contract) and never a level the index will hold: on our first 10 sessions the
+// most crowded strikes held no more often than ordinary strikes (lib/option-context NOT_TESTED), so no line says support
+// or resistance. Words only: nothing here is counted by a gate, an approval or a size, and nothing is advice to trade.
+
+// which way each of the service's build-up classes leans for the index (a call priced up = index up, a put priced up =
+// index down; writing = selling to open)
+const LEAN_OF = Object.freeze({
+  CE: { LONG_BUILDUP: 'up', SHORT_COVERING: 'up', SHORT_BUILDUP: 'down', LONG_UNWINDING: 'down' },
+  PE: { SHORT_BUILDUP: 'up', LONG_UNWINDING: 'up', LONG_BUILDUP: 'down', SHORT_COVERING: 'down' },
+});
+// new positions weigh twice closing ones; a side "leans" only when it weighs at least twice the other (wording, not a
+// tested cut-off: below it the line says there is no clear lean)
+const LEAN_WEIGHT = Object.freeze({ LONG_BUILDUP: 2, SHORT_BUILDUP: 2, SHORT_COVERING: 1, LONG_UNWINDING: 1 });
+const CLEAR_LEAN = 2;
+const FITS = Object.freeze({
+  'CE-LONG_BUILDUP': () => 'buyers expecting a rise',
+  'PE-LONG_BUILDUP': () => 'buyers expecting a fall',
+  'CE-SHORT_BUILDUP': one => `a bet that the index stays below ${one ? 'it' : 'them'}`,
+  'PE-SHORT_BUILDUP': one => `a bet that the index stays above ${one ? 'it' : 'them'}`,
+  'CE-SHORT_COVERING': () => 'call sellers getting out as the index rises',
+  'PE-SHORT_COVERING': () => 'put sellers getting out as the index falls',
+  'CE-LONG_UNWINDING': () => 'call holders getting out',
+  'PE-LONG_UNWINDING': () => 'put holders getting out',
+});
+export const LAST_SESSION_PREFIX = 'Last session · ';
+const lowerFirst = t => (t ? t[0].toLowerCase() + t.slice(1) : t);
+const strikesText = list => list.map(k => numberText(k)).join(', ');
+
+/** The note under every lead in its drawer: what the line is and is not. */
+export const LEAD_NOTE = 'A plain reading of the option positions read from Kite: what the changes fit, not who traded, and not tested on past data. Decision support only, never a recommendation to trade.';
+
+/**
+ * The Near-price signals card's lead (T-3218): which way the new and closing positions near the price lean, with the
+ * strongest one in words ("Leans up: puts being written at 25,000, which fits a bet that the index stays above it.").
+ * `near` = nearPriceSignals(); `closed` = the market is closed (the line is the last session's).
+ * -> {lean: 'up' | 'down' | 'mixed', text}; null without classified strikes.
+ */
+export function nearPriceLead(near, { closed = false } = {}) {
+  if (!near?.counts) return null;
+  const items = [];
+  for (const [leg, side] of [['CE', near.counts.ce], ['PE', near.counts.pe]]) {
+    for (const cls of SIGNAL_ORDER) {
+      const strikes = side?.[cls] || [];
+      if (strikes.length) items.push({ leg, cls, strikes, lean: LEAN_OF[leg][cls], weight: LEAN_WEIGHT[cls] * strikes.length });
+    }
+  }
+  if (!items.length) return null;
+  const weight = l => items.filter(i => i.lean === l).reduce((n, i) => n + i.weight, 0);
+  const top = l => items.filter(i => i.lean === l).sort((a, b) => b.weight - a.weight)[0] || null;
+  const said = i => `${lowerFirst(positionWords(i.leg, i.cls))} at ${strikesText(i.strikes)}`;
+  const up = weight('up'), down = weight('down');
+  const lean = up > 0 && up >= CLEAR_LEAN * down ? 'up' : down > 0 && down >= CLEAR_LEAN * up ? 'down' : 'mixed';
+  let text;
+  if (lean === 'mixed') text = `No clear lean near the price: ${said(top('up'))}, but ${said(top('down'))}.`;
+  else {
+    const i = top(lean);
+    text = `Leans ${lean}: ${said(i)}, which fits ${FITS[`${i.leg}-${i.cls}`](i.strikes.length === 1)}.`;
+  }
+  return { lean, text: closed ? `${LAST_SESSION_PREFIX}${text}` : text };
+}
+
+// one side "grows faster" when its added positions are at least 1.5 times the other's (wording, not a tested cut-off)
+const FASTER = 1.5;
+/**
+ * The Change in positions today card's lead (T-3218): how calls and puts near the price (the service's ATM ±2 rows)
+ * changed over the window, in one plain line. `since` = the window words ("since 09:15 today").
+ * -> {text, calls, puts} (the summed changes in units, for the drawer); null without a change figure on any row.
+ */
+export function changeLead(entry, { since = '', closed = false } = {}) {
+  const rows = Array.isArray(entry?.strikes_matrix) ? entry.strikes_matrix : [];
+  if (!rows.some(r => isNum(r?.call?.oi_chg) || isNum(r?.put?.oi_chg))) return null;
+  const sum = leg => rows.reduce((n, r) => n + (isNum(r?.[leg]?.oi_chg) ? r[leg].oi_chg : 0), 0);
+  const calls = sum('call'), puts = sum('put');
+  const when = since ? ` ${since}` : '';
+  let text;
+  if (calls === 0 && puts === 0) text = `No change in positions near the price${when}.`;
+  else if (calls <= 0 && puts <= 0) text = `Positions near the price are being closed on both sides${when}: traders are getting out.`;
+  else if (puts <= 0) text = `Calls are being added and puts cut near the price${when}.`;
+  else if (calls <= 0) text = `Puts are being added and calls cut near the price${when}.`;
+  else {
+    const [big, small, bigName, smallName] = puts > calls ? [puts, calls, 'Puts', 'calls'] : [calls, puts, 'Calls', 'puts'];
+    text = big / small >= FASTER
+      ? `${bigName} are growing about ${fixed(big / small, 1)} times faster than ${smallName} near the price${when}.`
+      : `Calls and puts are growing at about the same pace near the price${when}.`;
+  }
+  return { text: closed ? `${LAST_SESSION_PREFIX}${text}` : text, calls, puts };
+}
+
+/**
+ * The What this means card's lead (T-3218): how far the index is from the most crowded put and call strikes, in points
+ * (the strikes themselves are the KPI tiles': one home per fact). Without a live spot (frozen or not read) it says the
+ * gap between them. -> {text}; null without both strikes.
+ */
+export function roomLead(oi, { spot = null } = {}) {
+  const w = chainWalls(oi);
+  if (!w.put || !w.call) return null;
+  if (!isNum(spot)) {
+    const gap = isNum(w.rangePts) ? w.rangePts : Math.abs(w.call.strike - w.put.strike);
+    return { text: `The most put and the most call positions sit ${numberText(gap)} points apart.` };
+  }
+  const toCalls = Math.round(w.call.strike - spot), toPuts = -Math.round(w.put.strike - spot);
+  if (toCalls <= 0) return { text: toCalls === 0 ? 'The index is at the strike with the most call positions.'
+    : `The index is ${numberText(-toCalls)} pts above the strike with the most call positions.` };
+  if (toPuts <= 0) return { text: toPuts === 0 ? 'The index is at the strike with the most put positions.'
+    : `The index is ${numberText(-toPuts)} pts below the strike with the most put positions.` };
+  return { text: `Room to move: about ${numberText(toCalls)} pts up to the most call positions, ${numberText(toPuts)} pts down to the most put positions.` };
+}
+
+/**
+ * The Volatility by strike card's lead (T-3218): what the contract last traded at, per unit and per lot, and its model
+ * volatility (or when it fills). `contract` = {strike, type} (the picked one; else the nearest strike's call); `waiting` =
+ * the shared before-the-open line. -> {text}; null without a chain.
+ */
+export function costLead(chain, { contract = null, lotSize = null, waiting = '' } = {}) {
+  if (!chain) return null;
+  const c = contract || (isNum(chain.atm_strike) ? { strike: chain.atm_strike, type: 'CE' } : null);
+  if (!c) return { text: 'No strike in the loaded option chain yet.' };
+  const name = `${numberText(c.strike)} ${c.type === 'PE' ? 'put' : 'call'}`;
+  const leg = chainLeg(chain, c.strike, c.type);
+  const ltp = isNum(leg?.lastPrice) ? leg.lastPrice : null;
+  const iv = ivCardFact(chain, waiting).value;
+  const vol = iv && iv !== '—' ? `Volatility ${iv} (model).` : waiting ? `Volatility: ${lowerFirst(waiting)}.` : 'Volatility not in the loaded chain yet.';
+  if (ltp === null) return { text: `${name}: no traded price in the loaded chain yet. ${vol}` };
+  const lot = isNum(lotSize) && lotSize > 0 ? `, ${numberText(ltp * lotSize, '₹')} for one lot of ${numberText(lotSize)}` : '';
+  return { text: `${name}: last traded ${exactMoney(ltp)}${lot}. ${vol}` };
 }

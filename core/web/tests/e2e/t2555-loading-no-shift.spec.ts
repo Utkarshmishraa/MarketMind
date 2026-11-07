@@ -63,7 +63,7 @@ for (const size of SIZES) {
     const pendingCards = await page.locator('[data-card]').evaluateAll(els => els.map(e => e.getAttribute('data-card')));
     const pendingParts = await parts(page);
     await expect(page.locator('[data-card="ladder"] [data-strike]').first()).toBeVisible({timeout: 15_000});
-    await expect(page.locator('[data-card="signals"] [data-testid="near-price"]')).toBeVisible({timeout: 15_000});
+    await expect(page.locator('[data-card="signals"] [data-lead="signals"]')).toBeVisible({timeout: 15_000});
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(1500);
     const s = await shift(page);

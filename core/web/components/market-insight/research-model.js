@@ -91,6 +91,17 @@ export function ideaOnSymbol(idea, symbol) {
   return [idea?.contract?.underlying, idea?.underlying, idea?.symbol].some(v => up(v) === want);
 }
 
+/** T-3218 (owner 7 Nov 2026: action first): the past-ideas card's one line, how many are open now and how the closed ones
+ *  ended ("1 open now · of 3 closed: 2 booked a gain, 1 a loss"); the list itself is the card's drawer. Paper results. */
+export function ideasLead(rows = []) {
+  const open = rows.filter(r => r.result.open).length;
+  const closed = rows.filter(r => !r.result.open);
+  const n = tone => closed.filter(r => r.result.tone === tone).length;
+  const ended = [n('win') ? `${n('win')} booked a gain` : '', n('loss') ? `${n('loss')} a loss` : '',
+    closed.length - n('win') - n('loss') ? `${closed.length - n('win') - n('loss')} no gain or loss recorded` : ''].filter(Boolean).join(', ');
+  return [open ? `${open} open now` : 'None open now', closed.length ? `of ${closed.length} closed: ${ended}` : ''].filter(Boolean).join(' · ');
+}
+
 /** Our past ideas on this symbol, newest first, each with how it ended ("Past ideas on <symbol>", design 8.3). */
 export function ideasSection({subject, ideas = null}) {
   const base = {id: 'ideas', title: SECTION_TITLES.ideas(subject.label), urgency: 'info'};
@@ -108,7 +119,7 @@ export function ideasSection({subject, ideas = null}) {
       entry: isNum(i.entry) ? numberText(i.entry) : '—', result};
   });
   const open = rows.filter(r => r.result.open).length;
-  return {...base, urgency: open ? 'watch' : 'info', state: 'ok', rows, more: Math.max(0, list.length - rows.length),
+  return {...base, urgency: open ? 'watch' : 'info', state: 'ok', rows, lead: ideasLead(rows), more: Math.max(0, list.length - rows.length),
     note: 'Ideas are scored on paper: how the idea played out, not your own trade.'};
 }
 

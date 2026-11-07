@@ -290,37 +290,10 @@
 .cardQ { min-width: 0; }
 .cardQ > * { min-width: 0; }
 .cardLead { margin: 0 0 4px; }
-.cardRows { margin: 0; display: grid; gap: 2px 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
-/* CLS 0: label and value are two fixed columns, both left-aligned, so a value that changes width never moves its start */
-.cardRows > div { display: grid; grid-template-columns: max-content minmax(10ch, max-content) minmax(0, 1fr); gap: 8px 12px; }
 .ladderHead .fresh { font-variant-numeric: tabular-nums; }
-.cardRows dt { color: var(--mu); font-size: 12px; }
-/* one line per row (full text in the row's title): a value or note that arrives later never changes a card's height (CLS 0) */
-.cardRows dd { margin: 0; font-variant-numeric: tabular-nums; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cardRows dt { white-space: nowrap; }
-.cardRows dt, .cardRows dd { line-height: 20px; height: 20px; }   /* a value that arrives later (glyph counts, a note) never changes a row height */
-/* the compact card's age / window line: the age chip has a fixed width and the window text takes the rest on one line, so
-   neither a later answer nor "30 s" turning into "1 min" re-wraps it and moves what is under it */
-.cardQ [data-compact-line] { display: flex; align-items: center; gap: 6px; min-height: 16px; white-space: nowrap; }
-.cardQ [data-compact-line] .fresh { flex: none; min-width: 12ch; }
-.deltaText { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* an age chip keeps its width from "30 s" to "1 min", so the chips left of it do not move when the clock rolls over */
 .scope :global(.ui-card-right) :global(.ui-age), .scope :global(.ui-kpi-age) { display: inline-block; min-width: 5ch; text-align: right; font-variant-numeric: tabular-nums; }
 .cardTools { display: flex; flex-direction: column; gap: 6px; }
-/* T-1609: the change-in-OI card at 1366 x 768 is one grid row (a 124 px body): facts left, the ATM +-2 ΔOI rows right, so
-   five strike rows (16 px each) and the one-line key fit without being cut; a narrow card stacks them as before */
-.cardSplit { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 4px 16px; align-items: start; }
-.cardSplit .cardRows { grid-template-columns: 1fr; }
-.cardSplit .mirror { gap: 2px; justify-content: flex-start; }
-.cardSplit .mirrorRow { flex: none; min-height: 16px; }
-.cardSplit .mirrorTrack { height: 12px; min-height: 12px; }
-.cardSplit .legend { flex-wrap: nowrap; gap: 0 8px; white-space: nowrap; }
-/* T-2582: the ATM ±2 rows' box is reserved before the ATM read lands: five 16 px rows (2 px apart) or the shared
-   five-line skeleton (92 px) or a one-line message, one fixed height, so the answer moves nothing below the card */
-.mirrorRows { display: flex; flex-direction: column; gap: 2px; height: 92px; overflow: hidden; }
-.mirrorRows > .mirrorRow { flex: none; height: 16px; min-height: 16px; }
-.mirrorRows > .mirrorRow > .num { line-height: 16px; }
-.mirrorRows > p { margin: 0; line-height: 16px; }
 .cardLaunchers { display: flex; flex-wrap: wrap; gap: 4px; }
 /* T-2507 L: the tools past the three plain ones, folded behind one "More tools" line */
 .moreTools > summary { cursor: pointer; font-size: var(--fs-meta); color: var(--mu); min-height: var(--ctl-h); }
@@ -328,13 +301,10 @@
 /* T-2507: the near-price signals, one plain line each ("Calls being written at 25,050") */
 .cardSignals { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
 .cardSignals li { line-height: 20px; height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* T-2582: four 20 px line slots (2 px apart), reserved before the ATM read lands: the skeleton, the lines and a message
-   fill one fixed height */
-.signalsBox { height: 86px; overflow: hidden; }
-/* T-2561: What this means holds three lines (the one-sentence answer, its loading lines) whatever fills it */
-.meansBox { height: 66px; overflow: hidden; }
-.meansBox > p { margin: 0; }
-.signalsBox > p { margin: 0; }
+/* T-2582 / T-2561 / T-3218: every reading card's face is one lead line in a box of three 20 px lines, reserved before its
+   read lands: the skeleton, the line and a message fill the same height (a failure with its Retry may grow it) */
+.leadBox { min-height: 66px; }
+.leadBox > p { margin: 0; line-height: 20px; font-weight: 600; overflow-wrap: break-word; }
 
 /* T-1394 port (gate 23 Oct): the question views were drawn for a wide panel; inside a one-column template card
    (spec 3.3) they cut their labels and scrolled sideways. Root cause: fixed one-line rows (16 / 26 / 16 px, nowrap +

@@ -69,7 +69,7 @@ test('T-895 Market Insight does not shift layout during data polls or when a rea
   release();
   // every held read has landed: the catalogue's error, the near-price rows and the (empty) past ideas
   await expect(page.locator('[data-card="find"]')).toContainText('Could not read the contract catalogue');
-  await expect(page.getByTestId('near-price')).toBeVisible();
+  await expect(page.locator('[data-lead="signals"]')).toBeVisible();   // T-3218: the card's lead line
   await expect(page.getByTestId('research-ideas')).toHaveAttribute('data-state', 'empty');
   await page.waitForTimeout(11_000);   // the page's polls
   const {cls, moved} = await page.evaluate(() => {
