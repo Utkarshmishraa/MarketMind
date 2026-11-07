@@ -15,8 +15,9 @@ Fixed before any outcome was computed (PREREG, its digest is the config version 
   on H3), costs and the per-slot metric: the T-3183 rules.
 * Control: today's list (prefer None: the option side follows the day, a setup keeps its own side; the market not weighed).
 * Variants: PREFERS (setup, day, or none) x MARKETS (none, or trend / nifty_day x downrank / drop) minus the control: 14 tries.
-* The market's side for session d's list: NIFTY 50's closed day and week EMA 9/20 read for the next session (trend), or the
-  sign of NIFTY's day move of at least 0.5 % (nifty_day).
+* The market's side for session d's list: NIFTY 50's closed day and week EMA 9/20 read for the next session (trend: the owner's
+  index rule, config/my_strategies.yaml nifty-trend-* extras.day_week_trend, through backtest.alert_filter.closed_day_week_trend),
+  or the sign of NIFTY's day move of at least 0.5 % (nifty_day: ideas.tomorrow_watchlist.market_way).
 * A variant passes only with ALL of: H1 mean difference against the control > 0 and t >= MIN_T, > 0 under the stress cost, > 0
   in each half of development, > 0 in at least MIN_YEARS_POSITIVE of its years, and, for a drop variant, against the placebo
   (as many picks removed at random, in expectation) mean > 0 with t >= MIN_PLACEBO_T. The passing variant with the highest t
@@ -39,6 +40,7 @@ from pathlib import Path
 from statistics import mean
 from typing import Mapping
 
+from backtest.alert_filter import closed_day_week_trend   # the owner's index rule (T-3165), the one reading of it
 from backtest.tools import tomorrow_watchlist_stretch_study as base
 
 TICKET = "T-3215"
@@ -199,8 +201,8 @@ def run(data: Path, out: Path, workers: int) -> dict:
               and sessions[index[d] + max(base.HORIZONS)] <= last_allowed}
     closes = [(b.session, b.close) for b in nifty]
     by_day: dict[str, dict] = {d: {"cands": {str(p): [] for p in PREFERS}, "nifty_pct": change.get(d),
-                                   "market": {"trend": tw.market_way("trend", closes, date.fromisoformat(next_of[d]), None),
-                                              "nifty_day": tw.market_way("nifty_day", closes, None, change.get(d))}}
+                                   "market": {"trend": closed_day_week_trend(closes, date.fromisoformat(next_of[d]), PREREG["trend"]),
+                                              "nifty_day": tw.market_way(change.get(d))}}
                                for d in wanted}
     keys = base.universe_keys(data)
     jobs = [(k, str(data / k), wanted, change, next_of, last_allowed) for k in keys]

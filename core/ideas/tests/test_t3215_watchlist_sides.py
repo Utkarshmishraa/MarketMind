@@ -95,7 +95,7 @@ def test_after_a_strong_up_day_a_put_pick_is_listed_after_the_calls_never_remove
     assert faller["symbol"] == "FALLER" and faller["rank"] == len(both["picks"]) and faller["against_market"] is True
     assert ways(faller) == ["down"]
     assert "against the market: NIFTY moved up today, so it is listed after the picks with it" in faller["reasons"]
-    assert both["market"] == {"source": "nifty_day", "mode": "downrank", "way": 1, "words": "up"}
+    assert both["market"] == {"mode": "downrank", "way": 1, "words": "up"}
     assert both["picks"][0]["against_market"] is False
 
 
@@ -106,17 +106,16 @@ def test_a_flat_market_weighs_nothing():
 
 
 def test_the_market_side_reads():
-    assert tw.market_way("nifty_day", [], None, 0.49) == 0 and tw.market_way("nifty_day", [], None, -0.5) == -1
-    assert tw.market_way("nifty_day", [], None, None) is None and tw.market_way(None, [], None, 2.0) is None
-    rising = [(d, 100.0 + i) for i, d in enumerate(_days(200))]
-    assert tw.market_way("trend", rising, date(2026, 11, 5), None) == 1
-    assert tw.market_way("trend", rising[:3], date(2026, 11, 5), None) is None   # too few candles: not read
+    assert tw.market_way(0.49) == 0 and tw.market_way(0.5) == 1 and tw.market_way(-0.5) == -1
+    assert tw.market_way(None) is None
+    assert _rank(NIFTY_UP, market_mode=None)["market"] == {"mode": None, "way": None, "words": "not weighed"}
 
 
-def test_the_trend_values_are_the_owners_index_rule():
+def test_the_studys_trend_is_the_owners_index_rule():
+    from backtest.tools import tomorrow_watchlist_side_study as study
     raw = yaml.safe_load((Path(tw.__file__).resolve().parents[1] / "config" / "my_strategies.yaml").read_text(encoding="utf-8"))
     rule = next(s for s in raw["strategies"] if s["id"] == "nifty-trend-calls-2-sessions")["settings"]["extras"]["day_week_trend"]
-    assert {k: rule[k] for k in ("average", "fast", "slow")} == tw.MARKET_TREND
+    assert {k: rule[k] for k in ("average", "fast", "slow")} == study.PREREG["trend"]
 
 
 def test_the_study_pairs_each_variant_with_todays_list():

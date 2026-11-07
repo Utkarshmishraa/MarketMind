@@ -218,23 +218,19 @@ def mark_stretched(picks: list[dict], pct: float | None) -> None:
 # named both sides. ``prefer`` says which decides when they disagree: "setup" (the equity setup's side) or "day" (the
 # day's direction; a mixed day takes the setup's side). None = no agreement: the list before T-3215, kept only as the
 # control of backtest/tools/tomorrow_watchlist_side_study.py.
-# The market's side: NIFTY 50's closed day and closed week EMA 9/20 (the owner's index rule, config/my_strategies.yaml
-# nifty-trend-* ``extras.day_week_trend``, through the one rule backtest.alert_filter.closed_day_week_trend), or the sign
-# of NIFTY's day move when it is at least NIFTY_DAY_MIN_PCT. A pick against the market's side is listed after the others
-# ("downrank") or left out ("drop").
+# The market's side: the sign of NIFTY 50's day move when it is at least NIFTY_DAY_MIN_PCT. A pick against it is listed after
+# the others ("downrank") or left out ("drop").
 # Live choice, UNCALIBRATED (no variant passed the pre-registered bar): the study (RECONSTRUCTED, 1,679 development sessions
 # 2017-2024, the share's next-session move after futures fees, NOT option results; 14 tries in backtest/research_trials.jsonl,
 # config version 173136461b96) measured per list slot against today's list (-0.130 %): one side "day" -0.006 % (t -1.6),
 # "setup" -0.006 % (t -1.2), both noise, so "day" keeps the list's own side and drops the setup that disagrees; the market
 # by NIFTY's day move, downrank, +0.029 % (t 2.2, below the t 3 bar; both halves and 75 % of years above zero; 3 sessions
-# on: -0.021 %); by the day and week trend +0.000 % (t 0.0), so it is not used. "day" with NIFTY's day move: +0.023 % (t 1.6).
+# on: -0.021 %); by NIFTY's closed day and week EMA 9/20 trend (the owner's index rule) +0.000 % (t 0.0), so the trend is
+# not used. "day" with NIFTY's day move: +0.023 % (t 1.6).
 SIDE_PREFERS = ("setup", "day")
 SIDE_PREFER = "day"
-MARKET_TREND = {"average": "EMA", "fast": 9, "slow": 20}
-MARKET_SOURCES = ("trend", "nifty_day")
 MARKET_MODES = ("downrank", "drop")
 NIFTY_DAY_MIN_PCT = 0.5
-MARKET_SOURCE: str | None = "nifty_day"
 MARKET_MODE: str | None = "downrank"
 MARKET_WORDS = {1: "up", -1: "down", 0: "not agreed"}
 
@@ -262,18 +258,11 @@ def sides_of(today, prev, setups: list, prefer: str | None) -> tuple[list[str], 
     return [side], [s for s in setups if _setup_way(s) == side]
 
 
-def market_way(source: str | None, nifty_closes: list, after: date | None, nifty_change: float | None) -> int | None:
-    """+1 up, -1 down, 0 neither, None not read (a market not read weighs nothing). ``nifty_closes``: (session, close)."""
-    if source is None:
+def market_way(nifty_change: float | None) -> int | None:
+    """NIFTY's day move: +1 up, -1 down (at least NIFTY_DAY_MIN_PCT), 0 neither, None not read (weighs nothing)."""
+    if nifty_change is None:
         return None
-    if source == "trend":
-        from backtest.alert_filter import closed_day_week_trend   # lazy: the one rule, as my_strategies reads it
-        return None if after is None else closed_day_week_trend(nifty_closes, after, MARKET_TREND)
-    if source == "nifty_day":
-        if nifty_change is None:
-            return None
-        return 1 if nifty_change >= NIFTY_DAY_MIN_PCT else -1 if nifty_change <= -NIFTY_DAY_MIN_PCT else 0
-    raise ValueError(f"source: one of {MARKET_SOURCES} or None")
+    return 1 if nifty_change >= NIFTY_DAY_MIN_PCT else -1 if nifty_change <= -NIFTY_DAY_MIN_PCT else 0
 
 
 def against_market(pick: Mapping, market: int | None) -> bool:
@@ -383,7 +372,7 @@ def score_day(key: str, bars: list, ctxs: list, i: int, stretch: dict, *, nifty_
 
 def rank(bars_by_key: Mapping[str, list], session: date, *, events_by_name: Mapping[str, list[dict]], params: dict,
          cfg: Settings, nifty_key: str = "NIFTY_50", prefer: str | None = SIDE_PREFER,
-         market_source: str | None = MARKET_SOURCE, market_mode: str | None = MARKET_MODE) -> dict:
+         market_mode: str | None = MARKET_MODE) -> dict:
     """{picks, universe, skipped, nifty_change_pct, market}: every name whose last stored bar is ``session`` is ranked;
     ties by symbol so the same bars give the same list. T-3215: the market's side is weighed (market_order) before the
     top ``top_n`` are kept, and a kept pick against it says so."""
@@ -408,7 +397,7 @@ def rank(bars_by_key: Mapping[str, list], session: date, *, events_by_name: Mapp
         if pick is not None:
             picks.append(pick)
     picks.sort(key=lambda p: (-p["score"], p["symbol"]))
-    market = market_way(market_source, [(b.session, b.close) for b in nifty], after, nifty_change)
+    market = market_way(nifty_change) if market_mode else None
     kept = market_order(picks, market, market_mode)[:cfg.top_n]
     mark_stretched(kept, cfg.stretched_flag_from_ema20_pct)
     side = MARKET_WORDS.get(market) if market is not None else None
@@ -416,11 +405,10 @@ def rank(bars_by_key: Mapping[str, list], session: date, *, events_by_name: Mapp
         p["rank"] = i
         p["against_market"] = against_market(p, market)
         if p["against_market"]:
-            p["reasons"].append(f"against the market: NIFTY's day and week trend is {side}, so it is listed after the picks with it"
-                                if market_source == "trend" else f"against the market: NIFTY moved {side} today, so it is listed after the picks with it")
+            p["reasons"].append(f"against the market: NIFTY moved {side} today, so it is listed after the picks with it")
     return {"picks": kept, "candidates": len(picks), "universe": len(bars_by_key), "skipped": skipped,
             "nifty_change_pct": None if nifty_change is None else round(nifty_change, 2),
-            "market": {"source": market_source, "mode": market_mode, "way": market, "words": side or "not read"}}
+            "market": {"mode": market_mode, "way": market, "words": side or "not weighed"}}
 
 
 # ── evidence (pure) ────────────────────────────────────────────────────────────────────────────────────────────────
