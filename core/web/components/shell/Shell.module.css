@@ -73,11 +73,14 @@
 /* T-3092 / T-3102 (gate 6 Nov: in the header's tail they arrived after the first paint, wrapped the row and pushed the page
    17 px, CLS 0.14 at 1920): the signs only the browser knows lie at the strip's right end, over a critical notice too,
    so their arrival moves nothing; the strip's words and the notice's keep clear of them */
-.signs { position: absolute; z-index: 61; top: 0; right: 6px; height: 100%; display: flex; align-items: center; gap: 4px; font-size: var(--f12); white-space: nowrap; }
+.signs { position: absolute; z-index: 61; top: 0; right: 6px; width: var(--signs-w); height: 100%; display: flex; flex-direction: row-reverse; justify-content: flex-start; align-items: center; gap: 4px; font-size: var(--f12); white-space: nowrap; pointer-events: none; }
+/* T-1399: the box has one fixed size and the sign known at once (sound) stays at its right edge, so a sign that arrives after the
+   first paint (Chrome alerts) opens to its left and moves nothing; the box lets clicks through to the strip under it */
+.signs > * { pointer-events: auto; }
 .signs:empty { display: none; }
 .mktSlot:has(.signs > *) .mkt { padding-right: var(--signs-room); }
 .mktSlot:has(.signs > *) .critNotice { padding-right: var(--signs-room); }
-.mktSlot { --signs-room: 290px; }
+.mktSlot { --signs-room: 290px; --signs-w: 282px; }
 @media (min-width: 1280px) { .bar .seatHeader { display: none; } }
 .critNotice { position: absolute; z-index: 60; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: max(var(--strip-h), var(--tap-min)); box-sizing: border-box;
   padding: 0 12px; border: 0; border-bottom: 1px solid var(--critL); background: var(--critBg); color: var(--crit); font: inherit; font-size: var(--f12);
@@ -241,7 +244,7 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
    for wrapping (T-3102: their arrival moves nothing). flex-wrap stays as the last resort: a price is never cut. */
 @media (min-width: 1280px) { .mktTable td.implied { white-space: nowrap; } }
 @media (min-width: 1280px) and (max-width: 1519px) {
-  .mktSlot { --signs-room: 80px; }
+  .mktSlot { --signs-room: 80px; --signs-w: 180px; }
   .mktSlot:has(.signs > :nth-child(2)) { --signs-room: 140px; }
   .signs [data-short] { font-size: 0; }
   .signs [data-short]::before { content: attr(data-short); display: inline-block; vertical-align: top; font-size: var(--f12); }
