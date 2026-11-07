@@ -41,6 +41,7 @@ import json
 from collections import defaultdict
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, time, timedelta
+from functools import lru_cache
 from pathlib import Path
 
 TICKET, STUDY = "T-3225", "backtest.tools.groww_orb_replication"
@@ -48,7 +49,7 @@ SYMBOL, ROOT = "NIFTY 50", "NIFTY"
 RANGES = (5, 15, 30, 60)
 KINDS = ("BREAKOUT", "RETEST", "REVERSAL")
 SPAN = ("2020-01-01", "2026-09-30")            # Groww's span
-NOON = time(12, 0)
+NOON_SPEC = "CM_NONCAS.open+165m"              # their "12:00" (noon) as a schedule anchor: 09:15 + 2 h 45 in every era
 SPREAD_SCENARIO_POINTS = 0.5                    # ASSUMED, a scenario only: half a point of spread paid per side
 SOURCE = "https://www.youtube.com/watch?v=A0PszCOfm5s (Trading with Groww, 7 Nov 2026; description and narration)"
 LABEL = "RESEARCH · NIFTY 50 spot points (Kite index bars) · replication of a published study · not a strategy of ours"
@@ -190,14 +191,24 @@ def stats(trades: list, cost_of=None) -> dict:
             "pf": round(pos / neg, 3) if neg > 0 else None, "mean": round(sum(pts) / len(pts), 2)}
 
 
+@lru_cache(maxsize=4096)
+def noon(session: str) -> time:
+    """Their noon cut on ``session`` (``NOON_SPEC`` through shared.session.resolve_time)."""
+    import shared.session
+    return shared.session.resolve_time(NOON_SPEC, date.fromisoformat(session))
+
+
+def before_noon(t: Trade) -> bool:
+    return datetime.fromisoformat(t.entry_at).time() < noon(t.session)
+
+
 FILTERS = {
-    "F1 BREAKOUT|60 range>0.5% entry<12:00":
-        ("BREAKOUT", 60, lambda t: t.range_pct > 0.5 and datetime.fromisoformat(t.entry_at).time() < NOON),
+    "F1 BREAKOUT|60 range>0.5% entry<12:00": ("BREAKOUT", 60, lambda t: t.range_pct > 0.5 and before_noon(t)),
     "F2 RETEST|30 range<=0.5% within 60m":
         ("RETEST", 30, lambda t: t.range_pct <= 0.5 and datetime.fromisoformat(t.entry_at)
          - datetime.fromisoformat(t.first_break_at) <= timedelta(minutes=60)),
-    "F3 REVERSAL|5 entry<12:00": ("REVERSAL", 5, lambda t: datetime.fromisoformat(t.entry_at).time() < NOON),
-    "F3b REVERSAL|5 entry>=12:00": ("REVERSAL", 5, lambda t: datetime.fromisoformat(t.entry_at).time() >= NOON),
+    "F3 REVERSAL|5 entry<12:00": ("REVERSAL", 5, before_noon),
+    "F3b REVERSAL|5 entry>=12:00": ("REVERSAL", 5, lambda t: not before_noon(t)),
 }
 
 
