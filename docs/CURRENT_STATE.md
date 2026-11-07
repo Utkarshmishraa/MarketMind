@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `d2c18e4a` | 7 Nov 09:33 IST | deploy/gate of d2c18e4a, check passed |
-| broker | `d2c18e4a` | 7 Nov 09:33 IST | deploy/gate of d2c18e4a, check passed |
+| ai | `6479264d` | 7 Nov 13:24 IST | deploy/gate of 6479264d, check passed |
+| broker | `6479264d` | 7 Nov 13:24 IST | deploy/gate of 6479264d, check passed |
 | collector | `d2c18e4a` | 7 Nov 09:34 IST | deploy collector d2c18e4a, check passed |
-| ideas | `d2c18e4a` | 7 Nov 09:33 IST | deploy/gate of d2c18e4a, check passed |
-| jobs | `d2c18e4a` | 7 Nov 09:33 IST | deploy/gate of d2c18e4a, check passed |
-| market-data | `d2c18e4a` | 7 Nov 09:33 IST | deploy/gate of d2c18e4a, check passed |
-| trades | `d2c18e4a` | 7 Nov 09:33 IST | deploy/gate of d2c18e4a, check passed |
-| web | `d2c18e4a` | 7 Nov 09:33 IST | deploy/gate of d2c18e4a, check passed |
+| ideas | `6479264d` | 7 Nov 13:24 IST | deploy/gate of 6479264d, check passed |
+| jobs | `6479264d` | 7 Nov 13:24 IST | deploy/gate of 6479264d, check passed |
+| market-data | `6479264d` | 7 Nov 13:24 IST | deploy/gate of 6479264d, check passed |
+| trades | `6479264d` | 7 Nov 13:24 IST | deploy/gate of 6479264d, check passed |
+| web | `6479264d` | 7 Nov 13:24 IST | deploy/gate of 6479264d, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 7 Nov 13:24 IST · `6479264d` · deployed, check passed · every service at 6479264d; no ticket names this commit
 - 7 Nov 09:34 IST · `d2c18e4a` · collector deployed, check passed · collector at d2c18e4a; no ticket names this commit
 - 7 Nov 09:33 IST · `d2c18e4a` · deployed, check passed · T-3131, T-3177, T-3185
 - 7 Nov 02:07 IST · `7b7e1768` · deployed (ai), check passed · ai at 7b7e1768; no ticket names this commit
 - 7 Nov 01:37 IST · `bde29c88` · collector deployed, check passed · collector at bde29c88; no ticket names this commit
-- 7 Nov 01:35 IST · `bde29c88` · collector deployed, check passed · collector at bde29c88; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (86):
