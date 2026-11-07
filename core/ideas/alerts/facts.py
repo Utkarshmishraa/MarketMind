@@ -161,7 +161,7 @@ def levels_reached(row: dict) -> tuple[bool, int]:
     return stop_hit, targets_hit
 
 
-def derived(active: list[dict] | None, now: datetime, cfg: dict, open_ids=frozenset()) -> list[Fact]:
+def derived(active: list[dict] | None, now: datetime, cfg: dict, open_ids=frozenset(), told: dict | None = None) -> list[Fact]:
     """The Desk checks that hold now, one fact per (kind, position). Same rules as alerts-fx.js classify (derived part):
     a stale quote is never used for approach logic; STOP_APPROACHING when the share of the entry-to-stop distance left
     is <= stop_fraction; TARGET_APPROACHING for the next target likewise (target_fraction).
@@ -173,8 +173,10 @@ def derived(active: list[dict] | None, now: datetime, cfg: dict, open_ids=frozen
     the position's own STOP_HIT / TARGET_<n>_HIT a price coming back near that level raised a NEW "approaching" alert
     for a level already reached, and the next tick through it cleared it (3 of the 4 sub-minute flaps). Only levels
     still ahead in the plan are approached: no STOP_APPROACHING / TARGET_APPROACHING after the stop is hit, and the
-    next target is the first one not yet hit (``levels_reached``)."""
+    next target is the first one not yet hit (``levels_reached``).
+    T-3201: ``told`` = {position key: the stop already warned about this session}: the same stop warns once; a stop that moved warns again."""
     ap, out = cfg["approach"], []
+    told = told or {}
     margin = float(ap.get("clear_margin") or 0.0)
     session = now.astimezone(IST).date().isoformat()
 
@@ -206,7 +208,7 @@ def derived(active: list[dict] | None, now: datetime, cfg: dict, open_ids=frozen
             left, denom = sgn * (ltp - stop), max(abs(avg - stop), ltp * ap["min_denominator_pct"])
             hold = held("STOP_APPROACHING", key)
             line = ap["stop_fraction"] + (margin if hold else 0.0)
-            if (left > 0 or hold) and denom > 0 and left / denom <= line:
+            if (left > 0 or hold) and denom > 0 and left / denom <= line and (hold or told.get(key) != stop):
                 out.append(Fact(kind="STOP_APPROACHING", severity="action", producer_ref="", data_as_of=as_of,
                                 data_source="quote", detail={"stop": stop, "ltp": ltp}, **base))
         targets = sorted((t for t in (_num(x) for x in (r.get("targets") or [])) if t is not None), key=lambda t: sgn * t)
@@ -223,20 +225,20 @@ def derived(active: list[dict] | None, now: datetime, cfg: dict, open_ids=frozen
 
 # ── T-1335: the liquidity watch (owner 22 Oct 2026 13:45: "it should be kept under check and watch for liquidity") ───
 # Inputs come from the monitor worker pass (monitor._exit_values: every open option leg judged with risk.yaml
-# option_quality from the ONE batched quote read). LIQUIDITY_WORSENED (action): an open leg's live quote is thin (spread
-# past the limit, volume / OI under it) or has no bid; it stays open until a FRESH read is better than the limits by
-# alerts.yaml liquidity_hysteresis.clear_margin (UNCALIBRATED, ADVISORY), then clears and LIQUIDITY_IMPROVED (info: good
-# news on a leg, nothing to do) fires. A read that is not fresh (stale copy, too old, pending, backoff) or that could not
+# option_quality from the ONE batched quote read). T-3201 (2-6 Nov: 61 of the owner's alerts, nearly all a spread of 2-3 % on a
+# 2 % limit, or the read itself failing): the leg's exit read is a field of its state line (``exit_read``), and
+# LIQUIDITY_WORSENED (action) sounds only when the leg crosses into hard to exit: no bid, or a spread past
+# alerts.yaml liquidity_hysteresis.hard_spread_factor x the limit (UNCALIBRATED, ADVISORY); it stays open until a FRESH read is
+# back under that line by clear_margin, then clears in silence. A read that is not fresh (stale copy, too old, pending, backoff) or that could not
 # judge the contract (T-3111: NO_QUOTE: 6 Nov 10:35:13 all 6 open legs read "contract not found", cleared 66 s later) says
-# nothing about the book: it HOLDS an open alert with the reason and age, never opens one and never fires IMPROVED.
+# nothing about the book: it HOLDS an open alert with the reason and age and never opens one.
 # T-3111: only an open leg is watched. An idea card's liquidity is judged on the card (desk_action.liquidity_check): the
 # old idea branch took the card's title ("NEW IDEA · ULTRACEMCO", "APPROACHING · HAVELLS NOV 1080 CE") at action tier for
 # a contract nobody held. A title comes from the alert's kind, never from an inbox row.
 LIQUIDITY_WATCH = "LIQUIDITY_WATCH"
-LIQUIDITY_WORSENED, LIQUIDITY_IMPROVED = "LIQUIDITY_WORSENED", "LIQUIDITY_IMPROVED"
-LIQUIDITY_KINDS = (LIQUIDITY_WORSENED, LIQUIDITY_IMPROVED)
-LIQUIDITY_WORDS = {LIQUIDITY_WORSENED: "Harder to exit", LIQUIDITY_IMPROVED: "Easier to exit"}
-LIQUIDITY_SEVERITY = {LIQUIDITY_WORSENED: "action", LIQUIDITY_IMPROVED: "info"}
+LIQUIDITY_WORSENED = "LIQUIDITY_WORSENED"
+LIQUIDITY_KINDS = (LIQUIDITY_WORSENED,)
+HARD_TO_EXIT_WORDS = "Hard to exit"
 NO_BID_REASON = "no two-sided bid/ask"   # liquidity._judge's words for a contract that was found and has no real book
 
 
@@ -245,10 +247,18 @@ def _quote_facts(q: dict) -> dict:
                                   "minutes_since_last_trade")} | {"limits": q.get("limits"), "reasons": q.get("reasons")}
 
 
-def liquidity_worse(q: dict) -> bool:
-    """A judged quote (liquidity.build_quote) past a limit: THIN, or no bid to sell into."""
-    bid = _num(q.get("bid"))
-    return q.get("verdict") == "THIN" or bid is None or bid <= 0
+def hard_to_exit(q: dict, factor: float) -> bool:
+    """A judged quote (liquidity.build_quote) with no bid to sell into, or a spread past ``factor`` x the limit. Volume or open interest under its limit with a tight spread is thin, not hard to leave."""
+    spread, limit = _num(q.get("spread_pct")), _num((q.get("limits") or {}).get("max_spread_pct"))
+    return not (_num(q.get("bid")) or 0) > 0 or (spread is not None and limit is not None and spread > limit * factor)
+
+
+def exit_read(q: dict | None, factor: float) -> str:
+    """The word on the position's state line, from one judged quote: never a guess when the read says nothing."""
+    q = q if isinstance(q, dict) else {}
+    if not q or read_failed(q):
+        return "exit read not known"
+    return "hard to exit" if hard_to_exit(q, factor) else "thin" if q.get("verdict") == "THIN" else "easy to exit"
 
 
 def read_failed(q: dict) -> bool:
@@ -257,14 +267,10 @@ def read_failed(q: dict) -> bool:
     return q.get("verdict") == "NO_QUOTE" and not any(str(r).startswith(NO_BID_REASON) for r in q.get("reasons") or [])
 
 
-def liquidity_clear(q: dict, margin: float) -> bool:
-    """Better than every limit by ``margin`` (a share of the limit): spread <= max * (1 - m), volume and OI >= min * (1 + m)."""
-    lim = q.get("limits") or {}
-    spread, vol, oi = _num(q.get("spread_pct")), _num(q.get("volume_lots")), _num(q.get("oi_lots"))
-    mx, mv, mo = _num(lim.get("max_spread_pct")), _num(lim.get("min_volume_lots")), _num(lim.get("min_oi_lots"))
-    if q.get("verdict") != "OK" or None in (spread, vol, oi, mx, mv, mo) or not (_num(q.get("bid")) or 0) > 0:
-        return False
-    return spread <= mx * (1 - margin) and vol >= mv * (1 + margin) and oi >= mo * (1 + margin)
+def liquidity_clear(q: dict, margin: float, factor: float) -> bool:
+    """Back under the hard-to-exit line by ``margin`` (a share of it), with a bid: a spread sitting on the line stays one alert."""
+    spread, limit = _num(q.get("spread_pct")), _num((q.get("limits") or {}).get("max_spread_pct"))
+    return (_num(q.get("bid")) or 0) > 0 and spread is not None and limit is not None and spread <= limit * factor * (1 - margin)
 
 
 def _reason_kinds(q: dict) -> frozenset[str]:
@@ -294,6 +300,7 @@ def liquidity_watch(subjects: list[dict] | None, now: datetime, cfg: dict, open_
     Such a leg opens WORSENED again only on a material step (material_step, alerts.yaml liquidity_hysteresis.refire_step)."""
     margin = float((cfg.get("liquidity") or {}).get("clear_margin") or 0.0)
     step = float((cfg.get("liquidity") or {}).get("refire_step") or 0.0)
+    factor = float((cfg.get("liquidity") or {}).get("hard_spread_factor") or 1.0)
     known = known or {}
     session = now.astimezone(IST).date().isoformat()
     out: list[Fact] = []
@@ -309,20 +316,19 @@ def liquidity_watch(subjects: list[dict] | None, now: datetime, cfg: dict, open_
                     data_as_of=parse_time(q.get("as_of")), data_source="quote")
 
         def fact(kind: str, detail: dict) -> Fact:
-            return Fact(kind=kind, severity=LIQUIDITY_SEVERITY[kind], detail=detail,
-                        title=f"{LIQUIDITY_WORDS[kind]} · {name}" if name else LIQUIDITY_WORDS[kind], **base)
+            return Fact(kind=kind, severity="action", detail=detail,
+                        title=f"{HARD_TO_EXIT_WORDS} · {name}" if name else HARD_TO_EXIT_WORDS, **base)
         if not s.get("fresh") or read_failed(q):
             if worsened_id in open_ids:   # hold, never clear on a read that says nothing about the book
                 why = s.get("why") or "; ".join(str(r) for r in q.get("reasons") or []) or "no usable quote"
                 out.append(fact(LIQUIDITY_WORSENED, {"read": "UNAVAILABLE", "reason": why, "age_s": s.get("age_s")}))
             continue
         detail = {"read": "FRESH", "age_s": s.get("age_s"), **_quote_facts(q)}
-        if worsened_id in open_ids and not liquidity_clear(q, margin):
+        if worsened_id in open_ids and not liquidity_clear(q, margin, factor):
             out.append(fact(LIQUIDITY_WORSENED, detail))
-        elif worsened_id not in open_ids and liquidity_worse(q):
+        elif worsened_id not in open_ids and hard_to_exit(q, factor):
             if subject not in known or material_step(q, known[subject], step):
                 out.append(fact(LIQUIDITY_WORSENED, detail))
         elif worsened_id in open_ids:
             clears.append(worsened_id)
-            out.append(fact(LIQUIDITY_IMPROVED, detail))
     return out, clears

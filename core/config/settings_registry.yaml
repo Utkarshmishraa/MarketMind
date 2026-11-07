@@ -6715,7 +6715,6 @@ settings:
       STOP_APPROACHING: 1800
       TARGET_APPROACHING: 1800
       LIQUIDITY_WORSENED: 1800
-      LIQUIDITY_IMPROVED: 1800
     cooldown_seconds:
       default: 300
       by_kind:
@@ -6726,7 +6725,6 @@ settings:
         TARGET_APPROACHING: 900
         EARLY_EXIT_WARNING: 3600
         LIQUIDITY_WORSENED: 900
-        LIQUIDITY_IMPROVED: 900
         PULLBACK_HOLDING: 0
         PULLBACK_FAILING: 0
         PULLBACK_UNCLEAR: 0
@@ -8115,11 +8113,11 @@ settings:
   default:
     clear_margin: 0.1
     refire_step: 0.5
+    hard_spread_factor: 2.0
   label: 'Liquidity watch: clear buffer'
-  meaning: 'An open "harder to exit" alert on an option position clears, and "easier to exit" fires, only when a fresh
-    live quote beats every option_quality limit by this share of it (spread at most 90% of the maximum, volume and open
-    interest at least 110% of the minimum at 0.1), so a spread sitting on the limit raises one alert instead of one per
-    poll. A thin idea card says "easier to exit" on the same rule. refire_step (T-2002): a position whose thin read you
+  meaning: 'T-3201: a held option leg sounds "hard to exit" only with no bid, or a fresh spread past hard_spread_factor x the option_quality limit; every other read is a word on its state line. The alert clears in silence
+    when a fresh quote is back under that line by clear_margin of it, so a spread sitting on the line raises one alert instead of one per
+    poll. refire_step (T-2002): a position whose thin read you
     were already told (an earlier alert that cleared, or the thin quote its idea was shown with) alerts again only when
     the spread rose by this share of that read (0.5 = +50%), the bid vanished or another limit is past.'
   unit: fraction of each option_quality limit

@@ -67,8 +67,9 @@ retired:
   # shared/contracts/alert_types.py), and alert_budget refuses a retired type in any tier.
   # R-083 / T-253: LIMIT_STOP_ADVISED, LIMIT_LOSS_EXIT (the rupee budget is sizing information, never a stop).
   # T-400 / T-882 / T-887 / T-890 (owner 16 Oct 2026: no personal rules): the daily budget and daily loss limit types.
+  # T-3201: LIQUIDITY_IMPROVED: a word on the position's state line now.
   events: [LIMIT_STOP_ADVISED, LIMIT_LOSS_EXIT, DAILY_BUDGET_USED, DAILY_BUDGET_LOW, DAILY_LIMIT_NEAR,
-           DAILY_LIMIT_REACHED, DAILY_LIMIT_HIT]
+           DAILY_LIMIT_REACHED, DAILY_LIMIT_HIT, LIQUIDITY_IMPROVED]
 
 idea_flow:
   # T-3092 (owner 6 Nov 2026: "have some mechanism in place to control the flow but dont block them all"). Every idea always
@@ -184,7 +185,6 @@ service:
     STOP_APPROACHING: 1800
     TARGET_APPROACHING: 1800
     LIQUIDITY_WORSENED: 1800        # T-1335: refreshed on every worker pass while it holds; history 30 min after the last
-    LIQUIDITY_IMPROVED: 1800        # T-1335: never cleared by a pass (a one-off note), history after 30 min
   cooldown_seconds:                 # after an alert ended (expired / condition cleared), the same kind on the same subject
     default: 300                    # is suppressed this long (recorded, never shown); CRITICAL and escalation ignore it
     by_kind:
@@ -195,7 +195,6 @@ service:
       TARGET_APPROACHING: 900
       EARLY_EXIT_WARNING: 3600
       LIQUIDITY_WORSENED: 900
-      LIQUIDITY_IMPROVED: 900
       # Owner 7 Nov 2026: a change of read always sounds, even back to a read seen earlier in the session
       PULLBACK_HOLDING: 0
       PULLBACK_FAILING: 0
@@ -235,10 +234,9 @@ approach_hysteresis:
   clear_margin: 0.05
 
 # T-1335 (owner 22 Oct 13:45: "it should be kept under check and watch for liquidity"): hysteresis of the liquidity
-# watch (ideas/alerts/facts.liquidity_watch). An open LIQUIDITY_WORSENED alert (an open option leg whose fresh
-# quote is past a risk.yaml option_quality limit, or has no bid) clears, and LIQUIDITY_IMPROVED fires, only when a FRESH
-# read beats every limit by this share of it (spread <= max x (1 - m), volume and OI >= min x (1 + m)); a thin idea
-# card's IMPROVED needs the same. A spread sitting on the limit therefore raises one alert, not one per poll.
+# watch (ideas/alerts/facts.liquidity_watch). T-3201 (2-6 Nov: 61 of the owner's alerts): every other leg's exit read is a word on its state line.
+# An open LIQUIDITY_WORSENED alert (an open option leg with no bid, or a fresh spread past hard_spread_factor x the risk.yaml
+# option_quality limit) clears in silence only when a FRESH read is back under that line by this share of it. A spread sitting on the line raises one alert, not one per poll.
 # Presentation bookkeeping, no market rule: UNCALIBRATED first guess, ADVISORY (nothing is blocked or approved by it).
 # An invalid value uses 0 (clears at the limit itself, never keeps an alert open).
 # T-2002 (live 26 Oct: 60 of 92 shown alerts were LIQUIDITY_WORSENED, IREDA 10x on a spread flapping around the 2%
@@ -248,6 +246,7 @@ approach_hysteresis:
 liquidity_hysteresis:
   clear_margin: 0.1
   refire_step: 0.5
+  hard_spread_factor: 2.0   # T-3201: first guess: of the spreads held on 2-6 Nov, 2.06-3.33 % on a 2 % limit were all still traded; only 6.22 % read hard. UNCALIBRATED, ADVISORY; invalid = 1
 
 # T-2037 (owner 26 Oct: alerts piled up after a position closed): a closed position's open alerts (and its linked idea's)
 # become history (POSITION_CLOSED) on the Tracker's PERSONAL_CLOSED event; as a backstop the monitor worker pass also

@@ -42,7 +42,7 @@ def annotate(conn, alerts: list[dict], now: datetime) -> list[dict]:
 
 
 # T-1270: alert kinds the service raises with no inbox row behind them, listed in the feed so the Desk shows them
-# (MONITORING_FAILED: the monitor pass, subject monitor:desk; T-1335 LIQUIDITY_WORSENED / LIQUIDITY_IMPROVED: the
+# (MONITORING_FAILED: the monitor pass, subject monitor:desk; T-1335 LIQUIDITY_WORSENED: the
 # liquidity watch, on the position; T-1041 ENTRY_DETECTED: a link entered; T-2126 SERVICE_DOWN: the
 # watchdog's service incidents, alerts/ops_facts.py, with their compact ``service`` block). Read-only; firing is unchanged.
 # T-3092: an idea's notification has its row here too: its inbox card (pending or held) is a queue row, not a feed row.

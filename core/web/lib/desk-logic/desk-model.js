@@ -58,10 +58,10 @@
       const und = String(a.symbol || 'the underlying'), lvl = levelWord(d.invalidation), close = levelWord(d.underlying);
       return `idea cancelled: ${und} broke ${lvl || 'its stop level (level not reported)'}${close ? ` (closed ${close})` : ''}`;
     }
-    if (kind === 'LIQUIDITY_WORSENED' || kind === 'LIQUIDITY_IMPROVED') {
+    if (kind === 'LIQUIDITY_WORSENED') {
       // alerts/facts.liquidity_watch: detail = the judged quote (read FRESH) or why no fresh read holds it (UNAVAILABLE)
       const lim = d.limits || {}, n = v => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
-      const head = kind === 'LIQUIDITY_WORSENED' ? 'harder to exit' : 'easier to exit';
+      const head = 'hard to exit';
       if (d.read === 'UNAVAILABLE') return `${head}: still open, no fresh quote (UNAVAILABLE: ${d.reason || 'reason not reported'}${n(d.age_s) !== null ? `; last quote ${Math.round(d.age_s)} s old` : ''})`;
       const bits = [n(d.bid) !== null && n(d.bid) > 0 ? `bid ${F.price(n(d.bid))}` : 'no bid',
         n(d.spread_pct) !== null ? `spread ${n(d.spread_pct).toFixed(1)}%${n(lim.max_spread_pct) !== null ? ` (max ${n(lim.max_spread_pct)}%)` : ''}` : null,

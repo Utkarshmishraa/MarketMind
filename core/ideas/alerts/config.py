@@ -63,6 +63,16 @@ def liquidity_margin(raw: dict) -> float:
     return float(value)
 
 
+def liquidity_hard_factor(raw: dict) -> float:
+    """T-3201: alerts.yaml ``liquidity_hysteresis.hard_spread_factor`` (UNCALIBRATED, ADVISORY): a held leg is hard to exit when its fresh spread is past this many times the option_quality limit, or it has no bid.
+    Missing or invalid = 1 (any spread past the limit sounds: a config error never hides an alert)."""
+    block = raw.get("liquidity_hysteresis") if isinstance(raw, dict) else None
+    value = block.get("hard_spread_factor") if isinstance(block, dict) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 1:
+        return 1.0
+    return float(value)
+
+
 def liquidity_refire_step(raw: dict) -> float:
     """T-2002: alerts.yaml ``liquidity_hysteresis.refire_step`` (UNCALIBRATED, ADVISORY): a position leg whose thin
     read the user was already told (an earlier firing that cleared, or the thin quote its idea was shown with) re-opens
@@ -117,7 +127,7 @@ def parse(raw: dict) -> dict:
             raise AlertServiceConfigError(f"service.supersedes.{kind} lists itself")
     return {"ttl": ttl, "ttl_by_kind": by_kind, "cooldown": cooldown, "supersedes": supersedes,
             "approach": approach, "liquidity": {"clear_margin": liquidity_margin(raw),
-                                                "refire_step": liquidity_refire_step(raw)}, "overdue_minutes": overdue,
+                                                "refire_step": liquidity_refire_step(raw), "hard_spread_factor": liquidity_hard_factor(raw)}, "overdue_minutes": overdue,
             "close_absent_grace_s": close_absent_grace(raw), "error": None}
 
 
@@ -125,7 +135,7 @@ def safe(error: str) -> dict:
     """The values used when the block is invalid: nothing is suppressed, nothing expires before the critical TTL."""
     return {"ttl": {t: SAFE_TTL_SECONDS for t in TIERS}, "ttl_by_kind": {},
             "cooldown": {"default": 0.0, "by_kind": {}}, "supersedes": {}, "approach": {**SAFE_APPROACH, "clear_margin": 0.0},
-            "liquidity": {"clear_margin": 0.0, "refire_step": 0.0}, "overdue_minutes": SAFE_OVERDUE_MINUTES,
+            "liquidity": {"clear_margin": 0.0, "refire_step": 0.0, "hard_spread_factor": 1.0}, "overdue_minutes": SAFE_OVERDUE_MINUTES,
             "close_absent_grace_s": None, "error": error}
 
 

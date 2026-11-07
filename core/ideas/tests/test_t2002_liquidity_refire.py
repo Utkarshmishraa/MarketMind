@@ -43,17 +43,17 @@ def _worsened(store: IdeaStore, pos: str) -> list[dict]:
 
 def test_a_spread_flapping_around_the_limit_alerts_once_until_a_material_step(tmp_path):
     store = _store(tmp_path)
-    for n in range(30):   # 2.48% / 1.5% every 10 minutes for 5 hours (old code: a re-fire after every cooldown)
+    for n in range(30):   # T-3201: past the hard-to-exit line (2 x the 2% limit): 4.96% / 1.5% every 10 minutes for 5 hours (old code: a re-fire after every cooldown)
         at_ = T0 + timedelta(minutes=10 * n)
         with store.connect() as conn:
-            service.report_liquidity_in(conn, [_leg("P1", 2.48 if n % 2 == 0 else 1.5, at_)], at_)
+            service.report_liquidity_in(conn, [_leg("P1", 4.96 if n % 2 == 0 else 1.5, at_)], at_)
     (alert,) = _worsened(store, "P1")
     assert alert["fire_no"] == 1
     history = [h for h in default_source(store)(DAY) if h["event_type"] == LIQUIDITY_WORSENED]
     assert len(history) == 1
-    at_ = T0 + timedelta(minutes=310)   # +50% of the told 2.48% spread: a material step re-fires
+    at_ = T0 + timedelta(minutes=310)   # +50% of the told 4.96% spread: a material step re-fires
     with store.connect() as conn:
-        service.report_liquidity_in(conn, [_leg("P1", 3.8, at_)], at_)
+        service.report_liquidity_in(conn, [_leg("P1", 7.6, at_)], at_)
     (alert,) = _worsened(store, "P1")
     assert alert["fire_no"] == 2
 
@@ -67,17 +67,17 @@ def test_a_leg_whose_idea_was_thin_when_shown_is_not_told_again(tmp_path):
                           position_id="P2", at=T0.isoformat(), reason="auto", by="auto-link")
     with store.connect() as conn:
         conn.execute("INSERT INTO idea_alert_snapshots (event_id, idea_id, mode, first_shown_at, spread_pct,"
-                     " quote_verdict) VALUES ('s2','i2','LIVE',?,2.48,'THIN')", (T0.isoformat(),))
-        service.report_liquidity_in(conn, [_leg("P2", 2.5, T0 + timedelta(minutes=1))], T0 + timedelta(minutes=1))
+                     " quote_verdict) VALUES ('s2','i2','LIVE',?,4.96,'THIN')", (T0.isoformat(),))
+        service.report_liquidity_in(conn, [_leg("P2", 5.0, T0 + timedelta(minutes=1))], T0 + timedelta(minutes=1))
     assert _worsened(store, "P2") == []
     at_ = T0 + timedelta(minutes=2)
     with store.connect() as conn:
-        service.report_liquidity_in(conn, [_leg("P2", 4.0, at_)], at_)
+        service.report_liquidity_in(conn, [_leg("P2", 8.0, at_)], at_)
     assert [a["fire_no"] for a in _worsened(store, "P2")] == [1]
 
 
 def test_a_leg_never_told_still_alerts_at_once(tmp_path):
     store = _store(tmp_path)
     with store.connect() as conn:
-        service.report_liquidity_in(conn, [_leg("P3", 2.3, T0)], T0)
+        service.report_liquidity_in(conn, [_leg("P3", 4.5, T0)], T0)
     assert [a["fire_no"] for a in _worsened(store, "P3")] == [1]

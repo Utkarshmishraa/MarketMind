@@ -17,7 +17,7 @@ import pytest
 from ideas import alert_history
 from ideas.alert_history import AlertHistory, default_source, default_states, idea_contracts
 from ideas.alerts import service
-from ideas.alerts.facts import LIQUIDITY_IMPROVED, LIQUIDITY_WORSENED
+from ideas.alerts.facts import LIQUIDITY_WORSENED
 from ideas.ideas import liquidity, monitor, quiet_log
 from ideas.ideas.store import IdeaStore
 from ideas.inbox import ALERT_ONLY, LAPSED, hold_note
@@ -64,15 +64,12 @@ def test_an_idea_card_never_raises_a_liquidity_alert_whatever_its_first_quote(st
         assert _alerts(conn) == {}, "old code: LIQUIDITY_IMPROVED at action tier with the notice's title"
 
 
-def test_a_legs_titles_come_from_the_kind_and_improved_is_info(store):
+def test_a_legs_title_comes_from_the_kind(store):
     with store.connect() as conn:
-        service.report_liquidity_in(conn, [_leg(_quote(3.0, verdict="THIN"))], T0)
-        service.report_liquidity_in(conn, [_leg(_quote(1.0))], T0 + timedelta(minutes=1))
+        service.report_liquidity_in(conn, [_leg(_quote(5.0, verdict="THIN"))], T0)
         got = _alerts(conn)
-    assert got[LIQUIDITY_WORSENED]["title"] == "Harder to exit · SIMULATED X NOV 100 CE"
+    assert got[LIQUIDITY_WORSENED]["title"] == "Hard to exit · SIMULATED X NOV 100 CE"
     assert got[LIQUIDITY_WORSENED]["severity"] == "action"
-    assert got[LIQUIDITY_IMPROVED]["title"] == "Easier to exit · SIMULATED X NOV 100 CE"
-    assert got[LIQUIDITY_IMPROVED]["severity"] == "info", "old code: action tier for good news nobody must act on"
 
 
 # ── item 2: our failed read is not a thin book ──────────────────────────────────────────────────────────────────────
@@ -88,11 +85,11 @@ def test_a_failed_read_never_opens_harder_to_exit(store):
 
 def test_a_failed_read_holds_an_open_alert_and_never_clears_it(store):
     with store.connect() as conn:
-        service.report_liquidity_in(conn, [_leg(_quote(3.0, verdict="THIN"))], T0)
+        service.report_liquidity_in(conn, [_leg(_quote(5.0, verdict="THIN"))], T0)
         service.report_liquidity_in(conn, [_leg(NOT_FOUND)], T0 + timedelta(minutes=1))
         got = _alerts(conn)
     assert got[LIQUIDITY_WORSENED]["state"] == "FIRING" and got[LIQUIDITY_WORSENED]["detail"]["read"] == "UNAVAILABLE"
-    assert "contract not found" in got[LIQUIDITY_WORSENED]["detail"]["reason"] and LIQUIDITY_IMPROVED not in got
+    assert "contract not found" in got[LIQUIDITY_WORSENED]["detail"]["reason"]
 
 
 def test_a_real_no_bid_with_a_good_lookup_still_fires(store):

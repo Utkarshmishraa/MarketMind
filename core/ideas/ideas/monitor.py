@@ -1456,6 +1456,8 @@ async def _exit_values(state: dict, quotes, now: datetime, watch: bool = False) 
     except Exception as exc:  # noqa: BLE001 - every row then says why (labelled LTP fallback)
         answers, failed = {}, f"option quote read failed ({type(exc).__name__})"
     limits = option_quality()
+    from ideas.alerts import config as alert_config, facts as alert_facts
+    hard_factor = float((alert_config.load().get("liquidity") or {}).get("hard_spread_factor") or 1.0)
     missing = failed or "no live quote came back for this contract in this read"
     for row in rows:
         answer = (answers or {}).get(str(row["tradingsymbol"]).upper())
@@ -1477,6 +1479,7 @@ async def _exit_values(state: dict, quotes, now: datetime, watch: bool = False) 
             built["facts"] = liquidity.quote_facts(built)
         row["exit_liquidity"] = {"facts": built["facts"], "as_of": built.get("as_of"), "source": built.get("source"),
                                  "verdict": built.get("verdict")}
+        row["exit_read"] = alert_facts.exit_read(built if quote else None, hard_factor)   # T-3201: a field of the position's state line
         key = str(row.get("position_id") or row.get("key") or "")
         if key:
             state["liquidity_watch"].append(_watch_subject(

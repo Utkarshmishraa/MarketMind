@@ -34,7 +34,7 @@ SPEC_7_6 = {
     # Owner 7 Nov 2026: not a MASTER-SPEC 7.6 row; a held leg's dip to its 20 EMA, then each change of the AI's read
     "pullback_read": {"kinds": ("PULLBACK_READ", "PULLBACK_HOLDING", "PULLBACK_FAILING", "PULLBACK_UNCLEAR"),
                       "producer": "Tracker trades/pullback_read.py -> inbox -> facts.from_inbox"},
-    "liquidity_change": {"kinds": ("LIQUIDITY_WORSENED", "LIQUIDITY_IMPROVED"),
+    "liquidity_change": {"kinds": ("LIQUIDITY_WORSENED",),
                          "producer": "liquidity watch facts.liquidity_watch (monitor worker) -> service.report_liquidity_in"},
     # T-1041 (approve-to-track AT-7): not a MASTER-SPEC 7.6 row; a quiet ACTION when a tracked idea's buy is linked
     # T-2001: a buy of a held-by-backtest or thin-when-shown idea is one CRITICAL ENTRY_AGAINST_EVIDENCE instead

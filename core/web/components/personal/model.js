@@ -579,8 +579,16 @@ export function openCardView(p = {}, ctx = {}, chip = {}) {
     now: {text: isNum(p.ltp) ? exactMoney(p.ltp) : DASH, stale: Boolean(priceStatus.stale),
       title: titleJoin(isOption(p) ? 'Premium now' : 'Price now', priceStatus.closed && priceStatus.title ? null : priceStatus.text, priceStatus.title)},
     stop, risk: riskWords(stop.risk), atOpen: atOpenText(p.at_open, p), chips: cardChips(p, ctx, chip),
-    pnl: pnlEstimate(p), booked: bookedWords(p, ctx.strip?.view),
+    pnl: pnlEstimate(p), booked: bookedWords(p, ctx.strip?.view), stateLine: stateLineOf(p, ctx.feed),
   };
+}
+
+/** T-3194 / T-3201: the position's one state line, with its exit read from the shell's alerts feed (one word; a sound only when it crosses into hard to exit). */
+export function stateLineOf(p = {}, feed = null) {
+  if (!p.state_line) return null;
+  const rows = Array.isArray(feed?.data?.active) ? feed.data.active : [];
+  const row = rows.find(r => r && r.position_id != null && r.position_id === p.position_id);
+  return row?.exit_read ? `${p.state_line} · ${row.exit_read}` : p.state_line;
 }
 
 /** T-3177: what the page's figures are called: "Today", or off-market and before the open the session they belong to. */

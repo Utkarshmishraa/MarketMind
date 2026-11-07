@@ -158,7 +158,7 @@
   // T-905 / SSOT-04: a copy of config/alerts.yaml retired.events (the one home, also read by the Tracker);
   // tests/test_t905_alert_types.js fails when they differ. LIMIT_STOP_ADVISED (retired R-083) was missing here.
   const RETIRED_ALERT_TYPES = Object.freeze(['LIMIT_STOP_ADVISED', 'LIMIT_LOSS_EXIT', 'DAILY_BUDGET_USED', 'DAILY_BUDGET_LOW',
-    'DAILY_LIMIT_NEAR', 'DAILY_LIMIT_REACHED', 'DAILY_LIMIT_HIT']);
+    'DAILY_LIMIT_NEAR', 'DAILY_LIMIT_REACHED', 'DAILY_LIMIT_HIT', 'LIQUIDITY_IMPROVED']);
   const retiredAlert = a => RETIRED_ALERT_TYPES.includes(String(a && a.event_type || '').toUpperCase());
   // T-1270: the two alert kinds the one alert service raises itself (orchestrator/alerts/kinds.py, T-1187). Their feed
   // row carries the service's `kind`, `severity` and `alert_detail` (alerts/feed.py); the inbox event type of an
@@ -167,8 +167,7 @@
     SIGNAL_INVALIDATED: Object.freeze({label: 'Idea cancelled', css: 'k-signal-invalidated'}),
     MONITORING_FAILED: Object.freeze({label: 'Monitoring failed', css: 'k-monitoring-failed'}),
     // T-1335 (owner 22 Oct: "kept under check and watch for liquidity"): the liquidity watch, on the position or idea card
-    LIQUIDITY_WORSENED: Object.freeze({label: 'Harder to exit', css: 'k-liquidity-worsened'}),
-    LIQUIDITY_IMPROVED: Object.freeze({label: 'Easier to exit', css: 'k-liquidity-improved'}),
+    LIQUIDITY_WORSENED: Object.freeze({label: 'Hard to exit', css: 'k-liquidity-worsened'}),
   });
   const serviceKindOf = a => { const k = String(a && a.kind || '').toUpperCase(); return SERVICE_ALERT_KINDS[k] ? k : ''; };
   function groupAlerts(list, windowSeconds, opts) {

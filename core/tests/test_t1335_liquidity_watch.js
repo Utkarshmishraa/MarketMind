@@ -18,17 +18,15 @@ const WORSE = {event_id: 'liq-w', event_type: 'LIQUIDITY_WORSENED', kind: 'LIQUI
   position_id: 'P1', tradingsymbol: 'SIMX26OCT100CE', category: 'PERSONAL_TRADE', status: 'ALERT_ONLY', event_at: at(30),
   alert_detail: {read: 'FRESH', age_s: 4, verdict: 'THIN', bid: 9.0, spread_pct: 5.26, volume_lots: 240, oi_lots: 900, limits}};
 const HELD = {...WORSE, alert_detail: {read: 'UNAVAILABLE', reason: 'STALE_CACHE copy of an earlier read (a fresh read is being fetched)', age_s: 95}};
-const BETTER = {event_id: 'liq-i', event_type: 'LIQUIDITY_IMPROVED', kind: 'LIQUIDITY_IMPROVED', severity: 'action', alert_key: 'k-i',
+const BETTER = {event_id: 'liq-i', event_type: 'LIQUIDITY_IMPROVED', kind: 'LIQUIDITY_IMPROVED', severity: 'action', alert_key: 'k-i',   // T-3201: stored rows of a retired kind
   idea_id: 'I1', tradingsymbol: 'SIMY26OCT200PE', category: 'OPTION_IDEA', status: 'ALERT_ONLY', event_at: at(10),
   alert_detail: {read: 'FRESH', age_s: 3, verdict: 'OK', bid: 9.95, spread_pct: 1.0, volume_lots: 400, oi_lots: 2000, limits}};
 
 test('liquidity watch kinds have their own labels and plain lines', () => {
-  assert.equal(M.SERVICE_ALERT_KINDS.LIQUIDITY_WORSENED.label, 'Harder to exit');
-  assert.equal(M.SERVICE_ALERT_KINDS.LIQUIDITY_IMPROVED.label, 'Easier to exit');
-  assert.equal(M.serviceAlertText(WORSE), 'harder to exit: bid 9.00 · spread 5.3% (max 2%) · volume 240 lots (min 100) · OI 900 lots (min 500) · quote 4 s old');
-  assert.equal(M.serviceAlertText(BETTER), 'easier to exit: bid 9.95 · spread 1.0% (max 2%) · volume 400 lots (min 100) · OI 2000 lots (min 500) · quote 3 s old');
-  assert.equal(M.serviceAlertText(HELD), 'harder to exit: still open, no fresh quote (UNAVAILABLE: STALE_CACHE copy of an earlier read (a fresh read is being fetched); last quote 95 s old)');
-  assert.match(M.serviceAlertText({...WORSE, alert_detail: {...WORSE.alert_detail, bid: null}}), /^harder to exit: no bid/);
+  assert.equal(M.SERVICE_ALERT_KINDS.LIQUIDITY_WORSENED.label, 'Hard to exit');
+  assert.equal(M.serviceAlertText(WORSE), 'hard to exit: bid 9.00 · spread 5.3% (max 2%) · volume 240 lots (min 100) · OI 900 lots (min 500) · quote 4 s old');
+  assert.equal(M.serviceAlertText(HELD), 'hard to exit: still open, no fresh quote (UNAVAILABLE: STALE_CACHE copy of an earlier read (a fresh read is being fetched); last quote 95 s old)');
+  assert.match(M.serviceAlertText({...WORSE, alert_detail: {...WORSE.alert_detail, bid: null}}), /^hard to exit: no bid/);
   assert.equal(M.tierOfAlert(WORSE), 'action');
 });
 
@@ -46,11 +44,14 @@ test('each alert sits on the row it is about: the position (shared row model), a
   // T-2507 B2: the Desk has no trade row, and the trade's alert is not on its "alerts not on a row" line either
   assert.equal(desk.byKey.has('pos:P1'), false);
   assert.deepEqual(desk.loose.map(g => M.alertKindOf(g.latest)), []);
-  assert.deepEqual(kindsOn('q:e1'), ['LIQUIDITY_IMPROVED']);
-  assert.equal(desk.byKey.get('q:e1').tier, 'action');
+  assert.deepEqual(kindsOn('q:e1'), []);   // T-3201: a stored row of the retired kind shows nowhere
 });
 
-test('the liquidity watch never sounds or raises a banner', () => {
+test('T-3201: crossing into hard to exit makes one sound and no banner; the retired kind makes none', () => {
   const ctx = {fired: new Set(), acked: () => false, quiet: false, flood: false, reduced: false, muted: false, soundReady: true};
-  assert.equal(fx.plan(fx.classify({now: NOW, alerts: [WORSE, BETTER], active: [{position_id: 'P1', key: 'P1'}]}), ctx).length, 0);
+  const planned = fx.plan(fx.classify({now: NOW, alerts: [WORSE, BETTER], active: [{position_id: 'P1', key: 'P1'}]}), ctx);
+  assert.equal(planned.length, 1);
+  assert.equal(planned[0].event, 'HARD_TO_EXIT');
+  assert.equal(planned[0].sound, 'siren');
+  assert.equal(fx.plan(fx.classify({now: NOW, alerts: [BETTER], active: []}), ctx).length, 0);
 });
