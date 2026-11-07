@@ -120,15 +120,8 @@ const Missing = ({section}) => <p className={s.dim} data-state={section.state}>{
 function sectionBody(section) {
   if (section.state !== 'ok' && section.state !== 'slot') return <Missing section={section} />;
   if (section.id === 'ideas') {
-    return (
-      <>
-        <ul className={s.rows}>{section.rows.map(r => (
-          <li key={r.id} data-tone={r.result.tone}><b>{r.name}</b> <span className={s.dim}>{[r.side, r.family, r.when, r.entry !== '—' ? `entry ${r.entry}` : ''].filter(Boolean).join(' · ')}</span><br />{r.result.text}</li>
-        ))}</ul>
-        {section.more ? <p className={s.dim}>{section.more} earlier ideas not shown.</p> : null}
-        <p className={s.dim}>{section.note}</p>
-      </>
-    );
+    // T-3218: the face is one line (open now, how the closed ones ended); the list is the card's drawer (its title)
+    return <><p className={s.lead} data-lead="ideas">{section.lead}</p><p className={s.dim}>{section.note}</p></>;
   }
   if (section.id === 'ask') {
     // T-2475: the button opens the one Ask panel (mounted by the shell) with this page's symbol
@@ -140,6 +133,21 @@ function sectionBody(section) {
     );
   }
   return null;
+}
+
+/** T-3218: the past-ideas card's drawer: its one line, then every idea with how it ended. */
+function ideasDetail(section) {
+  if (section.id !== 'ideas' || section.state !== 'ok') return undefined;
+  return (
+    <div data-testid="research-ideas-detail">
+      <p className={s.lead}>{section.lead}</p>
+      <ul className={s.rows}>{section.rows.map(r => (
+        <li key={r.id} data-tone={r.result.tone}><b>{r.name}</b> <span className={s.dim}>{[r.side, r.family, r.when, r.entry !== '—' ? `entry ${r.entry}` : ''].filter(Boolean).join(' · ')}</span><br />{r.result.text}</li>
+      ))}</ul>
+      {section.more ? <p className={s.dim}>{section.more} earlier ideas not shown.</p> : null}
+      <p className={s.dim}>{section.note}</p>
+    </div>
+  );
 }
 
 /** The research page. `initialParams`: the page's search params (the server's), read once; the URL then leads. */
@@ -156,6 +164,7 @@ export default function ResearchPage({initialParams = {}}) {
     id: section.id, title: section.title, urgency: section.urgency,
     chip: URGENCY_WORDS[section.urgency] ? <span className="ui-chip" data-urgency={section.urgency}>{URGENCY_WORDS[section.urgency]}</span> : null,
     body: <div data-testid={`research-${section.id}`} data-state={section.state}>{sectionBody(section)}</div>,
+    detail: ideasDetail(section),
   }));
   // a stock: the search is its own card (option positions are recorded for the indices only)
   const findCard = {id: 'find', title: 'Find a contract', urgency: 'info',

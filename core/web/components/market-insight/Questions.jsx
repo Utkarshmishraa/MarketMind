@@ -1,5 +1,4 @@
 'use client';
-import EmptyState from '@/components/ui/EmptyState';
 import { useState } from 'react';
 import Link from 'next/link';
 import s from './InsightScreen.module.css';
@@ -14,14 +13,10 @@ import { SmartMoneyBlock } from './SmartMoneyTab';
 import { SignalBlock } from './SignalRadarTab';
 import { visibleStrikes } from './OiAnalyticsTab';
 import { BuildupPill } from './ui';
-import Loading from '@/components/ui/Loading';
-import { ATM_ROWS } from './options-model';
 import { DASH, clamp, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
 import { exactMoney, fixed, signedNumber } from '@/lib/ui-core/money.js';
 import { formatOiLakh } from './oi-format';
-import { addCutWords, doiBar, ivCardFact, ivSmileModel } from './lib/charts';
-import { beforeOpenLine } from '@/lib/ui-core/empty-words.js';
-import { useShellSession } from '@/lib/shell-session';
+import { addCutWords, doiBar, ivSmileModel } from './lib/charts';
 import { axisPct } from '@/lib/chart-scale';
 import { AGREEMENT_NOTE, MODEL_IV_LABEL, PCR_BAND, RULE_MATCH, SCORE_NOTE, UNCALIBRATED, modelIvNote, patternName, patternText } from './lib/labels';
 import { CODES } from '@/lib/plain-words';
@@ -60,32 +55,6 @@ function AnswerCard({ id, ctx, facts, chips = null, drawers = [], extra = null, 
   const st = cardState(query, ctx);
   const teach = TEACH[id] || TEACH.ref;
   const delta = noDelta ? null : SAME_DAY.has(id) ? (ctx.windowText || 'since the first snapshot of the session') : ctx.baselineText;
-  // Card fit (23 Oct): inside a grid card the answer is its facts as rows plus the age / window line; the whole view
-  // (visuals, tables, drawer buttons) is the card's drawer (click its title). Nothing hides behind a 4,000 px scroll.
-  if (ctx.compact && !query?.loading && !query?.error && (!query?.data || (['q2', 'q4'].includes(id) && !ctx.entry))) {
-    return <EmptyState title="No option facts for this index yet" reason="This card fills when the selected index read includes its option facts." today />;
-  }
-  if (ctx.compact) {
-    return (
-      <div className={s.cardQ} data-question-compact={id}>
-        <dl className={s.cardRows} data-testid="mi-facts-compact">
-          {facts.filter(Boolean).map(f => (
-            <div key={f.label} title={f.title || (typeof f.sub === 'string' ? f.sub : undefined)} data-fact={f.id || undefined}>
-              <dt>{f.label}</dt>
-              <dd title={f.title || (typeof f.sub === 'string' ? f.sub : undefined)}>{f.value}</dd>
-              {typeof f.sub === 'string' && f.sub ? <dd className={s.dim} title={f.sub}>{f.sub}</dd> : null}
-            </div>
-          ))}
-        </dl>
-        {/* the age chip last: its width changes ("30 s" -> "1 min") and nothing follows it to be moved */}
-        <p className={s.delta} data-compact-line>
-          <Fresh st={st} data={query?.data} staleAfter={ctx.staleAfter} />
-          {chips || delta ? <span className={s.deltaText} title={delta ? `Δ ${delta}` : 'Readings are context, never a recommendation'}>{chips}{chips && delta ? ' ' : ''}{delta ? `Change ${delta}` : ''}</span> : null}
-        </p>
-        {extra}
-      </div>
-    );
-  }
   return (
     <MiCard name="answer" title={qTitle(id)} st={st} data={query?.data} staleAfter={ctx.staleAfter} className={s.answerCard}
       info={<>{teach.why} {teach.learn} <span className={s.terms}>Terms: {teach.terms.map(t => <Term key={t} id={t} onOpen={ctx.actions.openTerm} />)}</span> Readings are context, never a recommendation.</>}>
@@ -101,10 +70,7 @@ function AnswerCard({ id, ctx, facts, chips = null, drawers = [], extra = null, 
 }
 
 /** Two columns of cards: the answer card with one side card under it | the main detail card(s). */
-function View({ ctx, answer, glance = null, side, children, split = false }) {
-  // T-1609: a wide one-row card (change in OI, 1366 x 768: a 124 px body) puts the facts and the picture side by side;
-  // stacked, the ATM +-2 rows fell below the body (it hides overflow) and the third strike row was cut
-  if (ctx.compact) return split ? <div className={s.cardSplit} data-card-split>{answer}{glance}</div> : <>{answer}{glance}</>;
+function View({ answer, side, children }) {
   return <><div className={s.colA}>{answer}{side}</div><div className={s.detail} data-testid="mi-visual">{children}</div></>;
 }
 
@@ -125,7 +91,7 @@ export function Q1View({ ctx }) {
     { label: 'Between them', value: isNum(walls?.rangePts) ? `${walls.rangePts} pts` : DASH, sub: 'largest put ↔ call' },
   ];
   return (
-    <View ctx={ctx} answer={<AnswerCard id="q1" ctx={ctx} facts={facts} drawers={['oi']} query={ctx.data.oi} />} side={
+    <View answer={<AnswerCard id="q1" ctx={ctx} facts={facts} drawers={['oi']} query={ctx.data.oi} />} side={
       <MiCard name="pcr" title="PCR (OI) by window" st={cardState(ctx.data.atm, ctx)} data={entry || ctx.data.atm?.data} staleAfter={ctx.staleAfter} className={s.grow1}
         info={`Puts per call over a named strike window; ±20 is the recorded ATM ±20 window. 1.00 = parity, arithmetic, not a signal. The ${fixed(PCR_BAND.bearishBelow, 2)} / ${fixed(PCR_BAND.bullishAbove, 2)} ticks are the page's PCR band: ${UNCALIBRATED}, no primary source; a high PCR can mean put writing or put hedging.`}>
         <PcrGauge entry={entry} oi={oi} />
@@ -245,11 +211,9 @@ export function Q2View({ ctx }) {
     { label: 'Calls', value: counts.strikes ? <span className={s.glyphRow}><AddCutCounts side={counts.ce} /></span> : DASH, title: `Calls, ATM ±2 build-up: ${countsWords(counts.ce)}` },
     { label: 'Puts', value: counts.strikes ? <span className={s.glyphRow}><AddCutCounts side={counts.pe} /></span> : DASH, title: `Puts, ATM ±2 build-up: ${countsWords(counts.pe)}` },
     // T-2507 L: the one-strike ratio is the drawer's (the KPI strip owns puts vs calls near the price)
-    ctx.compact ? null : { label: 'ATM strike PCR', value: isNum(atmRow?.strike_pcr) ? fixed(atmRow.strike_pcr, 2) : DASH, sub: 'put OI ÷ call OI' },
-    { label: ctx.compact ? 'Since' : 'Window', value: since || DASH, sub: windowText },
+    { label: 'ATM strike PCR', value: isNum(atmRow?.strike_pcr) ? fixed(atmRow.strike_pcr, 2) : DASH, sub: 'put OI ÷ call OI' },
+    { label: 'Window', value: since || DASH, sub: windowText },
   ];
-  // T-2582: the card is placed on the OI answer; until the ATM ±2 answer lands its rows are the shared skeleton
-  const mirrorLoading = !entry && data.atm?.loading ? `Loading the ATM ±2 rows for ${ctx.symbol}…` : '';
   const mirrorEmpty = data.atm?.error && !entry ? `Could not load the ATM ±2 rows for ${ctx.symbol}.` : 'no strikes near the price yet';
   const cell = (leg, sideName, r) => (
     <td data-cell={sideName} data-strike={r.strike}
@@ -259,7 +223,7 @@ export function Q2View({ ctx }) {
     </td>
   );
   return (
-    <View ctx={ctx} split glance={<MirrorBars compact={Boolean(ctx.compact)} loading={mirrorLoading} empty={mirrorEmpty} rows={rows.map(r => ({ strike: r.strike, atm: r.strike === entry?.atm_strike, ce: r.call?.oi_chg, pe: r.put?.oi_chg }))} />} answer={<AnswerCard id="q2" ctx={ctx} facts={facts} drawers={['lab', 'smartOi']} query={data.atm} />} side={
+    <View answer={<AnswerCard id="q2" ctx={ctx} facts={facts} drawers={['lab', 'smartOi']} query={data.atm} />} side={
       <MiCard name="share" className={s.grow1} title="Share of open OI" st={cardState(data.oi, ctx)} data={data.oi?.data} staleAfter={ctx.staleAfter}
         info="Share of open OI over the recorded ATM ±20 window; OI does not show who wrote or holds a contract. Strike PCR = put OI ÷ call OI at one strike, on a 0.5 to 1.5 scale; 1.00 = parity, not a signal.">
         <div className={s.share} data-viz="share">
@@ -293,7 +257,7 @@ export function Q2View({ ctx }) {
       </MiCard>
       <MiCard name="doi2" className={s.grow1} title={`ΔOI ${windowText} · ATM ±2`} st={cardState(data.atm, ctx)} data={entry || data.atm?.data} staleAfter={ctx.staleAfter}
         info={`OI change per strike ${windowText}, calls left and puts right, in lakh units. Same window as the build-up classes.`}>
-        <MirrorBars rows={rows.map(r => ({ strike: r.strike, atm: r.strike === entry?.atm_strike, ce: r.call?.oi_chg, pe: r.put?.oi_chg }))} />
+        <MirrorBars empty={mirrorEmpty} rows={rows.map(r => ({ strike: r.strike, atm: r.strike === entry?.atm_strike, ce: r.call?.oi_chg, pe: r.put?.oi_chg }))} />
       </MiCard>
     </View>
   );
@@ -323,10 +287,8 @@ export function ScaleRows({ title, rows, lo, hi, marks = [], format }) {
 /** T-1534: change in OI per strike as two-way bars. Each side's track has its zero line in the middle: OI added grows
  * away from the strike column, OI cut grows toward it (a lighter, hatched step), and the value carries its sign. */
 const MIRROR_KEY = 'outward = OI added · ▨ toward the strike = OI cut';
-export function MirrorBars({ rows, compact = false, loading = '', empty = 'no strikes near the price yet' }) {
-  // T-2582: in a card the rows sit in a box reserved for the ATM ±2 strikes, so the skeleton (while the read is pending),
-  // the answer and an empty or failed answer are one height (the grid is placed on the OI answer: CLS 0)
-  if (!compact && !rows.length) return <p className={s.dim}>{empty}</p>;
+export function MirrorBars({ rows, empty = 'no strikes near the price yet' }) {
+  if (!rows.length) return <p className={s.dim}>{empty}</p>;
   const max = Math.max(1, ...rows.flatMap(r => [Math.abs(r.ce || 0), Math.abs(r.pe || 0)]));
   const value = v => formatOiLakh(v, { sign: true }).replace(/^-/, '−');
   const track = (v, side) => {
@@ -345,13 +307,8 @@ export function MirrorBars({ rows, compact = false, loading = '', empty = 'no st
       ));
   return (
     <div className={s.mirror} data-viz="doi-mirror">
-      {compact ? (
-        <div className={s.mirrorRows} data-reserved-rows={ATM_ROWS}>
-          {loading ? <Loading label={loading} lines={ATM_ROWS} /> : rows.length ? rowsOf(rows) : <p className={s.dim} data-mirror-empty>{empty}</p>}
-        </div>
-      ) : rowsOf(rows)}
-      {/* T-1609: in a card the key is one short line (the whole key is its tooltip and in the drawer), never cut */}
-      <div className={s.legend} title={`${MIRROR_KEY} · lakh units`}><span className={s.keyCe}>■ calls</span><span className={s.keyPe}>■ puts</span><span>{compact ? 'outward = added · ▨ inward = cut' : `${MIRROR_KEY} · lakh units`}</span></div>
+      {rowsOf(rows)}
+      <div className={s.legend} title={`${MIRROR_KEY} · lakh units`}><span className={s.keyCe}>■ calls</span><span className={s.keyPe}>■ puts</span><span>{`${MIRROR_KEY} · lakh units`}</span></div>
     </div>
   );
 }
@@ -368,15 +325,12 @@ export function Q3View({ ctx }) {
   const leg = contract ? chainLeg(chain, contract.strike, contract.type) : null;
   const name = contract ? `${fmtStrike(contract.strike)} ${contract.type}` : DASH;
   const loading = cardState(data.chain, ctx).kind === 'LOADING';
-  const shellSession = useShellSession();
   const facts = [
     { label: 'Contract', value: name, sub: loading ? 'Loading option chain…' : !contract ? 'no strike in the loaded chain' : leg ? `${ctx.symbol} · ${contract.atm ? 'nearest strike' : 'picked'}` : 'not in the loaded chain' },
     { label: 'Premium', value: isNum(leg?.lastPrice) ? price(leg.lastPrice) : DASH, sub: 'last traded' },
-    // T-2858: the card says the volatility, or why there is none and when it fills (the smile itself is in the details)
-    ctx.compact ? { label: 'Volatility', ...ivCardFact(chain, beforeOpenLine(shellSession, 'traded option prices')) } : null,
   ];
   return (
-    <View ctx={ctx} answer={<AnswerCard id="q3" ctx={ctx} facts={facts} drawers={['chain', 'pvo', 'optionChart']} query={data.chain} />}>
+    <View answer={<AnswerCard id="q3" ctx={ctx} facts={facts} drawers={['chain', 'pvo', 'optionChart']} query={data.chain} />}>
       <MiCard name="iv" className={s.grow1} title={<span title={modelIvNote(chain?.iv_basis)}>{MODEL_IV_LABEL} ⓘ</span>} infoLabel="Model IV" tag={<Tag kind="MODEL" title={modelIvNote(chain?.iv_basis)} />}
         info={`${modelIvNote(chain?.iv_basis)} Per strike, calls and puts, from the loaded chain.`}>
         <IvSmile chain={chain} frozen={frozen.frozen} contract={contract} />
@@ -450,7 +404,7 @@ export function RefView({ ctx }) {
   );
   const weights = d.factor_notes?.weights_pct || {};
   return (
-    <View ctx={ctx} glance={<ScaleRows rows={[['score', isNum(d.confluence_score) ? d.confluence_score : null, [dcut.direction_bullish_at_least ?? 60, dcut.direction_bearish_at_most ?? 40]]]} lo={0} hi={100} format={v => fixed(v, 1)} />} answer={<AnswerCard id="ref" ctx={ctx} facts={facts} chips={leanChip} noDelta drawers={['matrix', 'confluence']} query={data.atm} />} side={
+    <View answer={<AnswerCard id="ref" ctx={ctx} facts={facts} chips={leanChip} noDelta drawers={['matrix', 'confluence']} query={data.atm} />} side={
       <MiCard name="cutoffs" testid="mi-rule-cutoffs" className={s.grow1} title="Cut-offs" st={cardState(data.atm, ctx)} data={entry || data.atm?.data} staleAfter={ctx.staleAfter}
         info={<>Cut-offs {UNCALIBRATED}: rule score ≥ {cut.rule_score_min ?? 65} (≤ {100 - (cut.rule_score_min ?? 65)}), or ≥ {cut.short_buildup_score_min ?? 55} for a short build-up pattern; band HIGH ≥ {cut.band_high_at_least ?? 85}, MEDIUM ≥ {cut.band_medium_at_least ?? 70}; direction ≥ {dcut.direction_bullish_at_least ?? 60} / ≤ {dcut.direction_bearish_at_most ?? 40}; PCR votes ≥ {fixed(dcut.pcr_bullish_above ?? PCR_BAND.bullishAbove, 2)} / ≤ {fixed(dcut.pcr_bearish_below ?? PCR_BAND.bearishBelow, 2)}. No primary source; nothing fitted to outcomes.</>}>
         <div className={s.cutList} data-viz="cutoffs">

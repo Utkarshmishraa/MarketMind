@@ -57,11 +57,11 @@ test('T-1439 Options first client navigation: KPI strip and OI ladder from the O
 
   const boxBefore = await page.locator('[data-card]').evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return [e.getAttribute('data-card'), Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)].join(':'); }));
   // T-2582: the two ATM ±2 cards are placed with the ladder and hold their skeleton boxes until the ATM read lands
-  await expect(page.locator('[data-card="change"] [data-reserved-rows] [role="status"]')).toHaveCount(1);
+  await expect(page.locator('[data-card="change"] [data-reserved-lines] [role="status"]')).toHaveCount(1);
   await expect(page.locator('[data-card="signals"] [data-reserved-lines] [role="status"]')).toHaveCount(1);
-  // everything lands (the ATM ±2 rows and lines fill the reserved boxes); the cards keep their boxes
-  await expect(page.locator('[data-card="change"] [data-reserved-rows] [data-strike]').first()).toBeVisible({timeout: 10_000});
-  await expect(page.locator('[data-card="signals"] [data-reserved-lines] [data-testid="near-price"]')).toBeVisible({timeout: 10_000});
+  // everything lands (T-3218: each card's lead line fills its reserved box); the cards keep their boxes
+  await expect(page.locator('[data-card="change"] [data-reserved-lines] [data-lead="change"]')).toBeVisible({timeout: 10_000});
+  await expect(page.locator('[data-card="signals"] [data-reserved-lines] [data-lead="signals"]')).toBeVisible({timeout: 10_000});
   const boxAfter = await page.locator('[data-card]').evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return [e.getAttribute('data-card'), Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)].join(':'); }));
   expect(boxAfter, 'no card moved or changed size when the slower reads landed').toEqual(boxBefore);
   const cls = await page.evaluate(() => (window as unknown as {__cls: number}).__cls);
