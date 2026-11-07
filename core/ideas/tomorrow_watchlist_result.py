@@ -15,6 +15,7 @@ from datetime import date, datetime, timedelta
 from typing import Mapping
 
 import shared.session
+from shared.contracts.kite_history import close_moved
 from shared.contracts.money import MINUS, rupees
 
 WORKED, FADED, NOT_REACHED, UNKNOWN = "WORKED", "FADED", "NOT_REACHED", "UNKNOWN"
@@ -26,7 +27,9 @@ PLAN_NOTE = ("The list names a level to watch, not a target or a stop. Target an
 HISTORY_LISTS = 10           # how many closed lists the "over time" line covers
 USUAL_VOLUME_SESSIONS = 20   # the same 20 sessions before the day as equity.daily_contexts' avg_volume20
 BARS_LOOKBACK_DAYS = 45      # calendar days of day candles a read needs before the oldest list: 20 sessions, with holidays
-ADJUSTED_PCT = 0.5           # the stored close before the day differs this much from the list's close: prices were re-adjusted
+CLOSE_CORRECTED_PCT = 0.5    # the stored close before the day differs this much from the list's close: the card says it was corrected
+# How a share has moved against the side the pick named: the same words on the live line and on a closed list's result.
+WITH_CALL, AGAINST_CALL, NO_CALL, FLAT = "with the call", "against the call", "no call", "no move yet"
 
 
 def price(value: float) -> str:
@@ -50,6 +53,45 @@ def direction(pick_type: Mapping) -> str:
     if str(pick_type.get("kind")) == "EQUITY":
         return "up" if str(pick_type.get("side")) == "BUY" else "down"
     return "down" if str(pick_type.get("family") or "").endswith("BREAKDOWN") else "up"
+
+
+def ways(pick: Mapping) -> list[str]:
+    """The sides the pick names: its first level's side, both on a mixed day that names both."""
+    types = [t for t in pick.get("types") or [] if t.get("level") is not None]
+    if not types:
+        return []
+    seen = {direction(t) for t in types}
+    return ["up", "down"] if pick.get("direction_note") and len(seen) > 1 else [direction(types[0])]
+
+
+def call_words(pick: Mapping) -> str:
+    """'PE, bearish', 'CE, bullish', or both on a mixed day: the side at a glance. '' with no level."""
+    named = ways(pick)
+    if len(named) > 1:
+        return "CE or PE, could go either way"
+    return "" if not named else "CE, bullish" if named[0] == "up" else "PE, bearish"
+
+
+def call_word(pick: Mapping, move_pct: float | None) -> str:
+    """The move against the pick's one side, in words: a pick with no side or both sides makes no call."""
+    named = ways(pick)
+    if len(named) != 1 or move_pct is None:
+        return NO_CALL
+    if round(move_pct, 1) == 0:   # as shown: one decimal
+        return FLAT
+    return WITH_CALL if (move_pct > 0) == (named[0] == "up") else AGAINST_CALL
+
+
+def readjusted(pick: Mapping, listed_bar) -> bool:
+    """The stored candle of the day the list was made from was rewritten after the list (a split or bonus): an adjustment
+    moves the whole bar, so both the high and the low the list holds differ. Kite corrects the evening's day candle in close
+    and volume alone (shared.contracts.kite_history.candle_readjusted, measured on the 6 Nov 2026 copy), so a close that
+    differs says nothing. A list without its high and low, or no stored candle for that day, shows no adjustment."""
+    if listed_bar is None:
+        return False
+    held = [(pick.get(key), stored) for key, stored in (("day_high", listed_bar.high), ("day_low", listed_bar.low))
+            if pick.get(key) is not None]
+    return bool(held) and all(close_moved(listed, stored) for listed, stored in held)
 
 
 def _level_state(pick_type: Mapping, bar) -> tuple[bool, bool]:
@@ -103,8 +145,10 @@ def idea_text(record: Mapping | None) -> str:
     return f"It became {n} idea{'' if n == 1 else 's'} on paper: {parts}."
 
 
-def pick_result(pick: Mapping, bars: list, target: str, fired_record: Mapping | None = None) -> dict:
-    """One pick on its session. ``bars``: this name's day candles in session order."""
+def pick_result(pick: Mapping, bars: list, target: str, fired_record: Mapping | None = None,
+                built_from: str | None = None) -> dict:
+    """One pick on its session. ``bars``: this name's day candles in session order. ``built_from``: the session the list
+    was made from (None: the last candle before ``target``)."""
     day = date.fromisoformat(target)
     base = {"symbol": pick.get("symbol"), "rank": pick.get("rank"), "ideas_text": idea_text(fired_record)}
     bar = next((b for b in bars if b.session == day), None)
@@ -120,7 +164,10 @@ def pick_result(pick: Mapping, bars: list, target: str, fired_record: Mapping | 
     vol_x = float(bar.volume or 0) / usual if usual and bar.volume else None
     types = list(pick.get("types") or [])
     first = types[0] if types else None
-    adjusted = bool(listed_close and prev_close and abs(prev_close - listed_close) / listed_close * 100.0 > ADJUSTED_PCT)
+    made_from = date.fromisoformat(built_from) if built_from else before[-1].session if before else None
+    adjusted = readjusted(pick, next((b for b in before if b.session == made_from), None))
+    corrected = not adjusted and bool(listed_close and prev_close) \
+        and abs(prev_close - listed_close) / listed_close * 100.0 > CLOSE_CORRECTED_PCT
     metrics = [{"label": "Day's change", "value": "not known" if change is None else
                 f"{signed(change)} from {price(prev_close)}"},
                {"label": "Open to close", "value": "not known" if open_close is None else
@@ -151,7 +198,12 @@ def pick_result(pick: Mapping, bars: list, target: str, fired_record: Mapping | 
                 hit, held = _level_state(t, bar)
                 state = "not reached" if not hit else "reached, closed beyond it" if held else "reached, closed back"
                 also.append(f"Also watched {price(float(t['level']))}: {state}.")
-    return {**base, "measured": True, "verdict": verdict, "verdict_word": VERDICT_WORDS[verdict], "verdict_text": words,
+            if corrected:
+                also.append(f"The close the list saw, {price(float(listed_close))}, was corrected to {price(prev_close)} "
+                            "after the list was made. The level stands as listed.")
+    move = {"call": call_words(pick), "pct": None if change is None else round(change, 2), "word": call_word(pick, change),
+            "since": f"since {before[-1].session:%a} close" if before else "", "at": f"{day_words(target)} close"}
+    return {**base, "move": move, "measured": True, "verdict": verdict, "verdict_word": VERDICT_WORDS[verdict], "verdict_text": words,
             "also": also, "metrics": metrics, "change_pct": None if change is None else round(change, 2),
             "open_to_close_pct": None if open_close is None else round(open_close, 2), "with_pick_pct":
             None if with_pick is None else round(with_pick, 2), "high": bar.high, "low": bar.low, "close": bar.close,
@@ -219,7 +271,7 @@ def measure_list(row: Mapping, bars: Mapping[str, list]) -> tuple[list[dict], di
     """(results best first, summary) of one stored list on its session."""
     body = row["body"]
     target = body["target_session"]
-    results = [pick_result(p, bars.get(p.get("daily_key")) or [], target, _fired_record(row, p.get("symbol")))
+    results = [pick_result(p, bars.get(p.get("daily_key")) or [], target, _fired_record(row, p.get("symbol")), body.get("built_from"))
                for p in body.get("picks") or []]
     summary = list_summary(results, target)
     results.sort(key=lambda r: (_VERDICT_ORDER[r["verdict"]], -(r["with_pick_pct"] if r["with_pick_pct"] is not None else -1e9),

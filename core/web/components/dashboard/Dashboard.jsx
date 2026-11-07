@@ -13,7 +13,7 @@ import {PageLayout, useDrawer, AgeChip, useAgeNow, useNow, FactTiles, ReadError,
 import {lastGoodText} from '@/lib/read-failure';
 import {ageOf} from '@/components/ui/KpiStrip';
 import {useNews} from '@/hooks/useNews';
-import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightIndices} from './useDashboardData';
+import {dashboardPollIntervals, useIndexCatalogue, useIndexUniverse, useInsightIndices, useWatchlistLive} from './useDashboardData';
 import {LIVE_PHASES, useIndexSparks} from './IndexSpark';
 import styles from './Dashboard.module.css';
 import {
@@ -252,7 +252,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
   if (view.phaseCard) cards.push({id: 'phase', title: view.phaseCard.title, urgency: 'info',
     ...(view.phaseCard.asOf ? {asOf: view.phaseCard.asOf, staleAfterS: 24 * 3600} : {}), body: <PhaseCard view={view.phaseCard} />});
   // T-2771: Tomorrow's watchlist (RESEARCH): the picks for the next session from the last close, and the last list's record
-  const wl = watchlistView(view.plan?.tomorrow_watchlist);
+  const wl = watchlistView(view.plan?.tomorrow_watchlist, view.watchlistLive);
   // Owner, 7 Nov 2026: the title names the session it is for and the close it comes from; the picks come first; a note
   // about results sits with the results.
   if (wl) cards.push({id: 'watchlist', title: wl.heading, urgency: 'watch', body: <div data-testid="dashboard-watchlist">
@@ -349,6 +349,7 @@ function DashboardLive({config}) {
   const [lastCloseCache, setLastCloseCache] = useState(readLastCloseCache);
   const monitor = useMonitor();
   const plan = usePremarketPlan(true);
+  const watchlistLive = useWatchlistLive(plan.data?.tomorrow_watchlist, intervals.companies);
   const newsQuery = useNews(DASHBOARD_NEWS);
   const news = {data: newsQuery.data ?? null, error: newsQuery.error ? newsQuery.error.message || 'unavailable' : ''};
 
@@ -384,7 +385,7 @@ function DashboardLive({config}) {
     items: closeSnapshot.items.map(item => ({...item, quoteStatus: 'LAST_CLOSE'})),
     closeDate: closeSnapshot.date,
   } : universe;
-  const view = buildView({config, now, insight, universe: displayUniverse, catalogue, monitor, plan, news, ui});
+  const view = {...buildView({config, now, insight, universe: displayUniverse, catalogue, monitor, plan, news, ui}), watchlistLive};
   if (showLastClose) view.heatFresh = {...view.heatFresh, stale: false, closed: true,
     text: `last close · ${dayLabel(closeSnapshot.date)}`, title: `Company values from the last session close · ${dayLabel(closeSnapshot.date)}`};
   // T-1412: the day lines load after the page (their own read), drawn into a reserved box, so nothing shifts

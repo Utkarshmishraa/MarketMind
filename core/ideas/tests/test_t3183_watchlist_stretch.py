@@ -114,11 +114,11 @@ def test_the_flag_value_is_in_the_file_and_no_rule_is_left_behind():
 
 
 def test_the_side_comes_first_in_plain_words():
-    assert twr.plain_direction(_pick("down")) == "PE, bearish"
-    assert twr.plain_direction(_pick("up")) == "CE, bullish"
+    assert twr.result.call_words(_pick("down")) == "PE, bearish"
+    assert twr.result.call_words(_pick("up")) == "CE, bullish"
     mixed = _pick("up", note="Mixed day: up on the day but closed nearer the day's low, so it could go either way")
     mixed["types"].append({"family": "INTRADAY_BREAKDOWN", "side": "BUY", "kind": "OPTION", "level": 90.0})
-    assert twr.plain_direction(mixed) == "CE or PE, could go either way"
+    assert twr.result.call_words(mixed) == "CE or PE, could go either way"
     assert twr.plain_pick(_pick("down"))["direction"] == "PE, bearish"
 
 
