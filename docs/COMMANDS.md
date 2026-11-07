@@ -606,6 +606,8 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --job evening_stream_list --force-session <YYYY-MM-DD>"
 # T-3183 the test of removing stretched picks on rebuilt past lists (the list now keeps and flags them) (RESEARCH, development sessions only, about 10 s; off-market). Its 30 tries are in backtest/research_trials.jsonl; `register` adds a changed study's tries
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && PYTHONPATH=. /opt/marketmind/mia/.venv/bin/python -m backtest.tools.tomorrow_watchlist_stretch_study run --data /mnt/d/MarketMind/local-data/volume-backup/<date>/replay-data/data/backtest/day --out /dev/shm/stretch.json --workers 6'
+# T-3215 the test of one side per pick and weighing the market's side on rebuilt past lists (RESEARCH, development sessions only, about a minute from a Linux copy of core, known problem 22; off-market). Its 14 tries are in backtest/research_trials.jsonl
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /var/tmp/<own copy>/core && PYTHONPATH=. /opt/marketmind/mia/.venv/bin/python -m backtest.tools.tomorrow_watchlist_side_study run --data /mnt/d/MarketMind/local-data/volume-backup/<date>/replay-data/data/backtest/day --out /dev/shm/side.json --workers 8'
 # Tests (WSL; Vitest of the card: "One client unit-test file" bullet, tests/t2771-tomorrow-watchlist.test.jsx)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t2771_tomorrow_watchlist.py'
 ```

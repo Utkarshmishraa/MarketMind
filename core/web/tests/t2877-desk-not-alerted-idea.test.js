@@ -38,7 +38,8 @@ describe('an idea the ideas service did not alert is listed, with that reason', 
   });
   it('an ended or earlier-session silent idea is not a paper idea of today', () => {
     expect(watchRows(desk([{...QPOWER, status: 'CLOSED'}])).some(r => r.ideaId === 'Q1')).toBe(false);
-    expect(watchRows(desk([{...QPOWER, opened_session: '2026-11-04'}])).some(r => r.ideaId === 'Q1')).toBe(false);
+    // T-3214: an earlier session's running idea is listed once, as a carried row (t3214-desk-carried-ideas.test.js)
+    expect(watchRows(desk([{...QPOWER, opened_session: '2026-11-04'}])).filter(r => r.ideaId === 'Q1').map(r => r.key)).toEqual(['carry:Q1']);
   });
   it('the Desk reads every idea of the session, not only the notified ones (one URL for the Desk and Charts)', () => {
     expect(new URL(SOURCES.ideas.url, 'http://x').searchParams.has('notified_only')).toBe(false);

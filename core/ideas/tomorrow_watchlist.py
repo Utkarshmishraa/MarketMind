@@ -212,21 +212,88 @@ def mark_stretched(picks: list[dict], pct: float | None) -> None:
                               and far_from_ema20(_direction(p["types"][0]), p.get("stretch") or {}, pct))
 
 
-def candidate_types(key: str, today, prev, setups: Iterable) -> list[dict]:
-    """The idea types that could trigger next session and their levels: the previous-day-level option families on the
-    side the day points to (day_direction; an index: the staged rule; a stock: the intraday rule), both sides on a mixed
-    day with the day's move first, and every equity setup found."""
-    segment = "INDEX" if key in KEY_TO_ROOT else "STOCK"
-    up = _type(LEVEL_FAMILY[(segment, "up")], "BUY", "OPTION", today.high,
-               f"option buy (CE) on a break above {_price(today.high)}")
-    down = _type(LEVEL_FAMILY[(segment, "down")], "BUY", "OPTION", today.low,
-                 f"option buy (PE) on a break below {_price(today.low)}")
+# ── one side per pick, and the market's side (T-3215) ─────────────────────────────────────────────────────────────
+# T-3215 (owner, list for Sun 8 Nov 2026: HAL "option buy (PE) on a break below 4,828" and "stock buy (trend pullback)
+# above 4,998.30" in one pick): the option side followed the day while the equity setup followed the trend, so one pick
+# named both sides. ``prefer`` says which decides when they disagree: "setup" (the equity setup's side) or "day" (the
+# day's direction; a mixed day takes the setup's side). None = no agreement: the list before T-3215, kept only as the
+# control of backtest/tools/tomorrow_watchlist_side_study.py.
+# The market's side: the sign of NIFTY 50's day move when it is at least NIFTY_DAY_MIN_PCT. A pick against it is listed after
+# the others ("downrank") or left out ("drop").
+# Live choice, UNCALIBRATED (no variant passed the pre-registered bar): the study (RECONSTRUCTED, 1,679 development sessions
+# 2017-2024, the share's next-session move after futures fees, NOT option results; 14 tries in backtest/research_trials.jsonl,
+# config version 173136461b96) measured per list slot against today's list (-0.130 %): one side "day" -0.006 % (t -1.6),
+# "setup" -0.006 % (t -1.2), both noise, so "day" keeps the list's own side and drops the setup that disagrees; the market
+# by NIFTY's day move, downrank, +0.029 % (t 2.2, below the t 3 bar; both halves and 75 % of years above zero; 3 sessions
+# on: -0.021 %); by NIFTY's closed day and week EMA 9/20 trend (the owner's index rule) +0.000 % (t 0.0), so the trend is
+# not used. "day" with NIFTY's day move: +0.023 % (t 1.6).
+SIDE_PREFERS = ("setup", "day")
+SIDE_PREFER = "day"
+MARKET_MODES = ("downrank", "drop")
+NIFTY_DAY_MIN_PCT = 0.5
+MARKET_MODE: str | None = "downrank"
+MARKET_WORDS = {1: "up", -1: "down", 0: "not agreed"}
+
+
+def _setup_way(setup) -> str:
+    return "up" if setup.side == "BUY" else "down"
+
+
+def sides_of(today, prev, setups: list, prefer: str | None) -> tuple[list[str], list]:
+    """(the option sides the pick names, first one first; the equity setups it keeps). One side, except a mixed day
+    with no setup, which names both with the day's move first (and says so: "could go either way")."""
     way = day_direction(today, prev)
     if way == "mixed":
         up_first = today.close > prev.close or (today.close == prev.close and _nearer_high(today))
-        out = [up, down] if up_first else [down, up]
+        day_ways = ["up", "down"] if up_first else ["down", "up"]
     else:
-        out = [up if way == "up" else down]
+        day_ways = [way]
+    if prefer is None:
+        return day_ways, list(setups)
+    if prefer not in SIDE_PREFERS:
+        raise ValueError(f"prefer: one of {SIDE_PREFERS} or None")
+    if not setups:
+        return day_ways, []
+    side = _setup_way(setups[0]) if prefer == "setup" or way == "mixed" else way
+    return [side], [s for s in setups if _setup_way(s) == side]
+
+
+def market_way(nifty_change: float | None) -> int | None:
+    """NIFTY's day move: +1 up, -1 down (at least NIFTY_DAY_MIN_PCT), 0 neither, None not read (weighs nothing)."""
+    if nifty_change is None:
+        return None
+    return 1 if nifty_change >= NIFTY_DAY_MIN_PCT else -1 if nifty_change <= -NIFTY_DAY_MIN_PCT else 0
+
+
+def against_market(pick: Mapping, market: int | None) -> bool:
+    """The pick names one side and it is the other side of a market that has one."""
+    from ideas.tomorrow_watchlist_result import ways
+    named = ways(pick)
+    return bool(market) and len(named) == 1 and (named[0] == "up") != (market > 0)
+
+
+def market_order(picks: list[dict], market: int | None, mode: str | None) -> list[dict]:
+    """Best first with the market weighed: "downrank" lists the picks against it after the rest (each group keeps its
+    order), "drop" leaves them out; None, or a market with no side, changes nothing."""
+    if mode is None or not market:
+        return list(picks)
+    if mode == "drop":
+        return [p for p in picks if not against_market(p, market)]
+    if mode == "downrank":
+        return sorted(picks, key=lambda p: against_market(p, market))
+    raise ValueError(f"mode: one of {MARKET_MODES} or None")
+
+
+def candidate_types(key: str, today, prev, setups: Iterable, ways: list[str] | None = None) -> list[dict]:
+    """The idea types that could trigger next session and their levels: the previous-day-level option families on
+    ``ways`` (sides_of; an index: the staged rule; a stock: the intraday rule), then every equity setup given."""
+    segment = "INDEX" if key in KEY_TO_ROOT else "STOCK"
+    option = {"up": _type(LEVEL_FAMILY[(segment, "up")], "BUY", "OPTION", today.high,
+                          f"option buy (CE) on a break above {_price(today.high)}"),
+              "down": _type(LEVEL_FAMILY[(segment, "down")], "BUY", "OPTION", today.low,
+                            f"option buy (PE) on a break below {_price(today.low)}")}
+    setups = list(setups)
+    out = [option[w] for w in (ways if ways is not None else sides_of(today, prev, setups, None)[0])]
     for s in setups:
         verb = "above" if s.side == "BUY" else "below"
         what = "trend pullback" if s.family != "BREAKOUT" else "trend breakout" if s.side == "BUY" else "trend breakdown"
@@ -237,7 +304,7 @@ def candidate_types(key: str, today, prev, setups: Iterable) -> list[dict]:
 
 def score_close(key: str, bars: list, *, nifty_change: float | None, events: list[dict], params: dict,
                 cfg: Settings, shortlist_cfg: shortlist.ShortlistSettings | None = None,
-                next_session: date | None = None) -> dict | None:
+                next_session: date | None = None, prefer: str | None = SIDE_PREFER) -> dict | None:
     """One stock's / index's pick from its closed daily bars (the last bar = the session ranked), or None when it has
     too little history or no reason. ``events``: the market_events rows of the NEXT session for this name;
     ``next_session``: the calendar's next session (says whether this week's candle has closed)."""
@@ -245,13 +312,16 @@ def score_close(key: str, bars: list, *, nifty_change: float | None, events: lis
         return None
     ctxs = daily_contexts(key, list(bars), lookback=int(params["equity"]["breakout"]["lookback_sessions"]))
     return score_day(key, bars, ctxs, len(bars) - 1, stretch_series(bars, ctxs, next_session)[-1],
-                     nifty_change=nifty_change, events=events, params=params, cfg=cfg, shortlist_cfg=shortlist_cfg)
+                     nifty_change=nifty_change, events=events, params=params, cfg=cfg, shortlist_cfg=shortlist_cfg,
+                     prefer=prefer)
 
 
 def score_day(key: str, bars: list, ctxs: list, i: int, stretch: dict, *, nifty_change: float | None, events: list[dict],
-              params: dict, cfg: Settings, shortlist_cfg: shortlist.ShortlistSettings | None = None) -> dict | None:
-    """The pick of bar ``i`` from the name's daily contexts: nothing after ``i`` is read (the T-3183 study walks a whole
-    history through this one scoring)."""
+              params: dict, cfg: Settings, shortlist_cfg: shortlist.ShortlistSettings | None = None,
+              prefer: str | None = SIDE_PREFER) -> dict | None:
+    """The pick of bar ``i`` from the name's daily contexts: nothing after ``i`` is read (the T-3183 and T-3215 studies
+    walk a whole history through this one scoring). ``prefer``: sides_of, one side per pick; a setup on the other side
+    is left out with its points."""
     today, prev = ctxs[i], ctxs[i - 1]
     quote = {"last_price": today.close, "open": today.open, "close": prev.close, "volume": today.volume}
     score, words = shortlist.score_symbol(quote, prev, nifty_change=nifty_change, collector=None, near=None,
@@ -270,7 +340,7 @@ def score_day(key: str, bars: list, ctxs: list, i: int, stretch: dict, *, nifty_
     if len(span) == cfg.narrow_range_sessions and span[-1] < min(span[:-1]):
         score += pts["narrow_range"]
         reasons.append(f"narrowest day range in {cfg.narrow_range_sessions} sessions (a squeeze)")
-    setups = find_setups(today, params)
+    ways, setups = sides_of(today, prev, find_setups(today, params), prefer)
     for s in setups:
         score += pts["setup"]
         reasons.append(("trend breakout setup" if s.family == "BREAKOUT" else "trend pullback setup")
@@ -297,13 +367,15 @@ def score_day(key: str, bars: list, ctxs: list, i: int, stretch: dict, *, nifty_
             "day_high": round(today.high, 2), "day_low": round(today.low, 2), "previous_close": round(prev.close, 2),
             "change_pct": None if _pct(today.close, prev.close) is None else round(_pct(today.close, prev.close), 2),
             "direction_note": direction_note(today, prev), "stretch": stretch,
-            "types": candidate_types(key, today, prev, setups)}
+            "types": candidate_types(key, today, prev, setups, ways)}
 
 
 def rank(bars_by_key: Mapping[str, list], session: date, *, events_by_name: Mapping[str, list[dict]], params: dict,
-         cfg: Settings, nifty_key: str = "NIFTY_50") -> dict:
-    """{picks, universe, skipped, nifty_change_pct}: every name whose last stored bar is ``session`` is ranked; ties by
-    symbol so the same bars give the same list."""
+         cfg: Settings, nifty_key: str = "NIFTY_50", prefer: str | None = SIDE_PREFER,
+         market_mode: str | None = MARKET_MODE) -> dict:
+    """{picks, universe, skipped, nifty_change_pct, market}: every name whose last stored bar is ``session`` is ranked;
+    ties by symbol so the same bars give the same list. T-3215: the market's side is weighed (market_order) before the
+    top ``top_n`` are kept, and a kept pick against it says so."""
     def closed(bars):
         return [b for b in bars if b.session <= session]
 
@@ -321,16 +393,22 @@ def rank(bars_by_key: Mapping[str, list], session: date, *, events_by_name: Mapp
             skipped += 1
             continue
         pick = score_close(key, bars, nifty_change=nifty_change, params=params, cfg=cfg,
-                           events=events_by_name.get(display_name(key).upper()) or [], next_session=after)
+                           events=events_by_name.get(display_name(key).upper()) or [], next_session=after, prefer=prefer)
         if pick is not None:
             picks.append(pick)
     picks.sort(key=lambda p: (-p["score"], p["symbol"]))
-    kept = picks[:cfg.top_n]
+    market = market_way(nifty_change) if market_mode else None
+    kept = market_order(picks, market, market_mode)[:cfg.top_n]
     mark_stretched(kept, cfg.stretched_flag_from_ema20_pct)
+    side = MARKET_WORDS.get(market) if market is not None else None
     for i, p in enumerate(kept, 1):
         p["rank"] = i
+        p["against_market"] = against_market(p, market)
+        if p["against_market"]:
+            p["reasons"].append(f"against the market: NIFTY moved {side} today, so it is listed after the picks with it")
     return {"picks": kept, "candidates": len(picks), "universe": len(bars_by_key), "skipped": skipped,
-            "nifty_change_pct": None if nifty_change is None else round(nifty_change, 2)}
+            "nifty_change_pct": None if nifty_change is None else round(nifty_change, 2),
+            "market": {"mode": market_mode, "way": market, "words": side or "not weighed"}}
 
 
 # ── evidence (pure) ────────────────────────────────────────────────────────────────────────────────────────────────

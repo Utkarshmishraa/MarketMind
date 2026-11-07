@@ -715,6 +715,28 @@
         metric: entrySet ? price(i.entry) : '—', chip: {text: trial ? 'PAPER TRIAL' : 'NOT ALERTED', tone: 'info'}, tier: 'info',
         desk: {action: 'WATCH', reason: notAlertedReason(i), why: '', risk: '', readySince: null, paper: 'paper: running (not your trade)'}}));
     }
+    // T-3214 (owner 7 Nov: "why is our equity section empty ... should the equity list not be kept as and when breakout
+    // happens?"): a stock breakout runs for days (live Sat 7 Nov: 41 running stock ideas, every one opened on an earlier session),
+    // but its card lapses at the end of its first session and the rows above take today's ideas only, so a running idea
+    // of an earlier session was on no list: the Stocks (equity) section was empty although the ideas were open, and empty
+    // off-market. Every running (ACTIVE) idea of an earlier session that has no row above (the Desk's carry=true read
+    // already sends them) is listed under Being tested on paper, labelled CARRIED with the day it opened; any segment.
+    for (const i of (src.ideas || []).filter(x => x && LIVE_PAPER_STATUSES.includes(String(x.status).toUpperCase()))) {
+      const opened = i.opened_session || istDay(i.events?.[0]?.at || i.entry_at || '');
+      if (!opened || opened >= today || !claim(i.contract?.tradingsymbol, `idea:${i.idea_id}`)) continue;
+      const entrySet = num(i.entry) && i.entry > 0;
+      const tgt = (Array.isArray(i.targets) ? i.targets : []).filter(num);
+      const lvl = [entrySet ? `E ${price(i.entry)}` : '', num(i.stop) ? `SL ${price(i.stop)}` : '', tgt.length ? `T1 ${price(tgt[0])}` : ''].filter(Boolean).join(' · ');
+      const since = `running since ${dayLabel(opened) || opened}`;
+      const quiet = notAlertedReason(i);
+      out.push(baseRow({key: `carry:${i.idea_id}`, lane: 'entrywait', kind: 'approaching', group: 'carried', src: i, symbol: i.contract?.tradingsymbol || i.symbol,
+        exchange: i.contract ? (i.contract.exchange || 'NFO') : 'NSE', ideaId: i.idea_id, segment: i.segment || (i.kind === 'OPTION' ? 'FNO' : 'STOCK'),
+        sortAt: tsOf(i.entry_at || i.events?.[0]?.at), name: displayName(i.contract, i.symbol), side: watchSide(ideaSideOf({payload: {}, ...i}, i).label), carried: true,
+        sub: `${words(i.family || 'idea')} · ${since} · paper idea · not your trade`, line2: `paper: ${since}`, dist: '', distPct: null, lvl,
+        metric: entrySet ? price(i.entry) : '—', chip: {text: 'CARRIED', tone: 'info'}, tier: 'info',
+        desk: {action: 'WATCH', reason: [`Carried: opened ${dayLabel(opened) || opened}, still running on paper; its card was for that session`, quiet].filter(Boolean).join(' · '),
+          why: '', risk: '', readySince: null, paper: `paper: ${since} (not your trade)`}}));
+    }
     return out;
   }
   // ── T-612.1: one stage per idea, from the three records that carry its state (expert review table 2.1) ──────────────
