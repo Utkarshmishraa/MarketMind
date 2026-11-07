@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from aiad.intelligence import pullback, pullback_store as store
+from aiad.intelligence import pullback, pullback_model, pullback_store as store
 from aiad.intelligence.contracts import IntelligenceRequest, IntelligenceResult
 from aiad.intelligence.safety import ContextRejected, check_context
 
@@ -47,7 +47,9 @@ def _now() -> datetime:
 
 
 def _view(row: dict[str, Any], rec: dict[str, Any]) -> dict[str, Any]:
-    return {**row, "label": "AI", "record_line": store.record_line(rec, row.get("provider"))}
+    model_read = (row.get("facts") or {}).get("model_read")
+    return {**row, "label": "AI", "record_line": store.record_line(rec, row.get("provider")),
+            **({"model_read": model_read, "model_record_line": store.model_record_line(rec)} if model_read else {})}
 
 
 def register(app: FastAPI, *, client_guard: Callable[..., str], require_capability: Callable[[str, str], None],
@@ -61,18 +63,23 @@ def register(app: FastAPI, *, client_guard: Callable[..., str], require_capabili
             check_context({"context": body.context.model_dump(mode="json"), "scoring": body.scoring})
         except ContextRejected as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        model_facts = body.context.model_facts
+        model_read = pullback_model.read(model_facts.model_dump() if model_facts else None)   # numbers at once, beside the AI read
         conn = open_db()
         try:
             created = store.create(conn, body.read_id, {
                 "position_id": body.position_id, "tradingsymbol": body.tradingsymbol, "underlying": body.underlying,
                 "timeframe": body.timeframe, "candle_at": body.candle_at, "trigger_at": body.trigger_at,
-                "facts": {**body.context.facts, **({"scoring": body.scoring} if body.scoring else {})},
+                "facts": {**body.context.facts, **({"scoring": body.scoring} if body.scoring else {}),
+                          **({"model_read": model_read} if model_read else {})},
                 "limit_seconds": body.limit_seconds}, _now())
-            line = store.record_line(store.record(conn))
+            rec = store.record(conn)
+            line = store.record_line(rec)
         finally:
             conn.close()
+        extra = {"model_read": model_read, "model_record_line": store.model_record_line(rec)} if model_read else {}
         if not created:
-            return {"read_id": body.read_id, "state": "EXISTS", "record_line": line}
+            return {"read_id": body.read_id, "state": "EXISTS", "record_line": line, **extra}
 
         def on_result(conn, result: dict[str, Any]) -> None:
             store.finish(conn, body.read_id,
@@ -89,7 +96,7 @@ def register(app: FastAPI, *, client_guard: Callable[..., str], require_capabili
             finally:
                 conn.close()
             raise
-        return {"read_id": body.read_id, "state": store.PENDING, "limit_seconds": body.limit_seconds, "record_line": line}
+        return {"read_id": body.read_id, "state": store.PENDING, "limit_seconds": body.limit_seconds, "record_line": line, **extra}
 
     @app.get("/v1/pullback/reads")
     def list_reads(position_id: str, client: str = Depends(client_guard)) -> dict:

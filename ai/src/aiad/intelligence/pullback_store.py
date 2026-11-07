@@ -139,7 +139,34 @@ def record(conn: sqlite3.Connection) -> dict[str, Any]:
             "unclear": sum(1 for r in mine if r["read"] == "UNCLEAR"),
             "not_scored_yet": sum(1 for r in mine if (r["outcome"] or {}).get("held_day") is None)}
     out["reads_unanswered"] = sum(1 for r in rows if r.get("state") != "READY")
+    out["model"] = model_record(rows)
     return out
+
+
+def model_record(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """T-3207: the numeric model's record, scored on the same outcomes as every read: what it said on average, how often the
+    line held, and its Brier score against the base rate it was fitted with (lower is better). Every scored read counts."""
+    out: dict[str, Any] = {}
+    for horizon in ("held_day", "held_second"):
+        pairs = [(float(m[horizon]["probability"]), float(m[horizon]["base_rate"]), bool(r["outcome"][horizon]))
+                 for r in rows for m in [((r.get("facts") or {}).get("model_read") or {})]
+                 if horizon in m and (r["outcome"] or {}).get(horizon) is not None]
+        if not pairs:
+            out[horizon] = {"n": 0}
+            continue
+        n = len(pairs)
+        out[horizon] = {"n": n, "said": round(sum(p for p, _, _ in pairs) / n, 4), "held": round(sum(h for _, _, h in pairs) / n, 4),
+                        "brier": round(sum((p - h) ** 2 for p, _, h in pairs) / n, 4),
+                        "brier_base_rate": round(sum((b - h) ** 2 for _, b, h in pairs) / n, 4)}
+    return out
+
+
+def model_record_line(rec: dict[str, Any]) -> str:
+    day = (rec.get("model") or {}).get("held_day") or {}
+    if not day.get("n"):
+        return "Model record: no record yet"
+    return (f"Model record: said {day['said'] * 100:.0f} % on {day['n']} scored, line held {day['held'] * 100:.0f} %; "
+            f"Brier {day['brier']:.3f} against {day['brier_base_rate']:.3f} for the base rate (lower is better)")
 
 
 def record_line(rec: dict[str, Any], provider: str | None = None) -> str:
