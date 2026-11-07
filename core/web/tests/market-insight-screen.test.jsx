@@ -488,8 +488,8 @@ describe('T-608 question tabs and compact tables', () => {
   });
 
   // T-2582 (T-2577 made the whole grid wait 3-4 s for the ATM ±2 read in a session; e2e t1439 ladder at 2080 ms): the
-  // grid is placed on the OI answer; the Change in positions and Near-price signals cards hold their answer's box (5 mirror
-  // rows, 4 signal lines) with the shared skeleton and its status, and the answer (or a failure) fills the same box.
+  // grid is placed on the OI answer; the Change in positions and Near-price signals cards hold their answer's box (T-3218:
+  // the one lead line's three lines) with the shared skeleton and its status, and the answer (or a failure) fills it.
   const screenWith = atm => optionsScreen({ symbol: 'NIFTY', symbols: ['NIFTY'], pair: 'NIFTY_BANKNIFTY', q: 'q1', ui: UI, now: F.NOW, actions,
     renderers: FIXTURE_RENDERERS, data: { ...SCREEN_DATA, atm } });
   const ATM_PENDING = { data: null, error: '', loading: true };
@@ -508,25 +508,25 @@ describe('T-608 question tabs and compact tables', () => {
       expect(html).toContain('role="status"');
       expect(text(html)).toContain('Loading the ATM ±2 rows for NIFTY…');
     }
-    expect(skeletons(change)).toBe(5);
-    expect(skeletons(signals)).toBe(4);
-    expect(reserved(change)).toEqual({ rows: '5', lines: undefined });
-    expect(reserved(signals)).toEqual({ rows: undefined, lines: '4' });
+    expect(skeletons(change)).toBe(3);
+    expect(skeletons(signals)).toBe(3);
+    expect(reserved(change)).toEqual({ rows: undefined, lines: '3' });
+    expect(reserved(signals)).toEqual({ rows: undefined, lines: '3' });
   });
 
   it('T-2582: the ATM answer, or a failed one, fills the same reserved rows and lines (no skeleton left)', () => {
     const loaded = screenWith(SCREEN_DATA.atm);
     const change = cardHtml(loaded, 'change'), signals = cardHtml(loaded, 'signals');
-    expect(reserved(change).rows).toBe('5');
-    expect(reserved(signals).lines).toBe('4');
+    expect(reserved(change).lines).toBe('3');
+    expect(reserved(signals).lines).toBe('3');
     expect(change).not.toContain('data-ui="loading"');
     expect(signals).not.toContain('data-ui="loading"');
-    expect((change.match(/data-strike="/g) || []).length).toBeGreaterThan(0);
-    expect((signals.match(/<li /g) || []).length).toBeLessThanOrEqual(4);
+    expect(change).toContain('data-lead="change"');
+    expect(signals).toContain('data-lead="signals"');
     const failed = screenWith({ data: null, error: 'HTTP 503', loading: false });
     const fChange = cardHtml(failed, 'change'), fSignals = cardHtml(failed, 'signals');
-    expect(reserved(fChange).rows).toBe('5');
-    expect(reserved(fSignals).lines).toBe('4');
+    expect(reserved(fChange).lines).toBe('3');
+    expect(reserved(fSignals).lines).toBe('3');
     expect(text(fChange)).toContain('Could not read near-price option rows');
     expect(text(fSignals)).toContain('Could not read near-price option rows');
   });
@@ -601,18 +601,19 @@ describe('T-2507 L Options declutter', () => {
     const means = screen().cards.find(c => c.id === 'means');
     expect(means.full).toBeUndefined();   // nothing opens in place on the face
     const body = text(face(means));
-    expect(body).toMatch(/300 points apart/);
+    expect(body).toMatch(/190 pts up to the most call positions, 110 pts down/);   // T-3218: the room to move
+    expect(text(renderToStaticMarkup(<>{means.detail}</>))).toMatch(/300 points apart/);
     expect(body).not.toMatch(/24,?900|25,?200/);   // the KPI tiles own the most put / call strikes
     const drawer = text(renderToStaticMarkup(<>{means.detail}</>));
     for (const part of ['Put OI max', 'PCR (OI) by window', 'ΔOI by strike']) expect(drawer).toContain(part);
   });
 
-  it('Change in positions today: plain labels on the face, the one-strike ratio in the drawer', () => {
+  it('Change in positions today: one plain line on the face, the counts and the one-strike ratio in the drawer', () => {
     const change = screen().cards.find(c => c.id === 'change');
     expect(change.title).toBe('Change in positions today');
     const t = text(face(change));
     expect(t).not.toMatch(/ATM strike PCR|\bATM\b|lakh units/);
-    expect(t).toMatch(/Calls[\s\S]*Puts[\s\S]*Since/);
+    expect(t).toMatch(/calls and puts[\s\S]*since 09:15 today/i);   // T-3218: the lead line
     expect(text(renderToStaticMarkup(<>{change.detail}</>))).toContain('ATM strike PCR');
   });
 

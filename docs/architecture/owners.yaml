@@ -528,6 +528,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/tools/replay_gate.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/strategy_research_study.py, imports: ideas, reason: *JO, ticket: T-2350}
     - {path: core/backtest/tools/tomorrow_watchlist_stretch_study.py, imports: ideas, reason: "the stretch study rebuilds past watchlists through the one scoring (ideas.tomorrow_watchlist.score_day, stretch_series), so what is tested is what the list does; offline research, no live path reads it", ticket: T-3183}
+    - {path: core/backtest/tools/tomorrow_watchlist_side_study.py, imports: ideas, reason: "the side study rebuilds past watchlists through the one scoring and ordering (ideas.tomorrow_watchlist.score_day, market_way, market_order), so what is tested is what the list does; offline research, no live path reads it", ticket: T-3215}
     - {path: core/backtest/tools/scoreboard.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/target_exit_study.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/user_conditions_study.py, imports: ideas, reason: *JO, ticket: T-2994}

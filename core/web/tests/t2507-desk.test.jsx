@@ -206,6 +206,13 @@ describe('the case: header, Past results, cards in urgency order, phone', () => 
   it('the phone shows Decision, Size and Trade levels only', () => {
     expect(caseCards(row, {...ctx, phone: true}).map(c => c.id)).toEqual(PHONE_CARDS);
   });
+  it("T-3216: the Decision card says plainly when the idea's name is on tonight's list, and nothing otherwise", () => {
+    const decision = r => renderToStaticMarkup(caseCards(r, ctx).find(c => c.id === 'decision').body);
+    const listed = {...row, idea: {...(row.idea || {}), on_list: {label: "On tonight's list (#3 of 12)"}}};
+    expect(decision(listed)).toContain('data-testid="on-tonights-list"');
+    expect(decision(listed)).toContain('On tonight&#x27;s list (#3 of 12)');
+    expect(decision(row)).not.toContain('on-tonights-list');
+  });
   it('the Size card never renders a suggested size', () => {
     const size = caseCards({...row, src: {...row.src, sizing: {cash_per_lot: 9000, lots_that_fit_by_cash: 5, at_most: {lots: 3, by: 'cash'}, text: 'Lots that fit: 5', unavailable: {}}}}, ctx)
       .find(c => c.id === 'size');

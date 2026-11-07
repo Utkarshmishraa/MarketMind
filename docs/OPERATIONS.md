@@ -63,6 +63,15 @@ describe the retired WSL layout and are kept as history until each section is re
   inside the change freeze, never during a deploy, never for a session you started the machine for with `mm start` (a
   morning catch-up). While it rests the watchdog shows one "resting" row (no incident, no healing, no perf probe). The
   04:30 nightly snapshot still runs (it needs the Docker engine only). Off: `CHAIN_REST_ENABLED=0` in `deploy/ops.conf`.
+- **Weekend and holiday nights keep the AI up for news (T-3220, owner 7 Nov 2026).** When the rested session's next
+  session is not the next calendar day (a Friday, the day before a holiday, a special-session gap; read from
+  `core/shared/session.py`) and the machine's ai-mode is `always`, the rest stops every app service except `ai`
+  (`Run-Docker.ps1 -Action down -Service <all but ai>`: the collector's project first as always, then
+  `compose rm --stop`) and keeps Ollama running, so news keeps collecting, cleaning and embedding. The resting marker
+  lists `kept: ["ai"]`: the watchdog shows "kept running for news: ai" on its resting row, reports and heals nothing,
+  and an ai container that restarts in the night does not end the rest. The trading morning's start brings the other
+  services up (a running ai is left as it is). Before a trading next day the rest is full, as before. The rest-log row
+  says which (`keep_ai`). Off: `REST_KEEP_AI_OFF_DAYS=0` in `deploy/ops.conf` (default 1).
   Log: `local-data\docker\watchdog\rest-log.jsonl`. Code: `deploy/docker/rest_cycle.py`.
 - **The rest waits for a running backtest rebuild (T-3085).** Before it stops the stack the watchdog reads the rebuild's own
   state over HTTP (`GET /api/ideas/batch-health` on the web front door, `backtest_version.rebuild`: the rebuild's progress
@@ -321,6 +330,13 @@ checked by code against the reports it cites), earlier related stories (30 days)
 bars, `GET /api/market/recorded`, no Kite call) and what it touches. Code: `ai/src/aiad/news/vectors.py`, `briefing.py`,
 `core/broker/src/services/news_briefing.py`, `core/web/components/ai/news/StoryBriefing.tsx`. A machine needs
 `ollama pull nomic-embed-text` once; without it meaning search answers "unavailable", keyword search and everything else stay.
+
+T-3220 (owner 7 Nov 2026): the news clock (`ai/src/aiad/news/job.py`) runs whenever the ai container runs, at one cadence
+at every hour (AIAD_NEWS_INTERVAL_SECONDS, default 900, never under 300), weekends and holidays included; it reads no
+session rule and calls no broker (public RSS only). Only the night rest pauses it (the whole stack stops). Every item goes
+through the one sanitiser, `ai/src/aiad/knowledge/sanitize.py` (markup and scripts, unicode, tracking links, instructions
+to an AI, e-mail and phone numbers, length), in the collector and in `knowledge.store.ingest_document`; a run's
+`dropped` counts what it refused. The news store finds a story by its link or its content hash (`news_fingerprints`).
 
 Measured on this PC, 6 Nov 2026 off-market, 3,600 real stories, RTX 5070 Ti laptop 12 GB:
 

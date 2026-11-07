@@ -16,6 +16,9 @@ tomorrow_watchlist:
   # sessions, share moves after fees, not option results: stretched picks -0.39 % a trade next session, the rest -0.13 %); its 30 tries
   # stay in backtest/research_trials.jsonl (config version c9d4bdafdb44).
   stretched_flag_from_ema20_pct: 10.0
+  # T-3215 (not settings of this file): a pick names one side (its option and stock types agree) and, after a day NIFTY moved 0.5 % or
+  # more, a pick against that move is listed after the picks with it (never removed). Measured, did not pass the bar (UNCALIBRATED):
+  # ideas/tomorrow_watchlist.py SIDE_PREFER / MARKET_SOURCE, backtest/tools/tomorrow_watchlist_side_study.py.
   scores:                       # points one daily fact adds to the scanner shortlist score
     near_level: 1.0
     narrow_range: 1.0

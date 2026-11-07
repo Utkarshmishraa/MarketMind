@@ -6,7 +6,6 @@ independent publishers and tags symbols, topics and India transmission channels.
 """
 from __future__ import annotations
 
-import html
 import re
 import time
 import urllib.request
@@ -16,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 
+from aiad.knowledge import sanitize as clean
 from aiad.news import sources as cfg
 from aiad.news.contracts import dedup_key
 
@@ -27,16 +27,6 @@ def _http_fetch(source: dict, timeout: int) -> bytes:
         source["url"], headers={"User-Agent": "MarketMindFeed/1.0", "Accept": "application/rss+xml, application/xml, text/xml, */*"})
     with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed https publisher feeds
         return response.read()
-
-
-def sanitize_text(value: str, max_len: int = 500) -> str:
-    text = html.unescape(str(value or ""))
-    text = re.sub(r"<[^>]+>", " ", text)
-    text = re.sub(r"https?://\S+", " ", text)
-    text = re.sub(r"\s+", " ", text).strip()
-    if max_len and len(text) > max_len:
-        return text[: max_len - 3] + "..."
-    return text
 
 
 def _normalize(value: str) -> str:
@@ -199,8 +189,10 @@ def compute_rank(source_count: int, published_at_iso: str | None, now: float | N
     return round(min(24, source_count * 6) + max(0.0, 16 - min(16, age_hours * 1.2)), 2)
 
 
-def parse_feed(source: dict, content: bytes, keyword_map: list[tuple[str, str]]) -> list[dict]:
-    """One feed's articles as raw stories (at most 40)."""
+def parse_feed(source: dict, content: bytes, keyword_map: list[tuple[str, str]], dropped: dict | None = None) -> list[dict]:
+    """One feed's articles as raw stories (at most 40). T-3220: every article goes through the one sanitiser
+    (aiad.knowledge.sanitize) first; one it drops (an instruction to an AI as its headline, nothing left) is counted in
+    `dropped` by reason and never stored."""
     try:
         root = ET.fromstring(content)  # noqa: S314 - publisher RSS, no entity expansion in ElementTree
     except ET.ParseError as exc:
@@ -212,11 +204,17 @@ def parse_feed(source: dict, content: bytes, keyword_map: list[tuple[str, str]])
         raise ValueError("Publisher returned XML with no RSS/Atom articles")
     raw = []
     for entry in entries[:40]:
-        title = sanitize_text("".join(entry.findtext("title", default="")), 260)
-        description = sanitize_text(entry.findtext("description", default="") or entry.findtext("summary", default=""), 500)
         link_node = entry.find("link")
         link = (entry.findtext("link", default="") or (link_node.get("href", "") if link_node is not None else "")
-                or entry.findtext("id", default="")).strip()[:800]
+                or entry.findtext("id", default="")).strip()
+        item = clean.sanitize("".join(entry.findtext("title", default="")),
+                              entry.findtext("description", default="") or entry.findtext("summary", default=""),
+                              link, max_title=260, max_body=500, keep_urls=False)
+        if item.dropped:
+            if dropped is not None:
+                dropped[item.dropped] = dropped.get(item.dropped, 0) + 1
+            continue
+        title, description, link = item.title, item.body, item.url
         pub = entry.findtext("pubDate", default="") or entry.findtext("published", default="") or entry.findtext("updated", default="") or ""
         try:
             if pub and "," in pub:
@@ -235,7 +233,7 @@ def parse_feed(source: dict, content: bytes, keyword_map: list[tuple[str, str]])
         raw.append({
             "title": headline or title,
             "description": description or "No summary provided by source.",
-            "link": link if link.startswith(("http://", "https://")) else "",
+            "link": link,   # http(s) only, tracking parameters removed (sanitize.clean_url)
             "source": source["name"],
             "publisher": publisher or source["name"],
             "supportingSources": [source["name"]] + ([publisher] if publisher else []),
@@ -335,6 +333,7 @@ def collect(active_sources: list[dict], *, fetch: Fetch = _http_fetch, workers: 
     """Fetch the batch and return {clusters, stats, errors, raw_count}. A failing feed is an error row, never a crash."""
     keyword_map = cfg.keyword_ticker_map()
     raw: list[dict] = []
+    dropped: dict[str, int] = {}
     stats: list[dict] = []
     errors: list[dict] = []
     overall = timeout * max(2, (len(active_sources) // max(1, workers)) + 1) + 10
@@ -345,7 +344,7 @@ def collect(active_sources: list[dict], *, fetch: Fetch = _http_fetch, workers: 
             for future in as_completed(futures, timeout=overall):
                 source = futures[future]
                 try:
-                    items = parse_feed(source, future.result(timeout=timeout + 1), keyword_map)
+                    items = parse_feed(source, future.result(timeout=timeout + 1), keyword_map, dropped)
                     raw.extend(items)
                     stats.append({"source_id": source["id"], "ok": True, "fetched": len(items)})
                 except Exception as exc:  # noqa: BLE001 - one bad feed is recorded, the run continues
@@ -359,4 +358,22 @@ def collect(active_sources: list[dict], *, fetch: Fetch = _http_fetch, workers: 
                     errors.append({"source": source["name"], "error": "fetch_timeout_cancelled"})
     finally:
         executor.shutdown(wait=False, cancel_futures=True)
-    return {"clusters": build_clusters(raw), "stats": stats, "errors": errors, "raw_count": len(raw)}
+    unique = _first_sight(raw)
+    if len(unique) < len(raw):
+        dropped["duplicate"] = len(raw) - len(unique)
+    return {"clusters": build_clusters(unique), "stats": stats, "errors": errors, "raw_count": len(raw), "dropped": dropped}
+
+
+def _first_sight(raw: list[dict]) -> list[dict]:
+    """T-3220: one report per link in a batch (two Google queries often carry the same article). Reports of one story
+    from different outlets keep their own links: they are the independent sources the cluster counts."""
+    seen: set[str] = set()
+    out = []
+    for story in raw:
+        link = str(story.get("link") or "").lower().rstrip("/")
+        if link in seen:
+            continue
+        if link:
+            seen.add(link)
+        out.append(story)
+    return out

@@ -60,6 +60,9 @@ def connect(timeout: float = 3.0) -> sqlite3.Connection:
             rag_indexed INTEGER NOT NULL DEFAULT 0, payload_json TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_news_items_published ON news_items(published_at);
         CREATE TABLE IF NOT EXISTS news_aliases (alias_key TEXT PRIMARY KEY, dedup_key TEXT NOT NULL);
+        -- T-3220: a story's content hash (aiad.knowledge.sanitize.fingerprint): the same text under another link is the
+        -- same story (pruned with it)
+        CREATE TABLE IF NOT EXISTS news_fingerprints (fingerprint TEXT PRIMARY KEY, dedup_key TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS news_runs (run_at TEXT PRIMARY KEY, status TEXT NOT NULL, source_ok INTEGER NOT NULL,
             source_total INTEGER NOT NULL, raw INTEGER NOT NULL, stored INTEGER NOT NULL, new INTEGER NOT NULL,
             errors_json TEXT NOT NULL);
@@ -123,9 +126,20 @@ def merge_stories(old: dict, new: dict) -> dict:
     return NewsEvidence.model_validate(merged).model_dump(mode="json")
 
 
+def content_print(story: dict) -> str | None:
+    """T-3220: the story's content hash, or None when its text is too short to show a copy (headline only)."""
+    from aiad.knowledge.sanitize import FINGERPRINT_MIN_BODY, fingerprint
+
+    summary = str(story.get("summary") or "")
+    if len(summary) < FINGERPRINT_MIN_BODY or summary == "No summary provided by source.":
+        return None
+    return fingerprint(str(story.get("title") or ""), summary)
+
+
 def upsert(conn: sqlite3.Connection, stories: list[tuple[dict, list[str]]], now: datetime) -> list[str]:
-    """Store each (story, member keys). A story whose report is already known (any alias) updates that row; the
-    rest are new. Returns the dedup keys of NEW stories. Idempotent: running the same batch twice adds nothing."""
+    """Store each (story, member keys). A story whose report is already known (any alias), or whose text is a known
+    story's under another link (T-3220: content hash), updates that row; the rest are new. Returns the dedup keys of
+    NEW stories. Idempotent: running the same batch twice adds nothing."""
     stamp, new_keys = _iso(now), []
     with conn:
         for story, keys in stories:
@@ -133,6 +147,10 @@ def upsert(conn: sqlite3.Connection, stories: list[tuple[dict, list[str]]], now:
                 continue
             placeholders = ",".join("?" * len(keys))
             hit = conn.execute(f"SELECT dedup_key FROM news_aliases WHERE alias_key IN ({placeholders}) LIMIT 1", keys).fetchone()
+            printed = content_print(story)
+            if not hit and printed:
+                hit = conn.execute("SELECT f.dedup_key FROM news_fingerprints f JOIN news_items i ON i.dedup_key = f.dedup_key "
+                                   "WHERE f.fingerprint = ?", (printed,)).fetchone()
             key = hit[0] if hit else keys[0]
             row = conn.execute("SELECT payload_json FROM news_items WHERE dedup_key = ?", (key,)).fetchone()
             fresh = NewsEvidence.model_validate({**story, "dedup_key": key, "ingested_at": stamp, "last_seen_at": stamp}).model_dump(mode="json")
@@ -150,6 +168,8 @@ def upsert(conn: sqlite3.Connection, stories: list[tuple[dict, list[str]]], now:
                 (key, evidence["published_at"], evidence["ingested_at"], stamp, evidence["region"],
                  evidence["provenance"]["source_count"], evidence["market_cap_bucket"], json.dumps(evidence, sort_keys=True)))
             conn.executemany("INSERT OR IGNORE INTO news_aliases VALUES (?, ?)", [(k, key) for k in keys])
+            if printed:
+                conn.execute("INSERT OR IGNORE INTO news_fingerprints VALUES (?, ?)", (printed, key))
     return new_keys
 
 
@@ -177,6 +197,7 @@ def prune(conn: sqlite3.Connection, now: datetime) -> dict:
         removed = len(drop)
         conn.execute("DELETE FROM news_aliases WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items) "
                      "AND dedup_key NOT IN (SELECT dedup_key FROM news_archive)")   # the copied old ids stay resolvable
+        conn.execute("DELETE FROM news_fingerprints WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items)")   # T-3220
         # T-3109: vectors and briefings go with their story, and vectors past their 30 days (aiad.news.vectors.KEEP_DAYS)
         conn.execute("DELETE FROM news_vectors WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items) OR published_ts < ?",
                      (now.timestamp() - KEEP_DAYS * 86400,))

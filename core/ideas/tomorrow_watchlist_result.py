@@ -296,7 +296,7 @@ def block(rows: list[Mapping] | None, bars: Mapping[str, list] | None, bars_erro
     newest = rows[0]["body"]["target_session"] if rows else None
     if bars_error or bars is None:
         return {"state": "UNAVAILABLE", "note": "Results could not be read: the recorded day candles did not answer."}
-    latest, history = None, []
+    latest, history, groups = None, [], None
     for row in rows:
         target = row["body"]["target_session"]
         try:
@@ -312,6 +312,8 @@ def block(rows: list[Mapping] | None, bars: Mapping[str, list] | None, bars_erro
             latest = (results, summary)
         if len(history) < HISTORY_LISTS:
             history.append(summary)
+            if (row.get("fired") or {}).get("groups"):   # T-3216: the lists recorded with their groups
+                groups = add_groups(groups, row["fired"]["groups"])
     note = not_yet_note(newest, now) if newest and (latest is None or latest[1]["session"] != newest) else ""
     if latest is None:
         return {"state": "NONE", "note": note or "No list has run yet."}
@@ -322,10 +324,46 @@ def block(rows: list[Mapping] | None, bars: Mapping[str, list] | None, bars_erro
     over_time = {"lists": n, "judged": judged, "worked": worked, "rows": [
         {"session": h["session"], "text": f"{h['day']}: {h['worked']} of {h['judged']} worked"
          + ("" if h["avg_with_pick_pct"] is None else f", {signed(h['avg_with_pick_pct'])} the way the pick pointed")}
-        for h in history], "text": f"Last {n} list{'' if n == 1 else 's'}: {worked} of {judged} worked."}
+        for h in history], "text": f"Last {n} list{'' if n == 1 else 's'}: {worked} of {judged} worked.",
+        "groups": groups, "groups_text": groups_words(groups)}
     return {"state": "READY", "note": note, "session": summary["session"], "title": f"How {summary['day']}'s list did",
             "as_of": f"At the close of {summary['day']}", "source": SOURCE, "plan_note": PLAN_NOTE, "summary": summary,
             "picks": results, "over_time": over_time}
+
+
+GROUP_NAMES = (("listed", "Ideas on the list's names"), ("rest", "Every other idea"))
+GROUP_NOTE = "Paper results after costs, not a tested edge."
+
+
+def _group_words(name: str, g: Mapping) -> str:
+    n, won, lost = (int(g.get(x) or 0) for x in ("n", "won", "lost"))
+    text = f"{name}: {n}"
+    if n:
+        net = float(g.get("net_rupees_1_lot") or 0.0)
+        text += (f", {won} made money, {lost} lost, together {rupees(net, signed=True)} per lot"
+                 f" ({rupees(net / n, signed=True)} an idea)")
+    return text + "."
+
+
+def add_groups(total: Mapping | None, g: Mapping | None) -> dict:
+    """Two group records summed (``fired['groups']`` of several lists)."""
+    out = {k: dict(v) for k, v in (total or {}).items()}
+    for key, part in (g or {}).items():
+        have = out.setdefault(key, {"n": 0, "won": 0, "lost": 0, "net_rupees_1_lot": 0.0})
+        for field in ("n", "won", "lost", "net_rupees_1_lot"):
+            have[field] = round(have.get(field, 0) + (part.get(field) or 0), 2)
+    return out
+
+
+def groups_words(groups: Mapping | None) -> str:
+    """T-3216: the ideas on the list's names against every other idea of the session, in short sentences, always with
+    their counts and the plain label (a small group says so by its number). '' for a record made before the groups or a
+    session with no idea at all."""
+    if not isinstance(groups, Mapping) or not all(isinstance(groups.get(k), Mapping) for k, _ in GROUP_NAMES):
+        return ""
+    if not any(int(groups[k].get("n") or 0) for k, _ in GROUP_NAMES):
+        return ""
+    return " ".join([_group_words(name, groups[key]) for key, name in GROUP_NAMES] + [GROUP_NOTE])
 
 
 def fired_words(session: str, fired: Mapping) -> str:

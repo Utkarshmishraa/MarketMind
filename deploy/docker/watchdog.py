@@ -129,16 +129,25 @@ RESTING_ACTION = "resting"   # T-2063: the stack is down for the night on purpos
 
 
 def resting_action(marker: dict) -> dict:
-    """T-2063: the one row of a run while the stack rests (the resting marker written by scripts/mm.ps1 rest)."""
+    """T-2063: the one row of a run while the stack rests (the resting marker written by scripts/mm.ps1 rest).
+    T-3220: services the rest kept running for news before a day without a session (marker ``kept``) are named."""
+    kept = [str(k) for k in marker.get("kept") or []]
     return {"service": "stack", "action": RESTING_ACTION,
             "reason": f"stopped for the night after the after-close chain of {marker.get('session')} "
-                      f"(since {marker.get('since')}); morning: scripts\\mm.ps1 start"}
+                      f"(since {marker.get('since')})"
+                      + (f"; kept running for news: {', '.join(kept)}" if kept else "")
+                      + "; morning: scripts\\mm.ps1 start"}
+
+
 def started_since_rest(marker: dict, inspect: list[dict] | None) -> bool:
     """T-2666 (live 1-2 Nov: the night rest counted as 108 'docker not answering: 0 containers' incident runs, 05:46-07:48
     IST): ``mm rest`` writes the resting marker BEFORE its `docker compose down`, so a watchdog run during the down saw
     the marker and containers still running, read that as 'started again without mm start' and cleared the marker; the
     stopped stack then read as Docker not answering all night. The stack has started again only when a container of it
-    runs that STARTED after the marker's ``since``; an unreadable ``since`` keeps the old rule (any running container)."""
+    runs that STARTED after the marker's ``since``; an unreadable ``since`` keeps the old rule (any running container).
+    T-3220: a service the rest kept running (marker ``kept``: ai before a day without a session) never ends the rest,
+    also when it restarted in the night (its restart policy): the stopped services stay stopped and unreported."""
+    kept = {str(k) for k in marker.get("kept") or []}
     try:
         since = datetime.fromisoformat(str(marker.get("since"))).timestamp()
     except (TypeError, ValueError):
@@ -147,6 +156,8 @@ def started_since_rest(marker: dict, inspect: list[dict] | None) -> bool:
         labels = (c.get("Config") or {}).get("Labels") or {}
         state = c.get("State") or {}
         if str(labels.get("com.docker.compose.oneoff", "")).lower() == "true" or state.get("Status") != "running":
+            continue
+        if labels.get("com.docker.compose.service", "") in kept:
             continue
         started = _docker_epoch(state.get("StartedAt", ""))
         if since is None or started is None or started >= since:

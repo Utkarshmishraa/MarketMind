@@ -1,0 +1,4 @@
+{"title": "GIFT NIFTY open read: held-back sessions (T-2908)", "ran": "2026-11-07", "kind": "gift_gap",
+ "tool": "backtest.tools.gift_gap_study", "prereg": "backtest/studies/t2908_gift_gap_preregistration.json",
+ "label": "RESEARCH: the NIFTY open's direction from GIFT NIFTY, held-back sessions scored once (holdout ledger digest d8e4e422b5d6bc59); the tuned ranges did not pass, so no calibration is applied",
+ "note": "A planning read: by the pre-open, option prices already carry the expected gap."}

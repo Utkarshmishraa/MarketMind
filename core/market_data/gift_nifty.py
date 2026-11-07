@@ -29,6 +29,8 @@ NSE session times come only from shared.session (the one session owner); IST thr
 from __future__ import annotations
 
 import asyncio
+import functools
+import json
 import math
 import threading
 from dataclasses import dataclass
@@ -47,6 +49,9 @@ from shared.observability.sqlite_pool import pooled_connection
 RESEARCH, MEASURED = "RESEARCH", "MEASURED"
 ADVISORY = "Estimate from GIFT NIFTY (NSE IX); advisory only, never an order"
 RECORDED_BASIS = "NSE_CLOSE (GIFT read at the NSE close)"
+# T-3217: the held-back record of the open's direction per fixed read (the GIFT gap study's raw result, committed as the
+# tool wrote it; backtest/studies/results). Counts only: nothing here tunes or gates anything.
+HELD_BACK_STUDY = Path(__file__).resolve().parents[1] / "backtest" / "studies" / "results" / "2026-11-07-gift-holdout"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS gift_quotes (
@@ -728,6 +733,57 @@ class GiftLive:
         return {"live": self.value, "live_error": self.error}
 
 
+@functools.lru_cache(maxsize=4)
+def _study_files(folder: str) -> tuple[dict, dict]:
+    """(study.json, result_holdout.json) of a committed study folder, read once per process ({} when unreadable)."""
+    def read(name: str) -> dict:
+        try:
+            body = json.loads((Path(folder) / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return body if isinstance(body, dict) else {}
+    return read("study.json"), read("result_holdout.json")
+
+
+def _hits(cell) -> dict | None:
+    """{right, of} from one study cell (n sessions, direction hit rate rounded to 3 places: exact back to a count)."""
+    n = (cell or {}).get("n") if isinstance(cell, dict) else None
+    rate = _num((cell or {}).get("direction_hit_rate")) if isinstance(cell, dict) else None
+    if not isinstance(n, int) or n <= 0 or rate is None:
+        return None
+    return {"right": int(round(rate * n)), "of": n}
+
+
+def held_back_record(slot: str | None, side: str | None, folder: Path | str = HELD_BACK_STUDY) -> dict | None:
+    """T-3217 (owner 7 Nov 2026: a GIFT-based prediction on the Trades page with its measured record): how often the
+    NIFTY open went the way this fixed read pointed, on the sessions the GIFT gap study held back (scored once, after
+    the development window): ``all`` reads of the slot and ``this_side`` (reads pointing the same way). None when the
+    slot was not studied or the file is missing (no record is invented)."""
+    meta, body = _study_files(str(folder))
+    table = ((body.get("holdout_tables") or {}).get(slot) or {}) if slot else {}
+    every = _hits(table.get("all"))
+    if every is None:
+        return None
+    dev = body.get("development") or []
+    return {"slot": slot, "side": side, "all": every,
+            "this_side": _hits((table.get("by_implied_side") or {}).get(side)) if side else None,
+            "held_back_after": dev[1] if len(dev) == 2 else None, "study": Path(folder).name,
+            "ran": meta.get("ran"), "label": body.get("label") or RESEARCH, "note": meta.get("note")}
+
+
+def with_held_back(out: dict, cfg: dict) -> dict:
+    """An OK estimate gains ``gap_side`` (UP / DOWN / FLAT, estimate.flat_gap_pct) and ``held_back``: the record of the
+    fixed read it comes from (a live value: the fixed read it follows, ``recorded.read_slot``)."""
+    gap = _num(out.get("implied_gap_pct"))
+    if out.get("status") != "OK" or gap is None:
+        return out
+    slot = out.get("read_slot")
+    if slot == "live":
+        slot = (out.get("recorded") or {}).get("read_slot")
+    side = gap_side(gap, cfg)
+    return {**out, "gap_side": side, "held_back": held_back_record(slot, side)}
+
+
 def store_path(cache_dir: Path) -> Path:
     return Path(cache_dir) / "gift_nifty.sqlite3"
 
@@ -760,8 +816,8 @@ def status_view(store: GiftStore, cfg: dict, now: datetime, last: Recording | No
                 live: dict | None = None, nifty_last: dict | None = None) -> dict[str, Any]:
     """The route's answer: the estimate, the strip's live value (``live``: GiftLive.read) and the last recording's
     outcome (why nothing is shown, in words). ``nifty_last``: NIFTY's last-session close for near_close_basis."""
-    out = with_live(
-        {**current_estimate(store, cfg, now, nifty_last=nifty_last), **(live or {}), "hours": gift_hours(now, cfg)})
+    out = with_held_back(with_live(
+        {**current_estimate(store, cfg, now, nifty_last=nifty_last), **(live or {}), "hours": gift_hours(now, cfg)}), cfg)
     if last is not None:
         out["last_recording"] = {"status": last.status, "detail": last.detail}
     elif (kept := store.last_read()) is not None:    # after a restart: the last read kept in the store
@@ -771,6 +827,6 @@ def status_view(store: GiftStore, cfg: dict, now: datetime, last: Recording | No
 
 
 __all__ = ["HISTORY_SOURCE", "SCORED", "UNSCORED", "bar_time", "gap_side", "history_basis", "price_at", "read_slots",
-           "score_history", "score_session", "side_calibrated", "slot_of", "NEAR_CLOSE_BASIS", "NO_CLOSE_READ", "RECORDED_BASIS", "near_close_basis", "plausible_close", "GiftLive", "GiftMismatch", "GiftStore", "NOT_LOGGED_IN", "close_reference", "live_view", "Recording", "STARTUP", "current_estimate", "estimate_at",
+           "score_history", "score_session", "side_calibrated", "slot_of", "NEAR_CLOSE_BASIS", "NO_CLOSE_READ", "RECORDED_BASIS", "near_close_basis", "plausible_close", "GiftLive", "GiftMismatch", "GiftStore", "held_back_record", "with_held_back", "NOT_LOGGED_IN", "close_reference", "live_view", "Recording", "STARTUP", "current_estimate", "estimate_at",
            "estimate_cutoff", "gift_hours", "implied_open", "line_text", "load_config", "preopen_start", "record", "resolve_contract", "rolled_since", "score", "status_view",
            "store_path", "summarise", "take_basis", "take_score", "target_session", "validate_quote"]

@@ -24,7 +24,7 @@ import {useQuery} from '@tanstack/react-query';
 import {liveQueryOptions} from '@/lib/use-live-query';
 import {liveBar, liveCandleNote, liveIntervalSeconds, liveOhlcText, nextLiveCandle} from './live-candle';
 import {marketPhase, sessionPeriod} from '@/lib/poll-cadence';
-import {CANDLE_POLL_MS, HISTORY_TIMEOUT_MS, INTERVAL_SECONDS, closeKnownMinFor, closedCandles, historyRequest, historyRetryDelay, nextCandleReadMs} from './model';
+import {CANDLE_POLL_MS, HISTORY_TIMEOUT_MS, INTERVAL_SECONDS, closeKnownMinFor, closedCandles, historyRequest, historyRetryDelay, isIntraday, nextCandleReadMs} from './model';
 import {SHOW_DEFAULT} from './display';
 import {alignedTimes, levelKeys, timesSignature, withWhitespace} from './pairing';
 import {cleanHistory, paneDrawing, panePrice, tickFor, withLiveCandle} from './pane-data';
@@ -92,13 +92,14 @@ function useLiveBar({identity, timeframe, staleSeconds, historyRef}) {
 
 const ORDER = {underlying: 0, contract: 1, single: 0};
 
-function PaneFrame({role, identity, word, under, title, timeframe, range, closed, lines, live, liveOhlc, bars, overlays, meta, children, compact}) {
+function PaneFrame({role, identity, word, under, title, timeframe, range, closed, lines, live, liveOhlc, bars, overlays, meta, children, compact, trend}) {
   return (
     <section className={styles.pane} style={{order: ORDER[role]}} aria-label={role === 'underlying' ? 'Underlying chart' : role === 'single' ? 'Price chart' : 'Contract chart'}
       data-testid={`paired-chart-${role}`} data-pane={role} data-symbol={identity?.symbol} data-timeframe={timeframe} data-range={range}
       data-candle-count={closed.length} data-first-candle={closed[0]?.time ?? undefined} data-last-candle={closed.at(-1)?.time ?? undefined}
       data-bars={bars.length} data-last-bar={bars.at(-1)?.time ?? undefined} data-levels={lines.length} data-level-keys={levelKeys(lines)} data-overlays={overlays}
-      data-live-candle={live || undefined} data-live-ohlc={liveOhlc} data-compact={compact ? 'true' : undefined}>
+      data-live-candle={live || undefined} data-live-ohlc={liveOhlc} data-compact={compact ? 'true' : undefined}
+      data-trend={trend || undefined}>
       {/* the unit of the price axis is named (dataviz review 23 Oct: premium in ₹, an index in points, a stock in ₹) */}
       {/* T-2340 (owner 29 Oct: "options name is getting hidden on top"): the pane's title names its contract and, on the
           contract pane, its underlying; it wraps and is never cut (PairedChart.module.css .head) */}
@@ -127,8 +128,15 @@ function LoadedPane({role, identity, word, under, title, range, timeframe, histo
   const sig = timesSignature(closed.map(c => c.time));
   useEffect(() => { onTimes(role, closed.map(c => c.time)); }, [sig, role]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onTimes(role, null), [role]); // eslint-disable-line react-hooks/exhaustive-deps
+  // T-3219: the underlying pane of a pair draws the trend lines (the option premium pane never does: T-3171), through the
+  // forming bar as the main chart does (the week bar takes none); the quick view passes no toolbar, so draws none
+  const trendOn = role === 'underlying' && Boolean(groupsOn?.trend);
+  const formingTime = timeframe !== 'week' && hist.data?.candles?.length && hist.data.candles.at(-1).time > (closed.at(-1)?.time ?? -Infinity)
+    ? Number(hist.data.candles.at(-1).time) : null;
   const drawn = useMemo(() => paneDrawing(closed, hist.data?.levels, {indOn: indOn || {}, groupsOn: groupsOn || {}, show: show || SHOW_DEFAULT,
-    index: Boolean(hist.data?.index || identity?.index), own}), [closed, hist.data, indOn, groupsOn, show, own, identity]);
+    index: Boolean(hist.data?.index || identity?.index), own, trendOn, currentTime: formingTime, daily: !isIntraday(timeframe)}),
+  [closed, hist.data, indOn, groupsOn, show, own, identity, trendOn, formingTime, timeframe]);
+  const trendState = (drawn.trend?.lines || []).map(l => `${l.id}:${l.broken ? 'broken' : 'intact'}`).join(' ');
   const drawnLive = useMemo(() => liveBar(live.candle, hist.data?.candles), [live.candle, hist.data]);   // T-1452
   const shown = useMemo(() => withWhitespace(withLiveCandle(closed, drawnLive), align), [closed, drawnLive, align]);
   const price = panePrice({tick: live.tick, lastCandle: closed.at(-1) || null, intervalS: INTERVAL_SECONDS[timeframe] || 300,
@@ -153,9 +161,10 @@ function LoadedPane({role, identity, word, under, title, range, timeframe, histo
   );
   return (
     <PaneFrame role={role} identity={identity} word={word} under={under} title={title} timeframe={timeframe} range={range} closed={closed} lines={drawn.lines}
-      live={live.candle?.time} liveOhlc={liveOhlcText(drawnLive)} bars={withWhitespace(closed, align)} overlays={drawn.overlays.length} meta={meta} compact={compact}>
+      live={live.candle?.time} liveOhlc={liveOhlcText(drawnLive)} bars={withWhitespace(closed, align)} overlays={drawn.overlays.length} meta={meta} compact={compact}
+      trend={trendState}>
       {shown.length ? <CandlesChart candles={shown} contractKey={`paired:${role}:${identity.symbol}|${identity.exchange || ''}|${range}|${timeframe}`}
-        height={paneHeight === 'fill' ? '100%' : paneHeight} volume={!compact} label={`${identity.label} candles`} overlays={drawn.overlays} lines={drawn.lines} timeSync={timeSync} />
+        height={paneHeight === 'fill' ? '100%' : paneHeight} volume={!compact} label={`${identity.label} candles`} overlays={drawn.overlays} lines={drawn.lines} markers={drawn.markers} timeSync={timeSync} />
         : !hist.loading && !hist.error ? <EmptyState title="No candles in this range" reason="A candle shows once its time has traded. Pick a longer range to see older candles." today /> : null}
     </PaneFrame>
   );

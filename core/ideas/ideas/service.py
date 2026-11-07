@@ -1591,8 +1591,9 @@ class IdeasService:
         closed since their last stored event; an idea with a new event is saved. Not through ``_commit``: the budget and
         the duplicate rule decide new entries and would re-decide a stored idea's ``notify``; its stored routing stands.
         A series that cannot be read this pass (failed, or the budget is over) waits for the next pass, never skipping a
-        bar. Returns (how many are open, how many alerts the save created)."""
-        rows = await asyncio.to_thread(self.store.own_levels_open)
+        bar. Returns (how many are open, how many alerts the save created). T-3221: every open stock idea of an earlier
+        session walks here too (IdeaStore.own_levels_open ``before``), so each ends by its own stop, target or time limit."""
+        rows = await asyncio.to_thread(self.store.own_levels_open, before=now.astimezone(IST).date())
         spots = _index_spots(params)
         plans: list[tuple[Idea, int, int, int | None, datetime]] = []
         for row in rows:

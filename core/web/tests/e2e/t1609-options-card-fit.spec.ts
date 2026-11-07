@@ -31,32 +31,19 @@ async function openOptions(page: Page, atm: unknown, w: number, h: number) {
 }
 
 for (const [w, h] of SIZES) {
-  for (const [label, atm, n] of [['three', F.ATM, 3], ['five', FIVE, 5]] as const) {
-    test(`T-1609 Options ${w}x${h}: the change-in-OI card shows all ${label} strike rows whole`, async ({page}) => {
+  for (const [label, atm] of [['three', F.ATM], ['five', FIVE]] as const) {
+    // T-3218: the card's face is its one lead line (the strike rows are its drawer): the line is drawn whole in the body
+    test(`T-1609 Options ${w}x${h}: the change-in-positions card's lead line fits its card (${label} strikes read)`, async ({page}) => {
       await openOptions(page, atm, w, h);
       const card = page.locator('[data-card="change"]');
-      await expect(card.locator('[data-viz="doi-mirror"] [data-strike]')).toHaveCount(n);
-      const fit = await card.evaluate(c => {
-        const body = c.querySelector('.ui-card-body')!.getBoundingClientRect();
-        return [...c.querySelectorAll('[data-viz="doi-mirror"] [data-strike]')].map(r => {
-          const b = r.getBoundingClientRect();
-          const parts = [...r.children].map(x => x.getBoundingClientRect());
-          return {strike: r.getAttribute('data-strike'), inside: b.top >= body.top - 0.5 && b.bottom <= body.bottom + 0.5,
-            // the strike and both values are each one whole line (not squeezed under their text height)
-            whole: parts.every(p => p.height >= 12), text: (r as HTMLElement).innerText.replace(/\s+/g, ' ').trim()};
-        });
+      const lead = card.locator('[data-lead="change"]');
+      await expect(lead).toBeVisible();
+      const inside = await lead.evaluate(p => {
+        const b = p.getBoundingClientRect(), body = p.closest('.ui-card-body')!.getBoundingClientRect();
+        return b.top >= body.top - 0.5 && b.bottom <= body.bottom + 0.5 && p.scrollWidth <= p.clientWidth + 1;
       });
-      for (const r of fit) {
-        expect(r.inside, `row ${r.strike} inside the card body (${w}x${h})`).toBe(true);
-        expect(r.whole, `row ${r.strike} drawn at full height`).toBe(true);
-        expect(r.text, `row ${r.strike}: CE value, strike, PE value`).toMatch(new RegExp(`^\\S+ ${r.strike} \\S+$`));
-      }
-      // the colour key is one whole line, inside the card
-      const key = await card.locator('[data-viz="doi-mirror"] > :last-child').evaluate(k => {
-        const b = k.getBoundingClientRect(), body = k.closest('.ui-card-body')!.getBoundingClientRect();
-        return {oneLine: b.height <= 20, inside: b.bottom <= body.bottom + 0.5 && k.scrollWidth <= k.clientWidth + 1};
-      });
-      expect(key, 'ΔOI colour key').toEqual({oneLine: true, inside: true});
+      expect(inside, `lead line inside the card body (${w}x${h})`).toBe(true);
+      await expect(card.locator('[data-viz="doi-mirror"]')).toHaveCount(0);   // the raw rows are the drawer's
       // no inner scroll: the card body holds its content
       expect(await card.locator('.ui-card-body').evaluate(b => b.scrollHeight <= b.clientHeight + 1), 'card body does not overflow').toBe(true);
       await expect(card).not.toHaveAttribute('data-clipped', /.*/);

@@ -11,6 +11,7 @@ import { loadChartLibrary } from '@/lib/chart-library';   // T-2103: the one loa
 // load fits the content, later loads keep the user's scroll / zoom.
 // T-853: optional `overlays` ([{id, color, points: [{time, value}]}], line series on the price pane) and `lines`
 // ([{price, title, color, lineWidth, lineStyle}], price lines), so a second chart can show indicators and levels too.
+// T-3219: an overlay's optional `lineWidth` / `lineStyle` (the trend lines' dashed look on the underlying pane).
 // T-3129: optional `markers` (the library's series markers, in time order), and an overlay's `scale` puts it on another price
 // scale (the volume pane's 'vol').
 /** T-1124: only bars with a time and four finite prices (lightweight-charts throws 'Value is null' on a missing one). Pure. */
@@ -120,7 +121,7 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
       if (!want.has(key)) { series.current[key].setData([]); }
     }
     for (const [key, o] of want) {
-      if (!series.current[key] && mod) series.current[key] = chart.current.addSeries(mod.LineSeries, { color: o.color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...(o.scale ? { priceScaleId: o.scale } : {}) });
+      if (!series.current[key] && mod) series.current[key] = chart.current.addSeries(mod.LineSeries, { color: o.color, lineWidth: o.lineWidth || 1, ...(o.lineStyle !== undefined ? { lineStyle: o.lineStyle } : {}), priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...(o.scale ? { priceScaleId: o.scale } : {}) });
       series.current[key]?.setData(o.points || []);
     }
     priceLines.current.forEach(h => { try { series.current.candle.removePriceLine(h); } catch { /* already gone */ } });

@@ -314,7 +314,8 @@ def gap_betas() -> dict:
     return load_yaml_view(GAP_BETA_PATH) or {}
 
 
-def _underlying(item: dict) -> str:
+def underlying_name(item: dict) -> str:
+    """The canonical underlying of a leg (an index root such as NIFTY, else the stock symbol), upper case."""
     kind = str(item.get("kind") or "").upper()
     name = item.get("underlying") if kind in ("OPTION", "FUTURE") else (item.get("underlying")
                                                                        or item.get("tradingsymbol"))
@@ -326,7 +327,7 @@ def leg_beta(item: dict) -> tuple[float, list[float] | None, str | None, bool]:
     """(beta, residual band [lo, hi] in % or None, assumption text or None, assumed beta 1) for a leg: NIFTY moves by
     its own gap; an underlying in config/gap_beta.yaml by its measured beta (a low r2 said on the leg); any other at
     beta 1, said as assumed."""
-    name = _underlying(item)
+    name = underlying_name(item)
     if name == "NIFTY":
         return 1.0, None, None, False
     cfg = gap_betas()
