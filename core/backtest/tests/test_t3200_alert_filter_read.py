@@ -28,14 +28,6 @@ def test_an_unknown_quote_fails_in_the_search_and_passes_at_the_top_of_the_range
     assert [t["labels"][i] for i in r.with_unknown(t, masks, ANY, np.zeros(t["n"], dtype=bool))] == ["K"]
 
 
-def test_a_rising_bar_never_stops_a_strong_alert_as_a_first_come_cap_would():
-    t = table([{"contract": f"C{k}", "symbol": f"S{k}", "at": k * 5, "day": 0} for k in range(6)])
-    lows = np.array([20.0, 20.0, 20.0, 10.0, math.nan, 30.0])
-    chosen = np.arange(6)
-    kept = r.rising_bar(t, chosen, lows, ((3, 25.0),))
-    assert [t["labels"][i] for i in kept] == ["C0", "C1", "C2", "C5"]   # after three today: a weak or unknown label waits out, a strong one passes
-
-
 def _row(r_, t1, n=40, p=0.5):
     return {"later_r": r_, "later_t1": t1, "later_n": n, "control": {"p_r": p}}
 

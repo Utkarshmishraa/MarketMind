@@ -942,9 +942,10 @@ class IdeasService:
                 token = tokens.get(name)
                 if not token:
                     return []
-                before = self.cache.bars(token, "5m", five_minute_start(day))
+                five = self.cache.bars(token, "5m", five_minute_start(day))
+                fifteen = self.cache.bars(token, "15m", shared.session.fetch_start(day - timedelta(days=filter_facts.USUAL_HISTORY_DAYS)))
                 today = [b for b in self.cache.bars(token, "1m", shared.session.fetch_start(day)) if b.ts < at]
-                return [b for b in before if b.session < day] + today
+                return filter_facts.earlier_bars(five, fifteen, day) + today
 
             def daily_of(name: str) -> list[tuple]:
                 return [(b.session, b.open, b.high, b.low, b.close) for b in self.store.daily_bars(name) if b.session < day]
