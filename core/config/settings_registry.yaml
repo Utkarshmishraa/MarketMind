@@ -6559,6 +6559,7 @@ settings:
     - DAILY_LIMIT_NEAR
     - DAILY_LIMIT_REACHED
     - DAILY_LIMIT_HIT
+    - LIQUIDITY_IMPROVED
   label: Retired alert types
   meaning: Alert types that are no longer produced (the removed personal limits and the retired rupee-stop rule). Stored rows stay as history; the Desk never shows, counts or sounds them, and the Tracker labels them "retired rule". One list for the Desk, the Tracker and the alert load control (T-905).
   unit: block
@@ -9185,7 +9186,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/alert_confidence_job.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"], reason: "T-3200: the job's exit code for a missing database, the jobs runner's convention."}
   - {file: core/ideas/alerts/alert_confidence.py, class: DISPLAY, names: ["DRAWS", "ROUND_TO", "SEED_RNG"], reason: "T-3200: how the confidence label's interval is drawn and rounded for the screen; a label, nothing decides on it."}
-  - {file: core/ideas/alerts/alert_filter.py, class: OPERATIONS, names: ["QUOTE_MAX_AGE_S"], reason: "T-3200: a quote older than this at the alert is no quote; default-off filter, UNCALIBRATED, an unknown fails closed."}
+  - {file: core/ideas/alerts/alert_filter.py, class: OPERATIONS, names: ["QUOTE_MAX_AGE_S"], reason: "T-3200: a quote older than this at the alert is no quote; UNCALIBRATED, an unknown fails closed."}
+  - {file: core/ideas/alerts/filter_facts.py, class: OPERATIONS, names: ["EVENTS_READ_SECONDS"], reason: "T-3200: how long the results files read for the filter are kept in memory; plumbing, no trading value."}
   - {file: core/ideas/ideas/my_strategies.py, class: OPERATIONS, names: ["TOP_NUMBERS"],
      reason: "T-3144: the ranges a value of my_strategies.yaml is checked against; the values are in the file."}
   - {file: core/ideas/ideas/my_strategies.py, class: OPERATIONS, names: ["LIVE_HOLD_SESSIONS"],

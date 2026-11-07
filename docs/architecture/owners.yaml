@@ -489,6 +489,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/alert_filter.py, imports: ideas, reason: *JO, ticket: T-3103}
     - {path: core/backtest/tools/alert_filter_lab.py, imports: ideas, reason: *JO, ticket: T-3103}
     - {path: core/backtest/tools/alert_noise_search.py, imports: ideas, reason: "the alert filter search runs the live rule and the live route, so what it measures is what would ring (T-3200)", ticket: T-3200}
+    - {path: core/backtest/tools/alert_filter_read.py, imports: ideas, reason: "reads the chosen level over every signal through the live rule and the confidence label, beside the search it reuses (T-3200)", ticket: T-3200}
     - {path: core/ideas/alerts/filter_facts.py, imports: backtest, reason: "the alert filter reads candles and the day-and-week rule through the one research reader, as my_strategies does, so a filter runs live as it was tested (T-3200)", ticket: T-3200}
     - {path: core/backtest/core/certify.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/core/cli.py, imports: ideas, reason: *JO, ticket: T-2994}
