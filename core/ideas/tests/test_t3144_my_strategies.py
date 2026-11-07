@@ -21,7 +21,7 @@ from ideas.tests.test_signal_router import CONTRACT, Harness, cfg_file, no_gate_
 
 DAY = date(2026, 11, 3)        # a normal Tuesday session
 MUHURAT = date(2026, 11, 8)    # Sun 8 Nov 2026: continuous from 14:20 (NSE/FAOP/76940)
-LINE = "My strategy, not proven: did not beat the luck test"
+LINE = "My strategy, not proven: its grade says what the evidence found"
 OWN_METHOD = ("late-day-index-calls", "strong-running-trend")
 REAL = Path(__file__).resolve().parents[2] / "config" / "my_strategies.yaml"
 FIRST_FIVE = ["stock-breakout-ema-45", "stock-breakdown-ema-30", "other-index-breakdown-dema-45",

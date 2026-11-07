@@ -87,4 +87,13 @@ describe('Backtest > My strategies', () => {
     expect(lines).toContain('3 more with no recorded quote');
     expect(renderToStaticMarkup(<p>{lines}</p>)).toContain('after costs');
   });
+  it('T-3233: states its grade with its record and the forward line, before the weight', () => {
+    const lines = strategyLines({...base, forward: null, weight: 'Mostly the overnight rise', grade: 'SMALL EDGE',
+      grade_label: 'Small edge: +0.09 % a night on 630, t 2.9', grade_forward: 'Going forward: 0 trades with a recorded quote; 30 are needed.'});
+    const at = lines.indexOf('Small edge: +0.09 % a night on 630, t 2.9.');
+    expect(at).toBeGreaterThan(0);
+    expect(lines[at + 1]).toBe('Going forward: 0 trades with a recorded quote; 30 are needed.');
+    expect(lines[at + 2]).toBe('Weight: Mostly the overnight rise.');
+    expect(strategyLines({...base, forward: null}).join(' ')).not.toContain('edge');   // an ungraded row says no grade
+  });
 });
