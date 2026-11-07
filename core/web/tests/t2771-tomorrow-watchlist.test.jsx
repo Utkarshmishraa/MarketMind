@@ -28,8 +28,9 @@ const RESULTS = {state: 'READY', note: 'No result yet: this list is for Fri 6 No
     metrics: [{label: "Day's change", value: '+3.00% from 100.00'}, {label: 'Volume', value: '3.0 times its usual'}]},
   {symbol: 'SBIN', verdict: 'FADED', verdict_word: 'Did not hold', verdict_text: 'Went above 800.00 but closed back below it.',
     also: ['Also watched 810.00: not reached.'], ideas_text: '', metrics: []}]};
+const HEADING = "For Fri 6 Nov, from Thu 5 Nov's close: 12 picks";
 const UPCOMING = {state: 'UPCOMING', desk_visible: true, label: 'RESEARCH', title: "Tomorrow's watchlist",
-  text: "Tomorrow's watchlist: 12 picks", picks: [PICK], gap: {line: 'GIFT NIFTY points to an open about +0.4% from the last close.'},
+  text: "Tomorrow's watchlist: 12 picks", heading: HEADING, picks: [PICK], gap: {line: 'GIFT NIFTY points to an open about +0.4% from the last close.'},
   previous: {text: 'Wed 4 Nov list: 5 of 12 shares became ideas. On paper 2 made money and 1 lost.'},
   results: RESULTS, advisory: 'Picked from closing prices. For research only.'};
 
@@ -51,7 +52,7 @@ describe("Tomorrow's watchlist", () => {
   it('shows the count before the open and each pick in short sentences', () => {
     const html = render(<TomorrowWatchlist block={UPCOMING} />);
     expect(html).toContain('data-testid="desk-watchlist"');
-    expect(html).toContain("Tomorrow&#x27;s watchlist: 12 picks · RESEARCH");
+    expect(html).toContain('For Fri 6 Nov, from Thu 5 Nov&#x27;s close: 12 picks · RESEARCH');
     expect(html).toContain('<b>TATASTEEL</b>');
     expect(html).toContain('Opened 2.2% higher. And 1 more.');
     expect(html).toContain('Call option buy if it goes above 152.40.');
@@ -119,14 +120,42 @@ describe("Tomorrow's watchlist", () => {
     const cards = cardsOf(UPCOMING);
     const ids = cards.map(c => c.id);
     expect(ids.indexOf('watchlist')).toBeLessThan(ids.indexOf('watchlist-results'));
-    const list = render(cards.find(c => c.id === 'watchlist').body);
-    expect(list).toContain('No result yet: this list is for Fri 6 Nov');
+    const card = cards.find(c => c.id === 'watchlist');
+    expect(card.title).toBe(HEADING);                      // owner 7 Nov: the title says the session and the close
+    const list = render(card.body);
+    expect(list).toContain('<b>TATASTEEL</b>');
+    expect(list).not.toContain('No result yet');           // about results: it sits with them
+    expect(list).not.toContain('1 of 2 worked');
     const done = cards.find(c => c.id === 'watchlist-results');
     expect(done.title).toBe("How Thu 5 Nov's list did");
     expect(render(done.body)).toContain('1 of 2 worked');
+    expect(render(done.body)).toContain('No result yet: this list is for Fri 6 Nov');
     const none = cardsOf({...UPCOMING, results: {state: 'NONE', note: 'No result yet: nothing ran.'}});
     expect(none.map(c => c.id)).not.toContain('watchlist-results');
     expect(render(none.find(c => c.id === 'watchlist').body)).toContain('5 of 12 shares became ideas');
+  });
+  it('says on the folded Desk line which session the list is for, names the picks, and how to open it', () => {
+    const html = render(<TomorrowWatchlist block={UPCOMING} />);
+    const fold = html.slice(html.indexOf('<summary'), html.indexOf('</summary>'));
+    expect(fold).toContain('For Fri 6 Nov, from Thu 5 Nov&#x27;s close: 12 picks');
+    expect(fold).toContain('TATASTEEL');
+    expect(fold).toContain('click to open');
+    expect(fold).toContain('How Thu 5 Nov&#x27;s list did');
+    expect(fold).not.toContain('INFY');                    // the last list's shares are not in this line
+  });
+  it('draws the picks before the results, and the results under a heading naming the session they judged', () => {
+    const html = render(<TomorrowWatchlist block={UPCOMING} />);
+    const body = html.slice(html.indexOf('</summary>'));
+    expect(body.indexOf('<b>TATASTEEL</b>')).toBeLessThan(body.indexOf('data-testid="watchlist-results-title"'));
+    expect(body).toContain('data-testid="watchlist-results-title">How Thu 5 Nov&#x27;s list did</h4>');
+    expect(body.indexOf('data-testid="watchlist-results-title"')).toBeLessThan(body.indexOf('No result yet'));
+    expect(body.indexOf('data-testid="watchlist-results-title"')).toBeLessThan(body.indexOf('INFY'));
+  });
+  it('says how to open every folded list inside it', () => {
+    const block = {...UPCOMING, stream_list: {state: 'READY', count: 1, text: 'Stocks on the live stream: 1 chosen this evening', names: [{symbol: 'RAIN', why: 'near'}]}};
+    const html = render(<TomorrowWatchlist block={block} />);
+    expect(html).toContain('Stocks on the live stream: 1 chosen this evening · click to open');
+    expect(html).toContain('Last 2 lists: 3 of 6 worked. · click to open');
   });
   it('never shows an internal code on the card', () => {
     const v = watchlistView(UPCOMING);

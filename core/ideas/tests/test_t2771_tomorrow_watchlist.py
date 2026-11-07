@@ -119,6 +119,15 @@ def _body(n=2):
                                   "words": "option buy (CE) on a break above 10.00"}]} for i in range(n)]}
 
 
+def test_owner_7_nov_the_heading_names_the_session_and_the_close_it_comes_from():
+    body = {**_body(12), "target_session": "2026-11-08", "built_from": "2026-11-06"}
+    out = twr.view({"body": body, "fired": None}, None, None, datetime(2026, 11, 7, 7, 40, tzinfo=IST))
+    assert out["heading"] == "For Sun 8 Nov, from Fri 6 Nov's close: 12 picks"
+    no_close = {k: v for k, v in body.items() if k != "built_from"}
+    assert twr.view({"body": {**no_close, "picks": no_close["picks"][:1]}, "fired": None}, None, None,
+                    datetime(2026, 11, 7, 7, 40, tzinfo=IST))["heading"] == "For Sun 8 Nov: 1 pick"
+
+
 def test_schedule_window_shown_before_the_open_only_with_the_gift_gap_of_its_session():
     row = {"body": _body(12), "fired": None}
     gift = {"status": "OK", "target_session": "2026-11-05", "implied_gap_pct": 0.42, "line": "GIFT NIFTY: +0.42%"}

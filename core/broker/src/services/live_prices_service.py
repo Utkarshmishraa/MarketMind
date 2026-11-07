@@ -13,12 +13,13 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from shared.data_dirs import BROKER_DATA_DIR   # T-2508: the data keeps its folder (core/server/data)
 from typing import Any
 
 import httpx
+from shared.contracts import market_data_client
 
 from src.core import http_clients
 from src.services import kite_auth_service, market_state_service
@@ -77,7 +78,7 @@ def _day_close_quotes(instruments: list[str], final: datetime) -> tuple[dict[str
     day bars), memoised; only instruments not read yet in this spell are asked, and a failed read waits for its
     back-off (a rejected Kite session: the next login)."""
     if _DAY_CLOSE["final"] != final:
-        _DAY_CLOSE.update(final=final, quotes={}, asked=set())
+        _DAY_CLOSE.update(final=final, quotes={}, asked=set(), recorded={})
     asked: set = _DAY_CLOSE.setdefault("asked", set())
     missing = [i for i in instruments if i not in asked]
     errors: list[str] = []
@@ -98,6 +99,53 @@ def _day_close_quotes(instruments: list[str], final: datetime) -> tuple[dict[str
                 asked.update(missing)
                 _DAY_CLOSE_FAILURES.succeeded(key)
     return {i: q for i, q in _DAY_CLOSE["quotes"].items() if i in instruments}, errors
+
+
+# Owner, 7 Nov 2026 (News rows said "move n/a" for HDFCBANK with the market closed): the quote read answers INVALID for a
+# stock whose stored quote has a crossed book at the close ("bid must not exceed ask"), so it had no close at all. Such a
+# stock's close and the close before it come from market-data's recorded day bars: no Kite call, once per quiet spell.
+_RECORDED_TIMEOUT_S = 2.0
+_RECORDED_LOOKBACK_DAYS = 10    # a long weekend or a holiday before the session
+_RECORDED_MAX_PER_READ = 25
+
+
+def _recorded_day_quote(symbol: str, final: datetime) -> dict[str, Any] | None:
+    """``symbol``'s quote for the session of ``final`` from its recorded day bars, or None when that day is not held."""
+    start = (final - timedelta(days=_RECORDED_LOOKBACK_DAYS)).strftime("%Y-%m-%d 00:00:00")
+    response = httpx.get(market_data_client.recorded_url(), timeout=_RECORDED_TIMEOUT_S,
+                         params={"symbol": symbol, "from": start, "to": final.strftime("%Y-%m-%d 23:59:59")},
+                         headers={"X-MarketMind-Caller": "live-prices"})
+    response.raise_for_status()
+    body = response.json()
+    if body.get("provider") != "RECORDED":
+        raise ValueError("not a recorded answer")
+    days = (body.get("bars") or {}).get("day") or []
+    if len(days) < 2 or str(days[-1][0])[:10] != final.strftime("%Y-%m-%d"):
+        return None
+    last, before = days[-1], days[-2]
+    return {"last_price": float(last[4]), "ohlc": {"open": last[1], "high": last[2], "low": last[3], "close": float(before[4])},
+            "volume": last[5] if len(last) > 5 else 0, "net_change": 0, "change": 0, "as_of": final.isoformat()}
+
+
+def _recorded_quotes(candidates: dict[str, list[str]], quotes: dict[str, Any], final: datetime) -> tuple[dict[str, Any], list[str]]:
+    """The recorded close of each NSE symbol the quote read left without one, memoised for the quiet spell; a failed read
+    waits for its back-off."""
+    held: dict = _DAY_CLOSE.setdefault("recorded", {})
+    missing = [sym for sym, keys in candidates.items() if f"NSE:{sym}" in keys and not any((quotes.get(k) or {}).get("last_price") for k in keys)]
+    errors: list[str] = []
+    if _DAY_CLOSE_FAILURES.retry_in("recorded") > 0:
+        errors.append("recorded_close_backing_off")
+    else:
+        for sym in [s for s in missing if s not in held][:_RECORDED_MAX_PER_READ]:
+            try:
+                held[sym] = _recorded_day_quote(sym, final)
+            except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
+                _DAY_CLOSE_FAILURES.failed("recorded")
+                errors.append(f"recorded_close_unavailable_{type(exc).__name__}")
+                break
+        else:
+            _DAY_CLOSE_FAILURES.succeeded("recorded")
+    return {f"NSE:{sym}": held[sym] for sym in missing if held.get(sym)}, errors
 
 
 def _load_snapshot() -> list[dict]:
@@ -317,6 +365,9 @@ def get_live_prices(symbols: list[str] | None = None) -> dict[str, Any]:
         if data_mode["mode"] == "historical" and final is not None:
             quotes, close_errors = _day_close_quotes(instruments, final)
             errors.extend(close_errors)
+            recorded, recorded_errors = _recorded_quotes(symbol_candidates, quotes, final)
+            errors.extend(recorded_errors)
+            quotes = {**quotes, **recorded}
             day_close = bool(quotes)   # source stays "historical" (set below); each row says DAY_CLOSE
         # Market closed, or Kite not configured — skip live REST/MCP calls
         # entirely (avoids burning API credits on calls we know won't return
