@@ -505,7 +505,7 @@ export function tradeCards(row, ctx) {
         <p className={styles.note}>Net is gross minus charges. Gross stays before charges until the trade closes.</p>
         <Details label="More">
           <PnlContractFigures items={p} testid="pnl-contract" />
-          <PnlContractFigures items={p} scope="today" testid="pnl-contract-today" />
+          <PnlContractFigures items={p} scope="today" testid="pnl-contract-today" dayWords={ctx?.strip?.view?.is_today === false ? ctx.strip.view.words : null} />
           {!open ? <p className={styles.note} data-testid="charges-line" title={plainBasis(p.charges_since_entry_basis).title}>Charges: {exactMoney(p.charges_since_entry)} · {plainBasis(p.charges_since_entry_basis).text || `${UNAVAILABLE_VALUE}: ${plainBasis(p.charges_since_entry_reason).text || 'Your trade record did not send charges_since_entry'}`}</p> : null}
           <dl className={styles.terms} aria-label="What these words mean">{termsFor(p, {open}).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
           <ul className={styles.naRow} data-testid="na-steps" aria-label="Steps that do not apply to this trade">{NA_STEPS(open, learn, p).map(t => <li key={t} className={styles.naChip}>{t}</li>)}</ul>

@@ -85,6 +85,10 @@ export function tradesKpis({day, strip, lanes, ctx, loading, error, staleAfterS 
   const kept = keptTodayLine(day?.kept_today);   // T-993: the trades service's best point of the day net
   const charges = dn.charges;
   const breakdown = day?.charges_breakdown && typeof day.charges_breakdown === 'object' ? Object.entries(day.charges_breakdown) : [];
+  // T-3178: off-market the headline and its parts are the kept figure of the last session, while the day block's breakdown and
+  // entry count are the calendar day's: the two are never drawn as one. The kept figure's day names its charges.
+  const keptSession = day?.day_net?.kept === true;
+  const chargesDay = keptSession ? `on ${strip?.view?.words || dn.date}` : 'today';
   return [
     // T-1012: an empty day is no trades closed, not zero and not "not available". T-2113: the one day-net KPI (lib
     // dayNetKpi): ₹0 + "no trades today" for a day without trades, the last session's figure + "Closed · <date>" off-market
@@ -95,10 +99,10 @@ export function tradesKpis({day, strip, lanes, ctx, loading, error, staleAfterS 
       detail: <div data-testid="net-today-detail">
         <p data-testid="net-today-parts">{dn.partsLine}</p>
         {dn.m2mLine ? <p data-testid="net-today-m2m">{dn.m2mLine}</p> : null}
-        <p>Charges paid today: <b>{charges === null ? 'not available' : sentenceMoney(charges)}</b> · closed trades {sentenceMoney(dn.chargesClosed)}, open trades' entries {sentenceMoney(dn.chargesOpen)}</p>
-        {breakdown.length ? <table className="ui-table" data-testid="charges-breakdown"><caption>Closed trades' charges</caption><tbody>{breakdown.map(([k, v]) => <tr key={k}><th scope="row">{k.replaceAll('_', ' ')}</th><td>{sentenceMoney(num(v))}</td></tr>)}</tbody></table> : null}
-        <p>Trades opened today: {num(strip?.trades?.value) ?? '—'} (count only, no limit). {strip?.discipline?.entries?.basis || ''}</p>
-        <p data-testid="net-today-asof">Net = gross minus charges paid today (after charges); {dn.label || 'as-of unknown'}.</p>
+        <p>Charges paid {chargesDay}: <b>{charges === null ? 'not available' : sentenceMoney(charges)}</b> · closed trades {sentenceMoney(dn.chargesClosed)}, open trades' entries {sentenceMoney(dn.chargesOpen)}</p>
+        {breakdown.length && !keptSession ? <table className="ui-table" data-testid="charges-breakdown"><caption>Closed trades' charges</caption><tbody>{breakdown.map(([k, v]) => <tr key={k}><th scope="row">{k.replaceAll('_', ' ')}</th><td>{sentenceMoney(num(v))}</td></tr>)}</tbody></table> : null}
+        {keptSession ? null : <p>Trades opened today: {num(strip?.trades?.value) ?? '—'} (count only, no limit). {strip?.discipline?.entries?.basis || ''}</p>}
+        <p data-testid="net-today-asof">Net = gross minus charges paid {chargesDay} (after charges); {dn.label || 'as-of unknown'}.</p>
       </div>}),
     na({id: 'openpnl', label: 'Open P&L', ...base, loading,
       value: loading ? null : !open.length ? 'None open' : unreal === null ? null : kpiMoney(unreal, {sign: true}),
