@@ -17,6 +17,7 @@ import threading
 from collections.abc import Iterable
 from datetime import UTC, datetime
 
+from aiad.knowledge.sanitize import clean_text, sanitize
 from aiad.storage.db import default_data_dir
 
 _DB_LOCK = threading.Lock()
@@ -38,6 +39,8 @@ _DB_BUSY_TIMEOUT_MS = int(os.environ.get("RAG_DB_BUSY_TIMEOUT_MS", "3000"))
 _DB_READ_TIMEOUT_SECONDS = float(os.environ.get("RAG_DB_READ_TIMEOUT_SECONDS", "3"))
 
 _VECTOR_DIM = 64
+MAX_TITLE = 300       # T-3220: characters of a stored title and body (the sanitiser caps them)
+MAX_BODY = 50_000
 _CHUNK_SIZE = max(250, int(os.environ.get("RAG_CHUNK_SIZE", "800")))
 _CHUNK_OVERLAP = max(0, min(_CHUNK_SIZE // 2, int(os.environ.get("RAG_CHUNK_OVERLAP", "120"))))
 _CACHE_TTL_SECONDS = max(60, int(os.environ.get("RAG_QUERY_CACHE_TTL_SECONDS", "900")))
@@ -538,15 +541,21 @@ def ingest_document(
     if not source_key:
         raise ValueError("source_key is required")
 
-    title = str(title or "").strip()
-    body = str(body or "").strip()
-    metadata = dict(metadata or {})
-    symbol = str(symbol or "").strip().upper()
-    source_name = str(source_name or "").strip()
-    published_at = str(published_at or "").strip()
-    url = str(url or "").strip()
     document_id = _document_key(source_type, source_key)
     now_iso = _now_iso()
+    # T-3220: every document into the store goes through the one sanitiser (markup, unicode, tracking links, instructions
+    # to an AI, personal data, length). A dropped one is not stored, and the caller is told why.
+    item = sanitize(title, body, url, max_title=MAX_TITLE, max_body=MAX_BODY, single_line_body=False)
+    if item.dropped:
+        return {"documentId": document_id, "chunkCount": 0, "updated": False, "indexedAt": now_iso,
+                "dropped": item.dropped}
+    title, body, url = item.title, item.body, item.url
+    metadata = dict(metadata or {})
+    if item.flags:
+        metadata["sanitised"] = list(item.flags)
+    symbol = str(symbol or "").strip().upper()
+    source_name = clean_text(source_name, 200)
+    published_at = str(published_at or "").strip()
     doc_hash = _content_hash(source_type, source_key, title, body, symbol, source_name, published_at, url, json.dumps(metadata, sort_keys=True))
     chunk_texts = _chunk_text(f"{title}\n\n{body}")
     if not chunk_texts:
