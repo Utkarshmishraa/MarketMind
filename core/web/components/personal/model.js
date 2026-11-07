@@ -8,6 +8,7 @@ import {titleJoin} from '@/lib/ui-core/fact-format.js';
 // Decision support only: nothing here places, modifies or cancels an order.
 import {DASH, IN, aggregatePnlContract, displayNameOf, fmtInt, fmtRMultiple, isNum, kiteDisplayName} from '@/lib/personal-trades';
 import {positionPriceStatus} from './live-prices';
+import {giftLegText} from './gift-read';   // T-3217: the leg's GIFT NIFTY read in few words
 import {plainText} from './plain-basis';
 import {marketSession} from '@/lib/trading-window';
 import {expiryInfo, expiryWords, specialSession, squareOffOf} from '@/lib/market-calendar';
@@ -578,7 +579,7 @@ export function openCardView(p = {}, ctx = {}, chip = {}) {
     // the price's own time (a trade time, or when it was read), said once: off-market the Tracker's label alone
     now: {text: isNum(p.ltp) ? exactMoney(p.ltp) : DASH, stale: Boolean(priceStatus.stale),
       title: titleJoin(isOption(p) ? 'Premium now' : 'Price now', priceStatus.closed && priceStatus.title ? null : priceStatus.text, priceStatus.title)},
-    stop, risk: riskWords(stop.risk), atOpen: atOpenText(p.at_open, p), chips: cardChips(p, ctx, chip),
+    stop, risk: riskWords(stop.risk), atOpen: atOpenText(p.at_open, p), gift: giftLegText(p.gift_read), chips: cardChips(p, ctx, chip),
     pnl: pnlEstimate(p), booked: bookedWords(p, ctx.strip?.view), stateLine: stateLineOf(p, ctx.feed),
   };
 }
