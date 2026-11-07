@@ -487,7 +487,7 @@ def build_inputs(data: Path):
                 exit_minute[ec.to_day(d)] = at.hour * 60 + at.minute
         bars = study.development_bars(cache.bars("5minute", name), dev, holdout_from)
         series = {"day": d_series}
-        for tf in (15, 5):
+        for tf in TIMEFRAMES[1:]:     # the intraday candle sizes
             series[tf] = intraday_series(ec.build_frame(bars, tf), d_series, exit_minute, last_entry)
         ivs, expiries, steps, pricing, lot_of = om.model_inputs(ctx, cache, root, 0, days, daily, days, np.array([b.open for b in daily], dtype=float))
         prices = Prices(root, costs, {ec.to_day(d): i for i, d in enumerate(days)}, days, ivs, expiries, steps, pricing, lot_of)
