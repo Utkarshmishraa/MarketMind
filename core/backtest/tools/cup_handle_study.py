@@ -699,11 +699,12 @@ def run_report(data: Path, work: Path, out: Path, txt: Path, record: bool) -> No
     txt.write_text(text_of(report), encoding="utf-8", newline="\n")
     if record:
         from backtest import trial_ledger
+        from shared.contracts.session_date import ist_today
         trial_ledger.append_jsonl(Path(trial_ledger.__file__).resolve().parent / "research_searches.jsonl", [{
-            "combinations_tried": tries, "config_version": report["config_version"], "evaluated_at": date.today().isoformat(), "exploratory": True, "study": STUDY,
+            "combinations_tried": tries, "config_version": report["config_version"], "evaluated_at": ist_today().isoformat(), "exploratory": True, "study": STUDY,
             "ticket": TICKET, "note": "cup with handle and the inverted cup on day candles, 15 pre-registered readings x 18 outcomes x 2 pools + 2 persistence reads, "
                                       "development sessions only; any rule promoted later carries this total; on top of the earlier totals"}])
-        print("trials registered", trial_ledger.register(trial_ledger.study_rows_for(TICKET, STUDY, ["UNDERLYING_REPLAY", "MODELLED"], date.today().isoformat(),
+        print("trials registered", trial_ledger.register(trial_ledger.study_rows_for(TICKET, STUDY, ["UNDERLYING_REPLAY", "MODELLED"], ist_today().isoformat(),
                                                                                      report["config_version"], FAMILY, list(READINGS))))
 
 
