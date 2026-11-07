@@ -4,7 +4,7 @@
 // Before there was no such card (System showed nothing about which sessions each dataset holds). Fixed data and clock.
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {dataCollectionCard, datasetRow, dayText, ticksLine} from '../components/system/data-collection.js';
+import {backfillLine, dataCollectionCard, datasetRow, dayText, ticksLine} from '../components/system/data-collection.js';
 import DataCollectionBody, {DataCollectionDetail} from '../components/system/DataCollection.jsx';
 import ORDER from '../../config/ui/order.json';
 
@@ -45,6 +45,17 @@ describe('T-2124 Data collection card', () => {
       text: 'Ticks today: 8,12,345 accepted, 7 rejected (price missing or not above zero 5, no instrument number 2)'});
     expect(ticksLine({state: 'unavailable', text: 'the signal engine did not answer (ConnectError)'}).text)
       .toBe('Ticks: the signal engine did not answer (ConnectError)');
+  });
+
+  it("shows the last session's Kite backfill as a line of its own, without changing the card's level", () => {
+    const backfill = {session: '2026-10-28', state: 'COMPLETE', tone: 'ok', label: 'Kite minute backfill', word: 'Done', text: 'Wed 28 Oct minute backfill from Kite: 575 Kite reads.'};
+    const card = dataCollectionCard({...VIEW, backfill});
+    expect(card.backfill).toEqual({level: 'info', label: 'Kite minute backfill', value: 'Done · Wed 28 Oct', text: backfill.text});
+    expect(card.word).toBe(dataCollectionCard(VIEW).word);
+    expect(backfillLine({...backfill, tone: 'check', word: 'Waiting'}).level).toBe('watch');
+    expect(backfillLine(null)).toBeNull();
+    expect(renderToStaticMarkup(<DataCollectionDetail card={card} />)).toContain('575 Kite reads');
+    expect(renderToStaticMarkup(<DataCollectionBody card={card} />)).toContain('Kite minute backfill');
   });
 
   it('a failed or missing read is never shown as healthy', () => {

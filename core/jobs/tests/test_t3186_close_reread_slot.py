@@ -30,3 +30,16 @@ def test_never_the_same_evening_and_never_in_the_session():
 def loop_no_login() -> int:
     from backtest.tools.day_close_reread import NO_LOGIN
     return NO_LOGIN
+
+
+def test_t3190_the_watchlist_rebuild_is_retried_until_its_scan_is_saved_then_rests():
+    from ideas.tomorrow_watchlist import MORNING_WAIT
+    action, state = "watchlist_settled", LoopState()
+    assert action in due_actions(MORNING, state)
+    assert action not in due_actions(MORNING + timedelta(minutes=1), state)
+    loop.watchlist_settled_finished(state, MORNING_WAIT)
+    later = MORNING + timedelta(minutes=loop.CLOSE_REREAD_RETRY_MINUTES)
+    assert action in due_actions(later, state)
+    loop.watchlist_settled_finished(state, 0)
+    assert action not in due_actions(later + timedelta(minutes=loop.CLOSE_REREAD_RETRY_MINUTES), state)
+    assert action not in due_actions(datetime(2026, 11, 6, 16, 30, tzinfo=IST), LoopState())

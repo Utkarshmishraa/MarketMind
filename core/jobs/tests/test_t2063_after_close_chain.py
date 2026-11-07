@@ -20,8 +20,8 @@ from jobs.tests.test_batch_scheduler import CALENDAR, Exec, at, job, runner, set
 FRI, SAT, MON, TUE = date(2026, 10, 16), date(2026, 10, 17), date(2026, 10, 19), date(2026, 10, 20)  # Tue: test holiday
 MUHURAT = date(2026, 11, 8)                     # Sun, served special session (F&O 14:20-15:40, post-close to 16:00)
 NIGHT_HOLD = {"backtest_fetch", "backtest_run", "backtest_certify", "alert_candidates", "forward_paper_trial",
-              "sandbox_candidates", "test_day_run", "user_strategies_replay", "research_loop"}
-DAY_BARS = {"vix_history", "gift_nifty_score", "replay_universe", "tomorrow_watchlist", "evening_stream_list"}   # T-2771: ranks the session's stored day bars; T-2908: the GIFT score reads NIFTY's final day bar
+              "sandbox_candidates", "test_day_run", "user_strategies_replay", "research_loop", "session_backfill"}
+DAY_BARS = {"vix_history", "gift_nifty_score", "replay_universe", "tomorrow_watchlist", "evening_stream_list", "session_backfill"}   # T-2771: ranks the session's stored day bars; T-2908: the GIFT score reads NIFTY's final day bar
 
 
 def real(tmp_path=None):
@@ -66,6 +66,8 @@ def test_the_chain_order_runs_evidence_first_then_the_heavy_jobs_then_the_summar
     assert names.index("minute_history") < names.index("live_reconcile") < names.index("settle_reconcile")
     assert names.index("replay_universe") < names.index("kite_archive")      # the archive includes the universe
     assert names.index("backtest_fetch") < names.index("backtest_run") < names.index("backtest_certify")
+    # owner 7 Nov: the automatic backfill spends its own reads after the last Kite-heavy step, before the coverage record reads the files
+    assert names.index("backtest_fetch") < names.index("session_backfill") < names.index("data_coverage")
     assert names.index("backtest_run") < names.index("backtest_stale_rebuild")   # the run rebuilds; the check is then a no-op
     assert names[-1] == chain.SUMMARY_JOB
 

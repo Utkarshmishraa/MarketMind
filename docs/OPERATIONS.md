@@ -46,6 +46,7 @@ describe the retired WSL layout and are kept as history until each section is re
 - **What still waits.** Only the jobs that read the day's daily candles (`vix_history`, `replay_universe`) wait inside the chain until the day bars are final (`not_before: day_bars_final`, about 16:05).
   That is only "prices have stopped": **an evening's day close is provisional** (T-3186; 6 Nov: 193 of 223 names held the pre-auction price, Kite's final close seen next morning, time unknown). After the morning Kite login and before the pre-open the corrected closes come in by themselves, nothing to run: ideas re-reads `idea_daily_bars` (System field `daily_close_reread`, the saved scan's `day_close`), the jobs loop's `day_close_reread` re-reads `backtest/day` and `universe/day` (progress in `backtest/day_close_reread.json`, retried every 5 min until the login). Both share market-data's one settled read per token (about 750 Kite reads); a corrected close keeps every held bar. Login after the pre-open: the next evening's chain corrects it instead.
   **Capture check and recovery** (T-3186): `live_reconcile` also writes `reconcile/capture-<session>.json` (indices, F&O stocks, stream-only stocks, options; System > Data shows it). `capture_recover` then fills what is missing from Kite history into `minute_history`, by itself (no read when nothing is lost, at most 100 a run, never in the change freeze, after the next login when Kite is out). A loss still not recovered is one critical alert; nothing restarts.
+  **Minute backfill** (T-3187, owner 7 Nov): `session_backfill`, after `backtest_fetch`, reads the session's 1-minute bars of the stocks without derivatives and the option contracts live or the replay asked for into the files the replay reads, by itself. Its own budget, on top of the evening's reads: about 575 Kite reads a night, 4-5 minutes, under market-data's limiter (3 history reads a second, Kite lists no daily cap); a stock complete on the stream costs no read. No login: it runs after the next login. It writes `reconcile/backfill_coverage-<session>.json`; System > Data shows the line, and only the job failing is an incident. **The watchlist on the corrected closes** (T-3190): once ideas' settled scan is saved, the loop's `watchlist_settled` rebuilds the coming session's list once. The evening stream list is not rebuilt: the collector has already read it at its start.
   The heavy jobs (`hold: night`) never start inside the 08:45-15:45 market-day hold. Why the night times went: see the
   header of `core/config/batches.yaml` (office hours replaced by the owner's 26 Oct decision; one job at a time, so no
   shared Kite history budget; the Kite token is safest the same evening).
@@ -752,12 +753,7 @@ COMPLETE row is never rewritten, NO_DATA / OPEN rows are re-evaluated on the nex
 bars and writes only that table; it never calls Kite or any order API. Exit 0 also when there is nothing to do, 2 when
 pyarrow is missing.
 
-Not wired into the nightly flow yet: no existing post-close hook runs engine jobs (the session bundle only waits for
-`market_events`, `insight_archive`, `minute_history`, `scoreboard`). Until a timer exists, run it by hand after 15:45 IST
-(the engine flushes the day's bars at the session end): `sudo -u mia /opt/marketmind/mia/.venv/bin/python -m
-collector.outcomes` from `/opt/marketmind/mia`. Proposed timer for the next unit-file batch: Mon-Fri 15:50 IST (and a
-rerun at 19:00 IST) with the same command, `Persistent=true`, ordered after the signal engine service; no unit file was
-added here. (The WSL session report that showed these outcomes was deleted with the retired session CLI, T-1526.)
+The after-close chain runs it (`signal_outcomes`, core/config/batches.yaml); nothing to run by hand.
 
 ## Disk space and AIAD restarts (T-285, T-291)
 

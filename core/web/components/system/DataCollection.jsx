@@ -8,7 +8,8 @@ import styles from './SystemScreens.module.css';
 
 export default function DataCollectionBody({card}) {
   const rows = [...card.rows.map(r => ({key: r.id, label: r.name, value: r.word, level: r.level, sentence: r.sentence, testId: `data-row-${r.id}`})),
-    ...(card.ticks ? [{key: 'ticks', label: card.ticks.label, value: card.ticks.value, level: card.ticks.level, sentence: card.ticks.text, testId: 'data-collection-ticks'}] : [])];
+    ...(card.ticks ? [{key: 'ticks', label: card.ticks.label, value: card.ticks.value, level: card.ticks.level, sentence: card.ticks.text, testId: 'data-collection-ticks'}] : []),
+    ...(card.backfill ? [{key: 'backfill', label: card.backfill.label, value: card.backfill.value, level: card.backfill.level, sentence: card.backfill.text, testId: 'data-collection-backfill'}] : [])];
   return <div data-testid="system-data-collection" data-state={card.state}>
     {rows.length ? <GlanceRows scope="data" label="Datasets" rows={rows} /> : <p className="ui-state" title={card.lines.join(' ')}>{card.word || 'Reading'}</p>}
   </div>;
@@ -20,5 +21,6 @@ export function DataCollectionDetail({card}) {
     {card.lines.map(line => <p key={line} className={styles.line}>{line}</p>)}
     {card.rows.length ? <ul className={styles.causes}>{card.rows.map(r => <li key={r.id} data-attention={r.attention ? r.id : undefined}>{r.sentence}</li>)}</ul> : null}
     {card.ticks ? <p className={styles.line}>{card.ticks.text}</p> : null}
+    {card.backfill ? <p className={styles.line} data-testid="data-backfill-text">{card.backfill.text}</p> : null}
   </div>;
 }

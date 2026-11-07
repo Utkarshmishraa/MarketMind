@@ -153,14 +153,12 @@ def plain_stretch(pick: Mapping) -> str:
     return " ".join(["How stretched:", ema_words, rsi_words, *years])
 
 
-def _left_out(body: Mapping) -> dict:
-    """The picks the stretch rule took off the list, said on the card: never a silent removal."""
-    rows = [{"symbol": p.get("symbol"), "direction": plain_direction(p), "stretch": plain_stretch(p)}
-            for p in body.get("left_out") or []]
-    settings = body.get("settings") or {}
-    pct = settings.get("stretch_leave_out_ema20_pct")
-    return {"left_out": rows, "stretch_rule": "" if pct is None else
-            f"A pick {float(pct):.0f}% or more from EMA 20 the way it points is left out. {settings.get('stretch_evidence') or ''}".strip()}
+def plain_stretched(pick: Mapping) -> str:
+    """T-3183: the plain flag of a pick stretched the way it points; '' otherwise, and for a list made before the flag."""
+    ema = (pick.get("stretch") or {}).get("pct_from_ema20")
+    if not pick.get("stretched") or ema is None:
+        return ""
+    return f"Stretched: already {abs(ema):.1f}% {'above' if ema >= 0 else 'below'} EMA 20"
 
 
 def _per(n: int, unit: str, value, tail: str = "") -> str:
@@ -202,7 +200,7 @@ def plain_pick(pick: Mapping) -> dict:
     reasons = [plain_reason(r) for r in pick.get("reasons") or []]
     shown, rest = reasons[:REASONS_SHOWN], len(reasons) - REASONS_SHOWN
     note = f"{pick['direction_note']}. " if pick.get("direction_note") else ""   # T-3104: a mixed day says so
-    return {"direction": plain_direction(pick), "stretch": plain_stretch(pick), "why": ". ".join(shown) + ("." if shown else "") + (f" And {rest} more." if rest > 0 else ""),
+    return {"direction": plain_direction(pick), "stretched": plain_stretched(pick), "stretch": plain_stretch(pick), "why": ". ".join(shown) + ("." if shown else "") + (f" And {rest} more." if rest > 0 else ""),
             "why_all": ". ".join(reasons) + ("." if reasons else ""),
             "trigger": note + plain_trigger(types[0]) if types else "", "also": [plain_trigger(t) for t in types[1:]],
             "record": plain_record(types[0].get("evidence")) if types else ""}
@@ -256,7 +254,7 @@ def view(row: dict | None, previous: dict | None, gift: Mapping | None, now: dat
     out = {**base, "state": "UPCOMING" if upcoming else "PAST", "desk_visible": upcoming, "title": title,
            "text": f"{title}: {count_words}{tail}", "heading": heading, "count": n, "picks": picks,
            "target_session": body["target_session"], "built_from": body.get("built_from"), "built_at": body.get("built_at"),
-           "notes": body.get("notes") or [], "fired": row.get("fired"), "gap": None, **_left_out(body)}
+           "notes": body.get("notes") or [], "fired": row.get("fired"), "gap": None}
     if gift and gift.get("status") == "OK" and gift.get("target_session") == body["target_session"] \
             and isinstance(gift.get("implied_gap_pct"), (int, float)):
         gap = float(gift["implied_gap_pct"])

@@ -94,3 +94,19 @@ def test_the_days_capture_check_speaks_on_the_row():
     done = _row(held, {"session": WINDOW[-1], "verdict": "LOSS", "plain": "x", "recovery": {"state": "RECOVERED"}})
     assert done["word"] == "Recovered from Kite" and done["tone"] == "check"
     assert _row(held, {"session": "2020-01-01", "verdict": "LOSS", "plain": "old"})["word"] == "Healthy"
+
+
+def test_the_data_page_carries_the_newest_backfill_line_and_it_never_raises_the_level(tmp_path):
+    folder = tmp_path / "reconcile"
+    folder.mkdir()
+    for session, state in (("2026-11-05", "COMPLETE"), ("2026-11-06", "WAITING_LOGIN")):
+        (folder / f"backfill_coverage-{session}.json").write_text(json.dumps(
+            {"session": session, "state": state, "plain": f"backfill words {session}"}), encoding="utf-8")
+    line = dc.read_backfill(tmp_path)
+    assert line["session"] == "2026-11-06" and line["word"] == "Waiting" and line["tone"] == "check" and line["text"] == "backfill words 2026-11-06"
+    (folder / "backfill_coverage-2026-11-06.json").write_text(json.dumps({"session": "2026-11-06", "state": "COMPLETE", "plain": "done"}), encoding="utf-8")
+    assert dc.read_backfill(tmp_path)["word"] == "Done"
+    assert dc.read_backfill(tmp_path / "none") is None
+    view = dc.build_view(CLOSED, schedule=SCHEDULE, live={}, record=None, record_error="x", engine=None, engine_error="x", night=None, backfill=line)
+    plain = dc.build_view(CLOSED, schedule=SCHEDULE, live={}, record=None, record_error="x", engine=None, engine_error="x", night=None)
+    assert view["backfill"] == line and view["level"] == plain["level"] and plain["backfill"] is None

@@ -13,6 +13,7 @@ export function WatchlistItems({items}) {
   return <ul className={styles.scanlist}>
     {items.map(i => <li key={i.symbol} data-testid="watchlist-item"><b>{i.symbol}</b>
       {i.direction ? <> <b data-testid="watchlist-direction">{i.direction}</b></> : null}
+      {i.stretched ? <div data-testid="watchlist-stretched"><b>{i.stretched}</b></div> : null}
       {i.stretch ? <div data-testid="watchlist-stretch">{i.stretch}</div> : null}
       {i.why ? <div title={i.whyAll || undefined}>{i.why}</div> : null}
       {i.trigger ? <div>{i.trigger}</div> : null}
@@ -21,18 +22,6 @@ export function WatchlistItems({items}) {
       {i.gapNote ? <div>{i.gapNote}</div> : null}
     </li>)}
   </ul>;
-}
-
-/** T-3183: what the stretch rule took off the list, with the rule itself, so nothing leaves the list unsaid. */
-export function WatchlistLeftOut({items, rule}) {
-  if (!items.length) return null;
-  return <details data-testid="watchlist-left-out">
-    <summary>Left out as stretched: {items.map(i => i.symbol).join(', ')} · {OPEN_WORD}</summary>
-    {rule ? <p className={styles.wlMuted}>{rule}</p> : null}
-    <ul className={styles.scanlist}>
-      {items.map(i => <li key={i.symbol}><b>{i.symbol}</b>{i.direction ? ` ${i.direction}` : ''}{i.stretch ? <div>{i.stretch}</div> : null}</li>)}
-    </ul>
-  </details>;
 }
 
 /** T-3098: how the last closed list did on its day: the list's summary first, its record over time, then one small card
@@ -86,7 +75,6 @@ export default function TomorrowWatchlist({block}) {
     </summary>
     {v.gap ? <p>{v.gap}</p> : null}
     <WatchlistItems items={v.items} />
-    <WatchlistLeftOut items={v.leftOut} rule={v.stretchRule} />
     <StreamList text={v.streamText} names={v.streamNames} />
     {v.results ? <WatchlistResults results={v.results} previous={v.previous} note={v.resultNote} heading />
       : <>{v.resultNote ? <p data-testid="watchlist-result-note">{v.resultNote}</p> : null}{v.previous ? <p>{v.previous}</p> : null}</>}

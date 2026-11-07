@@ -126,6 +126,7 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `budget_report` | `ideas.budget_report` | close + 30 min | trading days | each | 5 min | - |
 | `kite_archive` | `backtest.tools.kite_archive` | close + 30 min | trading days | each | 10 min | - |
 | `backtest_fetch` | `backtest.core.cli` | close + 30 min | trading days | latest | 90 min | market-data |
+| `session_backfill` | `backtest.tools.session_backfill` | close + 30 min | trading days | each | 40 min | market-data |
 | `data_coverage` | `backtest.core.coverage` | close + 30 min | trading days | latest | 15 min | - |
 | `backtest_run` | `backtest.core.run_wait` | close + 30 min | trading days | latest | 120 min | - |
 | `backtest_certify` | `backtest.core.certify` | close + 30 min | trading days | latest | 60 min | - |

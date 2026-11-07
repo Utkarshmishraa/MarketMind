@@ -1,8 +1,10 @@
-"""T-3183: each pick says its side first and how stretched its close is, and a stretched pick leaves the list by name. Old code:
-the pick had no side label, no stretch and no rule, and a stock sell below a level read 'on a breakout'. SIMULATED day bars,
+"""T-3183: each pick says its side first and how stretched its close is; a stretched pick stays at its rank with a plain flag
+(owner 7 Nov: M&M's run is the target). Old code: the pick left the list; before that it had no side label and no stretch, and a
+stock sell below a level read 'on a breakout'. SIMULATED day bars,
 fixed clocks."""
 from __future__ import annotations
 
+import pytest
 from datetime import date, datetime, timedelta
 
 import shared.session
@@ -86,23 +88,29 @@ def test_stretched_means_the_way_the_pick_points_either_direction():
     assert not tw.far_from_ema20("down", {"pct_from_ema20": None}, 10.0)
 
 
-def test_the_rule_takes_a_stretched_pick_off_by_name_and_nothing_takes_its_place():
-    def falling(start):   # a share that falls hard on the last day, so its pick points down
-        return _bars([start] * 39 + [start * 0.8])
-    bars = {"AAA": falling(100.0), "BBB": falling(200.0), "CALM": _bars([100.0] * 39 + [100.5]), "NIFTY_50": _bars([24000.0] * 40)}
-    off = tw.rank(bars, FRI, events_by_name={}, params=PARAMS, cfg=tw.Settings(top_n=2))
-    assert {p["symbol"] for p in off["picks"]} == {"AAA", "BBB"} and off["left_out"] == []
-    on = tw.rank(bars, FRI, events_by_name={}, params=PARAMS, cfg=tw.Settings(top_n=2, stretch_leave_out_ema20_pct=10.0))
-    assert on["picks"] == [] and {p["symbol"] for p in on["left_out"]} == {"AAA", "BBB"}
-    wider = tw.rank(bars, FRI, events_by_name={}, params=PARAMS, cfg=tw.Settings(top_n=3, stretch_leave_out_ema20_pct=10.0))
-    assert [p["rank"] for p in wider["picks"]] == list(range(1, len(wider["picks"]) + 1))
-    assert {p["symbol"] for p in wider["left_out"]} == {"AAA", "BBB"}
+def _falling(start):   # a share that falls hard on the last day, so its pick points down
+    return _bars([start] * 39 + [start * 0.8])
 
 
-def test_the_rule_is_in_the_file_and_stated_uncalibrated_with_its_figures():
-    cfg = tw.load_settings()
-    assert cfg.stretch_leave_out_ema20_pct == 10.0
-    assert "1,679 past sessions" in cfg.stretch_evidence and "Not calibrated" in cfg.stretch_evidence
+def test_a_stretched_pick_stays_at_its_rank_and_is_flagged():
+    bars = {"AAA": _falling(100.0), "BBB": _falling(200.0), "CALM": _bars([100.0] * 39 + [100.5]), "NIFTY_50": _bars([24000.0] * 40)}
+    plain = tw.rank(bars, FRI, events_by_name={}, params=PARAMS, cfg=tw.Settings(top_n=2))
+    flagged = tw.rank(bars, FRI, events_by_name={}, params=PARAMS, cfg=tw.Settings(top_n=2, stretched_flag_from_ema20_pct=10.0))
+    assert [p["symbol"] for p in flagged["picks"]] == [p["symbol"] for p in plain["picks"]]     # no drop, no rank change
+    assert [p["rank"] for p in flagged["picks"]] == [1, 2] and [p["score"] for p in flagged["picks"]] == [p["score"] for p in plain["picks"]]
+    assert all(p["stretched"] for p in flagged["picks"]) and not any(p["stretched"] for p in plain["picks"])
+    assert "left_out" not in flagged
+
+
+def test_a_calm_pick_is_not_flagged():
+    bars = {"CALM": _bars([100.0] * 39 + [100.5]), "NIFTY_50": _bars([24000.0] * 40)}
+    ranked = tw.rank(bars, FRI, events_by_name={}, params=PARAMS, cfg=tw.Settings(top_n=5, stretched_flag_from_ema20_pct=10.0))
+    assert not any(p["stretched"] for p in ranked["picks"])
+
+
+def test_the_flag_value_is_in_the_file_and_no_rule_is_left_behind():
+    assert tw.load_settings().stretched_flag_from_ema20_pct == 10.0
+    assert not hasattr(tw, "leave_out_stretched") and not hasattr(twr, "_left_out")
 
 
 def test_the_side_comes_first_in_plain_words():
@@ -130,13 +138,71 @@ def test_the_stretch_is_stated_for_the_side_of_the_pick():
     assert twr.plain_stretch(_pick("down", None)) == ""       # a list stored before this says nothing rather than guessing
 
 
-def test_the_card_names_what_left_the_list_and_the_rule():
-    body = {"target_session": "2026-11-09", "built_from": "2026-11-06", "picks": [],
-            "left_out": [_pick("down", PIIND_STRETCH)],
-            "settings": {"stretch_leave_out_ema20_pct": 10.0, "stretch_evidence": "Not calibrated."}}
+def test_the_flag_says_how_far_in_plain_words():
+    up = {**_pick("up", {"pct_from_ema20": 10.54}), "stretched": True}
+    assert twr.plain_stretched(up) == "Stretched: already 10.5% above EMA 20"
+    assert twr.plain_stretched({**_pick("down", PIIND_STRETCH), "stretched": True}) == "Stretched: already 16.8% below EMA 20"
+    assert twr.plain_stretched({**_pick("up", {"pct_from_ema20": 4.0}), "stretched": False}) == ""
+    assert twr.plain_stretched(_pick("down", PIIND_STRETCH)) == ""       # a list stored before the flag says nothing
+
+
+def test_the_view_carries_the_flag_and_drops_an_old_lists_left_out():
+    pick = {**_pick("up", {"pct_from_ema20": 10.5}, symbol="M&M", level=3300.0), "stretched": True}
+    body = {"target_session": "2026-11-09", "built_from": "2026-11-06", "picks": [pick], "left_out": [_pick("down", PIIND_STRETCH)],
+            "settings": {"stretched_flag_from_ema20_pct": 10.0}}
     out = twr.view({"body": body, "fired": None}, None, None, datetime(2026, 11, 7, 18, 0, tzinfo=IST))
-    assert out["left_out"] == [{"symbol": "PIIND", "direction": "PE, bearish", "stretch": twr.plain_stretch(body["left_out"][0])}]
-    assert out["stretch_rule"] == "A pick 10% or more from EMA 20 the way it points is left out. Not calibrated."
-    older = twr.view({"body": {**body, "left_out": None, "settings": {}}, "fired": None}, None, None,
-                     datetime(2026, 11, 7, 18, 0, tzinfo=IST))
-    assert older["left_out"] == [] and older["stretch_rule"] == ""
+    assert [p["symbol"] for p in out["picks"]] == ["M&M"]
+    assert out["picks"][0]["plain"]["stretched"] == "Stretched: already 10.5% above EMA 20"
+    assert "left_out" not in out and "stretch_rule" not in out
+
+
+# T-3190: the evening's closes are provisional, so the list for the coming session is rebuilt from the corrected ones, by itself
+class _Store:
+    def __init__(self, scan, stored=True):
+        self.scan, self.stored = scan, stored
+
+    def latest_scan(self):
+        return self.scan
+
+    def last_daily_session(self, _symbol):
+        return date(2026, 11, 6) if self.stored else None
+
+    def connect(self):
+        raise AssertionError("not read here")
+
+
+SETTLED_MORNING = datetime(2026, 11, 8, 8, 30, tzinfo=IST)      # Sunday: the Muhurat session is the next one, at 13:45
+SCAN = {"as_of": "2026-11-06", "created_at": "2026-11-08T08:20:00+05:30"}
+
+
+@pytest.fixture
+def morning(monkeypatch):
+    saved, built = {}, []
+
+    def fake_build(_store, session, **_inputs):
+        built.append(session)
+        return {"target_session": "2026-11-08", "built_from": session.isoformat(), "notes": [], "picks": []}
+
+    monkeypatch.setattr(tw, "build", fake_build)
+    monkeypatch.setattr(tw, "read", lambda _ledger, target: saved.get(target))
+    monkeypatch.setattr(tw, "write", lambda _ledger, body: saved.__setitem__(body["target_session"], {"body": body}))
+    return saved, built
+
+
+def test_the_list_is_rebuilt_once_from_the_settled_closes(morning):
+    saved, built = morning
+    saved["2026-11-08"] = {"body": {"target_session": "2026-11-08", "picks": ["evening"]}}
+    assert tw.morning_rebuild(_Store(SCAN), None, SETTLED_MORNING, lambda _s: {}) == "BUILT"
+    assert built == [date(2026, 11, 6)]
+    assert saved["2026-11-08"]["body"]["closes_settled"] is True and "corrected closes" in saved["2026-11-08"]["body"]["notes"][-1]
+    assert tw.morning_rebuild(_Store(SCAN), None, SETTLED_MORNING, lambda _s: {}) == "KEPT" and len(built) == 1
+
+
+def test_the_rebuild_waits_for_the_settled_scan_and_stays_inside_the_window(morning):
+    _saved, built = morning
+    evening_scan = {"as_of": "2026-11-06", "created_at": "2026-11-06T16:30:00+05:30"}
+    assert tw.morning_rebuild(_Store(evening_scan), None, SETTLED_MORNING, lambda _s: {}) == "WAITING"
+    assert tw.morning_rebuild(_Store(None), None, SETTLED_MORNING, lambda _s: {}) == "WAITING"
+    assert tw.morning_rebuild(_Store(SCAN, stored=False), None, SETTLED_MORNING, lambda _s: {}) == "WAITING"
+    assert tw.morning_rebuild(_Store(SCAN), None, datetime(2026, 11, 6, 18, 0, tzinfo=IST), lambda _s: {}) == "OUTSIDE"
+    assert built == []

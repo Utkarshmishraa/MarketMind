@@ -118,8 +118,7 @@ async def recover(data: Path, session: str, *, client_factory=None, clock=None, 
                     if not archive.row_settled(prior, job):
                         row = await archive.backfill_one(client, None, job, data, tokens.get(job.symbol), day, now)
                         reads += 1
-                        ledger["rows"][job.key] = {"cls": job.cls, "symbol": job.symbol, "at": now.isoformat(timespec="seconds"),
-                                                   **row, "sessions": {**(prior.get("sessions") or {}), **row["sessions"]}}
+                        archive.ledger_row(ledger, job, now.isoformat(timespec="seconds"), row)
                         if row["outcome"] in archive.RETRY_OUTCOMES:
                             continue
                     left.remove(job.symbol)

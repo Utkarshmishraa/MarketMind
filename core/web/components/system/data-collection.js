@@ -42,6 +42,12 @@ export function ticksLine(ticks) {
     text: `Ticks ${ticks.label}: ${count(ticks.accepted)} accepted, ${count(ticks.rejected)} rejected${why ? ` (${why})` : ''}`};
 }
 
+/** The last session's Kite minute backfill, in the service's words: a row of its own that never changes the card's level. */
+export function backfillLine(backfill) {
+  if (!backfill || !backfill.text) return null;
+  return {level: LEVEL[backfill.tone] || 'watch', label: backfill.label, value: `${backfill.word} · ${dayText(backfill.session) || ''}`.trim(), text: backfill.text};
+}
+
 /** The card: chip word and tone, the phase line, the headline, the rows (service order) and the ticks line. */
 export function dataCollectionCard(view, {failed = false, loading = false} = {}) {
   if (failed && !view) return {state: 'na', tone: 'act', word: 'Unavailable', lines: ['The data collection read did not answer.'], rows: [], ticks: null};
@@ -49,6 +55,6 @@ export function dataCollectionCard(view, {failed = false, loading = false} = {})
   const rows = (view.datasets || []).map(datasetRow);
   const window = view.window?.from ? `Gaps are checked over the last ${view.window.sessions} trading sessions, ${dayText(view.window.from, view.window.to)} to ${dayText(view.window.to)}.` : null;
   return {state: 'ok', tone: TONE[view.level] || 'act', word: LEVEL_WORD[view.level] || 'Check',
-    lines: [view.phase_text, view.headline, window].filter(Boolean), rows, ticks: ticksLine(view.ticks),
+    lines: [view.phase_text, view.headline, window].filter(Boolean), rows, ticks: ticksLine(view.ticks), backfill: backfillLine(view.backfill),
     asOf: view.computed_at || null};
 }
