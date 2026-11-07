@@ -1625,6 +1625,8 @@ class IdeaStore:
                 seg["budget_full_at"] = seg["budget_full_at"] or row["at"]   # first event refused for the budget
         # alert-flow audit 9 Oct 2026: the kept-out entries themselves (newest first, bounded), each with its rule, so the
         # desk can list them for review instead of a bare count. Read-only.
+        from ideas.alerts.alert_filter import reason_words
+        out["reason_words"] = {r: reason_words(r) for r in out["by_reason"] if reason_words(r)}   # T-3200: the filter's reasons in plain words, one table
         out["items"] = []
         with self.connect() as conn:
             # T-1352: an idea attached to another's contract was never created: its name comes from the attachment

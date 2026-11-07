@@ -161,12 +161,14 @@
       headers: ['Asset', 'Setups found', 'Alerted', 'Held back', 'Waiting for entry'],
       rowData: lanes.map(([k]) => ({lane: k})),
       rows: lanes.map(([, l]) => [String(l.label || '').replace(/^./, c => c.toUpperCase()), count(l.setups), count(l.alerted), count(l.held), count(l.waiting)])}] : [];
+    // T-3200: while the alert filter is on the list says so first, with what its level lets through (the server's words)
+    const filterBlock = d.alert_filter?.text ? [{t: 'note', testid: 'why-quiet-filter', text: d.alert_filter.text}] : [];
     return {status: `Session ${d.session || day} · updated ${F.istClock(d.as_of)} IST · ${d.basis || ''}`,
-      blocks: rows.length ? [...laneBlock, {t: 'table', testid: 'why-quiet', head: true,
+      blocks: rows.length ? [...filterBlock, ...laneBlock, {t: 'table', testid: 'why-quiet', head: true,
         headers: ['Idea family', 'Setups found', 'Alerted', 'Held back', 'Waiting for entry', 'Backtest gate', 'Why'],
         rowData: rows.map(r => ({family: r.family})), rows: rows.map(r => [F.words(r.family), count(r.setups), String(r.alerted || 0), String(r.held || 0),
           count(r.waiting), r.gate_text || gateText(r.gate), r.verdict || ''])}]
-        : [{t: 'empty', text: 'No idea family produced anything on this session yet.'}]};
+        : [...filterBlock, {t: 'empty', text: 'No idea family produced anything on this session yet.'}]};
   }
 
   // Alert flaws & tuning (GET /alert-review/board?weeks=)

@@ -6877,12 +6877,21 @@ settings:
     file: core/config/alerts.yaml
     path: alert_filter
   default:
-    enabled: false
-    rung: null
+    enabled: true
+    rung: E very strict
+    line: 'Expect mostly calls: across the 16 recorded sessions about 4 in 5 alerts at this level were calls, and on the 6 later sessions, a rising stretch, the priced alerts held no put. It is not a rule against puts: a put passes only on a day NIFTY falls 0.2 % and the stock falls more.'
     pick: first
     max_open_per_side: 0
     switches:
-      spread: half-spread <= 1.5 %
+      spread: half-spread <= 3 %
+      oi: OI >= 100 lots
+      dte: expiry >= 7 days
+      nifty_side: NIFTY today with >= 0.2 %
+      row: not row STAGED_BREAKDOWN
+      rsi_candle: RSI candle >=60
+      strength: stronger than NIFTY
+      stretch: on the right side of day EMA20
+      volume_ratio: volume >= 1.5 x usual
   label: The alert filter (which ideas may sound)
   meaning: 'Owner 7 Nov 2026. OFF until the owner picks a ladder option. When on: one contract once a session, one open alert per stock and side, option liquidity, then the switches of the chosen option. A filtered idea stays in the record, keeps its forward result and shows on the Why no alert list with its reason; it only does not sound or notify.'
   unit: block

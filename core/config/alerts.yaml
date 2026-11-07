@@ -98,15 +98,26 @@ signal_groups:
   window_seconds: 1800
 
 alert_filter:
-  # T-3200 (owner 7 Nov 2026: "try to filter our the alerts and make sure no duplicate contracts, no same side multiple contracts, stock options with good liquidity"; ideas/alerts/alert_filter.py). OFF until the owner picks a ladder option:
-  # local-data/reviews/2026-11-07-system-review/alert-noise-search.txt; to switch one on, set enabled true and copy its values here. A filtered idea stays in the record, keeps its forward result and shows on the Desk's Why no alert list with
-  # its reason; it only does not sound or notify. Always on with it: one contract once a session, one open alert per stock and side. A fact not held fails (alert-quality gates fail closed). An invalid block means off: every idea sounds. UNCALIBRATED.
-  enabled: false
-  rung: null                        # the ladder option's name: the confidence label's tier
-  pick: first                       # first | tightest, among one minute's ideas
+  # T-3200 (owner 7 Nov 2026: "try to filter our the alerts and make sure no duplicate contracts, no same side multiple contracts, stock options with good liquidity"; ideas/alerts/alert_filter.py).
+  # ON at level E of the ladder, owner 7 Nov 2026, picking D or E: "user can apply at 15 places-- he just need 5-10 suggestion a day with best probability of win". The lead picked E. Values: local-data/reviews/2026-11-07-system-review/alert-noise-search.txt.
+  # A filtered idea stays in the record, keeps its forward result and shows on the Desk's Why no alert list with its reason in plain words; it only does not sound or notify. Always on with it: one contract once a session, one open alert per stock and side.
+  # A fact not held fails and says it was not known (alert-quality gates fail closed). An invalid block means off: every idea sounds. Filters cut noise; they do not pick winners (the report's random-pick test). UNCALIBRATED.
+  enabled: true
+  rung: "E very strict"             # the ladder option's name: the confidence label's tier
+  # The Desk's Why no alert list states this line while the filter is on. Figures: backtest.tools.alert_filter_read, 7 Nov: priced, later sessions 132 calls and 0 puts, a rising stretch; every signal, unknown quote passing, all 16 sessions: 303 calls and 68 puts.
+  line: "Expect mostly calls: across the 16 recorded sessions about 4 in 5 alerts at this level were calls, and on the 6 later sessions, a rising stretch, the priced alerts held no put. It is not a rule against puts: a put passes only on a day NIFTY falls 0.2 % and the stock falls more."
+  pick: first                       # first | tightest, among one minute's ideas. The search's E read "tightest"; the live route decides one idea at a time, so live is first in
   max_open_per_side: 0              # 0 = no market-wide cap
   switches:                         # name: value of ideas.alerts.alert_filter.SWITCHES; spread is required
-    spread: "half-spread <= 1.5 %"
+    spread: "half-spread <= 3 %"
+    oi: "OI >= 100 lots"
+    dte: "expiry >= 7 days"
+    nifty_side: "NIFTY today with >= 0.2 %"
+    row: "not row STAGED_BREAKDOWN"
+    rsi_candle: "RSI candle >=60"
+    strength: "stronger than NIFTY"
+    stretch: "on the right side of day EMA20"
+    volume_ratio: "volume >= 1.5 x usual"
 
 alert_confidence:
   # T-3200 (owner 7 Nov 2026: "range of confidence"): a label on every option idea alert: how often alerts like it reached the first target before the stop, with its interval, sample, net rupees and sessions (ideas/alerts/alert_confidence.py).
