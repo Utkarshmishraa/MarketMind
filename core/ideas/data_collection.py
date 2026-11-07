@@ -103,6 +103,8 @@ def read_live(root: Path | None, tape_root: Path | None) -> dict[str, dict]:
         return {k: {"held": None, "error": "no data folder on this machine"} for k in LIVE}
     store = root / "market_minds"
     ticks, spool = hive_sessions(store / "ticks"), day_folders(store / "spool")
+    # T-3186: a day still in the spool counts one symbol until it is compacted: not yet a partial day
+    in_spool = [d for d, files in (spool or {}).items() if files and d not in (ticks or {})]
     if ticks is not None or spool is not None:
         merged = dict(ticks or {})
         for day, files in (spool or {}).items():   # the day's spool before the close compacts it into the store
@@ -112,7 +114,7 @@ def read_live(root: Path | None, tape_root: Path | None) -> dict[str, dict]:
     bars = hive_sessions(store / "bars_1m")
     tape = day_folders(tape_root)
     missing = "nothing recorded on this machine yet"
-    return {"ticks": {"held": ticks, "error": None if ticks is not None else missing},
+    return {"ticks": {"held": ticks, "error": None if ticks is not None else missing, "uncompacted": in_spool},
             "bars_1m": {"held": bars, "error": None if bars is not None else missing},
             "quote_tape": {"held": tape, "error": None if tape is not None else
                            ("the quote tape is off (MIA_QUOTE_TAPE_DIR not set)" if tape_root is None else missing)}}
@@ -183,7 +185,30 @@ def _verdict(*, kind: str, phase: str, window: list[str], newest: str | None, ga
     return "Healthy", "ok", f"every one of the last {len(window)} sessions held"
 
 
-def live_row(key: str, entry: dict, window: list[str], phase: str, collecting: bool | None) -> dict:
+# T-3186: a session counted as held when ONE symbol had a folder. A stored session with under this share of the window's usual
+# symbols says partial. A technical line for "far fewer than usual", UNCALIBRATED; the day's own check is the capture check.
+PARTIAL_SHARE = 0.8
+# the datasets with one folder per symbol (a quote tape's file count says nothing about coverage)
+PER_SYMBOL = ("ticks", "bars_1m")
+
+
+def partial_sessions(held: dict[str, int], window: list[str], skip=()) -> list[str]:
+    """The window's sessions that hold far fewer symbols than the window's usual count (its median)."""
+    counts = sorted(held[d] for d in window if d in held and d not in skip)
+    if not counts:
+        return []
+    usual = counts[len(counts) // 2]
+    return [d for d in window if d in held and d not in skip and held[d] < PARTIAL_SHARE * usual]
+
+
+def read_capture(root: Path | None) -> dict | None:
+    """T-3186: the newest session's capture check (data_quality.reconcile_day), through its one reader."""
+    from ideas.alerts.ops_facts import read_capture as newest
+    return newest(root)
+
+
+def live_row(key: str, entry: dict, window: list[str], phase: str, collecting: bool | None,
+             capture: dict | None = None) -> dict:
     label, what = LIVE[key]
     held = entry.get("held") or {}
     days = sorted(held)
@@ -195,8 +220,18 @@ def live_row(key: str, entry: dict, window: list[str], phase: str, collecting: b
                                 newest=newest_complete, gaps=gaps, collecting=collecting, error=entry.get("error"))
     if key == "quote_tape" and word == "Not collecting":   # the tape grows only when quotes are read: a check, not act
         word, tone = "Nothing taped yet today", "check"
+    partial = partial_sessions(held, window, entry.get("uncompacted") or ()) if key in PER_SYMBOL else []
+    if partial and tone == "ok":
+        word, tone = f"{_plural(len(partial), 'partial session')}", "check"
+        text = f"held, but far fewer symbols than usual on {', '.join(_day_text(d) for d in partial[-3:])}"
+    verdict = (capture or {}).get("verdict")
+    if key == "bars_1m" and phase != "session" and (capture or {}).get("session") in window:
+        if verdict == "LOSS":
+            word, tone, text = "Data lost", "act", str(capture.get("plain"))
+        elif verdict == "PARTIAL" and tone == "ok":
+            word, tone, text = "Partial", "check", str(capture.get("plain"))
     return {"id": key, "label": label, "what": what, "kind": "live", "sessions": len(days) or None,
-            "count_basis": "held", "first_session": first, "newest_session": newest, "gaps": gaps,
+            "count_basis": "held", "first_session": first, "newest_session": newest, "gaps": gaps, "partial": partial,
             "word": word, "tone": tone, "text": text}
 
 
@@ -249,7 +284,7 @@ def ticks_block(engine: dict | None, engine_error: str | None, phase: str, today
 
 def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict | None, record_error: str | None,
                engine: dict | None, engine_error: str | None, night: date | None,
-               collector_rest: str | None = None) -> dict:
+               collector_rest: str | None = None, capture: dict | None = None) -> dict:
     """The page body (pure: every fact is passed in; ``collector_rest``: ops_board.collector_resting at ``now``)."""
     import shared.session
     phase, newest_closed = phase_of(now, schedule)
@@ -264,7 +299,7 @@ def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict |
                   "quote_tape": bool(((live.get("quote_tape") or {}).get("held") or {}).get(today))}
     layers = (record or {}).get("layers") or {}
     rows = {k: live_row(k, live.get(k) or {"held": None, "error": "not read"}, live_window, phase,
-                        collecting[k] if phase == "session" else None) for k in LIVE}
+                        collecting[k] if phase == "session" else None, capture) for k in LIVE}
     rows.update({k: history_row(k, layers.get(k), history_window, phase, schedule,
                                 record_error or "not in the data coverage record") for k in HISTORY})
     datasets = [rows[k] for k in ORDER]
@@ -313,7 +348,7 @@ def collect(now: datetime) -> dict:
     rest = ops_board.collector_resting(now, schedule=schedule) if engine is None else None
     return build_view(now, schedule=schedule, live=read_live(root, quote_tape.tape_dir()),
                       record=record, record_error=record_error, engine=engine, engine_error=engine_error,
-                      night=backtest_freshness.night_session(now), collector_rest=rest)
+                      night=backtest_freshness.night_session(now), collector_rest=rest, capture=read_capture(root))
 
 
 class DataCollectionView:

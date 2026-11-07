@@ -6,16 +6,29 @@ After the close, the engine's own 1-minute bars (built live from Kite ticks, Par
 minute with Kite's historical candles for the same session (the minute-history archive). Nothing is corrected or
 replaced: the report says where they differ (price/volume beyond tolerance, minutes the engine never built) and is
 written to ``<data>/reconcile/<session>.json``. Exit 0 whenever a report was written; 2 when the inputs are missing.
+
+T-3186: the archive also holds indices the engine was never asked for (19 sector indices), which made every report say
+MISMATCH with 6,840 "missing" minutes. They are listed as ``not_asked`` and left out. The same run writes the capture check
+``<data>/reconcile/capture-<session>.json``: per class (indices, stocks, stream-only stocks, options) what was expected
+against what was stored, on the session's own minutes (shared.session, special sessions too). A minute is LOST only when Kite
+has it and we do not; a minute neither has is thin trading, stated apart. Verdict LOSS (an index or stock), PARTIAL (a
+stream-only stock missing: the socket's ceiling may have left it out, no record says) or COMPLETE. Option contracts come and go
+with their leases and no lease log exists, so they are counted and never judged. LOSS is one critical alert
+(ideas.alerts.ops_facts); nothing here restarts or changes anything.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
-from datetime import date, datetime
+import re
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
+import shared.session
 from data_quality.validate import parse_kite_ts
+from shared.contracts import evening_stream_list
+from shared.contracts.minute_universe import SECTOR_INDICES, fno_underlyings
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the data folders
 
 DATA = Path(os.getenv("MIA_BACKTEST_DATA_DIR") or BACKTEST_DATA_DIR)
@@ -50,16 +63,159 @@ def engine_bars(store_root: Path, symbols, session: date) -> tuple[dict, str | N
         return {}, f"engine store unavailable: {type(exc).__name__}"
 
 
-def run(session: date, history_dir: Path, store_root: Path, out_dir: Path) -> dict:
+OPTION = re.compile(r"\d(CE|PE)$")
+
+
+def session_grid(session: date, segment: str, schedule=None) -> set[str]:
+    """The session's own bar minutes as "HH:MM" (shared.session: 360 to 15:14 for stocks and indices, 385 to 15:39 for F&O,
+    a special session's own windows). Empty when the calendar has no such session."""
+    sched = schedule or shared.session.load()
+    minutes: set[str] = set()
+    for start, end in sched.continuous_windows(session, segment, any_day=True) or []:
+        at, stop = datetime.combine(session, start), datetime.combine(session, end)
+        while at < stop:
+            minutes.add(at.strftime("%H:%M"))
+            at += timedelta(minutes=1)
+    return minutes
+
+
+def _minutes(bars) -> set[str]:
+    return {b.ts_open.strftime("%H:%M") for b in bars}
+
+
+def asked_indices() -> set[str]:
+    """The indices the engine builds bars for (config/signal_engine.yaml universe.indices), in the store's spelling."""
+    from collector.config import load_config
+    from collector.store import safe_symbol
+    return {safe_symbol(name) for name in load_config().universe.indices}
+
+
+def expected_stocks_of(session: date) -> set[str]:
+    """The F&O stocks the stream carries on ``session`` (the one universe), or empty when the catalogue cannot be read: the
+    check then knows only the archive's names and says so by their count."""
+    try:
+        return set(fno_underlyings(day=session))
+    except (OSError, ValueError, KeyError):
+        return set()
+
+
+def split_kite(kite: dict, indices: set[str]) -> tuple[dict, list[str]]:
+    """(the archive's symbols the engine was asked for, the sector indices it never was: the archive's own list,
+    shared.contracts.minute_universe.SECTOR_INDICES, less universe.indices)."""
+    from collector.store import safe_symbol
+    sector = {safe_symbol(name) for name in SECTOR_INDICES}
+    asked, not_asked = {}, []
+    for symbol, bars in kite.items():
+        safe = safe_symbol(symbol)
+        if safe in sector and safe not in indices:
+            not_asked.append(symbol)
+        else:
+            asked[symbol] = bars
+    return asked, sorted(not_asked)
+
+
+def _judged(symbols: list[str], kite: dict, read, grid: set[str]) -> dict:
+    """One class against Kite: symbols absent, minutes lost (Kite has them, we do not), minutes neither holds."""
+    absent, lost, thin = [], {}, 0
+    stored = 0
+    hit: dict[str, int] = {}
+    for symbol in symbols:
+        held = _minutes(read(symbol))
+        if not held:
+            absent.append(symbol)
+            continue
+        stored += 1
+        theirs = _minutes(kite.get(symbol) or [])
+        gone = sorted((grid - held) & theirs)
+        if gone:
+            lost[symbol] = gone
+            for minute in gone:
+                hit[minute] = hit.get(minute, 0) + 1
+        thin += len((grid - held) - theirs)
+    return {"expected": len(symbols), "stored": stored, "absent": sorted(absent), "minutes_each": len(grid),
+            "lost_minutes": sum(len(v) for v in lost.values()), "lost": dict(sorted(lost.items())),
+            "symbols_with_loss": len(lost), "minutes_neither_holds": thin,
+            # a stream outage hits most names at once; a lone name's hole is that name's
+            "outage_minutes": sorted(m for m, n in hit.items() if 2 * n >= max(1, stored))}
+
+
+def _day_text(session: date) -> str:
+    return f"{session:%a} {session.day} {session:%b}"
+
+
+def capture_check(session: date, kite: dict, store_root: Path, data_dir: Path, *, schedule=None,
+                  indices: set[str] | None = None, expected_stocks: set[str] | None = None) -> dict:
+    """The day's capture, per class, in plain words. ``kite``: the archive's bars of the symbols the engine was asked for."""
+    from collector.store import ParquetStore, safe_symbol
+    store = ParquetStore(store_root)
+    indices = asked_indices() if indices is None else indices
+    stored = sorted(p.parent.name.removeprefix("symbol=") for p in Path(store_root, "bars_1m").glob(f"symbol=*/date={session}"))
+    bars = {}
+
+    def read(symbol: str):
+        key = safe_symbol(symbol)
+        if key not in bars:
+            bars[key] = store.read_bars(symbol, session)
+        return bars[key]
+
+    grid = session_grid(session, "CM_CAS", schedule)
+    by_safe = {safe_symbol(s): v for s, v in kite.items()}
+    index_rows = _judged(sorted(indices), by_safe, read, session_grid(session, "INDEX", schedule) or grid)
+    universe = expected_stocks_of(session) if expected_stocks is None else expected_stocks
+    stocks = sorted({s for s in kite if safe_symbol(s) not in indices} | set(universe))
+    stock_rows = _judged(stocks, kite, read, grid)
+    listed, why = evening_stream_list.names_for(data_dir, session)
+    listed = [s for s in listed if s not in set(stocks)]
+    outage = set(stock_rows["outage_minutes"])
+    stream = {"expected": len(listed), "stored": sum(1 for s in listed if read(s)),
+              "absent": sorted(s for s in listed if not read(s)), "list": why or "the evening list for this session",
+              # a stream-only stock trades thinly, so a hole is only judged in the minutes the whole stream lost
+              "in_outage": sorted(s for s in listed if read(s) and outage - _minutes(read(s)))}
+    contracts = [s for s in stored if OPTION.search(s)]
+    counts = sorted(len(read(s)) for s in contracts)
+    options = {"contracts": len(contracts), "median_minutes": counts[len(counts) // 2] if counts else 0,
+               "minutes_each": len(session_grid(session, "FO", schedule)),
+               "note": "each contract is held only while it is leased; no lease log exists, so this is a count, not a check"}
+    lost_symbols = len(index_rows["absent"]) + len(stock_rows["absent"]) + index_rows["symbols_with_loss"] + stock_rows["symbols_with_loss"]
+    lost_minutes = index_rows["lost_minutes"] + stock_rows["lost_minutes"]
+    if not kite:
+        verdict = "UNVERIFIED"
+        plain = f"{_day_text(session)}: capture not checked, Kite's minute archive holds nothing for the day"
+    elif lost_symbols:
+        verdict = "LOSS"
+        parts = [f"{len(r['absent'])} {name} not stored" for name, r in (("indices", index_rows), ("stocks", stock_rows)) if r["absent"]]
+        if lost_minutes:
+            parts.append(f"{lost_minutes} minutes lost across {index_rows['symbols_with_loss'] + stock_rows['symbols_with_loss']} names")
+        plain = f"Data lost on {_day_text(session)}: {', '.join(parts)}. Kite holds them, we do not. Nothing was restarted."
+    elif stream["absent"]:
+        verdict = "PARTIAL"
+        plain = f"{_day_text(session)}: {len(stream['absent'])} of {stream['expected']} stream-only stocks not stored; indices and F&O stocks complete"
+    else:
+        verdict = "COMPLETE"
+        plain = (f"{_day_text(session)}: {index_rows['stored']} indices and {stock_rows['stored']} stocks complete, "
+                 f"{stream['stored']} stream-only stocks, {options['contracts']} option contracts")
+    return {"schema": "mm.capture_check.v1", "session": session.isoformat(), "verdict": verdict, "plain": plain,
+            "indices": index_rows, "stocks": stock_rows, "stream_only": stream, "options": options}
+
+
+def run(session: date, history_dir: Path, store_root: Path, out_dir: Path, *, data_dir: Path | None = None,
+        indices: set[str] | None = None, schedule=None, expected_stocks: set[str] | None = None) -> dict:
     from collector.reconcile_sample import compare_bar_sets, summary
-    kite = kite_bars(history_dir, session)
+    all_kite = kite_bars(history_dir, session)
+    asked_names = asked_indices() if indices is None else indices
+    kite, not_asked = split_kite(all_kite, asked_names)
     engine, problem = engine_bars(store_root, list(kite), session)
     report = ({"status": "UNAVAILABLE", "reason": problem} if problem else
               compare_bar_sets({k: v for k, v in engine.items() if v}, kite,
                                upto=datetime.combine(session, datetime.max.time()).astimezone()))
-    report = {"session": session.isoformat(), "kite_symbols": len(kite), **report}
+    report = {"session": session.isoformat(), "kite_symbols": len(kite), "not_asked": not_asked, **report}
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / f"{session.isoformat()}.json").write_text(json.dumps(report, default=str), encoding="utf-8")
+    if not problem:
+        capture = capture_check(session, kite, store_root, Path(data_dir or DATA), schedule=schedule, indices=asked_names,
+                                expected_stocks=expected_stocks)
+        (out_dir / f"capture-{session.isoformat()}.json").write_text(json.dumps(capture), encoding="utf-8")
+        print(capture["plain"], flush=True)
     return {"session": session.isoformat(), **(summary(report) if not problem else {"status": "UNAVAILABLE",
                                                                                      "reason": problem})}
 

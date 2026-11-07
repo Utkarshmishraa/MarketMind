@@ -1,0 +1,108 @@
+"""T-3186: the after-close capture check. Old behaviour: the reconcile said MISMATCH every day for 19 sector indices never asked
+for, nothing compared what was expected with what was stored per class, and no real loss raised anything. Simulated bar store
+files and Kite archive, the real session calendar (Fri 6 Nov 2026; the Muhurat Sun 8 Nov 2026 has its own short windows)."""
+from __future__ import annotations
+
+import json
+from datetime import date, datetime, timedelta
+
+import pytest
+
+pytest.importorskip("pyarrow")
+
+import shared.session  # noqa: E402
+from collector.store import ParquetStore  # noqa: E402
+from collector.types import Bar  # noqa: E402
+from data_quality import reconcile_day as rd  # noqa: E402
+
+IST = shared.session.IST
+DAY = date(2026, 11, 6)
+INDICES = {"NIFTY_50"}
+
+
+def bars(symbol: str, count: int = 360, skip=(), day: date = DAY, source="TICKS") -> list[Bar]:
+    start = datetime(day.year, day.month, day.day, 9, 15, tzinfo=IST)
+    return [Bar(symbol, "1m", start + timedelta(minutes=i), 100.0, 101.0, 99.0, 100.0, 10, source)
+            for i in range(count) if i not in skip]
+
+
+def history(tmp_path, symbols: dict) -> "object":
+    folder = tmp_path / "minute"
+    folder.mkdir(exist_ok=True)
+    for symbol, series in symbols.items():
+        rows = [[b.ts_open.strftime("%Y-%m-%dT%H:%M:00+0530"), b.o, b.h, b.l, b.c, b.v] for b in series]
+        (folder / f"{symbol}.json").write_text(json.dumps({"symbol": symbol, "candles": rows}), encoding="utf-8")
+    return folder
+
+
+def stored(tmp_path, series_by_symbol: dict):
+    store = ParquetStore(tmp_path / "store")
+    for symbol, series in series_by_symbol.items():
+        store.replace_bars(symbol, DAY, series)
+    return tmp_path / "store"
+
+
+def _run(tmp_path, kite, engine, expected=frozenset()):
+    root = stored(tmp_path, engine)
+    out = tmp_path / "rec"
+    summary = rd.run(DAY, history(tmp_path, kite), root, out, data_dir=tmp_path, indices=INDICES, expected_stocks=expected)
+    return summary, json.loads((out / "2026-11-06.json").read_text()), json.loads((out / "capture-2026-11-06.json").read_text())
+
+
+def test_the_session_minutes_come_from_the_session_owner():
+    assert len(rd.session_grid(DAY, "CM_CAS")) == 360 and max(rd.session_grid(DAY, "CM_CAS")) == "15:14"
+    assert len(rd.session_grid(DAY, "FO")) == 385 and max(rd.session_grid(DAY, "FO")) == "15:39"
+    muhurat = rd.session_grid(date(2026, 11, 8), "CM_CAS")
+    assert muhurat and len(muhurat) < 360
+
+
+def test_indices_never_asked_for_are_left_out_and_a_full_day_is_complete(tmp_path):
+    kite = {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN"), "NIFTY AUTO": bars("NIFTY AUTO")}
+    summary, report, capture = _run(tmp_path, kite, {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN")})
+    # old behaviour: status MISMATCH with 360 minutes "missing in engine" for the index nobody asked for
+    assert summary["status"] == "OK" and summary["missing_in_engine"] == 0
+    assert report["not_asked"] == ["NIFTY AUTO"]
+    assert capture["verdict"] == "COMPLETE" and capture["stocks"]["stored"] == 1 and capture["indices"]["stored"] == 1
+
+
+def test_minutes_kite_holds_and_we_do_not_are_a_loss_in_plain_words(tmp_path):
+    kite = {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN")}
+    _s, _r, capture = _run(tmp_path, kite, {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN", skip={108, 109})})
+    assert capture["verdict"] == "LOSS" and capture["stocks"]["lost"]["SBIN"] == ["11:03", "11:04"]
+    assert "2 minutes lost" in capture["plain"] and "restart" in capture["plain"].lower()
+
+
+def test_a_stock_with_no_folder_is_a_loss(tmp_path):
+    kite = {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN")}
+    _s, _r, capture = _run(tmp_path, kite, {"NIFTY_50": bars("NIFTY_50")})
+    assert capture["verdict"] == "LOSS" and capture["stocks"]["absent"] == ["SBIN"]
+
+
+def test_a_universe_stock_that_neither_the_stream_nor_the_archive_holds_is_a_loss(tmp_path):
+    """Old shape of this check: the archive alone said what to expect, so a stock missing from both was never seen."""
+    kite = {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN")}
+    _s, _r, capture = _run(tmp_path, kite, {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN")}, expected={"SBIN", "TCS"})
+    assert capture["verdict"] == "LOSS" and capture["stocks"]["absent"] == ["TCS"]
+
+
+def test_a_minute_neither_side_holds_is_thin_trading_not_a_loss(tmp_path):
+    kite = {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN", skip={5})}
+    _s, _r, capture = _run(tmp_path, kite, {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN", skip={5})})
+    assert capture["verdict"] == "COMPLETE" and capture["stocks"]["minutes_neither_holds"] == 1
+
+
+def test_options_are_counted_never_judged(tmp_path):
+    kite = {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN")}
+    engine = {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN"), "SBIN26NOV900CE": bars("SBIN26NOV900CE", count=40)}
+    _s, _r, capture = _run(tmp_path, kite, engine)
+    assert capture["verdict"] == "COMPLETE" and capture["options"]["contracts"] == 1
+    assert capture["options"]["median_minutes"] == 40 and capture["options"]["minutes_each"] == 385
+
+
+def test_a_stream_only_stock_missing_is_partial_not_a_loss(tmp_path):
+    from shared.contracts import evening_stream_list
+    evening_stream_list.write(tmp_path, {"target_session": DAY.isoformat(), "names": [{"symbol": "THINCO"}, {"symbol": "GONE"}]})
+    kite = {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN")}
+    engine = {"NIFTY_50": bars("NIFTY_50"), "SBIN": bars("SBIN"), "THINCO": bars("THINCO", count=30)}
+    _s, _r, capture = _run(tmp_path, kite, engine)
+    assert capture["verdict"] == "PARTIAL" and capture["stream_only"]["absent"] == ["GONE"]
