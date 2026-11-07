@@ -238,8 +238,10 @@ def premium_at(level: float, contract: Contract, at: datetime, vol: float, param
 
 
 def premium_levels(entry: float, spot: float, invalidation: float, contract: Contract, at: datetime,
-                   params: dict) -> OptionLevels | None:
-    """Map the underlying invalidation to a premium stop with the entry's implied volatility; targets are R multiples."""
+                   params: dict, far_backstop: bool = False) -> OptionLevels | None:
+    """Map the underlying invalidation to a premium stop with the entry's implied volatility; targets are R multiples.
+    T-3199: ``far_backstop``: a row tested with no stop (its 20 ATR is only a far backstop, set by its My strategies row; the caller passes it): a mapped premium that rounds to nothing is the one tick above it, so the stop is
+    still a level on the card and the whole premium is the risk, as tested; a refusal here hid the row at low volatility and a tighter stop would be a rule the test never had."""
     opts = params["options"]
     expiry_close = shared.session.option_expiry_at(contract.expiry)     # T-360: schedule (15:30, XD-007)
     years = (expiry_close - at).total_seconds() / (365 * 86400)
@@ -250,6 +252,8 @@ def premium_levels(entry: float, spot: float, invalidation: float, contract: Con
     mapped = bs_price(invalidation, contract.strike, years, vol, rate, contract.option_type)
     tick = contract.tick_size   # T-876: the contract's own tick; round_premium falls back to 0.05 when unknown
     stop = round_premium(min(mapped, entry * (1 - opts["min_risk_pct"] / 100)), round_down=True, tick=tick)
+    if far_backstop and stop <= 0:
+        stop = round_premium(tick if tick and tick > 0 else OPTION_TICK_FALLBACK, tick=tick)
     if stop <= 0 or stop >= entry:
         return None
     targets = r_targets(entry, stop, tick, opts)

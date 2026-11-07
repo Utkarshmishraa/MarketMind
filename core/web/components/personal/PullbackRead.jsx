@@ -7,7 +7,7 @@ import {useEffect, useState} from 'react';
 import {trackerBaseUrl} from '@/lib/backend-transport';
 import {getJson} from '@/lib/get-json';
 import {istClock} from '@/lib/ist-format';
-import {signedNumber} from '@/lib/ui-core/money';
+import {percentOf, signedNumber} from '@/lib/ui-core/money';
 
 const POLL_WAITING_MS = 5000;
 const POLL_QUIET_MS = 30000;
@@ -49,6 +49,14 @@ export function answerWords(read, limitSeconds) {
   return read.reason || 'AI read not available';
 }
 
+/** T-3207: the numeric model's line, labelled MODEL, never AI: how often dips like this held, its measured range, the base rate. */
+export function modelWords(m) {
+  if (!m) return null;
+  const part = (k, words) => (m[k] ? `${percentOf(m[k].probability)} ${words} (such reads held ${percentOf(m[k].range[0])} to ${percentOf(m[k].range[1])}; every touch ${percentOf(m[k].base_rate)})` : null);
+  const parts = [part('held_day', 'hold the failure level the rest of today'), part('held_second', 'hold it two more sessions')].filter(Boolean);
+  return parts.length ? `Numeric model, not AI: ${parts.join('; ')}. Mostly time left and distance to the failure level.` : null;
+}
+
 export function PullbackView({body}) {
   const reads = body?.reads || [];
   if (!reads.length) {
@@ -61,6 +69,7 @@ export function PullbackView({body}) {
       {read.state === 'READY' && read.provider ? <> · AI: {read.provider}{read.model ? ` (${read.model})` : ''}{typeof read.seconds === 'number' ? `, ${Math.round(read.seconds)} s` : ''}</> : null}
     </p>
     {(read.why || []).map(line => <p key={line.text} data-testid="pullback-why">{line.text}</p>)}
+    {read.model_read ? <p data-testid="pullback-model">{modelWords(read.model_read)} {read.model_record_line}</p> : null}
     <p data-testid="pullback-wrong">Proves it wrong: {facts.proves_it_wrong?.words}</p>
     {read.add ? <p data-testid="pullback-add">{read.add.words} Cap {read.add.cap_lots} lot{read.add.cap_lots === 1 ? '' : 's'}, {read.add.cap_label}.</p> : null}
     <p data-testid="pullback-record">{read.record_line}</p>

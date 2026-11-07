@@ -139,6 +139,9 @@ def made(tmp_path_factory):
         mp.setenv("OPTION_PAPER_ONLY", "false")   # the fixture's option alerts: the T-2018 switch (its own tests) is off
         from ideas.tests.test_backtest_gate_enforce import committed_gate_mode
         committed_gate_mode(mp, "advisory")         # no gate cache here: T-2077 (its own tests) would hold every entry
+        from ideas.alerts import service as alert_service
+        tiers = alert_service.inbox_tiers()          # T-3200's alert filter (its own tests) is off: this compares the fixture's counts
+        mp.setattr(alert_service, "inbox_tiers", lambda: {**(tiers or {}), "alert_filter": None})
         fx = build_fixture(tmp_path_factory.mktemp("sandbox_report"))
     before = files_outside(fx["root"], fx["run"])
     live_bytes = fx["live_db"].read_bytes()

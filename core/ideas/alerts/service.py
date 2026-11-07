@@ -785,6 +785,20 @@ def _open_desk_checks(conn: sqlite3.Connection, now: datetime) -> frozenset[str]
     return frozenset(r["alert_id"] for r in rows if effective_state(r, now) in OPEN_STATES)
 
 
+def _stops_told(conn: sqlite3.Connection, now: datetime) -> dict[str, float]:
+    """T-3201: {position key: the stop its last stop warning named this session}, from the Desk check's own alert."""
+    session = now.astimezone(IST).date().isoformat()
+    out: dict[str, float] = {}
+    for position_id, detail_json in conn.execute("SELECT position_id, detail_json FROM alerts WHERE session=? AND kind='STOP_APPROACHING' AND position_id IS NOT NULL ORDER BY fired_at", (session,)):
+        try:
+            stop = (json.loads(detail_json or "{}") or {}).get("stop")
+        except (TypeError, ValueError):
+            continue
+        if isinstance(stop, (int, float)):
+            out[str(position_id)] = float(stop)
+    return out
+
+
 def report_derived_in(conn: sqlite3.Connection, active: list[dict] | None, now: datetime | None = None, bus=None) -> dict:
     """Worker pass: report every Desk check that holds now, and clear each open Desk-check alert whose condition no
     longer holds (or whose position is gone). Returns decision counts.
@@ -798,7 +812,7 @@ def report_derived_in(conn: sqlite3.Connection, active: list[dict] | None, now: 
     now = now or _now()
     cfg = load_config()
     counts: dict[str, int] = {}
-    current = derived(active, now, cfg, _open_desk_checks(conn, now))   # T-1248: open checks clear with a buffer
+    current = derived(active, now, cfg, _open_desk_checks(conn, now), _stops_told(conn, now))   # T-1248: open checks clear with a buffer
     live = set()
     for fact in current:
         bucket = int(now.timestamp() // 60)   # one evidence ref per minute per alert (bounded audit rows)
@@ -910,7 +924,7 @@ def report_liquidity_in(conn: sqlite3.Connection, subjects: list[dict] | None, n
     """T-1335 worker pass: the liquidity watch (alerts.facts.liquidity_watch) of the Desk checks. Unlike the price
     checks of report_derived_in, an open LIQUIDITY_WORSENED is NOT resolved because this pass did not report it: it
     clears only on a fresh read past the hysteresis margin (or when its position is no longer watched), and a read that
-    is not fresh holds it with the reason and age. LIQUIDITY_IMPROVED is never resolved by a pass: it ends at its TTL.
+    is not fresh holds it with the reason and age.
     Returns decision counts."""
     from ideas.alerts.facts import LIQUIDITY_KINDS, LIQUIDITY_WATCH, LIQUIDITY_WORSENED, liquidity_watch
     now = now or _now()

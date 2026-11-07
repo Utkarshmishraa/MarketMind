@@ -2,6 +2,18 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def alert_filter_off_unless_testing_it(monkeypatch):
+    """T-3200 (owner 7 Nov 2026): the shipped alert filter is on at level E. Test stores hold no quote or bars, so it would keep every idea quiet; the older suites test what happens once an idea may sound. test_t3200_alert_filter.py runs the rule."""
+    from ideas.alerts import service
+    real = service.inbox_tiers
+
+    def without_filter():
+        cfg = real()
+        return None if cfg is None else {**cfg, "alert_filter": None}
+    monkeypatch.setattr(service, "inbox_tiers", without_filter)
+
+
+@pytest.fixture(autouse=True)
 def no_kept_contract_checks():
     """8 Oct 2026: a LIVE IdeaStore registers its kept-contract memory process-wide; it never leaks between tests."""
     from ideas import contract_validity

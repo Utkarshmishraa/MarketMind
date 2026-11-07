@@ -490,7 +490,9 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
         entry, priced_at = priced
         if (at_now - priced_at).total_seconds() / 60 > (my_strategies.load().max_signal_age_min if signal.mine else cfg["max_age_min"]):
             return "blocked", f"STALE_PREMIUM: last {contract.tradingsymbol} premium is older than the signal limit", None
-        levels = premium_levels(entry, signal.trigger_close, signal.invalidation, contract, bar_close, params)
+        held = my_strategies.load().by_family(signal.family) if signal.mine else None
+        levels = premium_levels(entry, signal.trigger_close, signal.invalidation, contract, bar_close, params,
+                                far_backstop=bool(held and held.holds_overnight))   # T-3199
         if levels is None:
             return "blocked", f"LEVELS: premium levels unavailable for {contract.tradingsymbol}", None
         family = signal.family if signal.mine else FAMILY

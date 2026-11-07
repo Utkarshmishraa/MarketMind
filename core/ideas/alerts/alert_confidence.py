@@ -1,4 +1,4 @@
-"""T-3200 (owner, 7 Nov 2026: "then lets have range of confidence on them ? like currently its 35-45% range as u stated"): a label on every option idea alert, never a promise and never a gate.
+"""T-3200 (owner, 7 Nov 2026: "then lets have range of confidence on them ? like currently its 35-45% range as u stated"): a label on every option idea alert, never a promise. Only a label: nothing reads it to decide; it never filters, approves, sizes or orders.
 
 "Right about 35-45 % on 420 like this" = how often alerts like it reached the first target before the stop, with an honest interval (whole sessions resampled, because ideas of one day move together), the sample, net rupees a
 lot beside it and the session count. Under the minimum sample a bucket says "too few to say". Recorded premiums only live; a modelled figure would say modelled.

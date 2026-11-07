@@ -158,7 +158,7 @@
   // T-905 / SSOT-04: a copy of config/alerts.yaml retired.events (the one home, also read by the Tracker);
   // tests/test_t905_alert_types.js fails when they differ. LIMIT_STOP_ADVISED (retired R-083) was missing here.
   const RETIRED_ALERT_TYPES = Object.freeze(['LIMIT_STOP_ADVISED', 'LIMIT_LOSS_EXIT', 'DAILY_BUDGET_USED', 'DAILY_BUDGET_LOW',
-    'DAILY_LIMIT_NEAR', 'DAILY_LIMIT_REACHED', 'DAILY_LIMIT_HIT']);
+    'DAILY_LIMIT_NEAR', 'DAILY_LIMIT_REACHED', 'DAILY_LIMIT_HIT', 'LIQUIDITY_IMPROVED']);
   const retiredAlert = a => RETIRED_ALERT_TYPES.includes(String(a && a.event_type || '').toUpperCase());
   // T-1270: the two alert kinds the one alert service raises itself (orchestrator/alerts/kinds.py, T-1187). Their feed
   // row carries the service's `kind`, `severity` and `alert_detail` (alerts/feed.py); the inbox event type of an
@@ -167,8 +167,7 @@
     SIGNAL_INVALIDATED: Object.freeze({label: 'Idea cancelled', css: 'k-signal-invalidated'}),
     MONITORING_FAILED: Object.freeze({label: 'Monitoring failed', css: 'k-monitoring-failed'}),
     // T-1335 (owner 22 Oct: "kept under check and watch for liquidity"): the liquidity watch, on the position or idea card
-    LIQUIDITY_WORSENED: Object.freeze({label: 'Harder to exit', css: 'k-liquidity-worsened'}),
-    LIQUIDITY_IMPROVED: Object.freeze({label: 'Easier to exit', css: 'k-liquidity-improved'}),
+    LIQUIDITY_WORSENED: Object.freeze({label: 'Hard to exit', css: 'k-liquidity-worsened'}),
   });
   const serviceKindOf = a => { const k = String(a && a.kind || '').toUpperCase(); return SERVICE_ALERT_KINDS[k] ? k : ''; };
   function groupAlerts(list, windowSeconds, opts) {
@@ -630,10 +629,7 @@
   // silencedLine and keptForReview read them from here
   const REASON_TEXT = Object.freeze({session_budget: 'over the session count limit', window: 'one per 15-min window', sector: 'one per sector', duplicate_option: 'duplicate of an earlier alert',
     follows_silenced_idea: 'follows a held-back idea', min_score: 'score below the minimum', levels_invalid: 'levels did not check out',
-    contract_expired: 'contract already expired', contract_invalid_contract: 'contract not in the Kite list of today', unknown: 'reason not recorded',
-    // T-3200: the alert filter: quiet, still recorded and measured
-    'alert_filter:duplicate_contract': 'alert filter: this contract already alerted today', 'alert_filter:side_held': 'alert filter: this stock and side is already open',
-    'alert_filter:side_full': 'alert filter: enough open on this side', 'alert_filter:liquidity': 'alert filter: the option is not liquid enough'});
+    contract_expired: 'contract already expired', contract_invalid_contract: 'contract not in the Kite list of today', unknown: 'reason not recorded'});   // T-3200: the alert filter's reasons come in plain words from the server
   // T-2877 (live 5 Nov 09:30, QPOWER PULLBACK: an ACTIVE idea the notify budget kept silent had no inbox card, and the
   // Desk's ideas read kept only notified ideas, so it was on no list). Owner 5 Nov: every idea is listed, Ready - verified
   // or Being tested on paper with its one reason. An idea the ideas service did not alert (idea.notify false, its
@@ -652,7 +648,7 @@
     const code = String(r.reason || 'unknown');
     // T-2960 / T-2965 / T-2782 (owner 5 Nov 16:10, no shadow mode): a pre-registered forward paper trial's idea
     if (code === 'paper_trial') return `Being tested on paper: forward paper trial ${r.ticket || ''}`.trim() + ' (pre-registered); never Ready, judged by your proof rule after 30 paper ideas';
-    return `Not alerted: ${REASON_TEXT[code] || words(code).toLowerCase()}${num(r.cap) ? ` (${r.cap})` : ''}`;
+    return `Not alerted: ${REASON_TEXT[code] || r.words || words(code).toLowerCase()}${num(r.cap) ? ` (${r.cap})` : ''}`;
   }
   function entryWaitRows(src, ctx) {
     const out = [];

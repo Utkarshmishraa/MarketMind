@@ -51,7 +51,7 @@ from ideas.ideas.lifecycle import HOLD_TO_NEXT_OPEN, HOLD_UNTIL
 from ideas.ideas.series import IST, Bar
 from option_charges import backtest_costs, friction_for, load_costs
 from shared.contracts import indicators as ind
-from shared.contracts.kite_names import INDEX_SPOT_NAMES
+from shared.contracts.kite_names import INDEX_SPOT_NAMES, index_root
 from shared.contracts.session_date import ist_today
 
 try:
@@ -162,15 +162,34 @@ class Store:
         return out
 
     def gift_reads(self) -> dict[str, float]:
-        """Session -> the pre-open GIFT implied gap %, as read before the open (never its actual columns)."""
+        """Session -> the pre-open GIFT implied gap %, as read before the open (never its actual columns). ``gift_bars`` (MM_GIFT_BARS, a gift_gap_study fetch folder) scores the sessions the store has no read for, with the live formula."""
         path = self.data / "insight-data-state" / "data" / "gift_nifty.sqlite3"
-        if not path.exists():
+        held: dict[str, float] = {}
+        if path.exists():
+            conn = lab._ro(path)
+            try:
+                held = {r["session"]: r["implied_gap_pct"] for r in conn.execute("select session, implied_gap_pct from gift_slot_scores where slot='preopen' and implied_gap_pct is not null")}
+            finally:
+                conn.close()
+        return {**self.gift_from_bars(set(held)), **held}
+
+    def gift_from_bars(self, held: set[str]) -> dict[str, float]:
+        root = os.environ.get("MM_GIFT_BARS")
+        if not root:
             return {}
-        conn = lab._ro(path)
-        try:
-            return {r["session"]: r["implied_gap_pct"] for r in conn.execute("select session, implied_gap_pct from gift_slot_scores where slot='preopen' and implied_gap_pct is not null")}
-        finally:
-            conn.close()
+        from backtest.tools import gift_gap_study
+        from shared.contracts import gift_nifty as gift
+        bars, cfg, slots, out = gift_gap_study.load_minutes(Path(root)), gift.load_config(), gift.read_slots(), {}
+        days = self.daily("NIFTY")
+        for (before, *_rest), (day, opened, *_more) in zip(days, days[1:]):
+            if day.isoformat() in held or day.isoformat() < lab.RESEARCH_FROM:
+                continue
+            close = next(d[4] for d in days if d[0] == before)
+            rows = gift.score_history(bars, before, day, close, opened, cfg, slots)["rows"]
+            read = next((r for r in rows if r["slot"] == "preopen" and r["status"] == gift.SCORED), None)
+            if read:
+                out[day.isoformat()] = read["implied_gap_pct"]
+        return out
 
 
 def tape_read(store: Store, session: str, wanted: set[str]) -> dict[str, list[tuple]]:
@@ -333,14 +352,19 @@ def _scan_chunk(job: tuple[str, list[str]]) -> tuple[str, list[dict]]:
     return session, out
 
 
+def stock_names(store: Store) -> list[str]:
+    """The recorded stocks with 5-minute history: not an option, not an index. A recorded index folder is named as the file name of its spot name (``NIFTY_BANK``), so compare that, never the spaced spot name."""
+    spots = {file_name(v) for v in INDEX_SPOT_NAMES.values()}
+    return sorted(n.name[7:] for n in store.minds.iterdir() if not re.search(r"\d(CE|PE)$", n.name) and n.name[7:] not in spots and (store.replay / "backtest" / "5minute" / n.name[7:]).is_dir())
+
+
 def replay_signals(store: Store, work: Path, cpus: int) -> list[dict]:
     """Every row's signals over the stored sessions: the real rule on the stored bars."""
     path = work / "signals.jsonl"
     if path.exists():
         return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()]
     sessions = sorted(d.name[5:] for d in (store.minds / "symbol=RELIANCE").iterdir())
-    names = sorted(n.name[7:] for n in store.minds.iterdir() if not re.search(r"\d(CE|PE)$", n.name) and n.name[7:] not in INDEX_SPOT_NAMES.values() and (store.replay / "backtest" / "5minute" / n.name[7:]).is_dir())
-    names = list(INDEX_ROOTS) + names
+    names = list(INDEX_ROOTS) + stock_names(store)
     size = max(4, len(names) // max(cpus, 1))
     jobs = [(s, names[i:i + size]) for s in sessions for i in range(0, len(names), size)]
     with mp.Pool(cpus, initializer=_scan_init, initargs=(str(store.data), sessions)) as pool, path.open("w", encoding="utf-8") as handle:
@@ -391,7 +415,10 @@ def _route_session(job: tuple[str, str, list[dict]]) -> dict:
     async def quoted(contract):
         return None
 
+    asked: list = [None]    # the contract the rule chose: a signal with no recorded premium still has one (backtest.tools.alert_filter_read counts it)
+
     async def premium(contract, at):
+        asked[0] = contract
         bars = minutes_of(contract.tradingsymbol).get(session) or []
         k = bisect_right([b.ts for b in bars], at - timedelta(minutes=1)) - 1
         return (bars[k].close, bars[k].ts + timedelta(minutes=1)) if k >= 0 else None
@@ -415,8 +442,11 @@ def _route_session(job: tuple[str, str, list[dict]]) -> dict:
                 close = datetime.fromisoformat(s["trigger_bar"]["ts_open"]) + timedelta(minutes=int(s["trigger_bar"]["tf"][:-1]))
                 clock[0] = close + timedelta(seconds=ALERT_DELAY_S)
                 answer = await router.accept_my_strategy(s)
+                chosen = asked[0]
                 results.append({"family": s["family"], "symbol": s["symbol"], "side": s["side"], "close": close.isoformat(), "at": clock[0].timestamp(), "status": answer.get("status"),
-                                "reason": str(answer.get("reason") or "").split(":")[0], "idea_id": answer.get("idea_id")})
+                                "reason": str(answer.get("reason") or "").split(":")[0], "idea_id": answer.get("idea_id"),
+                                "contract": {"tradingsymbol": chosen.tradingsymbol, "lot": chosen.lot_size, "expiry": str(chosen.expiry)} if chosen is not None else None})
+                asked[0] = None
         asyncio.run(go())
         with live.connect() as conn:
             ideas = {r["idea_id"]: r["payload_json"] for r in conn.execute("SELECT idea_id, payload_json FROM ideas")}
@@ -486,7 +516,7 @@ def _walk_chunk(job: tuple[str, list[dict]]) -> list[dict]:
         if not first or not managed:
             continue
         direction = 1 if contract.get("option_type") == "CE" else -1
-        out.append({"id": r["idea_id"], "session": r["session"], "symbol": r["symbol"], "family": r["family"], "side": contract.get("option_type"), "direction": direction, "is_index": r["symbol"] in INDEX_SPOT_NAMES,
+        out.append({"id": r["idea_id"], "session": r["session"], "symbol": r["symbol"], "family": r["family"], "side": contract.get("option_type"), "direction": direction, "is_index": index_root(r["symbol"]) is not None,
                     "at": at, "tradingsymbol": ts, "lot": contract.get("lot_size") or 0, "premium": card, "expiry": contract.get("expiry"), "risk": abs(card - stop), "t1_r": (p["targets"][0] - card) / abs(card - stop),
                     "t1": float((first.get("hits") or 0) >= 1), "r2": float(first["net_r"]), "rs2": float(first["net_rs"]), "r3": float(managed["net_r"]), "rs3": float(managed["net_rs"]),
                     "exit_at": _epoch(managed.get("exit_at")), "complete": complete or managed["exit_type"] != "NO_MORE_BARS", "managed_source": "TODAYS_RULES", "fallback_spread": None,
@@ -694,11 +724,16 @@ def orders_of(t: dict) -> dict[str, np.ndarray]:
     return {"first": np.arange(t["n"]), "tightest": np.lexsort((np.arange(t["n"]), spread, minute))}
 
 
+def exempt_mask(t: dict, mask: np.ndarray, name: str, cand: dict) -> np.ndarray:
+    """A switch the candidate's ``index_exempt`` names passes every index event: the live rule's ``alert_filter.judge`` skips it for an index (the one fact ``is_index``)."""
+    return mask | (t["is_index"] > 0) if name in cand.get("index_exempt", ()) else mask
+
+
 def run_candidate(t: dict, masks: dict, orders: dict, cand: dict) -> np.ndarray:
     """The events a candidate lets through, in time order of decision."""
     keep = np.ones(t["n"], dtype=bool)
     for name, value in cand["switches"].items():
-        keep &= masks[name][value]
+        keep &= exempt_mask(t, masks[name][value], name, cand)
     order = orders[cand["pick"]]
     return hard_pass(order[keep[order]], t["at"], t["exit"], t["pair"], t["contract"], t["day"], t["is_long"], t["n_pairs"], t["n_contracts"], int(cand["cap"]))
 

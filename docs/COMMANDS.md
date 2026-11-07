@@ -64,6 +64,7 @@ for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 | 12 | An agent says "No python on Windows" and edits by hand instead of running `scripts/tasks.py` or a test | `python3` on Windows is the Microsoft Store alias stub (`WindowsApps\python3.exe`), which runs nothing | on Windows always call `python` (Python 3.10, `C:\Users\utkar\AppData\Local\Programs\Python\Python310`) or `.venv-win\Scripts\python.exe`; never `python3`. Tests still run in WSL (`/opt/marketmind/mia/.venv/bin/python`) |
 | 11 | A good deploy reports exit code 127 in Git Bash (255 / -1 in PowerShell) when Run-Docker.ps1 is called as `powershell.exe -Command "& ...; exit $LASTEXITCODE"` | not a missing command: `& docker ... \| Select-Object -First 1` cuts the pipe, so PowerShell 5.1 sets `$LASTEXITCODE = -1`, and the wrapper exits with it | Run-Docker.ps1 takes `@(& docker ...)[0]` and ends with `exit 0`; `mm.ps1` runs it with `-File` and was never affected; guard `tests/ops/test_t1468_native_exit_code.py` |
 | 21 | Vitest `portfolio-xlsx.test.jsx` fails "expected 0.18.5 to match /^0\.20\./" outside any change (29 Oct, T-2135) | the shared WSL `/opt/marketmind/mia/web/node_modules` (a 15 Oct install, no provisioning script) has xlsx 0.18.5; the lock pins the SheetJS 0.20.3 tarball from cdn.sheetjs.com. Linking it by hand skips the lock check | never link `/opt/marketmind/mia/web/node_modules` by hand: `nm_for` (`scripts/nm-cache.sh`) checks the installed versions against the commit's lock (`node scripts/nm-check.cjs <lock> <node_modules>`, `[FAIL]` names each differing package) and otherwise uses a cached `npm ci` of the lock; one Vitest file runs through `scripts/collaboration-targeted.sh`. T-2290: every script (gates, hotfix check, smoke, perf probe, e2e node tests) calls `nm_for` with no default folder, so nothing needs `/opt/marketmind/mia/web/node_modules`; a `CLIENT_NM` override is checked against the lock first. T-2440: a new machine provisions WSL with `core/scripts/bootstrap-wsl.sh` (venvs, `/opt/node`, jq; never a web node_modules; `--dry-run` first) |
+| 22 | A replay or study that was a minute's work runs for over an hour at 12 % CPU, with thousands of tiny file calls a second (7 Nov, T-3207: `trades.pullback_replay` over an hour unfinished from `/mnt/d`, 52 s from a Linux copy) | `shared.session.load()` stats its two files on every call; `rule.closed_candles` with no schedule calls it per row, and each stat crosses the Windows-drive bridge (known problem 13) | pass one loaded schedule (`Series` and the model bench now do), and run any study from a Linux copy (`git -c core.eol=lf archive <sha> core \| tar -x -C /var/tmp/<own folder>`); reading data from `/mnt/d` is fine |
 
 ## Which shell runs what
 
@@ -105,7 +106,8 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.tools.
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.tools.fetch_minute_history --set both"
 # 3. How much came back, per session and class (no Kite call), into the reviews folder:
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m backtest.tools.backfill_coverage --out /tmp/backfill-coverage.txt"
-docker cp marketmind-prod-jobs:/tmp/backfill-coverage.txt local-dataeviews6-11-07-backfill-coverage.txt
+docker cp marketmind-prod-jobs:/tmp/backfill-coverage.txt local-data
+eviews6-11-07-backfill-coverage.txt
 # One session as the chain runs it, with its report reconcile/backfill_coverage-<session>.json:
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --job session_backfill --force-session <YYYY-MM-DD>"
 # Tests: core/backtest/tests/test_t3187_minute_backfill.py, core/backtest/tests/test_t3187_session_backfill.py. Bid and ask quotes and expired contracts cannot be recovered from Kite history (the report says why, with the source).
@@ -116,10 +118,23 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --
 ```powershell
 # One command to rerun, off-market, on an after-close copy; each step keeps its result in --work and is skipped when present (--fresh search luck history replay recorded redoes one; a rerun tries new filters and adds to the count). About 30 minutes at 12 CPUs. Refused nowhere: read-only, no Kite. Run from a Linux copy of core (known problem 13); --record adds the tries to core/backtest/research_searches.jsonl; --seed-out writes core/config/alert_confidence_seed.json.
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/var/tmp ARROW_DEFAULT_MEMORY_POOL=system /opt/marketmind/mia/.venv/bin/python -m backtest.tools.alert_noise_search --data /mnt/d/MarketMind/local-data/volume-backup/<date> --work /var/tmp/noise --out /mnt/d/MarketMind/local-data/reviews/<date>-alert-noise-search.txt --cpus 12 --history --record'
+# What the chosen level really sends (every signal, also with no recorded premium), its options for 5-10 a day, and the results and GIFT switches on a rule declared first. Reuses --work when present; MM_GIFT_BARS names a gift_gap_study folder for the sessions the store has no read for.
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/var/tmp ARROW_DEFAULT_MEMORY_POOL=system /opt/marketmind/mia/.venv/bin/python -m backtest.tools.alert_filter_read --data /mnt/d/MarketMind/local-data/volume-backup/<date> --work /var/tmp/noise --out /mnt/d/MarketMind/local-data/reviews/<date>-alert-filter-read.txt --cpus 12 --record'
 # The rule and label tests:
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3200_alert_filter.py backtest/tests/test_t3200_alert_noise_search.py'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3200_alert_filter.py ideas/tests/test_t3201_trade_alert_fold.py backtest/tests/test_t3200_alert_noise_search.py backtest/tests/test_t3200_alert_filter_read.py'
 # The label's figures for one session, by hand (the after-close chain's job alert_confidence does this by itself):
 docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m ideas.alert_confidence_job --session <YYYY-MM-DD>"
+```
+
+## The pullback model bench (T-3207)
+
+```powershell
+# Does a plain numeric model predict a 20 EMA pullback holding? Off-market, read-only, no Kite, numpy only. Run from a Linux copy of core (known problem 22). --log: stamped start and end of each step, progress at least every 60 s, memory, tracebacks; each step has a time and a stall limit. Steps resume: a finished name or fold is kept in --work.
+# 1. The live trigger points: python -m trades.pullback_replay --backup <backup> --out <reads.jsonl> --sample 30 --points-out <points.jsonl>
+# 2. python -m backtest.tools.pullback_model_bench --data <backup>/replay-data/data/backtest --work /var/tmp/pullback_bench --build --fit --live <points.jsonl> --minutes <backup>/replay-data/data/minute_history/minute --report --out <txt> --log <log> --cpus 6 [--record] [--export ai/src/aiad/intelligence/pullback_model.json]
+# --export writes only the models that passed the rule fixed in the tool (now: stocks, depth-3 trees, same day and two sessions) with their measured bands; ai/ tests check it reproduces the bench's probabilities
+# Tests:
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider backtest/tests/test_t3207_pullback_model_bench.py'
 ```
 
 ## The measured spread table (T-3132)

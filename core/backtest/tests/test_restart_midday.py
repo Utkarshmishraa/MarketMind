@@ -157,6 +157,9 @@ def prefix() -> None:
 
 if __name__ == "__main__":
     path, argv = sys.argv[1], sys.argv[2:]
+    from ideas.alerts import service as alert_service
+    tiers = alert_service.inbox_tiers()   # T-3200's alert filter (its own tests) is off in every code path: this stage reads restart continuity
+    alert_service.inbox_tiers = lambda: {**(tiers or {}), "alert_filter": None}
     {"candidate": lambda: None, "previous": previous, "prefix": prefix}[path]()
     from backtest.sandbox import run_day
     sys.exit(run_day.main(argv))

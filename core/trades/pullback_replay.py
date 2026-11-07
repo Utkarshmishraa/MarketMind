@@ -72,8 +72,9 @@ class Series:
         self.frames: dict[str, list[rule.Candle]] = {}
         self.states: dict[str, list[dict | None]] = {}
         end = (rows[-1].open_time + timedelta(minutes=1)) if rows else None
+        schedule = shared.session.load() if rows else None   # once: a look-up per row stats its files (COMMANDS known problem 22)
         for tf, minutes in rule.TIMEFRAME_MINUTES.items():
-            candles = rule.closed_candles(rows, minutes, end) if rows else []
+            candles = rule.closed_candles(rows, minutes, end, schedule) if rows else []
             self.frames[tf] = candles
             self.states[tf] = [rule.line_state(candles[max(0, i - HISTORY_CANDLES):i + 1], s) for i in range(len(candles))]
 
@@ -191,6 +192,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--sample", type=int, default=30)
     parser.add_argument("--since", default="2026-10-15")
+    parser.add_argument("--points-out", type=Path, help="also write every trigger as one line of plain numbers, for the model bench")
     args = parser.parse_args(argv)
     now = datetime.now(timezone.utc)
     if shared.session.load().in_continuous(now, "FO"):
@@ -223,7 +225,26 @@ def _run(args: argparse.Namespace, conn, cfg: dict, s: rule.Settings) -> dict:
     with args.out.open("w", encoding="utf-8") as out:
         for read in reads[::step][:args.sample]:
             out.write(json.dumps(context_of(read, conn, series, day_rows, s, cfg), default=str) + "\n")
+    if args.points_out:
+        write_points(reads, args.points_out, step, args.sample)
     return report
+
+
+def point_of(read: dict[str, Any], sampled: bool) -> dict[str, Any]:
+    """One trigger as plain numbers for the model bench (backtest.tools.pullback_model_bench): what fired, and nothing about what came after."""
+    leg, hit = read["leg"], read["hit"]
+    return {"position_id": leg["id"], "underlying": leg["underlying"], "tradingsymbol": leg.get("tradingsymbol"), "kind": leg.get("kind"), "side": leg.get("side"),
+            "option_type": leg.get("option_type"), "strike": leg.get("strike"), "expiry": leg.get("expiry"), "lot_size": leg.get("lot_size"),
+            "direction": hit["direction"], "timeframe": read["timeframe"], "index": read["index"], "at": read["at"].isoformat(),
+            "line": hit["line"], "atr": hit["atr"], "failure_level": hit["failure_level"], "price": hit["price"], "sampled": sampled}
+
+
+def write_points(reads: list[dict[str, Any]], path: Path, step: int, sample: int) -> None:
+    """Every trigger the replay found; ``sampled`` marks the ones step 2 reads, so their answers can be set against the rest."""
+    chosen = {id(read) for read in reads[::step][:sample]}
+    with path.open("w", encoding="utf-8") as out:
+        for read in reads:
+            out.write(json.dumps(point_of(read, id(read) in chosen)) + "\n")
 
 
 if __name__ == "__main__":  # pragma: no cover

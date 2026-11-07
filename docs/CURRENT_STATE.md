@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `d2c18e4a` | 7 Nov 09:33 IST | deploy/gate of d2c18e4a, check passed |
-| broker | `d2c18e4a` | 7 Nov 09:33 IST | deploy/gate of d2c18e4a, check passed |
+| ai | `98bcd5ad` | 7 Nov 14:50 IST | deploy/gate of 98bcd5ad, check passed |
+| broker | `98bcd5ad` | 7 Nov 14:50 IST | deploy/gate of 98bcd5ad, check passed |
 | collector | `d2c18e4a` | 7 Nov 09:34 IST | deploy collector d2c18e4a, check passed |
-| ideas | `d2c18e4a` | 7 Nov 09:33 IST | deploy/gate of d2c18e4a, check passed |
-| jobs | `d2c18e4a` | 7 Nov 09:33 IST | deploy/gate of d2c18e4a, check passed |
-| market-data | `d2c18e4a` | 7 Nov 09:33 IST | deploy/gate of d2c18e4a, check passed |
-| trades | `d2c18e4a` | 7 Nov 09:33 IST | deploy/gate of d2c18e4a, check passed |
-| web | `d2c18e4a` | 7 Nov 09:33 IST | deploy/gate of d2c18e4a, check passed |
+| ideas | `98bcd5ad` | 7 Nov 14:50 IST | deploy/gate of 98bcd5ad, check passed |
+| jobs | `98bcd5ad` | 7 Nov 14:50 IST | deploy/gate of 98bcd5ad, check passed |
+| market-data | `98bcd5ad` | 7 Nov 14:50 IST | deploy/gate of 98bcd5ad, check passed |
+| trades | `98bcd5ad` | 7 Nov 14:50 IST | deploy/gate of 98bcd5ad, check passed |
+| web | `98bcd5ad` | 7 Nov 14:50 IST | deploy/gate of 98bcd5ad, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 7 Nov 14:50 IST · `98bcd5ad` · deployed, check passed · T-3200, T-3207, T-3211, T-3213
+- 7 Nov 13:24 IST · `6479264d` · deployed, check passed · every service at 6479264d; no ticket names this commit
 - 7 Nov 09:34 IST · `d2c18e4a` · collector deployed, check passed · collector at d2c18e4a; no ticket names this commit
 - 7 Nov 09:33 IST · `d2c18e4a` · deployed, check passed · T-3131, T-3177, T-3185
 - 7 Nov 02:07 IST · `7b7e1768` · deployed (ai), check passed · ai at 7b7e1768; no ticket names this commit
-- 7 Nov 01:37 IST · `bde29c88` · collector deployed, check passed · collector at bde29c88; no ticket names this commit
-- 7 Nov 01:35 IST · `bde29c88` · collector deployed, check passed · collector at bde29c88; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (86):
+**Open P0/P1 tickets** (87):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -40,7 +40,6 @@
 - T-3168 P0 (in review): Late-day index calls buys the contract it was tested on: at least 15 days from expiry, not the nearest weekly
 - T-3186 P0 (in review): Day close stored before the closing auction's final price; no check that the day's capture was complete
 - T-3188 P0 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
-- T-3191 P0 (in progress): Predict 1-2 day continuation for moves like M&M's run; options held at most 3 days
 - T-3193 P0 (in progress): Review: 20 EMA pullback on stop alerts, every recent run and edge, how to improve prediction and alerts
 - T-3194 P0 (in review): False stop alerts: a zero-volume candle carried an old price into a stop hit (FORCEMOT 6 Nov 14:46), and one…
 - T-3196 P0 (in review): AI read at a 20 EMA pullback on a held position: predict hold or fail, suggest adding and how much, recorded…
@@ -53,11 +52,13 @@
 - T-2302 P1 (blocked): KT-1 Handover (owner 29 Oct, end-of-project task): the owner runs MarketMind independently - one guided walkt…
 - T-2404 P1 (in review): Target-reached alert arrived 20 min late: POWERGRID 265CE 'T1 reached' shown at 11:02 marked 'LATE: the event…
 - T-2642 P1 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
-- … and 61 more (Development page)
+- T-2646 P1 (todo): Mandate W4: two-layer backtest - Layer A underlying edge (direction, MAE/MFE, hit by horizon, target-before-s…
+- … and 62 more (Development page)
 
-**Waits on the owner** (1; the Development page's Needs you rule):
+**Waits on the owner** (2; the Development page's Needs you rule):
 
 - T-3109 (in review): News story briefing by local RAG (owner 6 Nov): per story what is known from all its reports, related earlier…
+- T-3212 (todo): One pre-registered holdout: 15:15 close entry, and volume 3x plus day and week up plus daily EMA 20 pullback
 
 **In-session checks pending** (48; open tickets whose notes say Monday or in session):
 

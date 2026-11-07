@@ -332,6 +332,24 @@ settings:
   decided_by: USER
   how_to_change: 'Edit the file.'
   note: 'UNCALIBRATED: the owner''s switch.'
+- id: rules.pullback_read_model_probability
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: model_probability
+  default: true
+  label: 'Pullback read: numeric model hold probability on or off'
+  meaning: 'T-3207 (owner 7 Nov 2026): beside the AI read, a numeric model states how often a dip like this held its failure level the rest of the session and through two more sessions, with the measured range of its probability band, labelled MODEL. Stocks only. It passed the seven tests fixed before any fit (backtest/tools/pullback_model_bench.py; walk-forward 2019 to 28 Apr 2024, AUC 0.660 same day; most of it is time left and distance: 0.655 from those alone). false sends no numbers and shows none. It never sizes, approves or places anything.'
+  unit: true/false
+  range: 'true / false'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'trades/pullback_read.py PullbackWatch._start_read; ai/src/aiad/intelligence/pullback_model.py.'
+  decided_by: USER
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED as a switch: the model is scored on every live read (ai pullback_store.model_record).'
 - id: rules.pullback_read_band_atr
   group: rules
   source:
@@ -6559,6 +6577,7 @@ settings:
     - DAILY_LIMIT_NEAR
     - DAILY_LIMIT_REACHED
     - DAILY_LIMIT_HIT
+    - LIQUIDITY_IMPROVED
   label: Retired alert types
   meaning: Alert types that are no longer produced (the removed personal limits and the retired rupee-stop rule). Stored rows stay as history; the Desk never shows, counts or sounds them, and the Tracker labels them "retired rule". One list for the Desk, the Tracker and the alert load control (T-905).
   unit: block
@@ -6715,7 +6734,6 @@ settings:
       STOP_APPROACHING: 1800
       TARGET_APPROACHING: 1800
       LIQUIDITY_WORSENED: 1800
-      LIQUIDITY_IMPROVED: 1800
     cooldown_seconds:
       default: 300
       by_kind:
@@ -6726,7 +6744,6 @@ settings:
         TARGET_APPROACHING: 900
         EARLY_EXIT_WARNING: 3600
         LIQUIDITY_WORSENED: 900
-        LIQUIDITY_IMPROVED: 900
         PULLBACK_HOLDING: 0
         PULLBACK_FAILING: 0
         PULLBACK_UNCLEAR: 0
@@ -6877,22 +6894,32 @@ settings:
     file: core/config/alerts.yaml
     path: alert_filter
   default:
-    enabled: false
-    rung: null
+    enabled: true
+    rung: E very strict
+    line: 'An alert sounds only when the option is liquid (bid and ask within 3 % of their middle, open interest at least 100 lots) with at least 7 days to expiry, NIFTY has moved at least 0.2 % its way today, the stock is stronger than NIFTY and on the right side of its daily 20 EMA, and the stock''s last 15-minute candle has RSI 60 or more its way and volume at least 3 x its usual for that time of day. Staged breakdowns do not alert. A stock must pass every check above; an index option skips two of them, the volume check and the stronger-than-NIFTY check, because an index has no traded volume and no move against NIFTY to read, and must still pass all the others (one alert per contract and per side, liquidity, expiry, NIFTY''s move, RSI, the daily 20 EMA side). Expect mostly calls: every signal under this rule across the 16 recorded sessions counts 134 calls and 23 puts, and on the 6 later sessions, a rising stretch, the priced alerts held no put. It is not a rule against puts: a put passes only on a day NIFTY falls 0.2 % and the stock falls more.'
     pick: first
     max_open_per_side: 0
     switches:
-      spread: half-spread <= 1.5 %
+      spread: half-spread <= 3 %
+      oi: OI >= 100 lots
+      dte: expiry >= 7 days
+      nifty_side: NIFTY today with >= 0.2 %
+      row: not row STAGED_BREAKDOWN
+      rsi_candle: RSI candle >=60
+      strength: stronger than NIFTY
+      stretch: on the right side of day EMA20
+      volume_ratio: volume >= 3 x usual
+    index_exempt: [volume_ratio, strength]
   label: The alert filter (which ideas may sound)
-  meaning: 'Owner 7 Nov 2026. OFF until the owner picks a ladder option. When on: one contract once a session, one open alert per stock and side, option liquidity, then the switches of the chosen option. A filtered idea stays in the record, keeps its forward result and shows on the Why no alert list with its reason; it only does not sound or notify.'
+  meaning: 'Owner 7 Nov 2026. On at level E. One contract once a session, one open alert per stock and side, option liquidity, then the switches of the chosen option, among them volume at least 3 x usual for that time of day. Stocks pass every switch; an index option skips two (volume at least 3 x usual and stronger than NIFTY: an index has no traded volume and no move against NIFTY), named by alert_filter.index_exempt, and still passes the duplicate, one-per-side, liquidity and other checks (owner 7 Nov 2026; 11.6 alerts a day, 18.2 later; engine 30 %, R +0.10, Rs +1,542 a lot, n 37; 4 priced index alerts, too few to say). A filtered idea stays in the record, keeps its forward result and shows on the Why no alert list with its reason; it only does not sound or notify.'
   unit: block
-  range: 'pick first or tightest; max_open_per_side a whole number; switches: values of ideas.alerts.alert_filter.SWITCHES, spread required'
+  range: 'pick first or tightest; max_open_per_side a whole number; switches: values of ideas.alerts.alert_filter.SWITCHES, spread required; index_exempt: switch names, never a liquidity one'
   risk_class: DISPLAY
   status: UNCALIBRATED
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Search and figures: local-data/reviews/2026-11-07-system-review/alert-noise-search.txt, 16 sessions of one rising month plus modelled history, backtest.tools.alert_noise_search. An invalid block means off.'
+  note: 'Search and figures: local-data/reviews/2026-11-07-system-review/alert-noise-search.txt, 16 sessions of one rising month plus modelled history, backtest.tools.alert_noise_search. With volume at least 3 x usual, backtest.tools.alert_filter_read 7 Nov: 9.3 a day (14.6 later); later sessions My strategy first target 58 %, R +0.40, Rs +2,080 a lot, n 19; engine 24 %, R 0.00, Rs +1,098, n 33; in-sample, no better than random picks of the same size. An invalid block means off.'
 - id: alerts.alert_confidence
   group: alerts
   source:
@@ -6902,7 +6929,7 @@ settings:
   default:
     enabled: true
   label: The confidence label on idea alerts
-  meaning: 'Owner 7 Nov 2026. A label on every option idea alert: how often alerts like it reached the first target before the stop, with an interval, sample, net rupees and sessions. Too few alerts says so. Nothing decides on it.'
+  meaning: 'Owner 7 Nov 2026. A label on every option idea alert: how often alerts like it reached the first target before the stop, with an interval, sample, net rupees and sessions. Too few alerts says so. Only a label: nothing decides on it.'
   unit: block
   range: 'enabled true or false'
   risk_class: DISPLAY
@@ -8106,11 +8133,11 @@ settings:
   default:
     clear_margin: 0.1
     refire_step: 0.5
+    hard_spread_factor: 2.0
   label: 'Liquidity watch: clear buffer'
-  meaning: 'An open "harder to exit" alert on an option position clears, and "easier to exit" fires, only when a fresh
-    live quote beats every option_quality limit by this share of it (spread at most 90% of the maximum, volume and open
-    interest at least 110% of the minimum at 0.1), so a spread sitting on the limit raises one alert instead of one per
-    poll. A thin idea card says "easier to exit" on the same rule. refire_step (T-2002): a position whose thin read you
+  meaning: 'T-3201: a held option leg sounds "hard to exit" only with no bid, or a fresh spread past hard_spread_factor x the option_quality limit; every other read is a word on its state line. The alert clears in silence
+    when a fresh quote is back under that line by clear_margin of it, so a spread sitting on the line raises one alert instead of one per
+    poll. refire_step (T-2002): a position whose thin read you
     were already told (an earlier alert that cleared, or the thin quote its idea was shown with) alerts again only when
     the spread rose by this share of that read (0.5 = +50%), the bid vanished or another limit is past.'
   unit: fraction of each option_quality limit
@@ -9178,7 +9205,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/alert_confidence_job.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"], reason: "T-3200: the job's exit code for a missing database, the jobs runner's convention."}
   - {file: core/ideas/alerts/alert_confidence.py, class: DISPLAY, names: ["DRAWS", "ROUND_TO", "SEED_RNG"], reason: "T-3200: how the confidence label's interval is drawn and rounded for the screen; a label, nothing decides on it."}
-  - {file: core/ideas/alerts/alert_filter.py, class: OPERATIONS, names: ["QUOTE_MAX_AGE_S"], reason: "T-3200: a quote older than this at the alert is no quote; default-off filter, UNCALIBRATED, an unknown fails closed."}
+  - {file: core/ideas/alerts/alert_filter.py, class: OPERATIONS, names: ["QUOTE_MAX_AGE_S"], reason: "T-3200: a quote older than this at the alert is no quote; UNCALIBRATED, an unknown fails closed."}
+  - {file: core/ideas/alerts/filter_facts.py, class: OPERATIONS, names: ["EVENTS_READ_SECONDS", "USUAL_HISTORY_DAYS"], reason: "T-3200: how long the results files read for the filter are kept in memory, and how many calendar days of held 15-minute bars the live read asks for so it reaches the usual volume's 10 earlier sessions; plumbing, no trading value (the usual's own rule is SymbolView._usual)."}
   - {file: core/ideas/ideas/my_strategies.py, class: OPERATIONS, names: ["TOP_NUMBERS"],
      reason: "T-3144: the ranges a value of my_strategies.yaml is checked against; the values are in the file."}
   - {file: core/ideas/ideas/my_strategies.py, class: OPERATIONS, names: ["LIVE_HOLD_SESSIONS"],
