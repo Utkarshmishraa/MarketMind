@@ -40,6 +40,7 @@ from shared.contracts.money import rupees   # T-2976: the one money formatter
 from shared.contracts.kite_names import index_spot_name   # T-850: NIFTY -> "NIFTY 50" for the underlying spot
 from shared.contracts.session_date import IST   # the one IST (was a second copy here)
 from trades import account_reads, at_line, delivery, fills_basis, holdings_sale_repair, idea_match, keep_gains, plan_restart, position_state, signal_levels, stop_read, target_extension, trade_advice
+from trades.pullback_read import PullbackWatch
 from trades.live_ticks import REST_SOURCE, LivePriceMixin, _int, price_time_words, session_close_words   # 8 Oct 2026: live position prices from the Kite stream
 from trades.personal_rules import (
     PLAN_BASES, _fmt_rupees, _iso, _num, _parse, _plan_exit_at, _plan_source, _superseded_carry_close,
@@ -483,6 +484,7 @@ class PersonalTracker(LivePriceMixin):
     def __init__(self, repo, cfg: PersonalConfig | None = None, transport: httpx.AsyncBaseTransport | None = None,
                  reads_cfg: "account_reads.AccountReadsConfig | None" = None):
         self.repo, self.cfg, self.transport = repo, cfg or PersonalConfig(), transport
+        self.pullback = PullbackWatch(self)   # owner 7 Nov: the pullback read (trades/pullback_read.py)
         # T-1556: which account reads a pass makes (config/tracker.yaml `tracker.account_reads`, default poll = today)
         self.reads_cfg = reads_cfg or account_reads.load_config(
             quote_max_age_seconds=self.cfg.quote_max_age_seconds)
@@ -3046,6 +3048,7 @@ class PersonalTracker(LivePriceMixin):
                 if is_open:
                     await self.session_pass(now, requested)
                     await self.record_day_best(now)   # T-993: the day's best point, each in-session pass
+                    self.pullback.tick(now)           # owner 7 Nov: the pullback read, on its own task, never waits
                 else:
                     await self.offhours_pass(now, requested)
                 await self.match_ideas(now)   # T-2512: new legs at once, past legs once (the backfill)

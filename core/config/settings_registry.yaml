@@ -314,6 +314,260 @@ settings:
     retrieved: '2026-10-22'
   note: 'T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal. CM_CAS.open resolves to 09:15 in config/session_schedule.yaml (NSE-CAS-2026-08 era).'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+- id: rules.pullback_read_run
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: enabled
+  default: true
+  label: 'Pullback read: on or off'
+  meaning: 'OWNER DECISION 7 Nov 2026 (docs/DECISIONS.md, AI assists on live positions): a held position near its 20 EMA in a trend the same way starts one AI read of the rule facts. No edge was found at the line (ema-pullback-stops.txt); every read is scored and states its record. false stops new reads; stored reads stay. It starts a read, never an order or a gate.'
+  unit: true/false
+  range: 'true / false'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'trades/pullback_read.py PullbackWatch.tick.'
+  decided_by: USER
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the owner''s switch.'
+- id: rules.pullback_read_band_atr
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: band_atr
+  default: 0.5
+  label: 'Pullback read: how near the line, in ATR'
+  meaning: 'Owner 7 Nov 2026: within this many ATR of the 5 or 15 minute 20 EMA starts a read; the same distance past the line is the level that proves it wrong. The study''s definition, fixed before any result was read; no edge found, so it starts a read only.'
+  unit: ATR
+  range: '0.1 to 2'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'shared/contracts/ema_pullback.py near.'
+  decided_by: USER
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: owner''s value, tested as no better than a random time.'
+- id: rules.pullback_read_add_cap_lots
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: add_cap_lots
+  default: 1
+  label: 'Pullback read: hard cap on an add suggestion, in lots'
+  meaning: 'Owner 7 Nov 2026 asked for a hard cap and the label UNCALIBRATED. A read naming more lots than this is rejected and says so; 0 offers no add. The tested add had a worst day 86 % larger. It is words for the owner to weigh, never an order.'
+  unit: lots
+  range: '0 to 20'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'ai/src/aiad/intelligence/pullback.py check_answer.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: 1 is the lead''s cautious starting value, no replay behind it.'
+- id: rules.pullback_read_ai_limit_seconds
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: ai_limit_seconds
+  default: 120
+  label: 'Pullback read: the stated time limit for the AI'
+  meaning: 'Past this the read says AI read not available and the rule facts stand. Queue wait and model time together.'
+  unit: seconds
+  range: '10 to 300'
+  risk_class: DISPLAY
+  status: NOT_APPLICABLE
+  enforcement: ADVISORY
+  enforcement_evidence: 'ai/src/aiad/api/pullback_routes.py create_read.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'Operations value; no exchange, SEBI or broker source applies.'
+- id: rules.pullback_read_timeframes
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: timeframes
+  default: 
+  - 5m
+  - 15m
+  label: 'Pullback read: which clocks start a read'
+  meaning: 'Owner 7 Nov 2026: the 5 and 15 minute 20 EMA.'
+  unit: list
+  range: '5m, 15m'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'shared/contracts/ema_pullback.py line_state.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
+- id: rules.pullback_read_trend_fast
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: trend.fast
+  default: 20
+  label: 'Pullback read: the line'
+  meaning: 'The EMA a dip comes to, and the fast side of the trend.'
+  unit: bars
+  range: 'whole number'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'shared/contracts/ema_pullback.py line_state.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
+- id: rules.pullback_read_trend_slow
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: trend.slow
+  default: 50
+  label: 'Pullback read: the trends slow EMA'
+  meaning: 'Trend the same way: EMA20 over EMA50, the studys definition.'
+  unit: bars
+  range: 'whole number'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'shared/contracts/ema_pullback.py line_state.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
+- id: rules.pullback_read_trend_rising_bars
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: trend.rising_bars
+  default: 5
+  label: 'Pullback read: how far back the line must have risen'
+  meaning: 'Trend the same way also needs EMA20 above its value this many closed candles ago.'
+  unit: bars
+  range: 'whole number'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'shared/contracts/ema_pullback.py line_state.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
+- id: rules.pullback_read_atr_period
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: atr_period
+  default: 14
+  label: 'Pullback read: the ATR'
+  meaning: 'Wilder ATR of the same clock, for the band and the failure level.'
+  unit: bars
+  range: 'whole number'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'shared/contracts/ema_pullback.py line_state.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
+- id: rules.pullback_read_volume_recent_bars
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: volume_on_dip.recent_bars
+  default: 3
+  label: 'Pullback read: volume, recent candles'
+  meaning: 'The studys volume falling on the dip: these candles against those before.'
+  unit: bars
+  range: 'whole number'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'trades/pullback_read.py volume_fact.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
+- id: rules.pullback_read_volume_prior_bars
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: volume_on_dip.prior_bars
+  default: 10
+  label: 'Pullback read: volume, candles before'
+  meaning: 'The candles the recent volume is set against.'
+  unit: bars
+  range: 'whole number'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'trades/pullback_read.py volume_fact.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
+- id: rules.pullback_read_max_pending_reads
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: max_pending_reads
+  default: 3
+  label: 'Pullback read: reads waiting at once'
+  meaning: 'A position with a read waiting starts no second, and at most this many wait on the model, so the queue cannot grow in a market-wide dip.'
+  unit: reads
+  range: 'whole number'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'trades/pullback_read.py _trigger_pass.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
+- id: rules.pullback_read_own_record_days
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: own_record_days
+  default: 60
+  label: 'Pullback read: look-back of your own record'
+  meaning: 'The owners closed legs of this trade type shown as a fact.'
+  unit: days
+  range: 'whole number'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'trades/pullback_read.py own_record_fact.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
+- id: rules.pullback_read_tested_record
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/pullback_read.yaml
+    path: tested_record
+  default: "Tested record: over 7.5 years a touch of the line was no better than a random time; on 15 live sessions a wider stop and an added lot had a worst day 86 % larger."
+  label: 'Pullback read: the tested record line'
+  meaning: 'Always shown beside a read and any add suggestion (ema-pullback-stops.txt, 7 Nov 2026; docs/DECISIONS.md).'
+  unit: text
+  range: 'not empty'
+  risk_class: DISPLAY
+  status: UNCALIBRATED
+  enforcement: ADVISORY
+  enforcement_evidence: 'trades/pullback_read.py panel.'
+  decided_by: ARCHITECT
+  how_to_change: 'Edit the file.'
+  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
 - id: rules.my_strategies_run
   group: rules
   source:
@@ -4997,6 +5251,21 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: false
+  - name: pullback_outcomes
+    module: jobs.pullback_outcomes
+    depends_on:
+    - market-data
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 1
+    kite_heavy: true
+    require_output: false
   - name: chain_summary
     module: jobs.chain
     args:
@@ -6230,6 +6499,10 @@ settings:
       - STOP_PRICE_DOUBT
       - WATCH_LOST
       - ENTRY_DETECTED
+      - PULLBACK_READ
+      - PULLBACK_HOLDING
+      - PULLBACK_FAILING
+      - PULLBACK_UNCLEAR
     idea_action:
       categories:
       - OPTION_IDEA
@@ -6442,7 +6715,22 @@ settings:
         EARLY_EXIT_WARNING: 3600
         LIQUIDITY_WORSENED: 900
         LIQUIDITY_IMPROVED: 900
+        PULLBACK_HOLDING: 0
+        PULLBACK_FAILING: 0
+        PULLBACK_UNCLEAR: 0
     supersedes:
+      PULLBACK_HOLDING:
+      - PULLBACK_READ
+      - PULLBACK_FAILING
+      - PULLBACK_UNCLEAR
+      PULLBACK_FAILING:
+      - PULLBACK_READ
+      - PULLBACK_HOLDING
+      - PULLBACK_UNCLEAR
+      PULLBACK_UNCLEAR:
+      - PULLBACK_READ
+      - PULLBACK_HOLDING
+      - PULLBACK_FAILING
       ACTIVATED:
       - IDEA
       - NEW_IDEA
@@ -9003,6 +9291,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/trades/api.py, class: OPERATIONS, names: ["_LOOP_SILENCE", "_PERSONAL_SILENCE_MIN"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/trades/pullback_replay.py, class: OPERATIONS, names: ["HISTORY_CANDLES"],
+     reason: "Off-market measuring tool only: candles of history behind each line in the replay, long past what an EMA50 remembers of its seed; no trading value."}
   - {file: core/trades/at_open.py, class: OPERATIONS, names: ["CACHE_SECONDS"],
      reason: "T-2764: how long the GIFT NIFTY estimate read from market-data is kept (it changes at most every 5 min): a cache, no trading value"}
   - {file: core/trades/target_extension.py, class: OPERATIONS, names: ["MAX_NEW"],

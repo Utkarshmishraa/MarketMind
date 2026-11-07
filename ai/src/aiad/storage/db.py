@@ -145,6 +145,36 @@ MIGRATIONS: list[tuple[int, str]] = [
         )""",
     ),
     (35, "CREATE INDEX ask_messages_conversation ON ask_messages(conversation_id, id)"),
+    # Owner 7 Nov 2026: every pullback read with its facts, who answered and what happened next (pullback_store); the
+    # record it builds says whether the reads work, so nothing here is deleted by a retention job.
+    (
+        36,
+        """CREATE TABLE pullback_reads (
+            read_id TEXT PRIMARY KEY,          -- one per position, level and candle
+            position_id TEXT NOT NULL,
+            tradingsymbol TEXT,
+            underlying TEXT,
+            timeframe TEXT NOT NULL,
+            candle_at TEXT NOT NULL,
+            trigger_at TEXT NOT NULL,
+            facts_json TEXT NOT NULL,
+            state TEXT NOT NULL,               -- PENDING, READY, REJECTED, NOT_AVAILABLE
+            read TEXT,
+            confidence TEXT,
+            why_json TEXT,
+            add_json TEXT,
+            provider TEXT,
+            model TEXT,
+            seconds REAL,
+            reason TEXT,
+            limit_seconds REAL NOT NULL,
+            created_at TEXT NOT NULL,
+            answered_at TEXT,
+            outcome_json TEXT,
+            scored_at TEXT
+        )""",
+    ),
+    (37, "CREATE INDEX pullback_reads_position ON pullback_reads(position_id, trigger_at)"),
 ]
 
 
