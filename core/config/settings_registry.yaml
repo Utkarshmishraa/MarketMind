@@ -626,6 +626,32 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-3194, owner report 7 Nov 2026 ("our system keeps buzzing"). A first value so a folded re-hit is never silence on a real fall; no replay evidence. Read by trades/position_state.py.'
+- id: rules.at_the_line
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: exits.at_the_line
+  default:
+    band_atr: 0.5
+    trend_lookback_bars: 5
+    ema_fast: 20
+    ema_slow: 50
+    atr_period: 14
+    history_days_5m: 12
+    history_days_15m: 30
+    read_timeout_seconds: 2
+    measured_words: "Measured on calls in one rally: back to entry the same day 10 of 20 at the line, 11 of 88 away. Over 7.5 years of history a touch of the line did no better than a random time."
+  label: The at-the-line fact on a stop alert
+  meaning: When a stop event of a held position happens within this many ATR of the underlying's 5 or 15 minute 20 EMA, in a trend the position's way, the alert names the line and the measured fact and says it is not a reason to hold. Information only; nothing is added, sized or held by it.
+  unit: block
+  range: every number above 0
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3194, owner report 7 Nov 2026. The definitions are the 7 Nov stop study''s; the tested results show no edge from holding or adding at the line, so this is a fact on the alert, never a rule. Read by trades/at_line.py.'
 - id: rules.restart_after_stop
   group: rules
   source:

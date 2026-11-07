@@ -386,6 +386,19 @@ exits:
   # far past a stop already reported today the price must go, in R of the leg, for that stop to sound once more.
   position_alerts:
     deeper_r: 0.5
+  # T-3194: information on a stop event at the underlying's 5 or 15 minute 20 EMA in a trend the position's way (trades/
+  # at_line.py). UNCALIBRATED: the study's definitions, no edge. Never a reason to hold, never a size. The words are measured:
+  # local-data/reviews/2026-11-07-system-review/ema-pullback-stops.txt, 7 Nov 2026.
+  at_the_line:
+    band_atr: 0.5
+    trend_lookback_bars: 5
+    ema_fast: 20
+    ema_slow: 50
+    atr_period: 14
+    history_days_5m: 12
+    history_days_15m: 30
+    read_timeout_seconds: 2
+    measured_words: "Measured on calls in one rally: back to entry the same day 10 of 20 at the line, 11 of 88 away. Over 7.5 years of history a touch of the line did no better than a random time."
 
 # Entry timing variants for staged ideas (T-185). Replay experiments; default off (approaching ON since 9 Oct 2026, user).
 entry_timing:
