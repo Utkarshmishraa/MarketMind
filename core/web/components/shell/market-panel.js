@@ -238,15 +238,15 @@ export function sharedAge(rows, staleAfterS) {
  * how many to fix; the count and the money at the stops. Pure.
  */
 export function chipShortWords({session, kite, data, ready, risk}) {
-  const parts = String(data?.text || '').split(' · ');
+  const parts = String(data?.text || '').replace(/^Data: not /, 'Data un').split(' · ');
   const quiet = data?.tone === 'ok' || data?.tone === 'info';
   const left = /· (.+ left)$/.exec(String(session?.text || ''));
   return {
     phase: left ? left[1] : String(session?.text || '').split(' · ')[0],
     kite: kite?.short || kite?.text || '',
     data: parts[quiet ? 0 : parts.length - 1] || '',
-    ready: ready?.state === 'pending' ? '…' : String(ready?.word || '').replace(/^Ready · /, '').replace(/:.*$/, ''),
-    risk: String(risk?.text || '').replace(/ at stops$/, ''),
+    ready: ready?.state === 'pending' ? '…' : ready?.state === 'unknown' ? 'Ready ?' : String(ready?.word || '').replace(/^Ready · /, '').replace(/:.*$/, ''),
+    risk: String(risk?.text || '').replace(/ at stops$/, '').replace(/^Open risk not known$/, 'Risk ?').replace(/risk not known$/, 'risk ?'),
   };
 }
 

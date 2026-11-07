@@ -233,17 +233,19 @@ p.critNotice { margin: 0; cursor: default; }   /* T-2132: the decisions-down lin
 @media (min-width: 1280px) and (max-width: 1579px) { .bar[data-fit='tight'] .link:not([aria-current='page']) > span { display: none; } }
 @media (min-width: 1280px) and (max-width: 1319px) { .bar .brand { display: none; } }
 @media (min-width: 1320px) and (max-width: 1379px) { .bar[data-fit='tight'] .brand { display: none; } }
-/* the index strip: one line from 1280; beside the alert signs the signs take their short words and the arrows give way (the
-   sign of the change stays). flex-wrap stays as the last resort: a price is never cut. */
+/* the index strip: one line from 1280: below 1520 the alert signs take their short words and the arrows give way (the + or - of
+   the change stays). Whether a sign shows is known only after the first paint, so nothing here depends on it, but the room kept
+   for wrapping (T-3102: their arrival moves nothing). flex-wrap stays as the last resort: a price is never cut. */
 @media (min-width: 1280px) { .mktTable td.implied { white-space: nowrap; } }
 @media (min-width: 1280px) and (max-width: 1519px) {
   .mktSlot { --signs-room: 80px; }
-  .mktSlot:has(.signs > :nth-child(2)) { --signs-room: 140px; --ticker-index-gap: 4px; }
+  .mktSlot:has(.signs > :nth-child(2)) { --signs-room: 140px; }
   .signs [data-short] { font-size: 0; }
   .signs [data-short]::before { content: attr(data-short); font-size: var(--f12); }
-  .mktSlot:has(.signs > *) .cue { display: none; }
-  .mktSlot:has(.signs > *) .mktTable td:nth-of-type(2) { min-width: var(--ticker-changeBare-w); }
+  .cue { display: none; }
+  .mktTable td:nth-of-type(2) { min-width: var(--ticker-changeBare-w); }
 }
+@media (min-width: 1280px) and (max-width: 1339px) { .mktSlot { --ticker-index-gap: 4px; } }
 
 /* Narrow screens keep the main navigation first, with page tabs below it (a second row only when the page has tabs). */
 @media (max-width: 1279px) {

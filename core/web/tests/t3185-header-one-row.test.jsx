@@ -28,7 +28,6 @@ describe('T-3185 the words a chip keeps in the one row', () => {
     expect(shortOf({data: {text: 'Prices closed · capture resting', tone: 'info'}}).data).toBe('Prices closed');
     expect(shortOf({data: {text: 'Prices 2 s · capture OK', tone: 'ok'}}).data).toBe('Prices 2 s');
     expect(shortOf({data: {text: 'Prices closed · capture down', tone: 'act'}}).data).toBe('capture down');
-    expect(shortOf({data: {text: 'Data: not known', tone: 'act'}}).data).toBe('Data: not known');
   });
   it('ready: what to watch or how many to fix; risk: the count and the money', () => {
     expect(shortOf({ready: {word: 'Ready · 1 to watch'}}).ready).toBe('1 to watch');
@@ -37,6 +36,13 @@ describe('T-3185 the words a chip keeps in the one row', () => {
     expect(shortOf({ready: {state: 'pending', word: 'Checking…'}}).ready).toBe('…');
     expect(shortOf({risk: {text: '8 open · ₹34,673 at stops'}}).risk).toBe('8 open · ₹34,673');
     expect(shortOf({risk: {text: 'No open trades'}}).risk).toBe('No open trades');
+  });
+  it('a chip that cannot answer says so in its short words too', () => {
+    expect(shortOf({data: {text: 'Data: not known', tone: 'act'}}).data).toBe('Data unknown');
+    expect(shortOf({data: {text: 'Data: not checked', tone: 'act'}}).data).toBe('Data unchecked');
+    expect(shortOf({ready: {state: 'unknown', word: 'Ready: not known'}}).ready).toBe('Ready ?');
+    expect(shortOf({risk: {text: 'Open risk not known'}}).risk).toBe('Risk ?');
+    expect(shortOf({risk: {text: '3 open · risk not known'}}).risk).toBe('3 open · risk ?');
   });
   it('every chip keeps its full words in the page and its title, with the short words beside them', () => {
     const html = renderToStaticMarkup(<StatusChips status={{}} now={NaN} risk={null} />);

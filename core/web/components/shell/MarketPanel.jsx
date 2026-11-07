@@ -7,12 +7,12 @@
 // count is the bell. T-2764 (owner 4 Nov): GIFT NIFTY (price, change since the NSE close) follows India VIX, with
 // market-data's implied-open line labelled RESEARCH; every item keeps its full words and the row wraps to another line
 // where they do not fit (T-2767: the old moving loop, never reached since the row wraps, is deleted). T-3185: from 1280 the
-// usual row fits one line, the alert signs beside it in their short words.
+// usual row fits one line beside the alert signs, in their short words.
 import {marketPanelView} from './market-panel';
 import LiveValue from '../dashboard/LiveValue';
 import styles from './Shell.module.css';
 
-/** T-3185: the change with its arrow in its own span: where the alert signs share the strip the arrow gives way, the sign stays. */
+/** T-3185: the change with its arrow in its own span: on a narrow window the arrow gives way, the + or - stays. */
 export function changeCell(text) {
   const m = /^([▲▼]) (.*)$/.exec(String(text ?? ''));
   return m ? <><span className={styles.cue}>{m[1]} </span>{m[2]}</> : text;

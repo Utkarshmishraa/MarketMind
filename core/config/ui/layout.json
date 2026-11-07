@@ -41,7 +41,7 @@
   "ticker": {
     "_about": "T-2116 (owner 29 Oct) / T-2764 (owner 4 Nov): the index part of the market strip, one static row that wraps to another line inside the strip when its items do not fit (never moving, never cut; T-2767 deleted the old moving loop). indexGap = px between two indices (T-2580: on the 4 px spacing step).",
     "indexGap": 8,
-    "_cellCh": "changeBare = the change cell without its arrow (T-3185: where the alert signs share the strip, the sign already says the direction); the widest value of each index cell in characters (last 54,925.70; change \u25bc \u22120.54%; age 1 min; T-2580: ONE age cell for the whole row, each index's own age is its title), so a placeholder that becomes a price never moves the row (no layout shift)",
+    "_cellCh": "changeBare = the change cell without its arrow (T-3185: below 1520 the + or - already says the direction); the widest value of each index cell in characters (last 54,925.70; change \u25bc \u22120.54%; age 1 min; T-2580: ONE age cell for the whole row, each index's own age is its title), so a placeholder that becomes a price never moves the row (no layout shift)",
     "cellCh": {"last": 9, "change": 8, "changeBare": 6, "age": 5},
     "_shortNames": "T-2580 (lead 31 Oct): the strip shows each index by a short plain name (key = the index symbol the strip reads; INDIAVIX = India VIX), so the five indices fit one static row at 1920; the full name is the row's title and the name cell's accessible name. A symbol not listed shows its full name.",
     "shortNames": {"NIFTY": "Nifty", "BANKNIFTY": "Bank Nifty", "FINNIFTY": "Fin Nifty", "MIDCPNIFTY": "Midcap", "INDIAVIX": "VIX", "GIFTNIFTY": "GIFT Nifty"},
