@@ -97,6 +97,11 @@ class LiveTick:
     # T-2844: the contract's own last trade time (Kite full-mode last_trade_time; None when the packet had none). The
     # first packet of a session carries the PREVIOUS session's last price under today's exchange timestamp.
     traded: datetime | None = None
+    # T-3194: the top of the book and the day's volume of a full-mode packet (collector._book; None when absent): a stop
+    # is read on a real trade or on the best bid with its age (trades/stop_read.py)
+    bid: float | None = None
+    ask: float | None = None
+    volume: float | None = None
 
 
 def _parse(value) -> datetime | None:
@@ -113,6 +118,17 @@ def _traded_iso(tick: LiveTick) -> str | None:
     return tick.traded.isoformat() if tick.traded is not None else None
 
 
+def _book_of(tick: LiveTick, before: dict | None = None) -> dict | None:
+    """T-3194: the tick's book as the leg keeps it; ``previous_volume`` = the day's volume at the last different read, so a
+    trade's size is the difference. None for a packet with no book and no volume (an ltp-mode packet)."""
+    if tick.bid is None and tick.ask is None and tick.volume is None:
+        return None
+    was = before if isinstance(before, dict) else {}
+    previous = was.get("volume") if was.get("volume") != tick.volume else was.get("previous_volume")
+    return {"bid": tick.bid, "ask": tick.ask, "volume": tick.volume, "previous_volume": previous,
+            "at": tick.at.isoformat()}
+
+
 def parse_ticks(payload: dict) -> dict[int, LiveTick]:
     out = {}
     for key, row in (payload.get("ticks") or {}).items():
@@ -125,7 +141,8 @@ def parse_ticks(payload: dict) -> dict[int, LiveTick]:
         if recv is None or ltp <= 0:
             continue
         out[token] = LiveTick(token, ltp, exch or recv, recv, "KITE_EXCHANGE_TIME" if exch else "ENGINE_RECEIVE_TIME",
-                              _parse(row.get("last_trade_ts")))
+                              _parse(row.get("last_trade_ts")), _num(row.get("bid")), _num(row.get("ask")),
+                              _num(row.get("volume")))
     return out
 
 
@@ -318,6 +335,16 @@ class LivePriceMixin:
         held = feed.subscribed is not None and tok in feed.subscribed
         return tick if held and rest_older and young else None
 
+    def _today_tick(self, token, now: datetime) -> dict | None:
+        """T-3194: the stream's last trade of today beside a REST price, which the stop read compares it with (FORCEMOT
+        18250 CE 6 Nov 14:46: REST 894.40 ten seconds after a tick at 1,057). None: no tick of this contract today."""
+        feed = self.feed
+        tok = _int(token)
+        tick = None if feed is None or tok is None else feed.latest.get(tok)
+        if tick is None or tick.at.astimezone(IST).date() != now.astimezone(IST).date():
+            return None
+        return {"ltp": tick.ltp, "at": tick.at.isoformat(), "traded": _traded_iso(tick)}
+
     def _live_overlay(self, fresh: dict, now: datetime, rest_at: datetime | None) -> None:
         """REST row -> its price source: the stream's tick when there is one today (fresh, or the last one of a contract
         that has not traded since: T-1327), else the REST snapshot (labelled delayed). Before T-1327 a tick older than
@@ -327,15 +354,15 @@ class LivePriceMixin:
         tick = self.live_tick(token, now)
         if tick is not None:
             fresh.update(ltp=tick.ltp, price_source=WS_SOURCE, price_at=tick.at.isoformat(),
-                         price_traded_at=_traded_iso(tick))
+                         price_traded_at=_traded_iso(tick), book=_book_of(tick), last_tick=None)
         elif (tick := self.last_tick(token, now, fresh.get("ltp"), rest_at)) is not None:
             # Code review 23 Oct #10: an old tick is stored as the stream's last trade, so an alert raised on it says
             # "no trade since" (its latency measured from that trade), never "a live tick, alerted N minutes late"
             fresh.update(ltp=tick.ltp, price_source=WS_LAST_SOURCE, price_at=tick.at.isoformat(),
-                         price_traded_at=_traded_iso(tick))
+                         price_traded_at=_traded_iso(tick), book=_book_of(tick), last_tick=None)
         else:
             fresh.update(price_source=REST_SOURCE, price_at=rest_at.isoformat() if rest_at else None,
-                         price_traded_at=None)
+                         price_traded_at=None, book=None, last_tick=self._today_tick(token, now))
 
     def _price_time(self, pos: dict) -> tuple[datetime | None, str]:
         if pos.get("price_source") in TICK_SOURCES and pos.get("price_at"):
@@ -353,7 +380,7 @@ class LivePriceMixin:
 
     def _set_price(self, pos: dict, tick: LiveTick) -> None:
         pos.update(ltp=tick.ltp, price_source=WS_SOURCE, price_at=tick.at.isoformat(),
-                   price_traded_at=_traded_iso(tick))
+                   price_traded_at=_traded_iso(tick), book=_book_of(tick, pos.get("book")), last_tick=None)
         un = self._unrealised(pos, tick.ltp)
         if un is not None:
             pos["unrealised"] = pos["pnl"] = un

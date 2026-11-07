@@ -372,6 +372,16 @@ exits:
   # UNCALIBRATED: the wait is the lead's choice (the stop alert gets time to be acted on), no replay evidence.
   restart_after_stop:
     after_minutes: 15           # same session: restart only once the hit is this old (an earlier session's hit: at once)
+  # T-3194 (owner 7 Nov 2026): a held position's stop is read on a price a trader would believe (trades/stop_read.py).
+  # UNCALIBRATED, first values. opening_wait_seconds: measured on stored stops 15 Oct - 5 Nov (19 in the first 15 minutes,
+  # 8 days; 574 later): those that came back did so inside a minute (10 of 16, no more by 10 minutes); they went deeper than
+  # later stops (median -8.1 % vs -3.2 %) and came back less within 15 minutes (58 % vs 80 %), so no 15-minute hold.
+  stop_read:
+    confirm_prints: 2           # trades in a row through the stop, with no trade back on the good side
+    stale_trade_seconds: 60     # a last trade older than this is no trade now (a zero-volume candle or repeated packet)
+    book_max_age_seconds: 30    # a best bid or ask older than this is not read
+    opening_wait_seconds: 60    # after the session's open: a read through the stop waits, then is judged afresh
+    quote_retry_seconds: 15     # one option quote per position at most this often, when REST disagrees with the stream
 
 # Entry timing variants for staged ideas (T-185). Replay experiments; default off (approaching ON since 9 Oct 2026, user).
 entry_timing:

@@ -46,6 +46,8 @@ class Upstream:
     def handler(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else None
         self.calls.append((request.method, request.url.path, body))
+        if request.url.path.startswith("/api/market/option-quote/") and getattr(self, "quote", None):
+            return httpx.Response(200, json=self.quote)   # T-3194: the one quote a stop read asks for
         if request.url.path == "/kite/positions":
             assert request.method == "GET"
             if self.server_status != 200:

@@ -34,11 +34,12 @@ from shared.observability.service_token import service_headers   # T-1190
 from fastapi import APIRouter, Body, HTTPException, Query, Request, Response
 
 import shared.session
+from shared.contracts import market_data_client
 from shared.contracts.event_kinds import STOP_HIT_KINDS
 from shared.contracts.money import rupees   # T-2976: the one money formatter
 from shared.contracts.kite_names import index_spot_name   # T-850: NIFTY -> "NIFTY 50" for the underlying spot
 from shared.contracts.session_date import IST   # the one IST (was a second copy here)
-from trades import account_reads, delivery, fills_basis, holdings_sale_repair, idea_match, keep_gains, plan_restart, signal_levels, target_extension, trade_advice
+from trades import account_reads, delivery, fills_basis, holdings_sale_repair, idea_match, keep_gains, plan_restart, signal_levels, stop_read, target_extension, trade_advice
 from trades.live_ticks import REST_SOURCE, LivePriceMixin, price_time_words, session_close_words   # 8 Oct 2026: live position prices from the Kite stream
 from trades.personal_rules import (
     PLAN_BASES, _fmt_rupees, _iso, _num, _parse, _plan_exit_at, _plan_source, _superseded_carry_close,
@@ -66,7 +67,7 @@ def _signal_engine_symbol(symbol: str) -> str:
 EVENT_TYPES = ("PERSONAL_OPENED", "STOP_NEAR", "STOP_HIT", "TRAILING_STOP_HIT", "TARGET_n_HIT", "TRAIL_MOVED",
                "PERSONAL_CLOSED", "POSITION_ADDED", "PLAN_EXIT_NEAR", "PLAN_EXIT_REACHED", "USER_STOP_MOVED", "WATCH_LOST",
                "MIA_STOP_REACHED", signal_levels.LEVELS_UPDATED, signal_levels.SIGNAL_STOP_NOT_APPLIED,
-               target_extension.TARGETS_EXTENDED, plan_restart.PLAN_RESTARTED)
+               target_extension.TARGETS_EXTENDED, plan_restart.PLAN_RESTARTED, stop_read.STOP_PRICE_DOUBT)
 # T-905 / SSOT-04: retired types (LIMIT_STOP_ADVISED, LIMIT_LOSS_EXIT, and the DAILY_LIMIT_* / DAILY_BUDGET_* types of
 # the removed personal limits, T-400 / T-887) have ONE home, config/alerts.yaml `retired.events`, read through
 # shared.contracts.alert_types (was LEGACY_EVENT_TYPES + RETIRED_EVENT_TYPES here and a different copy on the Desk).
@@ -90,6 +91,7 @@ ALERT_CLASS = {"STOP_HIT": "CRITICAL", "TRAILING_STOP_HIT": "CRITICAL", "PLAN_EX
                "POSITION_ADDED": "INFO", "USER_STOP_MOVED": "INFO", "WATCH_LOST": "ACTION", MIA_STOP_REACHED: "INFO",
                signal_levels.LEVELS_UPDATED: "INFO", signal_levels.SIGNAL_STOP_NOT_APPLIED: "INFO",   # T-2792
                target_extension.TARGETS_EXTENDED: "INFO",
+               stop_read.STOP_PRICE_DOUBT: "ACTION",   # T-3194: a price through the stop that is not believed
                plan_restart.PLAN_RESTARTED: "INFO"}   # owner 5 Nov 2026 13:45: the rule plan restarted (held past its stop)   # owner 5 Nov 2026: the plan extended after the last target
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 log = logging.getLogger(__name__)
@@ -2103,8 +2105,10 @@ class PersonalTracker(LivePriceMixin):
         sign = 1 if pos["side"] == "BUY" else -1   # directional: long stops sit below the price, short stops above
         name = pos["tradingsymbol"]
         near = await self._stop_near_inputs(client, pos, now) if mia_ok else None
+        already_hit = any(e in STOP_HIT_KINDS for e in pos.get("events_seen", []))
+        read = await self._read_stop(client, pos, stop, sign, now) if not already_hit else stop_read.Read()
         with self.repo.connect() as conn:
-            stop_hit = any(e in STOP_HIT_KINDS for e in pos.get("events_seen", []))
+            stop_hit = already_hit
             self._record_target_hits(conn, pos, targets if mia_ok else [], ltp, now, stop_hit)
             # owner 5 Nov 2026 13:05: every target reached -> the plan extends (target_extension; T4... recorded
             # reached like any target when the price is already beyond them, so the ladder below moves the stop)
@@ -2116,7 +2120,8 @@ class PersonalTracker(LivePriceMixin):
                            ext["extra"])
                 self._record_target_hits(conn, pos, targets, ltp, now, stop_hit)
             loss = self._loss_text(pos, stop)
-            if not stop_hit and sign * (ltp - stop) <= 0:
+            self._emit_doubt(conn, pos, read, stop, ltp, now)
+            if not stop_hit and read.hit:
                 trail = None if yours else self._trail_detail(conn, pos, initial, stop)
                 if yours:
                     kind, what, key = "STOP_HIT", f"{force['label']} {stop}", self._plan_key(pos, f"{force['source']}|{stop}")
@@ -2125,13 +2130,14 @@ class PersonalTracker(LivePriceMixin):
                                      self._plan_key(pos, ""))
                 else:
                     kind, what, key = "STOP_HIT", f"the rule stop {stop}", self._plan_key(pos, "")
-                extra = {"stop_source": force["source"], "level": stop}
+                extra = {"stop_source": force["source"], "level": stop, "price_read": {"basis": read.basis, **read.facts}}
                 if trail:
                     extra["detail"] = {"trail": trail}
                 if self._emit(conn, pos, kind, key, ltp, now,
-                              f"{name} traded {ltp} — at or through {what}.{loss} No SL-M on "
+                              f"{name} traded {ltp} — at or through {what}, read on {read.basis}.{loss} No SL-M on "
                               f"options: exit with a limit order.", extra):
                     pos["events_seen"].append(kind)
+                stop_read.clear(pos)
                 stop_hit = True
             elif not stop_hit and yours and mia_ok and sign * (ltp - mia_stop) <= 0:
                 trail = self._trail_detail(conn, pos, initial, mia_stop)
@@ -2236,6 +2242,42 @@ class PersonalTracker(LivePriceMixin):
                     if moved.get("trail_restarted_at_target") else {}
                 pos["trail_state"] = {**state, **restarted, "targets_hit": pos.get("targets_hit", 0)}
             self._save(conn, pos, now)
+
+    async def _read_stop(self, client, pos: dict, stop: float, sign: int, now: datetime) -> stop_read.Read:
+        """T-3194: is the leg's price through ``stop`` a price to believe (trades/stop_read.py)? One option quote when a
+        REST read disagrees with the stream's last trade (at most once per quote_retry_seconds). Time of the opening wait:
+        the Tracker's session open (shared.session)."""
+        cfg = stop_read.load_config()
+        opens = stop_read.opening_end(self._session_open_at(now), cfg)
+        read = stop_read.judge(pos, stop, sign, now, cfg, opens)
+        if not read.ask_quote:
+            return read
+        book = await self._stop_quote(client, pos)
+        return stop_read.judge(pos, stop, sign, now, cfg, opens, book) if book is not None else read
+
+    async def _stop_quote(self, client, pos: dict) -> dict | None:
+        """One option quote {bid, ask, at} of the leg's contract from market-data; None when there is no answer."""
+        if pos.get("kind") != "OPTION":
+            return None
+        path = f"{market_data_client.base_url()}/api/market/option-quote/{quote(str(pos['tradingsymbol']), safe='')}"
+        try:
+            response = await client.get(path, headers=service_headers())
+            response.raise_for_status()
+            return stop_read.quote_body(response.json())
+        except (httpx.HTTPError, ValueError) as exc:
+            log.warning("personal_stop_quote_failed symbol=%s error=%s", pos.get("tradingsymbol"), type(exc).__name__)
+            return None
+
+    def _emit_doubt(self, conn, pos: dict, read: stop_read.Read, stop: float, ltp: float, now: datetime) -> None:
+        """T-3194: "price not believable", once per leg and stop level (the opening wait's note is History only)."""
+        if not read.doubt:
+            return
+        name = pos.get("display_name") or pos["tradingsymbol"]
+        word = "Read again" if read.quiet else "Price not believable"
+        key = self._plan_key(pos, f"{'OPENING' if read.quiet else 'DOUBT'}|{stop}")
+        self._emit(conn, pos, stop_read.STOP_PRICE_DOUBT, key, ltp, now,
+                   f"{name}: {word}: {read.doubt} The stop is not reported and is still being read. Check it on Kite.",
+                   {"level": stop, "price_read": read.facts, "quiet": read.quiet})
 
     def _record_target_hits(self, conn, pos: dict, targets: list, ltp: float, now: datetime, stop_hit: bool) -> None:
         """TARGET_n_HIT once per target the price is at or beyond (in order), never after the stop was hit."""
@@ -2478,6 +2520,9 @@ class PersonalTracker(LivePriceMixin):
             return
         sign = 1 if pos["side"] == "BUY" else -1
         hits = plan.setdefault("alerts", {"targets_hit": 0, "stop_hit": False})
+        cfg = stop_read.load_config()
+        read = stop_read.Read() if hits.get("stop_hit") else stop_read.judge(
+            pos, stop, sign, now, cfg, stop_read.opening_end(self._session_open_at(now), cfg))
         name = pos.get("display_name") or pos["tradingsymbol"]
         src = f" (your plan, from {plan['idea_source']})" if plan.get("idea_source") else " (your plan)"
         seen = pos.setdefault("events_seen", [])
@@ -2489,12 +2534,15 @@ class PersonalTracker(LivePriceMixin):
                                   f"{name} traded {ltp} — your target {n} ({target}) reached{src}.",
                                   {"plan_basis": "USER_PLAN", "level": target}):
                         seen.append(f"TARGET_{n}_HIT")
-            if not hits.get("stop_hit") and sign * (ltp - stop) <= 0:
+            self._emit_doubt(conn, pos, read, stop, ltp, now)
+            if not hits.get("stop_hit") and read.hit:
                 hits["stop_hit"] = True
                 if self._emit(conn, pos, "STOP_HIT", f"USER_PLAN|{stop}", ltp, now,
-                              f"{name} traded {ltp} — at or through your stop {stop}{src}.{self._loss_text(pos, stop)} "
-                              f"No SL-M on options: exit with a limit order.", {"plan_basis": "USER_PLAN", "level": stop}):
+                              f"{name} traded {ltp} — at or through your stop {stop}{src}, read on {read.basis}."
+                              f"{self._loss_text(pos, stop)} No SL-M on options: exit with a limit order.",
+                              {"plan_basis": "USER_PLAN", "level": stop, "price_read": {"basis": read.basis, **read.facts}}):
                     seen.append("STOP_HIT")
+                stop_read.clear(pos)
             self._save(conn, pos, now)
 
     def _time_check(self, pos: dict, now: datetime) -> None:

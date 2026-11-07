@@ -586,6 +586,28 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Owner report 5 Nov 2026 13:05 (NIFTY NOV 24500 CE: targets all passed at 09:15 still shown hours later). The rule (extend by 1 R steps, 3 ahead, R from the first entry) is the lead''s product decision of the same day; no replay evidence yet. Read by trades/target_extension.py.'
+- id: rules.stop_read
+  group: rules
+  source:
+    kind: yaml
+    file: core/config/ideas.yaml
+    path: exits.stop_read
+  default:
+    confirm_prints: 2
+    stale_trade_seconds: 60
+    book_max_age_seconds: 30
+    opening_wait_seconds: 60
+    quote_retry_seconds: 15
+  label: What counts as a believable price for a stop on a held trade
+  meaning: A read through the stop of a held trade is the stop only on the best bid (best ask for a short) through it, or on this many trades in a row through it. An old price, one small trade, or a lagging positions read raises one "price not believable" alert and keeps being read. The first seconds after the open wait, then are judged afresh.
+  unit: block
+  range: confirm_prints 1 or more; seconds 0 or more
+  risk_class: TRADING_RULE
+  status: UNCALIBRATED
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  note: 'T-3194, owner report 7 Nov 2026. First values, no replay of the book exists (bids of stock options are not stored). The opening wait is from stored stops 15 Oct - 5 Nov: 10 of 16 opening stops came back inside a minute and no more by 10 minutes; a small sample in one rally. Read by trades/stop_read.py.'
 - id: rules.restart_after_stop
   group: rules
   source:
@@ -6161,6 +6183,7 @@ settings:
       - STOP_NEAR
       - EARLY_EXIT_WARNING
       - PLAN_EXIT_NEAR
+      - STOP_PRICE_DOUBT
       - WATCH_LOST
       - ENTRY_DETECTED
     idea_action:
