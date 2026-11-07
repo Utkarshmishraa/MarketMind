@@ -11,6 +11,8 @@ export function pickView(p) {
   const plain = (p && p.plain) || {};
   return {
     symbol: str(p && p.symbol),
+    direction: str(plain.direction),
+    stretch: str(plain.stretch),
     why: str(plain.why),
     whyAll: str(plain.why_all),
     trigger: str(plain.trigger),
@@ -57,6 +59,10 @@ export function watchlistView(block) {
     tone: block.state === 'UPCOMING' ? '' : 'mute',
     label: str(block.label) || 'RESEARCH',
     items,
+    // T-3183: the picks the stretch rule took off the list, and the rule, in the service's words
+    leftOut: list(block.left_out).map(p => ({symbol: str(p && p.symbol), direction: str(p && p.direction), stretch: str(p && p.stretch)}))
+      .filter(p => p.symbol),
+    stretchRule: str(block.stretch_rule),
     gap: block.gap && block.gap.line ? str(block.gap.line) : '',
     previous: block.previous ? str(block.previous.text) : '',
     resultNote: str(block.results && block.results.note),
