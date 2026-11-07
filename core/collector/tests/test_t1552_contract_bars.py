@@ -144,6 +144,22 @@ def test_backfill_failure_keeps_the_hole_and_a_lease_before_the_open_needs_none(
     assert pre.contracts[CE].backfill == "not_needed" and pre.contracts[CE].bar_holes == []
 
 
+def test_t3195_a_stock_named_after_start_takes_a_lease_with_its_back_fill_and_no_restart(tmp_path):
+    """T-3195: the collector as it is takes a plain cash stock through POST /leases: the same back-fill and bars as a contract."""
+    token, symbol = 7001, "NEWCO"
+    rows = history_1m(75)
+    eng, clock = make(tmp_path, at(9, 20, 30), fetch=hist_fetch(rows))
+    assert eng.lease_contracts({token: symbol}, tier="C")["started"] == [token]
+    first = Tick(token, symbol, at(9, 20, 31).astimezone(UTC), at(9, 20, 31).astimezone(UTC), 100.0, 50_000, 1, 99.0)
+    feed(eng, [first])
+    assert eng.contracts[token].stream_from == at(9, 21)
+    clock[0] = at(9, 21, 20)
+    assert asyncio.run(eng.backfill_contracts()) == 1
+    reply = asyncio.run(call(eng, "get", f"/bars/{token}", params={"leased": "true"}))
+    assert reply.status_code == 200 and reply.json()["covers_from"] is not None
+    assert asyncio.run(call(eng, "get", f"/bars/{token}")).status_code == 404   # the reader must ask for the lease
+
+
 def test_contract_bars_follow_the_fo_session_after_the_cash_close(tmp_path):
     """Options trade 09:15-15:30 (schedule segment FO); the cash closing-auction era ends CM_CAS at 15:15."""
     eng, clock = make(tmp_path, at(15, 19, 0), backfill=False)

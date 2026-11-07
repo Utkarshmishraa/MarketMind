@@ -414,7 +414,8 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
 - **One market-data owner** (T-1520): every Kite call goes through market-data except the named exceptions in
   `owners.yaml` `kite_gateway` (guard `tests/ops/architecture/test_kite_gateway.py`). Stage 2 (one queue per endpoint
   class, single flight, day-piece history cache) is live. Stage 3 is built behind switches: live-signals leases
-  contracts (`POST /leases`, tiers D positions / C candidates, `config/signal_engine.yaml` `leases`) and builds their
+  contracts, and the few stocks the morning's settled scan adds after the collector read its list (T-3195, tier C, at most
+  `stream_leases.STOCK_LEASE_MAX`), (`POST /leases`, tiers D positions / C candidates, `config/signal_engine.yaml` `leases`) and builds their
   1-minute bars from the stream with one back-fill per lease; decisions read option bars by
   `ideas.option_bars_source` (`kite_history` default, `stream`, `measure`) until a recorded day passes the comparison
   harness (`core/backtest/tools/stage3_compare.py`).
