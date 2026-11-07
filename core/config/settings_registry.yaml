@@ -6878,7 +6878,7 @@ settings:
   default:
     enabled: true
     rung: E very strict
-    line: 'Expect mostly calls: every signal at this level across the 16 recorded sessions counts 303 calls and 68 puts, and on the 6 later sessions, a rising stretch, the priced alerts held no put. It is not a rule against puts: a put passes only on a day NIFTY falls 0.2 % and the stock falls more.'
+    line: 'An alert sounds only when the option is liquid (bid and ask within 3 % of their middle, open interest at least 100 lots) with at least 7 days to expiry, NIFTY has moved at least 0.2 % its way today, the stock is stronger than NIFTY and on the right side of its daily 20 EMA, and the stock''s last 15-minute candle has RSI 60 or more its way and volume at least 3 x its usual for that time of day. Staged breakdowns do not alert. Index options do not alert at this level: an index has no traded volume and no move against NIFTY to read. Expect mostly calls: every signal under this rule across the 16 recorded sessions counts 134 calls and 23 puts, and on the 6 later sessions, a rising stretch, the priced alerts held no put. It is not a rule against puts: a put passes only on a day NIFTY falls 0.2 % and the stock falls more.'
     pick: first
     max_open_per_side: 0
     switches:
@@ -6890,22 +6890,17 @@ settings:
       rsi_candle: RSI candle >=60
       strength: stronger than NIFTY
       stretch: on the right side of day EMA20
-      volume_ratio: volume >= 1.5 x usual
-    rising_bar:
-    - after: 5
-      low_pct: 20
-    - after: 8
-      low_pct: 25
+      volume_ratio: volume >= 3 x usual
   label: The alert filter (which ideas may sound)
-  meaning: 'Owner 7 Nov 2026. On at level E. One contract once a session, one open alert per stock and side, option liquidity, then the switches of the chosen option, then the rising bar: after 5 alerts passed this session an alert needs a confidence label low of at least 20 %, after 8 at least 25 %; a label that says too few does not pass a raised bar. A filtered idea stays in the record, keeps its forward result and shows on the Why no alert list with its reason; it only does not sound or notify.'
+  meaning: 'Owner 7 Nov 2026. On at level E. One contract once a session, one open alert per stock and side, option liquidity, then the switches of the chosen option, among them volume at least 3 x usual for that time of day. Index options stay quiet at this level, with their own reason: an index has no traded volume and no move against NIFTY. A filtered idea stays in the record, keeps its forward result and shows on the Why no alert list with its reason; it only does not sound or notify.'
   unit: block
-  range: 'pick first or tightest; max_open_per_side a whole number; switches: values of ideas.alerts.alert_filter.SWITCHES, spread required; rising_bar: steps of after (whole, 1 or more) and low_pct (above 0, up to 100), both rising'
+  range: 'pick first or tightest; max_open_per_side a whole number; switches: values of ideas.alerts.alert_filter.SWITCHES, spread required'
   risk_class: DISPLAY
   status: UNCALIBRATED
   enforcement: ADVISORY
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Search and figures: local-data/reviews/2026-11-07-system-review/alert-noise-search.txt, 16 sessions of one rising month plus modelled history, backtest.tools.alert_noise_search. Rising bar, backtest.tools.alert_filter_read 7 Nov: 5.0 a day (5.0 later), first target 52 %, R +0.07, Rs +427 a lot, n 27, in-sample with no random-pick test. An invalid block means off.'
+  note: 'Search and figures: local-data/reviews/2026-11-07-system-review/alert-noise-search.txt, 16 sessions of one rising month plus modelled history, backtest.tools.alert_noise_search. With volume at least 3 x usual, backtest.tools.alert_filter_read 7 Nov: 9.3 a day (14.6 later); later sessions My strategy first target 58 %, R +0.40, Rs +2,080 a lot, n 19; engine 24 %, R 0.00, Rs +1,098, n 33; in-sample, no better than random picks of the same size. An invalid block means off.'
 - id: alerts.alert_confidence
   group: alerts
   source:
@@ -6915,7 +6910,7 @@ settings:
   default:
     enabled: true
   label: The confidence label on idea alerts
-  meaning: 'Owner 7 Nov 2026. A label on every option idea alert: how often alerts like it reached the first target before the stop, with an interval, sample, net rupees and sessions. Too few alerts says so. Only the alert filter''s rising bar decides on it, and only whether an idea sounds.'
+  meaning: 'Owner 7 Nov 2026. A label on every option idea alert: how often alerts like it reached the first target before the stop, with an interval, sample, net rupees and sessions. Too few alerts says so. Only a label: nothing decides on it.'
   unit: block
   range: 'enabled true or false'
   risk_class: DISPLAY
@@ -9192,7 +9187,7 @@ code_constants:
   - {file: core/ideas/alert_confidence_job.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"], reason: "T-3200: the job's exit code for a missing database, the jobs runner's convention."}
   - {file: core/ideas/alerts/alert_confidence.py, class: DISPLAY, names: ["DRAWS", "ROUND_TO", "SEED_RNG"], reason: "T-3200: how the confidence label's interval is drawn and rounded for the screen; a label, nothing decides on it."}
   - {file: core/ideas/alerts/alert_filter.py, class: OPERATIONS, names: ["QUOTE_MAX_AGE_S"], reason: "T-3200: a quote older than this at the alert is no quote; UNCALIBRATED, an unknown fails closed."}
-  - {file: core/ideas/alerts/filter_facts.py, class: OPERATIONS, names: ["EVENTS_READ_SECONDS"], reason: "T-3200: how long the results files read for the filter are kept in memory; plumbing, no trading value."}
+  - {file: core/ideas/alerts/filter_facts.py, class: OPERATIONS, names: ["EVENTS_READ_SECONDS", "USUAL_HISTORY_DAYS"], reason: "T-3200: how long the results files read for the filter are kept in memory, and how many calendar days of held 15-minute bars the live read asks for so it reaches the usual volume's 10 earlier sessions; plumbing, no trading value (the usual's own rule is SymbolView._usual)."}
   - {file: core/ideas/ideas/my_strategies.py, class: OPERATIONS, names: ["TOP_NUMBERS"],
      reason: "T-3144: the ranges a value of my_strategies.yaml is checked against; the values are in the file."}
   - {file: core/ideas/ideas/my_strategies.py, class: OPERATIONS, names: ["LIVE_HOLD_SESSIONS"],

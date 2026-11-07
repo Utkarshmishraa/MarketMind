@@ -6,7 +6,7 @@
   * EVERY SIGNAL, EXPECTED: an unknown quote passes with the measured share of known quotes that pass the same liquidity switches, drawn per signal (``DRAWS`` seeded draws). A contract the recording never held is likely thinner than one it held, so read this as high.
 An unpriced signal has no exit: it holds its stock and side for its row's median measured hold. Its result does not exist, so result figures stay on priced alerts.
 
-Options to keep 5-10 a day, each a value of the live table or a rising bar by the confidence label, are listed with their figures; nothing is switched on here, and no cap: a first-come cap fills by the morning (the read gives the time of the 10th alert).
+Options to keep 5-10 a day, each a value of the live table, are listed with their figures; nothing is switched on here, and no cap: a first-come cap fills by the morning (the read gives the time of the 10th alert).
 
     python -m backtest.tools.alert_filter_read --data <copy> --work <dir> --out <report.txt> [--cpus 12] [--record]
 
@@ -19,13 +19,13 @@ import collections
 import json
 import math
 import pickle
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
 
 from backtest.tools import alert_noise_search as s
-from ideas.alerts import alert_confidence, alert_filter as live
+from ideas.alerts import alert_filter as live
 from ideas.ideas.series import IST
 
 DRAWS = 200
@@ -36,7 +36,7 @@ SWITCH_TESTS = (("results", "not near results"), ("results", "near results"), ("
 MIN_LATER = 30
 STRICTER = (("volume_ratio", "volume >= 2 x usual"), ("volume_ratio", "volume >= 3 x usual"), ("strength", "stronger than NIFTY by 0.5 %"), ("strength", "stronger than NIFTY by 1 %"), ("nifty_side", "NIFTY today with >= 0.5 %"),
             ("spread", "half-spread <= 2 %"), ("spread", "half-spread <= 1.5 %"), ("oi", "OI >= 500 lots"), ("close_pos", "closes in the top 30 % of the candle"), ("time", "09:30-11:30"), ("who", "stock only"))
-RISING_BARS = (((5, 15.0), (8, 20.0)), ((5, 20.0), (8, 25.0)), ((3, 15.0), (6, 20.0), (8, 25.0)))   # (alerts already today, the label's low end it takes after that, %)
+
 
 
 def level_e() -> dict:
@@ -169,31 +169,6 @@ def switch_passes(base: dict, tried: dict) -> bool:
     return ok and any(p is not None and p < 0.05 for p in p_values)
 
 
-def label_lows(t: dict, table: dict | None, tier: str) -> np.ndarray:
-    """The confidence label's low end, %, for each event; NaN when it says too few."""
-    out = np.full(t["n"], math.nan)
-    for i in range(t["n"]):
-        said = alert_confidence.label(table, str(t["family"][i]), tier, t["is_index"][i] > 0, "CE" if t["is_long"][i] > 0 else "PE")
-        band = said.get("band")
-        if band:
-            out[i] = float(band[0])
-    return out
-
-
-def rising_bar(t: dict, chosen: np.ndarray, lows: np.ndarray, steps: tuple) -> np.ndarray:
-    """In time order: after N alerts today only an alert whose label's low end reaches the step passes. A label that says too few fails a raised bar. Never a first-come cap: a strong alert still passes late."""
-    count: dict[int, int] = collections.defaultdict(int)
-    keep = []
-    for i in chosen[np.argsort(t["at"][chosen], kind="stable")].tolist():
-        day = int(t["day"][i])
-        bar = live.bar_now(steps, count[day])
-        if bar is not None and not lows[i] >= bar:
-            continue
-        count[day] += 1
-        keep.append(i)
-    return np.array(keep, dtype=np.int64)
-
-
 def report(store: s.Store, tables: dict, routed: list[dict], mine_events: list[dict], work: Path, cpus: int) -> tuple[str, int]:
     cand = level_e()
     choose = s.CHOOSE_SESSIONS
@@ -233,8 +208,6 @@ def report(store: s.Store, tables: dict, routed: list[dict], mine_events: list[d
 
     # 2. the options to keep 5-10
     L += ["", "2. OPTIONS FOR 5-10 A DAY (nothing switched on). Count = expected, every signal; result = priced alerts only, later sessions, each stream alone"]
-    table = alert_confidence.read_table(None)
-    tier = _alerts_block().get("rung") or alert_confidence.ALL_TIERS
     for name, value in STRICTER:
         trial = {**cand, "switches": {**cand["switches"], name: value}}
         tries += 1
@@ -242,18 +215,6 @@ def report(store: s.Store, tables: dict, routed: list[dict], mine_events: list[d
         reads = [_read_row(k, tables[k], s.run_candidate(tables[k], masks[k], orders[k], trial), choose) for k in ("recorded", "my_strategy")]
         L.append(f"  {value:42} expected {got['a_day']:5.1f} a day (later {np.mean(got['per_session'][choose:]):5.1f})")
         L += [f"      {_row_text(r)}" for r in reads]
-    lows_all = label_lows(everything, table, tier)
-    L.append(f"  Confidence label held for {int(np.isfinite(lows_all).sum())} of {everything['n']} signals (tier {tier}); the rest say too few and fail a raised bar.")
-    seed_draw = np.random.default_rng(11).random(everything["n"]) < share
-    base_chosen = with_unknown(everything, everything_masks, cand, seed_draw)
-    for steps in RISING_BARS:
-        tries += 1
-        kept = rising_bar(everything, base_chosen, lows_all, steps)
-        n_days = len(everything["days"])
-        later = (everything["day"][kept] >= choose).sum() / max(n_days - choose, 1)
-        priced_kept = kept[np.isfinite(everything["r3"][kept])]
-        read = s.read_candidate(everything, priced_kept, (choose, n_days))
-        L.append(f"  rising bar {steps}: {len(kept) / n_days:5.1f} a day (later {later:5.1f}); priced later n {read['n']} T1 {read.get('t1_pct')} R {read.get('managed_r')} Rs {read.get('rs_a_lot')}")
 
     # 3. results and GIFT
     L += ["", "3. RESULTS-DAY AND GIFT SWITCHES on level E. Declared before reading: a switch passes only if, on the later sessions, it raises managed R and first-target rate on both streams, keeps at least "
@@ -298,7 +259,7 @@ def main(argv: list[str] | None = None) -> int:
         from shared.contracts.session_date import ist_today
         trial_ledger.append_jsonl(Path(trial_ledger.__file__).resolve().parent / "research_searches.jsonl",
                                   [{"ticket": s.TICKET, "study": "backtest.tools.alert_filter_read", "exploratory": True, "evaluated_at": ist_today().isoformat(), "combinations_tried": tries,
-                                    "note": "level E: stricter values, rising bars, results and GIFT switches; on top of the alert filter search's total"}])
+                                    "note": "level E: stricter values, results and GIFT switches; on top of the alert filter search's total"}])
     print("wrote", args.out)
     return 0
 

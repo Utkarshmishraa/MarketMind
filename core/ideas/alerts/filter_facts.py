@@ -21,6 +21,7 @@ from shared.contracts import indicators as ind
 _log = logging.getLogger(__name__)
 REGIME_TREND = {"average": "EMA", "fast": 9, "slow": 20}
 REGIME_WORDS = {1.0: "up", 0.0: "sideways", -1.0: "down"}
+USUAL_HISTORY_DAYS = 21   # calendar days of closed 15-minute bars the live read asks for: 10 earlier sessions, holidays included (my_strategies warm_days, the slow pass's start)
 
 
 def market_regime(closes: Sequence[tuple[date, float]], day: date) -> float:
@@ -188,6 +189,13 @@ def features_of(ev: dict, view: SymbolView, nifty: SymbolView, gift: dict, resul
     f["regime"], f["regime_with"] = regime, direction * regime
     f["regime_fewer"] = math.nan if regime != regime else float(direction * regime > 0 or (regime == 0 and f["vol_ratio"] >= 2.0))
     return f
+
+
+def earlier_bars(five: list[Bar], fifteen: list[Bar], day: date) -> list[Bar]:
+    """The closed sessions behind today's minutes: whichever held series reaches more of them. The 5-minute series covers 7 calendar days, 5 sessions in a full week and 4 after a holiday, too few for the usual volume (``SymbolView._usual``: the last 10 earlier
+    sessions, at least 5); the 15-minute series the slow pass keeps covers ``USUAL_HISTORY_DAYS``, and the same 15-minute candles read from it, so live reads the research's usual. A tie keeps the 5-minute series."""
+    short, long_ = [b for b in five if b.session < day], [b for b in fifteen if b.session < day]
+    return long_ if len({b.session for b in long_}) > len({b.session for b in short}) else short
 
 
 def market_facts(symbol: str, spot: str, direction: int, at: datetime, bars_of, daily_of, memo: dict | None = None) -> dict:

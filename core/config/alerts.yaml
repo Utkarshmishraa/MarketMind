@@ -105,8 +105,8 @@ alert_filter:
   # A fact not held fails and says it was not known (alert-quality gates fail closed). An invalid block means off: every idea sounds. Filters cut noise; they do not pick winners (the report's random-pick test). UNCALIBRATED.
   enabled: true
   rung: "E very strict"             # the ladder option's name: the confidence label's tier
-  # The Desk's Why no alert list states this line while the filter is on. Figures: backtest.tools.alert_filter_read, 7 Nov: priced, later sessions 132 calls and 0 puts, a rising stretch; every signal, unknown quote passing, all 16 sessions: 303 calls and 68 puts.
-  line: "Expect mostly calls: every signal at this level across the 16 recorded sessions counts 303 calls and 68 puts, and on the 6 later sessions, a rising stretch, the priced alerts held no put. It is not a rule against puts: a put passes only on a day NIFTY falls 0.2 % and the stock falls more."
+  # The Desk's Why no alert list states this line while the filter is on. It states the rule in plain words. Figures: backtest.tools.alert_filter_read, 7 Nov: priced, later sessions 52 calls and 0 puts, a rising stretch; every signal, unknown quote passing, all 16 sessions: 134 calls and 23 puts.
+  line: "An alert sounds only when the option is liquid (bid and ask within 3 % of their middle, open interest at least 100 lots) with at least 7 days to expiry, NIFTY has moved at least 0.2 % its way today, the stock is stronger than NIFTY and on the right side of its daily 20 EMA, and the stock's last 15-minute candle has RSI 60 or more its way and volume at least 3 x its usual for that time of day. Staged breakdowns do not alert. Index options do not alert at this level: an index has no traded volume and no move against NIFTY to read. Expect mostly calls: every signal under this rule across the 16 recorded sessions counts 134 calls and 23 puts, and on the 6 later sessions, a rising stretch, the priced alerts held no put. It is not a rule against puts: a put passes only on a day NIFTY falls 0.2 % and the stock falls more."
   pick: first                       # first | tightest, among one minute's ideas. The search's E read "tightest"; the live route decides one idea at a time, so live is first in
   max_open_per_side: 0              # 0 = no market-wide cap
   switches:                         # name: value of ideas.alerts.alert_filter.SWITCHES; spread is required
@@ -118,18 +118,14 @@ alert_filter:
     rsi_candle: "RSI candle >=60"
     strength: "stronger than NIFTY"
     stretch: "on the right side of day EMA20"
-    volume_ratio: "volume >= 1.5 x usual"
-  # The rising bar on top of level E, owner 7 Nov 2026: "Yes, add it", to reach 5-10 alerts a day. After `after` alerts passed this session, an alert needs a confidence label whose low end is at least low_pct. Not a first-come cap: a strong alert still passes late.
-  # A label that says too few does not pass a raised bar (decided with the owner's pick: "too few" is no evidence, and alert-quality gates fail closed). Counted from the notify log by shared.session's day: resets each session, a restart recounts, no time rule of its own. Below the bar: recorded, and on the quiet list with the bar and the label in plain words.
-  # Measured, backtest.tools.alert_filter_read 7 Nov: 5.0 alerts a day (5.0 on later sessions), first target 52 %, R +0.07, Rs +427 a lot, n 27 priced alerts on later sessions. In-sample, the steps chosen on those same sessions, with no random-pick test; one rising month. UNCALIBRATED. The nightly label table can move the bands, so the day's count can move with them.
-  # What these values do on the 6 Nov table: no level E label has a low of 20 % or more (engine stock calls 15-70, staged stock calls 10-75, My strategy stock calls 5-70; puts say too few), so until the bands narrow the bar works as the session's first 5 alerts and then none. The figures above are those first 5.
-  rising_bar:
-    - {after: 5, low_pct: 20}
-    - {after: 8, low_pct: 25}
+    volume_ratio: "volume >= 3 x usual"
+  # Volume, owner 7 Nov 2026, choosing after being told the rising bar acts as a first-5 cap: level E plus volume at least 3 x usual; the rising bar is deleted. Usual = the same 15-minute slot's mean over the last 10 earlier sessions, at least 5 (filter_facts.SymbolView); not known fails, and the quiet list says it was not known.
+  # Measured, backtest.tools.alert_filter_read 7 Nov (16 sessions, one rising month): 9.3 alerts a day, 14.6 on the 6 later sessions (every signal, an unknown quote passing at the measured 88 %; top of the range 9.8 and 15.2). Later sessions, priced alerts: My strategy first target 58 %, R +0.40, Rs +2,080 a lot, n 19; engine 24 %, R 0.00, Rs +1,098, n 33. In-sample: the value was chosen on those same sessions, and no random-pick test backed the choice; the read's own control is not better than random picks of the same size (R p 0.32 and 0.47). UNCALIBRATED.
+  # Index options: the research never passed one at level E (stronger than NIFTY cannot be read for an index), and an index has no traded volume, so they stay quiet with their own plain reason. Measured with index options exempt from both switches: 11.6 a day, 18.2 later; 4 priced index alerts, all later (first target 75 %, R +0.93, Rs +5,206), too few to say. The owner's call.
 
 alert_confidence:
   # T-3200 (owner 7 Nov 2026: "range of confidence"): a label on every option idea alert: how often alerts like it reached the first target before the stop, with its interval, sample, net rupees and sessions (ideas/alerts/alert_confidence.py).
-  # On because it is only a label on the alert; the one reader that decides on it is alert_filter.rising_bar, and only whether an idea sounds. Figures: config/alert_confidence_seed.json, then the nightly job alert_confidence over the forward record.
+  # On because it is only a label on the alert: nothing reads it to decide. Figures: config/alert_confidence_seed.json, then the nightly job alert_confidence over the forward record.
   enabled: true
 
 grouping:

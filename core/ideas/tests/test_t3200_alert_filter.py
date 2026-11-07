@@ -3,16 +3,22 @@ from __future__ import annotations
 
 import math
 from datetime import date, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+import yaml
 
 from ideas import alert_budget, why_quiet
 from ideas.alerts import alert_confidence as ac
 from ideas.alerts import alert_filter as af
 from ideas.alerts import filter_facts as ff
 from ideas.alerts import service as alert_service
+from ideas.alerts.filter_facts import SymbolView
+from backtest.core.data import resample
 from ideas.ideas import desk_action
-from ideas.ideas.series import IST
+from ideas.ideas import service as service_module
+from ideas.ideas.series import IST, Bar
 from ideas.tests.test_monitor_links import at
 from ideas.tests.test_t2014_side_cap_and_direction import _config, _option, _save, store  # noqa: F401
 
@@ -54,7 +60,29 @@ def test_the_shipped_filter_is_on_at_level_e_and_the_label_is_on():
     f = cfg["alert_filter"]
     assert f["rung"] == "E very strict" and f["max_open_per_side"] == 0
     assert f["switches"] == {"spread": "half-spread <= 3 %", "oi": "OI >= 100 lots", "dte": "expiry >= 7 days", "nifty_side": "NIFTY today with >= 0.2 %", "row": "not row STAGED_BREAKDOWN", "rsi_candle": "RSI candle >=60",
-                             "strength": "stronger than NIFTY", "stretch": "on the right side of day EMA20", "volume_ratio": "volume >= 1.5 x usual"}   # level E as the report wrote it
+                             "strength": "stronger than NIFTY", "stretch": "on the right side of day EMA20", "volume_ratio": "volume >= 3 x usual"}   # level E with the owner's volume choice
+
+
+def test_the_rising_bar_is_gone_and_nothing_counts_the_day():
+    """Old code: an alert with no count read rising_bar_unknown, and after 5 alerts a label had to reach the bar. Owner 7 Nov: the bar acted as a first-5 cap, so it is deleted, config and code."""
+    raw = yaml.safe_load((Path(alert_budget.__file__).parent.parent / "config" / "alerts.yaml").read_text(encoding="utf-8"))["alert_filter"]
+    assert "rising_bar" not in raw and "rising_bar" not in af.load(raw)
+    for gone in ("bar_now", "bar_words", "passed_today"):
+        assert not hasattr(af, gone), gone
+    facts = {"symbol": "X", "side": "CE", "tradingsymbol": "XCE", "family": "F", "half_spread": 1.0, "oi_lots": 500.0, "dte": 20, "nifty_open": 0.5, "rsi_candle": 65.0, "strength": 0.5, "stretch_pct": 1.0, "vol_ratio": 3.0}
+    assert af.judge(facts, {}, REAL["alert_filter"]) is None   # no count, no label read
+    assert af.judge({**facts, "vol_ratio": 2.9}, {}, REAL["alert_filter"])["code"] == "volume_ratio"
+
+
+def test_a_confidence_label_that_says_too_few_never_keeps_an_idea_quiet(store, monkeypatch):  # noqa: F811
+    _config(monkeypatch)
+    switched(monkeypatch, store, confidence=True)
+    monkeypatch.setattr(ac, "read_table", lambda _ledger: None)   # every label says too few
+    ideas = [_option(n) for n in range(1, 8)]
+    for n, idea in enumerate(ideas):
+        idea.symbol = f"SIM{n}"    # each on its own stock: the one open alert per stock and side is not what this reads
+    _save(store, *ideas)
+    assert {i.idea_id for i in ideas} <= inbox_ids(store)
 
 
 def test_every_reason_reads_in_plain_words_never_a_code():
@@ -77,8 +105,9 @@ def test_the_family_verdict_says_why_in_words():
 def test_the_desk_states_the_level_and_expects_mostly_calls_never_calls_only():
     line = why_quiet.filter_line(alert_budget.load_config()["alert_filter"])
     assert "level E very strict" in line["text"] and "mostly calls" in line["text"] and "not a rule against puts" in line["text"]
-    assert "303 calls and 68 puts" in line["text"] and "calls only" not in line["text"].lower()
-    assert "After 5 alerts in a session an alert needs a confidence label low of at least 20 %; after 8, at least 25 %." in line["text"]
+    assert "134 calls and 23 puts" in line["text"] and "calls only" not in line["text"].lower()
+    assert "volume at least 3 x its usual for that time of day" in line["text"] and "Index options do not alert at this level" in line["text"]
+    assert "bar" not in line["text"].lower() and "confidence" not in line["text"].lower()     # the rising bar is deleted; the label decides nothing
     assert why_quiet.filter_line(None) is None   # off: nothing is said
 
 
@@ -395,144 +424,84 @@ def test_a_clock_is_never_read_for_the_facts():
     assert facts["minutes"] == 50 and facts["side"] == "PE" and facts["is_long"] == 0.0
 
 
-# ── The rising bar (owner, 7 Nov 2026: "Yes, add it") ───────────────────────────────────────
-BAR = {**ON, "rung": "E very strict", "rising_bar": [{"after": 2, "low_pct": 20}, {"after": 3, "low_pct": 25}]}
-STRONG, MIDDLE, WEAK = (30, 40), (20, 25), (15, 20)
+# ── Volume against its usual: live reads what the research read (owner, 7 Nov 2026: volume >= 3 x usual) ──
+TODAY = date(2026, 11, 11)     # the session after the Diwali holiday of 10 Nov: only 4 earlier full sessions inside 7 calendar days
+EARLIER = [date(2026, 10, 19), date(2026, 10, 21), date(2026, 10, 22), date(2026, 10, 23), date(2026, 10, 26), date(2026, 10, 27), date(2026, 10, 28), date(2026, 10, 29), date(2026, 10, 30), date(2026, 11, 2), date(2026, 11, 3), date(2026, 11, 4), date(2026, 11, 5), date(2026, 11, 6), date(2026, 11, 9)]
+NOW = at("09:47", TODAY)
+GOOD_FACTS = {"symbol": "X", "side": "CE", "tradingsymbol": "XCE", "family": "F", "half_spread": 1.0, "oi_lots": 500.0, "dte": 20, "nifty_open": 0.5, "rsi_candle": 65.0, "strength": 0.5, "stretch_pct": 1.0, "vol_ratio": 3.0, "is_index": 0.0}
 
 
-def sim(n: int):
-    """One idea on its own stock: the bar is what these tests read, not the one open alert per stock and side."""
-    idea = _option(n)
-    idea.symbol = f"SIM{n}"
-    return idea
+def _bars(day: date, minutes: int, count: int, volume: float) -> list[Bar]:
+    return [Bar(at("09:15", day) + timedelta(minutes=minutes * k), 100.0, 101.0, 99.0, 100.0 + k / 10, volume) for k in range(count)]
 
 
-def bar_table(band) -> dict:
-    """Every STAGED_BREAKDOWN (PE) stock idea reads ``band``; ``None``: the label says too few."""
-    cell = {"alerts": 80, "sessions": 8, "enough": True, "band": list(band), "win_pct": 40.0} if band else {"alerts": 3, "sessions": 1, "enough": False}
-    return {"buckets": {ac.bucket("staged", "E very strict", False, "PE"): cell}}
+def _series(zero_before: bool = False) -> tuple[list[Bar], list[Bar]]:
+    """Five-minute history over all the earlier sessions, each session busier than the last so a shorter window reads another usual; today's minutes."""
+    five = [b for n, day in enumerate(EARLIER) for b in _bars(day, 5, 75, 0.0 if zero_before else 100.0 + 20 * n)]
+    return five, _bars(TODAY, 1, 32, 200.0)
 
 
-def barred(monkeypatch, store, band) -> None:  # noqa: F811
-    _config(monkeypatch)
-    switched(monkeypatch, store, BAR)
-    monkeypatch.setattr(ac, "read_table", lambda _ledger: bar_table(band))
+def _live_ratio(five: list[Bar], fifteen: list[Bar], today: list[Bar], name: str = "RELIANCE") -> float:
+    return ff.market_facts(name, name, 1, NOW, lambda _n: ff.earlier_bars(five, fifteen, TODAY) + today, lambda _n: [])["vol_ratio"]
 
 
-def three_passed(store) -> None:  # noqa: F811
-    for n in (1, 2, 3):
-        _save(store, sim(n))
+def test_live_reads_the_research_usual_at_the_same_moment_even_after_a_holiday():
+    """Old code: 7 calendar days of 5-minute bars only: 4 sessions here, so vol_ratio stayed unknown and every alert of the session stayed quiet."""
+    five, today = _series()
+    research = SymbolView(five + today, []).read(NOW.timestamp(), TODAY, 1)["vol_ratio"]
+    last_week = [b for b in five if b.session >= date(2026, 11, 4)]
+    assert len({b.session for b in last_week}) == 4
+    assert _live_ratio(last_week, resample(five, 15), today) == pytest.approx(research)
+    assert research == pytest.approx(3000.0 / (sum(3 * (100.0 + 20 * n) for n in range(5, 15)) / 10))    # the last 10 earlier sessions, the same 15-minute slot
+    assert math.isnan(SymbolView(last_week + today, []).read(NOW.timestamp(), TODAY, 1)["vol_ratio"])    # what the 7-day window alone reads
 
 
-def test_the_bar_is_the_steps_read_from_the_count():
-    steps = af.load(BAR)["rising_bar"]
-    assert steps == ((2, 20.0), (3, 25.0))
-    assert [af.bar_now(steps, n) for n in (0, 1, 2, 3, 9)] == [None, None, 20.0, 25.0, 25.0]
+def test_a_tie_keeps_the_five_minute_series_and_todays_bars_never_come_from_it():
+    five, _today = _series()
+    fifteen = resample(five, 15) + _bars(TODAY, 15, 2, 9.0)
+    assert ff.earlier_bars(five, resample(five, 15), TODAY) == five
+    assert all(b.session < TODAY for b in ff.earlier_bars([], fifteen, TODAY))
 
 
-def test_the_shipped_bar_is_the_owners():
-    assert REAL["alert_filter"]["rising_bar"] == ((5, 20.0), (8, 25.0))
+def test_the_service_asks_for_the_fifteen_minute_series_and_needs_no_network(monkeypatch):
+    five, today = _series()
+    fifteen = resample(five, 15)
+    held = {(1, "5m"): [b for b in five if b.session >= date(2026, 11, 4)], (1, "15m"): fifteen, (1, "1m"): today}
+    asked = []
+
+    def bars(token, interval, start):
+        asked.append(interval)
+        return [b for b in held.get((token, interval), []) if b.ts >= start]
+    monkeypatch.setattr(service_module, "_index_spots", lambda _params: {})
+    fake = SimpleNamespace(params=lambda: {}, _catalogue_memo=(None, ({"RELIANCE": 1}, {})), cache=SimpleNamespace(bars=bars), store=SimpleNamespace(daily_bars=lambda _name: []))
+    got = service_module.IdeasService.alert_filter_market(fake, "RELIANCE", 1, NOW)
+    assert got["vol_ratio"] == pytest.approx(SymbolView(five + today, []).read(NOW.timestamp(), TODAY, 1)["vol_ratio"])
+    assert "15m" in asked
 
 
-@pytest.mark.parametrize("steps", ["no", [{"after": 0, "low_pct": 20}], [{"after": 2, "low_pct": 0}], [{"after": 2.5, "low_pct": 20}], [{"after": 2, "low_pct": 101}], [{"after": 5, "low_pct": 20}, {"after": 3, "low_pct": 25}], [{"after": 3, "low_pct": 25}, {"after": 5, "low_pct": 20}], ["x"]])
-def test_a_bad_bar_means_off(steps):
-    assert af.settings({**BAR, "rising_bar": steps}) is None
+@pytest.mark.parametrize("what", ["first candle", "too few days"])
+def test_unknown_volume_keeps_the_alert_quiet_and_says_so_in_plain_words(what):
+    five, today = _series()
+    if what == "first candle":
+        got = ff.market_facts("RELIANCE", "RELIANCE", 1, at("09:20", TODAY), lambda _n: five + [b for b in today if b.ts < at("09:20", TODAY)], lambda _n: [])["vol_ratio"]
+    else:
+        got = _live_ratio([b for b in five if b.session >= date(2026, 11, 4)], [], today)
+    assert math.isnan(got)
+    verdict = af.judge({**GOOD_FACTS, "vol_ratio": got}, {}, REAL["alert_filter"])
+    assert verdict["code"] == "volume_ratio_unknown"
+    assert why_quiet.reason_text("alert_filter:volume_ratio_unknown") == "the alert filter: the stock's volume against its usual is not known: no finished 15-minute candle today, or fewer than 5 earlier days held"
 
 
-def test_below_the_bar_stays_recorded_and_on_the_quiet_list_in_plain_words(store, monkeypatch):  # noqa: F811
-    barred(monkeypatch, store, WEAK)
-    three_passed(store)     # the first two pass (no bar yet); the third meets the 20 % bar with 15-20
-    assert {sim(1).idea_id, sim(2).idea_id} <= inbox_ids(store) and sim(3).idea_id not in inbox_ids(store)
-    assert stored(store, sim(3).idea_id)
-    assert log(store, sim(3).idea_id)[0][1:] == (0, "alert_filter:rising_bar:20:15-20")
-    assert why_quiet.reason_text("alert_filter:rising_bar:25:15-20") == "the alert filter: today's bar is 25 %, this one reads 15-20 %"
-    assert store.notify_summary(at("10:05").date())["reason_words"]["alert_filter:rising_bar:20:15-20"].endswith("today's bar is 20 %, this one reads 15-20 %")
+@pytest.mark.parametrize("missing", ["strength", "vol_ratio"])
+def test_an_index_option_stays_quiet_with_its_own_reason_never_as_not_known(missing):
+    """Old code: an index option read "the stock's move against NIFTY could not be read". An index has neither; the research never passed one at level E either."""
+    verdict = af.judge({**GOOD_FACTS, "is_index": 1.0, missing: math.nan}, {}, REAL["alert_filter"])
+    assert verdict["code"] == "index_not_taken"
+    assert why_quiet.reason_text("alert_filter:index_not_taken") == "the alert filter: index options do not alert at this level: an index has no traded volume and no move against NIFTY to read"
+    assert af.judge({**GOOD_FACTS, "is_index": 0.0, missing: math.nan}, {}, REAL["alert_filter"])["code"].endswith("_unknown")     # a stock's missing read stays "not known"
 
 
-def test_a_strong_label_still_passes_late_and_the_bar_is_never_a_first_come_cap(store, monkeypatch):  # noqa: F811
-    barred(monkeypatch, store, STRONG)
-    for n in range(1, 7):
-        _save(store, sim(n))
-    assert {sim(n).idea_id for n in range(1, 7)} <= inbox_ids(store)
-
-
-def test_the_low_end_meeting_the_bar_passes_and_the_next_step_stops_it(store, monkeypatch):  # noqa: F811
-    barred(monkeypatch, store, MIDDLE)     # low 20: reaches the 20 % step, not the 25 % step
-    for n in (1, 2, 3, 4):
-        _save(store, sim(n))
-    assert {sim(n).idea_id for n in (1, 2, 3)} <= inbox_ids(store)
-    assert log(store, sim(4).idea_id)[0][1:] == (0, "alert_filter:rising_bar:25:20-25")
-
-
-def test_too_few_to_say_does_not_pass_a_raised_bar_and_says_so(store, monkeypatch):  # noqa: F811
-    barred(monkeypatch, store, None)
-    three_passed(store)
-    assert sim(2).idea_id in inbox_ids(store)      # before the bar rises, too few is only a label
-    assert log(store, sim(3).idea_id)[0][1:] == (0, "alert_filter:rising_bar:20:too_few")
-    assert why_quiet.reason_text("alert_filter:rising_bar:20:too_few") == "the alert filter: today's bar is 20 %, and too few alerts like this one to say, so it does not pass"
-
-
-def test_no_table_at_all_fails_a_raised_bar(store, monkeypatch):  # noqa: F811
-    barred(monkeypatch, store, None)
-    monkeypatch.setattr(ac, "read_table", lambda _ledger: None)
-    three_passed(store)
-    assert log(store, sim(3).idea_id)[0][1:] == (0, "alert_filter:rising_bar:20:too_few")
-
-
-def test_ideas_of_one_save_count_each_other(store, monkeypatch):  # noqa: F811
-    barred(monkeypatch, store, WEAK)
-    _save(store, sim(1), sim(2), sim(3))
-    quiet = [n for n in (1, 2, 3) if log(store, sim(n).idea_id)[0][1] == 0]
-    assert len(quiet) == 1     # only two pass, in whichever order the save takes them
-
-
-def test_only_passed_alerts_count(store, monkeypatch):  # noqa: F811
-    barred(monkeypatch, store, WEAK)
-    three_passed(store)
-    _save(store, sim(4))     # the third stayed quiet: the count stays 2, so the bar reads the 20 % step, not the 25 %
-    assert log(store, sim(4).idea_id)[0][1:] == (0, "alert_filter:rising_bar:20:15-20")
-
-
-def test_a_restart_recounts_from_the_store(store, monkeypatch, tmp_path):  # noqa: F811
-    from ideas.ideas.store import IdeaStore
-    barred(monkeypatch, store, WEAK)
-    for n in (1, 2):
-        _save(store, sim(n))
-    again = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
-    again.initialize()
-    again.alert_filter_quote = store.alert_filter_quote
-    _save(again, sim(3))
-    assert log(again, sim(3).idea_id)[0][1:] == (0, "alert_filter:rising_bar:20:15-20")
-
-
-def test_each_session_starts_again_by_the_session_owners_day(store, monkeypatch):  # noqa: F811
-    barred(monkeypatch, store, WEAK)
-    with store.connect() as conn:
-        for n in (1, 2, 3):
-            af_day_passed(conn, f"earlier-{n}")
-        assert af.passed_today(conn, "LIVE", at("10:05"), "x") == 0     # the session before does not count
-        assert af.passed_today(conn, "LIVE", datetime(2026, 11, 2, 10, 5, tzinfo=IST), "x") == 3
-        # 06:30 on the next calendar day is still that earlier session's by the session owner, never a clock rule of its own
-        assert af.passed_today(conn, "LIVE", datetime(2026, 11, 3, 6, 30, tzinfo=IST), "x") == 3
-
-
-def af_day_passed(conn, idea_id: str) -> None:
-    conn.execute("INSERT INTO ideas VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (idea_id, "LIVE", "OPTION", "SIM", "BUY", "STAGED_BREAKOUT", "OPTION", "OPEN", "2026-11-02", "2026-11-02T10:05:00+05:30", "2026-11-02T10:05:00+05:30", "{}"))
-    conn.execute("INSERT INTO idea_notify_log (event_id, idea_id, mode, session, type, segment, family, at, shown) VALUES (?,?,?,?,?,?,?,?,1)", (f"{idea_id}:NEW", idea_id, "LIVE", "2026-11-02", "IDEA", "FNO", "STAGED_BREAKOUT", "2026-11-02T10:05:00+05:30"))
-
-
-def test_an_unverified_day_fails_closed_and_says_so(store, monkeypatch):  # noqa: F811
-    import shared.session
-    barred(monkeypatch, store, STRONG)
-    monkeypatch.setattr(shared.session, "session_of", lambda _at, schedule=None: None)
-    _save(store, sim(1))
-    assert log(store, sim(1).idea_id)[0][1:] == (0, "alert_filter:rising_bar_unknown")
-    assert "not known" in why_quiet.reason_text("alert_filter:rising_bar_unknown")
-
-
-def test_a_decision_below_the_bar_sticks_with_its_first_words(store, monkeypatch):  # noqa: F811
-    barred(monkeypatch, store, WEAK)
-    three_passed(store)
-    third = sim(3)
-    _save(store, third, when="10:30")
-    assert third.notify is False and third.silent_reasons["*"]["words"].endswith("today's bar is 20 %, this one reads 15-20 %")
+def test_an_index_reads_unknown_volume_live_even_when_todays_minutes_carry_the_futures():
+    """Kite's index candles hold no volume, so the usual is nothing: live never reads a ratio for an index."""
+    five, today = _series(zero_before=True)
+    assert math.isnan(_live_ratio(five, resample(five, 15), today, "NIFTY"))
