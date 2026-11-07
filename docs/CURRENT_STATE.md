@@ -26,7 +26,7 @@
 - 7 Nov 01:35 IST · `bde29c88` · collector deployed, check passed · collector at bde29c88; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (80):
+**Open P0/P1 tickets** (81):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -42,7 +42,7 @@
 - T-3188 P0 (in review): Data lost in session is always backfilled: from Kite history, or the whole day refetched once connected
 - T-3191 P0 (in progress): Predict 1-2 day continuation for moves like M&M's run; options held at most 3 days
 - T-3193 P0 (in progress): Review: 20 EMA pullback on stop alerts, every recent run and edge, how to improve prediction and alerts
-- T-3194 P0 (todo): False stop alerts: a zero-volume candle carried an old price into a stop hit (FORCEMOT 6 Nov 14:46), and one…
+- T-3194 P0 (in review): False stop alerts: a zero-volume candle carried an old price into a stop hit (FORCEMOT 6 Nov 14:46), and one…
 - T-3196 P0 (in progress): AI read at a 20 EMA pullback on a held position: predict hold or fail, suggest adding and how much, recorded…
 - T-3200 P0 (in progress): Alert filter search: no duplicate contracts, one contract per stock and side, liquid options only, owner's fi…
 - T-1613 P1 (in review): Special-session reader: Muhurat Sun 8 Nov 2026 (cited in session_schedule.yaml) must open the app's session,…
@@ -53,13 +53,13 @@
 - T-2302 P1 (blocked): KT-1 Handover (owner 29 Oct, end-of-project task): the owner runs MarketMind independently - one guided walkt…
 - T-2404 P1 (in review): Target-reached alert arrived 20 min late: POWERGRID 265CE 'T1 reached' shown at 11:02 marked 'LATE: the event…
 - T-2642 P1 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
-- … and 55 more (Development page)
+- … and 56 more (Development page)
 
 **Waits on the owner** (1; the Development page's Needs you rule):
 
 - T-3109 (in review): News story briefing by local RAG (owner 6 Nov): per story what is known from all its reports, related earlier…
 
-**In-session checks pending** (46; open tickets whose notes say Monday or in session):
+**In-session checks pending** (47; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -86,7 +86,7 @@
 - T-3051 (in review): Charts still wait 0.4-1.5 s: chart tail reads ask Kite for today's bars on every read and burst 3-7 reads; se…
 - T-3052 (todo): [perf] api ideas /api/ideas/inbox over budget
 - T-3054 (todo): [perf] api ideas /api/ideas/monitor over budget
-- … and 21 more (Development page)
+- … and 22 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
