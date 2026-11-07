@@ -40,6 +40,7 @@ export function WatchlistResults({results, previous, note = '', heading = false}
       <ul className={styles.scanlist}>{results.overTimeRows.map(r => <li key={r}>{r}</li>)}</ul>
     </details> : null}
     {previous ? <p>{previous}</p> : null}
+    {results.groups ? <p data-testid="watchlist-results-groups">{results.groups}</p> : null}
     <div className={styles.wlShares}>
       {results.picks.map(r => <article key={r.symbol} className={styles.wlShare} data-testid="watchlist-result" data-verdict={r.verdict}>
         <header className={styles.wlHead}><b>{r.symbol}</b><span className={styles.wlWord}>{r.word}</span></header>

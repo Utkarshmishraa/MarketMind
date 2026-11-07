@@ -19,7 +19,7 @@ from ideas import clock as clk
 from ideas import tomorrow_watchlist_result as result
 from ideas.clock import IST
 from shared.contracts import evening_stream_list as stream_list_file
-from shared.contracts.kite_names import INDEX_EXCHANGE, index_root, index_spot_name
+from shared.contracts.kite_names import INDEX_DAILY_KEYS, INDEX_EXCHANGE, INDEX_SPOT_NAMES, index_root, index_spot_name
 from shared.contracts.money import rupees
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
@@ -27,6 +27,46 @@ _log = logging.getLogger(__name__)   # routed to the central Operations collecto
 LABEL = "RESEARCH"
 ADVISORY = ("Picked from closing prices: shares to watch next session, and why. For research only. It is not an alert, "
             "an idea or an order.")
+KEY_TO_ROOT = {key: root for root, key in INDEX_DAILY_KEYS.items()}   # an index's day-candle key -> its F&O root
+# T-3216 (owner 7 Nov 2026: "we already have a list of 12 stocks from the evening, why not focus on these in session"). The
+# lead's decision: the engine is not narrowed to the list. An idea on a name of its session's list carries this plain fact,
+# stamped once at detection (the list as it stood when the idea was seen), and the ideas on listed names are scored as
+# their own group against the rest (ideas/tomorrow_watchlist.fired ``groups``). A label only: no gate, routing or sound reads it.
+ON_LIST_KEY = "on_tonights_list"
+ON_LIST_WORDS = "On tonight's list"
+
+
+def pick_names(pick: Mapping) -> set[str]:
+    """Every name an idea on this pick can carry: the share, its day-candle key and, for an index, its F&O root and spot."""
+    root = KEY_TO_ROOT.get(pick.get("daily_key") or "")
+    out = {str(pick.get("symbol") or "").upper(), str(pick.get("daily_key") or "").upper()}
+    if root:
+        out |= {root.upper(), str(INDEX_SPOT_NAMES.get(root) or "").upper()}
+    out.discard("")
+    return out
+
+
+def on_list_fact(body: Mapping | None, *names: str | None) -> dict | None:
+    """The fact for an idea on ``names`` (its symbol, its underlying) when a pick of ``body`` (the list for the idea's
+    session) is one of them, else None."""
+    if not isinstance(body, Mapping):
+        return None
+    wanted = {str(n).upper() for n in names if n}
+    picks = list(body.get("picks") or [])
+    for pick in picks:
+        if wanted & pick_names(pick):
+            rank = pick.get("rank")
+            where = f"#{rank} of {len(picks)}" if isinstance(rank, int) else f"one of {len(picks)}"
+            return {"label": f"{ON_LIST_WORDS} ({where})", "words": ON_LIST_WORDS, "rank": rank, "count": len(picks),
+                    "session": body.get("target_session"), "built_from": body.get("built_from")}
+    return None
+
+
+def annotate_on_list(item: dict) -> dict:
+    """Read time: the fact stamped on the idea's entry event, on the row as ``on_list`` (None when not listed)."""
+    item["on_list"] = next((dict(f) for f in ((e.get("detail") or {}).get(ON_LIST_KEY) for e in item.get("events") or [])
+                            if isinstance(f, Mapping)), None)
+    return item
 
 
 def _row(r) -> dict:
@@ -391,9 +431,10 @@ def view(row: dict | None, previous: dict | None, gift: Mapping | None, now: dat
     prev = None
     if previous and previous.get("fired"):
         f = previous["fired"]
+        groups = result.groups_words(f.get("groups"))   # T-3216: listed names against the rest, '' on an older record
         prev = {"session": previous["body"].get("target_session"),
-                "text": result.fired_words(previous["body"]["target_session"], f), **{k: f.get(k) for k in (
-                    "count", "fired", "won", "lost", "net_rupees_1_lot")}}
+                "text": " ".join(t for t in (result.fired_words(previous["body"]["target_session"], f), groups) if t),
+                "groups_text": groups, **{k: f.get(k) for k in ("count", "fired", "won", "lost", "net_rupees_1_lot", "groups")}}
     base = {"label": LABEL, "advisory": ADVISORY, "previous": prev, "decision_support_only": True,
             "results": _results(recent if recent is not None else [r for r in (row,) if r], bars, bars_error, now)}
     if not row:

@@ -55,6 +55,8 @@ export function resultsView(results) {
     summary: str(results.summary && results.summary.text),
     overTime: str(results.over_time && results.over_time.text),
     overTimeRows: list(results.over_time && results.over_time.rows).map(r => str(r.text)).filter(Boolean),
+    // T-3216: the ideas on the lists' names against every other idea, over the same lists (the service's sentence)
+    groups: str(results.over_time && results.over_time.groups_text),
     asOf: [results.as_of, results.source].map(str).filter(Boolean).join(' · '),
     planNote: str(results.plan_note),
     picks: list(results.picks).map(r => ({
@@ -94,6 +96,14 @@ export function watchlistView(block, live = null) {
     streamNames: list(block.stream_list && block.stream_list.names)
       .map(n => ({symbol: str(n && n.symbol), why: str(n && n.why)})).filter(n => n.symbol),
   };
+}
+
+/** T-3216: the plain mark of an idea whose name is on its session's evening list ('On tonight's list (#3 of 12)'), from
+ *  the fact the ideas service stamped when it saw the idea: a GET /ideas row's `on_list`, else the alert's own
+ *  `payload.detail.on_tonights_list`; '' when it is not on the list. A label only. */
+export function onListLine(idea, alert = null) {
+  const fact = (idea && idea.on_list) || (alert && alert.payload && alert.payload.detail && alert.payload.detail.on_tonights_list);
+  return fact && typeof fact === 'object' ? str(fact.label) : '';
 }
 
 /** The Morning brief's one line (premarket plan `morning_brief.watchlist`), or '' when there is none. */

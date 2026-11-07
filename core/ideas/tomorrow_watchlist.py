@@ -51,12 +51,11 @@ import yaml
 
 import shared.session
 from shared.contracts.indicators import rsi
-from shared.contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
 from ideas import clock as clk
 from ideas.clock import IST
 from ideas.ideas import scanner_shortlist as shortlist
 from ideas.ideas.equity import LONG_HIGH_SESSIONS, daily_contexts, find_setups, rolling_extreme
-from ideas.tomorrow_watchlist_read import ADVISORY, LABEL, read, read_rows, view_of
+from ideas.tomorrow_watchlist_read import ADVISORY, KEY_TO_ROOT, LABEL, pick_names, read, read_rows, view_of
 from ideas.tomorrow_watchlist_result import direction as _direction, price as _price
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
@@ -69,7 +68,6 @@ CREATE TABLE IF NOT EXISTS tomorrow_watchlist (
   target_session TEXT PRIMARY KEY, built_from TEXT NOT NULL, built_at TEXT NOT NULL, body_json TEXT NOT NULL,
   fired_json TEXT, tracked_at TEXT);
 """
-KEY_TO_ROOT = {key: root for root, key in INDEX_DAILY_KEYS.items()}
 # The previous-day-level option family a close near the day's high (up) / low (down) could trigger: an index's staged
 # rule, a stock's intraday rule (one pair per line, never a second copy of lifecycle.STAGED_FAMILIES)
 LEVEL_FAMILY = {
@@ -505,46 +503,55 @@ def morning_rebuild(store, ledger, now: datetime, build_inputs) -> str:
 
 
 # ── next session: which picks fired ──────────────────────────────────────────────────────────────────────────────────
-def _names(pick: dict) -> set[str]:
-    root = KEY_TO_ROOT.get(pick.get("daily_key") or "")
-    out = {str(pick.get("symbol") or "").upper(), str(pick.get("daily_key") or "").upper()}
-    if root:
-        out |= {root.upper(), str(INDEX_SPOT_NAMES.get(root) or "").upper()}
-    out.discard("")
-    return out
+def score(ideas: Iterable[Mapping], by_id: Mapping) -> dict:
+    """One group of ideas on paper: how many, how many made / lost money and their net per lot after costs (the
+    outcome records, by idea id). The one counter for a list's picks and, T-3216, for every other idea of its session."""
+    won = lost = 0
+    net = 0.0
+    n = 0
+    for i in ideas:
+        n += 1
+        rec = by_id.get(i.get("idea_id")) or {}
+        r = rec.get("net_rupees_1_lot")
+        if r is not None:
+            net += float(r)
+        if rec.get("state") in WON_STATES or (r is not None and r > 0 and rec.get("state") not in LOST_STATES):
+            won += 1
+        elif rec.get("state") in LOST_STATES or (r is not None and r < 0):
+            lost += 1
+    return {"n": n, "won": won, "lost": lost, "net_rupees_1_lot": round(net, 2)}
 
 
 def fired(body: dict, ideas: list[dict], records: list[dict]) -> dict:
     """Which picks of the list became ideas on its session and how those ideas ended (the outcome records, by idea
-    id). An idea of a type the pick named is ``matched``; any idea on the name counts as fired."""
+    id). An idea of a type the pick named is ``matched``; any idea on the name counts as fired. T-3216 ``groups``: the
+    ideas on listed names against every other idea of the session, counted the same way (``score``)."""
     from shared.contracts.money import rupees
     by_id = {r.get("idea_id"): r for r in records}
-    rows, won, lost, net = [], 0, 0, 0.0
+    rows, listed = [], {}
     for p in body.get("picks") or []:
-        names = _names(p)
+        names = pick_names(p)
         types = {(t["family"], t["side"], t["kind"]) for t in p.get("types") or []}
         hits = []
         for i in ideas:
             if str(i.get("symbol") or "").upper() not in names and str(i.get("underlying") or "").upper() not in names:
                 continue
+            listed[i.get("idea_id")] = i
             rec = by_id.get(i.get("idea_id")) or {}
             key = (str(i.get("family") or ""), str(i.get("side") or "BUY").upper(), str(rec.get("kind") or i.get("kind") or "").upper())
-            r = rec.get("net_rupees_1_lot")
             hits.append({"idea_id": i.get("idea_id"), "family": key[0], "side": key[1], "kind": key[2],
-                         "matched": key in types, "state": rec.get("state"), "net_rupees_1_lot": r})
-            if r is not None:
-                net += float(r)
-            if rec.get("state") in WON_STATES or (r is not None and r > 0 and rec.get("state") not in LOST_STATES):
-                won += 1
-            elif rec.get("state") in LOST_STATES or (r is not None and r < 0):
-                lost += 1
+                         "matched": key in types, "state": rec.get("state"), "net_rupees_1_lot": rec.get("net_rupees_1_lot")})
         rows.append({"symbol": p.get("symbol"), "fired": bool(hits), "ideas": hits})
+    on_list = score(listed.values(), by_id)
+    rest = score((i for i in ideas if i.get("idea_id") not in listed), by_id)
+    won, lost, net = on_list["won"], on_list["lost"], on_list["net_rupees_1_lot"]
     n, k = len(rows), sum(1 for r in rows if r["fired"])
     text = f"{k} of {n} pick{'' if n == 1 else 's'} became ideas"
     if k:
         text += f"; {won} ended in profit, {lost} in a loss" + (f" ({rupees(net)} per lot, paper)" if net else "")
     return {"picks": rows, "count": n, "fired": k, "matched": sum(1 for r in rows if any(h["matched"] for h in r["ideas"])),
-            "won": won, "lost": lost, "net_rupees_1_lot": round(net, 2), "text": text}
+            "won": won, "lost": lost, "net_rupees_1_lot": net, "text": text,
+            "groups": {"listed": on_list, "rest": rest}}
 
 
 def track(store, ledger, session: date, now: datetime) -> dict | None:
