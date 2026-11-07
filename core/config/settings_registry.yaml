@@ -4430,6 +4430,20 @@ settings:
     max_retries: 1
     kite_heavy: false
     collector: true
+  - name: capture_recover
+    module: backtest.tools.capture_recover
+    depends_on:
+    - market-data
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 1800
+    max_retries: 0
+    kite_heavy: true
   - name: settle_reconcile
     module: market_data.settle_reconcile
     args:
@@ -5320,6 +5334,9 @@ settings:
     near_atr: 0.3
     narrow_range_sessions: 7
     high52_within_pct: 3.0
+    stretch_rule:
+      leave_out_from_ema20_pct: 10.0
+      evidence: "On 1,679 past sessions (lists rebuilt from day candles, the share's move after fees, not option results) such picks made -0.39% a trade next session, the rest -0.13%. Not calibrated: the rule is new and the kept picks also lost on this measure."
     scores:
       near_level: 1.0
       narrow_range: 1.0
@@ -5330,14 +5347,14 @@ settings:
   label: Tomorrow's watchlist (size and daily cut-offs)
   meaning: 'T-2771 (owner 5 Nov 2026): after the close the F&O stocks and indices are ranked on their closing facts with the scanner shortlist scoring plus these daily facts (close near the day high / low within near_atr ATR, the narrowest range of narrow_range_sessions sessions, the equity setup detectors, within high52_within_pct of the 52-week high, next-session results / expiries; points per fact in scores) and the top_n are the next session list shown in the Morning brief, on the Desk before the open and on the Dashboard. RESEARCH, advisory only: it never creates, approves, sizes or orders anything.'
   unit: block
-  range: 'top_n 1-50; near_atr 0-2; narrow_range_sessions 2-20; high52_within_pct 0-20; scores >= 0'
+  range: 'top_n 1-50; near_atr 0-2; narrow_range_sessions 2-20; high52_within_pct 0-20; stretch_rule.leave_out_from_ema20_pct 1-50; scores >= 0'
   risk_class: DISPLAY
   status: UNCALIBRATED
   enforcement: ADVISORY
   enforcement_evidence: 'ideas/tomorrow_watchlist.py: display only; no gate, sizing or order path reads it.'
   decided_by: ARCHITECT
   how_to_change: 'Edit core/config/tomorrow_watchlist.yaml outside the freeze window; ask Claude, the change is logged. The next after-close list uses it.'
-  note: 'No source or measurement fixes these yet; each list records which picks became ideas next session and how they ended (the measurement), so UNCALIBRATED.'
+  note: 'No source or measurement fixes these yet; each list records which picks became ideas next session and how they ended (the measurement), so UNCALIBRATED. T-3183 stretch_rule: tested on rebuilt lists, figures in the file.'
 - id: ops.ideas_scanner_gap_pct
   group: engine
   source:
@@ -8607,10 +8624,14 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/reliability_day.py, class: OPERATIONS, names: ["TTL_SECONDS", "SNAPSHOT_TIMEOUT_S", "MAX_HTTP_ROWS", "MAX_CACHED_DAYS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/reliability_day.py, class: DISPLAY, names: ["WITHDRAWN_WITHIN_S", "AFTER_RESTART_S", "MIN_READS"],
+  - {file: core/ideas/reliability_day.py, class: DISPLAY, names: ["WITHDRAWN_WITHIN_S", "AFTER_RESTART_S", "MIN_READS", "MEMORY_WARM_UP_S"],
      reason: "T-2443: the windows the System > Health daily reliability numbers count in (reliability review 30 Oct: alerts withdrawn within 60 s, first reads in the 5 minutes after a restart, at least 5 reads before a restart is judged); information only, no trading value, no gate reads them"}
   - {file: core/ideas/room_today.py, class: DISPLAY, names: ["NEAR_SHARE", "MAX_RUPEES"],
      reason: "T-2509: the Desk Room today turns amber once the room left is at or under a quarter of your own daily-loss limit (the same share as the web reader lib/room-today.js), and an input bound on the limit you type (a typo guard); warning colour only, no gate, alert or approval reads them (D-006)"}
+  - {file: core/ideas/data_collection.py, class: DISPLAY, names: ["PARTIAL_SHARE"],
+     reason: "T-3186: a stored session with under this share of the window's usual symbols says partial on System > Data collection; a line for far fewer than usual, UNCALIBRATED, no trading value"}
+  - {file: core/backtest/sandbox/report.py, class: DISPLAY, names: ["FAR_FROM_LIVE_SHARE", "MIN_LIVE_ALERTS"],
+     reason: "T-3182: when a Test-a-day replay's row says it is far from live (one side under half the other, at least 10 alerts); a warning in words, UNCALIBRATED, no gate or approval reads it"}
   - {file: core/ideas/data_collection.py, class: DISPLAY, names: ["WINDOW_SESSIONS"],
      reason: "T-2124: how many recent trading sessions System > Data collection checks for gaps (owner 28 Oct: the last 20); no trading value"}
   - {file: core/ideas/backtest_summary.py, class: DISPLAY, names: ["WINDOWS"],
@@ -8701,6 +8722,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/my_strategies.py, class: OPERATIONS, names: ["TOP_NUMBERS"],
      reason: "T-3144: the ranges a value of my_strategies.yaml is checked against; the values are in the file."}
+  - {file: core/ideas/ideas/my_strategies.py, class: OPERATIONS, names: ["LIVE_HOLD_SESSIONS"],
+     reason: "T-3165: the sessions a live row may hold, the owner's words (monthly contract for 2-3 days); a range check on the setup file, the plan itself is each row's own value."}
   - {file: core/ideas/ideas/my_strategies.py, class: MATH, names: ["ATR_PERIOD"],
      reason: "T-3144: the ATR behind the stop_atr multiple, the period the study walked (Wilder 14)."}
   - {file: core/ideas/my_strategies_day.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"],

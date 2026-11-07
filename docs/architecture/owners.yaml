@@ -165,7 +165,6 @@ domains:
           - {path: core/ideas/ideas/series.py, reason: *T958_ADAPTER, ticket: T-958}
           - {path: core/market_data/signals.py, reason: *T958, ticket: T-958}
           - {path: core/collector/variants.py, reason: *T958, ticket: T-958}
-          - {path: core/backtest/tools/inspect_history.py, reason: *T958, ticket: T-958}
           - {path: core/backtest/tools/user_conditions_study.py, reason: *T958, ticket: T-958}
           - {path: core/web/components/chart/indicators.js, reason: "browser copy (T-958 extended); one module per language", ticket: T-958}
 
@@ -212,8 +211,6 @@ domains:
           - {path: core/backtest/sandbox/sample_run.py, store: orchestrator.sqlite3, reason: "local copy only: writes the SIMULATED sample run's sandbox inbox in its run folder of the dev stack (never the live store)", ticket: T-2585}
           - {path: core/backtest/tools/fetch_session_options.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-2994}
           - {path: core/backtest/tools/scoreboard.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-2994}
-          - {path: core/backtest/tools/session_review.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-2994}
-          - {path: core/backtest/tools/stop_slippage_study.py, store: orchestrator.sqlite3, reason: *RESEARCH_READER, ticket: T-2994}
           - {path: scripts/runtime_state.py, store: orchestrator.sqlite3, reason: *OPS_READER, ticket: T-2994}
 
   - id: alerts
@@ -519,25 +516,18 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/staged_replay.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/catalogue.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/dte_floor_study.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/tools/early_exit_study.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/tools/exit_experiments.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/fetch_session_options.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/fo_bhavcopy_iv.py, imports: market_data, reason: *JI, ticket: T-2994}
     - {path: core/backtest/tools/kite_archive.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/tools/late_trigger_study.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/option_bar_shadow.py, imports: market_data, reason: "option bar shadow: reads market-data's held Kite day pieces with the store's own read-only reader (market_data.history_days.read_day_pieces), never a copy of its format", ticket: T-2204}
     - {path: core/backtest/tools/option_bar_shadow.py, imports: ideas, reason: "option bar shadow: builds 5m from stream 1m with the ONE resampler and compares with the ONE bar comparison of ideas' bar path (ideas.bar_source.resample / price_diff)", ticket: T-2204}
     - {path: core/backtest/tools/promote.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/replay_gate.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/strategy_research_study.py, imports: ideas, reason: *JO, ticket: T-2350}
-    - {path: core/backtest/tools/reverse_engineer.py, imports: ideas, reason: *JO, ticket: T-2994}
+    - {path: core/backtest/tools/tomorrow_watchlist_stretch_study.py, imports: ideas, reason: "the stretch study rebuilds past watchlists through the one scoring (ideas.tomorrow_watchlist.score_day, stretch_series), so what is tested is what the list does; offline research, no live path reads it", ticket: T-3183}
     - {path: core/backtest/tools/scoreboard.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/tools/stop_slippage_study.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/target_exit_study.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/user_conditions_study.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/studies/idea_rules_study.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/studies/live_ideas.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/studies/opening_window_study.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/collector/research.py, imports: strategy_lab, reason: *LR, ticket: T-2994}
     - {path: core/strategy_lab/replay.py, imports: collector, reason: *JS, ticket: T-2994}
     - {path: core/strategy_lab/user_replay.py, imports: collector, reason: *JS, ticket: T-2994}

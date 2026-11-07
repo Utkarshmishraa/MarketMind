@@ -151,14 +151,18 @@ History = Callable[[int, str, datetime, datetime], Awaitable[list[Candle]]]
 
 
 def insight_history(client, *, strict: bool = True, before: Callable[[], Awaitable[None]] | None = None,
-                    recheck: Callable[[bool], None] | None = None, caller: str | None = None) -> History:
+                    recheck: Callable[[bool], None] | None = None, caller: str | None = None,
+                    close_reread: bool = False) -> History:
     """The Orchestrator's ONE client of the market_data history endpoint (T-1176): the only caller of
     ``ideas.candles.fetch_zerodha_candles`` outside tests (guard tests/ops/test_t1176_one_history_gateway.py).
     ``before`` runs ahead of every request (the ideas service's limiter slot and per-lane count). ``strict`` keeps the
     E-008 typed failures (KiteHistoryError); a rejected token always raises PermissionError. ``recheck`` (T-2638): the
     read is market_data's re-adjust check and the callable receives its ``readjusted`` flag (a plain read's call is
-    unchanged). ``caller`` (T-3051): the caller tag, and so the Kite lane, when it is not the bulk candle refresh's."""
-    extra = {"recheck": recheck} if recheck is not None else {}
+    unchanged). ``caller`` (T-3051): the caller tag, and so the Kite lane, when it is not the bulk candle refresh's.
+    ``close_reread`` (T-3186): the read is market_data's settled read of the newest day candles."""
+    extra: dict = {"recheck": recheck} if recheck is not None else {}
+    if close_reread:
+        extra["close_reread"] = True
     if caller is not None:
         extra["caller"] = caller
 
@@ -344,7 +348,8 @@ class EngineBars:
                          # T-2430 (stream): windows the engine served in part, and the bars served by label
                          "option_engine_partial": 0, "option_stream_bars": 0, "option_fallback_bars": 0,
                          # T-2892: why a stream-mode option read went to history (they add up to its history reads)
-                         "option_history_not_on_stream": 0, "option_history_stream_starting": 0,
+                         "option_history_not_on_stream": 0, "option_history_engine_backoff": 0,
+                         "option_history_stream_starting": 0,
                          "option_history_before_stream": 0, "option_history_behind": 0,
                          # T-3024: reads split into stored days + today's stream; the stored days' history reads (no
                          # Kite call while market-data holds them); option bars of closed days (not a fallback)
@@ -580,8 +585,11 @@ async def _option_stream(engine: EngineBars, client, token: int, interval: str, 
     if part is None:
         # T-2892: why the stream missed it, so the live check can tell a contract never leased (or the engine down)
         # from one whose lease has just started (no tick or back-fill yet)
-        off = engine._unknown.get(token, 0.0) > engine._clock() or engine._clock() < engine._down_until
-        _bump(engine, "option_history_not_on_stream" if off else "option_history_stream_starting")
+        # T-3172: and from an engine in back-off, which says nothing about the contract
+        now = engine._clock()
+        _bump(engine, "option_history_engine_backoff" if now < engine._down_until
+              else "option_history_not_on_stream" if engine._unknown.get(token, 0.0) > now
+              else "option_history_stream_starting")
         _bump(engine, "option_history_reads")
         fetched = _labelled(await history(token, interval, start, end), SOURCE_FALLBACK)
         _bump_fallback(engine, fetched, start, end, RESAMPLE_MINUTES[interval])

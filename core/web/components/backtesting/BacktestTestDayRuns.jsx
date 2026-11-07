@@ -4,7 +4,6 @@
 //   Run a recorded day   the label (TEST / HISTORICAL REPLAY, SIMULATED), the change-freeze window, the day picker and
 //                        Run this day (or why it cannot run now)
 //   Runs                 one row per run: state chip, day, what it found; a finished run opens on the Desk
-//   Day replay           the NIFTY day replay chart (wide)
 // The run model is the Desk's shared one (desk-review testDayView); nothing here approves, sizes or places a trade.
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
@@ -12,12 +11,30 @@ import {PageLayout, Chip} from '@/components/ui';
 import {useTestMode} from '@/hooks/useTestMode';
 import {getJson} from '@/lib/get-json';
 import {REVIEW, deskApi} from '@/components/desk/desk-core';
-import BacktestDayReplay from './BacktestDayReplay';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';
 import own from './BacktestScreens.module.css';
 
 const STATE_LEVEL = {DONE: 'info', FAILED: 'watch', REFUSED: 'watch', NOT_RUN: 'info'};
+/** Owner, 7 Nov 2026 ("long list occupying full height and keeping other spaces empty"): the days a card shows before
+ *  "more" (the rest open in place and in the drawer), as News does. The page keeps its one scroll area (T-2170). */
+export const DAYS_IN_CARD = 8;
+
+const dayRow = row => {
+  const word = String(row.state || 'unknown').replace('_', ' ');
+  return {key: row.id, label: row.session, value: word.charAt(0) + word.slice(1).toLowerCase(), level: STATE_LEVEL[row.state], sentence: row.text,
+    action: row.canShow ? <a className="ui-btn" href={`/orchestrator?testRun=${encodeURIComponent(row.id)}`}>Show on the Desk</a> : null};
+};
+
+/** The Recorded days card: one glance row per day, the first days on its face, the others under "more". */
+export function recordedDaysCard(shown, provenance) {
+  const rows = shown.map(dayRow);
+  const list = (part, testId) => <GlanceRows scope="test-day-runs" label="Recorded days" testId={testId} rows={part} />;
+  return {id: 'runs', title: 'Recorded days', urgency: 'info', count: shown.length, provenance,
+    body: rows.length ? list(rows.slice(0, DAYS_IN_CARD), 'test-day-runs') : <p className={own.line} title={REVIEW.TEST_DAY_TEXT.none}>No day tested yet</p>,
+    full: rows.length > DAYS_IN_CARD ? list(rows.slice(DAYS_IN_CARD), 'test-day-runs-more') : undefined};
+}
+
 const ABOUT = 'Each trading day runs by itself after the close, and the button runs any recorded day: the real idea lanes in the jobs container (temporary stores, no Kite, no orders).';
 
 export default function BacktestTestDayRuns() {
@@ -65,15 +82,10 @@ export default function BacktestTestDayRuns() {
     </section>},
     // T-2532: one glance row per run (day, state); what it found is the row's sentence; a finished run opens on the Desk.
     // T-3101: one row per recorded day; a day with no run says "Not run" and why
-    {id: 'runs', title: 'Recorded days', urgency: 'info', count: shown.length, provenance: replayLabel, body: shown.length
-      ? <GlanceRows scope="test-day-runs" label="Recorded days" testId="test-day-runs" rows={shown.map(row => ({key: row.id, label: row.session,
-        value: String(row.state || 'unknown').replace('_', ' ').charAt(0) + String(row.state || 'unknown').replace('_', ' ').slice(1).toLowerCase(), level: STATE_LEVEL[row.state], sentence: row.text,
-        action: row.canShow ? <a className="ui-btn" href={`/orchestrator?testRun=${encodeURIComponent(row.id)}`}>Show on the Desk</a> : null}))} />
-      : <p className={own.line} title={REVIEW.TEST_DAY_TEXT.none}>No day tested yet</p>},
-    {id: 'replay', title: 'Day replay', w: 2, urgency: 'info', provenance: provenanceLabel('REPLAY', 'market'), body: <BacktestDayReplay />},
+    recordedDaysCard(shown, replayLabel),
   ];
   return <main className={own.screen} data-page="backtest-test-day-runs">
     <h1 className="ui-sr">Backtest · Test a day</h1>
-    <PageLayout label="Backtest · Test a day" cards={cards} />
+    <PageLayout label="Backtest · Test a day" cards={cards} fill />
   </main>;
 }

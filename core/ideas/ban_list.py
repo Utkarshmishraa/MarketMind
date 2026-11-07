@@ -216,19 +216,25 @@ class BanListStore:
                      source_url: str | None = None) -> None:
         """Replace the ban list for *as_of* date.  Existing rows for that date
         are deleted and new ones inserted atomically. T-396: the file's own trade date, the fetch time and the
-        source URL are kept with the load when known."""
+        source URL are kept with the load when known.
+        T-3182: a reload of the same date keeps when the list, and each symbol on it, was FIRST known (``fetched_at`` says
+        the last fetch). The 16:00 batch reload re-stamped both, so a replay's rewind could not tell the list had been held
+        at that morning's open."""
         added_at = datetime.now(timezone.utc).isoformat()
         date_str = as_of.isoformat()
         with self._connect() as conn:
             self._schema(conn)
+            known = {row[0]: row[1] for row in conn.execute(
+                "SELECT symbol, added_at FROM fno_ban_list WHERE as_of_date = ?", (date_str,))}
+            first = conn.execute("SELECT loaded_at FROM fno_ban_list_loads WHERE as_of_date = ?", (date_str,)).fetchone()
             conn.execute("DELETE FROM fno_ban_list WHERE as_of_date = ?", (date_str,))
             conn.executemany(
                 "INSERT INTO fno_ban_list (symbol, as_of_date, source, added_at) VALUES (?, ?, ?, ?)",
-                [(s.upper().strip(), date_str, source, added_at) for s in symbols if s.strip()],
+                [(s.upper().strip(), date_str, source, known.get(s.upper().strip(), added_at)) for s in symbols if s.strip()],
             )
             conn.execute("INSERT OR REPLACE INTO fno_ban_list_loads (as_of_date, source, symbols, loaded_at, "
                          "file_trade_date, fetched_at, source_url) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                         (date_str, source, len([s for s in symbols if s.strip()]), added_at,
+                         (date_str, source, len([s for s in symbols if s.strip()]), first[0] if first else added_at,
                           file_trade_date.isoformat() if file_trade_date else None,
                           _utc_iso(fetched_at) if fetched_at else None, (source_url or None)))
         # Invalidate cache so next call picks up the new list.

@@ -44,7 +44,9 @@ DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "config" / "my_strategies
 FAMILY_PREFIX = "MY_"
 SOURCE = "MY_STRATEGY"
 LIVE_STATUS = "live"
-LIVE_HORIZONS = ("same_day", "next_open")   # T-3164: the plans a live idea can follow; the others run in Test a setup only
+LIVE_HORIZONS = ("same_day", "next_open", "sessions")   # T-3164, T-3165: the plans a live idea can follow; the others run in Test a setup only
+LIVE_HOLD_SESSIONS = (2, 3)   # T-3165: the owner's "monthly contract for 2-3 days"
+MONTHLY = "monthly"           # T-3165, contract: the last expiry of its calendar month, after the plan's exit session
 DETAIL_KEY = "my_strategy"
 FAMILY = re.compile(r"^MY_[A-Z0-9_]{1,40}$")
 NAME_LINE = "Strategy: "
@@ -70,11 +72,29 @@ class Strategy:
     watchlist: frozenset | None = None   # option roots watched; None: its whole group; empty: fires nothing
     stop_atr: float | None = None        # its own stop in ATR; None: the file's
     target_atr: float | None = None      # its own target in ATR; None: the route's targets stay
+    min_days_to_expiry: int | None = None   # T-3168: its contract expires at least this many calendar days after entry; None: the route's
+    contract: str | None = None   # T-3165: "monthly"; None: the route's nearest eligible expiry
 
     @property
     def holds_to_next_open(self) -> bool:
         """T-3164: settings hold.horizon next_open: the live idea stays open overnight and ends at the next session's open."""
         return self.config["hold"]["horizon"] == "next_open"
+
+    @property
+    def hold_sessions(self) -> int | None:
+        """T-3165: settings hold.horizon sessions: the live idea ends at the plan exit of the Nth session after its entry."""
+        return self.config["hold"]["sessions"] if self.config["hold"]["horizon"] == "sessions" else None
+
+    @property
+    def holds_overnight(self) -> bool:
+        return self.holds_to_next_open or self.hold_sessions is not None
+
+    def exit_session(self, session: date) -> date:
+        """The session its plan ends in, from the session owner."""
+        day = session
+        for _ in range(self.hold_sessions or (1 if self.holds_to_next_open else 0)):
+            day = shared.session.next_session(day)
+        return day
 
     @property
     def minutes(self) -> int:
@@ -110,6 +130,7 @@ class Row:
     bars: Sequence[Bar]           # series_of(...): closed sessions' 15-minute bars, then today's 1-minute bars
     expiry: str | None = None     # the root's nearest expiry, ISO date
     token: int | None = None
+    closed_days: Sequence[tuple[date, float]] | None = None   # T-3165: (session, close) of the stored day candles, for a day and week trend
 
 
 def _af():
@@ -131,6 +152,34 @@ def _over(base: dict, top: dict) -> dict:
     return out
 
 
+def _min_days(raw: dict) -> int | None:
+    days = raw.get("min_days_to_expiry")
+    if days is not None and not (isinstance(days, int) and not isinstance(days, bool) and 1 <= days <= 90):
+        raise ValueError("min_days_to_expiry: a whole number of days from 1 to 90, or absent")
+    return days
+
+
+def contracts_for(strategy: Strategy | None, contracts: Iterable, session: date) -> list:
+    """T-3168: the contracts this setup may use: the route's own rule then picks among them. What was tested is what goes live.
+    T-3165: a monthly row reads the last listed expiry of each calendar month, after the session its plan exits in. A stock option also
+    has to finish the plan clear of its expiry week (options.same_day_exit_due, physical-settlement delivery margin): otherwise the
+    plan the alert states would be closed early, so a hold that would run into that week takes the next month's contract. An index
+    option settles in cash and has no such week."""
+    from ideas.ideas.options import EXPIRY_WEEK_SESSIONS, sessions_to_expiry
+    out = list(contracts)
+    if strategy is None:
+        return out
+    if strategy.contract == MONTHLY:
+        last: dict[tuple[int, int], date] = {}
+        for c in out:
+            last[(c.expiry.year, c.expiry.month)] = max(c.expiry, last.get((c.expiry.year, c.expiry.month), c.expiry))
+        months, exit_day = set(last.values()), strategy.exit_session(session)
+        out = [c for c in out if c.expiry in months and c.expiry > exit_day
+               and (index_root(c.underlying) is not None or sessions_to_expiry(exit_day, c.expiry) >= EXPIRY_WEEK_SESSIONS)]
+    days = strategy.min_days_to_expiry
+    return out if days is None else [c for c in out if c.expiry >= session + timedelta(days=days)]
+
+
 def _strategy(raw: dict) -> Strategy:
     """One row of the shared list. The direction and the group are its settings' own extras.direction and extras.who, so the
     research run and the live pass read one value. A live row must name its direction."""
@@ -145,6 +194,10 @@ def _strategy(raw: dict) -> Strategy:
         raise ValueError("a live setup needs extras.direction: breakout or breakdown")
     if raw["status"] == LIVE_STATUS and config["hold"]["horizon"] not in LIVE_HORIZONS:
         raise ValueError(f"a live setup holds {' or '.join(LIVE_HORIZONS)}, not {config['hold']['horizon']}")
+    if raw["status"] == LIVE_STATUS and config["hold"]["horizon"] == "sessions" and config["hold"]["sessions"] not in LIVE_HOLD_SESSIONS:
+        raise ValueError(f"a live setup holds {' or '.join(map(str, LIVE_HOLD_SESSIONS))} sessions, not {config['hold']['sessions']}")
+    if raw.get("contract") not in (None, MONTHLY):
+        raise ValueError(f"contract: {MONTHLY} or absent")
     plan = raw.get("exit_plan") or {}
     for name in ("stop_atr", "target_atr"):
         if plan.get(name) is not None and not (isinstance(plan[name], (int, float)) and 0.1 <= plan[name] <= 20):
@@ -154,7 +207,7 @@ def _strategy(raw: dict) -> Strategy:
                     config, str(raw.get("live_note") or ""),
                     # any index name the alias owner knows (NIFTY BANK, BANKNIFTY) is its option root
                     None if raw.get("watchlist") is None else frozenset(index_root(r) or str(r).upper() for r in raw["watchlist"]),
-                    plan.get("stop_atr"), plan.get("target_atr"))
+                    plan.get("stop_atr"), plan.get("target_atr"), _min_days(raw), raw.get("contract"))
 
 
 def _parse(raw: dict) -> Settings:
@@ -217,13 +270,13 @@ def due(settings: Settings, at: datetime) -> bool:
 
 def entry_window(settings: Settings, params: dict, day: date, strategy: Strategy | None = None) -> tuple[datetime, datetime] | None:
     """(the session's open, the last moment a candle's close may make an idea); None when the day cannot say (fails closed).
-    T-3164: a plan held to the next open has no exit today, so it counts back from the F&O close instead of the plan exit."""
+    T-3164, T-3165: a plan held overnight has no exit today, so it counts back from the F&O close instead of the plan exit."""
     from ideas.ideas.lifecycle import plan_exit_time
     from ideas.ideas.simulate import fo_close_at
     opened = shared.session.session_open_at(day, "CM_CAS")   # None on a day that is not a verified session
     try:
         cut = plan_exit_time(params, day)
-        end = fo_close_at(day) if strategy is not None and strategy.holds_to_next_open else None
+        end = fo_close_at(day) if strategy is not None and strategy.holds_overnight else None
     except (KeyError, TypeError, ValueError):
         return None
     if opened is None or cut is None:
@@ -338,7 +391,7 @@ def scan(settings: Settings, rows: Iterable[Row], nifty: Sequence[Bar] | None, a
 
 def _facts(row: Row, strategy: Strategy, at: datetime):
     return _af().IdeaFacts(idea_id=f"{strategy.family}:{row.symbol}", symbol=row.symbol, direction=strategy.direction, at=at,
-                        is_index=row.is_index, expiry=row.expiry)
+                        is_index=row.is_index, expiry=row.expiry, closed_days=row.closed_days)
 
 
 # ── what an idea carries ─────────────────────────────────────────────────────────────────────────────────────────

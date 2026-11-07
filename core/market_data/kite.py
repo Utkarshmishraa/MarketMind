@@ -550,9 +550,10 @@ class KiteClient:
         return (await self.historical_read(token, interval, start, end, oi))[0]
 
     async def historical_read(self, token: int | str, interval: str, start: datetime, end: datetime, oi: bool = True,
-                              *, recheck: bool = False) -> tuple[list[list], bool]:
+                              *, recheck: bool = False, close_reread: bool = False) -> tuple[list[list], bool]:
         """(candles, readjusted). ``recheck`` (T-2636): the range is read fresh from Kite once per token, interval and
-        trading session and a re-adjusted history drops the token's held days (``HistoryDays.recheck``)."""
+        trading session and a re-adjusted history drops the token's held days (``HistoryDays.recheck``).
+        ``close_reread`` (T-3186): the settled read of the newest day candles (``HistoryDays.reread_close``)."""
         async def fetch(span_from: datetime, span_to: datetime):
             params = {"from": span_from.strftime("%Y-%m-%d %H:%M:%S"), "to": span_to.strftime("%Y-%m-%d %H:%M:%S"),
                       "oi": int(oi)}
@@ -563,7 +564,10 @@ class KiteClient:
         candles: list = []
         readjusted = False
         try:
-            if recheck:
+            if close_reread:
+                candles, readjusted = await self.candle_cache.reread_close(token, interval, start, end, oi, fetch,
+                                                                           caller=CALLER.get(), record=record)
+            elif recheck:
                 candles, readjusted = await self.candle_cache.recheck(token, interval, start, end, oi, fetch,
                                                                       caller=CALLER.get(), record=record)
             else:

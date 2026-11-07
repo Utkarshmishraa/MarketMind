@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections import Counter
 from datetime import date, datetime, timedelta
@@ -453,11 +454,66 @@ def quiet_windows(live_db: Path, sim_events: list[dict], start: datetime, end: d
 
 # ----------------------------------------------------------------------------- the report
 
+# T-3182: a replay this far from what live alerted is not a plain "finished" (4 Nov: 5 alerts against 186). UNCALIBRATED: a
+# line for "far", no trading value; below MIN_LIVE_ALERTS live alerted too little to judge by a share.
+FAR_FROM_LIVE_SHARE = 0.5
+MIN_LIVE_ALERTS = 10
+
+
+def far_from_live(sim_alerts: int, live_alerts: int | None) -> str | None:
+    """The plain warning when the replay's alerts are far from live's, in either direction, else None."""
+    if live_alerts is None or max(sim_alerts, live_alerts) < MIN_LIVE_ALERTS:
+        return None
+    if min(sim_alerts, live_alerts) >= FAR_FROM_LIVE_SHARE * max(sim_alerts, live_alerts):
+        return None
+    return f"far from live: {sim_alerts} alerts in this replay against {live_alerts} live; do not read it as that day"
+
+
+# T-3186: why the replay lacked something. Only REAL_LOSS is a hole in what was recorded; the others are what the replay asked of
+# a record that was complete for what live did. An item with no cause (an older run) counts as real: never hidden.
+REAL_LOSS, NEVER_STREAMED, ASKED_TOO_EARLY, TICK_SIZE_MISSING, NEVER_LEASED = (
+    "REAL_LOSS", "NEVER_STREAMED", "ASKED_TOO_EARLY", "TICK_SIZE_MISSING", "NEVER_LEASED")
+GAP_WORDS = {REAL_LOSS: "real data lost", NEVER_STREAMED: "stocks never on the stream", ASKED_TOO_EARLY: "asked before the first bar or quote",
+             TICK_SIZE_MISSING: "tick sizes not in the instrument list", NEVER_LEASED: "strikes the replay chose that live never watched"}
+OPTION_NAME = re.compile(r"\d(CE|PE)$")
+
+
+def gap_cause(key: str, *, stored: set[str], fno: set[str], tape: set[str]) -> str:
+    """One manifest gap's cause. ``stored``: names with recorded bars that session; ``fno``: F&O stocks (empty when unknown: a
+    stock then counts as real); ``tape``: contracts on the quote tape."""
+    if key == "catalogue:NFO:tick_size":
+        return TICK_SIZE_MISSING
+    if not key.startswith(("bars:", "quotes:")) or key == "quotes:tape":
+        return REAL_LOSS
+    name = key.rsplit(":", 1)[-1].replace(" ", "_")
+    if OPTION_NAME.search(name):
+        if key.startswith("quotes:"):
+            return ASKED_TOO_EARLY if name in tape else NEVER_LEASED
+        return ASKED_TOO_EARLY if name in stored else NEVER_LEASED
+    if name in stored:
+        return ASKED_TOO_EARLY
+    if not fno or name in fno or name.startswith("NIFTY_"):
+        return REAL_LOSS
+    return NEVER_STREAMED
+
+
+def classified(gaps: list[tuple[str, str]], **facts) -> list[dict]:
+    """The manifest's gap items, each with its cause; ``state`` says DATA_GAP only for a real loss."""
+    out = []
+    for key, detail in gaps:
+        cause = gap_cause(key, **facts)
+        out.append({"key": key, "detail": detail, "cause": cause, "state": "DATA_GAP" if cause == REAL_LOSS else "NOTED"})
+    return out
+
+
 def gap_summary(gaps: list[dict]) -> dict:
     kinds = Counter(":".join(g["key"].split(":")[:2]) if g["key"].count(":") >= 2 else g["key"].split(":")[0]
                     for g in gaps)
-    return {"total": len(gaps), "by_kind": dict(sorted(kinds.items())), "items": gaps,
-            "state": "DATA_GAP" if gaps else "CLEAR"}
+    split = Counter(g.get("cause") or REAL_LOSS for g in gaps)
+    words = ", ".join(f"{split[cause]} {GAP_WORDS[cause]}" for cause in GAP_WORDS if split[cause])
+    plain = "" if not gaps else (words if split[REAL_LOSS] else f"no data lost; {words}")
+    return {"total": len(gaps), "by_kind": dict(sorted(kinds.items())), "items": gaps, "split": dict(sorted(split.items())),
+            "plain": plain, "state": "DATA_GAP" if split[REAL_LOSS] else "CLEAR"}
 
 
 def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = None,
@@ -503,6 +559,8 @@ def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = No
         quiet = quiet_windows(live_path, run["events"], start, end)
 
     sim_counts = Counter(e["stream"] for e in run["events"])
+    far = far_from_live(sum(1 for i in sim["ideas"] if i["entered"]),
+                        sum(1 for i in live["ideas"] if i["entered"]) if live_path is not None else None)
     report = {
         "schema": SCHEMA, "label": banner(session.isoformat()), "simulated": True, "basis": "PAPER",
         "orders": "none: decision support only, nothing here places, modifies or cancels an order",
@@ -511,7 +569,8 @@ def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = No
                 "fingerprint": manifest.get("fingerprint"), "events": len(run["events"]),
                 "events_by_stream": dict(sorted(sim_counts.items())), "passes": manifest.get("passes"),
                 "timing": manifest.get("timing"), "lanes_not_run": manifest.get("lanes_not_run"),
-                "guard_violations": manifest.get("guard_violations")},
+                "guard_violations": manifest.get("guard_violations"),
+                "warnings": [*(manifest.get("warnings") or []), *([far] if far else [])]},
         "data_gaps": gap_summary(manifest.get("data_gaps") or []),
         "sim": {"basis": SIM_BASIS, "alerts": [i for i in sim["ideas"] if i["entered"]],
                 "watch_only": [i for i in sim["ideas"] if not i["entered"]],
@@ -566,7 +625,8 @@ def markdown(report: dict) -> str:
            f"Run: status **{report['run']['status']}**, {report['run']['events']} events, passes "
            f"{(report['run']['passes'] or {}).get('total')}, window {_hm(report['window']['start'])}-"
            f"{_hm(report['window']['end'])} IST, fingerprint `{str(report['run']['fingerprint'])[:16]}`.", "",
-           f"## Data gaps ({gaps['state']}: {gaps['total']})", ""]
+           *[f"**Warning: {w}.**\n" for w in report["run"].get("warnings") or []],
+           f"## Data gaps ({gaps['state']}: {gaps['total']}{'; ' + gaps['plain'] if gaps.get('plain') else ''})", ""]
     out += [f"- {k}: {v}" for k, v in gaps["by_kind"].items()] or ["- none"]
     out += ["", f"## Trades, stops and targets (SIMULATED, paper)", "",
             f"{t['ideas']} ideas, {t['entered']} entered: **{t['hit_t1']} hit T1 first, {t['hit_stop']} hit the stop "

@@ -20,6 +20,7 @@ import {
   physicalSettlementNote, rowChip, ruleLevels, shortIstDay, squareOffFact, stopMoves, stopReached, stopReachedText, stopSourceWord,
   isOption, timeState, unavailableText, checkWord, UNAVAILABLE, UNAVAILABLE_VALUE, UNKNOWN, UNKNOWN_VALUE,
   kitePositionLine, openedWords, atOpenText, atOpenBookTitle,
+  bookedWords,
 } from './model';
 import {atStopWords, chaseLine, closedSentence, keyCards, openSentence, priceLadder, riskSentence, ruleTally, termsFor} from './plain';
 import {LEARN, WHY} from './teaching';
@@ -162,7 +163,8 @@ function OpenTrade({p, ctx}) {
       ['Side · qty', `${p.side || DASH} ${qty != null ? fmtInt(qty) : DASH}${qty != null && lot ? ` (${fmtInt(qty / lot)} × ${fmtInt(lot)})` : ''}`],
       ['Average entry', `${fixed(p.avg_price)}`, undefined, p.avg_basis ? `Basis: ${plainBasis(p.avg_basis).text}` : undefined],
       [isOption(p) ? 'LTP (premium)' : 'LTP', `${fixed(p.ltp)}${stale ? ' (STALE)' : ''} · ${priceStatus.text}`, undefined, priceStatus.title || (ctx.strip?.lastSync ? `Kite read ${istHM(ctx.strip.lastSync)}` : undefined)],
-      ['Open P&L (gross since entry)', `${exactMoney(p.gross_since_entry, {sign: true})} · ${signedNumber(p.pnl_pct, 2, '%')}`, stale ? undefined : tone(p.gross_since_entry), plainBasis(p.gross_since_entry_basis || p.gross_since_entry_reason).text || undefined],
+      ['Open P&L', `${exactMoney(p.open_pnl, {sign: true})} · ${signedNumber(p.pnl_pct, 2, '%')}`, stale ? undefined : tone(p.open_pnl), plainBasis(p.open_pnl_basis || p.gross_since_entry_reason).text || undefined],
+      bookedWords(p, ctx.strip?.view) ? ['Lots already sold', bookedWords(p, ctx.strip?.view), undefined, 'Booked from lots already sold; not in the open figure. Kite drops this from its book at its next reset.'] : null,
       ['Now', isNum(p.risk_now?.r_multiple_now) ? fmtTradeR(p.risk_now.r_multiple_now) : `trade R ${UNKNOWN} (no stop recorded at entry)`],
       ['Current stop', isNum(lv.stop) ? `${fixed(lv.stop)} · ${stopSourceWord(lv.source)}` : `${UNKNOWN_VALUE}: no stop set`],
       t[0] != null ? ['T1', `${fixed(t[0])}${qty != null && isNum(p.avg_price) ? ` · ${exactMoney((Number(t[0]) - Number(p.avg_price)) * qty * (p.side === 'SELL' ? -1 : 1), {sign: true})}` : ''}`] : null,
@@ -434,7 +436,7 @@ export function tradeCards(row, ctx) {
         : `, ${reachedN ? 'next' : 'first'} target ₹${fixed(lvNext.value)}`;
   const kiteLine = open ? kitePositionLine(ctx?.kite, p) : null;
   const sentence = open ? openSentence(p, {stale, lastSync: at}) : closedSentence(p);
-  const money = open ? p.gross_since_entry : isNum(p.net_since_entry) ? p.net_since_entry : p.gross_since_entry;
+  const money = open ? p.open_pnl : isNum(p.net_since_entry) ? p.net_since_entry : p.gross_since_entry;
   const gtt = p.broker_gtt;
   const gttOn = open && gtt && (gtt.triggers || []).length;
   // T-1472 (owner 23 Oct): "Targets & stop" and the result card share the first row (the first two cards; targets

@@ -167,9 +167,9 @@ def test_an_unknown_evening_read_never_replaces_the_kept_known_close(setup):
 
 
 def test_day_net_unknown_part_is_unknown_never_a_partial_sum():
-    legs = [{"name": "x", "status": "CLOSED", "gross_since_entry": 100.0, "realised_today": 100.0,
+    legs = [{"name": "x", "status": "CLOSED", "book_gross": 100.0, "realised_today": 100.0,
              "unrealised_today": 0.0, "charges_today": 5.0},
-            {"name": "y", "status": "OPEN", "gross_since_entry": None, "since_entry_reason": "no last price",
+            {"name": "y", "status": "OPEN", "book_gross": None, "book_reason": "no last price",
              "realised_today": 0.0, "unrealised_today": None, "charges_today": 1.0, "reason": "no last price"}]
     out = fills_basis.day_net(legs)
     assert out["value"] is None and out["reason"] == "y: no last price" and out["charges"] == 6.0

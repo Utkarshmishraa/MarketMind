@@ -12,7 +12,8 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from ideas.alert_history import HistoryError, parse_day
-from ideas.http_perf import off_loop_json
+from ideas.http_perf import json_off_loop, off_loop_json
+from shared.observability.step_timing import SERVER_TIMING, StepTimer
 
 _log = logging.getLogger(__name__)
 
@@ -53,7 +54,11 @@ def build_router(history) -> APIRouter:
     @router.get("/api/ideas/alerts/history")
     @off_loop_json   # T-2677: the body is encoded off the event loop
     async def listing(date: str | None = None):
-        return await run(history.day, day_of(date))
+        steps = StepTimer()   # T-3065: a slow read names its step (http_request steps_ms, T-1928)
+        response = await json_off_loop(await run(history.day, day_of(date), True, steps))
+        steps.lap("encode")
+        response.headers[SERVER_TIMING] = steps.header()
+        return response
 
     @router.get("/api/ideas/alerts/history.csv")
     async def export(date: str | None = None):

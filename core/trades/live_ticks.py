@@ -62,13 +62,14 @@ def session_close_words(session: str) -> str:
 
 def price_time_words(session: str, at: datetime | None, source: str | None) -> str:
     """What the time of a price is: "traded 15:29" for a stream tick (its exchange time; the date too when it is not
-    that session's), "read 02:56" for a REST snapshot (when MarketMind read it, never a trade time)."""
+    that session's), "read 02:56" for a REST snapshot (when MarketMind read it, never a trade time; T-3177: "read Sat
+    01:32" when that is not the session's own day, so a read after midnight is not taken for that session's time)."""
     if at is None:
         return "time unknown"
     day, local = datetime.fromisoformat(session).date(), at.astimezone(IST)
     if source in (WS_SOURCE, WS_LAST_SOURCE, WS_OLD_SOURCE):
         return f"traded {local:%H:%M}" if local.date() == day else f"traded {local.day} {local:%b} {local:%H:%M}"
-    return f"read {local:%H:%M}"
+    return f"read {local:%H:%M}" if local.date() == day else f"read {local:%a} {local:%H:%M}"
 
 
 def _env_float(name: str, default: float) -> float:

@@ -172,16 +172,17 @@ def baseline(conn: sqlite3.Connection, now: datetime) -> dict[str, dict[str, Any
         hi = now - timedelta(days=day)
         for service, duration, status, sampled, unavailable in _http_rows(conn, _stamp(hi - timedelta(hours=1)),
                                                                           _stamp(hi)):
-            row = pooled.setdefault(service, {"durations": [], "rows": 0, "requests": 0.0, "errors": 0})
+            row = pooled.setdefault(service, {"durations": [], "weights": [], "rows": 0, "requests": 0.0, "errors": 0})
             if isinstance(duration, (int, float)):
                 row["durations"].append(float(duration))
+                row["weights"].append(request_weight(sampled))   # T-3019: as the card's own p95 (Operations.summary)
             row["rows"] += 1
             row["requests"] += request_weight(sampled)          # the same reading as Operations.summary
             row["errors"] += counts_as_server_error(status, unavailable)
     out = {}
     for service, row in pooled.items():
         n, requests = row["rows"], row["requests"]
-        out[service] = {"sample_size": n, "p95_ms": nearest_rank(row["durations"], 0.95),
+        out[service] = {"sample_size": n, "p95_ms": nearest_rank(row["durations"], 0.95, row["weights"]),
                         "rate_5xx": round(row["errors"] / requests, 4) if requests else None}
     return out
 

@@ -12,7 +12,7 @@ const at = (hms: string, day = '2026-10-23') => new Date(`${day}T${hms}+05:30`).
 const open = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
   id, status: 'OPEN', tradingsymbol: `${name.replace(/\W/g, '')}SIM`, display_name: `${name} (SIMULATED)`, underlying: name.split(' ')[0], option_type: 'PE',
   kind: 'OPTION', exchange: 'NFO', product: 'NRML', side: 'BUY', quantity: 1500, lots: 3, lot_size: 500, max_quantity: 1500, avg_price: 6.6,
-  ltp: 6.87, pnl: 405, unrealised: 405, gross_since_entry: 405, gross_since_entry_basis: 'Kite mark × quantity', realised: 0, pnl_pct: 4.1,
+  ltp: 6.87, pnl: 405, unrealised: 405, gross_since_entry: 405, open_pnl: 405, gross_since_entry_basis: 'Kite mark × quantity', realised: 0, pnl_pct: 4.1,
   opened_at: at('11:20:00'),
   levels: {status: 'AVAILABLE', stop: 4.05, targets: [8.7, 10.85, 13.3], underlying_invalidation: 520, method: 'atr', config_version: 'levels-v3'},
   risk_now: {stop: 4.05, stop_source: 'MIA_RULE', risk_at_stop: 3825, risk_at_stop_r: 0.9, r_multiple_now: 0.1},
@@ -21,7 +21,7 @@ const open = (id: string, name: string, extra: Record<string, unknown> = {}) => 
   ...extra,
 });
 export const OPEN_A = open('O1', 'KALYANKJIL OCT 530 PE');
-export const OPEN_B = open('O2', 'AXISBANK NOV 1200 PE', {avg_price: 23.5, ltp: 23.1, pnl: -625, unrealised: -625, gross_since_entry: -625, lot_size: 625, quantity: 625, lots: 1,
+export const OPEN_B = open('O2', 'AXISBANK NOV 1200 PE', {avg_price: 23.5, ltp: 23.1, pnl: -625, unrealised: -625, gross_since_entry: -625, open_pnl: -625, lot_size: 625, quantity: 625, lots: 1,
   risk_now: {stop: null, stop_source: null, risk_at_stop: null}, levels: {status: 'UNAVAILABLE', stop: null, targets: [], reasons: ['Orchestrator levels unreachable (simulated)']},
   broker_gtt: null, events: []});
 export const closedLeg = (i: number, day = '2026-10-23', net = 2930.5) => ({

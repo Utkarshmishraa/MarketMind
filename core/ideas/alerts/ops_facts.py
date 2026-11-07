@@ -127,6 +127,51 @@ def report_ops_in(conn, body, now: datetime, bus=None) -> dict:
     return out
 
 
+# T-3186: a day's real capture loss (data_quality.reconcile_day, reconcile/capture-<session>.json) as one critical alert. It
+# says what was lost; nothing restarts (restart_offer False: a lost minute is not brought back by a restart, and the collector
+# is never restarted automatically). It stays until a newer session's check replaces it.
+CAPTURE_CHECK = "capture_check"
+CAPTURE_LOSS = "LOSS"
+
+
+def read_capture(data_dir: Path | None) -> dict | None:
+    """The newest session's capture check, or None."""
+    if data_dir is None:
+        return None
+    try:
+        newest = max((data_dir / "reconcile").glob("capture-*.json"), default=None)
+        body = json.loads(newest.read_text(encoding="utf-8")) if newest else None
+        return body if isinstance(body, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def report_capture_in(conn, body: dict | None, now: datetime, bus=None) -> dict:
+    """One alert per session with a real loss; an older session's alert resolves once a newer check exists."""
+    out = {"fired": 0, "resolved": 0}
+    if not body or not body.get("session"):
+        return out
+    subject = f"capture:{body['session']}"
+    # owner 7 Nov: filled from Kite history (backtest.tools.capture_recover) ends it; what cannot be recovered stays an alert
+    loss = body.get("verdict") == CAPTURE_LOSS and (body.get("recovery") or {}).get("state") != "RECOVERED"
+    if loss:
+        detail = {"service": "collector", "label": LABELS["collector"], "stage": "capture_loss", "kind": "capture",
+                  "restarted": False, "restart_offer": False, "capture": True, "what": str(body.get("plain") or "")[:300],
+                  "session": body["session"]}
+        fact = Fact(kind=SERVICE_DOWN, subject=subject, severity="critical", producer=CAPTURE_CHECK,
+                    producer_ref=f"{CAPTURE_CHECK}:{body['session']}", at=now, category=CATEGORY,
+                    title=str(body.get("plain") or "Data lost")[:200], detail=detail, data_source=CAPTURE_CHECK)
+        if service.report_in(conn, fact, now, bus)["decision"] in NOTIFYING:
+            out["fired"] += 1
+    for row in service.read(conn, open_only=True, now=now, limit=5000):
+        if row.get("producer") == CAPTURE_CHECK and row["subject"] != (subject if loss else None):
+            cleared = Fact(kind=SERVICE_DOWN, subject=row["subject"], severity="critical", producer=CAPTURE_CHECK,
+                           producer_ref="", at=parse_time(row.get("first_fired_at")) or now, status="cleared")
+            if service.report_in(conn, cleared, now, bus)["decision"] == RESOLVE:
+                out["resolved"] += 1
+    return out
+
+
 def read_body(state_dir: Path | None) -> dict | None:
     if state_dir is None:
         return None
@@ -149,6 +194,9 @@ def report_from_watchdog(store, now: datetime, state_dir: Path | None = None) ->
             if not service.has_tables(conn):
                 return {"skipped": "no alert tables"}
             out = report_ops_in(conn, body, now, getattr(store, "change_bus", None))
+            raw = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
+            out["capture"] = report_capture_in(conn, read_capture(Path(raw) if raw else None), now,
+                                               getattr(store, "change_bus", None))
         if out.get("fired") or out.get("resolved"):
             _log.info("service_alerts fired=%s restaged=%s resolved=%s", out["fired"], out["restaged"], out["resolved"])
         return out

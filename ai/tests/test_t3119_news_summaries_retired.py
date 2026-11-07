@@ -6,6 +6,8 @@ from __future__ import annotations
 import sqlite3
 from datetime import UTC, datetime
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -74,3 +76,15 @@ def test_the_embed_route_queues_the_vectors_for_the_jobs_client_only(news, tmp_p
     answer = client.post("/v1/news/embed", headers={"Authorization": f"Bearer {jobs}"})
     assert answer.status_code == 200 and answer.json() == {"status": "OK", "queued": True} and asked == [1]
     assert client.post("/v1/news/summaries", headers={"Authorization": f"Bearer {jobs}"}).status_code in (404, 405)
+
+
+def test_a_row_saved_before_the_retirement_still_reads_t3169(news):
+    """Live 7 Nov: every story saved before T-3119 held ai_summary in its JSON and the contract refused the whole page."""
+    conn, keys, _path = news
+    old = json.loads(conn.execute("SELECT payload_json FROM news_items WHERE dedup_key = ?", (keys[0],)).fetchone()[0])
+    conn.execute("UPDATE news_items SET payload_json = ? WHERE dedup_key = ?", (json.dumps({**old, "ai_summary": None}), keys[0]))
+    conn.commit()
+    page = {**store.page(conn, now=NOW), "writer": "aiad"}
+    assert len(NewsPage.model_validate(page).model_dump(mode="json")["items"]) == 1
+    assert "ai_summary" not in store.get(conn, keys[0])
+

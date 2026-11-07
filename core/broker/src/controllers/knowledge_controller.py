@@ -3,8 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from src.dto.news_consolidated_dto import ConsolidatedNewsCardDTO, StockDeepDiveDTO
-from src.dto.news_dto import DedupeRequest, DedupeResponse, NewsDetailResponse, NewsListResponse
+from src.dto.news_dto import NewsDetailResponse, NewsListResponse
 
 router = APIRouter()
 
@@ -75,7 +74,7 @@ def news(
     limit: int = Query(default=18, ge=1),
     window_hours: int = Query(default=72, ge=24, le=720),
     linked_only: bool = Query(default=False),
-    about: str = Query(default="", max_length=200),
+    about: str = Query(default="", max_length=2000),   # the News card asks once for every symbol you hold or trade
 ) -> NewsListResponse:
     from src.services.news_briefing import push_watch_soon
 
@@ -86,7 +85,7 @@ def news(
         include_us_macro=include_us_macro,
         min_sources=max(1, min(100, min_sources)),
         offset=max(0, offset),
-        limit=min(60, max(1, limit)),
+        limit=min(200 if about else 60, max(1, limit)),
         force=False,
         window_hours=window_hours,
         linked_only=linked_only,
@@ -131,33 +130,6 @@ def _valid_news_payload(payload: dict) -> dict:
     return payload
 
 
-@router.get("/news/consolidated", response_model=list[ConsolidatedNewsCardDTO])
-def news_consolidated(
-    region: str = Query(default="IN"),
-    large_only: bool = Query(default=True),
-    include_us_macro: bool = Query(default=True),
-    min_sources: int = Query(default=2),
-) -> list[ConsolidatedNewsCardDTO]:
-    cards = _facade().NewsConsolidationService.consolidated_cards(
-        region=region,
-        large_only=large_only,
-        include_us_macro=include_us_macro,
-        min_sources=min_sources,
-    )
-    return [ConsolidatedNewsCardDTO(**card) for card in cards]
-
-
-@router.get("/stocks/{ticker}/deep-dive", response_model=StockDeepDiveDTO)
-def stock_deep_dive(
-    ticker: str,
-) -> StockDeepDiveDTO:
-    try:
-        payload = _facade().NewsConsolidationService.stock_deep_dive(ticker=ticker)
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return StockDeepDiveDTO(**payload)
-
-
 @router.get("/news/{item_id}", response_model=NewsDetailResponse)
 def news_item(
     item_id: str,
@@ -176,8 +148,3 @@ def news_item_briefing(item_id: str) -> dict:
     from src.services import news_briefing
 
     return news_briefing.get_briefing(item_id)
-
-
-@router.post("/dedupe", response_model=DedupeResponse)
-def dedupe(payload: DedupeRequest) -> DedupeResponse:
-    return _facade().dedupe_stories(payload)

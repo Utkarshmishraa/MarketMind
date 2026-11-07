@@ -29,7 +29,7 @@ const LEG = {
   kind: 'OPTION', option_type: 'CE', strike: 23450, exchange: 'NFO', side: 'BUY', quantity: 65, lot_size: 65, product: 'NRML',
   avg_price: 519.6, entry_price: 519.6, expiry: '2026-11-23', ltp: 621.75, opened_at: '2026-11-03T08:23:09Z',
   price_at: '2026-11-04T21:26:34Z', price_source: 'KITE_REST_POSITIONS', price_state: 'market closed',
-  gross_since_entry: 6639.75, gross_since_entry_basis: 'ESTIMATE_AVERAGE_ENTRY_NO_FILLS: open quantity x (price - average entry (fills not stored)); before charges',
+  gross_since_entry: 6639.75, open_pnl: 6639.75, gross_since_entry_basis: 'ESTIMATE_AVERAGE_ENTRY_NO_FILLS: open quantity x (price - average entry (fills not stored)); before charges',
   avg_basis: 'KITE_NET_AVERAGE', risk_now: {stop: 594.3, stop_source: 'MIA_RULE', risk_at_stop: -4525.75, r_multiple_now: 1.22},
   levels, level_sources: {mia: {source: 'MIA_RULE', status: 'AVAILABLE', stop: 594.3, targets: levels.targets}},
   events: [

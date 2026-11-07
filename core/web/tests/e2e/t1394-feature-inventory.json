@@ -968,7 +968,8 @@
     {
      "id": "DESK-53",
      "sel": "section[aria-label=\"Day replay\"] >> data-testid=replay-load",
-     "note": "T-1281 / T-1923: Day replay moved from Desk Review to Backtest > Test a day"
+     "absent": true,
+     "retired": "T-3161 (7 Nov 2026): the Day replay read POST /replay/kite, retired by T-2144, so it could never show a report"
     }
    ]
   },

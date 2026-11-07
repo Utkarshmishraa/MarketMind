@@ -34,7 +34,7 @@ from ideas.ideas import backtest_gate, ban_gate, first_sight, index_plan, liquid
 from ideas.ideas.barcache import BarCache, BarCacheStore
 from ideas.ideas.equity import daily_contexts, find_setups
 from ideas.ideas.evidence import compute_outcome, entry_event
-from ideas.ideas.index_targets import NIFTY as NIFTY_TARGET, index_targets
+from ideas.ideas.index_targets import NIFTY as NIFTY_TARGET, IndexTarget, index_targets
 from ideas.ideas.lifecycle import STAGED_FAMILIES, TRACKING_ENDED, Idea, IdeaEvent, stable_id
 from ideas.ideas import my_strategies, paper_trials
 from ideas.ideas import own_levels
@@ -296,6 +296,17 @@ def carry_starts(active_ideas: list[dict], today: date, schedule: shared.session
         ids = (old[2] if old else frozenset()) | {item["idea_id"]}
         out[item["symbol"]] = (min(start, old[0]) if old else start, min(opened, old[1]) if old else opened, ids)
     return out
+
+
+def _index_spots(params: dict) -> dict[str, IndexTarget]:
+    """Root name -> index target. An index card is named by its F&O root ("NIFTY"); its bars live under the target's spot
+    name and token ("NIFTY 50"), which the instrument catalogue does not hold (T-3148, T-3160)."""
+    spots = {NIFTY_TARGET.root: NIFTY_TARGET}
+    try:
+        spots.update({t.root: t for t in index_targets(params.get("staged"))[0]})
+    except Exception:  # noqa: BLE001 - instruments.yaml unreadable: NIFTY 50 only
+        _log.warning("index_targets_unreadable", exc_info=True)
+    return spots
 
 
 def _pass_session(now: datetime, schedule: shared.session.Schedule) -> date | None:
@@ -638,13 +649,14 @@ class IdeasService:
 
     async def _history(self, token: int, interval: str, start: datetime, end: datetime,
                        urgent: bool = True, deadline: float | None = None,
-                       recheck: Callable[[bool], None] | None = None) -> list[Bar]:
+                       recheck: Callable[[bool], None] | None = None, close_reread: bool = False) -> list[Bar]:
         """T-1176: the one bar path (ideas.bar_source): the signal engine's completed 1m bars (resampled) when
         the engine holds the token and covers the window, else the market_data history endpoint. Only the history
         read takes a limiter slot; its typed failures (PermissionError, KiteHistoryError) are unchanged.
         T-1389: with a bars port installed (a Test-a-day sandbox run, ideas.ideas.ports) the recorded day answers
         instead, on the clock seam (no bar after the clock; nothing recorded = ports.DataGap, a KiteHistoryError).
-        T-2638 ``recheck``: market_data's re-adjust read (``bar_source.insight_history``); a recorded day ignores it."""
+        T-2638 ``recheck``: market_data's re-adjust read (``bar_source.insight_history``); a recorded day ignores it.
+        T-3186 ``close_reread``: market_data's settled read of the newest day candles; a recorded day ignores it."""
         port = ports.bars()
         if port is not None:
             return to_bars(await port.candles(token, interval, start, end))
@@ -659,7 +671,8 @@ class IdeasService:
                   if token in getattr(self, "_option_tokens", ()) else {})
         candles = await bar_source.read_candles(token, interval, start, end,
                                                 history=bar_source.insight_history(self.manager.client, before=slot,
-                                                                                  recheck=recheck),
+                                                                                  recheck=recheck,
+                                                                                  close_reread=close_reread),
                                                 engine=self.engine_bars, client=self.manager.client, caller="ideas",
                                                 **option)
         return to_bars(candles)
@@ -756,10 +769,35 @@ class IdeasService:
         in 12 min on 26 Oct). Upserting the overlap fixes that bar; no 450-day refetch."""
         return len(moved) == 1 and moved[0].split(" ", 1)[0] == last.isoformat()
 
-    async def _daily_overlap(self, symbol: str, token: int, start: datetime, end: datetime) -> tuple[list[Bar], bool]:
+    @staticmethod
+    def overlap_readjusted(stored: list[Bar], fetched: list[Bar]) -> bool:
+        """T-3186: a bar whose open moved with its close is a re-adjustment (the T-2053 rule, ``candle_readjusted``): the
+        evening's day candle is later corrected in close and volume alone."""
+        mine = {b.session: b for b in stored}
+        return any(close_moved(mine[b.session].close, b.close) and close_moved(mine[b.session].open, b.open)
+                   for b in fetched if b.session in mine)
+
+    def closes_reread_due(self, latest: dict | None) -> bool:
+        """T-3186: the newest day candles are read once more after the morning login and before the pre-open, because the
+        evening's read can hold the pre-auction close. Due while no scan of that session was made from the settled
+        instant on (a saved scan is the record, so a restart does not read again)."""
+        session = shared.session.day_close_reread_due(self.clock())
+        if session is None:
+            return False
+        if not latest or latest.get("as_of") != session.isoformat():
+            return True
+        return shared.session.day_close_provisional(session, datetime.fromisoformat(str(latest.get("created_at"))))
+
+    async def _daily_overlap(self, symbol: str, token: int, start: datetime, end: datetime,
+                             close_reread: bool = False) -> tuple[list[Bar], bool]:
         """T-2638: (day bars of [start, end], market_data re-adjusted the token). Once per symbol and trading session
         the read is market_data's re-adjust check (fresh from Kite; it drops the token's held days on a moved close);
-        otherwise, and on an unverified day (session None, nothing recorded), the plain read."""
+        otherwise, and on an unverified day (session None, nothing recorded), the plain read. T-3186 ``close_reread``:
+        market_data's settled read, which keeps its own once-per-session mark."""
+        if close_reread:
+            settled_read: list[bool] = []
+            bars = await self._history(token, "day", start, end, recheck=settled_read.append, close_reread=True)
+            return bars, any(settled_read)
         session = shared.session.session_of(clk.now())
         if session is None or self._daily_rechecked.get(symbol) == session:
             return await self._history(token, "day", start, end), False
@@ -774,31 +812,43 @@ class IdeasService:
             self._prev.pop(key, None)
 
     async def refresh_daily(self, symbols: list[str], tokens: dict[str, int], target: date,
-                            recheck: set[str] | None = None) -> None:
+                            recheck: set[str] | None = None, reread_closes: bool = False) -> None:
         """Daily bars of ``symbols`` through ``target``. ``recheck`` names the symbols whose overlap is read fresh
-        once per session (the equities: an index is never re-adjusted); None = every symbol."""
+        once per session (the equities: an index is never re-adjusted); None = every symbol.
+        T-3186 ``reread_closes``: the morning pass (``closes_reread_due``). A symbol that already holds ``target`` is read
+        again as well, indices too, until the pre-open; the symbols not reached wait for the next evening's overlap read.
+        A corrected close replaces that bar alone and drops the contexts built on it, never the series."""
         self.state.update(phase="DAILY_BARS", done=0, total=len(symbols))
         end = session_close_at(target)          # T-360: schedule-driven (official close known)
         readjusted: dict[str, str] = {}
         corrected: dict[str, str] = {}
+        not_reached = 0
         for symbol in symbols:
+            if reread_closes and shared.session.day_close_reread_due(clk.now()) is None:
+                not_reached += 1
+                self.state["done"] += 1
+                continue
             last = await asyncio.to_thread(self.store.last_daily_session, symbol)   # T-564: off the loop
-            if not last or last < target:
+            if not last or last < target or reread_closes:
                 start = shared.session.fetch_start(last - timedelta(days=self.DAILY_OVERLAP_DAYS) if last
                                                    else target - timedelta(days=self.DAILY_HISTORY_DAYS))
                 dropped = False
                 try:
-                    if last and (recheck is None or symbol in recheck):
-                        bars, dropped = await self._daily_overlap(symbol, tokens[symbol], start, end)
+                    if last and (recheck is None or symbol in recheck or reread_closes):
+                        bars, dropped = await self._daily_overlap(symbol, tokens[symbol], start, end, reread_closes)
                     else:
                         bars = await self._history(tokens[symbol], "day", start, end)
                 except KiteHistoryError as exc:   # E-008: keep the stored daily bars; retried on the next scan
                     _log.warning("idea_daily_history_failed symbol=%s error=%s", symbol, exc)
                     bars = []
                 bars = [b for b in bars if b.session <= target]
-                moved = self.readjusted(await asyncio.to_thread(self.store.daily_bars, symbol), bars) if last else []
-                if moved and not dropped and self.close_corrected_only(moved, last):
-                    corrected[symbol] = moved[0]   # the upsert below replaces that one bar
+                held = await asyncio.to_thread(self.store.daily_bars, symbol) if last else []
+                moved = self.readjusted(held, bars)
+                if moved and not dropped and (self.close_corrected_only(moved, last) or (
+                        reread_closes and not self.overlap_readjusted(held, bars))):
+                    corrected[symbol] = moved[-1]   # the upsert below replaces that bar
+                    if reread_closes:
+                        self._drop_daily_contexts(symbol)
                 elif moved or dropped:
                     try:
                         full = await self._history(tokens[symbol], "day", shared.session.fetch_start(
@@ -820,11 +870,16 @@ class IdeasService:
         self.state["daily_readjusted"] = {"session": target.isoformat(), "symbols": readjusted}
         self.state["daily_close_corrected"] = {"session": target.isoformat(), "count": len(corrected),
                                                "sample": dict(sorted(corrected.items())[:5])}
+        if reread_closes:
+            self.state["daily_close_reread"] = {"session": target.isoformat(), "at": clk.now().isoformat(),
+                                                "read": len(symbols) - not_reached, "not_reached": not_reached,
+                                                "corrected": len(corrected)}
         if corrected:
             _log.info("idea_daily_close_corrected symbols=%d session=%s", len(corrected),
                       next(iter(corrected.values())).split(" ", 1)[0])
 
-    async def scan(self) -> dict:
+    async def scan(self, reread_closes: bool = False) -> dict:
+        """The daily ranking. T-3186 ``reread_closes``: the morning pass; the F&O names are read first, the pre-open ends it."""
         async with self.lock:
             self.state.update(state="RUNNING", error=None, started_at=clk.now().isoformat())
             try:
@@ -838,14 +893,20 @@ class IdeasService:
                 index_daily.setdefault("NIFTY_50", 256265)   # NIFTY daily also feeds the regime / backtest gate
                 from ideas.ideas import vix_context
                 index_daily.setdefault(vix_context.DAILY_KEY, vix_context.KITE_TOKEN)   # T-495: card VIX context
-                await self.refresh_daily(symbols + list(index_daily), {**tokens, **index_daily}, target,
-                                         recheck=set(symbols))
+                order = symbols + list(index_daily)
+                if reread_closes:   # the indices and the names ideas act on first: the pre-open may cut the pass short
+                    order = list(index_daily) + sorted(symbols, key=lambda s: (not contracts.get(s), s))
+                await self.refresh_daily(order, {**tokens, **index_daily}, target, recheck=set(symbols),
+                                         reread_closes=reread_closes)
                 self.state.update(phase="RANKING")
                 contexts = await asyncio.to_thread(self._scan_contexts, symbols, target)   # T-564: off the loop
                 ranked = await asyncio.to_thread(rank_universe, contexts, members, params,
                                                  lambda s: contracts.get(s, []))
                 scan = {"scan_id": uuid4().hex, "created_at": clk.now().isoformat(),
                         "as_of": target.isoformat(), "mode": "LIVE", "config_version": params["config_version"],
+                        # T-3186: a same-evening day close may still be the pre-auction price; said, not hidden
+                        "day_close": ("PROVISIONAL" if shared.session.day_close_provisional(target, clk.now())
+                                      else "SETTLED"),
                         "algorithm_version": params["algorithm_version"],
                         "universe": {"name": "NIFTY TOTAL MARKET", "source": UNIVERSE_SOURCE, "members": len(members),
                                      "with_current_bars": len(contexts), "missing_tokens": len(members) - len(symbols)},
@@ -1165,14 +1226,9 @@ class IdeasService:
         tokens = dict((getattr(self, "_catalogue_memo", None) or (None, ({}, {})))[1][0])
         # T-3148: an index card is named by its F&O root (idea.symbol "NIFTY"), its bars and levels are held under the
         # target's spot name ("NIFTY 50"): every NIFTY card read no bars. index_root is the one alias owner.
-        spot_names = {NIFTY_TARGET.root: NIFTY_TARGET.symbol}
-        try:
-            targets = index_targets(params.get("staged"))[0]
-            tokens.update({t.symbol: t.token for t in targets})
-            spot_names.update({t.root: t.symbol for t in targets})
-        except Exception:  # noqa: BLE001 - instruments.yaml unreadable: NIFTY 50 only
-            _log.warning("confirmation_index_targets_unreadable", exc_info=True)
-        tokens.setdefault(NIFTY_TARGET.symbol, NIFTY_TARGET.token)
+        targets = _index_spots(params)
+        spot_names = {root: t.symbol for root, t in targets.items()}
+        tokens.update({t.symbol: t.token for t in targets.values()})
         try:
             vix = vix_context.vix_context(self.store.daily_bars(vix_context.DAILY_KEY), detected)
         except Exception as exc:  # noqa: BLE001 - VIX is one reading of the volatility group: no data, never a stop
@@ -1508,12 +1564,15 @@ class IdeasService:
         A series that cannot be read this pass (failed, or the budget is over) waits for the next pass, never skipping a
         bar. Returns (how many are open, how many alerts the save created)."""
         rows = await asyncio.to_thread(self.store.own_levels_open)
+        spots = _index_spots(params)
         plans: list[tuple[Idea, int, int, int | None, datetime]] = []
         for row in rows:
             try:
                 idea = idea_from_stored(row)
                 start = shared.session.fetch_start(idea.events[-1].at.astimezone(IST).date())
-                held = tokens.get(idea.symbol)
+                # T-3160: an index card is named by its root ("NIFTY"), the catalogue holds no index: no spot series
+                target = spots.get(index_root(idea.symbol))
+                held = target.token if target else tokens.get(idea.symbol)
                 token = held if idea.kind != "OPTION" else int(idea.contract["instrument_token"])
             except (IndexError, KeyError, TypeError, ValueError):
                 continue   # an unreadable record or an unknown session: nothing is decided on a guess
@@ -1524,9 +1583,9 @@ class IdeasService:
         interval = {5: "5m", 15: "15m"}
         requests = [(token, interval[minutes], start) for _, minutes, token, _, start in plans]
         ok = await self._prefetch(requests, now, False, deadline)
-        spots = [(held, "5m", start) for idea, _, _, held, start in plans if idea.kind == "OPTION" and held is not None]
-        if spots:
-            await self._prefetch(spots, now, False, deadline)   # the invalidation exit reads them when present
+        spot_reads = [(held, "5m", start) for idea, _, _, held, start in plans if idea.kind == "OPTION" and held is not None]
+        if spot_reads:
+            await self._prefetch(spot_reads, now, False, deadline)   # the invalidation exit reads them when present
         daily = await asyncio.to_thread(self._daily_many, sorted({p[0].symbol for p in plans if p[0].kind != "OPTION"}))
         moved: list[Idea] = []
         for (idea, minutes, token, held, start), good in zip(plans, ok):
@@ -2800,12 +2859,16 @@ class IdeasService:
         await self._prefetch([(token, "1m", session_start) for _, token, _ in wanted if behind(token)], at, False, deadline)
         nifty_token = indexes.get("NIFTY")
         nifty = self.cache.bars(nifty_token, "1m", session_start) if nifty_token is not None else None
+        # T-3165: the day and week trend reads the stored day candles (the morning's daily refresh), one small read a pass
+        day_keys = {t.root: t.daily_key for t in index_list} if any(s.config["extras"]["day_week_trend"]["enabled"] for s in live) else {}
+        stored = await asyncio.to_thread(self._daily_many, sorted(day_keys.values())) if day_keys else {}
         rows = []
         for root, token, is_index in wanted:
             expiries = [c.expiry for c in contracts.get(root, []) if c.expiry >= day]
+            closed_days = [(b.session, float(b.close)) for b in stored.get(day_keys.get(root), [])] if root in day_keys else None
             rows.append(my_strategies.Row(root, is_index, my_strategies.series_of(
                 self.cache.bars(token, "15m", warm_from), self.cache.bars(token, "1m", session_start), day),
-                min(expiries).isoformat() if expiries else None, token))
+                min(expiries).isoformat() if expiries else None, token, closed_days))
         if self._my_seen and next(iter(self._my_seen.values())).astimezone(IST).date() != day:
             self._my_seen.clear()
         signals, stats = await asyncio.to_thread(my_strategies.scan, settings, rows, nifty, at, self._my_seen)
@@ -3020,7 +3083,10 @@ class IdeasService:
                     continue
                 try:
                     latest = await asyncio.to_thread(self.store.latest_scan)   # T-564: off the loop
-                    if not latest or latest.get("as_of") != self.last_completed_session(self.clock()).isoformat():
+                    if self.closes_reread_due(latest):   # T-3186: Kite's corrected closes, before the pre-open
+                        await self.scan(reread_closes=True)
+                        beat()
+                    elif not latest or latest.get("as_of") != self.last_completed_session(self.clock()).isoformat():
                         await self.scan()
                         beat()
                     started = self.clock()

@@ -36,7 +36,9 @@ invalid schedule refuses startup). On any host (the Windows laptop and the Linux
 - T-1392 Test a day: ``backtest.sandbox.day_runs work`` while a run request waits in the decisions-owned spool (read
   only here), outside the change freeze (shared.session.change_freeze), one run at a time;
 - T-3103 Test a setup: ``backtest.setup_runs work`` the same way: a waiting request, outside the change freeze, never beside
-  a Test-a-day run (a Test-a-day request goes first).
+  a Test-a-day run (a Test-a-day request goes first);
+- T-3186 the day-close re-read: ``backtest.tools.day_close_reread`` inside ``shared.session.day_close_reread_due``, retried
+  until it finishes for the session (it waits for the owner's Kite login; ideas does the same for its store by itself).
 
 Day rules (G8 #20, shared.session only, no weekday arithmetic): "session day" = ``may_be_session`` (a trading day, a
 served special session such as Muhurat, or an UNKNOWN weekday: the holds stay on when the calendar cannot answer); a
@@ -82,6 +84,9 @@ TEST_DAY = ("test_day", [sys.executable, "-m", "backtest.sandbox.day_runs", "wor
 SETUP_TEST = ("setup_test", [sys.executable, "-m", "backtest.setup_runs", "work"])
 # T-2764: one GIFT NIFTY read (market-data's read-only /quote) at a loop.gift_nifty slot (gift_command adds --slot)
 GIFT_NIFTY = ("gift_nifty", [sys.executable, "-m", "jobs.gift_nifty"])
+# T-3186: Kite's corrected day closes into the backtest and replay day stores, after the morning login, before the pre-open
+CLOSE_REREAD = ("day_close_reread", [sys.executable, "-m", "backtest.tools.day_close_reread"])
+CLOSE_REREAD_RETRY_MINUTES = 5   # no login yet (or market-data starting): asked again; a technical wait, no trading value
 
 
 # T-2162: the recorder appends a HEARTBEAT every poll (T-1103; its default --interval is 60 s, recorder_command passes
@@ -151,6 +156,10 @@ class LoopState:
     gift_startup: bool | None = None
     gift_startup_at: datetime | None = None
     gift_running: tuple[str, datetime] | None = None
+    # T-3186: the session whose day closes were read again, the session being read, and the last try
+    close_reread_done: date | None = None
+    close_reread_session: date | None = None
+    close_reread_at: datetime | None = None
 
 
 def session_day(day: date) -> bool:
@@ -326,6 +335,8 @@ def due_actions(now: datetime, state: LoopState, retry_at: datetime | None = Non
         state.aiad_intake_at = now
     if gift_due(now, state) is not None:
         actions.append("gift_nifty")             # T-2764: a fixed GIFT NIFTY read (state.gift_running names it)
+    if close_reread_due(now, state):
+        actions.append("day_close_reread")       # T-3186
     if recording_day(today) and times.recorder is not None:
         starts = state.recorder_starts.get(today, 0)
         start, stop = times.recorder
@@ -335,6 +346,24 @@ def due_actions(now: datetime, state: LoopState, retry_at: datetime | None = Non
     if (test_day_waiting or setup_test_waiting) and not shared.session.change_freeze(now)["held"]:
         actions.append("test_day" if test_day_waiting else "setup_test")
     return actions
+
+
+def close_reread_due(now: datetime, state: LoopState) -> bool:
+    """T-3186: the day-close re-read starts inside ``shared.session.day_close_reread_due`` while it has not finished for
+    that session, every CLOSE_REREAD_RETRY_MINUTES (the job asks market-data: until the owner's login it reads nothing)."""
+    session = shared.session.day_close_reread_due(now)
+    if session is None or session == state.close_reread_done:
+        return False
+    if state.close_reread_at is not None and (now - state.close_reread_at).total_seconds() < CLOSE_REREAD_RETRY_MINUTES * 60:
+        return False
+    state.close_reread_session, state.close_reread_at = session, now
+    return True
+
+
+def close_reread_finished(state: LoopState, code: int) -> None:
+    """T-3186: exit 0 ends it for that session; anything else is tried again while the window lasts."""
+    if code == 0:
+        state.close_reread_done = state.close_reread_session
 
 
 def test_day_waiting() -> bool:
@@ -373,7 +402,7 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
     telemetry = configure("BATCH_SCHEDULER")
     _emit = telemetry.emit
     state = LoopState()
-    commands = dict((BATCH, BAN, AIAD_INTAKE, COMBINED_OI, TEST_DAY, SETUP_TEST, GIFT_NIFTY))
+    commands = dict((BATCH, BAN, AIAD_INTAKE, COMBINED_OI, TEST_DAY, SETUP_TEST, GIFT_NIFTY, CLOSE_REREAD))
     running: dict[str, subprocess.Popen] = {}
     try:
         from jobs.jobs import load_settings
@@ -426,6 +455,8 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
                 continue
             if name == "gift_nifty":
                 gift_finished(state, code, datetime.now(IST))
+            if name == "day_close_reread":
+                close_reread_finished(state, code)
             _emit("scheduler_action_finished", action=name, exit=code)
             if name == "recorder":
                 state.recorder_running = False   # restarted next tick while inside its window

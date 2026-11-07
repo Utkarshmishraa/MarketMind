@@ -7,7 +7,9 @@ from datetime import datetime, time, timedelta
 from typing import Iterable, Optional, Sequence
 
 QUALITY_STATES = ("VALID", "DELAYED", "INCOMPLETE", "SUSPECT", "UNAVAILABLE")
-SEGMENT_FOR_KIND = {"STOCK": "CM_CAS", "INDEX": "INDEX"}     # F&O stocks and NSE indices (config/session_schedule.yaml)
+# F&O stocks, NSE indices and T-3187's stocks without derivatives (config/session_schedule.yaml; that kind's one name is
+# shared.contracts.minute_universe.NON_FNO_KIND)
+SEGMENT_FOR_KIND = {"STOCK": "CM_CAS", "INDEX": "INDEX", "STOCK_NONCAS": "CM_NONCAS"}
 
 
 def _continuous_window(day, kind: str = "STOCK") -> Optional[tuple[time, time]]:

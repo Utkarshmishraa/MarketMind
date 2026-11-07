@@ -377,3 +377,55 @@ def test_a_preset_converts_to_settings_the_engine_accepts():
         settings = af.validate_config(o.engine_settings(cfg, "breakout", "next_open"))
         assert settings["hold"]["horizon"] == "next_open" and settings["timeframe_minutes"] == cfg["tf"]
     assert af.validate_config(o.engine_settings(o.PRESETS["R1"], None, "2"))["ema"]["mode"] == "running"
+
+
+# ------------------------------------------------------------------------------------------------- T-3165: the owner's index rule
+
+def test_t3165_the_true_monthly_is_the_last_expiry_of_its_month_past_the_exit():
+    book = [date(2023, 1, 5), date(2023, 1, 12), date(2023, 1, 25), date(2023, 2, 2), date(2023, 2, 23), date(2023, 3, 29)]
+    assert o.expiry_choice(book, date(2023, 1, 9), date(2023, 1, 11), "monthly") == date(2023, 1, 25)
+    assert o.expiry_choice(book, date(2023, 1, 23), date(2023, 1, 25), "monthly") == date(2023, 2, 23)   # never expires on the exit
+    assert o.expiry_choice(book, date(2023, 1, 9), date(2023, 1, 9), "near") == date(2023, 1, 12)
+
+
+def t3165_rows(days: int, exit_after: int = 2) -> np.ndarray:
+    rows = np.full((2, days, 5), np.nan)
+    for d in range(days - exit_after):
+        rows[:, d] = (1.0, 100.0, 1000.0, 0.5, d + exit_after)
+    return rows
+
+
+def test_t3165_one_position_at_a_time_a_new_contract_only_while_the_trend_still_agrees():
+    signal = np.array([0, 1, 1, 1, 1, 1, 0, -1, -1, 0, 0, 0], dtype=np.int8)
+    rows = t3165_rows(len(signal))
+    assert o.walk_trades(signal, rows, "2", True) == [(1, 0), (4, 0), (7, 1)]   # out on day 3's close, in on day 4; no trade with no signal
+    assert o.walk_trades(signal, rows, "2", False) == [(1, 0), (7, 1)]          # no new contract until the trend has gone away
+
+
+def test_t3165_an_open_exit_frees_that_session_and_a_session_with_no_price_is_skipped():
+    signal = np.ones(6, dtype=np.int8)
+    rows = t3165_rows(6, 1)
+    assert o.walk_trades(signal, rows, "next_open", True) == [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0)]
+    rows[0, 1] = np.nan
+    assert o.walk_trades(signal, rows, "next_open", True)[:2] == [(0, 0), (2, 0)]
+
+
+def test_t3165_the_signal_of_a_day_knows_only_candles_closed_before_it():
+    days = session_days(400)
+    closes = [(d, 1000.0 + i) for i, d in enumerate(days)]
+    plain = o.trend_signal(closes, days, ("EMA", 9, 20))
+    future = [(d, c if i < 300 else 1.0) for i, (d, c) in enumerate(closes)]   # a crash from session 300 on
+    crashed = o.trend_signal(future, days, ("EMA", 9, 20))
+    assert plain[-1] == 1 and (plain[:301] == crashed[:301]).all() and crashed[-1] != 1
+    assert (plain[:5] == 0).all()   # too few candles: no trade, never a pass
+
+
+def test_t3165_rupees_a_lot_falling_quarters_and_the_worst_trade():
+    days = session_days(70)
+    rows = np.full((2, 70, 5), np.nan)
+    rows[0, 3] = (5.0, 500.0, 1000.0, 4.0, 4)
+    rows[1, 10] = (-20.0, -200.0, 1000.0, -21.0, 11)
+    words = np.array(["down"] * 70, dtype=object)
+    r = o.read_trades([(3, 0), (10, 1)], rows, days, words, 180.0)
+    assert r["n"] == 2 and r["rupees_mean"] == 150 and r["rupees_mean_less_benchmark"] == -30 and r["by_side"]["PE"]["rupees_mean"] == -200
+    assert r["worst_trade"]["rupees"] == -200 and r["worst_trade"]["side"] == "PE" and r["quarters"]["down"]["n"] == 2 and r["worst_fall_rupees"] == -200

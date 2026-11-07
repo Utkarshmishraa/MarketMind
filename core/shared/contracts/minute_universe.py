@@ -13,6 +13,11 @@ it, and the caller names its input, because they legitimately differ by up to a 
   * the live Kite instrument master market-data caches (``master_fno_underlyings``): the collector's pinned core set
     at connect (T-1314), which must follow today's list and cannot depend on the replay data folder.
 Same input, same set: both callers apply this one function (core/collector/tests/test_t2280_fno_underlyings.py).
+
+T-3187: ``recorded_non_fno_stocks`` is the other list of the archive's folder, the stocks of the recorded daily universe
+without derivatives (the replay's screen reads their 1-minute bars; live never recorded them before T-3050). Their files
+carry the header kind ``NON_FNO_KIND``, never ``STOCK``: the collector pins every ``STOCK`` file of this folder on the
+socket at connect (collector.load_universe), and these stocks trade to the CM_NONCAS close, not CM_CAS's.
 """
 from __future__ import annotations
 
@@ -27,6 +32,8 @@ from shared.contracts.kite_names import INDEX_SPOT_NAMES, index_spot_name
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its folder (core/replay_lab/data)
 
 CATALOGUE_FILE = BACKTEST_DATA_DIR / "catalogue" / "nfo_options.json"
+DAY_DIR = BACKTEST_DATA_DIR / "universe" / "day"
+NON_FNO_KIND = "STOCK_NONCAS"   # T-3187: data_quality.validate.SEGMENT_FOR_KIND reads it as the CM_NONCAS segment
 SECTOR_INDICES = ("NIFTY 50", "NIFTY BANK", "NIFTY AUTO", "NIFTY FIN SERVICE", "NIFTY FMCG", "NIFTY IT",
                   "NIFTY MEDIA", "NIFTY METAL", "NIFTY PHARMA", "NIFTY PSU BANK", "NIFTY PVT BANK", "NIFTY REALTY",
                   "NIFTY ENERGY", "NIFTY INFRA", "NIFTY COMMODITIES", "NIFTY CONSUMPTION", "NIFTY HEALTHCARE",
@@ -74,3 +81,25 @@ def minute_history_symbols(catalogue: Path | None = None, day: date | None = Non
     stems = {name.replace(" ", "_"): "STOCK" for name in fno_underlyings(catalogue, day)}
     stems.update({name.replace(" ", "_"): "INDEX" for name in SECTOR_INDICES})
     return stems
+
+
+def recorded_non_fno_stocks(day_dir: Path | None = None, catalogue: Path | None = None) -> dict:
+    """T-3187: {"stocks": {symbol: instrument token stamped in its daily file}, "unreadable": [file stems]} of the
+    recorded daily universe (``universe/day``) less the F&O underlyings and the indices. A stock stays whatever its
+    turnover: the replay's floors are judged per day, and today's floors would drop names it read then (2 Nov run: DBL,
+    VESUVIUS). Raises like ``fno_underlyings`` when the catalogue cannot be read: without it no one can tell which stocks
+    have no derivatives."""
+    fno = fno_underlyings(catalogue)
+    stocks: dict[str, int] = {}
+    unreadable: list[str] = []
+    for path in sorted(Path(day_dir or DAY_DIR).glob("*.json")):
+        try:
+            body = json.loads(path.read_text(encoding="utf-8"))
+            symbol, token = str(body["symbol"]), int(body["instrument_token"])
+        except (OSError, ValueError, KeyError, TypeError):
+            unreadable.append(path.stem)
+            continue
+        if symbol in fno or symbol in _INDEX_SPOTS or symbol == "INDIA VIX" or symbol.startswith("NIFTY "):
+            continue
+        stocks[symbol] = token
+    return {"stocks": stocks, "unreadable": unreadable}

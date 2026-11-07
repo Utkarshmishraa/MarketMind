@@ -15,7 +15,7 @@ const RETIRED = ['paperView', 'paperIdeasUrl', 'paperIdeaTime', 'paperLedgerHref
   'outcomesFail', 'quietFail'];   // T-2558: a failed Review read is the shared ReadError (components/ui/ReadError)
 const DRAWN = ['SECTIONS', 'sectionFromSearch', 'outcomesView', 'quietView', 'flawsView', 'candidatesView',
   'CANDIDATE_TEXT', 'alertsView', 'alertsCsvHref', 'watchingView', 'testDayView', 'testDaySteps', 'testDayLatest', 'testDayNoRun',
-  'testDayBanner', 'TEST_DAY_TEXT', 'REPLAY_TFS', 'REPLAY_TEXT', 'replayDefaultDate', 'replayBars', 'replayDetail', 'replaySummary'];
+  'testDayBanner', 'TEST_DAY_TEXT'];
 
 describe('desk-review.js retired views (T-1935)', () => {
   it('no longer exports the views nothing draws', () => {

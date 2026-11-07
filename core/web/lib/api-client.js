@@ -95,7 +95,8 @@ export async function getMarketNews({ offset = 0, limit = 60, refresh = false, w
     ...(about ? {about} : {}),
     min_sources: '1',
     offset: String(Math.max(0, Number(offset) || 0)),
-    limit: String(Math.max(1, Math.min(60, Number(limit) || 60))),
+    // a read about named symbols (the News card of your positions and holdings) may hold more than one page of the feed
+    limit: String(Math.max(1, Math.min(about ? 200 : 60, Number(limit) || 60))),
     refresh: String(Boolean(refresh)),
   });
   const response = await tracedFetch(`/api/broker/news?${params.toString()}`, { cache: 'no-store', signal });

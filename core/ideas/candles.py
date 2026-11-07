@@ -252,6 +252,7 @@ async def fetch_zerodha_candles(
     *,
     strict: bool = False,
     recheck: Callable[[bool], None] | None = None,
+    close_reread: bool = False,
     caller: str | None = None,
 ) -> list[Candle]:
     """Fetch and parse historical candles through the shared Insight data service (the one Kite history gateway).
@@ -265,7 +266,8 @@ async def fetch_zerodha_candles(
     T-2638 ``recheck``: the read is market_data's re-adjust check (``recheck=true``: the range read fresh from Kite once
     per token, interval and trading session there, T-2636); the callable receives the body's ``readjusted`` (market_data
     saw a held close move and dropped the token's held days) once the read succeeded. T-3051 ``caller``: the read's caller
-    tag when it is not this module's bulk one (market-data's Kite lane follows the tag, kite_limits.yaml ``lanes``)."""
+    tag when it is not this module's bulk one (market-data's Kite lane follows the tag, kite_limits.yaml ``lanes``).
+    T-3186 ``close_reread``: market_data's settled read of the newest day candles (``recheck`` gets its ``readjusted``)."""
     zerodha_interval = _INTERVAL_MAP.get(interval, interval)
     interval_minutes = _INTERVAL_MINUTES.get(interval, 1)
 
@@ -274,7 +276,9 @@ async def fetch_zerodha_candles(
     to_str = to_dt.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S")
 
     params: dict[str, str] = {"from": from_str, "to": to_str}
-    if recheck is not None:
+    if close_reread:
+        params["close_reread"] = "true"
+    elif recheck is not None:
         params["recheck"] = "true"
 
     try:

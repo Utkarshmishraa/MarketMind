@@ -37,7 +37,7 @@ export const LAYOUT = deepFreeze({
       "density",
       "version"
     ],
-    "_tabChars": "T-2574: the most characters of page-tab labels the header draws in its row (Backtest's five tabs, 45 characters, fit at 1366 x 768; System's six, 71, made the header 1,503 px wide). A page whose tabs need more keeps the open tab and, in order, every tab that still fits; the rest are links in a More menu at the end of the row. Rule: components/shell/nav.js foldTabs. T-3103: 56 = Backtest's six tabs: at 1366 they take the header's second row beside the chips and the clock, each drawn in full.",
+    "_tabChars": "T-2574: the most characters of page-tab labels the header draws in its row (Backtest's five tabs, 45 characters, fit at 1366 x 768; System's six, 71, made the header 1,503 px wide). A page whose tabs need more keeps the open tab and, in order, every tab that still fits; the rest are links in a More menu at the end of the row. Rule: components/shell/nav.js foldTabs. T-3103: 56 = Backtest's six tabs, each drawn in full; T-3185: at 1366 they share the one row with the chips and the clock (fold below).",
     "tabChars": 56,
     "_chipCh": "T-2866 (live 5 Nov: at 1366 the header was one row while the status chips said 'Session …' / 'Kite …', then wrapped to two rows when their words arrived and pushed the Market strip and the page down 17 px, CLS 0.15-0.22): the least width of each status chip in characters, its usual words (phase 'IN SESSION · 3 h 19 min left' / 'CLOSED · opens in 14 h 59 min': T-2970, 7ch held only 'CLOSED' and the chip widened after load, header CLS 0.0039; kite 'Kite OK until 06:00', data 'Prices closed · capture OK', risk '3 open · ₹33,524 at stops'; T-2970: kite 16 and risk 20 were a few px short of those words (measured 127 / 168 px in 122 / 153 px), ready = 'Ready', whose loading frame is '…'), so the first frame takes the room the answer takes and the header settles once. Rule: components/shell/Shell.module.css .chip[data-chip].",
     "chipCh": {
@@ -45,7 +45,29 @@ export const LAYOUT = deepFreeze({
       "kite": 17,
       "data": 22,
       "ready": 7,
-      "risk": 22
+      "risk": 22,
+      "phaseShort": 13,
+      "kiteShort": 9,
+      "dataShort": 12,
+      "readyShort": 8,
+      "riskShort": 15
+    },
+    "_fold": "T-3185 (owner 7 Nov: at 1366 the chips dropped to a second header row and the page started low): from oneRowFrom the header is one row. Each number is the window width BELOW which that step applies, so words give way in a fixed order: shortMost = the Session, Data and Ready chips use their short words; shortAll = Kite and Open risk too; navWords = the page links lose their icons; navIcons = the page links are icons, the open page keeps its word; noBrand = the name goes. few = a page with few tabs, tight = a page with many (Strip.jsx data-fit). A chip's full words stay its title and a page's name stays its link's accessible name. Applied by the @media rules of components/shell/Shell.module.css (a media query cannot read a token; tests/t3185-header-one-row.test.jsx holds them equal). A row with more than the usual words still wraps rather than cuts.",
+    "fold": {
+      "oneRowFrom": 1280,
+      "few": {
+        "shortMost": 1810,
+        "shortAll": 1600,
+        "navWords": 1440,
+        "noBrand": 1320
+      },
+      "tight": {
+        "shortMost": 2100,
+        "shortAll": 1900,
+        "navWords": 1720,
+        "navIcons": 1580,
+        "noBrand": 1380
+      }
     }
   },
   "marketPanel": {
@@ -60,10 +82,11 @@ export const LAYOUT = deepFreeze({
   "ticker": {
     "_about": "T-2116 (owner 29 Oct) / T-2764 (owner 4 Nov): the index part of the market strip, one static row that wraps to another line inside the strip when its items do not fit (never moving, never cut; T-2767 deleted the old moving loop). indexGap = px between two indices (T-2580: on the 4 px spacing step).",
     "indexGap": 8,
-    "_cellCh": "the widest value of each index cell in characters (last 54,925.70; change ▼ −0.54%; age 1 min; T-2580: ONE age cell for the whole row, each index's own age is its title), so a placeholder that becomes a price never moves the row (no layout shift)",
+    "_cellCh": "changeBare = the change cell without its arrow (T-3185: below 1520 the + or - already says the direction); the widest value of each index cell in characters (last 54,925.70; change ▼ −0.54%; age 1 min; T-2580: ONE age cell for the whole row, each index's own age is its title), so a placeholder that becomes a price never moves the row (no layout shift)",
     "cellCh": {
       "last": 9,
       "change": 8,
+      "changeBare": 6,
       "age": 5
     },
     "_shortNames": "T-2580 (lead 31 Oct): the strip shows each index by a short plain name (key = the index symbol the strip reads; INDIAVIX = India VIX), so the five indices fit one static row at 1920; the full name is the row's title and the name cell's accessible name. A symbol not listed shows its full name.",

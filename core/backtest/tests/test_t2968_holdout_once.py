@@ -36,7 +36,9 @@ def test_a_spent_holdout_stays_spent_in_a_new_folder_and_any_checkout(tmp_path):
 
 def test_the_holdouts_already_read_are_in_the_committed_ledger(tmp_path):
     for name in ("t2954_variant_search_preregistration.json", "t2882_gap_day_plan_preregistration.json",
-                 "t2737_owner_pattern_preregistration.json", "t2736_preregistration.json"):
+                 "t2737_owner_pattern_preregistration.json", "t2736_preregistration.json",
+                 "t2908_gift_gap_preregistration.json"):   # T-2908: read 7 Nov 2026
         assert marker(STUDIES / name, tmp_path / name).exists(), name
-    assert not marker(STUDIES / "t2908_gift_gap_preregistration.json", tmp_path / "gift").exists()
+    (tmp_path / "never_read.json").write_text("{}", encoding="utf-8")
+    assert not marker(tmp_path / "never_read.json", tmp_path / "other").exists()
     assert (holdout_once.Path(holdout_once.__file__).resolve().parents[1] / "holdout_spent.jsonl").is_file()

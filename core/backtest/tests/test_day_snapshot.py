@@ -179,6 +179,15 @@ def test_day_snapshot_manifest_reports_coverage_and_gaps(fixture_day):
     assert "CLEAR" not in json.dumps(m)
 
 
+def test_no_data_folder_says_only_that_nothing_was_checked(fixture_day, tmp_path):
+    """T-3186: DATA_DIR_UNSET came with a false "OPTION_BARS_MISSING, 93 of 93": nothing had looked for the bars."""
+    m = day_snapshot.snapshot_day(date.fromisoformat(D), tmp_path / "nodata", fixture_day["orch"],
+                                  tracker_db=fixture_day["tracker"], data_dir=None, now=AFTER_CLOSE)
+    codes = {g["code"] for g in m["gaps"]}
+    assert "DATA_DIR_UNSET" in codes
+    assert not codes & {"OPTION_BARS_MISSING", "OPTION_CONTRACT_UNCOVERED"}
+
+
 def test_day_snapshot_says_partial_before_the_close_and_missing_stores(fixture_day, tmp_path):
     m = day_snapshot.snapshot_day(date.fromisoformat(D), tmp_path / "early", fixture_day["orch"],
                                   tracker_db=tmp_path / "absent.sqlite3", data_dir=fixture_day["data"],

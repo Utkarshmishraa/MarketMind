@@ -26,7 +26,7 @@ def service_with(tmp_path, monkeypatch, stored: list[Bar], kite_series):
     service.store.replace_daily_bars("SPLITCO", stored)
     calls = []
 
-    async def history(token, interval, start, end, recheck=None):
+    async def history(token, interval, start, end, recheck=None, close_reread=False):
         calls.append((start.date(), end.date()))
         return [b for b in kite_series if start.date() <= b.session <= end.date()]
     monkeypatch.setattr(service, "_history", history)

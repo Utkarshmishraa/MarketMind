@@ -94,7 +94,7 @@ def test_the_alert_history_body_is_encoded_off_the_loop_with_the_same_bytes(monk
     from ideas.alert_history_router import build_router
 
     class History:
-        def day(self, day):
+        def day(self, day, *_args):
             return BIG
 
     app = FastAPI()

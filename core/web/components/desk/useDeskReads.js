@@ -27,7 +27,7 @@ export function useDeskReads({outcomes = false} = {}) {
   // T-2394: the index watch row's live index price is the shell's ONE /api/market/indices read (a reader: no timer here)
   const indices = useMarketIndices();
   const session = useShellSession();
-  // the exchange days of the shell's config/context read (carried ideas' next session and days to expiry, Day replay)
+  // the exchange days of the shell's config/context read (carried ideas' next session and days to expiry)
   const sessionDays = useServedSchedule()?.session_days?.days || null;
   const seen = useRef(new Map());   // the last /monitor row of each position seen while open (the after-close review)
   const by = Object.fromEntries(NAMES.map((n, i) => [n, queries[i]]));

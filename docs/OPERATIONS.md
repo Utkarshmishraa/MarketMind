@@ -44,6 +44,8 @@ describe the retired WSL layout and are kept as history until each section is re
   the one before it ends, under its own timeout; a failed job is recorded and the chain goes on. A non-trading day has
   no session, so no chain.
 - **What still waits.** Only the jobs that read the day's daily candles (`vix_history`, `replay_universe`) wait inside the chain until the day bars are final (`not_before: day_bars_final`, about 16:05).
+  That is only "prices have stopped": **an evening's day close is provisional** (T-3186; 6 Nov: 193 of 223 names held the pre-auction price, Kite's final close seen next morning, time unknown). After the morning Kite login and before the pre-open the corrected closes come in by themselves, nothing to run: ideas re-reads `idea_daily_bars` (System field `daily_close_reread`, the saved scan's `day_close`), the jobs loop's `day_close_reread` re-reads `backtest/day` and `universe/day` (progress in `backtest/day_close_reread.json`, retried every 5 min until the login). Both share market-data's one settled read per token (about 750 Kite reads); a corrected close keeps every held bar. Login after the pre-open: the next evening's chain corrects it instead.
+  **Capture check and recovery** (T-3186): `live_reconcile` also writes `reconcile/capture-<session>.json` (indices, F&O stocks, stream-only stocks, options; System > Data shows it). `capture_recover` then fills what is missing from Kite history into `minute_history`, by itself (no read when nothing is lost, at most 100 a run, never in the change freeze, after the next login when Kite is out). A loss still not recovered is one critical alert; nothing restarts.
   The heavy jobs (`hold: night`) never start inside the 08:45-15:45 market-day hold. Why the night times went: see the
   header of `core/config/batches.yaml` (office hours replaced by the owner's 26 Oct decision; one job at a time, so no
   shared Kite history budget; the Kite token is safest the same evening).
@@ -940,8 +942,7 @@ registered in the settings registry; `enabled: false` switches it off). Each cau
 alert budget; a near-stop warning after the Tracker's STOP_NEAR is merged, not repeated. Causes without data (no bars, no
 invalidation level) are listed under `early_exit.not_evaluated` in `/api/ideas/monitor`, never shown as "all clear".
 The bar source must be registered once (`early_exit.set_bars_source`, see `543472879:docs/designs/T-331-early-exit.md`). Evidence of
-usefulness: `python -m backtest.tools.early_exit_study --sessions ... --out local-data/reports/14-early-exit-study.md`
-(read-only; run it on the machine with the replay cache).
+usefulness: `docs/reviews/2026-10/14-early-exit-study.md` (the tool that wrote it was retired, T-3170).
 
 ## Engine leftovers, optional filters and scanner universe (T-280, T-281, T-303, T-306; all observe-only, UNPROVEN)
 

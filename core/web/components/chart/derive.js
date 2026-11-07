@@ -52,7 +52,10 @@ export function deriveChart({
   const levelLines = buildLevelLines(payload?.levels, { candles: closed, visible })
     .filter(l => groupsOn[l.group]);
   const closeLines = groupsOn.prev === false ? [] : closeMarks(closed, zones, timeframe);
+  // Owner 7 Nov: a trend line means something on the underlying, not on an option's premium, which also moves with time and IV
+  const onPremium = Boolean(view.option && view.basis === 'premium');
   const trend = groupsOn.trend === false ? {lines: [], reason: '', notes: []}
+    : onPremium ? {lines: [], reason: 'Drawn on the underlying only, not on an option premium.', notes: []}
     : trendLines(payload?.levels?.swings, closed, {currentTime: !weekly && forming ? Number(forming.time) : null, daily: !intraday});   // T-1029
   const fills = fillsForTrade(journal?.items, view.trade);
   const journalOk = journal?.status === 'AVAILABLE';

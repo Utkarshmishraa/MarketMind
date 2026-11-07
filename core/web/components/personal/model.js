@@ -23,7 +23,8 @@ import {exactMoney, fixed, sentenceMoney, signedNumber} from '@/lib/ui-core/mone
 const {carryWords} = carryWordsModule;
 
 const num = v => (isNum(v) ? Number(v) : null);
-const openPnlOf = p => num(p?.gross_since_entry);
+// T-3177: an open row's figure is open quantity x (LTP - average), Kite's row once its book has no sales on the row
+const openPnlOf = p => num(p?.open_pnl);
 const openPnlSnapshot = positions => {
   const open = positions.filter(p => p?.status === 'OPEN');
   const values = open.map(openPnlOf);
@@ -345,6 +346,9 @@ export function stripFigures({day, positions, sync, asOf, now = Date.now(), stal
   const marketClosed = Boolean(market?.closed);
   const stale = !marketClosed && isNum(age) && isNum(staleSeconds) && age > Number(staleSeconds);
   const out = {lastSync, age, stale, marketClosed, marketTitle: market?.title || '', asOf, ...(reading.title ? {ageTitle: reading.title} : {})};
+  // T-3177: the session the figures belong to (the Tracker's day.view, from shared.session) and where the prices come from
+  out.view = day?.view || null;
+  out.pricesRead = day?.view?.price_basis ? `Prices: ${day.view.price_basis}${day.view.price_time ? ` · ${day.view.price_time}` : ''}` : '';
   const dayKey = new Date(Number(now) + 330 * 60_000).toISOString().slice(0, 10);
   const closedToday = (Array.isArray(positions) ? positions : []).filter(p => {
     if (p?.status !== 'CLOSED') return false;
@@ -570,8 +574,22 @@ export function openCardView(p = {}, ctx = {}, chip = {}) {
     now: {text: isNum(p.ltp) ? exactMoney(p.ltp) : DASH, stale: Boolean(priceStatus.stale),
       title: titleJoin(isOption(p) ? 'Premium now' : 'Price now', priceStatus.closed && priceStatus.title ? null : priceStatus.text, priceStatus.title)},
     stop, risk: riskWords(stop.risk), atOpen: atOpenText(p.at_open, p), chips: cardChips(p, ctx, chip),
-    pnl: pnlEstimate(p),
+    pnl: pnlEstimate(p), booked: bookedWords(p, ctx.strip?.view),
   };
+}
+
+/** T-3177: what the page's figures are called: "Today", or off-market and before the open the session they belong to. */
+export const figuresDay = view => (view?.is_today === false && view.words ? view.words : 'Today');
+
+/**
+ * T-3177: the money this open leg already booked from lots sold, in words (it is not in the open figure, and never lost).
+ * `booked_today` is the session of the leg's last fills read: today's only while the page's figures are today's.
+ */
+export function bookedWords(p = {}, view = null) {
+  const latest = num(p.booked_today) ?? 0, older = num(p.booked_earlier) ?? 0;
+  const today = view?.is_today === false ? 0 : latest, earlier = view?.is_today === false ? latest + older : older;
+  const parts = [today ? `${sentenceMoney(today)} today` : '', earlier ? `${sentenceMoney(earlier)} earlier` : ''].filter(Boolean);
+  return parts.length ? `booked ${parts.join(', ')}` : '';
 }
 
 /** Owner 5 Nov 2026: a leg whose fills were never stored has its P&L ESTIMATED by the trades service from the average
@@ -782,6 +800,12 @@ export function kiteReconcile(kiteBody, positionsBody, read = {}) {
   if (read?.error) {
     return notNow('Reconcile: Kite not read now', `The latest Kite positions read failed (${read.error})${readAt ? `; the last good read was at ${istHM(readAt)}` : ''}. Nothing is compared until Kite answers again; reconnect Kite in Settings if this continues.`);
   }
+  // T-3177 (owner 7 Nov 07:15: "match" while Kite's own book had reset to +29,073): a kept answer past its session's own
+  // day is the last known book, not what Kite shows now, so nothing is compared with it (the broker says which)
+  if (kiteBody.book_current === false) {
+    const when = kiteBody.as_of ? `${istDateWeekday(istDay(kiteBody.as_of))} ${istHM(kiteBody.as_of)}` : UNKNOWN;
+    return notNow(`Reconcile: Kite not read since ${when}`, `The last Kite read was at ${when}, on the book of ${kiteBody.book_session || 'an earlier session'}. Kite resets its book for the next session, so its screen may now show only the open lots; nothing is compared until the next read, at your Kite login or the pre-open.`);
+  }
   if (readAt && miaDay && istDay(readAt) !== miaDay) {
     return notNow('Reconcile: not comparable', `Kite's last read is from ${istDay(readAt)} and your trade record's day is ${miaDay}: different sessions are never compared.`);
   }
@@ -797,12 +821,11 @@ export function kiteReconcile(kiteBody, positionsBody, read = {}) {
   for (const it of Array.isArray(positionsBody?.items) ? positionsBody.items : []) {
     if (String(it?.status || '').toUpperCase() !== 'OPEN' || !it.tradingsymbol) continue;
     if (isNum(it.ltp)) live[String(it.tradingsymbol).toUpperCase()] = Number(it.ltp);
-    // MIA's open legs at the SAME live price (the Tracker's day total uses its own, older price), with what the leg
-    // already booked. T-3043 (live 6 Nov: "Δ ₹14,600", exactly M&M 3150 CE: 200 of 400 sold at 135 from an entry at 62, the
-    // rest still open): Kite's P&L counts lots sold; day_net.closed_gross holds fully closed legs only, so a part exit was
-    // on Kite's side alone.
+    // MIA's open legs at the SAME live price (the Tracker's day total uses its own, older price). T-3043 (live 6 Nov:
+    // "Δ ₹14,600", exactly M&M 3150 CE: 200 of 400 sold at 135, the rest open): Kite's P&L counts lots sold; T-3177:
+    // those part exits are in day.kite_book.booked, with the closed legs, for the session Kite's book is on.
     if (isNum(it.ltp) && isNum(it.avg_price) && isNum(it.quantity)) {
-      miaOpen += (num(it.realised) ?? 0) + (Number(it.ltp) - Number(it.avg_price)) * Math.abs(Number(it.quantity)) * (String(it.side).toUpperCase() === 'SELL' ? -1 : 1);
+      miaOpen += (Number(it.ltp) - Number(it.avg_price)) * Math.abs(Number(it.quantity)) * (String(it.side).toUpperCase() === 'SELL' ? -1 : 1);
     } else miaOpenKnown = false;
   }
   const bySymbol = {};
@@ -820,10 +843,10 @@ export function kiteReconcile(kiteBody, positionsBody, read = {}) {
       sold: isNum(r.sell_quantity) ? Number(r.sell_quantity) : null, repriced: atLive !== pnl,
       overnight: isNum(r.overnight_quantity) ? Number(r.overnight_quantity) : null};
   }
-  // T-2260: MIA's side is the day net (DAY_NET_V2: each leg from its own entry / average price, Kite's own basis), so a
-  // carried position is compared too (before, MIA marked it from the previous close and the pill said "not comparable")
-  const dn = positionsBody?.day?.day_net || {};
-  const miaTotal = isNum(dn.closed_gross) && miaOpenKnown ? Number(dn.closed_gross) + miaOpen : isNum(dn.gross) ? Number(dn.gross) : null;
+  // T-2260: a carried position is compared too. T-3177: MIA's side is the Tracker's figure for Kite's book (kite_book:
+  // booked in that book's session + open lots), never the off-market day net of a session the book has left.
+  const book = positionsBody?.day?.kite_book || {};
+  const miaTotal = isNum(book.booked) && miaOpenKnown ? Number(book.booked) + miaOpen : isNum(book.gross) ? Number(book.gross) : null;
   if (miaTotal == null) return {state: 'unavailable', bySymbol, kiteTotal, text: `Reconcile: ${UNAVAILABLE}`, title: 'The day total in your trade record is not read yet.'};
   const diff = miaTotal - kiteTotal;
   const tolerance = 1 + rows.length * 0.5;   // rupee rounding only: both sides now use the same prices
@@ -862,7 +885,7 @@ export function kiteBreakdown(reconcile, positionsBody) {
     if (!p?.tradingsymbol) continue;
     const open = String(p.status).toUpperCase() === 'OPEN';
     if (!open && date && p.closed_at && istDay(p.closed_at) !== date) continue;
-    const realised = num(p.realised) ?? (open ? 0 : num(p.gross_pnl));
+    const realised = (open ? num(p.booked_today) : num(p.realised)) ?? (open ? 0 : num(p.gross_pnl));
     const unrealised = open && isNum(p.ltp) && isNum(p.avg_price) && isNum(p.quantity)
       ? (Number(p.ltp) - Number(p.avg_price)) * Math.abs(Number(p.quantity)) * (String(p.side).toUpperCase() === 'SELL' ? -1 : 1) : open ? null : 0;
     rowFor(String(p.tradingsymbol).toUpperCase()).legs.push({id: p.id, state: open ? 'Open' : 'Closed',

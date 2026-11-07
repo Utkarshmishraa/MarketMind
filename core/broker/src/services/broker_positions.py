@@ -11,6 +11,7 @@ Unknown numbers stay ``None`` (T-154), never 0. A Kite 403 means this machine's 
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import logging
@@ -667,28 +668,49 @@ def order_history(order_id: str, client: httpx.Client | None = None) -> dict:
 # T-2434 step 2: the last good positions answer and when it was read. While both markets are closed (shared.session's
 # quiet spell: NSE / BSE, the only exchanges counted since step 1) a position cannot change, so an answer read after
 # the close that began the spell is served again, labelled with its read time, and Kite is not called.
+# T-3177 (owner 7 Nov 07:15: the page said "match" on an answer read at 01:32 while Kite's own book had reset): a position
+# cannot change off-market but Kite's BOOK can: its morning reset drops the sales and moves the rows onto the open lots,
+# at a time its docs do not give. So a new login always reads again (a token Kite no longer accepts cannot read at all,
+# which the morning's expired session is), and a kept answer says whether it can still stand for Kite's book now:
+# ``book_current`` only on the calendar day of its own session, or of a read made on a new login that day (that read is
+# of the book after the reset); otherwise it is the last known book, never "now".
 _kept: dict = {}
 _kept_lock = threading.Lock()
 
 
 def positions(client: httpx.Client | None = None, *, now: datetime | None = None) -> dict:
     """Normalised net and day positions. Raises KiteUnconfigured / KiteSessionInvalid / KiteUnavailable.
-    Off-market (both markets closed, shared.session.quiet_since) the last answer read since that close is returned
-    with ``kept`` true and its own ``as_of``, without a Kite call; in session every call reads Kite (freshness rules)."""
+    Off-market (both markets closed, shared.session.quiet_since) the last answer read since that close and on the same
+    login is returned with ``kept`` true and its own ``as_of``, without a Kite call; in session every call reads Kite
+    (freshness rules). ``book_session`` / ``book_current``: see T-3177 above."""
     from src.services import market_state_service
     wall = now or datetime.now(timezone.utc)
     quiet = market_state_service.quiet_since(wall)
     with _kept_lock:
         kept = dict(_kept)
-    if quiet is not None and kept and kept["read_at"] >= quiet:
-        return {**kept["body"], "kept": True,
+    login = _login_mark()
+    if quiet is not None and kept and kept["read_at"] >= quiet and kept["login"] == login:
+        session = market_state_service.session_of(kept["read_at"])
+        return {**kept["body"], "kept": True, "book_session": session.isoformat() if session else None,
+                "book_current": wall.astimezone(IST).date() == session or (
+                    kept["new_login"] and wall.astimezone(IST).date() == kept["read_at"].astimezone(IST).date()),
                 "kept_reason": f"markets closed since {quiet.isoformat()}: the answer read at "
                                f"{kept['body']['as_of']} is served without a new Kite read (T-2434)"}
     body = _read_positions(client)
     with _kept_lock:
+        new_login = bool(_kept) and _kept["login"] != login
         _kept.clear()
-        _kept.update(body=body, read_at=wall)
-    return {**body, "kept": False}
+        _kept.update(body=body, read_at=wall, login=login, new_login=new_login)
+    session = market_state_service.session_of(wall)
+    return {**body, "kept": False, "book_session": session.isoformat() if session else None, "book_current": True}
+
+
+def _login_mark() -> str | None:
+    """A one-way mark of the login a kept answer was read on; only compared in memory, never logged or returned."""
+    try:
+        return hashlib.sha256(_headers()["Authorization"].encode()).hexdigest()
+    except KiteUnconfigured:
+        return None
 
 
 def _read_positions(client: httpx.Client | None) -> dict:

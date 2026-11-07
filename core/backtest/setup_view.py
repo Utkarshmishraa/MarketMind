@@ -65,6 +65,10 @@ WORDS: dict[str, tuple[str, str]] = {
     "extras.strength.enabled": ("Need it stronger than NIFTY", "Moved further than NIFTY since the open, the idea's way."),
     "extras.direction.enabled": ("Only one direction", "Breakouts are bought calls and stocks; breakdowns are bought puts."),
     "extras.direction.side": ("Direction", "The direction kept."),
+    "extras.day_week_trend.enabled": ("Need the day and week trend", "Calls only when the closed day and closed week trends are both up, puts only when both are down."),
+    "extras.day_week_trend.average": ("Day and week average", "The kind of average both lines use."),
+    "extras.day_week_trend.fast": ("Day and week fast line", "Candles of the faster line, on closed day and week candles."),
+    "extras.day_week_trend.slow": ("Day and week slow line", "Candles of the slower line, on closed day and week candles."),
     "extras.who.enabled": ("Only one kind of symbol", "Keeps ideas on stocks only, or on the indexes named."),
     "extras.who.kind": ("Symbols", "The ideas kept."),
     "extras.vwap.enabled": ("Need price on the right side of VWAP", "Today's average traded price: buyers ahead of it, sellers behind."),
@@ -114,13 +118,13 @@ GROUPS = (("When and which candle", ("evaluate_at", "timeframe_minutes")),
               ("Extra: trend strength", "adx"), ("Extra: VWAP", "vwap"), ("Extra: momentum", "rsi"), ("Extra: time window", "time_window"),
               ("Extra: larger trend", "higher_timeframe"), ("Extra: option spread", "spread"), ("Extra: cost of a lot", "premium"),
               ("Extra: NIFTY day", "nifty_day"), ("Extra: days to expiry", "days_to_expiry"), ("Extra: gap at the open", "gap"),
-              ("Extra: stronger than NIFTY", "strength"), ("Extra: one direction", "direction"), ("Extra: one kind of symbol", "who"))))
+              ("Extra: stronger than NIFTY", "strength"), ("Extra: one direction", "direction"), ("Extra: one kind of symbol", "who"), ("Extra: day and week trend", "day_week_trend"))))
 GROUP_WORDS = {"extras.time_window": "Time window", "supertrend": "Supertrend", "ema": "Moving average crossover"}
 DATE_WORDS = {"date_from": "From date", "date_to": "To date"}
 CONDITION_WORDS = {"ema_cross": "Moving average crossover", "ema_trend": "Trend already running", "volume": "Large volume", "adx": "Trend strength (ADX)", "vwap": "Side of VWAP",
                    "rsi": "Momentum band (RSI)", "time_window": "Time window", "higher_timeframe": "Larger trend", "spread": "Option spread",
                    "premium": "Cost of a lot", "nifty_day": "NIFTY day", "days_to_expiry": "Days to expiry", "gap": "Gap at the open",
-                   "strength": "Stronger than NIFTY", "direction": "Direction", "who": "Kind of symbol", "bars": "Candles of that day held", "time": "Idea time recorded",
+                   "strength": "Stronger than NIFTY", "direction": "Direction", "who": "Kind of symbol", "day_week_trend": "Day and week trend", "bars": "Candles of that day held", "time": "Idea time recorded",
                    "supertrend_flip_any": "A Supertrend turned"}
 EXIT_WORDS = {"STOP_HIT": "Stopped", "NO_MORE_BARS": "Still open at the last recorded price"}
 FILL_WORDS = {"FALLBACK": "entry price modelled (card price plus slippage)", "ALERT_QUOTE": "entry at the recorded quote",

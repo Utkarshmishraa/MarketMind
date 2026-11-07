@@ -74,8 +74,12 @@ def test_the_holdout_is_read_once(tmp_path):
     minutes, days = synthetic()
     prereg = PREREG
     rows = study.session_rows(minutes, days, prereg, CFG)
-    first = study.study(rows, prereg, study.PREREG, tmp_path, True, CFG)
+    # the real pre-registration was read on 7 Nov 2026 (T-2908), so this exercises a copy no ledger row names
+    copy = tmp_path / "unread_copy.json"
+    copy.write_text(json.dumps({**json.loads(study.PREREG.read_text(encoding="utf-8")), "test_copy": str(tmp_path)}), encoding="utf-8")
+    first = study.study(rows, prereg, copy, tmp_path, True, CFG)
     assert "holdout" in first and (tmp_path / "result_holdout.json").is_file()
-    assert study.study(rows, prereg, study.PREREG, tmp_path, True, CFG)["status"] == study.REFUSED_SPENT_HOLDOUT
-    dev_only = study.study(rows, prereg, study.PREREG, tmp_path, False, CFG)
+    assert study.study(rows, prereg, copy, tmp_path, True, CFG)["status"] == study.REFUSED_SPENT_HOLDOUT
+    assert study.study(rows, prereg, study.PREREG, tmp_path / "again", True, CFG)["status"] == study.REFUSED_SPENT_HOLDOUT
+    dev_only = study.study(rows, prereg, copy, tmp_path, False, CFG)
     assert "holdout" not in dev_only and dev_only["holdout_sessions_held_back"] > 0

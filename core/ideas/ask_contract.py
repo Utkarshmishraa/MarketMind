@@ -174,7 +174,7 @@ def position_part(row: dict | None, now: datetime) -> dict[str, Any]:
                   if isinstance(c, dict) and c.get("session") == today.isoformat()), None) or {}
     plan = row.get("user_plan") if isinstance(row.get("user_plan"), dict) else None
     verdict = row.get("verdict") if isinstance(row.get("verdict"), dict) else {}   # its headline's words stay on its own card
-    plan_notes = [str(r.get("text"))[:160] for r in verdict.get("rules_broken") or [] if isinstance(r, dict) and r.get("text")]
+    plan_notes = [str(r.get("text"))[:160] for r in [*(verdict.get("rules_broken") or []), *(verdict.get("facts") or [])] if isinstance(r, dict) and r.get("text")]
     today_pnl = row.get("pnl_today") if _real(row.get("pnl_today")) else carry.get("pnl_today")
     source = levels.get("source") if isinstance(levels.get("source"), dict) else {}
     return _clean({

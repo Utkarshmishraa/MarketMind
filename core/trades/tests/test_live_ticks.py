@@ -389,7 +389,7 @@ def test_owner_5_nov_a_rest_price_after_the_close_says_read_never_last_price_at_
     read = datetime(2026, 11, 5, 2, 56, 34, tzinfo=personal_trades.IST)
     price = t.position_price({"instrument_token": 5, "ltp": 621.75, "price_source": live_ticks.REST_SOURCE,
                               "price_at": read.isoformat()}, read + timedelta(minutes=10))
-    assert price["label"] == "Last traded price · Wed 4 Nov close · read 02:56"
+    assert price["label"] == "Last traded price · Wed 4 Nov close · read Thu 02:56"
     assert "last price 02:56" not in price["label"] and price["state"] == "market closed"
 
 

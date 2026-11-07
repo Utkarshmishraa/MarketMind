@@ -86,6 +86,14 @@ def test_lease_refuses_universe_tokens_bad_and_taken_symbols(tmp_path):
     assert off.lease_bars({CE: "NIFTY26OCT24500CE"})["refused"] == {CE: "DISABLED"}
 
 
+def test_a_half_rupee_strike_is_leased_and_a_dot_elsewhere_stays_refused(tmp_path):
+    """T-2892: live 6 Nov WIPRO26NOV202.5CE was refused BAD_SYMBOL every minute, so its bars came from Kite history."""
+    c, _, _ = make(tmp_path, port=WatchTicker(), cfg=leases_cfg(), clock=lambda: 1000.0)
+    out = c.lease_bars({CE: "WIPRO26NOV202.5CE", PE: "..", CE2: "A.B"})
+    assert out["started"] == [CE] and out["refused"] == {PE: "BAD_SYMBOL", CE2: "BAD_SYMBOL"}
+    assert c.bar_lease_view()["leases"][0]["symbol"] == "WIPRO26NOV202.5CE"
+
+
 def test_a_watch_eviction_by_a_position_ends_the_bar_lease(tmp_path):
     c, _, _ = make(tmp_path, port=WatchTicker(), cfg=leases_cfg(watch_max=1), clock=lambda: 1000.0)
     ended = []

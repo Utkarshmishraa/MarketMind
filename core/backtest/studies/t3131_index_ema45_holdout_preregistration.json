@@ -1,0 +1,55 @@
+{
+  "id": "T-3131 one holdout read: index EMA 9/20, 45-minute, with both Supertrends, STAGED_BREAKOUT and STAGED_BREAKDOWN, each judged separately",
+  "written": "2026-11-07, BEFORE any holdout outcome of this line was read. The count below read holdout prices and whether a row is priced, never a net R or net rupee figure of a holdout row",
+  "owner_approval": "owner, 7 Nov 2026: 'Yes, run it', for this one read of this one line",
+  "label": "RESEARCH ONLY. MODELLED option premium: an UPPER BOUND (backtest.model_bound). Nothing changes a live rule, card or setting; no Kite call; paper figures, not advice",
+  "line": {
+    "universe": "the index rows of engine_E15: NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY (shared.contracts.kite_names.INDEX_SPOT_NAMES); no stock",
+    "trades": "the existing staged ideas of the engine, families STAGED_BREAKOUT (direction +1, calls) and STAGED_BREAKDOWN (direction -1, puts), with a priced managed exit. The setup only picks among them: it adds no trade, moves no entry",
+    "setup_flag": "t3131 stage5.py, flag index 1 (owner's setup), EMA row, index branch. Frame: ema_cross_cuts.build_frame(5-minute spot bars, 45). Averages: setup_search.line_view(frame, 'EMA', 9, 20). Candle read: the last 45-minute candle closed by entry_at (searchsorted(close_at, entry minute, right) - 1, index at least 1). All of these on that one candle: an ema_cross_cuts.crosses cross of the trade's direction on it (within 1 candle), fast on the trade's side of slow, Supertrend(7, 3.0) with the trade and Supertrend(10, 3.0) with the trade. No volume condition on indexes, exactly as development",
+    "rest_of_its_type": "the same family, same four indexes, same sessions, flag false",
+    "stop_and_target_walk": "as stored in the engine rows, no re-walk. Live rules of 5 Nov (E15): stop and targets_r [1.5, 2.0, 2.5] on the premium risk; loss filters in shadow. Objective managed_exit.net_r_multiple and managed_exit.net_rupees (backtest.outcomes.label_managed_exit, validation.yaml labelling.managed_exit: half of 1 lot at T1, the runner to 2 x the T1 distance from the planned entry with the stop at entry, flat by the session's plan exit; a bar touching both is stop first)",
+    "cost_basis": "as stored in the engine rows: 0.9 % slippage a side plus the dated statutory charges, 1 lot, dated lot size. 0.9 % was measured in 2026 and is applied to those years; the measured friction table (16 sessions of Oct-Nov 2026) does not apply to these years and is not used. Costs of these years are UNMEASURED",
+    "premium": "MODELLED Black-Scholes, VIX_PATH IV, dated strike grid; no recorded premium"
+  },
+  "data": {
+    "rows": "local-data/reviews/2026-11-06-research-batch-data/engine_E15.jsonl.gz, sha256 b0b3a2cb16c73653468496b8887e932361c3f382dfe3bdaa753a34c0572b7b91, last session 2026-11-04",
+    "bars": "local-data/volume-backup/2026-11-06/replay-data/data, read only",
+    "code": "the read-only snapshot of 73e561949 that development used (t3131/pin73). Frames are built on all bars up to the cache end; indicators are causal and only closed candles are read",
+    "same_as_development_checked": "on 2,971 development index staged rows the flags and R equal stage5's stored ones exactly, and the figures reproduce exactly: breakout 80 trades, +0.126 R, lift +0.25 (+0.041 .. +0.465); breakdown 78 trades, +0.290 R, lift +0.374 (+0.104 .. +0.644)",
+    "scripts_sha256": {
+      "common.py": "250ea99bae1a0a59f80168f43c4a6322b459e11f7a8bc9d2eeb91d10bf60c0ea",
+      "count.py": "e6063d60ece534aa3810c63a782d62464ced073f8443ccaac75c928fe89f4919",
+      "read.py": "07a63caf5c45de3255bb1fdaff63ade4def08091a9788dabcbfd35e117290499"
+    },
+    "scripts_kept_at": "local-data/reviews/2026-11-06-alert-review/index-ema45-holdout-scripts"
+  },
+  "holdout": {
+    "rule": "core/config/validation.yaml split via backtest.splits.embargoed_split of the NIFTY 5-minute sessions of the 6 Nov copy, then the 16 live sessions the setup was chosen on (from 2026-10-15) left out",
+    "first_session": "2024-04-30",
+    "last_session": "2026-10-14",
+    "sessions": 608,
+    "not_read": "embargo 2024-04-26 and 2024-04-29; 2024-04-25 (development stopped at 2024-04-24); everything from 2026-10-15"
+  },
+  "expected_trades_from_a_count_that_read_no_outcome": {
+    "STAGED_BREAKOUT": {"setup_trades": 43, "setup_sessions": 34, "rest_of_type_trades": 668, "by_year": {"2024": 18, "2025": 12, "2026": 13}, "by_symbol": {"BANKNIFTY": 14, "FINNIFTY": 13, "MIDCPNIFTY": 8, "NIFTY": 8}},
+    "STAGED_BREAKDOWN": {"setup_trades": 41, "setup_sessions": 36, "rest_of_type_trades": 644, "by_year": {"2024": 10, "2025": 16, "2026": 15}, "by_symbol": {"BANKNIFTY": 9, "FINNIFTY": 14, "MIDCPNIFTY": 9, "NIFTY": 9}}
+  },
+  "pass_rule": {
+    "each_direction_separately": "no combined verdict, and one direction never lends support to the other",
+    "supported": "net R above 0 AND the interval's lower end above 0 (both must hold)",
+    "not_refuted_too_thin": "net R above 0 and the interval crosses zero",
+    "failed": "anything else",
+    "interval": "95 %, whole sessions resampled with replacement, ratio of sums, 2.5 and 97.5 percentiles, 1,000 draws, seed 20261106 (the method and seed of development's lift interval)",
+    "lift": "net R minus the rest of its type's net R, with its interval by the same method (stage5.py diff). Always reported beside the verdict. It does not raise or lower the verdict",
+    "reading_of_the_brief": "'both must hold' is read as the two conditions of 'supported', applied per direction; the brief's lift is a reported figure. Fixed here before the read"
+  },
+  "report": ["trades", "sessions", "win %", "net R", "interval", "rupees a lot and in all", "net R without its best day (every trade of the session with the largest summed R taken out)", "year by year", "the rest of its type beside it", "the same figures from development"],
+  "what_a_result_cannot_say": [
+    "An upper bound on a model: on 1,191 recorded trades the model gave about Rs 180 a trade more than recorded premiums (T-2997), with no R figure",
+    "The line was picked after looking: 32 lines in its table, on top of the T-3121 and later searches; a read of two directions on one line does not undo that on the development side, it only tests it on unread sessions",
+    "These calendar years are not untouched in general: eight earlier studies spent other lines on them (core/backtest/holdout_spent.jsonl), including T-2757 on these same E15 rows, and T-3121 read the 16 live sessions. No earlier spent study's pre-registration names this line (a text search of those files, plus the T-3131 scripts, which stop at 2024-04-24)",
+    "No live rule follows from this read alone; any step after it is the owner's decision"
+  ],
+  "one_read": "This is one read. It is spent the moment read.py starts, before an outcome is loaded, and is recorded in core/backtest/holdout_spent.jsonl under this file's digest. It is never repeated, whatever the result, even if close. No other line, window or setting is tried on this holdout afterwards under this approval"
+}

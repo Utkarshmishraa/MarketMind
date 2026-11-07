@@ -49,6 +49,9 @@ T-3154 (owner, 7 Nov 2026), additive, the defaults change nothing: the owner buy
 plan after entry, read by ``held_exit``: same day, next session's open or close, up to N sessions, or stop and target only; add on
 strength is a switch. ``hold`` decides nothing about whether an idea qualifies, and Test a setup still scores recorded same-day
 outcomes.
+
+T-3165 (owner, 7 Nov 2026), additive: ``extras.day_week_trend``, the closed day's and the closed week's trend both on the idea's side
+(``closed_day_week_trend``); ``ema.mode`` "off": no intraday average at all, the candle's close is only the moment the day's decision is taken.
 """
 from __future__ import annotations
 
@@ -68,7 +71,7 @@ from shared.contracts.nifty_day import LOOKBACK_MINUTES, with_day
 PASS, FAIL, NO_DATA = "pass", "fail", "no data"
 QUALIFIES, FAILS, UNKNOWN = "QUALIFIES", "FAILS", "NO_DATA"
 CALIBRATION = "UNCALIBRATED"
-EMA_MODES = ("cross", "running")   # T-3154: a fresh cross, or a trend already running with no age limit
+EMA_MODES = ("cross", "running", "off")   # T-3154: a fresh cross, or a trend already running with no age limit; T-3165: no intraday average
 HOLD_HORIZONS = ("same_day", "next_open", "next_close", "sessions", "stop_target")   # T-3154
 EVALUATE_AT = ("entry", "card")   # the idea's time: the entry alert (else the first card), or always the first card
 FLIP_SCOPES = ("all", "any")
@@ -120,6 +123,8 @@ DEFAULT_CONFIG: dict = {
         "direction": {"enabled": False, "side": "breakout"},
         # T-3125: only stocks, or only these indexes: a candidate was tested on one group
         "who": {"enabled": False, "kind": "stock"},
+        # T-3165: the owner's index rule: the closed day's and the closed week's trend both on the idea's side
+        "day_week_trend": {"enabled": False, "average": "EMA", "fast": 9, "slow": 20},
     },
 }
 
@@ -137,6 +142,7 @@ RANGES: dict[str, tuple[type, float, float]] = {
     "extras.time_window.from_minutes_after_open": (int, 0, 400),
     "extras.time_window.to_minutes_after_open": (int, 0, 400),
     "extras.higher_timeframe.minutes": (int, 30, 240), "extras.higher_timeframe.ema": (int, 2, 200),
+    "extras.day_week_trend.fast": (int, 2, 200), "extras.day_week_trend.slow": (int, 2, 200),
     "extras.spread.max_pct": (float, 0, 100), "extras.premium.max_rupees_per_lot": (float, 1, 10_000_000),
     "extras.nifty_day.since_open_pct": (float, 0, 20), "extras.nifty_day.m60_against_max_pct": (float, 0, 20),
 }
@@ -145,7 +151,7 @@ SWITCHES = ("ema.only_that_candle", "volume.enabled", "supertrend.require_green"
 NIFTY_SIDES, GAP_SIDES = ("with", "against"), ("with", "against", "none")
 DIRECTIONS = {"breakout": 1, "breakdown": -1}
 WHO = ("stock", "index", "NIFTY", "BANKNIFTY", "other_index")
-CHOICE_LISTS = {"ema.mode": EMA_MODES, "hold.horizon": HOLD_HORIZONS, "extras.nifty_day.side": NIFTY_SIDES, "extras.gap.side": GAP_SIDES, "extras.direction.side": tuple(DIRECTIONS), "extras.who.kind": WHO}
+CHOICE_LISTS = {"ema.mode": EMA_MODES, "extras.day_week_trend.average": AVERAGES, "hold.horizon": HOLD_HORIZONS, "extras.nifty_day.side": NIFTY_SIDES, "extras.gap.side": GAP_SIDES, "extras.direction.side": tuple(DIRECTIONS), "extras.who.kind": WHO}
 
 
 class ConfigError(ValueError):
@@ -255,6 +261,7 @@ class IdeaFacts:
     spread_pct: float | None = None     # option spread at entry, % of mid
     premium_per_lot: float | None = None
     expiry: str | None = None           # the contract's expiry, ISO date; a cash idea has none
+    closed_days: Sequence[tuple[date, float]] | None = None   # T-3165: (session, close) of the day candles; None: from ``bars``
 
 
 def _condition(key: str, state: str, value=None, why: str = "") -> dict:
@@ -346,6 +353,28 @@ def last_cross(fast: Sequence, slow: Sequence, direction: int, search: int) -> i
     return None
 
 
+def closed_day_week_trend(closes: Sequence[tuple[date, float]], day: date, trend: Mapping) -> int | None:
+    """T-3165: on ``day``, +1 when the average lines of the closed day candles and of the closed week candles are both up, -1 both down, 0 not
+    agreed; None when too few candles are held (never a pass). ``closes``: (session, close) in time order. Only sessions before ``day`` count, and a
+    week counts once a later calendar week has begun, whatever a holiday or a special session did to it. Research and live read this one rule."""
+    days = [(session, close) for session, close in closes if session < day]
+    this_week = day.isocalendar()[:2]
+    weeks: dict[tuple[int, int], float] = {}
+    for session, close in days:
+        if session.isocalendar()[:2] != this_week:
+            weeks[session.isocalendar()[:2]] = close
+    signs = []
+    for values in ([close for _, close in days], list(weeks.values())):
+        if not values:
+            return None
+        fast = average_line(trend["average"], values, trend["fast"])
+        slow = average_line(trend["average"], values, trend["slow"])
+        if fast[-1] is None or slow[-1] is None:
+            return None
+        signs.append(1 if fast[-1] > slow[-1] else -1 if fast[-1] < slow[-1] else 0)
+    return signs[0] if signs[0] == signs[1] else 0
+
+
 def trend_age(fast: Sequence, slow: Sequence, direction: int) -> int | None:
     """T-3154: how many closed candles before the last the fast average has stayed on ``direction``'s side of the slow, with no
     limit: 0 = it got there on the last candle. None when the last candle is not on that side or the averages are not warm."""
@@ -419,7 +448,10 @@ def held_exit(entry: float, direction: int, atr: float | None, at: datetime, bar
 
 
 def _ema_condition(view: _Known, tf: int, direction: int, cfg: dict) -> tuple[dict, int | None]:
-    """(the crossover condition, index of the crossing candle or None). T-3154: mode running reads ``_trend_condition`` instead."""
+    """(the crossover condition, index of the crossing candle or None). T-3154: mode running reads ``_trend_condition`` instead.
+    T-3165: mode off has no average to read: this candle's close is the moment, so it passes as its own start."""
+    if cfg["mode"] == "off":
+        return _condition("ema_cross", PASS, {"candles_since_cross": 0}), None
     if cfg["mode"] == "running":
         return _trend_condition(view, tf, direction, cfg), None
     slow_n, within = cfg["slow"], cfg["cross_within_bars"]
@@ -573,6 +605,27 @@ def _who_matches(kind: str, idea: IdeaFacts) -> bool:
     return idea.symbol == kind
 
 
+def _day_week_condition(view: _Known, idea: IdeaFacts, cfg: dict) -> dict:
+    """T-3165: the session owner names the day; a day it cannot verify, or a last closed day candle not held yet, is no data, never a pass."""
+    day = shared.session.session_of(idea.at)
+    if day is None:
+        return _condition("day_week_trend", NO_DATA, None, "this day is not a verified session")
+    key = ("day_week_trend", idea.symbol, day, cfg["average"], cfg["fast"], cfg["slow"], idea.closed_days is None)
+    if key not in view.memo:
+        closes = idea.closed_days
+        if closes is None:
+            last_of = {b.session: float(b.close) for b in view.bars if b.session < day}
+            closes = sorted(last_of.items())
+        closes = [c for c in closes if c[0] < day]
+        fresh = bool(closes) and closes[-1][0] == shared.session.previous_session(day)
+        view.memo[key] = closed_day_week_trend(closes, day, cfg) if fresh else None
+    trend = view.memo[key]
+    if trend is None:
+        return _condition("day_week_trend", NO_DATA, None, f"too few closed day and week candles, or the last session's day candle is not held ({cfg['average']} {cfg['fast']}/{cfg['slow']})")
+    ok = trend == idea.direction
+    return _condition("day_week_trend", PASS if ok else FAIL, trend, "" if ok else "the day and week trends do not both agree with this side")
+
+
 def _extra_conditions(view: _Known, idea: IdeaFacts, tf: int, extras: dict, nifty_bars, memo: dict) -> list[dict]:
     out: list[dict] = []
     rows = view.candles(tf)
@@ -637,6 +690,8 @@ def _extra_conditions(view: _Known, idea: IdeaFacts, tf: int, extras: dict, nift
                    _condition("premium", PASS if v <= most else FAIL, round(v), "" if v <= most else f"above {most:g} a lot"))
     if extras["nifty_day"]["enabled"]:
         out.append(_nifty_condition(idea, nifty_bars, memo, extras["nifty_day"]))
+    if extras["day_week_trend"]["enabled"]:
+        out.append(_day_week_condition(view, idea, extras["day_week_trend"]))
     if extras["days_to_expiry"]["enabled"]:
         out.append(_expiry_condition(idea, extras["days_to_expiry"]))
     if extras["gap"]["enabled"]:

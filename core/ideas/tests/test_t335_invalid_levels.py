@@ -113,15 +113,6 @@ def test_card_with_invalid_levels_is_blocked(tmp_path, monkeypatch):
         assert items[ids["bad"]]["approval"]["state"] == "REFUSED"
 
 
-def test_early_exit_study_uses_the_stop_in_force_at_entry():
-    from types import SimpleNamespace as NS
-    from backtest.tools.early_exit_study import initial_stop
-    event = NS(type="ACTIVATED", detail={"stop": 12.0})
-    idea = NS(events=[event], exit_state={}, stop=14.1)   # simulated idea whose final stop was trailed to cost
-    assert initial_stop(idea) == 12.0
-    assert initial_stop(NS(events=[], exit_state={"initial_stop": 11.0}, stop=14.1)) == 11.0
-
-
 def test_second_lifecycle_pairs_the_last_entry_with_its_own_initial_stop():
     row = _idea(entry=13.3, stop=15.0, targets=[15.0, 16.5, 18.0], exit_state={"initial_stop": 11.0},
                 events=[{"type": "IDEA", "price": 10.6, "at": "a", "detail": {"stop": 8.45, "targets": [12.0]}},

@@ -64,7 +64,11 @@ export async function measureControls(page: Page): Promise<Control[]> {
       const rects = [...range.getClientRects()].filter(b => b.width > 0.5 && b.height > 4);
       const content = rects.length ? Math.max(...rects.map(b => b.right)) - Math.min(...rects.map(b => b.left)) : 0;
       const frame = num(cs.paddingLeft) + num(cs.paddingRight) + num(cs.borderLeftWidth) + num(cs.borderRightWidth);
-      const natural = Math.max(content + frame, num(cs.minWidth) || 0);
+      // T-3185: a header chip below its fold width draws its short words on ::before (data-short) with its own text at font
+      // size 0, so a Range sees no words: what it needs, and its font, are then those of the words on screen
+      const before = getComputedStyle(el, '::before');
+      const drawnBefore = el.hasAttribute('data-short') && num(cs.fontSize) === 0 && before.content !== 'none';
+      const natural = Math.max(content + frame, drawnBefore ? num(before.width) + frame : 0, num(cs.minWidth) || 0);
       // lines of the label: distinct line boxes of its text (a wrapped label has two or more)
       const tops = new Set<number>();
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -81,7 +85,7 @@ export async function measureControls(page: Page): Promise<Control[]> {
       const where = `${card ? `card ${card.getAttribute('data-card')}` : el.closest('header, [data-shell-bar]') ? 'header' : el.closest('nav') ? 'nav' : 'page'}`
         + ` ${tag}.${String(el.className).split(/\s+/).filter(Boolean).slice(0, 2).join('.').slice(0, 60)}`;
       out.push({kind, name: (el.getAttribute('aria-label') || text || tag).slice(0, 50), where, w: Math.round(r.width * 10) / 10,
-        h: Math.round(r.height * 10) / 10, natural: Math.round(natural * 10) / 10, lines: centres.length, font: num(cs.fontSize),
+        h: Math.round(r.height * 10) / 10, natural: Math.round(natural * 10) / 10, lines: centres.length, font: num(drawnBefore ? before.fontSize : cs.fontSize),
         padX: Math.max(num(cs.paddingLeft), num(cs.paddingRight)), padY: Math.max(num(cs.paddingTop), num(cs.paddingBottom)), boxed});
     }
     return out;

@@ -111,6 +111,21 @@ def test_news_route_returns_the_aiad_page_in_the_legacy_shape(monkeypatch, store
     assert calls[0]["path"] == "/v1/news" and calls[0]["timeout"] <= 3 and calls[0]["params"]["limit"] == 18
 
 
+def test_owner_7_nov_a_read_about_named_symbols_may_be_long_and_hold_more_than_one_page(monkeypatch, stored):
+    page = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    page["page"] = {**page["page"], "hasMore": True, "nextOffset": 60}
+    calls = aiad_answers(monkeypatch, FakeResponse(200, page))
+    about = ",".join(f"SYMBOL{i}" for i in range(60))
+    assert len(about) > 200
+    params = {"region": "ALL", "large_only": "false", "min_sources": 1, "about": about, "limit": 200}
+    assert TestClient(create_app()).get("/news", params=params).status_code == 200
+    assert calls[0]["params"]["about"] == about and calls[1]["params"]["offset"] == 60
+    assert calls[1]["params"]["limit"] == 60               # 1 of 200 read: the next full page is asked for
+    calls.clear()
+    TestClient(create_app()).get("/news", params={k: v for k, v in params.items() if k != "about"})
+    assert calls[1]["params"]["limit"] == 59               # the plain feed stays cut at 60 stories
+
+
 def test_a_large_read_pages_through_aiad(monkeypatch, stored):
     page = json.loads(FIXTURE.read_text(encoding="utf-8"))
     pages = []

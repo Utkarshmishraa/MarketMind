@@ -17,9 +17,9 @@ from trades.tests.test_t2113_day_net import at as at28, session_28_oct, setup  #
 
 
 def leg(name, gross, today, charges, status="CLOSED", unreal_today=0.0):
-    return {"name": name, "status": status, "gross_since_entry": gross, "since_entry_reason": None,
+    return {"name": name, "status": status, "book_gross": gross, "book_reason": None,
             "realised_today": round(today - unreal_today, 2), "unrealised_today": unreal_today, "reason": None,
-            "charges_today": charges, "charges_reason": None}
+            "charges_today": charges, "charges_reason": None, **({"open_pnl": unreal_today} if status == "OPEN" else {})}
 
 
 # live 29 Oct (Tracker read after the close): 3 legs carried from 28 Oct and closed today, 11 intraday closed legs,
@@ -49,12 +49,12 @@ def test_29_oct_headline_is_kite_positions_pnl_minus_todays_charges_and_m2m_is_r
     assert m2m["gross"] == 27909.4 and m2m["label"] == "today's move from the previous close"
     assert m2m["reason"] is None and "previous session close" in m2m["basis"]
     assert "realised" not in out and "unrealised" not in out     # the M2M parts live only in m2m: never mixed
-    assert out["basis"].startswith("Kite positions P&L (from each leg's entry) minus today's charges")
+    assert out["basis"].startswith("Kite positions P&L minus today's charges")
 
 
 def test_unknown_carried_since_entry_makes_the_headline_unknown_never_the_m2m_figure():
-    legs = [*LEGS_29_OCT[:2], {**LEGS_29_OCT[2], "gross_since_entry": None,
-                               "since_entry_reason": "the realised part booked in an earlier session is unknown"},
+    legs = [*LEGS_29_OCT[:2], {**LEGS_29_OCT[2], "book_gross": None,
+                               "book_reason": "the realised part booked in an earlier session is unknown"},
             *LEGS_29_OCT[3:]]
     out = fills_basis.day_net(legs)
     assert out["value"] is None and out["gross"] is None
@@ -69,9 +69,12 @@ def test_tracker_carried_leg_with_unknown_earlier_part_fails_closed(env):  # noq
     upstream.stored = {}                                                      # and nothing stored
     read(upstream, tracker, at(D29, 6, 55), [row(500, 30.0, 33.0, overnight=500, close=33.0)], [])
     read(upstream, tracker, at(D29, 9, 20), [row(500, 30.0, 36.0, overnight=500, close=33.0)], [])
-    net = tracker.positions(at(D29, 9, 20, 30), "open")["day"]["day_net"]
-    assert net["value"] is None and net["version"] == "DAY_NET_V2"
-    assert "earlier session is unknown" in net["reason"]
+    body = tracker.positions(at(D29, 9, 20, 30), "open")
+    net, leg_ = body["day"]["day_net"], body["items"][0]
+    # T-3177: the earlier part is not in Kite's book, so it no longer blanks the day: 500 x (36 - 30), Kite's row
+    assert net["gross"] == 3000.0 and net["version"] == "DAY_NET_V2"
+    assert leg_["booked_earlier"] is None and leg_["open_pnl"] == 3000.0     # the leg's own unknown stays unknown, never 0
+    assert "earlier session is unknown" in leg_["gross_since_entry_reason"] or leg_["gross_since_entry_basis"].startswith("ESTIMATE")
 
 
 def test_tracker_headline_uses_each_legs_entry_and_keeps_the_m2m_move_apart(setup):  # noqa: F811

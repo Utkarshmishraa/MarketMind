@@ -10,7 +10,7 @@ const KITE = {net: [
 ]};
 // MIA: closed 22650 leg +17,069; closed 22900 leg -1,153.75; open 22900 leg 130 @ 182.025 at the live 198.25
 // T-2260: MIA's side is the day net (each leg from its own average price); its gross is the Tracker's own (older) price: not used
-const MIA = {day: {day_net: {closed_gross: 17069 - 1153.75, gross: 99999}, realised: -5555, total: -5555},   // previous-close view: never used
+const MIA = {day: {kite_book: {booked: 17069 - 1153.75, gross: 99999}, realised: -5555, total: -5555},   // previous-close view: never used
   items: [{tradingsymbol: 'NIFTY26O1922900CE', status: 'OPEN', side: 'BUY', quantity: 130, avg_price: 182.025, ltp: 198.25}]};
 
 describe('T-796 Kite reconcile', () => {
@@ -23,17 +23,17 @@ describe('T-796 Kite reconcile', () => {
   });
 
   it('calls a real difference in fills a MISMATCH (the old 2% tolerance hid ₹1,372)', () => {
-    const r = kiteReconcile(KITE, {...MIA, day: {day_net: {closed_gross: MIA.day.day_net.closed_gross - 1372}}});
+    const r = kiteReconcile(KITE, {...MIA, day: {kite_book: {booked: MIA.day.kite_book.booked - 1372}}});
     expect(r.state).toBe('mismatch');
     expect(r.text).toBe('Reconcile: Kite ₹18,025 · MarketMind ₹16,653 · MISMATCH (Δ ₹1,372)');
     expect(r.short).toBe('Reconcile: Δ ₹1,372');   // the pill's words: the gap, never cut (live 23 Oct)
   });
 
   // T-3043 (live 6 Nov footer "Δ ₹14,600"): M&M 3150 CE, 400 bought at 62, 200 sold at 135, 200 open at 124.75. Kite's
-  // P&L counts the lots sold; day_net.closed_gross has fully closed legs only, so the part exit was on one side
+  // P&L counts the lots sold; T-3177: the part exit is in kite_book.booked, with the closed legs
   it("counts the lots already sold from a leg that is still open, as Kite's P&L does", () => {
     const kite = {net: [{tradingsymbol: 'MM26NOV3150CE', quantity: 200, average_price: 62, buy_quantity: 400, sell_quantity: 200, last_price: 124.75, pnl: 27150, overnight_quantity: 0}]};
-    const mine = {day: {day_net: {closed_gross: 0, gross: 27150}}, items: [{tradingsymbol: 'MM26NOV3150CE', status: 'OPEN', side: 'BUY', quantity: 200, avg_price: 62, ltp: 124.75, realised: 14600}]};
+    const mine = {day: {kite_book: {booked: 14600, gross: 27150}}, items: [{tradingsymbol: 'MM26NOV3150CE', status: 'OPEN', side: 'BUY', quantity: 200, avg_price: 62, ltp: 124.75, booked_today: 14600}]};
     const r = kiteReconcile(kite, mine);
     expect(r.miaTotal).toBe(27150);                       // old: 12,550, "Δ ₹14,600"
     expect(r.state).toBe('match');
@@ -44,7 +44,7 @@ describe('T-796 Kite reconcile', () => {
   const AT_0615 = Date.parse('2026-10-16T00:45:00Z');   // 06:15 IST
   const AT_1030 = Date.parse('2026-10-16T05:00:00Z');   // 10:30 IST
   const YESTERDAY = {net: [{tradingsymbol: 'APOLLOHOSP26OCT8000CE', quantity: 0, buy_quantity: 125, sell_quantity: 125, pnl: 15100, overnight_quantity: 0}]};
-  const TODAY_EMPTY = {day: {date: '2026-10-16', trades: 0, open_legs: 0, realised: 0, total: 0, day_net: {closed_gross: 0, gross: 0}}, items: []};
+  const TODAY_EMPTY = {day: {date: '2026-10-16', trades: 0, open_legs: 0, realised: 0, total: 0, kite_book: {booked: 0, gross: 0}}, items: []};
 
   it("before 09:00 Kite's previous-session rows are not compared with today's empty day (no false MISMATCH)", () => {
     const r = kiteReconcile(YESTERDAY, TODAY_EMPTY, {at: AT_0615, now: AT_0615});
@@ -68,7 +68,7 @@ describe('T-796 Kite reconcile', () => {
     expect(kiteReconcile({net: [{...KITE.net[0], overnight_quantity: 65}, KITE.net[1]]}, MIA).state).toBe('match');
     expect(kiteReconcile(null, MIA).text).toBe('Reconcile: not available');
     expect(kiteReconcile(KITE, {items: []}).state).toBe('unavailable');
-    expect(kiteReconcile(KITE, {day: {total: 7, day_net: {gross: 5}}, items: [{tradingsymbol: 'X', status: 'OPEN'}]}).miaTotal).toBe(5);   // no live price: the day net's gross
+    expect(kiteReconcile(KITE, {day: {total: 7, kite_book: {gross: 5}}, items: [{tradingsymbol: 'X', status: 'OPEN'}]}).miaTotal).toBe(5);   // no live price: the book's gross
   });
 
   it("shows Kite's own position figures beside the open leg, labelled with their basis", () => {

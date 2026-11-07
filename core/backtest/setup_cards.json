@@ -1,6 +1,6 @@
 {
- "refreshed": "2026-11-06",
- "source": "Saved reports of 6 Nov: setup-search, ema-cross-timeframes and setup-ema-supertrend (exploratory, no holdout read); owner-method-test (T-3154, 7 Nov, exploratory, no holdout read)",
+ "refreshed": "2026-11-07",
+ "source": "Saved reports of 6 Nov: setup-search, ema-cross-timeframes and setup-ema-supertrend (exploratory, no holdout read); owner-method-test (T-3154, 7 Nov, exploratory, no holdout read); owner-index-rule (T-3165, 7 Nov, exploratory, no holdout read); stock-ema45-hold (owner 7 Nov, exploratory, no holdout read)",
  "cards": {
   "ema-9-20-supertrend": {
    "label": "Exploratory, chosen after seeing 6 Nov",
@@ -893,6 +893,612 @@
     ],
     "tries": 1,
     "tries_words": "One reading of your own trades; the years test is running (T-3154)."
+   }
+  },
+  "nifty-trend-calls-2-sessions": {
+   "label": "Exploratory, modelled premium, upper bound, did not beat the luck test",
+   "runs_on": "A rerun here tests the recorded ideas on real premiums: a different sample from this modelled test.",
+   "result": {
+    "net_r": null,
+    "ci": null,
+    "words": "Rs -74 a lot, calls on 2 sessions on the monthly, in 315 min after the open, a new contract while aligned; Rs 180 lower after the model benchmark"
+   },
+   "sample": {
+    "trades": 357,
+    "words": "Development sessions 2016 to 2024, one position at a time; no holdout spent"
+   },
+   "facts": [
+    {
+     "label": "Both sides together",
+     "value": "Rs -120 a lot on 430 trades",
+     "kind": "text"
+    },
+    {
+     "label": "Falling quarters",
+     "value": "Rs 1544 a lot on 38 trades, both sides",
+     "kind": "text"
+    },
+    {
+     "label": "Worst trade",
+     "value": "Rs -18321 a lot, PE entered 2020-03-23",
+     "kind": "text"
+    },
+    {
+     "label": "Luck test",
+     "value": "Typical Rs -250.85, 95 % line Rs 192.32: does not beat it",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "Four trend values, two entry clocks, eight plans, with and without a new contract, on two indexes."
+    ],
+    "helped": [
+     "The day and week trend takes away most of the falling quarters' loss on the monthly."
+    ],
+    "did_not": [
+     "No plan with a new contract pays across all years after the model benchmark; three sessions is worse than two."
+    ],
+    "tries": 256,
+    "tries_words": "256 combinations (T-3165); EMA 9/20 is the owner's starting value, not the best of them."
+   }
+  },
+  "nifty-trend-puts-2-sessions": {
+   "label": "Exploratory, modelled premium, upper bound, did not beat the luck test",
+   "runs_on": "A rerun here tests the recorded ideas on real premiums: a different sample from this modelled test.",
+   "result": {
+    "net_r": null,
+    "ci": null,
+    "words": "Rs -343 a lot, puts on 2 sessions on the monthly, in 315 min after the open, a new contract while aligned; Rs 180 lower after the model benchmark"
+   },
+   "sample": {
+    "trades": 73,
+    "words": "Development sessions 2016 to 2024, one position at a time; no holdout spent"
+   },
+   "facts": [
+    {
+     "label": "Both sides together",
+     "value": "Rs -120 a lot on 430 trades",
+     "kind": "text"
+    },
+    {
+     "label": "Falling quarters",
+     "value": "Rs 1544 a lot on 38 trades, both sides",
+     "kind": "text"
+    },
+    {
+     "label": "Worst trade",
+     "value": "Rs -18321 a lot, PE entered 2020-03-23",
+     "kind": "text"
+    },
+    {
+     "label": "Luck test",
+     "value": "Typical Rs -250.85, 95 % line Rs 192.32: does not beat it",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "Four trend values, two entry clocks, eight plans, with and without a new contract, on two indexes."
+    ],
+    "helped": [
+     "The day and week trend takes away most of the falling quarters' loss on the monthly."
+    ],
+    "did_not": [
+     "No plan with a new contract pays across all years after the model benchmark; three sessions is worse than two."
+    ],
+    "tries": 256,
+    "tries_words": "256 combinations (T-3165); EMA 9/20 is the owner's starting value, not the best of them."
+   }
+  },
+  "nifty-trend-calls-same-day": {
+   "label": "Exploratory, modelled premium, upper bound, did not beat the luck test",
+   "runs_on": "A rerun here tests the recorded ideas on real premiums: a different sample from this modelled test.",
+   "result": {
+    "net_r": null,
+    "ci": null,
+    "words": "Rs -155 a lot, calls on same day on the nearest expiry, in 15 min after the open; Rs 180 lower after the model benchmark"
+   },
+   "sample": {
+    "trades": 1044,
+    "words": "Development sessions 2016 to 2024, one position at a time; no holdout spent"
+   },
+   "facts": [
+    {
+     "label": "Both sides together",
+     "value": "Rs -106 a lot on 1249 trades",
+     "kind": "text"
+    },
+    {
+     "label": "Falling quarters",
+     "value": "Rs 181 a lot on 108 trades, both sides",
+     "kind": "text"
+    },
+    {
+     "label": "Worst trade",
+     "value": "Rs -16925 a lot, PE entered 2020-03-13",
+     "kind": "text"
+    },
+    {
+     "label": "Luck test",
+     "value": "Typical Rs 120.26, 95 % line Rs 204.94: does not beat it",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "Four trend values, two entry clocks, eight plans, with and without a new contract, on two indexes."
+    ],
+    "helped": [
+     "The day and week trend takes away most of the falling quarters' loss on the monthly."
+    ],
+    "did_not": [
+     "No plan with a new contract pays across all years after the model benchmark; three sessions is worse than two."
+    ],
+    "tries": 256,
+    "tries_words": "256 combinations (T-3165); EMA 9/20 is the owner's starting value, not the best of them."
+   }
+  },
+  "nifty-trend-puts-same-day": {
+   "label": "Exploratory, modelled premium, upper bound, did not beat the luck test",
+   "runs_on": "A rerun here tests the recorded ideas on real premiums: a different sample from this modelled test.",
+   "result": {
+    "net_r": null,
+    "ci": null,
+    "words": "Rs 144 a lot, puts on same day on the nearest expiry, in 15 min after the open; Rs 180 lower after the model benchmark"
+   },
+   "sample": {
+    "trades": 205,
+    "words": "Development sessions 2016 to 2024, one position at a time; no holdout spent"
+   },
+   "facts": [
+    {
+     "label": "Both sides together",
+     "value": "Rs -106 a lot on 1249 trades",
+     "kind": "text"
+    },
+    {
+     "label": "Falling quarters",
+     "value": "Rs 181 a lot on 108 trades, both sides",
+     "kind": "text"
+    },
+    {
+     "label": "Worst trade",
+     "value": "Rs -16925 a lot, PE entered 2020-03-13",
+     "kind": "text"
+    },
+    {
+     "label": "Luck test",
+     "value": "Typical Rs 120.26, 95 % line Rs 204.94: does not beat it",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "Four trend values, two entry clocks, eight plans, with and without a new contract, on two indexes."
+    ],
+    "helped": [
+     "The day and week trend takes away most of the falling quarters' loss on the monthly."
+    ],
+    "did_not": [
+     "No plan with a new contract pays across all years after the model benchmark; three sessions is worse than two."
+    ],
+    "tries": 256,
+    "tries_words": "256 combinations (T-3165); EMA 9/20 is the owner's starting value, not the best of them."
+   }
+  },
+  "banknifty-trend-calls-2-sessions": {
+   "label": "Exploratory, modelled premium, upper bound, did not beat the luck test",
+   "runs_on": "A rerun here tests the recorded ideas on real premiums: a different sample from this modelled test.",
+   "result": {
+    "net_r": null,
+    "ci": null,
+    "words": "Rs -562 a lot, calls on 2 sessions on the monthly, in 315 min after the open, a new contract while aligned; Rs 180 lower after the model benchmark"
+   },
+   "sample": {
+    "trades": 326,
+    "words": "Development sessions 2016 to 2024, one position at a time; no holdout spent"
+   },
+   "facts": [
+    {
+     "label": "Both sides together",
+     "value": "Rs -797 a lot on 415 trades",
+     "kind": "text"
+    },
+    {
+     "label": "Falling quarters",
+     "value": "Rs 115 a lot on 47 trades, both sides",
+     "kind": "text"
+    },
+    {
+     "label": "Worst trade",
+     "value": "Rs -18437 a lot, PE entered 2022-03-15",
+     "kind": "text"
+    },
+    {
+     "label": "Luck test",
+     "value": "Typical Rs -379.34, 95 % line Rs 136.81: does not beat it",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "Four trend values, two entry clocks, eight plans, with and without a new contract, on two indexes."
+    ],
+    "helped": [
+     "The day and week trend takes away most of the falling quarters' loss on the monthly."
+    ],
+    "did_not": [
+     "No plan with a new contract pays across all years after the model benchmark; three sessions is worse than two."
+    ],
+    "tries": 256,
+    "tries_words": "256 combinations (T-3165); EMA 9/20 is the owner's starting value, not the best of them."
+   }
+  },
+  "banknifty-trend-puts-2-sessions": {
+   "label": "Exploratory, modelled premium, upper bound, did not beat the luck test",
+   "runs_on": "A rerun here tests the recorded ideas on real premiums: a different sample from this modelled test.",
+   "result": {
+    "net_r": null,
+    "ci": null,
+    "words": "Rs -1657 a lot, puts on 2 sessions on the monthly, in 315 min after the open, a new contract while aligned; Rs 180 lower after the model benchmark"
+   },
+   "sample": {
+    "trades": 89,
+    "words": "Development sessions 2016 to 2024, one position at a time; no holdout spent"
+   },
+   "facts": [
+    {
+     "label": "Both sides together",
+     "value": "Rs -797 a lot on 415 trades",
+     "kind": "text"
+    },
+    {
+     "label": "Falling quarters",
+     "value": "Rs 115 a lot on 47 trades, both sides",
+     "kind": "text"
+    },
+    {
+     "label": "Worst trade",
+     "value": "Rs -18437 a lot, PE entered 2022-03-15",
+     "kind": "text"
+    },
+    {
+     "label": "Luck test",
+     "value": "Typical Rs -379.34, 95 % line Rs 136.81: does not beat it",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "Four trend values, two entry clocks, eight plans, with and without a new contract, on two indexes."
+    ],
+    "helped": [
+     "The day and week trend takes away most of the falling quarters' loss on the monthly."
+    ],
+    "did_not": [
+     "No plan with a new contract pays across all years after the model benchmark; three sessions is worse than two."
+    ],
+    "tries": 256,
+    "tries_words": "256 combinations (T-3165); EMA 9/20 is the owner's starting value, not the best of them."
+   }
+  },
+  "banknifty-trend-calls-same-day": {
+   "label": "Exploratory, modelled premium, upper bound, did not beat the luck test",
+   "runs_on": "A rerun here tests the recorded ideas on real premiums: a different sample from this modelled test.",
+   "result": {
+    "net_r": null,
+    "ci": null,
+    "words": "Rs -9 a lot, calls on same day on the nearest expiry, in 15 min after the open; Rs 180 lower after the model benchmark"
+   },
+   "sample": {
+    "trades": 953,
+    "words": "Development sessions 2016 to 2024, one position at a time; no holdout spent"
+   },
+   "facts": [
+    {
+     "label": "Both sides together",
+     "value": "Rs 13 a lot on 1200 trades",
+     "kind": "text"
+    },
+    {
+     "label": "Falling quarters",
+     "value": "Rs 291 a lot on 132 trades, both sides",
+     "kind": "text"
+    },
+    {
+     "label": "Worst trade",
+     "value": "Rs -13226 a lot, PE entered 2020-03-13",
+     "kind": "text"
+    },
+    {
+     "label": "Luck test",
+     "value": "Typical Rs 277.94, 95 % line Rs 412.92: does not beat it",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "Four trend values, two entry clocks, eight plans, with and without a new contract, on two indexes."
+    ],
+    "helped": [
+     "The day and week trend takes away most of the falling quarters' loss on the monthly."
+    ],
+    "did_not": [
+     "No plan with a new contract pays across all years after the model benchmark; three sessions is worse than two."
+    ],
+    "tries": 256,
+    "tries_words": "256 combinations (T-3165); EMA 9/20 is the owner's starting value, not the best of them."
+   }
+  },
+  "banknifty-trend-puts-same-day": {
+   "label": "Exploratory, modelled premium, upper bound, did not beat the luck test",
+   "runs_on": "A rerun here tests the recorded ideas on real premiums: a different sample from this modelled test.",
+   "result": {
+    "net_r": null,
+    "ci": null,
+    "words": "Rs 95 a lot, puts on same day on the nearest expiry, in 15 min after the open; Rs 180 lower after the model benchmark"
+   },
+   "sample": {
+    "trades": 247,
+    "words": "Development sessions 2016 to 2024, one position at a time; no holdout spent"
+   },
+   "facts": [
+    {
+     "label": "Both sides together",
+     "value": "Rs 13 a lot on 1200 trades",
+     "kind": "text"
+    },
+    {
+     "label": "Falling quarters",
+     "value": "Rs 291 a lot on 132 trades, both sides",
+     "kind": "text"
+    },
+    {
+     "label": "Worst trade",
+     "value": "Rs -13226 a lot, PE entered 2020-03-13",
+     "kind": "text"
+    },
+    {
+     "label": "Luck test",
+     "value": "Typical Rs 277.94, 95 % line Rs 412.92: does not beat it",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "Four trend values, two entry clocks, eight plans, with and without a new contract, on two indexes."
+    ],
+    "helped": [
+     "The day and week trend takes away most of the falling quarters' loss on the monthly."
+    ],
+    "did_not": [
+     "No plan with a new contract pays across all years after the model benchmark; three sessions is worse than two."
+    ],
+    "tries": 256,
+    "tries_words": "256 combinations (T-3165); EMA 9/20 is the owner's starting value, not the best of them."
+   }
+  },
+  "index-ema-9-20-45-breakout": {
+   "label": "Exploratory, one held-back read, modelled premium, upper bound",
+   "runs_on": "A rerun here tests the recorded ideas since 31 Aug on real premiums: no recorded index idea has passed this setup yet.",
+   "result": {
+    "net_r": 0.311,
+    "ci": null,
+    "words": "+0.311 R on 43 trades, range +0.012 to +0.575, against -0.167 R for the rest of its type"
+   },
+   "sample": {
+    "trades": 43,
+    "words": "43 staged index ideas, 30 Apr 2024 to 14 Oct 2026"
+   },
+   "facts": [
+    {
+     "label": "Held-back read",
+     "value": "Earlier years +0.126 R on 80, range crossing zero",
+     "kind": "text"
+    },
+    {
+     "label": "Before the read",
+     "value": "Supported by a thin margin: no correction for judging two directions",
+     "kind": "text"
+    },
+    {
+     "label": "Against it",
+     "value": "Picked after looking at 32 lines; costs of those years are unmeasured; about Rs 180 a trade of known model gain",
+     "kind": "text"
+    },
+    {
+     "label": "Live differs",
+     "value": "Tested on staged index ideas that had this setup; live it finds its own crosses with the normal contract, so results can differ",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "T-3131: 32 lines looked at; this one read once on held-back data."
+    ],
+    "helped": [
+     "Nothing was tuned; this read changed no value."
+    ],
+    "did_not": [
+     "No other line, window or setting was tried after the read."
+    ],
+    "tries": 32,
+    "tries_words": "32 lines looked at before this one was picked, on top of the earlier searches; one held-back read."
+   }
+  },
+  "index-ema-9-20-45-breakdown": {
+   "label": "Exploratory, one held-back read, modelled premium, upper bound",
+   "runs_on": "A rerun here tests the recorded ideas since 31 Aug on real premiums: no recorded index idea has passed this setup yet.",
+   "result": {
+    "net_r": 0.252,
+    "ci": null,
+    "words": "+0.252 R on 41 trades, range -0.161 to +0.615, against -0.075 R for the rest of its type"
+   },
+   "sample": {
+    "trades": 41,
+    "words": "41 staged index ideas, 30 Apr 2024 to 14 Oct 2026"
+   },
+   "facts": [
+    {
+     "label": "Held-back read",
+     "value": "Earlier years +0.290 R on 78, range above zero",
+     "kind": "text"
+    },
+    {
+     "label": "Before the read",
+     "value": "Not refuted, too thin to call",
+     "kind": "text"
+    },
+    {
+     "label": "Against it",
+     "value": "Picked after looking at 32 lines; costs of those years are unmeasured; about Rs 180 a trade of known model gain",
+     "kind": "text"
+    },
+    {
+     "label": "Live differs",
+     "value": "Tested on staged index ideas that had this setup; live it finds its own crosses with the normal contract, so results can differ",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "T-3131: 32 lines looked at; this one read once on held-back data."
+    ],
+    "helped": [
+     "Nothing was tuned; this read changed no value."
+    ],
+    "did_not": [
+     "No other line, window or setting was tried after the read."
+    ],
+    "tries": 32,
+    "tries_words": "32 lines looked at before this one was picked, on top of the earlier searches; one held-back read."
+   }
+  },
+  "stock-ema-9-20-45-hold-2-sessions": {
+   "label": "Exploratory, modelled premium, upper bound, a loss after the model benchmark",
+   "runs_on": "A rerun here tests the recorded ideas on real premiums: a different sample from this modelled test.",
+   "result": {
+    "net_r": null,
+    "ci": null,
+    "words": "Rs +142 a lot, 2 sessions on the monthly; Rs -38 after the model benchmark, so a loss after it"
+   },
+   "sample": {
+    "trades": 48422,
+    "words": "Development sessions 2016 to 2024, today's F&O stocks (survivors only), one position at a time per stock; no holdout spent"
+   },
+   "facts": [
+    {
+     "label": "Typical trade",
+     "value": "Median Rs -529 a lot, wins 41.9 %; Rs -442 a lot without the best 1 % of trades",
+     "kind": "text"
+    },
+    {
+     "label": "Falling quarters",
+     "value": "Rs -878 a lot on 4340 trades, NIFTY's falling quarters",
+     "kind": "text"
+    },
+    {
+     "label": "Worst trade",
+     "value": "Rs -764583 a lot, YESBANK entered 2019-04-25, at today's lot size",
+     "kind": "text"
+    },
+    {
+     "label": "Luck test",
+     "value": "Typical on moved days Rs -522, 95 % line Rs -404: beats it on its own; the best of the 49 tries Rs 303 against a 95 % line of Rs 1238: does not",
+     "kind": "text"
+    },
+    {
+     "label": "Same signal closed the same day",
+     "value": "Rs -190 a lot on 59483 trades, Rs -370 after the benchmark",
+     "kind": "text"
+    },
+    {
+     "label": "Expiry week",
+     "value": "This reading keeps the whole hold: next month's contract on the trades that would reach the stock's expiry week. Closing early instead (the month's contract): Rs 161 a lot. Next month's quotes are thinner and the friction table does not separate them.",
+     "kind": "text"
+    },
+    {
+     "label": "Live differs",
+     "value": "The route's premium stop and targets still apply; the test had no stop, and bought at the money where the route buys the first strike out",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "Seven daily rules, three holds, two readings of the expiry week and first strike out, on 210 stocks."
+    ],
+    "helped": [
+     "Holding beats closing the same day. The best daily rule was the daily trend NOT up yet: Rs +271 a lot at 2 sessions, chosen after seeing it, not in this row."
+    ],
+    "did_not": [
+     "Requiring the daily turn: Rs +2 with the daily trend up, Rs -361 with the turn within 5 sessions, Rs -402 with 2x volume, at 2 sessions. Within 3 sessions Rs +134 on only 188 trades."
+    ],
+    "tries": 49,
+    "tries_words": "49 combinations (backtest.tools.stock_ema45_hold_study); the signal, 2 and 3 sessions are the owner's values, not the best of them."
+   }
+  },
+  "stock-ema-9-20-45-hold-3-sessions": {
+   "label": "Exploratory, modelled premium, upper bound, a loss after the model benchmark",
+   "runs_on": "A rerun here tests the recorded ideas on real premiums: a different sample from this modelled test.",
+   "result": {
+    "net_r": null,
+    "ci": null,
+    "words": "Rs +65 a lot, 3 sessions on the monthly; Rs -115 after the model benchmark, so a loss after it"
+   },
+   "sample": {
+    "trades": 43008,
+    "words": "Development sessions 2016 to 2024, today's F&O stocks (survivors only), one position at a time per stock; no holdout spent"
+   },
+   "facts": [
+    {
+     "label": "Typical trade",
+     "value": "Median Rs -742 a lot, wins 41.0 %; Rs -659 a lot without the best 1 % of trades",
+     "kind": "text"
+    },
+    {
+     "label": "Falling quarters",
+     "value": "Rs -700 a lot on 3837 trades, NIFTY's falling quarters",
+     "kind": "text"
+    },
+    {
+     "label": "Worst trade",
+     "value": "Rs -778840 a lot, YESBANK entered 2019-04-25, at today's lot size",
+     "kind": "text"
+    },
+    {
+     "label": "Luck test",
+     "value": "Typical on moved days Rs -635, 95 % line Rs -494: beats it on its own; the best of the 49 tries Rs 303 against a 95 % line of Rs 1238: does not",
+     "kind": "text"
+    },
+    {
+     "label": "Same signal closed the same day",
+     "value": "Rs -190 a lot on 59483 trades, Rs -370 after the benchmark",
+     "kind": "text"
+    },
+    {
+     "label": "Expiry week",
+     "value": "This reading keeps the whole hold: next month's contract on the trades that would reach the stock's expiry week. Closing early instead (the month's contract): Rs 145 a lot. Next month's quotes are thinner and the friction table does not separate them.",
+     "kind": "text"
+    },
+    {
+     "label": "Live differs",
+     "value": "The route's premium stop and targets still apply; the test had no stop, and bought at the money where the route buys the first strike out",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "Seven daily rules, three holds, two readings of the expiry week and first strike out, on 210 stocks."
+    ],
+    "helped": [
+     "Holding beats closing the same day. The best daily rule was the daily trend NOT up yet: Rs +271 a lot at 2 sessions, chosen after seeing it, not in this row."
+    ],
+    "did_not": [
+     "Requiring the daily turn: Rs +2 with the daily trend up, Rs -361 with the turn within 5 sessions, Rs -402 with 2x volume, at 2 sessions. Within 3 sessions Rs +134 on only 188 trades."
+    ],
+    "tries": 49,
+    "tries_words": "49 combinations (backtest.tools.stock_ema45_hold_study); the signal, 2 and 3 sessions are the owner's values, not the best of them."
    }
   }
  }

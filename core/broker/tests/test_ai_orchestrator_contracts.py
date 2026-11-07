@@ -27,34 +27,6 @@ def _insight_card(module_tag: str, detail: dict) -> dict:
     }
 
 
-def test_orchestrator_routes_news_consolidate_contract():
-    payload = _insight_card(
-        "news",
-        {
-            "ticker": "NIFTY50",
-            "sentiment": "neutral",
-            "keyDrivers": ["driver"],
-            "riskFlags": ["risk"],
-        },
-    )
-    out = AIOrchestrator.handle("news_consolidate", payload)
-    assert out["moduleTag"] == "news"
-
-
-def test_orchestrator_routes_news_deep_dive_contract():
-    payload = {
-        "ticker": "NIFTY50",
-        "thesis": "text",
-        "sentiment": "neutral",
-        "confidence": 0.7,
-        "keyDrivers": ["k1"],
-        "riskFlags": ["r1"],
-        "correlatedHeadlines": ["h1"],
-        "technicalSummary": "flat",
-        "generatedAt": "2026-07-01T00:00:00+00:00",
-    }
-    out = AIOrchestrator.handle("news_deep_dive", payload)
-    assert out["ticker"] == "NIFTY50"
 
 
 def test_orchestrator_routes_finance_allocation_contract():

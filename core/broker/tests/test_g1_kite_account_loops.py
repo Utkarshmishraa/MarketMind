@@ -281,6 +281,35 @@ def test_day_close_read_not_made_before_the_day_bars_are_final_or_when_logged_ou
     assert "day_close_read_needs_kite_login" in out["errors"] and out["prices"][0]["ltp"] == 95.0
 
 
+def test_owner_7_nov_a_stock_with_no_close_quote_gets_its_recorded_close_with_no_kite_call(monkeypatch, creds):
+    clock = Clock(at(2026, 10, 23, 16, 10))
+    monkeypatch.setattr(lp, "_now", lambda: clock.now)
+    monkeypatch.setattr(lp, "_DAY_CLOSE", {"final": None, "quotes": {}})
+    monkeypatch.setattr(lp, "_DAY_CLOSE_FAILURES", auth.FailureMemory(clock=clock.monotonic))
+    monkeypatch.setattr(lp, "_candle_close", lambda sym: None)
+    monkeypatch.setattr(lp, "_load_snapshot", lambda: [])
+    monkeypatch.setattr(auth, "verify_token", lambda: True)
+    monkeypatch.setattr(ms, "resolve_data_mode", lambda: {"mode": "historical", "isOpen": False, "kiteConfigured": True})
+    invalid = {"instrument": "NSE:HDFCBANK", "symbol": "HDFCBANK", "status": "INVALID", "error": "bid must not exceed ask"}
+    monkeypatch.setattr(lp, "_client", lambda: SimpleNamespace(get=lambda url, params=None, timeout=None: httpx.Response(
+        200, json={"quotes": [invalid]}, request=httpx.Request("GET", url))))
+    asked = []
+
+    def recorded(url, params=None, headers=None, timeout=None):
+        asked.append(params["symbol"])
+        days = {"HDFCBANK": [["2026-10-22T00:00:00+05:30", 98, 101, 97, 100.0, 5], ["2026-10-23T00:00:00+05:30", 100, 104, 99, 102.0, 7]],
+                "NOTHELD": [["2026-10-20T00:00:00+05:30", 98, 101, 97, 100.0, 5], ["2026-10-22T00:00:00+05:30", 100, 104, 99, 102.0, 7]]}
+        return httpx.Response(200, json={"provider": "RECORDED", "bars": {"day": days[params["symbol"]]}}, request=httpx.Request("GET", url))
+    monkeypatch.setattr(lp.httpx, "get", recorded)
+    for _ in range(5):
+        out = lp.get_live_prices(["HDFCBANK", "NOTHELD"])
+    assert sorted(asked) == ["HDFCBANK", "NOTHELD"]        # once per quiet spell, however often the page asks
+    by = {p["symbol"]: p for p in out["prices"]}
+    assert (by["HDFCBANK"]["ltp"], by["HDFCBANK"]["close"], by["HDFCBANK"]["priceBasis"]) == (102.0, 100.0, "DAY_CLOSE")
+    assert by["HDFCBANK"]["priceAsOf"].startswith("2026-10-23")
+    assert by["NOTHELD"]["priceBasis"] == "NONE" and by["NOTHELD"]["ltp"] == 0   # an older day is never this session's close
+
+
 # ── kite_auth_service: token check memory ────────────────────────────────────────────────────────────────────────
 
 def test_rejected_token_is_remembered_until_the_credentials_change(monkeypatch, creds):

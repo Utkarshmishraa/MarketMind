@@ -22,7 +22,7 @@ const SOURCES = { in_force: { stop: 96, source: 'MIA_RULE', label: 'the rule sto
   yours: { source: 'BROKER_GTT', gtt_status: 'NO_GTT', gtt_stop: null, gtt_target: null, own_stop: null } };
 const OPEN = { id: 'P-SIM-7', status: 'OPEN', source: 'PERSONAL', tradingsymbol: 'NIFTY26O1325200CE', display_name: 'NIFTY 13th w OCT 25200 CE',
   underlying: 'NIFTY', option_type: 'CE', kind: 'OPTION', exchange: 'NFO', product: 'NRML', side: 'BUY', quantity: 65, lots: 1, lot_size: 65,
-  avg_price: 110, anchor_entry: 110, ltp: 112, gross_since_entry: 130, opened_at: '2026-10-08T05:00:00Z',
+  avg_price: 110, anchor_entry: 110, ltp: 112, gross_since_entry: 130, open_pnl: 130, opened_at: '2026-10-08T05:00:00Z',
   // the raw rule block the Tracker also sends; Trades must read the one level block (level_sources), never this
   levels: { status: 'AVAILABLE', stop: 96, targets: [999, 1999] }, level_sources: SOURCES,
   risk_now: { stop: 96, stop_source: 'MIA_RULE', r_multiple_now: 0.14 } };

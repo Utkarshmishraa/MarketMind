@@ -12,7 +12,6 @@ for candidate in (AI_APP_ROOT,):
 
 from src.dto.ai_insight_dto import AIInsightCardDTO  # noqa: E402
 from src.dto.finance_dto import AllocationRecommendationDTO, ForecastDTO  # noqa: E402
-from src.dto.news_consolidated_dto import ConsolidatedNewsCardDTO, StockDeepDiveDTO  # noqa: E402
 from src.dto.zerodha_dto import HoldingDTO, PortfolioAnalysisDTO  # noqa: E402
 
 
@@ -35,40 +34,6 @@ def test_ai_insight_card_contract_news_detail():
     assert model.moduleTag == "news"
 
 
-def test_news_consolidated_card_contract():
-    model = ConsolidatedNewsCardDTO(
-        id="card-news-1",
-        moduleTag="news",
-        title="Consolidated",
-        summary="Summary",
-        confidence=0.8,
-        sourceCount=4,
-        timestamp="2026-07-01T00:00:00+00:00",
-        detail={
-            "ticker": "NIFTY50",
-            "sentiment": "positive",
-            "keyDrivers": ["earnings"],
-            "riskFlags": ["volatility"],
-        },
-    )
-    assert model.detail.ticker == "NIFTY50"
-
-
-def test_stock_deep_dive_contract():
-    model = StockDeepDiveDTO(
-        ticker="NIFTY50",
-        thesis="thesis",
-        sentiment="neutral",
-        confidence=0.7,
-        storyCount=2,
-        keyDrivers=["k1"],
-        riskFlags=["r1"],
-        correlatedHeadlines=["h1"],
-        technicalSummary="flat",
-        generatedAt="2026-07-01T00:00:00+00:00",
-    )
-    assert model.ticker == "NIFTY50"
-    assert model.storyCount == 2
 
 
 def test_finance_contracts_allocation_and_forecast():

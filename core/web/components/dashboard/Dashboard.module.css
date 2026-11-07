@@ -169,6 +169,14 @@ p.from { margin: 0 0 4px; flex-shrink: 0; }
 .screen { position: relative; }
 /* T-1017: the day's spot line inside each index tile; fixed height so nothing shifts when it arrives */
 /* overlaid on the empty right half beside the price: zero layout height, so tiles, skeletons and the map keep their size */
+/* T-3185: the Next event tile's words wrap inside the tile, never cut (one long event was 565 px in 237); its height stays the
+   strip's, so all three lines fit by a smaller line and the strip never moves. Phones have their own taller tile above. */
+@media (min-width: 600px) {
+  .scope :global(.ui-kpi[data-kpi='event']) { grid-template-rows: 14px minmax(0, 1fr); row-gap: 0; padding-block: 3px; }
+  .scope :global(.ui-kpi[data-kpi='event'] .ui-kpi-l2) { display: block; height: auto; white-space: normal; font-size: var(--f12); line-height: 13px; }
+  .scope :global(.ui-kpi[data-kpi='event'] .ui-kpi-value) { display: inline; font-size: var(--f12); line-height: 13px; font-weight: 600; white-space: normal; }
+  .scope :global(.ui-kpi[data-kpi='event'] .ui-kpi-change) { display: inline; margin-left: 6px; line-height: 13px; }
+}
 .idxSpark { position: absolute; top: 24px; right: 8px; width: 44%; height: 26px; pointer-events: none; }
 span.idxSpark { display: none; }
 .idxSparkUp { stroke: var(--up); stroke-width: 1.4; vector-effect: non-scaling-stroke; }

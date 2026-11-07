@@ -84,7 +84,8 @@ def test_the_file_is_valid_and_the_owner_five_come_first_each_saying_it_did_not_
     loaded = my.load(REAL)
     assert loaded.problems == () and loaded.enabled and loaded.line == LINE
     assert [s.id for s in loaded.strategies[:5]] == FIRST_FIVE
-    assert len(loaded.strategies) == 11
+    assert len(loaded.strategies) == 23   # T-3165: eight rows of the owner's index rule; T-3176: two of the held-back line; owner 7 Nov: two stock holds
+    assert {"index-ema-9-20-45-breakout", "index-ema-9-20-45-breakdown"} <= {s.id for s in loaded.strategies}
     assert all("holds overnight" in by_id.live_note for by_id in loaded.strategies if by_id.id in ("late-day-index-calls", "strong-running-trend"))
     for s in loaded.strategies:
         assert s.family.startswith("MY_") and s.config["calibration"] == "UNCALIBRATED"
@@ -689,3 +690,30 @@ def test_a_held_card_is_not_held_back_as_near_the_plan_exit():
     cfg = {"params": {}}
     assert cr.annotate(item, {"exit_state": {HOLD_TO_NEXT_OPEN: True}}, at(DAY, "15:12"), cfg, "near").get("near_plan_exit") is None
     assert cr.annotate(item, {"exit_state": {}}, at(DAY, "15:12"), cfg, "near").get("near_plan_exit") == "near"
+
+
+# ── T-3168: the contract behind the tested result goes live
+def test_the_late_day_setup_keeps_to_contracts_15_days_out_and_others_to_the_routes_choice():
+    from types import SimpleNamespace as C
+    loaded = {s.id: s for s in my.load(REAL).strategies}
+    day = date(2026, 11, 9)
+    book = [C(expiry=date(2026, 11, 10)), C(expiry=date(2026, 11, 17)), C(expiry=date(2026, 11, 24)), C(expiry=date(2026, 12, 29))]
+    assert [c.expiry for c in my.contracts_for(loaded["late-day-index-calls"], book, day)] == [date(2026, 11, 24), date(2026, 12, 29)]
+    assert my.contracts_for(loaded["strong-running-trend"], book, day) == book
+    assert my.contracts_for(None, book, day) == book
+
+
+def test_a_bad_expiry_floor_is_refused():
+    with pytest.raises(ValueError, match="min_days_to_expiry"):
+        my._strategy(strategy_raw(min_days_to_expiry=0))
+
+
+def test_a_held_setup_buys_a_contract_past_its_floor_on_the_route(tmp_path, cfg_file, no_gate_block, monkeypatch):  # noqa: F811
+    path = tmp_path / "my.yaml"
+    data = yaml.safe_load(REAL.read_text(encoding="utf-8"))
+    data["strategies"] = [strategy_raw(min_days_to_expiry=400)]
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    monkeypatch.setenv(my.CONFIG_ENV, str(path))
+    h = make(tmp_path, cfg_file, monkeypatch, at(date(2026, 10, 6), "10:31"))
+    out = accept(h, route_signal())
+    assert out["status"] != "accepted" and h.live.ideas(limit=5) == []   # no contract that far out: no idea, never a nearer one
