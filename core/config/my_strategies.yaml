@@ -11,7 +11,7 @@
 #   watchlist   the option roots watched from the open (the stocks and indexes where this setup's backtest had results; chosen after seeing
 #               the results, so selection bias applies). The owner edits it here. Absent: its whole group; empty []: fires nothing
 #   backtest    the research figure shown beside the forward result
-#   contract    monthly = the last expiry of its calendar month, after the plan's exit session; absent: the route's nearest eligible expiry
+#   contract    monthly = the last expiry of its calendar month, after the plan's exit session (a stock: and the plan ends clear of its expiry week); absent: the route's nearest eligible expiry
 #   min_days_to_expiry  the setup's contract expires at least this many calendar days after entry; absent: the route's nearest eligible expiry
 #   exit_plan   the setup's own stop and target on the underlying, in ATR(14) of its candles (target_atr null: no target of its own, the
 #               route's targets stay on the card); absent: the file's stop_atr and the route's targets
@@ -171,6 +171,24 @@ strategies:
     evidence: "exploratory, did not beat the luck test: +0.23 R on 60 recorded option ideas, one rising month; on 7.5 years of stock bars the same cross loses"
     backtest: {net_r: 0.23, trades: 60, win_pct: null, source: "ema-cross-timeframes, recorded ideas with this cross"}
     settings: {"timeframe_minutes": 45, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "extras": {"direction": {"enabled": true, "side": "breakout"}}}
+  # ---- Owner 7 Nov: the same 45-minute signal on stocks, held on the monthly, so it can stay in a move like M&M's of 2-6 Nov. The measured result is the
+  # evidence whatever it is (local-data/reviews/2026-11-06-alert-review/stock-ema45-hold.txt): positive only as an upper bound, a loss after the model benchmark ----
+  - id: stock-ema-9-20-45-hold-2-sessions
+    name: "Stock EMA 9/20 cross, 45 min breakout, monthly for 2 sessions"
+    status: live
+    evidence: "Modelled premium, upper bound, 2016-2024, today's F&O stocks (survivors only), one at a time per stock: 2 sessions on the monthly Rs +142 a lot on 48422 trades, Rs -38 after the model benchmark, so a loss after it; median trade Rs -529, wins 41.9 %, falling quarters Rs -878, worst trade Rs -764583; Rs -442 without the best 1 % of trades; beats luck on its own, not the best of the 49 tries searched."
+    live_note: "Plan holds 2 more sessions on the monthly and ends at that session's plan exit; a hold that would run into the stock's expiry week takes next month's contract, whose quotes are thinner; holding longer is your own call. The test had no stop: the route's premium stop and targets still apply here"
+    contract: monthly
+    exit_plan: {stop_atr: 20, target_atr: null}   # the test had no underlying stop: 20 ATR of 45-minute candles is only a far backstop
+    settings: {"timeframe_minutes": 45, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "hold": {"horizon": "sessions", "sessions": 2}, "extras": {"direction": {"enabled": true, "side": "breakout"}, "who": {"enabled": true, "kind": "stock"}}}
+  - id: stock-ema-9-20-45-hold-3-sessions
+    name: "Stock EMA 9/20 cross, 45 min breakout, monthly for 3 sessions"
+    status: live
+    evidence: "Modelled premium, upper bound, 2016-2024, today's F&O stocks (survivors only), one at a time per stock: 3 sessions on the monthly Rs +65 a lot on 43008 trades, Rs -115 after the model benchmark, so a loss after it; median trade Rs -742, wins 41.0 %, falling quarters Rs -700, worst trade Rs -778840; Rs -659 without the best 1 % of trades; beats luck on its own, not the best of the 49 tries searched."
+    live_note: "Plan holds 3 more sessions on the monthly and ends at that session's plan exit; a hold that would run into the stock's expiry week takes next month's contract, whose quotes are thinner; holding longer is your own call. The test had no stop: the route's premium stop and targets still apply here"
+    contract: monthly
+    exit_plan: {stop_atr: 20, target_atr: null}   # the test had no underlying stop: 20 ATR of 45-minute candles is only a far backstop
+    settings: {"timeframe_minutes": 45, "volume": {"enabled": false}, "supertrend": {"require_green": false}, "hold": {"horizon": "sessions", "sessions": 3}, "extras": {"direction": {"enabled": true, "side": "breakout"}, "who": {"enabled": true, "kind": "stock"}}}
   - id: dema-10-20-60-breakout
     name: "DEMA 10/20 cross, 60 min breakout"
     status: live

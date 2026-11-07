@@ -161,7 +161,11 @@ def _min_days(raw: dict) -> int | None:
 
 def contracts_for(strategy: Strategy | None, contracts: Iterable, session: date) -> list:
     """T-3168: the contracts this setup may use: the route's own rule then picks among them. What was tested is what goes live.
-    T-3165: a monthly row reads the last listed expiry of each calendar month, after the session its plan exits in."""
+    T-3165: a monthly row reads the last listed expiry of each calendar month, after the session its plan exits in. A stock option also
+    has to finish the plan clear of its expiry week (options.same_day_exit_due, physical-settlement delivery margin): otherwise the
+    plan the alert states would be closed early, so a hold that would run into that week takes the next month's contract. An index
+    option settles in cash and has no such week."""
+    from ideas.ideas.options import EXPIRY_WEEK_SESSIONS, sessions_to_expiry
     out = list(contracts)
     if strategy is None:
         return out
@@ -170,7 +174,8 @@ def contracts_for(strategy: Strategy | None, contracts: Iterable, session: date)
         for c in out:
             last[(c.expiry.year, c.expiry.month)] = max(c.expiry, last.get((c.expiry.year, c.expiry.month), c.expiry))
         months, exit_day = set(last.values()), strategy.exit_session(session)
-        out = [c for c in out if c.expiry in months and c.expiry > exit_day]
+        out = [c for c in out if c.expiry in months and c.expiry > exit_day
+               and (index_root(c.underlying) is not None or sessions_to_expiry(exit_day, c.expiry) >= EXPIRY_WEEK_SESSIONS)]
     days = strategy.min_days_to_expiry
     return out if days is None else [c for c in out if c.expiry >= session + timedelta(days=days)]
 

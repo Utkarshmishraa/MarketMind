@@ -1,6 +1,6 @@
 {
- "refreshed": "2026-11-06",
- "source": "Saved reports of 6 Nov: setup-search, ema-cross-timeframes and setup-ema-supertrend (exploratory, no holdout read); owner-method-test (T-3154, 7 Nov, exploratory, no holdout read); owner-index-rule (T-3165, 7 Nov, exploratory, no holdout read)",
+ "refreshed": "2026-11-07",
+ "source": "Saved reports of 6 Nov: setup-search, ema-cross-timeframes and setup-ema-supertrend (exploratory, no holdout read); owner-method-test (T-3154, 7 Nov, exploratory, no holdout read); owner-index-rule (T-3165, 7 Nov, exploratory, no holdout read); stock-ema45-hold (owner 7 Nov, exploratory, no holdout read)",
  "cards": {
   "ema-9-20-supertrend": {
    "label": "Exploratory, chosen after seeing 6 Nov",
@@ -1373,6 +1373,132 @@
     ],
     "tries": 32,
     "tries_words": "32 lines looked at before this one was picked, on top of the earlier searches; one held-back read."
+   }
+  },
+  "stock-ema-9-20-45-hold-2-sessions": {
+   "label": "Exploratory, modelled premium, upper bound, a loss after the model benchmark",
+   "runs_on": "A rerun here tests the recorded ideas on real premiums: a different sample from this modelled test.",
+   "result": {
+    "net_r": null,
+    "ci": null,
+    "words": "Rs +142 a lot, 2 sessions on the monthly; Rs -38 after the model benchmark, so a loss after it"
+   },
+   "sample": {
+    "trades": 48422,
+    "words": "Development sessions 2016 to 2024, today's F&O stocks (survivors only), one position at a time per stock; no holdout spent"
+   },
+   "facts": [
+    {
+     "label": "Typical trade",
+     "value": "Median Rs -529 a lot, wins 41.9 %; Rs -442 a lot without the best 1 % of trades",
+     "kind": "text"
+    },
+    {
+     "label": "Falling quarters",
+     "value": "Rs -878 a lot on 4340 trades, NIFTY's falling quarters",
+     "kind": "text"
+    },
+    {
+     "label": "Worst trade",
+     "value": "Rs -764583 a lot, YESBANK entered 2019-04-25, at today's lot size",
+     "kind": "text"
+    },
+    {
+     "label": "Luck test",
+     "value": "Typical on moved days Rs -522, 95 % line Rs -404: beats it on its own; the best of the 49 tries Rs 303 against a 95 % line of Rs 1238: does not",
+     "kind": "text"
+    },
+    {
+     "label": "Same signal closed the same day",
+     "value": "Rs -190 a lot on 59483 trades, Rs -370 after the benchmark",
+     "kind": "text"
+    },
+    {
+     "label": "Expiry week",
+     "value": "This reading keeps the whole hold: next month's contract on the trades that would reach the stock's expiry week. Closing early instead (the month's contract): Rs 161 a lot. Next month's quotes are thinner and the friction table does not separate them.",
+     "kind": "text"
+    },
+    {
+     "label": "Live differs",
+     "value": "The route's premium stop and targets still apply; the test had no stop, and bought at the money where the route buys the first strike out",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "Seven daily rules, three holds, two readings of the expiry week and first strike out, on 210 stocks."
+    ],
+    "helped": [
+     "Holding beats closing the same day. The best daily rule was the daily trend NOT up yet: Rs +271 a lot at 2 sessions, chosen after seeing it, not in this row."
+    ],
+    "did_not": [
+     "Requiring the daily turn: Rs +2 with the daily trend up, Rs -361 with the turn within 5 sessions, Rs -402 with 2x volume, at 2 sessions. Within 3 sessions Rs +134 on only 188 trades."
+    ],
+    "tries": 49,
+    "tries_words": "49 combinations (backtest.tools.stock_ema45_hold_study); the signal, 2 and 3 sessions are the owner's values, not the best of them."
+   }
+  },
+  "stock-ema-9-20-45-hold-3-sessions": {
+   "label": "Exploratory, modelled premium, upper bound, a loss after the model benchmark",
+   "runs_on": "A rerun here tests the recorded ideas on real premiums: a different sample from this modelled test.",
+   "result": {
+    "net_r": null,
+    "ci": null,
+    "words": "Rs +65 a lot, 3 sessions on the monthly; Rs -115 after the model benchmark, so a loss after it"
+   },
+   "sample": {
+    "trades": 43008,
+    "words": "Development sessions 2016 to 2024, today's F&O stocks (survivors only), one position at a time per stock; no holdout spent"
+   },
+   "facts": [
+    {
+     "label": "Typical trade",
+     "value": "Median Rs -742 a lot, wins 41.0 %; Rs -659 a lot without the best 1 % of trades",
+     "kind": "text"
+    },
+    {
+     "label": "Falling quarters",
+     "value": "Rs -700 a lot on 3837 trades, NIFTY's falling quarters",
+     "kind": "text"
+    },
+    {
+     "label": "Worst trade",
+     "value": "Rs -778840 a lot, YESBANK entered 2019-04-25, at today's lot size",
+     "kind": "text"
+    },
+    {
+     "label": "Luck test",
+     "value": "Typical on moved days Rs -635, 95 % line Rs -494: beats it on its own; the best of the 49 tries Rs 303 against a 95 % line of Rs 1238: does not",
+     "kind": "text"
+    },
+    {
+     "label": "Same signal closed the same day",
+     "value": "Rs -190 a lot on 59483 trades, Rs -370 after the benchmark",
+     "kind": "text"
+    },
+    {
+     "label": "Expiry week",
+     "value": "This reading keeps the whole hold: next month's contract on the trades that would reach the stock's expiry week. Closing early instead (the month's contract): Rs 145 a lot. Next month's quotes are thinner and the friction table does not separate them.",
+     "kind": "text"
+    },
+    {
+     "label": "Live differs",
+     "value": "The route's premium stop and targets still apply; the test had no stop, and bought at the money where the route buys the first strike out",
+     "kind": "text"
+    }
+   ],
+   "tuning": {
+    "tried": [
+     "Seven daily rules, three holds, two readings of the expiry week and first strike out, on 210 stocks."
+    ],
+    "helped": [
+     "Holding beats closing the same day. The best daily rule was the daily trend NOT up yet: Rs +271 a lot at 2 sessions, chosen after seeing it, not in this row."
+    ],
+    "did_not": [
+     "Requiring the daily turn: Rs +2 with the daily trend up, Rs -361 with the turn within 5 sessions, Rs -402 with 2x volume, at 2 sessions. Within 3 sessions Rs +134 on only 188 trades."
+    ],
+    "tries": 49,
+    "tries_words": "49 combinations (backtest.tools.stock_ema45_hold_study); the signal, 2 and 3 sessions are the owner's values, not the best of them."
    }
   }
  }

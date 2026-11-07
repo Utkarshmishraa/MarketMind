@@ -81,7 +81,7 @@ def test_a_day_the_session_owner_cannot_verify_fails_closed(monkeypatch):
 
 def test_the_real_rows_one_each_way_on_each_index_with_their_measured_result():
     rows = {s.id: s for s in my.load(REAL).strategies}
-    held = {k: s for k, s in rows.items() if s.hold_sessions}
+    held = {k: s for k, s in rows.items() if s.hold_sessions and s.universe != "stock"}
     assert sorted(held) == ["banknifty-trend-calls-2-sessions", "banknifty-trend-puts-2-sessions", "nifty-trend-calls-2-sessions", "nifty-trend-puts-2-sessions"]
     for s in held.values():
         assert s.enabled and s.contract == my.MONTHLY and s.hold_sessions == 2 and s.config["extras"]["day_week_trend"]["enabled"]
@@ -111,7 +111,7 @@ def test_the_exit_session_counts_real_sessions_past_a_weekend():
 
 
 def contract(expiry: date):
-    return SimpleNamespace(expiry=expiry)
+    return SimpleNamespace(expiry=expiry, underlying="NIFTY")
 
 
 def test_the_monthly_row_takes_the_months_last_expiry_past_its_exit_the_same_day_row_keeps_the_nearest():
