@@ -128,7 +128,8 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m ideas.alert_con
 ```powershell
 # Does a plain numeric model predict a 20 EMA pullback holding? Off-market, read-only, no Kite, numpy only. Run from a Linux copy of core (known problem 22). --log: stamped start and end of each step, progress at least every 60 s, memory, tracebacks; each step has a time and a stall limit. Steps resume: a finished name or fold is kept in --work.
 # 1. The live trigger points: python -m trades.pullback_replay --backup <backup> --out <reads.jsonl> --sample 30 --points-out <points.jsonl>
-# 2. python -m backtest.tools.pullback_model_bench --data <backup>/replay-data/data/backtest --work /var/tmp/pullback_bench --build --fit --live <points.jsonl> --minutes <backup>/replay-data/data/minute_history/minute --report --out <txt> --log <log> --cpus 6 [--record]
+# 2. python -m backtest.tools.pullback_model_bench --data <backup>/replay-data/data/backtest --work /var/tmp/pullback_bench --build --fit --live <points.jsonl> --minutes <backup>/replay-data/data/minute_history/minute --report --out <txt> --log <log> --cpus 6 [--record] [--export ai/src/aiad/intelligence/pullback_model.json]
+# --export writes only the models that passed the rule fixed in the tool (now: stocks, depth-3 trees, same day and two sessions) with their measured bands; ai/ tests check it reproduces the bench's probabilities
 # Tests:
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider backtest/tests/test_t3207_pullback_model_bench.py'
 ```
