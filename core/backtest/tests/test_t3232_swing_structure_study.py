@@ -143,3 +143,4 @@ def test_live_value_splits_with_and_against():
     assert out["ledger"]["swing_counts"] == {"with": 1, "against": 1, "mixed or against": 1}
     assert out["ledger"]["held_by_structure_vs_rest"]["mean_a"] == -1.0 and out["ledger"]["held_by_structure_vs_rest"]["mean_b"] == 1.0
     assert out["tracker"]["swing_counts"] == {"mixed": 1, "mixed or against": 1}
+    assert out["ledger"]["swing_with_vs_against"]["by_session"] == {"with": {"2026-11-05": [1, 1.0]}, "against": {"2026-11-05": [1, -1.0]}}

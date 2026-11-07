@@ -550,7 +550,15 @@ def compare(groups: dict[str, list[tuple[str, float]]], a: str, b: str) -> dict:
     t = welch(x, y)
     return {"a": a, "b": b, "n_a": int(len(x)), "n_b": int(len(y)), "mean_a": round(float(x.mean()), 3) if len(x) else None,
             "mean_b": round(float(y.mean()), 3) if len(y) else None, "sessions_a": len({s for s, _ in groups.get(a, [])}),
-            "sessions_b": len({s for s, _ in groups.get(b, [])}), "welch_t": None if t is None else round(t, 2)}
+            "sessions_b": len({s for s, _ in groups.get(b, [])}), "welch_t": None if t is None else round(t, 2),
+            "by_session": {side: {s: [len(v), round(float(np.mean(v)), 3)] for s, v in sorted(_by_session(groups.get(side, [])).items())} for side in (a, b)}}
+
+
+def _by_session(pairs: list[tuple[str, float]]) -> dict[str, list[float]]:
+    out: dict[str, list[float]] = defaultdict(list)
+    for s, v in pairs:
+        out[s].append(v)
+    return out
 
 
 def live_value(rows: list[dict], facts: dict[str, dict], tracker: dict[str, float]) -> dict:
