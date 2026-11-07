@@ -266,6 +266,13 @@ Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests che
   reruns it over the recorded ideas as a job: ideas writes one request (`setup_test_router`, owner only), the jobs loop runs
   `backtest.setup_runs` outside the change freeze, one heavy run at a time, read-only over the stores (`alert_filter_lab`, no Kite).
   Each new setup adds trial rows (`trial_ledger`) and the result page (`setup_view`) reads the one proof verdict. It changes no alert.
+- **Research rules** (T-3231, RESEARCH, NOT CERTIFIED): `core/backtest/studies/research_rules.yaml` is the one list of pre-registered research
+  rules (one row each: source, pre-registration, the study's own detector `module:function`, universe, timeframe, costs, registration day). The
+  after-close `research_rules` job (`backtest/research_rules.py`) runs every row on the development sessions (holdout never read; cached while the
+  span does not move) and forward on the sessions after the row was fixed, and writes each line's tier (PROVEN / SMALL EDGE / NO EDGE after costs,
+  Holm over every counted try / BH over the primary lines) and the session's fired list to `<replay data root>/backtest/research_rules/`; Backtest >
+  Tuning shows it through the research-loop read. Every rule x reading x layer is a try in the trial ledger. Never an idea, alert or order: a rule
+  becomes a family only through `strategies.yaml`, certification and the owner's approval. Measured 6 Nov backup: 5 rules in 2.1 min, 282 MB.
 - **Test a day** (T-1383): a sealed sandbox (`backtest/sandbox`: no network, no subprocess, no live DB) runs the live
   engines on a recorded day: each trading day by itself in the after-close chain (`test_day_run`, T-3101), or any
   recorded day from the button.

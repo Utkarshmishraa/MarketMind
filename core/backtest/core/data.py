@@ -660,6 +660,17 @@ def in_blackout(now: datetime, config: dict) -> bool:
     return blackout.active(now, window["start"], window["end"])
 
 
+def fetch_refusal(now: datetime, config: dict) -> str | None:
+    """Why a Kite fetch may not ask anything at ``now``, else None: the change freeze (shared.session.change_freeze,
+    the one window of deploy/ops.conf; T-3225 follow-up, owner 8 Nov) or the fetch blackout (``in_blackout``)."""
+    frozen = shared.session.change_freeze(now)
+    if frozen["held"]:
+        return f"change freeze {frozen['start']}-{frozen['end']} IST on {frozen['day']} ({frozen['clock']} now)"
+    if in_blackout(now, config):
+        return "inside the Kite fetch blackout window"
+    return None
+
+
 class Pacer:
     """Rate limit + blackout + runtime cap, checked before every request."""
 
@@ -672,8 +683,9 @@ class Pacer:
         self.next_at, self.requests = 0.0, 0
 
     async def wait(self) -> None:
-        if in_blackout(self.now(), self.config):
-            raise BlackoutReached("Kite fetch blackout window reached")
+        refusal = fetch_refusal(self.now(), self.config)
+        if refusal:
+            raise BlackoutReached(f"reached: {refusal}")
         if clock.monotonic() > self.deadline:
             raise BlackoutReached("max_runtime_minutes reached")
         current = clock.monotonic()
@@ -1362,8 +1374,15 @@ def bars_per_session(kind: str, plan_cfg: dict, day: date) -> float:
     return float(bars) if bars else 1.0
 
 
+def want_start(end: datetime, spec: dict, since: date | None = None) -> datetime:
+    """The oldest moment one interval's fetch asks for: the open of ``since`` (``fetch --from``, T-3225 follow-up:
+    a one-off span such as NIFTY 50 1-minute bars from Jan 2020), else ``spec["days"]`` calendar days before ``end``.
+    Sessions already asked (``own_coverage``) are never asked again, so a span is resumable like the night fetch."""
+    return shared.session.fetch_start(since) if since else end - timedelta(days=int(spec["days"]))
+
+
 def plan(config: dict | None = None, root: Path | None = None, now: datetime | None = None,
-         symbols: list[str] | None = None, only: list[str] | None = None) -> dict:
+         symbols: list[str] | None = None, only: list[str] | None = None, since: date | None = None) -> dict:
     """Estimate a fetch without making any request and without credentials: requests, Kite time at the configured
     rate, bars and disk per interval, from the cached catalogues and the coverage already on disk. Bars and disk
     are upper bounds (symbols listed later than the requested start have fewer bars; Kite still answers each
@@ -1404,19 +1423,19 @@ def plan(config: dict | None = None, root: Path | None = None, now: datetime | N
         spec = (fetch_cfg.get("intervals") or {}).get(kind)
         if not spec:
             continue
-        want_start = end - timedelta(days=int(spec["days"]))
+        start = want_start(end, spec, since)
         pairs = kind_symbols(root, config, kind, underlyings, symbols)
         requests = complete = 0
         missing_days = 0.0
         for symbol, _ in pairs:
             if fmt == "gzip_yearly":   # T-2797: the sessions the store has not asked (re-adjust probes not counted)
-                wanted = [d for d in own_coverage(cache, kind, symbol, want_start, end, end, sessions)["wanted"]
+                wanted = [d for d in own_coverage(cache, kind, symbol, start, end, end, sessions)["wanted"]
                           if d <= through]
                 complete += not wanted
                 requests += len(request_windows(wanted, chunk_cap(kind, spec)))
                 missing_days += len(wanted) * 365.25 / per_year
                 continue
-            spans = [(a, b) for a, b in missing_spans(cache.own_meta(kind, symbol), want_start, end) if b - a >= gap]
+            spans = [(a, b) for a, b in missing_spans(cache.own_meta(kind, symbol), start, end) if b - a >= gap]
             if not spans:
                 complete += 1
             for a, b in spans:
@@ -1424,7 +1443,7 @@ def plan(config: dict | None = None, root: Path | None = None, now: datetime | N
                 missing_days += (b - a).total_seconds() / 86400
         bars = missing_days / 365.25 * per_year * bars_per_session(kind, plan_cfg, end.date())
         rows.append({"kind": kind, "symbols": len(pairs), "already_complete": complete, "requests": requests,
-                     "days_back": int(spec["days"]), "chunk_days": int(spec["chunk_days"]), "bars": round(bars),
+                     "days_back": (end - start).days, "chunk_days": int(spec["chunk_days"]), "bars": round(bars),
                      "bytes": round(bars * bytes_per_bar)})
         total_requests += requests
         total_bytes += bars * bytes_per_bar
@@ -1469,12 +1488,13 @@ def format_plan(result: dict) -> str:
 async def fetch(config: dict | None = None, root: Path | None = None, symbols: list[str] | None = None,
                 only: list[str] | None = None, now: Callable[[], datetime] | None = None,
                 client_factory: Callable[[], Any] | None = None, settings: Any = None,
-                session: str | None = None) -> dict:
+                session: str | None = None, since: date | None = None) -> dict:
     """Incremental fetch for the F&O universe. Returns a summary; stops cleanly at the blackout / runtime cap, and at
     once (T-1739) with SESSION_EXPIRED for a dead Kite login or SOURCE_DOWN when market-data cannot serve history.
     ``session`` (the batch session, YYYY-MM-DD) is recorded as missed when the run stops for either reason.
     T-1740: coverage is recorded only up to bar finality (``coverage_end``); T-2073: the day bars of ``session`` only
-    to its open (provisional: the next night's chain re-reads them)."""
+    to its open (provisional: the next night's chain re-reads them). ``since`` (``fetch --from``): the first session
+    every interval asks for instead of its configured ``days`` back (``want_start``)."""
     import httpx
 
     config = config or load_config()
@@ -1486,8 +1506,9 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
     pacer = Pacer(config, now)
     provisional = date.fromisoformat(session) if session else None
     clock_now = pacer.now()
-    if in_blackout(clock_now, config):
-        return {"status": "BLACKOUT", "detail": "inside the Kite fetch blackout window; nothing fetched", "requests": 0}
+    refusal = fetch_refusal(clock_now, config)
+    if refusal:
+        return {"status": "BLACKOUT", "detail": f"{refusal}; nothing fetched", "requests": 0}
     headers = {}
     base = base_url()
     progress_path = root / (config.get("data") or {}).get("progress_file", "backtest/fetch_progress.json")
@@ -1554,7 +1575,7 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                 spec = (fetch_cfg.get("intervals") or {}).get(kind)
                 if not spec:
                     continue
-                want_start = end - timedelta(days=int(spec["days"]))
+                start = want_start(end, spec, since)
                 gap = timedelta(minutes=float(fetch_cfg.get("min_gap_minutes", 15)))
                 sessions = Sessions()
                 for symbol, underlying in kind_symbols(root, config, kind, ordered, symbols):
@@ -1567,7 +1588,7 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                         continue
                     if storage_format(config) == "gzip_yearly":
                         status = await _fetch_partitioned(client, base, headers, pacer, cache, kind, symbol,
-                                                          underlying, token, want_start, end, spec, gap, config,
+                                                          underlying, token, start, end, spec, gap, config,
                                                           cap=cap, sessions=sessions)
                         if status == "skipped":
                             skipped += 1
@@ -1588,7 +1609,7 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                     # Gaps shorter than fetch.min_gap_minutes are not worth a request (a re-run seconds later).
                     # T-2797: coverage is this file's own record only, never the evening caches' span.
                     covered = meta
-                    spans = [(a, b) for a, b in missing_spans(covered, want_start, end) if b - a >= gap]
+                    spans = [(a, b) for a, b in missing_spans(covered, start, end) if b - a >= gap]
                     if not spans:
                         skipped += 1
                         continue
@@ -1605,7 +1626,7 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
                     rows = merge_candles(_read_candles(path) if path.is_file() else [], fresh)
                     # Requested coverage (with the existing caches): Kite has no bars before a listing date, so
                     # `from` records what was asked for, `candles` what exists.
-                    span_from = min([want_start.isoformat()] + ([meta["from"]] if meta.get("from") else []),
+                    span_from = min([start.isoformat()] + ([meta["from"]] if meta.get("from") else []),
                                     key=datetime.fromisoformat)
                     _write(path, {"symbol": symbol, "underlying": underlying, "kind": kind.upper(),
                                   "instrument_token": token, "interval": kind, "source": "KITE_HISTORICAL",

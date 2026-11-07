@@ -1,0 +1,58 @@
+{
+  "id": "T-3228 do W (double bottom) and M (double top) patterns hold on NIFTY 50 and NIFTY BANK",
+  "written": "2026-11-08 03:50 IST, BEFORE any pattern, outcome or count of this study was computed",
+  "owner_question": "owner, 8 Nov 2026: do W and M patterns in NIFTY really hold? (from a trader's claim in Trading with Groww, 'What Millionaire Traders will not Tell You about Trading', https://www.youtube.com/watch?v=s-nNC0idizE, 6 Aug 2026, about 12:00: 'in nifty generally I have observed that W and M patterns really hold ground'; his stop: the reference pivot low minus 1 daily ATR; daily entries with a monthly trend filter)",
+  "label": "RESEARCH ONLY, paper, not advice. Development sessions only, no holdout read. Futures figures: index points after the dated futures charges of config/costs.yaml. MODELLED option premium: Black-Scholes at the engine's modelled IV, an UPPER BOUND (backtest.model_bound), never a recorded price. Every value is a PARAMETER UNDER TEST",
+  "definition_source": [
+    {"url": "https://thepatternsite.com/eedb.html", "title": "Bulkowski on Eve & Eve Double Bottoms (Thomas N. Bulkowski, thepatternsite.com)", "retrieved": "2026-11-08",
+     "used": "two valleys near the same price (variation usually 0 to 6 %), most 2 to 7 weeks apart, rise between them at least 10 % (Bulkowski often ignores it); confirmed when price closes above the peak between the valleys; measure rule: height from the highest peak to the lowest valley, times the 65 % target rate, added to the breakout price; bull-market figures: break-even failure 12 %, average rise 50 %, 65 % meet the target; unconfirmed, a 48 % chance the decline continues"},
+    {"url": "https://thepatternsite.com/eedt.html", "title": "Bulkowski on Eve & Eve Double Tops (Thomas N. Bulkowski, thepatternsite.com)", "retrieved": "2026-11-08",
+     "used": "two peaks close in price (often under 3 %), most 2 to 6 weeks apart, valley between them at least 10 % deep (he ignores both when picking); confirmed when price closes below the valley between the peaks; measure rule: height times the 43 % target rate, subtracted from the breakout price; bull-market figures: break-even failure 20 %, average decline 16 %, 43 % meet the target"},
+    {"url": "https://thepatternsite.com/DoubleBottomTypes.html", "title": "Bulkowski on Double Bottom Types (thepatternsite.com)", "retrieved": "2026-11-08",
+     "used": "Adam (narrow, spiky) and Eve (wide, rounded) bottoms share one definition: a low, a rise, a second low near or at the same price; the breakout price is the highest high between the two bottoms. The Adam/Eve shape is NOT separated here (no shape test on an index; counted as one pattern)"}
+  ],
+  "adaptation": "Bulkowski's percentages are for stocks on daily/weekly charts. An index moves far less than a stock, so price distances are in ATR(14) of the pattern's own timeframe (Wilder, shared.contracts.indicators.atr), with a % reading on daily bars too. The same definition runs on daily, 15-minute and 5-minute bars. An M is the W on the mirrored price series (highs and lows swapped, signs flipped): one code path, every figure on the trade's side",
+  "data": {
+    "instruments": ["NIFTY 50", "NIFTY BANK"],
+    "daily": "backtest.core.data.Cache.daily, sessions before the first S2 development session (from 20 May 2016) plus the S2 development sessions; nothing on or after the holdout start",
+    "intraday": "Cache.bars('5minute') through ema_cross_timeframes_study.development_bars on study_windows (S2 holdout + embargo + short special sessions dropped before any candle exists); 15-minute candles resampled from those (ema_cross_cuts.build_frame). 1-minute bars start Oct 2024, inside the holdout: not used",
+    "holdout": "never read; core/backtest/holdout_spent.jsonl is not touched"
+  },
+  "pattern_W": {
+    "swing_low": "bar i with low[i] <= every low of the k bars before and < every low of the k bars after (k = pivot bars). It is KNOWN only at the close of bar i + k",
+    "pair": "L1 at i1, L2 at i2, both swing lows, gap = i2 - i1 within [gap_min, gap_max] bars; the latest qualifying L1 for each L2; no low between them under min(L1, L2)",
+    "tolerance": "|L2 - L1| <= tol x ATR(i2) (or tol_pct % of L1 on the % reading)",
+    "middle_peak": "P = highest high strictly between i1 and i2 (the neckline); height H = P - min(L1, L2) >= depth x ATR(i2)",
+    "confirmed": "the first close above P at a bar t with i2 + k <= t <= i2 + gap (no look-ahead: the second low must be known). A close at or under the stop before t, or a close above P between i2 and i2 + k, voids it. Entry: the next bar's open. Intraday: t closes no later than 45 minutes before the plan exit (index_study_common.LAST_ENTRY_BEFORE_EXIT) and the entry bar is in the same session",
+    "unconfirmed_second_test": "entry at the open of the bar after i2 + k (the second low is known, no close above P yet): does a second test of the low hold? Target = the neckline P; same stop and time exit",
+    "stop": "min(L1, L2) - 0.25 x ATR(i2) of the timeframe",
+    "target": "P + 1.0 x H (the measured move from the neckline)",
+    "time_exit": "daily: the close of the 20th session held; intraday: the plan exit of the entry session (config/ideas.yaml plan_exit through shared.session)",
+    "walk": "bar by bar on the pattern's own timeframe; a bar touching both the stop and the target is a STOP; an open beyond a level fills at that open; an entry open already beyond the stop or the target is no trade (counted)",
+    "dedupe": "one trade per entry bar per reading"
+  },
+  "pattern_M": "the W on the mirrored series; short side",
+  "primary": {"k": 3, "tol_atr": 1.0, "gap": [5, 30], "depth_atr": 2.0, "stop": "0.25 ATR beyond the lower low", "target_x_height": 1.0, "daily_hold": 20, "monthly_filter": false},
+  "neighbours_one_at_a_time": {
+    "k2": {"k": 2}, "k5": {"k": 5},
+    "tol0.5": {"tol_atr": 0.5}, "tol1.5": {"tol_atr": 1.5},
+    "tol_pct2 (daily only)": {"tol_pct": 2.0}, "tol_pct1 (daily only)": {"tol_pct": 1.0}, "tol_pct3 (daily only)": {"tol_pct": 3.0},
+    "gap3-15": {"gap": [3, 15]}, "gap10-60": {"gap": [10, 60]},
+    "depth1.5": {"depth_atr": 1.5}, "depth3": {"depth_atr": 3.0},
+    "stop_1_daily_atr (the trader's)": {"stop": "1 daily ATR(14) (as of the session before the second low's session) beyond the lower low"},
+    "target_bulkowski": {"target_x_height": "0.65 for W, 0.43 for M (the cited target rates)"},
+    "hold10 (daily only)": {"daily_hold": 10}, "hold40 (daily only)": {"daily_hold": 40},
+    "monthly_filter (the trader's)": {"monthly_filter": "W only when the last CLOSED month's close is above the 10-month simple average of monthly closes (closed months only), M only when below. The trader did not define his filter; this is our reading of it"}
+  },
+  "measures": {
+    "count": "patterns formed (second low known), confirmed, traded; per year",
+    "hit_rate": "share of trades reaching the target before the stop (TIME exits counted as not hit)",
+    "forward_points": "close h bars after the signal bar minus the entry open, on the trade's side, h = 1, 5, 10, 20 (daily), 3, 6, 12 bars inside the session (intraday); against the same-clock control: every bar of the same series and the same clock slot (daily: every session); edge = event - control mean of its slot",
+    "futures_net": "points after the futures round-trip charges (tomorrow_watchlist_stretch_study.fee_pct, config/costs.yaml futures, dated, one lot); net R = net points / (entry - stop); stressed: plus 0.01 % of price a side (UNMEASURED, stated)",
+    "option_modelled": "ATM call for W, put for M, at the entry; intraday the nearest expiry after the entry day (weekly), daily the monthly expiring after the exit (owner_method_study.expiry_choice); priced by owner_method_study (model_inputs, Pricing.net: measured friction per side and dated charges); net % of premium and rupees a lot; UPPER BOUND",
+    "splits": "by entry year; by quarter type (owner_method_study.quarter_words: the quarter's own close-to-close move, up >= 5 %, down <= -5 %, else sideways; read after the fact, never a signal); first and second half of the development sessions"
+  },
+  "bar": "a pattern HOLDS on a timeframe and index when the PRIMARY confirmed reading has mean net R after futures charges > 0 with t >= 3 (per-trade, clustered by entry session), mean net R > 0 in both halves of development, stressed mean > 0, and every neighbour reading has mean net R > 0. Otherwise it does not hold. The unconfirmed second test is judged on the same bar. Option figures are reported, never part of the bar",
+  "if_one_passes": "propose (do not build) an idea family; nothing live changes in this ticket",
+  "trials": "every reading x side x index x timeframe x version (confirmed / second test) is one try, recorded in core/backtest/research_trials.jsonl and one row in core/backtest/research_searches.jsonl"
+}

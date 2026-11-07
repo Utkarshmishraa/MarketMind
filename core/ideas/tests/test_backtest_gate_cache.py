@@ -164,7 +164,11 @@ def _nfo_catalogue(root: Path, names=("AAA",)):
     (root / "catalogue" / "nfo_options.json").write_text(json.dumps({"rows": rows}), encoding="utf-8")
 
 
-def test_gzip_fetch_resumes_mid_symbol_with_contiguous_coverage(tmp_path):
+def test_gzip_fetch_resumes_mid_symbol_with_contiguous_coverage(tmp_path, monkeypatch):
+    # T-3225 follow-up: a fetch also refuses in the change freeze (08:15 on); this test stops at the blackout's own
+    # start, so the freeze is set after it (test_t3225_minute_span_fetch.py tests the freeze)
+    monkeypatch.setenv("MIA_FREEZE_START", "09:00")
+    monkeypatch.setenv("MIA_FREEZE_END", "15:45")
     _nfo_catalogue(tmp_path)
     config = {**CONFIG, "fetch": {**CONFIG["fetch"], "rate_limit_per_second": 1000, "order": ["day"],
                                   "universes": {"day": ["fo"]},

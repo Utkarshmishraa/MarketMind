@@ -1,0 +1,60 @@
+{
+  "id": "T-3232 higher highs / higher lows (swing or market structure) as a rule, on F&O stocks, NIFTY 50 and NIFTY BANK",
+  "written": "2026-11-08 04:20 IST, BEFORE any structure, trade, outcome or count of this study was computed",
+  "owner_question": "owner, 8 Nov 2026: do we have HH and LL setup in backtest? Today higher-high / higher-low structure exists only as live checks: the card confirmation check swing_structure (core/ideas/ideas/confirmation.py, last two swing highs and lows of the last swing_lookback_bars 5-minute bars) and NIFTY's 5-minute swing structure in core/ideas/ideas/market_now.py (holds a card whose direction is against it). Neither is tested as a rule",
+  "label": "RESEARCH ONLY, paper, not advice. Development sessions only, no holdout read. UNDERLYING figures: points after the dated futures charges of config/costs.yaml (one lot). MODELLED option premium: Black-Scholes at the engine's modelled IV, an UPPER BOUND (backtest.model_bound), never a recorded price. Universe: today's F&O stocks, so survivorship is in every stock figure. Every value is a PARAMETER UNDER TEST",
+  "definition_source": [
+    {"url": "https://chartschool.stockcharts.com/table-of-contents/market-analysis/dow-theory", "title": "Dow Theory (StockCharts ChartSchool)", "retrieved": "2026-11-08",
+     "used": "an uptrend is a series of rising peaks and rising troughs (higher highs and higher lows), a downtrend a series of declining peaks and troughs; a downtrend stays valid until a higher low forms and the advance off it surpasses the previous reaction high (and the mirror for an uptrend: a lower low, then a decline below the previous low). The confirmation by a second average (Industrials and Transports) is NOT used: one instrument at a time"}
+  ],
+  "live_definitions_reused": {
+    "swing_points": "core/ideas/ideas/confirmation.py _swings: a swing high is a bar whose high is strictly above the high of the bar before and the bar after (a swing low the mirror), read over the last swing_lookback_bars bars (config/confirmation.yaml: 36, on completed 5-minute bars, sessions joined). A swing is KNOWN only at the close of the bar after it",
+    "structure": "confirmation._swing_structure: with at least two swing highs and two swing lows in the window: UP when the last swing high > the one before AND the last swing low > the one before; DOWN when neither is higher (<=); otherwise MIXED; fewer than two of either: unknown",
+    "parity": "the study's detector swing_structure(high, low, k=1, lookback=36) is checked bar by bar against confirmation._swing_structure on a random series in the tests, so the backtest measures what the card shows. k > 1 (a neighbour) is the same rule with k bars each side",
+    "market_now": "NIFTY's 5-minute break structure (market_now._structure) is not re-tested as a rule here; its value is read only from the recorded cards (part 3)"
+  },
+  "data": {
+    "instruments": "NIFTY 50 and NIFTY BANK (day, 15-minute, 5-minute candles); today's F&O stocks (backtest.tools.ema_cross_timeframes_study.universe, group 1) on day and 15-minute candles, pooled",
+    "daily": "backtest.core.data.Cache.daily, sessions before the first S2 development session plus the S2 development sessions; nothing on or after the holdout start (a bar at or past it raises HoldoutReadError)",
+    "intraday": "Cache.bars('5minute') through ema_cross_timeframes_study.development_bars on study_windows (S2 holdout + embargo + short special sessions dropped before any candle exists); 15-minute candles resampled from those (ema_cross_cuts.build_frame); the series run continuously across sessions like the live 5-minute history",
+    "holdout": "never read; core/backtest/holdout_spent.jsonl is not touched"
+  },
+  "setups": {
+    "continuation": "long: at the close of bar t the structure is UP (HH + HL) and the close crosses above the last swing high of the window (close[t] > it >= close[t-1]); short: the mirror (DOWN, a close under the last swing low)",
+    "turn": "long (Dow's reversal): the last decided structure before bar t was DOWN (LL + LH), the last swing low of the window is above the one before (a higher low has formed), and the close crosses above the last swing high (the previous reaction high); one turn per DOWN episode (the first such bar); short: the mirror",
+    "entry": "the next bar's open. Intraday: the signal bar closes no later than 45 minutes before the plan exit (index_study_common.LAST_ENTRY_BEFORE_EXIT) and the entry bar is in the same session",
+    "stop": "the last swing low of the window at the signal (the higher low) minus stop_atr x ATR(14) of the timeframe; risk = entry - stop; a risk under 0.2 ATR(14) or an entry open at or beyond the stop is no trade (counted)",
+    "exit_swing (primary)": "the stop, touched intrabar (an open beyond it fills at that open); or the next swing break: a close below the latest KNOWN swing low (it rises as new swing lows form; no window) exits at the next bar's open; or the time exit",
+    "exit_time (neighbour)": "the stop or the time exit only",
+    "time_exit": "daily: the close of the hold-th session held (primary 20); intraday: the last bar closing by the plan exit of the entry session (config/ideas.yaml plan_exit through shared.session)",
+    "one_at_a_time": "per instrument, timeframe, side, setup and reading, a signal while a trade is open is skipped",
+    "mirror": "the short side is the long rule on the mirrored series (highs and lows swapped, signs flipped: double_top_bottom_study.Series.mirror), one code path"
+  },
+  "primary": {"k": 1, "lookback": 36, "stop_atr": 0.0, "exit": "swing", "daily_hold": 20},
+  "neighbours_one_at_a_time": {
+    "k2": {"k": 2}, "lookback24": {"lookback": 24}, "lookback60": {"lookback": 60}, "stop0.25atr": {"stop_atr": 0.25}, "exit_time": {"exit": "time"},
+    "hold10 (daily only)": {"daily_hold": 10}, "hold40 (daily only)": {"daily_hold": 40}
+  },
+  "measures": {
+    "count": "signals, trades, per year",
+    "futures_net": "points after the futures round-trip charges (tomorrow_watchlist_stretch_study.fee_pct, config/costs.yaml, dated, one lot of the entry date); net R = net points / risk; stressed: plus a further UNMEASURED slippage of 0.01 % of price a side (index) or 0.05 % a side (stock)",
+    "t": "per-trade mean net R, variance clustered by entry session (double_top_bottom_study.cluster_t; stocks pooled, so one session of many stocks counts once)",
+    "halves": "mean net R in the first and second half of the development sessions",
+    "control": "same-time random control: for each trade, one random entry on the same instrument and timeframe at the SAME clock slot of another session (daily: another session), with the same risk in ATR(14) units and the same exit rule, after the same charges; difference = mean trade net R - mean control net R (Welch t)",
+    "by_year_and_market": "per calendar year; per quarter type (up / sideways / down by NIFTY 50's own quarter move, owner_method_study.quarter_words: reporting after the fact, never a signal)",
+    "option": "primary reading only: an ATM option bought at entry and sold at exit, priced by owner_method_study (Black-Scholes at the engine's modelled IV, measured friction, dated charges), nearest expiry intraday, the monthly for multi-day holds: UPPER BOUND, reported, never part of the bar"
+  },
+  "bar": {
+    "PROVEN": "the PRIMARY reading: mean net R after futures charges > 0 with t >= 3, > 0 in both halves, stressed > 0, every neighbour reading's mean net R > 0, and mean net R above the random control's",
+    "SMALL_EDGE": "owner rule 8 Nov 2026 ('look for an edge that can help us'): the PRIMARY reading: mean net R > 0 with t >= 2, > 0 in both halves, more than half of the neighbours > 0, and above the random control's. Usable only as a labelled tilt (a ranking or confirmation weight), never a gate or a family by itself",
+    "NO_EDGE": "anything else",
+    "per_cell": "judged per instrument group (NIFTY 50, NIFTY BANK, stocks pooled) x timeframe x side x setup"
+  },
+  "live_check_value": {
+    "data": "the recorded cards of an after-close copy (read-only): the swing_structure vote on the first entry event's confirmation block (+1 with the card = 'higher highs and higher lows' for a bullish card / 'lower highs and lower lows' for a bearish one; 0 mixed; -1 against) and the market_now alignment (AGAINST with a broken 5-minute swing = held by NIFTY's structure)",
+    "outcomes": "paper ledger net R re-costed on one basis (backtest.tools.alert_filter_lab.load_ideas, recorded premiums), and the live outcome tracker's realised R (idea_outcomes, gross) as a second, larger sample; never mixed",
+    "question": "mean outcome WITH vs MIXED or AGAINST; held by NIFTY 5-minute structure AGAINST vs the rest; n and Welch t stated; few sessions (confirmation stamped from 5 Nov, market_now from 3 Nov): read as a first look, no tier is claimed from it"
+  },
+  "if_one_passes": "propose (do not build) a tilt or an idea family through the research-rule registry (T-3231); nothing live changes in this ticket",
+  "trials": "every reading x side x setup x timeframe x instrument group is one try, recorded in core/backtest/research_trials.jsonl and one row in core/backtest/research_searches.jsonl; the live-check comparisons are reported, not tries"
+}

@@ -33,6 +33,7 @@ from typing import Iterable, Sequence
 import yaml
 
 import shared.session
+from backtest import research_rules as rr   # T-3233: the one tier grader (standard library only at import)
 from config_cache import load_yaml
 from ideas.ideas.series import IST, Bar
 from shared.contracts import indicators as ind
@@ -51,6 +52,10 @@ DETAIL_KEY = "my_strategy"
 FAMILY = re.compile(r"^MY_[A-Z0-9_]{1,40}$")
 NAME_LINE = "Strategy: "
 WEIGHT_LINE = "Weight: "   # quant review 7 Nov: how much the evidence carries, in plain words; never a rank
+# T-3233 (owner 8 Nov 2026: look for an edge, not 100 % accuracy): every row's grade is one of the research library's tiers, the app's one
+# grader (backtest.research_rules tier_of / TIER_BASIS, T-3231): never a second definition here. A modelled premium is an upper bound and
+# never makes an edge by itself. A label on the alert, the Desk and the card: it never ranks, sizes, gates or orders anything.
+GRADES = {rr.PROVEN: "Proven", rr.SMALL_EDGE: "Small edge", rr.NO_EDGE: "No edge yet"}
 ATR_PERIOD = 14
 ONE_MINUTE = timedelta(minutes=1)
 SIDES = {1: "CE", -1: "PE"}
@@ -76,6 +81,8 @@ class Strategy:
     min_days_to_expiry: int | None = None   # T-3168: its contract expires at least this many calendar days after entry; None: the route's
     contract: str | None = None   # T-3165: "monthly"; None: the route's nearest eligible expiry
     weight: str = ""              # a few plain words on how much the evidence carries, on its alerts and card; no ranking reads it
+    grade: str = ""               # T-3233: PROVEN / SMALL EDGE / NO EDGE (research_rules tiers) from the backtest evidence; "" not graded
+    grade_line: str = ""          # T-3233: the plain record behind the grade (n, mean after costs, t, halves, neighbours, tries)
 
     @property
     def holds_to_next_open(self) -> bool:
@@ -200,6 +207,11 @@ def _strategy(raw: dict) -> Strategy:
         raise ValueError(f"a live setup holds {' or '.join(map(str, LIVE_HOLD_SESSIONS))} sessions, not {config['hold']['sessions']}")
     if raw.get("contract") not in (None, MONTHLY):
         raise ValueError(f"contract: {MONTHLY} or absent")
+    grade, grade_line = str(raw.get("grade") or ""), str(raw.get("grade_line") or "").strip()
+    if grade and grade not in GRADES:
+        raise ValueError(f"grade: one of {', '.join(GRADES)}, or absent")
+    if bool(grade) != bool(grade_line):
+        raise ValueError("grade and grade_line come together: the grade with the plain record behind it")
     plan = raw.get("exit_plan") or {}
     for name in ("stop_atr", "target_atr"):
         if plan.get(name) is not None and not (isinstance(plan[name], (int, float)) and 0.1 <= plan[name] <= 20):
@@ -209,7 +221,8 @@ def _strategy(raw: dict) -> Strategy:
                     config, str(raw.get("live_note") or ""),
                     # any index name the alias owner knows (NIFTY BANK, BANKNIFTY) is its option root
                     None if raw.get("watchlist") is None else frozenset(index_root(r) or str(r).upper() for r in raw["watchlist"]),
-                    plan.get("stop_atr"), plan.get("target_atr"), _min_days(raw), raw.get("contract"), str(raw.get("weight") or ""))
+                    plan.get("stop_atr"), plan.get("target_atr"), _min_days(raw), raw.get("contract"), str(raw.get("weight") or ""),
+                    grade, grade_line)
 
 
 def _parse(raw: dict) -> Settings:
@@ -399,14 +412,23 @@ def _facts(row: Row, strategy: Strategy, at: datetime):
 # ── what an idea carries ─────────────────────────────────────────────────────────────────────────────────────────
 def detail_of(strategy: Strategy, line: str) -> dict:
     """Stamped on the idea's first event: the card, the alert and the ledger's reader name it from here."""
-    return {"id": strategy.id, "family": strategy.family, "name": strategy.name, "line": line, "note": strategy.live_note, "weight": strategy.weight}
+    return {"id": strategy.id, "family": strategy.family, "name": strategy.name, "line": line, "note": strategy.live_note, "weight": strategy.weight,
+            "grade": strategy.grade, "grade_word": GRADES.get(strategy.grade, ""), "grade_line": strategy.grade_line}
+
+
+def grade_label(word: str | None, line: str | None) -> str:
+    """T-3233: "Small edge: <its record>", the one way a grade is said; "" when the row is not graded."""
+    return f"{word}: {line}" if word and line else ""
 
 
 def alert_lines(detail: dict | None) -> list[str]:
-    """The plain lines of an alert of this idea: the owner's one line, the setup's name, its weight, what differs live."""
+    """The plain lines of an alert of this idea: the owner's one line, the setup's name, its grade with its record (T-3233), its
+    weight, what differs live."""
     if not isinstance(detail, dict) or not detail.get("line"):
         return []
+    graded = grade_label(detail.get("grade_word"), detail.get("grade_line"))
     return [str(detail["line"]), f"{NAME_LINE}{detail.get('name') or detail.get('family')}",
+            *([graded] if graded else []),
             *([f"{WEIGHT_LINE}{detail['weight']}"] if detail.get("weight") else []),
             *([str(detail["note"])] if detail.get("note") else [])]
 
@@ -428,11 +450,30 @@ class Forward:
     rupees: float = 0.0
     sessions: set = field(default_factory=set)
     unpriced: int = 0
+    timed: list = field(default_factory=list)   # (when, net R), for the record's two halves in time order
+
+    def t(self) -> float | None:
+        """Mean net R over its standard error; None under two trades or with no spread."""
+        n = len(self.net_r)
+        if n < 2:
+            return None
+        mean = sum(self.net_r) / n
+        sd = (sum((x - mean) ** 2 for x in self.net_r) / (n - 1)) ** 0.5
+        return round(mean / (sd / n ** 0.5), 2) if sd > 0 else None
+
+    def halves(self) -> list[float] | None:
+        """Mean net R of the earlier and the later half of its trades; None under two trades."""
+        ordered = [r for _, r in sorted(self.timed, key=lambda x: x[0])]
+        if len(ordered) < 2:
+            return None
+        cut = len(ordered) // 2
+        return [round(sum(part) / len(part), 3) for part in (ordered[:cut], ordered[cut:])]
 
 
 def forward_results(rows: Iterable[dict]) -> dict[str, dict]:
-    """{family: {trades, wins, win_pct, mean_net_r, net_rupees, sessions, unpriced}} over LIVE paper rows of My strategy families. A
-    row priced with no recorded quote (MODELLED) is counted apart, never in the result. Counts only; the numbers are the ledger's."""
+    """{family: {trades, wins, win_pct, mean_net_r, net_rupees, sessions, unpriced, t, halves}} over LIVE paper rows of My strategy
+    families. A row priced with no recorded quote (MODELLED) is counted apart, never in the result. Counts only; the numbers are the
+    ledger's."""
     from ideas import paper_scores
     from shared.contracts.provenance import counts_as_paper_proof
     kept: dict[str, Forward] = {}
@@ -450,6 +491,37 @@ def forward_results(rows: Iterable[dict]) -> dict[str, dict]:
         one.net_r.append(row["net_r"])
         one.rupees += row["net_rupees_1_lot"]
         one.sessions.add(row.get("session"))
+        one.timed.append((str(row.get("exit_at") or row.get("session") or ""), row["net_r"]))
     return {family: {"trades": f.trades, "wins": f.wins, "win_pct": round(100 * f.wins / f.trades, 1) if f.trades else None,
                      "mean_net_r": round(sum(f.net_r) / f.trades, 3) if f.trades else None, "net_rupees": round(f.rupees),
-                     "sessions": len(f.sessions), "unpriced": f.unpriced} for family, f in kept.items()}
+                     "sessions": len(f.sessions), "unpriced": f.unpriced, "t": f.t(), "halves": f.halves()} for family, f in kept.items()}
+
+
+def grade_now(strategy: Strategy, forward: dict | None) -> dict:
+    """T-3233: the row's grade now: its backtest grade joined to its forward record (paper trades with a recorded quote, after costs),
+    read on every card read and stored each night by the after-close job (ideas.my_strategies_day). The join is the research library's
+    walk-forward rule (backtest.research_rules.tier_of, the one grader): a forward record of rr.MIN_N or more trades with a mean at or
+    below zero lowers the grade one tier; the forward record alone never raises it (a raise needs the library's own tests). Under
+    rr.MIN_N trades the backtest grade stands and the line says how many are needed. A label: it never switches a row off, ranks,
+    sizes or gates anything. {grade, word, label, forward, moved}: ``label`` the grade with its backtest record, ``forward`` one plain
+    line on the forward record."""
+    base = strategy.grade
+    out = {"grade": base, "word": GRADES.get(base, ""), "label": grade_label(GRADES.get(base), strategy.grade_line), "forward": "", "moved": False}
+    if not base:
+        return out
+    f = forward or {}
+    trades = int(f.get("trades") or 0)
+    if trades < rr.MIN_N:
+        out["forward"] = (f"Going forward: {trades} trade{'' if trades == 1 else 's'} with a recorded quote; "
+                          f"{rr.MIN_N} are needed before that record can move the grade.")
+        return out
+    mean, t, halves = f.get("mean_net_r"), f.get("t"), f.get("halves") or [None, None]
+    said = lambda x: "not known" if x is None else f"{x:+.3f} R"   # noqa: E731
+    record = (f"{said(mean)} a trade on {trades} trades with a recorded quote, t {'not known' if t is None else f'{t:.1f}'}, "
+              f"earlier half {said(halves[0])}, later half {said(halves[1])}")
+    grade = base
+    if base != rr.NO_EDGE and mean is not None and mean <= 0:
+        grade = rr.TIERS[rr.TIERS.index(base) - 1]
+    word = "is at or below zero: one grade lower" if grade != base else "does not move it"
+    return {"grade": grade, "word": GRADES[grade], "label": grade_label(GRADES[grade], strategy.grade_line),
+            "forward": f"Going forward its record {word}: {record}.", "moved": grade != base}

@@ -228,7 +228,7 @@ def test_late_day_reads_the_two_indexes_of_its_own_study_on_the_real_scan():
 
 def test_strong_trend_holds_to_the_next_open_as_the_study_paid_and_says_where_it_was_not_tested():
     row = rows()["strong-running-trend"]
-    assert row.holds_to_next_open and row.min_days_to_expiry == 15 and row.watchlist is None
+    assert row.holds_to_next_open and row.min_days_to_expiry == 15 and row.watchlist == frozenset({"NIFTY", "BANKNIFTY"})   # owner 8 Nov 2026: only where its edge was measured
     assert "only next open paid" in row.live_note and "stocks were not tested" in row.live_note
     assert "+2.4 % NIFTY" in row.evidence and "-0.8 %" in row.evidence
     assert "same day" in row.evidence.lower()

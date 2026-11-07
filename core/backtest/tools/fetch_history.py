@@ -6,6 +6,11 @@ Usage (from repository root):
 
 Equity/index symbols resolve from the NSE catalogue; NFO:<name>:<expiry>:<strike>:<CE|PE>
 resolves one listed option. Market data is fetched through the local Insight service.
+``--intervals day 5minute`` fetches only those intervals (default: day, 60/15/5-minute; options day, 15/5-minute);
+``--minute-days N`` adds 1-minute candles for N days. Each fetched interval's file is rewritten with the asked window.
+
+Not for the backtest's own 1-minute store (data/backtest/minute/<SYMBOL>/, what the research tools read): that is
+``python -m backtest.core.cli fetch --symbols "NIFTY 50" --only minute --from 2020-01-01`` (resumable, T-2797).
 """
 from __future__ import annotations
 
@@ -31,7 +36,7 @@ EQUITY_INTERVALS = {"day": 450, "60minute": 120, "15minute": 60, "5minute": 20}
 OPTION_INTERVALS = {"day": 90, "15minute": 45, "5minute": 20}
 
 
-async def _catalogue(client, settings, exchange: str) -> list[dict]:
+async def _catalogue(client, exchange: str) -> list[dict]:
     return await instruments(client, exchange)
 
 
@@ -43,17 +48,17 @@ def _meta(row: dict) -> dict:
             "tick_size": float(row["tick_size"] or 0)}
 
 
-async def resolve(client, settings, specs: list[str]) -> dict[str, dict]:
+async def resolve(client, specs: list[str]) -> dict[str, dict]:
     found: dict[str, dict] = {}
     equity = [s for s in specs if not s.upper().startswith("NFO:")]
     options = [s for s in specs if s.upper().startswith("NFO:")]
     if equity:
         wanted = {s.upper() for s in equity}
-        for row in await _catalogue(client, settings, "NSE"):
+        for row in await _catalogue(client, "NSE"):
             if row["tradingsymbol"].upper() in wanted and row["segment"] in {"NSE", "INDICES"}:
                 found[row["tradingsymbol"].upper()] = _meta(row)
     if options:
-        rows = await _catalogue(client, settings, "NFO")
+        rows = await _catalogue(client, "NFO")
         for spec in options:
             _, name, expiry, strike, side = spec.split(":")
             matches = [r for r in rows if r["segment"] == "NFO-OPT" and r["name"].upper() == name.upper()
@@ -66,7 +71,7 @@ async def resolve(client, settings, specs: list[str]) -> dict[str, dict]:
     return found
 
 
-async def fetch_interval(client, settings, token: int, interval: str, days: int, end: datetime) -> list[list]:
+async def fetch_interval(client, token: int, interval: str, days: int, end: datetime) -> list[list]:
     rows: list[list] = []
     cursor = end - timedelta(days=days)
     while cursor < end:
@@ -78,21 +83,26 @@ async def fetch_interval(client, settings, token: int, interval: str, days: int,
     return [unique[key] for key in sorted(unique)]
 
 
-async def main(specs: list[str], end_date: str | None, minute_days: int = 0) -> None:
-    if minute_days:
-        EQUITY_INTERVALS["minute"] = OPTION_INTERVALS["minute"] = minute_days
+def wanted_intervals(defaults: dict[str, int], only: list[str] | None, minute_days: int) -> dict[str, int]:
+    """{interval: days} one symbol fetches: ``defaults`` plus 1-minute for ``minute_days``, narrowed to ``only``."""
+    chosen = {**defaults, **({"minute": minute_days} if minute_days else {})}
+    return {k: v for k, v in chosen.items() if not only or k in only}
+
+
+async def main(specs: list[str], end_date: str | None, minute_days: int = 0,
+               intervals: list[str] | None = None) -> None:
     end = (datetime.combine(datetime.fromisoformat(end_date).date(), datetime.min.time(), IST) + timedelta(hours=16)
            if end_date else datetime.now(timezone.utc))
     HISTORY_DIR.mkdir(parents=True, exist_ok=True)
     async with httpx.AsyncClient(timeout=60) as client:
-        resolved = await resolve(client, None, specs)
+        resolved = await resolve(client, specs)
         equity_wanted = {s.upper() for s in specs if not s.upper().startswith("NFO:")}
         for missing in sorted(equity_wanted - set(resolved)):
             print(f"Not found in Kite NSE catalogue: {missing}")
         for symbol, meta in sorted(resolved.items()):
-            intervals = OPTION_INTERVALS if meta["exchange"] == "NFO" else EQUITY_INTERVALS
-            for interval, days in intervals.items():
-                candles = await fetch_interval(client, settings, meta["instrument_token"], interval, days, end)
+            defaults = OPTION_INTERVALS if meta["exchange"] == "NFO" else EQUITY_INTERVALS
+            for interval, days in wanted_intervals(defaults, intervals, minute_days).items():
+                candles = await fetch_interval(client, meta["instrument_token"], interval, days, end)
                 path = HISTORY_DIR / f"{symbol.replace(' ', '_')}_{interval}.json"
                 path.write_text(json.dumps({"symbol": symbol, "interval": interval, "source": "KITE_HISTORICAL",
                                             "fetched_at": datetime.now(timezone.utc).isoformat(), **meta,
@@ -107,5 +117,9 @@ if __name__ == "__main__":
     parser.add_argument("symbols", nargs="+")
     parser.add_argument("--end-date", help="Last session date to include (YYYY-MM-DD); default now")
     parser.add_argument("--minute-days", type=int, default=0, help="Also fetch 1-minute candles for this many days")
+    parser.add_argument("--intervals", nargs="+", choices=sorted({*EQUITY_INTERVALS, *OPTION_INTERVALS, "minute"}),
+                        help="Only these intervals (minute needs --minute-days); default all")
     args = parser.parse_args()
-    asyncio.run(main(args.symbols, args.end_date, args.minute_days))
+    if args.intervals and "minute" in args.intervals and not args.minute_days:
+        parser.error("--intervals minute needs --minute-days")
+    asyncio.run(main(args.symbols, args.end_date, args.minute_days, args.intervals))

@@ -610,7 +610,7 @@ settings:
     kind: yaml
     file: core/config/my_strategies.yaml
     path: line
-  default: 'My strategy, not proven: did not beat the luck test'
+  default: 'My strategy, not proven: its grade says what the evidence found'
   label: 'My strategies: the plain line every alert states'
   meaning: 'T-3144: the owner''s honest label on every alert and card of a My strategy.'
   unit: text
@@ -5263,6 +5263,23 @@ settings:
     timeout_seconds: 2400
     max_retries: 0
     kite_heavy: true
+  - name: research_rules
+    module: backtest.research_rules
+    args:
+    - night
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+      hold: night
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 3600
+    max_retries: 0
+    kite_heavy: true
+    config_error_exit_codes:
+    - 2
+    require_output: false
   - name: alert_confidence
     module: ideas.alert_confidence_job
     args:

@@ -1,0 +1,92 @@
+// T-3231 (owner 8 Nov 2026: every rule discussed must scan the stocks daily in the backtest; more rules keep being added): the words of Backtest >
+// Tuning's "Research rules" card from the `research_rules` block of GET /api/ideas/research-loop (core/backtest/research_rules.py view). Pure: no
+// fetch, no clock; every figure and tier comes from the server. Owner 8 Nov: "look for an edge that can help us", so each line shows its tier
+// (Proven / Small edge / No edge), n, the after-cost mean and t, and the fired-today list shows the same beside each signal.
+// RESEARCH · NOT CERTIFIED: a research rule never makes an idea, an alert or an order.
+import {fixed, signedNumber} from '@/lib/ui-core/money.js';
+
+const TIERS = {PROVEN: ['Proven', 'act'], 'SMALL EDGE': ['Small edge', 'watch'], 'NO EDGE': ['No edge', 'info']};
+const RANK = {PROVEN: 0, 'SMALL EDGE': 1, 'NO EDGE': 2};
+export const tierWords = t => TIERS[t] || ['Not scored', 'unknown'];
+
+const KIND = {BREAKOUT: 'first breakout', RETEST: 'retest', REVERSAL: 'reversal'};
+const FILTER = {
+  'F1 BREAKOUT|60 range>0.5% entry<12:00': 'filter: 60-min breakout, range over 0.5%, in before noon',
+  'F2 RETEST|30 range<=0.5% within 60m': 'filter: 30-min retest, range up to 0.5%, within an hour',
+  'F3 REVERSAL|5 entry<12:00': 'filter: 5-min reversal in before noon',
+  'F3b REVERSAL|5 entry>=12:00': 'filter: 5-min reversal from noon',
+};
+const SIDE_LINES = {bull: 'bull flag', bear: 'bear flag', W: 'W (double bottom)', M: 'M (double top)', cup: 'cup with handle',
+  inverted: 'inverted cup', pullback: 'trend pullback'};
+const FILTER_SHORT = {'F1 BREAKOUT|60 range>0.5% entry<12:00': 'ORB filter 1', 'F2 RETEST|30 range<=0.5% within 60m': 'ORB filter 2',
+  'F3 REVERSAL|5 entry<12:00': 'ORB filter 3', 'F3b REVERSAL|5 entry>=12:00': 'ORB filter 3b'};
+
+/** The row's face label (a few words): "ORB retest 30-min", "Bull flag", "ORB filter 1". */
+export function lineLabel(line) {
+  if (FILTER_SHORT[line]) return FILTER_SHORT[line];
+  const m = /^(BREAKOUT|RETEST|REVERSAL)\|(\d+)$/.exec(String(line || ''));
+  if (m) return `ORB ${KIND[m[1]]} ${m[2]}-min`;
+  const w = SIDE_LINES[line] || String(line || '');
+  return w.charAt(0).toUpperCase() + w.slice(1);
+}
+
+/** "first breakout, 30-min range" for "BREAKOUT|30"; the plain name of every other line. */
+export function lineWords(line) {
+  if (FILTER[line]) return FILTER[line];
+  const m = /^(BREAKOUT|RETEST|REVERSAL)\|(\d+)$/.exec(String(line || ''));
+  if (m) return `${KIND[m[1]]}, ${m[2]}-min range`;
+  return SIDE_LINES[line] || String(line || '');
+}
+
+const tText = v => (typeof v === 'number' && Number.isFinite(v) ? fixed(v, 2) : '—');
+
+/** "n 312 · +0.18% a trade after costs · t 2.4" (the figures every row and fired signal shows). */
+export function figures(p) {
+  if (!p || !p.n) return 'no trades yet';
+  return `n ${p.n} · ${signedNumber(p.mean, 2, '%')} a trade after costs · t ${tText(p.t)}`;
+}
+
+/** One rule x line -> its glance row. */
+export function tierRow(rule, line, t) {
+  const [word, level] = tierWords(t.tier);
+  const f = t.forward || {};
+  const reasons = (t.reasons || []).length ? ` Why not higher: ${t.reasons.join('; ')}.` : '';
+  return {key: `rr-${rule.name}-${line}`, testId: 'research-rule-line', label: lineLabel(line), value: word, level,
+    tier: t.tier, sentence: `${rule.title} — ${lineWords(line)}: ${word.toLowerCase()} on development (${figures(t.primary)}; neighbour readings positive `
+      + `${t.neighbours_positive}). Forward since ${rule.registered}: ${figures(f)}.${reasons}`};
+}
+
+/** One fired signal -> its row (RESEARCH, never an idea). */
+export function firedRow(x) {
+  const [word, level] = tierWords(x.tier);
+  const levels = [`level ${fixed(x.level)}`, x.stop != null ? `stop ${fixed(x.stop)}` : null, x.target != null ? `target ${fixed(x.target)}` : null]
+    .filter(Boolean).join(', ');
+  return {key: `fired-${x.rule}-${x.symbol}-${x.line}-${x.side}`, testId: 'research-rule-fired', label: `${x.symbol} ${x.side}`, value: word, level,
+    tier: x.tier, sentence: `RESEARCH: ${x.title} — ${lineWords(x.line)} fired on ${x.signal_day} (${levels}). ${word}: ${figures({n: x.n, mean: x.mean_net_pct, t: x.t})}. Not an idea or an alert.`};
+}
+
+/** The card model from the research-loop body. */
+export function researchRulesModel(body, isError = false) {
+  if (isError) return {state: 'na', reason: 'Research rules unreadable'};
+  if (!body) return {state: 'loading'};
+  const b = body.research_rules;
+  if (!b) return {state: 'na', reason: 'Research rules not served yet'};
+  if (b.state !== 'OK') return {state: 'na', reason: b.reason || 'Research rules not run yet'};
+  const rules = b.rules || [];
+  const rows = rules.flatMap(rule => {
+    if (rule.state === 'FAILED') return [{key: `rr-${rule.name}`, testId: 'research-rule-line', label: rule.title, value: 'Failed', level: 'watch',
+      sentence: `${rule.title}: tonight's run failed (${rule.reason}).`}];
+    return Object.entries(rule.tiers || {}).map(([line, t]) => tierRow(rule, line, t));
+  }).sort((a, b) => (RANK[a.tier] ?? 3) - (RANK[b.tier] ?? 3));   // an edge first; the order within a tier is the registry's
+  const fired = (b.fired || []).map(firedRow);
+  const counts = Object.fromEntries(Object.keys(TIERS).map(k => [k, rows.filter(r => r.tier === k).length]));
+  const edge = counts.PROVEN + counts['SMALL EDGE'];
+  const night = {key: 'rr-night', testId: 'research-rules-night', label: 'Last night', value: edge ? `${edge} edge${edge > 1 ? 's' : ''} found` : 'No edge yet',
+    level: counts.PROVEN ? 'act' : edge ? 'watch' : 'info',
+    sentence: `${b.session}: ${rules.length} rule${rules.length === 1 ? '' : 's'} in ${fixed(b.minutes, 1)} min; ${counts.PROVEN} proven, `
+      + `${counts['SMALL EDGE']} small edge, ${counts['NO EDGE']} no edge; ${b.tries_counted} tries counted, so the bar is higher; ${fired.length} fired today. ${b.tier_basis || ''}`.trim()};
+  const none = {key: 'rr-none-fired', testId: 'research-rules-none-fired', label: 'Fired today', value: 'None', level: 'info',
+    sentence: `No research rule fired on ${b.session}.`};
+  return {state: 'ok', night, rows, fired, firedFace: fired.length ? fired : [none], label: b.label, session: b.session, basis: b.tier_basis,
+    tries: b.tries_counted, edge};
+}

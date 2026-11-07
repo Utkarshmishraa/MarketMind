@@ -124,7 +124,11 @@ def _catalogue(root: Path, names=("AAA", "BBB")):
     (root / "catalogue" / "nfo_options.json").write_text(json.dumps({"rows": rows}), encoding="utf-8")
 
 
-def test_fetch_stops_at_the_blackout_and_resumes(tmp_path):
+def test_fetch_stops_at_the_blackout_and_resumes(tmp_path, monkeypatch):
+    # T-3225 follow-up: a fetch also refuses in the change freeze (08:15 on); this test's window is the blackout's
+    # own start, so the freeze is set after it (test_t3225_minute_span_fetch.py tests the freeze)
+    monkeypatch.setenv("MIA_FREEZE_START", "09:00")
+    monkeypatch.setenv("MIA_FREEZE_END", "15:45")
     _catalogue(tmp_path)
     # Legacy one-file-per-symbol storage (the gzip_yearly path has its own test in test_backtest_gate_cache.py).
     config = {**CONFIG, "data": {**CONFIG["data"], "storage": "json"},

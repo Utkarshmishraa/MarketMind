@@ -1,6 +1,7 @@
 """Backtest evidence CLI (T-190). Read-only Kite use; nothing here places orders or approves trades.
 
     python -m backtest.core.cli fetch [--symbols RELIANCE NIFTY] [--only day 5minute minute options] [--plan]
+                                      [--from YYYY-MM-DD]
     python -m backtest.core.cli run [--symbols ...] [--intervals 5minute minute]
                                           [--layers REAL_OPTION MODELLED EQUITY] [--gate [--as-of YYYY-MM-DD]]
                                           [--workers N] [--full] [--no-store]   (T-971: parallel, incremental)
@@ -14,6 +15,10 @@ itself cleanly, resumable, instead of being killed): the multi-night T-225 backf
 that label the evening's session, which run before it.
 `run --gate` also writes the T-225 regime-matched cell cache (gate.sqlite3); it does not gate anything (Batch 2).
 
+`fetch --from YYYY-MM-DD` asks every chosen interval from that session instead of its configured days back (T-3225
+follow-up: `fetch --symbols "NIFTY 50" --only minute --from 2020-01-01` fills the 1-minute store the research tools
+read, data/backtest/minute/NIFTY_50/); only the sessions the store has not asked are requested, so it is resumable.
+A fetch refuses, and a running one stops resumable, in the change freeze (shared.session) and the fetch blackout.
 `fetch --session YYYY-MM-DD` (the nightly batch passes its session) records that session as missed when the run stops
 for a dead Kite login or a down market-data (T-1739), in <data root>/backtest/fetch_progress.json "missed".
 Every fetch records coverage only up to bar finality (data.coverage_end, T-1740); the day bars of the --session
@@ -244,8 +249,8 @@ def _report_fetch(summary: dict, config: dict, args) -> int:
         # measured as of the coverage this run may record; the provisional session is the next night's re-read.
         session = date.fromisoformat(args.session) if getattr(args, "session", None) else None
         as_of = coverage_end(datetime.now(timezone.utc), "day", session) if session else None
-        progress = backfill_progress(plan(config, _root(config), now=as_of, symbols=args.symbols, only=args.only),
-                                     budget)
+        progress = backfill_progress(plan(config, _root(config), now=as_of, symbols=args.symbols, only=args.only,
+                                          since=getattr(args, "since", None)), budget)
         complete, line = progress["series_complete"], f"{requests} requests; {progress['line']}"
         if session:
             line += f" (session {session.isoformat()} day bars provisional: the next chain re-reads them)"
@@ -277,6 +282,11 @@ def single_run_lock(root):
     return handle
 
 
+def _session_date(text: str):
+    from datetime import date
+    return date.fromisoformat(text)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -287,6 +297,8 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--budget-minutes", type=float, default=None,
                    help="stop this run after this many minutes (resumable); default fetch.max_runtime_minutes")
     f.add_argument("--session", help="the batch session (YYYY-MM-DD) to record as missed when the run stops early")
+    f.add_argument("--from", dest="since", type=_session_date,
+                   help="first session to ask (YYYY-MM-DD) instead of each interval's configured days back")
     r = sub.add_parser("run", help="replay the idea families and write trades + statistics")
     r.add_argument("--symbols", nargs="*")
     r.add_argument("--intervals", nargs="*", choices=["5minute", "minute"])
@@ -310,7 +322,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "fetch" and args.plan:
         from backtest.core.data import format_plan, plan
-        result = plan(config, _root(config), symbols=args.symbols, only=args.only)
+        result = plan(config, _root(config), symbols=args.symbols, only=args.only, since=args.since)
         print(format_plan(result))
         budget = args.budget_minutes or float((config.get("fetch") or {}).get("max_runtime_minutes", 300))
         print(backfill_progress(result, budget)["line"])
@@ -323,7 +335,8 @@ def main(argv: list[str] | None = None) -> int:
             config = {**config, "fetch": {**(config.get("fetch") or {}), "max_runtime_minutes": args.budget_minutes}}
         telemetry = configure("BACKTEST")
         try:
-            summary = asyncio.run(fetch(config, _root(config), args.symbols, args.only, session=args.session))
+            summary = asyncio.run(fetch(config, _root(config), args.symbols, args.only, session=args.session,
+                                        since=args.since))
         finally:
             telemetry.close()
         print(json.dumps(summary, indent=1))

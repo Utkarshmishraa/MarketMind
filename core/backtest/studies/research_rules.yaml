@@ -1,0 +1,102 @@
+# T-3231 (owner 8 Nov 2026): the research rule library. "Every rule that we discussed today must be available with the system to scan stocks and
+# equities daily in our backtest", and "over time we should keep adding more rules to run so we can improve and test out".
+#
+# One row per pre-registered research rule. The nightly job research_rules (core/config/batches.yaml, after the backtest run) runs every row
+# (backtest/research_rules.py): over its universe on the DEVELOPMENT sessions (backtest.splits, the holdout never read) and FORWARD on the sessions
+# after the row's registration date as they arrive, with the rule's results (n, win rate, net after costs, day-clustered t, both halves, by year
+# and market type) and the honest verdict on Backtest > Tuning, and a "where it fired today" list labelled RESEARCH.
+#
+# NOT CERTIFIED, every row: a research rule never makes an idea, an alert or an order. It becomes an idea family only when it is certified and the
+# owner approves it (CLAUDE.md), as a strategies.yaml family; nothing here is read by the live pipeline.
+#
+# Fields (backtest/research_rules.py load_registry validates each):
+#   name             UPPER_SNAKE, unique; the family name of its tries in the trial ledger
+#   title            plain words for the page
+#   ticket           the ticket whose study fixed the rule (its tries in research_searches.jsonl count in the verdict)
+#   source           where the rule comes from (URL / book, retrieved date in the pre-registration)
+#   preregistration  the pre-registration file under backtest/studies/ (null: the detector module is the definition)
+#   detector         module:function returning the rule's events (the study's own detector; never a copy)
+#   universe         any of FNO_STOCKS (today's F&O stocks: survivorship in every figure), NIFTY, BANKNIFTY
+#   timeframe        day | 5minute
+#   sides            both | long | short (what the detector reads; its variants say it per event)
+#   costs            futures (one futures round trip, costs.yaml) | delivery (equity delivery on Rs 1,00,000, costs.yaml)
+#   registered       the day the rule was fixed: FORWARD sessions are the ones after it
+#   warmup_sessions  how many sessions before the first forward session the forward run reads as look-back for the pattern (no outcome is ever
+#                    computed for a signal before the first forward session); "all" when the definition needs the whole history (a life high)
+#   params           optional, passed to the detector unchanged
+#   nearest_class    optional, the strategies.yaml class the rule relates to (validated to exist)
+#   status           NOT CERTIFIED (the only value this file may hold)
+#
+# Adding a rule: write its pre-registration and its study tool with a research_rule(inp) function (see backtest/research_rules.py RuleInput and
+# event()), then add ONE row below. Its tries start counting the night it first runs.
+schema: research_rules/1
+night:
+  max_minutes: 45          # the night's budget for the library (rules start least recently run first; the rest waits for the next night)
+rules:
+  - name: ORB_GROWW_NIFTY
+    title: NIFTY opening range (5/15/30/60 min) first breakout, retest and reversal, and Groww's three filters
+    ticket: T-3225
+    source: "https://www.youtube.com/watch?v=A0PszCOfm5s (Trading with Groww, 7 Nov 2026)"
+    preregistration: null
+    detector: backtest.tools.groww_orb_replication:research_rule
+    universe: [NIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 0
+    nearest_class: S5_ORB
+    status: NOT CERTIFIED
+  - name: FLAG_POLE
+    title: Bull and bear flag (pole 3.5 ATR, flag holds half the pole), day candles
+    ticket: T-3226
+    source: "Bulkowski, thepatternsite.com/flags.html; StockCharts ChartSchool Flag, Pennant (retrieved 2026-11-08)"
+    preregistration: t3226_flag_pole_preregistration.json
+    detector: backtest.tools.flag_pole_study:research_rule
+    universe: [FNO_STOCKS, NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 60
+    status: NOT CERTIFIED
+  - name: CUP_HANDLE
+    title: Cup with handle (O'Neil) and the inverted cup, day candles, out at the 3rd close
+    ticket: T-3227
+    source: "O'Neil, How to Make Money in Stocks (2009) ch. 2; Bulkowski, thepatternsite.com/cup.html and icup.html (retrieved 2026-11-08)"
+    preregistration: t3227_cup_handle_preregistration.json
+    detector: backtest.tools.cup_handle_study:research_rule
+    universe: [FNO_STOCKS, NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 480
+    params: {hold: 3}
+    status: NOT CERTIFIED
+  - name: DOUBLE_TOP_BOTTOM
+    title: W (double bottom) and M (double top), confirmed on the neckline, day candles
+    ticket: T-3228
+    source: "Bulkowski, thepatternsite.com/eedb.html and eedt.html (retrieved 2026-11-08)"
+    preregistration: t3228_double_top_bottom_preregistration.json
+    detector: backtest.tools.double_top_bottom_study:research_rule
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 80
+    status: NOT CERTIFIED
+  - name: TREND_PULLBACK
+    title: Pullback in a life-high uptrend (weekly RSI under 40, a reversal candle, break of the base), Chandelier exit
+    ticket: T-3229
+    source: "https://www.youtube.com/watch?v=s-nNC0idizE (Trading with Groww, 6 Aug 2026; a trader's account)"
+    preregistration: t3229_trend_pullback_preregistration.json
+    detector: backtest.tools.trend_pullback_study:research_rule
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: long
+    costs: delivery
+    registered: 2026-11-08
+    warmup_sessions: all
+    status: NOT CERTIFIED
