@@ -232,7 +232,7 @@ def top_share(values, share: float = TOP_SHARE) -> dict:
     v = np.sort(np.asarray(values, dtype=float))[::-1]
     if not len(v):
         return {"n_top": 0, "of_net": None, "of_wins": None}
-    k = max(1, int(math.ceil(len(v) * share)))
+    k = max(1, len(v) - int(math.floor(len(v) * (1 - share) + 1e-9)))     # a count of trades (all but the lower 90 %), not a percentile value
     top, total, wins = v[:k].sum(), v.sum(), v[v > 0].sum()
     return {"n_top": k, "of_net": round(float(top / total * 100), 1) if total > 0 else None, "of_wins": round(float(top / wins * 100), 1) if wins > 0 else None}
 

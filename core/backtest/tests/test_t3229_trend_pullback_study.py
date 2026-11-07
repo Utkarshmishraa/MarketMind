@@ -128,6 +128,8 @@ def test_top_ten_percent_share():
     # top 1 of 10 = 50; net total 55 -> 90.9 %; winners 70 -> 71.4 %
     assert got == {"n_top": 1, "of_net": 90.9, "of_wins": 71.4}
     assert tp.top_share([-1, -2])["of_net"] is None
+    assert tp.top_share(list(range(11)))["n_top"] == 2         # 10 % of 11 trades rounds up to 2: 10 + 9 = 19 of 55 -> 34.5 %
+    assert tp.top_share(list(range(11)))["of_net"] == 34.5
 
 
 def test_every_neighbour_changes_one_value_of_the_primary():
