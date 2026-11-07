@@ -32,10 +32,18 @@ export interface NewsView {
   market: StoryView[];
 }
 
-/** "RELIANCE26NOVFUT" / "NIFTY2511324500CE" / "RELIANCE" -> the stock or index it is about ("RELIANCE", "NIFTY"). */
+// T-3180: Kite's derivative names: <root><YY><MON><strike><CE|PE> or <root><YY><MON>FUT (monthly), <root><YY><M><DD><strike><CE|PE>
+// (weekly). The root ends where this tail starts, since a root can hold digits (NIFTYNXT50, 360ONE) and can start with one.
+const MONTHLY_CONTRACT = /^(.*?[A-Z].*?)\d{2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)(?:\d+(?:\.\d+)?(?:CE|PE)|FUT)$/;
+const WEEKLY_CONTRACT = /^(.*?[A-Z].*?)[23]\d[1-9OND](?:0[1-9]|[12]\d|3[01])\d+(?:\.\d+)?(?:CE|PE)$/;
+
+/** "RELIANCE26NOVFUT" / "NIFTY2511324500CE" / "360ONE" -> the stock or index it is about ("RELIANCE", "NIFTY", "360ONE"). */
 export const underlyingOf = (tradingsymbol: unknown): string => {
-  const m = /^[A-Z][A-Z&-]*/.exec(String(tradingsymbol ?? '').trim().toUpperCase());
-  return m ? m[0] : '';
+  const name = String(tradingsymbol ?? '').trim().toUpperCase();
+  const contract = MONTHLY_CONTRACT.exec(name) || WEEKLY_CONTRACT.exec(name);
+  if (contract) return contract[1];
+  const plain = /^[A-Z0-9][A-Z0-9&-]*/.exec(name);
+  return plain ? plain[0] : '';
 };
 
 const symbolSet = (list: ReadonlyArray<unknown>, derive = false) => new Set(list
