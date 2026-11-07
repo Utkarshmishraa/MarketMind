@@ -374,12 +374,13 @@ def _pool(data: Path, workers: int):
     return mp.get_context("fork" if sys.platform != "win32" else "spawn").Pool(workers, initializer=_init, initargs=(str(data),), maxtasksperchild=20)
 
 
-def run_events(data: Path, work: Path, workers: int) -> None:
+def run_events(data: Path, work: Path, workers: int, symbols: list[str] | None = None) -> None:
     from backtest.core import file_name
     _init(str(data))
     target = work / "events"
     target.mkdir(parents=True, exist_ok=True)
-    jobs = [(s, r, g, str(target / f"{file_name(s)}.pkl")) for s, r, g in _universe(_CTX["cache"], _CTX["root"]) if not (target / f"{file_name(s)}.pkl").exists()]
+    jobs = [(s, r, g, str(target / f"{file_name(s)}.pkl")) for s, r, g in _universe(_CTX["cache"], _CTX["root"])
+            if not (target / f"{file_name(s)}.pkl").exists() and (not symbols or s in symbols)]
     w = _CTX["windows"]
     (work / "windows.json").write_text(json.dumps({"range": w["range"], "holdout_from": w["holdout_from"], "short_left_out": w["short_sessions_left_out"],
                                                    "development": sorted(w["development"])}), encoding="utf-8")
@@ -676,7 +677,8 @@ def run_report(data: Path, work: Path, out: Path, txt: Path, record: bool) -> di
             "ticket": TICKET, "study": STUDY, "exploratory": True, "evaluated_at": "2026-11-08", "combinations_tried": tries, "config_version": config_version(),
             "note": "flag and pole (bull and bear flags) on day and 15-minute candles, stocks and NIFTY/BANKNIFTY, 6 pre-registered readings (pole 2.5/3.5/4.5 ATR x "
                     f"flag retracement 0.382/0.5), trade rule (flag stop, pole-height target, time exit), 1-3 session moves and modelled monthly premium, development "
-                    f"sessions only; passing: {len(report['passing'])}; any candidate promoted later carries this total; on top of the earlier totals"}])
+                    f"sessions only; with the owner's video set (day bull flags within 20 candles, stop 1 ATR under the flag, 4-session exit, with and without the "
+                    f"monthly life-high trend filter) and 4 persistence tries; passing: {len(report['passing'])}; any candidate promoted later carries this total; on top of the earlier totals"}])
         trial_ledger.register(trial_ledger.study_rows_for(TICKET, STUDY, ["UNDERLYING_REPLAY"], "2026-11-08", config_version(), "FLAG_POLE",
                                                           [k for k in report["cells"]]))
     return report
@@ -769,12 +771,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path)
     parser.add_argument("--txt", type=Path)
     parser.add_argument("--symbol", default="M&M")
+    parser.add_argument("--symbols", help="comma list of cache symbols (a smoke run); default every name")
     parser.add_argument("--since", default="2026-09-01")
     parser.add_argument("--warmup-from", default="2026-05-01")
     args = parser.parse_args(argv)
     args.work.mkdir(parents=True, exist_ok=True)
     if args.events:
-        run_events(args.data, args.work, args.workers)
+        run_events(args.data, args.work, args.workers, args.symbols.split(",") if args.symbols else None)
     if args.premium:
         run_premium(args.data, args.work, args.workers)
     if args.report:
