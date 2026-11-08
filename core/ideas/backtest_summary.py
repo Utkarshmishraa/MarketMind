@@ -359,19 +359,22 @@ def read_recent_inputs(trades_path: Path, rejected_path: Path, previous: str | N
         for line in handle:
             m = _SESSION.search(line)
             if m and (m.group(1) >= first or '"layer":"REAL_OPTION"' in line):
-                trades.append(json.loads(line))
-    rejected: list[dict] = []
+                row = json.loads(line)
+                if rr.layer_key(row) in rr.LAYERS:   # T-3128: a row of another layer is never in a report: not held
+                    trades.append(row)
+    cf: list[dict] = []
     if rejected_path.is_file():
         # 30 Oct 00:50 live: decoding every 10-year loss-filter row pinned decisions at 3.95 of 4 GB; only the window's
-        # rows are decoded now (the session read from the line text first, like the trades above)
+        # rows are decoded now (the session read from the line text first, like the trades above). T-3128: each row is
+        # cut to its counterfactual as it is read (its ``inputs``, ~4 KB a row, were held for the whole window)
         with open(rejected_path, encoding="utf-8") as handle:
             for line in handle:
                 if rr.LOSS_FILTER not in line:
                     continue
                 m = _SESSION.search(line)
                 if m and m.group(1) >= first:
-                    rejected.append(json.loads(line))
-    cf = [c for c in rr.counterfactuals(rejected) if str(c.get("session") or "") >= first]
+                    cf += [c for c in rr.counterfactuals([json.loads(line)]) if str(c.get("session") or "") >= first
+                           and rr.layer_key(c) in rr.LAYERS]
     return trades, cf, sessions
 
 

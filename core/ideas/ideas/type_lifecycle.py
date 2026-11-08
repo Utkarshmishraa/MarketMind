@@ -32,6 +32,11 @@ WATCH = "WATCH"
 # has no development-session trade, so its figure is holdout-only and is judged against the certification minimum
 RECENT_ONLY = "RECENT_ONLY"
 FO_LIST_MONTHLY, STORED_DAILY_SURVIVORS = "FO_LIST_MONTHLY", "STORED_DAILY_SURVIVORS"   # T-2756: trade labels (backtest.core)
+CURRENT_LIST_SURVIVORSHIP = "CURRENT_LIST_SURVIVORSHIP"   # backtest.core.engine.FO_CURRENT: today's F&O list for a past day
+# T-3128: the bases whose stocks are only the ones still listed today (backtest.core.engine: a monthly-list stock that
+# has left today's NFO catalogue is not replayed, FO_MEMBER_NOT_REPLAYED; the stored-daily universe and today's list are
+# blind to delisted stocks), so a figure on them is a survivors-only figure
+SURVIVOR_BASES = (FO_LIST_MONTHLY, STORED_DAILY_SURVIVORS, CURRENT_LIST_SURVIVORSHIP)
 LADDER = (RESEARCH, BACKTESTED, PAPER_TESTING, PROVEN, READY)
 STATES = LADDER + (WATCH,)
 OPTION_GATE_SIDES = ("CE", "PE")
@@ -121,10 +126,25 @@ def recent_words(ev: dict | None) -> str:
     counts = ev.get("evidence_basis") or {}
     notes = []
     if counts.get(FO_LIST_MONTHLY):
-        notes.append(f"{counts[FO_LIST_MONTHLY]:,} on a monthly F&O list, a join or exit can be up to a month off")
+        notes.append(f"{counts[FO_LIST_MONTHLY]:,} on a monthly F&O list, a join or exit can be up to a month off, "
+                     "stocks since dropped from F&O unseen")
     if counts.get(STORED_DAILY_SURVIVORS):
         notes.append(f"{counts[STORED_DAILY_SURVIVORS]:,} on stocks still held today, delisted ones unseen, never certifies")
+    if counts.get(CURRENT_LIST_SURVIVORSHIP):
+        notes.append(f"{counts[CURRENT_LIST_SURVIVORSHIP]:,} on today's F&O list, stocks since dropped unseen")
+    if survivor_trades(ev):   # T-3128: the one stated label of a survivors-only figure
+        notes.append(f"{survivor_trades(ev):,} of {int(ev.get('trades') or 0):,} trades are survivor trades")
     return f" (recent sessions only{': ' + '; '.join(notes) if notes else ''})"
+
+
+def survivor_trades(ev: dict | None) -> int:
+    """T-3128: how many of a recent-only figure's trades stand on a survivors-only basis (SURVIVOR_BASES); 0 for a
+    long-run figure, whose gate cells carry no basis counts (they leave the stored-daily survivors out,
+    backtest.core.stats.certifying_rows)."""
+    if (ev or {}).get("basis") != RECENT_ONLY:
+        return 0
+    counts = ev.get("evidence_basis") or {}
+    return sum(int(counts.get(b) or 0) for b in SURVIVOR_BASES)
 
 
 def _ideas(n: int) -> str:
@@ -132,14 +152,15 @@ def _ideas(n: int) -> str:
 
 
 def stage(key: tuple, families: list[dict] | None, records: dict | None, cfg: dict | None) -> dict:
-    """{type, label, state, text, paper_n, need, mean_net_rupees, backtest_trades}. ``families`` None = the backtest
+    """{type, label, state, text, paper_n, need, mean_net_rupees, backtest_trades, survivor_trades (T-3128)}.``families`` None = the backtest
     could not be read; ``records`` None = the paper record could not be read; ``cfg`` None = the rule could not be read
     (card_readiness.settings)."""
     from ideas.ideas import card_readiness
     from shared.contracts.money import rupees
     key = tuple(key)
     out = {"type": list(key), "label": card_readiness.type_label(key), "state": None, "paper_n": None, "need": None,
-           "mean_net_rupees": None, "mean_net_r": None, "backtest_trades": None, "proven": False}
+           "mean_net_rupees": None, "mean_net_r": None, "backtest_trades": None, "proven": False,
+           "survivor_trades": None}
     if cfg is None:
         return {**out, "text": "Stage unknown: the proof rule could not be read"}
     if families is None:
@@ -151,23 +172,24 @@ def stage(key: tuple, families: list[dict] | None, records: dict | None, cfg: di
     ev = proof["backtest"]
     bound = f". {ev['upper_bound']}" if (ev or {}).get("upper_bound") else ""   # T-2997: MODELLED = an upper bound
     out.update(paper_n=n, need=need, mean_net_rupees=mean, mean_net_r=proof["mean_net_r"],
-               backtest_trades=(ev or {}).get("trades"), proven=proof["proven"])
+               backtest_trades=(ev or {}).get("trades"), proven=proof["proven"], survivor_trades=survivor_trades(ev))
     avg = f", {rupees(float(mean))} avg" if mean is not None else ""
     if ev is None:
         tail = f" (paper: {_ideas(n)}{avg}, not counted until backtested)" if n else ""
         return {**out, "state": RESEARCH, "text": f"Research: no backtest evidence yet{tail}"}
+    # T-3128: every stage on a recent-only figure states its basis (a Proven on survivor trades says so)
+    recent = recent_words(ev)
     if n == 0:
-        recent = recent_words(ev)
         return {**out, "state": BACKTESTED, "text": f"Backtested: {ev['trades']:,} modelled trades{recent}; no paper "
                                                     f"idea yet{bound}"}
     if proof["proven"]:
         if ev["certified"]:
             approval = "owner approved" if ev["approved"] else "awaiting the owner's approval"
             return {**out, "state": READY, "text": f"Ready for your review: {proof['figures']}, backtest certified, "
-                                                   f"{approval}{bound}"}
-        return {**out, "state": PROVEN, "text": f"Proven: {proof['figures']} (backtest not certified yet){bound}"}
+                                                   f"{approval}{recent}{bound}"}
+        return {**out, "state": PROVEN, "text": f"Proven: {proof['figures']} (backtest not certified yet){recent}{bound}"}
     if n >= need and mean is not None:
-        return {**out, "state": WATCH, "text": f"Watch: {proof['figures']}, but {proof['failing']}{bound}"}
+        return {**out, "state": WATCH, "text": f"Watch: {proof['figures']}, but {proof['failing']}{recent}{bound}"}
     return {**out, "state": PAPER_TESTING, "text": f"Paper testing: {n} of {need} ideas{avg}"}
 
 
