@@ -43,6 +43,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from backtest.sandbox import lane_check
+from backtest.sandbox.words import hm as _hm
 from backtest.sandbox.run_day import IST, SANDBOX_DB, copy_database, epoch
 
 SCHEMA = "sandbox_report/1"
@@ -638,10 +639,6 @@ def lane_block(run_dir: Path) -> dict:
 
 
 # ----------------------------------------------------------------------------- REPORT.md
-
-def _hm(value) -> str:
-    return datetime.fromisoformat(value).astimezone(IST).strftime("%H:%M:%S") if value else "-"
-
 
 def _rs(value) -> str:
     return "-" if value is None else f"{value:+,.2f}"

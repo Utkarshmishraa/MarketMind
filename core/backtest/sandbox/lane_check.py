@@ -25,6 +25,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from backtest.sandbox.words import hm as _hm
 from ideas.clock import IST
 
 CHECK_FILE = "lane_check.json"
@@ -42,10 +43,6 @@ def _iso(value) -> str | None:
         return None
     at = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
     return at.astimezone(IST).isoformat()
-
-
-def _hm(value) -> str:
-    return datetime.fromisoformat(value).astimezone(IST).strftime("%H:%M:%S") if value else "-"
 
 
 def _key(row: dict) -> tuple:
