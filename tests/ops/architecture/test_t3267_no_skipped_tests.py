@@ -41,8 +41,8 @@ def _files(root: Path):
 
 
 def test_the_scanner_finds_every_kind_of_skip():
-    for line in ("@" "pytest.mark.skip(reason='x')", "@" "pytest.mark.skipif(True, reason='x')", "pytest" ".skip('x')",
-                 "pa = pytest" ".importorskip('pyarrow')", "@" "pytest.mark.xfail", "@" "unittest.skip('x')",
+    for line in ("@pytest.mark" ".skip(reason='x')", "@pytest.mark" ".skipif(True, reason='x')", "pytest" ".skip('x')",
+                 "pa = pytest" ".importorskip('pyarrow')", "@pytest.mark" ".xfail", "@unittest" ".skip('x')",
                  "raise unittest.Skip" "Test('x')", "it" ".skip('x', () => {})", "describe" ".skip('x', () => {})",
                  "test" ".skip(true, 'x')", "test" ".fixme('x')", "it" ".todo('x')", "it" ".skipIf(cond)('x', f)",
                  "x" "it('x', () => {})", "x" "describe('x', () => {})"):

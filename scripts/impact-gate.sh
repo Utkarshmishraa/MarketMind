@@ -127,7 +127,6 @@ while IFS= read -r why; do [ -n "$why" ] && echo "  whole suite: $why"; done < <
 pycmd() {   # run dir -> CMD: the pytest command of that suite, as the full gate runs it
   case "$1" in
     ai) CMD=(env "PYTHONPATH=$S/ai/src" "$AIAD_PY" -m pytest -q -p no:cacheprovider) ;;
-    core/broker) CMD=("$MIA_PY" -m pytest -q -p no:cacheprovider -k "not native_windows") ;;
     *) CMD=("$MIA_PY" -m pytest -q -p no:cacheprovider) ;;
   esac
   # T-2631 (as release-gate.sh, T-2379): the root pytest.ini made the repository root pytest's rootdir, so the junit

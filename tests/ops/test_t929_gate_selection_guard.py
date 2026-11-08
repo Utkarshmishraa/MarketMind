@@ -32,8 +32,8 @@ REGISTRATIONS = {
     "orch": ("1", (), ("run", "orchestrator+replay", "$WORK/core", "MIA_PY", "-m", "pytest", "ideas/tests", *PY)),
     # T-1132: same job, deps and command; its slot weight follows the market hours (owner 24 Oct: no visual regression)
     "cliente2e": (None, ("clientbuild",), ("client_e2e",)),
-    "server": ("1", (), ("run", "server", "$WORK/core/broker", "MIA_PY", "-m", "pytest", "tests", *PY,
-                         "-k", "not native_windows")),
+    # T-3267: no deselected test either (the native-Windows path test stubs os.name and runs on Linux)
+    "server": ("1", (), ("run", "server", "$WORK/core/broker", "MIA_PY", "-m", "pytest", "tests", *PY)),
     **{f"mia{k}": ("1", (), ("run", f"mia-{d}", "$WORK/core", "MIA_PY", "-m", "pytest", d, *PY))
        for k, d in enumerate(MIA_DIRS, 1)},
     "insight": ("1", (), ("run", "insight_data", "$WORK/core", "MIA_PY", "-m", "pytest", "market_data/tests", *PY)),
