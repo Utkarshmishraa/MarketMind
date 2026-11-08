@@ -6807,12 +6807,6 @@ settings:
       ineligible_alignment:
       - AGAINST
       vehicle: cash
-    INDEX_LEVELS:
-      class: UNPROVEN
-      mapping: none
-      nearest_class: S5_ORB
-      status: UNPROVEN
-      vehicle: option_buying
   label: Idea family to strategy class
   meaning: Maps each idea family to a strategy class, its proof status and direction filters.
   unit: block
