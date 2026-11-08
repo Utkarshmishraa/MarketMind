@@ -427,7 +427,27 @@ def test_t3076_a_duplicate_or_blocked_signal_reads_no_price(tmp_path, cfg_file, 
 def test_t3076_a_failed_premium_read_is_still_a_retryable_block(tmp_path, cfg_file, no_gate_block):
     h = Harness(tmp_path, cfg_file("submit"), premium_error=RuntimeError("history down"))
     body = h.post(payload()).json()
-    assert body["status"] == "blocked" and body["reason"] == "EVALUATION_ERROR: RuntimeError", body
+    assert body["status"] == "blocked" and body["reason"] == "EVALUATION_ERROR: RuntimeError: history down", body
     assert h.inbox() == []
-    assert h.post(payload()).json()["reason"] == "EVALUATION_ERROR: RuntimeError"   # re-evaluated, not a duplicate
+    assert h.post(payload()).json()["reason"] == "EVALUATION_ERROR: RuntimeError: history down"   # re-evaluated
     assert h.premium_calls == 2
+
+
+def test_t3251_a_data_gap_block_says_which_read_had_no_data(tmp_path, cfg_file, no_gate_block):
+    """T-3251: a replay's premium read with nothing recorded raised ports.DataGap; the block said only 'DataGap'."""
+    from ideas.ideas.ports import DataGap
+    h = Harness(tmp_path, cfg_file("submit"),
+                premium_error=DataGap("no recorded 1-minute bars for SBIN26NOV990PE on 2026-11-06"))
+    body = h.post(payload()).json()
+    assert body["status"] == "blocked", body
+    assert body["reason"] == ("EVALUATION_ERROR: DataGap: DATA_GAP: no recorded 1-minute bars for SBIN26NOV990PE "
+                              "on 2026-11-06"), body
+    assert h.post(payload()).json()["status"] == "blocked" and h.premium_calls == 2   # still a retryable block
+
+
+def test_t3251_the_error_detail_is_one_short_line():
+    from ideas.signal_router import ERROR_DETAIL_CHARS, evaluation_error
+    assert evaluation_error(ValueError()) == "EVALUATION_ERROR: ValueError"
+    long = evaluation_error(RuntimeError("line one\nline two " + "x" * 500))
+    assert "\n" not in long and long.startswith("EVALUATION_ERROR: RuntimeError: line one line two ")
+    assert len(long) == len("EVALUATION_ERROR: RuntimeError: ") + ERROR_DETAIL_CHARS

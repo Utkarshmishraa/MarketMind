@@ -60,13 +60,13 @@ def premium() -> list[list]:
     return rows
 
 
-@pytest.fixture(scope="module")
-def run(tmp_path_factory):
-    root = tmp_path_factory.mktemp("t3243")
+def replay(root: Path, *, with_premium: bool = True) -> dict:
+    """One fixture-day run with the judgement pinned; ``with_premium`` False: the chosen contract has no recorded bars."""
     day = make_day(root, ban_list_loaded=True)
-    write_json(day.data / "minute_history" / "minute" / "NIFTY26OCT22600CE.json",
-               {"symbol": "NIFTY26OCT22600CE", "kind": "OPTION", "instrument_token": 9000, "interval": "minute",
-                "candles": premium()})
+    if with_premium:
+        write_json(day.data / "minute_history" / "minute" / "NIFTY26OCT22600CE.json",
+                   {"symbol": "NIFTY26OCT22600CE", "kind": "OPTION", "instrument_token": 9000, "interval": "minute",
+                    "candles": premium()})
     out = root / "run"
     env = {**os.environ, "PYTHONPATH": str(MIA), "PYTHONDONTWRITEBYTECODE": "1", "OPTION_PAPER_ONLY": "false"}
     done = subprocess.run([sys.executable, __file__, "--date", SESSION.isoformat(), "--out", str(out),
@@ -82,6 +82,16 @@ def run(tmp_path_factory):
             "manifest": json.loads((out / "manifest.json").read_text(encoding="utf-8")),
             "report": json.loads((out / "report.json").read_text(encoding="utf-8")),
             "md": (out / "REPORT.md").read_text(encoding="utf-8")}
+
+
+@pytest.fixture(scope="module")
+def run(tmp_path_factory):
+    return replay(tmp_path_factory.mktemp("t3243"))
+
+
+@pytest.fixture(scope="module")
+def gap_run(tmp_path_factory):
+    return replay(tmp_path_factory.mktemp("t3251"), with_premium=False)
 
 
 def test_my_strategy_signal_is_a_simulated_event_of_the_run(run):
@@ -113,6 +123,19 @@ def test_report_has_the_my_strategies_table(run):
     assert len(my["by_strategy"]) >= 20 and all(r["signals"] == 0 for f, r in my["by_strategy"].items() if f != FAMILY)
     assert "## My strategies (SIMULATED, paper)" in run["md"]
     assert f"| {row['name']} | 1 |" in run["md"] and "| Total | 1 |" in run["md"]
+
+
+def test_t3251_a_premium_with_nothing_recorded_is_a_named_data_gap(gap_run, run):
+    """T-3251: the 6 Nov replay blocked 110 signals 'EVALUATION_ERROR: DataGap' with no word of which read failed: the
+    premium read (service._history of the chosen contract, 1m) of a contract the day never recorded. The block now
+    names the read's gap; the same signal with the contract's recorded bars is accepted (``run``)."""
+    event = next(e for e in gap_run["events"] if e["stream"] == "my_strategy_signal")
+    assert event["status"] == "blocked" and event["idea_id"] is None, event
+    assert event["reason"] == ("EVALUATION_ERROR: DataGap: DATA_GAP: no recorded 1-minute bars for NIFTY26OCT22600CE "
+                               f"on {SESSION.isoformat()}"), event["reason"]
+    assert "bars:1m:NIFTY26OCT22600CE" in {g["key"] for g in gap_run["manifest"]["data_gaps"]}
+    served = next(e for e in run["events"] if e["stream"] == "my_strategy_signal")
+    assert served["signal_id"] == event["signal_id"] and served["status"] == "accepted", served
 
 
 if __name__ == "__main__":   # one run_day process with the setup judgement pinned (see the module docstring)
