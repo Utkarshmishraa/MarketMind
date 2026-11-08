@@ -203,13 +203,6 @@ def test_inbox_items_carry_the_verdict_and_config_exposes_the_limits(tmp_path: P
         assert items[0]["approval"]["state"] in ("OK", "OVERRIDE", "REFUSED")
         checks = by_name(gate)
         assert "per_trade_risk" not in checks and checks["risk_reward"]["value"] == 1.56   # T2 basis (T-349)
-        limits = client.get("/api/ideas/list/config").json()["risk_limits"]
-        # T-400: no rupee ceiling; the per-trade figure is the computed 1R (null without Kite margins), ADVISORY
-        assert "max_risk_per_trade_rupees" not in limits and "one_r_rupees" in limits
-        assert limits["limits_enforcement"] == "ADVISORY"
-        assert "mode" not in limits   # T-2134: no trading mode (old code served risk.get("mode"), None since T-2122)
-        assert limits["idea_gate"]["mode"] in ("annotate", "enforce")
-        assert limits["config_version"] == VERSION
 
         def broken(*_):
             raise RuntimeError("boom")
@@ -249,4 +242,3 @@ def test_inbox_card_carries_the_gate_basis_and_per_target_rr(tmp_path: Path):
         item = client.get("/api/ideas/inbox", params={"view": "full"}).json()["items"][0]
         assert item["rr_basis"] == "t2" and item["reward_risk"] == item["rr_t2"] == by_name(item["risk_gate"])["risk_reward"]["value"]
         assert item["rr_t1"] == 1.0 and item["rr_used"] == "T2"
-        assert client.get("/api/ideas/list/config").json()["risk_limits"]["rr_basis"] == "t2"

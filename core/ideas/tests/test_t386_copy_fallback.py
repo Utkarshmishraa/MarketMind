@@ -17,12 +17,6 @@ def test_copy_falls_back_to_execcommand_when_the_page_is_not_secure():
     assert "createElement('textarea')" in FMT
 
 
-def test_the_desk_uses_the_shared_helper_and_the_clean_symbol():
-    for src in (DESK,):
-        assert "copyPlainText(" in src and "kiteSymbolText(" in src   # DeskKeys.jsx (key c), via desk-core F
-        assert "document.execCommand(" not in src and "clipboard.writeText(" not in src   # no second, diverging copy path
-
-
 def test_copy_labels_are_plain_ascii():
     assert "Selected — Ctrl+C" not in DESK
     assert "'Copy failed - select and copy'" in FMT

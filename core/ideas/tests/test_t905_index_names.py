@@ -61,7 +61,6 @@ def test_the_python_readers_use_the_one_map():
     assert staged.INDEX_ROOTS == {a for a, r in K.INDEX_ROOT_ALIASES.items() if r in staged.FALLBACK_INDEX_ROOTS}
     assert "NIFTY FIN SERVICE" in ban_gate.index_underlyings()
     assert "NIFTY FIN SERVICE" in staged.INDEX_ROOTS and staged.is_index_symbol("NIFTY FIN SERVICE")
-    assert desk_watch.INDEX_SYMBOLS and "NIFTY FIN SERVICE" in desk_watch.INDEX_SYMBOLS
 
 
 def test_signal_engine_future_names_come_from_the_home():

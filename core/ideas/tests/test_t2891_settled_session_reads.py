@@ -16,6 +16,7 @@ import httpx
 from fastapi import FastAPI
 
 from ideas import clock as clk
+from ideas import session_outcomes_inputs as soi
 from ideas import day_review as dr
 from ideas import session_outcomes as so
 from ideas.tests.test_t1594_day_review import NEXT, NEXT_0830, NEXT_0915, AFTER_CLOSE, _gate_advisory, session, stores  # noqa: F401
@@ -177,7 +178,7 @@ def test_concurrent_first_reads_of_a_past_session_share_one_build(tmp_path, monk
     ledger, marks = stores(tmp_path)
     calls = counting_build(monkeypatch)
     _stamps(monkeypatch, {"v": "a"})
-    monkeypatch.setattr(sor, "_costs", lambda: None)
+    monkeypatch.setattr(soi, "outcome_costs", lambda: None)
     dr.invalidate()
     app = FastAPI()
     app.include_router(day_review_router.build_router(s, tmp_path / "i.sqlite3", ledger=ledger, feedback=marks))

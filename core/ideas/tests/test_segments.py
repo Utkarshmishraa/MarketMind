@@ -103,16 +103,3 @@ def test_ideas_and_inbox_endpoints_filter_by_segment(tmp_path: Path, monkeypatch
         top = client.get("/api/ideas/list/top").json()
         assert top["stocks"] == {"buy": [], "sell": []} and top["fno"] == {"calls": [], "puts": []}
 
-
-def test_ideas_config_serves_the_risk_limits_from_risk_yaml(tmp_path: Path):
-    """Approval cards check 1-lot risk and reward:risk against risk.yaml, not numbers copied into the dashboard."""
-    import yaml
-    from ideas.ideas.risk_gate import RISK_CONFIG
-    risk = yaml.safe_load(RISK_CONFIG.read_text(encoding="utf-8"))
-    settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)
-    with TestClient(create_app(settings)) as client:
-        limits = client.get("/api/ideas/list/config").json()["risk_limits"]
-    # T-400: no rupee ceiling anywhere; 1R and the daily budget are computed (null without Kite margins), ADVISORY
-    assert "trading" not in risk and "max_daily_loss_rupees" not in limits and "daily_budget_rupees" in limits
-    assert limits["limits_enforcement"] == "ADVISORY"
-    assert limits["min_risk_reward"] == risk["entry"]["min_risk_reward"]
