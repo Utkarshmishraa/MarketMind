@@ -6,19 +6,16 @@ and a run that is only given bars closed by t must never stamp an event later th
 timestamp beyond t (look-ahead) or decides on a forming bar fails here.
 
 Expected values are not derived from the production logic: the oracle is the engine's own answer on a shorter input.
-Synthetic data: seeded random walks with an injected drift so each path triggers. When a replay cache root is
-readable (backtest.core.data_root: /opt/marketmind/mia/replay_lab/data on the deployed stack), the staged pass
-is also checked read-only on the newest real recorded session of two underlyings; otherwise that test is SKIPPED with
-the reason (never a silent pass). No Kite, no network, no orders.
+Synthetic data: seeded random walks with an injected drift so each path triggers. No Kite, no network, no orders.
+T-3267: the read-only check on a real recorded session is gone: no test runner has a replay cache root (it was skipped
+on every run), and the seeded paths above cover the same property.
 """
 from __future__ import annotations
 
 import math
-import os
 import random
 from datetime import date, datetime, timedelta
 
-import pytest
 
 from ideas.ideas import picks
 from ideas.ideas.equity import DailyContext
@@ -297,62 +294,3 @@ def test_picks_board_is_prefix_invariant_and_confirms_on_closed_bars_only():
             expected = {e for e in full_set if datetime.fromisoformat(e[0]) <= at}
             assert prefix_set == expected, f"picks seed {seed} at {at:%H:%M}: {sorted(prefix_set ^ expected)}"
     assert triggered >= 3, "the fixture must trigger on most seeds for the property to mean anything"
-
-
-# ── real recorded sessions (read-only, when a replay cache root is readable) ─────────────────────────────────────
-
-def _real_sessions():
-    """[(symbol, prev DailyContext, 1m bars of the newest session, option bars by token)] for up to two underlyings."""
-    try:
-        from backtest.core import data_root, load_config
-        from backtest.core.data import Cache
-        from ideas.ideas.equity import daily_contexts
-    except Exception as exc:   # noqa: BLE001
-        pytest.skip(f"backtest.core not importable here: {type(exc).__name__}")
-    try:
-        root = data_root(load_config())
-    except Exception as exc:   # noqa: BLE001
-        pytest.skip(f"backtest config unreadable: {type(exc).__name__}")
-    if root is None:
-        pytest.skip("no replay cache root (data.roots in config/backtest.yaml or MIA_BACKTEST_DATA_DIR): real-session check not run")
-    try:
-        os.listdir(root)
-    except PermissionError:
-        pytest.skip(f"replay cache root {root} is not readable by this user: real-session check not run")
-    cache = Cache(root, load_config())
-    found = []
-    for symbol in cache.underlyings()[:40]:
-        if len(found) == 2:
-            break
-        minute = cache.bars("minute", symbol)
-        daily = cache.daily(symbol)
-        if len(minute) < 300 or len(daily) < 25:
-            continue
-        session = minute[-1].session
-        bars = [b for b in minute if b.session == session]
-        contexts = daily_contexts(symbol, daily)
-        earlier = [c for c in contexts if c.session < session]
-        if not bars or not earlier:
-            continue
-        contracts = cache.contracts().get(symbol) or []
-        found.append((symbol, earlier[-1], bars, contracts, cache))
-    if not found:
-        pytest.skip(f"replay cache root {root} holds no underlying with minute and daily history: real-session check not run")
-    return found
-
-
-def test_staged_pass_is_prefix_invariant_on_real_recorded_sessions():
-    for symbol, prev, bars, contracts, cache in _real_sessions():
-        premiums: dict[str, list[Bar]] = {}
-
-        def option_bars_for(c, _cache=cache, _premiums=premiums):
-            if c.tradingsymbol not in _premiums:
-                _premiums[c.tradingsymbol] = _cache.option_minutes(c.tradingsymbol)
-            return _premiums[c.tradingsymbol]
-
-        full = events_of(simulate_staged(symbol, prev, bars, contracts, option_bars_for, STAGED))
-        cuts = sorted({e[2] for e in full})[:12] + [bars[0].ts + timedelta(minutes=m) for m in (60, 180, 300)]
-        for at in cuts:
-            prefix = events_of(simulate_staged(symbol, prev, cut(bars, at, 1), contracts,
-                                               lambda c: cut(option_bars_for(c), at, 1), STAGED, now=at))
-            assert_prefix_invariant(full, prefix, at, f"real session {symbol} {bars[0].session}")

@@ -12,7 +12,6 @@ import pytest
 
 from gate_harness import BASH, LINUX, ROOT
 
-linux = pytest.mark.skipif(not LINUX, reason="needs bash on Linux (the gate runs in WSL)")
 IMPACT = (ROOT / "scripts" / "impact-gate.sh").read_text(encoding="utf-8")
 HOOK = (ROOT / ".githooks" / "pre-push").read_text(encoding="utf-8")
 
@@ -35,7 +34,6 @@ def _guards(tmp_path, tree, key: str):
                           text=True, env=env, timeout=300)
 
 
-@linux
 def test_a_tree_whose_guards_passed_is_not_checked_twice_and_a_failure_is_never_remembered(tmp_path):
     tree = _tree(tmp_path, ok=True)
     first = _guards(tmp_path, tree, "aaaa-1111")
@@ -91,7 +89,6 @@ def _passed(repo, sha):
                           text=True, timeout=60)
 
 
-@pytest.mark.skipif(shutil.which("git") is None or (shutil.which("sh") or BASH) is None, reason="needs git and sh")
 @pytest.mark.usefixtures("git_sandbox")
 def test_a_passed_gate_log_of_the_same_tree_lets_the_push_through(tmp_path):
     repo = _repo(tmp_path)
@@ -108,7 +105,6 @@ def test_a_passed_gate_log_of_the_same_tree_lets_the_push_through(tmp_path):
     assert _passed(repo, _git(repo, "rev-parse", "HEAD")).returncode == 1
 
 
-@pytest.mark.skipif(shutil.which("git") is None or (shutil.which("sh") or BASH) is None, reason="needs git and sh")
 @pytest.mark.usefixtures("git_sandbox")
 def test_a_failed_or_unfinished_gate_of_the_tree_does_not(tmp_path):
     repo = _repo(tmp_path)

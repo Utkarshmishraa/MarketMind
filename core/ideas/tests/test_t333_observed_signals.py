@@ -308,7 +308,7 @@ def _engine_outcomes():
     mia = str(Path(__file__).resolve().parents[2])
     if mia not in sys.path:
         sys.path.insert(0, mia)
-    pytest.importorskip("collector.outcomes")
+    import collector.outcomes  # noqa: F401
     from collector import outcomes
     from collector.types import Bar as EngineBar
     return outcomes, EngineBar

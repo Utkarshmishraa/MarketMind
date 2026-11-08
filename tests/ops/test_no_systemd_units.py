@@ -3,26 +3,29 @@
 unit, timer, target or tmpfiles template is tracked, and the WSL suite installer is gone."""
 from __future__ import annotations
 
+import os
 import re
-import subprocess
 from pathlib import Path
-
-import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 UNIT_FILE = re.compile(r"\.(service|service\.in|timer|target)$|\.conf\.in$")
+# local state that is never source: dot folders (.git, .claude, .next, ...), installs, caches, the machine's data
+NOT_SOURCE = {"node_modules", "local-data", "venv", "__pycache__", "site-packages"}
 
 
-def _tracked() -> list[str]:
-    try:
-        out = subprocess.run(["git", "-C", str(ROOT), "ls-files"], capture_output=True, text=True, timeout=60, check=True)
-    except (OSError, subprocess.CalledProcessError):
-        pytest.skip("git not available")
-    return out.stdout.splitlines()
+def _files() -> list[str]:
+    """T-3267: every file of the tree, walked (the release gate checks a git archive copy, where `git ls-files` has no
+    repository to read and the check was skipped)."""
+    out = []
+    for folder, dirs, names in os.walk(ROOT):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in NOT_SOURCE]
+        rel = Path(folder).relative_to(ROOT).as_posix()
+        out += [n if rel == "." else f"{rel}/{n}" for n in names]
+    return out
 
 
 def test_no_systemd_unit_files_are_tracked():
-    units = sorted(p for p in _tracked() if UNIT_FILE.search(p))
+    units = sorted(p for p in _files() if UNIT_FILE.search(p))
     assert units == [], units
 
 

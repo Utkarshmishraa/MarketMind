@@ -1,14 +1,10 @@
 """T-1416 (owner 22 Oct 2026: "commit-tagged images for instant rollback"): every image a production deploy builds is
 also tagged marketmind/<service>:<sha8>; a rollback to a good commit retags those images :prod and starts them without a
 build, and builds only when a tag is missing; the daily cleanup keeps the rollback images of the last good commits.
-The behaviour with a stubbed docker is deploy/docker/tests/Test-DeployImages.ps1 (run here on Windows); the wiring is
+The behaviour with a stubbed docker is deploy/docker/tests/Test-DeployImages.ps1 (the gate's Windows script lane, scripts/win-script-tests.sh); the wiring is
 checked on any platform. No Docker is called."""
-import os
-import shutil
-import subprocess
 from pathlib import Path
 
-import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCKER = ROOT / "deploy" / "docker"
@@ -17,7 +13,6 @@ HELPER = (DOCKER / "DeployImages.ps1").read_text(encoding="utf-8-sig")
 CLEANUP = (DOCKER / "Daily-Cleanup.ps1").read_text(encoding="utf-8-sig")
 MM = (ROOT / "scripts" / "mm.ps1").read_text(encoding="utf-8-sig")
 COMMANDS = (ROOT / "docs" / "COMMANDS.md").read_text(encoding="utf-8")
-PS_TEST = DOCKER / "tests" / "Test-DeployImages.ps1"
 
 
 def _up_block() -> str:
@@ -63,13 +58,6 @@ def test_cleanup_keeps_the_rollback_images_regardless_of_age():
     assert "Get-MmKeepShas" in block and "[int]$KeepRollbackShas = 3," in CLEANUP
     keep = block.index("$keepTags -contains $tag) { continue }")
     assert keep < block.index("$drop =")                                               # skipped before the age rule
-
-
-@pytest.mark.skipif(os.name != "nt" or not shutil.which("powershell.exe"), reason="Windows PowerShell test")
-def test_stubbed_docker_behaviour():
-    out = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(PS_TEST)],
-                         capture_output=True, text=True, timeout=180)
-    assert out.returncode == 0 and "PASSED" in out.stdout, out.stdout + out.stderr
 
 
 def test_t1422_a_deploy_never_reports_success_for_a_build_that_is_not_running():

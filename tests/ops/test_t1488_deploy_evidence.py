@@ -6,15 +6,11 @@ only mm wrote deploy-log.tsv, so Run-Docker's own deploys left no row. Now `mm d
 gate log (one service: or a passed hotfix check; `-NoGate '<reason>'` is recorded), `mm rollback` goes only to a
 smoke-passed commit, and mm and Run-Docker both append deploy-log.tsv rows with the lane and the evidence through the
 one writer in deploy/docker/DeployEvidence.ps1. The behaviour (fixture gate logs, hotfix log, mm itself with
-MM_EVIDENCE_ONLY_ROOT so nothing can deploy) is deploy/docker/tests/Test-DeployEvidence.ps1, run here on Windows.
+MM_EVIDENCE_ONLY_ROOT so nothing can deploy) is deploy/docker/tests/Test-DeployEvidence.ps1, run by the gate's Windows script lane (scripts/win-script-tests.sh).
 """
-import os
 import re
-import shutil
-import subprocess
 from pathlib import Path
 
-import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCKER = ROOT / "deploy" / "docker"
@@ -62,10 +58,3 @@ def test_every_deploy_path_writes_the_one_record():
     direct = RUN[start:RUN.index("} finally {", start)]
     assert "Add-MmDeployRecord -LocalData $LocalData" in direct and "-Lane $DeployLane -Evidence $DeployEvidence" in direct
     assert "Add-Content" not in MM.split("function Record", 1)[1].split("function ", 1)[0]   # no second writer
-
-
-@pytest.mark.skipif(os.name != "nt" or not shutil.which("powershell.exe"), reason="Windows PowerShell test")
-def test_powershell_behaviour():
-    out = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                          str(DOCKER / "tests" / "Test-DeployEvidence.ps1")], capture_output=True, text=True, timeout=300)
-    assert out.returncode == 0 and "deploy evidence: PASSED" in out.stdout, out.stdout + out.stderr

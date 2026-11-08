@@ -19,7 +19,6 @@ import pytest
 
 from gate_harness import BASH, LINUX, ROOT
 
-linux = pytest.mark.skipif(not LINUX, reason="needs bash on Linux (the gate runs in WSL)")
 IMPACT = (ROOT / "scripts" / "impact-gate.sh").read_text(encoding="utf-8")
 RUN_GATE = (ROOT / "scripts" / "run-gate.sh").read_text(encoding="utf-8")
 
@@ -60,7 +59,6 @@ def test_the_guards_split_is_decided_after_the_plan_and_read_by_the_guards():
     assert IMPACT.index('hotfix_plan.py" impact') < write < IMPACT.index("queue_heaviest_first\nwait")
 
 
-@linux
 @pytest.mark.parametrize("est, want", [("0", "6"), ("29.5", "6"), ("30", "6"), ("30.1", "3"), ("600", "3"),
                                        ("unknown", "3"), ("", "3")])
 def test_the_guards_get_every_process_only_when_the_rest_fits_in_one_shard(tmp_path, est, want):
@@ -68,7 +66,6 @@ def test_the_guards_get_every_process_only_when_the_rest_fits_in_one_shard(tmp_p
     assert r.stdout.split() == [want], r.stdout + r.stderr
 
 
-@linux
 def test_the_selection_estimate_adds_the_planners_own_seconds(tmp_path):
     _cache(tmp_path, "durations-impact-core.json", {"ideas/tests/test_a.py": 10.0, "ideas/tests/test_b.py": 5.5})
     _cache(tmp_path, "durations-impact-jobs.json", {"vitest": 3.0, "node": 1.0})
@@ -94,7 +91,6 @@ def _guard_tree(tmp_path):
     return t
 
 
-@linux
 @pytest.mark.parametrize("content, shards", [("3\n", 3), ("garbage\n", 1), ("0\n", 1), (None, 1)])
 def test_guards_take_the_process_count_the_gate_wrote_after_its_collection(tmp_path, content, shards):
     tree = _guard_tree(tmp_path)
@@ -110,7 +106,6 @@ def test_guards_take_the_process_count_the_gate_wrote_after_its_collection(tmp_p
 
 
 # --- T-2631 ------------------------------------------------------------------------------------------------------------
-@linux
 def test_the_core_suites_seconds_are_recorded_under_a_root_pytest_ini(tmp_path):
     """Old behaviour: the root pytest.ini named the junit cases 'core.ideas.tests.test_a' and the durations file of the
     core suite was never written."""
@@ -144,7 +139,6 @@ def test_every_impact_suite_runs_with_its_own_folder_as_rootdir():
 HOTFIX = (ROOT / "scripts" / "hotfix-check.sh").read_text(encoding="utf-8")
 
 
-@linux
 def test_the_hotfix_lanes_test_names_match_the_recorded_seconds_under_a_root_pytest_ini(tmp_path):
     """Old behaviour (the hotfix lane's `"$MIA_PY" -m pytest` without --rootdir): the root pytest.ini named the cases
     'core.ideas.tests.test_a', so neither the per-file nor the per-test seconds keyed 'ideas/tests/...' matched."""
@@ -181,7 +175,6 @@ def test_every_hotfix_suite_run_uses_that_command():
 
 
 # --- T-2635 ------------------------------------------------------------------------------------------------------------
-@linux
 def test_every_verdict_line_carries_its_jobs_wall_seconds(tmp_path):
     """Old behaviour: res/<id>.secs was written and never printed."""
     verdict = IMPACT[IMPACT.index("# ---- verdict: fail closed"):IMPACT.index("secs=$(( $(date +%s) - T0 ))")]
@@ -204,7 +197,6 @@ def test_every_verdict_line_carries_its_jobs_wall_seconds(tmp_path):
     assert "[FAIL] suite lost (exit missing) [? s]" in out
 
 
-@linux
 def test_nightly_logs_are_kept_apart_from_the_release_gate_logs(tmp_path):
     """Old behaviour: one `ls -dt | tail -n +6` rotation: three nightly runs pushed release evidence out."""
     fn = RUN_GATE[RUN_GATE.index("keep_gate_logs() {"):RUN_GATE.index('if [ "${1:-}" = "--cleanup" ]')]

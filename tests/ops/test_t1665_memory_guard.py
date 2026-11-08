@@ -23,7 +23,6 @@ pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release
 ROOT = Path(__file__).resolve().parents[2]
 HEAVY = ROOT / "scripts" / "heavy-run.sh"
 REAPER = ROOT / "scripts" / "agent-scratch-cleanup.sh"
-bash_only = pytest.mark.skipif(os.name == "nt", reason="needs Linux bash and flock")
 
 
 def _watchdog():
@@ -74,7 +73,6 @@ def lim(tmp_path):
             p.kill()
 
 
-@bash_only
 def test_two_holders_run_and_a_third_waits_with_the_reason(lim):
     lim.start("A"); lim.start("B")
     assert lim.got("A") and lim.got("B")
@@ -87,7 +85,6 @@ def test_two_holders_run_and_a_third_waits_with_the_reason(lim):
     assert "all 2 heavy-run slots are busy" in c.stderr.read()
 
 
-@bash_only
 def test_the_gate_takes_both_slots_and_waits_for_a_running_one(lim):
     lim.start("A")
     assert lim.got("A")
@@ -101,7 +98,6 @@ def test_the_gate_takes_both_slots_and_waits_for_a_running_one(lim):
     assert lim.got("D", within=8)
 
 
-@bash_only
 def test_a_nested_caller_and_the_off_switch_never_wait(lim):
     lim.start("A"); lim.start("B")
     assert lim.got("A") and lim.got("B")
@@ -110,7 +106,6 @@ def test_a_nested_caller_and_the_off_switch_never_wait(lim):
     assert lim.got("nested", within=3) and lim.got("off", within=3)
 
 
-@bash_only
 def test_a_memory_hold_makes_new_runs_wait_until_released_and_a_stale_hold_is_ignored(lim):
     subprocess.run(["bash", str(HEAVY), "hold", "17% free"], env=lim.env, check=True, capture_output=True)
     p = lim.start("A")
@@ -126,7 +121,6 @@ def test_a_memory_hold_makes_new_runs_wait_until_released_and_a_stale_hold_is_ig
     assert lim.got("B", within=3)          # the watchdog stopped refreshing it: expired after HOLD_MAX_MIN
 
 
-@bash_only
 @pytest.mark.parametrize("avail_kb, default, want", [(3 * 1048576, 4, 2), (512 * 1024, 4, 1), (20 * 1048576, 4, 4),
                                                      (20 * 1048576, 8, 8)])
 def test_playwright_workers_are_sized_from_free_memory(lim, avail_kb, default, want):
@@ -166,7 +160,6 @@ def _client(tmp_path):
     return client.resolve(), {"PLAYWRIGHT_BROWSERS_PATH": str(tmp_path / "browsers")}
 
 
-@bash_only
 def test_every_browser_run_takes_one_slot_before_it_starts(tmp_path):
     client, env = _client(tmp_path)
     out, calls = _caller(tmp_path / "e2e", "client-e2e.sh", str(client), env=env)
@@ -179,7 +172,6 @@ def test_every_browser_run_takes_one_slot_before_it_starts(tmp_path):
     assert calls == [f"acquire 1 targeted Playwright ({client})"], out.stdout + out.stderr
 
 
-@bash_only
 def test_the_gate_takes_both_slots_and_a_second_gate_fails_fast_on_the_gate_lock(tmp_path):
     import fcntl
     runs = tmp_path / "runs"
@@ -194,7 +186,6 @@ def test_the_gate_takes_both_slots_and_a_second_gate_fails_fast_on_the_gate_lock
     assert calls == []                                   # refused at once, never queued for the heavy-run slots
 
 
-@bash_only
 @pytest.mark.parametrize("avail_kb, want", [(3 * 1048576, "2"), (512 * 1024, "1"), (20 * 1048576, "4")])
 def test_the_release_gate_sizes_its_playwright_workers_from_free_memory(tmp_path, avail_kb, want):
     conf = tmp_path / "ops.conf"
@@ -204,7 +195,6 @@ def test_the_release_gate_sizes_its_playwright_workers_from_free_memory(tmp_path
 
 
 
-@bash_only
 @pytest.mark.parametrize("market_hours, gate_jobs, want", [(True, 9, "4"), (False, 9, "6"), (False, 6, "4"), (False, 16, "6")])
 def test_t1132_the_gate_runs_6_playwright_workers_off_market_and_4_in_market_hours(tmp_path, market_hours, gate_jobs,
                                                                                     want):
@@ -232,7 +222,6 @@ def _probe_copy(tmp_path):
     return repo
 
 
-@bash_only
 def test_the_perf_probe_skips_at_once_while_memory_is_held(lim):
     repo = _probe_copy(lim.tmp)
     lim.lock.mkdir(parents=True, exist_ok=True)
@@ -247,7 +236,6 @@ def test_the_perf_probe_skips_at_once_while_memory_is_held(lim):
     assert not list(lim.lock.glob("slot.*.owner"))                  # no slot taken
 
 
-@bash_only
 def test_the_perf_probe_waits_for_a_slot_like_every_browser_run(lim):
     repo = _probe_copy(lim.tmp)
     env = {**lim.env, "MM_OPS_CONF": str(repo / "deploy" / "ops.conf"), "NM_CACHE_ROOT": str(repo / "nmcache")}
@@ -265,15 +253,12 @@ def test_the_perf_probe_waits_for_a_slot_like_every_browser_run(lim):
             p.kill()
     assert "perf probe waits: all 2 heavy-run slots are busy" in p.stderr.read()
     ran = repo / "scripts" / "ran"
-    if not Path("/opt/node/bin/node").exists() and not Path("/usr/bin/node").exists():
-        pytest.skip("no node on this machine: the slot wait is proven, the browser start is not")
     assert ran.exists() and "--probe --keep 7" in ran.read_text(encoding="utf-8")
     # T-2290: Playwright comes from nm_for's install of the lock, never the shared /opt folder
     assert f"NODE_PATH={repo / 'nmcache'}/" in ran.read_text(encoding="utf-8")
 
 
 # ── 2. the orphan reaper ──────────────────────────────────────────────────────────────────────────────────────────
-@bash_only
 def test_the_reaper_stops_orphans_and_spares_protected_runs(tmp_path):
     hz = int(subprocess.run(["getconf", "CLK_TCK"], capture_output=True, text=True).stdout.strip() or 100)
     up = 100_000

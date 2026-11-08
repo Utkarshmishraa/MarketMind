@@ -5,12 +5,11 @@ import asyncio
 from datetime import timedelta, timezone
 from types import SimpleNamespace
 
-import pytest
 
-pytest.importorskip("pyarrow")
-pytest.importorskip("polars")
-pytest.importorskip("duckdb")
-pytest.importorskip("numba")
+import pyarrow  # noqa: F401
+import polars  # noqa: F401
+import duckdb  # noqa: F401
+import numba  # noqa: F401
 
 from collector import service
 from collector.collector import GapEvent

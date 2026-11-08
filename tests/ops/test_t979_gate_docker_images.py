@@ -23,7 +23,6 @@ GATE = GATE_PATH.read_text(encoding="utf-8")
 RUNNER = ROOT / "deploy" / "docker" / "run-docker.sh"
 CHECK = ROOT / "scripts" / "docker_context_check.py"
 BASH = shutil.which("bash")
-linux = pytest.mark.skipif(BASH is None or os.name == "nt", reason="needs bash on Linux (the gate runs in WSL)")
 pytestmark = pytest.mark.usefixtures("git_sandbox")   # T-1628: git runs only in a sandboxed environment
 
 _spec = importlib.util.spec_from_file_location("docker_context_check", CHECK)
@@ -113,7 +112,6 @@ def test_job_is_registered_cheap_and_reports_in_the_failed_list():
     assert 'for id in "${FAIL_ORDER[@]}" "${ORDER[@]}"; do' in GATE
 
 
-@linux
 def test_the_deploy_context_with_every_copy_source_passes(fixture):
     result, failed = run_job(fixture, fixture["good"], "good")
     assert result.returncode == 0, result.stderr
@@ -121,7 +119,6 @@ def test_the_deploy_context_with_every_copy_source_passes(fixture):
     assert "[PASS] docker context — every COPY source of 2 images is in the deploy context" in result.stdout
 
 
-@linux
 def test_a_missing_copy_source_fails_the_gate(fixture):
     result, failed = run_job(fixture, fixture["bad"], "bad")
     assert failed == ["docker-context"], result.stdout
@@ -152,7 +149,6 @@ def test_the_real_compose_file_names_only_sources_the_repository_has(tmp_path):
     assert len(lines) >= 7, lines   # every service image (web, server, ideas, trades, market-data, collector, jobs, ai)
 
 
-@linux
 def test_runner_context_action_takes_a_ref_and_every_other_command_is_gone(fixture):
     # T-1527 (owner 24 Oct): run-docker.sh is cut to `context`; the old Linux deploy commands are refused, not run
     base = fixture["tmp"] / "contexts"

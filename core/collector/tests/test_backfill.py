@@ -3,8 +3,8 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-pytest.importorskip("pyarrow")
-pytest.importorskip("duckdb")
+import pyarrow  # noqa: F401
+import duckdb  # noqa: F401
 
 from collector import backfill as bf
 from collector.bars import IST

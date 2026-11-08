@@ -27,7 +27,6 @@ gspec = importlib.util.spec_from_file_location("mh_guard_t1521", ROOT / "scripts
 guard = importlib.util.module_from_spec(gspec)
 gspec.loader.exec_module(guard)
 BASH = shutil.which("bash")
-needs_bash = pytest.mark.skipif(BASH is None, reason="bash is not installed")
 CALENDAR = ROOT / "core" / "config" / "market_calendar.json"
 EARLY = "2026-10-23T08:20:00+05:30"      # Friday 23 Oct 2026, a trading day, 5 minutes into the freeze
 NOON = "2026-10-23T12:00:00+05:30"
@@ -103,7 +102,6 @@ def test_freeze_window_held_flag(now, held):
 
 
 # ---- every way into the full gate --------------------------------------------------------------------------------
-@needs_bash
 @pytest.mark.parametrize("now", [EARLY, NOON])
 @pytest.mark.parametrize("args, what", [([], "release gate"), (["--area", "client"], "release gate --area client")])
 def test_freeze_window_release_gate_refuses_a_direct_call(tmp_path, now, args, what):

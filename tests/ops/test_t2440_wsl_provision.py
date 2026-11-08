@@ -1,19 +1,15 @@
 """T-2440 (owner hand-over; COMMANDS.md known problem 21, MIGRATION_CHECKLIST, T-2297): core/scripts/bootstrap-wsl.sh
 provisions a new machine's WSL test environment at the paths COMMANDS.md uses, on a released Python only. Its dry run
 needs no root, says what it would do and changes nothing; a release-candidate interpreter is refused."""
-import os
-import shutil
 import stat
 import subprocess
 from pathlib import Path
 
-import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "core" / "scripts" / "bootstrap-wsl.sh"
 TEXT = SCRIPT.read_text(encoding="utf-8")
 
-pytestmark = pytest.mark.skipif(shutil.which("bash") is None or os.name == "nt", reason="bash script (WSL / Linux)")
 
 
 def run(*args):

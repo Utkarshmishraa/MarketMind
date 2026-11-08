@@ -20,7 +20,6 @@ ROOT = Path(__file__).resolve().parents[2]
 RUNNER = ROOT / "scripts" / "win-script-tests.sh"
 TESTS_DIR = ROOT / "deploy" / "docker" / "tests"
 BASH = shutil.which("bash")
-linux = pytest.mark.skipif(BASH is None or os.name == "nt", reason="needs bash on Linux (the gate runs in WSL)")
 
 # every script the runner ran on 1 Nov 2026, before T-2632 (one after another)
 KNOWN_BEFORE = [
@@ -128,7 +127,6 @@ def _sections(log: str) -> dict[str, list[str]]:
     return sec
 
 
-@linux
 @pytest.mark.parametrize("jobs", ["3", "1"])
 def test_every_script_runs_once_with_its_own_log_and_the_serial_group_never_overlaps(tmp_path, jobs):
     tree, bin_, wintmp = _fixture(tmp_path, {n: f"# {n}\n" for n in KNOWN_BEFORE})
@@ -154,7 +152,6 @@ def test_every_script_runs_once_with_its_own_log_and_the_serial_group_never_over
     assert not list((wintmp).iterdir()), "the Windows temp copy is left behind"
 
 
-@linux
 @pytest.mark.parametrize("jobs", ["3", "1"])
 def test_a_failing_or_missing_script_fails_the_job_naming_it(tmp_path, jobs):
     scripts = {"Test-Alpha.ps1": "# ok\n", "Test-Beta.ps1": "EXIT=1\n", "Test-RunDockerLock.ps1": "EXIT=3\n",

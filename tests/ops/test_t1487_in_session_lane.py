@@ -5,21 +5,16 @@ and went live at 11:06 through `Run-Docker.ps1 -Service ideas`, which inside mar
 notice; the freeze was a written rule the scripts did not enforce. Now Run-Docker, in the change freeze 08:15-15:45 IST,
 starts one service only with the hotfix check's PASSED evidence for that SHA and service (mm hotfix passes it), or as a
 reuse rollback to a smoke-passed commit; -AllowInSession needs -Reason. The behaviour is tested by the PowerShell
-tests (run here on Windows); the wiring on any platform.
+tests (the gate's Windows script lane, scripts/win-script-tests.sh); the wiring on any platform.
 """
-import os
-import shutil
-import subprocess
 from pathlib import Path
 
-import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCKER = ROOT / "deploy" / "docker"
 RUN = (DOCKER / "Run-Docker.ps1").read_text(encoding="utf-8-sig")
 MM = (ROOT / "scripts" / "mm.ps1").read_text(encoding="utf-8-sig")
 EVIDENCE = (DOCKER / "DeployEvidence.ps1").read_text(encoding="utf-8-sig")
-WINDOWS = os.name == "nt" and shutil.which("powershell.exe")
 
 
 def _hold_block() -> str:
@@ -45,13 +40,3 @@ def test_mm_hotfix_passes_its_evidence_and_the_rule_reads_the_passed_line():
     assert 'say "HOTFIX CHECK PASSED for ${SHA:0:8} ($SERVICE)' in check     # the line the rule matches
     assert '"HOTFIX CHECK PASSED for $($FullSha.Substring(0, 8)) ($Service)"' in EVIDENCE
     assert ". (Join-Path $PSScriptRoot 'DeployEvidence.ps1')" in RUN       # one rule, not a copy
-
-
-@pytest.mark.skipif(not WINDOWS, reason="Windows PowerShell test")
-def test_powershell_behaviour():
-    # the lane rule's own cases (hotfix evidence, rollback, reason) are in Test-DeployEvidence.ps1 (test_t1488_*)
-    out = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                          str(DOCKER / "tests" / "Test-RunDockerCaptureHold.ps1")],
-                         capture_output=True, text=True, timeout=300)
-    assert out.returncode == 0, out.stdout + out.stderr
-    assert "FAIL" not in out.stdout, out.stdout

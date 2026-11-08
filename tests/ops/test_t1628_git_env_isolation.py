@@ -19,15 +19,13 @@ import importlib.util
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-pytestmark = [pytest.mark.usefixtures("git_sandbox"),
-              pytest.mark.skipif(shutil.which("git") is None, reason="needs git")]
+pytestmark = pytest.mark.usefixtures("git_sandbox")
 
 ROOT = Path(__file__).resolve().parents[2]
 OPS = ROOT / "tests" / "ops"
@@ -93,7 +91,6 @@ def test_strip_and_sandbox_remove_every_redirect(tmp_path):
     assert not {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"} & set(env)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="the incident and the gate run in WSL; the writer tests need bash")
 def test_git_writers_leave_an_inherited_git_dir_untouched(decoy, tmp_path):
     writers = [str(p) for p in _writers()]
     run = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-x", *writers],

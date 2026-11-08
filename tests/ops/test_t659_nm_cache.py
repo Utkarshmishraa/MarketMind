@@ -8,14 +8,11 @@ import shutil
 import subprocess
 from pathlib import Path
 
-import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 HELPER = ROOT / "scripts" / "nm-cache.sh"
 CHECK = ROOT / "scripts" / "nm-check.cjs"
 NODE = shutil.which("node") or ("/opt/node/bin/node" if Path("/opt/node/bin/node").exists() else None)
-pytestmark = pytest.mark.skipif(shutil.which("bash") is None or os.name == "nt", reason="needs POSIX bash")
-needs_node = pytest.mark.skipif(NODE is None, reason="needs node")
 
 
 def lock(**pkgs):
@@ -49,21 +46,18 @@ def nm_for(app, deployed, env):
     return out.stdout.strip()
 
 
-@needs_node
 def test_matching_installed_modules_use_the_deployed_folder(tmp_path):
     app, deployed, env = setup(tmp_path, lock(xlsx="0.20.3"))
     assert nm_for(app, deployed, env) == str(deployed)
     assert not (tmp_path / "calls").exists()
 
 
-@needs_node
 def test_stale_installed_version_gets_a_clean_install_although_the_locks_are_identical(tmp_path):
     app, deployed, env = setup(tmp_path, lock(xlsx="0.20.3"), deployed_xlsx="0.18.5")
     assert nm_for(app, deployed, env).startswith(str(tmp_path / "cache"))
     assert (tmp_path / "calls").read_text().count("ci") == 1
 
 
-@needs_node
 def test_changed_lock_gets_a_cached_clean_install_once(tmp_path):
     app, deployed, env = setup(tmp_path, lock(xlsx="0.20.3", **{"@axe-core/playwright": "4.13.0"}))
     first = nm_for(app, deployed, env)
@@ -79,7 +73,6 @@ def check(tmp_path, lock_text, nm):
     return subprocess.run([NODE, str(CHECK), str(tmp_path / "package-lock.json"), str(nm)], capture_output=True, text=True)
 
 
-@needs_node
 def test_nm_check_fails_clearly_on_a_version_that_differs_from_the_lock(tmp_path):
     nm = tmp_path / "node_modules"; install(nm, "xlsx", "0.18.5"); install(nm, "react", "19.0.0")
     r = check(tmp_path, lock(xlsx="0.20.3", react="19.0.0"), nm)
@@ -87,7 +80,6 @@ def test_nm_check_fails_clearly_on_a_version_that_differs_from_the_lock(tmp_path
     assert "[FAIL]" in r.stderr and "xlsx installed 0.18.5, lock 0.20.3" in r.stderr and "react" not in r.stderr
 
 
-@needs_node
 def test_nm_check_passes_matching_nested_and_skips_absent_optional(tmp_path):
     nm = tmp_path / "node_modules"; install(nm, "xlsx", "0.20.3"); install(nm / "a" / "node_modules", "b", "2.0.0")
     install(nm, "a", "1.0.0")
@@ -98,7 +90,6 @@ def test_nm_check_passes_matching_nested_and_skips_absent_optional(tmp_path):
     assert r.returncode == 1 and "missing installed MISSING, lock 1.0.0" in r.stderr
 
 
-@needs_node
 def test_nm_check_refuses_a_lock_without_packages(tmp_path):
     assert check(tmp_path, '{"lockfileVersion": 1}', tmp_path).returncode == 2
 
@@ -109,7 +100,6 @@ def test_gate_and_precheck_use_the_helper():
     assert 'release-gate.sh" --area "$WHAT"' in (ROOT / "scripts" / "precheck.sh").read_text(encoding="utf-8")
 
 
-@needs_node
 def test_t3026_two_work_copies_of_one_lock_share_one_install(tmp_path):
     """T-3026 (owner 6 Nov 2026): keyed by '<work folder>-<hash>', each agent copy (vt2873, t3010-web...) installed the
     same lock again: 105 folders, 53 GB. Now one folder per lock hash."""
@@ -122,7 +112,6 @@ def test_t3026_two_work_copies_of_one_lock_share_one_install(tmp_path):
     assert len([p for p in (tmp_path / "cache").iterdir() if not p.name.startswith(".")]) == 1
 
 
-@needs_node
 def test_t3026_old_cache_folders_are_pruned_to_the_newest_three(tmp_path):
     app, deployed, env = setup(tmp_path, lock(xlsx="0.20.3", **{"@axe-core/playwright": "4.13.0"}))
     cache = tmp_path / "cache"; cache.mkdir()

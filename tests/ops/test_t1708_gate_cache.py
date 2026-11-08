@@ -5,7 +5,6 @@ tail with a cached suite whose command would FAIL if it ran, a suite that fails 
 real git repository."""
 from __future__ import annotations
 
-import os
 import re
 import shutil
 import subprocess
@@ -19,7 +18,6 @@ GATE = (ROOT / "scripts" / "release-gate.sh").read_text(encoding="utf-8")
 CACHE_SH = ROOT / "scripts" / "gate-cache.sh"
 RUN_GATE = (ROOT / "scripts" / "run-gate.sh").read_text(encoding="utf-8")
 BASH = shutil.which("bash")
-linux = pytest.mark.skipif(BASH is None or os.name == "nt", reason="needs bash on Linux (the gate runs in WSL)")
 START = "# ---------------------------------------------------------------- scheduler\n"
 pytestmark = pytest.mark.usefixtures("git_sandbox")   # T-1628: the fixture repos run git only in a sandbox
 
@@ -50,7 +48,6 @@ def _tail(tmp_path: Path, jobs: list[tuple[str, str]], hits: dict[str, str], are
     return out.returncode, out.stdout + out.stderr, stamps
 
 
-@linux
 def test_a_cached_suite_does_not_run_and_counts_as_passed(tmp_path):
     marker = tmp_path / "ran"
     rc, out, stamps = _tail(tmp_path, [("a", f'touch "{marker}"; echo "[FAIL] a"; exit 1'),
@@ -62,7 +59,6 @@ def test_a_cached_suite_does_not_run_and_counts_as_passed(tmp_path):
     assert not (stamps / "uncached-pass").exists()                       # a run with a cached suite is not a full run
 
 
-@linux
 def test_failing_skipped_and_retried_suites_are_never_stamped(tmp_path):
     rc, out, stamps = _tail(tmp_path, [("a", 'echo "[PASS] a — 1 passed"'), ("b", 'echo "[FAIL] b"; fail b'),
                                        ("c", 'echo "[SKIP] c — no node_modules"'),
@@ -71,7 +67,6 @@ def test_failing_skipped_and_retried_suites_are_never_stamped(tmp_path):
     assert sorted(p.name for p in stamps.iterdir()) == ["k-key-a"]
 
 
-@linux
 def test_a_full_uncached_pass_marks_the_weekly_run(tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -124,7 +119,6 @@ def _keys(tmp_path: Path, repo: Path, extra: str = "", marker: str | None = None
     return dict(line.split("=", 1) for line in out.stdout.splitlines() if "=" in line)
 
 
-@linux
 def test_the_cache_is_off_without_a_recent_full_run_and_on_with_one(tmp_path):
     repo = _repo(tmp_path)
     head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
@@ -141,7 +135,6 @@ def test_the_cache_is_off_without_a_recent_full_run_and_on_with_one(tmp_path):
     assert dep["ON"] == "0" and "core/web/package.json" in dep["WHY"]
 
 
-@linux
 def test_t1708_the_key_is_computed_under_set_u_and_follows_the_playwright_version(tmp_path):
     """Live 25 Oct (gate e6c9b794): "gate-cache.sh: line 52: PW_MOD: unbound variable", 0 of 21 suites reused. The
     harness used to set PW_MOD itself, so the unset name never failed here."""
@@ -157,7 +150,6 @@ def test_t1708_the_key_is_computed_under_set_u_and_follows_the_playwright_versio
     assert _keys(tmp_path, repo, marker=f"{int(time.time())} {head}\n")["KEY_cliente2e"] != first["KEY_cliente2e"]
 
 
-@linux
 def test_a_python_change_keeps_the_browser_keys_and_a_web_change_moves_both(tmp_path):
     repo = _repo(tmp_path)
     k0 = _keys(tmp_path, repo)
@@ -172,7 +164,6 @@ def test_a_python_change_keeps_the_browser_keys_and_a_web_change_moves_both(tmp_
     assert len({k2["KEY_vitest"], k2["KEY_clientbuild"], k2["KEY_cliente2e"]}) == 3   # the command is in the key
 
 
-@linux
 def test_a_cached_build_runs_again_when_its_e2e_has_to_run(tmp_path):
     repo = _repo(tmp_path)
     head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
@@ -235,7 +226,6 @@ def test_the_gate_wires_the_cache_and_keeps_the_guards_out_of_it():
     assert 'echo "Cache: off — every suite runs ($CACHE_WHY)"' in GATE
 
 
-@linux
 def test_run_gate_writes_the_gated_tree_after_the_exit_code(tmp_path):
     repo = _repo(tmp_path)
     start = RUN_GATE.index('echo "EXIT=$rc" >>"$log"')

@@ -1,6 +1,5 @@
 import hashlib
 import os
-import subprocess
 from datetime import UTC, datetime, timedelta
 from threading import Event
 
@@ -206,10 +205,7 @@ def test_symlink_escape_and_link_root_denied(tools, tmp_path):
     outside = tmp_path / "outside.txt"
     outside.write_text("private", encoding="utf-8")
     link = root / "link.txt"
-    try:
-        link.symlink_to(outside)
-    except OSError:
-        pytest.skip("Windows symlink privilege unavailable")
+    link.symlink_to(outside)
     assert runner.run(request(grant, path="link.txt")).code == "LINK_OR_REPARSE"
     directory = tmp_path / "linked-root"
     directory.symlink_to(root, target_is_directory=True)
@@ -221,10 +217,7 @@ def test_hardlink_cannot_import_external_content(tools, tmp_path):
     root, runner, grant = tools
     outside = tmp_path / "outside.txt"
     outside.write_text("private", encoding="utf-8")
-    try:
-        os.link(outside, root / "hardlink.txt")
-    except OSError:
-        pytest.skip("Filesystem does not support hard links")
+    os.link(outside, root / "hardlink.txt")
     assert runner.run(request(grant, path="hardlink.txt")).code == "HARDLINK_FILE"
 
 
@@ -319,43 +312,6 @@ def test_cancellation_during_search_returns_no_partial_secret_output(
         request(grant, operation="text_search", path=".", query="needle"), cancel
     )
     assert result.status == "cancelled" and result.output == "" and result.stopped
-
-
-@pytest.mark.skipif(os.name != "nt", reason="Windows junction integration")
-def test_real_windows_junction_escape_is_denied(tools, tmp_path):
-    from aiad.security.env import build_child_env
-
-    root, runner, grant = tools
-    outside = tmp_path / "outside-dir"
-    outside.mkdir()
-    (outside / "private.txt").write_text("private", encoding="utf-8")
-    junction = root / "junction"
-    # Test fixture setup only; the runner itself never invokes a subprocess.
-    command = (
-        "New-Item -ItemType Junction -Path '"
-        + str(junction).replace("'", "''")
-        + "' -Target '"
-        + str(outside).replace("'", "''")
-        + "' -ErrorAction Stop | Out-Null"
-    )
-    result = subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
-        capture_output=True,
-        timeout=10,
-        env=build_child_env(),
-        check=False,
-    )
-    if result.returncode:
-        pytest.skip("Junction creation unavailable on this filesystem")
-    try:
-        assert (
-            runner.run(request(grant, path="junction/private.txt")).code
-            == "LINK_OR_REPARSE"
-        )
-        with pytest.raises(Denial, match="LINK_OR_REPARSE"):
-            PathScope(junction)
-    finally:
-        junction.rmdir()  # Remove the junction itself, never its target contents.
 
 
 def test_source_metadata_uses_original_bytes_and_reports_redaction(tools):

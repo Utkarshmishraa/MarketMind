@@ -341,8 +341,7 @@ let raw = ''; process.stdin.on('data', d => raw += d); process.stdin.on('end', (
 
 def _desk_rows(body: dict, now) -> dict:
     node = shutil.which("node")
-    if node is None:
-        pytest.skip("node not installed")
+    assert node is not None, "node is needed (the WSL test runner has it)"
     done = subprocess.run([node, "-e", _QUEUE_SCRIPT, str(DASH)], input=json.dumps({"monitor": body, "now": now.timestamp() * 1000}),
                           capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
@@ -354,8 +353,7 @@ def _desk_model_check(body: dict, now) -> None:
     (desk-rows.js: the Charts rail and an alert's trade; T-2507 took the lane off the Desk) tagged with its idea, the
     idea's T1 / trail / stop updates are on that row with their times, and nothing in the Desk's queue is approvable."""
     node = shutil.which("node")
-    if node is None:
-        pytest.skip("node not installed")
+    assert node is not None, "node is needed (the WSL test runner has it)"
     script = """
 const path = require('node:path');
 const R = require(path.join(process.argv[1], 'desk-rows.js'));

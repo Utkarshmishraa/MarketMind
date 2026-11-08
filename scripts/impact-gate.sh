@@ -107,7 +107,7 @@ queue() {   # id label dir command...
 # processes, at least 2) otherwise; no file in time = the split (scripts/guards.sh).
 GUARDS_SPLIT=$(( JOBS / 2 > 2 ? JOBS / 2 : 2 ))
 "$MIA_PY" "$S/scripts/arch_docs_check.py" record --repo "$REPO" --commit "$SHA" --out "$W/arch-docs.json" >/dev/null 2>&1 \
-  || echo "[INFO] no architecture docs record (the docs-follow-changes guard skips)"
+  || echo "[INFO] no architecture docs record (guards.sh has no branch record to check)"
 TREE="$("${G[@]}" rev-parse "$SHA^{tree}")"
 GKEY="$TREE-$( { [ -s "$W/arch-docs.json" ] && sha256sum "$W/arch-docs.json" || echo none; } | cut -c1-16)"
 queue guards "guards — tests/guards.txt" "$S" env MIA_PY="$MIA_PY" GUARDS_JOBS="$GUARDS_SPLIT" \
@@ -127,7 +127,6 @@ while IFS= read -r why; do [ -n "$why" ] && echo "  whole suite: $why"; done < <
 pycmd() {   # run dir -> CMD: the pytest command of that suite, as the full gate runs it
   case "$1" in
     ai) CMD=(env "PYTHONPATH=$S/ai/src" "$AIAD_PY" -m pytest -q -p no:cacheprovider) ;;
-    core/broker) CMD=("$MIA_PY" -m pytest -q -p no:cacheprovider -k "not native_windows") ;;
     *) CMD=("$MIA_PY" -m pytest -q -p no:cacheprovider) ;;
   esac
   # T-2631 (as release-gate.sh, T-2379): the root pytest.ini made the repository root pytest's rootdir, so the junit

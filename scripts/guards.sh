@@ -12,7 +12,7 @@
 # GUARDS_JOBS (6) pytest processes balanced by earlier runs' per-file seconds, and the sum of the processes' tests must
 # equal the collection's count (a dropped test fails). Ends "GUARDS PASSED <label>" (exit 0) or "GUARDS FAILED <label>"
 # (exit 1); a missing manifest or a manifest entry that matches nothing is exit 2 / a failure, never a silent pass.
-# env: MIA_PY, GUARDS_JOBS, GATE_CACHE (per-file seconds, balancing only)
+# env: MIA_PY, GUARDS_JOBS, GATE_CACHE (per-file seconds, balancing only), MM_ARCH_DIFF (a branch record to check, T-3267)
 # T-2630: GUARDS_JOBS_FILE=<file> (the change-impact gate sets it): after the collection, the process count is read from
 # that file, which the gate writes once its selection is known (all its processes for a small selection); waited for at
 # most GUARDS_JOBS_WAIT seconds (default 60), then GUARDS_JOBS stays. Only a whole number from 1 to 64 counts.
@@ -69,6 +69,15 @@ if [ -n "$KEY" ] && [ -f "$STAMPS/$KEY" ]; then
   echo "[PASS] guards — passed before on this tree (${KEY:0:12}: $(head -1 "$STAMPS/$KEY"))"
   echo "GUARDS PASSED $LABEL (0 s, same tree)"
   exit 0
+fi
+
+# T-3267: the branch record (MM_ARCH_DIFF: the dev gate and the change-impact gate write it from the real repository;
+# this tree is an archive copy with no history) is checked here, once, by scripts/arch_docs_check.py; the pytest test
+# that read it was skipped on every run without one. No record handed in = nothing to check (release gate, mm guards).
+if [ -n "${MM_ARCH_DIFF:-}" ]; then
+  if ! "$MIA_PY" "$DIR/scripts/arch_docs_check.py" check --record "$MM_ARCH_DIFF" >"$W/arch-docs.log" 2>&1; then
+    cat "$W/arch-docs.log"; echo "GUARDS FAILED $LABEL: architecture docs (scripts/arch_docs_check.py)"; exit 1
+  fi
 fi
 
 # the one manifest reader (tests/ops/architecture/source_scan.py manifest_entries): files, directories, glob patterns

@@ -199,8 +199,5 @@ def test_operations_prune_uses_config_windows(tmp_path, monkeypatch):
 def test_simple_yaml_parser_reads_the_shipped_config_like_pyyaml():
     text = settings.config_path().read_text(encoding='utf-8')
     simple = settings.parse_simple_yaml(text)
-    try:
-        import yaml
-    except ImportError:
-        pytest.skip('PyYAML not installed')
+    import yaml
     assert simple == yaml.safe_load(text)

@@ -16,7 +16,6 @@ import pytest
 
 from gate_harness import BASH, LINUX, ROOT
 
-linux = pytest.mark.skipif(not LINUX, reason="needs bash on Linux (the runners run in WSL)")
 HEAVY = ROOT / "scripts" / "heavy-run.sh"
 GUARDS = ROOT / "scripts" / "guards.sh"
 RUNNERS = {"scripts/impact-gate.sh": ('S="$W/src"; mkdir -p', 'export TMPDIR="$W/tmp"\n'),
@@ -36,7 +35,6 @@ def _space(tmp_path, free_mb, **env) -> subprocess.CompletedProcess:
                           text=True, env=full, timeout=30)
 
 
-@linux
 @pytest.mark.parametrize("free, ok", [(5000, True), (1024, True), (1023, False), (0, False)])
 def test_a_temp_dir_below_the_floor_stops_the_run_with_its_dir_and_free_mb(tmp_path, free, ok):
     r = _space(tmp_path, free)
@@ -48,7 +46,6 @@ def test_a_temp_dir_below_the_floor_stops_the_run_with_its_dir_and_free_mb(tmp_p
         assert "HEAVY_TMP_MIN_FREE_MB" in r.stdout and "tmp-report /dev/shm" in r.stdout
 
 
-@linux
 @pytest.mark.parametrize("df_text", ["", "df: /nowhere: No such file or directory\n", "Filesystem 1M-blocks\nnone x y z\n"])
 def test_an_unreadable_free_space_fails_closed(tmp_path, df_text):
     f = tmp_path / "df.txt"
@@ -58,13 +55,11 @@ def test_an_unreadable_free_space_fails_closed(tmp_path, df_text):
     assert r.returncode == 1 and "cannot read the free space of the temp dir /dev/shm" in r.stdout, r.stdout
 
 
-@linux
 def test_the_floor_can_be_set_for_one_run(tmp_path):
     assert _space(tmp_path, 300, MM_TMP_MIN_FREE_MB="256").returncode == 0
     assert _space(tmp_path, 300, MM_TMP_MIN_FREE_MB="512").returncode == 1
 
 
-@linux
 def test_the_report_lists_entries_largest_first_and_removes_nothing(tmp_path):
     (tmp_path / "big").mkdir()
     (tmp_path / "big" / "f").write_bytes(b"x" * 3 * 2**20)
@@ -93,7 +88,6 @@ def _env(tmp_path, **extra) -> dict:
             **extra}
 
 
-@linux
 def test_guards_stop_before_unpacking_into_a_full_ram_disk(tmp_path):
     """Old behaviour: the archive was unpacked into the full /dev/shm and a test then failed or hung with no reason."""
     tree = _tree(tmp_path)
@@ -108,7 +102,6 @@ def test_guards_stop_before_unpacking_into_a_full_ram_disk(tmp_path):
     assert list(shm.iterdir()) == []                      # nothing unpacked
 
 
-@linux
 def test_guards_on_a_tree_check_their_own_temp_dir(tmp_path):
     tree = _tree(tmp_path)
     tmp = tmp_path / "tmp"
@@ -123,7 +116,6 @@ def test_guards_on_a_tree_check_their_own_temp_dir(tmp_path):
     assert list(tmp.iterdir()) == []
 
 
-@linux
 def test_stopped_guards_remove_their_own_folders_and_only_those(tmp_path):
     """Old behaviour: a TERM to `guards.sh --tar` ended it before its `rm -rf`, leaving the unpacked archive (~100 MB)
     and its temp folder in /dev/shm."""
@@ -166,7 +158,6 @@ def test_each_runner_checks_its_temp_dir_with_the_one_helper_before_its_work_dir
     assert "df " not in text.replace("heavy_tmp_space", ""), rel      # no copy of the check
 
 
-@linux
 @pytest.mark.parametrize("rel", sorted(RUNNERS))
 @pytest.mark.parametrize("free", [100, 4000])
 def test_each_runner_fails_fast_or_keeps_its_temp_files_in_its_own_work_dir(tmp_path, rel, free):

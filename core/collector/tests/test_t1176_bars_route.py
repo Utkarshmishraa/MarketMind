@@ -6,9 +6,8 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 import httpx
-import pytest
 
-pytest.importorskip("fastapi")
+import fastapi  # noqa: F401
 
 from ideas import bar_source
 from collector import bars, bars_read, config as C, service

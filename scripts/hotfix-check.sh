@@ -96,7 +96,7 @@ if [ "${#PYT[@]}" -gt 0 ]; then
   if ! "$MIA_PY" "$S/scripts/gate_shards.py" plan --files "$WORK/pyt.txt" --shards "$JOBS" --out-prefix "$WORK/pyt.part" \
        --weights "$S/scripts/gate-shard-weights.json" --weights "$GATE_CACHE/durations-orch.json" \
        --weights "$GATE_CACHE/durations-impact-${RUN_DIR//\//_}.json" --split-over 30 --collect-cwd "$S/$RUN_DIR" \
-       -- "${PYCMD[@]}" -p no:cacheprovider -k "not native_windows" >/dev/null 2>&1; then
+       -- "${PYCMD[@]}" -p no:cacheprovider >/dev/null 2>&1; then
     rm -f "$WORK/pyt.part."*
     for ((k = 0; k < JOBS; k++)); do   # planner unavailable: every k-th file, as before
       for ((i = k; i < ${#PYT[@]}; i += JOBS)); do echo "${PYT[$i]}"; done >"$WORK/pyt.part.$((k+1))"
@@ -104,7 +104,7 @@ if [ "${#PYT[@]}" -gt 0 ]; then
   fi
   for ((k = 1; k <= JOBS; k++)); do
     part=(); while IFS= read -r f; do [ -n "$f" ] && part+=("$f"); done <"$WORK/pyt.part.$k"
-    [ "${#part[@]}" -gt 0 ] && check "pytest $SERVICE part $k" "$S/$RUN_DIR" "${PYCMD[@]}" "${part[@]}" -q -p no:cacheprovider "${DUR[@]}" -k "not native_windows" &
+    [ "${#part[@]}" -gt 0 ] && check "pytest $SERVICE part $k" "$S/$RUN_DIR" "${PYCMD[@]}" "${part[@]}" -q -p no:cacheprovider "${DUR[@]}" &
   done
 fi
 [ "${#OPS[@]}" -gt 0 ] && check "ops guards (${#OPS[@]} files)" "$S" "$MIA_PY" -m pytest "${OPS[@]}" -q -p no:cacheprovider &

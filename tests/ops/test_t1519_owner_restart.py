@@ -276,10 +276,7 @@ def test_a_linked_request_file_is_refused_unread(tmp_path):
                                   "requested_at": EVENING.astimezone(timezone.utc).isoformat()}), encoding="utf-8")
     pending = tmp_path / wd.REQUESTS_DIRNAME / wd.PENDING_FILE
     pending.parent.mkdir(parents=True)
-    try:
-        pending.symlink_to(secret)
-    except OSError:
-        pytest.skip("this file system cannot make symlinks")
+    pending.symlink_to(secret)
     docker = FakeDocker()
     out = step(tmp_path, EVENING, docker=docker)
     assert docker.calls == [] and secret.exists()

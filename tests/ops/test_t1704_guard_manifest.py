@@ -12,7 +12,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 
 from architecture.source_scan import list_test_files, manifest_entries, manifest_lines, repo_wide
 
@@ -21,7 +20,6 @@ GUARDS = ROOT / "scripts" / "guards.sh"
 GATE = (ROOT / "scripts" / "release-gate.sh").read_text(encoding="utf-8")
 DEV = (ROOT / "scripts" / "dev-gate.sh").read_text(encoding="utf-8")
 BASH = shutil.which("bash")
-linux = pytest.mark.skipif(BASH is None or os.name == "nt", reason="needs bash on Linux (the gate runs in WSL)")
 
 
 def _covered(rel: str, entries: list[str]) -> bool:
@@ -83,7 +81,6 @@ def _guards(tree: Path, tmp_path: Path, *extra: str) -> subprocess.CompletedProc
     return subprocess.run([BASH, str(GUARDS), *extra], env=env, capture_output=True, text=True, timeout=120)
 
 
-@linux
 def test_guards_sh_passes_a_clean_tree_and_counts_every_test(tmp_path):
     tree = _tree(tmp_path, {"tests/ops/test_g1.py": "def test_a():\n    pass\n\ndef test_b():\n    pass\n",
                             "tests/ops/test_g2.py": "def test_c():\n    pass\n"},
@@ -93,7 +90,6 @@ def test_guards_sh_passes_a_clean_tree_and_counts_every_test(tmp_path):
     assert "GUARDS PASSED abc12345" in out.stdout and "3 passed" in out.stdout
 
 
-@linux
 def test_guards_sh_fails_on_a_failing_guard_and_on_a_bad_entry(tmp_path):
     tree = _tree(tmp_path, {"tests/ops/test_g1.py": "def test_a():\n    assert 1 == 2\n"}, "tests/ops/test_g1.py\n")
     out = _guards(tree, tmp_path, str(tree), "bad")
@@ -104,7 +100,6 @@ def test_guards_sh_fails_on_a_failing_guard_and_on_a_bad_entry(tmp_path):
     assert _guards(tmp_path / "nowhere", tmp_path, str(tmp_path / "nowhere")).returncode == 2
 
 
-@linux
 def test_guards_sh_runs_an_archive_from_ram_and_removes_it(tmp_path):
     tree = _tree(tmp_path, {"tests/ops/test_g1.py": "def test_a():\n    pass\n"}, "tests/ops/test_g1.py\n")
     archive = tmp_path / "c.tar"
@@ -118,7 +113,6 @@ def test_guards_sh_runs_an_archive_from_ram_and_removes_it(tmp_path):
     assert list(shm.iterdir()) == []
 
 
-@linux
 def test_release_gate_step_0_stops_the_gate_on_a_failing_guard(tmp_path):
     tree = _tree(tmp_path, {"tests/ops/test_g1.py": "def test_a():\n    assert False\n"}, "tests/ops/test_g1.py\n")
     shutil.copy(GUARDS, tree / "scripts" / "guards.sh")
