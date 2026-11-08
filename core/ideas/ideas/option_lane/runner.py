@@ -68,7 +68,9 @@ async def run_bar_close(at: datetime, deps: LaneDeps) -> list[LaneResult]:
     settings = _strategies(deps)
     windows, grades = _mine_windows(settings, deps.params, day)
     triggers = fire.row_triggers(rows, bars_of, at, win, int(cfg["pick_candle_minutes"]), day)
-    triggers += fire.strategy_triggers(await deps.signals(at) if settings.live() else [], grades, windows)
+    listed = fire.listed_roots(deps.contracts, day)   # a My strategy signal on an underlying with no contract: nothing
+    signals = [s for s in (await deps.signals(at) if settings.live() else []) if str(s.get("symbol")) in listed]
+    triggers += fire.strategy_triggers(signals, grades, windows)
     done = deps.recorder.decided(day)
     fresh: dict = {}
     for t in [*deps.pending.values(), *triggers]:   # a retried trigger keeps its own candle: the first one seen wins
