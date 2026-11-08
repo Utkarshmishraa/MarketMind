@@ -82,6 +82,7 @@ JOB_WORDS = {
     "warm_option_history": "the next session's likely option contracts read into the held history",
     "session_options": "1-minute bars of the ideas' option contracts",
     "traded_contracts": "1-minute bars of contracts you traded",
+    "signal_contracts": "1-minute bars of option contracts signals named, fetched after the close",
     "replay_universe": "day + 15-minute bars of the replay universe",
     "insight_archive": "archive of the day's market-data snapshots",
     "scoreboard": "the session's idea scoreboard",

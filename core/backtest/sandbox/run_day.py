@@ -633,7 +633,8 @@ def run(args) -> dict:
     from ideas.watch_market import WatchMarket
     from quote_tape import TapeReplay
     from backtest.sandbox import guard
-    from backtest.sandbox.ports import RecordedBars, ReplayBars, ReplayCatalogue, ReplayQuotes, TapeOptionBars
+    from backtest.sandbox.ports import (AFTER_SESSION_NOTE, RecordedBars, ReplayBars, ReplayCatalogue, ReplayQuotes,
+                                        TapeOptionBars)
     option_bars = getattr(args, "option_bars", None) or "kite_history"
     if overrides:   # T-1393: this process reads the run's own copy; config/ideas.yaml itself is never written
         from ideas.ideas import params as ideas_params
@@ -728,7 +729,9 @@ def run(args) -> dict:
         "inputs": {"orchestrator_db": str(source_db), "data_dir": str(data_dir), "gate_cache": str(gate_db),
                    "tapes": [str(p) for p in tapes], "catalogue": catalogue.source},
         "option_bars": {"source": option_bars,
-                        "stream": dict(sorted(getattr(recorded, "stream", {}).items()))},   # T-1552
+                        "stream": dict(sorted(getattr(recorded, "stream", {}).items())),   # T-1552
+                        "fetched_after_session": sorted(getattr(recorded, "after_session", ())),   # T-3252
+                        "fetched_after_session_note": AFTER_SESSION_NOTE},
         "versions": {"code_commit": code_commit, "clock": clock.label, "ports": LABEL,
                      "config": "as-is (the checkout's config files at run time)" if not overrides else
                      f"the checkout's config files, config/ideas.yaml with the overrides ({OVERRIDE_FILE})",

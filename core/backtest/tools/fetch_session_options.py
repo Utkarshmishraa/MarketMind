@@ -28,6 +28,7 @@ OUT = BACKTEST_DATA_DIR / "universe" / "options_minute"
 LIVE_DB = IDEAS_DATA_DIR / "orchestrator.sqlite3"
 MAX_FAILED_SHARE = 0.5
 INSIGHT_STATE = Path(__import__("os").getenv("MIA_INSIGHT_STATE_DIR") or "/var/lib/mia/insight-data")
+AFTER_SESSION = "FETCHED_AFTER_SESSION"   # T-3252: Kite history read after the close, not recorded live
 CHAIN_WIDTH = 10   # T-1066: strikes each side of the closing ATM, calls and puts, nearest expiry, every index
 
 
@@ -112,7 +113,7 @@ async def main(session: date, db: Path = LIVE_DB, *, settings=None, client_facto
 
 
 async def archive_contracts(client, jobs: list[tuple[str, dict, Path, str]], session: date, summary: dict, *,
-                            settings=None, limiter=None) -> None:
+                            settings=None, limiter=None, capture: str = AFTER_SESSION) -> None:
     """Fetch and merge one session's 1-minute bars per (name, contract, folder, kind) into ``<folder>/<name>.json``;
     counts written / already / empty / failed in ``summary``. Shared with the traded-contracts job (T-1454).
     Raises KiteSessionInvalid on the first 401/403."""
@@ -145,7 +146,7 @@ async def archive_contracts(client, jobs: list[tuple[str, dict, Path, str]], ses
         folder.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".json.tmp")
         tmp.write_text(json.dumps({"symbol": name, "kind": kind, "instrument_token": contract["instrument_token"],
-                                   "interval": "minute", "source": "KITE_HISTORICAL",
+                                   "interval": "minute", "source": "KITE_HISTORICAL", "capture": capture,
                                    "from": min(old.get("from") or session.isoformat(), session.isoformat()),
                                    "to": max(old.get("to") or session.isoformat(), session.isoformat()),
                                    "candles": merged}), encoding="utf-8")

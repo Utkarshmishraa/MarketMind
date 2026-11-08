@@ -4789,6 +4789,19 @@ settings:
     max_retries: 1
     kite_heavy: true
     require_output: true
+  - name: signal_contracts
+    module: backtest.tools.fetch_signal_contracts
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 1800
+    max_retries: 1
+    kite_heavy: true
+    require_output: true
   - name: live_reconcile
     module: data_quality.reconcile_day
     args:
