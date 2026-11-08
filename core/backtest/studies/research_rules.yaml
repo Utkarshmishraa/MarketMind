@@ -1200,3 +1200,66 @@ rules:
     warmup_sessions: 250
     params: {signal: cross, fast: 'dema:5', slow: 'dema:13'}
     status: NOT CERTIFIED
+  # ---- T-3256 (owner 8 Nov 2026: "build the no-signal CONTROL into the nightly grading"): CONTROL rows, NO signal. A long and a short entry
+  # on every 3rd candle (params every: 3) of the same series through oscillator_rules' one trade path, so entry, exit, costs and the
+  # market-type label are those of the oscillator / crossover rows. One per universe x timeframe x hold the graded rows use (STOCKS day: hold
+  # 10 and the FAST hold 5; INDEX: every timeframe, hold 10 and 5). Never graded, never a try, never fired: the library grades every matching
+  # rule row on its EDGE OVER its control (rule mean minus control mean in the same timeframe | side | market type cell). Why: on today's F&O
+  # stocks (survivors) this control made +1.17 % per 10 day candles in TREND_UP after costs, so a raw +1.2 % there is drift, not an edge
+  # (local-data/reviews/2026-11-08-oscillator-control.txt). Primary hold only (the control's neighbours would triple its events for no grade). ----
+  - name: CONTROL_EVERY3_INDEX
+    title: "NO SIGNAL CONTROL: long and short on every 3rd candle; NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day; hold 10 candles; by market type (never graded)"
+    ticket: T-3256
+    source: "No-signal control (a fixed-step entry, the drift of simply being in the market), T-3256 control run 8 Nov 2026"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:control_rule
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 0
+    params: {signal: control, every: 3}
+    status: NOT CERTIFIED
+  - name: CONTROL_EVERY3_STOCKS
+    title: "NO SIGNAL CONTROL: long and short on every 3rd day candle; F&O stocks; hold 10 candles; by market type (never graded)"
+    ticket: T-3256
+    source: "No-signal control (a fixed-step entry, the drift of simply being in the market), T-3256 control run 8 Nov 2026"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:control_rule_day
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 0
+    params: {signal: control, every: 3}
+    status: NOT CERTIFIED
+  - name: CONTROL_EVERY3_FAST_INDEX
+    title: "NO SIGNAL CONTROL of the FAST variants: long and short on every 3rd candle; NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day; hold 5 candles; by market type (never graded)"
+    ticket: T-3256
+    source: "No-signal control (a fixed-step entry, the drift of simply being in the market), T-3256 control run 8 Nov 2026"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:control_rule_fast
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 0
+    params: {signal: control, every: 3}
+    status: NOT CERTIFIED
+  - name: CONTROL_EVERY3_FAST_STOCKS
+    title: "NO SIGNAL CONTROL of the FAST variants: long and short on every 3rd day candle; F&O stocks; hold 5 candles; by market type (never graded)"
+    ticket: T-3256
+    source: "No-signal control (a fixed-step entry, the drift of simply being in the market), T-3256 control run 8 Nov 2026"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:control_rule_fast_day
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 0
+    params: {signal: control, every: 3}
+    status: NOT CERTIFIED
