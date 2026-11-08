@@ -9,24 +9,24 @@
 | Service | Commit | Set | Why |
 |---|---|---|---|
 | ai | `bfd8476b` | 8 Nov 15:55 IST | deploy/gate of bfd8476b, check passed |
-| broker | `bfd8476b` | 8 Nov 15:55 IST | deploy/gate of bfd8476b, check passed |
+| broker | `05a80c9f` | 8 Nov 19:00 IST | deploy/gate of 05a80c9f, check passed |
 | collector | `89e64232` | 8 Nov 10:55 IST | deploy collector 89e64232, check passed |
 | ideas | `bfd8476b` | 8 Nov 15:55 IST | deploy/gate of bfd8476b, check passed |
 | jobs | `bfd8476b` | 8 Nov 15:55 IST | deploy/gate of bfd8476b, check passed |
 | market-data | `bfd8476b` | 8 Nov 15:55 IST | deploy/gate of bfd8476b, check passed |
 | trades | `bfd8476b` | 8 Nov 15:55 IST | deploy/gate of bfd8476b, check passed |
-| web | `bfd8476b` | 8 Nov 15:55 IST | deploy/gate of bfd8476b, check passed |
+| web | `05a80c9f` | 8 Nov 19:01 IST | deploy/gate of 05a80c9f, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 8 Nov 19:01 IST · `05a80c9f` · deployed (web), check passed · web at 05a80c9f; no ticket names this commit
+- 8 Nov 19:00 IST · `05a80c9f` · deployed (broker), check passed · T-3264
 - 8 Nov 15:55 IST · `bfd8476b` · deployed, check passed · T-3252, T-3256, T-3260
 - 8 Nov 14:39 IST · `066c67bb` · hotfix: ideas, check passed · ideas at 066c67bb; no ticket names this commit
 - 8 Nov 12:49 IST · `332aaca3` · deployed, check passed · T-3249, T-3251, T-3259
-- 8 Nov 10:55 IST · `89e64232` · collector deployed, check passed · T-2988, T-3112, T-3124, T-3128, T-3248
-- 8 Nov 10:12 IST · `e4e04875` · deployed (web), check passed · web at e4e04875; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (104):
+**Open P0/P1 tickets** (105):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -45,6 +45,7 @@
 - T-3196 P0 (in review): AI read at a 20 EMA pullback on a held position: predict hold or fail, suggest adding and how much, recorded…
 - T-3200 P0 (in review): Alert filter search: no duplicate contracts, one contract per stock and side, liquid options only, owner's fi…
 - T-3260 P0 (in review): Alert filter holds stock-option alerts as 'quote could not be read' because it only looks in the in-memory qu…
+- T-3266 P0 (todo): Options alerts reach the Desk on every replayed session, on time: replay, fix, repeat (owner 8 Nov)
 - T-1613 P1 (in review): Special-session reader: Muhurat Sun 8 Nov 2026 (cited in session_schedule.yaml) must open the app's session,…
 - T-1642 P1 (in review): Muhurat MIS square-off times from a cited Zerodha source (broker_rules.yaml)
 - T-1652 P1 (in review): Special sessions: watchdog in_freeze/ai_warm_decision, Insight expiry holiday shift and session-page MIS disp…
@@ -52,8 +53,7 @@
 - T-2139 P1 (in review): After T-2050: the Tracker's STOP_HIT / TRAILING_STOP_HIT price alert still fires on MIA's trailed stop, not t…
 - T-2302 P1 (blocked): KT-1 Handover (owner 29 Oct, end-of-project task): the owner runs MarketMind independently - one guided walkt…
 - T-2404 P1 (in review): Target-reached alert arrived 20 min late: POWERGRID 265CE 'T1 reached' shown at 11:02 marked 'LATE: the event…
-- T-2642 P1 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
-- … and 79 more (Development page)
+- … and 80 more (Development page)
 
 **Waits on the owner** (3; the Development page's Needs you rule):
 
@@ -61,7 +61,7 @@
 - T-3212 (todo): One pre-registered holdout: 15:15 close entry, and volume 3x plus day and week up plus daily EMA 20 pullback
 - T-3259 (in review): Special sessions: the Desk says 'no setups today yet' for index options when the staged lane deliberately doe…
 
-**In-session checks pending** (52; open tickets whose notes say Monday or in session):
+**In-session checks pending** (53; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -88,7 +88,7 @@
 - T-3051 (in review): Charts still wait 0.4-1.5 s: chart tail reads ask Kite for today's bars on every read and burst 3-7 reads; se…
 - T-3052 (in review): [perf] api ideas /api/ideas/inbox over budget
 - T-3054 (in review): [perf] api ideas /api/ideas/monitor over budget
-- … and 27 more (Development page)
+- … and 28 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
