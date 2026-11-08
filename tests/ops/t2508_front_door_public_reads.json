@@ -137,6 +137,7 @@
   "/api/ideas/ui-prefs/alert-cap",
   "/api/ideas/ui-prefs/day-loss",
   "/api/ideas/ui-prefs/switches",
+  "/api/ideas/view/system/{view}",
   "/api/ideas/watch/catalogue",
   "/api/ideas/watch/chart",
   "/api/ideas/watch/contracts",

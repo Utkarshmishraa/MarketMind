@@ -171,7 +171,8 @@ def test_the_personal_reads_are_private_at_their_new_addresses():
     reads = {t for v in service_reads().values() for t in v}
     must_refuse = ["/api/trades/personal/positions", "/api/trades/personal/closed",
                    "/api/trades/personal/day", "/api/trades/personal/prices",
-                   "/api/trades/analytics", "/api/trades/manual-trades",
+                   "/api/trades/personal/view",   # T-3271: the Trades page's one prepared read (analytics went with the old page)
+                   "/api/trades/manual-trades",
                    "/api/trades/risk-day", "/api/ideas/risk-day", "/api/ideas/risk-budget",
                    "/api/ideas/backtest/go-live/presses",   # T-2873: the owner go-live button's press record
                    "/api/ideas/alerts/delivery",   # T-3102: which of the owner's alerts reached his Chrome
