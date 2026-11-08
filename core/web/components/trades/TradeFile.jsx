@@ -80,9 +80,9 @@ export function ClosedFileView({row, item, error, now}) {
       return <li key={c.id}><span>{c.label}</span> <Word word={w} tone={CHECK_TONES[w]} /><Help text={c.detail} /></li>;
     })}</ul> : <p className="ui-state">No rule check recorded for this trade.</p>}
     <h4 className={styles.subHead}>Fills</h4>
-    {fills.length ? <table className={styles.table} data-testid="trade-fills"><thead><tr><th>Time</th><th>Side</th><th>Qty</th><th>Price</th></tr></thead>
+    {fills.length ? <div className={styles.scroll}><table className={styles.table} data-testid="trade-fills"><thead><tr><th>Time</th><th>Side</th><th>Qty</th><th>Price</th></tr></thead>
       <tbody>{fills.map((f, i) => <tr key={f.trade_id || i}><td>{whenText(f.time, now)}</td><td>{String(f.side || '').toLowerCase()}</td>
-        <td className={styles.num}>{f.qty ?? DASH}</td><td className={styles.num}>{price(f.price)}</td></tr>)}</tbody></table>
+        <td className={styles.num}>{f.qty ?? DASH}</td><td className={styles.num}>{price(f.price)}</td></tr>)}</tbody></table></div>
       : <p className="ui-state">Fills: {item.fills_reason || 'not kept for this trade'}.</p>}
     {events.length ? <><h4 className={styles.subHead}>What happened</h4>
       <ul className={styles.list} data-testid="trade-events">{events.map((e, i) => {

@@ -13,7 +13,7 @@ export default function KiteCheck({part}) {
     <p className={styles.fileHead}><span>Kite</span> <b className={styles.num}>{amount(part.kite_total)}</b>
       <span>· Your record</span> <b className={styles.num}>{amount(part.mm_total)}</b>
       <Word word={part.word} tone={wordTone(part.word)} /><Help text={part.reason} /></p>
-    {rows.length ? <table className={styles.table} aria-label="Kite and your record by contract">
+    {rows.length ? <div className={styles.scroll}><table className={styles.table} aria-label="Kite and your record by contract">
       <thead><tr><th>Contract</th><th>Kite</th><th>Your record</th><th>Difference</th><th /></tr></thead>
       <tbody>{rows.map(r => <tr key={r.symbol || r.name} data-testid="kite-row" data-word={r.word}>
         <th scope="row">{r.name}{r.kite_qty != null ? <small> {r.kite_qty} qty · avg {price(r.kite_avg)}</small> : null}</th>
@@ -22,6 +22,6 @@ export default function KiteCheck({part}) {
         <td className={styles.num}>{amount(r.difference)}</td>
         <td><Word word={r.word} tone={wordTone(r.word)} /></td>
       </tr>)}</tbody>
-    </table> : null}
+    </table></div> : null}
   </div>;
 }

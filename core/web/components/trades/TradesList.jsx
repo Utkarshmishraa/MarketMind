@@ -61,7 +61,7 @@ function Fold({id, title, count, children}) {
   return <SideSection title={title} open={open} onToggle={toggle} count={count} rowsId={`${id}-rows`} testid={id}>{children}</SideSection>;
 }
 
-export default function TradesList({view, now, selectedId, onSelect, onSync, syncing, syncMsg}) {
+export default function TradesList({view, error = '', now, selectedId, onSelect, onSync, syncing, syncMsg}) {
   const parts = view?.parts || {};
   const open = rowsOf(parts.open), closed = rowsOf(parts.closed);
   const sync = parts.sync;
@@ -74,7 +74,7 @@ export default function TradesList({view, now, selectedId, onSelect, onSync, syn
     </div>
     {syncMsg ? <p className="ui-state" role="status">{syncMsg}</p> : null}
     {/* T-2604: until the one view lands the loading line holds the phone's screen, so the arriving list moves nothing in view */}
-    {!view ? <p className={`ui-state ${styles.listLoading}`} aria-busy="true" data-testid="part-loading">Reading your trades…</p> : <>
+    {!view ? (error ? null : <p className={`ui-state ${styles.listLoading}`} aria-busy="true" data-testid="part-loading">Reading your trades…</p>) : <>
     <Fold id="trades-open" title="Open" count={open.length}>
       <PartState part={parts.open} what="your open positions" />
       {open.map(r => <OpenRow key={r.id} row={r} now={now} selected={selectedId === r.id} onSelect={onSelect} />)}

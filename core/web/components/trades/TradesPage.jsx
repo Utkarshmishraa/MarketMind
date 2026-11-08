@@ -29,13 +29,14 @@ export function selectable(view) {
   return [...open, ...closed];
 }
 
-/** The cards beside the list (pure; tests render it with a fixed view). */
-export function tradesCards({view, selected, now, error, onSetPlan}) {
+/** The cards beside the list once the view has landed (pure; tests render it with a fixed view). Before that the page
+ *  draws no card: the list's one loading line holds the screen, so nothing in view moves when the view lands (T-2604). */
+export function tradesCards({view, selected, now, onSetPlan}) {
   const parts = view?.parts || {};
   const file = selected
     ? {id: 'trade', title: selected.kind === 'open' ? 'Open position' : 'Trade file', w: 2,
       body: selected.kind === 'open' ? <OpenFile row={selected.row} now={now} onSetPlan={onSetPlan} /> : <ClosedFile row={selected.row} now={now} />}
-    : {id: 'trade', title: 'Trade file', w: 2, body: <p className="ui-state" data-testid="no-trade">{error ? `Your trades could not be read: ${error}` : view ? 'No trade yet: pick one in the list when there is.' : 'Reading your trades…'}</p>};
+    : {id: 'trade', title: 'Trade file', w: 2, body: <p className="ui-state" data-testid="no-trade">No trade yet: pick one in the list when there is.</p>};
   // owner 7 Nov 2026: the Pullback read of the selected open position, labelled AI (the service's stored read only)
   const pullback = selected?.kind === 'open' ? [{id: 'pullback', title: 'Pullback read', chip: <span className="ui-chip" data-tone="info">AI</span>,
     body: <PullbackRead positionId={selected.row.id} />}] : [];
@@ -53,9 +54,9 @@ export function TradesView({view, loading, error, now, selectedId, onSelect, onS
     <h1 className="ui-sr">{label}</h1>
     {error && !view ? <p className="ui-state" data-tone="act" data-testid="view-unreadable">Your trades could not be read: {error}</p> : null}
     <PageLayout label={label} kpis={kpis}
-      list={<TradesList view={view} now={now} selectedId={selected?.row.id || null} onSelect={onSelect}
+      list={<TradesList view={view} error={error} now={now} selectedId={selected?.row.id || null} onSelect={onSelect}
         onSync={onSync} syncing={syncing} syncMsg={syncMsg} />}
-      cards={tradesCards({view, selected, now, error, onSetPlan})} />
+      cards={view ? tradesCards({view, selected, now, onSetPlan}) : undefined} />
   </main>;
 }
 
