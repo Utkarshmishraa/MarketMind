@@ -246,7 +246,9 @@ describe('T-2532 nothing is dropped: each moved sentence is one click away (the 
     it(`${name}: the sentences are in a glance row`, async () => {
       const html = unescape(await render(name));
       for (const s of list) expect(html, s).toContain(s);
-      expect(html).toMatch(/aria-haspopup="dialog"/);   // a row that opens its sentence in the drawer
+      // a row that opens its sentence in the drawer. 8 Nov 2026: Tuning's only such row was the deleted tuning-candidate
+      // row; its flaw sentences are the rows' own tooltips (checked above)
+      if (name !== 'Backtest › Tuning') expect(html).toMatch(/aria-haspopup="dialog"/);
     });
   }
 });
