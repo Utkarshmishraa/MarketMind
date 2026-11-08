@@ -77,6 +77,31 @@ def test_the_equity_curve_sums_the_gates_layer_by_month_and_leaves_survivor_rows
                                          {"month": "2026-10", "trades": 1, "net_rupees": 25.5}]}
 
 
+def test_the_curves_part_reads_the_night_runs_trades_file_in_a_process_of_its_own(tmp_path, monkeypatch):
+    """The whole trades file is read once per state of the file, outside this service's process (its GIL)."""
+    import os
+
+    from ideas import backtest_summary, day_review
+    from ideas.ideas import risk_gate
+    trades = tmp_path / "trades.jsonl"
+    trades.write_text(_trade("STAGED_BREAKOUT", "CE", "2026-10-01", 12.5) + "\n", encoding="utf-8")
+    monkeypatch.setattr(backtest_summary, "_recent_files", lambda: (trades, tmp_path / "rejected.jsonl", {}))
+    monkeypatch.setattr(risk_gate, "load_config", lambda *a, **k: ({"backtest_gate": {"layers": {"OPTION": "MODELLED|5minute"}}}, None))
+    from backtest import splits
+    monkeypatch.setattr(splits, "load_validation", lambda *a: {"labelling": {"certify_exit": "t1_or_stop"}})   # passed to the child
+    pids = []
+    real = day_review.in_own_process
+    monkeypatch.setattr(day_review, "in_own_process", lambda fn, *args: pids.append(real(os.getpid)) or real(fn, *args))
+    view = bv.BacktestView(tmp_path / "t.sqlite3", None, summary=lambda: SUMMARY, research=lambda: RESEARCH)
+    got = view._curves_build()
+    assert got["STAGED_BREAKOUT-CE"][0] == {"month": "2026-10", "trades": 1, "net_rupees": 12.5}
+    assert pids and pids[0] != os.getpid()
+    stamp = view._curves_stamp()
+    assert stamp == view._curves_stamp() and stamp[0] == str(trades)
+    trades.write_text(trades.read_text(encoding="utf-8") + _trade("STAGED_BREAKOUT", "CE", "2026-10-02", 1.0) + "\n", encoding="utf-8")
+    assert view._curves_stamp() != stamp                                         # a new night run: a new build
+
+
 # ---------------------------------------------------------------------------------------------- the kept parts
 
 def test_a_part_is_built_once_per_input_and_served_from_memory():

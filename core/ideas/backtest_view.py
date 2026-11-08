@@ -188,7 +188,9 @@ class BacktestView:
         trades, layers = self._curves_inputs()
         if not trades.is_file():
             raise FileNotFoundError(f"no trades file of the night run at {trades}")
-        return parts.equity_curves(trades, layers, load_validation())
+        from ideas.day_review import in_own_process
+        # the whole trades file is read: in a process of its own, so the read never holds this service's GIL (T-2891 rule)
+        return in_own_process(parts.equity_curves, trades, layers, load_validation())
 
     # ---- My strategies: the paper ledger, the setups file, the research library's file
     def _mine_stamp(self) -> tuple:
