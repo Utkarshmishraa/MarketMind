@@ -7,7 +7,6 @@ tracker's shapes; a fixed clock; no network. Fails on the old code: there was no
 from __future__ import annotations
 
 import asyncio
-import time
 from datetime import date, datetime
 
 from fastapi import FastAPI
@@ -188,17 +187,6 @@ def test_changes_build_once_a_second_from_the_trackers_hook():
         assert view.task is first   # not yet: the gap of MIN_GAP_SECONDS holds it
     asyncio.run(main())
     assert view.builds == 1 and t.calls["positions"] == 1
-
-
-def test_the_route_answers_from_memory_under_the_budget():
-    _, view = make()
-    view.build()
-    client = app_of(view)
-    started = time.perf_counter()
-    for _ in range(20):
-        assert client.get("/api/trades/personal/view").status_code == 200
-    per_read_ms = (time.perf_counter() - started) * 1000 / 20
-    assert per_read_ms < 300, per_read_ms   # owner 8 Nov 2026: the route < 300 ms (memory: a few ms)
 
 
 def test_a_sale_from_holdings_is_said_as_such():

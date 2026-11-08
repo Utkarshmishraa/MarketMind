@@ -21,7 +21,7 @@ export function heldText(openedAt, now) {
   return Number.isFinite(at) && Number.isFinite(now) && now >= at ? durationText(Math.floor((now - at) / 1000)) : DASH;
 }
 
-/** "10:42" today, else "Wed 4 Nov 10:42". */
+/** The clock time today; on another day its weekday and date before the time. */
 export function whenText(iso, now) {
   if (!iso) return DASH;
   const day = istDateWeekday(iso), today = istDateWeekday(now);

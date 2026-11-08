@@ -140,7 +140,6 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "core/web/app/ui-fixture/fixture.js": (2, "KEEP: fixed fixture data for the UI fixture page (not a rule)"),
     "core/web/components/backtesting/MyStrategies.jsx": (3, "G10: web clock literal or own day rule (audit #10 / G10 items 3-4)"),
     "core/web/components/chart/display.js": (1, "G10: web clock literal or own day rule (audit #10 / G10 items 3-4)"),
-    "core/web/components/personal/model.js": (1, "G10: web clock literal or own day rule (audit #10 / G10 items 3-4; T-1664: the calendar reads session_days)"),
     "core/web/components/shell/Strip.jsx": (1, "KEEP: clock format example in a comment"),
     "core/web/components/ui/KpiStrip.tsx": (1, "KEEP: format example in a comment"),
     "core/web/components/ui/StateLine.tsx": (1, "KEEP: format example in a comment"),
