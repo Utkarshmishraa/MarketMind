@@ -106,7 +106,7 @@ def test_main_writes_json_and_markdown(tmp_path, capsys):
     assert {p.name: p.read_bytes() for p in bt.iterdir()} == before   # read-only on the cache
 
 
-# T-2272: the intraday source read only staged_replay's reference history (replay_lab/data/history, the code tree), not
+# T-2272: the intraday source read only a replay's reference history (replay_lab/data/history, the code tree), not
 # the backtest data root, so in the jobs container it classified no bar and every trade came out "unknown".
 def nifty_5minute(sessions, bars_per_session=75):
     rows, price = [], 25000.0
@@ -129,11 +129,7 @@ def write_root(tmp_path, trades, cf, five_minute):
         (bt / "5minute" / "NIFTY_50.json").write_text(json.dumps({"candles": five_minute}), encoding="utf-8")
 
 
-def test_intraday_source_reads_the_backtest_cache_nifty_5minute(tmp_path, capsys, monkeypatch):
-    from backtest import staged_replay
-    empty = tmp_path / "code_tree_history"
-    empty.mkdir()
-    monkeypatch.setattr(staged_replay, "HISTORY", empty)   # the code tree of the jobs image has no NIFTY minute file
+def test_intraday_source_reads_the_backtest_cache_nifty_5minute(tmp_path, capsys):
     sessions = ["2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09"]
     trades = [trade("2026-10-09", 500.0, minute=m) for m in (30, 40)] + [trade("2026-10-08", 400.0)]
     write_root(tmp_path, trades, [], nifty_5minute(sessions))

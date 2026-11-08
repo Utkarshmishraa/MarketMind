@@ -23,7 +23,6 @@ from types import SimpleNamespace
 from ideas.ideas.equity import daily_contexts
 from ideas.ideas.options import IntradaySignal
 from ideas.ideas.series import IST, Bar
-from ideas.ideas.staged import first_activation
 from backtest.core import engine, load_config
 from backtest.core.data import Cache
 from backtest.outcomes import label_option_trade
@@ -138,14 +137,6 @@ def test_warm_up_no_atr_before_14_sessions_and_contexts_never_see_later_bars():
     spiked = bars[:30] + [Bar(bars[30].ts, 500, 900, 1, 800, 10 ** 9)] + bars[31:]
     later = daily_contexts("WARMUP", spiked, lookback=20, tick_size=0.05)
     assert later[:30] == ctx[:30]     # a later bar changes no earlier context (the engine uses the previous one)
-
-
-def test_a_staged_idea_never_activates_on_the_bar_it_was_posted_from():
-    posted = at(MON, 10, 1)          # the 10:00 1-minute bar closed: the idea is posted at its close
-    premium = [Bar(at(MON, 10, 0), 50, 60, 49, 55, 1), Bar(at(MON, 10, 1), 55, 56, 54, 55, 1),
-               Bar(at(MON, 10, 2), 55, 61, 55, 60, 1)]
-    hit = first_activation(premium, [], posted, at(MON, 15, 0), 58.0, "CE", 0.0, 10.0, 50, {})
-    assert hit is premium[2]          # the 10:00 bar reached 58 too, but before the idea existed
 
 
 def test_a_cash_short_gapping_through_its_stop_exits_at_the_open():

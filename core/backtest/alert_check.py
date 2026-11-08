@@ -508,8 +508,8 @@ def replay(sessions: list[date], work_dir: Path, data_root: Path | None, warmup:
         for used in range(warmup, -1, -1):
             database = _fresh_db(Path(work_dir) / f"ideas_replay_w{used}.sqlite3")
             try:
-                report = asyncio.run(replay_ideas.run(sessions, fetch_missing=False, persist=True, warmup_sessions=used,
-                                                      database=database, report_dir=Path(work_dir)))
+                report = asyncio.run(replay_ideas.run(sessions, warmup_sessions=used, database=database,
+                                                      report_dir=Path(work_dir)))
                 return report, database, used
             except ValueError as exc:
                 if "catalogue snapshot" not in str(exc) or used == 0:
@@ -533,7 +533,7 @@ def run_check(sessions: list[date], *, data_root: Path | None = None, warmup: in
               "sessions": [s.isoformat() for s in sessions], "data_root": str(root) if root else None,
               "warmup_sessions_requested": warmup, "warmup_sessions_used": used,
               "replay": {k: replay_report.get(k) for k in ("symbols_with_data", "fno_symbols", "ideas_in_window",
-                                                           "ideas_notified", "outcomes", "notes", "option_history_fetch",
+                                                           "ideas_notified", "outcomes", "notes",
                                                            "warmup_sessions", "config_version", "algorithm_version")},
               "produced": replay_events(ideas_db), "inbox_rows": len(rows), "ideas": idea_summaries(ideas_db, sessions),
               "warmup_day_rows_not_checked": len(every) - len(rows),

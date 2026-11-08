@@ -78,8 +78,7 @@ def test_scoreboard_writes_its_report_under_the_configured_data_dir(tmp_path, mo
 
 
 def test_every_report_writer_defaults_to_the_one_reports_home():
-    for rel in ("tools/scoreboard.py", "tools/promote.py", "replay_ideas.py", "staged_replay.py",
-                "selection/cli.py"):
+    for rel in ("tools/scoreboard.py", "tools/promote.py", "replay_ideas.py", "selection/cli.py"):
         source = (LAB / rel).read_text(encoding="utf-8")
         assert '/ "reports"' not in source, rel
         assert "reports_dir()" in source, rel
@@ -129,11 +128,10 @@ def _option_fixture(monkeypatch):
     monkeypatch.setattr(engine, "daily_contexts", lambda symbol, bars: [SimpleNamespace(session=b.session)
                                                                         for b in bars])
     monkeypatch.setattr(engine, "_has_file", lambda cache, tradingsymbol: True)
-    monkeypatch.setattr(engine, "_volume_profile", lambda *a: None)
-    monkeypatch.setattr(engine, "_staged_ideas",
-                        lambda ctx, u, prev, bars, contracts, option_bars, profile, **_market:
-                        seen.append((bars[0].session, list(contracts))) or [])
-    ctx = SimpleNamespace(cache=Cache(), config={}, families={"STAGED_BREAKOUT"}, horizon=1, params={})
+    monkeypatch.setattr(engine, "trial_day_ideas",
+                        lambda ctx, u, session, bars, sessions_bars, sessions, prev, interval, contracts, *rest:
+                        seen.append((session, list(contracts))) or [])
+    ctx = SimpleNamespace(cache=Cache(), config={}, families=set(), horizon=1, params={})
     return ctx, requested, seen
 
 

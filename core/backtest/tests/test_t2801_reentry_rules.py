@@ -1,12 +1,12 @@
 """T-2801: direct tests of the backtest re-entry rules.
 
-- MODELLED and REAL_OPTION intraday option paths (``engine.modelled_trades`` / ``engine.real_option_trades``): one
-  trade at a time per underlying; a signal before the previous trade's first touch (or, with no touch, before the end
+- MODELLED and REAL_OPTION option paths of the 44 EMA family (``engine.modelled_trades`` /
+  ``engine.real_option_trades``): one trade at a time per underlying; a signal before the previous trade's first touch (or, with no touch, before the end
   of its labelling horizon) is rejected BUSY_UNTIL, also on a later session; a signal after it trades.
 - EQUITY (``simulate_equity``, the live engine the EQUITY layer replays): one active FLASH idea per stock at a time.
 
-The signal finder, contract chooser, premium builders and the labeller are stubbed (fixture data, no network), the
-way ``test_backtest_rejections.py`` stubs the engine, so only the re-entry bookkeeping is under test.
+The signal finder, contract chooser, premium builders and the labeller are stubbed (fixture data, no network), so
+only the re-entry bookkeeping is under test.
 """
 from datetime import date, datetime, time, timedelta
 from types import SimpleNamespace
@@ -56,19 +56,10 @@ def stub_option_rules(monkeypatch, signals: dict, touches: dict) -> list:
         made.append(row)
         return row
 
-    class Profiles:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        def profile(self, session):
-            return None
-
     monkeypatch.setattr(engine, "nse_symbol", lambda underlying, config: underlying)
     monkeypatch.setattr(engine, "daily_contexts", lambda symbol, bars: [
         SimpleNamespace(session=b.session, atr=1.0) for b in bars])
     monkeypatch.setattr(engine, "previous_held", lambda held, session: True)
-    monkeypatch.setattr(engine, "intraday_untestable", lambda bars, session: None)
-    monkeypatch.setattr(engine, "SessionProfiles", Profiles)
     monkeypatch.setattr(engine, "fo_member", lambda ctx, underlying, session: (True, "FIXTURE"))
     monkeypatch.setattr(engine, "iv_inputs", lambda ctx, session: ([], []))
     monkeypatch.setattr(engine, "modelled_iv", lambda *args: (0.2, "FIXTURE"))
@@ -76,9 +67,11 @@ def stub_option_rules(monkeypatch, signals: dict, touches: dict) -> list:
     monkeypatch.setattr(engine, "modelled_contracts", lambda *args: [CONTRACT])
     monkeypatch.setattr(engine, "dated_lot", lambda *args: (50, "FIXTURE"))
     monkeypatch.setattr(engine, "premium_bars", lambda bars, *args: [Bar(b.ts, 10, 11, 9, 10, 1) for b in bars])
-    monkeypatch.setattr(engine, "find_intraday_signal",
-                        lambda prev, five, params, profile=None: signal(signals[five[0].session])
-                        if five and five[0].session in signals else None)
+    monkeypatch.setattr(engine.ema44, "signals_by_session",
+                        lambda symbol, bars, minutes: {day: [signal(when)] for day, when in signals.items()})
+    monkeypatch.setattr(engine.ema44, "candidate", lambda sig: {"family": engine.ema44.FAMILY, "side": sig.side,
+                                                                "confirmed_at": sig.confirmed_at})
+    monkeypatch.setattr(engine.ema44, "fields", lambda sig: {})
     monkeypatch.setattr(engine, "choose_contract", lambda contracts, spot, side, session, params: CONTRACT)
     monkeypatch.setattr(engine, "premium_levels",
                         lambda *args: SimpleNamespace(entry=10.0, stop=8.0, targets=[14.0]))
@@ -88,7 +81,7 @@ def stub_option_rules(monkeypatch, signals: dict, touches: dict) -> list:
 
 
 def option_ctx(cache):
-    return SimpleNamespace(cache=cache, model={}, config={}, staged={}, families=set(engine.INTRADAY.values()),
+    return SimpleNamespace(cache=cache, model={}, config={}, families={engine.ema44.FAMILY},
                            horizon=2, params={}, costs={}, labelling={}, lots=1, rate=0.0)
 
 

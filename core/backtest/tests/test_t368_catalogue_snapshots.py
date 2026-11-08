@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 import pytest
 
 from backtest.tools import catalogue
-from backtest import staged_replay
 from backtest import replay_ideas
 from backtest.core.data import Cache, total_market_symbols
 from ideas.ideas.series import Bar, IST
@@ -109,26 +108,6 @@ def test_backtest_total_market_universe_obeys_catalogue_cutoff(tmp_path):
 def test_replay_catalogue_requires_a_timezone_aware_cutoff():
     with pytest.raises(ValueError, match="timezone"):
         catalogue.load_contracts("TEST", as_of=datetime(2026, 10, 9, 10, 0))
-
-
-def test_staged_replay_refuses_to_fall_forward_to_a_future_catalogue(monkeypatch):
-    session = date(2026, 10, 9)
-    daily = [Bar(datetime.combine(date(2026, 10, 8), time(15, 30), IST), 100, 101, 99, 100, 10)]
-    minute = [Bar(datetime.combine(session, time(9, 15), IST), 100, 101, 99, 100, 10)]
-    monkeypatch.setattr(staged_replay, "underlying_daily", lambda _: daily)
-    monkeypatch.setattr(staged_replay, "underlying_minutes", lambda _: minute)
-    monkeypatch.setattr(staged_replay, "daily_contexts", lambda *_: [type("Context", (), {"session": daily[0].session})()])
-    requested = []
-
-    def no_snapshot(underlying, *, as_of):
-        requested.append((underlying, as_of))
-        return []
-
-    monkeypatch.setattr(staged_replay, "load_contracts", no_snapshot)
-    with pytest.raises(ValueError, match="refusing a replay that would use a later catalogue"):
-        staged_replay.run([session], ["TEST"], {}, None)
-
-    assert requested == [("TEST", datetime.combine(session, time(9, 15), IST))]
 
 
 def test_equity_replay_limits_new_entries_to_point_in_time_membership(monkeypatch):

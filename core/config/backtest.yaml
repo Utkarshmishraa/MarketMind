@@ -100,25 +100,16 @@ fetch:
 engine:
   # T-3021 (owner 6 Nov 2026): the signal engine's 44 EMA family on the live rule's own code (backtest/core/ema44.py) and
   # the three forward paper trials on their own rule code (ideas/ideas/paper_trials.py). Evidence rows only.
-  families: [STAGED_BREAKOUT, STAGED_BREAKDOWN, INTRADAY_BREAKOUT, INTRADAY_BREAKDOWN, BREAKOUT, PULLBACK,
-             INTRADAY_44EMA_PULLBACK, TRIAL_NIFTY_ORB60, TRIAL_NIFTY_GAPDOWN_GO, TRIAL_BANKNIFTY_ST30]
+  families: [BREAKOUT, PULLBACK, INTRADAY_44EMA_PULLBACK, TRIAL_NIFTY_ORB60, TRIAL_NIFTY_GAPDOWN_GO,
+             TRIAL_BANKNIFTY_ST30]
   # INDEX_LEVELS (NIFTY 09:30 plan) has no replay engine yet: it stays UNPROVEN in config/strategies.yaml (D4).
   # MODELLED layer intervals. 5minute = the long period; minute = the finer, shorter period.
   underlying_intervals: [5minute, minute]
-  # REAL_OPTION layer: the staged engine needs 1-minute premiums; intraday families use 5-minute premiums
-  # (resampled from 1-minute bars when only those exist).
+  # REAL_OPTION layer: the option families on recorded 1-minute premiums.
   real_option: true
   # Outcome horizon and ambiguous-bar rule come from config/validation.yaml `labelling` (one source of truth);
   # costs from config/costs.yaml; development / holdout split from validation.yaml `split.holdout_fraction`.
   lots: 1
-  # T-2735 (owner 2 Nov 2026, diagnosis stage 3): how a staged buy-stop is filled. next_bar_open = the trader acts on
-  # the card after the activation bar closed: the next same-day bar's open, never better than the trigger
-  # (backtest.outcomes STOP_NEXT_OPEN; MARKET entries were already next-bar-open). at_trigger = the old fill at the
-  # trigger (a gap at the open). Slippage on top is the paper ledger's per-side value (option_charges.backtest_costs).
-  # Intrabar order stays conservative: a bar touching both the stop and the target is a stop unless finer bars say
-  # otherwise (validation.yaml labelling.ambiguous_bar_rule stop_first). UNCALIBRATED latency model (one bar).
-  fills:
-    stop_entry: next_bar_open
   modelled:
     risk_free_rate: 0.0552                # = config/market_rates.yaml (one rate for all history: an approximation, rates were 6.5-6.8 % in 2023-24)
     # IV for Black-Scholes premiums: the idea contract's IV when known, else this realised-volatility proxy:

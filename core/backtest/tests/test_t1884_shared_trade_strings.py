@@ -26,11 +26,8 @@ def test_share_strings_keeps_values_and_order_and_shares_equal_strings():
 
 def test_a_run_shares_keys_and_texts_across_units_and_writes_the_same_trades(tmp_path, monkeypatch):
     root = tmp_path / "root"
-    _root(root, _sessions(60))
+    _root(root, _sessions(110))
     config = _config()
-    params = engine.load_params()   # string sharing across units only: the T-1006 loss filters have their own test
-    params["staged"]["loss_filters"] = {"mode": "off"}
-    monkeypatch.setattr(engine, "load_params", lambda: params)
     real = engine.share_strings
     monkeypatch.setattr(engine, "share_strings", lambda value, memo: value)   # the old merge: private copies
     plain = engine.run(config, root, workers=1, incremental=False)

@@ -235,7 +235,7 @@ def rules() -> dict:
     return {"no_trade_min": 0,   # T-2122: the null opening window is deleted from risk.yaml
             "last_entry": shared.session.resolve_time(_find(risk, "last_new_entry_time_ist"), today),
             "last_exit": shared.session.resolve_time(_find(_yaml("early_exit.yaml"), "last_exit_ist"), today),
-            "min_sessions_expiry": int(_find(_yaml("ideas.yaml").get("staged") or {}, "index_min_sessions_to_expiry"))}
+            "min_sessions_expiry": int(_find(_yaml("ideas.yaml").get("option_levels") or {}, "index_min_sessions_to_expiry"))}
 
 
 def entry_window(day: date) -> tuple[datetime, datetime, datetime] | None:

@@ -1,15 +1,13 @@
 """Replay the idea families over history and label every trade (T-190). Read-only use of the idea engines.
 
 Layers (never mixed):
-- REAL_OPTION: the staged engine (``ideas.ideas.staged.simulate_staged``) and the intraday option rules
-  (``find_intraday_signal`` / ``choose_contract`` / ``premium_levels``) on real Kite option candles of the live
-  contracts in the cached NFO catalogue. Kite keeps no candles for expired contracts, so this layer covers only
+- REAL_OPTION: the option families (the 44 EMA rule and the paper trials, ``choose_contract`` /
+  ``premium_levels``) on real Kite option candles of the live contracts in the cached NFO catalogue. Kite keeps no candles for expired contracts, so this layer covers only
   the sessions where a live contract already traded (typically the last 2-3 months).
 - MODELLED: the same engines on the underlying's own candles (5-minute over the long period, 1-minute over the
   short one) with a modelled contract (configured expiry calendar, strike grid from the current catalogue) whose
   premium is Black-Scholes-priced from the underlying with a realised-volatility IV proxy. The premium levels
-  are the engine's own (ATR-priced targets/stop for staged ideas, invalidation-mapped stop and R targets for
-  intraday ideas), so a modelled T1/stop touch is the underlying-equivalent level being reached.
+  are the engine's own (invalidation-mapped stop and R targets), so a modelled T1/stop touch is the underlying-equivalent level being reached.
 
 - EQUITY (T-225): the live equity engine (``ideas.ideas.simulate.simulate_equity``) on the stock's own
   5-minute bars resampled to the live 15-minute interval; cash P&L (no option model) with the costs.yaml equity
@@ -28,7 +26,6 @@ import hashlib
 import json
 import math
 from bisect import bisect_left
-from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -41,29 +38,24 @@ from shared.contracts.kite_names import format_strike
 from ideas.ideas.equity import DailyContext, daily_contexts
 from ideas.ideas.lifecycle import time_limit_sessions
 from shared.contracts.option_facts import bs_price
-from ideas.ideas.options import (Contract, choose_contract, find_intraday_signal, premium_levels,
-                                        same_day_exit_due)
+from ideas.ideas.options import Contract, choose_contract, premium_levels, same_day_exit_due
 from ideas.ideas.params import load_params
 from shared.contracts.indicators import ema
 from ideas.ideas.series import IST, Bar
 from ideas.ideas.simulate import fo_close_at, simulate_equity
-from ideas.ideas.rvol import SessionProfiles
-from ideas.ideas import cash_short, loss_filters, paper_trials
+from ideas.ideas import cash_short, paper_trials
 from ideas.ideas.simulate import contract_payload
-from ideas.ideas.staged import simulate_staged
 from backtest.core import (FO_LIST_MONTHLY, MODELLED, REAL_OPTION, STORED_DAILY_SURVIVORS, data_root, ema44,
                           load_config)
 from backtest.core import stored_universe as stored_universe_build
 from backtest.core.data import (INTERVAL_MINUTES, Cache, Sessions, by_session, fo_monthly_list, intraday_bars,
                                 liquidity_universe, nse_symbol, resample, stored_universe, total_market_symbols)
 from backtest.core.data import strike_step as catalogue_strike_step
-from backtest.outcomes import (MANAGED_EXIT, MARKET, STOP, STOP_NEXT_OPEN, label_managed_exit, label_walked_exit,
+from backtest.outcomes import (MANAGED_EXIT, MARKET, label_managed_exit, label_walked_exit,
                                label_option_trade)
 from option_charges import backtest_costs, load_costs
 from backtest.splits import load_validation
 
-STAGED = {"CE": "STAGED_BREAKOUT", "PE": "STAGED_BREAKDOWN"}
-INTRADAY = {"CE": "INTRADAY_BREAKOUT", "PE": "INTRADAY_BREAKDOWN"}
 EQUITY_FAMILIES = ("BREAKOUT", "PULLBACK")
 EQUITY = "EQUITY"
 DIRECTION = {"CE": 1, "BUY": 1, "PE": -1, "SELL": -1}
@@ -71,22 +63,6 @@ DIRECTION = {"CE": 1, "BUY": 1, "PE": -1, "SELL": -1}
 
 # ── bars ──────────────────────────────────────────────────────────────────────────────────────────────────────
 # by_session / resample / INTERVAL_MINUTES live in backtest.core.data (T-1741: one copy, used by intraday_bars).
-
-
-def as_last_minute(bars: list[Bar], minutes: int) -> list[Bar]:
-    """Present coarse bars to the 1-minute staged engine as the bucket's last minute (ts + minutes - 1), so every
-    "bar close" time the engine derives (ts + 1 minute) is the true close of the coarse bar."""
-    if minutes <= 1:
-        return bars
-    shift = timedelta(minutes=minutes - 1)
-    return [replace(b, ts=b.ts + shift) for b in bars]
-
-
-def as_bar_open(bars: list[Bar], minutes: int) -> list[Bar]:
-    if minutes <= 1:
-        return bars
-    shift = timedelta(minutes=minutes - 1)
-    return [replace(b, ts=b.ts - shift) for b in bars]
 
 
 # ── modelled contracts and premiums ───────────────────────────────────────────────────────────────────────────
@@ -445,9 +421,7 @@ def _trade(layer: str, interval: str, symbol: str, family: str, side: str, sessi
     the order (``entry_order``: STOP = a buy-stop trigger, filled at the activation bar's open when that bar gapped
     through it; MARKET = an order placed at the signal bar's close, filled at the next bar's open). The row's ``entry``
     is that fill (``planned_entry`` the plan's price, ``fill_basis`` how it was filled); risk and R use the fill.
-    T-2735: a STOP becomes STOP_NEXT_OPEN under engine.fills.stop_entry next_bar_open (``fill_order``); every row names
-    its ``label_horizon``."""
-    entry_order = fill_order(entry_order, labelling)
+    Every row names its ``label_horizon``."""
     rules = {"ambiguous_bar_rule": labelling.get("ambiguous_bar_rule", "stop_first"), "bar_interval_minutes": minutes,
              "symbol": contract.tradingsymbol, "entry_order": entry_order}   # T-955: SENSEX/BANKEX -> BSE fee
     label = label_option_trade(entry, stop, targets, contract.lot_size, bars, entry_at, costs, rules, lots=lots)
@@ -494,8 +468,8 @@ def managed_fields(entry: float, stop: float, targets: list[float], contract: Co
 
 
 def expiry_week_cut(bars: list[Bar], contract: Contract, session: date, minutes: int) -> tuple[list[Bar], dict]:
-    """T-1610: the live intraday option lane's expiry rule (simulate_options, options.same_day_exit_due) in the backtest.
-    In the expiry week (E-4 on) an intraday option idea is not carried: its labelled bars stop at the entry session's
+    """T-1610: the option expiry rule (options.same_day_exit_due) in the backtest.
+    In the expiry week (E-4 on) an option idea is not carried: its labelled bars stop at the entry session's
     F&O close and its horizon is that one session. Otherwise the bars and horizon are unchanged ({} = keep the caller's horizon)."""
     if not same_day_exit_due(session, contract.expiry):
         return bars, {}
@@ -566,12 +540,6 @@ def family_horizon(family: str, side: str | None, labelling: dict, params: dict)
                       else "validation.yaml labelling.horizon_sessions")}
 
 
-def fill_order(order: str, labelling: dict) -> str:
-    """T-2735: a staged buy-stop enters at the next bar's open after its activation bar (``STOP_NEXT_OPEN``) when
-    backtest.yaml engine.fills.stop_entry is next_bar_open (carried in the labelling as ``stop_entry``)."""
-    return STOP_NEXT_OPEN if order == STOP and (labelling or {}).get("stop_entry") == "next_bar_open" else order
-
-
 # ── one underlying ────────────────────────────────────────────────────────────────────────────────────────────
 
 class Context:
@@ -580,22 +548,18 @@ class Context:
     def __init__(self, config: dict, cache: Cache, params: dict | None = None) -> None:
         self.config, self.cache = config, cache
         self.params = params or load_params()
-        self.staged = dict(self.params["staged"])
-        # T-2735 / T-3132: one cost basis: trades are labelled with it (option_charges.backtest_costs) and the staged loss
-        # filter reads it, the measured table, as the live filter does when it has no live quote
+        # T-2735 / T-3132: one cost basis: trades are labelled with it (option_charges.backtest_costs)
         self.costs = backtest_costs(load_costs())
         validation = load_validation()
         # T-2346: the managed exit is flat by the one plan exit (params.load_params injects early_exit.yaml's spec)
         engine = config.get("engine") or {}
-        # T-2735: the staged buy-stop fill rule (backtest.yaml engine.fills.stop_entry) travels with the labelling
         self.labelling = {**(validation.get("labelling") or {}),
-                          "plan_exit_spec": (self.params.get("plan_exit") or {}).get("spec"),
-                          "stop_entry": (engine.get("fills") or {}).get("stop_entry", "at_trigger")}
+                          "plan_exit_spec": (self.params.get("plan_exit") or {}).get("spec")}
         self.horizon = int(self.labelling.get("horizon_sessions", 2))
         self.lots = int(engine.get("lots", 1))
         self.model = modelled_settings(config)
         self.equity = engine.get("equity") or {}
-        self.families = set(engine.get("families") or list(STAGED.values()) + list(INTRADAY.values()))
+        self.families = set(engine.get("families") or ())
         self.rate = float(self.model.get("risk_free_rate", market_rates.risk_free_rate()))   # T-377: dated config value
         self.members_memo: dict = {}   # T-971: point-in-time universe per session cutoff (shared by every stock)
 
@@ -662,78 +626,6 @@ def listed_at_open(ctx, underlying: str, session: date) -> list[Contract]:
     return list((memo[session] or {}).get(underlying) or [])
 
 
-def market_bars(ctx, interval: str, session: date) -> list[Bar] | None:
-    """T-1006: the market index's bars (staged.loss_filters.market_agrees.index_underlying, NIFTY) of ``session`` at
-    ``interval`` ("5minute" | "minute"), presented like the underlying's (``as_last_minute``), memoised on ``ctx``.
-    None when the market filter is off or the cache has no such session (the filter then fails closed)."""
-    cfg = loss_filters.settings(getattr(ctx, "staged", None) or {}).get("market_agrees")
-    cache = getattr(ctx, "cache", None)
-    if not cfg or cache is None:
-        return None
-    memo = ctx.__dict__.setdefault("market_memo", {})
-    if interval not in memo:
-        name = nse_symbol(str(cfg.get("index_underlying", "NIFTY")), getattr(ctx, "config", None) or {})
-        raw = intraday_bars(cache, interval, name)[0] if interval != "minute" else cache.bars("minute", name)
-        memo[interval] = by_session(raw or [])
-    bars = memo[interval].get(session)
-    return as_last_minute(bars, INTERVAL_MINUTES[interval]) if bars else None
-
-
-def staged_params_for_bars(staged: dict, minutes: int) -> dict:
-    """T-1007: the staged parameters for bars of ``minutes`` minutes. ``entry_rule: last_5m_high`` builds its reference
-    from five consecutive 1-minute bars (``staged._five_minute_highs``); coarse bars presented as one "last minute"
-    each (``as_last_minute``) never form such a bucket, so the watch-then-pullback entry (every index idea, and every
-    stock idea that is not an immediate volume-surge entry) could never fire in a coarse-bar backtest. On 5-minute bars
-    each bar IS a completed 5-minute bucket, so the reference is the last bar's high (``recent_minutes_high`` over one
-    bar): the same price the live rule takes. For other bar sizes the same rule is the nearest available (the last
-    completed bar's high), labelled by the caller's data_basis."""
-    if minutes <= 1 or staged.get("entry_rule") != "last_5m_high":
-        return staged
-    return {**staged, "entry_rule": "recent_minutes_high", "recent_minutes": 1}
-
-
-def _staged_ideas(ctx: Context, underlying: str, prev: DailyContext, bars: list[Bar], contracts: list[Contract],
-                  option_bars: Callable[[Contract], list[Bar]], profile=None, minutes: int = 1,
-                  market_bars: list[Bar] | None = None) -> list:
-    symbol = "NIFTY 50" if underlying == "NIFTY" else underlying
-    return simulate_staged(symbol, prev, bars, contracts, option_bars, staged_params_for_bars(ctx.staged, minutes),
-                           volume_profile=profile, market_bars=market_bars,
-                           costs=ctx.costs)
-
-
-def _loss_filtered(idea):
-    """T-1006: (would-be activation time, IDEA event, cancel event) of an idea the loss filters cancelled, else None."""
-    plan = next((e for e in idea.events if e.type == "IDEA"), None)
-    last = idea.events[-1] if idea.events else None
-    if plan is None or last is None or last.type != "IDEA_CANCELLED" or last.detail.get("reason") != loss_filters.REASON:
-        return None
-    return last.at, plan, last
-
-
-def _loss_filter_fields(event) -> dict:
-    """T-1006: the loss-filter verdict a trade row carries (failed filter names, comma-joined; empty = all passed)."""
-    lf = (event.detail or {}).get(loss_filters.DETAIL_KEY)
-    return {} if not lf else {"loss_filters_mode": lf["mode"], "loss_filters_failed": ",".join(lf["failed"])}
-
-
-def _volume_profile(sessions_bars: dict, sessions: list[date], session: date, params: dict,
-                    profiles: SessionProfiles | None = None):
-    """T-876: the time-of-day volume profile from the last ``relative_volume.sessions`` sessions before ``session`` of
-    the same underlying series (None = unknown: no intraday option signal / no immediate staged entry). T-1753: the
-    caller passes one ``SessionProfiles`` per series, so each session's slot totals are summed once, not per session."""
-    if profiles is None:
-        profiles = SessionProfiles(sessions_bars, params, sessions)
-    return profiles.profile(session)
-
-
-def _activated(idea) -> tuple[datetime, Any] | None:
-    plan = next((e for e in idea.events if e.type == "IDEA"), None)
-    act = next((e for e in idea.events if e.type == "ACTIVATED"), None)
-    if plan is None or act is None:
-        return None
-    return act.at, plan
-
-
 def _record_rejection(rows: list[dict] | None, layer: str, interval: str, symbol: str, candidate: Any,
                       reason_code: str, reason: str, at: datetime | None = None,
                       counterfactual: dict | None = None) -> None:
@@ -780,17 +672,12 @@ CONTRACT_NOT_CAPTURED = "CONTRACT_NOT_CAPTURED"
 NO_REPLAY_BARS = "NO_REPLAY_BARS"
 FO_MEMBER_NOT_REPLAYED = "FO_MEMBER_NOT_REPLAYED"
 NO_VOLUME_HISTORY = "NO_VOLUME_HISTORY"
-UNVERIFIED_CALENDAR = "UNVERIFIED_CALENDAR"
 PREVIOUS_SESSION_MISSING = "PREVIOUS_SESSION_MISSING"
 NOT_EVALUATED_REASONS = {
     PREVIOUS_SESSION_MISSING: "the daily bars lack the exchange's previous session (a hole in the history), so the "
                               "previous close, ATR and levels are unknown; an older session is never used instead",
-    NO_VOLUME_HISTORY: "INTRADAY families not testable: no volume history. The underlying's historical bars carry no "
-                       "volume (NSE index candles), so session VWAP and relative volume do not exist, while the live "
-                       "scanner uses the near-month future's volume. Needs near-month futures 1-/5-minute history "
-                       "(lead decision A2, deferred); volume is never faked",
-    UNVERIFIED_CALENDAR: "INTRADAY families not testable: no verified NSE holiday list covers the session (config/"
-                         "market_calendar.json), so the session open is unknown and the signal fails closed",
+    NO_VOLUME_HISTORY: "the 44 EMA family is not testable: no volume history. The underlying's historical bars carry "
+                       "no volume (NSE index candles), so its volume condition does not exist; volume is never faked",
     NO_POINT_IN_TIME_CATALOGUE: "no NFO catalogue snapshot existed by the session open (snapshots start later); "
                                 "a later catalogue is never used, so the session is not evaluated",
     NOT_LISTED_AT_SESSION: "the underlying is not in the NFO catalogue snapshot or monthly NSE F&O list in force at the "
@@ -886,24 +773,6 @@ def _mark(marks: list | None, day: date, trades: list, rejected: list | None) ->
         marks.append((day.isoformat(), len(trades), len(rejected) if rejected is not None else 0))
 
 
-def staged_order(plan) -> str:
-    """T-2496: the entry order of a staged idea's IDEA event: "at" the market = MARKET, "above" a level = STOP."""
-    return MARKET if (getattr(plan, "detail", None) or {}).get("condition") == "at" else STOP
-
-
-def intraday_untestable(bars: list[Bar], session: date) -> str | None:
-    """T-2496: why the INTRADAY families cannot be replayed on ``session`` (a NOT_EVALUATED reason code), or None.
-    NO_VOLUME_HISTORY: the underlying bars carry no volume (every NSE index: Kite index candles have volume 0), so
-    session VWAP and time-of-day relative volume do not exist; live uses the near-month future's volume instead.
-    UNVERIFIED_CALENDAR: no verified NSE holiday list covers the day, so the session open is unknown and
-    ``find_intraday_signal`` fails closed (the reason INTRADAY history started on 1 Jan 2026, the first verified year)."""
-    if not any((b.volume or 0) > 0 for b in bars):
-        return NO_VOLUME_HISTORY
-    if shared.session.load().is_trading_day(session) is None:
-        return UNVERIFIED_CALENDAR
-    return None
-
-
 def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callable[[date], str | None],
                     rejected_candidates: list[dict] | None = None, *, resume: Resume | None = None,
                     marks: list | None = None, not_evaluated: dict | list | None = None) -> list[dict]:
@@ -925,14 +794,12 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
     ctx_by_session = {c.session: c for c in contexts}
     sessions_bars = by_session(raw)
     sessions = sorted(sessions_bars)
-    profiles = SessionProfiles(sessions_bars, ctx.params, sessions)   # T-1753
     daily_sessions = [c.session for c in contexts]
     daily_days = [b.session for b in daily]
     ordered = _non_decreasing(daily_sessions) and _non_decreasing(daily_days)
     since = resume({"series": raw, "daily": daily, "sessions": sessions}) if resume is not None else None
     trades: list[dict] = []
-    busy_until: datetime | None = None
-    ema_busy: datetime | None = None   # T-3021: the 44 EMA family's own, so adding it changes no other family's trades
+    ema_busy: datetime | None = None   # T-3021: the 44 EMA family's own busy time
     ema_signals: dict | None = None    # computed once, when the first session is computed (the whole series warms it up)
     for session in sessions:
         if since is not None and session < since:
@@ -997,47 +864,8 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
                  "data_basis": f"underlying {interval} bars, Black-Scholes premium; synthetic strike grid"
                               + ("" if minutes <= 1 else f"; pullback entry above the last completed {minutes}-minute bar high"),
                  "strike_basis": strike_basis, "strike_step": step, "fo_membership_basis": fo_basis}
-        profile = _volume_profile(sessions_bars, sessions, session, ctx.params, profiles)   # T-876
-        if ctx.families & set(STAGED.values()):
-            engine_bars = as_last_minute(bars, minutes)
-            shifted = lambda c: as_last_minute(session_premium(c), minutes)
-            market = market_bars(ctx, interval, session)
-            for idea in _staged_ideas(ctx, underlying, prev, engine_bars, contracts, shifted, profile, minutes, market):
-                hit = _activated(idea)
-                cut = _loss_filtered(idea) if hit is None else None
-                if cut is not None and idea.family in ctx.families:
-                    at, plan, ev = cut
-                    contract = next(c for c in contracts if c.tradingsymbol == idea.contract["tradingsymbol"])
-                    horizon_bars, fields, _ = family_bars(idea.family)
-                    labelled = premium_bars(horizon_bars, contract, vol, ctx.rate, minutes)
-                    _record_rejection(rejected_candidates, MODELLED, interval, underlying, idea, loss_filters.REASON,
-                                      ev.detail.get("why") or "loss filter", at, counterfactual=_trade(
-                                          MODELLED, interval, underlying, idea.family, contract.option_type, session,
-                                          at, plan.price, plan.detail["stop"], list(plan.detail["targets"]), contract,
-                                          labelled, minutes, ctx.costs, ctx.labelling, ctx.lots,
-                                          {**extra, **fields, **_loss_filter_fields(ev)},
-                                          entry_order=staged_order(plan), lot_basis=lot_basis(contract)))
-                    continue
-                if hit is None:
-                    _record_rejection(rejected_candidates, MODELLED, interval, underlying, idea,
-                                      "NOT_ACTIVATED", "staged simulator emitted an idea without an ACTIVATED event")
-                    continue
-                if idea.family not in ctx.families:
-                    _record_rejection(rejected_candidates, MODELLED, interval, underlying, idea,
-                                      "FAMILY_NOT_SELECTED", "idea family is excluded by backtest.engine.families")
-                    continue
-                at, plan = hit
-                contract = next(c for c in contracts if c.tradingsymbol == idea.contract["tradingsymbol"])
-                horizon_bars, fields, _ = family_bars(idea.family)
-                labelled = premium_bars(horizon_bars, contract, vol, ctx.rate, minutes)
-                act = next(e for e in idea.events if e.type == "ACTIVATED")
-                trades.append(_trade(MODELLED, interval, underlying, idea.family, contract.option_type, session, at,
-                                     plan.price, plan.detail["stop"], list(plan.detail["targets"]), contract,
-                                     labelled, minutes, ctx.costs, ctx.labelling, ctx.lots,
-                                     {**extra, **fields, **_loss_filter_fields(act)}, entry_order=staged_order(plan),
-                                     lot_basis=lot_basis(contract)))
         def enter_on(signal, family: str, candidate: dict, busy: datetime | None, more: dict) -> datetime | None:
-            """The one option entry of a same-day signal (the INTRADAY families, the 44 EMA family): -> the busy time."""
+            """The one option entry of a same-day signal (the 44 EMA family): -> the busy time."""
             at = signal.confirmed_at
             if busy is not None and at < busy:
                 _record_rejection(rejected_candidates, MODELLED, interval, underlying, candidate,
@@ -1086,27 +914,6 @@ def modelled_trades(ctx: Context, underlying: str, interval: str, regime: Callab
                                 ctx.lots, {**extra, **_horizon_fields([session], 1), **bar_fill(filled, [session])})
             if row is not None:
                 trades.append(row)
-        if ctx.families & set(INTRADAY.values()):
-            untestable = intraday_untestable(bars, session)   # T-2496: recorded, never silently 0 rows
-            if untestable:
-                if not_evaluated is not None:
-                    _record_not_evaluated(not_evaluated, MODELLED, underlying, session, untestable)
-                continue
-            five = bars if minutes == 5 else resample(bars, 5)
-            signal = find_intraday_signal(prev, five, ctx.params, profile=profile)
-            if signal is None:
-                continue
-            family = INTRADAY[signal.side]
-            candidate = {"family": family, "side": signal.side, "confirmed_at": signal.confirmed_at,
-                         "spot": signal.spot, "entry": signal.spot, "invalidation": signal.invalidation,
-                         "opening_high": signal.opening_high, "opening_low": signal.opening_low,
-                         "prev_high": signal.prev_high, "prev_low": signal.prev_low, "vwap": signal.vwap,
-                         "volume_ratio": signal.volume_ratio, "reasons": list(signal.reasons)}
-            if family not in ctx.families:
-                _record_rejection(rejected_candidates, MODELLED, interval, underlying, candidate,
-                                  "FAMILY_NOT_SELECTED", "signal family is excluded by backtest.engine.families")
-                continue
-            busy_until = enter_on(signal, family, candidate, busy_until, {})
     return trades
 
 
@@ -1194,7 +1001,6 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
     ctx_by_session = {c.session: c for c in contexts}
     sessions_bars = by_session(minutes_bars)
     sessions = sorted(sessions_bars)
-    profiles = SessionProfiles(sessions_bars, ctx.params, sessions)   # T-1753
     loaded: dict[str, list[Bar]] = {}
     current: dict = {"session": None}
     uncaptured: set[date] = set()
@@ -1251,8 +1057,7 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
     if first_option is None:
         return []
     trades: list[dict] = []
-    busy_until: datetime | None = None
-    ema_busy: datetime | None = None   # T-3021: the 44 EMA family's own, so adding it changes no other family's trades
+    ema_busy: datetime | None = None   # T-3021: the 44 EMA family's own busy time
     ema_signals: dict | None = None
     for session in sessions:
         contracts = contracts_by_session.get(session)
@@ -1277,48 +1082,8 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
             win, count, plan_cut = family_window(ctx, family, sessions, day)
             series = cut_bars([b for b in option_bars(contract) if day <= b.session <= win[-1]], plan_cut, 1)
             return series, _horizon_fields(win, count), win[-1]
-        profile = _volume_profile(sessions_bars, sessions, session, ctx.params, profiles)   # T-876
-        if ctx.families & set(STAGED.values()):
-            for idea in _staged_ideas(ctx, underlying, prev, bars, contracts, option_bars, profile,
-                                      market_bars=market_bars(ctx, "minute", session)):
-                hit = _activated(idea)
-                cut = _loss_filtered(idea) if hit is None else None
-                if cut is not None and idea.family in ctx.families:
-                    at, plan, ev = cut
-                    contract = next(c for c in contracts if c.tradingsymbol == idea.contract["tradingsymbol"])
-                    premium, fields, _ = family_premium(contract, idea.family)
-                    _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, idea, loss_filters.REASON,
-                                      ev.detail.get("why") or "loss filter", at, counterfactual=_trade(
-                                          REAL_OPTION, "minute", underlying, idea.family, contract.option_type,
-                                          session, at, plan.price, plan.detail["stop"], list(plan.detail["targets"]),
-                                          contract, premium, 1, ctx.costs, ctx.labelling, ctx.lots,
-                                          {**base, **fields, **_loss_filter_fields(ev)}, entry_order=staged_order(plan)))
-                    continue
-                if hit is None:
-                    _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, idea,
-                                      "NOT_ACTIVATED", "staged simulator emitted an idea without an ACTIVATED event")
-                    continue
-                if idea.family not in ctx.families:
-                    _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, idea,
-                                      "FAMILY_NOT_SELECTED", "idea family is excluded by backtest.engine.families")
-                    continue
-                at, plan = hit
-                contract = next(c for c in contracts if c.tradingsymbol == idea.contract["tradingsymbol"])
-                if contract.tradingsymbol.endswith(UNCAPTURED):
-                    uncaptured.add(session)
-                    _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, idea,
-                                      CONTRACT_NOT_CAPTURED, NOT_EVALUATED_REASONS[CONTRACT_NOT_CAPTURED], at)
-                    continue
-                premium, fields, _ = family_premium(contract, idea.family)
-                act = next(e for e in idea.events if e.type == "ACTIVATED")
-                trades.append(_trade(REAL_OPTION, "minute", underlying, idea.family, contract.option_type, session,
-                                     at, plan.price, plan.detail["stop"], list(plan.detail["targets"]), contract,
-                                     premium, 1, ctx.costs, ctx.labelling, ctx.lots,
-                                     {**base, **fields,
-                                      "months_to_expiry": round((contract.expiry - session).days / 30, 1),
-                                      **_loss_filter_fields(act)}, entry_order=staged_order(plan)))
         def enter_on(signal, family: str, candidate: dict, busy: datetime | None, more: dict) -> datetime | None:
-            """The one recorded-premium entry of a same-day signal (INTRADAY, the 44 EMA family): -> the busy time."""
+            """The one recorded-premium entry of a same-day signal (the 44 EMA family): -> the busy time."""
             at = signal.confirmed_at
             if busy is not None and at < busy:
                 _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, candidate,
@@ -1383,26 +1148,6 @@ def real_option_trades(ctx: Context, underlying: str, regime: Callable[[date], s
                                            "months_to_expiry": round((contract.expiry - session).days / 30, 1)})
             if row is not None:
                 trades.append(row)
-        if ctx.families & set(INTRADAY.values()):
-            untestable = intraday_untestable(bars, session)   # T-2496: recorded, never silently 0 rows
-            if untestable:
-                if not_evaluated is not None:
-                    _record_not_evaluated(not_evaluated, REAL_OPTION, underlying, session, untestable)
-                continue
-            signal = find_intraday_signal(prev, resample(bars, 5), ctx.params, profile=profile)
-            if signal is None:
-                continue
-            family = INTRADAY[signal.side]
-            candidate = {"family": family, "side": signal.side, "confirmed_at": signal.confirmed_at,
-                         "spot": signal.spot, "entry": signal.spot, "invalidation": signal.invalidation,
-                         "opening_high": signal.opening_high, "opening_low": signal.opening_low,
-                         "prev_high": signal.prev_high, "prev_low": signal.prev_low, "vwap": signal.vwap,
-                         "volume_ratio": signal.volume_ratio, "reasons": list(signal.reasons)}
-            if family not in ctx.families:
-                _record_rejection(rejected_candidates, REAL_OPTION, "minute", underlying, candidate,
-                                  "FAMILY_NOT_SELECTED", "signal family is excluded by backtest.engine.families")
-                continue
-            busy_until = enter_on(signal, family, candidate, busy_until, {})
     current["session"] = None
     for session in sorted(uncaptured):
         _record_not_evaluated(not_evaluated, REAL_OPTION, underlying, session, CONTRACT_NOT_CAPTURED)

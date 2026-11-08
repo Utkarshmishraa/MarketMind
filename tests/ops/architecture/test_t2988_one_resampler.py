@@ -30,7 +30,6 @@ PENDING = {
     ("core/ideas/ideas/staged.py", "_five_minute_ohlc"): "adapter: (end, high, low, close) tuples over engine_bars.resample",
     ("core/ideas/ideas/market_now.py", "_buckets"): "adapter: {start, end, high, low} over engine_bars.resample",
     ("core/ideas/ideas/confirmation.py", "bucket_bars"): "adapter: ideas Bar shape over engine_bars.resample (KNOWN_SESSION)",
-    ("core/backtest/staged_replay.py", "five_minute_bars"): "adapter: ideas Bar shape over engine_bars.resample (CLOCK)",
     ("core/ideas/alert_review.py", "five_minute_bars"): "adapter: calls ideas.bar_source.resample",
     ("core/market_data/signals.py", "make_bars"): "adapter: per-minute option-chain SAMPLES (values, not bars) folded by run-length over engine_bars.bucket_open (CLOCK, T-3248)",
 }
