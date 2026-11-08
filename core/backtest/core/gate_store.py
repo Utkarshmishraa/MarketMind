@@ -54,6 +54,7 @@ NOT_RESULT_INPUTS = (   # reached by an import, but no cell or certification dep
 IMPLEMENTATION_FILES = (
     "config_cache.py",   # T-1669: load_params and the version read their YAML through the parse-once cache
     "shared/contracts/event_kinds.py",   # T-1530: the one stop-hit kind set (evidence, lifecycle readers)
+    "shared/contracts/engine_bars.py",   # T-2988 / T-3248: the one 1m -> N-minute resampler data.resample and the rules call
     "shared/contracts/indicators.py", "shared/contracts/kite_names.py", "shared/contracts/session_date.py",
     "shared/contracts/strikes.py", "market_rates.py",
     "shared/contracts/option_facts.py",   # 5 Nov: the one IV solver (implied_vol) the staged/confirmation rules call
