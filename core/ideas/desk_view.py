@@ -257,12 +257,15 @@ def rank(rows: list[dict]) -> list[dict]:
     return sorted(newest, key=lambda r: (BANDS.index(r["band"]), GROUPS.index(r["group"])))
 
 
-def build(result: dict | None, meta: dict | None = None, error: str | None = None) -> dict:
-    """The Desk view body from one monitor build ``result`` (or the reason it could not be read)."""
+def build(result: dict | None, meta: dict | None = None, error: str | None = None, indices: Any = None) -> dict:
+    """The Desk view body from one monitor build ``result`` (or the reason it could not be read) and the last index
+    answer the service already holds (``indices``; ideas/desk_view_kpis.py makes the KPI and index lines)."""
+    from ideas import desk_view_kpis
+    index, p_index = desk_view_kpis.index_rows(indices)
     if result is None:
         reason = plain(error or "the ideas service did not answer", WHY_MAX)
         parts = {name: {"state": "error", "reason": reason} for name in ("ideas", "positions", "alerts")}
-        return _body([], parts, None, meta)
+        return _body([], {**parts, "index": p_index}, None, meta, [], index)
     ideas, p_ideas = _part(_ideas, result)
     positions, p_pos = _part(_positions, result)
     listed = {r["idea_id"] for r in ideas if r.get("idea_id")}
@@ -271,15 +274,18 @@ def build(result: dict | None, meta: dict | None = None, error: str | None = Non
     day = {"text": plain((why_none or {}).get("text")) or None,
            "alert_load": str((result.get("alert_stats") or {}).get("level") or "") or None,
            "as_of": result.get("as_of")}
-    return _body(rank([*ideas, *positions, *alerts]), {"ideas": p_ideas, "positions": p_pos, "alerts": p_alerts},
-                 day, meta)
+    rows = rank([*ideas, *positions, *alerts])
+    return _body(rows, {"ideas": p_ideas, "positions": p_pos, "alerts": p_alerts, "index": p_index}, day, meta,
+                 desk_view_kpis.kpis(result, rows, index), index)
 
 
-def _body(rows: list[dict], parts: dict, day: dict | None, meta: dict | None) -> dict:
+def _body(rows: list[dict], parts: dict, day: dict | None, meta: dict | None, kpis: list[dict],
+          index: list[dict]) -> dict:
     for row in rows:
         row.pop("idea_id", None)
-    # no counts here: the page counts the rows it is served (a stripped read must not count the owner's positions)
-    core = {"rows": rows, "parts": parts, "day": day}
+    # no row counts here: the page counts the rows it is served (a stripped read must not count the owner's
+    # positions); the KPI line's figures of the owner (positions, risk) carry source PERSONAL, stripped for anyone else
+    core = {"rows": rows, "parts": parts, "day": day, "kpis": kpis, "index": index}
     version = hashlib.sha1(json.dumps(core, sort_keys=True, default=str).encode()).hexdigest()[:16]
     return {"view": "desk", **core, "version": version,
             "source": {"monitor_version": (meta or {}).get("version"), "monitor_built_at": (meta or {}).get("built_at")},

@@ -1,6 +1,12 @@
 /* T-3266: the Desk's own few styles on the app tokens (app/ui-tokens.css); the menu, sections and active row are the
    shared ui-core classes (.ui-side, .ui-side-head, .ui-side-item). */
 .root { min-width: 0; }
+.top { display: flex; flex-direction: column; gap: 2px; margin: 0 0 var(--gap); }
+.kpis, .index { margin: 0; font-size: var(--f12); font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
+.kpis { font-weight: 600; color: var(--text); }
+.index { color: var(--muted); }
+.index [data-direction="up"] { color: var(--ok); }
+.index [data-direction="down"] { color: var(--crit); }
 .head { display: flex; flex-direction: column; gap: 4px; }
 .rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

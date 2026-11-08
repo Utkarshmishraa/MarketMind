@@ -16,7 +16,11 @@ export type DeskRow = {key: string; band: 'act' | 'watch' | 'info'; group: strin
 /** A SIMULATED Desk view body in the server's shape (core/ideas/desk_view.py build). */
 export function deskView(rows: DeskRow[] = DESK_ROWS): Record<string, unknown> {
   return {view: 'desk', version: `sim-${rows.length}`, rows, day: {text: 'SIMULATED day: 3 setups, 2 ready.', alert_load: 'green'},
-    parts: {ideas: {state: 'ok'}, positions: {state: 'ok'}, alerts: {state: 'ok'}}, built_at: new Date(T0).toISOString(), build_ms: 0.4};
+    parts: {ideas: {state: 'ok'}, positions: {state: 'ok'}, alerts: {state: 'ok'}, index: {state: 'ok'}},
+    kpis: [{key: 'ready', label: 'Ready', value: String(rows.filter(r => r.status === 'Ready').length)}, {key: 'alerts', label: 'Alerts today', value: '4'},
+      {key: 'nifty', label: 'NIFTY day', value: 'up +0.40%'}],
+    index: [{key: 'NIFTY', label: 'NIFTY 50', value: '25,100.00 · +100.00 (+0.40%) · up', direction: 'up'}],
+    built_at: new Date(T0).toISOString(), build_ms: 0.4};
 }
 const at = (min: number) => new Date(T0 - min * 60_000).toISOString();
 export const DESK_ROWS: DeskRow[] = [

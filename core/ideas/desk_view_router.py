@@ -39,10 +39,11 @@ QUIET = frozenset({"desk_view_changed", "nifty_context_recorded", "observed_chan
 class DeskView:
     """The kept Desk view and the one build of it at a time."""
 
-    def __init__(self, latest, bus=None) -> None:
+    def __init__(self, latest, bus=None, indices=None) -> None:
         self.latest = latest                 # async (key) -> (monitor result, meta)
+        self.indices = indices or (lambda: None)   # the last index answer the service already read (no read here)
         self.bus = bus if bus is not None and hasattr(bus, "add_listener") else None
-        self.entry: dict | None = None       # {body, etag, version, monitor_version, built_at, build_ms}
+        self.entry: dict | None = None       # {body, etag, version, inputs, built_at, build_ms}
         self.viewed = -1e18
         self.loop: asyncio.AbstractEventLoop | None = None
         self.lock = asyncio.Lock()
@@ -96,21 +97,23 @@ class DeskView:
             except Exception as exc:  # noqa: BLE001 - served as "could not be read", retried on the next read
                 detail = getattr(exc, "detail", None) or str(exc) or type(exc).__name__
                 _log.warning("desk_view_monitor_failed reason=%s", detail)
-                return await self._store(None, None, str(detail), keep=False)
-            if self.entry is not None and self.entry["monitor_version"] == meta.get("version") and meta.get("version"):
+                return await self._store(None, None, str(detail), keep=False, indices=self.indices())
+            indices = self.indices()
+            inputs = (meta.get("version"), _stamp_of(indices))
+            if self.entry is not None and self.entry["inputs"] == inputs and meta.get("version"):
                 return self.entry
-            entry = await self._store(result, meta, None, keep=True)
+            entry = await self._store(result, meta, None, keep=True, indices=indices, inputs=inputs)
             self._arm_refresh(result)
             return entry
 
-    async def _store(self, result, meta, error, keep: bool) -> dict:
+    async def _store(self, result, meta, error, keep: bool, indices=None, inputs=None) -> dict:
         started = time.perf_counter()
-        body = await asyncio.to_thread(desk_view.build, result, meta, error)
+        body = await asyncio.to_thread(desk_view.build, result, meta, error, indices)
         build_ms = round((time.perf_counter() - started) * 1000, 1)
         built_at = datetime.now(timezone.utc).isoformat()
         raw = json.dumps({**body, "built_at": built_at, "build_ms": build_ms}, separators=(",", ":")).encode()
         entry = {"body": raw, "etag": f'"desk-{body["version"]}"', "version": body["version"],
-                 "monitor_version": (meta or {}).get("version") if keep else None, "built_at": built_at,
+                 "inputs": inputs if keep else None, "built_at": built_at,
                  "build_ms": build_ms}
         self.stats["builds"] += 1
         old, self.entry = self.entry, entry
@@ -130,9 +133,14 @@ class DeskView:
         return await self.ensure()
 
 
-def build_router(monitor_snapshot, bus=None) -> APIRouter:
+def _stamp_of(indices) -> str | None:
+    """When the index answer was received (a new answer makes a new view)."""
+    return ((indices or {}).get("orchestrator") or {}).get("received_at") if isinstance(indices, dict) else None
+
+
+def build_router(monitor_snapshot, bus=None, indices=None) -> APIRouter:
     router = APIRouter()
-    view = DeskView(monitor_snapshot.latest, bus)
+    view = DeskView(monitor_snapshot.latest, bus, indices)
     router.desk_view = view
 
     @router.get("/api/ideas/desk/view")

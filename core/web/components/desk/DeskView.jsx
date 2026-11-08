@@ -15,7 +15,7 @@ import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {lastGoodText} from '@/lib/read-failure';
 import {ALERT_FOCUS_EVENT, focusFromSearch} from '@/components/alerts-global/alert-count';
 import DeskRows from './DeskRows';
-import {DESK_VIEW_KEY, DESK_VIEW_PATH, DESK_VIEW_POLL_MS, ageText, deskSections, focusRow, partLines, toneOf} from './desk-view-model';
+import {DESK_VIEW_KEY, DESK_VIEW_PATH, DESK_VIEW_POLL_MS, ageText, deskSections, focusRow, indexLine, kpiLine, partLines, toneOf} from './desk-view-model';
 import styles from './DeskView.module.css';
 
 /** The Desk view read (one cache entry; the data hub shares it between tabs and re-reads it on its change event). */
@@ -83,7 +83,13 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
   const list = !body ? (error ? <div data-testid="desk-read-error"><ReadError what="the Desk" lastGood={lastGoodText(updatedAt)} onRetry={onRetry} /></div>
     : <p role="status" data-testid="desk-loading">Reading the Desk…</p>)
     : <DeskRows sections={sections} now={now} selected={selected} onSelect={setSelected} head={head} />;
+  // round 2 (owner 8 Nov: more information, less text): one KPI line and one index line, numbers only, as served
+  const kpis = kpiLine(body), index = indexLine(body);
   return <div ref={rootRef} className={styles.root} data-testid="desk-view" data-version={body?.version || ''}>
+    {kpis.length || index.length ? <div className={styles.top} data-testid="desk-top">
+      {kpis.length ? <p className={styles.kpis} data-testid="desk-kpis">{kpis.map((k, i) => <span key={k.key} data-kpi={k.key}>{i ? ' · ' : ''}{k.text}</span>)}</p> : null}
+      {index.length ? <p className={styles.index} data-testid="desk-index">{index.map((x, i) => <span key={x.key} data-direction={x.direction || undefined}>{i ? ' | ' : ''}{x.text}</span>)}</p> : null}
+    </div> : null}
     <PageLayout label="Desk" list={list}><DeskCase row={row} now={now} /></PageLayout>
   </div>;
 }
