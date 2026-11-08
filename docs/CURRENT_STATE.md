@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `b2ef1973` | 8 Nov 04:37 IST | deploy/gate of b2ef1973, check passed |
-| broker | `b2ef1973` | 8 Nov 04:37 IST | deploy/gate of b2ef1973, check passed |
+| ai | `908afe37` | 8 Nov 09:44 IST | deploy/gate of 908afe37, check passed |
+| broker | `908afe37` | 8 Nov 09:44 IST | deploy/gate of 908afe37, check passed |
 | collector | `b2ef1973` | 8 Nov 07:54 IST | deploy collector b2ef1973, check passed |
-| ideas | `b2ef1973` | 8 Nov 04:37 IST | deploy/gate of b2ef1973, check passed |
-| jobs | `b2ef1973` | 8 Nov 04:37 IST | deploy/gate of b2ef1973, check passed |
-| market-data | `b2ef1973` | 8 Nov 04:37 IST | deploy/gate of b2ef1973, check passed |
-| trades | `b2ef1973` | 8 Nov 04:37 IST | deploy/gate of b2ef1973, check passed |
-| web | `9f472d2c` | 8 Nov 08:14 IST | deploy/gate of 9f472d2c, check passed |
+| ideas | `908afe37` | 8 Nov 09:44 IST | deploy/gate of 908afe37, check passed |
+| jobs | `908afe37` | 8 Nov 09:44 IST | deploy/gate of 908afe37, check passed |
+| market-data | `908afe37` | 8 Nov 09:44 IST | deploy/gate of 908afe37, check passed |
+| trades | `908afe37` | 8 Nov 09:44 IST | deploy/gate of 908afe37, check passed |
+| web | `908afe37` | 8 Nov 09:44 IST | deploy/gate of 908afe37, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 8 Nov 09:44 IST · `908afe37` · deployed, check passed · T-3243, T-3244
 - 8 Nov 08:14 IST · `9f472d2c` · deployed (web), check passed · T-3241, T-3242
 - 8 Nov 07:54 IST · `b2ef1973` · collector deployed, check passed · collector at b2ef1973; no ticket names this commit
 - 8 Nov 04:37 IST · `b2ef1973` · deployed, check passed · T-3226, T-3227, T-3228, T-3229, T-3231, T-3232, T-3233, T-3235
 - 8 Nov 03:36 IST · `741ed8c4` · deployed, check passed · T-3230
-- 7 Nov 16:05 IST · `d1a6a2eb` · deployed, check passed · T-3214, T-3215, T-3216, T-3217, T-3218, T-3219, T-3220, T-3221
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (98):
