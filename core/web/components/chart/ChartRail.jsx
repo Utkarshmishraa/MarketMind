@@ -7,7 +7,7 @@ import {SideNav, sideActive} from '@/components/ui/SideNav';
 import SideSection from '@/components/ui/SideSection';
 import {plain} from '@/lib/plain-words';
 import {Help} from './ChartCards';
-import {MANUAL_WATCH_ID} from './rail-model';
+import {MANUAL_WATCH_ID, MY_TRADES_ID} from './rail-model';
 import styles from './LiveChart.module.css';
 
 export function ChartRail({sections, selectedKey, onSelect, currentWatchItem, manualWatchMessage, onAddCurrentToWatch, onRemoveFromWatch}) {
@@ -38,7 +38,10 @@ export function ChartRail({sections, selectedKey, onSelect, currentWatchItem, ma
       title={sec.title} open={isOpen(sec)} onToggle={() => setOpened(o => ({...o, [sec.id]: !isOpen(sec)}))} headTestid="rail-head" foldCount={null}
       count={sec.loading || sec.error ? null : <span>{sec.items.length}</span>}>
       {sec.note ? <p className={styles.dim} data-rail-note="">{sec.note}</p> : null}
-      {sec.items.length === 0 ? (sec.error ? <p className={styles.reason} role="status" data-testid="rail-problem">{sec.empty}</p>
+      {sec.items.length === 0 ? (sec.id === MY_TRADES_ID
+        // My trades reads first: its reading, empty and failed lines take one row's height, so a leg arriving moves nothing
+        ? <div className={`ui-side-item ${styles.railItem}`} role="status" data-testid={sec.error ? 'rail-problem' : undefined}>
+          <span className={sec.error ? styles.reason : styles.railLabel}>{sec.empty}</span><small className={styles.dim}>{' '}</small></div>
         : <EmptyState title={sec.empty} today />) : rows(sec.items)}
       {sec.id === MANUAL_WATCH_ID ? <div className={styles.watchTools} data-testid="manual-watch-tools">
         {/* drawn from the first paint (disabled until a chart is chosen) so its arrival never moves the menu */}

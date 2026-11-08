@@ -79,10 +79,12 @@ describe('the chart route always renders the current chart v2', () => {
 // T-3272 Charts rebuild (owner 8 Nov 2026): the menu is My trades (the Tracker's legs: open first, then closed today), Manual
 // watch, Tonight's list and the research rules; the indices and the search are in the pick bar above the charts.
 describe('the menu: My trades first, then Manual watch and the evening lists; the indices in the pick bar', () => {
-  it('lists the open leg on top with side, quantity and state; a trade row opens its contract at once', () => {
+  it('lists the open leg on top with side, quantity and state; the legs closed today fold at the end; a trade row opens its contract at once', () => {
     const secs = railSections({ positions: [CLOSED_EQ, OPT], today: D });
-    expect(secs.map(s => s.id)).toEqual(['my-trades', 'manual-watch', 'tonight-list', 'research-fired']);
-    expect(secs[0].items.map(i => i.key)).toEqual(['trade:P1', 'trade:P0']);   // open first, then closed today
+    expect(secs.map(s => s.id)).toEqual(['my-trades', 'manual-watch', 'tonight-list', 'research-fired', 'closed-today']);
+    expect(secs[0].items.map(i => i.key)).toEqual(['trade:P1']);
+    expect(secs.at(-1)).toMatchObject({ open: false, items: [{ key: 'trade:P0', sub: 'BUY · 10 qty · closed' }] });
+    expect(railSections({ positions: [CLOSED_EQ], today: '2026-10-09' }).at(-1).items).toEqual([]);   // closed on another day
     expect(secs[0].items[0].sub).toBe('BUY · 130 qty · open');
     expect(railSelection(secs[0].items[0])).toMatchObject({ kind: 'trade', id: 'P1', symbol: 'NIFTY26O1325200CE', exchange: 'NFO' });
     expect(indexPicks().map(i => i.symbol)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY']);
@@ -92,10 +94,10 @@ describe('the menu: My trades first, then Manual watch and the evening lists; th
     expect(markup).toMatch(/data-testid="chart-pick-bar"[\s\S]*data-rail="indices"[\s\S]*Fin NIFTY[\s\S]*Midcap NIFTY[\s\S]*role="search"/);
     expect(markup).toMatch(/<section[^>]*data-rail="my-trades"[^>]*data-open="true"/);
     const rail = markup.slice(markup.indexOf('aria-label="Symbols"'));
-    expect(text(rail)).toMatch(/My trades 2 NIFTY 13th w OCT 25200 CE.*BUY · 130 qty · open.*Manual watch 0.*Add this chart/);
+    expect(text(rail)).toMatch(/My trades 1 NIFTY 13th w OCT 25200 CE.*BUY · 130 qty · open.*Manual watch 0.*Add this chart.*Closed today/);
     expect(rail).not.toMatch(/Search stocks|data-rail="indices"/);
   });
-  it('says it is reading, and a failed read says it could not be read, never "No trade today"', () => {
+  it('says it is reading, and a failed read says it could not be read, never "No open trade"', () => {
     const reading = railSections({ positions: [], positionsLoading: true })[0];
     expect(reading.empty).toBe('Reading your trades…');
     const failed = railSections({ positions: [], positionsError: 'HTTP 503' })[0];
@@ -104,7 +106,7 @@ describe('the menu: My trades first, then Manual watch and the evening lists; th
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
     const html = text(renderToStaticMarkup(<ChartsView {...viewProps(d, view, { sections: railSections({ positions: [], positionsError: 'HTTP 503' }) })} />));
     expect(html).toMatch(/My trades Your trades could not be read \(HTTP 503\)/);
-    expect(html).not.toMatch(/No trade today/);
+    expect(html).not.toMatch(/No open trade/);
   });
 });
 

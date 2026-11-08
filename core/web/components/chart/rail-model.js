@@ -1,6 +1,6 @@
-// Charts rebuild (owner 8 Nov 2026): the left menu of the Charts page, pure. My trades first (your open legs, then the
-// legs closed today, straight from the Tracker's positions read), then your manual watch list; tonight's list and the
-// research rules fired today follow (./evening-lists). The Desk's own lanes stay on the Desk. No fetch, no clock.
+// Charts rebuild (owner 8 Nov 2026): the left menu of the Charts page, pure. My trades first (your open legs, straight
+// from the Tracker's positions read), then your manual watch list; tonight's list and the research rules fired today
+// follow (./evening-lists), and the legs closed today last, folded. The Desk's own lanes stay on the Desk. No fetch, no clock.
 import {contractLabel, isOptionTrade} from './model';
 import {manualWatchKey} from './manual-watch';
 import {withEveningLists} from './evening-lists';
@@ -10,6 +10,7 @@ import {ownTradesFirst} from '@/lib/urgency';   // T-2196: My trades first, the 
 
 export const MY_TRADES_ID = 'my-trades';
 export const MANUAL_WATCH_ID = 'manual-watch';
+export const CLOSED_TODAY_ID = 'closed-today';
 
 const time = v => (Number.isFinite(Date.parse(v)) ? Date.parse(v) : 0);
 
@@ -22,14 +23,20 @@ export function tradeRow(leg) {
     option: isOptionTrade(leg)};
 }
 
-/** My trades: open legs newest first, then the legs closed today (the positions read lists today's closed legs). */
-export function myTradesSection(positions, {loading = false, error = '', today = null} = {}) {
+/** My trades: your open legs, newest first. */
+export function myTradesSection(positions, {loading = false, error = ''} = {}) {
   const legs = Array.isArray(positions) ? positions : [];
   const open = legs.filter(p => p.status === 'OPEN').sort((a, b) => time(b.opened_at) - time(a.opened_at));
+  const empty = error ? `Your trades could not be read (${error})` : loading ? 'Reading your trades…' : 'No open trade';
+  return {id: MY_TRADES_ID, title: 'My trades', open: true, items: open.map(tradeRow), empty, error: Boolean(error), loading};
+}
+
+/** The legs closed today (the positions read lists them), folded at the end of the menu so their arrival moves nothing. */
+export function closedTodaySection(positions, {today = null} = {}) {
+  const legs = Array.isArray(positions) ? positions : [];
   const shut = legs.filter(p => p.status === 'CLOSED' && (!today || istDateKey(new Date(time(p.closed_at))) === today))
     .sort((a, b) => time(b.closed_at) - time(a.closed_at));
-  const empty = error ? `Your trades could not be read (${error})` : loading ? 'Reading your trades…' : 'No trade today';
-  return {id: MY_TRADES_ID, title: 'My trades', open: true, items: [...open, ...shut].map(tradeRow), empty, error: Boolean(error), loading};
+  return {id: CLOSED_TODAY_ID, title: 'Closed today', open: false, items: shut.map(tradeRow), empty: 'No trade closed today'};
 }
 
 export function watchSection(items) {
@@ -37,10 +44,10 @@ export function watchSection(items) {
     items: (items || []).map(item => ({...item, kind: 'watch', selection: item, key: manualWatchKey(item)}))};
 }
 
-/** The whole menu: My trades, Manual watch, Tonight's list, Research rules fired today. */
+/** The whole menu: My trades, Manual watch, Tonight's list, Research rules fired today, then Closed today (folded). */
 export function railSections({positions, positionsLoading = false, positionsError = '', today = null, watch = [], plan, planError = false, loop, loopError = false}) {
-  return ownTradesFirst('chart', withEveningLists([myTradesSection(positions, {loading: positionsLoading, error: positionsError, today}), watchSection(watch)],
-    {plan, planError, loop, loopError}));
+  return ownTradesFirst('chart', [...withEveningLists([myTradesSection(positions, {loading: positionsLoading, error: positionsError}), watchSection(watch)],
+    {plan, planError, loop, loopError}), closedTodaySection(positions, {today})]);
 }
 
 /** The chart a menu row or an index button opens (a trade its leg; a saved or listed row its chart; an index itself). */

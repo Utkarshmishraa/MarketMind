@@ -50,7 +50,7 @@ describe('T-2547 Charts: honest empty states on every card', () => {
     expect(e.find(t => t.startsWith('No levels drawn'))).toMatch(/Switch a group on in the Lines menu/);
     expect(e.find(t => t.startsWith('No closed candle yet'))).toMatch(/Market closed/);
     expect(e.find(t => t.startsWith('No idea on this chart'))).toMatch(/Market closed/);
-    expect(e.find(t => t.startsWith('No trade today'))).toMatch(/Market closed/);
+    expect(text(html.split('data-rail="my-trades"')[1].split('</section>')[0])).toContain('No open trade');   // one row's height
     expect(html).toMatch(/data-testid="live-chart-empty"[^>]*><div[^>]*data-testid="empty-state"/);
     expect(e.find(t => /^No candles: the market is closed at the weekend/.test(t))).toMatch(/Next session/);
   });
