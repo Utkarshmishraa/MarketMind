@@ -177,7 +177,7 @@ def test_an_add_waits_for_its_fills_and_says_its_own_price_and_the_one_open_risk
 
 
 def test_every_closed_leg_says_how_it_closed(env):
-    from trades.personal_trades import close_kind_of
+    from trades.personal_config import close_kind_of
     tracker, up = env
     open_b(up, ltp=121.5)
     poll(tracker, up, NOW)

@@ -75,7 +75,7 @@ def effective_settings() -> dict[str, Any]:
     """T-1915: registry id -> the value this Tracker process acts on and where it came from (environment or the
     code's default). Safety settings only; no secret, path or account value."""
     from trades.lifecycle import quote_max_age_seconds
-    from trades.personal_trades import PersonalConfig
+    from trades.personal_config import PersonalConfig
     personal = PersonalConfig()
     rows = {"alerts.tracker_quote_age": ("TRACKER_QUOTE_MAX_AGE_SECONDS", quote_max_age_seconds(), "code default"),
             "alerts.personal_quote_age": ("PERSONAL_QUOTE_MAX_AGE_SECONDS", personal.quote_max_age_seconds,
@@ -112,7 +112,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
 
     async def monitor_quotes():
         from trades.monitor import poll_once, QuoteCache
-        from trades.personal_trades import quote_quiet_since
+        from trades.personal_config import quote_quiet_since
         cache = QuoteCache()   # T-374 (M-005): one quote per key per TTL, shared by every tracked item
         base=os.getenv('ORCHESTRATOR_API_BASE_URL','http://127.0.0.1:8001').rstrip('/')
         async with httpx.AsyncClient(timeout=4) as client:
@@ -260,7 +260,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     def _with_price_state(rows: list[dict]) -> list[dict]:
         """Each item with the Tracker's price-state word of its last observation ("market closed" off-market)."""
         from trades.monitor import price_state
-        from trades.personal_trades import quiet_since
+        from trades.personal_config import quiet_since
         now = datetime.now(timezone.utc)
         quiet = quiet_since(now, _personal.cfg)
         return [{**row, "price_state": price_state(row, now, quiet)} for row in rows]

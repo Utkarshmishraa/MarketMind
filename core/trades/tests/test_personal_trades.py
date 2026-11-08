@@ -267,7 +267,7 @@ def test_index_option_leg_gets_its_index_spot(index_setup, underlying, symbol, s
                                              ("RELIANCE", "RELIANCE")])
 def test_underlying_spot_name_is_the_shared_kite_index_map(alias, spot_name):
     from shared.contracts.kite_names import index_spot_name
-    from trades.personal_trades import _signal_engine_symbol
+    from trades.personal_config import _signal_engine_symbol
     assert index_spot_name(alias) == spot_name and _signal_engine_symbol(alias) == spot_name
 
 

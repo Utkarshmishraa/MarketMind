@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from trades import personal_trades as pt
+from trades import personal_config, personal_sync, personal_trades, personal_views
 from trades.personal_routes import personal_router
 from trades.storage import TradeRepository
 
@@ -34,7 +35,10 @@ def _one_pass(monkeypatch, tracker: pt.PersonalTracker) -> list:
         raise asyncio.CancelledError
 
     tracker.state.update(last_sync_at=datetime.now(timezone.utc).isoformat(), last_sync_status="DEGRADED")
-    monkeypatch.setattr(pt, "market_open", lambda now, cfg: (False, "MARKET_CLOSED_TODAY"))
+    # the tracker is split over modules (owner 9 Nov 2026): every module that calls it reads the patched one
+    for mod in (personal_config, personal_trades, personal_sync, personal_views):
+        if hasattr(mod, "market_open"):
+            monkeypatch.setattr(mod, "market_open", lambda now, cfg: (False, "MARKET_CLOSED_TODAY"))
     monkeypatch.setattr(tracker, "sync_once", fake_sync)
     monkeypatch.setattr(tracker, "deliver_pending", no_delivery)
     monkeypatch.setattr(pt.asyncio, "sleep", stop)

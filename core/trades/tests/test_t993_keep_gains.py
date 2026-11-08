@@ -16,7 +16,8 @@ import pytest
 
 from trades import keep_gains
 from trades.personal_migrations import ensure_personal_schema
-from trades.personal_trades import IST, PersonalTracker, session_day
+from trades.personal_trades import IST, PersonalTracker
+from trades.personal_config import session_day
 from trades.tests.test_personal_trades import NOW, fill, kite_row, run, scenario, setup, sync  # noqa: F401
 
 DAY = "2026-10-05"   # a Monday trading session (NOW = 10:00 IST that day)

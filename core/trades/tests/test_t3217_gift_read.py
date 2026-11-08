@@ -90,6 +90,6 @@ def test_the_positions_read_builds_the_read_per_leg(monkeypatch):
     monkeypatch.setattr(PersonalTracker, "_at_open_reader", Reader())
     monkeypatch.setattr(PersonalTracker, "_at_open_spots", Spots())
     items = [leg(id="pe", option_type="PE", underlying_ltp=25000.0, strike=25000.0, expiry="2026-11-10", ltp=110.0)]
-    block = PersonalTracker._at_open(None, items, NOW, {})
+    block = PersonalTracker._at_open(PersonalTracker.__new__(PersonalTracker), items, NOW, {})   # its class-level readers
     assert block["gift_read"]["state"] == "READ" and block["gift_read"]["record"]["this_side"]["right"] == 91
     assert items[0]["gift_read"]["effect"] == "WITH"

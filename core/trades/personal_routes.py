@@ -8,7 +8,8 @@ from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Query, Request, Response
 
-from trades.personal_trades import SOURCE, PersonalTracker
+from trades.personal_trades import PersonalTracker
+from trades.personal_config import SOURCE
 from trades.wire import conditional_json, conditional_wire, service_reader
 
 
