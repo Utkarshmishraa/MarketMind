@@ -153,3 +153,106 @@ export function headline(view) {
   const level = view.level in TONE ? view.level : 'check';
   return {tone: TONE[level], word: LEVEL_WORD[level], text: plainText(view.headline || ''), problems: list(view.problems).map(p => plainText(p.text))};
 }
+
+// T-3241 (owner 8 Nov 2026: the Storage view was one long narrow list beside a small settings box, half the page empty):
+// the page as cards in vertical columns, ranked by urgency. The service still decides every level and the order inside a
+// kind; this only sorts its rows into the few kinds a reader thinks in and puts the cards that need action first.
+/** The kinds of store, in the page's order when nothing needs action (one card each). */
+export const STORE_KINDS = Object.freeze([
+  {id: 'market', title: 'Market data'},
+  {id: 'decisions', title: 'Decisions and trades'},
+  {id: 'news', title: 'News and AI'},
+  {id: 'ops', title: 'Logs and running'},
+  {id: 'copies', title: 'Backups and disks'},
+]);
+/** a store's kind by its id (the survey's store registry ids) */
+export const STORE_KIND = Object.freeze({
+  'option-chain': 'market', 'live-ticks': 'market', instruments: 'market', 'market-data-archive': 'market',
+  'history-days-cache': 'market', 'quote-tapes': 'market', 'live-bars': 'market', 'tick-spool': 'market',
+  'minute-history': 'market', 'option-minute-bars': 'market', 'stock-candles': 'market', 'chart-candles': 'market',
+  'market-events': 'market', 'backtest-cache': 'market',
+  decisions: 'decisions', evidence: 'decisions', 'paper-ledger': 'decisions', trades: 'decisions', 'engine-signals': 'decisions',
+  'day-checks': 'decisions',
+  'ai-news': 'news', 'ai-knowledge': 'news', 'ai-app': 'news', 'server-news': 'news',
+  'operations-log': 'ops', 'operations-archive': 'ops', 'job-history': 'ops', 'session-exports': 'ops',
+  'upgrade-copies': 'copies',
+});
+/** a store the registry above does not name: its kind by the data volume it lives on, else running the system */
+const VOLUME_KIND = Object.freeze({
+  'insight-data-state': 'market', 'replay-data': 'market', 'server-candles': 'market',
+  'orchestrator-state': 'decisions', 'tracker-state': 'decisions', 'aiad-state': 'news',
+});
+/** Every setting is one card two columns wide, so its groups sit side by side (its layout value, kept here once). */
+export const SETTINGS_CARD_COLS = 2;
+
+const RANK = Object.freeze({act: 0, check: 1, ok: 2});
+/** service level -> the page's shared urgency (act now / watch / info) */
+export const URGENCY = Object.freeze({act: 'act', check: 'watch', ok: 'info'});
+const levelOf = v => (v in RANK ? v : 'check');
+const worstLevel = levels => levels.reduce((w, l) => (RANK[levelOf(l)] < RANK[w] ? levelOf(l) : w), 'ok');
+
+/** The kind (STORE_KINDS id) of one survey store. */
+export function storeKind(store) {
+  if (STORE_KIND[store?.id]) return STORE_KIND[store.id];
+  for (const v of list(store?.where)) if (VOLUME_KIND[v]) return VOLUME_KIND[v];
+  return 'ops';
+}
+
+/** A store row's short facts for its card face: days held, how long it is kept, growth a day (a few words each). */
+export function storeFacts(row) {
+  const held = row.held === '—' ? 'days unknown' : row.held === 'Not dated' ? 'not dated' : `${row.held} held`;
+  const kept = row.kept === 'Forever' ? 'kept forever' : row.kept === 'See rule' ? 'kept by its rule' : `kept ${row.kept.replace(/^Up to/, 'up to')}`;
+  return [
+    {key: 'held', text: held, title: row.range || undefined},
+    {key: 'kept', text: kept, title: row.settingTitle},
+    {key: 'growth', text: row.growth === '—' ? 'growth unknown' : `${row.growth} a day`},
+  ];
+}
+
+/**
+ * The "Act now" list: every copy, disk and store that is not OK, act now first, then check; inside a level copies,
+ * then disks, then stores, each in the service's order. Each item: its name, its word and the service's reason (the
+ * reason is the tooltip and the drawer, never the card face).
+ */
+export function actNowItems(view, now = Date.now()) {
+  if (!view) return [];
+  const items = [
+    ...list(view.backups).map(b => ({kind: 'backup', id: b.id, name: b.name, level: levelOf(b.level),
+      word: b.word || LEVEL_WORD[levelOf(b.level)], why: plainText(b.why || ''), when: backupWhen(b)})),
+    ...list(view.disks).map(d => ({kind: 'disk', id: d.id, name: d.name, level: levelOf(d.level),
+      word: LEVEL_WORD[levelOf(d.level)], why: plainText(d.why || ''), when: ''})),
+    ...storeRows(view, now).map(r => ({kind: 'store', id: r.id, name: r.name, level: r.level, word: r.word, why: r.why, when: '', row: r})),
+  ].filter(i => i.level !== 'ok');
+  return items.map((it, i) => ({...it, tone: TONE[it.level], order: i}))
+    .sort((a, b) => RANK[a.level] - RANK[b.level] || a.order - b.order)
+    .map(({order, ...it}) => it);
+}
+
+/**
+ * The store cards: one per kind that has a store (Backups and disks also when only copies or disks were read), each
+ * with its rows in the service's order (with their facts), total size, worst level and urgency; the cards that need
+ * action first, then the kinds' own order.
+ */
+export function storeGroups(view, now = Date.now()) {
+  if (!view) return [];
+  const stores = list(view.stores);
+  const rows = storeRows(view, now);
+  const byKind = new Map(STORE_KINDS.map(k => [k.id, {rows: [], bytes: 0}]));
+  rows.forEach((r, i) => {
+    const g = byKind.get(storeKind(stores[i]));
+    g.rows.push({...r, facts: storeFacts(r)});
+    g.bytes += num(stores[i].bytes) || 0;
+  });
+  const backups = backupRows(view), disks = diskRows(view);
+  return STORE_KINDS.map((k, order) => {
+    const {rows: kindRows, bytes} = byKind.get(k.id);
+    const copies = k.id === 'copies';
+    if (!kindRows.length && !(copies && (backups.length || disks.length))) return null;
+    const level = worstLevel([...kindRows.map(r => r.level),
+      ...(copies ? [...list(view.backups).map(b => b.level), ...list(view.disks).map(d => d.level)] : [])]);
+    return {id: k.id, title: k.title, level, urgency: URGENCY[level], rows: kindRows, size: sizeText(bytes),
+      ...(copies ? {backups, disks} : {}), order};
+  }).filter(Boolean)
+    .sort((a, b) => RANK[a.level] - RANK[b.level] || a.order - b.order)
+    .map(({order, ...g}) => g);
+}
