@@ -12,7 +12,7 @@
 .table th:first-child, .table td:first-child, .table th:nth-child(2), .table td:nth-child(2) { text-align: left; }
 .table thead th { color: var(--muted); font-weight: 600; }
 .table tbody tr:hover { background: var(--panel2); }
-.open { all: unset; cursor: pointer; font-weight: 600; font-size: var(--f14); color: var(--text); white-space: normal; }
+.open { all: unset; cursor: pointer; font-weight: 600; font-size: var(--f14); color: var(--text); white-space: nowrap; }
 .open:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .fig[data-tone='gain'] { color: var(--up); font-weight: 700; }
 .fig[data-tone='loss'] { color: var(--down); font-weight: 700; }
