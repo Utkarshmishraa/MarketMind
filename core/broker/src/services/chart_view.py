@@ -24,6 +24,7 @@ from typing import Any, Awaitable, Callable
 
 import httpx
 
+from shared.contracts.market_data_client import base_url as market_data_url   # T-2643: the one market-data URL rule
 from shared.observability.step_timing import StepTimer
 
 # how long a prepared part answers from memory before it is refreshed (seconds). The page reads a chart just after each
@@ -208,7 +209,7 @@ async def chart_view(symbol: str, interval: str, range_key: str = "1D", *, excha
         if not oi_sym:
             return None
         async def build():
-            return await fetch_json(_base("INSIGHT_DATA_BASE_URL", "http://127.0.0.1:8004") + OI_PATH.format(symbol=oi_sym))
+            return await fetch_json(market_data_url() + OI_PATH.format(symbol=oi_sym))
         try:
             return {"status": AVAILABLE, "reason": "", "symbol": oi_sym, "body": await part("oi", (oi_sym,), build)}
         except Exception as exc:
