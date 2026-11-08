@@ -28,7 +28,6 @@ entries:
   - {<<: *intro, family: STAGED_BREAKDOWN}
   - {<<: *intro, family: INTRADAY_BREAKOUT, to_version: intraday-v1@e3e3eecd2f54}
   - {<<: *intro, family: INTRADAY_BREAKDOWN, to_version: intraday-v1@e3e3eecd2f54}
-  - {<<: *intro, family: INDEX_LEVELS, to_version: index-levels-v1@62eab159aa3b}
   - {<<: *intro, family: BREAKOUT, to_version: equity-breakout-v1@effe1b302847}
   - {<<: *intro, family: PULLBACK, to_version: equity-pullback-v1@e99044834d18}
   - {<<: *intro, family: POSITIONAL_FOLLOWUP, to_version: positional-followup-v1@f0bebe3bb131}
