@@ -1,6 +1,6 @@
 // T-610 / T-1403 P8: the SIMULATED Charts fixtures (trades, journal, ideas, candles, price stream) shared by the chart
 // specs (t610-live-chart-layout, t1394-charts). Every backend request is answered here; anything unmocked fails closed.
-import {expect, type Page} from '@playwright/test';
+import {type Page} from '@playwright/test';
 import {mockShell} from './shell-fixtures';
 
 export const AT = '2026-10-08T11:41:58+05:30';   // Thursday 8 Oct 2026, a CAS-era trading day, mid-session
@@ -45,42 +45,14 @@ export const IDEAS = [{idea_id: 'I1', symbol: 'HDFCBANK', kind: 'EQUITY', status
 {idea_id: 'YESTERDAY', symbol: 'OLDWATCH', kind: 'EQUITY', status: 'WATCH_ONLY', opened_session: '2026-10-07',
   events: [{type: 'WATCHLIST', at: new Date(Date.parse('2026-10-07T11:20:00+05:30')).toISOString()}]}];
 
-/**
- * T-1510: the Desk's list reads (GET /monitor?view=desk, /inbox, /session/mode), SIMULATED: your OPEN legs are the
- * monitor's active rows and every live OPTION idea with a contract is a pending entry card the server judged TAKE
- * (desk_action, T-2111: Ready to take, with its Why take line), as the Desk shows them. Other /monitor views fall through
- * to the shell's own fixtures.
- */
-export const TAKE_WHY = 'backtest, time window, liquidity and risk checks pass (SIMULATED)';
-export function deskMonitor({positions = [], ideas = []}: {positions?: any[]; ideas?: any[]}) {
-  const live = ideas.filter(i => i.kind === 'OPTION' && i.contract?.tradingsymbol && i.status === 'ACTIVE');
-  return {view: 'desk', mode: 'LIVE', as_of: new Date().toISOString(), config: {}, alerts: [],
-    active: positions.filter(p => p.status === 'OPEN').map(p => ({key: p.id, position_id: p.id, tradingsymbol: p.tradingsymbol, name: p.display_name,
-      exchange: p.exchange, side: p.side, option_type: p.option_type, quantity: p.quantity, avg_price: p.avg_price, ltp: p.ltp, opened_at: p.opened_at})),
-    waiting: [],
-    queue: {items: live.map(i => ({event_id: `E-${i.idea_id}`, status: 'PENDING_APPROVAL', category: 'IDEA', event_at: i.entry_at,
-      desk_action: 'TAKE', why_take: TAKE_WHY,
-      payload: {idea_id: i.idea_id, event_type: 'ACTIVATED', symbol: i.symbol, side: 'BUY', contract: {...i.contract, underlying: i.underlying || i.symbol}}})),
-    blocked: [], held: [], hard_to_exit: [], notices: [], watch: []}};
-}
-export async function mockDeskList(page: Page, src: {positions?: any[]; ideas?: any[]}) {
-  const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
-  await page.route('**/api/ideas/monitor*', route => (new URL(route.request().url()).searchParams.get('view') === 'desk'
-    ? route.fulfill(json(deskMonitor(src))) : route.fallback()));
-  await page.route('**/api/ideas/inbox*', route => route.fulfill(json({items: []})));
-  await page.route('**/api/ideas/session/mode*', route => route.fulfill(json({mode: 'LIVE'})));
-}
-/** Opens a Desk-list row on the Charts rail by its text, in one lane (desk-active = My trades, desk-decide = Ready to take, desk-watch = Watch only ...). */
-export async function openDeskRow(page: Page, text: string, laneId = 'desk-decide') {
-  const lane = page.locator(`nav[aria-label="Symbols"] section[data-rail="${laneId}"]`);   // Part 9: a SideNav section
-  await expect(lane).toBeAttached({timeout: 30_000});
-  if ((await lane.getAttribute('data-open')) !== 'true') await lane.locator(':scope > [data-testid="rail-head"]').click();
-  const button = lane.locator('button').filter({hasText: text}).first();
-  await button.click();
-}
-
 export async function mockBackends(page: Page, requestedHistory: Array<{symbol: string | null; exchange: string | null; interval?: string | null}> = []) {
   const json = (body: unknown, status = 200) => ({status, contentType: 'application/json', body: JSON.stringify(body)});
+  // T-3272: the page opens on the chart this browser looked at last: the open leg P1 (a spec that asks for another
+  // chart sets its own link or clears it)
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('marketmind.chart.last.v1')) localStorage.setItem('marketmind.chart.last.v1', JSON.stringify({kind: 'trade', id: 'P1',
+      key: 'trade:P1', symbol: 'NIFTY26O1325200CE', exchange: 'NFO', label: 'NIFTY 13th w OCT 25200 CE (fixture)'}));
+  });
   await page.addInitScript(() => {
     const browser = window as any;
     browser.__miaSseUrls = [];
@@ -112,21 +84,30 @@ export async function mockBackends(page: Page, requestedHistory: Array<{symbol: 
   // fixture data, not "not readable yet"; everything else not mocked below is refused (registered first, specific routes win)
   await mockShell(page, {});
   await page.route('**/api/trades/personal/positions*', route => route.fulfill(json({items: POSITIONS})));
-  await page.route('**/api/ideas/list*', route => {
-    const session = new URL(route.request().url()).searchParams.get('session');
-    // T-1752: the Desk list reads session=latest&carry=true (the fixture's one session plus its open ideas: all of them)
-    const items = session && session !== 'latest' ? IDEAS.filter(idea => idea.opened_session === session) : IDEAS;
-    return route.fulfill(json({mode: 'LIVE', items}));
-  });
   await page.route('**/api/ideas/events', route => route.fulfill({status: 200, contentType: 'text/event-stream', body: ': connected\n\n'}));
-  await mockDeskList(page, {positions: POSITIONS, ideas: IDEAS});
-  await page.route('**/api/broker/kite/trade-journal*', route => route.fulfill(json(JOURNAL)));
+  const history = (symbol: string) => {
+    const option = /\d(CE|PE)$/.test(symbol);
+    return {symbol, source: 'fixture', is_index: !option && symbol.includes('NIFTY'),
+      candles: option ? candles(112, 1.2) : candles(25080, 9), levels: option ? {} : {pdh: 25201, pdl: 25061}};
+  };
   await page.route('**/api/broker/zerodha/candles/history*', route => {
     const query = new URL(route.request().url()).searchParams;
     const symbol = query.get('symbol') || 'NIFTY';
     requestedHistory.push({symbol: query.get('symbol'), exchange: query.get('exchange'), interval: query.get('interval')});
-    const option = /\d(CE|PE)$/.test(symbol);
-    return route.fulfill(json({symbol, source: 'fixture', is_index: !option && symbol.includes('NIFTY'),
-      candles: option ? candles(112, 1.2) : candles(25080, 9), levels: option ? {} : {pdh: 25201, pdl: 25061}}));
+    return route.fulfill(json(history(symbol)));
+  });
+  // T-3272: the Charts page's one chart view read (candles, the pair's underlying, the ideas on it, the fills on /mine)
+  await page.route(url => /\/api\/broker\/zerodha\/chart\/view(\/mine)?$/.test(url.pathname), route => {
+    const url = new URL(route.request().url());
+    const q = url.searchParams;
+    const symbol = q.get('symbol') || 'NIFTY', under = q.get('underlying') || '';
+    requestedHistory.push({symbol, exchange: q.get('exchange'), interval: q.get('interval')});
+    if (under) requestedHistory.push({symbol: under, exchange: q.get('underlying_exchange'), interval: q.get('interval')});
+    const names = new Set([symbol, under].filter(Boolean));
+    const ideas = IDEAS.filter((i: any) => names.has(String(i.symbol || i.underlying || '').toUpperCase()) || names.has(String(i.contract?.tradingsymbol || '').toUpperCase()));
+    const mine = url.pathname.endsWith('/mine');
+    return route.fulfill(json({symbol, chart: {...history(symbol), range_start: history(symbol).candles[0]?.time ?? null}, underlying: under ? {status: 'AVAILABLE', reason: '', ...history(under)} : null,
+      alerts: {status: 'AVAILABLE', reason: '', items: ideas},
+      journal: mine ? {status: JOURNAL.status, reason: '', items: (JOURNAL.items || []).filter((f: any) => f.symbol === symbol)} : null, oi: null}));
   });
 }

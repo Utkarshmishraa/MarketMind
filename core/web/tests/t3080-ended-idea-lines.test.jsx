@@ -8,7 +8,7 @@ import {ideaIsLive, ideaLevelsFor} from '@/lib/chart-history';
 import {paneLevels} from '../components/chart/pairing';
 import {findIdea, quickLevels} from '../components/chart/quick-view-model';
 import {quickContract} from '../components/chart/quick-contract';
-import {tradeLines} from '../components/chart/model';
+import { tradeLines } from '../components/chart/trade-marks';
 import {priceLadder} from '../components/personal/plain';
 import {ruleLevels} from '../components/personal/model';
 import {plainCode, plainText, ruleStopOn} from '../lib/ui-core/plain-words.js';

@@ -344,7 +344,7 @@ export const RETIRED_COPIES: Array<[string, string, string]> = [
   ['components/dashboard/model.js', 'breadthView', 'M13: lib/market-day.js breadthView'],
   ['components/dashboard/model.js', 'fromOpen', 'M13: lib/market-day.js fromOpen'],
   ['components/chart/chart-kpis.js', 'sessionOf', 'M13: lib/market-day.js candleSession'],
-  ['components/chart/LiveChartView.jsx', 'sessionFacts', 'M13: lib/market-day.js candleSession'],
+  ['components/chart/ChartsView.jsx', 'sessionFacts', 'M13: lib/market-day.js candleSession'],
   ['lib/desk-logic/desk-rows.js', 'positionLevels', 'M7: lib/position-levels.js positionLevels'],
   ['lib/item-levels.js', 'levelsOfItem', 'M7: lib/position-levels.js levelsOfItem'],
   ['components/market-insight/model.js', 'wallsSummary', 'M9: lib/option-context.js wallsSummary on chainWalls'],

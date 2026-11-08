@@ -6,10 +6,8 @@ import { coarseDuration } from '@/lib/ui-core/age.js';
 import { phaseAt, sessionTimes } from '@/lib/session-phase';
 import { eraFor, hmText } from '@/lib/market-calendar';
 import { computeIndicators } from './indicators';
-import {
-  ageState, closedCandles, closedDayNote, closeKnownMinFor, closeMarks, dataAsOf, emptyState, fillMarkers, fillsForTrade, freezeWindow, freezeZones,
-  indicatorRules, isIndexSymbol, isIntraday, istDate, legendLine, UNDERLYING_FROZEN_NOTE,
-} from './model';
+import { ageState, closedCandles, closedDayNote, closeKnownMinFor, closeMarks, dataAsOf, emptyState, freezeWindow, freezeZones, indicatorRules, isIndexSymbol, isIntraday, istDate, legendLine, UNDERLYING_FROZEN_NOTE } from './model';
+import { fillMarkers, fillsForTrade } from './trade-marks';
 import { paneLevels } from './pairing';
 
 const SPOT_CLOSED = new Set(['EARLY', 'PREOPEN', 'POSTAUCTION', 'CLOSED', 'HOLIDAY', 'WEEKEND']);

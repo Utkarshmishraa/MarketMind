@@ -3,16 +3,16 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
-import ChartSwitch from '../components/chart/ChartSwitch.jsx';
+import ChartsPage from '../components/chart/ChartsPage.jsx';
 import { liveBucketTime, liveIntervalSeconds, nextLiveCandle } from '../components/chart/live-candle.js';
-import { LiveChartView } from '../components/chart/LiveChartView.jsx';
+import { ChartsView } from '../components/chart/ChartsView.jsx';
 import { ChartZoom } from '../components/chart/ChartZoom.jsx';
 import { deriveChart } from '../components/chart/derive.js';
 import { drawnLines, SHOW_DEFAULT } from '../components/chart/display.js';
 import { computeIndicators, ema } from '../components/chart/indicators.js';
-import {
-  ageState, chartAriaLabel, defaultSelection, emptyState, fillMarkers, fillsForTrade, historyQuery, historyRequest, inFreeze, indexPicks, isKiteReason, railModel, resolveView, timeframeButtons, tradeLines,
-} from '../components/chart/model.js';
+import { ageState, chartAriaLabel, emptyState, historyQuery, historyRequest, inFreeze, isKiteReason, resolveView, timeframeLabel } from '../components/chart/model.js';
+import { fillMarkers, fillsForTrade, tradeLines } from '../components/chart/trade-marks.js';
+import { indexPicks, railSections, railSelection } from '../components/chart/rail-model.js';
 import { stepCrosshairIndex } from '../lib/chart-interaction.js';
 import { pairForTrade, resolvePair } from '../components/chart/pairing.js';
 import { LEVEL_GROUPS_DEFAULT, ideaLevelsFor } from '../lib/chart-history.js';
@@ -67,42 +67,44 @@ const JOURNAL = {
 
 describe('the chart route always renders the current chart v2', () => {
   it('ignores retired v1 query links and renders the current chart', () => {
-    const html = renderToStaticMarkup(<ChartSwitch query="v1" config={config} />);
+    const html = renderToStaticMarkup(<ChartsPage query="v1" config={config} />);
     expect(html).toMatch(/data-testid="chart"/);
     expect(html).not.toMatch(/data-testid="chart-v1"/);
-    expect(text(html)).toMatch(/Research and monitoring only; not a buy or sell signal/);
+    expect(text(html)).toMatch(/Research only; not a buy or sell signal/);
     expect(text(html)).not.toMatch(/buy signal|sell signal(?!\.)/i);
     expect(html).not.toContain('Back to the current chart');
   });
 });
 
-// T-1510: the rail is the Desk's lanes (t1510-desk-list.test.js proves they are the Desk's); T-2196 (owner 29 Oct: "My
-// trades comes at the bottom — it should be on top"): My trades leads. T-2340: the indices and the search are in the pick
-// bar above the charts, not in the rail
-describe('the rail: My trades first, then the rest of the Desk list; the indices in the pick bar', () => {
-  it('renders My trades on top, then the other Desk lanes; the pick bar has Fin NIFTY and Midcap NIFTY; opens on your newest open trade', () => {
-    const desk = [{ id: 'desk-active', lane: 'active', title: 'My trades', open: true, items: [{ key: 'trade:P1', kind: 'trade', id: 'P1', label: 'NIFTY 13th w OCT 25200 CE' }] },
-      { id: 'desk-done', lane: 'done', title: 'Done today', open: false, empty: 'No idea has ended today.', items: [] }];
-    const secs = railModel({ desk });
-    expect(secs.map(s => s.id)).toEqual(['desk-active', 'desk-done']);   // T-2340 old code: desk-active, indices, ...
+// T-3272 Charts rebuild (owner 8 Nov 2026): the menu is My trades (the Tracker's legs: open first, then closed today), Manual
+// watch, Tonight's list and the research rules; the indices and the search are in the pick bar above the charts.
+describe('the menu: My trades first, then Manual watch and the evening lists; the indices in the pick bar', () => {
+  it('lists the open leg on top with side, quantity and state; a trade row opens its contract at once', () => {
+    const secs = railSections({ positions: [CLOSED_EQ, OPT], today: D });
+    expect(secs.map(s => s.id)).toEqual(['my-trades', 'manual-watch', 'tonight-list', 'research-fired']);
+    expect(secs[0].items.map(i => i.key)).toEqual(['trade:P1', 'trade:P0']);   // open first, then closed today
+    expect(secs[0].items[0].sub).toBe('BUY · 130 qty · open');
+    expect(railSelection(secs[0].items[0])).toMatchObject({ kind: 'trade', id: 'P1', symbol: 'NIFTY26O1325200CE', exchange: 'NFO' });
     expect(indexPicks().map(i => i.symbol)).toEqual(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY']);
     const view = resolveView({ kind: 'trade', id: 'P1' }, [OPT]);
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
-    const markup = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { sections: secs, indices: indexPicks() })} />);
+    const markup = renderToStaticMarkup(<ChartsView {...viewProps(d, view, { sections: secs, indices: indexPicks() })} />);
     expect(markup).toMatch(/data-testid="chart-pick-bar"[\s\S]*data-rail="indices"[\s\S]*Fin NIFTY[\s\S]*Midcap NIFTY[\s\S]*role="search"/);
-    expect(markup).toMatch(/<section[^>]*data-rail="desk-active"[^>]*data-open="true"/);
-    expect(markup).not.toMatch(/<section[^>]*data-rail="desk-done"[^>]*data-open="true"/);   // a footer lane starts folded, as on the Desk
+    expect(markup).toMatch(/<section[^>]*data-rail="my-trades"[^>]*data-open="true"/);
     const rail = markup.slice(markup.indexOf('aria-label="Symbols"'));
-    // Part 9: a folded lane (Done today) shows its head and count only (the one left menu's fold); its rows open with it
-    expect(text(rail)).toMatch(/My trades 1 NIFTY 13th w OCT 25200 CE.*Add current chart to manual watch.*Done today 0/);
-    expect(text(rail)).not.toContain('No idea has ended today');
+    expect(text(rail)).toMatch(/My trades 2 NIFTY 13th w OCT 25200 CE.*BUY · 130 qty · open.*Manual watch 0.*Add this chart/);
     expect(rail).not.toMatch(/Search stocks|data-rail="indices"/);
-    // until the Desk list answers, the top lane says it is reading (never "No open trades.")
-    const reading = text(renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { sections: railModel({ desk: [{ ...desk[0], items: [] }, desk[1]] }), listLoading: true })} />));
-    expect(reading).toMatch(/My trades.*Reading your trades….*Loading the Desk list…/);
-    expect(reading).not.toMatch(/Done today/);
-    expect(defaultSelection([CLOSED_EQ, OPT, { ...OPT, id: 'P2', opened_at: iso('10:00:00') }])).toEqual({ kind: 'trade', id: 'P1' });
-    expect(defaultSelection([CLOSED_EQ])).toEqual({ kind: 'index', symbol: 'NIFTY' });
+  });
+  it('says it is reading, and a failed read says it could not be read, never "No trade today"', () => {
+    const reading = railSections({ positions: [], positionsLoading: true })[0];
+    expect(reading.empty).toBe('Reading your trades…');
+    const failed = railSections({ positions: [], positionsError: 'HTTP 503' })[0];
+    expect(failed.empty).toBe('Your trades could not be read (HTTP 503)');
+    const view = resolveView({ kind: 'index', symbol: 'NIFTY' }, []);
+    const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
+    const html = text(renderToStaticMarkup(<ChartsView {...viewProps(d, view, { sections: railSections({ positions: [], positionsError: 'HTTP 503' }) })} />));
+    expect(html).toMatch(/My trades Your trades could not be read \(HTTP 503\)/);
+    expect(html).not.toMatch(/No trade today/);
   });
 });
 
@@ -115,7 +117,7 @@ describe('T-1919 Charts stock search in the pick bar', () => {
   const view = resolveView({ kind: 'index', symbol: 'NIFTY' }, []);
   const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
   const bar = stockValue => {
-    const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { stockValue, stockChoices: UNIVERSE, indices: indexPicks() })} />);
+    const html = renderToStaticMarkup(<ChartsView {...viewProps(d, view, { stockValue, stockChoices: UNIVERSE, indices: indexPicks() })} />);
     return html.slice(html.indexOf('data-testid="chart-pick-bar"'), html.indexOf('</form>', html.indexOf('data-testid="chart-pick-bar"')));
   };
   it('the search is in the pick bar above the charts; with no text no list is open', () => {
@@ -132,9 +134,9 @@ describe('T-1919 Charts stock search in the pick bar', () => {
     expect(text(ul)).not.toContain('INFY');
   });
   it('a pick opens that stock and empties the search (the list closes); the universe is a read-only GET', () => {
-    const chart = readFileSync(path.join(here, '../components/chart/LiveChart.jsx'), 'utf8');
-    expect(chart).toMatch(/onStockPick=\{sym => \{ setStock\(''\); setSelection\(\{kind: 'stock', symbol: sym\}\); \}\}/);
-    expect(chart).toMatch(/stockChoices=\{tickerUniverse\.data\?\.items \|\| \[\]\}/);
+    const chart = readFileSync(path.join(here, '../components/chart/ChartsPage.jsx'), 'utf8');
+    expect(chart).toMatch(/onStockPick=\{sym => \{ setStock\(''\); choose\(\{kind: 'stock', symbol: sym\}\); \}\}/);
+    expect(chart).toMatch(/stockChoices=\{tickers\.data\?\.items \|\| \[\]\}/);
     expect(chart).toMatch(/useDataset\('tickerUniverse'\)/);
   });
 });
@@ -166,7 +168,7 @@ describe('Kite WebSocket chart bars', () => {
 
 function viewProps(d, view, extra = {}) {
   const noop = () => {};
-  return { d, view, sections: railModel({}), selectedKey: '', range: '1D', timeframe: '5minute', basis: view.basis === 'underlying' ? 'underlying' : 'premium',
+  return { d, view, sections: railSections({ positions: [] }), selectedKey: '', range: '1D', timeframe: '5minute', basis: view.basis === 'underlying' ? 'underlying' : 'premium',
     indOn: CHART_INDICATORS_DEFAULT, groupsOn, loading: false, note: '', readout: '', showTable: false, symbolIdeas: [], stockValue: '',
     onSelect: noop, onStockChange: noop, onStockSubmit: noop, onBasis: noop, onRange: noop, onTimeframe: noop, onRefresh: noop, onFocusLevel: noop,
     onToggleTable: noop, onToggle: noop, chartSlot: <div />, ...extra };
@@ -177,19 +179,19 @@ describe('owner 6 Nov: zoom buttons, the trend line in words, no "invalidation" 
   const d = deriveChart({ payload: payloadOf(candles5m('11:45:00'), { is_index: true }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
   const idea = { id: 7, symbol: 'NIFTY', kind: 'OPTION', status: 'ACTIVE', underlying_invalidation: 24514.2, contract: { display_name: 'NIFTY 17th w NOV 24500 CE' } };
   it('one zoom in / zoom out / fit set on the chart; the fit button says it goes back to the default view', () => {
-    const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { chartSlot: <div><ChartZoom onZoom={() => {}} /></div> })} />);
+    const html = renderToStaticMarkup(<ChartsView {...viewProps(d, view, { chartSlot: <div><ChartZoom onZoom={() => {}} /></div> })} />);
     for (const id of ['live-chart-zoom-in', 'live-chart-zoom-out', 'live-chart-zoom-fit']) expect(html.split(`data-testid="${id}"`)).toHaveLength(2);   // old code: none
     expect(html).toContain('aria-label="Back to the default view"');
   });
   it('the reason shows under the chart when there is no current line, and goes when trend lines are off', () => {
     const none = { ...d, trend: { lines: [], reason: 'No current trend line yet: test.', notes: [] } };
-    expect(renderToStaticMarkup(<LiveChartView {...viewProps(none, view)} />)).toMatch(/data-testid="live-chart-trend-note"[^>]*>.*No current trend line yet/);
-    expect(renderToStaticMarkup(<LiveChartView {...viewProps(none, view, { groupsOn: { ...groupsOn, trend: false } })} />)).not.toContain('live-chart-trend-note');
+    expect(renderToStaticMarkup(<ChartsView {...viewProps(none, view)} />)).toMatch(/data-testid="live-chart-trend-note"[^>]*>.*No current trend line yet/);
+    expect(renderToStaticMarkup(<ChartsView {...viewProps(none, view, { groupsOn: { ...groupsOn, trend: false } })} />)).not.toContain('live-chart-trend-note');
   });
   it('Past ideas and the Trade levels list use plain words and name the contract', () => {
     const lines = ideaLevelsFor('NIFTY', [idea]);
-    const html = renderToStaticMarkup(<LiveChartView {...viewProps({ ...d, lines }, view, { symbolIdeas: [idea], shownLines: lines })} />);
-    expect(text(html)).toContain('stop on the underlying 24,514.20 · NIFTY 17th w NOV 24500 CE');
+    const html = renderToStaticMarkup(<ChartsView {...viewProps({ ...d, lines }, view, { symbolIdeas: [idea], shownLines: lines })} />);
+    expect(text(html)).toContain('stop 24,514.20 · NIFTY 17th w NOV 24500 CE');
     expect(text(html)).toContain('Idea stop 24,514.2 · NIFTY 17th w NOV 24500 CE');
     expect(html).toContain('title="Stop on NIFTY for idea NIFTY 17th w NOV 24500 CE; not your trade"');
     expect(text(html)).not.toMatch(/invalidation/i);   // old code: 'invalidation 24,514.20 (underlying)'
@@ -201,7 +203,7 @@ describe('indicators: no volume and no VWAP on any index series; closed candles 
   it('index quick switches carry one plain reason and no repeated paragraph', () => {
     const view = resolveView({ kind: 'index', symbol: 'NIFTY' }, []);
     const d = deriveChart({ payload: payloadOf(cs, { is_index: true }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
-    const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view)} />);
+    const html = renderToStaticMarkup(<ChartsView {...viewProps(d, view)} />);
     for (const id of ['vwap', 'volume']) {
       expect(html).toMatch(new RegExp(`data-ind="${id}"[^>]*aria-disabled="true"[^>]*title="[^"]*: indices have no traded volume"`));   // T-2340: "<label>: <reason>"
     }
@@ -255,8 +257,8 @@ describe('the closing-auction freeze (schedule era NSE-CAS-2026-08)', () => {
       expect(d.zones[0]).toMatchObject({ start: sec('15:15:00'), end: now, endsAtNow: true, officialKnown: false, startText: '15:15', endText: '15:35' });
       expect(d.closed.filter(c => inFreeze(c, d.zones)).map(c => c.time)).toEqual([sec('15:15:00'), sec('15:20:00')]);   // 15:25 has no candle yet
       expect(d.age.tone).toBe('FROZEN');
-      const html = text(renderToStaticMarkup(<LiveChartView {...viewProps(d, view)} />));
-      expect(html).toMatch(/FROZEN 15:15–now \(closing auction/);
+      const html = text(renderToStaticMarkup(<ChartsView {...viewProps(d, view)} />));
+      expect(html).toMatch(/Frozen 15:15–now: closing auction/);
     }
   });
   it('after 15:35 marks the official close apart from the last continuous price', () => {
@@ -266,7 +268,7 @@ describe('the closing-auction freeze (schedule era NSE-CAS-2026-08)', () => {
     const titles = d.lines.map(l => l.title);
     expect(titles.some(t => t.startsWith('LAST CONTINUOUS 15:15'))).toBe(true);
     expect(titles.some(t => t.startsWith('OFFICIAL CLOSE 15:35'))).toBe(true);
-    expect(text(renderToStaticMarkup(<LiveChartView {...viewProps(d, view)} />))).toMatch(/official close 15:35 · last continuous 15:15/);
+    expect(text(renderToStaticMarkup(<ChartsView {...viewProps(d, view)} />))).toMatch(/Closing auction 15:15–15:35: hatched candles/);
   });
   it('option premium keeps trading (no zone) but says the underlying cannot be checked; no zone before the CAS era', () => {
     const prem = deriveChart({ payload: payloadOf(cs), timeframe: '5minute', nowSec: sec('15:22:00'), config, view: resolveView({ kind: 'trade', id: 'P1' }, [OPT], 'premium'), groupsOn });
@@ -285,17 +287,14 @@ describe('the closing-auction freeze (schedule era NSE-CAS-2026-08)', () => {
   });
 });
 
-describe('timeframes: the code matrix, the disabled reason as visible text', () => {
-  it('uses RANGE_TIMEFRAMES and labels 1W as built from daily', () => {
-    const one = timeframeButtons('1D');
-    expect(one.filter(t => t.ok).map(t => t.id)).toEqual(['minute', '5minute', '15minute', '60minute']);
-    expect(one.find(t => t.id === 'week').label).toBe('1W (built from daily)');
-    expect(timeframeButtons('MAX').filter(t => t.ok).map(t => t.id)).toEqual(['day', 'week']);
+describe('timeframes: one switch offers every timeframe', () => {
+  it('labels 1W as built from daily', () => {
+    expect(timeframeLabel('week')).toBe('1W (built from daily)');
   });
   it('T-1510: one timeframe switch offers every timeframe (one the range cannot give switches the range, and says so); T-2340: no More menu', () => {
     const view = resolveView({ kind: 'index', symbol: 'NIFTY' }, []);
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00'), { is_index: true }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
-    const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view)} />);
+    const html = renderToStaticMarkup(<ChartsView {...viewProps(d, view)} />);
     expect(html).toMatch(/<select[^>]*aria-label="Timeframe"/);
     expect(html).not.toMatch(/<option[^>]*disabled/);
     expect(html).toMatch(/<option value="week">1W<\/option>/);
@@ -309,8 +308,7 @@ describe('timeframes: the code matrix, the disabled reason as visible text', () 
     expect(html.match(/data-ind="vwap"/g)).toHaveLength(1);   // no control offered twice
     expect(html).toContain('data-testid="live-chart-session-facts"');
     expect(html).not.toMatch(/data-testid="live-chart-status"|READ-ONLY|Kite stream ·/);   // T-1141: shown once, in the shell
-    expect(text(html)).toMatch(/1D switches the range to 5D \(a 1D range is a single day candle\)\./);
-    expect(text(html)).toMatch(/3m, 10m and 30m candles exist in Kite but are not offered here/);
+    expect(text(html)).not.toMatch(/switches the range to|not offered here/);   // owner 8 Nov: no prose under the chart
   });
 });
 
@@ -356,7 +354,7 @@ describe("the Premium view asks the server for the contract on its own exchange 
     const d = deriveChart({ payload: null, timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn, error });
     expect(d.empty).toMatchObject({ kind: 'error', reconnect: false });
     expect(d.empty.text).toBe(`Chart unavailable: ${error}`);
-    const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view)} />);
+    const html = renderToStaticMarkup(<ChartsView {...viewProps(d, view)} />);
     expect(text(html)).toMatch(/Could not read this chart's candles.*Details No Kite instrument token for 'NIFTY26SEP25000CE'.*expired or unknown contract/);
     expect(html).toMatch(/role="alert"/);
     expect(text(html)).not.toMatch(/Reconnect Zerodha|Open Settings/);
@@ -365,11 +363,11 @@ describe("the Premium view asks the server for the contract on its own exchange 
   });
 });
 
-describe('the Charts ideas, legs and Desk list are the shared datasets (T-586 follow-up: one read per browser)', () => {
-  it('reads deskIdeas / personalPositions / monitor (its Desk view) / deskInbox and opens no event stream or poll of its own', () => {
-    const src = readFileSync(new URL('../components/chart/LiveChart.jsx', import.meta.url), 'utf8');
-    for (const name of ['deskIdeas', 'personalPositions', 'monitor', 'deskInbox']) expect(src).toContain(`useDataset('${name}'`);
-    // the change events reach these reads through the tab's data hub (hooks/query-core useDataHubBridge), not a second stream
+describe('the Charts legs are the shared dataset; the ideas and fills come in the one chart view', () => {
+  it('reads personalPositions as a dataset and opens no event stream, Desk list or positions poll of its own', () => {
+    const src = readFileSync(new URL('../components/chart/ChartsPage.jsx', import.meta.url), 'utf8');
+    expect(src).toContain("useDataset('personalPositions'");
+    expect(src).not.toMatch(/useDataset\('(deskIdeas|monitor|deskInbox)'/);
     expect(src).not.toMatch(/new\s+EventSource|EventSourceClass|startIdeasPoll|\/api\/trades\/personal\/positions/);
   });
 });
@@ -446,12 +444,12 @@ describe('text alternative', () => {
     expect(stepCrosshairIndex(3, 'x', 10)).toBeNull();
     const view = resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []);
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00'), { levels: { pdh: 1412.5, pdl: 1390 } }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
-    const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { showTable: true })} />);
+    const html = renderToStaticMarkup(<ChartsView {...viewProps(d, view, { showTable: true })} />);
     expect(text(html)).toMatch(/Last 20 candles/);
     expect(text(html)).toMatch(/Last 20 closed candles/);
     expect(html).not.toContain('Levels drawn');   // T-2507: one list of levels (the Trade levels card)
     // T-2507 (design 8.2): the "Last candle" KPI became the chart corner's time and age of the newest closed candle
-    const aged = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { nowMs: sec('11:47:00') * 1000 })} />);
+    const aged = renderToStaticMarkup(<ChartsView {...viewProps(d, view, { nowMs: sec('11:47:00') * 1000 })} />);
     expect(text(aged.slice(aged.indexOf('data-testid="live-chart-candle-age"'), aged.indexOf('data-testid="live-chart-frame"')))).toContain('last candle 11:45 · 2 min ago');
     expect(aged).not.toContain('data-kpi="candle"');
     expect(text(html)).toMatch(/PDH 1,412\.5/);
@@ -461,13 +459,13 @@ describe('text alternative', () => {
   it('T-1510 / T-2340: MIA levels, Your levels, Labels and Sessions are toolbar switches', () => {
     const view = resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []);
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00'), { levels: { pdh: 1412.5, pdl: 1390 } }), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
-    const on = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { show: { ideas: true, mine: true, labels: true, sessions: true }, shownLines: d.lines })} />);
+    const on = renderToStaticMarkup(<ChartsView {...viewProps(d, view, { show: { ideas: true, mine: true, labels: true, sessions: true }, shownLines: d.lines })} />);
     for (const id of ['labels', 'sessions']) expect(on).toMatch(new RegExp(`data-toggle="show:${id}"[^>]*aria-pressed="true"`));
     expect(on).toMatch(/data-toggle="show:ideas"[^>]*aria-pressed="true"[^>]*>Rule levels</);
     expect(on).toMatch(/data-toggle="show:mine"[^>]*aria-pressed="true"[^>]*>Your levels</);
     expect(on).not.toMatch(/data-toggle="show:(levels|indicators)"/);   // the duplicate master switches are gone
     expect(text(on)).toMatch(/PDH 1,412\.5/);
-    const off = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { show: { ideas: false, mine: false, labels: true, sessions: true } })} />);
+    const off = renderToStaticMarkup(<ChartsView {...viewProps(d, view, { show: { ideas: false, mine: false, labels: true, sessions: true } })} />);
     expect(off).toMatch(/data-toggle="show:ideas"[^>]*aria-pressed="false"/);
   });
   it('renders the option and underlying charts inside the center chart area without a modal', () => {
@@ -477,7 +475,7 @@ describe('text alternative', () => {
     const pair = { ...resolvePair({ symbol: 'NIFTY26O1325200CE', exchange: 'NFO', underlying: 'NIFTY', kind: 'OPTION', label: 'NIFTY 13th w OCT 25200 CE' }),
       main: 'underlying', source: 'idea' };
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
-    const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, {
+    const html = renderToStaticMarkup(<ChartsView {...viewProps(d, view, {
       chartSlot: <div data-testid="primary-candles" />, comparisonIdea: idea, pair,
     })} />);
     expect(html).toMatch(/data-testid="paired-chart"[^>]*data-mode="pair"/);
@@ -497,24 +495,22 @@ describe('T-610 layout (user 9 Oct ~19:05): wider side panels, the chart directl
     const view = resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []);
     const d = deriveChart({ payload: payloadOf(candles5m('15:30:00')), timeframe: '5minute', nowSec: sec('15:41:00'), config, view, groupsOn });
     expect(d.zones.length).toBeGreaterThan(0);
-    const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, { note: 'Reached the oldest candles Kite has for this symbol.', chartSlot: <div data-testid="slot" /> })} />);
+    const html = renderToStaticMarkup(<ChartsView {...viewProps(d, view, { note: 'Reached the oldest candles Kite has for this symbol.', chartSlot: <div data-testid="slot" /> })} />);
     const frame = at(html, 'data-testid="live-chart-frame"');
     expect(at(html, 'aria-label="Timeframe"')).toBeLessThan(frame);   // the compact toolbar stays above
-    for (const needle of ['data-testid="live-chart-below"', 'data-testid="live-chart-tf-why"', 'data-tf-reason=', 'data-testid="live-chart-legend"',
+    for (const needle of ['data-testid="live-chart-below"', 'data-testid="live-chart-legend"',
       'data-testid="live-chart-freeze"', 'data-testid="live-chart-readout"', 'Reached the oldest candles', 'data-testid="live-chart-disclaimer"',
-      'Research and monitoring only', 'Wheel scrolls the page', 'Last 20 candles']) {
+      'Research only', 'Ctrl + wheel', 'Last 20 candles']) {
       expect(at(html, needle), `${needle} after the chart`).toBeGreaterThan(frame);
     }
     // nothing but the toolbar sits between the stage start and the chart
     const stage = html.slice(at(html, 'data-testid="live-chart-stage"'), frame);
-    expect(stage).not.toMatch(/live-chart-legend|live-chart-freeze|data-tf-reason|role="status"|Research and monitoring/);
-    // the disabled timeframe's reason is still written out (now below the chart, in About)
-    expect(html).toMatch(/id="tf-why-day"/);
+    expect(stage).not.toMatch(/live-chart-legend|live-chart-freeze|role="status"|Research only/);
   });
   it('an honest empty state replaces the chart content, so it is the one line allowed above the chart', () => {
     const view = resolveView({ kind: 'index', symbol: 'NIFTY' }, []);
     const d = deriveChart({ payload: payloadOf([]), timeframe: '5minute', nowSec: sec('11:00:00', '2026-10-02'), config, view, groupsOn });
-    const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view)} />);
+    const html = renderToStaticMarkup(<ChartsView {...viewProps(d, view)} />);
     const empty = at(html, 'data-testid="live-chart-empty"');
     expect(empty).toBeGreaterThan(at(html, 'data-testid="live-chart-stage"'));
     expect(empty).toBeLessThan(at(html, 'data-testid="live-chart-frame"'));
@@ -523,7 +519,7 @@ describe('T-610 layout (user 9 Oct ~19:05): wider side panels, the chart directl
   it('marks the rail and context as the wide side panels; the rail is the one left-menu width, the context 23%; no page box or card scrolls inside', () => {
     const view = resolveView({ kind: 'stock', symbol: 'RELIANCE' }, []);
     const d = deriveChart({ payload: payloadOf(candles5m('11:45:00')), timeframe: '5minute', nowSec: sec('11:47:00'), config, view, groupsOn });
-    const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view)} />);
+    const html = renderToStaticMarkup(<ChartsView {...viewProps(d, view)} />);
     expect(html).toMatch(/<nav class="ui-side [^"]*"[^>]*aria-label="Symbols"[^>]*data-side="rail"/);   // Part 9: the one left menu (SideNav)
     expect(html).toMatch(/<aside class="[^"]*side[^"]*"[^>]*aria-label="Context"[^>]*data-side="context"/);
     const css = readFileSync(path.resolve(here, '../components/chart/LiveChart.module.css'), 'utf8');
@@ -552,16 +548,16 @@ describe('T-610 layout (user 9 Oct ~19:05): wider side panels, the chart directl
     const {shown, step} = LAYOUT.chartSearch;
     expect(shown).toBeLessThan(stocks.length);   // the fixture is longer than the short list
     // T-2340: the matches float under the search while it holds text (none while it is empty)
-    expect(renderToStaticMarkup(<LiveChartView {...viewProps(d, view, {stockChoices: stocks})} />)).not.toContain('data-testid="chart-stock-results"');
-    const html = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, {stockChoices: stocks, stockValue: 'STK'})} />);
+    expect(renderToStaticMarkup(<ChartsView {...viewProps(d, view, {stockChoices: stocks})} />)).not.toContain('data-testid="chart-stock-results"');
+    const html = renderToStaticMarkup(<ChartsView {...viewProps(d, view, {stockChoices: stocks, stockValue: 'STK'})} />);
     const results = html.slice(html.indexOf('data-testid="chart-stock-results"'), html.indexOf('</form>', html.indexOf('data-testid="chart-stock-results"')));
     expect(results.match(/<li>/g)).toHaveLength(shown);
     expect(results).toContain('STK00');
     expect(results).not.toContain(`STK${String(shown).padStart(2, '0')}`);
     expect(text(results)).toContain(`Show ${Math.min(step, stocks.length - shown)} more`);
-    expect(text(results)).toContain(`${stocks.length - shown} more · type to narrow`);
+    expect(text(results)).toContain(`${stocks.length - shown} more`);
     // a short match list draws every row and no Show more line
-    const few = renderToStaticMarkup(<LiveChartView {...viewProps(d, view, {stockChoices: stocks.slice(0, 3), stockValue: 'STK'})} />);
+    const few = renderToStaticMarkup(<ChartsView {...viewProps(d, view, {stockChoices: stocks.slice(0, 3), stockValue: 'STK'})} />);
     expect(few).not.toContain('data-testid="chart-stock-more"');
   });
 });

@@ -57,7 +57,7 @@ describe('T-2357 card grids follow the card, not the screen', () => {
   });
   it('the facts lists use the shared rule', () => {
     expect(read('components/market-insight/parts.jsx')).toMatch(/s\.facts\} fit-grid/);
-    expect(read('components/chart/LiveChartView.jsx')).not.toMatch(/className=\{styles\.kv\}/);
+    expect(read('components/chart/ChartCards.jsx')).toMatch(/styles\.kv\} fit-grid/);
   });
 });
 

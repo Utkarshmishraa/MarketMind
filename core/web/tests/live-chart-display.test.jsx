@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   SHOW_DEFAULT, SHOW_GROUPS, drawnLines, drawnMarkers, sessionDividers, dividerUnit, labelledLineIds, paintPriceLines, priceLineOptions,
 } from '../components/chart/display.js';
-import { fillMarkers } from '../components/chart/model.js';
+import { fillMarkers } from '../components/chart/trade-marks.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const LINES = [
@@ -119,11 +119,11 @@ describe('T-521 price lines do not accumulate or double across repaints', () => 
     expect(s.live).toHaveLength(LINES.length);
   });
   it('the live chart creates price lines through paintPriceLines and combines trade markers with session dividers', () => {
-    const src = readFileSync(path.join(here, '../components/chart/LiveChart.jsx'), 'utf8');
+    const src = readFileSync(path.join(here, '../components/chart/use-chart-canvas.js'), 'utf8');
     expect(src.match(/createPriceLine/g) || []).toHaveLength(0);
-    expect(src).toMatch(/linesRef\.current = paintPriceLines\(s\.candle, linesRef\.current, dd\.lines, show, dd\.closed\.at\(-1\)\?\.close\)/);
+    expect(src).toMatch(/linesRef\.current = paintPriceLines\(s\.candle, linesRef\.current, d\.lines, show, d\.closed\.at\(-1\)\?\.close\)/);
     // Part 9: + the alert link's ALERT mark, in time order
-    expect(src).toMatch(/setMarkers\(\[\.\.\.drawnMarkers\(dd\.markers, show\), \.\.\.trendBreakMarkers\(dd\.trend, show\), \.\.\.sessionDividers\(dd\.closed, istDate, show, timeframe\), \.\.\.\(alertMark \? \[alertMark\] : \[\]\)\]\s*\.sort\(/);
+    expect(src).toMatch(/setMarkers\(\[\.\.\.drawnMarkers\(d\.markers, show\), \.\.\.trendBreakMarkers\(d\.trend, show\), \.\.\.sessionDividers\(d\.closed, istDate, show, timeframe\),\s*\.\.\.\(mark \? \[mark\] : \[\]\)\]\s*\.sort\(/);
   });
 });
 

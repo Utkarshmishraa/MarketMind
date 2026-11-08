@@ -11,9 +11,10 @@ import {renderWithQuery as render} from './support/render-query';
 import {OI_DEFAULT, OI_TOGGLES, oiOverlay, oiSymbol} from '../components/chart/oi-levels.js';
 import {NOT_TESTED, OI_LEARN, OI_NO_CHAIN} from '../lib/option-context.js';   // T-2322: the one shared option-context module
 import {chartToggleDefaults, flipToggle, learnNotes, readChartToggles, toolbarButtons, writeChartToggles} from '../components/chart/toolbar-model.js';
-import {LiveChartView} from '../components/chart/LiveChartView.jsx';
+import {ChartsView} from '../components/chart/ChartsView.jsx';
 import {deriveChart} from '../components/chart/derive.js';
-import {indexPicks, railModel, resolveView} from '../components/chart/model.js';
+import {resolveView} from '../components/chart/model.js';
+import {indexPicks, railSections} from '../components/chart/rail-model.js';
 import {resolvePair} from '../components/chart/pairing.js';
 import {drawnLines, priceLineOptions} from '../components/chart/display.js';
 import {configContext} from './support/config-context.js';
@@ -140,7 +141,7 @@ describe('T-2320 the Option chain switches of the toolbar', () => {
       config: {schedule, calendar, staleSeconds, rules: {}}, view, groupsOn: t.groupsOn});
     const oi = oiOverlay(CHAIN, {on: ALL_ON, symbol: 'NIFTY', nowMs: NOW, staleAfterS: 120});
     const noop = () => {};
-    const html = render(<LiveChartView d={{...d, lines: [...d.lines, ...oi.lines]}} view={view} sections={railModel({})} indices={indexPicks()} selectedKey="index:NIFTY"
+    const html = render(<ChartsView d={{...d, lines: [...d.lines, ...oi.lines]}} view={view} sections={railSections({positions: []})} indices={indexPicks()} selectedKey="index:NIFTY"
       range="1D" timeframe="5minute" {...t} oiOn={ALL_ON} oiSymbol="NIFTY" oi={oi} loading={false} note="" readout="" showTable={false}
       symbolIdeas={[]} stockValue="" onSelect={noop} onStockChange={noop} onStockSubmit={noop} onRange={noop} onTimeframe={noop} onRefresh={noop}
       onFocusLevel={noop} onToggleTable={noop} onToggle={noop} chartSlot={<div />} />);
@@ -149,14 +150,13 @@ describe('T-2320 the Option chain switches of the toolbar', () => {
     expect(html).not.toContain('data-testid="live-chart-oi-card"');   // T-2507: the walls' figures are the Options page's
     expect(text(html)).not.toMatch(/PCR \(OI\)|Most put OI 25,000/);
     expect(html).toMatch(/data-testid="live-chart-level"[^>]*aria-label="Focus chart on PUT OI 25,000/);
-    expect(text(html)).toContain('from the option chain, as of 11:40');   // the Levels card names the source under each OI line
+    expect(html).toMatch(/data-testid="live-chart-level"[^>]*title="[^"]*from the option chain, as of 11:40/);   // the source is the line's tooltip
     for (const t2 of OI_TOGGLES) {
       expect(html).toMatch(new RegExp(`data-toggle="oi:${t2.id}"[^>]*aria-pressed="true"`));
       expect(html).toMatch(new RegExp(`data-learn="oi:${t2.id}"`));
     }
-    const page = read('components/chart/LiveChart.jsx');
-    expect(page).toMatch(/oiCode\.queries\.oi\(oiKey\)/);   // T-2103: INSIGHT_QUERIES, loaded when a switch is on
-    expect(page).toMatch(/enabled: oiWanted/);
+    const page = read('components/chart/ChartsPage.jsx');
+    expect(page).toMatch(/oi: oiWanted \? oiSym : ''/);   // T-3272: the OI figures come in the one chart view, only when a switch is on
     expect(page).toMatch(/const oiWanted = Boolean\(oiSym && Object\.values\(oiOn/);
   });
 });

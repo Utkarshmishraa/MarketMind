@@ -1,23 +1,21 @@
 // T-2547 (owner 31 Oct): every Charts card that can be empty draws the shared EmptyState (components/ui) with what is
-// missing, why and when it fills (off-market the session words from the shell's session answer). Covers LiveChartView
-// (trade levels, chart high-low, past ideas, the rail lanes and the chart's own no-candles overlay), PairedChart (a pane
-// that read no candles and a pane handed in empty), the Contract quick view's level lists and the option-alert
-// workspace. Fails on the old code: each drew a bare grey line ("none", "No candles yet.") without the shared state.
+// missing, why and when it fills (off-market the session words from the shell's session answer). Covers ChartsView
+// (levels, high-low, ideas, the menu's My trades and the chart's own no-candles overlay), PairedChart (a pane
+// that read no candles and a pane handed in empty) and the Contract quick view's level lists. Fails on the old code: each drew a bare grey line ("none", "No candles yet.") without the shared state.
 // SIMULATED reads, fixed clock (a Saturday).
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {EmptySessionContext} from '../components/ui/EmptyState';
-import {LiveChartView} from '../components/chart/LiveChartView.jsx';
+import {ChartsView} from '../components/chart/ChartsView.jsx';
 import PairedChart from '../components/chart/PairedChart.jsx';
 import {Levels} from '../components/chart/ContractQuickView.jsx';
-import OptionAlertWorkspace from '../components/chart/OptionAlertWorkspace.jsx';
 import {deriveChart} from '../components/chart/derive.js';
-import {railModel, resolveView} from '../components/chart/model.js';
+import {resolveView} from '../components/chart/model.js';
+import {railSections} from '../components/chart/rail-model.js';
 import {resolvePair} from '../components/chart/pairing.js';
 import {CHART_INDICATORS_DEFAULT} from '../components/chart/catalogue.js';
 import {LEVEL_GROUPS_DEFAULT} from '../lib/chart-history.js';
-import {orchestratorBaseUrl} from '../lib/backend-transport';
 import {configContext} from './support/config-context.js';
 
 vi.mock('../components/chart/quick-view-context', async (orig) => ({...(await orig()), useContractQuickView: () => ({open() {}, staleSeconds: 60, closed: true})}));
@@ -37,22 +35,22 @@ function render(node, seed = () => {}) {
 }
 
 describe('T-2547 Charts: honest empty states on every card', () => {
-  it('LiveChartView: no levels, no closed candle, no idea, an empty rail lane and the no-candles overlay', () => {
+  it('ChartsView: no levels, no closed candle, no idea, an empty My trades and the no-candles overlay', () => {
     vi.spyOn(Date, 'now').mockReturnValue(NOW);
     const view = resolveView({kind: 'index', symbol: 'NIFTY'}, []);
     const d = deriveChart({payload: {symbol: 'NIFTY', candles: [], source: 'kite', levels: {}, is_index: true}, timeframe: '5minute',
       nowSec: Math.floor(NOW / 1000), config, view, groupsOn: {...LEVEL_GROUPS_DEFAULT}});
-    const sections = railModel({desk: [{id: 'desk-active', lane: 'active', title: 'My trades', open: true, empty: 'No open trades.', items: []}]});
+    const sections = railSections({positions: []});
     const noop = () => {};
-    const html = render(<LiveChartView d={d} view={view} sections={sections} selectedKey="" range="1D" timeframe="5minute" basis="premium"
+    const html = render(<ChartsView d={d} view={view} sections={sections} selectedKey="" range="1D" timeframe="5minute" basis="premium"
       indOn={CHART_INDICATORS_DEFAULT} groupsOn={{...LEVEL_GROUPS_DEFAULT}} loading={false} note="" readout="" showTable={false} symbolIdeas={[]} stockValue=""
       onSelect={noop} onStockChange={noop} onStockSubmit={noop} onBasis={noop} onRange={noop} onTimeframe={noop} onRefresh={noop} onFocusLevel={noop}
       onToggleTable={noop} onToggle={noop} chartSlot={<div />} nowMs={NOW} staleSeconds={60} />);
     const e = empties(html);
     expect(e.find(t => t.startsWith('No levels drawn'))).toMatch(/Switch a group on in the Lines menu/);
-    expect(e.find(t => t.startsWith('No closed candles yet'))).toMatch(/first candle of this chart closes\. Market closed/);
-    expect(e.find(t => t.startsWith('No idea on this symbol today'))).toMatch(/when the Desk raises one.*Market closed/);
-    expect(e.find(t => t.startsWith('No open trades.'))).toMatch(/as Kite reports them/);
+    expect(e.find(t => t.startsWith('No closed candle yet'))).toMatch(/Market closed/);
+    expect(e.find(t => t.startsWith('No idea on this chart'))).toMatch(/Market closed/);
+    expect(e.find(t => t.startsWith('No trade today'))).toMatch(/Market closed/);
     expect(html).toMatch(/data-testid="live-chart-empty"[^>]*><div[^>]*data-testid="empty-state"/);
     expect(e.find(t => /^No candles: the market is closed at the weekend/.test(t))).toMatch(/Next session/);
   });
@@ -79,9 +77,4 @@ describe('T-2547 Charts: honest empty states on every card', () => {
     expect(text(html)).not.toMatch(/\bnone\b/);
   });
 
-  it('the option-alert workspace: no entry alert today is the shared empty state with the session words', () => {
-    const url = `${orchestratorBaseUrl()}/history/latest?limit=50`;
-    const html = render(<OptionAlertWorkspace />, client => client.setQueryData(['react-desk', 'review', 'entries', url], {items: []}));
-    expect(empties(html)[0]).toMatch(/^No entry alert yet today .*as a reference\. Market closed/);
-  });
 });
