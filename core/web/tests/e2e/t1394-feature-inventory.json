@@ -612,9 +612,9 @@
     },
     {
      "id": "PORT-02",
-     "sel": "[data-card=\"basis\"]",
+     "sel": "data-testid=portfolio-pnl-contract",
      "absent": true,
-     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): the How the money is counted card is gone: each figure's line is behind its ?"
+     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): the P&L contract figures (the How the money is counted card) are gone: each figure's line is behind its ?"
     },
     {
      "id": "TRD-22",
