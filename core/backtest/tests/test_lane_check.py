@@ -185,3 +185,14 @@ def test_a_retried_setup_that_signals_again_on_later_candles_stays_one_trigger()
     # another cross of the same setup is another trigger, never folded into the first
     other = [{**mine("RETRY", "10:00"), "trigger_id": "t1"}, {**mine("RETRY", "11:30"), "trigger_id": "t2"}]
     assert len(lc.chains(other)) == 2
+
+
+def test_a_late_sighting_is_counted_apart_and_fails_the_day_unless_the_replay_started_late():
+    late = [row("MISSED", "09:40", words="Missed: seen 15 min after the 09:25 candle")]
+    found = lc.compare([EXPECTED], late, {}, set(), WIN, ist("15:45"), 15, ist("09:15"))
+    assert [t["status"] for t in found["table"]] == ["SEEN_LATE"]
+    day = lc.verdict(found["table"], [], [], 0, False, 10, 20)
+    assert day["result"] == "FAIL" and day["seen_late"] == 1 and day["missed"] == 0
+    resumed = lc.compare([EXPECTED], late, {}, set(), WIN, ist("15:45"), 15, ist("09:30"))
+    assert [t["status"] for t in resumed["table"]] == ["SEEN_LATE_RUN_START"]
+    assert lc.verdict(resumed["table"], [], [], 0, False, 10, 20)["result"] == "PASS"

@@ -6,7 +6,8 @@
 (c) open interest: open interest in lots >= min_oi_lots;
 (d) time: minutes left in the session (the F&O close) >= min_minutes_left.
 
-A failed (d) is final. A failed (a) is retried on the next close, never sticky. (b) and (c) are final for that trigger.
+A failed (d) is final. A failed (a) is retried on the next close, never sticky, while the trigger candle is at most
+``max_retry_closes`` one-minute closes old (``retry_over``). (b) and (c) are final for that trigger.
 Pure: no I/O, no clock of its own. Every word the trader sees is a label and its numbers (no codes).
 
 Test-a-day replay only: a quote carrying ``REPLAY_BARS`` (set by the replay's quote read, backtest.sandbox.lane_pass, for
@@ -26,8 +27,8 @@ LIVE_SOURCES = frozenset({"KITE_LIVE", "NSE_LIVE", "FYERS_LIVE", "KITE_WS_LIVE"}
 REPLAY_BARS = "replay_bars"   # the replay's bar-priced quote (see the module docstring); never on a live quote
 NOT_RECORDED = "not recorded"
 _NUMBERS = {"quote_max_age_s": (1, 120), "max_half_spread_pct": (0.05, 10), "min_oi_lots": (0, 100000),
-            "min_minutes_left": (0, 120), "pick_candle_minutes": (1, 60), "target_delay_s": (1, 60),
-            "hard_delay_s": (1, 120)}
+            "min_minutes_left": (0, 120), "max_retry_closes": (1, 10), "pick_candle_minutes": (1, 60),
+            "target_delay_s": (1, 60), "hard_delay_s": (1, 120)}
 
 
 class LaneConfigError(ValueError):
@@ -91,13 +92,13 @@ def judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg:
     quote, why = answer if isinstance(answer, tuple) and len(answer) == 2 else (None, "no quote came back")
     facts: dict = {"bid": None, "ask": None, "mid": None, "half_spread_pct": None, "oi_lots": None,
                    "quote_age_s": None, "minutes_left": None, "source": None, "quote_at": None}
-    left = None if close_at is None else round((close_at - now).total_seconds() / 60, 1)
+    # whole minutes left, floored: the number compared is the number shown ("14 min left (min 15)", never "15 ... (min 15)")
+    left = None if close_at is None else max(0, math.floor((close_at - now).total_seconds() / 60))
     facts["minutes_left"] = left
     if left is None:
         return Verdict(False, TIME, True, "Not alerted: session close could not be read", facts)
     if left < cfg["min_minutes_left"]:
-        return Verdict(False, TIME, True, f"Not alerted: {max(left, 0):.0f} min left (min {cfg['min_minutes_left']:g})",
-                       facts)
+        return Verdict(False, TIME, True, f"Not alerted: {left} min left (min {cfg['min_minutes_left']:g})", facts)
     if isinstance(quote, dict) and quote.get(REPLAY_BARS) is True:
         return _on_bars(quote, now, cfg, facts)
     if not isinstance(quote, dict) or not isinstance(quote.get("leg"), dict):
@@ -151,3 +152,16 @@ def _on_bars(quote: dict, now: datetime, cfg: dict, facts: dict) -> Verdict:
     facts.update(ask=price, mid=price)
     return Verdict(True, None, True, "Alert sent (replay, priced from a 1-minute bar; spread and open interest not "
                                      "recorded)", facts)
+
+
+def retry_over(verdict: Verdict, bar_close_at: datetime, now: datetime, cfg: dict) -> Verdict:
+    """A failed price read is retried only while its trigger candle is at most ``max_retry_closes`` one-minute closes
+    old; the read that fails at that age ends it (final: recorded and shown, no sound). An alert never arrives minutes or
+    hours after its candle."""
+    if verdict.failed != PRICE or verdict.final:
+        return verdict
+    closes_old = math.floor((now - bar_close_at).total_seconds() / 60)
+    limit = int(cfg["max_retry_closes"])
+    if closes_old < limit:
+        return verdict
+    return Verdict(False, PRICE, True, f"Not alerted: price could not be read for {limit} min", verdict.facts)

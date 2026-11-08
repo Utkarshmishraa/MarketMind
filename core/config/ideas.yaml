@@ -331,7 +331,9 @@ option_lane:
   quote_max_age_s: 15               # (a) a readable live price: bid and ask, at most this old
   max_half_spread_pct: 1.5          # (b) half the bid-ask spread, % of the middle (bid and ask within 3 % of it)
   min_oi_lots: 100                  # (c) open interest, lots
-  min_minutes_left: 15              # (d) minutes left to the F&O close
+  min_minutes_left: 15              # (d) whole minutes left to the F&O close
+  max_retry_closes: 2               # (a) a price that could not be read is tried again only while its candle is this
+                                    # many 1-minute closes old; then it ends "Not alerted: price could not be read for 2 min"
   target_delay_s: 10                # the alert is due this long after the candle close
   hard_delay_s: 20                  # above this the decision is logged as a warning
 

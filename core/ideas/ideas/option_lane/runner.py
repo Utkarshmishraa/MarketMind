@@ -13,6 +13,7 @@ delay above the hard limit is a warning line.
 from __future__ import annotations
 
 import asyncio
+import math
 import logging
 from dataclasses import replace
 from datetime import date, datetime
@@ -25,7 +26,7 @@ from ideas.ideas.option_lane.types import LaneDeps, LaneResult
 from ideas.ideas.simulate import contract_payload
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
-FINAL = (record.ALERTED, record.REFUSED)
+FINAL = (record.ALERTED, record.REFUSED)   # decisions whose delay is the lane's (a missed trigger was seen late)
 
 
 def _strategies(deps: LaneDeps):
@@ -69,7 +70,10 @@ async def run_bar_close(at: datetime, deps: LaneDeps) -> list[LaneResult]:
     triggers = fire.row_triggers(rows, bars_of, at, win, int(cfg["pick_candle_minutes"]), day)
     triggers += fire.strategy_triggers(await deps.signals(at) if settings.live() else [], grades, windows)
     done = deps.recorder.decided(day)
-    fresh = {t.trigger_id: t for t in [*deps.pending.values(), *triggers] if t.trigger_id not in done}
+    fresh: dict = {}
+    for t in [*deps.pending.values(), *triggers]:   # a retried trigger keeps its own candle: the first one seen wins
+        if t.trigger_id not in done:
+            fresh.setdefault(t.trigger_id, t)
     if not fresh:
         return []
     chosen = {}
@@ -77,19 +81,25 @@ async def run_bar_close(at: datetime, deps: LaneDeps) -> list[LaneResult]:
         strategy = settings.by_family(trigger.family) if trigger.source == fire.MY_STRATEGY else None
         chosen[trigger.trigger_id] = (pick_contract.choose(trigger, deps.contracts.get(trigger.root) or [], day,
                                                            deps.params, strategy), strategy)
-    wanted = [contract_payload(c) for c, _ in chosen.values() if c is not None]
+    seen_at = deps.clock()
+    missed = {tid for tid, t in fresh.items() if tid not in deps.pending and _closes_old(t, seen_at) > cfg["max_retry_closes"]}
+    wanted = [contract_payload(c) for tid, (c, _) in chosen.items() if c is not None and tid not in missed]
     answers = await deps.quote_reader(wanted) if wanted else {}
     results = []
     for trigger in fresh.values():
         contract, strategy = chosen[trigger.trigger_id]
         detail = my_strategies.detail_of(strategy, settings.line) if strategy is not None else None
         now = deps.clock()
-        if contract is None:
+        if trigger.trigger_id in missed:   # first seen too long after its candle: shown, never a late alert
+            decision = record.Decision(trigger, record.MISSED, _missed_words(trigger, now), now, 0.0, contract=contract,
+                                       strategy=strategy)
+        elif contract is None:
             decision = record.Decision(trigger, record.NO_CONTRACT, "Not alerted: no listed contract", now, 0.0,
                                        strategy=strategy)
         else:
-            verdict = check.judge(answers.get(contract.tradingsymbol.upper()), contract_payload(contract), now,
-                                  win.close, cfg)
+            verdict = check.retry_over(check.judge(answers.get(contract.tradingsymbol.upper()),
+                                                   contract_payload(contract), now, win.close, cfg),
+                                       trigger.bar_close_at, now, cfg)
             decision = _decision(trigger, contract, verdict, now, deps.params, strategy, detail)
         if decision.state == record.RETRY:
             deps.pending[trigger.trigger_id] = trigger
@@ -101,6 +111,17 @@ async def run_bar_close(at: datetime, deps: LaneDeps) -> list[LaneResult]:
         _log_result(result, cfg["hard_delay_s"])
         results.append(result)
     return results
+
+
+def _closes_old(trigger, now: datetime) -> int:
+    """How many one-minute closes have passed since the trigger candle closed (0 at its own close + settle)."""
+    return math.floor((now - trigger.bar_close_at).total_seconds() / 60)
+
+
+def _missed_words(trigger, now: datetime) -> str:
+    """'Missed: seen 25 min after the 10:00 candle' (the candle named by its close, IST)."""
+    return (f"Missed: seen {_closes_old(trigger, now)} min after the "
+            f"{trigger.bar_close_at.astimezone(IST):%H:%M} candle")
 
 
 def _decision(trigger, contract, verdict: check.Verdict, now: datetime, params: dict, strategy, detail):

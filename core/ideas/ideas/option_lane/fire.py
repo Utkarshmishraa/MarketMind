@@ -119,7 +119,10 @@ def strategy_triggers(signals: list[dict], grades: dict[str, str], windows: dict
         if span is None or not span[0] < close_at <= span[1]:
             continue
         target = signal.get("target_level")
-        out.append(Trigger(stable_id("option_lane", signal.get("session"), MY_STRATEGY, signal["signal_id"]),
+        # one trigger per signal AND candle: scan repeats one signal id on every later candle of a running trend, and a
+        # signal on a newer candle is a new trigger with its own close (a retried one keeps its candle)
+        out.append(Trigger(stable_id("option_lane", signal.get("session"), MY_STRATEGY, signal["signal_id"],
+                                     close_at.isoformat()),
                            str(signal["symbol"]), str(signal["side"]), family, MY_STRATEGY, None, close_at,
                            float(signal["trigger_close"]), float(signal["invalidation"]), grades.get(family, "Not graded"),
                            float(target) if target is not None else None, dict(signal)))

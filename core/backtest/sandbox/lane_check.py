@@ -29,7 +29,8 @@ from backtest.sandbox.words import hm as _hm
 from ideas.clock import IST
 
 CHECK_FILE = "lane_check.json"
-FINAL = ("ALERTED", "REFUSED", "NO_CONTRACT", "NO_LEVELS")
+FINAL = ("ALERTED", "REFUSED", "NO_CONTRACT", "NO_LEVELS", "MISSED")
+SEEN_LATE = "SEEN_LATE"   # the lane first saw the trigger too long after its candle (its own MISSED decision)
 JUDGED_ON_BARS = "JUDGED_ON_BARS"   # the tape had no quote: judged on price and time from a closed 1-minute bar
 CHECK_WORDS = {"price": "price", "spread": "spread", "oi": "open interest", "time": "time left"}
 DELAY_NOTE = ("each trigger is judged at the lane's first decision of it; delay = that decision's time minus the candle "
@@ -90,6 +91,9 @@ def judge_trigger(expected: dict, rows: list[dict], inbox: dict, fired: set, max
     if on_bars and state != "ALERTED":   # judged on price and time with the bar price; spread and OI not recorded
         out.update(status=JUDGED_ON_BARS, outcome=f"refused: {CHECK_WORDS.get(failed, failed)}" if failed else state,
                    failed_check=failed)
+        return out
+    if state == "MISSED":   # the lane's late sighting: logged once, no quote, no alert
+        out.update(status=SEEN_LATE, why=check.get("words"))
         return out
     if state == "ALERTED":
         on_desk = first.get("event_id") in inbox and inbox[first["event_id"]] != "ALERT_ONLY"
@@ -159,7 +163,7 @@ def trigger_ids(db: Path, session: date, lane: list[dict]) -> None:
                                         _iso(row["bar_close_at"]), _iso(row["fired_at"])))
 
 def compare(expected: list[dict], lane: list[dict], inbox: dict, fired: set, win, run_end: datetime,
-            max_age_s: float) -> dict:
+            max_age_s: float, run_start: datetime | None = None) -> dict:
     """The per-trigger table, the lane's decisions nobody expected and the counts."""
     by_key = chains(lane)
     table, matched = [], set()
@@ -179,7 +183,11 @@ def compare(expected: list[dict], lane: list[dict], inbox: dict, fired: set, win
                           "the lane never decided this trigger"})
             continue
         matched.add(key)
-        table.append(judge_trigger(e, rows, inbox, fired, max_age_s))
+        judged = judge_trigger(e, rows, inbox, fired, max_age_s)
+        if judged["status"] == SEEN_LATE and run_start is not None and \
+                datetime.fromisoformat(judged["bar_close_at"]) < run_start:
+            judged["status"] = "SEEN_LATE_RUN_START"   # the replay itself started after the candle: not the lane's
+        table.append(judged)
     extra = [{"source": rows[-1]["source"], "root": rows[-1]["symbol"], "side": rows[-1]["side"],
               "family": rows[-1]["family"], "bar_close_at": rows[-1]["bar_close_at"], "state": rows[-1]["state"],
               "words": (rows[-1].get("check") or {}).get("words")} for key, rows in by_key.items() if key not in matched]
@@ -198,6 +206,8 @@ def verdict(table: list[dict], unexpected: list[dict], outside: list, lane_error
     bad = [t for t in table if t["status"] in ("MISSED", "NOT_ON_DESK")]
     if bad:
         reasons.append(f"{len(bad)} expected trigger(s) neither reached nor refused by a check")
+    if counts.get(SEEN_LATE):
+        reasons.append(f"{counts[SEEN_LATE]} trigger(s) the lane first saw too long after the candle")
     if p95_s is not None and p95_s > target_s:
         reasons.append(f"delay p95 {p95_s} s over {target_s:g} s")
     if worst is not None and worst > hard_s:
@@ -215,7 +225,7 @@ def verdict(table: list[dict], unexpected: list[dict], outside: list, lane_error
     refused = Counter(t.get("failed_check") or "?" for t in table if t["status"] == "REFUSED")
     return {"result": "FAIL" if reasons else "PASS", "fail_reasons": reasons, "expected": len(table),
             "reached": counts.get("REACHED", 0), "refused": dict(sorted(refused.items())),
-            "no_tape": counts.get("NO_TAPE", 0), "missed": len(bad),
+            "no_tape": counts.get("NO_TAPE", 0), "missed": len(bad), "seen_late": counts.get(SEEN_LATE, 0),
             "judged_on_bars": dict(sorted(Counter(t["outcome"] for t in table if t["status"] == JUDGED_ON_BARS).items())),
             "delay_s": {"p50": p50(delays), "p95": p95_s, "max": worst, "n": len(delays),
                         "target": target_s, "hard": hard_s}}
@@ -276,7 +286,7 @@ def block(run_dir: Path) -> dict:
     lane = read_lane(run_dir)
     trigger_ids(db, session, lane)
     found = compare(expected, lane, inbox, fired, win, datetime.fromisoformat(manifest["window"]["end"]),
-                    float(delays["quote_max_age_s"]))
+                    float(delays["quote_max_age_s"]), datetime.fromisoformat(manifest["window"]["start"]))
     for row in found["table"]:
         if row["status"] == "NO_TAPE":
             row["after_session"] = after_session_price(data_dir, row.get("contract"), row["bar_close_at"])
@@ -320,8 +330,8 @@ def lines(b: dict) -> list[str]:
     refused = ", ".join(f"{CHECK_WORDS.get(k, k)} {v}" for k, v in b["refused"].items()) or "0"
     out += [f"**{b['result']}**" + (": " + "; ".join(b["fail_reasons"]) if b["fail_reasons"] else ""), "",
             f"Expected {b['expected']} | reached {b['reached']} | refused {refused} | judged on bars "
-            f"{_counts(b['judged_on_bars'])} | no tape {b['no_tape']} | "
-            f"missed {b['missed']} | delay p50 {d['p50']} s, p95 {d['p95']} s, max {d['max']} s (n {d['n']}; limits "
+            f"{_counts(b['judged_on_bars'])} | no tape {b['no_tape']} | seen late {b['seen_late']} | "
+            f"missed by the lane {b['missed']} | delay p50 {d['p50']} s, p95 {d['p95']} s, max {d['max']} s (n {d['n']}; limits "
             f"{d['target']:g} / {d['hard']:g} s) | alerts sent {b['alerts_sent']}, outside the window "
             f"{b['outside_window']} | old option lanes' alerts: run {old['run']}, live record {old['live_record']} "
             f"(information only) | evening list: {b['watchlist']} | priced: "
@@ -362,7 +372,7 @@ def table(b: dict) -> str:
     d = b["delay_s"]
     refused = ",".join(f"{k}:{v}" for k, v in b["refused"].items()) or "0"
     return (f"{b['session']} {b['result']:4} expected {b['expected']:3} reached {b['reached']:3} refused {refused:14} "
-            f"on_bars {_counts(b['judged_on_bars']):22} no_tape {b['no_tape']:3} missed {b['missed']:3} | delay p50 {d['p50']} p95 {d['p95']} max {d['max']} | "
+            f"on_bars {_counts(b['judged_on_bars']):22} no_tape {b['no_tape']:3} seen_late {b['seen_late']:3} missed {b['missed']:3} | delay p50 {d['p50']} p95 {d['p95']} max {d['max']} | "
             f"old lanes run {b['old_lane_alerts']['run']} live {b['old_lane_alerts']['live_record']}"
             + (f" | {'; '.join(b['fail_reasons'])}" if b["fail_reasons"] else ""))
 

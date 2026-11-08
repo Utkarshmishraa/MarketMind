@@ -24,8 +24,9 @@ from ideas.ideas.option_lane.check import Verdict, lots
 from ideas.ideas.option_lane.fire import MY_STRATEGY, Trigger
 from ideas.ideas.simulate import contract_payload
 
-ALERTED, REFUSED, RETRY, NO_CONTRACT, NO_LEVELS = "ALERTED", "REFUSED", "RETRY", "NO_CONTRACT", "NO_LEVELS"
-FINAL_STATES = (ALERTED, REFUSED, NO_CONTRACT, NO_LEVELS)
+ALERTED, REFUSED, RETRY, MISSED = "ALERTED", "REFUSED", "RETRY", "MISSED"
+NO_CONTRACT, NO_LEVELS = "NO_CONTRACT", "NO_LEVELS"
+FINAL_STATES = (ALERTED, REFUSED, MISSED, NO_CONTRACT, NO_LEVELS)
 PAYLOAD_KEY = "option_lane"
 SOURCE_WORDS = {"watchlist": "Watchlist", "index": "Index", MY_STRATEGY: "My strategy"}
 
@@ -106,7 +107,7 @@ def _lane_facts(d: Decision, row_label: str) -> dict:
     t = d.trigger
     return {"source": t.source, "source_words": SOURCE_WORDS.get(t.source, t.source), "grade": t.grade,
             "level": t.level, "bar_close_at": t.bar_close_at.isoformat(), "fired_at": d.fired_at.isoformat(),
-            "delay_s": d.delay_s, "check": "passed" if d.state == ALERTED else "failed",
+            "delay_s": d.delay_s, "check": "passed" if d.state == ALERTED else "failed", "state": d.state,
             "failed_check": d.verdict.failed if d.verdict else None, "words": d.words, "label": row_label,
             "quote": dict(d.verdict.facts) if d.verdict else {},
             "window_end": d.window_end.isoformat() if d.window_end else None}

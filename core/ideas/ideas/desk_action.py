@@ -663,6 +663,8 @@ def lane_verdict(item: dict, facts: dict, status: str, now: datetime | None = No
     its check passed and its entry window is open; a refused row stays Watch with the check's words and quote."""
     words = str(facts.get("words") or "")
     label = str(facts.get("label") or "")
+    if facts.get("state") == "MISSED":   # first seen too long after its candle: shown, never a late alert
+        return {"desk_action": WATCH, "watch_reason": words}, "missed"
     if facts.get("check") != "passed":
         return {"desk_action": WATCH, "watch_reason": words}, LANE_GROUP.get(str(facts.get("failed_check")), "liquidity")
     if status != "PENDING_APPROVAL":
