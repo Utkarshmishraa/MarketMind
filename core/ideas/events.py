@@ -26,10 +26,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import sqlite3
 import threading
 import time
 import uuid
 from collections import deque
+from collections.abc import Iterator
+from contextlib import contextmanager
 from ideas import clock as clk
 
 _log = logging.getLogger(__name__)
@@ -322,3 +325,26 @@ def flush(conn) -> None:
 def discard(conn) -> None:
     with _pending_lock:
         _pending.pop(id(conn), None)
+
+
+@contextmanager
+def announced_connection(database_path) -> Iterator[sqlite3.Connection]:
+    """The idea store's and the inbox's connection: this thread's pooled connection (shared.observability.sqlite_pool:
+    WAL, busy_timeout 30 s, commit on success, roll back on error); the change hints it noted are published after the
+    commit (``flush``) and dropped on a rollback.
+
+    T-2930 / T-3052 / T-3054 / T-3055 (in-app timing 4-6 Nov in session: inbox ``rows`` 170-450 ms and ``counts``
+    120-330 ms a read, list ``rows`` 200-450 ms, while the same reads take 1-6 ms alone on the 8 Nov copy): every
+    IdeaStore / Inbox call opened its own connection (mkdir, connect, two PRAGMAs, commit, close), and each of those
+    C calls gives the GIL away. While the pass's threads run Python, each hand-back waits up to the 5 ms switch interval,
+    so the per-call set-up, not the query, was most of a read's time. Measured on the 8 Nov copy with three busy Python
+    threads: inbox items(100) p50 348 -> 85 ms, counts + pending 542 -> 174 ms, get 236 -> 6 ms."""
+    from shared.observability.sqlite_pool import pooled_connection
+    connection = None
+    try:
+        with pooled_connection(database_path, busy_ms=30000, foreign_keys=False) as connection:
+            yield connection
+        flush(connection)   # T-586: announce only what committed
+    finally:
+        if connection is not None:
+            discard(connection)

@@ -12,6 +12,7 @@ import sqlite3
 from ideas import held_track
 from ideas.ideas import journal
 from ideas.ideas.store import IdeaStore
+from shared.observability import sqlite_pool
 
 
 def _row(conn, n: int, idea_id: str | None, event_id: str | None = None, category: str = "OPTION_IDEA") -> None:
@@ -44,12 +45,14 @@ def test_journal_finds_an_ideas_inbox_rows_by_index_with_the_same_rows(tmp_path,
         conn.set_trace_callback(seen.append)
         return conn
 
+    sqlite_pool.close_all()   # T-2930: the store reads on the thread's pooled connection; reopen it traced
     monkeypatch.setattr(sqlite3, "connect", connect)
     try:
         loaded = journal.load(store, wanted)
         held_track.held_ideas(store, wanted)   # the other reader of an idea's inbox rows (same expression)
     finally:
         monkeypatch.setattr(sqlite3, "connect", real)
+        sqlite_pool.close_all()
     assert {i: [c["event_id"] for c in loaded[i]["cards"]] for i in wanted} == old
     journal_sql = [s for s in seen if s.startswith("SELECT rowid AS rid, * FROM notification_inbox WHERE")]
     held_sql = [s for s in seen if s.startswith("SELECT rowid, event_id, status, payload_json FROM notification_inbox")]
