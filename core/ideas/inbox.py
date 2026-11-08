@@ -61,12 +61,9 @@ def hold_note(category: str | None, payload: dict | None) -> str:
     if kind in NOTICE_NOTES:
         return NOTICE_NOTES[kind]
     detail = body.get("detail") if isinstance(body.get("detail"), dict) else {}
-    for fact in (detail.get("market_now"), body.get("intraday_regime")):
-        if isinstance(fact, dict) and fact.get("held") and fact.get("label"):
-            return f"Information only: {fact['label']}"
-    conflict = body.get("direction_conflict")
-    if isinstance(conflict, dict) and conflict.get("holds_newer"):
-        return f"Information only: an idea on the other side of {body.get('symbol') or 'this stock'} is live"
+    fact = detail.get("market_now")
+    if isinstance(fact, dict) and fact.get("held") and fact.get("label"):
+        return f"Information only: {fact['label']}"
     cap = body.get("side_cap")   # rows stored while the same-side limit existed (before T-3092)
     if isinstance(cap, dict):
         return f"Information only: same-side limit. {cap.get('reason') or cap.get('text') or ''}".strip()
@@ -90,7 +87,7 @@ IDEA_ID_EXPR = "(CASE WHEN json_valid(payload_json) THEN json_extract(payload_js
 # withdrawals, level corrections) are left out of the summary; they still carry the field.
 LATENCY_SKIP_EVENTS = frozenset({"TRACKING_ENDED", "IDEA_EXPIRED", "IDEA_WITHDRAWN", "LEVELS_CORRECTED"})
 LATENCY_ENTRY_EVENTS = frozenset({"IDEA", "ACTIVATED", "NEW_IDEA"})
-LATENCY_NOTICE_EVENTS = frozenset({"WATCHLIST", "APPROACHING", "SETUP_SEEN", "LEVEL_BROKEN", "ENTRY_MISSED", "IDEA_CANCELLED"})
+LATENCY_NOTICE_EVENTS = frozenset({"WATCHLIST", "APPROACHING", "ENTRY_MISSED", "IDEA_CANCELLED"})
 LATENCY_IDEA_CATEGORIES = ("OPTION_IDEA", "STOCK_IDEA", "WATCHLIST")
 
 

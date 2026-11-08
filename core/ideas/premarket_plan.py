@@ -20,8 +20,6 @@ from shared.contracts.money import rupees
 from ideas.ideas.lifecycle import HOLD_UNTIL, holds_overnight
 from ideas.regime_vocab import no_trend_reason, to_canonical
 from ideas import clock as clk
-from ideas.clock import ist_hhmm
-from ideas.ideas.index_plan import INDEX_PLAN_SYMBOL, MIN_OPENING_BARS, PLAN_AT, index_plan_event_id   # T-1528: defined once
 from ideas.session import IST
 
 _log = logging.getLogger(__name__)
@@ -405,72 +403,10 @@ def _source_level(label: str, value: Any, source: str | None, as_of: str | None,
             "reason": None if number is not None else (reason or f"{label} is not available in the current plan")}
 
 
-def _staged_params(given: Any) -> dict | None:
-    """The staged rule's parameters (config/ideas.yaml, the one source); None when unreadable (the ladder says so)."""
-    if isinstance(given, dict):
-        return given
-    try:
-        from ideas.ideas.staged import staged_defaults
-        return staged_defaults()
-    except Exception:   # noqa: BLE001 - display only: an unreadable rule means no ladder, with its reason
-        return None
-
-
-def nifty_ladder(daily_bars: Any, today: date, plan_row: dict | None, staged: dict | None) -> dict:
-    """T-2382 (owner 30 Oct): the NIFTY level ladder both sides, from the ONE rule the 09:30 plan uses
-    (ideas.ideas.staged.index_levels: bullish above the previous-day high, bearish below the opening-range low,
-    each followed by staged.index_target_atr x daily ATR steps). Today's recorded plan (the INDEX_PLAN row the Desk's
-    "Today's plan" strip shows) wins; before it is set, the same rule on the last closed daily candle (no opening bars:
-    bearish below the previous-day low). Returns {"above"|"below": {"trigger", "steps"} | None, "reason"}; every level
-    keeps its source. Display only: nothing here is a signal or an order."""
-    from ideas.ideas.equity import daily_contexts
-    from ideas.ideas.staged import index_levels
-    # labels only (the values come from index_levels / the plan row); a step without its multiple is "step N"
-    multiples = list((staged or {}).get("index_target_atr") or [])
-
-    def steps(values: list, base: str, atr: Any, source: str, as_of: Any, sign: str) -> list[dict]:
-        out = []
-        for i, v in enumerate(values):
-            m = multiples[i] if i < len(multiples) and len(values) == len(multiples) else None
-            how = f"{base} {sign} {m:g} x daily ATR {_fmt(atr)}" if m is not None and _num(atr) is not None else f"{base}, step {i + 1}"
-            out.append(_source_level(how, v, source, as_of))
-        return out
-
-    from ideas.ideas.staged import band_crossed
-    p = (plan_row or {}).get("payload") or {}
-    crossed = band_crossed(p) if plan_row else None
-    if crossed:   # T-2664: today's plan has crossed levels: no ladder from it (and not the rule's guess instead)
-        return {"above": None, "below": None, "reason": f"today's NIFTY plan is {crossed}"}
-    if plan_row and _num(p.get("bullish_above")) is not None and _num(p.get("bearish_below")) is not None:
-        set_at = plan_row.get("event_at")
-        source = f"NIFTY plan set {_ist_hhmm(set_at) or '?'} IST (ideas service inbox)"
-        return {"above": {"trigger": _source_level("bullish above (today's plan)", p["bullish_above"], source, set_at),
-                          "steps": steps([v for v in p.get("upside") or [] if _num(v) is not None], "plan level", p.get("atr"), source, set_at, "+")},
-                "below": {"trigger": _source_level("bearish below (today's plan)", p["bearish_below"], source, set_at),
-                          "steps": steps([v for v in p.get("downside") or [] if _num(v) is not None], "plan level", p.get("atr"), source, set_at, "-")},
-                "reason": None}
-    if staged is None:
-        return {"above": None, "below": None, "reason": "the plan rule (config/ideas.yaml staged) is not readable"}
-    closed = [b for b in (daily_bars or []) if getattr(b, "ts", None) is not None and b.ts.date() < today]
-    ctx = [c for c in daily_contexts(INDEX_SPOT_NAMES[INDEX_PLAN_SYMBOL], closed) if c.atr is not None] if closed else []
-    if not ctx or ctx[-1].session != closed[-1].ts.date():
-        return {"above": None, "below": None,
-                "reason": "no daily ATR held for the last closed session (needs 15 stored daily candles)"}
-    prev = ctx[-1]
-    plan = index_levels(INDEX_PLAN_SYMBOL, prev, [], staged)
-    day = prev.session.isoformat()
-    source = f"Kite daily candles to {day} (stored), the 09:30 plan rule"
-    return {"above": {"trigger": _source_level("previous-day high", plan["bullish_above"], f"Kite daily candle of {day} (stored)", day),
-                      "steps": steps(plan["upside"], "previous-day high", plan["atr"], source, day, "+")},
-            "below": {"trigger": _source_level("previous-day low", plan["bearish_below"], f"Kite daily candle of {day} (stored)", day),
-                      "steps": steps(plan["downside"], "previous-day low", plan["atr"], source, day, "-")},
-            "reason": None}
-
-
-def morning_brief_block(backdrop: dict, calendar: dict, yesterday: dict, now: datetime, ladder: dict | None = None) -> dict:
-    """T-1218: plain display copy and level selection from the existing plan read model only. T-2382: each side is the
-    NIFTY level ladder (``nifty_ladder``: the same levels as the Desk's "Today's plan" strip); the option-interest
-    levels (OI walls, max pain) stay as context beside it, never mixed into the ladder."""
+def morning_brief_block(backdrop: dict, calendar: dict, yesterday: dict, now: datetime) -> dict:
+    """T-1218: plain display copy and level selection from the existing plan read model only: each side is the previous
+    session's level (PDH above, PDL below; PDC when one is missing); the option-interest levels (OI walls, max pain) stay
+    as context beside it."""
     regime = backdrop["regime"]
     # T-1980: the bias is the regime owner's word (ideas.regime_vocab); a label it keeps without a direction
     # (HIGH_VOLATILITY, UNCERTAIN, ...) stays UNAVAILABLE with regime_vocab's plain reason naming the label.
@@ -498,21 +434,14 @@ def morning_brief_block(backdrop: dict, calendar: dict, yesterday: dict, now: da
         _source_level("OI resistance", resistance.get("strike"), oi_source, oi_stamp, bool(idx.get("stale")), idx.get("reasons", {}).get("resistance_wall")),
         _source_level("OI support", support.get("strike"), oi_source, oi_stamp, bool(idx.get("stale")), idx.get("reasons", {}).get("support_wall")),
         _source_level("max pain", idx.get("max_pain"), oi_source, oi_stamp, bool(idx.get("stale")), idx.get("reasons", {}).get("max_pain"))]
-    ladder = ladder or {}
-    # A trigger restates an existing previous-session level (PDC is the documented fallback when no ladder is held).
-    fallback = {"above": pdh if pdh["value"] is not None else pdc, "below": pdl if pdl["value"] is not None else pdc}
+    # A trigger restates an existing previous-session level (PDC is the documented fallback).
+    levels = {"above": pdh if pdh["value"] is not None else pdc, "below": pdl if pdl["value"] is not None else pdc}
 
     def side(direction: str) -> dict:
-        held = ladder.get(direction)
-        trigger, targets = (held["trigger"], held["steps"]) if held else (fallback[direction], [])
-        if trigger["value"] is None:
-            sentence = f"{direction}: no level on record ({trigger['reason']})"
-        elif targets:
-            sentence = " -> ".join([f"{direction} {trigger['text']}"] + [t["text"] for t in targets])
-        else:
-            why = ladder.get("reason") or f"the ladder has no step {direction} {trigger['text']}"
-            sentence = f"{direction} {trigger['text']}: no further level {direction} is on record ({why})"
-        return {"trigger": trigger, "next": targets, "text": sentence}
+        trigger = levels[direction]
+        sentence = (f"{direction}: no level on record ({trigger['reason']})" if trigger["value"] is None
+                    else f"{direction} {trigger['text']}")
+        return {"trigger": trigger, "next": [], "text": sentence}
 
     vix = backdrop["india_vix"]
     pcr = idx
@@ -532,138 +461,6 @@ def morning_brief_block(backdrop: dict, calendar: dict, yesterday: dict, now: da
             "india_vix": vix_value, "pcr": pcr_value, "events": events, "fno_ban": bans,
             "yesterday": yesterday_copy,
             "source": "GET /api/ideas/premarket-plan", "as_of": now.isoformat()}
-
-
-# -- T-1448: the day's NIFTY plan, all session ------------------------------------------------------------------------
-# The 09:30 INDEX_PLAN row lapses at its window close by the approval_lapse rule (config/ideas.yaml) and then leaves the
-# Desk's watch lane and the paged inbox feeds; the morning brief is shown only before the open. This block keeps the day's
-# plan readable all session: today's row read by its event id (never the paged feed), its status in words, the window
-# close from the SAME lapse rule (monitor.cutoff_for, nothing re-decided here) and the last sessions' plans as history.
-PLAN_HISTORY_SESSIONS = 5
-PLAN_LOOKBACK_DAYS = 14   # calendar days searched for the last PLAN_HISTORY_SESSIONS plans (weekends, holidays)
-
-
-def index_plan_window() -> Callable[[dict], datetime | None]:
-    """When a plan's window closes: the lapse sweep's own rule (monitor.cutoff_for, config read once). The function
-    returns None when the rule is unreadable."""
-    try:
-        from ideas.ideas import monitor
-        cfg = monitor.load_monitoring()
-    except Exception:   # noqa: BLE001 - display only: an unreadable rule shows no close time, never an error
-        return lambda row: None
-
-    def closes(row: dict) -> datetime | None:
-        try:
-            return monitor.cutoff_for(row, None, cfg)[0]
-        except Exception:   # noqa: BLE001 - display only
-            return None
-    return closes
-
-
-def read_index_plans(inbox: Any, today: date, window: Callable[[dict], datetime | None] | None = None,
-                     history: int = PLAN_HISTORY_SESSIONS, lookback_days: int = PLAN_LOOKBACK_DAYS) -> dict:
-    """Today's INDEX_PLAN row and the previous sessions' rows, each by its event id (Inbox.get / get_many), so newer rows
-    never page it out. Each row gets ``window_closes_at`` (ISO) from ``window`` (default: the lapse rule). Read only."""
-    window = window or index_plan_window()
-    def with_window(row: dict | None) -> dict | None:
-        if row is None:
-            return None
-        closes = window(row)
-        return {**row, "window_closes_at": closes.isoformat() if closes else None}
-    past_ids = [index_plan_event_id(today - timedelta(days=n)) for n in range(1, lookback_days + 1)]
-    past = inbox.get_many(past_ids)
-    return {"today": with_window(inbox.get(index_plan_event_id(today))),
-            "history": [with_window(past[i]) for i in past_ids if i in past][:history]}
-
-
-def _ist_hhmm(value: Any) -> str | None:
-    try:
-        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return None
-    return ist_hhmm(stamp if stamp.tzinfo else stamp.replace(tzinfo=IST))   # a stored time without a zone is IST
-
-
-def _levels_reason(payload: dict, crossed: str | None) -> str | None:
-    """T-3030 (owner 6 Nov: the plan history read "above Not available · below Not available" on the gap days 2, 3 and
-    5 Nov): why a stored plan shows no bullish / bearish level, in words, so every reader says it instead of a bare
-    "Not available". None when both levels are shown."""
-    if crossed:
-        return crossed
-    missing = [word for key, word in (("bullish_above", "bullish above"), ("bearish_below", "bearish below"))
-               if _num(payload.get(key)) is None]
-    return f"the stored plan has no {' and no '.join(missing)} level" if missing else None
-
-
-def _plan_entry(row: dict, now: datetime) -> dict:
-    from ideas.ideas.staged import band_crossed
-    p = row.get("payload") or {}
-    crossed = band_crossed(p)   # T-2664: a stored plan whose levels cross shows no levels, it says it is not clear
-    closes = row.get("window_closes_at")
-    stored = str(row.get("status") or "")
-    lapsed_at = next((h.get("at") for h in reversed(row.get("history") or []) if h.get("to") == "LAPSED"), None)
-    try:
-        passed = closes is not None and now >= datetime.fromisoformat(closes)
-    except ValueError:
-        passed = False
-    # PENDING while the window is open; LAPSED once the lapse sweep stored it or the window has passed (the same verdict
-    # monitor.project_lapses shows at read time); a person's decision is kept as it is.
-    status = stored if stored in ("APPROVED", "REJECTED") else "LAPSED" if stored == "LAPSED" or passed else "PENDING"
-    contracts = {side: {"label": c.get("label"), "lot_size": c.get("lot_size")}
-                 for side, c in (p.get("contracts") or {}).items() if isinstance(c, dict)}
-    return {"event_id": row.get("event_id"), "session": p.get("session") or str(row.get("event_id", "")).rsplit(":", 1)[-1],
-            "set_at": row.get("event_at"), "set_at_ist": _ist_hhmm(row.get("event_at")),
-            "status": status, "inbox_status": stored or None, "info_only": stored == "INFO_ONLY" or p.get("approval") == "INFO_ONLY",
-            "window_closes_at": closes, "window_closes_ist": _ist_hhmm(closes),
-            "lapsed_at": (lapsed_at or closes) if status == "LAPSED" else None,
-            "lapsed_at_ist": _ist_hhmm(lapsed_at or closes) if status == "LAPSED" else None,
-            "levels": ({"bullish_above": None, "bearish_below": None, "upside": [], "downside": [],
-                        "previous_close": _num(p.get("previous_close")), "atr": _num(p.get("atr"))} if crossed else
-                       {"bullish_above": _num(p.get("bullish_above")), "bearish_below": _num(p.get("bearish_below")),
-                        "upside": [v for v in (p.get("upside") or []) if _num(v) is not None],
-                        "downside": [v for v in (p.get("downside") or []) if _num(v) is not None],
-                        "previous_close": _num(p.get("previous_close")), "atr": _num(p.get("atr"))}),
-            "band": "CROSSED" if crossed else "CLEAR",
-            "levels_reason": _levels_reason(p, crossed),
-            "contracts": {} if crossed else contracts, "contract_reasons": dict(p.get("contract_reasons") or {}),
-            "text": f"Plan {crossed}." if crossed else (f"Bias: bullish above {_fmt(p.get('bullish_above'))}; bearish below {_fmt(p.get('bearish_below'))}."
-                     if _num(p.get("bullish_above")) is not None and _num(p.get("bearish_below")) is not None else None)}
-
-
-def session_plan_block(bias: dict, plans: dict | None, now: datetime, reason: str | None = None) -> dict:
-    """T-1448: the bias (the brief's, with its as_of and stale flag) and the day's NIFTY plan with its status, levels and
-    contracts, plus the last sessions' plans. ``plans`` = read_index_plans(...) or None when the inbox was unreadable."""
-    today = now.date()
-    stale, stale_reason = regime_freshness(bias.get("as_of"), bias.get("stale"), now)   # T-2818: the brief's one rule
-    bias_out = {**bias, "stale": stale, "stale_reason": stale_reason}
-    if plans is None:
-        return {"bias": bias_out, "today": None, "history": [], "status": "UNAVAILABLE",
-                "reason": reason or "the inbox could not be read", "source": "ideas service inbox (INDEX_PLAN by event id)",
-                "as_of": now.isoformat()}
-    row = plans.get("today")
-    out = {"bias": bias_out, "today": _plan_entry(row, now) if row else None,
-           "history": [_plan_entry(r, now) for r in plans.get("history") or [] if r],
-           "source": "ideas service inbox (INDEX_PLAN by event id)", "as_of": now.isoformat()}
-    if row is None:
-        out.update(status="UNAVAILABLE", reason=reason or no_plan_reason(today))
-    else:
-        out.update(status=out["today"]["status"], reason=None)
-    return out
-
-
-def no_plan_reason(today: date, schedule: Any = None) -> str:
-    """Why there is no NIFTY plan row for ``today`` (G7 #25: the "set at 09:30" wording only on a regular trading day)."""
-    from ideas.ideas.staged import special_session_skip
-    sched = schedule or shared.session.load()
-    trading = sched.is_trading_day(today)
-    if trading is None:
-        return f"exchange calendar not verified for {today.isoformat()}: no NIFTY plan"
-    if not trading:
-        return "no session today: no NIFTY plan"
-    skip = special_session_skip(today, sched)
-    if skip:
-        return f"{skip}: no NIFTY plan"
-    return f"no NIFTY plan recorded today yet (it is set at {PLAN_AT:%H:%M} IST from the opening {MIN_OPENING_BARS} minutes)"
 
 
 def recap_visible(now: datetime, schedule: Any = None) -> bool:
@@ -835,12 +632,8 @@ def build_plan(inp: dict, now: datetime | None = None) -> dict:
         "notes": ["Built only from data the ideas service already holds; nothing here calls Kite, approves a trade or places an order.",
                   "Trigger lines restate existing levels (entry, stop, targets, PDH, PDL, PDC); they are not new rules or signals."],
     }
-    plans = inp.get("index_plans") if isinstance(inp.get("index_plans"), dict) else None
-    ladder = nifty_ladder(daily.get(INDEX_PLAN_SYMBOL), today, (plans or {}).get("today"), _staged_params(inp.get("staged")))
-    plan["morning_brief"] = morning_brief_block(plan["backdrop"], plan["calendar"], yesterday, now, ladder)
+    plan["morning_brief"] = morning_brief_block(plan["backdrop"], plan["calendar"], yesterday, now)
     plan["evening_recap"] = evening_recap_block(inp.get("today_outcomes"), inp.get("today_outcomes_date"), now)
-    plan["session_plan"] = session_plan_block(plan["morning_brief"]["bias"], plans, now,
-                                              None if plans is not None else "the ideas service inbox could not be read")
     # T-2771: Tomorrow's watchlist (RESEARCH): the stored list with the GIFT NIFTY implied gap of the same session
     from ideas import tomorrow_watchlist_read
     gift = (inp.get("indices") or {}).get("gift_nifty") if isinstance(inp.get("indices"), dict) else None
@@ -939,7 +732,7 @@ class PremarketPlanService:
             inp.update(contexts=values.get("contexts"), scanner=values.get("scanner"), picks=values.get("picks"),
                        indices=values.get("indices"), budget=values.get("budget"), mode=values.get("mode"),
                        kite_state=values.get("kite_state"), go_no_go=values.get("go_no_go"), daily=values.get("daily"),
-                       index_plans=values.get("index_plans"), watchlist=values.get("watchlist"), held_overnight=values.get("held_overnight"))
+                       watchlist=values.get("watchlist"), held_overnight=values.get("held_overnight"))
             try:   # T-766: verified holiday calendar coverage (the single effective-dated schedule, D-003)
                 import shared.session
                 inp["calendar"] = shared.session.load().coverage(self.clock().astimezone(IST).date())

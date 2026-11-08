@@ -268,6 +268,21 @@ entries:
      evidence: "T-3010 core/backtest/tests/test_t1023_calibration_fits.py; local-data/reviews/2026-11-06-calibration-fits-2.txt",
      approval_ref: 'owner 6 Nov 2026 05:30 IST (chat: "Use 0.87")'}
 
+  # ---- 8 Nov 2026: the old option lanes retired (owner 8 Nov 2026: one options alert lane; T-3266)
+  - &lane8nov
+    family: STAGED_BREAKOUT
+    from_version: staged-v1@353e037b8f27
+    to_version: staged-v1@ae66909e78f3
+    date: "2026-11-08"
+    what: The staged rule block (ideas.yaml staged, entry_timing) is deleted with the staged lane; the family's ideas now come from the options alert lane, which prices them with ideas.yaml options (premium levels, targets in R) and the shared exits.
+    why: Owner 8 Nov 2026 - one options alert lane with four quality checks replaces the staged lane, the intraday option lane and the alert filter; the old code is deleted in the same change.
+    evidence: T-3266 (local-data/reviews/2026-11-08-options-lane-design.md section 5); config/rule_sets.yaml
+    approval_ref: 'owner 8 Nov 2026 (options lane design, decisions as proposed)'
+  - {<<: *lane8nov, family: STAGED_BREAKDOWN}
+  - {<<: *lane8nov, family: INTRADAY_BREAKOUT, from_version: intraday-v1@ac621d22eb86, to_version: intraday-v1@544b1b534025,
+     what: "ideas.yaml options loses the intraday signal keys (opening_range_minutes, last_signal_ist, min_bar_volume_ratio) with the intraday option lane; the family's ideas now come from the options alert lane."}
+  - {<<: *lane8nov, family: INTRADAY_BREAKDOWN, from_version: intraday-v1@ac621d22eb86, to_version: intraday-v1@544b1b534025,
+     what: "ideas.yaml options loses the intraday signal keys (opening_range_minutes, last_signal_ist, min_bar_volume_ratio) with the intraday option lane; the family's ideas now come from the options alert lane."}
   # ---- research strategies (config/research_strategies.yaml), 15 Oct 2026 (T-776)
   - &research
     family: S01_ORB

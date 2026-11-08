@@ -17,18 +17,14 @@ schema_version: 1
 families:
   STAGED_BREAKOUT: &staged
     label: staged-v1
-    keys: ["ideas.yaml:staged", "-ideas.yaml:staged.index_target_atr", "-ideas.yaml:staged.index_targets",
-           "ideas.yaml:exits", "-ideas.yaml:exits.stop_read", "-ideas.yaml:exits.position_alerts",
-           "-ideas.yaml:exits.at_the_line", "ideas.yaml:entry_timing", "ideas.yaml:ambiguous_bar_rule"]
+    keys: ["ideas.yaml:options", "ideas.yaml:exits", "-ideas.yaml:exits.stop_read", "-ideas.yaml:exits.position_alerts",
+           "-ideas.yaml:exits.at_the_line", "ideas.yaml:ambiguous_bar_rule"]
   STAGED_BREAKDOWN: *staged
   INTRADAY_BREAKOUT: &intraday
     label: intraday-v1
     keys: ["ideas.yaml:options", "ideas.yaml:exits", "-ideas.yaml:exits.stop_read", "-ideas.yaml:exits.position_alerts",
            "-ideas.yaml:exits.at_the_line", "ideas.yaml:ambiguous_bar_rule"]
   INTRADAY_BREAKDOWN: *intraday
-  INDEX_LEVELS:
-    label: index-levels-v1
-    keys: ["ideas.yaml:staged.index_target_atr", "ideas.yaml:staged.index_targets"]
   BREAKOUT:
     label: equity-breakout-v1
     keys: ["ideas.yaml:universe", "ideas.yaml:equity", "-ideas.yaml:equity.pullback", "ideas.yaml:ambiguous_bar_rule"]

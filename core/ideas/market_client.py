@@ -262,8 +262,6 @@ class MarketClient:
         else:
             status, note = DataStatus.VALID, "Live"
         provider = str(payload.get("provider") or "KITE")
-        from ideas.alerts.filter_facts import hold_gift
-        hold_gift(payload.get("gift_nifty"))   # T-3200: the alert filter's GIFT fact: the morning or pre-open read, no second request
         return {
             # T-2764: gift_nifty = market-data's one GIFT NIFTY estimate (RESEARCH until proven), passed through as is
             **{key: payload[key] for key in ("source", "provider", "indices", "vix", "breadth", "gift_nifty")

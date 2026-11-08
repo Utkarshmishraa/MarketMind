@@ -26,15 +26,6 @@ that file is missing or does not state the variant's id and parameters exactly (
     python -m ideas.paper_replay --rule-version current --rule-version t857-cap2-15m \\
         --sessions 2026-10-15..2026-10-16 [--db D] [--ledger L] [--tapes ROOT ...] [--json OUT]
 Several --rule-version values are scored together (Holm across the candidates, paper_scores.score_replay).
-
-T-1850 (alert review phase 3): rule ``staged_params``. An alert candidate of the nightly search (orchestrator/
-alert_candidates.py: one staged parameter of config/ideas.yaml changed to one value) is a rule version too: the staged
-engine replays the recorded session with that parameter set (backtest.tools.promote.staged_ledger, read-only caches,
-no downloads) and its labelled trades are stored here as REPLAY rows (family STAGED, outcome STAGED_REPLAY, rupees per
-lot after costs as the promotion check labels them; no R figure). Its pre-registration is the candidate grid of
-config/alert_review.yaml: a candidate id that the grid does not list exactly is refused.
-
-    python -m ideas.paper_replay --rule-version "WICK_ACTIVATION:activation_filters.close_beyond_range_bars=2" ...
 """
 from __future__ import annotations
 
@@ -158,8 +149,6 @@ class Candidate:
         return f"{self.id}: rule={self.rule} params={json.dumps(self.params, sort_keys=True)}"
 
 
-STAGED_PARAMS = "staged_params"   # T-1850: an alert candidate's staged parameter set, replayed by the staged engine
-STAGED_GRID = "core/config/alert_review.yaml"   # its pre-registration: the bounded candidate grid (candidates.grid)
 T857_PREREG = "docs/reviews/2026-10/t857-preregistration.md"
 CANDIDATES = {c.id: c for c in (
     Candidate(CURRENT, "T-831", "all"),
@@ -170,30 +159,13 @@ CANDIDATES = {c.id: c for c in (
 )}
 
 
-def staged_grid() -> dict[str, dict]:
-    """T-1850: the alert-candidate grid by candidate id (ideas.alert_candidates, the one grid reader)."""
-    from ideas import alert_candidates
-    return {c["candidate_id"]: c for c in alert_candidates.grid(alert_candidates.load_settings())}
-
-
-def candidate_of(cid: str, grid: dict[str, dict] | None = None) -> Candidate:
-    """A fixed rule version (CANDIDATES) or an alert candidate of the grid (rule staged_params); KeyError otherwise."""
-    if cid in CANDIDATES:
-        return CANDIDATES[cid]
-    found = (grid if grid is not None else staged_grid()).get(cid)
-    if found is None:
-        raise KeyError(cid)
-    return Candidate(cid, "T-1850", STAGED_PARAMS, {"overrides": found["overrides"], "param": found["param"],
-                                                    "value": found["value"]}, STAGED_GRID)
+def candidate_of(cid: str) -> Candidate:
+    """A fixed rule version (CANDIDATES); KeyError otherwise."""
+    return CANDIDATES[cid]
 
 
 def check_preregistration(candidate: Candidate, repo: Path = REPO, mia: Path = MIA) -> None:
     """Refuse a candidate whose pre-registration file is missing or does not state its id and parameters."""
-    if candidate.rule == STAGED_PARAMS:   # T-1850: the grid itself is the pre-registration, read through its owner
-        listed = staged_grid().get(candidate.id)
-        if listed is None or listed["overrides"] != candidate.params.get("overrides"):
-            raise ValueError(f"{candidate.id}: not in the alert candidate grid ({STAGED_GRID} candidates.grid) exactly")
-        return
     if candidate.preregistration is None:
         if candidate.id != CURRENT:
             raise ValueError(f"{candidate.id}: no pre-registration document")
@@ -253,25 +225,6 @@ def replay_row(item: dict, session: str, candidate: Candidate, decision: tuple[b
     return row
 
 
-def staged_rows(candidate: Candidate, session: str, trades: list[dict]) -> list[dict]:
-    """T-1850: the staged engine's labelled trades of one session ([{session, entry_at, net_rupees}], promote ledger
-    form) as REPLAY rows of this table. Fields the staged replay does not produce stay null (no R, no fills); every row
-    is admitted (the parameter set decides which ideas exist, not a selection over recorded ones)."""
-    rows = []
-    mine = sorted((t for t in trades if str(t.get("session")) == session), key=lambda t: str(t.get("entry_at") or ""))
-    for i, t in enumerate(mine):
-        row = {c: None for c in REPLAY_COLUMNS}
-        row.update(rule_version_id=candidate.id, idea_id=f"staged:{candidate.id}:{session}:{i}", session=session,
-                   provenance=REPLAY, basis=REPLAY, family="STAGED", rule_version=f"staged+{candidate.id}",
-                   source_rule_version="staged", source_provenance="STAGED_REPLAY", gate_verdict="N/A",
-                   entry_at=t.get("entry_at"), targets_json="[]", levels_valid=0, outcome="STAGED_REPLAY",
-                   status="CLOSED", net_rupees_1_lot=t.get("net_rupees"),
-                   cost_basis="backtest.tools.scoreboard label_trades (the promotion check labels)", admitted=1,
-                   replay_reason=f"STAGED_PARAMS: {candidate.params.get('param')}={json.dumps(candidate.params.get('value'))}")
-        rows.append(row)
-    return rows
-
-
 def fingerprint(rows: list[dict]) -> str:
     return hashlib.sha256(json.dumps(rows, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
@@ -297,21 +250,11 @@ def write(ledger: PaperLedger, candidate: Candidate, session: str, rows: list[di
 
 def replay_session(store, ledger: PaperLedger, session: date, candidates: list[Candidate], costs_cfg: dict | None,
                    tape_roots=None, contexts: Callable[[date], tuple[list, str]] | None = None,
-                   tally: dict | None = None, staged_ledger_of: Callable[[dict, str], list[dict]] | None = None
-                   ) -> list[dict]:
+                   tally: dict | None = None) -> list[dict]:
     """Replay every candidate over one recorded session. Only LIVE source ideas are replayed; a session with no
-    entered LIVE idea writes nothing. ``tally`` counts the sessions with entered ideas and the rows they owe.
-    T-1850: a staged_params candidate replays the session with the staged engine instead
-    (``staged_ledger_of(overrides, session)`` -> its labelled trades)."""
+    entered LIVE idea writes nothing. ``tally`` counts the sessions with entered ideas and the rows they owe."""
     from ideas.paper_ledger import entered_items
     out = []
-    for candidate in [c for c in candidates if c.rule == STAGED_PARAMS]:
-        if staged_ledger_of is None:
-            raise ValueError(f"{candidate.id}: a staged_params candidate needs the staged engine (staged_ledger_of)")
-        trades = staged_ledger_of(candidate.params["overrides"], session.isoformat())
-        out.append(write(ledger, candidate, session.isoformat(), staged_rows(candidate, session.isoformat(), trades),
-                         "NOT_USED (staged engine)", "NOT_NEEDED"))
-    candidates = [c for c in candidates if c.rule != STAGED_PARAMS]
     if not candidates:
         return out
     entered, tape, tape_basis = entered_items(store, session, costs_cfg, tape_roots)
@@ -335,16 +278,14 @@ def replay_session(store, ledger: PaperLedger, session: date, candidates: list[C
 
 
 def run(store, ledger: PaperLedger, sessions: list[date], candidate_ids: list[str], costs_cfg: dict | None,
-        tape_roots=None, contexts=None, repo: Path = REPO, staged_ledger_of=None) -> dict:
+        tape_roots=None, contexts=None, repo: Path = REPO) -> dict:
     """Pre-registration check, replay of every session, then the REPLAY scores of exactly these candidates."""
-    grid = staged_grid() if any(c not in CANDIDATES for c in candidate_ids) else {}
-    candidates = [candidate_of(c, grid) for c in candidate_ids]
+    candidates = [candidate_of(c) for c in candidate_ids]
     for candidate in candidates:
         check_preregistration(candidate, repo)
     written, tally = [], {"sessions": 0, "expected": 0}
     for session in sessions:
-        written += replay_session(store, ledger, session, candidates, costs_cfg, tape_roots, contexts, tally,
-                                  staged_ledger_of)
+        written += replay_session(store, ledger, session, candidates, costs_cfg, tape_roots, contexts, tally)
     from ideas import paper_scores
     scores = paper_scores.replay_scores_view(ledger, candidate_ids, [s.isoformat() for s in sessions])
     return {"written": written, "scores": scores, "sessions_asked": len(sessions),
@@ -362,19 +303,6 @@ def job_counts(result: dict, label: str) -> tuple[int, int, int, str]:
               f"{with_ideas} of {asked} session(s) had entered LIVE ideas"
               + ("" if with_ideas else ": nothing to replay"))
     return rows, rows, int(result.get("expected_rows", 0)), detail
-
-
-def staged_engine() -> Callable[[dict, str], list[dict]]:
-    """T-1850: (overrides, session) -> the staged engine's labelled trades of that session with the live parameters
-    plus ``overrides`` (backtest.tools.promote.staged_ledger, the one staged replay; read-only caches, no downloads)."""
-    def ledger_of(overrides: dict, session: str) -> list[dict]:
-        from ideas.ideas.params import load_params
-        from backtest import staged_replay
-        from backtest.tools.promote import deep_merge, staged_ledger
-        from backtest.tools.scoreboard import load_configs
-        return staged_ledger([session], deep_merge(load_params(), overrides), staged_replay.DATA, load_configs(),
-                             "notified")
-    return ledger_of
 
 
 def parse_sessions(text: str) -> list[date]:
@@ -408,9 +336,8 @@ def main(argv=None) -> int:
         return EXIT_CONFIG_ERROR
     try:
         sessions = parse_sessions(args.sessions)
-        grid = staged_grid() if any(c not in CANDIDATES for c in args.rule_version) else {}
         for cid in args.rule_version:
-            check_preregistration(candidate_of(cid, grid))
+            check_preregistration(candidate_of(cid))
     except KeyError as exc:
         print(f"CONFIG: unknown rule version {exc}", file=sys.stderr, flush=True)
         return EXIT_CONFIG_ERROR
@@ -427,7 +354,7 @@ def main(argv=None) -> int:
     store = IdeaStore(db, "LIVE")   # read use only (never initialised here)
     ledger = PaperLedger(Path(args.ledger) if args.ledger else ledger_path(db))
     result = run(store, ledger, sessions, list(dict.fromkeys(args.rule_version)), costs_cfg, args.tapes,
-                 context_timeline(db), staged_ledger_of=staged_engine())
+                 context_timeline(db))
     produced, present, expected, detail = job_counts(result, args.sessions)
     from ideas.paper_ledger import report_job
     report_job(produced, present, expected, detail=detail)   # T-831: the batch runner's result file (nightly job)
