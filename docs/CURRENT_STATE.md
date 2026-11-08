@@ -26,7 +26,7 @@
 - 8 Nov 12:49 IST · `332aaca3` · deployed, check passed · T-3249, T-3251, T-3259
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (105):
+**Open P0/P1 tickets** (106):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -53,7 +53,7 @@
 - T-2139 P1 (in review): After T-2050: the Tracker's STOP_HIT / TRAILING_STOP_HIT price alert still fires on MIA's trailed stop, not t…
 - T-2302 P1 (blocked): KT-1 Handover (owner 29 Oct, end-of-project task): the owner runs MarketMind independently - one guided walkt…
 - T-2404 P1 (in review): Target-reached alert arrived 20 min late: POWERGRID 265CE 'T1 reached' shown at 11:02 marked 'LATE: the event…
-- … and 80 more (Development page)
+- … and 81 more (Development page)
 
 **Waits on the owner** (3; the Development page's Needs you rule):
 
