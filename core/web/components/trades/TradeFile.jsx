@@ -10,7 +10,7 @@ import {plainLabel} from '@/lib/ui-core/plain-words.js';
 import CopyKiteSymbol from '@/components/personal/CopyKiteSymbol';
 import Help, {Word} from './Help';
 import SetStopForm from './SetStopForm';
-import {DASH, amount, changePct, heldText, price, qtyText, rMult, tone, whenText, wordTone} from './trades-words';
+import {DASH, amount, changePct, heldText, keepText, price, qtyText, rMult, tone, whenText, wordTone} from './trades-words';
 import styles from './Trades.module.css';
 
 /** The contract's underlying on the Charts page (a link: nothing is read here until you open it). */
@@ -43,6 +43,9 @@ export function OpenFile({row, now, onSetPlan}) {
       ['Plan exit', row.plan_exit || DASH, row.plan_exit ? 'The time you set to exit.' : null],
       ['Quantity', qtyText(row), null],
       ['Held', heldText(row.opened_at, now), row.carried ? 'Carried from an earlier session.' : null],
+      ['Keep gains', row.keep ? keepText(row.keep) : DASH, row.keep?.help || 'Nothing to keep yet: the stop is below your entry and no target is reached.'],
+      ['Last alert', row.alert ? `${eventName(row.alert.type)} · ${whenText(row.alert.at, now)}` : DASH, row.alert?.help || 'No alert on this position yet.'],
+      ['GIFT NIFTY read', row.gift?.word || DASH, row.gift?.help || 'No GIFT NIFTY read of the next open for this position.'],
     ]} />
     {row.help ? <p className="ui-state">{row.help}</p> : null}
     {onSetPlan ? <SetStopForm key={row.id} row={row} onSave={onSetPlan} /> : null}

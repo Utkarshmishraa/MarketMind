@@ -17,6 +17,7 @@ import {useTradesView} from '@/hooks/useTradesView';
 import TradesList from './TradesList';
 import {ClosedFile, OpenFile} from './TradeFile';
 import KiteCheck from './KiteCheck';
+import Results from './Results';
 import PullbackRead from './PullbackRead';
 import EveningNotes from './EveningNotes';
 import {EVENING_NOTES_ANCHOR} from './evening-notes';
@@ -41,6 +42,7 @@ export function tradesCards({view, selected, now, onSetPlan}) {
   const pullback = selected?.kind === 'open' ? [{id: 'pullback', title: 'Pullback read', chip: <span className="ui-chip" data-tone="info">AI</span>,
     body: <PullbackRead positionId={selected.row.id} />}] : [];
   return [file, ...pullback,
+    {id: 'results', title: 'Last 30 days', body: <Results part={parts.results} />},
     {id: 'kite', title: 'Check against Kite', body: <KiteCheck part={parts.kite} />},
     {id: 'notes', title: 'Evening notes', body: <EveningNotes />}];
 }

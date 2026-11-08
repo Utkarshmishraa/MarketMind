@@ -76,7 +76,9 @@ const openRow = (p: ReturnType<typeof open>, word: string, target: number | null
   id: p.id, name: p.display_name, symbol: p.tradingsymbol, exchange: p.exchange, side: p.side, product: p.product, underlying: p.underlying,
   qty: p.quantity, lots: p.lots, entry: p.avg_price, now: {price: p.ltp, at: iso(4000), word: 'live', help: 'live · Kite stream (simulated)'},
   pnl: p.pnl, pnl_pct: p.pnl_pct ?? null, pnl_help: null, stop: p.risk_now?.stop ?? null, target, plan_exit: null,
-  plan: {stop: null, targets: null, exit_at: null, source: null}, opened_at: p.opened_at, carried: false, word, help});
+  plan: {stop: null, targets: null, exit_at: null, source: null}, opened_at: p.opened_at, carried: false, word, help,
+  keep: word === 'hold' ? {word: 'trail', stop: 6.6, locks: 0, help: 'Hold; move the stop to cost to keep the gain (simulated)'} : null,
+  alert: {type: 'STOP_NEAR', at: iso(60_000), help: 'Near the stop (simulated)'}, gift: {word: 'against', help: 'Against this bought put (simulated)'}});
 const closedRow = (t: ReturnType<typeof closedLeg>) => ({
   id: t.id, rev: `rev-${t.id}`, name: t.display_name, symbol: t.tradingsymbol, side: t.side, product: t.product, underlying: t.underlying,
   qty: t.quantity, entry: t.entry_price, exit: t.exit_price, net: t.net_since_entry,
@@ -92,7 +94,12 @@ export const VIEW = {rev: 'sim-1', built_at: iso(2000), full: true, source: 'PER
     mm_total: -7020, difference: 0, read_at: iso(11_000), rows: [
       {symbol: OPEN_A.tradingsymbol, name: OPEN_A.display_name, kite_pnl: 405, kite_qty: 1500, kite_avg: 6.6, mm_pnl: 405, difference: 0, legs: [], word: 'match'},
       {symbol: OPEN_B.tradingsymbol, name: OPEN_B.display_name, kite_pnl: -625, kite_qty: 625, kite_avg: 23.5, mm_pnl: -625, difference: 0, legs: [], word: 'match'}]},
-  sync: {at: iso(11_000), word: 'ok', market: 'OPEN', help: 'Your trades come from Kite automatically; Sync now reads them at once.'}}};
+  sync: {at: iso(11_000), word: 'ok', market: 'OPEN', help: 'Your trades come from Kite automatically; Sync now reads them at once.'},
+  gift: {state: 'ok', price: 25040, gap_pct: 0.2, at: iso(3_600_000), word: 'up', help: 'GIFT NIFTY implies NIFTY opens about +0.2% (simulated).'},
+  results: {state: 'ok', row: {trades: 4, win_pct: 50, net: -4409, net_partial: -4409, net_unknown: 0, best: 2930.5, worst: -9870, avg_hold_min: 38},
+    by_type: [{kind: 'OWN_CALL', family: null, trades: 4, won: 2, lost: 2, net: -4409}], not_checked: 0,
+    losing: [{kind: 'OWN_CALL', family: null, trades: 4, won: 2, lost: 2, net: -4409}], losing_days: 60,
+    losing_help: 'Only a type whose net is below zero is listed.', help: 'Your closed trades of the last 30 days (simulated).'}}};
 export const EMPTY_VIEW = {...VIEW, rev: 'sim-empty', parts: {...VIEW.parts, open: {state: 'ok', rows: []}, closed: {state: 'ok', rows: []},
   totals: {state: 'ok', today: {...VIEW.parts.totals.today, net: 0, trades: 0, won: 0, lost: 0, open: 0},
     week: {...VIEW.parts.totals.week, net: 0, trades: 0, won: 0, lost: 0}},

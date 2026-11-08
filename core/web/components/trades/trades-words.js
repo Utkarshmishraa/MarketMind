@@ -28,9 +28,18 @@ export function whenText(iso, now) {
   return day && day !== today ? `${day} ${istClock(iso)}` : istClock(iso) || DASH;
 }
 
+/** Keep the gains, in a few words: "trail stop to 182.00 (locks +₹4,300.00)" (the service's stop and figure). */
+export function keepText(k) {
+  if (!k) return '';
+  const locks = isNum(k.locks) ? ` (locks ${amount(k.locks)})` : '';
+  return k.word === 'trail' ? `trail stop to ${price(k.stop)}${locks}` : k.word === 'locked' ? `stop ${price(k.stop)} keeps a gain${locks}`
+    : 'book part at the target';
+}
+
 /** The status word's tone for its chip. */
 const WORD_TONES = {'stop hit': 'crit', 'no stop': 'act', stale: 'act', 'target hit': 'ok', 'targets hit': 'ok', hold: 'info',
   won: 'ok', lost: 'crit', flat: 'info', 'sold from holdings': 'info', 'not known': 'act', match: 'ok', differences: 'crit', 'not compared': 'info',
   'could not be read': 'act', ok: 'ok', failing: 'crit', 'not read yet': 'act', live: 'ok', 'last close': 'info',
-  'last trade': 'info', delayed: 'act', 'not in Kite': 'crit', 'not in record': 'crit', differs: 'crit', remainder: 'act'};
+  'last trade': 'info', delayed: 'act', up: 'ok', down: 'crit', estimate: 'info', 'not available': 'info',
+  trail: 'ok', locked: 'ok', 'book part': 'ok', with: 'ok', against: 'act', 'no lean': 'info', 'not in Kite': 'crit', 'not in record': 'crit', differs: 'crit', remainder: 'act'};
 export const wordTone = word => WORD_TONES[word] || 'info';

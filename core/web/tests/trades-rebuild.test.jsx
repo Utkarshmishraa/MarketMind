@@ -28,7 +28,10 @@ const text = html => html.replace(/<(script|style)[\s\S]*?<\/\1>/g, ' ').replace
 const OPEN_ROW = {id: 'o1', name: 'Nifty 11th w Nov 24500 call (simulated)', symbol: 'NIFTY26N1124500CE', side: 'BUY', qty: 150, lots: 2,
   entry: 100, now: {price: 110, at: '2026-11-06T10:59:00+05:30', word: 'live', help: 'live · Kite stream'}, pnl: 1500, pnl_pct: 10,
   stop: 92, target: 120, plan_exit: '15:00', plan: {stop: 92, targets: [120], exit_at: '15:00', source: null},
-  opened_at: '2026-11-06T09:40:00+05:30', carried: false, word: 'hold', help: 'Hold with the stop 92.00'};
+  opened_at: '2026-11-06T09:40:00+05:30', carried: false, word: 'hold', help: 'Hold with the stop 92.00',
+  keep: {word: 'trail', stop: 105, locks: 750, help: 'Hold; move the stop to 105.00 to keep gains'},
+  alert: {type: 'STOP_NEAR', at: '2026-11-06T10:42:00+05:30', help: 'Near the stop 92.00.'},
+  gift: {word: 'with', help: 'With this bought call: NIFTY is read to open higher.'}};
 const CLOSED_ROW = {id: 'c1', rev: 'r1', name: 'Bank nifty Nov 52000 put (simulated)', symbol: 'BANKNIFTY26NOV52000PE', side: 'BUY', qty: 30,
   entry: 300, exit: 366.67, net: 2000, pct: 22.2, r: 1.5, entry_at: '2026-11-06T10:00:00+05:30', exit_at: '2026-11-06T10:30:00+05:30',
   day: '2026-11-06', word: 'won', help: null};
@@ -41,12 +44,17 @@ const VIEW = {rev: 'e1-3', builtAt: '2026-11-06T11:00:00+05:30', parts: {
   kite: {state: 'match', word: 'match', reason: 'Kite and your record agree at the same live prices, before charges.', kite_total: 3500,
     mm_total: 3500, difference: 0, rows: [{symbol: 'NIFTY26N1124500CE', name: 'Nifty 11th w Nov 24500 call (simulated)', kite_pnl: 1500,
       kite_qty: 150, kite_avg: 100, mm_pnl: 1500, difference: 0, legs: [], word: 'match'}]},
-  sync: {at: '2026-11-06T10:59:30+05:30', word: 'ok', market: 'OPEN', help: 'Your trades come from Kite automatically.'}}};
+  sync: {at: '2026-11-06T10:59:30+05:30', word: 'ok', market: 'OPEN', help: 'Your trades come from Kite automatically.'},
+  gift: {state: 'ok', price: 25040, gap_pct: 0.2, at: '2026-11-06T07:45:00+05:30', word: 'up', help: 'GIFT NIFTY implies NIFTY opens about +0.2%.'},
+  results: {state: 'ok', row: {trades: 5, win_pct: 75, net: 11749, net_partial: 11749, net_unknown: 0, best: 9999, worst: -500, avg_hold_min: 30},
+    by_type: [{kind: 'IDEA', family: 'EMA_PULLBACK', trades: 3, won: 2, lost: 1, net: 1500}, {kind: 'OWN_CALL', family: null, trades: 2, won: 1, lost: 1, net: -200}],
+    not_checked: 0, losing: [{kind: 'THIN', family: null, trades: 2, won: 0, lost: 2, net: -900}], losing_days: 60,
+    losing_help: 'Only a type whose net is below zero is listed.', help: 'Your closed trades of the last 30 days, after charges.'}}};
 
 const page = (view = VIEW, extra = {}) => renderWithQuery(<TradesView view={view} loading={false} error="" now={NOW} selectedId={null}
   onSelect={() => {}} onSync={() => {}} syncing={false} syncMsg="" onSetPlan={async () => ({})} {...extra} />);
 // the exact Kite symbol beside the Copy button is the trader's own search text, not a code
-const SYMBOLS = new Set([OPEN_ROW.symbol, CLOSED_ROW.symbol]);
+const SYMBOLS = new Set([OPEN_ROW.symbol, CLOSED_ROW.symbol, 'GIFT']);   // and GIFT NIFTY, an index name
 const codes = t => (t.match(CAPS_CODE) || []).filter(w => !CAPS_OK.has(w) && !SYMBOLS.has(w));
 
 describe('the Trades page draws the service view', () => {
@@ -99,6 +107,27 @@ describe('the Trades page draws the service view', () => {
       expect(t).not.toMatch(/\b[\w-]+\.(jsx?|tsx?|py|ya?ml|json)\b/);
       expect(codes(t)).toEqual([]);
     }
+  });
+});
+
+describe('more information in fewer words (owner 9 Nov 2026)', () => {
+  it('the GIFT NIFTY line, each open position keep-gains, alert and GIFT read lines, all from the one view', () => {
+    const t = text(page());
+    expect(t).toContain('GIFT NIFTY 25,040.00 open +0.2% 07:45 up');
+    expect(t).toContain('Keep gains: trail stop to 105.00 (locks +₹750.00)');
+    expect(t).toContain('Alert Stop near 10:42');
+    expect(t).toContain('GIFT NIFTY read with');
+    // the trade file says each with its own line behind the ?
+    expect(page()).toContain('title="Hold; move the stop to 105.00 to keep gains"');
+  });
+  it('the last 30 days in one row of numbers, the type tables folded', () => {
+    const html = page();
+    const row = text(html.slice(html.indexOf('data-testid="results-row"'), html.indexOf('data-testid="results-types"')));
+    for (const part of ['Trades 5', 'Win 75%', 'Net +₹11,749.00', 'Best +₹9,999.00', 'Worst −₹500.00', 'Average hold 30 min']) expect(row).toContain(part);
+    const types = text(html.slice(html.indexOf('data-testid="results-types"')));
+    expect(types).toContain('Ema pullback');
+    expect(types).toContain('Own call 2 trades · 1 won · 1 lost Net −₹200.00');
+    expect(types).toContain('Thin contracts 2 trades');
   });
 });
 

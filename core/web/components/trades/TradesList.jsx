@@ -8,7 +8,8 @@ import {SideSection} from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
 import {rowsOf} from '@/lib/trades-view';
 import Help, {Word} from './Help';
-import {DASH, amount, changePct, heldText, price, qtyText, tone, whenText, wordTone} from './trades-words';
+import {eventName} from '@/lib/personal-trades';
+import {DASH, amount, changePct, heldText, keepText, price, qtyText, tone, whenText, wordTone} from './trades-words';
 import styles from './Trades.module.css';
 
 function PartState({part, what}) {
@@ -33,6 +34,10 @@ export function OpenRow({row, now, selected, onSelect}) {
         <span>{qtyText(row)}</span>
         <span>Held <b className={styles.num}>{heldText(row.opened_at, now)}</b></span>
       </span>
+      {/* owner 9 Nov 2026: one line each; the sentences are in the trade file behind their ? */}
+      {row.keep ? <span className={styles.facts} data-testid="keep-line">Keep gains: <b>{keepText(row.keep)}</b></span> : null}
+      {row.alert ? <span className={styles.facts} data-testid="alert-line">Alert <b>{eventName(row.alert.type)}</b> {whenText(row.alert.at, now)}</span> : null}
+      {row.gift ? <span className={styles.facts} data-testid="gift-leg">GIFT NIFTY read <b>{row.gift.word}</b></span> : null}
     </button>
     <span className={styles.end}><Word word={row.word} tone={wordTone(row.word)} /><Help text={row.help || n.help || row.pnl_help} /></span>
   </div>;
@@ -72,6 +77,12 @@ export default function TradesList({view, error = '', now, selectedId, onSelect,
       {sync ? <Word word={sync.word} tone={wordTone(sync.word)} /> : null}
       <Help text={sync?.help || sync?.reason} />
     </div>
+    {parts.gift?.state === 'ok' ? <div className={styles.syncLine} data-testid="gift-line">
+      <span>GIFT NIFTY <b className={styles.num}>{price(parts.gift.price)}</b></span>
+      <span>open <b className={styles.num}>{changePct(parts.gift.gap_pct)}</b></span>
+      {parts.gift.at ? <span>{whenText(parts.gift.at, now)}</span> : null}
+      <Word word={parts.gift.word} tone={wordTone(parts.gift.word)} /><Help text={parts.gift.help} />
+    </div> : null}
     {syncMsg ? <p className="ui-state" role="status">{syncMsg}</p> : null}
     {/* T-2604: until the one view lands the loading line holds the phone's screen, so the arriving list moves nothing in view */}
     {!view ? (error ? null : <p className={`ui-state ${styles.listLoading}`} aria-busy="true" data-testid="part-loading">Reading your trades…</p>) : <>
