@@ -9,7 +9,8 @@ describe('R11-08 market-strip help without rule ids', () => {
   it('the closing-auction text keeps the NSE circular and the broker square-off, with no rule id', () => {
     const text = auctionWhy({times}, {facts: {misFo: '15:20'}});
     expect(text).toMatch(/NSE\/CMTR\/73362 section 6\.5/);
-    expect(text).toMatch(/squares off F&O MIS positions at about 15:20 \(broker_rules\.yaml\)/);
+    expect(text).toMatch(/squares off F&O MIS at about 15:20/);
+    expect(text).not.toMatch(/\.ya?ml|\.json/);   // T-3268: no file name on screen
     expect(text).not.toMatch(ID);
   });
   it('every phase text and fixed help text has no rule id', () => {

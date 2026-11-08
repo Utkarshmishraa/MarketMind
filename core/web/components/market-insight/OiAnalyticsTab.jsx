@@ -275,7 +275,7 @@ export function OiSymbolBlock({ symbol, data, error, loading, session, now }) {
           <BtnGroup label="Strike range" value={range} onChange={setRange} options={[[10, '±10'], [15, '±15'], [20, '±20']]} />
         </div>}>
         <StrikeOiBars rows={d.strike_comparison} atm={d.atm_strike} spot={d.spot_price} maxPain={d.max_pain} mode={smode} range={range} symbol={symbol} />
-        <p className={s.caveat}>OI is in units (contracts × lot size), as Kite reports it. Max pain is descriptive only: no evidence it attracts price.</p>
+        <p className={s.caveat}>OI in units (contracts × lot size), as Kite reports it. Max pain: no evidence it pulls price.</p>
       </Panel>
     </div>
   );

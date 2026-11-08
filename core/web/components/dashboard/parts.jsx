@@ -221,7 +221,7 @@ export function HeatBody({universe, groups, mode, onOpen, frozen, fresh}) {
       aria-busy={universe.status === 'SWITCHING' || undefined} aria-label={`${universe.name || 'Index'} companies, price move only`}>
       {!universe.items.length && (universe.status === 'LOADING' ? <p className="ui-state" role="status" aria-label="Loading companies">Loading companies…</p>
         : universe.status === 'DEGRADED'
-          ? <EmptyState state="unavailable" title="Company prices not available" reason="Kite quotes are not available. Reconnect the broker session in System › Kite. No substitute list is shown." />
+          ? <EmptyState state="unavailable" title="Company prices not available" reason="Kite quotes could not be read · log in again on System › Kite" />
           : <EmptyState state="unavailable" title="No company list for this index" reason="There is no verified company list for this index. No substitute list is shown." />)}
       {groups.length > 0 && <div className={styles.heatMap}>{groups.map(g => (
         <div key={g.name || 'all'} className={styles.sector} data-sector={g.name || undefined}>

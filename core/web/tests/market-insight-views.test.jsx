@@ -34,7 +34,7 @@ describe('ATM ± 2 signals', () => {
   it('maps corridor, matrix and top picks with rule-match wording, score bands and PCR windows', () => {
     const t = R(<AtmSignalsTable data={F.ATM} loading={false} {...base} />);
     // T-898: was 'BUY CE 25000', 'T1: ₹150.6 | SL: ₹90.4', 'SELL CE 25050', 'Credit: ₹98.2 | Tgt: ₹29.5' (advice verbs, targets, stops)
-    for (const part of ['8.10 Cr', '(+4.00 L CE : +9.00 L PE change)', 'Corridor PCR · ATM ±2 strikes', '1.13', 'OTT BULLISH', 'ADX 23.4',
+    for (const part of ['8.10 Cr', '(+4.00 L CE : +9.00 L PE change)', 'Corridor PCR · ATM ±2 strikes', '1.13', 'OTT Bullish', 'ADX 23.4',
       'PCR by window', 'ATM ±5 strikes: 0.94 / 1.01', 'CE long build-up pattern', 'pattern: call-side confluence 72 (not yet tested on past data) · 25000 CE long build-up',
       'CE short build-up pattern', 'pattern: call-side confluence 66 (not yet tested on past data) · 25050 CE short build-up', 'Balanced range (cut-offs ≥ 1.20 / ≤ 0.80, not yet tested on past data)',
       'band MEDIUM (not yet tested on past data)', 'Rule match (unvalidated)', 'Unclassified', 'Long buildup', 'Left out: 24900', 'Score (not yet tested on past data)', '-10.5 pts from spot',
@@ -56,7 +56,7 @@ describe('OI analytics', () => {
     const t = R(<StaleAfterContext.Provider value={180}><OiSymbolBlock symbol="NIFTY" data={F.OI} loading={false} {...base} /></StaleAfterContext.Provider>);
     expect(R(<OiSymbolBlock symbol="NIFTY" data={F.OI} loading={false} {...base} />)).toContain('stale limit not loaded');
     for (const part of ['Put / call ratio (PCR) · recorded ATM ±20 window', '1.12', 'ATM ±5 PCR 0.94 (ATM ±5 strikes)',
-      'OI share (calls : puts)', 'calls 47.2 % : puts 52.8 %', 'Largest put OI', '24900 PE', 'CLEAR (margin 22.5% to runner-up 24800)', '25200 CE', 'WEAK', 'no evidence',
+      'OI share (calls : puts)', 'calls 47.2 % : puts 52.8 %', 'Largest put OI', '24900 PE', 'Clear (margin 22.5% to runner-up 24800)', '25200 CE', 'Weak', 'no evidence',
       'NIFTY intraday OI timeline (ATM ±20 strikes)', 'PCR (recorded ATM ±20 window, per snapshot): 1.12',
       'NIFTY strike OI (ATM ±15 strikes)', 'Max Pain: 24950', 'ATM: 25000', 'Spot: 25,010.5', 'Live']) expect(t).toContain(part);
     expect(sessionPoints(F.OI.timeline)).toHaveLength(2);
@@ -93,7 +93,7 @@ describe('option confluence', () => {
   it('maps summary and the 23-column table, with backend build-up', () => {
     const t = R(<ConfluenceView symbol="NIFTY" range={2} filter="ALL" data={F.CONFLUENCE} loading={false} setSymbol={noop} setRange={noop} setFilter={noop} {...base} />);
     for (const part of ['₹25,010.5', 'Step: 50 pts | Scope: ATM ± 2', 'Corridor PCR (ATM ± 2 strikes): 1.08', 'Net ΔOI: +5.00 L', 'Largest put OI: 24900',
-      'CE: Consistent with call buying', 'Shonya / MaxPainGravity: ABOVE', 'Proximity / CorridorPosition: 37%', '79.00 L', '+1.50 L', '₹120.5', '(+4.2%)', '32.00 L',
+      'CE: Consistent with call buying', 'Shonya / MaxPainGravity: Above', 'Proximity / CorridorPosition: 37%', '79.00 L', '+1.50 L', '₹120.5', '(+4.2%)', '32.00 L',
       '11.8', 'Unclassified', 'ABOVE 24980.0 (BULLISH)', '+0.31', '+50 vs MP 24950', '33%', '68.5', '-10.5 pts | CE:ITM PE:OTM']) expect(t).toContain(part);
     expect(filterConfluence(F.CONFLUENCE.strikes, 'BEARISH')).toHaveLength(0);
     expect(filterConfluence(F.CONFLUENCE.strikes, 'HIGH_SCORE')).toHaveLength(1);
@@ -117,8 +117,8 @@ describe('option chain', () => {
 describe('smart money', () => {
   it('shows the agreement index and consistent-with flow labels, no conviction or institution claim', () => {
     const t = R(<SmartMoneyBlock symbol="NIFTY" sm={F.SMART_MONEY} oiData={F.OI} loading={false} {...base} />);
-    for (const part of ['Agreement index / 100', '40', 'BULLISH', '+₹1.25 Cr net', 'consistent with put writing', '+₹2.10 Cr', '+₹0.85 Cr',
-      'RANGE: 300 PTS', '24900 PE', '25200 CE', '₹215.40 (3.2%)', 'STABLE', 'Max pain (descriptive only): 24950']) expect(t).toContain(part);
+    for (const part of ['Agreement index / 100', '40', 'Bullish', '+₹1.25 Cr net', 'consistent with put writing', '+₹2.10 Cr', '+₹0.85 Cr',
+      'Range: 300 pts', '24900 PE', '25200 CE', '₹215.40 (3.2%)', 'Stable', 'Max pain (descriptive only): 24950']) expect(t).toContain(part);
     expect(t).not.toMatch(/conviction|institutional/i);
     const ins = R(<SmartMoneyBlock symbol="NIFTY" sm={{ status: 'INSUFFICIENT_DATA', reason: 'needs >= 2 recorded snapshots of the session', bias: 'INSUFFICIENT_DATA' }} loading={false} {...base} />);
     expect(ins).toContain('Insufficient data needs >= 2 recorded snapshots of the session');
@@ -151,7 +151,7 @@ describe('price vs OI', () => {
     for (const part of ['Expiry: 2026-10-13', 'ATM: 25000', 'Straddle: ₹210', 'Strike PCR: 1.092', '25000 strike matrix', 'Spot: ≈ ₹25,010.5',
       'CE price ₹112', 'PE price ₹98', 'Straddle premium ₹210', 'CE open interest 76.00 L (+1.00 L)', '📈 Price (call vs put)', '25000 - straddle price + PCR',
       '📊 OI (call vs put)', '📊 OI change (call vs put)', '25000 CE - price vs OI', '25000 PE - price vs OI']) expect(t).toContain(part);
-    expect(pointReading(F.PVO.series[1])).toMatch(/put OI rose more than call OI.*does not show who wrote/);
+    expect(pointReading(F.PVO.series[1])).toMatch(/put OI rose more than call OI.*does not show who traded/);
   });
 });
 

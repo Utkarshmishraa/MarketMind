@@ -29,14 +29,15 @@ def dashboard_members(symbol: str = Query(min_length=1,max_length=80)):
     except Exception as error: raise HTTPException(503, 'Index members unavailable from source') from error
 
 
-@router.get('/kite/dashboard/quotes')
-def dashboard_quotes(symbols: list[str] = Query()):
-    from src.services.market_data.dashboard_market import quotes
-    try: return quotes(symbols)
-    except ValueError as error:
-        if str(error)=='Invalid quote selection': raise HTTPException(422, 'Invalid quote selection: use NSE:SYMBOL, at most 50') from error  # FT-34
-        raise HTTPException(503, 'Quotes unavailable; check broker connection') from error
-    except Exception as error: raise HTTPException(503, 'Quotes unavailable; check broker connection') from error
+@router.get('/kite/dashboard/universe')
+def dashboard_universe(symbol: str = Query(min_length=1,max_length=80)):
+    """T-3268: the member list and every member's quote in one read (the Dashboard waited for members, then quotes)."""
+    from src.services.market_data.dashboard_market import MembersUnavailable
+    from src.services.market_data.dashboard_universe import universe
+    try: return universe(symbol)
+    except MembersUnavailable as error: raise HTTPException(503, f'Index members unavailable: {error}') from error
+    except Exception as error: raise HTTPException(503, 'Index members unavailable from source') from error
+
 
 @router.get('/kite/trade-journal')
 def trade_journal(session_date: date | None = None):

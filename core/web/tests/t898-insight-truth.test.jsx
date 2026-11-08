@@ -182,6 +182,6 @@ describe('T-898 M31: IV is a labelled model value', () => {
     expect(text(html)).toContain('model IV (spot, no dividend) ⓘ');
     expect(html).toContain(`title="${modelIvNote(F.CHAIN.iv_basis).replace(/'/g, '&#x27;')}"`);
     expect(modelIvNote({ risk_free_rate: 0.052, rate_source: 'config/market_rates.yaml (RBI 91-day T-bill)' }))
-      .toBe("Black-Scholes on spot, no dividend yield, r = 5.20 % (config/market_rates.yaml (RBI 91-day T-bill)). NSE's option-chain IV uses a different rate and will differ.");
+      .toBe("Black-Scholes on spot, no dividend, r = 5.20 % (RBI 91-day T-bill). NSE's chain IV uses another rate.");
   });
 });

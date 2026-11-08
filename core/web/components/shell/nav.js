@@ -37,7 +37,7 @@ export const PAGE_TABS = Object.freeze({
   backtest: [{href: '/backtesting', label: 'Idea types'}, {href: '/paper-ledger', label: 'Paper'},
     {href: '/backtesting?tab=alert-review', label: 'Tuning', title: 'Alert review: replay alert flaws and the nightly tuning'},
     {href: '/backtesting?tab=test-day', label: 'Test a day', title: 'Run one recorded day through the real idea lanes and read the report; the Desk can open the run'},
-    {href: '/backtesting?tab=setup-test', label: 'Test a setup', title: 'Change any setting of an alert setup, rerun it on the recorded ideas and read the result; this does not change your alerts'},
+    {href: '/backtesting?tab=setup-test', label: 'Test a setup', title: 'Change an alert setup, rerun it on recorded ideas · your alerts stay as they are'},
     {href: '/backtesting?tab=my-strategies', label: 'My strategies', title: 'Build your own strategies and read their night results (research only)'}],
   news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'}],
   // the System tabs, one job each (components/system/system-tabs.jsx)

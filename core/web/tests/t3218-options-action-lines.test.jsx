@@ -39,7 +39,7 @@ describe('T-3218 the lead line of each Options card, from the chain data', () =>
   it('change in positions: how calls and puts near the price changed over the window', () => {
     const since = 'since 09:15 today';
     expect(model.changeLead({strikes_matrix: [row(25000, 100000, 300000), row(25050, 50000, 150000)]}, {since}).text)
-      .toBe('Puts are growing about 3.0 times faster than calls near the price since 09:15 today.');
+      .toBe('Puts growing 3.0x faster than calls near the price since 09:15 today.');
     expect(model.changeLead({strikes_matrix: [row(25000, 150000, 150000)]}, {since}).text)
       .toBe('Calls and puts are growing at about the same pace near the price since 09:15 today.');
     expect(model.changeLead({strikes_matrix: [row(25000, 200000, -50000)]}, {since}).text)
@@ -53,7 +53,7 @@ describe('T-3218 the lead line of each Options card, from the chain data', () =>
 
   it('what this means: the room to the most crowded strikes in points, never the strikes (the KPI tiles own them)', () => {
     expect(model.roomLead(F.OI, {spot: 25010.5}).text)
-      .toBe('Room to move: about 190 pts up to the most call positions, 110 pts down to the most put positions.');
+      .toBe('Room: 190 pts up to most calls, 110 pts down to most puts.');
     expect(model.roomLead(F.OI, {spot: 25260}).text).toBe('The index is 60 pts above the strike with the most call positions.');
     expect(model.roomLead(F.OI, {spot: 24850}).text).toBe('The index is 50 pts below the strike with the most put positions.');
     expect(model.roomLead(F.OI, {spot: null}).text).toBe('The most put and the most call positions sit 300 points apart.');   // spot frozen
@@ -88,15 +88,15 @@ describe('T-3218 the card faces lead with the line; the raw numbers are the draw
     const by = id => cards.find(c => c.id === id);
     expect(face(by('signals'))).toBe('No clear lean near the price: calls being bought at 24,950, 25,000, but calls being written at 25,050.');
     expect(face(by('change'))).toBe('Calls and puts are growing at about the same pace near the price since 09:15 today.');
-    expect(face(by('means'))).toBe('Room to move: about 190 pts up to the most call positions, 110 pts down to the most put positions.');
+    expect(face(by('means'))).toBe('Room: 190 pts up to most calls, 110 pts down to most puts.');
     expect(face(by('iv'))).toMatch(/^25,000 call: last traded ₹120\.50, ₹9,038 for one lot of 75\./);
     for (const id of ['signals', 'change', 'means', 'iv']) {
       expect(face(by(id)), id).not.toMatch(/outward|inward|\+\d+\.\d+ L|\bOI\b|\bATM\b|build-?up|support|resistance/i);
-      expect(drawer(by(id)), id).toContain('Decision support only, never a recommendation to trade.');
+      expect(drawer(by(id)), id).toContain('Untested; not advice.');
     }
     // the reasoning one tap away: every signal line, the mirror bars and the gap sentence are the drawers'
     expect(drawer(by('signals'))).toContain('Calls being bought at 24,950, 25,000');
     expect(drawer(by('change'))).toMatch(/outward = OI added/);
-    expect(drawer(by('means'))).toContain('300 points apart');
+    expect(drawer(by('means'))).toContain('300 pts apart');
   });
 });

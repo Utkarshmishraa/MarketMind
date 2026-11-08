@@ -41,7 +41,7 @@ export function SmartMoneyBlock({ symbol, sm, oiData, error, loading, session, n
         {d.by_class_cr ? <div className={`${s.tiny} ${s.muted}`}>By class: {Object.entries(d.by_class_cr).map(([k, v]) => `${enumLabel(k)} ${crore(v)}`).join(' · ')}</div> : null}
         {d.flow_definition ? <p className={s.caveat}>{d.flow_definition}</p> : null}
       </Panel>
-      <Panel title="Largest OI & straddle" actions={<Pill tone="watch">RANGE: {isNum(walls.rangePts) ? `${walls.rangePts} PTS` : DASH}</Pill>}>
+      <Panel title="Largest OI & straddle" actions={<Pill tone="watch">Range: {isNum(walls.rangePts) ? `${walls.rangePts} pts` : DASH}</Pill>}>
         <div className={s.stats}>
           <Stat label="Largest put OI" value={walls.put ? `${fmtStrike(walls.put.strike)} PE` : DASH} sub={enumLabel(walls.put?.strength)} />
           <Stat label="Largest call OI" value={walls.call ? `${fmtStrike(walls.call.strike)} CE` : DASH} sub={enumLabel(walls.call?.strength)} />

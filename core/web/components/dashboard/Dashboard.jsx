@@ -45,7 +45,7 @@ const CLOSE_CACHE_PHASES = new Set(['POSTAUCTION', 'CLOSED']);
 const CLOSED_PHASES = new Set(['EARLY', 'CLOSED', 'POSTAUCTION', 'HOLIDAY', 'WEEKEND']);
 // the news the Dashboard counts: one day, the newest 20 (GET /api/news, hooks/useNews; its own one-minute cadence)
 export const DASHBOARD_NEWS = Object.freeze({windowHours: 24, limit: 20});
-export const NOT_ADVICE = 'Decision support only: prices and moves, not recommendations. MarketMind never places, modifies or cancels an order.';
+export const NOT_ADVICE = 'Decision support only · not advice · MarketMind places no orders';
 
 function readLastCloseCache() {
   try {

@@ -60,7 +60,8 @@ export function useIndexCatalogue() {
 
 // T-1328: a quote batch the server answered with PENDING rows or an `error` (Kite still fetching, the market-data service
 // busy) is never reused from the cache: the quick re-read below must reach the server again.
-const unsettled = body => Boolean(body?.error) || (body?.quotes || []).some(row => row.status === 'PENDING');
+const batchesOf = body => body?.quote_batches || [body];
+const unsettled = body => batchesOf(body).some(b => Boolean(b?.error || b?.failed) || (b?.quotes || []).some(row => row.status === 'PENDING'));
 function readDashboardMarket(client, resource, params, staleTime) {
   return client.fetchQuery({queryKey: QUERY_KEYS.dashboardMarket(resource, params),
     queryFn: () => getDashboardMarket(resource, params), retry: false,
@@ -79,47 +80,44 @@ export function universeStatus({membership, items, reasons, failed}) {
   const why = [...new Set(reasons)].join('; ');
   if (failed || (why && !priced)) {
     return {status: 'DEGRADED', pending,
-      error: `Live quotes unavailable${why ? ` (${why})` : ''}. Showing the company list only; asking again shortly.`};
+      error: `Live quotes could not be read${why ? ` (${why})` : ''} · company list only · retrying`};
   }
   const words = [pending ? `${pending} of ${items.length} quotes still loading from Kite…` : '',
     why ? `Some quotes are older than usual (${why}).` : ''].filter(Boolean).join(' ');
   return {status: pending ? 'FILLING' : membership.status || 'OK', pending, error: words};
 }
 
-// Index membership with Kite quotes in 50-symbol batches; membership survives a failed quote session.
+// T-3268: index membership and its Kite quotes in ONE read (/kite/dashboard/universe: the server reads the member list,
+// then every 50-symbol batch side by side); membership survives a failed quote batch, which names its reason.
+// T-1328: no quote of the index itself here (nothing showed it; it cost one more Kite quote per poll and its failure
+// marked the whole map DEGRADED). The index level is the shell's one /api/market/indices read.
+export async function readIndexUniverse(client, name, interval) {
+  let membership;
+  try { membership = await readDashboardMarket(client, 'universe', `symbol=${encodeURIComponent(name)}`, Math.min(interval, 15_000)); }
+  catch { throw new Error('membership'); }
+  const members = membership.members || [];
+  const batches = membership.quote_batches || [];
+  const bySymbol = new Map(batches.flatMap(b => b.quotes || []).map(row => [row.instrument, row]));
+  const failed = batches.some(b => b.failed);
+  const reasons = batches.flatMap(b => [b.error, b.failed].filter(Boolean));
+  const items = members.map(row => {
+    const quote = bySymbol.get(row.provider_symbol);
+    return {
+      symbol: row.symbol, companyName: row.name, sector: row.sector || 'Unclassified',
+      currentPrice: quote?.last_price, dayChangePct: quote?.change_pct, dayOpen: quote?.open,   // T-835
+      quoteStatus: quote?.status || (failed ? 'PENDING' : 'MISSING'), quoteTimestamp: quote?.timestamp,
+    };
+  });
+  return {name, source: membership.source, items, ...universeStatus({membership, items, reasons, failed})};
+}
+
 export function useIndexUniverse(providerSymbol, interval = 60_000) {
   const client = useQueryClient();
   const previous = useRef(null);
   const retry = useRef({key: '', tries: 0});
   const name = (providerSymbol || '').replace(/^NSE:/, '');
   const read = useLiveQuery({key: ['dashboard-universe', providerSymbol], enabled: Boolean(providerSymbol), intervalMs: interval, market: true,
-    queryFn: async () => {
-    // T-1328: no quote of the index itself here (nothing showed it; it cost one more Kite quote per poll and its failure
-    // marked the whole map DEGRADED). The index level is the shell's one /api/market/indices read.
-    let membership;
-    try { membership = await readDashboardMarket(client, 'members', `symbol=${encodeURIComponent(name)}`, Math.min(interval, 15_000)); }
-    catch { throw new Error('membership'); }
-    const members = membership.members || [];
-    const batches = [];
-    for (let i = 0; i < members.length; i += 50) {
-      batches.push(readDashboardMarket(client, 'quotes',
-        new URLSearchParams(members.slice(i, i + 50).map(row => ['symbols', row.provider_symbol])).toString(),
-        Math.min(interval, 15_000)));
-    }
-    const results = await Promise.allSettled(batches);
-    const bySymbol = new Map(results.flatMap(r => r.status === 'fulfilled' ? r.value.quotes || [] : []).map(row => [row.instrument, row]));
-    const failed = results.some(r => r.status === 'rejected');
-    const reasons = results.flatMap(r => (r.status === 'fulfilled' && r.value.error ? [r.value.error] : []));
-    const items = members.map(row => {
-      const quote = bySymbol.get(row.provider_symbol);
-      return {
-        symbol: row.symbol, companyName: row.name, sector: row.sector || 'Unclassified',
-        currentPrice: quote?.last_price, dayChangePct: quote?.change_pct, dayOpen: quote?.open,   // T-835
-        quoteStatus: quote?.status || (failed ? 'PENDING' : 'MISSING'), quoteTimestamp: quote?.timestamp,
-      };
-    });
-    return {name, source: membership.source, items, ...universeStatus({membership, items, reasons, failed})};
-    }});
+    queryFn: () => readIndexUniverse(client, name, interval)});
   // T-1328: while quotes are still loading (or a batch failed), ask again soon, a bounded number of times per index;
   // the normal cadence takes over after that, and the state line says what is missing.
   const refetch = read.refetch;
@@ -132,7 +130,7 @@ export function useIndexUniverse(providerSymbol, interval = 60_000) {
   }, [waiting, refetch, read.updatedAt, providerSymbol]);
   if (read.data && !waiting) retry.current.tries = 0;
   if (read.data) previous.current = read.data;
-  if (read.error) return {...(read.data || {name, items: []}), status: 'UNAVAILABLE', error: 'Company list unavailable.', refetch, at: read.updatedAt};
+  if (read.error) return {...(read.data || {name, items: []}), status: 'UNAVAILABLE', error: 'Company list could not be read · retrying', refetch, at: read.updatedAt};
   if (read.data) return {...read.data, refetch, at: read.updatedAt};
   // T-1017: keep the previous index's named list until the new index replaces it atomically.
   if (previous.current?.items.length) return {...previous.current, status: 'SWITCHING', switchingTo: name, error: '', refetch, at: read.updatedAt};

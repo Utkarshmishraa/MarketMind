@@ -85,7 +85,7 @@ def news(
         include_us_macro=include_us_macro,
         min_sources=max(1, min(100, min_sources)),
         offset=max(0, offset),
-        limit=min(200 if about else 60, max(1, limit)),
+        limit=min(200 if about else 120, max(1, limit)),   # T-3268: the News page's first read is two pages in one
         force=False,
         window_hours=window_hours,
         linked_only=linked_only,

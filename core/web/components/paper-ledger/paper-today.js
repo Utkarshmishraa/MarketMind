@@ -114,6 +114,6 @@ export function paperTodayView(body, {minN = null} = {}) {
     facts: summaryFacts(body?.closed, body?.open, minN),
     waiting: waiting || notTraded ? `Waiting ${waiting} · Not traded ${notTraded}` : null,
     empty: date ? `No paper trades on ${date}` : 'No paper ideas stored yet',
-    basis: `One lot each, at the card's entry and the recorded exit. Costs come from the same charges as the evening's scores, which may differ a little because they use recorded quotes.${left > 0 ? ` ${left} closed without costs ${left === 1 ? 'is' : 'are'} left out of the day result.` : ''} These are not your trades and never appear on Trades.`,
+    basis: `1 lot each, card entry to recorded exit · costs as in the evening scores.${left > 0 ? ` ${left} closed without costs left out.` : ''} Not your trades.`,
     inTrade, closed, asOf: body?.as_of || null};
 }

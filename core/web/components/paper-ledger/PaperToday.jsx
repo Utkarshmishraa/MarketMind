@@ -10,7 +10,7 @@ import {paperTodayView, TODAY_TITLE} from './paper-today';
 import own from '@/components/backtesting/BacktestScreens.module.css';
 
 const ROWS_IN_CARD = 8;
-const HELP = 'Paper trades the system is following right now, with what each would make after costs. No order is placed; these are not your trades.';
+const HELP = 'Paper trades followed now, result after costs · no order placed · not your trades';
 
 function Facts({rows}) {
   return <dl className={own.tfacts}>{rows.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;

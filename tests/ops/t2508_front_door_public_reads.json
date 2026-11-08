@@ -14,7 +14,7 @@
   "/api/broker/health/ready",
   "/api/broker/kite/dashboard/indices",
   "/api/broker/kite/dashboard/members",
-  "/api/broker/kite/dashboard/quotes",
+  "/api/broker/kite/dashboard/universe",
   "/api/broker/kite/diagnostics",
   "/api/broker/kite/login",
   "/api/broker/kite/status",

@@ -86,11 +86,15 @@ export async function mockBackends(page: Page, monitor = MONITOR, plan?: typeof 
   await page.route('**/api/broker/kite/dashboard/**', async route => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/indices')) return route.fulfill(json({indices: ['NIFTY 50', 'NIFTY BANK', 'NIFTY NEXT 50', 'NIFTY 100'].map(s => ({symbol: s, provider_symbol: `NSE:${s}`, has_members: true}))}));
-    if (url.pathname.endsWith('/members')) return route.fulfill(json({status: 'AVAILABLE', source: 'fixture', members: MEMBERS}));
-    return route.fulfill(json({quotes: url.searchParams.getAll('symbols').map(instrument => {
+    const quote = (instrument: string) => {
       const symbol = instrument.replace('NSE:', '');
       return {instrument, last_price: 1000 + symbol.length * 137, change_pct: change(symbol), status: symbol === 'WIPRO' ? 'STALE' : 'VALID', timestamp: quoteAt};
-    })}));
+    };
+    // T-3268: the company map's one read (members + their quotes)
+    if (url.pathname.endsWith('/universe')) return route.fulfill(json({status: 'AVAILABLE', source: 'fixture', members: MEMBERS,
+      quote_batches: [{quotes: MEMBERS.map((m: {provider_symbol: string}) => quote(m.provider_symbol))}]}));
+    if (url.pathname.endsWith('/members')) return route.fulfill(json({status: 'AVAILABLE', source: 'fixture', members: MEMBERS}));
+    return route.fulfill(json({quotes: url.searchParams.getAll('symbols').map(quote)}));
   });
   await page.route('**/api/ideas/market/indices*', route => route.fulfill(json(INDICES)));
   // T-1017: the day line of each index tile (fixture 5-minute closes, deterministic)

@@ -25,7 +25,7 @@ export const DRAWERS = {
   // title and description (the drawer) may use the terms. TOOLS below says which three are buttons and which sit in
   // "More tools". Retired: "OI table" (the Positions by strike drawer holds that table) and "Index chart" (Charts owns it).
   oi: { q: 'q1', short: 'Positions over time', icon: '▤', title: 'Intraday OI timeline and strike OI chart', from: 'Call vs put OI analytics',
-    desc: 'Put OI, call OI and spot through the day, and OI by strike. Drawn from the OI payload already loaded; not drawn until you open it.' },
+    desc: 'Put OI, call OI and spot through the day, and OI by strike. Drawn when opened.' },
   lab: { q: 'q2', short: 'Build-up by strike', icon: '◎', title: 'Strike build-up lab', from: 'Strike buildup lab', desc: 'OI change % vs price change % per strike, with play. Loaded only when opened.' },
   smartOi: { q: 'q2', short: 'Position flow through the day', icon: '▤', title: 'Smart OI trends', from: 'Smart OI trends', desc: 'OHLC with the Smart OI flow, OI change and PCR through the day. Loaded only when opened.' },
   pvo: { q: 'q3', short: 'Price vs positions', icon: '▤', title: 'Price vs OI for a strike', from: 'Price vs OI matrix', desc: 'CE and PE price vs OI, straddle and strike PCR through the day. Loaded only when opened.' },
@@ -33,10 +33,10 @@ export const DRAWERS = {
   matrix: { q: 'ref', short: 'Every strike near the price', icon: '▦', title: 'Full ATM ±2 signals matrix', from: 'Live ATM ± 2 signals & matrix', desc: 'Every strike, filters and the 5-minute chart buttons. Opened on request.' },
   // T-608: the two wide reference tables open as drawers, so the question panel never scrolls sideways
   chain: { q: 'q3', short: 'Full option chain', icon: '▦', title: 'Full option chain', from: 'Option chain matrix', label: 'Open table',
-    desc: 'Every strike of the loaded chain, calls and puts. Drawn from the chain payload already loaded; opened on request.' },
+    desc: 'Every strike of the loaded chain, calls and puts. Drawn when opened.' },
   // T-2507 (design 8.2: Rules / reference leave the card grid): the rule readings, cut-offs and flow folds, on request
   rules: { q: 'ref', short: 'Rules and reference', icon: '?', title: 'Rules and reference', from: 'Rules · Reference',
-    desc: 'What the rules read near the price, their cut-offs (not yet tested) and the reference folds. Opened on request.' },
+    desc: 'Rule readings near the price, their untested cut-offs and the reference. Drawn when opened.' },
   confluence: { q: 'ref', short: 'Where readings agree', icon: '▦', title: 'Option confluence (ATM ±2)', from: 'Option confluence (ATM ± 2)', label: 'Open table',
     desc: 'Per-strike confluence matrix and the corridor summary (uncalibrated). Loaded only when opened.' },
 };

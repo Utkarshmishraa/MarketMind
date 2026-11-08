@@ -123,7 +123,9 @@ def test_owner_7_nov_a_read_about_named_symbols_may_be_long_and_hold_more_than_o
     assert calls[1]["params"]["limit"] == 60               # 1 of 200 read: the next full page is asked for
     calls.clear()
     TestClient(create_app()).get("/news", params={k: v for k, v in params.items() if k != "about"})
-    assert calls[1]["params"]["limit"] == 59               # the plain feed stays cut at 60 stories
+    # T-3268: the plain feed is cut at 120 (the News page's one first read): after 1 story the next full page (60) is
+    # asked for, where the 60 cut asked for 59 (the route's cap itself: test_t3099 test_t3268_...)
+    assert calls[1]["params"]["limit"] == 60
 
 
 def test_a_large_read_pages_through_aiad(monkeypatch, stored):

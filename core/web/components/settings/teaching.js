@@ -44,11 +44,11 @@ export function releaseRule(rows) {
   const window = freezeWindowWords(rows), clock = window && freezeClockWords(rows);
   const freeze = window ? `No changes ${window} on trading days${clock ? ` (${clock})` : ''}`
     // honest words when the window did not reach this page; the schedule then holds the whole trading day
-    : 'No changes during the trading-day freeze (its times did not reach this page, so the whole trading day counts as frozen)';
+    : 'No changes in the freeze · its times did not load, so the whole trading day counts';
   return {
     term: 'Release window',
     plain: `${freeze}; releases any other time, after the release checks pass.`,
-    product: 'The deploy tools refuse inside the freeze; only an urgent fix goes through the hotfix lane. A special session such as Muhurat is frozen for its whole span.',
+    product: 'Deploys refused in the freeze; urgent fixes use the hotfix lane · a special session is frozen whole',
     source: 'the release freeze window, resolved each day by the session schedule',
   };
 }
