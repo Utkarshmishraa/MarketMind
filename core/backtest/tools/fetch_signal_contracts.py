@@ -51,26 +51,46 @@ def named_contracts(db: Path, session: date) -> dict[str, dict]:
     return found
 
 
-def instrument_tokens(session: date, names: set[str], state: Path = INSIGHT_STATE) -> dict[str, int]:
-    """{tradingsymbol: instrument_token} from the day's NFO instrument list (read-only); {} when there is none."""
+def instrument_rows(session: date, names: set[str], state: Path = INSIGHT_STATE) -> dict[str, dict]:
+    """{tradingsymbol: {"instrument_token", "expiry"}} from the day's NFO instrument list (read-only); {} when there is none."""
     from shared.contracts.instrument_dump import day_dump, open_dump
     listing = day_dump(state, "NFO", session) if names else None
     if listing is None:
         return {}
-    tokens: dict[str, int] = {}
+    rows: dict[str, dict] = {}
     with open_dump(listing) as handle:
         for row in csv.DictReader(handle):
-            if row.get("tradingsymbol") in names and row.get("instrument_token"):
-                tokens[row["tradingsymbol"]] = int(row["instrument_token"])
-    return tokens
+            if row.get("tradingsymbol") in names:
+                rows[row["tradingsymbol"]] = {"instrument_token": row.get("instrument_token"), "expiry": row.get("expiry")}
+    return rows
 
 
-def select(session: date, named: dict[str, dict], out: Path, tokens: dict[str, int]) -> tuple[list[tuple], dict]:
-    """-> (the (name, contract) pairs to fetch, counts): exactly the named contracts not yet stored for the day."""
-    todo, counts = [], {"contracts": len(named), "already": 0, "no_token": 0}
+def instrument_tokens(session: date, names: set[str], state: Path = INSIGHT_STATE) -> dict[str, int]:
+    """{tradingsymbol: instrument_token} from the day's NFO instrument list (read-only); {} when there is none."""
+    return {n: int(r["instrument_token"]) for n, r in instrument_rows(session, names, state).items() if r.get("instrument_token")}
+
+
+def _expiry(value) -> date | None:
+    try:
+        return date.fromisoformat(str(value)[:10]) if value else None
+    except ValueError:
+        return None
+
+
+def select(session: date, named: dict[str, dict], out: Path, tokens: dict[str, int],
+           expiries: dict[str, date | None] | None = None, today: date | None = None) -> tuple[list[tuple], dict]:
+    """-> (the (name, contract) pairs to fetch, counts): exactly the named contracts not yet stored for the day.
+    8 Nov 2026: a contract that expired before ``today`` is counted ``expired`` and never asked for: Kite serves
+    historical candles only for unexpired contracts, so a catch-up run of an old session (19 Oct: BIOCON26OCT345PE,
+    HTTPStatusError x3, job FAILED) can never fetch it and it is not a failure."""
+    todo, counts = [], {"contracts": len(named), "already": 0, "no_token": 0, "expired": 0}
     for name in sorted(named):
         if fetch_session_options.covers(Path(out) / f"{name}.json", session):
             counts["already"] += 1
+            continue
+        expiry = _expiry((named[name] or {}).get("expiry")) or (expiries or {}).get(name)
+        if today is not None and expiry is not None and expiry < today:
+            counts["expired"] += 1
             continue
         contract = dict(named[name])
         token = contract.get("instrument_token") or tokens.get(name)
@@ -83,12 +103,15 @@ def select(session: date, named: dict[str, dict], out: Path, tokens: dict[str, i
 
 
 async def main(session: date, db: Path = LIVE_DB, *, settings=None, client_factory=None, out: Path | None = None,
-               state: Path = INSIGHT_STATE, limiter=None) -> dict:
+               state: Path = INSIGHT_STATE, limiter=None, today: date | None = None) -> dict:
     """Returns {"contracts", "already", "no_token", "written", "empty", "failed"}. Raises KiteSessionInvalid."""
     out = Path(out) if out else OUT
+    from ideas import clock as clk
     named = named_contracts(db, session)
-    missing = {n for n, c in named.items() if not c.get("instrument_token")}
-    todo, counts = select(session, named, out, instrument_tokens(session, missing, state))
+    listed = instrument_rows(session, set(named), state)
+    tokens = {n: int(r["instrument_token"]) for n, r in listed.items() if r.get("instrument_token")}
+    expiries = {n: _expiry(r.get("expiry")) for n, r in listed.items()}
+    todo, counts = select(session, named, out, tokens, expiries, today or clk.today())
     summary = {**counts, "written": 0, "empty": 0, "failed": 0}
     if todo:
         tally = {"written": 0, "already": 0, "empty": 0, "failed": 0}
@@ -105,7 +128,7 @@ def verdict(summary: dict) -> tuple[int, str]:
     present = summary["written"] + summary["already"]
     line = (f"{present} of {summary['contracts']} signal and idea contracts stored ({summary['written']} fetched after "
             f"the session, {summary['already']} already there, {summary['empty']} empty, {summary['failed']} failed, "
-            f"{summary['no_token']} not in the day's instrument list)")
+            f"{summary['no_token']} not in the day's instrument list, {summary.get('expired', 0)} expired before today: Kite has no history)")
     if not summary["contracts"]:
         return 0, "no option contract named by a signal or idea this session"
     asked = summary["written"] + summary["empty"] + summary["failed"]

@@ -79,20 +79,20 @@ def test_the_job_selects_exactly_the_days_named_contracts_not_yet_stored(tmp_pat
     assert set(named) == {"NIFTY26N1025500CE", "BANKNIFTY26NOV52000PE", "STORED26NOV100CE"}   # not the 5 Nov one
     todo, counts = tool.select(SESSION, named, out, tool.instrument_tokens(SESSION, set(named), state))
     assert [(n, c["instrument_token"]) for n, c in todo] == [("BANKNIFTY26NOV52000PE", 202), ("NIFTY26N1025500CE", 101)]
-    assert counts == {"contracts": 3, "already": 1, "no_token": 0}
+    assert counts == {"contracts": 3, "already": 1, "no_token": 0, "expired": 0}
 
 
 def test_the_job_fetches_them_once_labelled_after_the_session(tmp_path):
     db, out, state = _day(tmp_path)
     client = Client()
-    summary = asyncio.run(tool.main(SESSION, db, client_factory=lambda: client, out=out, state=state))
+    summary = asyncio.run(tool.main(SESSION, db, client_factory=lambda: client, out=out, state=state, today=SESSION))
     assert sorted(client.tokens) == [101, 202]
     assert summary["written"] == 2 and summary["already"] == 1 and tool.verdict(summary)[0] == 0
     stored = json.loads((out / "NIFTY26N1025500CE.json").read_text(encoding="utf-8"))
     assert stored["capture"] == "FETCHED_AFTER_SESSION" and stored["source"] == "KITE_HISTORICAL"
     assert len(stored["candles"]) == 3
     client = Client()
-    rerun = asyncio.run(tool.main(SESSION, db, client_factory=lambda: client, out=out, state=state))
+    rerun = asyncio.run(tool.main(SESSION, db, client_factory=lambda: client, out=out, state=state, today=SESSION))
     assert client.tokens == [] and rerun["already"] == 3                # a rerun asks Kite for nothing
 
 
@@ -111,3 +111,14 @@ def test_the_job_is_in_the_after_close_chain_after_traded_contracts_and_before_t
     registry = yaml.safe_load((MIA / "config" / "settings_registry.yaml").read_text(encoding="utf-8"))
     declared = next(e for e in registry["settings"] if e.get("id") == "ops.batch_jobs")["default"]
     assert "signal_contracts" in [j["name"] for j in declared]
+
+
+def test_a_contract_expired_before_today_is_never_asked_for_and_is_not_a_failure(tmp_path):
+    # 8 Nov 2026: a catch-up run of 19 Oct asked Kite for BIOCON26OCT345PE (expired 28 Oct) three times and FAILED the
+    # job; Kite serves history only for unexpired contracts, so an expired contract is counted 'expired', not failed.
+    db, out, state = _day(tmp_path)
+    client = Client()
+    summary = asyncio.run(tool.main(SESSION, db, client_factory=lambda: client, out=out, state=state, today=date(2026, 11, 20)))
+    assert client.tokens == [] and summary["expired"] == 2 and summary["failed"] == 0
+    code, line = tool.verdict(summary)
+    assert code == 0 and "2 expired before today" in line
