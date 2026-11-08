@@ -1,4 +1,4 @@
-// T-2492 follow-up (live check 30 Oct night: System › Jobs kept the old table): System › Jobs on the one-layout
+// follow-up (live check 30 Oct night: System › Jobs kept the old table): System › Jobs on the one-layout
 // template. Pure (unit-tested in tests/t2492-jobs-view.test.js): the reads the old page made (Orchestrator batch-health,
 // AIAD /operations/batches) -> one row per job in plain words, the KPI strip and the card plan. Every word and level is
 // decided here; JobsView.jsx only lays it out.
@@ -15,7 +15,7 @@ import {plainText} from '@/lib/plain-words';
 import {dayLabel, istNow, nearestSession} from '@/lib/market-calendar';
 import {phaseAt} from '@/lib/session-phase';
 
-// T-1451: epoch 0 / any date before 2001 is "no time recorded"; a duration only counts with a run time
+// epoch 0 / any date before 2001 is "no time recorded"; a duration only counts with a run time
 export const recorded = value => {
   const n = typeof value === 'number' ? (value < 1e11 ? value * 1000 : value) : Date.parse(value);
   return Number.isFinite(n) && n > Date.UTC(2001, 0, 1) ? n : null;
@@ -91,7 +91,7 @@ function todoOf(job, level, next) {
  * nextChainRun(...) for the after-close jobs. Alerts that name no listed job become rows of their own (kind 'notice').
  */
 export function jobRows({health, overview, next}) {
-  const ban = banListState(health).hint;   // T-2507 audit M12: the one ban-list state
+  const ban = banListState(health).hint;   // audit the one ban-list state
   const alerts = batchAlertLines(health).filter(a => !(ban && a.kind === 'FO_BAN_LIST_NOT_LOADED'));
   const base = [...schedulerJobCards(health), ...(Array.isArray(overview?.jobs) ? overview.jobs : [])];
   const alertFor = item => alerts.find(a => item.id === `scheduler-${a.job}` || item.id === a.job || item.name === a.job
@@ -162,7 +162,7 @@ export function jobsCardPlan(rows, {health, overviewFailed = false, healthFailed
   out.push({id: 'chain', title: 'After-close jobs', urgency: 'info', rows: chain, state: healthFailed ? 'na' : undefined,
     reason: healthFailed ? 'the ideas service’s nightly job status did not answer' : undefined,
     empty: rows.some(r => r.kind === 'chain') ? 'All in Needs a look' : 'No recorded run yet',
-    // T-2532: when the chain ended is a glance row (its time); the full line (and when the machine can close) is its sentence
+    // when the chain ended is a glance row (its time); the full line (and when the machine can close) is its sentence
     ended: c.finished_at || c.close_line ? {at: c.finished_at ? istClock(c.finished_at) || 'Ended' : 'Not ended',
       text: [c.finished_at ? `Chain ended ${when(c.finished_at)}` : null, c.close_line ? plainText(String(c.close_line)) : null].filter(Boolean).join(' · ')} : null});
   out.push({id: 'other', title: 'Through the day', urgency: 'info', rows: other, state: overviewFailed ? 'na' : undefined,

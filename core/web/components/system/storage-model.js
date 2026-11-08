@@ -1,12 +1,12 @@
-// T-1516 (owner 23 Oct 22:50: "we are not getting any details on how data storage is working, how many days of data is
+// (owner 23 Oct 22:50: "we are not getting any details on how data storage is working, how many days of data is
 // being stored, all those details are missing on System"): System › Storage, the pure view model of
 // GET /api/ideas/operations/storage (core/orchestrator/storage_view.py). The service decides every state (act now / check / ok),
 // the order (most urgent first), the growth and the headroom; this file only formats them in words (lib/plain-words); the
-// measured time goes to the KPI strip as asOf, so the one age rule applies (T-1445: a fresh value shows no age). Unit-tested in
+// measured time goes to the KPI strip as asOf, so the one age rule applies. Unit-tested in
 // tests/t1516-storage-model.test.js; the page is StorageView.jsx.
 import {plain, plainText} from '@/lib/plain-words';
 import {sizeText} from '@/lib/ui-core/size.js';
-import {istClock, istDate} from '@/lib/ist-format';   // R11-29: the one IST format
+import {istClock, istDate} from '@/lib/ist-format';   // the one IST format
 
 const list = v => (Array.isArray(v) ? v : []);
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -57,7 +57,7 @@ export function storeRows(view, now = Date.now()) {
       held: held || (s.state === 'ok' ? 'Not dated' : '—'), range, size: sizeText(s.bytes),
       growth: growth === null ? '—' : sizeText(growth, {sign: true}),
       kept, why: s.why ? plainText(s.why) : '',
-      // T-1558: a store the nightly snapshot leaves out on purpose says so on its row: a glance word on the face (T-2532:
+      // a store the nightly snapshot leaves out on purpose says so on its row: a glance word on the face (
       // a few words), the service's sentence (from the store registry) as its tooltip and in the row's detail; '' for a
       // store that is backed up or whose survey did not say
       backupNote: s.in_nightly_snapshot === false ? 'Not in nightly backup' : '',
@@ -73,12 +73,11 @@ export function storeRows(view, now = Date.now()) {
         ['Set by', s.retention_setting ? plain(s.retention_setting).text : 'no setting: nothing removes it'],
         ...(s.in_nightly_snapshot === false ? [['Nightly backup', plainText(s.snapshot_note || 'Not in the nightly backup')]]
           : s.in_nightly_snapshot === true ? [['Nightly backup', 'Included']] : []),
-        // T-1551: when the store's own clean-up last ran (the service words it and flags an old, failed or missing run)
+        // when the store's own clean-up last ran (the service words it and flags an old, failed or missing run)
         ...(s.last_cleanup ? [['Last clean-up', plainText(s.last_cleanup.text || 'never recorded')],
           ...(s.last_cleanup.by ? [['Cleaned by', plainText(s.last_cleanup.by)]] : [])] : []),
         ...(s.why ? [['Why', plainText(s.why)]] : []),
       ],
-      settingTitle: s.retention_setting || undefined,
     };
   });
 }
@@ -154,7 +153,6 @@ export function headline(view) {
   return {tone: TONE[level], word: LEVEL_WORD[level], text: plainText(view.headline || ''), problems: list(view.problems).map(p => plainText(p.text))};
 }
 
-// T-3241 (owner 8 Nov 2026: the Storage view was one long narrow list beside a small settings box, half the page empty):
 // the page as cards in vertical columns, ranked by urgency. The service still decides every level and the order inside a
 // kind; this only sorts its rows into the few kinds a reader thinks in and puts the cards that need action first.
 /** The kinds of store, in the page's order when nothing needs action (one card each). */
@@ -204,7 +202,7 @@ export function storeFacts(row) {
   const kept = row.kept === 'Forever' ? 'kept forever' : row.kept === 'See rule' ? 'kept by its rule' : `kept ${row.kept.replace(/^Up to/, 'up to')}`;
   return [
     {key: 'held', text: held, title: row.range || undefined},
-    {key: 'kept', text: kept, title: row.settingTitle},
+    {key: 'kept', text: kept},
     {key: 'growth', text: row.growth === '—' ? 'growth unknown' : `${row.growth} a day`},
   ];
 }

@@ -9,10 +9,14 @@ for (const input of ['wheel', 'keyboard']) {
       mode: 'SIMULATED', status: 'UNKNOWN', items: [], checks: [], jobs: [], settings: [],
     }}));
     await page.route('**/api/ideas/operations/board', route => route.fulfill({json: BOARD_AI_ON}));
+    // T-3274: System › Jobs is one prepared read; its server jobs card holds the Research scans
+    await page.route('**/api/ideas/view/system/jobs', route => route.fulfill({json: {schema: 'mm.system_view.v1', view: 'jobs', parts: {
+      jobs: {status: 'AVAILABLE', reason: null, built_at: BOARD_AT, body: {jobs: [], alerts: []}},
+      server_jobs: {status: 'AVAILABLE', reason: null, built_at: BOARD_AT, body: {jobs: []}}}}}));
     await page.route('**/api/ideas/health', route => route.fulfill({json: {
       platform: 'UP', orchestrator: 'UP', server: 'UP', insight: 'UP', tracker: 'UP', zerodha: 'UP',
     }}));
-    await page.goto('/system?view=services');
+    await page.goto('/system?view=jobs');
     // T-1403: the research scans (with Service health) open from the Nightly jobs card of System › Health into the
     // drawer; its body is the scroll owner, reached by wheel or keyboard
     const card = page.locator('[data-card="jobs-other"]');   // T-2507: the scans open from the Other jobs card's foot

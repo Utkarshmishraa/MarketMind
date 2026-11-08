@@ -1,4 +1,4 @@
-/* T-1516 System › Storage: the page's own bits on the layout tokens (the zones and the table come from the template). */
+/* System › Storage: the page's own bits on the layout tokens (the zones and the table come from the template). */
 .screen { height: 100%; min-height: 0; }
 .body { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .line { margin: 0; font-size: var(--f14); }
@@ -19,7 +19,7 @@
 .pairs dd { margin: 0; overflow-wrap: break-word; }
 .list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
 .list p { margin: 0; overflow-wrap: break-word; }
-/* T-3241: a store (or copy, or disk) is one compact row: name and size on one line, its few facts under it */
+/* a store (or copy, or disk) is one compact row: name and size on one line, its few facts under it */
 .stores { margin: 0; padding: 0; list-style: none; display: grid; }
 .stores > li { padding: 4px 0; border-top: 1px solid var(--border); min-width: 0; }
 .stores > li:first-child { border-top: 0; }

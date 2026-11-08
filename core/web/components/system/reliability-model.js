@@ -1,4 +1,4 @@
-// T-2443 (reliability review 30 Oct): System › Health "Daily reliability", the trader's numbers of one session in plain
+// System › Health "Daily reliability", the trader's numbers of one session in plain
 // words. Pure (unit-tested in tests/t2443-reliability-model.test.js). The numbers come from GET
 // /api/ideas/operations/reliability (core/orchestrator/reliability_day.py), computed from what the stack already records; a
 // measure the stack does not record says "not recorded yet" (or "not available here") with what would record it, never
@@ -33,7 +33,7 @@ const couldNot = (id, m) => line(id, 'watch', `Could not check: ${m.why || 'this
 
 function freshness(m) {
   if (m.status !== 'measured') return line('freshness', 'info', 'Not recorded yet: no record of the cards and alerts is kept on this machine.');
-  // T-2457: the card's bar age when it was first shown (its trigger bar's close to the card record), information only
+  // the card's bar age when it was first shown (its trigger bar's close to the card record), information only
   const b = rec(m.bars);
   const bars = b.status === 'measured' && num(b.p50_s) !== null
     ? `Bar age at decision time: half the cards within ${secs(b.p50_s * 1000)} of their bar’s close, 95% within ${secs(b.p95_s * 1000)}, the oldest ${secs(b.max_s * 1000)} (${plural(b.cards - (b.no_bar_time || 0), 'card')}).`
@@ -65,7 +65,7 @@ function alerts(m) {
   return line('alerts', 'info', text, null, notes);
 }
 
-/** T-2457: the collector's ticks and closed 1-minute bars per session minute, one plain line. */
+/** the collector's ticks and closed 1-minute bars per session minute, one plain line. */
 function engineLine(e) {
   const run = q => `${q.from}${q.to !== q.from ? `–${q.to}` : ''}`;
   if (e.status === 'measured' && e.expected_minutes) {
@@ -73,7 +73,7 @@ function engineLine(e) {
     return `Live ticks in ${e.tick_minutes} of ${e.expected_minutes} session minutes, closed bars in ${e.bar_minutes}.`
       + (quiet.length ? ` No tick: ${quiet.slice(0, 3).map(run).join(', ')}${e.quiet_runs > 3 ? ', …' : ''}.` : '');
   }
-  // T-3018: the collector rests off-market (the service decides it through shared.session): said plainly, not an error
+  // the collector rests off-market (the service decides it through shared.session): said plainly, not an error
   if (e.status === 'resting') return `Live ticks and bars per minute: ${e.why}.`;
   if (e.status === 'error') return `Live ticks and bars per minute: could not check (${e.why || 'the collector did not answer'}).`;
   if (e.status === 'not_kept') return 'Live ticks and bars per minute: not kept for this day (the collector kept no counts).';
@@ -133,7 +133,7 @@ function restartLatency(m) {
 
 
 /**
- * T-2603: one plain line per service from the memory measure (the host watchdog's hourly samples), for the service
+ * one plain line per service from the memory measure (the host watchdog's hourly samples), for the service
  * cards: {service: {text, value (the card face's few words: '580 MB / 4 GB · +180 MB'), level, sentence (the drawer)}}. "Memory 463 MB of 4 GB, +31 MB since 09:15"; watch when the read judged it
  * (above its UNCALIBRATED share of the limit or growing faster than its limit per hour).
  */
@@ -174,7 +174,7 @@ function memoryMeasure(m) {
 const BUILD = {freshness, alerts, capture, deploys, restart_latency: restartLatency, memory: memoryMeasure};
 
 /**
- * T-2492 (owner 30 Oct: "a block of text"): the one number of each measure for the card's compact tile: value (short),
+ * the one number of each measure for the card's compact tile: value (short),
  * a small label, and the line's level (watch colour). '—' with a "not recorded" label where the stack records nothing;
  * the sentences stay in the drawer (the card's lines).
  */
@@ -195,7 +195,7 @@ function tileOf(id, m, level) {
   if (id === 'memory') return m.status === 'measured' ? t(String(list(m.services).filter(s => s.level === 'watch').length)) : t('—', 'memory not recorded');
   if (id === 'deploys') return num(m.stack_restarts) !== null ? t(String(m.stack_restarts)) : t('—', 'not available');
   const slow = list(m.services).filter(s => s.over_budget).length;
-  // T-2599 (owner 1 Nov: 'RESTARTS · 3 SLOW 18' did not say what it counts): '18 service restarts · 3 slow just after'
+  // '18 service restarts · 3 slow just after'
   return t(String(num(m.restarts) ?? 0), slow ? `${TILE_LABEL[id]} · ${slow} slow just after` : TILE_LABEL[id]);
 }
 

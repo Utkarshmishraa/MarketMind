@@ -172,7 +172,7 @@ flowchart LR
   writes one `market_data_upstream` record (caller, key, cache outcome, queue wait, data age).
 - **Data collection** (T-2124, *merged, not yet live*): `GET /api/ideas/operations/data-collection` (ideas) gives per
   dataset (ticks, 1m/5m/15m bars, daily, option quotes, VIX and more) the sessions held, gaps in the last 20 sessions,
-  today's ticks and reject reasons (from collector `/health`) and a plain verdict; shown on System > Services (T-2445; System > Health says it in one plain line).
+  today's ticks and reject reasons (from collector `/health`) and a plain verdict; shown on System > Health (its Data collection card; T-3274).
 - **Trading mode and house rules removed** (T-2122, *merged, not yet live*): the SHADOW / PAPER / ALERT mode, the NIFTY
   ALERT release gates, the 15-minute opening block, the stock-options block, the owner's own-rules feature and the
   never-set kill switches are deleted. The rails are: no order code, a read-only Kite allowlist, the alert-quality
@@ -479,7 +479,7 @@ inventory test):
 | Web Next.js pages | 15 | — | web client views |
 | Web Next.js API | 0 pages | 12 across 9 route modules | same-origin controllers |
 | Server FastAPI | — | 116 declarations | Server |
-| Orchestrator FastAPI | — | 175 declarations | Orchestrator |
+| Orchestrator FastAPI | — | 178 declarations | Orchestrator |
 | Trade Tracker FastAPI | — | 31 declarations | Tracker |
 | Insight Data FastAPI | — | 43 declarations | Insight Data |
 

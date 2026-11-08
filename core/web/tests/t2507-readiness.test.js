@@ -62,7 +62,7 @@ describe('System › Health shows the served items as they are, each with its fi
     const all = byId(s.items);
     expect(all.kite.action).toEqual({kind: 'login', label: 'Log in on Kite'});
     expect(all.ban.action).toEqual({kind: 'ban', label: 'Fix the ban list'});
-    expect(all.cal.action).toEqual({kind: 'link', href: '/system?view=services', label: 'Open Services and jobs'});
+    expect(all.cal.action).toEqual({kind: 'link', href: '/system?view=jobs', label: 'Open Jobs'});
     expect(s.items.slice(0, 3).map(x => x.id)).toEqual(['kite', 'ban', 'cal']);   // act now first
   });
   it('T-2532: a served item without a glance (an older server) shows its level word, never the sentence', () => {
@@ -92,9 +92,9 @@ describe('T-2514 the restored server items on Health', () => {
   it.each([
     ['cash', 'Not read yet today: Kite cash and lots not available on idea cards', 'Not read', {kind: 'login', label: 'Log in on Kite'}, /Log in to Kite/],
     ['rec', 'Stopped: Last poll 200 s ago (one poll a minute) · no timing evidence for the evening review; nothing else is affected', 'Stopped',
-      {kind: 'link', href: '/system?view=services', label: 'Open Services and jobs'}, /OPERATIONS\.md section 7a/],
+      null, /Start the session recorder by hand/],
     ['market', 'Late: last update 6 min ago, it should be within 3 min', 'Late · 6 min',
-      {kind: 'link', href: '/system?view=services', label: 'Open Services and jobs'}, /Services and jobs/],
+      null, /service cards on this tab/],
   ])('%s to fix: its served glance and words, and its fix in the drawer', (id, words, glance, action, todo) => {
     const s = healthSummary({board: board(servedReadiness({[id]: {level: 'act', words, glance}}))});
     expect(byId(s.items)[id]).toMatchObject({urgency: 'act', state: glance, text: words, action});

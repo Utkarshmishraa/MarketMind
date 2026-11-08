@@ -4,7 +4,7 @@
 // capture_reason, as_of, market_open}); this file only words it: "Prices 2 s · capture OK". The tone follows the served
 // capture verdict (the server folds a tick older than its limit in session into GAP). A board without header.data (an
 // older decisions service during a rolling deploy) is "Data: not checked" with that reason, never an answer of our own.
-// The status read age is the tooltip, never the chip. Details: System › Services and jobs (Data collection). Pure.
+// The status read age is the tooltip, never the chip. Details: System › Health (Data collection). Pure.
 import {durationText} from './ui-core/age.js';
 
 const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);

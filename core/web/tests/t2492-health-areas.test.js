@@ -51,7 +51,7 @@ describe('T-2492 / T-2507 Health areas and Needs fixing', () => {
     expect(areaOf(areas, 'trading').items.map(x => x.id)).toEqual(['data', 'kite', 'cal', 'market', 'cash']);
     for (const x of s.items) {
       if (x.urgency === 'info') expect([x.todo, x.action], x.id).toEqual([null, null]);
-      else expect(x.todo && x.action, x.id).toBeTruthy();
+      else expect(x.todo, x.id).toBeTruthy();   // its action, or (the fix is on this tab) the card that says what to fix
     }
     expect(needsFixing(s)[0]).toMatchObject({id: 'ban', state: 'Missing', text: 'Ban list missing: stock-option ideas are held', action: {kind: 'ban', label: 'Fix the ban list'}});
     expect(needsFixing(s)[1]).toMatchObject({id: 'backups', state: '1 failed', meta: '2 of 4 current', sub: 'Nightly snapshot failed, External drive copy waiting'});
@@ -73,12 +73,12 @@ describe('T-2492 / T-2507 Health areas and Needs fixing', () => {
   });
 
   it('links each area to its technical tabs (the five-tab names) instead of repeating their details', () => {
-    expect(HEALTH_AREAS.find(a => a.id === 'trading').links.map(l => l[0])).toEqual(['/system?view=kite', '/system?view=services']);
+    expect(HEALTH_AREAS.find(a => a.id === 'trading').links.map(l => l[0])).toEqual(['/system?view=kite', '/system?view=jobs']);
     expect(DETAIL_LINKS.kite[0]).toBe('/system?view=kite');
     expect(DETAIL_LINKS.backups[0]).toBe('/system?view=storage');
-    expect(DETAIL_LINKS.jobs[0]).toBe('/system?view=services');
+    expect(DETAIL_LINKS.jobs[0]).toBe('/system?view=jobs');
     expect(DETAIL_LINKS.ai[0]).toBe('/system?tab=ai');
-    expect(Object.values(DETAIL_LINKS).map(l => l[0]).join(' ')).not.toMatch(/view=(settings|jobs|checks|accounts)/);
+    expect(Object.values(DETAIL_LINKS).map(l => l[0]).join(' ')).not.toMatch(/view=(services|checks|accounts)/);
   });
 });
 

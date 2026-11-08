@@ -3,8 +3,7 @@
 // Desk's AI note card, the Dashboard research drawer's AI answer and its AI library link, the News AI summaries and
 // their chips (and the feed tile's AI words), and the AI links in the menu. The switch is the ideas service's runtime
 // switch `ai_hidden` (GET /api/ideas/ui-prefs/switches, core/ideas/runtime_switches.py; written only by the owner from
-// System > Every setting). Default off: AI shows as usual. Read with the same key and body as System's read of the
-// switches (hooks/useSystem.ts SYSTEM_KEYS.switches), so a page that already holds the answer makes no second request.
+// System > Settings; its save invalidates this key so every page sees it at once). Default off: AI shows as usual.
 // A switch answer that cannot be read leaves AI as it is (the default), never hides it on a guess.
 import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';

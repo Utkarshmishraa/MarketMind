@@ -1,5 +1,5 @@
 'use client';
-// T-3102: System › Health's Chrome notifications card: on, off or blocked by Chrome for this browser, Send a test, today's
+// System › Health's Chrome notifications card: on, off or blocked by Chrome for this browser, Send a test, today's
 // counts and the last alert's chain. The record is owner only (the read answers 403 to anyone else). Places no order.
 import {useState, useSyncExternalStore} from 'react';
 import {useQuery} from '@tanstack/react-query';
@@ -39,7 +39,7 @@ async function readDelivery() {
   return res.json();
 }
 
-/** T-2532: the card's face as glance rows, a few words each; a row opens its full sentence. Pure. */
+/** the card's face as glance rows, a few words each; a row opens its full sentence. Pure. */
 export function faceRows(state, record, failed = false) {
   const words = STATE_WORDS[state], today = record?.today, last = record?.last;
   return [
