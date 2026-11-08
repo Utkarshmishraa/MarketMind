@@ -178,17 +178,6 @@ def holding(trades: list[dict]) -> dict:
             "unit": "minutes"}
 
 
-# ── breakdowns ───────────────────────────────────────────────────────────────────────────────────────────────
-
-
-# Context dimensions: the keys are filled by _day_context(), which breakdowns() runs before grouping.
-DIMENSIONS["trade_no_of_day"] = lambda t: t.get("_trade_no")
-DIMENSIONS["after_loss_30m"] = lambda t: t.get("_after_loss")
-
-
-# ── behaviour checks ("what to fix") ───────────────────────────────────────────────────────────────────────────
-
-
 # ── results by idea type (T-2512) ─────────────────────────────────────────────────────────────────────────────────
 
 def by_idea_type(trades: list[dict], matches: dict[str, dict] | None) -> dict:
@@ -272,8 +261,3 @@ def losing_types(trades: list[dict], matches: dict[str, dict] | None, bands: dic
             "band_unknown": sum(1 for t in window if (bands or {}).get(str(t["id"]), "UNKNOWN") == "UNKNOWN"),
             "not_checked": sum(1 for t in window if str(t["id"]) not in (matches or {})),
             "reason": None, "basis": LOSING_TYPES_BASIS}
-
-
-# ── period + report ──────────────────────────────────────────────────────────────────────────────────────────
-
-

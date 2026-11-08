@@ -7,6 +7,7 @@ tracker's shapes; a fixed clock; no network. Fails on the old code: there was no
 from __future__ import annotations
 
 import asyncio
+from contextlib import contextmanager
 from datetime import date, datetime
 
 from fastapi import FastAPI
@@ -35,6 +36,7 @@ CLOSED_TODAY = {"id": "c1", "status": "CLOSED", "tradingsymbol": "BANKNIFTY26NOV
 def leg(i, day, net, entry=10.0, exit_=12.0):
     return {"id": f"c{i}", "rev": f"r{i}", "tradingsymbol": f"SIM{i}", "name": f"SIM {i} (SIMULATED)", "side": "BUY",
             "product": "MIS", "quantity": 100, "entry_price": entry, "exit_price": exit_, "net_since_entry": net,
+            "net_pnl": net, "gross_pnl": None if net is None else net + 40, "costs": {"total": 40.0}, "hold_minutes": 30,
             "r_net": 1.5 if net and net > 0 else -1.0, "entry_at": AT(day, "10:00"), "exit_at": AT(day, "10:30")}
 
 
@@ -52,7 +54,20 @@ def positions_body(ltp=110.0, pnl=1500.0):
                     "kite_book": {"session": "2026-11-06", "booked": 2000.0, "gross": 3500.0}}}
 
 
+class FakeRepo:
+    """No idea matches recorded (every trade is "not checked" in the types table)."""
+    class _Conn:
+        def execute(self, *_a):
+            return []
+
+    @contextmanager
+    def connect(self):
+        yield self._Conn()
+
+
 class FakeTracker:
+    repo = FakeRepo()
+
     def __init__(self):
         self.on_change, self.body, self.closed_items, self.marker = [], positions_body(), list(CLOSED), (1,)
         self.kite_read = {"at": NOW.isoformat(), "error": None, "body": {"book_current": True, "net": [
@@ -68,7 +83,7 @@ class FakeTracker:
         return self.body
 
     def closed_trades(self, start, end):
-        assert (end - start).days == view_parts.CLOSED_DAYS
+        assert (end - start).days >= view_parts.CLOSED_DAYS   # the trade-types lookback may reach further back
         self.calls["closed"] += 1
         if self.fail_closed:
             raise RuntimeError("store locked")
@@ -151,7 +166,7 @@ def test_the_route_serves_memory_and_since_sends_only_changed_parts():
     t, view = make()
     client = app_of(view)
     first = client.get("/api/trades/personal/view")
-    assert first.status_code == 200 and first.json()["full"] and set(first.json()["parts"]) == {"open", "totals", "closed", "kite", "sync"}
+    assert first.status_code == 200 and first.json()["full"] and set(first.json()["parts"]) == {"open", "totals", "closed", "kite", "sync", "gift", "results"}
     rev = first.json()["rev"]
     for _ in range(5):
         assert client.get("/api/trades/personal/view").status_code == 200
@@ -211,3 +226,38 @@ def test_the_real_tracker_builds_the_view(world):  # noqa: F811 - the real Perso
     assert view.parts["totals"]["state"] == "ok" and view.parts["totals"]["week"]["from"] == "2026-10-12"
     assert view.parts["kite"]["word"] == "could not be read"   # no Kite read in this process yet: said, never empty
     assert view.parts["sync"]["word"] == "not read yet"
+    assert view.parts["results"]["state"] == "ok" and view.parts["results"]["row"]["trades"] == 1
+
+
+def test_results_are_one_row_of_numbers_and_the_types_tables():
+    _, view = make()
+    view.build()
+    r = view.parts["results"]
+    assert r["state"] == "ok"
+    # the last 30 days: 2000, -500, 250, 9999 known, one leg with no net yet
+    assert (r["row"]["trades"], r["row"]["win_pct"], r["row"]["best"], r["row"]["worst"], r["row"]["avg_hold_min"]) == \
+        (5, 75.0, 9999.0, -500.0, 30.0)
+    assert r["row"]["net"] is None and r["row"]["net_partial"] == 11749.0 and r["row"]["net_unknown"] == 1
+    assert r["by_type"] == [] and r["not_checked"] == 5 and r["losing"] == []   # no idea match recorded yet
+
+
+def test_gift_keep_and_alert_lines():
+    t, view = make()
+    t.body["at_open"] = {"status": "OK", "implied_gap_pct": 0.2, "gift_ltp": 25040.0, "gift_at": AT("2026-11-06", "07:45"),
+                         "line": "GIFT NIFTY implies NIFTY opens about +0.2%", "gift_read": {"state": "READ", "side": "UP"}}
+    o = t.body["items"][0]
+    o["verdict"] = {**o["verdict"], "advised_stop": 105.0, "headline": "Hold; move the stop to 105.00 to keep gains"}
+    o["gift_read"] = {"effect": "WITH", "words": "With this bought call: NIFTY is read to open higher."}
+    o["events"] = [{"type": "PERSONAL_OPENED", "at": AT("2026-11-06", "09:40")},
+                   {"type": "STOP_NEAR", "at": AT("2026-11-06", "10:42"), "message": "Near the stop 92.00."},
+                   {"type": "PULLBACK_HOLDING", "at": AT("2026-11-06", "10:50"), "summary": "Pullback holding the line"}]
+    view.build()
+    assert view.parts["gift"] == {"state": "ok", "price": 25040.0, "gap_pct": 0.2, "at": AT("2026-11-06", "07:45"),
+                                  "word": "up", "help": "GIFT NIFTY implies NIFTY opens about +0.2%"}
+    [row] = view.parts["open"]["rows"]
+    assert row["keep"] == {"word": "trail", "stop": 105.0, "locks": 750.0, "help": "Hold; move the stop to 105.00 to keep gains"}
+    assert row["alert"] == {"type": "PULLBACK_HOLDING", "at": AT("2026-11-06", "10:50"), "help": "Pullback holding the line"}
+    assert row["gift"]["word"] == "with"
+    t.body["at_open"] = None
+    view.build()
+    assert view.parts["gift"]["word"] == "not available" and view.parts["gift"]["help"]

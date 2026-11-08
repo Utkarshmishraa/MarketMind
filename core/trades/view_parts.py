@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from shared.contracts.session_date import IST
+from trades import view_lines
 from trades.personal_rules import _num, _parse
 
 # the verdict's reason -> the open row's one status word (personal_rules.verdict_for)
@@ -71,6 +72,8 @@ def open_row(item: dict) -> dict:
             "stop": stop, "target": _next_target(item, now["price"]), "plan_exit": plan,
             "plan": {k: user.get(k) for k in ("stop", "targets", "exit_at", "source")},   # your own plan (the form)
             "opened_at": item.get("opened_at"), "carried": bool(item.get("carried")), "word": word,
+            # owner 9 Nov 2026: one line each, its sentence behind the ?
+            "keep": view_lines.keep(item), "alert": view_lines.latest_alert(item), "gift": view_lines.gift_leg(item),
             "help": verdict.get("headline") or (risk.get("text") if stop is None else None)}
 
 

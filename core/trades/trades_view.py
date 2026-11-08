@@ -21,12 +21,13 @@ from typing import Any, Callable
 
 from fastapi import APIRouter, Query, Request, Response
 
-from trades import kite_check, view_parts
+from trades import kite_check, view_lines, view_parts, view_results
+from trades.personal_rules import advisory_limits
 from trades.wire import conditional_wire
 
 log = logging.getLogger(__name__)
 
-PARTS = ("open", "totals", "closed", "kite", "sync")
+PARTS = ("open", "totals", "closed", "kite", "sync", "gift", "results")
 MIN_GAP_SECONDS = 1.0     # owner 8 Nov 2026: a rebuild at most once a second (price ticks)
 STALE_SECONDS = 60.0      # a served view older than this asks for a rebuild (still served at once)
 
@@ -52,6 +53,7 @@ class TradesView:
         self._built_mono: float | None = None
         self._closed_key: tuple | None = None
         self._closed_rows: list[dict] | None = None
+        self._results: dict | None = None
         self._lock = threading.Lock()
         self._pending = False
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -69,14 +71,22 @@ class TradesView:
                 new["open"] = {"state": "ok", "rows": [view_parts.open_row(i) for i in positions.get("items") or []
                                                        if str(i.get("status")).upper() == "OPEN"]}
                 new["sync"] = view_parts.sync_line(positions)
+                new["gift"] = view_lines.gift(positions)
             except Exception as exc:  # noqa: BLE001 - this part says it could not be read; the others still show
                 log.warning("trades_view_part_failed part=open", exc_info=True)
-                new["open"] = new["sync"] = _unreadable("Your open positions", exc)
+                new["open"] = new["sync"] = new["gift"] = _unreadable("Your open positions", exc)
             try:
                 new["closed"] = {"state": "ok", "rows": self._closed(now)}
             except Exception as exc:  # noqa: BLE001
                 log.warning("trades_view_part_failed part=closed", exc_info=True)
                 new["closed"] = _unreadable("Your closed trades", exc)
+            try:
+                if new["closed"].get("state") != "ok":
+                    raise RuntimeError("closed trades not read")
+                new["results"] = self._results
+            except Exception as exc:  # noqa: BLE001
+                log.warning("trades_view_part_failed part=results", exc_info=True)
+                new["results"] = _unreadable("Your results", exc)
             try:
                 if positions is None:
                     raise RuntimeError("positions not read")
@@ -94,13 +104,19 @@ class TradesView:
             return self.version
 
     def _closed(self, now: datetime) -> list[dict]:
-        """The closed legs' rows, rebuilt only when the store's change marker moved (price ticks never rebuild them)."""
+        """The closed legs' rows of the last 30 days and the results part, rebuilt only when the store's change marker
+        moved (price ticks never rebuild them). One read reaches back over the trade-types lookback too."""
         today = now.astimezone(view_parts.IST).date()
         key = (self.tracker._closed_marker(), today)
         if key != self._closed_key or self._closed_rows is None:
-            body = self.tracker.closed_trades(today - timedelta(days=view_parts.CLOSED_DAYS), today)
-            rows = [view_parts.closed_row(i) for i in body.get("items") or []]
+            limits = advisory_limits()
+            start = today - timedelta(days=view_parts.CLOSED_DAYS)
+            lookback = limits.get("losing_types_lookback_days")
+            first = min(start, today - timedelta(days=int(lookback))) if lookback else start
+            legs = self.tracker.closed_trades(first, today).get("items") or []
+            rows = [view_parts.closed_row(i) for i in legs if (view_parts._ist_day(i.get("exit_at")) or "") >= start.isoformat()]
             rows.sort(key=lambda r: r.get("exit_at") or "", reverse=True)
+            self._results = view_results.results(self.tracker, legs, start, today, limits)
             self._closed_rows, self._closed_key = rows, key
         return self._closed_rows
 
