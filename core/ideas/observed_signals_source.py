@@ -22,8 +22,7 @@ def kite_bars_fetch(ideas_service):
     return fetch
 
 
-def build_service(live, *, settings_path: Path | None = None, engine_url: str | None = None, clock=None,
-                  ltp_fetch=None, bars_fetch=None) -> ObservedSignals:
+def build_service(live, *, settings_path: Path | None = None, clock=None, bars_fetch=None) -> ObservedSignals:
     def window_end() -> dtime:
         from ideas.signal_router import engine_settings        # same yaml reader the gateway uses
         try:
@@ -31,5 +30,4 @@ def build_service(live, *, settings_path: Path | None = None, engine_url: str | 
         except Exception:  # noqa: BLE001 - an unreadable engine window falls back to the default time exit
             return DEFAULT_EXIT
 
-    return ObservedSignals(live, window_end=window_end, clock=clock, ltp_fetch=ltp_fetch, engine_url=engine_url,
-                           bars_fetch=bars_fetch)
+    return ObservedSignals(live, window_end=window_end, clock=clock, bars_fetch=bars_fetch)

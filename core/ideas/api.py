@@ -201,15 +201,11 @@ def create_app(
             from ideas.ideas import early_exit as early_exit_module   # M-002: early-exit warnings are evaluated here, not by a browser GET
             sv.spawn("early_exit_worker", lambda: early_exit_module.worker(idea_store, getattr(config, "trade_tracker_url", None),
                      sleep=lambda s: sv.nap("early_exit_worker", s)), required=False, max_silence=600)
-            # T-953: observed-signal bar outcomes are stored here after the time exit, not by GET /observed-signals.
+            # T-953: observed-signal bar outcomes are stored here after the time exit (for the strategy register).
             sv.spawn("observed_outcomes", lambda: app.state.observed_signals.worker(
                 sleep=lambda s: sv.nap("observed_outcomes", s),
                 bars_source=lambda: app.state.observed_bars(app.state.ideas_service)
                 if getattr(app.state, "ideas_service", None) else None), required=False, max_silence=900)
-            # T-2616: observed-signal price samples on a session-aware cadence, never on a read; observed_changed events
-            app.state.observed_signals.events = decision_events
-            sv.spawn("observed_samples", lambda: app.state.observed_signals.sample_worker(
-                sleep=lambda s: sv.nap("observed_samples", s)), required=False, max_silence=600)
         # T-968: the shared market-context cache (NIFTY, BANKNIFTY) is refreshed every ~60 s in session hours only, so
         # the first Desk open after a quiet spell does not wait ~6 s on a cold Insight. No Insight read when closed.
         from ideas import market_context as _mctx

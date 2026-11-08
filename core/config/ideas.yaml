@@ -445,10 +445,6 @@ monitoring:
     # plan event (PLAN_STOP / PLAN_TARGET / PLAN_TIME); later is AFTER_PLAN_END. UNCALIBRATED lead decision: 3 x 5-min bar
     close_kind_grace_minutes: 15
     waiting_lapse: idea_invalidation_or_session_close
-    # T-1034 (owner 18 Oct, approve-to-track O-2): the owner's per signal-engine family switch, e.g.
-    # {INTRADAY_44EMA_PULLBACK: true}. A family is trackable only with it on AND 20+ recorded results AND a measured
-    # verdict in config/family_basis.yaml (ideas/observed_signals.readiness). Empty = every family off.
-    engine_families_trackable: {}
   # T-3074: the most signal-engine 44 EMA signals stored as silent paper ideas (ideas/signal_router.py); a capped signal is
   # still recorded and counted. A load bound (each open one costs the slow pass its bar reads), never a trading rule.
   # UNCALIBRATED: no record of the live signal count yet. Here, unversioned: it changes no idea, backtest cell or gate.
@@ -459,10 +455,6 @@ monitoring:
   alerts_feed_size: 30
   quote_stale_seconds: 120
   poll_seconds: 15                    # /monitor polling from both UIs
-  # T-2616: observed-signal price samples are taken by a server worker this often while the session runs (nothing
-  # off-market), never by a read. Was one sample per Desk read (desk-sources.js observed: every 10 s); kept at that
-  # rate so the best / worst move, the frozen-price flag and partial outcomes are no worse. UNCALIBRATED, no source.
-  observed_sample_seconds: 10
   sweep_seconds: 60                   # background lapse sweep (it also runs on every /monitor and /inbox read)
   tracker_timeout_seconds: 5
   # T-1339 alert-quality gate (fails closed): an entry (IDEA / NEW_IDEA / ACTIVATED) detected more than this long after

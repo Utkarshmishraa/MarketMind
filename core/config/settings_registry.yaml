@@ -2885,7 +2885,6 @@ settings:
     window_before_approval_minutes: 30
     close_kind_grace_minutes: 15
     waiting_lapse: idea_invalidation_or_session_close
-    engine_families_trackable: {}
   label: Linking ideas to your positions
   meaning: Auto-link only approved F&O ideas and BUY stock ideas (NSE symbol, T-1037 approve-to-track AT-3) within the window.
   unit: block
@@ -2929,23 +2928,6 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: engine.observed_sample
-  group: engine
-  source:
-    kind: yaml
-    file: core/config/ideas.yaml
-    path: monitoring.observed_sample_seconds
-  default: 10
-  label: Observed-signal price sample
-  meaning: 'T-2616: how often the ideas service samples the price of each running observed signal (its best and worst move, frozen-price flag and partial outcome are built from these samples), only while the session runs. The read never samples.'
-  unit: seconds
-  range: 5-30
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Kept at the old read-driven rate (one Desk read every 10 s), so the outcome accuracy is no worse; no primary source. T-1023 (6 Nov 2026): design or operations value: a sampling cadence; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: alerts.quote_stale
   group: alerts
   source:
@@ -9044,14 +9026,8 @@ code_constants:
      meaning: "fewest VIX closes before a percentile is shown"}
   - {file: core/ideas/ideas/vix_context.py, name: PERCENTILE_SESSIONS, class: TRADING_VALUE, value: 252, status: UNCALIBRATED,
      meaning: "sessions in the VIX percentile window (about one year)"}
-  - {file: core/ideas/observed_signals.py, name: FROZEN_AFTER_MINUTES, class: TRADING_VALUE, value: 5.0, status: UNCALIBRATED,
-     meaning: "unchanged price for this long in session is flagged stale"}
-  - {file: core/ideas/observed_signals.py, name: GAP_MAX_MINUTES, class: TRADING_VALUE, value: 3, status: UNCALIBRATED,
-     meaning: "sampling gap longer than this before a target touch makes the touch UNCERTAIN"}
   - {file: core/ideas/observed_signals.py, name: MIN_JUDGE_N, class: TRADING_VALUE, value: 20, status: UNCALIBRATED,
      meaning: "below this many outcomes the hit rate says 'too few to judge'"}
-  - {file: core/ideas/observed_signals.py, name: PARTIAL_AFTER_MIN, class: TRADING_VALUE, value: 2.0, status: UNCALIBRATED,
-     meaning: "first sample later than this after the signal close makes earlier extremes unknown"}
   - {file: core/ideas/observed_signals.py, name: TARGETS_R, class: TRADING_VALUE, value: [1.0, 1.5], status: UNCALIBRATED,
      meaning: "R multiples graded as targets for observed signals"}
   - {file: core/shared/contracts/option_facts.py, name: DAYS_PER_YEAR, class: TRADING_VALUE, value: 365.0, status: UNVALIDATED,
@@ -9271,7 +9247,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/loopback_url.py, class: PROTOCOL, names: ["_DOCKER_SERVICES"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
-  - {file: core/ideas/observed_signals.py, class: OPERATIONS, names: ["BARS_RETRY_SECONDS", "MAX_BUCKETS", "MEMO_SECONDS", "MEMO_SESSIONS", "OUTCOME_SESSIONS", "OUTCOME_WORKER_S", "SERVE_STALE_SECONDS"],
+  - {file: core/ideas/observed_signals.py, class: OPERATIONS, names: ["OUTCOME_SESSIONS", "OUTCOME_WORKER_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ops_board.py, class: DISPLAY, names: ["SPARKLINE_HOURS"],
      reason: "what a chart or report shows; it changes no idea, level or verdict"}

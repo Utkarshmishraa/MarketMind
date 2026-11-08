@@ -21,12 +21,10 @@ from fastapi import FastAPI
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 
-from ideas import observed_signals as ob
 from ideas import session_outcomes as so
 from ideas.ideas import monitor, personal_match
 from ideas.tests.test_monitor_links import _no_gate, at, env  # noqa: F401  (fixture)
 from ideas.tests.test_t236_session_outcomes import ACT, DAY, T1, make
-from ideas.tests.test_t333_observed_signals import OPEN_AT, Feed, add, live, no_memo, run_app  # noqa: F401
 from ideas.tests.test_t566_inbox_diet import client  # noqa: F401  (fixture)
 
 OUTCOMES = "/api/ideas/session-outcomes"

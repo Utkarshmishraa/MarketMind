@@ -126,45 +126,6 @@ def test_the_test_day_desk_body_is_encoded_in_its_threadpool_step(monkeypatch):
     assert refused.status_code == 422                            # the handler's own errors are unchanged
 
 
-def test_the_observed_sample_worker_reads_its_config_files_off_the_loop(live, monkeypatch):  # noqa: F811
-    """Old code: ``sample_seconds()`` (ideas.yaml) and ``window_end()`` (signal_engine.yaml) ran on the loop thread on
-    every sample pass and build (replay: ~10 % of the loop's samples inside late wake-ups; live 2 Nov a 2.2 s culprit)."""
-    import asyncio
-    import pytest
-    from datetime import timedelta
-
-    from ideas import observed_signals as ob
-    from ideas.tests.test_t333_observed_signals import EXIT_AT, OPEN_AT, Feed, add, service
-
-    monkeypatch.setattr(ob, "MEMO_SECONDS", 0)
-    add(live, "ce000001")
-    feed = Feed(OPEN_AT + timedelta(minutes=1), 100.2)
-    svc = service(live, feed)
-    reads: list[int] = []
-    end = svc.window_end
-    svc.window_end = lambda: reads.append(threading.get_ident()) or end()
-    monkeypatch.setattr(ob, "sample_seconds", lambda params=None: reads.append(threading.get_ident()) or 10.0)
-
-    class Stop(Exception):
-        pass
-
-    async def run():
-        loop_thread = threading.get_ident()
-        naps = []
-
-        async def nap(seconds):
-            naps.append(seconds)
-            if len(naps) == 2:
-                raise Stop
-        with pytest.raises(Stop):
-            await svc.sample_worker(sleep=nap)
-        await svc.view()
-        return loop_thread
-    loop_thread = asyncio.run(run())
-    assert reads and loop_thread not in reads
-    assert svc.cache.count("ce000001") == 2 and EXIT_AT > feed.now   # the samples are taken as before
-
-
 def test_off_loop_json_keeps_a_handlers_own_response_and_its_query_parameters():
     routes = APIRouter()
 
