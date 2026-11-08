@@ -17,6 +17,7 @@ import shared.session
 from ideas.clock import IST
 from ideas.ideas import my_strategies
 from ideas.ideas.option_lane import contract as pick_contract, fire, record, runner
+from ideas.ideas.option_lane.types import LaneDeps, LaneResult
 from ideas.ideas.options import Contract
 from ideas.ideas.params import load_params
 from ideas.ideas.series import Bar
@@ -54,11 +55,12 @@ class Lane:
         self.quote_reads = 0
         self.pending: dict = {}
 
-    def deps(self, at: datetime, lag_s: float = 3.0) -> runner.Deps:
+    def deps(self, at: datetime, lag_s: float = 3.0) -> LaneDeps:
         self.at = at
 
-        async def bars(tokens, day):
-            return {7: _bars(int((at - OPENED).total_seconds() // 60))}
+        async def bars(token, interval, since):
+            assert (token, interval, since) == (7, "1m", OPENED)
+            return _bars(int((at - OPENED).total_seconds() // 60))
 
         async def quotes(contracts):
             self.quote_reads += 1
@@ -66,10 +68,11 @@ class Lane:
 
         async def signals(_at):
             return []
-        return runner.Deps(store=self.store, params=load_params(), tokens={"RELIANCE": 7}, contracts={"RELIANCE": CHAIN},
-                           index_tokens={}, watchlist=lambda day: BODY, prev_levels=lambda day, roots: {}, bars=bars,
-                           quotes=quotes, signals=signals, clock=lambda: at + timedelta(seconds=lag_s),
-                           monotonic=lambda: next(self.ticks) * 0.01, pending=self.pending, mine=my_strategies.Settings())
+        return LaneDeps(params=load_params(), tokens={"RELIANCE": 7}, contracts={"RELIANCE": CHAIN}, index_tokens={},
+                        bars=bars, quote_reader=quotes, watchlist=lambda day: BODY, prev_levels=lambda day, roots: {},
+                        signals=signals, clock=lambda: at + timedelta(seconds=lag_s),
+                        monotonic=lambda: next(self.ticks) * 0.01, recorder=record.StoreRecorder(self.store),
+                        pending=self.pending, mine=my_strategies.Settings())
 
 
 def _good(contract, now, bid=24.9, ask=25.2, oi=60000, age_s=1.0):
@@ -78,7 +81,7 @@ def _good(contract, now, bid=24.9, ask=25.2, oi=60000, age_s=1.0):
              "leg": {"bidprice": bid, "askPrice": ask, "openInterest": oi}}, None)
 
 
-def _run(lane: Lane, minute: int, lag_s: float = 3.0) -> dict:
+def _run(lane: Lane, minute: int, lag_s: float = 3.0) -> list[LaneResult]:
     at = OPENED + timedelta(minutes=minute, seconds=2)
     return asyncio.run(runner.run_bar_close(at, lane.deps(at, lag_s)))
 
@@ -100,9 +103,12 @@ def test_the_contract_is_the_first_out_of_the_money_strike_of_the_nearest_eligib
 
 def test_a_trigger_becomes_one_alert_through_the_alert_service_with_its_delay(store):
     lane = Lane(store, _good)
-    assert _run(lane, 9)["triggers"] == 0          # the 09:20-09:25 candle is still forming
-    summary = _run(lane, 10)
-    assert summary["alerted"] == 1 and summary["delays"] == [5.0]   # 09:25:00 close, written 09:25:05
+    assert _run(lane, 9) == []          # the 09:20-09:25 candle is still forming
+    (result,) = _run(lane, 10)
+    assert result.state == "ALERTED" and result.delay_s == 5.0   # 09:25:00 close, written 09:25:05
+    assert result.check == {"passed": True, "failed_check": None, "words": "Alert sent"}
+    assert (result.symbol, result.side, result.family, result.source) == ("RELIANCE", "CE", "INTRADAY_BREAKOUT", "watchlist")
+    assert result.contract == "RELIANCE26NOV1520CE" and result.quote["oi_lots"] == 120.0 and result.idea_id
     inbox = _rows(store, "SELECT * FROM notification_inbox WHERE category='OPTION_IDEA'")
     assert len(inbox) == 1 and inbox[0]["status"] == "PENDING_APPROVAL"
     assert inbox[0]["title"].startswith("RELIANCE 1520 CE · entry 25.2 · stop ") and inbox[0]["title"].endswith("· Alert sent")
@@ -122,7 +128,7 @@ def test_the_same_trigger_on_later_closes_is_never_a_second_alert(store):
     lane = Lane(store, _good)
     _run(lane, 10)
     for minute in (11, 12, 13):
-        assert _run(lane, minute)["triggers"] == 0
+        assert _run(lane, minute) == []
     assert len(_rows(store, "SELECT * FROM alerts")) == 1 and len(_rows(store, "SELECT * FROM option_lane_log")) == 1
     assert lane.quote_reads == 1
 
@@ -130,20 +136,20 @@ def test_the_same_trigger_on_later_closes_is_never_a_second_alert(store):
 def test_a_stale_quote_is_retried_on_the_next_close_never_sticky(store):
     ages = iter([40.0, 1.0])
     lane = Lane(store, lambda c, now: _good(c, now, age_s=next(ages)))
-    first = _run(lane, 10)
-    assert first["retry"] == 1 and first["alerted"] == 0
+    (first,) = _run(lane, 10)
+    assert first.state == "RETRY" and first.check["failed_check"] == "price" and not first.check["passed"]
     assert _rows(store, "SELECT state, words FROM option_lane_log") == [
         {"state": "RETRY", "words": "Price could not be read: quote 40 s old (max 15 s)"}]
     assert not _rows(store, "SELECT * FROM notification_inbox")
-    second = _run(lane, 11)
-    assert second["alerted"] == 1 and second["delays"] == [65.0]   # the same 09:25 trigger, written at 09:26:05
+    (second,) = _run(lane, 11)
+    assert second.state == "ALERTED" and second.delay_s == 65.0   # the same 09:25 trigger, written at 09:26:05
     assert [r["state"] for r in _rows(store, "SELECT state FROM option_lane_log ORDER BY id")] == ["RETRY", "ALERTED"]
 
 
 def test_a_refusal_is_one_not_alerted_row_with_its_quote_and_never_a_sound(store):
     lane = Lane(store, lambda c, now: _good(c, now, bid=24.0, ask=26.0))
-    summary = _run(lane, 10)
-    assert summary["refused"] == 1
+    (refused,) = _run(lane, 10)
+    assert refused.state == "REFUSED" and refused.check["failed_check"] == "spread" and refused.quote["ask"] == 26.0
     rows = _rows(store, "SELECT * FROM notification_inbox")
     assert len(rows) == 1 and rows[0]["status"] == "ALERT_ONLY"
     assert rows[0]["title"].endswith("Not alerted: spread 4% (max 1.5%)") and "ask 26" in rows[0]["title"]
@@ -168,7 +174,7 @@ def test_the_write_is_atomic(store, monkeypatch):
 def test_outside_a_session_nothing_runs(store):
     lane = Lane(store, _good)
     saturday = datetime(2026, 11, 7, 10, 0, tzinfo=IST)
-    assert asyncio.run(runner.run_bar_close(saturday, lane.deps(saturday)))["state"] == "no session"
+    assert asyncio.run(runner.run_bar_close(saturday, lane.deps(saturday))) == []
     assert lane.quote_reads == 0
 
 

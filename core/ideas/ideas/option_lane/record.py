@@ -162,3 +162,16 @@ def record(store, d: Decision) -> dict:
                                      payload=payload, symbol=t.root, event_at=t.bar_close_at.isoformat())
         _log(conn, store.mode, d, idea_id=idea.idea_id, event_id=first.event_id)
         return {"state": ALERTED, "idea_id": idea.idea_id, "event_id": first.event_id, "inbox": item}
+
+
+class StoreRecorder:
+    """types.Recorder on an ideas store (IdeaStore: the live store, or a replay's sandbox copy)."""
+
+    def __init__(self, store) -> None:
+        self.store = store
+
+    def decided(self, session) -> set[str]:
+        return decided_ids(self.store, session.isoformat())
+
+    def record(self, decision: Decision) -> dict:
+        return record(self.store, decision)
