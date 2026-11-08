@@ -257,6 +257,14 @@ def build_reasons(signal: SignalIn, root: str) -> list[str]:
 TRANSIENT_BLOCKS = ("NO_PREMIUM", "NO_CONTRACT", "STALE_PREMIUM", "EVALUATION_ERROR", "BAN_LIST_UNKNOWN")
 
 
+def evaluation_error(exc: BaseException, limit: int = 200) -> str:
+    """T-3251: the block reason of a failed evaluation: the exception's type AND its short message (one line, at most
+    ``limit`` characters), so the record says why (a replay's 'DATA_GAP: no recorded 1-minute bars for <contract>' was
+    only 'DataGap')."""
+    text = " ".join(str(exc).split())[:limit]
+    return f"EVALUATION_ERROR: {type(exc).__name__}" + (f": {text}" if text else "")
+
+
 def paper_limits(params: dict | None) -> tuple[int, int]:
     """T-3074: (per session, per symbol) of the 44 EMA paper ideas, ideas.yaml ``monitoring.engine_paper``. Unreadable: no
     paper idea (fails closed; the signal is still recorded and shown)."""
@@ -580,7 +588,7 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             try:
                 status, reason, idea = await evaluate(signal, cfg, at_now, pricing)
             except Exception as exc:     # an unexpected failure must never create an idea
-                status, reason, idea = "blocked", f"EVALUATION_ERROR: {type(exc).__name__}", None
+                status, reason, idea = "blocked", evaluation_error(exc), None
             would_be = {"status": status, "reason": reason}
             if observe:
                 why = ("research strategy (SHADOW): recorded and shown only, no inbox item"
