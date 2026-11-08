@@ -497,14 +497,10 @@ def drive(service, clock, grid: list[tuple[datetime, str]], speed: float, log,
                     time.sleep(lag)
             began = time.perf_counter()
             error = None
-            # T-3266: the options alert lane starts beside the fast pass at every 1-minute close, as the worker starts it
-            option_lane = service.start_option_lane(clock.now()) if lane == "fast" else None
             try:
                 created = await (service.fast_pass() if lane == "fast" else service.slow_pass())
             except Exception as exc:  # noqa: BLE001 - a failed pass is recorded; the live loop also carries on
                 created, error = 0, f"{type(exc).__name__}: {exc}"[:300]
-            if option_lane is not None:   # it finishes on this pass's clock (the lane records its own work seconds)
-                await option_lane
             mine = getattr(service, "_my_task", None)   # T-3243: the My strategies pass finishes on this pass's clock
             if mine is not None and not mine.done():
                 await mine
@@ -516,8 +512,6 @@ def drive(service, clock, grid: list[tuple[datetime, str]], speed: float, log,
             # T-1492: a card that failed inside the pass (P3 isolates it: the pass itself completes), e.g. a store or
             # inbox ValueError on save; the fast pass resets these per pass
             row["card_errors"] = dict(service.state.get("card_errors") or {}) if lane == "fast" else {}
-            if option_lane is not None:
-                row["option_lane"] = {k: v for k, v in (service.state.get("option_lane") or {}).items() if k != "delays"}
             row["rss_mb"] = rss_mb()
             passes.append(row)
             log(row)
@@ -649,9 +643,7 @@ def run(args) -> dict:
 
     gate_db = data_dir / "backtest" / "gate.sqlite3"
     os.environ["MIA_BACKTEST_DATA_DIR"] = str(data_dir)   # the gate cache of the recorded day (read-only)
-    ledger = Path(args.watchlist_ledger).resolve() if getattr(args, "watchlist_ledger", None) else None
-    fence = guard.install(out, allowed_ro_paths=[gate_db, source_db] + ([ledger] if ledger else [])
-                          + ([resumed["db"]] if resumed else []))
+    fence = guard.install(out, allowed_ro_paths=[gate_db, source_db] + ([resumed["db"]] if resumed else []))
     import logging
     logging.basicConfig(filename=str(out / "engine.log"), level=logging.WARNING, force=True,
                         format=f"%(asctime)s {LABEL} %(name)s %(levelname)s %(message)s")   # wall time; sim time is in passes
@@ -665,9 +657,6 @@ def run(args) -> dict:
         rewound = {"resumed_from": resumed["run"], "earlier_window": resumed["manifest"]["window"],
                    "earlier_code_commit": (resumed["manifest"].get("versions") or {}).get("code_commit")}
     live = live_counts(source_db, session, start, end)
-    if ledger is not None:   # T-3266: the evening lists the lane reads, a copy beside the sandbox store (its ledger rule)
-        from ideas.paper_ledger import ledger_path
-        copy_database(ledger, ledger_path(db))
 
     clock = SimClock(start, session)
     clk.install(clock)
@@ -747,9 +736,7 @@ def run(args) -> dict:
                      "config": "as-is (the checkout's config files at run time)" if not overrides else
                      f"the checkout's config files, config/ideas.yaml with the overrides ({OVERRIDE_FILE})",
                      "overrides": overrides},
-        "watchlist_ledger": str(ledger) if ledger else None,
-        "lanes_run": ["option_lane (the options alert lane at every 1-minute close; T-3266)",
-                      "fast_pass (staged option lane, stop watch, NIFTY index plan)",
+        "lanes_run": ["fast_pass (staged option lane, stop watch, NIFTY index plan)",
                       "slow_pass (equity 15m lane, intraday option lane)",
                       "my_strategies (config/my_strategies.yaml live rows through the live signal route; T-3243)"],
         "lanes_not_run": NOT_RUN,
@@ -798,9 +785,6 @@ def main(argv=None) -> int:
     parser.add_argument("--override", action="append", metavar="KEY=VALUE",
                         help="T-1393 candidate mode: a config/ideas.yaml value for this run only (repeatable), e.g. "
                              "staged.trigger_atr=0.6; written to the run folder, never to core/config")
-    parser.add_argument("--watchlist-ledger", help="T-3266: a read-only copy of the paper ledger holding the evening "
-                                                   "lists (tomorrow_watchlist); absent: the options lane watches the index "
-                                                   "rows and My strategies only, and the report says so")
     parser.add_argument("--allow-during-freeze", action="store_true",
                         help="tests and tiny fixture runs only: skip the change-freeze refusal")
     args = parser.parse_args(argv)
