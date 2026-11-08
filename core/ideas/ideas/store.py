@@ -836,6 +836,11 @@ class IdeaStore:
                 f" AND status NOT IN ({ended}) ORDER BY idea_id LIMIT ?",
                 (*engine, f"{my_strategies.FAMILY_PREFIX}%", *terminal, limit))
                 if self.mode == "LIVE" and r["idea_id"] not in ids]
+            # T-3266: every open idea of the options alert lane walks its own stored levels the same way
+            ids += [r["idea_id"] for r in conn.execute(
+                f"SELECT i.idea_id FROM ideas i WHERE i.mode=? AND i.status NOT IN ({ended}) AND i.idea_id IN"
+                " (SELECT idea_id FROM option_lane_log WHERE idea_id IS NOT NULL) ORDER BY i.idea_id LIMIT ?",
+                (self.mode, *terminal, limit)) if r["idea_id"] not in ids]
             if before is not None:
                 ids += [r["idea_id"] for r in conn.execute(
                     f"SELECT idea_id FROM ideas WHERE mode=? AND kind='EQUITY' AND opened_session<? AND status NOT IN ({ended})"
@@ -1352,6 +1357,33 @@ class IdeaStore:
             for payload, event in triggered:
                 aiad_validation.submit_idea(self, payload, event)
         return created
+
+    def record_lane_idea(self, conn: sqlite3.Connection, idea: Idea, detected: datetime) -> bool:
+        """T-3266: the options alert lane's idea and its opening event, inside the lane's own transaction (``conn``):
+        no screen, no hold, no filter. Its later events (target, stop, exit) come from its stored levels (own_levels_open
+        lists every idea the lane logged). False when the idea is already stored (the lane's duplicate rule)."""
+        if conn.execute("SELECT 1 FROM ideas WHERE idea_id=?", (idea.idea_id,)).fetchone() is not None:
+            return False
+        from ideas import rule_version
+        from shared.observability import provenance
+        prov = provenance.stamp(self.data_source)
+        try:
+            version = rule_version.versions().get(idea.family, f"UNVERSIONED:{idea.family}")
+        except Exception:  # noqa: BLE001 - T-1890: stamped UNVERSIONED with the family, never a failed write
+            version = f"UNVERSIONED:{idea.family}"
+        now = detected.isoformat()
+        conn.execute("INSERT INTO ideas VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                     (idea.idea_id, self.mode, idea.kind, idea.symbol, idea.side, idea.family, idea.horizon, idea.status,
+                      idea.opened_session.isoformat(), idea.entry_at.isoformat(), now, _json(idea_payload(idea))))
+        for event in idea.events:
+            conn.execute("INSERT INTO idea_events (event_id, idea_id, mode, type, at, price, detail_json, message,"
+                         " bar_time, detected_at, code_commit, config_id, data_source, rule_version)"
+                         " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                         (event.event_id, idea.idea_id, self.mode, event.type, event.at.isoformat(), event.price,
+                          _json(event.detail), str(event.detail.get("words") or event.type), event.at.isoformat(), now,
+                          prov["code_commit"], prov["config_id"], prov["data_source"], version))
+        self._note(conn, "new_idea", [idea.idea_id], status=idea.status)
+        return True
 
     @staticmethod
     def _derivation_versions(conn: sqlite3.Connection, ideas: list[Idea], rule_versions: dict, code_commit,

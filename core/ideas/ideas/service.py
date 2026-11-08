@@ -38,6 +38,7 @@ from ideas.ideas.index_targets import NIFTY as NIFTY_TARGET, IndexTarget, index_
 from ideas.ideas.lifecycle import STAGED_FAMILIES, TRACKING_ENDED, Idea, IdeaEvent, stable_id
 from ideas.ideas import my_strategies, paper_trials
 from ideas.ideas import own_levels
+from ideas.ideas.option_lane.live import LiveLane
 from ideas.ideas.options import Contract, option_bias
 from ideas.ideas.messages import render_index_levels
 from ideas.ideas.params import QuoteAgeNotConfigured, load_params, quote_max_age_seconds, staged_time
@@ -495,6 +496,7 @@ class IdeasService:
         self._my_warm: set[tuple[date, int]] = set()          # (day, token) whose closed sessions' bars are held
         self._my_task: asyncio.Future | None = None
         self._my_warmed_day: date | None = None
+        self.option_lane = LiveLane(self)   # T-3266: the options alert lane, one task per 1-minute close
         # T-1552 stage 3: where option contracts' intraday bars come from (ideas.option_bars_source, read per pass;
         # default kite_history = the behaviour before stage 3) and the leases that record their stream
         self.option_bars = bar_source.KITE_HISTORY
@@ -1627,7 +1629,7 @@ class IdeasService:
                 plans.append((idea, bar_minutes(idea.family, idea.kind), token, held, start))
         if not plans:
             return len(rows), 0
-        interval = {5: "5m", 15: "15m"}
+        interval = {1: "1m", 5: "5m", 15: "15m"}   # T-3266: a lane idea on a list or index row walks 1-minute bars
         requests = [(token, interval[minutes], start) for _, minutes, token, _, start in plans]
         ok = await self._prefetch(requests, now, False, deadline)
         spot_reads = [(held, "5m", start) for idea, _, _, held, start in plans if idea.kind == "OPTION" and held is not None]
@@ -2794,8 +2796,6 @@ class IdeasService:
                 await self._paper_trials(clock(), index_list, contracts, session_start, deadline, params, open_ids)
             except Exception as exc:   # noqa: BLE001 - P3: the trials do nothing this pass, the pass carries on
                 self._card_failed("PAPER_TRIALS", "paper_trial", exc, today)
-            if open_ids is None:
-                self._start_my_strategies(clock(), tokens, contracts, session_start)
         return [] if commit is not None else armed_ideas + screen_ideas
 
     async def _paper_trials(self, at: datetime, index_list: list, contracts: dict[str, list[Contract]],
@@ -2876,6 +2876,11 @@ class IdeasService:
         saved = await self._commit(changed, [], at, params, {}, None)
         seen.update({i.idea_id: (len(i.events), i.status) for i in changed})
         return saved
+
+    def start_option_lane(self, at: datetime) -> asyncio.Future | None:
+        """T-3266 (owner 8 Nov 2026): the options alert lane for the close before ``at``, its own task beside the fast
+        pass, one at a time (ideas/ideas/option_lane/live.py)."""
+        return self.option_lane.start(at)
 
     def _start_my_strategies(self, at: datetime, tokens: dict[str, int], contracts: dict[str, list[Contract]],
                              session_start: datetime) -> None:
@@ -3162,6 +3167,7 @@ class IdeasService:
                         await self.scan()
                         beat()
                     started = self.clock()
+                    self.start_option_lane(started)   # T-3266: the options alert lane, its own task per close
                     await self._run_fast()
                     if self.state.get("state") != "FAILED":
                         self.state["error"] = None

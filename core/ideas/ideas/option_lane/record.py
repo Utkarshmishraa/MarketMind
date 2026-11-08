@@ -1,0 +1,177 @@
+"""Stage 5: the lane's one write, a single transaction on the ideas store's connection (WAL, busy timeout):
+
+* an alert: the OPTION idea and its NEW_IDEA event (IdeaStore.record_lane_idea: no screen, no hold, no filter), its
+  approval-queue row (Inbox.accept_in, which hands it to the one alert service, alerts.service.report_in: the Desk inbox
+  and the phone) and one option_lane_log row;
+* a refusal by one of the four checks: one option_lane_log row and one information row on the Desk ("Not alerted",
+  with the quote), never a sound;
+* a price that could not be read: one option_lane_log row (RETRY); the next close tries again.
+
+Duplicates collapse twice: a trigger decided once (alerted or refused) is never decided again (``decided``), and the
+inbox and the alert service key on the event id. Every text is a label and its numbers.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import datetime
+
+from ideas.clock import IST
+from ideas.inbox import ALERT_ONLY
+from ideas.ideas.lifecycle import HOLD_TO_NEXT_OPEN, HOLD_UNTIL, open_idea, stable_id
+from ideas.ideas.messages import IDEA_LINES_KEY, NOT_OFFERED_EVENT
+from ideas.ideas.option_lane.check import Verdict, lots
+from ideas.ideas.option_lane.fire import MY_STRATEGY, Trigger
+from ideas.ideas.simulate import contract_payload
+
+ALERTED, REFUSED, RETRY, NO_CONTRACT, NO_LEVELS = "ALERTED", "REFUSED", "RETRY", "NO_CONTRACT", "NO_LEVELS"
+FINAL_STATES = (ALERTED, REFUSED, NO_CONTRACT, NO_LEVELS)
+PAYLOAD_KEY = "option_lane"
+SOURCE_WORDS = {"watchlist": "Watchlist", "index": "Index", MY_STRATEGY: "My strategy"}
+
+
+@dataclass(frozen=True)
+class Decision:
+    trigger: Trigger
+    state: str
+    words: str
+    fired_at: datetime
+    work_s: float
+    contract: object = None          # options.Contract
+    verdict: Verdict | None = None
+    entry: float | None = None
+    stop: float | None = None
+    targets: tuple = ()
+    strategy: object = None          # my_strategies.Strategy of a My strategy trigger
+    strategy_detail: dict | None = None
+    window_end: datetime | None = None   # the last moment the alert is takeable (the time check's limit)
+
+    @property
+    def delay_s(self) -> float:
+        return round((self.fired_at - self.trigger.bar_close_at).total_seconds(), 1)
+
+
+def _price(value) -> str:
+    return "?" if value is None else f"{value:g}"
+
+
+def label(decision: Decision) -> str:
+    """'NIFTY 25100 CE · entry 182 · stop 150 · T1 230 · OI 4.2k lots · spread 0.6% · 5 s'."""
+    t, c, facts = decision.trigger, decision.contract, (decision.verdict.facts if decision.verdict else {})
+    name = f"{c.underlying} {c.strike:g} {c.option_type}" if c is not None else f"{t.root} {t.side}"
+    parts = [name]
+    if decision.entry is not None:
+        parts += [f"entry {_price(decision.entry)}", f"stop {_price(decision.stop)}"]
+        if decision.targets:
+            parts.append(f"T1 {_price(decision.targets[0])}")
+    elif facts.get("ask") is not None:
+        parts.append(f"ask {_price(facts['ask'])}")
+    if facts.get("oi_lots") is not None:
+        parts.append(f"OI {lots(facts['oi_lots'])} lots")
+    if facts.get("half_spread_pct") is not None:
+        parts.append(f"spread {facts['half_spread_pct']:g}%")
+    parts.append(f"{decision.delay_s:.0f} s")
+    return " · ".join(parts)
+
+
+def decided(conn, mode: str, session: str, trigger_id: str) -> bool:
+    """The trigger already has a final decision (alerted or refused) in this store."""
+    marks = ",".join("?" * len(FINAL_STATES))
+    return conn.execute(f"SELECT 1 FROM option_lane_log WHERE mode=? AND session=? AND trigger_id=? AND state IN ({marks})"
+                        " LIMIT 1", (mode, session, trigger_id, *FINAL_STATES)).fetchone() is not None
+
+
+def decided_ids(store, session: str) -> set[str]:
+    """Every trigger id of ``session`` with a final decision (one read per close)."""
+    marks = ",".join("?" * len(FINAL_STATES))
+    with store.connect() as conn:
+        return {r[0] for r in conn.execute(f"SELECT trigger_id FROM option_lane_log WHERE mode=? AND session=? AND"
+                                           f" state IN ({marks})", (store.mode, session, *FINAL_STATES))}
+
+
+def _log(conn, mode: str, d: Decision, idea_id: str | None = None, event_id: str | None = None) -> None:
+    t = d.trigger
+    facts = dict(d.verdict.facts) if d.verdict else {}
+    conn.execute("INSERT INTO option_lane_log (mode, session, trigger_id, state, failed_check, words, source, family,"
+                 " symbol, side, level, bar_close_at, fired_at, delay_s, work_s, tradingsymbol, quote_json, levels_json,"
+                 " idea_id, event_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                 (mode, t.bar_close_at.astimezone(IST).date().isoformat(), t.trigger_id, d.state,
+                  d.verdict.failed if d.verdict else None, d.words, t.source, t.family, t.root, t.side, t.level,
+                  t.bar_close_at.isoformat(), d.fired_at.isoformat(), d.delay_s, round(d.work_s, 3),
+                  getattr(d.contract, "tradingsymbol", None), json.dumps(facts, sort_keys=True, default=str),
+                  json.dumps({"entry": d.entry, "stop": d.stop, "targets": list(d.targets)}), idea_id, event_id))
+
+
+def _lane_facts(d: Decision, row_label: str) -> dict:
+    t = d.trigger
+    return {"source": t.source, "source_words": SOURCE_WORDS.get(t.source, t.source), "grade": t.grade,
+            "level": t.level, "bar_close_at": t.bar_close_at.isoformat(), "fired_at": d.fired_at.isoformat(),
+            "delay_s": d.delay_s, "check": "passed" if d.state == ALERTED else "failed",
+            "failed_check": d.verdict.failed if d.verdict else None, "words": d.words, "label": row_label,
+            "quote": dict(d.verdict.facts) if d.verdict else {},
+            "window_end": d.window_end.isoformat() if d.window_end else None}
+
+
+def record(store, d: Decision) -> dict:
+    """Write one decision; returns {state, idea_id, event_id, inbox} (``inbox``: the new Desk row or None)."""
+    t = d.trigger
+    session = t.bar_close_at.astimezone(IST).date()
+    row_label = label(d)
+    with store.connect() as conn:
+        if d.state != RETRY and decided(conn, store.mode, session.isoformat(), t.trigger_id):
+            return {"state": "DUPLICATE", "idea_id": None, "event_id": None, "inbox": None}
+        if d.state == RETRY:
+            _log(conn, store.mode, d)
+            return {"state": RETRY, "idea_id": None, "event_id": None, "inbox": None}
+        contract = contract_payload(d.contract) if d.contract is not None else None
+        facts = _lane_facts(d, row_label)
+        if d.state != ALERTED:
+            event_id = stable_id("option_lane", t.trigger_id, "not_alerted")
+            item = store.inbox.accept_in(
+                conn, event_id=event_id, source="IDEAS", category="OPTION_IDEA", title=f"{row_label} · {d.words}",
+                message="\n".join([row_label, d.words]),
+                payload={"event_type": NOT_OFFERED_EVENT, "mode": "ALERT", "kind": "OPTION", "symbol": t.root,
+                         "side": "BUY", "contract": contract, "price": d.entry, PAYLOAD_KEY: facts,
+                         "detail": {"reason": "option_lane", "why": d.words, "bar_time": t.bar_close_at.isoformat()}},
+                symbol=t.root, event_at=t.bar_close_at.isoformat(), status=ALERT_ONLY)
+            _log(conn, store.mode, d, event_id=event_id)
+            return {"state": d.state, "idea_id": None, "event_id": event_id, "inbox": item}
+        idea = open_idea(
+            idea_id=stable_id("option_lane", "idea", t.trigger_id), kind="OPTION", symbol=t.root, side="BUY",
+            family=t.family, horizon="OPTION", entry=d.entry, entry_at=t.bar_close_at, stop=d.stop,
+            targets=list(d.targets), reasons=[f"{SOURCE_WORDS.get(t.source, t.source)} · {t.grade}"],
+            opened_session=session, contract=contract, underlying_invalidation=t.invalidation)
+        first = idea.events[0]
+        first.detail.update({PAYLOAD_KEY: facts, "words": row_label})
+        lines = [f"{SOURCE_WORDS.get(t.source, t.source)} · {t.grade}"]
+        if d.strategy is not None:
+            if d.strategy.holds_to_next_open:
+                idea.exit_state[HOLD_TO_NEXT_OPEN] = True
+            elif d.strategy.hold_sessions:
+                idea.exit_state[HOLD_UNTIL] = d.strategy.exit_session(session).isoformat()
+            if d.strategy_detail:
+                from ideas.ideas import my_strategies
+                first.detail[my_strategies.DETAIL_KEY] = d.strategy_detail
+                lines = [f"{SOURCE_WORDS[MY_STRATEGY]} · {d.strategy.name} · {t.grade}"]
+        store.record_lane_idea(conn, idea, d.fired_at)
+        payload = {"idea_id": idea.idea_id, "event_type": first.type, "price": first.price, "detail": first.detail,
+                   "mode": "ALERT", "kind": "OPTION", "symbol": t.root, "side": "BUY", "contract": contract,
+                   PAYLOAD_KEY: facts, IDEA_LINES_KEY: lines}
+        item = store.inbox.accept_in(conn, event_id=first.event_id, source="IDEAS", category="OPTION_IDEA",
+                                     title=f"{row_label} · {d.words}", message="\n".join([row_label, *lines, d.words]),
+                                     payload=payload, symbol=t.root, event_at=t.bar_close_at.isoformat())
+        _log(conn, store.mode, d, idea_id=idea.idea_id, event_id=first.event_id)
+        return {"state": ALERTED, "idea_id": idea.idea_id, "event_id": first.event_id, "inbox": item}
+
+
+class StoreRecorder:
+    """types.Recorder on an ideas store (IdeaStore: the live store, or a replay's sandbox copy)."""
+
+    def __init__(self, store) -> None:
+        self.store = store
+
+    def decided(self, session) -> set[str]:
+        return decided_ids(self.store, session.isoformat())
+
+    def record(self, decision: Decision) -> dict:
+        return record(self.store, decision)

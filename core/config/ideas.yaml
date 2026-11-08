@@ -323,6 +323,18 @@ strike_liquidity:
   max_spread_pct: 1.5
   min_premium_ticks: 100
 
+# T-3266 (owner 8 Nov 2026): the options alert lane (ideas/ideas/option_lane/). Every value decided by the owner, none
+# calibrated: four trading checks and nothing else, a candle length for the list and index rows, and the alert delay.
+option_lane:
+  index_roots: [NIFTY, BANKNIFTY]   # watched on both sides at the previous session's high and low, list or not
+  pick_candle_minutes: 5            # a list or index row fires on the first 5-minute close beyond its level
+  quote_max_age_s: 15               # (a) a readable live price: bid and ask, at most this old
+  max_half_spread_pct: 1.5          # (b) half the bid-ask spread, % of the middle (bid and ask within 3 % of it)
+  min_oi_lots: 100                  # (c) open interest, lots
+  min_minutes_left: 15              # (d) minutes left to the F&O close
+  target_delay_s: 10                # the alert is due this long after the candle close
+  hard_delay_s: 20                  # above this the decision is logged as a warning
+
 relative_volume:
   sessions: 5
   min_sessions: 3

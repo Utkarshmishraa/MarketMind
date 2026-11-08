@@ -125,6 +125,22 @@ _MIGRATIONS = [Migration(1, "journal and alert history", sql=(
           session TEXT NOT NULL, side_key TEXT NOT NULL, first_at TEXT NOT NULL, record_json TEXT NOT NULL,
           PRIMARY KEY (session, side_key))""",
     )),
+    # T-3266: the options alert lane's record (ideas/ideas/option_lane/record.py): one row per trigger decision (alerted,
+    # refused by one of the four checks, a price read retried), with the quote it was judged on and the delay from the
+    # candle close. Append-only.
+    Migration(10, "options alert lane log (T-3266)", sql=(
+        """CREATE TABLE IF NOT EXISTS option_lane_log (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, mode TEXT NOT NULL, session TEXT NOT NULL, trigger_id TEXT NOT NULL,
+          state TEXT NOT NULL CHECK (state IN ('ALERTED','REFUSED','RETRY','NO_CONTRACT','NO_LEVELS')),
+          failed_check TEXT, words TEXT NOT NULL, source TEXT NOT NULL, family TEXT NOT NULL, symbol TEXT NOT NULL,
+          side TEXT NOT NULL, level REAL, bar_close_at TEXT NOT NULL, fired_at TEXT NOT NULL, delay_s REAL NOT NULL,
+          work_s REAL, tradingsymbol TEXT, quote_json TEXT NOT NULL DEFAULT '{}', levels_json TEXT NOT NULL DEFAULT '{}',
+          idea_id TEXT, event_id TEXT)""",
+        "CREATE INDEX IF NOT EXISTS option_lane_log_trigger ON option_lane_log(session, trigger_id, state)",
+        "CREATE INDEX IF NOT EXISTS option_lane_log_idea ON option_lane_log(idea_id)",
+        """CREATE TRIGGER IF NOT EXISTS option_lane_log_no_update BEFORE UPDATE ON option_lane_log
+          BEGIN SELECT RAISE(ABORT, 'option_lane_log is append-only'); END""",
+    )),
 ]
 
 
