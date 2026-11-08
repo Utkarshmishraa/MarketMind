@@ -4,7 +4,7 @@
 // its trade file). Sync now and when your Kite trades were last read sit on top. Presentation only: every figure is the
 // trades service's view.
 import {SideNav, sideActive} from '@/components/ui/SideNav';
-import {SideSection} from '@/components/ui/SideSection';
+import SideSection from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
 import {rowsOf} from '@/lib/trades-view';
 import Help, {Word} from './Help';

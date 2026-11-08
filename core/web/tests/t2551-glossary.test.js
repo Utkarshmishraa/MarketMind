@@ -32,7 +32,7 @@ function sources(dirs) {
 describe('T-2551 the one glossary', () => {
   it('has no dead entry: each term is still drawn on its pages', async () => {
     const {GLOSSARY} = await import('../lib/glossary.js');
-    expect(GLOSSARY.length).toBeGreaterThan(20);
+    expect(GLOSSARY.length).toBeGreaterThan(15);   // owner 8-9 Nov: Trades and the Desk explain each figure behind its own ?, so their entries went
     const src = Object.fromEntries(Object.entries(PAGE_DIRS).map(([p, dirs]) => [p, sources(dirs)]));
     const dead = GLOSSARY.filter(g => !g.pages.some(p => g.seen.some(w => src[p].includes(w)))).map(g => g.id);
     expect(dead).toEqual([]);
