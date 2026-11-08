@@ -90,6 +90,18 @@ def decided_ids(store, session: str) -> set[str]:
                                            f" state IN ({marks})", (store.mode, session, *FINAL_STATES))}
 
 
+def retrying(store, session: str) -> dict[str, datetime]:
+    """The triggers of ``session`` still being retried (a RETRY row, no final decision), with their FIRST candle close:
+    a restart reads them back, so a retried trigger keeps its first candle and its retry limit counts from it."""
+    marks = ",".join("?" * len(FINAL_STATES))
+    with store.connect() as conn:
+        rows = conn.execute(f"SELECT trigger_id, MIN(bar_close_at) FROM option_lane_log WHERE mode=? AND session=? AND"
+                            f" state=? AND trigger_id NOT IN (SELECT trigger_id FROM option_lane_log WHERE mode=? AND"
+                            f" session=? AND state IN ({marks})) GROUP BY trigger_id",
+                            (store.mode, session, RETRY, store.mode, session, *FINAL_STATES)).fetchall()
+    return {r[0]: datetime.fromisoformat(r[1]) for r in rows}
+
+
 def _log(conn, mode: str, d: Decision, idea_id: str | None = None, event_id: str | None = None) -> None:
     t = d.trigger
     facts = dict(d.verdict.facts) if d.verdict else {}
@@ -173,6 +185,9 @@ class StoreRecorder:
 
     def decided(self, session) -> set[str]:
         return decided_ids(self.store, session.isoformat())
+
+    def retrying(self, session) -> dict[str, datetime]:
+        return retrying(self.store, session.isoformat())
 
     def record(self, decision: Decision) -> dict:
         return record(self.store, decision)

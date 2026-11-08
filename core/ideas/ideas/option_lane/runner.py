@@ -78,14 +78,23 @@ async def run_bar_close(at: datetime, deps: LaneDeps) -> list[LaneResult]:
             fresh.setdefault(t.trigger_id, t)
     if not fresh:
         return []
+    # a trigger already being retried keeps its FIRST candle, also across a restart (the stored RETRY rows)
+    firsts = deps.recorder.retrying(day)
+    for tid, first in firsts.items():
+        if tid in fresh and fresh[tid].bar_close_at != first:
+            fresh[tid] = replace(fresh[tid], bar_close_at=first)
+    retried = set(deps.pending) | set(firsts)
     chosen = {}
     for trigger in fresh.values():
         strategy = settings.by_family(trigger.family) if trigger.source == fire.MY_STRATEGY else None
         chosen[trigger.trigger_id] = (pick_contract.choose(trigger, deps.contracts.get(trigger.root) or [], day,
                                                            deps.params, strategy), strategy)
     seen_at = deps.clock()
-    missed = {tid for tid, t in fresh.items() if tid not in deps.pending and _closes_old(t, seen_at) > cfg["max_retry_closes"]}
-    wanted = [contract_payload(c) for tid, (c, _) in chosen.items() if c is not None and tid not in missed]
+    limit = cfg["max_retry_closes"]
+    late = {tid for tid, t in fresh.items() if _closes_old(t, seen_at) > limit}
+    missed = late - retried            # first seen too late: shown, never a late alert
+    expired = late & retried           # its retries ran out (a restart in between): ended, no read
+    wanted = [contract_payload(c) for tid, (c, _) in chosen.items() if c is not None and tid not in late]
     answers = await deps.quote_reader(wanted) if wanted else {}
     results = []
     for trigger in fresh.values():
@@ -94,6 +103,11 @@ async def run_bar_close(at: datetime, deps: LaneDeps) -> list[LaneResult]:
         now = deps.clock()
         if trigger.trigger_id in missed:   # first seen too long after its candle: shown, never a late alert
             decision = record.Decision(trigger, record.MISSED, _missed_words(trigger, now), now, 0.0, contract=contract,
+                                       strategy=strategy)
+        elif trigger.trigger_id in expired:
+            ended = check.Verdict(False, check.PRICE, True, f"Not alerted: price could not be read for {int(limit)} min",
+                                  {})
+            decision = record.Decision(trigger, record.REFUSED, ended.words, now, 0.0, contract=contract, verdict=ended,
                                        strategy=strategy)
         elif contract is None:
             decision = record.Decision(trigger, record.NO_CONTRACT, "Not alerted: no listed contract", now, 0.0,
