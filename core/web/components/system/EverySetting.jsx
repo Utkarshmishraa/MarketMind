@@ -108,7 +108,7 @@ export function SettingsList({overview, controls = [], onCapSaved = async () => 
       onChange={e => setQuery(e.target.value)} />
     {overview.isError ? <p role="alert" className="ui-state">The settings registry did not answer; the controls below still work.</p> : null}
     {overview.isPending && !controls.length ? <p role="status" className="ui-state">Loading settings…</p>
-      : groups.length ? groups.map(({group, title, rows: list}) => <details className={styles.group} key={group} aria-label={title} open={Boolean(shown.trim())} data-group={group}>
+      : groups.length ? <div className={styles.groups}>{groups.map(({group, title, rows: list}) => <details className={styles.group} key={group} aria-label={title} open={Boolean(shown.trim())} data-group={group}>
         <summary><span>{title}</span><span>{list.length}</span></summary>
         <dl>{list.map(row => <div key={row.key} data-setting={row.key}><dt title={row.meaning}>{row.label}</dt>
           <dd title={row.hover}>{row.control?.input === 'rupees' ? <DayLossInput control={row.control} label={row.label} onSaved={onDayLossSaved} />
@@ -116,7 +116,7 @@ export function SettingsList({overview, controls = [], onCapSaved = async () => 
             : row.control ? <CapSelect control={row.control} label={row.label} onSaved={onCapSaved} />
             : row.lines ? <ul className={styles.valueLines}>{row.lines.map(([k, v]) => <li key={k}><span>{k}</span><b>{v}</b></li>)}</ul> : row.text}
             {row.chip ? <> <Chip chip={row.chip} /></> : null}<SourceLinks evidence={row.evidence} /></dd></div>)}</dl>
-      </details>)
+      </details>)}</div>
       : <p role="status" className="ui-state">{rows.length || controls.length ? 'No settings match this search.' : 'No settings were returned.'}</p>}
   </div>;
 }
