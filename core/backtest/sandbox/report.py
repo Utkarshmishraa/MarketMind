@@ -285,6 +285,39 @@ def breakdown(side: dict, cfg: dict) -> dict:
     }
 
 
+MY_BEST_NOTE = ("best = the highest paper net after costs of this one day among the strategies with a priced trade; one day "
+                "is INSUFFICIENT_SAMPLE, so it says which worked best today, never that a strategy has an edge")
+
+
+def my_strategies_section(events: list[dict], side: dict, cfg: dict) -> dict:
+    """T-3243: every live My strategy of the run (config/my_strategies.yaml rows, family MY_<ID>): its signals (the
+    run's my_strategy_signal events, with the route's answers) and the paper outcomes of the ideas they opened, through
+    the same group() as the system families; plus the totals and the day's best by paper net. SIMULATED, paper."""
+    from backtest.sandbox.run_day import MY_STREAM
+    from ideas.ideas import my_strategies
+    settings = my_strategies.load()
+    rows_by_id = {r["idea_id"]: r for r in side["paper_rows"]}
+    signals = [e for e in events if e.get("stream") == MY_STREAM]
+    ideas = [i for i in side["ideas"] if my_strategies.is_mine(i["family"])]
+    families = sorted({x.family for x in settings.live()} | {e["family"] for e in signals if e.get("family")}
+                      | {i["family"] for i in ideas})
+    rows = {}
+    for family in families:
+        held = settings.by_family(family)
+        mine = [e for e in signals if e.get("family") == family]
+        rows[family] = {"name": held.name if held else family, "signals": len(mine),
+                        "answers": dict(sorted(Counter(str(e.get("status")) for e in mine).items())),
+                        **group([i for i in ideas if i["family"] == family], rows_by_id, cfg)}
+    totals = {"signals": len(signals), "answers": dict(sorted(Counter(str(e.get("status")) for e in signals).items())),
+              **group(ideas, rows_by_id, cfg)}
+    priced = [(r["net_rupees_1_lot"], f) for f, r in rows.items() if r["net_rupees_1_lot"] is not None]
+    best = max(priced)[1] if priced else None
+    return {"basis": SIM_BASIS, "label": "My strategies (SIMULATED)", "strategies": len(rows), "by_strategy": rows,
+            "totals": totals, "best": None if best is None else {"family": best, "name": rows[best]["name"],
+                                                                  "net_rupees_1_lot": rows[best]["net_rupees_1_lot"]},
+            "best_note": MY_BEST_NOTE, "signals": signals}
+
+
 def flaw_summary(ideas: list[dict]) -> dict:
     counts: dict[str, Counter] = {}
     for idea in ideas:
@@ -575,7 +608,8 @@ def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = No
         "sim": {"basis": SIM_BASIS, "alerts": [i for i in sim["ideas"] if i["entered"]],
                 "watch_only": [i for i in sim["ideas"] if not i["entered"]],
                 "rule_check": {k: v for k, v in checks.items() if k != "by_idea"},
-                "trades": breakdown(sim, cfg), "flaw_tags": {"basis": SIM_BASIS, **(sim["flaw_tags"] or {}),
+                "trades": breakdown(sim, cfg), "my_strategies": my_strategies_section(run["events"], sim, cfg),
+                "flaw_tags": {"basis": SIM_BASIS, **(sim["flaw_tags"] or {}),
                                                              "by_tag": flaw_summary(sim["ideas"])},
                 "tape": sim["tape"], "costs": sim["costs"],
                 "manifest_counts": {"basis": SIM_BASIS, **(manifest.get("sim") or {})}},
@@ -615,6 +649,22 @@ def _group_lines(title: str, groups: dict) -> list[str]:
     return out
 
 
+def _my_lines(my: dict) -> list[str]:
+    """T-3243: the My strategies (SIMULATED) table: one row per strategy, then the totals."""
+    out = [f"## My strategies (SIMULATED, paper) - {my['strategies']} strategies, {my['totals']['signals']} signals", "",
+           "| strategy | signals | route answers | entered | hit T1 first | hit stop first | neither | open | "
+           "net Rs (1 lot, after costs) | per trade | sample |", "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for g in [*my["by_strategy"].values(), {**my["totals"], "name": "Total"}]:
+        answers = ", ".join(f"{k} {v}" for k, v in g["answers"].items()) or "-"
+        out.append(f"| {_cell(g['name'])} | {g['signals']} | {_cell(answers)} | {g['entered']} | {g['hit_t1']} | "
+                   f"{g['hit_stop']} | {g['neither']} | {g['open']} | {_rs(g['net_rupees_1_lot'])} | "
+                   f"{_rs(g['net_per_trade'])} | {g['score']['status']} (n={g['score']['n']}, min {g['score']['min_n']}) |")
+    best = my["best"]
+    out += ["", (f"Worked best today: **{_cell(best['name'])}** ({_rs(best['net_rupees_1_lot'])} Rs). " if best else
+                 "Worked best today: none (no priced My strategy trade). ") + my["best_note"] + "."]
+    return out
+
+
 def markdown(report: dict) -> str:
     s, sim, live, diff, gaps = report["session"], report["sim"], report["live"], report["diff"], report["data_gaps"]
     t = sim["trades"]["totals"]
@@ -636,6 +686,7 @@ def markdown(report: dict) -> str:
     out += _group_lines("strategy family", sim["trades"]["by_family"]) + [""]
     out += _group_lines("backtest gate", sim["trades"]["by_backtest_gate"]) + [""]
     out += _group_lines("alert filter", sim["trades"]["by_alert_filter"]) + [""]
+    out += _my_lines(sim["my_strategies"]) + [""]
     held = sim["trades"]["held_counterfactual"]
     out += [f"Held alerts, COUNTERFACTUAL: {held['entered']} held, {held['hit_t1']} would have hit T1, "
             f"{held['hit_stop']} the stop; net {_rs(held['net_rupees_1_lot'])} Rs. {held['label']}.", "",
@@ -710,7 +761,7 @@ def main(argv=None) -> int:
     # everything the report imports is loaded BEFORE the fence (a later import could not write its bytecode)
     sys.dont_write_bytecode = True
     from ideas import alert_review, paper_ledger, paper_scores, session_outcomes  # noqa: F401
-    from ideas.ideas import level_check, store  # noqa: F401
+    from ideas.ideas import level_check, my_strategies, store  # noqa: F401
     from backtest import alert_check, baseline, outcomes  # noqa: F401
     from backtest.sandbox import day_snapshot, guard
     allowed = [p for p in (live_db, live_db and day_snapshot.ledger_path(live_db),
