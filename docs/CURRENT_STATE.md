@@ -11,19 +11,19 @@
 | ai | `908afe37` | 8 Nov 09:44 IST | deploy/gate of 908afe37, check passed |
 | broker | `908afe37` | 8 Nov 09:44 IST | deploy/gate of 908afe37, check passed |
 | collector | `b2ef1973` | 8 Nov 07:54 IST | deploy collector b2ef1973, check passed |
-| ideas | `908afe37` | 8 Nov 09:44 IST | deploy/gate of 908afe37, check passed |
+| ideas | `e4e04875` | 8 Nov 10:10 IST | deploy/gate of e4e04875, check passed |
 | jobs | `908afe37` | 8 Nov 09:44 IST | deploy/gate of 908afe37, check passed |
 | market-data | `908afe37` | 8 Nov 09:44 IST | deploy/gate of 908afe37, check passed |
 | trades | `908afe37` | 8 Nov 09:44 IST | deploy/gate of 908afe37, check passed |
-| web | `908afe37` | 8 Nov 09:44 IST | deploy/gate of 908afe37, check passed |
+| web | `e4e04875` | 8 Nov 10:12 IST | deploy/gate of e4e04875, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 8 Nov 10:12 IST · `e4e04875` · deployed (web), check passed · web at e4e04875; no ticket names this commit
+- 8 Nov 10:10 IST · `e4e04875` · deployed (ideas), check passed · T-2930, T-3052, T-3054, T-3055, T-3075
 - 8 Nov 09:44 IST · `908afe37` · deployed, check passed · T-3243, T-3244
 - 8 Nov 08:14 IST · `9f472d2c` · deployed (web), check passed · T-3241, T-3242
 - 8 Nov 07:54 IST · `b2ef1973` · collector deployed, check passed · collector at b2ef1973; no ticket names this commit
-- 8 Nov 04:37 IST · `b2ef1973` · deployed, check passed · T-3226, T-3227, T-3228, T-3229, T-3231, T-3232, T-3233, T-3235
-- 8 Nov 03:36 IST · `741ed8c4` · deployed, check passed · T-3230
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (98):
