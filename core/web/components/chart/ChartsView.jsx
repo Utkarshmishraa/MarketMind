@@ -115,10 +115,11 @@ export function ChartsView(p) {
                 {[['Levels', 2], ['High-low', 2], ['Ideas on this chart', 1]].map(([title, lines]) => (
                   <section key={title} className={styles.card} data-loading-card={title}><h2 className={styles.cardHead}>{title}</h2><Loading label={`Loading ${title.toLowerCase()}`} lines={lines} /></section>))}
               </div> : null}
-              <TradeCard trade={view.trade} nowMs={p.nowMs} fills={p.fills || []} journalProblem={p.journalProblem || ''} />
               <LevelsCard show={show} onFocusLevel={p.onFocusLevel} lines={shownLines} mineNotes={d.mineNotes} hasTrade={Boolean(view.trade)} why={why} loading={firstLoad} />
               <HighLowCard facts={session} timeframe={p.timeframe} loading={firstLoad} />
               <IdeasCard ideas={p.symbolIdeas || []} loading={Boolean(p.symbolIdeasLoading)} problem={p.ideasProblem || ''} />
+              {/* last: your leg joins when the positions answer, so its arrival moves no card above it */}
+              <TradeCard trade={view.trade} nowMs={p.nowMs} fills={p.fills || []} journalProblem={p.journalProblem || ''} />
             </aside>
           </div>
         </div>

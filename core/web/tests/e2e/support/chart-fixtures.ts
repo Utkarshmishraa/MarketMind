@@ -51,7 +51,7 @@ export async function mockBackends(page: Page, requestedHistory: Array<{symbol: 
   // chart sets its own link or clears it)
   await page.addInitScript(() => {
     if (!localStorage.getItem('marketmind.chart.last.v1')) localStorage.setItem('marketmind.chart.last.v1', JSON.stringify({kind: 'trade', id: 'P1',
-      key: 'trade:P1', symbol: 'NIFTY26O1325200CE', exchange: 'NFO', label: 'NIFTY 13th w OCT 25200 CE (fixture)'}));
+      key: 'trade:P1', symbol: 'NIFTY26O1325200CE', exchange: 'NFO', label: 'NIFTY 13th w OCT 25200 CE (fixture) · exp Tue 13 Oct'}));
   });
   await page.addInitScript(() => {
     const browser = window as any;
