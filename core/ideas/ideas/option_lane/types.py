@@ -28,6 +28,9 @@ class Recorder(Protocol):
     def decided(self, session: date) -> set[str]:
         """The trigger ids of ``session`` that already have a final decision (alerted or refused)."""
 
+    def retrying(self, session: date) -> dict[str, datetime]:
+        """The trigger ids of ``session`` still being retried, each with its FIRST candle close (survives a restart)."""
+
     def record(self, decision: Any) -> dict:
         """Write one decision (record.Decision); returns {state, idea_id, event_id, inbox}."""
 

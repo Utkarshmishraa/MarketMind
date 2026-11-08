@@ -100,6 +100,42 @@ def test_a_retried_trigger_keeps_its_first_candle_and_the_same_signal_later_adds
     assert again.delay_s == 65.0   # from its own first candle, never the later one
 
 
+def test_a_restart_between_two_closes_keeps_the_first_candle(store):
+    """The 10:00 candle's price read fails; the service restarts (no memory of the retry); at 10:01 the same signal
+    comes on the 10:00-10:01 candle: it is the stored 10:00 trigger, alerted with its delay from 10:00."""
+    ages = iter([40.0, 1.0])
+    (first,) = asyncio.run(runner.run_bar_close(_at("10:00"), _deps(store, _at("10:00"), ages, rows=False,
+                                                                     signals=[_signal("09:59")])))
+    assert first.state == "RETRY"
+    PENDING.clear()   # the restart: a fresh service holds no pending trigger
+    (again,) = asyncio.run(runner.run_bar_close(_at("10:01"), _deps(store, _at("10:01"), ages, rows=False,
+                                                                     signals=[_signal("10:00")])))
+    assert again.state == "ALERTED" and again.bar_close_at.strftime("%H:%M") == "10:00" and again.delay_s == 65.0
+    with store.connect() as conn:
+        assert [r[0] for r in conn.execute("SELECT state FROM option_lane_log ORDER BY id")] == ["RETRY", "ALERTED"]
+
+
+def test_after_a_restart_the_retry_limit_counts_from_the_first_candle(store):
+    """Restarted at 10:03: the 10:00 trigger is 3 closes old, past its 2-close limit: it ends without a read."""
+    reads = []
+    (first,) = asyncio.run(runner.run_bar_close(_at("10:00"), _deps(store, _at("10:00"), iter([40.0]), rows=False,
+                                                                     signals=[_signal("09:59")])))
+    assert first.state == "RETRY"
+    PENDING.clear()
+    deps = _deps(store, _at("10:03"), itertools.repeat(1.0), rows=False, signals=[_signal("10:02")])
+
+    async def count(contracts):
+        reads.append(contracts)
+        return {}
+    deps.quote_reader = count
+    (ended,) = asyncio.run(runner.run_bar_close(_at("10:03"), deps))
+    assert ended.state == "REFUSED" and ended.bar_close_at.strftime("%H:%M") == "10:00" and reads == []
+    assert ended.check == {"passed": False, "failed_check": "price",
+                           "words": "Not alerted: price could not be read for 2 min"}
+    assert asyncio.run(runner.run_bar_close(_at("10:04"), _deps(store, _at("10:04"), itertools.repeat(1.0),
+                                                                  rows=False, signals=[_signal("10:03")]))) == []
+
+
 def test_one_alert_per_signal_over_a_five_candle_running_trend(store):
     """scan repeats one signal id on every later candle of a running trend (5 Nov NIFTY: 10:00, 10:45, 11:30 ...)."""
     results = []
