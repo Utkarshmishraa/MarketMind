@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -99,11 +98,9 @@ def test_live_and_ready_wait_for_the_warm_and_the_first_read_after_uses_its_answ
         body = client.get("/health/ready").json()
         assert body["checks"]["warm"] is True and body["startup_warm"]["state"] == "warm"
         assert {r["status"] for r in body["startup_warm"]["reads"].values()} == {200}
-        assert len(builds) == 2                     # the warm built the closed legs once, the Trades view its own once
-        closed = dict(trades_reads())["closed"]
-        assert client.get(closed).status_code == 200
+        assert len(builds) == 1                     # the warm built the Trades view (its closed legs) once
         assert client.get(dict(trades_reads())["view"]).status_code == 200
-        assert len(builds) == 2                     # the browser's first reads: the warm's kept answers, no build
+        assert len(builds) == 1                     # the browser's first read: the warm's kept view, no build
     assert sorted(calls) == sorted(path for _, path in trades_reads())   # concurrent: any order
 
 
@@ -141,7 +138,9 @@ def test_the_warm_logs_its_pass_through_the_one_logging_path(caplog):
     assert record.service == "trades" and record.not_warmed == ["down"] and record.levelname == "WARNING"
 
 
-def test_the_closed_range_is_the_trades_pages_default():
-    reads = dict(trades_reads(datetime(2026, 11, 6, 0, 30, tzinfo=timezone.utc)))   # 06:00 IST, Fri 6 Nov
-    assert reads["closed"] == "/api/trades/personal/closed?from=2026-10-07&to=2026-11-06&view=list"
+
+def test_the_warm_reads_are_the_pages_first_reads():
+    reads = dict(trades_reads())
+    assert reads["view"] == "/api/trades/personal/view"   # owner 8 Nov 2026: the Trades page's one read
+    assert "closed" not in reads   # its lean closed list retired with the old page
     assert STARTUP_WARM_CALLER == "startup-warm"

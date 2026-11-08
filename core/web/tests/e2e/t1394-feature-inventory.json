@@ -662,11 +662,6 @@
      "sel": "form[aria-label=\"Record a manual trade\"]",
      "absent": true,
      "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): trades come from Kite automatically; the manual journal left with the journal view"
-    },
-    {
-     "id": "TRD-39",
-     "sel": "data-testid=evening-notes",
-     "absent": true
     }
    ]
   },

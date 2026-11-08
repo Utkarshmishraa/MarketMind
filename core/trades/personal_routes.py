@@ -40,13 +40,12 @@ def personal_router(tracker: PersonalTracker) -> APIRouter:
         return {"as_of": body["as_of"], "source": SOURCE, **body["day"]}
 
     @router.get("/api/trades/personal/closed")
-    async def personal_trades(request: Request, from_: date = Query(alias="from"), to: date = Query(),
-                              view: str = Query(default="full", pattern="^(full|list)$")) -> Response:
-        """Closed legs of the range; ``view=list`` (T-2241, the Trades page) = each leg's list facts only, the whole
-        leg is GET /api/trades/personal/closed/{id}. ETag / 304 on both."""
+    async def personal_trades(request: Request, from_: date = Query(alias="from"), to: date = Query()) -> Response:
+        """Closed legs of the range, each whole (the server-side readers: risk budget, day review, archive); one leg is
+        GET /api/trades/personal/closed/{id}. ETag / 304 on both."""
         if to < from_:
             raise HTTPException(422, "'to' is before 'from'")
-        raw, etag = await asyncio.to_thread(tracker.closed_trades_wire, from_, to, view)
+        raw, etag = await asyncio.to_thread(tracker.closed_trades_wire, from_, to)
         return conditional_wire(request, raw, etag)
 
     @router.get("/api/trades/personal/closed/{position_id}")

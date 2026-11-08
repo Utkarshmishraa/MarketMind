@@ -40,7 +40,7 @@ from shared.contracts.kite_names import index_spot_name   # T-850: NIFTY -> "NIF
 from shared.contracts.session_date import IST   # the one IST (was a second copy here)
 from trades import account_reads, at_line, delivery, fills_basis, holdings_sale_repair, idea_match, keep_gains, plan_restart, position_state, signal_levels, stop_read, target_extension, trade_advice
 from trades.pullback_read import PullbackWatch
-from trades.wire import check_labels, json_bytes, leg_rev, list_item, wire_of
+from trades.wire import json_bytes, leg_rev, wire_of
 from trades.live_ticks import REST_SOURCE, LivePriceMixin, _int, price_time_words, session_close_words   # 8 Oct 2026: live position prices from the Kite stream
 from trades.personal_rules import (
     PLAN_BASES, _fmt_rupees, _iso, _num, _parse, _plan_exit_at, _plan_source, _superseded_carry_close,
@@ -505,7 +505,7 @@ class PersonalTracker(LivePriceMixin):
                                       "market": None}
         self._lock = asyncio.Lock()
         self._ready = False
-        self._closed_wire: dict[tuple, tuple] = {}   # T-2241: (days, view) -> (change marker, bytes, ETag)
+        self._closed_wire: dict[tuple, tuple] = {}   # T-2241: (from, to) -> (change marker, bytes, ETag)
         # T-2258: the positions answer shared by other services' reads: filter -> (built at, bytes) / the build running
         self._shared_positions: dict[str, tuple[float, bytes]] = {}
         self._shared_builds: dict[str, asyncio.Future] = {}
@@ -3799,16 +3799,11 @@ class PersonalTracker(LivePriceMixin):
         self._shared_positions.clear()   # T-2258: a plan the user just set is in the next service read
         return {"id": position_id, "user_plan": pos["user_plan"]}
 
-    def closed_trades(self, start: date, end: date, view: str = "full") -> dict:
-        """The closed legs of [start, end] (IST exit day). ``view="list"`` (T-2241, the Trades page) sends each leg's
-        list facts only (``list_item``) with its ``rev``; the whole leg (execution, fills, full review, levels, charge
-        parts) is the per-trade read ``closed_trade``. The default stays the whole leg for the server-side readers."""
-        body = self._closed_trades(start, end)
-        if view == "list":
-            body["check_labels"] = check_labels(body["items"])
-            body["items"] = [list_item(i) for i in body["items"]]
-            body["view"] = "list"
-        return body
+    def closed_trades(self, start: date, end: date) -> dict:
+        """The closed legs of [start, end] (IST exit day), each whole (execution, fills, full review, levels, charge
+        parts) with its ``rev``. Owner 8 Nov 2026: the Trades page reads its prepared view (trades.trades_view), so the
+        lean list of T-2241 retired with the old page; one leg is also ``closed_trade``."""
+        return self._closed_trades(start, end)
 
     def _closed_marker(self) -> tuple:
         """T-2241: a cheap change marker of everything the closed-trades read is built from (closed positions, their
@@ -3830,15 +3825,15 @@ class PersonalTracker(LivePriceMixin):
                     out.append(())
         return tuple(out)
 
-    def closed_trades_wire(self, start: date, end: date, view: str = "full") -> tuple[bytes, str]:
-        """T-2241: ``closed_trades`` as (bytes, ETag), kept per (days, view) while the store's change marker is the
-        same, so an unchanged re-read neither rebuilds the answer nor re-serialises it."""
-        key = (start, end, view)
+    def closed_trades_wire(self, start: date, end: date) -> tuple[bytes, str]:
+        """T-2241: ``closed_trades`` as (bytes, ETag), kept per range while the store's change marker is the same, so
+        an unchanged re-read neither rebuilds the answer nor re-serialises it."""
+        key = (start, end)
         marker = self._closed_marker()
         kept = self._closed_wire.get(key)
         if kept is not None and kept[0] == marker:
             return kept[1], kept[2]
-        raw, etag = wire_of(self.closed_trades(start, end, view), f"trades-{view}")
+        raw, etag = wire_of(self.closed_trades(start, end), "trades")
         if len(self._closed_wire) >= 16:
             self._closed_wire.clear()
         self._closed_wire[key] = (marker, raw, etag)

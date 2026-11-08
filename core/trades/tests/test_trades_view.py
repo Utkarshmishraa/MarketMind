@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from shared.contracts.session_date import IST
 from trades import kite_check, view_parts
+from trades.tests.test_t977_order_history import _store_leg, world  # noqa: F401 (fixture: one stored closed leg)
 from trades.trades_view import TradesView, trades_view_router
 
 NOW = datetime(2026, 11, 6, 11, 0, tzinfo=IST)   # Fri 6 Nov 2026 11:00 IST, in session
@@ -66,8 +67,8 @@ class FakeTracker:
         self.calls["positions"] += 1
         return self.body
 
-    def closed_trades(self, start, end, view):
-        assert view == "list" and (end - start).days == view_parts.CLOSED_DAYS
+    def closed_trades(self, start, end):
+        assert (end - start).days == view_parts.CLOSED_DAYS
         self.calls["closed"] += 1
         if self.fail_closed:
             raise RuntimeError("store locked")
@@ -197,3 +198,16 @@ def test_a_sale_from_holdings_is_said_as_such():
 def test_week_starts_on_monday():
     assert view_parts.week_start("2026-11-06") == date(2026, 11, 2)
     assert view_parts.week_start("2026-11-02") == date(2026, 11, 2)
+
+
+def test_the_real_tracker_builds_the_view(world):  # noqa: F811 - the real PersonalTracker with one stored closed leg
+    tracker = world[3]
+    _store_leg(tracker)
+    view = TradesView(tracker, clock=lambda: datetime(2026, 10, 16, 16, 10, tzinfo=IST))
+    view.build()
+    [row] = view.parts["closed"]["rows"]
+    assert row["id"] == "iex" and row["entry"] == 2.31 and row["exit"] == 2.05 and row["word"] in ("lost", "not known")
+    assert view.parts["open"] == {"state": "ok", "rows": []}
+    assert view.parts["totals"]["state"] == "ok" and view.parts["totals"]["week"]["from"] == "2026-10-12"
+    assert view.parts["kite"]["word"] == "could not be read"   # no Kite read in this process yet: said, never empty
+    assert view.parts["sync"]["word"] == "not read yet"

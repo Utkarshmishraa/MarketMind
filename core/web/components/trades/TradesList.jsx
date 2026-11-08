@@ -73,6 +73,8 @@ export default function TradesList({view, now, selectedId, onSelect, onSync, syn
       <Help text={sync?.help || sync?.reason} />
     </div>
     {syncMsg ? <p className="ui-state" role="status">{syncMsg}</p> : null}
+    {/* T-2604: until the one view lands the loading line holds the phone's screen, so the arriving list moves nothing in view */}
+    {!view ? <p className={`ui-state ${styles.listLoading}`} aria-busy="true" data-testid="part-loading">Reading your trades…</p> : <>
     <Fold id="trades-open" title="Open" count={open.length}>
       <PartState part={parts.open} what="your open positions" />
       {open.map(r => <OpenRow key={r.id} row={r} now={now} selected={selectedId === r.id} onSelect={onSelect} />)}
@@ -83,5 +85,6 @@ export default function TradesList({view, now, selectedId, onSelect, onSync, syn
       {closed.map(r => <ClosedRow key={r.id} row={r} now={now} selected={selectedId === r.id} onSelect={onSelect} />)}
       {parts.closed?.state === 'ok' && !closed.length ? <p className="ui-state" data-testid="no-closed">No trade closed in 30 days</p> : null}
     </Fold>
+    </>}
   </SideNav>;
 }

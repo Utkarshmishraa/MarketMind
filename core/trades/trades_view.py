@@ -98,7 +98,7 @@ class TradesView:
         today = now.astimezone(view_parts.IST).date()
         key = (self.tracker._closed_marker(), today)
         if key != self._closed_key or self._closed_rows is None:
-            body = self.tracker.closed_trades(today - timedelta(days=view_parts.CLOSED_DAYS), today, "list")
+            body = self.tracker.closed_trades(today - timedelta(days=view_parts.CLOSED_DAYS), today)
             rows = [view_parts.closed_row(i) for i in body.get("items") or []]
             rows.sort(key=lambda r: r.get("exit_at") or "", reverse=True)
             self._closed_rows, self._closed_key = rows, key
