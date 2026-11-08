@@ -443,7 +443,7 @@ def test_board_shows_nothing_below_min_n_and_labels_paper(fx):
     assert len(ar.TAG_ORDER) == 13                                   # flaw_tags/2 (T-1351) added REENTRY_AFTER_STOP
     assert "13 tags" in view["multiple_comparisons"] and "not adjusted" in view["multiple_comparisons"]
     assert "not its cause" in view["multiple_comparisons"]
-    assert view["candidates"]["status"] == "NONE_OPEN" and "not built" not in view["candidates"]["note"]   # T-1346
+    assert "candidates" not in view   # 8 Nov 2026: the candidate search had no producer; its block is gone
     for block in view["tags"]:
         for side in ("tagged", "untagged"):
             cell = block[side]
@@ -486,10 +486,7 @@ def test_tagger_is_never_imported_by_gates_policy_or_risk():
     allowed = {"ideas/alert_review.py", "ideas/alert_review_router.py", "ideas/api.py",
                # T-1391: the Test-a-day report reads the flaw tags of a SIMULATED run offline (sandbox guard on, never
                # a gate, policy or risk path)
-               "backtest/sandbox/report.py",
-               # T-1346: the nightly candidate search reads the TUNABLE tags and the same config file (REPLAY only,
-               # never a gate, policy or risk path; its own guard test checks it never writes config)
-               "ideas/alert_candidates.py"}
+               "backtest/sandbox/report.py"}
     pattern = re.compile(r"\balert_review\b")
     users = []
     for path in MIA.rglob("*.py"):

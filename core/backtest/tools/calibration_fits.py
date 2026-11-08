@@ -11,10 +11,10 @@ validation.yaml split (``backtest.splits.embargoed_split``), grids, losses, a se
 the holdout read once (``backtest.core.holdout_once``) with a paired session-bootstrap test and Holm across all fits.
 It also re-costs the backtest's option trades with each scenario slippage (effect only).
 
-Fits #3-#5 (second pre-registration ``t1023_calibration_fits_2_preregistration.json``, ``--fits liquidity_chase_age``):
-3. ``rules.strike_liquidity`` cuts (spread %, OI lots, premium ticks) against the fill 5 minutes later on the recorded
-   option quote tape; 4. ``rules.max_premium_chase_pct`` and 5. ``alerts.max_entry_age`` on the recorded option ideas
-   priced at the tape ask of their alert time, after costs (``option_charges``).
+Fits #4-#5 (second pre-registration ``t1023_calibration_fits_2_preregistration.json``, ``--fits chase_age``):
+4. ``rules.max_premium_chase_pct`` and 5. ``alerts.max_entry_age`` on the recorded option ideas priced at the tape ask of
+their alert time, after costs (``option_charges``). Fit #3 (the staged chooser's strike-liquidity cuts) is retired with
+the staged lane (8 Nov 2026).
 
 T-3014 (``t3014_stock_option_slippage_preregistration.json``, ``--fits stock_slippage``): the stock option half-spread
 per side on the same tape, on the first 40 sessions, against 0.5 (live planning) and 0.9 (backtest, paper).
@@ -457,28 +457,21 @@ def run(data_root: Path, quotes_db: Path, out: Path, prereg: Path = PREREG, hold
     return report
 
 
-# ================================================================ fits #3-#5 (second pre-registration, 6 Nov 2026)
-# #3 rules.strike_liquidity (max_spread_pct / min_oi_lots / min_premium_ticks) on the recorded option quote tape,
+# ================================================================ fits #4-#5 (second pre-registration, 6 Nov 2026)
 # #4 rules.max_premium_chase_pct and #5 alerts.max_entry_age on the recorded option ideas priced at the tape quote of
 # their alert time. Same split, bootstrap, holdout_once, holdout test and Holm as fits #1-#2; method fixed in
 # core/backtest/studies/t1023_calibration_fits_2_preregistration.json (committed first).
 
 PREREG_2 = CORE / "backtest" / "studies" / "t1023_calibration_fits_2_preregistration.json"
-LIQ_SPREAD_GRID = np.round(np.arange(1, 21) * 0.25, 2)                       # 0.25 .. 5.00 % of mid
-LIQ_OI_GRID = np.array([0, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000], dtype=float)
-LIQ_TICKS_GRID = np.array([0, 10, 25, 50, 100, 200, 500, 1000, 2000], dtype=float)
 CHASE_GRID = np.round(np.arange(0, 31) * 0.5, 1)                              # 0.0 .. 15.0 %
 AGE_GRID = np.arange(1, 31, dtype=float)                                      # 1 .. 30 minutes
-LIQ_CURRENT = {"LIQ_MAX_SPREAD": 1.5, "LIQ_MIN_OI_LOTS": 500.0, "LIQ_MIN_PREMIUM_TICKS": 100.0}
+# T-3014's SELECTABLE population: the strike cuts its pre-registration fixed (spread %, OI lots, premium ticks)
+SELECTABLE_CUTS = {"max_spread_pct": 1.5, "min_oi_lots": 500.0, "min_premium_ticks": 100.0}
 CHASE_CURRENT, AGE_CURRENT = 5.0, 5.0
-LIQ_FITS = {"LIQ_MAX_SPREAD": ("spread_pct", LIQ_SPREAD_GRID, "max"),
-            "LIQ_MIN_OI_LOTS": ("oi_lots", LIQ_OI_GRID, "min"),
-            "LIQ_MIN_PREMIUM_TICKS": ("ticks", LIQ_TICKS_GRID, "min")}
 IDEA_FITS = {"CHASE_MAX_PCT": ("chase_pct", CHASE_GRID, CHASE_CURRENT),
              "ENTRY_MAX_AGE_MIN": ("age_min", AGE_GRID, AGE_CURRENT)}
 TAPE_SOURCES = ("KITE_LIVE", "KITE_WS_LIVE")
 TAPE_FILES = ("option_quotes.ndjson", "desk_quotes.ndjson")
-BAD_FILL_FACTOR = 1.5          # the registry fit plan: realised slippage above the cost model by > 50 %
 FILL_AFTER_MIN = 5             # the fill 5 minutes after selection
 QUOTE_MATCH_S = 60             # rules.approval_quote max_quote_age_seconds
 MIN_SESSIONS_FALLBACK = 40     # validation.yaml minimum_sample.sessions (read from the file at run time)
@@ -566,53 +559,6 @@ def liquidity_features(q: dict) -> dict | None:
             "ticks": mid / tick, "index": bool(q.get("index"))}
 
 
-def bad_fill(q: dict, fallback_pct: float = SLIP_CURRENT, factor: float = BAD_FILL_FACTOR) -> bool:
-    """The later fill is BAD: one-sided book, or half-spread % above factor x the cost model's fallback."""
-    if not (q.get("bid") and q.get("ask") and q["bid"] > 0 and q["ask"] > q["bid"]):
-        return True
-    mid = (q["bid"] + q["ask"]) / 2.0
-    return (q["ask"] - q["bid"]) / 2.0 / mid * 100.0 > factor * fallback_pct
-
-
-def liquidity_observations(per: dict, day: date) -> tuple[list, int]:
-    """[(features, bad)] of one session at the pre-registered 5-minute minutes, and the count dropped (no later quote)."""
-    start, end = quote_window(day)
-    minutes, t = [], datetime.combine(day, start)
-    while t.time() <= end:
-        minutes.append(t)
-        t += timedelta(minutes=5)
-    obs, dropped = [], 0
-    for quotes in per.values():
-        keys = [q["ts"] for q in quotes]
-        for m in minutes:
-            q0 = _first_in(quotes, m, m + timedelta(seconds=60), keys)
-            if not q0:
-                continue
-            f = liquidity_features(q0)
-            if f is None:
-                continue
-            later = m + timedelta(minutes=FILL_AFTER_MIN)
-            q1 = _first_in(quotes, later, later + timedelta(seconds=60), keys)
-            if q1 is None:
-                dropped += 1
-                continue
-            obs.append((f, bad_fill(q1)))
-    return obs, dropped
-
-
-def cut_loss_row(values, bads, grid, kind: str) -> np.ndarray:
-    """Misclassifications of a single-feature cut for every grid value: 'max' predicts good when value <= c, 'min'
-    when value >= c (a missing value predicts bad)."""
-    v = np.array([np.nan if x is None else x for x in values], dtype=float)
-    b = np.asarray(bads, dtype=bool)
-    if v.size == 0:
-        return np.zeros(len(grid))
-    with np.errstate(invalid="ignore"):
-        good = (v[:, None] <= grid[None, :]) if kind == "max" else (v[:, None] >= grid[None, :])
-    good &= ~np.isnan(v)[:, None]
-    return (good & b[:, None]).sum(axis=0) + (~good & ~b[:, None]).sum(axis=0)
-
-
 def take_loss_row(values, net_r, grid) -> np.ndarray:
     """Minus the summed net R of the ideas a cut takes (value <= c) for every grid value."""
     v, n = np.asarray(values, dtype=float), np.asarray(net_r, dtype=float)
@@ -693,15 +639,6 @@ def idea_tables(rows: list[dict], sessions: list[str], key: str, grid) -> dict:
     return {"table": table, "counts": np.array([len(by.get(s, [])) for s in sessions], dtype=float)}
 
 
-def liq_tables(obs_by_day: dict, sessions: list[str], feature: str, grid, kind: str) -> dict:
-    rows, counts = [], []
-    for s in sessions:
-        obs = obs_by_day.get(s, [])
-        rows.append(cut_loss_row([f[feature] for f, _b in obs], [b for _f, b in obs], grid, kind))
-        counts.append(len(obs))
-    return {"table": np.array(rows).reshape(len(sessions), len(grid)), "counts": np.array(counts, dtype=float)}
-
-
 def bucket_summary(rows: list[dict], key: str, edges) -> list[dict]:
     out = []
     for lo, hi in zip(edges[:-1], edges[1:]):
@@ -710,15 +647,6 @@ def bucket_summary(rows: list[dict], key: str, edges) -> list[dict]:
                     "mean_net_r": round(float(np.mean(sel)), 3) if sel else None,
                     "win_share": round(float(np.mean([x > 0 for x in sel])), 3) if sel else None,
                     "sum_net_r": round(float(np.sum(sel)), 2) if sel else None})
-    return out
-
-
-def liq_bucket_summary(obs: list, feature: str, edges) -> list[dict]:
-    out = []
-    for lo, hi in zip(edges[:-1], edges[1:]):
-        sel = [b for f, b in obs if f[feature] is not None and lo <= f[feature] < hi]
-        out.append({"bucket": f"{lo:g}..{hi:g}", "n": len(sel),
-                    "bad_share": round(float(np.mean(sel)), 3) if sel else None})
     return out
 
 
@@ -739,7 +667,7 @@ def decide_2(n_sessions: int, need: int, err_fit: float, err_cur: float, interva
 
 def run_2(data_root: Path, ideas_db: Path, out: Path, prereg: Path = PREREG_2, holdout: bool = True,
           log=print) -> dict:
-    """Fits #3-#5 (second pre-registration). ``ideas_db``: a read-only copy of the ideas store, given by path."""
+    """Fits #4-#5 (second pre-registration). ``ideas_db``: a read-only copy of the ideas store, given by path."""
     import option_charges
     from backtest.core import holdout_once
     out.mkdir(parents=True, exist_ok=True)
@@ -752,34 +680,20 @@ def run_2(data_root: Path, ideas_db: Path, out: Path, prereg: Path = PREREG_2, h
 
     days = tape_sessions(live_root)
     log(f"tape sessions: {len(days)}")
-    tapes, obs_by_day, dropped = {}, {}, 0
-    for d in days:
-        tapes[d] = tape_day(live_root, d)
-        obs_by_day[d], k = liquidity_observations(tapes[d], date.fromisoformat(d))
-        dropped += k
+    tapes = {d: tape_day(live_root, d) for d in days}
     report["data"]["tape_sessions"] = days
-    report["data"]["liquidity_observations"] = sum(len(v) for v in obs_by_day.values())
-    report["data"]["liquidity_dropped_no_later_quote"] = dropped
-    all_obs = [o for v in obs_by_day.values() for o in v]
-    report["data"]["liquidity_index_share"] = round(float(np.mean([f["index"] for f, _ in all_obs])), 3) if all_obs else None
-    report["data"]["liquidity_oi_zero_or_missing_share"] = (
-        round(float(np.mean([not f["oi_lots"] for f, _ in all_obs])), 3) if all_obs else None)
     ideas, drops = priced_ideas(load_option_ideas(ideas_db), tapes, costs)
     report["data"]["ideas_priced"] = len(ideas)
     report["data"]["ideas_dropped"] = drops
     tapes.clear()
 
     splits, tabs = {}, {}
-    for name, (feature, grid, kind) in LIQ_FITS.items():
-        s = sorted(d for d, v in obs_by_day.items() if v)
-        splits[name] = split_sessions(s)
-        tabs[name] = lambda sess, f=feature, g=grid, k=kind: liq_tables(obs_by_day, sess, f, g, k)
     for name, (key, grid, _cur) in IDEA_FITS.items():
         s = sorted({r["session"] for r in ideas})
         splits[name] = split_sessions(s)
         tabs[name] = lambda sess, k=key, g=grid: idea_tables(ideas, sess, k, g)
-    grids = {**{n: v[1] for n, v in LIQ_FITS.items()}, **{n: v[1] for n, v in IDEA_FITS.items()}}
-    current = {**LIQ_CURRENT, **{n: v[2] for n, v in IDEA_FITS.items()}}
+    grids = {n: v[1] for n, v in IDEA_FITS.items()}
+    current = {n: v[2] for n, v in IDEA_FITS.items()}
 
     for name in grids:
         sp = splits[name]
@@ -789,15 +703,6 @@ def run_2(data_root: Path, ideas_db: Path, out: Path, prereg: Path = PREREG_2, h
         report["fits"][name] = f
     dev_set = {n: set(splits[n]["development"]) for n in splits}
     report["information"] = {
-        "liquidity_dev_bad_share_by_spread_pct": liq_bucket_summary(
-            [o for d, v in obs_by_day.items() if d in dev_set["LIQ_MAX_SPREAD"] for o in v], "spread_pct",
-            [0, 0.5, 1, 1.5, 2, 3, 5, 1e9]),
-        "liquidity_dev_bad_share_by_oi_lots": liq_bucket_summary(
-            [o for d, v in obs_by_day.items() if d in dev_set["LIQ_MIN_OI_LOTS"] for o in v], "oi_lots",
-            [0, 1, 50, 100, 250, 500, 1000, 5000, 1e12]),
-        "liquidity_dev_bad_share_by_ticks": liq_bucket_summary(
-            [o for d, v in obs_by_day.items() if d in dev_set["LIQ_MIN_PREMIUM_TICKS"] for o in v], "ticks",
-            [0, 25, 50, 100, 200, 500, 1000, 1e12]),
         "ideas_dev_by_chase_pct": bucket_summary([r for r in ideas if r["session"] in dev_set["CHASE_MAX_PCT"]],
                                                  "chase_pct", [-1e9, 0, 2, 5, 10, 15, 1e9]),
         "ideas_dev_by_age_min": bucket_summary([r for r in ideas if r["session"] in dev_set["ENTRY_MAX_AGE_MIN"]],
@@ -836,7 +741,7 @@ def run_2(data_root: Path, ideas_db: Path, out: Path, prereg: Path = PREREG_2, h
         report["information"]["ideas_holdout_by_age_min"] = bucket_summary(
             [r for r in ideas if r["session"] in set(splits["ENTRY_MAX_AGE_MIN"]["holdout"])], "age_min",
             [0, 1, 2, 5, 10, 30, 1e9])
-        marker.write_text(json.dumps({"study": "T-1023 step 2 calibration fits #3-#5", "fits": sorted(tests)}))
+        marker.write_text(json.dumps({"study": "T-1023 step 2 calibration fits #4-#5", "fits": sorted(tests)}))
         report["holdout_spent"] = marker.key
     (out / "calibration_fits_2.json").write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
     return report
@@ -863,8 +768,8 @@ def _quote_stale(q: dict) -> bool:
 
 
 def _passes_live_cuts(f: dict) -> bool:
-    return (f["spread_pct"] <= LIQ_CURRENT["LIQ_MAX_SPREAD"] and (f["oi_lots"] or 0) >= LIQ_CURRENT["LIQ_MIN_OI_LOTS"]
-            and f["ticks"] >= LIQ_CURRENT["LIQ_MIN_PREMIUM_TICKS"])
+    return (f["spread_pct"] <= SELECTABLE_CUTS["max_spread_pct"] and (f["oi_lots"] or 0) >= SELECTABLE_CUTS["min_oi_lots"]
+            and f["ticks"] >= SELECTABLE_CUTS["min_premium_ticks"])
 
 
 def _slip_row(q: dict, day: date) -> tuple | None:
@@ -1032,16 +937,16 @@ def main(argv=None) -> int:
     ap.add_argument("--data", required=True, type=Path, help="a volume-backup day folder (read-only)")
     ap.add_argument("--quotes-db", type=Path, help="read-only copy of the recorded index option chain store (fits #1-#2)")
     ap.add_argument("--ideas-db", type=Path, help="read-only copy of the recorded ideas store (fits #3-#5)")
-    ap.add_argument("--fits", choices=("slippage_volume", "liquidity_chase_age", "stock_slippage"),
+    ap.add_argument("--fits", choices=("slippage_volume", "chase_age", "stock_slippage"),
                     default="slippage_volume")
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--no-holdout", action="store_true")
     a = ap.parse_args(argv)
     if a.fits == "stock_slippage":
         run_3(a.data, a.out, holdout=not a.no_holdout)
-    elif a.fits == "liquidity_chase_age":
+    elif a.fits == "chase_age":
         if a.ideas_db is None:
-            ap.error("--ideas-db is required for the liquidity / chase / age fits")
+            ap.error("--ideas-db is required for the chase / age fits")
         run_2(a.data, a.ideas_db, a.out, holdout=not a.no_holdout)
     else:
         if a.quotes_db is None:

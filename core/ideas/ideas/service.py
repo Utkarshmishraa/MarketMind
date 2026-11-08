@@ -7,11 +7,9 @@ fast pass keeps the stream leases, the stop watch and the paper trials; option a
 from __future__ import annotations
 
 import asyncio
-import contextvars
 import csv
 import io
 import logging
-import re
 from collections import defaultdict
 from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
@@ -23,34 +21,32 @@ import httpx
 import shared.session
 from shared import memory_trim
 
-from shared.contracts.kite_history import close_moved
 from shared.contracts.kite_names import index_root
-from shared.observability.incidents import IncidentLog
 from ideas import bar_source, runtime_switches
-from ideas.candles import KiteHistoryError, fetch_zerodha_batch_quotes
-from ideas.ideas import backtest_gate, first_sight, liquidity, ports, risk_gate
+from ideas.candles import fetch_zerodha_batch_quotes
+from ideas.ideas import first_sight, ports
+from ideas.ideas.bar_reads import PASS_LANE, BarReads
 from ideas.ideas.barcache import BarCache, BarCacheStore
+from ideas.ideas.daily_refresh import DailyRefresh
 from ideas.ideas.equity import daily_contexts, find_setups
-from ideas.ideas.evidence import compute_outcome, entry_event
-from ideas.ideas.idea_rows import ENTRY_PENDING_STATUSES, bar_minutes, idea_from_stored
-from ideas.ideas.index_targets import NIFTY as NIFTY_TARGET, IndexTarget, index_targets
-from ideas.ideas.lifecycle import STAGED_FAMILIES, Idea, IdeaEvent
+from ideas.ideas.idea_commit import EXITS_ONLY, SETTLED_PAST, IdeaCommit
+from ideas.ideas.idea_rows import bar_minutes, idea_from_stored
+from ideas.ideas.index_targets import index_spots, index_targets
+from ideas.ideas.lease_pass import LeasePass
+from ideas.ideas.lifecycle import Idea
 from ideas.ideas import own_levels
 from ideas.ideas.option_lane.live import LiveLane
 from ideas.ideas.options import Contract
-from ideas.ideas.params import QuoteAgeNotConfigured, load_params, quote_max_age_seconds
+from ideas.ideas.paper_trial_pass import PaperTrialPass
+from ideas.ideas.params import load_params
 from ideas.ideas.picks import OPEN_STATUSES
-from ideas.ideas.stream_leases import StreamLeases, lease_targets, scan_stock_targets
-from ideas.ideas.stream_leases import enabled as stream_leases_enabled
-from ideas.ideas.stream_leases import pick_lease_max
-from ideas.ideas.policy import apply_notification_budget
+from ideas.ideas.stream_leases import StreamLeases
 from ideas.ideas.scan import rank_universe
-from ideas.ideas.pacing import LimiterDeadline, RateLimiter, next_bar_close, PassTuning
-from ideas.ideas.stop_watch import STOP_CROSSED, STOP_CLEAR, STOP_STALE, STOP_UNAVAILABLE, stop_quote_state
-from ideas.ideas.entries import IDEA_ENTRY_EVENTS, label_late_entries, log_late_entries, max_entry_age_s
+from ideas.ideas.pacing import RateLimiter, next_bar_close, PassTuning
+from ideas.ideas.stop_watch import StopWatchPass, stop_watch_incidents
 from ideas.ideas.ranking import equity_shortfall
 from ideas.ideas.series import IST, Bar
-from ideas.ideas.simulate import contract_payload, session_close_at, simulate_equity
+from ideas.ideas.simulate import simulate_equity
 from ideas.ideas.equity import set_instrument_ticks
 from ideas.ideas.untracked import UNTRACKED_SWEEP_S, ended_untracked_ideas
 from ideas.watch_market import OPTION_EXCHANGES
@@ -66,80 +62,7 @@ CREDENTIAL_RETRY_S = float(__import__("os").environ.get("IDEAS_CREDENTIAL_RETRY_
 
 _log = logging.getLogger(__name__)
 EQUITY_COMMIT_CHUNK = 16   # T-568: equity symbols per save in the slow pass (~8 s of history requests at 2/s)
-# the stock option families (the options alert lane's list rows) the stop watch follows beside the index ones
-INTRADAY_OPTION_FAMILIES = frozenset({"INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN"})
-FIVE_MINUTE_WINDOW_DAYS = 7    # calendar days of 5-minute bars the card context reads (five_minute_start)
-# T-1429: which pass a history read belongs to (set at the start of each pass; the tasks it starts inherit it), so each
-# pass reports its own history calls (the engine reader's counters are process-wide)
-_PASS_LANE: contextvars.ContextVar[str] = contextvars.ContextVar("ideas_pass_lane", default="other")
-# T-2166: when the current task's last history read was sent (its limiter grant, service clock); None = no history read
-# (an engine or sandbox answer). Set by _history's slot, read by _bars in the same task (each prefetch read is its own
-# task, so concurrent reads never see each other's time)
-HISTORY_SENT: contextvars.ContextVar[datetime | None] = contextvars.ContextVar("ideas_history_sent", default=None)
-# G7 / time-awareness audit #21: in the closing auction (INDEX close .. F&O close, CAS era 15:15-15:40) F&O still trades,
-# but no live pass ran, so ACTIVE ideas got no stop / target / trail / expiry-week FO.close exit until the next session
-# (and a past-session event is never routed as a live alert). An EXITS-ONLY pass now runs then: this pass's open idea
-# ids (picks.OPEN_STATUSES); _commit saves nothing else, so no new entry is ever made outside LIVE_SESSIONS.
-_EXITS_ONLY: contextvars.ContextVar[frozenset | None] = contextvars.ContextVar("ideas_exits_only", default=None)
-# T-3013: (today, ids of the stored ideas opened before today that have not ended) for the current slow pass; None = no
-# filtering (the fast pass, tests, other callers). _commit drops the past-session derivations no save can change.
-_SETTLED_PAST: contextvars.ContextVar[tuple[date, frozenset] | None] = contextvars.ContextVar("ideas_settled_past",
-                                                                                              default=None)
-
-def drop_settled_past(fresh: list[Idea], today: date, open_past: frozenset) -> list[Idea]:
-    """T-3013 (live 5 Nov: the slow pass 50 s -> 170 s through the session). The slow lanes re-simulate 5 (option) / 15
-    (equity) sessions of every symbol each pass, and each 16-symbol chunk (equity) went
-    to ``_commit``, which reads ALL of today's stored ideas with their full events, rebuilds them, stamps and labels the
-    batch and calls save_ideas, which then skips every past-session idea that is not stored (T-365) or already ended
-    (TERMINAL). So the work per pass grew with (symbols with any idea in those sessions) x (ideas stored today), and
-    most of it saved nothing. Dropped here: the ideas of a past session in which no idea of the batch is still open in
-    the store (``open_past``). A session is kept or dropped WHOLE, because the notification budget groups by
-    opened_session and the duplicate rule keys on it (policy.py), so what a kept idea is budgeted against is unchanged;
-    today's ideas are always kept. Every dropped idea is one save_ideas would have skipped: the saved result is the same."""
-    keep = {i.opened_session for i in fresh if i.opened_session < today and i.idea_id in open_past}
-    return [i for i in fresh if i.opened_session >= today or i.opened_session in keep]
-
-
-def exits_only(fresh: list[Idea], open_ids: frozenset | None) -> list[Idea]:
-    """The ideas an exits-only pass may save: those already stored with an open status (their exit events); every
-    other derivation (a new watchlist, idea or entry) is dropped. ``open_ids`` None = a normal live pass (unchanged)."""
-    return fresh if open_ids is None else [i for i in fresh if i.idea_id in open_ids]
 BAR_CACHE_FILE = "ideas-bar-cache.sqlite3"   # T-1429: next to the decisions database (decisions state volume)
-STOP_WATCH_REPORT_S = 900.0   # T-1464: an open stop-watch incident is summarised (info) at most this often
-# T-1990: an open stop-watch incident ends only after every watched idea stayed fresh this long. Live 26 Oct 10:33-11:05:
-# 9 WARN + 8 'recovered' lines in ~30 min, because ONE clean pass closed the incident and the next degraded pass a minute
-# or two later opened a new one (stock option quotes cross the 60 s limit and back all session, T-1464). Ops logging
-# value, not a trading rule: the view (state.timeliness.stop_watch) still shows every pass's verdicts as they are.
-STOP_WATCH_RECOVER_S = 300.0
-
-
-def stop_watch_incidents() -> IncidentLog:
-    """T-1464 / T-1834: the stop watch's one incident (one WARN, one more when quotes go missing inside it, an info
-    summary at most every STOP_WATCH_REPORT_S, one recovery line), through the shared shared.observability IncidentLog."""
-    return IncidentLog(_log, "idea_stop_watch_degraded", summary_every_s=STOP_WATCH_REPORT_S)
-
-
-def five_minute_start(day: date) -> datetime:
-    """Start of the 7-day 5-minute series the card context reads for ``day`` (one cached series): that day's CM_CAS open from the session schedule (shared.session.fetch_start, T-492)."""
-    return shared.session.fetch_start(day - timedelta(days=FIVE_MINUTE_WINDOW_DAYS))
-
-
-def _index_spots(params: dict) -> dict[str, IndexTarget]:
-    """Root name -> index target. An index card is named by its F&O root ("NIFTY"); its bars live under the target's spot
-    name and token ("NIFTY 50"), which the instrument catalogue does not hold (T-3148, T-3160)."""
-    spots = {NIFTY_TARGET.root: NIFTY_TARGET}
-    try:
-        spots.update({t.root: t for t in index_targets(params.get("option_levels"))[0]})
-    except Exception:  # noqa: BLE001 - instruments.yaml unreadable: NIFTY 50 only
-        _log.warning("index_targets_unreadable", exc_info=True)
-    return spots
-
-
-def percentile(values: list[float], fraction: float) -> float | None:
-    if not values:
-        return None
-    ordered = sorted(values)
-    return round(ordered[min(len(ordered) - 1, int(round(fraction * (len(ordered) - 1))))], 1)
 
 
 def parse_members(text: str) -> dict[str, dict]:
@@ -152,11 +75,7 @@ def parse_members(text: str) -> dict[str, dict]:
     return members
 
 
-def to_bars(candles) -> list[Bar]:
-    return [Bar(c.open_time.astimezone(IST), c.open, c.high, c.low, c.close, c.volume) for c in candles if c.is_closed]
-
-
-class IdeasService:
+class IdeasService(BarReads, DailyRefresh, IdeaCommit, StopWatchPass, LeasePass, PaperTrialPass):
     def __init__(self, settings, manager, watch_market, store: IdeaStore, session_engine=None,
                  ban_list=None, bar_cache_path=None) -> None:
         from ideas.session import MarketSessionEngine
@@ -290,240 +209,6 @@ class IdeasService:
         return tokens, contracts
 
 
-    def _symbol_for(self, token: int) -> str:
-        return str((getattr(self, "token_names", None) or {}).get(token, "?"))
-
-    async def _history(self, token: int, interval: str, start: datetime, end: datetime,
-                       urgent: bool = True, deadline: float | None = None,
-                       recheck: Callable[[bool], None] | None = None, close_reread: bool = False) -> list[Bar]:
-        """T-1176: the one bar path (ideas.bar_source): the signal engine's completed 1m bars (resampled) when
-        the engine holds the token and covers the window, else the market_data history endpoint. Only the history
-        read takes a limiter slot; its typed failures (PermissionError, KiteHistoryError) are unchanged.
-        T-1389: with a bars port installed (a Test-a-day sandbox run, ideas.ideas.ports) the recorded day answers
-        instead, on the clock seam (no bar after the clock; nothing recorded = ports.DataGap, a KiteHistoryError).
-        T-2638 ``recheck``: market_data's re-adjust read (``bar_source.insight_history``); a recorded day ignores it.
-        T-3186 ``close_reread``: market_data's settled read of the newest day candles; a recorded day ignores it."""
-        port = ports.bars()
-        if port is not None:
-            return to_bars(await port.candles(token, interval, start, end))
-
-        async def slot() -> None:
-            await self.limiter.wait(urgent, deadline)
-            self.history_calls[_PASS_LANE.get()] += 1
-            HISTORY_SENT.set(self.clock())     # T-2166: the read goes out now (read back by _bars, same task)
-
-        # T-1552: an option contract's read carries the switch; an underlying's call is exactly as before
-        option = ({"option_contract": True, "option_source": getattr(self, "option_bars", bar_source.KITE_HISTORY)}
-                  if token in getattr(self, "_option_tokens", ()) else {})
-        candles = await bar_source.read_candles(token, interval, start, end,
-                                                history=bar_source.insight_history(self.manager.client, before=slot,
-                                                                                  recheck=recheck,
-                                                                                  close_reread=close_reread),
-                                                engine=self.engine_bars, client=self.manager.client, caller="ideas",
-                                                **option)
-        return to_bars(candles)
-
-    async def _bars(self, token: int, interval: str, start: datetime, now: datetime, urgent: bool = True,
-                    deadline: float | None = None) -> list[Bar]:
-        """Closed bars from ``start`` to ``now``: from the cache, asking Kite only for bars that can have closed since
-        the last cached one (nothing at all when none can have). ADR-10: a pass no longer re-downloads a session.
-        E-008: a failed Kite request raises KiteHistoryError from ``_history`` BEFORE the merge, so the cache keeps its
-        bars (an empty "replace" merge would have wiped them) and the caller skips the symbol for this pass."""
-        window = self.cache.fetch_window(token, interval, start, now)
-        if window is not None:
-            HISTORY_SENT.set(None)
-            fresh = await self._history(token, interval, window[0], window[1], urgent, deadline)
-            self.cache.merge(token, interval, start, fresh, replace=window[0] == start)
-            # T-1976: closed bars are asked for once; T-2166: counted from when the read was sent, not the pass start
-            self.cache.answered(token, interval, start, window, now, HISTORY_SENT.get())
-        return self.cache.bars(token, interval, start)
-
-    async def _warm_earlier_sessions(self, tokens: list[int], today: date, deadline: float | None) -> None:
-        """The 5-minute bars of the sessions before ``today`` for ``tokens`` that hold none: final bars, one read per
-        series per day through the shared limiter, never per pass. The read ends at the previous session's close (asked
-        as of today's midnight), so market-data serves it from its stored days. T-3148: an index underlying has no
-        slow-lane series, so its card's trend (EMA 50, 50 bars) stayed no data until mid-afternoon on today's bars alone."""
-        start = five_minute_start(today)
-        need = [t for t in tokens if (t, today) not in self._earlier_read
-                and not any(b.session < today for b in self.cache.bars(t, "5m", start))]
-        if need:
-            midnight = datetime(today.year, today.month, today.day, tzinfo=IST)
-            done = await self._prefetch([(t, "5m", start) for t in need], midnight, False, deadline)
-            self._earlier_read.update((t, today) for t, ok in zip(need, done) if ok)
-
-    async def _prefetch(self, requests: list[tuple[int, str, datetime]], now: datetime, urgent: bool,
-                        deadline: float | None = None) -> list[bool]:
-        """Fetch many (token, interval, start) series with bounded concurrency. Returns per request whether its bars
-        are now in the cache; a failed or not-attempted (deadline) request is False and the pass skips that symbol.
-        The shared limiter spaces every request, so this only overlaps round-trip time. A rejected Kite token aborts."""
-        done = [False] * len(requests)
-        gate = asyncio.Semaphore(self.tuning.concurrency)
-        fatal: list[BaseException] = []
-
-        async def one(index: int) -> None:
-            token, interval, start = requests[index]
-            async with gate:
-                if deadline is not None and clk.monotonic() > deadline:
-                    return
-                try:
-                    await self._bars(token, interval, start, now, urgent, deadline)
-                    done[index] = True
-                except LimiterDeadline:
-                    return          # not reached within the budget: first in line next pass (least recently seen)
-                except PermissionError as exc:
-                    fatal.append(exc)
-                except KiteHistoryError as exc:   # E-008: not "no new bars"; cache kept, symbol skipped this pass
-                    _log.warning("idea_history_failed symbol=%s token=%s interval=%s error=%s",
-                                 self._symbol_for(token), token, interval, exc)
-                except Exception as exc:   # one bad symbol never stops the pass
-                    _log.warning("idea_history_failed token=%s interval=%s error=%s", token, interval,
-                                 type(exc).__name__)
-
-        await asyncio.gather(*(one(i) for i in range(len(requests))))
-        if fatal:
-            raise fatal[0]
-        return done
-
-    # T-498 (corporate actions): Kite adjusts its historical candles for splits, bonuses, rights, spin-offs and
-    # extraordinary dividends, retroactively, so a past date can return different prices later (the Zerodha support
-    # citation, retrieved 2026-11-01, is in shared.contracts.kite_history; WHEN Kite applies it is UNVERIFIED; there is
-    # no corporate-actions API). Appending only new days would leave our stored pre-event bars unadjusted next to
-    # adjusted new ones: a fake jump in every level built on them. So each refresh re-reads the last DAILY_OVERLAP_DAYS
-    # of days we already hold; if any overlapping close moved (shared.contracts.kite_history close_moved, the one
-    # re-adjust rule) or market_data reports the re-adjustment, the symbol's whole series is refetched and replaced in
-    # one transaction.
-    # T-2638 (found 1 Nov 2026): the overlap went through market_data's plain read, which serves held completed days
-    # without asking Kite, so the check compared the cache with itself. The overlap is now market_data's re-adjust read
-    # (``recheck``, T-2636: fresh from Kite) once per symbol and trading session (shared.session.session_of; a weekend,
-    # holiday or pre-open morning belongs to the last session; an unverified day = the plain read, nothing recorded).
-    DAILY_OVERLAP_DAYS = 10
-    DAILY_HISTORY_DAYS = 450
-
-    @staticmethod
-    def readjusted(stored: list[Bar], fetched: list[Bar]) -> list[str]:
-        """Sessions present in both whose close moved (shared close_moved); [] = consistent."""
-        mine = {b.session: b.close for b in stored}
-        return [f"{b.session.isoformat()} {mine[b.session]:g}->{b.close:g}" for b in fetched
-                if b.session in mine and close_moved(mine[b.session], b.close)]
-
-    @staticmethod
-    def close_corrected_only(moved: list[str], last: date) -> bool:
-        """T-2053: True when the ONLY overlap session that moved is the newest one we stored. A corporate action makes
-        Kite re-adjust every bar before the ex-date, so the whole overlap moves; one moved newest bar is that day's
-        close being corrected after we stored it (e.g. a bar stored before the official close was final: 16-23 Oct
-        the 15:35 scan stored a provisional close and the next scan refetched ~710 whole series, 1,460 history calls
-        in 12 min on 26 Oct). Upserting the overlap fixes that bar; no 450-day refetch."""
-        return len(moved) == 1 and moved[0].split(" ", 1)[0] == last.isoformat()
-
-    @staticmethod
-    def overlap_readjusted(stored: list[Bar], fetched: list[Bar]) -> bool:
-        """T-3186: a bar whose open moved with its close is a re-adjustment (the T-2053 rule, ``candle_readjusted``): the
-        evening's day candle is later corrected in close and volume alone."""
-        mine = {b.session: b for b in stored}
-        return any(close_moved(mine[b.session].close, b.close) and close_moved(mine[b.session].open, b.open)
-                   for b in fetched if b.session in mine)
-
-    def closes_reread_due(self, latest: dict | None) -> bool:
-        """T-3186: the newest day candles are read once more after the morning login and before the pre-open, because the
-        evening's read can hold the pre-auction close. Due while no scan of that session was made from the settled
-        instant on (a saved scan is the record, so a restart does not read again)."""
-        session = shared.session.day_close_reread_due(self.clock())
-        if session is None:
-            return False
-        if not latest or latest.get("as_of") != session.isoformat():
-            return True
-        return shared.session.day_close_provisional(session, datetime.fromisoformat(str(latest.get("created_at"))))
-
-    async def _daily_overlap(self, symbol: str, token: int, start: datetime, end: datetime,
-                             close_reread: bool = False) -> tuple[list[Bar], bool]:
-        """T-2638: (day bars of [start, end], market_data re-adjusted the token). Once per symbol and trading session
-        the read is market_data's re-adjust check (fresh from Kite; it drops the token's held days on a moved close);
-        otherwise, and on an unverified day (session None, nothing recorded), the plain read. T-3186 ``close_reread``:
-        market_data's settled read, which keeps its own once-per-session mark."""
-        if close_reread:
-            settled_read: list[bool] = []
-            bars = await self._history(token, "day", start, end, recheck=settled_read.append, close_reread=True)
-            return bars, any(settled_read)
-        session = shared.session.session_of(clk.now())
-        if session is None or self._daily_rechecked.get(symbol) == session:
-            return await self._history(token, "day", start, end), False
-        seen: list[bool] = []
-        bars = await self._history(token, "day", start, end, recheck=seen.append)
-        self._daily_rechecked[symbol] = session   # only after a read that succeeded: a failure re-reads next scan
-        return bars, any(seen)
-
-    def _drop_daily_contexts(self, symbol: str) -> None:
-        """T-2638: the previous-session contexts held in memory for ``symbol`` were built on the replaced series."""
-        for key in [k for k in self._prev if k[0] == symbol]:
-            self._prev.pop(key, None)
-
-    async def refresh_daily(self, symbols: list[str], tokens: dict[str, int], target: date,
-                            recheck: set[str] | None = None, reread_closes: bool = False) -> None:
-        """Daily bars of ``symbols`` through ``target``. ``recheck`` names the symbols whose overlap is read fresh
-        once per session (the equities: an index is never re-adjusted); None = every symbol.
-        T-3186 ``reread_closes``: the morning pass (``closes_reread_due``). A symbol that already holds ``target`` is read
-        again as well, indices too, until the pre-open; the symbols not reached wait for the next evening's overlap read.
-        A corrected close replaces that bar alone and drops the contexts built on it, never the series."""
-        self.state.update(phase="DAILY_BARS", done=0, total=len(symbols))
-        end = session_close_at(target)          # T-360: schedule-driven (official close known)
-        readjusted: dict[str, str] = {}
-        corrected: dict[str, str] = {}
-        not_reached = 0
-        for symbol in symbols:
-            if reread_closes and shared.session.day_close_reread_due(clk.now()) is None:
-                not_reached += 1
-                self.state["done"] += 1
-                continue
-            last = await asyncio.to_thread(self.store.last_daily_session, symbol)   # T-564: off the loop
-            if not last or last < target or reread_closes:
-                start = shared.session.fetch_start(last - timedelta(days=self.DAILY_OVERLAP_DAYS) if last
-                                                   else target - timedelta(days=self.DAILY_HISTORY_DAYS))
-                dropped = False
-                try:
-                    if last and (recheck is None or symbol in recheck or reread_closes):
-                        bars, dropped = await self._daily_overlap(symbol, tokens[symbol], start, end, reread_closes)
-                    else:
-                        bars = await self._history(tokens[symbol], "day", start, end)
-                except KiteHistoryError as exc:   # E-008: keep the stored daily bars; retried on the next scan
-                    _log.warning("idea_daily_history_failed symbol=%s error=%s", symbol, exc)
-                    bars = []
-                bars = [b for b in bars if b.session <= target]
-                held = await asyncio.to_thread(self.store.daily_bars, symbol) if last else []
-                moved = self.readjusted(held, bars)
-                if moved and not dropped and (self.close_corrected_only(moved, last) or (
-                        reread_closes and not self.overlap_readjusted(held, bars))):
-                    corrected[symbol] = moved[-1]   # the upsert below replaces that bar
-                    if reread_closes:
-                        self._drop_daily_contexts(symbol)
-                elif moved or dropped:
-                    try:
-                        full = await self._history(tokens[symbol], "day", shared.session.fetch_start(
-                            target - timedelta(days=self.DAILY_HISTORY_DAYS)), end)
-                    except KiteHistoryError as exc:   # keep the old series; the next scan tries again (overlap still moved)
-                        _log.warning("idea_daily_readjust_failed symbol=%s error=%s", symbol, exc)
-                        full = []
-                    full = [b for b in full if b.session <= target]
-                    if full:
-                        await asyncio.to_thread(self.store.replace_daily_bars, symbol, full)
-                        self._drop_daily_contexts(symbol)
-                        readjusted[symbol] = "; ".join(moved[:3]) or "market-data re-adjusted"
-                        _log.warning("idea_daily_readjusted symbol=%s sessions=%d first_moved=%s market_data=%s",
-                                     symbol, len(full), moved[0] if moved else "-", dropped)
-                    self.state["done"] += 1
-                    continue
-                await asyncio.to_thread(self.store.upsert_daily_bars, symbol, bars)
-            self.state["done"] += 1
-        self.state["daily_readjusted"] = {"session": target.isoformat(), "symbols": readjusted}
-        self.state["daily_close_corrected"] = {"session": target.isoformat(), "count": len(corrected),
-                                               "sample": dict(sorted(corrected.items())[:5])}
-        if reread_closes:
-            self.state["daily_close_reread"] = {"session": target.isoformat(), "at": clk.now().isoformat(),
-                                                "read": len(symbols) - not_reached, "not_reached": not_reached,
-                                                "corrected": len(corrected)}
-        if corrected:
-            _log.info("idea_daily_close_corrected symbols=%d session=%s", len(corrected),
-                      next(iter(corrected.values())).split(" ", 1)[0])
-
     async def scan(self, reread_closes: bool = False) -> dict:
         """The daily ranking. T-3186 ``reread_closes``: the morning pass; the F&O names are read first, the pre-open ends it."""
         async with self.lock:
@@ -586,65 +271,6 @@ class IdeasService:
     # a one-request quote screen decides which symbols can have triggered; armed ideas and near-trigger symbols go
     # first; round trips overlap (the limiter still spaces every request); the slow families run in their own task.
 
-    def _reset_day(self, today: date) -> None:
-        if self.cache_day != today:
-            self.cache.clear()
-            self._prev.clear()
-            self._slow_seen.clear()
-            self._equity_triggers.clear()
-            self.cache_day = today
-
-    async def _day_ready(self, today: date) -> None:
-        """``_reset_day`` and, once per trading day, the T-1429 warm start: the bars this day's earlier process merged
-        are put back into the cache before any pass asks Kite for anything, so a restart asks only for the bars closed
-        since (the same incremental reads a warm process makes). Off in a sandbox run (bars port) and without a store.
-        A file that cannot be read starts cold, exactly as before."""
-        self._reset_day(today)
-        if self.bar_store is None or ports.bars() is not None or self._bars_restored == today:
-            return
-        async with self._restore_lock:
-            if self._bars_restored == today:
-                return
-            began = clk.monotonic()
-            try:
-                series = await asyncio.to_thread(self.bar_store.load, today)
-            except Exception as exc:   # noqa: BLE001 - a broken file means a cold start, never a failed pass
-                _log.warning("idea_bar_cache_restore_failed error=%s", type(exc).__name__)
-                series = {}
-            count, bars = self.cache.install(series) if self.cache_day == today else (0, 0)
-            self._bars_restored = today
-            self.state["bar_cache"] = {"restored_series": count, "restored_bars": bars,
-                                       "restore_seconds": round(clk.monotonic() - began, 2), "written_bars": 0,
-                                       "write_failures": 0}
-            if count:
-                _log.info("idea_bar_cache_restored series=%d bars=%d seconds=%.2f", count, bars,
-                          clk.monotonic() - began)
-
-    async def _persist_bars(self, today: date) -> None:
-        """T-1429: write this pass's merges to the day's store (in a worker thread). A failed write is put back in
-        front of the queue and retried with the next pass, so the file never skips a merge.
-        Code review 23 Oct #5: the fast and slow passes both write; one asyncio lock spans take + write + requeue, so
-        batches reach the file in the order they were taken (a later reset can never be overwritten by older bars, and a
-        failed batch is back in front before the next one is taken)."""
-        if self.bar_store is None or ports.bars() is not None or self.cache_day != today:
-            return
-        loop = asyncio.get_running_loop()
-        held = getattr(self, "_bar_write_lock", None)
-        if held is None or held[0] is not loop:   # one lock per event loop (tests run several loops)
-            held = self._bar_write_lock = (loop, asyncio.Lock())
-        async with held[1]:
-            ops = self.cache.take_pending()
-            if not ops:
-                return
-            view = self.state.setdefault("bar_cache", {"written_bars": 0, "write_failures": 0})
-            try:
-                written = await asyncio.to_thread(self.bar_store.write, today, ops)
-                view["written_bars"] = view.get("written_bars", 0) + written
-            except Exception as exc:   # noqa: BLE001 - persistence never fails a pass
-                if self.cache_day == today:
-                    self.cache.requeue(ops)
-                view["write_failures"] = view.get("write_failures", 0) + 1
-                _log.warning("idea_bar_cache_write_failed error=%s pending_ops=%d", type(exc).__name__, len(ops))
 
     def _live(self, now: datetime) -> bool:
         return self.sessions.current_session(now).value in LIVE_SESSIONS
@@ -716,258 +342,6 @@ class IdeasService:
         for symbol, prev in loaded.items():
             self._prev[(symbol, today)] = prev
 
-    async def _commit(self, fresh: list[Idea], now: datetime, params: dict, bars_for=None) -> int:
-        """Budget, duplicate silencing and save for one pass. The budget and the duplicate rule are decided over the
-        whole day (stored ideas this pass did not re-simulate join as read-only context), exactly as when every pass
-        re-simulated everything, so a partial pass cannot hand out a slot twice. Only the fresh ideas are saved."""
-        open_ids = _EXITS_ONLY.get()   # G7 #21: an exits-only pass saves the exits of open ideas only
-        fresh = exits_only(fresh, open_ids)
-        settled = _SETTLED_PAST.get()   # T-3013: past-session derivations no save can change never reach the save
-        if settled is not None and fresh:
-            fresh = drop_settled_past(fresh, *settled)
-        if not fresh:
-            stage_timing.add("commits_skipped", 1)
-            return 0
-        began = stage_timing.clock()
-        try:
-            return await self._commit_locked(fresh, now, params, bars_for)
-        finally:
-            stage_timing.lap("commit_s", began)
-            stage_timing.add("commits", 1)
-
-    async def _commit_locked(self, fresh: list[Idea], now: datetime, params: dict, bars_for) -> int:
-        async with self.save_lock:
-            today = now.astimezone(IST).date()
-            stored = await asyncio.to_thread(self.store.ideas, None, 5000, today.isoformat(), False, 0, "full")
-            fresh_ids = {i.idea_id for i in fresh}
-            ghosts = []
-            for item in stored:
-                if (item["idea_id"] in fresh_ids or not item.get("events") or item.get("status") == WITHDRAWN
-                        or item.get("family") in STAGED_FAMILIES):
-                    continue
-                try:
-                    ghosts.append(idea_from_stored(item))
-                except (KeyError, TypeError, ValueError):
-                    continue
-            held_ideas = {g.idea_id for g in ghosts if any("backtest_hold" in e.detail for e in g.events)}
-            universe = ghosts + fresh
-            # T-564: the risk.yaml read in a thread, never on the loop (T-878: no capital snapshot read any more).
-            # An unreadable risk.yaml gives True (fail closed, T-878) unless the last mode read was off / advisory.
-            if not await asyncio.to_thread(backtest_gate.enforce_mode):
-                # off / advisory (the committed config): exactly the Batch 2 path; save_ideas stores the verdicts.
-                apply_notification_budget(universe, params)
-                screen = None
-            else:
-                # T-225 Batch 3 enforce: gate -> budget (held ideas take no slot) -> duplicate silencing -> save.
-                screen = await asyncio.to_thread(self.store.backtest_screen, fresh)
-                apply_notification_budget(universe, params, set(screen.held_ideas) | held_ideas)
-            detected = self.clock()
-            # T-1249: a new entry seen after the timeliness target is labelled LATE (shown, never suppressed)
-            known = {e.get("event_id") for item in stored for e in (item.get("events") or [])}
-            # T-1339: beyond monitoring.max_entry_age_minutes it is MISSED: never approvable, one alert saying how late (T-3110)
-            # T-2007: an entry whose live price is already past its entry by more than the one chase limit (risk.yaml
-            # entry.max_premium_chase_percent) is LATE too, with the price now against the entry in its reason
-            # T-2689: every new entry carries which way NIFTY is going now (slope, side of its average, 5-min swing
-            # structure); against it, or unknown, the card states it and is never Ready (T-3110)
-            self._stamp_market_now(fresh, known, detected, params)
-            # T-2642 (mandate Part 4.1-4.2): every new entry carries its confirmation block (one vote per independent
-            # indicator group); a trend that contradicts it keeps it Watch only (desk_action), the rest is information
-            await asyncio.to_thread(self._stamp_confirmation, fresh, known, detected, params)
-            chase_limit = (risk_gate.load_config()[0].get("entry") or {}).get("max_premium_chase_percent")
-            self.last_late = label_late_entries(fresh, known, detected, self.tuning.latency_target_s,
-                                                max_entry_age_s(params), self._live_price,
-                                                chase_limit if isinstance(chase_limit, (int, float)) else None)
-            log_late_entries(self.last_late, self.state.get("timeliness") or {}, _PASS_LANE.get())
-            # T-225: saving also reads the backtest gate cache (file + SQLite I/O); keep it off the event loop.
-            # T-365 (K-003): a live pass observes today only; past-session ideas it re-simulates are context, never
-            # new live records (they belong to the replay store) and past-dated events are never routed as alerts.
-            created = len(await asyncio.to_thread(self.store.save_ideas, fresh, None, screen, detected,
-                                                  live_session=today))
-            self._note_latency(self.store.last_save, detected)
-            await asyncio.to_thread(self._record_outcomes, fresh, bars_for)
-        return created
-
-
-    def _stamp_market_now(self, fresh: list[Idea], known: set, detected: datetime, params: dict) -> None:
-        """T-2689: stamp ideas/ideas/market_now on this pass's new entry events from the session's NIFTY 50 1-minute
-        bars this process already holds (the fast pass reads NIFTY 50 every minute as an index target and as the loss
-        filter's market index; no read of its own here, so a pass's Kite requests are unchanged). An unreadable config,
-        or no NIFTY bar closed within market_now.max_bar_age_minutes of the entry's bar, makes the entry UNKNOWN: a card
-        that says so and is never Ready (fails closed for Ready)."""
-        from ideas.ideas import market_now
-        try:
-            cfg, unreadable = market_now.settings(params), None
-        except (KeyError, TypeError, ValueError) as exc:
-            cfg, unreadable = None, f"the market-now settings could not be read ({type(exc).__name__})"
-        if cfg is None and unreadable is None:
-            return
-        start = shared.session.fetch_start(detected.astimezone(IST).date())
-        bars = self.cache.bars(NIFTY_TARGET.token, "1m", start) if cfg is not None else []
-        market_now.stamp(fresh, known, bars, cfg, unreadable)
-
-    def _stamp_confirmation(self, fresh: list[Idea], known: set, detected: datetime, params: dict) -> None:
-        """T-2642: stamp ideas/ideas/confirmation on this pass's new entry events from what this process already holds:
-        the underlying's 5-minute bars (slow pass) and today's 1-minute bars (fast pass) in the bar cache, the previous
-        session's levels already loaded (_prev), the contract's last live quote (liquidity), India VIX's stored daily
-        closes (one read per call) and risk.yaml option_quality. No Kite request. An unreadable config/confirmation.yaml
-        stamps every new entry as not checked: held (fails closed)."""
-        from ideas.ideas import confirmation, direction_arbiter, options, vix_context
-        try:
-            cfg, why = confirmation.settings(), None
-        except (OSError, KeyError, TypeError, ValueError) as exc:
-            cfg, why = None, f"config/confirmation.yaml could not be read ({type(exc).__name__})"
-        if cfg is None and why is None:
-            return
-        if not any(e.type in confirmation.ENTRY_EVENTS and e.event_id not in known for i in fresh for e in i.events):
-            return
-        tokens = dict((getattr(self, "_catalogue_memo", None) or (None, ({}, {})))[1][0])
-        # T-3148: an index card is named by its F&O root (idea.symbol "NIFTY"), its bars and levels are held under the
-        # target's spot name ("NIFTY 50"): every NIFTY card read no bars. index_root is the one alias owner.
-        targets = _index_spots(params)
-        spot_names = {root: t.symbol for root, t in targets.items()}
-        tokens.update({t.symbol: t.token for t in targets.values()})
-        try:
-            vix = vix_context.vix_context(self.store.daily_bars(vix_context.DAILY_KEY), detected)
-        except Exception as exc:  # noqa: BLE001 - VIX is one reading of the volatility group: no data, never a stop
-            vix = {"state": "UNAVAILABLE", "reason": f"India VIX not read ({type(exc).__name__})"}
-        limits = (risk_gate.load_config()[0].get("option_quality") or {}) if cfg is not None else {}
-        rate = (params.get("options") or {}).get("risk_free_rate")
-        try:
-            age_limit = quote_max_age_seconds()
-        except QuoteAgeNotConfigured:
-            age_limit = None
-        minutes = f"{cfg['bar_minutes']}m" if cfg is not None else "5m"
-
-        def quote_of(idea: Idea) -> tuple[dict | None, str | None, float | None]:
-            symbol = str((idea.contract or {}).get("tradingsymbol") or "").upper()
-            if idea.kind != "OPTION" or not symbol:
-                return None, None, None
-            entry = liquidity.CACHE.get(liquidity._live_key(symbol))
-            raw = entry[1] if entry and isinstance(entry[1], dict) else None
-            if raw is None:
-                return None, None, None
-            try:
-                age = (detected - datetime.fromisoformat(str(raw.get("timestamp")).replace("Z", "+00:00"))).total_seconds()
-            except (TypeError, ValueError):
-                return None, None, None
-            if age_limit is None or age > age_limit:
-                return None, "stale", max(age, 0.0)
-            chain = liquidity.chain_from_contract_quote(raw, str((idea.contract or {}).get("underlying") or idea.symbol))
-            return liquidity.build_quote(chain, idea.contract, limits, detected), "fresh", max(age, 0.0)
-
-        def inputs_for(idea: Idea, event: IdeaEvent) -> confirmation.Inputs:
-            day = event.at.astimezone(IST).date()
-            spot = spot_names.get(index_root(idea.symbol), idea.symbol)
-            token = tokens.get(spot)
-            history = self.cache.bars(token, minutes, five_minute_start(day)) if token else []
-            session = self.cache.bars(token, "1m", shared.session.fetch_start(day)) if token else []
-            quote, state, age = quote_of(idea)
-            return confirmation.Inputs(
-                direction=direction_arbiter.direction(idea.kind, idea.side, idea.contract), at=event.at,
-                bars=confirmation.merge_bars(history, session, event.at, cfg["bar_minutes"], cfg["history_bars"]),
-                prev=self._prev.get((spot, day)), kind=idea.kind, contract=idea.contract, quote=quote,
-                quote_state=state, quote_age_s=age, vix=vix, rate=rate if isinstance(rate, (int, float)) else None,
-                sessions_to_expiry=options.sessions_to_expiry)
-        confirmation.stamp(fresh, known, cfg, inputs_for, why)
-
-
-    def _live_price(self, idea: Idea) -> float | None:
-        """T-1339: the live price a 'missed' row quotes, read from what this process already holds (no request): an
-        option contract's last live quote within the gate's age limit (liquidity), a stock's price from this slow
-        pass's quote screen. None = no live quote."""
-        if idea.kind == "OPTION":
-            symbol = str((idea.contract or {}).get("tradingsymbol") or "").upper()
-            quote = liquidity._last_live(symbol) if symbol else None
-            leg = quote.get("leg") if isinstance(quote, dict) else None
-            try:
-                price = float((leg or {}).get("lastPrice"))
-            except (TypeError, ValueError):
-                return None
-            return price if price > 0 else None
-        return self._screen_prices.get(idea.symbol)
-
-    def _note_latency(self, report: dict, detected: datetime) -> None:
-        """Entry-event latency of the session (T-267 reference point, checked in code): ``seconds`` = detected_at -
-        bar_time, and bar_time (= event.at) is already the trigger bar's CLOSE for every family: equity and
-        option ``entry_at`` is ``bar.ts + bar length`` (ideas/simulate.py, the options lane), exits use ``_bar_end``
-        (lifecycle.py).
-        So ``p50_seconds`` / ``within_target_pct`` are FROM THE CLOSE, the point ``latency_target_s`` is defined from.
-        ``*_from_bar_start_seconds`` (+ the bar length) are recorded too, for comparison with readings that took
-        bar_time for a bar start."""
-        today = detected.astimezone(IST).date()
-        if self._latency_day != today:
-            self._latencies, self._latency_day = [], today
-        for x in report.get("latencies", []):
-            if x["type"] in IDEA_ENTRY_EVENTS:
-                x.setdefault("bar_minutes", bar_minutes(x.get("family"), x.get("kind")))
-                x.setdefault("seconds_from_bar_start", round(x["seconds"] + 60 * x["bar_minutes"], 1))
-                self._latencies.append(x)
-        seconds = [x["seconds"] for x in self._latencies]
-        from_start = [x["seconds_from_bar_start"] for x in self._latencies]
-        target = self.tuning.latency_target_s
-        view = self.state.setdefault("timeliness", {})
-        view.update(reference={"seconds": "detected_at - bar_time; bar_time is the trigger bar's CLOSE",
-                               "from_bar_start_seconds": "detected_at - the trigger bar's START (close - bar length)"},
-                    p50_from_bar_start_seconds=percentile(from_start, 0.5),
-                    p90_from_bar_start_seconds=percentile(from_start, 0.9))
-        view.update(target_seconds=target, events=len(seconds), p50_seconds=percentile(seconds, 0.5),
-                    p90_seconds=percentile(seconds, 0.9), max_seconds=max(seconds) if seconds else None,
-                    within_target_pct=round(100 * sum(s <= target for s in seconds) / len(seconds), 1)
-                    if seconds else None, last=self._latencies[-1] if self._latencies else None,
-                    history_conflicts=view.get("history_conflicts", 0) + len(report.get("conflicts", [])),
-                    frozen_terminal=view.get("frozen_terminal", 0) + report.get("terminal", 0))
-        # T-568 (T-523 acceptance): the same reading per kind, so equity (15m) and option entries are told apart
-        by_kind: dict[str, list[float]] = defaultdict(list)
-        for x in self._latencies:
-            by_kind[str(x.get("kind") or "UNKNOWN")].append(x["seconds"])
-        view["by_kind"] = {kind: {"events": len(values), "p50_seconds": percentile(values, 0.5),
-                                  "p90_seconds": percentile(values, 0.9), "max_seconds": max(values),
-                                  "within_target_pct": round(100 * sum(s <= target for s in values) / len(values), 1)}
-                           for kind, values in sorted(by_kind.items())}
-
-    def _outcome_bars(self, idea_payload_: dict):
-        contract = idea_payload_.get("contract") or {}
-        token = contract.get("instrument_token")
-        if token is None:
-            return [], 1
-        for interval, minutes in (("1m", 1), ("5m", 5)):
-            bars = self.cache.bars(token, interval, datetime.min.replace(tzinfo=IST))
-            if bars:
-                return bars, minutes
-        return [], 1
-
-    def _record_outcomes(self, fresh: list[Idea], bars_for=None) -> None:
-        """Outcome and entry-evidence rows for the ideas this pass touched, computed from what is STORED (a frozen or
-        conflicting idea is measured as recorded, never as re-simulated)."""
-        ids = sorted({i.idea_id for i in fresh if any(e.type in ("ACTIVATED", "NEW_IDEA") for e in i.events)})
-        if not ids:
-            return
-        stored = self.store.ideas(limit=len(ids), idea_ids=ids, events="full")
-        rows = []
-        for idea in stored:
-            events = [e for e in idea["events"]]
-            entry = entry_event(events)
-            if entry is None:
-                continue
-            bars, minutes = (bars_for or self._outcome_bars)(idea)
-            outcome = compute_outcome(idea, events, bars, minutes)
-            if outcome is None:
-                continue
-            evidence = (entry.get("detail") or {}).get("evidence") or {}
-            detected, bar_time = entry.get("detected_at"), entry.get("bar_time") or entry["at"]
-            latency = None
-            if detected:
-                latency = round((datetime.fromisoformat(detected) - datetime.fromisoformat(bar_time)).total_seconds(), 1)
-            rows.append({**outcome, "session": idea.get("opened_session"), "family": idea.get("family"),
-                         "symbol": idea.get("symbol"), "tradingsymbol": (idea.get("contract") or {}).get("tradingsymbol"),
-                         "entry_detected_at": detected, "entry_latency_s": latency,
-                         "risk_per_lot": evidence.get("risk_per_lot"), "reward_risk_t1": evidence.get("reward_risk_t1"),
-                         "underlying_price": evidence.get("underlying_price"), "regime": evidence.get("regime"),
-                         "rule_version": entry.get("rule_version"),   # T-828: the entry event's family rule version
-                         "gates": {"risk_gate_at_entry": evidence.get("risk_gate_at_entry"),
-                                   "backtest_gate": (entry.get("detail") or {}).get("backtest_gate")}})
-        self.store.record_outcomes(rows)
-
 
     async def slow_pass(self, now: datetime | None = None) -> int:
         """Equity ideas (15m bars of watchlist / active symbols) and intraday option ideas (5m bars of F&O symbols
@@ -977,26 +351,26 @@ class IdeasService:
         mode, open_ids = await self._pass_mode(now)
         if mode is None:
             return 0
-        token = _EXITS_ONLY.set(open_ids)   # this pass only (reset below, never left on the caller's context)
+        token = EXITS_ONLY.set(open_ids)   # this pass only (reset below, never left on the caller's context)
         try:
             with stage_timing.scope() as stages:   # T-3013: this pass's stage seconds (pass_record line)
                 return await self._slow_pass(now, mode, stages)
         finally:
-            _EXITS_ONLY.reset(token)
+            EXITS_ONLY.reset(token)
 
     async def _slow_pass(self, now: datetime, mode: str, stages: dict | None = None) -> int:
         scan = await asyncio.to_thread(self.store.latest_scan)   # T-564: off the loop
         if not scan:
             return 0
-        _PASS_LANE.set("slow")
+        PASS_LANE.set("slow")
         today = now.astimezone(IST).date()
         await self._day_ready(today)          # T-1429: a restart's one-off warm start, before the budget starts
         open_past = await asyncio.to_thread(self.store.open_ids_before, today)   # T-3013 (drop_settled_past)
-        settled = _SETTLED_PAST.set((today, open_past))
+        settled = SETTLED_PAST.set((today, open_past))
         try:
             return await self._slow_pass_body(now, mode, scan, today, stages if stages is not None else {})
         finally:
-            _SETTLED_PAST.reset(settled)
+            SETTLED_PAST.reset(settled)
 
     async def _slow_pass_body(self, now: datetime, mode: str, scan: dict, today: date, stages: dict) -> int:
         history_before = self.history_calls["slow"]
@@ -1058,7 +432,7 @@ class IdeasService:
         await self._record_pass("slow", now, today, clk.monotonic() - began, stages,
                                 {"mode": mode, "equity_urgent": len(watch), "equity_quiet": len(background),
                                  "history_calls": history, "created": created,
-                                 "open_past_ideas": len(_SETTLED_PAST.get()[1]), "own_levels_open": own_open})
+                                 "open_past_ideas": len(SETTLED_PAST.get()[1]), "own_levels_open": own_open})
         return created
 
     async def _advance_own_levels(self, now: datetime, tokens: dict[str, int], params: dict,
@@ -1070,7 +444,7 @@ class IdeasService:
         bar. Returns (how many are open, how many alerts the save created). T-3221: every open stock idea of an earlier
         session walks here too (IdeaStore.own_levels_open ``before``), so each ends by its own stop, target or time limit."""
         rows = await asyncio.to_thread(self.store.own_levels_open, before=now.astimezone(IST).date())
-        spots = _index_spots(params)
+        spots = index_spots(params)
         plans: list[tuple[Idea, int, int, int | None, datetime]] = []
         for row in rows:
             try:
@@ -1182,17 +556,17 @@ class IdeasService:
         mode, open_ids = await self._pass_mode(now)
         if mode is None:
             return 0
-        token = _EXITS_ONLY.set(open_ids)   # this pass only (reset below)
+        token = EXITS_ONLY.set(open_ids)   # this pass only (reset below)
         try:
             return await self._fast_pass(now, frozen)
         finally:
-            _EXITS_ONLY.reset(token)
+            EXITS_ONLY.reset(token)
 
     async def _fast_pass(self, now: datetime, frozen: bool) -> int:
         scan = await asyncio.to_thread(self.store.latest_scan)   # T-564: off the loop
         if not scan:
             return 0
-        _PASS_LANE.set("fast")
+        PASS_LANE.set("fast")
         today = now.astimezone(IST).date()
         await self._day_ready(today)          # T-1429: a restart's one-off warm start, before the pass clock starts
         history_before = self.history_calls["fast"]
@@ -1214,7 +588,7 @@ class IdeasService:
         await self._warm_prev([t.symbol for t in index_list], today)   # T-564: the daily-bar reads off the loop
         try:   # T-2960 / T-2965 / T-2782: a failure is the trials' alone
             created = await self._paper_trials(clock(), index_list, contracts, shared.session.fetch_start(today),
-                                               began + self.tuning.fast_budget_s, params, _EXITS_ONLY.get())
+                                               began + self.tuning.fast_budget_s, params, EXITS_ONLY.get())
         except Exception as exc:   # noqa: BLE001 - P3: the trials do nothing this pass, the pass carries on
             self._card_failed("PAPER_TRIALS", "paper_trial", exc, today)
         await self._persist_bars(today)
@@ -1232,71 +606,6 @@ class IdeasService:
                                 {"history_calls": view["fast_history_calls"], "created": created})
         return created
 
-    async def _renew_stream_leases(self, today: date, params: dict) -> None:
-        """T-1552 / T-1553: lease the option contracts of open positions and active / waiting option ideas into the
-        engine's stream (bars + tick tape). Not in a sandbox run (its bars are recorded), not with the engine's bars
-        switched off (ORCHESTRATOR_ENGINE_BARS=false: an engine incident, unit tests); never fails the pass."""
-        if (not stream_leases_enabled(params) or ports.bars() is not None or self.engine_bars is None
-                or self.manager.client is None):
-            return
-        try:
-            # T-1148: every open status (picks.OPEN_STATUSES), so a carried idea past its first target stays leased
-            active = [row for status in OPEN_STATUSES
-                      for row in await asyncio.to_thread(self.store.ideas, status, 5000, None, False, 0, "none")]
-            waiting = await asyncio.to_thread(self.store.ideas, None, 5000, today.isoformat(), False, 0, "none")
-            links = await asyncio.to_thread(self.store.links, ("ENTERED",))
-        except Exception as exc:  # noqa: BLE001 - leasing is an optimisation
-            _log.warning("stream_lease_targets_failed error=%s", type(exc).__name__)
-            return
-        try:   # T-1314 / T-2112: the option cards the Desk shows today (pending and held queue rows), newest first
-            from ideas.ideas.monitor import held_floor
-            from ideas.inbox import HELD_BACKTEST
-            cards = await asyncio.to_thread(self.store.inbox.select, statuses=["PENDING_APPROVAL", HELD_BACKTEST],
-                                            categories=["OPTION_IDEA"], oldest_first=False, limit=5000,
-                                            not_before=held_floor(today))
-        except Exception as exc:  # noqa: BLE001 - the ideas' own leases still go out
-            _log.warning("stream_lease_cards_failed error=%s", type(exc).__name__)
-            cards = []
-        targets = lease_targets(active, waiting, links, ENTRY_PENDING_STATUSES, desk_cards=cards)
-        if targets["D"] or targets["C"]:
-            await self.stream_leases.renew(self.manager.client, targets)
-
-    def _evening_list(self, today: date) -> set[str]:
-        """T-3195: the stream-only stocks the collector took at start, read once a day. A missing or stale list only means more
-        names asked for once: the engine answers UNIVERSE and they are not asked for again."""
-        memo = getattr(self, "_evening_list_memo", None)
-        if memo is None or memo[0] != today:
-            from shared.contracts import evening_stream_list
-            memo = (today, {n.upper() for n in evening_stream_list.names_for(evening_stream_list.data_dir(), today)[0]})
-            self._evening_list_memo = memo
-        return memo[1]
-
-    async def _lease_scan_stocks(self, today: date, params: dict, tokens: dict[str, int], contracts: dict, scan: dict) -> None:
-        """T-3195: a stock the settled morning scan added goes on the stream today, through a lease (StreamLeases.lease_stocks).
-        Same conditions as the option leases; never fails the pass."""
-        if (not stream_leases_enabled(params) or ports.bars() is not None or self.engine_bars is None
-                or self.manager.client is None):
-            return
-        try:
-            on_stream = await asyncio.to_thread(self._evening_list, today)
-            wanted = scan_stock_targets(scan.get("watchlist"), tokens, on_stream | {s.upper() for s in contracts})   # F&O: always on
-            await self.stream_leases.lease_stocks(self.manager.client, wanted, today)
-        except Exception as exc:  # noqa: BLE001 - leasing is an optimisation
-            _log.warning("stream_stock_lease_failed error=%s", type(exc).__name__)
-        self.engine_bars.leased_stocks = set(self.stream_leases.stock_tokens)
-
-
-    async def _lease_picks(self, picks: dict[int, str], params: dict) -> None:
-        """T-2430: the paper trials' picked contracts go on the stream (StreamLeases.lease_picks) before the pass reads
-        their 1-minute bars, only with ideas.option_bars_lease_picks on (default off: no pick lease) and at most
-        ideas.option_bars_pick_lease_max held, while ideas.option_bars_source is measure or stream (kite_history:
-        nothing leased), with leasing on, a live engine and outside a sandbox run. Never fails the pass."""
-        limit = pick_lease_max(params)
-        if (not picks or limit <= 0 or getattr(self, "option_bars", bar_source.KITE_HISTORY) == bar_source.KITE_HISTORY
-                or not stream_leases_enabled(params) or ports.bars() is not None or self.engine_bars is None
-                or self.manager.client is None):
-            return
-        await self.stream_leases.lease_picks(self.manager.client, picks, limit)
 
     def _equity_setup_levels(self, symbol: str, today: date) -> list[tuple] | None:
         """(side, trigger, ATR, family) of the equity setups the previous session defined for ``symbol`` (the same
@@ -1390,105 +699,6 @@ class IdeasService:
         out["first_sight"] = first_sight.first_sight_latency(rows, self.tuning.latency_target_s)
         return out
 
-    async def _option_quotes(self, contracts: list[dict]) -> dict:
-        """The stop watch's live option quotes of ``contracts`` (T-1990, liquidity.watch_quotes): the engine stream's
-        answer for every contract it holds (the ACTIVE ideas' contracts are leased in tier D every pass), a fresh
-        complete book or, for a thin contract, its last packet with its own exchange time; only the rest goes through
-        the gate's waiting read (REST, taped). Before, every contract went through the waiting read: a thin contract
-        without a complete book fresh within 10 s waited on Insight's REST batch, and while that batch was pending or
-        backing off the idea read UNAVAILABLE ('no live quote came back', 1-6 ACTIVE ideas a pass live on 30 Oct)
-        although the stream held its price. The verdict is unchanged: stop_quote_state still judges the quote's own
-        exchange time against the 60 s limit, so an old last packet is STALE (named), never CLEAR."""
-        return await liquidity.watch_quotes(contracts)
-
-    async def _stop_watch(self, ideas_today: list[dict], now: datetime) -> frozenset[str]:
-        """T-939: the underlyings (idea symbols) whose ACTIVE option idea has a fresh live quote at or through its
-        current stop, now or on an earlier pass while it stayed ACTIVE (sticky: a quote seen mid-bar may bounce back
-        before the bar closes, but that bar's low is then still through the stop). Never raises. Every verdict
-        (CROSSED, CLEAR, STALE, UNAVAILABLE with its reason) is shown in ``state.timeliness.stop_watch``: a missing quote
-        is reported, never a silent miss, and a STALE or UNAVAILABLE quote never moves anything (fail closed). The stop
-        itself is decided by each idea's own closed bars. The degraded log line names the STALE / UNAVAILABLE ideas."""
-        active = [i for i in ideas_today if i.get("status") == "ACTIVE"
-                  and i.get("family") in STAGED_FAMILIES | INTRADAY_OPTION_FAMILIES]
-        live_ids = {i["idea_id"] for i in active}
-        self._stop_crossed = {k: v for k, v in self._stop_crossed.items() if k in live_ids}
-        view = {"as_of": now.isoformat(), "enabled": self.tuning.stop_watch, "max_age_s": None, "active": len(active),
-                "counts": {s: 0 for s in (STOP_CROSSED, STOP_CLEAR, STOP_STALE, STOP_UNAVAILABLE)}, "ideas": []}
-        self.state.setdefault("timeliness", {})["stop_watch"] = view
-        if not active or not self.tuning.stop_watch:
-            return frozenset()
-        try:
-            max_age = quote_max_age_seconds()
-        except QuoteAgeNotConfigured:   # T-2500: no limit configured = no stop-watch read (fails closed)
-            _log.warning("idea_stop_watch_quote_age_not_configured")
-            return frozenset()
-        view["max_age_s"] = max_age
-        # T-2890: today's F&O continuous open (shared.session, IST via ideas.clock); a quote of before it is STALE
-        day = now.astimezone(clk.IST).date()
-        sched = shared.session.load()
-        opened = sched.at(day, sched.open_time(day, "FO"))
-        contracts = [i["contract"] for i in active if isinstance(i.get("contract"), dict)
-                     and i["contract"].get("tradingsymbol")]
-        try:
-            answers = await self._option_quotes(contracts) if contracts else {}
-        except Exception as exc:  # noqa: BLE001 - every idea is then UNAVAILABLE, with this reason
-            _log.warning("idea_stop_watch_quotes_failed error=%s", type(exc).__name__)
-            answers, failed = {}, f"option quote read failed ({type(exc).__name__})"
-        else:
-            failed = None
-        for item in active:
-            ts = str((item.get("contract") or {}).get("tradingsymbol") or "").upper()
-            answer = answers.get(ts) if ts else None
-            if answer is None:
-                answer = (None, failed or ("the idea has no contract" if not ts else
-                                           "no live quote came back for this contract in this pass"))
-            verdict = stop_quote_state(item.get("stop"), answer, now, max_age, opened)
-            if verdict["state"] == STOP_CROSSED:
-                self._stop_crossed.setdefault(item["idea_id"], verdict["quote_at"])
-            view["counts"][verdict["state"]] += 1
-            view["ideas"].append({"idea_id": item["idea_id"], "symbol": item.get("symbol"), "tradingsymbol": ts or None,
-                                  "stop": item.get("stop"), **verdict,
-                                  "crossed_at": self._stop_crossed.get(item["idea_id"])})
-        stale_ids = tuple(sorted(x["idea_id"] for x in view["ideas"] if x["state"] == STOP_STALE))
-        unavailable_ids = tuple(sorted(x["idea_id"] for x in view["ideas"] if x["state"] == STOP_UNAVAILABLE))
-        self._report_stop_watch(view, stale_ids, unavailable_ids, now)
-        return frozenset(i.get("symbol") for i in active if i["idea_id"] in self._stop_crossed)
-
-    def _report_stop_watch(self, view: dict, stale_ids: tuple, unavailable_ids: tuple, now: datetime) -> None:
-        """T-1464 (live 23 Oct 14:08-15:14 IST: 'Idea stop watch degraded' 29 times in 66 min). The old line fired on
-        every change of the STALE / UNAVAILABLE id set, and that set changes on nearly every pass: an ACTIVE stock
-        option's Kite quote timestamp moves only when the exchange sends a new packet (desk quote tape, 23 Oct
-        14:20-15:15: Kite REST quotes arrived p50 28 s / p90 52 s old, a contract's next new timestamp p90 95 s
-        later), so ideas cross the 60 s limit and back all day. That is real (fail closed, kept in
-        ``state.timeliness.stop_watch``), but one incident, not 29 warnings. Now: ONE warning when the watch becomes
-        degraded (counts, the ids, the commonest reasons and what still decides exits), one more only when quotes go
-        missing (UNAVAILABLE appears) inside it, an info summary at most every STOP_WATCH_REPORT_S while it lasts, and
-        an info line with its length when every watched idea is fresh again. T-1834: the incident state is the shared
-        IncidentLog made in __init__ (was an uninitialised getattr copy of it)."""
-        incident, at = self._stop_watch_incidents, now.timestamp()
-        if not stale_ids and not unavailable_ids:
-            # T-1990: recovered only once clean for STOP_WATCH_RECOVER_S (one clean pass between degraded ones is
-            # still the same incident); the first clean pass starts that clock
-            clean_since = self._stop_watch_clean_since
-            if clean_since is None:
-                self._stop_watch_clean_since = clean_since = at
-            if at - clean_since >= STOP_WATCH_RECOVER_S:
-                incident.recovered("", at=at)
-            return
-        self._stop_watch_clean_since = None
-        reasons: dict[str, list[str]] = defaultdict(list)
-        for row in view["ideas"]:
-            if row["state"] in (STOP_STALE, STOP_UNAVAILABLE):
-                reasons[re.sub(r"\d+s old", "Ns old", str(row.get("reason") or "-"))].append(row["idea_id"])
-        # T-1990: every degraded idea is named under its cause (the 26 Oct line listed ids with no reason per id)
-        top = "; ".join(f"{len(ids)} x {r} ({','.join(sorted(ids))})"
-                        for r, ids in sorted(reasons.items(), key=lambda kv: (-len(kv[1]), kv[0])))
-        line = (f"active={view['active']} stale={len(stale_ids)} unavailable={len(unavailable_ids)} "
-                f"limit_s={view['max_age_s']:.0f} reasons={top} stale_ids={','.join(stale_ids) or '-'} "
-                f"unavailable_ids={','.join(unavailable_ids) or '-'}")
-        incident.failed("", f"{line} (stops of these ideas are still decided by the closed 1-minute bar rule)",
-                        worse=bool(unavailable_ids), at=at)
-
 
     async def _end_untracked(self, now: datetime) -> int:
         """Persist ``ended_untracked_ideas`` under the same writer lock as idea commits; terminal rows never re-enter
@@ -1505,106 +715,10 @@ class IdeasService:
             return len(ended)
 
 
-    async def _paper_trials(self, at: datetime, index_list: list, contracts: dict[str, list[Contract]],
-                            session_start: datetime, deadline: float, params: dict, open_ids) -> int:
-        """T-2960 / T-2965 / T-2782 (owner 5 Nov 16:10, no shadow mode): the pre-registered forward paper trials on the
-        index bars this pass already holds (ideas/ideas/paper_trials.py). Each trade is saved as its own idea of the
-        trial's family with notify off (reason paper_trial): shown on the Desk as Being tested on paper, never an
-        alert, never Ready to take. An exits-only pass advances the open trial ideas only. Returns ideas saved."""
-        from ideas.ideas import paper_trials as pt
-        today = at.astimezone(IST).date()
-        by_root = {t.root: t for t in index_list}   # the followed indices by option root (NIFTY, BANKNIFTY)
-        nifty = by_root.get("NIFTY")
-        if nifty is None:
-            return 0
-        nifty1 = self.cache.bars(nifty.token, "1m", session_start)
-        nifty5 = pt.five_minute(nifty1, at)
-        state: dict[str, str] = {}
-        plans, waiting = [], []
-        for trial in pt.TRIALS:
-            target = by_root.get(trial.root)
-            if target is None:
-                state[trial.ticket] = f"{trial.symbol} is not an index followed today"
-                continue
-            try:
-                p = pt.params_of(trial)
-            except (OSError, ValueError, KeyError) as exc:
-                state[trial.ticket] = f"not run: {exc}"[:200]
-                continue
-            one = nifty1 if target is nifty else self.cache.bars(target.token, "1m", session_start)
-            day = nifty5 if target is nifty else pt.five_minute(one, at)
-            closed = [b for b in one if b.ts + timedelta(minutes=1) <= at]
-
-            def first_open(start, rows=closed):
-                inside = [b for b in rows if start <= b.ts < start + pt.STEP]
-                return float(min(inside, key=lambda b: b.ts).open) if inside else None
-            history = None
-            if trial.kind == "supertrend":
-                five_start = five_minute_start(today)
-                await self._warm_earlier_sessions([target.token], today, deadline)
-                grouped: dict[date, list[Bar]] = {}
-                for b in self.cache.bars(target.token, "5m", five_start):
-                    if b.session < today:
-                        grouped.setdefault(b.session, []).append(b)
-                history = [sorted(v, key=lambda b: b.ts) for _, v in sorted(grouped.items())]
-            prev = self._prev_context(target.symbol, today)
-            pl, why = pt.plan(trial, p, params, day, first_open, contracts.get(trial.root, []), at, nifty=nifty5,
-                              prev_low=getattr(prev, "low", None), history=history)
-            if pl is None:
-                state[trial.ticket] = why
-                if why == pt.WAITING_ENTRY and open_ids is None and (c := pt.waiting_contract(
-                        trial, p, params, day, contracts.get(trial.root, []), nifty=nifty5,
-                        prev_low=getattr(prev, "low", None), history=history)) is not None:
-                    waiting.append(c)
-                continue
-            plans.append((pl, p, day))
-        planned = {pl.contract.instrument_token: pl.contract.tradingsymbol for pl, _, _ in plans}
-        # T-2430 / T-2981: on the stream from the signal on, when ideas.option_bars_lease_picks is on
-        if planned or waiting:
-            await self._lease_picks({**planned, **{c.instrument_token: c.tradingsymbol for c in waiting}}, params)
-        if planned:
-            await self._prefetch([(token, "1m", session_start) for token in planned], at, False, deadline)
-        ideas, quoted = [], list(waiting)
-        for pl, p, day in plans:
-            idea, why = pt.idea_of(pl, p, params, day, self.cache.bars(pl.contract.instrument_token, "1m", session_start),
-                                   contract_payload)
-            state[pl.trial.ticket] = why or ("open" if idea.status == "ACTIVE" else "closed")
-            if idea is None or idea.status == "ACTIVE":
-                quoted.append(pl.contract)
-            if idea is not None and (open_ids is None or idea.idea_id in open_ids):
-                ideas.append(idea)
-        self.state["paper_trials"] = {"at": at.isoformat(), "trials": state,
-                                      "quotes": await self._tape_trial_quotes(quoted)}
-        # saved only when a trial idea changed since the last pass (a new event or status): no whole-day commit a minute
-        seen = self.state.setdefault("paper_trials_saved", {})
-        changed = [i for i in ideas if seen.get(i.idea_id) != (len(i.events), i.status)]
-        if not changed:
-            return 0
-        saved = await self._commit(changed, at, params)
-        seen.update({i.idea_id: (len(i.events), i.status) for i in changed})
-        return saved
-
     def start_option_lane(self, at: datetime) -> asyncio.Future | None:
         """T-3266 (owner 8 Nov 2026): the options alert lane for the close before ``at``, its own task beside the fast
         pass, one at a time (ideas/ideas/option_lane/live.py)."""
         return self.option_lane.start(at)
-
-
-    async def _tape_trial_quotes(self, contracts: list[Contract]) -> dict[str, str]:
-        """T-2981 (owner decision 6 Nov 2026 05:40 IST): a trial idea has no inbox card, so no card quote prices its
-        paper entry; only the recorded tape can (paper_ledger.entry_fill TAPE), and the stream's ticks alone never reach
-        that tape. The waiting read (stream first, else one REST batch; live quotes only, nothing while the market is
-        quiet) tapes what it got, so the fill is a recorded price only when a real quote existed then, otherwise it
-        stays FALLBACK = MODELLED. Evidence only: nothing reads this answer to decide anything. -> {tradingsymbol:
-        "recorded" or the reason} for the pass state. Never raises."""
-        if not contracts:
-            return {}
-        answers = await liquidity.prefetch_contract_quotes([contract_payload(c) for c in contracts]) or {}
-        out = {}
-        for c in contracts:
-            quote, why = answers.get(c.tradingsymbol.upper()) or (None, "no quote was returned")
-            out[c.tradingsymbol] = "recorded" if quote else str(why)[:120]
-        return out
 
 
     def _card_failed(self, symbol: str, stage: str, exc: BaseException, today: date) -> None:

@@ -334,15 +334,6 @@ function handle(req, res) {
     request_metrics: {ideas: {sample_size: 40, p50_ms: 5, p95_ms: 30, p99_ms: 60, errors: 0}}});
   if (p === '/api/ideas/operations/events') return json(res, {items: [{at: iso(1), service: 'ideas', path: '/monitor', ms: 6, status: 200}]});
   if (p === '/api/ideas/operations/batch' && req.method === 'POST') { posts.push({path: p}); return json(res, {ok: true}); }   // T-1607 (SIMULATED)
-  // T-1850: one OPEN alert candidate (REPLAY / SIMULATED) whose Approve is refused until the forward paper track exists;
-  // a decision POST is recorded in posts
-  if (p === '/api/ideas/alert-review/candidates') return json(res, {label: 'REPLAY / SIMULATED', ideas: [],
-    note: 'Approve records your decision only; the change then goes through a ticket, the gate and a deploy.',
-    candidates: [{evaluation_id: 'WICK_ACTIVATION:activation_filters.close_beyond_range_bars=2@2026-10-25T02:00:00+00:00', candidate_id: 'WICK_ACTIVATION:activation_filters.close_beyond_range_bars=2',
-      tag: 'WICK_ACTIVATION', param: 'activation_filters.close_beyond_range_bars', value: 2, evaluated_at: '2026-10-25T02:00:00+00:00', holdout_trades: 64,
-      result: {development: {current: {trades: 300, expectancy_rupees: -120}, candidate: {trades: 240, expectancy_rupees: 35}},
-        holdout: {current: {trades: 80, expectancy_rupees: -90}, candidate: {trades: 64, expectancy_rupees: 22}}},
-      approve_allowed: false, approve_blocked_reason: 'FORWARD_TRACK_MISSING: no forward paper track on live sessions yet (phase 3)'}]});
   if (p === '/api/ideas/alert-review/ideas' && req.method === 'POST') {
     let body = ''; req.on('data', c => { body += c; });
     req.on('end', () => { const b = JSON.parse(body || '{}'); posts.push({path: p, ...b}); json(res, {ok: true, decision: {...b, decided_at: iso(0)}}); });

@@ -121,7 +121,7 @@ def test_the_pre_break_notice_starts_at_the_schedule_index_freeze():
 # ── #21 closing-auction exit tracking ────────────────────────────────────────────────────────────────────────────
 
 def test_exits_only_keeps_stored_open_ideas_only():
-    from ideas.ideas.service import exits_only
+    from ideas.ideas.idea_commit import exits_only
     ideas = [SimpleNamespace(idea_id="open"), SimpleNamespace(idea_id="new")]
     assert [i.idea_id for i in exits_only(ideas, frozenset({"open"}))] == ["open"]
     assert exits_only(ideas, None) == ideas
