@@ -2,8 +2,8 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from collector.bars import (BarBuilder, IST, TimeframeStack, aggregate, bucket_start, check_pdc,
-                                last_close_before, reconcile)
+from collector.bars import (BarBuilder, IST, TimeframeStack, aggregate, check_pdc,
+                                last_close_before, reconcile, tf_open)
 from collector.types import Bar, Tick
 
 UTC = timezone.utc
@@ -137,7 +137,7 @@ def test_kite_style_buckets_for_a_full_session():
     assert [b.ts_open.strftime("%H:%M") for b in sixty] == ["09:15", "10:15", "11:15", "12:15", "13:15", "14:15", "15:15"]
     assert sixty[-1].v == sum(10 * (i + 1) for i in range(360, 375))   # 15-minute last bucket
     assert len(aggregate(full, "5m")) == 75 and len(aggregate(full, "15m")) == 25
-    assert bucket_start(july.replace(hour=15, minute=29), "60m") == july.replace(hour=15, minute=15)
+    assert tf_open(july.replace(hour=15, minute=29), "60m") == july.replace(hour=15, minute=15)
 
 
 def test_closing_auction_era_session_ends_at_1515():

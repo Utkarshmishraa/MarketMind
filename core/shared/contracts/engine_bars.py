@@ -1,8 +1,8 @@
 """The collector's GET /bars/{token} body (T-1176 contract, ideas/bar_source.py module docstring) and the plain rules every
 reader of those bars shares (T-3051: moved here from ideas.bar_source, because the server's chart reads them too and a
-service may import only its own packages + shared), and the ONE 1m -> N-minute resampler of every service but the
-collector (T-2988: ``resample`` / ``bucket_open`` with an explicit grid anchor; the collector's own lane keeps
-collector/bars.py until its off-market deploy, tests/ops/architecture/test_t2988_one_resampler.py PENDING).
+service may import only its own packages + shared), and the ONE 1m -> N-minute resampler of every service, the
+collector included (T-2988: ``resample`` / ``bucket_open`` with an explicit grid anchor; the collector's bars since T-3248, on
+its fixed 09:15 grid ``collector.bars.BUCKET_GRID``, clipped at the close by the collector itself).
 
 No network, no Kite call, no service imports (shared.session only).
 """
