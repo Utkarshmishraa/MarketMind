@@ -96,11 +96,12 @@ describe('T-1697 the shell loads only what every page needs', () => {
   it('Backtest\'s other tabs are split in a client module; its server page calls no next/dynamic', () => {
     const page = fs.readFileSync(path.join(WEB, 'app/backtesting/page.jsx'), 'utf8');
     expect(page).not.toMatch(/from 'next\/dynamic'/);
-    const tabs = fs.readFileSync(path.join(WEB, 'components/backtesting/BacktestTabs.jsx'), 'utf8');
+    // T-3273: the rebuilt page's container loads every tab but Families as its own chunk
+    const tabs = fs.readFileSync(path.join(WEB, 'components/backtesting/BacktestPage.jsx'), 'utf8');
     expect(tabs.startsWith("'use client';")).toBe(true);
-    for (const tab of ['BacktestAlertReview', 'BacktestTestDayRuns', 'MyStrategiesTab']) expect(tabs).toMatch(new RegExp(`import\\('[./]+${tab}'\\)`));
+    for (const tab of ['MyStrategiesTab', 'ResearchRulesTab', 'BacktestTestDayRuns', 'SetupTest']) expect(tabs).toMatch(new RegExp(`import\\('[./]+${tab}'\\)`));
     const closure = staticClosure('app/backtesting/page.jsx');
-    for (const lazy of ['components/backtesting/BacktestAlertReview.jsx', 'components/backtesting/BacktestTestDayRuns.jsx', 'components/backtesting/MyStrategiesTab.jsx',
+    for (const lazy of ['components/backtesting/BacktestTestDayRuns.jsx', 'components/backtesting/MyStrategiesTab.jsx', 'components/backtesting/DetailsDrawer.jsx',
       'components/desk/desk-core.js']) expect(closure, lazy).not.toContain(lazy);
   });
 

@@ -98,7 +98,7 @@ describe('the day card', () => {
   });
   it('says plainly when there is no session yet', () => {
     const html = text(myStrategyCardList({line: 'x', strategies: []}, {session: null})[0].body);
-    expect(html).toContain('first comparison');
+    expect(html).toContain('First comparison');
     expect(html).not.toContain('<details');
   });
 });

@@ -23,7 +23,7 @@ export const PAGES = Object.freeze([
   {id: 'news', href: '/news', label: PAGE_NAMES['/news'], key: 'n', match: ['/news', '/ai/news'], icon: 'news',
     desc: 'News: India and world market stories'},
   {id: 'backtest', href: '/backtesting', label: PAGE_NAMES['/backtesting'], key: 'b', match: ['/backtesting', '/paper-ledger'], icon: 'play',
-    desc: 'Backtest: idea types, paper results and replays'},
+    desc: 'Backtest: idea types, my strategies, research rules, paper results and replays'},
   {id: 'system', href: '/system', label: PAGE_NAMES['/system'], key: 's', match: ['/system', '/ai', '/development', '/kite-callback', '/settings'], icon: 'settings',
     desc: 'System: ready to trade, Kite and accounts, services and jobs, storage and settings, AI'},
 ]);
@@ -33,12 +33,14 @@ export const PAGES = Object.freeze([
 export const PAGE_TABS = Object.freeze({
   // T-1402 (spec 6.3 / 6.4): Trades Today · History · Holdings.
   trades: [{href: '/personal-trades', label: 'Today'}, {href: '/personal-trades?tab=history', label: 'History', title: 'Earlier trades, performance, journal and import'}, {href: '/portfolio', label: 'Holdings'}],
-  // T-1403 P6 / P7 (spec 3.1; T-2507 8.3: Idea types): Backtest Idea types · Paper · Test a day · My strategies; News India · World · Knowledge
-  backtest: [{href: '/backtesting', label: 'Idea types'}, {href: '/paper-ledger', label: 'Paper'},
-    {href: '/backtesting?tab=alert-review', label: 'Tuning', title: 'Alert review: replay alert flaws and the nightly tuning'},
+  // T-3273 (owner 8 Nov 2026, Backtest rebuild): Idea types · My strategies · Rules (research rules) · Test a day · Test a setup, and Paper
+  // (its own page); 55 characters, inside LAYOUT.header.tabChars
+  backtest: [{href: '/backtesting', label: 'Idea types', title: 'Every idea type graded on its backtest after costs; a row opens its rules, equity curve and live record'},
+    {href: '/backtesting?tab=my-strategies', label: 'My strategies', title: 'Your live setups, graded, with their live results'},
+    {href: '/backtesting?tab=research-rules', label: 'Rules', title: 'Research rules: the nightly library, graded against plain buying, by market type'},
     {href: '/backtesting?tab=test-day', label: 'Test a day', title: 'Run one recorded day through the real idea lanes and read the report; the Desk can open the run'},
     {href: '/backtesting?tab=setup-test', label: 'Test a setup', title: 'Change any setting of an alert setup, rerun it on the recorded ideas and read the result; this does not change your alerts'},
-    {href: '/backtesting?tab=my-strategies', label: 'My strategies', title: 'Build your own strategies and read their night results (research only)'}],
+    {href: '/paper-ledger', label: 'Paper'}],
   news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'}],
   // T-2507 (design 4 and 8.2): five System tabs, one job each
   system: [

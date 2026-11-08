@@ -1,4 +1,4 @@
-// T-3231 (owner 8 Nov 2026: every rule discussed scans the stocks daily in the backtest; tiers, not pass / fail): Backtest > Tuning's "Research
+// T-3231 (owner 8 Nov 2026: every rule discussed scans the stocks daily in the backtest; tiers, not pass / fail): Backtest > Rules' "Research
 // rules" card from the research-loop read's `research_rules` block (core/backtest/research_rules.py view), on a SIMULATED fixture read. Each line
 // shows its tier (Proven / Small edge / No edge) with n, the after-cost mean and t; an edge sorts first; the fired-today list carries the tier and
 // says RESEARCH, never an idea; a face row stays a glance (LAYOUT.glanceWords); no internal rule code is on the face. Fails on the old code: no card.
@@ -79,19 +79,17 @@ describe('T-3231 research rules card', () => {
     expect(researchRulesModel(undefined).state).toBe('loading');
   });
 
-  it('the card renders the lines and the fired list from the one research-loop read', async () => {
-    F.body = BODY;
-    const {useResearchRulesCard} = await import('../components/backtesting/ResearchRules.jsx');
-    let card;
-    function Probe() { card = useResearchRulesCard(); return card.body; }
-    const html = renderToStaticMarkup(<Probe />);
-    expect(card).toMatchObject({id: 'research-rules', title: 'Research rules', count: 1, urgency: 'watch'});
+  it('T-3273: the Research rules tab renders the lines and the fired list from its one prepared read', async () => {
+    F.body = {tab: 'research-rules', parts: {}, research_rules: BODY.research_rules};
+    const {default: Tab} = await import('../components/backtesting/ResearchRulesTab.jsx');
+    const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
+    const html = renderToStaticMarkup(<DrawerProvider><Tab /></DrawerProvider>);
     expect(html).toContain('data-testid="research-rules-lines"');
     expect(html).toContain('data-testid="research-rules-fired"');
     expect(html).toContain('ORB reversal 60-min');
     expect(html).toContain('NIFTY 50 short');
-    F.body = {research_rules: {...BODY.research_rules, fired: []}};
-    const none = renderToStaticMarkup(<Probe />);
+    F.body = {tab: 'research-rules', parts: {}, research_rules: {...BODY.research_rules, fired: []}};
+    const none = renderToStaticMarkup(<DrawerProvider><Tab /></DrawerProvider>);
     expect(none).toContain('data-testid="research-rules-none-fired"');
   });
 });

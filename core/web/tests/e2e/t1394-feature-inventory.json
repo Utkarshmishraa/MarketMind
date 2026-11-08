@@ -954,9 +954,14 @@
    ]
   },
   {
-   "page": "Backtest my strategies",
-   "path": "/backtesting?tab=my-strategies",
+   "page": "Backtest details (your own strategy builder)",
+   "path": "/backtesting",
    "mock": "board",
+   "steps": [
+    {
+     "click": "[data-testid=\"backtest-details\"]"
+    }
+   ],
    "items": [
     {
      "id": "BT-10",

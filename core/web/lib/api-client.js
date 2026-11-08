@@ -124,13 +124,24 @@ export async function getBatchHealth() {
   } finally {clearTimeout(timer);}
 }
 
-// T-1021: the nightly backtest's per-family results (read-only, from the same gate cache the ideas gate reads).
-export async function getBacktestFamilies() {
-  const base=orchestratorBaseUrl();
+// T-3273: the Backtest page's one prepared read per tab (ideas/backtest_view.py); My strategies is the owner's only.
+const BACKTEST_VIEW = Object.freeze({
+  families: base => `${base}/api/ideas/backtest/view/families`,
+  'my-strategies': base => `${base}/api/ideas/backtest/view/my-strategies`,
+  'research-rules': base => `${base}/api/ideas/backtest/view/research-rules`,
+  run: base => `${base}/api/ideas/backtest/view/run`,
+});
+export async function getBacktestView(tab, {signal} = {}) {
+  const path = BACKTEST_VIEW[tab];
+  if (!path) throw new Error(`No Backtest tab ${tab}`);
   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),20000);
+  if (signal) signal.addEventListener('abort', () => controller.abort());
   try {
-    const response=await tracedFetch(`${base}/api/ideas/backtest/families`,{signal:controller.signal});
-    if(!response.ok)throw new Error(`Backtest results unavailable (HTTP ${response.status})`);
+    const response=await tracedFetch(path(orchestratorBaseUrl()),{signal:controller.signal});
+    if(!response.ok){
+      let detail='';try{detail=(await response.json())?.detail||'';}catch{/* no body */}
+      throw new Error(typeof detail==='string'&&detail?detail:`the service answered HTTP ${response.status}`);
+    }
     return response.json();
   } finally {clearTimeout(timer);}
 }

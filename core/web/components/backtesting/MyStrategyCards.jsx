@@ -1,15 +1,13 @@
 'use client';
 // T-3144 (owner decision 6 Nov 2026): Backtest > My strategies: one card per live setup, what it is, how it is doing going forward and
-// the research figure beside it. The server counts every figure (GET /api/ideas/my-strategies: the paper ledger after each close, real
+// the research figure beside it. The server counts every figure (GET /api/ideas/backtest/view/my-strategies: the paper ledger after each close, real
 // quotes only); only a signal's move is worked out here, from its own entry and exit. Owner only. Nothing here approves or orders anything.
 // T-3242 (owner 8 Nov 2026): each card's face is a headline, badges and a few numbers (my-strategy-model.js); the sentences
 // below fold into one Details, and the cards come live-with-an-edge first.
-import {useQuery} from '@tanstack/react-query';
-import {getJson} from '@/lib/get-json';
-import {POLL_DEFAULTS} from '@/hooks/query-core';
 import {fixed, signedNumber} from '@/lib/ui-core/money';
 import {istClock} from '@/lib/ist-format';
 import {Details} from '@/components/ui/PageHeader';
+import {useDrawer} from '@/components/ui/Drawer';
 import {daySummary, moneyOrWait, myStrategyOrder, strategyFace} from './my-strategy-model';
 import styles from './MyStrategies.module.css';
 
@@ -37,6 +35,15 @@ export function strategyLines(s) {
   ];
 }
 
+/** T-3273: the grade badge opens the grade's record (backtest and forward) in the one drawer: the sentence one click away. */
+function GradeBadge({s, grade}) {
+  const drawer = useDrawer();
+  const lines = [s.grade_label ? `${s.grade_label}.` : '', s.grade_forward || ''].filter(Boolean);
+  if (!lines.length) return <span className="ui-chip" data-tone={grade.tone} data-grade="">{grade.word}</span>;
+  return <button type="button" className="ui-chip" data-tone={grade.tone} data-grade="" aria-haspopup="dialog"
+    onClick={() => drawer.open({id: `my-grade:${s.id}`, title: `${s.name}: ${grade.word}`, body: <>{lines.map(t => <p key={t} className="ui-small">{t}</p>)}</>})}>{grade.word}</button>;
+}
+
 function FaceFacts({facts, label}) {
   return <dl className={styles.faceFacts} aria-label={label}>
     {facts.map(f => <div key={f.key} data-fact={f.key}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}
@@ -51,7 +58,7 @@ export function strategyCard(s, line) {
     chip: <span className="ui-chip" data-tone={s.enabled ? 'ok' : undefined}>{s.enabled ? 'Live alerts on' : 'Alerts off'}</span>,
     body: <div data-testid="my-strategy-card" data-family={s.family}>
       <p className={styles.faceBadges} data-testid="my-strategy-badges">
-        {face.grade ? <span className="ui-chip" data-tone={face.grade.tone} data-grade="">{face.grade.word}</span> : null}
+        {face.grade ? <GradeBadge s={s} grade={face.grade} /> : null}
         {face.warnings.map(w => <span key={w} className="ui-chip" data-tone="act" data-warning="">{w}</span>)}
       </p>
       <FaceFacts facts={face.facts} label={`${face.headline}: key numbers`} />
@@ -83,7 +90,7 @@ export function signalMoveLine(x, session) {
 
 /** The end-of-day card's lines, each a plain sentence: three sides of the session, then what each caught and each setup's signals. */
 export function dayLines(day) {
-  if (!day || !day.session) return ['The first comparison appears after the first session\'s close.'];
+  if (!day || !day.session) return ['First comparison after the close.'];
   const only = day.caught_only_by || {}, list = a => (a && a.length ? a.join(', ') : 'none');
   return [
     sideLine('My strategies', day.sides.my_strategies),
@@ -95,12 +102,6 @@ export function dayLines(day) {
     ...(day.strategies || []).flatMap(s => s.signals.map(x => signalMoveLine(x, day.session))),
     ...((day.owner_not_signalled || []).length ? [`You took and no setup signalled: ${day.owner_not_signalled.map(t => t.tradingsymbol).join(', ')}.`] : []),
   ];
-}
-
-export function useMyStrategyCards() {
-  const q = useQuery({queryKey: ['my-strategies'], ...POLL_DEFAULTS, queryFn: ({signal}) => getJson('/api/ideas/my-strategies', {signal})});
-  const d = useQuery({queryKey: ['my-strategies-day'], ...POLL_DEFAULTS, queryFn: ({signal}) => getJson('/api/ideas/my-strategies/day', {signal})});
-  return myStrategyCardList(q.data, d.data);
 }
 
 /** The day card: the session's sides as short numbers; every sentence, each contract included, behind Details. */

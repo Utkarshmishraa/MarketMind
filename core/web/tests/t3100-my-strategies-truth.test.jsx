@@ -1,17 +1,19 @@
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {registerCards} from '../components/backtesting/StrategyRegister.jsx';
+import {FamilyRules} from '../components/backtesting/FamilyRules.jsx';
 import {cellFigures} from '../components/paper-ledger/paper-board.js';
 import {timeframeRow} from '../components/backtesting/tuning-progress.js';
 import {registerView} from '../lib/strategy-register.js';
 import {REVIEW} from '../components/desk/desk-core';
+import StatusChip from '../components/ui/StatusChip';
+const registerCards = ({data, owner = false}) => registerView(data).rows.map(r => ({id: `register-${r.id}`, title: r.label,
+  chip: <StatusChip {...r.chip} />, body: <FamilyRules row={r} owner={owner} />}));   // T-3273: the register block of a family's detail
 
 // T-3100 / T-3101 (owner 6 Nov 2026): "why many says not tested and watch only", "Gate HOLD Rule
 // equity-breakout-v1@33c10b48900f: why?", "why it shows nothing are you not running it daily?". SIMULATED fixtures,
 // behaviour only. Fails on the old code: every card reaching the inbox without a certificate read NOT YET TESTED and a
 // family with only recent rows read "No backtest yet"; the paper cell showed the code and the hash; a live row with no
 // trades read "unknown unknown Not proven"; a recorded day with no run was simply absent.
-vi.mock('@/hooks/useBacktest', () => ({useStrategyRegister: () => ({data: null, error: null})}));
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 const base = {live: {state: 'INSUFFICIENT', cells: []}, shadow: {observed: 0}, trend: {state: 'INSUFFICIENT'}, evidence: {}, changelog: []};
 const status = (state, short, next_short, extra = {}) => ({state, short, next_short, why: `${short} because`, next: `${next_short} next`, owner: null, ...extra});
@@ -56,12 +58,6 @@ describe('My strategies says what was tested', () => {
 
   it('shows no rule hash anywhere, tooltips included', () => {
     expect(html()).not.toMatch(/33c10b48900f|353e037b8f27/);
-  });
-
-  it('each strategy is its own card of the page grid, no card wider than a column', () => {
-    const cards = registerCards({data: BODY, error: ''});
-    expect(cards.map(c => c.id)).toEqual(['register', 'register-STAGED_BREAKOUT', 'register-BREAKOUT', 'register-S01_ORB', 'register-INDEX_LEVELS']);
-    expect(cards.every(c => !c.w)).toBe(true);
   });
 });
 

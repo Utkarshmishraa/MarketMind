@@ -466,8 +466,7 @@ async function kpiStrips(): Promise<Record<string, Array<{label: string}>>> {
   out['/market-insight'] = optionsKpis({symbol: 'NIFTY', oiQuery: {}});
   const {chartKpis} = await import('../components/chart/chart-kpis.js');
   out['/chart'] = chartKpis({d: {}, view: {}, staleSeconds: 60});
-  const {familyKpis} = await import('../components/backtesting/backtest-screens.js');
-  out['/backtesting'] = familyKpis({families: null});
+  // T-3273: the Backtest page has no KPI strip (its one table is the answer; tonight's run is one header line)
   const {paperKpis} = await import('../components/paper-ledger/paper-board.js');
   out['/paper-ledger'] = paperKpis({live: null, replay: null});
   const {healthKpis, healthSummary} = await import('../components/system/health-summary.js');

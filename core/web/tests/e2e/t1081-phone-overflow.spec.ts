@@ -3,6 +3,7 @@ import {mockInsightContext} from './support/config-context';
 import {BASE_URL} from './support/env';
 import {expectInside, viewport} from './support/layout-relations';
 import * as F from '../market-insight-fixtures.js';
+import {routeBacktestView} from './support/backtest-view-fixture';
 
 const NOW = new Date('2026-10-19T07:30:00+05:30');
 const AT = NOW.toISOString();
@@ -58,7 +59,7 @@ async function mockBackends(page: import('@playwright/test').Page) {
   await page.route('**/api/market-data/confluence/NIFTY*', route => route.fulfill(json(F.CONFLUENCE)));
 
   // Backtest: only fixture results are rendered, and all run / publish requests remain refused.
-  await page.route('**/api/ideas/backtest/families*', route => route.fulfill(json(FAMILIES)));
+  await routeBacktestView(page, FAMILIES);
 
   // Charts: static group labels plus a deliberately long idea label, with empty simulated candles.
   await page.route('**/api/ideas/list*', route => route.fulfill(json({items: [{idea_id: 'phone-idea',
@@ -125,8 +126,8 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
 
   await page.goto('/backtesting');
   await expect(page.getByTestId('backtest-families')).toBeVisible();
-  // T-2491: one ranked row per family (on a phone it reflows into short lines); its full card is the row's drawer, and
-  // "How to read this" is a drawer from the status bar: all stay inside the phone width
+  // T-3273: one table row per idea type (it scrolls inside its own box on a phone); a row opens its detail in the drawer,
+  // and Details is a drawer from the run line: all stay inside the phone width
   const family = page.getByTestId('backtest-family-row').first();
   await family.scrollIntoViewIfNeeded();
   await expectInViewport(page, '[data-testid="backtest-family-row"]', 'Backtest family row with long figures');
@@ -134,8 +135,8 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
   await family.click();
   await expectInViewport(page, '.ui-drawer[data-open="true"]', 'Backtest family drawer');
   await page.keyboard.press('Escape');
-  await page.getByTestId('backtest-help').click();
-  await expectInViewport(page, '.ui-drawer[data-open="true"]', 'Backtest how-to drawer');
+  await page.getByTestId('backtest-details').click();   // T-3273: the one Details drawer
+  await expectInViewport(page, '.ui-drawer[data-open="true"]', 'Backtest details drawer');
   await page.keyboard.press('Escape');
   await expectNoDocumentOverflow(page, 'Backtest');
 

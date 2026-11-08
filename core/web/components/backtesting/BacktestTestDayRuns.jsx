@@ -13,6 +13,7 @@ import {getJson} from '@/lib/get-json';
 import {REVIEW, deskApi} from '@/components/desk/desk-core';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';
+import {optionLaneModel} from './option-lane';
 import own from './BacktestScreens.module.css';
 
 const STATE_LEVEL = {DONE: 'info', FAILED: 'watch', REFUSED: 'watch', NOT_RUN: 'info'};
@@ -37,7 +38,21 @@ export function recordedDaysCard(shown, provenance) {
 
 const ABOUT = 'Each trading day runs by itself after the close, and the button runs any recorded day: the real idea lanes in the jobs container (temporary stores, no Kite, no orders).';
 
-export default function BacktestTestDayRuns() {
+/** T-3273: the options alert lane block of the newest finished run's report (its own read, the report of one run). */
+export function optionLaneCard(q, run, provenance) {
+  const base = {id: 'option-lane', title: run ? `Options alert lane, ${run.label}` : 'Options alert lane', urgency: 'info', provenance};
+  if (!run) return {...base, body: <p className={own.line}>No finished run yet</p>};
+  if (q.error) return {...base, state: 'na', reason: `Could not be read: ${q.error.message || 'network'}`};
+  if (!q.data) return {...base, body: <p className="ui-state" role="status">Loading…</p>};
+  const v = optionLaneModel(q.data.option_lane);
+  if (v.state === 'none') return {...base, state: 'na', reason: 'Could not be read: this run has no options lane block'};
+  return {...base, chip: <Chip tone={v.tone}>{v.result}</Chip>, body: <section data-testid="test-day-option-lane">
+    {v.rows.length ? <GlanceRows scope="option-lane" label="Options alert lane" rows={v.rows} /> : null}
+    {v.fails.map(f => <p key={f} className={own.line} data-testid="option-lane-fail">{f}</p>)}
+  </section>};
+}
+
+export default function BacktestTestDayRuns({top = null}) {
   const {status} = useTestMode();
   const [picked, setPicked] = useState('');
   const [message, setMessage] = useState('');
@@ -46,6 +61,9 @@ export default function BacktestTestDayRuns() {
     queryFn: () => getJson(`${deskApi()}/test-day/runs`),
     refetchInterval: query => ((query.state.data?.runs || []).some(run => run.state === 'QUEUED' || run.state === 'RUNNING') ? 15000 : false)});
   const view = REVIEW.testDayView(runs.data ?? null, status ?? null, false);
+  const done = [...view.dayRows, ...view.rows].find(r => r.state === 'DONE') || null;
+  const lane = useQuery({queryKey: ['backtest-test-day-report', done?.id], enabled: Boolean(done?.id), retry: false, refetchOnWindowFocus: false,
+    queryFn: () => getJson(`${deskApi()}/test-day/runs/${encodeURIComponent(done.id)}/report`)});
   const day = picked || view.days[0] || '';
   const shown = view.dayRows.length ? view.dayRows : view.rows;
   const facts = Object.fromEntries((view.blocks.find(b => b.t === 'kv')?.rows || []).map(r => [r.k, r.v]));
@@ -83,9 +101,10 @@ export default function BacktestTestDayRuns() {
     // T-2532: one glance row per run (day, state); what it found is the row's sentence; a finished run opens on the Desk.
     // T-3101: one row per recorded day; a day with no run says "Not run" and why
     recordedDaysCard(shown, replayLabel),
+    optionLaneCard(lane, done ? {id: done.id, label: done.session} : null, replayLabel),
   ];
   return <main className={own.screen} data-page="backtest-test-day-runs">
     <h1 className="ui-sr">Backtest · Test a day</h1>
-    <PageLayout label="Backtest · Test a day" cards={cards} fill />
+    <PageLayout label="Backtest · Test a day" top={top} cards={cards} fill />
   </main>;
 }

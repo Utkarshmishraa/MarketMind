@@ -25,7 +25,7 @@ from typing import Any
 from backtest import research_rules as rr
 
 GRADES = (rr.PROVEN, rr.SMALL_EDGE, rr.NO_EDGE)
-NO_CONTROL = "no plain-buying control for this family: graded on its own result after costs"
+NO_CONTROL = "no plain-buying control for this idea type: graded on its own result after costs"
 
 
 def _num(v: Any) -> float | None:

@@ -5,6 +5,7 @@ import {NOW, POSITIONS, mockTrades} from './support/trades-fixtures';
 import {SHELL_NOW, mockShell} from './support/shell-fixtures';
 import {BOARD_AI_ON} from './support/ops-board-fixture';
 import * as F from '../market-insight-fixtures.js';
+import {routeBacktestView} from './support/backtest-view-fixture';
 
 // Live finding on production f314c097 (23 Oct 2026): text cut off on six pages: the Trades orders-at-placement table and
 // the "Reconcile: Kite ₹3,990 · N…" pill, the Options Near-price signals drawer line, the Backtest example-trades table, the
@@ -122,9 +123,9 @@ test('Backtest: example-trades table fits inside the drawer at 1366 and 851 px',
   const fam = {family: 'INTRADAY_BREAKDOWN', side: 'PE', trades: 46635, expectancy_rs: -390, t1_rate: 0.45, from_session: '2016-10-21', to_session: '2026-10-01', certification: 'NOT_CERTIFIED', examples: ex};
   await page.clock.setFixedTime(SHELL_NOW);
   await mockShell(page);
-  await page.route('**/api/ideas/backtest/families*', route => route.fulfill(json({state: 'OK', config_version: 'e19781d65813',
+  await routeBacktestView(page, {state: 'OK', config_version: 'e19781d65813',
     run: {run_id: 'r1', started_at: iso(16 * 3600_000), finished_at: iso(15 * 3600_000), status: 'COMPLETE'},
-    freshness: {state: 'CURRENT', stale: false, covered_through: '2026-10-21', message: 'current'}, basis: 'Replay data, not live results.', families: [fam]})));
+    freshness: {state: 'CURRENT', stale: false, covered_through: '2026-10-21', message: 'current'}, basis: 'Replay data, not live results.', families: [fam]});
   for (const w of [1366, 851]) {
     await page.setViewportSize({width: w, height: 768});
     await page.goto('/backtesting');

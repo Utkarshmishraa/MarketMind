@@ -1,69 +1,69 @@
-// T-2491 (owner 30 Oct 2026 night: "look at the screen and understand what has to be done ... club them, show similar
-// details in the same places ... too complex"): the Backtest › Idea families board model. Pure (unit-tested in
-// tests/t2491-backtest-board.test.jsx). The long run by market trend is each idea type's drawer only (T-2507). Input: the one read GET /api/ideas/backtest/families (the latest COMPLETE
-// nightly run per idea family and side, freshness, rules version, recent windows, judged_exit (T-2421) and
-// closest_to_certified (T-2432)). It ranks, labels and places the server's figures; it computes no statistic of its own
-// and unknown stays unknown (never 0). REPLAY figures, advisory (D-011); nothing here approves, sizes or places a trade.
-//   familyRows      ONE ranked row per family and side (replaces the "What works" / "What does not work" text cards):
-//                   name · side, net per trade after costs (long run, the gate's basis) signed and coloured, a small
-//                   range of that figure over the last 20 / last 60 sessions and the long run, trades, certification.
-//   rangeScale      one shared scale for every row's range (so the bars compare across rows)
-//   certChecklist   closest to certified as a checklist: each failing check, have / need (no prose)
-//   attention       what is wrong (results not current, older rules, partial data, recent rows missing) in short lines
-//   statusLine      the one line under the KPIs: exit judged, results through, run time (replaces the "How current" card)
+// The Backtest page's evidence facts for the Details drawer and a family's detail (T-3273: moved here with their tests
+// from the old Idea types board, T-2432 / T-2870 / T-2871 / T-2872 / T-2874 / T-2997): closest to passing every test as a
+// checklist, the last certification run's own figures, how much searching stands behind the figures, how long a family's
+// trades are held, and the modelled-price upper bound. Pure: every figure and state is the server's (the families tab of
+// GET /api/ideas/backtest/view); unknown stays unknown (never 0). Research on modelled replay trades; never advice.
 import {familyName, moneyOrUnknown, shareOrUnknown} from './model';
-import {closestView, shortDay} from './backtest-screens';
-import {backtestStatus} from '@/lib/ui-core/backtest-status.js';
+import {provenanceLabel} from '@/lib/ui-core/provenance.js';
 
 const list = v => (Array.isArray(v) ? v : []);
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const count = n => Number(n || 0).toLocaleString('en-IN');
-const toneOf = v => (v === null ? 'none' : v > 0 ? 'gain' : v < 0 ? 'loss' : 'none');
-
-/** The test result as a short chip: word + tone (never colour alone). T-2507: "Certified" reads "Passed all tests". */
-export const CERT_CHIP = {
-  CERTIFIED: {word: 'Passed all tests', tone: 'ok'},
-  REJECTED: {word: 'Failed holdout', tone: 'act'},
-  NOT_CERTIFIED: {word: 'Not passed yet', tone: 'info'},
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "2026-10-21" -> "21 Oct" */
+export const shortDay = d => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || ''));
+  return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]}` : null;
 };
-export const certChip = c => CERT_CHIP[c] || {word: 'Not known', tone: 'info'};
 
-/** The verdict word of one figure: made / lost money after costs, or not tested (never "unproven" next to a figure). */
-export const verdictWord = v => (v === null ? 'Not tested' : v > 0 ? 'Makes money' : v < 0 ? 'Loses money' : 'Breaks even');
+const CHECK_NUM = v => (Math.round(v * 100) / 100).toLocaleString('en-IN');
+const STAGE = {
+  DEVELOPMENT_FAIL: 'Still short on the first test (the development days)',
+  PENDING_HOLDOUT_SAMPLE: 'Passed the first test; waiting for enough holdout trades',
+  FAILED: 'Failed its one holdout test',
+  REFUSED_SPENT_HOLDOUT: 'Its holdout days are already used',
+  REFUSED_REPEAT: 'Its holdout was already judged',
+};
+// T-2642 Part 8: a cell's price evidence in the one vocabulary (REAL_OPTION / EQUITY: real past prices; MODELLED)
+const evidenceOf = raw => provenanceLabel(raw || 'MODELLED', 'backtest');
+
+/** One missed test in plain words: what it has, what passing needs, by how much it is short. */
+export function checkText(c) {
+  const have = num(c.have), need = num(c.need), short = num(c.short);
+  if (c.kind === 'text' || have === null || need === null) return c.detail || 'cannot be measured yet';
+  if (c.kind === 'rupees') return `${moneyOrUnknown(have)} per trade, needs ${moneyOrUnknown(need)} or more`;
+  if (c.kind === 'share') return `${shareOrUnknown(have)}, needs ${shareOrUnknown(need)} or more`;
+  if (c.kind === 'p') return `score ${CHECK_NUM(have)}, needs to beat ${CHECK_NUM(need)}`;
+  return `${CHECK_NUM(have)} of ${CHECK_NUM(need)} needed${short !== null ? ` (${CHECK_NUM(short)} short)` : ''}`;
+}
 
 /**
- * One row per family and side, ranked: the long-run figure after costs best first; families with no figure last
- * (counted as not tested, never as a loss). `range` = the figures this family has (last 20, last 60, long run).
+ * T-2432 (owner 30 Oct): the "closest to certified" card from `closest_to_certified` of GET backtest/families: the cells
+ * in the server's order (fewest failing checks, then smallest shortfall; no rule here), each with what it still misses.
+ * Research on modelled replay trades, labelled PAPER-SIMULATED. Unknown stays unknown; never a recommendation.
  */
-export function familyRows(body) {
-  const recentOk = body?.recent?.state === 'OK';
-  const rows = list(body?.families).map(f => {
-    const net = num(f.expectancy_rs);
-    const r20 = recentOk ? f.recent?.last_20 || null : null;
-    const r60 = recentOk ? f.recent?.last_60 || null : null;
-    const points = [
-      {id: 'last20', label: 'Last 20 sessions', v: num(r20?.expectancy_rs), few: r20?.enough === false},
-      {id: 'last60', label: 'Last 60 sessions', v: num(r60?.expectancy_rs), few: r60?.enough === false},
-      {id: 'long', label: 'Long run', v: net, few: false},
-    ].filter(p => p.v !== null);
-    const vals = points.map(p => p.v);
-    const cert = certChip(f.certification);
-    return {
-      key: `${f.family}-${f.side}`, id: `fam-${f.family}-${f.side}`, family: f.family, side: f.side,
-      title: `${familyName(f.family)} · ${f.side}`, net, netText: net === null ? 'Not tested' : moneyOrUnknown(net), tone: toneOf(net),
-      word: verdictWord(net),
-      recent: num(r20?.expectancy_rs) === null ? null : {text: moneyOrUnknown(r20.expectancy_rs), tone: toneOf(r20.expectancy_rs), few: r20.enough === false},
-      points, low: vals.length ? Math.min(...vals) : null, high: vals.length ? Math.max(...vals) : null,
-      trades: num(f.trades), tradesText: count(f.trades), hit: shareOrUnknown(f.t1_rate),
-      years: f.from_session && f.to_session ? `${String(f.from_session).slice(0, 4)}–${String(f.to_session).slice(0, 4)}` : null,
-      cert: {state: f.certification || null, ...cert},
-      horizon: horizonText(f.horizon),
-      // T-2997: a figure from MODELLED option prices is an upper bound of the recorded prices (the server's words)
-      bound: boundText(f),
-    };
-  });
-  return rows.sort((a, b) => (a.net === null) - (b.net === null) || (b.net ?? 0) - (a.net ?? 0) || a.title.localeCompare(b.title));
+export function closestView(body, limit = 8) {
+  const c = body?.closest_to_certified;
+  if (!c) return {state: 'missing', rows: [], more: 0};
+  if (c.state === 'UNAVAILABLE') return {state: 'na', reason: c.reason || 'no test result yet', rows: [], more: 0};
+  const all = list(c.cells);
+  const t = c.thresholds || {};
+  return {
+    state: all.length ? 'ok' : 'empty', rows: all.slice(0, limit).map(r => ({
+      key: `${r.family}|${r.side}|${r.layer}`, rank: r.rank, title: `${familyName(r.family)} · ${r.side}`,
+      evidence: evidenceOf(r.evidence), stage: STAGE[r.status] || 'Not passed yet',
+      misses: `${r.failing} ${r.failing === 1 ? 'test' : 'tests'} to pass`,
+      checks: list(r.checks).map(k => ({id: k.id, label: k.label, text: checkText(k)})),
+    })), more: Math.max(0, all.length - limit),
+    old: c.current === false ? 'This list comes from a test run for older rules.' : null,
+    // why nothing is listed (server's plain words: e.g. every candidate is an idea type not yet backed by research)
+    why: all.length ? null : (c.reason || null),
+    bar: `Passing all tests needs ${t.trades ?? '?'} trades, ${t.sessions ?? '?'} trading days, a day-by-day t-score of ${t.t_stat ?? '?'}, `
+      + `the false-discovery test at ${t.fdr_q ?? '?'} and ${t.holdout_trades ?? '?'} holdout trades.`,
+    basis: c.basis || null,
+  };
 }
+
 
 const sessionsWord = n => (n === 1 ? '1 session' : `${count(n)} sessions`);
 /**
@@ -109,16 +109,6 @@ export function studyEvidenceRows(body) {
   return rows;
 }
 
-/** One scale for every row's range: symmetric around 0 (so 0 sits in the middle of every bar), from the largest size. */
-export function rangeScale(rows) {
-  const max = Math.max(0, ...list(rows).flatMap(r => list(r.points).map(p => Math.abs(p.v))));
-  return max > 0 ? max : null;
-}
-
-/** Where a figure sits on the shared bar, in percent from the left (0 = the middle). */
-export const barPos = (v, max) => (max ? Math.max(0, Math.min(100, 50 + (v / max) * 50)) : 50);
-
-const CHECK_NUM = v => (Math.round(v * 100) / 100).toLocaleString('en-IN');
 /** One check's have / need in figures (kind from the server: rupees, share, p, count, text). */
 export function checkFigures(c) {
   const have = num(c.have), need = num(c.need);
@@ -179,47 +169,6 @@ export function certifyRunView(body, istStamp = v => v) {
     old: c.current === false ? 'From a certification run for older rules.' : null};
 }
 
-/**
- * T-2923 (follow-up of T-2901): the idea types that have only recent-session evidence (summary.recent_only_families:
- * no trade in the development sessions, so no long-run figure and no certification), beside the long-run table and
- * labelled as such. The server's figures and words; one row each.
- */
 /** T-2997: the server's upper-bound words of a row built from MODELLED option prices; null for a real-price row. */
 export const boundText = f => (f && f.upper_bound && typeof f.upper_bound.text === 'string' ? f.upper_bound.text : null);
 
-export function recentOnlyRows(body) {
-  return list(body?.recent_only_families).map(r => {
-    const v = num(r.expectancy_rs);
-    const min = r.minimum || {};
-    return {key: `${r.family}-${r.side}`, title: `${familyName(r.family)} · ${r.side}`, netText: moneyOrUnknown(v), tone: toneOf(v),
-      value: `${moneyOrUnknown(v)} per trade`,
-      trades: `${count(r.trades)} trades · ${count(r.sessions)} sessions${r.enough ? '' : ` (needs ${count(min.min_trades)} trades over ${count(min.min_sessions)} sessions)`}`,
-      cert: certChip(r.certification), text: r.text || 'Recent sessions only: not a long-run figure.', bound: boundText(r)};
-  });
-}
-
-/** The exit the figures judge (T-2421), short; null when the answer does not say. */
-export function exitText(body) {
-  return body?.judged_exit ? `Figures judge the ${body.judged_exit}, after costs` : null;
-}
-
-/** The one status line under the KPIs (the old "How current" card): exit judged, results through, run time. */
-export function statusLine(body, istStamp = v => v) {
-  const status = backtestStatus(body?.freshness, {olderRules: body?.state === 'OLDER_VERSION'});
-  return {kind: status.kind, tone: status.tone, exit: exitText(body) || 'The exit judged is not stated',
-    through: shortDay(body?.freshness?.covered_through), short: status.short,
-    run: body?.run?.finished_at ? `run ${istStamp(body.run.finished_at)}` : 'run time not reported'};
-}
-
-/** What is wrong (empty = nothing wrong): stale / partial / older rules, recent rows, an old list. T-2532: each issue is a
- *  glance row, `label` and a short `value` on the card face, `text` its sentence in the drawer. */
-export function attention(body) {
-  if (!body || body.state === 'UNAVAILABLE') return [];
-  const status = backtestStatus(body.freshness, {olderRules: body.state === 'OLDER_VERSION'});
-  const out = [];
-  if (status.kind !== 'current') out.push({id: status.kind, label: 'Results', value: status.short.charAt(0).toUpperCase() + status.short.slice(1), text: `${status.text}.`});
-  if (body.state === 'OLDER_VERSION' && status.kind !== 'rules') out.push({id: 'older', label: 'Rules', value: 'Older version', text: body.older_note || 'Built for an older version of the rules.'});
-  if (body.state === 'OLDER_VERSION' && body.judged_exit) out.push({id: 'exit', label: 'Exit judged', value: 'May differ', text: `The rules now judge the ${body.judged_exit}; these figures may have judged another exit.`});
-  if (body.recent && body.recent.state !== 'OK') out.push({id: 'recent', label: 'Last 20 / 60 sessions', value: 'Not available', text: `Last 20 / 60 sessions not available: ${body.recent.reason || 'no reason given'}.`});
-  return out;
-}

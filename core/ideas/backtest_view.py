@@ -3,6 +3,7 @@
     GET /api/ideas/backtest/view/families        the families table, each family's detail and the details drawer
     GET /api/ideas/backtest/view/my-strategies   the owner's live setups and the day against his trades (owner only)
     GET /api/ideas/backtest/view/research-rules  the nightly research rule library
+    GET /api/ideas/backtest/view/run             tonight's run only (the header line of the Test a day / Test a setup tabs)
 
 Root cause it fixes (page analysis 8 Nov: Backtest 61 files, three page reads plus one per tab, strategy-register 2.0 s):
 every tab assembled its first view from several reads, and the register was rebuilt on every read. Each tab is now
@@ -34,7 +35,7 @@ from ideas.http_perf import off_loop_json
 
 _log = logging.getLogger(__name__)
 VIEW_PATH = "/api/ideas/backtest/view"
-TABS = ("families", "my-strategies", "research-rules")
+TABS = ("families", "my-strategies", "research-rules", "run")   # run: the header line only (Test a day / Test a setup)
 OWNER_ONLY = "Only the owner's own browser can read My strategies."
 REGISTER_MAX_AGE_S = 300.0   # the register's watched-signal counts move in session: rebuilt behind the read at most this often
 
@@ -234,7 +235,7 @@ class BacktestView:
             counts = self.today_counts()
             body["my_strategies"] = {**kept["mine"], "strategies": [{**s, "today": counts.get(s["family"], 0)} for s in kept["mine"]["strategies"]]} if kept else None
             body["my_day"] = kept.get("day")
-        else:
+        elif name == "research-rules":
             body["research_rules"] = parts.research_tab(research)
         body["parts"] = said
         body["rebuilding"] = sorted(k for k, v in said.items() if v.get("rebuilding")) + (["backtest"] if summary and summary.get("rebuilding") else [])
@@ -246,7 +247,7 @@ def build_router(trading_db: "str | Path", live=None, view: BacktestView | None 
     prepared = view or BacktestView(trading_db, live)
     router.backtest_view = prepared   # tests and diagnosis: the kept parts
 
-    @router.get(VIEW_PATH + "/{tab}")
+    @router.get("/api/ideas/backtest/view/{tab}")   # VIEW_PATH/<tab>; my-strategies is refused to a viewer at the front door
     @off_loop_json   # T-2677: the body is encoded off the event loop
     async def backtest_view(request: Request, tab: str):
         if tab not in TABS:

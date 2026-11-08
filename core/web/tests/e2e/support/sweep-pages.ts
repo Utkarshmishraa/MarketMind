@@ -8,10 +8,10 @@ import {BOARD_AI_ON} from './ops-board-fixture';
 import {AT as DASH_AT, BRIEF_AT, MONITOR, PREMARKET_PLAN, mockBackends as mockDashboard} from './dashboard-fixtures';
 import {AT as CHART_AT, mockBackends as mockChart} from './chart-fixtures';
 import {mockTrades} from './trades-fixtures';
-import {REGISTER} from './strategy-register-fixture';
 import STORAGE from '../../fixtures/t1516-storage-view.json';
 import {mockInsightContext} from './config-context';
 import * as F from '../../market-insight-fixtures.js';
+import {routeBacktestView} from './backtest-view-fixture';
 
 const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
 const iso = (msAgo: number) => new Date(SHELL_NOW.getTime() - msAgo).toISOString();
@@ -76,7 +76,6 @@ export async function mockSystem(page: Page) {
   await page.route('**/operations/batches', r => r.fulfill(json(OPS_BATCHES)));
   await page.route('**/batch/daily', r => r.fulfill(json({items: []})));
   await page.route('**/system/links', r => r.fulfill(json({items: [{name: 'Orchestrator', status: 'UP', ms: 12}], observed_at: iso(20_000)})));
-  await page.route('**/api/ideas/strategy-register*', r => r.fulfill(json(REGISTER)));
   await page.route('**/api/ideas/operations/storage', r => r.fulfill(json(STORAGE)));   // T-1516: the service's real answer (fixture)
   await page.route('**/api/ideas/operations/data-collection', r => r.fulfill(json(DATA_COLLECTION)));   // T-2124 (fixture)
   await page.route('**/ai/model', r => r.fulfill(json({state: 'loaded', checked_at: iso(30_000), models: [{name: 'qwen2.5:7b-instruct'}]})));
@@ -101,9 +100,9 @@ export const PAGES: {name: string; path: string; when: Date | string | number; m
     await page.route('**/api/ideas/operations/board', r => r.fulfill(json(BOARD_AI_ON)));
     await page.route(u => /\/api\/broker\/news$/.test(u.pathname), r => r.fulfill(json(NEWS)));
   }},
-  ...['/backtesting', '/backtesting?tab=alert-review', '/backtesting?tab=test-day', '/backtesting?tab=setup-test', '/backtesting?tab=my-strategies', '/paper-ledger'].map(path => ({name: `Backtest ${path}`, path, when: SHELL_NOW, mock: async (page: Page) => {
+  ...['/backtesting', '/backtesting?tab=research-rules', '/backtesting?tab=test-day', '/backtesting?tab=setup-test', '/backtesting?tab=my-strategies', '/paper-ledger'].map(path => ({name: `Backtest ${path}`, path, when: SHELL_NOW, mock: async (page: Page) => {
     await mockShell(page);
-    await page.route('**/api/ideas/backtest/families*', r => r.fulfill(json(FAMILIES)));
+    await routeBacktestView(page, FAMILIES);
     await page.route(u => u.pathname.endsWith('/api/ideas/paper-ledger'), r => r.fulfill(json(PAPER(new URL(r.request().url()).searchParams.get('kind') || 'LIVE'))));
     await page.route(u => u.pathname.endsWith('/api/ideas/paper-today'), r => r.fulfill(json({status: 'OK', basis: 'PAPER', session: '2026-10-30', is_today: false, in_session: false, counts: {}, open: {count: 0}, closed: {count: 0}, rows: []})));   // T-3068
     await page.route('**/api/ideas/test-day/runs*', r => r.fulfill(json({days: ['2026-10-21'], runs: [], label: 'TEST / HISTORICAL REPLAY (SIMULATED)'})));
