@@ -1,6 +1,5 @@
 import {test, expect, type Page} from './support/test';
 import {PAGES, MORE_VIEWS, mockOptions} from './support/sweep-pages';
-import {type DeskFixture, openNew, readyNew, startDeskFixture, noFramedDeskPaths} from './support/react-desk';
 import * as F from '../market-insight-fixtures.js';
 
 // T-1666 (owner 24 Oct 09:42, screenshot of Options: the "5-minute option chart" drawer open and "Liquidity and cost"
@@ -208,29 +207,4 @@ test('T-1666 Development: a ticket opens in the one drawer (no dimmed overlay); 
   const s = await seen(page);
   expect(s.max).toBeLessThanOrEqual(1);
   expect(s.modal).toBe(0);
-});
-
-test.describe('T-1666 React Desk', () => {
-  let fx: DeskFixture;
-  test.beforeAll(async () => { fx = await startDeskFixture(); });
-  test.afterAll(async () => { await fx.close(); });
-  test.afterEach(() => noFramedDeskPaths(fx));
-  test.use({timezoneId: 'Asia/Kolkata'});
-
-  test('T-1666 React Desk: help, KPIs and case cards share the one drawer', async ({page}) => {
-    test.setTimeout(120_000);
-    await watchDrawers(page);
-    await openNew(page, fx);
-    await readyNew(page);
-    await page.locator('body').press('?');
-    await expect(page.locator(`${OPEN} [data-testid="desk-help"]`)).toBeVisible();
-    await expect(page.locator(DRAWER)).toHaveCount(1);
-    await page.keyboard.press('Escape');
-    await expect(page.locator(OPEN)).toHaveCount(0);
-    const res = await walk(page, 'React Desk');
-    expect(res.opened).toBeGreaterThan(0);
-    const s = await seen(page);
-    expect(s.max).toBeLessThanOrEqual(1);
-    expect(s.modal).toBe(0);
-  });
 });

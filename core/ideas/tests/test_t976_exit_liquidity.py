@@ -159,7 +159,7 @@ def test_thin_contract_is_an_approvable_entry_card_with_its_warning(realistic, m
         assert set(cards) == set(entry_ids)                                   # both cards are entries
         card = cards[entry_ids[0]]
         # its spread / volume / OI checks BLOCK, and so does quote_vs_levels (the 2.31 premium is below the 8.00 stop):
-        # T-1334 lifts only a thin-ONLY card into items (entry_alert; test_t1334_hard_to_exit), this one stays blocked
+        # T-1334 lifts only a thin-ONLY card into items (entry_alert), this one stays blocked
         assert card["event_id"] in {i["event_id"] for i in queue["blocked"]}
         assert "entry_alert" not in card["hard_to_exit"]
         assert card["hard_to_exit"]["line"].startswith("hard to exit: ")

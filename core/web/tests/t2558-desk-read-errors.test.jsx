@@ -69,51 +69,9 @@ describe('T-2558 the shared failed-read face', () => {
   });
 });
 
-describe('T-2558 each Desk card with its own read', () => {
-  it('Review > Today: the ideas\' outcomes of the day', async () => {
-    const {PORTED} = await import('../components/desk/ReviewSections.jsx');
-    await failedCard(<PORTED.today />, "the ideas' outcomes of this day", '/session-outcomes');
-  });
-  it('Review > Why no alert', async () => {
-    const {PORTED} = await import('../components/desk/ReviewSections.jsx');
-    await failedCard(<PORTED.quiet />, 'why no alert came', '/why-quiet');
-  });
-  it("Review > Why no alert: a viewer refused the day's story (it holds the owner's alerts) sees no failure", async () => {
-    const {PORTED} = await import('../components/desk/ReviewSections.jsx');
-    const failing = globalThis.fetch;
-    globalThis.fetch = vi.fn(async url => (String(url).includes('/why-quiet/day')
-      ? new Response(JSON.stringify({detail: 'owner only'}), {status: 403, headers: {'content-type': 'application/json'}})
-      : new Response(JSON.stringify({families: []}), {status: 200, headers: {'content-type': 'application/json'}})));
-    const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
-    const host = document.createElement('div');
-    const root = createRoot(host);
-    act(() => root.render(<QueryClientProvider client={client}><PORTED.quiet /></QueryClientProvider>));
-    await flush();
-    expect(globalThis.fetch.mock.calls.some(([u]) => String(u).includes('/why-quiet/day'))).toBe(true);
-    expect(text(host)).not.toContain('Could not read');
-    act(() => root.unmount());
-    client.clear();
-    globalThis.fetch = failing;
-  });
-  it('Review > Alert history', async () => {
-    const {PORTED} = await import('../components/desk/ReviewSections.jsx');
-    await failedCard(<PORTED.alerts />, "today's alert history", '/alerts/history');
-  });
-  it('the idea\'s process notes', async () => {
-    const {default: ProcessNote} = await import('../components/desk/ProcessNote.jsx');
-    await failedCard(<ProcessNote ideaId="I-1" readOnly save={() => {}} />, 'your notes on this idea', '/list/I-1/process');
-  });
-  it('the option strike context line', async () => {
-    const {default: OptionWallsLine} = await import('../components/desk/OptionWallsLine.jsx');
-    const row = {kind: 'watch', src: {payload: {contract: {underlying: 'NIFTY', strike: 22900, option_type: 'CE'}}}, waitFacts: {voidAt: 22880}};
-    await failedCard(<OptionWallsLine row={row} now={Date.parse('2026-11-02T11:00:00+05:30')} />, 'the NIFTY option chain', '/oi/analytics/NIFTY');
-  });
-  it('the Size card\'s margin read', async () => {
-    const {default: SizeCard} = await import('../components/desk/SizeCard.jsx');
-    // a futures idea (margin, not cash): the selected idea's one margin read
-    const row = {kind: 'idea', src: {event_id: 'E-1', tradingsymbol: 'NIFTY26NOVFUT', exchange: 'NFO', side: 'BUY',
-      sizing: {cash_per_lot: null, unavailable: {margin: 'needs the margin'}, loss_per_lot_at_stop: 900}, payload: {side: 'BUY'}},
-      idea: {side: 'BUY', lot_size: 75, entry: 24400, stop: 24300}};
-    await failedCard(<SizeCard row={row} budget={null} room={null} />, "Kite's margin for this idea", '/risk-budget/size');
+describe('T-2558 / T-3266 the Desk view read', () => {
+  it('a failed Desk read says so in plain words with Retry, which re-reads that one read only', async () => {
+    const {default: DeskView} = await import('../components/desk/DeskView');
+    await failedCard(<DeskView />, 'the Desk', '/api/ideas/desk/view');
   });
 });

@@ -3,7 +3,7 @@ import {renderToStaticMarkup as render} from 'react-dom/server';
 import {PageAbout} from '../components/CardGuide';
 const pages={
 '/dashboard':['Ideas on the Desk','NIFTY plan','Heatmap','Evening recap'],
-'/orchestrator':['Decision','Size','Against the plan','Option strike context'],
+'/orchestrator':['Act now','Watch','Info','price now'],
 '/personal-trades':['Needs you','Selected trade','Results by idea type','Journal and evening notes'],
 '/portfolio':['Needs a look','Keep an eye on','Concentration'],
 '/market-insight':['Positions by strike','Near-price signals','Find a contract','Expected move by expiry'],

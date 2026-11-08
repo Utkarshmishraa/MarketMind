@@ -27,7 +27,6 @@ import Performance, { TradingCalendar } from '../components/personal/Performance
 import AfterMount from '../components/ui/AfterMount.jsx';
 import { PersonalTradesView, tickFlash, todaySections } from '../components/personal/PersonalTrades.jsx';
 import { ruleCounts, tradesKpis } from '../components/personal/trades-kpis.jsx';
-import DESK_FMT from '../lib/desk-logic/desk-format.js';
 import { readDataset } from '../hooks/query-core';
 
 // T-391 Personal trades. Config is the Orchestrator's config/context answer over MIA's REAL files (market_calendar.json,
@@ -419,15 +418,6 @@ describe('stops, time and the closed-trade review', () => {
   it('T-1525: the Rule broken KPI counts each closed trade once (it counted closed rows twice)', () => {
     const lanes = buildLanes({ positions: { items: [] }, trades: { items: [C1, C2] }, now: NOW });
     expect(ruleCounts(lanes, ctxFor())).toEqual({ broken: 1, noStop: 0 });
-  });
-  it('T-1525: one closed trade (an overnight hold) shows the same checks on Trades and on the Desk', () => {
-    const overnight = { ...C2, product: 'NRML', review: { ...C2.review, checks: C2.review.checks.map(c => (c.id === 'plan'
-      ? { ...c, status: 'N/A', detail: 'held overnight (NRML: shown, not judged)' } : c)) } };
-    const trades = closedReview(overnight).checks.map(c => [c.label, c.status, c.detail]);
-    const desk = DESK_FMT.reviewLines(overnight.review).lines.filter(l => !['Rules broken', 'To learn'].includes(l.k));
-    expect(desk.map(l => l.k)).toEqual(trades.map(([label]) => label));
-    expect(desk.map(l => l.v)).toEqual(trades.map(([, status, detail]) => `${{ KEPT: 'kept', BROKEN: 'broken' }[status] || status}: ${detail}`));
-    expect(desk.find(l => l.k.startsWith('Exit before the plan time')).v).toBe('N/A: held overnight (NRML: shown, not judged)');
   });
   it('rule adherence and trade-R buckets count only measured trades', () => {
     const rows = ruleAdherence([C1, C2]);
@@ -891,7 +881,6 @@ describe('T-532 ladder slots, list levels column, premium vs underlying', () => 
     expect(html).toMatch(/aria-label="Status and filters" data-testid="pt-status"/);
   });
 });
-
 
 describe('T-798 open-row average bases', () => {
   it('the Kite position average is said only for the matching contract (Fills and orders)', async () => {

@@ -1,11 +1,10 @@
-// T-586 client half: the Desk re-reads at once on an Orchestrator 'change' event (desk-poll.js events + coalescer,
-// desk-poll.js changedUrls, push-first cadence, the frame bridge). Fake timers and a fake EventSource; SIMULATED payloads only, never market evidence.
+// T-586 client half: the Desk re-reads at once on an Orchestrator 'change' event (desk-poll.js events,
+// desk-poll.js changedUrls; T-3266: the old Desk poller, its coalescer and push-first cadence are gone). Fake timers and a fake EventSource; SIMULATED payloads only, never market evidence.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
 const dashboard = path.join(__dirname, '../web/lib/desk-logic');
-const {create, createEvents, coalescer, changedUrls, EVENTS_PATH, PUSH_SAFETY_MS} = require(path.join(dashboard, 'desk-poll.js'));
+const {createEvents, changedUrls, EVENTS_PATH} = require(path.join(dashboard, 'desk-poll.js'));
 
 function clock() {
   let now = 0, seq = 0;
@@ -42,21 +41,6 @@ function fakeWindow() {
   return {addEventListener: (n, fn) => { l[n] = fn; }, fire: n => l[n] && l[n]()};
 }
 
-test('coalescer: a burst of change hints gives ONE re-read per source, 250 ms after the first hint', () => {
-  const c = clock(), runs = [];
-  const q = coalescer(keys => runs.push([...keys].sort()), 250, c);
-  q.add(['monitor', 'ideas']); c.advance(100);
-  q.add(['monitor']); q.add(['monitor', 'history']); q.add([]); q.add(null);
-  c.advance(149); assert.deepEqual(runs, []);
-  c.advance(1);   assert.deepEqual(runs, [['history', 'ideas', 'monitor']]);
-  // a fixed window: a steady stream still re-reads every 250 ms instead of never
-  for (let i = 0; i < 10; i += 1) { q.add(['monitor']); c.advance(50); }
-  assert.equal(runs.length, 3);
-  q.add(['monitor']); q.cancel(); c.advance(1000);
-  assert.equal(runs.length, 3, 'cancel drops a pending re-read (resync re-reads everything)');
-  assert.equal(c.pending(), 0);
-});
-
 test('changedUrls: the documented types name their reads by URL (desk and web forms); unknown or broken hints name nothing', () => {
   // T-1380: a raw hint never re-reads /monitor (the server rebuilds its snapshot once, then sends monitor_changed)
   const urls = ['/api/ideas/monitor?mode=live&view=desk', '/api/ideas/monitor?mode=live&view=alerts',
@@ -76,48 +60,6 @@ test('changedUrls: the documented types name their reads by URL (desk and web fo
   for (const raw of [{type: 'decision_recorded'}, {type: 'quote_freshness_changed'}, {type: 'toString'}, '{not json', null]) {
     assert.deepEqual(changedUrls(raw, urls), []);
   }
-});
-
-test('push first: while the stream is open an event-covered source polls at the safety interval, the rest keep theirs', async () => {
-  const c = clock(), calls = [];
-  const p = create({...c, document: {hidden: false, addEventListener() {}}, fetch: async url => { calls.push(url); return {ok: true, status: 200, json: async () => ({})}; }});
-  const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
-  p.subscribe('/api/ideas/monitor?mode=live&view=desk', 15000, () => {});
-  p.subscribe('/api/ideas/risk-day', 30000, () => {});
-  await flush();
-  p.setPushHealthy(true);
-  calls.length = 0;
-  for (let i = 0; i < 24; i += 1) { c.advance(5000); await flush(); }   // two minutes
-  assert.equal(calls.filter(u => u.includes('/monitor')).length, 1, 'monitor: once per PUSH_SAFETY_MS (was 8 at 15 s)');
-  assert.equal(calls.filter(u => u.includes('/risk-day')).length, 4, 'not event-covered: its own 30 s');
-  assert.equal(p.stats()['/api/ideas/monitor?mode=live&view=desk'].intervalMs, PUSH_SAFETY_MS);
-  p.setPushHealthy(false);                                             // the stream went away: back to 15 s
-  calls.length = 0;
-  for (let i = 0; i < 12; i += 1) { c.advance(5000); await flush(); }
-  assert.equal(calls.filter(u => u.includes('/monitor')).length, 4);
-});
-
-test('hidden tab: no poll at all while the stream is open, even for whileHidden; an event still re-reads it', async () => {
-  const c = clock(), calls = [];
-  const document = {hidden: false, addEventListener(n, fn) { this.l = fn; }};
-  const p = create({...c, document, fetch: async url => { calls.push(url); return {ok: true, status: 200, json: async () => ({})}; }});
-  const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
-  const MON = '/api/ideas/monitor?mode=live&view=desk';
-  p.subscribe(MON, 15000, () => {}, null, {whileHidden: true});
-  p.subscribe('/api/ideas/picks', 10000, () => {});
-  await flush();
-  p.setPushHealthy(true);
-  document.hidden = true; document.l();
-  calls.length = 0;
-  for (let i = 0; i < 60; i += 1) { c.advance(5000); await flush(); }  // five minutes hidden
-  assert.deepEqual(calls, [], 'a hidden tab makes no request while push works');
-  await p.refreshNow(MON, {unlessPaused: true}); await p.refreshNow('/api/ideas/picks', {unlessPaused: true}); await flush();
-  assert.deepEqual(calls, [MON], 'the CRITICAL source is woken by its event; the others wait for the tab to come back');
-  calls.length = 0;
-  p.setPushHealthy(false);                                             // stream lost while hidden: the safety source polls again
-  await flush();
-  for (let i = 0; i < 6; i += 1) { c.advance(5000); await flush(); }
-  assert.ok(calls.length >= 2 && calls.every(u => u === MON), calls.join(','));
 });
 
 test('events: ONE connection for every listener and facade; frames reach all; the last one out closes it', () => {
@@ -169,26 +111,3 @@ test('events: a stream the browser gave up on is retried 3 s, 6 s, ... later; pa
   made[3].emit('change', 'y');
   assert.deepEqual(got, ['x', 'y']);
 });
-
-test('poller: refreshNow(url, {unlessPaused}) skips a hidden-paused source; refreshAll loads every live source once', async () => {
-  const c = clock(), calls = [];
-  const document = {hidden: false, addEventListener() {}};
-  const p = create({...c, document, fetch: async url => { calls.push(url); return {ok: true, json: async () => ({url})}; }});
-  const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
-  p.subscribe('/a', 15000, () => {});
-  p.subscribe('/b', 60000, () => {});
-  p.subscribe('/c', 15000, () => {}, null, {whileHidden: true});
-  await flush(); assert.deepEqual(calls.sort(), ['/a', '/b', '/c']);
-  calls.length = 0;
-  await p.refreshAll(); await flush();
-  assert.deepEqual(calls.sort(), ['/a', '/b', '/c']);
-  document.hidden = true; calls.length = 0;
-  c.advance(15000); await flush();               // /a pauses, /c (whileHidden) keeps polling
-  calls.length = 0;
-  await p.refreshNow('/a', {unlessPaused: true}); await p.refreshNow('/c', {unlessPaused: true}); await flush();
-  assert.deepEqual(calls, ['/c']);
-  calls.length = 0;
-  await p.refreshAll(); await flush();
-  assert.deepEqual(calls, ['/c']);
-});
-

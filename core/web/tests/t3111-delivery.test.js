@@ -7,7 +7,6 @@ import {soundsToPlay, handledIds} from '@/components/alerts-global/model';
 import {createShellSound} from '@/components/alerts-global/coordinator';
 import fx from '@/components/alerts-global/fx';
 
-const V = require('../lib/desk-logic/desk-view.js');
 const REVIEW = require('../lib/desk-logic/desk-review.js');
 const deskPoll = require('../lib/desk-logic/desk-poll.js');
 
@@ -106,27 +105,3 @@ describe('a release while a tab is open', () => {
   });
 });
 
-describe('words', () => {
-  it('no alert is called shown: a Desk model listing a row is no proof a person saw it', () => {
-    const lanes = [{id: 'decide', cappedEvents: [9], rows: [{kind: 'idea', src: {event_id: 'x'}}]}];
-    const rows = [{alerts: [{tier: 'critical', ids: ['c1']}, {tier: 'action', ids: ['a1']}]}];
-    expect(V.displayMarks({lanes, rows, flood: null})).toEqual({collapsed: [], capped: ['9']});
-    expect(V.displayMarks({lanes, rows, flood: {groups: []}})).toEqual({collapsed: ['a1'], capped: ['9']});
-    const row = {event_at: '2026-11-06T05:00:00Z', tier: 'action', event_type: 'NEW_IDEA', name: 'X', summary: 's', acked: true};
-    const text = JSON.stringify(REVIEW.alertsView({count: 1, items: [row, {...row, acked: false}]}, null));
-    expect(text).toMatch(/seen/);
-    expect(text).toMatch(/no one marked it seen/);
-    expect(text).not.toMatch(/[Ss]hown/);
-  });
-  it('the day\'s story: what fired, what it did on paper (labelled), why it was held', () => {
-    const view = REVIEW.dayStoryView({ledger_built_at: null, ideas: [{contract: 'X NOV 100 CE', fired: [{kind: 'NEW_IDEA', at: '2026-11-06T04:30:00Z'}],
-      paper: {status: 'CLOSED', last_event: 'TARGET_3_HIT', net_r: null}, held: {ready: false, words: 'idea type not proven on paper', reason: 'Not proven yet'}}]});
-    const row = view.blocks[0].rows[0];
-    expect(row[0]).toBe('10:00');
-    expect(row[1]).toBe('X NOV 100 CE');
-    expect(row[3]).toMatch(/\(paper\)$/);
-    expect(row[4]).toBe('idea type not proven on paper');
-    expect(view.status).toMatch(/simulated/);
-    expect(REVIEW.dayStoryView({ideas: []}).blocks[0].t).toBe('empty');
-  });
-});

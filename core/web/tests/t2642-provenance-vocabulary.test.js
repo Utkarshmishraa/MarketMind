@@ -43,8 +43,6 @@ describe('T-2642 the one provenance vocabulary', () => {
     expect(simulationLabel('LIVE')).toBe('LIVE-DATA PAPER OUTCOME');
     expect(simulationLabel('REPLAY')).toBe('HISTORICAL REPLAY');
     expect(replayNote({at: 1762248780, what: 'ENTRY', symbol: 'INFY', contract: null})).toMatch(/^HISTORICAL REPLAY · /);
-    const R = require('../lib/desk-logic/desk-review.js');
-    expect(R.testDayBanner({session: '2026-11-03'}, Date.parse('2026-11-03T04:00:00Z'))).toContain('(HISTORICAL REPLAY)');
   });
 });
 

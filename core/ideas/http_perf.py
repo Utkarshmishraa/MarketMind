@@ -177,8 +177,7 @@ def etag_matches(if_none_match: str | None, etag: str | None) -> bool:
 # carries, which the Desk counts from itself) and the cache-read word (`read`, which only feeds `state`, still hashed).
 # Every other byte is hashed, so a changed row, state, price or count is a 200.
 VERSIONED_READS = {"/api/ideas/list": "ideas", "/api/ideas/inbox": "inbox",
-                   "/api/ideas/alerts/history": "alerts-history",
-                   "/api/ideas/session-outcomes": "outcomes"}
+                   "/api/ideas/alerts/history": "alerts-history"}
 READ_INSTANT_KEYS = ("as_of",)
 QUOTE_AGE_KEYS = ("age_s", "cache_age_s", "read")
 # T-1564: a repeat read naming the last ETag is answered 304 WITHOUT running the handler while the store's write
@@ -194,8 +193,7 @@ _READ_MEMO_MAX = 256
 # plus `delta` = {base, cursor, id, changed: the rows that are new or differ (same rule as the ETag: a display-quote age
 # alone is no change), removed: the row ids that left, order: every row id in the new order}. An unknown or expired cursor
 # is answered with the whole body (the client then reloads in full). The rows are keyed by the field named here.
-DELTA_READS = {"/api/ideas/list": "idea_id", "/api/ideas/inbox": "event_id",
-               "/api/ideas/session-outcomes": "idea_id"}
+DELTA_READS = {"/api/ideas/list": "idea_id", "/api/ideas/inbox": "event_id"}
 DELTA_ROWS = "items"
 DELTA_KEEP = 8          # cursors kept per query (a tab that missed a few changes still gets a delta)
 _DELTA_QUERIES_MAX = 64

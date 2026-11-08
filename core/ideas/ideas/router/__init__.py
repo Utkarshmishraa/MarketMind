@@ -54,7 +54,7 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     def on_change(body: dict) -> None:
         """T-586 change hint (writer thread): drop the detail reads it may have changed."""
         kind, ids = body.get("type"), set(body.get("ids") or ())
-        if kind in ("alert_acked", "nifty_context_recorded", "monitor_changed", "observed_changed"):   # T-2616: observed board only
+        if kind in ("alert_acked", "monitor_changed", "desk_view_changed"):
             return                                  # none enters an inbox row's annotation (T-1380: our own push)
         if body.get("truncated") or not ids or kind in ("position_changed", "quote_freshness_changed"):
             drop_details()                          # sizing, risk day and exposure read your positions
@@ -169,4 +169,5 @@ def build_router(config, service: IdeasService, live: IdeaStore) -> APIRouter:
     for group in (idea_lists, idea_review, inbox_reads, inbox_decisions, config_personal, monitor_view, links,
                   process_notes, paper_today_view):
         group.register(router, ctx)
+    router.monitor_snapshot = ctx.monitor_snapshot   # T-3266: the Desk view's one source (api.py)
     return router

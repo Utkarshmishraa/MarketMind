@@ -5,7 +5,6 @@
 import { describe, expect, it } from 'vitest';
 import { isHoldingsSale, rowChip, rowView } from '../components/personal/model.js';
 import { mapKiteHoldings, soldText } from '../components/portfolio/model.js';
-import DESK_FMT from '../lib/desk-logic/desk-format.js';
 
 const NOW = Date.parse('2026-10-29T05:00:00Z');   // 10:30 IST, fixed clock
 const SALE = { id: 'de2f56b38fe9', tradingsymbol: 'JPL', name: 'JPL', kind: 'EQUITY', product: 'CNC', side: 'BUY',
@@ -21,7 +20,6 @@ describe('T-2389 a sale from holdings on Trades and the Desk', () => {
     const view = rowView({ kind: 'closed', p: SALE }, { now: NOW });
     expect(view.metricValue).toBe(1790.12);
     expect(view.sub).toBe('sold from holdings 10:15 · net');
-    expect(DESK_FMT.reviewLines(SALE.review).badge).toEqual({ text: 'SOLD FROM HOLDINGS', tone: 'mute' });
   });
 
   it('a closed trade of any other kind keeps its own chip', () => {

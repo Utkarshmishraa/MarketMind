@@ -7,6 +7,13 @@ class Node {
     this.childNodes = []; this.parentNode = null; this.attributes = {}; this.style = {}; this.namespaceURI = 'http://www.w3.org/1999/xhtml';
   }
   get firstChild() { return this.childNodes[0] || null; }
+  get children() { return this.childNodes.filter((n) => n.nodeType === 1); }
+  /** the nearest ancestor-or-self with a '#id' selector's id (the only form the app's pages ask for); else null */
+  closest(sel) {
+    const id = /^#([\w-]+)$/.exec(String(sel))?.[1];
+    for (let n = this; n && id; n = n.parentNode) if (n.attributes?.id === id) return n;
+    return null;
+  }
   get lastChild() { return this.childNodes[this.childNodes.length - 1] || null; }
   get nextSibling() { const s = this.parentNode?.childNodes; return s ? s[s.indexOf(this) + 1] || null : null; }
   appendChild(n) { n.parentNode?.removeChild(n); this.childNodes.push(n); n.parentNode = this; return n; }
@@ -24,6 +31,19 @@ class Node {
   focus() {}
   get textContent() { return this.nodeType === 3 ? this.nodeValue : this.childNodes.map((c) => c.textContent).join(''); }
   set textContent(v) { this.childNodes = []; if (v) this.appendChild(this.ownerDocument.createTextNode(String(v))); }
+  /** the first descendant matching '[attr]' or '[attr="value"]' (the forms the pages ask for); else null */
+  querySelector(sel) {
+    const m = /^\[([\w-]+)(?:="([^"]*)")?\]$/.exec(String(sel));
+    const find = (n) => {
+      for (const c of n.childNodes) {
+        if (c.nodeType === 1 && m && c.hasAttribute(m[1]) && (m[2] === undefined || c.getAttribute(m[1]) === m[2])) return c;
+        const hit = find(c);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    return find(this);
+  }
   querySelectorAll(sel) {
     const m = /^\[([\w-]+)\]$/.exec(sel);
     const out = [];

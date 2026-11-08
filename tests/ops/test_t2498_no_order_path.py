@@ -67,7 +67,7 @@ def test_no_kite_client_sends_a_write_to_an_order_path():
 def test_the_guard_sees_every_service_and_the_new_ask_code():
     scanned = {rel.as_posix() for rel, _ in _sources()}
     for must in ("core/broker/src/services/trade_journal.py", "core/market_data/kite.py", "core/collector/collector.py",
-                 "core/ideas/ask_evidence_router.py", "core/ideas/desk_ai_router.py",
+                 "core/ideas/ask_evidence_router.py",
                  "ai/src/aiad/api/app.py", CALCULATION_FILE, "ai/src/aiad/intelligence/ask.py", "core/web/middleware.js"):
         assert must in scanned, must
 

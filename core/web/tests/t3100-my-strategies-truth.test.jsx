@@ -4,7 +4,7 @@ import {registerCards} from '../components/backtesting/StrategyRegister.jsx';
 import {cellFigures} from '../components/paper-ledger/paper-board.js';
 import {timeframeRow} from '../components/backtesting/tuning-progress.js';
 import {registerView} from '../lib/strategy-register.js';
-import {REVIEW} from '../components/desk/desk-core';
+import {REVIEW} from '../lib/desk-shared.js';
 
 // T-3100 / T-3101 (owner 6 Nov 2026): "why many says not tested and watch only", "Gate HOLD Rule
 // equity-breakout-v1@33c10b48900f: why?", "why it shows nothing are you not running it daily?". SIMULATED fixtures,

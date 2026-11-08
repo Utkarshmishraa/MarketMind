@@ -6,7 +6,7 @@
 import {useQuery} from '@tanstack/react-query';
 import {Chip} from '@/components/ui';
 import {getJson} from '@/lib/get-json';
-import {deskApi} from '@/components/desk/desk-reads';
+import {deskApi} from '@/lib/desk-shared';
 import {countText, figureText, rText, rangeText, toneOf} from './setup-test';
 import own from './SetupTest.module.css';
 

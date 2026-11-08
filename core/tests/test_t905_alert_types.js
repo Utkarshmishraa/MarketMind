@@ -7,7 +7,6 @@ const path = require('node:path');
 const {test} = require('node:test');
 const dashboard = path.join(__dirname, '../web/lib/desk-logic');
 const fx = require(path.join(dashboard, 'alerts-fx.js'));
-const M = require(path.join(dashboard, 'desk-model.js'));
 const YAML = fs.readFileSync(path.join(__dirname, '../config/alerts.yaml'), 'utf8');
 const NOW = Date.parse('2026-10-17T10:30:00+05:30');
 
@@ -45,10 +44,6 @@ test('no retired type has an effect, and no retired type is a live tier', () => 
     assert.equal(fx.CONFIG.alert_types[t], undefined, `${t} is retired: no sound, banner or flash`);
     assert.ok(![...CRITICAL, ...ACTION, ...IDEA_ACTION].includes(t), `${t} is retired and also in a tier`);
   }
-});
-
-test('desk-model RETIRED_ALERT_TYPES equals alerts.yaml retired.events (one list)', () => {
-  assert.deepEqual([...M.RETIRED_ALERT_TYPES].sort(), [...RETIRED].sort());
 });
 
 test('a held MIA idea that hits TIME_EXIT / EXPIRY_EXIT sounds, banners and flashes like a plan exit', () => {

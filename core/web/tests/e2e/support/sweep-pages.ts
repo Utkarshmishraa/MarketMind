@@ -120,11 +120,11 @@ export const PAGES: {name: string; path: string; when: Date | string | number; m
   }})),
   ...['/system', '/system?view=jobs', '/system?view=storage', '/system?view=kite', '/system?view=settings', '/system?tab=ai']
     .map(path => ({name: `System ${path}`, path, when: SHELL_NOW, mock: mockSystem})),
-  // T-1645: the Desk is the React Desk (the framed one only at ?desk=old until the 26 Oct live check): an empty SIMULATED
-  // monitor (no rows), every other Desk read left to the safety net (unavailable), as a quiet start of day
+  // T-3266: the Desk is its one view read: an empty SIMULATED view (no rows), as a quiet start of day
   {name: 'Desk', path: '/orchestrator', when: SHELL_NOW, mock: async page => {
     await mockShell(page);
-    await page.route(u => u.pathname.endsWith('/api/ideas/monitor'), r => r.fulfill(json({alerts: [], active: [], queue: {items: []}, view: 'desk'})));
+    await page.route(u => u.pathname.endsWith('/api/ideas/desk/view'), r => r.fulfill(json({view: 'desk', version: 'sim-0', rows: [],
+      parts: {ideas: {state: 'ok'}, positions: {state: 'ok'}, alerts: {state: 'ok'}}, day: {text: 'No setups today yet.'}})));
   }},
 ];
 

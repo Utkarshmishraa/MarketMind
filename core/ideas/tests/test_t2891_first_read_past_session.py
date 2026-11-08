@@ -21,9 +21,9 @@ from backtest.core import load_config, recorded
 from backtest.core.coverage import holds_session
 from backtest.core.data import Cache
 from ideas import clock as clk
+from ideas import session_outcomes_inputs as soi
 from ideas import day_review as dr
 from ideas import day_review_router
-from ideas import session_outcomes_router as sor
 from ideas.tests.test_t1594_day_review import AFTER_CLOSE, NEXT_0915, ist, session, stores  # noqa: F401
 from ideas.tests.test_t236_session_outcomes import DAY
 from ideas.tests.test_t2891_settled_session_reads import _stamps, counting_build
@@ -125,7 +125,7 @@ def test_fill_keeps_earlier_sessions_off_market_once_and_builds_nothing_in_sessi
 def test_the_default_read_fills_earlier_sessions_off_the_event_loop(tmp_path, monkeypatch):
     s = session(tmp_path)
     ledger, marks = stores(tmp_path)
-    monkeypatch.setattr(sor, "_costs", lambda: None)
+    monkeypatch.setattr(soi, "outcome_costs", lambda: None)
     filled, loop_thread = [], []
 
     def fill(_store, _ledger, _marks, latest, costs_cfg=None):

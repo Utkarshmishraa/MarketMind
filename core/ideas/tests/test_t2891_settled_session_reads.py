@@ -16,9 +16,9 @@ import httpx
 from fastapi import FastAPI
 
 from ideas import clock as clk
+from ideas import session_outcomes_inputs as soi
 from ideas import day_review as dr
 from ideas import session_outcomes as so
-from ideas import session_outcomes_router as sor
 from ideas.tests.test_t1594_day_review import NEXT, NEXT_0830, NEXT_0915, AFTER_CLOSE, _gate_advisory, session, stores  # noqa: F401
 from ideas.tests.test_t236_session_outcomes import ACT, DAY, T1, make
 
@@ -79,38 +79,6 @@ def test_session_version_moves_on_a_change_of_that_session_only(tmp_path):
     assert s.session_version(DAY.isoformat()) == before          # a write of another session: same stamp
     s.save_ideas([make("LATE", [ACT, T1], "ACTIVE")])
     assert s.session_version(DAY.isoformat()) != before
-
-
-def test_settled_session_outcomes_are_kept_across_unrelated_writes(tmp_path, monkeypatch):
-    s = session(tmp_path)
-    calls = counting_build(monkeypatch)
-
-    async def positions(url):
-        return [], None
-    monkeypatch.setattr(sor, "_positions", positions)
-    monkeypatch.setattr(sor, "_costs", lambda: None)
-    version = {"v": 1}
-    app = FastAPI()
-    app.include_router(sor.build_router(store=s))
-    app.state.read_version = lambda: version["v"]
-    url = f"/api/ideas/session-outcomes?date={DAY.isoformat()}"
-
-    async def reads(mc):
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
-            first = await c.get(url)
-            assert first.status_code == 200 and len(first.json()["items"]) == 5 and len(calls) == 1
-            for n in range(5):   # writes of today move the database version; far past the 120 s stale window
-                version["v"] += 1
-                mc.advance(sor.SERVE_STALE_SECONDS + 60)
-                kept = await c.get(url)
-                assert "kept;dur=" in kept.headers["Server-Timing"] and kept.json() == first.json()
-            assert len(calls) == 1                              # old code: 6 builds
-            s.save_ideas([make("LATE", [ACT, T1], "ACTIVE")])   # that session changes: built while the read waits
-            rebuilt = await c.get(url)
-            assert len(rebuilt.json()["items"]) == 6 and len(calls) == 2
-
-    with clk.use(clk.ManualClock(NEXT_0915)) as mc:
-        asyncio.run(reads(mc))
 
 
 def _stamps(monkeypatch, value: dict) -> None:
@@ -210,7 +178,7 @@ def test_concurrent_first_reads_of_a_past_session_share_one_build(tmp_path, monk
     ledger, marks = stores(tmp_path)
     calls = counting_build(monkeypatch)
     _stamps(monkeypatch, {"v": "a"})
-    monkeypatch.setattr(sor, "_costs", lambda: None)
+    monkeypatch.setattr(soi, "outcome_costs", lambda: None)
     dr.invalidate()
     app = FastAPI()
     app.include_router(day_review_router.build_router(s, tmp_path / "i.sqlite3", ledger=ledger, feedback=marks))
@@ -254,11 +222,3 @@ def test_bar_sources_use_the_own_process_and_a_failure_answers_from_this_thread(
     _bar_source_seams(tmp_path, monkeypatch, broken)
     assert dr.bar_sources(["A"], DAY) == {"from": "this thread"}
 
-
-def test_today_still_uses_the_database_version(tmp_path, monkeypatch):
-    s = session(tmp_path)
-    with clk.use(clk.ManualClock(AFTER_CLOSE)):
-        assert sor._settled_stamp(s, DAY) is None and sor._settled_stamp(s, None) is None
-    with clk.use(clk.ManualClock(NEXT_0915)):
-        assert sor._settled_stamp(s, DAY)[0] == DAY.isoformat()
-        assert sor._settled_stamp(object(), DAY) is None

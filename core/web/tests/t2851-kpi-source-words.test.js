@@ -12,7 +12,6 @@ const TEXT_FIELDS = ['source', 'reason', 'change', 'help', 'unit'];
 
 async function strips() {
   const {dashboardKpis} = await import('../components/dashboard/template.js');
-  const {deskKpis} = await import('../components/desk/desk-kpis.js');
   const {tradesKpis, historyKpis} = await import('../components/personal/trades-kpis.jsx');
   const {holdingsKpis} = await import('../components/portfolio/holdings-template.jsx');
   const {optionsKpis} = await import('../components/market-insight/options-model.js');
@@ -25,15 +24,11 @@ async function strips() {
   const oi = {timestamp: '2026-11-05T09:04:00+05:30', atm_strike: 24400, expiry: '2026-11-11', pcr: 1.1,
     walls: {support_strike: 24000, support_strength: 'STRONG', resistance_strike: 25000, resistance_strength: 'WEAK'},
     straddle: {combined_premium: 210, decay_pct: 3, status: 'OK', atm_strike: 24400}};
-  const phase = {id: 'pre', beforeOpen: true, foOpen: '09:15', foOpenAt: Date.parse('2026-11-05T09:15:00+05:30')};
   const story = {key: 'a', publishedAt: '2026-11-05T08:30:00+05:30'};
   return {
     Dashboard: [dashboardKpis({}),
       dashboardKpis({breadth: {advances: 30, declines: 20, quoted: 50}, sectors: [{label: 'Banks', avg: 1}], trend: {value: 'Up'},
         news: {available: true, count: 1, named: ['INFY'], symbols: ['INFY']}, indexAsOf: '2026-11-05T09:04:00+05:30'})],
-    Desk: [deskKpis({lanes: []}, {}, NOW), deskKpis({lanes: [], phase}, {}, NOW),
-      deskKpis({lanes: [], phase: {id: 'live'}}, {monitor: {alert_stats: {}}, watch: {}, at: {monitor: NOW, watch: NOW}}, NOW),
-      deskKpis({lanes: [], phase: {id: 'live'}}, {monitor: {}, err: {watch: 'timeout'}, at: {monitor: NOW}}, NOW)],
     Trades: [tradesKpis({day: null, strip: null, lanes: null, ctx: {}, riskDay: null, loading: true}),
       tradesKpis({day, strip: {lastSync: '2026-11-05T09:04:00+05:30'}, lanes, ctx: {}, loading: false}),
       historyKpis({lanes, ctx: {}, range: {from: '2026-10-26', to: '2026-10-30'}, loading: false})],

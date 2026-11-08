@@ -2,7 +2,6 @@
 // no status filter. Only a live idea draws its levels; an ended idea's lines go, unless the screen was opened on that idea,
 // where they say it has ended. And the word "invalidation" is gone from Trades and the Desk: one plain name, one copy.
 // Fails on the old code: every status drew, and the old words below. SIMULATED ideas, no clock.
-import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';
 import {ideaIsLive, ideaLevelsFor} from '@/lib/chart-history';
 import {paneLevels} from '../components/chart/pairing';
@@ -12,8 +11,6 @@ import { tradeLines } from '../components/chart/trade-marks';
 import {priceLadder} from '../components/personal/plain';
 import {ruleLevels} from '../components/personal/model';
 import {plainCode, plainText, ruleStopOn} from '../lib/ui-core/plain-words.js';
-
-const {entryAlertsView} = createRequire(import.meta.url)('../lib/desk-logic/entry-alert-view.js');
 
 const option = (status, over = {}) => ({idea_id: `SIM-${status}`, symbol: 'BANKNIFTY', kind: 'OPTION', status, entry: 120, stop: 90, targets: [150], underlying_invalidation: 57592.35,
   underlying_price: 57700, contract: {tradingsymbol: 'BANKNIFTY26NOV57700CE', strike_display: '57700', option_type: 'CE', display_name: 'SIMULATED BANKNIFTY 57700 CE'}, ...over});
@@ -85,12 +82,6 @@ describe('T-3080 one plain name, no "invalidation" on Trades or the Desk', () =>
   });
   it('the trade file reads the level from the server field under its own name', () => {
     expect(ruleLevels(leg).invalidation).toBe(56900);
-  });
-  it('the entry alert line says Idea stop', () => {
-    const view = entryAlertsView({items: [{decision: 'ALERT_CE', risk: {status: 'ALLOWED'}, decision_id: 'SIM', created_at: '2026-11-06T04:30:00Z', trade_setup: {provider_symbol: 'SIM', underlying: 'NIFTY', option_type: 'CE',
-      strike: 25000, expiry: '2026-11-17', entry_trigger_level: 25010, underlying_invalidation: 24900}}]});
-    expect(view.rows[0].line).toContain('Idea stop: 24900');
-    expect(view.rows[0].line).not.toMatch(inv);
   });
   it('the server words on screen become plain: the sizing sentence, the code and the field', () => {
     expect(plainText('the larger of the premium-stop loss and the modelled invalidation loss (IV held at entry)')).not.toMatch(inv);

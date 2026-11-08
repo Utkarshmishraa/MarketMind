@@ -9,7 +9,7 @@ import {useEffect, useRef, useState} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {Chip, PageLayout} from '@/components/ui';
 import {getJson} from '@/lib/get-json';
-import {deskApi} from '@/components/desk/desk-reads';
+import {deskApi} from '@/lib/desk-shared';
 import {STATE_WORDS, clone, compareChoices, countText, figureText, getAt, heldWords, inUse, isOpen, lineFacts, loosePlaces, numberOf,
   problemFor, rText, rangeText, readAnswer, rupeeText, setAt, toneOf} from './setup-test';
 import IdeaChart from './IdeaChart';
