@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import uuid
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import unquote
@@ -154,6 +155,14 @@ def test_open_levels_once_events_deduped_and_delivered(setup):
     assert day["trades_taken"] == 0 and day["daily_loss_rupees"] == 0
 
 
+def stored_idea_link(repo, position_id: str, action: str, idea_id: str | None = None) -> None:
+    """A link event the owner recorded before the link route was retired (owner 9 Nov 2026): stored rows stay read."""
+    with repo.connect() as conn:
+        conn.execute("INSERT INTO personal_idea_link_events(event_id, position_id, action, idea_id, recorded_at) "
+                     "VALUES (?,?,?,?,?)", (uuid.uuid4().hex, position_id, action, idea_id,
+                                           datetime.now(timezone.utc).isoformat()))
+
+
 def test_carry_outcome_and_user_idea_link_survive_tracker_restart(setup):
     tracker, upstream, repo = setup
     run(sync(upstream, tracker, NOW))
@@ -166,7 +175,7 @@ def test_carry_outcome_and_user_idea_link_survive_tracker_restart(setup):
                               "reason": None}
     with repo.connect() as conn:
         tracker._save(conn, position, NOW)
-    tracker.record_idea_link(position["id"], {"action": "LINK", "idea_id": "idea-fixture"})
+    stored_idea_link(repo, position["id"], "LINK", "idea-fixture")
 
     restarted = PersonalTracker(repo, tracker.cfg)
     item = restarted.positions(NOW, "all")["items"][0]

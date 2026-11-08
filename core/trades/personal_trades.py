@@ -17,7 +17,6 @@ import asyncio
 import httpx
 import json
 import shared.session
-import uuid
 from datetime import date, datetime, time, timezone
 from hashlib import sha256
 from shared.contracts.event_kinds import STOP_HIT_KINDS, target_number
@@ -277,27 +276,6 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
         with self.repo.connect() as conn:
             return {"events": self._events_by_id(conn, ids), "links": self._idea_links_by_id(conn, ids),
                     "matches": idea_match.matches_for(conn, ids)}
-
-    def record_idea_link(self, position_id: str, body: dict) -> dict | None:
-        """Record the user's explicit personal-trade link to an idea; this is annotation only."""
-        action = str(body.get("action") or "").upper()
-        if action not in ("LINK", "UNLINK"):
-            raise ValueError("action must be LINK or UNLINK")
-        idea_id = str(body.get("idea_id") or "").strip() or None
-        if action == "LINK" and (not idea_id or len(idea_id) > 120):
-            raise ValueError("idea_id is required for a link and must be at most 120 characters")
-        if action == "UNLINK":
-            idea_id = None
-        self.initialize()
-        with self.repo.connect() as conn:
-            if not conn.execute("SELECT 1 FROM personal_positions WHERE id=?", (position_id,)).fetchone():
-                raise LookupError("personal trade not found")
-            conn.execute("INSERT INTO personal_idea_link_events(event_id, position_id, action, idea_id, "
-                         "recorded_at) VALUES (?,?,?,?,?)",
-                         (uuid.uuid4().hex, position_id, action, idea_id, _iso(datetime.now(timezone.utc))))
-            idea_match.forget(conn, position_id)   # T-2512: the owner's link is recorded on the leg at the next pass
-        self._shared_positions.clear()   # T-2258: the new link is in the next service read
-        return self.idea_link_for(position_id)
 
     async def match_ideas(self, now: datetime) -> int:
         """T-2512: record the idea each leg came from (trades/idea_match.py: the rule, the window, the backfill). Every

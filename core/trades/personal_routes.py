@@ -71,18 +71,6 @@ def personal_router(tracker: PersonalTracker) -> APIRouter:
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
-    @router.post("/api/trades/personal/positions/{position_id}/idea-link")
-    async def personal_idea_link(position_id: str, body: dict = Body(...)) -> dict[str, Any]:
-        """Store or remove the user's annotation linking a personal position to an idea; no trade action occurs."""
-        try:
-            out = await asyncio.to_thread(tracker.record_idea_link, position_id, body)
-            tracker.changed("plan")
-            return out
-        except LookupError as exc:
-            raise HTTPException(404, str(exc)) from exc
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
-
     @router.post("/api/trades/personal/sync")
     async def personal_sync() -> dict[str, Any]:
         """Force one read (cross-site guard applies; rate-limited by PERSONAL_SYNC_MIN_SECONDS)."""

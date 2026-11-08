@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 import httpx
 import pytest
 
+from trades.tests.test_personal_trades import stored_idea_link
 from trades import analytics, idea_match, view_results
 from trades.personal_trades import PersonalConfig, PersonalTracker
 from trades.storage import TradeRepository
@@ -162,17 +163,16 @@ def test_tracker_writes_nothing_when_the_ideas_read_fails(tmp_path):
     assert _rows(t) == {}, "an unreachable ideas service is never an Own call"
 
 
-def test_owner_unlink_wins_and_a_new_link_is_recorded_again(tmp_path):
+def test_a_stored_owner_unlink_or_link_wins_over_the_rule(tmp_path):
     t = _tracker(tmp_path, {"2026-10-29": [_idea("i1", SHOWN), _idea("i2", SHOWN - timedelta(minutes=5),
                                                                      family="VWAP_RECLAIM")]})
     _store_leg(t, "p1", SHOWN + timedelta(minutes=3))
-    t.record_idea_link("p1", {"action": "UNLINK"})
+    _store_leg(t, "p2", SHOWN + timedelta(minutes=3))
+    stored_idea_link(t.repo, "p1", "UNLINK")
+    stored_idea_link(t.repo, "p2", "LINK", "i2")
     asyncio.run(t.match_ideas(SHOWN + timedelta(hours=1)))
     assert (_rows(t)["p1"]["state"], _rows(t)["p1"]["basis"]) == ("OWN_CALL", "USER_UNLINK")
-    t.record_idea_link("p1", {"action": "LINK", "idea_id": "i2"})
-    assert _rows(t) == {}, "the owner's link clears the recorded match"
-    asyncio.run(t.match_ideas(SHOWN + timedelta(hours=1)))
-    assert (_rows(t)["p1"]["idea_id"], _rows(t)["p1"]["basis"]) == ("i2", "USER_LINK")
+    assert (_rows(t)["p2"]["idea_id"], _rows(t)["p2"]["basis"]) == ("i2", "USER_LINK")
 
 
 # ── the read model: net per idea type on the one P&L basis ────────────────────────────────────────────────────────
