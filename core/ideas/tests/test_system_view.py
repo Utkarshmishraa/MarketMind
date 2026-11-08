@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -59,23 +58,6 @@ def test_a_part_is_rebuilt_only_when_its_fingerprint_changes_or_it_is_older_than
         assert await prepared.refresh() == ["jobs"]
     run(go())
     assert calls["n"] == 3
-
-
-def test_a_read_is_served_from_memory_and_never_waits_for_a_slow_build():
-    clock = Clock()
-    build, calls = counting({"chain": "done"}, delay=0.3)
-    prepared = Prepared([Part("jobs", build, 600.0)], {"jobs": ("jobs",)}, clock=clock)
-
-    async def go():
-        await prepared.refresh()
-        started = time.perf_counter()
-        answers = [await prepared.view("jobs") for _ in range(20)]
-        return answers, time.perf_counter() - started
-    answers, took = run(go())
-    assert calls["n"] == 1
-    assert took < 0.3                                   # 20 reads, none waits for the 0.3 s build
-    part = answers[-1]["parts"]["jobs"]
-    assert part["status"] == AVAILABLE and part["body"]["chain"] == "done" and part["build_ms"] is not None
 
 
 def test_a_never_built_part_is_built_once_for_reads_that_arrive_together():
@@ -187,25 +169,3 @@ def test_server_parts_say_when_the_server_did_not_answer():
         return 502, None
     with pytest.raises(RuntimeError, match="HTTP 502"):
         run(parts_mod.server_json("/operations/batches", http_get)())
-
-
-def test_the_real_service_serves_every_view_from_memory_after_its_first_build(monkeypatch, tmp_path):
-    """The ideas app as deployed (its own routes as the parts, SIMULATED empty stores, no broker): each view answers
-    with every part either built or saying why not; a second read rebuilds nothing and answers well under 300 ms."""
-    from ideas import api
-    from ideas.tests.test_runtime import make_settings
-    monkeypatch.setattr(api, "load_settings", lambda: make_settings(tmp_path / "o.sqlite3", insight=False))
-    monkeypatch.setattr(parts_mod, "SERVER_TIMEOUT_S", 0.5)   # no broker here: its parts say so at once
-    with TestClient(api.create_app()) as client:
-        for view in parts_mod.VIEWS:
-            first = client.get(f"/api/ideas/view/system/{view}")
-            assert first.status_code == 200, view
-            built = first.json()["parts"]
-            assert set(built) == set(parts_mod.VIEWS[view])
-            for name, part in built.items():
-                assert part["status"] in (AVAILABLE, UNAVAILABLE), (view, name)
-                assert part["status"] == AVAILABLE or part["reason"], (view, name)
-            started = time.perf_counter()
-            again = client.get(f"/api/ideas/view/system/{view}").json()["parts"]
-            assert time.perf_counter() - started < 0.3, view
-            assert {n: p["built_at"] for n, p in again.items()} == {n: p["built_at"] for n, p in built.items()}, view

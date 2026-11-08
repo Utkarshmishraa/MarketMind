@@ -11,14 +11,15 @@ The broker's job list (news, fill capture) is read from the broker inside the st
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 import httpx
 
-from ideas.clock import IST
 from ideas.system_view.prepared import Part, Prepared
+# a prepared build is the service's own cache build, no user's wait: tagged like the start-up warm so the read-time
+# judgements (slow list, restart measure) leave it out
+from shared.observability.client import STARTUP_WARM_CALLER as BUILD_CALLER
 
 # the views and their parts (the page reads one view per tab)
 VIEWS: dict[str, tuple[str, ...]] = {
@@ -50,9 +51,6 @@ ROUTES: dict[str, tuple[str, float]] = {
 # for them again at once after its own write; every other part waits for its data to change
 REBUILDABLE = frozenset({"switches", "alert_cap", "day_loss", "restarts", "board"})
 SERVER_TIMEOUT_S = 6.0
-# a prepared build is the service's own cache build, no user's wait: tagged like the start-up warm so the read-time
-# judgements (slow list, restart measure) leave it out
-from shared.observability.client import STARTUP_WARM_CALLER as BUILD_CALLER   # noqa: E402
 
 
 def mtime(path: str | os.PathLike | None) -> int | None:
@@ -86,23 +84,10 @@ def server_json(path: str, http_get: Callable | None = None) -> Callable[[], Awa
     return read
 
 
-def jobs_fingerprint(operations: Any = None, ban_store: Any = None,
-                     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> Callable[[], tuple]:
-    """What changes when a job ends: the state file, the chain summary, the newest incident, today's ban list."""
-    def mark() -> tuple:
-        from jobs.chain import chain_dir
-        from jobs.jobs import load_settings
-        settings = load_settings()
-        day = now().astimezone(IST).date()
-        newest = None
-        if operations is not None:
-            from ideas.batch_health import WORKER_INCIDENT_EVENTS
-            from ideas.operations import BATCH_ALERT_EVENTS
-            rows = operations.events((*BATCH_ALERT_EVENTS, *WORKER_INCIDENT_EVENTS), limit=1)
-            newest = rows[0].get("timestamp") if rows else None
-        ban = bool(ban_store.loaded(day)) if ban_store is not None else None
-        return (day.isoformat(), mtime(settings.state_file), mtime(chain_dir(settings) / "latest.json"), newest, ban)
-    return mark
+def jobs_fingerprint(operations: Any = None, ban_store: Any = None) -> Callable[[], tuple]:
+    """What changes when a job ends (batch_health.state_fingerprint: the one reader of the jobs' state files)."""
+    from ideas import batch_health
+    return lambda: batch_health.state_fingerprint(operations, ban_store)
 
 
 def storage_fingerprint(state_dir: str | None = None) -> Callable[[], Any]:
