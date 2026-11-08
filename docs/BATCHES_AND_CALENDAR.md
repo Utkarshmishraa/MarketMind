@@ -135,6 +135,7 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `forward_paper_trial` | `backtest.tools.forward_paper_trial` | close + 30 min | trading days | each | 60 min | - |
 | `sandbox_candidates` | `backtest.sandbox.candidates` | close + 30 min | trading days | latest | 150 min | - |
 | `test_day_run` | `backtest.sandbox.day_runs` | close + 30 min | trading days | latest | 125 min | - |
+| `run_retention` | `backtest.sandbox.run_retention` | close + 30 min | trading days | latest | 15 min | - |
 | `user_strategies_replay` | `strategy_lab.user_replay` | close + 30 min | trading days | latest | 40 min | - |
 | `research_rules` | `backtest.research_rules` | close + 30 min | trading days | latest | 60 min | - |
 | `alert_confidence` | `ideas.alert_confidence_job` | close + 30 min | trading days | latest | 5 min | - |

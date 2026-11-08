@@ -738,6 +738,21 @@ jobs:
     config_error_exit_codes: [2]              # no runs folder configured
     require_output: false
 
+  - name: run_retention
+    # T-3112 / T-3124 (owner 6 Nov 2026: data on D: is deleted only once a verified copy is on the external drive): the
+    # Test a day and Test a setup run folders beyond what their pages list are packed into the archive outbox, and their
+    # files are removed only behind Mirror-Archive.ps1's verified external-drive receipt (backtest.sandbox.run_retention).
+    # Listed after test_day_run, so tonight's run counts among the newest. Local files only, no Kite, never an order.
+    module: backtest.sandbox.run_retention
+    args: ["night"]
+    schedule: {after_close_minutes: 30}       # in the after-close chain
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900                      # packing a run: ~4 s per 280 MB (gzip 6, measured 8 Nov on a 64 MB sample)
+    max_retries: 0                            # the next night runs it again
+    kite_heavy: false
+    require_output: false
+
   - name: user_strategies_replay
     # T-1243 (owner 22 Oct: the user's own strategies, research only): each ACTIVE user strategy (at most 5) replayed
     # once per night on the DEVELOPMENT split only (never the holdout, T-1155), each run in the trial ledger

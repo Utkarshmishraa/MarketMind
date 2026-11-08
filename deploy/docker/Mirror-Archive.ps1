@@ -15,6 +15,11 @@ back and given its receipt, so the older live days can leave the live stores too
     powershell -ExecutionPolicy Bypass -File deploy\docker\Mirror-Archive.ps1 [-Outbox <path>] [-Target E:\MarketMind-archive]
 
 Kite market data and account data only (backtest/tools/kite_archive.py writes the outbox); no news, logs or settings.
+
+T-3112 / T-3124 (owner rule 6 Nov 2026, as above): the finished Test a day and Test a setup runs that have to shrink
+are packed into the outbox as test-day=<run id>\ / setup-run=<run id>\ (core/backtest/sandbox/run_retention.py: every
+file gzip-compressed, manifest.json with each file's SHA-256). They are copied, verified and given the same receipt; the
+jobs side removes the run's files, and then the package, only behind that receipt. Never copied back from the drive.
 #>
 param(
     [string]$Outbox = '',
@@ -35,7 +40,7 @@ $drive = Split-Path -Qualifier $Target
 function Get-Hash([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLower() }
 function Get-ArchiveDays([string]$Root) {
     @(Get-ChildItem -LiteralPath $Root -Directory -ErrorAction SilentlyContinue |
-        Where-Object { ($_.Name -like 'date=*' -or $_.Name -eq 'base') -and (Test-Path -LiteralPath (Join-Path $_.FullName 'manifest.json')) } |
+        Where-Object { ($_.Name -like 'date=*' -or $_.Name -eq 'base' -or $_.Name -like 'test-day=*' -or $_.Name -like 'setup-run=*') -and (Test-Path -LiteralPath (Join-Path $_.FullName 'manifest.json')) } |
         Sort-Object Name)
 }
 function Test-ArchiveFolder([string]$Dir) {
@@ -96,6 +101,8 @@ date=YYYY-MM-DD\   one IST trading session: <dataset>.parquet (zstd) or .csv.gz,
 base\              the history held before the archive started (5-minute bars by year, daily bars, 1-minute bars by
                    month), sanitized: duplicates dropped, sorted, outside 09:15-15:30 dropped, flat zero-volume bars
                    flagged 'suspect'; prices never changed.
+test-day=<run>\    one SIMULATED Test a day run: files\<path>.gz (report, events, its sandbox copy of the decisions store)
+setup-run=<run>\   one Test a setup run (RESEARCH): files\<path>.gz (its result and charts)
 
 Open with Python (pandas.read_parquet / duckdb), DuckDB, Polars, or Excel through Power Query (Parquet connector).
 "@ | Set-Content -LiteralPath $readme -Encoding utf8

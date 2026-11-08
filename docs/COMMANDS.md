@@ -675,6 +675,12 @@ T-3101: the after-close chain's job `test_day_run` runs each trading day by itse
 daily --session <YYYY-MM-DD>`, about 27 min a day; plus one recent recorded day with no run); it fails the job with its
 reason on a failed or refused day. Tests: `backtest/tests/test_t3101_test_day_daily.py`.
 
+T-3112 / T-3124: the next chain job `run_retention` (`python -m backtest.sandbox.run_retention night`) keeps the newest 5
+listed Test a day runs whole, the other listed days with their report only, and the newest 30 Test a setup runs; an
+older run is packed into the archive outbox (`test-day=<run>` / `setup-run=<run>`), Mirror-Archive.ps1 copies and
+verifies it on E:, and only the next night, behind that receipt, are its files removed (status.json / request.json /
+archived.json stay). Tests: `backtest/tests/test_t3112_run_retention.py`, `deploy\docker\tests\Test-MirrorArchive.ps1`.
+
 ```powershell
 # 8 Nov 2026: pass --memory-budget-mb 2048 (the nightly job's value); the default 1200 aborts a full day at 09:15 (ABORTED_MEMORY_BUDGET).
 # One recorded day from its after-close volume backup (default --source local-data/volume-backup/<date>); refused

@@ -19,6 +19,16 @@ function New-Day($outbox, $name, $text, $badHash) {
     @{ files = @(@{ dataset = 'bars_1m'; file = 'bars_1m.parquet'; rows = 1; sha256 = $hash }) } | ConvertTo-Json -Depth 4 |
         Set-Content -LiteralPath (Join-Path $dir 'manifest.json') -Encoding utf8
 }
+function New-Package($outbox, $name, $rel) {
+    # T-3112 / T-3124: a run package as backtest/sandbox/run_retention.py writes it (stored files below files\)
+    $dir = Join-Path $outbox $name
+    $file = Join-Path (Join-Path $dir 'files') ($rel -replace '/', '\')
+    New-Item -ItemType Directory -Force -Path (Split-Path $file) | Out-Null
+    Set-Content -LiteralPath $file -Value "packed $name" -Encoding ascii -NoNewline
+    $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLower()
+    @{ schema = 'mm.run_archive.v1'; files = @(@{ file = "files/$rel"; path = $rel; sha256 = $hash }) } | ConvertTo-Json -Depth 4 |
+        Set-Content -LiteralPath (Join-Path $dir 'manifest.json') -Encoding utf8
+}
 function Receipt($dir) {
     $p = Join-Path $dir 'mirrored.json'
     if (Test-Path -LiteralPath $p) { return (Get-Content -LiteralPath $p -Raw | ConvertFrom-Json) }
@@ -29,6 +39,9 @@ try {
     New-Day $outbox 'date=2026-10-16' 'good day' $false
     New-Day $outbox 'date=2026-10-17' 'bad day' $true
     New-Day $target 'date=2026-10-15' 'mirrored before T-3028' $false    # on the external drive only
+    New-Package $outbox 'test-day=2026-11-02_20261102T164120Z' 'sandbox/orchestrator.sqlite3.gz'
+    New-Package $outbox 'setup-run=S20261106T120000Z' 'view.json.gz'
+    New-Package $target 'test-day=2026-10-01_20261001T120000Z' 'report.json.gz'   # removed from D: after its receipt
     & powershell -NoProfile -ExecutionPolicy Bypass -File $script -Outbox $outbox -Target $target | Out-Null
     $code = $LASTEXITCODE
     $status = Get-Content -LiteralPath (Join-Path $outbox 'mirror_status.json') -Raw | ConvertFrom-Json
@@ -47,6 +60,10 @@ try {
     $seed = Join-Path $outbox 'date=2026-10-15'
     Check ((Test-Path (Join-Path $seed 'bars_1m.parquet')) -and (Receipt $seed).seeded_from_external -eq $true) 'a day only on the target is copied back with its receipt'
     Check (Test-Path (Join-Path $target 'README.txt')) 'the README is written on the target'
+    $pkg = Join-Path $outbox 'test-day=2026-11-02_20261102T164120Z'
+    Check ((Test-Path (Join-Path $target 'test-day=2026-11-02_20261102T164120Z\files\sandbox\orchestrator.sqlite3.gz')) -and (Receipt $pkg).verified -eq $true) 'T-3112: a Test a day run package is copied with its files below files\ and gets the receipt'
+    Check (Test-Path (Join-Path $target 'setup-run=S20261106T120000Z\files\view.json.gz')) 'T-3124: a Test a setup run package is copied'
+    Check (-not (Test-Path (Join-Path $outbox 'test-day=2026-10-01_20261001T120000Z'))) 'T-3112: a run package only on the target is never copied back'
 
     # a mirrored day is not copied again
     Remove-Item -LiteralPath (Join-Path $target 'date=2026-10-16\bars_1m.parquet')
