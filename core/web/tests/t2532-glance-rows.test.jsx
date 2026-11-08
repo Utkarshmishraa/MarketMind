@@ -45,7 +45,7 @@ vi.mock('@/hooks/useUserStrategies', () => ({useStrategyCatalogue: () => read(F.
 vi.mock('@/lib/app-access', async (orig) => ({...(await orig()), useOnThisPc: () => true}));
 vi.mock('@tanstack/react-query', async (orig) => ({...(await orig()), useQuery: ({queryKey}) => {
   const key = queryKey.join('/');
-  return read(/flaws/.test(key) ? F.flaws : /alert-candidates/.test(key) ? F.candidates : /test-day-runs/.test(key) ? F.testDay : undefined);
+  return read(/flaws/.test(key) ? F.flaws : /test-day-runs/.test(key) ? F.testDay : undefined);
 }}));
 
 import BOARD_LIVE from './fixtures/t1623-board-live-24-oct.json';
@@ -133,13 +133,7 @@ F.flaws = {status: 'OK', label: 'PAPER / SIMULATED', sessions: ['2026-10-26', '2
     chains: {TAGGED: 35, CLEAR: 63, UNAVAILABLE: 2},
     unavailable_reasons: [{n: 1, reason: 'the 2026-10-26 1-minute bars of GRWRHITECH are not archived (job minute_history)'}],
     tagged: {n: 100, hits: 35, stops: 33, expired: 32, status: 'OK', hit_rate: 0.35, hit_rate_ci: [0.26, 0.45], ci_level: 0.95, net_rupees_1_lot: -42138},
-    untagged: {n: 12, hits: 5, stops: 7, expired: 0, status: 'INSUFFICIENT', min_n: 30}}],
-  candidates: {status: 'NONE_OPEN', note: 'No candidate has beaten the current rules on held-back days yet, so there is nothing to decide.'}};
-F.candidates = {label: 'REPLAY / SIMULATED', note: 'A decision is recorded only: a ticket, the gate and a deploy follow before anything live changes.',
-  candidates: [{evaluation_id: 'e1', tag: 'WICK_ACTIVATION', param: 'entry.min_body', value: 0.4, approve_allowed: false,
-    approve_blocked_reason: 'needs 30 forward paper trades before it can be approved', holdout_trades: 120,
-    result: {development: {candidate: {trades: 300, expectancy_rupees: 120}, current: {trades: 300, expectancy_rupees: -40}},
-      holdout: {candidate: {trades: 120, expectancy_rupees: 80}, current: {trades: 120, expectancy_rupees: -10}}, forward: null}}]};
+    untagged: {n: 12, hits: 5, stops: 7, expired: 0, status: 'INSUFFICIENT', min_n: 30}}]};
 F.testDay = {configured: true, label: 'TEST / HISTORICAL REPLAY (SIMULATED)', freeze: {held: false, start: '08:15', end: '15:45'}, days: ['2026-10-26'],
   runs: [{run_id: 'r1', session: '2026-10-26', state: 'FAILED', error: 'MemoryError'},
     {run_id: 'r2', session: '2026-10-23', state: 'DONE', window: {from: '09:15', to: '15:30'}, summary: {alerts: 3, watch_only: 2, status: 'CLEAR'}}]};

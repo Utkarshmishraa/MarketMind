@@ -61,7 +61,6 @@
   "/api/broker/zerodha/prices/stream",
   "/api/ideas/ai-validations",
   "/api/ideas/alert-review/board",
-  "/api/ideas/alert-review/candidates",
   "/api/ideas/ask/evidence",
   "/api/ideas/backtest/families",
   "/api/ideas/ban-list",
