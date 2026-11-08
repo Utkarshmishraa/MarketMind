@@ -1,10 +1,10 @@
 // T-3242 (owner 8 Nov 2026: "far too much text", "move the approved and live ones to the top and keep the priority"): the
-// Backtest > My strategies cards' order and short face, pure. Every figure arrives from GET /api/ideas/my-strategies and
-// /my-strategies/day; this only orders and words them. The long sentences stay reachable behind each card's Details.
+// Backtest > My strategies cards' order and short face, pure. Every figure arrives from GET /api/ideas/backtest/view/my-strategies
+// (the setups and the stored day); this only orders and words them. The long sentences stay reachable behind each card's Details.
 import {sentenceMoney, signedNumber} from '@/lib/ui-core/money.js';
 
 const GRADE_RANK = Object.freeze({PROVEN: 0, 'SMALL EDGE': 1, 'NO EDGE': 2});
-const GRADE_BADGE = Object.freeze({PROVEN: {word: 'Proven', tone: 'ok'}, 'SMALL EDGE': {word: 'Small edge', tone: 'dec'}, 'NO EDGE': {word: 'No edge yet', tone: 'act'}});
+export const GRADE_BADGE = Object.freeze({PROVEN: {word: 'Proven', tone: 'ok'}, 'SMALL EDGE': {word: 'Small edge', tone: 'dec'}, 'NO EDGE': {word: 'No edge yet', tone: 'act'}});
 const num = v => typeof v === 'number' && Number.isFinite(v);
 
 /** Live trades still needed before the forward record can move the grade (the server's sentence names it), or null. */

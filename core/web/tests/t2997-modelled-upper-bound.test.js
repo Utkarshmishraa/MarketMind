@@ -5,7 +5,7 @@
 // SIMULATED rows and payloads.
 import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';
-import {familyRows, recentOnlyRows} from '../components/backtesting/families-board';
+import {boundText} from '../components/backtesting/evidence-model';
 
 const require = createRequire(import.meta.url);
 
@@ -13,15 +13,10 @@ const WORDS = 'Modelled option prices: an upper bound (recorded prices lost ₹1
 const BOUND = {state: 'UPPER_BOUND', text: WORDS};
 
 describe('T-2997 modelled figures are labelled an upper bound', () => {
-  it('Backtest board: the modelled row carries the words, the real-price row none', () => {
-    const rows = familyRows({families: [
-      {family: 'STAGED_BREAKOUT', side: 'CE', trades: 600, expectancy_rs: 40, certification: 'NOT_CERTIFIED', upper_bound: BOUND},
-      {family: 'INTRADAY_BREAKOUT', side: 'CE', trades: 80, expectancy_rs: 20, certification: 'NOT_CERTIFIED', upper_bound: null}]});
-    const by = Object.fromEntries(rows.map(r => [r.family, r]));
-    expect(by.STAGED_BREAKOUT.bound).toBe(WORDS);
-    expect(by.INTRADAY_BREAKOUT.bound).toBeNull();
-    const recent = recentOnlyRows({recent_only_families: [{family: 'INTRADAY_BREAKDOWN', side: 'PE', trades: 162, sessions: 15,
-      expectancy_rs: 60, certification: 'NOT_CERTIFIED', upper_bound: BOUND}]});
-    expect(recent[0].bound).toBe(WORDS);
+  it('Backtest family detail: the modelled row carries the words, the real-price row none', () => {
+    // T-3273: a family's detail shows the server's words of its row (long run or recent only), the same reader
+    expect(boundText({family: 'STAGED_BREAKOUT', side: 'CE', upper_bound: BOUND})).toBe(WORDS);
+    expect(boundText({family: 'INTRADAY_BREAKOUT', side: 'CE', upper_bound: null})).toBeNull();
+    expect(boundText({family: 'INTRADAY_BREAKDOWN', side: 'PE', basis: 'RECENT_ONLY', upper_bound: BOUND})).toBe(WORDS);
   });
 });

@@ -2,7 +2,6 @@ import {describe, expect, it} from 'vitest';
 import {overallKpi, serviceCards, overallChange, overallParts} from '../components/system/system-screens';
 import {kiteAccountsKpis, kiteUseFigure} from '../components/system/kite-accounts-model';
 import {kiteUsageRows} from '../components/system/kite-usage';
-import {familyKpis, familyCards, resultWord, shortDay} from '../components/backtesting/backtest-screens';
 import {paperKpi} from '../components/paper-ledger/paper-board';
 import {newsKpis} from '../components/ai/news/news-screens';
 import {chartKpis, INDEX_PRICE_REASON} from '../components/chart/chart-kpis';
@@ -65,48 +64,6 @@ describe('System › Services and jobs (T-2507: Jobs joined it; Kite API use is 
     expect(k.accounts).toMatchObject({value: '1', change: 'Main'});
     expect(kiteUsageRows(usage).map(r => r.id)).toEqual(['quote', 'historical', 'other']);
     expect(byId(kiteAccountsKpis({state: null, usage: null, boardFailed: true, accounts: null, accountsFailed: true})).use.reason).toBe('the operations board did not answer');
-  });
-});
-
-describe('Backtest', () => {
-  const fam = (family, side, trades, rs) => ({family, side, trades, expectancy_rs: rs, t1_rate: 0.5, from_session: '2016-10-21', to_session: '2026-10-01', certification: 'NOT_CERTIFIED'});
-  const body = {state: 'OK', run: {finished_at: '2026-10-22T20:00:00Z'}, freshness: {state: 'CURRENT', stale: false, covered_through: '2026-10-21'},
-    families: [fam('A', 'CE', 10, -390), fam('B', 'PE', 5, 140), fam('C', 'CE', 0, null)]};
-  it('T-2491 / T-2507 five KPIs: Make money, Lose money, Passed all tests, Trades tested, Results as of (paper figures are Paper\'s)', () => {
-    const v = byId(familyKpis({families: body}));
-    expect(Object.keys(v)).toEqual(['made', 'lost', 'passed', 'trades', 'through']);
-    expect(Object.values(v).map(k => k.label)).toEqual(['Make money', 'Lose money', 'Passed all tests', 'Trades tested', 'Results as of']);
-    expect(v.made).toMatchObject({value: '1', unit: 'of 2', state: 'ok'});
-    expect(v.lost).toMatchObject({value: '1', unit: 'of 2', state: 'info'});   // T-1535: a past loss is a fact, not the red act-now state
-    expect(v.passed).toMatchObject({value: '0', unit: 'of 3', state: 'info'});
-    expect(v.trades).toMatchObject({value: '15', change: '2016-2026'});
-    expect(v.through).toMatchObject({value: '21 Oct', change: 'current', state: 'ok'});
-    expect(byId(familyKpis({families: {...body, state: 'OLDER_VERSION'}})).through).toMatchObject({change: 'rules changed', state: 'act'});
-  });
-  it('an unreadable result says why; a paper ledger that did not answer says so', () => {
-    expect(byId(familyKpis({families: {state: 'UNAVAILABLE', reason: 'no cache'}})).made.reason).toBe('Backtest results unavailable: no cache');
-    expect(paperKpi(null, {paper: true}).reason).toBe('the paper ledger did not answer');
-  });
-  it('T-1434 separates scored trades from the minimum sample and names the family count', () => {
-    const cells = Array.from({length: 22}, (_, i) => ({n: i < 2 ? 40 : i < 6 ? 8 : 7, status: i < 2 ? 'OK' : 'INSUFFICIENT_SAMPLE'}));
-    const kpi = paperKpi({status: 'OK', min_n: 30, cells});
-    expect(kpi).toMatchObject({value: '224', unit: 'trades', change: 'minimum 30 to judge', state: 'info'});
-    expect(kpi.help).toContain('2 of 22 idea types have enough');
-    expect(paperKpi({status: 'OK', cells: [{n: 3, status: 'INSUFFICIENT_SAMPLE'}]}))
-      .toMatchObject({value: '3', change: 'minimum not reported', state: 'act'});
-    expect(paperKpi({status: 'OK', min_n: 30, cells: []}))
-      .toMatchObject({value: '0', change: 'minimum 30 to judge', state: 'act'});
-  });
-  it('one card per family and side: rupees after costs first, "Lost money in testing" (never "Unproven"), untested stays untested', () => {
-    const {cards} = familyCards(body, () => '22 Oct');
-    expect(cards.map(c => [c.id, c.value, c.tone])).toEqual([['fam-A-CE', '−₹390', 'loss'], ['fam-B-PE', '+₹140', 'gain'], ['fam-C-CE', 'Not tested', 'none']]);
-    expect(resultWord(-1)).toBe('Lost money in testing');
-    expect(shortDay('2026-10-21')).toBe('21 Oct');
-  });
-  it('T-1478: an idea type card says it is the idea type total over every cell, never one Desk card\'s cell', () => {
-    const {cards} = familyCards({...body, families: [{...body.families[0], cells: 50}, {...body.families[1], cells: undefined}]}, () => '22 Oct');
-    expect(cards[0].line).toMatch(/ · idea type total over 50 cells \(all regimes and symbols\)$/);
-    expect(cards[1].line).toMatch(/ · idea type total over every cell \(all regimes and symbols\)$/);
   });
 });
 

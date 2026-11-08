@@ -8749,6 +8749,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/backtest_freshness.py, class: OPERATIONS, names: ["_CACHE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/backtest_view.py, class: OPERATIONS, names: ["REGISTER_MAX_AGE_S"],
+     reason: "T-3273: how often the Backtest page's kept register part is rebuilt behind the read (a cache age): plumbing with no trading value"}
   - {file: core/ideas/news_in_play.py, class: OPERATIONS, names: ["FETCH_TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/system_view/prepared.py, class: OPERATIONS, names: ["TICK_S", "BUILD_TIMEOUT_S"],

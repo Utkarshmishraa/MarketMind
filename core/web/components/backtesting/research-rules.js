@@ -21,9 +21,21 @@ const SIDE_LINES = {bull: 'bull flag', bear: 'bear flag', W: 'W (double bottom)'
 const FILTER_SHORT = {'F1 BREAKOUT|60 range>0.5% entry<12:00': 'ORB filter 1', 'F2 RETEST|30 range<=0.5% within 60m': 'ORB filter 2',
   'F3 REVERSAL|5 entry<12:00': 'ORB filter 3', 'F3b REVERSAL|5 entry>=12:00': 'ORB filter 3b'};
 
-/** The row's face label (a few words): "ORB retest 30-min", "Bull flag", "ORB filter 1". */
+const MARKET = {TREND_UP: 'trending up', RANGE: 'range', TREND_DOWN: 'trending down'};
+const TF = tf => (/^\d+m$/.test(tf) ? `${tf.slice(0, -1)} min` : tf === 'day' ? 'day' : tf);
+/** T-3249 / T-3273: a market-type cell line "day|long|TREND_UP" -> "Day · long · trending up" (never the code), else null. */
+export function cellLabel(line) {
+  const m = /^([^|]+)\|(long|short)\|(TREND_UP|RANGE|TREND_DOWN)$/.exec(String(line || ''));
+  if (!m) return null;
+  const w = `${TF(m[1])} · ${m[2]} · ${MARKET[m[3]]}`;
+  return w.charAt(0).toUpperCase() + w.slice(1);
+}
+
+/** The row's face label (a few words): "ORB retest 30-min", "Bull flag", "ORB filter 1", "Day · long · trending up". */
 export function lineLabel(line) {
   if (FILTER_SHORT[line]) return FILTER_SHORT[line];
+  const cell = cellLabel(line);
+  if (cell) return cell;
   const m = /^(BREAKOUT|RETEST|REVERSAL)\|(\d+)$/.exec(String(line || ''));
   if (m) return `ORB ${KIND[m[1]]} ${m[2]}-min`;
   const w = SIDE_LINES[line] || String(line || '');
@@ -33,6 +45,8 @@ export function lineLabel(line) {
 /** "first breakout, 30-min range" for "BREAKOUT|30"; the plain name of every other line. */
 export function lineWords(line) {
   if (FILTER[line]) return FILTER[line];
+  const cell = cellLabel(line);
+  if (cell) return cell.toLowerCase();
   const m = /^(BREAKOUT|RETEST|REVERSAL)\|(\d+)$/.exec(String(line || ''));
   if (m) return `${KIND[m[1]]}, ${m[2]}-min range`;
   return SIDE_LINES[line] || String(line || '');

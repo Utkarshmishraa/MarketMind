@@ -39,7 +39,6 @@ vi.mock('@/hooks/query-core', async (orig) => ({...(await orig()), useServedSche
 vi.mock('@/hooks/useServiceRestart', () => ({useRestartState: () => read({}), useRequestRestart: () => ({mutate() {}, isPending: false})}));
 vi.mock('@/lib/shell-session', async (orig) => ({...(await orig()), useShellSession: () => null}));
 vi.mock('@/hooks/useAiModel', () => ({useAiModel: () => read(F.model), useStartAi: () => ({mutate() {}, isPending: false, error: null})}));
-vi.mock('@/hooks/useBacktest', () => ({useBacktestFamilies: () => read(F.families), useStrategyRegister: () => read(F.register)}));
 vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: () => read(F.paper), usePaperToday: () => ({data: undefined})}));
 vi.mock('@/hooks/usePerformance', () => ({usePerformance: () => read(F.performance), useResearchSummary: () => read(F.summary)}));   // T-2642
 vi.mock('@/components/backtesting/ResearchLoop', () => ({useResearchLoopCard: () => null, postAction: async () => ({})}));   // T-2733 (own test)
@@ -50,7 +49,8 @@ vi.mock('@/hooks/useUserStrategies', () => ({useStrategyCatalogue: () => read(F.
 vi.mock('@/lib/app-access', async (orig) => ({...(await orig()), useOnThisPc: () => true}));
 vi.mock('@tanstack/react-query', async (orig) => ({...(await orig()), useQueryClient: () => ({invalidateQueries: async () => {}}), useQuery: ({queryKey}) => {
   const key = queryKey.join('/');
-  return read(/flaws/.test(key) ? F.flaws : /test-day-runs/.test(key) ? F.testDay : undefined);
+  return read(/flaws/.test(key) ? F.flaws : /test-day-runs/.test(key) ? F.testDay : /backtest-view\/(families|run)/.test(key) ? F.view
+    : /backtest-view\/my-strategies/.test(key) ? F.mine : /backtest-view\/research-rules/.test(key) ? F.research : undefined);
 }}));
 
 import BOARD_LIVE from './fixtures/t1623-board-live-24-oct.json';
@@ -157,10 +157,24 @@ F.runs = {runs: [{run_id: 'usr_1-2026-10-21', strategy_id: 'usr_1', version: 1, 
   result: {trades: 42, sessions: 42, target_rate: 0.4762, mean_r: 0.19, mean_r_ci95: [-0.12, 0.51], basis: 'UNDERLYING ONLY · gross R',
     split: {development: ['2025-11-03', '2026-07-31'], development_sessions: 180, holdout_sessions_excluded: 60}}}]};
 F.register = REGISTER;
+// T-3273: the Backtest page's prepared reads (GET /api/ideas/backtest/view/<tab>), built from the fixtures above
+const GRADE = {grade: 'NO EDGE', basis: 'no plain-buying control for this idea type: graded on its own result after costs', missing: ['after-cost result above zero']};
+const RUN = {backtest: {state: 'OLDER_VERSION', finished_at: '2026-10-30T17:15:09Z', freshness: F.families.freshness}, research: {state: 'OK', built_at: '2026-10-30T17:40:00Z', session: '2026-10-30', failed: 0, waiting: 0}};
+F.view = {tab: 'families', run: RUN, parts: {}, rebuilding: [], families: {state: 'OLDER_VERSION', judged_exit: 'managed exit', basis: F.families.basis,
+  rows: F.families.families.map(f => ({...f, key: `${f.family}-${f.side}`, kind: 'LONG_RUN', grade: GRADE, register: REGISTER.families.find(r => r.family === f.family) || null})),
+  untested: REGISTER.families.filter(r => !['STAGED_BREAKOUT', 'STAGED_BREAKDOWN'].includes(r.family)),
+  drawer: {closest_to_certified: F.families.closest_to_certified, owner_review: [], stages: {types: [], rule: ''}}}};
+F.mine = {tab: 'my-strategies', run: RUN, parts: {}, rebuilding: [], my_day: {session: null},
+  my_strategies: {line: 'My strategy, not proven: its grade says what the evidence found', strategies: [{id: 'a', name: 'Stock breakout EMA 45', family: 'MY_A',
+    enabled: true, grade: 'NO EDGE', grade_label: 'No edge yet: loses after costs everywhere', direction: 'breakout', universe: 'stock', timeframe_minutes: 45,
+    average: 'EMA', fast: 9, slow: 20, evidence: 'Setup tuning, tuned', backtest: {net_r: -0.025, trades: 10649}, forward: null, today: 0}]}};
+F.research = {tab: 'research-rules', run: RUN, parts: {}, rebuilding: [], research_rules: {state: 'OK', label: 'RESEARCH · NOT CERTIFIED', session: '2026-10-30',
+  minutes: 2.1, tries_counted: 2123, tier_basis: 'tiers', fired: [], market_cells: [], rules: [{name: 'FLAG_POLE', title: 'Bull and bear flag, day candles', state: 'OK',
+    registered: '2026-11-08', tiers: {bull: {tier: 'NO EDGE', primary: {n: 465, mean: -0.154, t: -1.38}, forward: {n: 0}, neighbours_positive: '0/2', reasons: ['not mean>0']}}}]}};
 
 const CONFIG = {machine: {role: 'live'}, kiteRedirect: {url: 'http://127.0.0.1:4000/kite-callback', source: 'MIA_KITE_REDIRECT_URL (environment)'}};
 
-/** The ten views, each as the System / Backtest route draws it. */
+/** The views, each as the System / Backtest route draws it (T-3273: the rebuilt Backtest tabs and its Details drawer). */
 const VIEWS = {
   'System › Health': async () => { const V = (await import('../components/system/HealthView.jsx')).default; return <V />; },
   'System › Jobs': async () => { const V = (await import('../components/system/JobsView.jsx')).default; return <V />; },
@@ -168,11 +182,16 @@ const VIEWS = {
   'System › Kite and accounts': async () => { const V = (await import('../components/system/KiteView.jsx')).default; return <V config={CONFIG} />; },
   'System › Settings': async () => { const V = (await import('../components/system/SettingsView.jsx')).default; return <V />; },
   'System › AI': async () => { const {SystemAi} = await import('../components/ai/AiScreens.tsx'); return <SystemAi />; },
-  'Backtest › Idea types': async () => { const {BacktestFamilies} = await import('../components/backtesting/BacktestScreens.jsx'); return <BacktestFamilies />; },
+  'Backtest › Idea types': async () => { const V = (await import('../components/backtesting/FamiliesTab.jsx')).default; return <V />; },
   'Backtest › Paper': async () => { const V = (await import('../components/paper-ledger/PaperBoard.jsx')).default; return <V />; },
-  'Backtest › Tuning': async () => { const V = (await import('../components/backtesting/BacktestAlertReview.jsx')).default; return <V />; },
+  'Backtest › Research rules': async () => { const V = (await import('../components/backtesting/ResearchRulesTab.jsx')).default; return <V />; },
   'Backtest › Test a day': async () => { const V = (await import('../components/backtesting/BacktestTestDayRuns.jsx')).default; return <V />; },
   'Backtest › My strategies': async () => { const V = (await import('../components/backtesting/MyStrategiesTab.jsx')).default; return <V />; },
+  'Backtest › Details': async () => {
+    const V = (await import('../components/backtesting/DetailsDrawer.jsx')).default;
+    const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
+    return <DrawerProvider><section data-card="details"><V /></section></DrawerProvider>;
+  },
 };
 
 // the ten views' module trees load here, not inside a test's 5 s: under the gate's load the first import alone took longer
@@ -243,19 +262,20 @@ describe('T-2532 nothing is dropped: each moved sentence is one click away (the 
     'System › Kite and accounts': ['Kite API use is under 80% of every limit', 'Portfolio analysis includes your mutual funds'],
     'System › Jobs': ['Machine can close at ~18:10 IST once the backups finish.'],
     'System › Storage': ['Sizes are measured by this machine’s watchdog every 6 hours'],
-    'Backtest › Idea types': ['The rules now judge the managed exit; these figures may have judged another exit.', 'This list comes from a test run for older rules.'],
-    'Backtest › Tuning': ['the 2026-10-26 1-minute bars of GRWRHITECH are not archived', 'With the flaw: 100 decided: 35 target 1 first'],
+    'Backtest › Idea types': ['no plain-buying control for this idea type: graded on its own result after costs; missing: after-cost result above zero'],
+    'Backtest › Research rules': ['Bull and bear flag, day candles — bull flag: no edge on development'],
     'Backtest › Test a day': ['2026-10-26 · failed · ran out of its memory allowance', 'Each trading day runs by itself after the close'],
-    'Backtest › My strategies': ['All conditions must hold on the same closed bar', '7 decided of 30 needed: no rate shown yet'],
+    'Backtest › My strategies': ['EMA 9/20, 45 min breakout, on stocks.', 'No edge yet: loses after costs everywhere.'],
+    'Backtest › Details': ['This list comes from a test run for older rules.', 'the 2026-10-26 1-minute bars of GRWRHITECH are not archived',
+      'With the flaw: 100 decided: 35 target 1 first', 'All conditions must hold on the same closed bar'],
   };
   const unescape = s => decode(s.replace(/&#x27;/g, "'"));
   for (const [name, list] of Object.entries(SENTENCES)) {
     it(`${name}: the sentences are in a glance row`, async () => {
       const html = unescape(await render(name));
       for (const s of list) expect(html, s).toContain(s);
-      // a row that opens its sentence in the drawer. 8 Nov 2026: Tuning's only such row was the deleted tuning-candidate
-      // row; its flaw sentences are the rows' own tooltips (checked above)
-      if (name !== 'Backtest › Tuning') expect(html).toMatch(/aria-haspopup="dialog"/);
+      // a row that opens its sentence in the drawer (T-3273: the Tuning tab is gone; its flaws are in the Details drawer)
+      expect(html).toMatch(/aria-haspopup="dialog"/);
     });
   }
 });

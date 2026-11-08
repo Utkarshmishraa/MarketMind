@@ -1,14 +1,18 @@
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {GoLive, pressGoLive, registerCards} from '../components/backtesting/StrategyRegister.jsx';
+import {GoLive, pressGoLive} from '../components/backtesting/FamilyRules.jsx';
+import {FamilyRules} from '../components/backtesting/FamilyRules.jsx';
 import {backtestView, goLivePath, goLiveView, NOT_CERTIFIED_REASON} from '../lib/strategy-register.js';
 import {REGISTER} from './e2e/support/strategy-register-fixture';
+import {registerView} from '../lib/strategy-register.js';
+import StatusChip from '../components/ui/StatusChip';
+const registerCards = ({data, owner = false}) => registerView(data).rows.map(r => ({id: `register-${r.id}`, title: r.label,
+  chip: <StatusChip {...r.chip} />, body: <FamilyRules row={r} owner={owner} />}));   // T-3273: the register block of a family's detail
 
 // T-2873 (owner 6 Nov 2026): an owner-only go-live button per backtest side on Backtest › My strategies (Rules and
 // strategies). Before, the card had no button: owner_go_live was not shown and approval was only the command line.
 // Off by default, disabled with the plain reason until the side is certified, a confirm step, the state after.
 // SIMULATED register fixture; the POST is a mock (no network).
-vi.mock('@/hooks/useBacktest', () => ({useStrategyRegister: () => ({data: REGISTER, error: null})}));
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
 const RegisterBody = props => <>{registerCards(props).map(c => <section key={c.id}>{c.body}</section>)}</>;
 const OFF = {switch: 'OFF', certified: true, owner_hold: null};

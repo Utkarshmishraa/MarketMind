@@ -95,7 +95,7 @@ def test_t2361_the_backtesting_families_read_is_warmed_at_start_up_as_its_page_a
     """T-2361: the night rest stops the stack, so the first /backtesting read after every start built the families
     answer cold (3.5-8.3 s). The start-up warm asks for it, with the same path as the web client (same kept answer)."""
     client = (WEB / "lib" / "api-client.js").read_text(encoding="utf-8")
-    assert ("families", "/api/ideas/backtest/families") in startup_warm.WARM_READS
+    assert ("backtest_families", "/api/ideas/backtest/view/families") in startup_warm.WARM_READS
     for name, path in startup_warm.PAGE_READS:
         assert f"${{base}}{path}`" in client, f"{name}: {path} is not the web client's read"
 

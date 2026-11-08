@@ -346,11 +346,12 @@ def test_forward_results_count_recorded_fills_and_keep_the_rest_apart():
 
 
 def test_a_viewer_gets_no_my_strategies_read(tmp_path, mine):
+    """T-3273: the prepared Backtest view's My strategies tab (ideas/backtest_view.py) is the owner's only."""
     import httpx
     from fastapi import FastAPI
 
+    from ideas.backtest_view import build_router
     from ideas.ideas.store import IdeaStore
-    from ideas.my_strategies_router import build_router
     live = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
     live.initialize()
     app = FastAPI()
@@ -359,11 +360,10 @@ def test_a_viewer_gets_no_my_strategies_read(tmp_path, mine):
     async def get(headers):
         transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 5000))
         async with httpx.AsyncClient(transport=transport, base_url="http://x") as c:
-            return await c.get("/api/ideas/my-strategies", headers=headers)
+            return await c.get("/api/ideas/backtest/view/my-strategies", headers=headers)
     assert asyncio.run(get({})).status_code == 403
-    body = asyncio.run(get({"x-marketmind-owner-read": "1"})).json()
+    body = asyncio.run(get({"x-marketmind-owner-read": "1"})).json()["my_strategies"]
     assert body["line"] == LINE and body["strategies"][0]["family"] == "MY_TEST" and body["strategies"][0]["forward"] is None
-
 
 def _led(family, sym, net_r, rupees, **over):
     return ledger_row(net_r, rupees, family=family, session="2026-11-09", tradingsymbol=sym, symbol=sym[:3], idea_id=f"{family}:{sym}",
@@ -409,8 +409,7 @@ def test_the_front_door_refuses_it_to_a_viewer():
     import re
     root = Path(__file__).resolve().parents[2]
     private = json.loads((root / "web" / "lib" / "front-door-routes.json").read_text(encoding="utf-8"))["private"]
-    assert any(re.search(r["pattern"], "/api/ideas/my-strategies") for r in private["refused"])
-    assert any(re.search(r["pattern"], "/api/ideas/my-strategies/day") for r in private["refused"])
+    assert any(re.search(r["pattern"], "/api/ideas/backtest/view/my-strategies") for r in private["refused"])
 
 
 def test_no_order_call_in_the_module():

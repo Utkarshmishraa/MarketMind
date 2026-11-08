@@ -198,7 +198,7 @@ def _pid(_ignored=None):
 
 def test_the_slow_file_read_runs_outside_this_process():
     """Old code: the bar-source read ran on a thread of this process and held its GIL against the loop and the passes."""
-    assert dr._in_own_process(_pid) != os.getpid()
+    assert dr.in_own_process(_pid) != os.getpid()
 
 
 def _bar_source_seams(tmp_path, monkeypatch, own_process):
@@ -210,7 +210,7 @@ def _bar_source_seams(tmp_path, monkeypatch, own_process):
     monkeypatch.setattr(core, "load_config", lambda: {})
     monkeypatch.setattr(recorded, "session_source_inputs", lambda names, session, config, root: [])
     monkeypatch.setattr(recorded, "session_sources", lambda names, session, config: {"from": "this thread"})
-    monkeypatch.setattr(dr, "_in_own_process", own_process)
+    monkeypatch.setattr(dr, "in_own_process", own_process)
 
 
 def test_bar_sources_use_the_own_process_and_a_failure_answers_from_this_thread(tmp_path, monkeypatch):

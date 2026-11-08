@@ -90,23 +90,6 @@ def build_router(trading_db: "str | Path", ledger: PaperLedger | None = None) ->
             _log.warning("performance_records_failed error=%s", type(exc).__name__)
             raise HTTPException(503, "Outcome records unavailable; check Operations.") from exc
 
-    # T-2642 Part 8: every idea type's lifecycle stage (ideas/ideas/type_lifecycle.py), read only
-    @router.get("/api/ideas/idea-types/stages")
-    @off_loop_json   # T-2677: the body is encoded off the event loop
-    async def idea_type_stages():
-        from ideas.backtest_summary import kept_page_summary
-        from ideas.ideas import type_lifecycle
-        try:
-            # owner 5 Nov: the Backtest page's one kept answer (never a rebuild while the read waits on a store write)
-            try:
-                summary = await kept_page_summary()
-            except Exception:  # noqa: BLE001 - unreadable backtest: stated in every row (type_lifecycle.view)
-                summary = None
-            return await asyncio.to_thread(type_lifecycle.view, trading_db, lambda: summary)
-        except Exception as exc:
-            _log.warning("idea_type_stages_failed error=%s", type(exc).__name__)
-            raise HTTPException(503, "Idea type stages unavailable; check Operations.") from exc
-
     @router.get("/api/ideas/performance/summary")
     @off_loop_json   # T-2677: the body is encoded off the event loop
     async def performance_summary(kind: Literal["daily", "weekly"] = "daily",

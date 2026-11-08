@@ -4,7 +4,7 @@ import {describe, expect, it} from 'vitest';
 import {accountsView, settingsGroups} from '../components/system/model.js';
 import {buildControls} from '../lib/session-controls.js';
 import {
-  activeLimitReached, chartLink, exampleRows, familiesView, strategyRuns,
+  activeLimitReached, chartLink, exampleRows, strategyRuns,
 } from '../components/backtesting/model.js';
 
 const stamp = iso => `IST(${iso})`;
@@ -62,18 +62,6 @@ describe('Backtest mapper', () => {
     ],
   };
 
-  it('formats each family; unknown stays unknown (never 0)', () => {
-    const view = familiesView(FAMILIES, stamp);
-    expect(view.runStamp).toMatchObject({text: 'run IST(2026-10-17T19:50:00Z)', stale: false});
-    const [staged, other] = view.rows;
-    expect(staged).toMatchObject({name: 'Staged breakout', trades: '49,514', net: '−₹439', netTone: 'loss', t1: '56%', verdict: 'Not passed yet', sessions: '2016–2026', examplesLabel: '1 wins · 1 stops'});
-    expect(other).toMatchObject({name: 'New family', net: 'unknown', t1: 'unknown', sessions: 'unknown', verdict: 'Failed holdout', examplesLabel: 'Examples', examples: []});
-    expect(familiesView({...FAMILIES, freshness: {}}, stamp).runStamp.text).toBe('Not current · run IST(2026-10-17T19:50:00Z)');
-    expect(familiesView({state: 'UNAVAILABLE', reason: 'no cache'}, stamp).unavailable).toBe('Backtest results unavailable: no cache');
-    expect(familiesView({state: 'OLDER_VERSION', older_note: 'older rules'}, stamp).older).toBe('older rules');
-    expect(familiesView({state: 'OK'}, stamp).older).toBeNull();
-    expect(familiesView(null, stamp)).toBeNull();
-  });
 
   it('examples are newest first; an option premium is never drawn on the index chart', () => {
     const [win, loss] = exampleRows(FAMILIES.families[0].examples);

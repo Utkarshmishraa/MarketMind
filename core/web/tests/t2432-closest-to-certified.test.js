@@ -2,7 +2,7 @@
 // Behaviour only: the server's order is kept, each missed check reads in plain words with its shortfall, unknown stays
 // unknown, no internal codes on screen.
 import {describe, expect, it} from 'vitest';
-import {checkText, closestView} from '../components/backtesting/backtest-screens';
+import {checkText, closestView} from '../components/backtesting/evidence-model';
 
 const check = (id, label, kind, have, need, extra = {}) => ({id, label, kind, have, need, short: have === null ? null : Math.abs(need - have), ...extra});
 const BODY = {closest_to_certified: {

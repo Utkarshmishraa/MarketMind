@@ -9,8 +9,6 @@ from pathlib import Path
 
 import pytest
 import yaml
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from ideas import rule_version, strategy_register as sr
 
@@ -248,10 +246,9 @@ def test_a_rule_change_without_changelog_shows_missing(tmp_path):
 
 # ---- contract ----------------------------------------------------------------------------------------------------
 
-def test_route_contract_read_only(tmp_path):
-    app = FastAPI()
-    app.include_router(sr.build_router(tmp_path / "trading.sqlite3"))
-    body = TestClient(app).get("/api/ideas/strategy-register").json()
+def test_compute_contract_read_only(tmp_path):
+    """T-3273: the register is a part of the prepared Backtest view (its route is gone); built from the kept answer."""
+    body = sr.compute(tmp_path / "trading.sqlite3", None, {"state": "UNAVAILABLE", "reason": "no cache"})
     assert body["schema"] == sr.SCHEMA and body["decision_support_only"] is True
     assert {"families", "stage_rule", "trend_basis", "sources", "min_n_source", "changelog_file"} <= set(body)
     assert body["sources"]["paper_ledger"] == sr.UNAVAILABLE   # no ledger file: stated, never zero

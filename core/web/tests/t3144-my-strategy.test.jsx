@@ -51,7 +51,7 @@ describe('Backtest > My strategies', () => {
     expect(strategyLines({...base, forward: null, watchlist: []})[0]).toContain('fires nothing');
   });
   it('the day card has three sides and an honest first day', () => {
-    expect(dayLines({session: null})[0]).toContain('first comparison');
+    expect(dayLines({session: null})[0]).toContain('First comparison');
     const side = {trades: 2, win_pct: 50, mean_net_r: 0.1, net_rupees_1_lot: 500, label: 'Paper'};
     const lines = dayLines({session: '2026-11-09', sides: {my_strategies: side, system: side, owner: {trades: 1, win_pct: 100, net_rupees: 700, label: 'Real fills'}},
       caught_only_by: {my_strategies: ['A'], system: [], owner: ['B']}, overlap: {my_and_system: [], my_and_owner: []}, strategies: [], owner_not_signalled: [{tradingsymbol: 'B'}]}).join(' ');

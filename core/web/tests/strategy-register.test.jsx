@@ -1,15 +1,15 @@
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import StatusChip from '../components/ui/StatusChip';
-import {registerCards} from '../components/backtesting/StrategyRegister.jsx';
+import {FamilyRules} from '../components/backtesting/FamilyRules.jsx';
 import {backtestView, changelogView, liveView, registerView, stageChip, trendView} from '../lib/strategy-register.js';
 import {REGISTER} from './e2e/support/strategy-register-fixture';
 
 // Owner 22 Oct 2026: the app lists rules and strategies with their results and rule changes; T-2507 (design 3): their one
-// home is Backtest › My strategies (it was a System › Kite section). The view model maps the server's register (fixture,
+// home is each family's detail on Backtest › Families (T-3273; it was a System › Kite section, then My strategies cards). The view model maps the server's register (fixture,
 // SIMULATED) to words; it computes no statistic.
-vi.mock('@/hooks/useBacktest', () => ({useStrategyRegister: () => ({data: REGISTER, error: null})}));
-const RegisterBody = props => <>{registerCards(props).map(c => <section key={c.id} data-card={c.id}><h3>{c.title}</h3>{c.chip}{c.body}</section>)}</>;
+const RegisterBody = ({data, owner = false}) => <>{registerView(data).rows.map(r => <section key={r.id}><h3>{r.label}</h3>
+  <StatusChip {...r.chip} /><FamilyRules row={r} owner={owner} /></section>)}</>;
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
 const ID = /\b(?:T|R|D|Q|S|L|B)-\d{3}/;
 const fam = id => REGISTER.families.find(f => f.family === id);
@@ -58,9 +58,9 @@ describe('strategy register view model', () => {
   });
 });
 
-describe('Rules and strategies on Backtest › My strategies', () => {
-  it('renders one card per family with stage words, results, links and no ticket id in visible text', () => {
-    const html = renderToStaticMarkup(<RegisterBody data={REGISTER} error="" />);
+describe('Rules and strategies in an idea type detail on Backtest › Idea types', () => {
+  it('renders one block per family with stage words, results and no ticket id in visible text', () => {
+    const html = renderToStaticMarkup(<RegisterBody data={REGISTER} />);
     const visible = text(html);
     // T-2532: each fact is a glance row (a short answer in words); its line is the row's tooltip and drawer
     const reachable = text(html.replace(/<[^>]*\stitle="([^"]*)"[^>]*>/g, (tag, title) => `${tag} ${title} `));
@@ -72,32 +72,10 @@ describe('Rules and strategies on Backtest › My strategies', () => {
     expect(visible).not.toMatch(/\b(UNCALIBRATED|INSUFFICIENT|IMPROVING|NOT_APPLICABLE|UNVALIDATED)\b|\b[A-Z]+_[A-Z_]+\b/);   // no codes on the face
     expect(visible).not.toContain('6 of 15 reached 1R before the stop');
     expect(reachable).toContain('6 of 15 reached 1R before the stop');
-    expect(reachable).toContain("research ledger: the signal engine's research ledger is not readable from this service");
     expect(reachable).toContain('7 decided of 30 needed: no rate shown yet');
     expect(reachable).toContain('The current rule version is not recorded');
-    expect(html).toContain('href="/backtesting"');
-    expect(html).toContain('href="/paper-ledger"');
     expect(visible).not.toMatch(ID);
   });
-
-  it('states a failed read and a pending one in words', () => {
-    expect(text(renderToStaticMarkup(<RegisterBody data={null} error="HTTP 503" />))).toContain('HTTP 503');
-    expect(renderToStaticMarkup(<RegisterBody data={null} error="" />)).toContain('Loading rules and strategies');
-  });
-
-  it('is a card of Backtest › My strategies', async () => {
-    vi.doMock('@/components/ui', async () => ({...(await vi.importActual('@/components/ui')),
-      PageLayout: ({cards}) => <div>{cards.map(c => <section key={c.id} data-card={c.id}><h3>{c.title}</h3>{c.body}</section>)}</div>}));
-    vi.doMock('../components/backtesting/MyStrategies', () => ({default: () => null}));
-    vi.doMock('../components/backtesting/MyStrategyCards', () => ({useMyStrategyCards: () => []}));
-    vi.doMock('../components/backtesting/NamedSetups', () => ({useNamedSetupCards: () => []}));
-    const {default: MyStrategiesTab} = await import('../components/backtesting/MyStrategiesTab.jsx');
-    const html = renderToStaticMarkup(<MyStrategiesTab />);
-    expect(html).toMatch(/data-card="register"><h3>Rules and strategies<\/h3><div data-testid="strategies-section"/);
-    expect((html.match(/data-card="register-/g) || []).length).toBe(4);   // T-3100: each one its own card of the page's grid
-    expect((html.match(/data-family=/g) || []).length).toBe(4);
-  });
-
 });
 
 // T-3042 (live 6 Nov: 4 SHADOW badges on Backtest > My strategies although the owner ended shadow mode on 5 Nov): the

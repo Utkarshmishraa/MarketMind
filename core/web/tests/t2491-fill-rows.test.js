@@ -36,11 +36,11 @@ describe('T-2491 fillRows: few cards use the whole row', () => {
     expect(fillRows([1, 1], null)).toEqual([1, 1]);
     expect(fillRows([], 3)).toEqual([]);
   });
-  it('one rule: CardGrid applies it for `fill`; News and Backtest › Idea types ask for it; no page keeps its own copy', () => {
+  it('one rule: CardGrid applies it for `fill`; News and Backtest › Idea types (T-3273: FamiliesTab) ask for it; no page keeps its own copy', () => {
     expect(read('components/ui/CardGrid.tsx')).toMatch(/fill && cols \? fillRows\(/);
     expect(read('components/ui/PageLayout.tsx')).toMatch(/fill=\{fill\}/);
     expect(read('components/ai/news/NewsBoard.tsx')).toMatch(/<PageLayout [^>]*\bfill\b/);
-    expect(read('components/backtesting/BacktestScreens.jsx')).toMatch(/<PageLayout label="Backtest · Idea types"[^>]*\bfill\b/);
+    expect(read('components/backtesting/FamiliesTab.jsx')).toMatch(/<PageLayout label="Backtest · Idea types"[\s\S]*?\bfill \/>/);
     expect(read('components/ai/news/news-screens.ts')).not.toMatch(/cardWidths/);
   });
 });

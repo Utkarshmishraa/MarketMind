@@ -2,7 +2,7 @@
 // knowledge (its news job, intake and the nightly knowledge refresh). The web keeps no publish call, status poll or key.
 import { describe, expect, it } from 'vitest';
 import * as apiClient from '../lib/api-client';
-import * as backtest from '../hooks/useBacktest';
+import * as backtest from '../components/backtesting/use-backtest-view';
 
 describe('Research lab knowledge publish (retired)', () => {
   it('has no client call for the retired server publish or its status', () => {
@@ -12,7 +12,7 @@ describe('Research lab knowledge publish (retired)', () => {
   it('has no publish hook, poll interval or query key', () => {
     expect(backtest).not.toHaveProperty('useKnowledgeSync');
     expect(backtest).not.toHaveProperty('PUBLISH_POLL_MS');
-    expect(Object.values(backtest.BACKTEST_KEYS).flat()).not.toContain('/api/knowledge/sync/status');
+    expect(backtest.VIEW_KEY('families')).not.toContain('/api/knowledge/sync/status');
   });
   it('keeps no saved-run reads of the deleted daily engine (T-2452)', () => {
     expect(backtest).not.toHaveProperty('backtestRunsQuery');

@@ -5,19 +5,8 @@
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 
-vi.mock('@/hooks/useBacktest', () => ({useBacktestFamilies: () => globalThis.__families}));
-vi.mock('@/components/backtesting/IdeaTypeStages', () => ({useIdeaTypeStagesCard: () => null}));
-vi.mock('@/components/ui', () => ({
-  Chip: ({children, tone}) => <b data-chip={tone}>{children}</b>,
-  useDrawer: () => ({open: vi.fn(), close: vi.fn(), openId: null}),
-  useNow: () => Date.parse('2026-11-05T18:00:00+05:30'),
-  PageLayout: ({cards, top}) => <div>{top}
-    {(cards || []).map(c => <section key={c.id} data-card={c.id}>{c.title}{c.state === 'na' ? `NA:${c.reason}` : c.body}{c.footer}</section>)}
-  </div>,
-}));
 
-import {familyRows, horizonText, studyEvidenceRows} from '../components/backtesting/families-board';
-import {BacktestFamilies} from '../components/backtesting/BacktestScreens';
+import {horizonText, studyEvidenceRows} from '../components/backtesting/evidence-model';
 
 const fam = (family, side, horizon) => ({family, side, trades: 500, cells: 2, expectancy_rs: 10, t1_rate: 0.5,
   from_session: '2016-10-18', to_session: '2024-04-23', certification: 'NOT_CERTIFIED', examples: {wins: [], losses: []},
@@ -41,11 +30,6 @@ describe('each family row says how long its trades are held', () => {
       .toEqual({short: 'Hold not known', text: expect.stringMatching(/KeyError/)});
     expect(horizonText(undefined)).toBeNull();
   });
-  it('the ranked rows carry it', () => {
-    const rows = familyRows(BODY);
-    expect(Object.fromEntries(rows.map(r => [r.key, r.horizon?.short])))
-      .toEqual({'STAGED_BREAKOUT-CE': 'Same day', 'BREAKOUT-BUY': 'Up to 5 sessions'});
-  });
 });
 
 describe('the study evidence in plain words, warning only', () => {
@@ -62,19 +46,5 @@ describe('the study evidence in plain words, warning only', () => {
     expect(studyEvidenceRows({study_evidence: {state: 'UNAVAILABLE', reason: 'trial ledger unreadable (OSError)'}})[0].sentence)
       .toMatch(/could not be read: trial ledger unreadable/);
     expect(studyEvidenceRows({})).toBeNull();
-  });
-});
-
-describe('the Backtest page shows both', () => {
-  it('renders the horizon on each row and the study evidence card', () => {
-    globalThis.__families = {data: BODY, isError: false, status: 'success'};
-    const html = renderToStaticMarkup(<BacktestFamilies />);
-    expect(html).toContain('data-testid="family-horizon"');
-    expect(html).toContain('Same day');
-    expect(html).toContain('Up to 5 sessions');
-    expect(html).toContain('data-card="studyevidence"');
-    expect(html).toContain('How much was tried');
-    expect(html).toContain('260 tried; plan was 200');
-    expect(html).toContain('Warning only, never a gate');
   });
 });

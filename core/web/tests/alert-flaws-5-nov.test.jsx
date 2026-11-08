@@ -4,7 +4,7 @@
 // * the verdict chip is the server's effect: "hurts · −14 pts" / "no clear effect" / "too few to tell" (no rate shown
 //   when a side is below the minimum sample);
 // * rows are ranked by harm; the word "ended" (it meant target 1 before the stop) is gone;
-// * the card is one column (layout.json tuning.flawsW); there is no Tuning candidates card or row and the page never
+// * T-3273: the flaws are a section of the Backtest Details drawer (layout.json tuning.flawsInCard); there is no Tuning candidates card or row and the page never
 //   reads the candidate search (8 Nov 2026: it had no producer and is deleted).
 // Fails on the old code: five label/value rows per flaw card with an empty "What it means", "ended", no verdict, the
 // review's own order, a two-column card and an always-present candidates card.
@@ -83,21 +83,19 @@ describe('Alert flaws: one compact row per flaw with a verdict', () => {
   });
 });
 
-describe('the Tuning page: a narrow flaws card and no candidates card', () => {
+describe('the Backtest Details drawer: the flaws section and no candidates', () => {
   async function page() {
     F.flaws = BOARD;
     F.keys = [];
-    const V = (await import('../components/backtesting/BacktestAlertReview.jsx')).default;
-    return renderToStaticMarkup(<V />);
+    const {TuningSections} = await import('../components/backtesting/DetailsDrawer.jsx');
+    const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
+    return renderToStaticMarkup(<DrawerProvider><TuningSections /></DrawerProvider>);
   }
 
-  it('one column wide, labelled, and nothing about tuning candidates is read or drawn', async () => {
+  it('bounded to the layout value, and nothing about tuning candidates is read or drawn', async () => {
     const html = await page();
-    const flaws = F.cards.find(c => c.id === 'flaws');
-    expect(flaws.w).toBe(LAYOUT.tuning.flawsW);
-    expect(LAYOUT.tuning.flawsW).toBe(1);
-    expect(flaws.provenance).toBeTruthy();   // the REPLAY / PAPER label stays on the card
-    expect(F.cards.map(c => c.id)).not.toContain('candidates');
+    const flaws = html.slice(html.indexOf('data-testid="details-flaws"'));
+    expect([...flaws.matchAll(/data-testid="flaw-[A-Z_0-9]+"/g)].length).toBeLessThanOrEqual(LAYOUT.tuning.flawsInCard);
     expect(html).not.toContain('flaw-candidates');
     expect(html).not.toMatch(/Tuning candidates|not built/i);
     expect(F.keys.filter(k => /candidates/.test(k))).toEqual([]);

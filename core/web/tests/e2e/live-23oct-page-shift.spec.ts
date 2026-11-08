@@ -2,6 +2,7 @@ import {test, expect, type Page} from './support/test';
 import {AT, MONITOR, PREMARKET_PLAN, mockBackends} from './support/dashboard-fixtures';
 import {SHELL_NOW, mockShell} from './support/shell-fixtures';
 import {BOARD_AI_ON} from './support/ops-board-fixture';
+import {routeBacktestView} from './support/backtest-view-fixture';
 
 // Live finding on production f314c097 (23 Oct 2026): the whole page moved sideways when a drawer opened on Dashboard,
 // Backtest and AI. Root cause: the page box (.ui-page) was overflow: hidden, which is still a scroll container; the drawer
@@ -58,10 +59,10 @@ for (const w of [851, 1366]) {
     const iso = (msAgo: number) => new Date(SHELL_NOW.getTime() - msAgo).toISOString();
     const fam = (family: string, side: string, expectancy: number) => ({family, side, trades: 4000, expectancy_rs: expectancy, t1_rate: 0.45,
       from_session: '2016-10-21', to_session: '2026-10-01', certification: 'NOT_CERTIFIED', examples: {wins: [], losses: []}});
-    await page.route('**/api/ideas/backtest/families*', route => route.fulfill(json({state: 'OK', config_version: 'e19781d65813',
+    await routeBacktestView(page, {state: 'OK', config_version: 'e19781d65813',
       run: {run_id: 'r1', started_at: iso(16 * 3600_000), finished_at: iso(15 * 3600_000), status: 'COMPLETE'},
       freshness: {state: 'CURRENT', stale: false, covered_through: '2026-10-21', message: 'current'}, basis: 'Replay data, not live results.',
-      families: [fam('INTRADAY_BREAKDOWN', 'PE', -390), fam('OPENING_RANGE_BREAKOUT', 'CE', 120), fam('VWAP_RECLAIM', 'CE', 40)]})));
+      families: [fam('INTRADAY_BREAKDOWN', 'PE', -390), fam('OPENING_RANGE_BREAKOUT', 'CE', 120), fam('VWAP_RECLAIM', 'CE', 40)]});
     await page.goto('/backtesting');
     await expect(page.getByTestId('backtest-family-row').first()).toBeVisible({timeout: 40_000});
     await openEachDrawer(page, ['[data-testid="backtest-family-row"]']);

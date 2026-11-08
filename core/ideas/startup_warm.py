@@ -8,7 +8,7 @@ between identical concurrent reads, but that first build still ran while a brows
 
 Now the service, once its loops are spawned, sends itself ONE GET of each read a Desk / Dashboard page load makes
 (DESK_READS: the Desk's one view and the shared reads of hooks/query-core.ts DATASETS; a test keeps the two agreed)
-and of the slow first read of another page (PAGE_READS, T-2361: the Backtesting page's families),
+and of the slow first read of another page (PAGE_READS, T-2361 / T-3273: the Backtest page's prepared Idea types and Rules tabs),
 in process through its own ASGI app (no network, no port, the same handlers, caches and ReadFlights as a browser read).
 A browser read that arrives meanwhile joins the build in flight (ReadFlights); one that arrives after it is served
 from what the warm build left: the kept Ideas and Inbox list bodies (read_flights.KeptAnswers in ideas/router.py; the
@@ -44,7 +44,9 @@ DESK_READS: tuple[tuple[str, str], ...] = (
 # night rest stops the stack after the after-close chain, so every morning start, deploy and restart begins cold: the
 # warm here is the one place that covers all of them.
 PAGE_READS: tuple[tuple[str, str], ...] = (
-    ("families", "/api/ideas/backtest/families"),
+    # T-3273: the Backtest page's prepared tabs (their first build: the kept backtest answer, the register, the stages)
+    ("backtest_families", "/api/ideas/backtest/view/families"),
+    ("backtest_research", "/api/ideas/backtest/view/research-rules"),
     # System's reads (batch-health among them) are its prepared views, built by their own worker from the start
 )
 # T-2584 (slow list 31 Oct: /dashboard settled 3.4 s at 09:31:38 UTC, its /api/shell/health read 3.0 s, 8 min after the

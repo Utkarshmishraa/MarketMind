@@ -213,7 +213,7 @@ def test_the_evidence_shows_the_figure_after_decay(key, after):
 
 
 def test_the_router_carries_the_weight_to_the_card(tmp_path, monkeypatch):
-    from ideas.my_strategies_router import view
+    from ideas.backtest_view import my_view as view   # T-3273: the prepared Backtest view builds the My strategies tab
     from ideas.paper_ledger import PaperLedger
     monkeypatch.setenv(my.CONFIG_ENV, str(REAL))
     body = view(PaperLedger(tmp_path / "none.sqlite3"), {})

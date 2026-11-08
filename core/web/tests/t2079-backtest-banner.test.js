@@ -1,12 +1,12 @@
 // T-2079 (live 29 Oct 03:20): the Desk banner read "⚠ Backtest results from 28 Oct · not current" with no reason while
 // 28 Oct was the last session, and the Backtest page said "older rules". Now ONE wording (lib/ui-core/backtest-status.js):
 // current / rules changed (rebuild running, done ~HH:MM) / partial (which series). T-2507 (design 8.1): the Desk's banner
-// is gone; T-3266: so is the old Desk's Past results chip, so the wording is checked on the status and the page.
+// is gone; T-3266: so is the old Desk's Past results chip, so the wording is checked on the status and the page
+// (T-3273: the Backtest page's header line).
 // SIMULATED verdicts, fixed clock.
 import {describe, expect, it} from 'vitest';
 import {backtestStatus} from '../lib/ui-core/backtest-status.js';
-import {familyKpis} from '../components/backtesting/backtest-screens.js';
-import {familiesView} from '../components/backtesting/model.js';
+import {runLine} from '../components/backtesting/view-model.js';
 
 const NOW = Date.parse('2026-10-29T03:35:00+05:30');
 const SHORT = ['COROMANDEL', 'CUB', 'DATAPATTNS', 'KARURVYSYA', 'NAVINFLUOR', 'RESPONIND', 'SYRMA'];
@@ -24,9 +24,10 @@ describe('T-2079 one backtest wording for the Desk and the Backtest page', () =>
     expect(st.text).toBe('Backtest results current through 28 Oct · 7 series a few bars short (COROMANDEL, CUB, DATAPATTNS and 4 more)');
   });
   it('rules changed: says so with the rebuild finish time, on both', () => {
-    const kpi = familyKpis({families: {state: 'OLDER_VERSION', families: [], freshness: RULES}, paper: undefined}).find(k => k.id === 'through');
-    expect(kpi.change).toBe('rules changed');
-    expect(kpi.help).toContain('Rules changed since the last run (28 Oct): rebuild running, done ~04:10');
+    // T-3273: the Backtest page's header line carries the same sentence behind its status word
+    const head = runLine({backtest: {state: 'OLDER_VERSION', freshness: RULES, finished_at: RULES.rules.finished_at}, research: {state: 'OK', built_at: '2026-10-28T17:00:00Z'}}, NOW);
+    expect(head.word).toBe('Rebuilding');
+    expect(head.title).toContain('Rules changed since the last run (28 Oct): rebuild running, done ~04:10');
     const noRun = {...RULES, rules: {state: 'CHANGED', finished_at: RULES.rules.finished_at, rebuild: null}};
     expect(backtestStatus(noRun, {now: NOW}).text).toBe('Rules changed since the last run (28 Oct): rebuild not running yet (it runs after the close)');
   });
@@ -42,19 +43,17 @@ describe('T-2079 one backtest wording for the Desk and the Backtest page', () =>
     const fixture = {...base, state: 'PARTIAL', stale: true, covered_through: '2026-10-23', run_covered_through: '2026-10-23',
       message: `Backtest results are partial: ${lineOfLayers}.`, data_coverage: {newest_session: '2026-10-23', as_of_session: '2026-10-22', line: lineOfLayers}};
     expect(backtestStatus(fixture, {now: NOW}).text).toBe(`Backtest results through 23 Oct are partial: ${lineOfLayers}`);
-    const page = familiesView({state: 'OK', families: [], freshness: fixture}, () => '24 Oct 09:00');
-    expect(page.partial).toBe(lineOfLayers);
-    expect(page.status.text).toBe(`Backtest results through 23 Oct are partial: ${lineOfLayers}`);
-    const current = familiesView({state: 'OK', families: [], freshness: {...fixture, state: 'CURRENT', stale: false, data_coverage: {...fixture.data_coverage, line: null}}}, () => '24 Oct 09:00');
-    expect(current.partial).toBeNull();
+    const head = runLine({backtest: {state: 'OK', freshness: fixture, finished_at: '2026-10-24T03:30:00Z'}, research: {state: 'OK', built_at: '2026-10-23T17:00:00Z'}}, NOW);
+    expect(head.word).toBe('Not current');
+    expect(head.title).toBe(`Backtest results through 23 Oct are partial: ${lineOfLayers}`);
   });
-  it('the Backtest page run stamp uses the same short word', () => {
-    const view = familiesView({state: 'OLDER_VERSION', older_note: 'These results were built for an older version of the rules or code.', families: [],
-      run: {finished_at: '2026-10-28T11:33:52+00:00'}, freshness: RULES}, () => '28 Oct 17:03');
-    expect(view.status).toMatchObject({kind: 'rules', short: 'rules changed'});
-    expect(view.status.text).toBe('Rules changed since the last run (28 Oct): rebuild running, done ~04:10');
-    expect(view.status.text).not.toContain('older rules');
-    expect(view.runStamp.text).toBe('Rules changed · run 28 Oct 17:03');
-    expect(familiesView({state: 'OK', families: [], run: {finished_at: 'x'}, freshness: MINOR}, () => 'x').runStamp.text).toBe('run x');
+  it('T-3273: the Backtest header says Done only when current, and a research night that could not be read says so', () => {
+    const ok = runLine({backtest: {state: 'OK', freshness: MINOR, finished_at: '2026-10-28T11:33:52+00:00'}, research: {state: 'OK', built_at: '2026-10-28T17:00:00Z', failed: 0, waiting: 3}}, NOW);
+    expect(ok).toMatchObject({word: 'Done', tone: 'ok'});
+    expect(ok.text).toBe('Backtest 28 Oct 17:03 · Research rules 28 Oct (3 wait for the next night)');
+    const bad = runLine({backtest: {state: 'OK', freshness: MINOR, finished_at: '2026-10-28T11:33:52+00:00'}, research: {state: 'UNAVAILABLE', reason: 'not run yet'}}, NOW);
+    expect(bad).toMatchObject({word: 'Check', tone: 'act'});
+    expect(bad.text).toContain('Research rules could not be read');
+    expect(bad.title).toContain('not run yet');
   });
 });
