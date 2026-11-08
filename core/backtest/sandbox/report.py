@@ -291,15 +291,24 @@ MY_BEST_NOTE = ("best = the highest paper net after costs of this one day among 
                 "is INSUFFICIENT_SAMPLE, so it says which worked best today, never that a strategy has an edge")
 
 
-def my_strategies_section(events: list[dict], side: dict, cfg: dict) -> dict:
-    """T-3243: every live My strategy of the run (config/my_strategies.yaml rows, family MY_<ID>): its signals (the
-    run's my_strategy_signal events, with the route's answers) and the paper outcomes of the ideas they opened, through
-    the same group() as the system families; plus the totals and the day's best by paper net. SIMULATED, paper."""
-    from backtest.sandbox.run_day import MY_STREAM
+def lane_signals(run_dir: Path, session: date) -> list[dict]:
+    """The My strategy triggers the options alert lane decided in the run (lane.jsonl), one per trigger: its first
+    decision, with ``status`` = its last decision's state (ALERTED, REFUSED, RETRY, ...)."""
+    from backtest.sandbox.lane_pass import read_lane
+    rows = [r for r in read_lane(run_dir) if r.get("source") == "my_strategy"]
+    if not rows:
+        return []
+    lane_check.trigger_ids(run_dir / SANDBOX_DB, session, rows)
+    return [{**group_[0], "status": group_[-1]["state"]} for group_ in lane_check.chains(rows).values()]
+
+
+def my_strategies_section(signals: list[dict], side: dict, cfg: dict) -> dict:
+    """Every live My strategy of the run (config/my_strategies.yaml rows, family MY_<ID>): its triggers (the options
+    alert lane's decisions, with their final states) and the paper outcomes of the ideas they opened, through the same
+    group() as the system families; plus the totals and the day's best by paper net. SIMULATED, paper."""
     from ideas.ideas import my_strategies
     settings = my_strategies.load()
     rows_by_id = {r["idea_id"]: r for r in side["paper_rows"]}
-    signals = [e for e in events if e.get("stream") == MY_STREAM]
     ideas = [i for i in side["ideas"] if my_strategies.is_mine(i["family"])]
     families = sorted({x.family for x in settings.live()} | {e["family"] for e in signals if e.get("family")}
                       | {i["family"] for i in ideas})
@@ -612,7 +621,8 @@ def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = No
         "sim": {"basis": SIM_BASIS, "alerts": [i for i in sim["ideas"] if i["entered"]],
                 "watch_only": [i for i in sim["ideas"] if not i["entered"]],
                 "rule_check": {k: v for k, v in checks.items() if k != "by_idea"},
-                "trades": breakdown(sim, cfg), "my_strategies": my_strategies_section(run["events"], sim, cfg),
+                "trades": breakdown(sim, cfg),
+                "my_strategies": my_strategies_section(lane_signals(run_dir, session), sim, cfg),
                 "flaw_tags": {"basis": SIM_BASIS, **(sim["flaw_tags"] or {}),
                                                              "by_tag": flaw_summary(sim["ideas"])},
                 "tape": sim["tape"], "costs": sim["costs"],
@@ -660,8 +670,8 @@ def _group_lines(title: str, groups: dict) -> list[str]:
 
 def _my_lines(my: dict) -> list[str]:
     """T-3243: the My strategies (SIMULATED) table: one row per strategy, then the totals."""
-    out = [f"## My strategies (SIMULATED, paper) - {my['strategies']} strategies, {my['totals']['signals']} signals", "",
-           "| strategy | signals | route answers | entered | hit T1 first | hit stop first | neither | open | "
+    out = [f"## My strategies (SIMULATED, paper) - {my['strategies']} strategies, {my['totals']['signals']} triggers", "",
+           "| strategy | triggers | lane decisions | entered | hit T1 first | hit stop first | neither | open | "
            "net Rs (1 lot, after costs) | per trade | sample |", "|---|---|---|---|---|---|---|---|---|---|---|"]
     for g in [*my["by_strategy"].values(), {**my["totals"], "name": "Total"}]:
         answers = ", ".join(f"{k} {v}" for k, v in g["answers"].items()) or "-"

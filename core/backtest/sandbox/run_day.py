@@ -347,11 +347,9 @@ def fingerprint(events: list[dict]) -> str:
 
 def counts(events: list[dict]) -> dict:
     ideas = {e["idea_id"] for e in events if e["stream"] == "idea_event"}
-    out = {"ideas_touched": len(ideas), "idea_events": {}, "inbox": {}, "alerts_fired": {}, "my_strategy_signals": {}}
+    out = {"ideas_touched": len(ideas), "idea_events": {}, "inbox": {}, "alerts_fired": {}}
     for e in events:
-        if e["stream"] == MY_STREAM:
-            out["my_strategy_signals"][e["family"]] = out["my_strategy_signals"].get(e["family"], 0) + 1
-        elif e["stream"] == "idea_event":
+        if e["stream"] == "idea_event":
             out["idea_events"][e["type"]] = out["idea_events"].get(e["type"], 0) + 1
         elif e["stream"] == "inbox":
             out["inbox"][e["category"]] = out["inbox"].get(e["category"], 0) + 1
@@ -432,44 +430,7 @@ async def _inline(func, /, *args, **kwargs):
     return func(*args, **kwargs)
 
 
-MY_STREAM = "my_strategy_signal"
 LANE_ONLY = "option_lane"   # --lanes: the options alert lane alone (backtest.sandbox.lane_check)
-
-
-def my_strategy_sink(service, store, recorded: list[dict]):
-    """T-3243: the My strategies pass's sink in the sandbox. Each signal goes through the SAME route live uses
-    (ideas.signal_router accept_my_strategy: window, contract, premium from the recorded bars, levels, risk gate), on the
-    sandbox store and the simulated clock, so an accepted signal becomes a paper idea the fast pass follows to its exit
-    like any system idea. No network (the guard refuses it), no live entry-quote read (the sandbox has no stream: the
-    entry stays MODELLED unless the day's tape priced it), no order. Every signal and the route's answer is appended to
-    ``recorded`` as a SIMULATED event of events.jsonl."""
-    from ideas import clock as clk
-    from ideas.signal_router import build_router
-
-    async def no_live_quote(_contract) -> None:   # a replay never reads a live quote
-        return None
-    gateway = build_router(None, service, store, now=clk.now, entry_quote=no_live_quote)
-
-    async def sink(signal: dict) -> dict:
-        try:
-            answer = await gateway.accept_my_strategy(signal)
-        except Exception as exc:   # recorded as failed; the pass logs it as live does
-            answer = {"status": "failed", "reason": f"{type(exc).__name__}: {exc}"[:300], "idea_id": None}
-            recorded.append(_my_event(signal, answer, clk.now()))
-            raise
-        recorded.append(_my_event(signal, answer, clk.now()))
-        return answer
-    return sink
-
-
-def _my_event(signal: dict, answer: dict, at: datetime) -> dict:
-    bar = signal.get("trigger_bar") or {}
-    return {"stream": MY_STREAM, "label": LABEL, "sim_at": at.astimezone(IST).isoformat(),
-            "signal_id": signal.get("signal_id"), "family": signal.get("family"), "symbol": signal.get("symbol"),
-            "side": signal.get("side"), "tf": bar.get("tf"), "bar_time": bar.get("ts_open"),
-            "trigger_close": signal.get("trigger_close"), "invalidation": signal.get("invalidation"),
-            "target_level": signal.get("target_level"), "status": answer.get("status"),
-            "reason": answer.get("reason"), "idea_id": answer.get("idea_id")}
 
 
 class MemoryBudgetExceeded(RuntimeError):
@@ -657,8 +618,7 @@ def run(args) -> dict:
     from ideas.ideas import liquidity, ports  # noqa: F401 - loaded before the fence
     from ideas.ideas.service import IdeasService
     from ideas.ideas.store import IdeaStore
-    from ideas import signal_router  # noqa: F401 - T-3243: the My strategy route, loaded before the fence
-    from ideas.ideas import my_strategies, risk_gate  # noqa: F401
+    from ideas.ideas import my_strategies  # noqa: F401 - the lane's My strategies scan, loaded before the fence
     from backtest import alert_filter  # noqa: F401 - the My strategies evaluator
     from ideas.watch_market import WatchMarket
     from quote_tape import TapeReplay
@@ -718,15 +678,13 @@ def run(args) -> dict:
     ban = BanListStore(db)
     ban.initialize()
     service = IdeasService(None, _Manager(), WatchMarket(_Manager()), store, ban_list=ban)
-    my_signals: list[dict] = []
-    service.my_strategy_sink = my_strategy_sink(service, store, my_signals)   # T-3243: the My strategies pass runs too
     if tape is None:   # T-2013: no recorded option quotes, so strike liquidity cannot be judged: the strike rule alone
         async def _strike_rule_only(*_args, **_kwargs):   # (as backtest), reported below as a DATA_GAP
             return {}
         service._strike_liquidity = _strike_rule_only
     grid = pass_grid(start, end, service.tuning.bar_settle_s, max(1, round(service.tuning.slow_interval_s / 60)))
     lanes = getattr(args, "lanes", None) or "all"
-    lane = LanePass(service, tape, out, warm_reads=lambda: warm_underlyings(bars, catalogue))
+    lane = LanePass(service, tape, out, warm_reads=lambda: warm_underlyings(bars, catalogue), bars=bars)
 
     passes_file = (out / "passes.jsonl").open("w", encoding="utf-8")
     passes_file.write(json.dumps({"label": f"{LABEL}: replay of {session}", "schema": SCHEMA}) + "\n")
@@ -747,7 +705,7 @@ def run(args) -> dict:
         lane_run = lane.close()
     duration = round(time.monotonic() - began, 1)
 
-    events = sorted(collect(db, start) + my_signals, key=event_order)
+    events = sorted(collect(db, start), key=event_order)
     with (out / "events.jsonl").open("w", encoding="utf-8") as handle:
         handle.write(json.dumps({"label": f"{LABEL}: replay of {session}", "schema": SCHEMA,
                                  "events": len(events)}) + "\n")
@@ -781,9 +739,7 @@ def run(args) -> dict:
         "option_lane": lane_run,
         "lanes_run": ["option_lane (the options alert lane at every 1-minute close + settle; lane.jsonl)"] + (
             [] if lanes == LANE_ONLY else
-            ["fast_pass (staged option lane, stop watch, NIFTY index plan)",
-             "slow_pass (equity 15m lane, intraday option lane)",
-             "my_strategies (config/my_strategies.yaml live rows through the live signal route; T-3243)"]),
+            ["fast_pass (stop watch, NIFTY index plan)", "slow_pass (equity 15m lane)"]),
         "lanes_not_run": NOT_RUN,
         "rewind": rewound, "guard": fence, "guard_violations": guard.violations(),
         "passes": {"total": len(passes), "fast": sum(p["lane"] == "fast" for p in passes),

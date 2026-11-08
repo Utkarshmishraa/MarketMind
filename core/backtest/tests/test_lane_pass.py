@@ -58,7 +58,7 @@ class FakeLive:
     async def deps(self):
         from ideas.ideas.option_lane.types import LaneDeps
         self.calls.append(1)
-        return LaneDeps(params={}, tokens={}, contracts={}, index_tokens={}, bars=None, quote_reader=None,
+        return LaneDeps(params={"option_lane": {"quote_max_age_s": 15}}, tokens={}, contracts={}, index_tokens={}, bars=None, quote_reader=None,
                         watchlist=lambda d: None, prev_levels=lambda d, r: {}, signals=None, clock=None,
                         monotonic=None, recorder=None)
 
@@ -131,3 +131,34 @@ def test_drive_runs_the_lane_alone_at_every_one_minute_close(tmp_path):
     fast = [at for at, name in grid if name == "fast"]
     assert lane.at == fast and lane.warmed == 1 and all(p["lane"] == "fast" for p in passes)
     assert all(p["option_lane_decisions"] == 1 for p in passes) and json.dumps(passes)
+
+
+def test_a_contract_off_the_tape_is_priced_from_a_bar_closed_by_then_never_a_later_one():
+    from collections import namedtuple
+    from ideas.ideas.option_lane import check
+    Candle = namedtuple("Candle", "open_time close_time close")
+
+    class Bars:
+        class recorded:
+            session = AT.date()
+            after_session = {"NEVER26NOV1CE"}
+
+        def minute_closed(self, name, now):
+            bars = [Candle(AT.replace(second=0) - timedelta(minutes=k + 1), AT.replace(second=0) - timedelta(minutes=k), 50 + k)
+                    for k in (2, 1, 0, -1)]   # the last one closes after the clock
+            return [b for b in bars if b.close_time <= now]
+    quotes = lane_pass.TapeQuotes(FakeTape(), Bars())
+    quotes.max_age_s = 15
+    with clk.use(ManualClock(AT)):
+        got = asyncio.run(quotes([{"tradingsymbol": "NEVER26NOV1CE"}]))
+    quote, why = got["NEVER26NOV1CE"]
+    assert why is None and quote[check.REPLAY_BARS] is True and quote["leg"] == {"lastPrice": 50.0}
+    assert quote["source"] == "BARS_FETCHED_AFTER_SESSION" and quotes.label("NEVER26NOV1CE", AT) == lane_pass.BARS
+    verdict = check.judge((quote, None), {"lot_size": 50}, AT, AT + timedelta(hours=2),
+                          {"min_minutes_left": 15, "quote_max_age_s": 15, "max_half_spread_pct": 1.5, "min_oi_lots": 100})
+    assert verdict.passed and verdict.facts["judged_on"] == "bars" and verdict.facts["spread"] == "not recorded"
+    # a live quote never carries the flag: the same price without it is not a live feed and is retried
+    live = {k: v for k, v in quote.items() if k != check.REPLAY_BARS}
+    assert not check.judge((live, None), {"lot_size": 50}, AT, AT + timedelta(hours=2),
+                           {"min_minutes_left": 15, "quote_max_age_s": 15, "max_half_spread_pct": 1.5,
+                            "min_oi_lots": 100}).passed

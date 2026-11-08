@@ -30,6 +30,7 @@ from ideas.clock import IST
 
 CHECK_FILE = "lane_check.json"
 FINAL = ("ALERTED", "REFUSED", "NO_CONTRACT", "NO_LEVELS")
+JUDGED_ON_BARS = "JUDGED_ON_BARS"   # the tape had no quote: judged on price and time from a closed 1-minute bar
 CHECK_WORDS = {"price": "price", "spread": "spread", "oi": "open interest", "time": "time left"}
 DELAY_NOTE = ("each trigger is judged at the lane's first decision of it; delay = that decision's time minus the candle "
               "close, on the replay clock (the live settle wait); the lane's own work seconds in the replay are shown "
@@ -85,10 +86,17 @@ def judge_trigger(expected: dict, rows: list[dict], inbox: dict, fired: set, max
         out["later"] = f"{last['state']} at {_hm(last.get('fired_at'))}: {(last.get('check') or {}).get('words')}"
     state, failed = first["state"], check.get("failed_check")
     age = quote.get("quote_age_s")
+    on_bars = first.get("tape") == "BARS"
+    if on_bars and state != "ALERTED":   # judged on price and time with the bar price; spread and OI not recorded
+        out.update(status=JUDGED_ON_BARS, outcome=f"refused: {CHECK_WORDS.get(failed, failed)}" if failed else state,
+                   failed_check=failed)
+        return out
     if state == "ALERTED":
         on_desk = first.get("event_id") in inbox and inbox[first["event_id"]] != "ALERT_ONLY"
         sent = first.get("event_id") in fired
-        out["status"] = "REACHED" if on_desk and sent else "NOT_ON_DESK"
+        out["status"] = (JUDGED_ON_BARS if on_bars else "REACHED") if on_desk and sent else "NOT_ON_DESK"
+        if on_bars:
+            out["outcome"] = "reached"
         if out["status"] != "REACHED":
             out["why"] = " and ".join(w for w, bad in (("no Desk row", not on_desk), ("no alert fired", not sent)) if bad)
     elif state == "RETRY" and failed == "price" and (first.get("tape") == "NO_TAPE"
@@ -184,7 +192,7 @@ def compare(expected: list[dict], lane: list[dict], inbox: dict, fired: set, win
 def verdict(table: list[dict], unexpected: list[dict], outside: list, lane_errors: int, special: bool,
             target_s: float, hard_s: float) -> dict:
     counts = Counter(t["status"] for t in table)
-    delays = [t["delay_s"] for t in table if t["status"] == "REACHED"]
+    delays = [t["delay_s"] for t in table if t["status"] == "REACHED" or t.get("outcome") == "reached"]
     p95_s, worst = p95(delays), (round(max(delays), 1) if delays else None)
     reasons = []
     bad = [t for t in table if t["status"] in ("MISSED", "NOT_ON_DESK")]
@@ -201,12 +209,14 @@ def verdict(table: list[dict], unexpected: list[dict], outside: list, lane_error
         reasons.append(f"{len(sent_unexpected)} alert(s) the tape does not show")
     if lane_errors:
         reasons.append(f"the lane failed on {lane_errors} close(s)")
-    if special and any(t["status"] != "NO_TAPE" for t in table) and not counts.get("REACHED"):
+    if special and any(t["status"] != "NO_TAPE" for t in table) and not counts.get("REACHED") \
+            and not any(t.get("outcome") == "reached" for t in table):
         reasons.append("special session: the tape shows a priced trigger but no alert reached the Desk")
     refused = Counter(t.get("failed_check") or "?" for t in table if t["status"] == "REFUSED")
     return {"result": "FAIL" if reasons else "PASS", "fail_reasons": reasons, "expected": len(table),
             "reached": counts.get("REACHED", 0), "refused": dict(sorted(refused.items())),
             "no_tape": counts.get("NO_TAPE", 0), "missed": len(bad),
+            "judged_on_bars": dict(sorted(Counter(t["outcome"] for t in table if t["status"] == JUDGED_ON_BARS).items())),
             "delay_s": {"p50": p50(delays), "p95": p95_s, "max": worst, "n": len(delays),
                         "target": target_s, "hard": hard_s}}
 
@@ -286,6 +296,9 @@ def block(run_dir: Path) -> dict:
 
 
 def _quote_words(q: dict) -> str:
+    if q and q.get("judged_on") == "bars" and q.get("ask") is not None:
+        age = f", {q['quote_age_s']:g} s old" if q.get("quote_age_s") is not None else ""
+        return f"bar close {q['ask']:g}{age}; spread and open interest not recorded"
     if not q or q.get("bid") is None:
         return "-"
     parts = [f"bid {q['bid']:g} ask {q['ask']:g}" if q.get("ask") is not None else f"bid {q['bid']:g}"]
@@ -306,11 +319,12 @@ def lines(b: dict) -> list[str]:
     d, old = b["delay_s"], b["old_lane_alerts"]
     refused = ", ".join(f"{CHECK_WORDS.get(k, k)} {v}" for k, v in b["refused"].items()) or "0"
     out += [f"**{b['result']}**" + (": " + "; ".join(b["fail_reasons"]) if b["fail_reasons"] else ""), "",
-            f"Expected {b['expected']} | reached {b['reached']} | refused {refused} | no tape {b['no_tape']} | "
+            f"Expected {b['expected']} | reached {b['reached']} | refused {refused} | judged on bars "
+            f"{_counts(b['judged_on_bars'])} | no tape {b['no_tape']} | "
             f"missed {b['missed']} | delay p50 {d['p50']} s, p95 {d['p95']} s, max {d['max']} s (n {d['n']}; limits "
             f"{d['target']:g} / {d['hard']:g} s) | alerts sent {b['alerts_sent']}, outside the window "
             f"{b['outside_window']} | old option lanes' alerts: run {old['run']}, live record {old['live_record']} "
-            f"(information only) | evening list: {b['watchlist']} | priced from the tape: "
+            f"(information only) | evening list: {b['watchlist']} | priced: "
             f"{b['expected'] - b['no_tape']} of {b['expected']}" + (" | special session" if b["special_session"] else ""),
             "", f"{b['delay_note']}.", "",
             "| source | symbol | side | level | candle close | first decision | delay s | status | check | contract | quote |",
@@ -322,6 +336,8 @@ def lines(b: dict) -> list[str]:
         why = r.get("why") or r.get("words") or "-"
         if r.get("after_session"):
             why += f"; {r['after_session']['price']:g} at {_hm(r['after_session']['minute'])} ({r['after_session']['label']})"
+        if r.get("outcome"):
+            why = f"{r['outcome']}: {why}"
         if r.get("later"):
             why += f"; later {r['later']}"
         out.append(f"| {source} | {r['root']} | {r['side']} | {level} | {_hm(r['bar_close_at'])} | "
@@ -335,6 +351,10 @@ def lines(b: dict) -> list[str]:
     return out
 
 
+def _counts(c: dict) -> str:
+    return ",".join(f"{k}:{v}" for k, v in c.items()) or "0"
+
+
 def table(b: dict) -> str:
     """The one-line per-day summary the CLI prints."""
     if b.get("state") != "RAN":
@@ -342,7 +362,7 @@ def table(b: dict) -> str:
     d = b["delay_s"]
     refused = ",".join(f"{k}:{v}" for k, v in b["refused"].items()) or "0"
     return (f"{b['session']} {b['result']:4} expected {b['expected']:3} reached {b['reached']:3} refused {refused:14} "
-            f"no_tape {b['no_tape']:3} missed {b['missed']:3} | delay p50 {d['p50']} p95 {d['p95']} max {d['max']} | "
+            f"on_bars {_counts(b['judged_on_bars']):22} no_tape {b['no_tape']:3} missed {b['missed']:3} | delay p50 {d['p50']} p95 {d['p95']} max {d['max']} | "
             f"old lanes run {b['old_lane_alerts']['run']} live {b['old_lane_alerts']['live_record']}"
             + (f" | {'; '.join(b['fail_reasons'])}" if b["fail_reasons"] else ""))
 

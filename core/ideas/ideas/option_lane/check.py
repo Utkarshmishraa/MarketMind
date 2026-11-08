@@ -8,6 +8,11 @@
 
 A failed (d) is final. A failed (a) is retried on the next close, never sticky. (b) and (c) are final for that trigger.
 Pure: no I/O, no clock of its own. Every word the trader sees is a label and its numbers (no codes).
+
+Test-a-day replay only: a quote carrying ``REPLAY_BARS`` (set by the replay's quote read, backtest.sandbox.lane_pass, for
+a contract the day's quote tape did not hold; no live quote read ever sets it) is priced from a 1-minute bar fetched
+after the session. It has no bid, ask or open interest, so (a) judges its bar price and age, (d) as always, and (b) and
+(c) are not judged: the verdict says so and its facts carry ``judged_on`` = "bars".
 """
 from __future__ import annotations
 
@@ -18,6 +23,8 @@ from datetime import datetime
 PRICE, SPREAD, OI, TIME = "price", "spread", "oi", "time"
 TESTS = (PRICE, SPREAD, OI, TIME)
 LIVE_SOURCES = frozenset({"KITE_LIVE", "NSE_LIVE", "FYERS_LIVE", "KITE_WS_LIVE"})   # = liquidity._LIVE (the live feeds)
+REPLAY_BARS = "replay_bars"   # the replay's bar-priced quote (see the module docstring); never on a live quote
+NOT_RECORDED = "not recorded"
 _NUMBERS = {"quote_max_age_s": (1, 120), "max_half_spread_pct": (0.05, 10), "min_oi_lots": (0, 100000),
             "min_minutes_left": (0, 120), "pick_candle_minutes": (1, 60), "target_delay_s": (1, 60),
             "hard_delay_s": (1, 120)}
@@ -91,6 +98,8 @@ def judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg:
     if left < cfg["min_minutes_left"]:
         return Verdict(False, TIME, True, f"Not alerted: {max(left, 0):.0f} min left (min {cfg['min_minutes_left']:g})",
                        facts)
+    if isinstance(quote, dict) and quote.get(REPLAY_BARS) is True:
+        return _on_bars(quote, now, cfg, facts)
     if not isinstance(quote, dict) or not isinstance(quote.get("leg"), dict):
         reason = str(why or "no quote came back")
         return Verdict(False, PRICE, False, f"Price could not be read: {reason}", facts)
@@ -124,3 +133,21 @@ def judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg:
         return Verdict(False, OI, True, f"Not alerted: OI {lots(facts['oi_lots'])} lots (min {lots(cfg['min_oi_lots'])})",
                        facts)
     return Verdict(True, None, True, "Alert sent", facts)
+
+
+def _on_bars(quote: dict, now: datetime, cfg: dict, facts: dict) -> Verdict:
+    """A replay quote priced from a fetched 1-minute bar: the price test on the bar's close and age; spread and open
+    interest not judged (no bid, ask or open interest in a bar)."""
+    price = _num((quote.get("leg") or {}).get("lastPrice"))
+    stamp = _stamp(quote.get("timestamp"))
+    facts.update(source=quote.get("source"), quote_at=stamp.isoformat() if stamp else None, judged_on="bars",
+                 half_spread_pct=None, oi_lots=None, spread=NOT_RECORDED, open_interest=NOT_RECORDED)
+    if stamp is None or price is None or price <= 0:
+        return Verdict(False, PRICE, False, "Price could not be read: no bar price", facts)
+    facts["quote_age_s"] = round(max(0.0, (now - stamp).total_seconds()), 1)
+    if facts["quote_age_s"] > cfg["quote_max_age_s"]:
+        return Verdict(False, PRICE, False, f"Price could not be read: bar {facts['quote_age_s']:.0f} s old "
+                                            f"(max {cfg['quote_max_age_s']:g} s)", facts)
+    facts.update(ask=price, mid=price)
+    return Verdict(True, None, True, "Alert sent (replay, priced from a 1-minute bar; spread and open interest not "
+                                     "recorded)", facts)

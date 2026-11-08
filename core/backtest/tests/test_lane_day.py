@@ -1,24 +1,27 @@
-"""T-3243: a Test-a-day replay runs the My strategies pass too (config/my_strategies.yaml live rows), through the live
-signal route on the sandbox store and the simulated clock; each signal is a SIMULATED event of events.jsonl and the
-report has a "My strategies (SIMULATED)" table per strategy with its paper outcome.
+"""A Test-a-day replay runs the options alert lane at every 1-minute close, My strategies included (the lane reads
+config/my_strategies.yaml live rows through my_strategies.scan), on the sandbox store and the simulated clock.
 
-Before T-3243 the sandbox left ``IdeasService.my_strategy_sink`` None, so the pass returned at once: no signal event,
-no My strategy idea and no such table. The fixture day (test_run_day.make_day) is far too short for a real setup to
-qualify (21 days of 15-minute warm bars), so the setup's judgement (``my_strategies.scan``) is pinned to one signal of
-MY_NIFTY_TREND_CALLS_SAME_DAY on the 09:30 candle; everything after it (route, contract, premium, levels, risk gate,
-store, stop watch, report) is the real code. A run is its own process (the guard's audit hook cannot be removed), so the
-pins are applied by running this file as a script. Fixture data only; no Kite, no network, no orders."""
+The fixture day (test_run_day.make_day) is far too short for a real setup to qualify (21 days of 15-minute warm bars),
+so the setup's judgement (``my_strategies.scan``) is pinned to one signal of MY_NIFTY_TREND_CALLS_SAME_DAY on the
+09:30 candle; everything after it (the lane's trigger, contract, quote read, check, levels, record, inbox, alert
+service, report) is the real code. The day has no quote tape, so the replay prices the contract from its 1-minute bar
+closed by the decision, when it has one (fetched after the session): JUDGED_ON_BARS, with spread and open interest not
+judged; without one the trigger is NO_TAPE. Before this change the replay never ran the lane, a contract with no tape
+quote was never priced, and the lane's check failed a bar-priced quote on its missing bid and ask. A run is its own
+process (the guard's audit hook cannot be removed), so the pins are applied by running this file as a script. Fixture
+data only; no Kite, no network, no orders."""
 from __future__ import annotations
 
 import json
 import os
 import subprocess
 import sys
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 
+from backtest.sandbox import lane_check
 from test_run_day import MIA, SESSION, ist, make_day, write_json
 
 FAMILY = "MY_NIFTY_TREND_CALLS_SAME_DAY"
@@ -90,76 +93,74 @@ def replay(root: Path, *, with_premium: bool = True, after_close: bool = False) 
 
 
 @pytest.fixture(scope="module")
-def run(tmp_path_factory):
-    return replay(tmp_path_factory.mktemp("t3243"))
+def on_bars(tmp_path_factory):
+    return replay(tmp_path_factory.mktemp("lane_bars"), after_close=True)
 
 
 @pytest.fixture(scope="module")
-def gap_run(tmp_path_factory):
-    return replay(tmp_path_factory.mktemp("t3251"), with_premium=False)
+def no_bars(tmp_path_factory):
+    return replay(tmp_path_factory.mktemp("lane_none"), with_premium=False)
 
 
-def test_my_strategy_signal_is_a_simulated_event_of_the_run(run):
-    mine = [e for e in run["events"] if e["stream"] == "my_strategy_signal"]
-    assert len(mine) == 1, [e["stream"] for e in run["events"]]
-    event = mine[0]
-    assert event["label"] == "SIMULATED" and event["family"] == FAMILY and event["symbol"] == "NIFTY"
-    assert "2026-10-22T09:45" <= event["sim_at"] < "2026-10-22T09:50"   # on the replayed clock, after the candle closed
-    assert event["status"] in ("accepted", "blocked"), event
-    assert run["manifest"]["sim"]["my_strategy_signals"] == {FAMILY: 1}
-    assert not run["manifest"]["passes"]["failed"]
+def lane_rows(run: dict) -> list[dict]:
+    lines = (run["out"] / "lane.jsonl").read_text(encoding="utf-8").splitlines()
+    return [json.loads(x) for x in lines[1:] if x.strip()]
 
 
-def test_an_accepted_signal_is_a_tracked_paper_idea(run):
-    event = next(e for e in run["events"] if e["stream"] == "my_strategy_signal")
-    assert event["status"] == "accepted", event["reason"]
-    entries = [e for e in run["events"] if e["stream"] == "idea_event" and e["idea_id"] == event["idea_id"]]
-    assert entries and entries[0]["family"] == FAMILY and entries[0]["data_source"] == "SANDBOX_REPLAY"
+def mine(run: dict) -> list[dict]:
+    return [r for r in lane_rows(run) if r["source"] == "my_strategy" and r["family"] == FAMILY]
 
 
-def test_report_has_the_my_strategies_table(run):
-    my = run["report"]["sim"]["my_strategies"]
+def judged(run: dict) -> dict:
+    """The lane check of this trigger on the run's own Desk rows (the report's expected side runs the real, unpinned
+    setup judgement, which no fixture-day candle passes)."""
+    from backtest.sandbox import run_day
+    inbox, fired = lane_check.desk_rows(run["out"] / run_day.SANDBOX_DB)
+    expected = {"source": "my_strategy", "root": "NIFTY", "side": "CE", "family": FAMILY, "level": None,
+                "bar_close_at": ist("09:45")}
+    return lane_check.judge_trigger(expected, mine(run), inbox, fired, 15)
+
+
+def test_the_lane_decides_the_my_strategy_signal_on_the_replay_clock(on_bars):
+    rows = mine(on_bars)
+    assert rows, lane_rows(on_bars)[:5]
+    first = rows[0]
+    assert first["label"] == "SIMULATED" and first["symbol"] == "NIFTY" and first["side"] == "CE"
+    assert first["bar_close_at"] == ist("09:45").isoformat()
+    assert "2026-10-22T09:45" <= first["fired_at"] < "2026-10-22T09:46"   # the first close after the candle
+    assert not on_bars["manifest"]["option_lane"]["errors"] and not on_bars["manifest"]["passes"]["failed"]
+
+
+def test_a_contract_off_the_tape_is_priced_from_its_closed_bar_and_reaches_the_desk(on_bars):
+    first = mine(on_bars)[0]
+    assert first["tape"] == "BARS" and first["state"] == "ALERTED", first
+    quote = first["quote"]
+    assert quote["judged_on"] == "bars" and quote["bid"] is None and quote["half_spread_pct"] is None
+    assert quote["spread"] == "not recorded" and quote["open_interest"] == "not recorded"
+    # no look-ahead: the 09:44 bar (closed 09:45:00) prices the 09:45:05 decision, never a later minute
+    assert quote["ask"] == 120.0 + 29 and datetime.fromisoformat(quote["quote_at"]) == ist("09:45")
+    row = judged(on_bars)
+    assert row["status"] == "JUDGED_ON_BARS" and row["outcome"] == "reached"   # its Desk row and fired alert exist
+    assert lane_check._quote_words(row["quote"]) == "bar close 149, 5 s old; spread and open interest not recorded"
+    # the bars were fetched after the session, and the manifest says so
+    assert on_bars["manifest"]["option_bars"]["fetched_after_session"] == ["NIFTY26OCT22600CE"]
+
+
+def test_report_has_the_my_strategies_table_from_the_lane(on_bars):
+    my = on_bars["report"]["sim"]["my_strategies"]
     row = my["by_strategy"][FAMILY]
-    assert row["signals"] == 1 and row["entered"] == 1
-    assert row["hit_t1"] + row["hit_stop"] + row["neither"] + row["open"] == 1
+    assert row["signals"] == 1 and row["answers"] == {"ALERTED": 1} and row["entered"] == 1
     assert row["score"]["status"] == "INSUFFICIENT_SAMPLE"
-    assert my["totals"]["signals"] == 1 and my["totals"]["entered"] == 1
-    # every live row of config/my_strategies.yaml is listed, with no signal where none fired
     assert len(my["by_strategy"]) >= 20 and all(r["signals"] == 0 for f, r in my["by_strategy"].items() if f != FAMILY)
-    assert "## My strategies (SIMULATED, paper)" in run["md"]
-    assert f"| {row['name']} | 1 |" in run["md"] and "| Total | 1 |" in run["md"]
+    assert "## My strategies (SIMULATED, paper)" in on_bars["md"] and "| Total | 1 |" in on_bars["md"]
 
 
-def test_t3251_a_premium_with_nothing_recorded_is_a_named_data_gap(gap_run, run):
-    """T-3251: the 6 Nov replay blocked 110 signals 'EVALUATION_ERROR: DataGap' with no word of which read failed: the
-    premium read (service._history of the chosen contract, 1m) of a contract the day never recorded. The block now
-    names the read's gap; the same signal with the contract's recorded bars is accepted (``run``)."""
-    event = next(e for e in gap_run["events"] if e["stream"] == "my_strategy_signal")
-    assert event["status"] == "blocked" and event["idea_id"] is None, event
-    assert event["reason"] == ("EVALUATION_ERROR: DataGap: DATA_GAP: no recorded 1-minute bars for NIFTY26OCT22600CE "
-                               f"on {SESSION.isoformat()}"), event["reason"]
-    assert "bars:1m:NIFTY26OCT22600CE" in {g["key"] for g in gap_run["manifest"]["data_gaps"]}
-    served = next(e for e in run["events"] if e["stream"] == "my_strategy_signal")
-    assert served["signal_id"] == event["signal_id"] and served["status"] == "accepted", served
-
-
-@pytest.fixture(scope="module")
-def after_close_run(tmp_path_factory):
-    return replay(tmp_path_factory.mktemp("t3252"), after_close=True)
-
-
-def test_t3252_a_premium_only_in_the_after_close_store_is_accepted_and_labelled(after_close_run, run):
-    """T-3252: the 6 Nov replay blocked 110 signals whose contract was never recorded live. The after-close job
-    (signal_contracts) stores the day's Kite 1-minute bars in universe/options_minute; the replay now serves them, the
-    signal is accepted, and the manifest names the contract as fetched after the session, not recorded live."""
-    event = next(e for e in after_close_run["events"] if e["stream"] == "my_strategy_signal")
-    assert event["status"] == "accepted", event["reason"]
-    bars = after_close_run["manifest"]["option_bars"]
-    assert bars["fetched_after_session"] == ["NIFTY26OCT22600CE"]
-    assert "fetched from Kite history after the session" in bars["fetched_after_session_note"]
-    assert "bars:1m:NIFTY26OCT22600CE" not in {g["key"] for g in after_close_run["manifest"]["data_gaps"]}
-    assert run["manifest"]["option_bars"]["fetched_after_session"] == []   # a recorded premium is not labelled
-
+def test_with_no_tape_and_no_bar_the_trigger_is_no_tape_and_nothing_is_sent(no_bars):
+    first = mine(no_bars)[0]
+    assert first["tape"] == "NO_TAPE" and first["state"] == "RETRY"
+    assert first["check"]["words"].startswith("Price could not be read")
+    assert judged(no_bars)["status"] == "NO_TAPE"
+    assert not any(r["state"] == "ALERTED" for r in mine(no_bars))
 
 if __name__ == "__main__":   # one run_day process with the setup judgement pinned (see the module docstring)
     from ideas.alerts import service as alert_service
