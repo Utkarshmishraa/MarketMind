@@ -63,7 +63,7 @@ class LaneResult:
     contract: str | None         # the chosen tradingsymbol (None: no listed contract)
     quote: dict                  # bid, ask, mid, half_spread_pct, oi_lots, quote_age_s, minutes_left, source, quote_at
     check: dict                  # {passed: bool, failed_check: price | spread | oi | time | None, words: str}
-    state: str                   # ALERTED | REFUSED | RETRY | NO_CONTRACT | NO_LEVELS | DUPLICATE
+    state: str                   # ALERTED | REFUSED | RETRY | MISSED | NO_CONTRACT | NO_LEVELS | DUPLICATE
     fired_at: datetime           # when the decision was written
     delay_s: float               # fired_at - bar_close_at
     work_s: float                # this close's own work seconds up to the write

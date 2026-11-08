@@ -131,7 +131,7 @@ _MIGRATIONS = [Migration(1, "journal and alert history", sql=(
     Migration(10, "options alert lane log (T-3266)", sql=(
         """CREATE TABLE IF NOT EXISTS option_lane_log (
           id INTEGER PRIMARY KEY AUTOINCREMENT, mode TEXT NOT NULL, session TEXT NOT NULL, trigger_id TEXT NOT NULL,
-          state TEXT NOT NULL CHECK (state IN ('ALERTED','REFUSED','RETRY','NO_CONTRACT','NO_LEVELS')),
+          state TEXT NOT NULL CHECK (state IN ('ALERTED','REFUSED','RETRY','MISSED','NO_CONTRACT','NO_LEVELS')),
           failed_check TEXT, words TEXT NOT NULL, source TEXT NOT NULL, family TEXT NOT NULL, symbol TEXT NOT NULL,
           side TEXT NOT NULL, level REAL, bar_close_at TEXT NOT NULL, fired_at TEXT NOT NULL, delay_s REAL NOT NULL,
           work_s REAL, tradingsymbol TEXT, quote_json TEXT NOT NULL DEFAULT '{}', levels_json TEXT NOT NULL DEFAULT '{}',

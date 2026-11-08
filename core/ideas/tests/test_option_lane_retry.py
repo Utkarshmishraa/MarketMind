@@ -117,6 +117,38 @@ def test_a_price_read_is_retried_for_at_most_two_closes_then_not_alerted_without
     assert all(s == "info" for s in severities)
 
 
+def test_a_trigger_first_seen_late_is_missed_shown_once_and_never_a_late_alert(store):
+    """A restart mid-session: the lane first sees the 09:25 candle at 09:28 (3 closes old, limit 2)."""
+    from ideas.ideas import desk_action
+    reads = []
+
+    async def count(contracts):
+        reads.append(contracts)
+        return {}
+    deps = _deps(store, _at("09:28"), itertools.repeat(1.0))
+    deps.quote_reader = count
+    (missed,) = asyncio.run(runner.run_bar_close(_at("09:28"), deps))
+    assert missed.state == "MISSED" and missed.check["words"] == "Missed: seen 3 min after the 09:25 candle"
+    assert missed.bar_close_at.strftime("%H:%M") == "09:25" and reads == []   # no quote read, no alert
+    with store.connect() as conn:
+        desk = [dict(r) for r in conn.execute("SELECT status, title, payload_json FROM notification_inbox")]
+        severities = [r[0] for r in conn.execute("SELECT severity FROM alerts")]
+        ideas = conn.execute("SELECT COUNT(*) FROM ideas").fetchone()[0]
+    assert len(desk) == 1 and desk[0]["status"] == "ALERT_ONLY" and ideas == 0
+    assert desk[0]["title"].endswith("Missed: seen 3 min after the 09:25 candle")
+    assert all(s == "info" for s in severities)
+    item = store.inbox.select(statuses=["ALERT_ONLY"], categories=["OPTION_IDEA"])[0]
+    out, group = desk_action.lane_verdict(item, item["payload"]["option_lane"], item["status"], now=_at("09:29"))
+    assert out == {"desk_action": desk_action.WATCH, "watch_reason": "Missed: seen 3 min after the 09:25 candle"}
+    assert group == "missed"
+    assert asyncio.run(runner.run_bar_close(_at("09:29"), _deps(store, _at("09:29"), itertools.repeat(1.0)))) == []
+
+
+def test_a_trigger_first_seen_at_the_limit_still_alerts(store):
+    (result,) = asyncio.run(runner.run_bar_close(_at("09:27"), _deps(store, _at("09:27"), itertools.repeat(1.0))))
+    assert result.state == "ALERTED" and result.delay_s == 125.0   # 2 closes old: inside the limit
+
+
 def test_the_retry_limit_reads_the_config():
     cfg = check.settings(load_params())
     assert cfg["max_retry_closes"] == 2
