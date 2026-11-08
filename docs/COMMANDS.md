@@ -673,9 +673,10 @@ daily --session <YYYY-MM-DD>`, about 27 min a day; plus one recent recorded day 
 reason on a failed or refused day. Tests: `backtest/tests/test_t3101_test_day_daily.py`.
 
 ```powershell
+# 8 Nov 2026: pass --memory-budget-mb 2048 (the nightly job's value); the default 1200 aborts a full day at 09:15 (ABORTED_MEMORY_BUDGET).
 # One recorded day from its after-close volume backup (default --source local-data/volume-backup/<date>); refused
 # 08:15-15:45 IST on trading days (CPU-heavy, ~1 h for a full day, ~0.8 GB RAM); output on the WSL disk, never a live volume
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m backtest.sandbox.run_day --date 2026-10-22 --out /var/tmp/test-a-day/2026-10-22-a'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m backtest.sandbox.run_day --date 2026-10-22 --memory-budget-mb 2048 --out /var/tmp/test-a-day/2026-10-22-a'
 # Tests (fixture day, two runs compared)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider backtest/tests -k run_day'
 # The report of a run (T-1391): REPORT.md + report.json in the run folder; light (seconds), writes only into the run folder.
