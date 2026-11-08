@@ -53,7 +53,7 @@ def test_t829_one_paper_row_per_entered_idea_with_labelled_fills(tmp_path):
     assert all(r["basis"] == "PAPER" and r["provenance"] == "LIVE" and r["session"] == DAY.isoformat()
                for r in rows.values())
     loss = rows["LOSS"]
-    assert loss["family"] == "OTHER_FAM" and loss["gate_verdict"] == "HOLD" and loss["rule_version"]
+    assert loss["family"] == "OTHER_FAM" and loss["gate_verdict"] == "N/A" and loss["rule_version"]   # option ideas: no gate
     assert loss["entry_fill"] == 5.1 and loss["entry_fill_basis"] == "FALLBACK"
     assert loss["exit_fill"] == 4.2 and loss["exit_fill_basis"] == "CANDLE" and loss["status"] == "CLOSED"
     assert loss["gross_r"] == -1.0 and loss["costs_rupees_1_lot"] > 0 and loss["net_r"] < -1.0

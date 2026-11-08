@@ -11,7 +11,7 @@ import Loading from '@/components/ui/Loading';
 import FactRows from '@/components/ui/FactRows';
 import {factLabel, factValue} from '@/lib/ui-core/fact-format.js';
 import {roomToday} from '@/lib/room-today';
-import {M, V, F, PLAN} from './desk-core';
+import {M, V, F} from './desk-core';
 import {Chip} from './DeskList';
 import StepActions from './StepActions';
 import AiNote from './AiNote';
@@ -100,22 +100,12 @@ function decisionBody(row, plain, st, ctx) {
   </div>;
 }
 
-/** The idea and the day's NIFTY plan in one line (lib/desk-logic/against-plan.js). */
-export function planLine(row, ctx) {
-  const opt = optionSubjectOf(row);
-  const s = row.src || {};
-  const side = ctx.head?.side?.side || s.side || s.payload?.side || null;
-  const subject = {underlying: opt?.underlying || s.payload?.symbol || s.idea?.symbol || row.symbol || '', optionType: opt?.optionType || null, side};
-  const nifty = M.indexQuoteOf(ctx.indices, 'NIFTY', ctx.now)?.value ?? null;
-  return PLAN.againstPlan(subject, ctx.plan?.session_plan || null, nifty);
-}
-
 /** The case cards (GridCard[]) for one selected row. ctx: {T, steps, head, glossary, isAcked, actions, monitor, openIdea,
- *  aiCore, test, readOnly, learn, phone, budget, riskDay, plan, indices, now, staleAfterS}. */
-/** T-2557: the cards an idea's case has (CARD_ORDER: Decision, Size, Trade levels, Against the plan, Past results, This
+ *  aiCore, test, readOnly, learn, phone, budget, riskDay, now, staleAfterS}. */
+/** T-2557: the cards an idea's case has (CARD_ORDER: Decision, Size, Trade levels, Past results, This
  *  idea's alerts, AI note), each with its title and the shared loading skeleton, while the Desk's first monitor read is
  *  pending (no row to select yet): the case area is never a blank box. */
-export const PENDING_CASE_CARDS = Object.freeze(['decision', 'size', 'levels', 'plan', 'past', 'events', 'ai']);
+export const PENDING_CASE_CARDS = Object.freeze(['decision', 'size', 'levels', 'past', 'events', 'ai']);
 export function pendingCaseCards() {
   return PENDING_CASE_CARDS.map(id => ({id, title: V.CARD_NAMES[id], body: <Loading label={`Loading ${V.CARD_NAMES[id]}`} lines={2} />}));
 }
@@ -146,9 +136,6 @@ export function caseCards(row, ctx) {
     out.push({key: 'exit-liquidity', card: {id: 'exit-liquidity', title: 'Exit liquidity', provenance: liveOrReplay(row, ctx), body: <FactRows rows={rows(row.hardToExitFacts)} label="Exit liquidity" testId="thin-exit-facts" />}});
   }
   if (ideaCase) {
-    const p = planLine(row, ctx);
-    out.push({key: 'plan', card: {id: 'plan', title: V.CARD_NAMES.plan,
-      body: <p className={styles.notice} data-testid="against-plan" data-state={p.state}>{p.text}</p>}});
     const head = ctx.head?.past;
     // T-2642 Part 8: the idea type's lifecycle stage beside the backtest figure (server: type_lifecycle via the monitor)
     const stage = row.test || ctx.test ? null : stageLineOf({payload: row.src?.payload, idea: row.idea}, ctx.monitor?.queue?.proven_types?.stages);

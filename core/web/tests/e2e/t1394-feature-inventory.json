@@ -246,7 +246,9 @@
     },
     {
      "id": "DASH-37",
-     "sel": "[data-card=\"niftyplan\"]"
+     "sel": "[data-card=\"niftyplan\"]",
+     "absent": true,
+     "retired": "T-3266 (owner 8 Nov 2026): the 09:30 NIFTY index plan is deleted with the old option-alert path; the morning brief keeps the previous-session levels"
     },
     {
      "id": "DASH-38",

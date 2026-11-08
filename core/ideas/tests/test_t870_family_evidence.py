@@ -10,7 +10,6 @@ import yaml
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from ideas import desk_watch
 from ideas import family_evidence as fe
 
 MIA = Path(__file__).resolve().parents[2]
@@ -159,8 +158,3 @@ def test_repo_every_emitted_family_has_a_short_factual_basis_and_an_honest_statu
         assert not {"user", "owner"} & set(line.lower().replace(",", " ").split()), name   # T-879: no owner attribution
         verdict = out["families"][name]["edge"]["verdict"]
         assert fam["status"] == ("UNPROVEN" if verdict == fe.NOT_MEASURED else f"MEASURED_{verdict}"), name
-
-
-def test_desk_watch_states_the_basis_as_a_fact_never_a_justification():
-    assert "fitted to an external app's alerts" in desk_watch.RULE_LABEL and "UNPROVEN" in desk_watch.RULE_LABEL
-    assert "validated" not in desk_watch.RULE_LABEL.lower()

@@ -1,0 +1,167 @@
+"""Stage 4: the lane's one quality check, four tests and nothing else (owner 8 Nov 2026, limits in config/ideas.yaml
+``option_lane``):
+
+(a) price: a readable live price: a live feed, bid and ask both there (ask >= bid > 0), quote age <= quote_max_age_s;
+(b) spread: half the bid-ask spread, as % of the middle, <= max_half_spread_pct;
+(c) open interest: open interest in lots >= min_oi_lots;
+(d) time: minutes left in the session (the F&O close) >= min_minutes_left.
+
+A failed (d) is final. A failed (a) is retried on the next close, never sticky, while the trigger candle is at most
+``max_retry_closes`` one-minute closes old (``retry_over``). (b) and (c) are final for that trigger.
+Pure: no I/O, no clock of its own. Every word the trader sees is a label and its numbers (no codes).
+
+Test-a-day replay only: a quote carrying ``REPLAY_BARS`` (set by the replay's quote read, backtest.sandbox.lane_pass, for
+a contract the day's quote tape did not hold; no live quote read ever sets it) is priced from a 1-minute bar fetched
+after the session. It has no bid, ask or open interest, so (a) judges its bar price and age, (d) as always, and (b) and
+(c) are not judged: the verdict says so and its facts carry ``judged_on`` = "bars".
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from datetime import datetime
+
+PRICE, SPREAD, OI, TIME = "price", "spread", "oi", "time"
+TESTS = (PRICE, SPREAD, OI, TIME)
+LIVE_SOURCES = frozenset({"KITE_LIVE", "NSE_LIVE", "FYERS_LIVE", "KITE_WS_LIVE"})   # = liquidity._LIVE (the live feeds)
+REPLAY_BARS = "replay_bars"   # the replay's bar-priced quote (see the module docstring); never on a live quote
+NOT_RECORDED = "not recorded"
+_NUMBERS = {"quote_max_age_s": (1, 120), "max_half_spread_pct": (0.05, 10), "min_oi_lots": (0, 100000),
+            "min_minutes_left": (0, 120), "max_retry_closes": (1, 10), "pick_candle_minutes": (1, 60),
+            "target_delay_s": (1, 60), "hard_delay_s": (1, 120)}
+
+
+class LaneConfigError(ValueError):
+    """config/ideas.yaml ``option_lane`` is missing or invalid: the lane does nothing and says why (fails closed)."""
+
+
+def settings(params: dict) -> dict:
+    """The lane's settings from ideas.yaml ``option_lane``; every number required and in range (no code defaults)."""
+    block = (params or {}).get("option_lane")
+    if not isinstance(block, dict):
+        raise LaneConfigError("option_lane settings could not be read")
+    out: dict = {}
+    for key, (low, high) in _NUMBERS.items():
+        value = block.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
+                or not low <= value <= high:
+            raise LaneConfigError(f"option_lane {key}: a number from {low} to {high}")
+        out[key] = value
+    roots = block.get("index_roots")
+    if not isinstance(roots, list) or not all(isinstance(r, str) and r.strip() for r in roots):
+        raise LaneConfigError("option_lane index_roots: a list of option roots")
+    out["index_roots"] = tuple(dict.fromkeys(r.strip().upper() for r in roots))
+    return out
+
+
+def _num(value) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _stamp(value) -> datetime | None:
+    try:
+        at = datetime.fromisoformat(str(value).replace("Z", "+00:00")) if value else None
+    except (TypeError, ValueError):
+        return None
+    return at if at is not None and at.tzinfo is not None else None
+
+
+def lots(value: float | None) -> str:
+    """4200 -> '4.2k', 950 -> '950'."""
+    if value is None:
+        return "?"
+    return f"{value / 1000:.1f}k" if value >= 1000 else f"{value:.0f}"
+
+
+@dataclass(frozen=True)
+class Verdict:
+    passed: bool
+    failed: str | None          # one of TESTS, None when passed
+    final: bool                 # False only for a failed price read (retried on the next close)
+    words: str                  # the status the trader sees: "Alert sent" / "Not alerted: spread 2.1% (max 1.5%)"
+    facts: dict = field(default_factory=dict)   # bid, ask, mid, half_spread_pct, oi_lots, quote_age_s, minutes_left, source
+
+
+def judge(answer, contract: dict, now: datetime, close_at: datetime | None, cfg: dict) -> Verdict:
+    """The four tests on one contract's live quote. ``answer`` = (quote, why) as the quote read gives it; ``close_at`` =
+    the session's F&O close (None: the day cannot say, the time test fails closed)."""
+    quote, why = answer if isinstance(answer, tuple) and len(answer) == 2 else (None, "no quote came back")
+    facts: dict = {"bid": None, "ask": None, "mid": None, "half_spread_pct": None, "oi_lots": None,
+                   "quote_age_s": None, "minutes_left": None, "source": None, "quote_at": None}
+    # whole minutes left, floored: the number compared is the number shown ("14 min left (min 15)", never "15 ... (min 15)")
+    left = None if close_at is None else max(0, math.floor((close_at - now).total_seconds() / 60))
+    facts["minutes_left"] = left
+    if left is None:
+        return Verdict(False, TIME, True, "Not alerted: session close could not be read", facts)
+    if left < cfg["min_minutes_left"]:
+        return Verdict(False, TIME, True, f"Not alerted: {left} min left (min {cfg['min_minutes_left']:g})", facts)
+    if isinstance(quote, dict) and quote.get(REPLAY_BARS) is True:
+        return _on_bars(quote, now, cfg, facts)
+    if not isinstance(quote, dict) or not isinstance(quote.get("leg"), dict):
+        reason = str(why or "no quote came back")
+        return Verdict(False, PRICE, False, f"Price could not be read: {reason}", facts)
+    leg = quote["leg"]
+    bid, ask = _num(leg.get("bidprice")), _num(leg.get("askPrice"))
+    oi_units = _num(leg.get("openInterest"))
+    lot = _num(contract.get("lot_size")) or _num(quote.get("lot_size"))
+    stamp = _stamp(quote.get("timestamp"))
+    facts.update(bid=bid, ask=ask, source=quote.get("source"), quote_at=stamp.isoformat() if stamp else None)
+    if stamp is not None:
+        facts["quote_age_s"] = round(max(0.0, (now - stamp).total_seconds()), 1)
+    if quote.get("source") not in LIVE_SOURCES:
+        return Verdict(False, PRICE, False, f"Price could not be read: not a live feed ({quote.get('source')})", facts)
+    if stamp is None:
+        return Verdict(False, PRICE, False, "Price could not be read: the quote has no time", facts)
+    if facts["quote_age_s"] > cfg["quote_max_age_s"]:
+        return Verdict(False, PRICE, False, f"Price could not be read: quote {facts['quote_age_s']:.0f} s old "
+                                            f"(max {cfg['quote_max_age_s']:g} s)", facts)
+    if bid is None or ask is None or bid <= 0 or ask < bid:
+        return Verdict(False, PRICE, False, "Price could not be read: no bid and ask", facts)
+    mid = (bid + ask) / 2
+    half = round((ask - bid) / 2 / mid * 100, 2)
+    facts.update(mid=round(mid, 2), half_spread_pct=half)
+    oi = oi_units / lot if lot and oi_units is not None else None
+    facts["oi_lots"] = None if oi is None else round(oi, 1)
+    if half > cfg["max_half_spread_pct"]:
+        return Verdict(False, SPREAD, True, f"Not alerted: spread {half:g}% (max {cfg['max_half_spread_pct']:g}%)", facts)
+    if oi is None:
+        return Verdict(False, OI, True, "Not alerted: open interest could not be read", facts)
+    if oi < cfg["min_oi_lots"]:
+        return Verdict(False, OI, True, f"Not alerted: OI {lots(facts['oi_lots'])} lots (min {lots(cfg['min_oi_lots'])})",
+                       facts)
+    return Verdict(True, None, True, "Alert sent", facts)
+
+
+def _on_bars(quote: dict, now: datetime, cfg: dict, facts: dict) -> Verdict:
+    """A replay quote priced from a fetched 1-minute bar: the price test on the bar's close and age; spread and open
+    interest not judged (no bid, ask or open interest in a bar)."""
+    price = _num((quote.get("leg") or {}).get("lastPrice"))
+    stamp = _stamp(quote.get("timestamp"))
+    facts.update(source=quote.get("source"), quote_at=stamp.isoformat() if stamp else None, judged_on="bars",
+                 half_spread_pct=None, oi_lots=None, spread=NOT_RECORDED, open_interest=NOT_RECORDED)
+    if stamp is None or price is None or price <= 0:
+        return Verdict(False, PRICE, False, "Price could not be read: no bar price", facts)
+    facts["quote_age_s"] = round(max(0.0, (now - stamp).total_seconds()), 1)
+    if facts["quote_age_s"] > cfg["quote_max_age_s"]:
+        return Verdict(False, PRICE, False, f"Price could not be read: bar {facts['quote_age_s']:.0f} s old "
+                                            f"(max {cfg['quote_max_age_s']:g} s)", facts)
+    facts.update(ask=price, mid=price)
+    return Verdict(True, None, True, "Alert sent (replay, priced from a 1-minute bar; spread and open interest not "
+                                     "recorded)", facts)
+
+
+def retry_over(verdict: Verdict, bar_close_at: datetime, now: datetime, cfg: dict) -> Verdict:
+    """A failed price read is retried only while its trigger candle is at most ``max_retry_closes`` one-minute closes
+    old; the read that fails at that age ends it (final: recorded and shown, no sound). An alert never arrives minutes or
+    hours after its candle."""
+    if verdict.failed != PRICE or verdict.final:
+        return verdict
+    closes_old = math.floor((now - bar_close_at).total_seconds() / 60)
+    limit = int(cfg["max_retry_closes"])
+    if closes_old < limit:
+        return verdict
+    return Verdict(False, PRICE, True, f"Not alerted: price could not be read for {limit} min", verdict.facts)

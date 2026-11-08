@@ -9,10 +9,7 @@ it with an independent computation written here (never the code under test):
 1. candles: the 1-minute bars resampled to 5 minutes (the live ``ideas.bar_source.resample`` and the backtest's
    ``backtest.core.data.resample``) equal Kite's own 5-minute bars, OHLC and volume;
 2. indicators: session VWAP, Wilder ATR and the SMA-seeded EMA on those bars equal a naive recomputation;
-3. signal: the first 5-minute bar that closes above the opening range high, the prior-day high and VWAP on a 3x
-   time-of-day volume surge is the 09:55 bar; it is confirmed at the bar CLOSE (10:00), never before; truncating the
-   bars at any earlier close gives no signal and later bars never change it (no look-ahead, no repaint);
-4. idea levels: the premium stop is the Black-Scholes price at the signal's invalidation at the entry's own implied
+3. idea levels at the 09:55 breakout bar (closed 10:00): the premium stop is the Black-Scholes price at the signal's invalidation at the entry's own implied
    volatility, floored at min_risk_pct below entry, and the targets are R multiples; they equal the backtest trade.
 Fixed data, no clock: the session schedule supplies the open.
 """
@@ -28,9 +25,8 @@ from backtest.core.data import resample as backtest_resample
 from ideas.bar_source import resample as live_resample
 from ideas.candles import UTC, Candle
 from ideas.ideas.equity import daily_contexts
-from ideas.ideas.options import Contract, find_intraday_signal, premium_levels
+from ideas.ideas.options import Contract, premium_levels
 from ideas.ideas.params import load_params
-from ideas.ideas.rvol import SlotProfile
 from ideas.ideas.series import IST, Bar, atr, session_vwap
 from shared.contracts.indicators import ema
 from shared.contracts.option_facts import bs_price, implied_vol
@@ -52,9 +48,6 @@ def _bars(rows, day: date = DAY) -> list[Bar]:
 MINUTE = _bars(FIXTURE["minute"])
 KITE_5M = _bars(FIXTURE["five_minute_kite"])
 DAILY = [Bar(datetime.combine(date.fromisoformat(r[0]), time(9, 15), IST), *r[1:]) for r in FIXTURE["daily"]]
-PROFILE = SlotProfile(FIXTURE["profile"]["slot_minutes"],
-                      {time(*map(int, k.split(":"))): v for k, v in FIXTURE["profile"]["avg"].items()},
-                      FIXTURE["profile"]["sessions"], FIXTURE["profile"]["min_sessions"])
 OPTION = _bars(FIXTURE["option"]["minute"])
 CONTRACT = Contract(FIXTURE["option"]["tradingsymbol"], 1, "ABB", date.fromisoformat(FIXTURE["option"]["expiry"]),
                     FIXTURE["option"]["strike"], "CE", FIXTURE["option"]["lot_size"])
@@ -111,59 +104,29 @@ def test_session_vwap_atr_and_ema_equal_a_naive_recomputation_on_the_recorded_ba
         assert value == pytest.approx(cur, rel=1e-12)
 
 
-# ── 3. signal ───────────────────────────────────────────────────────────────────────────────────────────────────
-
-def _signal(bars):
-    return find_intraday_signal(daily_contexts("ABB", DAILY)[-1], bars, PARAMS, profile=PROFILE)
-
-
-def test_the_signal_is_the_first_qualifying_bar_by_an_independent_check():
-    prev = daily_contexts("ABB", DAILY)[-1]
-    assert prev.session < DAY and prev.high == DAILY[-1].high          # the prior day, never the session's own
-    opts = PARAMS["options"]
-    range_end = shared.session.session_open_at(DAY) + timedelta(minutes=opts["opening_range_minutes"])
-    or_high = max(b.high for b in KITE_5M if b.ts < range_end)
-    vwaps = session_vwap(KITE_5M)
-    first = None
-    for b, v in zip(KITE_5M, vwaps):
-        slot = b.ts.astimezone(IST).time()
-        avg = PROFILE.avg.get(time(slot.hour, slot.minute // 5 * 5))
-        if b.ts < range_end or not avg:
-            continue
-        if b.volume / avg >= opts["min_bar_volume_ratio"] and b.close > max(or_high, prev.high, v):
-            first = b
-            break
-    sig = _signal(KITE_5M)
-    assert first is not None and sig is not None and sig.side == "CE"
-    assert sig.bar == first and sig.bar.ts == _ts("09:55")
-    assert sig.spot == first.close and sig.opening_high == or_high
-    assert sig.invalidation == round(min(prev.high, sig.vwap, or_high), 2)
-
-
-def test_the_signal_is_confirmed_at_the_bar_close_and_never_repaints():
-    sig = _signal(KITE_5M)
-    assert sig.confirmed_at == sig.bar.ts + timedelta(minutes=5) == _ts("10:00")
-    for k in range(1, len(KITE_5M) + 1):
-        seen = _signal(KITE_5M[:k])                       # only the bars closed by KITE_5M[k-1]'s close
-        closed_by = KITE_5M[k - 1].ts + timedelta(minutes=5)
-        if closed_by < sig.confirmed_at:
-            assert seen is None
-        else:
-            assert seen is not None and seen.bar == sig.bar and seen.invalidation == sig.invalidation
-
-
 # ── 4. idea levels ─────────────────────────────────────────────────────────────────────────────────────────────
 
+def _breakout():
+    """(close time, spot, invalidation) of the 09:55 breakout bar, computed here: the CE invalidation is the lowest of
+    the prior-day high, the session VWAP and the opening-range high (30 minutes from the schedule's open)."""
+    prev = daily_contexts("ABB", DAILY)[-1]
+    range_end = shared.session.session_open_at(DAY) + timedelta(minutes=30)
+    or_high = max(b.high for b in KITE_5M if b.ts < range_end)
+    index = next(i for i, b in enumerate(KITE_5M) if b.ts == _ts("09:55"))
+    vwap = session_vwap(KITE_5M)[index]
+    bar = KITE_5M[index]
+    return bar.ts + timedelta(minutes=5), bar.close, round(min(prev.high, vwap, or_high), 2)
+
+
 def test_the_idea_levels_follow_the_signal_and_equal_the_backtest_trade():
-    sig = _signal(KITE_5M)
-    at = sig.confirmed_at
+    at, spot, invalidation = _breakout()
     known = [b for b in OPTION if b.ts + timedelta(minutes=1) <= at]
     entry = known[-1].close                                # the last closed premium bar at the signal time
-    levels = premium_levels(entry, sig.spot, sig.invalidation, CONTRACT, at, PARAMS)
+    levels = premium_levels(entry, spot, invalidation, CONTRACT, at, PARAMS)
     opts = PARAMS["options"]
     years = (shared.session.option_expiry_at(CONTRACT.expiry) - at).total_seconds() / (365 * 86400)
-    iv = implied_vol(entry, sig.spot, CONTRACT.strike, years, opts["risk_free_rate"], "CE")
-    mapped = bs_price(sig.invalidation, CONTRACT.strike, years, iv, opts["risk_free_rate"], "CE")
+    iv = implied_vol(entry, spot, CONTRACT.strike, years, opts["risk_free_rate"], "CE")
+    mapped = bs_price(invalidation, CONTRACT.strike, years, iv, opts["risk_free_rate"], "CE")
     stop = math.floor(round(min(mapped, entry * (1 - opts["min_risk_pct"] / 100)) / 0.05, 6)) * 0.05
     assert levels.stop == pytest.approx(stop, abs=1e-9) and levels.stop < entry
     risk = entry - levels.stop

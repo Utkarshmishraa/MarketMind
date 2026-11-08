@@ -14,8 +14,8 @@ re-decides it later. In ``mode: advisory`` the verdict is stored and shown, and 
 
 Batch 3 (``mode: enforce`` only; see "enforce path" at the end of this module): an entry event whose verdict is not
 ELIGIBLE / N/A is accepted as ``HELD_BACKTEST`` (never pending, takes no notification-budget slot, cannot be
-approved unless ``allow_override``), later events of a held idea are held too, the NIFTY 09:30 index plan becomes
-information only (``index_plan: info_only``) and pipeline ALERT decisions need a ``BACKTEST_GATE`` release gate.
+approved unless ``allow_override``), later events of a held idea are held too and pipeline ALERT decisions need a
+``BACKTEST_GATE`` release gate. Option ideas come from the options alert lane, which no gate holds (applies_to EQUITY).
 
 T-1357 (``mode: enforce_negative``, owner 22 Oct 2026, the committed setting): an entry event whose verdict
 carries a backtest expectancy after costs below zero is held (``HELD_BACKTEST``, the same holding path, approvable
@@ -358,12 +358,6 @@ def evaluate(idea: dict, event: dict, regime_today: dict, cache_row: dict, confi
                         "wf_folds": stats.get("wf_folds"), "sessions": finite(stats.get("sessions"))})
             for code, detail in threshold_reasons(stats, gate, min_trades):
                 hold(code, detail)
-        if who["kind"] == "OPTION" and real:
-            veto_n = gate.get("real_option_veto_min_trades")
-            if veto_n is None:
-                hold("THRESHOLD_MISSING", "backtest_gate.real_option_veto_min_trades missing")
-            elif int(real.get("n") or 0) >= int(veto_n) and (finite(real.get("expectancy")) or 0.0) < 0:
-                hold("REAL_OPTION_CONTRADICTS", f"real option n {real.get('n')}, expectancy {real.get('expectancy')} < 0")
 
     # 5. a MODELLED deciding layer can only hold (T-497): listed after every other reason so the first code stays
     #    the most specific one, and present whenever the deciding layer is modelled.
@@ -541,11 +535,11 @@ def demoted_after(demotion: dict | None, cert: dict | None) -> bool:
 def cache_bundle(lookup: Callable[..., dict | None], run: dict | None, live_version: str | None, who: dict,
                  regime: dict, layer: str | None, gate: dict, peer_cfg: dict, sector: str | None,
                  certification: Callable[..., dict | None], session: date, calendar=None,
-                 real_layer: str | None = None, demotion: Callable[..., dict | None] | None = None,
+                 demotion: Callable[..., dict | None] | None = None,
                  approval_action: Callable[..., dict | None] | None = None,
                  manifest_now: dict | None = None) -> dict:
-    """Own cell, peer cell (sector with >= min_peers symbols, else the volatility bucket), real-option cell and the
-    certification for one idea. ``lookup(symbol, family, side, regime_key, layer)`` reads one cell of the live
+    """Own cell, peer cell (sector with >= min_peers symbols, else the volatility bucket) and the certification for
+    one idea. ``lookup(symbol, family, side, regime_key, layer)`` reads one cell of the live
     config version; nothing is computed here."""
     covered = covered_through(run) if run else None
     bundle = {"status": "OK", "run": run, "live_config_version": live_version, "covered_through": covered,
@@ -565,8 +559,6 @@ def cache_bundle(lookup: Callable[..., dict | None], run: dict | None, live_vers
         row = lookup(f"BUCKET:{regime['vol_bucket']}", fam, side, key, layer)
         if row:
             bundle.update(peer=row, peer_kind="bucket", peer_name=regime["vol_bucket"])
-    if who["kind"] == "OPTION" and real_layer:
-        bundle["real_option"] = lookup(who["symbol"], fam, side, key, real_layer)
     bundle["certification"] = certification(fam, side, ALL_MARKETS, layer)   # T-1584: one per family x side
     bundle["demotion"] = demotion(fam, side) if demotion else None            # T-1589: the family ladder
     bundle["approval_action"] = approval_action(fam, side, ALL_MARKETS, layer) if approval_action else None   # T-1263
@@ -673,7 +665,7 @@ def fallback_settings() -> dict:
     """T-889: the settings a fail-closed caller uses when risk.yaml is unreadable and enforce_mode() says enforce:
     every listed type is held unless it has an ELIGIBLE verdict (holds_for gives HOLD EVALUATION_ERROR to new entry
     events without a verdict). Never used to release anything."""
-    return {"gate": {"mode": "enforce", "applies_to": ["OPTION", "EQUITY", "INDEX_PLAN"]},
+    return {"gate": {"mode": "enforce", "applies_to": ["EQUITY"]},
             "entry_events": list(_last_entry_events)}
 
 
@@ -751,8 +743,7 @@ def verdicts_for(store, items: list[tuple[Any, Any]], now: datetime | None = Non
                 sector = sectors.get(who["daily_symbol"]) or sectors.get(who["symbol"])
                 bundle = cache_bundle(lookup, run, live_version, who, regime, layer, gate,
                                       config["peer"], sector, certification, session, calendar,
-                                      gate.get("real_option_layer"), reader.latest_demotion,
-                                      reader.latest_approval_action, manifest_now)
+                                      reader.latest_demotion, reader.latest_approval_action, manifest_now)
                 built_for = (run or {}).get("config_version")
                 if built_for and built_for != live_version:
                     # T-1358: the same cells of the last complete run, read at the version it was built for
@@ -762,8 +753,7 @@ def verdicts_for(store, items: list[tuple[Any, Any]], now: datetime | None = Non
                     def old_certification(family, side, market, lay, _r=reader, _v=built_for):
                         return _r.certification(family, side, market, lay, _v)
                     bundle["prior"] = cache_bundle(old_lookup, run, built_for, who, regime, layer, gate,
-                                                   config["peer"], sector, old_certification, session, calendar,
-                                                   gate.get("real_option_layer"))
+                                                   config["peer"], sector, old_certification, session, calendar)
             else:
                 bundle = {"status": status, "detail": detail, "run": None, "live_config_version": live_version}
             verdict = evaluate(idea_d, event_d, regime, bundle, config)
@@ -1213,30 +1203,5 @@ def holds_for(ideas: list, verdicts: dict[str, dict], stored: dict[str, dict], k
         if by is not None:
             held_ideas.add(idea.idea_id)
     return holds, held_ideas
-
-
-def index_plan_policy(settings: dict | None = None) -> str | None:
-    """None = accept the NIFTY 09:30 index plan exactly as today (every mode except enforce, enforce_negative
-    included (T-1357: everything but the negative families is unchanged), or INDEX_PLAN not in applies_to). In enforce the policy is always ``info_only`` (the only one implemented; any other value is treated
-    as info_only, so the plan can never become pending): the plan has no idea_id, its family INDEX_LEVELS is
-    UNPROVEN and never backtested, and a timestamped verdict in its payload would break the plan's idempotent
-    re-accept every five minutes (design D4)."""
-    try:
-        settings = settings if settings is not None else load_settings()
-    except Exception:   # T-889: fail closed, as enforce_mode() does for an unreadable risk.yaml
-        return "info_only" if enforce_mode() else None
-    if (not enforce_mode(settings) or settings["gate"].get("mode") != "enforce"
-            or "INDEX_PLAN" not in (settings["gate"].get("applies_to") or [])):
-        return None
-    return "info_only"
-
-
-def index_plan_marker() -> dict:
-    """Static (no timestamp), so re-accepting the same plan stays idempotent."""
-    reason = ("INDEX_LEVELS is UNPROVEN and has no backtest; the NIFTY 09:30 plan is information only "
-              "(risk.yaml backtest_gate.index_plan: info_only, design D4)")
-    return {"schema": SCHEMA, "mode": "enforce", "routing": INFO_ONLY, "verdict": HOLD, "code": "INDEX_PLAN_INFO_ONLY",
-            "reason": reason, "family": "INDEX_LEVELS", "kind": "INDEX_PLAN", "symbol": "NIFTY",
-            "thresholds": "UNCALIBRATED", "reasons": [{"code": "INDEX_PLAN_INFO_ONLY", "detail": reason}]}
 
 

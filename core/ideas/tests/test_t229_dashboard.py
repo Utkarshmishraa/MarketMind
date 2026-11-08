@@ -26,7 +26,7 @@ def test_only_the_shared_modules_are_in_the_desk_logic_folder():
     modules moved into the web app and the Orchestrator's dashboard folder is gone."""
     assert not (Path(__file__).resolve().parents[1] / "dashboard").exists()
     names = {p.name for p in DASHBOARD.iterdir()}
-    assert names == {"against-plan.js", "alerts-fx.js", "desk-ai.js", "desk-day.js", "desk-format.js", "entry-alert-view.js", "desk-model.js", "desk-poll.js",
+    assert names == {"alerts-fx.js", "desk-ai.js", "desk-day.js", "desk-format.js", "entry-alert-view.js", "desk-model.js", "desk-poll.js",
                      "desk-quick-view.js", "desk-review.js", "desk-rows.js", "desk-tour.js", "desk-view.js", "desk-watch.js",
                      "fmt-core.js",   # T-1724: the small formatter split the alert rules and the test-mode hook read
                      "desk-format-core.js", "size-view.js", "desk-sources.js",   # T-2288: the formatters the Desk list row model (Charts list) reads

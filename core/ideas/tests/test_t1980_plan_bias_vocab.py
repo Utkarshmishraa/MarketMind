@@ -46,7 +46,7 @@ def test_trend_labels_still_show_the_word():
     assert _bias("RANGE_BOUND")["value"] == "RANGE"
 
 
-def test_session_plan_bias_carries_the_same_reason():
+def test_the_brief_bias_carries_the_same_reason():
     plan = pp.build_plan({"regime": {"regime": "UNCERTAIN"}, "regime_at": AT}, NOW)
     assert plan["backdrop"]["regime"]["reasons"]["canonical"] == regime_vocab.no_trend_reason(
         regime_vocab.to_canonical("UNCERTAIN"))

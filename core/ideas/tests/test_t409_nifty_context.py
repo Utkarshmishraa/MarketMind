@@ -1,5 +1,5 @@
 """T-409 (user decisions 8 Oct 2026): U1 NIFTY market-context card, U2 single live source (Kite) with integrity checks,
-B3 staged_levels pricing defect, U3 pre-weekend/holiday notice, U5 no NIFTY alert path. SIMULATED values only."""
+B3 ATR-level pricing defect, U3 pre-weekend/holiday notice, U5 no NIFTY alert path. SIMULATED values only."""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -15,7 +15,8 @@ from ideas.ideas.options import Contract
 from shared.contracts.option_facts import bs_price
 from shared.contracts.option_facts import implied_vol
 from ideas.ideas.params import load_params
-from ideas.ideas.staged import nice_premium, staged_levels
+from ideas.ideas.option_levels import atr_levels
+from ideas.ideas.options import round_premium
 from ideas.tests.test_runtime import make_settings
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -94,37 +95,37 @@ def test_parity_forward_matches_a_hand_worked_example():
     assert di.parity_forward(25000.0, 150.0, 100.0, 0.052, 7 / 365) == pytest.approx(25050.0499, abs=1e-4)
 
 
-# ── B3: staged_levels pricing defect ──────────────────────────────────────────────────────────────────────────────
+# ── B3: ATR-level pricing defect ────────────────────────────────────────────────────────────────────────────────────
 
-def _old_staged_levels(entry, spot, contract, at, atr, params):
+def _old_atr_levels(entry, spot, contract, at, atr, params):
     """The pre-fix formula (hard-coded 0.065 and 15:30), kept here only as the 'before' reference."""
     years = (datetime.combine(contract.expiry, datetime.min.time().replace(hour=15, minute=30), IST) - at
              ).total_seconds() / (365 * 86400)
     vol = implied_vol(entry, spot, contract.strike, years, 0.065, contract.option_type)
     sign = 1 if contract.option_type == "CE" else -1
     stop_raw = bs_price(spot - sign * params["stop_atr"] * atr, contract.strike, years, vol, 0.065, contract.option_type)
-    return nice_premium(min(stop_raw, entry * (1 - params["min_risk_pct"] / 100))), round(vol, 4)
+    return round_premium(min(stop_raw, entry * (1 - params["min_risk_pct"] / 100))), round(vol, 4)
 
 
-def test_staged_levels_use_the_config_rate_and_the_schedule_expiry_instant():
-    params = load_params()["staged"]
+def test_atr_levels_use_the_config_rate_and_the_schedule_expiry_instant():
+    params = load_params()["option_levels"]
     contract = Contract("NIFTY26O1325100CE", 0, "NIFTY", date(2026, 10, 13), 25100.0, "CE", 65)
     at = datetime(2026, 10, 8, 10, 30, tzinfo=IST)
-    stop, targets, vol, invalidation = staged_levels(120.0, 25050.0, contract, at, 30.0, params)
+    stop, targets, vol, invalidation = atr_levels(120.0, 25050.0, contract, at, 30.0, params)
     expiry_at = shared.session.option_expiry_at(contract.expiry)
     years = (expiry_at - at).total_seconds() / (365 * 86400)
     assert vol == round(implied_vol(120.0, 25050.0, 25100.0, years, 0.0552, "CE"), 4)     # old: 0.065
-    old_stop, old_vol = _old_staged_levels(120.0, 25050.0, contract, at, 30.0, params)
+    old_stop, old_vol = _old_atr_levels(120.0, 25050.0, contract, at, 30.0, params)
     assert vol != old_vol
 
 
-def test_staged_levels_fail_closed_without_a_schedule_row(monkeypatch):
+def test_atr_levels_fail_closed_without_a_schedule_row(monkeypatch):
     def boom(expiry, schedule=None):
         raise shared.session.ScheduleError("no row")
     monkeypatch.setattr(shared.session, "option_expiry_at", boom)
     contract = Contract("X", 0, "NIFTY", date(2026, 10, 13), 25100.0, "CE", 65)
-    assert staged_levels(120.0, 25050.0, contract, datetime(2026, 10, 8, 10, 30, tzinfo=IST), 30.0,
-                         load_params()["staged"]) is None
+    assert atr_levels(120.0, 25050.0, contract, datetime(2026, 10, 8, 10, 30, tzinfo=IST), 30.0,
+                      load_params()["option_levels"]) is None
 
 
 # ── U1 labels and U3 notice ───────────────────────────────────────────────────────────────────────────────────────

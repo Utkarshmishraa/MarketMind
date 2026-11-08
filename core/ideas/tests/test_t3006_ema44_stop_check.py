@@ -22,6 +22,6 @@ def test_the_44_ema_family_has_its_5_minute_setup_timeframe():
 
 def test_unverified_families_keep_no_timeframe():
     cfg = load_config()
-    for family in ("STAGED_BREAKOUT", "STAGED_BREAKDOWN", "BREAKOUT", "PULLBACK", "INDEX_LEVELS",
+    for family in ("STAGED_BREAKOUT", "STAGED_BREAKDOWN", "BREAKOUT", "PULLBACK",
                    "TRIAL_NIFTY_ORB60", "TRIAL_NIFTY_GAPDOWN_GO", "TRIAL_BANKNIFTY_ST30"):
         assert stop_check.setup_timeframe({"family": family}, cfg) is None, family

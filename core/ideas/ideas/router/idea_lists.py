@@ -137,8 +137,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         except Exception as exc:  # noqa: BLE001 - shown as unavailable, the rest of the status still answers
             logging.getLogger(__name__).warning("idea_alert_latency_view_failed error=%s", type(exc).__name__)
             latency = {"state": "UNAVAILABLE", "error": type(exc).__name__}
-        # T-2686: scanner = the stage-1 shortlist with whether the market is in session now ('Closed - last scan 15:29')
-        return {**service.state, "scanner": service.scanner_view(),
+        return {**service.state,
                 "timeliness": {**timeliness, "alert_latency": latency,
                                "bar_source": {**(timeliness.get("bar_source") or {}), "switches": switches},
                                # T-2623: the idea list builds slower than slow_build_ms, newest last

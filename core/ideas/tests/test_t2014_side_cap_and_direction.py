@@ -1,5 +1,6 @@
-"""T-2014 (expert review 26 Oct 2026 #6): the direction filter (``intraday_regime.hold_against``) ships ON; these fixtures
-save SIMULATED ideas (fixed clock via ``at``). T-3093 (owner 6 Nov 2026): the same-side cap is deleted. No Kite, no orders."""
+"""T-2014 (expert review 26 Oct 2026 #6): an idea against the market regime is labelled; the regime hold is deleted with
+the old option lanes (owner 8 Nov 2026), so it is a label only. T-3093 (owner 6 Nov 2026): the same-side cap is deleted.
+These fixtures save SIMULATED ideas (fixed clock via ``at``). No Kite, no orders."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -24,10 +25,10 @@ def store(tmp_path, monkeypatch):
     return s
 
 
-def _config(monkeypatch, hold_against: bool = True) -> None:
+def _config(monkeypatch) -> None:
     real = ideas_params.load_params()
     monkeypatch.setattr(ideas_params, "load_params", lambda path=None: {
-        **real, "intraday_regime": {"max_age_minutes": 15, "hold_against": hold_against}})
+        **real, "intraday_regime": {"max_age_minutes": 15}})
 
 
 def _screen(*ideas) -> Screen:
@@ -53,13 +54,13 @@ def _inbox(store, idea_id: str) -> list[tuple[str, str, str, dict]]:
             if r["payload"].get("idea_id") == idea_id]
 
 
-def test_shipped_config_turns_the_direction_filter_on_and_has_no_same_side_limit():
+def test_shipped_config_has_no_regime_hold_and_no_same_side_limit():
     shipped = yaml.safe_load(Path(ideas_params.DEFAULT_PATH).read_text(encoding="utf-8"))
     assert "side_cap" not in shipped                                # T-3093 (owner 6 Nov 2026): deleted
-    assert shipped["intraday_regime"]["hold_against"] is True       # old: False (direction filter off)
+    assert "hold_against" not in shipped["intraday_regime"]         # owner 8 Nov 2026: the regime hold is deleted
 
 
-def test_direction_filter_on_by_default_holds_an_idea_against_the_nifty_side(store, monkeypatch):
+def test_an_idea_against_the_nifty_side_is_labelled_and_still_raised(store, monkeypatch):
     real = ideas_params.load_params()
     monkeypatch.setattr(ideas_params, "load_params", lambda path=None: dict(real))   # the shipped config
     store.regime_source = lambda: regime_vocab.evidence_regime({"regime": "BREAKDOWN_FORMING",
@@ -67,6 +68,6 @@ def test_direction_filter_on_by_default_holds_an_idea_against_the_nifty_side(sto
     ce, pe = _option(1, side="CE"), _option(2, side="PE")
     _save(store, ce, pe)
     etype, status, title, payload = _inbox(store, ce.idea_id)[0]
-    assert status == "ALERT_ONLY" and "AGAINST MARKET (held)" in title   # old: PENDING_APPROVAL
-    assert payload[intraday_regime.INTRADAY_KEY]["held"] is True
-    assert _inbox(store, pe.idea_id)[0][1] == "PENDING_APPROVAL"       # with the market: raised
+    assert status == "PENDING_APPROVAL" and "AGAINST MARKET" in title and "(held)" not in title   # old: ALERT_ONLY
+    assert payload[intraday_regime.INTRADAY_KEY]["alignment"] == intraday_regime.AGAINST
+    assert "AGAINST MARKET" not in _inbox(store, pe.idea_id)[0][2]   # with the market: no against line

@@ -63,11 +63,6 @@ families:
     basis: "expert-panel follow-up after a flash stop; off, untested"
     source: "core/config/ideas.yaml equity.positional_followup_on_flash_stop (market expert panel Q3, off) and equity.short_term"
     status: UNPROVEN
-  INDEX_LEVELS:
-    label: Index levels plan
-    basis: "NIFTY 09:30 levels plan; no published rule set, untested"
-    source: "core/config/strategies.yaml families.INDEX_LEVELS (UNPROVEN, mapping none, informational until backtested)"
-    status: UNPROVEN
   INTRADAY_44EMA_PULLBACK:
     label: Signal engine 44-EMA pullback
     basis: "signal-engine 44-EMA pullback; thresholds uncalibrated, being tested on paper (T-3021), never alerts"

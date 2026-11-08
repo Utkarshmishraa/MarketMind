@@ -263,7 +263,7 @@ def test_monitoring_timings_do_not_change_the_idea_or_gate_config_version(tmp_pa
     tuned.write_bytes(raw.replace(b"after_activation_minutes: 30", b"after_activation_minutes: 45"))
     assert load_params(tuned)["config_version"] == load_params()["config_version"]
     assert load_params(tuned)["monitoring"]["approval_lapse"]["after_activation_minutes"] == 45
-    assert b"monitoring:" not in versioned_bytes(raw) and b"staged:" in versioned_bytes(raw)
-    changed = tmp_path / "staged.yaml"
-    changed.write_bytes(raw.replace(b'idea_expiry: "CM_CAS.close-15m"', b'idea_expiry: "CM_CAS.close-10m"'))
+    assert b"monitoring:" not in versioned_bytes(raw) and b"option_levels:" in versioned_bytes(raw)
+    changed = tmp_path / "levels.yaml"
+    changed.write_bytes(raw.replace(b"stop_atr: 0.44", b"stop_atr: 0.45"))
     assert load_params(changed)["config_version"] != load_params()["config_version"]

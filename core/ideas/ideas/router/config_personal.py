@@ -8,9 +8,7 @@ from types import SimpleNamespace
 
 from fastapi import APIRouter, Body, HTTPException
 
-from ideas import clock as clk
-from ideas.ideas.params import STAGED_TIME_KEYS, load_params, staged_time
-from ideas.ideas.series import IST
+from ideas.ideas.params import load_params
 from ideas.inbox import ALERT_ONLY
 
 
@@ -45,14 +43,6 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         # T-225: the backtest gate block (mode advisory: the card shows each event's stored verdict; nothing re-decides it)
         gate = risk.get("backtest_gate") if isinstance(risk.get("backtest_gate"), dict) else None
         parameters = {k: v for k, v in params.items() if k != "config_version"}
-        if isinstance(parameters.get("staged"), dict):   # T-2500: staged times are schedule anchors; the page gets today's clock times
-            day, resolved = clk.now(IST).date(), dict(parameters["staged"])
-            for key in STAGED_TIME_KEYS:
-                try:
-                    resolved[key] = staged_time(resolved, key, day).strftime("%H:%M")
-                except ValueError:
-                    resolved[key] = None   # unresolvable: the page says "not in this answer"
-            parameters["staged"] = resolved
         return {"config_version": params["config_version"], "algorithm_version": params["algorithm_version"],
                 "parameters": parameters, "risk_limits": limits,
                 "backtest_gate": gate}

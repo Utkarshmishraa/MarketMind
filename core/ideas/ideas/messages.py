@@ -252,7 +252,7 @@ def _expiry_tag(idea: Idea) -> str:
 def _staged(idea: Idea, event: IdeaEvent) -> list[str] | None:
     d, c = event.detail, idea.contract
     if event.type == "APPROACHING":
-        from ideas.ideas.staged import is_index_symbol   # lazy: staged imports this module's neighbours
+        from ideas.ideas.index_targets import is_index_symbol
         where = "previous-day high" if c["option_type"] == "CE" else "previous-day low"
         return [f"👀 {idea.symbol} approaching its {where} {level(idea.symbol, d['level'])}",
                 f"Spot {level(idea.symbol, d['spot'])} is {d['distance_atr']:.2f} ATR away"
@@ -313,34 +313,6 @@ def _staged(idea: Idea, event: IdeaEvent) -> list[str] | None:
                 f"Entry {rupee_price(event.price)} did not trade before {event.at.astimezone(IST):%H:%M}; the idea expired.",
                 "No trade was opened by this plan; any pending order for it no longer matches the plan."]
     return None
-
-
-def render_index_levels(levels: dict, at, test: bool = False) -> str:
-    if levels.get("band") == "CROSSED":   # T-2664: crossed levels are no band, no targets, no watch contracts
-        lines = [f"📊 {levels['symbol']} — Intraday levels", f"Plan {levels['band_reason']}.",
-                 f"🕒 {at.astimezone(IST):%d %b %Y %H:%M IST}"]
-        if test:
-            lines.insert(0, TEST_LABEL)
-        lines.append(FOOTER)
-        return "\n".join(lines)
-    lines = [f"📊 {levels['symbol']} — Intraday levels",
-             f"Above {levels['bullish_above']:,.0f}: sustained trade can open "
-             + " → ".join(f"{v:,.0f}" for v in levels["upside"]) + ".",
-             f"Below {levels['bearish_below']:,.0f}: sustained weakness can test "
-             + " → ".join(f"{v:,.0f}" for v in levels["downside"]) + ".",
-             f"Bias: bullish above {levels['bullish_above']:,.0f}; bearish below {levels['bearish_below']:,.0f}."]
-    watch = levels.get("contracts") or {}
-    for side, word in (("CE", "above"), ("PE", "below")):
-        c = watch.get(side)
-        if c:
-            level = levels["bullish_above" if side == "CE" else "bearish_below"]
-            lines.append(f"👀 {word.capitalize()} {level:,.0f} watch {c['label']} (lot {c['lot_size']}) · "
-                         "entry alert follows only if the break sustains")
-    lines.append(f"🕒 {at.astimezone(IST):%d %b %Y %H:%M IST}")
-    if test:
-        lines.insert(0, TEST_LABEL)
-    lines.append(FOOTER)
-    return "\n".join(lines)
 
 
 def render(idea: Idea, event: IdeaEvent, test: bool = False, costs: dict | None = None) -> str:

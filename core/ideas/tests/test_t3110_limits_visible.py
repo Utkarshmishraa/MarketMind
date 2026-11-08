@@ -99,7 +99,7 @@ def test_a_low_score_stock_idea_alerts_and_states_its_score(store):
     assert "min_equity_score" not in load_params()["notifications"]
 
 
-# ── 3. Duplicates: another family or strike is another idea; the same trade stays one alert ───────────────
+# ── 3. Duplicates: another family or strike is another idea ───────────────────────────────────────────────────────
 
 def test_a_second_family_on_the_same_contract_gets_its_own_row_saying_who_agrees(store):
     staged, intraday = _staged_and_intraday(9200)
@@ -121,15 +121,6 @@ def test_a_different_strike_of_the_same_family_gets_its_own_row_too(store):
     _pass(store, first)
     _pass(store, second, first)
     assert _one(store, "f-2")["payload"]["idea_lines"][0].startswith("Another idea type agrees:")   # old: attached
-
-
-def test_the_same_contract_from_the_same_idea_type_stays_one_alert(store):
-    first = make_idea("r-1", "RADSIM26NOV4200CE", 9203, "10:00")
-    repost = make_idea("r-2", "RADSIM26NOV4200CE", 9203, "10:00")
-    _pass(store, first)
-    _pass(store, repost, first)
-    assert _rows(store, "r-2") == []
-    assert store.attached_ids(DAY) == {"r-2"}
 
 
 def test_the_other_side_never_agrees(store):

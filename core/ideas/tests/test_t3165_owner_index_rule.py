@@ -13,12 +13,12 @@ import yaml
 from backtest import alert_filter as af
 from ideas import premarket_plan as pp
 from ideas.ideas import card_readiness, messages, my_strategies as my, own_levels
-from ideas.ideas.lifecycle import HOLD_UNTIL, holds_overnight, plan_exit_today
+from ideas.ideas.lifecycle import HOLD_UNTIL, holds_overnight, open_idea, plan_exit_today
 from ideas.ideas.params import load_params
 from ideas.ideas.series import Bar
-from ideas.ideas.service import idea_from_stored
-from ideas.tests.test_signal_router import cfg_file, no_gate_block  # noqa: F401 - fixtures
-from ideas.tests.test_t3144_my_strategies import REAL, accept, at, make, route_signal, strategy_raw
+from ideas.ideas.simulate import contract_payload
+from ideas.tests.test_signal_router import CONTRACT
+from ideas.tests.test_t3144_my_strategies import REAL, at, strategy_raw
 
 TUE = date(2026, 10, 6)
 THU = date(2026, 10, 8)
@@ -132,14 +132,17 @@ def mine_held(tmp_path, monkeypatch):
     monkeypatch.setenv(my.CONFIG_ENV, str(path))
 
 
-def opened(tmp_path, cfg_file, monkeypatch):  # noqa: F811
-    h = make(tmp_path, cfg_file, monkeypatch, at(TUE, "10:31"))
-    accept(h, route_signal())
-    return h, idea_from_stored(h.live.own_levels_open()[0])
+def opened():
+    """A held My strategy idea of Tuesday's 10:30 candle, held to Thursday's plan exit (its stored levels)."""
+    idea = open_idea(idea_id="held-nifty", kind="OPTION", symbol="NIFTY", side="BUY", family="MY_TEST", horizon="OPTION",
+                     entry=100.0, entry_at=at(TUE, "10:30"), stop=80.0, targets=[130.0, 160.0], reasons=["SIMULATED"],
+                     opened_session=TUE, contract=contract_payload(CONTRACT), underlying_invalidation=24488.1)
+    idea.exit_state[HOLD_UNTIL] = THU.isoformat()
+    return idea
 
 
-def test_a_held_idea_passes_each_plan_exit_and_closes_at_its_last_sessions_plan_exit(tmp_path, cfg_file, no_gate_block, mine_held, monkeypatch):  # noqa: F811
-    _, idea = opened(tmp_path, cfg_file, monkeypatch)
+def test_a_held_idea_passes_each_plan_exit_and_closes_at_its_last_sessions_plan_exit(mine_held):
+    idea = opened()
     assert idea.exit_state[HOLD_UNTIL] == THU.isoformat()
     entry, stop = idea.entry, idea.stop
     params = load_params()
@@ -154,22 +157,11 @@ def test_a_held_idea_passes_each_plan_exit_and_closes_at_its_last_sessions_plan_
     assert "new contract" in words and "your own call" in words and "not carried" not in words
 
 
-def test_a_held_idea_keeps_its_stop(tmp_path, cfg_file, no_gate_block, mine_held, monkeypatch):  # noqa: F811
-    _, idea = opened(tmp_path, cfg_file, monkeypatch)
+def test_a_held_idea_keeps_its_stop(mine_held):
+    idea = opened()
     bar_at = at(date(2026, 10, 7), "10:00")
     events = own_levels.advance(idea, [Bar(bar_at, idea.entry, idea.entry, idea.stop - 1, idea.stop - 1, 100)], 5, bar_at + timedelta(minutes=5), load_params(), (), None)
     assert idea.status == "CLOSED" and events[0].type == "STOP_HIT"
-
-
-def test_one_position_at_a_time_then_a_new_contract_after_the_exit(tmp_path, cfg_file, no_gate_block, mine_held, monkeypatch):  # noqa: F811
-    h, idea = opened(tmp_path, cfg_file, monkeypatch)
-    assert h.live.family_holds("MY_TEST", "NIFTY") is True
-    assert h.live.family_holds("MY_TEST", "BANKNIFTY") is False and h.live.family_holds("MY_OTHER", "NIFTY") is False
-    again = accept(h, route_signal(signal_id="cd" * 16))
-    assert again["status"] == "blocked" and again["reason"].startswith("HELD:")
-    with h.live.connect() as conn:
-        conn.execute("UPDATE ideas SET status='CLOSED' WHERE idea_id=?", (idea.idea_id,))
-    assert h.live.family_holds("MY_TEST", "NIFTY") is False
 
 
 def test_no_card_counts_down_to_a_plan_exit_the_plan_does_not_have():

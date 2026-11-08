@@ -14,12 +14,10 @@ from shared.contracts.kite_names import is_index
 from ideas.ideas import cash_short
 from ideas.ideas.equity import daily_contexts, find_setups, find_trigger, flash_levels
 from ideas.ideas.evidence import entry_evidence
-from ideas.ideas.lifecycle import (Idea, close_session_equity, expiry_exit, intraday_square_off, open_idea,
+from ideas.ideas.lifecycle import (Idea, close_session_equity, intraday_square_off, open_idea,
                                           positional_followup, positional_followup_at_time_limit, stable_id,
-                                          step_equity, step_option)
-from ideas.ideas.options import (Contract, choose_contract, expiry_week_notice, find_intraday_signal,
-                                        premium_levels, same_day_exit_due, sessions_to_expiry)
-from ideas.ideas.rvol import profiles_for
+                                          step_equity)
+from ideas.ideas.options import Contract
 from ideas.ideas.series import IST, Bar
 
 import shared.session
@@ -246,98 +244,3 @@ def contract_payload(contract: Contract) -> dict:
             "tick_size": contract.tick_size}
 
 
-def simulate_options(symbol: str, daily_bars: list[Bar], underlying_5m: list[Bar], sessions: list[date],
-                     contracts: list[Contract] | dict[date, list[Contract]], option_bars: dict[int, list[Bar]], params: dict,
-                     notes: list[Note] | None = None, contexts=None) -> list[Idea]:
-    notes = notes if notes is not None else []
-    contexts = contexts if contexts is not None else daily_contexts(symbol, daily_bars)
-    underlying = by_session(underlying_5m)
-    # T-876: time-of-day relative volume from the earlier sessions of the same 5m series (no extra data); T-1753: one
-    # grouping of the series for every session of the run
-    profiles = profiles_for(underlying_5m, sessions, params)
-    ideas: list[Idea] = []
-    # T-1610: ideas due for the same-day expiry-week exit whose F&O-close bar was not seen in their session (a live pass
-    # before the close, or a thin contract with no trade in the last slot): the last bar before that close, used once a
-    # LATER session is simulated (the earlier session is then over). Live never has a later session mid-day.
-    unclosed: dict[str, Bar] = {}
-
-    def advance(idea: Idea, session: date, after: datetime) -> None:
-        series = [b for b in option_bars.get(idea.contract["instrument_token"], []) if b.session == session
-                  and b.ts >= after]
-        # T-1610 (was options.exit_days_before_expiry 7 calendar days, closed at the latest bar: at once in a live pass
-        # on a current-month idea): in the expiry week (E-4 on) the idea is not carried; it exits at this F&O close
-        expiry = date.fromisoformat(idea.contract["expiry"])
-        due = same_day_exit_due(session, expiry)
-        close = fo_close_at(session, expiry, idea.contract.get("underlying") or idea.symbol) if due else None
-        spot = {b.ts: b for b in underlying.get(session) or []}
-        for bar in series:
-            if idea.status != "ACTIVE":
-                return
-            if close is not None and bar.ts + timedelta(minutes=5) > close:
-                break
-            step_option(idea, bar, 5, params, spot.get(bar.ts))
-        if idea.status != "ACTIVE" or close is None:
-            return
-        final = _square_off_bar(series, 5, close)
-        if final is not None:
-            unclosed.pop(idea.idea_id, None)
-            expiry_exit(idea, final, 5)
-            return
-        before = [b for b in series if b.ts + timedelta(minutes=5) <= close]
-        if before:
-            unclosed[idea.idea_id] = before[-1]
-
-    for session in sessions:
-        for idea in ideas:
-            if idea.status == "ACTIVE" and idea.idea_id in unclosed and idea.opened_session < session:
-                expiry_exit(idea, unclosed.pop(idea.idea_id), 5)   # its session ended without an F&O-close bar
-            if idea.status == "ACTIVE" and idea.opened_session < session:
-                advance(idea, session, datetime.combine(session, time(0, 0), IST))
-        bars, prev = underlying.get(session) or [], prior_context(contexts, session)
-        if not bars or prev is None:
-            continue
-        session_contracts = contracts.get(session, []) if isinstance(contracts, dict) else contracts
-        profile = profiles[session]
-        if profile is None:
-            notes.append(Note(symbol, session, "RELATIVE_VOLUME_UNAVAILABLE",
-                              "not enough earlier sessions of 5m volume for a time-of-day profile: no intraday signal"))
-            continue
-        signal = find_intraday_signal(prev, bars, params, profile=profile)
-        if signal is None:
-            continue
-        at = signal.confirmed_at
-        if any(active_at(i, at) for i in ideas):
-            notes.append(Note(symbol, session, "ACTIVE_IDEA_EXISTS", f"{signal.side} signal at {at.isoformat()}"))
-            continue
-        contract = choose_contract(session_contracts, signal.spot, signal.side, session, params)
-        if contract is None:
-            notes.append(Note(symbol, session, "NO_ELIGIBLE_CONTRACT", f"{signal.side} spot {signal.spot}"))
-            continue
-        series = option_bars.get(contract.instrument_token)
-        if not series:
-            notes.append(Note(symbol, session, "OPTION_HISTORY_MISSING", contract.tradingsymbol))
-            continue
-        known = [b for b in series if b.ts + timedelta(minutes=5) <= at]
-        if not known or at - (known[-1].ts + timedelta(minutes=5)) > timedelta(minutes=15):
-            notes.append(Note(symbol, session, "STALE_OPTION_PREMIUM", contract.tradingsymbol))
-            continue
-        levels = premium_levels(known[-1].close, signal.spot, signal.invalidation, contract, at, params)
-        if levels is None:
-            notes.append(Note(symbol, session, "PREMIUM_LEVELS_UNAVAILABLE", contract.tradingsymbol))
-            continue
-        family = "INTRADAY_BREAKDOWN" if signal.side == "PE" else "INTRADAY_BREAKOUT"
-        expiry_line = ([expiry_week_notice(sessions_to_expiry(session, contract.expiry))]
-                       if same_day_exit_due(session, contract.expiry) else [])   # T-1610: says the same-day exit
-        idea = open_idea(idea_id=stable_id("OPTION", symbol, signal.side, session), kind="OPTION", symbol=symbol,
-                         side="BUY", family=family, horizon="OPTION", entry=levels.entry, entry_at=at,
-                         stop=levels.stop, targets=list(levels.targets),
-                         reasons=list(signal.reasons) + [f"IV {levels.implied_vol * 100:.0f}%, delta {levels.delta}"]
-                         + expiry_line,
-                         opened_session=session, contract=contract_payload(contract),
-                         underlying_invalidation=signal.invalidation)
-        idea.events[0].detail["evidence"] = entry_evidence(entry=levels.entry, stop=levels.stop,
-                                                           targets=list(levels.targets), lot_size=contract.lot_size,
-                                                           underlying_price=signal.spot)
-        ideas.append(idea)
-        advance(idea, session, at)
-    return ideas

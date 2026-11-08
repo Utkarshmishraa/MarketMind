@@ -31,8 +31,6 @@ EXCEPTIONS = {
     "core/collector/service.py": ("collector capture code changes only by its own off-market deploy (T-2123); "
                                   "three reads of the same env rule (warm-up, contract bars, lease reads)",
                                   "T-2643 follow-up F1 (collector: use market_data_client.base_url)"),
-    "core/backtest/staged_replay.py": ("core/backtest was edited by another agent on 6 Nov (option pricing benchmark); "
-                                       "left for its next change", "T-2643 follow-up F1 (backtest: same change)"),
 }
 
 
@@ -45,7 +43,6 @@ URL_ALLOWED_DIR, URL_ALLOWED_FILE = "core/market_data/", "ai/src/aiad/news/unive
 HISTORY_EXCEPTIONS = {
     "core/collector/warmup.py": "T-2643 follow-up F1 (collector: market_data_client.historical_url, off-market deploy)",
     "core/backtest/core/data.py": "T-2643 follow-up F1 (backtest: same change)",
-    "core/backtest/staged_replay.py": "T-2643 follow-up F1 (backtest: same change)",
 }
 
 

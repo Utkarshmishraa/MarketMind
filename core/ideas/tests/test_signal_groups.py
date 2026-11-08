@@ -5,7 +5,6 @@ every row. Old code: every row's signal was its own alert and sound, late-day an
 same day, evidence lines left out the after-decay figure, no row said its weight. Mocked data, fixed clock; nothing reads the network."""
 from __future__ import annotations
 
-import asyncio
 import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -18,8 +17,7 @@ from ideas.alerts import service, signal_groups as sg
 from ideas.alerts.model import Fact
 from ideas.ideas import my_strategies as my
 from ideas.ideas.store import IdeaStore
-from ideas.tests.test_signal_router import cfg_file, no_gate_block  # noqa: F401 - fixtures
-from ideas.tests.test_t3144_my_strategies import REAL, at, make, route_signal, strategy_raw
+from ideas.tests.test_t3144_my_strategies import REAL, at
 
 DAY = date(2026, 11, 3)
 CFG = {"window_seconds": 1800}
@@ -149,52 +147,6 @@ def test_with_the_first_alert_gone_the_earliest_speaks_quietly_and_lists_what_is
     sg.stamp_feed(rows)
     assert rows[1]["signal_group"]["head"] is True and rows[1]["signal_group"]["joined"] is True
     assert {s["name"] for s in rows[1]["signal_group"]["setups"]} == {"Row 2", "Row 3"}
-
-
-@pytest.fixture
-def two_rows(tmp_path, monkeypatch):
-    path = tmp_path / "my.yaml"
-    data = yaml.safe_load(REAL.read_text(encoding="utf-8"))
-    data["strategies"] = [strategy_raw(weight="One month only"), strategy_raw(family="MY_OTHER", name="Other cross", weight="Lost after time decay")]
-    path.write_text(yaml.safe_dump(data), encoding="utf-8")
-    monkeypatch.setenv(my.CONFIG_ENV, str(path))
-    return path
-
-
-def test_through_the_route_two_rows_stay_two_ideas_of_their_own_families_with_one_alert_speaking(tmp_path, cfg_file, no_gate_block, two_rows, monkeypatch):  # noqa: F811
-    h = make(tmp_path, cfg_file, monkeypatch, at(date(2026, 10, 6), "10:31"))
-    assert asyncio.run(h.accept(route_signal()))["status"] == "accepted"
-    assert asyncio.run(h.accept(route_signal(family="MY_OTHER", signal_id="cd" * 16)))["status"] == "accepted"
-    assert sorted(i["family"] for i in h.live.ideas(limit=5)) == ["MY_OTHER", "MY_TEST"]   # the forward record is per idea, so per row
-    assert len(h.inbox()) == 2
-    with h.live.connect() as conn:
-        views = service.read(conn, open_only=False, day="2026-10-06", now=at(date(2026, 10, 6), "10:32"))
-    assert len(views) == 2
-    groups = {v["detail"]["setup"]["family"]: v["detail"][sg.KEY] for v in views}
-    assert groups["MY_TEST"]["lead"] is True and groups["MY_OTHER"]["lead"] is False
-    assert [s["name"] for s in groups["MY_TEST"]["setups"]] == ["Test cross", "Other cross"]
-    assert groups["MY_TEST"]["setups"][1]["weight"] == "Lost after time decay"
-    lines = next(r for r in h.inbox() if r["payload"]["detail"]["my_strategy"]["family"] == "MY_TEST")["payload"]["idea_lines"]
-    assert f"{my.WEIGHT_LINE}One month only" in lines   # on the alert and the Desk row
-
-
-def test_a_joined_signal_is_not_a_second_alert_today_and_the_desk_gets_long_and_short(tmp_path, cfg_file, no_gate_block, two_rows, monkeypatch):  # noqa: F811
-    from ideas.ideas import monitor
-    clock = at(date(2026, 10, 6), "10:31")
-    h = make(tmp_path, cfg_file, monkeypatch, clock)
-    asyncio.run(h.accept(route_signal()))
-    asyncio.run(h.accept(route_signal(family="MY_OTHER", signal_id="cd" * 16)))
-    asyncio.run(h.accept(route_signal(family="MY_OTHER", signal_id="ef" * 16, side="PE", invalidation=24620.0)))
-    assert h.live.my_signal_sides(clock.date()) == {"long": 2, "short": 1}
-    assert h.live.my_signal_sides(date(2026, 10, 7)) == {"long": 0, "short": 0}
-    with h.live.connect() as conn:
-        views = [v for v in service.read(conn, open_only=False, day="2026-10-06", now=clock) if v["detail"].get(sg.KEY)]
-    alerts = [{"event_id": v["event_id"], "event_at": clock.isoformat(), "event_type": v["kind"], "category": "OPTION_IDEA", "idea_id": v["idea_id"], "symbol": v["symbol"], "tier": "action",
-               "alert_detail": v["detail"]} for v in views]
-    sg.stamp_feed(alerts)
-    _policy, stats = monitor._alert_load(h.live, {"queue_categories": []}, alerts, [], clock)
-    assert stats["my_signals"] == {"long": 2, "short": 1}
-    assert stats["total"] == 2   # the call group is one, the put another; three signals stay in the record
 
 
 # ── the rows match what was tested ───────────────────────────────────────────────────────────────────────────────

@@ -386,13 +386,10 @@ def create_app(
     app.include_router(build_ideas_router(config, ideas_service, idea_store))
     from ideas.signal_router import build_router as build_signal_router  # R-084 signal engine gateway
     app.include_router(signal_gateway := build_signal_router(config, ideas_service, idea_store))
-    ideas_service.my_strategy_sink = signal_gateway.accept_my_strategy   # T-3144: the My strategy pass's one route
-    from ideas.alerts.filter_facts import held_quote   # T-3200: what the alert filter reads, when it is switched on
-    idea_store.alert_filter_quote, idea_store.alert_filter_market = held_quote, ideas_service.alert_filter_market
     from ideas.my_strategies_router import build_router as build_my_strategies_router; app.include_router(build_my_strategies_router(config.database_path, idea_store))   # T-3144 Backtest > My strategies: the owner's live setups and forward results; owner only
     from ideas.desk_day import build_router as build_desk_day_router; app.include_router(build_desk_day_router(idea_store))   # 8 Oct user decisions: new-idea sound policy, ranked shortlist, NSE calendar
     from ideas.nifty_context_router import build_router as build_nifty_context_router; app.include_router(build_nifty_context_router(repo, idea_store, config))   # T-409 U1: NIFTY market-context card, read-only
-    from ideas.desk_watch_router import build_router as build_desk_watch_router; app.include_router(build_desk_watch_router(repo, idea_store, config, ideas_service))   # 9 Oct demo: stable NIFTY bias, rule's contract + checks, morning watchlist, read-only
+    from ideas.desk_watch_router import build_router as build_desk_watch_router; app.include_router(build_desk_watch_router(repo, config))   # the stable NIFTY bias, read-only
     from ideas.personal_closed_router import build_router as build_personal_closed_router; app.include_router(build_personal_closed_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: full closed-leg records for the desk Review card, read-only
     from ideas.personal_summary_router import build_router as build_personal_summary_router; app.include_router(build_personal_summary_router(getattr(config, "trade_tracker_url", None)))   # review S6 (8 Oct): compact read-only personal-trades summary for AIAD's trade desk
     from ideas.service_restart import build_router as build_service_restart_router; app.include_router(build_service_restart_router())   # T-1519: System › Health Restart button: records ONE request for the host watchdog (no Docker here)

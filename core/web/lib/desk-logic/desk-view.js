@@ -403,10 +403,10 @@
   }
   // owner 23 Oct: the case cards in the order a trader reads them (the Levels card first, then what to do now, risk at the
   // stop and money, evidence and the four questions, the idea's details, outcome, market context, this row's events)
-  // T-2507 (design 8.2 Desk): act now (Decision, Size), watch (Trade levels, Against the plan, Past results), information
+  // T-2507 (design 8.2 Desk): act now (Decision, Size), watch (Trade levels, Past results), information
   // (Option strike context, This idea's alerts, AI note); then the step cards of trades and ended ideas.
-  const CARD_ORDER=Object.freeze(['decision','size','levels','plan','past','strike','events','ai','alert','trade','evidence','idea','outcome','exit-liquidity','process']);
-  const CARD_NAMES=Object.freeze({decision:'Decision',size:'Money needed per lot',levels:'Trade levels',plan:'Against the plan',past:'Past results',
+  const CARD_ORDER=Object.freeze(['decision','size','levels','past','strike','events','ai','alert','trade','evidence','idea','outcome','exit-liquidity','process']);
+  const CARD_NAMES=Object.freeze({decision:'Decision',size:'Money needed per lot',levels:'Trade levels',past:'Past results',
     strike:'Option strike context',events:"This idea's alerts",ai:'AI note',score:'How it was ranked'});
   // ── T-1601 (part B): the rules both Desks draw for the chart, TEST data, the alert cap / flood line and the phone ──
   // The chart of a row (desk-v2 openChart, React DeskChart): a live watch row by its Kite token, otherwise the idea's own

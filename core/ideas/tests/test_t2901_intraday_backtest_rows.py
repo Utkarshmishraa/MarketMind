@@ -1,5 +1,5 @@
-"""T-2901 (owner proof rule 5 Nov 2026): the INTRADAY_BREAKOUT / INTRADAY_BREAKDOWN option families are replayed by
-the backtest with the live rule functions, but since T-2735's point-in-time F&O list every one of their trades falls in
+"""T-2901 (owner proof rule 5 Nov 2026): the INTRADAY_BREAKOUT / INTRADAY_BREAKDOWN option families were replayed by
+the backtest, but since T-2735's point-in-time F&O list every one of their trades falls in
 the holdout sessions (stock sessions count from the first NFO catalogue snapshot, 14 Oct 2026; index sessions have no
 volume for the INTRADAY rules). The family table is built from development cells only, so they had no row and the one
 proof verdict (card_readiness.type_proof) read "no backtest of this type" for ever. Now the page read adds one
@@ -11,9 +11,9 @@ from __future__ import annotations
 import json
 from datetime import date, timedelta
 
-from backtest.core import engine, regime_report
+from backtest.core import regime_report
 from ideas import backtest_summary as bs
-from ideas.ideas import card_readiness, options, simulate
+from ideas.ideas import card_readiness
 from ideas.ideas import type_lifecycle as L
 from ideas.tests.proof_fixtures import with_days
 from ideas.tests.test_t2688_idea_type_proof import cfg  # noqa: F401  (fixture)
@@ -55,14 +55,6 @@ def _book(n_sessions: int, per_session: int = 5) -> tuple[list[dict], list[str]]
 def _row(trades: list[dict], days: list[str], long_run: list[dict] | None = None) -> list[dict]:
     recent = bs.recent_report(trades, [], days, None, {}, MIN, ("MODELLED|5minute",))
     return bs.recent_only_rows(long_run or [], recent)
-
-
-def test_the_engine_replays_the_intraday_families_with_the_live_rule_functions():
-    # one copy of the rules: the backtest's INTRADAY path calls the functions the live simulator calls
-    for name in ("find_intraday_signal", "choose_contract", "premium_levels", "same_day_exit_due"):
-        assert getattr(engine, name) is getattr(options, name) is getattr(simulate, name)
-    assert set(engine.INTRADAY.values()) == {"INTRADAY_BREAKOUT", "INTRADAY_BREAKDOWN"}
-    assert set(engine.INTRADAY.values()) <= set(engine.load_config()["engine"]["families"])
 
 
 def test_a_family_with_only_recent_trades_gets_its_own_row():

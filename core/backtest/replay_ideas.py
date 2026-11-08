@@ -16,19 +16,17 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its folder (core/replay_lab/data)
 
-import shared.session
 from shared.contracts.event_kinds import closes_idea
 from ideas.ideas.equity import daily_contexts, find_setups
 from ideas.ideas.params import load_params
 from ideas.ideas.policy import apply_notification_budget
 from ideas.ideas.scan import rank_universe
 from ideas.ideas.series import IST, Bar, bars_from_kite
-from ideas.ideas.simulate import Note, by_session, prior_context, simulate_equity, simulate_options
+from ideas.ideas.simulate import Note, by_session, prior_context, simulate_equity
 from ideas.ideas.store import IdeaStore
 from ideas.test_mode import LABEL
 from backtest.paths import reports_dir
 from backtest.tools.catalogue import _snapshot_as_of, load_contracts, option_underlyings
-from shared.contracts.market_data_client import historical
 
 ROOT = Path(__file__).resolve().parent
 DATA = BACKTEST_DATA_DIR
@@ -49,46 +47,6 @@ def members(*, as_of: datetime | None = None) -> dict[str, dict]:
             return {}
     rows = payload["rows"]
     return {r["symbol"]: r for r in rows}
-
-
-def option_file(name: str) -> tuple[Path | None, bool]:
-    """T-1030: where a contract's bars are and whether they are 1-minute. The replay's own 5-minute download
-    (universe/options/) first, then the recorded 1-minute bars (universe/options_minute/, the layout the backtest and the
-    recorder write; the alert check found 61 OPTION_HISTORY_MISSING on 15-16 Oct because only options/ was read)."""
-    from backtest.core import file_name
-    five = UNIVERSE / "options" / f"{name}.json"
-    if five.exists():
-        return five, False
-    minute = UNIVERSE / "options_minute" / f"{file_name(name)}.json"
-    return (minute, True) if minute.exists() else (None, False)
-
-
-def option_bars(tradingsymbols: set[str], contracts) -> dict[int, list[Bar]]:
-    from backtest.core.engine import resample   # one session-aligned resampler (backtest and replay)
-    by_symbol = {c.tradingsymbol: c for c in contracts}
-    out = {}
-    for name in tradingsymbols:
-        path, minute = option_file(name)
-        bars = _load(path) if path else []
-        if bars and minute:
-            bars = resample(bars, 5)
-        if bars and name in by_symbol:
-            out[by_symbol[name].instrument_token] = bars
-    return out
-
-
-async def fetch_option_history(names: list[str], start: date, end: date, contracts) -> None:
-    """Download 5m history through the shared Insight data service."""
-    import httpx
-    tokens = {contract.tradingsymbol: contract.instrument_token for contract in contracts}
-    (UNIVERSE / "options").mkdir(parents=True, exist_ok=True)
-    async with httpx.AsyncClient(timeout=60) as client:
-        for name in names:
-            candles = await historical(client, tokens[name], "5minute",
-                shared.session.fetch_start(start), shared.session.fetch_end(end), oi=True)
-            (UNIVERSE / "options" / f"{name}.json").write_text(json.dumps(
-                {"symbol": name, "interval": "5minute", "instrument_token": tokens[name],
-                 "candles": candles}), encoding="utf-8")
 
 
 def validate(ideas, notes: list[Note], intraday: dict[str, dict[date, list[Bar]]], params: dict,
@@ -173,15 +131,7 @@ def require_universe_bars(daily: dict, intraday: dict, sessions: list[date]) -> 
                                 f"universe 15minute bars for {', '.join(missing)}")
 
 
-def _kite_blackout(now: datetime | None = None) -> bool:
-    """True inside the Kite fetch blackout (backtest.yaml fetch.blackout_ist, weekdays): no historical request then."""
-    from backtest.core import load_config
-    from backtest.core.data import in_blackout
-    return in_blackout(now or datetime.now(timezone.utc), load_config())
-
-
-async def run(sessions: list[date], fetch_missing: bool = True,
-              warmup_sessions: int = 5, database: Path | None = None, report_dir: Path | None = None) -> dict:
+async def run(sessions: list[date], warmup_sessions: int = 5, database: Path | None = None, report_dir: Path | None = None) -> dict:
     """Simulate warm-up sessions first so ideas already open when the window starts are carried in.
 
     ``database`` (T-1027): save the replayed ideas into this SQLite file (the alert check passes a fresh temporary
@@ -227,40 +177,6 @@ async def run(sessions: list[date], fetch_missing: bool = True,
         ideas += simulate_equity(symbol, bars, flat, 15, simulated, params, notes, contexts=contexts[symbol],
                                  eligible_sessions=eligible)
 
-    contracts_by_symbol: dict[str, dict[date, list]] = {}
-
-    def run_options(record: list[Note]):
-        found = []
-        for symbol in sorted(fno & set(daily)):
-            five = _load(UNIVERSE / "5minute" / f"{symbol}.json")
-            if not five:
-                continue
-            dated_contracts = {}
-            for session in simulated:
-                cutoff = datetime.combine(session, time(9, 15), IST)
-                dated_contracts[session] = (load_contracts(symbol, as_of=cutoff)
-                                            if symbol in fno_by_session[session] else [])
-            contracts_by_symbol[symbol] = dated_contracts
-            contracts = {c.tradingsymbol: c for rows in dated_contracts.values() for c in rows}.values()
-            contracts = list(contracts)
-            cached = {c.tradingsymbol for c in contracts if option_file(c.tradingsymbol)[0] is not None}
-            found += simulate_options(symbol, daily[symbol], five, simulated, dated_contracts,
-                                      option_bars(cached, contracts), params, record, contexts=contexts[symbol])
-        return found
-
-    first: list[Note] = []
-    option_ideas = run_options(first)
-    missing = sorted({n.detail for n in first if n.code == "OPTION_HISTORY_MISSING"})
-    fetch_skipped = None
-    if missing and fetch_missing and _kite_blackout():   # F9-8: cached data only inside backtest.yaml fetch.blackout_ist
-        fetch_missing, fetch_skipped = False, "KITE_BLACKOUT"
-    if missing and fetch_missing:
-        contract_rows = [c for by_day in contracts_by_symbol.values() for rows in by_day.values() for c in rows]
-        await fetch_option_history(missing, min(simulated), max(sessions), contract_rows)
-        first = []
-        option_ideas = run_options(first)
-    notes += first
-    ideas += option_ideas
     apply_notification_budget(ideas, params)
     window = {s.isoformat() for s in sessions}
     ideas = [i for i in ideas if any(e.at.astimezone(IST).date().isoformat() in window for e in i.events)]
@@ -273,8 +189,6 @@ async def run(sessions: list[date], fetch_missing: bool = True,
               "symbols_with_data": len(daily), "fno_symbols": len(fno & set(daily)),
               "ideas_in_window": len(ideas), "ideas_notified": sum(i.notify for i in ideas),
               "notification_budget": params["notifications"]}
-    if fetch_skipped:
-        report["option_history_fetch"] = f"SKIPPED_{fetch_skipped}"   # options without cached history were not simulated
     by_type = Counter((e.at.astimezone(IST).date().isoformat(), i.kind, e.type) for i in ideas for e in i.events)
     report["event_counts"] = [{"session": s, "kind": k, "event": t, "count": n} for (s, k, t), n in sorted(by_type.items())]
     report["new_ideas_per_session"] = dict(Counter(e.at.astimezone(IST).date().isoformat() for i in ideas for e in i.events
@@ -311,9 +225,8 @@ async def run(sessions: list[date], fetch_missing: bool = True,
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sessions", nargs="+", default=["2026-09-29", "2026-09-30", "2026-10-01"])
-    parser.add_argument("--no-fetch", action="store_true")
     args = parser.parse_args()
-    result = asyncio.run(run([date.fromisoformat(s) for s in args.sessions], fetch_missing=not args.no_fetch))
+    result = asyncio.run(run([date.fromisoformat(s) for s in args.sessions]))
     summary = {k: v for k, v in result.items() if k not in {"event_counts", "top_ranked_at_each_close", "validation"}}
     summary["validation"] = {k: v for k, v in result["validation"].items() if k != "missed_triggers"}
     print(json.dumps(summary, indent=1, default=str))

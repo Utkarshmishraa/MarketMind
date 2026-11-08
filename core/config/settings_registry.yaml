@@ -1169,25 +1169,13 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-1552 / T-1553 (24 Oct 2026). Kite allows 3000 instruments per WebSocket connection and 3 connections per API key (https://kite.trade/docs/connect/v3/websocket/, retrieved 2026-10-22); 400 leases plus the universe (at most 303) stays far inside one connection. The 23 Oct replay read 161 distinct option contracts in 94 minutes. UNCALIBRATED first guess, a load control, not a market rule. T-1023 (6 Nov 2026): design or operations value: stream capacity and lease lifetimes inside the Kite connection limit; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
-- id: rules.staged_levels
+- id: rules.option_levels
   group: rules
   source:
     kind: yaml
     file: core/config/ideas.yaml
-    path: staged
+    path: option_levels
   default:
-    watch_hold_minutes: 15
-    earliest: CM_CAS.open+30m
-    latest_watch: CM_CAS.close-45m
-    idea_expiry: CM_CAS.close-15m
-    require_vwap_side: true
-    entry_rule: last_5m_high
-    pullback_pct: 6.0
-    tick: 0.05
-    strike_rule: first_otm
-    index_strike_rule: first_itm
-    strike_atr: 0.6
-    min_days_to_expiry: 6
     stock_min_sessions_to_expiry: 3
     index_min_sessions_to_expiry: 3
     index_targets:
@@ -1203,39 +1191,8 @@ settings:
     - 2.5
     stop_atr: 0.44
     min_risk_pct: 12.0
-    gap_level: prev_day
-    at_volume_ratio: 3.0
-    max_ideas_per_side: 2
-    index_target_atr:
-    - 0.26
-    - 0.48
-    - 0.9
-    cancel_premium_below_stop: false
-    activation_filters:
-      close_beyond_range_bars: 0
-      compression_atr_ratio: 0.0
-      compression_range_atr: 0.0
-      underlying_confirm: false
-      min_trigger_volume_lots: 0
-    loss_filters:
-      mode: enforce
-      apply_to:
-      - STOCK
-      market_agrees:
-        enabled: true
-        index_underlying: NIFTY
-        index: NIFTY 50
-        max_bar_age_minutes: 5
-      cost_share:
-        enabled: true
-        max_pct: 7.5
-      late_cutoff:
-        enabled: true
-        after: CM_CAS.open+285m
-        exposures:
-        - BEARISH
-  label: Staged option alert levels
-  meaning: 'How staged option ideas are timed and levelled: watch hold, pullback, ATR targets and stop, minimum risk, expiry window, and which indices the rule scans. Expiry window: stock options stock_min_sessions_to_expiry (3 NSE trading sessions: the current month on E-4 and E-3, the next month from E-2; T-1592, was 5 = E-5 under T-598; own row rules.staged_stock_min_sessions_to_expiry); index options index_min_sessions_to_expiry in NSE trading sessions (T-597). Stock option idea reasons include a physical-settlement carry notice citing NSE Clearing circular 009/2020 (NCL/CMPT/43262). Strikes (T-876): stock options strike_rule (first_otm); index options index_strike_rule (first_itm, the nearest in-the-money 100-point strike; UNCALIBRATED until the moneyness replay). tick is the 0.05 fallback; a contract''s own Kite tick_size is used when known. at_volume_ratio is time-of-day relative volume (relative_volume).'
+  label: Option position ATR levels
+  meaning: 'The ATR-to-premium levels of an option position (personal rule levels of a held option): the stop is stop_atr x the daily ATR of underlying move priced with the entry implied volatility, never closer than min_risk_pct below the entry; the targets are targets_r multiples of the premium risk (target_atr only reprices stored level inputs without targets_r). Expiry window: stock options stock_min_sessions_to_expiry (3 NSE trading sessions: the current month on E-4 and E-3, the next month from E-2; own row rules.option_levels_stock_min_sessions_to_expiry); index options index_min_sessions_to_expiry in NSE trading sessions (T-597); inside the window the personal levels switch to same-day premium levels. index_targets: the index underlyings followed (paper trials, daily bars, card context).'
   unit: block
   range: see keys
   risk_class: TRADING_RULE
@@ -1243,13 +1200,13 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Fitted to 15 external reference events: a hypothesis, not validated. min_days_to_expiry (6) is a house CONVENTION (T-878): no primary source and not calibrated; changed only through a recorded replay study. T-1450: the volume ratio at_volume_ratio (3.0, time-of-day relative volume since T-876) is UNCALIBRATED: carried over from the old prior-bar ratio, no past-data calibration on the new baseline yet; changed only through a recorded replay study.'
-- id: rules.staged_targets_r
+  note: 'The ATR multiples were fitted to 15 external reference events: a hypothesis, not validated. Was the staged rule block (ideas.yaml staged), retired with the old option lanes (owner 8 Nov 2026); only the keys the personal levels and the index list read are kept.'
+- id: rules.option_levels_targets_r
   group: rules
   source:
     kind: yaml
     file: core/config/ideas.yaml
-    path: staged.targets_r
+    path: option_levels.targets_r
   default:
   - 1.5
   - 2.0
@@ -1265,12 +1222,12 @@ settings:
   decided_by: USER
   how_to_change: 'Owner decision: a new value is chosen by the owner; the pre-registered study (T-2736) reports its result before and after.'
   note: 'OWNER DECISION 2 Nov 2026 (night): "set justified targets: target 1 at 1.5-2 times the risk". A payoff shape the owner chose, not a market fact, so validation does not apply (NOT_APPLICABLE); its evidence is reported by the pre-registered study T-2736 (local-data/reviews/2026-11-03-backtest-after-fixes.txt). Why: the old levels (target_atr 0.28/0.52/0.76 ATR, T1 about 0.71 R) were fitted to 15 external reference events; a no-skill trade reaches a 0.71 R target before the stop about 61 % of the time while the after-cost break-even is about 63 % (local-data/reviews/2026-11-03-backtest-diagnosis.txt section 1B); the T-1154 search found T1 at 1.5-2 R the one change that helped both staged families on most yearly folds.'
-- id: rules.staged_stock_min_sessions_to_expiry
+- id: rules.option_levels_stock_min_sessions_to_expiry
   group: rules
   source:
     kind: yaml
     file: core/config/ideas.yaml
-    path: staged.stock_min_sessions_to_expiry
+    path: option_levels.stock_min_sessions_to_expiry
   default: 3
   label: Stock option contract month in expiry week
   meaning: 'A stock-option card names the nearest monthly expiry that still has at least this many NSE trading sessions to go (entry day not counted, expiry day counted, holidays excluded), otherwise the next month. 3 = the current month on E-4 and E-3, the next month from E-2. A card whose contract is inside the E-4 window adds an expiry-week line: exit the same day (delivery margin on an ITM position carried overnight; fresh OTM buys blocked on E-1 and expiry day at Zerodha).'
@@ -1292,78 +1249,6 @@ settings:
     title: 'Zerodha, additional margin on an existing long option: physical delivery margin charged at the start of day from E-4 when the option turns ITM'
     retrieved: '2026-10-24'
   note: 'T-1592 (24 Oct 2026), was 5 (T-598, decision D-22 of 9 Oct: no new ideas inside E-4; that decision allowed a replay to overturn it). Evidence (docs/reviews/2026-10/t1592-expiry-week-contract.md, recorded data only): 21-23 Oct every stock-option card named the November contract; 377 of 439 quoted entry cards were THIN (median OI 112 lots, day volume 68 lots, spread 2.0 %). The October contract at the same strike traded a median 1,417 lots a day against 62 for November on E-4 (239 pairs) and 943 against 61 on E-3 (87 pairs), with OI of 790-1,220 lots on the tape. Cost of the near month: about 3x the premium move per 1 % underlying move and about 14 % time decay a day against 1.7 %. Replay: the 204 staged cards of 22 Oct (E-3) move to October (sent THIN 161 of 202 quoted; October estimated 97-141); 23 Oct (E-2) is unchanged; the 55 intraday-family cards (options.min_days_to_expiry 7) are not covered by this key. The E-2 entry (a Friday before a Tuesday expiry) stays on the next month because a carry meets 25 % contract-value margin and the broker''s OTM buy block on E-1. Monthly expiry on the last Tuesday: NSE/FAOP/68747 (25 Jun 2025, search-confirmed 24 Oct 2026; the PDF timed out). UNCALIBRATED: one roll week.'
-- id: rules.staged_cancel_premium_below_stop
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/ideas.yaml
-    path: staged.cancel_premium_below_stop
-  default: false
-  label: Cancel a pending idea under its stop (off)
-  meaning: 'T-1350 candidate, OFF. When true, a pending staged idea whose option premium closes at or below the idea''s own stop on a closed 1-minute bar before its entry trades is cancelled (IDEA_CANCELLED reason PREMIUM_BELOW_STOP). Off: the idea stays pending until its entry trades, the underlying breaks the invalidation or the 15:00 expiry; the approval-time quote check still refuses approval while the premium is at or below the stop.'
-  unit: flag
-  range: true | false
-  risk_class: TRADING_RULE
-  status: UNCALIBRATED
-  enforcement: ENFORCED
-  decided_by: USER
-  how_to_change: 'Owner decision after more replay evidence (Test a day / auto-tuning): ask your developer or assistant to make the change.'
-  note: 'Replay 16, 19, 21, 22 Oct 2026 (old vs new engine): 45 ideas cancelled, net +1,565 over the four sessions but -5,937 on 22 Oct; 4 cancelled ideas later reached T1 (ABCAPITAL, AMBER, OFSS 22 Oct; IDEA 21 Oct). Mixed, so default off.'
-- id: rules.staged_activation_filters
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/ideas.yaml
-    path: staged.activation_filters
-  default:
-    close_beyond_range_bars: 0
-    compression_atr_ratio: 0.0
-    compression_range_atr: 0.0
-    underlying_confirm: false
-    min_trigger_volume_lots: 0
-  label: Staged activation candidates (off)
-  meaning: 'T-1342 replay candidates for when a pending staged idea may activate, all OFF (current rule: the first premium bar whose high reaches the entry). (a) close_beyond_range_bars: a completed 5-minute underlying close out of the recent range, not a wick; (b) compression_atr_ratio / compression_range_atr: wait while the 5-minute range is small against the daily ATR; (d) underlying_confirm: a new session low/high or a close through the setup level; (e) min_trigger_volume_lots: the premium trigger bar must trade this many lots. Decided on closed bars; with any filter on, the activating bar must have traded the entry.'
-  unit: block
-  range: 0 / false = off
-  risk_class: TRADING_RULE
-  status: UNCALIBRATED
-  enforcement: ENFORCED
-  decided_by: USER
-  how_to_change: 'Owner decision after the replay study (docs/reviews/2026-10/t1342-staged-activation-results.md): ask your developer or assistant to make the change.'
-  note: 'T-1342 (22 Oct 2026 HDFCBANK, TMPV, OBEROIRLTY). Candidate values are house hypotheses, not market rules; no exchange source applies. PROVISIONAL replay on four sessions only.'
-- id: rules.staged_loss_filters
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/ideas.yaml
-    path: staged.loss_filters
-  default:
-    mode: enforce
-    apply_to:
-    - STOCK
-    market_agrees:
-      enabled: true
-      index_underlying: NIFTY
-      index: NIFTY 50
-      max_bar_age_minutes: 5
-    cost_share:
-      enabled: true
-      max_pct: 7.5
-    late_cutoff:
-      enabled: true
-      after: CM_CAS.open+285m
-      exposures:
-      - BEARISH
-  label: Staged loss-cutting filters
-  meaning: 'T-1006: three filters decided when a staged stock idea would activate (live and backtest, one definition ideas/ideas/loss_filters.py). A failing idea is cancelled ("not taken", reason LOSS_FILTER). (1) market_agrees: the NIFTY 50 has moved the trade''s way since the open (bullish exposure needs a rise, bearish a fall; unknown = not taken). (2) cost_share: the round-trip cost of a T1 exit (charges + slippage) is at most max_pct % of the T1 reward. (3) late_cutoff: no bearish (PE-buy) activation after 285 minutes from the cash open (14:00 IST in every schedule era). mode shadow stamps the verdicts without dropping anything.'
-  unit: block
-  range: 'mode enforce | shadow | off; each filter enabled true | false'
-  risk_class: TRADING_RULE
-  status: UNCALIBRATED
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Only through a recorded backtest rebuild that reports each filter and the combination (ticket T-1006): ask your developer or assistant to make the change.'
-  note: 'T-869 study (docs/reviews/2026-10/t869-improvement-study.md, 18 Oct 2026, pre-registered; 614 held-out sessions 2024-04-23..2026-10-16, MODELLED 5-minute premiums): all four filters together cut the loss from Rs 479 to Rs 243 per CE trade (-0.115 to -0.064 R) and PE to -0.029 R (interval includes zero). Harm reduction only, never an edge: the family stays UNPROVEN and held by the backtest gate until a rebuilt backtest is not negative. Thresholds read from development tables; house hypotheses, no exchange source applies. T-2757 (owner decision 6 Nov 2026, harm reduction): cost_share max_pct 15.0 -> 7.5. Evidence: the pre-registered research batch (commit d472649bd, core/backtest/studies/t2757_research_batch_preregistration.json, holdout read once; local-data/reviews/2026-11-06-research-batch.txt section 2): with 1.5 R targets the 15 % cap dropped only 3-5 % of holdout ideas; at 7.5 % the kept ideas lose less in R in every window and on both sides (holdout CE -0.065 -> -0.054 R, PE -0.074 -> -0.053 R a trade; rupees CE -260 -> -221, PE -285 -> -197; development CE rupees -217 -> -232 is the one figure not better) and the dropped ideas are worse than the kept ones (interval below 0). Still a loss: cards stay watch only.'
 - id: rules.direction_arbiter
   group: rules
   source:
@@ -1389,7 +1274,6 @@ settings:
     path: intraday_regime
   default:
     max_age_minutes: 15
-    hold_against: true
   label: Current market regime on ideas (hold against on)
   meaning: 'T-1354. Always on, a label: every entry alert and backtest verdict carries the live NIFTY regime snapshot with its age; older than max_age_minutes it is called stale and the previous close is named instead. hold_against (on since T-2014, owner 26 Oct 2026): an entry that runs against a fresh current regime is shown as information, not approvable; a stale or missing regime never holds.'
   unit: block
@@ -1643,28 +1527,6 @@ settings:
   decided_by: USER
   how_to_change: 'Ask your developer or assistant to make the change.'
   note: 'House values (common textbook periods 14 / 20 / 50 and bands 55 / 45), no exchange or broker source, not calibrated: the performance matrix measures them.'
-- id: rules.strike_liquidity
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/ideas.yaml
-    path: strike_liquidity
-  default:
-    enabled: true
-    max_strikes: 3
-    min_oi_lots: 500
-    max_spread_pct: 1.5
-    min_premium_ticks: 100
-  label: Liquid strike before a staged option idea
-  meaning: 'T-2013. The live staged chooser takes only a strike whose live quote has open interest of at least min_oi_lots lots, a bid-ask spread of at most max_spread_pct % and a premium of at least min_premium_ticks ticks (100 = one tick is at most 1 % of the premium), plus the option-quality volume check. It tries the rule''s strike, then the next strikes nearest the spot, at most max_strikes. None passes, or no live quote = no new idea (NO_LIQUID_STRIKE, recorded with the strikes tried); T-2396: a quote still on its way (asked without waiting) = no new idea this pass, recorded QUOTE_PENDING (''quote still coming'') and judged again on a later pass. A side with a stored idea keeps its contract.'
-  unit: block
-  range: 'enabled true | false; every value > 0'
-  risk_class: TRADING_RULE
-  status: UNCALIBRATED
-  enforcement: ENFORCED
-  decided_by: USER
-  how_to_change: 'Ask your developer or assistant to make the change.'
-  note: 'Risk reduction from the 26 Oct 2026 expert review (#3). House values, not market rules: OI 500 lots is the pre-24 Oct option_quality minimum, 1.5 % spread and the 100-tick premium floor are the review''s; none is replay-calibrated (T-496).'
 - id: rules.option_idea_levels
   group: rules
   source:
@@ -1672,9 +1534,6 @@ settings:
     file: core/config/ideas.yaml
     path: options
   default:
-    opening_range_minutes: 30
-    last_signal_ist: INDEX.close
-    min_bar_volume_ratio: 3.0
     min_sessions_to_expiry: 3
     min_risk_pct: 17.5
     targets_r:
@@ -1683,7 +1542,7 @@ settings:
     - 2.33
     risk_free_rate: 0.0552
   label: Intraday option idea levels
-  meaning: 'Opening-range minutes, volume ratio, contract month, minimum risk and targets in R for intraday option ideas. T-876 min_bar_volume_ratio is time-of-day relative volume (relative_volume); unknown = no signal. Contract month: min_sessions_to_expiry NSE trading sessions (own row rules.intraday_option_min_sessions_to_expiry). Expiry exit (T-1610): from E-4 (the expiry week) an idea exits at that session''s F&O close (a market rule from the E-4 delivery margin, not a setting; was exit_days_before_expiry 7 calendar days).'
+  meaning: 'Contract month, minimum risk, targets in R and the risk-free rate for option idea levels (options.choose_contract / premium_levels: the options alert lane, the signal gateway, the paper trials and same-day personal levels). Contract month: min_sessions_to_expiry NSE trading sessions (own row rules.intraday_option_min_sessions_to_expiry). Expiry exit (T-1610): from E-4 (the expiry week) an idea exits at that session''s F&O close (a market rule from the E-4 delivery margin, not a setting).'
   unit: block
   range: see keys
   risk_class: TRADING_RULE
@@ -1691,7 +1550,7 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-1610 (24 Oct 2026): min_days_to_expiry (7 calendar days, a house CONVENTION, T-878) and exit_days_before_expiry (7) are retired; see rules.intraday_option_min_sessions_to_expiry. T-1450: the volume ratio min_bar_volume_ratio (3.0, time-of-day relative volume since T-876) is UNCALIBRATED: carried over from the old prior-bar ratio, no past-data calibration on the new baseline yet; changed only through a recorded replay study.'
+  note: 'T-1610 (24 Oct 2026): min_days_to_expiry (7 calendar days, a house CONVENTION, T-878) and exit_days_before_expiry (7) are retired; see rules.intraday_option_min_sessions_to_expiry. The intraday signal keys (opening range, last signal time, bar volume ratio) are retired with the old option lane (owner 8 Nov 2026).'
 - id: rules.intraday_option_min_sessions_to_expiry
   group: rules
   source:
@@ -1792,36 +1651,6 @@ settings:
   note: 'T-876: min_price 50 and min_avg_turnover_cr 5 are UNCALIBRATED: no primary source; change only through a recorded replay study.'
   unit: block
   range: see keys
-  risk_class: TRADING_RULE
-  status: UNVALIDATED
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: rules.entry_timing
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/ideas.yaml
-    path: entry_timing
-  default:
-    retest:
-      enabled: false
-      within_atr: 0.15
-      hold_minutes: 3
-    approaching:
-      enabled: true
-      within_atr: 0.25
-      volume_window_minutes: 5
-      volume_ratio: 1.5
-      away_atr: 1.0
-      away_minutes: 15
-  label: Entry timing variants
-  meaning: Replay experiments (retest entry, approaching notice). Retest is off. The APPROACHING notice is ON since 9 Oct
-    2026 (user decision for the live demo) - a staged row nearing its previous-day level flashes on the desk and plays the
-    chime once (coalesced; mute, the opening quiet window and the 14:45 new-idea rule obeyed; never the siren). It is a
-    notice only and never approvable.
-  unit: block
-  range: enabled flags
   risk_class: TRADING_RULE
   status: UNVALIDATED
   enforcement: ENFORCED
@@ -2813,9 +2642,6 @@ settings:
     equity_per_side_per_session: 5
     fno_count_limits: false
     options_per_session: 3
-    staged_watchlists_per_session: 6
-    staged_ideas_per_session: 4
-    staged_approaching_per_session: 6
   label: Alert budget per session
   meaning: How many stock ideas per side may enter the approval queue in a session. Stock ideas have no count limit while equity_count_limits is false (user 9 Oct 2026); T-3110 (owner 6 Nov 2026) deleted the minimum score, which is only shown now. Every gate still decides, and equity_per_side_per_session applies only when equity_count_limits is true. F&O ideas have no count limit while fno_count_limits is false (user 8 Oct 2026); every gate still decides; only the same contract from the same idea type stays one alert (T-3110). The F&O counts apply only when fno_count_limits is true.
   unit: block
@@ -2834,6 +2660,7 @@ settings:
     path: monitoring.approval_lapse
   default:
     option_idea: idea_expiry
+    idea_expiry: CM_CAS.close-15m
     after_activation_minutes: 30
     stock_idea_sessions: 1
     index_plan: session_close
@@ -5214,20 +5041,6 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: false
-  - name: alert_candidates
-    module: ideas.alert_candidates
-    args: []
-    schedule:
-      after_close_minutes: 30
-      hold: night
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 3600
-    max_retries: 0
-    kite_heavy: true
-    config_error_exit_codes:
-    - 2
-    require_output: false
   - name: forward_paper_trial
     module: backtest.tools.forward_paper_trial
     args:
@@ -5241,24 +5054,6 @@ settings:
     catch_up: each
     timeout_seconds: 3600
     max_retries: 1
-    kite_heavy: true
-    config_error_exit_codes:
-    - 2
-    require_output: false
-  - name: sandbox_candidates
-    module: backtest.sandbox.candidates
-    args:
-    - --sessions
-    - '{session}'
-    - --budget-minutes
-    - '120'
-    schedule:
-      after_close_minutes: 30
-      hold: night
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 9000
-    max_retries: 0
     kite_heavy: true
     config_error_exit_codes:
     - 2
@@ -5765,23 +5560,6 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
   note: 'Engineering review 23 Oct 2026 P4: 3 minutes = three missed 1-minute bars. No source or measurement fixes it, so UNCALIBRATED. T-1023 (6 Nov 2026): design or operations value: a service-health threshold; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
-- id: ops.ideas_scanner_top_n
-  group: engine
-  source:
-    kind: env
-    name: IDEAS_SCANNER_TOP_N
-    service: orchestrator
-  default: 20
-  label: Scanner shortlist size
-  meaning: 'Stage 1 of the ideas funnel (T-2686, user review 2 Nov 2026): each minute in session the fast pass ranks the F&O stocks on its one batch quote (gap, volume vs average, previous-day high / low break, strength vs NIFTY, VWAP side, plus the collector scanner tags) and keeps this many as the shortlist; the deep analysis checks the shortlist first, every cycle, and the rest of the universe with the time left. Order only: it never creates, approves or blocks an idea. 0 = no shortlist (the old order).'
-  unit: stocks
-  range: 0-100
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ADVISORY
-  decided_by: ARCHITECT
-  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-  note: 'Chosen so the shortlist plus the armed lane fit one 60 s cycle at the 2/s Kite history budget (live 2 Nov 2026: 144 hot of 218, screen lane oldest wait 8,461 s). No source or measurement fixes it yet: measure scanner_oldest_wait_s and alert latency per family in session, so UNCALIBRATED. T-1023 (6 Nov 2026): design or operations value: a capacity value (shortlist fits one 60 s cycle at the Kite history budget); not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: research.tomorrow_watchlist
   group: engine
   source:
@@ -5812,57 +5590,6 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Edit core/config/tomorrow_watchlist.yaml outside the freeze window; ask Claude, the change is logged. The next after-close list uses it.'
   note: 'No source or measurement fixes these yet; each list records which picks became ideas next session and how they ended (the measurement), so UNCALIBRATED. T-3183 stretched_flag_from_ema20_pct: a card flag only, the pick stays on the list; the removal test is in backtest/research_trials.jsonl.'
-- id: ops.ideas_scanner_gap_pct
-  group: engine
-  source:
-    kind: env
-    name: IDEAS_SCANNER_GAP_PCT
-    service: orchestrator
-  default: 1.0
-  label: Scanner gap reason
-  meaning: The scanner shortlist names "opened N% higher / lower" when today's open is at least this far from the previous close; a bigger gap scores more (capped at 3 x this value).
-  unit: percent
-  range: 0.1-5
-  risk_class: OPERATIONS
-  status: UNCALIBRATED
-  enforcement: ADVISORY
-  decided_by: ARCHITECT
-  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-  note: 'T-2686. Common screener value, not measured on this system: UNCALIBRATED.'
-- id: ops.ideas_scanner_volume_x
-  group: engine
-  source:
-    kind: env
-    name: IDEAS_SCANNER_VOLUME_X
-    service: orchestrator
-  default: 1.5
-  label: Scanner volume reason
-  meaning: The scanner shortlist names "volume Nx its usual" at this ratio or more (the collector's time-of-day relative volume, else today's volume against the 20-session average paced by the share of the session gone).
-  unit: ratio
-  range: 0.5-10
-  risk_class: OPERATIONS
-  status: UNCALIBRATED
-  enforcement: ADVISORY
-  decided_by: ARCHITECT
-  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-  note: 'T-2686. Common screener value, not measured on this system: UNCALIBRATED.'
-- id: ops.ideas_scanner_rs_pct
-  group: engine
-  source:
-    kind: env
-    name: IDEAS_SCANNER_RS_PCT
-    service: orchestrator
-  default: 1.0
-  label: Scanner strength-vs-NIFTY reason
-  meaning: The scanner shortlist names "N% stronger / weaker than NIFTY" when the stock's change since the previous close differs from NIFTY 50's by at least this much.
-  unit: percent
-  range: 0.1-5
-  risk_class: OPERATIONS
-  status: UNCALIBRATED
-  enforcement: ADVISORY
-  decided_by: ARCHITECT
-  how_to_change: 'Service environment on the machine (set by the installer); ask Claude: changes are logged and need a restart outside market hours.'
-  note: 'T-2686. Common screener value, not measured on this system: UNCALIBRATED.'
 - id: ops.replay_defaults
   group: ops
   source:
@@ -6926,17 +6653,14 @@ settings:
       confirm_bars: 3
       band_atr: 1.0
       bar_minutes: 5
-    rule_contract:
-      confirm_bars: 3
     watchlist:
-      show_from: '08:00'
+      show_from: 08:00
       max_rows: 12
   label: Desk NIFTY bias and morning watchlist
   meaning: The desk header shows a stable NIFTY bias (calls side / puts side / no clear side) from the NIFTY context
     direction; it changes only when the new side is read on confirm_bars closed 5-minute buckets and the close moved
-    band_atr x ATR(5m, 14) beyond where the shown side was set. The staged rule's contract for that side changes only when
-    the chooser names another strike on rule_contract.confirm_bars buckets. The watchlist lists today's staged rows from
-    show_from until ideas.yaml staged.idea_expiry with a plain "Check ..." line. Context, not a signal; nothing is gated.
+    band_atr x ATR(5m, 14) beyond where the shown side was set. The watchlist block (show_from, max_rows) bounds the
+    morning list. Context, not a signal; nothing is gated.
   unit: block
   range: whole numbers >= 1; band_atr >= 0; show_from HH:MM IST
   risk_class: DISPLAY
@@ -6963,39 +6687,6 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Chosen on a replay of the 23 rows over 16 stored sessions, 15 Oct - 6 Nov 2026, one month, mocked premium: 378 alerts a day to 320 at 30 minutes (5 min 350, 60 min 310). An invalid block costs the grouping only.'
-- id: alerts.alert_filter
-  group: alerts
-  source:
-    kind: yaml
-    file: core/config/alerts.yaml
-    path: alert_filter
-  default:
-    enabled: true
-    rung: E very strict
-    line: 'An alert sounds only when the option is liquid (bid and ask within 3 % of their middle, open interest at least 100 lots) with at least 7 days to expiry, NIFTY has moved at least 0.2 % its way today, the stock is stronger than NIFTY and on the right side of its daily 20 EMA, and the stock''s last 15-minute candle has RSI 60 or more its way and volume at least 3 x its usual for that time of day. Staged breakdowns do not alert. A stock must pass every check above; an index option skips two of them, the volume check and the stronger-than-NIFTY check, because an index has no traded volume and no move against NIFTY to read, and must still pass all the others (one alert per contract and per side, liquidity, expiry, NIFTY''s move, RSI, the daily 20 EMA side). Expect mostly calls: every signal under this rule across the 16 recorded sessions counts 134 calls and 23 puts, and on the 6 later sessions, a rising stretch, the priced alerts held no put. It is not a rule against puts: a put passes only on a day NIFTY falls 0.2 % and the stock falls more.'
-    pick: first
-    max_open_per_side: 0
-    switches:
-      spread: half-spread <= 3 %
-      oi: OI >= 100 lots
-      dte: expiry >= 7 days
-      nifty_side: NIFTY today with >= 0.2 %
-      row: not row STAGED_BREAKDOWN
-      rsi_candle: RSI candle >=60
-      strength: stronger than NIFTY
-      stretch: on the right side of day EMA20
-      volume_ratio: volume >= 3 x usual
-    index_exempt: [volume_ratio, strength]
-  label: The alert filter (which ideas may sound)
-  meaning: 'Owner 7 Nov 2026. On at level E. One contract once a session, one open alert per stock and side, option liquidity, then the switches of the chosen option, among them volume at least 3 x usual for that time of day. Stocks pass every switch; an index option skips two (volume at least 3 x usual and stronger than NIFTY: an index has no traded volume and no move against NIFTY), named by alert_filter.index_exempt, and still passes the duplicate, one-per-side, liquidity and other checks (owner 7 Nov 2026; 11.6 alerts a day, 18.2 later; engine 30 %, R +0.10, Rs +1,542 a lot, n 37; 4 priced index alerts, too few to say). A filtered idea stays in the record, keeps its forward result and shows on the Why no alert list with its reason; it only does not sound or notify.'
-  unit: block
-  range: 'pick first or tightest; max_open_per_side a whole number; switches: values of ideas.alerts.alert_filter.SWITCHES, spread required; index_exempt: switch names, never a liquidity one'
-  risk_class: DISPLAY
-  status: UNCALIBRATED
-  enforcement: ADVISORY
-  decided_by: USER
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Search and figures: local-data/reviews/2026-11-07-system-review/alert-noise-search.txt, 16 sessions of one rising month plus modelled history, backtest.tools.alert_noise_search. With volume at least 3 x usual, backtest.tools.alert_filter_read 7 Nov: 9.3 a day (14.6 later); later sessions My strategy first target 58 %, R +0.40, Rs +2,080 a lot, n 19; engine 24 %, R 0.00, Rs +1,098, n 33; in-sample, no better than random picks of the same size. An invalid block means off.'
 - id: alerts.alert_confidence
   group: alerts
   source:
@@ -7098,12 +6789,6 @@ settings:
       ineligible_alignment:
       - AGAINST
       vehicle: cash
-    INDEX_LEVELS:
-      class: UNPROVEN
-      mapping: none
-      nearest_class: S5_ORB
-      status: UNPROVEN
-      vehicle: option_buying
   label: Idea family to strategy class
   meaning: Maps each idea family to a strategy class, its proof status and direction filters.
   unit: block
@@ -7366,24 +7051,32 @@ settings:
   decided_by: ARCHITECT
   note: 'T-1240 (22 Oct 2026): design or policy value chosen by the lead, not a market fact; no exchange, SEBI or broker source can confirm it and no market data is fitted to it, so the status is NOT_APPLICABLE (validation does not apply), not VALIDATED. Value and enforcement unchanged. T-362. The ban_exempt_underlyings list follows the stock-only F&O ban (index derivatives have no MWPL; sources on data.events_fo_ban).'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: rules.relative_volume
+- id: rules.option_lane
   group: rules
   source:
     kind: yaml
     file: core/config/ideas.yaml
-    path: relative_volume
+    path: option_lane
   default:
-    sessions: 5
-    min_sessions: 3
-  label: Option idea relative volume window
-  meaning: 'Time-of-day relative volume for the option idea engines (options.min_bar_volume_ratio, staged.at_volume_ratio): a 5-minute bar''s volume / the average of the same 5-minute slot over the last `sessions` sessions, the signal engine scanner''s definition. Fewer than min_sessions sessions = unknown: no signal (fails closed), never the session mean (T-876).'
-  unit: sessions
-  range: 1-20
+    index_roots: [NIFTY, BANKNIFTY]
+    pick_candle_minutes: 5
+    quote_max_age_s: 15
+    max_half_spread_pct: 1.5
+    min_oi_lots: 100
+    min_minutes_left: 15
+    max_retry_closes: 2
+    target_delay_s: 10
+    hard_delay_s: 20
+  label: Options alert lane checks
+  meaning: 'The options alert lane (owner 8 Nov 2026). It watches the evening list''s picks, NIFTY and BANKNIFTY (both sides at the previous session''s high and low) and the live My strategies. A list or index row fires on its first pick_candle_minutes close beyond its level, anchored on the session''s real open. Four checks and nothing else before an alert: (a) a live bid and ask at most quote_max_age_s old (a failed read is tried again on the next close while the candle is at most max_retry_closes 1-minute closes old, then it ends Not alerted), (b) half the bid-ask spread at most max_half_spread_pct % of the middle, (c) open interest at least min_oi_lots lots, (d) at least min_minutes_left minutes to the F&O close. A failed check is shown on the Desk as Not alerted, with the quote. The alert is due target_delay_s after the candle close; above hard_delay_s a warning is logged.'
+  unit: block
+  range: 'pick_candle_minutes 1-60; max_retry_closes 1-10; quote_max_age_s 1-120; max_half_spread_pct 0.05-10; min_oi_lots 0-100000; min_minutes_left 0-120; delays 1-120 s'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
+  decided_by: USER
+  how_to_change: 'Ask your developer or assistant to make the change.'
+  note: 'House values chosen by the owner on 8 Nov 2026; no primary source and no replay calibration yet.'
 - id: rules.approval_quote
   group: rules
   source:
@@ -7412,11 +7105,8 @@ settings:
   default:
     mode: advisory
     applies_to:
-    - OPTION
     - EQUITY
-    - INDEX_PLAN
     allow_override: true
-    index_plan: info_only
     min_trades: 200
     min_sessions: 40
     min_t_stat: 3
@@ -7431,7 +7121,6 @@ settings:
       OPTION: MODELLED|5minute
       EQUITY: EQUITY|15minute
     real_option_layer: REAL_OPTION|minute
-    real_option_veto_min_trades: 10
     peer_fallback:
       enabled: true
       order:
@@ -8507,31 +8196,17 @@ settings:
     file: core/config/rule_sets.yaml
     path: families
   default:
-    STAGED_BREAKOUT:
+    STAGED_BREAKOUT: &id001
       label: staged-v1
       keys:
-      - ideas.yaml:staged
-      - -ideas.yaml:staged.index_target_atr
-      - -ideas.yaml:staged.index_targets
+      - ideas.yaml:options
       - ideas.yaml:exits
       - -ideas.yaml:exits.stop_read
       - -ideas.yaml:exits.position_alerts
       - -ideas.yaml:exits.at_the_line
-      - ideas.yaml:entry_timing
       - ideas.yaml:ambiguous_bar_rule
-    STAGED_BREAKDOWN:
-      label: staged-v1
-      keys:
-      - ideas.yaml:staged
-      - -ideas.yaml:staged.index_target_atr
-      - -ideas.yaml:staged.index_targets
-      - ideas.yaml:exits
-      - -ideas.yaml:exits.stop_read
-      - -ideas.yaml:exits.position_alerts
-      - -ideas.yaml:exits.at_the_line
-      - ideas.yaml:entry_timing
-      - ideas.yaml:ambiguous_bar_rule
-    INTRADAY_BREAKOUT:
+    STAGED_BREAKDOWN: *id001
+    INTRADAY_BREAKOUT: &id002
       label: intraday-v1
       keys:
       - ideas.yaml:options
@@ -8540,20 +8215,7 @@ settings:
       - -ideas.yaml:exits.position_alerts
       - -ideas.yaml:exits.at_the_line
       - ideas.yaml:ambiguous_bar_rule
-    INTRADAY_BREAKDOWN:
-      label: intraday-v1
-      keys:
-      - ideas.yaml:options
-      - ideas.yaml:exits
-      - -ideas.yaml:exits.stop_read
-      - -ideas.yaml:exits.position_alerts
-      - -ideas.yaml:exits.at_the_line
-      - ideas.yaml:ambiguous_bar_rule
-    INDEX_LEVELS:
-      label: index-levels-v1
-      keys:
-      - ideas.yaml:staged.index_target_atr
-      - ideas.yaml:staged.index_targets
+    INTRADAY_BREAKDOWN: *id002
     BREAKOUT:
       label: equity-breakout-v1
       keys:
@@ -9008,8 +8670,6 @@ code_constants:
      meaning: "T-1040: minutes after a tracked trade's plan ended before PLAN_EXIT_OVERDUE re-fires once, when alerts.yaml omits or cannot be read"}
   - {file: core/shared/contracts/nifty_day.py, name: LOOKBACK_MINUTES, class: TRADING_VALUE, value: 60, status: UNCALIBRATED,
      meaning: "T-2952: the T-2737 H4 'last-60-minute move' window of the With the NIFTY day check (pre-registered in core/backtest/studies/t2737_owner_pattern_preregistration.json; research value, not calibrated)"}
-  - {file: core/ideas/ideas/service.py, name: OPTION_CARRY_MAX_SESSIONS, class: TRADING_VALUE, value: 10, status: UNCALIBRATED,
-     meaning: "T-1887: sessions (opening incl.) the live option lane keeps following a carried intraday option idea before TRACKING_ENDED"}
   - {file: core/ideas/ideas/scanner_shortlist.py, name: COMPONENT_CAP, class: TRADING_VALUE, value: 3.0, status: UNCALIBRATED,
      meaning: "T-2686: the most one scanner filter (gap, volume, strength vs NIFTY) adds to a stock's shortlist score, in multiples of its threshold; orders the deep analysis only, never decides an idea"}
   - {file: core/ideas/ideas/scanner_shortlist.py, name: BREAK_SCORE, class: TRADING_VALUE, value: 2.0, status: UNCALIBRATED,
@@ -9022,8 +8682,6 @@ code_constants:
      meaning: "T-2686: shortlist score of a price on the day's-move side of VWAP, a supporting reason (ordering only)"}
   - {file: core/ideas/data_integrity.py, name: OPTION_TICK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,
      meaning: "NSE index option tick size; a sane two-sided book is at least one tick wide (comment cites Kite quote depth; citation not recorded here)"}
-  - {file: core/ideas/desk_watch.py, name: NIFTY_TOKEN, class: MARKET_FACT, value: 256265, status: UNVALIDATED,
-     meaning: "Kite instrument token of NIFTY 50 (Kite instrument list)"}
   - {file: core/ideas/family_evidence.py, name: DEFAULT_MIN_N, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
      meaning: "fewest outcomes before a strategy family's evidence is judged"}
   - {file: core/ideas/ideas/equity.py, name: LONG_HIGH_SESSIONS, class: TRADING_VALUE, value: 252, status: UNVALIDATED,
@@ -9053,8 +8711,6 @@ code_constants:
      reason: "T-2684 Events card display: how far ahead the event downloads are read and how many company names one row spells out; no trading value"}
   - {file: core/ideas/ideas/evidence.py, name: COST_BAND_R, class: TRADING_VALUE, value: 0.05, status: UNCALIBRATED,
      meaning: "|realised R| at or below this after a target counts as 'at cost'"}
-  - {file: core/ideas/ideas/index_plan.py, name: MIN_OPENING_BARS, class: TRADING_VALUE, value: 15, status: UNCALIBRATED,
-     meaning: "one-minute NIFTY bars before 09:30 IST needed to set the day's index plan (T-1528: was hard-coded in ideas/service.py)"}
   - {file: core/ideas/ideas/options.py, name: EXPIRY_WEEK_SESSIONS, class: MARKET_FACT, value: 4, status: VALIDATED,
      meaning: "E-4 window of a physically settled stock option (delivery margins on potential ITM longs). T-942 (29 Oct 2026): re-cited from NSE Clearing 109/2018 (CMPT38807.pdf, NSE 404) to 009/2020 in the registry, the code comments and the staged card notice",
      evidence: [{"url": "https://nsearchives.nseindia.com/content/circulars/CMPT43262.pdf", "title": "NSE Clearing circular 009/2020 (NCL/CMPT/43262, 17 Jan 2020), Delivery margins for Delivery Settlement in Equity Derivatives: delivery margins from Expiry-4 EOD (10 %, 25 % at E-3, 45 % at E-2, 70 % at E-1 of delivery margins computed), modifying item 10.2.11 of consolidated circular 001/2020", "retrieved": "2026-10-29"}, {"url": "https://support.zerodha.com/category/trading-and-markets/margin-leverage-and-product-and-order-types/articles/policy-on-physical-settlement", "title": "Zerodha policy on physical settlement: exchanges ask physical delivery margin on ITM longs from 4 days before expiry; Zerodha blocks it at BOD E-4/E-3/E-2 (10/25/45 % of VaR+ELM+adhoc), 25 % of contract value E-1, 50 % expiry day", "retrieved": "2026-10-29"}]}
@@ -9062,12 +8718,6 @@ code_constants:
      meaning: "option tick used only when a contract carries no tick_size (= staged.OPTION_TICK)"}
   - {file: core/ideas/ideas/entries.py, name: DEFAULT_MAX_ENTRY_AGE_MINUTES, class: TRADING_VALUE, value: 5.0, status: UNCALIBRATED,
      meaning: "max entry age default; mirrors settings registry alerts.max_entry_age"}
-  - {file: core/ideas/ideas/staged.py, name: OPTION_TICK, class: MARKET_FACT, value: 0.05, status: UNVALIDATED,
-     meaning: "NSE option tick used to round staged option levels (the instrument master refines it)"}
-  - {file: core/ideas/ideas/staged.py, name: OPENING_RANGE_MINUTES, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
-     meaning: "staged gap-level opening range: CM_CAS open + 30 min (09:45 on a regular session; was a time(9, 45) literal)"}
-  - {file: core/ideas/ideas/staged.py, name: SESSION_HIGH_SKIP_MINUTES, class: TRADING_VALUE, value: 5, status: UNCALIBRATED,
-     meaning: "staged plan_idea session premium high ignores the first 5 minutes after the CM_CAS open (was a time(9, 20) literal)"}
   - {file: core/ideas/ideas/vix_context.py, name: KITE_TOKEN, class: MARKET_FACT, value: 264969, status: UNVALIDATED,
      meaning: "Kite instrument token of INDIA VIX"}
   - {file: core/ideas/ideas/vix_context.py, name: MAX_AGE_DAYS, class: TRADING_VALUE, value: 5, status: UNCALIBRATED,
@@ -9229,7 +8879,7 @@ code_constants:
      reason: "T-2450 Ask MarketMind: read deadlines, a cache window and list sizes of the facts card: plumbing with no trading value"}
   - {file: core/ideas/desk_ai_router.py, class: OPERATIONS, names: ["ASK_LOCK_WAIT_S", "CACHE_MAX", "DAY_IDEAS_MAX", "EVIDENCE_MAX_CHARS", "EXPLAIN_INLINE_WAIT_S", "FAILED_HOLD_S", "GENERATION_QUEUE_MAX", "PENDING_RETRY_S", "PREGEN_AI_FRESH_S", "PREGEN_IDS_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/desk_watch_router.py, class: OPERATIONS, names: ["BUDGET_TTL_S", "HISTORY_TAIL"],
+  - {file: core/ideas/desk_watch_router.py, class: OPERATIONS, names: ["HISTORY_TAIL"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/events.py, class: OPERATIONS, names: ["HEARTBEAT_SECONDS", "MAX_IDS", "QUEUE_SIZE", "RING_SIZE", "TELEMETRY_GAP_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -9255,13 +8905,15 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/desk_snapshot.py, class: OPERATIONS, names: ["PUSH_COALESCE_SECONDS", "REFRESH_LEAD_SECONDS", "VIEWER_LEASE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/ideas/intraday_regime.py, class: OPERATIONS, names: ["DEFAULTS"],
+     reason: "the fallback of ideas.yaml intraday_regime.max_age_minutes when the file cannot be read (the same 15 minutes; a label's age limit, no trading value)"}
   - {file: core/ideas/ideas/intraday_regime.py, class: PROTOCOL, names: ["TREND_DIRECTION"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/ideas/journal.py, class: OPERATIONS, names: ["VERDICTS_PER_PASS", "_CHUNK"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/levels.py, class: OPERATIONS, names: ["ENTRY_SPOTS_KEPT"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/liquidity.py, class: OPERATIONS, names: ["EQUITY_QUOTE_TIMEOUT_S", "MARKET_DATA_SERVE_WINDOW_S", "MAX_BATCH", "NO_WAIT_MS", "SECOND_LOOK_ASKS", "QUOTE_FEED_TTL_SECONDS", "REASK_S", "TAPE_LOOKBACK_SESSIONS", "WARM_HOLD_S", "WARM_TICK_S", "WS_NOWAIT_TIMEOUT"],
+  - {file: core/ideas/ideas/liquidity.py, class: OPERATIONS, names: ["EQUITY_QUOTE_TIMEOUT_S", "MARKET_DATA_SERVE_WINDOW_S", "MAX_BATCH", "NO_WAIT_MS", "QUOTE_FEED_TTL_SECONDS", "REASK_S", "TAPE_LOOKBACK_SESSIONS", "WARM_HOLD_S", "WARM_TICK_S", "WS_NOWAIT_TIMEOUT"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/monitor.py, class: OPERATIONS, names: ["FEED_REUSE_MAX_SECONDS", "HELD_QUOTE_BUDGET_S", "QUALITY_TTL_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -9279,12 +8931,20 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/router/shared.py, class: OPERATIONS, names: ["MONITOR_REUSE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/service.py, class: OPERATIONS, names: ["EQUITY_COMMIT_CHUNK", "FAST_QUOTE_MAX_AGE_S", "FIVE_MINUTE_WINDOW_DAYS", "OPTION_LANE_CHUNK", "OPTION_LANE_SESSIONS", "SECOND_LOOK_WAIT_S", "STOP_WATCH_RECOVER_S", "STOP_WATCH_REPORT_S", "UNTRACKED_SWEEP_S"],
+  - {file: core/ideas/ideas/option_lane/check.py, class: PROTOCOL, names: ["_NUMBERS"],
+     reason: "T-3266: the allowed range of each option_lane setting (a config check that fails closed); the values themselves are config/ideas.yaml option_lane, registry row rules.option_lane"}
+  - {file: core/ideas/ideas/option_lane/fire.py, class: MATH, names: ["SIGN"],
+     reason: "T-3266: CE = +1 (above the level), PE = -1 (below it): the direction of a comparison"}
+  - {file: core/ideas/ideas/option_lane/live.py, class: OPERATIONS, names: ["BARS_S", "LIST_TTL_S"],
+     reason: "T-3266: how long the options alert lane reuses its evening-list read and how long one close's bar reads may take; plumbing with no trading value"}
+  - {file: core/ideas/ideas/service.py, class: OPERATIONS, names: ["EQUITY_COMMIT_CHUNK", "FIVE_MINUTE_WINDOW_DAYS", "STOP_WATCH_RECOVER_S", "STOP_WATCH_REPORT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/ideas/untracked.py, class: OPERATIONS, names: ["UNTRACKED_SWEEP_S"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/ideas/option_levels.py, class: PROTOCOL, names: ["LEVEL_INPUTS_VERSION"],
+     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/alert_confidence_job.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"], reason: "T-3200: the job's exit code for a missing database, the jobs runner's convention."}
   - {file: core/ideas/alerts/alert_confidence.py, class: DISPLAY, names: ["DRAWS", "ROUND_TO", "SEED_RNG"], reason: "T-3200: how the confidence label's interval is drawn and rounded for the screen; a label, nothing decides on it."}
-  - {file: core/ideas/alerts/alert_filter.py, class: OPERATIONS, names: ["QUOTE_MAX_AGE_S"], reason: "T-3200: a quote older than this at the alert is no quote; UNCALIBRATED, an unknown fails closed."}
-  - {file: core/ideas/alerts/filter_facts.py, class: OPERATIONS, names: ["EVENTS_READ_SECONDS", "USUAL_HISTORY_DAYS"], reason: "T-3200: how long the results files read for the filter are kept in memory, and how many calendar days of held 15-minute bars the live read asks for so it reaches the usual volume's 10 earlier sessions; plumbing, no trading value (the usual's own rule is SymbolView._usual)."}
   - {file: core/ideas/ideas/my_strategies.py, class: OPERATIONS, names: ["TOP_NUMBERS"],
      reason: "T-3144: the ranges a value of my_strategies.yaml is checked against; the values are in the file."}
   - {file: core/ideas/ideas/my_strategies.py, class: OPERATIONS, names: ["LIVE_HOLD_SESSIONS"],
@@ -9295,8 +8955,6 @@ code_constants:
      reason: "T-3144: the batch runner's config-error exit code (batches.yaml config_error_exit_codes)."}
   - {file: core/ideas/signal_router.py, class: OPERATIONS, names: ["ENTRY_QUOTE_TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ideas/staged.py, class: PROTOCOL, names: ["LEVEL_INPUTS_VERSION"],
-     reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/ideas/stream_leases.py, class: OPERATIONS, names: ["LEASE_TTL_S", "MAX_PER_CALL", "PICK_LEASE_TTL_S", "PICK_RENEW_S", "STOCK_LEASE_MAX", "TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/ws_quotes.py, class: OPERATIONS, names: ["MAX_TOKENS"],
@@ -9333,7 +8991,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/nifty_context_source.py, class: OPERATIONS, names: ["REFILL_BACKOFF_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/premarket_plan.py, class: OPERATIONS, names: ["EVENTS_LOOKAHEAD_DAYS", "PLAN_HISTORY_SESSIONS", "PLAN_LOOKBACK_DAYS"],
+  - {file: core/ideas/premarket_plan.py, class: OPERATIONS, names: ["EVENTS_LOOKAHEAD_DAYS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/premarket_plan_router.py, class: OPERATIONS, names: ["OUTCOMES_CACHE_S", "PLAN_SERVE_STALE_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
@@ -9390,8 +9048,6 @@ code_constants:
   - {file: core/backtest/sandbox/report.py, class: OPERATIONS, names: ["QUIET_MINUTES"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/backtest/sandbox/run_day.py, class: OPERATIONS, names: ["DEFAULT_BUDGET_MB"],
-     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/backtest/sandbox/candidates.py, class: OPERATIONS, names: ["MINUTES_PER_RUN", "CONFIG_ERROR"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/backtest/sandbox/day_runs.py, class: OPERATIONS, names: ["BACKFILL_DAYS", "CONFIG_ERROR", "DAYS_SHOWN", "MEMORY_BUDGET_MB", "TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
