@@ -63,6 +63,8 @@ def test_a_failed_day_keeps_its_reason_and_fails_the_chain_job(spool, monkeypatc
     monkeypatch.setenv(day_runs.RUNS_ENV, str(runs))
     monkeypatch.setattr(day_runs, "recorded_days", lambda *a, **k: DAYS)
     monkeypatch.setattr(day_runs, "_child", lambda cmd, timeout_s: "MemoryError")
+    real_daily = day_runs.daily   # the fixed clock (8 Nov 2026: run on the real clock it read the Muhurat freeze and REFUSED)
+    monkeypatch.setattr(day_runs, "daily", lambda session, now=None, **kw: real_daily(session, NOW, **kw))
     assert day_runs.main(["daily", "--session", DAYS[0], "--backfill-days", "0"]) == 1
     assert "MemoryError" in capsys.readouterr().err            # the runner keeps stderr's tail: the chain's reason
     view = day_runs.days_view(DAYS, day_runs.all_runs(requests, runs))
