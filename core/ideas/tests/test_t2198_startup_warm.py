@@ -82,8 +82,9 @@ def test_t2198_the_warm_reads_are_the_desks_own_reads():
     path = re.search(r"DESK_VIEW_PATH = '([^']+)'", view).group(1)
     assert startup_warm.DESK_READS[0] == ("desk_view", path)
     web = DESK_SOURCES.parents[2]
-    code = "\n".join(p.read_text(encoding="utf-8") for d in ("components", "hooks", "lib")
-                     for p in (web / d).rglob("*") if p.suffix in (".js", ".jsx", ".ts", ".tsx"))
+    # the page readers of the warmed reads the shared table does not hold: the Dashboard's plan, the shell's acks
+    code = "\n".join((web / rel).read_text(encoding="utf-8") for rel in (
+        "components/dashboard/useDashboardData.js", "components/alerts-global/model.js"))
     for name, path in startup_warm.DESK_READS[1:]:   # each is still read by a page (the shared table or a page's own code)
         bare = path.split("?")[0]
         assert path.removeprefix("/api/ideas") in desk or bare in code or bare.removeprefix("/api/ideas") in code, \
