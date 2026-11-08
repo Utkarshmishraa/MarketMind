@@ -174,10 +174,14 @@ def test_a_retried_setup_that_signals_again_on_later_candles_stays_one_trigger()
                 words="Alert sent" if state == "ALERTED" else "Price could not be read")
         return {**r, "source": "my_strategy", "symbol": "NIFTY", "family": "MY_STRONG_RUNNING_TREND",
                 "bar_close_at": ist(close).isoformat()}
-    lane = [mine("RETRY", "10:00"), mine("RETRY", "10:45"), mine("ALERTED", "13:00", "TAPE")]
+    lane = [{**mine("RETRY", "10:00"), "trigger_id": "t1"}, {**mine("RETRY", "10:45"), "trigger_id": "t1"},
+            {**mine("ALERTED", "13:00", "TAPE"), "trigger_id": "t1"}]
     expected = {"source": "my_strategy", "root": "NIFTY", "side": "CE", "family": "MY_STRONG_RUNNING_TREND",
                 "level": None, "bar_close_at": ist("10:00")}
     found = lc.compare([expected], lane, {"e3": "PENDING_APPROVAL"}, {"e3"}, WIN, ist("15:45"), 15)
     assert found["unexpected"] == [] and len(found["table"]) == 1
     got = found["table"][0]
     assert got["status"] == "NO_TAPE" and got["attempts"] == 3 and got["later"].startswith("ALERTED at 13:00:05")
+    # another cross of the same setup is another trigger, never folded into the first
+    other = [{**mine("RETRY", "10:00"), "trigger_id": "t1"}, {**mine("RETRY", "11:30"), "trigger_id": "t2"}]
+    assert len(lc.chains(other)) == 2

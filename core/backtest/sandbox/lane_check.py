@@ -124,23 +124,31 @@ def after_session_price(data_dir: Path, contract: str | None, at: str) -> dict |
             "label": "fetched after the session; no recorded spread or open interest"}
 
 def chains(lane: list[dict]) -> dict[tuple, list[dict]]:
-    """The lane's decisions grouped per trigger, keyed by its FIRST candle. A trigger whose price read is retried stays
-    one trigger while its setup signals again on later candles (the lane then carries it on the newer candle), until a
-    final decision ends it."""
+    """The lane's decisions grouped per trigger (its ``trigger_id`` in the run's lane log), keyed by the trigger's FIRST
+    candle: a My strategy trigger whose price read is retried is carried by the lane on the newer candle when its setup
+    signals again, and stays one trigger."""
     out: dict[tuple, list[dict]] = {}
-    open_: dict[tuple, tuple] = {}   # (source, root, side, family) -> the key of its trigger still being retried
+    first: dict[str, tuple] = {}
     for row in lane:
         key = _key({**row, "root": row["symbol"]})
-        series = key[:4]
-        if key not in out and series in open_:
-            key = open_[series]
+        tid = row.get("trigger_id")
+        if tid is not None:
+            key = first.setdefault(tid, key)
         out.setdefault(key, []).append(row)
-        if row["state"] == "RETRY":
-            open_[series] = key
-        else:
-            open_.pop(series, None)
     return out
 
+
+def trigger_ids(db: Path, session: date, lane: list[dict]) -> None:
+    """Put each decision's trigger id (the run's option_lane_log) on its lane.jsonl row."""
+    from backtest.sandbox.run_day import _repository
+    with _repository(db).connect() as conn:
+        logged = {(r["family"], r["symbol"], r["side"], r["state"], _iso(r["bar_close_at"]), _iso(r["fired_at"])):
+                  r["trigger_id"] for r in conn.execute(
+                      "SELECT trigger_id, family, symbol, side, state, bar_close_at, fired_at FROM option_lane_log"
+                      " WHERE session=?", (session.isoformat(),))}
+    for row in lane:
+        row["trigger_id"] = logged.get((row["family"], row["symbol"], row["side"], row["state"],
+                                        _iso(row["bar_close_at"]), _iso(row["fired_at"])))
 
 def compare(expected: list[dict], lane: list[dict], inbox: dict, fired: set, win, run_end: datetime,
             max_age_s: float) -> dict:
@@ -256,6 +264,7 @@ def block(run_dir: Path) -> dict:
     expected += mine
     inbox, fired = desk_rows(db)
     lane = read_lane(run_dir)
+    trigger_ids(db, session, lane)
     found = compare(expected, lane, inbox, fired, win, datetime.fromisoformat(manifest["window"]["end"]),
                     float(delays["quote_max_age_s"]))
     for row in found["table"]:
