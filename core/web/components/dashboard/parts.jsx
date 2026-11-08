@@ -191,7 +191,7 @@ export function HeatControls({mode, onMode, choices, more, selected, onSelect}) 
 /** T-1536: the one-line diverging key of the tile colours, drawn with the tiles' own tint (moveTint), capped both ways. */
 export function HeatKey() {
   const cap = HEAT_FULL_PCT, steps = [-cap, -cap / 2, -cap / 8, cap / 8, cap / 2, cap];
-  return <p className={styles.heatKey} data-testid="heat-key" aria-label={`Tile colour: falling orange to rising blue, full colour at ${signedNumber(-cap, 1, " %")} and ${signedNumber(cap, 1, " %")} or more`}>
+  return <p className={styles.heatKey} data-testid="heat-key" aria-label={`Tile colour: falling orange to rising blue, full colour at ${signedNumber(-cap, 1, " %")} / ${signedNumber(cap, 1, " %")}`}>
     <span>{signedNumber(-cap, 1, " %")}</span>
     {steps.slice(0, 3).map(v => <i key={v} style={{background: moveTint(v)}} />)}
     <span>0</span>

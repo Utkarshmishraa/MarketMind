@@ -134,7 +134,7 @@ export function kiteTabView({item, status = null, error = '', phase = null, now 
       banner: `Log in ${before} so today's start-of-day cash can be read.`};
   }
   return {...base, code: 'EXPIRED', tag: 'EXPIRED', short: 'Expired', tone: 'act', attention: true,
-    line: `Expired: a Kite session ends at ${end} IST the next day (${docs}). Next trading day: log in from step 2 ${before}.`,
+    line: `Expired · a Kite session ends ${end} IST next day (${docs}) · next trading day: log in (step 2) ${before}`,
     banner: null};
 }
 

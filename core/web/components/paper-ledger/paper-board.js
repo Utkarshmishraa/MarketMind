@@ -30,7 +30,7 @@ export function paperKpi(paper, errors = {}) {
   return {id: 'paper', label: 'Paper results', value: String(n), unit: 'trades',
     change: min === null ? 'minimum not reported' : `minimum ${min} to judge`, state: enough ? 'info' : 'act',
     asOf: built, staleAfterS: STALE_AFTER_S, stale: Boolean(paper.freshness?.stale),   // T-2507: the old Scores built tile's "last scores kept"
-    help: `${help} ${enough} of ${cells.length} idea types have enough; the minimum applies to each idea type's result.${enough ? '' : ' Too few to judge.'}`, source};
+    help: `${help} ${enough} of ${cells.length} idea types have enough (per type).${enough ? '' : ' Too few to judge.'}`, source};
 }
 
 /**

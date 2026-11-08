@@ -263,7 +263,7 @@ describe('09:16 on a gap day (must-fix 3)', () => {
   it('T-835 movers "vs open" ranks by the day open once trading opens; UNAVAILABLE without an open or before the open', () => {
     const session = {id: 'SESSION'};
     const m = movers(universe.items, 'open', 6, session);
-    expect(m.unavailable).toMatch(/^Not available: no company quote carries today's open/);   // these items have no open
+    expect(m.unavailable).toMatch(/^Not available: no company open yet/);   // these items have no open
     expect(m.rising).toEqual([]);
     const opened = [{...universe.items[0], dayOpen: 98}, {...universe.items[1], dayOpen: 104}, {...universe.items[2], dayOpen: 99}];
     const ranked = movers(opened, 'open', 6, session);

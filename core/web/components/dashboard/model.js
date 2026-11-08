@@ -108,7 +108,7 @@ export function movers(items, basis = 'prev', limit = 6, phase = null) {
     }
     const withOpen = (items || []).filter(i => isNum(i.dayOpen) && n(i.dayOpen) > 0 && isNum(i.currentPrice));
     if (!withOpen.length) {
-      return {unavailable: `${NOT_AVAILABLE}: no company quote carries today's open yet (the Kite quote read failed or is still loading).`, rising: [], falling: []};
+      return {unavailable: `${NOT_AVAILABLE}: no company open yet · Kite quotes failed or still loading`, rising: [], falling: []};
     }
     const rows = withOpen.map(i => ({...i, move: (n(i.currentPrice) / n(i.dayOpen) - 1) * 100}));
     return {rising: rows.filter(r => r.move > 0).sort((a, b) => b.move - a.move).slice(0, limit),
