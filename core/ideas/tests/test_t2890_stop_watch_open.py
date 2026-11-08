@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from ideas import clock as clk
 from ideas.ideas import service as service_module
 from ideas.ideas.pacing import PassTuning
-from ideas.ideas.stop_watch import STOP_CLEAR, STOP_CROSSED, STOP_STALE, stop_quote_state
+from ideas.ideas.stop_watch import STOP_CLEAR, STOP_CROSSED, STOP_STALE, stop_quote_state, stop_watch_incidents
 
 OPEN = datetime(2026, 10, 16, 9, 15, tzinfo=clk.IST)   # Friday, a trading day: the FO continuous open
 YESTERDAY_CLOSE = datetime(2026, 10, 15, 15, 29, 58, tzinfo=clk.IST)
@@ -39,7 +39,7 @@ def test_the_stop_watch_reads_todays_open_from_the_session_schedule():
     from ideas.ideas.service import IdeasService
     service = IdeasService.__new__(IdeasService)
     service.tuning, service.state, service._stop_crossed = PassTuning(), {}, {}
-    service._stop_watch_incidents = service_module.stop_watch_incidents()
+    service._stop_watch_incidents = stop_watch_incidents()
     service._stop_watch_clean_since = None
     idea = {"idea_id": "I1", "symbol": "AAA", "status": "ACTIVE", "family": "STAGED_BREAKOUT", "stop": 10.0,
             "contract": {"tradingsymbol": "AAA26OCT100CE"}}

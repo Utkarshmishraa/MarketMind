@@ -12,6 +12,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from ideas.ideas import service as service_module
+from ideas.ideas import stop_watch
 from ideas.ideas.pacing import PassTuning
 
 UTC = timezone.utc
@@ -21,7 +22,7 @@ T0 = datetime(2026, 10, 23, 8, 50, tzinfo=UTC)
 def _service():
     service = service_module.IdeasService.__new__(service_module.IdeasService)
     service.tuning, service.state, service._stop_crossed = PassTuning(), {}, {}
-    service._stop_watch_incidents = service_module.stop_watch_incidents()
+    service._stop_watch_incidents = stop_watch.stop_watch_incidents()
     service._stop_watch_clean_since = None
     return service
 
@@ -52,7 +53,7 @@ def _lines(caplog, level=None, event="idea_stop_watch"):
 
 def test_t1464_churning_stale_set_is_one_warning_per_incident_with_summary_and_recovery(caplog):
     service, ideas = _service(), _ideas(10)
-    with caplog.at_level(logging.INFO, logger=service_module._log.name):
+    with caplog.at_level(logging.INFO, logger=stop_watch._log.name):
         for k in range(20):   # 20 passes ~90 s apart, a different stale subset on every pass (the live pattern)
             _run_pass(service, ideas, T0 + timedelta(seconds=90 * k), stale={k % 10, (k * 3) % 10})
         _run_pass(service, ideas, T0 + timedelta(seconds=90 * 20), stale=set())
@@ -72,7 +73,7 @@ def test_t1464_churning_stale_set_is_one_warning_per_incident_with_summary_and_r
 
 def test_t1464_quotes_going_missing_inside_an_incident_warn_again(caplog):
     service, ideas = _service(), _ideas(4)
-    with caplog.at_level(logging.INFO, logger=service_module._log.name):
+    with caplog.at_level(logging.INFO, logger=stop_watch._log.name):
         _run_pass(service, ideas, T0, stale={0})
         _run_pass(service, ideas, T0 + timedelta(seconds=60), stale={1})          # churn only: no new warning
         _run_pass(service, ideas, T0 + timedelta(seconds=120), stale={1}, missing={2, 3})   # quotes gone: warn
@@ -86,7 +87,7 @@ def test_t1990_a_short_clean_spell_is_the_same_incident_and_every_id_is_named_wi
     """Live 26 Oct 10:33-11:05 (decisions): 9 WARN + 8 'recovered' in ~30 min. Old code: one clean pass closed the
     incident, so each degraded pass a minute later opened a new one (here 5 warnings and 4 recoveries)."""
     service, ideas = _service(), _ideas(6)
-    with caplog.at_level(logging.INFO, logger=service_module._log.name):
+    with caplog.at_level(logging.INFO, logger=stop_watch._log.name):
         for k in range(10):   # degraded and clean passes alternate a minute apart
             _run_pass(service, ideas, T0 + timedelta(seconds=60 * k), stale={1} if k % 2 == 0 else set(),
                       missing={4, 5} if k % 2 == 0 else set())
@@ -95,6 +96,6 @@ def test_t1990_a_short_clean_spell_is_the_same_incident_and_every_id_is_named_wi
     assert len(warnings) == 1 and recovered == []
     assert "1 x the quote is Ns old (limit 60s) (ID01)" in warnings[0]
     assert "2 x no live quote came back for this contract in this pass (ID04,ID05)" in warnings[0]
-    with caplog.at_level(logging.INFO, logger=service_module._log.name):
+    with caplog.at_level(logging.INFO, logger=stop_watch._log.name):
         _run_pass(service, ideas, T0 + timedelta(seconds=60 * 9 + 300), stale=set())   # clean since pass 9: 300 s
     assert len([r for r in _lines(caplog, logging.INFO) if "recovered" in r.getMessage()]) == 1

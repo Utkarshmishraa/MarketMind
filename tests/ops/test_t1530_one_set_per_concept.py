@@ -147,7 +147,7 @@ PERCENTILE_HOME = "core/shared/observability/percentile.py"
 # Functions named like a percentile that are NOT the nearest-rank latency percentile. Each gives a different answer for
 # the same values, so merging one would change a number on screen (T-1530: reported, not chosen).
 PERCENTILE_OTHERS = {
-    ("core/ideas/ideas/service.py", "percentile"): "T-1530: nearest rank on a rounded (n-1) index, rounded to "
+    ("core/ideas/ideas/idea_commit.py", "percentile"): "T-1530: nearest rank on a rounded (n-1) index, rounded to "
                                                          "0.1 s (alert latency view); differs from nearest_rank",
     ("core/trades/analytics.py", "_percentile"): "T-1530: linear interpolation, q in 0..100 (trade analytics IQR "
                                                         "and over-trading cut); differs from nearest_rank",
