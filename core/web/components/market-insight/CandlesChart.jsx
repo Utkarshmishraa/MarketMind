@@ -5,6 +5,7 @@ import { istTickFormatter } from '@/lib/ist-format';
 import { candleColors, chartPalette } from '@/lib/chart-palette';
 import { PRICE_AXIS_PX, RIGHT_OFFSET } from '@/components/chart/time-sync';
 import { loadChartLibrary } from '@/lib/chart-library';   // T-2103: the one loader (only the parts MIA draws with)
+import { wireChartInteraction } from '@/lib/chart-interaction';   // T-3265: click / Ctrl + wheel zoom, as the main chart
 
 // Candlestick chart for the index and option chart tabs (the original used TradingView Lightweight Charts too). The
 // library is loaded in the browser only. One chart per contract key; the data is replaced on each poll and the first
@@ -49,7 +50,7 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
 
   useEffect(() => {
     let disposed = false;
-    let ro, unsync = null;
+    let ro, unsync = null, unwire = null;
     (async () => {
       const el = box.current;
       if (!el) return;
@@ -79,6 +80,9 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
       fitted.current = false;
       // T-1146: a pair of charts shares one time window; T-1510: and one crosshair
       if (timeSync) unsync = timeSync.add(c, { element: el, series: series.current.candle });
+      // T-3265 (owner 8 Nov: 'only the option chart zooms, not the underlying'): the same click-to-focus, Ctrl + wheel,
+      // +/- keys and Esc as the main chart (lib/chart-interaction), so the underlying pane of a pair zooms too
+      unwire = wireChartInteraction(c, el);
       ro = new ResizeObserver(() => c.applyOptions({ width: el.clientWidth,
         height: typeof height === 'number' ? height : el.clientHeight }));
       ro.observe(el);
@@ -91,6 +95,7 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
       disposed = true;
       if (ro) ro.disconnect();
       if (unsync) unsync();
+      if (unwire) unwire();
       if (chart.current) { try { chart.current.remove(); } catch { /* already gone */ } }
       chart.current = null; series.current = {}; priceLines.current = []; markerSet.current = null;
     };
