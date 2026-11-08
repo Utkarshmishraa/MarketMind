@@ -887,7 +887,7 @@ class IdeaStore:
 
     def save_ideas(self, ideas: list[Idea], label: str | None = None, screen=None,
                    detected_at: datetime | None = None, live_session: date | None = None,
-                   own_levels: frozenset[str] = frozenset()) -> list[dict]:
+                   own_levels: frozenset[str] = frozenset(), quote_reads: dict | None = None) -> list[dict]:
         """Upsert ideas; append unseen events and route each to the approval inbox. Returns new inbox items.
 
         ``screen`` (``backtest_gate.Screen``): the T-225 gate routing the caller already used for the notification
@@ -900,7 +900,9 @@ class IdeaStore:
         store), and a new event of a stored idea whose bar is before it is stored as REPLAYED_INTO_LIVE, never routed
         to the inbox. Every new event carries code_commit / config_id / data_source (P-001 / P-002).
         ``own_levels`` (T-1491): the ids in ``ideas`` advanced on their own stored levels (ideas/own_levels.py): the
-        only way a named idea (idea_own_levels) still grows. Their new events carry the rule version it opened under."""
+        only way a named idea (idea_own_levels) still grows. Their new events carry the rule version it opened under.
+        ``quote_reads`` (T-3260, the live pass's filter_facts.entry_quotes): {tradingsymbol: (quote, why)} read before
+        this save for the alert filter, used where the held quote is missing or too old."""
         from ideas.ideas.service import bar_minutes   # the one family -> bar length rule (service imports store)
         created: list[dict] = []
         triggered: list[tuple[dict, object]] = []  # live ideas whose entry triggered now, for AIAD analysis
@@ -1071,7 +1073,7 @@ class IdeaStore:
                 if filter_cfg is not None and idea.family not in paper_trials.FAMILIES:
                     # T-3200: quiet, never lost: notify false and its reason, then the one silent path below records and lists it
                     entry_event = next((e for e in idea.events if e.type in ENTRY_TYPES), None)
-                    filter_rule.apply_in(conn, idea, entry_event, filter_cfg, self.mode, detected, self.alert_filter_quote, self.alert_filter_market)
+                    filter_rule.apply_in(conn, idea, entry_event, filter_cfg, self.mode, detected, self.alert_filter_quote, self.alert_filter_market, quote_reads)
                 payload_json = _json(idea_payload(idea))
                 if prior is None or prior["payload_json"] != payload_json or prior["status"] != idea.status:
                     conn.execute("INSERT OR REPLACE INTO ideas VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
