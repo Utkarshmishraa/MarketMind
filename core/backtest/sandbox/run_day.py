@@ -451,8 +451,18 @@ def drive(service, clock, grid: list[tuple[datetime, str]], speed: float, log,
     """Run the passes of ``grid``. A run shares the machine with the live stack: past ``budget_mb`` of resident memory
     it stops after the pass (MemoryBudgetExceeded; the manifest then says ABORTED), it never swaps on. ``lane``
     (lane_pass.LanePass): the options alert lane, run at every 1-minute close after the fast pass; ``lanes`` LANE_ONLY
-    runs it alone (the old lanes' passes are not run)."""
+    runs it alone (the old lanes' passes are not run). asyncio.to_thread runs inline only while the day runs and is put
+    back afterwards, so a process that drives a day (a test) keeps real worker threads for everything after it."""
+    real_to_thread = asyncio.to_thread
     asyncio.to_thread = _inline
+    try:
+        return _drive(service, clock, grid, speed, log, budget_mb, lane, lanes)
+    finally:
+        asyncio.to_thread = real_to_thread
+
+
+def _drive(service, clock, grid: list[tuple[datetime, str]], speed: float, log,
+           budget_mb: float | None, lane, lanes: str) -> list[dict]:
     passes: list[dict] = []
     if lanes == LANE_ONLY:
         grid = [(at, name) for at, name in grid if name == "fast"]

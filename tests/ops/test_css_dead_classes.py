@@ -26,17 +26,6 @@ RETIRED = {
     ),
     "ai/AiBoard.module.css": ("page", "stats", "chips", "headerTile", "headerLabel", "headerNote", "reasons", "spark",
                               "filters", "storyHeading", "more", "newsPage", "newsScroll"),
-    "personal/PersonalTrades.module.css": (
-        "acts", "band", "bandLine", "bandToggle", "body", "budget", "card", "chips", "file", "fileHead",
-        "flow", "foot", "gloss", "glyph", "grid", "groupHead", "k", "kind", "kpiRow", "laneSkeleton", "list",
-        "listCol", "listHead", "loadingStrip", "lvK", "lvSecondary", "lvValues", "notes", "pageActs", "pop",
-        "pre", "rLevels", "rMain", "rName", "rSide", "rSpot", "rSub", "rTags", "rangeBox", "reconcileContainer",
-        "root", "row", "sentence", "side", "skeletonBasis", "skeletonLabel", "skeletonToggle", "skeletonValue",
-        "stHead", "stN", "statusActs", "step", "strip", "sumGrid", "summary", "summaryInfo", "tour", "two",
-        "viewFull", "viewSeg", "viewShort", "views",
-    ),
-    "desk/DeskTools.module.css": ("back",),
-    "desk/Desk.module.css": ("more",),
     # T-2507: the Dashboard's option-chain, market-news and to-approve cards and the (i) notes left; the plan card is 3 lines
     # T-2507 H: the square heatmap's map box is .heat with .heatMap inside; the old fixed-height box and skeleton left
     # T-2515: the index tiles, the old desk panel, strip, glossary card and board grid of the pre-template Dashboard
@@ -49,7 +38,6 @@ RETIRED = {
         "marketPanels", "meter", "n", "optCol", "panel", "phoneAge", "phoneFooter", "pill", "reason", "root",
         "srOnly", "stat", "title", "top", "wide",
     ),
-    "dashboard/NiftyPlanCard.module.css": ("card", "meta", "status", "text", "path", "stale", "note"),
     # T-2515 (31 Oct sweep): selectors no component, template-built name or composes reaches. The tone classes read
     # through s[tone] were proved unused too: no Facts row carries a tone (Questions.jsx), and the Stat / IconButton tones
     # are bull / bear / watch / undefined, never hold / primary (IconButton's unused tone prop is deleted with them).
@@ -59,7 +47,6 @@ RETIRED = {
     "market-insight/MarketInsight.module.css": ("header", "hold", "linkBtn", "noticeCompact", "noticeLink", "page", "rules",
                                                 "strikeItem", "tab", "tabs"),
     "ui/ui.module.css": ("pill", "primary"),
-    "ManualTradeJournal.module.css": ("span4",),
 }
 
 

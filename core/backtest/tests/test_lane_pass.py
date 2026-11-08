@@ -133,6 +133,28 @@ def test_drive_runs_the_lane_alone_at_every_one_minute_close(tmp_path):
     assert all(p["option_lane_decisions"] == 1 for p in passes) and json.dumps(passes)
 
 
+def test_drive_puts_the_real_worker_threads_back_after_the_day():
+    """Old code: drive() swapped asyncio.to_thread for an inline call for the rest of the process, so a later test in the
+    same run (ideas test_t1568: the catalogue is built off the loop) saw it built on the loop thread."""
+    real = asyncio.to_thread
+    seen = []
+
+    class Lane:
+        async def warm(self):
+            pass
+
+        async def run(self, at):
+            seen.append(asyncio.to_thread is real)
+            return []
+    start = datetime(2026, 11, 6, 9, 15, tzinfo=IST)
+    grid = run_day.pass_grid(start, start + timedelta(minutes=2), 5.0, 5)
+    clock = run_day.SimClock(start, start.date())
+    with clk.use(clock):
+        run_day.drive(FakeService(), clock, grid, 0, lambda r: None, None, Lane(), run_day.LANE_ONLY)
+    assert seen and not any(seen)            # inline while the day runs
+    assert asyncio.to_thread is real          # and the real one afterwards
+
+
 def test_a_contract_off_the_tape_is_priced_from_a_bar_closed_by_then_never_a_later_one():
     from collections import namedtuple
     from ideas.ideas.option_lane import check
