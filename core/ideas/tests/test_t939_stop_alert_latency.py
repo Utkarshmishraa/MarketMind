@@ -24,7 +24,7 @@ def _watching(book: dict):
     from ideas.ideas.service import IdeasService
     service = IdeasService.__new__(IdeasService)
     service.tuning, service.state, service._stop_crossed = PassTuning(), {}, {}
-    service._stop_watch_incidents = service_module.stop_watch_incidents()   # T-1834: made in __init__, which __new__ skips
+    service._stop_watch_incidents = stop_watch_module.stop_watch_incidents()   # T-1834: made in __init__, which __new__ skips
     service._stop_watch_clean_since = None   # T-1990: made in __init__ too
 
     async def quotes(contracts):
@@ -64,7 +64,7 @@ def test_stop_alert_latency_a_fresh_quote_through_the_stop_is_crossed():
 def test_stop_alert_latency_quote_verdicts():
     now = datetime(2026, 10, 16, 5, 0, tzinfo=UTC)
     fresh = now - timedelta(seconds=5)
-    sm = service_module
+    sm = stop_watch_module
 
     def state(answer) -> str:
         return sm.stop_quote_state(10.0, answer, now, 60)["state"]

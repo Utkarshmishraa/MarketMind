@@ -4,8 +4,8 @@
 // * the verdict chip is the server's effect: "hurts · −14 pts" / "no clear effect" / "too few to tell" (no rate shown
 //   when a side is below the minimum sample);
 // * rows are ranked by harm; the word "ended" (it meant target 1 before the stop) is gone;
-// * the card is one column (layout.json tuning.flawsW) and, with no tuning candidate waiting, there is no tall empty
-//   Tuning candidates card: the flaws card ends "None waiting".
+// * the card is one column (layout.json tuning.flawsW); there is no Tuning candidates card or row and the page never
+//   reads the candidate search (8 Nov 2026: it had no producer and is deleted).
 // Fails on the old code: five label/value rows per flaw card with an empty "What it means", "ended", no verdict, the
 // review's own order, a two-column card and an always-present candidates card.
 import {describe, expect, it, vi} from 'vitest';
@@ -16,15 +16,15 @@ import {LAYOUT} from '../lib/ui-layout.js';
 const require = createRequire(import.meta.url);
 const REVIEW = require('../lib/desk-logic/desk-review.js');
 
-const F = vi.hoisted(() => ({cards: null, flaws: null, candidates: null}));
+const F = vi.hoisted(() => ({cards: null, flaws: null, keys: []}));
 const read = vi.hoisted(() => data => ({data, isError: false, isPending: false, isFetched: true, isFetching: false, status: 'success', error: null, refetch: () => {}}));
 vi.mock('@/components/ui', async (orig) => ({...(await orig()),
   PageLayout: ({cards = []}) => { F.cards = cards; return <div>{cards.map(c => <section key={c.id} data-card={c.id}>{c.body}</section>)}</div>; }}));
-vi.mock('@/components/desk/DeskLive', () => ({DeskLiveProvider: ({children}) => children, useDeskLive: () => ({readOnly: true})}));
 vi.mock('@/lib/app-access', async (orig) => ({...(await orig()), useOnThisPc: () => false}));
 vi.mock('@tanstack/react-query', async (orig) => ({...(await orig()), useQuery: ({queryKey}) => {
   const key = queryKey.join('/');
-  return read(/flaws/.test(key) ? F.flaws : /alert-candidates/.test(key) ? F.candidates : undefined);
+  F.keys.push(key);
+  return read(/flaws/.test(key) ? F.flaws : undefined);
 }}));
 
 const BASIS = 'target 1 hit before the stop, share of decided paper outcomes (one per successor chain), flagged vs clear alerts; two-proportion test, Holm-adjusted across the 4 flaws with enough outcomes on both sides at alpha 0.05';
@@ -83,29 +83,23 @@ describe('Alert flaws: one compact row per flaw with a verdict', () => {
   });
 });
 
-describe('the Tuning page: a narrow flaws card and no empty candidates column', () => {
-  async function page(candidates) {
+describe('the Tuning page: a narrow flaws card and no candidates card', () => {
+  async function page() {
     F.flaws = BOARD;
-    F.candidates = candidates;
+    F.keys = [];
     const V = (await import('../components/backtesting/BacktestAlertReview.jsx')).default;
     return renderToStaticMarkup(<V />);
   }
 
-  it('no candidate waiting: no candidates card; the flaws card ends "None waiting"; one column wide', async () => {
-    const html = await page({label: 'REPLAY / SIMULATED', candidates: [], note: 'n'});
-    expect(F.cards.map(c => c.id)).not.toContain('candidates');
+  it('one column wide, labelled, and nothing about tuning candidates is read or drawn', async () => {
+    const html = await page();
     const flaws = F.cards.find(c => c.id === 'flaws');
     expect(flaws.w).toBe(LAYOUT.tuning.flawsW);
     expect(LAYOUT.tuning.flawsW).toBe(1);
-    expect(html).toContain('data-testid="flaw-candidates"');
-    expect(html).toContain('None waiting');
-    expect(html).not.toMatch(/not built/i);
     expect(flaws.provenance).toBeTruthy();   // the REPLAY / PAPER label stays on the card
-  });
-
-  it('a candidate waiting gets its own card again', async () => {
-    await page({label: 'REPLAY / SIMULATED', note: 'n', candidates: [{evaluation_id: 'e1', tag: 'WICK_ACTIVATION', param: 'wick_max', value: 0.4, approve_allowed: false, result: {}}]});
-    expect(F.cards.map(c => c.id)).toContain('candidates');
-    expect(F.cards.find(c => c.id === 'candidates').urgency).toBe('watch');
+    expect(F.cards.map(c => c.id)).not.toContain('candidates');
+    expect(html).not.toContain('flaw-candidates');
+    expect(html).not.toMatch(/Tuning candidates|not built/i);
+    expect(F.keys.filter(k => /candidates/.test(k))).toEqual([]);
   });
 });

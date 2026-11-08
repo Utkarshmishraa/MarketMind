@@ -35,7 +35,7 @@ export const PAGE_TABS = Object.freeze({
   trades: [{href: '/personal-trades', label: 'Today'}, {href: '/portfolio', label: 'Holdings'}],
   // T-1403 P6 / P7 (spec 3.1; T-2507 8.3: Idea types): Backtest Idea types · Paper · Test a day · My strategies; News India · World · Knowledge
   backtest: [{href: '/backtesting', label: 'Idea types'}, {href: '/paper-ledger', label: 'Paper'},
-    {href: '/backtesting?tab=alert-review', label: 'Tuning', title: 'Alert review: replay alert flaws and tuning candidates'},
+    {href: '/backtesting?tab=alert-review', label: 'Tuning', title: 'Alert review: replay alert flaws and the nightly tuning'},
     {href: '/backtesting?tab=test-day', label: 'Test a day', title: 'Run one recorded day through the real idea lanes and read the report; the Desk can open the run'},
     {href: '/backtesting?tab=setup-test', label: 'Test a setup', title: 'Change any setting of an alert setup, rerun it on the recorded ideas and read the result; this does not change your alerts'},
     {href: '/backtesting?tab=my-strategies', label: 'My strategies', title: 'Build your own strategies and read their night results (research only)'}],

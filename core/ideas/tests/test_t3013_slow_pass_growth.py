@@ -15,6 +15,7 @@ from __future__ import annotations
 from datetime import date, timedelta, timezone
 
 from ideas.ideas import pass_record
+from ideas.ideas import idea_commit
 from ideas.ideas import service as service_module
 from ideas.ideas.lifecycle import Idea
 from ideas.ideas.pacing import PassTuning
@@ -39,11 +40,11 @@ def _idea(symbol: str, session: date, suffix: str = "") -> Idea:
 def test_t3013_a_past_session_is_kept_or_dropped_whole_and_today_always_stays():
     older = PAST - timedelta(days=1)
     batch = [_idea("A", PAST), _idea("B", PAST), _idea("C", older), _idea("D", SESSION)]
-    kept = service_module.drop_settled_past(batch, SESSION, frozenset({batch[0].idea_id}))
+    kept = idea_commit.drop_settled_past(batch, SESSION, frozenset({batch[0].idea_id}))
     # PAST has an open stored idea (A): the whole session stays (B too: the budget groups by session); C's session
     # has none (nothing a save can change); today's D always stays
     assert [i.symbol for i in kept] == ["A", "B", "D"]
-    assert service_module.drop_settled_past(batch[:3], SESSION, frozenset()) == []
+    assert idea_commit.drop_settled_past(batch[:3], SESSION, frozenset()) == []
 
 
 def _service(tmp_path, monkeypatch, symbols: int = 6):

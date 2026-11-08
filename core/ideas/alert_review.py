@@ -4,7 +4,7 @@ What a tag says: "this alert had this flaw", measured after the session from wha
 notification log, the paper ledger, the archived 1-minute bars of the underlying, the recorded quote tape and the
 owner's closed trades). It is a REVIEW LABEL: nothing here gates, sizes, routes, silences or approves anything, no
 gate / policy / risk module imports it (guard test), and no code path writes a live rule from it. The owner approves
-every rule change through the normal ticket + gate + deploy (phase 2, T-1346, adds replay-tested candidates).
+every rule change through the normal ticket + gate + deploy.
 
 Definitions and cuts: docs/reviews/2026-10/t1343-flaw-tags-v1-prereg.md (written before any scoring); the cuts are in
 config/alert_review.yaml (all UNCALIBRATED). The tag version is the definitions version plus a hash of the cuts, so a
@@ -763,36 +763,11 @@ MULTIPLE = ("{m} tags are shown side by side: intervals are not adjusted for mul
 BOARD_NOTE = ("PAPER / SIMULATED: outcomes are the paper ledger's 1 lot at the card's entry, stop and targets (net "
               "after costs where modelled), counted once per successor chain. Review labels only: no tag changes a "
               "rule, and no order was or will be placed, modified or cancelled.")
-CANDIDATES_SEARCH = ("The nightly search replays one changed setting at a time on recorded days (replay, simulated) "
-                     "and scores the winners once on held-back days; losing tries are only counted.")
-
-
-def candidates_summary(ledger: PaperLedger) -> dict:
-    """T-1346 (live 29 Oct: the board still said 'not built'): what the nightly candidate search has stored, in plain
-    words. OPEN = at least one candidate passed the held-back test; NONE_OPEN = nothing to decide. Read only."""
-    from ideas.alert_candidates import CandidateStore
-    try:
-        rows = CandidateStore(ledger).rows()
-    except Exception:  # noqa: BLE001 - display only: the board still loads, the summary says it could not be read
-        return {"status": "UNAVAILABLE", "open": None, "last_scored": None,
-                "note": "The tuning-candidate results could not be read; check Operations."}
-    opened = sum(1 for r in rows if r.get("open"))
-    last = max((str(r.get("evaluated_at") or "")[:10] for r in rows), default="") or None
-    when = f" Last scored {last}." if last else ""
-    if opened:
-        return {"status": "OPEN", "open": opened, "last_scored": last,
-                "note": f"{opened} candidate{'s' if opened != 1 else ''} beat the current rules on held-back days: "
-                        f"decide under Tuning candidates.{when} {CANDIDATES_SEARCH}"}
-    return {"status": "NONE_OPEN", "open": 0, "last_scored": last,
-            "note": f"No candidate has beaten the current rules on held-back days yet, so there is nothing to decide."
-                    f"{when} {CANDIDATES_SEARCH}"}
-
-
 def _envelope(ledger: PaperLedger, **body) -> dict:
     return {"schema": SCHEMA_VERSION, "label": LABEL, "basis": "PAPER", "simulated": True,
             "decision_support_only": True, "orders": "none: the alert review never places, modifies or cancels an order",
             "live_rule_change": "none: tags are review labels; the owner approves any rule change (ticket + gate)",
-            "note": BOARD_NOTE, "candidates": candidates_summary(ledger), **body}
+            "note": BOARD_NOTE, **body}
 
 
 def _outcome(rows: list[dict], cfg: dict | None) -> dict:

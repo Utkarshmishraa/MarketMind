@@ -40,7 +40,7 @@ CODE_FAMILIES = {
 }
 CODE_FAMILY_SETS = {   # file -> regex of a frozenset literal of families
     Path("core/ideas/ideas/lifecycle.py"): r'^STAGED_FAMILIES = frozenset\(\{([^}]*)\}\)',
-    Path("core/ideas/ideas/service.py"): r'^INTRADAY_OPTION_FAMILIES = frozenset\(\{([^}]*)\}\)',
+    Path("core/ideas/ideas/stop_watch.py"): r'^INTRADAY_OPTION_FAMILIES = frozenset\(\{([^}]*)\}\)',
 }
 RESEARCH_PY = Path("core/ideas/signal_router.py")
 

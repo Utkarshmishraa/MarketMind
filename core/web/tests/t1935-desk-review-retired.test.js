@@ -12,9 +12,10 @@ const RETIRED = ['paperView', 'paperIdeasUrl', 'paperIdeaTime', 'paperLedgerHref
   'serviceHealthView', 'batchHealthView', 'servicePerfView', 'OPS_BATCH', 'auditView', 'decisionWord', 'isEntryAlert',
   'entryAlertsView', 'flawOutcome', 'FLAW_TITLES', 'FLAW_KIND', 'shownAs', 'closedTrackerReview', 'contractName',
   'summaryView',   // T-2507: Review > Today is the ideas' outcomes only (design 8.6)
-  'outcomesFail', 'quietFail'];   // T-2558: a failed Review read is the shared ReadError (components/ui/ReadError)
-const DRAWN = ['SECTIONS', 'sectionFromSearch', 'outcomesView', 'quietView', 'flawsView', 'candidatesView',
-  'CANDIDATE_TEXT', 'alertsView', 'alertsCsvHref', 'watchingView', 'testDayView', 'testDaySteps', 'testDayLatest', 'testDayNoRun',
+  'outcomesFail', 'quietFail',   // T-2558: a failed Review read is the shared ReadError (components/ui/ReadError)
+  'candidatesView', 'CANDIDATE_TEXT'];   // 8 Nov 2026: the tuning-candidate search had no producer
+const DRAWN = ['SECTIONS', 'sectionFromSearch', 'outcomesView', 'quietView', 'flawsView',
+  'alertsView', 'alertsCsvHref', 'watchingView', 'testDayView', 'testDaySteps', 'testDayLatest', 'testDayNoRun',
   'testDayBanner', 'TEST_DAY_TEXT'];
 
 describe('desk-review.js retired views (T-1935)', () => {

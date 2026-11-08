@@ -79,7 +79,7 @@
     "step": 8
   },
   "tuning": {
-    "_about": "owner 4 Nov 2026 ('the tuning page shows a list on the left with infinite scroll and the other side is empty'): Backtest > Tuning's Alert flaws card lists the first flawsInCard flaws on its face (in the review's order); 'All N flaws' opens the full list in the drawer, so the card never grows into a page-long list beside empty columns. Owner 5 Nov 2026 ('Alert Flaws UI is too wide to display data'): each flaw is one compact row ranked by harm (three short lines), so the face lists flawsInCard of them and the card takes flawsW grid columns (one: no wider than its rows need). With no tuning candidate waiting there is no separate Tuning candidates card (a tall empty column): the Alert flaws card ends with one 'None waiting' row.",
+    "_about": "owner 4 Nov 2026 ('the tuning page shows a list on the left with infinite scroll and the other side is empty'): Backtest > Tuning's Alert flaws card lists the first flawsInCard flaws on its face (in the review's order); 'All N flaws' opens the full list in the drawer, so the card never grows into a page-long list beside empty columns. Owner 5 Nov 2026 ('Alert Flaws UI is too wide to display data'): each flaw is one compact row ranked by harm (three short lines), so the face lists flawsInCard of them and the card takes flawsW grid columns (one: no wider than its rows need).",
     "flawsInCard": 6,
     "flawsW": 1
   },
