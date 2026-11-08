@@ -21,7 +21,6 @@ from datetime import date, datetime, time, timedelta
 from types import SimpleNamespace
 
 from ideas.ideas.equity import daily_contexts
-from ideas.ideas.options import IntradaySignal
 from ideas.ideas.series import IST, Bar
 from backtest.core import engine, load_config
 from backtest.core.data import Cache
@@ -123,10 +122,6 @@ def test_the_report_is_written_as_json_and_text(tmp_path):
 
 
 # ── B. engine audit ───────────────────────────────────────────────────────────────────────────────────────────
-
-def test_an_intraday_signal_is_known_at_its_bar_close():
-    bar = Bar(at(MON, 9, 30), 100, 101, 99, 100, 1)
-    assert IntradaySignal.confirmed_at.fget(SimpleNamespace(bar=bar)) == at(MON, 9, 35)
 
 
 def test_warm_up_no_atr_before_14_sessions_and_contexts_never_see_later_bars():

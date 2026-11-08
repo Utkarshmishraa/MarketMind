@@ -75,11 +75,9 @@ def test_per_session_symbol_reads_on_save_use_the_session_index(store):
         assert "SCAN ideas" not in plan and "ideas_session_symbol" in plan, plan
 
 
-def test_staged_approaching_and_outcomes_of_a_session_use_an_index(store, monkeypatch):
-    staged = _captured(monkeypatch, lambda: store.staged_approaching(DAY), "SELECT i.idea_id")
+def test_outcomes_of_a_session_use_an_index(store, monkeypatch):
     outcomes = _captured(monkeypatch, lambda: store.outcomes(session=DAY), "SELECT * FROM idea_outcomes")
     conn = sqlite3.connect(store.database_path)
-    staged_plan, outcome_plan = _plan(conn, staged[0]), _plan(conn, outcomes[0])
+    outcome_plan = _plan(conn, outcomes[0])
     conn.close()
-    assert "SCAN i" not in staged_plan.split(" | ")[0] and "ideas_session_symbol" in staged_plan, staged_plan
     assert "idea_outcomes_session" in outcome_plan and "TEMP B-TREE" not in outcome_plan, outcome_plan

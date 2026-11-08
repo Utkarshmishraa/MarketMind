@@ -15,7 +15,6 @@ import pytest
 from ideas import bar_source, clock as clk
 from ideas.candles import KiteHistoryError
 from ideas.ideas import liquidity, ports
-from ideas.ideas import service as service_module
 from ideas.ideas.barcache import BarCache
 from ideas.ideas.service import IdeasService
 from ideas.ideas.pacing import PassTuning
@@ -205,31 +204,6 @@ def test_data_ports_service_history_reads_the_port_and_skips_a_gap(recorded, man
                                      urgent=True))
     assert done == [True, False]                     # the gap is skipped (cache kept, symbol skipped), never priced
     assert [b.close for b in service.cache.bars(TOKEN, "1m", at("09:15"))] == [b.close for b in got]
-
-
-def test_data_ports_quote_screen_reads_the_port(recorded, manual, monkeypatch):
-    bars, quotes = recorded
-
-    async def no_kite(*args, **kwargs):
-        raise AssertionError("the live quote screen was called during a replay")
-    monkeypatch.setattr(service_module, "fetch_zerodha_batch_quotes", no_kite)
-
-    class NoCredentials:
-        def zerodha_credentials(self):
-            raise AssertionError("credentials were read during a replay")
-    service = IdeasService.__new__(IdeasService)
-    service.tuning, service.manager, service.settings = PassTuning(quote_screen=True), NoCredentials(), None
-    prev = type("Prev", (), {"high": 1510.0, "low": 1400.0, "atr": 10.0})()
-
-    async def warm(symbols, today):
-        return None
-    monkeypatch.setattr(service, "_warm_prev", warm)
-    monkeypatch.setattr(service, "_prev_context", lambda symbol, today: prev)
-    with ports.use(bars=bars, quotes=quotes):
-        distances = run(service._hot_symbols(SESSION, [("INFY", TOKEN, "CE"), ("TCS", 1, "CE")]))
-    last_close = bars.recorded.minute("INFY")[5].close    # 09:19 bar (after the 21 Oct one), the last closed by 09:20:30
-    assert distances["INFY"] == pytest.approx((1510.0 - last_close) / 10.0)
-    assert distances["TCS"] is None and "NSE:TCS" in quotes.gaps
 
 
 def test_data_ports_use_restores_live():

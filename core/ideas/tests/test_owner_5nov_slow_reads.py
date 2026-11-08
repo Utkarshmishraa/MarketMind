@@ -153,16 +153,11 @@ def test_desk_watch_names_its_steps_so_a_slow_read_says_which_one_waited():
         def recent_nifty_contexts(self, limit):
             return []
 
-    class Insight:
-        async def get(self, symbol):
-            return {"available": False, "reason": "INSIGHT_UNREACHABLE"}
-
     class Settings:
         freshness_seconds = 60
 
     app = FastAPI()
-    app.include_router(build_router(Repo(), None, Settings(), None, Insight()))
+    app.include_router(build_router(Repo(), Settings()))
     response = TestClient(app).get("/api/ideas/desk/watch")
-    assert response.status_code == 200 and response.json()["rule_contract"]["available"] is False
-    assert list(parse_server_timing(response.headers.get("server-timing"))) == [
-        "bias", "insight", "contract", "why_none", "scanner"]
+    assert response.status_code == 200 and response.json()["bias"]["state"] == "UNAVAILABLE"
+    assert list(parse_server_timing(response.headers.get("server-timing"))) == ["bias"]

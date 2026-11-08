@@ -61,7 +61,7 @@ IMPLEMENTATION_FILES = (
     "shared/contracts/broker_mis.py",   # T-2235: cash_short reads the MIS square-off times through it (T-1642)
     "shared/session.py", "option_charges.py", "quote_tape.py", "ideas/ideas/cash_short.py", "ideas/ideas/equity.py",
     "ideas/ideas/evidence.py", "ideas/ideas/lifecycle.py",
-    "ideas/ideas/options.py", "ideas/ideas/params.py", "ideas/ideas/rvol.py",
+    "ideas/ideas/options.py", "ideas/ideas/params.py",
     "ideas/ideas/series.py", "ideas/ideas/simulate.py",
     "ideas/clock.py",   # T-2164: ideas/series.py reads clock.IST (the backtest's session times)
     "shared/contracts/numeric.py", "ideas/reward_risk.py",   # T-1522: the backtest now calls the one parser / R:R helper

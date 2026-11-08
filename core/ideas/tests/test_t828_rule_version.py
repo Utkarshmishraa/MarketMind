@@ -40,21 +40,18 @@ def test_t828_every_declared_family_is_versioned():
 
 def test_t828_bump_one_family_key_changes_only_that_family(cfg):
     before = rv.versions(cfg)
-    edit(cfg / "ideas.yaml", lambda d: d["staged"].update(stop_atr=d["staged"]["stop_atr"] + 0.01))
+    edit(cfg / "ideas.yaml", lambda d: d["equity"]["breakout"].update(_t828_probe=1))
     after = rv.versions(cfg)
-    assert after["STAGED_BREAKOUT"] != before["STAGED_BREAKOUT"]   # old code: no per-family version at all
-    for family in ("INTRADAY_BREAKOUT", "BREAKOUT", "PULLBACK", "INTRADAY_44EMA_PULLBACK", "INDEX_LEVELS"):
+    assert after["BREAKOUT"] != before["BREAKOUT"]   # old code: no per-family version at all
+    for family in ("STAGED_BREAKOUT", "INTRADAY_BREAKOUT", "PULLBACK", "INTRADAY_44EMA_PULLBACK"):
         assert after[family] == before[family], family
 
 
 def test_t828_excluded_subpath_and_other_equity_family(cfg):
     before = rv.versions(cfg)
-    edit(cfg / "ideas.yaml", lambda d: d["staged"].update(index_target_atr=[0.3, 0.5, 1.0]))   # index plan only
-    mid = rv.versions(cfg)
-    assert mid["STAGED_BREAKOUT"] == before["STAGED_BREAKOUT"] and mid["INDEX_LEVELS"] != before["INDEX_LEVELS"]
-    edit(cfg / "ideas.yaml", lambda d: d["equity"]["pullback"].update(_t828_probe=1))
+    edit(cfg / "ideas.yaml", lambda d: d["equity"]["pullback"].update(_t828_probe=1))   # excluded from BREAKOUT
     after = rv.versions(cfg)
-    assert after["PULLBACK"] != mid["PULLBACK"] and after["BREAKOUT"] == mid["BREAKOUT"]
+    assert after["PULLBACK"] != before["PULLBACK"] and after["BREAKOUT"] == before["BREAKOUT"]
 
 
 def test_t828_unrelated_edits_change_no_family(cfg):

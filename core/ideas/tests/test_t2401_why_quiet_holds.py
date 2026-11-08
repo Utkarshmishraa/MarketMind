@@ -1,27 +1,20 @@
-"""T-2401 (live 30 Oct): 'Why no alert' (GET /ideas/why-quiet) said "STAGED_BREAKOUT 25 alerted" while every CE idea
-after the first three was held by the per-side limit and every PE 09:45-10:22 was held against the market trend: it read
-only idea_notify_log, where a routed card counts as shown whatever hold its card carries. It now reads each idea's entry
-card in the idea store too. Ideas and times are SIMULATED (fixed clock via ``at``); no Kite, no network, no orders. The
-store test fails on the code before the change."""
+"""T-2401 (live 30 Oct): 'Why no alert' (GET /ideas/why-quiet) said "STAGED_BREAKOUT 25 alerted" while most of those
+cards were held: it read only idea_notify_log, where a routed card counts as shown whatever hold its card carries. It
+now reads each idea's entry card in the idea store too. Ideas and times are SIMULATED; no Kite, no network, no orders."""
 from __future__ import annotations
 
 from ideas import why_quiet as wq
-from ideas.tests.test_monitor_links import DAY
-from ideas.tests.test_t2014_side_cap_and_direction import _config, _option, _save, store  # noqa: F401
 
 
 def test_card_holds_names_each_rule_in_the_store_order():
     def card(idea_id, status, **flags):
-        return {"idea_id": idea_id, "status": status, "regime_held": None, "conflict_held": None,
-                "backtest_held": 0, **flags}
+        return {"idea_id": idea_id, "status": status, "backtest_held": 0, **flags}
     cards = [card("cap", "ALERT_ONLY"),
-             card("regime", "ALERT_ONLY", regime_held=1),              # the regime rule applied first
              card("bt", "HELD_BACKTEST"),
-             card("clash", "ALERT_ONLY", conflict_held=1),
+             card("bt-flag", "ALERT_ONLY", backtest_held=1),
              card("missed", "ALERT_ONLY"),
              card("thin", "PENDING_APPROVAL"), card("noquote", "LAPSED"), card("fine", "APPROVED"),
              card("reopened", "ALERT_ONLY"), card("reopened", "PENDING_APPROVAL")]
     holds = wq.card_holds(cards, {"thin": "THIN", "noquote": "NO_QUOTE", "fine": "OK"})
-    assert holds == {"cap": "information_only", "regime": "regime_against", "bt": "backtest_hold",
-                     "clash": "direction_conflict", "missed": "information_only", "thin": "liquidity",
-                     "noquote": "quote_pending"}
+    assert holds == {"cap": "information_only", "bt": "backtest_hold", "bt-flag": "backtest_hold",
+                     "missed": "information_only", "thin": "liquidity", "noquote": "quote_pending"}

@@ -14,7 +14,7 @@ import pytest
 import shared.session
 from ideas import bar_source
 from ideas.candles import IST, UTC, Candle
-from ideas.ideas import confirmation, market_now, paper_trials, staged
+from ideas.ideas import confirmation, market_now, paper_trials
 from ideas.ideas.series import Bar
 from shared.contracts import ema_pullback
 from shared.contracts.engine_bars import MinuteRow
@@ -119,19 +119,6 @@ def test_paper_trials_resample_from_the_first_bar():
     out = paper_trials.resample(day, 3)
     assert [(i, hm(b.ts), b.open, b.high, b.low, b.close, b.volume) for i, b in out] == [
         (2, "09:20", 100.0, 104.0, 99.0, 102.5, 0)]           # 09:35-09:45 lacks 09:40: no bar; 09:50 alone: no bar
-
-
-# ---- ideas.ideas.staged: clock 5-minute grid on IST
-def test_staged_five_minute_highs_need_all_five_minutes():
-    bars = ist_bars(at(NORMAL, 9, 15), offsets(17, (7,)), utc=True)
-    out = staged._five_minute_highs(bars + bars[:2])                           # duplicates collapse
-    assert [(hm(t), h, l) for t, h, l in out] == [("09:20", 106.0, 99.0), ("09:30", 116.0, 109.0)]
-    assert all(t.tzinfo == IST for t, _, _ in out)
-
-
-def test_staged_five_minute_ohlc_counts_five_bars_closed_by_at():
-    out = staged._five_minute_ohlc(ist_bars(at(NORMAL, 9, 15), offsets(17, (7,)), utc=True), at(NORMAL, 9, 35))
-    assert [(hm(t), h, l, c) for t, h, l, c in out] == [("09:20", 106.0, 99.0, 104.5), ("09:30", 116.0, 109.0, 114.5)]
 
 
 # ---- ideas.ideas.market_now._buckets: anchor = the first closed bar; high / low only; the last bucket only when its

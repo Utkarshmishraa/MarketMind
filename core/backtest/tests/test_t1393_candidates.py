@@ -18,22 +18,22 @@ def test_candidates_override_runs_the_day_on_its_own_config_copy_and_never_write
     day = make_day(tmp_path)
     before = IDEAS.read_bytes()
     out = day.root / "cand"
-    done = launch(day, out, "--override", "staged.watch_hold_minutes=16")
+    done = launch(day, out, "--override", "option_levels.stop_atr=0.5")
     assert done.returncode == 0, done.stderr[-3000:]
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["versions"]["overrides"] == {"staged.watch_hold_minutes": 16}
+    assert manifest["versions"]["overrides"] == {"option_levels.stop_atr": 0.5}
     assert "ideas.override.yaml" in manifest["versions"]["config"] and manifest["label"].startswith("SIMULATED")
     copy = yaml.safe_load((out / run_day.OVERRIDE_FILE).read_text(encoding="utf-8"))
-    assert copy["staged"]["watch_hold_minutes"] == 16
+    assert copy["option_levels"]["stop_atr"] == 0.5
     assert IDEAS.read_bytes() == before                     # the live config is never written
     assert manifest["guard_violations"] == []
 
 
 def test_candidates_override_refuses_an_unknown_key_and_a_run_folder_in_mia_config(tmp_path):
     with pytest.raises(SystemExit, match="no such key"):
-        run_day.write_override_config(IDEAS, {"staged.no_such_setting": 1}, tmp_path)
+        run_day.write_override_config(IDEAS, {"option_levels.no_such_setting": 1}, tmp_path)
     with pytest.raises(SystemExit, match="inside core/config"):
-        run_day.main(["--date", "2026-10-22", "--out", str(MIA / "config" / "x"), "--override", "staged.earliest=1"])
+        run_day.main(["--date", "2026-10-22", "--out", str(MIA / "config" / "x"), "--override", "option_levels.stop_atr=1"])
     assert not (MIA / "config" / "x").exists()
     assert run_day.parse_overrides(["a.b=0.6", "c=text", 'd=[1, 2]']) == {"a.b": 0.6, "c": "text", "d": [1, 2]}
 
@@ -88,7 +88,6 @@ def test_t1858_the_night_job_is_declared_and_mirrored(monkeypatch):
     from jobs.jobs import load_settings
     jobs = {j.name: j for j in load_settings(MIA / "config" / "batches.yaml").jobs}
     names = list(jobs)
-    assert names.index("alert_candidates") < names.index("sandbox_candidates")   # runs after the search in the chain
     job = jobs["sandbox_candidates"]
     assert job.module == "backtest.sandbox.candidates" and job.kite_heavy and not job.require_output
     assert "--budget-minutes" in job.args and "{session}" in job.args

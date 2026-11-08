@@ -1,18 +1,18 @@
 """T-876 (industry-standard audit 16 Oct 2026): unsourced trading values are config keys labelled UNCALIBRATED, the
-breakout and long-high levels are wired to what their labels say, prices use the instrument's own tick, the index strike
-chooser follows its config key, and option relative volume is time-of-day (unknown fails closed)."""
+breakout and long-high levels are wired to what their labels say, prices use the instrument's own tick, and relative
+volume is time-of-day (unknown fails closed)."""
 from __future__ import annotations
 
 import copy
 from datetime import date, datetime, time, timedelta
-from pathlib import Path
 
 import pytest
 
 from ideas.ideas import equity as eq
-from ideas.ideas import rvol, staged
+from ideas.ideas import rvol
+from ideas.ideas.option_levels import levels_from_inputs
 from ideas.ideas.equity import DailyContext, EquitySetup, daily_contexts, find_setups, find_trigger, flash_levels
-from ideas.ideas.options import Contract, find_intraday_signal, premium_levels, round_premium
+from ideas.ideas.options import Contract, premium_levels, round_premium
 from ideas.ideas.params import DEFAULT_PATH, load_params
 from ideas.ideas.series import IST, Bar
 from ideas.watch_market import parse_instruments
@@ -150,26 +150,11 @@ def test_option_premiums_use_the_contract_tick():
     inputs = {"entry": 51.0, "spot": 2159.9, "atr": 30.0, "strike": 2140.0, "years": 26 / 365,
               "risk_free_rate": 0.052, "option_type": "PE", "stop_atr": 0.44, "target_atr": [0.28, 0.52, 0.76],
               "min_risk_pct": 12.0}
-    coarse = staged.levels_from_inputs({**inputs, "tick_size": 1.0})
+    coarse = levels_from_inputs({**inputs, "tick_size": 1.0})
     assert coarse is not None and all(v == int(v) for v in (coarse[0], *coarse[1]))
-    assert staged.levels_from_inputs(inputs) != coarse   # stored inputs without a tick keep the 0.05 fallback
+    assert levels_from_inputs(inputs) != coarse   # stored inputs without a tick keep the 0.05 fallback
 
 
-# --- 3. index strike chooser follows staged.index_strike_rule ------------------------------------------------------
-def chain(expiry=date(2026, 10, 20)) -> list[Contract]:
-    return [Contract(f"NIFTY{k}{t}", k, "NIFTY", expiry, float(k), t, 75)
-            for k in range(22500, 23001, 100) for t in ("CE", "PE")]
-
-
-def test_index_strike_config_and_code_agree():
-    assert PARAMS["staged"]["index_strike_rule"] == "first_itm"
-    pick = lambda side, rule: staged.choose_staged_contract(  # noqa: E731
-        chain(), 22757, side, date(2026, 10, 14), 100, {**PARAMS["staged"], "index_strike_rule": rule}, True).strike
-    assert (pick("CE", "first_itm"), pick("PE", "first_itm")) == (22700, 22800)
-    # the old code ignored the config and always picked in the money
-    assert (pick("CE", "first_otm"), pick("PE", "first_otm")) == (22800, 22700)
-    with pytest.raises(ValueError):
-        pick("CE", "atm")
 
 
 # --- 4. hh20 / ll20: the configured breakout lookback -------------------------------------------------------------
@@ -197,7 +182,7 @@ def test_long_high_is_named_by_the_sessions_used():
     assert "60-session high" in text and "52-week" not in text
 
 
-# --- 6. option relative volume: time of day, unknown fails closed --------------------------------------------------
+# --- 6. relative volume: time of day, unknown fails closed ---------------------------------------------------------
 def five(day: date, i: int, o, h, l, c, v) -> Bar:
     return Bar(datetime.combine(day, time(9, 15), IST) + timedelta(minutes=5 * i), o, h, l, c, v)
 
@@ -207,45 +192,8 @@ def history(volume_at_slot7: float, days=(date(2026, 9, 25), date(2026, 9, 28), 
     return [five(d, i, 2170, 2171, 2169, 2170, volume_at_slot7 if i == 7 else 5000) for d in days for i in range(12)]
 
 
-def pe_session() -> tuple[DailyContext, list[Bar]]:
-    prev = ctx(close=2190, ema9=2191, macd_hist=-7, low=2181.6, high=2224)
-    day = date(2026, 10, 1)
-    bars = [five(day, 0, 2187, 2196, 2180, 2194, 20000)] + [five(day, i, 2178, 2180, 2163, 2172, 5000) for i in range(1, 6)]
-    bars += [five(day, 6, 2172, 2175, 2168, 2170, 4000), five(day, 7, 2170, 2171, 2154, 2159, 20000),
-             five(day, 8, 2159, 2160, 2150, 2152, 9000)]
-    return prev, bars
-
-
-def test_intraday_volume_surge_is_time_of_day_and_unknown_fails_closed():
-    prev, bars = pe_session()
-    day = bars[0].session
-    assert find_intraday_signal(prev, bars, PARAMS) is None          # no profile: the old session mean never used
-    quiet = rvol.profile_for(history(5000), day, PARAMS)
-    signal = find_intraday_signal(prev, bars, PARAMS, profile=quiet)
-    assert signal.bar == bars[7] and signal.volume_ratio == 4.0 and "09:50 average of the last 4 sessions" in \
-        " ".join(signal.reasons)
-    # 20000 is 4.6x the session mean (the old rule fired) but normal for that time of day: no signal now
-    busy = rvol.profile_for(history(20000), day, PARAMS)
-    assert find_intraday_signal(prev, bars, PARAMS, profile=busy) is None
-
-
 def test_profile_needs_min_sessions():
     day = date(2026, 10, 1)
-    assert rvol.profile_for(history(5000, days=(date(2026, 9, 30), date(2026, 9, 29))), day, PARAMS) is None
-    assert rvol.relative_volume(1.0, time(9, 50), None)[0] is None
+    assert rvol.build_slot_profile(history(5000, days=(date(2026, 9, 30), date(2026, 9, 29))), day, 5, 5, 3) is None
 
 
-def test_staged_immediate_entry_needs_a_volume_profile():
-    import ideas.tests.test_t361_closed_bar_staged as t361
-    bars = t361.f013_session()   # the old session-mean rule took an immediate entry at 09:55 here
-    assert staged.find_breakout_at(t361.PREV, bars, "CE", t361.STAGED, profile=None) is None   # unknown: fails closed
-    flat = rvol.build_slot_profile([Bar(b.ts - timedelta(days=d), b.open, b.high, b.low, b.close, 1000)
-                                    for d in (1, 2, 3) for b in bars], bars[0].session, 5, 5, 3)
-    assert staged.find_breakout_at(t361.PREV, bars, "CE", t361.STAGED, profile=flat) == (t361.minute(40), 101.78)
-
-
-def test_unknown_profile_never_withdraws_a_stored_staged_idea():
-    from ideas.ideas.service import IdeasService
-    stored = [{"symbol": "XYZ", "family": "STAGED_BREAKOUT", "status": "PENDING", "idea_id": "i1"}]
-    assert IdeasService._vanished_triggers("XYZ", "XYZ", ctx(), [], PARAMS["staged"],
-                                          datetime(2026, 10, 1, 11, 0, tzinfo=IST), stored, None) == []

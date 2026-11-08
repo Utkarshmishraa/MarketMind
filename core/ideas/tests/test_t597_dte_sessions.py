@@ -2,9 +2,8 @@
 
 Convention (expert panel, docs/reviews/2026-10/postsession-2026-10-09/expert-D19-D22.md): entry day not counted,
 expiry day counted, weekends and config/market_calendar.json holidays excluded. Index default 3 sessions
-(config/ideas.yaml staged.index_min_sessions_to_expiry), overridable per run through the params dict. T-598 now applies
-the same exchange-session counter to stock staged options; T-1592 (24 Oct 2026) set that floor to 3 sessions
-(test_t1592_expiry_week_contract.py).
+(config/ideas.yaml option_levels.index_min_sessions_to_expiry), overridable per run through the params dict; stock
+options 3 sessions (T-1592). The one floor helper is options.session_eligible with option_levels.expiry_floor.
 
 Expiry dates used below are the live Kite list of 9 Oct 2026 (T-591-banknifty.md §1): NIFTY 13 Oct, 19 Oct (Mon; 20 Oct
 is an NSE holiday), 27 Oct; BANKNIFTY 27 Oct, 23 Nov (Mon; 24 Nov is a holiday).
@@ -12,12 +11,11 @@ is an NSE holiday), 27 Oct; BANKNIFTY 27 Oct, 23 Nov (Mon; 24 Nov is a holiday).
 from __future__ import annotations
 
 from datetime import date
-from types import SimpleNamespace
 
 import shared.session
-from ideas.ideas.options import Contract
+from ideas.ideas.option_levels import expiry_floor
+from ideas.ideas.options import Contract, session_eligible
 from ideas.ideas.params import load_params
-from ideas.ideas.staged import choose_staged_contract, expiry_eligible, index_levels
 
 FRI_9_OCT = date(2026, 10, 9)
 NIFTY_EXPIRIES = (date(2026, 10, 13), date(2026, 10, 19), date(2026, 10, 27))
@@ -34,8 +32,13 @@ def chain(root: str, expiries, lot: int, centre: int = 25100, width: int = 400) 
     return out
 
 
-def staged(**override) -> dict:
-    return {**load_params()["staged"], **override}
+def levels(**override) -> dict:
+    return {**load_params()["option_levels"], **override}
+
+
+def nearest(contracts: list[Contract], side: str, session: date, params: dict, index: bool) -> date:
+    """The nearest expiry with at least the floor's sessions left (the one floor helper)."""
+    return min(c.expiry for c in session_eligible(contracts, side, session, expiry_floor(params, index)))
 
 
 # ── the helper ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -55,63 +58,48 @@ def test_a_holiday_inside_the_window_is_not_counted():
     assert shared.session.trading_sessions_to_expiry(fri, wed, holidays={}) == 3       # weekdays only
     # the chooser uses the exchange calendar: 3 weekdays but 2 sessions -> below the floor of 3
     contracts = chain("NIFTY", (wed, date(2026, 10, 27)), 65)
-    pick = choose_staged_contract(contracts, 25150.0, "CE", fri, 200.0, staged(), True)
-    assert pick.expiry == date(2026, 10, 27)
+    assert nearest(contracts, "CE", fri, levels(), True) == date(2026, 10, 27)
 
 
 # ── the index floor ──────────────────────────────────────────────────────────────────────────────────────────
 
 def test_config_default_is_three_sessions_and_the_calendar_key_is_gone():
-    block = load_params()["staged"]
+    block = load_params()["option_levels"]
     assert block["index_min_sessions_to_expiry"] == 3
     assert "index_min_days_to_expiry" not in block
-    assert block["min_days_to_expiry"] == 6                    # compatibility field for saved runs
     assert block["stock_min_sessions_to_expiry"] == 3          # T-1592 (was 5)
 
 
 def test_friday_entry_on_a_tuesday_weekly_moves_to_the_next_weekly_at_floor_3():
     # Fri -> Tue 13 Oct is 4 calendar days (the old floor of 2 days kept it) but only 2 sessions (Mon, Tue)
-    pick = choose_staged_contract(chain("NIFTY", NIFTY_EXPIRIES, 65), 25150.0, "CE", FRI_9_OCT, 200.0, staged(), True)
-    assert pick.expiry == date(2026, 10, 19) and pick.strike == 25100
+    assert nearest(chain("NIFTY", NIFTY_EXPIRIES, 65), "CE", FRI_9_OCT, levels(), True) == date(2026, 10, 19)
 
 
 def test_thursday_entry_keeps_the_current_weekly_at_floor_3():
     thu = date(2026, 10, 8)                                    # Fri, Mon, Tue = 3 sessions
-    pick = choose_staged_contract(chain("NIFTY", NIFTY_EXPIRIES, 65), 25150.0, "PE", thu, 200.0, staged(), True)
-    assert pick.expiry == date(2026, 10, 13) and pick.strike == 25200
+    assert nearest(chain("NIFTY", NIFTY_EXPIRIES, 65), "PE", thu, levels(), True) == date(2026, 10, 13)
 
 
 def test_banknifty_monthly_at_15_sessions_passes():
     mon = date(2026, 10, 5)                                    # 15 sessions to 27 Oct (20 Oct holiday excluded)
     assert shared.session.trading_sessions_to_expiry(mon, date(2026, 10, 27)) == 15
     contracts = chain("BANKNIFTY", BANKNIFTY_EXPIRIES, 30, centre=56000)
-    assert choose_staged_contract(contracts, 56050.0, "CE", mon, 500.0, staged(), True).expiry == date(2026, 10, 27)
+    assert nearest(contracts, "CE", mon, levels(), True) == date(2026, 10, 27)
     # exactly at the floor still passes; one session more rolls to the next monthly
-    at_floor = staged(index_min_sessions_to_expiry=15)
-    assert choose_staged_contract(contracts, 56050.0, "CE", mon, 500.0, at_floor, True).expiry == date(2026, 10, 27)
-    above = staged(index_min_sessions_to_expiry=16)
-    assert choose_staged_contract(contracts, 56050.0, "CE", mon, 500.0, above, True).expiry == date(2026, 11, 23)
+    assert nearest(contracts, "CE", mon, levels(index_min_sessions_to_expiry=15), True) == date(2026, 10, 27)
+    assert nearest(contracts, "CE", mon, levels(index_min_sessions_to_expiry=16), True) == date(2026, 11, 23)
 
 
 def test_the_per_run_override_changes_the_floor():
     contracts = chain("NIFTY", NIFTY_EXPIRIES, 65)
-    two = choose_staged_contract(contracts, 25150.0, "CE", FRI_9_OCT, 200.0, staged(index_min_sessions_to_expiry=2), True)
-    assert two.expiry == date(2026, 10, 13)                   # Fri -> Tue = 2 sessions
-    seven = staged(index_min_sessions_to_expiry=7)            # 19 Oct = 6 sessions (20 Oct holiday) -> 27 Oct
-    assert choose_staged_contract(contracts, 25150.0, "CE", FRI_9_OCT, 200.0, seven, True).expiry == date(2026, 10, 27)
-    _, minimum = expiry_eligible(contracts, "CE", FRI_9_OCT, seven, True)
-    assert minimum == 7
+    assert nearest(contracts, "CE", FRI_9_OCT, levels(index_min_sessions_to_expiry=2), True) == date(2026, 10, 13)
+    seven = levels(index_min_sessions_to_expiry=7)            # 19 Oct = 6 sessions (20 Oct holiday) -> 27 Oct
+    assert nearest(contracts, "CE", FRI_9_OCT, seven, True) == date(2026, 10, 27)
+    assert expiry_floor(seven, True) == 7
 
 
 def test_stock_options_count_sessions_not_calendar_days():
     contracts = chain("RELIANCE", (date(2026, 10, 13), date(2026, 10, 27)), 500, centre=1400, width=100)
     # Fri 9 Oct -> Tue 13 Oct: 4 calendar days (above a 3-day floor) but only 2 sessions (Mon, Tue): refused (T-1592).
-    pick = choose_staged_contract(contracts, 1405.0, "CE", FRI_9_OCT, 20.0, staged(), False)
-    assert pick.expiry == date(2026, 10, 27)
+    assert nearest(contracts, "CE", FRI_9_OCT, levels(), False) == date(2026, 10, 27)
 
-
-def test_the_index_plan_reason_names_trading_sessions():
-    prev = SimpleNamespace(high=25300.0, low=25000.0, close=25150.0, atr=200.0)   # the fields index_levels reads
-    only_today = chain("NIFTY", (date(2026, 10, 13),), 65)
-    plan = index_levels("NIFTY 50", prev, [], staged(), only_today, date(2026, 10, 13))
-    assert "at least 3 trading sessions to expiry" in plan["contract_reasons"]["CE"]
