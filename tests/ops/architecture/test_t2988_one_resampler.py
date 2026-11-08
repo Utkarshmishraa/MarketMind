@@ -6,8 +6,8 @@ call of the owner except the PENDING list. Two checks, both shrink-only (an entr
   * no module of core floors a clock minute to a bucket by hand (``<t>.minute // N``, ``<t>.minute % N`` or ``(<t>.hour * 60 + <t>.minute) // N``) outside
     ALLOWED, the places that read a clock minute for something other than building bars.
 PENDING: the collector deploys only off-market on its own ticket (CLAUDE.md), so its bar builder keeps its copy until
-then; the sandbox is another lane's file and calls ideas.bar_source.bucket_open (a thin adapter that raises on an unknown
-day)."""
+then; the sandbox and the alert review call ideas.bar_source.bucket_open (a thin adapter that raises on an unknown day:
+both rely on that, T-3248)."""
 from __future__ import annotations
 
 import ast
@@ -23,7 +23,7 @@ PENDING = {
     ("core/collector/bars.py", "bucket_end"): "collector lane: the clipped bucket end of that grid",
     ("core/collector/bars.py", "aggregate"): "collector lane: whole buckets only, dedupe, source and tick counts",
     ("core/collector/replay_walk.py", "roll_up"): "collector lane: 5m -> 15m/60m on the collector grid",
-    ("core/ideas/bar_source.py", "bucket_open"): "adapter: raises UnknownSessionGrid and returns UTC; called by backtest/sandbox/ports.py (another lane)",
+    ("core/ideas/bar_source.py", "bucket_open"): "adapter: raises UnknownSessionGrid and returns UTC; called by backtest/sandbox/ports.py and ideas/alert_review.py",
     ("core/ideas/bar_source.py", "resample"): "adapter: Candle shape + the unknown-day log over engine_bars.resample",
     ("core/backtest/core/data.py", "resample"): "adapter: backtest Bar shape over engine_bars.resample (FETCH_START)",
     ("core/backtest/tools/user_conditions_study.py", "resample15"): "adapter: study Bar shape, INDEX open anchor",
@@ -35,7 +35,7 @@ PENDING = {
     ("core/ideas/ideas/confirmation.py", "bucket_bars"): "adapter: ideas Bar shape over engine_bars.resample (KNOWN_SESSION)",
     ("core/backtest/staged_replay.py", "five_minute_bars"): "adapter: ideas Bar shape over engine_bars.resample (CLOCK)",
     ("core/ideas/alert_review.py", "five_minute_bars"): "adapter: calls ideas.bar_source.resample",
-    ("core/market_data/signals.py", "make_bars"): "per-minute option-chain SAMPLES (values, not bars), run-length on the stamp's clock: T-2988 follow-up",
+    ("core/market_data/signals.py", "make_bars"): "adapter: per-minute option-chain SAMPLES (values, not bars) folded by run-length over engine_bars.bucket_open (CLOCK, T-3248)",
 }
 # a clock minute read for something other than building bars (a label, a budget window, a slot key of a profile)
 ALLOWED = {
@@ -43,8 +43,6 @@ ALLOWED = {
     "core/ideas/ideas/policy.py": "a notification budget window (15-minute key), not a bar",
     "core/trades/pullback_replay.py": "counts reads per 15-minute window for a report, not a bar",
     "core/backtest/tools/calibration_fits.py": "picks 5-minute snapshot samples, not a bar",
-    "core/market_data/history_api.py": "per-minute option-chain SAMPLES bucketed for a chart label: T-2988 follow-up",
-    "core/market_data/signals.py": "per-minute option-chain SAMPLES (make_bars): T-2988 follow-up",
     "core/collector/service.py": "collector lane: the 5m bar of a gap minute on the collector grid (repoint on the collector ticket)",
 }
 
