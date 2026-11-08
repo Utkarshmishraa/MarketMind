@@ -55,6 +55,7 @@
   "/api/broker/zerodha/candles/history",
   "/api/broker/zerodha/candles/integrity",
   "/api/broker/zerodha/candles/report",
+  "/api/broker/zerodha/chart/view",
   "/api/broker/zerodha/live-prices",
   "/api/broker/zerodha/market-state",
   "/api/broker/zerodha/offline-data/status",

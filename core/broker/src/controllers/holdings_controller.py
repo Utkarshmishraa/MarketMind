@@ -149,6 +149,61 @@ async def candle_history(
     return body
 
 
+_CHART_SYMBOL = r"^[A-Za-z0-9&\-_. ]+$"
+_CHART_EXCHANGE = r"^(NSE|BSE|NFO|BFO)?$"
+
+
+async def _chart_view(response: Response, *, mine: bool, **query) -> dict:
+    from shared.observability.step_timing import SERVER_TIMING, StepTimer
+    from src.services import chart_history_service as history
+    from src.services.chart_view import chart_view
+
+    steps = StepTimer()
+    try:
+        body = await chart_view(mine=mine, steps=steps, **query)
+    except history.KiteHistoryError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc), headers={SERVER_TIMING: steps.header()}) from exc
+    response.headers[SERVER_TIMING] = steps.header()
+    return body
+
+
+@router.get("/zerodha/chart/view")
+async def chart_view_read(
+    symbol: str = Query(default="NIFTY", max_length=40, pattern=_CHART_SYMBOL),
+    interval: str = Query(default="15minute"),
+    range: str = Query(default="5D"),
+    exchange: str = Query(default="", pattern=_CHART_EXCHANGE),
+    underlying: str = Query(default="", max_length=40, pattern=r"^[A-Za-z0-9&\-_. ]*$"),
+    underlying_exchange: str = Query(default="", pattern=_CHART_EXCHANGE),
+    oi: str = Query(default="", max_length=20, pattern=r"^[A-Za-z0-9 ]*$"),
+    *,
+    response: Response,
+) -> dict:
+    """Owner 8 Nov 2026 (Charts rebuild): the Charts page's ONE read per chart view (services/chart_view.py): candles,
+    indicators and levels, the pair's underlying candles, the ideas priced on this chart, the OI figures when asked.
+    Prepared once per key and served from memory; a failed part names its reason."""
+    return await _chart_view(response, mine=False, symbol=symbol, interval=interval, range_key=range, exchange=exchange,
+                             underlying=underlying, underlying_exchange=underlying_exchange, oi=oi)
+
+
+@router.get("/zerodha/chart/view/mine")
+async def chart_view_mine(
+    symbol: str = Query(default="NIFTY", max_length=40, pattern=_CHART_SYMBOL),
+    interval: str = Query(default="15minute"),
+    range: str = Query(default="5D"),
+    exchange: str = Query(default="", pattern=_CHART_EXCHANGE),
+    underlying: str = Query(default="", max_length=40, pattern=r"^[A-Za-z0-9&\-_. ]*$"),
+    underlying_exchange: str = Query(default="", pattern=_CHART_EXCHANGE),
+    oi: str = Query(default="", max_length=20, pattern=r"^[A-Za-z0-9 ]*$"),
+    *,
+    response: Response,
+) -> dict:
+    """The same view plus the owner's recorded fills of `symbol` (the trade's marks): private (owner only, the front
+    door's refused list)."""
+    return await _chart_view(response, mine=True, symbol=symbol, interval=interval, range_key=range, exchange=exchange,
+                             underlying=underlying, underlying_exchange=underlying_exchange, oi=oi)
+
+
 @router.get("/zerodha/candles/report")
 def candle_storage_report() -> dict:
     from src.services.candle_sync import storage_report
