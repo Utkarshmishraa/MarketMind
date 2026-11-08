@@ -45,6 +45,7 @@ CHANGE_TYPES = frozenset({"new_idea", "idea_state_changed", "inbox_changed", "al
                           "position_changed", "quote_freshness_changed",
                           "nifty_context_recorded",   # T-2144: a NIFTY context was recorded (re-read the card)
                           "monitor_changed",   # T-1380: the /monitor snapshot was rebuilt (re-read it)
+                          "desk_view_changed",   # T-3266: the Desk's one view was rebuilt (re-read it)
                           "observed_changed"})   # T-2616: an observed signal or its outcome changed (not a price alone)
 MAX_IDS = 50              # more ids in one change -> ids [] + truncated true (re-read the whole list)
 RING_SIZE = 256           # Last-Event-ID replay window (events, not seconds)

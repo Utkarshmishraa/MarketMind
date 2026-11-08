@@ -20,7 +20,7 @@ const F = vi.hoisted(() => ({cards: null, flaws: null, candidates: null}));
 const read = vi.hoisted(() => data => ({data, isError: false, isPending: false, isFetched: true, isFetching: false, status: 'success', error: null, refetch: () => {}}));
 vi.mock('@/components/ui', async (orig) => ({...(await orig()),
   PageLayout: ({cards = []}) => { F.cards = cards; return <div>{cards.map(c => <section key={c.id} data-card={c.id}>{c.body}</section>)}</div>; }}));
-vi.mock('@/components/desk/DeskLive', () => ({DeskLiveProvider: ({children}) => children, useDeskLive: () => ({readOnly: true})}));
+vi.mock('@/components/backtesting/DeskLive', () => ({DeskLiveProvider: ({children}) => children, useDeskLive: () => ({readOnly: true})}));
 vi.mock('@/lib/app-access', async (orig) => ({...(await orig()), useOnThisPc: () => false}));
 vi.mock('@tanstack/react-query', async (orig) => ({...(await orig()), useQuery: ({queryKey}) => {
   const key = queryKey.join('/');

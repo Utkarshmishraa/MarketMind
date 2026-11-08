@@ -12,7 +12,6 @@ import {describe, expect, it} from 'vitest';
 const require = createRequire(import.meta.url);
 const R = require('../lib/desk-logic/desk-rows.js');
 const M = require('../lib/desk-logic/desk-model.js');
-const CSS = fs.readFileSync(path.resolve(__dirname, '../components/desk/Desk.module.css'), 'utf8');
 const SHARED_UI_CSS = fs.readFileSync(path.resolve(__dirname, '../lib/ui-core/ui.css'), 'utf8');
 
 export const NOW = Date.parse('2026-10-26T11:41:58+05:30');
@@ -140,16 +139,12 @@ describe('T-2111 Done today (was Finished) is the one folded footer lane; Take w
   });
 });
 
-describe('T-2009 the plain-answer dots draw green, orange and red', () => {
-  const ruled = (cls, tone) => new RegExp(`\\.${cls}\\[data-tone="${tone}"\\][^{]*\\{[^}]*background`).test(CSS)
-    || new RegExp(`\\.${cls}\\[data-tone="${tone}"\\][^{]*\\{[^}]*color`).test(CSS);
-  it('a live card\'s RED and AMBER answers use tones the Desk CSS colours (old code: "bad" / "care", grey)', () => {
+describe('T-2009 the plain-answer dots carry green, orange and red tones', () => {
+  it('a live card\'s RED and AMBER answers carry their tones (old code: "bad" / "care", grey)', () => {
     const live = {...MIXED, monitor: {...MIXED.monitor, queue: {...MIXED.monitor.queue, items: [LIVE_STOCK_CARD]}}, ideas: []};
     const row = R.buildDesk(live, {now: NOW}).lanes.flatMap(l => l.rows).find(r => r.key === `q:${LIVE_STOCK_CARD.event_id}`);
     const v = M.rowView(row, null, false);
     expect(v.dots.map(d => d.tone)).toEqual(['unk', 'crit', 'unk', 'act']);
-    for (const d of v.dots.filter(x => x.tone !== 'unk')) expect(ruled('dot', d.tone), `.dot[data-tone="${d.tone}"]`).toBe(true);
-    expect(ruled('dot', M.PLAIN_TONE.GREEN)).toBe(true);
     // T-2507: the Money card's rupee lines are gone (the Trade levels card and the Size card hold the money)
     expect(M.plainOf(LIVE_STOCK_CARD, null).rupeeLines).toBeUndefined();
   });
@@ -158,7 +153,5 @@ describe('T-2009 the plain-answer dots draw green, orange and red', () => {
 describe('T-1951 every Desk control is at least 44 px on a touch screen', () => {
   it('the shared rule supplies the floor while Desk keeps only ui-btn centring', () => {
     expect(SHARED_UI_CSS).toMatch(/@media \(pointer: coarse\)[\s\S]*:where\([\s\S]*a\[href\][\s\S]*min-height: var\(--tap-min\) !important; min-width: var\(--tap-min\) !important;/);
-    expect(CSS).toContain('.root a:global(.ui-btn) { display: inline-flex; align-items: center; justify-content: center; }');
-    expect(CSS).not.toMatch(/@media \(pointer: coarse\)[\s\S]*min-height:\s*44px/);
   });
 });

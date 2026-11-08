@@ -1,9 +1,9 @@
-// T-2771: Tomorrow's watchlist on the Desk, before the open only ("Tomorrow's watchlist: 12 picks"), unfolding to each
+// T-2771: Tomorrow's watchlist (the Dashboard card; T-3266: moved here from the old Desk), before the open only ("Tomorrow's watchlist: 12 picks"), unfolding to each
 // pick with why it was picked, what could trigger and at what level, and that trade type's record in short sentences;
 // T-3098: and how the last closed list did on its day. From GET /premarket-plan `tomorrow_watchlist`; the service decides when it shows. RESEARCH, advisory only:
 // nothing here is an alert, an idea or an order.
 import {watchlistView} from '@/lib/tomorrow-watchlist.js';
-import styles from './Desk.module.css';
+import styles from './TomorrowWatchlist.module.css';
 
 /** A folded list says how to open it. */
 const OPEN_WORD = 'click to open';

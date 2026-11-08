@@ -57,6 +57,7 @@
     alert_raised: [/\/api\/ideas\/alerts\/history(\?|$)/], alert_acked: [/\/api\/ideas\/alerts\/acks(\?|$)/],
     position_changed: [/\/api\/(trades|ideas)\/personal\/positions(\?|$)/],
     monitor_changed: [/\/api\/ideas\/monitor(\?|$)/],
+    desk_view_changed: [/\/api\/ideas\/desk\/view(\?|$)/],   // T-3266: the Desk's one prepared read was rebuilt
     nifty_context_recorded: [/\/api\/ideas\/nifty-context(\?|$)/],   // T-2144: the NIFTY card
     // T-2616: the server samples observed signals itself and says when a signal or outcome changed
     observed_changed: [/\/api\/ideas\/observed-signals(\?|$)/]});

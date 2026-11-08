@@ -41,7 +41,7 @@
       {"pattern": "^/api/broker/(?:finance|wealth/portfolio|ws/portfolio)(?:/|$)", "why": "T-2508 R2 (found by the every-read guard): the owner's finance accounts, transactions and forecast, the portfolio optimisation and the portfolio push stream"}
     ],
     "stripped_base": "/api/ideas",
-    "stripped": ["monitor", "inbox", "alerts", "alerts/history", "session-outcomes", "day-review"]
+    "stripped": ["monitor", "inbox", "alerts", "alerts/history", "session-outcomes", "day-review", "desk/view"]
   },
   "redirects": [
     {"sources": ["/fno", "/fno/:path*", "/signals", "/analysis"], "destination": "/dashboard", "why": "user 8 Oct: these never had a page; old bookmarks land on the Dashboard"},

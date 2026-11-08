@@ -7,7 +7,6 @@ import {soundsToPlay, handledIds} from '@/components/alerts-global/model';
 import {createShellSound} from '@/components/alerts-global/coordinator';
 import fx from '@/components/alerts-global/fx';
 
-const V = require('../lib/desk-logic/desk-view.js');
 const REVIEW = require('../lib/desk-logic/desk-review.js');
 const deskPoll = require('../lib/desk-logic/desk-poll.js');
 
@@ -107,11 +106,7 @@ describe('a release while a tab is open', () => {
 });
 
 describe('words', () => {
-  it('no alert is called shown: a Desk model listing a row is no proof a person saw it', () => {
-    const lanes = [{id: 'decide', cappedEvents: [9], rows: [{kind: 'idea', src: {event_id: 'x'}}]}];
-    const rows = [{alerts: [{tier: 'critical', ids: ['c1']}, {tier: 'action', ids: ['a1']}]}];
-    expect(V.displayMarks({lanes, rows, flood: null})).toEqual({collapsed: [], capped: ['9']});
-    expect(V.displayMarks({lanes, rows, flood: {groups: []}})).toEqual({collapsed: ['a1'], capped: ['9']});
+  it('no alert is called shown: a listed row is no proof a person saw it', () => {
     const row = {event_at: '2026-11-06T05:00:00Z', tier: 'action', event_type: 'NEW_IDEA', name: 'X', summary: 's', acked: true};
     const text = JSON.stringify(REVIEW.alertsView({count: 1, items: [row, {...row, acked: false}]}, null));
     expect(text).toMatch(/seen/);

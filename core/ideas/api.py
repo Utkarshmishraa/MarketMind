@@ -383,7 +383,9 @@ def create_app(
                                       # T-289 ADR-11: config hash + SQLite write in a thread, never on the event loop
                                       after_refresh=lambda: asyncio.to_thread(config_snapshot.check))
     app.state.nifty_context_source = nifty_source
-    app.include_router(build_ideas_router(config, ideas_service, idea_store))
+    app.include_router(ideas_router := build_ideas_router(config, ideas_service, idea_store))
+    from ideas.desk_view_router import build_router as build_desk_view_router   # T-3266: the Desk's one prepared read
+    app.include_router(build_desk_view_router(ideas_router.monitor_snapshot, getattr(idea_store, "change_bus", None)))
     from ideas.signal_router import build_router as build_signal_router  # R-084 signal engine gateway
     app.include_router(signal_gateway := build_signal_router(config, ideas_service, idea_store))
     ideas_service.my_strategy_sink = signal_gateway.accept_my_strategy   # T-3144: the My strategy pass's one route

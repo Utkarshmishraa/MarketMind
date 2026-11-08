@@ -8,8 +8,6 @@ const F = require('../web/lib/desk-logic/desk-format.js');
 const ROOT = path.resolve(__dirname, '..', '..');
 const FORMATTERS = [
   'core/web/lib/desk-logic/desk-model.js',
-  'core/web/lib/desk-logic/desk-view.js',
-  'core/web/lib/desk-logic/desk-watch.js',
 ];
 
 test('T-959 Desk age thresholds live in desk-format.js', () => {

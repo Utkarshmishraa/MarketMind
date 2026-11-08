@@ -3,7 +3,7 @@
 // every word and the phase come from the service.
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
-import {WatchlistItems, WatchlistResults} from '../components/desk/TomorrowWatchlist';
+import {WatchlistItems, WatchlistResults} from '../components/dashboard/TomorrowWatchlist';
 import {liveView, watchlistView} from '../lib/tomorrow-watchlist.js';
 import {dayLines, signalMoveLine} from '../components/backtesting/MyStrategyCards';
 

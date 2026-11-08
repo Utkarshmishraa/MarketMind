@@ -4,7 +4,7 @@ import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {sessionPeriod} from '@/lib/poll-cadence';
 import FactRows from '@/components/ui/FactRows';
-import {F, M, deskApi} from '@/components/desk/desk-core';
+import {F, M, deskApi} from '@/lib/desk-shared';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
 import styles from './PersonalTrades.module.css';

@@ -2,7 +2,8 @@ import {fixed, signedNumber} from '@/lib/ui-core/money.js';   // T-2507: the one
 import {DrawerProvider, KpiStrip, Loading} from '@/components/ui';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
-import {SideHead, SideNav, sideActive} from '@/components/ui/SideNav';   // Part 9: the one left menu
+import {SideNav, sideActive} from '@/components/ui/SideNav';   // Part 9: the one left menu
+import SideSection from '@/components/ui/SideSection';
 import {chartKpis} from './chart-kpis';
 import { candleSession } from '@/lib/market-day';
 // T-398 Live chart: the presentational layer (no effects, no network), so the server renderer and the tests can
@@ -85,17 +86,18 @@ function Rail({ sections, listError, listLoading = false, selectedKey, onSelect,
   const section = sec => {
     const open = isOpen(sec);
     const reading = sec.lane && listLoading;
-    return <section key={sec.id} className={styles.railSection} data-rail={sec.id} data-open={open ? 'true' : undefined} data-pending={!reading && sec.pending ? 'true' : undefined} aria-label={sec.title}>
-      <SideHead open={open} onToggle={toggle(sec)} title={sec.title} testid="rail-head" foldCount={null}
-        count={reading ? null : <span title={sec.pending ? 'Open to read today\'s decided entries' : undefined}>{sec.pending ? `${sec.items.length}+` : sec.items.length}</span>} />
-      {!open ? null : reading ? <p className={styles.dim} role="status">Reading your trades…</p> : <>
+    // T-3266: the one left-menu section (components/ui/SideSection), shared with the Desk and Trades
+    return <SideSection key={sec.id} as="section" className={styles.railSection} data-rail={sec.id} data-open={open ? 'true' : undefined} data-pending={!reading && sec.pending ? 'true' : undefined}
+      title={sec.title} open={open} onToggle={toggle(sec)} headTestid="rail-head" foldCount={null}
+      count={reading ? null : <span title={sec.pending ? 'Open to read today\'s decided entries' : undefined}>{sec.pending ? `${sec.items.length}+` : sec.items.length}</span>}>
+      {reading ? <p className={styles.dim} role="status">Reading your trades…</p> : <>
         {/* T-3235: a list section names its source and session (RESEARCH · For Mon 9 Nov, from Fri 6 Nov's close) */}
         {sec.note ? <p className={styles.dim} data-rail-note="">{sec.note}</p> : null}
         {sec.pending && historyNote && <p className={styles.dim} role="status" data-testid="live-chart-history-note">{historyNote}</p>}
         {sec.items.length === 0 && !sec.pending && <EmptyState title={sec.empty} reason={RAIL_FILLS[sec.lane] || undefined} today={Boolean(sec.lane)} />}
         {items(sec.items)}
       </>}
-    </section>;
+    </SideSection>;
   };
   // T-2196: everything up to the manual watch list (My trades first: railModel) is drawn from the first paint, the rest
   // of the Desk list once its read answered

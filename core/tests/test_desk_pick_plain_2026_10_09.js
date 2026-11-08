@@ -8,7 +8,6 @@ const {test} = require('node:test');
 const dash = path.join(__dirname, '../web/lib/desk-logic');
 const F = require(path.join(dash, 'desk-format.js'));
 const M = require(path.join(dash, 'desk-model.js'));
-const AI = require(path.join(dash, 'desk-ai.js'));
 
 const PICK = {slot: 1, symbol: 'INOXWIND', side: 'SELL', status: 'WATCHING', trigger: {kind: '20D_LOW', level: 62.5},
   levels: {entry: 62.5, stop: 66.5, targets: [60.5, null, null]}, ltp: 63.0, distance_pct: 0.79, distance_atr: 0.08, score: 82.8,
@@ -54,23 +53,4 @@ test('the not-applicable steps of a pick collapse into ONE muted line', () => {
   assert.equal(F.naLine(na, 'pick'), "Steps 3–6 · Evidence, risk, decision and your trade don't apply to a watch-only pick.");
   assert.equal(F.naLine([na[0]], 'observed'), "Step 3 · Evidence doesn't apply to a watch-only signal.");
   assert.equal(F.plainWatchRow(row).sentence, F.plainPick(PICK).sentence, 'the Idea step of a pick row leads with the plain sentence');
-});
-
-test('AI panel: a pick is explained from its own figures (computed, not AI) and a question carries them', async () => {
-  const row = {key: 'pick:1', kind: 'pick', name: 'INOXWIND · pick 1', symbol: 'INOXWIND', src: PICK};
-  assert.equal(AI.subjectOf(row), null, 'the explain route has no pick subject');
-  const own = AI.rowExplain(row, F);
-  assert.equal(own.text, F.plainPick(PICK).sentence);
-  assert.deepEqual(own.why, PICK.why);
-  assert.equal(own.note, 'AI explains ideas and decisions; ask about this pick below.');
-  assert.equal(AI.rowExplain({key: 'pos:1', kind: 'position', src: {}}, F), null);
-  const calls = [];
-  const core = AI.createCore({fetchJson: async (url, init) => { calls.push({url, init}); return {available: true, text: 'SIMULATED answer', provider: 'AIAD'}; },
-    now: () => 0, isCritical: () => false, setTimer: () => 0, onChange: () => {}});
-  const res = await core.ask('What does the stop mean?', null, own.focus);
-  assert.equal(res.status, 'ok');
-  const body = JSON.parse(calls[0].init.body);
-  assert.match(body.question, /^About INOXWIND · pick 1 \(pick\): Being tested on paper: .* Question: What does the stop mean\?$/);
-  assert.ok(body.question.length <= 500);
-  assert.equal(body.idea_id, undefined);
 });

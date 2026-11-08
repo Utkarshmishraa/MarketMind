@@ -56,7 +56,6 @@ describe('screens use the shared gate (no ad-hoc demo rendering)', () => {
     expect(read('lib/test-mode.js')).not.toMatch(/function testGate|TEST_LABEL/);
     expect(read('hooks/useTestMode.js')).toMatch(/fmtCore\.testGate\(status\)/);
     expect(read('lib/desk-logic/desk-format.js')).not.toMatch(/function testGate|const TEST_LABEL =/);
-    expect(read('components/desk/useDeskTest.js')).not.toMatch(/testGate\(/);
   });
   it('Personal trades v2 withholds DEMO positions through demoPolicy', () => {
     // T-1227: the page's mapper (page-model.js) applies the gate; the container builds lanes only from its posData

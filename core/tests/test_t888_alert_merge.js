@@ -6,7 +6,6 @@ const path = require('node:path');
 const {test} = require('node:test');
 const dashboard = path.join(__dirname, '../web/lib/desk-logic');
 const fx = require(path.join(dashboard, 'alerts-fx.js'));
-const V = require(path.join(dashboard, 'desk-view.js'));
 const NOW = Date.parse('2026-10-16T11:30:00+05:30');
 const iso = secAgo => new Date(NOW - secAgo * 1000).toISOString();
 const alert = (type, extra = {}) => ({event_id: `E-${type}`, event_type: type, tier: 'critical', position_id: 'P1', tradingsymbol: 'SIMNIFTY26OCT25150CE',
@@ -60,9 +59,4 @@ test('banner lines come in short parts: no message over 12 words, so no cut land
   assert.equal(lines([alert('STOP_HIT')])[0].parts.message, 'Stop level reached: your plan says exit');
   const [stale] = fx.plan(fx.classify({now: NOW, alerts: [], active: [{position_id: 'P1', name: 'SIMULATED X', quote_stale: true, quote_age_seconds: 2800}]}), ctx);
   assert.ok(wc(stale.parts.message) <= 12, stale.parts.message);
-});
-test('the desk cut ends on a phrase boundary (old cut: "Stop level reached: your plan")', () => {
-  assert.equal(V.phraseCut('Stop level reached: your plan says exit', 12), 'Stop level reached: your plan says exit');
-  assert.equal(V.phraseCut('SIMULATED NIFTY 13th w OCT 25150 CE: Stop level reached: your plan says exit', 12), 'SIMULATED NIFTY 13th w OCT 25150 CE: Stop level reached');
-  assert.equal(V.phraseCut('one two three four five six seven eight nine ten eleven twelve thirteen', 12), 'one two three four five six seven eight nine ten eleven …');
 });

@@ -29,8 +29,9 @@ ENTRY_ROWS, WATCH_ROWS = 61, 39
 DASHBOARD = Path(__file__).resolve().parents[2] / "web" / "lib" / "desk-logic"
 REACT_DESK = Path(__file__).resolve().parents[2] / "web" / "components" / "desk"
 # the scripts that read view=desk queue rows: the shared Desk modules and the React Desk (T-1645: desk-v2.js and
-# desk-live-prices.js went with the old Desk)
-DESK_READERS = tuple(DASHBOARD / n for n in ("desk-rows.js", "desk-model.js", "desk-view.js", "desk-format.js", "desk-watch.js",
+# desk-live-prices.js went with the old Desk; T-3266: desk-view.js and desk-watch.js too, and the Desk page itself reads
+# its own prepared view, not view=desk rows)
+DESK_READERS = tuple(DASHBOARD / n for n in ("desk-rows.js", "desk-model.js", "desk-format.js",
                                              "alerts-fx.js")) + tuple(sorted(REACT_DESK.glob("*.js*")))
 
 

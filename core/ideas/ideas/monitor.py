@@ -1148,7 +1148,7 @@ def _idea_links(store, idea_ids, reads: "_FeedReads | None" = None) -> list[dict
 # identical to one built from fresh reads. A store without a change bus (tests, replay) reads fresh every build.
 FEED_REUSE_MAX_SECONDS = 30.0
 _FEED_QUIET_HINTS = frozenset({"quote_freshness_changed", "nifty_context_recorded", "alert_acked", "observed_changed",
-                               "monitor_changed"})   # never enter these rows (T-1380: monitor_changed is our own push)
+                               "monitor_changed", "desk_view_changed"})   # never enter these rows (T-1380: monitor_changed is our own push)
 _FEED_STATE: dict[str, Any] = {"version": 0, "memo": None}
 _FEED_LOCK = threading.Lock()
 

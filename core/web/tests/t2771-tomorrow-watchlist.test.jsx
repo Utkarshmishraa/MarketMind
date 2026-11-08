@@ -4,7 +4,7 @@
 // and how the last closed list did on its day is shown per share with a summary. SIMULATED /premarket-plan answers.
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
-import TomorrowWatchlist, {WatchlistResults} from '../components/desk/TomorrowWatchlist';
+import TomorrowWatchlist, {WatchlistResults} from '../components/dashboard/TomorrowWatchlist';
 import {briefLine, resultsView, watchlistView} from '../lib/tomorrow-watchlist.js';
 import {phaseCardView} from '../components/dashboard/PhaseCard';
 import {buildView, dashboardCards} from '../components/dashboard/Dashboard';

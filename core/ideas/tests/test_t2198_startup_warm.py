@@ -77,8 +77,12 @@ def test_t2198_the_warm_reads_are_the_desks_own_reads():
     text = DESK_SOURCES.read_text(encoding="utf-8")
     desk = set(re.findall(r"url: `\$\{API_BASE\}(/[^`]+)`", text))
     assert desk, "the Desk's SOURCES list was not found"
-    for name, path in startup_warm.DESK_READS:
-        assert path.removeprefix("/api/ideas") in desk, f"{name}: {path} is not a Desk read"
+    # T-3266: the Desk's one read, named once in the Desk page's model
+    view = (DESK_SOURCES.parents[2] / "components" / "desk" / "desk-view-model.js").read_text(encoding="utf-8")
+    path = re.search(r"DESK_VIEW_PATH = '([^']+)'", view).group(1)
+    assert startup_warm.DESK_READS[0] == ("desk_view", path)
+    for name, path in startup_warm.DESK_READS[1:]:
+        assert path.removeprefix("/api/ideas") in desk, f"{name}: {path} is not a page read"
 
 
 def test_t2361_the_backtesting_families_read_is_warmed_at_start_up_as_its_page_asks():

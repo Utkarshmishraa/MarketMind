@@ -84,8 +84,6 @@ describe('T-2551 the one glossary', () => {
     expect(M.glossaryText).toBeUndefined();
     const model = fs.readFileSync(path.join(ROOT, 'lib/desk-logic/desk-model.js'), 'utf8');
     expect(model).not.toMatch(/LOCAL_GLOSSARY/);
-    const keys = fs.readFileSync(path.join(ROOT, 'components/desk/DeskKeys.jsx'), 'utf8');
-    expect(keys).toMatch(/glossaryFor\('desk'\)/);
     const {glossaryEntry, glossaryFor} = await import('../lib/glossary.js');
     expect(glossaryFor('desk').length).toBeGreaterThan(10);
     // the chip why-lines name glossary entries by id

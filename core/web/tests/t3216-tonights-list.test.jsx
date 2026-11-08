@@ -3,7 +3,7 @@
 // is one line of the watchlist's results. Every word comes from the service. SIMULATED answers.
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
-import {WatchlistResults} from '../components/desk/TomorrowWatchlist';
+import {WatchlistResults} from '../components/dashboard/TomorrowWatchlist';
 import {onListLine, resultsView} from '../lib/tomorrow-watchlist.js';
 
 const FACT = {label: "On tonight's list (#3 of 12)", words: "On tonight's list", rank: 3, count: 12, session: '2026-11-06'};

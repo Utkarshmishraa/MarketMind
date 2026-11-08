@@ -6,7 +6,6 @@ const path = require('node:path');
 const {test, before, after} = require('node:test');
 const dash = path.join(__dirname, '../web/lib/desk-logic');
 const M = require(path.join(dash, 'desk-model.js'));
-const V = require(path.join(dash, 'desk-view.js'));
 const {SOURCES} = require(path.join(dash, 'desk-sources.js'));   // T-2524: the Desk's read table
 const {createServer, T0} = require(path.join(__dirname, '../../tests/e2e/desk-fixture.cjs'));
 
@@ -90,22 +89,4 @@ test('caseEvents: this row\'s alert groups newest first, in words', () => {
   assert.deepEqual(ev.map(e => e.text), ['stop hit at 89.50', 'stop near ×2 at 92.00']);
   assert.equal(M.caseEvents(row, () => true)[0].tier, 'acked');
   assert.equal(desk.byKey.has('pos:p3'), false, 'no trade row on the Desk');
-});
-
-test('levelsCardOf / caseHead: the full ladder, the act-now facts and the ranked warnings of the case header', () => {
-  const row = desk.byKey.get('q:25150');
-  const steps = M.caseSteps(row, src, {now: T0, isAcked: () => false, isSnoozed: () => false, readOnly: false});
-  const T = V.ticketOf(row, steps, src, T0);
-  const L = V.levelsCardOf(T);
-  assert.deepEqual(L.rows.map(r => [r.key, r.value]), [['entry', '100.00'], ['stop', '80.00'], ['T1', '130.00'], ['T2', '150.00'], ['now', T.now.value]]);   // T-2507: the price now joins the Trade levels card
-  assert.equal(L.label, 'option premium in ₹, per lot where known');
-  const h = V.caseHead(row, steps, T, src, {now: T0});
-  assert.deepEqual(h.cells.map(c => c.field), ['stop', 'dist']);   // T-2507: the header keeps the stop and "to stop" only
-  assert.match(h.cells.find(c => c.field === 'dist').value, /above the stop$/);
-  assert.equal(V.WARN_RANK('PAST SL'), 0);
-  assert.ok(V.WARN_RANK('HARD TO EXIT') < V.WARN_RANK('HELD'));
-  assert.equal(V.levelsCardOf({entry: {label: 'ENTRY ≥', value: 'UNKNOWN'}, ladder: {}}), null, 'no level at all: no card');
-  const appr = V.levelsCardOf({entry: {label: 'TRIGGER', value: '1,840.00', sub: 'SBILIFE below · entry not set yet'}, stop: {label: 'STOP', value: 'not set yet', sub: 'set with the entry'}, now: {label: 'NOW', value: '1,850.50', sub: ''}, ladder: {}});
-  assert.deepEqual(appr.rows.map(r => r.key), ['entry', 'stop', 'now'], 'T-2507: an approaching idea lists its trigger (the header no longer does)');
-  assert.deepEqual(V.CARD_ORDER.slice(0, 3), ['decision', 'size', 'levels']);
 });

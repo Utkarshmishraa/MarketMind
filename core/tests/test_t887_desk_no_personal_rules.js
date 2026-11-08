@@ -74,34 +74,3 @@ test('T-887: the level facts carry rupees only, never R against an old 1R', () =
   assert.equal(sz.oneR, null); assert.equal(sz.cap, null); assert.equal(sz.oneRAvailable, null);
 });
 
-test('T-887 / T-2507: Room today never takes a limit from an old daily budget', () => {
-  const {roomToday} = require(path.join(__dirname, '../web/lib/room-today.js'));
-  // T-2509 W: an old body (no room_today) is not known, never a limit or room of its own
-  const room = roomToday({...OLD_RISK_DAY, pattern: {facts: {losses_in_a_row: 2}}});
-  assert.equal(room.limit, null); assert.equal(room.left, null); assert.equal(room.value, null);
-  assert.equal(room.state, 'NOT_SERVED');
-  // T-2624: "lost today" is the realised loss on a session day (never the open legs' loss at their stops)
-  const none = roomToday({...OLD_RISK_DAY, realised_net: -1411, open_risk: 0,
-    room_today: {limit: null, used: 1411, left: null, losses_in_a_row: 2, state: 'NO_LIMIT', blocking: false}}, {session: 'OPEN'});
-  assert.equal(none.value, 'No limit set');
-  assert.equal(none.change, '₹1,411 lost today · 2 losses in a row');
-  assert.equal(hit(texts(none)), null);
-});
-
-test('T-2509: the warning-only daily-loss limit (owner 31 Oct 2026) only colours Room today; the Desk is unchanged', () => {
-  // the server's room_today (ideas/room_today.py): near the owner's own limit it turns amber, past it red, and nothing
-  // else on the Desk moves: the same lanes, rows, actions and steps as with no limit (D-006: advisory, never a gate)
-  const {roomToday} = require(path.join(__dirname, '../web/lib/room-today.js'));
-  const near = {limit: 5000, used: 4000, left: 1000, losses_in_a_row: 2, warn_at: 3750, state: 'NEAR', blocking: false};
-  const over = {...near, used: 6000, left: -1000, state: 'OVER'};
-  assert.equal(roomToday({...OLD_RISK_DAY, room_today: near}).tone, 'act');
-  assert.equal(roomToday({...OLD_RISK_DAY, room_today: over}).tone, 'crit');
-  const shape = s => M.buildDesk(s, {now: NOW}).lanes.map(l => [l.id, l.rows.map(r => [r.key, r.kind, r.action, r.state])]);
-  const plain = src();
-  const limited = src(); limited.riskDay = {...OLD_RISK_DAY, room_today: over};
-  assert.deepEqual(shape(limited), shape(plain));
-  for (const row of M.buildDesk(limited, {now: NOW}).lanes.flatMap(l => l.rows)) {
-    assert.deepEqual(M.caseSteps(row, limited, {now: NOW}).map(st => [st.id, st.state]),
-      M.caseSteps(row, plain, {now: NOW}).map(st => [st.id, st.state]), row.key);
-  }
-});

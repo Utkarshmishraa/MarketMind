@@ -33,7 +33,7 @@ import {EventsBody, GlossaryBody, HeatBody, HeatControls, IndexToday, MoversBody
 import ResearchDrawer from './ResearchDrawer';
 import NiftyPlanCard, {niftyPlanView, PlanHistory} from './NiftyPlanCard';
 import PhaseCard, {phaseCardView} from './PhaseCard';
-import {WatchlistItems, WatchlistResults} from '@/components/desk/TomorrowWatchlist';
+import {WatchlistItems, WatchlistResults} from '@/components/dashboard/TomorrowWatchlist';
 import {watchlistView} from '@/lib/tomorrow-watchlist.js';
 import {indexTiles, niftyPlanTiles} from './drawerTiles';
 import {useAiHidden} from '@/lib/ai-visibility';

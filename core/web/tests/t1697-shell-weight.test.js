@@ -101,7 +101,7 @@ describe('T-1697 the shell loads only what every page needs', () => {
     for (const tab of ['BacktestAlertReview', 'BacktestTestDayRuns', 'MyStrategiesTab']) expect(tabs).toMatch(new RegExp(`import\\('[./]+${tab}'\\)`));
     const closure = staticClosure('app/backtesting/page.jsx');
     for (const lazy of ['components/backtesting/BacktestAlertReview.jsx', 'components/backtesting/BacktestTestDayRuns.jsx', 'components/backtesting/MyStrategiesTab.jsx',
-      'components/desk/desk-core.js']) expect(closure, lazy).not.toContain(lazy);
+      'lib/desk-shared.js']) expect(closure, lazy).not.toContain(lazy);
   });
 
   it("the production build keeps each page's CSS modules to that page (no cross-page CSS chunking)", async () => {
@@ -169,12 +169,12 @@ describe('T-2524 what the shell and the Desk page load first', () => {
     expect(src('components/shell/Shell.jsx')).toMatch(/lazy\(\(\) => import\('\.\/ShellTour'\)\)/);
   });
 
-  it("the Desk page reaches the Desk's read table, not the Desk's code", async () => {
+  // T-3266: the Desk page is its one read and a small page of its own; it never reaches the shared desk brain
+  it("the Desk page reaches its own small view, not the Desk brain", async () => {
     const closure = staticClosure('app/orchestrator/page.jsx');
-    expect(closure).toContain('components/desk/desk-reads.js');
-    expect(closure).toContain('lib/desk-logic/desk-sources.js');
-    for (const heavy of ['components/desk/DeskApp.jsx', 'components/desk/desk-core.js', 'lib/desk-logic/desk-model.js',
-      'lib/desk-logic/desk-format.js']) expect(closure, heavy).not.toContain(heavy);
+    expect(closure).toContain('components/desk/DeskView.jsx');
+    for (const heavy of ['lib/desk-shared.js', 'lib/desk-logic/desk-model.js',
+      'lib/desk-logic/desk-rows.js', 'lib/desk-logic/desk-format.js']) expect(closure, heavy).not.toContain(heavy);
     // one table: the Desk's model no longer carries its own copy
     const M = (await import('../lib/desk-logic/desk-model.js')).default;
     expect(M.SOURCES).toBeUndefined();

@@ -54,7 +54,7 @@ from ideas import stage_timing
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
 monotonic = time.monotonic           # tests and benchmarks replace it
-QUIET_HINTS = frozenset({"nifty_context_recorded", "alert_acked", "monitor_changed",
+QUIET_HINTS = frozenset({"nifty_context_recorded", "alert_acked", "monitor_changed", "desk_view_changed",
                          "observed_changed"})   # never enter the monitor body (T-2616: the observed board is its own read)
 VIEWER_LEASE_SECONDS = 45.0          # a key read within this is "on a screen" (3 desk polls at monitoring.poll_seconds)
 PUSH_COALESCE_SECONDS = 0.25         # a burst of change hints becomes one build
@@ -262,9 +262,8 @@ class MonitorSnapshot:
                         built_at=entry["built_at"], segment=segment or "all")
 
     # ---------------------------------------------------------------- serve (event loop)
-    async def serve(self, key, view: str | None, hidden: bool = False) -> tuple[bytes, str, str, dict]:
-        """(body, etag, how, meta) for one GET: how is 'unchanged' (the current snapshot), 'kept' (off-market or a hidden
-        tab's read, served while one background build replaces it, T-2252, T-3114) or 'rebuilt'."""
+    async def _entry(self, key, hidden: bool) -> tuple[dict, str]:
+        """The build a read is served from and how (the rules of ``serve``); a non-hidden read renews the viewer lease."""
         self.loop = asyncio.get_running_loop()
         if not hidden:
             self.viewed[key] = monotonic()
@@ -280,6 +279,23 @@ class MonitorSnapshot:
                 self._flight(key)   # the one background build (joins a fresh one in flight)
             else:
                 entry, how = await asyncio.shield(self._flight(key)), "rebuilt"
+        return entry, how
+
+    async def latest(self, key) -> tuple[dict, dict]:
+        """T-3266: the build result a read of ``key`` would be served from (same rules as ``serve``: current, kept or
+        rebuilt) and its meta {built_at, age_seconds, version}, for the Desk view (ideas/desk_view.py). The result is
+        shared: the caller never changes it. Renews the viewer lease, so change hints keep rebuilding it while the Desk
+        is open."""
+        entry, _how = await self._entry(key, False)
+        elapsed = int(max(0.0, monotonic() - entry["built_mono"]))
+        return entry["result"], {"built_at": entry["built_at"], "age_seconds": elapsed,
+                                 "version": entry["result"].get("version"), "stale_limit": entry["stale_limit"],
+                                 "states": entry["states"]}
+
+    async def serve(self, key, view: str | None, hidden: bool = False) -> tuple[bytes, str, str, dict]:
+        """(body, etag, how, meta) for one GET: how is 'unchanged' (the current snapshot), 'kept' (off-market or a hidden
+        tab's read, served while one background build replaces it, T-2252, T-3114) or 'rebuilt'."""
+        entry, how = await self._entry(key, hidden)
         self.stats["served"] += 1
         render = entry["renders"].get(view)
         if render is None:   # once per build and view, in a worker thread (a 250 KB body never encodes on the loop)

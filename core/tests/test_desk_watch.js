@@ -4,49 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
 const dashboard = path.join(__dirname, '../web/lib/desk-logic');
-const dw = require(path.join(dashboard, 'desk-watch.js'));
 const fx = require(path.join(dashboard, 'alerts-fx.js'));
-
-// ── desk-watch view ──────────────────────────────────────────────────────────────────────────────────────────────────
-const verifiedRc = {available: true, label: 'Rule-based (UNPROVEN), not advice: the staged ideas engine still decides alerts; check the setup before acting',
-  text: "Rule's contract: NIFTY 13 OCT 25200 CE (weekly)", lot_size: 75,
-  premium: {ltp: 118, age_seconds: 3}, truth: {verified: true, checks: [{name: 'CONTRACT_LISTED', status: 'PASS', detail: 'listed'}, {name: 'QUOTE_FRESH', status: 'PASS', detail: '3 s'}]},
-  risk: {available: true, lot_size: 75, risk_per_lot: 2100, stop: 90, r: 0.35},
-  insight: {label: 'Kite-derived (not independent)', items: [{name: 'PCR', status: 'DISAGREES', value: 'PCR 0.67 call-heavy', why: 'disagrees with calls side'}, {name: 'WALL', status: 'AGREES', value: 'call wall 25,300 (+0.60%)', why: 'room to the call wall'}]}};
-
-test('bias chip text, tone and the why line', () => {
-  const v = dw.view({bias: {state: 'OK', side: 'CALLS', text: 'NIFTY bias: calls side since 10:05', why: 'Context, not a signal: the staged ideas are the alert source',
-    constants: {confirm_bars: 3, bar_minutes: 5, band_atr: 1, status: 'UNCALIBRATED'}, pending_text: 'watching for no clear side: 1/3 bars'}});
-  assert.equal(v.bias.text, 'NIFTY bias: calls side since 10:05');
-  assert.equal(v.bias.tone, 'up');
-  assert.match(v.bias.why, /staged ideas are the alert source/);
-  assert.match(v.bias.why, /3 closed 5-minute bars .* 1 × ATR\(5m\).*UNCALIBRATED/);
-  assert.equal(dw.view({bias: {state: 'UNAVAILABLE', text: 'NIFTY bias unavailable', reason: 'no NIFTY context recorded today yet'}}).bias.text,
-    'NIFTY bias unavailable (no NIFTY context recorded today yet)');
-  assert.equal(dw.view({bias: {state: 'STALE', side: 'PUTS', text: 'NIFTY bias: last puts side since 10:05 (not current)'}}).bias.tone, 'warn');
-});
-
-test("verified rule's contract: premium, age, 1-lot risk in R, checks line, label", () => {
-  const v = dw.view({bias: {state: 'OK', side: 'CALLS', text: 'x'}, rule_contract: verifiedRc});
-  assert.equal(v.contract.line, "Rule's contract: NIFTY 13 OCT 25200 CE (weekly) · premium ₹118.00 · age 3 s");
-  assert.equal(v.contract.risk, "1 lot (75) risks ₹2,100.00 at the rule's stop ₹90.00 = 0.35 R");
-  assert.match(v.contract.label, /UNPROVEN.*not advice.*check the setup before acting/);
-  assert.equal(v.checks, 'Checks: 2/2 pass · Market Insight: 1 agrees · 1 disagrees');
-  assert.deepEqual(v.contract.insight.items.map(i => i.tone), ['down', 'up']);
-});
-
-test('an unverified contract is greyed, says why and shows no R figure', () => {
-  const rc = {...verifiedRc, truth: {verified: false, reason: 'QUOTE_FRESH: live quote 400 s old (limit 120 s)', checks: [{name: 'QUOTE_FRESH', status: 'FAIL', detail: '400 s'}]},
-    risk: {available: false, reason: 'contract not verified: no R figure'}};
-  const v = dw.view({rule_contract: rc});
-  assert.equal(v.contract.verified, false);
-  assert.equal(v.contract.tone, 'mute');
-  assert.match(v.contract.line, /not verified: QUOTE_FRESH: live quote 400 s old/);
-  assert.doesNotMatch(v.contract.line, /premium ₹/);
-  assert.equal(v.contract.risk, 'no R figure (not verified)');
-  assert.match(v.checks, /^Checks: 1 failed \(QUOTE_FRESH\)/);
-  assert.equal(dw.view({rule_contract: {available: false, reason: "no contract while the bias is 'no clear side'"}}).contract.line, "no contract while the bias is 'no clear side'");
-});
 
 // ── louder sound chain with a limiter ────────────────────────────────────────────────────────────────────────────────
 function fakeAudio(withCompressor = true) {
@@ -113,9 +71,5 @@ test('approaching chime: coalesced (one chime for two notices in 5 s)', () => {
 });
 
 const M = require(path.join(dashboard, 'desk-model.js'));
-test('T-531 D4 / D12 the AI box keeps its short placeholder; desk-watch keeps no watchlist panel code', () => {
-  const src = fs.readFileSync(path.join(dashboard, 'desk-watch.js'), 'utf8');
-  assert.doesNotMatch(src, /dw-row|paintPanel|trackingView|mia-dw-collapsed|mia-dw-tracked/);
-});
 
 // ── T-540 (T-538 D-A, user 9 Oct): the desk says why there is no index idea today ───────────────────────────────────

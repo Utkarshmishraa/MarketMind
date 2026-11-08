@@ -1,0 +1,28 @@
+/* T-3266: the Desk's own few styles on the app tokens (app/ui-tokens.css); the menu, sections and active row are the
+   shared ui-core classes (.ui-side, .ui-side-head, .ui-side-item). */
+.root { min-width: 0; }
+.head { display: flex; flex-direction: column; gap: 4px; }
+.rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.line { display: flex; align-items: stretch; gap: 4px; min-width: 0; }
+.row { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label status" "nums nums";
+  gap: 2px 6px; min-width: 0; padding: 6px 8px; text-align: left; background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius); font: inherit; font-size: var(--f12); cursor: pointer; }
+.row:focus-visible, .help:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.label { grid-area: label; font-size: var(--f14); font-weight: 600; min-width: 0; overflow-wrap: break-word; }
+.numbers { grid-area: nums; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
+.status { grid-area: status; align-self: start; font-weight: 700; white-space: nowrap; color: var(--info); }
+.status[data-tone="act"] { color: var(--act); }
+.status[data-tone="crit"] { color: var(--crit); }
+.status[data-tone="warn"] { color: var(--act); }
+.help { flex: none; min-width: 28px; padding: 0 6px; background: transparent; color: var(--muted); border: 1px solid var(--line);
+  border-radius: var(--radius); font: inherit; font-weight: 700; cursor: pointer; }
+.why { margin: 0; padding: 4px 8px; font-size: var(--f12); color: var(--text); background: var(--panel); border-radius: var(--radius); }
+.dim { margin: 0; font-size: var(--f12); color: var(--muted); }
+.warn { margin: 0; font-size: var(--f12); color: var(--crit); }
+.case { display: flex; flex-direction: column; gap: var(--gap); padding: var(--gap); background: var(--panel);
+  border: 1px solid var(--line); border-radius: var(--radius); }
+.caseHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space); margin: 0; font-size: var(--f16, 16px); }
+.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: var(--gap); margin: 0; }
+.facts dt { font-size: var(--f12); color: var(--muted); }
+.facts dd { margin: 0; font-size: var(--f14); font-weight: 600; }

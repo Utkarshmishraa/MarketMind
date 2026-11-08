@@ -9,7 +9,7 @@
 // all of them in the drawer), Tuning candidates, and the nightly Research loop (moved here from Idea types: all tuning
 // on one tab). Every card has its one-line help ("?" in its head, first line of its drawer).
 import {PageLayout} from '@/components/ui';
-import {DeskLiveProvider} from '@/components/desk/DeskLive';
+import {DeskLiveProvider} from '@/components/backtesting/DeskLive';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {AlertCandidates, AlertFlaws, useAlertCandidates} from './AlertReviewSections';
 import {useResearchLoopCard} from './ResearchLoop';
