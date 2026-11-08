@@ -446,8 +446,8 @@ def test_t3251_a_data_gap_block_says_which_read_had_no_data(tmp_path, cfg_file, 
 
 
 def test_t3251_the_error_detail_is_one_short_line():
-    from ideas.signal_router import ERROR_DETAIL_CHARS, evaluation_error
+    from ideas.signal_router import evaluation_error
     assert evaluation_error(ValueError()) == "EVALUATION_ERROR: ValueError"
     long = evaluation_error(RuntimeError("line one\nline two " + "x" * 500))
     assert "\n" not in long and long.startswith("EVALUATION_ERROR: RuntimeError: line one line two ")
-    assert len(long) == len("EVALUATION_ERROR: RuntimeError: ") + ERROR_DETAIL_CHARS
+    assert len(long) == len("EVALUATION_ERROR: RuntimeError: ") + 200

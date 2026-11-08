@@ -255,13 +255,13 @@ def build_reasons(signal: SignalIn, root: str) -> list[str]:
 # Blocks caused by a lookup that may succeed a minute later (M-006); every other block is a final verdict.
 # BAN_LIST_UNKNOWN: the day's ban list may be loaded later (Retry NSE fetch / manual load).
 TRANSIENT_BLOCKS = ("NO_PREMIUM", "NO_CONTRACT", "STALE_PREMIUM", "EVALUATION_ERROR", "BAN_LIST_UNKNOWN")
-ERROR_DETAIL_CHARS = 200   # the stored reason stays one short line
 
 
-def evaluation_error(exc: BaseException) -> str:
-    """T-3251: the block reason of a failed evaluation: the exception's type AND its short message (one line, capped),
-    so the record says why (a replay's 'DATA_GAP: no recorded 1-minute bars for <contract>' was only 'DataGap')."""
-    text = " ".join(str(exc).split())[:ERROR_DETAIL_CHARS]
+def evaluation_error(exc: BaseException, limit: int = 200) -> str:
+    """T-3251: the block reason of a failed evaluation: the exception's type AND its short message (one line, at most
+    ``limit`` characters), so the record says why (a replay's 'DATA_GAP: no recorded 1-minute bars for <contract>' was
+    only 'DataGap')."""
+    text = " ".join(str(exc).split())[:limit]
     return f"EVALUATION_ERROR: {type(exc).__name__}" + (f": {text}" if text else "")
 
 
