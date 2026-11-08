@@ -814,11 +814,13 @@
     },
     {
      "id": "CHART-11",
-     "sel": "[data-rail=\"desk-decide\"]"
+     "sel": "[data-rail=\"manual-watch\"]",
+     "note": "T-3272 Charts rebuild (owner 8 Nov 2026): the menu is My trades, Manual watch and the evening lists; the Desk's lanes stay on the Desk"
     },
     {
      "id": "CHART-11b",
-     "sel": "[data-rail=\"desk-active\"]"
+     "sel": "[data-rail=\"my-trades\"]",
+     "note": "T-3272: My trades, from the Tracker's legs (was the Desk list's desk-active lane)"
     },
     {
      "id": "CHART-12",
