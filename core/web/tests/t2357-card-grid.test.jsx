@@ -72,7 +72,6 @@ describe('T-2357 text wraps between words', () => {
 
 describe('T-2381 symbol and contract names fit their card rows', () => {
   it('allows Desk and Trades grid children to shrink before the name wraps', () => {
-    expect(noComments(read('components/desk/Desk.module.css'))).toMatch(/\.rname\s*\{[^}]*min-width:\s*0\b/);
     expect(noComments(read('components/trades/Trades.module.css'))).toMatch(/\.name\s*\{[^}]*min-width:\s*0\b/);
   });
 });

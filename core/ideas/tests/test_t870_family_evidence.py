@@ -7,8 +7,6 @@ from pathlib import Path
 
 import pytest
 import yaml
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from ideas import family_evidence as fe
 
@@ -113,26 +111,6 @@ def test_an_unreadable_report_never_hides_the_others(root):
     assert out["families"]["STAGED_BREAKOUT"]["edge"]["measure"] == 0.559
 
 
-def test_route_serves_the_read_model_get_only(root):
-    app = FastAPI()
-    app.include_router(fe.build_router(root / "basis.yaml", root))
-    client = TestClient(app)
-    body = client.get("/api/ideas/family-evidence").json()
-    assert body["families"]["STAGED_BREAKOUT"]["edge"]["verdict"] == fe.BELOW
-    from fastapi.routing import iter_route_contexts   # T-823: FastAPI >= 0.137 keeps included routers as a tree
-    methods = {m for r in iter_route_contexts(app.routes) if r.path == "/api/ideas/family-evidence" for m in r.methods}
-    assert methods == {"GET"}
-    (root / "basis.yaml").write_text("families: {}\n", encoding="utf-8")
-    assert client.get("/api/ideas/family-evidence").status_code == 503   # the Desk then says "Measured: unavailable"
-
-
-def test_the_route_is_registered_by_the_orchestrator_app():
-    src = (MIA / "ideas" / "api.py").read_text(encoding="utf-8")
-    assert "from ideas.family_evidence import build_router as build_family_evidence_router" in src
-    assert "app.include_router(build_family_evidence_router())" in src
-
-
-# ── the committed basis file and study records ──────────────────────────────────────────────────────────────────────
 def test_repo_staged_ce_shows_no_edge_on_the_t869_held_out_numbers():
     out = fe.build()
     ce = out["families"]["STAGED_BREAKOUT"]["edge"]

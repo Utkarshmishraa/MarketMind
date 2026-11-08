@@ -323,7 +323,7 @@ def _paper_rows(ledger, day: str) -> tuple[list[dict] | None, str | None, str | 
 def _outcome_rows(store, day: str) -> tuple[list[dict] | None, str | None, str | None]:
     """Before the night's ledger run: the session outcomes read model the ledger is built from (read only)."""
     from ideas import session_outcomes
-    from ideas.session_outcomes_router import _costs
+    from ideas.session_outcomes_inputs import outcome_costs as _costs
     report = session_outcomes.build(store, Date.fromisoformat(day), _costs(), 2000)
     return ([_outcomes_row(r) for r in report.get("items") or []],
             "session outcomes (the paper ledger's source; tonight's ledger run has not happened yet), PAPER / SIMULATED",

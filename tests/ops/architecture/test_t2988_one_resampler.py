@@ -33,7 +33,6 @@ PENDING = {
 }
 # a clock minute read for something other than building bars (a label, a budget window, a slot key of a profile)
 ALLOWED = {
-    "core/ideas/desk_watch.py": "the 5-minute reading slot of a desk watch (one reading per slot), not a bar",
     "core/trades/pullback_replay.py": "counts reads per 15-minute window for a report, not a bar",
     "core/backtest/tools/calibration_fits.py": "picks 5-minute snapshot samples, not a bar",
 }

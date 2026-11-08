@@ -7,7 +7,7 @@ memory, the instrument catalogue, and the list caches themselves were empty. T-1
 between identical concurrent reads, but that first build still ran while a browser waited.
 
 Now the service, once its loops are spawned, sends itself ONE GET of each read a Desk / Dashboard page load makes
-(DESK_READS: the Desk's own source list, core/web/lib/desk-logic/desk-sources.js SOURCES; a test keeps the two agreed)
+(DESK_READS: the Desk's one view and the shared reads of hooks/query-core.ts DATASETS; a test keeps the two agreed)
 and of the slow first read of another page (PAGE_READS, T-2361: the Backtesting page's families),
 in process through its own ASGI app (no network, no port, the same handlers, caches and ReadFlights as a browser read).
 A browser read that arrives meanwhile joins the build in flight (ReadFlights); one that arrives after it is served
@@ -25,25 +25,19 @@ shared/startup_warm.py, used by broker and trades too; this module names the ide
 503 while the pass runs inside its bound, so Docker reports ideas healthy (and starts trades and web) after it."""
 from __future__ import annotations
 
-# (name, path): the Desk / Dashboard page load's reads, exactly as the Desk asks for them (same query, so the same
-# cache key). T-2985 (ideas restart p95 4.7 s; slow list 5 Nov: alerts/history p95 1.5 s, risk-budget 0.6 s): the alert
-# history is warmed too. Its loader adds today's IST date (?date=); without one the route answers today's IST day
-# (alert_history.parse_day), the same day, so the warm makes the day's first sync from the alert service.
+# (name, path): the Desk / Dashboard page load's reads, exactly as the pages ask for them (same query, so the same
+# cache key). T-3266: the Desk is one read (desk_view, core/web/components/desk/desk-view-model.js DESK_VIEW_PATH; it
+# builds the monitor once too); the old Desk's own reads (desk/watch, observed signals, session outcomes, picks, list
+# config, alert history, risk budget) are deleted or no longer read on a page load and are not warmed. The rest are
+# read by the Charts Desk list (monitor view=desk, ideas, history), the Dashboard (plan) and the shell (acks);
+# core/ideas/tests/test_t2198_startup_warm.py checks each against the web code that reads it.
 DESK_READS: tuple[tuple[str, str], ...] = (
+    ("desk_view", "/api/ideas/desk/view"),
     ("monitor", "/api/ideas/monitor?mode=live&view=desk"),
     ("ideas", "/api/ideas/list?mode=live&limit=400&session=latest&carry=true"),
     ("history", "/api/ideas/inbox?mode=live&limit=200&view=history"),
-    ("watch", "/api/ideas/desk/watch"),
-    ("observed", "/api/ideas/observed-signals"),
     ("plan", "/api/ideas/premarket-plan"),
     ("acks", "/api/ideas/alerts/acks"),
-    ("outcomes", "/api/ideas/session-outcomes"),
-    ("picks", "/api/ideas/picks"),
-    # slow list 31 Oct (browser p95 1.4 s, 11-58 ms warm): the Desk's config read was the one Desk source left cold,
-    # its first read after a start loading the params, risk and guardrail config and the risk budget on the request path
-    ("config", "/api/ideas/list/config"),
-    ("alert_history", "/api/ideas/alerts/history"),
-    ("budget", "/api/ideas/risk-budget"),
 )
 # T-2361 (perf probe 30 Oct 06:01: /backtesting settled 4.1 s; backtest/families 3.5-8.3 s on the first read after a
 # start, 23 ms kept): other pages' slow first reads, exactly as their client asks (core/web/lib/api-client.js). The

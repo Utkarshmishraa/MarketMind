@@ -5,13 +5,11 @@ pending F&O idea -> desk queue -> an approval stored before 5 Nov 2026 (the appr
 verified ideas, every idea is tested on paper) -> WAITING_ENTRY link -> lifecycle events (ACTIVATED, TARGET_1_HIT, STOP_TRAILED, TRAILING_STOP_HIT / STOP_HIT) reach the
 /monitor alerts feed and attach to the row -> the user's own Kite leg auto-links (a user's skip is never overwritten)
 -> the leg closes and the link closes. Also: concurrent approvals leave exactly one terminal state, nothing is
-forwarded and no request goes to any order endpoint. The final /monitor body is fed to the real desk model (desk-model.js) under node.
+forwarded and no request goes to any order endpoint.
 """
 from __future__ import annotations
 
 import json
-import shutil
-import subprocess
 import threading
 from dataclasses import replace
 from pathlib import Path
@@ -27,7 +25,6 @@ from ideas.tests.test_monitor_links import Tracker, at, make_idea, position, sim
 from ideas.tests.test_runtime import make_settings
 
 SYMBOL = "X26OCT100CE"
-DASH = Path(__file__).resolve().parents[2] / "web" / "lib" / "desk-logic"
 
 
 class Clock:
@@ -139,9 +136,6 @@ def test_pending_to_approved_to_tracked_to_closed(demo, monkeypatch):
     assert activated_row["already_approved"] == {"link_id": link["link_id"], "state": "ENTERED",
                                                  "approved_at": link["approved_at"], "inbox_event_id": event_id,
                                                  "basis": "AUTO_SYMBOL"}
-    desk_queue = _desk_rows(body, at("10:12"))
-    dup = next(r for r in desk_queue["queue"] if r["key"] == f"q:{activated_id}")
-    assert dup["approvable"] is False and dup["chip"]["text"] == "APPROVED" and "already approved" in dup["reason"].lower()
     assert len(store.links()) == 1 and store.link(link["link_id"])["state"] == "ENTERED"
 
     # 5. T1, trail, stop on the approved idea reach the alerts feed, newest first, attached by contract
@@ -166,7 +160,6 @@ def test_pending_to_approved_to_tracked_to_closed(demo, monkeypatch):
     assert _alerts_for(body, SYMBOL)[0] == "TRAILING_STOP_HIT"
     # the idea closing does not unlink or close the user's own open leg (only the Tracker closing it does)
     assert body["active"][0]["link"]["link_id"] == link["link_id"] and store.link(link["link_id"])["state"] == "ENTERED"
-    monitor_open = body
 
     # 6. the user exits in Kite: the leg leaves the live list and the link closes
     clock.set("11:00")
@@ -179,7 +172,6 @@ def test_pending_to_approved_to_tracked_to_closed(demo, monkeypatch):
     assert "forward_status" not in store.inbox.get(event_id)
     assert not [u for u in sent if "/orders" in u or "place_order" in u], sent
 
-    _desk_model_check(monitor_open, at("10:52"))
 
 
 def test_user_skip_is_never_overwritten_by_auto_link(demo, monkeypatch):
@@ -261,61 +253,3 @@ def test_a_buy_after_the_link_lapsed_is_personal_and_says_the_idea_was_approved(
     assert row["link"] is None and store.link(link["link_id"])["state"] == "LAPSED"
     assert "not approved" not in json.dumps(row["hint"])
     assert row["hint"]["idea_ids"] == ["gone"] and "approved" in row["hint"]["note"]
-
-
-_QUEUE_SCRIPT = """
-const path = require('node:path');
-const F = require(path.join(process.argv[1], 'desk-format.js'));
-const M = require(path.join(process.argv[1], 'desk-model.js'));
-let raw = ''; process.stdin.on('data', d => raw += d); process.stdin.on('end', () => {
-  const {monitor, now} = JSON.parse(raw);
-  const desk = M.buildDesk({monitor, ideas: [], history: []}, {now});
-  // T-1580: the entry cards are listed under Ready to take, Take with care (a written reason) or Watch only (not approvable)
-  const queue = desk.lanes.filter(l => ['decide', 'care', 'watch'].includes(l.id)).flatMap(l => l.rows).filter(r => r.lane === 'approve').map(r => ({key: r.key, approvable: r.approvable, chip: r.chip,
-    reason: r.approval.reason}));
-  process.stdout.write(JSON.stringify({queue}));
-});"""
-
-
-def _desk_rows(body: dict, now) -> dict:
-    node = shutil.which("node")
-    assert node is not None, "node is needed (the WSL test runner has it)"
-    done = subprocess.run([node, "-e", _QUEUE_SCRIPT, str(DASH)], input=json.dumps({"monitor": body, "now": now.timestamp() * 1000}),
-                          capture_output=True, text=True, timeout=60)
-    assert done.returncode == 0, done.stderr
-    return json.loads(done.stdout)
-
-
-def _desk_model_check(body: dict, now) -> None:
-    """The real /monitor body through the real row models: the linked trade is a My trades row of the shared row model
-    (desk-rows.js: the Charts rail and an alert's trade; T-2507 took the lane off the Desk) tagged with its idea, the
-    idea's T1 / trail / stop updates are on that row with their times, and nothing in the Desk's queue is approvable."""
-    node = shutil.which("node")
-    assert node is not None, "node is needed (the WSL test runner has it)"
-    script = """
-const path = require('node:path');
-const R = require(path.join(process.argv[1], 'desk-rows.js'));
-const M = require(path.join(process.argv[1], 'desk-model.js'));
-let raw = ''; process.stdin.on('data', d => raw += d); process.stdin.on('end', () => {
-  const {monitor, now} = JSON.parse(raw);
-  const src = {monitor, ideas: [], history: []};
-  const desk = M.buildDesk(src, {now});
-  if (desk.lanes.some(l => l.id === 'active')) throw new Error('the Desk shows no My trades lane (T-2507)');
-  const mine = R.buildDesk(src, {now}).lanes.find(l => l.id === 'active').rows;   // open positions (T-612)
-  const out = mine.map(r => ({key: r.key, ideaId: r.ideaId, kind: r.kind, sub: r.sub, chip: r.chip,
-    alerts: r.alerts.map(g => ({type: g.latest.event_type, at: g.latest.event_at, tier: g.tier}))}));
-  const ideas = desk.lanes.find(l => l.id === 'decide').rows;   // T-1401: Decide now holds the approvable and the tracked-waiting rows
-  const approve = ideas.filter(r => r.lane === 'approve' && r.approvable).map(r => r.key);
-  process.stdout.write(JSON.stringify({mine: out, approve, waiting: ideas.filter(r => r.lane === 'waiting').length}));
-});"""
-    done = subprocess.run([node, "-e", script, str(DASH)], input=json.dumps({"monitor": body, "now": now.timestamp() * 1000}),
-                          capture_output=True, text=True, timeout=60)
-    assert done.returncode == 0, done.stderr
-    desk = json.loads(done.stdout)
-    assert len(desk["mine"]) == 1 and desk["waiting"] == 0
-    row = desk["mine"][0]
-    assert row["ideaId"] == "demo" and row["kind"] == "position"
-    types = [a["type"] for a in row["alerts"]]
-    assert {"TRAILING_STOP_HIT", "STOP_TRAILED", "TARGET_1_HIT"} <= set(types), row
-    assert all(a["at"] for a in row["alerts"])                    # every update carries its own time
-    assert desk["approve"] == []

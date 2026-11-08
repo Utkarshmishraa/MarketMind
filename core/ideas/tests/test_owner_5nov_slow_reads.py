@@ -136,28 +136,3 @@ def test_the_type_proof_is_judged_once_per_type_per_pass_with_the_same_verdict(m
     facts = [card_readiness.annotate(take_card(), idea, NOW, cfg, None, records, SUPPORTED, proofs) for _ in range(3)]
     assert len(calls) == 1 and all(f == alone for f in facts), alone
 
-
-def test_desk_watch_names_its_steps_so_a_slow_read_says_which_one_waited():
-    """Watch (slow list 3.5 s, p50 187 ms; live probe 2.6-3.1 s on a read after > 60 s with no Desk read, 40-300 ms
-    otherwise): old code sent no Server-Timing, so the operations log could not say which step waited."""
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-
-    from ideas.desk_watch_router import build_router
-    from shared.observability.step_timing import parse_server_timing
-
-    class Repo:
-        def nifty_contexts_for_date(self, day):
-            return []
-
-        def recent_nifty_contexts(self, limit):
-            return []
-
-    class Settings:
-        freshness_seconds = 60
-
-    app = FastAPI()
-    app.include_router(build_router(Repo(), Settings()))
-    response = TestClient(app).get("/api/ideas/desk/watch")
-    assert response.status_code == 200 and response.json()["bias"]["state"] == "UNAVAILABLE"
-    assert list(parse_server_timing(response.headers.get("server-timing"))) == ["bias"]

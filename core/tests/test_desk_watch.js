@@ -1,25 +1,9 @@
 // 9 Oct 2026 (user): desk watch view model + the louder sound chain + APPROACHING chime rules. SIMULATED inputs only.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
 const dashboard = path.join(__dirname, '../web/lib/desk-logic');
-const dw = require(path.join(dashboard, 'desk-watch.js'));
 const fx = require(path.join(dashboard, 'alerts-fx.js'));
-
-// ── desk-watch view ──────────────────────────────────────────────────────────────────────────────────────────────────
-test('bias chip text, tone and the why line', () => {
-  const v = dw.view({bias: {state: 'OK', side: 'CALLS', text: 'NIFTY bias: calls side since 10:05', why: 'Context, not a signal: alerts come from the idea rules',
-    constants: {confirm_bars: 3, bar_minutes: 5, band_atr: 1, status: 'UNCALIBRATED'}, pending_text: 'watching for no clear side: 1/3 bars'}});
-  assert.equal(v.bias.text, 'NIFTY bias: calls side since 10:05');
-  assert.equal(v.bias.tone, 'up');
-  assert.match(v.bias.why, /alerts come from the idea rules/);
-  assert.match(v.bias.why, /3 closed 5-minute bars .* 1 × ATR\(5m\).*UNCALIBRATED/);
-  assert.equal(dw.view({bias: {state: 'UNAVAILABLE', text: 'NIFTY bias unavailable', reason: 'no NIFTY context recorded today yet'}}).bias.text,
-    'NIFTY bias unavailable (no NIFTY context recorded today yet)');
-  assert.equal(dw.view({bias: {state: 'STALE', side: 'PUTS', text: 'NIFTY bias: last puts side since 10:05 (not current)'}}).bias.tone, 'warn');
-  assert.deepEqual(Object.keys(dw.view({bias: {state: 'OK'}})), ['bias']);   // the bias only: no rule contract, checks or index line
-});
 
 // ── louder sound chain with a limiter ────────────────────────────────────────────────────────────────────────────────
 function fakeAudio(withCompressor = true) {
@@ -69,24 +53,8 @@ test('the CRITICAL siren is longer and plays twice; a warn siren and other sound
 // ── APPROACHING: flash + chime once, coalesced, never the siren ──────────────────────────────────────────────────────
 const appr = (id, over = {}) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', payload: {event_type: 'APPROACHING', symbol: 'NIFTY', idea_id: `i-${id}`, contract: {underlying: 'NIFTY', option_type: 'CE'}}, ...over});
 
-test('approaching ids: the first payload primes, each notice counts once, lapsed / TEST / other types never count', () => {
-  const st = {};
-  assert.deepEqual(fx.approachingIds([appr('a')], st), []);
-  assert.deepEqual(fx.approachingIds([appr('a'), appr('b')], st), ['b']);
-  assert.deepEqual(fx.approachingIds([appr('a'), appr('b')], st), []);
-  assert.deepEqual(fx.approachingIds([appr('c', {status: 'LAPSED'}), appr('d', {test: true}), appr('e', {payload: {event_type: 'IDEA'}})], st), []);
-  assert.equal(fx.CONFIG.events.APPROACHING.sound, 'chime');
-  assert.equal(fx.CONFIG.events.APPROACHING.banner, false);
-});
-
 test('approaching chime: coalesced (one chime for two notices in 5 s)', () => {
   const coal = {};
   assert.equal(fx.coalesce(coal, 0, 'chime'), true);
   assert.equal(fx.coalesce(coal, 2000, 'chime'), false);                     // a second notice inside the window: no second chime
-});
-
-const M = require(path.join(dashboard, 'desk-model.js'));
-test('T-531 D4 / D12 the AI box keeps its short placeholder; desk-watch keeps no watchlist panel code', () => {
-  const src = fs.readFileSync(path.join(dashboard, 'desk-watch.js'), 'utf8');
-  assert.doesNotMatch(src, /dw-row|paintPanel|trackingView|mia-dw-collapsed|mia-dw-tracked|contractView|indexNoneView|scannerView/);
 });

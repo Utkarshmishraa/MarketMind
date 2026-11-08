@@ -52,7 +52,7 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
     from ideas.alert_budget import ALERTS_CONFIG
     from ideas.ideas import risk_gate
     from ideas.risk_budget_router import current_budget as _budget
-    from ideas.session_outcomes_router import _costs
+    from ideas.session_outcomes_inputs import outcome_costs as _costs
 
     mctx = market_context or mc_mod.shared_context()   # T-966: the one process-wide cache the NIFTY card and watch panel read too
     from ideas.loopback_url import market_data_url, require_loopback

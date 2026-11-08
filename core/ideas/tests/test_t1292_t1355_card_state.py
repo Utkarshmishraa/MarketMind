@@ -10,7 +10,6 @@ import json
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from ideas import desk_ai_router
 from ideas.explain import card_state, idea_evidence, quote_state
 
 CONTRACT = {"tradingsymbol": "SIMTATA26NOV3850CE", "option_type": "CE", "strike": 3850, "expiry": "2026-11-25"}
@@ -60,34 +59,3 @@ class _Repo:
     def decisions_for_date(self, iso_date):
         return []
 
-
-def test_the_explain_route_sends_the_quote_inside_the_card_state(monkeypatch):
-    from ideas.ideas import liquidity
-
-    async def prefetch(contracts, wait=False):
-        return {}                                             # no quote for the contract (the SWIGGY PE case)
-
-    monkeypatch.setattr(liquidity, "prefetch_contract_quotes", prefetch)
-    seen = []
-
-    async def answer_fn(question, evidence, purpose):
-        seen.append((question, evidence))
-        return {"answer": "Why it fired: SIMULATED. Data quality: no live quote for this option right now.",
-                "provider": {"label": "qwen"}}
-
-    async def personal_fn(day=None):
-        return {"available": True, "closed_count": 0}
-
-    app = FastAPI()
-    app.include_router(desk_ai_router.build_router(_Repo(), _Store(), None, answer_fn=answer_fn, personal_fn=personal_fn, inline_wait_s=2.0))
-    c = TestClient(app)
-    assert c.get("/api/ideas/desk/ai/explain", params={"idea_id": "sim-w"}).json()["available"]
-    question, evidence = seen[0]
-    state = evidence["idea"]["card_state"]
-    assert state["entered"] is False and state["quote"] == "missing"
-    assert "quote_now" not in evidence and "card_state.entered" in question and "card_state.quote" in question
-    # the ask route's focus row carries the same card state; no evidence note says SHADOW any more
-    c.post("/api/ideas/desk/ai/ask", json={"question": "what about this one", "idea_id": "sim-w"})
-    ask_evidence = seen[1][1]
-    assert ask_evidence["focus"]["idea"]["card_state"]["quote"] == "missing"
-    assert "shadow" not in json.dumps(ask_evidence).lower()

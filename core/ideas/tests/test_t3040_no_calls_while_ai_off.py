@@ -14,8 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import ai_state
-from ideas import aiad_text, aiad_validation, desk_ai_router, loopback_url
-from ideas.tests.test_desk_ai_router import Repo, Store
+from ideas import aiad_text, aiad_validation, loopback_url
 
 REQ = httpx.Request("POST", "http://ai:8766/v1/intelligence/analyze")
 DOWN = {"purpose": "desk_explain", "runtime": ai_state.RUNTIME_DOWN}
@@ -104,15 +103,6 @@ def test_a_good_answer_ends_the_off_state():
 def test_no_mark_means_no_read_and_no_wait(monkeypatch):
     reads = _model_read(monkeypatch, state="unavailable")
     assert aiad_text.runtime_off() is False and reads == []
-
-
-def test_a_desk_card_read_while_off_says_off_at_once_without_a_generation(posts):
-    aiad_text.note_runtime({"data_quality": DOWN})
-    app = FastAPI()
-    app.include_router(desk_ai_router.build_router(Repo(), Store(), None))
-    body = TestClient(app).get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"}).json()
-    assert body == {"available": False, "reason": ai_state.AI_OFF_TEXT, "label": desk_ai_router.LABEL, "ai_off": True}
-    assert posts == []
 
 
 class _Repo:

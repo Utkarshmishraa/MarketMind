@@ -12,7 +12,7 @@ FILES = sorted(DASHBOARD.glob("*.js")) + sorted(REACT_DESK.glob("*.js*"))
 
 
 def test_no_order_calls_and_lf_endings():
-    assert len(FILES) > 10
+    assert len(FILES) >= 8   # the 7 shared modules and the Desk's own view files
     for path in FILES:
         raw = path.read_bytes()
         assert b"\r\n" not in raw, path.name
@@ -26,8 +26,7 @@ def test_only_the_shared_modules_are_in_the_desk_logic_folder():
     modules moved into the web app and the Orchestrator's dashboard folder is gone."""
     assert not (Path(__file__).resolve().parents[1] / "dashboard").exists()
     names = {p.name for p in DASHBOARD.iterdir()}
-    assert names == {"alerts-fx.js", "desk-ai.js", "desk-day.js", "desk-format.js", "entry-alert-view.js", "desk-model.js", "desk-poll.js",
-                     "desk-quick-view.js", "desk-review.js", "desk-rows.js", "desk-tour.js", "desk-view.js", "desk-watch.js",
-                     "fmt-core.js",   # T-1724: the small formatter split the alert rules and the test-mode hook read
-                     "desk-format-core.js", "size-view.js", "desk-sources.js",   # T-2288: the formatters the Desk list row model (Charts list) reads
-                     "confirmation-view.js"}   # T-2642: the entry card's confirmation block (pure, reads the stored block)
+    # T-3266: the old Desk's own modules (the view, tour, AI note, NIFTY watch, size, against-the-plan, quick view and
+    # confirmation blocks) are deleted with it; what is left is read by Charts, Trades, Backtest and the shell
+    assert names == {"alerts-fx.js", "desk-day.js", "desk-poll.js", "desk-review.js", "desk-rows.js", "fmt-core.js",
+                     "desk-format-core.js"}   # T-3266 round 4: the row model, its formatter and read table went too

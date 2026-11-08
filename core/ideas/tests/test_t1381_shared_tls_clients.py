@@ -84,7 +84,6 @@ def test_a_hanging_peer_ends_at_the_deadline_with_the_old_failure_answer(monkeyp
     from ideas import ops_board
     from ideas.ideas import card_risk
     from ideas.ideas.picks import PicksService
-    from ideas.observed_signals import ObservedSignals
 
     async def hang(request):   # accepts and never answers, ignoring httpx's per-phase timeout
         await asyncio.Event().wait()
@@ -102,9 +101,7 @@ def test_a_hanging_peer_ends_at_the_deadline_with_the_old_failure_answer(monkeyp
     async def reads():
         assert await timed(card_risk.indicators("NIFTY", BOUND)) is None
         assert await timed(picks._http_fetch("/scanner")) is None
-        got = await timed(ObservedSignals(None, engine_url="http://127.0.0.1:8005", timeout=BOUND)._engine_ltp("NIFTY"))
-        assert got == (None, "ENGINE_UNREACHABLE")
         with pytest.raises(asyncio.TimeoutError):   # its caller already maps this to 'did not answer' (T-1216)
             await timed(ops_board._http_get("http://127.0.0.1:8766/x", {}, BOUND))
     asyncio.run(reads())
-    assert len(urls) == 4
+    assert len(urls) == 3   # T-3266: the observed board's engine price read went with the board

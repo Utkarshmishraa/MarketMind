@@ -173,7 +173,6 @@ def test_the_personal_reads_are_private_at_their_new_addresses():
                    "/api/trades/personal/day", "/api/trades/personal/prices",
                    "/api/trades/analytics", "/api/trades/manual-trades",
                    "/api/trades/risk-day", "/api/ideas/risk-day", "/api/ideas/risk-budget",
-                   "/api/ideas/desk/ai/debrief",
                    "/api/ideas/backtest/go-live/presses",   # T-2873: the owner go-live button's press record
                    "/api/ideas/alerts/delivery",   # T-3102: which of the owner's alerts reached his Chrome
                    "/api/ideas/setup-test/form", "/api/ideas/setup-test/setups", "/api/ideas/setup-test/runs",
@@ -187,8 +186,8 @@ def test_the_personal_reads_are_private_at_their_new_addresses():
                     "/api/broker/zerodha/profile", "/api/ideas/personal/summary"]:
         assert classify(address) == "refused", address
     for address in ["/api/ideas/monitor", "/api/ideas/inbox", "/api/ideas/alerts",
-                    "/api/ideas/alerts/history", "/api/ideas/session-outcomes",
-                    "/api/ideas/day-review"]:
+                    "/api/ideas/alerts/history", "/api/ideas/day-review",
+                    "/api/ideas/desk/view"]:   # T-3266: the Desk view (the session outcomes went with the old Desk)
         assert classify(address) == "stripped", address
     # no old spelling is left in the rule (an old prefix would match nothing and hide a gap)
     blob = json.dumps(ROUTES["private"])

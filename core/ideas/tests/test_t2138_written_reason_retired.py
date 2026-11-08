@@ -39,9 +39,6 @@ def test_thin_only_never_reads_the_approval_state():
 
 def test_desk_has_no_written_reason_approve_action():
     web = MIA / "web"
-    model = (web / "lib/desk-logic/desk-model.js").read_text(encoding="utf-8")
-    steps = (web / "components/desk/StepActions.jsx").read_text(encoding="utf-8")
-    hooks = (web / "components/desk/useDeskActions.js").read_text(encoding="utf-8")
-    assert "approval.mode === 'override'" not in model and "Monitor anyway" not in model
-    assert "case 'override'" not in steps and "Override reason" not in steps
-    assert "{note: '', override_reason" not in hooks and "act.id === 'override'" not in hooks
+    assert not (web / "lib/desk-logic/desk-model.js").exists()   # T-3266: the old Desk's row model is deleted
+    # T-3266: the Desk's step buttons and action hook are deleted with the old Desk; the new Desk records nothing
+    assert not (web / "components/desk/StepActions.jsx").exists() and not (web / "components/desk/useDeskActions.js").exists()

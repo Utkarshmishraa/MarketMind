@@ -137,6 +137,7 @@ class MarketClient:
         # the index strip's pause while market-data says the Kite session must be renewed (its Retry-After)
         self._indices_login = LoginBackoff()
         self._indices_login_status = DataStatus.DISCONNECTED
+        self.last_indices: dict[str, Any] | None = None   # T-3266: the last good index answer (fetch_kite_indices)
 
     async def close(self) -> None:
         if self._owns_client:
@@ -262,7 +263,8 @@ class MarketClient:
         else:
             status, note = DataStatus.VALID, "Live"
         provider = str(payload.get("provider") or "KITE")
-        return {
+        # T-3266: the last good answer, kept for the Desk view's index line (read by whoever already reads it: no second request)
+        self.last_indices = answer = {
             # T-2764: gift_nifty = market-data's one GIFT NIFTY estimate (RESEARCH until proven), passed through as is
             **{key: payload[key] for key in ("source", "provider", "indices", "vix", "breadth", "gift_nifty")
                if key in payload},
@@ -278,6 +280,7 @@ class MarketClient:
                 "upstream": f"INSIGHT_DATA / {provider} / {upstream or 'UNLABELLED'}",
             },
         }
+        return answer
 
     async def fetch_insight_options(self, atm_strike: int | None = None, *, symbol: str = "NIFTY") -> dict[str, Any]:
         """Fetch one underlying's option chain from Insight (Kite-backed data service). Returns the raw payload;

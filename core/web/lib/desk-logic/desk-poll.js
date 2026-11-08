@@ -1,65 +1,29 @@
 "use strict";
-// T-389.1 (docs/designs/T-389-orchestrator-desk-redesign.md, section 12): ONE shared poller per source URL.
-// Read-only GETs only: nothing here approves, orders, writes or hides anything.
+// T-389.1 / T-586 / T-1564 / T-1565: the browser's read plumbing the web app's data hub (core/web/lib/data-hub.js, the one
+// leader tab, T-1745) runs. Read-only GETs only: nothing here approves, orders, writes or hides anything.
 //
-// API (window.MIA_DESK_POLL; loaded by index.html before every script that polls):
-//
-//   const stop = deskPoll.subscribe(url, intervalMs, onData, onError, opts?)
-//     url         the source key and, by default, the GET target (getJson below). Subscribers to the SAME url share one
-//                 timer and one in-flight request.
-//     intervalMs  wanted period; the source runs at the SHORTEST period of its subscribers (floor 1000 ms). T-586 push
-//                 first: while the event stream is open, a source an event names (CHANGE_PATHS) runs at least
-//                 PUSH_SAFETY_MS apart (the event re-reads it at once; the poll is only the safety net).
-//     onData(data)    called after every successful load (also with the cached payload, once, when you join a source that
-//                     already has one). A throwing callback never affects the other subscribers.
-//     onError(error)  called after every failed load (optional). The last good payload is NOT re-sent: nothing is inferred.
-//     opts.load(url, {maxAgeMs})  async loader replacing the default GET (use it for a date-dependent query or a custom
-//                     parser). The first subscriber's loader is the source's loader; later ones are ignored.
-//     opts.delayMs    when this subscription starts the source: first load after this delay (default 0 = at once). A later
-//                     subscriber without a delay that joins before that first load starts it at once (T-966).
-//     opts.whileHidden  the source must reach a user who is on another tab (alerts-fx.js CRITICAL stop alerts, the tab
-//                     title). While the tab is hidden it keeps polling ONLY when the event stream is not open; with the
-//                     stream open it polls nothing and an event naming it re-reads it (T-586 follow-up: hidden tabs never
-//                     poll while push works). Default false: hidden = no request at all.
-//     returns stop(): removes this subscriber; the last one out stops the timer. Calling it twice is harmless.
-//
-//   deskPoll.refreshNow(url) -> Promise
-//     loads the source now (also while hidden) and resets its timer. If a request is in flight, ONE follow-up load runs
-//     right after it (never two requests at once) and the promise settles after that follow-up. Unknown url: resolves.
-//
-//   deskPoll.getJson(url) -> Promise<body>  the ONE conditional GET of the Desk and the web app (createReader below):
-//     T-1564 the last ETag + body per url (memory only) sent back as If-None-Match, a 304 = the last body again; T-1565 a
-//     list read whose answer named an X-Delta-Cursor is asked `since=<cursor>` and a delta answer is merged into the kept
-//     body (mergeDelta); a delta against another cursor or a merge that cannot complete is a full reload.
-//   deskPoll.changedUrls(changeEventData) -> the subscribed source urls a T-586 'change' event names (CHANGE_PATHS)
-//   deskPoll.stats() -> {url: {subscribers, requests, errors, paused, intervalMs, notModified}} (diagnostics and tests)
-//   deskPoll.create(env) -> a fresh poller; env = {setTimeout, clearTimeout, document, fetch, reader} (node tests).
-//
-// T-1745: the web app's data hub (core/web/lib/data-hub.js) runs this reader in the one leader tab of the browser; the
-// framed Desk and its postMessage bridge are gone (T-1645).
-//
-// Behaviour:
-//   - no overlapping requests per source; a timer is armed only after the previous load settled;
-//   - document.hidden: sources stop their timers (zero requests; whileHidden ones only while the stream is down); on
-//     visibilitychange back to visible each paused source loads ONCE at once and resumes its period;
-//   - errors back off: period x 2, x 4, ... up to 5 minutes (never shorter than the period); the first success resets it.
+//   createReader(env).getJson(url) -> Promise<body>  the ONE conditional GET of the web app: T-1564 the last ETag + body
+//     per url (memory only) sent back as If-None-Match, a 304 = the last body again; T-1565 a list read whose answer named
+//     an X-Delta-Cursor is asked `since=<cursor>` and a delta answer is merged into the kept body (mergeDelta); a delta
+//     against another cursor or a merge that cannot complete is a full reload.
+//   createEvents(env) -> the ONE event stream (/api/ideas/events) for every listener, retried with back-off.
+//   changedUrls(changeEventData, urls) -> the urls a T-586 'change' event names (CHANGE_PATHS); pushCovered(url) -> whether
+//     an event names that read at all (the hub then polls it only every PUSH_SAFETY_MS while the stream is open).
+// T-3266: the old Desk's own poller (create, its coalescer and visibility pausing) is deleted with the old Desk.
 (function (root) {
-  const MIN_INTERVAL_MS = 1000, MAX_BACKOFF_MS = 300000;
   // T-586 follow-up: the safety poll of an event-covered source while the stream is open (technical value, no market rule)
   const PUSH_SAFETY_MS = 120000;
   // T-586 (docs/ARCHITECTURE.md section 11): which reads a 'change' event makes stale, by URL (the ONE map: the Desk, the web
-  // hub and the Charts list all use it). T-1380: /monitor is re-read on monitor_changed only. T-2144: a recorded
-  // NIFTY context re-reads the NIFTY card; position_changed re-reads the personal positions (the monitor follows with
-  // its own monitor_changed). Unknown types name nothing.
+  // hub and the Charts list all use it). T-1380: /monitor is re-read on monitor_changed only; position_changed re-reads
+  // the personal positions (the monitor follows with its own monitor_changed). Unknown types name nothing.
   const IDEAS = /\/api\/ideas\/list(\/top)?(\?|$)/;
   const CHANGE_PATHS = Object.freeze({
     new_idea: [IDEAS], idea_state_changed: [IDEAS], inbox_changed: [/\/api\/ideas\/inbox(\?|$)/],
     alert_raised: [/\/api\/ideas\/alerts\/history(\?|$)/], alert_acked: [/\/api\/ideas\/alerts\/acks(\?|$)/],
     position_changed: [/\/api\/(trades|ideas)\/personal\/positions(\?|$)/],
     monitor_changed: [/\/api\/ideas\/monitor(\?|$)/],
-    nifty_context_recorded: [/\/api\/ideas\/nifty-context(\?|$)/],   // T-2144: the NIFTY card
-    // T-2616: the server samples observed signals itself and says when a signal or outcome changed
-    observed_changed: [/\/api\/ideas\/observed-signals(\?|$)/]});
+    // T-3266: the Desk's one prepared read was rebuilt (the NIFTY card and the observed board went with the old Desk)
+    desk_view_changed: [/\/api\/ideas\/desk\/view(\?|$)/]});
   const ALL_CHANGE = Object.values(CHANGE_PATHS).flat();
   const pushCovered = url => ALL_CHANGE.some(re => re.test(String(url)));
   function changeType(raw) {
@@ -138,139 +102,6 @@
     return {getJson, notModified: url => (validators.get(String(url)) || {}).notModified || 0};
   }
 
-  function create(env) {
-    const T = env.setTimeout, C = env.clearTimeout, doc = env.document || null;
-    const sources = new Map();
-    const reader = env.reader || createReader(env);
-    let pushHealthy = false;
-    const isHidden = () => Boolean(doc && doc.hidden);
-    const report = e => { try { if (root.console) root.console.error('desk-poll subscriber failed', e); } catch { /* ignore */ } };
-    const safe = (fn, arg) => { if (typeof fn !== 'function') return; try { fn(arg); } catch (e) { report(e); } };
-    const getJson = (url, opts) => reader.getJson(url, opts);
-    const defaultLoad = (url, opts) => getJson(url, opts);
-
-    const basePeriod = src => Math.max(MIN_INTERVAL_MS, Math.min(...[...src.subs].map(s => s.intervalMs)));
-    const period = src => (pushHealthy && src.covered ? Math.max(PUSH_SAFETY_MS, basePeriod(src)) : basePeriod(src));
-    const nextDelay = src => (src.errors ? Math.min(Math.max(MAX_BACKOFF_MS, period(src)), period(src) * 2 ** Math.min(src.errors, 10)) : period(src));
-    const wakes = src => [...src.subs].some(s => s.whileHidden);
-    const pausedByHidden = src => isHidden() && (!wakes(src) || pushHealthy);
-
-    function clear(src) { if (src.timer !== null) { C(src.timer); src.timer = null; } }
-    function schedule(src, ms) {
-      clear(src);
-      if (!src.subs.size || src.inflight) return;
-      if (pausedByHidden(src)) { src.paused = true; return; }
-      src.paused = false;
-      src.timer = T(() => {
-        src.timer = null;
-        if (pausedByHidden(src)) { src.paused = true; return; }
-        run(src);
-      }, ms);
-    }
-    function run(src) {
-      if (src.inflight) { src.again = true; return src.inflight; }
-      clear(src);
-      src.paused = false;
-      src.requests += 1;
-      const once = (async () => {
-        let ok = false, data, error;
-        // maxAgeMs: in the web shell's frame an answer another tab fetched within 80 % of the period is reused
-        try { data = await src.load(src.url, {maxAgeMs: Math.floor(period(src) * 0.8)}); ok = true; } catch (e) { error = e; }
-        if (ok) {
-          src.errors = 0; src.data = data; src.hasData = true;
-          for (const s of [...src.subs]) safe(s.onData, data);
-        } else {
-          src.errors += 1;
-          for (const s of [...src.subs]) safe(s.onError, error);
-        }
-      })();
-      src.inflight = once.then(() => {
-        src.inflight = null;
-        if (src.again && src.subs.size) { src.again = false; return run(src); }
-        src.again = false;
-        schedule(src, nextDelay(src));
-      });
-      return src.inflight;
-    }
-
-    function subscribe(url, intervalMs, onData, onError, opts) {
-      const o = opts || {};
-      url = String(url);
-      let src = sources.get(url);
-      if (!src) {
-        src = {url, subs: new Set(), timer: null, inflight: null, again: false, errors: 0, requests: 0, paused: false,
-          data: undefined, hasData: false, covered: pushCovered(url), load: typeof o.load === 'function' ? o.load : defaultLoad};
-        sources.set(url, src);
-      }
-      const wasIdle = src.subs.size === 0;
-      const sub = {intervalMs: Number(intervalMs) > 0 ? Number(intervalMs) : 15000, onData, onError, whileHidden: Boolean(o.whileHidden)};
-      src.subs.add(sub);
-      if (wasIdle) {
-        const delay = Math.max(0, Number(o.delayMs) || 0);
-        if (src.inflight) { /* a load is running: it re-arms the timer when it settles */ }
-        else if (delay > 0) schedule(src, delay);
-        else if (pausedByHidden(src)) src.paused = true;
-        else run(src);
-      } else {
-        if (src.hasData) Promise.resolve().then(() => { if (src.subs.has(sub)) safe(sub.onData, src.data); });
-        if (src.paused && !pausedByHidden(src)) run(src);           // a whileHidden subscriber joined a paused source
-        // T-966: a subscriber without a delay that joins a source still waiting for its DELAYED first load (alerts-fx.js
-        // subscribes the desk's /monitor with delayMs 1500 and, loaded first from cache, held the desk's first read back
-        // 1.5 s) starts that first load now. Only a never-loaded source: an error backoff or a period is never shortened.
-        else if (!src.requests && !src.inflight && !(Number(o.delayMs) > 0) && !pausedByHidden(src)) run(src);
-      }
-      let done = false;
-      return function unsubscribe() {
-        if (done) return;
-        done = true;
-        src.subs.delete(sub);
-        if (!src.subs.size) { clear(src); src.paused = false; src.again = false; }
-        else if (pausedByHidden(src) && src.timer !== null) { clear(src); src.paused = true; }
-      };
-    }
-    function refreshNow(url, opts) {
-      const src = sources.get(String(url));
-      if (!src || !src.subs.size) return Promise.resolve();
-      // T-586: a paused source loads on return anyway, except one that must reach a hidden user (whileHidden): the
-      // event is its wake-up while the stream replaces its hidden poll
-      if (opts && opts.unlessPaused && pausedByHidden(src) && !wakes(src)) return Promise.resolve();
-      return run(src);
-    }
-    // T-586 'resync': every source with a subscriber loads once now; sources paused by a hidden tab load on return instead
-    function refreshAll() {
-      return Promise.all([...sources.values()].filter(src => src.subs.size && !pausedByHidden(src)).map(run));
-    }
-    function onVisibility() {
-      for (const src of sources.values()) {
-        if (!src.subs.size) continue;
-        if (isHidden()) { if (pausedByHidden(src) && src.timer !== null) { clear(src); src.paused = true; } }
-        else if (src.paused) run(src);                              // one immediate refresh on return
-      }
-    }
-    if (doc && typeof doc.addEventListener === 'function') doc.addEventListener('visibilitychange', onVisibility);
-    /** T-586 follow-up: the event stream opened (true) or went away (false): covered sources stretch or come back. */
-    function setPushHealthy(healthy) {
-      healthy = Boolean(healthy);
-      if (healthy === pushHealthy) return;
-      pushHealthy = healthy;
-      for (const src of sources.values()) {
-        if (!src.subs.size || src.inflight) continue;
-        if (src.paused && !pausedByHidden(src)) { run(src); continue; }   // stream down: a hidden whileHidden source polls again
-        if (src.timer !== null || src.paused) schedule(src, nextDelay(src));
-      }
-    }
-    function stats() {
-      const out = {};
-      for (const src of sources.values()) {
-        out[src.url] = {subscribers: src.subs.size, requests: src.requests, errors: src.errors, paused: src.paused,
-          intervalMs: src.subs.size ? period(src) : null, notModified: reader.notModified(src.url)};
-      }
-      return out;
-    }
-    const urls = () => [...sources.keys()].filter(u => sources.get(u).subs.size);
-    return {subscribe, refreshNow, refreshAll, stats, getJson, setPushHealthy,
-      changedUrls: raw => changedUrls(raw, urls()), pushHealthy: () => pushHealthy};
-  }
 
   // ── T-586: the ONE Orchestrator event stream of the page (docs/ARCHITECTURE.md section 11) ─────────────────────────────
   // An event only says WHAT changed; the data still comes from the polls above (refreshNow), so there is no second fetch
@@ -386,26 +217,8 @@
     return {on, state, stats, facade, close};
   }
 
-  // T-586 coalescing: add(keys) collects keys; ONE run(Set of keys) fires delayMs after the FIRST add of a burst (a fixed
-  // window, so a steady stream of events still refreshes every delayMs instead of never). env = {setTimeout, clearTimeout}.
-  function coalescer(run, delayMs, env) {
-    const T = env.setTimeout, C = env.clearTimeout, keys = new Set();
-    let timer = null;
-    function flush() {
-      if (timer !== null) { C(timer); timer = null; }
-      if (!keys.size) return;
-      const batch = new Set(keys); keys.clear();
-      try { run(batch); } catch (e) { try { if (root.console) root.console.error('desk events refresh failed', e); } catch { /* ignore */ } }
-    }
-    function add(list) {
-      for (const k of list || []) if (k != null) keys.add(k);
-      if (keys.size && timer === null) timer = T(flush, Math.max(0, Number(delayMs) || 0));
-    }
-    function cancel() { if (timer !== null) { C(timer); timer = null; } keys.clear(); }
-    return {add, flush, cancel, pending: () => new Set(keys)};
-  }
 
-  const api = {create, createReader, createEvents, coalescer, mergeDelta, changedUrls, pushCovered,
+  const api = {createReader, createEvents, mergeDelta, changedUrls, pushCovered,
     CHANGE_PATHS, EVENTS_PATH, PUSH_SAFETY_MS};
   module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -12,14 +12,12 @@ sizes a card (D-006 / alert-flow audit). Pure: ``build`` reads files only; GET /
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 from pathlib import Path
 from typing import Any, Iterable
 
 import yaml
-from fastapi import APIRouter, HTTPException
 
 _log = logging.getLogger(__name__)
 MIA = Path(__file__).resolve().parents[1]
@@ -228,29 +226,3 @@ def build(basis_path: Path | None = None, root: Path | None = None, validation_p
             "note": "Information only: never a gate; no verdict hides, blocks or sizes an idea card (D-006)."}
 
 
-# T-2248 (perf sweep 30 Oct: family-evidence 0.85 s in the session probe): every read re-parsed the basis and globbed and
-# decoded every study report in the repo, although they change only with a deploy or a research run. The built answer
-# is now kept (read_flights.KeptAnswers): an edit of the basis or validation file is read at once; a new or changed
-# study report shows within KEEP_SECONDS (served while one background build replaces it up to SERVE_STALE_SECONDS, then
-# built while the read waits). Information only (never a gate, D-006); technical windows, no trading value.
-KEEP_SECONDS = 300.0
-SERVE_STALE_SECONDS = 3600.0
-
-
-def build_router(basis_path: Path | None = None, root: Path | None = None) -> APIRouter:
-    from ideas import clock as clk
-    from ideas.read_flights import KeptAnswers, file_stamp
-    router = APIRouter()
-    kept = KeptAnswers(lambda: clk.monotonic(), lambda: KEEP_SECONDS, lambda: SERVE_STALE_SECONDS, 1,
-                       on_error=lambda exc: _log.warning("family_evidence_rebuild_failed error=%s", exc))
-
-    @router.get("/api/ideas/family-evidence")
-    async def family_evidence():
-        try:
-            hard = file_stamp(Path(basis_path or BASIS_PATH), VALIDATION_PATH)
-            return (await kept.read("evidence", hard, None, lambda: asyncio.to_thread(build, basis_path, root)))[1]
-        except BasisError as exc:
-            _log.warning("family_evidence_unavailable error=%s", exc)
-            raise HTTPException(503, f"Family evidence unavailable: {exc}") from exc
-
-    return router

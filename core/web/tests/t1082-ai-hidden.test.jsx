@@ -28,14 +28,6 @@ describe('T-1082 hide AI for a demo', () => {
     expect(row).toMatchObject({name: 'Hide AI for a demo', selected: 'off', writable: true, state: 'off'});
   });
 
-  it('the Desk draws no AI note card while hidden, and draws it otherwise', async () => {
-    const {caseCards} = await import('../components/desk/deskCards');
-    const row = {key: 'fixture', kind: 'ended', alerts: [], src: {}, test: true};
-    const base = {T: null, steps: [], test: true, isAcked: () => false, aiCore: null};
-    expect(caseCards(row, base).some(c => c.id === 'ai')).toBe(true);
-    expect(caseCards(row, {...base, aiHidden: true}).some(c => c.id === 'ai')).toBe(false);
-  });
-
   it('the Dashboard research drawer drops a model\'s answer and the AI library link; fixed rule text stays', async () => {
     const {DrawerBody} = await import('../components/dashboard/ResearchDrawer.jsx');
     const model = {answer: 'A model wrote this.', answer_source: 'model', model: 'qwen3:8b', local: true, results: []};

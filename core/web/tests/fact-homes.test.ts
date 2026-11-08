@@ -267,10 +267,10 @@ describe('fact registry (lib/fact-homes.json)', () => {
   });
   it('covers every fact of design sections 3 and 8.1', () => {
     const must = ['index-price', 'index-day', 'session-state', 'kite-state', 'data-freshness', 'open-risk', 'trade-risk', 'net-today',
-      'room-today', 'cash', 'ideas-ready', 'idea-levels', 'trade-levels', 'open-alerts', 'alert-history', 'option-walls', 'news-stories',
+      'ideas-ready', 'idea-levels', 'trade-levels', 'open-alerts', 'alert-history', 'option-walls', 'news-stories',
       'events', 'sectors-movers', 'backtest-families', 'past-results', 'strategies-register', 'services',
       'jobs', 'ban-list-load', 'storage', 'ai-state', 'evening-notes', 'readiness', 'previous-day-range', 'chart-high-low', 'idea-outcomes',
-      'paper-results', 'strike-context', 'kite-login', 'service-restart'];
+      'paper-results', 'kite-login', 'service-restart'];   // T-3266: room-today and strike-context went with the old Desk; nifty-plan with the Dashboard card
     expect(FACTS.map(f => f.id)).toEqual(expect.arrayContaining(must));
   });
   it('points every computed fact at a function its module defines', () => {
@@ -288,7 +288,7 @@ describe('fact registry (lib/fact-homes.json)', () => {
 
 // T-2509 W: a fact computed on the server names its backend function; the web module is only its reader
 describe('server-computed facts (T-2509: one computation, on the server)', () => {
-  const SERVED = ['readiness', 'readiness-checks', 'kite-health', 'ban-list-health', 'data-freshness', 'room-today',
+  const SERVED = ['readiness', 'readiness-checks', 'kite-health', 'ban-list-health', 'data-freshness',
     'net-today', 'kite-check'];   // owner 8 Nov 2026: the Trades totals and the check against Kite, the trades service's
   it('name an existing backend module and the function that computes them', () => {
     for (const id of SERVED) {
@@ -456,8 +456,6 @@ async function kpiStrips(): Promise<Record<string, Array<{label: string}>>> {
   const out: Record<string, Array<{label: string}>> = {};
   const {dashboardKpis} = await import('../components/dashboard/template.js');
   out['/dashboard'] = dashboardKpis({});
-  const {deskKpis} = await import('../components/desk/desk-kpis.js');
-  out['/orchestrator'] = deskKpis({lanes: []}, {}, Date.parse('2026-10-30T10:00:00+05:30'));
   const {totalsKpis} = await import('../lib/trade-totals.js');
   out['/personal-trades'] = totalsKpis(null, {loading: true});
   const {holdingsKpis} = await import('../components/portfolio/holdings-template.jsx');

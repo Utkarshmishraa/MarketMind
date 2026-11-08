@@ -295,7 +295,7 @@
     },
     {
      "id": "DESKW-03",
-     "sel": "[data-testid=\"react-desk\"]"
+     "sel": "[data-testid=\"desk-view\"]"
     },
     {
      "id": "DESKW-03b",
@@ -355,27 +355,37 @@
    "items": [
     {
      "id": "DESK-01",
-     "sel": "[data-testid=\"react-desk\"]"
+     "sel": "[data-testid=\"desk-view\"]"
     },
     {
      "id": "DESK-14",
-     "sel": "role=group[name=\"Live or TEST data\"]"
+     "sel": "role=group[name=\"Live or TEST data\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-18",
-     "sel": "data-testid=desk-help-open"
+     "sel": "data-testid=desk-help-open",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-20",
-     "sel": "data-testid=desk-review-open"
+     "sel": "data-testid=desk-review-open",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-22",
-     "sel": "[data-testid=\"react-desk\"] [data-kpi=\"decide\"]"
+     "sel": "[data-testid=\"react-desk\"] [data-kpi=\"decide\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-24",
-     "sel": "[data-testid=\"react-desk\"] [data-kpi=\"nifty\"]"
+     "sel": "[data-testid=\"react-desk\"] [data-kpi=\"nifty\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-26",
@@ -385,7 +395,9 @@
     },
     {
      "id": "DESK-57",
-     "sel": "[data-testid=\"react-desk\"] [data-kpi=\"watch\"]"
+     "sel": "[data-testid=\"react-desk\"] [data-kpi=\"watch\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-38",
@@ -395,7 +407,9 @@
     },
     {
      "id": "DESK-38b",
-     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"decide\"]"
+     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"decide\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-38e",
@@ -405,7 +419,9 @@
     },
     {
      "id": "DESK-58",
-     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"done\"]"
+     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"done\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-38c",
@@ -421,15 +437,17 @@
     },
     {
      "id": "DESK-38f",
-     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"watch\"]:has-text(\"Being tested on paper\")"
+     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"watch\"]:has-text(\"Being tested on paper\")",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-40",
-     "sel": "[data-testid=\"desk-row\"]"
+     "provenBy": "../t3266-desk-view.test.jsx"
     },
     {
      "id": "DESK-43",
-     "sel": "[data-testid=\"desk-case\"]"
+     "provenBy": "../t3266-desk-view.test.jsx"
     },
     {
      "id": "DESK-06",
@@ -439,31 +457,45 @@
     },
     {
      "id": "DESK-09",
-     "provenBy": "../t2516-desk-states.test.jsx"
+     "sel": "[data-testid=\"react-desk\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-10",
-     "provenBy": "../t2516-desk-states.test.jsx"
+     "sel": "[data-testid=\"react-desk\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-13",
-     "provenBy": "../t2516-desk-states.test.jsx"
+     "sel": "[data-testid=\"react-desk\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-17",
-     "provenBy": "t1607-react-desk-keys.spec.ts"
+     "sel": "[data-testid=\"react-desk\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-21",
-     "provenBy": "../t2516-desk-states.test.jsx"
+     "sel": "[data-testid=\"react-desk\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-28",
-     "provenBy": "../t2516-desk-states.test.jsx"
+     "sel": "[data-testid=\"react-desk\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-31",
-     "provenBy": "../t2516-desk-states.test.jsx"
+     "sel": "[data-testid=\"react-desk\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-41",
@@ -473,7 +505,9 @@
     },
     {
      "id": "DESK-42",
-     "provenBy": "t1607-react-desk-keys.spec.ts"
+     "sel": "[data-testid=\"react-desk\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-02",
@@ -504,46 +538,30 @@
      "id": "DESK-15",
      "sel": "role=button[name=\"Refresh now\"]",
      "absent": true
-    }
-   ]
-  },
-  {
-   "page": "Desk help",
-   "desk": true,
-   "path": "/orchestrator",
-   "steps": [
-    {
-     "click": "data-testid=desk-help-open"
-    }
-   ],
-   "items": [
+    },
     {
      "id": "DESK-18b",
-     "sel": "[data-testid=\"desk-help\"]"
+     "sel": "[data-testid=\"desk-help\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-19",
-     "provenBy": "t1607-react-desk-keys.spec.ts"
+     "sel": "[data-testid=\"react-desk\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-42b",
-     "sel": "[data-testid=\"desk-help\"] dl"
-    }
-   ]
-  },
-  {
-   "page": "Desk review",
-   "desk": true,
-   "path": "/orchestrator",
-   "steps": [
-    {
-     "click": "data-testid=desk-review-open"
-    }
-   ],
-   "items": [
+     "sel": "[data-testid=\"desk-help\"] dl",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
+    },
     {
      "id": "DESK-54b",
-     "sel": "role=navigation[name=\"Review sections\"] >> role=button[name=\"Alert history\"]"
+     "sel": "role=navigation[name=\"Review sections\"] >> role=button[name=\"Alert history\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     }
    ]
   },

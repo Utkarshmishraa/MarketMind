@@ -1,7 +1,6 @@
 import {test, expect} from './support/test';
 import {mockShell} from './support/shell-fixtures';
-import {openNew, readyNew, startDeskFixture, unfoldAll} from './support/react-desk';
-import stock from '../fixtures/t2082-oct27-stock.json';
+import {deskView, openNew, readyNew, startDeskFixture} from './support/react-desk';
 const routes = ['/dashboard', '/orchestrator', '/personal-trades', '/market-insight', '/chart', '/news', '/backtesting', '/system', '/portfolio', '/system?tab=ai'];
 for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080]]) {
   test.describe(`${width}x${height}`, () => {
@@ -9,25 +8,18 @@ for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080
     test('T-2086 selecting a Desk row below the fold reveals its case without panning the header', async ({page}) => {
       const fx = await startDeskFixture();
       try {
-        const items = Array.from({length: 80}, (_, i) => ({...stock, event_id: `scroll-stock-${i}`,
-          payload: {...stock.payload, idea_id: `scroll-idea-${i}`}}));
-        await openNew(page, fx, {fixedTime: new Date('2026-10-27T11:05:00+05:30'), override: u => u.pathname.endsWith('/monitor')
-          ? {...fx.snapshot, active: [], waiting: [], alerts: [], queue: {items, held: [], blocked: [], hard_to_exit: [], notices: [], watch: []}} : undefined});
-        if (width === 384) {
-          await page.getByTestId('desk-phone-tabs').locator('[data-tab="watch"]').click();   // the Ready - verified / Being tested on paper / Done today tabs
-          await unfoldAll(page);   // the phone folds the Watch only section
-        }
-        // owner 5 Nov 2026: these held stock cards are all under Being tested on paper, which starts folded everywhere, so
-        // no row is visible until it is unfolded (readyNew waits for a visible row)
-        await page.waitForSelector('[data-testid="desk-list"] section[data-lane="watch"]', {timeout: 30_000});
-        await unfoldAll(page);
+        // T-3266: 80 SIMULATED watch rows of the one Desk view
+        fx.view = deskView(Array.from({length: 80}, (_, i) => ({key: `idea:scroll-${i}`, band: 'watch' as const, group: 'stock',
+          label: `Buy STOCK${i} (SIMULATED)`, status: 'Watch', kind: 'idea', at: null, why: null,
+          numbers: [{name: 'Entry', value: '100.00'}, {name: 'Stop', value: '95.00'}]})));
+        await openNew(page, fx, {fixedTime: new Date('2026-10-27T11:05:00+05:30')});
         await readyNew(page);
-        const row = page.locator('[data-asset="stock"] > section[data-lane="watch"] [data-testid="desk-row"]').last();
+        const row = page.locator('[data-testid="desk-band-watch"] [data-testid="desk-row"]').last();
         await row.scrollIntoViewIfNeeded();
         const key = await row.getAttribute('data-key');
-        await row.click();
-        await expect(page.getByTestId('desk-case')).toHaveAttribute('data-case', key!);
-        await expect(page.getByTestId('case-line1')).toBeInViewport();
+        await row.locator('button.ui-side-item').click();
+        await expect(page.getByTestId('desk-case')).toHaveAttribute('data-key', key!);
+        await expect(page.getByTestId('desk-case')).toBeInViewport();
         await expect(page.getByTestId('shell-header')).toBeInViewport();
         expect(await page.getByTestId('shell-header').evaluate(n => n.getBoundingClientRect().top)).toBeGreaterThanOrEqual(0);
       } finally { await fx.close(); }

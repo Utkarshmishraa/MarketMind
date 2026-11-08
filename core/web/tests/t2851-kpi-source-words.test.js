@@ -12,28 +12,22 @@ const TEXT_FIELDS = ['source', 'reason', 'change', 'help', 'unit'];
 
 async function strips() {
   const {dashboardKpis} = await import('../components/dashboard/template.js');
-  const {deskKpis} = await import('../components/desk/desk-kpis.js');
   const {totalsKpis} = await import('../lib/trade-totals.js');
   const {holdingsKpis} = await import('../components/portfolio/holdings-template.jsx');
   const {optionsKpis} = await import('../components/market-insight/options-model.js');
   const {chartKpis} = await import('../components/chart/chart-kpis.js');
   const {newsKpis} = await import('../components/ai/news/news-screens.ts');
-  const lanes = {open: [], carried: [], closedToday: [], earlier: []};
   const day = {day_net: {value: -1200, legs: 2, gross: -900, charges: 300, source: 'config/costs.yaml charges on Kite fills', as_of: '2026-11-05T09:04:00+05:30'},
     kept_today: {state: 'OK', best: 2000, given_back: 800, kept_pct: 60, trades_since: 1, best_at: '2026-11-05T09:01:00+05:30'}};
   const kite = {valued: [{}], allocation: [{}], total: 100000, pnl: -500, pnlPct: -0.5, dayPct: 0.4, dayRs: 400, excluded: 0};
   const oi = {timestamp: '2026-11-05T09:04:00+05:30', atm_strike: 24400, expiry: '2026-11-11', pcr: 1.1,
     walls: {support_strike: 24000, support_strength: 'STRONG', resistance_strike: 25000, resistance_strength: 'WEAK'},
     straddle: {combined_premium: 210, decay_pct: 3, status: 'OK', atm_strike: 24400}};
-  const phase = {id: 'pre', beforeOpen: true, foOpen: '09:15', foOpenAt: Date.parse('2026-11-05T09:15:00+05:30')};
   const story = {key: 'a', publishedAt: '2026-11-05T08:30:00+05:30'};
   return {
     Dashboard: [dashboardKpis({}),
       dashboardKpis({breadth: {advances: 30, declines: 20, quoted: 50}, sectors: [{label: 'Banks', avg: 1}], trend: {value: 'Up'},
         news: {available: true, count: 1, named: ['INFY'], symbols: ['INFY']}, indexAsOf: '2026-11-05T09:04:00+05:30'})],
-    Desk: [deskKpis({lanes: []}, {}, NOW), deskKpis({lanes: [], phase}, {}, NOW),
-      deskKpis({lanes: [], phase: {id: 'live'}}, {monitor: {alert_stats: {}}, watch: {}, at: {monitor: NOW, watch: NOW}}, NOW),
-      deskKpis({lanes: [], phase: {id: 'live'}}, {monitor: {}, err: {watch: 'timeout'}, at: {monitor: NOW}}, NOW)],
     Trades: [totalsKpis(null, {loading: true}),
       totalsKpis({state: 'ok', today: {net: -1200, open: null, trades: 2, won: 1, lost: 1, label: 'Thu 5 Nov', is_today: false,
         help: 'Thu 5 Nov close'}, week: {net: null, trades: 3, help: '1 trade this week has no net yet (fills not read).'}}),

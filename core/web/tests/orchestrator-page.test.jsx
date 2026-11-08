@@ -20,8 +20,8 @@ describe('Desk page: one title (T-389.15), the React Desk and no frame (T-1645)'
     expect(visibleText).not.toMatch(/Orchestrator/);
     expect(html).not.toMatch(/standalone/i);
   });
-  it('is the React Desk (its server render is the loading line), never a frame', () => {
-    expect(html).toContain('data-desk="new"');
+  it('is the Desk view (T-3266; its server render is the loading line), never a frame', () => {
+    expect(html).toContain('data-desk="view"');
     expect(html).toContain('data-testid="desk-loading"');
     expect(html).not.toMatch(/<iframe|orchestrator-ui/);
   });

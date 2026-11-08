@@ -9,7 +9,6 @@ import {closingAuctionNote, phaseOf} from '../lib/session-phase.js';
 import * as kiteWords from '../lib/kite-state.js';
 import {kiteItem} from '../lib/readiness.js';
 import {servedReadiness} from './support/served-readiness.js';
-import {accountCash} from '../lib/account-cash.js';
 import {monitorSymbols, storiesAbout, storySymbols} from '../lib/story-match.js';
 import {banListState} from '../lib/ban-list.js';
 import {candleSession} from '../lib/market-day.js';
@@ -33,10 +32,6 @@ describe('M5 one number format: half up and binary-safe, the true minus sign', (
     expect(moveText(-1.1)).toBe('▼ −1.10%');
     expect(percentOf(0.523)).toBe('52%');
     expect(fixed(null)).toBe('—');
-  });
-  it('Desk Review uses them: the actual R of an exit rounds half up with the true minus sign', () => {
-    const lines = review.outcomeExitLines({exit_reason: 'T1', r_multiple: 1.005, net_rupees_1_lot: -625.4});
-    expect(lines[0].v).toBe('T1 · +1.01 R · ₹ −625 after costs');
   });
 });
 
@@ -94,17 +89,6 @@ describe('M1 / T-2514 one Kite state behind the header, Health and Kite and acco
     // the broker body only adds the Kite tab's details: no key saved, the login time
     expect(kiteTabView({item: kiteItem(header({state: 'unconfigured', level: 'act'}).header), status: {hasApiKey: false}, now}).code)
       .toBe('NOT_CONFIGURED');
-  });
-});
-
-describe('M14 one account cash reader', () => {
-  it('reads the risk budget and the risk-day account block alike', () => {
-    const budget = {live_cash: null, capital: {live_cash: 41250, live_cash_as_of: '2026-10-08T04:00:00Z', base: 50000, as_of: '2026-10-08T03:46:00Z', opening_balance: 52000}};
-    expect(accountCash(budget)).toMatchObject({cash: 41250, cashAsOf: '2026-10-08T04:00:00Z', base: 50000, baseAsOf: '2026-10-08T03:46:00Z', openingBalance: 52000});
-    expect(accountCash({live_cash: '41250', live_cash_as_of: 'X'})).toMatchObject({cash: 41250, cashAsOf: 'X'});
-    expect(accountCash({unavailable: 'Kite margins not read'})).toMatchObject({cash: null, cashReason: 'Kite margins not read'});
-    expect(accountCash({unavailable: {live_cash: 'no login'}}).cashReason).toBe('no login');
-    expect(accountCash(null)).toMatchObject({read: false, cash: null});
   });
 });
 

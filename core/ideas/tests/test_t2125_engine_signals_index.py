@@ -20,10 +20,9 @@ def test_observed_signal_reads_find_the_observed_rows_through_an_index(tmp_path)
     conn = sqlite3.connect(tmp_path / "decisions.sqlite3")
     conn.executescript(signal_router._SCHEMA)
     conn.executescript(observed_signals._OUTCOME_SCHEMA)
-    families = _plan(conn, "SELECT signal_id, payload_json FROM engine_signals WHERE status='observed'")
     unsettled = _plan(conn, "SELECT DISTINCT session FROM engine_signals WHERE status='observed' AND signal_id NOT IN "
                             "(SELECT signal_id FROM observed_signal_outcomes WHERE status IN ('COMPLETE','INVALID_RISK')) "
                             "ORDER BY session")
     conn.close()
-    for plan in (families, unsettled):
+    for plan in (unsettled,):   # T-3266: the board's family read went with the board
         assert "engine_signals_status" in plan and "SCAN engine_signals" not in plan, plan

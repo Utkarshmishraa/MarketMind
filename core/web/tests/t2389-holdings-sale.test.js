@@ -4,20 +4,9 @@
 // (JPL: 6 held at 1119, sold at 1420). Old code: NO STOP + REVIEW READY on the row, and "6 shares" on Holdings.
 import { describe, expect, it } from 'vitest';
 import { mapKiteHoldings, soldText } from '../components/portfolio/model.js';
-import DESK_FMT from '../lib/desk-logic/desk-format.js';
 
-const SALE = { id: 'de2f56b38fe9', tradingsymbol: 'JPL', name: 'JPL', kind: 'EQUITY', product: 'CNC', side: 'BUY',
-  close_kind: 'SOLD_FROM_HOLDINGS', entry_at: null, exit_at: '2026-10-29T04:45:00+00:00', carried: true, stop: null,
-  gross_since_entry: 1806, net_since_entry: 1790.12,
-  review: { verdict: 'NOT_A_TRADE', broken: [], checks: [{ id: 'holdings', label: 'Sale from your holdings', status: 'N/A',
-    detail: 'shares you held, sold today: no trade entry, stop or plan to check' }], learn: 'A sale from your holdings: no trade rules apply.' } };
-
-describe('T-2389 a sale from holdings on the Desk', () => {
-  it('is a closed sale, never a rule review to do (the Trades row word is the trades service view)', () => {
-    expect(DESK_FMT.reviewLines(SALE.review).badge).toEqual({ text: 'SOLD FROM HOLDINGS', tone: 'mute' });
-  });
-});
-
+// The closed row word "sold from holdings" is the trades service's (core/trades/view_parts.py closed_row, tested in
+// core/trades/tests/test_trades_view.py); the Desk and the old Trades readers are deleted (owner 8-9 Nov 2026).
 describe('T-2389 Holdings: sold, not settled', () => {
   it('counts only the shares held and says when the sold ones settle', () => {
     const { valued } = mapKiteHoldings([{ symbol: 'JPL', exchange: 'NSE', quantity: 0, soldQuantity: 6, soldSettlesOn: '2026-10-30',
