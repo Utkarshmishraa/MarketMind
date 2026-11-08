@@ -2,7 +2,8 @@
 (ETERNAL 345 CE card "buy above 14.75, stop 11.95" activated at 9.00; SWIGGY 175 PE 7.90 / 5.85 -> 5.55; ICICIBANK
 1400 CE 28.40 / 22.60 -> 23.05). Root cause: an entry event id is idea + stage + bar time without its price
 (lifecycle.event_id_for) and IdeaStore.history_check compared ids only, so a re-run over a revised premium bar that
-derived other levels was accepted as the same history and the activation used levels the trader never saw.
+derived other levels was accepted as the same history and the activation used levels the trader never saw. Now the
+levels are part of the identity: a re-run with other levels is a conflict and the stored idea stays as recorded.
 Ideas, contracts, prices and times are SIMULATED (fixed clock via ``at``); no Kite, no network, no orders. The
 two-run tests fail on the code before the change."""
 from __future__ import annotations
@@ -42,16 +43,13 @@ def test_a_rerun_with_other_levels_never_activates_silently(store, monkeypatch):
     _save(store, _eternal(REVISED, activated="09:45"), when="09:46")   # same idea id, same IDEA bar time
     assert first.idea_id in store.last_save["conflicts"]               # old: OK, the ACTIVATED at 9.00 appended
     rows = _rows(store)
-    assert not [r for r in rows if r["status"] == "PENDING_APPROVAL"]   # old: ACTIVATED at 9.00 approvable
-    assert not [r for r in rows if r["payload"]["event_type"] == "ACTIVATED"]
-    notice = [r for r in rows if r["payload"]["event_type"] == LEVELS_CORRECTED_EVENT]
-    assert len(notice) == 1 and notice[0]["status"] == "ALERT_ONLY"     # visible notice, never approvable
-    assert "entry ₹9, stop ₹7.20" in notice[0]["message"]
-    assert next(r for r in rows if r["event_id"] == card["event_id"])["status"] == "LAPSED"
+    assert not [r for r in rows if r["payload"]["event_type"] == "ACTIVATED"]   # old: ACTIVATED at 9.00 approvable
+    assert not [r for r in rows if r["payload"]["event_type"] == LEVELS_CORRECTED_EVENT]   # kept as recorded
+    assert next(r for r in rows if r["event_id"] == card["event_id"])["status"] == "PENDING_APPROVAL"
     with store.connect() as conn:
         stored = conn.execute("SELECT price FROM idea_events WHERE event_id=?", (card["event_id"],)).fetchone()
         status = conn.execute("SELECT status FROM ideas WHERE idea_id=?", (first.idea_id,)).fetchone()
-    assert stored["price"] == 14.75 and status["status"] == "WITHDRAWN"   # the sent card stays as recorded
+    assert stored["price"] == 14.75 and status["status"] == "PENDING"   # the sent card stays as recorded
 
 
 def test_a_rerun_with_the_same_levels_extends_the_idea(store, monkeypatch):

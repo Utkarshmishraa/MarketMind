@@ -71,20 +71,6 @@ def test_profiles_equal_the_old_algorithm_on_every_day():
         assert (got.avg if got else None) == want
 
 
-def test_a_run_of_sessions_groups_the_series_once(monkeypatch):
-    """Old code: simulate_options regrouped the whole 5m series for every session it simulated."""
-    bars = _five_minute()
-    days = sorted({b.session for b in bars})
-    params = {"relative_volume": {"sessions": 5, "min_sessions": 3}}
-    grouped = []
-    real = rvol._by_session
-    monkeypatch.setattr(rvol, "_by_session", lambda h: grouped.append(1) or real(h))
-    got = rvol.profiles_for(bars, days, params)
-    assert len(grouped) == 1
-    assert {d: (p.avg if p else None) for d, p in got.items()} == {d: _reference_profile(bars, d, 5, 5, 3) for d in days}
-    assert rvol.profiles_for(bars, days, {}) == {d: None for d in days}   # no configuration: unknown
-
-
 def test_a_second_pass_over_the_same_sessions_converts_no_bar(monkeypatch):
     """Old code: every call converted every earlier bar's time to its IST slot again (here 600 conversions)."""
     bars = _five_minute()
@@ -97,26 +83,6 @@ def test_a_second_pass_over_the_same_sessions_converts_no_bar(monkeypatch):
     changed = bars[:-1] + [Bar(bars[-1].ts, 1, 1, 1, 1, 5.0)]   # a corrected bar is a new session key
     rvol.build_slot_profile(changed, date(2026, 10, 20), 5, 7, 3)
     assert len(calls) == 75
-
-
-def test_the_fast_pass_profile_is_reused_until_the_earlier_bars_change(monkeypatch):
-    """Old code: IdeasService._volume_profile regrouped the 7-day series on every fast pass."""
-    bars = _five_minute()
-    today = date(2026, 10, 19)
-    params = {"relative_volume": {"sessions": 5, "min_sessions": 3}}
-    memo = rvol.PriorProfiles()
-    first = memo.profile(1, bars, today, params)
-    assert first.avg == _reference_profile(bars, today, 5, 5, 3)
-    grouped = []
-    real = rvol._by_session
-    monkeypatch.setattr(rvol, "_by_session", lambda h: grouped.append(1) or real(h))
-    today_bar = Bar(datetime(2026, 10, 19, 15, 25, tzinfo=IST), 1, 1, 1, 1, 9.0)
-    assert memo.profile(1, bars + [today_bar], today, params) is first   # a bar of today changes nothing
-    assert grouped == []
-    earlier = [b for b in bars if b.session < today]
-    assert memo.profile(1, earlier[1:] + [b for b in bars if b.session >= today], today, params) is not first
-    assert memo.profile(1, bars, today, {"relative_volume": {"sessions": 4, "min_sessions": 3}}) is not first
-    assert len(grouped) == 2
 
 
 def test_daily_contexts_are_built_once_for_unchanged_bars(monkeypatch):

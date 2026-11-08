@@ -239,17 +239,16 @@ def _real_option_ctx(monkeypatch, captured, pick):
 
     seen = []
 
-    def staged(ctx, u, prev, bars, contracts, option_bars, profile, **_market):   # T-1006: + market_bars
-        seen.append((bars[0].session, sorted(c.tradingsymbol for c in contracts)))
+    def probe(ctx, u, session, bars, sessions_bars, sessions, prev, interval, contracts, option_bars, not_ready):
+        seen.append((session, sorted(c.tradingsymbol for c in contracts)))
         option_bars(pick(contracts))                                           # the rule's own pick asks for premium
         return []
 
     monkeypatch.setattr(engine, "nse_symbol", lambda underlying, config: underlying)
     monkeypatch.setattr(engine, "daily_contexts", lambda symbol, bars: [SimpleNamespace(session=b.session) for b in bars])
     monkeypatch.setattr(engine, "_has_file", lambda cache, tradingsymbol: tradingsymbol in premium)
-    monkeypatch.setattr(engine, "_volume_profile", lambda *a: None)
-    monkeypatch.setattr(engine, "_staged_ideas", staged)
-    ctx = SimpleNamespace(cache=Cache(), config={}, families={"STAGED_BREAKOUT"}, horizon=1, params={}, model={})
+    monkeypatch.setattr(engine, "trial_day_ideas", probe)                     # an option family's per-session call
+    ctx = SimpleNamespace(cache=Cache(), config={}, families=set(), horizon=1, params={}, model={})
     return ctx, seen
 
 

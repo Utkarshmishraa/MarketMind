@@ -1,7 +1,7 @@
 "use strict";
 // T-2288: the Desk formatters the list's row model (desk-rows.js) needs, split out of desk-format.js the way T-1724 split
-// fmt-core.js, so the Charts page (components/chart/desk-list.js -> desk-rows.js) no longer downloads the whole Desk
-// formatting file (plain-words layer, copy helper, backtest stats, AI chip, served-session walk) for these helpers.
+// fmt-core.js, so a reader of desk-rows.js does not download the whole Desk formatting file for these helpers (T-3266:
+// the Charts rail that read it is gone with the old chart page).
 // desk-format.js reads these bindings from here (never a copy) and re-exports them, so its API is unchanged. Pure
 // functions only: no DOM, fetch or storage. Decision support only: nothing here sizes, approves or orders anything.
 (function () {

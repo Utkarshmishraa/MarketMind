@@ -57,13 +57,12 @@ IMPLEMENTATION_FILES = (
     "shared/contracts/engine_bars.py",   # T-2988 / T-3248: the one 1m -> N-minute resampler data.resample and the rules call
     "shared/contracts/indicators.py", "shared/contracts/kite_names.py", "shared/contracts/session_date.py",
     "shared/contracts/strikes.py", "market_rates.py",
-    "shared/contracts/option_facts.py",   # 5 Nov: the one IV solver (implied_vol) the staged/confirmation rules call
+    "shared/contracts/option_facts.py",   # 5 Nov: the one IV solver (implied_vol) the option rules call
     "shared/contracts/broker_mis.py",   # T-2235: cash_short reads the MIS square-off times through it (T-1642)
     "shared/session.py", "option_charges.py", "quote_tape.py", "ideas/ideas/cash_short.py", "ideas/ideas/equity.py",
-    "ideas/ideas/evidence.py", "ideas/ideas/lifecycle.py", "ideas/ideas/messages.py",
-    "ideas/ideas/loss_filters.py",   # T-1006: the staged loss filters (simulate_staged, live and backtest)
-    "ideas/ideas/options.py", "ideas/ideas/params.py", "ideas/ideas/rvol.py",
-    "ideas/ideas/series.py", "ideas/ideas/simulate.py", "ideas/ideas/staged.py",
+    "ideas/ideas/evidence.py", "ideas/ideas/lifecycle.py",
+    "ideas/ideas/options.py", "ideas/ideas/params.py",
+    "ideas/ideas/series.py", "ideas/ideas/simulate.py",
     "ideas/clock.py",   # T-2164: ideas/series.py reads clock.IST (the backtest's session times)
     "shared/contracts/numeric.py", "ideas/reward_risk.py",   # T-1522: the backtest now calls the one parser / R:R helper
     "shared/contracts/money.py",   # T-2823: the one money formatter the loss filters / messages text through
@@ -80,7 +79,7 @@ IMPLEMENTATION_FILES = (
     "config/selection.yaml", "config/market_rates.yaml", "config/broker_rules.yaml",   # T-1358: regime labels, rates, MIS
     "config/early_exit.yaml",   # T-2348: the one plan exit time (time_stop.last_exit_ist) the idea lifecycle exits at
     "config/paper_ledger.yaml",   # T-2735: the backtest labels with the paper ledger's newest slippage base
-    "config/friction_table.json",   # T-3132: the measured spread that base reads, and the staged cost filter
+    "config/friction_table.json",   # T-3132: the measured spread that base reads
     "config/event_calendar.yaml", "config/option_guide.yaml",   # 5 Nov: read by shared/contracts/option_facts.py
     # T-3021: the 44 EMA family runs the live rule's own code, so the rule and its settings are backtest inputs
     "backtest/core/ema44.py", "collector/__init__.py", "collector/bars.py", "collector/config.py",
@@ -208,7 +207,6 @@ def load_strategies(path: Path | None = None) -> dict[str, Any]:
     return library
 
 
-ROUTING_ONLY_KEYS = ("index_plan",)   # T-225 Batch 3 routing policy: never changes a cell or a verdict
 # The hash input of every routing mode: the Batch 2 mode name, kept as a literal (T-2351 deleted that mode) because
 # changing it would re-key every cached backtest version.
 HASHED_MODE = "shadow"
@@ -216,13 +214,13 @@ HASHED_MODE = "shadow"
 
 def _verdict_inputs(block):
     """The risk.yaml backtest_gate block as it enters the version hash. Routing policy changes no cell and no
-    verdict, so it must not invalidate the cache: Batch 3's routing-only keys are left out, every routing mode hashes
+    verdict, so it must not invalidate the cache: every routing mode hashes
     as ``HASHED_MODE`` (switching advisory <-> enforce keeps the nightly cache valid) and ``allow_override`` hashes
     as false. Everything else is hashed as before, so the committed config keeps exactly the version it had in
     Batch 2."""
     if not isinstance(block, dict):
         return block
-    out = {k: v for k, v in block.items() if k not in ROUTING_ONLY_KEYS}
+    out = dict(block)
     # T-1357: enforce_negative is routing policy too; T-2261: so is advisory (it changes no cell and no verdict)
     if out.get("mode") in ("advisory", "enforce", "enforce_negative"):
         out["mode"] = HASHED_MODE

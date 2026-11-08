@@ -73,46 +73,6 @@ def record_verdicts(store, seen: Iterable[tuple[dict, str | None]], why: dict, n
         return 0
 
 
-def record_lane_pass(store, timeliness: dict, now: datetime) -> None:
-    """The screening lane's counters of one pass (ideas.service state.timeliness), which otherwise live in memory until
-    the next restart. Never raises into the pass."""
-    counts = {k: timeliness.get(k) for k in LANE_COUNTERS}
-    try:
-        with store.connect() as conn:
-            conn.execute("INSERT INTO desk_pass_counts (session, lane, at, counts_json) VALUES (?,?,?,?)",
-                         (_session(now), "fast", now.isoformat(), json.dumps(counts, sort_keys=True, separators=(",", ":"))))
-    except Exception:  # noqa: BLE001 - recording only
-        _log.warning("lane_pass_counts_failed", exc_info=True)
-
-
-def remember_refusals(store, first: dict, session: date) -> None:
-    """Keep the session's first strike refusals (service.note_first_refusals' dict). The first row of a key wins, so a
-    pass after a restart never moves it later."""
-    day = session.isoformat()
-    rows = [(day, key, str(rec.get("at") or ""), json.dumps(rec, sort_keys=True, default=str))
-            for key, rec in first.items() if isinstance(rec, dict) and rec.get("session") == day]
-    if not rows:
-        return
-    try:
-        with store.connect() as conn:
-            conn.executemany("INSERT OR IGNORE INTO strike_first_refusals (session, side_key, first_at, record_json)"
-                             " VALUES (?,?,?,?)", rows)
-    except Exception:  # noqa: BLE001 - recording only: the memory copy still answers until a restart
-        _log.warning("strike_first_refusals_write_failed", exc_info=True)
-
-
-def stored_refusals(store, session: date) -> dict[str, dict]:
-    """{side key: the first refusal record} stored for the session ({} when unreadable: the memory copy starts empty)."""
-    try:
-        with store.connect() as conn:
-            rows = conn.execute("SELECT side_key, record_json FROM strike_first_refusals WHERE session=?",
-                                (session.isoformat(),)).fetchall()
-    except Exception:  # noqa: BLE001
-        _log.warning("strike_first_refusals_read_failed", exc_info=True)
-        return {}
-    return {r[0]: json.loads(r[1]) for r in rows}
-
-
 def _paper(ledger_row: dict | None, idea: dict, events: list[str], built: bool) -> dict:
     """What the idea did on paper: the nightly ledger row when built, else its stored last event. Always labelled."""
     if ledger_row is not None:

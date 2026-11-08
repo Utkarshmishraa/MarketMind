@@ -7,15 +7,14 @@ from datetime import date, datetime, time, timedelta
 import pytest
 
 from ideas.ideas.options import Contract
-from ideas.ideas.params import load_params
 from ideas.ideas.series import IST, Bar
-from ideas.ideas.staged import staged_levels
+from ideas.ideas.option_levels import atr_levels
 from option_charges import costs_for
 from option_charges import load_costs
 from backtest.tools import target_exit_study as study
 
 DAY = date(2026, 10, 9)
-PARAMS = load_params()["staged"]
+PARAMS = study.study_config()[0]
 COSTS = __import__('option_charges').costs_on_base(load_costs(), None)   # T-3132: arithmetic on a fixed percent, not about the measured table
 CONTRACT = Contract("AXISBANK26OCT1240CE", 1, "AXISBANK", date(2026, 10, 27), 1240.0, "CE", 625)
 
@@ -44,13 +43,13 @@ def test_raise_to_rr_stretches_the_ladder_and_keeps_ratios():
 
 
 def test_levels_at_matches_the_live_formula_without_decay_or_scaling():
-    live = staged_levels(34.0, 1245.0, CONTRACT, at("10:00"), 25.0, PARAMS)
+    live = atr_levels(34.0, 1245.0, CONTRACT, at("10:00"), 25.0, PARAMS)
     ours = study.levels_at(34.0, 1245.0, CONTRACT, at("10:00"), 25.0, PARAMS)
     assert live is not None and ours == (live[0], list(live[1]))
 
 
 def test_theta_and_sqrt_time_only_lower_the_premium_targets():
-    # the ATR-priced ladder (staged.target_atr); T-2736 made the live ladder R multiples, which theta does not move
+    # the ATR-priced ladder (option_levels.target_atr); T-2736 made the live ladder R multiples, which theta does not move
     atr_params = {k: v for k, v in PARAMS.items() if k != "targets_r"}
     base = study.levels_at(34.0, 1245.0, CONTRACT, at("10:00"), 25.0, atr_params)
     decayed = study.levels_at(34.0, 1245.0, CONTRACT, at("10:00"), 25.0, atr_params, decay_minutes=2 * 1440)
@@ -65,12 +64,6 @@ def test_variant_levels_cutoff_and_reward_risk_skip():
     assert study.variant_levels(c, {"cutoff": "14:45"}, PARAMS) == (28.0, [36.0, 39.0, 42.0])
     # T1 = 2/6 = 0.33 R < 1.3 R
     assert study.variant_levels(c, {"rr": ("skip", 1.3)}, PARAMS) == "reward:risk below floor"
-
-
-def test_exit_window_skips_the_activation_bar_and_stops_at_the_session_exit():
-    bars = path("09:59", [34] * 400)
-    window = study.exit_window(bars, at("10:00"), DAY)
-    assert window[0].ts == at("10:00") and window[-1].ts + timedelta(minutes=1) == at("15:15")
 
 
 def test_t1_then_back_to_entry_pays_zero_live_but_books_t1_with_the_other_rules():

@@ -136,4 +136,3 @@ def test_repo_every_emitted_family_has_a_short_factual_basis_and_an_honest_statu
         assert not {"user", "owner"} & set(line.lower().replace(",", " ").split()), name   # T-879: no owner attribution
         verdict = out["families"][name]["edge"]["verdict"]
         assert fam["status"] == ("UNPROVEN" if verdict == fe.NOT_MEASURED else f"MEASURED_{verdict}"), name
-

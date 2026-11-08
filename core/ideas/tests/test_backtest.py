@@ -212,7 +212,6 @@ def test_t601_modelled_index_replay_does_not_require_historical_nfo_catalogue(mo
 
     monkeypatch.setattr(engine, "daily_contexts", lambda symbol, rows: [SimpleNamespace(session=prior, atr=100)])
     monkeypatch.setattr(engine, "realised_vol", lambda rows, model: 0.25)
-    monkeypatch.setattr(engine, "find_intraday_signal", lambda *args: None)
     monkeypatch.setattr(engine, "modelled_expiries", lambda *args, **kwargs: [date(2026, 10, 13)])
     ctx = SimpleNamespace(
         cache=CacheWithoutArchivedCatalogues(),
@@ -225,7 +224,6 @@ def test_t601_modelled_index_replay_does_not_require_historical_nfo_catalogue(mo
         lots=1,
         rate=0.065,
         params={},
-        staged={},
     )
 
     assert engine.modelled_trades(ctx, "NIFTY", "5minute", lambda _: None) == []
@@ -254,9 +252,6 @@ def test_resample_and_coarse_bar_timing():
     five = engine.resample(minutes, 5)
     assert [b.ts.time().isoformat() for b in five] == ["09:15:00", "09:20:00"]
     assert five[0].high == 105 and five[0].low == 99 and five[0].volume == 5
-    shifted = engine.as_last_minute(five, 5)
-    assert shifted[0].ts + timedelta(minutes=1) == five[0].ts + timedelta(minutes=5)  # engine "close" = true close
-    assert engine.as_bar_open(shifted, 5) == five
 
 
 # ── statistics: layers never mixed, holdout separate ─────────────────────────────────────────────────────────

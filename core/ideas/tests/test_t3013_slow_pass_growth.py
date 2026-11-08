@@ -1,8 +1,8 @@
 """T-3013 / T-2943: the slow pass no longer does save work that grows with the day, and each pass leaves its line.
 
 Live 5 Nov 2026 the slow pass grew ~50 s -> ~170 s through the session (budget 150 s) and the process ~130 MB/h. Root
-cause in code (ideas/ideas/service.py before this change): the option lane re-simulates 5 sessions per symbol and the
-equity sweep 15, and EVERY symbol (option) / chunk (equity) with any derived idea went to ``_commit``, which reads all
+cause in code (ideas/ideas/service.py before this change): the equity sweep re-simulates 15 sessions per symbol, and
+EVERY chunk with any derived idea went to ``_commit``, which reads all
 of today's stored ideas with their full events, rebuilds them and calls save_ideas, which then skipped every
 past-session idea that was not stored or had ended. Work per pass = symbols with any idea in those sessions x ideas
 stored today, growing all session and churning the heap. Fix: ``drop_settled_past`` drops the past sessions in which no
@@ -12,7 +12,6 @@ Fixed clock (the fake Kite session), mocked data.
 """
 from __future__ import annotations
 
-import asyncio
 from datetime import date, timedelta, timezone
 
 from ideas.ideas import pass_record
@@ -53,60 +52,6 @@ def _service(tmp_path, monkeypatch, symbols: int = 6):
     service.ban_list = None
     service.pass_log_dir = tmp_path / pass_record.PASS_TIMINGS_DIR
     return service, kite, names
-
-
-def test_t3013_re_derived_past_ideas_no_save_can_change_never_reach_the_save(tmp_path, monkeypatch):
-    service, kite, names = _service(tmp_path, monkeypatch)
-    # every symbol re-derives a closed-session idea the store never held (as the 5-session re-simulation does)
-    monkeypatch.setattr(service_module, "simulate_options", lambda symbol, *a, **k: [_idea(symbol, PAST)])
-    saves, full_reads = [], []
-    real_save, real_ideas = service.store.save_ideas, service.store.ideas
-
-    def save(ideas, *a, **k):
-        saves.append([i.symbol for i in ideas])
-        return real_save(ideas, *a, **k)
-
-    def ideas(*a, **k):
-        if (a[5] if len(a) > 5 else k.get("events")) == "full":
-            full_reads.append(a)
-        return real_ideas(*a, **k)
-    monkeypatch.setattr(service.store, "save_ideas", save)
-    monkeypatch.setattr(service.store, "ideas", ideas)
-
-    async def passes(count: int):   # one event loop: the limiter's lock belongs to it
-        for n in range(count):
-            await service.slow_pass(at_ist(SESSION, "11:00").astimezone(UTC) + timedelta(minutes=5 * n))
-    asyncio.run(passes(4))
-    # old code: one full read of today's ideas and one save_ideas per symbol on every pass (24 of each here)
-    assert saves == [] and full_reads == []
-    lines = pass_record.read(service.pass_log_dir, SESSION)
-    slow = [line for line in lines if line["lane"] == "slow"]
-    assert len(slow) == 4
-    for line in slow:   # what the live check reads: the stages and the heap gauge of every pass
-        assert line["stages"]["commits_skipped"] == len(names) and "commits" not in line["stages"]
-        assert {"setup_s", "option_candidates_s", "option_lane_wall_s", "simulate_options_s"} <= set(line["stages"])
-        assert {"bars", "bar_series", "events_memo", "gc_frozen", "rss_mb"} <= set(line["heap"])
-        assert line["counts"]["option_reached"] == len(names)
-    # the bar cache holds the same series every pass (the passes re-read, they do not add series)
-    assert len({line["heap"]["bar_series"] for line in slow[1:]}) == 1
-
-
-def test_t3013_a_past_session_with_an_open_stored_idea_is_still_saved(tmp_path, monkeypatch):
-    service, kite, names = _service(tmp_path, monkeypatch)
-    held = _idea(names[0], PAST)
-    service.store.save_ideas([held])          # stored and open (NEW_IDEA): its next events must still be saved
-    monkeypatch.setattr(service_module, "simulate_options",
-                        lambda symbol, *a, **k: [_idea(symbol, PAST), _idea(symbol, PAST, "-b")])
-    saves = []
-    real_save = service.store.save_ideas
-
-    def save(ideas, *a, **k):
-        saves.append(sorted(i.idea_id for i in ideas))
-        return real_save(ideas, *a, **k)
-    monkeypatch.setattr(service.store, "save_ideas", save)
-    asyncio.run(service.slow_pass(at_ist(SESSION, "11:00").astimezone(UTC)))
-    # only names[0]'s batch reaches the save, whole (its sibling of the same session too); the rest stop early
-    assert saves == [sorted([held.idea_id, held.idea_id + "-b"])]
 
 
 def test_t3013_pass_lines_are_one_file_per_session_and_old_files_are_pruned(tmp_path):

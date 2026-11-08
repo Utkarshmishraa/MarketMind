@@ -475,7 +475,6 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/alert_candidates.py, imports: backtest, reason: "the nightly alert-candidate search replays candidates with the staged engine and splits by the one validation rules (backtest.tools.promote, splits, baseline, trial_ledger)", ticket: T-1346}
     - {path: core/ideas/family_ladder.py, imports: backtest, reason: "the family ladder reads certifications and appends demotions in the gate cache by its one owner (backtest.core.gate_store), as backtest_gate.py does", ticket: T-1589}
     - {path: core/ideas/paper_ledger.py, imports: jobs, reason: *BS, ticket: T-3004}
-    - {path: core/ideas/paper_replay.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/paper_scores.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/research_loop.py, imports: backtest, reason: "the nightly research loop runs the one bounded search (backtest.tools.param_search: split, folds, trial ledger, report) and its multiple-testing helpers (backtest.core.certify, backtest.splits), as alert_candidates.py does", ticket: T-2733}
     - {path: core/ideas/performance.py, imports: backtest, reason: "the performance matrix uses the one reporting baseline (backtest.baseline: Wilson, after-costs break-even, session bootstrap, validation.yaml min_n), exactly as paper_scores.py does", ticket: T-2642}
@@ -488,9 +487,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/alert_filter.py, imports: ideas, reason: *JO, ticket: T-3103}
     - {path: core/backtest/tools/alert_filter_lab.py, imports: ideas, reason: *JO, ticket: T-3103}
     - {path: core/backtest/tools/my_strategy_rules.py, imports: ideas, reason: "the nightly research rule of each live My strategy runs the live pass itself (ideas.ideas.my_strategies.scan), so its backtest is the rule that alerts (owner 8 Nov 2026)", ticket: T-3244}
-    - {path: core/backtest/tools/alert_noise_search.py, imports: ideas, reason: "the alert filter search runs the live rule and the live route, so what it measures is what would ring (T-3200)", ticket: T-3200}
-    - {path: core/backtest/tools/alert_filter_read.py, imports: ideas, reason: "reads the chosen level over every signal through the live rule and the confidence label, beside the search it reuses (T-3200)", ticket: T-3200}
-    - {path: core/ideas/alerts/filter_facts.py, imports: backtest, reason: "the alert filter reads candles and the day-and-week rule through the one research reader, as my_strategies does, so a filter runs live as it was tested (T-3200)", ticket: T-3200}
+    - {path: core/ideas/ideas/market_regime.py, imports: backtest, reason: "the morning market regime word reads NIFTY's closed day and week trend through the one research rule (backtest.alert_filter.closed_day_week_trend), as my_strategies does; it moved here from the deleted live alert filter, which held the same exception", ticket: T-3266}
     - {path: core/backtest/core/certify.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/core/cli.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/core/data.py, imports: ideas, reason: *JO, ticket: T-2994}
@@ -500,10 +497,10 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/core/incremental.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/core/stale_check.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/replay_ideas.py, imports: ideas, reason: *JO, ticket: T-2994}
+    - {path: core/backtest/core/regime_report.py, imports: ideas, reason: "the regime report replays the live regime classifier (ideas.ideas.regime on ideas.indicators) on the backtest cache, the one classifier; it moved here from the deleted staged replay, which held the same exception", ticket: T-3266}
     - {path: core/backtest/core/ema44.py, imports: ideas, reason: *JO, ticket: T-3021}
     - {path: core/backtest/core/ema44.py, imports: collector, reason: "the 44 EMA backtest family replays the live rule's own code (collector.state.step, rules.evaluate) offline; no copied rule, no capture code", ticket: T-3021}
     - {path: core/backtest/sandbox/day_snapshot.py, imports: ideas, reason: "Test a day: the snapshot finds the live paper-ledger file by the ONE location rule (ideas.paper_ledger.ledger_path; the jobs-owned volume for the live store) instead of a copy of it", ticket: T-1640}
-    - {path: core/backtest/sandbox/candidates.py, imports: ideas, reason: "Test a day 8/8: the candidate batch reads the OPEN alert candidates with their own store (ideas.alert_candidates.CandidateStore on the paper-ledger side file, read only) instead of a copy of that search", ticket: T-1393}
     - {path: core/backtest/setup_view.py, imports: ideas, reason: "Test a setup: the verdict is the one proof verdict (ideas.ideas.card_readiness.type_proof), never a second rule", ticket: T-3103}
     - {path: core/backtest/setup_runs.py, imports: ideas, reason: "Test a setup: reads the proof rule's settings with their owner's reader (card_readiness.settings, ideas.ideas.params)", ticket: T-3103}
     - {path: core/backtest/sandbox/day_runs.py, imports: ideas, reason: "Test a day: the runner's Desk view reads a run's sandbox inbox with the inbox's own row decoder (ideas.inbox.Inbox._row) and the change freeze from shared.session", ticket: T-1392}
@@ -512,20 +509,21 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/sandbox/ports.py, imports: collector, reason: "Stage 3 proof: an option contract's stream bars are rebuilt from its recorded tick tape by the engine's own lease code (collector.leases.ContractRuntime), never a second bar builder", ticket: T-1552}
     - {path: core/backtest/sandbox/run_day.py, imports: ideas, reason: "Test a day: the driver runs the live IdeasService passes, idea store, inbox and alert service on a sandbox copy of the day on the simulated clock", ticket: T-1390}
     - {path: core/backtest/sandbox/report.py, imports: ideas, reason: "Test a day: the report measures the sandbox copy and a read-only copy of the live day with the live outcome, paper-ledger, alert-review and score code (one engine per job)", ticket: T-1391}
+    - {path: core/backtest/sandbox/lane_pass.py, imports: ideas, reason: "Test a day: the replay runs the options alert lane's own code (ideas.ideas.option_lane runner and the service's LaneDeps) at every close on the simulated clock; only the quote read is the recorded tape", ticket: T-3266}
+    - {path: core/backtest/sandbox/lane_expected.py, imports: ideas, reason: "Test a day: the expected triggers read the evening list's own sides (tomorrow_watchlist_result) and judge My strategies with their research evaluator (my_strategies.scan), never a copy of either", ticket: T-3266}
+    - {path: core/backtest/sandbox/words.py, imports: ideas, reason: "Test a day: the report's and the lane check's one time-of-day text helper; IST from ideas.clock like the rest of the sandbox", ticket: T-3266}
+    - {path: core/backtest/sandbox/lane_check.py, imports: ideas, reason: "Test a day: the lane check reads the run's evening list copy with its owner's reader (tomorrow_watchlist_read, paper_ledger.ledger_path) and the lane settings with ideas.ideas.params", ticket: T-3266}
     - {path: core/backtest/selection/dataset.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/selection/features.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/selection/regime.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/selection/walkforward.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/staged_replay.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/catalogue.py, imports: ideas, reason: *JO, ticket: T-2994}
-    - {path: core/backtest/tools/dte_floor_study.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/fetch_session_options.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/fetch_signal_contracts.py, imports: ideas, reason: "after-close job reads the session's engine signals and ideas through the owner's own readers (ideas.signal_router.session_signal_contracts, IdeaStore.ideas), SELECT only, never a copy of their schema", ticket: T-3252}
     - {path: core/backtest/tools/fo_bhavcopy_iv.py, imports: market_data, reason: *JI, ticket: T-2994}
     - {path: core/backtest/tools/kite_archive.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/option_bar_shadow.py, imports: market_data, reason: "option bar shadow: reads market-data's held Kite day pieces with the store's own read-only reader (market_data.history_days.read_day_pieces), never a copy of its format", ticket: T-2204}
     - {path: core/backtest/tools/option_bar_shadow.py, imports: ideas, reason: "option bar shadow: builds 5m from stream 1m with the ONE resampler and compares with the ONE bar comparison of ideas' bar path (ideas.bar_source.resample / price_diff)", ticket: T-2204}
-    - {path: core/backtest/tools/promote.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/replay_gate.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/strategy_research_study.py, imports: ideas, reason: *JO, ticket: T-2350}
     - {path: core/backtest/tools/tomorrow_watchlist_stretch_study.py, imports: ideas, reason: "the stretch study rebuilds past watchlists through the one scoring (ideas.tomorrow_watchlist.score_day, stretch_series), so what is tested is what the list does; offline research, no live path reads it", ticket: T-3183}

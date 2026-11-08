@@ -122,7 +122,7 @@ backtest_gate:
   #          HELD_BACKTEST, and the Desk's Ready-to-take rule (ideas/ideas/desk_action.py) shows it as an
   #          advisory line instead of blocking on it. Every other check (risk gate, liquidity, entry triggered, entry
   #          window, loss filters, honest data) still gates Ready.
-  # mode, allow_override and index_plan are routing policy: they are not part of the gate config_version, so
+  # mode and allow_override are routing policy: they are not part of the gate config_version, so
   # changing them does not invalidate the cache (gate_store._verdict_inputs hashes advisory / enforce /
   # enforce_negative as one value and allow_override as false). T-2351: the old shadow mode is deleted (INVALID_MODE).
   # Enforcing again needs the owner's approval (T-775).
@@ -133,13 +133,11 @@ backtest_gate:
   # backtest is advisory for every family. Supersedes T-1357 / T-1358 / T-2077 holding and the 28 Oct UI-rethink rule
   # A1 "backtest not negative" for Ready to take. Cards held before the switch keep their stored status (history).
   mode: advisory
-  applies_to: [OPTION, EQUITY, INDEX_PLAN]   # INDEX_PLAN (NIFTY 09:30 levels): see index_plan
+  applies_to: [EQUITY]   # option ideas come from the options alert lane, which no gate holds
   allow_override: true                       # D3: holding modes only; true = a HELD_BACKTEST idea may be approved
   #                                            with a written reason (idea_gate.min_override_chars), else 409.
   #                                            T-1357 (owner, 22 Oct): true for the enforce_negative holds, as for
   #                                            thin contracts; switching to mode enforce needs a fresh owner decision
-  index_plan: info_only                      # D4, enforce only: the 09:30 plan stays category INDEX_PLAN but is
-  #                                            INFO_ONLY (never pending, not approvable) until INDEX_LEVELS is backtested
   min_trades: 200                            # per cell; D-16 certification standard
   min_sessions: 40                           # distinct development/holdout sessions
   min_t_stat: 3                              # one observation per session, each session's mean trade R
@@ -156,7 +154,6 @@ backtest_gate:
   max_stats_age_sessions: 1                  # 1 = the cache must include the previous session
   layers: {OPTION: "MODELLED|5minute", EQUITY: "EQUITY|15minute"}   # deciding layer per idea kind (design 3.3)
   real_option_layer: "REAL_OPTION|minute"    # veto layer for option ideas
-  real_option_veto_min_trades: 10            # >= this many real-option trades with negative expectancy -> HOLD
   peer_fallback: {enabled: true, order: [sector, bucket], own_veto_min_trades: 10}
   on_missing: HOLD                           # documentation of the rule; the code never passes on missing data
 

@@ -34,7 +34,7 @@ describe('Dashboard read failures', () => {
     const now=Date.parse('2026-10-30T11:00:00+05:30');
     const view=buildView({config:configContext(),now,insight:failed,universe,catalogue:{rows:[]},monitor:failed,plan:failed,news:{},ui});
     const cards=dashboardCards({view,ui,set:{selected:()=>{},research:()=>{}},universe,now});
-    for (const id of ['desk','niftyplan','n50','bank','events','sectors','moves','heat']) {
+    for (const id of ['desk','n50','bank','events','sectors','moves','heat']) {
       const card=cards.find(c=>c.id===id);
       expect(card,id).toBeDefined();
       const html=render(card.body);

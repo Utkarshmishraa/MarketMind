@@ -263,8 +263,6 @@ class MarketClient:
         else:
             status, note = DataStatus.VALID, "Live"
         provider = str(payload.get("provider") or "KITE")
-        from ideas.alerts.filter_facts import hold_gift
-        hold_gift(payload.get("gift_nifty"))   # T-3200: the alert filter's GIFT fact: the morning or pre-open read, no second request
         # T-3266: the last good answer, kept for the Desk view's index line (read by whoever already reads it: no second request)
         self.last_indices = answer = {
             # T-2764: gift_nifty = market-data's one GIFT NIFTY estimate (RESEARCH until proven), passed through as is

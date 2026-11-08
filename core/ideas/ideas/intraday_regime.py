@@ -9,8 +9,6 @@ The intraday direction never reached the idea or the verdict.
   than ``intraday_regime.max_age_minutes`` (UNCALIBRATED) is labelled STALE and the previous close's daily regime (the
   gate's own cell key) is named instead, labelled as such. Nothing is guessed.
 * The idea's direction against the current regime is a label (always on): AGAINST / WITH / NEUTRAL / UNKNOWN.
-* Holding an idea that runs AGAINST a fresh current regime is a rule change (approve-first): ``hold_against`` ships
-  false. When true, such entries are shown as information, not approvable. A stale or missing regime never holds.
 The backtest cells stay keyed on the previous close's daily regime: they were built on that daily classification, so
 re-keying them on an intraday label would read cells of a different meaning (that needs a rebuilt backtest, not a
 relabel). Replay comparison: docs/reviews/2026-10/t1354-intraday-regime.md.
@@ -24,7 +22,7 @@ from ideas.ideas.direction_arbiter import WORD, direction
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
 
-DEFAULTS = {"max_age_minutes": 15.0, "hold_against": False}
+DEFAULTS = {"max_age_minutes": 15.0}
 INTRADAY_KEY = "intraday_regime"
 TREND_DIRECTION = {"TREND_UP": 1, "TREND_DOWN": -1, "RANGE": 0}
 AGAINST, WITH, NEUTRAL, UNKNOWN = "AGAINST", "WITH", "NEUTRAL", "UNKNOWN"
@@ -32,15 +30,14 @@ CURRENT, PREVIOUS_CLOSE, NONE = "CURRENT_INTRADAY", "PREVIOUS_CLOSE", "NONE"
 
 
 def settings(params: dict | None = None) -> dict:
-    """``intraday_regime`` from config/ideas.yaml; unreadable -> defaults (hold off, labels on)."""
+    """``intraday_regime`` from config/ideas.yaml; unreadable -> defaults (labels on)."""
     try:
         if params is None:
             from ideas.ideas.params import load_params
             params = load_params()
         block = params.get("intraday_regime") or {}
-        return {"max_age_minutes": float(block.get("max_age_minutes", DEFAULTS["max_age_minutes"])),
-                "hold_against": block.get("hold_against") is True}
-    except Exception:  # noqa: BLE001 - a default-off rule stays off when its config cannot be read
+        return {"max_age_minutes": float(block.get("max_age_minutes", DEFAULTS["max_age_minutes"]))}
+    except Exception:  # noqa: BLE001 - unreadable: the default age limit
         _log.warning("intraday_regime_config_unreadable", exc_info=True)
         return dict(DEFAULTS)
 
@@ -122,11 +119,8 @@ def _ist():
 
 def assess(kind: str | None, side: str | None, contract: dict | None, snapshot: dict | None, now: datetime,
            cfg: dict, previous_close: dict | None = None) -> dict:
-    """The evidence block an entry event carries: the regime judged against, the alignment, the label and whether
-    the (default-off) hold applies. ``held`` only when hold_against is on, the regime is CURRENT and the idea is
-    AGAINST it."""
+    """The evidence block an entry event carries: the regime judged against, the alignment and the label (a label
+    only: nothing is held on it)."""
     regime = current(snapshot, now, cfg, previous_close)
     align = alignment(kind, side, contract, regime)
-    held = bool(cfg.get("hold_against")) and regime.get("basis") == CURRENT and align == AGAINST
-    return {"regime": regime, "alignment": align, "label": label(kind, side, contract, regime, align),
-            "hold_against": bool(cfg.get("hold_against")), "held": held}
+    return {"regime": regime, "alignment": align, "label": label(kind, side, contract, regime, align)}

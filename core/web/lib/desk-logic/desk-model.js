@@ -1,37 +1,15 @@
 "use strict";
-// T-389.2 / T-1655: the PURE list model of the shared desk rows (desk-rows.js buildDesk without your trades, the list card
+// T-389.2 / T-1655: the PURE list model of the shared desk rows (desk-rows.js buildDesk, the list card
 // view, the lane order and the facts the Charts list and the Backtest review read). No DOM, no fetch, no storage, no clock
 // of its own (the caller passes `now`). T-3266: the old Desk's case file, KPI tiles, glossary chips and focus helpers are
 // deleted with it (the Desk is one prepared read, components/desk/DeskView.jsx). Decision support only: nothing here
 // approves, sizes for execution, or orders anything.
 (function () {
   const F = require('./desk-format.js');
-  const {sentenceMoney, signedNumber} = require('../ui-core/money.js');   // T-2507: the shared rupee format (whole rupees, true minus)
   const {num, price, words, istClock} = F;
-  // T-1655: the Desk list's row model (buildDesk and everything it uses) lives in desk-rows.js, shared with the Charts list
+  // T-1655: the Desk list's row model (buildDesk and everything it uses) lives in desk-rows.js
   const R = require('./desk-rows.js');
-  const {SETTINGS, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, tierOfAlert, RETIRED_ALERT_TYPES, SERVICE_ALERT_KINDS, groupAlerts, premiumFacts, hardToExitLine, levelsOfItem, displayName, phaseOf, expiryFacts, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, watchingRows, entryWaitRows, ideaStage, endedCounts, orderLane, OPTION_SYM, FUTURE_SYM, sellMarked, ideaSideOf, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, joinBacktestFamilies, joinSharedFacts, decidedEntriesToday, capFold, floodGroups, closedReview, decisionNote, indexQuoteOf} = R;
-  // T-2507 B2 (lead, 31 Oct 2026): the Desk decides on ideas only. Your open trades have one home, Trades
-  // (/personal-trades); the shared row model (desk-rows.js) still builds them for the Charts rail and so that an alert on a
-  // trade sits on its trade (never on the Desk's "alerts not on a row" line). The Desk's lanes are the rest, in order.
-  const OWN_TRADES = 'active';
-  const ownTrade = r => Boolean(r && r.lane === OWN_TRADES);
-  /** The Desk's model: desk-rows.js buildDesk without your trades (no lane, no row to select). Every CRITICAL alert stays
-   *  in `critical` (tab title, focus), whatever row it sits on. */
-  function buildDesk(src, opts) {
-    const d = R.buildDesk(src, opts);
-    const rows = d.rows.filter(r => !ownTrade(r));
-    const byKey = new Map([...d.byKey].filter(([, r]) => !ownTrade(r)));
-    const flood = d.flood ? {...d.flood, groups: d.flood.groups.map(g => ({...g, firstKey: byKey.has(g.firstKey) ? g.firstKey : null}))} : null;
-    return {...d, lanes: d.lanes.filter(l => l.id !== OWN_TRADES), rows, byKey, criticalRows: d.criticalRows.filter(r => !ownTrade(r)), flood};
-  }
-
-  function levelText(f) {
-    if (!num(f.level)) return `${f.label} —`;
-    if (!num(f.points)) return `${f.label} ${price(f.level)}`;
-    const rupees = num(f.perLot) ? ` = ${sentenceMoney(f.perLot, {sign: true})}/lot` : ' (lot size unknown)';
-    return `${f.label} ${price(f.level)} (${signedNumber(f.points)}${rupees})`;   // T-887: points and rupees only
-  }
+  const {SETTINGS, SECTION_OF, sectionOf, tierOfAlert, RETIRED_ALERT_TYPES, SERVICE_ALERT_KINDS, groupAlerts, premiumFacts, hardToExitLine, levelsOfItem, displayName, phaseOf, expiryFacts, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, watchingRows, entryWaitRows, ideaStage, endedCounts, orderLane, OPTION_SYM, sellMarked, ideaSideOf, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, joinBacktestFamilies, joinSharedFacts, capFold, floodGroups, closedReview, decisionNote, indexQuoteOf, FUTURE_SYM} = R;
 
   // ── T-1359 (owner 22 Oct 2026: "user is not market expert"): the plain-language layer the server puts on each idea card
   // (item.plain: four traffic-light answers, the next step, rupees per lot). Read defensively: list reads may carry a
@@ -100,12 +78,6 @@
   // T-603: the unit of a row's figures, named on its levels line (title): premium for options, price for stocks
   const UNIT_WORDS = {OPTION: 'option premium ₹', EQUITY: 'stock price ₹', INDEX: 'index points', FUTURE: 'futures price ₹'};
   const unitOf = row => UNIT_WORDS[instrumentOf(row).kind] || 'unit unknown';
-  // On load: the first unacknowledged CRITICAL row on the Desk, else the first row.
-  function defaultSelection(desk) {
-    const flat = viewRows(desk);
-    const shown = new Set(flat.map(r => r.key));   // T-603: a CRITICAL row on another tab is not selected here (its banner shows on every tab)
-    return (desk.criticalRows.find(r => shown.has(r.key)) || flat[0] || null)?.key || null;
-  }
   // j / k across lanes in display order; never wraps. `order` (T-606) is a lane-id display order; without it the Desk's
   // lane order is used.
   const lanesInOrder = (desk, order) => (Array.isArray(order) && order.length
@@ -173,7 +145,7 @@
       sig: [row.name, row.side, line2, row.sub, row.dist, row.exposure, row.ideaLines, row.desk && [row.desk.action, row.desk.reason, row.desk.why, row.desk.risk, row.desk.readySince, row.desk.paper, row.desk.backtest && row.desk.backtest.text], row.lvl || row.holdLine || '', row.metric, row.chip, row.ideaStatus && row.ideaStatus.word, row.tier, row.flags, row.dim, row.alertNow, row.levelsAge, row.test, row.snoozed, row.capped, selected, weak && weak.text, plain && plain.answers.map(a => [a.colour, a.text])],
     };
   }
-  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, SETTINGS, SECTION_OF, sectionOf, FOLDED_BY_DEFAULT, ideaStage, endedCounts, lanesInOrder, viewRows, assetSections: R.assetSections, orderLane, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, levelText, ideaSideOf, premiumFacts, hardToExitLine, unitOf, instrumentOf, plainOf, PLAIN_TONE, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, levelsOfItem, displayName, phaseOf, expiryFacts, decidedEntriesToday, buildDesk, defaultSelection, neighbour, capFold, floodGroups, closedReview, decisionNote, carryFacts, GAP_TEXT,
+  const api = Object.freeze({RETIRED_ALERT_TYPES, INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, SETTINGS, SECTION_OF, sectionOf, ideaStage, endedCounts, lanesInOrder, viewRows, assetSections: R.assetSections, orderLane, groupAlerts, tierOfAlert, SERVICE_ALERT_KINDS, ideaSideOf, premiumFacts, hardToExitLine, unitOf, instrumentOf, plainOf, PLAIN_TONE, watchingRows, entryWaitRows, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, levelsOfItem, displayName, phaseOf, expiryFacts, buildDesk: R.buildDesk, neighbour, capFold, floodGroups, closedReview, decisionNote, carryFacts, GAP_TEXT,
     niftyContextCard, NIFTY_CONTEXT_WHY, CONTEXT_DECISION_TEXT,
     ADVISORY_TEXT, lossPatternBanner, weakEntryOf, guardWarnings, dayReviewView, chaseOf, joinBacktestFamilies, joinSharedFacts,
     indexQuoteOf, rowView});

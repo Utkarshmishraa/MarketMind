@@ -26,7 +26,7 @@
 - 8 Nov 12:49 IST · `332aaca3` · deployed, check passed · T-3249, T-3251, T-3259
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (106):
+**Open P0/P1 tickets** (107):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -53,7 +53,7 @@
 - T-2139 P1 (in review): After T-2050: the Tracker's STOP_HIT / TRAILING_STOP_HIT price alert still fires on MIA's trailed stop, not t…
 - T-2302 P1 (blocked): KT-1 Handover (owner 29 Oct, end-of-project task): the owner runs MarketMind independently - one guided walkt…
 - T-2404 P1 (in review): Target-reached alert arrived 20 min late: POWERGRID 265CE 'T1 reached' shown at 11:02 marked 'LATE: the event…
-- … and 81 more (Development page)
+- … and 82 more (Development page)
 
 **Waits on the owner** (3; the Development page's Needs you rule):
 
@@ -61,7 +61,7 @@
 - T-3212 (todo): One pre-registered holdout: 15:15 close entry, and volume 3x plus day and week up plus daily EMA 20 pullback
 - T-3259 (in review): Special sessions: the Desk says 'no setups today yet' for index options when the staged lane deliberately doe…
 
-**In-session checks pending** (53; open tickets whose notes say Monday or in session):
+**In-session checks pending** (54; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -88,7 +88,7 @@
 - T-3051 (in review): Charts still wait 0.4-1.5 s: chart tail reads ask Kite for today's bars on every read and burst 3-7 reads; se…
 - T-3052 (in review): [perf] api ideas /api/ideas/inbox over budget
 - T-3054 (in review): [perf] api ideas /api/ideas/monitor over budget
-- … and 28 more (Development page)
+- … and 29 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in

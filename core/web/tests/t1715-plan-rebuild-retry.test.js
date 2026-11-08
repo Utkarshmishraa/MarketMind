@@ -8,7 +8,7 @@ import {publishShellSession} from '../lib/shell-session';
 import {datasetQuery} from '../hooks/query-core';
 
 const LIVE = {mode: 'LIVE', label: 'In session', session: 'ACTIVE', trading_day: true};
-const stale = (asOf) => ({rebuilding: true, as_of: asOf, session_plan: null});
+const stale = (asOf) => ({rebuilding: true, as_of: asOf});
 const fresh = {rebuilding: false, as_of: '2026-10-26T09:01:00+05:30'};
 afterEach(() => publishShellSession(null));
 

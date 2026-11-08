@@ -268,9 +268,9 @@ describe('fact registry (lib/fact-homes.json)', () => {
   it('covers every fact of design sections 3 and 8.1', () => {
     const must = ['index-price', 'index-day', 'session-state', 'kite-state', 'data-freshness', 'open-risk', 'trade-risk', 'net-today',
       'ideas-ready', 'idea-levels', 'trade-levels', 'open-alerts', 'alert-history', 'option-walls', 'news-stories',
-      'nifty-plan', 'events', 'sectors-movers', 'backtest-families', 'past-results', 'strategies-register', 'services',
+      'events', 'sectors-movers', 'backtest-families', 'past-results', 'strategies-register', 'services',
       'jobs', 'ban-list-load', 'storage', 'ai-state', 'evening-notes', 'readiness', 'previous-day-range', 'chart-high-low', 'idea-outcomes',
-      'paper-results', 'kite-login', 'service-restart'];   // T-3266: room-today and strike-context went with the old Desk
+      'paper-results', 'kite-login', 'service-restart'];   // T-3266: room-today and strike-context went with the old Desk; nifty-plan with the Dashboard card
     expect(FACTS.map(f => f.id)).toEqual(expect.arrayContaining(must));
   });
   it('points every computed fact at a function its module defines', () => {
@@ -344,7 +344,7 @@ export const RETIRED_COPIES: Array<[string, string, string]> = [
   ['components/dashboard/model.js', 'breadthView', 'M13: lib/market-day.js breadthView'],
   ['components/dashboard/model.js', 'fromOpen', 'M13: lib/market-day.js fromOpen'],
   ['components/chart/chart-kpis.js', 'sessionOf', 'M13: lib/market-day.js candleSession'],
-  ['components/chart/LiveChartView.jsx', 'sessionFacts', 'M13: lib/market-day.js candleSession'],
+  ['components/chart/ChartsView.jsx', 'sessionFacts', 'M13: lib/market-day.js candleSession'],
   ['lib/desk-logic/desk-rows.js', 'positionLevels', 'M7: lib/position-levels.js positionLevels'],
   ['lib/item-levels.js', 'levelsOfItem', 'M7: lib/position-levels.js levelsOfItem'],
   ['components/market-insight/model.js', 'wallsSummary', 'M9: lib/option-context.js wallsSummary on chainWalls'],
@@ -588,7 +588,7 @@ describe('clear at a glance: KPI strips and card faces', () => {
     const {dashboardKpis} = await import('../components/dashboard/template.js');
     const strips = await kpiStrips();
     for (const code of [...served, 'NEVER_SENT', 'CHOPPY']) {
-      const trend = marketTrend({session_plan: {bias: {value: code, as_of: '2026-10-30T09:00:00+05:30', stale: false,
+      const trend = marketTrend({morning_brief: {bias: {value: code, as_of: '2026-10-30T09:00:00+05:30', stale: false,
         reason: code === 'UNAVAILABLE' ? 'no regime label in the snapshot' : undefined}}}, Date.parse('2026-10-30T10:00:00+05:30'));
       strips[`/dashboard (trend ${code})`] = dashboardKpis({trend}).filter(k => k.id === 'trend');
     }

@@ -211,14 +211,11 @@ def test_the_candidate_is_a_forward_paper_trial_recorded_once_and_never_ready(tm
     def matrix(root, session, s):
         calls.append(session)
         return None if session == "2026-11-05" else {s["variants"][0]: [-120.0, 300.0]}
-    got = fpt.nightly("2026-11-04", tmp_path, matrix=matrix, staged=lambda *a: {}, rules=lambda *a: {},
-                      record_candidates=lambda *a: 0, extract=lambda *a: None)
+    got = fpt.nightly("2026-11-04", tmp_path, matrix=matrix)
     assert got["T-2770"] == "not started" and calls == []             # forward only
-    assert fpt.nightly("2026-11-05", tmp_path, matrix=matrix, staged=lambda *a: {}, rules=lambda *a: {},
-                       record_candidates=lambda *a: 0, extract=lambda *a: None)["T-2770"] == "waiting for the session's bars"
+    assert fpt.nightly("2026-11-05", tmp_path, matrix=matrix)["T-2770"] == "waiting for the session's bars"
     for _ in range(2):
-        fpt.nightly("2026-11-06", tmp_path, matrix=matrix, staged=lambda *a: {}, rules=lambda *a: {},
-                    record_candidates=lambda *a: 0, extract=lambda *a: None)
+        fpt.nightly("2026-11-06", tmp_path, matrix=matrix)
     rows = trial_ledger.read_rows(tmp_path / "forward_trials" / "ledger.jsonl")
     mine = [r for r in rows if r["trial"] == "T-2770"]
     assert len(mine) == 1 and mine[0]["layer"] == "MODELLED" and "PAPER TRIAL" in mine[0]["label"]   # once

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { INDICATORS, buildLevelLines } from '../lib/chart-history.js';
 import { CHART_INDICATORS } from '../components/chart/catalogue.js';
-import { MINE_STYLES } from '../components/chart/model.js';
+import { MINE_STYLES } from '../components/chart/trade-marks.js';
 import { chartPalette, themeTokens } from '../lib/chart-palette.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));

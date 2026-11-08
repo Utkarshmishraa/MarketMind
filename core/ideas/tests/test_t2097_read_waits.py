@@ -95,21 +95,7 @@ def test_picks_indicator_lookups_run_together_and_build_the_same_board(tmp_path)
     assert {r["symbol"]: r["ltp"] for r in board["picks"] + board["more"]}["DDD"] == 99.3
 
 
-# ------------------------------------------------------------------------------------------------ 2. desk watch
-def _catalogue(n_underlyings=30):
-    rows, token = [], 1
-    for root in ["NIFTY", "BANKNIFTY"] + [f"S{i}" for i in range(n_underlyings)]:
-        for expiry in ("2026-11-03", "2026-11-24"):
-            for k in range(1, 21):
-                for side in ("CE", "PE"):
-                    rows.append({"exchange": "NFO", "underlying": root, "symbol": f"{root}{expiry}{k}{side}",
-                                 "instrument_token": token, "expiry": expiry, "strike": 100.0 * k,
-                                 "option_type": side, "lot_size": 75})
-                    token += 1
-    rows.append({"exchange": "NSE", "underlying": "NIFTY 50", "symbol": "NIFTY 50", "instrument_token": 0})
-    return rows
-
-
+# ------------------------------------------------------------------------------------------------ 3. idea review
 def test_two_identical_review_reads_at_once_make_one_history_read(client):  # noqa: F811
     import httpx
 

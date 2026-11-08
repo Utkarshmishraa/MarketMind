@@ -1,7 +1,7 @@
 """MIA rule levels for a position the user already holds (personal trades). Decision support only.
 
-No new numbers: options reuse the staged engine's ATR-to-premium levels (``staged.staged_levels`` with
-``config/ideas.yaml`` ``staged``) and the option exit rules (``lifecycle.manage_exits`` with ``exits``);
+No new numbers: options reuse the ATR-to-premium levels (``option_levels.atr_levels`` with
+``config/ideas.yaml`` ``option_levels``) and the option exit rules (``lifecycle.manage_exits`` with ``exits``);
 equity / futures reuse ``equity.flash_levels``. The risk block reuses the idea risk gate's checks with
 ``config/risk.yaml``. Missing inputs make the answer UNAVAILABLE with reasons — never a guess. Nothing here
 sizes, places or routes an order.
@@ -23,7 +23,7 @@ from ideas.ideas.options import Contract, premium_floor_levels, sessions_to_expi
 from ideas.ideas.params import load_params
 from ideas.ideas.series import IST, Bar
 from ideas.ideas.simulate import session_close_at
-from ideas.ideas.staged import expiry_floor, staged_levels
+from ideas.ideas.option_levels import atr_levels, expiry_floor
 
 LABEL = "Rule levels — decision support, not advice"
 KINDS = {"OPTION", "FUTURE", "EQUITY"}
@@ -195,15 +195,15 @@ def risk_block(entry: float, stop: float, targets: list[float], quantity: int, l
 
 
 def _is_index(contract: Contract, params: dict) -> bool:
-    return contract.underlying.upper() in {str(u).upper() for u in params["staged"].get("index_targets") or []}
+    return contract.underlying.upper() in {str(u).upper() for u in params["option_levels"].get("index_targets") or []}
 
 
 def near_expiry(contract: Contract | None, at: datetime, params: dict) -> bool:
-    """T-2003: True when the option has fewer NSE trading sessions to expiry (from the trade's session) than the staged
-    expiry floor (staged.expiry_floor: 3, so E-2, E-1 and expiry day): the staged 2-session levels do not fit."""
+    """T-2003: True when the option has fewer NSE trading sessions to expiry (from the trade's session) than the
+    expiry floor (option_levels.expiry_floor: 3, so E-2, E-1 and expiry day): the ATR levels do not fit."""
     if contract is None:
         return False
-    floor = expiry_floor(params["staged"], _is_index(contract, params))
+    floor = expiry_floor(params["option_levels"], _is_index(contract, params))
     return sessions_to_expiry(at.astimezone(IST).date(), contract.expiry) < floor
 
 
@@ -254,15 +254,15 @@ def compute(req: dict, *, ctx: DailyContext | None, spot: float | None, spot_sou
             and norm["quantity"] and norm["lot_size"]
             and all(r.startswith(("underlying daily ATR unavailable", "underlying spot at entry unavailable"))
                     for r in reasons)):
-        # T-2946: a buy past the cut-off (the underlying spot froze at it, so the staged levels cannot be priced) still
+        # T-2946: a buy past the cut-off (the underlying spot froze at it, so the ATR levels cannot be priced) still
         # gets the intraday option rule's same-day premium levels (options.premium_floor_levels), never no stop
         result = premium_floor_levels(norm["entry"], norm["contract"], params)
         if result is not None:
             stop, targets = result[0], list(result[1])
             reasons.clear()
             base.update(stop=stop, targets=targets, underlying_invalidation=None, horizon="SAME_DAY",
-                        trailing=trailing_step(norm["entry"], stop, targets, params["staged"], norm["trail_state"], now),
-                        method=f"same-day premium levels ({late['words']}: the underlying spot the staged levels "
+                        trailing=trailing_step(norm["entry"], stop, targets, params, norm["trail_state"], now),
+                        method=f"same-day premium levels ({late['words']}: the underlying spot the ATR levels "
                                "need froze at the cut-off): stop ideas.yaml options.min_risk_pct below entry, targets "
                                "options.targets_r x R; trailing = exits.trailing (lifecycle.manage_exits)")
             base["risk"] = risk_block(norm["entry"], stop, targets, norm["quantity"], norm["lot_size"], risk_cfg,
@@ -274,34 +274,33 @@ def compute(req: dict, *, ctx: DailyContext | None, spot: float | None, spot_sou
         return base
     entry, at = norm["entry"], norm["opened_at"] or now
     if norm["kind"] == "OPTION" and near_expiry(norm["contract"], at, params):
-        # T-2003 (26 Oct NIFTY 22700PE, expiry next day: the staged 2-session stop sat 42 % below entry, -4,374 Rs with
-        # no warning): a contract inside the staged expiry floor is outside the staged levels' horizon; it gets the
+        # T-2003 (26 Oct NIFTY 22700PE, expiry next day: the 2-session ATR stop sat 42 % below entry, -4,374 Rs with
+        # no warning): a contract inside the expiry floor is outside the ATR levels' horizon; it gets the
         # intraday option rule's same-day premium levels instead (options.premium_floor_levels)
-        staged = staged_levels(entry, spot, norm["contract"], at, ctx.atr, params["staged"])
-        result = premium_floor_levels(entry, norm["contract"], params, staged[0] if staged else None)
+        atr = atr_levels(entry, spot, norm["contract"], at, ctx.atr, params["option_levels"])
+        result = premium_floor_levels(entry, norm["contract"], params, atr[0] if atr else None)
         if result is None:
             reasons.append("same-day premium stop not below entry (options.premium_floor_levels)")
             return base
         stop, targets = result[0], list(result[1])
-        trailing = trailing_step(entry, stop, targets, params["staged"], norm["trail_state"], now)
+        trailing = trailing_step(entry, stop, targets, params, norm["trail_state"], now)
         base.update(stop=stop, targets=targets, underlying_invalidation=None, trailing=trailing, horizon="SAME_DAY",
-                    method="same-day premium levels (expiry inside the staged expiry floor of "
-                           f"{expiry_floor(params['staged'], _is_index(norm['contract'], params))} sessions): stop at most "
-                           "ideas.yaml options.min_risk_pct below entry (the staged stop when nearer), targets "
+                    method="same-day premium levels (expiry inside the expiry floor of "
+                           f"{expiry_floor(params['option_levels'], _is_index(norm['contract'], params))} sessions): stop at most "
+                           "ideas.yaml options.min_risk_pct below entry (the ATR stop when nearer), targets "
                            "options.targets_r x R; trailing = exits.trailing (lifecycle.manage_exits)")
     elif norm["kind"] == "OPTION":
-        staged = params["staged"]
-        result = staged_levels(entry, spot, norm["contract"], at, ctx.atr, staged)
+        result = atr_levels(entry, spot, norm["contract"], at, ctx.atr, params["option_levels"])
         if result is None:
             reasons.append("implied volatility could not be solved from the entry premium and spot, or the levels "
-                           "were not ordered stop < entry < T1 < T2 < T3 (staged_levels)")
+                           "were not ordered stop < entry < T1 < T2 < T3")
             return base
         stop, targets, vol, invalidation = result
         targets = list(targets)
-        trailing = trailing_step(entry, stop, targets, staged, norm["trail_state"], now)
+        trailing = trailing_step(entry, stop, targets, params, norm["trail_state"], now)
         base.update(stop=stop, targets=targets, underlying_invalidation=invalidation, trailing=trailing,
-                    method="staged.staged_levels: stop = ideas.yaml staged.stop_atr underlying move priced with the "
-                           "entry implied volatility; targets = staged.targets_r x the premium risk (T-2736; "
+                    method="ATR levels: stop = ideas.yaml option_levels.stop_atr underlying move priced with the "
+                           "entry implied volatility; targets = option_levels.targets_r x the premium risk ("
                            "target_atr when targets_r is unset); trailing = exits.trailing (lifecycle.manage_exits)")
         base["inputs"]["implied_vol"] = vol
     else:
@@ -323,7 +322,7 @@ def compute(req: dict, *, ctx: DailyContext | None, spot: float | None, spot_sou
 # ── data gathering through the Orchestrator's own Kite paths (no server imports) ─────────────────────────────
 
 # T-905 / SSOT-02: the store key of an index from the one index-name home ("NIFTY 50" -> NIFTY_50, "NIFTY BANK" ->
-# BANKNIFTY, the key the staged scanner writes; the old NIFTY-only map read "NIFTY BANK" bars that nothing stores)
+# BANKNIFTY, the key the daily scan writes; the old NIFTY-only map read "NIFTY BANK" bars that nothing stores)
 from shared.contracts.kite_names import index_daily_key  # noqa: E402
 
 
@@ -463,7 +462,7 @@ def apply_plan(out: dict, plan: dict, req: dict, *, params: dict | None = None,
     if plan.get("underlying_invalidation") is not None:
         out["underlying_invalidation"] = plan["underlying_invalidation"]
     if norm["kind"] == "OPTION" and entry:
-        out["trailing"] = trailing_step(entry, plan["stop"], list(plan["targets"]), params["staged"], norm["trail_state"],
+        out["trailing"] = trailing_step(entry, plan["stop"], list(plan["targets"]), params, norm["trail_state"],
                                         now or clk.now())
     if entry:
         out["risk"] = risk_block(entry, plan["stop"], list(plan["targets"]), norm["quantity"], norm["lot_size"], risk_cfg,

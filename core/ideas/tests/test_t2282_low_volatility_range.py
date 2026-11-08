@@ -10,7 +10,7 @@ from ideas.ideas import intraday_regime
 from ideas.tests.test_monitor_links import at
 from ideas.tests.test_t2014_side_cap_and_direction import _config, _inbox, _option, _save, store  # noqa: F401
 
-CFG = {"max_age_minutes": 15.0, "hold_against": True}
+CFG = {"max_age_minutes": 15.0}
 
 
 def _snapshot(label: str, when: str = "10:20") -> dict:
@@ -33,12 +33,11 @@ def test_range_handling_applies_to_low_volatility_both_sides_allowed():
                                          at("10:22"), CFG, {"market_trend": "TREND_DOWN", "session": "2026-10-29"})
             assert out["regime"]["basis"] == intraday_regime.CURRENT       # old (LOW_VOLATILITY): PREVIOUS_CLOSE
             assert out["alignment"] == intraday_regime.NEUTRAL               # old: AGAINST on yesterday's trend (CE)
-            assert out["held"] is False
             assert out["label"].startswith("Market in a range now")
 
 
 def test_store_raises_both_sides_in_a_low_volatility_session(store, monkeypatch):  # noqa: F811
-    _config(monkeypatch, hold_against=True)
+    _config(monkeypatch)
     store.regime_source = lambda: _snapshot("LOW_VOLATILITY", "10:03")
     ce, pe = _option(1, side="CE"), _option(2, side="PE")
     _save(store, ce, pe)

@@ -1,7 +1,7 @@
 """T-225 Batch 3: the backtest gate ENFORCE path used by the committed live config.
 
-The committed config is fail-closed: non-eligible entries are held, eligible evidence may be released, and index
-plans remain information-only. Separate tests keep the legacy annotate mode covered as an explicit config choice.
+In enforce, non-eligible entries are held and eligible evidence may be released. The committed config is advisory.
+The patched configs below list OPTION in applies_to so the routing is exercised on option ideas too.
 
 Synthetic bars, cells and ideas only (SIMULATED test data). Nothing reaches Kite or any network, Telegram
 forwarding stays off and nothing places orders.
@@ -10,22 +10,19 @@ import copy
 import dataclasses
 import json
 import sqlite3
-from datetime import date, datetime, time, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
-import pytest
-
 from ideas.ideas import backtest_gate, risk_gate
-from ideas.ideas.policy import apply_notification_budget, apply_staged_budget
-from ideas.ideas.series import IST, Bar
-from ideas.ideas.staged import simulate_staged, staged_defaults
+from ideas.ideas.params import load_params
+from ideas.ideas.policy import apply_notification_budget
+from ideas.ideas.series import IST
 from ideas.tests.test_backtest_gate import (BT, GATE, LAYER, PROMOTING_RISK, RISK,  # noqa: F401
                                                    daily, gate_root, idea, live_store, published_families)
-from ideas.tests.test_ideas_engine import PARAMS
-from ideas.tests.test_staged_alerts import CONTRACTS, PREV, minute_bars
 from backtest.core import gate_store
 
 MIA = Path(__file__).resolve().parents[2]
+PARAMS = load_params()
 
 
 def scenario_ideas(i, held_stop: bool = True):
@@ -41,7 +38,7 @@ def set_mode(monkeypatch, mode: str, **over):
     """Patch risk.yaml as every reader sees it (risk_gate.load_config is looked up at call time everywhere). Based on
     PROMOTING_RISK: OPTION decides on the real-option layer, since a MODELLED layer can only hold (T-497)."""
     risk = copy.deepcopy(PROMOTING_RISK)
-    risk["backtest_gate"].update(mode=mode, **over)
+    risk["backtest_gate"].update(mode=mode, applies_to=["OPTION", "EQUITY"], **over)
     monkeypatch.setattr(risk_gate, "load_config", lambda *_a, **_k: (risk, "test"))
     return risk
 
@@ -79,12 +76,12 @@ def without_gate(text: str) -> dict:
 
 def test_committed_config_is_advisory_and_keeps_the_enforce_settings_ready():
     """T-2261 (owner, 29 Oct 2026, D-011; replaces the T-1357 enforce_negative of 22 Oct): advisory holds nothing and
-    never blocks Ready to take; the index plan stays as in mode off."""
+    never blocks Ready to take."""
     from ideas.tests.test_backtest_gate import RISK
     gate = RISK["backtest_gate"]
-    assert gate["mode"] == "advisory" and gate["allow_override"] is True and gate["index_plan"] == "info_only"
+    assert gate["mode"] == "advisory" and gate["allow_override"] is True and "index_plan" not in gate
     assert backtest_gate.enforce_mode() is False and backtest_gate.advisory_mode() is True
-    assert backtest_gate.index_plan_policy() is None          # info_only exists only in enforce
+    assert not hasattr(backtest_gate, "index_plan_policy")   # the NIFTY index plan is deleted with the old option lanes
     assert not hasattr(backtest_gate, "pipeline_release_gate")   # T-2122: the NIFTY ALERT release gate is deleted
 
 
@@ -107,7 +104,7 @@ def test_gate_config_version_is_unchanged_by_routing_policy(tmp_path):
         digest.update(b"\nimplementation:" + gate_store.implementation_version().encode())
         return digest.hexdigest()[:12]
 
-    block = {k: v for k, v in RISK["backtest_gate"].items() if k != "index_plan"}   # the file, not the resolved gate
+    block = dict(RISK["backtest_gate"])   # the file, not the resolved gate
     block["mode"] = "shadow"   # the Batch 2 hash input every routing mode maps to (gate_store.HASHED_MODE): the key stays
     block["allow_override"] = False   # routing-only too (T-1357 set it true for the enforce_negative holds)
     assert gate_store.gate_config_version() == batch2_version(block)
@@ -122,7 +119,7 @@ def test_gate_config_version_is_unchanged_by_routing_policy(tmp_path):
         return gate_store.gate_config_version(tmp_path)
 
     assert version_with() == base
-    assert version_with(mode="enforce", allow_override=True, index_plan="something") == base
+    assert version_with(mode="enforce", allow_override=True) == base
     assert version_with(mode="enforce_negative", allow_override=False) == base == version_with(mode="advisory")   # T-1357
     assert version_with(min_trades=31) != base
 
@@ -173,49 +170,6 @@ def test_advisory_budget_and_silencing_ignore_the_gate():
     apply_notification_budget(plain, {"notifications": {**PARAMS["notifications"], "options_per_session": 1, "fno_count_limits": True}})
     apply_notification_budget(explicit, {"notifications": {**PARAMS["notifications"], "options_per_session": 1, "fno_count_limits": True}}, None)
     assert [i.notify for i in plain] == [i.notify for i in explicit] == [True, False, False, False]
-
-
-def plan_service(store):
-    from ideas.ideas import service as service_module
-    svc = service_module.IdeasService.__new__(service_module.IdeasService)
-    svc.store = store
-    return svc
-
-
-@pytest.fixture
-def stub_plan(monkeypatch):
-    from ideas.ideas import service as service_module
-    plan = {"symbol": "NIFTY", "upside": [22807, 22853, 22941], "bearish_below": 22659.8, "SIMULATED": True}
-    monkeypatch.setattr(service_module, "index_levels", lambda *_a, **_k: dict(plan))
-    monkeypatch.setattr(service_module, "render_index_levels", lambda *_a, **_k: "SIMULATED NIFTY levels")
-    opening = [Bar(datetime(2026, 10, 1, 9, 15, tzinfo=IST) + timedelta(minutes=m), 1, 1, 1, 1, 0) for m in range(15)]
-    return plan, opening
-
-
-def test_advisory_index_plan_is_pending_exactly_as_before(tmp_path, stub_plan, monkeypatch):
-    import asyncio
-    plan, opening = stub_plan
-    set_mode(monkeypatch, "advisory")
-    store = live_store(tmp_path / "live.sqlite3")
-    for _ in range(2):   # idempotent re-accept every pass
-        asyncio.run(plan_service(store)._post_index_plan(None, opening, date(2026, 10, 1), {"staged": {}}, []))
-    item = store.inbox.get("INDEX_PLAN:NIFTY:2026-10-01")
-    assert item["status"] == "PENDING_APPROVAL" and item["title"] == "INTRADAY LEVELS · NIFTY"
-    assert item["payload"] == {**plan, "session": "2026-10-01"}
-
-
-def test_advisory_index_plan_recomputed_differently_later_never_fails_the_pass(tmp_path, stub_plan, monkeypatch):
-    """Live 23 Oct 13:27-14:10: after a restart the recomputed plan differed (ATR, opening bars from history), the inbox
-    rejected the same id with different content and that ValueError ended every fast pass. The 09:30 card stays."""
-    import asyncio
-    from ideas.ideas import service as service_module
-    plan, opening = stub_plan
-    set_mode(monkeypatch, "advisory")
-    store = live_store(tmp_path / "live.sqlite3")
-    asyncio.run(plan_service(store)._post_index_plan(None, opening, date(2026, 10, 1), {"staged": {}}, []))
-    monkeypatch.setattr(service_module, "index_levels", lambda *_a, **_k: {**plan, "bearish_below": 22700.2})
-    asyncio.run(plan_service(store)._post_index_plan(None, opening, date(2026, 10, 1), {"staged": {}}, []))  # old: ValueError
-    assert store.inbox.get("INDEX_PLAN:NIFTY:2026-10-01")["payload"]["bearish_below"] == 22659.8
 
 
 # ── Part 2: mode enforce (patched config, tests only) ─────────────────────────────────────────────────────────
@@ -280,46 +234,6 @@ def test_enforce_budget_skips_held_ideas(tmp_path, gate_root, monkeypatch):
     assert [bad.notify, good.notify] == [True, True]
     created = store.save_ideas([bad, good], screen=screen)
     assert sorted(c["status"] for c in created) == ["HELD_BACKTEST", "PENDING_APPROVAL"]
-
-
-def staged(symbol: str) -> list:
-    spot = minute_bars({"09:15": 99.0, "09:41": 100.6})
-    premium = minute_bars({"09:15": 4.0, "09:50": 5.0, "10:05": 4.6, "10:20": 5.6})
-    return simulate_staged(symbol, PREV, spot, CONTRACTS, lambda c: premium if c.strike == 105 else [],
-                           staged_defaults())
-
-
-def test_staged_budget_gives_held_events_no_slot():
-    sectors = {"A": "Auto", "B": "Auto", "C": "Banks"}
-    limited = {**PARAMS, "notifications": {**PARAMS["notifications"], "fno_count_limits": True}}   # the old limits
-    plain = staged("A") + staged("B") + staged("C")
-    apply_staged_budget(plain, limited, sectors)
-    assert [i.symbol for i in plain if i.events[0].event_id not in i.silent_events] == ["A"]
-    ideas = staged("A") + staged("B") + staged("C")
-    held = {e.event_id for e in ideas[0].events}
-    apply_staged_budget(ideas, limited, sectors, held)
-    assert not ideas[0].silent_events                                # held: not silenced, listed as HELD
-    assert [i.symbol for i in ideas[1:] if i.events[0].event_id not in i.silent_events] == ["B"]
-
-
-def test_enforce_index_plan_is_information_only_and_idempotent(tmp_path, stub_plan, monkeypatch):
-    import asyncio
-    plan, opening = stub_plan
-    set_mode(monkeypatch, "enforce")
-    store = live_store(tmp_path / "live.sqlite3")
-    for _ in range(2):
-        asyncio.run(plan_service(store)._post_index_plan(None, opening, date(2026, 10, 1), {"staged": {}}, []))
-    item = store.inbox.get("INDEX_PLAN:NIFTY:2026-10-01")
-    assert item["status"] == "INFO_ONLY" and item["category"] == "INDEX_PLAN"
-    assert item["payload"]["backtest_gate"]["code"] == "INDEX_PLAN_INFO_ONLY"
-    assert store.inbox.counts() == {"INFO_ONLY": 1} and store.inbox.pending_by_segment()["FNO"] == 0
-    # a plan already accepted today (before a mode switch) is left alone, never re-accepted with new content
-    other = live_store(tmp_path / "other.sqlite3")
-    set_mode(monkeypatch, "advisory")
-    asyncio.run(plan_service(other)._post_index_plan(None, opening, date(2026, 10, 1), {"staged": {}}, []))
-    set_mode(monkeypatch, "enforce")
-    asyncio.run(plan_service(other)._post_index_plan(None, opening, date(2026, 10, 1), {"staged": {}}, []))
-    assert other.inbox.get("INDEX_PLAN:NIFTY:2026-10-01")["status"] == "PENDING_APPROVAL"
 
 
 def test_no_order_calls_in_the_changed_files():

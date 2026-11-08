@@ -246,7 +246,9 @@
     },
     {
      "id": "DASH-37",
-     "sel": "[data-card=\"niftyplan\"]"
+     "sel": "[data-card=\"niftyplan\"]",
+     "absent": true,
+     "retired": "T-3266 (owner 8 Nov 2026): the 09:30 NIFTY index plan is deleted with the old option-alert path; the morning brief keeps the previous-session levels"
     },
     {
      "id": "DASH-38",
@@ -830,11 +832,13 @@
     },
     {
      "id": "CHART-11",
-     "sel": "[data-rail=\"desk-decide\"]"
+     "sel": "[data-rail=\"manual-watch\"]",
+     "note": "T-3272 Charts rebuild (owner 8 Nov 2026): the menu is My trades, Manual watch and the evening lists; the Desk's lanes stay on the Desk"
     },
     {
      "id": "CHART-11b",
-     "sel": "[data-rail=\"desk-active\"]"
+     "sel": "[data-rail=\"my-trades\"]",
+     "note": "T-3272: My trades, from the Tracker's legs (was the Desk list's desk-active lane)"
     },
     {
      "id": "CHART-12",

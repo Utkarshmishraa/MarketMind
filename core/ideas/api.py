@@ -381,9 +381,6 @@ def create_app(
                                               indices=lambda: getattr(market, "last_indices", None)))
     from ideas.signal_router import build_router as build_signal_router  # R-084 signal engine gateway
     app.include_router(signal_gateway := build_signal_router(config, ideas_service, idea_store))
-    ideas_service.my_strategy_sink = signal_gateway.accept_my_strategy   # T-3144: the My strategy pass's one route
-    from ideas.alerts.filter_facts import held_quote   # T-3200: what the alert filter reads, when it is switched on
-    idea_store.alert_filter_quote, idea_store.alert_filter_market = held_quote, ideas_service.alert_filter_market
     from ideas.my_strategies_router import build_router as build_my_strategies_router; app.include_router(build_my_strategies_router(config.database_path, idea_store))   # T-3144 Backtest > My strategies: the owner's live setups and forward results; owner only
     from ideas.desk_day import build_router as build_desk_day_router; app.include_router(build_desk_day_router(idea_store))   # 8 Oct user decisions: new-idea sound policy, ranked shortlist, NSE calendar
     from ideas.personal_closed_router import build_router as build_personal_closed_router; app.include_router(build_personal_closed_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: full closed-leg records for the desk Review card, read-only

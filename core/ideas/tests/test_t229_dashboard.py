@@ -28,7 +28,7 @@ def test_only_the_shared_modules_are_in_the_desk_logic_folder():
     names = {p.name for p in DASHBOARD.iterdir()}
     # T-3266: the old Desk's own modules (the view, tour, AI note, NIFTY watch, size, against-the-plan, quick view and
     # confirmation blocks) are deleted with it; what is left is read by Charts, Trades, Backtest and the shell
-    assert names == {"alerts-fx.js", "desk-day.js", "desk-format.js", "entry-alert-view.js", "desk-model.js", "desk-poll.js",
+    assert names == {"alerts-fx.js", "desk-day.js", "desk-format.js", "desk-model.js", "desk-poll.js",
                      "desk-review.js", "desk-rows.js",
                      "fmt-core.js",   # T-1724: the small formatter split the alert rules and the test-mode hook read
                      "desk-format-core.js", "desk-sources.js"}   # T-2288: the formatters the Desk list row model (Charts list) reads

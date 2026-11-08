@@ -76,18 +76,3 @@ def test_a_quote_without_an_ok_verdict_is_never_liquid(verdict):
     assert out["desk_action"] == "WATCH" and desk_action._judge(card, "items", True)[1] == "liquidity"
 
 
-# ── F4: the staged loss filters cannot be switched off by a typo in ideas.yaml ───────────────────────────────────────
-
-def test_the_shipped_loss_filter_mode_is_a_known_word_and_its_filters_are_in_force():
-    """loss_filters.settings() reads an unknown mode (a typo such as 'enforced') as OFF: every filter silently stops.
-    The code is in the backtest gate's implementation hash (backtest/core/gate_store.py), so the guard is on the
-    shipped config instead: the mode must be a known word, and an enforce / shadow mode must yield its enabled filters."""
-    from ideas.ideas import loss_filters
-    from ideas.ideas.params import load_params
-    raw = load_params()["staged"]["loss_filters"]
-    assert raw.get("mode") in loss_filters.MODES, f"staged.loss_filters.mode {raw.get('mode')!r} is not a known mode"
-    if raw["mode"] != "off":
-        cfg = loss_filters.settings(load_params()["staged"])
-        assert cfg["mode"] == raw["mode"]
-        enabled = {n for n in loss_filters.NAMES if isinstance(raw.get(n), dict) and raw[n].get("enabled")}
-        assert enabled and enabled <= set(cfg)

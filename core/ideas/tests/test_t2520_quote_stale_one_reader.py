@@ -1,11 +1,9 @@
 """T-2520: ONE reader of the quote stale limit (ideas.yaml monitoring.quote_stale_seconds; settings registry
-alerts.quote_stale): ideas.ideas.params.quote_stale_seconds. The board's data chip (ops_board), the Desk watch's quote
-check (desk_watch_router, which fell back to 120 s in silence), the config facts the pages read (config_context) and the
-monitor all use it, and a missing or invalid value fails closed with its reason. SIMULATED configs; fixed clock."""
+alerts.quote_stale): ideas.ideas.params.quote_stale_seconds. The board's data chip (ops_board), the config facts the pages read
+(config_context) and the monitor all use it, and a missing or invalid value fails closed with its reason. SIMULATED configs; fixed clock."""
 from __future__ import annotations
 
 import asyncio
-import inspect
 import json
 import shutil
 from datetime import date, datetime, timedelta, timezone

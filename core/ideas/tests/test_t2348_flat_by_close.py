@@ -26,7 +26,6 @@ def _cut(day: date = DAY) -> datetime:
 
 def test_the_plan_exit_is_the_one_schedule_time_not_a_literal():
     assert PARAMS["plan_exit"] == {"flat_by_close": True, "spec": plan_exit_spec()}
-    assert PARAMS["staged"]["plan_exit"] == PARAMS["plan_exit"]   # the staged engine reads the same block
     assert shared.session.is_anchor(plan_exit_spec())
     assert lifecycle.plan_exit_time(PARAMS, DAY) == time(15, 15)          # INDEX.close since 3 Aug 2026
     assert lifecycle.plan_exit_time(PARAMS, date(2026, 7, 1)) == time(15, 30)   # the era before: the schedule decides

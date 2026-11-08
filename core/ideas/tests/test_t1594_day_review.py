@@ -26,8 +26,10 @@ from option_charges import load_costs
 @pytest.fixture(autouse=True)
 def _gate_advisory(monkeypatch):
     """This review's fixture expects its entry cards pending first (it sets each outcome itself); without a gate cache the
-    committed enforce_negative would hold them as having no figure (T-2077)."""
-    committed_gate_mode(monkeypatch, "advisory")
+    committed enforce_negative would hold them as having no figure (T-2077). The option cards here are of a day the gate
+    still judged option ideas (its applies_to then), so each card carries the verdict it was stamped with."""
+    risk = committed_gate_mode(monkeypatch, "advisory")
+    risk["backtest_gate"]["applies_to"] = ["OPTION", "EQUITY"]
 
 
 NEXT = date(2026, 10, 7)          # DAY is Tue 6 Oct 2026; Wed 7 Oct is the next session

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -145,47 +145,7 @@ def test_the_exit_window_is_the_closing_auction_and_one_slow_interval_after_the_
     assert _window_service("ACTIVE")._exit_window(at(THU, 11)) is False            # live passes, not exits-only
 
 
-def test_a_closing_auction_pass_tracks_only_open_staged_ideas(tmp_path, monkeypatch):
-    from ideas.ban_list import BanListStore
-    from ideas.ideas.pacing import PassTuning
-    from ideas.tests.fake_kite import SESSION, at_ist, build_service, lifecycle_only
-    service, kite, names = build_service(tmp_path, symbols=8, watch=4, scale=100.0, monkeypatch=monkeypatch)
-    lifecycle_only(monkeypatch)   # the lifecycle alone: the T-1006 loss filters have their own test
-    service.tuning = PassTuning(fast_budget_s=30.0, slow_budget_s=30.0, cycle_sleep_s=1.0, quote_screen=False)
-    store = BanListStore(tmp_path / "ban.sqlite3")
-    store.initialize()
-    store.set_ban_list([], as_of=SESSION, source="NSE")
-    service.ban_list = store
-    kite.breakout = {1}
-    asyncio.run(service.fast_pass(at_ist(SESSION, "11:20").astimezone(UTC)))
-    stored = service.store.ideas(None, 5000, SESSION.isoformat(), False, 0, "none")
-    active = {i["symbol"] for i in stored if i["status"] == "ACTIVE"}
-    assert active == {names[0]}, f"the fixture must leave one ACTIVE staged idea: {[(i['symbol'], i['status']) for i in stored]}"
-    before = {i["idea_id"] for i in stored}
-    kite.breakout = {1, 2}                       # another underlying moves: no new idea may come from it
-    mark = kite.count
-    service.sessions.session = "CLOSING_AUCTION"
-    asyncio.run(service.fast_pass(at_ist(SESSION, "15:20").astimezone(UTC)))
-    assert service.state["timeliness"]["fast_universe"] == 1                      # old: no pass at all (returned 0)
-    asked = {r[0] for r in kite.requests[mark:] if r[0] < 100_000}
-    assert asked == {1}
-    after = {i["idea_id"] for i in service.store.ideas(None, 5000, SESSION.isoformat(), False, 0, "none")}
-    assert after == before
-    status = {i["idea_id"]: i["status"] for i in service.store.ideas(None, 5000, SESSION.isoformat(), False, 0, "none")}
-    assert "ACTIVE" not in status.values()       # its exit was tracked in the closing auction (old: still ACTIVE)
-
-
-# ── #25 Muhurat staged times, session mode, plan labels ──────────────────────────────────────────────────────────
-
-def test_the_staged_opening_range_comes_from_the_schedule_and_never_raises():
-    from ideas.ideas import staged
-    from ideas.ideas.series import Bar
-    assert staged.opening_range_end(THU) == at(THU, 9, 45)
-    prev = SimpleNamespace(high=100.0, low=90.0)
-    late = [Bar(at(THU, 10, 0) + timedelta(minutes=i), 101.0, 101.5, 100.8, 101.2, 1000) for i in range(30)]
-    # gapped above the previous high with no bar in the opening range: old code max([]) -> ValueError
-    assert staged.find_watch("S", prev, late, "CE", {**staged.staged_defaults(), "gap_level": "opening_range"}) is None
-    assert staged.special_session_skip(MUHURAT) and staged.special_session_skip(THU) is None
+# ── #25 Muhurat: session mode, plan labels ────────── ──────────────────────────────────────────────────────────
 
 
 def test_session_mode_pre_open_is_the_schedule_pre_open():
@@ -196,15 +156,8 @@ def test_session_mode_pre_open_is_the_schedule_pre_open():
     assert session_mode.mode(now=at(MUHURAT, 14, 10))["mode"] == "PRE_OPEN"
 
 
-def test_plan_labels_follow_the_session_day():
+def test_the_evening_recap_follows_the_session_day():
     from ideas import premarket_plan as pp
-    bias = {"as_of": at(FRI, 15, 0).isoformat(), "stale": False}
-    weekend = pp.session_plan_block(bias, {"today": None, "history": []}, at(SAT, 10))
-    assert weekend["bias"]["stale"] is False                                      # old: "from 2026-10-23, not today"
-    assert weekend["reason"] == "no session today: no NIFTY plan"                 # old: "set at 09:30"
-    monday = pp.session_plan_block(bias, {"today": None, "history": []}, at(date(2026, 10, 26), 8, 0))
-    assert monday["bias"]["stale"] is True and "09:30" in monday["reason"]
-    assert pp.no_plan_reason(MUHURAT).startswith("Special session")
     assert pp.recap_visible(at(THU, 15, 35)) is False                             # old: shown from 15:30
     assert pp.recap_visible(at(THU, 15, 41)) is True and pp.recap_visible(at(SAT, 10)) is True
 

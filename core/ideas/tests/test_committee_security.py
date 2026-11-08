@@ -39,30 +39,3 @@ def test_backtest_lookup_is_stale_when_config_version_differs(tmp_path):
     lookup.reset_cache()
 
 
-def test_replay_run_does_not_fetch_from_kite_inside_the_blackout(monkeypatch):
-    """F9-8: cached data only between 08:45 and 15:45 IST on weekdays (backtest.yaml fetch.blackout_ist)."""
-    from backtest import replay_ideas
-    ist = timezone.utc  # in_blackout converts to IST itself; pick UTC instants
-    assert replay_ideas._kite_blackout(datetime(2026, 10, 6, 5, 0, tzinfo=ist))        # 10:30 IST Tuesday
-    assert replay_ideas._kite_blackout(datetime(2026, 10, 6, 3, 30, tzinfo=ist))       # 09:00 IST (inside 08:45-15:45)
-    assert not replay_ideas._kite_blackout(datetime(2026, 10, 6, 11, 0, tzinfo=ist))   # 16:30 IST
-    assert not replay_ideas._kite_blackout(datetime(2026, 10, 10, 5, 0, tzinfo=ist))   # Saturday
-
-
-def test_staged_reference_timing_summary_reports_distribution():
-    """F9-2: 'matched' is not 'to the minute': report median, spread, within-tolerance share and contract matches."""
-    from backtest.staged_replay import timing_summary
-    rows = [
-        {"stage": "IDEA", "matched": True, "time_error_min": -4, "contract_match": True},
-        {"stage": "IDEA", "matched": True, "time_error_min": 13, "contract_match": True},
-        {"stage": "IDEA", "matched": True, "time_error_min": 137, "contract_match": False},
-        {"stage": "WATCHLIST", "matched": True, "contract_match": True},       # untimed reference
-        {"stage": "IDEA", "matched": False},
-        {"stage": "INDEX_LEVELS", "matched": True},
-    ]
-    out = timing_summary(rows)
-    assert out["reference_events"] == 5 and out["matched"] == 4 and out["untimed"] == 1 and out["timed"] == 3
-    assert out["median_time_error_min"] == 13 and out["within_tolerance"] == 2
-    assert (out["min_time_error_min"], out["max_time_error_min"]) == (-4, 137)
-    assert (out["contract_matched"], out["contract_checked"]) == (3, 4)
-    assert timing_summary([])["median_time_error_min"] is None

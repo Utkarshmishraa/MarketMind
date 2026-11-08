@@ -33,7 +33,7 @@ export function pageOrder(page, phase) {
 // trader's own open trades. T-2507 B2: the Desk has none (your trades are on Trades).
 export const OWN_TRADES_FIRST = Object.freeze({
   trades: Object.freeze(['open']),            // Trades: Open (carried legs are a chip on the card, owner 5 Nov)
-  chart: Object.freeze(['desk-active']),      // the Charts rail's copy of the Desk's My trades lane (desk-list.js)
+  chart: Object.freeze(['my-trades']),        // the Charts menu's My trades (components/chart/rail-model.js)
 });
 
 /** The items (section ids, or sections with `idOf`) with the page's own-trades sections first; otherwise the incoming

@@ -8,9 +8,10 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {renderWithQuery as render} from './support/render-query';
-import {LiveChartView} from '../components/chart/LiveChartView.jsx';
+import {ChartsView} from '../components/chart/ChartsView.jsx';
 import {deriveChart} from '../components/chart/derive.js';
-import {indexPicks, railModel, resolveView} from '../components/chart/model.js';
+import {resolveView} from '../components/chart/model.js';
+import {indexPicks, railSections} from '../components/chart/rail-model.js';
 import {resolvePair} from '../components/chart/pairing.js';
 import {CHART_INDICATORS} from '../components/chart/catalogue.js';
 import {LEVEL_GROUPS} from '../lib/chart-history.js';
@@ -40,7 +41,7 @@ function viewProps(view, extra = {}) {
   const d = deriveChart({payload: {symbol: view.chartSymbol, candles, source: 'kite', levels: {}, is_index: view.indexSeries}, timeframe: '5minute',
     nowSec: sec('11:47:00'), config, view, groupsOn: t.groupsOn});
   const noop = () => {};
-  return {d, view, sections: railModel({}), indices: indexPicks(), selectedKey: '', range: '1D', timeframe: '5minute', ...t, loading: false, note: '',
+  return {d, view, sections: railSections({positions: []}), indices: indexPicks(), selectedKey: '', range: '1D', timeframe: '5minute', ...t, loading: false, note: '',
     readout: '', showTable: false, symbolIdeas: [], stockValue: '', onSelect: noop, onStockChange: noop, onStockSubmit: noop, onRange: noop,
     onTimeframe: noop, onRefresh: noop, onFocusLevel: noop, onToggleTable: noop, onToggle: noop, chartSlot: <div />, ...extra};
 }
@@ -127,7 +128,7 @@ describe('T-2340 the toolbar model: one independent switch per line, pane and le
   });
 
   it('the old preference keys and helpers are deleted (one store, no second copy)', () => {
-    const page = read('components/chart/LiveChart.jsx');
+    const page = read('components/chart/ChartsPage.jsx');
     expect(page).not.toMatch(/core\.chart\.v2\.|loadMergedPreference|loadShow|saveShow/);
     expect(read('components/chart/display.js')).not.toMatch(/SHOW_KEY|localStorage/);
     expect(page).toMatch(/readChartToggles\(window\.localStorage\)/);
@@ -136,7 +137,7 @@ describe('T-2340 the toolbar model: one independent switch per line, pane and le
 
 describe('T-2340 the page: pick bar on top, the switches in one toolbar, no menu', () => {
   it('the index buttons and the stock / option search are one bar above the charts, not in the left menu', () => {
-    const html = render(<LiveChartView {...viewProps(resolveView({kind: 'index', symbol: 'NIFTY'}, []), {selectedKey: 'index:NIFTY'})} />);
+    const html = render(<ChartsView {...viewProps(resolveView({kind: 'index', symbol: 'NIFTY'}, []), {selectedKey: 'index:NIFTY'})} />);
     const bar = html.indexOf('data-testid="chart-pick-bar"');
     expect(bar).toBeGreaterThan(-1);
     expect(bar).toBeLessThan(html.indexOf('aria-label="Symbols"'));
@@ -150,7 +151,7 @@ describe('T-2340 the page: pick bar on top, the switches in one toolbar, no menu
   });
 
   it('every switch is a button in the one toolbar, drawn once, inside one of three menus that say how many are on', () => {
-    const html = render(<LiveChartView {...viewProps(resolveView({kind: 'stock', symbol: 'RELIANCE'}, []))} />);
+    const html = render(<ChartsView {...viewProps(resolveView({kind: 'stock', symbol: 'RELIANCE'}, []))} />);
     expect(html.match(/<details[^>]*data-toggle-group="/g)).toHaveLength(3);
     expect(text(html)).toMatch(/Lines · \d+ on.*Indicators · \d+ on.*Options lines · 0 on/);
     const bar = html.slice(html.indexOf('data-testid="live-chart-toggles"'), html.indexOf('data-testid="live-chart-frame"'));
@@ -161,7 +162,7 @@ describe('T-2340 the page: pick bar on top, the switches in one toolbar, no menu
     expect(html).not.toMatch(/More chart settings|live-chart-more-menu|data-popover|live-chart-quick/);
     expect(html.match(/aria-label="Range"/g)).toHaveLength(1);
     expect(html.match(/aria-label="Timeframe"/g)).toHaveLength(1);
-    const view = read('components/chart/LiveChartView.jsx');
+    const view = read('components/chart/ChartsView.jsx');
     expect(view).not.toMatch(/Popover|QUICK_SWITCHES|IndicatorsCard|LevelGroups/);
   });
 
@@ -172,7 +173,7 @@ describe('T-2340 the page: pick bar on top, the switches in one toolbar, no menu
     expect(notes.map(n => n.key)).toEqual(expect.arrayContaining(['show:mine', 'ind:vwap', 'group:levels']));
     expect(notes.some(n => n.key === 'ind:rsi14' || n.key === 'ind:volume')).toBe(false);   // off by default (T-1637: VWAP + EMA 20 only)
     const props = viewProps(resolveView({kind: 'stock', symbol: 'RELIANCE'}, []));
-    const on = render(<LiveChartView {...props} />);
+    const on = render(<ChartsView {...props} />);
     const help = on.slice(on.indexOf('data-testid="live-chart-about"'));
     expect(help).toMatch(/data-testid="live-chart-learn"/);
     expect(help.match(/data-learn="/g).length).toBe(notes.length);
@@ -187,7 +188,7 @@ describe('T-2340 a pane title (contract and underlying) is never cut', () => {
     const view = resolveView({kind: 'stock', symbol: 'NIFTY26O1325200CE', exchange: 'NFO', label: 'NIFTY 13th w OCT 25200 CE'}, []);
     const pair = {...resolvePair({symbol: idea.contract.tradingsymbol, exchange: 'NFO', underlying: 'NIFTY', kind: 'OPTION', label: idea.contract.display_name}),
       main: 'contract', source: 'idea'};
-    const html = render(<LiveChartView {...viewProps(view, {pair})} />);
+    const html = render(<ChartsView {...viewProps(view, {pair})} />);
     const titles = [...html.matchAll(/<h2[^>]*data-testid="paired-chart-title"[^>]*>([\s\S]*?)<\/h2>/g)].map(m => text(m[1]).trim());
     expect(titles).toHaveLength(2);
     expect(titles.find(t => t.startsWith('NIFTY 13th w OCT 25200 CE'))).toMatch(/suggested option · on NIFTY 50 · ₹/);
@@ -196,7 +197,7 @@ describe('T-2340 a pane title (contract and underlying) is never cut', () => {
   });
 
   it('a single chart titles its pane too', () => {
-    const html = render(<LiveChartView {...viewProps(resolveView({kind: 'stock', symbol: 'TCS'}, []))} />);
+    const html = render(<ChartsView {...viewProps(resolveView({kind: 'stock', symbol: 'TCS'}, []))} />);
     expect(html).toMatch(/data-testid="paired-chart-title"[^>]*>TCS/);
   });
 

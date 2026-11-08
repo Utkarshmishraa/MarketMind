@@ -7,9 +7,10 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
-import {LiveChartView} from '../components/chart/LiveChartView.jsx';
+import {ChartsView} from '../components/chart/ChartsView.jsx';
 import {deriveChart} from '../components/chart/derive.js';
-import {railModel, railSelection, resolveView} from '../components/chart/model.js';
+import {resolveView} from '../components/chart/model.js';
+import {railSelection} from '../components/chart/rail-model.js';
 import {RESEARCH_FIRED_ID, TONIGHT_ID, researchFiredSection, tonightSection, withEveningLists} from '../components/chart/evening-lists.js';
 import {CHART_INDICATORS_DEFAULT} from '../components/chart/catalogue.js';
 import {LEVEL_GROUPS_DEFAULT} from '../lib/chart-history.js';
@@ -33,13 +34,13 @@ const LOOP = {status: 'OK', research_rules: {state: 'OK', label: 'RESEARCH · NO
       tier: 'NO EDGE', n: 80, mean_net_pct: -0.02, t: -0.3, signal_day: '2026-11-06'},
   ]}};
 const WATCH = {id: 'manual-watch', title: 'Manual watch', open: true, empty: 'No charts saved yet.', items: []};
-const rail = () => [{id: 'desk-active', lane: 'active', title: 'My trades', open: true, empty: 'No open trades.', items: []}, WATCH,
+const rail = () => [{id: 'my-trades', title: 'My trades', open: true, empty: 'No trade today', items: []}, WATCH,
   {id: 'desk-decide', lane: 'decide', title: 'Ready to take', open: true, empty: 'Nothing ready.', items: []}];
 
 describe('T-3235 Charts rail: tonight\'s list and the research rules fired today', () => {
   it('both sections follow Manual watch, in that order, with name · side and level · mark rows only', () => {
     const all = withEveningLists(rail(), {plan: PLAN, loop: LOOP});
-    expect(all.map(s => s.id)).toEqual(['desk-active', 'manual-watch', TONIGHT_ID, RESEARCH_FIRED_ID, 'desk-decide']);
+    expect(all.map(s => s.id)).toEqual(['my-trades', 'manual-watch', TONIGHT_ID, RESEARCH_FIRED_ID, 'desk-decide']);
     const [tonight, fired] = [all[2], all[3]];
     expect(tonight.title).toBe('Tonight\'s list');
     expect(tonight.items.map(r => [r.label, r.sub])).toEqual([
@@ -66,8 +67,6 @@ describe('T-3235 Charts rail: tonight\'s list and the research rules fired today
     expect(railSelection(fired.items[0])).toMatchObject({kind: 'stock', symbol: 'TCS'});
     expect(railSelection(fired.items[1])).toMatchObject({kind: 'index', symbol: 'NIFTY'});
     // the rows already on the rail open as before
-    expect(railSelection({kind: 'desk', key: 'desk:X', symbol: 'sbin', label: 'SBIN'})).toMatchObject({kind: 'stock', symbol: 'SBIN'});
-    expect(railSelection({kind: 'desk', key: 'desk:Y'})).toBeNull();
   });
 
   it('empty and not-built states say so in plain words', () => {
@@ -93,10 +92,10 @@ describe('T-3235 Charts rail: tonight\'s list and the research rules fired today
     const view = resolveView({kind: 'index', symbol: 'NIFTY'}, []);
     const d = deriveChart({payload: {symbol: 'NIFTY', candles: [], source: 'kite', levels: {}, is_index: true}, timeframe: '5minute',
       nowSec: Math.floor(Date.parse('2026-11-08T05:00:00+05:30') / 1000), config: {schedule, calendar, staleSeconds, rules: {}}, view, groupsOn: {...LEVEL_GROUPS_DEFAULT}});
-    const sections = withEveningLists(railModel({desk: rail()}), {plan: PLAN, loop: {research_rules: {...LOOP.research_rules, fired: []}}});
+    const sections = withEveningLists(rail(), {plan: PLAN, loop: {research_rules: {...LOOP.research_rules, fired: []}}});
     const noop = () => {};
     const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
-    const html = renderToStaticMarkup(<QueryClientProvider client={client}><LiveChartView d={d} view={view} sections={sections} selectedKey="tonight:INFY"
+    const html = renderToStaticMarkup(<QueryClientProvider client={client}><ChartsView d={d} view={view} sections={sections} selectedKey="tonight:INFY"
       range="1D" timeframe="5minute" indOn={CHART_INDICATORS_DEFAULT} groupsOn={{...LEVEL_GROUPS_DEFAULT}} loading={false} note="" readout="" showTable={false}
       symbolIdeas={[]} stockValue="" onSelect={noop} onStockChange={noop} onStockSubmit={noop} onRange={noop} onTimeframe={noop} onRefresh={noop}
       onFocusLevel={noop} onToggleTable={noop} onToggle={noop} chartSlot={<div />} nowMs={Date.now()} staleSeconds={60} /></QueryClientProvider>);

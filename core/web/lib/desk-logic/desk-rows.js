@@ -6,7 +6,6 @@
 // Desk loads this file before desk-model.js. Decision support only: nothing here approves, sizes or orders anything.
 (function () {
   const F = require('./desk-format-core.js');   // T-2288: only the helpers the row model uses (not the whole desk-format.js)
-  const {trackerPriceWord} = require('../position-price-word.js');
   const {rText} = require('../r-format.js');   // T-2155: the one R text (a trade's own R)
   const {plainText: plainWords} = require('../ui-core/plain-words.js');   // T-2229: a server reason in words (no build hashes)
   const {percentOf, sentenceMoney, signedNumber} = require('../ui-core/money.js');   // T-2507: the shared money and percent formats
@@ -36,9 +35,6 @@
   // paper results), in the time order they first fired (D-05 / T-592). Stacked / phone order mirrors the old one.
   const NOTHING_READY = 'Nothing verified now.';
   const LANES = Object.freeze([
-    // T-2507 B2 (lead, 31 Oct 2026): your open trades, for the Charts rail only (components/chart/desk-list.js, T-2196:
-    // first in its list). The Desk shows no trades lane (desk-model.js buildDesk); open trades live on Trades.
-    {id: 'active', title: 'My trades', empty: 'No open trades.'},
     // T-2111 (owner 28 Oct, docs/reviews/2026-10-28-ui-rethink.md A1-A3: "users take a trade the moment it lands on the
     // Desk; they cannot tell take from watch"): ONE action lane. Ready to take lists only the rows the server judged TAKE
     // (orchestrator/ideas/desk_action.py: every check passes), each with its Why take line and the risk for 1 lot. Every
@@ -52,10 +48,10 @@
     {id: 'watch', title: 'Being tested on paper', empty: 'No idea is being tested on paper now.'},
     {id: 'done', title: 'Done today', empty: 'No idea has ended today.', footer: true},
   ]);
-  // T-1348: each row's phase (row.lane: active, waiting, approve, entrywait, ended, hardexit, held). My trades holds your
-  // open trades; an ended idea is Done today; every other row, an idea you approved that waits for your entry included
+  // T-1348: each row's phase (row.lane: waiting, approve, entrywait, ended, hardexit, held; T-3266: your open trades live
+  // on Trades and Charts, never here). An ended idea is Done today; every other row, an idea you approved that waits for your entry included
   // (T-2507 B2), is Ready - verified only on the server's TAKE verdict (sectionOf), else Being tested on paper.
-  const SECTION_OF = Object.freeze({active: 'active', ended: 'done'});
+  const SECTION_OF = Object.freeze({ended: 'done'});
   // T-2111: the server's verdict on a queue row (desk_action.py): {action: 'TAKE' | 'WATCH', reason, why, risk, readySince,
   // paper}. A row without one (an older server) is Watch only: fails closed, never Ready to take.
   const NO_VERDICT = 'no take-or-watch verdict from the server on this card';
@@ -90,7 +86,7 @@
   function sectionOf(row) {
     if (!row) return null;
     // T-2018: a paper-only idea is Watch only whatever its phase; your own trade and an ended idea keep their lane
-    if (row.paperOnly && row.lane !== 'active' && row.lane !== 'ended') return 'watch';
+    if (row.paperOnly && row.lane !== 'ended') return 'watch';
     if (SECTION_OF[row.lane]) return SECTION_OF[row.lane];
     if (row.lane === 'review') return null;
     return row.desk && row.desk.action === 'TAKE' && !row.test ? 'decide' : 'watch';
@@ -130,9 +126,7 @@
       return {...s, lanes: own, total: own.reduce((n, l) => n + l.total, 0)};
     });
   }
-  // T-1348 / T-2114 (owner 28-29 Oct): every lane folds (DeskList, remembered per viewer); until the viewer chooses,
-  // Finished is folded, and on a phone Watch only too (My trades and Ready to take stay open everywhere).
-  const FOLDED_BY_DEFAULT = Object.freeze(['watch', 'done']);   // owner 5 Nov: the paper line starts folded
+
   const TIER_RANK = {critical: 4, action: 3, decide: 2, info: 1};
 
   const tierOfAlert = a => {
@@ -340,7 +334,7 @@
     }
     return loose;
   }
-  // T-531 D6 (audit 9 Oct: "My trades" rows showed no average, stop or target): one levels line per row, never cut
+  // T-531 D6 (audit 9 Oct: rows showed no average, stop or target): one levels line per row, never cut
   const levelsLine = parts => parts.filter(Boolean).join(' · ');
   // T-2018 (owner 26 Oct, core/orchestrator/ideas/paper_only.py): the server stamps an option idea held to paper only with
   // paper_only {label, reason} and refuses its approval. Every row built from such an item carries it: the row shows the
@@ -368,24 +362,6 @@
     return row;
   };
 
-  // T-1762: the Desk uses the one answer-age check of Personal Trades (lib/position-price-word.js trackerPriceWord) on the
-  // Desk's own clock; a stale `live` word becomes `last trade`.
-  function positionPriceWord(r, now = deskNow ?? Date.now()) { return trackerPriceWord(r, now); }
-  // T-1445: a position's age shows only once it is stale, as STALE · N min (whole minutes, never seconds)
-  const staleWord = F.staleAge;
-  // T-2507 B2: an open trade as the Charts rail lists it (its name, the price line, the Tracker leg it opens); the trade
-  // itself (levels, risk, P&L) is on Trades
-  function positionRow(r, now, phase) {
-    const closed = Boolean((phase && phase.id === 'closed') || r.quote_state === 'MARKET_CLOSED');   // 8 Oct: after the close an old quote is the closing price, not STALE
-    const stale = Boolean(r.quote_stale) && !closed;   // code review 23 Oct #1: the Tracker's stale answer, never overridden by the source
-    const priceWord = positionPriceWord(r, now);
-    const priceTail = closed ? ' · market closed' : `${stale ? ` · ${staleWord(r.quote_age_seconds)}` : ''}${priceWord ? ` · ${priceWord}` : ''}`;
-    return baseRow({key: `pos:${r.key}`, lane: 'active', kind: 'position', src: r, positionId: String(r.position_id || r.key), symbol: r.tradingsymbol,
-      ideaId: r.link?.idea_id || null, segment: r.exchange === 'NSE' ? 'STOCK' : 'FNO',
-      sortAt: tsOf(r.opened_at || r.first_seen), carried: r.opened_at_basis === 'CARRIED_FROM_EARLIER_SESSION' || !r.opened_at, name: r.name || r.tradingsymbol || '—',
-      // T-1348: the price line: LTP, its age (or STALE / market closed), live or delayed; and who it is
-      line2: `LTP ${price(r.ltp)}${r.exit_value && /^BEST_/.test(r.exit_value.basis) ? ` · exit ${r.exit_value.side} ${price(r.exit_value.price)}` : ''}${priceTail} · ${r.link ? 'idea' : 'personal'}${num(r.lots) ? ` · ${r.lots} lot` : ''}`});
-  }
   const MONITORING = 'MONITORING';   // T-1184: the chip of an approved idea (spec 7.3)
   function waitingRow(w, ideasById) {
     const idea = (ideasById && ideasById.get(w.idea_id)) || w.idea || {};
@@ -441,9 +417,6 @@
     const t = tsOf(asOf);
     return {value: row.last, asOf, ageS: t ? Math.max(0, Math.round((now - t) / 1000)) : null};
   }
-  // the staged entry window (GET /ideas/config parameters.staged; never a number of ours)
-  const entryWindowText = staged => (staged && HHMM_RE.test(String(staged.earliest || '')) && HHMM_RE.test(String(staged.idea_expiry || ''))
-    ? `${staged.earliest}–${staged.idea_expiry} IST${HHMM_RE.test(String(staged.latest_watch || '')) ? ` (no new watch after ${staged.latest_watch})` : ''}` : 'not in this answer');
   // T-1357: a card's backtest numbers (payload.backtest_hold, else the gate's own cell); a rate <= 1 is a fraction.
   // T-1572: the server sends the held card's numbers in backtest_hold.figures (backtest_gate.py hold_figures: n,
   // t1_rate, break_even_t1_rate, expectancy, stressed_expectancy, as_of); the top-level keys and the gate cell stay
@@ -601,7 +574,7 @@
   }
   // T-1348: "Waiting for entry": the engine's watch events (queue.watch WATCHLIST, index levels) and today's paper
   // WATCHLIST / APPROACHING ideas, ONE row per contract (newest event first), never a contract or an idea that already has
-  // a row above (src.taken: tradingsymbols and 'idea:<id>' of To decide, waiting, Hard to exit, Held, My trades and the
+  // a row above (src.taken: tradingsymbols and 'idea:<id>' of To decide, waiting, Hard to exit, Held and the
   // APPROACHING notices already in this section). Information only: nothing here is approvable.
   const ENTRY_WAIT_STATUSES = Object.freeze(['WATCHLIST', 'APPROACHING', 'WATCH', 'WATCH_ONLY', 'PENDING']);
   // GET /monitor silenced reasons (and an idea's own silent_reasons, ideas notify budget) in plain words (notAlertedReason)
@@ -647,7 +620,7 @@
       const sym = pay.symbol || c?.underlying || 'spot';
       const idea = pay.idea_id ? (src.ideas || []).find(x => x && x.idea_id === pay.idea_id) || null : null;
       const indexQuote = idx ? indexQuoteOf(ctx.indices, pay.symbol || item.symbol || 'NIFTY', ctx.now) : null;   // T-2394
-      const facts = idx ? null : {premium: prem, spotText: eventSpotText(sym, spot, itemTimeIso(item), ctx.now), window: entryWindowText(ctx.limits?.staged),
+      const facts = idx ? null : {premium: prem, spotText: eventSpotText(sym, spot, itemTimeIso(item), ctx.now),
         targets: (idea?.targets || []).filter(num), stop: num(idea?.stop) ? idea.stop : null, voidAt: num(idea?.underlying_invalidation) ? idea.underlying_invalidation : null, sym};
       out.push(baseRow({key: `watch:${item.event_id}`, lane: 'entrywait', kind: 'watch', group: idx ? 'index' : 'watch', src: item, sortAt: tsOf(itemTimeIso(item)),
         symbol: c ? c.tradingsymbol : null, exchange: c ? (c.exchange || 'NFO') : 'NSE', ideaId: pay.idea_id || null, token: c ? c.instrument_token : null, segment: item.segment || 'FNO',
@@ -811,7 +784,7 @@
   function endedRows(src, now) {
     const m = src.monitor || {};
     const today = istDay(new Date(num(now) ? now : Date.now()).toISOString());
-    const live = new Set((src.rows || []).filter(r => r.ideaId && ['approve', 'waiting', 'hardexit', 'held', 'active'].includes(r.lane)).map(r => r.ideaId));
+    const live = new Set((src.rows || []).filter(r => r.ideaId && ['approve', 'waiting', 'hardexit', 'held'].includes(r.lane)).map(r => r.ideaId));
     const ideas = Array.isArray(src.ideas) ? src.ideas : [];
     const byIdea = new Map(ideas.map(i => [i.idea_id, i]));
     const closedBySym = new Map((Array.isArray(m.closed_today?.items) ? m.closed_today.items : []).map(c => [c.tradingsymbol, c]));
@@ -877,12 +850,11 @@
   // card shows ("triggered 14:10 IST", "trigger set", "entry detected"; row.triggerAt), NEWEST FIRST; a card with no
   // trigger time comes after the timed ones, newest idea time (sortAt) first; the immutable key breaks ties. Nothing live
   // (price, distance) is read, so a card never moves on a price refresh, only when a newer alert lands above it (owner
-  // 23 Oct "Desk cards are still shuffling"). My trades: dated entries first, then carried (by first_seen).
+  // 23 Oct "Desk cards are still shuffling").
   const byNewest = (a, b) => (b.sortAt - a.sortAt) || String(a.key).localeCompare(String(b.key));
   const byTrigger = (a, b) => ((a.triggerAt ? 0 : 1) - (b.triggerAt ? 0 : 1)) || ((b.triggerAt || 0) - (a.triggerAt || 0)) || byNewest(a, b);
   function orderLane(id, rows) {
     // your open trades: dated entries first, then carried
-    if (id === 'active') return rows.slice().sort((a, b) => (a.carried ? 1 : 0) - (b.carried ? 1 : 0) || byTrigger(a, b));
     return rows.slice().sort(byTrigger);
   }
 
@@ -1070,15 +1042,6 @@
     return out;
   }
 
-  // src = {monitor, testQueue, picks, observed, plan, ideas, history, budget, session, limits}; opts = {now, filter, segment,
-  // test, isAcked(group), isSnoozed(groupId)}
-  // T-1510 (owner 23 Oct 22:30: "the list of Desk ... in the charts, same; both should get the same data"): today's
-  // decided entry cards of GET /inbox (the "history" source of buildDesk), one rule for the Desk and the Charts list.
-  function decidedEntriesToday(items, now) {
-    const today = F.todayIst(now);
-    return (Array.isArray(items) ? items : []).filter(i => i.status !== 'PENDING_APPROVAL' && !['PERSONAL_TRADE', 'TRADE'].includes(i.category)
-      && F.istDay(i.decided_at || F.itemTimeIso(i)) === today && F.queueKind(i) === 'entry');
-  }
 
   function buildDesk(src, opts) {
     const o = opts || {};
@@ -1092,9 +1055,6 @@
     const ctx = {now, phase, ideasById, limits: src.limits || {}, test: false, thinShown: typeof o.thinShown === 'function' ? o.thinShown : null,
       quoteFeed: m.quote_feed || null, quoteLimit: m.config?.quote_stale_seconds ?? null, indices: src.indices || null, sessionDays: src.sessionDays || null};   // T-826: Insight's quote feed state (one shared cause for "no quote")
     const rows = [];
-    const trackerDown = m.active == null && Boolean(src.monitor);
-    // T-612 (Q2 / Q4): open positions only; a closed (or closing) leg leaves the desk for Personal trades
-    (m.active || []).filter(r => !r.closing).forEach(r => rows.push(positionRow(r, now, phase)));
     // Part 9 (owner 4 Nov 2026: "never mix test records into live screens"): with TEST data on, the idea lanes hold only
     // the run's (SIMULATED) rows: today's live waiting, ended and watch-only ideas stay off them (your open trades and their
     // CRITICAL alerts stay, so a stop is never hidden by TEST)
@@ -1178,7 +1138,6 @@
       const idxLane = lanes && typeof lanes === 'object' ? lanes.INDEX_OPTION : null;
       const indexWhy = !lanes || typeof lanes !== 'object' ? '' : idxLane && typeof idxLane.text === 'string' ? ` Index options: ${idxLane.text}.` : ' Index options: no setups today yet.';
       if (def.id === 'decide' && !o.test && whyNone) empty = `${NOTHING_READY} ${whyNone}${indexWhy}`;
-      if (def.id === 'active' && trackerDown) empty = `Positions UNKNOWN: Trade Tracker unavailable (${m.active_reason || 'no reason given'}). Never read this as "no positions".`;
       // T-2689 (2 Nov 2026: 99 of 104 activations bullish): the book's direction count under Ready ("Book today: 99 bullish / 5 bearish")
       const book = def.id === 'decide' && !o.test && m.queue && m.queue.book && typeof m.queue.book.text === 'string' ? `Book ${m.queue.book.text}` : '';
       // T-2688 (owner 2 Nov 2026 night): which idea types are proven on paper (the server's queue.proven_types.text);
@@ -1276,13 +1235,6 @@
   // T-589: after the close an old age is the last value of the session, not a fault: the Kite and Insight pills read
   // 'closed' in the neutral tone (as positionRow does for an old quote); an error stays red at any time.
   const marketClosed = phase => Boolean(phase && phase.id === 'closed');
-  // ── after the close: "what happened, what to learn" (Teaching pattern 5; Main.dc.html D1 / D3) ──────────────────────
-  // T-1525: the rule checks (KEPT / BROKEN / N/A / UNAVAILABLE) are the Tracker's (closed_today item `review`, built once
-  // in trade_tracker/personal_trades.py closed_rule_review) and rendered by F.reviewLines; this page judges no rule.
-  // The fact lines around them (result, exit and the alert that came before it) come from the same endpoints as before.
-  // Inputs (all optional): src.monitor (closed_today, alerts), src.seen (Map position key -> the last /monitor active[]
-  // row this page saw while the trade was open: link, idea), src.ideas (/ideas: event times), src.alertHistory.
-  const HHMM_RE = /^\d{2}:\d{2}$/;
   const EXIT_RE = /(STOP_HIT|TRAILING_STOP_HIT|TARGET_\d+_HIT|TARGET_HIT|TIME_EXIT|EXPIRY_EXIT|PLAN_EXIT)/;
   function closedReview(row, src, opts) {
     const c = row.src || {}, s = src || {}, o = opts || {};
@@ -1329,13 +1281,12 @@
     return note ? `${st}: ${note}` : st;
   }
   const ageText = (seconds, now = deskNow ?? Date.now()) => num(seconds) ? F.ageLabel(seconds, now) : 'age unknown';
-  const api = Object.freeze({stamp, paperOnlyOf, SETTINGS, LANES, SECTION_OF, sectionOf, deskVerdict, WATCH_ONLY, verdictText, ASSET_SECTIONS, assetOf, assetSections, FOLDED_BY_DEFAULT, tierOfAlert, RETIRED_ALERT_TYPES,
+  const api = Object.freeze({stamp, paperOnlyOf, SETTINGS, LANES, SECTION_OF, sectionOf, deskVerdict, WATCH_ONLY, verdictText, ASSET_SECTIONS, assetOf, assetSections, tierOfAlert, RETIRED_ALERT_TYPES,
     SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, rText, premiumFacts,
-    hardToExitLine, levelsOfItem, displayName, phaseOf, expiryFacts, positionPriceWord,
-    PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, backtestFigures, watchingRows, entryWaitRows, REASON_TEXT, notAlertedReason,
+    hardToExitLine, levelsOfItem, displayName, phaseOf, expiryFacts, PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, backtestFigures, watchingRows, entryWaitRows, REASON_TEXT, notAlertedReason,
     ideaStage, endedCounts, closedRows, orderLane, OPTION_SYM, FUTURE_SYM, sellMarked, ideaSideOf,
     INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea,
-    joinBacktestFamilies, joinSharedFacts, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,
-    MONITORING, HHMM_RE, closedReview, kv, decisionNote, ageText, ideaTimeLabel, indexQuoteOf});
+    joinBacktestFamilies, joinSharedFacts, buildDesk, capFold, floodGroups, marketClosed,
+    MONITORING, closedReview, kv, decisionNote, ageText, ideaTimeLabel, indexQuoteOf});
   module.exports = api;
 })();

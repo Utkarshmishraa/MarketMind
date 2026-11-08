@@ -76,4 +76,3 @@ def test_a_failed_chain_read_held_is_never_served_without_waiting():
         assert got is not None and len(calls) == 2    # asked again and waited: no chain was held
     with clk.use(manual):
         asyncio.run(run())
-

@@ -1,6 +1,5 @@
 // 9 Oct 2026 (user): desk watch view model + the louder sound chain + APPROACHING chime rules. SIMULATED inputs only.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
 const dashboard = path.join(__dirname, '../web/lib/desk-logic');
@@ -59,7 +58,3 @@ test('approaching chime: coalesced (one chime for two notices in 5 s)', () => {
   assert.equal(fx.coalesce(coal, 0, 'chime'), true);
   assert.equal(fx.coalesce(coal, 2000, 'chime'), false);                     // a second notice inside the window: no second chime
 });
-
-const M = require(path.join(dashboard, 'desk-model.js'));
-
-// ── T-540 (T-538 D-A, user 9 Oct): the desk says why there is no index idea today ───────────────────────────────────

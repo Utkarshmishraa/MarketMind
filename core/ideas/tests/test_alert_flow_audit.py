@@ -49,23 +49,6 @@ def test_an_action_alert_on_a_held_position_is_not_pushed_out_by_newer_idea_noti
     assert "t1-held" in [a["event_id"] for a in build(store, "11:00")["alerts"]]
 
 
-def test_monitor_lists_each_kept_out_entry_with_its_rule_not_only_counts(env, monkeypatch):  # noqa: F811
-    from ideas import aiad_validation
-    from ideas.ideas.policy import apply_staged_budget
-    from ideas.tests.test_silenced_visibility import SECTORS, four_ideas, staged_params
-    store, _ = env
-    monkeypatch.setattr(aiad_validation, "submit_idea", lambda *a, **k: None)
-    ideas = four_ideas()
-    apply_staged_budget(ideas, staged_params(2), SECTORS)   # test-local copy with the old count limits ON
-    store.save_ideas(ideas)
-    silenced = build(store, "11:30")["silenced"]
-    items = silenced["items"]
-    assert len(items) == silenced["total"] == 4
-    assert [i["at"][11:16] for i in items] == ["11:05", "10:50", "10:20", "10:05"]       # newest first
-    assert {i["reason"] for i in items} == {"window", "sector", "session_budget"}
-    assert all(i["label"] and i["type"] == "IDEA" and i["segment"] == "FNO" for i in items)
-
-
 # ── slow-pass work order (8 Oct live: equity NEW_IDEA p50 2 h after its bar close) ────────────────────────────────────
 
 def test_equity_shortfall_marks_symbols_at_beyond_or_near_a_trigger_only():

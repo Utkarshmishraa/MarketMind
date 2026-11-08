@@ -369,7 +369,7 @@ def idea_context(idea: dict[str, Any], event: Any) -> dict[str, Any]:
     option_type = str(contract.get("option_type") or "").upper()
     at = event.at.isoformat() if hasattr(event.at, "isoformat") else str(event.at)
     label = f"IDEA_{idea.get('kind')}_{option_type or idea.get('side')}"
-    from ideas.ideas.service import bar_minutes   # lazy: the idea engine imports this module's caller
+    from ideas.ideas.idea_rows import bar_minutes
     return {
         "decision_id": f"idea:{idea['idea_id']}:{event.event_id}", "instrument": idea.get("symbol"), "decision": label,
         "mode": "LIVE_IDEA", "created_at": at, "forecast_id": idea["idea_id"],

@@ -687,26 +687,9 @@ jobs:
     config_error_exit_codes: [2]              # no replay data root found
     require_output: false                     # nothing to rebuild is the normal day
 
-  - name: alert_candidates
-    # T-1346 phase 2: the nightly search of pre-registered one-parameter alert candidates (config/alert_review.yaml
-    # candidates) on the recorded sessions (ideas/alert_candidates.py; REPLAY / SIMULATED). Development, Holm
-    # across the night's candidates, then the holdout scored once per candidate; every attempt in the trial ledger.
-    # Appends to the paper-ledger file only; never a rule change, never an order. No Kite calls.
-    module: ideas.alert_candidates
-    args: []
-    schedule: {after_close_minutes: 30, hold: night}   # T-2063: in the after-close chain (was a fixed night time)
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 3600                     # one staged replay per candidate over the recorded days
-    max_retries: 0
-    kite_heavy: true                          # CPU beside the live stack: under the live-window guard
-    config_error_exit_codes: [2]              # alert_review.yaml candidates unreadable / no recorded session
-    require_output: false                     # every candidate failing development is a normal night
-
   - name: forward_paper_trial
-    # T-1922 (T-1342 / T-1839): record the session's FORWARD paper trials of the pre-registered variants (PAPER TRIAL /
-    # SIMULATED, backtest.tools.forward_paper_trial nightly): T-1839 candidates extracted for the session, T-1342
-    # staged replay, one ledger row per trial x layer x variant, recorded once. A night-hold job listed after
+    # T-1922: record the session's FORWARD paper trials of the pre-registered variants (PAPER TRIAL / SIMULATED,
+    # backtest.tools.forward_paper_trial nightly): one ledger row per trial x layer x variant, recorded once. A night-hold job listed after
     # minute_history / session_options, so the session's bars are archived when it runs; never inside
     # the night hold. Local replay data only, no Kite call, never a rule change or an order.
     module: backtest.tools.forward_paper_trial
@@ -714,28 +697,11 @@ jobs:
     schedule: {after_close_minutes: 30, hold: night}   # T-2063: in the after-close chain (was a fixed night time)
     trading_days_only: true
     catch_up: each                            # each missed session is its own forward record
-    timeout_seconds: 3600                     # candidate extraction over the universe for one session
+    timeout_seconds: 3600                     # the matrix engine over the backtest cache
     max_retries: 1
     kite_heavy: true                          # CPU beside the live stack: under the live-window guard
     config_error_exit_codes: [2]              # no replay data root found
     require_output: false                     # a session with no activated idea records n=0 rows
-
-  - name: sandbox_candidates
-    # T-1393 / T-1858: each OPEN alert candidate of the search above run as a whole recorded day through the live idea
-    # lanes (backtest.sandbox.candidates -> run_day --override; SIMULATED / TEST, own folders under
-    # MIA_TEST_DAY_RUNS_DIR/candidates, never core/config). Listed after alert_candidates, so it starts when that ends.
-    # Night budget 120 min (5 runs at the measured 24 min); a run starts only if it ends before the next night hold
-    # (blackout / pre-open guard; the rest NOT_RUN_HOLD) and the runner stops it at the hold. No Kite, never an order.
-    module: backtest.sandbox.candidates
-    args: ["--sessions", "{session}", "--budget-minutes", "120"]
-    schedule: {after_close_minutes: 30, hold: night}   # T-2063: in the after-close chain (was a fixed night time)
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 9000                     # the 120-min budget plus one run's overrun
-    max_retries: 0
-    kite_heavy: true                          # CPU beside the live stack: under the live-window guard
-    config_error_exit_codes: [2]              # no runs folder configured
-    require_output: false                     # no OPEN candidate is a normal night
 
   - name: test_day_run
     # T-3101 (owner 6 Nov 2026: "are you not running it daily?": it never was; only the Run this day button started one):

@@ -27,22 +27,6 @@ let dupIdea = false;   // T-856: /__fixture/dupidea?on=1 adds a newer ACTIVATED 
 let sseMode = 'off', sseSeq = 0, sseConnects = 0, newIdea = false;
 const sseClients = new Set();
 let backtestState = 'CURRENT';   // T-978: /__fixture/backtest?state=STALE|UNAVAILABLE|CURRENT sets day-policy backtest_results
-// T-1448: /__fixture/sessionplan?state=PENDING|LAPSED|UNAVAILABLE sets the premarket-plan session_plan (SIMULATED)
-let sessionPlanState = 'PENDING';
-function sessionPlan() {
-  const day = new Date(T0).toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'});
-  const levels = {bullish_above: 25210.5, bearish_below: 25080, upside: [25260, 25300], downside: [25030, 24990], previous_close: 25150, atr: 190};
-  const row = (session, status) => ({event_id: `INDEX_PLAN:NIFTY:${session}`, session, set_at: `${session}T09:30:00+05:30`, set_at_ist: '09:30',
-    status, inbox_status: status === 'LAPSED' ? 'LAPSED' : 'PENDING_APPROVAL', window_closes_at: `${session}T15:40:00+05:30`, window_closes_ist: '15:40',
-    lapsed_at: status === 'LAPSED' ? `${session}T15:40:00+05:30` : null, lapsed_at_ist: status === 'LAPSED' ? '15:40' : null, levels,
-    contracts: {CE: {label: 'SIMULATED NIFTY 25200 CE', lot_size: 65}}, contract_reasons: {PE: 'no PE contract (SIMULATED)'},
-    text: 'Bias: bullish above 25,210.5; bearish below 25,080.'});
-  const history = [{...row('2026-10-01', 'LAPSED'), levels: {...levels, bullish_above: 25120, bearish_below: 24990}}];
-  const stale = sessionPlanState === 'LAPSED';
-  const bias = {value: 'TREND_UP', source: 'Orchestrator regime snapshot', as_of: stale ? `${day}T13:50:00+05:30` : iso(5), stale, reason: null};
-  if (sessionPlanState === 'UNAVAILABLE') return {bias, today: null, history, status: 'UNAVAILABLE', reason: 'no NIFTY plan recorded today yet (SIMULATED)'};
-  return {bias, today: row(day, sessionPlanState), history, status: sessionPlanState, reason: null};
-}
 // T-1392: Test a day (SIMULATED). /__fixture/testday?freeze=1 holds the change freeze; a POST queues a run; the run of
 // 2026-10-22 is finished (window 09:15-09:45 IST); its desk?at= queue has TD1 from 09:20 and TD2 from 09:30.
 let testDayFreeze = false;
@@ -260,7 +244,6 @@ function handle(req, res) {
   if (p === '/__fixture/riskday') { riskDayMode = u.searchParams.get('mode') || 'ok'; return json(res, {riskDayMode}); }
   if (p === '/api/ideas/risk-day') return json(res, riskDayMode === 'unavailable' ? {...riskDay, used: null, used_pct: null, remaining: null, open_risk: null,
     unavailable: {used: 'no stop set on SIMULATED NIFTY 13th w OCT 25150 CE, so its open risk cannot be priced'}} : riskDay);
-  if (p === '/__fixture/sessionplan') { sessionPlanState = u.searchParams.get('state') || 'PENDING'; return json(res, {sessionPlanState}); }
   if (p === '/__fixture/backtest') { backtestState = u.searchParams.get('state') || 'CURRENT'; return json(res, {backtestState}); }
   // 8 Oct 2026 (user ideas): the desk day policy (SIMULATED shortlist; the values mirror alerts.yaml)
   if (p === '/api/ideas/desk/day-policy') return json(res, {today: IST_DAY, calendar: {available: true, holidays: ['2026-10-20'], years: [2026], verified_on: '2026-10-02', sources: []},

@@ -4,14 +4,11 @@ Question (post-session review 9 Oct 2026, A-signals-and-ideas.md F4-F7, proposal
 targets at activation, scaling them to the session time left, a reward:risk floor, a different T1 handling or an
 activation cut-off have paid more, NET of costs, than today's rules?
 
-Two phases, both read-only:
+Every pre-registered variant on recorded candidate files (one row per activated idea with its levels and the premium
+path from activation to the session exit; the engine that extracted them no longer runs, so the files are a closed
+record); development / held-out split fixed by config/validation.yaml (backtest/splits.chronological_split) before any
+result is computed, read-only:
 
-    # 1. candidates: the live staged engine (config/ideas.yaml as committed) over the backtest cache, one row per
-    #    ACTIVATED idea with its IDEA-time levels and the premium path from activation to the session exit
-    python -m backtest.tools.target_exit_study extract --layer real --out cand_real.jsonl.gz
-    python -m backtest.tools.target_exit_study extract --layer modelled --out cand_model.jsonl.gz --workers 4
-    # 2. every pre-registered variant on the same candidates; development / held-out split fixed by
-    #    config/validation.yaml (backtest/splits.chronological_split) before any result is computed
     python -m backtest.tools.target_exit_study evaluate cand_real.jsonl.gz cand_model.jsonl.gz --json results.json
 
 Layers are never mixed (docs/BACKTEST.md): REAL_OPTION = real Kite 1-minute premiums of catalogued (live) contracts;
@@ -177,116 +174,6 @@ class Candidate:
                    [(datetime.fromisoformat(ts), close) for ts, close in row.get("hours") or []])
 
 
-def exit_window(premium: list[Bar], activated_at: datetime, session: date) -> list[Bar]:
-    """1-minute premium bars after the activation bar (as simulate_staged steps them) that end by SESSION_EXIT."""
-    end = datetime.combine(session, SESSION_EXIT, IST)
-    return [b for b in premium if b.session == session and b.ts + timedelta(minutes=1) > activated_at
-            and b.ts + timedelta(minutes=1) <= end]
-
-
-def _spot_at(bars: list[Bar], at: datetime) -> float | None:
-    known = [b for b in bars if b.ts + timedelta(minutes=1) <= at]
-    return known[-1].close if known else None
-
-
-def hour_closes(bars: list[Bar], session: date) -> list[tuple[datetime, float]]:
-    """(hour end, close of its last 1-minute bar) of each hourly candle of the session, anchored at the F&O open;
-    an hour is closed once a bar ending at or after its end is known (the last, shorter candle ends at the close)."""
-    open_t, close_t, _ = fo_session(session)
-    start, end = datetime.combine(session, open_t, IST), datetime.combine(session, close_t, IST)
-    out, edge, last = [], start + timedelta(hours=1), None
-    for b in sorted((b for b in bars if b.session == session), key=lambda b: b.ts):
-        while b.ts >= edge and last is not None:
-            out.append((min(edge, end), last.close))
-            edge += timedelta(hours=1)
-        last = b
-    if last is not None and last.ts + timedelta(minutes=1) >= end:
-        out.append((end, last.close))
-    return out
-
-
-def candidates_from_ideas(layer: str, symbol: str, session: date, ideas, contracts: list[Contract],
-                          bars: list[Bar], atr: float, premium_for) -> list[Candidate]:
-    out = []
-    for idea in ideas:
-        plan = next((e for e in idea.events if e.type == "IDEA"), None)
-        act = next((e for e in idea.events if e.type == "ACTIVATED"), None)
-        if plan is None or act is None:
-            continue
-        contract = next(c for c in contracts if c.tradingsymbol == idea.contract["tradingsymbol"])
-        spot = _spot_at(bars, act.at)
-        if spot is None:
-            continue
-        watch = next((e for e in idea.events if e.type == "WATCHLIST"), None)
-        out.append(Candidate(layer, symbol, session, contract, plan.price, plan.at, act.at, plan.detail["stop"],
-                             list(plan.detail["targets"]), spot, atr,
-                             exit_window(premium_for(contract), act.at, session),
-                             plan.detail.get("underlying_invalidation"), exit_window(bars, act.at, session),
-                             (watch.detail or {}).get("level") if watch else None, hour_closes(bars, session)))
-    return out
-
-
-def extract_symbol(args: tuple) -> list[dict]:
-    """All candidates of one underlying in one layer (worker entry point; reads the backtest cache only)."""
-    layer, underlying, since = args
-    from ideas.ideas.equity import daily_contexts
-    from backtest.core import data_root, load_config
-    from backtest.core import engine as bt
-    from backtest.core.data import Cache, nse_symbol, strike_step
-    config = load_config()
-    cache = Cache(Path(data_root(config)), config)
-    ctx = bt.Context(config, cache)
-    symbol = nse_symbol(underlying, config)
-    minutes_bars = cache.bars("minute", symbol)
-    daily = cache.daily(symbol)
-    catalogue = cache.contracts().get(underlying, [])
-    if not minutes_bars or len(daily) < 30 or not catalogue:
-        return []
-    contexts = daily_contexts(symbol, daily)
-    by_ctx = {c.session: c for c in contexts}
-    daily_sessions = [c.session for c in contexts]
-    sessions_bars = bt.by_session(minutes_bars)
-    rows: list[dict] = []
-    loaded: dict[str, list[Bar]] = {}
-
-    def real_bars(contract: Contract) -> list[Bar]:
-        if contract.tradingsymbol not in loaded:
-            loaded[contract.tradingsymbol] = cache.option_minutes(contract.tradingsymbol)
-        return loaded[contract.tradingsymbol]
-
-    lot = catalogue[0].lot_size
-    ref_spot = daily[-1].close
-    base_step = strike_step(catalogue, ref_spot) or ref_spot * float(ctx.model.get("fallback_strike_step_pct", 1.0)) / 100
-    for session in sorted(sessions_bars):
-        if since and session < since:
-            continue
-        prior = [s for s in daily_sessions if s < session]
-        if not prior:
-            continue
-        prev = by_ctx[prior[-1]]
-        if prev.atr is None or prev.atr <= 0:
-            continue
-        bars = sessions_bars[session]
-        if layer == "REAL_OPTION":
-            contracts, premium_for = catalogue, real_bars
-        else:
-            vol = bt.realised_vol([b for b in daily if b.session < session], ctx.model)
-            if vol is None:
-                continue
-            step = bt.nice_step(base_step * bars[0].open / ref_spot)
-            contracts = bt.modelled_contracts(underlying, session, bars[0].open, step, lot, ctx.model)
-            memo: dict[str, list[Bar]] = {}
-
-            def premium_for(contract: Contract, memo=memo, bars=bars, vol=vol) -> list[Bar]:
-                if contract.tradingsymbol not in memo:
-                    memo[contract.tradingsymbol] = bt.premium_bars(bars, contract, vol, ctx.rate, 1)
-                return memo[contract.tradingsymbol]
-        ideas = bt._staged_ideas(ctx, underlying, prev, bars, contracts, premium_for)
-        rows += [c.to_json() for c in candidates_from_ideas(layer, underlying, session, ideas, contracts, bars,
-                                                            prev.atr, premium_for)]
-    return rows
-
-
 # ── variant levels ───────────────────────────────────────────────────────────────────────────────────────────
 
 def minutes_left(at: datetime, until: time) -> float:
@@ -312,10 +199,10 @@ def _risk_free_rate() -> float:
 
 def levels_at(entry: float, spot: float, contract: Contract, at: datetime, atr: float, params: dict,
               target_scale: float = 1.0, decay_minutes: float = 0.0) -> tuple[float, list[float]] | None:
-    """staged.staged_levels' formula (same IV, rate, rounding, min-risk floor) at ``at``; targets optionally priced
+    """option_levels.atr_levels' formula (same IV, rate, rounding, min-risk floor) at ``at``; targets optionally priced
     ``decay_minutes`` later (theta) and with ATR multiples scaled by ``target_scale`` (R-multiple targets, T-2736:
     the multiples scaled, no theta). None = no valid ladder."""
-    from ideas.ideas.staged import nice_premium
+    from ideas.ideas.options import round_premium
     expiry_at = _expiry_at(contract.expiry)
     if expiry_at is None:
         return None
@@ -328,13 +215,13 @@ def levels_at(entry: float, spot: float, contract: Contract, at: datetime, atr: 
     later = max(years - decay_minutes / (365 * 1440), 1e-6)
     sign = 1 if contract.option_type == "CE" else -1
     stop_raw = bs_price(spot - sign * params["stop_atr"] * atr, contract.strike, years, vol, rate, contract.option_type)
-    stop = nice_premium(min(stop_raw, entry * (1 - params["min_risk_pct"] / 100)), round_down=True)   # as staged.py (T-875)
+    stop = round_premium(min(stop_raw, entry * (1 - params["min_risk_pct"] / 100)), round_down=True)   # on the tick (T-875)
     if params.get("targets_r"):
         # T-2736 (owner 2 Nov): the live ladder is R multiples of the premium risk (staged.levels_from_inputs); theta
         # does not move a premium-risk multiple, so decay_minutes has no effect and target_scale scales the multiples
-        targets = [nice_premium(entry + m * target_scale * (entry - stop)) for m in params["targets_r"]]
+        targets = [round_premium(entry + m * target_scale * (entry - stop)) for m in params["targets_r"]]
     else:
-        targets = [nice_premium(bs_price(spot + sign * m * target_scale * atr, contract.strike, later, vol, rate,
+        targets = [round_premium(bs_price(spot + sign * m * target_scale * atr, contract.strike, later, vol, rate,
                                          contract.option_type)) for m in params["target_atr"]]
     if not (stop < entry < targets[0] < targets[1] < targets[2]):
         return None
@@ -829,65 +716,23 @@ def d19_rows(per_layer: dict, group: str, part: str, names: list[str]) -> str:
 
 
 def study_config() -> tuple[dict, dict, str]:
-    """(staged params, costs config, ideas config_version) as committed: the one loader of the staged-option studies
-    (this tool, partial_booking_study, confirmed_break_study)."""
+    """(option level params with the exit rules, costs config, ideas config_version) as committed: the one loader of
+    the option candidate studies (this tool, partial_booking_study, confirmed_break_study, payoff_shape_study)."""
     from ideas.ideas.params import load_params
     from option_charges import load_costs
     loaded = load_params()
-    return loaded["staged"], load_costs(), loaded["config_version"]
-
-
-def extract_candidates(layer: str, out: Path, since: date | None = None, symbols: list[str] | None = None,
-                       workers: int = 1) -> dict:
-    """Stream every activated candidate of ``layer`` (REAL_OPTION / MODELLED) since ``since`` into ``out`` (gzip JSONL);
-    returns ``scan(out)``. Used by ``extract`` and by the nightly forward paper trial (T-1922)."""
-    from backtest.core import data_root, load_config
-    from backtest.core.data import Cache
-    config = load_config()
-    universe = symbols or Cache(Path(data_root(config)), config).underlyings()
-    jobs = [(layer, u, since) for u in universe]
-    out = Path(out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    count = 0
-    with gzip.open(out, "wt", encoding="utf-8") as handle:   # streamed: one candidate per line
-        def write(got: list[dict]) -> None:
-            nonlocal count
-            for row in got:
-                handle.write(json.dumps(row, separators=(",", ":")) + "\n")
-            count += len(got)
-        if workers > 1:
-            from multiprocessing import Pool
-            with Pool(workers, maxtasksperchild=10) as pool:
-                for i, got in enumerate(pool.imap_unordered(extract_symbol, jobs), 1):
-                    write(got)
-                    if i % 20 == 0:
-                        print(f"{i}/{len(jobs)} symbols, {count} candidates", flush=True)
-        else:
-            for job in jobs:
-                write(extract_symbol(job))
-    return scan(out)
+    shared = {k: loaded[k] for k in ("ambiguous_bar_rule", "exits", "plan_exit") if k in loaded}
+    return {**shared, **loaded["option_levels"]}, load_costs(), loaded["config_version"]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    ex = sub.add_parser("extract")
-    ex.add_argument("--layer", choices=["real", "modelled"], required=True)
-    ex.add_argument("--out", type=Path, required=True)
-    ex.add_argument("--symbols", nargs="*")
-    ex.add_argument("--since", type=date.fromisoformat)
-    ex.add_argument("--workers", type=int, default=1)
     ev = sub.add_parser("evaluate")
     ev.add_argument("candidates", type=Path, nargs="+")
     ev.add_argument("--json", type=Path)
     ev.add_argument("--markdown", type=Path)
     args = parser.parse_args()
-    if args.command == "extract":
-        layer = "REAL_OPTION" if args.layer == "real" else "MODELLED"
-        info = extract_candidates(layer, args.out, args.since, args.symbols, args.workers)
-        print(f"{layer}: {info['n']} activated ideas, {len(info['sessions'])} sessions, "
-              f"{len(info['symbols'])} underlyings -> {args.out}")
-        return
     params, costs_cfg, config_version = study_config()
     report: dict = {"config_version": config_version, "costs_version": costs_cfg["config_version"],
                     "variants": {k: {kk: list(vv) if isinstance(vv, tuple) else vv for kk, vv in v.items()}

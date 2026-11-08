@@ -51,16 +51,16 @@ def test_signal_router_routes_the_engine_finnifty_name_to_its_root():
 def test_the_python_readers_use_the_one_map():
     from ideas import premarket_plan
     from shared.contracts import stop_check
-    from ideas.ideas import ban_gate, event_check, messages, staged
+    from ideas.ideas import ban_gate, event_check, index_targets, messages
     assert premarket_plan.SCANNER_INDEX_NAMES == {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK"}
     assert premarket_plan.DAILY_SYMBOLS == {"NIFTY": "NIFTY_50", "BANKNIFTY": "BANKNIFTY"}
     for aliases in (ban_gate.DEFAULT_INDEX_UNDERLYINGS, event_check.INDEX_UNDERLYINGS, messages.INDEX_UNDERLYINGS,
                     stop_check.INDEX_UNDERLYINGS):
         assert aliases is K.INDEX_ALIASES
-    # staged keeps its T-415 NSE fallback scope, in every alias form
-    assert staged.INDEX_ROOTS == {a for a, r in K.INDEX_ROOT_ALIASES.items() if r in staged.FALLBACK_INDEX_ROOTS}
+    # the index list keeps its T-415 NSE fallback scope, in every alias form
+    assert index_targets.INDEX_ROOTS == {a for a, r in K.INDEX_ROOT_ALIASES.items() if r in index_targets.FALLBACK_INDEX_ROOTS}
     assert "NIFTY FIN SERVICE" in ban_gate.index_underlyings()
-    assert "NIFTY FIN SERVICE" in staged.INDEX_ROOTS and staged.is_index_symbol("NIFTY FIN SERVICE")
+    assert "NIFTY FIN SERVICE" in index_targets.INDEX_ROOTS and index_targets.is_index_symbol("NIFTY FIN SERVICE")
 
 
 def test_signal_engine_future_names_come_from_the_home():

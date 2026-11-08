@@ -4,21 +4,15 @@ Old code: a stock's monthly could be one whose expiry week (physical-settlement 
 the plan the alert stated was closed early; a plan's last message spoke of a day and week trend the row may not have. Fixed clock, mocked bars. Never an order."""
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date
 from types import SimpleNamespace
 
-import pytest
 import yaml
 
 from backtest.tools import stock_ema45_hold_study as study
-from ideas.ideas import messages, my_strategies as my, own_levels
-from ideas.ideas.lifecycle import HOLD_UNTIL
+from ideas.ideas import my_strategies as my
 from ideas.ideas.options import EXPIRY_WEEK_SESSIONS, sessions_to_expiry
-from ideas.ideas.params import load_params
-from ideas.ideas.series import Bar
-from ideas.tests.test_signal_router import cfg_file, no_gate_block  # noqa: F401 - fixtures
 from ideas.tests.test_t3144_my_strategies import REAL, at, cross_row, strategy_raw
-from ideas.tests.test_t3165_owner_index_rule import mine_held, opened  # noqa: F401 - fixture
 
 IDS = {"stock-ema-9-20-45-hold-2-sessions": 2, "stock-ema-9-20-45-hold-3-sessions": 3}
 SEP, OCT, NOV = date(2026, 9, 29), date(2026, 10, 27), date(2026, 11, 24)
@@ -79,28 +73,3 @@ def test_the_rows_fire_on_a_stock_cross_at_a_45_minute_close_and_never_on_an_ind
     assert my.scan(settled, [cross_row(symbol="NIFTY", is_index=True, count=45)], None, at(day, "10:01"), {})[0] == []
 
 
-def advance_day(idea, day: date) -> list:
-    bars = [Bar(at(day, f"15:{m:02d}"), idea.entry, idea.entry + 1, idea.stop + 1, idea.entry, 100) for m in range(10, 40, 5)]
-    return own_levels.advance(idea, bars, 5, at(day, "15:41"), load_params(), (), None)     # the F&O close of this era
-
-
-@pytest.mark.parametrize("symbol, closes", [("M&M", True), ("NIFTY", False)])
-def test_inside_the_expiry_week_a_stock_is_not_carried_and_an_index_is(tmp_path, cfg_file, no_gate_block, mine_held, monkeypatch, symbol, closes):  # noqa: F811
-    _, idea = opened(tmp_path, cfg_file, monkeypatch)
-    day = date(idea.entry_at.year, idea.entry_at.month, idea.entry_at.day)
-    expiry = day + timedelta(days=3)
-    assert sessions_to_expiry(day, expiry) <= 4
-    idea.symbol = symbol
-    idea.contract = {**idea.contract, "underlying": symbol, "expiry": expiry.isoformat()}
-    idea.exit_state[HOLD_UNTIL] = (day + timedelta(days=2)).isoformat()
-    advance_day(idea, day)
-    assert (idea.status == "CLOSED") is closes
-
-
-def test_the_last_message_of_a_held_plan_speaks_of_its_own_setup(tmp_path, cfg_file, no_gate_block, mine_held, monkeypatch):  # noqa: F811
-    _, idea = opened(tmp_path, cfg_file, monkeypatch)
-    last = date.fromisoformat(idea.exit_state[HOLD_UNTIL])
-    bar_at = at(last, "15:10")
-    events = own_levels.advance(idea, [Bar(bar_at, idea.entry, idea.entry + 1, idea.stop + 1, idea.entry, 100)], 5, bar_at + timedelta(minutes=5), load_params(), (), None)
-    words = messages.render(idea, events[0])
-    assert "day and week" not in words and "your own call" in words

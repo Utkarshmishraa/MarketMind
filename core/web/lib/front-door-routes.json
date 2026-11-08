@@ -36,6 +36,7 @@
       {"pattern": "^/api/ideas/list/why-quiet/day(?:/|$)", "why": "T-3111 (found by the every-read guard): the day's story lists every alert with an idea, the ones on the owner's own trades included (which contract he held, when his stop rang); the family counts of /list/why-quiet stay public"},
       {"pattern": "^/api/broker/(?:portfolio|orders)(?:/|$)", "why": "broker: holdings and orders"},
       {"pattern": "^/api/broker/zerodha/(?:positions|holdings|orders|trades|margins|funds|profile|portfolio-analysis|portfolios)(?:/|$)", "why": "broker: the Kite account reads; T-2508 R2: + the holdings' portfolio analysis and portfolio list (found by the every-read guard)"},
+      {"pattern": "^/api/broker/zerodha/chart/view/mine(?:/|$)", "why": "owner 8 Nov 2026 (Charts rebuild): the chart view with the owner's recorded fills of the contract (the trade's marks)"},
       {"pattern": "^/api/broker/kite/(?:positions|orders|trades|trade-journal|margins|gtts)(?:/|$)", "why": "T-2508 R2 (found by the every-read guard; served whole to a viewer before): the broker's personal Kite reads (positions, order book and order history, fills and trade history, the trade journal, margins, GTT exit triggers)"},
       {"pattern": "^/api/broker/(?:finance|wealth/portfolio|ws/portfolio)(?:/|$)", "why": "T-2508 R2 (found by the every-read guard): the owner's finance accounts, transactions and forecast, the portfolio optimisation and the portfolio push stream"}
     ],

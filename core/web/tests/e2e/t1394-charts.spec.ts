@@ -24,7 +24,7 @@ for (const [size, bp] of [[LAYOUT.viewports.laptop, '1366'], [LAYOUT.viewports.d
     await expect(page.locator('.ui-kpi:not([data-kpi-hidden])')).toHaveCount(Math.min(LAYOUT.bp[bp].kpis, 5));
     await expect(page.locator('[data-kpi="price"]')).toContainText('Price now');
     await expect(page.locator('[data-kpi="price"] .ui-kpi-value')).not.toHaveText('Not available');
-    await expect(page.getByRole('link', {name: 'Open in Trades ›', exact: true})).toBeVisible();
+    await expect(page.getByRole('link', {name: 'Trades ›', exact: true})).toBeVisible();
     await expect(page.getByRole('link', {name: 'Open in Personal trades', exact: true})).toHaveCount(0);
     // the open leg: BUY 130, stop in force 112 (T-2050), Target 1 131.6 -> rupees for the 130 shown with a sign
     await expect(page.locator('[data-kpi="stop"]')).toContainText('−₹');   // the one money format's minus sign (U+2212)
@@ -101,14 +101,14 @@ test('T-1281 Charts manual watch saves and reopens a chart on this browser only'
   await page.goto('/chart');
   const indices = page.locator('[data-rail="indices"]');
   await indices.getByRole('button', {name: 'Bank NIFTY'}).click();
-  await page.getByRole('button', {name: 'Add current chart to manual watch'}).click();
+  await page.getByRole('button', {name: 'Add this chart'}).click();
   const watch = page.locator('[data-rail="manual-watch"]');
   await expect(watch.getByRole('button', {name: 'Bank NIFTY', exact: true})).toBeVisible();
   await page.reload();
   await expect(page.locator('[data-rail="manual-watch"]').getByRole('button', {name: 'Bank NIFTY', exact: true})).toBeVisible();
   const reloadedWatch = page.locator('[data-rail="manual-watch"]');
   await reloadedWatch.getByRole('button', {name: 'Remove Bank NIFTY from manual watch'}).click();
-  await expect(reloadedWatch).toContainText('No charts saved yet');
+  await expect(reloadedWatch).toContainText('Nothing saved yet');
 });
 
 test('T-1281 Charts can manually watch a listed contract without treating it as an approval', async ({page}) => {
@@ -117,26 +117,7 @@ test('T-1281 Charts can manually watch a listed contract without treating it as 
   await page.setViewportSize({width: LAYOUT.viewports.laptop.w, height: LAYOUT.viewports.laptop.h});
   await page.goto('/chart?symbol=NIFTY26OCT25200CE&exchange=NFO');
   await expect(page.getByRole('heading', {level: 2, name: 'NIFTY26OCT25200CE'})).toBeVisible();
-  await page.getByRole('button', {name: 'Add current chart to manual watch'}).click();
+  await page.getByRole('button', {name: 'Add this chart'}).click();
   const watch = page.locator('[data-rail="manual-watch"]');
   await expect(watch.getByRole('button', {name: 'NIFTY26OCT25200CE', exact: true})).toBeVisible();
-});
-
-test('T-1281 Charts loads the option-alert workspace only when opened and shows the alert facts', async ({page}) => {
-  let reads = 0;
-  await page.clock.setFixedTime(new Date(AT));
-  await mockBackends(page);
-  await page.route('**/history/latest?limit=50', async route => {
-    reads += 1;
-    await route.fulfill({json: {items: [{decision: 'ALERT_CE', mode: 'PAPER', risk: {status: 'ALLOWED'}, decision_id: 'entry-1',
-      created_at: '2026-10-08T06:11:00Z', trade_setup: {provider_symbol: 'NIFTY26OCT25200CE', display_name: 'NIFTY 25,200 CE', underlying: 'NIFTY',
-        option_type: 'CE', strike: 25200, expiry: '2026-10-28', entry_trigger_level: 25210, underlying_invalidation: 25120}}]}});
-  });
-  await page.setViewportSize({width: LAYOUT.viewports.laptop.w, height: LAYOUT.viewports.laptop.h});
-  await page.goto('/chart');
-  await expect(page.getByTestId('chart-option-alert-disclosure').locator('summary')).toBeVisible();
-  await expect(page.getByTestId('chart-option-alerts')).toHaveCount(0);
-  await page.getByTestId('chart-option-alert-disclosure').locator('summary').click();
-  const alerts = page.getByTestId('chart-option-alerts');
-  await expect(alerts.getByTestId('chart-entry-alert')).toHaveCount(1);
 });

@@ -118,7 +118,8 @@ def test_withdrawing_a_stored_idea_resolves_its_entry_alert_end_to_end(store):
     with store.connect() as conn:
         before = [dict(r) for r in conn.execute("SELECT state FROM alerts WHERE idea_id='w-1' AND entry=1")]
     assert [r["state"] for r in before] == ["FIRING"]
-    store.withdraw_ideas(["w-1"], "SIMULATED trigger gone", at("10:20"))
+    with store.connect() as conn:   # the one withdrawal path (the direction arbiter's withdraw_older uses it)
+        assert store._withdraw(conn, "w-1", "SIMULATED older side withdrawn", at("10:20"))
     with store.connect() as conn:
         after = [dict(r) for r in conn.execute("SELECT state, resolve_reason FROM alerts WHERE idea_id='w-1' AND entry=1")]
     assert after == [{"state": "RESOLVED", "resolve_reason": "SUPERSEDED"}]
