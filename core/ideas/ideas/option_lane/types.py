@@ -1,0 +1,77 @@
+"""The options alert lane's stable interface (owner 8 Nov 2026): what ``runner.run_bar_close(at, deps)`` needs and what it
+gives back. The live service (IdeasService.option_lane_deps) and the Test-a-day replay both build a ``LaneDeps``; the
+replay reads the ``LaneResult`` list of every close. Plain data and call signatures only: no I/O here.
+
+    results: list[LaneResult] = await runner.run_bar_close(at, deps)
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from typing import Any, Awaitable, Callable, Protocol
+
+# ``bars(token, interval, since)``: the closed bars of one instrument from ``since`` (aware datetime) up to the clock;
+# interval "1m" for the list and index rows. Each item has ``ts`` (bar open, aware), open, high, low, close, volume.
+BarsReader = Callable[[int, str, datetime], Awaitable[list]]
+# ``quote_reader(contracts)``: one live read for every contract of this close. ``contracts`` are contract payloads
+# (``simulate.contract_payload``: tradingsymbol, instrument_token, lot_size, ...; the token lets the live reader answer
+# from the stream first). Returns {TRADINGSYMBOL: (quote | None, why | None)}; a quote carries ``source``,
+# ``timestamp`` (aware ISO) and ``leg`` {bidprice, askPrice, openInterest, ...}, as market-data's option-quotes gives it.
+QuoteReader = Callable[[list[dict]], Awaitable[dict]]
+# ``signals(at)``: the My strategies signals of the candles closed by ``at`` (my_strategies.scan's dicts).
+SignalsReader = Callable[[datetime], Awaitable[list]]
+
+
+class Recorder(Protocol):
+    """The lane's one writer (record.StoreRecorder on the ideas store): the alert service, the idea row, the lane log."""
+
+    def decided(self, session: date) -> set[str]:
+        """The trigger ids of ``session`` that already have a final decision (alerted or refused)."""
+
+    def retrying(self, session: date) -> dict[str, datetime]:
+        """The trigger ids of ``session`` still being retried, each with its FIRST candle close (survives a restart)."""
+
+    def record(self, decision: Any) -> dict:
+        """Write one decision (record.Decision); returns {state, idea_id, event_id, inbox}."""
+
+
+@dataclass
+class LaneDeps:
+    params: dict                                    # config/ideas.yaml (load_params): option_lane, options
+    tokens: dict                                    # NSE symbol -> instrument token (the catalogue)
+    contracts: dict                                 # option root -> [options.Contract]
+    index_tokens: dict                              # index option root (NIFTY, BANKNIFTY) -> its spot token
+    bars: BarsReader
+    quote_reader: QuoteReader
+    watchlist: Callable[[date], dict | None]        # the evening list's body for the session (None: no list)
+    prev_levels: Callable[[date, tuple], dict]      # (session, roots) -> {root: (previous high, previous low)}
+    signals: SignalsReader
+    clock: Callable[[], datetime]                   # aware now (the service clock / the replay's simulated clock)
+    monotonic: Callable[[], float]                  # seconds, for the lane's own work time
+    recorder: Recorder
+    schedule: object = None                         # shared.session.Schedule (None: the loaded one)
+    pending: dict = field(default_factory=dict)     # trigger_id -> Trigger whose price read failed (kept across closes)
+    mine: object = None                             # my_strategies.Settings (None: read config/my_strategies.yaml)
+
+
+@dataclass(frozen=True)
+class LaneResult:
+    """One decision of one close (also written to option_lane_log)."""
+    symbol: str                  # the option root (NIFTY, RELIANCE, ...)
+    side: str                    # CE | PE
+    family: str
+    source: str                  # watchlist | index | my_strategy
+    level: float | None          # the row's level (None for a My strategy)
+    bar_close_at: datetime       # the trigger candle's close
+    contract: str | None         # the chosen tradingsymbol (None: no listed contract)
+    quote: dict                  # bid, ask, mid, half_spread_pct, oi_lots, quote_age_s, minutes_left, source, quote_at
+    check: dict                  # {passed: bool, failed_check: price | spread | oi | time | None, words: str}
+    state: str                   # ALERTED | REFUSED | RETRY | MISSED | NO_CONTRACT | NO_LEVELS | DUPLICATE
+    fired_at: datetime           # when the decision was written
+    delay_s: float               # fired_at - bar_close_at
+    work_s: float                # this close's own work seconds up to the write
+    entry: float | None = None
+    stop: float | None = None
+    targets: tuple = ()
+    idea_id: str | None = None
+    event_id: str | None = None

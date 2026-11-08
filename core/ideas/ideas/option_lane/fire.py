@@ -1,0 +1,135 @@
+"""Stage 2: which closed candles trigger, judged at every 1-minute close.
+
+* A list or index row (watch.Row): the session's 1-minute bars resampled by the one resampler
+  (shared.contracts.engine_bars.resample) into ``option_lane.pick_candle_minutes`` candles anchored on the session's real
+  open (shared.session.session_open_at: a Muhurat 14:20 open gives 14:20, 14:25, ... candles). The trigger is the FIRST
+  closed candle whose close is beyond the row's level (CE above, PE below). A candle still forming never fires; a closed
+  one is final once its last minute is held, a later minute is held, or a minute has passed since it closed.
+* A My strategy: my_strategies.scan judges its own candles (unchanged); each signal becomes a trigger.
+
+Entry window from the session schedule, never a clock literal: a list or index candle must close from the first
+candle's close to ``min_minutes_left`` before the F&O close; a My strategy keeps its own window
+(my_strategies.entry_window). Pure: bars, signals and the schedule are passed in.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+
+import shared.session
+from shared.contracts import engine_bars
+from ideas.ideas.lifecycle import stable_id
+from ideas.ideas.option_lane.watch import Row
+
+ONE_MINUTE = timedelta(minutes=1)
+SETTLE_GRACE = timedelta(minutes=1)   # technical: a closed candle missing its last minute is final after this
+MY_STRATEGY = "my_strategy"
+SIGN = {"CE": 1, "PE": -1}
+
+
+@dataclass(frozen=True)
+class Window:
+    opened: datetime        # the session's continuous open (the candle anchor)
+    start: datetime         # the first candle close a trigger may have
+    end: datetime           # the last candle close a trigger may have
+    close: datetime         # the F&O close (the time test counts to it)
+
+
+@dataclass(frozen=True)
+class Trigger:
+    trigger_id: str
+    root: str
+    side: str
+    family: str
+    source: str
+    level: float | None          # the row's level (None for a My strategy)
+    bar_close_at: datetime
+    spot: float                  # the trigger candle's close
+    invalidation: float          # the underlying level whose break ends the setup (the stop is mapped from it)
+    grade: str
+    target_level: float | None = None
+    signal: dict = field(default_factory=dict, compare=False)   # a My strategy's own signal, as scan gave it
+
+
+def window(day: date, cfg: dict, schedule: shared.session.Schedule | None = None) -> Window | None:
+    """The lane's window on ``day`` from the session owner; None when ``day`` is not a verified session."""
+    sched = schedule or shared.session.load()
+    opened = shared.session.session_open_at(day, "CM_CAS", sched)
+    close_t = sched.close_time(day, "FO")
+    close = sched.at(day, close_t) if close_t is not None else None
+    if opened is None or close is None:
+        return None
+    start = opened + timedelta(minutes=cfg["pick_candle_minutes"])
+    end = close - timedelta(minutes=cfg["min_minutes_left"])
+    return Window(opened, start, end, close) if start <= end else None
+
+
+def closed_candles(bars: list, minutes: int, opened: datetime, at: datetime) -> list:
+    """The final ``minutes`` candles of ``bars`` (1-minute, the session's) closed by ``at``, on the grid from ``opened``."""
+    step = timedelta(minutes=minutes)
+    rows = sorted((b for b in bars if b.ts >= opened and b.ts + ONE_MINUTE <= at), key=lambda b: b.ts)
+    newest = rows[-1].ts if rows else None
+    out = []
+    for bucket in engine_bars.resample(rows, minutes, opened, open_of=lambda b: b.ts, through=at):
+        end = bucket.at + step
+        if bucket.rows[-1].ts == end - ONE_MINUTE or (newest is not None and newest >= end) or at >= end + SETTLE_GRACE:
+            out.append(bucket)
+    return out
+
+
+def row_trigger(row: Row, bars: list, at: datetime, win: Window, minutes: int, session: date) -> Trigger | None:
+    """The first closed candle of the session beyond ``row.level``, when it closed inside the window; else None."""
+    sign = SIGN[row.side]
+    for candle in closed_candles(bars, minutes, win.opened, at):
+        if sign * (candle.close - row.level) <= 0:
+            continue
+        close_at = candle.at + timedelta(minutes=minutes)
+        if not win.start <= close_at <= win.end:
+            return None
+        return Trigger(stable_id("option_lane", session.isoformat(), row.source, row.family, row.root, row.side,
+                                 round(row.level, 2)),
+                       row.root, row.side, row.family, row.source, row.level, close_at, float(candle.close),
+                       float(row.level), row.grade)
+    return None
+
+
+def row_triggers(rows: list[Row], bars_of: dict[int, list], at: datetime, win: Window, minutes: int,
+                 session: date) -> list[Trigger]:
+    out = []
+    for row in rows:
+        trigger = row_trigger(row, bars_of.get(row.token) or [], at, win, minutes, session)
+        if trigger is not None:
+            out.append(trigger)
+    return out
+
+
+def listed_roots(contracts: dict, day: date) -> set[str]:
+    """The option roots with at least one contract listed for ``day`` (expiry on or after it) in the catalogue: an
+    underlying without one cannot be alerted, so the My strategies never judge it (nothing is recorded)."""
+    return {root for root, chain in contracts.items() if any(c.expiry >= day for c in chain or ())}
+
+
+def strategy_triggers(signals: list[dict], grades: dict[str, str], windows: dict[str, tuple | None]) -> list[Trigger]:
+    """The triggers of my_strategies.scan's signals. ``grades``: family -> its grade label; ``windows``: family -> its
+    entry window (my_strategies.entry_window; None: the day cannot say, no trigger)."""
+    out = []
+    for signal in signals:
+        bar = signal.get("trigger_bar") or {}
+        try:
+            minutes = int(str(bar["tf"]).rstrip("m"))
+            close_at = datetime.fromisoformat(str(bar["ts_open"])) + timedelta(minutes=minutes)
+            family = str(signal["family"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        span = windows.get(family)
+        if span is None or not span[0] < close_at <= span[1]:
+            continue
+        target = signal.get("target_level")
+        # ONE trigger per signal id and session: scan repeats one signal id (one cross) on every later candle of a
+        # running trend; the trigger's candle is the first one that gave it (the runner keeps the first seen, and a
+        # decided id is never decided again), so a later candle of the same signal adds nothing
+        out.append(Trigger(stable_id("option_lane", signal.get("session"), MY_STRATEGY, signal["signal_id"]),
+                           str(signal["symbol"]), str(signal["side"]), family, MY_STRATEGY, None, close_at,
+                           float(signal["trigger_close"]), float(signal["invalidation"]), grades.get(family, "Not graded"),
+                           float(target) if target is not None else None, dict(signal)))
+    return out

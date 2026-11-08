@@ -116,7 +116,11 @@ def test_restart_midday_candidate_continues_with_no_store_errors(day_runs):
     # row; nothing withdrawn, and no idea card re-sent
     events, inbox = second["sim"]["idea_events"], second["sim"]["inbox"]
     assert "IDEA_WITHDRAWN" not in events and set(events) <= {"TIME_EXIT"}
-    assert inbox.get("OPTION_IDEA", 0) == events.get("TIME_EXIT", 0)
+    # the options alert lane runs in the replay too: each final decision of it is its own Desk row (lane.jsonl)
+    from backtest.sandbox.lane_pass import read_lane
+    lane_rows = sum(r["state"] in ("ALERTED", "REFUSED", "NO_CONTRACT", "NO_LEVELS")
+                    for r in read_lane(day_runs["root"] / "candidate"))
+    assert inbox.get("OPTION_IDEA", 0) == events.get("TIME_EXIT", 0) + lane_rows
     assert [t for _, t, _ in stored(day_runs["root"] / "candidate")[4:]] == ["TIME_EXIT"] * events.get("TIME_EXIT", 0)
 
 

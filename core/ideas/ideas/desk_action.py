@@ -38,6 +38,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
+from ideas import clock as clk
 from ideas.clock import ist_hhmm
 from ideas.ideas import direction_arbiter
 from ideas.ideas.series import IST
@@ -601,6 +602,8 @@ def _verdict(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
         return watch("Test data: never a trade", None)
     if paper_only.applies(item):
         return watch(paper_only.REASON, "paper_only")
+    if isinstance(pay.get(LANE_KEY), dict):   # T-3266: the options alert lane decides its own rows (four checks)
+        return lane_verdict(item, pay[LANE_KEY], status)
     if lane == "watch":   # an index plan / watchlist row: information, no setup (never counted by why_none)
         return watch("Plan levels only: no entry yet", "watch_card")
     if lane == "notices":
@@ -649,6 +652,30 @@ def _verdict(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
     if risk is not None:
         out["risk_1_lot"] = risk
     return out, "take"
+
+
+LANE_KEY = "option_lane"   # = ideas.ideas.option_lane.record.PAYLOAD_KEY (the lane's facts on its inbox rows)
+LANE_GROUP = {"price": "no_price", "spread": "liquidity", "oi": "liquidity", "time": "too_late"}
+
+
+def lane_verdict(item: dict, facts: dict, status: str, now: datetime | None = None) -> tuple[dict, str | None]:
+    """T-3266 (owner 8 Nov 2026: four trading checks and nothing else): an options alert lane row is Ready to take while
+    its check passed and its entry window is open; a refused row stays Watch with the check's words and quote."""
+    words = str(facts.get("words") or "")
+    label = str(facts.get("label") or "")
+    if facts.get("state") == "MISSED":   # first seen too long after its candle: shown, never a late alert
+        return {"desk_action": WATCH, "watch_reason": words}, "missed"
+    if facts.get("check") != "passed":
+        return {"desk_action": WATCH, "watch_reason": words}, LANE_GROUP.get(str(facts.get("failed_check")), "liquidity")
+    if status != "PENDING_APPROVAL":
+        return {"desk_action": WATCH, "watch_reason": f"Status {status.lower().replace('_', ' ') or 'unknown'}"}, "not_open"
+    try:
+        end = datetime.fromisoformat(str(facts.get("window_end")))
+    except (TypeError, ValueError):
+        return {"desk_action": WATCH, "watch_reason": "Entry window could not be read"}, "too_late"
+    if (now or clk.now()) >= end:
+        return {"desk_action": WATCH, "watch_reason": f"Entry window closed {_hhmm(end.isoformat())}"}, "too_late"
+    return {"desk_action": TAKE, "why_take": " · ".join(p for p in (words, label) if p)}, "take"
 
 
 def _day_words(day: dict) -> dict:
