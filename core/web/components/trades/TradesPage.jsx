@@ -52,11 +52,11 @@ export function TradesView({view, loading, error, now, selectedId, onSelect, onS
   const label = view?.parts?.totals?.today?.is_today === false ? `Trades · ${view.parts.totals.today.label}` : 'Trades · Today';
   return <main className={styles.scope} data-testid="trades-page">
     <h1 className="ui-sr">{label}</h1>
-    {error && !view ? <p className="ui-state" data-tone="act" data-testid="view-unreadable">Your trades could not be read: {error}</p> : null}
     <PageLayout label={label} kpis={kpis}
       list={<TradesList view={view} error={error} now={now} selectedId={selected?.row.id || null} onSelect={onSelect}
         onSync={onSync} syncing={syncing} syncMsg={syncMsg} />}
-      cards={view ? tradesCards({view, selected, now, onSetPlan}) : undefined} />
+      cards={view ? tradesCards({view, selected, now, onSetPlan}) : error ? [{id: 'trade', title: 'Your trades', w: 2,
+        body: <p className="ui-state" data-tone="act" data-testid="view-unreadable">Your trades could not be read: {error}</p>}] : undefined} />
   </main>;
 }
 

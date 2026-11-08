@@ -13,15 +13,17 @@ export default function KiteCheck({part}) {
     <p className={styles.fileHead}><span>Kite</span> <b className={styles.num}>{amount(part.kite_total)}</b>
       <span>· Your record</span> <b className={styles.num}>{amount(part.mm_total)}</b>
       <Word word={part.word} tone={wordTone(part.word)} /><Help text={part.reason} /></p>
-    {rows.length ? <div className={styles.scroll}><table className={styles.table} aria-label="Kite and your record by contract">
-      <thead><tr><th>Contract</th><th>Kite</th><th>Your record</th><th>Difference</th><th /></tr></thead>
-      <tbody>{rows.map(r => <tr key={r.symbol || r.name} data-testid="kite-row" data-word={r.word}>
-        <th scope="row">{r.name}{r.kite_qty != null ? <small> {r.kite_qty} qty · avg {price(r.kite_avg)}</small> : null}</th>
-        <td className={styles.num}>{r.kite_pnl == null ? DASH : amount(r.kite_pnl)}</td>
-        <td className={styles.num}>{amount(r.mm_pnl)}</td>
-        <td className={styles.num}>{amount(r.difference)}</td>
-        <td><Word word={r.word} tone={wordTone(r.word)} /></td>
-      </tr>)}</tbody>
-    </table></div> : null}
+    {/* one row per contract, its figures wrapping under its name (never a wide table that scrolls or cuts) */}
+    {rows.length ? <ul className={styles.list} aria-label="Kite and your record by contract">{rows.map(r => (
+      <li key={r.symbol || r.name} data-testid="kite-row" data-word={r.word} className={styles.kiteRow}>
+        <b className={styles.name}>{r.name}</b>
+        <span className={styles.facts}>
+          <span>Kite <b className={styles.num}>{r.kite_pnl == null ? DASH : amount(r.kite_pnl)}</b></span>
+          <span>Record <b className={styles.num}>{amount(r.mm_pnl)}</b></span>
+          <span>Difference <b className={styles.num}>{amount(r.difference)}</b></span>
+          {r.kite_qty != null ? <span>{r.kite_qty} qty · avg <b className={styles.num}>{price(r.kite_avg)}</b></span> : null}
+        </span>
+        <Word word={r.word} tone={wordTone(r.word)} />
+      </li>))}</ul> : null}
   </div>;
 }
