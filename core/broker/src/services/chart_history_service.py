@@ -958,8 +958,13 @@ async def get_candles(symbol: str, interval: str, from_dt: datetime, to_dt: date
         # (PDH/PDL/PDC, 20-day and 52-week high/low; compute_levels excludes the chart's own session), so a day read
         # with stored days never waits for Kite either: its top-up (today's forming day, a head gap) runs in the
         # background the same way.
+        # T-3264 (Charts, Muhurat 8 Nov: "No candles in this window" on the first 5-minute read of ITC / LT, the next
+        # read fine): an intraday cache whose newest bar is older than the window's start holds none of the answer, so
+        # answering with it while the tail top-up runs gave an empty "cache" answer the page reads as no candles. Then
+        # the read waits for its top-up, as a read with no cache at all always did.
         tail_only = tail_wait_seconds > 0 and bool(cached) and (
-            interval == "day" or (len(windows) == 1 and windows[0][0] == last_open) or not windows)
+            interval == "day" or not windows
+            or (len(windows) == 1 and windows[0][0] == last_open and last_open >= from_dt))
         if not tail_only:
             await top_up()
         else:
