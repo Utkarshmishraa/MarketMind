@@ -7,14 +7,13 @@
 import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {POLL_DEFAULTS} from '@/hooks/query-core';
-import {fixed, sentenceMoney, signedNumber} from '@/lib/ui-core/money';
+import {fixed, signedNumber} from '@/lib/ui-core/money';
 import {istClock} from '@/lib/ist-format';
 import {Details} from '@/components/ui/PageHeader';
-import {daySummary, myStrategyOrder, strategyFace} from './my-strategy-model';
+import {daySummary, moneyOrWait, myStrategyOrder, strategyFace} from './my-strategy-model';
 import styles from './MyStrategies.module.css';
 
 const signedR = v => (typeof v === 'number' ? `${v >= 0 ? '+' : ''}${v.toFixed(3)} R` : 'not yet');
-const moneyOrWait = v => (typeof v === 'number' ? sentenceMoney(v, {sign: true}) : 'not yet');
 const WHO = {all: 'stocks and indexes', stock: 'stocks', index: 'indexes', other_index: 'other indexes', NIFTY: 'NIFTY', BANKNIFTY: 'BANKNIFTY'};
 
 /** The lines of one setup's card, each a plain sentence. */

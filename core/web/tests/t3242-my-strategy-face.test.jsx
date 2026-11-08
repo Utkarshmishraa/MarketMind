@@ -57,8 +57,8 @@ describe('a card face', () => {
   });
   it('has the key numbers only', () => {
     expect(strategyFace(s).facts.map(x => [x.label, x.value])).toEqual([
-      ['Backtest, a trade after costs', '-0.025 R'], ['Backtest trades', '10649'], ['Live trades', '0 of 30 needed'], ['Ideas today', '2']]);
-    expect(strategyFace(row('f', {forward: {trades: 4, mean_net_r: -0.1}})).facts.map(x => x.value)).toEqual(['4 of 30 needed, -0.100 R', '0']);
+      ['Backtest, a trade after costs', '−0.025 R'], ['Backtest trades', '10649'], ['Live trades', '0 of 30 needed'], ['Ideas today', '2']]);
+    expect(strategyFace(row('f', {forward: {trades: 4, mean_net_r: -0.1}})).facts.map(x => x.value)).toEqual(['4 of 30 needed, −0.100 R', '0']);
     expect(neededTrades(row('n', {grade_forward: ''}))).toBeNull();
   });
   it('folds every sentence behind Details, the honest labels included', () => {

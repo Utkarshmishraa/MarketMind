@@ -1,12 +1,11 @@
 // T-3242 (owner 8 Nov 2026: "far too much text", "move the approved and live ones to the top and keep the priority"): the
 // Backtest > My strategies cards' order and short face, pure. Every figure arrives from GET /api/ideas/my-strategies and
 // /my-strategies/day; this only orders and words them. The long sentences stay reachable behind each card's Details.
-import {sentenceMoney} from '@/lib/ui-core/money.js';
+import {sentenceMoney, signedNumber} from '@/lib/ui-core/money.js';
 
 const GRADE_RANK = Object.freeze({PROVEN: 0, 'SMALL EDGE': 1, 'NO EDGE': 2});
 const GRADE_BADGE = Object.freeze({PROVEN: {word: 'Proven', tone: 'ok'}, 'SMALL EDGE': {word: 'Small edge', tone: 'dec'}, 'NO EDGE': {word: 'No edge yet', tone: 'act'}});
 const num = v => typeof v === 'number' && Number.isFinite(v);
-const signedR = v => `${v >= 0 ? '+' : ''}${v.toFixed(3)} R`;
 
 /** Live trades still needed before the forward record can move the grade (the server's sentence names it), or null. */
 export function neededTrades(s) {
@@ -49,17 +48,18 @@ export function strategyFace(s) {
   const f = s.forward || {}, b = s.backtest || {}, need = neededTrades(s);
   const liveTrades = num(f.trades) ? f.trades : 0;
   const facts = [
-    ...(num(b.net_r) ? [{key: 'r', label: 'Backtest, a trade after costs', value: signedR(b.net_r)}] : []),
+    ...(num(b.net_r) ? [{key: 'r', label: 'Backtest, a trade after costs', value: signedNumber(b.net_r, 3, ' R')}] : []),
     ...(num(b.trades) ? [{key: 'n', label: 'Backtest trades', value: String(b.trades)}] : []),
-    {key: 'live', label: 'Live trades', value: `${liveTrades}${need ? ` of ${need} needed` : ''}${liveTrades && num(f.mean_net_r) ? `, ${signedR(f.mean_net_r)}` : ''}`},
+    {key: 'live', label: 'Live trades', value: `${liveTrades}${need ? ` of ${need} needed` : ''}${liveTrades && num(f.mean_net_r) ? `, ${signedNumber(f.mean_net_r, 3, ' R')}` : ''}`},
     {key: 'today', label: 'Ideas today', value: String(num(s.today) ? s.today : 0)},
   ];
   return {headline, alertsOn: Boolean(s.enabled), grade: GRADE_BADGE[s.grade] || null, warnings: strategyWarnings(s), facts};
 }
 
-const money = v => (num(v) ? sentenceMoney(v, {sign: true}) : 'not yet');
+/** A rupee figure with its sign, or 'not yet' (shared by the face and the Details lines). */
+export const moneyOrWait = v => (num(v) ? sentenceMoney(v, {sign: true}) : 'not yet');
 const sideFact = (key, label, side, rupees) => ({key, label,
-  value: side ? `${side.trades} trade${side.trades === 1 ? '' : 's'}${side.trades ? `, ${money(rupees)}` : ''}` : 'not known'});
+  value: side ? `${side.trades} trade${side.trades === 1 ? '' : 's'}${side.trades ? `, ${moneyOrWait(rupees)}` : ''}` : 'not known'});
 
 /** The day card's face: the three sides of the closed session and the setups' signals, each a short number. */
 export function daySummary(day) {
