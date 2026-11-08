@@ -13,10 +13,13 @@ import json
 import re
 import time
 
+import pytest
+
 from ideas import desk_view, desk_view_router
 from ideas.tests.test_t566_inbox_diet import seed
 from ideas.tests.test_t602_monitor_diet import realistic  # noqa: F401 - fixture
 
+pytestmark = pytest.mark.timing   # T-1709: two tests assert the served read's time; the release gate runs it serially
 CODE = re.compile(r"\bT-\d|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b")
 
 

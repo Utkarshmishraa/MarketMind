@@ -9255,6 +9255,10 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/desk_snapshot.py, class: OPERATIONS, names: ["PUSH_COALESCE_SECONDS", "REFRESH_LEAD_SECONDS", "VIEWER_LEASE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/desk_view.py, class: OPERATIONS, names: ["INFO_ALERTS_MAX", "WHY_MAX"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/desk_view_router.py, class: OPERATIONS, names: ["COALESCE_SECONDS", "DESK_LEASE_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/intraday_regime.py, class: PROTOCOL, names: ["TREND_DIRECTION"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/ideas/journal.py, class: OPERATIONS, names: ["VERDICTS_PER_PASS", "_CHUNK"],
