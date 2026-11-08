@@ -299,7 +299,6 @@ domains:
           - {path: core/web/components/portfolio/PortfolioPage.jsx, reason: *T904, ticket: T-904}
           - {path: core/web/lib/trading-window.js, reason: "browser owner of the session window (T-904)", ticket: T-904}
           - {path: core/web/lib/market-calendar.js, reason: "the web's one reader of the served session days (T-2507 wave 1 merged the market-insight, Checks and Desk copies into it)", ticket: T-2507}
-          - {path: core/web/lib/desk-logic/alerts-fx.js, reason: *T904, ticket: T-904}
 
   - id: schedules
     domain: "Schedules (batch jobs)"
