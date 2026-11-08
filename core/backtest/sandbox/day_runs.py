@@ -21,8 +21,9 @@ someone pressed the button): the after-close chain's job ``test_day_run`` (confi
 (``daily``), plus at most one recent recorded day that has no run yet. Jobs cannot write the decisions-owned spool, so
 such a run's request lives in its own run folder (``request.json``); ``all_runs`` reads both. A failed or refused day
 exits non-zero: the chain summary and the page both say so. ``days_view`` is the page's one row per recorded day,
-including why a day has no run. Each finished run keeps its report and its sandbox database (owner 6 Nov: data on D: is
-deleted only behind a verified copy on E:; T-3112 owns that cleanup).
+including why a day has no run. Each finished run keeps its report and its sandbox database until the chain's
+``run_retention`` job (backtest.sandbox.run_retention, T-3112) shrinks the older ones, only behind a verified copy on E:
+(owner 6 Nov: data on D: is deleted only then).
 
 Every answer is labelled SIMULATED / TEST. Sandbox only: temporary stores in the run folder, never the live store
 (opened read-only to be copied), never Kite. Nothing here places, modifies or cancels an order.
