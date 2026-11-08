@@ -1,5 +1,5 @@
 'use client';
-// T-1519: the restart help of a failing service (System › Health). The card's footer carries a "Restart…" button (and
+// the restart help of a failing service (System › Health). The card's footer carries a "Restart…" button (and
 // the watchdog's last answer); it opens the drawer with why the service is failing, what a restart does and costs, the
 // exact command with a copy button, and a Restart button behind a confirm dialog. The drawer body reads the board and
 // the restart state itself, so it stays live while open. The button only ASKS: the request goes through the web write
@@ -47,7 +47,7 @@ function ConfirmDialog({panel, onClose}) {
       {onSuccess: () => onClose()});
   };
   return <dialog ref={ref} className={styles.dialog} aria-labelledby={`restart-title-${panel.name}`} data-testid="restart-dialog"
-    onCancel={onClose} onClose={onClose} onClick={event => {   // T-1942: a click on the backdrop closes, unless a reason was typed
+    onCancel={onClose} onClose={onClose} onClick={event => {   // a click on the backdrop closes, unless a reason was typed
       const box = ref.current;
       if (!box || event.target !== box) return;
       const r = box.getBoundingClientRect();

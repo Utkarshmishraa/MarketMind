@@ -3,7 +3,7 @@ import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 
 const files = [
-  'system/AccountsView.jsx',   // T-1198: the Accounts part of the retired legacy Settings page
+  'system/accounts/Accounts.module.css',   // the broker accounts card
   'portfolio/PortfolioPage.jsx',
   'trades/Trades.module.css',   // owner 8 Nov 2026: the rebuilt Trades page, shared tokens only
   'personal/CopyKiteSymbol.module.css',

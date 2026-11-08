@@ -37,7 +37,7 @@ function incidentReason(alert, health) {
   if (alert.kind === 'FO_BAN_LIST_NOT_LOADED') return 'was not loaded';
   // the same facts the job list shows: stale backtest results after deploys; otherwise the alert kind in words, never a bare "needs attention"
   if (/stale/i.test(String(alert.kind || '')) || (/backtest/i.test(String(alert.job || alert.source || '')) && health?.backtest_results?.stale)) {
-    return 'results are STALE (built before the last deploy; they are rebuilt after the close)';
+    return 'results are old (built before the last deploy; they are rebuilt after the close)';
   }
   if (alert.kind) return `${String(alert.kind).replace(/[_-]+/g, ' ').toLowerCase()} (no further reason recorded)`;
   return 'needs attention (no reason recorded)';
@@ -76,8 +76,8 @@ export function schedulerJobCards(health) {
       // T-2492: the retry round (what the scheduler does next), so System › Jobs says when it tries again
       next_attempt_at: job.next_attempt_at || null, retry_stopped: Boolean(job.retry_stopped), failure_class: job.failure_class || null,
       history: [],
-      coverage: 'Latest recorded session of this after-close job (config/batches.yaml). A failed job is retried on the next scheduler run.',
-      source: 'ideas service /api/ideas/batch-health', href: '/system?view=services',
+      coverage: 'Latest recorded session of this after-close job. A failed job is retried on the next scheduler run.',
+      source: 'ideas service /api/ideas/batch-health', href: '/system?view=jobs',
     };
   });
 }

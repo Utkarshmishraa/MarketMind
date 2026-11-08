@@ -192,6 +192,9 @@ def create_app(
         memory_policy.bound_daily_contexts()
         memory_policy.pin_worker_threads()
         sv.spawn("loop_watchdog", lambda: loop_watchdog.lag_monitor(sentinel=sentinel), required=False)
+        if shared_warm.enabled():   # the service's self-reads (off under tests: a view then builds on its first read)
+            sv.spawn("system_views", lambda: app.state.system_views.worker(sleep=lambda s: sv.nap("system_views", s)),
+                     required=False, max_silence=300)
         if os.getenv("IDEAS_WORKER_ENABLED", "true").lower() in {"1", "true", "yes"}:
             # T-261: the fast loop beats per pass and every 30 s while it waits; 900 s covers a stale-day scan (~235
             # symbols at 2 requests/s) plus one fast pass, so only a hung loop turns stale.
@@ -464,6 +467,11 @@ def create_app(
     # T-216: after-close batch failures, UNAVAILABLE event sources and a missing F&O ban list, read-only.
     from ideas.batch_health import build_router as build_batch_health_router
     app.include_router(build_batch_health_router(ban_list_store, operations, idea_store))
+    # the System page's prepared views: each part built when its data changes (worker in lifespan), served from memory
+    from ideas.system_view.parts import system_parts
+    from ideas.system_view.router import build_router as build_system_view_router
+    app.state.system_views = system_parts(app, operations=operations, ban_store=ban_list_store)
+    app.include_router(build_system_view_router(app.state.system_views))
     from ideas.storage_view import build_router as build_storage_router   # T-1516 System > Storage, read-only
     app.include_router(build_storage_router())
     from ideas.data_collection import build_router as build_data_collection_router   # T-2124 System data collection, read-only

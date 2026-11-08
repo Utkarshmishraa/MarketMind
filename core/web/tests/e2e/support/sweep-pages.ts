@@ -69,20 +69,30 @@ export async function mockOptions(page: Page) {
   await page.route('**/api/ideas/contract-facts*', r => r.fulfill(json(F.CONTRACT_FACTS)));
 }
 
+const SETTINGS = {generated_at: iso(1000), settings: [
+  {key: 'engine.mode', label: 'Signal engine mode', value: 'observe', group: 'Safety'},
+  {key: 'ideas.monitoring.quote_stale_seconds', label: 'Quote stale after', value: '60', group: 'Alerts'}]};
+/** T-3274: a System tab's one prepared read (GET /api/ideas/view/system/<view>), its parts from the fixtures above. */
+export function systemView(view: string) {
+  const board = {...BOARD_AI_ON, computed_at: iso(5_000)};
+  const parts: Record<string, Record<string, unknown>> = {
+    health: {board, collection: DATA_COLLECTION, reliability: null, restarts: null, jobs: BATCH, storage: STORAGE},
+    jobs: {jobs: BATCH, server_jobs: OPS_BATCHES}, storage: {storage: STORAGE}, kite: {board},
+    settings: {settings: SETTINGS, test_mode: null, engine: null, alert_cap: null, day_loss: null, switches: null, jobs: BATCH, session_today: null},
+  };
+  const built = iso(5_000);
+  return {schema: 'mm.system_view.v1', view, served_at: iso(1000), parts: Object.fromEntries(Object.entries(parts[view] || {})
+    .map(([name, body]) => [name, {status: 'AVAILABLE', reason: null, built_at: built, age_s: 5, build_ms: 12, body}]))};
+}
+
 export async function mockSystem(page: Page) {
   await mockShell(page);
-  await page.route('**/api/ideas/operations/board', r => r.fulfill(json({...BOARD_AI_ON, computed_at: iso(5_000)})));
-  await page.route('**/api/ideas/batch-health', r => r.fulfill(json(BATCH)));
-  await page.route('**/operations/batches', r => r.fulfill(json(OPS_BATCHES)));
-  await page.route('**/batch/daily', r => r.fulfill(json({items: []})));
+  await page.route('**/api/ideas/operations/board', r => r.fulfill(json({...BOARD_AI_ON, computed_at: iso(5_000)})));   // the shell's own read
+  await page.route('**/api/ideas/view/system/*', r => r.fulfill(json(systemView(new URL(r.request().url()).pathname.split('/').pop() || ''))));
   await page.route('**/system/links', r => r.fulfill(json({items: [{name: 'Orchestrator', status: 'UP', ms: 12}], observed_at: iso(20_000)})));
   await page.route('**/api/ideas/strategy-register*', r => r.fulfill(json(REGISTER)));
-  await page.route('**/api/ideas/operations/storage', r => r.fulfill(json(STORAGE)));   // T-1516: the service's real answer (fixture)
-  await page.route('**/api/ideas/operations/data-collection', r => r.fulfill(json(DATA_COLLECTION)));   // T-2124 (fixture)
   await page.route('**/ai/model', r => r.fulfill(json({state: 'loaded', checked_at: iso(30_000), models: [{name: 'qwen2.5:7b-instruct'}]})));
-  await page.route('**/api/ideas/settings-overview', r => r.fulfill(json({generated_at: iso(1000), settings: [
-    {key: 'engine.mode', label: 'Signal engine mode', value: 'observe', group: 'Safety'},
-    {key: 'ideas.monitoring.quote_stale_seconds', label: 'Quote stale after', value: '60', group: 'Alerts'}]})));
+  await page.route('**/api/ideas/settings-overview', r => r.fulfill(json(SETTINGS)));   // the Dev board's settings read
 }
 
 export const PAGES: {name: string; path: string; when: Date | string | number; mock: (page: Page) => Promise<void>}[] = [
@@ -107,7 +117,7 @@ export const PAGES: {name: string; path: string; when: Date | string | number; m
     await page.route(u => u.pathname.endsWith('/api/ideas/paper-today'), r => r.fulfill(json({status: 'OK', basis: 'PAPER', session: '2026-10-30', is_today: false, in_session: false, counts: {}, open: {count: 0}, closed: {count: 0}, rows: []})));   // T-3068
     await page.route('**/api/ideas/test-day/runs*', r => r.fulfill(json({days: ['2026-10-21'], runs: [], label: 'TEST / HISTORICAL REPLAY (SIMULATED)'})));
   }})),
-  ...['/system', '/system?view=kite', '/system?view=services', '/system?view=storage', '/system?tab=ai']
+  ...['/system', '/system?view=jobs', '/system?view=storage', '/system?view=kite', '/system?view=settings', '/system?tab=ai']
     .map(path => ({name: `System ${path}`, path, when: SHELL_NOW, mock: mockSystem})),
   // T-1645: the Desk is the React Desk (the framed one only at ?desk=old until the 26 Oct live check): an empty SIMULATED
   // monitor (no rows), every other Desk read left to the safety net (unavailable), as a quiet start of day

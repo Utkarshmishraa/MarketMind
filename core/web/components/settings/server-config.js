@@ -1,6 +1,6 @@
-// T-397 (server only; imported by app/system/page.jsx): the Kite redirect URL, READ from configuration (never typed into
+// the Kite redirect URL, READ from configuration (never typed into
 // the code): MIA_KITE_REDIRECT_URL in the client's environment, else the same key in /etc/mia/mia.conf. Not set is shown as
-// NOT CONFIGURED, never guessed. It is the web server's environment, not core/config, so it stays here (T-1208: the
+// NOT CONFIGURED, never guessed. It is the web server's environment, not core/config, so it stays here (the
 // schedule and facts come from the Orchestrator's config/context read). Nothing secret is read: mia.conf is scanned for
 // this one key.
 import {readFile} from 'node:fs/promises';

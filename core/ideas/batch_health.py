@@ -425,6 +425,29 @@ def snapshot(ban_store, operations=None, *, now: datetime | None = None, idea_co
     return result
 
 
+def _mtime(path) -> int | None:
+    try:
+        return os.stat(path).st_mtime_ns
+    except OSError:
+        return None
+
+
+def state_fingerprint(operations=None, ban_store=None, *, now: datetime | None = None) -> tuple:
+    """What changes when a job ends (the System Jobs view builds the snapshot again only then): the scheduler state
+    file, the after-close chain summary, the newest batch or worker incident, today's ban list, and the IST day."""
+    from jobs import chain
+    from jobs.jobs import load_settings
+    settings = load_settings()
+    day = (now or datetime.now(timezone.utc)).astimezone(IST).date()
+    newest = None
+    if operations is not None:
+        from ideas.operations import BATCH_ALERT_EVENTS
+        rows = operations.events((*BATCH_ALERT_EVENTS, *WORKER_INCIDENT_EVENTS), limit=1)
+        newest = rows[0].get("timestamp") if rows else None
+    ban = bool(ban_store.loaded(day)) if ban_store is not None else None
+    return (day.isoformat(), _mtime(settings.state_file), _mtime(chain.chain_dir(settings) / "latest.json"), newest, ban)
+
+
 def build_router(ban_store, operations=None, idea_store=None) -> APIRouter:
     router = APIRouter()
 

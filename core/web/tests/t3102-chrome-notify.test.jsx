@@ -154,7 +154,7 @@ describe('the click', () => {
     expect(CN.deskFocus(eff(), monitor)).toBe('a1');
   });
   it('a service alert opens the services and a group opens the Desk', () => {
-    expect(CN.clickTarget(eff({event: 'SERVICE_DOWN'}))).toBe('/system?view=services');
+    expect(CN.clickTarget(eff({event: 'SERVICE_DOWN'}))).toBe('/system');
     expect(CN.clickTarget({flow: 'group'})).toBe('/orchestrator');
     expect(CN.clickTarget(eff({positionId: 'p1', category: 'PERSONAL_TRADE'}))).toMatch(/^\/personal-trades/);
   });

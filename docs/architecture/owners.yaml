@@ -328,6 +328,7 @@ domains:
           - {path: core/ideas/ideas/service.py, reason: *WORKER, ticket: T-1162}
           - {path: core/ideas/instruments.py, reason: *WORKER, ticket: T-1162}
           - {path: core/ideas/loop_watchdog.py, reason: *WORKER, ticket: T-1162}
+          - {path: core/ideas/system_view/prepared.py, reason: "the System page's prepared views: one pass every 5 s checks each part's fingerprint (file times, the newest incident) and builds again only what changed, under the supervisor heartbeat; a batches.yaml job is a subprocess per run and cannot hold the in-memory answers the page reads", ticket: T-3274}
           - {path: core/ideas/market_context.py, reason: *WORKER, ticket: T-1162}
           - {path: core/ideas/observed_signals.py, reason: *WORKER, ticket: T-1162}
           - {path: core/ideas/operations.py, reason: *WORKER, ticket: T-1162}

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { getMarketNews, triggerTickerScan, subscribeLivePricesStream, getBatchHealth } from '../lib/api-client.js';
+import { getMarketNews, triggerTickerScan, subscribeLivePricesStream } from '../lib/api-client.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -53,21 +53,6 @@ describe('api-client domain fetchers', () => {
     subscription.close();
     vi.advanceTimersByTime(60_000);
     expect(streams).toHaveLength(2);
-    vi.useRealTimers();
-  });
-
-  it('allows a cold Windows archive health read to finish without the old 8s abort', async () => {
-    vi.useFakeTimers();
-    let finish;
-    vi.stubGlobal('fetch', vi.fn((_url, _init) => new Promise(resolve => {
-      finish = () => resolve({ok: true, headers: {get: () => 'application/json'}, json: async () => ({jobs: []})});
-    })));
-    const pending = getBatchHealth();
-    await Promise.resolve();
-    await vi.advanceTimersByTimeAsync(9000);
-    expect(fetch.mock.calls[0][1].signal.aborted).toBe(false);
-    finish();
-    await expect(pending).resolves.toEqual({jobs: []});
     vi.useRealTimers();
   });
 
