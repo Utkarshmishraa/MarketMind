@@ -176,34 +176,6 @@
     const ci = Array.isArray(c.hit_rate_ci) ? `, ${Math.round(c.ci_level * 100)}% range ${pc(c.hit_rate_ci[0])}–${pc(c.hit_rate_ci[1])}` : '';
     return `${counts} (${pc(c.hit_rate)}${ci})${c.net_rupees_1_lot == null ? '' : ` · net ${sentenceMoney(c.net_rupees_1_lot, {sign: true})} (1 lot, paper)`}`;
   }
-  // T-1850: the OPEN alert candidates of the nightly search (GET /alert-review/candidates, REPLAY / SIMULATED). A card per
-  // candidate: the flaw it targets, the one parameter it changes, development and holdout against the current rules.
-  // Approve is disabled with the server's reason until the evidence bar is met (approve_allowed); Reject needs a
-  // written reason. A decision is recorded only: nothing live changes (a ticket, the gate and a deploy follow).
-  const CANDIDATE_TEXT = Object.freeze({none: 'No candidate waiting: the nightly search has found no parameter set that beat the current rules on the holdout.',
-    saved: d => `Recorded: ${d === 'REJECT' ? 'rejected' : 'approved'}. Nothing live changed.`, failed: m => `Not recorded: ${m}`,
-    reason: 'Write why (at least a few words)'});
-  const periodText = p => {
-    if (!p || !p.current || !p.candidate) return 'not scored';
-    const e = v => sentenceMoney(v, {sign: true});   // "—" when not a number
-    return `${p.candidate.trades} trades · expectancy ${e(p.candidate.expectancy_rupees)} vs ${e(p.current.expectancy_rupees)} now (per trade, after costs)`;
-  };
-  const periodShort = p => (!p || !p.current || !p.candidate ? 'Not scored' : `${p.candidate.trades} trades · ${sentenceMoney(p.candidate.expectancy_rupees, {sign: true})}`);
-  /** d = the candidates body (or null) -> {status, note, cards: [{id, title, rows: [{k, label, value, sentence}], approve:
-   *  {disabled, title}}]}. T-2532: each row is a glance row (a short value; the full line is its sentence). */
-  function candidatesView(d) {
-    const list = Array.isArray(d?.candidates) ? d.candidates : [];
-    return {status: d?.label || 'REPLAY / SIMULATED', note: d?.note || '', empty: list.length ? '' : CANDIDATE_TEXT.none,
-      cards: list.map(c => {
-        const r = c.result || {};
-        return {id: c.evaluation_id, title: `${FLAW_TITLES[c.tag] || F.words(c.tag)}: ${c.param} → ${JSON.stringify(c.value)}`,
-          rows: [{k: 'dev', label: 'Development', value: periodShort(r.development), sentence: `Development: ${periodText(r.development)}`},
-            {k: 'holdout', label: 'Holdout (scored once)', value: periodShort(r.holdout), sentence: `Holdout (scored once): ${periodText(r.holdout)}`},
-            {k: 'holdout-n', label: 'Holdout trades', value: String(c.holdout_trades ?? '—')},
-            {k: 'forward', label: 'Forward paper track', value: (r.forward ? `${r.forward.sessions} sessions · ${r.forward.trades} trades` : 'Not started')}],
-          approve: {disabled: !c.approve_allowed, title: c.approve_allowed ? 'Records your approval only; a ticket, the gate and a deploy follow' : (c.approve_blocked_reason || 'not allowed yet')}};
-      })};
-  }
   // Owner 5 Nov 2026 ("Alert Flaws UI is too wide to display data which is not understandable"): ONE compact row per
   // flaw, ranked by harm. The figure the old cards called "ended" is the paper ledger's target-1-first rate: of the
   // decided paper outcomes (target 1 first / stop first / expired, one per successor chain), the share that hit target
@@ -375,7 +347,7 @@
   /** The TEST line while the Desk shows a Test-a-day run at the slider time. */
   const testDayBanner = (run, atMs) => `TEST DATA · Test a day of ${run.session} at ${F.istClock(new Date(atMs).toISOString())} IST (${REPLAY_WORDS}) · never forwarded, never approvable · press Live to return`;
 
-  const VIEWS = {outcomesView, quietView, dayStoryView, flawsView, candidatesView, CANDIDATE_TEXT, alertsView, alertsCsvHref,
+  const VIEWS = {outcomesView, quietView, dayStoryView, flawsView, alertsView, alertsCsvHref,
     watchingView, testDayView, testDaySteps, testDayLatest, testDayNoRun, testDayFirstStep, testDayEmpty, testDayBanner, TEST_DAY_TEXT};
   module.exports = {SECTIONS, momentHref, spanText, outcomeExitLines, counterfactualSummary, ...VIEWS};
 })();

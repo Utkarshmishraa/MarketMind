@@ -40,7 +40,6 @@ export const CODES = {
   MemoryError: 'ran out of its memory allowance',   // T-2080: a Test-a-day run's failure (status.json error)
   KITE_REST_POSITIONS: 'Kite positions snapshot (delayed)',
   NOT_MEASURED: 'not yet tested on past data',
-  FORWARD_TRACK_MISSING: 'not ready',   // T-1850: a tuning candidate's Approve refusal (tuning_decisions.approve_block)
   BELOW_MINIMUM_SAMPLE: 'too few trades',
   NOT_LISTED: 'not studied',
   MEASURED_BELOW_CHANCE: 'measured below chance',

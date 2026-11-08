@@ -19,17 +19,16 @@ const read = vi.hoisted(() => data => ({data, isError: false, isPending: false, 
 
 vi.mock('@/components/ui', async (orig) => ({...(await orig()),
   PageLayout: ({cards = [], fill}) => { F.cards = cards; F.fill = fill; return <div>{cards.map(c => <section key={c.id} data-card={c.id}>{c.body}</section>)}</div>; }}));
-vi.mock('@/components/backtesting/DeskLive', () => ({DeskLiveProvider: ({children}) => children, useDeskLive: () => ({readOnly: true})}));
 vi.mock('@/lib/app-access', async (orig) => ({...(await orig()), useOnThisPc: () => false}));
 vi.mock('@tanstack/react-query', async (orig) => ({...(await orig()), useQuery: ({queryKey}) => {
   const key = queryKey.join('/');
-  return read(/research-loop/.test(key) ? F.research : /flaws/.test(key) ? F.flaws : /alert-candidates/.test(key) ? {candidates: []} : undefined);
+  return read(/research-loop/.test(key) ? F.research : /flaws/.test(key) ? F.flaws : undefined);
 }}));
 
 const flawTag = i => ({tag: `FLAW_${i}`, kind: 'ENTRY', meaning: 'x', chains: {TAGGED: i, CLEAR: 10, UNAVAILABLE: 0},
   tagged: {n: 0}, untagged: {n: 0}, unavailable_reasons: []});
 const FLAWS = {status: 'OK', label: 'PAPER / SIMULATED', sessions: ['2026-11-02', '2026-11-04'], chains: 40,
-  tags: Array.from({length: 8}, (_, i) => flawTag(i + 1)), candidates: {status: 'NONE_OPEN', note: 'none'}, note: 'n', multiple_comparisons: 'm'};
+  tags: Array.from({length: 8}, (_, i) => flawTag(i + 1)), note: 'n', multiple_comparisons: 'm'};
 
 async function page() {
   F.research = TUNING;
@@ -45,7 +44,7 @@ describe('Backtest > Tuning fills the page with cards', () => {
     const cols = gridCols(w, false, LAYOUT, h);
     expect(cols).toBeGreaterThanOrEqual(2);
     expect(F.fill).toBe(true);
-    // 5 Nov: no candidate waiting, no card; T-3231: the research rule library's card
+    // 8 Nov: no tuning-candidate card (the search had no producer); T-3231: the research rule library's card
     expect(F.cards.map(c => c.id)).toEqual(['tuning-so-far', 'flaws', 'research-loop', 'research-rules']);
     const widths = fillRows(F.cards.map(c => c.w || 1), cols);
     let used = 0;
