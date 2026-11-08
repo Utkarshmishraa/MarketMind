@@ -73,9 +73,22 @@ def test_the_target_follows_the_session_owner(at, want):
 
 
 def test_the_special_session_day_uses_the_session_value_only_in_its_window():
-    # Sunday 8 Nov 2026, core/config/session_schedule.yaml: the freeze widens to the special session
-    assert wd.jobs_cpu_target(datetime(2026, 11, 8, 14, 30, tzinfo=IST), CONF)["cpus"] == SESSION
-    assert wd.jobs_cpu_target(datetime(2026, 11, 8, 9, 0, tzinfo=IST), CONF)["cpus"] == OFF
+    # Sunday 8 Nov 2026, core/config/session_schedule.yaml: the freeze widens to the special session (without the
+    # owner's dated exception, tested below)
+    conf = {k: v for k, v in CONF.items() if k != "JOBS_CPUS_OFF_MARKET_ON"}
+    assert wd.jobs_cpu_target(datetime(2026, 11, 8, 14, 30, tzinfo=IST), conf)["cpus"] == SESSION
+    assert wd.jobs_cpu_target(datetime(2026, 11, 8, 9, 0, tzinfo=IST), conf)["cpus"] == OFF
+
+
+def test_the_owners_dated_exception_keeps_the_off_market_value_in_that_session_only():
+    # owner 8 Nov 2026 "16 all day": JOBS_CPUS_OFF_MARKET_ON names one IST date; other sessions and unverified days keep SESSION
+    conf = {**CONF, "JOBS_CPUS_SESSION": "14", "JOBS_CPUS_OFF_MARKET": "16", "JOBS_CPUS_OFF_MARKET_ON": "2026-11-08"}
+    target = wd.jobs_cpu_target(datetime(2026, 11, 8, 14, 30, tzinfo=IST), conf)
+    assert target["cpus"] == 16 and "exception" in target["phase"]
+    assert wd.jobs_cpu_target(SESSION_DAY, conf)["cpus"] == 14
+    assert wd.jobs_cpu_target(BEYOND_CALENDAR, conf)["cpus"] == 14
+    other = {**conf, "JOBS_CPUS_OFF_MARKET_ON": "2026-11-09"}
+    assert wd.jobs_cpu_target(datetime(2026, 11, 8, 14, 30, tzinfo=IST), other)["cpus"] == 14
 
 
 def test_an_unverified_day_uses_the_session_value_all_day():

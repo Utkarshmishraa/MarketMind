@@ -1,0 +1,76 @@
+// T-3242 (owner 8 Nov 2026: "far too much text", "move the approved and live ones to the top and keep the priority"): the
+// Backtest > My strategies cards' order and short face, pure. Every figure arrives from GET /api/ideas/my-strategies and
+// /my-strategies/day; this only orders and words them. The long sentences stay reachable behind each card's Details.
+import {sentenceMoney, signedNumber} from '@/lib/ui-core/money.js';
+
+const GRADE_RANK = Object.freeze({PROVEN: 0, 'SMALL EDGE': 1, 'NO EDGE': 2});
+const GRADE_BADGE = Object.freeze({PROVEN: {word: 'Proven', tone: 'ok'}, 'SMALL EDGE': {word: 'Small edge', tone: 'dec'}, 'NO EDGE': {word: 'No edge yet', tone: 'act'}});
+const num = v => typeof v === 'number' && Number.isFinite(v);
+
+/** Live trades still needed before the forward record can move the grade (the server's sentence names it), or null. */
+export function neededTrades(s) {
+  const m = /(\d+) are needed/.exec(String(s?.grade_forward || ''));
+  return m ? Number(m[1]) : null;
+}
+
+/** The cards' order: live alerts on first; then the grade (Proven, Small edge, No edge yet, ungraded); inside a group the
+ *  stronger evidence first (more live trades, then the higher backtest result a trade, then more backtest trades); the
+ *  server's order breaks any tie. Returns a new array. */
+export function myStrategyOrder(list) {
+  const key = (s, i) => ({
+    on: s.enabled ? 0 : 1,
+    grade: GRADE_RANK[s.grade] ?? 3,
+    live: num(s.forward?.trades) ? s.forward.trades : 0,
+    r: num(s.backtest?.net_r) ? s.backtest.net_r : -Infinity,
+    n: num(s.backtest?.trades) ? s.backtest.trades : 0,
+    i,
+  });
+  return (list || []).map((s, i) => [s, key(s, i)])
+    .sort(([, a], [, b]) => a.on - b.on || a.grade - b.grade || b.live - a.live || b.r - a.r || b.n - a.n || a.i - b.i)
+    .map(([s]) => s);
+}
+
+/** The cautions that stay on the face as short badges (each said in full in Details). */
+export function strategyWarnings(s) {
+  const out = [];
+  if (!GRADE_BADGE[s.grade]) out.push('Not proven');
+  if (Array.isArray(s.watchlist) && !s.watchlist.length) out.push('Fires nothing');
+  if (Array.isArray(s.watchlist) && s.watchlist.length) out.push('Picked after the test');
+  if (/^exploratory/i.test(String(s.evidence || ''))) out.push('Exploratory');
+  if (/^without/i.test(String(s.live_note || ''))) out.push('Not as tested');
+  return out;
+}
+
+/** One card's face: the headline (name and timeframe), the alert state, the grade badge, the cautions and 3-4 numbers. */
+export function strategyFace(s) {
+  const tf = num(s.timeframe_minutes) ? `${s.timeframe_minutes} min` : '';
+  const headline = tf && !String(s.name).includes(tf) ? `${s.name} · ${tf}` : String(s.name);
+  const f = s.forward || {}, b = s.backtest || {}, need = neededTrades(s);
+  const liveTrades = num(f.trades) ? f.trades : 0;
+  const facts = [
+    ...(num(b.net_r) ? [{key: 'r', label: 'Backtest, a trade after costs', value: signedNumber(b.net_r, 3, ' R')}] : []),
+    ...(num(b.trades) ? [{key: 'n', label: 'Backtest trades', value: String(b.trades)}] : []),
+    {key: 'live', label: 'Live trades', value: `${liveTrades}${need ? ` of ${need} needed` : ''}${liveTrades && num(f.mean_net_r) ? `, ${signedNumber(f.mean_net_r, 3, ' R')}` : ''}`},
+    {key: 'today', label: 'Ideas today', value: String(num(s.today) ? s.today : 0)},
+  ];
+  return {headline, alertsOn: Boolean(s.enabled), grade: GRADE_BADGE[s.grade] || null, warnings: strategyWarnings(s), facts};
+}
+
+/** A rupee figure with its sign, or 'not yet' (shared by the face and the Details lines). */
+export const moneyOrWait = v => (num(v) ? sentenceMoney(v, {sign: true}) : 'not yet');
+const sideFact = (key, label, side, rupees) => ({key, label,
+  value: side ? `${side.trades} trade${side.trades === 1 ? '' : 's'}${side.trades ? `, ${moneyOrWait(rupees)}` : ''}` : 'not known'});
+
+/** The day card's face: the three sides of the closed session and the setups' signals, each a short number. */
+export function daySummary(day) {
+  if (!day || !day.session) return [];
+  const sides = day.sides || {};
+  const signals = (day.strategies || []).reduce((n, s) => n + (s.signals || []).length, 0);
+  const taken = (day.strategies || []).reduce((n, s) => n + (s.taken || 0), 0);
+  return [
+    sideFact('mine', 'My strategies (paper)', sides.my_strategies, sides.my_strategies?.net_rupees_1_lot ?? sides.my_strategies?.net_rupees),
+    sideFact('system', 'System (paper)', sides.system, sides.system?.net_rupees_1_lot ?? sides.system?.net_rupees),
+    sideFact('owner', 'Your trades', sides.owner, sides.owner?.net_rupees),
+    {key: 'signals', label: 'Setup signals', value: `${signals}${signals ? `, you took ${taken}` : ''}`},
+  ];
+}

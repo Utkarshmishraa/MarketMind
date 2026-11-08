@@ -294,6 +294,7 @@ import the ideas service's live alert filter and route read-only, so a searched 
 `core/ideas/alerts/filter_facts.py` reads candles through the one research reader in backtest (T-3200). All in
 `docs/architecture/owners.yaml`.
 `core/backtest/tools/tomorrow_watchlist_side_study.py` imports the ideas service's watchlist ranking read-only to rebuild past lists (research only, T-3215); the live watchlist no longer imports backtest.
+`core/backtest/tools/my_strategy_rules.py` imports the live My strategies pass (`ideas.ideas.my_strategies.scan`) so each live My strategy's nightly research rule is the rule that alerts (T-3244, owner 8 Nov 2026); backtest reads ideas, never the reverse.
 
 Structure moves of 29 Oct (no behaviour change, `543472879:docs/reviews/2026-10-29-service-structure-A.md` section 7):
 - the jobs' market-data HTTP client is `shared/contracts/market_data_client.py` (was `insight_data/gateway_client.py`;

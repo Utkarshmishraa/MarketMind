@@ -467,8 +467,7 @@ try {
         # only what changed and every snapshot is still a full tree for the drill below. An image whose tool has no
         # --base (after a rollback) takes a full copy.
         $incremental = @()
-        $help = @(& docker @dockerArgs run --rm --no-deps ideas python -m data_backup.snapshot snapshot --help 2>$null)
-        if (($help -join ' ') -match '--base') {
+        if (Test-MmSnapshotHasBase -DockerArgs $dockerArgs) {   # T-3240: a docker stderr warning no longer stops the snapshot
             $incremental = @('--compress')
             $baseSnap = Get-MmNewestVerifiedSnapshot -Root $snapRoot
             if ($baseSnap) { $incremental += @('--base', "/snapshots/$baseSnap") }

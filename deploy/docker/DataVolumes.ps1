@@ -58,6 +58,22 @@ function Get-MmNewestVerifiedSnapshot {
     return ''
 }
 
+function Test-MmSnapshotHasBase {
+    # T-3240: does the image's snapshot tool take --base (T-3028 incremental copies)? Asked with `snapshot --help` in a
+    # throw-away container. docker compose writes warnings on stderr (8 Nov 2026: "volume ... already exists but was not
+    # created by Docker Compose"); under the caller's ErrorActionPreference 'Stop' Windows PowerShell 5.1 turned that
+    # redirected line into a terminating NativeCommandError and the nightly snapshot stopped before any copy (7 and 8 Nov).
+    # So stderr is dropped with 'Continue' here and only stdout decides; an unreadable help means a full copy ($false).
+    param([string[]]$DockerArgs = @(), [string]$Service = 'ideas')
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try {
+        $help = @(& docker @DockerArgs run --rm --no-deps $Service python -m data_backup.snapshot snapshot --help 2>$null)
+        return [bool](($help -join ' ') -match '--base')
+    } catch {
+        return $false
+    } finally { $ErrorActionPreference = $eap }
+}
+
 function Get-MmVolumeState {
     <# One container mounts every existing volume read-only and prints "<key> <entries> <uid>" per volume. #>
     param([Parameter(Mandatory)] $Volumes, [Parameter(Mandatory)] [string]$Image)

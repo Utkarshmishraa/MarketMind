@@ -1672,6 +1672,10 @@ def jobs_cpu_target(now: datetime, conf: dict, schedule_fn=_load_schedule) -> di
     unverified = not window.get("verified") and state not in closed
     phase = "session" if window.get("held") else "unverified day" if unverified else "off-market"
     key = "JOBS_CPUS_OFF_MARKET" if phase == "off-market" else "JOBS_CPUS_SESSION"
+    # One dated owner exception (owner 8 Nov 2026: "16 all day" for the Muhurat session): on the IST date named by
+    # JOBS_CPUS_OFF_MARKET_ON a verified session keeps the off-market value; any other date, or an unverified day, never.
+    if phase == "session" and str(conf.get("JOBS_CPUS_OFF_MARKET_ON") or "").strip() == now.astimezone(IST).date().isoformat():
+        key, phase = "JOBS_CPUS_OFF_MARKET", "session (owner's dated exception)"
     try:
         cpus = float(str(conf.get(key)).strip())
     except ValueError:

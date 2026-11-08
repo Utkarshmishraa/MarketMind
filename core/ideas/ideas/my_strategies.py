@@ -497,6 +497,25 @@ def forward_results(rows: Iterable[dict]) -> dict[str, dict]:
                      "sessions": len(f.sessions), "unpriced": f.unpriced, "t": f.t(), "halves": f.halves()} for family, f in kept.items()}
 
 
+def nightly_of(family: str, view: dict | None = None) -> dict:
+    """T-3244: the row's nightly backtest figure from the research rule library (its row is named by the family, backtest/studies/
+    research_rules.yaml): {state, session, built_at, tier, n, win_pct, mean_net_pct, t, forward_n, reason}. RESEARCH, on the underlying
+    after costs; a label beside the grade, never a gate. UNAVAILABLE with the reason when the night has not run or the row cannot run."""
+    body = rr.view() if view is None else view
+    if body.get("state") != "OK":
+        return {"state": "UNAVAILABLE", "reason": body.get("reason") or "the research rules have not run yet"}
+    rule = next((r for r in body.get("rules") or [] if r.get("name") == family), None)
+    if rule is None:
+        return {"state": "UNAVAILABLE", "reason": f"{family} is not in the research rule library yet"}
+    out = {"state": rule.get("state"), "session": body.get("session"), "built_at": body.get("built_at"), "reason": rule.get("reason")}
+    line = next(iter((rule.get("tiers") or {}).values()), None)
+    if rule.get("state") in ("OK", "WAITING_BUDGET") and line:
+        p, f = line.get("primary") or {}, line.get("forward") or {}
+        out.update({"tier": line.get("tier"), "n": p.get("n"), "win_pct": p.get("win_pct"), "mean_net_pct": p.get("mean"), "t": p.get("t"),
+                    "forward_n": f.get("n"), "span": (rule.get("development") or {}).get("span")})
+    return out
+
+
 def grade_now(strategy: Strategy, forward: dict | None) -> dict:
     """T-3233: the row's grade now: its backtest grade joined to its forward record (paper trades with a recorded quote, after costs),
     read on every card read and stored each night by the after-close job (ideas.my_strategies_day). The join is the research library's

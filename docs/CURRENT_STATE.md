@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `b2ef1973` | 8 Nov 04:37 IST | deploy/gate of b2ef1973, check passed |
-| broker | `b2ef1973` | 8 Nov 04:37 IST | deploy/gate of b2ef1973, check passed |
-| collector | `d2c18e4a` | 7 Nov 09:34 IST | deploy collector d2c18e4a, check passed |
-| ideas | `b2ef1973` | 8 Nov 04:37 IST | deploy/gate of b2ef1973, check passed |
-| jobs | `b2ef1973` | 8 Nov 04:37 IST | deploy/gate of b2ef1973, check passed |
-| market-data | `b2ef1973` | 8 Nov 04:37 IST | deploy/gate of b2ef1973, check passed |
-| trades | `b2ef1973` | 8 Nov 04:37 IST | deploy/gate of b2ef1973, check passed |
-| web | `b2ef1973` | 8 Nov 04:37 IST | deploy/gate of b2ef1973, check passed |
+| ai | `908afe37` | 8 Nov 09:44 IST | deploy/gate of 908afe37, check passed |
+| broker | `908afe37` | 8 Nov 09:44 IST | deploy/gate of 908afe37, check passed |
+| collector | `b2ef1973` | 8 Nov 07:54 IST | deploy collector b2ef1973, check passed |
+| ideas | `e4e04875` | 8 Nov 10:10 IST | deploy/gate of e4e04875, check passed |
+| jobs | `908afe37` | 8 Nov 09:44 IST | deploy/gate of 908afe37, check passed |
+| market-data | `908afe37` | 8 Nov 09:44 IST | deploy/gate of 908afe37, check passed |
+| trades | `908afe37` | 8 Nov 09:44 IST | deploy/gate of 908afe37, check passed |
+| web | `e4e04875` | 8 Nov 10:12 IST | deploy/gate of e4e04875, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 8 Nov 04:37 IST · `b2ef1973` · deployed, check passed · T-3226, T-3227, T-3228, T-3229, T-3231, T-3232, T-3233, T-3235
-- 8 Nov 03:36 IST · `741ed8c4` · deployed, check passed · T-3225, T-3230
-- 7 Nov 16:05 IST · `d1a6a2eb` · deployed, check passed · T-3214, T-3215, T-3216, T-3217, T-3218, T-3219, T-3220, T-3221
-- 7 Nov 14:50 IST · `98bcd5ad` · deployed, check passed · T-3200, T-3207, T-3211, T-3213
-- 7 Nov 13:24 IST · `6479264d` · deployed, check passed · every service at 6479264d; no ticket names this commit
+- 8 Nov 10:12 IST · `e4e04875` · deployed (web), check passed · web at e4e04875; no ticket names this commit
+- 8 Nov 10:10 IST · `e4e04875` · deployed (ideas), check passed · T-2930, T-3052, T-3054, T-3055, T-3075
+- 8 Nov 09:44 IST · `908afe37` · deployed, check passed · T-3243, T-3244
+- 8 Nov 08:14 IST · `9f472d2c` · deployed (web), check passed · T-3241, T-3242
+- 8 Nov 07:54 IST · `b2ef1973` · collector deployed, check passed · collector at b2ef1973; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (99):
+**Open P0/P1 tickets** (98):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -53,14 +53,14 @@
 - T-2404 P1 (in review): Target-reached alert arrived 20 min late: POWERGRID 265CE 'T1 reached' shown at 11:02 marked 'LATE: the event…
 - T-2642 P1 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
 - T-2646 P1 (todo): Mandate W4: two-layer backtest - Layer A underlying edge (direction, MAE/MFE, hit by horizon, target-before-s…
-- … and 74 more (Development page)
+- … and 73 more (Development page)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
 - T-3109 (in review): News story briefing by local RAG (owner 6 Nov): per story what is known from all its reports, related earlier…
 - T-3212 (todo): One pre-registered holdout: 15:15 close entry, and volume 3x plus day and week up plus daily EMA 20 pullback
 
-**In-session checks pending** (50; open tickets whose notes say Monday or in session):
+**In-session checks pending** (51; open tickets whose notes say Monday or in session):
 
 - T-1350 (in review): Pending idea whose premium closes at/below its stop before entry stays alive and can re-arm (DRREDDY, PNBHOUS…
 - T-1491 (in review): Stable staged event ids keyed by idea + stage + bar time, not list position
@@ -76,7 +76,7 @@
 - T-2691 (in review): Trader give-back and re-entry awareness (advisory, never a block): 2 Nov peak +39,918 at 12:16, closed +11,83…
 - T-2891 (in review): Past-session Day Review read takes 4.9 s in session (GET /api/ideas/day-review?session=2026-11-04, budget 500…
 - T-2893 (in review): market-data /api/market/option-quotes still ~1.4-2.0 s p95 in session for orchestrator-liquidity (budget 500…
-- T-2930 (todo): Desk (/orchestrator) page settles 4.0 s p95 on 5 Nov (38 views; desk/watch read 1.4-2.2 s) - acceptance: 15:3…
+- T-2930 (in review): Desk (/orchestrator) page settles 4.0 s p95 on 5 Nov (38 views; desk/watch read 1.4-2.2 s) - acceptance: 15:3…
 - T-2938 (todo): Inbox detail read /api/ideas/inbox/:id p95 798 ms in browser reads (5 Nov, 18 reads) though probes <= 214 ms…
 - T-2984 (in review): broker memory grows ~60 MB/h in session (141 -> 679 MB on 5 Nov): find the growing cache
 - T-2995 (todo): market-data steady p95 1217 ms by route: option-quotes (orchestrator-liquidity, 3,643 req, p95 1288 ms), hist…
@@ -85,9 +85,9 @@
 - T-3039 (todo): [perf] api ideas /api/ideas/observed-signals over budget
 - T-3050 (in review): Put the ~180 watchlist stocks that are off the stream onto the live stream (would remove ~4,500 Kite history…
 - T-3051 (in review): Charts still wait 0.4-1.5 s: chart tail reads ask Kite for today's bars on every read and burst 3-7 reads; se…
-- T-3052 (todo): [perf] api ideas /api/ideas/inbox over budget
-- T-3054 (todo): [perf] api ideas /api/ideas/monitor over budget
-- … and 25 more (Development page)
+- T-3052 (in review): [perf] api ideas /api/ideas/inbox over budget
+- T-3054 (in review): [perf] api ideas /api/ideas/monitor over budget
+- … and 26 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in

@@ -14,6 +14,7 @@ import sqlite3
 import pytest
 
 from ideas.ideas.store import IdeaStore
+from shared.observability import sqlite_pool
 
 DAY = "2026-10-28"
 # T-2300: the list's page read, wrapped as one JSON row (ideas.sqlite_rows.rows_at_once); its plan is the inner read's
@@ -40,9 +41,11 @@ def _captured(monkeypatch, call, prefix: str) -> list[str]:
         conn.set_trace_callback(seen.append)
         return conn
 
+    sqlite_pool.close_all()   # T-2930: the store reads on the thread's pooled connection; reopen it traced
     monkeypatch.setattr(sqlite3, "connect", connect)
     call()
     monkeypatch.setattr(sqlite3, "connect", real)
+    sqlite_pool.close_all()
     found = [s for s in seen if s.lstrip().startswith(prefix)]
     assert found, f"no statement starting {prefix!r} in {seen}"
     return found

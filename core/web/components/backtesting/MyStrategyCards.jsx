@@ -2,14 +2,18 @@
 // T-3144 (owner decision 6 Nov 2026): Backtest > My strategies: one card per live setup, what it is, how it is doing going forward and
 // the research figure beside it. The server counts every figure (GET /api/ideas/my-strategies: the paper ledger after each close, real
 // quotes only); only a signal's move is worked out here, from its own entry and exit. Owner only. Nothing here approves or orders anything.
+// T-3242 (owner 8 Nov 2026): each card's face is a headline, badges and a few numbers (my-strategy-model.js); the sentences
+// below fold into one Details, and the cards come live-with-an-edge first.
 import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {POLL_DEFAULTS} from '@/hooks/query-core';
-import {fixed, sentenceMoney, signedNumber} from '@/lib/ui-core/money';
+import {fixed, signedNumber} from '@/lib/ui-core/money';
 import {istClock} from '@/lib/ist-format';
+import {Details} from '@/components/ui/PageHeader';
+import {daySummary, moneyOrWait, myStrategyOrder, strategyFace} from './my-strategy-model';
+import styles from './MyStrategies.module.css';
 
 const signedR = v => (typeof v === 'number' ? `${v >= 0 ? '+' : ''}${v.toFixed(3)} R` : 'not yet');
-const moneyOrWait = v => (typeof v === 'number' ? sentenceMoney(v, {sign: true}) : 'not yet');
 const WHO = {all: 'stocks and indexes', stock: 'stocks', index: 'indexes', other_index: 'other indexes', NIFTY: 'NIFTY', BANKNIFTY: 'BANKNIFTY'};
 
 /** The lines of one setup's card, each a plain sentence. */
@@ -33,13 +37,28 @@ export function strategyLines(s) {
   ];
 }
 
+function FaceFacts({facts, label}) {
+  return <dl className={styles.faceFacts} aria-label={label}>
+    {facts.map(f => <div key={f.key} data-fact={f.key}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}
+  </dl>;
+}
+
 export function strategyCard(s, line) {
+  const face = strategyFace(s);
   return {
-    id: `my-strategy-${s.id}`, title: s.name,
-    chip: <span className="ui-chip" data-tone={s.enabled ? 'info' : 'mute'}>{s.enabled ? 'ALERTS ON' : 'OFF'}</span>,
+    id: `my-strategy-${s.id}`, title: face.headline,
+    urgency: s.enabled && s.today > 0 ? 'watch' : 'info',
+    chip: <span className="ui-chip" data-tone={s.enabled ? 'ok' : undefined}>{s.enabled ? 'Live alerts on' : 'Alerts off'}</span>,
     body: <div data-testid="my-strategy-card" data-family={s.family}>
-      <p className="ui-small" data-testid="my-strategy-line"><strong>{line}</strong></p>
-      {strategyLines(s).map(text => <p key={text} className="ui-small">{text}</p>)}
+      <p className={styles.faceBadges} data-testid="my-strategy-badges">
+        {face.grade ? <span className="ui-chip" data-tone={face.grade.tone} data-grade="">{face.grade.word}</span> : null}
+        {face.warnings.map(w => <span key={w} className="ui-chip" data-tone="act" data-warning="">{w}</span>)}
+      </p>
+      <FaceFacts facts={face.facts} label={`${face.headline}: key numbers`} />
+      <Details summary="Details"><div data-testid="my-strategy-details">
+        <p className="ui-small" data-testid="my-strategy-line"><strong>{line}</strong></p>
+        {strategyLines(s).map(text => <p key={text} className="ui-small">{text}</p>)}
+      </div></Details>
     </div>,
   };
 }
@@ -81,10 +100,30 @@ export function dayLines(day) {
 export function useMyStrategyCards() {
   const q = useQuery({queryKey: ['my-strategies'], ...POLL_DEFAULTS, queryFn: ({signal}) => getJson('/api/ideas/my-strategies', {signal})});
   const d = useQuery({queryKey: ['my-strategies-day'], ...POLL_DEFAULTS, queryFn: ({signal}) => getJson('/api/ideas/my-strategies/day', {signal})});
-  const data = q.data;
+  return myStrategyCardList(q.data, d.data);
+}
+
+/** The day card: the session's sides as short numbers; every sentence, each contract included, behind Details. */
+export function dayCard(day) {
+  const summary = daySummary(day);
+  const lines = dayLines(day);
+  return {id: 'my-strategies-day', title: day?.session ? `The day against your trades, ${day.session}` : 'The day against your trades',
+    urgency: 'info', chip: <span className="ui-chip" data-tone="mute">OWNER ONLY</span>,
+    body: <div data-testid="my-strategies-day">
+      {summary.length ? <>
+        <FaceFacts facts={summary} label="The day: key numbers" />
+        <Details summary="Details and every contract"><div data-testid="my-strategies-day-details">
+          {lines.map(text => <p key={text} className="ui-small">{text}</p>)}
+        </div></Details>
+      </> : <p className="ui-small">{lines[0]}</p>}
+    </div>};
+}
+
+/** T-3242: the page's cards in order: the live setups with an edge (Proven, Small edge), then the day card, then every other
+ *  setup, each group as myStrategyOrder ranks it (live alerts on first, then the grade, stronger evidence first). */
+export function myStrategyCardList(data, day) {
   if (!data || !Array.isArray(data.strategies)) return [];
-  return [{id: 'my-strategies-day', title: d.data?.session ? `The day against your trades, ${d.data.session}` : 'The day against your trades',
-    chip: <span className="ui-chip" data-tone="mute">OWNER ONLY</span>,
-    body: <div data-testid="my-strategies-day">{dayLines(d.data).map(text => <p key={text} className="ui-small">{text}</p>)}</div>},
-  ...data.strategies.map(s => strategyCard(s, data.line))];
+  const ordered = myStrategyOrder(data.strategies);
+  const top = ordered.filter(s => s.enabled && (s.grade === 'PROVEN' || s.grade === 'SMALL EDGE'));
+  return [...top.map(s => strategyCard(s, data.line)), dayCard(day), ...ordered.slice(top.length).map(s => strategyCard(s, data.line))];
 }

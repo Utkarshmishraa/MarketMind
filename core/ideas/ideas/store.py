@@ -427,19 +427,10 @@ class IdeaStore:
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
-        self.database_path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(self.database_path, timeout=10)
-        connection.execute("PRAGMA busy_timeout = 30000")
-        connection.execute("PRAGMA journal_mode = WAL")   # never rely on initialise order (T-229 adds concurrent writers)
-        connection.row_factory = sqlite3.Row
+        # T-2930: this thread's pooled connection (WAL set once when it opens), change hints published after the commit
         from ideas import events as change_events
-        try:
-            with connection:
-                yield connection
-            change_events.flush(connection)   # T-586: announce only what committed
-        finally:
-            change_events.discard(connection)
-            connection.close()
+        with change_events.announced_connection(self.database_path) as connection:
+            yield connection
 
     def _note(self, conn: sqlite3.Connection, type_: str, ids, **extra) -> None:
         """T-586: queue a change hint; published after this connection commits (never on rollback)."""

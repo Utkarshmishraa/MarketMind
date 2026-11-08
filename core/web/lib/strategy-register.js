@@ -13,6 +13,7 @@ const STAGE_CHIP = {
   UNCALIBRATED: {state: 'UNCALIBRATED'},
   SHADOW: {state: 'SHADOW'},
   RESEARCH: {state: 'RESEARCH'},
+  PAPER: {state: 'RESEARCH', label: 'ON PAPER'},   // T-3075: a forward paper trial
   OFF: {state: 'OFF'},
 };
 export const STAGE_WORDS = {
@@ -20,10 +21,11 @@ export const STAGE_WORDS = {
   UNCALIBRATED: 'reaches the inbox, not certified yet',
   SHADOW: 'watched only, never an inbox item',
   RESEARCH: 'research, not evaluated live',
+  PAPER: 'tested on paper: nothing to approve, never Ready to take',
   OFF: 'switched off',
 };
 /** T-2532: a stage in a few words (the card's glance row; STAGE_WORDS and the server's reason are its sentence). */
-export const STAGE_SHORT = {LIVE: 'Live, certified', UNCALIBRATED: 'Live, not certified', SHADOW: 'Watched only', RESEARCH: 'Research', OFF: 'Off'};
+export const STAGE_SHORT = {LIVE: 'Live, certified', UNCALIBRATED: 'Live, not certified', SHADOW: 'Watched only', RESEARCH: 'Research', PAPER: 'On paper', OFF: 'Off'};
 const TREND_WORDS = {
   IMPROVING: {text: 'better than the previous rules', short: 'Better', direction: 'up'},
   DEGRADING: {text: 'worse than the previous rules', short: 'Worse', direction: 'down'},
@@ -174,6 +176,7 @@ const STATUS_CHIP = {
   NO_ENGINE: {state: 'UNCALIBRATED', label: 'CANNOT BE TESTED YET'},
   WATCHED_ONLY: {state: 'SHADOW'},
   SWITCHED_OFF: {state: 'OFF'},
+  PROVEN_ON_PAPER: {state: 'SHADOW', label: 'PROVEN ON PAPER: YOUR REVIEW'},   // T-3075: the next step is the owner's
 };
 function statusChip(status, backtest, stage) {
   if (status?.state === 'LONG_RUN') {

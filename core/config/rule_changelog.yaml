@@ -282,3 +282,16 @@ entries:
      what: "Trend pullback declared as a research strategy, observe-only (SHADOW); every threshold UNCALIBRATED."}
   - {<<: *research, family: S03_VOL_COMPRESSION, to_version: s03-vol-compression-1,
      what: "Volatility compression breakout declared as a research strategy, observe-only (SHADOW); every threshold UNCALIBRATED."}
+  # ---- 5 Nov 2026: the forward paper trials (T-3075: their register rows; version = <pre-registration file>@<12 hex of
+  # the sha256 recorded in ideas/ideas/paper_trials.py>, so a changed pre-registration is a new version and a new line)
+  - &trial
+    family: TRIAL_NIFTY_ORB60
+    from_version: null
+    to_version: t2960_nifty_orb60_forward_trial_preregistration@46a4b3656edd
+    date: "2026-11-05"
+    what: Pre-registered forward paper trial; stored as paper ideas, nothing to approve, never Ready to take.
+    why: Owner 5 Nov 2026 16:10 (no shadow mode); a research rule earns evidence on live data on paper before any review.
+    evidence: commit bcc1d2427 (T-2960 / T-2965 / T-2782), core/backtest/studies pre-registrations
+    approval_ref: not recorded
+  - {<<: *trial, family: TRIAL_NIFTY_GAPDOWN_GO, to_version: t2965_nifty_gap_down_go_forward_trial_preregistration@d8f00ed6974c}
+  - {<<: *trial, family: TRIAL_BANKNIFTY_ST30, to_version: t2782_banknifty_st30_forward_trial_preregistration@db0d1ab7f479}

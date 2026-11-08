@@ -28,6 +28,7 @@ def view(ledger: PaperLedger, today_counts: dict[str, int]) -> dict:
                      "direction": "breakout" if s.direction > 0 else "breakdown", "universe": s.universe,
                      "live_note": s.live_note, "weight": s.weight, "watchlist": None if s.watchlist is None else sorted(s.watchlist), "timeframe_minutes": s.minutes, "average": s.config["ema"]["average"], "fast": s.config["ema"]["fast"],
                      "slow": s.config["ema"]["slow"], "evidence": s.evidence, "backtest": s.backtest,
+                     "nightly": my.nightly_of(s.family),   # T-3244: the research library's nightly figure and date (memoised per file state)
                      "forward": forward.get(s.family), "today": today_counts.get(s.family, 0)})
     return {"line": settings.line, "enabled": settings.enabled, "strategies": rows, "problems": list(settings.problems),
             "basis": "Forward results: paper ideas with a recorded quote, after costs, from the paper ledger after each close. "

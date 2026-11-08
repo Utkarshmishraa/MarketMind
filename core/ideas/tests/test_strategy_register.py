@@ -17,7 +17,7 @@ from ideas import rule_version, strategy_register as sr
 CONFIG = Path(sr.CONFIG_DIR)
 ROW_KEYS = {"family", "label", "kind", "stage", "stage_reason", "rule_version", "evidence", "live", "backtest", "shadow", "trend",
             "changelog", "changelog_state"}
-STAGES = {sr.LIVE, sr.UNCALIBRATED, sr.SHADOW, sr.RESEARCH, sr.OFF}
+STAGES = set(sr.STAGE_ORDER)   # T-3075: PAPER for the forward paper trials
 
 
 # ---- changelog guard ---------------------------------------------------------------------------------------------
@@ -222,7 +222,7 @@ def test_build_joins_sources_and_states_every_missing_one():
     assert rows["S01_ORB"]["live"]["state"] == "NOT_APPLICABLE"
     assert rows[sr.ENGINE_FAMILY]["stage"] == sr.SHADOW
     stages = [r["stage"] for r in out["families"]]
-    assert stages == sorted(stages, key=[sr.LIVE, sr.UNCALIBRATED, sr.SHADOW, sr.RESEARCH, sr.OFF].index)
+    assert stages == sorted(stages, key=list(sr.STAGE_ORDER).index)   # T-3075: PAPER after SHADOW
 
 
 def test_build_without_any_source_is_unavailable_not_zero():
