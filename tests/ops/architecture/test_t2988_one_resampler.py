@@ -5,9 +5,8 @@ call of the owner except the PENDING list. Two checks, both shrink-only (an entr
   * no module of core outside the owner defines a function named like a resampler (NAMES);
   * no module of core floors a clock minute to a bucket by hand (``<t>.minute // N``, ``<t>.minute % N`` or ``(<t>.hour * 60 + <t>.minute) // N``) outside
     ALLOWED, the places that read a clock minute for something other than building bars.
-PENDING: the collector deploys only off-market on its own ticket (CLAUDE.md), so its bar builder keeps its copy until
-then; the sandbox is another lane's file and calls ideas.bar_source.bucket_open (a thin adapter that raises on an unknown
-day)."""
+PENDING: the adapters that keep a caller's row shape over the owner (the collector's since T-3248); the sandbox is
+another lane's file and calls ideas.bar_source.bucket_open (a thin adapter that raises on an unknown day)."""
 from __future__ import annotations
 
 import ast
@@ -19,10 +18,8 @@ NAMES = {"resample", "resample15", "bucket_open", "bucket_bars", "bucket_start",
          "five_minute_bars", "_five_minute_highs", "_five_minute_ohlc", "_buckets", "roll_up", "aggregate",
          "group_by_bucket", "make_bars"}
 PENDING = {
-    ("core/collector/bars.py", "bucket_start"): "collector lane: 09:15 BUCKET_GRID_ANCHOR, clipped at the close; repoint on the collector ticket",
-    ("core/collector/bars.py", "bucket_end"): "collector lane: the clipped bucket end of that grid",
-    ("core/collector/bars.py", "aggregate"): "collector lane: whole buckets only, dedupe, source and tick counts",
-    ("core/collector/replay_walk.py", "roll_up"): "collector lane: 5m -> 15m/60m on the collector grid",
+    ("core/collector/bars.py", "aggregate"): "adapter (T-3248): collector Bar shape over engine_bars.resample (BUCKET_GRID); dedupe, the clip at the close, source and tick counts stay the caller's; imported by backtest/core/ema44.py",
+    ("core/collector/replay_walk.py", "roll_up"): "adapter (T-3248): 5m -> 15m/60m over engine_bars.resample (BUCKET_GRID); imported by backtest/core/ema44.py",
     ("core/ideas/bar_source.py", "bucket_open"): "adapter: raises UnknownSessionGrid and returns UTC; called by backtest/sandbox/ports.py (another lane)",
     ("core/ideas/bar_source.py", "resample"): "adapter: Candle shape + the unknown-day log over engine_bars.resample",
     ("core/backtest/core/data.py", "resample"): "adapter: backtest Bar shape over engine_bars.resample (FETCH_START)",
@@ -45,7 +42,6 @@ ALLOWED = {
     "core/backtest/tools/calibration_fits.py": "picks 5-minute snapshot samples, not a bar",
     "core/market_data/history_api.py": "per-minute option-chain SAMPLES bucketed for a chart label: T-2988 follow-up",
     "core/market_data/signals.py": "per-minute option-chain SAMPLES (make_bars): T-2988 follow-up",
-    "core/collector/service.py": "collector lane: the 5m bar of a gap minute on the collector grid (repoint on the collector ticket)",
 }
 
 

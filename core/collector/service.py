@@ -862,7 +862,8 @@ class Engine:
             # affected strategy gated through the containing 5m close, while fresh per-symbol ticks/scanner prices
             # can resume immediately. The incomplete 5m candle is never evaluated as a signal.
             minute = event.minutes[0].astimezone(IST)
-            gap_bar5_open = minute.replace(minute=(minute.minute // 5) * 5, second=0, microsecond=0)
+            from .bars import tf_open
+            gap_bar5_open = tf_open(minute, "5m")          # T-3248: the 5m bucket on the collector's grid
             for sym in event.symbols:
                 rt = self.runtimes.get(sym)
                 if rt is not None:

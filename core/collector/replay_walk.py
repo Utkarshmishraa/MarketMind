@@ -8,11 +8,13 @@ neither holds a copy of the walk. The decision itself stays ``rules.evaluate`` /
 """
 from __future__ import annotations
 
-from collections import defaultdict, deque
+from collections import deque
 from datetime import date, datetime, timedelta
 from typing import Callable, Iterator, Optional, Sequence
 
-from .bars import _combine, bucket_end, bucket_start, in_session, to_ist
+from shared.contracts.engine_bars import resample
+
+from .bars import BUCKET_GRID, TF_MINUTES, _Row, _combine, clipped_end, in_session, to_ist
 from .indicators import IndicatorSeries
 from .types import Bar, MarketContext, Snapshot
 
@@ -20,19 +22,16 @@ BAR_MINUTES = 5
 
 
 def roll_up(bars5: Sequence[Bar], tf: str) -> list[Bar]:
-    """Complete ``tf`` bars from closed 5-minute bars, on the engine's own 09:15-anchored buckets (``bars.bucket_start`` /
-    ``bucket_end``). For a history held only as 5-minute bars (the long backtest series); ``bars.aggregate`` does the same
-    from 1-minute bars. A bucket missing any of its 5-minute bars is no bar (fail closed)."""
+    """Complete ``tf`` bars from closed 5-minute bars, on the engine's own 09:15 grid through the one resampler (T-3248:
+    ``bars.BUCKET_GRID``; each bucket clipped at the close, ``bars.clipped_end``). For a history held only as 5-minute
+    bars (the long backtest series); ``bars.aggregate`` does the same from 1-minute bars. A bucket missing any of its
+    5-minute bars is no bar (fail closed)."""
     step = timedelta(minutes=BAR_MINUTES)
-    groups: dict[datetime, list[Bar]] = defaultdict(list)
-    for b in sorted(bars5, key=lambda x: x.ts_open):
-        ts = to_ist(b.ts_open)
-        if in_session(ts):
-            groups[bucket_start(ts, tf)].append(b)
+    rows = [_Row(b, to_ist(b.ts_open)) for b in sorted(bars5, key=lambda x: x.ts_open) if in_session(to_ist(b.ts_open))]
     out = []
-    for start in sorted(groups):
-        group = groups[start]
-        want = int((bucket_end(start, tf) - start) / step)
+    for bucket in resample(rows, TF_MINUTES[tf], BUCKET_GRID):
+        start, group = bucket.at, [r.bar for r in bucket.rows]
+        want = int((clipped_end(start, tf) - start) / step)
         if len(group) == want and all(to_ist(b.ts_open) == start + i * step for i, b in enumerate(group)):
             combined = _combine(group[0].symbol, tf, start, group)
             out.append(Bar(combined.symbol, tf, start, combined.o, combined.h, combined.l, combined.c, combined.v,
@@ -53,10 +52,10 @@ def walk_contexts(symbol: str, bars5: Sequence[Bar], bars15: Sequence[Bar], bars
     i15 = i60 = 0
     for bar5 in bars5:
         close = to_ist(bar5.ts_open) + timedelta(minutes=BAR_MINUTES)
-        while i15 < len(bars15) and bucket_end(to_ist(bars15[i15].ts_open), "15m") <= close:
+        while i15 < len(bars15) and clipped_end(to_ist(bars15[i15].ts_open), "15m") <= close:
             ind15.push(bars15[i15])
             i15 += 1
-        while i60 < len(bars60) and bucket_end(to_ist(bars60[i60].ts_open), "60m") <= close:
+        while i60 < len(bars60) and clipped_end(to_ist(bars60[i60].ts_open), "60m") <= close:
             ind60.push(bars60[i60])
             i60 += 1
         snap = ind5.push(bar5)
