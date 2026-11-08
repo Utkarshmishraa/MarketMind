@@ -121,6 +121,10 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m back
 # Add a rule: pre-register it, give its study tool a research_rule(inp) function with a `tries` list (backtest/research_rules.py RuleInput, event()),
 # then add ONE row to core/backtest/studies/research_rules.yaml (status NOT CERTIFIED). Tests: core/backtest/tests/test_t3231_research_rules.py,
 # web Vitest file tests/t3231-research-rules.test.jsx
+# T-3249 oscillator and crossover rows (OSC_* / XO_*, one detector backtest/tools/oscillator_rules.py, the rule in the row's params): each line is a
+# cell timeframe | side | market type; latest.json lists them as market_cells. Estimated on a 10-year synthetic copy (8 Nov): first development
+# ~15 min for the 22 textbook rows (one night), then ~5 min a night forward; plus 30 FAST variant rows (8 Nov, 15 fixed fast settings,
+# 5-candle hold, each naming its textbook `baseline`; every try counted). Tests (WSL, from core): pytest backtest/tests -k oscillator
 ```
 
 ## Backfill never-recorded 1-minute bars from Kite history (T-3187)
@@ -203,6 +207,9 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3144_my_strategies.py'
 # T-3148 an index card reads its bars and levels; T-3149 every resampler and bar clock anchors on the day's real open, Kite's special-session grid is reported. Sunday check: after 14:35 on 8 Nov open a 15-minute NIFTY chart, then read `session_grid` in market-data's /health (`historical_cache.session_grid`) or its log line `session_grid day=... verdict=`: ON_SESSION_OPEN = Kite anchors on 14:20, OFF_SESSION_OPEN = it does not (bars are kept as Kite sends them, not stored while forming)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t3148_index_card_bars.py ideas/tests/test_t3149_session_grid.py market_data/tests/test_t3149_special_session_grid.py'
+# T-2988 the one 1m -> N-minute resampler (shared.contracts.engine_bars.resample, a named anchor): its edge rules and the golden bars of every former copy (ideas, backtest, the server chart); the guard is tests/ops/architecture/test_t2988_one_resampler.py
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t2988_one_resampler.py ideas/tests/test_t2988_resample_golden.py backtest/tests/test_t2988_resample_golden.py'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core/broker && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_t2988_chart_rows_golden.py'
 # Owner 7 Nov: the pullback read: the AI's checks and record (ai), the trigger, facts and panel data (trades), the after-close score (jobs); web Vitest file tests/pullback-read.test.jsx
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/ai && PYTHONPATH=src TMPDIR=/dev/shm /opt/marketmind/aiad/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_pullback_read.py'
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider trades/tests/test_pullback_read.py jobs/tests/test_pullback_outcomes.py'
@@ -671,6 +678,12 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 T-3101: the after-close chain's job `test_day_run` runs each trading day by itself (`python -m backtest.sandbox.day_runs
 daily --session <YYYY-MM-DD>`, about 27 min a day; plus one recent recorded day with no run); it fails the job with its
 reason on a failed or refused day. Tests: `backtest/tests/test_t3101_test_day_daily.py`.
+
+T-3112 / T-3124: the next chain job `run_retention` (`python -m backtest.sandbox.run_retention night`) keeps the newest 5
+listed Test a day runs whole, the other listed days with their report only, and the newest 30 Test a setup runs; an
+older run is packed into the archive outbox (`test-day=<run>` / `setup-run=<run>`), Mirror-Archive.ps1 copies and
+verifies it on E:, and only the next night, behind that receipt, are its files removed (status.json / request.json /
+archived.json stay). Tests: `backtest/tests/test_t3112_run_retention.py`, `deploy\docker\tests\Test-MirrorArchive.ps1`.
 
 ```powershell
 # 8 Nov 2026: pass --memory-budget-mb 2048 (the nightly job's value); the default 1200 aborts a full day at 09:15 (ABORTED_MEMORY_BUDGET).

@@ -67,6 +67,7 @@ from shared.contracts.option_facts import bs_price
 from ideas.ideas.series import IST, Bar
 from shared.contracts import indicators as mi
 from shared.contracts.indicators import ema
+from shared.contracts.engine_bars import resample
 
 MIA = Path(__file__).resolve().parents[2]
 SYMBOL, UNDERLYING = "NIFTY 50", "NIFTY"
@@ -272,12 +273,8 @@ def filter_sessions(bars5: list[Bar]) -> tuple[dict[date, list[Bar]], dict[str, 
 def resample15(day: date, rows: list[Bar]) -> list[Bar]:
     """15-minute bars aligned to the session open of the schedule (09:15 + k x 15)."""
     open_at = index_window(day)[0]
-    out: dict[datetime, list[Bar]] = {}
-    for b in rows:
-        k = int((b.ts - open_at).total_seconds() // 900)
-        out.setdefault(open_at + k * FIFTEEN, []).append(b)
-    return [Bar(s, g[0].open, max(x.high for x in g), min(x.low for x in g), g[-1].close, sum(x.volume for x in g))
-            for s, g in sorted(out.items())]
+    return [Bar(b.at.astimezone(open_at.tzinfo), b.open, b.high, b.low, b.close, b.volume)
+            for b in resample(rows, 15, open_at, open_of=lambda x: x.ts)]
 
 
 @dataclass

@@ -34,7 +34,7 @@ import shared.session
 from shared.contracts import ema_pullback as rule
 from shared.contracts import option_facts
 from shared.contracts.aiad_client import client_token
-from shared.contracts.engine_bars import parse_bars_body
+from shared.contracts.engine_bars import SESSION_GRID, bucket_open, parse_bars_body
 from shared.contracts.kite_names import is_index
 from shared.contracts.market_data_client import recorded_url
 from shared.contracts.session_date import IST
@@ -432,7 +432,7 @@ class PullbackWatch:
         """Closed 5 and 15 minute candles of a name from the collector's closed 1-minute bars (no Kite call), read once per
         5-minute candle. None when the collector does not hold the name."""
         from trades.personal_trades import _signal_engine_symbol
-        mark = rule.bucket_open(now, 5)
+        mark = bucket_open(now, 5, SESSION_GRID)
         held = self._minutes.get(underlying)
         if held is not None and held[0] == mark:
             return held[1], held[2]

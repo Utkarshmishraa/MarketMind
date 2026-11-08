@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 
 from ideas import clock as clk
 from ideas.ideas.series import IST
-from shared.contracts.kite_history import known_grid_open
+from shared.contracts import engine_bars
 
 
 class LimiterDeadline(Exception):
@@ -103,14 +103,14 @@ def next_bar_close(now: datetime, minutes: int) -> datetime:
     """The first bar close of a ``minutes`` bar strictly after ``now``, on the day's bar grid (T-3149: the day's real open,
     shared.session.grid_open; 09:15 on a regular day is a multiple of 1, 5 and 15 minutes after midnight, so those closes
     sit on the clock multiples; Muhurat 8 Nov 2026 opens 14:20: 15-minute closes 14:35, 14:50). A day of unknown times has
-    no bar grid: the loops keep the clock multiples, and nothing is decided on such a day (calendar_verified)."""
+    no bar grid: the loops keep the clock multiples, and nothing is decided on such a day (calendar_verified). T-3248: both
+    grids are the one owner's (engine_bars.bucket_open: KNOWN_SESSION, else CLOCK)."""
     local = now.astimezone(IST)
-    opened = known_grid_open(local.date())
-    anchor = local.replace(hour=opened.hour if opened else 0, minute=opened.minute if opened else 0, second=0,
-                           microsecond=0)
-    elapsed = (local - anchor).total_seconds()
-    step = 60 * max(1, int(minutes))
-    return anchor + timedelta(seconds=(elapsed // step + 1) * step)
+    step = max(1, int(minutes))
+    opened = engine_bars.bucket_open(local, step, engine_bars.KNOWN_SESSION)
+    if opened is None:
+        opened = engine_bars.bucket_open(local, step, engine_bars.CLOCK)
+    return opened + timedelta(minutes=step)
 
 
 def seconds_to_next_pass(now: datetime, minutes: int, settle_s: float) -> float:

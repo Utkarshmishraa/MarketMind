@@ -36,6 +36,7 @@ import shared.session
 from backtest import research_rules as rr   # T-3233: the one tier grader (standard library only at import)
 from config_cache import load_yaml
 from ideas.ideas.series import IST, Bar
+from shared.contracts import engine_bars
 from shared.contracts import indicators as ind
 from shared.contracts.kite_names import index_root
 
@@ -266,11 +267,12 @@ def load(path: Path | str | None = None) -> Settings:
 
 # ── time ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 def latest_close(minutes: int, at: datetime) -> datetime | None:
-    """The close of the last candle of ``minutes`` closed by ``at``, counted from the session's real open; None before the first."""
+    """The close of the last candle of ``minutes`` closed by ``at``, counted from the session's real open; None before the first.
+    T-3248: the grid is the one owner's (engine_bars.bucket_open, FETCH_START): the open of the candle holding ``at`` is
+    the close of the one before it, and there is none before the first candle has closed."""
     local = at.astimezone(IST)
-    opened = shared.session.fetch_start(local.date()).astimezone(IST)
-    count = (local - opened) // timedelta(minutes=minutes)
-    return opened + timedelta(minutes=minutes * count) if count >= 1 else None
+    close = engine_bars.bucket_open(local, minutes, engine_bars.FETCH_START)
+    return close if close > shared.session.fetch_start(local.date()) else None
 
 
 def due(settings: Settings, at: datetime) -> bool:

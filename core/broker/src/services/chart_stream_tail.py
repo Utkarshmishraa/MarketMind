@@ -35,8 +35,9 @@ from datetime import datetime, timedelta
 import httpx
 
 import shared.session
-from shared.contracts.engine_bars import ENGINE_MAX_LAG, MinuteRow, ONE_MINUTE, closed_days_end, group_by_bucket, parse_bars_body
-from shared.contracts.kite_history import last_bar_open
+from shared.contracts.engine_bars import (CLOCK, ENGINE_MAX_LAG, SESSION_GRID, MinuteRow, ONE_MINUTE, closed_days_end,
+                                          parse_bars_body, resample)
+from shared.contracts.kite_history import bar_step, last_bar_open
 
 _log = logging.getLogger(__name__)
 
@@ -129,13 +130,11 @@ DEFAULT_READER = StreamReader()
 def chart_rows(minutes: list[MinuteRow], interval: str, *, index: bool) -> list[dict]:
     """Closed minutes -> the chart's rows of ``interval`` on market-data's grid (the shape of parse_rows)."""
     rows = []
-    groups = group_by_bucket(sorted(minutes, key=lambda m: m.open_time), lambda m: m.open_time,
-                             lambda t: last_bar_open(interval, t))
-    for opened, group in groups:
-        at = opened.replace(tzinfo=IST)
-        rows.append({"time": int(at.timestamp()), "date": at.isoformat(), "open": group[0].open,
-                     "high": max(m.high for m in group), "low": min(m.low for m in group), "close": group[-1].close,
-                     "volume": 0 if index else sum(m.volume for m in group)})
+    step = int(bar_step(interval).total_seconds() // 60)    # market-data's grid: the session's, day bars at midnight
+    for b in resample(sorted(minutes, key=lambda m: m.open_time), step, CLOCK if interval == "day" else SESSION_GRID):
+        at = b.at.astimezone(IST)
+        rows.append({"time": int(at.timestamp()), "date": at.isoformat(), "open": b.open, "high": b.high, "low": b.low,
+                     "close": b.close, "volume": 0 if index else b.volume})
     return rows
 
 

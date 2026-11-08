@@ -137,7 +137,7 @@ domains:
     store: "Parquet `bars_1m`, `minute_history`"
     writers: [core/collector/, core/market_data/]
     readers: "all"
-    gap: "fetch: one path (T-1176 DONE); 1m -> N-min maths still in 7 places (collector bars, ideas bar_source / confirmation / paper_trials, backtest data, server chart cache): T-2988; the server chart's today comes from collector /bars when the contract is on the stream, never stored (T-3051)"
+    gap: "fetch: one path (T-1176 DONE); 1m -> N-min maths: one resampler shared.contracts.engine_bars.resample with a named anchor (T-2988), except the collector's own bar builder (collector lane, guard test_t2988_one_resampler PENDING); the server chart's today comes from collector /bars when the contract is on the stream, never stored (T-3051)"
     checks:
       - fact: kite_history   # T-1176: market_data is the ONE Kite REST history gateway
         allowed: [core/market_data/]
@@ -521,6 +521,7 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/backtest/tools/catalogue.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/dte_floor_study.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/fetch_session_options.py, imports: ideas, reason: *JO, ticket: T-2994}
+    - {path: core/backtest/tools/fetch_signal_contracts.py, imports: ideas, reason: "after-close job reads the session's engine signals and ideas through the owner's own readers (ideas.signal_router.session_signal_contracts, IdeaStore.ideas), SELECT only, never a copy of their schema", ticket: T-3252}
     - {path: core/backtest/tools/fo_bhavcopy_iv.py, imports: market_data, reason: *JI, ticket: T-2994}
     - {path: core/backtest/tools/kite_archive.py, imports: ideas, reason: *JO, ticket: T-2994}
     - {path: core/backtest/tools/option_bar_shadow.py, imports: market_data, reason: "option bar shadow: reads market-data's held Kite day pieces with the store's own read-only reader (market_data.history_days.read_day_pieces), never a copy of its format", ticket: T-2204}

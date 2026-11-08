@@ -51,6 +51,7 @@ from pathlib import Path
 import yaml
 
 import shared.session
+from shared.contracts import engine_bars
 from shared.contracts import indicators as MI
 from shared.contracts.money import rupee_crore   # T-2976: the one money formatter
 from shared.contracts.option_facts import bs_delta, bs_price, norm_cdf   # T-2788: the one Black-Scholes copy
@@ -136,12 +137,14 @@ def load_config(path: Path | None = None) -> dict:
 # ── indicators ───────────────────────────────────────────────────────────────────────────────────────────────
 def make_bars(points, minutes: int) -> list[list[float]]:
     """[(datetime, value)] -> [[open, high, low, close]] per `minutes` bucket (per day). Values are the per-minute
-    snapshot samples, so a bar's high/low are the extremes of those samples, not of every tick."""
+    snapshot samples, so a bar's high/low are the extremes of those samples, not of every tick. T-3248: the bucket is the
+    one grid owner's (engine_bars.bucket_open on the IST clock, CLOCK: the stamps are IST); the samples fold by run-length
+    in the order given (a sample that goes back to an earlier bucket starts a new bar), as before."""
     bars, key = [], None
     for at, v in points:
         if v is None:
             continue
-        k = (at.date(), (at.hour * 60 + at.minute) // minutes)
+        k = engine_bars.bucket_open(at, minutes, engine_bars.CLOCK)
         if k != key:
             bars.append([v, v, v, v])
             key = k

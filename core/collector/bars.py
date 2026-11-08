@@ -22,11 +22,12 @@ import logging
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import date, datetime, time as dtime, timedelta, timezone
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 
 from functools import lru_cache
 
 import shared.session
+from shared.contracts.engine_bars import bucket_open, resample
 
 from .types import Bar, Tick
 from .telemetry import emitter
@@ -42,6 +43,9 @@ UTC = timezone.utc
 # otherwise. On such a day the first bucket that starts before the open is incomplete and never becomes a closed bar
 # (``_combine``), and ``grid_note`` reports it on /health, so it is never a silent wrong bar.
 BUCKET_GRID_ANCHOR = dtime(9, 15)
+# T-3248: that grid as the one resampler's explicit anchor (shared.contracts.engine_bars, T-2988). One fixed 09:15 IST
+# instant: every bucket length (5, 15, 60) divides a day, so it puts every date's buckets on that date's 09:15 grid.
+BUCKET_GRID = datetime(2026, 1, 1, 9, 15, tzinfo=IST)
 # T-360: the continuous-session END is NOT a constant: it comes from config/session_schedule.yaml for the bar's date
 # (09:15-15:30 before 3 Aug 2026; 09:15-15:15 for F&O stocks and the published index from then on: closing auction).
 SEGMENT = "CM_CAS"                       # engine universe: F&O stocks; indices share the same continuous window
@@ -147,17 +151,14 @@ def in_session(ts_ist: datetime, segment: str = SEGMENT) -> bool:
     return w[0] <= t < w[1]
 
 
-# --- bucket arithmetic -----------------------------------------------------------------------
-def bucket_start(ts_open: datetime, tf: str) -> datetime:
-    """Start (IST) of the tf bucket containing the 1m bar that opens at ``ts_open``."""
-    ts = to_ist(ts_open)
-    anchor = datetime.combine(ts.date(), BUCKET_GRID_ANCHOR, IST)
-    n = TF_MINUTES[tf]
-    idx = int((ts - anchor) // timedelta(minutes=n))
-    return anchor + timedelta(minutes=n * idx)
+# --- bucket arithmetic (T-3248: the grid is shared.contracts.engine_bars'; the clip at the close is the collector's) --
+def tf_open(ts_open: datetime, tf: str) -> datetime:
+    """Open (IST) of the tf bucket holding the 1m bar that opens at ``ts_open``, on the 09:15 grid (``BUCKET_GRID``)."""
+    return bucket_open(to_ist(ts_open), TF_MINUTES[tf], BUCKET_GRID)
 
 
-def bucket_end(start: datetime, tf: str) -> datetime:
+def clipped_end(start: datetime, tf: str) -> datetime:
+    """End of the tf bucket opening at ``start``, clipped at the day's continuous close (the schedule, T-360)."""
     end = start + timedelta(minutes=TF_MINUTES[tf])
     w = session_window(start.date())
     if w is None:
@@ -176,7 +177,7 @@ def _merge_source(sources: Iterable[str]) -> str:
 
 
 def _combine(symbol: str, tf: str, start: datetime, group: Sequence[Bar]) -> Bar:
-    expected = int((bucket_end(start, tf) - start) / ONE_MIN)
+    expected = int((clipped_end(start, tf) - start) / ONE_MIN)
     complete = (len(group) == expected and all(
         b.complete and to_ist(b.ts_open) == start + i * ONE_MIN for i, b in enumerate(group)))
     return Bar(symbol=symbol, tf=tf, ts_open=start, o=group[0].o, h=max(b.h for b in group),
@@ -186,11 +187,10 @@ def _combine(symbol: str, tf: str, start: datetime, group: Sequence[Bar]) -> Bar
 
 
 def aggregate(bars_1m: Sequence[Bar], tf: str, include_partial: bool = False) -> List[Bar]:
-    """1m -> tf bars (09:15-anchored, Kite compatible). The input need not be sorted; duplicates by
-    ``ts_open`` keep the last one given. A completed bucket requires every closed
-    minute from its scheduled start through end. Incomplete buckets are returned
-    only with ``include_partial`` and carry ``complete=False``. Bars outside the
-    day's continuous session (schedule, T-360) are ignored."""
+    """1m -> tf bars (09:15-anchored, Kite compatible) through the one resampler (T-3248). The input need not be sorted;
+    duplicates by ``ts_open`` keep the last one given. A completed bucket requires every closed minute from its start
+    through its end clipped at the close (``_combine``). Incomplete buckets are returned only with ``include_partial``
+    and carry ``complete=False``. Bars outside the day's continuous session (schedule, T-360) are ignored."""
     if tf not in TF_MINUTES:
         raise ValueError(f"unsupported timeframe {tf!r}")
     by_open: Dict[datetime, Bar] = {}
@@ -198,25 +198,34 @@ def aggregate(bars_1m: Sequence[Bar], tf: str, include_partial: bool = False) ->
         ts = to_ist(b.ts_open)
         if in_session(ts):
             by_open[ts] = b
-    if not by_open:
-        return []
-    ordered = sorted(by_open.items())
     out: List[Bar] = []
-    group: List[Bar] = []
-    cur: Optional[datetime] = None
-    for ts, b in ordered:
-        start = bucket_start(ts, tf)
-        if cur is not None and start != cur:
-            combined = _combine(group[0].symbol, tf, cur, group)
-            if combined.complete or include_partial:
-                out.append(combined)
-            group = []
-        cur = start
-        group.append(b)
-    combined = _combine(group[0].symbol, tf, cur, group)
-    if combined.complete or include_partial:
-        out.append(combined)
+    for bucket in resample([_Row(b, ts) for ts, b in sorted(by_open.items())], TF_MINUTES[tf], BUCKET_GRID):
+        group = [r.bar for r in bucket.rows]
+        combined = _combine(group[0].symbol, tf, bucket.at, group)
+        if combined.complete or include_partial:
+            out.append(combined)
     return out
+
+
+class _Row(NamedTuple):
+    """A collector Bar in the resampler's row shape (open_time and OHLCV names); ``bar`` is folded by ``_combine``."""
+    bar: Bar
+    open_time: datetime
+
+    @property
+    def open(self): return self.bar.o
+
+    @property
+    def high(self): return self.bar.h
+
+    @property
+    def low(self): return self.bar.l
+
+    @property
+    def close(self): return self.bar.c
+
+    @property
+    def volume(self): return self.bar.v
 
 
 # --- tick -> 1m ------------------------------------------------------------------------------
@@ -442,9 +451,9 @@ class TimeframeStack:
             if bars:
                 last_done_end = None
                 if full:
-                    last_done_end = bucket_end(to_ist(full[-1].ts_open), tf)
-                latest_start = bucket_start(bars[-1].ts_open, tf)
-                tail = [b for b in bars if bucket_start(b.ts_open, tf) == latest_start
+                    last_done_end = clipped_end(to_ist(full[-1].ts_open), tf)
+                latest_start = tf_open(bars[-1].ts_open, tf)
+                tail = [b for b in bars if tf_open(b.ts_open, tf) == latest_start
                         and (last_done_end is None or to_ist(b.ts_open) >= last_done_end)]
                 self._pending[tf] = tail
 
@@ -460,13 +469,13 @@ class TimeframeStack:
         self._last_1m = ts
         self._series["1m"].append(bar)
         for tf in TF_MINUTES:
-            start = bucket_start(ts, tf)
+            start = tf_open(ts, tf)
             pend = self._pending[tf]
-            if pend and bucket_start(pend[0].ts_open, tf) != start:
+            if pend and tf_open(pend[0].ts_open, tf) != start:
                 self._finish(tf, pend, out)
                 pend = self._pending[tf]
             pend.append(bar)
-            if ts + ONE_MIN >= bucket_end(start, tf):
+            if ts + ONE_MIN >= clipped_end(start, tf):
                 self._finish(tf, pend, out)
         return out
 
@@ -476,12 +485,12 @@ class TimeframeStack:
         now = to_ist(now_exchange)
         for tf in TF_MINUTES:
             pend = self._pending[tf]
-            if pend and now >= bucket_end(bucket_start(pend[0].ts_open, tf), tf) + timedelta(seconds=grace_s):
+            if pend and now >= clipped_end(tf_open(pend[0].ts_open, tf), tf) + timedelta(seconds=grace_s):
                 self._finish(tf, pend, out)
         return out
 
     def _finish(self, tf: str, pend: List[Bar], out: Dict[str, List[Bar]]) -> None:
-        start = bucket_start(pend[0].ts_open, tf)
+        start = tf_open(pend[0].ts_open, tf)
         bar = _combine(self.symbol, tf, start, pend)
         if bar.complete:
             self._series[tf].append(bar)

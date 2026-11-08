@@ -44,7 +44,6 @@ import functools
 import hashlib
 import json
 import math
-from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -52,6 +51,7 @@ from pathlib import Path
 from ideas.ideas.lifecycle import PLAN_EXIT_REASON, Idea, open_idea, plan_exit_time, stable_id
 from ideas.ideas.options import Contract
 from ideas.ideas.series import IST, Bar
+from shared.contracts import engine_bars
 
 STUDIES = Path(__file__).resolve().parents[2] / "backtest" / "studies"
 LABEL = "PAPER TRIAL"
@@ -120,22 +120,17 @@ def params_of(trial: Trial, root: Path | None = None) -> dict:
     return dict(_read(str((root or STUDIES) / trial.prereg), trial.sha256)["live_params"])
 
 
-# ── bars ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+# ── bars (T-2988: the arithmetic is shared.contracts.engine_bars.resample) ─────────────────────────────────────────
+def _ts(bar: Bar) -> datetime:
+    return bar.ts
+
+
 def five_minute(bars: list[Bar], now: datetime) -> list[Bar]:
     """The complete 5-minute bars of closed 1-minute bars (Kite's 5-minute grid: minute // 5), in time order. A slot
     counts once its end has passed ``now`` and it holds a bar; a forming slot is never a bar."""
-    slots: dict[datetime, list[Bar]] = defaultdict(list)
-    for b in bars:
-        if b.ts + timedelta(minutes=1) <= now:
-            slots[b.ts.replace(minute=b.ts.minute // 5 * 5, second=0, microsecond=0)].append(b)
-    out = []
-    for start in sorted(slots):
-        if start + STEP > now:
-            continue
-        g = sorted(slots[start], key=lambda b: b.ts)
-        out.append(Bar(start, g[0].open, max(b.high for b in g), min(b.low for b in g), g[-1].close,
-                       sum(b.volume or 0 for b in g)))
-    return out
+    closed = sorted((b for b in bars if b.ts + timedelta(minutes=1) <= now), key=lambda b: b.ts)
+    return [Bar(b.at, b.open, b.high, b.low, b.close, b.volume)
+            for b in engine_bars.resample(closed, 5, engine_bars.CLOCK, open_of=_ts, through=now)]
 
 
 def resample(day: list[Bar], n: int) -> list[tuple[int, Bar]]:
@@ -143,17 +138,13 @@ def resample(day: list[Bar], n: int) -> list[tuple[int, Bar]]:
     first 5-minute bar (the studies' ``series``): a bucket needs n consecutive 5-minute bars."""
     if not day:
         return []
-    t0 = day[0].ts
-    buckets: dict[int, list[int]] = defaultdict(list)
-    for i, b in enumerate(day):
-        buckets[int((b.ts - t0) / STEP) // n].append(i)
+    where = {id(b): i for i, b in enumerate(day)}
     out = []
-    for key in sorted(buckets):
-        idx = buckets[key]
+    for b in engine_bars.resample(day, 5 * n, day[0].ts, open_of=_ts):
+        idx = [where[id(r)] for r in b.rows]
         if len(idx) != n or idx != list(range(idx[0], idx[0] + n)):
             continue
-        g = [day[i] for i in idx]
-        out.append((idx[-1], Bar(g[0].ts, g[0].open, max(b.high for b in g), min(b.low for b in g), g[-1].close, 0)))
+        out.append((idx[-1], Bar(b.rows[0].ts, b.open, b.high, b.low, b.close, 0)))
     return out
 
 

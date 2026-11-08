@@ -33,6 +33,11 @@ development, re-read every night:
 p is one-sided from the day-clustered t (normal approximation). There is no Hansen SPA test in the project; Holm over every counted try is the
 stated adjustment for PROVEN (conservative), BH over the registered primary lines for SMALL EDGE.
 
+T-3249 market-type cells: a detector may label each signal with the backtest's own regime at signal time (``RuleInput.market_type``,
+``Data.market_type``: NIFTY's daily trend as of the previous close, TREND_UP / RANGE / TREND_DOWN, the gate cells' label) and name its lines as
+cells (its ``cell_fields``, e.g. timeframe | side | market type). Each cell is then a line with its own tier under the same rules, and
+latest.json lists them flat as ``market_cells`` with ``market_cells_basis`` (Holm over every try counted: a big search, said in the label).
+
 Every rule x line x reading x layer (development, forward) is a try in the runtime trial ledger (``trial_ledger.register``: once per rule
 version, so the nightly re-read of the same rule adds no try; a changed rule is a new version and new tries).
 
@@ -101,7 +106,8 @@ class RuleInput:
     intraday rule ``intraday``: {session: that session's bars} and ``bar_minutes``. ``first_signal``: no event (and no outcome) for a signal before
     this day (the forward run's look-back is detection input only). ``readings``: "all" (development: the primary and its neighbours) or
     "primary" (forward). ``schedule``: shared.session's loaded schedule (intraday rules). ``nifty``: {session: NIFTY's bars} of the same span and
-    bar length, only for a row whose params say ``nifty_bars: true`` (a rule that reads NIFTY beside its own symbol, T-3244)."""
+    bar length, only for a row whose params say ``nifty_bars: true`` (a rule that reads NIFTY beside its own symbol, T-3244). ``market_type``:
+    day -> the backtest's regime label of that session (TREND_UP / RANGE / TREND_DOWN, None while unknown; ``Data.market_type``, T-3249)."""
     symbol: str
     daily: list
     intraday: dict | None = None
@@ -111,6 +117,7 @@ class RuleInput:
     params: dict = field(default_factory=dict)
     schedule: Any = None
     nifty: dict | None = None
+    market_type: Callable[[date], str | None] | None = None
 
     def wants(self, reading: str) -> bool:
         return self.readings == "all" or reading == PRIMARY
@@ -185,6 +192,17 @@ def detector(row: dict) -> Callable[[RuleInput], list[dict]]:
     return getattr(importlib.import_module(module), fn)
 
 
+def check_row(row: dict) -> None:
+    """T-3249: a detector module's ``check_row(row)`` validates the row's params (no data read); RegistryError naming the row otherwise."""
+    check = getattr(importlib.import_module(str(row["detector"]).split(":", 1)[0]), "check_row", None)
+    if check is None:
+        return
+    try:
+        check(row)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise RegistryError(f"{row['name']}: {exc}") from exc
+
+
 def declared_tries(row: dict) -> list[tuple[str, str]]:
     """(line, reading) pairs the detector declares (its ``tries`` attribute): every one is a try, whether or not it fires."""
     return [tuple(x) for x in getattr(detector(row), "tries")]
@@ -218,10 +236,22 @@ class HoldoutReadError(RuntimeError):
 class Data:
     """The read-only view a night runs on: the backtest cache, the development split, the session's schedule."""
 
-    def __init__(self, cache, windows: dict, schedule, root: Path) -> None:
+    def __init__(self, cache, windows: dict, schedule, root: Path, config: dict | None = None) -> None:
         self.cache, self.windows, self.schedule, self.root = cache, windows, schedule, Path(root)
+        self.config = config or {}
         self.development = set(windows["development"])
         self.holdout_from = windows["holdout_from"]
+        self._regime: Callable[[date], str | None] | None = None
+
+    def market_type(self, day: date) -> str | None:
+        """T-3249: the backtest's own regime label of ``day`` (``backtest.core.engine.regime_labeller``: NIFTY's daily trend as of the
+        previous close, the gate cells' TREND_UP / RANGE / TREND_DOWN); None while unknown. It reads only day bars before ``day``, so a
+        development day's label never reads a holdout bar. Built once per night, memoised per session."""
+        if self._regime is None:
+            from types import SimpleNamespace
+            from backtest.core.engine import regime_labeller
+            self._regime = regime_labeller(SimpleNamespace(config=self.config, cache=self.cache))
+        return self._regime(day)
 
     @classmethod
     def load(cls, root: Path) -> "Data":
@@ -232,7 +262,7 @@ class Data:
         from shared.contracts.kite_names import INDEX_SPOT_NAMES
         config = load_config()
         cache = Cache(root, config)
-        return cls(cache, study.study_windows(cache.bars("5minute", INDEX_SPOT_NAMES["NIFTY"])), shared.session.load(), root)
+        return cls(cache, study.study_windows(cache.bars("5minute", INDEX_SPOT_NAMES["NIFTY"])), shared.session.load(), root, config)
 
     def symbols(self, universe: str) -> list[str]:
         from shared.contracts.kite_names import INDEX_SPOT_NAMES
@@ -273,7 +303,7 @@ def development_input(row: dict, data: Data, symbol: str) -> RuleInput | None:
     elif len(daily) < MIN_DEV_BARS:
         return None
     nifty = _nifty(row, data, minutes, lambda d: d.isoformat() in data.development)
-    return RuleInput(symbol, daily, intraday, minutes, None, "all", row["params"], data.schedule, nifty)
+    return RuleInput(symbol, daily, intraday, minutes, None, "all", row["params"], data.schedule, nifty, getattr(data, "market_type", None))
 
 
 def _nifty(row: dict, data: Data, minutes: int | None, keep: Callable[[date], bool]) -> dict | None:
@@ -304,7 +334,7 @@ def forward_input(row: dict, data: Data, symbol: str, session: date) -> RuleInpu
         if not any(d > reg for d in intraday):
             return None
     nifty = _nifty(row, data, minutes, lambda d: since <= d <= session)
-    return RuleInput(symbol, bars[start:], intraday, minutes, bars[first].session, PRIMARY, row["params"], data.schedule, nifty)
+    return RuleInput(symbol, bars[start:], intraday, minutes, bars[first].session, PRIMARY, row["params"], data.schedule, nifty, getattr(data, "market_type", None))
 
 
 def market_of(nifty: list) -> dict[str, str]:
@@ -535,7 +565,44 @@ def run_rule(row: dict, data: Data, costs: dict, session: date, out_dir: Path, d
             "detector": row["detector"], "universe": row["universe"], "timeframe": row["timeframe"], "sides": row["sides"], "costs": row["costs"],
             "registered": row["registered"].isoformat(), "nearest_class": row.get("nearest_class"), "status": STATUS, "version": version,
             "state": "OK", "development": dev, "development_reused": reused, "forward": fwd, "fired": fired,
-            "seconds": round(_time.monotonic() - started, 1)}
+            "cell_fields": cell_fields(row), "seconds": round(_time.monotonic() - started, 1)}
+
+
+def cell_fields(row: dict) -> list[str] | None:
+    """T-3249: the names of the ``|``-separated parts of the detector's lines (its ``cell_fields``), when each line is one cell of a split
+    (e.g. timeframe | side | market type); None for a detector whose lines are not cells."""
+    fields = getattr(detector(row), "cell_fields", None)
+    return list(fields) if fields else None
+
+
+def cells_basis(tries: int, cells: int) -> str:
+    """The plain label of the market-type cells (T-3249)."""
+    return (f"RESEARCH · NOT CERTIFIED. {cells} cells: rule x timeframe x side x market type at signal time (the backtest's regime label: "
+            "NIFTY's daily trend as of the previous close, backtest.selection.regime, the gate cells' TREND_UP / RANGE / TREND_DOWN). "
+            f"A big search: PROVEN needs Holm p <= {HOLM_ALPHA:g} over EVERY try the library counted ({tries}, every cell x reading x layer "
+            f"included), so a cell needs a very large t; SMALL EDGE needs BH q <= {BH_Q:g} over tonight's primary lines. Net after costs on the "
+            "underlying, paper, not advice.")
+
+
+def market_cells(results: list[dict]) -> list[dict]:
+    """T-3249: one row per cell (rule x every cell field, e.g. timeframe x side x market type) of every rule whose lines are cells, with the
+    primary reading's development n, win %, after-cost mean and t, its forward n and mean, and the line's tier (Holm over every try counted,
+    BH over tonight's primary lines). RESEARCH, NOT CERTIFIED."""
+    out = []
+    for r in results:
+        fields = r.get("cell_fields")
+        if not fields:
+            continue
+        for line, t in (r.get("tiers") or {}).items():
+            parts = line.split("|")
+            if len(parts) != len(fields):
+                continue
+            p, f = t.get("primary") or {}, t.get("forward") or {}
+            out.append({"rule": r["name"], "line": line, **dict(zip(fields, parts)), "n": p.get("n"), "win_pct": p.get("win_pct"), "mean_net_pct": p.get("mean"),
+                        "t": p.get("t"), "tier": t.get("tier"), "holm_p": t.get("holm_p"), "bh_q": t.get("bh_q"),
+                        "neighbours_positive": t.get("neighbours_positive"), "forward_n": f.get("n"), "forward_mean_net_pct": f.get("mean")})
+    order = {PROVEN: 0, SMALL_EDGE: 1, NO_EDGE: 2}
+    return sorted(out, key=lambda x: (order.get(x["tier"], 3), x["rule"], x["line"]))
 
 
 # ------------------------------------------------------------------------------------------------- the library's tiers
@@ -646,14 +713,17 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
             results.append({"name": row["name"], "title": row["title"], "status": STATUS, "state": "FAILED",
                             "reason": f"{type(exc).__name__}: {exc}", "fired": []})
     library = sum(study_tries(r["ticket"]) + nightly_tries(ledger, r["name"]) for r in registry["rules"])
-    tiers([r for r in results if r.get("state") in ("OK", "WAITING_BUDGET")], library)
+    scored = [r for r in results if r.get("state") in ("OK", "WAITING_BUDGET")]
+    tiers(scored, library)
     fired = fired_rows([r for r in results if r.get("state") == "OK"])
+    cells = market_cells(scored)
     body = {"schema": SCHEMA, "label": LABEL, "status": STATUS, "session": session.isoformat(), "built_at": clock().isoformat(timespec="seconds"),
             "minutes": round((_time.monotonic() - started) / 60, 2), "budget_minutes": budget, "tries_counted": library, "tier_basis": TIER_BASIS,
             "development": {"span": [min(data.development), max(data.development)] if data.development else None, "holdout_from": data.holdout_from,
                             "holdout": "never read"},
             "rules": [{k: v for k, v in r.items() if k != "fired"} | {"fired_today": len(r.get("fired") or [])} for r in results],
-            "fired": fired, "orders": "none: research rules never make an idea, an alert or an order"}
+            "fired": fired, "orders": "none: research rules never make an idea, an alert or an order",
+            "market_cells": cells, "market_cells_basis": cells_basis(library, len(cells))}
     _write_json(out / "latest.json", body)
     _write_json(out / "fired" / f"{session.isoformat()}.json", {"schema": SCHEMA, "label": "RESEARCH", "session": session.isoformat(), "fired": fired})
     return body
@@ -686,7 +756,8 @@ def _view_of(body: dict | None) -> dict:
                                                                 for line, x in (dev.get("lines") or {}).items()},
                       "fired_today": r.get("fired_today", 0)})
     return {"state": "OK", **{k: body.get(k) for k in ("label", "status", "session", "built_at", "minutes", "budget_minutes", "tries_counted",
-                                                        "tier_basis", "development", "fired", "orders")}, "rules": rules}
+                                                        "tier_basis", "development", "fired", "orders")}, "rules": rules,
+            "market_cells": body.get("market_cells") or [], "market_cells_basis": body.get("market_cells_basis")}
 
 
 # ------------------------------------------------------------------------------------------------- entry
@@ -703,6 +774,7 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - process en
     registry = load_registry()
     if args.cmd == "check":
         for row in registry["rules"]:
+            check_row(row)
             print(f"{row['name']}: {len(declared_tries(row))} tries declared, version {rule_version(row)}")
         return 0
     from backtest.core import data_root, load_config

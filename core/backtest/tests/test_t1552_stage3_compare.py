@@ -127,7 +127,9 @@ def test_compare_runs_the_day_both_ways_and_reports_identical(tmp_path, monkeypa
     manifest_b = json.loads((out / "B_stream" / "manifest.json").read_text(encoding="utf-8"))
     assert manifest_b["option_bars"]["source"] == "stream" and manifest_b["status"] != "ABORTED"
     manifest_a = json.loads((out / "A_kite_history" / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest_a["option_bars"] == {"source": "kite_history", "stream": {}}
+    bars_a = manifest_a["option_bars"]
+    assert (bars_a["source"], bars_a["stream"]) == ("kite_history", {})
+    assert bars_a["fetched_after_session"] == []   # T-3252: none of this fixture's bars came from the after-close fetch
 
 
 def test_t3028_a_day_past_the_tick_hot_window_is_rebuilt_from_the_d_archive(tmp_path, monkeypatch):

@@ -244,6 +244,22 @@ jobs:
     kite_heavy: true
     require_output: true
 
+  - name: signal_contracts
+    # T-3252: 1-minute bars of every option contract the session's engine signals (any status, blocked included) and
+    # ideas named that is not already stored for the day (session_options / traded_contracts hold most), fetched from
+    # Kite history (read-only, the shared limiter) while the contracts are unexpired, into universe/options_minute
+    # labelled FETCHED_AFTER_SESSION, where the backtest and the Test-a-day replay (RecordedBars) read. After the
+    # day's signals are final (the close) and before kite_archive. Nothing named = success (expected 0).
+    module: backtest.tools.fetch_signal_contracts
+    args: ["--session", "{session}"]
+    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order, after traded_contracts
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 1800
+    max_retries: 1
+    kite_heavy: true
+    require_output: true
+
   - name: live_reconcile
     # DF-5 (T-780): the engine's live 1-minute bars versus Kite's historical candles for the session, after
     # minute_history archived them. Report only (replay_lab/data/reconcile/<session>.json); nothing is replaced.
@@ -736,6 +752,21 @@ jobs:
     max_retries: 0
     kite_heavy: true                          # CPU beside the live stack: under the live-window guard
     config_error_exit_codes: [2]              # no runs folder configured
+    require_output: false
+
+  - name: run_retention
+    # T-3112 / T-3124 (owner 6 Nov 2026: data on D: is deleted only once a verified copy is on the external drive): the
+    # Test a day and Test a setup run folders beyond what their pages list are packed into the archive outbox, and their
+    # files are removed only behind Mirror-Archive.ps1's verified external-drive receipt (backtest.sandbox.run_retention).
+    # Listed after test_day_run, so tonight's run counts among the newest. Local files only, no Kite, never an order.
+    module: backtest.sandbox.run_retention
+    args: ["night"]
+    schedule: {after_close_minutes: 30}       # in the after-close chain
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900                      # packing a run: ~4 s per 280 MB (gzip 6, measured 8 Nov on a 64 MB sample)
+    max_retries: 0                            # the next night runs it again
+    kite_heavy: false
     require_output: false
 
   - name: user_strategies_replay

@@ -18,6 +18,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 import shared.session
+from shared.contracts.engine_bars import CLOCK, SESSION_GRID, bucket_open
 
 LIMITS_FILE = Path(__file__).resolve().parents[2] / "config" / "kite_limits.yaml"
 HISTORY_INTERVALS = ("minute", "3minute", "5minute", "10minute", "15minute", "30minute", "60minute", "day")
@@ -162,10 +163,5 @@ def session_grid_check(interval: str, opens: list[datetime], schedule=None) -> d
 def last_bar_open(interval: str, at: datetime) -> datetime:
     """Open (naive IST) of the bar that contains ``at``: intraday on the session-open grid of ``at``'s day
     (shared.session.grid_open), day bars at midnight."""
-    at = naive_ist(at)
-    if interval == "day":
-        return at.replace(hour=0, minute=0, second=0, microsecond=0)
-    opened = shared.session.grid_open(at.date())
-    anchor = at.replace(hour=opened.hour, minute=opened.minute, second=0, microsecond=0)
-    step = bar_step(interval)
-    return anchor + step * ((at - anchor) // step)
+    minutes = int(bar_step(interval).total_seconds() // 60)
+    return bucket_open(naive_ist(at), minutes, CLOCK if interval == "day" else SESSION_GRID)

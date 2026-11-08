@@ -16,12 +16,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Any, NamedTuple
 
-import shared.session
 from shared.contracts import indicators
-from shared.contracts.engine_bars import group_by_bucket
+from shared.contracts.engine_bars import SESSION_GRID, resample
 from shared.contracts.session_date import IST
 
 TIMEFRAME_MINUTES = {"5m": 5, "15m": 15}
@@ -63,25 +62,13 @@ def gains_when_underlying(pos: dict[str, Any]) -> int | None:
     return side if kind in ("FUTURE", "EQUITY") else None
 
 
-def bucket_open(at: datetime, minutes: int, schedule=None) -> datetime:
-    """The open of the candle holding ``at``, on the session's own grid (shared.session.grid_open, 09:15 anchored)."""
-    local = at.astimezone(IST)
-    anchor = datetime.combine(local.date(), shared.session.grid_open(local.date(), schedule=schedule), IST)
-    steps = int((local - anchor).total_seconds() // (minutes * 60))
-    return anchor + timedelta(minutes=minutes * steps)
-
-
 def closed_candles(rows: Iterable[Any], minutes: int, through: datetime, schedule=None) -> list[Candle]:
     """1-minute rows (shared.contracts.engine_bars.MinuteRow or anything with open_time, open, high, low, close, volume)
-    into CLOSED candles of ``minutes``: a candle whose end is after ``through`` is still forming and is left out."""
+    into CLOSED candles of ``minutes`` on the session's own grid (engine_bars.SESSION_GRID: shared.session.grid_open): a
+    candle whose end is after ``through`` is still forming and is left out."""
     ordered = sorted(rows, key=lambda r: r.open_time)
-    out = []
-    for opened, group in group_by_bucket(ordered, lambda r: r.open_time, lambda t: bucket_open(t, minutes, schedule)):
-        if opened + timedelta(minutes=minutes) > through:
-            continue
-        out.append(Candle(opened, group[0].open, max(r.high for r in group), min(r.low for r in group),
-                          group[-1].close, float(sum(r.volume for r in group))))
-    return out
+    return [Candle(b.at.astimezone(IST), b.open, b.high, b.low, b.close, float(b.volume))
+            for b in resample(ordered, minutes, SESSION_GRID, through=through, schedule=schedule)]
 
 
 def line_state(candles: list[Candle], s: Settings) -> dict[str, Any] | None:

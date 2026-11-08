@@ -45,14 +45,6 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def read_receipt(day: date | str, root: Path | str | None = None) -> dict | None:
-    try:
-        body = json.loads((day_folder(day, root) / RECEIPT).read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return None
-    return body if isinstance(body, dict) else None
-
-
 def external_copy_blocker(day: date | str, datasets: dict[str, int] | None = None,
                           root: Path | str | None = None) -> str | None:
     """Why ``day`` must stay in its live store, or None when its archive verifies on D: and on the external drive.
@@ -72,15 +64,31 @@ def external_copy_blocker(day: date | str, datasets: dict[str, int] | None = Non
             return f"the archive of {folder.name} has no {name}"
         if int(entry.get("rows") or 0) < int(rows):
             return f"the archive of {folder.name} holds {entry.get('rows') or 0} {name} rows, the live store {rows}"
-    receipt = read_receipt(day, root)
-    if receipt is None:
+    return mirrored_blocker(folder, manifest)
+
+
+def mirrored_blocker(folder: Path, manifest: dict | None = None) -> str | None:
+    """Why the outbox folder ``folder`` (a Kite archive day, or a T-3112 / T-3124 run package) has no verified
+    external-drive copy, or None: the receipt says verified for exactly this manifest and every manifest file is on D:
+    with its SHA-256. ``manifest``: the already read manifest.json (read here when None)."""
+    manifest_path = folder / "manifest.json"
+    if manifest is None:
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return f"no archive of {folder.name} on D: ({manifest_path} missing or unreadable)"
+    try:
+        receipt = json.loads((folder / RECEIPT).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        receipt = None
+    if not isinstance(receipt, dict):
         return f"no verified external-drive copy of {folder.name} yet (no {RECEIPT}: Mirror-Archive.ps1 has not copied it)"
     if receipt.get("schema") != RECEIPT_SCHEMA or receipt.get("verified") is not True:
         return f"the external-drive copy of {folder.name} is not recorded as verified"
     if receipt.get("manifest_sha256") != sha256_file(manifest_path):
         return f"the archive of {folder.name} changed after its external-drive copy (a new copy is needed)"
-    for entry in files.values():
-        if not entry.get("sha256"):
+    for entry in manifest.get("files") or []:
+        if not isinstance(entry, dict) or not entry.get("sha256"):
             continue
         path = folder / str(entry.get("file") or "")
         if not path.is_file():

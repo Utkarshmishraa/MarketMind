@@ -257,6 +257,33 @@ def build_reasons(signal: SignalIn, root: str) -> list[str]:
 TRANSIENT_BLOCKS = ("NO_PREMIUM", "NO_CONTRACT", "STALE_PREMIUM", "EVALUATION_ERROR", "BAN_LIST_UNKNOWN")
 
 
+def evaluation_error(exc: BaseException, limit: int = 200) -> str:
+    """T-3251: the block reason of a failed evaluation: the exception's type AND its short message (one line, at most
+    ``limit`` characters), so the record says why (a replay's 'DATA_GAP: no recorded 1-minute bars for <contract>' was
+    only 'DataGap')."""
+    text = " ".join(str(exc).split())[:limit]
+    return f"EVALUATION_ERROR: {type(exc).__name__}" + (f": {text}" if text else "")
+
+
+# T-3252: an NFO option tradingsymbol a block reason names ("NO_PREMIUM: no 1-minute premium for NIFTY26N1025500CE")
+OPTION_SYMBOL = re.compile(r"\b([A-Z][A-Z0-9&-]*\d(?:CE|PE))\b")
+
+
+def session_signal_contracts(store, session: str) -> list[str]:
+    """T-3252: every option tradingsymbol the session's engine signals named (any status, blocked included): the
+    contract a block reason or would-be reason names. The router's own read of its table (``store.connect()``,
+    SELECT only); [] when the store has no engine_signals table yet. The idea contracts come from the idea store."""
+    with store.connect() as conn:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='engine_signals'").fetchone():
+            return []
+        rows = conn.execute("SELECT reason, would_be_json FROM engine_signals WHERE session=?", (session,)).fetchall()
+    found: set[str] = set()
+    for reason, would_be in rows:
+        found.update(OPTION_SYMBOL.findall(str(reason or "")))
+        found.update(OPTION_SYMBOL.findall(str(would_be or "")))
+    return sorted(found)
+
+
 def paper_limits(params: dict | None) -> tuple[int, int]:
     """T-3074: (per session, per symbol) of the 44 EMA paper ideas, ideas.yaml ``monitoring.engine_paper``. Unreadable: no
     paper idea (fails closed; the signal is still recorded and shown)."""
@@ -580,7 +607,7 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             try:
                 status, reason, idea = await evaluate(signal, cfg, at_now, pricing)
             except Exception as exc:     # an unexpected failure must never create an idea
-                status, reason, idea = "blocked", f"EVALUATION_ERROR: {type(exc).__name__}", None
+                status, reason, idea = "blocked", evaluation_error(exc), None
             would_be = {"status": status, "reason": reason}
             if observe:
                 why = ("research strategy (SHADOW): recorded and shown only, no inbox item"

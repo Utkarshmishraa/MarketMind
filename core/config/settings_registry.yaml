@@ -4789,6 +4789,19 @@ settings:
     max_retries: 1
     kite_heavy: true
     require_output: true
+  - name: signal_contracts
+    module: backtest.tools.fetch_signal_contracts
+    args:
+    - --session
+    - '{session}'
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: each
+    timeout_seconds: 1800
+    max_retries: 1
+    kite_heavy: true
+    require_output: true
   - name: live_reconcile
     module: data_quality.reconcile_day
     args:
@@ -5266,6 +5279,18 @@ settings:
     kite_heavy: true
     config_error_exit_codes:
     - 2
+    require_output: false
+  - name: run_retention
+    module: backtest.sandbox.run_retention
+    args:
+    - night
+    schedule:
+      after_close_minutes: 30
+    trading_days_only: true
+    catch_up: latest
+    timeout_seconds: 900
+    max_retries: 0
+    kite_heavy: false
     require_output: false
   - name: user_strategies_replay
     module: strategy_lab.user_replay
@@ -9370,6 +9395,8 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/backtest/sandbox/day_runs.py, class: OPERATIONS, names: ["BACKFILL_DAYS", "CONFIG_ERROR", "DAYS_SHOWN", "MEMORY_BUDGET_MB", "TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/backtest/sandbox/run_retention.py, class: OPERATIONS, names: ["GZIP_LEVEL", "KEEP_DESK_STORES", "MAX_WAITING_PACKAGES"],
+     reason: "T-3112 file retention: how many test runs stay whole on disk, how many packages may wait for the external drive, the gzip level; no trading value"}
   - {file: core/collector/bars.py, class: MATH, names: ["TF_MINUTES"],
      reason: "a mathematical constant or a unit conversion (minutes per bar interval)"}
   - {file: core/collector/bars_read.py, class: OPERATIONS, names: ["BARS_READ_MAX", "HOLES_KEPT", "IDLE_FINAL_MARGIN_S", "IDLE_MAX_TICK_AGE_S"],
