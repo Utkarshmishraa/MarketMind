@@ -60,11 +60,16 @@ def premium() -> list[list]:
     return rows
 
 
-def replay(root: Path, *, with_premium: bool = True) -> dict:
-    """One fixture-day run with the judgement pinned; ``with_premium`` False: the chosen contract has no recorded bars."""
+def replay(root: Path, *, with_premium: bool = True, after_close: bool = False) -> dict:
+    """One fixture-day run with the judgement pinned; ``with_premium`` False: the chosen contract has no recorded bars;
+    ``after_close``: its bars exist only in the after-close store (universe/options_minute, T-3252)."""
     day = make_day(root, ban_list_loaded=True)
     if with_premium:
-        write_json(day.data / "minute_history" / "minute" / "NIFTY26OCT22600CE.json",
+        folder = ("universe", "options_minute") if after_close else ("minute_history", "minute")
+        write_json(day.data.joinpath(*folder) / "NIFTY26OCT22600CE.json",
+                   {"symbol": "NIFTY26OCT22600CE", "kind": "OPTION", "instrument_token": 9000, "interval": "minute",
+                    "source": "KITE_HISTORICAL", "capture": "FETCHED_AFTER_SESSION", "candles": premium()}
+                   if after_close else
                    {"symbol": "NIFTY26OCT22600CE", "kind": "OPTION", "instrument_token": 9000, "interval": "minute",
                     "candles": premium()})
     out = root / "run"
@@ -136,6 +141,24 @@ def test_t3251_a_premium_with_nothing_recorded_is_a_named_data_gap(gap_run, run)
     assert "bars:1m:NIFTY26OCT22600CE" in {g["key"] for g in gap_run["manifest"]["data_gaps"]}
     served = next(e for e in run["events"] if e["stream"] == "my_strategy_signal")
     assert served["signal_id"] == event["signal_id"] and served["status"] == "accepted", served
+
+
+@pytest.fixture(scope="module")
+def after_close_run(tmp_path_factory):
+    return replay(tmp_path_factory.mktemp("t3252"), after_close=True)
+
+
+def test_t3252_a_premium_only_in_the_after_close_store_is_accepted_and_labelled(after_close_run, run):
+    """T-3252: the 6 Nov replay blocked 110 signals whose contract was never recorded live. The after-close job
+    (signal_contracts) stores the day's Kite 1-minute bars in universe/options_minute; the replay now serves them, the
+    signal is accepted, and the manifest names the contract as fetched after the session, not recorded live."""
+    event = next(e for e in after_close_run["events"] if e["stream"] == "my_strategy_signal")
+    assert event["status"] == "accepted", event["reason"]
+    bars = after_close_run["manifest"]["option_bars"]
+    assert bars["fetched_after_session"] == ["NIFTY26OCT22600CE"]
+    assert "fetched from Kite history after the session" in bars["fetched_after_session_note"]
+    assert "bars:1m:NIFTY26OCT22600CE" not in {g["key"] for g in after_close_run["manifest"]["data_gaps"]}
+    assert run["manifest"]["option_bars"]["fetched_after_session"] == []   # a recorded premium is not labelled
 
 
 if __name__ == "__main__":   # one run_day process with the setup judgement pinned (see the module docstring)

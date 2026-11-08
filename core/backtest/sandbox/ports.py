@@ -12,7 +12,9 @@
 Data (read-only, the recorded day only; layouts of backtest.sandbox.day_snapshot):
 * 1-minute bars per symbol name: ``<data>/minute_history/minute/<name>.json`` (stocks and indices) or
   ``<data>/universe/options_minute/<name>.json`` (option contracts), Kite candle JSON; else the signal engine's live
-  bars ``<data>/market_minds/bars_1m/symbol=<name>/date=<d>/*.parquet``. 5m / 15m are resampled from those 1m bars by
+  bars ``<data>/market_minds/bars_1m/symbol=<name>/date=<d>/*.parquet``. Option bars served from options_minute were
+  fetched from Kite history after the session (T-3252: session_options, signal_contracts): ``after_session`` names
+  them and the run manifest says so. 5m / 15m are resampled from those 1m bars by
   the one resampler (ideas.bar_source.resample), so they are complete only when every minute in them closed.
 * day bars: ``<data>/universe/day/<name>.json``;
 * option quotes: the session's quote tape (quote_tape.TapeReplay over option_quotes.ndjson + desk_quotes.ndjson).
@@ -44,6 +46,9 @@ UTC = timezone.utc
 MINUTES = {"1m": 1, "5m": 5, "15m": 15}
 JSON_KINDS = {"minute": ("minute_history/minute", "universe/options_minute"), "day": ("universe/day",)}
 PARQUET_1M = "market_minds/bars_1m"
+AFTER_SESSION_FOLDER = "universe/options_minute"   # T-3252: option bars read from Kite history after the session
+AFTER_SESSION_NOTE = ("option 1-minute bars of these contracts were fetched from Kite history after the session "
+                      "(universe/options_minute, the after-close jobs), not recorded live")
 
 
 def file_name(name: str) -> str:
@@ -63,6 +68,8 @@ class RecordedBars:
         self.first = session - timedelta(days=self.LOOKBACK_DAYS if lookback_days is None else lookback_days)
         self._minute: dict[str, list[Candle]] = {}
         self._day: dict[str, list[list]] = {}
+        self.after_session: set[str] = set()   # T-3252: contracts whose session bars were fetched after the close
+        self._from: dict[tuple[str, str], str] = {}
 
     def _candles(self, kind: str, name: str) -> list[list]:
         for folder in JSON_KINDS[kind]:
@@ -73,6 +80,7 @@ class RecordedBars:
                 except (OSError, ValueError, AttributeError):
                     continue
                 if rows:
+                    self._from[(kind, name)] = folder
                     return rows
         return []
 
@@ -104,6 +112,8 @@ class RecordedBars:
                 live = of_session(self.recorded_rows(name))
                 if live:
                     recorded = [c for c in recorded if c.open_time.astimezone(clk.IST).date() < self.session] + live
+            elif self._from.get(("minute", name)) == AFTER_SESSION_FOLDER:
+                self.after_session.add(name)   # T-3252: Kite history read after the close, never a live recording
             recorded.sort(key=lambda c: c.open_time)
             self._minute[name] = recorded
         return self._minute[name]
