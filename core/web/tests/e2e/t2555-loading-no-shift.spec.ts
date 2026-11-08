@@ -111,13 +111,12 @@ for (const size of SIZES) {
     await page.clock.setFixedTime(new Date(AT));
     await mockChartBackends(page);
     const late = (ms: number) => async (route: {fallback: () => Promise<void>}) => { await sleep(ms); await route.fallback(); };
-    await page.route('**/api/broker/zerodha/candles/history*', late(1500));
-    await page.route('**/api/ideas/list*', late(1200));
+    await page.route(url => /\/zerodha\/chart\/view(\/mine)?$/.test(url.pathname), late(1500));   // T-3272: the one chart view read
     await page.setViewportSize({width: size.w, height: size.h});
     await page.goto('/chart');
     if (size.w >= 1181) {
       await expect(page.getByTestId('live-chart-context-loading')).toBeVisible({timeout: 40_000});
-      await expect(page.getByTestId('live-chart-context-loading')).toContainText('Trade levels');
+      await expect(page.getByTestId('live-chart-context-loading')).toContainText('Levels');
     }
     await expect(page.getByTestId('live-chart-frame').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 40_000});
     const pendingParts = await parts(page);

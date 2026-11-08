@@ -22,6 +22,11 @@ async function mock(page: Page, older: string[]) {
     const u = new URL(route.request().url());
     if (u.origin === new URL(BASE_URL).origin && !u.pathname.startsWith('/api/')) return route.continue();
     if (route.request().method() !== 'GET') return route.abort();
+    // T-3272: the first view is the one chart view read; the drag back reads one older page of candles/history
+    if (/\/zerodha\/chart\/view(\/mine)?$/.test(u.pathname)) {
+      return route.fulfill(json({chart: {symbol: 'NIFTY 50', source: 'fixture', is_index: true, candles: bars('2026-10-19', '09:15:00', '09:35:00'), has_more: true},
+        underlying: null, alerts: {status: 'AVAILABLE', reason: '', items: []}, journal: null, oi: null}));
+    }
     if (u.pathname.endsWith('/zerodha/candles/history')) {
       if (u.searchParams.get('before')) { older.push(u.searchParams.get('before')!); return route.fulfill(json({symbol: 'NIFTY 50', source: 'fixture', is_index: true, candles: bars('2026-10-16', '09:15:00', '15:25:00'), has_more: true})); }
       return route.fulfill(json({symbol: 'NIFTY 50', source: 'fixture', is_index: true, candles: bars('2026-10-19', '09:15:00', '09:35:00'), has_more: true}));

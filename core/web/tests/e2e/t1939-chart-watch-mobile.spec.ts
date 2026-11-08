@@ -12,12 +12,12 @@ for (const [width, height] of [[384, 723], [698, 616]] as const) test(`T-1939 th
   await expect(page.getByTestId('chart')).toBeVisible({timeout: 60_000});
 
   const tools = page.getByTestId('manual-watch-tools');
-  const button = tools.getByRole('button', {name: 'Add current chart to manual watch'});
+  const button = tools.getByRole('button', {name: 'Add this chart'});
   await expect(button).toBeVisible();
   const toolsBox = await tools.boundingBox();
   const buttonBox = await button.boundingBox();
   expect(toolsBox?.width, 'the manual watch rail keeps room for its content').toBeGreaterThanOrEqual(200);
   expect(buttonBox?.height, 'the button text does not wrap vertically').toBeLessThan(100);
-  await expect(tools).toContainText('Saved on this browser');
+  await expect(tools.getByRole('button', {name: 'Help: manual watch'})).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 });

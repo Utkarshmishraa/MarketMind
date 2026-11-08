@@ -1,12 +1,12 @@
 import {describe,it,expect} from 'vitest';
 import {renderWithQuery as render} from './support/render-query';
-import ChartSwitch from '../components/chart/ChartSwitch';
+import ChartsPage from '../components/chart/ChartsPage';
 import {ContractLink} from '../components/chart/quick-view-context';
 import {configContext} from './support/config-context';
 describe('Charts accessible controls',()=>{
   it('names chart controls and hides decorative indicator swatches',()=>{
     const {schedule,calendar,staleSeconds}=configContext();
-    const html=render(<ChartSwitch config={{schedule,calendar,staleSeconds,rules:{}}} />);
+    const html=render(<ChartsPage config={{schedule,calendar,staleSeconds,rules:{}}} />);
     const buttons=[...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)];
     expect(buttons.length).toBeGreaterThan(5);
     for(const [,attrs,body] of buttons)expect(attrs.match(/aria-label="[^"]+"/)||body.replace(/<[^>]*>/g,'').trim()).toBeTruthy();

@@ -27,8 +27,8 @@ describe('personal poll cadence', () => {
     expect(personalPollMs({ items: [{ id: 'a', status: 'CLOSED', quantity: 65 }], sync: { market: 'OPEN' } }, null)).toBe(15000);
     expect(personalPollMs(null, null)).toBe(15000);
   });
-  it('the Live chart rail reads the Tracker every 15 s in session (was 60 s): the same positions dataset as Trades', () => {
-    expect(src('components/chart/LiveChart.jsx')).toMatch(/useDataset\('personalPositions'\)/);
+  it('the Charts menu reads the Tracker every 15 s in session (was 60 s): the same positions dataset as Trades', () => {
+    expect(src('components/chart/ChartsPage.jsx')).toMatch(/useDataset\('personalPositions'\)/);
     publishShellSession({ mode: 'LIVE' });
     try { expect(datasetQuery('personalPositions').refetchInterval({ state: { data: { items: [] } } })).toBe(15000); }
     finally { publishShellSession(null); }

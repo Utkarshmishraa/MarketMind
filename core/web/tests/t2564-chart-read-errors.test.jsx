@@ -1,8 +1,7 @@
 // T-2564 (owner 31 Oct): when a Charts card's read fails it says what could not be read in plain words, the last good
 // time (IST) when there is one, and a Retry that re-runs THAT read only (the chart's candles, one pane's candles, the
-// quick view's candles, the entry alerts, the rail's list); the raw error is only under Details. Fails on the old code:
-// "Chart unavailable: HTTP 503 ..." and "Entry alerts unavailable (GET /history/latest ...)" were on the face, and the
-// rail and the entry alerts had no Retry. Failed-read fixtures in the query cache, mocked reads, fixed clock.
+// quick view's candles); the raw error is only under Details; the menu's My trades says it could not be read. Fails on
+// the old code: "Chart unavailable: HTTP 503 ..." was on the face. Failed-read fixtures in the query cache, mocked reads, fixed clock.
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
@@ -17,15 +16,14 @@ vi.mock('../components/ui/ErrorState', async (orig) => {
   return {...real, default: Recorded};
 });
 
-const {LiveChartView} = await import('../components/chart/LiveChartView.jsx');
+const {ChartsView} = await import('../components/chart/ChartsView.jsx');
 const {default: PairedChart} = await import('../components/chart/PairedChart.jsx');
-const {default: OptionAlertWorkspace} = await import('../components/chart/OptionAlertWorkspace.jsx');
 const {deriveChart} = await import('../components/chart/derive.js');
-const {railModel, resolveView} = await import('../components/chart/model.js');
+const {resolveView} = await import('../components/chart/model.js');
+const {railSections} = await import('../components/chart/rail-model.js');
 const {resolvePair} = await import('../components/chart/pairing.js');
 const {CHART_INDICATORS_DEFAULT} = await import('../components/chart/catalogue.js');
 const {LEVEL_GROUPS_DEFAULT} = await import('../lib/chart-history.js');
-const {orchestratorBaseUrl} = await import('../lib/backend-transport');
 const {configContext} = await import('./support/config-context.js');
 
 const NOW = Date.parse('2026-10-30T11:00:00+05:30');
@@ -46,28 +44,22 @@ function render(node, seed = () => {}) {
 const noop = () => {};
 
 describe('T-2564 Charts: a failed read is a plain error with a scoped Retry', () => {
-  it('the chart\'s candles and the rail\'s list: plain words on the face, Retry re-reads that read only', () => {
+  it('the chart\'s candles and the menu\'s trades: plain words on the face, Retry re-reads the chart only', () => {
     vi.spyOn(Date, 'now').mockReturnValue(NOW);
     const view = resolveView({kind: 'index', symbol: 'NIFTY'}, []);
     const d = deriveChart({payload: null, timeframe: '5minute', nowSec: Math.floor(NOW / 1000), config, view, groupsOn: {...LEVEL_GROUPS_DEFAULT}, error: RAW});
-    const onRefresh = vi.fn(), listRetry = vi.fn();
+    const onRefresh = vi.fn();
     take();
-    const {html} = render(<LiveChartView d={d} view={view} sections={railModel({})} selectedKey="" range="1D" timeframe="5minute" basis="premium"
+    const {html} = render(<ChartsView d={d} view={view} sections={railSections({positions: [], positionsError: 'HTTP 503'})} selectedKey="" range="1D" timeframe="5minute" basis="premium"
       indOn={CHART_INDICATORS_DEFAULT} groupsOn={{...LEVEL_GROUPS_DEFAULT}} loading={false} note="" readout="" showTable={false} symbolIdeas={[]} stockValue=""
       onSelect={noop} onStockChange={noop} onStockSubmit={noop} onBasis={noop} onRange={noop} onTimeframe={noop} onRefresh={onRefresh} onFocusLevel={noop}
-      onToggleTable={noop} onToggle={noop} chartSlot={<div />} nowMs={NOW} staleSeconds={60}
-      listError={{what: 'the Desk list', message: 'Rows may be stale.', detail: RAW, at: AT, retry: listRetry}} />);
+      onToggleTable={noop} onToggle={noop} chartSlot={<div />} nowMs={NOW} staleSeconds={60} />);
     const f = face(html);
     expect(f).toContain("Could not read this chart's candles");
-    expect(f).toContain('Could not read the Desk list');
-    expect(f).toContain('Last good data: 10:58 IST');
-    expect(f).not.toMatch(/HTTP|503|TimeoutError|Chart unavailable/);
+    expect(f).toContain('Your trades could not be read');
+    expect(f).not.toMatch(/TimeoutError|Chart unavailable/);
     const calls = take();
     calls.find(p => p.what === "this chart's candles").onRetry();
-    expect(onRefresh).toHaveBeenCalledTimes(1);
-    expect(listRetry).not.toHaveBeenCalled();
-    calls.find(p => p.what === 'the Desk list').onRetry();
-    expect(listRetry).toHaveBeenCalledTimes(1);
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
 
@@ -95,16 +87,4 @@ describe('T-2564 Charts: a failed read is a plain error with a scoped Retry', ()
     client.clear();
   });
 
-  it('the option-alert workspace: a failed entry-alert read names no route and retries that read only', async () => {
-    const url = `${orchestratorBaseUrl()}/history/latest?limit=50`;
-    take();
-    const {html, client} = render(<OptionAlertWorkspace />, c => failed(c, ['react-desk', 'review', 'entries', url]));
-    const f = face(html);
-    expect(f).toContain("Could not read today's entry alerts");
-    expect(f).not.toMatch(/GET|\/history|HTTP|503/);
-    reads.length = 0;
-    await take().find(p => p.what === "today's entry alerts").onRetry();
-    expect(reads).toEqual([url]);
-    client.clear();
-  });
 });

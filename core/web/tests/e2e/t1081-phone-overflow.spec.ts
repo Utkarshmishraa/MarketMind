@@ -1,7 +1,6 @@
 import {test, expect} from './support/test';
 import {mockInsightContext} from './support/config-context';
 import {BASE_URL} from './support/env';
-import {mockDeskList} from './support/chart-fixtures';
 import {expectInside, viewport} from './support/layout-relations';
 import * as F from '../market-insight-fixtures.js';
 
@@ -67,10 +66,9 @@ async function mockBackends(page: import('@playwright/test').Page) {
     opened_session: '2026-10-19', entry_at: AT,
     contract: {display_name: 'NIFTY OCT CONTRACT NAME THAT STAYS LONG ON A PHONE WIDTH', tradingsymbol: 'NIFTY26OCT25200CE', exchange: 'NFO'}}]})));
   await page.route('**/api/trades/personal/positions*', route => route.fulfill(json({items: [POSITION]})));
-  // T-1510: the Charts list is the Desk list (the idea is a Decide now card, the leg a My trades row)
-  await mockDeskList(page, {positions: [POSITION], ideas: [{idea_id: 'phone-idea', status: 'ACTIVE', underlying: 'NIFTY', symbol: 'NIFTY', kind: 'OPTION', entry_at: AT,
-    contract: {display_name: 'NIFTY OCT CONTRACT NAME THAT STAYS LONG ON A PHONE WIDTH', tradingsymbol: 'NIFTY26OCT25200CE', exchange: 'NFO'}}]});
-  await page.route('**/kite/trade-journal*', route => route.fulfill(json({status: 'SIMULATED', as_of: AT, items: []})));
+  // T-3272: the Charts page's one chart view read (no candles: the empty chart state)
+  await page.route(url => /\/zerodha\/chart\/view(\/mine)?$/.test(url.pathname), route => route.fulfill(json({chart: {source: 'SIMULATED', candles: []},
+    underlying: null, alerts: {status: 'AVAILABLE', reason: '', items: []}, journal: {status: 'AVAILABLE', reason: '', items: []}, oi: null})));
   await page.route('**/zerodha/candles/history*', route => route.fulfill(json({source: 'SIMULATED', candles: []})));
 }
 
@@ -142,14 +140,14 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
   await expectNoDocumentOverflow(page, 'Backtest');
 
   await page.goto('/chart');
-  const decide = page.locator('[data-rail="desk-decide"]');   // T-1510: the Desk list's Ready to take lane
-  await expect(decide).toBeVisible();
-  await expect(decide.locator(':scope > [data-testid="rail-head"]')).toBeVisible();
-  await decide.scrollIntoViewIfNeeded();
-  await expectInViewport(page, '[data-rail="desk-decide"] > [data-testid="rail-head"]', 'Chart Ready to take lane');
+  const mine = page.locator('[data-rail="my-trades"]');   // T-3272: My trades leads the Charts menu
+  await expect(mine).toBeVisible();
+  await expect(mine.locator(':scope > [data-testid="rail-head"]')).toBeVisible();
+  await mine.scrollIntoViewIfNeeded();
+  await expectInViewport(page, '[data-rail="my-trades"] > [data-testid="rail-head"]', 'Chart My trades list');
   const rail = await page.locator('[data-side="rail"]').evaluate(el => ({scrollWidth: el.scrollWidth, clientWidth: el.clientWidth}));
-  expect(rail.scrollWidth, 'the vertically stacked Chart Desk rail fits without horizontal scrolling').toBeLessThanOrEqual(rail.clientWidth + 1);
-  await expect(decide.locator('button').first()).toBeVisible();
-  await expectInViewport(page, '[data-rail="desk-decide"] button > small:last-of-type', 'Chart idea row details');
+  expect(rail.scrollWidth, 'the vertically stacked Charts menu fits without horizontal scrolling').toBeLessThanOrEqual(rail.clientWidth + 1);
+  await expect(mine.locator('button').first()).toBeVisible();
+  await expectInViewport(page, '[data-rail="my-trades"] button > small:last-of-type', 'Chart trade row details');
   await expectNoDocumentOverflow(page, 'Charts');
 });

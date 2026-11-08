@@ -7,7 +7,7 @@
 import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';
 import {chartKpis} from '../components/chart/chart-kpis.js';
-import {tradeLines} from '../components/chart/model.js';
+import { tradeLines } from '../components/chart/trade-marks.js';
 import {entryStopOf, ruleLevels, stopDistance, stopSourceWord} from '../components/personal/model.js';
 import {keyCards, priceLadder} from '../components/personal/plain.js';
 

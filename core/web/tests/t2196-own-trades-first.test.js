@@ -4,7 +4,7 @@
 // trades live on Trades), so it has no own-trades section and its urgency order is the plain rule. Mocked data only.
 import {describe, expect, it} from 'vitest';
 import {OWN_TRADES_FIRST, orderSections, orderedSections, ownTradesFirst, pageOrder} from '../lib/urgency.js';
-import {railModel} from '../components/chart/model.js';
+import {railSections} from '../components/chart/rail-model.js';
 
 describe('T-2196: My trades leads every list', () => {
   it('Desk: no My trades lane any more; the act idea lane leads, in any phase', () => {
@@ -24,10 +24,8 @@ describe('T-2196: My trades leads every list', () => {
     expect(orderSections('trades', 'session', id => (id === 'closedToday' ? 'act' : 'info'))).toEqual(['open', 'closedToday']);
   });
 
-  it('Charts: the rail starts with My trades, above the other Desk lanes (T-2340: the indices are in the pick bar)', () => {
-    const desk = [{id: 'desk-decide', lane: 'decide', items: []}, {id: 'desk-active', lane: 'active', items: []}, {id: 'desk-done', lane: 'done', items: []}];
-    expect(railModel({desk}).map(s => s.id)).toEqual(['desk-active', 'desk-decide', 'desk-done']);
-    expect(railModel({}).map(s => s.id)).toEqual([]);
+  it('Charts: the menu starts with My trades, then Manual watch and the evening lists (the indices are in the pick bar)', () => {
+    expect(railSections({positions: []}).map(s => s.id)).toEqual(['my-trades', 'manual-watch', 'tonight-list', 'research-fired', 'closed-today']);
   });
 
   it('the rule is one table and a stable split', () => {

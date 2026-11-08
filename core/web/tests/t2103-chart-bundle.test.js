@@ -53,7 +53,7 @@ function staticGraph(entry) {
 describe('T-2103 the Charts page first bundle', () => {
   it('the chart library and the panels not shown by default stay out of the page first bundle', () => {
     const graph = staticGraph(join(WEB, 'app', 'chart', 'page.jsx'));
-    expect(graph).toContain('components/chart/LiveChart.jsx');            // the walker follows the page
+    expect(graph).toContain('components/chart/ChartsPage.jsx');           // the walker follows the page
     expect(graph).toContain('lib/chart-library.js');
     expect(graph).not.toContain('npm:lightweight-charts');                 // loaded after mount, through the loader
     expect(graph).not.toContain('components/chart/OptionAlertWorkspace.jsx');   // the folded option-alert workspace
@@ -86,13 +86,13 @@ describe('T-2103 the Charts page first bundle', () => {
   // T-2103 (next build 31 Oct): the option-chain overlay's read definitions (hooks/useMarketInsight with the Options
   // page's model, labels and relay, ~55 KB of source) shipped with every Charts load though every Option chain switch
   // starts off. Old code: the page graph reached hooks/useMarketInsight.ts and components/market-insight/model.js.
-  it('the option-chain read code loads only when a switch is on', () => {
+  it('the option-chain read code is not on the page: the OI figures come in the one chart view', () => {
     const graph = staticGraph(join(WEB, 'app', 'chart', 'page.jsx'));
     expect(graph).toContain('components/chart/oi-levels.js');             // the switches and their words stay
     expect(graph).not.toContain('hooks/useMarketInsight.ts');
     expect(graph).not.toContain('components/market-insight/model.js');
     expect(graph).not.toContain('components/market-insight/lib/api.js');
-    expect(withoutComments(read(join(WEB, 'components', 'chart', 'LiveChart.jsx')))).toContain("import('@/hooks/useMarketInsight')");
+    expect(withoutComments(read(join(WEB, 'components', 'chart', 'ChartsPage.jsx')))).not.toContain('useMarketInsight');
   });
 
   it('one loader: no namespace or dynamic import of the chart library anywhere else', () => {
@@ -110,7 +110,7 @@ describe('T-2103 the Charts page first bundle', () => {
     expect(JSON.parse(`[${comment[1]}]`)).toEqual([...CHART_LIBRARY_EXPORTS]);
     // a part a chart reads from the loaded library but the loader does not name would be undefined in the build
     const used = new Set();
-    for (const f of ['components/chart/LiveChart.jsx', 'components/market-insight/CandlesChart.jsx']) {
+    for (const f of ['components/chart/use-chart-canvas.js', 'components/market-insight/CandlesChart.jsx']) {
       const src = read(join(WEB, f));
       for (const m of src.matchAll(/\bmod\.([A-Za-z]\w*)/g)) used.add(m[1]);
       for (const m of src.matchAll(/const\s*\{([^}]*)\}\s*=\s*mod\b/g)) m[1].split(',').map(x => x.trim()).filter(Boolean).forEach(x => used.add(x));
