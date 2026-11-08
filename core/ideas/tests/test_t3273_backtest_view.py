@@ -1,0 +1,220 @@
+"""T-3273 (owner 8 Nov 2026, Backtest rebuild): the Backtest page's one prepared read per tab.
+
+Old code: the Families tab made three reads (families, stages, the register) and My strategies two, and the register
+(2.0 s live) was rebuilt on every read; a family had no evidence grade and no equity curve. Now each tab is one read
+assembled from parts kept in memory and rebuilt only when their inputs change. Fixed data, no clock, no network; the
+timing on fixed data is printed with -s."""
+from __future__ import annotations
+
+import asyncio
+import json
+import threading
+import time
+
+import httpx
+import pytest
+from fastapi import FastAPI
+
+from backtest import research_rules as rr
+from ideas import backtest_view as bv, backtest_view_parts as parts
+
+FAMILY = {"family": "STAGED_BREAKOUT", "side": "CE", "trades": 120, "expectancy_rs": 55.0, "expectancy_ci": [12.0, 98.0],
+          "t1_rate": 0.41, "certification": "NOT_CERTIFIED", "recent": {"last_60": {"expectancy_rs": 20.0}}}
+SUMMARY = {"state": "CURRENT", "run": {"run_id": "r1", "finished_at": "2026-11-08T10:07:23+00:00"}, "shown_version": "v1",
+           "freshness": {"state": "CURRENT", "stale": False, "covered_through": "2026-11-06"}, "recent": {"state": "OK"},
+           "families": [FAMILY, {**FAMILY, "family": "STAGED_BREAKDOWN", "side": "PE", "expectancy_rs": -96.9, "expectancy_ci": None}],
+           "recent_only_families": [{"family": "BREAKOUT", "side": "BUY", "basis": "RECENT_ONLY", "trades": 451, "expectancy_rs": -762.5}],
+           "closest_to_certified": {"cells": []}, "study_evidence": {"state": "OK", "attempted_trials": 900}}
+RESEARCH = {"state": "OK", "session": "2026-11-06", "built_at": "2026-11-06T17:40:00+00:00",
+            "rules": [{"name": "FLAG_POLE", "state": "OK", "tiers": {"bull": {"tier": "SMALL EDGE", "edge_over_control_pct": 0.12}}},
+                      {"name": "CONTROL_DAILY", "state": "CONTROL"}, {"name": "CUP_HANDLE", "state": "FAILED", "reason": "boom"}]}
+REGISTER = {"families": [{"family": "STAGED_BREAKOUT", "stage": "UNCALIBRATED"}, {"family": "INDEX_LEVELS", "stage": "UNCALIBRATED"}],
+            "owner_review": [], "sources": {"paper_ledger": "OK"}}
+
+
+# ---------------------------------------------------------------------------------------------- the grade
+
+def test_a_family_is_graded_in_the_librarys_three_tiers_and_says_what_is_missing():
+    """Old code: a family showed only "Not passed yet" (its certificate); a modest real edge read like a loss."""
+    assert parts.family_grade(FAMILY, True)["grade"] == rr.SMALL_EDGE
+    certified = parts.family_grade({**FAMILY, "certification": "CERTIFIED"}, True)
+    assert certified["grade"] == rr.PROVEN and certified["missing"] == []
+    losing = parts.family_grade({**FAMILY, "expectancy_rs": -5.0}, True)
+    assert losing["grade"] == rr.NO_EDGE and "after-cost result above zero" in losing["missing"]
+    assert "likely range above zero" in parts.family_grade({**FAMILY, "expectancy_ci": None}, True)["missing"]
+    assert "last 60 sessions above zero" in parts.family_grade(FAMILY, False)["missing"]   # recent windows unreadable
+    few = parts.family_grade({**FAMILY, "trades": 12}, True)
+    assert few["grade"] == rr.NO_EDGE and f"{rr.MIN_N}+ trades" in few["missing"]
+    recent = parts.family_grade({"basis": "RECENT_ONLY", "trades": 400, "expectancy_rs": 50.0}, True)
+    assert recent["grade"] == rr.NO_EDGE and "recent sessions only" in recent["missing"][0]
+    assert all("plain-buying control" in parts.family_grade(f, True)["basis"] for f in (FAMILY, {**FAMILY, "trades": 1}))
+
+
+def test_a_family_with_a_library_row_takes_its_tier_graded_over_the_control():
+    got = parts.family_grade({**FAMILY, "family": "FLAG_POLE"}, True, RESEARCH)
+    assert got["grade"] == rr.SMALL_EDGE and got["source"] == "library" and "+0.12%" in got["basis"]
+    assert parts.family_grade(FAMILY, True, RESEARCH)["source"] == "own"          # no library row of that name
+    assert parts.library_tier("CUP_HANDLE", RESEARCH) is None                     # a failed rule grades nothing
+
+
+# ---------------------------------------------------------------------------------------------- the equity curve
+
+def _trade(family, side, session, net, layer="MODELLED", interval="5minute", **over):
+    return json.dumps({"family": family, "side": side, "session": session, "net_rupees": net, "layer": layer,
+                       "interval": interval, "outcome": "T1_BEFORE_STOP", **over})
+
+
+def test_the_equity_curve_sums_the_gates_layer_by_month_and_leaves_survivor_rows_out(tmp_path):
+    trades = tmp_path / "trades.jsonl"
+    trades.write_text("\n".join([
+        _trade("STAGED_BREAKOUT", "CE", "2026-09-02", 100.0), _trade("STAGED_BREAKOUT", "CE", "2026-09-20", -40.0),
+        _trade("STAGED_BREAKOUT", "CE", "2026-10-01", 25.5),
+        _trade("STAGED_BREAKOUT", "CE", "2026-10-02", 999.0, layer="REAL_OPTION", interval="minute"),   # another layer
+        _trade("BREAKOUT", "BUY", "2026-10-02", 70.0, layer="EQUITY", interval="15minute", universe_basis="STORED_DAILY_SURVIVORS"),
+    ]) + "\n", encoding="utf-8")
+    got = parts.equity_curves(trades, {"MODELLED|5minute", "EQUITY|15minute"}, {"labelling": {"certify_exit": "t1_or_stop"}})
+    assert got == {"STAGED_BREAKOUT-CE": [{"month": "2026-09", "trades": 2, "net_rupees": 60.0},
+                                         {"month": "2026-10", "trades": 1, "net_rupees": 25.5}]}
+
+
+# ---------------------------------------------------------------------------------------------- the kept parts
+
+def test_a_part_is_built_once_per_input_and_served_from_memory():
+    calls, stamp = [], {"v": 1}
+    part = bv.Part("p", lambda: stamp["v"], lambda: calls.append(1) or len(calls))
+    assert part.get() == {"state": "OK", "value": 1} and part.get() == {"state": "OK", "value": 1} and len(calls) == 1
+
+
+def test_a_changed_input_is_answered_from_the_last_build_while_one_background_build_replaces_it():
+    """Old code: the register was built on every read while the page waited (2.0 s live)."""
+    gate, stamp, calls = threading.Event(), {"v": 1}, []
+
+    def build():
+        calls.append(1)
+        if len(calls) > 1:
+            gate.wait(5)
+        return len(calls)
+    part = bv.Part("p", lambda: stamp["v"], build)
+    part.get()
+    stamp["v"] = 2
+    during = [part.get(), part.get()]
+    assert all(g["value"] == 1 and g["rebuilding"] for g in during) and len(calls) == 2   # ONE background build
+    gate.set()
+    part.building.join(5) if part.building else None
+    assert part.get() == {"state": "OK", "value": 2}
+
+
+def test_a_failed_build_is_stated_never_empty_and_not_retried_on_the_same_input():
+    stamp, calls = {"v": 1}, []
+
+    def build():
+        calls.append(1)
+        if stamp["v"] == 2 or len(calls) == 1 and stamp.get("fail_first"):
+            raise OSError("disk gone")
+        return "good"
+    part = bv.Part("p", lambda: stamp["v"], build)
+    assert part.get()["value"] == "good"
+    stamp["v"] = 2
+    part.get()
+    part.building.join(5) if part.building else None
+    kept = part.get()
+    assert kept["value"] == "good" and kept["rebuilding"] and "disk gone" in kept["reason"] and len(calls) == 2
+    broken = bv.Part("q", lambda: 1, lambda: (_ for _ in ()).throw(OSError("no file")))
+    assert broken.get() == {"state": "UNAVAILABLE", "reason": "OSError: no file"}
+    assert broken.get()["state"] == "UNAVAILABLE"
+
+
+def test_a_part_that_never_holds_a_read_says_it_is_being_built():
+    gate = threading.Event()
+    part = bv.Part("curves", lambda: 1, lambda: gate.wait(5) and {"k": []}, wait_first=False)
+    assert part.get() == {"state": "BUILDING", "reason": "being built now"}
+    gate.set()
+    part.building.join(5) if part.building else None
+    assert part.get() == {"state": "OK", "value": {"k": []}}
+
+
+# ---------------------------------------------------------------------------------------------- the route
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    from ideas import strategy_register
+    from ideas.ideas import type_lifecycle
+    built = []
+    monkeypatch.setattr(strategy_register, "compute", lambda db, live, summary: built.append(1) or REGISTER)
+    monkeypatch.setattr(type_lifecycle, "view", lambda db, source: {"types": [], "rule": "the ladder"})
+    monkeypatch.setattr(bv.BacktestView, "_curves_build", lambda self: {"STAGED_BREAKOUT-CE": [{"month": "2026-10", "trades": 3, "net_rupees": 9.0}]})
+    monkeypatch.setattr(bv.BacktestView, "_mine_build", lambda self: {"mine": {"line": "L", "strategies": [{"id": "a", "family": "MY_A"}]},
+                                                                     "day": {"session": "2026-11-06"}})
+    monkeypatch.setattr(bv.BacktestView, "_mine_stamp", lambda self: 1)
+    view = bv.BacktestView(tmp_path / "trading.sqlite3", None, summary=lambda: SUMMARY, research=lambda: RESEARCH)
+    api = FastAPI()
+    api.include_router(bv.build_router(tmp_path / "trading.sqlite3", view=view))
+    api.state.built = built
+    return api
+
+
+def _get(app, path, headers=None):
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://x") as c:
+            return await c.get(path, headers=headers or {})
+    return asyncio.run(run())
+
+
+def test_the_families_tab_is_one_read_with_grades_register_rows_curves_and_the_drawer(app):
+    first = _get(app, "/api/ideas/backtest/view/families").json()
+    rows = {r["key"]: r for r in first["families"]["rows"]}
+    assert set(rows) == {"STAGED_BREAKOUT-CE", "STAGED_BREAKDOWN-PE", "BREAKOUT-BUY"}
+    assert rows["STAGED_BREAKOUT-CE"]["grade"]["grade"] == rr.SMALL_EDGE and rows["STAGED_BREAKDOWN-PE"]["grade"]["grade"] == rr.NO_EDGE
+    assert rows["BREAKOUT-BUY"]["kind"] == "RECENT_ONLY" and rows["STAGED_BREAKOUT-CE"]["register"]["stage"] == "UNCALIBRATED"
+    assert [r["family"] for r in first["families"]["untested"]] == ["INDEX_LEVELS"]
+    assert first["families"]["drawer"]["study_evidence"]["attempted_trials"] == 900
+    assert first["parts"]["curves"]["state"] in ("BUILDING", "OK")              # the curves never hold the first read
+    assert first["run"]["research"] == {"state": "OK", "session": "2026-11-06", "built_at": "2026-11-06T17:40:00+00:00",
+                                        "reason": None, "rules": 2, "failed": 1, "waiting": 0}
+    for _ in range(50):
+        if app.router.routes and _get(app, "/api/ideas/backtest/view/families").json()["parts"]["curves"]["state"] == "OK":
+            break
+        time.sleep(0.02)
+    again = _get(app, "/api/ideas/backtest/view/families").json()
+    assert {r["key"]: r for r in again["families"]["rows"]}["STAGED_BREAKOUT-CE"]["curve"][0]["net_rupees"] == 9.0
+    assert app.state.built == [1]                                                # the register built once
+
+
+def test_a_kept_tab_answers_in_well_under_300_ms_on_fixed_data(app):
+    _get(app, "/api/ideas/backtest/view/families")
+    took = []
+    for tab in ("families", "research-rules"):
+        start = time.perf_counter()
+        assert _get(app, f"/api/ideas/backtest/view/{tab}").status_code == 200
+        took.append((tab, round((time.perf_counter() - start) * 1000, 1)))
+    print("T-3273 kept tab reads (ms):", took)
+    assert all(ms < 300 for _, ms in took)
+
+
+def test_my_strategies_is_the_owners_only_and_carries_the_day(app):
+    assert _get(app, "/api/ideas/backtest/view/my-strategies").status_code == 403
+    body = _get(app, "/api/ideas/backtest/view/my-strategies", {"x-marketmind-owner-read": "1"}).json()
+    assert body["my_strategies"]["strategies"][0]["today"] == 0 and body["my_day"]["session"] == "2026-11-06"
+    assert _get(app, "/api/ideas/backtest/view/nope").status_code == 404
+
+
+def test_an_unreadable_part_says_could_not_be_read_with_its_reason(tmp_path):
+    view = bv.BacktestView(tmp_path / "t.sqlite3", None, summary=lambda: {"state": "UNAVAILABLE", "reason": "no backtest cache"},
+                           research=lambda: {"state": "UNAVAILABLE", "reason": "the research rules have not run yet"})
+    api = FastAPI()
+    api.include_router(bv.build_router(tmp_path / "t.sqlite3", view=view))
+    body = _get(api, "/api/ideas/backtest/view/research-rules").json()
+    assert body["parts"]["backtest"] == {"state": "UNAVAILABLE", "reason": "no backtest cache"}
+    assert body["research_rules"]["reason"] == "the research rules have not run yet"
+
+
+def test_the_old_backtest_reads_are_gone():
+    """The page's old reads (families, the register, My strategies and its day, the stages) are deleted with it."""
+    import importlib.util
+
+    from ideas import backtest_summary, paper_ledger_router, strategy_register
+    assert importlib.util.find_spec("ideas.my_strategies_router") is None
+    assert not hasattr(strategy_register, "build_router")
+    paths = {r.path for r in backtest_summary.build_router().routes}
+    assert "/api/ideas/backtest/families" not in paths
+    assert "/api/ideas/idea-types/stages" not in {r.path for r in paper_ledger_router.build_router("x.sqlite3").routes}

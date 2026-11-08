@@ -8,7 +8,7 @@ between identical concurrent reads, but that first build still ran while a brows
 
 Now the service, once its loops are spawned, sends itself ONE GET of each read a Desk / Dashboard page load makes
 (DESK_READS: the Desk's own source list, core/web/lib/desk-logic/desk-sources.js SOURCES; a test keeps the two agreed)
-and of the slow first read of another page (PAGE_READS, T-2361: the Backtesting page's families),
+and of the slow first read of another page (PAGE_READS, T-2361 / T-3273: the Backtest page's prepared Families and Research rules tabs),
 in process through its own ASGI app (no network, no port, the same handlers, caches and ReadFlights as a browser read).
 A browser read that arrives meanwhile joins the build in flight (ReadFlights); one that arrives after it is served
 from what the warm build left: the kept Ideas and Inbox list bodies (read_flights.KeptAnswers in ideas/router.py; the
@@ -50,7 +50,9 @@ DESK_READS: tuple[tuple[str, str], ...] = (
 # night rest stops the stack after the after-close chain, so every morning start, deploy and restart begins cold: the
 # warm here is the one place that covers all of them.
 PAGE_READS: tuple[tuple[str, str], ...] = (
-    ("families", "/api/ideas/backtest/families"),
+    # T-3273: the Backtest page's prepared tabs (their first build: the kept backtest answer, the register, the stages)
+    ("backtest_families", "/api/ideas/backtest/view/families"),
+    ("backtest_research", "/api/ideas/backtest/view/research-rules"),
     # T-2510 (perf probe 31 Oct: /system's batch-health 522-583 ms only in the probes right after a deploy, 74-154 ms
     # warm): its first read after a start paid the cold minute-archive scan (head + tail of ~220 files on the
     # Windows-backed volume, kept by file stat afterwards), the calendar and the jobs imports

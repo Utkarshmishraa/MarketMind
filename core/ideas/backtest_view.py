@@ -1,0 +1,258 @@
+"""T-3273 (owner 8 Nov 2026, Backtest rebuild): the Backtest page's ONE prepared read per tab.
+
+    GET /api/ideas/backtest/view/families        the families table, each family's detail and the details drawer
+    GET /api/ideas/backtest/view/my-strategies   the owner's live setups and the day against his trades (owner only)
+    GET /api/ideas/backtest/view/research-rules  the nightly research rule library
+
+Root cause it fixes (page analysis 8 Nov: Backtest 61 files, three page reads plus one per tab, strategy-register 2.0 s):
+every tab assembled its first view from several reads, and the register was rebuilt on every read. Each tab is now
+assembled from PARTS kept in memory. A part is rebuilt only when what it is built from changes: the night run's kept
+backtest answer and the paper ledger file (the register and the idea type stages), the night run's trades file (the
+equity curves), the paper ledger and the setups file (My strategies). While a part is rebuilt the read is answered at
+once from the last good build (``rebuilding`` names the parts); only the very first build of a process is waited for
+(the start-up warm makes it, ideas/startup_warm.py), and the equity curves never hold a read. Every body carries
+``run`` (tonight's run in one block) and ``parts`` (each part's state: OK, BUILDING or UNAVAILABLE with its reason, so
+a part that cannot be read says so and never reads as empty).
+
+Read only: no write in a GET; never an order, an approval, a gate or a size.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import threading
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+from fastapi import APIRouter, HTTPException, Request
+
+from config_cache import _stats
+from ideas import ask_contract, backtest_view_parts as parts
+from ideas.http_perf import off_loop_json
+
+_log = logging.getLogger(__name__)
+VIEW_PATH = "/api/ideas/backtest/view"
+TABS = ("families", "my-strategies", "research-rules")
+OWNER_ONLY = "Only the owner's own browser can read My strategies."
+REGISTER_MAX_AGE_S = 300.0   # the register's watched-signal counts move in session: rebuilt behind the read at most this often
+
+
+class Part:
+    """One kept piece of a tab: ``compute()`` once per ``stamp()``. A changed stamp is rebuilt in ONE background thread
+    while reads get the last good value; the first build waits unless ``wait_first`` is False (then BUILDING). A failed
+    build keeps the last good value (said in ``reason``) or, with none, is UNAVAILABLE with its reason."""
+
+    def __init__(self, name: str, stamp: Callable[[], Any], compute: Callable[[], Any], wait_first: bool = True) -> None:
+        self.name, self.stamp, self.compute, self.wait_first = name, stamp, compute, wait_first
+        self.lock = threading.Lock()
+        self.kept: tuple[Any, Any] | None = None   # (stamp, value)
+        self.error: tuple[Any, str] | None = None   # (stamp, reason) of the last failed build
+        self.building: threading.Thread | None = None
+
+    def _run(self, stamp: Any) -> None:
+        try:
+            value = self.compute()
+            with self.lock:
+                self.kept, self.error = (stamp, value), None
+        except Exception as exc:  # noqa: BLE001 - stated on the part, never an empty value
+            _log.warning("backtest_view_part_failed part=%s error=%s", self.name, type(exc).__name__)
+            with self.lock:
+                self.error = (stamp, f"{type(exc).__name__}: {exc}")
+        finally:
+            with self.lock:
+                self.building = None
+
+    def get(self) -> dict:
+        stamp = self.stamp()
+        with self.lock:
+            kept, building = self.kept, self.building
+            if kept is not None and kept[0] == stamp:
+                return {"state": "OK", "value": kept[1]}
+            failed_here = self.error is not None and self.error[0] == stamp   # tried on this stamp: not again
+            first = kept is None and self.error is None and self.wait_first and building is None
+            if not first and building is None and not failed_here:
+                self.building = threading.Thread(target=self._run, args=(stamp,), daemon=True, name=f"backtest-view-{self.name}")
+                self.building.start()
+        if first:
+            self._run(stamp)
+            with self.lock:
+                kept = self.kept
+            if kept is not None:
+                return {"state": "OK", "value": kept[1]}
+        with self.lock:
+            kept, error = self.kept, (self.error[1] if self.error else None)
+        if kept is not None:
+            return {"state": "OK", "value": kept[1], "rebuilding": True, **({"reason": error} if error else {})}
+        if error:
+            return {"state": "UNAVAILABLE", "reason": error}
+        return {"state": "BUILDING", "reason": "being built now"}
+
+
+def _value(got: dict) -> Any:
+    return got.get("value") if got.get("state") == "OK" else None
+
+
+def _said(got: dict) -> dict:
+    return {k: v for k, v in got.items() if k != "value"}
+
+
+def my_view(ledger, today_counts: dict[str, int] | None = None) -> dict:
+    """T-3144: the owner's live setups (config/my_strategies.yaml) and their forward results: the paper ledger's rows
+    (written after the close) joined to each setup's grade (T-3233) and the library's nightly figure (T-3244)."""
+    from ideas import my_strategies_day as day_store
+    from ideas.ideas import my_strategies as my
+    settings = my.load()
+    forward = my.forward_results(day_store.ledger_rows(ledger))
+    rows = []
+    for s in settings.strategies:
+        graded = my.grade_now(s, forward.get(s.family))
+        rows.append({"id": s.id, "name": s.name, "family": s.family, "enabled": s.enabled and settings.enabled,
+                     "grade": graded["grade"], "grade_word": graded["word"], "grade_label": graded["label"], "grade_forward": graded["forward"],
+                     "direction": "breakout" if s.direction > 0 else "breakdown", "universe": s.universe,
+                     "live_note": s.live_note, "weight": s.weight, "watchlist": None if s.watchlist is None else sorted(s.watchlist),
+                     "timeframe_minutes": s.minutes, "average": s.config["ema"]["average"], "fast": s.config["ema"]["fast"],
+                     "slow": s.config["ema"]["slow"], "evidence": s.evidence, "backtest": s.backtest,
+                     "nightly": my.nightly_of(s.family), "forward": forward.get(s.family), "today": (today_counts or {}).get(s.family, 0)})
+    return {"line": settings.line, "enabled": settings.enabled, "strategies": rows, "problems": list(settings.problems),
+            "basis": "Forward results: paper ideas with a recorded quote, after costs, from the paper ledger after each close. "
+                     "Against the backtest figure: that figure is research; each setup's grade says what it found, joined to its forward record."}
+
+
+class BacktestView:
+    """The tabs' parts over one ideas process (``trading_db``: the paper ledger beside it; ``live``: the live idea
+    store, for My strategies' ideas today and the register's watched signals)."""
+
+    def __init__(self, trading_db: "str | Path", live=None, *, summary: Callable[[], Any] | None = None,
+                 research: Callable[[], dict] | None = None, clock: Callable[[], float] = time.monotonic) -> None:
+        from ideas.paper_ledger import PaperLedger, ledger_path
+        self.trading_db, self.live, self.clock = trading_db, live, clock
+        self.ledger = PaperLedger(ledger_path(trading_db))
+        self.ledger_file = ledger_path(trading_db)
+        self.summary_now: dict | None = None
+        self._summary = summary
+        self._research = research
+        self.register = Part("register", self._register_stamp, self._register_build)
+        self.curves = Part("curves", self._curves_stamp, self._curves_build, wait_first=False)
+        self.mine = Part("my-strategies", self._mine_stamp, self._mine_build)
+
+    # ---- inputs
+    async def summary(self) -> dict:
+        if self._summary is not None:
+            return self._summary()
+        from ideas.backtest_summary import kept_page_summary
+        return await kept_page_summary()
+
+    def research(self) -> dict:
+        if self._research is not None:
+            return self._research()
+        try:
+            from backtest import research_rules
+            return research_rules.view()
+        except Exception as exc:  # noqa: BLE001 - stated, never an empty library
+            return {"state": "UNAVAILABLE", "reason": f"the research rules could not be read ({type(exc).__name__})"}
+
+    # ---- the register and the idea type stages: the kept backtest answer, the paper ledger, at most every 5 minutes
+    def _register_stamp(self) -> tuple:
+        s = self.summary_now or {}
+        return ((s.get("run") or {}).get("run_id"), s.get("shown_version"), s.get("state"), len(s.get("recent_only_families") or []),
+                _stats([self.ledger_file]), int(self.clock() // REGISTER_MAX_AGE_S))
+
+    def _register_build(self) -> dict:
+        from ideas import strategy_register
+        from ideas.ideas import type_lifecycle
+        summary = self.summary_now
+        register = strategy_register.compute(self.trading_db, self.live, summary)
+        stages = type_lifecycle.view(self.trading_db, lambda: summary)
+        return {"register": register, "stages": stages}
+
+    # ---- equity curves: the night run's trades file
+    def _curves_inputs(self) -> tuple[Path, set[str]]:
+        from ideas.backtest_summary import _recent_files
+        from ideas.ideas.risk_gate import load_config as risk_config
+        trades, _rejected, _gate = _recent_files()
+        layers = {str(v) for v in ((risk_config()[0].get("backtest_gate") or {}).get("layers") or {}).values()}
+        return trades, layers
+
+    def _curves_stamp(self) -> tuple:
+        try:
+            trades, layers = self._curves_inputs()
+        except Exception as exc:  # noqa: BLE001 - the build states it
+            return ("unreadable", type(exc).__name__)
+        return (str(trades), tuple(sorted(layers)), _stats([trades]))
+
+    def _curves_build(self) -> dict:
+        from backtest.splits import load_validation
+        trades, layers = self._curves_inputs()
+        if not trades.is_file():
+            raise FileNotFoundError(f"no trades file of the night run at {trades}")
+        return parts.equity_curves(trades, layers, load_validation())
+
+    # ---- My strategies: the paper ledger, the setups file, the research library's file
+    def _mine_stamp(self) -> tuple:
+        from backtest import research_rules
+        from ideas.ideas import my_strategies as my
+        config = Path(os.environ.get(my.CONFIG_ENV) or my.DEFAULT_CONFIG)
+        return _stats([self.ledger_file, config, research_rules.out_dir() / "latest.json"])
+
+    def _mine_build(self) -> dict:
+        from ideas import my_strategies_day as day_store
+        return {"mine": my_view(self.ledger), "day": day_store.read_day(self.ledger, None)}
+
+    def today_counts(self) -> dict[str, int]:
+        if self.live is None:
+            return {}
+        from ideas import clock as clk
+        from ideas.ideas import my_strategies as my
+        with self.live.connect() as conn:
+            found = conn.execute("SELECT family, COUNT(*) AS n FROM ideas WHERE opened_session=? AND family LIKE ? GROUP BY family",
+                                 (clk.today().isoformat(), f"{my.FAMILY_PREFIX}%")).fetchall()
+        return {r["family"]: r["n"] for r in found}
+
+    # ---- the tabs
+    async def tab(self, name: str) -> dict:
+        summary = await self.summary()
+        return await asyncio.to_thread(self._tab, name, summary)
+
+    def _tab(self, name: str, summary: dict) -> dict:
+        self.summary_now = summary
+        research = self.research()
+        said: dict[str, dict] = {"backtest": {"state": "OK" if summary and summary.get("state") not in (None, "UNAVAILABLE") else "UNAVAILABLE",
+                                              **({"reason": summary.get("reason")} if summary and summary.get("reason") else {})},
+                                 "research": {"state": research.get("state", "UNAVAILABLE"), **({"reason": research["reason"]} if research.get("reason") else {})}}
+        body: dict[str, Any] = {"tab": name, "run": parts.run_status(summary, research)}
+        if name == "families":
+            reg, curves = self.register.get(), self.curves.get()
+            said.update({"register": _said(reg), "curves": _said(curves)})
+            kept = _value(reg) or {}
+            body["families"] = parts.families_tab(summary, kept.get("register"), kept.get("stages"), _value(curves), research)
+        elif name == "my-strategies":
+            mine = self.mine.get()
+            said["my_strategies"] = _said(mine)
+            kept = _value(mine) or {}
+            counts = self.today_counts()
+            body["my_strategies"] = {**kept["mine"], "strategies": [{**s, "today": counts.get(s["family"], 0)} for s in kept["mine"]["strategies"]]} if kept else None
+            body["my_day"] = kept.get("day")
+        else:
+            body["research_rules"] = parts.research_tab(research)
+        body["parts"] = said
+        body["rebuilding"] = sorted(k for k, v in said.items() if v.get("rebuilding")) + (["backtest"] if summary and summary.get("rebuilding") else [])
+        return body
+
+
+def build_router(trading_db: "str | Path", live=None, view: BacktestView | None = None) -> APIRouter:
+    router = APIRouter()
+    prepared = view or BacktestView(trading_db, live)
+    router.backtest_view = prepared   # tests and diagnosis: the kept parts
+
+    @router.get(VIEW_PATH + "/{tab}")
+    @off_loop_json   # T-2677: the body is encoded off the event loop
+    async def backtest_view(request: Request, tab: str):
+        if tab not in TABS:
+            raise HTTPException(404, f"no Backtest tab {tab!r}")
+        if tab == "my-strategies" and request.headers.get(ask_contract.OWNER_READ_HEADER) != "1":
+            raise HTTPException(403, OWNER_ONLY)
+        return await prepared.tab(tab)
+
+    return router

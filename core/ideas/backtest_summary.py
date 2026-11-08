@@ -635,22 +635,9 @@ def page_summary() -> dict:
 
 
 def build_router() -> APIRouter:
-    """T-2362 follow-up (perf probe 30 Oct 16:08-05:01 IST: backtest/families 3.1-5.1 s, /backtesting settled 5.3 s,
-    while a kept read answers in 60-300 ms): the kept answer was dropped on ANY change of its input files, so every read
-    while a backtest run, the after-close chain or the night run was writing the gate store (its WAL moves on every
-    commit) or its trades files waited for a full rebuild (3-5 s). The route now keeps the last good answer per
-    (store file, rule version) in read_flights.KeptAnswers: the files' size / mtime are its SOFT version, so a read
-    after such a write is answered at once from the kept answer, marked ``rebuilding: true`` (the figures are those of
-    the previous store state), while ONE background build replaces it; identical concurrent builds are shared. A new
-    rule version (a deploy) or no kept answer yet (covered at start-up by startup_warm) is built while the read waits,
-    and a stated read failure is never kept, exactly as before."""
+    """The owner go-live button and its press record. T-3273: the page's families read is the prepared Backtest view
+    (ideas/backtest_view.py GET /api/ideas/backtest/view/families), which reads :func:`kept_page_summary`."""
     router = APIRouter()
-    router.families_kept = FAMILIES_KEPT   # tests and diagnosis: the kept answers and the background build in flight
-
-    @router.get("/api/ideas/backtest/families")
-    @off_loop_json   # T-2677: the body is encoded off the event loop
-    async def backtest_families():   # every SQLite / file read runs in a worker thread
-        return await kept_page_summary()
 
     # T-2873: the owner go-live button. Writes are behind the service token (app-wide guard, T-1190) and the web
     # proxy's owner marker (from_this_pc, T-1768); the press list is an owner-only read (front-door-routes.json private)
