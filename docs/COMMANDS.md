@@ -335,9 +335,9 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mn
   Linux copy's repository root run `CI=1 PW_WORKERS=2 TMPDIR=/var/tmp nice -n 10 bash scripts/collaboration-targeted-playwright.sh "$PWD/core/web" tests/e2e/t1434-paper-sample-wording.spec.ts tests/e2e/t1394-backtest.spec.ts`.
   The Desk's shared logic is inside the web app (`core/web/lib/desk-logic`, T-1745); `core/web` and `core/config` are enough.
   The runner builds with dead backend ports and uses the browser test safety net; no live-service checks.
-- **The Desk's browser checks (T-1645):** the client Playwright specs `core/web/tests/e2e/*react-desk*.spec.ts` and
-  `t1645-*.spec.ts`, run with the targeted Playwright runner
-  (T-1434 bullet above) on the Desk's SIMULATED fixture `tests/e2e/desk-fixture.cjs`.
+- **The Desk's browser check (T-3266):** the client Playwright spec `core/web/tests/e2e/t3266-desk-view.spec.ts`, run
+  with the targeted Playwright runner (T-1434 bullet above) on its SIMULATED Desk view (`tests/e2e/support/react-desk.ts`
+  `deskView`; the shell's other reads go to the SIMULATED fixture `tests/e2e/desk-fixture.cjs`).
 - **Cleanup check (part of done, owner 18 Oct):** `bash scripts/cleanup-check.sh` (Git Bash or WSL) fails on untracked files,
   leftover `scripts/.tmp_*`, stale worktree records and merged local branches; `scripts/precheck.sh ops|all` runs it.
 - The gate's verdict line is `RELEASE GATE PASSED for <sha>` or `RELEASE GATE FAILED ... — do not push`; `mm deploy` reads it (T-1488).
