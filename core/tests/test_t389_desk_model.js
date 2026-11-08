@@ -48,32 +48,6 @@ const src = (over = {}) => ({monitor: monitor(), budget, session: session(), lim
   plan: {session: '2026-10-13', as_of: iso(180), backdrop: {indices: {NIFTY: {spot: 25184}}, regime: {canonical: 'TREND_UP'}}, checklist: []}, ...over});
 const laneKeys = desk => Object.fromEntries(desk.lanes.map(l => [l.id, l.rows.map(r => r.key)]));
 
-test('sections (T-2111, T-2507 B2): Ready (server TAKE only), Being tested on paper, then the folded Done today; no trades lane', () => {
-  const desk = M.buildDesk(src(), {now: NOW});
-  assert.deepEqual(desk.lanes.map(l => l.id), ['decide', 'watch', 'done']);   // old code: My trades first
-  const k = laneKeys(desk);
-  // T-2507 B2: your open trades are Trades' (the Charts rail still lists them from the shared row model, newest first)
-  assert.deepEqual(R.buildDesk(src(), {now: NOW}).lanes.find(l => l.id === 'active').rows.map(r => r.key), ['pos:25200', 'pos:25100']);
-  assert.ok(!desk.rows.some(r => r.kind === 'position') && !desk.byKey.has('pos:25100'), 'no trade row to select on the Desk');
-  // every lane newest trigger time first; the BLOCKED card, the held card and the plan levels are Being tested on paper, and
-  // so is the idea you approved that waits for your entry (no server TAKE verdict: fails closed)
-  assert.deepEqual(k.decide, ['q:A', 'q:B']);
-  assert.deepEqual(k.watch.filter(x => x !== 'wait:w1'), ['q:C', 'q:H', 'watch:W1']);
-  assert.ok(k.watch.includes('wait:w1'), JSON.stringify(k.watch));
-  assert.deepEqual(desk.reviewRows.map(r => r.key), ['pick:1', 'pick:2', 'obs:o1'], 'picks, observed: Review › Watching');
-  // T-2486 (owner 30 Oct): Today's plan left the Desk (it is the Dashboard's) - a plan read builds no Desk row
-  assert.ok(![...desk.rows, ...desk.reviewRows].some(r => r.kind === 'plan'), 'no plan row on the Desk');
-  assert.deepEqual(desk.closedRows.map(r => r.key), ['closed:x1|' + iso(7)], 'the closed leg is kept for Review only');
-  assert.equal(new Set(desk.rows.map(r => r.key)).size, desk.rows.length, 'one row per subject');
-  // the stop alert on your trade stays CRITICAL (tab title) and its focus opens that trade on Trades, never a Desk copy
-  assert.deepEqual(desk.critical.map(c => c.key), ['pos:25100']);
-  assert.deepEqual(desk.criticalRows, []);
-  assert.equal(M.tradeFocusHref(M.focusTarget(desk, 'latest', () => false)), '/personal-trades?trade=25100');
-  assert.equal(M.tradeFocusHref(M.focusTarget(desk, 'A', () => false)), null, 'an idea alert stays on the Desk');
-  assert.deepEqual(desk.loose, [], 'a trade alert is never on the "not on a row" line');
-  assert.equal(M.defaultSelection(desk), 'q:A');                        // the first Desk row
-});
-
 test('ordering is stable across polls: P&L, verdict, alerts and server order never reorder; a WATCH verdict moves the card to Watch only', () => {
   const first = laneKeys(M.buildDesk(src(), {now: NOW}));
   const m = monitor();
@@ -96,134 +70,7 @@ test('ordering is stable across polls: P&L, verdict, alerts and server order nev
   assert.deepEqual(acked.critical, []);
 });
 
-test('no Approve on watch, pick, observed, TEST, BLOCKED or HELD rows', () => {
-  const s = src();
-  const desk = M.buildDesk(s, {now: NOW});
-  const approveActs = row => M.caseSteps(row, s, {now: NOW})[4].actions.filter(a => ['approve', 'override', 'reject'].includes(a.id));
-  for (const key of ['watch:W1', 'pick:1', 'pick:2', 'obs:o1', 'q:C', 'q:H']) {
-    const row = desk.byKey.get(key);
-    assert.equal(row.approvable, false, key);
-    assert.deepEqual(approveActs(row), [], key);
-  }
-  assert.equal(desk.byKey.get('q:C').chip.text, 'BLOCKED');
-  assert.deepEqual(approveActs(desk.byKey.get('q:A')), [], 'owner 5 Nov 2026: no card offers Monitor / Reject');
-  // TEST data: the same queue is never approvable
-  const t = M.buildDesk({...s, testQueue: s.monitor.queue}, {now: NOW, test: true});
-  assert.deepEqual(t.lanes.find(l => l.id === 'decide').rows.filter(x => x.lane === 'approve'), [], 'T-2111: TEST rows are never Ready to take');
-  for (const r of t.lanes.find(l => l.id === 'watch').rows.filter(x => x.lane === 'approve')) { assert.equal(r.approvable, false); assert.equal(r.chip.text, 'TEST'); assert.equal(r.test, true); }
-  // read-only (phone / LAN): no write action at all
-  const ro = M.caseSteps(desk.byKey.get('q:A'), s, {now: NOW, readOnly: true}).flatMap(st => st.actions);
-  assert.deepEqual(ro, []);
-});
-
-test('T-2111: a backtest-HELD idea is Watch only with its backtest reason: no Approve, no reason box, never Take with care', () => {
-  const NEG = {code: 'NEGATIVE_EXPECTANCY_AFTER_COSTS', reason: 'backtest expectancy after costs -211 rupees per lot is negative (n 406)',
-    family: 'STAGED_BREAKDOWN', n: 406, t1_rate: 0.59, break_even_rate: 0.71, expectancy_after_costs: -211, stressed: -391, as_of: '2026-10-22'};
-  const m = monitor();
-  m.queue.held = [qItem('H', 12, {desk_action: 'WATCH', watch_reason: 'Backtest loses: −₹211/lot after costs', approval: {state: 'OVERRIDE', never: []},
-    payload: {...qItem('H', 12).payload, backtest_hold: NEG}})];
-  const s = src({monitor: m, limits: {...src().limits, backtest_gate: {allow_override: true}}});
-  const row = M.buildDesk(s, {now: NOW}).byKey.get('q:H');
-  assert.equal(row.chip.text, 'BACKTEST SAYS THIS LOSES');
-  assert.equal(row.approval.mode, 'none', 'old code: an override with a written reason');
-  assert.equal(row.approvable, false);
-  assert.equal(row.approval.reason, 'Being tested on paper: Backtest loses: −₹211/lot after costs.');
-  assert.equal(M.sectionOf(row), 'watch');
-  const steps = M.caseSteps(row, s, {now: NOW});
-  assert.ok(!steps.flatMap(st => st.actions).some(a => ['approve', 'override'].includes(a.id)), 'no Approve and no reason box');
-  assert.ok(steps[2].lines.some(l => /HELD: watch only, not approvable/.test(l.v)));
-  // a gate BLOCK the server judged WATCH is not approvable either
-  const g = monitor(); g.queue.blocked = [qItem('G', 3, {desk_action: 'WATCH', watch_reason: 'Risk check fails: R:R below min',
-    risk_gate: {verdict: 'BLOCK', checks: [{name: 'risk_reward', status: 'FAIL', label: 'R:R'}], reasons: ['R:R below min']}})];
-  const gr = M.buildDesk(src({monitor: g}), {now: NOW}).byKey.get('q:G');
-  assert.equal(gr.approval.mode, 'none'); assert.equal(M.sectionOf(gr), 'watch');
-});
-
-test('N/A steps keep their place: always seven steps in the same order', () => {
-  const s = src();
-  const desk = M.buildDesk(s, {now: NOW});
-  for (const row of desk.rows) {
-    const steps = M.caseSteps(row, s, {now: NOW});
-    assert.deepEqual(steps.map(x => x.n), [1, 2, 3, 4, 5, 6, 7], row.key);
-    assert.deepEqual(steps.map(x => x.id), ['alert', 'idea', 'evidence', 'risk', 'decision', 'trade', 'outcome']);
-  }
-  const pick = M.caseSteps(desk.byKey.get('pick:1'), s, {now: NOW});
-  assert.equal(pick[2].na, true); assert.equal(pick[3].na, true); assert.equal(pick[4].na, true); assert.equal(pick[5].na, true);
-  assert.match(pick[4].notes[0], /Information only: tested on paper automatically/);
-  const idea = M.caseSteps(desk.byKey.get('q:A'), s, {now: NOW});
-  assert.equal(idea[5].na, true); assert.equal(idea[1].na, undefined);
-});
-
-test('review 2: every level shows points and ₹ per lot; no R against a personal 1R (T-887)', () => {
-  // T-887: an old caller still passing a 1R gets no R (the personal 1R is removed, T-882)
-  const f = M.levelFacts({entry: 31.2, stop: 25.4, targets: [40.6], lotSize: 250, oneR: 6000});
-  assert.equal(f[0].label, 'SL'); assert.ok(Math.abs(f[0].points + 5.8) < 1e-9); assert.ok(Math.abs(f[0].perLot + 1450) < 1e-6); assert.equal(f[0].r, null);
-  assert.ok(Math.abs(f[1].perLot - 2350) < 1e-6);
-  assert.equal(M.levelText(f[0]), 'SL 25.40 (−5.80 = −₹1,450/lot)');
-  assert.equal(M.levelText(f[1]), 'T1 40.60 (+9.40 = +₹2,350/lot)');
-  // T-882: no personal 1R exists, so a level without a 1R shows points and rupees only (never "R unknown")
-  assert.equal(M.levelText(M.levelFacts({entry: 10, stop: 8, targets: [], lotSize: 65, oneR: null})[0]), 'SL 8.00 (−2.00 = −₹130/lot)');
-  const steps = M.caseSteps(M.buildDesk(src(), {now: NOW}).byKey.get('q:A'), src(), {now: NOW});
-  assert.ok(steps[1].lines.some(l => l.k === 'SL' && /−₹1,300\/lot/.test(l.v)));   // (80 - 100) x 65
-});
-
-test('review 4: idea rows show live premium vs entry with its age, "Price ran past entry" beyond the gate limit (was CHASE)', () => {
-  const m = monitor();
-  m.queue.items[0].liquidity = {verdict: 'OK', bid: 111, ask: 112, as_of: new Date(NOW - 4000).toISOString(), lot_size: 65, volume_lots: 480, oi_lots: 5200, limits: {max_spread_pct: 2.5, min_volume_lots: 50, min_oi_lots: 500}};
-  m.queue.items[1].liquidity = {verdict: 'OK', bid: 104, ask: 105, as_of: new Date(NOW - 2000).toISOString()};
-  const desk = M.buildDesk(src({monitor: m}), {now: NOW});
-  const a = desk.byKey.get('q:A'), b = desk.byKey.get('q:B');
-  assert.equal(a.premium.chase, true); assert.ok(a.flags.includes('Price ran 12.0% past entry'));     // 112 is 12% above 100 > limit 10 (T-1348: how far)
-  assert.match(a.sub, /now 112\.00 \(\+12\.0%\)$/);   // T-1445: a fresh quote shows no age (the exact time is the tooltip)
-  assert.equal(b.premium.chase, false); assert.ok(!b.flags.some(f => /^Price ran/.test(f)));
-  const none = M.premiumFacts({...m.queue.items[0], risk_gate: {verdict: 'PASS', checks: []}}, NOW);
-  assert.equal(none.chase, false); assert.equal(none.limit, null);              // no limit in the payload: no invented number
-  const liq = M.liquidityFacts(m.queue.items[0]);
-  assert.equal(liq.spread, 1); assert.equal(liq.perLot, 65); assert.equal(liq.volumeLots, 480);
-});
-
-test('discipline facts are plain text from existing data only', () => {
-  const s = src();
-  const desk = M.buildDesk(s, {now: NOW});
-  const facts = M.disciplineFacts(desk.byKey.get('q:A'), s, NOW);
-  assert.ok(facts.some(t => /4 entries so far today/.test(t)));   // 8 Oct wording: entries against the advisory limit
-  assert.ok(facts.some(t => /last loss closed 7 min ago/.test(t)));
-  const m = monitor(); m.active[0].tradingsymbol = 'NIFTY26O1325100PE';
-  const s2 = src({monitor: m});
-  const ideaFacts = M.disciplineFacts(M.buildDesk(s2, {now: NOW}).byKey.get('q:A'), s2, NOW);
-  assert.ok(ideaFacts.some(t => /opposite direction, same underlying/.test(t)));
-});
-
 // ── 8 Oct 2026 (live: "F&O notifications were missing completely"; desk v2 less clear than v1). SIMULATED payloads ──
-test('8 Oct: INFO alerts are counted (never silent AND invisible) with a line for the desk', () => {
-  const info = (id, min, type) => ({event_id: id, event_at: iso(min), event_type: type, tier: 'info', category: 'OPTION_IDEA', symbol: 'NIFTY', tradingsymbol: 'X'});
-  const d = M.buildDesk(src({monitor: monitor({alerts: [...monitor().alerts, info('i1', 3, 'IDEA_WITHDRAWN'), info('i2', 30, 'IDEA_EXPIRED'), info('i3', 40, 'IDEA_EXPIRED')]})}), {now: NOW});
-  assert.equal(d.infoAlerts.events, 3);
-  assert.match(M.infoAlertLine(d), /^3 info alerts today \(no sound, no banner/);
-  assert.equal(M.infoAlertLine(M.buildDesk(src(), {now: NOW})), '');
-});
-test('8 Oct: the F&O line says alerted / failed a gate / duplicates (no count limit), with a why', () => {
-  const silenced = {session: '2026-10-13', total: 3, shown: 6, by_reason: {duplicate_option: 3}, by_segment: {
-    FNO: {shown: 6, silenced: 3, by_reason: {duplicate_option: 3}, budget_cap: null, budget_full_at: null}}};
-  const queue = {blocked: [{segment: 'FNO'}], held: [{segment: 'FNO'}, {segment: 'STOCK'}]};
-  const [line] = M.silencedLine(silenced, 'FNO', queue);
-  assert.equal(line.text, 'F&O today: 4 alerted, 2 failed a gate (kept for review), 3 duplicates');
-  assert.match(line.why, /no count limit/); assert.match(line.why, /notifications\.fno_count_limits in config\/ideas\.yaml/);
-  assert.doesNotMatch(line.why, /your setting/i);   // T-924: no personal-setting wording
-  // the old limits switched back on: the line names the rule and when the cap was first reached (IST)
-  const limited = {by_segment: {FNO: {shown: 4, silenced: 140, by_reason: {session_budget: 120, window: 15, sector: 5}, budget_cap: 4, budget_full_at: '2026-10-13T10:15:00+05:30'}}};
-  const [old] = M.silencedLine(limited, 'ALL', {});
-  assert.match(old.text, /^F&O today: 4 alerted, 0 failed a gate \(kept for review\), 0 duplicates · 140 held back \(120 over the session count limit of 4 \(from 10:15\); 15 one per 15-min window; 5 one per sector\)$/);
-  assert.match(old.why, /count limits are ON/);
-  assert.equal(M.silencedLine(null), null);
-  assert.equal(M.silencedLine({by_segment: {}}, 'ALL'), null);
-});
-test('8 Oct: v1 paper ideas: "Current stop (trailed)" with the stop at entry beside it, newest first', () => {
-  assert.deepEqual(F.paperStop({stop: 105, initial_stop: 80, stop_trailed: true}), {label: 'Current stop (trailed)', value: 105, sub: 'stop at entry 80.00'});
-  assert.deepEqual(F.paperStop({stop: 80, events: [{detail: {stop: 80}}]}), {label: 'Current stop', value: 80, sub: 'stop at entry 80.00'});
-  const ideas = [{idea_id: 'a', entry_at: '2026-10-13T09:50:00+05:30'}, {idea_id: 'b', entry_at: '2026-10-13T11:05:00+05:30'}, {idea_id: 'c', entry_at: '2026-10-13T10:20:00+05:30'}];
-  assert.deepEqual(ideas.slice().sort(F.newestEntryFirst).map(i => i.idea_id), ['b', 'c', 'a']);
-});
 
 // ── 8 Oct 2026 user decisions: carried option ideas (overnight carry allowed), "Today's summary" from 15:45, counting basis.
 // SIMULATED fixtures; the exchange days are the schedule reader's committed config/session_days.json (served as the
@@ -297,25 +144,6 @@ test('T-652 side words: option ideas are BUY CE · bullish / BUY PE · bearish; 
   assert.equal(F.tradeSide({side: 'BUY', option: true, short: true}), 'SELL');
 });
 
-test('T-652 a stock SELL idea is still a short: SELL label, entry below, profit when the price falls to the target', () => {
-  const s = t652Src([stockSell('S')]);
-  const row = M.buildDesk(s, {now: NOW}).byKey.get('q:S');
-  assert.match(row.sub, /^short · stock idea · /);   // T-2111: a Watch only card names the direction, never the order word
-  const idea = M.caseSteps(row, s, {now: NOW}).find(st => st.id === 'idea');
-  assert.equal(idea.chip.text, 'SELL · stock idea');
-  assert.match(idea.lines.find(l => l.k === 'Entry condition').v, /^only if the price trades below 1,500\.00/);
-  assert.equal(idea.headline.find(h => h.k === 'Entry').v, 'price below 1,500.00');
-  assert.match(idea.lines.find(l => l.k === 'T1').v, /^T1 1,460\.00 \(\+40\.00/);   // (1500 − 1460): a profit for a short
-});
-
-test('T-652 a paper option idea (approaching) with side SELL reads as a long option; a short-marked option stays SELL', () => {
-  const p = F.plainWatchRow({kind: 'approaching', name: 'NIFTY 25200 PE', src: {side: 'SELL', entry: 100, stop: 80, targets: [130], contract: {option_type: 'PE'}}});
-  assert.match(p.sentence, /rises above ₹100\.00.*would BUY/);
-  assert.doesNotMatch(p.sentence, /SELL/);
-  const short = M.ideaSideOf({category: 'OPTION_SELL_IDEA', payload: {side: 'SELL', contract: {option_type: 'CE'}}}, null);
-  assert.deepEqual([short.side, short.label], ['SELL', 'SELL CE · option selling']);
-});
-
 test('today watch excludes historical and undated unentered ideas without changing stored inputs', () => {
   const ideas = [
     {idea_id:'old-watch', symbol:'SYNTHETIC', status:'WATCH', opened_session:'2026-10-09', events:[{at:'2026-10-09T04:00:00Z'}]},
@@ -341,33 +169,6 @@ test('T-1348 audit: a WATCH / WATCH_ONLY / PENDING paper idea with no inbox row 
   assert.deepEqual(wait.map(r => r.ideaId).sort(), ['w-only', 'w-pend', 'w-watch']);
   assert.ok(wait.every(r => r.lane === 'entrywait' && !r.approvable && /^WAITING/.test(r.chip.text)), JSON.stringify(wait.map(r => [r.lane, r.chip])));
   assert.equal(desk.rows.filter(r => r.ideaId === 'i-A').length, 1);
-});
-
-test('T-1348 audit: a contract watch row shows the live premium with its age and labels the event spot with its time and age', () => {
-  const w = {event_id: 'WC', category: 'OPTION_IDEA', status: 'PENDING_APPROVAL', event_at: iso(130), payload: {symbol: 'DRREDDY', event_type: 'WATCHLIST', idea_id: 'i-wc',
-    contract: contract('DRREDDY26OCT1300CE', 'CE', {underlying: 'DRREDDY', display_name: 'DRREDDY OCT 1300 CE'}), detail: {level: 1290, spot: 1270}},
-    quote_display: {display_only: true, state: 'LIVE', ltp: 31.5, ask: 31.8, bid: 31.2, as_of: iso(0.5), source: 'ws'}};
-  const ideas = [{idea_id: 'i-wc', symbol: 'DRREDDY', status: 'WATCH', opened_session: '2026-10-13', targets: [40, 46, 52], stop: 24, underlying_invalidation: 1255, events: [{at: iso(130)}]}];
-  const base = src({ideas, limits: {...src().limits, staged: {earliest: '09:45', latest_watch: '14:30', idea_expiry: '15:00'}}});
-  base.monitor.queue.watch = [w];
-  const desk = M.buildDesk(base, {now: NOW});
-  const row = desk.byKey.get('watch:WC');
-  assert.equal(row.lane, 'entrywait');
-  assert.match(row.line2, /^premium 31\.80 · ask/);   // live premium and basis; T-1445: no age while the quote is fresh
-  assert.match(row.line2, /DRREDDY 1,270\.00 at 09:20 \(event spot, 2 h 10 min old\)/);   // never shown as a live spot
-  assert.match(row.dist, /to trigger \(from the 09:20 spot\)$/);
-  const lines = M.caseSteps(row, base, {now: NOW}).find(s => s.id === 'idea').lines;
-  const v = k => (lines.find(l => l.k === k) || {}).v;
-  assert.match(v('Premium now'), /^31\.80/);
-  assert.equal(v('Entry window'), '09:45–15:00 IST (no new watch after 14:30)');
-  assert.equal(v('Targets'), 'T1 40.00 · T2 46.00 · T3 52.00');
-  assert.equal(v('Stop'), '24.00');
-  assert.match(v('Idea cancelled if'), /^DRREDDY crosses 1,255\.00/);
-  // a stale premium says so with its age; no staged config says the window is not in this answer
-  w.quote_display = {...w.quote_display, state: 'STALE', as_of: iso(6), reason: 'the quote is 360s old (limit 60s)'};
-  const stale = M.buildDesk(src({ideas, monitor: {...base.monitor}}), {now: NOW}).byKey.get('watch:WC');
-  assert.match(stale.line2, /^premium 31\.80 · STALE 6 min · ask/);
-  assert.equal(M.caseSteps(stale, src({ideas}), {now: NOW}).find(s => s.id === 'idea').lines.find(l => l.k === 'Entry window').v, 'not in this answer');
 });
 
 // T-1327 follow-up (live 22 Oct, RELIANCE NOV 1190 PE: Desk 33.90 'delayed (Kite snapshot)' while the stream's last trade

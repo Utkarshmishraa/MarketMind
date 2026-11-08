@@ -237,7 +237,7 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 # the web data hub (Vitest, "One client unit-test file" bullet below: tests/t586-data-hub.test.js) and the mocked browser
 # spec core/web/tests/e2e/t586-one-poller.spec.ts (targeted Playwright runner, as T-1515's)
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t1565_list_deltas.py ideas/tests/test_t1564_read_etags.py'
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && for f in tests/test_t586_desk_push.js tests/test_t1565_desk_delta.js tests/test_desk_poll.js; do /opt/node/bin/node --test $f || exit 1; done'
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && for f in tests/test_t586_desk_push.js tests/test_t1565_desk_delta.js; do /opt/node/bin/node --test $f || exit 1; done'
 # Architecture guards (ownership, imports, UI maths, citations; T-1233..T-1241). T-1704: every develop push and the
 # release gate's step 0 run the whole guard manifest instead (tests/guards.txt): `scripts\mm.ps1 guards [worktree|sha]`
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops/architecture'

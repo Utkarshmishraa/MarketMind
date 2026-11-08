@@ -1,4 +1,4 @@
-// T-2551 (owner 31 Oct): THE glossary of the trader's pages (Dashboard, Desk, Trades, Options): one entry per term, each
+// T-2551 (owner 31 Oct): THE glossary of the trader's pages (Dashboard, Trades, Options): one entry per term, each
 // in one or two plain sentences, tagged with the pages that show it. It replaces the copies that lived in
 // components/dashboard/teaching.js, components/personal/teaching.js, components/market-insight/teach.js and (T-2551
 // follow-up) lib/desk-logic/desk-model.js GLOSSARY / LOCAL_GLOSSARY and the ideas service's served term list
@@ -27,13 +27,13 @@ export const GLOSSARY = Object.freeze([
   {id: 'frozen', term: 'Frozen (closing auction)', pages: ['dashboard', 'options'], seen: ['frozen'],
     text: 'In the closing auction the stocks’ continuous prices stop, so the index stops with them and the official close comes after. Options keep trading, so values built on the index price read not available then.'},
   // Trades
-  {id: 'trade-r', term: 'trade R', pages: ['trades', 'desk'], seen: ['trade R', 'Trade R'],
+  {id: 'trade-r', term: 'trade R', pages: ['trades'], seen: ['trade R', 'Trade R'],
     text: 'A trade’s result divided by its own planned risk: the gap from entry to the stop recorded at entry, times the quantity. A later stop move never changes it.'},
   {id: 'fills', term: 'Fills', pages: ['trades'], seen: ['Fills synced'],
     text: 'Entry, exit and profit come from your executed fills, oldest lots sold first. Kite’s day-average price is never used.'},
   {id: 'charges', term: 'Charges', pages: ['trades'], seen: ['Charges'],
     text: 'Brokerage, taxes and exchange fees on each executed order. A partial exit is a new order, so it pays brokerage again.'},
-  {id: 'stop-trail', term: 'Stop and trail', pages: ['trades', 'desk'], seen: ['trail'],
+  {id: 'stop-trail', term: 'Stop and trail', pages: ['trades'], seen: ['trail'],
     text: 'The rule stop moves towards profit after a target (the trail); your own stop is the one you set. Trade R always uses the stop recorded at entry.'},
   {id: 'partial-exit', term: 'Partial exit', pages: ['trades'], seen: ['partial'],
     text: 'Part of a position sold while the rest stays open. Its profit counts in today’s net at once.'},
@@ -47,22 +47,10 @@ export const GLOSSARY = Object.freeze([
     text: 'Checks of your own habits (adding to a loser, late-day trades and the like), each with how often it happened and what it cost. A check without enough trades says not enough data.'},
   {id: 'at-stops', term: 'Money at the stops', pages: ['trades'], seen: ['at stops'],
     text: 'What your open trades lose if every stop fills, charges included. A fact; nothing is blocked.'},
-  // Desk row words the shared row model names by id (lib/desk-logic/desk-model.js; T-3266: the old Desk's help-sheet
-  // terms went with it)
-  {id: 'premium', term: 'Premium', pages: ['desk'], seen: ['premium'],
-    text: 'The price of one option unit. One lot costs the premium times the lot size.'},
-  {id: 'ack', term: 'Acknowledge', pages: ['desk'], seen: ['Acknowledge'],
-    text: 'Acknowledge means you have seen an alert. It places no order.'},
-  {id: 'check-not-run', term: 'A check that did not run', pages: ['desk'], seen: ['Not available'],
-    text: 'A check that could not run counts as not passed, so the idea is not takeable until every check runs.'},
-  {id: 'unproven', term: 'Rule match (unproven)', pages: ['desk'], seen: ['unproven'],
-    text: 'A rule found the setup; that does not mean it makes money. The past results beside it say how such setups did after costs.'},
-  {id: 'decision-support', term: 'Decision support only', pages: ['desk'], seen: ['Decision support only'],
-    text: 'The app never places, changes or cancels an order. Kite is read through a read-only list of calls.'},
   // Options
   {id: 'kite', term: 'Kite-derived', pages: ['options'], seen: ['Kite-derived'],
     text: 'Every number on this page comes from Kite data, reshaped by the market data service. It is never counted as a second, independent source.'},
-  {id: 'oi', term: 'Open positions (open interest)', pages: ['options', 'desk'], seen: ['open positions', 'Most put positions at'],
+  {id: 'oi', term: 'Open positions (open interest)', pages: ['options'], seen: ['open positions', 'Most put positions at'],
     text: 'Option contracts still open at a strike, shown in lakh units and in lots. It shows where contracts are open, not who holds them.'},
   {id: 'pcr', term: 'Puts vs calls', pages: ['options'], seen: ['Puts vs calls'],
     text: 'Open put positions divided by open call positions over the strikes it names. A high number can mean put selling or put buying for protection, so no level is a signal.'},
@@ -80,7 +68,7 @@ export const GLOSSARY = Object.freeze([
     text: 'The strike nearest the index price and the two strikes on each side, five in all. Most panels on this page read these.'},
   {id: 'iv', term: 'Volatility, delta, theta', pages: ['options'], seen: ['volatility'],
     text: 'Model volatility makes the option formula match the price; delta is the price change per index point and theta the price lost per day. All are model values and unstable on expiry day.'},
-  {id: 'spread', term: 'Bid-ask spread', pages: ['options', 'desk'], seen: ['Spread', 'spread'],
+  {id: 'spread', term: 'Bid-ask spread', pages: ['options'], seen: ['Spread', 'spread'],
     text: 'The ask minus the bid: what a round trip costs before any move. Shown in rupees, per lot and as a percent, against the option quality limit.'},
 ]);
 

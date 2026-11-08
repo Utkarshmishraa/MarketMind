@@ -370,7 +370,6 @@ def create_app(
     # T-2144: the one producer of the NIFTY market context (card, desk watch bias, paper replay, live regime snapshot)
     from ideas.nifty_context_source import NiftyContextSource
     nifty_source = NiftyContextSource(config, repo, market, candles=candle_manager,
-                                      publish=lambda _ctx: decision_events.change("nifty_context_recorded"),
                                       beat=lambda: supervisor.beat("nifty_context"),
                                       report=supervisor.reporter("nifty_context"),
                                       # T-289 ADR-11: config hash + SQLite write in a thread, never on the event loop

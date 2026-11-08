@@ -33,7 +33,7 @@ monotonic = time.monotonic       # tests replace it
 KEY = ("live", None)             # the Desk reads every segment of the live monitor
 DESK_LEASE_SECONDS = 150.0       # a Desk read within this is "open" (above the stream's 120 s safety re-read)
 COALESCE_SECONDS = 0.3           # a burst of change hints becomes one build
-QUIET = frozenset({"desk_view_changed", "nifty_context_recorded", "observed_changed"})   # never enter the view
+QUIET = frozenset({"desk_view_changed"})   # never enter the view
 
 
 class DeskView:

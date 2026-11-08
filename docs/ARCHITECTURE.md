@@ -346,7 +346,7 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   `/api/ideas` proxy). Frames: `: connected`, `: heartbeat` after 15 s idle (no frame for 30 s = reconnect),
   `event: change` (`type`, `ids` up to 50 else `truncated`, `seq`, `epoch`, `at`, `schema` 1) and `event: resync`
   (`slow_consumer`, `gap`, `restarted`, `bad_last_event_id`). Types: `new_idea`, `idea_state_changed`, `inbox_changed`,
-  `alert_raised`, `alert_acked`, `position_changed`, `nifty_context_recorded`, `monitor_changed` (T-1380: the one
+  `alert_raised`, `alert_acked`, `position_changed`, `quote_freshness_changed`, `monitor_changed` (T-1380: the one
   `/monitor` re-read hint), `desk_view_changed` (T-3266: the Desk's one prepared read `GET /api/ideas/desk/view`,
   core/ideas/desk_view.py, rebuilt from the monitor build while a Desk is open). Hints go out only after COMMIT, one per type per transaction, in `seq` order; a 256-frame
   queue per subscriber and a 256-frame ring for `Last-Event-ID` resume; replay stores never publish. An event says

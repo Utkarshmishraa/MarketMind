@@ -28,58 +28,6 @@ const monitor = (over = {}) => ({config: {quote_stale_seconds: 120}, active: [{k
   closed_today: {day: {realised: -1352, unrealised: -650, basis: 'FILLS_FIFO_V1'}, items: []}, ...over});
 const src = (over = {}) => ({monitor: monitor(), budget, session, limits: {idea_gate: {mode: 'enforce', min_override_chars: 10}}, riskDay, ...over});
 
-test('T-400 step 4: design 9.1 lines from item.sizing, risk_day, stop_check, time_facts and exposure', () => {
-  const m = monitor();
-  // T-882: the server block has no lots by risk or capital and no R figures; the Kite cash binds
-  m.queue.items[0].sizing = {fit: 'FITS', lots_that_fit: 43, lots_that_fit_by_cash: 43, binding: ['cash'],
-    text: 'Lots that fit: 43 (by cash 43). Binding: cash.', loss_per_lot_at_stop: 1300, costs_per_lot: 62.7, slippage_per_lot: 70.2,
-    loss_per_lot_all_in: 1432.9, worst_case_per_lot: 6512.4, break_even_hit_rate_after_costs: 0.4861,
-    break_even_hit_rate_before_costs: 0.4, break_even_target: 't1', one_lot_notional: 6500, unavailable: {}, notes: []};
-  m.queue.items[0].risk_day = riskDay;
-  m.queue.items[0].stop_check = {label: 'OK', text: 'Stop 60 pts = 1.58 ATR(15m) = 0.26 daily ATR: OK.'};
-  m.queue.items[0].time_facts = {plan_exit_at: '2026-10-13T15:15+05:30', minutes_to_plan_exit: 225, mis_square_off_at: '15:26', fo_close_at: '15:40', dte_calendar: 7, dte_trading: 5,
-    expires_today: false, theta_to_plan_exit_rupees_per_lot: 46, theta_to_plan_exit_r: 0.01, theta_per_day_points: -14.61, unavailable: {}};
-  m.queue.items[0].exposure = {status: 'RELATED', window_sessions: 60, combined_open_risk_r: 0.53, related: [{name: 'SIM BANKNIFTY 56500 PE', same_underlying: false, same_direction: false, rho: 0.81}]};
-  const s = src({monitor: m});
-  const row = M.buildDesk(s, {now: NOW}).byKey.get('q:A');
-  const step = M.caseSteps(row, s, {now: NOW})[3];
-  const v = k => (step.lines.find(l => l.k === k) || {}).v;
-  // T-882: no 1R, daily budget or capital-cap lines (no personal rules), even when the budget body still carries them
-  assert.equal(v('1R'), undefined); assert.equal(v('Daily budget'), undefined);
-  assert.deepEqual(step.lines.map(l => l.k).slice(0, 6), ['Sizing facts', 'Open risk', '1 lot', 'Kite cash', 'Lots that fit', 'Worst case']);   // T-1120: the one facts line first
-  assert.equal(v('Open risk'), 'Open risk at the stops ₹1,724 (your tracked trades)');
-  assert.doesNotMatch(v('Open risk'), /budget|left|\bR\b|−₹1,411/);   // T-612.7 (Q3): no realised P&L figure
-  assert.equal(v('Kite cash'), '₹2,85,000');
-  // T-882: rupees only, no R multiple
-  assert.equal(v('1 lot'), 'risk to stop ₹1,300 + charges ₹63 + slippage ₹70 = ₹1,433');
-  assert.equal(v('Lots that fit'), 'Lots that fit: 43 (by cash 43). Binding: cash.');
-  assert.equal(v('Worst case'), '₹6,512 per lot if the premium goes to zero');
-  assert.equal(v('Capital'), '1 lot ₹6,500');
-  assert.equal(v('Break-even'), '48.6% after costs (40.0% before) at t1');
-  assert.match(v('Stop vs vol'), /1\.58 ATR\(15m\).*OK/);
-  assert.match(v('Time'), /plan exit 15:15 \(225 min\) · Zerodha MIS square-off 15:26 \(MIS only\) · F&O close 15:40 · 7 calendar days to expiry \(5 trading days\)$/);   // T-1450: days to expiry in words, the day kind named
-  assert.match(v('Theta'), /₹46\/lot to plan exit \(MODELLED\) · −14\.61 pts\/day/);   // T-887: no R against a 1R
-  assert.match(v('Related'), /you hold SIM BANKNIFTY 56500 PE \(opposite direction\) · ρ 0\.81 \(60 sessions\) · together 0\.53 R/);
-  // UNAVAILABLE stays a word with its reason, never a number
-  const m2 = monitor();
-  // T-882: the only lots constraint left is the Kite cash; unknown cash is UNAVAILABLE with its reason, no "at most"
-  m2.queue.items[0].sizing = {fit: 'UNAVAILABLE', lots_that_fit: null, at_most: null, unavailable: {cash: 'Kite margins unavailable: SESSION_INVALID'}, text: null,
-    loss_per_lot_at_stop: 1300, loss_per_lot_all_in: null, unavailable_costs: null};
-  m2.queue.items[0].time_facts = {unavailable: {plan_exit: 'early_exit.yaml time_stop.last_exit_ist not readable', theta: 'IV, spot, strike or lot unavailable: Greeks not computed', expiry: 'contract expiry unknown'}};
-  m2.queue.items[0].exposure = {status: 'UNKNOWN', reason: 'Trade Tracker unreachable'};
-  const s2 = src({monitor: m2, riskDay: {daily_budget: 18000, daily_limit_r: 3, unavailable: {used: 'no stop set on SIM X'}}});
-  const st2 = M.caseSteps(M.buildDesk(s2, {now: NOW}).byKey.get('q:A'), s2, {now: NOW})[3];
-  const v2 = k => (st2.lines.find(l => l.k === k) || {}).v;
-  // T-882: the day line is "Open risk", with the reason as a word, never a number
-  assert.equal(v2('Daily budget'), undefined);
-  assert.equal(v2('Open risk'), 'Open risk UNAVAILABLE: no stop set on SIM X');
-  assert.equal(v2('Lots that fit'), 'Lots that fit: UNAVAILABLE (cash: Kite margins unavailable: SESSION_INVALID)');
-  assert.match(v2('Time'), /plan exit UNAVAILABLE \(early_exit\.yaml/);
-  assert.match(v2('Theta'), /^UNAVAILABLE: IV, spot/);
-  assert.match(v2('Related'), /^UNAVAILABLE: Trade Tracker unreachable/);
-  assert.match(v2('Break-even'), /^UNAVAILABLE/);
-});
-
 test('cap line: today\'s new ideas past the daily cap fold at the bottom of To approve; no cap, TEST or own trades never fold', () => {
   const s = src();
   const lane = d => { const l = d.lanes.find(x => x.id === 'decide'); return {...l, rows: l.rows.filter(r => r.lane === 'approve')}; };   // T-1401: Decide now
@@ -123,35 +71,3 @@ const TRACKER_REVIEW = {verdict: 'RULES_BROKEN', broken: ['exitStop'], learn: 'E
     {id: 'plan', label: 'Exit before the plan time 15:15', status: 'N/A', detail: 'held overnight (NRML: shown, not judged)'},
     {id: 'size', label: 'Size within the lots the cash allowed', status: 'UNAVAILABLE', detail: 'sizing at entry is not stored with a closed leg'}]};
 
-test("after the close: the Tracker's rule review is rendered as sent; a leg without one is NOT REVIEWED, never guessed", () => {
-  const closed = {key: 'p1', name: 'SIM NIFTY 25100 CE', tradingsymbol: 'NIFTY26O1325100CE', side: 'BUY', quantity: 65, avg_price: 92.6, exit_price: 71.8, opened_at: iso(120), closed_at: iso(100), pnl: -1352,
-    review: TRACKER_REVIEW};
-  const seen = new Map([['p1', {key: 'p1', side: 'BUY', quantity: 65, stop: 76.6, current_stop: 76.6, opened_at: iso(120), link: {idea_id: 'i-1'}, idea: {idea_id: 'i-1', entry: 82.8}}]]);
-  const ideas = [{idea_id: 'i-1', events: [{type: 'NEW_IDEA', at: iso(123)}]}];
-  const s = src({monitor: monitor({active: [], closed_today: {items: [closed]}, alerts: [{event_id: 'x', event_type: 'STOP_HIT', tier: 'critical', tradingsymbol: 'NIFTY26O1325100CE', event_at: iso(103)}]}), seen, ideas});
-  const desk = M.buildDesk(s, {now: NOW});
-  assert.equal(desk.rows.some(r => r.kind === 'closed'), false, 'T-612 (Q4): no closed trade on the desk');
-  assert.ok(desk.critical.some(c => c.closed && c.group.latest.event_id === 'x'), 'T-612.3: the stop alert of the closed leg still counts as CRITICAL until acknowledged');
-  const row = desk.closedRows.find(r => r.kind === 'closed');   // kept for Review › Your closed trades
-  assert.equal(row.chip.text, 'RULES BROKEN');
-  const rv = M.closedReview(row, s, {now: NOW});
-  assert.deepEqual(rv.broken, ['exitStop']);
-  assert.deepEqual(rv.badge, {text: 'RULES BROKEN', tone: 'act'});
-  const v = k => (rv.lines.find(l => l.k.startsWith(k)) || {}).v;
-  assert.match(v('Result'), /−₹1,352 gross \(your fills\) · −20\.80 pts$/);
-  assert.match(v('Exit at or before the stop'), /^broken: exit 71\.80 was 4\.80 pts past the stop 76\.60: ₹312\.00 = 0\.30 trade R$/);
-  assert.equal(v('Exit before the plan time'), 'N/A: held overnight (NRML: shown, not judged)');   // the Tracker's own word, not re-judged
-  assert.equal(v('Size within'), 'UNAVAILABLE: sizing at entry is not stored with a closed leg');
-  assert.match(v('Exit'), /after stop hit/);
-  assert.match(v('Alert vs your entry'), /\(\+3 min\)/);
-  assert.equal(v('Rules broken'), 'Exit at or before the stop');
-  assert.equal(rv.toLearn, TRACKER_REVIEW.learn);
-  assert.equal(M.caseSteps(row, s, {now: NOW})[6].title, 'Outcome and what to learn');
-  // an older Tracker without a review: nothing is judged on the page
-  const bare = M.buildDesk(src({monitor: monitor({active: [], closed_today: {items: [{...closed, review: undefined}]}})}), {now: NOW});
-  const rv2 = M.closedReview(bare.closedRows[0], {}, {now: NOW});
-  assert.deepEqual(rv2.broken, []);
-  assert.equal(rv2.badge.text, 'NOT REVIEWED');
-  assert.equal(rv2.lines.find(l => l.k === 'Rule review').v, 'UNAVAILABLE: the Tracker sent no rule review for this leg');
-  for (const l of [...rv.lines, ...rv2.lines]) assert.doesNotMatch(l.v, /you should|buy now|book now|STRONG|certain/i);
-});

@@ -54,16 +54,6 @@ test('the CRITICAL siren is longer and plays twice; a warn siren and other sound
 // ── APPROACHING: flash + chime once, coalesced, never the siren ──────────────────────────────────────────────────────
 const appr = (id, over = {}) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', payload: {event_type: 'APPROACHING', symbol: 'NIFTY', idea_id: `i-${id}`, contract: {underlying: 'NIFTY', option_type: 'CE'}}, ...over});
 
-test('approaching ids: the first payload primes, each notice counts once, lapsed / TEST / other types never count', () => {
-  const st = {};
-  assert.deepEqual(fx.approachingIds([appr('a')], st), []);
-  assert.deepEqual(fx.approachingIds([appr('a'), appr('b')], st), ['b']);
-  assert.deepEqual(fx.approachingIds([appr('a'), appr('b')], st), []);
-  assert.deepEqual(fx.approachingIds([appr('c', {status: 'LAPSED'}), appr('d', {test: true}), appr('e', {payload: {event_type: 'IDEA'}})], st), []);
-  assert.equal(fx.CONFIG.events.APPROACHING.sound, 'chime');
-  assert.equal(fx.CONFIG.events.APPROACHING.banner, false);
-});
-
 test('approaching chime: coalesced (one chime for two notices in 5 s)', () => {
   const coal = {};
   assert.equal(fx.coalesce(coal, 0, 'chime'), true);

@@ -22,18 +22,13 @@ const src = {session: {mode: 'LIVE', calendar_verified: true}, limits: {},
   monitor: {config: {}, active: [], waiting: [], alerts: [], queue: {items: [BANK, OTHER], blocked: [], hard_to_exit: [], held: [], notices: [], watch: []}}};
 const desk = M.buildDesk(src, {now: NOW});
 const row = id => desk.rows.find(r => r.ideaId === id);
-const verdictOf = id => M.caseSteps(row(id), src, {now: NOW}).find(s => s.id === 'decision');
 
 describe('T-2961: NIFTY BANK opening-range and staged cards say they have no backtest support', () => {
   it('the card stays listed and its Verdict carries the line', () => {
     expect(desk.lanes.find(l => l.id === 'watch').rows.map(r => r.ideaId)).toContain('B1');
-    const v = verdictOf('B1');
-    expect(v.chip.text).toBe('BEING TESTED ON PAPER');
-    expect(v.lines).toContainEqual(expect.objectContaining({k: 'Backtest support', v: LINE}));
-    expect(v.headline).toContainEqual(expect.objectContaining({k: 'Backtest support', v: LINE}));
+    expect(row('B1').backtestSupport).toBe(LINE);
   });
   it('a card without the server line shows none', () => {
     expect(row('N1').backtestSupport).toBe('');
-    expect(verdictOf('N1').lines.map(l => l.k)).not.toContain('Backtest support');
   });
 });

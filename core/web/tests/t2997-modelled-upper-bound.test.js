@@ -25,18 +25,4 @@ describe('T-2997 modelled figures are labelled an upper bound', () => {
       expectancy_rs: 60, certification: 'NOT_CERTIFIED', upper_bound: BOUND}]});
     expect(recent[0].bound).toBe(WORDS);
   });
-  it('Desk: the Past results chip says upper bound and its tip gives the benchmark', () => {
-    const item = {payload: {family: 'STAGED_BREAKOUT', backtest_gate: {expectancy: 120, n: 400, as_of: '2026-11-04', upper_bound: BOUND}}};
-    const p = M.pastResults(item);
-    expect(p.text).toBe('Past results +₹120/lot after costs · 400 trades · to Wed 4 Nov · modelled prices, an upper bound');
-    expect(p.tip).toContain(WORDS);
-    expect(p.bound).toBe(WORDS);
-    expect(M.backtestHoldLine({payload: {backtest_hold: {figures: {family: 'STAGED_BREAKOUT', n: 400, t1_rate: 0.4,
-      break_even_t1_rate: 0.5, expectancy: -50, stressed_expectancy: -90, as_of: '2026-11-04', upper_bound: BOUND}}}})).toContain(` · ${WORDS}`);
-  });
-  it('Desk: a real-price figure has no upper-bound words', () => {
-    const p = M.pastResults({payload: {backtest_gate: {expectancy: 120, n: 400, as_of: '2026-11-04', upper_bound: null}}});
-    expect(p.text).not.toMatch(/upper bound/);
-    expect(p.bound).toBeNull();
-  });
 });

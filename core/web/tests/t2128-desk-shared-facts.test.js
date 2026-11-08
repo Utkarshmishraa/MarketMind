@@ -29,24 +29,9 @@ const strip = c => {
 const SHARED = {rule: 'market-wide facts sent once', events: {'RBI_POLICY|2026-10-30|': RBI},
   facts: {vix: {path: [], key: 'vix', value: VIX}, liquidity_limits: {path: ['liquidity'], key: 'limits', value: LIMITS}}};
 
-const evidence = (mon, id) => {
-  const src = {session: {mode: 'LIVE', calendar_verified: true}, limits: {}, monitor: mon};
-  const desk = M.buildDesk(src, {now: NOW});
-  const row = desk.byKey.get(`q:E-${id}`);
-  return M.caseSteps(row, src, {now: NOW}).find(s => s.id === 'evidence').lines.map(l => `${l.k}: ${l.v}`);
-};
-
 describe('T-2128 the Desk reads market-wide facts sent once', () => {
   const inline = monitor({items: [card('A1'), card('A2')]});
   const shared = {...monitor({items: [strip(card('A1')), strip(card('A2'))]}), shared: SHARED};
-
-  it('the evidence lines (India VIX, Events, spread and volume limits) are the same as with per-card copies', () => {
-    const want = evidence(inline, 'A2');
-    expect(want.find(l => l.startsWith('India VIX: '))).toMatch(/^India VIX: 12\.50 \(close 2026-10-27\)/);
-    expect(want.find(l => l.startsWith('Events: '))).toBe('Events: RBI MPC policy decision on 30 Oct · information only');
-    expect(want.find(l => l.startsWith('Volume / OI: '))).toContain('(limit ≥ 100 lots)');
-    expect(evidence(shared, 'A2')).toEqual(want);
-  });
 
   it('joins each card back exactly and never lends a fact to a card that has none (null)', () => {
     const bare = {...strip(card('B1')), vix: null, liquidity: {verdict: 'NO_QUOTE', limits: null}};

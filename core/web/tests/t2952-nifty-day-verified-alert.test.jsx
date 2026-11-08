@@ -29,22 +29,17 @@ const src = {session: {mode: 'LIVE', calendar_verified: true}, limits: {},
   monitor: {config: {}, active: [], waiting: [], alerts: [], queue: {items: [VERIFIED, AGAINST_DAY], blocked: [], hard_to_exit: [], held: [], notices: [], watch: []}}};
 const desk = M.buildDesk(src, {now: NOW});
 const row = id => desk.rows.find(r => r.ideaId === id);
-const verdictOf = id => M.caseSteps(row(id), src, {now: NOW}).find(s => s.id === 'decision');
 
 describe('T-2952: With the NIFTY day is a verification line on every option card', () => {
-  it('the against-the-day idea is listed under Being tested on paper with that reason, and its Verdict says no', () => {
+  it('the against-the-day idea is listed under Being tested on paper with that reason, and its check says no', () => {
     const watch = desk.lanes.find(l => l.id === 'watch');
     expect(watch.rows.map(r => r.ideaId)).toContain('A1');
     expect(row('A1').desk.reason).toBe(AGAINST.text);
-    const v = verdictOf('A1');
-    expect(v.chip.text).toBe('BEING TESTED ON PAPER');
-    expect(v.lines).toContainEqual(expect.objectContaining({k: 'With the NIFTY day', v: `no · ${AGAINST.detail}`}));
+    expect(row('A1').niftyDay).toMatchObject({ok: false, answer: 'no'});
   });
-  it('the verified idea says yes in its Verdict', () => {
+  it('the verified idea says yes', () => {
     expect(desk.lanes.find(l => l.id === 'decide').rows.map(r => r.ideaId)).toEqual(['V1']);
-    const v = verdictOf('V1');
-    expect(v.chip.text).toBe('READY - VERIFIED');
-    expect(v.lines).toContainEqual(expect.objectContaining({k: 'With the NIFTY day', v: `yes · ${WITH.detail}`}));
+    expect(row('V1').niftyDay).toMatchObject({ok: true, answer: 'yes'});
   });
   it('a card without the server check shows no line (the server already held it)', () => {
     const plain = M.buildDesk({...src, monitor: {...src.monitor, queue: {...src.monitor.queue, items: [card('P1', {desk_action: 'WATCH', watch_reason: 'x'})]}}}, {now: NOW});

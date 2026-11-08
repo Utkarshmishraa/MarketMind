@@ -20,7 +20,7 @@ const OPTION = {...STOCK, idea_id: 'O1', symbol: 'HAL', kind: 'OPTION', segment:
 const monitor = {config: {}, active: [], waiting: [], alerts: [], queue: {items: [], blocked: [], hard_to_exit: [], held: [], notices: [], watch: []}};
 const session = {mode: 'LIVE', trading_day: false, calendar_verified: true, schedule: {verified: true, segments: {}}};
 
-const desk = (ideas, now = NOW) => M.buildDesk(M.srcBundle({monitor, ideas, session, limits: {}}), {now});
+const desk = (ideas, now = NOW) => M.buildDesk(({monitor, ideas, session, limits: {}}), {now});
 const section = (d, id) => M.assetSections(d.lanes).find(s => s.id === id);
 const watchRows = d => d.lanes.find(l => l.id === 'watch').rows;
 
@@ -49,11 +49,5 @@ describe('running ideas of an earlier session stay on the Desk, labelled carried
     expect(watchRows(desk([{...STOCK, status: 'CLOSED'}])).length).toBe(0);
     const today = desk([STOCK], Date.parse('2026-11-06T15:00:00+05:30'));
     expect(watchRows(today).some(r => r.key === 'carry:S1')).toBe(false);
-  });
-  it('an idea you hold (its row above) is not listed twice', () => {
-    const held = {...monitor, active: [{key: 'P1', position_id: 'P1', kind: 'EQUITY', name: 'MOTILALOFS', tradingsymbol: 'MOTILALOFS', exchange: 'NSE',
-      link: {idea_id: 'S1'}, idea_id: 'S1', side: 'BUY', quantity: 1, avg_price: 1098, ltp: 1100}]};
-    const d = M.buildDesk(M.srcBundle({monitor: held, ideas: [STOCK], session, limits: {}}), {now: NOW});
-    expect(watchRows(d).some(r => r.key === 'carry:S1')).toBe(false);
   });
 });

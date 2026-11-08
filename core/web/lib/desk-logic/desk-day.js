@@ -76,7 +76,7 @@
     + 'changes, gates or sounds an idea. Source: the read-only NIFTY context design.';
   const CONTEXT_DECISION_TEXT = 'Context only — the NIFTY engine does not alert (user decision 8 Oct)';
   const BIAS_WORDS = {BULLISH: 'Trend up', BEARISH: 'Trend down', NEUTRAL: 'No clear direction'};
-  const ageAgoText = (seconds, now) => {   // the Desk clock default lives in desk-rows ageText (setDeskNow); deskNow is not in scope here
+  const ageAgoText = (seconds, now) => {   // the Desk clock default lives in desk-rows ageText; deskNow is not in scope here
     const label = ageText(seconds, now);
     return num(seconds) ? `${label}${seconds < 86400 ? ' ago' : ''}` : label;
   };

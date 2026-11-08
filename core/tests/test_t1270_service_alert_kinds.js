@@ -18,37 +18,6 @@ const MONITORING = {event_id: 'monitor:1', event_type: 'MONITORING_FAILED', kind
   alert_key: 'k-mon', category: 'MONITOR', status: 'ALERT_ONLY', title: 'Desk monitoring failed', event_at: at(20),
   alert_detail: {causes: ['POSITIONS_UNREADABLE', 'PASS_FAILED']}};
 
-test('each service kind has its own label and plain line', () => {
-  assert.equal(M.SERVICE_ALERT_KINDS.SIGNAL_INVALIDATED.label, 'Idea cancelled');
-  assert.equal(M.SERVICE_ALERT_KINDS.MONITORING_FAILED.label, 'Monitoring failed');
-  assert.match(M.serviceAlertText(INVALIDATED), /^idea cancelled: NIFTY broke 24,500(\.00)? \(closed 24,480\.5/);
-  assert.equal(M.serviceAlertText(MONITORING), 'monitoring failed: your open positions could not be read; the Desk check could not run');
-  assert.equal(M.alertKindOf(INVALIDATED), 'SIGNAL_INVALIDATED');   // the inbox type stays IDEA_CANCELLED; kind wins
-  assert.equal(M.serviceAlertText({event_type: 'STOP_HIT'}), null);   // other kinds keep their own words
-});
-
-test('missing facts are said, never invented', () => {
-  assert.equal(M.serviceAlertText({kind: 'MONITORING_FAILED', alert_detail: {}}), 'monitoring failed: reason not reported');
-  assert.equal(M.serviceAlertText({kind: 'SIGNAL_INVALIDATED', alert_detail: {}}),
-    'idea cancelled: the underlying broke its stop level (level not reported)');   // T-3080: one plain word, the stop
-});
-
-test("the tier is the service's severity, and the tone follows it", () => {
-  assert.equal(M.tierOfAlert(INVALIDATED), 'action');   // old: the server's INFO stamp for an unheld idea
-  assert.equal(M.tierOfAlert(MONITORING), 'action');
-  assert.equal(M.tierOfAlert({...MONITORING, severity: 'critical'}), 'critical');
-  assert.equal(M.tierOfAlert({event_type: 'STOP_HIT', tier: 'critical', severity: 'info'}), 'critical');   // others: unchanged
-  assert.deepEqual(['critical', 'action', 'info'].map(M.severityTone), ['t-crit', 't-act', 't-info']);
-});
-
-test('a monitoring failure on no row is an open loose ACTION alert today (listed on the alert line)', () => {
-  const src = {monitor: {active: [], alerts: [INVALIDATED, MONITORING], queue: {items: []}}, ideas: []};
-  const desk = M.buildDesk(src, {now: NOW});
-  const kinds = desk.looseOpen.map(g => M.alertKindOf(g.latest)).sort();
-  assert.ok(kinds.includes('MONITORING_FAILED'), JSON.stringify(kinds));
-  assert.ok(desk.looseOpen.every(g => g.tier === 'action'));
-});
-
 test('MONITORING_FAILED raises a banner like WATCH_LOST; an unheld invalidated idea makes no sound', () => {
   const ctx = {fired: new Set(), acked: () => false, quiet: false, flood: false, reduced: false, muted: false, soundReady: true};
   const [e] = fx.plan(fx.classify({now: NOW, alerts: [MONITORING], active: []}), ctx);

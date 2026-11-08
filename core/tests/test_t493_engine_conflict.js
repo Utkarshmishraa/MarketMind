@@ -17,17 +17,6 @@ const src = (items, observed = []) => ({session: {mode: 'LIVE', calendar_verifie
   monitor: {version: 'v1', config: {}, alerts_policy: {enabled: false}, active: [], waiting: [], queue: {items, blocked: [], held: [], watch: []}, alerts: []},
   observed: {family_status: 'UNPROVEN', signals: observed}});
 
-test('a CE idea and a PE observed signal on NIFTY are both flagged CONFLICT, with both sides named', () => {
-  const d = M.buildDesk(src([idea('25100', 'CE')], [{signal_id: 'o1', symbol: 'NIFTY 50', side: 'PE', state: 'RUNNING', triggered_at: iso(3)}]), {now: NOW});
-  const q = d.byKey.get('q:25100'), o = d.reviewRows.find(r => r.kind === 'observed');   // T-1348: observed signals are Review › Watching rows
-  assert.ok(q.flags.includes('CONFLICT') && o.flags.includes('CONFLICT'));
-  assert.equal(q.conflict.underlying, 'NIFTY');
-  assert.equal(q.conflict.bullish.length, 1);
-  assert.equal(q.conflict.bearish.length, 1);
-  const ev = JSON.stringify(M.caseSteps(q, src([idea('25100', 'CE')]), {now: NOW}).find(s => s.id === 'evidence'));
-  assert.match(ev, /engines disagree on NIFTY: bullish .* · bearish .* · information only, nothing is blocked/);
-});
-
 test('same direction, different underlyings or no readable direction: no CONFLICT', () => {
   const same = M.buildDesk(src([idea('25100', 'CE'), idea('25200', 'CE')], [{signal_id: 'o1', symbol: 'NIFTY', side: 'CE', state: 'RUNNING'}]), {now: NOW});
   assert.ok(same.rows.every(r => !r.flags.includes('CONFLICT')));

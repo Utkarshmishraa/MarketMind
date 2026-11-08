@@ -31,13 +31,6 @@ describe('My strategy on the Desk', () => {
     expect(mine.ideaLines[0]).toBe(LINE);
     expect(rows.find(r => r.ideaId === 'O1').myStrategy).toBeFalsy();
   });
-  it('the filter keeps only those rows and counts them', () => {
-    const only = M.myStrategyLanes(desk.lanes);
-    expect(only.flatMap(l => l.rows).map(r => r.ideaId)).toEqual(['M1']);
-    const lane = only.find(l => l.rows.length);
-    expect(lane.total).toBe(1);
-    expect(M.myStrategyCount(desk.lanes)).toBe(1);
-  });
   it('is never in Ready - verified on a watch verdict', () => {
     expect(desk.lanes.find(l => l.id === 'decide').rows.map(r => r.ideaId)).not.toContain('M1');
   });

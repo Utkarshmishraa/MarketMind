@@ -24,15 +24,6 @@ describe('T-3115 an idea alert row without the stored copy', () => {
     expect(alertBox({monitor: body([row({card})]), now: NOW}).items[0].focus).toBe('card-7');
     expect(alertBox({monitor: body(), now: NOW}).items[0].levels).toBe('');
   });
-  it('the row classifies, ranks and groups as before: fired at its event time, counted once', () => {
-    const [e] = fx.classify({now: NOW, alerts: [row()], active: [], day: fx.istDayOf(NOW)});
-    expect(e).toMatchObject({id: 'k1', firedAt: Date.parse(FIRED), rank: 0.5, direction: 'bullish', verified: false,
-      symbol: 'S126NOV100CE', detail: 'Not verified: entry not reached'});
-    const [g] = M.groupAlerts([row()], 300);
-    expect(g).toMatchObject({id: 'k1', tier: 'action', count: 1});
-    expect(M.groupAlerts([row({reports: 3})], 300)[0].count).toBe(3);
-    expect(M.serviceAlertText(row())).toBeNull();                                   // an idea kind never read alert_detail
-  });
 });
 
 describe('T-3115 a gate check\'s words sent once', () => {

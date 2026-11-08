@@ -12,8 +12,9 @@ const RETIRED = ['paperView', 'paperIdeasUrl', 'paperIdeaTime', 'paperLedgerHref
   'serviceHealthView', 'batchHealthView', 'servicePerfView', 'OPS_BATCH', 'auditView', 'decisionWord', 'isEntryAlert',
   'entryAlertsView', 'flawOutcome', 'FLAW_TITLES', 'FLAW_KIND', 'shownAs', 'closedTrackerReview', 'contractName',
   'summaryView',   // T-2507: Review > Today is the ideas' outcomes only (design 8.6)
-  'outcomesFail', 'quietFail'];   // T-2558: a failed Review read is the shared ReadError (components/ui/ReadError)
-const DRAWN = ['SECTIONS', 'sectionFromSearch', 'outcomesView', 'quietView', 'flawsView', 'candidatesView',
+  'outcomesFail', 'quietFail',   // T-2558: a failed Review read is the shared ReadError (components/ui/ReadError)
+  'HOMES', 'sectionFromSearch'];   // T-3266: the old Desk's Review homes and its ?section= reader went with it
+const DRAWN = ['SECTIONS', 'outcomesView', 'quietView', 'flawsView', 'candidatesView',
   'CANDIDATE_TEXT', 'alertsView', 'alertsCsvHref', 'watchingView', 'testDayView', 'testDaySteps', 'testDayLatest', 'testDayNoRun',
   'testDayBanner', 'TEST_DAY_TEXT'];
 

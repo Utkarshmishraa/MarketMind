@@ -12,24 +12,14 @@ const M = require(path.join(dashboard, 'desk-model.js'));
 test('T-1655 desk-model.js re-exports the list bindings of desk-rows.js (same objects, no copy)', () => {
   for (const name of ['decidedEntriesToday', 'FOLDED_BY_DEFAULT', 'sectionOf', 'RETIRED_ALERT_TYPES', 'INDEX_SPOT_NAMES'])
     assert.equal(M[name], R[name], name);
-  // T-2507 B2: the Desk's buildDesk and LANES are desk-rows.js's without your trades (the Charts rail keeps them)
-  assert.deepEqual(M.LANES, R.LANES.filter(l => l.id !== 'active'));
-  assert.deepEqual(M.LANES.map(l => l.id), ['decide', 'watch', 'done']);
+  // T-2507 B2: the Desk's buildDesk is desk-rows.js's without your trades (the Charts rail keeps them)
+  assert.deepEqual(M.buildDesk({}, {now: 0}).lanes.map(l => l.id), R.LANES.filter(l => l.id !== 'active').map(l => l.id));
   const rows = fs.readFileSync(path.join(dashboard, 'desk-rows.js'), 'utf8');
   assert.ok(!/require\(['"]\.\/desk-model\.js['"]\)/.test(rows), 'desk-rows.js must not need desk-model.js');
-  for (const name of ['caseSteps', 'deskKpiFacts']) assert.ok(M[name] && !(name in R), `${name} stays in desk-model.js`);
+  // T-3266: the old Desk's case file and KPI tiles are gone from both
+  for (const name of ['caseSteps', 'deskKpiFacts', 'familyEvidence']) assert.ok(!(name in M) && !(name in R), `${name} is deleted`);
   // T-2524: the Desk read table lives in desk-sources.js (the page starts the reads before the Desk chunk loads)
   const S = require(path.join(dashboard, 'desk-sources.js'));
   assert.ok(S.SOURCES && !('SOURCES' in M) && !('SOURCES' in R), 'SOURCES lives only in desk-sources.js');
 });
 
-test('T-1655 caseSteps and buildDesk set the one clock the moved stamps read (T-802)', () => {
-  const iso = '2026-10-22T05:00:00Z';   // 10:30 IST on 22 Oct
-  const src = {picks: {picks: [{slot: 1, symbol: 'SIMULATED', side: 'SELL', status: 'WATCHING', trigger: {kind: '20D_LOW', level: 62.5},
-    levels: {entry: 62.5, stop: 66.5, targets: [60.5, null, null]}, ltp: 63.0, distance_pct: 0.79, distance_atr: 0.08, score: 82.8, why: []}]}};
-  const row = M.buildDesk(src, {now: Date.parse('2026-10-22T06:00:00Z')}).byKey.get('pick:1');
-  assert.ok(row);
-  assert.equal(R.stamp(iso), '10:30');   // same IST day: time only
-  M.caseSteps(row, src, {now: Date.parse('2026-10-23T06:00:00Z')});
-  assert.match(R.stamp(iso), /^22 Oct 10:30$/);   // the next day: the date shows, so caseSteps set the shared clock
-});

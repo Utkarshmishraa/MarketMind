@@ -14,7 +14,7 @@ import {BANNED_CASED, CAPS_CODE, CAPS_OK} from './support/plain-words-guard';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PAGE_DIRS = {dashboard: ['components/dashboard', 'components/shell', 'lib'], trades: ['components/personal', 'lib'],
-  options: ['components/market-insight', 'lib'], desk: ['components/desk', 'lib']};
+  options: ['components/market-insight', 'lib']};
 const NOT_SOURCES = /(^|\/)(glossary\.js|teach\.js|teaching\.js)$/;
 function sources(dirs) {
   const out = [];
@@ -75,20 +75,16 @@ describe('T-2551 the one glossary', () => {
     expect(Object.keys(await import('../components/market-insight/teach.js'))).not.toContain('GLOSSARY');
   });
 
-  // T-2551 follow-up (1 Nov): the Desk's two copies (its help-sheet list and the local '?' fallback) and the ideas
-  // service's served term list are gone; the Desk help sheet draws lib/glossary.js. Old code: M.GLOSSARY, glossaryText
-  // and LOCAL_GLOSSARY existed (the served term list's removal is ideas/tests/test_t1359_plain_layer.py's).
-  it('the Desk reads the one glossary: no copy in the Desk model', async () => {
+  // T-2551 follow-up (1 Nov) / T-3266 round 3: the Desk's copies (its help-sheet list, the local '?' fallback, the chip
+  // why-lines that named entries by id) are gone with the old Desk, and so are the Desk-only entries nothing drew. Old
+  // code: M.GLOSSARY / glossaryText / LOCAL_GLOSSARY / WHY_BY_CHIP existed and glossaryFor('desk') listed five entries.
+  it('the Desk model holds no glossary and no entry is tagged for the retired Desk words', async () => {
     const {default: M} = await import('../lib/desk-logic/desk-model.js');
     expect(M.GLOSSARY).toBeUndefined();
     expect(M.glossaryText).toBeUndefined();
     const model = fs.readFileSync(path.join(ROOT, 'lib/desk-logic/desk-model.js'), 'utf8');
-    expect(model).not.toMatch(/LOCAL_GLOSSARY/);
-    const {glossaryEntry, glossaryFor} = await import('../lib/glossary.js');
-    expect(glossaryFor('desk').length).toBeGreaterThan(4);   // T-3266: the row words the shared row model names
-    // the chip why-lines name glossary entries by id
-    const ids = [...model.matchAll(/^\s+(?:'[^']+'|\w+): \['[^\n]*', '[^\n]*', '([\w-]+)'\],$/gm)].map(m => m[1]);
-    expect(ids.length).toBeGreaterThan(5);
-    for (const id of ids) expect(glossaryEntry(id), id).toBeTruthy();
+    expect(model).not.toMatch(/LOCAL_GLOSSARY|WHY_BY_CHIP/);
+    const {glossaryFor} = await import('../lib/glossary.js');
+    expect(glossaryFor('desk')).toEqual([]);
   });
 });

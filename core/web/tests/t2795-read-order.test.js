@@ -1,10 +1,10 @@
 // T-2795: the Desk opened ~17 reads in one burst over HTTP/1.1 (6 connections per origin, one held by the event stream),
 // so the cheap header reads queued in the browser behind the heavy lists. The browser's GETs now go out in one read
-// order (lib/read-order.js): header facts first and always with a free connection, low-priority panels after the first
-// reads settled, nothing dropped. Behaviour on mocked fetches; no clock but the scheduler's own.
+// order (lib/read-order.js): header facts first and always with a free connection, nothing dropped (T-3266: the 'later'
+// lane went with the old Desk's low-priority panels). Behaviour on mocked fetches.
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {backendFetch, resetReadOrder} from '../lib/api-client.js';
-import {FIRST_PATHS, LATER_MAX_WAIT_MS, LATER_PATHS, MAX_IN_FLIGHT, createReadScheduler, laneOf} from '../lib/read-order.js';
+import {FIRST_PATHS, MAX_IN_FLIGHT, createReadScheduler, laneOf} from '../lib/read-order.js';
 import deskSources from '../lib/desk-logic/desk-sources.js';
 import {SWITCHES_PATH} from '../lib/session-controls.js';
 import {CONFIG_CONTEXT_PATH} from '../lib/config-context.js';
@@ -12,7 +12,7 @@ import {SHELL_HEALTH_PATH} from '../lib/shell-health.js';
 import {TEST_MODE_PATH} from '../lib/test-mode.js';
 import {DATASETS, QUERY_KEYS, SHELL_MACHINE_PATH} from '../hooks/query-core';
 
-afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); resetReadOrder(); });
+afterEach(() => { vi.unstubAllGlobals(); resetReadOrder(); });
 
 const settle = () => new Promise(r => setTimeout(r, 0));
 
@@ -33,14 +33,13 @@ const HEAVY = ['/api/ideas/list?mode=live&limit=400', '/api/ideas/observed-signa
   '/api/ideas/monitor?mode=live&view=desk', '/api/ideas/picks', '/api/ideas/risk-budget'];
 const HEADER = ['/api/ideas/ui-prefs/switches', '/api/ideas/session/mode', '/api/ideas/config-context', '/api/shell/machine',
   '/api/broker/session/today'];
-const LATER = '/api/ideas/family-evidence';
 
 describe('T-2795 the browser read order', () => {
-  it('a header read issued behind a burst of heavy reads starts at once; header reads go before waiting heavy ones; the panel read waits for the first batch; none is dropped', async () => {
+  it('a header read issued behind a burst of heavy reads starts at once; header reads go before waiting heavy ones; none is dropped', async () => {
     const net = heldFetch();
     vi.stubGlobal('window', {});
     vi.stubGlobal('fetch', net.fetch);
-    const reads = [...HEAVY, LATER, ...HEADER].map(url => backendFetch(url));   // the page's burst, heavy lists first
+    const reads = [...HEAVY, ...HEADER].map(url => backendFetch(url));   // the page's burst, heavy lists first
     await settle();
     // old code: all 12 went out at once and queued in the browser; now one connection is always left for the header
     expect(net.started).toEqual([...HEAVY.slice(0, MAX_IN_FLIGHT - 1), HEADER[0]]);
@@ -51,13 +50,10 @@ describe('T-2795 the browser read order', () => {
     await net.answer(HEAVY[0]);
     await net.answer(HEAVY[1]);
     expect(net.started.slice(-2)).toEqual([HEAVY[4], HEAVY[5]]);
-    expect(net.started).not.toContain(LATER);                                   // first reads still in flight
     for (const url of HEAVY.slice(2)) await net.answer(url);
-    expect(net.started.at(-1)).toBe(LATER);                                     // the first batch settled: the panel read goes
-    await net.answer(LATER);
     const bodies = await Promise.all(reads.map(p => p.then(r => r.json())));
-    expect(bodies.map(b => b.url)).toEqual([...HEAVY, LATER, ...HEADER]);       // every read answered its own caller
-    expect(net.fetch).toHaveBeenCalledTimes(12);
+    expect(bodies.map(b => b.url)).toEqual([...HEAVY, ...HEADER]);       // every read answered its own caller
+    expect(net.fetch).toHaveBeenCalledTimes(11);
   });
 
   it('writes, streams and the server side are never queued', async () => {
@@ -85,20 +81,6 @@ describe('T-2795 the browser read order', () => {
     expect(s.stats().queued.normal).toBe(0);
   });
 
-  it('a panel read past its wait starts beside a slow first batch', async () => {
-    let t = 0;
-    const timers = [];
-    const s = createReadScheduler({now: () => t, setTimeout: (fn, ms) => { timers.push({fn, at: t + ms}); return timers.length; }, clearTimeout: () => {}});
-    s.run('normal', () => new Promise(() => {}));                              // one slow list
-    const later = vi.fn(async () => 'panel');
-    const panel = s.run('later', later);
-    expect(later).not.toHaveBeenCalled();
-    t = LATER_MAX_WAIT_MS;
-    timers.at(-1).fn();
-    expect(later).toHaveBeenCalledOnce();
-    await expect(panel).resolves.toBe('panel');
-  });
-
   it('the lanes name the readers\' own paths', () => {
     vi.stubGlobal('window', {location: {origin: 'http://127.0.0.1:4000'}});
     const browserPath = name => {
@@ -107,8 +89,8 @@ describe('T-2795 the browser read order', () => {
     };
     expect([...FIRST_PATHS].sort()).toEqual([SWITCHES_PATH, browserPath('sessionMode'), CONFIG_CONTEXT_PATH, SHELL_MACHINE_PATH,
       browserPath('sessionToday'), SHELL_HEALTH_PATH, QUERY_KEYS.marketIndices[1], TEST_MODE_PATH].sort());
-    // T-3266: the old Desk's low-priority panels (NIFTY card, family evidence, alert history, session outcomes) are gone
-    expect(LATER_PATHS).toEqual([]);
+    // T-3266: the old Desk's low-priority panels went with it, and so did their 'later' lane: an unknown lane is normal
+    expect(createReadScheduler().stats().queued).toEqual({first: 0, normal: 0});
     expect(laneOf('http://127.0.0.1:4000/api/ideas/alerts/history?date=2026-11-05')).toBe('normal');
     expect(laneOf('/api/ideas/session/mode')).toBe('first');
     expect(laneOf(`/api/ideas${deskSources.SOURCES.ideas.url.slice('/api/ideas'.length)}`)).toBe('normal');

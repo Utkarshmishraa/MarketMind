@@ -66,30 +66,8 @@ describe('T-1261 owner decision 30 Oct: an action-tier alert drives the header i
     expect(NO_ACTIVE_ALERTS).toBe('No active alerts');
   });
 
-  it('the Desk focus helper selects that idea card, not another row', () => {
-    const desk = M.buildDesk({ session: { mode: 'LIVE', calendar_verified: true }, limits: {},
-      monitor: { config: {}, active: [], waiting: [], alerts: [], queue: { items: [IDEA, OTHER], blocked: [], hard_to_exit: [], held: [], notices: [], watch: [] } } }, { now: NOW });
-    expect(M.focusTarget(desk, 'E-1', () => false)?.key).toBe('q:E-1');
-    expect(M.focusTarget(desk, 'E-2', () => false)?.key).toBe('q:E-2');
-  });
-
   // T-2507 (B2 / Z; old code: every position alert said "Open on Desk", /orchestrator?focus=<id>, and the Desk, which has
   // no trades lane any more, redirected): your trade's alert opens that trade on Trades, by the Desk's own rule
-  it('an alert on your trade opens it on Trades; one with no position opens Trades by risk; the rule is the Desk\'s', () => {
-    const stop = { event_id: 'e-stop', alert_key: 'k-stop', event_type: 'STOP_HIT', tier: 'critical', category: 'PERSONAL_TRADE',
-      event_at: '2026-10-30T04:59:30Z', position_id: 'P 7', tradingsymbol: 'SIMCO26NOV120CE' };
-    const items = alertBox({ now: NOW, monitor: { alerts: [stop, IDEA_ALERT], active: [], alerts_derived: [], queue: { items: [IDEA] } } }).items;
-    const own = items.find(i => i.id === 'k-stop');
-    expect(own).toMatchObject({ trade: '/personal-trades?trade=P%207', desk: false });
-    expect(own.trade).toBe(M.tradeFocusHref({ row: null, group: { latest: stop } }));
-    const html = renderToStaticMarkup(<ul><AlertRow item={own} now={NOW} readOnly /></ul>);
-    expect(html).toContain('href="/personal-trades?trade=P%207"');
-    expect(html).not.toContain('Open on Desk');
-    const idea = items.find(i => i.id === 'k-1');
-    expect(idea.desk).toBe(true); expect(idea.trade).toBeFalsy();   // an idea still opens the Desk card
-    expect(deskFocusOf(items.filter(i => i.id === 'k-stop'))).toBeNull();   // the header icon never sends your trade to the Desk
-    expect(tradeLinkOf({ positionId: '', category: 'PERSONAL_TRADE' })).toBe('/personal-trades?sort=risk');
-  });
 
   it('a critical alert waiting is the icon focus before a newer idea (critical first)', () => {
     expect(deskFocusOf([{ id: 'al:STOP', tier: 'crit', desk: true }, { id: 'idea:E-1', focus: 'E-1', desk: true }])).toBe('al:STOP');

@@ -71,9 +71,4 @@ describe('a plain weight and the day\'s two sides', () => {
     expect(lines).toContain('Weight: Lost after time decay.');
     expect(lines.join(' ')).toContain('+0.287 R on 254 trades; after modelled time decay -0.144 R.');
   });
-  it('the Desk says how many signals are long and short, and nothing with none', () => {
-    expect(M.myStrategySides({long: 30, short: 12})).toBe('My strategy signals today: 30 long (calls), 12 short (puts)');
-    expect(M.myStrategySides({long: 0, short: 0})).toBe('');
-    expect(M.myStrategySides(null)).toBe('');
-  });
 });

@@ -14,22 +14,10 @@ const one = {payload: {family: 'STAGED_BREAKOUT', backtest_gate: {expectancy: 20
   backtest_hold: {figures: {n: 1, t1_rate: 0, break_even_t1_rate: 0.48, expectancy: 2062, stressed_expectancy: 1900, as_of: '2026-11-04'}}}};
 
 describe('T-2887 too few trades to judge on a Desk card', () => {
-  it('the Past results chip says too few trades with the count, not the rupee figure', () => {
-    const p = M.pastResults(one);
-    expect(p.text).toBe('Past results: too few trades to judge (n=1) · to Wed 4 Nov');
-    expect(p.text).not.toMatch(/₹|2,062/);
-    expect(p.net).toBeNull();
-    expect(p.trades).toBe(1);
-  });
   it('the held line says too few trades, no T1 rate or expectancy', () => {
     const line = M.backtestHoldLine(one);
     expect(line).toContain('too few trades to judge (n=1)');
     expect(line).not.toMatch(/T1 \d|expectancy|₹/);
-  });
-  it('at and above the floor the figures are shown as before', () => {
-    const many = {payload: {backtest_gate: {expectancy: -186, n: 1240, as_of: '2026-10-27'}}};
-    expect(M.pastResults(many).text).toBe('Past results −₹186/lot after costs · 1,240 trades · to Tue 27 Oct');
-    expect(M.pastResults({payload: {backtest_gate: {expectancy: 50, n: 20}}}).text).toContain('₹50/lot after costs');
   });
   it('one rule: desk-format re-exports the core floor, never a copy', () => {
     expect(F.btTooFew).toBe(CORE.btTooFew);

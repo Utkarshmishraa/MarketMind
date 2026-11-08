@@ -7,7 +7,6 @@
 (function () {
   const F = require('./desk-format-core.js');   // T-2288: only the helpers the row model uses (not the whole desk-format.js)
   const {trackerPriceWord} = require('../position-price-word.js');
-  const {stopInForce} = require('../stop-in-force.js');   // T-2050: the one stop of an open leg (Tracker in_force)   // T-2100: a carried option's expiry, holding cost and gap note
   const {rText} = require('../r-format.js');   // T-2155: the one R text (a trade's own R)
   const {plainText: plainWords} = require('../ui-core/plain-words.js');   // T-2229: a server reason in words (no build hashes)
   const {percentOf, sentenceMoney, signedNumber} = require('../ui-core/money.js');   // T-2507: the shared money and percent formats
@@ -15,10 +14,9 @@
   const {dayLabel, expiryInfo, expiryWords} = require('../market-calendar.js');   // T-2507: the one day label ("Fri 9 Oct")
   const {levelsOfItem, riskText, ideaCostText} = require('../position-levels.js');   // T-2383: a card's levels, one place (shared with the Alert box)
   const {needsYou} = require('../alert-view.js');   // T-2592: the one alert view-model (needs you)
-  const {num, price, words, istClock, tsOf, kiteName, kiteExpiry, lotOf, queueKind, itemTimeIso,
-    gateVerdict, gateValue, approveBlockReason, istDay} = F;
+  const {num, price, words, istClock, tsOf, kiteName, kiteExpiry, queueKind, itemTimeIso, gateVerdict, approveBlockReason, istDay} = F;
   // T-802: the desk model's dates follow its own clock (opts.now), so a fixed clock in a test or replay never shows a
-  // date on a same-day time. Set on every buildDesk / caseSteps call; null = the wall clock.
+  // date on a same-day time. Set on every buildDesk call; null = the wall clock.
   let deskNow = null;
   const stamp = iso => F.stampAt(iso, deskNow);
 
@@ -135,7 +133,6 @@
   // T-1348 / T-2114 (owner 28-29 Oct): every lane folds (DeskList, remembered per viewer); until the viewer chooses,
   // Finished is folded, and on a phone Watch only too (My trades and Ready to take stay open everywhere).
   const FOLDED_BY_DEFAULT = Object.freeze(['watch', 'done']);   // owner 5 Nov: the paper line starts folded
-  const FOLDED_ON_PHONE = Object.freeze(['watch', 'done']);
   const TIER_RANK = {critical: 4, action: 3, decide: 2, info: 1};
 
   const tierOfAlert = a => {
@@ -476,24 +473,6 @@
     if (num(n) && F.btTooFew({n})) return `${fam || 'type not stated'} · too few trades to judge (n=${n}) · as of ${asOf ? String(asOf).slice(0, 10) : '—'}${holdScope(g)}${tail}`;
     return `${fam || 'type not stated'} · n ${n ?? '—'} · T1 ${percentOf(t1)} vs break-even ${percentOf(be)} · expectancy ${sentenceMoney(ex)}/lot after costs (stressed ${sentenceMoney(st)}) · as of ${asOf ? String(asOf).slice(0, 10) : '—'}${holdScope(g)}${tail}`;
   }
-  // T-2507 (design 8.1 / 8.2 Desk): the Past results chip of an idea: net per lot after costs, the number of past trades
-  // and the date the results run to; `stale` = the Backtest page's own status of the results (lib/ui-core/backtest-status.js
-  // backtestStatus) when they are not current. Advice only: it never moves a card between lanes.
-  function pastResults(item, stale = null) {
-    const {n, ex, asOf, bound} = backtestFigures(item);
-    const as = asOf ? dayLabel(String(asOf).slice(0, 10)) : '';
-    // T-2887 (live 5 Nov MUTHOOTFIN: "+₹2,062/lot, 1 trade" as fact): below the T-935 floor (F.btTooFew) the chip says
-    // too few trades to judge, with the count, never the rupee figure
-    const few = num(ex) && num(n) && F.btTooFew({n});
-    const facts = [num(ex) && !few ? `${sentenceMoney(ex, {sign: true})}/lot after costs` : null, num(n) ? `${F.wholeText(n)} trades` : null, as ? `to ${as}` : null].filter(Boolean);
-    // T-2997: a modelled-price figure says it is an upper bound on the chip; the tip gives the benchmark in words
-    const text = few ? `Past results: too few trades to judge (n=${F.wholeText(n)})${as ? ` · to ${as}` : ''}`
-      : num(ex) ? `Past results ${facts.join(' · ')}${bound ? ' · modelled prices, an upper bound' : ''}` : 'Past results: none yet';
-    const staleText = stale && stale.kind !== 'current' ? stale.text : '';
-    return {net: num(ex) && !few ? ex : null, trades: num(n) ? n : null, asOf, stale: Boolean(staleText), bound,
-      text: staleText ? `${text} · not current` : text, tone: staleText || !num(ex) || few ? 'act' : ex > 0 ? 'ok' : 'act',
-      tip: [text, bound, staleText, 'Advice only: never a block.'].filter(Boolean).join('. ')};
-  }
   // T-1478 (one number for one fact): the held card's figures are the verdict's DECIDING cell (this symbol, or the
   // shrunk peer cell, in today's regime; backtest_gate.py hold_figures source / peer_source / regime_key), not the
   // family total the Backtest page shows over every cell. The line names which, so the two never read as one fact.
@@ -625,8 +604,7 @@
   // a row above (src.taken: tradingsymbols and 'idea:<id>' of To decide, waiting, Hard to exit, Held, My trades and the
   // APPROACHING notices already in this section). Information only: nothing here is approvable.
   const ENTRY_WAIT_STATUSES = Object.freeze(['WATCHLIST', 'APPROACHING', 'WATCH', 'WATCH_ONLY', 'PENDING']);
-  // GET /monitor silenced reasons (and an idea's own silent_reasons, ideas notify budget) in plain words; desk-model.js
-  // silencedLine and keptForReview read them from here
+  // GET /monitor silenced reasons (and an idea's own silent_reasons, ideas notify budget) in plain words (notAlertedReason)
   const REASON_TEXT = Object.freeze({session_budget: 'over the session count limit', window: 'one per 15-min window', sector: 'one per sector', duplicate_option: 'duplicate of an earlier alert',
     follows_silenced_idea: 'follows a held-back idea', min_score: 'score below the minimum', levels_invalid: 'levels did not check out',
     contract_expired: 'contract already expired', contract_invalid_contract: 'contract not in the Kite list of today', unknown: 'reason not recorded'});   // T-3200: the alert filter's reasons come in plain words from the server
@@ -1013,52 +991,6 @@
       }
     }
   }
-  // ── T-870 / T-872: what an idea family's rule is based on and what it has measured ────────────────────────────────
-  // fe = GET /api/ideas/family-evidence (orchestrator/family_evidence.py; undefined before its first answer,
-  // {error} when it failed). Display only: never a gate, never hides or blocks a row (D-006). The chip is never blank
-  // and never says "proven": loading / unavailable / family not stated / not measured / below chance / no edge shown /
-  // above chance (the server's symmetric 95 % interval rule, family_evidence.py VERDICT_RULE).
-  const INDEX_UNDERLYING = /^(NIFTY|BANKNIFTY|FINNIFTY|MIDCPNIFTY|SENSEX)$/;
-  const VERDICT_WORDS = Object.freeze({BELOW_CHANCE: 'below chance', AT_CHANCE: 'no edge shown', ABOVE_CHANCE: 'above chance', NOT_MEASURED: 'not measured'});
-  const splitWord = s => (s === 'held_out' ? 'held-out' : s === 'development' ? 'development' : 'unknown split');
-  function edgeLine(e) {
-    if (!e || !num(e.measure) || !num(e.no_skill_rate)) return null;
-    return `${percentOf(e.measure, 1)} vs ${percentOf(e.no_skill_rate, 1)}${e.ci ? ` [${percentOf(e.ci[0], 1)}-${percentOf(e.ci[1], 1)}]` : ''} · ${splitWord(e.split)}${num(e.sessions) ? `, ${e.sessions} sessions` : ''}${num(e.n) ? `, n ${e.n}` : ', n not in the source'} · ${e.layer || 'layer unknown'} · as of ${e.as_of || 'unknown'}`;
-  }
-  function familyEvidence(family, fe, underlying) {
-    const fam = family ? String(family) : '';
-    const out = {family: fam || null, state: 'loading', basis: null, basisSource: null, status: null, verdict: null, edge: null, tone: 'mute'};
-    const rule = 'Information only: never a gate; the card is shown either way.';
-    if (fe === undefined || fe === null) return {...out, text: 'Measured: loading…', tip: `Loading the family's study result. ${rule}`};
-    if (fe.error || typeof fe.families !== 'object' || !fe.families) {
-      return {...out, state: 'unavailable', text: 'Measured: unavailable', tip: `GET /family-evidence failed (${fe.error || 'no families'}): nothing is inferred, never read as proven. ${rule}`};
-    }
-    if (!fam) return {...out, state: 'unknown', text: 'Measured: family not stated', tip: `This record names no rule family, so its basis and measured edge are unknown. ${rule}`};
-    const f = fe.families[fam];
-    if (!f) return {...out, state: 'unknown', basis: `basis not recorded (${fam})`, text: 'Measured: not measured', tip: `Family ${fam} is not in family_basis.yaml: no basis and no study recorded. ${rule}`};
-    const key = INDEX_UNDERLYING.test(String(underlying || '')) ? String(underlying) : 'stock';
-    const groups = f.groups || {};
-    const edge = groups[key] || (key !== 'stock' && Object.keys(groups).length ? {verdict: 'NOT_MEASURED', verdict_reason: `no study of ${key} ideas of this family`, group: key} : f.edge) || null;
-    const v = edge && VERDICT_WORDS[edge.verdict] ? edge.verdict : 'NOT_MEASURED';
-    const line = v !== 'NOT_MEASURED' ? edgeLine(edge) : null;
-    const text = line ? `Measured: ${VERDICT_WORDS[v]} (${percentOf(edge.measure, 1)} vs ${percentOf(edge.no_skill_rate, 1)}, ${num(edge.sessions) ? `${edge.sessions} ` : ''}${splitWord(edge.split)} sessions, ${edge.layer})` : 'Measured: not measured';
-    const dev = edge && edge.development ? edgeLine(edge.development) : null;
-    const tip = [`${f.label || fam}: ${f.basis} (source: ${f.source}).`,
-      line ? `${edge.group_label || edge.group}: ${edge.measure_name || 'T1 before stop'} ${line}; no-skill = ${edge.no_skill_basis || 'driftless walk'}.${edge.verdict_reason ? ` Verdict: ${VERDICT_WORDS[v]}, ${edge.verdict_reason}.` : ''}` : `Not measured: ${edge?.verdict_reason || 'no study in the repo'}.`,
-      dev ? `Development: ${dev} (${VERDICT_WORDS[edge.development.verdict] || 'not judged'}).` : null,
-      edge && edge.source ? `Study: ${edge.study || ''} · ${edge.source}.` : null,
-      fe.verdict_rule ? `Rule: ${fe.verdict_rule}` : null, rule].filter(Boolean).join('\n');
-    return {...out, state: line ? 'measured' : 'not_measured', basis: f.basis, basisSource: f.source, status: f.status, verdict: v, edge,
-      text, tip, tone: v === 'BELOW_CHANCE' || v === 'AT_CHANCE' ? 'act' : v === 'ABOVE_CHANCE' ? 'info' : 'mute'};
-  }
-  // the family and underlying of a desk row (GET /ideas idea first, then the inbox payload / its backtest-gate verdict)
-  function rowFamily(row, ideasById) {
-    const s = row.src || {};
-    const idea = row.kind === 'waiting' ? (ideasById.get(row.ideaId) || s.idea || {}) : row.kind === 'approaching' ? s : (row.idea || ideasById.get(row.ideaId) || {});
-    const family = idea.family || s.payload?.family || s.payload?.backtest_gate?.family || s.family || null;
-    const c = idea.contract || s.payload?.contract || {};
-    return {family, underlying: c.underlying || idea.symbol || s.payload?.symbol || null};
-  }
 
   // T-1563: GET /monitor?view=desk sends the backtest values that a family's held cards share ONCE (body.backtest_families
   // {family: {backtest_gate, backtest_hold}}); each held card names its family in payload.backtest_family and keeps only
@@ -1196,13 +1128,6 @@
     ended.forEach(r => { if (r.ideaId) taken.add(`idea:${r.ideaId}`); });   // an idea that ended is not waiting for its entry
     rows.push(...entryWaitRows({queueWatch: q?.watch, ideas: o.test ? [] : src.ideas, taken}, tctx), ...ended);
     const reviewRows = watchingRows({picks: src.picks, observed: src.observed}, tctx);   // Desk › Watching
-    // T-870 / T-872: every idea row carries its family's basis and measured edge (new optional field; display only).
-    // Waiting / paper / ended rows carry it when their family is known.
-    for (const row of rows) {
-      if (!['idea', 'waiting', 'approaching', 'ended'].includes(row.kind)) continue;
-      const {family, underlying} = rowFamily(row, ideasById);
-      if (row.kind === 'idea' || family) row.familyEvidence = familyEvidence(family, src.familyEvidence, underlying);
-    }
     markConflicts([...rows, ...reviewRows]);   // T-493: a pick or observed signal still flags a conflicting idea
     // Review › Your closed trades still reads the closed legs (desk-v2 closedRows); they are never desk rows (T-612 Q4)
     const closedLegs = closedRows(m);
@@ -1404,15 +1329,13 @@
     return note ? `${st}: ${note}` : st;
   }
   const ageText = (seconds, now = deskNow ?? Date.now()) => num(seconds) ? F.ageLabel(seconds, now) : 'age unknown';
-  // desk-model.js caseSteps sets the same clock as buildDesk (T-802)
-  function setDeskNow(now) { deskNow = now; }
-  const api = Object.freeze({stamp, paperOnlyOf, SETTINGS, LANES, SECTION_OF, sectionOf, deskVerdict, WATCH_ONLY, verdictText, ASSET_SECTIONS, assetOf, assetSections, FOLDED_BY_DEFAULT, FOLDED_ON_PHONE, tierOfAlert, RETIRED_ALERT_TYPES,
+  const api = Object.freeze({stamp, paperOnlyOf, SETTINGS, LANES, SECTION_OF, sectionOf, deskVerdict, WATCH_ONLY, verdictText, ASSET_SECTIONS, assetOf, assetSections, FOLDED_BY_DEFAULT, tierOfAlert, RETIRED_ALERT_TYPES,
     SERVICE_ALERT_KINDS, serviceKindOf, groupAlerts, rText, premiumFacts,
     hardToExitLine, levelsOfItem, displayName, phaseOf, expiryFacts, positionPriceWord,
-    PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, backtestFigures, pastResults, watchingRows, entryWaitRows, REASON_TEXT, notAlertedReason,
+    PAST_SL, pastStopBeforeEntry, premiumLine, toEntryText, backtestHoldLine, backtestFigures, watchingRows, entryWaitRows, REASON_TEXT, notAlertedReason,
     ideaStage, endedCounts, closedRows, orderLane, OPTION_SYM, FUTURE_SYM, sellMarked, ideaSideOf,
-    INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea, VERDICT_WORDS,
-    familyEvidence, joinBacktestFamilies, joinSharedFacts, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,
-    MONITORING, HHMM_RE, closedReview, kv, decisionNote, ageText, setDeskNow, ideaTimeLabel, indexQuoteOf});
+    INDEX_SPOT_NAMES, INDEX_EXCHANGE, UNDERLYING_ALIAS, indexRoot, newestEntryPerIdea,
+    joinBacktestFamilies, joinSharedFacts, decidedEntriesToday, buildDesk, capFold, floodGroups, marketClosed,
+    MONITORING, HHMM_RE, closedReview, kv, decisionNote, ageText, ideaTimeLabel, indexQuoteOf});
   module.exports = api;
 })();

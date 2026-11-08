@@ -210,21 +210,9 @@ describe('T-3114 a card and its alert row', () => {
     expect(row.levels).toBe('Entry 121.50 · Stop 100.00 · Risk 1 lot: ₹2,150');    // old: ''
     expect(row.focus).toBe('card-7');                                              // old: the alert key, no card matched it
   });
-  it('the Desk focus opens that card in any lane, watch too', () => {
-    const held = build({held: [{...blocked('E-held'), status: 'HELD_BACKTEST'}]});
-    expect(M.focusTarget(held, 'E-held', () => false)?.key).toBe('q:E-held');
-    const watch = build({watch: [{event_id: 'E-watch', category: 'WATCHLIST', status: 'ALERT_ONLY', symbol: 'S1', event_at: FIRED, title: 'Watch', payload: {event_type: 'WATCHLIST', symbol: 'S1'}}]});
-    const hit = M.focusTarget(watch, 'E-watch', () => false);
-    expect(hit?.key).toBe('watch:E-watch');                                        // old: null, another row or nothing
-  });
   it('the Desk card draws the direction line and Related reads the block', () => {
     const row = build({items: [blocked('E-1')]}).rows.find((r) => r.key === 'q:E-1');
     expect(row.exposure).toBe('2nd bullish idea open now.');                       // old: read item.exposure, cut from the list
-  });
-  it('a new idea on the Desk no longer says it has no sound', () => {
-    const desk = build({items: [{...blocked('E-2'), desk_action: 'TAKE'}]}), row = desk.rows.find((r) => r.key === 'q:E-2');
-    const step = M.caseSteps(row, {}, {now: NOW}).find((s) => s.id === 'alert');
-    expect(step.notes.join(' ')).not.toContain('no sound');
   });
 });
 

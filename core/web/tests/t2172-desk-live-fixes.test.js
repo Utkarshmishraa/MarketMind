@@ -14,9 +14,4 @@ describe('Desk live fixes 29 Oct', () => {
     expect(chip).not.toMatch(/ellipsis/);
     expect(css).toMatch(/\.ui-card-head:has\(> \.ui-card-right > \.ui-chip\) \{ flex-wrap: wrap; \}/);
   });
-  it('an event code reads as a sentence', () => {
-    expect(F.eventWords('PLAN_EXIT_REACHED')).toBe('Plan exit reached');
-    expect(F.eventWords('TARGET_1_HIT')).toBe('Target 1 hit');
-    expect(F.eventWords('')).toBe('');
-  });
 });

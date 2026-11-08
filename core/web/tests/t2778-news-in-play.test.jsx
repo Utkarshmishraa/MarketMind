@@ -22,16 +22,13 @@ const src = {session: {mode: 'LIVE', calendar_verified: true}, limits: {},
   monitor: {config: {}, active: [], waiting: [], alerts: [], queue: {items: [NEWS, QUIET], blocked: [], hard_to_exit: [], held: [], notices: [], watch: []}}};
 const desk = M.buildDesk(src, {now: NOW});
 const row = id => desk.rows.find(r => r.ideaId === id);
-const verdictOf = id => M.caseSteps(row(id), src, {now: NOW}).find(s => s.id === 'decision');
 
 describe('T-2778: the advisory Stock in play line', () => {
-  it('a card with news shows the line and the chip; its verdict stays the server one', () => {
+  it('a card with news shows the chip; its verdict stays the server one', () => {
     expect(row('K1').flags).toContain('STOCK IN PLAY');
-    expect(verdictOf('K1').lines).toContainEqual(expect.objectContaining({k: 'News (RESEARCH)', v: LINE}));
     expect(row('K1').desk.reason).toBe(row('N1').desk.reason);
   });
   it('a card without news shows neither', () => {
     expect(row('N1').flags).not.toContain('STOCK IN PLAY');
-    expect(verdictOf('N1').lines.map(l => l.k)).not.toContain('News (RESEARCH)');
   });
 });

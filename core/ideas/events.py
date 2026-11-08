@@ -4,8 +4,8 @@ One stream, ``GET /api/ideas/events`` (SSE), carries two event names (T-2144: th
 ``decision_recorded`` hint retired with the old NIFTY decision engine):
 
 * ``change``: a small invalidation hint ``{type, ids, seq, epoch, at, schema}`` published AFTER the write commits
-  (new_idea, idea_state_changed, inbox_changed, alert_raised, alert_acked, position_changed, nifty_context_recorded,
-  observed_changed).
+  (new_idea, idea_state_changed, inbox_changed, alert_raised, alert_acked, position_changed, quote_freshness_changed,
+  monitor_changed, desk_view_changed).
   It carries no data a page renders: the page re-reads its normal endpoint, so there is no second source of truth.
 * ``resync``: the server could not deliver every event to this client (slow consumer, a Last-Event-ID older than the
   ring buffer or from an earlier process). The client re-reads everything once.
@@ -43,10 +43,8 @@ _RESYNC = object()
 SCHEMA = 1
 CHANGE_TYPES = frozenset({"new_idea", "idea_state_changed", "inbox_changed", "alert_raised", "alert_acked",
                           "position_changed", "quote_freshness_changed",
-                          "nifty_context_recorded",   # T-2144: a NIFTY context was recorded (re-read the card)
                           "monitor_changed",   # T-1380: the /monitor snapshot was rebuilt (re-read it)
-                          "desk_view_changed",   # T-3266: the Desk's one view was rebuilt (re-read it)
-                          "observed_changed"})   # T-2616: an observed signal or its outcome changed (not a price alone)
+                          "desk_view_changed"})   # T-3266: the Desk's one view was rebuilt (re-read it)
 MAX_IDS = 50              # more ids in one change -> ids [] + truncated true (re-read the whole list)
 RING_SIZE = 256           # Last-Event-ID replay window (events, not seconds)
 QUEUE_SIZE = 256          # per-subscriber backlog before it is replaced by one resync

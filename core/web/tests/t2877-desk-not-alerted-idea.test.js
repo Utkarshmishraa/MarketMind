@@ -20,19 +20,10 @@ const NOTIFIED = {...QPOWER, idea_id: 'N1', symbol: 'OTHER', notify: true, silen
 const monitor = {config: {}, active: [], waiting: [], alerts: [], queue: {items: [], blocked: [], hard_to_exit: [], held: [], notices: [], watch: []}};
 const session = {mode: 'LIVE', trading_day: true, calendar_verified: true, schedule: {verified: true, segments: {FO: {continuous: ['09:15', '15:40']}}}};
 
-const desk = ideas => M.buildDesk(M.srcBundle({monitor, ideas, session, limits: {}}), {now: NOW});
+const desk = ideas => M.buildDesk(({monitor, ideas, session, limits: {}}), {now: NOW});
 const watchRows = d => d.lanes.find(l => l.id === 'watch').rows;
 
 describe('an idea the ideas service did not alert is listed, with that reason', () => {
-  it('QPOWER is under Being tested on paper with its one reason, never Ready', () => {
-    const d = desk([QPOWER]);
-    const row = watchRows(d).find(r => r.ideaId === 'Q1');
-    expect(row).toBeTruthy();
-    expect(row.desk).toMatchObject({action: 'WATCH', reason: 'Not alerted: over the session count limit (3)'});
-    expect(row.lvl).toBe('E 1,468.00 · SL 1,345.70 · T1 1,529.10');
-    expect(d.lanes.find(l => l.id === 'decide').rows.some(r => r.ideaId === 'Q1')).toBe(false);
-    expect(M.whyLine(row).text).toMatch(/^Not alerted: over the session count limit/);
-  });
   it('an idea with its own card is not listed twice', () => {
     expect(watchRows(desk([NOTIFIED])).some(r => r.ideaId === 'N1')).toBe(false);   // a notified idea comes with its card
   });

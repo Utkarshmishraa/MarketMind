@@ -26,19 +26,6 @@ function fakeDocument({execResult = true, throws = false} = {}) {
 }
 const run = (text, env) => new Promise(resolve => F.copyPlainText(text, resolve, env));
 
-test('kiteSymbolText: prefix, NBSP, zero-width, BOM, bidi marks and soft hyphens are removed; junk gives ""', () => {
-  assert.equal(F.kiteSymbolText('NFO:NIFTY26O1322550CE'), 'NIFTY26O1322550CE');
-  assert.equal(F.kiteSymbolText(' NIFTY26O1322550CE '), 'NIFTY26O1322550CE');
-  assert.equal(F.kiteSymbolText('﻿NIFTY26O13​22550CE'), 'NIFTY26O1322550CE');
-  assert.equal(F.kiteSymbolText('‎NIFTY26OCT­25000CE⁩'), 'NIFTY26OCT25000CE');
-  assert.equal(F.kiteSymbolText('ＮＩＦＴＹ26OCTFUT'), 'NIFTY26OCTFUT');
-  assert.equal(F.kiteSymbolText('banknifty26oct52000pe'), 'BANKNIFTY26OCT52000PE');
-  assert.equal(F.kiteSymbolText('M&M'), 'M&M');
-  assert.equal(F.kiteSymbolText('NIFTY 13th w OCT 22550 CE'), '');
-  assert.equal(F.kiteSymbolText(null), '');
-  assert.equal(F.kiteSymbolText('<b>x</b>'), '');
-});
-
 test('plain-HTTP LAN page (no secure context): textarea + execCommand copies exactly the symbol', async () => {
   const {doc, copied, children} = fakeDocument();
   assert.equal(await run('NIFTY26O1322550CE', {win: {isSecureContext: false, navigator: {}}, doc}), true);

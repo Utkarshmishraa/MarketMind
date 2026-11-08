@@ -1,92 +1,12 @@
-// T-1564 conditional Desk reads and T-1563 held-card family join: fake timers, a fake ETag server, SIMULATED payloads
-// (never market evidence). Old code: the poller sent no If-None-Match (cache 'no-store' only), so the 304 test fails;
-// desk-model had no joinBacktestFamilies, so a held card of the new body lost its family's backtest values.
+// T-1563 held-card family join, SIMULATED payloads (never market evidence). Old code: desk-model had no
+// joinBacktestFamilies, so a held card of the new body lost its family's backtest values. (T-3266: the old Desk poller and
+// its ETag tests went with it; the one conditional read is lib/get-json.js, tests/t1564-get-json-etag.test.js.)
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
 const dash = path.join(__dirname, '../web/lib/desk-logic');
-const {create} = require(path.join(dash, 'desk-poll.js'));
 require(path.join(dash, 'desk-format.js'));
 const M = require(path.join(dash, 'desk-model.js'));
-
-const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
-// a server whose body changes only on write(); it answers 304 to an If-None-Match naming the current tag
-function server() {
-  let version = 1, now = 0, seq = 0;
-  const timers = new Map(), sent = [];
-  const body = () => ({version, as_of: '2026-10-23T11:00:00+05:30',
-    items: [{event_id: 'e1', quote_display: {state: 'LIVE', ltp: 100, as_of: '2026-10-23T05:29:00.000Z'}}]});
-  const fetch = async (url, init) => {
-    const inm = init && init.headers ? init.headers['If-None-Match'] : undefined;
-    sent.push({url, inm, cache: init && init.cache});
-    const tag = `"inbox-v${version}"`;
-    if (inm === tag) return {ok: false, status: 304, headers: {get: k => (k.toLowerCase() === 'etag' ? tag : null)}, json: async () => { throw new Error('no body on 304'); }};
-    const b = body();
-    return {ok: true, status: 200, headers: {get: k => (k.toLowerCase() === 'etag' ? tag : null)}, json: async () => b};
-  };
-  const env = {document: {hidden: false, addEventListener() {}}, fetch,
-    setTimeout: (fn, ms) => { const id = ++seq; timers.set(id, {fn, at: now + ms}); return id; }, clearTimeout: id => timers.delete(id)};
-  async function advance(ms) {
-    const end = now + ms;
-    for (;;) {
-      await flush();
-      const due = [...timers.entries()].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
-      if (!due) break;
-      now = due[1].at; timers.delete(due[0]); due[1].fn();
-    }
-    now = end; await flush();
-  }
-  return {poll: create(env), sent, advance, write: () => { version += 1; }};
-}
-
-test('the poller sends the last ETag and a 304 hands subscribers the same body again', async () => {
-  const s = server();
-  const got = [];
-  s.poll.subscribe('/api/ideas/inbox?mode=live&limit=200', 60000, d => got.push(d));
-  await s.advance(0);
-  assert.equal(s.sent[0].inm, undefined, 'the first read has no validator');
-  assert.equal(s.sent[0].cache, 'no-store', 'the browser cache stays out of it');
-  await s.advance(60000);
-  assert.equal(s.sent[1].inm, '"inbox-v1"', 'the repeat names the last ETag');
-  assert.equal(got.length, 2, 'a 304 is a successful load (no error, no gap)');
-  assert.strictEqual(got[1], got[0], 'a 304 reuses the last body as it is');
-  assert.equal(s.poll.stats()['/api/ideas/inbox?mode=live&limit=200'].notModified, 1);
-});
-
-test('after a write the server answers 200 and the new body replaces the kept one', async () => {
-  const s = server();
-  const got = [];
-  s.poll.subscribe('/api/ideas/list?limit=400', 60000, d => got.push(d));
-  await s.advance(0);
-  s.write();
-  await s.advance(60000);
-  assert.equal(got[1].version, 2);
-  await s.advance(60000);
-  assert.equal(s.sent[2].inm, '"inbox-v2"', 'the new ETag is the one sent next');
-  assert.strictEqual(got[2], got[1]);
-});
-
-test('getJson is the conditional read custom loaders use (alerts history with its date)', async () => {
-  const s = server();
-  const a = await s.poll.getJson('/api/ideas/alerts/history?date=2026-10-23');
-  const b = await s.poll.getJson('/api/ideas/alerts/history?date=2026-10-23');
-  assert.equal(s.sent[1].inm, '"inbox-v1"');
-  assert.strictEqual(b, a);
-});
-
-test('no stale display: on a reused body the quote age still counts up from its own timestamp', async () => {
-  const s = server();
-  const got = [];
-  s.poll.subscribe('/api/ideas/inbox?mode=live&limit=200', 60000, d => got.push(d));
-  await s.advance(0);
-  await s.advance(60000);
-  assert.strictEqual(got[1], got[0]);
-  const item = got[1].items[0];
-  const t0 = Date.parse('2026-10-23T05:30:00.000Z');
-  const first = M.premiumFacts(item, t0).ageS, later = M.premiumFacts(item, t0 + 60000).ageS;
-  assert.equal(first, 60);
-  assert.equal(later, 120, 'one minute later the same body reads one minute older');
-});
 
 // T-1563: the server's family map (ideas/router.py backtest_families) and the Desk's join
 const gateFull = {verdict: 'HOLD', code: 'UNPROVEN_FAMILY', reason: 'STAGED_BREAKDOWN is UNPROVEN (class UNPROVEN)', mode: 'enforce_negative',

@@ -37,12 +37,3 @@ test('a newly arrived alert lands on top and the cards below keep their order', 
   assert.equal(after[0], 'NEW');
 });
 
-test('Hard to exit placement is sticky: the opposite verdict must hold for 2 refreshes', () => {
-  const st = new Map(), k = 'q:1';
-  assert.equal(M.stickyVerdict(st, k, true, 1), true);    // first seen: shown as it is
-  assert.equal(M.stickyVerdict(st, k, false, 2), true);   // one flip: no move
-  assert.equal(M.stickyVerdict(st, k, true, 3), true);    // flipped back: still no move
-  assert.equal(M.stickyVerdict(st, k, false, 4), true);   // flip 1 of 2
-  assert.equal(M.stickyVerdict(st, k, false, 4), true);   // same refresh rendered again: no new evidence
-  assert.equal(M.stickyVerdict(st, k, false, 5), false);  // held for 2 refreshes: moves
-});

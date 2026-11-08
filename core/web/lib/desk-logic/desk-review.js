@@ -12,16 +12,10 @@
     {id: 'quiet', title: 'Why no alert', blurb: 'Per idea family: ideas found, alerts that reached you, what held the rest back and the backtest gate. Read-only.'},
     {id: 'alerts', title: 'Alert history', blurb: 'Every alert today, including grouped, capped and snoozed ones. CSV for study.'},
   ]);
-  // T-1281 / T-1923: the three remaining Review views stay on the Desk. Moved sections live on their destination pages;
-  // tests/t1281-desk-review-homes.test.js guards both the three-item menu and its homes.
-  const HOMES = Object.freeze({
-    today: 'KEEP', quiet: 'KEEP', alerts: 'KEEP',
-  });
   const isNum = v => typeof v === 'number' && Number.isFinite(v);
   // T-2507 wave 1 (audit M5): the shared number formats (lib/ui-core/money.js: half up and binary-safe, 262.725 -> 262.73;
   // the true minus sign; "—" for a missing value), no local copies
   const {sentenceMoney, signedNumber, percentOf} = require('../ui-core/money.js');
-  const {sessionStep} = require('../market-calendar.js');
   const {alertChartHref} = require('../alert-chart-link.js');   // Part 9: the one alert -> Charts link
   // T-2642 Part 8: TEST rows are recorded sessions replayed: the one vocabulary's label (lib/ui-core/provenance.js)
   const {provenanceLabel} = require('../ui-core/provenance.js');
@@ -385,12 +379,5 @@
 
   const VIEWS = {outcomesView, quietView, dayStoryView, flawsView, candidatesView, CANDIDATE_TEXT, alertsView, alertsCsvHref,
     watchingView, testDayView, testDaySteps, testDayLatest, testDayNoRun, testDayFirstStep, testDayEmpty, testDayBanner, TEST_DAY_TEXT};
-  // T-2507: `?review=alerts|today` (the alert rail's "see all", the Dashboard's "Ideas today") opens the Review on that
-  // section; the id or null
-  function sectionFromSearch(search) {
-    let id = null;
-    try { id = new URLSearchParams(String(search || '')).get('review'); } catch { id = null; }
-    return SECTIONS.some(s => s.id === id) ? id : null;
-  }
-  module.exports = {SECTIONS, HOMES, sectionFromSearch, momentHref, spanText, outcomeExitLines, counterfactualSummary, ...VIEWS};
+  module.exports = {SECTIONS, momentHref, spanText, outcomeExitLines, counterfactualSummary, ...VIEWS};
 })();

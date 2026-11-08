@@ -92,15 +92,6 @@ describe('T-2009 the Desk list in two sections, Options then Stocks (equity)', (
     expect([row.segment, row.exchange]).toEqual(['STOCK', 'NSE']);
   });
 
-  it('j / k and the default selection follow the screen: every Options lane, then every Stocks lane', () => {
-    const desk = R.buildDesk(MIXED, {now: NOW});
-    const keys = M.viewRows(desk, M.laneOrder()).map(r => r.key);
-    const firstStock = keys.findIndex(k => R.assetOf(desk.lanes.flatMap(l => l.rows).find(r => r.key === k)) === 'stock');
-    expect(keys.slice(firstStock).every(k => R.assetOf(desk.lanes.flatMap(l => l.rows).find(r => r.key === k)) === 'stock')).toBe(true);
-    const lastOption = keys[firstStock - 1];
-    expect(M.neighbour(desk, lastOption, 1, M.laneOrder())).toBe(keys[firstStock]);
-    expect(M.defaultSelection({...desk, criticalRows: []})).toBe('pos:P1');
-  });
 });
 
 describe('T-2009 every lane lists its cards newest trigger time first', () => {
@@ -124,18 +115,6 @@ describe('T-2009 every lane lists its cards newest trigger time first', () => {
     next.monitor.queue.items.push(optionCard('I-O3', 'FINNIFTY', '11:41'));
     const opts = lane(R.buildDesk(next, {now: NOW}), 'decide').rows.filter(r => R.assetOf(r) === 'option').map(r => r.ideaId);
     expect(opts).toEqual(['I-O3', 'I-O2', 'I-O1']);
-  });
-});
-
-describe('T-2111 Done today (was Finished) is the one folded footer lane; Take with care is gone', () => {
-  it('is last in the lanes, folds by default, and no phase order names care or entry', () => {
-    expect(R.LANES.at(-1).id).toBe('done');
-    expect(R.LANES.at(-1).footer).toBe(true);
-    expect(M.FOLDED_BY_DEFAULT).toEqual(['watch', 'done']);   // owner 5 Nov: the paper line starts folded
-    expect(M.FOOTER_SHORT).toEqual({done: 'Done today', watch: 'Being tested on paper'});
-    const order = require('../../config/ui/order.json').desk;
-    for (const phase of Object.keys(order)) expect(order[phase]).not.toEqual(expect.arrayContaining(['care']));
-    for (const phase of Object.keys(order)) expect(order[phase]).not.toEqual(expect.arrayContaining(['entry']));
   });
 });
 

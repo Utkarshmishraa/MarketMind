@@ -53,11 +53,3 @@ test('server Desk checks replace the browser derivation and carry the service id
   assert.deepEqual(fx.classify({now: NOW, alerts: [], active: stale, derived: []}).filter(e => e.source === 'derived'), []);
 });
 
-test('the desk CRITICAL line and the alerts-fx line merge by the shared alert id (one line, one acknowledgement)', () => {
-  const a = row();
-  const ctx = {fired: new Set(), acked: () => false, quiet: false, flood: false, reduced: false, muted: false, soundReady: true};
-  const lines = fx.plan(fx.classify({now: NOW, alerts: [a], active}), ctx).filter(e => e.banner);
-  const [g] = M.groupAlerts([a], 300);
-  const m = fx.mergeAlertLines(lines, [{id: g.id, ids: g.ids, type: a.event_type, positionId: 'P-other', ideaId: '', at: 0}]);
-  assert.deepEqual([...m.hidden], [AID]);
-});

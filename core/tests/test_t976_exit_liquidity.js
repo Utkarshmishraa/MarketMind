@@ -35,27 +35,6 @@ const src = (queue, active = [], limits = {}) => ({session: {mode: 'LIVE', calen
   monitor: {version: 'v1', view: 'desk', config: {}, alerts_policy: {enabled: false}, active, waiting: [], alerts: [],
     queue: {items: [], blocked: [], held: [], watch: [], ...queue}}});
 
-test('T-2111: a THIN card is Watch only with the server reason and keeps the hard-to-exit warning', () => {
-  const thinWatch = {...thinCard, desk_action: 'WATCH', watch_reason: 'Spread too wide: 3.49 % (max 2 %)'};
-  const d = M.buildDesk(src({blocked: [thinWatch]}, [], GATE), {now: NOW});
-  const row = d.byKey.get('q:THIN1');
-  assert.ok(row);
-  assert.equal(row.chip.text, 'GATE BLOCK');
-  assert.equal(row.lane, 'approve');
-  assert.equal(row.approvable, false, 'old code: approvable with a written reason (Take with care)');
-  assert.equal(row.approval.mode, 'none');
-  assert.ok(row.flags.includes('HARD TO EXIT'));
-  assert.equal(row.hardToExit, thinLine, 'old code read item.watch_only only (the server sent THIN cards in queue.watch_only)');
-  assert.equal(row.approval.reason, 'Being tested on paper: Spread too wide: 3.49 % (max 2 %).');
-  assert.equal(M.sectionOf(row), 'watch');
-  const steps = M.caseSteps(row, src({blocked: [thinWatch]}, [], GATE), {now: NOW});
-  const ev = JSON.stringify(steps.find(s => s.id === 'evidence'));
-  assert.match(ev, /Hard to exit/);
-  assert.match(ev, /Exit bid.*2\.25 · as of 10:54/);
-  assert.match(ev, /Last trade.*11 min ago at 10:44 · as of 10:54/);
-  assert.match(JSON.stringify(steps.find(s => s.id === 'decision')), /Spread too wide: 3\.49 %/);
-});
-
 test('a NO_QUOTE card stays BLOCKED and Watch only; an OK card carries no hard-to-exit flag', () => {
   const noQuote = card('NQ0', {blocked_by: ['LIQUIDITY_NO_QUOTE'], liquidity: {verdict: 'NO_QUOTE', reasons: ['no live quote']},
     desk_action: 'WATCH', watch_reason: 'No live quote: no live quote'});
@@ -66,11 +45,6 @@ test('a NO_QUOTE card stays BLOCKED and Watch only; an OK card carries no hard-t
   assert.equal(nq.approval.reason, 'Being tested on paper: No live quote: no live quote.');
   const ok = d.byKey.get('q:OK0');
   assert.ok(!ok.flags.includes('HARD TO EXIT') && !ok.hardToExit);
-});
-
-test('missing exit facts read UNAVAILABLE with the server reason', () => {
-  const lines = M.exitFactLines([{key: 'minutes_since_last_trade', label: 'Since the last trade', value: null, state: 'UNAVAILABLE', reason: 'the quote (source KITE_WS_LIVE) carries no last-trade time'}]);
-  assert.deepEqual(lines, [{label: 'Last trade', full: 'Since the last trade', text: 'UNAVAILABLE: the quote (source KITE_WS_LIVE) carries no last-trade time', tone: 'act'}]);
 });
 
 test('an open option leg (the Charts rail line) shows its exit at the fresh best bid', () => {

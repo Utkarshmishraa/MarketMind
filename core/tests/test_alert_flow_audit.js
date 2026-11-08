@@ -41,37 +41,3 @@ test('the notice rule follows the server even without the limits list, and a rea
   assert.equal(desk.byKey.get('q:N1').approvable, true);
 });
 
-test('a second CRITICAL event whose siren was coalesced still gets its own repeats', () => {
-  const eff = {severity: 'critical', sound: 'siren', repeat: {every_s: 20, times: 3}};
-  const coalesced = fx.armRepeats({plays: 0, nextRepeat: 0}, eff, false, 1000);
-  assert.equal(coalesced.plays, 1);                          // old code: plays 0 -> the repeat loop never started
-  assert.equal(coalesced.nextRepeat, 1000 + 20000);
-  const played = fx.armRepeats({plays: 0, nextRepeat: 0}, eff, true, 1000);
-  assert.deepEqual([played.plays, played.nextRepeat], [1, 21000]);
-  const soft = fx.armRepeats({plays: 0, nextRepeat: 0}, {severity: 'good', sound: 'coins', repeat: null}, false, 1000);
-  assert.deepEqual([soft.plays, soft.nextRepeat], [0, 0]);   // a non-critical sound that did not play is not re-armed
-  // the two-STOP case end to end on the pure parts: the first siren opens the window, the second is coalesced away ...
-  const s = {};
-  assert.equal(fx.coalesce(s, 0, 'siren'), true);
-  assert.equal(fx.coalesce(s, 2000, 'siren'), false);
-});
-
-test('contract refusals are named on the desk silenced line', () => {
-  const line = M.silencedLine({by_segment: {FNO: {shown: 3, silenced: 1, by_reason: {contract_expired: 1}}}}, 'FNO', {});
-  assert.match(line[0].text, /1 contract already expired/);
-});
-
-test('entries kept out of the inbox are listed one by one with their rule, per segment, with the remainder counted', () => {
-  const silenced = {total: 3, items: [
-    {event_id: 'e1', type: 'NEW_IDEA', segment: 'STOCK', at: '2026-10-13T09:45:00+05:30', reason: 'min_score', label: 'INOXWIND'},
-    {event_id: 'e2', type: 'IDEA', segment: 'FNO', at: '2026-10-13T09:50:00+05:30', reason: 'duplicate_option', label: 'AXISBANK OCT 1230 CE'}]};
-  const all = M.keptForReview(silenced, 'ALL');
-  assert.equal(all.rows.length, 2);
-  assert.equal(all.more, 1);
-  assert.match(all.rows[0].text, /09:45 · New Idea · INOXWIND — score below the minimum/i);
-  assert.deepEqual(M.keptForReview(silenced, 'FNO').rows.map(r => r.key), ['e2']);
-  assert.deepEqual(M.keptForReview(null, 'ALL'), {rows: [], more: 0});
-  // T-1348: the header day line's why? lists them for every segment (desk tabs are gone)
-  const model = fs.readFileSync(path.join(dash, 'desk-model.js'), 'utf8');
-  assert.match(model, /kept: keptForReview\(monitor\?\.silenced, 'ALL'\)/);
-});

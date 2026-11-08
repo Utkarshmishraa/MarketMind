@@ -57,14 +57,13 @@ def fixed_clock():
         yield clock
 
 
-def _source(tmp_path, monkeypatch, bars, market=None, published=None):
+def _source(tmp_path, monkeypatch, bars, market=None):
     async def read_candles(token, interval, start, end, **kw):
         return [b for b in bars if start <= b.open_time and b.close_time <= end]
     monkeypatch.setattr(bar_source, "read_candles", read_candles)
     repo = Repository(tmp_path / "decisions.db")
     repo.initialize()
-    source = ncs.NiftyContextSource(SimpleSettings(), repo, market or _Market(),
-                                    publish=(published.append if published is not None else None))
+    source = ncs.NiftyContextSource(SimpleSettings(), repo, market or _Market())
     return source, repo
 
 
@@ -103,8 +102,7 @@ def test_spot_observation_reads_nifty_from_the_index_strip():
 # ── the producer ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_refresh_records_the_context_and_the_live_regime(tmp_path, monkeypatch, fixed_clock):
-    published: list = []
-    source, repo = _source(tmp_path, monkeypatch, _bars(NOW, 400), published=published)
+    source, repo = _source(tmp_path, monkeypatch, _bars(NOW, 400))
     context = asyncio.run(source.refresh())
     assert context["kind"] == nc.KIND and context["information_only"] is True and context["entry_alerts"] is False
     assert context["as_of"] == NOW.isoformat()
@@ -120,7 +118,6 @@ def test_refresh_records_the_context_and_the_live_regime(tmp_path, monkeypatch, 
     assert repo.nifty_contexts_for_date("2026-10-14") == [repo.latest_nifty_context()]
     regime = repo.latest_regime_snapshot("NIFTY")
     assert regime["regime"] == context["summary"]["regime"] and regime["breadth_signal"] == "UNAVAILABLE"
-    assert published == [context]
 
 
 def test_a_failed_bar_read_records_nothing(tmp_path, monkeypatch, fixed_clock):

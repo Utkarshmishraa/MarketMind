@@ -14,11 +14,9 @@ describe('R11-11 Desk words without ids', () => {
       expect(code(file)).not.toMatch(/\b(T|R|D|AT|KT)-\d{1,4}\b/);
     });
   }
-  it('the meaning stays: advisory, nothing blocked, first-fired order, no personal 1R', () => {
+  // T-3266: the sizing-source, ended-today and R-help words went with the old Desk's case file; the advisory limit stays
+  it('the meaning stays: advisory, nothing blocked', () => {
     const all = files.map(code).join('\n');
-    expect(all).toMatch(/information only, nothing is blocked\./);
-    expect(all).toMatch(/in the time order it first fired\./);
     expect(all).toMatch(/advisory only: nothing is blocked, gated or changed\./);
-    expect(all).toMatch(/no personal 1R exists\)/);
   });
 });

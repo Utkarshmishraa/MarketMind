@@ -21,10 +21,6 @@ const DAY = { date: '2026-10-29', trades: 2, open_legs: 1, realised: 8284.25, un
 const monitor = { as_of: '2026-10-29T09:30:05+00:00', closed_today: { day: DAY, items: [] } };
 
 describe('T-2260 day net on the broker basis, every reader', () => {
-  it('the Desk strip reads the day net', () => {
-    const sf = M.stripFacts({ monitor }, Date.parse('2026-10-29T09:31:00+00:00'), 'live');
-    expect([sf.realised, sf.unrealised]).toEqual([9574.5, -7150]);
-  });
 
   it('the Trades realised / gross tiles are since entry minus charges paid today; unknown stays unknown with its reason', () => {
     // live 29 Oct shape: a carried leg closed today (+11,108.50 from its average, +6,584.50 from yesterday's close) and

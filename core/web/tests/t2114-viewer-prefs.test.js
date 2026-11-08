@@ -27,12 +27,6 @@ describe('T-2114 folds are remembered per viewer', () => {
     const junk = memory(); junk.setItem(FOLD_KEY, '{not json');
     expect(readFold(junk, 'trades', 'lane-open', true)).toBe(true);
   });
-  it('Desk defaults: My trades and Ready to take open; Finished folded; on a phone Watch only folded too', () => {
-    expect(M.FOLDED_BY_DEFAULT).toEqual(['watch', 'done']);   // owner 5 Nov: the paper line starts folded
-    expect(M.FOLDED_ON_PHONE).toEqual(['watch', 'done']);
-    for (const list of [M.FOLDED_BY_DEFAULT, M.FOLDED_ON_PHONE]) expect(list).not.toContain('active');
-    expect(M.FOLDED_ON_PHONE).not.toContain('decide');
-  });
   it('the newest time of a folded list is the latest readable one', () => {
     expect(newestTime(['2026-10-29T04:00:00Z', null, '2026-10-29T05:30:00Z', 'nonsense'])).toBe(Date.parse('2026-10-29T05:30:00Z'));
     expect(newestTime([1761714000])).toBe(1761714000 * 1000);

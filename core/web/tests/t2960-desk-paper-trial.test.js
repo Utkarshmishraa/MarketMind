@@ -16,7 +16,7 @@ const TRIAL = {idea_id: 'TR1', symbol: 'NIFTY', kind: 'OPTION', family: 'TRIAL_N
   events: [{event_id: 'TE1', type: 'NEW_IDEA', at: '2026-11-06T10:30:00+05:30', price: 100}], approval: {inbox_status: null, approved: false}};
 const monitor = {config: {}, active: [], waiting: [], alerts: [], queue: {items: [], blocked: [], hard_to_exit: [], held: [], notices: [], watch: []}};
 const session = {mode: 'LIVE', trading_day: true, calendar_verified: true, schedule: {verified: true, segments: {FO: {continuous: ['09:15', '15:40']}}}};
-const desk = ideas => M.buildDesk(M.srcBundle({monitor, ideas, session, limits: {}}), {now: NOW});
+const desk = ideas => M.buildDesk(({monitor, ideas, session, limits: {}}), {now: NOW});
 
 describe('a forward paper trial idea on the Desk', () => {
   it('is Being tested on paper with its trial and never Ready', () => {

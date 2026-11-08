@@ -58,23 +58,6 @@ describe('T-2111 the wording on each card', () => {
     expect(row.approval.mode).toBe('approve');
     expect(row.chip.text).toBe('READY TO TAKE');
   });
-  it('a WATCH card: "Not takeable now" and its one reason, no buy word, no Approve', () => {
-    for (const key of ['q:E-W1', 'q:E-H1']) {
-      const row = desk.byKey.get(key);
-      const v = M.rowView(row, null, false);
-      expect(v.watch).toMatch(/^Being tested on paper · /);
-      expect(v.take).toBeNull();
-      expect(row.approvable).toBe(false);
-      expect(row.approval.mode).toBe('none');
-      expect([v.line2, row.sub, row.side, v.watch, v.paper].join(' ')).not.toMatch(/\bbuy\b/i);
-      const decision = M.caseSteps(row, src, {now: NOW}).find(s => s.id === 'decision');
-      expect((decision.actions || []).map(a => a.id)).not.toEqual(expect.arrayContaining(['approve']));
-      expect((decision.actions || []).map(a => a.id)).not.toEqual(expect.arrayContaining(['override']));
-    }
-    expect(M.rowView(desk.byKey.get('q:E-W1'), null, false).watch).toBe('Being tested on paper · Entry not triggered: wait for 121.68');
-    expect(M.rowView(desk.byKey.get('q:E-H1'), null, false).watch).toBe('Being tested on paper · Backtest loses: −₹380/lot after costs');
-    expect(desk.byKey.get('q:E-W1').side).toBe('CE · bullish');
-  });
   it('T-2112: a watched card shows its paper line, labelled paper; a TAKE card shows none', () => {
     expect(M.rowView(desk.byKey.get('q:E-H1'), null, false).paper).toBe(HELD.paper);
     expect(M.rowView(desk.byKey.get('q:E-H1'), null, false).paper).toMatch(/\(paper\)/);

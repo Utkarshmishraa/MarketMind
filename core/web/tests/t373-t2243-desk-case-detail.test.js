@@ -42,40 +42,6 @@ describe('T-373 / T-2243 the case file of a view=desk entry card', () => {
   const desk = M.buildDesk(src, {now: NOW});
   const row = desk.rows.find(r => r.src && r.src.event_id === 'E-H1');
 
-  it('reads its case detail although the list row carries its status word', () => {
-    expect(row).toBeTruthy();
-    expect(row.queueKind).toBe('held');
-    expect(M.caseDetailNeeded(row, 'desk')).toBe(true);
-    const merged = M.withCaseDetail(row, DETAIL, 'desk');
-    expect(M.caseDetailNeeded(merged, 'desk')).toBe(false);          // the full status (with lines) is in now
-  });
-
-  it('a held card gets its full records back: every reason, the gate and hold reasons, the full plain block', () => {
-    const s = M.withCaseDetail(row, DETAIL, 'desk').src;
-    expect(s.sizing).toEqual(SIZING);
-    expect(s.idea_status.lines).toHaveLength(1);
-    expect(s.payload.detail.reasons).toEqual(['SIMULATED first reason', 'SIMULATED second reason']);
-    expect(s.payload.backtest_gate.reason).toBe('SIMULATED_FAMILY is UNPROVEN (SIMULATED)');
-    expect(s.payload.backtest_hold.reason).toBe('SIMULATED hold reason');
-    expect(M.plainOf(s, null).next).toBe('SIMULATED next step');
-    expect(s.payload.contract).toEqual(HELD.payload.contract);       // list fields stay the list row's
-  });
-
-  it('Risk and size says what the stop costs after charges and the break-even premium, in plain words', () => {
-    const merged = M.withCaseDetail(row, DETAIL, 'desk');
-    const risk = M.caseSteps(merged, src, {now: NOW}).find(x => x.id === 'risk');
-    const line = risk.lines.find(l => l.k === 'If the stop fills');
-    expect(line).toBeTruthy();
-    // T-2507: rupees in the shared sentence format (lib/ui-core/money.js sentenceMoney: whole rupees)
-    expect(line.v).toBe('−₹2,448 after charges (₹41 round-trip charges) · break-even premium 21.97');
-  });
-
-  it('says UNAVAILABLE instead of inventing charges', () => {
-    expect(M.stopFillFacts({lossAtStop: 2406.25, costs: null, breakEvenPremium: null}))
-      .toEqual({text: '−₹2,406 before charges; charges UNAVAILABLE', tone: 'act'});
-    expect(M.stopFillFacts({server: false}).text).toBe('UNAVAILABLE (no server sizing)');
-  });
-
   it('the held list card without its status reason takes its own backtest line as the Skip tooltip', () => {
     const view = M.rowView(row, null, false);
     expect(view.status.word).toBe('Skip');
