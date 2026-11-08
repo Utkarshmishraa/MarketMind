@@ -1,0 +1,156 @@
+"""The options alert lane inside the live ideas service: one task per 1-minute close, one at a time, and the
+``LaneDeps`` built from what the service already reads (types.py). The service holds one ``LiveLane`` and calls
+``start(at)`` from its worker at every close (IdeasService.start_option_lane); nothing here changes another lane.
+
+Reads: the catalogue and the bar cache (``service.catalogue`` / ``service._prefetch``: the collector's stream for every
+F&O underlying, a gap one history read), the evening list (the paper-ledger file, read only), the stored day candles
+(the previous session's high and low), the waiting option-quote read (liquidity.prefetch_contract_quotes: the stream
+first, REST for the rest) and the My strategies rows (my_strategies.scan, unchanged). Writes: record.StoreRecorder.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import date, datetime, timedelta
+
+import shared.session
+from ideas import clock as clk
+from ideas.clock import IST
+from ideas.ideas import liquidity, my_strategies
+from ideas.ideas.index_targets import index_targets
+from ideas.ideas.option_lane import record, runner
+from ideas.ideas.option_lane.fire import listed_roots
+from ideas.ideas.option_lane.types import LaneDeps
+from shared.contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
+
+_log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
+# technical bounds, no trading value: how long the evening-list read is reused (a morning rebuild is seen within it)
+# and how long one close's bar reads may take (inside the 10 s alert target)
+LIST_TTL_S = 120.0
+BARS_S = 4.0
+
+
+class LiveLane:
+    def __init__(self, service) -> None:
+        self.service = service
+        self.task: asyncio.Future | None = None
+        self.pending: dict = {}            # trigger id -> trigger whose price read is retried on the next close
+        self._list: tuple | None = None    # (day, read at, the evening list body)
+        self._prev: tuple | None = None    # ((day, roots), {root: (high, low)})
+        self._seen: dict = {}              # My strategies: (family, symbol) -> last candle close judged today
+        self._warm: set = set()            # My strategies: (day, token) whose closed sessions' bars are held
+        self._warmed_day: date | None = None
+
+    def start(self, at: datetime) -> asyncio.Future | None:
+        """Run the lane for the close before ``at``; a run still going is left to finish (the next close carries on).
+        A failure is logged and shown in the service state; it never stops the worker."""
+        if self.task is not None and not self.task.done():
+            return None
+
+        async def run() -> None:
+            try:
+                results = await runner.run_bar_close(at, await self.deps())
+                self.service.state["option_lane"] = runner.summary(at, results)
+            except Exception as exc:   # noqa: BLE001 - this close does nothing, the next close carries on
+                self.service.state["option_lane"] = {"at": at.isoformat(),
+                                                     "state": f"failed: {type(exc).__name__}: {exc}"[:300]}
+                _log.warning("option_lane_close_failed error=%s", type(exc).__name__, exc_info=True)
+        self.task = asyncio.ensure_future(run())
+        return self.task
+
+    async def deps(self) -> LaneDeps:
+        svc = self.service
+        tokens, contracts = await svc.catalogue()
+        roots = [r for r in INDEX_SPOT_NAMES if r == "NIFTY" or contracts.get(r)]
+        targets, _skipped = index_targets({"index_targets": roots})
+        return LaneDeps(params=svc.params(), tokens=tokens, contracts=contracts,
+                        index_tokens={t.root: t.token for t in targets}, bars=self.bars,
+                        quote_reader=liquidity.prefetch_contract_quotes, watchlist=self.watchlist,
+                        prev_levels=self.prev_levels, signals=lambda at: self.signals(at, tokens, contracts),
+                        clock=svc.clock, monotonic=clk.monotonic, recorder=record.StoreRecorder(svc.store),
+                        schedule=getattr(svc.sessions, "schedule", None), pending=self.pending)
+
+    async def bars(self, token: int, interval: str, since: datetime) -> list:
+        svc = self.service
+        await svc._prefetch([(token, interval, since)], svc.clock(), True, clk.monotonic() + BARS_S)
+        return svc.cache.bars(token, interval, since)
+
+    def watchlist(self, day: date) -> dict | None:
+        """The evening list for ``day``, read again at most every LIST_TTL_S; unreadable: no list (said in the log)."""
+        memo = self._list
+        if memo is not None and memo[0] == day and clk.monotonic() - memo[1] < LIST_TTL_S:
+            return memo[2]
+        from ideas import tomorrow_watchlist_read
+        from ideas.paper_ledger import PaperLedger, ledger_path
+        try:
+            row = tomorrow_watchlist_read.read(PaperLedger(ledger_path(self.service.store.database_path)), day.isoformat())
+        except Exception as exc:  # noqa: BLE001 - the index rows and My strategies still run
+            _log.warning("option_lane_watchlist_unreadable session=%s error=%s", day, type(exc).__name__)
+            row = None
+        body = row["body"] if row else None
+        self._list = (day, clk.monotonic(), body)
+        return body
+
+    def prev_levels(self, day: date, roots: tuple) -> dict[str, tuple[float, float]]:
+        """{root: (high, low)} of the session before ``day`` from the stored day candles (once a day)."""
+        if self._prev is not None and self._prev[0] == (day, roots):
+            return self._prev[1]
+        prev = shared.session.previous_session(day)
+        keys = {root: INDEX_DAILY_KEYS[root] for root in roots if root in INDEX_DAILY_KEYS}
+        stored = self.service.store.daily_bars_since(sorted(set(keys.values())), prev)
+        out = {}
+        for root, key in keys.items():
+            bar = next((b for b in stored.get(key) or [] if b.session == prev), None)
+            if bar is not None:
+                out[root] = (float(bar.high), float(bar.low))
+        self._prev = ((day, roots), out)
+        return out
+
+    async def signals(self, at: datetime, tokens: dict, contracts: dict) -> list[dict]:
+        """The My strategies signals of the candles closed by ``at`` (my_strategies.scan, unchanged): only in the minutes
+        after a live setup's candle closed (my_strategies.due), and once a session to warm its indicators."""
+        svc = self.service
+        settings = my_strategies.load()
+        day = at.astimezone(IST).date()
+        live = settings.live()
+        if not live or (not my_strategies.due(settings, at) and self._warmed_day == day):
+            return []
+        session_start = shared.session.fetch_start(day)
+        index_list, _ = index_targets({"index_targets": list(settings.index_roots)})
+        roots = listed_roots(contracts, day)   # an underlying with no contract listed today is never scanned
+        indexes = {t.root: t.token for t in index_list if t.root in roots}
+        wanted = [(root, token, True) for root, token in indexes.items()]
+        if any(s.universe not in ("index", "other_index", "NIFTY", "BANKNIFTY") for s in live):
+            listed = None if any(s.watchlist is None for s in live) else frozenset().union(*(s.watchlist for s in live))
+            wanted += [(s, tokens[s], False) for s in sorted(roots) if s in tokens and s not in indexes
+                       and (listed is None or s.upper() in listed)]
+        warm_from = shared.session.fetch_start(day - timedelta(days=settings.warm_days))
+        cold = [token for _, token, _ in wanted if (day, token) not in self._warm]
+        deadline = clk.monotonic() + BARS_S
+        ok = await svc._prefetch([(token, "15m", warm_from) for token in cold], at, False, deadline)
+        self._warm.update((day, token) for token, got in zip(cold, ok) if got)
+        self._warmed_day = day
+        newest = max((c for c in (my_strategies.latest_close(s.minutes, at) for s in live) if c is not None), default=None)
+
+        def behind(token: int) -> bool:
+            held = svc.cache.bars(token, "1m", session_start)
+            return newest is not None and (not held or held[-1].ts + timedelta(minutes=1) < newest)
+        await svc._prefetch([(token, "1m", session_start) for _, token, _ in wanted if behind(token)], at, True, deadline)
+        nifty_token = indexes.get("NIFTY")
+        nifty = svc.cache.bars(nifty_token, "1m", session_start) if nifty_token is not None else None
+        trend = any(s.config["extras"]["day_week_trend"]["enabled"] for s in live)
+        day_keys = {t.root: t.daily_key for t in index_list} if trend else {}
+        stored = await asyncio.to_thread(svc.store.daily_bars_since, sorted(day_keys.values()),
+                                         day - timedelta(days=400)) if day_keys else {}
+        rows = []
+        for root, token, is_index in wanted:
+            expiries = [c.expiry for c in contracts.get(root, []) if c.expiry >= day]
+            closed_days = [(b.session, float(b.close)) for b in stored.get(day_keys.get(root), [])] if root in day_keys else None
+            rows.append(my_strategies.Row(root, is_index, my_strategies.series_of(
+                svc.cache.bars(token, "15m", warm_from), svc.cache.bars(token, "1m", session_start), day),
+                min(expiries).isoformat() if expiries else None, token, closed_days))
+        if self._seen and next(iter(self._seen.values())).astimezone(IST).date() != day:
+            self._seen.clear()
+        signals, stats = await asyncio.to_thread(my_strategies.scan, settings, rows, nifty, at, self._seen)
+        svc.state["option_lane_my_strategies"] = {"at": at.isoformat(), **stats, "problems": list(settings.problems)}
+        return signals

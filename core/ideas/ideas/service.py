@@ -36,6 +36,7 @@ from ideas.ideas.idea_rows import ENTRY_PENDING_STATUSES, bar_minutes, idea_from
 from ideas.ideas.index_targets import NIFTY as NIFTY_TARGET, IndexTarget, index_targets
 from ideas.ideas.lifecycle import STAGED_FAMILIES, Idea, IdeaEvent
 from ideas.ideas import own_levels
+from ideas.ideas.option_lane.live import LiveLane
 from ideas.ideas.options import Contract
 from ideas.ideas.params import QuoteAgeNotConfigured, load_params, quote_max_age_seconds
 from ideas.ideas.picks import OPEN_STATUSES
@@ -180,6 +181,7 @@ class IdeasService:
         self._restore_lock = asyncio.Lock()
         self.history_calls: dict[str, int] = defaultdict(int)   # T-1429: history (Kite) reads per pass lane
         self.engine_bars = bar_source.default_engine()   # T-1176: underlying bars per ORCHESTRATOR_UNDERLYING_BARS
+        self.option_lane = LiveLane(self)   # T-3266: the options alert lane, one task per 1-minute close
         # T-1552 stage 3: where option contracts' intraday bars come from (ideas.option_bars_source, read per pass;
         # default kite_history = the behaviour before stage 3) and the leases that record their stream
         self.option_bars = bar_source.KITE_HISTORY
@@ -1582,6 +1584,11 @@ class IdeasService:
         seen.update({i.idea_id: (len(i.events), i.status) for i in changed})
         return saved
 
+    def start_option_lane(self, at: datetime) -> asyncio.Future | None:
+        """T-3266 (owner 8 Nov 2026): the options alert lane for the close before ``at``, its own task beside the fast
+        pass, one at a time (ideas/ideas/option_lane/live.py)."""
+        return self.option_lane.start(at)
+
 
     async def _tape_trial_quotes(self, contracts: list[Contract]) -> dict[str, str]:
         """T-2981 (owner decision 6 Nov 2026 05:40 IST): a trial idea has no inbox card, so no card quote prices its
@@ -1661,6 +1668,7 @@ class IdeasService:
                         await self.scan()
                         beat()
                     started = self.clock()
+                    self.start_option_lane(started)   # T-3266: the options alert lane, its own task per close
                     await self._run_fast()
                     if self.state.get("state") != "FAILED":
                         self.state["error"] = None

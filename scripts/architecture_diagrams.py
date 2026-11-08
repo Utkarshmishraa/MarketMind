@@ -95,7 +95,6 @@ JOB_WORDS = {
     "evening_stream_list": "tomorrow's stream list for the collector",
     "family_ladder": "demotes a family whose paper results fall",
     "forward_paper_trial": "records the session's forward paper trials (simulated) at night",
-    "sandbox_candidates": "runs each open alert candidate as a whole test day at night",
     "test_day_run": "runs the session as a whole recorded test day (Test a day)",
     "run_retention": "older Test a day / setup runs leave D: behind a verified E: copy",
     "knowledge_refresh": "AI knowledge index refresh (CPU)",

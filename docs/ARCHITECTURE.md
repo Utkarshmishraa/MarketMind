@@ -294,6 +294,7 @@ research tools.
 `docs/architecture/owners.yaml`.
 `core/backtest/tools/tomorrow_watchlist_side_study.py` imports the ideas service's watchlist ranking read-only to rebuild past lists (research only, T-3215); the live watchlist no longer imports backtest.
 `core/backtest/tools/my_strategy_rules.py` imports the live My strategies pass (`ideas.ideas.my_strategies.scan`) so each live My strategy's nightly research rule is the rule that alerts (T-3244, owner 8 Nov 2026); backtest reads ideas, never the reverse.
+The options alert lane (T-3266, 8 Nov 2026) is one package, `core/ideas/ideas/option_lane/` (watch, fire, contract, check, record, runner), run once per 1-minute close from the ideas worker; its day-replay acceptance lives in `core/backtest/sandbox/` (`lane_pass.py`, `lane_expected.py`, `lane_check.py`, `words.py`), which import the lane so the replay judges the rule that alerts (ticketed import exceptions in owners.yaml).
 
 Structure moves of 29 Oct (no behaviour change, `543472879:docs/reviews/2026-10-29-service-structure-A.md` section 7):
 - the jobs' market-data HTTP client is `shared/contracts/market_data_client.py` (was `insight_data/gateway_client.py`;

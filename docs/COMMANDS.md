@@ -683,6 +683,11 @@ archived.json stay). Tests: `backtest/tests/test_t3112_run_retention.py`, `deplo
 
 ```powershell
 # 8 Nov 2026: pass --memory-budget-mb 2048 (the nightly job's value); the default 1200 aborts a full day at 09:15 (ABORTED_MEMORY_BUDGET).
+# T-3266 options lane acceptance (8 Nov 2026): replay recorded days through the options lane alone and judge each day
+# (expected triggers from the recorded tape vs alerts that reached the Desk, refused by which of the 4 checks, no tape,
+# judged on 1-minute bars fetched after the session, seen late, delay). Two days at a time, ~2.5 min a pair; --judge-only
+# re-judges existing run folders. Inputs: read-only copies of the data root, the decisions store and the paper ledger.
+wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m backtest.sandbox.lane_check --days 2026-11-06,2026-11-08 --data-dir /var/tmp/replay-src/data --orchestrator-db /var/tmp/replay-src/orchestrator/orchestrator.sqlite3 --watchlist-ledger /var/tmp/replay-src/jobs/orchestrator-paper-ledger.sqlite3 --memory-budget-mb 2048 --out /var/tmp/lane-check'
 # One recorded day from its after-close volume backup (default --source local-data/volume-backup/<date>); refused
 # 08:15-15:45 IST on trading days (CPU-heavy, ~1 h for a full day, ~0.8 GB RAM); output on the WSL disk, never a live volume
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/var/tmp /opt/marketmind/mia/.venv/bin/python -m backtest.sandbox.run_day --date 2026-10-22 --memory-budget-mb 2048 --out /var/tmp/test-a-day/2026-10-22-a'
