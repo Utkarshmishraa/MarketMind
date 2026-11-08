@@ -53,7 +53,8 @@ def idea_types_proven_unless_testing_it(request, monkeypatch):
     if request.module.__name__.endswith(("test_t2688_idea_type_proof", "test_t2642_provenance_lifecycle", "test_t3144_my_strategies",
                                          "test_owner_5nov_desk_simplify", "test_t2878_one_proof_verdict",
                                          "test_t2901_intraday_backtest_rows", "test_t3009_modelled_haircut",
-                                         "test_t2766_proof_rule_upgrade", "test_t3075_paper_owner_review")):
+                                         "test_t2766_proof_rule_upgrade", "test_t3075_paper_owner_review",
+                                         "test_t3128_recent_read_bounded")):
         return
     from ideas.ideas import card_readiness
     real = card_readiness.type_proof
