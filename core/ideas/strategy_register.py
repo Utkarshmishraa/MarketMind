@@ -24,6 +24,11 @@ statistic or decides anything:
                   recent-only rows of the Backtest page (the page's kept answer): the old read took only the long-run
                   rows and called a family with hundreds of recent modelled trades "no backtest yet". A label only:
                   it never changes a proof rule, a verdict or an idea.
+* paper review    T-3075: the paper families (paper_trials.PAPER_FAMILIES: the forward trials get rows of their own, stage
+                  PAPER) carry ``paper``: their idea types' stages from the one ladder (type_lifecycle) and whether
+                  strategies.yaml maps them. A type at PROVEN puts the family in ``owner_review`` and makes its next
+                  step the owner's. Their ideas still take no alert slot and are never Ready (policy: is_trial): going live stays a certified,
+                  owner-approved family.
 
 Every missing source is stated as UNAVAILABLE with its reason, never as zero. Read only (no write in a GET); never an
 order, an approval, a gate or a size.
@@ -50,6 +55,8 @@ CONFIG_DIR = MIA / "config"
 CHANGELOG = "rule_changelog.yaml"
 SCHEMA = 1
 LIVE, UNCALIBRATED, SHADOW, RESEARCH, OFF = "LIVE", "UNCALIBRATED", "SHADOW", "RESEARCH", "OFF"
+PAPER = "PAPER"   # T-3075: a forward paper trial (paper_trials.TRIALS): stored as paper ideas, never Ready to take
+STAGE_ORDER = (LIVE, UNCALIBRATED, SHADOW, PAPER, RESEARCH, OFF)
 IMPROVING, DEGRADING, FLAT, INSUFFICIENT = "IMPROVING", "DEGRADING", "FLAT", "INSUFFICIENT"
 UNAVAILABLE = "UNAVAILABLE"
 ENGINE_FAMILY = "INTRADAY_44EMA_PULLBACK"          # ideas/signal_router.py FAMILY
@@ -60,8 +67,9 @@ TREND_BASIS = ("Current vs previous rule version, same gate verdict and split: I
                "version exists.")
 STAGE_RULE = ("LIVE: reaches the approval inbox (idea gate enforces) and holds a CERTIFIED backtest verdict with an owner "
               "approval reference (APPROVED). UNCALIBRATED: reaches the inbox without an approved certified verdict "
-              "(CERTIFIED_NOT_APPROVED counts here; the backtest gate is in shadow and does not hold it). SHADOW: observe-only, recorded and shown, never an inbox item. RESEARCH: a research stage "
-              "before SHADOW. OFF: switched off in config.")
+              "(CERTIFIED_NOT_APPROVED counts here; the backtest gate is in shadow and does not hold it). SHADOW: observe-only, recorded and shown, never an inbox item. "
+              "PAPER: a pre-registered forward trial, stored as paper ideas, never Ready to take; proven on paper it comes "
+              "to the owner's review. RESEARCH: a research stage before SHADOW. OFF: switched off in config.")
 
 
 def _load(config_dir: Path, name: str) -> dict:
@@ -146,6 +154,57 @@ def test_status(family: str, kind: str, stage: str, reason: str, btb: dict, shad
     return {"state": NO_ENGINE, "short": "Cannot be tested yet",
             "why": NO_ENGINE_WHY.get(family, "It is not part of the nightly backtest."),
             "next": "A replay engine has to be built first.", "next_short": "Needs building", "owner": None}
+
+
+# T-3075: a paper family (paper_trials.PAPER_FAMILIES) is stored as paper ideas, never Ready to take (policy: is_trial). Its
+# idea types climb the one ladder (type_lifecycle); when one reaches PROVEN the owner is shown it here, with its evidence.
+# Nothing here lifts the paper mark: going live stays the owner's decision on a certified, approved family.
+PROVEN_ON_PAPER, PAPER_TESTING = "PROVEN_ON_PAPER", "PAPER_TESTING"
+NO_CLASS_WORDS = ("It has no published research class in the strategy list, so its backtest can never be certified and "
+                  "its go-live switch stays off.")
+ON_PAPER_WORDS = "It stays on paper: nothing to approve and never Ready to take until you approve it."
+
+
+def paper_review(family: str, type_stages: list[dict] | None, cls: dict) -> dict:
+    """T-3075: {state, short, why, next, next_short, owner, mapped, types} of one paper family from its idea types'
+    stages (type_lifecycle.stages; None = they could not be read). PROVEN_ON_PAPER when any type is PROVEN or READY FOR
+    USER REVIEW: ``owner`` is then the owner's review step. ``mapped`` False = not in strategies.yaml, said in words.
+    Pure; it states what is and never approves or lifts a paper mark."""
+    from ideas.ideas import type_lifecycle as tl
+    mapped = (cls or {}).get("state") == "OK"
+    unmapped = "" if mapped else f" {NO_CLASS_WORDS}"
+    if type_stages is None:
+        return {"state": PAPER_TESTING, "short": "Being tested on paper", "mapped": mapped, "types": [],
+                "why": f"Its paper record could not be read, so no stage is shown. {ON_PAPER_WORDS}{unmapped}",
+                "next": "Shown again once the paper record can be read.", "next_short": "Waiting for the record",
+                "owner": None}
+    keep = ("label", "state", "text", "paper_n", "need", "mean_net_rupees", "mean_net_r", "backtest_trades")
+    mine = [{k: s.get(k) for k in keep} for s in type_stages if list(s.get("type") or [])[:1] == [family]]
+    proven = [s for s in mine if s["state"] in (tl.PROVEN, tl.READY)]
+    texts = "; ".join(f"{s['label']}: {s['text']}" for s in (proven or mine)) or "no priced paper idea yet"
+    if proven:
+        step = ("Your review: read its paper and backtest evidence and decide whether it may go live"
+                + ("." if mapped else "; going live first needs a published research class for it in the strategy list."))
+        return {"state": PROVEN_ON_PAPER, "short": "Proven on paper: your review", "mapped": mapped, "types": mine,
+                "why": f"{texts}. {ON_PAPER_WORDS}{unmapped}", "next": step, "next_short": "Your review",
+                "owner": step}
+    return {"state": PAPER_TESTING, "short": "Being tested on paper", "mapped": mapped, "types": mine,
+            "why": f"{texts}. {ON_PAPER_WORDS}{unmapped}",
+            "next": "Keeps recording; it comes to your review once the proof rule holds.",
+            "next_short": "Keep recording", "owner": None}
+
+
+def paper_row(family: str, type_stages: list[dict] | None, cls: dict, row: dict) -> dict:
+    """T-3075: a register row plus, for a paper family, its ``paper`` review; proven on paper, that review is the row's
+    test status (the card's next step is then the owner's). Any other row is returned as it is."""
+    from ideas.ideas import paper_trials
+    if not paper_trials.is_trial(family):
+        return row
+    review = paper_review(family, type_stages, cls)
+    row["paper"] = review
+    if review["state"] == PROVEN_ON_PAPER:
+        row["test_status"] = {k: review[k] for k in ("state", "short", "why", "next", "next_short", "owner")}
+    return row
 
 
 # ---- changelog --------------------------------------------------------------------------------------------------
@@ -385,9 +444,11 @@ def _safe(fn: Callable, what: str):
 def build(config_dir: Path | None = None, *, scores: Callable[[], dict] | None = None,
           backtest: Callable[[], dict] | None = None, registry: Callable[[], dict] | None = None,
           evidence: Callable[[], dict] | None = None, observed: Callable[[], dict] | None = None,
-          research: Callable[[], dict] | None = None) -> dict:
-    """The register. Every source is injectable (tests use fixtures); each failure is stated per source."""
+          research: Callable[[], dict] | None = None, stages: Callable[[], list[dict]] | None = None) -> dict:
+    """The register. Every source is injectable (tests use fixtures); each failure is stated per source. T-3075:
+    ``stages`` = the idea types' lifecycle stages (type_lifecycle.stages), read for the paper families."""
     from ideas import rule_version
+    from ideas.ideas import paper_trials
     config_dir = Path(config_dir or CONFIG_DIR)
     cfg = {n: _load(config_dir, f"{n}.yaml") for n in ("risk", "signal_engine", "ideas", "strategies", "rule_sets",
                                                         "research_strategies", "backtest")}
@@ -400,10 +461,15 @@ def build(config_dir: Path | None = None, *, scores: Callable[[], dict] | None =
     ev = _safe(evidence, "family_evidence") if evidence else None
     obs = (_safe(observed, "observed") if observed else None) or {"_state": UNAVAILABLE, "_reason": "observed signals unreadable"}
     res = (_safe(research, "research_ledger") if research else None) or {"_state": UNAVAILABLE, "_reason": "research ledger unreadable"}
+    type_stages = _safe(stages, "type_stages") if stages else None
     bt_rows = (bt or {}).get("families") or []
     recent_rows = (bt or {}).get("recent_only_families") or []   # T-3100: the Backtest page's recent-only rows
     side_keys = ("side", "trades", "expectancy_rs", "t1_rate", "certification", "certified_at", "approval", "approval_ref",
                  "owner_go_live", "from_session", "to_session", "upper_bound")
+
+    def measured(edge: dict | None) -> dict:
+        return ({"verdict": edge["edge"]["verdict"], "reason": edge["edge"].get("verdict_reason"),
+                 "basis": edge.get("basis")} if edge else {"verdict": UNAVAILABLE if ev is None else "NOT_LISTED"})
 
     def log_of(fam: str, current: str) -> tuple[list[dict], str | None]:
         mine = [e for e in changelog if e["family"] == fam]
@@ -432,21 +498,44 @@ def build(config_dir: Path | None = None, *, scores: Callable[[], dict] | None =
         stage, why = stage_of_idea_family(fam, cfg, certified, approved)
         entries, prev = log_of(fam, current)
         edge = ((ev or {}).get("families") or {}).get(fam)
-        rows.append({
+        cls = class_evidence(fam, cfg["strategies"])
+        rows.append(paper_row(fam, type_stages, cls, {
             "family": fam, "label": (edge or {}).get("label") or fam,
             "kind": "SIGNAL_ENGINE" if fam == ENGINE_FAMILY else "IDEA_FAMILY",
             "stage": stage, "stage_reason": why,
             "rule_version": {"version": current, "label": label, "hash": digest or None, "previous": prev},
-            "evidence": {"class": class_evidence(fam, cfg["strategies"]),
+            "evidence": {"class": cls,
                          "registry": registry_status(list(spec.get("keys") or []), reg),
-                         "measured_edge": ({"verdict": edge["edge"]["verdict"], "reason": edge["edge"].get("verdict_reason"),
-                                            "basis": edge.get("basis")} if edge else
-                                           {"verdict": UNAVAILABLE if ev is None else "NOT_LISTED"})},
+                         "measured_edge": measured(edge)},
             "live": live_block(fam, current, sc), "backtest": btb,
-            "test_status": test_status(fam, "IDEA_FAMILY", stage, why, btb, {}, class_evidence(fam, cfg["strategies"]), engine_families),
+            "test_status": test_status(fam, "IDEA_FAMILY", stage, why, btb, {}, cls, engine_families),
             "shadow": shadow_block(fam, current, obs, None),
             "trend": trend(fam, current, prev, sc), "changelog": entries,
-            "changelog_state": "OK" if any(e["to_version"] == current for e in entries) else "MISSING"})
+            "changelog_state": "OK" if any(e["to_version"] == current for e in entries) else "MISSING"}))
+    for trial in paper_trials.TRIALS:   # T-3075: the forward paper trials have no rule_sets.yaml entry: their own rows
+        fam = trial.family
+        if fam in (cfg["rule_sets"].get("families") or {}):
+            continue
+        current = f"{Path(trial.prereg).stem}@{trial.sha256[:12]}"
+        btb = backtest_of(fam)
+        cls = class_evidence(fam, cfg["strategies"])
+        why = (f"a pre-registered forward paper trial ({trial.prereg}): stored as paper ideas, nothing to approve and never Ready "
+               "to take; going live needs a certified backtest and the owner's approval")
+        entries, prev = log_of(fam, current)
+        edge = ((ev or {}).get("families") or {}).get(fam)
+        rows.append(paper_row(fam, type_stages, cls, {
+            "family": fam, "label": trial.words, "kind": "PAPER_TRIAL", "stage": PAPER, "stage_reason": why,
+            "rule_version": {"version": current, "label": Path(trial.prereg).stem, "hash": trial.sha256[:12],
+                             "previous": prev},
+            "evidence": {"class": cls,
+                         "registry": {"state": "NONE", "counts": {}, "entries": [],
+                                      "reason": "a pre-registered trial: every number is its pre-registration's"},
+                         "measured_edge": measured(edge)},
+            "live": live_block(fam, current, sc), "backtest": btb,
+            "test_status": test_status(fam, "IDEA_FAMILY", PAPER, why, btb, {}, cls, engine_families),
+            "shadow": shadow_block(fam, current, obs, None),
+            "trend": trend(fam, current, prev, sc), "changelog": entries,
+            "changelog_state": "OK" if any(e["to_version"] == current for e in entries) else "MISSING"}))
     for sid, spec in (cfg["research_strategies"].get("strategies") or {}).items():
         if not isinstance(spec, dict):
             continue
@@ -470,14 +559,17 @@ def build(config_dir: Path | None = None, *, scores: Callable[[], dict] | None =
                       "reason": "no scored sample per version for research strategies yet"},
             "changelog": entries,
             "changelog_state": "OK" if any(e["to_version"] == current for e in entries) else "MISSING"})
-    order = {LIVE: 0, UNCALIBRATED: 1, SHADOW: 2, RESEARCH: 3, OFF: 4}
+    order = {stage: n for n, stage in enumerate(STAGE_ORDER)}
     rows.sort(key=lambda r: (order.get(r["stage"], 9), r["family"]))
+    review = [{"family": r["family"], "label": r["label"], "why": r["paper"]["why"], "types": r["paper"]["types"],
+               "step": r["paper"]["owner"]} for r in rows if (r.get("paper") or {}).get("state") == PROVEN_ON_PAPER]
     sources = {"paper_ledger": "OK" if sc and sc.get("status") == "OK" else UNAVAILABLE,
+               "type_stages": "OK" if type_stages is not None else UNAVAILABLE,
                "backtest": (bt or {}).get("state") or UNAVAILABLE,
                "settings_registry": "OK" if reg is not None else UNAVAILABLE,
                "family_evidence": "OK" if ev is not None else UNAVAILABLE,
                "observed_signals": obs.get("_state", "OK"), "research_ledger": res.get("_state", "OK")}
-    return {"schema": SCHEMA, "families": rows, "stage_rule": STAGE_RULE, "trend_basis": TREND_BASIS,
+    return {"schema": SCHEMA, "families": rows, "owner_review": review, "stage_rule": STAGE_RULE, "trend_basis": TREND_BASIS,
             "min_n": (sc or {}).get("min_n"), "min_n_source": "config/validation.yaml reporting.min_n",
             "sources": sources, "changelog_file": "core/config/rule_changelog.yaml",
             "paper_label": (sc or {}).get("label"), "decision_support_only": True,
@@ -491,11 +583,18 @@ def build_router(trading_db: "str | Path", idea_store=None, config_dir: Path | N
     router = APIRouter()
     ledger = PaperLedger(ledger_path(trading_db))
 
+    def type_stages(summary: dict) -> list[dict]:
+        # T-3075: the one ladder (type_lifecycle, the Backtest page's stages) on the same kept backtest answer
+        from ideas.ideas import card_readiness, type_lifecycle
+        return type_lifecycle.stages(type_lifecycle.families_of(summary), card_readiness.type_records(trading_db),
+                                     type_lifecycle.rule())
+
     def compute(summary: dict) -> dict:
         return build(config_dir, scores=lambda: paper_scores.scores_view(ledger), backtest=lambda: summary,
                      registry=load_registry, evidence=family_evidence.build,
                      observed=lambda: observed_counts(idea_store.connect if idea_store is not None else None),
-                     research=lambda: research_counts(research_ledger_path(config_dir)))
+                     research=lambda: research_counts(research_ledger_path(config_dir)),
+                     stages=lambda: type_stages(summary))
 
     @router.get("/api/ideas/strategy-register")
     @off_loop_json   # T-2677: the body is encoded off the event loop
