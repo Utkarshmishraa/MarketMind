@@ -118,8 +118,6 @@ def test_the_pre_break_notice_starts_at_the_schedule_index_freeze():
     assert not hasattr(nifty_context, "PRE_BREAK_NOTICE_AT")                      # the literal is gone
 
 
-# ── #21 closing-auction exit tracking ────────────────────────────────────────────────────────────────────────────
-
 def test_exits_only_keeps_stored_open_ideas_only():
     from ideas.ideas.idea_commit import exits_only
     ideas = [SimpleNamespace(idea_id="open"), SimpleNamespace(idea_id="new")]

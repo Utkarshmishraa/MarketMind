@@ -63,25 +63,6 @@ describe('T-2103 the Charts page first bundle', () => {
   // T-2288: the Charts list runs the Desk's row model (desk-rows.js), which required the whole Desk formatting file
   // (desk-format.js: plain-words layer, copy helper, backtest stats, AI chip, served-session walk) for ~25 helpers, so
   // /chart shipped all 66 exports in one chunk. Old code: the page graph reached desk-format.js.
-  it('the Charts list reads the small desk-format-core.js, never the whole Desk formatting file', async () => {
-    const graph = staticGraph(join(WEB, 'app', 'chart', 'page.jsx'));
-    expect(graph).toContain('lib/desk-logic/desk-rows.js');
-    expect(graph).toContain('lib/desk-logic/desk-format-core.js');
-    expect(graph).not.toContain('lib/desk-logic/desk-format.js');
-    // one source: desk-format re-exports the moved helpers (the same answers) and defines none of them again
-    const core = (await import('../lib/desk-logic/desk-format-core.js')).default;
-    const fmt = (await import('../lib/desk-logic/desk-format.js')).default;
-    // T-2507 wave 1: money and signedMoney left both files for lib/ui-core/money.js (one rupee format)
-    for (const k of ['istDay', 'stampAt', 'queueKind', 'gateVerdict', 'approveBlockReason', 'sideLabel', 'tradeSide', 'reviewLines', 'leftText', 'staleAge']) {
-      expect(typeof fmt[k], k).toBe('function');
-    }
-    expect(fmt.money).toBeUndefined(); expect(core.signedMoney).toBeUndefined();
-    expect(fmt.stampAt('2026-10-24T04:05:00Z', Date.parse('2026-10-25T04:00:00Z'))).toBe('24 Oct 09:35');
-    expect(core.sideLabel({option: true, optionType: 'PE'})).toBe(fmt.sideLabel({option: true, optionType: 'PE'}));
-    expect(fmt.gateVerdict({verdict: 'PASS', checks: [{status: 'UNAVAILABLE'}]}).text).toBe('UNAVAILABLE');
-    expect(withoutComments(read(join(WEB, 'lib', 'desk-logic', 'desk-format.js')))).not.toMatch(/NF_MONEY|NF_WHOLE|DT_DAY|function (gateVerdict|tradeSide|sideLabel|reviewLines)|const (money|istDay|stampAt|queueKind) = /);
-    expect('AI_CHIP' in core).toBe(false);
-  });
 
   // T-2103 (next build 31 Oct): the option-chain overlay's read definitions (hooks/useMarketInsight with the Options
   // page's model, labels and relay, ~55 KB of source) shipped with every Charts load though every Option chain switch

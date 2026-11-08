@@ -44,7 +44,7 @@ def build_router(store, trading_db: "str | Path", tracker_url: str | None = None
 
     @router.get("/api/ideas/day-review")
     async def day_review_view(session: Date | None = Query(default=None)):
-        from ideas.session_outcomes_router import _costs, _positions
+        from ideas.session_outcomes_inputs import outcome_costs as _costs, outcome_positions as _positions
         positions = reason = None
         chosen = session or await asyncio.to_thread(day_review.last_completed)
         if chosen is not None and chosen == clk.now(IST).date():   # the Tracker lists today's positions only

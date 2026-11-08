@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { getBatchHealth } from '../lib/api-client.js';
 import { batchAlertLines, schedulerJobCards } from '../lib/batch-health.js';
 import { banListState } from '../lib/ban-list.js';
 
@@ -86,12 +85,5 @@ describe('batch health (T-216)', () => {
     expect(failed.duration_ms).toBe(706000);
     expect(ok.error).toBeNull();
     expect(ok.duration_ms).toBeNull();
-  });
-
-  it('reads the Orchestrator batch-health endpoint', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => HEALTH })));
-    const body = await getBatchHealth();
-    expect(body.alerts).toHaveLength(2);
-    expect(String(fetch.mock.calls[0][0])).toContain('/api/ideas/batch-health');
   });
 });

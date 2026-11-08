@@ -15,10 +15,10 @@ import {useResearchLoopCard} from './ResearchLoop';
 import {useTuningSoFarCard} from './TuningProgress';
 import MyStrategies from './MyStrategies';
 import {useBacktestView} from './use-backtest-view';
-import own from './Backtest.module.css';
+import own from './BacktestScreens.module.css';
 
 function Section({title, testId, children}) {
-  return <section className={own.section} data-testid={testId}><h3 className={own.sub}>{title}</h3>{children}</section>;
+  return <section className={own.dsection} data-testid={testId}><h3 className={own.sub}>{title}</h3>{children}</section>;
 }
 
 /** A tuning card (its own read) as a drawer section: its body, or "could not be read" with the reason. */

@@ -931,14 +931,19 @@ def _schedule() -> Any:
 RECORDER_TIMEOUT_SECONDS = 2.0
 
 
+def broker_url(env: Any = None) -> str:
+    """The broker's address inside the stack (SERVER_INTERNAL_URL, else the compose name in Docker, else loopback)."""
+    import os
+    env = os.environ if env is None else env
+    docker = os.path.exists("/.dockerenv")
+    return (env.get("SERVER_INTERNAL_URL") or ("http://broker:8000" if docker else "http://127.0.0.1:8000")).rstrip("/")
+
+
 def session_checks_reader(http_get: Callable[[str, dict, float], Awaitable[tuple[int, Any]]] = _http_get,
                           env: Any = None) -> Callable[[], Awaitable[dict]]:
     """T-2514: the broker's session checks (GET /session/today; its "Session recorder" check is the one recorder rule,
     broker session_controller._recorder_check, timed by shared.session). Raises when it does not answer."""
-    import os
-    env = os.environ if env is None else env
-    docker = os.path.exists("/.dockerenv")
-    base = (env.get("SERVER_INTERNAL_URL") or ("http://broker:8000" if docker else "http://127.0.0.1:8000")).rstrip("/")
+    base = broker_url(env)
 
     async def read() -> dict:
         code, body = await http_get(f"{base}/session/today", {}, RECORDER_TIMEOUT_SECONDS)

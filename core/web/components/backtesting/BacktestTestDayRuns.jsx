@@ -10,7 +10,7 @@ import {useQuery} from '@tanstack/react-query';
 import {PageLayout, Chip} from '@/components/ui';
 import {useTestMode} from '@/hooks/useTestMode';
 import {getJson} from '@/lib/get-json';
-import {REVIEW, deskApi} from '@/components/desk/desk-core';
+import {REVIEW, deskApi} from '@/lib/desk-shared';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {provenanceLabel} from '@/lib/ui-core/provenance.js';
 import {optionLaneModel} from './option-lane';

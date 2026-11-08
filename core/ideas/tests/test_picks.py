@@ -597,17 +597,6 @@ def test_weekend_forms_no_board(tmp_path):
     assert view["picks"] == [] and any("No session today (weekend" in n for n in view["notes"])   # T-1641 wording
 
 
-def test_router_serves_the_view(tmp_path):
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    from ideas.picks_router import build_router
-    service, _ = make_service(tmp_path, engine({"/scanner": (200, SCANNER)}))
-    app = FastAPI()
-    app.include_router(build_router(service))
-    reply = TestClient(app).get("/api/ideas/picks")
-    assert reply.status_code == 200 and reply.json()["mode"] == "LIVE"
-
-
 def test_triggered_pick_links_the_idea_the_pipeline_created_and_never_creates_one(tmp_path):
     fetch = engine({"/scanner": (200, {**SCANNER, "rising": [{**SCANNER["rising"][0], "ltp": 100.3}]}),
                     "/indicators/AAA": (200, {"price": {"ltp": 100.3}, "tf": {"5m": {"close": 100.4}}}),
@@ -658,7 +647,7 @@ def test_ack_is_read_only_from_decided_inbox_rows():
 
 
 def test_no_order_api_is_referenced():
-    text = (Path(picks.__file__).read_text(encoding="utf-8") + Path(picks.__file__).with_name("..").resolve().joinpath("picks_router.py").read_text(encoding="utf-8"))
+    text = Path(picks.__file__).read_text(encoding="utf-8")   # T-3266: GET /picks went with the old Desk
     for word in ("place_order", "modify_order", "cancel_order"):
         assert word not in text
 

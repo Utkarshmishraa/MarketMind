@@ -20,7 +20,8 @@ import {istDateWeekday} from '@/lib/ist-format';
 import {useTestMode} from '@/hooks/useTestMode';
 import {usePersonalActions, usePersonalTrades} from '@/hooks/usePersonalTrades';
 import {PageLayout, useGridCols} from '@/components/ui';
-import {SideHead, SideNav, sideActive} from '@/components/ui/SideNav';   // Part 9: the one left menu
+import {SideNav, sideActive} from '@/components/ui/SideNav';   // Part 9: the one left menu
+import SideSection from '@/components/ui/SideSection';
 import {useFold} from '@/components/ui/use-viewer-prefs';
 import {newestTime, readSeen, writeSeen} from '@/lib/ui-core/viewer-prefs.js';
 import {readLearn} from '@/components/shell/learn';
@@ -176,13 +177,12 @@ function OpenCard({v, p, selected, onClick}) {
 const rowTime = row => row.p?.exit_at || row.p?.closed_at || row.p?.opened_at || row.p?.entry_at || null;
 function Section({title, rows, ctx, selectedId, onSelect, viewed, testid, empty}) {
   const [open, toggle] = useFold('trades', testid, true);
-  return <div role="group" aria-label={title} data-testid={testid} data-folded={open ? undefined : true}>
-    <SideHead open={open} onToggle={toggle} title={title} controls={`${testid}-rows`} count={rows.length} newest={newestTime(rows.map(rowTime))} />
-    {open ? <div id={`${testid}-rows`}>
-      {rows.map(row => <Row key={row.id} row={row} ctx={ctx} selected={selectedId === row.id} onSelect={onSelect} viewed={viewed} />)}
-      {!rows.length && empty ? <EmptyState {...empty} /> : null}
-    </div> : null}
-  </div>;
+  // T-3266: the one left-menu section (components/ui/SideSection), shared with the Desk and Charts
+  return <SideSection title={title} open={open} onToggle={toggle} testid={testid} rowsId={`${testid}-rows`} count={rows.length}
+    newest={newestTime(rows.map(rowTime))}>
+    {rows.map(row => <Row key={row.id} row={row} ctx={ctx} selected={selectedId === row.id} onSelect={onSelect} viewed={viewed} />)}
+    {!rows.length && empty ? <EmptyState {...empty} /> : null}
+  </SideSection>;
 }
 
 /** T-2507 C (design 8.2): the list's footer, information last: "Fills synced HH:MM" (its age and STALE state), the live

@@ -28,7 +28,7 @@ DECISION_SCOPE = ("core/ideas/ideas/*", "core/ideas/alerts/*", "core/ideas/alert
 LIBRARY_TEXT = re.compile(r"/v1/knowledge|/v1/ask\b|[\"']answer_question[\"']|\bknowledge_client\b|"
                           r"\bsearch_knowledge\s*\(|\bfind_documents\s*\(")
 LIBRARY_MODULES = ("aiad.knowledge", "aiad.intelligence.library", "aiad.intelligence.ask", "aiad.intelligence.runner",
-                   "src.services.knowledge_client", "ideas.aiad_text", "ideas.desk_ai_router",
+                   "src.services.knowledge_client", "ideas.aiad_text",
                    "ideas.ask_evidence_router")
 
 EXPLANATION = {
@@ -44,7 +44,6 @@ NOT_REACHING = {
 }
 # the explanation routes outside the decision scope that DO call the library (named so a rename is noticed)
 EXPLANATION_ROUTES = {
-    "core/ideas/desk_ai_router.py": "Desk explain / ask / debrief (answer_question): text on the Desk only",
     "core/ideas/ask_evidence_router.py": "Ask MarketMind: the facts card's news (/v1/knowledge/search) and the "
                                                "checked answer (/v1/ask); read-only, on the Ask page only",
 }

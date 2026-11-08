@@ -134,7 +134,6 @@ def test_every_read_keeps_its_access_class():
 def test_the_personal_reads_moved_with_their_rule():
     pairs = {"/api/trades/api/trades/personal/positions": "/api/trades/personal/positions",
              "/api/ideas/api/ideas/risk-budget": "/api/ideas/risk-budget",
-             "/api/ideas/api/ideas/desk/ai/debrief": "/api/ideas/desk/ai/debrief",
              "/api/broker/broker/kite/positions": "/api/broker/kite/positions",
              "/api/broker/broker/kite/margins": "/api/broker/kite/margins",
              "/api/ideas/api/ideas/monitor": "/api/ideas/monitor",

@@ -42,12 +42,13 @@ export const PAGE_TABS = Object.freeze({
     {href: '/backtesting?tab=setup-test', label: 'Test a setup', title: 'Change any setting of an alert setup, rerun it on the recorded ideas and read the result; this does not change your alerts'},
     {href: '/paper-ledger', label: 'Paper'}],
   news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'}],
-  // T-2507 (design 4 and 8.2): five System tabs, one job each
+  // the System tabs, one job each (components/system/system-tabs.jsx)
   system: [
-    {href: '/system', label: 'Health', title: 'Ready to trade? Every check, what needs fixing and its fix'},
-    {href: '/system?view=kite', label: 'Kite and accounts', title: 'Kite login, API key, permissions, Kite API use, broker accounts'},
-    {href: '/system?view=services', label: 'Services and jobs', title: 'Every service with restart, every job, the F&O ban list, data collection and slow pages'},
-    {href: '/system?view=storage', label: 'Storage and settings', title: 'Stores, backups, disk left and every setting'},
+    {href: '/system', label: 'Health', title: 'What needs you now, every service, data age, Kite login and slow pages'},
+    {href: '/system?view=jobs', label: 'Jobs', title: 'Tonight’s chain, last runs, failures and their reason, the F&O ban list'},
+    {href: '/system?view=storage', label: 'Storage', title: 'What each store holds, backups, copies and disk left'},
+    {href: '/system?view=kite', label: 'Kite and accounts', title: 'Kite login, API use, broker accounts'},
+    {href: '/system?view=settings', label: 'Settings', title: 'Every setting and the owner’s live switches'},
     {href: '/system?tab=ai', label: 'AI', title: 'Is the local AI ready and how fast it answers'},
     {href: '/development', label: 'Dev board', localOnly: true, title: 'Development board (this PC only)'},
   ],

@@ -1,4 +1,4 @@
-// T-2124 (owner 28 Oct 2026) / T-2532 (owner 31 Oct, "rows of sentences"): System › Services and jobs "Data collection".
+// (owner 28 Oct 2026) / System › Services and jobs "Data collection".
 //   face    one glance row per dataset (its verdict word) and today's ticks (accepted · rejected); a row opens its full
 //           sentence (newest session, the sessions held, the gaps; the reject reasons)
 //   drawer  the card's title: the market phase, the headline, the gap window and every row's sentence

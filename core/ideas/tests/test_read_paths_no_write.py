@@ -41,9 +41,8 @@ STREAMS = {"/api/ideas/events", "/api/ideas/operations/events"}
 EXCLUDED = STREAMS
 # T-948: these made their own (empty) bookkeeping tables on first use; startup makes them now, so a first GET finds them.
 FIRST_USE_TABLES = ("/api/ideas/ai-validations", "/api/ideas/alerts/acks",
-                    "/api/ideas/alerts/history", "/api/ideas/list/config",
-                    "/api/ideas/observed-signals", "/api/ideas/signal-engine",
-                    "/api/ideas/picks", "/api/ideas/premarket-plan", "/api/ideas/risk-budget")
+                    "/api/ideas/alerts/history", "/api/ideas/signal-engine",
+                    "/api/ideas/premarket-plan", "/api/ideas/risk-budget")
 MARGINS = {"opening_balance": 300000.0, "live_balance": 286000.0, "collateral": 0.0,
            "fetched_at": "2026-10-15T09:05:00+05:30"}
 
@@ -165,10 +164,8 @@ def test_every_get_route_leaves_the_database_unchanged_and_projects_expiry(tmp_p
         seed_observed(store, app.state.ideas_service, monkeypatch)
         start = database_state(tmp_path)
 
-        # T-953: a read after the session's time exit shows the bar outcome (old code stored it right here).
-        observed = client.get(f"/api/ideas/observed-signals?date={OBSERVED_DAY}").json()
-        assert observed["signals"][0]["outcome"]["first_event"] == "TIME"
-        assert database_state(tmp_path) == start, "GET /observed-signals stored a bar outcome"
+        # T-953: no read stores an observed signal's bar outcome (T-3266: the observed board read is gone; the worker
+        # below records it)
 
         # Reads that show the projected lapse, before anything else could have stored it.
         queue = client.get("/api/ideas/inbox?view=all").json()
@@ -211,7 +208,9 @@ def test_every_get_route_leaves_the_database_unchanged_and_projects_expiry(tmp_p
         assert asyncio.run(risk_budget_router.snapshot_once()) is True
         with sqlite3.connect(db) as conn:
             assert conn.execute("SELECT COUNT(*) FROM capital_snapshots").fetchone()[0] == 1
-        # T-953: the observed-outcome worker pass is the writer of the bar outcome the read showed.
+        # T-953: the observed-outcome worker pass is the writer of the bar outcome, with the app's 1m bars (as the
+        # lifespan worker supplies them: bars_source)
+        app.state.observed_signals.bars_fetch = app.state.observed_bars(app.state.ideas_service)
         assert asyncio.run(app.state.observed_signals.record_outcomes()) == 1
         with sqlite3.connect(db) as conn:
             assert conn.execute("SELECT status, first_event FROM observed_signal_outcomes").fetchall() == [("COMPLETE", "TIME")]

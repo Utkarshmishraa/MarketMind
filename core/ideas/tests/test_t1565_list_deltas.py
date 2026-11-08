@@ -119,9 +119,8 @@ def test_the_live_inbox_list_answers_a_delta_after_a_write(client):  # noqa: F81
     assert {"counts", "pending_by_segment", "mode"} <= set(answer.json())   # the top-level fields come whole
 
 
-def test_the_three_list_reads_are_delta_reads():
-    assert http_perf.DELTA_READS == {"/api/ideas/list": "idea_id", "/api/ideas/inbox": "event_id",
-                                     "/api/ideas/session-outcomes": "idea_id"}
+def test_the_list_reads_are_delta_reads():   # T-3266: the session outcomes read went with the old Desk
+    assert http_perf.DELTA_READS == {"/api/ideas/list": "idea_id", "/api/ideas/inbox": "event_id"}
     assert set(http_perf.DELTA_READS) <= set(http_perf.VERSIONED_READS)
     assert http_perf.split_since(b"mode=live&since=abc&limit=4") == (b"mode=live&limit=4", "abc")
 

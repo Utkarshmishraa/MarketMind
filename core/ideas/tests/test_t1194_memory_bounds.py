@@ -13,92 +13,11 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from ideas import observed_signals as ob
 from ideas.ideas import barcache as bc
 from ideas.ideas.barcache import BarCache
 from ideas.ideas.series import IST, Bar
-from ideas.ideas.store import IdeaStore
-from ideas.observed_signals import ObservedSignals
-from ideas.signal_router import _SCHEMA
 
 FIRST = date(2026, 10, 1)
-
-
-@pytest.fixture
-def live(tmp_path):
-    store = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
-    store.initialize()
-    with store.connect() as conn:
-        conn.executescript(_SCHEMA)
-    return store
-
-
-def add(live, sid, day: date, entry=100.0, stop=99.0):
-    bar_open = datetime(day.year, day.month, day.day, 10, 20, tzinfo=ob.IST).isoformat()
-    payload = {"trigger_close": entry, "invalidation": stop, "underlying_label": "NIFTY 50", "token": 256265,
-               "trigger_bar": {"tf": "5m", "ts_open": bar_open}, "config_hash": "c41d", "conditions": []}
-    with live.connect() as conn:
-        conn.execute("INSERT INTO engine_signals (signal_id, session, symbol, side, bar_open, received_at, status, reason,"
-                     " idea_id, would_be_json, payload_json) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                     (sid, day.isoformat(), "NIFTY", "CE", bar_open, bar_open, "observed", "x", None, None,
-                      json.dumps(payload)))
-
-
-class Feed:
-    def __init__(self):
-        self.now = None
-
-    async def fetch(self, symbol):
-        return 100.4, None
-
-
-def service(live, feed):
-    return ObservedSignals(live, clock=lambda: feed.now, ltp_fetch=feed.fetch, window_end=lambda: ob.DEFAULT_EXIT)
-
-
-def at(day: date, hh=11, mm=0):
-    return datetime(day.year, day.month, day.day, hh, mm, tzinfo=ob.IST)
-
-
-def test_day_roll_evicts_earlier_sessions_samples(live, monkeypatch):
-    monkeypatch.setattr(ob, "MEMO_SECONDS", 0)
-    monkeypatch.setattr(ob, "SERVE_STALE_SECONDS", 0)   # T-2301: every read builds (no kept view served)
-    feed = Feed()
-    svc = service(live, feed)
-    # T-2616: trading days only (the sample worker samples while prices can move; 2 Oct 2026 is an NSE holiday)
-    days = [date(2026, 10, 1), date(2026, 10, 5), date(2026, 10, 6), date(2026, 10, 7)]
-    for i, day in enumerate(days[:3]):
-        add(live, f"sig{i}", day)
-        feed.now = at(day)
-        asyncio.run(svc.sample_pass(feed.now))     # live session: the sample worker samples the signal (T-2616)
-        assert f"sig{i}" in svc.cache._last
-    assert set(svc.cache._last) == {"sig2"}, "each day roll drops the previous session's samples"
-    feed.now = at(days[3])
-    asyncio.run(svc.view())                       # day 4 has no signal of its own
-    for store in (svc.cache._bars, svc.cache._last, svc.cache._first, svc.cache._count, svc.cache._changed):
-        assert store == {}
-    old = asyncio.run(svc.view(days[2].isoformat()))   # still answers, from the store
-    sig = old["signals"][0]
-    assert old["session"] == days[2].isoformat() and sig["id"] == "sig2" and sig["closed"] is True
-
-
-def test_view_memo_keeps_three_latest_sessions_and_older_views_stay_correct(live, monkeypatch):
-    monkeypatch.setattr(ob, "MEMO_SECONDS", 3600)
-    feed = Feed()
-    svc = service(live, feed)
-    days = [FIRST + timedelta(days=i) for i in range(10)]
-    for i, day in enumerate(days):
-        add(live, f"s{i:02d}", day, entry=100.0 + i, stop=99.0 + i)
-    feed.now = at(days[-1], 16, 0)                # after the close of the latest session
-    for day in days:
-        asyncio.run(svc.view(day.isoformat()))
-        assert len(svc._memo) <= ob.MEMO_SESSIONS
-    assert ob.MEMO_SESSIONS == 3
-    assert sorted(svc._memo) == [d.isoformat() for d in days[-3:]]
-    oldest = asyncio.run(svc.view(days[0].isoformat()))
-    assert oldest["session"] == days[0].isoformat()
-    assert [(s["id"], s["entry"], s["stop"]) for s in oldest["signals"]] == [("s00", 100.0, 99.0)]
-    assert days[0].isoformat() not in svc._memo and len(svc._memo) == 3
 
 
 def test_bar_has_slots_and_no_instance_dict():

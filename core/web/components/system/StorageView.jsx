@@ -1,17 +1,13 @@
 'use client';
-// T-3241 (owner 8 Nov 2026: "a lot of data but not displayed so a user can understand it"): System › Storage and
-// settings as cards in vertical columns, ranked by urgency. "Act now" lists every copy, disk and store that is not OK
-// (the service's verdict and how it is measured as glance rows over it); then one card per kind of store (Market data,
-// Decisions and trades, News and AI, Logs and running, Backups and disks: storage-model storeGroups), the cards that need
-// action first. A store is one compact row: its name (opens its full detail in the drawer), size, and a few words for
-// days held, how long it is kept and its growth a day; the service's long reasons are tooltips and drawer text. Every
-// setting (EverySetting.jsx) is its own card, two columns wide.
-// T-1516 / T-2507: the KPI strip (copies, the two disks, what is stored) stays as it was.
-// Read-only: GET /api/ideas/operations/storage (useStorage), nothing here writes, places, modifies or cancels anything.
+// System › Storage as cards in vertical columns, ranked by urgency, from one prepared read (GET
+// /api/ideas/view/system/storage; the storage survey, built when the host writes it). "Act now" lists every copy, disk
+// and store that is not OK; then one card per kind of store (Market data, Decisions and trades, News and AI, Logs and
+// running, Backups and disks), the cards that need action first. A store is one compact row: its name (opens its full
+// detail in the drawer), size, days held, how long it is kept and its growth a day.
+// Read-only: nothing here writes, places, modifies or cancels anything.
 import {PageLayout, useAgeNow, useDrawer} from '@/components/ui';
-import {useSettingsOverview, useStorage} from '@/hooks/useSystem';
-import {SETTINGS_CARD_COLS, actNowItems, backupRows, diskRows, headline, storageKpis, storeGroups} from './storage-model';
-import EverySetting, {SettingsWords} from './EverySetting';
+import {useSystemView} from '@/hooks/useSystemView';
+import {actNowItems, backupRows, diskRows, headline, storageKpis, storeGroups} from './storage-model';
 import GlanceRows from '@/components/ui/GlanceRows';
 import styles from './StorageView.module.css';
 
@@ -50,7 +46,7 @@ const EMPTY = 'No storage survey yet: the host measures the stores every 6 hours
 const HOW = 'Read-only. Sizes are measured by this machine’s watchdog every 6 hours, outside market hours; copies and free space every minute.';
 const LEVEL = {crit: 'act', act: 'watch', ok: 'info'};
 
-/** T-2532: the stores' verdict (its word; the server's sentence and every problem in the drawer) and how it is measured. */
+/** the stores' verdict (its word; the server's sentence and every problem in the drawer) and how it is measured. */
 function storeGlance(head) {
   return [
     ...(head ? [{key: 'verdict', label: 'Every store', value: head.word, level: LEVEL[head.tone] || 'watch', title: 'Data stores',
@@ -99,10 +95,12 @@ function ActNowList({items}) {
 }
 
 export default function StorageView() {
-  const q = useStorage();
+  const q = useSystemView('storage');
+  const part = q.part('storage');
   const now = useAgeNow();
-  const view = q.isError ? null : q.data || null;
-  const kpis = storageKpis(view, {now, failed: q.isError, loading: q.isPending});
+  const view = part.body || null;
+  const failed = part.failed && !view;
+  const kpis = storageKpis(view, {now, failed, loading: part.loading});
   const backups = view ? backupRows(view, now) : [], disks = view ? diskRows(view) : [];
   if (view) {
     for (const k of kpis) {
@@ -112,14 +110,13 @@ export default function StorageView() {
   const head = headline(view);
   const items = actNowItems(view, now);
   const groups = storeGroups(view, now);
-  const overview = useSettingsOverview();
   const worst = items[0]?.level;
   const cards = [
     {id: 'act', title: 'Act now', urgency: worst === 'act' ? 'act' : worst ? 'watch' : 'info', calm: !items.length, count: items.length,
       help: 'The copies, disks and stores that need a look, the most urgent first. Hover a name for the reason; click it for the full words.',
       body: <div className={styles.body} data-testid="storage-stores">
-        {q.isError ? <p role="alert" className={styles.line} data-tone="crit">The storage view did not answer.</p> : null}
-        {q.isPending ? <p role="status" className="ui-state">Reading the storage survey…</p> : null}
+        {part.failed ? <p role="alert" className={styles.line} data-tone="crit">The storage survey could not be read: {part.reason}</p> : null}
+        {part.loading ? <p role="status" className="ui-state">Reading the storage survey…</p> : null}
         <GlanceRows scope="stores" label="Data stores: the checks" rows={storeGlance(head)} testId="storage-headline" />
         {view && !list(view.stores).length ? <p role="status" className="ui-state" title={EMPTY}>No storage survey yet</p> : null}
         {view ? <ActNowList items={items} /> : null}
@@ -132,11 +129,9 @@ export default function StorageView() {
         {g.disks ? <DiskList rows={g.disks} /> : null}
         {g.rows.length ? <StoreList rows={g.rows} /> : null}
       </div>})),
-    {id: 'settings', title: 'Every setting', urgency: 'info', w: SETTINGS_CARD_COLS, body: <EverySetting />,
-      detail: <SettingsWords rows={Array.isArray(overview.data?.settings) ? overview.data.settings : []} />},
   ];
   return <main className={styles.screen} data-page="system-storage" data-system-view="storage">
-    <h1 className="ui-sr">System · Storage and settings</h1>
-    <PageLayout label="System · Storage and settings" kpis={kpis} cards={cards} />
+    <h1 className="ui-sr">System · Storage</h1>
+    <PageLayout label="System · Storage" kpis={kpis} cards={cards} />
   </main>;
 }

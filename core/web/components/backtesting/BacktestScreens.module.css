@@ -48,7 +48,6 @@
 @container (max-width: 520px) {
   .head { display: none; }
   .row { grid-template-columns: minmax(0, 1fr) auto; }
-  .row > .track { grid-column: 1 / -1; }
   .row > :nth-child(4), .row > :nth-child(5) { text-align: left; }
 }
 
@@ -86,15 +85,6 @@
   .prow > :last-child { grid-column: 1 / -1; }
 }
 
-/* the range bar: zero in the middle, the band from the lowest to the highest figure, a dot for each window */
-.track { position: relative; height: 10px; min-width: 4em; border-radius: var(--r-label); background: var(--panel2); }
-.track::before { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; border-left: 1px solid var(--lineStrong); }
-.band { position: absolute; top: 3px; height: 4px; border-radius: var(--r-label); background: var(--lineStrong); }
-.band[data-tone='gain'] { background: var(--up); }
-.band[data-tone='loss'] { background: var(--down); }
-.dot { position: absolute; top: 1px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; border: 1px solid var(--panel); background: var(--text); }
-.dot[data-point='long'] { border-radius: 1px; }
-.dot[data-point='last60'] { background: var(--muted); }
 /* a hit-rate bar: 0-100 %, the server's range as the band, the break-even mark as a tick */
 .pctTrack { position: relative; height: 8px; border-radius: var(--r-label); background: var(--panel2); }
 .pctBand { position: absolute; top: 0; bottom: 0; border-radius: var(--r-label); background: var(--up); opacity: .7; }
@@ -105,7 +95,6 @@
 .table th, .table td { padding: 3px 4px; border-bottom: 1px solid var(--line); text-align: right; }
 .table th:first-child, .table td:first-child { text-align: left; }
 .table thead th { color: var(--faint); font-weight: 400; }
-.miss::before { content: '\2717  '; color: var(--act); }
 
 /* tiles: a figure first, then one or two short lines (the day's best / worst) */
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(11em, 100%), 1fr)); gap: 6px; }
@@ -157,3 +146,22 @@ table.examples thead th { color: var(--faint); font-weight: 400; }
 .legend > div { display: flex; gap: 4px; }
 .legend dt { font-weight: 600; }
 .legend dd { margin: 0; }
+
+/* T-3273 Backtest rebuild: the run line at the top of every tab, the idea types table, a detail's facts, the drawer sections */
+.runBar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 2px 0 6px; font-size: var(--f12); color: var(--muted); }
+.runBar > button { margin-left: auto; }
+.runWord { flex: none; }
+.runText { min-width: 0; }
+.unread { color: var(--warn, var(--text)); }
+.tableWrap { overflow-x: auto; min-width: 0; }
+.wide th, .wide td { white-space: nowrap; padding: 4px 6px; }
+.wide th:nth-child(2), .wide td:nth-child(2) { text-align: left; }
+.wide tbody tr:hover { background: var(--panel2); }
+.open { all: unset; cursor: pointer; font-weight: 600; font-size: var(--f14); color: var(--text); white-space: nowrap; }
+.open:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.dfacts { display: grid; grid-template-columns: repeat(auto-fill, minmax(9em, 1fr)); gap: 6px 12px; margin: 0 0 8px; }
+.dfacts > div { min-width: 0; }
+.dfacts dt { color: var(--faint); font-size: var(--f12); }
+.dfacts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.curve { color: var(--text); }
+.dsection { margin: 0 0 12px; }

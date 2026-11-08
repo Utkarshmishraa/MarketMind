@@ -299,7 +299,6 @@ domains:
           - {path: core/web/components/portfolio/PortfolioPage.jsx, reason: *T904, ticket: T-904}
           - {path: core/web/lib/trading-window.js, reason: "browser owner of the session window (T-904)", ticket: T-904}
           - {path: core/web/lib/market-calendar.js, reason: "the web's one reader of the served session days (T-2507 wave 1 merged the market-insight, Checks and Desk copies into it)", ticket: T-2507}
-          - {path: core/web/lib/desk-logic/alerts-fx.js, reason: *T904, ticket: T-904}
 
   - id: schedules
     domain: "Schedules (batch jobs)"
@@ -328,6 +327,7 @@ domains:
           - {path: core/ideas/ideas/service.py, reason: *WORKER, ticket: T-1162}
           - {path: core/ideas/instruments.py, reason: *WORKER, ticket: T-1162}
           - {path: core/ideas/loop_watchdog.py, reason: *WORKER, ticket: T-1162}
+          - {path: core/ideas/system_view/prepared.py, reason: "the System page's prepared views: one pass every 5 s checks each part's fingerprint (file times, the newest incident) and builds again only what changed, under the supervisor heartbeat; a batches.yaml job is a subprocess per run and cannot hold the in-memory answers the page reads", ticket: T-3274}
           - {path: core/ideas/market_context.py, reason: *WORKER, ticket: T-1162}
           - {path: core/ideas/observed_signals.py, reason: *WORKER, ticket: T-1162}
           - {path: core/ideas/operations.py, reason: *WORKER, ticket: T-1162}
@@ -435,13 +435,12 @@ domains:
   - id: monitor_poll
     table: false
     domain: "GET /monitor is polled from one module per browser app (T-602: one shared request)"
-    # T-1574: the Desk's one /monitor URL lives in the Desk's read table SOURCES (the pure source list the React Desk under
-    # core/web/components/desk reads; T-1645: the old framed Desk is deleted; T-2524: the table moved out of desk-model.js
-    # into desk-sources.js, so the Desk page starts its reads before the Desk's code loads)
-    owner: {service: web, modules: [core/web/components/alerts-global/monitor-paths.js, core/web/lib/desk-logic/desk-sources.js]}
+    # T-1574 / T-3266: the browser's /monitor URLs live in the alert feed's one module; the old Desk's read table
+    # (desk-sources.js) is deleted with the old Desk, which is one prepared read now
+    owner: {service: web, modules: [core/web/components/alerts-global/monitor-paths.js]}
     checks:
       - fact: monitor_url
-        allowed: [core/web/components/alerts-global/monitor-paths.js, core/web/lib/desk-logic/desk-sources.js]
+        allowed: [core/web/components/alerts-global/monitor-paths.js]
         # T-1745: the alerts-fx.js copy went with the old Desk's browser layer; no exception left
 
   - id: ui_domain_math

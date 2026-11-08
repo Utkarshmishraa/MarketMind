@@ -60,22 +60,6 @@ describe('T-1697 the shell loads only what every page needs', () => {
     expect(staticClosure('components/alerts-global/GlobalAlerts.jsx')).not.toContain('lib/desk-logic/alerts-fx.js');
   });
 
-  it('desk-format re-exports the fmt-core helpers (one copy, the same answers)', async () => {
-    const core = (await import('../lib/desk-logic/fmt-core.js')).default;
-    const fmt = (await import('../lib/desk-logic/desk-format.js')).default;
-    const src = fs.readFileSync(path.join(WEB, 'lib/desk-logic/desk-format.js'), 'utf8');
-    expect(src).not.toMatch(/const (num|dateOf|price|hhmm) = |function testGate|NF_PRICE|DT_HHMM/);   // no second copy
-    for (const k of ['TEST_LABEL', 'TEST_TITLE']) expect(fmt[k], k).toBe(core[k]);
-    for (const v of [1234.5, -0.05, NaN, null]) expect(fmt.price(v)).toBe(core.price(v));
-    // the clock comes from desk-format-core (it reads lib/ist-format.js istClock): one function, one answer
-    const deskCore = (await import('../lib/desk-logic/desk-format-core.js')).default;
-    expect(fmt.istClock('2026-10-24T04:05:00Z')).toBe(deskCore.istClock('2026-10-24T04:05:00Z'));
-    expect(deskCore.istClock('2026-10-24T04:05:00Z')).toBe('09:35');
-    expect(fmt.testGate({available: true})).toEqual(core.testGate({available: true}));
-    expect(core.price(1234.5)).toBe('1,234.50');
-    expect(core.testGate(null)).toMatchObject({available: false, label: 'TEST / HISTORICAL REPLAY'});
-  });
-
   // T-1697 (live 29 Oct 10:48, first 10 s: Dashboard 333, Trades 441, Backtest 419 KB vs 330; Backtest 297 on 26 Oct).
   // Old code: Trades downloaded the Desk's row model (desk-rows + desk-format, one 37 KB gzip chunk) for the one-line
   // "your own position" alert rule and the Charts model (+ candle-history rules) for the index list; the Dashboard
@@ -102,7 +86,7 @@ describe('T-1697 the shell loads only what every page needs', () => {
     for (const tab of ['MyStrategiesTab', 'ResearchRulesTab', 'BacktestTestDayRuns', 'SetupTest']) expect(tabs).toMatch(new RegExp(`import\\('[./]+${tab}'\\)`));
     const closure = staticClosure('app/backtesting/page.jsx');
     for (const lazy of ['components/backtesting/BacktestTestDayRuns.jsx', 'components/backtesting/MyStrategiesTab.jsx', 'components/backtesting/DetailsDrawer.jsx',
-      'components/desk/desk-core.js']) expect(closure, lazy).not.toContain(lazy);
+      'lib/desk-shared.js']) expect(closure, lazy).not.toContain(lazy);
   });
 
   it("the production build keeps each page's CSS modules to that page (no cross-page CSS chunking)", async () => {
@@ -170,15 +154,10 @@ describe('T-2524 what the shell and the Desk page load first', () => {
     expect(src('components/shell/Shell.jsx')).toMatch(/lazy\(\(\) => import\('\.\/ShellTour'\)\)/);
   });
 
-  it("the Desk page reaches the Desk's read table, not the Desk's code", async () => {
+  // T-3266: the Desk page is its one read and a small page of its own; it never reaches the shared desk brain
+  it("the Desk page reaches its own small view, not the Desk brain", async () => {
     const closure = staticClosure('app/orchestrator/page.jsx');
-    expect(closure).toContain('components/desk/desk-reads.js');
-    expect(closure).toContain('lib/desk-logic/desk-sources.js');
-    for (const heavy of ['components/desk/DeskApp.jsx', 'components/desk/desk-core.js', 'lib/desk-logic/desk-model.js',
-      'lib/desk-logic/desk-format.js']) expect(closure, heavy).not.toContain(heavy);
-    // one table: the Desk's model no longer carries its own copy
-    const M = (await import('../lib/desk-logic/desk-model.js')).default;
-    expect(M.SOURCES).toBeUndefined();
-    expect(M.API_BASE).toBeUndefined();
+    expect(closure).toContain('components/desk/DeskView.jsx');
+    for (const heavy of ['lib/desk-shared.js', 'lib/desk-logic/']) expect(closure, heavy).not.toContain(heavy);
   });
 });

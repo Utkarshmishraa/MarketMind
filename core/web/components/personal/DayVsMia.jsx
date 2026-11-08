@@ -4,7 +4,7 @@ import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {sessionPeriod} from '@/lib/poll-cadence';
 import FactRows from '@/components/ui/FactRows';
-import {F, M, deskApi} from '@/components/desk/desk-core';
+import {DAY, F, deskApi} from '@/lib/desk-shared';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
 import styles from './PersonalTrades.module.css';
@@ -19,7 +19,7 @@ export default function DayVsMia() {
     <ErrorState what="today's review" lastGood={query.dataUpdatedAt || null} onRetry={() => query.refetch()} detail={query.error.message || 'network'} /></section>;
   if (!query.data) return <section className={styles.performanceCard} data-testid="trades-day-review"><h3 className={styles.sub}>Your day vs the ideas</h3>
     <p className={styles.dim} role="status">Reading today’s review…</p></section>;
-  const view = M.dayReviewView(query.data);
+  const view = DAY.dayReviewView(query.data);
   if (!view.available) return <section className={styles.performanceCard} data-testid="trades-day-review"><h3 className={styles.sub}>Your day vs the ideas</h3>
     <EmptyState state="unavailable" title={view.text} reason="The review compares your trades with the ideas; it is read again on the next refresh." /></section>;
   return <section className={styles.performanceCard} data-testid="trades-day-review">

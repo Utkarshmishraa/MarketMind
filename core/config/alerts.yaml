@@ -61,9 +61,8 @@ tiers:
     # a row with a position_id is also about a held position
 
 retired:
-  # T-905 / SSOT-04: the ONE list of retired alert types (no longer produced; stored rows are history). The Desk never
-  # shows, counts, banners or sounds them (desk-model.js RETIRED_ALERT_TYPES is checked against this list by
-  # core/tests/test_t905_alert_types.js), the Tracker labels them "retired rule" (trades/personal_trades.py via
+  # T-905 / SSOT-04: the ONE list of retired alert types (no longer produced; stored rows are history). The Tracker
+  # labels them "retired rule" (trades/personal_trades.py via
   # shared/contracts/alert_types.py), and alert_budget refuses a retired type in any tier.
   # R-083 / T-253: LIMIT_STOP_ADVISED, LIMIT_LOSS_EXIT (the rupee budget is sizing information, never a stop).
   # T-400 / T-882 / T-887 / T-890 (owner 16 Oct 2026: no personal rules): the daily budget and daily loss limit types.
@@ -235,19 +234,3 @@ liquidity_hysteresis:
 alert_clear:
   absent_grace_seconds: 120
 
-# Desk watch (user 9 Oct 2026, live client demo): GET /api/ideas/desk/watch (ideas/desk_watch.py), shown by
-# dashboard/desk-watch.js. PRESENTATION ONLY: the NIFTY bias is context, not a signal (the staged ideas are the alert
-# source, T-409 U1); nothing here approves, sizes, orders or sounds. Every value is UNCALIBRATED (no replay fit yet).
-# An invalid block makes the bias UNAVAILABLE (never a side computed from guessed constants).
-desk_watch:
-  nifty_bias:
-    # The shown side (calls / puts / no clear side) follows the T-409 NIFTY context direction with hysteresis: a new side
-    # must be read on confirm_bars consecutive closed 5-minute buckets AND (calls / puts) the close must have moved at
-    # least band_atr x ATR(5m, 14) beyond the close where the shown side was set. 3 bars = 15 minutes; 1.0 ATR(5m) = one bar's average true range (Wilder 1978, design source L5), so a single noisy bar cannot
-    # flip it (T-409 design section 3, "noise floor"). A bar that fails the context's data checks breaks the run.
-    confirm_bars: 3
-    band_atr: 1.0
-    bar_minutes: 5          # the context is built on closed Kite 5-minute bars (T-361)
-  watchlist:
-    show_from: "08:00"      # IST
-    max_rows: 12            # bounds the live-quote reads per poll

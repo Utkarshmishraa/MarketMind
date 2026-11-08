@@ -57,7 +57,7 @@ describe('3. settings text as label / value rows', () => {
   });
   // T-2507: the Accounts "System status" table is deleted (Health has the machine facts; Every setting has every value)
   it('the broker accounts card has no System status table any more', () => {
-    const page = read('../components/system/AccountsView.jsx');
+    const page = ['AccountsCard.jsx', 'AccountItem.jsx'].map(f => read(`../components/system/accounts/${f}`)).join('\n');
     expect(page).not.toMatch(/System Status|sysSettings|KeyValueRows/);
   });
 });

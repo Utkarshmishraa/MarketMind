@@ -11,7 +11,7 @@ import {familyRows, gradeCounts} from './view-model';
 import {useBacktestView} from './use-backtest-view';
 import {RunHeader} from './RunHeader';
 import FamilyDetail from './FamilyDetail';
-import own from './Backtest.module.css';
+import own from './BacktestScreens.module.css';
 
 export const FAMILIES_HELP = 'Every idea type replayed on past data each night, graded on its result after costs; a row opens its rules, equity curve and live record.';
 const MODELLED = provenanceLabel('MODELLED_BACKTEST', 'backtest');
@@ -22,7 +22,7 @@ const openFamily = (drawer, row, view) => drawer.open({id: `family:${row.key}`, 
 /** The table; a family's name opens its detail. */
 export function FamiliesTable({rows, view}) {
   const drawer = useDrawer();
-  return <div className={own.tableWrap}><table className={own.table} data-testid="families-table">
+  return <div className={own.tableWrap}><table className={`${own.table} ${own.wide}`} data-testid="families-table">
     <thead><tr><th scope="col">Idea type</th><th scope="col">Grade</th><th scope="col">Trades</th><th scope="col">Win %</th>
       <th scope="col">A trade after costs</th><th scope="col">Last run</th></tr></thead>
     <tbody>{rows.map(r => <tr key={r.key} data-testid="family-row" data-family-key={r.key} data-grade={r.grade || 'NONE'}>

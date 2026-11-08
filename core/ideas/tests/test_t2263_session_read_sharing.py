@@ -21,14 +21,10 @@ from fastapi import FastAPI
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 
-from ideas import observed_signals as ob
 from ideas import session_outcomes as so
-from ideas import session_outcomes_router as sor
 from ideas.ideas import monitor, personal_match
-from ideas.observed_signals_router import build_router as build_observed_router
 from ideas.tests.test_monitor_links import _no_gate, at, env  # noqa: F401  (fixture)
 from ideas.tests.test_t236_session_outcomes import ACT, DAY, T1, make
-from ideas.tests.test_t333_observed_signals import OPEN_AT, Feed, add, live, no_memo, run_app  # noqa: F401
 from ideas.tests.test_t566_inbox_diet import client  # noqa: F401  (fixture)
 
 OUTCOMES = "/api/ideas/session-outcomes"
@@ -52,38 +48,6 @@ def test_match_inputs_ignore_prices_and_match_reads_nothing_else():
     assert personal_match.match(rows, a, DAY)["WIN"]["state"] == "MATCHED"
     assert personal_match.match(rows, a, DAY) == personal_match.match(rows, b, DAY)
 
-
-def test_a_price_tick_on_a_held_position_reuses_the_kept_report_with_the_same_bytes(client, monkeypatch):  # noqa: F811
-    c, store = client
-    # held positions are today's: DAY is read as the open session here, not as a settled one (T-2939 keeps a settled
-    # session's report on its own data stamp, and the Tracker's positions never match a settled session)
-    monkeypatch.setattr(sor, "_settled_stamp", lambda _store, _session: None)
-    store.save_ideas([make("WIN", [ACT, T1], "ACTIVE")])
-    feed = {"positions": [held(100.0, 0.0)]}
-
-    async def positions(url):
-        return [dict(p) for p in feed["positions"]], None
-    monkeypatch.setattr(sor, "_positions", positions)
-    calls = []
-    real = so.build
-    monkeypatch.setattr(so, "build", lambda *a, **k: calls.append(1) or real(*a, **k))
-    first = c.get(OUTCOMES, params={"date": DAY.isoformat()})
-    feed["positions"] = [held(131.5, 2047.5)]            # the next tick: price and P&L only
-    again = c.get(OUTCOMES, params={"date": DAY.isoformat()})
-    assert first.status_code == again.status_code == 200
-    assert len(calls) == 1, "old code keyed the kept report on the whole Tracker body: every tick rebuilt it"
-    assert "kept;dur=" in again.headers["Server-Timing"]
-    assert again.content == first.content
-    # the kept bytes equal a fresh build on the ticked positions, apart from the build instant (as_of)
-    fresh = json.loads(sor.json_body(sor.slim(real(store, DAY, sor._costs(), 500, positions=feed["positions"]))).body)
-    kept = again.json()
-    assert {k: v for k, v in kept.items() if k != "as_of"} == {k: v for k, v in fresh.items() if k != "as_of"}
-    feed["positions"] = [held(131.5, 2047.5), held(90.0, -650.0, "P2")]   # a new position IS a match input
-    c.get(OUTCOMES, params={"date": DAY.isoformat()})
-    assert len(calls) == 2
-
-
-# ── the Tracker positions read: one in flight per Desk load, parsed off the loop ────────────────────────────────────
 
 def tracker_transport(monkeypatch, body: dict, delay: float = 0.05) -> list[str]:
     asked: list[str] = []
@@ -166,47 +130,3 @@ def test_only_the_get_monitor_build_joins_a_tracker_read_never_the_worker_pass(e
 
 
 # ── observed signals: built and encoded off the event loop, same bytes ──────────────────────────────────────────────
-
-def test_observed_signals_build_runs_off_the_loop_and_sends_the_same_bytes(live, monkeypatch):  # noqa: F811
-    for i in range(3):
-        add(live, f"of00000{i}", side="CE" if i % 2 else "PE")
-    feed = Feed(OPEN_AT + timedelta(minutes=10))
-    ran_on: dict[str, set[int]] = {"recs": set(), "track": set(), "hit_rate": set()}
-    loop_threads: set[int] = set()
-    for name in ran_on:
-        real = getattr(ob.ObservedSignals, "_recs") if name == "recs" else getattr(ob, name)
-
-        def wrap(*a, _real=real, _name=name, **k):
-            ran_on[_name].add(threading.get_ident())
-            return _real(*a, **k)
-        if name == "recs":
-            monkeypatch.setattr(ob.ObservedSignals, "_recs", staticmethod(wrap))
-        else:
-            monkeypatch.setattr(ob, name, wrap)
-    real_fetch = feed.fetch
-
-    async def fetch(symbol):
-        loop_threads.add(threading.get_ident())
-        return await real_fetch(symbol)
-    app = FastAPI()
-    router = build_observed_router(live, clock=lambda: feed.now, ltp_fetch=fetch)
-    app.include_router(router)
-    views: list[dict] = []
-    real_view = router.observed_service.view
-
-    async def view(*a, **k):
-        views.append(await real_view(*a, **k))
-        return views[-1]
-    router.observed_service.view = view
-    first = run_app(app, "GET", "/api/ideas/observed-signals")
-    feed.now += timedelta(minutes=1)
-    asyncio.run(router.observed_service.sample_pass(feed.now))   # T-2616: the sample worker's pass, not the read
-    second = run_app(app, "GET", "/api/ideas/observed-signals")   # samples exist now: track() runs
-    assert first.status_code == second.status_code == 200
-    assert loop_threads and all(ran_on.values()), ran_on
-    for name, threads in ran_on.items():
-        assert not threads & loop_threads, f"{name} ran on the event loop"
-    # byte for byte what FastAPI sent for the returned view before (jsonable_encoder + JSONResponse on the loop)
-    assert len(views) == 2 and len(views[1]["signals"]) == 3 and any(s["tracking"] for s in views[1]["signals"])
-    for response, built in zip((first, second), views):
-        assert response.content == JSONResponse(jsonable_encoder(built)).body

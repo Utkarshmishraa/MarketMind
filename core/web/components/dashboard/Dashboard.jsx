@@ -32,7 +32,7 @@ import {dashboardKpis, newsView} from './template';
 import {EventsBody, GlossaryBody, HeatBody, HeatControls, IndexToday, MoversBody, SectorBars, sectorLabel} from './parts';
 import ResearchDrawer from './ResearchDrawer';
 import PhaseCard, {phaseCardView} from './PhaseCard';
-import {WatchlistItems, WatchlistResults} from '@/components/desk/TomorrowWatchlist';
+import {WatchlistItems, WatchlistResults} from '@/components/dashboard/TomorrowWatchlist';
 import {watchlistView} from '@/lib/tomorrow-watchlist.js';
 import {indexTiles} from './drawerTiles';
 import {useAiHidden} from '@/lib/ai-visibility';

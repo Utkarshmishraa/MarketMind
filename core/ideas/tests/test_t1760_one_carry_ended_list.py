@@ -25,9 +25,9 @@ ROWS = t1723.ROWS + [("thu-stopped", THU, "STOP_HIT"), ("thu-lapsed", THU, "LAPS
 def test_one_list_for_the_server_and_the_desk():
     shared = set(json.loads((MIA / "config" / "idea_carry.json").read_text(encoding="utf-8"))["ended"])
     assert store_mod.CARRY_ENDED == shared and store_mod.IDEA_TERMINAL_STATUS <= shared
-    desk = (MIA / "web" / "lib" / "desk-logic" / "desk-day.js").read_text(encoding="utf-8")
-    assert "const CARRY_ENDED = new Set(require('../../../config/idea_carry.json').ended);" in desk
-    assert not re.search(r"CARRY_ENDED = new Set\(\[", desk)        # no second copy of the list in the browser
+    # T-3266: the browser's carry facts went with the old Desk; no web module keeps a second copy of the list
+    for js in (MIA / "web" / "lib" / "desk-logic").glob("*.js"):
+        assert not re.search(r"CARRY_ENDED = new Set\(\[", js.read_text(encoding="utf-8")), js.name
 
 
 def test_carry_leaves_out_every_ended_status(tmp_path, saturday, monkeypatch):

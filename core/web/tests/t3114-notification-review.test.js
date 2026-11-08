@@ -11,7 +11,6 @@ import {stripPrivate} from '../lib/owner-private.mjs';
 
 const require = createRequire(import.meta.url);
 const FX = require('../lib/desk-logic/alerts-fx.js');
-const M = require('../lib/desk-logic/desk-model.js');
 
 const NOW = Date.parse('2026-11-06T04:59:30Z');   // 10:29:30 IST, inside one 5-minute window with the alerts below
 const FIRED = '2026-11-06T04:59:10.000Z';
@@ -194,37 +193,6 @@ describe('T-3114 a viewer never sees your held direction', () => {
   it('stripPrivate removes the correlated-exposure block that names held contracts', () => {
     const body = stripPrivate({queue: {items: [{event_id: 'e', exposure: {state: 'CORRELATED', text: 'you hold NIFTY 24500 CE'}}]}});
     expect(JSON.stringify(body)).not.toContain('you hold');
-  });
-});
-
-describe('T-3114 a card and its alert row', () => {
-  const blocked = (id) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', event_at: FIRED,
-    direction_exposure: '2nd bullish idea open now.', exposure: {status: 'NONE'},
-    payload: {symbol: 'S1', event_type: 'ACTIVATED', side: 'BUY', price: 121.5, idea_id: 'i1', contract: {tradingsymbol: 'S126NOV100CE', option_type: 'CE', lot_size: 100, underlying: 'S1'}, detail: {stop: 100, targets: [150]}},
-    risk_gate: {verdict: 'PASS', checks: []}, desk_action: 'WATCH', watch_reason: 'x'});
-  const build = (queue) => M.buildDesk({session: {mode: 'LIVE', calendar_verified: true}, limits: {},
-    monitor: {config: {}, active: [], waiting: [], alerts: [], queue: {items: [], blocked: [], hard_to_exit: [], held: [], notices: [], watch: [], ...queue}}}, {now: NOW});
-  it('an idea outside queue.items still shows its levels and opens its own card', () => {
-    const card = {event_id: 'card-7', payload: {event_type: 'ACTIVATED', price: 121.5, detail: {stop: 100}}, risk_1_lot: {text: 'Risk 1 lot: ₹2,150'}};
-    const row = alertBox({monitor: monitor([alert(1, {card})]), now: NOW}).items[0];
-    expect(row.levels).toBe('Entry 121.50 · Stop 100.00 · Risk 1 lot: ₹2,150');    // old: ''
-    expect(row.focus).toBe('card-7');                                              // old: the alert key, no card matched it
-  });
-  it('the Desk focus opens that card in any lane, watch too', () => {
-    const held = build({held: [{...blocked('E-held'), status: 'HELD_BACKTEST'}]});
-    expect(M.focusTarget(held, 'E-held', () => false)?.key).toBe('q:E-held');
-    const watch = build({watch: [{event_id: 'E-watch', category: 'WATCHLIST', status: 'ALERT_ONLY', symbol: 'S1', event_at: FIRED, title: 'Watch', payload: {event_type: 'WATCHLIST', symbol: 'S1'}}]});
-    const hit = M.focusTarget(watch, 'E-watch', () => false);
-    expect(hit?.key).toBe('watch:E-watch');                                        // old: null, another row or nothing
-  });
-  it('the Desk card draws the direction line and Related reads the block', () => {
-    const row = build({items: [blocked('E-1')]}).rows.find((r) => r.key === 'q:E-1');
-    expect(row.exposure).toBe('2nd bullish idea open now.');                       // old: read item.exposure, cut from the list
-  });
-  it('a new idea on the Desk no longer says it has no sound', () => {
-    const desk = build({items: [{...blocked('E-2'), desk_action: 'TAKE'}]}), row = desk.rows.find((r) => r.key === 'q:E-2');
-    const step = M.caseSteps(row, {}, {now: NOW}).find((s) => s.id === 'alert');
-    expect(step.notes.join(' ')).not.toContain('no sound');
   });
 });
 

@@ -3,8 +3,8 @@ import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 import fmtCore from '../lib/desk-logic/fmt-core.js';
 
-// T-2376 (T-2353 / T-1529): one per-lot money rule; the Desk (desk-model, desk-format) and Trades (personal/model, plain)
-// read fmt-core.js's moneyFromEntry, no copies of the formula
+// T-2376 (T-2353 / T-1529): one per-lot money rule; Trades (personal/model, plain) read fmt-core.js's moneyFromEntry, no
+// copies of the formula (T-3266: the old Desk's case-file readers in desk-model / desk-format are deleted)
 const {moneyFromEntry} = fmtCore;
 const read = f => fs.readFileSync(path.resolve(__dirname, '..', f), 'utf8');
 describe('T-2376 one money-from-entry rule', () => {
@@ -17,7 +17,7 @@ describe('T-2376 one money-from-entry rule', () => {
     expect(moneyFromEntry(110, 100, '')).toBeNull();
   });
   it('no file keeps its own copy of the formula', () => {
-    for (const f of ['lib/desk-logic/desk-model.js', 'lib/desk-logic/desk-format.js', 'components/personal/model.js', 'components/personal/plain.js']) {
+    for (const f of ['components/personal/model.js', 'components/personal/plain.js']) {
       const src = read(f);
       expect(src, f).not.toMatch(/export function moneyFromEntry|\(v - entry\) \* lot|points \* lotSize/);
       expect(src, f).toMatch(/moneyFromEntry/);

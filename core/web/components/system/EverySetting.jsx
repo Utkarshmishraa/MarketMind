@@ -1,19 +1,14 @@
 'use client';
-// T-2507 (design 3 and 8.1): Every setting, the ONE settings list (System › Storage and settings). It replaces four copies:
-// the Services "Every setting" search, the Kite tab's key-rule table and "show every registry setting", the Checks
-// Controls table and the Accounts status table. Each registry row carries its enforcement chip (never overridable,
-// override with a written reason, advisory, not enforced); the controls (lib/session-controls.js buildControls) are the
-// first group, and the one writable control, the alerts-per-day display cap, changes here (POST ui-prefs/alert-cap: it
-// collapses extra new-idea alerts in the feed; nothing is approved, sent or ordered). Search finds a row by group, name,
-// value, meaning or chip ("alerts per day" finds the cap). Secret values arrive as set / not set and are never shown.
-// T-2509 W: beside the cap, your own daily-loss limit (POST ui-prefs/day-loss, rupees; empty clears it). It only colours
-// the Desk's Room today; it never blocks, gates or sizes a trade.
-// T-2430: beside it, the two live option-bar switches (POST ui-prefs/switches/<name>, owner only): where option prices
-// come from, and whether the fast pass's contracts join the live stream. They apply within a minute, no deploy.
+// Every setting, the ONE settings list (System › Settings). Each registry row carries its enforcement chip (never
+// overridable, override with a written reason, advisory, not enforced); the controls (lib/session-controls.js
+// buildControls) are the first group. The owner's writable controls change here: the alerts-per-day display cap (it
+// collapses extra new-idea alerts in the feed; nothing is approved, sent or ordered), the daily-loss limit (it only
+// colours the Desk's Room today; it never blocks, gates or sizes a trade) and the live switches (owner only; they apply
+// within a minute, no deploy). Search finds a row by group, name, value, meaning or chip. Secret values arrive as set /
+// not set and are never shown.
 import {useDeferredValue, useMemo, useState} from 'react';
 import {orchestratorBaseUrl} from '@/lib/backend-transport';
 import {ALERT_CAP_PATH, DAY_LOSS_PATH, SWITCHES_PATH, alertCapBody, buildControls, dayLossBody, switchBody} from '@/lib/session-controls';
-import {useControlReads, useSettingsOverview} from '@/hooks/useSystem';
 import {SourceLinks} from '@/components/ui/SourceLinks';
 import {Chip} from '@/components/settings/parts';
 import {glossaryItems} from '@/components/settings/teaching';
@@ -99,7 +94,7 @@ export function SettingsList({overview, controls = [], onCapSaved = async () => 
   onSwitchSaved = async () => {}}) {
   const [query, setQuery] = useState('');
   const rows = Array.isArray(overview.data?.settings) ? overview.data.settings : [];
-  // T-1405 (e): typing stays instant; the filtered list follows at lower priority (React useDeferredValue)
+  // typing stays instant; the filtered list follows at lower priority (React useDeferredValue)
   const shown = useDeferredValue(query);
   const groups = useMemo(() => settingsGroups(rows, shown, controls), [rows, shown, controls]);
   return <div data-testid="system-settings">
@@ -123,22 +118,10 @@ export function SettingsList({overview, controls = [], onCapSaved = async () => 
 
 /** What the chips mean and the release rule (the card's drawer). */
 export function SettingsWords({rows}) {
-  // T-2588: the source names its decision record for developers (hover); the visible words carry no ticket id
+  // the source names its decision record for developers (hover); the visible words carry no ticket id
   return <dl className={styles.rows} data-testid="settings-words">{glossaryItems(rows).map(([term, plain, product, source]) => {
     const cite = plainWords(source);
     return <div key={term} className={styles.row}>
       <dt>{term}</dt><dd>{plain} {product} <span className={styles.muted} title={cite.refs.join(', ') || undefined}>Source: {cite.text}</span></dd></div>;
   })}</dl>;
-}
-
-/** The card on Storage and settings: the reads, the controls, the list. */
-export default function EverySetting() {
-  const overview = useSettingsOverview();
-  const reads = useControlReads();
-  const controls = buildControls({overview: overview.isError ? null : overview.data, today: reads.today.data, testMode: reads.testMode.data,
-    engine: reads.engine.data, batch: reads.batch.data, alertCap: reads.cap.error ? null : reads.cap.data ?? undefined,
-    dayLoss: reads.dayLoss.error ? null : reads.dayLoss.data ?? undefined,
-    switches: reads.switches.error ? null : reads.switches.data?.switches});
-  return <SettingsList overview={overview} controls={controls} onCapSaved={() => reads.cap.reload()} onDayLossSaved={() => reads.dayLoss.reload()}
-    onSwitchSaved={() => reads.switches.reload()} />;
 }

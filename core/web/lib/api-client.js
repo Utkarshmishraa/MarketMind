@@ -107,23 +107,6 @@ export async function getMarketNews({ offset = 0, limit = 60, refresh = false, w
   return data;
 }
 
-export async function getBatchOverview() {
-  return aiFetch('/operations/batches');
-}
-
-// T-216: after-close batch failures, UNAVAILABLE sources and a missing F&O ban list (read-only).
-export async function getBatchHealth() {
-  const base=orchestratorBaseUrl();
-  // Windows-mounted candle archives need a cold metadata scan on the first check; allow that
-  // read to finish instead of converting a slow local volume into a false UNAVAILABLE state.
-  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),20000);
-  try {
-    const response=await tracedFetch(`${base}/api/ideas/batch-health`,{signal:controller.signal});
-    if(!response.ok)throw new Error('ideas service batch health unavailable');
-    return response.json();
-  } finally {clearTimeout(timer);}
-}
-
 // T-3273: the Backtest page's one prepared read per tab (ideas/backtest_view.py); My strategies is the owner's only.
 const BACKTEST_VIEW = Object.freeze({
   families: base => `${base}/api/ideas/backtest/view/families`,

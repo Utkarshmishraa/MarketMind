@@ -58,7 +58,6 @@ PARTIAL_MAPS = {
     "validation.yaml": ("labelling.family_horizon", "keys", "same-day families; unlisted keep horizon_sessions"),
     "risk_budget.yaml": ("risk_budget.stop_check.setup_timeframe_by_family", "keys",
                          "families whose card bar timeframe is known; unlisted give stop_check UNAVAILABLE"),
-    "ideas.yaml": ("monitoring.link.engine_families_trackable", "keys", "the owner's per engine-family switch (empty = off)"),
     "rule_changelog.yaml": ("entries", "field:family", "one entry per rule-version change of a rule_sets family or a "
                                                        "research strategy"),
 }

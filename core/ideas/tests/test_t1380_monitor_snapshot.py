@@ -156,8 +156,8 @@ def test_snapshot_push_build_announces_once_and_our_own_push_never_rebuilds():
     async def scenario():
         await snap.serve(("live", None), "desk")
         assert state["builds"] == 1
-        bus.change("nifty_context_recorded")                    # quiet hints: nothing to rebuild
-        bus.change("alert_acked", ["k"])
+        bus.change("alert_acked", ["k"])                         # quiet hints: nothing to rebuild
+        bus.change("desk_view_changed")
         await asyncio.sleep(desk_snapshot.PUSH_COALESCE_SECONDS * 2)
         assert state["builds"] == 1 and snap.current(("live", None)) is not None
         state["version"] = "v2"

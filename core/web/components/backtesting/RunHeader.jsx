@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import {Chip, useDrawer} from '@/components/ui';
 import {runLine, unreadable} from './view-model';
 import {useBacktestView} from './use-backtest-view';
-import own from './Backtest.module.css';
+import own from './BacktestScreens.module.css';
 
 const DetailsBody = dynamic(() => import('./DetailsDrawer'), {loading: function DetailsLoading() { return <p role="status">Loading details…</p>; }});
 
@@ -14,7 +14,7 @@ export function RunHeader({view, error}) {
   const drawer = useDrawer();
   const line = error ? {word: 'Check', tone: 'act', text: `Could not be read: ${error}`, title: ''} : runLine(view?.run);
   const bad = unreadable(view?.parts);
-  return <div className={own.header} data-testid="backtest-run">
+  return <div className={own.runBar} data-testid="backtest-run">
     <span className={own.runWord}><Chip tone={line.tone}>{line.word}</Chip></span>
     <span className={own.runText} title={line.title || undefined} data-testid="backtest-run-line">{line.text}</span>
     {bad.map(p => <span key={p.key} className={own.unread} data-testid="backtest-unreadable" title={p.reason}>{p.label}: could not be read ({p.reason})</span>)}

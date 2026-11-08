@@ -7,7 +7,7 @@ import {PageLayout} from '@/components/ui';
 import {myStrategyCardList} from './MyStrategyCards';
 import {useBacktestView} from './use-backtest-view';
 import {RunHeader} from './RunHeader';
-import own from './Backtest.module.css';
+import own from './BacktestScreens.module.css';
 
 export default function MyStrategiesTab() {
   const q = useBacktestView('my-strategies');

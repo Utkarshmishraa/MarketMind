@@ -1,0 +1,119 @@
+'use client';
+// System › Health: one card per service (state, slow replies, memory, data age; Restart… on a failing one), the
+// Overall drawer (the parts that are not fine, the watchdog), data collection and the daily reliability numbers.
+// Every state comes from the server (the operations board, data collection, reliability); system-screens.js words them.
+// Writes nothing itself: Restart… opens the owner-only restart drawer (ServiceRestart.jsx).
+import {Chip, Sparkline, StatTile} from '@/components/ui';
+import {mapBoard} from '@/components/ai/model';
+import {plainCode} from '@/lib/plain-words';
+import {urgencyOf} from '@/lib/urgency';
+import GlanceRows, {GlanceDot} from '@/components/ui/GlanceRows';
+import {RestartOpener} from './ServiceRestart';
+import {restartPanel} from './restart-model';
+import {healthTone, healthWord, overallParts, serviceCards} from './system-screens';
+import {dataCollectionCard} from './data-collection';
+import DataCollectionBody, {DataCollectionDetail} from './DataCollection';
+import {memoryLines, reliabilityCard} from './reliability-model';
+import styles from './SystemScreens.module.css';
+
+const WATCHDOG_WORDS = {OK: 'checking every service', WARN: 'running, but reports a problem', FAULT: 'not checking services',
+  UNAVAILABLE: 'not reporting to the board'};
+
+const serviceFull = svc => <>
+  <dl className={styles.rows}>{svc.stats.map(s => <div key={s.key} className={styles.row}><dt>{s.label}{s.unit ? ` (${s.unit})` : ''}</dt><dd>{s.value ?? '—'}</dd></div>)}</dl>
+  <p className={styles.line}>Latency, 24 h</p>
+  <Sparkline points={svc.sparkline} label={svc.sparklineLabel} width={160} height={28} />
+</>;
+
+/** A service in the drawer: every sentence the card face shortens, then its figures. */
+function ServiceDetail({svc}) {
+  return <div className={styles.detail} data-testid={`system-detail-${svc.id.replace(/^svc-/, '')}`}>
+    <p className={styles.line}>{svc.word}{svc.degrading ? ' · slowing' : ''} · {svc.line}</p>
+    {svc.reasons.length ? <ul className={styles.warn} aria-label="Why it is degrading">{svc.reasons.map(r => <li key={r}>{r}</li>)}</ul> : null}
+    {svc.message ? <p className={styles.line}>{svc.message}</p> : null}
+    {svc.notes.map(n => <p key={n} className={styles.line}>{n}</p>)}
+    {serviceFull(svc)}
+  </div>;
+}
+
+/** A service card's face: state, slow replies, memory and data age as glance rows. */
+function ServiceBody({svc, memory}) {
+  const level = {ok: 'info', act: 'watch', crit: 'act'}[healthTone(svc.health)];
+  const rows = [
+    {key: 'state', label: 'State', value: `${svc.word}${svc.degrading ? ' · slowing' : ''}`, level, title: svc.title,
+      sentence: [svc.line, ...svc.reasons, svc.message].filter(Boolean).join('. ') || undefined, detail: <ServiceDetail svc={svc} />},
+    ...(svc.p95 ? [{key: 'p95', label: 'Slow replies', value: svc.p95}] : []),
+    memory ? {key: 'memory', label: 'Memory', value: memory.value, ...(memory.level === 'watch' ? {level: 'watch'} : {}), sentence: memory.sentence}
+      : {key: 'memory', label: 'Memory', value: '—', sentence: 'No memory sample of this service today yet (the watchdog samples every hour).'},
+    ...(svc.age ? [{key: 'age', label: 'Data age', value: `${svc.age}${svc.late ? ' · late' : ''}`, tone: svc.late ? 'act' : undefined,
+      sentence: svc.freshness?.detail}] : []),
+    ...(svc.reasons.length ? [{key: 'why', label: 'Why it slows', value: String(svc.reasons.length), level: 'watch', title: `${svc.title}: why it slows`,
+      detail: <ul className={styles.causes} aria-label="Why it is degrading">{svc.reasons.map(r => <li key={r}>{r}</li>)}</ul>}] : []),
+    ...(svc.message ? [{key: 'note', label: 'Service note', sentence: svc.message, title: `${svc.title}: note`}] : []),
+  ];
+  return <div data-testid={`system-card-${svc.id.replace(/^svc-/, '')}`} data-health={svc.health} data-degrading={svc.degrading ? 'true' : 'false'}>
+    <GlanceRows scope={svc.id} label={svc.title} rows={rows} />
+  </div>;
+}
+
+/** The Overall tile's drawer: the parts that are not fine and the watchdog. */
+export function OverallDetail({board}) {
+  const head = mapBoard(board).header;
+  const parts = overallParts(board);
+  return <div data-testid="board-overall">
+    <p className={styles.line}>{parts.names.length ? `${parts.heading}: ${parts.names.join(', ')}` : `${parts.none.charAt(0).toUpperCase()}${parts.none.slice(1)}.`}{head.computedAt ? ` · as of ${head.computedAt}` : ''}</p>
+    {parts.reasons.map(r => <p key={r} className={styles.line} data-testid="board-overall-reason">{r}</p>)}
+    <p className={styles.line} data-testid="board-watchdog" data-state={head.watchdog.state} title={head.watchdog.title || undefined}>
+      Watchdog: {WATCHDOG_WORDS[head.watchdog.state] || plainCode(head.watchdog.state)}{head.watchdog.detail ? ` · ${head.watchdog.detail}` : ''}{head.watchdog.title ? ` · ${head.watchdog.title}` : ''}</p>
+    {head.watchdog.memory ? <p className={styles.line} data-testid="board-memory">{head.watchdog.memory}</p> : null}
+  </div>;
+}
+
+function ReliabilityTiles({card}) {
+  return <div data-testid="reliability-slot" data-level={card.level}>
+    {card.tiles.length ? <div className={styles.tiles}>{card.tiles.map(t => <div key={t.id} className={styles.tile} data-testid={`reliability-${t.id}`} data-level={t.level} title={t.title}>
+      <StatTile label={t.label} value={t.value} state={t.level === 'watch' ? <GlanceDot level="watch" /> : null} />
+    </div>)}</div> : <p className="ui-state" title={card.headline}>{card.word}</p>}
+  </div>;
+}
+
+function ReliabilityDetail({card}) {
+  return <div data-testid="reliability-detail" className={styles.detail}>
+    <p className={styles.line}>{card.headline}</p>
+    {card.lines.map(l => <section key={l.id} data-level={l.level}>
+      <h3 className={styles.sub}><GlanceDot level={l.level} />{l.title}</h3>
+      <p className={styles.line}>{l.text}</p>
+      {l.todo ? <p className={styles.warn}>What to do: {l.todo}</p> : null}
+      {l.notes.map(n => <p key={n} className={styles.line}>{n}</p>)}
+    </section>)}
+  </div>;
+}
+
+const couldNot = (what, reason) => `${what} could not be read${reason ? `: ${reason}` : ''}`;
+
+/**
+ * The service cards (one per service, or one card saying the board could not be read), data collection and daily
+ * reliability. Inputs are view parts ({body, failed, reason}); `now` decides the restart panel's age words.
+ */
+export function serviceSectionCards({board, restarts, collection, reliability, now = Date.now()}) {
+  const memory = memoryLines(reliability.body);
+  const services = board.body ? serviceCards(board.body).map(svc => ({
+    id: svc.id, title: svc.title, urgency: urgencyOf(healthTone(svc.health)),
+    chip: <>{(() => { const panel = restartPanel(svc, restarts.body, {now, stateError: restarts.failed && !restarts.body});
+      return panel ? <RestartOpener title={svc.title} panel={panel} /> : null; })()}<Chip tone={healthTone(svc.health)}>{healthWord(svc.health)}</Chip></>,
+    ...(String(svc.freshness?.state || '').toUpperCase() === 'STALE' ? {state: 'stale'} : {}),
+    asOf: board.body.computed_at || null, staleAfterS: 120, body: <ServiceBody svc={svc} memory={memory[svc.id.replace(/^svc-/, '')]} />,
+    full: serviceFull(svc), footer: svc.footer,
+  })) : [{id: 'services', title: 'Services', urgency: 'act', state: 'na', reason: couldNot('The operations board', board.reason),
+    body: <p className="ui-state" role="alert">{couldNot('The operations board', board.reason)}</p>}];
+  const data = dataCollectionCard(collection.body, {failed: collection.failed && !collection.body});
+  const daily = reliabilityCard(reliability.body, {failed: reliability.failed && !reliability.body});
+  return [
+    ...services,
+    {id: 'data', title: 'Data collection', chip: data.word ? <Chip tone={data.tone}>{data.word}</Chip> : null, urgency: urgencyOf(data.tone),
+      ...(data.state === 'na' ? {state: 'na', reason: data.lines[0]} : {}), asOf: data.asOf || null, staleAfterS: 300,
+      body: <DataCollectionBody card={data} />, detail: <DataCollectionDetail card={data} />},
+    {id: 'reliability', title: 'Daily reliability', urgency: daily.level, chip: daily.day ? <span className="ui-age">{daily.day}</span> : null,
+      body: <ReliabilityTiles card={daily} />, detail: <ReliabilityDetail card={daily} />},
+  ];
+}

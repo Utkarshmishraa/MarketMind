@@ -1218,7 +1218,7 @@ settings:
   risk_class: TRADING_RULE
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  enforcement_evidence: 'staged.staged_levels prices every staged card (ideas/ideas/levels.py, desk_watch_router) and the backtest replay (simulate_staged) from staged_level_inputs, which carries targets_r (test core/backtest/tests/test_t2735_t2736_backtest_realism.py).'
+  enforcement_evidence: 'staged.staged_levels prices every staged card (ideas/ideas/levels.py) and the backtest replay (simulate_staged) from staged_level_inputs, which carries targets_r (test core/backtest/tests/test_t2735_t2736_backtest_realism.py).'
   decided_by: USER
   how_to_change: 'Owner decision: a new value is chosen by the owner; the pre-registered study (T-2736) reports its result before and after.'
   note: 'OWNER DECISION 2 Nov 2026 (night): "set justified targets: target 1 at 1.5-2 times the risk". A payoff shape the owner chose, not a market fact, so validation does not apply (NOT_APPLICABLE); its evidence is reported by the pre-registered study T-2736 (local-data/reviews/2026-11-03-backtest-after-fixes.txt). Why: the old levels (target_atr 0.28/0.52/0.76 ATR, T1 about 0.71 R) were fitted to 15 external reference events; a no-skill trade reaches a 0.71 R target before the stop about 61 % of the time while the after-cost break-even is about 63 % (local-data/reviews/2026-11-03-backtest-diagnosis.txt section 1B); the T-1154 search found T1 at 1.5-2 R the one change that helped both staged families on most yearly folds.'
@@ -2712,7 +2712,6 @@ settings:
     window_before_approval_minutes: 30
     close_kind_grace_minutes: 15
     waiting_lapse: idea_invalidation_or_session_close
-    engine_families_trackable: {}
   label: Linking ideas to your positions
   meaning: Auto-link only approved F&O ideas and BUY stock ideas (NSE symbol, T-1037 approve-to-track AT-3) within the window.
   unit: block
@@ -2756,23 +2755,6 @@ settings:
   enforcement: ENFORCED
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: engine.observed_sample
-  group: engine
-  source:
-    kind: yaml
-    file: core/config/ideas.yaml
-    path: monitoring.observed_sample_seconds
-  default: 10
-  label: Observed-signal price sample
-  meaning: 'T-2616: how often the ideas service samples the price of each running observed signal (its best and worst move, frozen-price flag and partial outcome are built from these samples), only while the session runs. The read never samples.'
-  unit: seconds
-  range: 5-30
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Kept at the old read-driven rate (one Desk read every 10 s), so the outcome accuracy is no worse; no primary source. T-1023 (6 Nov 2026): design or operations value: a sampling cadence; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
 - id: alerts.quote_stale
   group: alerts
   source:
@@ -6615,33 +6597,6 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Presentation and bookkeeping only; an invalid block never hides an alert (no cool-down, critical lifetime for all). T-1023 (18 Oct 2026): design or operations value, alert lifetimes, cool-downs and the approach fractions of the stale and approaching checks: bookkeeping and display proximity, not a market claim; no market data can be fitted to it, so it is not an uncalibrated market threshold. Status set to NOT_APPLICABLE (the existing "Operations setting: validation does not apply"). Classification and what was fitted: docs/reviews/2026-10/t1023-calibration-study.md.'
-- id: alerts.desk_watch
-  group: alerts
-  source:
-    kind: yaml
-    file: core/config/alerts.yaml
-    path: desk_watch
-  default:
-    nifty_bias:
-      confirm_bars: 3
-      band_atr: 1.0
-      bar_minutes: 5
-    watchlist:
-      show_from: 08:00
-      max_rows: 12
-  label: Desk NIFTY bias and morning watchlist
-  meaning: The desk header shows a stable NIFTY bias (calls side / puts side / no clear side) from the NIFTY context
-    direction; it changes only when the new side is read on confirm_bars closed 5-minute buckets and the close moved
-    band_atr x ATR(5m, 14) beyond where the shown side was set. The watchlist block (show_from, max_rows) bounds the
-    morning list. Context, not a signal; nothing is gated.
-  unit: block
-  range: whole numbers >= 1; band_atr >= 0; show_from HH:MM IST
-  risk_class: DISPLAY
-  status: UNVALIDATED
-  enforcement: ADVISORY
-  decided_by: USER
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'User request 9 Oct 2026 (live client demo). 3 bars = 15 min = ideas.yaml staged.watch_hold_minutes; 1.0 ATR(5m) = one bar''s average true range (Wilder). Both UNCALIBRATED; replay before trusting them. T-1023 (18 Oct 2026): replayed on a price-only proxy of the NIFTY direction (the real context series was never stored) over 10 years of 5-minute bars, pre-registered, holdout Feb 2023 to Oct 2026 (914 sessions). The shown side has a small but real directional edge (current 3 bars / 1.0 ATR: +0.80 bp over 60 minutes, 95% interval 0.18 to 1.43, passes Holm); the whole grid of confirm bars and band is flat, no cell beats the current one, and the hysteresis cuts flips from about 14 to 3 a day. So the values are neither fitted nor wrong; they stay as chosen and are not changed. Proxy only: repeat on the real context series when enough sessions are recorded. Study: docs/reviews/2026-10/t1023-calibration-study.md.'
 - id: alerts.signal_groups
   group: alerts
   source:
@@ -8699,14 +8654,8 @@ code_constants:
      meaning: "fewest VIX closes before a percentile is shown"}
   - {file: core/ideas/ideas/vix_context.py, name: PERCENTILE_SESSIONS, class: TRADING_VALUE, value: 252, status: UNCALIBRATED,
      meaning: "sessions in the VIX percentile window (about one year)"}
-  - {file: core/ideas/observed_signals.py, name: FROZEN_AFTER_MINUTES, class: TRADING_VALUE, value: 5.0, status: UNCALIBRATED,
-     meaning: "unchanged price for this long in session is flagged stale"}
-  - {file: core/ideas/observed_signals.py, name: GAP_MAX_MINUTES, class: TRADING_VALUE, value: 3, status: UNCALIBRATED,
-     meaning: "sampling gap longer than this before a target touch makes the touch UNCERTAIN"}
   - {file: core/ideas/observed_signals.py, name: MIN_JUDGE_N, class: TRADING_VALUE, value: 20, status: UNCALIBRATED,
      meaning: "below this many outcomes the hit rate says 'too few to judge'"}
-  - {file: core/ideas/observed_signals.py, name: PARTIAL_AFTER_MIN, class: TRADING_VALUE, value: 2.0, status: UNCALIBRATED,
-     meaning: "first sample later than this after the signal close makes earlier extremes unknown"}
   - {file: core/ideas/observed_signals.py, name: TARGETS_R, class: TRADING_VALUE, value: [1.0, 1.5], status: UNCALIBRATED,
      meaning: "R multiples graded as targets for observed signals"}
   - {file: core/shared/contracts/option_facts.py, name: DAYS_PER_YEAR, class: TRADING_VALUE, value: 365.0, status: UNVALIDATED,
@@ -8780,8 +8729,6 @@ code_constants:
      reason: "T-1661 dev tooling: how often the slow pages/APIs list and the 24 h request rows are recomputed (cache ages): plumbing with no trading value"}
   - {file: core/ideas/alert_history.py, class: OPERATIONS, names: ["MAX_TEXT", "SCAN_LIMIT", "SYNC_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/family_evidence.py, class: OPERATIONS, names: ["KEEP_SECONDS", "SERVE_STALE_SECONDS"],
-     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/alert_review.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
   - {file: core/ideas/outcome_records.py, class: PROTOCOL, names: ["EXIT_CONFIG_ERROR"],
@@ -8806,6 +8753,10 @@ code_constants:
      reason: "T-3273: how often the Backtest page's kept register part is rebuilt behind the read (a cache age): plumbing with no trading value"}
   - {file: core/ideas/news_in_play.py, class: OPERATIONS, names: ["FETCH_TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/system_view/prepared.py, class: OPERATIONS, names: ["TICK_S", "BUILD_TIMEOUT_S"],
+     reason: "T-3274: how often the System views check their parts' fingerprints and how long one part may build; plumbing with no trading value"}
+  - {file: core/ideas/system_view/parts.py, class: OPERATIONS, names: ["SERVER_TIMEOUT_S"],
+     reason: "T-3274: the time limit of the System views' reads of the broker (its job list, the session checks); plumbing with no trading value"}
   - {file: core/ideas/data_collection.py, class: OPERATIONS, names: ["_TTL_SECONDS", "_ENGINE_TIMEOUT_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/reliability_day.py, class: OPERATIONS, names: ["TTL_SECONDS", "SNAPSHOT_TIMEOUT_S", "MAX_HTTP_ROWS", "MAX_CACHED_DAYS"],
@@ -8852,10 +8803,6 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ask_evidence_router.py, class: OPERATIONS, names: ["ASK_AI_WAIT_S", "ASK_CONTRACT_PART_S", "ASK_PART_TIMEOUT_S", "FAMILY_KEEP_S", "IDEAS_MAX", "NEWS_BUILD_S", "NEWS_KEEP_S", "NEWS_LIMIT"],
      reason: "T-2450 Ask MarketMind: read deadlines, a cache window and list sizes of the facts card: plumbing with no trading value"}
-  - {file: core/ideas/desk_ai_router.py, class: OPERATIONS, names: ["ASK_LOCK_WAIT_S", "CACHE_MAX", "DAY_IDEAS_MAX", "EVIDENCE_MAX_CHARS", "EXPLAIN_INLINE_WAIT_S", "FAILED_HOLD_S", "GENERATION_QUEUE_MAX", "PENDING_RETRY_S", "PREGEN_AI_FRESH_S", "PREGEN_IDS_MAX"],
-     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/desk_watch_router.py, class: OPERATIONS, names: ["HISTORY_TAIL"],
-     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/events.py, class: OPERATIONS, names: ["HEARTBEAT_SECONDS", "MAX_IDS", "QUEUE_SIZE", "RING_SIZE", "TELEMETRY_GAP_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/events.py, class: PROTOCOL, names: ["SCHEMA"],
@@ -8880,6 +8827,10 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/desk_snapshot.py, class: OPERATIONS, names: ["PUSH_COALESCE_SECONDS", "REFRESH_LEAD_SECONDS", "VIEWER_LEASE_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/desk_view.py, class: OPERATIONS, names: ["INFO_ALERTS_MAX", "WHY_MAX"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/desk_view_router.py, class: OPERATIONS, names: ["COALESCE_SECONDS", "DESK_LEASE_SECONDS"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/intraday_regime.py, class: OPERATIONS, names: ["DEFAULTS"],
      reason: "the fallback of ideas.yaml intraday_regime.max_age_minutes when the file cannot be read (the same 15 minutes; a label's age limit, no trading value)"}
   - {file: core/ideas/ideas/intraday_regime.py, class: PROTOCOL, names: ["TREND_DIRECTION"],
@@ -8894,8 +8845,6 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/monitor.py, class: PROTOCOL, names: ["EVENT_STAGE"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
-  - {file: core/ideas/session_outcomes_router.py, class: OPERATIONS, names: ["KEEP_MAX", "KEEP_SECONDS", "SERVE_STALE_SECONDS", "SETTLED_KEEP_SECONDS"],
-     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/pass_record.py, class: OPERATIONS, names: ["KEEP_DAYS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/router/card_annotation.py, class: OPERATIONS, names: ["ANNOTATE_CONCURRENCY", "ANNOT_CONFIG_TTL", "FACTS_CACHE_SECONDS", "GET_QUOTE_WAIT_S", "LIGHT_CACHE_SECONDS"],
@@ -8944,7 +8893,7 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/loopback_url.py, class: PROTOCOL, names: ["_DOCKER_SERVICES"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
-  - {file: core/ideas/observed_signals.py, class: OPERATIONS, names: ["BARS_RETRY_SECONDS", "MAX_BUCKETS", "MEMO_SECONDS", "MEMO_SESSIONS", "OUTCOME_SESSIONS", "OUTCOME_WORKER_S", "SERVE_STALE_SECONDS"],
+  - {file: core/ideas/observed_signals.py, class: OPERATIONS, names: ["OUTCOME_SESSIONS", "OUTCOME_WORKER_S"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ops_board.py, class: DISPLAY, names: ["SPARKLINE_HOURS"],
      reason: "what a chart or report shows; it changes no idea, level or verdict"}

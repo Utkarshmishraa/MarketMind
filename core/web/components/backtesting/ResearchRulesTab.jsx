@@ -11,7 +11,7 @@ import {researchRulesModel} from './research-rules';
 import {marketCellRows, waitingCount} from './research-cells';
 import {useBacktestView} from './use-backtest-view';
 import {RunHeader} from './RunHeader';
-import own from './Backtest.module.css';
+import own from './BacktestScreens.module.css';
 
 export const RESEARCH_HELP = Object.freeze({
   library: 'Every research rule runs each night on past sessions and on new ones as they arrive; graded after costs, against plain buying where possible.',
@@ -21,7 +21,7 @@ export const RESEARCH_HELP = Object.freeze({
 const FACE_ROWS = 12;
 
 function CellTable({rows}) {
-  return <div className={own.tableWrap}><table className={own.table} data-testid="research-cells">
+  return <div className={own.tableWrap}><table className={`${own.table} ${own.wide}`} data-testid="research-cells">
     <thead><tr><th scope="col">Rule</th><th scope="col">Grade</th><th scope="col">Timeframe</th><th scope="col">Side</th><th scope="col">Market</th>
       <th scope="col">Trades</th><th scope="col">Win %</th><th scope="col">A trade after costs</th><th scope="col">Over plain buying</th></tr></thead>
     <tbody>{rows.map(r => <tr key={r.key} data-testid="research-cell" data-grade={r.grade || 'NONE'}>

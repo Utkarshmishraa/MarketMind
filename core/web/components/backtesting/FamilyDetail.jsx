@@ -10,8 +10,7 @@ import {exampleRows} from './model';
 import {boundText, horizonText} from './evidence-model';
 import {FamilyRules} from './FamilyRules';
 import {VIEW_KEY} from './use-backtest-view';
-import own from './Backtest.module.css';
-import screens from './BacktestScreens.module.css';
+import own from './BacktestScreens.module.css';
 
 /** A contract may break after its symbol (BAJAJ-AUTO / 26OCT9000PE), never inside either part. */
 function Traded({symbol, traded}) {
@@ -22,19 +21,19 @@ function Traded({symbol, traded}) {
 /** The newest example wins and stops, each with a link to the chart at its entry. */
 export function Examples({rows}) {
   if (!rows.length) return <p className={own.line}>No example trades stored yet</p>;
-  return <div className={screens.examplesWrap}><table className={screens.examples} data-testid="backtest-examples">
-    <thead><tr><th scope="col">Entry (IST)</th><th scope="col">Traded</th><th scope="col">Entry · stop · T1</th><th scope="col">Lot</th><th scope="col">Result</th><th scope="col">Net</th><th scope="col"><span className={screens.sr}>Chart</span></th></tr></thead>
+  return <div className={own.examplesWrap}><table className={own.examples} data-testid="backtest-examples">
+    <thead><tr><th scope="col">Entry (IST)</th><th scope="col">Traded</th><th scope="col">Entry · stop · T1</th><th scope="col">Lot</th><th scope="col">Result</th><th scope="col">Net</th><th scope="col"><span className={own.sr}>Chart</span></th></tr></thead>
     <tbody>{rows.map(t => <tr key={t.key} data-kind={t.kind}>
       <td>{t.entry}</td><th scope="row" title={t.symbol}><Traded symbol={t.symbol} traded={t.traded} /></th>
-      <td>{t.levels.split(' · ').map((v, i) => <span key={i} className={screens.level}>{v}</span>)}</td>
+      <td>{t.levels.split(' · ').map((v, i) => <span key={i} className={own.level}>{v}</span>)}</td>
       <td data-testid="example-lot">{t.lot}</td><td>{t.result}</td><td><span className={own.fig} data-tone={t.netTone}>{t.net}</span></td>
-      <td><a className={screens.jump} href={t.chart}>Chart ↗</a></td>
+      <td><a className={own.jump} href={t.chart}>Chart ↗</a></td>
     </tr>)}</tbody>
   </table></div>;
 }
 
 function Facts({rows, label}) {
-  return <dl className={own.facts} aria-label={label}>{rows.map(f => <div key={f.key} data-fact={f.key}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}</dl>;
+  return <dl className={own.dfacts} aria-label={label}>{rows.map(f => <div key={f.key} data-fact={f.key}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}</dl>;
 }
 
 export default function FamilyDetail({row, view}) {
@@ -58,7 +57,7 @@ export default function FamilyDetail({row, view}) {
     <p className={own.curve} data-testid="family-curve"><Sparkline points={curve.points} label={`${row.name}: equity curve after costs`} width={240} height={48} /> <span className={own.line}>{curve.text}</span></p>
 
     <h3 className={own.sub}>Live against backtest</h3>
-    <table className={own.table} data-testid="family-gap"><thead><tr><th scope="col">Figure</th><th scope="col">Backtest</th><th scope="col">Live paper</th></tr></thead>
+    <table className={`${own.table} ${own.wide}`} data-testid="family-gap"><thead><tr><th scope="col">Figure</th><th scope="col">Backtest</th><th scope="col">Live paper</th></tr></thead>
       <tbody>{gapRows(row).map(g => <tr key={g.key}><th scope="row">{g.label}</th><td>{g.backtest}</td><td>{g.live}</td></tr>)}</tbody></table>
 
     <h3 className={own.sub}>Rules</h3>

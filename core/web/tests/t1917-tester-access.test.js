@@ -5,7 +5,6 @@ import { NextRequest } from 'next/server';
 import { middleware } from '../middleware.js';
 import { accessRole, ownerLogins, trustedWriter } from '../lib/host-guard.mjs';
 import { pagesFor, testerPageAllowed } from '../components/shell/nav';
-import { deskReadOnly } from '../components/desk/desk-core';
 
 const TS = 'utkarsh-1.tailfa041a.ts.net';
 const OWNER = 'owner@example.com';
@@ -46,11 +45,6 @@ describe('tester pages', () => {
     for (const path of ['/system', '/system?view=settings', '/news', '/development', '/portfolio', '/kite-callback', '/ui-fixture'])
       expect(testerPageAllowed(path), path).toBe(false);
     expect(pagesFor('tester').map(p => p.label)).toEqual(['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'Backtest', 'AI']);
-  });
-  it('the Desk is read-only when the server says so', () => {
-    const win = { location: { hostname: TS } };
-    expect(deskReadOnly(win, { readOnly: true })).toBe(true);
-    expect(deskReadOnly(win, { readOnly: false })).toBe(false);
   });
 });
 

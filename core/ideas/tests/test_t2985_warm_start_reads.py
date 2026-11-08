@@ -61,24 +61,3 @@ def test_the_warm_tags_its_reads_as_its_own():
     assert asyncio.run(shared_warm.asgi_getter(app, loopback_url.service_client)("x", "/api/ideas/x")) == 200
     assert seen == [(STARTUP_WARM_CALLER, "startup-warm-x")]
 
-
-def test_the_desks_alert_history_and_budget_reads_are_warmed(warm_on, tmp_path, monkeypatch):  # noqa: F811
-    """Old code: neither read was warmed, so the Desk's first alert-history read after a start made the day's first
-    full sync from the alert service on the request path."""
-    from ideas import alert_history
-    monkeypatch.setattr(alert_history, "SYNC_SECONDS", 1e9)      # no re-sync by age inside this test
-    synced = []
-    real = alert_history.AlertHistory.record
-    monkeypatch.setattr(alert_history.AlertHistory, "record",
-                        lambda self, rows: (synced.append(len(rows)), real(self, rows))[1])
-    names = dict(startup_warm.DESK_READS)
-    assert names["alert_history"] == "/api/ideas/alerts/history" and names["budget"] == "/api/ideas/risk-budget"
-    from fastapi.testclient import TestClient
-    with TestClient(_app(tmp_path / "o.sqlite3")) as c:
-        _wait_warm(c)
-        reads = c.get("/health/ready").json()["startup_warm"]["reads"]
-        assert reads["alert_history"]["status"] == 200 and reads["budget"]["status"] == 200
-        assert synced == [0]                                    # the warm made the day's sync
-        today = alert_history.parse_day(None, __import__("datetime").datetime.now(timezone.utc))
-        assert c.get("/api/ideas/alerts/history", params={"date": today}).status_code == 200
-        assert synced == [0]                                    # the Desk's first read: no sync on the request path

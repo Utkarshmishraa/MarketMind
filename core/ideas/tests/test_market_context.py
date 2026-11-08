@@ -458,9 +458,9 @@ def test_t966_one_shared_instance_and_serve_while_refreshing():
     read refreshes it; older than that the read waits again."""
     import asyncio
     import inspect
-    from ideas import nifty_context_router, premarket_plan_router
+    from ideas import premarket_plan_router
     assert mc.shared_context() is mc.shared_context()
-    for module in (nifty_context_router, premarket_plan_router):
+    for module in (premarket_plan_router,):   # T-3266: the Desk watch and NIFTY card routes went with the old Desk
         assert "shared_context()" in inspect.getsource(module) and "MarketContext()" not in inspect.getsource(module), module.__name__
     assert "service or shared_context()" in inspect.getsource(mc.router)
 

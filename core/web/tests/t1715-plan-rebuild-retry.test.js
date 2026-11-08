@@ -6,7 +6,6 @@ import {afterEach, describe, expect, it} from 'vitest';
 import {REBUILD_RETRY_MS, rebuildRetry} from '../lib/poll-cadence';
 import {publishShellSession} from '../lib/shell-session';
 import {datasetQuery} from '../hooks/query-core';
-import {deskReadMaxAge, deskReadPeriod} from '../components/desk/desk-reads';
 
 const LIVE = {mode: 'LIVE', label: 'In session', session: 'ACTIVE', trading_day: true};
 const stale = (asOf) => ({rebuilding: true, as_of: asOf});
@@ -40,13 +39,5 @@ describe('the plan readers use it', () => {
     const body = stale('2026-10-26T08:41:00+05:30');
     expect(q.refetchInterval({state: {data: body}})).toBe(REBUILD_RETRY_MS);
     expect(q.refetchInterval({state: {data: fresh}})).toBe(300_000);
-  });
-  it('Desk: the plan source asks again 5 s after rebuilding:true; other sources keep their period', () => {
-    publishShellSession(LIVE);
-    const body = stale('2026-10-26T08:42:00+05:30');
-    expect(deskReadPeriod('plan', body)).toBe(REBUILD_RETRY_MS);
-    expect(deskReadMaxAge('plan')).toBe(0);
-    expect(deskReadPeriod('plan', {...body})).toBe(60_000);
-    expect(deskReadPeriod('budget', body)).not.toBe(REBUILD_RETRY_MS);
   });
 });

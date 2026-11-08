@@ -229,14 +229,13 @@ class NiftyContextSource:
     """Records one NIFTY context (and the live regime snapshot) per refresh; ``loop`` runs it on market time."""
 
     def __init__(self, settings: Any, repo: Any, market: Any, *, candles: CandleManager | None = None,
-                 sessions: MarketSessionEngine | None = None, publish: Callable[[dict], None] | None = None,
+                 sessions: MarketSessionEngine | None = None,
                  beat: Callable[[], None] | None = None, report: Callable[[BaseException | None], None] | None = None,
                  sleep: Callable[[float], Awaitable[None]] | None = None,
                  after_refresh: Callable[[], Awaitable[None]] | None = None) -> None:
         self.settings, self.repo, self.market = settings, repo, market
         self.candles = candles or CandleManager()
         self.sessions = sessions or MarketSessionEngine()
-        self.publish = publish or (lambda context: None)
         self.beat = beat or (lambda: None)
         self.report = report or (lambda error=None: None)
         self.sleep = sleep or clk.sleep
@@ -310,7 +309,6 @@ class NiftyContextSource:
         context = build_context(closed=closed, now=now, session_open=session_open, regime=regime, atr=tech.atr,
                                 integrity=integrity, notes=notes)
         await asyncio.to_thread(self.repo.save_nifty_context, context)
-        self.publish(context)
         return context
 
     async def loop(self) -> None:

@@ -1,5 +1,5 @@
 'use client';
-// T-397: small shared pieces. State is always a WORD (chip text), never colour alone (tokens v1.1).
+// small shared pieces. State is always a WORD (chip text), never colour alone (tokens v1.1).
 import {useState} from 'react';
 import styles from './Settings.module.css';
 

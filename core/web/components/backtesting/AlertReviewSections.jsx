@@ -4,11 +4,10 @@ import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {getJson} from '@/lib/get-json';
 import {plainText} from '@/lib/ui-core/plain-words.js';
-import {REVIEW, deskApi} from '@/components/desk/desk-core';
-import {DESK_KEY} from '@/components/desk/desk-reads';
+import {REVIEW, deskApi, DESK_KEY} from '@/lib/desk-shared';
 import GlanceRows from '@/components/ui/GlanceRows';
 import {useDrawer} from '@/components/ui/Drawer';
-import styles from '@/components/desk/Review.module.css';
+import styles from '@/components/backtesting/Review.module.css';
 import own from './BacktestScreens.module.css';
 
 const failText = error => error?.message || 'network';

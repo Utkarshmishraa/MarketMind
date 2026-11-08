@@ -111,9 +111,9 @@
   },
   "system": {
     "preopen": [
-      "kite",
+      "health-fix",
+      "health-trading",
       "slow",
-      "jobs",
       "svc-decisions",
       "svc-live-signals",
       "svc-market-data",
@@ -121,13 +121,17 @@
       "svc-trades",
       "svc-jobs",
       "svc-web",
-      "data",
       "services",
-      "settings"
+      "data",
+      "health-automation",
+      "reliability",
+      "health-safety",
+      "health-ai",
+      "chrome-notify"
     ],
     "session": [
-      "kite",
-      "jobs",
+      "health-fix",
+      "health-trading",
       "slow",
       "svc-decisions",
       "svc-live-signals",
@@ -136,14 +140,19 @@
       "svc-trades",
       "svc-jobs",
       "svc-web",
-      "data",
       "services",
-      "settings"
+      "data",
+      "health-automation",
+      "reliability",
+      "health-safety",
+      "health-ai",
+      "chrome-notify"
     ],
     "closed": [
-      "jobs",
-      "kite",
+      "health-fix",
+      "health-automation",
       "slow",
+      "health-trading",
       "svc-decisions",
       "svc-live-signals",
       "svc-market-data",
@@ -151,9 +160,12 @@
       "svc-trades",
       "svc-jobs",
       "svc-web",
-      "data",
       "services",
-      "settings"
+      "data",
+      "reliability",
+      "health-safety",
+      "health-ai",
+      "chrome-notify"
     ]
   }
 }

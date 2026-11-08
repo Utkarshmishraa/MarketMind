@@ -172,7 +172,7 @@ flowchart LR
   writes one `market_data_upstream` record (caller, key, cache outcome, queue wait, data age).
 - **Data collection** (T-2124, *merged, not yet live*): `GET /api/ideas/operations/data-collection` (ideas) gives per
   dataset (ticks, 1m/5m/15m bars, daily, option quotes, VIX and more) the sessions held, gaps in the last 20 sessions,
-  today's ticks and reject reasons (from collector `/health`) and a plain verdict; shown on System > Services (T-2445; System > Health says it in one plain line).
+  today's ticks and reject reasons (from collector `/health`) and a plain verdict; shown on System > Health (its Data collection card; T-3274).
 - **Trading mode and house rules removed** (T-2122, *merged, not yet live*): the SHADOW / PAPER / ALERT mode, the NIFTY
   ALERT release gates, the 15-minute opening block, the stock-options block, the owner's own-rules feature and the
   never-set kill switches are deleted. The rails are: no order code, a read-only Kite allowlist, the alert-quality
@@ -346,8 +346,9 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   `/api/ideas` proxy). Frames: `: connected`, `: heartbeat` after 15 s idle (no frame for 30 s = reconnect),
   `event: change` (`type`, `ids` up to 50 else `truncated`, `seq`, `epoch`, `at`, `schema` 1) and `event: resync`
   (`slow_consumer`, `gap`, `restarted`, `bad_last_event_id`). Types: `new_idea`, `idea_state_changed`, `inbox_changed`,
-  `alert_raised`, `alert_acked`, `position_changed`, `nifty_context_recorded`, `monitor_changed` (T-1380: the one
-  `/monitor` re-read hint). Hints go out only after COMMIT, one per type per transaction, in `seq` order; a 256-frame
+  `alert_raised`, `alert_acked`, `position_changed`, `quote_freshness_changed`, `monitor_changed` (T-1380: the one
+  `/monitor` re-read hint), `desk_view_changed` (T-3266: the Desk's one prepared read `GET /api/ideas/desk/view`,
+  core/ideas/desk_view.py, rebuilt from the monitor build while a Desk is open). Hints go out only after COMMIT, one per type per transaction, in `seq` order; a 256-frame
   queue per subscriber and a 256-frame ring for `Last-Event-ID` resume; replay stores never publish. An event says
   what changed, never what it now is: polling stays the fallback and the data source. In the browser one leader tab
   holds the stream (`core/web/lib/data-hub.js`); `desk-poll.js` maps types to reads; covered reads poll every 120 s
@@ -479,7 +480,7 @@ inventory test):
 | Web Next.js pages | 15 | — | web client views |
 | Web Next.js API | 0 pages | 12 across 9 route modules | same-origin controllers |
 | Server FastAPI | — | 116 declarations | Server |
-| Orchestrator FastAPI | — | 171 declarations | Orchestrator |
+| Orchestrator FastAPI | — | 167 declarations | Orchestrator |
 | Trade Tracker FastAPI | — | 31 declarations | Tracker |
 | Insight Data FastAPI | — | 43 declarations | Insight Data |
 
