@@ -123,7 +123,8 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m back
 # web Vitest file tests/t3231-research-rules.test.jsx
 # T-3249 oscillator and crossover rows (OSC_* / XO_*, one detector backtest/tools/oscillator_rules.py, the rule in the row's params): each line is a
 # cell timeframe | side | market type; latest.json lists them as market_cells. Estimated on a 10-year synthetic copy (8 Nov): first development
-# ~15 min for all 22 rows (one night), then ~5 min a night forward. Tests (WSL, from core): pytest backtest/tests -k oscillator
+# ~15 min for the 22 textbook rows (one night), then ~5 min a night forward; plus 30 FAST variant rows (8 Nov, 15 fixed fast settings,
+# 5-candle hold, each naming its textbook `baseline`; every try counted). Tests (WSL, from core): pytest backtest/tests -k oscillator
 ```
 
 ## Backfill never-recorded 1-minute bars from Kite history (T-3187)
