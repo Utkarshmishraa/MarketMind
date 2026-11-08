@@ -136,7 +136,6 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "core/collector/validation.py": (1, "G4: fixed 09:15 anchor / 09:30 ORB / 14:30 window / (9, 16) rewarm / weekday expiry (audit #24, G4 items 2-3)"),
     "core/collector/variants.py": (1, "G4: fixed 09:15 anchor / 09:30 ORB / 14:30 window / (9, 16) rewarm / weekday expiry (audit #24, G4 items 2-3)"),
     "core/strategy_lab/strategies.py": (1, "G8: first bar must be the 09:15 bar (F5 anchor)"),
-    "core/trades/analytics.py": (1, "G5: late_day after 14:45 analytics bucket (policy literal, review with G5)"),
     "core/web/app/ui-fixture/fixture.js": (2, "KEEP: fixed fixture data for the UI fixture page (not a rule)"),
     "core/web/components/backtesting/MyStrategies.jsx": (3, "G10: web clock literal or own day rule (audit #10 / G10 items 3-4)"),
     "core/web/components/chart/display.js": (1, "G10: web clock literal or own day rule (audit #10 / G10 items 3-4)"),

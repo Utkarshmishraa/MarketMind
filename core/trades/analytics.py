@@ -1,4 +1,6 @@
-"""Personal trading analytics (T-353, D-010): metrics and behaviour checks over the user's OWN stored closed trades.
+"""Personal trading analytics (T-353, D-010): metrics over the user's OWN stored closed trades. Owner 9 Nov 2026: the
+Trades view's results part (trades/view_results.py) is the one reader; the old Performance read and its calendar,
+breakdowns and behaviour checks were deleted with GET /api/trades/analytics.
 
 Pure functions over normalised closed-trade rows (the Tracker's `_closed_view` shape: gross_pnl, net_pnl, costs,
 r_multiple, entry_at, exit_at, lots, underlying, option_type, product, expiry, hold_minutes ...). Definitions follow
@@ -10,35 +12,20 @@ docs/designs/T-353-personal-analytics.md §3-4. Rules:
 """
 from __future__ import annotations
 
-import json
 import math
 import random
 import statistics
 from collections import defaultdict
-from datetime import date, datetime, time, timedelta, timezone
-from hashlib import sha256
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Iterable
 
-import shared.session
-
 from shared.session import IST
-METHODOLOGY = "pa-v1"
-CAPTION = "A pattern in your records, not a diagnosis. Correlation only; small samples mislead."
 
-# Minimum samples (design §3) and behaviour-check thresholds (design §4). Versioned by hash; a change is visible.
+# Minimum samples (design §3) and the bootstrap's fixed resamples and seed.
 RULES: dict[str, Any] = {
-    "min_n": {"headline": 20, "side": 5, "bucket": 5, "equity": 2, "frequency_days": 5, "concentration": 10},
+    "min_n": {"headline": 20, "side": 5},
     "bootstrap": {"resamples": 2000, "seed": 20261006},
-    "revenge": {"window_minutes": 30, "lots_multiple": 1.5, "min_losing_exits_followed": 10},
-    "disposition": {"min_each_side": 10},
-    "overtrading": {"percentile": 90, "min_sessions": 20},
-    "opening": {"minutes": 5, "min_flagged": 10},        # T-492: first N minutes after the schedule open (09:15)
-    "late_day": {"after": "14:45", "min_flagged": 10},
-    "oversizing": {"lots_multiple": 2.0, "window": 60, "min_flagged": 5, "min_total": 30},
-    "stop_discipline": {"worse_than_stop_r": 0.25, "min_with_stops": 10},
 }
-CONFIG_VERSION = sha256(json.dumps(RULES, sort_keys=True).encode()).hexdigest()[:12]
-PERIODS = ("today", "week", "month", "all")
 
 
 # ── small helpers ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -130,11 +117,6 @@ def normalise(rows: Iterable[dict], basis: str = "net") -> list[dict]:
     return out
 
 
-def _brief(t: dict) -> dict:
-    return {"id": t["id"], "name": t["name"], "entry_at": t["entry_at"].isoformat() if t["entry_at"] else None,
-            "exit_at": t["exit_at"].isoformat(), "pnl": t["pnl"], "lots": t["lots"], "r": t["r"]}
-
-
 # ── overview metrics ─────────────────────────────────────────────────────────────────────────────────────────────
 
 def overview(trades: list[dict]) -> dict:
@@ -182,110 +164,6 @@ def overview(trades: list[dict]) -> dict:
     return out
 
 
-def equity_curve(trades: list[dict]) -> tuple[list[dict], dict]:
-    """Realised equity in exit-time order (start 0), drawdown below the running peak, and the max drawdown with its
-    peak / trough / recovery times."""
-    priced = [t for t in trades if t["pnl"] is not None]
-    if len(priced) < RULES["min_n"]["equity"]:
-        return [], low(len(priced), RULES["min_n"]["equity"])
-    points, equity, peak, peak_at = [], 0.0, 0.0, None
-    worst, worst_info = 0.0, None
-    for t in priced:
-        equity += t["pnl"]
-        if equity > peak:
-            peak, peak_at = equity, t["exit_at"]
-        dd = equity - peak
-        points.append({"at": t["exit_at"].isoformat(), "date": t["exit_at"].date().isoformat(),
-                       "equity": round(equity, 2), "drawdown": round(dd, 2), "id": t["id"]})
-        if dd < worst:
-            worst, worst_info = dd, {"peak_at": peak_at.isoformat() if peak_at else None, "peak": round(peak, 2),
-                                     "trough_at": t["exit_at"].isoformat()}
-    recovered = None
-    if worst_info:
-        trough = worst_info["trough_at"]
-        recovered = next((p["at"] for p in points if p["at"] > trough and p["equity"] >= worst_info["peak"]), None)
-    mdd = {"value": round(worst, 2), "n": len(priced), **(worst_info or {"peak_at": None, "trough_at": None}),
-           "recovered_at": recovered, "recovered": recovered is not None if worst_info else None}
-    return points, mdd
-
-
-def calendar(trades: list[dict], start: date, end: date) -> list[dict]:
-    """One cell per calendar day in the period that has trades. Capture coverage per day is NOT recorded yet
-    (design §2.1 capture_runs, T-353b), so a day without trades is NO_TRADES_RECORDED, never 'MISSING' and never 0."""
-    by_day: dict[str, list[dict]] = defaultdict(list)
-    for t in trades:
-        by_day[t["exit_at"].date().isoformat()].append(t)
-    cells = []
-    for day, rows in sorted(by_day.items()):
-        if not start.isoformat() <= day <= end.isoformat():
-            continue
-        priced = [t["pnl"] for t in rows if t["pnl"] is not None]
-        cells.append({"date": day, "net_pnl": _r2(sum(priced)) if len(priced) == len(rows) else None,
-                      "n_trades": len(rows), "n_unknown": len(rows) - len(priced), "status": "RECORDED"})
-    return cells
-
-
-BOOKED_FROM_FILLS = "FILLS"
-BOOKED_FROM_CLOSED_TRADES = "CLOSED_TRADES"
-OPEN_TODAY_LABEL = "open legs now, not booked"
-
-
-def booked_calendar(trades: list[dict], booked: dict[str, dict] | None, start: date, end: date,
-                    open_day: dict | None = None) -> dict:
-    """T-3089 (owner 6 Nov): the Trades calendar: per day the P&L BOOKED that day after charges (fills_basis.booked_by_day:
-    every sell on its own day, part-sales included), each month's total the sum of its cells. A closed trade with no
-    exit in the stored fills on its exit day (before fills were recorded, a capture that missed them) keeps its old
-    closed-trade value, counted in ``n_older`` and labelled; one with no known value is ``n_unpriced``, never 0. A day
-    with an unknown price shows the known part. ``open_today`` (the positions read's open P&L from each leg's entry) is
-    a separate figure of today only. Other analytics figures (overview, equity, breakdowns) stay per closed trade."""
-    in_range = lambda day: start.isoformat() <= day <= end.isoformat()  # noqa: E731 - small local test
-    days = {day: {**{k: v for k, v in cell.items() if k != "sold"}, "n_older": 0}
-            for day, cell in (booked or {}).items() if in_range(day)}
-    for t in trades:
-        day = t["exit_at"].date().isoformat()
-        if not in_range(day) or f"{t['tradingsymbol']}|{t['product']}" in ((booked or {}).get(day) or {}).get("sold", ()):
-            continue
-        cell = days.setdefault(day, {"gross": 0.0, "charges": 0.0, "n_sells": 0, "n_part_sales": 0, "n_unpriced": 0,
-                                     "n_charges_unknown": 0, "n_older": 0})
-        if t["gross"] is None or t["net"] is None:
-            cell["n_unpriced"] += 1
-            continue
-        cell["gross"] = round(cell["gross"] + t["gross"], 2)
-        cell["charges"] = round(cell["charges"] + t["gross"] - t["net"], 2)
-        cell["n_sells"] += 1
-        cell["n_older"] += 1
-    cells = [{"date": day, **cell, "net_pnl": round(cell["gross"] - cell["charges"], 2),
-              "source": BOOKED_FROM_CLOSED_TRADES if cell["n_older"] and cell["n_older"] == cell["n_sells"]
-              else BOOKED_FROM_FILLS} for day, cell in sorted(days.items())]
-    months: dict[str, dict] = {}
-    for cell in cells:
-        month = months.setdefault(cell["date"][:7], {"month": cell["date"][:7], "gross": 0.0, "charges": 0.0,
-                                                     "net_pnl": 0.0, "n_unpriced": 0, "days": 0})
-        for name in ("gross", "charges", "net_pnl"):
-            month[name] = round(month[name] + cell[name], 2)
-        month["n_unpriced"] += cell["n_unpriced"]
-        month["days"] += 1
-    value = _num((open_day or {}).get("unrealised_since_entry"))
-    return {"days": cells, "months": [months[m] for m in sorted(months)],
-            "state": "NO_FILLS" if booked is None else "OK",
-            "reason": "your recorded fills could not be read now: closed trades only, part-sales missing"
-            if booked is None else None,
-            "open_today": None if not (open_day or {}).get("date") or not (open_day or {}).get("open_legs") else
-            {"date": open_day["date"], "gross": value, "open_legs": open_day["open_legs"], "label": OPEN_TODAY_LABEL}}
-
-
-def streaks(trades: list[dict]) -> dict:
-    seq =[("W" if t["pnl"] > 0 else "L") for t in trades if t["pnl"] is not None and t["pnl"] != 0]
-    best = {"W": 0, "L": 0}
-    run, last = 0, None
-    for s in seq:
-        run = run + 1 if s == last else 1
-        last = s
-        best[s] = max(best[s], run)
-    return {"longest_win": best["W"], "longest_loss": best["L"],
-            "current": {"kind": last, "length": run} if last else None, "n": len(seq)}
-
-
 def holding(trades: list[dict]) -> dict:
     def block(vals):
         if not vals:
@@ -302,284 +180,13 @@ def holding(trades: list[dict]) -> dict:
 
 # ── breakdowns ───────────────────────────────────────────────────────────────────────────────────────────────
 
-def _tod(t: dict) -> str | None:
-    e = t["entry_at"]
-    if e is None:
-        return None
-    minutes = e.hour * 60 + e.minute
-    opened = shared.session.session_open_at(e.date())      # T-492: open from config/session_schedule.yaml
-    if opened is None:
-        return None
-    start = opened.hour * 60 + opened.minute
-    if minutes < start:
-        return f"pre-{opened:%H:%M}"
-    b = start + (minutes - start) // 15 * 15
-    return f"{b // 60:02d}:{b % 60:02d}"
-
-
-def _dte(t: dict) -> str | None:
-    if not t["expiry"] or t["entry_at"] is None:
-        return None
-    try:
-        d = (date.fromisoformat(str(t["expiry"])[:10]) - t["entry_at"].date()).days
-    except ValueError:
-        return None
-    return "0" if d <= 0 else "1" if d == 1 else "2-3" if d <= 3 else "4-7" if d <= 7 else ">7"
-
-
-def _lots_bucket(t: dict) -> str | None:
-    lots = t["lots"]
-    return None if lots is None else "1" if lots <= 1 else "2-3" if lots <= 3 else "4+"
-
-
-WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-DIMENSIONS = {
-    "time_of_day": _tod,
-    "weekday": lambda t: WEEKDAYS[t["entry_at"].weekday()] if t["entry_at"] else None,
-    "underlying": lambda t: t["underlying"],
-    "option_type": lambda t: t["option_type"],
-    "product": lambda t: t["product"],
-    "dte_bucket": _dte,
-    "lots": _lots_bucket,
-}
-
-
-def _bucket_row(key: str, rows: list[dict]) -> dict:
-    priced = [t["pnl"] for t in rows if t["pnl"] is not None]
-    w = sum(1 for p in priced if p > 0)
-    decided = sum(1 for p in priced if p != 0)
-    lowflag = len(priced) < RULES["min_n"]["bucket"]
-    return {"key": key, "n": len(rows), "n_priced": len(priced), "net_pnl": _r2(sum(priced)) if priced else None,
-            "win_rate": None if lowflag or not decided else round(w / decided, 4),
-            "win_rate_ci95": None if lowflag else wilson(w, decided),
-            "expectancy": None if lowflag else _r2(statistics.fmean(priced)), "low_sample": lowflag}
-
-
-def _day_context(trades: list[dict]) -> list[dict]:
-    """T-460 (06 iii, expert panel Q2): each trade gets its number in the IST day (by entry time) and whether it was
-    entered within 30 minutes after a LOSING exit the same day. Unknown entry time stays unknown."""
-    def local(d):
-        return d.astimezone(IST) if d is not None and d.tzinfo else d
-    by_day: dict = defaultdict(list)
-    for t in trades:
-        if t["entry_at"] is not None:
-            by_day[local(t["entry_at"]).date()].append(t)
-    ctx = {}
-    for day_trades in by_day.values():
-        day_trades.sort(key=lambda t: (t["entry_at"], str(t["id"])))
-        for n, t in enumerate(day_trades, 1):
-            entry = t["entry_at"]
-            losses = [o for o in day_trades if o is not t and o["pnl"] is not None and o["pnl"] < 0
-                      and o["exit_at"] is not None and o["exit_at"] <= entry
-                      and (entry - o["exit_at"]).total_seconds() < 1800]
-            ctx[id(t)] = ("1-5" if n <= 5 else "6-15" if n <= 15 else "16+", "yes" if losses else "no")
-    return [{**t, "_trade_no": ctx.get(id(t), (None, None))[0], "_after_loss": ctx.get(id(t), (None, None))[1]}
-            for t in trades]
-
 
 # Context dimensions: the keys are filled by _day_context(), which breakdowns() runs before grouping.
 DIMENSIONS["trade_no_of_day"] = lambda t: t.get("_trade_no")
 DIMENSIONS["after_loss_30m"] = lambda t: t.get("_after_loss")
 
 
-def breakdowns(trades: list[dict]) -> dict:
-    out = {}
-    trades = _day_context(trades)
-    for name, fn in DIMENSIONS.items():
-        groups: dict[str, list[dict]] = defaultdict(list)
-        for t in trades:
-            k = fn(t)
-            groups[k if k is not None else "unknown"].append(t)
-        rows = [_bucket_row(k, v) for k, v in groups.items()]
-        if name in ("time_of_day", "lots", "dte_bucket", "after_loss_30m"):
-            out[name] = sorted(rows, key=lambda r: r["key"])
-        elif name == "trade_no_of_day":
-            out[name] = sorted(rows, key=lambda r: ["1-5", "6-15", "16+", "unknown"].index(r["key"]))
-        else:
-            out[name] = sorted(rows, key=lambda r: (WEEKDAYS.index(r["key"]) if r["key"] in WEEKDAYS else 9, -r["n"],
-                                                    r["key"]))
-    return out
-
-
-def frequency(trades: list[dict]) -> dict:
-    per_day: dict[str, int] = defaultdict(int)
-    for t in trades:
-        if t["entry_at"]:
-            per_day[t["entry_at"].date().isoformat()] += 1
-    if len(per_day) < RULES["min_n"]["frequency_days"]:
-        return low(len(per_day), RULES["min_n"]["frequency_days"])
-    counts = sorted(per_day.values())
-    return {"median_per_day": statistics.median(counts), "max_per_day": counts[-1], "n": len(per_day)}
-
-
 # ── behaviour checks ("what to fix") ───────────────────────────────────────────────────────────────────────────
-
-def _finding(cid: str, title: str, rule: str, flagged: list[dict], base: list[dict], status: str = "OK",
-             have: int | None = None, need: int | None = None, extra: dict | None = None) -> dict:
-    out = {"id": cid, "title": title, "rule": rule, "config_version": CONFIG_VERSION, "caption": CAPTION,
-           "status": status, "n_base": len(base), "n_flagged": len(flagged)}
-    if status != "OK":
-        out.update(have=have, need=need, impact_inr=None, effect=None, trades=[])
-        return out
-    flagged_ids = {t["id"] for t in flagged}
-    rest = [t["pnl"] for t in base if t["id"] not in flagged_ids and t["pnl"] is not None]
-    fp = [t["pnl"] for t in flagged if t["pnl"] is not None]
-    exp_f = statistics.fmean(fp) if fp else None
-    exp_r = statistics.fmean(rest) if rest else None
-    impact = (sum(fp) - (exp_r or 0.0) * len(fp)) if fp else None
-    out.update(effect={"expectancy_flagged": _r2(exp_f), "n_flagged_priced": len(fp), "expectancy_rest": _r2(exp_r),
-                       "n_rest": len(rest), "sum_flagged": _r2(sum(fp)) if fp else None},
-               impact_inr=_r2(impact), trades=[_brief(t) for t in flagged], **(extra or {}))
-    return out
-
-
-def _hhmm(text: str) -> time:
-    return time.fromisoformat(text)
-
-
-def behaviour(trades: list[dict]) -> list[dict]:
-    rules = RULES
-    priced = [t for t in trades if t["pnl"] is not None]
-    lots_known = [t["lots"] for t in trades if t["lots"] is not None]
-    median_lots = statistics.median(lots_known) if lots_known else None
-    out = []
-
-    # Revenge: entry within N min after a losing exit on the same day, with lots > k x median lots.
-    rv = rules["revenge"]
-    by_entry = sorted([t for t in trades if t["entry_at"]], key=lambda t: t["entry_at"])
-    losing_exits = [t for t in priced if t["pnl"] < 0]
-    followed, flagged = 0, []
-    for loss in losing_exits:
-        nxt = [t for t in by_entry if t["entry_at"] >= loss["exit_at"]
-               and t["entry_at"].date() == loss["exit_at"].date() and t["id"] != loss["id"]]
-        if nxt:
-            followed += 1
-        for t in nxt:
-            if (t["entry_at"] - loss["exit_at"]) <= timedelta(minutes=rv["window_minutes"]) and median_lots \
-                    and t["lots"] is not None and t["lots"] > rv["lots_multiple"] * median_lots and t not in flagged:
-                flagged.append(t)
-    rule = (f"entry within {rv['window_minutes']} min after a losing exit the same day with lots > "
-            f"{rv['lots_multiple']}x your median ({median_lots if median_lots is not None else '—'})")
-    if followed < rv["min_losing_exits_followed"]:
-        out.append(_finding("REVENGE", "Bigger entries right after a loss", rule, [], trades, "LOW_SAMPLE", followed,
-                            rv["min_losing_exits_followed"]))
-    else:
-        out.append(_finding("REVENGE", "Bigger entries right after a loss", rule, flagged, trades,
-                            extra={"losing_exits_followed": followed}))
-
-    # Averaging down needs each add's price vs the running average; the stored leg keeps order values, not
-    # per-fill prices with sides, so it is not measurable yet (never guessed).
-    out.append({**_finding("AVERAGING_DOWN", "Adding to a losing position",
-                           "add price worse than the position's running average (long)", [], trades,
-                           "NOT_MEASURABLE", 0, 5), "reason": "per-fill prices are not stored with each closed leg yet"})
-
-    # Disposition: losers held longer than winners (median ratio > 1, bootstrap CI excluding 1).
-    ds = rules["disposition"]
-    w_h = [t["hold"] for t in priced if t["pnl"] > 0 and t["hold"] is not None]
-    l_h = [t["hold"] for t in priced if t["pnl"] < 0 and t["hold"] is not None]
-    rule = "median holding time of losers / winners > 1.0 with the bootstrap 95% CI above 1"
-    if min(len(w_h), len(l_h)) < ds["min_each_side"]:
-        out.append(_finding("DISPOSITION", "Holding losers longer than winners", rule, [], trades, "LOW_SAMPLE",
-                            min(len(w_h), len(l_h)), ds["min_each_side"]))
-    else:
-        ratio = statistics.median(l_h) / statistics.median(w_h) if statistics.median(w_h) else None
-        rng = random.Random(rules["bootstrap"]["seed"])
-        boots = []
-        for _ in range(rules["bootstrap"]["resamples"]):
-            wm = statistics.median([w_h[rng.randrange(len(w_h))] for _ in w_h])
-            lm = statistics.median([l_h[rng.randrange(len(l_h))] for _ in l_h])
-            if wm:
-                boots.append(lm / wm)
-        boots.sort()
-        ci = [round(boots[int(0.025 * (len(boots) - 1))], 3), round(boots[int(0.975 * (len(boots) - 1))], 3)] \
-            if boots else None
-        hit = ratio is not None and ratio > 1 and ci is not None and ci[0] > 1
-        med_w = statistics.median(w_h)
-        flagged = [t for t in priced if hit and t["pnl"] < 0 and t["hold"] is not None and t["hold"] > med_w]
-        out.append(_finding("DISPOSITION", "Holding losers longer than winners", rule, flagged, trades,
-                            extra={"ratio": _r2(ratio), "ratio_ci95": ci, "detected": hit}))
-
-    # Overtrading: days above the p90 of trades/day.
-    ot = rules["overtrading"]
-    per_day: dict[date, list[dict]] = defaultdict(list)
-    for t in trades:
-        if t["entry_at"]:
-            per_day[t["entry_at"].date()].append(t)
-    rule = f"days with more trades than your {ot['percentile']}th percentile of trades per day"
-    if len(per_day) < ot["min_sessions"]:
-        out.append(_finding("OVERTRADING", "Busy days", rule, [], trades, "LOW_SAMPLE", len(per_day),
-                            ot["min_sessions"]))
-    else:
-        cut = _percentile(sorted(len(v) for v in per_day.values()), ot["percentile"])
-        flagged = [t for v in per_day.values() if len(v) > cut for t in v]
-        out.append(_finding("OVERTRADING", "Busy days", rule + f" ({cut:g})", flagged, trades,
-                            extra={"threshold_trades_per_day": cut}))
-
-    # Opening minutes / late-day entries.
-    op = rules["opening"]
-
-    def _opening_window(day: date) -> tuple[time, time] | None:
-        opened = shared.session.session_open_at(day)      # T-492: the open comes from the session schedule
-        return (opened.time(), (opened + timedelta(minutes=op["minutes"])).time()) if opened else None
-
-    def _in_opening(t: dict) -> bool:
-        window = _opening_window(t["entry_at"].date())
-        return window is not None and window[0] <= t["entry_at"].time() < window[1]
-
-    flagged = [t for t in trades if t["entry_at"] and _in_opening(t)]
-    latest = max((t["entry_at"].date() for t in trades if t["entry_at"]), default=None)
-    shown = _opening_window(latest) if latest else None
-    rule = (f"entries {shown[0]:%H:%M}-{shown[1]:%H:%M} IST" if shown
-            else f"entries in the first {op['minutes']} minutes after the open")
-    out.append(_finding("OPENING_MINUTES", "Entries in the first minutes", rule, flagged, trades)
-               if len(flagged) >= op["min_flagged"] else
-               _finding("OPENING_MINUTES", "Entries in the first minutes", rule, [], trades, "LOW_SAMPLE",
-                        len(flagged), op["min_flagged"]))
-    ld = rules["late_day"]
-    flagged = [t for t in trades if t["entry_at"] and t["entry_at"].time() > _hhmm(ld["after"])
-               and t["exit_at"].date() == t["entry_at"].date()]
-    rule = f"intraday entries after {ld['after']} IST"
-    out.append(_finding("LATE_DAY", "Late-day entries", rule, flagged, trades)
-               if len(flagged) >= ld["min_flagged"] else
-               _finding("LATE_DAY", "Late-day entries", rule, [], trades, "LOW_SAMPLE", len(flagged),
-                        ld["min_flagged"]))
-
-    # Oversizing: lots > k x the median lots of the previous `window` trades (entry order).
-    ov = rules["oversizing"]
-    flagged = []
-    sized = [t for t in by_entry if t["lots"] is not None]
-    for i, t in enumerate(sized):
-        prev = [p["lots"] for p in sized[max(0, i - ov["window"]):i]]
-        if len(prev) >= 5 and t["lots"] > ov["lots_multiple"] * statistics.median(prev):
-            flagged.append(t)
-    rule = f"lots > {ov['lots_multiple']}x the median lots of your previous {ov['window']} trades"
-    if len(sized) < ov["min_total"] or len(flagged) < ov["min_flagged"]:
-        have, need = (len(sized), ov["min_total"]) if len(sized) < ov["min_total"] else (len(flagged), ov["min_flagged"])
-        out.append(_finding("OVERSIZING", "Oversized trades", rule, [], trades, "LOW_SAMPLE", have, need))
-    else:
-        losses = sum(t["pnl"] for t in priced if t["pnl"] < 0)
-        share = sum(t["pnl"] for t in flagged if t["pnl"] is not None and t["pnl"] < 0) / losses if losses else None
-        out.append(_finding("OVERSIZING", "Oversized trades", rule, flagged, trades,
-                            extra={"share_of_total_loss": _r2(share)}))
-
-    # Stop discipline: exit worse than the recorded stop by more than x R (R <= -(1 + x)).
-    sd = rules["stop_discipline"]
-    with_r = [t for t in trades if t["r"] is not None]
-    rule = f"exit worse than the recorded stop by more than {sd['worse_than_stop_r']}R (R < -{1 + sd['worse_than_stop_r']})"
-    if len(with_r) < sd["min_with_stops"]:
-        out.append(_finding("STOP_DISCIPLINE", "Exits past the stop", rule, [], trades, "LOW_SAMPLE", len(with_r),
-                            sd["min_with_stops"]))
-    else:
-        flagged = [t for t in with_r if t["r"] < -(1 + sd["worse_than_stop_r"])]
-        out.append(_finding("STOP_DISCIPLINE", "Exits past the stop", rule, flagged, with_r))
-    return out
-
-
-def top_fixes(findings: list[dict], k: int = 3) -> list[dict]:
-    """Top findings by rupee impact (most negative first); only measured ones with a cost."""
-    ranked = [f for f in findings if f["status"] == "OK" and f["n_flagged"] and f.get("impact_inr") is not None
-              and f["impact_inr"] < 0]
-    return sorted(ranked, key=lambda f: f["impact_inr"])[:k]
 
 
 # ── results by idea type (T-2512) ─────────────────────────────────────────────────────────────────────────────────
@@ -669,58 +276,4 @@ def losing_types(trades: list[dict], matches: dict[str, dict] | None, bands: dic
 
 # ── period + report ──────────────────────────────────────────────────────────────────────────────────────────
 
-def period_bounds(period: str, today: date) -> tuple[date, date]:
-    if period == "today":
-        return today, today
-    if period == "week":
-        return today - timedelta(days=today.weekday()), today
-    if period == "month":
-        return today.replace(day=1), today
-    if period == "all":
-        return date(2000, 1, 1), today
-    raise ValueError(f"period must be one of {', '.join(PERIODS)}")
 
-
-def report(rows: list[dict], start: date, end: date, period: str, basis: str = "net",
-           now: datetime | None = None, costs_config_version: str | None = None,
-           idea_matches: dict[str, dict] | None = None, bands: dict[str, str] | None = None,
-           losing_lookback_days: float | None = None, booked: dict[str, dict] | None = None,
-           open_day: dict | None = None) -> dict:
-    """``rows`` may reach back before ``start``: the trade-type checklist (``losing_types``) counts its own lookback.
-    ``booked`` / ``open_day``: the calendar's booked P&L by day and today's open figure (``booked_calendar``)."""
-    every = normalise(rows, basis)
-    trades = [t for t in every if start <= t["exit_at"].date() <= end]
-    points, mdd = equity_curve(trades)
-    findings = behaviour(trades)
-    over = overview(trades)
-    over["max_drawdown"] = mdd
-    over["streaks"] = streaks(trades)
-    over["holding"] = holding(trades)
-    over["frequency"] = frequency(trades)
-    first = min((t["exit_at"].date() for t in trades), default=None)
-    return {
-        "as_of": (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(),
-        "period": {"name": period, "from": (first if period == "all" and first else start).isoformat(),
-                   "to": end.isoformat()},
-        "basis": basis, "methodology_version": METHODOLOGY, "config_version": CONFIG_VERSION,
-        "costs_config_version": costs_config_version,
-        "coverage": {"trades": len(trades), "sessions": len({t["exit_at"].date() for t in trades}),
-                     "pnl_unknown": sum(1 for t in trades if t["pnl"] is None),
-                     "r_unknown": sum(1 for t in trades if t["r"] is None),
-                     "capture_runs": "NOT_RECORDED"},
-        "overview": over, "equity": points,
-        "calendar": calendar(trades, start if period != "all" else (first or start), end),
-        "booked_calendar": booked_calendar(trades, booked, start if period != "all" else (first or start), end, open_day),
-        "breakdowns": breakdowns(trades), "behaviour": findings, "fixes": top_fixes(findings),
-        "by_idea_type": by_idea_type(trades, idea_matches),   # T-2512
-        "losing_types": losing_types(every, idea_matches, bands, losing_lookback_days, end),   # T-993 part 3
-        "limitations": [
-            # T-2761: plain words on screen (no service names, file names or field codes)
-            "Computed from your recorded trades (your fills, first in first out). Days before recording started, or "
-            "days nothing was recorded, are missing, so an empty day means no trades recorded, not a confirmed zero.",
-            "Net = gross minus charges; a trade whose charges are not known is left out of the net figures (and "
-            "counted as charges unknown).",
-            "R needs a recorded stop at entry; trades without one are counted as r_unknown, never imputed.",
-            "Descriptive statistics of your own past trades: no prediction, no model training, no advice.",
-        ],
-    }

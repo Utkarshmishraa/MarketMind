@@ -543,7 +543,7 @@ def _alerts_active_row(row: dict) -> dict:
     link = row.get("link")
     out["link"] = {"idea_id": link.get("idea_id")} if isinstance(link, dict) else None
     # T-2513: Trades > Selected trade shows the trade-evidence chip (T-1186 / T-1896: its state and reason) and offers
-    # "Track with this plan" when exactly one matching idea is hinted (POST /links/adopt). Both left the Desk with its My
+    # "Track with this plan" when exactly one matching idea is hinted (POST /links/adopt, deleted with its last caller, owner 9 Nov 2026). Both left the Desk with its My
     # trades lane; Trades already reads this feed, so it needs no second /monitor read.
     evidence = row.get("evidence")
     if isinstance(evidence, dict):

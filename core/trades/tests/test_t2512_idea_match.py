@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 import httpx
 import pytest
 
-from trades import analytics, analytics_router, idea_match
+from trades import analytics, idea_match, view_results
 from trades.personal_trades import PersonalConfig, PersonalTracker
 from trades.storage import TradeRepository
 
@@ -189,8 +189,7 @@ def test_read_model_net_per_idea_type_with_own_call_and_not_checked():
     matches = {"a": {"state": "IDEA", "idea_type": "ORB_BREAKOUT"}, "b": {"state": "IDEA", "idea_type": "ORB_BREAKOUT"},
                "c": {"state": "IDEA", "idea_type": "VWAP_RECLAIM"}, "d": {"state": "OWN_CALL", "idea_type": None},
                "e": {"state": "OWN_CALL", "idea_type": None}}
-    body = analytics.report(rows, date(2026, 10, 29), date(2026, 10, 29), "today", "net",
-                            datetime(2026, 10, 29, 12, tzinfo=UTC), idea_matches=matches)["by_idea_type"]
+    body = analytics.by_idea_type(analytics.normalise(rows), matches)
     assert body["rows"] == [
         {"kind": "IDEA", "idea_type": "ORB_BREAKOUT", "trades": 2, "wins": 1, "losses": 1, "net_pnl": 900.0,
          "n_unpriced": 0},
@@ -201,14 +200,13 @@ def test_read_model_net_per_idea_type_with_own_call_and_not_checked():
     assert body["not_checked"] == 1 and body["trades"] == 6
 
 
-def test_analytics_route_reads_the_recorded_matches(tmp_path, monkeypatch):
+def test_the_trades_view_results_read_the_recorded_matches(tmp_path):
     t = _tracker(tmp_path, {"2026-10-29": [_idea("i1", SHOWN)]})
     _store_leg(t, "a", SHOWN + timedelta(minutes=3))
     asyncio.run(t.match_ideas(SHOWN + timedelta(hours=1)))
-    monkeypatch.setattr(t, "closed_trades", lambda start, end: {"items": [_closed("a", 700.0), _closed("z", -100.0)]})
-    body = analytics_router.compute(t, "today", now=datetime(2026, 10, 29, 12, tzinfo=UTC))["by_idea_type"]
-    assert body["rows"][0] == {"kind": "IDEA", "idea_type": "ORB_BREAKOUT", "trades": 1, "wins": 1, "losses": 0,
-                               "net_pnl": 700.0, "n_unpriced": 0}
+    day = date(2026, 10, 29)
+    body = view_results.results(t, [_closed("a", 700.0), _closed("z", -100.0)], day, day, {"losing_types_lookback_days": 60.0})
+    assert body["by_type"][0] == {"kind": "IDEA", "family": "ORB_BREAKOUT", "trades": 1, "won": 1, "lost": 0, "net": 700.0}
     assert body["not_checked"] == 1
 
 

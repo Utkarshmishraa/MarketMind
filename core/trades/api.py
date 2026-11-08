@@ -248,8 +248,6 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     app.include_router(pullback_router(_personal))  # owner 7 Nov: the Pullback read panel, stored reads only
     from trades.at_open import holdings_router
     app.include_router(holdings_router(_personal))  # T-2959: the holdings at the GIFT NIFTY implied open (RESEARCH)
-    from trades.analytics_router import analytics_router
-    app.include_router(analytics_router(_personal))  # T-353: read-only analytics of the stored personal legs
 
     @app.post("/api/trades")
     async def accept_setup(body: TrackedSetup):

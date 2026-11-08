@@ -1081,49 +1081,6 @@ class PersonalTracker(LivePriceMixin):
         body = await self._stored_journal(client, session)
         return None if body is None else [fills_basis.parse_fill(r) for r in body["items"]]
 
-    async def booked_fills(self, now: datetime) -> dict | None:
-        """T-3089: every fill the server's store holds up to ``now``, for the calendar's booked P&L: {"fills", "unusable"
-        (per session, fills that cannot be parsed)}. The sessions come from the store's own list; earlier sessions are
-        read once per read day (``_session_fills``), today's at each read. None when the store cannot be read."""
-        today = now.astimezone(IST).date().isoformat()
-        fills, unusable = [], {}
-        async with self._client() as client:
-            body = await self._stored_journal(client, today)
-            if body is None:
-                return None
-            listed = {s for s in body.get("available_sessions") or [] if isinstance(s, str) and s < today}
-            for session in sorted(listed):
-                parsed = await self._session_fills(client, session, today)
-                if parsed is None:
-                    return None
-                fills += [f for f in parsed if f is not None]
-                unusable[session] = sum(1 for f in parsed if f is None)
-        parsed = [fills_basis.parse_fill(r) for r in body["items"]]
-        return {"fills": fills + [f for f in parsed if f is not None],
-                "unusable": {**unusable, today: sum(1 for f in parsed if f is None)}}
-
-    def booked_days(self, stored: dict) -> dict[str, dict]:
-        """T-3089: fills_basis.booked_by_day over ``booked_fills``, with what only the leg records know: each contract's
-        kind (for the charges) and the quantity and price Kite carried into a day (``carry_day``). SUPERSEDED records
-        (audited repair T-407) say nothing."""
-        self.initialize()
-        with self.repo.connect() as conn:
-            rows = conn.execute("SELECT payload FROM personal_positions").fetchall()
-        kinds: dict[str, str] = {}
-        evidence: dict[str, list[tuple]] = {}
-        for pos in (json.loads(r["payload"]) for r in rows):
-            key = pos.get("position_key")
-            if not key or pos.get("status") == "SUPERSEDED":
-                continue
-            kinds[key] = pos.get("kind") or kinds.get(key)
-            carry = pos.get("carry_day") or {}
-            quantity = abs(int(_num(carry.get("quantity")) or 0))
-            if carry.get("day") and quantity:
-                signed = quantity if pos.get("side") == "BUY" else -quantity
-                evidence.setdefault(key, []).append((carry["day"], signed, _num(carry.get("carry_price"))))
-        return fills_basis.booked_by_day(stored["fills"], lambda at: session_day(_parse(at), self.cfg), kinds,
-                                         self._costs_cfg(), self._square_off_charge_cfg(), evidence, stored["unusable"])
-
     async def _stored_journal(self, client: httpx.AsyncClient, session: str) -> dict | None:
         """The server's stored journal of ``session``; None when the store could not be read."""
         try:
