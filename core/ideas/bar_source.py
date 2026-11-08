@@ -77,7 +77,8 @@ from ideas.candles import IST, NO_TRADED_VOLUME, UTC, Candle
 from ideas import clock as clk
 from ideas.data_integrity import OPTION_TICK
 from ideas.ideas.index_targets import index_tokens
-from shared.contracts.engine_bars import ENGINE_MAX_LAG, ONE_MINUTE, closed_days_end, group_by_bucket, parse_bars_body
+from shared.contracts import engine_bars
+from shared.contracts.engine_bars import ENGINE_MAX_LAG, ONE_MINUTE, closed_days_end, parse_bars_body
 from shared.contracts.kite_history import known_grid_open
 
 _log = logging.getLogger(__name__)
@@ -174,7 +175,8 @@ def insight_history(client, *, strict: bool = True, before: Callable[[], Awaitab
     return history
 
 
-# ----------------------------------------------------------------------------- resampler (the one 1m -> 5m/15m)
+# ----------------------------------------------------------------------------- 5m/15m candles (T-2988: the arithmetic is
+# shared.contracts.engine_bars.resample on the KNOWN_SESSION grid; this is the Candle shape and the unknown-day log)
 
 class UnknownSessionGrid(ValueError):
     """T-3149: the day's times are not known (a pending special session, no era): it has no bucket."""
@@ -189,13 +191,10 @@ def bucket_open(ts: datetime, minutes: int, schedule=None) -> datetime:
     09:15-15:15 = 360 min since) are whole multiples of 5 and 15, so no bucket is clipped at the close. A special session
     may clip: Muhurat 14:20-15:15 has a last 15-minute bucket 15:05-15:20, which ``resample`` returns once ``through``
     passes its end."""
-    local = ts.astimezone(IST)
-    opened = known_grid_open(local.date(), schedule)
+    opened = engine_bars.bucket_open(ts, minutes, engine_bars.KNOWN_SESSION, schedule)
     if opened is None:
-        raise UnknownSessionGrid(f"the session times of {local.date().isoformat()} are not known")
-    anchor = local.replace(hour=opened.hour, minute=opened.minute, second=0, microsecond=0)
-    step = timedelta(minutes=minutes)
-    return (anchor + step * ((local - anchor) // step)).astimezone(UTC)
+        raise UnknownSessionGrid(f"the session times of {ts.astimezone(IST).date().isoformat()} are not known")
+    return opened.astimezone(UTC)
 
 
 def resample(bars_1m: list[Candle], interval: str, through: datetime) -> list[Candle]:
@@ -214,13 +213,10 @@ def resample(bars_1m: list[Candle], interval: str, through: datetime) -> list[Ca
                if known_grid_open(d, schedule) is None}
     if unknown:
         _log.warning("bar_grid_unknown_day days=%s interval=%s: no bucket", sorted(map(str, unknown)), interval)
-        ordered = [b for b in ordered if b.open_time.astimezone(IST).date() not in unknown]
-    return [Candle(open_time=start, close_time=start + step, open=group[0].open, high=max(b.high for b in group),
-                   low=min(b.low for b in group), close=group[-1].close, volume=sum(b.volume for b in group),
-                   is_closed=True, interval=interval)
-            for start, group in group_by_bucket(ordered, lambda b: b.open_time,
-                                                lambda t: bucket_open(t, minutes, schedule))
-            if start + step <= through]
+    return [Candle(open_time=b.at.astimezone(UTC), close_time=(b.at + step).astimezone(UTC), open=b.open, high=b.high,
+                   low=b.low, close=b.close, volume=b.volume, is_closed=True, interval=interval)
+            for b in engine_bars.resample(ordered, minutes, engine_bars.KNOWN_SESSION, through=through,
+                                          schedule=schedule)]
 
 
 # ----------------------------------------------------------------------------- the engine's 1m bars

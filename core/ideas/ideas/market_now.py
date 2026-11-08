@@ -39,6 +39,7 @@ from datetime import datetime, timedelta
 from typing import Iterable
 
 from ideas.ideas.series import IST, Bar
+from shared.contracts.engine_bars import resample
 from shared.contracts.kite_names import INDEX_SPOT_NAMES, index_root
 from shared.contracts.nifty_day import LOOKBACK_MINUTES as WITH_DAY_LOOKBACK_MINUTES
 from shared.contracts.nifty_day import with_day
@@ -79,16 +80,10 @@ def _buckets(closed: list[Bar], minutes: int) -> list[dict]:
     kept only when it is complete (its end at or before the last closed bar's close)."""
     if not closed:
         return []
-    first = closed[0].ts
     width = timedelta(minutes=minutes)
-    out: dict[int, dict] = {}
-    for bar in closed:
-        index = int((bar.ts - first) / width)
-        b = out.setdefault(index, {"start": first + index * width, "end": first + (index + 1) * width,
-                                   "high": bar.high, "low": bar.low})
-        b["high"], b["low"] = max(b["high"], bar.high), min(b["low"], bar.low)
-    last_close = closed[-1].ts + timedelta(minutes=1)
-    return [out[i] for i in sorted(out) if out[i]["end"] <= last_close]
+    return [{"start": b.at, "end": b.at + width, "high": b.high, "low": b.low}
+            for b in resample(closed, minutes, closed[0].ts, open_of=lambda bar: bar.ts,
+                              through=closed[-1].ts + timedelta(minutes=1))]
 
 
 def _structure(closed: list[Bar], minutes: int) -> dict:

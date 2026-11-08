@@ -17,6 +17,7 @@ from functools import lru_cache
 from datetime import date, datetime, time
 
 from ideas.ideas.series import IST, Bar
+from shared.contracts.engine_bars import CLOCK, bucket_open
 
 
 @dataclass(frozen=True)
@@ -30,9 +31,8 @@ class SlotProfile:
 
 
 def slot_of(ts: datetime, slot_minutes: int) -> time:
-    local = ts.astimezone(IST)
-    minute = (local.hour * 60 + local.minute) // slot_minutes * slot_minutes
-    return time(minute // 60, minute % 60)
+    """The IST time-of-day slot holding ``ts`` (the clock grid from midnight, T-2988: the one bucket maths)."""
+    return bucket_open(ts.astimezone(IST), slot_minutes, CLOCK).time()
 
 
 # T-1753: every live pass (and each simulated session of it) re-summed the same earlier sessions' 5m volume per slot

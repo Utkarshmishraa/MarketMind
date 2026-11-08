@@ -32,6 +32,16 @@ from ideas.ideas.options import (EXPIRY_WEEK_SESSIONS, Contract, expiry_week_not
 from ideas.ideas.rvol import SlotProfile, relative_volume, slot_of
 from ideas.ideas.series import IST, Bar
 from ideas.ideas.simulate import contract_payload
+from shared.contracts.engine_bars import CLOCK, resample
+
+
+def _ts(bar: Bar) -> datetime:
+    return bar.ts
+
+
+def _ist(bar: Bar) -> datetime:
+    return bar.ts.astimezone(IST)
+
 
 # T-905 / SSOT-02: the fixed NSE fallback roots (T-415 scope; BSE indices come from instruments.yaml) in every alias
 # form from the one index-name home (shared.contracts.kite_names), e.g. "NIFTY FIN SERVICE"
@@ -124,10 +134,7 @@ def find_breakout_at(prev: DailyContext, bars: list[Bar], side: str, params: dic
         bars = [b for b in bars if b.ts + timedelta(minutes=1) <= now]
     level = prev.high if side == "CE" else prev.low
     earliest = staged_time(params, "earliest", bars[0].session) if bars else None   # T-2500: schedule-relative
-    buckets: dict[datetime, list[Bar]] = {}
-    for bar in bars:
-        buckets.setdefault(bar.ts.replace(minute=bar.ts.minute // 5 * 5, second=0, microsecond=0), []).append(bar)
-    ordered = sorted(buckets.items())
+    ordered = [(b.at, b.rows) for b in resample(bars, 5, CLOCK, open_of=_ts)]
     pv = vol = 0.0
     extreme = None
     for position, (start, group) in enumerate(ordered):
@@ -493,16 +500,11 @@ def first_stage(symbol: str, prev: DailyContext, bars: list[Bar], side: str, par
 
 def _five_minute_highs(bars: list[Bar]) -> list[tuple[datetime, float, float]]:
     """(bucket end, high, low) for completed 5-minute buckets of 1-minute bars."""
-    buckets: dict[datetime, list[Bar]] = {}
     # One authoritative row per minute; duplicate arrivals cannot supply a gap.
     unique = {bar.ts.astimezone(IST): bar for bar in bars}
-    for ts, bar in sorted(unique.items()):
-        start = ts.replace(minute=ts.minute // 5 * 5, second=0, microsecond=0)
-        buckets.setdefault(start, []).append(bar)
-    return [(start + timedelta(minutes=5), max(b.high for b in group), min(b.low for b in group))
-            for start, group in sorted(buckets.items())
-            if len(group) == 5 and all(b.ts.astimezone(IST) == start + timedelta(minutes=i)
-                                      for i, b in enumerate(group))]
+    return [(b.at + timedelta(minutes=5), b.high, b.low)
+            for b in resample([unique[ts] for ts in sorted(unique)], 5, CLOCK, open_of=_ist,
+                              row_step=timedelta(minutes=1))]
 
 
 def plan_idea(setup: StagedSetup, option: list[Bar], params: dict,
@@ -711,13 +713,9 @@ def activation_filters(params: dict) -> dict:
 
 def _five_minute_ohlc(bars: list[Bar], at: datetime) -> list[tuple[datetime, float, float, float]]:
     """(bucket end, high, low, close) of the COMPLETE 5-minute buckets (all five minutes present) closed by ``at``."""
-    buckets: dict[datetime, list[Bar]] = {}
-    for bar in bars:
-        if bar.ts + timedelta(minutes=1) <= at:
-            local = bar.ts.astimezone(IST)
-            buckets.setdefault(local.replace(minute=local.minute // 5 * 5, second=0, microsecond=0), []).append(bar)
-    return [(start + timedelta(minutes=5), max(b.high for b in g), min(b.low for b in g), g[-1].close)
-            for start, g in sorted(buckets.items()) if len(g) == 5 and start + timedelta(minutes=5) <= at]
+    closed = [bar for bar in bars if bar.ts + timedelta(minutes=1) <= at]
+    return [(b.at + timedelta(minutes=5), b.high, b.low, b.close)
+            for b in resample(closed, 5, CLOCK, open_of=_ist, through=at) if len(b.rows) == 5]
 
 
 def activation_allowed(filters: dict, bars: list[Bar], at: datetime, side: str, level: float, daily_atr: float,

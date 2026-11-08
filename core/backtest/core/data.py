@@ -30,6 +30,7 @@ from typing import Any, Callable
 
 from shared.contracts.market_data_client import base_url, instruments as gateway_instruments
 import shared.session
+from shared.contracts import engine_bars
 from shared.contracts.kite_session import LoginBackoff
 from ideas.ideas.options import Contract
 from ideas.ideas.series import IST, Bar, bars_from_kite
@@ -207,17 +208,14 @@ def by_session(bars) -> dict[date, list[Bar]]:
 
 def resample(bars: list[Bar], minutes: int) -> list[Bar]:
     """Aggregate finer bars into ``minutes`` buckets aligned to the session clock (open + k*minutes; T-492: the open
-    comes from config/session_schedule.yaml, 09:15 in every era so far)."""
-    out: dict[datetime, list[Bar]] = {}
-    opens: dict[date, datetime] = {}
-    for bar in bars:
-        local = bar.ts.astimezone(IST)
-        day = local.date()
-        open_at = opens.get(day) or opens.setdefault(day, shared.session.fetch_start(day).astimezone(IST))
-        k = int((local - open_at).total_seconds() // (minutes * 60))
-        out.setdefault(open_at + timedelta(minutes=k * minutes), []).append(bar)
-    return [Bar(start, g[0].open, max(b.high for b in g), min(b.low for b in g), g[-1].close, sum(b.volume for b in g))
-            for start, g in sorted(out.items())]
+    comes from config/session_schedule.yaml, 09:15 in every era so far; 00:00 IST on a date no era covers). Every bucket
+    is returned, a forming last one too. T-2988: the arithmetic is shared.contracts.engine_bars.resample (FETCH_START)."""
+    return [Bar(b.at.astimezone(IST), b.open, b.high, b.low, b.close, b.volume)
+            for b in engine_bars.resample(bars, minutes, engine_bars.FETCH_START, open_of=_bar_ts)]
+
+
+def _bar_ts(bar: Bar) -> datetime:
+    return bar.ts
 
 
 # T-1741 (docs/designs/backtest-data-freshness.md 2.4 / P4): labels of a session filled from Kite data already on disk
