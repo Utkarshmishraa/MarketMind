@@ -2,7 +2,6 @@
 // on Personal trades and the header (T-2507 B2: the Desk shows no open trade). Fixtures: live 9 Oct 09:24 IST bodies (trimmed), on the T-882
 // facts-only shapes (T-885: no 1R or daily budget).
 import { describe, expect, it } from 'vitest';
-import { riskSentence } from '../components/personal/plain.js';
 // T-2507: the header total and each Trades row read the one module lib/open-risk.js
 import { openRiskTotal, tradeRisk } from '../lib/open-risk.js';
 
@@ -14,11 +13,6 @@ const riskDay = { daily_budget: null, one_r: null, one_r_available: null, realis
   legs: [{ name: 'NIFTY 13th w OCT 22200 CE', pnl_at_stop: -8563.48, current_stop: 214.3 }], unavailable: {} };
 
 describe('T-513 one risk at the stop, one open-risk figure', () => {
-  it('Personal trades reads the risk at the current stop (₹8,563.48), never 3,155.75 or 45,045', () => {
-    expect(tradeRisk(item).value).toBe(8563.48);
-    expect(riskSentence(item).text).toContain('₹8,563.48');
-    expect(JSON.stringify([tradeRisk(item), riskSentence(item)])).not.toMatch(/3,155\.75|45,045/);
-  });
   it('the header total and the Trades row show the same risk (GET /risk-day open_risk = the leg risk_now), no budget', () => {
     const panel = openRiskTotal(riskDay);
     expect(panel).toMatchObject({ risk: 8563.48, state: 'ok' });

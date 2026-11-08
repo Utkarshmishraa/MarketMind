@@ -13,7 +13,7 @@ const TEXT_FIELDS = ['source', 'reason', 'change', 'help', 'unit'];
 async function strips() {
   const {dashboardKpis} = await import('../components/dashboard/template.js');
   const {deskKpis} = await import('../components/desk/desk-kpis.js');
-  const {tradesKpis, historyKpis} = await import('../components/personal/trades-kpis.jsx');
+  const {totalsKpis} = await import('../lib/trade-totals.js');
   const {holdingsKpis} = await import('../components/portfolio/holdings-template.jsx');
   const {optionsKpis} = await import('../components/market-insight/options-model.js');
   const {chartKpis} = await import('../components/chart/chart-kpis.js');
@@ -34,9 +34,10 @@ async function strips() {
     Desk: [deskKpis({lanes: []}, {}, NOW), deskKpis({lanes: [], phase}, {}, NOW),
       deskKpis({lanes: [], phase: {id: 'live'}}, {monitor: {alert_stats: {}}, watch: {}, at: {monitor: NOW, watch: NOW}}, NOW),
       deskKpis({lanes: [], phase: {id: 'live'}}, {monitor: {}, err: {watch: 'timeout'}, at: {monitor: NOW}}, NOW)],
-    Trades: [tradesKpis({day: null, strip: null, lanes: null, ctx: {}, riskDay: null, loading: true}),
-      tradesKpis({day, strip: {lastSync: '2026-11-05T09:04:00+05:30'}, lanes, ctx: {}, loading: false}),
-      historyKpis({lanes, ctx: {}, range: {from: '2026-10-26', to: '2026-10-30'}, loading: false})],
+    Trades: [totalsKpis(null, {loading: true}),
+      totalsKpis({state: 'ok', today: {net: -1200, open: null, trades: 2, won: 1, lost: 1, label: 'Thu 5 Nov', is_today: false,
+        help: 'Thu 5 Nov close'}, week: {net: null, trades: 3, help: '1 trade this week has no net yet (fills not read).'}}),
+      totalsKpis({state: 'unreadable', reason: 'Today and week totals could not be read: RuntimeError'})],
     Holdings: [holdingsKpis({}), holdingsKpis({kite, kiteAt: '2026-11-05T09:04:00+05:30', needsLook: 1, showRupees: true, closed: false})],
     Options: [optionsKpis({symbol: 'NIFTY', oiQuery: {}}), optionsKpis({symbol: 'NIFTY', oiQuery: {data: oi}})],
     Charts: [chartKpis({d: {}, view: {}, staleSeconds: 60})],

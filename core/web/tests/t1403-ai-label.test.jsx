@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import AiLabel, { aiLabelText, NOT_ADVICE } from '../components/ui/AiLabel.jsx';
-import DaySummary from '../components/DaySummary.jsx';
+import KiteCheck from '../components/trades/KiteCheck.jsx';
 
 // T-1403 (T-1394 section 6.9): every AI answer carries its provider and "not advice"; AI off is said plainly; computed
 // values never carry the label. SIMULATED values only.
@@ -21,8 +21,8 @@ describe('AiLabel', () => {
     expect(html).toContain('AI is off (on demand)');
     expect(html).toContain('data-ai-label="off"');
   });
-  it('computed blocks do not carry it (Tracker day summary)', () => {
-    const day = { date: '2026-10-05', trades: 2, open_legs: 0, entries_today: 2, wins: 1, losses: 1, realised: 10, unrealised: 0, total: 10 };
-    expect(renderToStaticMarkup(<DaySummary day={day} />)).not.toContain('data-ai-label');
+  it('computed blocks do not carry it (the check against Kite)', () => {
+    const part = {state: 'match', word: 'match', reason: 'They agree.', kite_total: 10, mm_total: 10, difference: 0, rows: []};
+    expect(renderToStaticMarkup(<KiteCheck part={part} />)).not.toContain('data-ai-label');
   });
 });

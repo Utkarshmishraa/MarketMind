@@ -6,7 +6,7 @@ import {safeHttpUrl} from '@/lib/safe-url';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
 import AskAbout from '@/components/ask/AskAbout';
-import {atOpenBookTitle, atOpenText} from '@/components/personal/model';
+import {atOpenBookTitle, atOpenText} from '@/lib/at-open-words';
 import {openWords} from '@/components/shell/market-panel.js';   // the one few-words reader of the implied open
 
 const share = (v) => (typeof v === 'number' ? `${fixed(v, 1)}%` : '—');

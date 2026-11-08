@@ -554,19 +554,25 @@
    "items": [
     {
      "id": "TRD-01",
-     "sel": "data-testid=pt-page"
+     "sel": "data-testid=trades-page"
     },
     {
      "id": "TRD-11",
-     "sel": "[data-testid=\"shell-header\"] [data-testid=\"page-tabs\"] >> role=link[name=\"History\"]"
+     "sel": "[data-testid=\"shell-header\"] [data-testid=\"page-tabs\"] >> role=link[name=\"History\"]",
+     "absent": true,
+     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): no History tab: the closed trades of the last 30 days are in the one list, each opening its trade file"
     },
     {
      "id": "TRD-12",
-     "sel": "role=group[name=\"Status and filters\"]"
+     "sel": "role=group[name=\"Status and filters\"]",
+     "absent": true,
+     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): no filter chips: each row carries its one status word (stop hit, no stop, hold, won, lost)"
     },
     {
      "id": "TRD-13",
-     "sel": "[data-filter=\"broken\"]"
+     "sel": "[data-filter=\"broken\"]",
+     "absent": true,
+     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): the rule checks are in each closed trade's file (kept / broken per rule)"
     },
     {
      "id": "TRD-14",
@@ -574,19 +580,21 @@
     },
     {
      "id": "TRD-16",
-     "sel": "data-testid=fills-sync"
+     "sel": "data-testid=sync-line"
     },
     {
      "id": "TRD-18",
-     "sel": "data-testid=reconcile-state"
+     "sel": "data-testid=kite-check"
     },
     {
      "id": "TRD-21",
-     "sel": "data-testid=history-link"
+     "sel": "data-testid=history-link",
+     "absent": true,
+     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): no History tab to link to; the closed trades are in the same list"
     },
     {
      "id": "TRD-26",
-     "sel": "[data-card=\"now\"]"
+     "sel": "[data-card=\"trade\"]"
     },
     {
      "id": "TRD-29",
@@ -594,16 +602,28 @@
     },
     {
      "id": "TRD-37",
-     "sel": "role=button[name=\"Why am I seeing this?\"]"
+     "sel": "role=button[name=\"Why am I seeing this?\"]",
+     "absent": true,
+     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): each figure says what it means behind its own ? (What this means)"
+    },
+    {
+     "id": "TRD-40",
+     "sel": "role=button[name=\"What this means\"]"
     },
     {
      "id": "PORT-02",
-     "sel": "[data-card=\"basis\"]"
+     "sel": "[data-card=\"basis\"]",
+     "absent": true,
+     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): the How the money is counted card is gone: each figure's line is behind its ?"
     },
     {
      "id": "TRD-22",
      "sel": "data-testid=range",
      "absent": true
+    },
+    {
+     "id": "TRD-39",
+     "sel": "data-testid=evening-notes"
     }
    ]
   },
@@ -611,24 +631,18 @@
    "page": "Trades performance",
    "path": "/personal-trades?tab=history",
    "mock": "trades",
-   "steps": [
-    {
-     "click": "[data-testid=\"history-views\"] >> role=button[name=\"Performance\"]"
-    }
-   ],
    "items": [
     {
-     "id": "TRD-22",
-     "sel": "data-testid=range"
-    },
-    {
      "id": "TRD-34",
-     "sel": "data-testid=performance"
+     "sel": "data-testid=performance",
+     "absent": true,
+     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): the Performance view left with the History tab; today and this week are the page's totals"
     },
     {
      "id": "DESK-54",
      "sel": "role=group[name=\"History view\"] >> role=button[name=\"Selected trade\"]",
-     "note": "T-1281 / T-1923: Your closed trades moved from Desk Review to Trades > History"
+     "absent": true,
+     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): a closed trade opens its file from the one list"
     }
    ]
   },
@@ -636,24 +650,23 @@
    "page": "Trades journal",
    "path": "/personal-trades?tab=history",
    "mock": "trades",
-   "steps": [
-    {
-     "click": "[data-testid=\"history-views\"] >> role=button[name=\"Journal and evening notes\"]"
-    }
-   ],
    "items": [
     {
      "id": "TRD-35",
      "sel": "form[aria-label=\"Import Zerodha Console tradebook\"]",
-     "note": "T-2507 C: last and folded (Import tradebook) in Journal and evening notes; a CSS selector, since a role selector skips a folded form"
+     "absent": true,
+     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): trades come from Kite automatically; the Console tradebook import left with the journal view"
     },
     {
      "id": "TRD-36",
-     "sel": "form[aria-label=\"Record a manual trade\"]"
+     "sel": "form[aria-label=\"Record a manual trade\"]",
+     "absent": true,
+     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): trades come from Kite automatically; the manual journal left with the journal view"
     },
     {
      "id": "TRD-39",
-     "sel": "data-testid=evening-notes"
+     "sel": "data-testid=evening-notes",
+     "absent": true
     }
    ]
   },

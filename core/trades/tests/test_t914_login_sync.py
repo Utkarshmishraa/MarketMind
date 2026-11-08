@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from trades import personal_trades as pt
+from trades.personal_routes import personal_router
 from trades.storage import TradeRepository
 
 
@@ -47,7 +48,7 @@ def _one_pass(monkeypatch, tracker: pt.PersonalTracker) -> list:
 def _client(tracker) -> TestClient:
     from shared.observability.web_guard import install_cross_site_guard
     app = FastAPI()
-    app.include_router(pt.personal_router(tracker))
+    app.include_router(personal_router(tracker))
     install_cross_site_guard(app)
     return TestClient(app)
 

@@ -31,7 +31,6 @@ from urllib.parse import quote, urlparse
 import httpx
 from shared.observability.incidents import IncidentLog
 from shared.observability.service_token import service_headers   # T-1190
-from fastapi import APIRouter, Body, HTTPException, Query, Request, Response
 
 import shared.session
 from shared.contracts import market_data_client
@@ -41,6 +40,7 @@ from shared.contracts.kite_names import index_spot_name   # T-850: NIFTY -> "NIF
 from shared.contracts.session_date import IST   # the one IST (was a second copy here)
 from trades import account_reads, at_line, delivery, fills_basis, holdings_sale_repair, idea_match, keep_gains, plan_restart, position_state, signal_levels, stop_read, target_extension, trade_advice
 from trades.pullback_read import PullbackWatch
+from trades.wire import check_labels, json_bytes, leg_rev, list_item, wire_of
 from trades.live_ticks import REST_SOURCE, LivePriceMixin, _int, price_time_words, session_close_words   # 8 Oct 2026: live position prices from the Kite stream
 from trades.personal_rules import (
     PLAN_BASES, _fmt_rupees, _iso, _num, _parse, _plan_exit_at, _plan_source, _superseded_carry_close,
@@ -491,6 +491,10 @@ class PersonalTracker(LivePriceMixin):
         self.reads = account_reads.AccountReadSchedule(self.reads_cfg)
         self.order_feed: account_reads.OrderUpdateFeed | None = None
         self.on_order_update: list = []   # extra listeners (the order-book recorder's "read now")
+        # owner 8 Nov 2026 (Trades rebuild): listeners told after a pass, a price tick or a plan write changed what the
+        # Trades view shows (trades.trades_view rebuilds it); the last Kite positions read, for the check against Kite
+        self.on_change: list = []
+        self.kite_read: dict | None = None
         self._account_wake = asyncio.Event()
         self._last_gtts: dict | None = None
         self._last_fills: list[dict] | None = None
@@ -901,6 +905,7 @@ class PersonalTracker(LivePriceMixin):
             except Exception as exc:  # noqa: BLE001 - handled under the lock below
                 error = exc
             self.reads.note_read(account_reads.POSITIONS, error is None)
+            self._note_kite_read(body, error, now)
             if error is None:
                 sig = positions_signature(body)
                 if self._positions_sig is not None and sig != self._positions_sig and reads != account_reads.ALL_READS:
@@ -946,6 +951,7 @@ class PersonalTracker(LivePriceMixin):
                     if self._watch_lost_due(now):
                         self._watch_lost(now, exc)
                     await self.deliver_pending()
+                    self.changed("sync")
                     return dict(self.state)
                 self._had_ok, self._outage = True, None
                 self._read_incident.recovered("")
@@ -958,7 +964,25 @@ class PersonalTracker(LivePriceMixin):
             if not price_alerts:
                 self._keep_day_net(now)   # T-2113: the read after the close keeps the session's closing day net
             await self.deliver_pending()
+            self.changed("sync")
             return dict(self.state)
+
+    def _note_kite_read(self, body: dict | None, error: Exception | None, now: datetime) -> None:
+        """Owner 8 Nov 2026: the last Kite positions read as the check against Kite compares it (the last good rows,
+        when they were read, and the latest failure). Kept in memory only, never stored or logged."""
+        if error is None and body is not None:
+            self.kite_read = {"body": {k: body.get(k) for k in ("net", "as_of", "book_current", "book_session")},
+                              "at": _iso(now), "error": None}
+        else:
+            self.kite_read = {**(self.kite_read or {}), "error": str(error)[:200] if error else "no answer"}
+
+    def changed(self, reason: str) -> None:
+        """Owner 8 Nov 2026: tell each listener that what the Trades view shows may have changed (a pass, a tick, a plan)."""
+        for fn in list(self.on_change):
+            try:
+                fn(reason)
+            except Exception:  # noqa: BLE001 - a listener never stops a pass
+                log.warning("trades_view_listener_failed reason=%s", reason, exc_info=True)
 
     HOLDINGS_RETRY_SECONDS = 60.0   # an unpriced holdings sale re-reads holdings at most this often (a load bound)
 
@@ -3955,182 +3979,3 @@ class PersonalTracker(LivePriceMixin):
                 # previous close; charges_today / net_today on that day) incl. square_off_charge
                 **contract,
                 **self._fills_view(pos)}
-
-
-# T-2241 (live 29 Oct: the 30-day closed-trades read was 1.14 MB / 87 KB gzip for 140 legs, re-read every 30 s in
-# session; execution facts alone 430 KB): the Trades list reads `view=list` = these list facts of each leg (the row,
-# its chips, the closed summary, the KPIs' rule counts, the contract quick view and Performance's R buckets and rule
-# adherence, core/web/components/personal), the review as its verdict and checks' id / status (each check's label once,
-# in the body's `check_labels`). Everything else (execution, fills, the review's details and lesson, levels at entry,
-# charges and their parts, today's contract, every basis text, events) is in the per-trade read
-# GET /api/trades/personal/closed/{id}. `rev` = the hash of the whole leg: the web re-reads a trade's file only when it
-# changed. Acceptance: 140 legs <= 15 KB gzip.
-LIST_FIELDS = (
-    "id", "source", "tradingsymbol", "name", "kind", "underlying", "side", "product", "entry_at", "exit_at",
-    "option_type", "expiry", "strike", "exchange", "carried", "close_kind", "r_multiple", "r_net", "stop", "stop_source",
-    "gross_since_entry", "gross_since_entry_reason", "net_since_entry", "net_since_entry_reason",
-    "charges_since_entry_reason", "rev")
-LIST_CHECK_KEYS = ("id", "status")
-
-
-def check_labels(items: list[dict]) -> dict[str, str]:
-    """T-2241: each review check's label from the first leg (exit order) that has it: what Performance's rule adherence
-    names a check by (it keeps the first label per check)."""
-    out: dict[str, str] = {}
-    for item in items:
-        for c in ((item.get("review") or {}).get("checks") or []) if isinstance(item.get("review"), dict) else []:
-            if isinstance(c, dict) and c.get("id") and c.get("label") is not None:
-                out.setdefault(str(c["id"]), c["label"])
-    return out
-
-
-def leg_rev(item: dict) -> str:
-    """T-2241: a short hash of the whole closed-leg view (sorted keys), the same in the list and the per-trade read."""
-    return sha256(json.dumps(item, sort_keys=True, default=str).encode()).hexdigest()[:12]
-
-
-def list_item(item: dict) -> dict:
-    """T-2241: one closed leg's list facts (LIST_FIELDS) with the review cut to its verdict and checks' id / status."""
-    out = {k: item.get(k) for k in LIST_FIELDS}
-    review = item.get("review")
-    if isinstance(review, dict):
-        out["review"] = {"verdict": review.get("verdict"),
-                         "checks": [{k: c.get(k) for k in LIST_CHECK_KEYS} for c in review.get("checks") or []
-                                    if isinstance(c, dict)]}
-    else:
-        out["review"] = review
-    out["view"] = "list"
-    return out
-
-
-def _etag_matches(if_none_match: str | None, etag: str) -> bool:
-    """RFC 9110 weak comparison: any listed tag (or *) equal to ``etag`` ignoring the W/ prefix."""
-    if not if_none_match:
-        return False
-    want = etag.removeprefix("W/")
-    return any(t.strip() == "*" or t.strip().removeprefix("W/") == want for t in if_none_match.split(","))
-
-
-def wire_of(body: dict, name: str) -> tuple[bytes, str]:
-    """T-2241: the body's bytes and its strong ETag over them."""
-    raw = json.dumps(body, sort_keys=True, separators=(",", ":"), default=str, allow_nan=False).encode()
-    return raw, f'"{name}-{sha256(raw).hexdigest()[:24]}"'
-
-
-def conditional_wire(request: Request, raw: bytes, etag: str) -> Response:
-    """T-2241: the bytes with their ETag, or 304 with no body when If-None-Match names it (an unchanged closed-trades
-    list re-read every 30 s in session then costs ~200 bytes instead of the whole list).
-    ``Cache-Control: no-cache``: the browser may keep it but must ask again each time."""
-    headers = {"ETag": etag, "Cache-Control": "no-cache"}
-    if _etag_matches(request.headers.get("if-none-match"), etag):
-        return Response(status_code=304, headers=headers)
-    return Response(content=raw, media_type="application/json", headers=headers)
-
-
-def conditional_json(request: Request, body: dict, name: str) -> Response:
-    return conditional_wire(request, *wire_of(body, name))
-
-
-def json_bytes(body: dict) -> bytes:
-    """T-2258: the exact bytes FastAPI sends for a dict answer (jsonable_encoder + JSONResponse), so a kept answer is
-    byte-for-byte the one a per-request build sends."""
-    from fastapi.encoders import jsonable_encoder
-    from fastapi.responses import JSONResponse
-    return JSONResponse(jsonable_encoder(body)).body
-
-
-SHARED_CALLERS_EXCLUDED = frozenset({"browser", "web-server", "other"})
-
-
-def service_reader(request: Request) -> bool:
-    """T-2258: another MIA service's read (a Python HTTP client or an explicit X-MarketMind-Caller tag), by the one
-    caller rule of the request log (shared.observability.client.caller_class)."""
-    from shared.observability.client import caller_class
-    return caller_class(request.headers.get("x-marketmind-caller"),
-                        request.headers.get("user-agent")) not in SHARED_CALLERS_EXCLUDED
-
-
-def personal_router(tracker: PersonalTracker) -> APIRouter:
-    router = APIRouter()
-
-    @router.get("/api/trades/personal/positions")
-    async def personal_positions(request: Request, status: str = Query(default="open", pattern="^(open|closed|all)$"),
-                                 open_only: bool = False) -> Any:
-        """``status=open`` (default, T-253: live views show open positions only) | closed | all, or
-        ``open_only=true`` (= status=open). The ``day`` block is the single source of the day's numbers.
-        T-2258: other services' reads share one build per ``PERSONAL_POSITIONS_SHARED_SECONDS``; a browser read is
-        built for it."""
-        status = "open" if open_only else status
-        if tracker.cfg.positions_shared_seconds > 0 and service_reader(request):
-            return Response(content=await tracker.shared_positions(status), media_type="application/json")
-        return await asyncio.to_thread(tracker.positions, None, status)
-
-    @router.get("/api/trades/personal/prices")
-    async def personal_prices() -> dict[str, Any]:
-        """Open positions' live price (Kite stream) or the delayed REST snapshot, its age, P&L at that price and the
-        alert sequence. Small and cheap: the UI reads it every second while a position is open (8 Oct 2026)."""
-        return await asyncio.to_thread(tracker.live_prices)
-
-    @router.get("/api/trades/personal/day")
-    async def personal_day() -> dict[str, Any]:
-        """The one day summary (trades = completed legs, realised, unrealised, total, entries vs limit)."""
-        body = await asyncio.to_thread(tracker.positions, None, "open")
-        return {"as_of": body["as_of"], "source": SOURCE, **body["day"]}
-
-    @router.get("/api/trades/personal/closed")
-    async def personal_trades(request: Request, from_: date = Query(alias="from"), to: date = Query(),
-                              view: str = Query(default="full", pattern="^(full|list)$")) -> Response:
-        """Closed legs of the range; ``view=list`` (T-2241, the Trades page) = each leg's list facts only, the whole
-        leg is GET /api/trades/personal/closed/{id}. ETag / 304 on both."""
-        if to < from_:
-            raise HTTPException(422, "'to' is before 'from'")
-        raw, etag = await asyncio.to_thread(tracker.closed_trades_wire, from_, to, view)
-        return conditional_wire(request, raw, etag)
-
-    @router.get("/api/trades/personal/closed/{position_id}")
-    async def personal_trade(request: Request, position_id: str) -> Response:
-        """T-2241: one closed leg's whole file (execution facts, fills, full review, levels at entry, charge parts)."""
-        body = await asyncio.to_thread(tracker.closed_trade, position_id)
-        if body is None:
-            raise HTTPException(404, "closed trade not found")
-        return conditional_json(request, body, "trade")
-
-    @router.post("/api/trades/personal/positions/{position_id}/plan")
-    async def personal_plan(position_id: str, body: dict = Body(...)) -> dict[str, Any]:
-        """Record the user's own plan for an OPEN position: stop, optional targets, exit_at ('HH:MM' IST), source.
-        On an own trade it drives the stop / target / plan-exit alerts (T-1906)."""
-        try:
-            return await asyncio.to_thread(tracker.set_plan, position_id, body.get("stop"), body.get("targets"),
-                                           None, body.get("exit_at"), body.get("source"))
-        except LookupError as exc:
-            raise HTTPException(404, str(exc)) from exc
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
-
-    @router.post("/api/trades/personal/positions/{position_id}/idea-link")
-    async def personal_idea_link(position_id: str, body: dict = Body(...)) -> dict[str, Any]:
-        """Store or remove the user's annotation linking a personal position to an idea; no trade action occurs."""
-        try:
-            return await asyncio.to_thread(tracker.record_idea_link, position_id, body)
-        except LookupError as exc:
-            raise HTTPException(404, str(exc)) from exc
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
-
-    @router.post("/api/trades/personal/sync")
-    async def personal_sync() -> dict[str, Any]:
-        """Force one read (cross-site guard applies; rate-limited by PERSONAL_SYNC_MIN_SECONDS)."""
-        import time as _time
-        now = _time.monotonic()
-        if tracker._last_manual is not None and now - tracker._last_manual < tracker.cfg.sync_min_seconds:
-            raise HTTPException(429, "Sync requested too soon; try again shortly")
-        tracker._last_manual = now
-        return await tracker.sync_once()
-
-    @router.post("/api/trades/personal/sync-request", status_code=202)
-    async def personal_sync_request() -> dict[str, Any]:
-        """T-914: The server calls this right after a new Kite token is saved. Returns at once; the worker reads on its next
-        pass (cross-site guard applies; debounced by PERSONAL_SYNC_MIN_SECONDS; no body, no credentials)."""
-        return tracker.request_sync()
-
-    return router

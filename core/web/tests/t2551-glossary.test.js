@@ -13,7 +13,7 @@ import {fileURLToPath} from 'node:url';
 import {BANNED_CASED, CAPS_CODE, CAPS_OK} from './support/plain-words-guard';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PAGE_DIRS = {dashboard: ['components/dashboard', 'components/shell', 'lib'], trades: ['components/personal', 'lib'],
+const PAGE_DIRS = {dashboard: ['components/dashboard', 'components/shell', 'lib'],
   options: ['components/market-insight', 'lib'], desk: ['components/desk', 'lib']};
 const NOT_SOURCES = /(^|\/)(glossary\.js|teach\.js|teaching\.js)$/;
 function sources(dirs) {
@@ -71,7 +71,7 @@ describe('T-2551 the one glossary', () => {
 
   it('the old copies are deleted (one source)', async () => {
     expect(fs.existsSync(path.join(ROOT, 'components/dashboard/teaching.js'))).toBe(false);
-    expect(Object.keys(await import('../components/personal/teaching.js'))).not.toContain('GLOSSARY');
+    expect(fs.existsSync(path.join(ROOT, 'components/personal/teaching.js'))).toBe(false);
     expect(Object.keys(await import('../components/market-insight/teach.js'))).not.toContain('GLOSSARY');
   });
 

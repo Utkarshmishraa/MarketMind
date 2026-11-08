@@ -15,7 +15,8 @@ from fastapi.testclient import TestClient
 
 from trades import analytics, fills_basis as fb
 from trades.analytics_router import analytics_router, compute
-from trades.personal_trades import IST, PersonalConfig, PersonalTracker, personal_router
+from trades.personal_routes import personal_router
+from trades.personal_trades import IST, PersonalConfig, PersonalTracker
 from trades.storage import TradeRepository
 from fixtures.personal_synth import digest, generate
 from option_charges import load_costs

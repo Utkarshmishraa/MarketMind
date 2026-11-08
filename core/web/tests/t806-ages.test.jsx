@@ -1,8 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {ageSeconds, ageText as dashboardAge, clampAge, timestampAge, sourceClockSkewTitle, refreshedAgo} from '../lib/ist-format';
 import {freshness} from '../components/dashboard/model';
-import {ageText as personalAge, stripFigures, underlyingLine} from '../components/personal/model';
-import {positionPriceStatus, livePriceLine} from '../components/personal/live-prices';
+import {positionPriceStatus} from '../lib/live-prices';
 import {ageState} from '../components/chart/model';
 import {dataState} from '../components/market-insight/lib/labels';
 import {kiteChip} from '../components/shell/market-panel';
@@ -24,7 +23,7 @@ describe('T-806 one age clamp, signed skew metadata', () => {
     expect(refreshedAgo(NOW+6000,NOW)).toBe('refreshed 0 s ago');
     expect(refreshedAgo(NOW-15000,NOW)).toBe('refreshed 15 s ago');
   });
-  for (const [name, fn] of [['dashboard',dashboardAge],['personal',personalAge],['alerts',ageLabel]]) {
+  for (const [name, fn] of [['dashboard',dashboardAge],['alerts',ageLabel]]) {
     it(`${name} numeric formatter never renders a signed age`, () => {expect(fn(-6)).toBe('0 s'); expect(fn(6)).toBe('6 s');});
   }
   it('dashboard stamps retain the skew alongside freshness', () => {
@@ -46,13 +45,6 @@ describe('T-806 one age clamp, signed skew metadata', () => {
     expect(d.text).toBe('Prices 0 s · capture OK');
     const k=kiteChip({operations:{header:{readiness:servedReadiness()}}},NOW,{id:'ACTIVE'});   // T-2514: the server's kite item
     expect(k.text).not.toMatch(/\d+ s\b/); expect(k.full).not.toContain(TITLE);
-  });
-  it('Personal sync, underlying and stream prices preserve the skew', () => {
-    const sync={last_ok_sync_at:FUTURE};
-    expect(stripFigures({sync,now:NOW})).toMatchObject({age:0,ageTitle:TITLE});
-    expect(underlyingLine({underlying_ltp:23000,underlying_as_of:FUTURE},NOW)).toMatchObject({title:TITLE});
-    expect(positionPriceStatus({price_source:'KITE_WS_TICK',price_at:FUTURE},{stream:{connected:true}},NOW)).toMatchObject({title:TITLE});
-    expect(livePriceLine({items:[{age_seconds:-6}],receivedAt:NOW},NOW)).toMatchObject({title:TITLE});
   });
   it('global alert and news ages retain a future source explanation', () => {
     const effect={id:'e',event:'STOP_HIT',severity:'critical',banner:true};

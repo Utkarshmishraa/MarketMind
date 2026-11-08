@@ -132,9 +132,12 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
                     supervisor.report("monitor_quotes", error)
                 await asyncio.sleep(2)
 
-    from trades.personal_trades import PersonalTracker, personal_router
+    from trades.personal_trades import PersonalTracker
+    from trades.personal_routes import personal_router
     from trades.pullback_read import pullback_router
     _personal = PersonalTracker(_repo)  # personal trades: the user's own positions, evidence only (PERSONAL)
+    from trades.trades_view import TradesView, trades_view_router
+    _view = TradesView(_personal)   # owner 8 Nov 2026: the Trades page's one prepared read, rebuilt on change
     # T-261 (ADR-2): the Tracker's loops run under the same supervisor as the Orchestrator's: a crash is logged with its
     # traceback, recorded as an Operations incident (worker_failed) and restarted with back-off; heartbeats feed
     # /health/ready. T-2165: the Supervisor is shared plumbing (shared.observability); trades is off the decisions
@@ -162,6 +165,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     async def lifespan(app_: FastAPI):
         _repo.initialize()
         _personal.initialize()   # T-494: run numbered personal-evidence migrations before the read routes start.
+        _view.attach(asyncio.get_running_loop())   # every pass, tick and plan write rebuilds the Trades view
         # T-3082: every minute the free memory glibc holds goes back (shared/memory_trim.py; this service has no pass)
         stop_trim = memory_trim.start_periodic(memory_trim.PERIODIC_SECONDS, "trades")
         supervisor.spawn("deliver_events", deliver_events, max_silence=_LOOP_SILENCE["deliver_events"])
@@ -240,6 +244,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     from trades.manual_trades import manual_trades_router
     app.include_router(manual_trades_router(_repo))  # T-166: evidence only, never a trading decision
     app.include_router(personal_router(_personal))  # personal trades: never a decision, never in risk_day
+    app.include_router(trades_view_router(_view))  # owner 8 Nov 2026: the Trades page's one read, from memory
     app.include_router(pullback_router(_personal))  # owner 7 Nov: the Pullback read panel, stored reads only
     from trades.at_open import holdings_router
     app.include_router(holdings_router(_personal))  # T-2959: the holdings at the GIFT NIFTY implied open (RESEARCH)

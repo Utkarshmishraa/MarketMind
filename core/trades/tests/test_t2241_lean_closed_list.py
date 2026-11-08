@@ -13,7 +13,7 @@ from datetime import date
 
 from fastapi.testclient import TestClient
 
-from trades.personal_trades import LIST_FIELDS
+from trades.wire import LIST_FIELDS
 from trades.tests.test_t977_order_history import DAY, _store_leg, ist, world  # noqa: F401 (fixture)
 
 # a list row (one leg, its review checks as id / status) stays under this; the whole leg was ~8 KB

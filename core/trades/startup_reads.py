@@ -7,7 +7,7 @@ day, the first read after a restart 193 ms; the slow list's start windows had /a
 trade-advice hydration and the closed-legs answer (``closed_trades_wire`` keeps it per range while the store is
 unchanged), all on a browser's request path.
 
-The reads are exactly what the Trades / Chart / Portfolio pages ask first (core/web/lib/personal-trades.js), all
+The reads are exactly what the Trades / Chart / Portfolio pages ask first (Trades: its one view, trades_view.py) (core/web/lib/personal-trades.js), all
 answered from the trades database (no Kite call). The closed-legs range is the Trades page's default on a session day,
 the last 30 IST calendar days (personal-trades.js defaultRange; on a weekend or holiday the page asks this week, so the
 warm then builds the code path, not that page's kept answer)."""
@@ -23,6 +23,7 @@ def trades_reads(now: datetime | None = None, closed_days: int = 30) -> tuple[tu
     start = today - timedelta(days=closed_days)
     return (
         ("positions", "/api/trades/personal/positions?status=all"),
+        ("view", "/api/trades/personal/view"),   # owner 8 Nov 2026: the Trades page's one prepared read
         ("closed", f"/api/trades/personal/closed?from={start.isoformat()}&to={today.isoformat()}&view=list"),
         ("day", "/api/trades/personal/day"),
         ("risk_day", "/api/trades/risk-day"),

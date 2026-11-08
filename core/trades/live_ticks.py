@@ -425,6 +425,10 @@ class LivePriceMixin:
         async def collect(fresh: dict[int, LiveTick]) -> None:
             dirty.update(fresh)
             wake.set()
+            # owner 8 Nov 2026: the Trades view re-prices its open rows (trades.trades_view, at most once a second)
+            changed = getattr(self, "changed", None)
+            if changed is not None:
+                changed("price")
 
         async def evaluate() -> None:
             while True:

@@ -13,7 +13,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from trades.personal_trades import IST, PREFIX, PersonalConfig, PersonalTracker, market_open, personal_router
+from trades.personal_routes import personal_router
+from trades.personal_trades import IST, PREFIX, PersonalConfig, PersonalTracker, market_open
 from trades.storage import TradeRepository
 
 NOW = datetime(2026, 10, 5, 10, 0, tzinfo=IST)
@@ -1015,7 +1016,7 @@ def test_t2258_other_services_share_one_positions_build_per_window(setup):
     """Old code: every service read (decisions monitor, risk-day, closed / summary pass-throughs) rebuilt the whole
     body. Now service reads of one filter share one build per PERSONAL_POSITIONS_SHARED_SECONDS (fixed clock); a browser
     read is built for itself; the shared body is the bytes of a per-request build."""
-    from trades.personal_trades import json_bytes
+    from trades.wire import json_bytes
     tracker, upstream, _ = setup
     run(sync(upstream, tracker))
     clock = [1000.0]

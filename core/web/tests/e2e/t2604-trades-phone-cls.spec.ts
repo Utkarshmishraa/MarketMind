@@ -1,11 +1,11 @@
 import {test, expect, type Page} from './support/test';
-import {NOW, mockTrades} from './support/trades-fixtures';
+import {EMPTY_VIEW, NOW, mockTrades} from './support/trades-fixtures';
 
 // T-2604 (tester phone A04e, 384x723, 1 Nov 2026): Trades jumped as its reads landed (CLS 0.33; every other page
 // 0.003-0.04). Cause (layout-shift sources, below): on a phone the list sits above the trade's cards; while the trades
 // were read the list was one "Reading your trades…" line, so the list footer and the card column were on screen, and
-// the arriving list pushed them down out of view (0.19 in this mock). Now the loading line holds the screen on a phone.
-// SIMULATED reads (support/trades-fixtures), fixed clock; the reads land late, one after the other, as on the phone.
+// the arriving list pushed them down out of view (0.19 in this mock). Owner 8 Nov 2026 (Trades rebuild): the page has ONE
+// read (its prepared view), here landing late; nothing jumps when it lands. SIMULATED view (support/trades-fixtures), fixed clock.
 async function watchShifts(page: Page) {
   await page.addInitScript(() => {
     const w = window as unknown as {__cls: number; __shifts: Array<{v: number; src: string[]}>};
@@ -26,7 +26,7 @@ async function watchShifts(page: Page) {
   });
 }
 
-const CASES = [['your trades', {}], ['no trades today', {positions: {items: [], day: null}, trades: {items: [], totals: null}}]] as const;
+const CASES = [['your trades', {}], ['no trades today', {view: EMPTY_VIEW}]] as const;
 
 for (const [what, reads] of CASES) {
   test(`T-2604 Trades at 384x723 does not jump while its reads land (${what})`, async ({page}) => {
@@ -35,12 +35,11 @@ for (const [what, reads] of CASES) {
     await watchShifts(page);
     await mockTrades(page, reads);
     const late = (ms: number) => async (r: {fallback: () => Promise<void>}) => { await new Promise(res => setTimeout(res, ms)); return r.fallback(); };
-    await page.route('**/api/trades/personal/positions*', late(900));
-    await page.route('**/api/trades/personal/closed*', late(1500));
+    await page.route('**/api/trades/personal/view*', late(1500));
     await page.setViewportSize({width: 384, height: 723});
     await page.goto('/personal-trades');
-    await expect(page.getByTestId('pt-today-sections')).toBeVisible({timeout: 30_000});
-    await expect(page.getByTestId('personal-list-skeleton')).toHaveCount(0);
+    await expect(page.getByTestId('trades-open')).toBeVisible({timeout: 30_000});
+    await expect(page.getByTestId('part-loading')).toHaveCount(0);
     await page.waitForTimeout(500);   // let the cards below the list settle after the last read
     const {cls, shifts} = await page.evaluate(() => {
       const w = window as unknown as {__cls: number; __shifts: unknown};
