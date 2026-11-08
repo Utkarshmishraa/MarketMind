@@ -3,7 +3,7 @@
   "written": "2026-11-06 ~03:15 IST, BEFORE any fit, any development number or any holdout read of these values",
   "seen_before_writing": "only data inventory: table / file names, row counts, session lists (ideas store idea_outcomes 1,431 LIVE rows, 15 sessions 2026-10-15 .. 2026-11-05; option quote tape live_sessions/<day>/option_quotes.ndjson + desk_quotes.ndjson on 13 sessions 2026-10-16 .. 2026-11-05) and the entry_latency_s percentiles (median 34 s, 258 rows above 300 s). No outcome by any bucket, no spread, OI or chase statistic was looked at",
   "label": "RESEARCH ONLY. A measurement on read-only copies of recorded data. Nothing changes a live rule, card, setting, registry row or config value; no Kite call; values change only on the owner's approval",
-  "module": "backtest.tools.calibration_fits (extended; --fits liquidity_chase_age), tests core/backtest/tests/test_t1023_calibration_fits.py",
+  "module": "backtest.tools.calibration_fits (extended; --fits chase_age), tests core/backtest/tests/test_t1023_calibration_fits.py",
   "data": {
     "quote_tape": "local-data/volume-backup/2026-11-05/replay-data/data/live_sessions/<day>/option_quotes.ndjson and desk_quotes.ndjson (read-only): recorded Kite option quotes of index AND stock option contracts (bid, ask, open interest, lot size, strike); records with q.source KITE_LIVE or KITE_WS_LIVE only; the record time r (IST) is the quote time",
     "ideas": "local-data/volume-backup/2026-11-05/orchestrator-state/data/orchestrator.sqlite3 table idea_outcomes (read-only), mode LIVE, option ideas only (tradingsymbol present), closed with realised_r, entry_price > 0, risk_points > 0; lot size from the quote tape record of the same contract",
@@ -12,18 +12,18 @@
   "split": "core/config/validation.yaml split through backtest.splits.embargoed_split (holdout_fraction 0.25 newest sessions, calibration sessions dropped from both, embargo = labelling.horizon_sessions 2 before the holdout), applied to each fit's own session list (the sessions holding at least one observation of that fit). Development fixes the fitted value; the holdout is read ONCE for all five fits in one run via backtest.core.holdout_once (marker + committed ledger core/backtest/holdout_spent.jsonl)",
   "minimum_sample": "validation.yaml minimum_sample.sessions 40: a fit whose sessions with observations (development + embargo + holdout) number fewer than 40 is INSUFFICIENT whatever its test says; its numbers are reported as information only",
   "fits": {
-    "LIQ_MAX_SPREAD": {"setting": "rules.strike_liquidity max_spread_pct", "current": 1.5, "grid": "0.25 .. 5.00 step 0.25 (% of mid)", "predicts_good": "spread % at selection <= c"},
-    "LIQ_MIN_OI_LOTS": {"setting": "rules.strike_liquidity min_oi_lots", "current": 500, "grid": [0, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000], "predicts_good": "open interest / lot size at selection >= c"},
-    "LIQ_MIN_PREMIUM_TICKS": {"setting": "rules.strike_liquidity min_premium_ticks", "current": 100, "grid": [0, 10, 25, 50, 100, 200, 500, 1000, 2000], "predicts_good": "mid / tick at selection >= c"},
-    "CHASE_MAX_PCT": {"setting": "rules.max_premium_chase_pct (risk.yaml entry.max_premium_chase_percent)", "current": 5.0, "grid": "0.0 .. 15.0 step 0.5 (%)", "takes": "an idea whose chase % <= c"},
-    "ENTRY_MAX_AGE_MIN": {"setting": "alerts.max_entry_age (ideas.yaml monitoring.max_entry_age_minutes; code mirror DEFAULT_MAX_ENTRY_AGE_MINUTES)", "current": 5, "grid": "1 .. 30 step 1 (minutes)", "takes": "an idea whose entry age <= c"}
-  },
-  "liquidity_method": {
-    "observation": "per contract (tradingsymbol) and per 5-minute grid minute from the session's quote window (backtest.tools.calibration_fits.quote_window: open + 5 min .. close - 30 min via shared.session), the first tape quote with r in [minute, minute + 60 s); usable when bid > 0, ask > bid and mid >= Rs 1",
-    "features": "spread % = (ask - bid) / mid x 100; OI lots = open interest / lot size; premium ticks = mid / tick (0.05 index, stock strike >= 250 else 0.01, the existing tick_for)",
-    "outcome": "the fill 5 minutes later (when the staged idea would be entered): the first tape quote of the same contract with r in [minute + 5 min, minute + 6 min). BAD when its half-spread % exceeds 1.5 x the cost model (1.5 x costs.yaml fallback 0.5 = 0.75 % per side, the registry fit plan: 'realised slippage exceeds the cost model by > 50 %') or its book is one-sided (bid <= 0 or ask <= bid); an observation with no later quote is dropped and counted",
-    "loss": "misclassification rate of a single-feature cut (the other two keys ignored): loss 1 when the cut predicts good and the fill is BAD or predicts bad and the fill is good, else 0, equal costs; fitted = the grid value with the lowest development loss",
-    "information": "BAD rate and median half-spread by feature bucket; index vs stock counts; the share of observations whose open interest field is 0 or missing"
+    "CHASE_MAX_PCT": {
+      "setting": "rules.max_premium_chase_pct (risk.yaml entry.max_premium_chase_percent)",
+      "current": 5.0,
+      "grid": "0.0 .. 15.0 step 0.5 (%)",
+      "takes": "an idea whose chase % <= c"
+    },
+    "ENTRY_MAX_AGE_MIN": {
+      "setting": "alerts.max_entry_age (ideas.yaml monitoring.max_entry_age_minutes; code mirror DEFAULT_MAX_ENTRY_AGE_MINUTES)",
+      "current": 5,
+      "grid": "1 .. 30 step 1 (minutes)",
+      "takes": "an idea whose entry age <= c"
+    }
   },
   "idea_method": {
     "entry_age": "entry_latency_s / 60 of idea_outcomes (entry detected at minus the entry bar time, the age the alert carries)",
@@ -35,5 +35,6 @@
   },
   "interval": "95 % session-bootstrap interval of the fitted value: resample development sessions with replacement, 2,000 draws, seed 1023, refit on the grid each draw, 2.5 / 97.5 percentiles",
   "holdout_test": "holdout loss of the fitted vs the current value on the same holdout observations; one-sided p = (1 + #draws with mean difference >= 0) / 2,001 from 2,000 paired session-bootstrap draws (seed 1023); p = 1 when fitted = current; Holm step-down across these 5 fits at family-wise alpha 0.05",
-  "decision_rule": "INSUFFICIENT when the fit has fewer than 40 sessions with observations (validation.yaml minimum_sample.sessions); else RECOMMENDED only if (a) its holdout loss is lower than the current value's, (b) its 95 % interval excludes the current value and (c) its holdout test survives Holm; otherwise KEEP the current value. A fit with no observations is NOT FITTED. Every row stays UNCALIBRATED unless RECOMMENDED and approved by the owner"
+  "decision_rule": "INSUFFICIENT when the fit has fewer than 40 sessions with observations (validation.yaml minimum_sample.sessions); else RECOMMENDED only if (a) its holdout loss is lower than the current value's, (b) its 95 % interval excludes the current value and (c) its holdout test survives Holm; otherwise KEEP the current value. A fit with no observations is NOT FITTED. Every row stays UNCALIBRATED unless RECOMMENDED and approved by the owner",
+  "retired": "8 Nov 2026 (T-3266): fit #3 (rules.strike_liquidity max_spread_pct / min_oi_lots / min_premium_ticks) and its liquidity_method are removed with the staged lane, whose strike chooser was the only reader of those cuts"
 }
