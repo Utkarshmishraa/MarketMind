@@ -36,6 +36,14 @@ expected to react sooner), so every one of their tries is counted in the library
 
 Lines are cells: ``<timeframe>|<side>|<market type>`` (``CELL_FIELDS``), so every (rule, timeframe, side, market type) gets n, win %, after-cost
 mean, t and its tier from the library, with Holm over every try the library counts.
+
+CONTROL (T-3256, owner 8 Nov 2026): ``signal: control`` is NO signal: a long AND a short entry on every ``every``-th candle (default
+``CONTROL_EVERY`` 3) of the same series, through the same ``trades`` path, so entry, exit, costs and the market-type label are identical to a
+rule's. The ``control_*`` detectors run the primary hold only (the library compares a rule's primary cell with the control's same cell). A
+control row (name CONTROL_*) is never graded, never counted as a try and never fires: the library grades every rule row that has a matching
+control (same universe, timeframe and ``control_group``: the timeframes and hold its detector uses) on the rule's mean MINUS the control's.
+Why: on today's F&O stocks (survivors) a long on every 3rd day candle held 10 candles made +1.17 % in TREND_UP after costs, so a raw mean of
++1.2 % there is drift, not an edge (local-data/reviews/2026-11-08-oscillator-control.txt).
 """
 from __future__ import annotations
 
@@ -55,7 +63,8 @@ HOLDS = {rr.PRIMARY: 10, "hold 5": 5, "hold 20": 20}   # candles of the signal t
 HOLDS_FAST = {rr.PRIMARY: 5, "hold 3": 3, "hold 10": 10}   # the fast variants: earlier entry, earlier exit
 LEAD_WINDOW = 20   # a baseline signal's fast lead is looked for at most this many candles back
 CELL_FIELDS = ("timeframe", "side", "market_type")
-SIGNALS = ("level", "cross")
+SIGNALS = ("level", "cross", "control")
+CONTROL_EVERY = 3   # T-3256: the control's entry candle step (every 3rd candle), when the row's params do not say ``every``
 
 
 def _cols(bars) -> tuple[list[float], list[float], list[float]]:
@@ -95,12 +104,20 @@ def series(spec: str, bars) -> list:
 def check_row(row: dict) -> None:
     """A row's params are a known rule (``research_rules check`` calls it for every row of this detector): ValueError otherwise."""
     params = row["params"]
-    fast = str(row.get("detector", "")).rsplit(":", 1)[-1] in ("research_rule_fast", "research_rule_fast_day")
+    fn = str(row.get("detector", "")).rsplit(":", 1)[-1]
+    fast = fn in ("research_rule_fast", "research_rule_fast_day")
     if fast != bool(row.get("baseline")):
         raise ValueError("a FAST variant (research_rule_fast / research_rule_fast_day) names its textbook ``baseline`` row, and only it does")
     kind = params.get("signal")
     if kind not in SIGNALS:
         raise ValueError(f"signal must be one of {SIGNALS}, got {kind!r}")
+    if (kind == "control") != fn.startswith("control_"):
+        raise ValueError("signal: control runs only on a control_* detector, and a control_* detector only on signal: control")
+    if kind == "control":
+        every = params.get("every", CONTROL_EVERY)
+        if not (isinstance(every, int) and not isinstance(every, bool) and every >= 1):
+            raise ValueError(f"a control's every is a whole number of candles >= 1, got {every!r}")
+        return
     need = ("series", "long_up", "short_down") if kind == "level" else ("fast", "slow")
     missing = [k for k in need if k not in params]
     if missing:
@@ -112,8 +129,10 @@ def check_row(row: dict) -> None:
 
 
 def signals(params: dict, bars) -> list[tuple[int, int]]:
-    """(candle index, side) of every signal of the rule on ``bars``, in time order."""
+    """(candle index, side) of every signal of the rule on ``bars``, in time order. A control (T-3256): every ``every``-th candle, both sides."""
     out = []
+    if params["signal"] == "control":
+        return [(i, side) for i in range(0, len(bars), int(params.get("every", CONTROL_EVERY))) for side in (1, -1)]
     if params["signal"] == "level":
         v = series(params["series"], bars)
         levels = {1: float(params["long_up"]), -1: float(params["short_down"])}
@@ -234,11 +253,50 @@ def research_rule_fast_day(inp: rr.RuleInput) -> list[dict]:
     return trades(inp, DAY, inp.daily, HOLDS_FAST)
 
 
+def _primary(holds: dict) -> dict:
+    return {rr.PRIMARY: holds[rr.PRIMARY]}
+
+
+def control_rule(inp: rr.RuleInput) -> list[dict]:
+    """T-3256: the no-signal CONTROL of ``research_rule`` (every timeframe, primary hold 10 candles): an entry every Nth candle, both sides."""
+    out = []
+    for timeframe, bars in _intraday(inp).items():
+        out += trades(inp, timeframe, bars, _primary(HOLDS))
+    return out + trades(inp, DAY, inp.daily, _primary(HOLDS))
+
+
+def control_rule_day(inp: rr.RuleInput) -> list[dict]:
+    """T-3256: the CONTROL of ``research_rule_day`` (day candles, hold 10)."""
+    return trades(inp, DAY, inp.daily, _primary(HOLDS))
+
+
+def control_rule_fast(inp: rr.RuleInput) -> list[dict]:
+    """T-3256: the CONTROL of ``research_rule_fast`` (every timeframe, hold 5)."""
+    out = []
+    for timeframe, bars in _intraday(inp).items():
+        out += trades(inp, timeframe, bars, _primary(HOLDS_FAST))
+    return out + trades(inp, DAY, inp.daily, _primary(HOLDS_FAST))
+
+
+def control_rule_fast_day(inp: rr.RuleInput) -> list[dict]:
+    """T-3256: the CONTROL of ``research_rule_fast_day`` (day candles, hold 5)."""
+    return trades(inp, DAY, inp.daily, _primary(HOLDS_FAST))
+
+
 def _tries(timeframes, holds: dict = HOLDS) -> list[tuple[str, str]]:
     return [(f"{tf}|{side}|{kind}", reading) for tf in timeframes for side in SIDES.values() for kind in MARKET_TYPES for reading in holds]
 
 
-for _fn, _timeframes, _holds in ((research_rule, TIMEFRAMES, HOLDS), (research_rule_day, (DAY,), HOLDS),
-                                 (research_rule_fast, TIMEFRAMES, HOLDS_FAST), (research_rule_fast_day, (DAY,), HOLDS_FAST)):
-    _fn.tries = _tries(_timeframes, _holds)
+def _group(timeframes, holds: dict) -> str:
+    """T-3256: which control a detector's rows compare with: its timeframes and primary hold (the library adds universe and bar timeframe)."""
+    return f"{'+'.join(timeframes)}|hold {holds[rr.PRIMARY]}"
+
+
+for _fn, _timeframes, _holds, _control in ((research_rule, TIMEFRAMES, HOLDS, False), (research_rule_day, (DAY,), HOLDS, False),
+                                           (research_rule_fast, TIMEFRAMES, HOLDS_FAST, False), (research_rule_fast_day, (DAY,), HOLDS_FAST, False),
+                                           (control_rule, TIMEFRAMES, HOLDS, True), (control_rule_day, (DAY,), HOLDS, True),
+                                           (control_rule_fast, TIMEFRAMES, HOLDS_FAST, True), (control_rule_fast_day, (DAY,), HOLDS_FAST, True)):
+    _fn.tries = _tries(_timeframes, _primary(_holds) if _control else _holds)
     _fn.cell_fields = CELL_FIELDS
+    _fn.control_group = _group(_timeframes, _holds)
+    _fn.control = _control

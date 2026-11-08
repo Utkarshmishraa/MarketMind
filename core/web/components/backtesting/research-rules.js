@@ -46,6 +46,15 @@ export function figures(p) {
   return `n ${p.n} · ${signedNumber(p.mean, 2, '%')} a trade after costs · t ${tText(p.t)}`;
 }
 
+/** T-3256: what the tier was measured on: the edge over the no-signal control (an entry every few candles on the same stocks), or the raw mean. */
+export function controlWords(t) {
+  if (typeof t?.edge_over_control_pct === 'number') {
+    return ` Graded on the edge over no signal: buying anyway made ${signedNumber(t.control_mean_net_pct, 2, '%')} a trade, so the rule adds `
+      + `${signedNumber(t.edge_over_control_pct, 2, '%')} (t ${tText(t.edge_t)}).`;
+  }
+  return t?.graded_on === 'raw mean' ? ' No no-signal control for this line: graded on its own mean.' : '';
+}
+
 /** One rule x line -> its glance row. */
 export function tierRow(rule, line, t) {
   const [word, level] = tierWords(t.tier);
@@ -53,7 +62,7 @@ export function tierRow(rule, line, t) {
   const reasons = (t.reasons || []).length ? ` Why not higher: ${t.reasons.join('; ')}.` : '';
   return {key: `rr-${rule.name}-${line}`, testId: 'research-rule-line', label: lineLabel(line), value: word, level,
     tier: t.tier, sentence: `${rule.title} — ${lineWords(line)}: ${word.toLowerCase()} on development (${figures(t.primary)}; neighbour readings positive `
-      + `${t.neighbours_positive}). Forward since ${rule.registered}: ${figures(f)}.${reasons}`};
+      + `${t.neighbours_positive}).${controlWords(t)} Forward since ${rule.registered}: ${figures(f)}.${reasons}`};
 }
 
 /** One fired signal -> its row (RESEARCH, never an idea). */
@@ -72,7 +81,7 @@ export function researchRulesModel(body, isError = false) {
   const b = body.research_rules;
   if (!b) return {state: 'na', reason: 'Research rules not served yet'};
   if (b.state !== 'OK') return {state: 'na', reason: b.reason || 'Research rules not run yet'};
-  const rules = b.rules || [];
+  const rules = (b.rules || []).filter(r => !String(r.name || '').startsWith('CONTROL_'));   // T-3256: a no-signal control is no rule
   const rows = rules.flatMap(rule => {
     if (rule.state === 'FAILED') return [{key: `rr-${rule.name}`, testId: 'research-rule-line', label: rule.title, value: 'Failed', level: 'watch',
       sentence: `${rule.title}: tonight's run failed (${rule.reason}).`}];
