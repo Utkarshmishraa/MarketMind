@@ -75,10 +75,14 @@ def first_crossing(minute_bars: list, level: float, side: str, win: Window, minu
     return None
 
 
-def previous_high_low(recorded, name: str, session: date) -> tuple[float, float] | None:
-    """The previous session's (high, low): its recorded day bar, else its recorded 1-minute bars."""
+def previous_high_low(recorded, name: str, session: date, stored: list | None = None) -> tuple[float, float] | None:
+    """The previous session's (high, low): its stored day candle (what live read), else its recorded day bar, else its
+    recorded 1-minute bars."""
     from ideas.candles import parse_zerodha_candles
     prev = shared.session.previous_session(session)
+    held = next(((h, low) for d, h, low, _ in stored or [] if d == prev), None)
+    if held is not None:
+        return held
     far = datetime.max.replace(tzinfo=IST)
     for c in parse_zerodha_candles(recorded.day(name), "day", 1440, now=far):
         if c.open_time.astimezone(IST).date() == prev:
@@ -103,6 +107,32 @@ class Spots:
         return self._memo[root]
 
 
+class StoredDays:
+    """The day candles of closed sessions the run's store holds (idea_daily_bars of the sandbox copy, which the rewind cut
+    to the sessions before the day): the same day candles the live lane and My strategies read at the open (the
+    morning's daily refresh), keyed by an index root's day-candle key (ideas.ideas.index_targets)."""
+
+    def __init__(self, db=None) -> None:
+        self.db, self._memo = db, {}
+
+    def of(self, root: str, session: date) -> list[tuple[date, float, float, float]]:
+        """[(session, high, low, close)] of the closed sessions before ``session``, oldest first; [] when none."""
+        if self.db is None:
+            return []
+        if root not in self._memo:
+            from backtest.sandbox.run_day import _repository
+            from ideas.ideas.index_targets import index_targets
+            keys = [t.daily_key for t in index_targets({"index_targets": [root]})[0] if t.root == root]
+            rows = []
+            if keys:
+                with _repository(self.db).connect() as conn:
+                    rows = [(date.fromisoformat(r["session"]), float(r["high"]), float(r["low"]), float(r["close"]))
+                            for r in conn.execute("SELECT session, high, low, close FROM idea_daily_bars WHERE symbol=?"
+                                                  " ORDER BY session", (keys[0],))]
+            self._memo[root] = rows
+        return [r for r in self._memo[root] if r[0] < session]
+
+
 def list_rows(body: dict | None, session: date) -> list[dict]:
     """The option rows of the evening list built for ``session`` (another session's list gives none)."""
     from ideas import tomorrow_watchlist_result as result
@@ -124,12 +154,13 @@ def list_rows(body: dict | None, session: date) -> list[dict]:
     return out
 
 
-def level_rows(recorded, session: date, body: dict | None, roots: tuple[str, ...], spot) -> tuple[list[dict], list[str]]:
+def level_rows(recorded, session: date, body: dict | None, roots: tuple[str, ...], spot,
+               stored: StoredDays | None = None) -> tuple[list[dict], list[str]]:
     """The list's rows, then each index root's two rows the list does not already hold; and the notes."""
     rows, notes = list_rows(body, session), []
     have = {(r["root"], r["side"]) for r in rows}
     for root in roots:
-        levels = previous_high_low(recorded, spot(root), session)
+        levels = previous_high_low(recorded, spot(root), session, (stored or StoredDays()).of(root, session))
         if levels is None:
             notes.append(f"{root}: no recorded bars of the previous session")
             continue
@@ -181,7 +212,7 @@ def _fifteen(bars: list, session: date) -> list:
 
 
 def mine_triggers(recorded, catalogue_rows: list[dict], session: date, win: Window, params: dict, spot,
-                  settings=None) -> tuple[list[dict], list[str]]:
+                  settings=None, stored: StoredDays | None = None) -> tuple[list[dict], list[str]]:
     """The live My strategies' signals on the recorded tape, each kept inside its own entry window."""
     from ideas.ideas import my_strategies
     settings = settings if settings is not None else my_strategies.load()
@@ -207,9 +238,11 @@ def mine_triggers(recorded, catalogue_rows: list[dict], session: date, win: Wind
                 notes.append(f"{root}: no recorded 1-minute bars today")
             continue
         full = my_strategies.series_of(_fifteen(bars, session), [b for b in bars if b.session == session], session)
-        # the stored day candles of closed sessions (live: the indexes only, the morning's daily refresh)
-        days = [(c.open_time.astimezone(IST).date(), float(c.close)) for c in _day_candles(recorded, name)
-                if c.open_time.astimezone(IST).date() < session] if is_index else []
+        # the stored day candles of closed sessions (live: the indexes only, the morning's daily refresh); else the
+        # recorded day bars
+        days = [(d, close) for d, _, _, close in (stored or StoredDays()).of(root, session)] or \
+            [(c.open_time.astimezone(IST).date(), float(c.close)) for c in _day_candles(recorded, name)
+             if c.open_time.astimezone(IST).date() < session] if is_index else []
         listed = sorted(expiries.get(root) or [])
         series[root] = (is_index, full, [b.ts for b in full], listed[0] if listed else None, days or None)
     windows = {s.family: my_strategies.entry_window(settings, params, session, s) for s in live}

@@ -278,9 +278,10 @@ def block(run_dir: Path) -> dict:
     watchlist = "read" if row else ("no list for this session" if ledger.is_file() else "no evening list in the inputs")
     catalogue = ReplayCatalogue(data_dir, session)
     spot = lx.Spots(catalogue.names())
-    rows, notes = lx.level_rows(recorded, session, row["body"] if row else None, cfg["index_roots"], spot)
+    stored = lx.StoredDays(db)   # the day candles the run's store held at the open (what the live lane read)
+    rows, notes = lx.level_rows(recorded, session, row["body"] if row else None, cfg["index_roots"], spot, stored)
     expected = lx.level_triggers(recorded, session, rows, win, cfg["minutes"], spot)
-    mine, mine_notes = lx.mine_triggers(recorded, catalogue.nfo(), session, win, params, spot)
+    mine, mine_notes = lx.mine_triggers(recorded, catalogue.nfo(), session, win, params, spot, stored=stored)
     expected += mine
     inbox, fired = desk_rows(db)
     lane = read_lane(run_dir)

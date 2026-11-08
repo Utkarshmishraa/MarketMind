@@ -196,3 +196,28 @@ def test_a_late_sighting_is_counted_apart_and_fails_the_day_unless_the_replay_st
     resumed = lc.compare([EXPECTED], late, {}, set(), WIN, ist("15:45"), 15, ist("09:30"))
     assert [t["status"] for t in resumed["table"]] == ["SEEN_LATE_RUN_START"]
     assert lc.verdict(resumed["table"], [], [], 0, False, 10, 20)["result"] == "PASS"
+
+
+def test_the_expected_side_reads_the_day_candles_the_store_held_at_the_open(tmp_path):
+    """4 Nov: the lane's BANKNIFTY day-and-week-trend setups read the store's day candles; the expected side read only
+    recorded day files (none for the index), had no trend and so expected no signal. Both read the store now."""
+    from backtest.sandbox.run_day import _repository
+    db = tmp_path / "orchestrator.sqlite3"
+    with _repository(db).connect() as conn:
+        conn.execute("CREATE TABLE idea_daily_bars (symbol TEXT, session TEXT, open REAL, high REAL, low REAL,"
+                     " close REAL, volume REAL)")
+        conn.executemany("INSERT INTO idea_daily_bars VALUES (?,?,?,?,?,?,?)", [
+            ("BANKNIFTY", "2026-11-03", 1, 55600.0, 55100.0, 55540.05, 0),
+            ("BANKNIFTY", "2026-11-04", 1, 1.0, 1.0, 1.0, 0)])   # the day itself: never read
+    stored = lx.StoredDays(db)
+    assert stored.of("BANKNIFTY", date(2026, 11, 4)) == [(date(2026, 11, 3), 55600.0, 55100.0, 55540.05)]
+
+    class NoRecord:
+        def day(self, name):
+            return []
+
+        def minute(self, name):
+            return []
+    assert lx.previous_high_low(NoRecord(), "NIFTY BANK", date(2026, 11, 4),
+                                stored.of("BANKNIFTY", date(2026, 11, 4))) == (55600.0, 55100.0)
+    assert lx.previous_high_low(NoRecord(), "NIFTY BANK", date(2026, 11, 4)) is None
