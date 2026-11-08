@@ -126,12 +126,29 @@ def after_session_price(data_dir: Path, contract: str | None, at: str) -> dict |
     return {"price": float(bar.close), "minute": bar.open_time.astimezone(IST).isoformat(),
             "label": "fetched after the session; no recorded spread or open interest"}
 
+def chains(lane: list[dict]) -> dict[tuple, list[dict]]:
+    """The lane's decisions grouped per trigger, keyed by its FIRST candle. A trigger whose price read is retried stays
+    one trigger while its setup signals again on later candles (the lane then carries it on the newer candle), until a
+    final decision ends it."""
+    out: dict[tuple, list[dict]] = {}
+    open_: dict[tuple, tuple] = {}   # (source, root, side, family) -> the key of its trigger still being retried
+    for row in lane:
+        key = _key({**row, "root": row["symbol"]})
+        series = key[:4]
+        if key not in out and series in open_:
+            key = open_[series]
+        out.setdefault(key, []).append(row)
+        if row["state"] == "RETRY":
+            open_[series] = key
+        else:
+            open_.pop(series, None)
+    return out
+
+
 def compare(expected: list[dict], lane: list[dict], inbox: dict, fired: set, win, run_end: datetime,
             max_age_s: float) -> dict:
     """The per-trigger table, the lane's decisions nobody expected and the counts."""
-    by_key: dict[tuple, list[dict]] = {}
-    for row in lane:
-        by_key.setdefault(_key({**row, "root": row["symbol"]}), []).append(row)
+    by_key = chains(lane)
     table, matched = [], set()
     for e in expected:
         if e.get("bar_close_at") is None:
@@ -234,9 +251,11 @@ def block(run_dir: Path) -> dict:
     ledger = ledger_path(db)
     row = twr.read(PaperLedger(ledger), session.isoformat()) if ledger.is_file() else None
     watchlist = "read" if row else ("no list for this session" if ledger.is_file() else "no evening list in the inputs")
-    rows, notes = lx.level_rows(recorded, session, row["body"] if row else None, cfg["index_roots"])
-    expected = lx.level_triggers(recorded, session, rows, win, cfg["minutes"])
-    mine, mine_notes = lx.mine_triggers(recorded, ReplayCatalogue(data_dir, session).nfo(), session, win, params)
+    catalogue = ReplayCatalogue(data_dir, session)
+    spot = lx.Spots(catalogue.names())
+    rows, notes = lx.level_rows(recorded, session, row["body"] if row else None, cfg["index_roots"], spot)
+    expected = lx.level_triggers(recorded, session, rows, win, cfg["minutes"], spot)
+    mine, mine_notes = lx.mine_triggers(recorded, catalogue.nfo(), session, win, params, spot)
     expected += mine
     inbox, fired = desk_rows(db)
     lane = read_lane(run_dir)
@@ -334,6 +353,7 @@ def replay_command(day: str, args, out: Path) -> list[str]:
 
 
 def main(argv=None) -> int:
+    from backtest.sandbox.run_day import DEFAULT_END, DEFAULT_START
     parser = argparse.ArgumentParser(description="Replay days through the options alert lane and judge it against the "
                                                  "recorded tape (SIMULATED; no Kite, no orders).")
     parser.add_argument("--days", required=True, help="comma-separated recorded sessions (two at a time), YYYY-MM-DD")
@@ -342,8 +362,8 @@ def main(argv=None) -> int:
     parser.add_argument("--out", required=True, help="a folder for the runs (one sub-folder per day)")
     parser.add_argument("--watchlist-ledger", help="the paper ledger holding the evening lists (default: next to the db)")
     parser.add_argument("--memory-budget-mb", type=float, default=2048)
-    parser.add_argument("--start", default="09:15")
-    parser.add_argument("--end", default="15:45")
+    parser.add_argument("--start", default=DEFAULT_START)
+    parser.add_argument("--end", default=DEFAULT_END)
     parser.add_argument("--judge-only", action="store_true", help="judge existing runs in --out without replaying")
     parser.add_argument("--allow-during-freeze", action="store_true",
                         help="off-market only: run although the session calendar holds the whole day (a special session)")

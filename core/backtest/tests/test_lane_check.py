@@ -166,3 +166,18 @@ def test_a_no_tape_contracts_price_comes_from_the_bars_fetched_after_the_session
     got = lc.after_session_price(tmp_path, "TITAN26NOV3300CE", ist("09:25").isoformat())
     assert got["price"] == 11.0 and "no recorded spread or open interest" in got["label"]
     assert lc.after_session_price(tmp_path, "OTHER", ist("09:25").isoformat()) is None
+
+
+def test_a_retried_setup_that_signals_again_on_later_candles_stays_one_trigger():
+    def mine(state, close, tape="NO_TAPE"):
+        r = row(state, close, failed="price" if state == "RETRY" else None, tape=tape, event_id="e3",
+                words="Alert sent" if state == "ALERTED" else "Price could not be read")
+        return {**r, "source": "my_strategy", "symbol": "NIFTY", "family": "MY_STRONG_RUNNING_TREND",
+                "bar_close_at": ist(close).isoformat()}
+    lane = [mine("RETRY", "10:00"), mine("RETRY", "10:45"), mine("ALERTED", "13:00", "TAPE")]
+    expected = {"source": "my_strategy", "root": "NIFTY", "side": "CE", "family": "MY_STRONG_RUNNING_TREND",
+                "level": None, "bar_close_at": ist("10:00")}
+    found = lc.compare([expected], lane, {"e3": "PENDING_APPROVAL"}, {"e3"}, WIN, ist("15:45"), 15)
+    assert found["unexpected"] == [] and len(found["table"]) == 1
+    got = found["table"][0]
+    assert got["status"] == "NO_TAPE" and got["attempts"] == 3 and got["later"].startswith("ALERTED at 13:00:05")

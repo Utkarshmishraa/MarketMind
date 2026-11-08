@@ -542,8 +542,10 @@ def drive(service, clock, grid: list[tuple[datetime, str]], speed: float, log,
 
 def warm_underlyings(bars, catalogue) -> int:
     """Read the recorded 1-minute files of every F&O underlying and index spot once (the options lane's warm-up)."""
-    from shared.contracts.kite_names import INDEX_SPOT_NAMES
-    names = {str(r.get("name") or "") for r in catalogue.nfo()} | set(INDEX_SPOT_NAMES.values())
+    from ideas.ideas.index_targets import index_targets
+    roots = sorted({str(r.get("name") or "") for r in catalogue.nfo()} - {""})
+    spots = {bars.names.get(t.token) for t in index_targets({"index_targets": roots})[0]}
+    names = set(roots) | {n for n in spots if n}
     held = [n for n in sorted(names) if n in bars.tokens]
     for name in held:
         bars.recorded.minute(name)

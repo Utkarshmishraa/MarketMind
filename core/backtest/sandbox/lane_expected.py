@@ -87,6 +87,22 @@ def previous_high_low(recorded, name: str, session: date) -> tuple[float, float]
     return (max(float(c.high) for c in minute), min(float(c.low) for c in minute)) if minute else None
 
 
+class Spots:
+    """An option root -> the recorded name of its underlying: an index root its spot (config/instruments.yaml via
+    ideas.ideas.index_targets, named by the day's catalogue), any other root itself."""
+
+    def __init__(self, names_by_token: dict[int, str]) -> None:
+        self.names, self._memo = names_by_token, {}
+
+    def __call__(self, root: str) -> str:
+        if root not in self._memo:
+            from ideas.ideas.index_targets import index_targets
+            targets, _ = index_targets({"index_targets": [root]})
+            self._memo[root] = next((self.names.get(t.token) for t in targets if t.root == root and
+                                     self.names.get(t.token)), root)
+        return self._memo[root]
+
+
 def list_rows(body: dict | None, session: date) -> list[dict]:
     """The option rows of the evening list built for ``session`` (another session's list gives none)."""
     from ideas import tomorrow_watchlist_result as result
@@ -108,13 +124,12 @@ def list_rows(body: dict | None, session: date) -> list[dict]:
     return out
 
 
-def level_rows(recorded, session: date, body: dict | None, roots: tuple[str, ...]) -> tuple[list[dict], list[str]]:
+def level_rows(recorded, session: date, body: dict | None, roots: tuple[str, ...], spot) -> tuple[list[dict], list[str]]:
     """The list's rows, then each index root's two rows the list does not already hold; and the notes."""
-    from shared.contracts.kite_names import INDEX_SPOT_NAMES
     rows, notes = list_rows(body, session), []
     have = {(r["root"], r["side"]) for r in rows}
     for root in roots:
-        levels = previous_high_low(recorded, INDEX_SPOT_NAMES.get(root, root), session)
+        levels = previous_high_low(recorded, spot(root), session)
         if levels is None:
             notes.append(f"{root}: no recorded bars of the previous session")
             continue
@@ -124,12 +139,11 @@ def level_rows(recorded, session: date, body: dict | None, roots: tuple[str, ...
     return rows, notes
 
 
-def level_triggers(recorded, session: date, rows: list[dict], win: Window, minutes: int) -> list[dict]:
+def level_triggers(recorded, session: date, rows: list[dict], win: Window, minutes: int, spot) -> list[dict]:
     """Every level row with its first crossing (``bar_close_at`` None and ``why`` when none or no bars)."""
-    from shared.contracts.kite_names import INDEX_SPOT_NAMES
     out = []
     for row in rows:
-        name = INDEX_SPOT_NAMES.get(row["root"], row["root"])
+        name = spot(row["root"])
         today = [c for c in recorded.minute(name) if c.open_time.astimezone(IST).date() == session]
         if not today:
             out.append({**row, "bar_close_at": None, "why": f"no recorded 1-minute bars of {name}"})
@@ -166,17 +180,16 @@ def _fifteen(bars: list, session: date) -> list:
     return out
 
 
-def mine_triggers(recorded, catalogue_rows: list[dict], session: date, win: Window, params: dict,
+def mine_triggers(recorded, catalogue_rows: list[dict], session: date, win: Window, params: dict, spot,
                   settings=None) -> tuple[list[dict], list[str]]:
     """The live My strategies' signals on the recorded tape, each kept inside its own entry window."""
     from ideas.ideas import my_strategies
-    from shared.contracts.kite_names import INDEX_SPOT_NAMES
     settings = settings if settings is not None else my_strategies.load()
     live = settings.live()
     if not live:
         return [], ["no live My strategy"]
     roots = [r for r in settings.index_roots]
-    symbols = [(root, INDEX_SPOT_NAMES.get(root, root), True) for root in roots]
+    symbols = [(root, spot(root), True) for root in roots]
     underlyings = sorted({str(r.get("name") or "").upper() for r in catalogue_rows} - {""} - set(roots))
     if any(s.universe not in ("index", "other_index", "NIFTY", "BANKNIFTY") for s in live):
         listed = None if any(s.watchlist is None for s in live) else frozenset().union(*(s.watchlist for s in live))
