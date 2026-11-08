@@ -9145,3 +9145,7 @@ code_constants:
      reason: "how much is shown on screen (rows, characters): no trading value"}
   - {file: core/trades/personal_trades.py, class: OPERATIONS, names: ["OFFHOURS_BACKOFF_MAX", "POLL_FLOOR_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/trades/trades_view.py, class: OPERATIONS, names: ["MIN_GAP_SECONDS", "STALE_SECONDS"],
+     reason: "owner 8 Nov 2026 (Trades rebuild): how often the Trades view is rebuilt (at most once a second) and when a served view asks for a rebuild: plumbing with no trading value"}
+  - {file: core/trades/view_parts.py, class: DISPLAY, names: ["CLOSED_DAYS"],
+     reason: "how many calendar days of closed trades the Trades list shows (30, as the page did): no trading value"}
