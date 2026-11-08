@@ -591,6 +591,10 @@ def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = No
         diff = compare(sim, live, manifest.get("data_gaps") or [])
         quiet = quiet_windows(live_path, run["events"], start, end)
 
+    try:   # T-3266: the options alert lane's own block (a failure is said, never an empty block)
+        lane = lane_section(run_dir, manifest)
+    except Exception as exc:   # noqa: BLE001 - shown in the report with its reason
+        lane = {"state": "ERROR", "pass": False, "note": f"the lane block could not be built: {type(exc).__name__}: {exc}"}
     sim_counts = Counter(e["stream"] for e in run["events"])
     far = far_from_live(sum(1 for i in sim["ideas"] if i["entered"]),
                         sum(1 for i in live["ideas"] if i["entered"]) if live_path is not None else None)
@@ -605,6 +609,7 @@ def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = No
                 "guard_violations": manifest.get("guard_violations"),
                 "warnings": [*(manifest.get("warnings") or []), *([far] if far else [])]},
         "data_gaps": gap_summary(manifest.get("data_gaps") or []),
+        "option_lane": lane,
         "sim": {"basis": SIM_BASIS, "alerts": [i for i in sim["ideas"] if i["entered"]],
                 "watch_only": [i for i in sim["ideas"] if not i["entered"]],
                 "rule_check": {k: v for k, v in checks.items() if k != "by_idea"},
@@ -678,6 +683,7 @@ def markdown(report: dict) -> str:
            *[f"**Warning: {w}.**\n" for w in report["run"].get("warnings") or []],
            f"## Data gaps ({gaps['state']}: {gaps['total']}{'; ' + gaps['plain'] if gaps.get('plain') else ''})", ""]
     out += [f"- {k}: {v}" for k, v in gaps["by_kind"].items()] or ["- none"]
+    out += _lane_lines(report.get("option_lane"))
     out += ["", f"## Trades, stops and targets (SIMULATED, paper)", "",
             f"{t['ideas']} ideas, {t['entered']} entered: **{t['hit_t1']} hit T1 first, {t['hit_stop']} hit the stop "
             f"first, {t['neither']} neither** (other exit), {t['open']} still open. Net after costs "
@@ -742,6 +748,317 @@ def markdown(report: dict) -> str:
     return "\n".join(out)
 
 
+# ----------------------------------------------------------------------------- the options alert lane (T-3266)
+LANE_PASS_P95_S, LANE_PASS_MAX_S = 10.0, 20.0   # the owner's delay bar (8 Nov 2026), = option_lane target / hard delay
+LANE_NOTE = ("EXPECTED is worked out here from the recorded minute tape (the index spots' and the list's 1-minute bars, "
+             "the previous session's high and low from the recorded day bars; My strategies by their research evaluator "
+             "on the same tape), independently of the lane's own bar reads. REACHED is a Desk alert row of the run. "
+             "delay_s is the simulated delay (candle close -> written: the settle wait, plus a retried price read's "
+             "minutes); live_delay_s adds the lane's measured work seconds, the delay a live close would add on top, "
+             "and is counted to the first decision when the earlier attempts failed only because the tape held no "
+             "quote yet (live would have read it then). A "
+             "quote the day's tape does not hold is NO_TAPE (the replay cannot price it), never a pass of the check.")
+
+
+def _p95(values: list[float]) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    return round(ordered[min(len(ordered) - 1, int(round(0.95 * (len(ordered) - 1))))], 1)
+
+
+def _lane_candles(minute: list, opened: datetime, minutes: int) -> list:
+    """Every closed ``minutes`` candle of the session's recorded 1-minute candles (the recorded day is final)."""
+    from shared.contracts import engine_bars
+    rows = sorted((c for c in minute if c.open_time >= opened), key=lambda c: c.open_time)
+    return engine_bars.resample(rows, minutes, opened, open_of=lambda c: c.open_time)
+
+
+def _prev_high_low(recorded, name: str, session: date) -> tuple[float, float] | None:
+    """The previous session's high and low from its recorded 1-minute bars (else its recorded day bar)."""
+    from ideas.candles import parse_zerodha_candles
+    import shared.session
+    prev = shared.session.previous_session(session)
+    minute = [c for c in recorded.minute(name) if c.open_time.astimezone(IST).date() == prev]
+    if minute:
+        return max(float(c.high) for c in minute), min(float(c.low) for c in minute)
+    far = datetime.max.replace(tzinfo=IST)
+    for c in parse_zerodha_candles(recorded.day(name), "day", 1440, now=far):
+        if c.open_time.astimezone(IST).date() == prev:
+            return float(c.high), float(c.low)
+    return None
+
+
+def lane_expected_levels(data_dir: Path, session: date, rows: list[dict], win, minutes: int) -> list[dict]:
+    """The first ``minutes`` candle close beyond each row's level inside the window, from the recorded tape."""
+    from backtest.sandbox.ports import RecordedBars
+    from datetime import timedelta as _td
+    recorded = RecordedBars(data_dir, session)
+    out = []
+    for row in rows:
+        minute = [c for c in recorded.minute(row["name"]) if c.open_time.astimezone(IST).date() == session]
+        if not minute:
+            out.append({**row, "bar_close_at": None, "status": "NO_BARS"})
+            continue
+        sign = 1 if row["side"] == "CE" else -1
+        for candle in _lane_candles(minute, win.opened, minutes):
+            if sign * (candle.close - row["level"]) > 0:
+                close_at = candle.at + _td(minutes=minutes)
+                if win.start <= close_at <= win.end:
+                    out.append({**row, "bar_close_at": close_at.isoformat(), "spot": candle.close})
+                break
+    return out
+
+
+def lane_expected_mine(data_dir: Path, session: date, win) -> tuple[list[dict], str | None]:
+    """My strategies' signals on the recorded tape: my_strategies.scan (the research evaluator) at every minute close,
+    each kept when its candle closed inside its own entry window."""
+    from datetime import timedelta as _td
+    from backtest.sandbox.ports import RecordedBars
+    from ideas.ideas import my_strategies
+    from ideas.ideas.index_targets import index_targets
+    from ideas.ideas.params import load_params
+    from ideas.ideas.series import Bar
+    from shared.contracts import engine_bars
+    from shared.contracts.kite_names import INDEX_SPOT_NAMES
+    settings = my_strategies.load()
+    live = settings.live()
+    if not live:
+        return [], "no live My strategy"
+    recorded = RecordedBars(data_dir, session)
+    params = load_params()
+    roots = {t.root: t.root for t in index_targets({"index_targets": list(settings.index_roots)})[0]}
+    symbols = [(root, INDEX_SPOT_NAMES.get(root, root), True) for root in roots]
+    if any(s.universe not in ("index", "other_index", "NIFTY", "BANKNIFTY") for s in live):
+        if any(s.watchlist is None for s in live):   # a setup without a watchlist reads every F&O underlying
+            from backtest.sandbox.ports import ReplayCatalogue
+            listed = sorted({str(r.get("name") or r.get("underlying") or "").upper()
+                             for r in ReplayCatalogue(data_dir, session).nfo()} - {""})
+        else:
+            listed = sorted(frozenset().union(*(s.watchlist for s in live)))
+        symbols += [(s, s, False) for s in listed if s not in roots]
+    series = {}
+    for root, name, is_index in symbols:
+        one = [Bar(c.open_time, c.open, c.high, c.low, c.close, c.volume) for c in recorded.minute(name)]
+        if not one:
+            continue
+        earlier = [b for b in one if b.session < session]
+        closed15 = [Bar(b.at, b.open, b.high, b.low, b.close, b.volume)
+                    for b in engine_bars.resample(earlier, 15, engine_bars.FETCH_START, open_of=lambda b: b.ts)]
+        series[root] = (is_index, closed15, [b for b in one if b.session == session])
+    windows = {s.family: my_strategies.entry_window(settings, params, session, s) for s in live}
+    seen: dict = {}
+    out = []
+    at = win.opened + _td(minutes=1, seconds=2)
+    while at <= win.close:
+        if my_strategies.due(settings, at):
+            rows = [my_strategies.Row(root, is_index, my_strategies.series_of(c15, [b for b in today if b.ts + _td(minutes=1) <= at],
+                                                                               session), None)
+                    for root, (is_index, c15, today) in series.items()]
+            nifty = [b for b in (series.get("NIFTY") or (None, [], []))[2] if b.ts + _td(minutes=1) <= at] or None
+            signals, _stats = my_strategies.scan(settings, rows, nifty, at, seen)
+            for s in signals:
+                bar = s["trigger_bar"]
+                close_at = datetime.fromisoformat(bar["ts_open"]) + _td(minutes=int(str(bar["tf"]).rstrip("m")))
+                span = windows.get(s["family"])
+                if span is not None and span[0] < close_at <= span[1]:
+                    out.append({"source": "my_strategy", "family": s["family"], "root": s["symbol"], "side": s["side"],
+                                "level": None, "bar_close_at": close_at.isoformat(), "spot": s["trigger_close"]})
+        at += _td(minutes=1)
+    return out, None
+
+
+def lane_section(run_dir: Path, manifest: dict) -> dict:
+    """The option_lane block: EXPECTED (the tape) against REACHED (the run's Desk alert rows), each miss with its reason."""
+    import sqlite3
+    from ideas.ideas.option_lane import check, fire
+    from ideas.ideas.params import load_params
+    from shared.contracts.kite_names import INDEX_SPOT_NAMES
+    import shared.session
+    session = date.fromisoformat(manifest["session"])
+    data_dir = Path(manifest["inputs"]["data_dir"])
+    cfg = check.settings(load_params())
+    win = fire.window(session, cfg)
+    if win is None:
+        return {"state": "NO_SESSION", "pass": None, "note": f"{session} is not a verified session"}
+    db = run_dir / SANDBOX_DB
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    try:
+        log = [dict(r) for r in conn.execute("SELECT * FROM option_lane_log WHERE session=? ORDER BY id",
+                                             (session.isoformat(),))]
+        inbox = {r["event_id"]: dict(r) for r in conn.execute(
+            "SELECT event_id, status, title, payload_json, event_at FROM notification_inbox WHERE category='OPTION_IDEA'")}
+        alerts = {r["producer_ref"] for r in conn.execute("SELECT producer_ref FROM alerts") if r["producer_ref"]}
+    except sqlite3.OperationalError as exc:
+        return {"state": "NO_LANE_LOG", "pass": False, "note": f"the run holds no lane log ({exc})"}
+    finally:
+        conn.close()
+    prev = {}
+    from backtest.sandbox.ports import RecordedBars
+    recorded = RecordedBars(data_dir, session)
+    level_rows, notes = [], []
+    for root in cfg["index_roots"]:
+        name = INDEX_SPOT_NAMES.get(root, root)
+        hl = _prev_high_low(recorded, name, session)
+        if hl is None:
+            notes.append(f"{root}: no recorded day bar of the previous session")
+            continue
+        prev[root] = hl
+        for side, level in (("CE", hl[0]), ("PE", hl[1])):
+            level_rows.append({"source": "index", "root": root, "name": name, "side": side, "level": level})
+    ledger = run_dir / "sandbox" / "orchestrator-paper-ledger.sqlite3"
+    watchlist_state = "NOT_IN_INPUTS"
+    if ledger.is_file():
+        from ideas import tomorrow_watchlist_read as twr
+        from ideas.paper_ledger import PaperLedger
+        from ideas.ideas.option_lane import watch
+        row = twr.read(PaperLedger(ledger), session.isoformat())
+        if row:
+            watchlist_state = "READ"
+            picks = watch.pick_rows(row["body"], session.isoformat(), _AnyToken(), _AnyToken(set(INDEX_SPOT_NAMES)))
+            have = {(r.root, r.side) for r in picks}
+            level_rows = [r for r in level_rows if (r["root"], r["side"]) not in have]
+            level_rows += [{"source": "watchlist", "root": p.root, "name": INDEX_SPOT_NAMES.get(p.root, p.root),
+                            "side": p.side, "level": p.level} for p in picks]
+        else:
+            watchlist_state = "NO_LIST_FOR_SESSION"
+    expected = lane_expected_levels(data_dir, session, level_rows, win, int(cfg["pick_candle_minutes"]))
+    mine, mine_note = lane_expected_mine(data_dir, session, win)
+    if mine_note:
+        notes.append(mine_note)
+    expected += mine
+    run_end = datetime.fromisoformat(manifest["window"]["end"])   # a partial run judges only what it ran
+    expected = [e for e in expected if e.get("bar_close_at") is None
+                or datetime.fromisoformat(e["bar_close_at"]) <= run_end]
+    by_trigger: dict[str, list[dict]] = {}
+    for r in log:
+        by_trigger.setdefault(r["trigger_id"], []).append(r)
+
+    def instant(text: str) -> str:
+        return datetime.fromisoformat(text).astimezone(IST).isoformat()
+
+    def lane_key(r: dict) -> tuple:
+        return (r["source"] == "my_strategy", r["family"] if r["source"] == "my_strategy" else None, r["symbol"],
+                r["side"], instant(r["bar_close_at"]))
+    lane_by_key = {lane_key(rows[-1]): rows for rows in by_trigger.values()}
+    table, matched = [], set()
+    for e in expected:
+        if e.get("bar_close_at") is None:
+            table.append({**e, "status": "NO_BARS", "why": f"no recorded 1-minute bars of {e.get('name')}"})
+            continue
+        key = (e["source"] == "my_strategy", e.get("family") if e["source"] == "my_strategy" else None, e["root"],
+               e["side"], instant(e["bar_close_at"]))
+        rows = lane_by_key.get(key)
+        if rows is None:   # the same root and side decided on another candle
+            other = [k for k in lane_by_key if k[0] == key[0] and k[2:4] == key[2:4] and k[1] == key[1]]
+            table.append({**e, "status": "MISSED", "why": ("the lane fired on another candle: " + ", ".join(
+                _hm(k[4]) for k in other)) if other else "the lane never decided this trigger"})
+            continue
+        matched.add(key)
+        last = rows[-1]
+        quote = json.loads(last.get("quote_json") or "{}")
+        tape_gap = any("DATA_GAP" in (r.get("words") or "") for r in rows)
+        # the lane's own delay: from the candle close to its first decision when every earlier attempt was a price read
+        # because the tape held no fresh quote yet (a live read asks the quote itself), else to the last one
+        waited_on_tape = len(rows) > 1 and all(r["state"] == "RETRY" for r in rows[:-1])
+        timed = rows[0] if waited_on_tape else last
+        live_delay = round(float(timed["delay_s"]) + float(timed.get("work_s") or 0), 1)
+        status = {"ALERTED": "REACHED", "REFUSED": f"REFUSED_{str(last.get('failed_check') or '').upper()}",
+                  "RETRY": "PENDING_PRICE", "NO_CONTRACT": "NO_CONTRACT", "NO_LEVELS": "NO_LEVELS"}[last["state"]]
+        if tape_gap and last["state"] in ("RETRY", "REFUSED") and last.get("failed_check") in (None, "price", "time"):
+            status = "NO_TAPE"
+        desk = inbox.get(last.get("event_id") or "")
+        table.append({**e, "status": status, "fired_at": last["fired_at"], "delay_s": last["delay_s"],
+                      "live_delay_s": live_delay, "tradingsymbol": last.get("tradingsymbol"), "quote": quote,
+                      "words": last["words"], "desk_row": bool(desk), "alert": (last.get("event_id") in alerts),
+                      "attempts": len(rows),
+                      "why": (f"fresh tape quote only from {_hm(last['fired_at'])}" if waited_on_tape else None)
+                      if status == "REACHED" else last["words"]})
+    extra = [{"source": rows[-1]["source"], "root": rows[-1]["symbol"], "side": rows[-1]["side"],
+              "family": rows[-1]["family"], "bar_close_at": rows[-1]["bar_close_at"], "state": rows[-1]["state"],
+              "words": rows[-1]["words"]} for key, rows in lane_by_key.items() if key not in matched]
+    alerted = [r for r in log if r["state"] == "ALERTED"]
+    outside = [r for r in alerted if not (win.start <= datetime.fromisoformat(r["bar_close_at"]) <= win.end)
+               or datetime.fromisoformat(r["fired_at"]) >= win.close]
+    decided = [t for t in table if t["status"] == "REACHED" or t["status"].startswith("REFUSED_")]
+    delays = [float(t["live_delay_s"]) for t in decided]
+    counts = Counter(t["status"] for t in table)
+    old_lane = 0
+    for item in inbox.values():
+        try:
+            payload = json.loads(item["payload_json"] or "{}")
+        except ValueError:
+            continue
+        if payload.get("event_type") in ("IDEA", "NEW_IDEA", "ACTIVATED") and "option_lane" not in payload \
+                and str(item.get("event_at") or "")[:10] == session.isoformat():
+            old_lane += 1
+    special = shared.session.load().special_session(session) is not None
+    failing = [t for t in table if not (t["status"] == "REACHED" or t["status"].startswith("REFUSED_")
+                                        or t["status"] in ("NO_TAPE", "NO_BARS"))]
+    p95, worst = _p95(delays), (round(max(delays), 1) if delays else None)
+    reasons = []
+    if failing:
+        reasons.append(f"{len(failing)} expected trigger(s) neither reached nor refused by a check")
+    if p95 is not None and p95 > LANE_PASS_P95_S:
+        reasons.append(f"delay p95 {p95} s > {LANE_PASS_P95_S:g} s")
+    if worst is not None and worst > LANE_PASS_MAX_S:
+        reasons.append(f"delay max {worst} s > {LANE_PASS_MAX_S:g} s")
+    if outside:
+        reasons.append(f"{len(outside)} alert(s) outside the session window")
+    if special and any(t.get("bar_close_at") for t in expected) and not alerted:
+        reasons.append("special session: the tape shows a trigger but no alert was sent")
+    return {"state": "RAN", "pass": not reasons, "fail_reasons": reasons, "note": LANE_NOTE,
+            "special_session": special, "watchlist": watchlist_state, "notes": notes,
+            "window": {"open": win.opened.isoformat(), "first_close": win.start.isoformat(),
+                       "last_close": win.end.isoformat(), "fo_close": win.close.isoformat()},
+            "expected": len([t for t in table if t.get("bar_close_at")]), "reached": counts.get("REACHED", 0),
+            "refused": {k[len("REFUSED_"):].lower(): v for k, v in counts.items() if k.startswith("REFUSED_")},
+            "no_tape": counts.get("NO_TAPE", 0), "missed": len(failing), "counts": dict(sorted(counts.items())),
+            "delay_s": {"p95": p95, "max": worst, "n": len(delays)}, "outside_window": len(outside),
+            "alerts_sent": len(alerted), "old_lane_alerts": old_lane, "rows": table, "lane_only": extra}
+
+
+class _AnyToken(dict):
+    """A token map that knows every name (the report needs the pick rows, not their tokens)."""
+
+    def __init__(self, names=None):
+        super().__init__()
+        self.names = names
+
+    def get(self, key, default=None):
+        return 0 if self.names is None or key in self.names else default
+
+    def __contains__(self, key):
+        return self.names is not None and key in self.names
+
+
+def _lane_lines(lane: dict | None) -> list[str]:
+    if not lane:
+        return []
+    out = ["", "## Options alert lane (SIMULATED)", ""]
+    if lane.get("state") != "RAN":
+        return out + [f"Not judged: {lane.get('note')}."]
+    d = lane["delay_s"]
+    out += [f"**{'PASS' if lane['pass'] else 'FAIL'}**" + (": " + "; ".join(lane["fail_reasons"]) if lane["fail_reasons"] else ""),
+            "", f"Expected {lane['expected']}, reached {lane['reached']}, refused " +
+            (", ".join(f"{k} {v}" for k, v in lane["refused"].items()) or "0") +
+            f", no tape {lane['no_tape']}, missed {lane['missed']}; delay p95 {d['p95']} s, max {d['max']} s "
+            f"(n {d['n']}); alerts sent {lane['alerts_sent']}, outside the window {lane['outside_window']}; "
+            f"old option lanes' alerts {lane['old_lane_alerts']} (information only). Watchlist: {lane['watchlist']}.",
+            "", lane["note"], "", "| source | symbol | side | level | candle close | fired | delay s | live delay s | status | why |",
+            "|---|---|---|---|---|---|---|---|---|---|"]
+    for r in lane["rows"]:
+        out.append(f"| {r['source']}{' ' + r['family'] if r.get('family') else ''} | {r['root']} | {r['side']} | "
+                   f"{_cell(r.get('level'))} | {_hm(r.get('bar_close_at'))} | {_hm(r.get('fired_at'))} | "
+                   f"{_cell(r.get('delay_s'))} | {_cell(r.get('live_delay_s'))} | {r['status']} | {_cell(r.get('why'))} |")
+    if lane["lane_only"]:
+        out += ["", "Decided by the lane, not expected from the tape:", ""]
+        out += [f"- {r['root']} {r['side']} {r['source']} {_hm(r['bar_close_at'])}: {r['state']} ({r['words']})"
+                for r in lane["lane_only"]]
+    return out
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Report of a simulated day (SIMULATED, paper; writes only into the run "
                                                  "folder; never an order).")
@@ -768,6 +1085,11 @@ def main(argv=None) -> int:
                            snapshot and snapshot / day_snapshot.SNAPSHOT_FILE) if p]
     guard.install(run_dir, allowed_ro_paths=allowed)
     report = build(run_dir, live_db, snapshot, trades)
+    lane = report.get("option_lane") or {}
+    print(json.dumps({"option_lane": {k: lane.get(k) for k in ("state", "pass", "fail_reasons", "expected", "reached",
+                                                                "refused", "no_tape", "missed", "delay_s",
+                                                                "alerts_sent", "outside_window", "old_lane_alerts",
+                                                                "watchlist", "note") if k in lane}}, default=str))
     print(json.dumps({"label": report["label"], "alerts": len(report["sim"]["alerts"]),
                       "diff": (report["diff"] or {}).get("counts"), "report": str(run_dir / REPORT_MD)}))
     return 0

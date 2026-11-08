@@ -26,7 +26,7 @@ import shared.session
 from shared import memory_trim
 
 from shared.contracts.kite_history import close_moved
-from shared.contracts.kite_names import index_root
+from shared.contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES, index_root
 from shared.observability.incidents import IncidentLog
 from ideas import bar_source, risk_budget, runtime_switches
 from ideas.candles import KiteHistoryError, fetch_zerodha_batch_quotes
@@ -38,6 +38,7 @@ from ideas.ideas.index_targets import NIFTY as NIFTY_TARGET, IndexTarget, index_
 from ideas.ideas.lifecycle import STAGED_FAMILIES, TRACKING_ENDED, Idea, IdeaEvent, stable_id
 from ideas.ideas import my_strategies, paper_trials
 from ideas.ideas import own_levels
+from ideas.ideas.option_lane import runner as option_lane_runner
 from ideas.ideas.options import Contract, option_bias
 from ideas.ideas.messages import render_index_levels
 from ideas.ideas.params import QuoteAgeNotConfigured, load_params, quote_max_age_seconds, staged_time
@@ -126,6 +127,10 @@ SECOND_LOOK_WAIT_S = 3.5
 # candidates on when the slow pass's equity screen did not price them. Ordering aid only, no trading value: about two
 # fast cycles, so a stopped fast pass never orders the lane on an old price.
 FAST_QUOTE_MAX_AGE_S = 120.0
+# T-3266: technical bounds of the options alert lane, no trading value: how long its evening-list read is reused (a
+# morning rebuild is seen within it) and how long one close's bar reads may take (inside the 10 s alert target)
+LANE_LIST_TTL_S = 120.0
+LANE_BARS_S = 4.0
 
 
 def quote_pending_strike(strike_liq: StrikeLiquidity | None, chain: list[Contract] | None, side: str) -> str | None:
@@ -495,6 +500,10 @@ class IdeasService:
         self._my_warm: set[tuple[date, int]] = set()          # (day, token) whose closed sessions' bars are held
         self._my_task: asyncio.Future | None = None
         self._my_warmed_day: date | None = None
+        self._lane_task: asyncio.Future | None = None   # T-3266: the options alert lane's run of the current close
+        self._lane_pending: dict = {}                     # trigger id -> trigger whose price read is retried
+        self._lane_list: tuple | None = None              # (day, read at, the evening list body)
+        self._lane_prev: tuple | None = None              # ((day, roots), {root: (high, low)})
         # T-1552 stage 3: where option contracts' intraday bars come from (ideas.option_bars_source, read per pass;
         # default kite_history = the behaviour before stage 3) and the leases that record their stream
         self.option_bars = bar_source.KITE_HISTORY
@@ -2794,8 +2803,6 @@ class IdeasService:
                 await self._paper_trials(clock(), index_list, contracts, session_start, deadline, params, open_ids)
             except Exception as exc:   # noqa: BLE001 - P3: the trials do nothing this pass, the pass carries on
                 self._card_failed("PAPER_TRIALS", "paper_trial", exc, today)
-            if open_ids is None:
-                self._start_my_strategies(clock(), tokens, contracts, session_start)
         return [] if commit is not None else armed_ideas + screen_ideas
 
     async def _paper_trials(self, at: datetime, index_list: list, contracts: dict[str, list[Contract]],
@@ -2876,6 +2883,119 @@ class IdeasService:
         saved = await self._commit(changed, [], at, params, {}, None)
         seen.update({i.idea_id: (len(i.events), i.status) for i in changed})
         return saved
+
+    # ── the options alert lane (T-3266, owner 8 Nov 2026): one task per 1-minute close, one at a time ────────────────
+    def start_option_lane(self, at: datetime) -> asyncio.Future | None:
+        """Start the lane's run for the close before ``at`` beside the fast pass; a run still going is left to finish
+        (the next close carries on). A failure is logged and shown in state; it never stops the worker."""
+        if self._lane_task is not None and not self._lane_task.done():
+            return None
+
+        async def run() -> None:
+            try:
+                deps = await self._option_lane_deps()
+                self.state["option_lane"] = await option_lane_runner.run_bar_close(at, deps)
+            except Exception as exc:   # noqa: BLE001 - P3: this close does nothing, the next close carries on
+                self.state["option_lane"] = {"at": at.isoformat(), "state": f"failed: {type(exc).__name__}: {exc}"[:300]}
+                _log.warning("option_lane_close_failed error=%s", type(exc).__name__, exc_info=True)
+        self._lane_task = asyncio.ensure_future(run())
+        return self._lane_task
+
+    async def _option_lane_deps(self) -> "option_lane_runner.Deps":
+        tokens, contracts = await self.catalogue()
+        roots = [r for r in INDEX_SPOT_NAMES if r == "NIFTY" or contracts.get(r)]
+        targets, _skipped = index_targets({"index_targets": roots})
+        return option_lane_runner.Deps(
+            store=self.store, params=self.params(), tokens=tokens, contracts=contracts,
+            index_tokens={t.root: t.token for t in targets}, watchlist=self._lane_watchlist,
+            prev_levels=self._lane_prev_levels, bars=self._lane_bars, quotes=liquidity.prefetch_contract_quotes,
+            signals=lambda at: self._lane_signals(at, tokens, contracts), clock=self.clock, monotonic=clk.monotonic,
+            schedule=getattr(self.sessions, "schedule", None), pending=self._lane_pending)
+
+    def _lane_watchlist(self, day: date) -> dict | None:
+        """The evening list for ``day`` (the paper-ledger file, read only), read again at most every LANE_LIST_TTL_S (a
+        morning rebuild is picked up); unreadable: no list, said once in the log."""
+        memo = self._lane_list
+        if memo is not None and memo[0] == day and clk.monotonic() - memo[1] < LANE_LIST_TTL_S:
+            return memo[2]
+        from ideas import tomorrow_watchlist_read
+        from ideas.paper_ledger import PaperLedger, ledger_path
+        try:
+            row = tomorrow_watchlist_read.read(PaperLedger(ledger_path(self.store.database_path)), day.isoformat())
+        except Exception as exc:  # noqa: BLE001 - the index rows and My strategies still run
+            _log.warning("option_lane_watchlist_unreadable session=%s error=%s", day, type(exc).__name__)
+            row = None
+        body = row["body"] if row else None
+        self._lane_list = (day, clk.monotonic(), body)
+        return body
+
+    def _lane_prev_levels(self, day: date, roots: tuple) -> dict[str, tuple[float, float]]:
+        """{root: (high, low)} of the session before ``day`` from the stored day candles (once a day)."""
+        memo = self._lane_prev
+        if memo is not None and memo[0] == (day, roots):
+            return memo[1]
+        prev = shared.session.previous_session(day)
+        keys = {root: INDEX_DAILY_KEYS[root] for root in roots if root in INDEX_DAILY_KEYS}
+        stored = self._daily_many(sorted(set(keys.values())))
+        out = {}
+        for root, key in keys.items():
+            bar = next((b for b in stored.get(key) or [] if b.session == prev), None)
+            if bar is not None:
+                out[root] = (float(bar.high), float(bar.low))
+        self._lane_prev = ((day, roots), out)
+        return out
+
+    async def _lane_bars(self, tokens: list[int], day: date) -> dict[int, list[Bar]]:
+        """Today's 1-minute bars of ``tokens`` through the one bar path and its cache (the collector's stream for every
+        F&O underlying: no Kite call; a gap: one history read, as for any reader)."""
+        start = shared.session.fetch_start(day)
+        await self._prefetch([(t, "1m", start) for t in tokens], self.clock(), True, clk.monotonic() + LANE_BARS_S)
+        return {t: self.cache.bars(t, "1m", start) for t in tokens}
+
+    async def _lane_signals(self, at: datetime, tokens: dict[str, int], contracts: dict[str, list[Contract]]) -> list[dict]:
+        """The My strategies signals of the candles closed by ``at`` (my_strategies.scan, unchanged): only in the minutes
+        after a live setup's candle closed (my_strategies.due), and once a session to warm its indicators."""
+        settings = my_strategies.load()
+        day = at.astimezone(IST).date()
+        live = settings.live()
+        if not live or (not my_strategies.due(settings, at) and self._my_warmed_day == day):
+            return []
+        session_start = shared.session.fetch_start(day)
+        index_list, _ = index_targets({"index_targets": list(settings.index_roots)})
+        indexes = {t.root: t.token for t in index_list if t.root in contracts or t.root == "NIFTY"}
+        wanted = [(root, token, True) for root, token in indexes.items()]
+        if any(s.universe not in ("index", "other_index", "NIFTY", "BANKNIFTY") for s in live):
+            listed = None if any(s.watchlist is None for s in live) else frozenset().union(*(s.watchlist for s in live))
+            wanted += [(s, tokens[s], False) for s in sorted(contracts) if s in tokens and s not in indexes
+                       and (listed is None or s.upper() in listed)]
+        warm_from = shared.session.fetch_start(day - timedelta(days=settings.warm_days))
+        cold = [token for _, token, _ in wanted if (day, token) not in self._my_warm]
+        deadline = clk.monotonic() + LANE_BARS_S
+        ok = await self._prefetch([(token, "15m", warm_from) for token in cold], at, False, deadline)
+        self._my_warm.update((day, token) for token, got in zip(cold, ok) if got)
+        self._my_warmed_day = day
+        newest = max((c for c in (my_strategies.latest_close(s.minutes, at) for s in live) if c is not None), default=None)
+
+        def behind(token: int) -> bool:
+            held = self.cache.bars(token, "1m", session_start)
+            return newest is not None and (not held or held[-1].ts + timedelta(minutes=1) < newest)
+        await self._prefetch([(token, "1m", session_start) for _, token, _ in wanted if behind(token)], at, True, deadline)
+        nifty_token = indexes.get("NIFTY")
+        nifty = self.cache.bars(nifty_token, "1m", session_start) if nifty_token is not None else None
+        day_keys = {t.root: t.daily_key for t in index_list} if any(s.config["extras"]["day_week_trend"]["enabled"] for s in live) else {}
+        stored = await asyncio.to_thread(self._daily_many, sorted(day_keys.values())) if day_keys else {}
+        rows = []
+        for root, token, is_index in wanted:
+            expiries = [c.expiry for c in contracts.get(root, []) if c.expiry >= day]
+            closed_days = [(b.session, float(b.close)) for b in stored.get(day_keys.get(root), [])] if root in day_keys else None
+            rows.append(my_strategies.Row(root, is_index, my_strategies.series_of(
+                self.cache.bars(token, "15m", warm_from), self.cache.bars(token, "1m", session_start), day),
+                min(expiries).isoformat() if expiries else None, token, closed_days))
+        if self._my_seen and next(iter(self._my_seen.values())).astimezone(IST).date() != day:
+            self._my_seen.clear()
+        signals, stats = await asyncio.to_thread(my_strategies.scan, settings, rows, nifty, at, self._my_seen)
+        self.state["my_strategies"] = {"at": at.isoformat(), **stats, "problems": list(settings.problems)}
+        return signals
 
     def _start_my_strategies(self, at: datetime, tokens: dict[str, int], contracts: dict[str, list[Contract]],
                              session_start: datetime) -> None:
@@ -3162,6 +3282,7 @@ class IdeasService:
                         await self.scan()
                         beat()
                     started = self.clock()
+                    self.start_option_lane(started)   # T-3266: the options alert lane, its own task per close
                     await self._run_fast()
                     if self.state.get("state") != "FAILED":
                         self.state["error"] = None
