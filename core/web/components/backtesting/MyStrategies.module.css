@@ -25,3 +25,9 @@
 .facts div { display: flex; flex-direction: column; gap: 2px; }
 .facts dt { color: var(--muted); font-size: 11px; }
 .facts dd { margin: 0; font-size: 14px; font-weight: 600; }
+/* T-3242: a My strategy card's face (MyStrategyCards): badges, then a compact row of key numbers that wraps by the card's width */
+.faceBadges { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 6px; }
+.faceFacts { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px 10px; margin: 0 0 4px; font-variant-numeric: tabular-nums; }
+.faceFacts div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.faceFacts dt { color: var(--muted); font-size: var(--f12); }
+.faceFacts dd { margin: 0; font-size: var(--f14); font-weight: 600; overflow-wrap: anywhere; }
