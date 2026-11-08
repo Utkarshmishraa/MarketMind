@@ -9,16 +9,6 @@ from ideas.ideas import cash_short
 from ideas.ideas.series import IST
 
 
-def bias_level_distance(side: str | None, prev, price: float | None) -> float | None:
-    """T-1312: ATR between ``price`` and the prior-day level an intraday option signal of ``side`` must close beyond
-    (CE: above the prior-day high, PE: below the prior-day low; options.find_intraday_signal), 0 = at / beyond it.
-    None when unknown (no side, price or ATR). An ordering aid only: the signal itself is decided on closed bars."""
-    if side not in ("CE", "PE") or price is None or prev is None or not prev.atr or prev.atr <= 0:
-        return None
-    gap = (prev.high - price) if side == "CE" else (price - prev.low)
-    return max(0.0, gap / prev.atr)
-
-
 def equity_shortfall(levels: dict[str, list[tuple]], prices: dict[str, float],
                      opened: dict[str, set[tuple[str, str]]] | None = None) -> dict[str, float]:
     """T-568: {symbol: how far (in ATR) the price is short of its nearest open setup trigger (BUY: below it, SELL:

@@ -31,11 +31,10 @@ import {useMonitor, usePremarketPlan} from './useDashboard';
 import {dashboardKpis, newsView} from './template';
 import {EventsBody, GlossaryBody, HeatBody, HeatControls, IndexToday, MoversBody, SectorBars, sectorLabel} from './parts';
 import ResearchDrawer from './ResearchDrawer';
-import NiftyPlanCard, {niftyPlanView, PlanHistory} from './NiftyPlanCard';
 import PhaseCard, {phaseCardView} from './PhaseCard';
 import {WatchlistItems, WatchlistResults} from '@/components/desk/TomorrowWatchlist';
 import {watchlistView} from '@/lib/tomorrow-watchlist.js';
-import {indexTiles, niftyPlanTiles} from './drawerTiles';
+import {indexTiles} from './drawerTiles';
 import {useAiHidden} from '@/lib/ai-visibility';
 
 const FAVOURITES = ['NIFTY 50', 'NIFTY BANK', 'NIFTY NEXT 50', 'NIFTY 100'];
@@ -125,7 +124,6 @@ export function buildView({config, now, insight, universe, catalogue, monitor, p
     cardsPending: isLoading(monitor) || planLoading || universe?.status === 'LOADING',
     news: newsView(news, monitor?.data), gap: gapFor(nifty, phase), closedUntil: closedUntil(config, phase), prevRanges,
     events: eventsView(plan?.data, plan?.error, phase, phase.next || (isAfterClose(phase.id) ? nearestSession(config?.schedule, phase.date, 1) : null)), trend: marketTrend(plan?.data, now),
-    planCard: plan?.data?.session_plan ? niftyPlanView(plan.data.session_plan, nifty?.last ?? null) : null,
     phaseCard: phaseCardView(phase, plan?.data || (plan?.error ? {} : null), insight?.data?.gift_nifty),
     plan: plan?.data, planError: plan?.error || '', planAsOf: plan?.data?.as_of || null, planLoading,
     dashboardAsOf: heatStamp, moverLists,
@@ -223,16 +221,6 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
     : view.desk?.count ? <a href="/orchestrator">{view.desk.count} ready · verified ›</a> : view.desk?.watching ? <a className={styles.dim} href="/orchestrator">None verified · {view.desk.watching} on watch ›</a> : <span className={styles.dim}>No idea waiting</span>;
   cards.push({id: 'desk', title: 'Ideas on the Desk', urgency: 'act', calm: !view.desk?.count, ...(view.desk?.asOf ? {asOf: view.desk.asOf, staleAfterS: 60} : {}),
     body: <p className={styles.line} data-testid="desk-waiting">{deskLine}</p>});
-  // T-1448: the day's NIFTY plan in every phase; its drawer keeps the status, set time, next levels, contracts and history
-  const planBody = view.planCard ? <NiftyPlanCard view={view.planCard} />
-    : view.planLoading ? <Loading label="Loading the NIFTY plan" lines={3} />
-      : <p className="ui-state" data-testid="nifty-plan-status">No NIFTY plan recorded for this session.</p>;
-  // T-2860: before the open the day's plan is not set yet; the market trend and the levels are the Morning brief's
-  const briefLink = view.phaseCard?.anchor
-    ? <p className={styles.line} data-testid="nifty-plan-brief-link"><a href={`#${view.phaseCard.anchor}`}>Market trend and levels before the open: see the Morning brief ›</a></p> : null;
-  cards.push({id: 'niftyplan', title: 'NIFTY plan', urgency: 'watch', body: <div className={styles.planBox} data-reserved-lines="3">{planBody}{briefLink}</div>,
-    detail: <><FactTiles tiles={niftyPlanTiles(view.planCard || {}, now)} label="NIFTY plan: figures" testId="nifty-plan-tiles" />
-      <h3>Last sessions</h3><PlanHistory history={view.planCard?.history || []} /></>});
   cards.push(
     indexCard('n50', view.nifty, 'NIFTY 50 today', 'NIFTY'),
     indexCard('bank', view.bank, 'Bank NIFTY today', 'BANKNIFTY'),
@@ -275,7 +263,7 @@ export function dashboardCards({view, ui, set, universe, sparks = {}, cols = nul
       // T-1076: last-close values carry their session date ("last close · Fri 16 Oct"), not just "close"
       footer: <><span className={styles.footText} title="Price moves only, not a recommendation · never an order"><span data-testid="heat-age" title={view.heatFresh?.title || undefined}>{view.heatFresh?.closed && /^last close/.test(view.heatFresh.text || '')
         ? view.heatFresh.text : heatAge.asOf ? <CardAge {...heatAge} /> : null}</span>{view.heatFresh?.closed || heatAge.asOf ? ' · ' : null}Price moves only, not a recommendation · never an order</span><GlossaryLink /></>};
-  const reads = {n50: 'indices', bank: 'indices', niftyplan: 'plan', events: 'plan', phase: 'plan', watchlist: 'plan', 'watchlist-results': 'plan', sectors: 'companies', moves: 'companies', heat: universe.error ? 'companies' : 'catalogue', desk: 'monitor'};
+  const reads = {n50: 'indices', bank: 'indices', events: 'plan', phase: 'plan', watchlist: 'plan', 'watchlist-results': 'plan', sectors: 'companies', moves: 'companies', heat: universe.error ? 'companies' : 'catalogue', desk: 'monitor'};
   const shown = (withHeat ? [...list, heat] : list).map(card => withReadFailure(card, view.readFailures?.[reads[card.id]]));
   const ordered = orderedSections('dashboard', pagePhase, shown, card => card.urgency, pageOrder('dashboard', pagePhase));
   // T-1765: beside the wide heatmap every other card is one column wide (each as tall as its content, T-2115)

@@ -13,8 +13,8 @@ backtest.tools.stage3_compare runs a day both ways and compares them.
 that run's sandbox store as it stopped (no rewind), with a fresh service (empty caches, as after a restart or deploy).
 
 What runs: the LIVE ideas worker's two loops, exactly the code the decisions service runs (ideas.ideas.service
-``IdeasService.fast_pass``: staged option lane, stop watch, NIFTY index plan; ``slow_pass``: equity 15m lane and the
-intraday option lane), on the live pass grid (every 1-minute close + ``bar_settle_s``; the slow loop every
+``IdeasService.fast_pass``: stream leases, stop watch, paper trials; ``slow_pass``: equity 15m lane and the ideas on
+their own stored levels; the options alert lane at every 1-minute close), on the live pass grid (every 1-minute close + ``bar_settle_s``; the slow loop every
 ``slow_interval_s`` close + settle), through the REAL idea store, approval inbox and alert service, writing to a COPY
 of the day's decisions database inside the run folder. Market data is the recorded day only (backtest.sandbox.ports:
 1-minute bars, the quote tape, the instrument catalogue), on a ``SimClock``: every read the engine makes of the time
@@ -46,7 +46,7 @@ runs it alone (backtest.sandbox.lane_check judges it against the recorded tape).
 Not run (stated in the manifest): the NIFTY context source (ideas/nifty_context_source.py: its bars come
 from market-data, not the sandbox's ports; its regime is replayed from the recorded snapshots instead), the picks board, the early-exit and
 observed-signal workers (tracker / engine inputs), the end-of-day scan (it runs after the close, for the next day).
-T-1393 (headless candidate mode): ``--override staged.trigger_atr=0.6`` (repeatable) runs the day with changed
+T-1393 (headless candidate mode): ``--override option_levels.stop_atr=0.5`` (repeatable) runs the day with changed
 config/ideas.yaml values. The changed copy is written INTO the run folder (``ideas.override.yaml``) and the engine reads
 it there for this process only; nothing is ever written under core/config (a run folder there is refused), every key must
 already exist in config/ideas.yaml, and the manifest lists the overrides (the run is a SIMULATED candidate, never a rule).
@@ -739,7 +739,7 @@ def run(args) -> dict:
         "option_lane": lane_run,
         "lanes_run": ["option_lane (the options alert lane at every 1-minute close + settle; lane.jsonl)"] + (
             [] if lanes == LANE_ONLY else
-            ["fast_pass (stop watch, NIFTY index plan)", "slow_pass (equity 15m lane)"]),
+            ["fast_pass (stop watch, paper trials)", "slow_pass (equity 15m lane)"]),
         "lanes_not_run": NOT_RUN,
         "rewind": rewound, "guard": fence, "guard_violations": guard.violations(),
         "passes": {"total": len(passes), "fast": sum(p["lane"] == "fast" for p in passes),
@@ -785,7 +785,7 @@ def main(argv=None) -> int:
                              "their recorded tick tapes as the stream path builds them")
     parser.add_argument("--override", action="append", metavar="KEY=VALUE",
                         help="T-1393 candidate mode: a config/ideas.yaml value for this run only (repeatable), e.g. "
-                             "staged.trigger_atr=0.6; written to the run folder, never to core/config")
+                             "option_levels.stop_atr=0.5; written to the run folder, never to core/config")
     parser.add_argument("--lanes", choices=("all", LANE_ONLY), default="all",
                         help="all (default): every live lane and the options alert lane; option_lane: the options "
                              "alert lane alone (backtest.sandbox.lane_check)")

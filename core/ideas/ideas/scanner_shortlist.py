@@ -1,31 +1,12 @@
-"""T-2686 (user review 2 Nov 2026: "alerts are late; stock selection is delayed; first a scanner that filters the stocks,
-then analyse only those"): stage 1 of the ideas funnel, the scanner shortlist. Pure ranking, no I/O.
-
-Every fast pass (each minute in session) the ideas service already reads ONE batch quote of the whole F&O universe
-(``IdeasService._hot_symbols``). This module ranks that universe on cheap filters from data already in hand:
-
-- gap: today's open vs the previous close (quote ``open`` / ``close``)
-- volume vs average: the collector's time-of-day relative volume when its scanner row has it, else today's volume
-  against the 20-session average daily volume paced by the share of the session gone (``elapsed``)
-- previous-day high / low break: the live price beyond PDH / PDL (the ideas service's own previous-day context), or the
-  collector's BREAKOUT_PDH / BREAKDOWN_PDL tag (a CLOSED 5-minute bar beyond it, collector/scanner.py)
-- relative strength: the stock's change minus NIFTY 50's change, both from the same batch quote
-- VWAP side: the price above / below the day's average price (the quote's ``average_price``, else the closed 1-minute
-  bars the service already holds), counted only when it agrees with the day's move
-- near a trigger: within the quote screen's ``hot_atr`` of the previous-day level (the old hot rule, kept as a reason)
-
-The top ``top_n`` by score are the shortlist, each with the plain-words reasons it was picked. The shortlist only
-ORDERS work (stage 2: the fast pass deep-analyses it first and every cycle; the rest of the universe follows with the
-leftover budget). It never creates, approves or blocks an idea, and every threshold is UNCALIBRATED (settings registry
-ops.ideas_scanner_*). Unknown inputs give no reason (never a guessed number).
+"""T-2686: the scanner score of one stock from its batch quote and previous-day context (gap, volume pace, previous-day
+high / low break, strength against NIFTY 50, VWAP side). The evening watchlist build (ideas/tomorrow_watchlist.py) ranks
+the F&O stocks with it. Pure, no I/O; every threshold is UNCALIBRATED. Unknown inputs give no reason (never a guessed
+number).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
-from typing import Any, Iterable, Mapping
-
-from ideas.clock import IST, ist_hhmm
+from typing import Any, Mapping
 
 COMPONENT_CAP = 3.0      # one filter alone can add at most this much to a score (a 9 % gap is not 9 reasons)
 BREAK_SCORE = 2.0        # live price beyond the previous-day level
@@ -37,7 +18,7 @@ CONFIRMED_UP, CONFIRMED_DOWN = "BREAKOUT_PDH", "BREAKDOWN_PDL"
 
 @dataclass(frozen=True)
 class ShortlistSettings:
-    """The env-tuned values (pacing.PassTuning scanner_*; settings registry ops.ideas_scanner_*). UNCALIBRATED."""
+    """The score's thresholds. UNCALIBRATED."""
     top_n: int = 20
     gap_pct: float = 1.0
     volume_x: float = 1.5
@@ -54,39 +35,6 @@ def _pct(value: float | None, base: float | None) -> float | None:
     if value is None or base is None or base <= 0:
         return None
     return (value - base) / base * 100.0
-
-
-def change_pct(quote: Mapping | None) -> float | None:
-    """A quote row's change vs the previous close (last_price vs ohlc close), %; None when either is unknown."""
-    quote = quote or {}
-    return _pct(_num(quote.get("last_price")), _num(quote.get("close")))
-
-
-def collector_index(payload: Mapping | None) -> dict[str, dict]:
-    """{symbol: {"tags": set, "rel_volume": float | None}} from the collector's GET /scanner answer (its top rising /
-    falling rows carry tags and relative volume; ``breakouts`` / ``breakdowns`` name every stock with a closed 5-minute
-    bar beyond PDH / PDL). A stale or missing payload gives {} (the quote filters still rank)."""
-    if not isinstance(payload, Mapping) or payload.get("stale"):
-        return {}
-    out: dict[str, dict] = {}
-    for row in list(payload.get("rising") or []) + list(payload.get("falling") or []):
-        if isinstance(row, Mapping) and row.get("symbol"):
-            out[str(row["symbol"])] = {"tags": set(row.get("tags") or []), "rel_volume": _num(row.get("rel_volume"))}
-    for key, tag in (("breakouts", CONFIRMED_UP), ("breakdowns", CONFIRMED_DOWN)):
-        for symbol in payload.get(key) or []:
-            out.setdefault(str(symbol), {"tags": set(), "rel_volume": None})["tags"].add(tag)
-    return out
-
-
-def vwap_of(bars: Iterable | None) -> float | None:
-    """Session VWAP of closed 1-minute bars (typical price x volume / volume); None without volume."""
-    pv = vol = 0.0
-    for b in bars or ():
-        v = float(getattr(b, "volume", 0) or 0)
-        if v > 0:
-            pv += (b.high + b.low + b.close) / 3.0 * v
-            vol += v
-    return pv / vol if vol > 0 else None
 
 
 def volume_pace(volume: float | None, avg_daily: float | None, elapsed: float | None) -> float | None:
@@ -153,60 +101,3 @@ def score_symbol(quote: Mapping, prev, *, nifty_change: float | None, collector:
     return round(score, 2), reasons
 
 
-def rank(symbols: Iterable[str], quotes: Mapping[str, Mapping], prevs: Mapping[str, Any], *,
-         nifty_change: float | None, collector: Mapping[str, Mapping], near: Mapping[str, float | None],
-         hot_atr: float, vwaps: Mapping[str, float | None], elapsed: float | None, cfg: ShortlistSettings,
-         as_of: datetime, collector_state: str) -> dict:
-    """The shortlist block: ``{as_of, picked: [{symbol, reasons, score}], universe, skipped, ...}``. ``universe`` = the
-    stocks ranked this minute; ``skipped`` = how many had no live price or no previous-day context (left unranked, never
-    guessed). Ties are broken by symbol so the same inputs give the same list."""
-    scored, no_price, no_prev, universe = [], 0, 0, 0
-    for symbol in symbols:
-        universe += 1
-        quote = quotes.get(symbol)
-        if not quote or _num(quote.get("last_price")) is None:
-            no_price += 1
-            continue
-        prev = prevs.get(symbol)
-        if prev is None:
-            no_prev += 1
-            continue
-        score, reasons = score_symbol(quote, prev, nifty_change=nifty_change, collector=collector.get(symbol),
-                                      near=near.get(symbol), hot_atr=hot_atr, vwap=vwaps.get(symbol), elapsed=elapsed,
-                                      cfg=cfg)
-        if score > 0:
-            scored.append((score, symbol, reasons))
-    scored.sort(key=lambda row: (-row[0], row[1]))
-    picked = [{"symbol": s, "reasons": r, "score": sc} for sc, s, r in scored[:max(0, int(cfg.top_n))]]
-    return {"as_of": as_of.isoformat(), "picked": picked, "universe": universe,
-            "skipped": {"no_price": no_price, "no_previous_day": no_prev, "total": no_price + no_prev},
-            "candidates": len(scored), "top_n": int(cfg.top_n), "collector": collector_state,
-            "nifty_change_pct": None if nifty_change is None else round(nifty_change, 2),
-            "settings": {"top_n": int(cfg.top_n), "gap_pct": cfg.gap_pct, "volume_x": cfg.volume_x,
-                         "rs_pct": cfg.rs_pct, "status": "UNCALIBRATED"}}
-
-
-def view(block: Mapping | None, *, session_open: bool, now: datetime) -> dict:
-    """The read-time shape (ideas status, Desk watch): the stored shortlist plus whether the market is in session NOW
-    (shared.session), so a closed market is said as 'Closed - last scan 15:29', never shown as a live list."""
-    if not isinstance(block, Mapping) or not block.get("as_of"):
-        return {"as_of": None, "picked": [], "universe": 0, "skipped": {"no_price": 0, "no_previous_day": 0, "total": 0},
-                "session_open": session_open, "state": "NONE",
-                "label": "No scan yet today" if session_open else "Closed - no scan yet"}
-    out = dict(block)
-    out["session_open"] = session_open
-    if session_open:
-        out["state"] = "LIVE"
-        n = len(block.get("picked") or [])
-        out["label"] = f"Scanner: {n} stock{'' if n == 1 else 's'} picked"
-    else:
-        out["state"] = "CLOSED"
-        try:
-            at = datetime.fromisoformat(str(block["as_of"]))
-            stamp = ist_hhmm(at)
-            same_day = at.astimezone(IST).date() == now.astimezone(IST).date()
-            out["label"] = f"Closed - last scan {stamp}" if same_day else \
-                f"Closed - last scan {at.astimezone(IST).strftime('%d %b')} {stamp}"
-        except (TypeError, ValueError):
-            out["label"] = "Closed - last scan time unknown"
-    return out

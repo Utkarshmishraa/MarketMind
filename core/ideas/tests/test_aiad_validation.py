@@ -180,7 +180,8 @@ def test_idea_context_is_decision_shaped_single_source_evidence():
 
 
 def test_t500_an_idea_request_allows_its_bar_length_plus_slack_decisions_keep_the_default():
-    from ideas.ideas.service import STAGED_FAMILIES, bar_minutes
+    from ideas.ideas.idea_rows import bar_minutes
+    from ideas.ideas.lifecycle import STAGED_FAMILIES
     ctx = av.idea_context(IDEA, _Event("ACTIVATED"))
     bar = 60 * bar_minutes(IDEA["family"], IDEA["kind"])
     assert ctx["bar_seconds"] == bar

@@ -57,7 +57,7 @@ def _pass(now, open_ids=None):
     async def lease(picks, params):
         seen["leased"].append(dict(picks))
 
-    async def commit(ideas, staged, when, params, sectors, bars_for):
+    async def commit(ideas, when, params, bars_for=None):
         seen["committed"].extend(ideas)
         return len(ideas)
 

@@ -163,10 +163,10 @@ export function nextEvent(events) {
   return null;
 }
 
-/** The market trend (the regime owner's word, design 8.3 "Market trend") from the plan's bias, in plain words; `stale` is
- *  the shared "STALE · 3 min" words (lib/ui-core/nifty-plan.js biasStale, the same as the Desk's NIFTY drawer). */
+/** The market trend (the regime owner's word, design 8.3 "Market trend") from the morning brief's bias, in plain words;
+ *  `stale` is the shared "STALE · 3 min" words (lib/ui-core/nifty-plan.js biasStale). */
 export function marketTrend(plan, now = null) {
-  const bias = plan?.session_plan?.bias || plan?.morning_brief?.bias || null;
+  const bias = plan?.morning_brief?.bias || null;
   if (!bias) return {value: null, reason: 'the pre-market plan has no market trend reading'};
   if (!bias.value || bias.value === 'UNAVAILABLE') return {value: null, reason: bias.reason || 'no market trend reading'};
   // T-2522: the one trend-word map; a code with no word reads "Not known" and its drawer names the code

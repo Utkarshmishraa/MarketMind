@@ -65,7 +65,7 @@ STOP, MARKET = "STOP", "MARKET"   # T-2496 entry orders (rules["entry_order"])
 # T-2735 (diagnosis stage 3: the replay filled 79 % of staged trades exactly at the trigger; live pays the market after
 # reading the card): a buy-stop the trader enters only once the activation bar has closed (the card's first moment).
 # It fills at the open of the next bar of the same IST day, never better than the trigger (a market buy after a
-# trigger that pulled back is not credited the lower price). backtest.yaml engine.fills.stop_entry chooses it.
+# trigger that pulled back is not credited the lower price).
 STOP_NEXT_OPEN = "STOP_NEXT_OPEN"
 ENTRY_ORDERS = (STOP, MARKET, STOP_NEXT_OPEN)
 

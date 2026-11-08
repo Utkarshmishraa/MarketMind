@@ -163,10 +163,7 @@ def test_with_no_tape_and_no_bar_the_trigger_is_no_tape_and_nothing_is_sent(no_b
     assert not any(r["state"] == "ALERTED" for r in mine(no_bars))
 
 if __name__ == "__main__":   # one run_day process with the setup judgement pinned (see the module docstring)
-    from ideas.alerts import service as alert_service
     from ideas.ideas import my_strategies
     from backtest.sandbox import run_day
-    tiers = alert_service.inbox_tiers()   # T-3200's alert filter (its own tests) is off, as in test_sandbox_report
-    alert_service.inbox_tiers = lambda: {**(tiers or {}), "alert_filter": None}
     my_strategies.scan = pinned_scan
     sys.exit(run_day.main(sys.argv[1:]))

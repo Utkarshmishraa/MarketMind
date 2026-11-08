@@ -52,12 +52,12 @@ def anchor(row: dict, value: str) -> time:
 # ── H4: the live cost-share formula ──────────────────────────────────────────────────────────────────────────────
 
 def cost_share_pct(row: dict, costs: dict) -> float | None:
-    from ideas.ideas import loss_filters
+    from ideas.ideas import trade_costs
     qty = int(row.get("lot_size") or 0)
     reward = (float(row["t1"]) - float(row["entry"])) * qty
     if qty <= 0 or reward <= 0:
         return None
-    cost = loss_filters.round_trip_cost(float(row["entry"]), float(row["t1"]), qty, costs, None, row.get("contract"))
+    cost = trade_costs.round_trip_cost(float(row["entry"]), float(row["t1"]), qty, costs, None, row.get("contract"))
     return None if cost is None else 100.0 * cost / reward
 
 

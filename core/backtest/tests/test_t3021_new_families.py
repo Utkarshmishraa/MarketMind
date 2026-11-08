@@ -203,8 +203,7 @@ def test_the_engine_prices_the_44_ema_on_the_long_history_with_the_real_contract
     for name, value in (("nse_symbol", lambda u, c: u), ("fo_member", lambda c, u, s: (True, "TEST")),
                         ("iv_inputs", lambda c, s: ([], [])), ("modelled_iv", lambda d, a, b, m: (0.3, "TEST")),
                         ("strike_step", lambda *a, **k: (50.0, "TEST")), ("modelled_contracts", lambda *a: chain),
-                        ("dated_lot", lambda u, e, m, lot: (lot, "TEST")), ("previous_held", lambda h, s: True),
-                        ("_volume_profile", lambda *a: None)):
+                        ("dated_lot", lambda u, e, m, lot: (lot, "TEST")), ("previous_held", lambda h, s: True)):
         monkeypatch.setattr(engine, name, value)
     rejected: list = []
     rows = engine.modelled_trades(ctx, "ABC", "5minute", lambda s: "RANGE", rejected)
@@ -444,12 +443,10 @@ def _engine_ctx(monkeypatch, families: set[str]):
     monkeypatch.setattr(engine, "dated_lot", lambda u, e, m, lot: (lot, "TEST"))
     monkeypatch.setattr(engine, "choose_contract", lambda contracts, spot, side, session, params: contract)
     monkeypatch.setattr(engine, "previous_held", lambda held, session: True)
-    monkeypatch.setattr(engine, "_volume_profile", lambda *a: None)
     monkeypatch.setattr(engine, "_has_file", lambda cache, name: True)
     params = load_params()
-    labelling = {**load_validation()["labelling"], "plan_exit_spec": (params.get("plan_exit") or {}).get("spec"),
-                 "stop_entry": "next_bar_open"}
-    return SimpleNamespace(cache=cache, config={}, model={}, params=params, staged=dict(params["staged"]), families=families,
+    labelling = {**load_validation()["labelling"], "plan_exit_spec": (params.get("plan_exit") or {}).get("spec")}
+    return SimpleNamespace(cache=cache, config={}, model={}, params=params, families=families,
                            costs=backtest_costs(load_costs()), labelling=labelling, horizon=2, lots=1, rate=0.06), days
 
 
@@ -476,23 +473,6 @@ def test_the_44_ema_family_on_recorded_prices_is_labelled_real_option(monkeypatc
     rows = engine.real_option_trades(ctx, "ABC", lambda s: "RANGE", [], {})
     assert rows and {r["layer"] for r in rows} == {engine.REAL_OPTION}
     assert all(r["data_basis"] == "real Kite option 1-minute bars" and r["family"] == ema44.FAMILY for r in rows)
-
-
-def test_adding_the_44_ema_family_changes_no_other_familys_trade(monkeypatch):
-    ctx, days = _engine_ctx(monkeypatch, set(engine.INTRADAY.values()))
-    day = days[-1]
-    bar = next(b for b in ctx.cache.five if b.session == day and b.ts.hour == 11)
-    signal = SimpleNamespace(side="CE", confirmed_at=bar.ts + timedelta(minutes=5), spot=bar.close, invalidation=bar.low - 9,
-                             bar=bar, opening_high=0.0, opening_low=0.0, prev_high=0.0, prev_low=0.0, vwap=0.0,
-                             volume_ratio=1.0, reasons=[])
-    monkeypatch.setattr(engine, "find_intraday_signal",
-                        lambda prev, five, params, profile=None: signal if five and five[0].session == day else None)
-    alone = engine.modelled_trades(ctx, "ABC", "5minute", lambda s: "RANGE")
-    assert [r["family"] for r in alone] == ["INTRADAY_BREAKOUT"]
-    ctx.families = ctx.families | {ema44.FAMILY}
-    both = engine.modelled_trades(ctx, "ABC", "5minute", lambda s: "RANGE")
-    assert [r for r in both if r["family"] != ema44.FAMILY] == alone
-    assert any(r["family"] == ema44.FAMILY for r in both)
 
 
 def test_a_session_without_volume_is_recorded_not_silently_empty(monkeypatch):

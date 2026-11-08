@@ -11,11 +11,8 @@ order API. Behaviour:
   the proof rule can read it. A research strategy stays on the observed board only. T-3074: those paper ideas are capped
   per session and per symbol (ideas.yaml monitoring.engine_paper; a capped signal is recorded and counted, no idea), and
   the entry quote is one no-wait read after the write lock is released (a miss stays MODELLED, labelled).
-* T-3144 (OWNER DECISION 6 Nov 2026, docs/DECISIONS.md): a My strategy signal (ideas/my_strategies.py) comes in-process only
-  (``router.accept_my_strategy``; the POST refuses it), through these same checks, contract, levels and risk gate, on its own
-  candle length, entry window and age limit, outside the engine's idea budget. Accepted, it is a normal alert and card of its own
-  family with the owner's plain line, whatever ``gateway.mode``: the owner's decision overrides certified first for these only.
-  It never reads Ready through this route: only the one proof rule says that. Switched off in the file: recorded, no idea.
+* A My strategy signal (ideas/my_strategies.py) never comes through here: the POST refuses it; the options alert lane
+  (ideas/ideas/option_lane) alerts on it.
 * ``gateway.mode: submit``: the existing machinery names the contract and levels (``options.choose_contract`` /
   ``premium_levels``), the static risk gate is consulted, and an idea of family ``INTRADAY_44EMA_PULLBACK``
   (status UNPROVEN) enters the approval inbox via ``IdeaStore.save_ideas``. Telegram forwarding is untouched.
@@ -49,8 +46,8 @@ from config_cache import load_yaml
 from shared.contracts.kite_names import INDEX_ROOT_ALIASES, INDEX_SPOT_NAMES, index_root
 
 from ideas.ideas import ban_gate, my_strategies, paper_trials
-from ideas.ideas.lifecycle import HOLD_TO_NEXT_OPEN, HOLD_UNTIL, open_idea, stable_id
-from ideas.ideas.options import choose_contract, premium_at, premium_levels
+from ideas.ideas.lifecycle import open_idea, stable_id
+from ideas.ideas.options import choose_contract, premium_levels
 from ideas.ideas.series import IST
 from ideas.ideas.simulate import contract_payload
 from ideas.http_perf import off_loop_json
@@ -143,10 +140,6 @@ class SignalIn(BaseModel):
         if not math.isfinite(v) or v <= 0:
             raise ValueError("must be a positive finite price")
         return v
-
-    @property
-    def mine(self) -> bool:
-        return my_strategies.is_mine(self.family)
 
     @property
     def bar_close(self) -> datetime:
@@ -427,32 +420,16 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             return wrong
         bar_close = signal.bar_close
         age = (at_now - bar_close).total_seconds() / 60
-        if signal.mine:
-            mine = my_strategies.load()
-            strategy = mine.by_family(signal.family)
-            if strategy is None or not mine.enabled or not strategy.enabled:
-                return f"SWITCHED_OFF: {signal.family} is off in my_strategies.yaml"
-            limit = mine.max_signal_age_min
-            window = my_strategies.entry_window(mine, service.params(), bar_close.date(), strategy)
-            if window is None:   # an unverified day fails closed (shared.session)
-                return f"WINDOW: {bar_close.date()} has no verified session or plan exit"
-            if not (window[0] < bar_close <= window[1]) or signal.session != bar_close.date().isoformat():
-                return (f"WINDOW: candle close {bar_close:%H:%M} is outside {window[0]:%H:%M}-{window[1]:%H:%M} IST "
-                        f"({mine.entry_until_minutes_before_exit:g} min before the plan exit)")
-            # T-3165: one position at a time: if the trend still agrees after the exit, the next candle's signal buys a new contract
-            if strategy.holds_overnight and await asyncio.to_thread(live.family_holds, signal.family, root):
-                return f"HELD: {signal.family} still holds its open idea on {root}"
-        else:
-            limit = cfg["max_age_min"]
-            start, end = cfg["window"]
+        limit = cfg["max_age_min"]
+        start, end = cfg["window"]
         if age > limit or age < -1:
             return f"STALE: signal bar closed {age:.1f} min ago (limit {limit:g})"
-        if not signal.mine and (not (start <= bar_close.time() <= end) or signal.session != bar_close.date().isoformat()):
+        if not (start <= bar_close.time() <= end) or signal.session != bar_close.date().isoformat():
             return f"WINDOW: bar close {bar_close:%H:%M} is outside {start:%H:%M}-{end:%H:%M} IST"
         if signal.session != at_now.astimezone(IST).date().isoformat():
             return "WINDOW: signal is not from today's session"
         # T-564: every SQLite read here runs in a worker thread (POST /signals ran them on the event loop)
-        if not signal.mine and await asyncio.to_thread(accepted_today, signal.session) >= cfg["max_ideas"]:
+        if await asyncio.to_thread(accepted_today, signal.session) >= cfg["max_ideas"]:
             return f"BUDGET: {cfg['max_ideas']} engine ideas already accepted this session"
         # F&O ban (stock derivatives only; indices have no MWPL, see ideas/ban_gate.py): fail closed when unknown.
         ban = await asyncio.to_thread(ban_gate.status, getattr(service, "ban_list", None), at_now.astimezone(IST).date())
@@ -470,13 +447,7 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             params = service.params() if hasattr(service, "params") else {}
             _tokens, contracts = await get_catalogue()
             session_date = datetime.fromisoformat(signal.session).date()
-            held = my_strategies.load().by_family(signal.family) if signal.mine else None   # T-3168: its tested expiry
-            contract = choose_contract(my_strategies.contracts_for(held, contracts.get(root, []), session_date),
-                                       signal.trigger_close, signal.side, session_date, params)
-            if contract is not None and signal.mine:   # T-3200: when the alert filter is on, it reads this contract's quote: ask before the lock
-                from ideas.alerts import service as alert_service
-                if (alert_service.inbox_tiers() or {}).get("alert_filter"):
-                    await read_paper_entry_quote(signal.signal_id, contract_payload(contract))
+            contract = choose_contract(contracts.get(root, []), signal.trigger_close, signal.side, session_date, params)
             return contract, (await get_premium(contract, at_now) if contract is not None else None), None
         except Exception as exc:
             return None, None, exc
@@ -515,19 +486,13 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
         if priced is None:
             return "blocked", f"NO_PREMIUM: no 1-minute premium for {contract.tradingsymbol}", None
         entry, priced_at = priced
-        if (at_now - priced_at).total_seconds() / 60 > (my_strategies.load().max_signal_age_min if signal.mine else cfg["max_age_min"]):
+        if (at_now - priced_at).total_seconds() / 60 > cfg["max_age_min"]:
             return "blocked", f"STALE_PREMIUM: last {contract.tradingsymbol} premium is older than the signal limit", None
-        held = my_strategies.load().by_family(signal.family) if signal.mine else None
-        levels = premium_levels(entry, signal.trigger_close, signal.invalidation, contract, bar_close, params,
-                                far_backstop=bool(held and held.holds_overnight))   # T-3199
+        levels = premium_levels(entry, signal.trigger_close, signal.invalidation, contract, bar_close, params)
         if levels is None:
             return "blocked", f"LEVELS: premium levels unavailable for {contract.tradingsymbol}", None
-        family = signal.family if signal.mine else FAMILY
+        family = FAMILY
         targets = list(levels.targets)
-        if signal.mine and signal.target_level:   # T-3144: the setup's own target, mapped to the premium as the stop is
-            own = premium_at(signal.target_level, contract, bar_close, levels.implied_vol, params)
-            if own is not None and own > levels.entry:
-                targets = [own]
         idea = open_idea(
             idea_id=stable_id(family, root, signal.side, signal.session, signal.trigger_bar.ts_open.isoformat()),
             kind="OPTION", symbol=root, side="BUY", family=family, horizon="OPTION", entry=levels.entry,
@@ -542,17 +507,6 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
         first["engine_signal"] = {"signal_id": signal.signal_id, "config_hash": signal.config_hash,
                                   "family_status": "UNPROVEN", "calibrated": False,
                                   "conditions": [c.model_dump() for c in signal.conditions]}
-        if signal.mine:   # T-3144: the owner's plain line first, the setup's name and evidence on the card and the alert
-            mine = my_strategies.load()
-            detail = my_strategies.detail_of(mine.by_family(signal.family), mine.line)
-            first[my_strategies.DETAIL_KEY] = detail
-            held = mine.by_family(signal.family)
-            if held.holds_to_next_open:   # T-3164
-                idea.exit_state[HOLD_TO_NEXT_OPEN] = True
-            elif held.hold_sessions:      # T-3165
-                idea.exit_state[HOLD_UNTIL] = held.exit_session(session_date).isoformat()
-            idea.reasons[0] = detail["line"]
-            idea.reasons.insert(1, f"{my_strategies.NAME_LINE}{detail['name']}. {mine.by_family(signal.family).evidence}")
         # Static risk gate (T-181/T-198) before the inbox: a BLOCK is shown here with its reasons, no inbox row.
         from ideas.ideas import risk_gate
         gate_config, _ = await asyncio.to_thread(risk_gate.load_config)
@@ -595,11 +549,10 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             if prior is not None:
                 return JSONResponse({"status": "duplicate", "idea_id": prior["idea_id"],
                                      "reason": f"already {prior['status']}", "previous_status": prior["status"]}), None
-            # T-3144: a My strategy is the owner's own decision, whatever the engine's mode (docs/DECISIONS.md)
-            observe = not signal.mine and (cfg["mode"] != "submit" or signal.gateway_mode != "submit"
-                                           or signal.family in RESEARCH_FAMILIES)       # research is never submitted
+            observe = (cfg["mode"] != "submit" or signal.gateway_mode != "submit"
+                       or signal.family in RESEARCH_FAMILIES)       # research is never submitted
             refused = None
-            if not observe and not signal.mine:   # T-1776: submit (yaml or machine override) also needs a certified, owner-approved family
+            if not observe:   # T-1776: submit (yaml or machine override) also needs a certified, owner-approved family
                 ok, why_not = await asyncio.to_thread(family_check, signal.family)
                 if not ok:
                     observe, refused = True, f"SUBMIT_REFUSED: {why_not}; recorded and shown only, no inbox item"
@@ -643,9 +596,7 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             await asyncio.to_thread(live.save_ideas, [idea], None, None, at_now)
             if not await asyncio.to_thread(record, signal, "accepted", reason, idea.idea_id, None, raw):
                 return JSONResponse({"status": "duplicate", "idea_id": idea.idea_id, "reason": "concurrent duplicate"}), None
-            # T-3144: the entry's real quote, read when the lock is free: the forward record counts only a recorded fill
-            return (JSONResponse({"status": "accepted", "idea_id": idea.idea_id, "reason": reason}),
-                    idea.contract if signal.mine else None)
+            return JSONResponse({"status": "accepted", "idea_id": idea.idea_id, "reason": reason}), None
 
     @router.post("/api/ideas/signals")
     @router.post("/api/ideas/signals/intraday")
@@ -659,7 +610,7 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
         if is_browser(request):
             return error(403, "browser requests are not accepted on the signal gateway")
         if str(body.get("source")) == my_strategies.SOURCE or my_strategies.is_mine(body.get("family")):
-            return error(403, "a My strategy signal comes from the ideas service's own pass only")
+            return error(403, "a My strategy signal comes from the options alert lane only")
         if not limiter.allow():
             return error(429, "rate limit exceeded", "refused")
         return await handle(body)
@@ -755,10 +706,5 @@ def build_router(config, service, live, *, now: Callable[[], datetime] | None = 
             return JSONResponse(status_code=502, content={"engine": "UNREACHABLE", "symbol": sym, "reason": "ENGINE_UNREACHABLE"})
         return JSONResponse(status_code=got[0] if got[0] in (200, 404, 422) else 502, content=got[1])
 
-    async def accept_my_strategy(raw: dict) -> dict:
-        """T-3144: one signal of IdeasService's My strategy pass through this route -> {status, idea_id, reason}."""
-        return json.loads((await handle(raw)).body)
-
-    router.accept_my_strategy = accept_my_strategy
     router.ensure_schema = ensure   # T-948: api.py's startup creates engine_signals, so a first GET finds it made
     return router

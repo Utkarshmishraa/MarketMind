@@ -77,10 +77,6 @@ def market(monkeypatch):
     return clock, md
 
 
-def _sets(n=15, per=6):
-    return [[f"S{i}26NOV{100 + k * 5}{'CE' if k % 2 else 'PE'}" for k in range(per)] for i in range(n)]
-
-
 async def _settle():
     for _ in range(5):
         running = getattr(liquidity, "_running_flights", liquidity._FLIGHTS.running)   # the old code had one kind
@@ -93,52 +89,6 @@ async def _settle():
 def _tick():
     tick = getattr(liquidity, "warm_tick", None)   # the old code had no keep-warm
     return tick() if tick else []
-
-
-def _simulate(clock, minutes=5.0, revisit=75.0):
-    """The live shape: one fast pass about every ``revisit`` s works 15 symbols' candidate strikes, one chunk a second
-    (a burst), each chunk's probe followed by its lane's second look once the batches landed; the keep-warm loop ticks
-    every WARM_TICK_S in between. Returns the answers each second look judged."""
-    sets = _sets()
-    judged = []
-
-    async def run():
-        start = clock["t"]
-        while clock["t"] - start < minutes * 60:
-            into = (clock["t"] - start) % revisit
-            if into < len(sets):
-                symbols = sets[int(into)]
-                await liquidity.prefetch_contract_quotes(symbols, background=True)
-                await _settle()
-                await liquidity.second_look_wait(symbols, 3.5)   # the lane's second look (service.run_lane)
-                judged.append((clock["t"], await liquidity.prefetch_contract_quotes(symbols, background=True)))
-                await _settle()
-            if int(clock["t"] - start) % 5 == 0:
-                _tick()
-                await _settle()
-            clock["t"] += 1.0
-    asyncio.run(run())
-    return judged
-
-
-def test_a_probe_revisit_every_75s_is_answered_from_what_market_data_holds(market):
-    """Old code: every revisit re-asked contracts market-data had forgotten (asked > 60 s ago), so every one of the 60
-    probe asks of 5 minutes waited on a Kite fetch of its own (60 waits, 60 Kite calls). Now the refreshes ride a shared
-    fetch, and since T-2893 no ask of this reader waits at all, its first sights included (15 waits before)."""
-    clock, md = market
-    judged = _simulate(clock)
-    print(f"requests={md.requests} waits={md.waits} kite_calls={md.kite_calls}")
-    assert md.waits == 0, md.waits                           # old: 60 (one per probe ask); T-2919: 15
-    assert md.requests <= 66, md.requests                     # old: 60 (now 63: the first sights' second asks)
-    assert md.kite_calls <= 36, md.kite_calls                 # old: 60 (now 33)
-    gaps = [b - a for asks in md.asks.values() for a, b in zip(asks, asks[1:])]
-    assert max(gaps) < SERVE_STALE, max(gaps)                 # old: 75 s; every re-ask inside market-data's window
-    # answer quality: every second look judges a quote for every contract (never 'pending'), fetched at most
-    # REASK_S + WARM_TICK_S + market-data's TTL ago; the gate still judges each by its own exchange time (60 s)
-    ages = [at - quote["fetched_at"] for at, answers in judged for quote, _why in answers.values() if quote]
-    assert all(quote is not None for _at, answers in judged for quote, _why in answers.values())
-    assert max(ages) <= liquidity.REASK_S + liquidity.WARM_TICK_S + TTL, max(ages)
-    print(f"max_age={max(ages)} judged={len(judged)}")
 
 
 def test_a_contract_no_longer_probed_is_let_go(market):
@@ -155,25 +105,6 @@ def test_a_contract_no_longer_probed_is_let_go(market):
     a = md.asks["A26NOV100CE"]
     assert a[-1] - a[0] < liquidity.WARM_HOLD_S, a            # re-asked only while within its hold
     assert 2 <= len(a) <= liquidity.WARM_HOLD_S // liquidity.REASK_S + 1, a   # old code: asked once, never again
-
-
-def test_a_first_sight_beside_a_held_contract_is_collected_by_the_second_ask(market):
-    """T-2893: this reader's batch asks with NO_WAIT_MS, so a first sight next to a held contract no longer needs a batch
-    of its own: it comes back 'pending', and the lane's second ask collects it (T-2402)."""
-    clock, md = market
-
-    async def run():
-        await liquidity.prefetch_contract_quotes(["A26NOV100CE"], background=True)
-        await _settle()
-        clock["t"] += 12.0   # A's cached answer expired at the ideas side, still held at market-data
-        await liquidity.prefetch_contract_quotes(["A26NOV100CE", "NEW26NOV100CE"], background=True)
-        await _settle()
-        await liquidity.second_look_wait(["NEW26NOV100CE"], 3.5)
-        return await liquidity.prefetch_contract_quotes(["A26NOV100CE", "NEW26NOV100CE"], background=True)
-    answers = asyncio.run(run())
-    assert md.requests == 3 and md.waits == 0, (md.requests, md.waits)   # A; A + NEW in one batch; the re-ask. T-2919: 1 wait
-    assert answers["A26NOV100CE"][0] is not None, answers
-    assert answers["NEW26NOV100CE"][0] is not None, answers              # judged on a real quote in the same pass
 
 
 def test_the_mirrored_window_is_market_datas():

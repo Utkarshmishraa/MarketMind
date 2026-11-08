@@ -167,17 +167,12 @@ def reference_signals(reference: dict, sessions: set[str]) -> list[dict]:
     return rows
 
 
-def reference_trades(reference: dict, sessions: set[str], catalogue: list[dict], bars: PremiumBars,
-                     staged_cfg: dict) -> list[dict]:
+def reference_trades(reference: dict, sessions: set[str], catalogue: list[dict]) -> list[dict]:
     """Reference ideas with published entry/stop/targets as trades; entry time = activation.
 
-    Activation: the matching ACTIVATED alert's time; else the idea time for "at" ideas; else the first minute at or
-    after the idea (or its watchlist, else the session's CM_CAS open) where the premium traded at the entry, up to
-    ideas.yaml ``staged.idea_expiry`` of that session (T-2496 / T-2500: a shared.session anchor resolved per session
-    by ``params.staged_time``, the same cut-off MIA applies). Never-traded ideas are NOT_TRIGGERED.
+    Activation: the matching ACTIVATED alert's time; else the idea time for "at" ideas. Any other reference idea has no
+    known activation and is NOT_TRIGGERED (its cut-off belonged to a rule that no longer runs).
     """
-    import shared.session
-    from ideas.ideas.params import staged_time
     lookup = _contract_lookup(catalogue)
     staged = [a for a in reference.get("staged_alerts") or [] if a["session"] in sessions]
     trades, seen = [], set()
@@ -207,21 +202,8 @@ def reference_trades(reference: dict, sessions: set[str], catalogue: list[dict],
         elif p.get("condition") == "at" and a.get("time"):
             trade["entry_at"] = datetime.combine(day, time.fromisoformat(a["time"]), IST)
             trade["activation_source"] = "posted 'at' the price"
-        elif trade["tradingsymbol"]:
-            watch = next((s for s in staged if s.get("stage") == "WATCHLIST" and s["symbol"] == a["symbol"]
-                          and s.get("time")), None)
-            since = (a.get("time") or (watch or {}).get("time")
-                     or shared.session.resolve_time("CM_CAS.open", day).strftime("%H:%M"))
-            start = datetime.combine(day, time.fromisoformat(since), IST)
-            cut = staged_time(staged_cfg, "idea_expiry", day)
-            end, cutoff = datetime.combine(day, cut, IST), cut.strftime("%H:%M")
-            series, _, _ = bars.get(trade["tradingsymbol"])
-            hit = next((b for b in series if start <= b.ts <= end and b.high >= trade["entry"]), None)
-            if hit:
-                trade["entry_at"] = hit.ts
-                trade["activation_source"] = f"first trade at entry after {since}"
-            else:
-                trade["activation_source"] = "series missing" if not series else f"never traded at entry {since}–{cutoff}"
+        else:
+            trade["activation_source"] = "no published activation"
         trade["entered"] = trade["entry_at"] is not None
         if a.get("time"):
             trade["signals"][a.get("stage", "IDEA")] = datetime.combine(day, time.fromisoformat(a["time"]), IST)
@@ -355,7 +337,7 @@ def build(sessions: list[str], ideas: list[dict], reference: dict, catalogue: li
     with_data = [s for s in sessions if s in mia_data_sessions]
     without_data = [s for s in sessions if s not in mia_data_sessions]
     mia = mia_trades(ideas, wanted)
-    ref = reference_trades(reference, wanted, catalogue, bars, cfg["ideas"].get("staged") or {})
+    ref = reference_trades(reference, wanted, catalogue)
     label_trades(mia + ref, bars, cfg)
     signals = reference_signals(reference, wanted)
     per_session = {}

@@ -121,30 +121,13 @@ def _service(tmp_path, monkeypatch, **kw):
     return service, kite, names, service_module
 
 
-def test_hot_symbols_prev_context_reads_never_freeze_the_loop(tmp_path, monkeypatch):
-    """The 14:04 culprit: _hot_symbols -> _prev_context -> store.daily_bars, one synchronous read per symbol."""
-    from ideas.tests.fake_kite import SESSION
-    service, _, names, _ = _service(tmp_path, monkeypatch, symbols=8, watch=2)
-    service.tuning = replace(service.tuning, quote_screen=False)
-    targets = [("NIFTY 50", 256265, "NIFTY")] + [(n, i + 1, n) for i, n in enumerate(names)]
-    gap, distances = asyncio.run(max_loop_gap(lambda: service._hot_symbols(SESSION, targets), service.store.database_path))
-    assert gap < MAX_GAP_SECONDS, f"event loop stalled {gap:.1f} s in _hot_symbols / _prev_context"
-    assert set(distances) == {t[0] for t in targets}
-    assert all((s, SESSION) in service._prev and service._prev[(s, SESSION)] is not None for s, _, _ in targets)
-
-
 def test_fast_pass_store_reads_never_freeze_the_loop(tmp_path, monkeypatch):
-    """fast_pass: latest_scan, the F&O ban status (ban_list reads + DDL), the prev contexts and the index plan."""
-    from ideas.ban_list import BanListStore
+    """fast_pass: latest_scan, the untracked sweep, today's ideas for the stop watch and the paper trials."""
     from ideas.tests.fake_kite import SESSION, at_ist
     service, _, _, _ = _service(tmp_path, monkeypatch, symbols=10, watch=3)
-    bans = BanListStore(service.store.database_path)
-    bans.initialize()
-    bans.set_ban_list([], SESSION, "MANUAL")
-    service.ban_list = bans
     now = at_ist(SESSION, "11:00").astimezone(UTC)
     no_sqlite_on_the_loop(lambda: service.fast_pass(now), "the fast pass")
-    assert service.state["ban_list"]["loaded"] is True
+    assert service.state["last_intraday_pass"] == now.isoformat()
 
 
 def test_slow_pass_store_reads_never_freeze_the_loop(tmp_path, monkeypatch):
@@ -330,7 +313,7 @@ def test_commit_backtest_gate_settings_never_read_sqlite_on_the_loop(tmp_path, m
     capital_snapshot.reset_memory()
     try:
         created = no_sqlite_on_the_loop(
-            lambda: service._commit([], [make_idea("c", "X26OCT100CE", 1)], at("10:05"), service.params(), {}, None),
+            lambda: service._commit([make_idea("c", "X26OCT100CE", 1)], at("10:05"), service.params()),
             "_commit (backtest gate settings / capital snapshot)")
     finally:
         capital_snapshot.bind(None)

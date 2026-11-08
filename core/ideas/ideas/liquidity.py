@@ -95,7 +95,6 @@ _HELD_FLIGHTS = SingleFlight(MAX_BATCH)
 NO_WAIT_MS = 350
 _NO_WAIT_FLIGHTS = SingleFlight(MAX_BATCH)
 _MAX_WAIT_MS: contextvars.ContextVar[int | None] = contextvars.ContextVar("ideas_quote_max_wait_ms", default=None)
-SECOND_LOOK_ASKS = 4   # T-2893: at most this many re-asks in one second look, each answered inside NO_WAIT_MS (technical)
 _ASKED: dict[str, float] = {}     # tradingsymbol -> when this process last sent it to market-data (engine monotonic)
 _PROBED: dict[str, float] = {}    # tradingsymbol -> when the strike probe last asked for it (engine monotonic)
 # T-2396: the reason of a contract whose quote was asked in the background and has not arrived yet (not a refusal of
@@ -306,61 +305,6 @@ def stale_copy(answer) -> bool:
     return isinstance(read, dict) and read.get("read") in NOT_FRESH_READS
 
 
-def strike_answer(tradingsymbol: str, answer) -> tuple | None:
-    """Alert review 6 Nov (finding 1): the answer the strike probe judges a contract on, None while there is nothing to
-    judge. One age rule with approval: a no-wait read that has no fresh answer (quote still coming, or an expired copy)
-    is judged on the contract's newest live quote while its OWN exchange time is within the gate's limit
-    (_last_live, approval_quote.max_quote_age_seconds, 60 s). The probe used to demand a read within the 10 s cache
-    window (_ttl), stricter than approving the trade, so a visit 11 s after the quote landed was pending again. Beyond
-    the limit it stays pending, never a verdict on the strike (T-2402: 'option chain is stale (61s old)' refused liquid
-    strikes and flipped the contract). A read that failed (no quote, backoff) is not pending: it fails closed."""
-    if answer is None:
-        return None, "no quote read"
-    if not (quote_coming(answer) or stale_copy(answer)):
-        return answer
-    last = _last_live(tradingsymbol)
-    return None if last is None else (last, None)
-
-
-async def await_background(tradingsymbols, timeout: float) -> int:
-    """T-2402: wait at most ``timeout`` seconds for the background option-quote batches ALREADY in flight that cover
-    ``tradingsymbols`` (the strike probe's no-wait read sent them); never starts a batch, never raises. Returns how many
-    batches were awaited. The fast pass's second look calls it once per lane, after every other symbol of the lane was
-    worked, so no symbol waits behind it.
-    """
-    wanted = {str(s).upper() for s in tradingsymbols or [] if isinstance(s, str)}
-    if not wanted or timeout <= 0:
-        return 0
-    tasks = [f.task for f in _running_flights() if f.task is not None and wanted & set(f.names)]
-    if not tasks:
-        return 0
-    # asyncio.wait never raises for a batch that failed (_load_batch never raises; its backoff is the next read's answer)
-    await asyncio.wait(set(tasks), timeout=timeout)
-    return len(tasks)
-
-
-async def second_look_wait(tradingsymbols, timeout: float) -> int:
-    """T-2893: the lane's second look. Waits for the batches in flight (await_background), then re-asks the contracts
-    market-data answered ``pending``: those batches now end inside NO_WAIT_MS while the Kite fetch still runs, and a re-ask
-    is answered as soon as the fetch landed. At most SECOND_LOOK_ASKS re-asks and never past ``timeout``, so the pass stays
-    bounded; a contract still pending goes to the next pass (keep_warm holds it). Returns how many batches it awaited."""
-    wanted = sorted({str(s).upper() for s in tradingsymbols or [] if isinstance(s, str)})
-    deadline = clk.monotonic() + timeout
-    awaited = await await_background(wanted, timeout)
-    for _ in range(SECOND_LOOK_ASKS):
-        pending = _QSTATE.get("pending") or {}
-        still = [s for s in wanted if s in pending and _fresh_quote(s) is None]
-        left = deadline - clk.monotonic()
-        if not still or left <= 0:
-            break
-        flights = _batches(still, None, background=True)
-        if not flights:   # the backoff holds: nothing was sent
-            break
-        await asyncio.wait(set(flights), timeout=left)
-        awaited += len(flights)
-    return awaited
-
-
 def _quote_key(tradingsymbol: str) -> str:
     return f"{_base()}|quote|{tradingsymbol}"
 
@@ -372,21 +316,6 @@ def _cached(tradingsymbol: str) -> tuple[tuple | None, float | None]:
     if not hit or not isinstance(hit[1], tuple) or len(hit[1]) != 2:
         return None, None
     return hit[1], clk.monotonic() - hit[0]
-
-
-def fresh_answer(tradingsymbol: str):
-    """T-3132: the newest answer this process already holds for a contract, read from memory: never a fetch."""
-    return _cached(tradingsymbol)[0]
-
-
-def answer_spread_pct(answer) -> float | None:
-    """T-3132: the two-sided spread of a quote answer, % of mid (the same figure ``build_quote`` judges); None without one."""
-    quote = answer[0] if isinstance(answer, tuple) and len(answer) == 2 else None
-    leg = quote.get("leg") if isinstance(quote, dict) and isinstance(quote.get("leg"), dict) else {}
-    bid, ask = _num(leg.get("bidprice")), _num(leg.get("askPrice"))
-    if not bid or not ask or bid <= 0 or ask <= bid:
-        return None
-    return round((ask - bid) / ((ask + bid) / 2) * 100, 2)
 
 
 def _fresh_quote(tradingsymbol: str):
@@ -915,42 +844,6 @@ async def _load_batch(symbols: list[str], client_factory) -> dict:
 
 STRIKE_LIQUIDITY_DEFAULTS = {"enabled": True, "max_strikes": 3, "min_oi_lots": 500, "max_spread_pct": 1.5,
                              "min_premium_ticks": 100}
-
-
-def strike_liquidity_settings(params: dict | None) -> dict:
-    """T-2013: config/ideas.yaml ``strike_liquidity`` (UNCALIBRATED). Unreadable values keep the defaults: a check that
-    cuts risk stays on when its config cannot be read."""
-    block = (params or {}).get("strike_liquidity") or {}
-    out = dict(STRIKE_LIQUIDITY_DEFAULTS)
-    out["enabled"] = block.get("enabled", True) is not False
-    for key in ("max_strikes", "min_oi_lots", "max_spread_pct", "min_premium_ticks"):
-        value = _num(block.get(key))
-        if value is not None and value > 0:
-            out[key] = value
-    out["max_strikes"] = int(out["max_strikes"])
-    return out
-
-
-def strike_liquidity_reason(answer, contract: dict, limits: dict, cfg: dict, now: datetime | None = None) -> str | None:
-    """T-2013: None when the contract may be chosen, else why not. ``answer`` = (quote, reason) from
-    prefetch_contract_quotes; ``limits`` = risk.yaml option_quality, tightened by ``cfg`` (strike_liquidity_settings):
-    open interest >= min_oi_lots, spread <= max_spread_pct, and a premium of at least min_premium_ticks ticks (100 =
-    one tick is at most 1 % of the premium). Every build_quote check applies; no quote fails closed."""
-    quote, why = answer if isinstance(answer, tuple) and len(answer) == 2 else (None, "no quote read")
-    if not isinstance(quote, dict):
-        return f"no live quote ({why or 'unknown'})"
-    strict = {**limits, "min_option_oi": max(_num(limits.get("min_option_oi")) or 0, cfg["min_oi_lots"]),
-              "max_bid_ask_spread_percent": min(_num(limits.get("max_bid_ask_spread_percent")) or cfg["max_spread_pct"],
-                                                cfg["max_spread_pct"])}
-    judged = build_quote(chain_from_contract_quote(quote, str(contract.get("underlying") or "")), contract, strict, now)
-    if judged["verdict"] != OK:
-        return "; ".join(judged["reasons"]) or judged["verdict"]
-    premium = judged["ltp"] if judged["ltp"] and judged["ltp"] > 0 else (judged["bid"] + judged["ask"]) / 2
-    tick = _num(contract.get("tick_size")) or 0.05
-    floor = round(cfg["min_premium_ticks"] * tick, 2)
-    if premium < floor:
-        return f"premium {premium:g} below floor {floor:g} ({cfg['min_premium_ticks']:g} ticks of {tick:g})"
-    return None
 
 
 def chain_from_contract_quote(quote: dict, underlying: str) -> dict:

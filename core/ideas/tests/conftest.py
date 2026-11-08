@@ -2,18 +2,6 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def alert_filter_off_unless_testing_it(monkeypatch):
-    """T-3200 (owner 7 Nov 2026): the shipped alert filter is on at level E. Test stores hold no quote or bars, so it would keep every idea quiet; the older suites test what happens once an idea may sound. test_t3200_alert_filter.py runs the rule."""
-    from ideas.alerts import service
-    real = service.inbox_tiers
-
-    def without_filter():
-        cfg = real()
-        return None if cfg is None else {**cfg, "alert_filter": None}
-    monkeypatch.setattr(service, "inbox_tiers", without_filter)
-
-
-@pytest.fixture(autouse=True)
 def no_kept_contract_checks():
     """8 Oct 2026: a LIVE IdeaStore registers its kept-contract memory process-wide; it never leaks between tests."""
     from ideas import contract_validity
@@ -118,8 +106,6 @@ def liquid_quote_unless_testing_liquidity(request, monkeypatch):
     async def no_prefetch(tradingsymbols, client_factory=None, **_kw):   # T-526: no real Insight read from other tests
         return None
     monkeypatch.setattr(liquidity, "prefetch_contract_quotes", no_prefetch)
-    if not request.module.__name__.endswith("test_t2013_strike_liquidity"):   # T-2013: strike choice reads as liquid
-        monkeypatch.setattr(liquidity, "strike_liquidity_reason", lambda *a, **k: None)
 
 
 @pytest.fixture(autouse=True)

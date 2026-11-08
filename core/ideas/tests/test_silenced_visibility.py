@@ -8,15 +8,17 @@ from datetime import datetime, timezone
 
 from ideas import aiad_validation
 from ideas.ideas import monitor
-from ideas.ideas.policy import apply_notification_budget, apply_staged_budget
+from ideas.ideas.params import load_params
+from ideas.ideas.policy import apply_notification_budget
 from ideas.ideas.store import IdeaStore
 from ideas.tests.test_monitor_links import DAY, build, env, make_idea  # noqa: F401 - env is a fixture
-from ideas.tests.test_staged_alerts import PARAMS
+
+PARAMS = load_params()
 
 
-def staged_params(ideas_cap: int) -> dict:
+def capped(options_cap: int) -> dict:
     params = copy.deepcopy(PARAMS)
-    params["notifications"]["staged_ideas_per_session"] = ideas_cap   # test-local copy
+    params["notifications"]["options_per_session"] = options_cap   # test-local copy
     params["notifications"]["fno_count_limits"] = True   # the old count limits (rollback path)
     return params
 
@@ -28,19 +30,6 @@ def four_ideas():
     for idea, symbol in zip(ideas, "ABCDEF"):
         idea.symbol = symbol
     return ideas
-
-
-SECTORS = {"A": "Auto", "B": "Banks", "C": "Auto", "D": "Pharma", "E": "IT", "F": "Metal"}
-
-
-def test_policy_names_the_rule_that_silenced_each_event_without_changing_the_decision():
-    ideas = four_ideas()
-    apply_staged_budget(ideas, staged_params(2), SECTORS)
-    shown = [i.symbol for i in ideas if i.events[0].event_id not in i.silent_events]
-    assert shown == ["A", "D"]   # the same decision as before: cap 2, one per 15-minute window, one per sector
-    why = {i.symbol: i.silent_reasons.get(i.events[0].event_id, {}).get("reason") for i in ideas}
-    assert why == {"A": None, "B": "window", "C": "sector", "D": None, "E": "session_budget", "F": "session_budget"}
-    assert ideas[4].silent_reasons[ideas[4].events[0].event_id]["cap"] == 2
 
 
 def test_options_per_session_budget_is_named_too():
@@ -59,18 +48,18 @@ def test_monitor_carries_todays_silenced_counts_by_reason_and_segment(env, monke
     store, _ = env
     monkeypatch.setattr(aiad_validation, "submit_idea", lambda *a, **k: None)
     ideas = four_ideas()
-    apply_staged_budget(ideas, staged_params(2), SECTORS)
+    apply_notification_budget(ideas, capped(2))
     store.save_ideas(ideas)
     summary = store.notify_summary(DAY)
     assert summary["shown"] == 2 and summary["total"] == 4
-    assert summary["by_reason"] == {"window": 1, "sector": 1, "session_budget": 2}
+    assert summary["by_reason"] == {"session_budget": 4}
     fno = summary["by_segment"]["FNO"]
     assert fno["shown"] == 2 and fno["silenced"] == 4 and fno["budget_cap"] == 2
-    assert fno["budget_full_at"].startswith("2026-10-05T10:50") and fno["budget_full_at"].endswith("+05:30")
+    assert fno["budget_full_at"].startswith("2026-10-05T10:20") and fno["budget_full_at"].endswith("+05:30")
     body = build(store, "11:30")
     assert body["silenced"]["total"] == 4 and body["silenced"]["by_segment"]["FNO"]["shown"] == 2
     # read-only: the silenced events never reached the inbox
-    assert store.inbox.get(ideas[1].events[0].event_id) is None
+    assert store.inbox.get(ideas[2].events[0].event_id) is None
 
 
 def test_silenced_is_none_when_the_store_cannot_say(tmp_path):
@@ -86,7 +75,8 @@ def test_withdrawal_is_stamped_in_ist_not_utc(tmp_path, monkeypatch):
     idea = make_idea("i-w", "X26OCT100CE", 9100, "10:00")
     store.save_ideas([idea])
     when = datetime(2026, 10, 5, 7, 21, tzinfo=timezone.utc)   # 12:51 IST
-    assert store.withdraw_ideas(["i-w"], "trigger gone", when) == ["i-w"]
+    with store.connect() as conn:
+        assert store._withdraw(conn, "i-w", "trigger gone", when)
     events = store.idea("i-w")["events"]
     withdrawn = [e for e in events if e["type"] == "IDEA_WITHDRAWN"][0]
     assert withdrawn["at"] == "2026-10-05T12:51:00+05:30"
@@ -96,22 +86,12 @@ def test_withdrawal_is_stamped_in_ist_not_utc(tmp_path, monkeypatch):
 
 # ── user decision 8 Oct 2026: no count limits for F&O (config/ideas.yaml notifications.fno_count_limits: false) ─────
 
-def ten_in_one_window():
-    ideas = [make_idea(f"t-{n}", f"X26OCT{100 + n}CE", 9200 + n, f"10:{n:02d}") for n in range(10)]
-    for n, idea in enumerate(ideas):
-        idea.symbol = f"S{n}"
-    return ideas, {f"S{n}": "Auto" for n in range(10)}
-
 
 def test_committed_config_has_no_fno_count_limits():
     assert PARAMS["notifications"]["fno_count_limits"] is False
-    assert PARAMS["notifications"]["staged_ideas_per_session"] == 4   # kept for the rollback path
 
 
-def test_without_count_limits_ten_staged_fno_ideas_in_one_window_and_sector_all_notify():
-    ideas, sectors = ten_in_one_window()
-    apply_staged_budget(ideas, PARAMS, sectors)
-    assert all(i.events[0].event_id not in i.silent_events for i in ideas)
+def test_without_count_limits_every_fno_idea_notifies():
     params = copy.deepcopy(PARAMS)
     params["notifications"]["options_per_session"] = 1
     slow = four_ideas()
@@ -119,12 +99,6 @@ def test_without_count_limits_ten_staged_fno_ideas_in_one_window_and_sector_all_
         i.family = "SLOW"
     apply_notification_budget(slow, params)
     assert all(i.notify for i in slow)
-
-
-def test_with_count_limits_on_the_old_behaviour_is_identical():
-    ideas, sectors = ten_in_one_window()
-    apply_staged_budget(ideas, staged_params(4), sectors)
-    assert [i.symbol for i in ideas if i.events[0].event_id not in i.silent_events] == ["S0"]
 
 
 # ── 8 Oct 2026: outside the session an old quote reads "market closed", not STALE ─────────────────────────────────────

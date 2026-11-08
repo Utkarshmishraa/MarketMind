@@ -3,9 +3,8 @@ orchestrator-liquidity). Root cause: one request already carries 59-66 contracts
 slow ones are first-sight batches of the strike probe, which waited for their Kite fetch while it queued for the 0.8/s
 quote budget behind the minute's other calls (queue_wait_ms 1.15-1.19 s = one slot). Nothing waits on that reader.
 
-Now a reader nothing waits on asks with NO_WAIT_MS and the lane's second look collects the landed quote; waiting reads
-(approval, card annotation) keep their full wait in batches of their own. Fails on the old code: no request carried
-max_wait_ms and liquidity.second_look_wait did not exist. SIMULATED quotes; no Kite, no network, no orders."""
+Now a reader nothing waits on asks with NO_WAIT_MS; waiting reads (approval, card annotation) keep their full wait in
+batches of their own. Fails on the old code: no request carried max_wait_ms. SIMULATED quotes; no Kite, no network, no orders."""
 from __future__ import annotations
 
 import asyncio
@@ -87,36 +86,3 @@ def test_a_waiting_read_never_joins_the_no_wait_batch(market):
     assert sorted(str(_limit(u)) for u in market["urls"]) == sorted([str(liquidity.NO_WAIT_MS), "None"])
 
 
-def test_the_second_look_collects_a_quote_that_landed_after_the_no_wait_answer(market):
-    market["land_after"] = 1     # the first ask is answered pending; the fetch has landed by the second
-
-    async def run():
-        first = await liquidity.prefetch_contract_quotes(["X26NOV100CE"], background=True)
-        assert liquidity.quote_coming(first["X26NOV100CE"])
-        await liquidity.second_look_wait(["x26nov100ce"], 3.5)
-        return await liquidity.prefetch_contract_quotes(["X26NOV100CE"], background=True)
-    answers = asyncio.run(run())
-    assert answers["X26NOV100CE"][0]["tradingsymbol"] == "X26NOV100CE"   # judged on a real quote in the same pass
-    assert all(_limit(u) == str(liquidity.NO_WAIT_MS) for u in market["urls"])
-    assert len(market["urls"]) == 2                                      # stopped as soon as it landed
-
-
-def test_the_second_look_is_bounded_when_the_quote_never_lands(market):
-    async def run():
-        await liquidity.prefetch_contract_quotes(["X26NOV100CE"], background=True)
-        await _settle()
-        await liquidity.second_look_wait(["X26NOV100CE"], 3.5)
-    asyncio.run(run())
-    assert len(market["urls"]) == 1 + liquidity.SECOND_LOOK_ASKS
-
-
-def test_the_second_look_sends_nothing_when_nothing_is_pending_or_the_backoff_holds(market):
-    async def run():
-        assert await liquidity.second_look_wait(["X26NOV100CE"], 3.5) == 0   # never asked: not pending, no request
-        await liquidity.prefetch_contract_quotes(["X26NOV100CE"], background=True)
-        await _settle()
-        asked = len(market["urls"])
-        liquidity._QSTATE["backoff_until"] = market["t"] + 30.0
-        await liquidity.second_look_wait(["X26NOV100CE"], 3.5)
-        assert len(market["urls"]) == asked
-    asyncio.run(run())

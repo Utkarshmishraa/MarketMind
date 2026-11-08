@@ -234,9 +234,6 @@ def test_old_behaviour_current_values_are_the_config_values():
     import yaml
     ideas = yaml.safe_load((cf.CORE / "config" / "ideas.yaml").read_text(encoding="utf-8"))
     risk = yaml.safe_load((cf.CORE / "config" / "risk.yaml").read_text(encoding="utf-8"))
-    sl = ideas["strike_liquidity"]
-    assert cf.LIQ_CURRENT == {"LIQ_MAX_SPREAD": sl["max_spread_pct"], "LIQ_MIN_OI_LOTS": sl["min_oi_lots"],
-                              "LIQ_MIN_PREMIUM_TICKS": sl["min_premium_ticks"]}
     assert cf.AGE_CURRENT == ideas["monitoring"]["max_entry_age_minutes"]
     assert cf.CHASE_CURRENT == risk["entry"]["max_premium_chase_percent"]
 

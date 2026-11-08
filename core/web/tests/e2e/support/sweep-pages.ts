@@ -17,11 +17,9 @@ const json = (body: unknown) => ({status: 200, contentType: 'application/json', 
 const iso = (msAgo: number) => new Date(SHELL_NOW.getTime() - msAgo).toISOString();
 
 // ---- page mocks (SIMULATED; shapes as the page specs that own them) ----
-// T-1473 (live 24 Oct: 'Bias TREND_DOWN' on the Dashboard): the regime code the server sends, in the brief and the plan card
+// T-1473 (live 24 Oct: 'Bias TREND_DOWN' on the Dashboard): the regime code the server sends, in the brief
 const TREND_DOWN = {value: 'TREND_DOWN', source: 'Orchestrator regime snapshot', as_of: BRIEF_AT, stale: false};
-const DASH_PLAN = {...PREMARKET_PLAN, morning_brief: {...PREMARKET_PLAN.morning_brief, bias: TREND_DOWN},
-  session_plan: {source: 'Orchestrator inbox (INDEX_PLAN by event id)', as_of: BRIEF_AT, bias: TREND_DOWN, today: null, status: 'UNAVAILABLE',
-    reason: 'no NIFTY plan recorded today yet (it is set at 09:30 IST from the opening 15 minutes)', history: []}};
+const DASH_PLAN = {...PREMARKET_PLAN, morning_brief: {...PREMARKET_PLAN.morning_brief, bias: TREND_DOWN}};
 const NEWS = {items: [
   {id: 'rates', title: 'Rates and currency update (fixture)', url: 'https://publisher.test/rates', source: 'Google News RSS | The Economic Times', publishedAt: iso(20 * 60_000),
     region: 'IN', tickers: ['RELIANCE'], verification: {sourceCount: 3}, indiaImpact: [{channel: 'Rates / currency / capital flows', interpretation: 'Global rates may affect the rupee.'}]},

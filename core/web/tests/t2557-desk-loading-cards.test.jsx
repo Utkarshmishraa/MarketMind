@@ -12,7 +12,7 @@ import {installMiniDom} from './support/mini-dom.js';
 vi.mock('../lib/get-json.js', () => ({getJson: () => new Promise(() => {})}));
 
 describe('T-2557 Desk cards while the monitor read is pending', () => {
-  it('the case shows Decision, Size, Trade levels, Against the plan, Past results, alerts and AI note, each loading', async () => {
+  it('the case shows Decision, Size, Trade levels, Past results, alerts and AI note, each loading', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-23T06:33:00Z'));
     // the Desk is a browser-only page (dynamic, ssr: false): its first render reads the window; a 1366 x 768 laptop
     installMiniDom();
@@ -24,7 +24,7 @@ describe('T-2557 Desk cards while the monitor read is pending', () => {
     const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
     const html = renderToString(<QueryClientProvider client={client}><DeskApp /></QueryClientProvider>);
     const cards = expectPendingCards(html, [...PENDING_CASE_CARDS]);
-    expect(cards.map(c => c.title)).toEqual(['Decision', 'Money needed per lot', 'Trade levels', 'Against the plan', 'Past results', "This idea's alerts", 'AI note']);
+    expect(cards.map(c => c.title)).toEqual(['Decision', 'Money needed per lot', 'Trade levels', 'Past results', "This idea's alerts", 'AI note']);
     expect(html).toContain('data-testid="desk-case-empty"');   // the case line still says the Desk is loading
     client.clear();
   });

@@ -9,10 +9,38 @@ import sqlite3
 
 import pytest
 
-from ideas import rule_version
+from ideas import aiad_validation, rule_version
+from ideas.ideas import params as ideas_params
+from ideas.ideas.backtest_gate import Screen
+from ideas.ideas.store import IdeaStore
 from shared.observability import provenance
-from ideas.tests.test_monitor_links import at
-from ideas.tests.test_t1725_approaching_lapse_on_time import _pe_notice, _save, store  # noqa: F401 (fixture)
+from ideas.tests.test_monitor_links import at, make_idea
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    monkeypatch.setattr(aiad_validation, "submit_idea", lambda *a, **k: None)
+    real = ideas_params.load_params()
+    monkeypatch.setattr(ideas_params, "load_params", lambda path=None: {**real, "direction_arbiter": {"rule": "off"}})
+    s = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
+    s.initialize()
+    return s
+
+
+def _save(store, *ideas, when: str):
+    verdict = {"verdict": "ELIGIBLE", "source": "SIMULATED_TEST_FIXTURE", "code": "SIMULATED_ELIGIBLE_INPUT"}
+    screen = Screen(True, {e.event_id: dict(verdict) for i in ideas for e in i.events}, {}, set())
+    return store.save_ideas(list(ideas), screen=screen, detected_at=at(when))
+
+
+def _pe_notice(status: str = "APPROACHING"):
+    """A SIMULATED index-option notice (an APPROACHING heads-up, family STAGED_BREAKDOWN)."""
+    idea = make_idea("sim-pe", "SIMX26NOV1220PE", 9802, "10:10", status=status)
+    idea.family = "STAGED_BREAKDOWN"
+    idea.contract = {**idea.contract, "option_type": "PE", "label": "SIMX 1220 PE"}
+    idea.events.clear()
+    idea.emit("APPROACHING", at("10:10"), 1225.0, level=1222.0, spot=1225.0, distance_atr=0.2, volume_ratio=2.0)
+    return idea
 
 EXPIRED_REASON = "Expired: price moved away from the level"
 

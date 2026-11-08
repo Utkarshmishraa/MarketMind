@@ -271,21 +271,7 @@ def test_the_day_story_says_what_fired_what_it_did_and_why_it_was_held(store):
     assert story["desk_counts"]["setups"] == 1
 
 
-def test_the_lane_counters_of_a_pass_are_stored(store):
-    quiet_log.record_lane_pass(store, {"fast_universe": 739, "fast_checked": 120, "other": 1}, T0)
-    story = quiet_log.day_story(store, None, date(2026, 11, 6), T0)
-    assert story["lane_counts"]["fast_universe"] == 739 and story["lane_passes"] == 1 and "other" not in story["lane_counts"]
-
-
 # ── item 6: first refusals survive a restart; unreadable rules are never silent ─────────────────────────────────────
-
-def test_the_first_refusal_survives_a_restart_and_is_never_moved_later(store):
-    day = date(2026, 11, 6)
-    first = {"HAVELLS CE": {"session": DAY, "at": "2026-11-06T09:50:00+05:30", "tried": ["A"]}}
-    quiet_log.remember_refusals(store, first, day)
-    later = {"HAVELLS CE": {"session": DAY, "at": "2026-11-06T10:35:00+05:30", "tried": ["B"]}}
-    quiet_log.remember_refusals(store, later, day)
-    assert quiet_log.stored_refusals(store, day)["HAVELLS CE"]["at"] == "2026-11-06T09:50:00+05:30", "old code: memory: '10:35'"
 
 
 def test_rules_unreadable_in_a_save_become_a_monitoring_cause(store, monkeypatch, caplog):

@@ -289,9 +289,8 @@ Import exceptions added 30 Oct: `core/backtest/tools/strategy_research_study.py`
 read-only to replay them (research report only, T-2350); listed in `docs/architecture/owners.yaml` like the other
 research tools.
 
-Import exceptions added 7 Nov: `core/backtest/tools/alert_noise_search.py` and `core/backtest/tools/alert_filter_read.py`
-import the ideas service's live alert filter and route read-only, so a searched level is what would ring; and
-`core/ideas/alerts/filter_facts.py` reads candles through the one research reader in backtest (T-3200). All in
+`core/ideas/ideas/market_regime.py` reads NIFTY's closed day and week trend through the one research rule in backtest
+(the morning market regime word; it replaced the deleted live alert filter's facts module, 8 Nov). In
 `docs/architecture/owners.yaml`.
 `core/backtest/tools/tomorrow_watchlist_side_study.py` imports the ideas service's watchlist ranking read-only to rebuild past lists (research only, T-3215); the live watchlist no longer imports backtest.
 `core/backtest/tools/my_strategy_rules.py` imports the live My strategies pass (`ideas.ideas.my_strategies.scan`) so each live My strategy's nightly research rule is the rule that alerts (T-3244, owner 8 Nov 2026); backtest reads ideas, never the reverse.

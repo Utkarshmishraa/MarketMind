@@ -15,7 +15,6 @@ import asyncio
 import json
 from datetime import timedelta
 
-from ideas import desk_watch_router
 from ideas.ideas.series import Bar
 from ideas.tests.test_picks import SCAN, SCANNER, at, make_service, scan_row
 from ideas.tests.test_t2247_slow_reads import CLOSED, OPENED, closed_idea
@@ -94,43 +93,6 @@ def test_picks_indicator_lookups_run_together_and_build_the_same_board(tmp_path)
     assert sorted(seen["asked"]) == sorted(reference["asked"]) == ["AAA", "BBB", "CCC", "DDD"]
     assert json.dumps(board) == json.dumps(expected), "the same board, byte for byte"
     assert {r["symbol"]: r["ltp"] for r in board["picks"] + board["more"]}["DDD"] == 99.3
-
-
-# ------------------------------------------------------------------------------------------------ 2. desk watch
-def _catalogue(n_underlyings=30):
-    rows, token = [], 1
-    for root in ["NIFTY", "BANKNIFTY"] + [f"S{i}" for i in range(n_underlyings)]:
-        for expiry in ("2026-11-03", "2026-11-24"):
-            for k in range(1, 21):
-                for side in ("CE", "PE"):
-                    rows.append({"exchange": "NFO", "underlying": root, "symbol": f"{root}{expiry}{k}{side}",
-                                 "instrument_token": token, "expiry": expiry, "strike": 100.0 * k,
-                                 "option_type": side, "lot_size": 75})
-                    token += 1
-    rows.append({"exchange": "NSE", "underlying": "NIFTY 50", "symbol": "NIFTY 50", "instrument_token": 0})
-    return rows
-
-
-def test_the_watch_builds_the_nifty_contracts_once_per_catalogue_list(monkeypatch):
-    built: list[int] = []
-    real = desk_watch_router._contracts_from
-    monkeypatch.setattr(desk_watch_router, "_contracts_from", lambda rows: built.append(1) or real(rows))
-    monkeypatch.setattr(desk_watch_router, "_NIFTY_CONTRACTS", None)
-    rows = _catalogue()
-    first = desk_watch_router._nifty_contracts(rows)
-    for _ in range(5):                                              # five watch reads of the same day's list
-        assert desk_watch_router._nifty_contracts(rows) is first
-    assert len(built) == 1, "old code: every watch read built a Contract for every NFO row"
-    assert first == real(rows).get("NIFTY", []) and len(first) == 80 and {c.underlying for c in first} == {"NIFTY"}
-    reloaded = _catalogue()                                         # the hourly / daily reload is a new list
-    assert desk_watch_router._nifty_contracts(reloaded) == first and len(built) == 2
-    assert desk_watch_router._nifty_contracts(None) == []
-
-
-def test_the_watch_route_reads_its_contracts_through_the_kept_list():
-    import inspect
-    src = inspect.getsource(desk_watch_router.build_router)
-    assert "_nifty_contracts(rows)" in src and "_contracts_from(rows)" not in src
 
 
 # ------------------------------------------------------------------------------------------------ 3. idea review

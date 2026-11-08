@@ -1,9 +1,8 @@
-"""T-1346 phase 2 alert review loop: the nightly candidate search (holdout once, Holm, cap per tag, trial ledger) and
-the guard that no tuning path writes core/config. REPLAY / SIMULATED data only; nothing reaches Kite, no order."""
+"""T-1346 phase 2 alert review loop: the pre-registered candidate grid, the append-only evaluations the owner decides
+on, and the guard that no tuning path writes core/config. REPLAY / SIMULATED data only; nothing reaches Kite, no order."""
 import hashlib
 import json
 import sqlite3
-from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -14,41 +13,18 @@ from backtest.splits import load_validation
 
 MIA = Path(__file__).resolve().parents[2]
 VALIDATION = load_validation()
-SETTINGS = {"max_open_per_tag": 3, "holm_alpha": 0.05, "bootstrap_samples": 500, "grid": {}}
-BASE = {"config_version": "simulated-v1", "staged": {"stop_atr": 0.44, "activation_filters": {"underlying_confirm": False}}}
 
 
-def sessions(n=60):
-    out, day = [], date(2026, 10, 5)     # after validation.yaml calibration_sessions (never holdout)
-    while len(out) < n:
-        if day.weekday() < 5:
-            out.append(day.isoformat())
-        day += timedelta(days=1)
-    return out
-
-
-SESSIONS = sessions()
-
-
-def fake_ledger(gain_of):
-    """ledger_of(params): 30 trades per session; ``gain_of(staged params)`` rupees added to every trade."""
-    calls = []
-
-    def ledger_of(params):
-        calls.append(params)
-        gain = gain_of(params["staged"])
-        return [{"session": s, "entry_at": f"{s}T10:{k:02d}:00", "net_rupees": (500.0 if k % 2 else -400.0) + gain}
-                for s in SESSIONS for k in range(30)]
-    ledger_of.calls = calls
-    return ledger_of
-
-
-def candidate(tag, param, value):
-    return ac.grid({"grid": {tag: {param: [value]}}})[0]
-
-
-def by_stop(staged):
-    return {0.30: 100.0, 0.36: -100.0}.get(staged["stop_atr"], 0.0)
+def stored_row(forward=None) -> dict:
+    """One OPEN evaluation as the nightly search stored it (a holdout PASS on the minimum holdout sample)."""
+    result = {"label": ac.LABEL, "candidate_id": "LEVELS_OUT_OF_SCALE:stop_atr=0.3", "status": ac.PASS}
+    if forward:
+        result["forward"] = forward
+    return {"evaluation_id": "LEVELS_OUT_OF_SCALE:stop_atr=0.3@2026-11-01T02:00:00+05:30",
+            "candidate_id": "LEVELS_OUT_OF_SCALE:stop_atr=0.3", "tag": "LEVELS_OUT_OF_SCALE", "param": "stop_atr",
+            "value_json": json.dumps(0.3), "evaluated_at": "2026-11-01T02:00:00+05:30", "params_version": "simulated-v1",
+            "verdict": ac.PASS, "open": 1, "holdout_sessions": json.dumps(["2026-10-30"]),
+            "holdout_trades": int(VALIDATION["minimum_sample"]["holdout_trades"]), "result_json": json.dumps(result)}
 
 
 def test_grid_changes_one_parameter_and_only_tunable_tags(tmp_path):
@@ -66,59 +42,9 @@ def test_grid_changes_one_parameter_and_only_tunable_tags(tmp_path):
         ac.load_settings(bad)          # a DEFECT tag is fixed by ticket, never tuned
 
 
-def test_winner_scored_once_on_the_holdout_and_refused_after_that(tmp_path):
-    ledger = PaperLedger(tmp_path / "x-paper-ledger.sqlite3")
-    cands = [candidate("LEVELS_OUT_OF_SCALE", "stop_atr", 0.30), candidate("LEVELS_OUT_OF_SCALE", "stop_atr", 0.36)]
-    store = ac.CandidateStore(ledger)
-    first = ac.search(SESSIONS, fake_ledger(by_stop), BASE, cands, VALIDATION, SETTINGS, store.spent)
-    status = {c["candidate_id"]: c["status"] for c in first["cells"]}
-    assert status == {"LEVELS_OUT_OF_SCALE:stop_atr=0.3": ac.PASS, "LEVELS_OUT_OF_SCALE:stop_atr=0.36": ac.DEV_FAIL}
-    (ev,) = first["evaluations"]
-    assert ev["open"] == 1 and json.loads(ev["holdout_sessions"]) == SESSIONS[-len(json.loads(ev["holdout_sessions"])):]
-    assert {t["scope"] for t in first["trials"]} == {"ALERT_REVIEW"} and len(first["trials"]) == 2
-    store.append(first["evaluations"])
-    again = ac.search(SESSIONS, fake_ledger(by_stop), BASE, cands, VALIDATION, SETTINGS, store.spent)
-    assert again["evaluations"] == []
-    assert {c["candidate_id"]: c["status"] for c in again["cells"]}["LEVELS_OUT_OF_SCALE:stop_atr=0.3"] == \
-        ac.REFUSED_SPENT
-    assert [r["evaluation_id"] for r in store.open_rows()] == [ev["evaluation_id"]]
-    assert store.open_rows({ev["evaluation_id"]}) == []          # decided candidates leave the open list
-
-
-def test_development_loser_never_looks_at_the_holdout():
-    out = ac.search(SESSIONS, fake_ledger(lambda s: -100.0 if s["stop_atr"] == 0.36 else 0.0), BASE,
-                    [candidate("LEVELS_OUT_OF_SCALE", "stop_atr", 0.36)], VALIDATION, SETTINGS,
-                    lambda *_: pytest.fail("a development loser must not ask for holdout sessions"))
-    assert out["evaluations"] == [] and out["cells"][0]["status"] == ac.DEV_FAIL and "holdout" not in out["cells"][0]
-
-
-def test_holm_across_the_night_and_too_few_holdout_trades_spend_nothing():
-    noisy = fake_ledger(lambda s: 0.0)
-    out = ac.search(SESSIONS, noisy, BASE, [candidate("LEVELS_OUT_OF_SCALE", "stop_atr", 0.30)], VALIDATION, SETTINGS,
-                    lambda *_: set())
-    assert out["cells"][0]["status"] == ac.DEV_FAIL                     # no gain: not significant, dropped silently
-    small = dict(VALIDATION, minimum_sample={**VALIDATION["minimum_sample"], "holdout_trades": 10_000})
-    pending = ac.search(SESSIONS, fake_ledger(by_stop), BASE, [candidate("LEVELS_OUT_OF_SCALE", "stop_atr", 0.30)],
-                        small, SETTINGS, lambda *_: set())
-    assert pending["evaluations"] == [] and pending["cells"][0]["status"] == ac.PENDING
-
-
-def test_at_most_three_open_candidates_per_tag():
-    cands = [candidate("LEVELS_OUT_OF_SCALE", "stop_atr", v) for v in (0.30, 0.31, 0.32, 0.33)]
-    out = ac.search(SESSIONS, fake_ledger(lambda s: 100.0 if s["stop_atr"] < 0.34 else 0.0), BASE, cands,
-                    VALIDATION, SETTINGS, lambda *_: set())
-    assert sorted(c["status"] for c in out["cells"]) == [ac.DROPPED_CAP, ac.PASS, ac.PASS, ac.PASS]
-    assert sum(e["open"] for e in out["evaluations"]) == 3
-    capped = ac.search(SESSIONS, fake_ledger(lambda s: 100.0 if s["stop_atr"] < 0.34 else 0.0), BASE, cands[:1], VALIDATION, SETTINGS,
-                       lambda *_: set(), open_counts={"LEVELS_OUT_OF_SCALE": 3})
-    assert capped["cells"][0]["status"] == ac.DROPPED_CAP
-
-
 def test_evaluations_are_append_only(tmp_path):
     ledger = PaperLedger(tmp_path / "x-paper-ledger.sqlite3")
-    out = ac.search(SESSIONS, fake_ledger(by_stop), BASE, [candidate("LEVELS_OUT_OF_SCALE", "stop_atr", 0.30)],
-                    VALIDATION, SETTINGS, lambda *_: set())
-    ac.CandidateStore(ledger).append(out["evaluations"])
+    ac.CandidateStore(ledger).append([stored_row()])
     with ledger.connect() as conn:
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute("UPDATE alert_candidate_evaluations SET open = 0")
@@ -133,11 +59,7 @@ def _config_hashes():
 
 def test_no_tuning_path_writes_mia_config(tmp_path):
     before = _config_hashes()
-    ledger = PaperLedger(tmp_path / "x-paper-ledger.sqlite3")
-    settings = {**SETTINGS, "grid": {"LEVELS_OUT_OF_SCALE": {"stop_atr": [0.30, 0.36]}}}
-    out = ac.run(ledger, SESSIONS, fake_ledger(by_stop), BASE, settings, VALIDATION, tmp_path / "trials.jsonl")
-    assert [c["status"] for c in out["cells"]].count(ac.PASS) == 1
-    assert len((tmp_path / "trials.jsonl").read_text(encoding="utf-8").splitlines()) == 2
+    ac.CandidateStore(PaperLedger(tmp_path / "x-paper-ledger.sqlite3")).append([stored_row()])
     assert _config_hashes() == before
     for name in ("alert_candidates.py", "tuning_decisions.py", "alert_review_router.py"):
         path = MIA / "ideas" / name
@@ -153,13 +75,9 @@ def test_no_tuning_path_writes_mia_config(tmp_path):
 def _open_candidate(tmp_path, forward=None):
     tmp_path.mkdir(parents=True, exist_ok=True)
     ledger = PaperLedger(tmp_path / "o-paper-ledger.sqlite3")
-    out = ac.search(SESSIONS, fake_ledger(by_stop), BASE, [candidate("LEVELS_OUT_OF_SCALE", "stop_atr", 0.30)],
-                    VALIDATION, SETTINGS, lambda *_: set())
-    rows = out["evaluations"]
-    if forward:
-        rows = [dict(r, result_json=json.dumps({**json.loads(r["result_json"]), "forward": forward})) for r in rows]
-    ac.CandidateStore(ledger).append(rows)
-    return ledger, rows[0]["evaluation_id"]
+    row = stored_row(forward)
+    ac.CandidateStore(ledger).append([row])
+    return ledger, row["evaluation_id"]
 
 
 def test_decisions_are_append_only_and_approve_needs_the_forward_track(tmp_path):

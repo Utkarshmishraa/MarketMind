@@ -29,7 +29,7 @@ FAMILY = "INTRADAY_44EMA_PULLBACK"
 
 @dataclass(frozen=True)
 class EngineSignal:
-    """A TRIGGERED live-rule signal in the engine's terms (the fields options.find_intraday_signal's signal offers)."""
+    """A TRIGGERED live-rule signal in the engine's terms (the fields the engine's option entry reads)."""
     side: str
     confirmed_at: datetime
     spot: float

@@ -474,7 +474,7 @@ def chart_ref(row: dict) -> dict | None:
 def build_record(idea: dict, row: dict, paper: dict | None, notify: dict[str, dict], session: str,
                  complete: bool, cuts: dict, built_at: str) -> dict:
     """The outcome record of one idea from its stored facts (``row``: its session_outcomes item)."""
-    from ideas.ideas.service import bar_minutes
+    from ideas.ideas.idea_rows import bar_minutes
     from ideas import reward_risk
     events = _events(idea)
     cards = {c.get("event_id"): c for c in ((row.get("journal") or {}).get("cards") or [])}

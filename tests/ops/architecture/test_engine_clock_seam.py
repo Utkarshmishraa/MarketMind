@@ -20,7 +20,7 @@ from .index import index, module_name
 
 ENTRY_POINTS = ("ideas.ideas.service", "ideas.ideas.monitor", "ideas.alerts.service",
                 "ideas.inbox", "ideas.ideas.early_exit", "ideas.ideas.picks",
-                "ideas.ideas.staged", "ideas.ideas.risk_gate", "ideas.ideas.liquidity",
+                "ideas.ideas.risk_gate", "ideas.ideas.liquidity",
                 "ideas.ideas.store", "ideas.paper_ledger", "ideas.alert_review",
                 "ideas.session_outcomes")
 CLOCK_MODULE = "core/ideas/clock.py"
@@ -77,7 +77,7 @@ def test_clock_seam_engine_path_is_the_real_one():
     files = engine_files()
     for rel in ("core/ideas/ideas/service.py", "core/ideas/ideas/liquidity.py",
                 "core/ideas/ideas/store.py", "core/ideas/ideas/monitor.py",
-                "core/ideas/alerts/service.py", "core/ideas/inbox.py", "core/ideas/ideas/staged.py",
+                "core/ideas/alerts/service.py", "core/ideas/inbox.py",
                 "core/ideas/session.py", "core/ideas/candles.py", "core/ideas/storage.py"):
         assert rel in files, rel
     assert not [f for f in files if "router" in f.rsplit("/", 1)[-1]]

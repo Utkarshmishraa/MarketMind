@@ -44,7 +44,6 @@ import {DeskHelp, DeskTour, TourChip, caseCardTitles, useDeskKeys, useDeskTour} 
 import {baseTitle, setPageTitle} from '@/components/alerts-global/tab-title';
 import {readLearn, writeLearn} from '@/components/shell/learn';
 import AfterExitCard from './AfterExitCard';
-import ScannerLine from './ScannerLine';
 import TomorrowWatchlist from './TomorrowWatchlist';
 
 /** T-2507 (design 8.4.6): when this viewer last looked at the Desk (per-viewer convenience, this browser only): read once
@@ -306,8 +305,6 @@ export default function DeskApp() {
       {focusMark?.none ? <p className={styles.stateline} role="status" data-testid="desk-focus-none">{NO_ACTIVE_ALERTS}</p> : null}
       {/* T-993: for the window after a personal exit, his own re-entry record on the same underlying (advisory) */}
       <AfterExitCard afterExit={reads.monitor?.closed_today?.day?.after_exit} now={now} />
-      {/* T-2686: the scanner shortlist (stage 1 of the ideas funnel): the stocks analysed first, and why */}
-      <ScannerLine scanner={reads.watch?.scanner} />
       {/* T-2771: Tomorrow's watchlist (RESEARCH), before the open only */}
       <TomorrowWatchlist block={reads.plan?.tomorrow_watchlist} />
       <DeskTour tour={tour} />
@@ -324,7 +321,7 @@ export default function DeskApp() {
   const live = useMemo(() => ({desk, reads, src, now, select: setSelected, readOnly: env.readOnly, setTest: test.set, showTestRun: test.pick}), [desk, reads, src, now, env.readOnly, test.set, test.pick]);   // T-1601: what drawers read
   const boot = useBootHold(env.phone, reads, test.capAnswered);   // T-937: the phone shows the Desk once, settled
   const cards = row && T ? caseCards(row, {T, steps, head, glossary, isAcked, actions, monitor: reads.monitor, openIdea, aiCore, aiHidden, test: test.on, readOnly: env.readOnly, learn,
-    phone: env.phone, budget: reads.budget, riskDay: reads.riskDay, plan: reads.plan, indices: reads.indices, now, staleAfterS: reads.monitor?.config?.quote_stale_seconds ?? null})
+    phone: env.phone, budget: reads.budget, riskDay: reads.riskDay, now, staleAfterS: reads.monitor?.config?.quote_stale_seconds ?? null})
     // T-2557: while the first monitor read is pending the case's cards show their titles and skeletons (not on a phone,
     // where the list comes first and a case opens only from a tapped row)
     : loading && !env.phone ? pendingCaseCards() : undefined;

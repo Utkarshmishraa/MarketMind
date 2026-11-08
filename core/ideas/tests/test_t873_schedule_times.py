@@ -48,6 +48,5 @@ def test_t873_equity_trigger_cutoff_is_an_anchor_with_a_labelled_margin():
 
 def test_t873_no_session_literals_left_in_these_settings():
     ideas = load_params()
-    assert ideas["options"]["last_signal_ist"] == "INDEX.close"          # was a 14:30 code default
     assert ideas["monitoring"]["approval_lapse"]["session_close"] != "15:30"
     assert yaml.safe_load(open(early_exit.CONFIG_PATH, encoding="utf-8"))["time_stop"]["last_exit_ist"] != "15:15"

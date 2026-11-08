@@ -143,7 +143,6 @@
 .scanline { flex: none; margin: 0 0 4px; padding: 3px 8px; border: 1px solid var(--line); border-radius: var(--radius); font-size: var(--f12); color: var(--text); }
 .scanline[data-tone="mute"] { color: var(--muted); }
 .scanline summary { cursor: pointer; }
-.scanlist { margin: 4px 0 2px; padding-left: 16px; overflow-wrap: break-word; }
 /* T-3098: how the last watchlist did: one small card per share, in columns that fill from the top (no holes) */
 .wlResults { margin-top: 6px; overflow-wrap: break-word; }
 .wlResults p { margin: 3px 0; }

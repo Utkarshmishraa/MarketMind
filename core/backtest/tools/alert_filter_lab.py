@@ -358,7 +358,7 @@ def load_ideas(root: Path, date_from: str, date_to: str, bars: RecordedBars | No
         events[r["idea_id"]].append((r["type"], r["at"]))
     cards = {r["idea_id"]: r["spread_pct"] for r in main.execute("select idea_id,spread_pct from idea_card_verdicts order by recorded_at")}
     params = load_params()
-    staged_r = params["staged"]["targets_r"]
+    staged_r = params["option_levels"]["targets_r"]
     costs_cfg = backtest_costs(load_costs())
     slip_r = stop_overrun_mean(ledger)
     out = []

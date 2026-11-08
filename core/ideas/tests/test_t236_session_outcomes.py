@@ -71,7 +71,7 @@ def test_outcomes_labels_r_rupees_and_reasons(tmp_path):
     assert rows["OPEN"]["outcome"] == "OPEN" and rows["OPEN"]["r_multiple"] is None and rows["OPEN"]["net_rupees_1_lot"] is None
     assert rows["EXP"]["outcome"] == "EXPIRED" and rows["EXP"]["failure_code"] == "TIME_EXIT"
     assert rows["NOENT"]["outcome"] == "NOT_ENTERED" and rows["NOENT"]["entry_at"] is None
-    assert rows["WIN"]["gates"]["backtest"]["verdict"] == "HOLD" and rows["WIN"]["gates"]["backtest"]["code"]   # the store stamps its own verdict (fail-closed HOLD here)
+    assert rows["WIN"]["gates"]["backtest"]["verdict"] == "N/A" and rows["WIN"]["gates"]["backtest"]["code"] == "N/A"   # the store stamps its own verdict: the gate applies to stock ideas only
     summary = report["summary"]
     assert summary["counts"] == {"t1_before_stop": 1, "stop_first": 1, "expired": 1, "open": 1, "not_entered": 1,
                                  "triggered": 5, "entered": 4}

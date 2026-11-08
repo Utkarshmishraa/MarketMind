@@ -14,12 +14,12 @@ chart read). Cards, ideas and quotes are SIMULATED on those times (fixed clock);
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 import pytest
 
-from ideas.ideas import card_readiness, desk_action, loss_filters, market_now, risk_gate
+from ideas.ideas import card_readiness, desk_action, market_now, risk_gate
 from ideas.ideas.entries import label_late_entries, max_entry_age_s
 from ideas.ideas.messages import MISSED_DETAIL_KEY
 from ideas.ideas.params import load_params
@@ -41,6 +41,12 @@ def nifty() -> list[Bar]:
     return [Bar(at2(r[0]), r[1], r[2], r[3], r[4], 0.0) for r in rows]
 
 
+def since_open(bars: list[Bar], at: datetime) -> float | None:
+    """The old rule's reading: NIFTY's move from the session's first open to the last 1-minute bar closed by ``at``."""
+    closed = [b for b in bars if b.session == at.date() and b.ts + timedelta(minutes=1) <= at]
+    return closed[-1].close / closed[0].open - 1 if closed and closed[0].open > 0 else None
+
+
 @pytest.fixture(scope="module")
 def cfg() -> dict:
     out = market_now.settings(load_params())
@@ -52,8 +58,8 @@ def cfg() -> dict:
 @pytest.mark.parametrize("hhmm", ["12:31", "12:35", "12:40"])
 def test_the_1231_1240_nifty_fall_labels_bullish_activations_against_the_market_now(nifty, cfg, hhmm):
     # old rule: NIFTY since the open still "agrees with a bullish trade" (the card said "with the trend, up")
-    since_open = loss_filters.market_return(nifty, at2(hhmm), 5)
-    assert since_open is not None and since_open > 0
+    moved = since_open(nifty, at2(hhmm))
+    assert moved is not None and moved > 0
     verdict = market_now.judge(market_now.snapshot(nifty, at2(hhmm), cfg), 1)
     assert verdict["alignment"] == market_now.AGAINST and verdict["held"] is True
     assert verdict["label"].startswith("Against the market now: NIFTY broke its 5-min swing low 23,329.30 at 12:31")

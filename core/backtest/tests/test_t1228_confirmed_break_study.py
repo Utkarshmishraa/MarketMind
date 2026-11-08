@@ -23,16 +23,6 @@ def minutes(start: str, n: int, price) -> list[Bar]:
     return [Bar(at(start) + timedelta(minutes=i), price(i), price(i), price(i), price(i), 0) for i in range(n)]
 
 
-def test_hour_closes_are_anchored_at_the_open_and_the_last_candle_ends_at_the_close():
-    _open, close, n = tes.fo_session(DAY)                        # the schedule's F&O window (no hard-coded close)
-    bars = minutes("09:15", n, lambda i: 1000.0 + i)             # every minute of the session
-    hours = tes.hour_closes(bars, DAY)
-    assert [h.strftime("%H:%M") for h, _ in hours] == ["10:15", "11:15", "12:15", "13:15", "14:15", "15:15",
-                                                         close.strftime("%H:%M")]
-    assert hours[0][1] == 1059.0 and hours[-1][1] == 1000.0 + n - 1   # the 10:14 close and the last minute's close
-    assert tes.hour_closes(bars[:-1], DAY)[-1][0].strftime("%H:%M") == "15:15"   # an unfinished last candle is left out
-
-
 def cand(hours, premium_from: str = "10:31", n: int = 120, premium=lambda i: 20.0 + 0.05 * i) -> tes.Candidate:
     return tes.Candidate("REAL_OPTION", "AXISBANK", DAY, CONTRACT, 20.0, at("10:20"), at("10:31"), 17.0,
                          [24.0, 27.0, 30.0], 1262.0, 20.0, minutes(premium_from, n, premium), None, [],
@@ -49,7 +39,7 @@ def test_confirmed_entry_waits_for_the_first_hourly_close_beyond_the_level():
 
 
 def test_chase_cap_skips_a_confirmation_premium_too_far_above_the_entry():
-    fns = cb.variant_functions(load_params()["staged"], __import__('option_charges').costs_on_base(load_costs(), None))
+    fns = cb.variant_functions({**load_params()["option_levels"], "exits": load_params()["exits"], "ambiguous_bar_rule": load_params()["ambiguous_bar_rule"]}, __import__('option_charges').costs_on_base(load_costs(), None))
     c = cand([("10:15", 1259.0), ("11:15", 1263.0)])            # confirmed at 11:15: premium 20 + 0.05 x 43 = 22.15
     assert isinstance(fns["H1 hourly-close confirmation"](c), dict)                       # +10.75 % above the entry
     assert fns["H3 H1 + skip if > 10 % above entry"](c) == "premium more than 10 % above the entry"
