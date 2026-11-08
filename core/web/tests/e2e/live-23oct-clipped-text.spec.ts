@@ -4,6 +4,7 @@ import {BASE_URL} from './support/env';
 import {NOW, POSITIONS, mockTrades} from './support/trades-fixtures';
 import {SHELL_NOW, mockShell} from './support/shell-fixtures';
 import {BOARD_AI_ON} from './support/ops-board-fixture';
+import {mockSystem} from './support/sweep-pages';
 import * as F from '../market-insight-fixtures.js';
 
 // Live finding on production f314c097 (23 Oct 2026): text cut off on six pages: the Trades orders-at-placement table and
@@ -194,9 +195,8 @@ test('System › AI: the GPU name is readable (vendor words dropped, wraps inste
 async function openSystem(page: Page, w: number) {
   await page.setViewportSize({width: w, height: 768});
   await page.clock.setFixedTime(SHELL_NOW);
-  await mockShell(page);
-  await page.route('**/api/ideas/operations/board', r => r.fulfill(json({...BOARD_AI_ON, computed_at: SHELL_NOW.toISOString()})));
-  await page.goto('/system?view=services');   // T-2445: the six service KPIs are System › Services
+  await mockSystem(page);   // T-3274: System › Health from its one prepared read (the services and readiness KPIs)
+  await page.goto('/system');
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
 }
 

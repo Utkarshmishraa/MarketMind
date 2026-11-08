@@ -24,12 +24,17 @@ vi.mock('@/components/ui', async (orig) => ({...(await orig()),
 vi.mock('next/dynamic', () => ({default: () => function Later() { return null; }}));
 vi.mock('@/hooks/useOpsBoard', () => ({useOpsBoard: sel => read(sel ? sel(F.board) : F.board)}));
 vi.mock('@/hooks/useSystem', () => ({
-  useStorage: () => read(F.storage), useBatchHealth: () => read(F.batch), useBatchOverview: () => read(F.overview),
-  useDataCollection: () => read(F.collection), useReliability: () => read(F.reliability), useBrokerAccounts: () => read(F.accounts),
-  useKiteStatus: () => read(F.kite), useSettingsOverview: () => read({settings: []}), useOrchestratorHealth: () => read(null),
-  useControlReads: () => ({today: read(null), batch: read(null), testMode: read(null), engine: read(null), cap: read(undefined),
-    dayLoss: read(undefined), switches: read(null)}),
+  useBrokerAccounts: () => read(F.accounts), useKiteStatus: () => read(F.kite), useSettingsOverview: () => read({settings: []}),
+  useOrchestratorHealth: () => read(null),
 }));
+// each System tab's one prepared read, its parts from the SIMULATED bodies below
+vi.mock('@/hooks/useSystemView', async (orig) => {
+  const {viewOf} = await import('./support/system-view');
+  const parts = {health: () => ({board: F.board, jobs: F.batch, storage: F.storage, collection: F.collection, reliability: F.reliability, restarts: {}}),
+    jobs: () => ({jobs: F.batch, server_jobs: F.overview}), storage: () => ({storage: F.storage}), kite: () => ({board: F.board}),
+    settings: () => ({settings: {settings: []}, jobs: F.batch})};
+  return {...(await orig()), useSystemView: name => viewOf(parts[name]())};
+});
 vi.mock('@/hooks/query-core', async (orig) => ({...(await orig()), useServedSchedule: () => F.schedule}));
 vi.mock('@/hooks/useServiceRestart', () => ({useRestartState: () => read({}), useRequestRestart: () => ({mutate() {}, isPending: false})}));
 vi.mock('@/lib/shell-session', async (orig) => ({...(await orig()), useShellSession: () => null}));
@@ -43,7 +48,7 @@ vi.mock('@/hooks/useUserStrategies', () => ({useStrategyCatalogue: () => read(F.
   useUserStrategyResults: () => read(F.runs), useSaveStrategy: () => ({mutateAsync: async () => ({}), isPending: false, error: null}),
   useSetStrategyActive: () => ({mutate() {}, isPending: false, error: null}), StrategyRefused: class extends Error {}}));
 vi.mock('@/lib/app-access', async (orig) => ({...(await orig()), useOnThisPc: () => true}));
-vi.mock('@tanstack/react-query', async (orig) => ({...(await orig()), useQuery: ({queryKey}) => {
+vi.mock('@tanstack/react-query', async (orig) => ({...(await orig()), useQueryClient: () => ({invalidateQueries: async () => {}}), useQuery: ({queryKey}) => {
   const key = queryKey.join('/');
   return read(/flaws/.test(key) ? F.flaws : /test-day-runs/.test(key) ? F.testDay : undefined);
 }}));
@@ -51,6 +56,7 @@ vi.mock('@tanstack/react-query', async (orig) => ({...(await orig()), useQuery: 
 import BOARD_LIVE from './fixtures/t1623-board-live-24-oct.json';
 import STORAGE from './fixtures/t1516-storage-view.json';
 import {servedReadiness} from './support/served-readiness.js';
+import {codesOnScreen} from './support/system-view';
 import {configContext} from './support/config-context.js';
 import {BOARD_AI_ON} from './e2e/support/ops-board-fixture';
 import {REGISTER} from './e2e/support/strategy-register-fixture';
@@ -156,10 +162,11 @@ const CONFIG = {machine: {role: 'live'}, kiteRedirect: {url: 'http://127.0.0.1:4
 
 /** The ten views, each as the System / Backtest route draws it. */
 const VIEWS = {
-  'System › Health': async () => { const V = (await import('../components/system/SystemStatus.jsx')).default; return <V />; },
-  'System › Kite and accounts': async () => { const V = (await import('../components/system/KiteAccountsView.jsx')).default; return <V config={CONFIG} />; },
-  'System › Services and jobs': async () => { const V = (await import('../components/system/SystemHealth.jsx')).default; return <V />; },
-  'System › Storage and settings': async () => { const V = (await import('../components/system/StorageView.jsx')).default; return <V />; },
+  'System › Health': async () => { const V = (await import('../components/system/HealthView.jsx')).default; return <V />; },
+  'System › Jobs': async () => { const V = (await import('../components/system/JobsView.jsx')).default; return <V />; },
+  'System › Storage': async () => { const V = (await import('../components/system/StorageView.jsx')).default; return <V />; },
+  'System › Kite and accounts': async () => { const V = (await import('../components/system/KiteView.jsx')).default; return <V config={CONFIG} />; },
+  'System › Settings': async () => { const V = (await import('../components/system/SettingsView.jsx')).default; return <V />; },
   'System › AI': async () => { const {SystemAi} = await import('../components/ai/AiScreens.tsx'); return <SystemAi />; },
   'Backtest › Idea types': async () => { const {BacktestFamilies} = await import('../components/backtesting/BacktestScreens.jsx'); return <BacktestFamilies />; },
   'Backtest › Paper': async () => { const V = (await import('../components/paper-ledger/PaperBoard.jsx')).default; return <V />; },
@@ -231,11 +238,11 @@ describe('T-2532 card faces are glance rows: no element on a System or Backtest 
 describe('T-2532 nothing is dropped: each moved sentence is one click away (the row\'s tooltip and drawer)', () => {
   const SENTENCES = {
     'System › Health': ['Kite login needed: the token has expired', 'Market closed: last update 23 h 49 min ago; nothing new until the next session',
-      'No session today (weekend or exchange holiday): no recording expected'],
-    'System › Kite and accounts': ['Kite API use is under 80% of every limit', 'MarketMind includes mutual fund holdings in portfolio analysis'],
-    'System › Services and jobs': ['Backtest: Families answers in 7.1 s (budget 500 ms)', 'Ticks today: 0 accepted, 0 rejected',
-      'Machine can close at ~18:10 IST once the backups finish.'],
-    'System › Storage and settings': ['Sizes are measured by this machine’s watchdog every 6 hours'],
+      'No session today (weekend or exchange holiday): no recording expected', 'Backtest: Families answers in 7.1 s (budget 500 ms)',
+      'Ticks today: 0 accepted, 0 rejected'],
+    'System › Kite and accounts': ['Kite API use is under 80% of every limit', 'Portfolio analysis includes your mutual funds'],
+    'System › Jobs': ['Machine can close at ~18:10 IST once the backups finish.'],
+    'System › Storage': ['Sizes are measured by this machine’s watchdog every 6 hours'],
     'Backtest › Idea types': ['The rules now judge the managed exit; these figures may have judged another exit.', 'This list comes from a test run for older rules.'],
     'Backtest › Tuning': ['the 2026-10-26 1-minute bars of GRWRHITECH are not archived', 'With the flaw: 100 decided: 35 target 1 first'],
     'Backtest › Test a day': ['2026-10-26 · failed · ran out of its memory allowance', 'Each trading day runs by itself after the close'],
@@ -249,6 +256,16 @@ describe('T-2532 nothing is dropped: each moved sentence is one click away (the 
       // a row that opens its sentence in the drawer. 8 Nov 2026: Tuning's only such row was the deleted tuning-candidate
       // row; its flaw sentences are the rows' own tooltips (checked above)
       if (name !== 'Backtest › Tuning') expect(html).toMatch(/aria-haspopup="dialog"/);
+    });
+  }
+});
+
+// T-3274 (owner 8 Nov 2026, System rebuild): the System tabs show labels, numbers and one status word; no ticket number,
+// ALL_CAPS code or file name on a face or in a tooltip (tests/support/system-view.js codesOnScreen)
+describe('T-3274 the System tabs carry no codes on screen', () => {
+  for (const name of Object.keys(VIEWS).filter(n => n.startsWith('System ›') && n !== 'System › AI')) {
+    it(`${name}: no ticket number, ALL_CAPS code or file name`, async () => {
+      expect(codesOnScreen(await render(name))).toEqual([]);
     });
   }
 });

@@ -222,8 +222,8 @@ export function buildControls({overview = null, today = null, testMode = null, e
     id: 'batches', name: 'Batch jobs', state: batch ? 'on' : 'unknown',
     value: batch ? (incidents ? `${incidents} incident(s) or warning(s)` : 'no incidents') : 'not reported',
     affects: 'After-close data (candles, ban list, calendars) used by the next session.',
-    change: 'Schedule in System → Kite, rules and data (ops.batch_jobs); details in System → Job details.',
-    link: '/system?view=services',
+    change: 'Every job, its last run and its failure: System › Jobs.',
+    link: '/system?view=jobs',
   });
 
   // Study schedule: a Windows scheduled task; no endpoint reports it.

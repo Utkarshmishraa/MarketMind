@@ -1035,13 +1035,17 @@
     {
      "id": "SYS-15",
      "sel": "data-testid=health-jobs"
+    },
+    {
+     "id": "SYS-40",
+     "sel": "[data-card^=\"svc-\"]"
     }
    ],
-   "_items": "T-2507 (31 Oct): /system is System › Health (Needs fixing, Trading readiness, Automation, Safety, AI; every before-you-trade check with its fix in the drawer). Checks retired; Kite and accounts, Services and jobs, Storage and settings are the other tabs"
+   "_items": "T-3274 (8 Nov): /system is System › Health from one prepared read (Needs fixing, Trading readiness, each service with Restart, data collection, slow pages, Automation, daily reliability, Safety, AI); Jobs, Storage, Kite and accounts and Settings are the other tabs"
   },
   {
-   "page": "System services",
-   "path": "/system?view=services",
+   "page": "System health: services",
+   "path": "/system",
    "mock": "board",
    "items": [
     {
@@ -1051,8 +1055,8 @@
    ]
   },
   {
-   "page": "System services and jobs: ban list",
-   "path": "/system?view=services",
+   "page": "System jobs: ban list",
+   "path": "/system?view=jobs",
    "mock": "board",
    "items": [
     {
@@ -1063,7 +1067,7 @@
   },
   {
    "page": "System research scans",
-   "path": "/system?view=services",
+   "path": "/system?view=jobs",
    "mock": "board",
    "steps": [
     {
@@ -1079,7 +1083,7 @@
   },
   {
    "page": "System watchdog",
-   "path": "/system?view=services",
+   "path": "/system",
    "mock": "board",
    "steps": [
     {
@@ -1095,7 +1099,7 @@
   },
   {
    "page": "System settings search",
-   "path": "/system?view=storage",
+   "path": "/system?view=settings",
    "mock": "board",
    "items": [
     {
@@ -1106,7 +1110,7 @@
   },
   {
    "page": "System settings",
-   "path": "/system?view=storage",
+   "path": "/system?view=settings",
    "mock": "board",
    "items": [
     {
@@ -1131,6 +1135,40 @@
     {
      "id": "SYS-06b",
      "sel": "data-testid=kite-usage"
+    }
+   ]
+  },
+  {
+   "page": "System jobs",
+   "path": "/system?view=jobs",
+   "mock": "board",
+   "items": [
+    {
+     "id": "SYS-41",
+     "sel": "[data-page=\"system-jobs\"]"
+    },
+    {
+     "id": "SYS-42",
+     "sel": "[data-card=\"jobs-chain\"]"
+    },
+    {
+     "id": "SYS-43",
+     "sel": "[data-kpi=\"ran\"]"
+    }
+   ]
+  },
+  {
+   "page": "System storage",
+   "path": "/system?view=storage",
+   "mock": "board",
+   "items": [
+    {
+     "id": "SYS-44",
+     "sel": "[data-page=\"system-storage\"]"
+    },
+    {
+     "id": "SYS-45",
+     "sel": "[data-card=\"stores-copies\"]"
     }
    ]
   },

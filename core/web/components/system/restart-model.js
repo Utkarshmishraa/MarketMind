@@ -1,4 +1,4 @@
-// T-1519: what a failing service card on System › Health says about restarting it. Pure; the Playwright spec
+// what a failing service card on System › Health says about restarting it. Pure; the Playwright spec
 // tests/e2e/t1519-service-restart.spec.ts drives it through the page. Inputs: one service card (system-screens
 // serviceCards) and the restart state (GET /api/ideas/system/restart: the host watchdog's allow-list, rules, results and the
 // waiting request). Every rule is decided by the watchdog; this file only words what it published.

@@ -36,8 +36,11 @@ def test_session_outcomes_reuse_the_kept_tracker_positions(monkeypatch):
     assert asked == [url]
 
 
-def test_the_desk_config_and_the_system_batch_health_are_warmed_at_start_up():
+def test_the_desk_config_is_warmed_and_the_system_batch_health_is_a_prepared_part():
     """Old code: the Desk's config read and the System page's batch-health read were the first reads after a start
-    left cold (1.4 s and 522-583 ms in the browser; 11-58 ms and 74-154 ms warm)."""
+    left cold (1.4 s and 522-583 ms in the browser). T-3274: System's batch-health is built by the System views' own
+    worker (when a job ends), so the start-up warm no longer builds it a second time."""
+    from ideas.system_view.parts import ROUTES, VIEWS
     assert ("config", "/api/ideas/list/config") in startup_warm.DESK_READS
-    assert ("batch_health", "/api/ideas/batch-health") in startup_warm.PAGE_READS
+    assert all(path != "/api/ideas/batch-health" for _, path in startup_warm.WARM_READS)
+    assert ROUTES["jobs"][0] == "/api/ideas/batch-health" and "jobs" in VIEWS["jobs"]

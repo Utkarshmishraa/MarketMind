@@ -1,5 +1,5 @@
-// T-1227/T-1286: the System mappers. They turn the read bodies (/api/ideas/settings-overview, the broker accounts)
-// into the words and groups the page shows (T-2507: Every setting on Storage and settings; the broker accounts card).
+// the System mappers. They turn the read bodies (/api/ideas/settings-overview, the broker accounts)
+// into the words and groups the page shows.
 // Formatting and grouping only: every status, value and time arrives from the server; nothing here decides a state.
 import {anchoredTime, enforcementChip, gateBlock, plainWords} from '@/components/settings/model';
 import {readableValue} from './setting-value';
@@ -11,7 +11,7 @@ export function settingValue(row) {
   if (row?.secret) return {text: row.secret_set ? 'set' : 'not set', lines: null, title: ''};
   const anchored = anchoredTime(row);
   if (anchored.title) return {text: displayWords(`${anchored.text}${anchored.when ? ` ${anchored.when}` : ''}`), lines: null, title: anchored.title};
-  // T-1069: the real value (an object or a list) is shown in plain words; the server's display string is a cut-off JSON
+  // the real value (an object or a list) is shown in plain words; the server's display string is a cut-off JSON
   // copy of it, used only for plain values
   const raw = row?.value !== null && typeof row?.value === 'object' ? row.value : (row?.display ?? row?.value);
   if (raw === null || raw === undefined || raw === '') return {text: 'Not recorded', lines: null, title: ''};
@@ -33,33 +33,33 @@ export function settingValue(row) {
 
 export const settingLabel = row => displayWords(String(row?.label || row?.name || row?.key || row?.id || 'Setting').replace(/[._-]+/g, ' '));
 
-/** A setting row as the page shows it: label, value text or lines, the hover (anchored time, source) and (T-2507) its
+/** A setting row as the page shows it: label, value text or lines, the hover (anchored time, source) and its
  *  enforcement chip (never overridable, override with a written reason, advisory, not enforced...). */
 export function settingRow(row, index, group, gate = null) {
   const {text, lines, title} = settingValue(row);
   return {
     key: row.id || row.key || `${group}-${index}`, label: settingLabel(row), meaning: row.meaning ? displayWords(row.meaning) : undefined,
     text, lines, hover: [title, row?.where ? `From ${row.where}` : ''].filter(Boolean).join('\n') || undefined,
-    evidence: Array.isArray(row?.evidence) ? row.evidence : [],   // T-1548: shown as source links under the value
+    evidence: Array.isArray(row?.evidence) ? row.evidence : [],   // shown as source links under the value
     chip: row?.id ? enforcementChip(row, gate) : null,
   };
 }
 
-/** T-2507: a control (lib/session-controls.js buildControls: the alerts-per-day cap, the signal engine...) as a row of
- *  Every setting; a writable control carries its choices (the alerts-per-day cap) or its input kind (T-2509 W: the
+/** a control (lib/session-controls.js buildControls: the alerts-per-day cap, the signal engine...) as a row of
+ *  Every setting; a writable control carries its choices (the alerts-per-day cap) or its input kind (the
  *  daily-loss limit in rupees). */
 export function controlRow(c) {
   return {key: `control-${c.id}`, label: displayWords(c.name), text: displayWords(c.value), lines: null, meaning: displayWords(c.affects),
     hover: c.change ? `Change: ${displayWords(c.change)}` : undefined, evidence: [], chip: null,
     control: c.writable ? {id: c.id, choices: c.choices || [], selected: c.selected ?? '', input: c.input || null,
-      switchName: c.switchName || null, labels: c.labels || null} : null};   // T-2430: a live switch and its choice words
+      switchName: c.switchName || null, labels: c.labels || null} : null};   // a live switch and its choice words
 }
 
 export const CONTROLS_GROUP = 'Controls';
 
 /**
  * Every setting, filtered by the search text (group, label, name, description, value or chip) and grouped in server
- * order; the controls (T-2507: what Checks showed as Controls) are the first group.
+ * order; the controls are the first group.
  */
 export function settingsGroups(rows, query = '', controls = []) {
   const needle = String(query || '').trim().toLowerCase();

@@ -159,10 +159,10 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
   });
 
   it('page tabs mark the active view, including query views; Dev board only on this PC', () => {
-    expect(pageTabs('/system', 'view=services', true).find(t => t.active).label).toBe('Services and jobs');
+    expect(pageTabs('/system', 'view=jobs', true).find(t => t.active).label).toBe('Jobs');
     expect(pageTabs('/system', 'view=kite', true).find(t => t.active).label).toBe('Kite and accounts');
-    // T-2507: five System tabs (and the Dev board on this PC)
-    expect(pageTabs('/system', '', true).map(t => t.label)).toEqual(['Health', 'Kite and accounts', 'Services and jobs', 'Storage and settings', 'AI', 'Dev board']);
+    // the System tabs (and the Dev board on this PC)
+    expect(pageTabs('/system', '', true).map(t => t.label)).toEqual(['Health', 'Jobs', 'Storage', 'Kite and accounts', 'Settings', 'AI', 'Dev board']);
     expect(pageTabs('/system', '', true).find(t => t.active).label).toBe('Health');
     expect(pageTabs('/system', 'tab=ai', true).find(t => t.active).label).toBe('AI');
     expect(pageTabs('/news', 'tab=knowledge', true).map(t => t.label)).toEqual(['India', 'World']);   // T-2448: no Knowledge tab
@@ -178,7 +178,7 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
     expect(pageNameFor('/portfolio')).toBe('Trades · Holdings');
     expect(pageNameFor('/paper-ledger')).toBe('Backtest · Paper');
     expect(pageNameFor('/system', 'tab=ai')).toBe('System · AI');
-    expect(pageNameFor('/system', 'view=storage')).toBe('System · Storage and settings');
+    expect(pageNameFor('/system', 'view=storage')).toBe('System · Storage');
     expect(pageNameFor('/')).toBe('Dashboard');
     for (const gone of ['/fno', '/signals', '/analysis']) expect(pageNameFor(gone)).toBe('');
     expect(documentTitleFor('/ai/news')).toBe('News');

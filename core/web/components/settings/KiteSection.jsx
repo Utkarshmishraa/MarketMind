@@ -1,5 +1,5 @@
 'use client';
-// T-397 Connection → Zerodha Kite, in three steps (trader review must-fixes 2, 3 and 4; should-fixes on the key hint,
+// Connection → Zerodha Kite, in three steps (trader review must-fixes 2, 3 and 4; should-fixes on the key hint,
 // probe causes, disconnect wording and the new-key warning).
 //   1 Save the API key and secret: the secret is a password field, cleared after saving and never echoed.
 //   2 Open Kite login: Kite returns to the callback, which completes the connection. The request token is never shown,
@@ -21,10 +21,10 @@ export const KITE_TEXT = {
   noToken: 'The request token is never shown, kept in the address bar or pasted (it lives only a few minutes).',
 };
 
-/** The redirect URL sentences (the Kite help drawer; T-2532: the step shows the URL and Copy only). */
+/** The redirect URL sentences (the Kite help drawer; the step shows the URL and Copy only). */
 export const redirectText = redirect => [
-  `Redirect URL from this machine's configuration (${redirect?.source || 'not set'}); it must match your Kite app's redirect URL exactly.`,
-  ...(redirect?.url ? [] : [`Set the Kite redirect address on this PC (setting ${redirect?.key || 'MIA_KITE_REDIRECT_URL'}, client environment or /etc/mia/mia.conf) to the redirect URL registered on your Kite app${redirect?.problem ? ` (${redirect.problem})` : ''}. A mismatch makes Kite refuse the login.`]),
+  `Redirect URL from this machine's configuration (${redirect?.url ? 'set' : 'not set'}); it must match your Kite app's redirect URL exactly.`,
+  ...(redirect?.url ? [] : [`Set the Kite redirect address of this PC (the web app’s redirect setting; the operations guide names it) to the redirect URL registered on your Kite app${redirect?.problem ? ` (${redirect.problem})` : ''}. A mismatch makes Kite refuse the login.`]),
 ];
 
 export function RedirectUrl({redirect, onCopied}) {
@@ -74,7 +74,7 @@ export function DiagnosticsTable({result, status}) {
 }
 
 /** The PC's Kite section (System › Kite and accounts). `state` = kiteTabView(...); `status` = the server's status body
- * (or null). T-2507: no cash line here (cash and the money needed per lot are the Desk Size card's, design 8.1). */
+ * (or null). no cash line here (cash and the money needed per lot are the Desk Size card's, design 8.1). */
 export function KiteConnection({state, status, redirect, onChanged, initialDiag = null}) {
   const [form, setForm] = useState({apiKey: '', apiSecret: ''});
   const [busy, setBusy] = useState('');
@@ -172,7 +172,7 @@ export function KiteConnection({state, status, redirect, onChanged, initialDiag 
 
 const LEVEL = {ok: 'info', info: 'info', act: 'watch', crit: 'act'};
 
-/** T-2532: the session facts as glance rows (session, API key, user, when a login ends); each opens its sentence. */
+/** the session facts as glance rows (session, API key, user, when a login ends); each opens its sentence. */
 export function kiteRows(state, status) {
   const hint = String(status?.apiKeyHint || '').replace(/[…·.]+$/u, '');
   return [
@@ -185,7 +185,7 @@ export function kiteRows(state, status) {
   ];
 }
 
-/** T-2532: the Kite card's drawer (its title): every sentence the steps no longer carry on their face. */
+/** the Kite card's drawer (its title): every sentence the steps no longer carry on their face. */
 export function KiteHelp({redirect}) {
   return <div className={styles.stack} data-testid="kite-help">
     <p className={styles.note}>Step 1, API key and secret: from developers.kite.trade. Saved on this machine only; the secret is never shown again. {KITE_TEXT.newKeyWarning}</p>

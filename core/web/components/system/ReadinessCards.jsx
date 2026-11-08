@@ -1,34 +1,16 @@
 'use client';
-// T-2445 / T-2492 / T-2507 (design 8.1 and 8.2): System › Health, "is the machine fine, and can I trade?".
-//   KPI strip   Ready to trade (the server's readiness verdict, the header chip's) · Kite (good until) · Services (n of m
-//               up) · Tonight's jobs (n of m) · Backups
-//   cards       Act now: Needs fixing (every item that blocks trading, each with its Fix in the drawer: Log in on Kite,
-//               Retry NSE fetch / paste NSE's list, or the tab that fixes it) · Watch: Trading readiness (Kite, ban list,
-//               session calendar, today's data), Automation (jobs, services) · Info: Safety (backups, incidents), AI
-//   row         T-2532 glance row (components/ui/GlanceRows): shape+colour dot, name, its short state (the server's
-//               `glance`); a row opens the item's full sentence, what to do and its fix in the drawer; an item that is
-//               not fine carries its fix button beside the row
-//   drawer      a card's title: every item's full sentence and where its details live; an item's row or Fix: the same
-// T-2509 W: the readiness items are computed ONCE, on the server (core/ideas/header_facts.py, the operations board's
-// header.readiness); this page and the header chip only read them (lib/readiness.js). One place per fact: Kite details on
-// Kite and accounts, service cards and jobs on Services and jobs, stores on Storage and settings, the model on AI; Health
-// shows the state and links there. Container only: the reads -> health-summary.js (words and levels) -> PageLayout.
-// Writes only what the owner presses (the Kite login link, Retry NSE fetch, the ban-list load). Places, modifies or
-// cancels no order.
+// System › Health: the readiness cards. "Needs fixing" (every item that blocks trading, each with its fix) and one card
+// per area (Trading readiness, Automation, Safety, AI). Each item is a glance row: dot, name, short state; the row opens
+// its full sentence, what to do and its fix in the drawer. The items are the server's (health-summary.js).
+// Writes only what the owner presses (the Kite login link, Retry NSE fetch, the ban-list load). Places no order.
 import {useEffect, useState} from 'react';
-import {PageLayout, useDrawer} from '@/components/ui';
+import {useDrawer} from '@/components/ui';
 import {KITE_LOGIN_PATH} from '@/lib/api-client';
 import {banFetchMessage, retryBanFetch} from '@/lib/ban-list';
-import {istClock} from '@/lib/ist-format';   // R11-29: the one IST clock
-import {useOpsBoard} from '@/hooks/useOpsBoard';
-import {useBatchHealth, useStorage} from '@/hooks/useSystem';
+import {istClock} from '@/lib/ist-format';
 import BanListPanel from '@/components/BanListPanel';
-import {ChromeChip, ChromeNotifyBody} from './ChromeNotify';
-import {healthPlaced} from './system-screens';
-import {healthAreas, healthKpis, healthSummary, loginNotice, needsFixing} from './health-summary';
-import {useServedSchedule} from '@/hooks/query-core';
-import {useShellSession} from '@/lib/shell-session';
 import GlanceRows, {GlanceDot, LinkChips} from '@/components/ui/GlanceRows';
+import {loginNotice, needsFixing} from './health-summary';
 import styles from './SystemScreens.module.css';
 
 /** The ban-list fixes: one NSE fetch (refused within a minute of the last try), or paste NSE's list. */
@@ -65,7 +47,7 @@ function FixBody({x, onBan}) {
   </div>;
 }
 
-/** The action of an item that is not fine: Fix (its drawer: the login, the ban-list fixes or its tab). */
+/** The action of an item that is not fine: its Fix button (opens the login, the ban-list fixes or its tab). */
 function Action({x, onBan}) {
   const drawer = useDrawer();
   if (!x.action) return null;
@@ -73,12 +55,12 @@ function Action({x, onBan}) {
     onClick={() => drawer.open({id: `health:fix:${x.id}`, title: `Fix: ${x.title}`, body: <FixBody x={x} onBan={onBan} />})}>{x.action.label}</button>;
 }
 
-/** One item as a glance row: dot, name, short state; the row opens the item (FixBody); not fine: its Fix beside it. */
+/** One item as a glance row (the Kite row carries the #kite anchor the morning start opens). */
 export const itemRow = (x, onBan) => ({key: x.id, testId: `health-${x.id}`, anchor: x.id === 'kite' ? 'kite' : undefined, level: x.level,
   label: x.title, value: x.state, sentence: x.hint, title: x.title, detail: <FixBody x={x} onBan={onBan} />,
   action: x.todo ? <Action x={x} onBan={onBan} /> : null});
 
-/** The drawer of a card: each item's full sentence, its evidence lines and where its details live; the incidents' text. */
+/** A card's drawer: each item's full sentence, its evidence lines and where its details live; the incidents' text. */
 function AreaDetail({id, items, incidents}) {
   return <div data-testid={`health-detail-${id}`} className={styles.detail}>
     {items.map(x => <section key={x.id}>
@@ -94,14 +76,14 @@ function AreaDetail({id, items, incidents}) {
 }
 
 /** The login notice the Kite flow leaves (?kite_error=, or the callback's result message), read once after mount. */
-function useKiteNotice() {
+export function useKiteNotice() {
   const [notice, setNotice] = useState('');
   useEffect(() => {
     let text = loginNotice(window.location.search);
     try {
       const raw = localStorage.getItem('kite_oauth_result');
       if (raw) { localStorage.removeItem('kite_oauth_result'); text = String(JSON.parse(raw)?.message || '') || text; }
-    } catch { /* optional */ }
+    } catch { /* no stored result: the query string's notice stands */ }
     setNotice(text);
   }, []);
   return notice;
@@ -109,8 +91,8 @@ function useKiteNotice() {
 
 const AREA_URGENCY = {trading: 'watch', automation: 'watch', safety: 'info', ai: 'info'};
 
-/** The grid cards: Needs fixing (only when something does), then one card per area in the design's order. */
-export function healthCards({summary, areas, board, onBan}) {
+/** The readiness cards: Needs fixing (only when something does), then one card per area in its fixed order. */
+export function readinessCards({summary, areas, board, onBan}) {
   const incidents = (board?.header?.incidents_today?.latest || []).map(l => ({...l, at: istClock(l.at)}));
   const fix = needsFixing(summary);
   const rows = (id, title, items) => <GlanceRows scope={`health-${id}`} label={title} rows={items.map(x => itemRow(x, onBan))} testId={`health-area-${id}`} />;
@@ -126,36 +108,4 @@ export function healthCards({summary, areas, board, onBan}) {
       detail: <AreaDetail id={area.id} items={area.all} incidents={incidents} />,
     })),
   ];
-}
-
-const body = q => (q.isError ? null : q.data);
-
-export default function SystemStatus() {
-  const board = useOpsBoard();
-  const storage = useStorage();
-  const batch = useBatchHealth({pollMs: 60_000});
-  const notice = useKiteNotice();
-  const servedSchedule = useServedSchedule();   // T-2867: the era's pre-open and auction (config/context)
-  const shellSession = useShellSession();   // T-2867: the session answer (its schedule: today's session times)
-  const summary = healthSummary({board: body(board), batch: body(batch), storage: body(storage),
-    failed: {board: board.isError, storage: storage.isError}, session: shellSession, schedule: servedSchedule});
-  const areas = healthAreas(summary);
-  // CLS 0 (T-2163): the cards are placed once every read that decides a card's place has answered or failed
-  const placed = healthPlaced({board, batch}) && Boolean(storage.isFetched || storage.status !== 'pending');
-  // the morning start opens /system#kite (deploy/docker/rest_cycle.py KITE_LOGIN_PAGE): bring the Kite row into view
-  useEffect(() => {
-    if (placed && window.location.hash === '#kite') document.getElementById('kite')?.scrollIntoView({block: 'center'});
-  }, [placed]);
-  // after a ban-list fix the board is read again (the server's ban item answers from the new list)
-  const onBan = () => board.refetch();
-  const cards = placed ? [...healthCards({summary, areas, board: body(board), onBan}),
-    {id: 'chrome-notify', title: 'Chrome notifications', urgency: 'info', chip: <ChromeChip />, body: <ChromeNotifyBody />}] : [];   // T-3102
-  const top = !placed ? <p className="ui-state" role="status" data-testid="health-loading">Checking every part of MarketMind…</p>
-    : notice ? <p className="ui-state" role="status" data-testid="health-kite-notice">{notice}</p> : null;
-  return (
-    <main className={styles.screen} data-page="system-health" data-system-page>
-      <h1 className="ui-sr">System · Health</h1>
-      <PageLayout label="System · Health" kpis={healthKpis(summary, placed)} cards={cards} top={top} />
-    </main>
-  );
 }

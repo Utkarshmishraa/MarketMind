@@ -51,10 +51,7 @@ DESK_READS: tuple[tuple[str, str], ...] = (
 # warm here is the one place that covers all of them.
 PAGE_READS: tuple[tuple[str, str], ...] = (
     ("families", "/api/ideas/backtest/families"),
-    # T-2510 (perf probe 31 Oct: /system's batch-health 522-583 ms only in the probes right after a deploy, 74-154 ms
-    # warm): its first read after a start paid the cold minute-archive scan (head + tail of ~220 files on the
-    # Windows-backed volume, kept by file stat afterwards), the calendar and the jobs imports
-    ("batch_health", "/api/ideas/batch-health"),
+    # System's reads (batch-health among them) are its prepared views, built by their own worker from the start
 )
 # T-2584 (slow list 31 Oct: /dashboard settled 3.4 s at 09:31:38 UTC, its /api/shell/health read 3.0 s, 8 min after the
 # 09:16 restart's start window closed; 20-200 ms on every later read): every page's header strip reads the operations

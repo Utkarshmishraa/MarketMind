@@ -113,7 +113,7 @@ describe('T-397 must-fix 2: the request token never stays in the URL or the page
     expect(callback).toMatch(/consumeRequestToken\(window\)/);
     expect(read('app/kite-callback/layout.jsx')).toMatch(/referrer: 'no-referrer'/);
     // T-1198: System › Accounts (was the v1 Settings page) handles no Kite login at all; the Kite tab does.
-    const accounts = read('components/system/AccountsView.jsx');
+    const accounts = ['AccountsCard.jsx', 'AccountItem.jsx', 'AddAccountForm.jsx', 'broker-meta.js'].map(f => read(`components/system/accounts/${f}`)).join('\n');
     expect(accounts).not.toMatch(/request_token|consumeRequestToken|kite-request-token|Paste request_token|paste and click promptly/);
     expect(accounts).not.toMatch(/http:\/\/localhost:3000\/kite-callback/);   // redirect URL comes from configuration
   });
@@ -124,18 +124,18 @@ describe('T-397 must-fix 6: chips say whether an override is possible', () => {
   const gate = gateBlock(SETTINGS);
   const chip = (id) => enforcementChip(SETTINGS.find(r => r.id === id), gate);
   it('never overridable vs override with a written reason, read from risk.yaml idea_gate', () => {
-    expect(chip('rules.min_days_to_expiry_option')).toMatchObject({ code: 'NEVER', label: 'ENFORCED · never overridable' });
+    expect(chip('rules.min_days_to_expiry_option')).toMatchObject({ code: 'NEVER', label: 'Enforced · never overridable' });
     expect(chip('rules.approval_quote').code).toBe('NEVER');
-    expect(chip('rules.max_premium_chase_pct')).toMatchObject({ code: 'OVERRIDE', label: 'ENFORCED · override with written reason (10+ characters)' });
+    expect(chip('rules.max_premium_chase_pct')).toMatchObject({ code: 'OVERRIDE', label: 'Enforced · override with written reason (10+ characters)' });
     expect(chip('rules.max_spread_pct').code).toBe('OVERRIDE');
   });
   it('advisory, advisory off, not blocking, not enforced, broker fact, environment only, fail closed', () => {
-    expect(chip('limits.capital_base')).toMatchObject({ code: 'ADVISORY', label: 'ADVISORY' });
-    expect(chip('limits.guardrails_enabled')).toMatchObject({ code: 'ADVISORY_OFF', label: 'ADVISORY · OFF' });
+    expect(chip('limits.capital_base')).toMatchObject({ code: 'ADVISORY', label: 'Advisory' });
+    expect(chip('limits.guardrails_enabled')).toMatchObject({ code: 'ADVISORY_OFF', label: 'Advisory · off' });
     expect(chip('rules.min_risk_reward').code).toBe('NOT_BLOCKING');
-    expect(chip('rules.stock_options')).toMatchObject({ code: 'NOT_ENFORCED', label: 'NOT ENFORCED' });
-    expect(chip('limits.broker_rules').label).toBe('BROKER FACT');
-    expect(chip('rules.risk_gate_mode').label).toBe('ENFORCED · fail closed');
+    expect(chip('rules.stock_options')).toMatchObject({ code: 'NOT_ENFORCED', label: 'Not enforced' });
+    expect(chip('limits.broker_rules').label).toBe('Broker fact');
+    expect(chip('rules.risk_gate_mode').label).toBe('Enforced · fail closed');
     expect(enforcementChip({ id: 'x.y' }, gate).code).toBe('UNKNOWN');
   });
   it('the override rule is never assumed when risk.yaml idea_gate is unreadable', () => {
@@ -152,7 +152,7 @@ describe('T-397 must-fix 6: chips say whether an override is possible', () => {
 
 describe('T-1080: Accounts and imports leaves Kite details to the Kite tab', () => {
   it('removes the duplicate Kite connection copy and keeps the documented 06:00 expiry on the Kite tab', () => {
-    const accounts = read('components/system/AccountsView.jsx');
+    const accounts = ['AccountsCard.jsx', 'AccountItem.jsx', 'AddAccountForm.jsx', 'broker-meta.js'].map(f => read(`components/system/accounts/${f}`)).join('\n');
     const kiteTab = read('components/settings/KiteSection.jsx') + read('components/settings/teaching.js');
     expect(accounts).not.toContain('Zerodha Direct API');
     expect(accounts).not.toContain('midnight IST');

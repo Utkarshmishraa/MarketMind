@@ -59,7 +59,7 @@ export function chromePlan(effects, now, freshMs) {
 /** Where a click goes: the alerted trade, the service list, or the Desk card. Pure. */
 export function clickTarget(e, focus = e.id) {
   if (e.flow === 'group') return DESK_PATH;
-  if (OPS_EVENTS.has(e.event)) return '/system?view=services';
+  if (OPS_EVENTS.has(e.event)) return '/system';
   return tradeLinkOf(e) || alertsHref(focus);
 }
 
