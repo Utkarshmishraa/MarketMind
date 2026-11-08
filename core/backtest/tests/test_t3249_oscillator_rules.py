@@ -92,7 +92,8 @@ def _wavy(n=400, seed=11):
     return [100 * float(np.exp(x)) for x in np.cumsum(rng.normal(0, 0.012, n))]
 
 
-FAMILIES = {r["name"]: r for r in rr.load_registry()["rules"] if r["ticket"] == "T-3249"}
+FAMILIES = {r["name"]: r for r in rr.load_registry()["rules"] if r["ticket"] == "T-3249" and not r.get("baseline")}
+FAST = {r["name"]: r for r in rr.load_registry()["rules"] if r["ticket"] == "T-3249" and r.get("baseline")}
 
 
 def _expected(params, bars):
@@ -330,3 +331,91 @@ def test_the_night_reports_every_market_type_cell_with_its_tier(tmp_path):
     assert "NOT CERTIFIED" in body["market_cells_basis"]
     view = rr.view(tmp_path / "root")
     assert view["market_cells"] == json.loads(json.dumps(cells)) and view["market_cells_basis"] == body["market_cells_basis"]
+
+
+# ------------------------------------------------------------------------------------------------- the FAST variants (T-3249 follow-up)
+
+FAST_SETTINGS = {"OSC_RSI7_30_70": "OSC_RSI_30_70", "OSC_RSI9_30_70": "OSC_RSI_30_70", "OSC_RSI7_50": "OSC_RSI_50", "OSC_RSI9_50": "OSC_RSI_50",
+                 "OSC_STOCH5_20_80": "OSC_STOCH_20_80", "OSC_MACD5_SIGNAL": "OSC_MACD_SIGNAL", "OSC_MACD8_SIGNAL": "OSC_MACD_SIGNAL",
+                 "OSC_MACD5_ZERO": "OSC_MACD_ZERO", "OSC_MACD8_ZERO": "OSC_MACD_ZERO", "OSC_CCI10_100": "OSC_CCI_100",
+                 "OSC_WILLR7_80_20": "OSC_WILLR_80_20", "XO_EMA_5_13": "XO_EMA_9_21", "XO_EMA_8_21": "XO_EMA_20_50", "XO_SMA_20_50": "XO_SMA_50_200",
+                 "XO_DEMA_5_13": "XO_DEMA_10_20"}
+
+
+def test_every_fast_variant_row_loads_checks_and_names_its_textbook_baseline():
+    assert len(FAST) == 2 * len(FAST_SETTINGS) == 30
+    assert {n.rsplit("_FAST_", 1)[0] for n in FAST} == set(FAST_SETTINGS)
+    for name, row in FAST.items():
+        setting, kind = name.rsplit("_FAST_", 1)
+        rr.check_row(row)
+        assert row["baseline"] == f"{FAST_SETTINGS[setting]}_{kind}" and row["baseline"] in FAMILIES
+        assert row["status"] == "NOT CERTIFIED" and "TUNED VARIANT" in row["title"] and "selection bias" in row["title"]
+        assert row["params"]["signal"] == FAMILIES[row["baseline"]]["params"]["signal"]
+        assert row["params"] != FAMILIES[row["baseline"]]["params"]
+        assert row["universe"] == FAMILIES[row["baseline"]]["universe"] and row["timeframe"] == FAMILIES[row["baseline"]]["timeframe"]
+        lines = {line for line, _ in rr.declared_tries(row)}
+        assert lines == {line for line, _ in rr.declared_tries(FAMILIES[row["baseline"]])}       # the same timeframe x side x market type cells
+        assert {reading for _, reading in rr.declared_tries(row)} == {rr.PRIMARY, "hold 3", "hold 10"}
+    assert orl.HOLDS_FAST == {rr.PRIMARY: 5, "hold 3": 3, "hold 10": 10}
+
+
+def test_a_fast_detector_without_a_baseline_and_a_baseline_on_a_textbook_detector_are_refused():
+    row = dict(FAST["XO_EMA_5_13_FAST_INDEX"])
+    with pytest.raises(rr.RegistryError, match="baseline"):
+        rr.check_row({k: v for k, v in row.items() if k != "baseline"})
+    with pytest.raises(rr.RegistryError, match="baseline"):
+        rr.check_row({**FAMILIES["XO_EMA_9_21_INDEX"], "baseline": "XO_EMA_9_21_INDEX"})
+
+
+def test_every_fast_variant_counts_its_tries_in_the_library():
+    reg = rr.load_registry()["rules"]
+    total = sum(len(rr.declared_tries(r)) for r in reg)
+    fast = sum(len(rr.declared_tries(r)) for r in reg if r.get("baseline"))
+    assert fast == len(FAST_SETTINGS) * (6 * 2 * 3 * 3 + 1 * 2 * 3 * 3)       # INDEX: 6 timeframes; STOCKS: day; x sides x types x readings
+    assert total - fast == sum(len(rr.declared_tries(r)) for r in reg if not r.get("baseline"))
+    row = FAST["OSC_RSI7_30_70_FAST_INDEX"]
+    rows = rr.trial_rows(row, "v1", "2026-11-08T20:00:00")                            # what the night registers for the row
+    assert len(rows) == 6 * 2 * 3 * 3 + 6 * 2 * 3                                     # every cell x reading on development, every primary forward
+    assert {r["family"] for r in rows} == {row["name"]} and {r["source"] for r in rows} == {"RESEARCH_RULE"}
+    assert any("hold 3" in r["variant"] for r in rows) and any("hold 10" in r["variant"] for r in rows)
+
+
+def test_the_fast_hold_exits_after_five_candles_with_three_and_ten_as_neighbours():
+    closes = [1000.0 - 0.5 * i for i in range(80)] + [1100.0 + i for i in range(20)]
+    bars = _day_bars(closes)
+    inp = rr.RuleInput(symbol="NIFTY", daily=bars, params=FAST["XO_EMA_5_13_FAST_STOCKS"]["params"], market_type=lambda d: "RANGE")
+    got = {e["reading"]: e for e in orl.research_rule_fast_day(inp)}
+    assert set(got) == {rr.PRIMARY, "hold 3", "hold 10"}
+    i = 80                                                                             # the jump bar is the cross; in at the next open
+    for reading, hold in ((rr.PRIMARY, 5), ("hold 3", 3), ("hold 10", 10)):
+        assert got[reading]["exit_price"] == pytest.approx(bars[i + hold].close)
+        assert got[reading]["entry_price"] == pytest.approx(bars[i + 1].open)
+
+
+@pytest.mark.parametrize("setting", sorted(FAST_SETTINGS))
+def test_the_fast_variant_fires_no_later_than_its_baseline_on_the_same_series(setting):
+    fast, base = FAST[f"{setting}_FAST_INDEX"]["params"], FAMILIES[f"{FAST_SETTINGS[setting]}_INDEX"]["params"]
+    bars = _day_bars(_wavy(1500))
+    assert orl.signals(fast, bars) == _expected(fast, bars)
+    leads = orl.lead_bars(fast, base, bars)
+    assert leads and all(0 <= x <= orl.LEAD_WINDOW for x in leads)
+    assert orl.median_lead(fast, base, bars) >= 0
+
+
+def test_on_a_turn_the_fast_ema_cross_fires_candles_before_the_textbook_one():
+    closes = [1000.0 - 1.0 * i for i in range(80)] + [920.0 + 2.0 * i for i in range(40)]   # a steady fall, then a steady rise
+    bars = _day_bars(closes)
+    fast = orl.signals(FAST["XO_EMA_5_13_FAST_INDEX"]["params"], bars)
+    base = orl.signals(FAMILIES["XO_EMA_9_21_INDEX"]["params"], bars)
+    assert [s for _, s in fast] == [1] and [s for _, s in base] == [1]
+    assert fast[0][0] < base[0][0]
+    assert orl.lead_bars(FAST["XO_EMA_5_13_FAST_INDEX"]["params"], FAMILIES["XO_EMA_9_21_INDEX"]["params"], bars) == [base[0][0] - fast[0][0]]
+
+
+def test_lead_bars_takes_the_latest_fast_signal_since_the_baselines_previous_one(monkeypatch):
+    fake = {"fast": [(3, 1), (5, 1), (9, -1), (40, 1)], "base": [(8, 1), (12, -1), (14, 1), (70, 1)]}
+    monkeypatch.setattr(orl, "signals", lambda params, bars: fake[params["k"]])
+    # 8 long: latest fast long at or before 8 is 5 -> 3; 12 short: fast short 9 -> 3; 14 long: no fast long after 8 -> none;
+    # 70 long: fast long 40 is more than LEAD_WINDOW back -> none
+    assert orl.lead_bars({"k": "fast"}, {"k": "base"}, []) == [3, 3]
+    assert orl.median_lead({"k": "fast"}, {"k": "base"}, []) == 3.0

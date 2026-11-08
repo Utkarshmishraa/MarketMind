@@ -745,3 +745,458 @@ rules:
     warmup_sessions: 250
     params: {signal: cross, fast: 'dema:10', slow: 'dema:20'}
     status: NOT CERTIFIED
+  # ---- T-3249 FAST variants (owner 8 Nov 2026: "Let's give them the tuning they need for fast detection"): 15 fixed, named fast settings of
+  # the 11 rules above, each commonly published, chosen today BEFORE any result was seen (no grid search). The textbook rows stay the baseline
+  # (``baseline``). Fast detection is an earlier entry and exit: hold 5 candles as the primary reading, 3 and 10 as neighbours
+  # (oscillator_rules HOLDS_FAST). TUNED VARIANTS, selection bias stated in each title: every try counts in the library's Holm / BH. Same
+  # timeframes and market-type cells as the baselines. SMA 50 / 200 gets one shorter pair (20 / 50); RSI and MACD two settings each. ----
+  - name: OSC_RSI7_30_70_FAST_INDEX
+    title: "RSI(7) re-cross: up through 30 (long), down through 70 (short); NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day; by market type. FAST TUNED VARIANT of OSC_RSI_30_70 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "RSI 7 with 30 / 70, a commonly published short-term RSI setting (StockCharts ChartSchool Relative Strength Index: shorter look-backs are more sensitive) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast
+    baseline: OSC_RSI_30_70_INDEX
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: level, series: 'rsi:7', long_up: 30, short_down: 70}
+    status: NOT CERTIFIED
+  - name: OSC_RSI7_30_70_FAST_STOCKS
+    title: "RSI(7) re-cross: up through 30 (long), down through 70 (short); F&O stocks, day candles; by market type. FAST TUNED VARIANT of OSC_RSI_30_70 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "RSI 7 with 30 / 70, a commonly published short-term RSI setting (StockCharts ChartSchool Relative Strength Index: shorter look-backs are more sensitive) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast_day
+    baseline: OSC_RSI_30_70_STOCKS
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: level, series: 'rsi:7', long_up: 30, short_down: 70}
+    status: NOT CERTIFIED
+  - name: OSC_RSI9_30_70_FAST_INDEX
+    title: "RSI(9) re-cross: up through 30 (long), down through 70 (short); NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day; by market type. FAST TUNED VARIANT of OSC_RSI_30_70 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "RSI 9 with 30 / 70, a commonly published short-term RSI setting (StockCharts ChartSchool Relative Strength Index: shorter look-backs are more sensitive) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast
+    baseline: OSC_RSI_30_70_INDEX
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: level, series: 'rsi:9', long_up: 30, short_down: 70}
+    status: NOT CERTIFIED
+  - name: OSC_RSI9_30_70_FAST_STOCKS
+    title: "RSI(9) re-cross: up through 30 (long), down through 70 (short); F&O stocks, day candles; by market type. FAST TUNED VARIANT of OSC_RSI_30_70 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "RSI 9 with 30 / 70, a commonly published short-term RSI setting (StockCharts ChartSchool Relative Strength Index: shorter look-backs are more sensitive) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast_day
+    baseline: OSC_RSI_30_70_STOCKS
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: level, series: 'rsi:9', long_up: 30, short_down: 70}
+    status: NOT CERTIFIED
+  - name: OSC_RSI7_50_FAST_INDEX
+    title: "RSI(7) cross of 50: up (long), down (short); NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day; by market type. FAST TUNED VARIANT of OSC_RSI_50 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "RSI 7 centre-line cross, a commonly published short-term RSI setting (StockCharts ChartSchool Relative Strength Index) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast
+    baseline: OSC_RSI_50_INDEX
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: level, series: 'rsi:7', long_up: 50, short_down: 50}
+    status: NOT CERTIFIED
+  - name: OSC_RSI7_50_FAST_STOCKS
+    title: "RSI(7) cross of 50: up (long), down (short); F&O stocks, day candles; by market type. FAST TUNED VARIANT of OSC_RSI_50 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "RSI 7 centre-line cross, a commonly published short-term RSI setting (StockCharts ChartSchool Relative Strength Index) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast_day
+    baseline: OSC_RSI_50_STOCKS
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: level, series: 'rsi:7', long_up: 50, short_down: 50}
+    status: NOT CERTIFIED
+  - name: OSC_RSI9_50_FAST_INDEX
+    title: "RSI(9) cross of 50: up (long), down (short); NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day; by market type. FAST TUNED VARIANT of OSC_RSI_50 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "RSI 9 centre-line cross, a commonly published short-term RSI setting (StockCharts ChartSchool Relative Strength Index) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast
+    baseline: OSC_RSI_50_INDEX
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: level, series: 'rsi:9', long_up: 50, short_down: 50}
+    status: NOT CERTIFIED
+  - name: OSC_RSI9_50_FAST_STOCKS
+    title: "RSI(9) cross of 50: up (long), down (short); F&O stocks, day candles; by market type. FAST TUNED VARIANT of OSC_RSI_50 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "RSI 9 centre-line cross, a commonly published short-term RSI setting (StockCharts ChartSchool Relative Strength Index) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast_day
+    baseline: OSC_RSI_50_STOCKS
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: level, series: 'rsi:9', long_up: 50, short_down: 50}
+    status: NOT CERTIFIED
+  - name: OSC_STOCH5_20_80_FAST_INDEX
+    title: "Stochastic(5,3,3): %K over %D with %D under 20 (long), %K under %D with %D over 80 (short); NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day; by market type. FAST TUNED VARIANT of OSC_STOCH_20_80 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "Stochastic 5,3,3 with 20 / 80, the commonly published fast full-stochastic setting (StockCharts ChartSchool Stochastic Oscillator (Fast, Slow, and Full)) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast
+    baseline: OSC_STOCH_20_80_INDEX
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: cross, fast: 'stoch_k:5,3,3', slow: 'stoch_d:5,3,3', long_below: 20, short_above: 80}
+    status: NOT CERTIFIED
+  - name: OSC_STOCH5_20_80_FAST_STOCKS
+    title: "Stochastic(5,3,3): %K over %D with %D under 20 (long), %K under %D with %D over 80 (short); F&O stocks, day candles; by market type. FAST TUNED VARIANT of OSC_STOCH_20_80 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "Stochastic 5,3,3 with 20 / 80, the commonly published fast full-stochastic setting (StockCharts ChartSchool Stochastic Oscillator (Fast, Slow, and Full)) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast_day
+    baseline: OSC_STOCH_20_80_STOCKS
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: cross, fast: 'stoch_k:5,3,3', slow: 'stoch_d:5,3,3', long_below: 20, short_above: 80}
+    status: NOT CERTIFIED
+  - name: OSC_MACD5_SIGNAL_FAST_INDEX
+    title: "MACD(5,13,5) crosses its signal: above (long), below (short); NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day; by market type. FAST TUNED VARIANT of OSC_MACD_SIGNAL (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "MACD 5,13,5, a commonly published fast MACD setting (StockCharts ChartSchool MACD: shorter moving averages make it more sensitive) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast
+    baseline: OSC_MACD_SIGNAL_INDEX
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: cross, fast: 'macd_line:5,13,5', slow: 'macd_signal:5,13,5'}
+    status: NOT CERTIFIED
+  - name: OSC_MACD5_SIGNAL_FAST_STOCKS
+    title: "MACD(5,13,5) crosses its signal: above (long), below (short); F&O stocks, day candles; by market type. FAST TUNED VARIANT of OSC_MACD_SIGNAL (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "MACD 5,13,5, a commonly published fast MACD setting (StockCharts ChartSchool MACD: shorter moving averages make it more sensitive) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast_day
+    baseline: OSC_MACD_SIGNAL_STOCKS
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: cross, fast: 'macd_line:5,13,5', slow: 'macd_signal:5,13,5'}
+    status: NOT CERTIFIED
+  - name: OSC_MACD8_SIGNAL_FAST_INDEX
+    title: "MACD(8,17,9) crosses its signal: above (long), below (short); NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day; by market type. FAST TUNED VARIANT of OSC_MACD_SIGNAL (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "MACD 8,17,9, a commonly published fast MACD setting (StockCharts ChartSchool MACD: shorter moving averages make it more sensitive) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast
+    baseline: OSC_MACD_SIGNAL_INDEX
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: cross, fast: 'macd_line:8,17,9', slow: 'macd_signal:8,17,9'}
+    status: NOT CERTIFIED
+  - name: OSC_MACD8_SIGNAL_FAST_STOCKS
+    title: "MACD(8,17,9) crosses its signal: above (long), below (short); F&O stocks, day candles; by market type. FAST TUNED VARIANT of OSC_MACD_SIGNAL (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "MACD 8,17,9, a commonly published fast MACD setting (StockCharts ChartSchool MACD: shorter moving averages make it more sensitive) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast_day
+    baseline: OSC_MACD_SIGNAL_STOCKS
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: cross, fast: 'macd_line:8,17,9', slow: 'macd_signal:8,17,9'}
+    status: NOT CERTIFIED
+  - name: OSC_MACD5_ZERO_FAST_INDEX
+    title: "MACD(5,13,5) line crosses zero: up (long), down (short); NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day; by market type. FAST TUNED VARIANT of OSC_MACD_ZERO (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "MACD 5,13,5 centreline cross, a commonly published fast MACD setting (StockCharts ChartSchool MACD) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast
+    baseline: OSC_MACD_ZERO_INDEX
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: level, series: 'macd_line:5,13,5', long_up: 0, short_down: 0}
+    status: NOT CERTIFIED
+  - name: OSC_MACD5_ZERO_FAST_STOCKS
+    title: "MACD(5,13,5) line crosses zero: up (long), down (short); F&O stocks, day candles; by market type. FAST TUNED VARIANT of OSC_MACD_ZERO (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "MACD 5,13,5 centreline cross, a commonly published fast MACD setting (StockCharts ChartSchool MACD) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast_day
+    baseline: OSC_MACD_ZERO_STOCKS
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: level, series: 'macd_line:5,13,5', long_up: 0, short_down: 0}
+    status: NOT CERTIFIED
+  - name: OSC_MACD8_ZERO_FAST_INDEX
+    title: "MACD(8,17,9) line crosses zero: up (long), down (short); NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day; by market type. FAST TUNED VARIANT of OSC_MACD_ZERO (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "MACD 8,17,9 centreline cross, a commonly published fast MACD setting (StockCharts ChartSchool MACD) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast
+    baseline: OSC_MACD_ZERO_INDEX
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: level, series: 'macd_line:8,17,9', long_up: 0, short_down: 0}
+    status: NOT CERTIFIED
+  - name: OSC_MACD8_ZERO_FAST_STOCKS
+    title: "MACD(8,17,9) line crosses zero: up (long), down (short); F&O stocks, day candles; by market type. FAST TUNED VARIANT of OSC_MACD_ZERO (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "MACD 8,17,9 centreline cross, a commonly published fast MACD setting (StockCharts ChartSchool MACD) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast_day
+    baseline: OSC_MACD_ZERO_STOCKS
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: level, series: 'macd_line:8,17,9', long_up: 0, short_down: 0}
+    status: NOT CERTIFIED
+  - name: OSC_CCI10_100_FAST_INDEX
+    title: "CCI(10): up through -100 (long), down through +100 (short); NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day; by market type. FAST TUNED VARIANT of OSC_CCI_100 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "CCI 10 with +/-100, a commonly published short CCI (StockCharts ChartSchool Commodity Channel Index: a shorter period is more sensitive) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast
+    baseline: OSC_CCI_100_INDEX
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: level, series: 'cci:10', long_up: -100, short_down: 100}
+    status: NOT CERTIFIED
+  - name: OSC_CCI10_100_FAST_STOCKS
+    title: "CCI(10): up through -100 (long), down through +100 (short); F&O stocks, day candles; by market type. FAST TUNED VARIANT of OSC_CCI_100 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "CCI 10 with +/-100, a commonly published short CCI (StockCharts ChartSchool Commodity Channel Index: a shorter period is more sensitive) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast_day
+    baseline: OSC_CCI_100_STOCKS
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: level, series: 'cci:10', long_up: -100, short_down: 100}
+    status: NOT CERTIFIED
+  - name: OSC_WILLR7_80_20_FAST_INDEX
+    title: "Williams %R(7): up through -80 (long), down through -20 (short); NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day; by market type. FAST TUNED VARIANT of OSC_WILLR_80_20 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "Williams %R 7 with -80 / -20, a commonly published short %R (StockCharts ChartSchool Williams %R) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast
+    baseline: OSC_WILLR_80_20_INDEX
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: level, series: 'williams_r:7', long_up: -80, short_down: -20}
+    status: NOT CERTIFIED
+  - name: OSC_WILLR7_80_20_FAST_STOCKS
+    title: "Williams %R(7): up through -80 (long), down through -20 (short); F&O stocks, day candles; by market type. FAST TUNED VARIANT of OSC_WILLR_80_20 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "Williams %R 7 with -80 / -20, a commonly published short %R (StockCharts ChartSchool Williams %R) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast_day
+    baseline: OSC_WILLR_80_20_STOCKS
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: level, series: 'williams_r:7', long_up: -80, short_down: -20}
+    status: NOT CERTIFIED
+  - name: XO_EMA_5_13_FAST_INDEX
+    title: "EMA 5 crosses EMA 13: above (long), below (short); NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day; by market type. FAST TUNED VARIANT of XO_EMA_9_21 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "5 / 13 EMA, a commonly published fast crossover pair (StockCharts ChartSchool Moving Average Crossovers: shorter pairs signal sooner) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast
+    baseline: XO_EMA_9_21_INDEX
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: cross, fast: 'ema:5', slow: 'ema:13'}
+    status: NOT CERTIFIED
+  - name: XO_EMA_5_13_FAST_STOCKS
+    title: "EMA 5 crosses EMA 13: above (long), below (short); F&O stocks, day candles; by market type. FAST TUNED VARIANT of XO_EMA_9_21 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "5 / 13 EMA, a commonly published fast crossover pair (StockCharts ChartSchool Moving Average Crossovers: shorter pairs signal sooner) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast_day
+    baseline: XO_EMA_9_21_STOCKS
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: cross, fast: 'ema:5', slow: 'ema:13'}
+    status: NOT CERTIFIED
+  - name: XO_EMA_8_21_FAST_INDEX
+    title: "EMA 8 crosses EMA 21: above (long), below (short); NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day; by market type. FAST TUNED VARIANT of XO_EMA_20_50 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "8 / 21 EMA, a commonly published fast crossover pair (StockCharts ChartSchool Moving Average Crossovers: shorter pairs signal sooner) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast
+    baseline: XO_EMA_20_50_INDEX
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: cross, fast: 'ema:8', slow: 'ema:21'}
+    status: NOT CERTIFIED
+  - name: XO_EMA_8_21_FAST_STOCKS
+    title: "EMA 8 crosses EMA 21: above (long), below (short); F&O stocks, day candles; by market type. FAST TUNED VARIANT of XO_EMA_20_50 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "8 / 21 EMA, a commonly published fast crossover pair (StockCharts ChartSchool Moving Average Crossovers: shorter pairs signal sooner) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast_day
+    baseline: XO_EMA_20_50_STOCKS
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: cross, fast: 'ema:8', slow: 'ema:21'}
+    status: NOT CERTIFIED
+  - name: XO_SMA_20_50_FAST_INDEX
+    title: "SMA 20 crosses SMA 50: above (long), below (short); NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day; by market type. FAST TUNED VARIANT of XO_SMA_50_200 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "20 / 50 SMA, a commonly published shorter pair than 50 / 200 (StockCharts ChartSchool Moving Average Crossovers) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast
+    baseline: XO_SMA_50_200_INDEX
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: cross, fast: 'sma:20', slow: 'sma:50'}
+    status: NOT CERTIFIED
+  - name: XO_SMA_20_50_FAST_STOCKS
+    title: "SMA 20 crosses SMA 50: above (long), below (short); F&O stocks, day candles; by market type. FAST TUNED VARIANT of XO_SMA_50_200 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "20 / 50 SMA, a commonly published shorter pair than 50 / 200 (StockCharts ChartSchool Moving Average Crossovers) (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast_day
+    baseline: XO_SMA_50_200_STOCKS
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: cross, fast: 'sma:20', slow: 'sma:50'}
+    status: NOT CERTIFIED
+  - name: XO_DEMA_5_13_FAST_INDEX
+    title: "DEMA 5 crosses DEMA 13: above (long), below (short); NIFTY and BANKNIFTY, 5 / 15 / 30 / 45 / 60 min and day; by market type. FAST TUNED VARIANT of XO_DEMA_10_20 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "DEMA 5 / 13 (Mulloy's DEMA, TASC Feb 1994), the 5 / 13 fast pair applied to DEMA (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast
+    baseline: XO_DEMA_10_20_INDEX
+    universe: [NIFTY, BANKNIFTY]
+    timeframe: 5minute
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: cross, fast: 'dema:5', slow: 'dema:13'}
+    status: NOT CERTIFIED
+  - name: XO_DEMA_5_13_FAST_STOCKS
+    title: "DEMA 5 crosses DEMA 13: above (long), below (short); F&O stocks, day candles; by market type. FAST TUNED VARIANT of XO_DEMA_10_20 (one of 15 fixed fast settings picked 8 Nov before any result; selection bias: every try counted in Holm / BH); hold 5 candles (3, 10 neighbours)"
+    ticket: T-3249
+    source: "DEMA 5 / 13 (Mulloy's DEMA, TASC Feb 1994), the 5 / 13 fast pair applied to DEMA (fast setting fixed 8 Nov 2026 before any result)"
+    preregistration: null
+    detector: backtest.tools.oscillator_rules:research_rule_fast_day
+    baseline: XO_DEMA_10_20_STOCKS
+    universe: [FNO_STOCKS]
+    timeframe: day
+    sides: both
+    costs: futures
+    registered: 2026-11-08
+    warmup_sessions: 250
+    params: {signal: cross, fast: 'dema:5', slow: 'dema:13'}
+    status: NOT CERTIFIED

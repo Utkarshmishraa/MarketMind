@@ -26,6 +26,14 @@ Market type at signal time: the backtest's own regime label (``backtest.core.eng
 close, ``backtest.selection.regime.trend``, the gate cells' TREND_UP / RANGE / TREND_DOWN), read through ``RuleInput.market_type``. A signal on a
 day without a label (the classifier's warm-up) is not scored.
 
+FAST variants (T-3249 follow-up, owner 8 Nov 2026: "Let's give them the tuning they need for fast detection"): rows with a ``baseline`` (the
+textbook row they speed up) and the ``research_rule_fast`` / ``research_rule_fast_day`` detectors. Their params are one fixed, named, commonly
+published fast setting each (RSI 7 / 9, Stochastic 5,3,3, MACD 5,13,5 and 8,17,9, CCI 10, Williams %R 7, EMA 5/13 and 8/21, DEMA 5/13, SMA
+20/50), chosen on 8 Nov BEFORE any result was seen; no grid search. Fast detection means an earlier entry and exit, so their hold is shorter:
+primary 5 candles, neighbours 3 and 10 (``HOLDS_FAST``). They are TUNED VARIANTS (selection bias: a fast setting is picked because it is
+expected to react sooner), so every one of their tries is counted in the library's Holm / BH like any row, and their titles say so.
+``lead_bars`` measures how much earlier a fast variant fires than its baseline on the same series.
+
 Lines are cells: ``<timeframe>|<side>|<market type>`` (``CELL_FIELDS``), so every (rule, timeframe, side, market type) gets n, win %, after-cost
 mean, t and its tier from the library, with Holm over every try the library counts.
 """
@@ -44,6 +52,8 @@ TIMEFRAMES = tuple(f"{m}m" for m in INTRADAY_MINUTES) + (DAY,)
 SIDES = {1: "long", -1: "short"}
 MARKET_TYPES = ("TREND_UP", "RANGE", "TREND_DOWN")
 HOLDS = {rr.PRIMARY: 10, "hold 5": 5, "hold 20": 20}   # candles of the signal timeframe
+HOLDS_FAST = {rr.PRIMARY: 5, "hold 3": 3, "hold 10": 10}   # the fast variants: earlier entry, earlier exit
+LEAD_WINDOW = 20   # a baseline signal's fast lead is looked for at most this many candles back
 CELL_FIELDS = ("timeframe", "side", "market_type")
 SIGNALS = ("level", "cross")
 
@@ -85,6 +95,9 @@ def series(spec: str, bars) -> list:
 def check_row(row: dict) -> None:
     """A row's params are a known rule (``research_rules check`` calls it for every row of this detector): ValueError otherwise."""
     params = row["params"]
+    fast = str(row.get("detector", "")).rsplit(":", 1)[-1] in ("research_rule_fast", "research_rule_fast_day")
+    if fast != bool(row.get("baseline")):
+        raise ValueError("a FAST variant (research_rule_fast / research_rule_fast_day) names its textbook ``baseline`` row, and only it does")
     kind = params.get("signal")
     if kind not in SIGNALS:
         raise ValueError(f"signal must be one of {SIGNALS}, got {kind!r}")
@@ -131,7 +144,28 @@ def _session(bar) -> date:
     return bar.session
 
 
-def trades(inp: rr.RuleInput, timeframe: str, bars) -> list[dict]:
+def lead_bars(fast: dict, baseline: dict, bars) -> list[int]:
+    """For every baseline signal: how many candles earlier the fast rule fired on the same side (0 = the same candle), its latest same-side
+    signal at or before the baseline's, after the baseline's previous same-side signal and at most ``LEAD_WINDOW`` candles back. A baseline
+    signal with no such fast signal has no lead (left out)."""
+    quick = signals(fast, bars)
+    out, previous = [], {1: -1, -1: -1}
+    for i, side in signals(baseline, bars):
+        found = [j for j, s in quick if s == side and previous[side] < j <= i and i - j <= LEAD_WINDOW]
+        if found:
+            out.append(i - found[-1])
+        previous[side] = i
+    return out
+
+
+def median_lead(fast: dict, baseline: dict, bars) -> float | None:
+    """The median of ``lead_bars``; None when no baseline signal has a fast lead."""
+    from statistics import median
+    leads = lead_bars(fast, baseline, bars)
+    return float(median(leads)) if leads else None
+
+
+def trades(inp: rr.RuleInput, timeframe: str, bars, holds: dict = HOLDS) -> list[dict]:
     """Every signal on ``bars`` (one timeframe) as events of every wanted reading, labelled with the market type at the signal day."""
     out = []
     for i, side in signals(inp.params, bars):
@@ -143,7 +177,7 @@ def trades(inp: rr.RuleInput, timeframe: str, bars) -> list[dict]:
             continue
         line = f"{timeframe}|{SIDES[side]}|{kind}"
         level = float(bars[i].close)
-        for reading, hold in HOLDS.items():
+        for reading, hold in holds.items():
             if not inp.wants(reading):
                 continue
             if i + 1 >= len(bars):
@@ -172,13 +206,17 @@ def _intraday(inp: rr.RuleInput) -> dict[str, list]:
     return out
 
 
-def research_rule(inp: rr.RuleInput) -> list[dict]:
-    """Every timeframe (5 to 60 minutes from the 5-minute bars, and day candles) of the row's rule, both sides, split by market type."""
+def _all_timeframes(inp: rr.RuleInput, holds: dict) -> list[dict]:
     out = []
     for timeframe, bars in _intraday(inp).items():
-        out += trades(inp, timeframe, bars)
-    out += trades(inp, DAY, inp.daily)
+        out += trades(inp, timeframe, bars, holds)
+    out += trades(inp, DAY, inp.daily, holds)
     return out
+
+
+def research_rule(inp: rr.RuleInput) -> list[dict]:
+    """Every timeframe (5 to 60 minutes from the 5-minute bars, and day candles) of the row's rule, both sides, split by market type."""
+    return _all_timeframes(inp, HOLDS)
 
 
 def research_rule_day(inp: rr.RuleInput) -> list[dict]:
@@ -186,11 +224,21 @@ def research_rule_day(inp: rr.RuleInput) -> list[dict]:
     return trades(inp, DAY, inp.daily)
 
 
-def _tries(timeframes) -> list[tuple[str, str]]:
-    return [(f"{tf}|{side}|{kind}", reading) for tf in timeframes for side in SIDES.values() for kind in MARKET_TYPES for reading in HOLDS]
+def research_rule_fast(inp: rr.RuleInput) -> list[dict]:
+    """A FAST variant on every timeframe: as ``research_rule`` with the short hold (``HOLDS_FAST``)."""
+    return _all_timeframes(inp, HOLDS_FAST)
 
 
-research_rule.tries = _tries(TIMEFRAMES)
-research_rule.cell_fields = CELL_FIELDS
-research_rule_day.tries = _tries((DAY,))
-research_rule_day.cell_fields = CELL_FIELDS
+def research_rule_fast_day(inp: rr.RuleInput) -> list[dict]:
+    """A FAST variant on day candles only (the F&O stock rows), with the short hold."""
+    return trades(inp, DAY, inp.daily, HOLDS_FAST)
+
+
+def _tries(timeframes, holds: dict = HOLDS) -> list[tuple[str, str]]:
+    return [(f"{tf}|{side}|{kind}", reading) for tf in timeframes for side in SIDES.values() for kind in MARKET_TYPES for reading in holds]
+
+
+for _fn, _timeframes, _holds in ((research_rule, TIMEFRAMES, HOLDS), (research_rule_day, (DAY,), HOLDS),
+                                 (research_rule_fast, TIMEFRAMES, HOLDS_FAST), (research_rule_fast_day, (DAY,), HOLDS_FAST)):
+    _fn.tries = _tries(_timeframes, _holds)
+    _fn.cell_fields = CELL_FIELDS
