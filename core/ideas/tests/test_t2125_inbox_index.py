@@ -10,6 +10,7 @@ from __future__ import annotations
 import sqlite3
 
 from ideas.inbox import Inbox
+from shared.observability import sqlite_pool
 
 
 def _plan(conn: sqlite3.Connection, sql: str) -> str:
@@ -25,9 +26,11 @@ def _captured(monkeypatch, call) -> str:
         conn.set_trace_callback(seen.append)
         return conn
 
+    sqlite_pool.close_all()   # T-2930: the inbox reads on the thread's pooled connection; reopen it traced
     monkeypatch.setattr(sqlite3, "connect", connect)
     call()
     monkeypatch.setattr(sqlite3, "connect", real)
+    sqlite_pool.close_all()
     # T-2195: the rows come as one JSON row (ideas.sqlite_rows.rows_at_once); its inner read is planned with it
     found = [s for s in seen if s.startswith("SELECT json_group_array(json_array(_n,") and " FROM notification_inbox" in s]
     assert len(found) == 1, seen

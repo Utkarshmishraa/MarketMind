@@ -9,6 +9,7 @@ import sqlite3
 from collections import Counter
 
 from ideas.inbox import Inbox
+from shared.observability import sqlite_pool
 
 STATUSES = ("PENDING_APPROVAL", "ALERT_ONLY", "APPROVED", "LAPSED", "INFO_ONLY")
 
@@ -38,11 +39,13 @@ def _captured(monkeypatch, call):
         conn.set_trace_callback(seen.append)
         return conn
 
+    sqlite_pool.close_all()   # T-2930: the inbox reads on the thread's pooled connection; reopen it traced
     monkeypatch.setattr(sqlite3, "connect", connect)
     try:
         out = call()
     finally:
         monkeypatch.setattr(sqlite3, "connect", real)
+        sqlite_pool.close_all()
     # T-2195: the grouped read is wrapped in one json_group_object row (ideas.sqlite_rows); the plan is the same query's
     found = [s for s in seen if "SELECT status, COUNT(*)" in s]
     assert len(found) == 1, seen
