@@ -121,6 +121,9 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/mia && nice -n 10 python -m back
 # Add a rule: pre-register it, give its study tool a research_rule(inp) function with a `tries` list (backtest/research_rules.py RuleInput, event()),
 # then add ONE row to core/backtest/studies/research_rules.yaml (status NOT CERTIFIED). Tests: core/backtest/tests/test_t3231_research_rules.py,
 # web Vitest file tests/t3231-research-rules.test.jsx
+# T-3249 oscillator and crossover rows (OSC_* / XO_*, one detector backtest/tools/oscillator_rules.py, the rule in the row's params): each line is a
+# cell timeframe | side | market type; latest.json lists them as market_cells. Estimated on a 10-year synthetic copy (8 Nov): first development
+# ~15 min for all 22 rows (one night), then ~5 min a night forward. Tests (WSL, from core): pytest backtest/tests -k oscillator
 ```
 
 ## Backfill never-recorded 1-minute bars from Kite history (T-3187)
