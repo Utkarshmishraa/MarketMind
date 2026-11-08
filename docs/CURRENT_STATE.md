@@ -11,7 +11,7 @@
 | ai | `332aaca3` | 8 Nov 12:49 IST | deploy/gate of 332aaca3, check passed |
 | broker | `332aaca3` | 8 Nov 12:49 IST | deploy/gate of 332aaca3, check passed |
 | collector | `89e64232` | 8 Nov 10:55 IST | deploy collector 89e64232, check passed |
-| ideas | `332aaca3` | 8 Nov 12:49 IST | deploy/gate of 332aaca3, check passed |
+| ideas | `066c67bb` | 8 Nov 14:39 IST | hotfix of 066c67bb, check passed |
 | jobs | `332aaca3` | 8 Nov 12:49 IST | deploy/gate of 332aaca3, check passed |
 | market-data | `332aaca3` | 8 Nov 12:49 IST | deploy/gate of 332aaca3, check passed |
 | trades | `332aaca3` | 8 Nov 12:49 IST | deploy/gate of 332aaca3, check passed |
@@ -19,11 +19,11 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 8 Nov 12:49 IST · `332aaca3` · deployed, check passed · T-3249, T-3251, T-3252
+- 8 Nov 14:39 IST · `066c67bb` · hotfix: ideas, check passed · ideas at 066c67bb; no ticket names this commit
+- 8 Nov 12:49 IST · `332aaca3` · deployed, check passed · T-3249, T-3251, T-3252, T-3259
 - 8 Nov 10:55 IST · `89e64232` · collector deployed, check passed · T-2988, T-3112, T-3124, T-3128, T-3248
 - 8 Nov 10:12 IST · `e4e04875` · deployed (web), check passed · web at e4e04875; no ticket names this commit
 - 8 Nov 10:10 IST · `e4e04875` · deployed (ideas), check passed · T-2930, T-3052, T-3054, T-3055, T-3075
-- 8 Nov 09:44 IST · `908afe37` · deployed, check passed · T-3243, T-3244
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (102):
@@ -55,10 +55,11 @@
 - T-2646 P1 (todo): Mandate W4: two-layer backtest - Layer A underlying edge (direction, MAE/MFE, hit by horizon, target-before-s…
 - … and 77 more (Development page)
 
-**Waits on the owner** (2; the Development page's Needs you rule):
+**Waits on the owner** (3; the Development page's Needs you rule):
 
 - T-3109 (in review): News story briefing by local RAG (owner 6 Nov): per story what is known from all its reports, related earlier…
 - T-3212 (todo): One pre-registered holdout: 15:15 close entry, and volume 3x plus day and week up plus daily EMA 20 pullback
+- T-3259 (in review): Special sessions: the Desk says 'no setups today yet' for index options when the staged lane deliberately doe…
 
 **In-session checks pending** (52; open tickets whose notes say Monday or in session):
 
