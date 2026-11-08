@@ -49,7 +49,8 @@ def test_repeated_store_and_inbox_reads_on_one_thread_open_one_connection(tmp_pa
             store.inbox.pending_by_segment()
             store.inbox.get("missing")
             store.ideas(limit=50)
-        result["opened"] = list(opened)
+        # this store's file only: a background thread left by another test may open its own database meanwhile
+        result["opened"] = [path for path in opened if path == str(store.database_path)]
     worker = threading.Thread(target=reads)
     worker.start()
     worker.join()
