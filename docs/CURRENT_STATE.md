@@ -26,7 +26,7 @@
 - 8 Nov 10:12 IST · `e4e04875` · deployed (web), check passed · web at e4e04875; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (103):
+**Open P0/P1 tickets** (104):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -53,7 +53,7 @@
 - T-2302 P1 (blocked): KT-1 Handover (owner 29 Oct, end-of-project task): the owner runs MarketMind independently - one guided walkt…
 - T-2404 P1 (in review): Target-reached alert arrived 20 min late: POWERGRID 265CE 'T1 reached' shown at 11:02 marked 'LATE: the event…
 - T-2642 P1 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
-- … and 78 more (Development page)
+- … and 79 more (Development page)
 
 **Waits on the owner** (3; the Development page's Needs you rule):
 
