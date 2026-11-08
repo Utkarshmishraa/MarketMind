@@ -160,25 +160,3 @@ def test_hot_symbols_quote_the_index_by_its_kite_name(tmp_path, monkeypatch):
 
 
 # ── T-540 desk line covers BANKNIFTY ────────────────────────────────────────────────────────────────────────────────
-
-def test_desk_line_names_banknifty_and_says_nothing_when_banknifty_broke_out():
-    from ideas import desk_watch as dw
-    from ideas.tests.test_desk_watch import NOW_1215, _bars, _prev
-    nifty = dw.index_why_none(_prev(), _bars((22400, 22302, 22350)), NOW_1215)
-    bank_inside = dw.index_why_none(_prev(51000, 50000), _bars((50800, 50200, 50500)), NOW_1215, symbol="BANKNIFTY")
-    both = dw.combine_index_why_none([nifty, bank_inside])
-    assert both["state"] == "INSIDE"
-    assert both["text"].startswith("No index idea today: NIFTY inside yesterday's range")
-    assert "; BANKNIFTY inside yesterday's range (high 50,800 vs trigger 51,000; low 50,200 vs 50,000)" in both["text"]
-    # 9 Oct: BANKNIFTY broke its previous-day high (09:32) -> "no index idea today" would be false: no line
-    bank_broke = dw.index_why_none(_prev(51000, 50000), _bars((51200, 50900, 51150)), NOW_1215, symbol="BANKNIFTY")
-    assert bank_broke["state"] == "BROKEN"
-    out = dw.combine_index_why_none([nifty, bank_broke])
-    assert out["text"] is None and out["state"] == "BROKEN" and out["symbol"] == "BANKNIFTY"
-    idea = dw.index_why_none(_prev(51000, 50000), [], NOW_1215, index_ideas=1, symbol="BANKNIFTY")
-    assert dw.combine_index_why_none([nifty, idea])["text"] is None
-    # BANKNIFTY levels not loaded (no idea either): the NIFTY line stays, BANKNIFTY is left out of it
-    missing = dw.index_why_none(None, [], NOW_1215, symbol="BANKNIFTY")
-    assert dw.combine_index_why_none([nifty, missing])["text"] == nifty["text"]
-    # one index only: the T-540 payload exactly
-    assert {k: v for k, v in dw.combine_index_why_none([nifty]).items() if k != "indices"} == nifty

@@ -108,10 +108,6 @@ Owner, 2 Nov night: Codex works this list until Claude is back (Wed 4 Nov night)
 
 **P2: plain words on screen (service names and ticket ids)**
 
-1. **R11-01** (T-1932) Desk tour Back / Next / Skip are 36-39 x 19 px on a phone. Files: `core/web/components/desk/DeskKeys.jsx`
-   (+ its CSS module rule). Acceptance: at 360x780 each visible tour control has a hit box >= 44x44 CSS px; tour flow and
-   words unchanged. Old test-only commit `11f0e44c` (branch deleted) shows the assertion. Test: targeted Playwright
-   `tests/e2e/t1607-react-desk-keys.spec.ts` (off-market only).
 2. **R11-02** Trades: "Trade Tracker" on the manual journal. Files: `core/web/components/ManualTradeJournal.jsx`. Acceptance:
    no "Tracker" in any visible string, title or error (lines ~40, 48, 83, 115, 136, 304); same meaning in plain words.
    Test: VT a new `tests/r11-trades-plain-names.test.js` that reads the file's string literals and fails on

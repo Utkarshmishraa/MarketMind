@@ -81,8 +81,13 @@ def test_t2198_the_warm_reads_are_the_desks_own_reads():
     view = (DESK_SOURCES.parents[2] / "components" / "desk" / "desk-view-model.js").read_text(encoding="utf-8")
     path = re.search(r"DESK_VIEW_PATH = '([^']+)'", view).group(1)
     assert startup_warm.DESK_READS[0] == ("desk_view", path)
-    for name, path in startup_warm.DESK_READS[1:]:
-        assert path.removeprefix("/api/ideas") in desk, f"{name}: {path} is not a page read"
+    web = DESK_SOURCES.parents[2]
+    code = "\n".join(p.read_text(encoding="utf-8") for d in ("components", "hooks", "lib")
+                     for p in (web / d).rglob("*") if p.suffix in (".js", ".jsx", ".ts", ".tsx"))
+    for name, path in startup_warm.DESK_READS[1:]:   # each is still read by a page (the shared table or a page's own code)
+        bare = path.split("?")[0]
+        assert path.removeprefix("/api/ideas") in desk or bare in code or bare.removeprefix("/api/ideas") in code, \
+            f"{name}: {path} is not a page read"
 
 
 def test_t2361_the_backtesting_families_read_is_warmed_at_start_up_as_its_page_asks():

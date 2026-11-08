@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import inspect
 
-from ideas import desk_watch_router
 from ideas.tests.test_t236_session_outcomes import ACT, DAY, T1, WATCH, make, store
 
 
@@ -29,9 +28,3 @@ def test_count_ideas_matches_the_decoded_count_and_leaves_out_withdrawn_quaranti
     assert s.count_ideas(iso, {"banknifty"}, ("WITHDRAWN",)) == 1
     assert s.count_ideas(iso, set(), ("WITHDRAWN",)) == 0
 
-
-def test_the_watch_route_no_longer_decodes_the_days_ideas():
-    src = inspect.getsource(desk_watch_router.build_router)
-    assert "idea_store.ideas(" not in src and "count_ideas(" in src
-    # the contract chooser over every reading runs in a worker thread (it ran on the event loop)
-    assert "asyncio.to_thread(dw.contract_with_hysteresis" in src and "= dw.contract_with_hysteresis(" not in src

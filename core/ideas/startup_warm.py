@@ -28,11 +28,9 @@ from __future__ import annotations
 # (name, path): the Desk / Dashboard page load's reads, exactly as the pages ask for them (same query, so the same
 # cache key). T-3266: the Desk is one read (desk_view, core/web/components/desk/desk-view-model.js DESK_VIEW_PATH; it
 # builds the monitor once too); the old Desk's own reads (desk/watch, observed signals, session outcomes, picks, list
-# config) are no longer read on any page load and are not warmed. The rest are still read by the Charts Desk list
-# (monitor view=desk, ideas, history), the Dashboard (plan), the shell (acks, alert history) and Trades (budget), all in
-# lib/desk-logic/desk-sources.js SOURCES. T-2985 (ideas restart p95 4.7 s; slow list 5 Nov: alerts/history p95 1.5 s,
-# risk-budget 0.6 s): the alert history is warmed too. Its loader adds today's IST date (?date=); without one the route
-# answers today's IST day (alert_history.parse_day), the same day, so the warm makes the day's first sync.
+# config, alert history, risk budget) are deleted or no longer read on a page load and are not warmed. The rest are
+# read by the Charts Desk list (monitor view=desk, ideas, history), the Dashboard (plan) and the shell (acks);
+# core/ideas/tests/test_t2198_startup_warm.py checks each against the web code that reads it.
 DESK_READS: tuple[tuple[str, str], ...] = (
     ("desk_view", "/api/ideas/desk/view"),
     ("monitor", "/api/ideas/monitor?mode=live&view=desk"),
@@ -40,8 +38,6 @@ DESK_READS: tuple[tuple[str, str], ...] = (
     ("history", "/api/ideas/inbox?mode=live&limit=200&view=history"),
     ("plan", "/api/ideas/premarket-plan"),
     ("acks", "/api/ideas/alerts/acks"),
-    ("alert_history", "/api/ideas/alerts/history"),
-    ("budget", "/api/ideas/risk-budget"),
 )
 # T-2361 (perf probe 30 Oct 06:01: /backtesting settled 4.1 s; backtest/families 3.5-8.3 s on the first read after a
 # start, 23 ms kept): other pages' slow first reads, exactly as their client asks (core/web/lib/api-client.js). The

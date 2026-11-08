@@ -183,33 +183,3 @@ def test_assemble_labels_ideas_and_marks_insight_kite_derived():
     assert out["pre_break_notice"]["kind"] == "PRE_WEEKEND"
     assert "never approves" in out["label_note"]
 
-
-def test_router_is_read_only_and_answers(tmp_path):
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    from ideas.nifty_context_router import build_router
-
-    class Repo:
-        def latest_nifty_context(self):   # T-2144: the recorded context
-            return _ctx("BEARISH")
-
-    class Store:
-        def ideas(self, **kw):
-            return [_idea("PE", session=datetime.now(IST).date().isoformat())]
-
-    class Insight:
-        def answered(self, symbol):
-            return False
-
-        async def get(self, symbol, wait=True):
-            return {"available": False, "reason": "INSIGHT_UNREACHABLE"}
-
-    app = FastAPI()
-    app.include_router(build_router(Repo(), Store(), make_settings(tmp_path / "r.db"), Insight()))
-    client = TestClient(app)
-    body = client.get("/api/ideas/nifty-context").json()
-    assert body["kind"] == nc.KIND and body["staged_nifty_ideas"][0]["context"]["agreement"] == "AGREES"
-    assert body["insight"]["available"] is False
-    assert client.post("/api/ideas/nifty-context").status_code == 405
-
-

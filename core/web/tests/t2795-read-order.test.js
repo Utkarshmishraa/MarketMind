@@ -107,9 +107,9 @@ describe('T-2795 the browser read order', () => {
     };
     expect([...FIRST_PATHS].sort()).toEqual([SWITCHES_PATH, browserPath('sessionMode'), CONFIG_CONTEXT_PATH, SHELL_MACHINE_PATH,
       browserPath('sessionToday'), SHELL_HEALTH_PATH, QUERY_KEYS.marketIndices[1], TEST_MODE_PATH].sort());
-    expect(LATER_PATHS).toEqual(expect.arrayContaining(['/api/ideas/family-evidence', '/api/ideas/nifty-context',
-      '/api/ideas/alerts/history', '/api/ideas/session-outcomes']));
-    expect(laneOf('http://127.0.0.1:4000/api/ideas/alerts/history?date=2026-11-05')).toBe('later');
+    // T-3266: the old Desk's low-priority panels (NIFTY card, family evidence, alert history, session outcomes) are gone
+    expect(LATER_PATHS).toEqual([]);
+    expect(laneOf('http://127.0.0.1:4000/api/ideas/alerts/history?date=2026-11-05')).toBe('normal');
     expect(laneOf('/api/ideas/session/mode')).toBe('first');
     expect(laneOf(`/api/ideas${deskSources.SOURCES.ideas.url.slice('/api/ideas'.length)}`)).toBe('normal');
   });

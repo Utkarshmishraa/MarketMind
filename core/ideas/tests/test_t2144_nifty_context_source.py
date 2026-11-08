@@ -253,19 +253,3 @@ def test_retired_engine_modules_are_gone():
         spec = importlib.util.find_spec(f"orchestrator.{name}")
         assert spec is None or spec.origin is None, name   # a leftover __pycache__ folder is not code
 
-
-def test_paper_replay_and_desk_watch_read_the_recorded_contexts(tmp_path):
-    from datetime import date
-
-    from ideas import paper_replay
-    from ideas.desk_watch_router import _History
-    repo = Repository(tmp_path / "decisions.db")
-    repo.initialize()
-    first = {"kind": nc.KIND, "as_of": "2026-10-14T04:00:00+00:00", "summary": {"bias": "BEARISH"}}
-    second = {"kind": nc.KIND, "as_of": "2026-10-14T04:05:00+00:00", "summary": {"bias": "BULLISH"}}
-    repo.save_nifty_context(second)
-    repo.save_nifty_context(first)
-    timeline, status = paper_replay.context_timeline(tmp_path / "decisions.db")(date(2026, 10, 14))
-    assert status == "OK" and [c for _, c in timeline] == [first, second]
-    assert paper_replay.context_timeline(tmp_path / "decisions.db")(date(2026, 10, 15))[1].startswith("UNAVAILABLE")
-    assert sorted(c["as_of"] for c in _History().update(repo, date(2026, 10, 14))) == [first["as_of"], second["as_of"]]

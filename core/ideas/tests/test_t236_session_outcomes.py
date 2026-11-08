@@ -10,7 +10,6 @@ from ideas import session_outcomes as so
 from ideas.ideas.lifecycle import Idea
 from ideas.ideas.series import IST
 from ideas.ideas.store import IdeaStore
-from ideas.session_outcomes_router import build_router
 from option_charges import load_costs
 
 DAY = date(2026, 10, 6)
@@ -190,33 +189,9 @@ def test_outcome_row_fields_are_used_when_present(tmp_path):
     assert row["gates"]["risk"]["verdict"] == "PASS" and row["minutes_to_outcome"] == 10.0
 
 
-def test_endpoint_default_date_bad_date_and_failure(tmp_path):
-    s = store(tmp_path)
-    s.save_ideas([make("A", [ACT, T1], "ACTIVE")])
-    app = FastAPI()
-    app.include_router(build_router(s))
-    client = TestClient(app)
-    body = client.get("/api/ideas/session-outcomes", params={"date": "2026-10-06"}).json()
-    assert body["schema"] == so.SCHEMA and body["items"][0]["idea_id"] == "A"
-    default = client.get("/api/ideas/session-outcomes").json()
-    assert default["session"] == so.today_ist().isoformat()
-    assert client.get("/api/ideas/session-outcomes", params={"date": "nope"}).status_code == 422
-
-    class Broken:
-        mode = "LIVE"
-
-        def ideas(self, **kw):
-            raise RuntimeError("secret detail")
-
-    broken = FastAPI()
-    broken.include_router(build_router(Broken()))
-    res = TestClient(broken).get("/api/ideas/session-outcomes")
-    assert res.status_code == 503 and "secret" not in res.text
-
-
 def test_module_has_no_order_calls_or_writes():
     from pathlib import Path
-    for name in ("session_outcomes.py", "session_outcomes_router.py"):
+    for name in ("session_outcomes.py", "session_outcomes_inputs.py"):
         text = (Path(so.__file__).parent / name).read_text(encoding="utf-8")
         for banned in ("place_order", "modify_order", "cancel_order", "INSERT", "UPDATE ", "DELETE"):
             assert banned not in text, (name, banned)

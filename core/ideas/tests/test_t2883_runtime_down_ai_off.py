@@ -14,8 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import ai_state
-from ideas import aiad_text, desk_ai_router, loopback_url
-from ideas.tests.test_desk_ai_router import Repo, Store
+from ideas import aiad_text, loopback_url
 
 REQ = httpx.Request("POST", "http://ai:8766/v1/intelligence/analyze")
 RAW = ("generation unavailable: no installed local model with the required capabilities (text); "
@@ -46,11 +45,3 @@ def test_no_model_fitting_with_the_runtime_up_is_still_a_failure(monkeypatch):
         asyncio.run(aiad_text.answer("why?", {"idea": {}}, "desk_explain"))
     assert str(err.value).startswith("generation unavailable: no installed local model")
 
-
-def test_the_desk_note_carries_ai_off_when_the_runtime_is_down(monkeypatch):
-    _aiad_answers(monkeypatch, {"purpose": "desk_explain", "runtime": "NO_RUNTIME"})
-    app = FastAPI()
-    app.include_router(desk_ai_router.build_router(Repo(), Store(), None, inline_wait_s=2.0))
-    body = TestClient(app).get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"}).json()
-    assert body == {"available": False, "reason": "AI is off: start it on System", "label": desk_ai_router.LABEL,
-                    "ai_off": True}

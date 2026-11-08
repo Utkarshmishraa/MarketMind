@@ -85,7 +85,7 @@ describe('T-2551 the one glossary', () => {
     const model = fs.readFileSync(path.join(ROOT, 'lib/desk-logic/desk-model.js'), 'utf8');
     expect(model).not.toMatch(/LOCAL_GLOSSARY/);
     const {glossaryEntry, glossaryFor} = await import('../lib/glossary.js');
-    expect(glossaryFor('desk').length).toBeGreaterThan(10);
+    expect(glossaryFor('desk').length).toBeGreaterThan(4);   // T-3266: the row words the shared row model names
     // the chip why-lines name glossary entries by id
     const ids = [...model.matchAll(/^\s+(?:'[^']+'|\w+): \['[^\n]*', '[^\n]*', '([\w-]+)'\],$/gm)].map(m => m[1]);
     expect(ids.length).toBeGreaterThan(5);

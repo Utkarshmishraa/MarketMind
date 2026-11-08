@@ -23,7 +23,6 @@ from backtest.core.data import Cache
 from ideas import clock as clk
 from ideas import day_review as dr
 from ideas import day_review_router
-from ideas import session_outcomes_router as sor
 from ideas.tests.test_t1594_day_review import AFTER_CLOSE, NEXT_0915, ist, session, stores  # noqa: F401
 from ideas.tests.test_t236_session_outcomes import DAY
 from ideas.tests.test_t2891_settled_session_reads import _stamps, counting_build

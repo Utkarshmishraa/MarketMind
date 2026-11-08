@@ -13,7 +13,6 @@ from ideas import observed_signals as ob
 from ideas.ideas.series import Bar as IdeaBar
 from ideas.ideas.store import IdeaStore
 from ideas.observed_signals import IST, Bar, ObservedSignals
-from ideas.observed_signals_router import build_router
 from ideas.signal_router import _SCHEMA
 from ideas.tests.test_t333_observed_signals import EXIT_AT, Feed, add, run_app
 
@@ -157,23 +156,3 @@ def test_hit_rate_counts_every_session_with_n():
     assert rate["mean_r_at_1r"] == -0.5 and rate["note"] is None
     assert ob.hit_rate([])["rate"] is None
 
-
-def test_endpoint_uses_the_apps_ideas_service_bars(live):
-    add(live, "ep000001")
-    calls = []
-
-    class Cache:
-        def bars(self, token, interval, start):
-            return []
-
-    async def history(token, interval, start, end, urgent=True, deadline=None):
-        calls.append((token, interval, urgent))
-        return [IdeaBar(T0 + timedelta(minutes=m), 100.0, 100.1, 99.9, 100.0, 0) for m in range(250)]
-
-    app = FastAPI()
-    app.state.ideas_service = SimpleNamespace(cache=Cache(), _history=history)
-    feed = Feed(AFTER)
-    app.include_router(build_router(live, clock=lambda: feed.now, ltp_fetch=feed.fetch))
-    body = run_app(app, "GET", "/api/ideas/observed-signals").json()
-    assert calls == [(256265, "1m", False)]
-    assert body["signals"][0]["outcome"]["first_event"] == "TIME" and body["observed_hit_rate"]["session"]["n"] == 1

@@ -69,61 +69,18 @@ let t612 = false;
 // T-652: /__fixture/t652?on=1 adds a bearish option idea as the engine posts it: a PE contract with payload side SELL (= BUY PE,
 // T-049: every engine option idea is a long option). SIMULATED.
 let t652 = false;
-// T-1220: /__fixture/t1220?on=1 adds the "Options to watch" block (desk_watch.tracking_list shape, SIMULATED): one row per
-// state group; &window=closed answers the watchlist as outside its window (the panel then lists the tracked rows only)
-let t1220 = false, t1220Closed = false;
-const trackingBlock = () => ({title: 'Options to watch', available: true, information_only: true, source: 'staged ideas engine (idea store); read-only', as_of: iso(0),
-  counts: {waiting: 2, triggered: 1, ended: 1}, empty: null, rows: [
-    {key: 'tr:a1', idea_id: 'a1', symbol: 'NIFTY', contract: 'SIMULATED NIFTY 28 OCT 25200 CE', side: 'CE', state: 'APPROACHING', group: 'waiting', level: 25200, waits_for: 'NIFTY above 25,200 (previous-day high)', event: 'APPROACHING', since: '11:20', at: iso(10), age_seconds: 600, source: 'staged engine · APPROACHING · kite', watch_only: false},
-    {key: 'tr:w1', idea_id: 'w1', symbol: 'SIMVBL', contract: 'SIMULATED SIMVBL 28 OCT 420 PE', side: 'PE', state: 'WATCHING', group: 'waiting', level: 431.25, waits_for: 'SIMVBL below ₹431.25 (previous-day low)', event: 'WATCHLIST', since: '09:58', at: iso(92), age_seconds: 5520, source: 'staged engine · WATCHLIST · kite', watch_only: false},
-    {key: 'tr:t1', idea_id: 't1', symbol: 'SIMHUL', contract: 'SIMULATED SIMHUL 28 OCT 1860 PE', side: 'PE', state: 'TRIGGERED', group: 'triggered', level: 31.5, waits_for: 'entry ₹31.50 traded · open', event: 'ACTIVATED', since: '10:24', at: iso(66), age_seconds: 3960, source: 'staged engine · ACTIVATED · kite', watch_only: false},
-    {key: 'tr:x1', idea_id: 'x1', symbol: 'SIMBJF', contract: 'SIMULATED SIMBJF 28 OCT 1720 PE', side: 'PE', state: 'ENTRY NOT TRIGGERED', group: 'ended', level: 20, waits_for: 'entry ₹20.00 did not trade before the cut-off', event: 'IDEA_EXPIRED', since: '11:00', at: iso(30), age_seconds: 1800, source: 'staged engine · IDEA_EXPIRED · kite', watch_only: false}]});
 // T-589: /__fixture/t589?on=1 makes the after-close inputs old, as they are at 16:30: the NIFTY context 47 min old and flagged
 // stale by the server, every position quote stale (2,800 s). /__fixture/session?closes=<s>&label=<text> sets the session
 // countdown and the server label (the last 30 min, the closing auction). SIMULATED.
 let t589 = false, sessionCloses = null, sessionLabel = null;
-// T-870 / T-872: q:25100 is a staged breakout idea (its shadow backtest-gate verdict names the family, as backtest_gate.py
-// evaluate does); GET /api/ideas/family-evidence answers in the family_evidence.py shape with SIMULATED study
-// numbers. /__fixture/familyevidence?mode=fail makes it 503 (the Desk then says "Measured: unavailable").
-let familyEvidenceMode = 'ok';
 const stagedIdea = item => ({...item, payload: {...item.payload, backtest_gate: {verdict: 'N/A', code: 'SIMULATED', mode: 'shadow', family: 'STAGED_BREAKOUT'}}});
-const feEdge = (group, label, measure, ns, ci, n, sessions, dev) => ({group, group_label: label, measure_name: 'underlying T1 before stop (live rules, B0)', no_skill_basis: 'timed driftless walk with the same distances (SIMULATED)',
-  verdict: ci[1] + 0.005 < ns ? 'BELOW_CHANCE' : ci[0] - 0.005 > ns ? 'ABOVE_CHANCE' : 'AT_CHANCE', verdict_reason: 'SIMULATED (symmetric 95 % interval rule)', measure, no_skill_rate: ns, ci, ci_rounding: 0.005, n, sessions, split: 'held_out', layer: 'MODELLED', as_of: '2026-10-16',
-  source: 'SIMULATED fixture study', study: 'SIMULATED', variant: 'B0', development: dev, history: []});
-const familyEvidence = () => ({never_a_gate: true, min_n: 30, basis_file: 'core/config/family_basis.yaml', note: 'SIMULATED fixture',
-  verdict_rule: 'SIMULATED: below only when the 95 % interval is under the no-skill rate, above only when it is over it; else no edge shown.',
-  families: {STAGED_BREAKOUT: {family: 'STAGED_BREAKOUT', label: 'Staged option breakout (CE)', basis: 'rules fitted to 15 alerts of an external app', source: 'core/config/ideas.yaml staged (SIMULATED)',
-    status: 'MEASURED_BELOW_CHANCE', primary_group: 'stock',
-    edge: feEdge('STOCK_CE', 'stock CE entries', 0.559, 0.603, [0.53, 0.59], null, 8, {verdict: 'BELOW_CHANCE', measure: 0.538, no_skill_rate: 0.593, ci: [0.50, 0.57], n: null, sessions: 25, split: 'development', layer: 'MODELLED', as_of: '2026-10-16'}),
-    groups: {stock: feEdge('STOCK_CE', 'stock CE entries', 0.559, 0.603, [0.53, 0.59], null, 8, null), NIFTY: feEdge('NIFTY', 'NIFTY staged entries (CE and PE together)', 0.464, 0.519, [0.43, 0.50], 690, 121, null)}}}});
 const paperIdea = () => ({idea_id: 'i-paper', status: 'CLOSED', symbol: 'NIFTY', kind: 'OPTION', segment: 'FNO', entry: 100, stop: 80, targets: [130], contract: contract('NIFTY26OCTPAPERCE', 'CE', {display_name: 'NIFTY OCT 25050 CE'}),
   events: [{type: 'NEW_IDEA', at: iso(45)}, {type: 'TARGET_1_HIT', at: iso(5)}], approval: {inbox_status: 'LAPSED', approved: false, link_state: null}});
 const stockIdea = (id, minAgo, side) => ({event_id: id, status: 'PENDING_APPROVAL', category: 'STOCK_IDEA', segment: 'STOCK', title: `SIMULATED ${id}`, event_at: iso(minAgo), message: `SIMULATED stock idea ${id}`,
   payload: {symbol: `SIM${id}`, event_type: 'NEW_IDEA', side, kind: 'EQUITY', price: 1500, entry: 1500, idea_id: `i-${id}`, detail: {stop: side === 'BUY' ? 1480 : 1520, targets: [side === 'BUY' ? 1540 : 1460], reasons: ['SIMULATED reason'], horizon: side === 'BUY' ? 'FLASH' : 'INTRADAY'}},
   risk_gate: {verdict: 'PASS', checks: []}, sizing, risk_day: riskDay, ...take(minAgo)});
-// T-409 / U1: the NIFTY market-context card (shape of GET /api/ideas/nifty-context, nifty_context.assemble), SIMULATED
-let niftyCtx = 'ok';
 let marketCtx = 'off', marketCtxCalls = 0;   // T-1559 (route below)
 const heldCtx = [];
-const niftyContext = () => ({kind: 'NIFTY_MARKET_CONTEXT', as_of: iso(0.3), information_only: true, entry_alerts: false,
-  source: {state: 'SINGLE_SOURCE', keys: ['ZERODHA'], label: 'Single live source: Kite'},
-  summary: {bias: 'BULLISH', text: 'Trend up, next resistance 25,250.00', close: 25184.3, regime: 'TRENDING_BULLISH', regime_confidence: 'MODERATE', basis: 'live regime of Kite NIFTY 5-minute bars'},
-  levels: {previous_day: {date: '2026-10-07', high: 25230.5, low: 25010.25, close: 25120, basis: 'Kite 5-minute index bars (SIMULATED)'}, opening_range: {high: 25160, low: 25090, minutes: 15, complete: true}, day_open: 25110, nearest_support: 25100, nearest_resistance: 25250, atr_5m: 18.4},
-  integrity: {status: 'PASS', phase: 'CONTINUOUS', failed: [], unavailable: [], source_line: 'Single live source: Kite (Insight is computed from Kite and is not an independent source)',
-    checks: [{name: 'SPOT_FRESH', status: 'PASS', mode: 'blocking', detail: 'Kite NIFTY observation is 3 s old (limit 60 s)'}, {name: 'PARITY_FORWARD', status: 'REPORT_ONLY', mode: 'report', detail: 'band UNCALIBRATED: recorded, never blocks yet'}]},
-  notes: [], age_seconds: 18, stale: false,
-  insight: {available: true, source_label: 'Insight (computed from Kite data: not an independent source)', as_of: iso(0.5), stale: false, oi_support: {strike: 25000}, oi_resistance: {strike: 25300}, pcr: {value: 1.12, band: 'NEUTRAL'}, max_pain: {strike: 25100}},
-  staged_nifty_ideas: [{idea_id: 'i-n1', status: 'ACTIVE', family: 'STAGED_BREAKOUT', side: 'BULLISH', contract: 'SIMULATED NIFTY OCT 25200 CE', carried: false, context: {agreement: 'AGREES', why: 'context bullish, idea bullish'}}],
-  label_note: 'Context label only: it never approves, ranks, gates or sounds an idea (U1).', pre_break_notice: null});
-let watchTick = 0;
-const deskWatch = n => ({as_of: iso(0), information_only: true, entry_alerts: false,
-  bias: {state: 'OK', side: 'CALLS', text: 'NIFTY bias: calls side since 10:05', since_ist: '10:05', why: 'Context, not a signal: the staged ideas are the alert source',
-    constants: {confirm_bars: 3, band_atr: 1, bar_minutes: 5, status: 'UNCALIBRATED'}},
-  rule_contract: {available: true, label: 'Rule-based (UNPROVEN), not advice: the staged ideas engine still decides alerts; check the setup before acting',
-    text: "Rule's contract: SIMULATED NIFTY 13 OCT 25100 CE (weekly)", lot_size: 75, premium: {ltp: 118, age_seconds: 2 + (n % 4)},
-    truth: {verified: true, checks: [{name: 'CONTRACT_LISTED', status: 'PASS', detail: 'SIMULATED'}, {name: 'QUOTE_FRESH', status: 'PASS', detail: 'SIMULATED'}]},
-    risk: {available: true, lot_size: 75, risk_per_lot: 2100, stop: 90, r: 0.35},
-    insight: {label: 'Kite-derived (not independent)', items: [{name: 'PCR', status: 'DISAGREES', value: 'PCR 0.67 call-heavy', why: 'disagrees with calls side'}]}}});
 // T-400 server sizing block (risk_budget.idea_sizing field names), SIMULATED figures
 // T-882 (owner 16 Oct 2026: no personal rules): lots that fit by the Kite cash only; no 1R, no capital cap, no R figures
 const sizing = {fit: 'FITS', lots_that_fit: 43, lots_that_fit_by_risk: null, lots_that_fit_by_cash: 43, lots_that_fit_by_capital: null, binding: ['cash'],
@@ -251,8 +208,6 @@ function handle(req, res) {
   }
   if (p === '/__fixture/dupidea') { dupIdea = u.searchParams.get('on') === '1'; return json(res, {dupIdea}); }
   if (p === '/__fixture/acks') { acks.clear(); return json(res, {acks: 0}); }
-  if (p === '/__fixture/familyevidence') { familyEvidenceMode = u.searchParams.get('mode') || 'ok'; return json(res, {familyEvidenceMode}); }
-  if (p === '/api/ideas/family-evidence') return familyEvidenceMode === 'fail' ? json(res, {detail: 'Family evidence unavailable (SIMULATED)'}, 503) : json(res, familyEvidence());
   if (p === '/__fixture/extra') { extra = u.searchParams.get('on') === '1'; return json(res, {extra}); }
   if (p === '/api/ideas/monitor') {
     tick += 1;
@@ -276,18 +231,7 @@ function handle(req, res) {
     const send = () => (item ? json(res, item) : json(res, {detail: 'Not Found'}, 404));
     return detailMode === 'slow' ? setTimeout(send, 1500) : send();
   }
-  if (p === '/api/ideas/picks') return json(res, {picks: [1, 2, 3, 4, 5].map(s => ({slot: s, symbol: `SIMSTK${s}`, side: 'BUY', status: 'WATCHING', trigger: {kind: '20D_HIGH', level: 100 + s}, levels: {entry: 101 + s, stop: 95, targets: [110]}, distance_pct: 0.4 * s}))});
-  if (p === '/api/ideas/observed-signals') return json(res, {family_status: 'UNPROVEN', counts: {total: 2}, signals: [{signal_id: 'o1', symbol: 'NIFTY', side: 'CE', state: 'RUNNING', triggered_at: iso(40), entry: 25150, stop: 25100, targets: [25200]}]});
   if (p === '/api/ideas/premarket-plan') return json(res, {session: 'SIMULATED', as_of: iso(300), backdrop: {indices: {NIFTY: {spot: 25184.3}}, regime: {canonical: 'TREND_UP', confidence: 'MODERATE'}, india_vix: {value: 12.84}}, calendar: {fno_ban: []}, checklist: [], risk: {words: 'Kite start-of-day cash Rs 300,000. No personal risk percent or daily budget (T-882, SIMULATED)'}, session_plan: sessionPlan()});
-  // 9 Oct 2026: GET /api/ideas/desk/watch (desk_watch_router.py shape), SIMULATED; the row count and ages change on
-  // every call so the CLS loop below proves the fixed-height panel never moves the desk
-  if (p === '/__fixture/t1220') { t1220 = u.searchParams.get('on') === '1'; t1220Closed = u.searchParams.get('window') === 'closed'; return json(res, {t1220, t1220Closed}); }
-  if (p === '/api/ideas/desk/watch') {
-    watchTick += 1;
-    const body = deskWatch(watchTick);
-    if (t1220) { body.tracking = trackingBlock(); if (t1220Closed) body.watchlist = {available: true, shown: false, reason: 'shown 08:00–15:00 IST', rows: []}; }
-    return json(res, body);
-  }
   // T-1559: GET /api/ideas/market-context (market_context.py shape). Default off: no route (404), as before.
   // /__fixture/marketctx?mode=unavailable answers {available: false, NO_OPTION_DATA} at once (KALYANKJIL live, 29 ms);
   // mode=hang never answers (held until the mode changes). marketCtxCalls counts the reads.
@@ -298,9 +242,7 @@ function handle(req, res) {
     return json(res, {symbol: u.searchParams.get('symbol'), available: false, reason: 'NO_OPTION_DATA'});
   }
   if (p === '/__fixture/marketctx-calls') return json(res, {calls: marketCtxCalls});
-  if (p === '/__fixture/niftyctx') { niftyCtx = u.searchParams.get('mode') || 'ok'; return json(res, {niftyCtx}); }
   if (p === '/__fixture/t589') { t589 = u.searchParams.get('on') === '1'; return json(res, {t589}); }
-  if (p === '/api/ideas/nifty-context') return niftyCtx === 'ok' ? json(res, t589 ? {...niftyContext(), as_of: iso(47), age_seconds: 2820, stale: true} : niftyContext()) : json(res, {detail: 'Not Found'}, 404);
   if (p === '/__fixture/session') { sessionMode = u.searchParams.get('mode') || 'LIVE'; sessionCloses = u.searchParams.get('closes') ? Number(u.searchParams.get('closes')) : null; sessionLabel = u.searchParams.get('label'); return json(res, {sessionMode}); }
   if (p === '/api/ideas/session/mode') return json(res, sessionMode === 'CLOSED'
     ? {mode: 'CLOSED', label: 'Closed', session: 'CLOSED', calendar_verified: true, schedule}
@@ -328,17 +270,11 @@ function handle(req, res) {
       message: "Backtest results are from Thu 15 Oct 2026; last night's run did not finish (expected results through Fri 16 Oct 2026). Night jobs: no night job ran for Fri 16 Oct 2026 yet (the PC may have been asleep or off)."}
       : backtestState === 'UNAVAILABLE' ? {state: 'UNAVAILABLE', stale: true, covered_through: null, message: 'Backtest results unavailable: no gate cache at SIMULATED. Backtest evidence on ideas is not current.'}
       : {state: 'CURRENT', stale: false, covered_through: '2026-10-16', expected_session: '2026-10-16', message: 'Backtest results are current (through Fri 16 Oct 2026).'}});
-  // 9 Oct 2026: desk AI assistant routes (desk_ai_router.py shapes), SIMULATED text
-  if (p === '/api/ideas/desk/ai/explain') return json(res, {available: true, ai: true, provider: 'SIMULATED model (local model)', label: 'AI-written - please verify.',
-    text: 'Why it fired: SIMULATED rule reason. What to check: the stop at 70. Data quality: SIMULATED fixture.'});
-  if (p === '/api/ideas/desk/ai/ask') return json(res, {available: true, ai: true, provider: 'SIMULATED model (local model)', text: 'SIMULATED answer from the evidence.'});
   if (p === '/api/ideas/ui-prefs/alert-cap') return json(res, {value: capValue, choices: [1, 5, 10, 20]});
   if (p === '/api/ideas/alerts/history') return json(res, {count: 2, by_tier: {critical: 1, action: 1, info: 0}, items: [
     {event_id: 'al-crit', event_at: iso(1), tier: 'critical', event_type: 'STOP_HIT', tradingsymbol: 'NIFTY26O1325150CE', shown: true, summary: 'SIMULATED stop'},
     {event_id: 'al-act', event_at: iso(2), tier: 'action', event_type: 'TARGET_1_HIT', tradingsymbol: 'NIFTY26O1325250CE', shown: true, summary: 'SIMULATED target'}]});
   if (p === '/api/ideas/alerts/history/marks') return json(res, {ok: true});
-  if (p === '/api/ideas/session-outcomes') return json(res, {session: 'SIMULATED', as_of: iso(0), note: 'SIMULATED fixture', summary: {counts: {triggered: 1, t1_before_stop: 1, entered: 1}, win_rate: 1, net_rupees_1_lot: 900, rupees_known: 1, by_family: {ORB: {t1: 1, stop_first: 0, expired: 0, open: 0}}, by_reason: {}, excluded_from_live: {SIMULATED: 1}},
-    items: [{idea_id: 'oc1', tradingsymbol: 'NIFTY26OCT25100CE', symbol: 'NIFTY', family: 'ORB', entry: 100, stop: 80, targets: [130], outcome: 'T1_BEFORE_STOP', r_multiple: 1.5, net_rupees_1_lot: 900, gross_rupees_1_lot: 950, costs_rupees_1_lot: 50, provenance: 'SIMULATED', entry_at: iso(90)}]});
   // T-1607: Review › Diagnostics (decision audit trail), Markets (entry alerts) and Operations (SIMULATED)
   if (p === '/api/ideas/history') return json(res, {items: [
     {decision_id: 'SIM-d2', created_at: iso(5), decision: 'CONTEXT', data_confidence: 'HIGH', data_conflict: false, reasons: ['SIMULATED EMA stack bullish', 'SIMULATED above VWAP'], methodology_version: 'sim-1'},
@@ -402,7 +338,6 @@ function handle(req, res) {
     // T-863: as staged.py stores an APPROACHING idea: entry and stop 0.0, the trigger level in the event detail
     {idea_id: 'i-approach', status: 'APPROACHING', symbol: 'SBILIFE', entry: 0, stop: 0, events: [{type: 'APPROACHING', at: iso(12), detail: {level: 1840, spot: 1850.5}}]},
     {idea_id: 'i-watch', status: 'WATCHLIST', symbol: 'DABUR', events: [{type: 'WATCHLIST', at: iso(22)}]}] : []});
-  if (p === '/api/ideas/list/config') return json(res, {risk_limits: {idea_gate: {mode: 'enforce', min_override_chars: 10, non_overridable_checks: ['fo_ban']}}, backtest_gate: {mode: 'shadow', allow_override: false}});
   if (p === '/api/ideas/inbox') return json(res, u.searchParams.get('view') === 'queue' ? {items: []} : history());
   if (p === '/api/ideas/test-mode') return json(res, {enabled: true, active: true, label: 'TEST / HISTORICAL REPLAY (SIMULATED)', replay: {default_sessions: ['2026-10-05']}});
   if (p === '/api/ideas/alerts/acks') return json(res, {as_of: iso(0), snooze_minutes: [5, 15], acks: [...acks.values()]});

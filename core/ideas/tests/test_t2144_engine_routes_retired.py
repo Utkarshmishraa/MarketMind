@@ -29,7 +29,6 @@ KEPT = {
     ("GET", "/api/ideas/history"),
     ("GET", "/api/ideas/history/latest"),
     ("GET", "/api/ideas/market/regime"),
-    ("GET", "/api/ideas/nifty-context"),
     ("GET", "/api/ideas/evidence/{decision_id}"),
     ("GET", "/api/ideas/evidence/{decision_id}/image"),
 }

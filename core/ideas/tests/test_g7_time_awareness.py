@@ -118,18 +118,6 @@ def test_the_pre_break_notice_starts_at_the_schedule_index_freeze():
     assert not hasattr(nifty_context, "PRE_BREAK_NOTICE_AT")                      # the literal is gone
 
 
-def test_desk_insight_checks_use_the_last_close_data_labelled():
-    from ideas import desk_watch
-    ctx = {"available": True, "live": False, "stale": False, "market_closed": True, "source": "KITE_CLOSED",
-           "closed_label": "Market closed: last close data (Fri 23 Oct 15:30 IST)", "as_of": at(FRI, 15, 30).isoformat(),
-           "pcr": {"value": 1.2, "band": "BULLISH", "bias": "BULLISH"}}
-    out = desk_watch.insight_checks(desk_watch.CALLS, ctx, None, None)
-    assert out["items"] and out["closed_label"].startswith("Market closed")      # old: "not live ... not used"
-    assert "reason" not in out
-
-
-# ── #21 closing-auction exit tracking ────────────────────────────────────────────────────────────────────────────
-
 def test_exits_only_keeps_stored_open_ideas_only():
     from ideas.ideas.service import exits_only
     ideas = [SimpleNamespace(idea_id="open"), SimpleNamespace(idea_id="new")]

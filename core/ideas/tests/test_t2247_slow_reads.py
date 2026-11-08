@@ -10,7 +10,6 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from ideas import session_outcomes as so
-from ideas import session_outcomes_router as sor
 from ideas.ideas.series import IST, Bar
 from ideas.ideas.lifecycle import Idea
 from ideas.tests.test_t236_session_outcomes import ACT, CONTRACT, DAY, STOP, T1, make
