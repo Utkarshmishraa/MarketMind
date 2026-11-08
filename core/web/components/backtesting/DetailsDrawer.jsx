@@ -66,7 +66,8 @@ export function EvidenceSections({families, error}) {
     </Section> : null}
     <Section title="Idea type stages" testId="details-stages">
       {stages.rows.length ? <GlanceRows scope="stages" label="Idea type stages" testId="idea-type-stages" rows={stages.rows} />
-        : <p className={own.line}>{stages.state === 'na' ? `Could not be read: ${stages.reason}` : stages.reason}</p>}
+        : stages.state === 'na' ? <p className={own.line}>Could not be read: {stages.reason}</p>
+          : <GlanceRows scope="stages-none" label="Idea type stages" rows={[{key: 'none', label: 'Stages', value: 'None yet', sentence: stages.reason}]} />}
     </Section>
     {unread.length ? <Section title="Not readable now" testId="details-sources">{unread.map(u => <p key={u} className={own.line}>Could not be read: {u}</p>)}</Section> : null}
     <Section title="How to read the figures" testId="details-how">
