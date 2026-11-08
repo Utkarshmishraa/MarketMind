@@ -144,7 +144,7 @@ export function KiteHoldingsBody({rows = [], broker = null, showRupees = false, 
       <KiteHoldingsTable rows={kite.valued} showRupees={showRupees} checkedAt={checkedAt} closed={closed} />
     </> : rows.length ? <EmptyState state="unavailable" title="Kite sent holdings without values"
         reason="No substitute values are shown. The table fills with Kite's next holdings read." />
-      : <EmptyState title="No holdings in Kite" reason="Kite reports no shares in your demat account. Shares show here once Kite lists them in your holdings." />}
+      : <EmptyState title="No holdings in Kite" reason="Kite lists no shares in your demat account" />}
     <p className="ui-state">Bought today (CNC) and F&amp;O positions: <a href="/personal-trades">Trades › Today</a></p>
   </section>;
 }

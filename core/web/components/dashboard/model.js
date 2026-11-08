@@ -108,7 +108,7 @@ export function movers(items, basis = 'prev', limit = 6, phase = null) {
     }
     const withOpen = (items || []).filter(i => isNum(i.dayOpen) && n(i.dayOpen) > 0 && isNum(i.currentPrice));
     if (!withOpen.length) {
-      return {unavailable: `${NOT_AVAILABLE}: no company quote carries today's open yet (the Kite quote read failed or is still loading).`, rising: [], falling: []};
+      return {unavailable: `${NOT_AVAILABLE}: no company open yet · Kite quotes failed or still loading`, rising: [], falling: []};
     }
     const rows = withOpen.map(i => ({...i, move: (n(i.currentPrice) / n(i.dayOpen) - 1) * 100}));
     return {rising: rows.filter(r => r.move > 0).sort((a, b) => b.move - a.move).slice(0, limit),
@@ -143,7 +143,7 @@ export function eventsView(plan, error = '', phase = null, nextDay = phase?.next
   const items = Array.isArray(cal.events_today) ? cal.events_today : [];
   // T-2684: each item names its source (official calendar, Kite instrument list, NSE event calendar, exchange calendar);
   // an empty day says why and names the next listed event
-  const detail = items.length ? 'Events from the official calendars, the Kite instrument list and the NSE calendars, each with its source. Check each event and its linked symbols before making a decision.'
+  const detail = items.length ? 'From the official, Kite and NSE calendars · each event names its source'
     : `${cal.events_reason || 'No events are listed for today.'} This is not a safety signal.`;
   const closedDay = ['WEEKEND', 'HOLIDAY'].includes(phase?.id);
   const groups = closedDay ? [] : [{when: 'Today', items, empty: cal.events_reason || 'No market events listed for today'}];

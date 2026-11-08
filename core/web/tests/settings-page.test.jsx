@@ -181,7 +181,7 @@ describe('T-397 must-fix 3 and 4: Kite expiry, mid-day loss, redirect URL from c
   it('a session that dies mid-day says "log in again now" (T-2507: no cash words on the Kite tab)', () => {
     const s = kiteTabView({ item: EXPIRED, status: STATUS_EXPIRED, phase: phase('SESSION'), now: ist('11:02') });
     expect(s.code).toBe('ENDED_IN_SESSION');
-    expect(s.banner).toBe('Kite session ended (noticed 11:02) · quotes, fills and positions stopped · log in again now (step 2, live PC).');
+    expect(s.banner).toBe('Kite session ended 11:02 · quotes, fills, positions stopped · log in (step 2, live PC)');
     expect(s.login).toBe('Log in again now');
     expect(s.banner).not.toMatch(/tomorrow/);
   });
@@ -196,7 +196,7 @@ describe('T-397 must-fix 3 and 4: Kite expiry, mid-day loss, redirect URL from c
   it('key hint has one labelled form; probe failures name a likely cause', () => {
     expect(keyHintText(KEY_HINT)).toBe('abcd···· (first 4 characters shown)');
     expect(keyHintText('')).toBe('none saved');
-    expect(probeCause({ name: 'historical', ok: false, httpStatus: 403, message: 'Insufficient permission for that call.' })).toMatch(/plan contents UNVERIFIED/);
+    expect(probeCause({ name: 'historical', ok: false, httpStatus: 403, message: 'Insufficient permission for that call.' })).toMatch(/the plan may not include it \(not checked\)/);
     expect(probeCause({ name: 'profile', ok: false, httpStatus: 403, message: 'Incorrect `api_key` or `access_token`.' })).toMatch(/log in again/);
   });
   it('the redirect URL is read from configuration (env first, then mia.conf); not set is NOT CONFIGURED', () => {
@@ -277,7 +277,7 @@ describe('owner 17 Oct: Settings shows times and plain words', () => {
     expect(releaseRule(resolved).plain).toBe('No changes from 60 min before the cash open to 5 min after the F&O close on trading days (today 08:15 to 15:45 IST); releases any other time, after the release checks pass.');
     for (const missing of [[], [{id: 'ops.freeze_start', value: 'XX.open-60m'}, anchors[1]], [{id: 'ops.freeze_start', value: null}, {id: 'ops.freeze_end', value: null}]]) {
       const rule = releaseRule(missing);
-      expect(rule.plain).toMatch(/whole trading day counts as frozen/);
+      expect(rule.plain).toMatch(/its times did not load, so the whole trading day counts/);
       expect(JSON.stringify(rule)).not.toMatch(/unreadable|not available|Update MarketMind/);
     }
     const items = glossaryItems(ANCHORED);

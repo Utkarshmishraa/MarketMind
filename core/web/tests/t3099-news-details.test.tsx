@@ -8,7 +8,7 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {DrawerProvider} from '../components/ui/Drawer';
-import {capturedText, countLine, FIRST_OFFSETS, mapFeed, mapStory, NEWS_PAGE_SIZE} from '../components/ai/news/model';
+import {capturedText, countLine, FIRST_OFFSETS, FIRST_PAGE_SIZE, mapFeed, mapStory, NEWS_PAGE_SIZE, pageLimit} from '../components/ai/news/model';
 import {groupBySymbol} from '../components/ai/news/priority';
 import {ROWS_IN_CARD} from '../components/ai/news/news-screens';
 import {HEADLINE_ONLY_NOTE, StoryFull, StoryRows} from '../components/ai/news/NewsBoard';
@@ -91,14 +91,18 @@ describe('T-3099 more stories', () => {
     await getMarketNews({});   // the Dashboard's and Portfolio's read is what it was
     const plain = new URL(String((fetchMock.mock.calls[1] as unknown[])[0]), 'http://x').searchParams;
     expect([plain.get('region'), plain.get('include_us_macro'), plain.has('linked_only'), plain.has('about')]).toEqual(['ALL', 'true', false, false]);
+    await getMarketNews({limit: FIRST_PAGE_SIZE});   // T-3268: the News page's one first read asks for 120 (the server pages AI)
+    expect(new URL(String((fetchMock.mock.calls[2] as unknown[])[0]), 'http://x').searchParams.get('limit')).toBe('120');
   });
   it('each tab and filter has its own cache key; the plain read keeps the shared key', () => {
     expect(newsQuery({region: 'IN'}).queryKey).not.toEqual(newsQuery({region: 'WORLD'}).queryKey);
     expect(newsQuery({linkedOnly: true}).queryKey).not.toEqual(newsQuery({}).queryKey);
     expect(newsQuery({}).queryKey).toEqual(['news', {windowHours: 72, offset: 0, limit: 60}]);
   });
-  it('the page opens with two pages, a fuller card, and every story, not only the linked ones', () => {
-    expect(FIRST_OFFSETS).toEqual([0, NEWS_PAGE_SIZE]);
+  it('the page opens with ONE read of two pages, a fuller card, and every story, not only the linked ones', () => {
+    // T-3268: it read its list twice (offset 0 and 60) on every load; now one read of 120, then pages of 60
+    expect(FIRST_OFFSETS).toEqual([0]);
+    expect([pageLimit(0), pageLimit(FIRST_PAGE_SIZE)]).toEqual([2 * NEWS_PAGE_SIZE, NEWS_PAGE_SIZE]);
     expect(ROWS_IN_CARD).toBeGreaterThan(6);
     const source = readFileSync(join(__dirname, '../components/ai/news/NewsBoard.tsx'), 'utf8');
     expect(source).toContain('useState(false);\n');

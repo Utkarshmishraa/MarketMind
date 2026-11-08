@@ -92,7 +92,7 @@ function CompactConfluenceTable({ rows, data, onOpenChart }) {
           )) : <tr><td colSpan={5} className="center">No strikes matched the active filter.</td></tr>}</tbody>
         </table>
       </div>
-      <p className={s.caveat}>Compact columns keep strike anchors visible. Select Calls or Puts to focus contract detail; the original full table remains available on the dedicated analysis page.</p>
+      <p className={s.caveat}>Pick Calls or Puts for contract detail; the full table is on the analysis page.</p>
     </div>
   );
 }
@@ -150,7 +150,7 @@ export function ConfluenceView({ symbol, setSymbol, range, setRange, filter, set
   return (
     <div className={s.column}>
       <Panel title="Option confluence analysis (ATM ± 2)" actions={<Pill tone={data?.source === 'KITE_LIVE' ? 'live' : 'neutral'}>{data?.source ? plainCode(data.source) : 'no data'}</Pill>}>
-        <p className={`${s.small} ${s.muted}`}>Raw option chain + build-up classes + AlphaTrend &amp; TrendDirection + confluence score (uncalibrated weights).</p>
+        <p className={`${s.small} ${s.muted}`}>Chain + build-up + AlphaTrend &amp; trend direction + confluence score (untested weights).</p>
         <div className={s.headerGroup}>
           <span className={s.tiny}>INDEX:</span>
           <BtnGroup label="Confluence index" value={symbol} onChange={setSymbol} options={SYMBOLS.map(x => [x, x])} />

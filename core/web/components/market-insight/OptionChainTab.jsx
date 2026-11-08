@@ -178,7 +178,7 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
           </div>
         </div>
       )}
-      <p className={s.caveat}>OI in units (contracts × lot size). OI change is against the previous session&apos;s close. Build-up = the service&apos;s price-vs-OI quadrant (a label, not an observed trade).</p>
+      <p className={s.caveat}>OI in units (contracts × lot size) · change vs the previous close.</p><p className={s.caveat}>Build-up = price vs OI quadrant: a label, not an observed trade.</p>
     </Panel>
   );
 }

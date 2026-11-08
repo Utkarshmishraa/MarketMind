@@ -15,7 +15,7 @@ import { numberText } from '@/lib/ui-core/fact-format.js';
 import { isNum, strike as fmtStrike } from './lib/format';
 import { LAST_SESSION_SOURCE, lastSessionLabel } from '@/lib/last-session';
 
-const WALLS_CAVEAT = 'No evidence that the largest-OI strike acts as support or resistance: OI shows where contracts are open, not who holds them.';
+const WALLS_CAVEAT = 'Crowding, not support or resistance: OI shows open contracts, not who holds them.';
 const word = v => String(v || '').replace(/_/g, ' ').toLowerCase();
 
 /** "more puts" / "more calls" / "even": the ratio in words (arithmetic, not a signal). */
@@ -35,11 +35,11 @@ export function pcrWords(pcr) {
 /** T-2570: each Options KPI tile's (?) text, the one place: what the number is and where it comes from, then what to do
  *  when it is amber or red. Plain words only, no market codes (tests/t2567-kpi-help.test.js). */
 export const OPTIONS_KPI_HELP = Object.freeze({
-  atm: 'The strike price nearest the index price now, with its expiry, from the option chain read from Kite. Amber means today is expiry day: option prices can move very fast near the close.',
-  puts: 'The strike where traders hold the most put options, from the option chain read from Kite: crowding, not a floor. It is context only and never red; read it with the positions on each strike below.',
-  calls: 'The strike where traders hold the most call options, from the option chain read from Kite: crowding, not a ceiling. Amber means its lead over the next strike is small, so read it as a weak marker.',
-  pcr: 'Open put positions divided by open call positions on the strikes near the price, from the option chain read from Kite. It is context only and never red; a high number can mean put selling or put buying for protection, so no level is a signal.',
-  straddle: 'How far the index may move by expiry as option prices pay for it: the call plus put price at the nearest strike, from the option chain. It is never red; it is the market’s price, not a forecast.',
+  atm: 'Strike nearest the index, from Kite’s option chain. Amber: expiry day, prices move fast.',
+  puts: 'Strike with the most open puts, from Kite’s option chain: crowding, not a floor. Never red.',
+  calls: 'Strike with the most open calls, from Kite’s option chain. Amber: small lead, a weak marker.',
+  pcr: 'Open puts ÷ open calls near price, from Kite’s option chain. Never red; no level is a signal.',
+  straddle: 'Call + put price at the nearest strike, from the chain. Never red: a price, not a forecast.',
 });
 
 export function optionsKpis({ symbol, oiQuery, staleAfter = null, closed = false, expiry = null, withheld = '' }) {
@@ -64,7 +64,7 @@ export function optionsKpis({ symbol, oiQuery, staleAfter = null, closed = false
       change: lastSession ? 'last session' : expiryWords(expiry) || (oi?.expiry ? `expires ${expiry?.label || istDate(`${oi.expiry}T12:00:00+05:30`)}` : ''),
       state: expiry?.isExpiryDay && !lastSession ? 'act' : 'info',
       help: OPTIONS_KPI_HELP.atm,
-      detail: lastSession ? `Market closed and no live Kite read: ${lastSessionLabel(oi.last_session?.date || oi.timestamp)}, from its last recorded option chain.` : undefined,
+      detail: lastSession ? `Market closed · last recorded chain: ${lastSessionLabel(oi.last_session?.date || oi.timestamp)}` : undefined,
       source: src('the strike nearest the index price and its expiry') }),
     kpi('puts', 'Most put positions at', w.put ? fmtStrike(w.put.strike) : null, {
       change: word(w.put?.strength), state: 'info',
@@ -81,7 +81,7 @@ export function optionsKpis({ symbol, oiQuery, staleAfter = null, closed = false
     kpi('straddle', 'Expected move by expiry', isNum(st.combined_premium) ? `±${fixed(st.combined_premium, 1)}` : null, {
       unit: 'pts', change: isNum(st.decay_pct) ? `down ${fixed(st.decay_pct, 1)}% today` : word(st.status), state: 'info',
       help: OPTIONS_KPI_HELP.straddle,
-      detail: `Strike ${isNum(st.atm_strike) ? fmtStrike(st.atm_strike) : 'not reported'}. The change is its fall since the session's first snapshot. Status: ${word(st.status) || 'not reported'}.`,
+      detail: `Strike ${isNum(st.atm_strike) ? fmtStrike(st.atm_strike) : 'not reported'} · change since the first snapshot · status ${word(st.status) || 'not reported'}`,
       source: src('the call plus put price at the nearest strike and its fall since the first snapshot today') }),
   ];
 }
@@ -94,7 +94,7 @@ export function crowdingWords(oi) {
   const gap = isNum(w.rangePts) ? w.rangePts : Math.abs(w.call.strike - w.put.strike);
   const pcr = isNum(oi?.pcr) ? ` Puts vs calls ${fixed(oi.pcr, 2)}: ${pcrWords(oi.pcr)}.` : '';
   return {
-    lead: `Option sellers and buyers are crowding ${numberText(gap)} points apart: the gap between the most put and the most call positions.`,
+    lead: `Most put and most call positions: ${numberText(gap)} pts apart.`,
     more: `Most put positions at ${numberText(w.put.strike)}, most call positions at ${numberText(w.call.strike)}.${pcr}`,
     caveat: w.caveat || WALLS_CAVEAT,
   };
@@ -158,7 +158,7 @@ const lowerFirst = t => (t ? t[0].toLowerCase() + t.slice(1) : t);
 const strikesText = list => list.map(k => numberText(k)).join(', ');
 
 /** The note under every lead in its drawer: what the line is and is not. */
-export const LEAD_NOTE = 'A plain reading of the option positions read from Kite: what the changes fit, not who traded, and not tested on past data. Decision support only, never a recommendation to trade.';
+export const LEAD_NOTE = 'Plain reading of Kite option positions: what changes fit, not who traded. Untested; not advice.';
 
 /**
  * The Near-price signals card's lead (T-3218): which way the new and closing positions near the price lean, with the
@@ -211,7 +211,7 @@ export function changeLead(entry, { since = '', closed = false } = {}) {
   else {
     const [big, small, bigName, smallName] = puts > calls ? [puts, calls, 'Puts', 'calls'] : [calls, puts, 'Calls', 'puts'];
     text = big / small >= FASTER
-      ? `${bigName} are growing about ${fixed(big / small, 1)} times faster than ${smallName} near the price${when}.`
+      ? `${bigName} growing ${fixed(big / small, 1)}x faster than ${smallName} near the price${when}.`
       : `Calls and puts are growing at about the same pace near the price${when}.`;
   }
   return { text: closed ? `${LAST_SESSION_PREFIX}${text}` : text, calls, puts };
@@ -234,7 +234,7 @@ export function roomLead(oi, { spot = null } = {}) {
     : `The index is ${numberText(-toCalls)} pts above the strike with the most call positions.` };
   if (toPuts <= 0) return { text: toPuts === 0 ? 'The index is at the strike with the most put positions.'
     : `The index is ${numberText(-toPuts)} pts below the strike with the most put positions.` };
-  return { text: `Room to move: about ${numberText(toCalls)} pts up to the most call positions, ${numberText(toPuts)} pts down to the most put positions.` };
+  return { text: `Room: ${numberText(toCalls)} pts up to most calls, ${numberText(toPuts)} pts down to most puts.` };
 }
 
 /**

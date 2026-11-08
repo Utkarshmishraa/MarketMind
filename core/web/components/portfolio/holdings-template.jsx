@@ -30,10 +30,10 @@ const percentWords = v => (isNum(v) ? signedNumber(v, 2, ' %') : '');
 /** T-2569: each Holdings KPI tile's (?) text, the one place: what the number is and where it comes from, then what to do
  *  when it is amber or red. Plain words only (tests/t2567-kpi-help.test.js). */
 export const HOLDINGS_KPI_HELP = Object.freeze({
-  value: 'What your Kite holdings are worth at the last price (quantity times last price), from Kite. It is never red; a holding Kite sends no price for is left out and named in the drawer.',
-  today: 'Today’s move of your holdings, each weighted by what it is worth, from Kite’s prices. It is never red; orange means down today, a price move and not a signal.',
-  pnl: 'Your profit or loss on your Kite holdings since you bought them, as Kite reports it. Red means they are worth less than you paid: Needs a look lists the ones also down today.',
-  needs: `Holdings that are ${NEEDS_A_LOOK_RULE.toLowerCase()}, from Kite’s prices in session. Amber means at least one: the Needs a look card lists them; it is a fact, never advice.`,
+  value: 'Quantity × last price, from Kite. Never red; one with no price is named in the drawer.',
+  today: 'Value-weighted move today, from Kite’s prices. Never red; orange: down today.',
+  pnl: 'Profit or loss since you bought, as Kite reports it. Red: worth less than you paid.',
+  needs: `Holdings ${NEEDS_A_LOOK_RULE.toLowerCase()}, from Kite’s prices. Amber: at least one (a fact, not advice).`,
 });
 
 /** T-1811 (live check Sun 1 Nov 2026: tiles "Closed · 11:43" but the cards "STALE · 1 h"): the ONE age of everything

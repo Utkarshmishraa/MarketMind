@@ -84,7 +84,7 @@ export function otherBlocks(view) {
   const bt = view?.blocks?.MODELLED_BACKTEST;
   return [
     {key: 'replay', label: provenanceLabel('REPLAY', 'paper'), text: replay?.overall ? `${rowView(replay.overall).counts} · ${rowView(replay.overall).result}` : (replay?.reason || 'No replay run stored')},
-    {key: 'backtest', label: provenanceLabel('MODELLED_BACKTEST', 'paper'), text: bt?.status === 'OK' ? `${bt.families.length} idea types in the nightly backtest (net rupees per modelled trade; see Idea types)` : (bt?.reason || 'Backtest figures unavailable')},
+    {key: 'backtest', label: provenanceLabel('MODELLED_BACKTEST', 'paper'), text: bt?.status === 'OK' ? `${bt.families.length} idea types in the nightly backtest · net ₹ per modelled trade` : (bt?.reason || 'Backtest figures unavailable')},
   ];
 }
 

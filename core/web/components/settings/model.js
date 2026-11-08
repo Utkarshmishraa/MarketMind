@@ -98,7 +98,7 @@ export function kiteTabView({item, status = null, error = '', phase = null, now 
   const base = {step2: state !== 'dev', login: 'Open Kite login', primary: true};
   if (state === 'dev') {
     return {...base, code: 'DEV_PC', tag: 'DO NOT LOG IN', short: 'Dev PC', tone: 'act', attention: false,
-      line: 'Development PC: never log in here. Kite allows one session per API key, so a login here logs the live machine out.',
+      line: 'Development PC: never log in here · one Kite session per key, the live PC’s',
       banner: null};
   }
   if (state === 'checking') return {...base, code: 'LOADING', tag: 'LOADING', short: 'Checking…', tone: 'info', attention: false, line: 'Reading the Kite status...', banner: null};
@@ -120,13 +120,13 @@ export function kiteTabView({item, status = null, error = '', phase = null, now 
   }
   if (state !== 'expired' && state !== 'unconfigured') {
     return {...base, code: 'UNVERIFIED', tag: 'UNVERIFIED', short: 'Not checked', tone: 'act', attention: true,
-      line: 'Kite could not be reached to check the session. That is not the same as expired: check again shortly.', banner: null};
+      line: 'Kite session could not be checked (not expired) · retrying', banner: null};
   }
   // A key is saved but no valid session: why depends on the time of day.
   if (phase && IN_MARKET.has(phase.id)) {
     return {...base, code: 'ENDED_IN_SESSION', tag: 'ENDED', short: 'Ended · log in', tone: 'crit', attention: true, login: 'Log in again now',
       line: `Session ended (noticed ${noticed}) · invalidated during the session`,
-      banner: `Kite session ended (noticed ${noticed}) · quotes, fills and positions stopped · log in again now (step 2, live PC).`};
+      banner: `Kite session ended ${noticed} · quotes, fills, positions stopped · log in (step 2, live PC)`};
   }
   if (phase && (phase.id === 'EARLY' || phase.id === 'PREOPEN')) {
     return {...base, code: 'BEFORE_OPEN', tag: 'LOG IN', short: `Log in ${preopen ? `by ${preopen}` : 'now'}`, tone: 'act', attention: true,
@@ -134,7 +134,7 @@ export function kiteTabView({item, status = null, error = '', phase = null, now 
       banner: `Log in ${before} so today's start-of-day cash can be read.`};
   }
   return {...base, code: 'EXPIRED', tag: 'EXPIRED', short: 'Expired', tone: 'act', attention: true,
-    line: `Expired: a Kite session ends at ${end} IST the next day (${docs}). Next trading day: log in from step 2 ${before}.`,
+    line: `Expired · a Kite session ends ${end} IST next day (${docs}) · next trading day: log in (step 2) ${before}`,
     banner: null};
 }
 
@@ -152,7 +152,7 @@ export function probeCause(check, status) {
   const code = Number(check.httpStatus);
   const msg = String(check.message || '');
   if (code === 403 && /insufficient permission/i.test(msg)) {
-    return 'the Kite Connect app is not allowed this data: the plan may not include it (plan contents UNVERIFIED; see kite.trade)';
+    return 'Kite app not allowed this data · the plan may not include it (not checked)';
   }
   if (code === 403 && (/token|expired/i.test(msg) || !msg)) return 'the session has ended or the token was rejected: log in again (step 2)';
   if (code === 403) {
@@ -189,7 +189,7 @@ export const CHIP_HELP = {
   ADVISORY_OFF: 'An advisory feature that is switched off: nothing is shown or blocked by it.',
   NOT_BLOCKING: 'Shown on the card; the risk settings list it as never blocking.',
   NOT_ENFORCED: 'No code reads this value, or no blocking path does: it is not a protection.',
-  BROKER: "The broker's rule, not MarketMind's: shown as a dated fact; MarketMind places and squares off nothing.",
+  BROKER: "Broker’s rule, dated · MarketMind places and squares off nothing",
   SCHEDULE: 'The exchange schedule (from NSE’s own notices): every service follows it.',
   ENV_ONLY: 'Set in the service environment on the machine only; never from a browser or a phone.',
   UNKNOWN: 'The registry does not say whether code uses this setting: do not treat it as a protection.',

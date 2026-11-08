@@ -34,7 +34,7 @@ describe('T-2543 Trades: honest empty states on every card', () => {
       concentration: {largest: null, topThreePct: null, perStock: []}, sectorsKnown: false, sectors: [], excluded: 0};
     const cards = holdingsViewCards(view, {showRupees: false, kiteAt: null});
     const news = inSession(cards.find(c => c.id === 'hold-news').body);
-    expect(empties(news)[0]).toMatch(/^No recent news on what you hold .*as soon as the news feed reads one/);
+    expect(empties(news)[0]).toMatch(/^No recent news on what you hold .*No story in 3 days names a stock you hold/);
     const conc = inSession(cards.find(c => c.id === 'concentration').body);
     expect(empties(conc)[0]).toMatch(/^Waiting for Kite last prices .*needs its last price from Kite/);
     const {KiteHoldingsBody} = await import('../components/portfolio/PortfolioPage.jsx');

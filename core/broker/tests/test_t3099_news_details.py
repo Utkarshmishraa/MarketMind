@@ -95,3 +95,25 @@ def test_the_old_store_honours_the_filters_before_it_cuts_the_page(monkeypatch, 
     assert [i["title"] for i in read(linked_only=True)["items"]] == ["SBI story"]
     only = read(about="SBIN")
     assert [i["title"] for i in only["items"]] == ["SBI story"] and only["total"] == 1 and only["freshness"]["status"] == "STALE"
+
+
+def test_t3268_the_news_page_first_read_is_two_pages_in_one(monkeypatch):
+    """T-3268: the News page read its list twice on load (offset 0 and 60); the route now lets one read carry 120 stories
+    (news_reader pages the AI service itself), still 200 for a read about named symbols."""
+    from src.controllers import knowledge_controller
+    from src.services import news_briefing
+
+    asked = []
+
+    class Facade:
+        def list_news(self, **kw):
+            asked.append(kw["limit"])
+            return {"items": []}
+
+    monkeypatch.setattr(knowledge_controller, "_facade", lambda: Facade())
+    monkeypatch.setattr(news_briefing, "push_watch_soon", lambda: None)
+    monkeypatch.setattr(knowledge_controller, "_valid_news_payload", lambda payload: payload)   # the limit only
+    base = dict(region="IN", large_only=False, include_us_macro=False, min_sources=1, offset=0, window_hours=72, linked_only=False)
+    for limit, about in ((120, ""), (500, ""), (500, "SBIN")):
+        knowledge_controller.news(limit=limit, about=about, **base)
+    assert asked == [120, 120, 200]

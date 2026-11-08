@@ -21,6 +21,7 @@ from pathlib import Path
 import shared.session
 from market_data.chain import RECORD_EVERY, InsightData, market_session
 from market_data.domain.chain_view import kite_time
+from market_data.final_chains import prepare_final_chains
 from market_data.options import IST
 from shared.observability.incidents import IncidentLog
 from shared.observability.sqlite_pool import pooled_connection
@@ -666,6 +667,7 @@ class Recorder:
         self._incident = IncidentLog(log, "snapshot_failed")
         self._tail_checked: date | None = None      # T-2494: the session whose close-time tail was already labelled
         self._next_expiry: dict[str, str | None] = {}   # symbol -> the next expiry the last pass recorded (5 Nov)
+        self._final_chains: datetime | None = None   # T-3268: the settled instant whose final chains are built
 
     def _missed(self, minute: datetime, reason: str) -> None:
         stamp = minute.isoformat()
@@ -744,6 +746,10 @@ class Recorder:
                 await self._note_session_tail(now)
             except Exception:  # noqa: BLE001 - labelling is never allowed to stop the recorder
                 log.exception("snapshot session tail not labelled")
+            try:   # T-3268: the close's final chains are built here, so no reader waits for one
+                self._final_chains = await prepare_final_chains(self.data, now, self._final_chains)
+            except Exception:  # noqa: BLE001 - never stops the recorder; the first reader builds as before
+                log.exception("final chains not prepared")
             return 0
         minute = now.replace(second=0, microsecond=0)
         await self._note_missing_minutes(minute)

@@ -30,7 +30,7 @@ export function paperKpi(paper, errors = {}) {
   return {id: 'paper', label: 'Paper results', value: String(n), unit: 'trades',
     change: min === null ? 'minimum not reported' : `minimum ${min} to judge`, state: enough ? 'info' : 'act',
     asOf: built, staleAfterS: STALE_AFTER_S, stale: Boolean(paper.freshness?.stale),   // T-2507: the old Scores built tile's "last scores kept"
-    help: `${help} ${enough} of ${cells.length} idea types have enough; the minimum applies to each idea type's result.${enough ? '' : ' Too few to judge.'}`, source};
+    help: `${help} ${enough} of ${cells.length} idea types have enough (per type).${enough ? '' : ' Too few to judge.'}`, source};
 }
 
 /**
@@ -56,12 +56,12 @@ export function paperKpis({live, replay, errors = {}}) {
     paperKpi(errors.paper && !live ? null : live, {paper: errors.paper}),
     mm ? {id: 'net', label: 'Paper net', value: net === null ? null : kpiMoney(net, {sign: true}), reason: net === null ? 'nothing priced yet' : undefined,
       change: `${weeks} wk · 1 lot`, changeValue: net ?? undefined, changeKind: 'money', state: 'info',
-      help: `PAPER / SIMULATED: MarketMind's paper ideas over the last ${weeks} weeks, 1 lot each, after costs (${mm.priced ?? 0} priced of ${mm.calls ?? 0}).`,
+      help: `Paper (simulated) · last ${weeks} weeks · 1 lot each · after costs · ${mm.priced ?? 0} of ${mm.calls ?? 0} priced`,
       source: 'paper-ledger recent.net_rupees_1_lot_total'} : wait('net', 'Paper net', 'paper-ledger recent', liveWhy),
     mm ? {id: 'hit', label: 'Hit Target 1 before the stop', value: hit === null ? null : (num(hit) === null ? null : percentOf(hit)),
       reason: hit === null ? (score?.status === 'INSUFFICIENT_SAMPLE' ? `too few decided (${score.n} of ${score.min_n})` : 'no rate given') : undefined,
       change: be === null ? 'break-even n/a' : `break-even ${(num(be) === null ? null : percentOf(be))}`, state: 'info',
-      help: 'How often target 1 came before the stop on MarketMind\'s paper ideas, with the hit rate needed to break even after costs (both from the server).',
+      help: 'Target 1 before stop on paper ideas, vs the break-even hit rate after costs',
       source: 'paper-ledger recent.score.hit_rate, break_even_after_costs'} : wait('hit', 'Hit Target 1 before the stop', 'paper-ledger recent.score', liveWhy),
     replay ? {id: 'replay', label: 'Replay studies', value: replay.status === 'UNAVAILABLE' ? null : String(replayCells.length), reason: replay.status === 'UNAVAILABLE' ? replay.reason || 'no replay scores' : undefined,
       change: 'REPLAY / SIMULATED', state: 'info', help: 'Replay-scored cells, kept apart from live paper', source: 'paper-ledger?kind=REPLAY cells.length'}
@@ -73,7 +73,7 @@ export function paperKpis({live, replay, errors = {}}) {
 // idea was recorded (paper ledger gate_verdict), in words; it is advisory (risk.yaml backtest_gate.mode) and held nothing
 // back. The rule version shows its name, never its hash.
 const GATE_WORDS = {
-  HOLD: ['Backtest check: not supported', 'When these ideas were recorded the backtest did not support them, or had no evidence for them. The check is advisory: it holds nothing back.'],
+  HOLD: ['Backtest check: not supported', 'Backtest did not support these ideas, or had no evidence · advisory: holds nothing back'],
   ELIGIBLE: ['Backtest check: passed', 'When these ideas were recorded the backtest supported them.'],
   'N/A': ['No backtest check', 'The backtest check does not apply to these ideas.'],
   NONE: ['No backtest check recorded', 'No backtest check was recorded with these ideas.'],

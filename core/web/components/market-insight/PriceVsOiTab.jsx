@@ -29,7 +29,7 @@ export function pinnedIndex(times, pin) {
 export function pointReading(p) {
   if (!p || !isNum(p.ce_oi_chg) || !isNum(p.pe_oi_chg)) return 'Not enough data for this point';
   const oi = p.ce_oi_chg === p.pe_oi_chg ? 'equal OI change on both legs' : p.ce_oi_chg > p.pe_oi_chg ? 'call OI rose more than put OI' : 'put OI rose more than call OI';
-  return `Since the session's first snapshot: ${oi}. Consistent-with readings only; OI change does not show who wrote or bought.`;
+  return `Since the session's first snapshot: ${oi}. Fits, not proof: OI change does not show who traded.`;
 }
 
 export function PriceVsOiView(p) {

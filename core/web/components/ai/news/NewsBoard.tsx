@@ -37,7 +37,7 @@ import {layoutPhase} from '@/lib/poll-cadence';
 import {plain, plainText} from '@/lib/plain-words';
 import {ContractLink} from '@/components/chart/quick-view-context';
 import {useAiStatus} from '../useAiStatus';
-import {countLine, FIRST_OFFSETS, mapFeed, NEWS_PAGE_SIZE, rowTime, WINDOWS, type StoryView} from './model';
+import {countLine, FIRST_OFFSETS, FIRST_PAGE_SIZE, mapFeed, pageLimit, rowTime, WINDOWS, type StoryView} from './model';
 import {groupBySymbol, holdingLines, holdingsAbout, HOLDINGS_NEWS_HOURS, HOLDINGS_NEWS_LIMIT, movePct, moveFacts, MOVE_UNAVAILABLE, symbolsNeedingPrice, TIE_WORD, widelyReported, type HoldingsRead, type SymbolRow} from './priority';
 import StoryBriefing from './StoryBriefing';
 import {useNewsMine} from './useNewsMine';
@@ -60,7 +60,7 @@ export function Move({pct, session = '', reason = ''}: {pct: number | null; sess
 }
 
 /** T-3099: the honest line when the feeds gave no text: what exists, and where the rest is. */
-export const HEADLINE_ONLY_NOTE = 'Only the headline was captured: this feed gives no article text. Read the original for the full story.';
+export const HEADLINE_ONLY_NOTE = 'Headline only · this feed sends no article text · open the original';
 
 /** The full text of one story (the drawer). */
 export function StoryFull({story, briefing = null}: {story: StoryView; briefing?: 'open' | 'on-demand' | null}) {
@@ -234,7 +234,7 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const region = tab === 'india' ? 'IN' as const : 'WORLD' as const;
   const aliases = INDICES.filter((i) => i.symbol === focus).map((i) => i.label);
   const about = focus ? [focus, ...aliases].join(',') : '';
-  const pages = useQueries({queries: offsets.map((offset) => newsQuery({windowHours, offset, limit: NEWS_PAGE_SIZE, region, linkedOnly, about}))});
+  const pages = useQueries({queries: offsets.map((offset) => newsQuery({windowHours, offset, limit: pageLimit(offset), region, linkedOnly, about}))});
   const shellPhase = layoutPhase(useShellSession());
   const closed = shellPhase === 'closed';
   const ai = useOpsBoard(selectAi);
@@ -256,7 +256,7 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const refresh = async () => {
     setRefreshing(true); setRefreshError('');
     try {
-      await getMarketNews({windowHours, offset: 0, limit: NEWS_PAGE_SIZE, region, linkedOnly, about, refresh: true});   // asks the server to re-read its feeds
+      await getMarketNews({windowHours, offset: 0, limit: FIRST_PAGE_SIZE, region, linkedOnly, about, refresh: true});   // asks the server to re-read its feeds
       await client.invalidateQueries({queryKey: QUERY_KEYS.news({}).slice(0, 1)});
     } catch (error) {
       setRefreshError(error instanceof Error ? error.message : 'Refresh failed');
@@ -296,8 +296,8 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
     (feedKpi as {detail?: ReactNode}).detail = <div data-testid="news-feed-state" data-ai={aiState.kind}>
       <p className={own.text}>{feed.status}</p>
       {feedKpi.outlets !== null && feedKpi.outlets !== undefined ? <p className={own.text}>{feedKpi.outlets} outlets answered the last read.</p> : null}
-      {aiOff ? <p className={own.text}>AI is off: start it on System. These are the stored headlines; nothing new is summarised until AI starts.</p> : null}
-      {aiBusy ? <p className={own.text}>{aiBusy}: AI is running and busy answering, so its status read was slow. Stories keep coming in; trading never waits on it.</p> : null}
+      {aiOff ? <p className={own.text}>AI off · stored headlines only, no new summaries · start it on System</p> : null}
+      {aiBusy ? <p className={own.text}>{aiBusy}: AI busy · status read slow · stories still arrive</p> : null}
       {feed.errors.length ? <><p className={own.text}>{feed.errors.length} source{feed.errors.length === 1 ? '' : 's'} failed in the last read:</p>
         <ul data-testid="news-failed-sources">{feed.errors.map((e, i) => <li key={`${e.source}-${i}`} data-failed-source={e.source}><strong>{e.source}</strong>: <span title={plain(e.error).title}>{plainText(e.error)}</span>{e.at ? <> · <span>{istDateTime(e.at)} IST</span></> : null}</li>)}</ul></> : <p className={own.text}>No source failed.</p>}
     </div>;

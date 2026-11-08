@@ -35,11 +35,11 @@ export const PAGE_TABS = Object.freeze({
   trades: [{href: '/personal-trades', label: 'Today'}, {href: '/portfolio', label: 'Holdings'}],
   // T-3273 (owner 8 Nov 2026, Backtest rebuild): Idea types · My strategies · Rules (research rules) · Test a day · Test a setup, and Paper
   // (its own page); 55 characters, inside LAYOUT.header.tabChars
-  backtest: [{href: '/backtesting', label: 'Idea types', title: 'Every idea type graded on its backtest after costs; a row opens its rules, equity curve and live record'},
+  backtest: [{href: '/backtesting', label: 'Idea types', title: 'Each idea type graded after costs · a row opens its rules and record'},
     {href: '/backtesting?tab=my-strategies', label: 'My strategies', title: 'Your live setups, graded, with their live results'},
-    {href: '/backtesting?tab=research-rules', label: 'Rules', title: 'Research rules: the nightly library, graded against plain buying, by market type'},
+    {href: '/backtesting?tab=research-rules', label: 'Rules', title: 'Nightly research rules, graded against plain buying, by market type'},
     {href: '/backtesting?tab=test-day', label: 'Test a day', title: 'Run one recorded day through the real idea lanes and read the report; the Desk can open the run'},
-    {href: '/backtesting?tab=setup-test', label: 'Test a setup', title: 'Change any setting of an alert setup, rerun it on the recorded ideas and read the result; this does not change your alerts'},
+    {href: '/backtesting?tab=setup-test', label: 'Test a setup', title: 'Change an alert setup, rerun it on recorded ideas · your alerts stay as they are'},
     {href: '/paper-ledger', label: 'Paper'}],
   news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'}],
   // the System tabs, one job each (components/system/system-tabs.jsx)

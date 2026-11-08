@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PageLayout, Chip } from '@/components/ui';
 import { useSearchParams } from 'next/navigation';
 import s from './InsightScreen.module.css';
-import { plainText } from '@/lib/plain-words';
+import { plainLabel } from '@/lib/plain-words';
 import { OiTable, QUESTION_VIEWS } from './Questions';
 import { LEAD_LINES, LEAD_NOTE, changeLead, costLead, crowdingWords, nearPriceLead, nearPriceSignals, optionsKpis, roomLead } from './options-model';
 import { beforeOpenLine } from '@/lib/ui-core/empty-words.js';
@@ -62,11 +62,11 @@ export const DEFAULT_RENDERERS = {
 };
 
 // the readings' "why" lines (were the context band's), now in the KPI drawers and the cards
-const EXPIRY_WHY = 'The contract date Kite lists (never inferred from a weekday). A holiday on the expiry day moves it to the previous trading day (NSE/FAOP/68747). No automatic switch to the next series.';
-const PCR_WHY = 'Two windows, two numbers; neither is a signal. A high number can mean put selling or put buying for protection.';
-const WALLS_WHY = 'The strikes with the most open put and call positions, with the next strike and how far they lead. Not support or resistance: open positions show where contracts are open, not who holds them.';
-const BUILDUP_WHY = 'Counts per side over the ATM ±2 corridor since the first recorded snapshot of the same day (not vs the previous session), as the service classes them.';
-const MAXPAIN_WHY = 'Max pain (◇ on the ladder): the strike where the summed intrinsic value of all open options at expiry is smallest, over the recorded ATM ±20 window. Descriptive only: no evidence it attracts the index.';
+const EXPIRY_WHY = 'Kite’s listed date; a holiday moves expiry to the trading day before. No auto roll.';
+const PCR_WHY = 'Two windows; neither is a signal. High = put selling or put hedging.';
+const WALLS_WHY = 'Most open positions and the runner-up: crowding, not support or resistance.';
+const BUILDUP_WHY = 'Counts per side, ATM ±2, since the day’s first snapshot.';
+const MAXPAIN_WHY = 'Max pain (◇): least total option value at expiry, ATM ±20. No evidence it pulls price.';
 
 const LEARN_KEY = 'marketmind.mi.v2.learn';
 const {readLearn, writeLearn} = createLearnPreference(LEARN_KEY, {enabledValue: '1', disabledValue: '0'});
@@ -192,12 +192,12 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   const pcrW = pcrWindows(entry, oi);
   const spot = frozen.frozen ? null : oi?.spot_price;
   const pts = v => (isNum(v) && isNum(spot) ? `${signedNumber(Math.round(v - spot), 0)} pts from spot` : 'distance n/a');
-  const wallLine = w => (w ? `${fmtStrike(w.strike)}: ${lakhs(w.oi)} units (${lotsText(w.oi, lotSize)}), runner-up ${fmtStrike(w.runnerUp)}, margin ${w.margin ?? DASH}%${w.weak ? ' (weak: the service flag, not yet tested on past data)' : ''} · ${frozen.frozen ? 'distance not available (spot frozen)' : pts(w.strike)}` : 'not in the OI payload');
+  const wallLine = w => (w ? `${fmtStrike(w.strike)}: ${lakhs(w.oi)} units (${lotsText(w.oi, lotSize)}), runner-up ${fmtStrike(w.runnerUp)}, margin ${w.margin ?? DASH}%${w.weak ? ' (weak, untested)' : ''} · ${frozen.frozen ? 'distance n/a (spot frozen)' : pts(w.strike)}` : 'not read');
   const DETAIL = {
     atm: <div data-testid="expiry-detail">
-      <p>Expiry {expiry.known ? expiry.label : `not available: ${expiry.reason}`}{expiry.isExpiryDay ? ` · EXPIRY DAY · settles ${cfg?.schedule?.expiry_instant || 'at the index close (time not in the schedule)'}` : ''}.</p>
+      <p>Expiry {expiry.known ? expiry.label : `not available: ${expiry.reason}`}{expiry.isExpiryDay ? ` · Expiry day · settles ${cfg?.schedule?.expiry_instant || 'at the index close'}` : ''}.</p>
       {expiry.known ? <p>{expiry.sessionsLeft !== null ? `${expiry.sessionsLeft} trading sessions incl. today.` : `Sessions left n/a (${expiry.holidaysReason}).`}</p> : null}
-      {expiry.shift ? <p>Holiday shift: {expiry.shift.label} is an exchange holiday; this series expires on {expiry.label} because {expiry.shift.label} is an exchange holiday ({cfg?.holiday_source || 'session_days.json'}).</p> : null}
+      {expiry.shift ? <p>Holiday shift: {expiry.shift.label} is a holiday · expires {expiry.label}</p> : null}
       {expiry.next ? <p>Next series {expiry.next.label}.</p> : null}
       <p>{EXPIRY_WHY}</p>
     </div>,
@@ -231,16 +231,16 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
   const atmLoading = !entry && data.atm?.loading ? `Loading the ATM ±2 rows for ${symbol}…` : '';
   // T-1394 6.4: the old banners are chips on the card they describe (one word; the detail is that card's drawer)
   const chips = [
-    optionDated ? <Chip key="dated" tone="info">DATED {shortDate(optionDated)}</Chip> : null,
-    frozen.frozen ? <Chip key="frozen" tone="act">SPOT FROZEN</Chip> : null,
-    <span key="src" className="ui-chip" data-testid="market-insight-source" title={PROVIDER_NOTE}>{source ? (closed && /LIVE/i.test(String(source)) ? 'RECORDED DATA' : String(source).replace(/_/g, ' ')) : 'source not read'}</span>,   // honest label: a closed market is recorded data, never LIVE
+    optionDated ? <Chip key="dated" tone="info">Dated {shortDate(optionDated)}</Chip> : null,
+    frozen.frozen ? <Chip key="frozen" tone="act">Spot frozen</Chip> : null,
+    <span key="src" className="ui-chip" data-testid="market-insight-source" title={PROVIDER_NOTE}>{source ? (closed && /LIVE/i.test(String(source)) ? 'Recorded data' : plainLabel(String(source))) : 'source not read'}</span>,   // honest label: a closed market is recorded data, never LIVE
   ].filter(Boolean);
   const notices = <>
-    {cfg === null && data.config && !data.config.loading ? <p className="ui-state" data-kind="stale">Could not load the quote freshness limit; ages are still shown, and no data is labelled live.</p> : null}
+    {cfg === null && data.config && !data.config.loading ? <p className="ui-state" data-kind="stale">Freshness limit could not be read: ages shown, nothing labelled live.</p> : null}
     {cfg?.problems?.length ? <p className="ui-state" data-kind="stale" title={cfg.problems.join('; ')}>Some settings need attention ({cfg.problems.length} {cfg.problems.length === 1 ? 'issue' : 'issues'}).</p> : null}
-    {frozen.frozen ? <p className="ui-state" data-kind="stale">{frozen.text} Spot-based values are not available in this window.{frozen.settles ? ` ${frozen.settles}` : ''} {symbol} futures are not available as a live proxy in the Insight feed.</p> : null}
-    {expiry.isExpiryDay ? <p className="ui-state">EXPIRY DAY: settles {cfg?.schedule?.expiry_instant || 'at the close'} · {expiry.next ? `next series ${expiry.next.label}` : 'next series not loaded'}. IV and theta are unstable (under 1 day to the {cfg?.schedule?.expiry_instant || 'settlement'} instant). No automatic switch to the next series.</p> : null}
-    {optionDated ? <p className="ui-state">DATED: option data from {shortDate(optionDated)}, not today.</p> : null}
+    {frozen.frozen ? <p className="ui-state" data-kind="stale">{frozen.text} Spot values n/a now.{frozen.settles ? ` ${frozen.settles}` : ''} No live {symbol} futures proxy.</p> : null}
+    {expiry.isExpiryDay ? <><p className="ui-state">Expiry day: settles {cfg?.schedule?.expiry_instant || 'at the close'} · {expiry.next ? `next series ${expiry.next.label}` : 'next series not loaded'}</p><p className="ui-state">IV and theta unstable (under 1 day left) · no auto roll</p></> : null}
+    {optionDated ? <p className="ui-state">Dated: option data from {shortDate(optionDated)}, not today</p> : null}
   </>;
   const view = id => { const V = QUESTION_VIEWS[id]; return <div className={s.cardQ} data-question={id}><V ctx={ctx} /></div>; };
   // the near-price signals card: the lean in one line on the face; every signal line is its drawer's
@@ -261,7 +261,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     // T-2561: no chip while OI is pending (the source chip's words change when it lands and, right-aligned, moved)
     { id: 'ladder', title: 'Positions by strike', urgency: frozen.frozen ? 'act' : 'watch', ...age, chip: chips.length && !pending ? <>{chips}</> : null,
       body: <OiLadder ctx={ctx} />,
-      detail: <>{notices}<p className="ui-state">{isNum(oi?.max_pain) ? `Max pain ${fmtStrike(oi.max_pain)} · ${frozen.frozen ? 'distance n/a' : pts(oi.max_pain)} · descriptive only; not a forecast.` : 'Max pain: not in the OI payload.'} {MAXPAIN_WHY}</p><OiTable ctx={ctx} /></> },
+      detail: <>{notices}<p className="ui-state">{isNum(oi?.max_pain) ? `Max pain ${fmtStrike(oi.max_pain)} · ${frozen.frozen ? 'distance n/a' : pts(oi.max_pain)}` : 'Max pain: not read'}</p><p className="ui-state">{MAXPAIN_WHY}</p><OiTable ctx={ctx} /></> },
     // T-3218: the face is one line (how calls and puts near the price changed); the strike rows, counts and mirror bars
     // are the drawer's
     { id: 'change', title: 'Change in positions today', urgency: 'watch', ...atmAge,
@@ -271,7 +271,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
     // T-2507 (design 8.2) / T-3218: the face is the lean near the price in one line; the signal lines in plain words from
     // lib/option-context ("Calls being written at 25,050"), the corridor ratio and the class codes are the drawer's
     { id: 'signals', title: 'Near-price signals', urgency: leads.signals && leads.signals.lean !== 'mixed' ? 'watch' : 'info', ...atmAge, body: signalsBody,
-      detail: near ? <>{leadDetail(leads.signals)}{signalLines}<p className="ui-state">{near.pcr !== null ? `Puts vs calls (ATM ±2): ${near.pcr}. ` : ''}{windowText}. {BUILDUP_WHY} Calls: {countsWords(near.counts.ce)}. Puts: {countsWords(near.counts.pe)}. Written = sold to open (short build-up); bought = bought to open (long build-up); bought back = short covering; sold off = long unwinding.</p></> : null,
+      detail: near ? <>{leadDetail(leads.signals)}{signalLines}<p className="ui-state">{near.pcr !== null ? `Puts vs calls (ATM ±2): ${near.pcr}. ` : ''}{windowText}</p><p className="ui-state">Calls: {countsWords(near.counts.ce)} · Puts: {countsWords(near.counts.pe)}</p><p className="ui-state">{BUILDUP_WHY}</p><p className="ui-state">Written = sold to open · bought = bought to open · bought back = covering · sold off = unwinding</p></> : null,
       footer: <DrawerLauncher id="matrix" onOpen={actions.openDrawer} /> },
     // T-2507 L / T-3218: the face is one line, how far the index is from the most crowded put and call strikes (the strikes
     // and puts vs calls are KPI tiles), so the gap, the figures behind them (largest put / call, max pain, the windows,
@@ -300,7 +300,7 @@ export function optionsScreen({ symbol, symbols, pair, q, strike, ui, now, actio
         </details>
         <p className={s.cardNote}><Term id="kite" onOpen={actions.openTerm}>Kite-derived</Term> · {DECISION_SUPPORT}</p>
       </div>,
-      detail: <>{notices}<p>{PROVIDER_NOTE} OI is reported by Kite in units and shown in lots too; every PCR names its strike window. The Desk reads the same Insight data with the same stale limit ({plainText(cfg?.stale_source || 'market_context.yaml')}). Context, never confirmation: nothing on this page is counted by a gate or an approval. {DECISION_SUPPORT}</p></> },
+      detail: <>{notices}<p>{PROVIDER_NOTE}</p><p>OI in units and lots · every PCR names its strike window · same stale limit as the Desk</p><p>Context only: no gate or approval counts it.</p><p>{DECISION_SUPPORT}</p></> },
   ];
 
   const cardReads = {ladder: ['oi'], change: ['atm'], signals: ['atm'], means: ['oi'], iv: ['chain'], find: ['config', 'catalogue'], nolive: ['oi']};

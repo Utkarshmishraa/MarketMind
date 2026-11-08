@@ -370,7 +370,7 @@ describe('T-1399 Market & status panel model (one place for session, Kite, data,
     expect(stale.warn).toBe('Prices 3 min old: stops still watched');
     expect(stale.warnTitle).toBe('Index prices 3 min old: stops are still checked from the trade feed');
     expect(indicesView({indices: body, context: {staleSeconds: 60}}, now, {id: 'CLOSED'}).rows[0].age).toBe('close');
-    expect(indicesView({indices: null, indicesError: 'Kite session expired'}, now, null)).toMatchObject({state: 'unreadable', warn: 'Prices not readable yet', warnTitle: 'Index prices not readable: Kite session expired'});
+    expect(indicesView({indices: null, indicesError: 'Kite session expired'}, now, null)).toMatchObject({state: 'unreadable', warn: 'Prices not readable yet', warnTitle: 'Index prices could not be read: Kite session expired'});
     // pre-open: the last session's close and move, labelled, never today's 0.00 %
     const pre = {indices: [{symbol: 'NIFTY', last: 22811.35, percent_change: 0, timestamp: at,
       last_session: {date: '2026-10-07', close: 22811.35, previous_close: 22888.95, change: -77.6, change_pct: -0.34}}], orchestrator: {observed_at: at}};
