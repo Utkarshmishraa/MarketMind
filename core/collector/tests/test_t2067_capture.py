@@ -113,7 +113,7 @@ def test_review1_research_init_failing_still_captures_and_signals_go_on(tmp_path
     """Review #1: an invalid research spec file made Engine.start return before the collector was built, so the
     ticker never started while the container stayed healthy. Capture is built first; research off is a flag."""
 
-    pytest.importorskip("numba")
+    import numba  # noqa: F401
     from collector import research
     from collector.tests.test_service import at, until
 
@@ -141,7 +141,7 @@ def test_review1_research_init_failing_still_captures_and_signals_go_on(tmp_path
 
 def test_review1_storage_failure_disables_signals_but_capture_keeps_spooling(tmp_path, monkeypatch):
 
-    pytest.importorskip("numba")
+    import numba  # noqa: F401
     from collector import state
     from collector.tests.test_service import at, until
 
@@ -227,7 +227,7 @@ def _get_health(eng):
 def test_review3_health_is_503_in_session_while_capture_is_off(tmp_path):
     """Review #3: /health answered 200 with no collector or no ticker, so the healthcheck, the watchdog and the deploy
     smoke counted a container that captured nothing as healthy."""
-    pytest.importorskip("numba")
+    import numba  # noqa: F401
     from collector.tests.test_service import at
     clock = [at(10, 0, 5)]
     eng, _port, _gw = _engine(tmp_path, clock)
@@ -251,7 +251,7 @@ def test_review3_health_is_503_in_session_while_capture_is_off(tmp_path):
 
 
 def test_review3_health_reports_capture_and_spool_lag_while_capturing(tmp_path):
-    pytest.importorskip("numba")
+    import numba  # noqa: F401
     from collector.tests.test_service import at, until
     clock = [at(10, 0, 5)]
     eng, port, _gw = _engine(tmp_path, clock)

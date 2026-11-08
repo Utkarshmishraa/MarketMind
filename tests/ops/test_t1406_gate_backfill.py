@@ -12,12 +12,10 @@ import shutil
 import subprocess
 from pathlib import Path
 
-import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 GATE = (ROOT / "scripts" / "release-gate.sh").read_text(encoding="utf-8")
 BASH = shutil.which("bash")
-pytestmark = pytest.mark.skipif(BASH is None or os.name == "nt", reason="needs bash on Linux (the gate runs in WSL)")
 
 START = "# ---------------------------------------------------------------- scheduler\n"
 END = "T_PAR=$(date +%s)\n"

@@ -84,7 +84,7 @@ def test_tick_spool_retention_compaction_with_no_valid_tick_marks_the_day(tmp_pa
 
 
 def test_tick_spool_retention_real_compaction_writes_parquet_before_delete(tmp_path):
-    pytest.importorskip("pyarrow")
+    import pyarrow  # noqa: F401
     from collector.store import ParquetStore
     spool_day(tmp_path, date(2026, 10, 17), n=4)
     store = ParquetStore(tmp_path)

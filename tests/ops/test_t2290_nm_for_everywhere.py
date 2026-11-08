@@ -7,7 +7,6 @@ hotfix check and targeted runners fell back to it whenever nm_for printed nothin
 folder, and no script, test or doc names the shared folder as a default.
 """
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -16,8 +15,6 @@ from gate_harness import NM_SCRIPTS, fake_repo, nm_cached_install
 
 ROOT = Path(__file__).resolve().parents[2]
 SHARED = "/opt/marketmind/mia/web/" + "node_modules"
-NODE = next((p for p in ("/opt/node/bin/node", "/usr/local/bin/node", "/usr/bin/node") if os.path.exists(p)), None)
-posix = pytest.mark.skipif(shutil.which("bash") is None or os.name == "nt", reason="needs POSIX bash")
 SCANNED = ("scripts", "deploy", "tests", ".claude/skills")
 SUFFIXES = {".sh", ".ps1", ".psm1", ".py", ".cjs", ".js", ".mjs", ".ts", ".json", ".yaml", ".yml", ".md", ".conf"}
 
@@ -46,7 +43,6 @@ def test_smoke_and_probe_source_the_one_helper(script):
     assert '. "$REPO/scripts/nm-cache.sh"' in text and 'nm_for "$REPO/core/web"' in text
 
 
-@posix
 def test_nm_for_without_a_candidate_gives_the_cached_install_of_the_lock(tmp_path):
     repo = fake_repo(tmp_path, real=NM_SCRIPTS)
     nm = nm_cached_install(repo, tmp_path / "cache")
@@ -56,8 +52,6 @@ def test_nm_for_without_a_candidate_gives_the_cached_install_of_the_lock(tmp_pat
     assert out.stdout.strip() == str(nm) and out.stderr == ""
 
 
-@posix
-@pytest.mark.skipif(NODE is None, reason="needs node (WSL)")
 def test_the_smoke_runs_playwright_from_the_install_nm_for_gives(tmp_path):
     fake = ("const fs = require('fs'), path = require('path'); const a = process.argv;\n"
             "fs.writeFileSync(path.join(a[a.indexOf('--out') + 1], 'node_path.txt'), process.env.NODE_PATH || '');\n")

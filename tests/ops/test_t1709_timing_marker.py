@@ -6,19 +6,16 @@ list. The list is gone: a test file that asserts an elapsed wall-clock time stay
 files with tests/ops/architecture/source_scan.py, and this meta-check fails when such an assert has no marker."""
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 from pathlib import Path
 
-import pytest
 
 from architecture.source_scan import has_timing_marker, list_test_files, timing_files, wall_clock_upper_bounds
 
 ROOT = Path(__file__).resolve().parents[2]
 GATE = (ROOT / "scripts" / "release-gate.sh").read_text(encoding="utf-8")
 BASH = shutil.which("bash")
-linux = pytest.mark.skipif(BASH is None or os.name == "nt", reason="needs bash on Linux (the gate runs in WSL)")
 
 
 def test_every_wall_clock_upper_bound_is_in_a_timing_marked_file():
@@ -59,7 +56,6 @@ def test_the_files_c5fc7ebb_missed_are_marked():
         assert rel in marked, rel
 
 
-@linux
 def test_marked_files_leave_the_parallel_run_and_run_one_process_each(tmp_path):
     # the gate's own timing_files()/is_guard() on a fake export: the marked file is split out, the guard is not
     work = tmp_path / "src"

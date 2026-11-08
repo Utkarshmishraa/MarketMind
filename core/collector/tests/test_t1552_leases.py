@@ -4,7 +4,6 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
-import pytest
 
 from collector import collector as col
 from collector.spool import replay_spool
@@ -130,7 +129,7 @@ def test_leased_contract_ticks_are_spooled_like_the_universe_and_reach_the_sink(
 
 
 def test_leased_contract_tape_is_compacted_per_symbol(tmp_path):
-    pytest.importorskip("pyarrow")
+    import pyarrow  # noqa: F401
     from collector.store import ParquetStore
     port = WatchTicker()
     c, _, spool = make(tmp_path, port=port, cfg=leases_cfg())

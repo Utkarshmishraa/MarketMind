@@ -26,8 +26,6 @@ IST = svc.IST
 
 
 def _oracle():
-    if not ORACLE.exists():
-        pytest.skip("audit oracle not present in this checkout")
     spec = importlib.util.spec_from_file_location("audit_oracle_c", ORACLE)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

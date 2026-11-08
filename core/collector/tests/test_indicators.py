@@ -96,7 +96,7 @@ def test_unseeded_values_are_none_never_zero():
 # --------------------------------------------------------------------------- numba == python (1e-9)
 
 def test_numba_matches_reference():
-    pytest.importorskip("numba", reason="numba not installed in this environment: Python fallback is what runs here")
+    import numba  # noqa: F401
     bars = make_bars(800, seed=3)
     closes = [b.c for b in bars]
     hs, ls = [b.h for b in bars], [b.l for b in bars]
@@ -183,7 +183,7 @@ def test_seed_then_push_equals_batch(n_seed):
 
 
 def test_seed_snapshots_equal_batch_and_numba_seed_close():
-    pytest.importorskip("numba")
+    import numba  # noqa: F401
     bars = make_bars(400, seed=5)
     ind.set_backend("numba")
     s_nb = ind.IndicatorSeries("5m")

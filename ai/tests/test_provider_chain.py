@@ -1,6 +1,5 @@
 """Provider order: Claude/Codex CLIs (opt-in per machine) with local Qwen, limits, fallbacks, shadow comparison."""
 import json
-import os
 import stat
 
 import pytest
@@ -84,7 +83,6 @@ def _fake_cli(tmp_path, name, script):
     return path
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX shell scripts")
 def test_cli_wrapper_reads_answers_and_detects_limits(tmp_path, monkeypatch):
     ok = _fake_cli(tmp_path, "claude-ok", "echo '{\"result\": \"OK\", \"is_error\": false}'\n")
     limited = _fake_cli(tmp_path, "claude-limit",

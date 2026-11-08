@@ -85,10 +85,7 @@ def test_linked_storage_parent_rejected_before_creating_state(tmp_path):
     outside = tmp_path / "outside"
     outside.mkdir()
     link = tmp_path / "linked"
-    try:
-        link.symlink_to(outside, target_is_directory=True)
-    except OSError:
-        pytest.skip("Windows symlink privilege unavailable")
+    link.symlink_to(outside, target_is_directory=True)
     index = RepositoryIndex(link / "state")
     with pytest.raises(IndexFailure, match="LINKED_INDEX_STORAGE"):
         index.attach(root)
@@ -306,10 +303,7 @@ def test_symlink_escape_excluded(repository, tmp_path):
     root, index, project = repository
     outside = tmp_path / "outside.txt"
     outside.write_text("external", encoding="utf-8")
-    try:
-        (root / "link.txt").symlink_to(outside)
-    except OSError:
-        pytest.skip("Windows symlink privilege unavailable")
+    (root / "link.txt").symlink_to(outside)
     report = index.index(project.project_id)
     assert any(
         s.path == "link.txt" and s.reason == "LINK_OR_REPARSE" for s in report.skipped

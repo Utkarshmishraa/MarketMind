@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-pytest.importorskip("fastapi")
+import fastapi  # noqa: F401
 
 from ideas import bar_source
 from ideas.candles import Candle
@@ -185,7 +185,7 @@ def test_gap_marks_a_hole_in_leased_contracts_and_clears_their_gap(tmp_path):
 
 
 def test_lease_routes_and_lease_end_writes_the_contract_bars(tmp_path):
-    pytest.importorskip("pyarrow")
+    import pyarrow  # noqa: F401
     eng, clock = make(tmp_path, at(10, 0, 30), backfill=False)
     from collector.store import ParquetStore
     eng.parquet = ParquetStore(tmp_path / "store")

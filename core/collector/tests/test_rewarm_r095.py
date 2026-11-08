@@ -3,10 +3,9 @@ import asyncio
 from datetime import datetime, timezone
 
 import httpx
-import pytest
 
-pytest.importorskip("pyarrow")
-pytest.importorskip("duckdb")
+import pyarrow  # noqa: F401
+import duckdb  # noqa: F401
 
 from collector import service
 from collector.tests.fake_ticker import FakeTicker

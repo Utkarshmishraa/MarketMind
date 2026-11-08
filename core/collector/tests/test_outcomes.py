@@ -71,7 +71,7 @@ def test_open_when_bars_end_early_and_no_data_and_invalid_risk():
 
 
 def _setup(tmp_path, delivery="OBSERVED", side="CE", bars=None):
-    pytest.importorskip("pyarrow")
+    import pyarrow  # noqa: F401
     root = tmp_path / "root"
     st = StateStore(root / "state" / "engine.sqlite3")
     trig = Bar("NIFTY 50", "5m", ENTRY_AT - timedelta(minutes=5), 100, 100, 100, 100, 1, "TICKS")
@@ -111,7 +111,7 @@ def test_open_row_is_reevaluated_when_more_bars_arrive(tmp_path):
 
 
 def test_cli_missing_db_and_no_observed(tmp_path, capsys):
-    pytest.importorskip("pyarrow")
+    import pyarrow  # noqa: F401
     assert outcomes.main(["--db", str(tmp_path / "none.sqlite3"), "--data-root", str(tmp_path)]) == 0
     assert "no engine database" in capsys.readouterr().out
     root = _setup(tmp_path, delivery="BLOCKED")

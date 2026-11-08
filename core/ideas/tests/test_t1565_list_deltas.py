@@ -28,8 +28,7 @@ NODE = shutil.which("node") or ("/opt/node/bin/node" if Path("/opt/node/bin/node
 
 def js_merge(previous: dict, answer: dict) -> dict:
     """The browser's merge, exactly: desk-poll.js mergeDelta(previous, answer)."""
-    if NODE is None:
-        pytest.skip("node is not installed here (the release gate has it)")
+    assert NODE is not None, "node is needed (the WSL test runner has it)"
     script = ("const p=require(process.argv[1]);let s='';process.stdin.on('data',c=>s+=c).on('end',()=>{"
               "const a=JSON.parse(s);process.stdout.write(JSON.stringify(p.mergeDelta(a.previous,a.answer)));});")
     out = subprocess.run([NODE, "-e", script, str(DESK_POLL)], input=json.dumps({"previous": previous, "answer": answer}),

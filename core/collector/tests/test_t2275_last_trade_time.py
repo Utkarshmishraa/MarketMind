@@ -17,8 +17,8 @@ from collector.spool import SpoolWriter, decode, encode, replay_spool
 from collector.store import ParquetStore, duckdb_views
 from collector.types import Tick
 
-pa = pytest.importorskip("pyarrow")
-pq = pytest.importorskip("pyarrow.parquet")
+import pyarrow as pa
+from pyarrow import parquet as pq
 UTC = timezone.utc
 DAY = date(2026, 10, 22)
 SYM, TOKEN = "NIFTY26OCT22600CE", 9000
@@ -106,7 +106,7 @@ def test_old_and_new_tapes_rebuild_identical_bars_and_old_reads_null(tmp_path):
 
 
 def test_duckdb_view_reads_a_mix_of_old_and_new_part_files(tmp_path):
-    pytest.importorskip("duckdb")
+    import duckdb  # noqa: F401
     root = tmp_path / "mm"
     write_old_part(root, ticks(with_ltt=False))
     w = SpoolWriter(root, fsync_every_s=0)

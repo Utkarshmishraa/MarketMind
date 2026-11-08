@@ -9,7 +9,6 @@ Windows: deploy/docker/MarketHoursHold.ps1 Get-ChangeFreezeHold asks the same gu
 """
 import importlib.util
 import os
-import shutil
 import subprocess
 import sys
 from datetime import date, datetime
@@ -74,11 +73,9 @@ def test_windows_hold_asks_the_same_rule():
     text = hold.read_text(encoding="utf-8")
     assert "market_hours_guard.py" in text and "--json" in text
     assert "Get-SpecialSessionSpan" not in text and "AddMinutes(330)" not in text and "session_span:" not in text
-    exe = shutil.which("pwsh")   # Windows PowerShell from WSL would get Linux paths
-    if exe is None:
-        pytest.skip("PowerShell not available here; the source check above still runs")
-    for clock, held in (("2026-11-08T13:19:00+05:30", "False"), ("2026-11-08T13:20:00+05:30", "True"),
-                        ("2026-11-08T15:49:00+05:30", "True"), ("2026-11-08T15:50:00+05:30", "False")):
-        script = f". '{hold}'; (Get-ChangeFreezeHold -Now '{clock}').Held"
-        r = subprocess.run([exe, "-NoProfile", "-Command", script], capture_output=True, text=True, timeout=60)
-        assert r.stdout.strip() == held, (clock, r.stdout, r.stderr)
+    # T-3267: the hold's own Muhurat clocks (13:19 free, 13:20 and 15:49 held, 15:50 free) run on Windows PowerShell in
+    # deploy/docker/tests/Test-ChangeFreezeHold.ps1 (the Windows script lane)
+    ps_test = (ROOT / "deploy" / "docker" / "tests" / "Test-ChangeFreezeHold.ps1").read_text(encoding="utf-8")
+    for clock in ("@('2026-11-08T13:19:00+05:30', $false)", "@('2026-11-08T13:20:00+05:30', $true)",
+                  "@('2026-11-08T15:49:00+05:30', $true)", "@('2026-11-08T15:50:00+05:30', $false)"):
+        assert clock in ps_test, clock

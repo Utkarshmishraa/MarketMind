@@ -17,7 +17,6 @@ ROOT = Path(__file__).resolve().parents[2]
 RUNNER = ROOT / "deploy" / "docker" / "run-docker.sh"
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
 BASH = shutil.which("bash")
-needs_bash = pytest.mark.skipif(BASH is None or os.name == "nt", reason="needs bash on Linux (the gate runs in WSL)")
 
 
 def test_runner_is_committed_with_unix_line_endings_and_valid_syntax():
@@ -56,7 +55,6 @@ def _fixture_repo(tmp_path, extra: dict[str, str]):
     return repo
 
 
-@needs_bash
 def test_context_refuses_committed_credential_or_database_paths(tmp_path):
     repo = _fixture_repo(tmp_path, {"core/state.sqlite3": "not really a database\n"})
     base = tmp_path / "contexts"
@@ -66,7 +64,6 @@ def test_context_refuses_committed_credential_or_database_paths(tmp_path):
     assert not base.exists() or not any(base.iterdir())
 
 
-@needs_bash
 def test_context_unpacks_head_from_committed_source_only(tmp_path):
     repo = _fixture_repo(tmp_path, {})
     (repo / "core" / "uncommitted.py").write_text("x = 1\n", encoding="utf-8")

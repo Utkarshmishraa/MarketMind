@@ -9,13 +9,12 @@ import os
 from argparse import Namespace
 from datetime import timedelta, timezone
 
-import pytest
 
 from backtest.sandbox.ports import TapeOptionBars, tape_minutes
 from backtest.tests.test_run_day import MIA, SESSION, ist, make_day, write_json
 from backtest.tools import stage3_compare as S
 
-pytest.importorskip("pyarrow")
+import pyarrow  # noqa: F401
 UTC = timezone.utc
 CE, CE_TOKEN = "NIFTY26OCT22600CE", 9000
 

@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from datetime import date
 
-import pytest
 
 from collector.store import ParquetStore
 from collector.tests.test_store import bars
@@ -15,7 +14,7 @@ DAY = date(2026, 10, 6)
 
 
 def test_a_stored_index_day_says_its_volume_is_the_future_and_a_stock_day_says_traded(tmp_path):
-    pytest.importorskip("pyarrow")
+    import pyarrow  # noqa: F401
     store = ParquetStore(tmp_path)
     store.write_bars("NIFTY 50", DAY, bars("NIFTY 50"))
     store.write_bars("RELIANCE", DAY, bars("RELIANCE"))
@@ -25,7 +24,7 @@ def test_a_stored_index_day_says_its_volume_is_the_future_and_a_stock_day_says_t
 
 
 def test_the_label_survives_a_replace_and_the_values_stay(tmp_path):
-    pytest.importorskip("pyarrow")
+    import pyarrow  # noqa: F401
     store = ParquetStore(tmp_path)
     store.write_bars("NIFTY 50", DAY, bars("NIFTY 50"))
     store.replace_bars("NIFTY 50", DAY, bars("NIFTY 50", n=2, base=200.0, source="HIST"))
@@ -34,7 +33,7 @@ def test_the_label_survives_a_replace_and_the_values_stay(tmp_path):
 
 
 def test_a_file_from_before_the_label_is_read_by_its_symbol(tmp_path):
-    pq = pytest.importorskip("pyarrow.parquet")
+    from pyarrow import parquet as pq
     store = ParquetStore(tmp_path)
     path = store.write_bars("NIFTY 50", DAY, bars("NIFTY 50"))
     table = pq.read_table(path).replace_schema_metadata(None)

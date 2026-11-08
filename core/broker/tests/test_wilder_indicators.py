@@ -10,7 +10,6 @@ import sys
 from pathlib import Path
 
 import numpy as np
-import pytest
 
 AI_APP_ROOT = Path(__file__).resolve().parents[1]
 if str(AI_APP_ROOT) not in sys.path:
@@ -22,8 +21,6 @@ ORACLE = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "indicator
 
 
 def _oracle():
-    if not ORACLE.exists():
-        pytest.skip("audit oracle not present in this checkout")
     spec = importlib.util.spec_from_file_location("audit_oracle_c", ORACLE)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

@@ -19,7 +19,7 @@ def sig(session="2026-10-01", side="CE", entry=100.0, r=1.0, g1=1.0, g15=1.5, ou
 
 
 def test_cost_mirror_matches_the_backtest_engine():
-    eng = pytest.importorskip("backtest.core.engine")
+    from backtest.core import engine as eng
     for side in ("BUY", "SELL"):
         ours = v.equity_costs(2500.0, 2512.0, 40, side, BLOCK)
         theirs = eng.equity_costs(2500.0, 2512.0, 40, side, BLOCK)
@@ -36,7 +36,7 @@ def test_cost_in_r_is_positive_and_scales_inversely_with_r():
 
 
 def test_bs_matches_orchestrator_and_has_sane_limits():
-    opt = pytest.importorskip("ideas.ideas.options")
+    from ideas.ideas import options as opt
     for side in ("CE", "PE"):
         assert v.bs_price(100, 102, 0.05, 0.3, 0.065, side) == pytest.approx(opt.bs_price(100, 102, 0.05, 0.3, 0.065, side))
     assert v.bs_price(110, 100, 0, 0.3, 0.06, "CE") == 10 and v.bs_price(110, 100, 0, 0.3, 0.06, "PE") == 0
@@ -83,9 +83,9 @@ def test_build_trades_and_cell_stats_net_of_costs():
 
 
 def test_local_mirrors_match_replay_lab_helpers():
-    eng = pytest.importorskip("backtest.core.engine")
-    out = pytest.importorskip("backtest.outcomes")
-    spl = pytest.importorskip("backtest.splits")
+    from backtest.core import engine as eng
+    from backtest import outcomes as out
+    from backtest import splits as spl
     bt = yaml.safe_load((v.CONFIG_DIR / "backtest.yaml").read_text(encoding="utf-8"))
     model = bt["engine"]["modelled"]
     for d in (date(2026, 10, 1), date(2025, 8, 20), date(2024, 12, 30)):
@@ -95,7 +95,8 @@ def test_local_mirrors_match_replay_lab_helpers():
     closes = [100 + (i % 5) * 1.3 + i * 0.2 for i in range(30)]
     assert v.realised_vol(closes, model) == pytest.approx(eng.realised_vol([type("D", (), {"close": c}) for c in closes], model))
     flat = {**COSTS, "brokerage": {"per_executed_order_rupees": 0, "orders_per_round_trip": 2}}
-    assert v.option_costs(50.0, 60.0, COSTS) == pytest.approx(pytest.importorskip("option_charges").costs_for(50.0, 60.0, 1, 1, flat)["total"], abs=0.02)
+    import option_charges
+    assert v.option_costs(50.0, 60.0, COSTS) == pytest.approx(option_charges.costs_for(50.0, 60.0, 1, 1, flat)["total"], abs=0.02)
     assert not hasattr(v, "load_costs")   # costs.yaml has one reader, option_charges.load_costs
     sess = [f"2026-07-{d:02d}" for d in range(1, 29)]
     assert v.chronological_split(sess, v.load_validation()) == spl.chronological_split(sess)

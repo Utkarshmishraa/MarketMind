@@ -12,7 +12,6 @@ import os
 import shutil
 import signal
 import subprocess
-import sys
 import time
 from datetime import date, datetime
 from pathlib import Path
@@ -191,7 +190,6 @@ def _wait_for_suite(gate, tmp_path: Path, pids: Path) -> tuple[list[int] | None,
                   f"{space.free // 2**20} MB free in {tmp_path}; output {output!r}; logs {logs!r}")
 
 
-@pytest.mark.skipif(not sys.platform.startswith("linux") or shutil.which("bash") is None, reason="runs the bash gate")
 def test_a_suite_that_cannot_record_its_pids_fails_at_once_with_the_reason(tmp_path, git_sandbox):
     """T-2614: what a full /dev/shm does to the stub (its pid write fails). Before: an empty pid file and a blind
     120 s wait ending 'never started'. Now: the suite exits 97, the gate passes that on and the wait stops at once."""
@@ -201,7 +199,6 @@ def test_a_suite_that_cannot_record_its_pids_fails_at_once_with_the_reason(tmp_p
     assert "gate exit 97" in why and "No such file or directory" in why, why
 
 
-@pytest.mark.skipif(not sys.platform.startswith("linux") or shutil.which("bash") is None, reason="runs the bash gate")
 def test_stopping_run_gate_stops_its_whole_process_tree(tmp_path, git_sandbox):
     pids = tmp_path / "pids"
     pids.mkdir()

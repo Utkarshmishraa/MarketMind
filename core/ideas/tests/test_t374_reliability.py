@@ -199,7 +199,7 @@ def test_limiter_spaces_each_family_to_its_documented_limit_target(tmp_path, mon
 def test_limiter_state_is_shared_by_separate_callers(tmp_path, monkeypatch):
     import kite_limiter
     monkeypatch.setenv("KITE_LIMITER_DIR", str(tmp_path))
-    pytest.importorskip("fcntl")
+    import fcntl  # noqa: F401
     clock = [50.0]
     first = kite_limiter.reserve("quote", lambda: clock[0])         # e.g. the Tracker path
     second = kite_limiter.reserve("quote", lambda: clock[0])        # e.g. a browser quote in another module

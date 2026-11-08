@@ -7,10 +7,10 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 
-pytest.importorskip("pyarrow")
-pytest.importorskip("polars")
-pytest.importorskip("duckdb")
-pytest.importorskip("numba")
+import pyarrow  # noqa: F401
+import polars  # noqa: F401
+import duckdb  # noqa: F401
+import numba  # noqa: F401
 
 from collector import capabilities, config as C, service
 from collector.store import safe_symbol

@@ -28,7 +28,7 @@ def _pending_case():
             if posted is None or posted.at > minute(300):
                 continue
             return bars, options, idea, posted
-    pytest.skip("no fixture session posted an 'above' idea")
+    pytest.fail("no fixture session posted an 'above' idea: the T-361 fixture sessions changed")
 
 
 def _scenario(after_premium):

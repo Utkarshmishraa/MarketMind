@@ -67,8 +67,7 @@ def test_trailing_moves_with_the_exit_rule_and_never_down():
     risk_r = 51.0 - stop
     trail = PARAMS["exits"]["trailing"]
     peak = 51.0 + trail["step_r"] * risk_r + 0.5
-    if peak >= targets[0]:
-        pytest.skip("configured step lands beyond T1; nothing to trail before the first target")
+    assert peak < targets[0], "the configured trailing step lands beyond T1: this case needs a step that trails before T1"
     moved = lv.trailing_step(51.0, stop, targets, PARAMS["staged"], {"peak": peak}, OPENED)
     assert moved["moved"] is True and moved["trailing_stop"] > stop
     again = lv.trailing_step(51.0, stop, targets, PARAMS["staged"], {**moved["state"], "peak": peak}, OPENED)

@@ -14,7 +14,7 @@ from market_data.history_days import DiskStore, Piece
 from backtest.tests.test_run_day import SESSION, ist
 from backtest.tools import option_bar_shadow as S
 
-pytest.importorskip("pyarrow")
+import pyarrow  # noqa: F401
 CE, CE_TOKEN = "NIFTY26OCT22600CE", 9000
 UTC = timezone.utc
 CFG = {"status": "UNCALIBRATED", "within_ticks": 1, "min_within_share_pct": 99.5, "max_missing_share_pct": 0.5,

@@ -10,7 +10,6 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
-import pytest
 
 from gate_harness import BASH, LINUX, ROOT
 
@@ -18,7 +17,6 @@ _spec = importlib.util.spec_from_file_location("gate_shards", ROOT / "scripts/ga
 gs = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gs)
 
-linux = pytest.mark.skipif(not LINUX, reason="needs bash on Linux (the gate runs in WSL)")
 IMPACT = (ROOT / "scripts" / "impact-gate.sh").read_text(encoding="utf-8")
 
 
@@ -111,14 +109,12 @@ def _run(tmp_path, snippet: str, jobs: int = 1) -> subprocess.CompletedProcess:
     return subprocess.run([BASH, str(script)], capture_output=True, text=True, timeout=300)
 
 
-@linux
 def test_jobs_start_heaviest_first(tmp_path):
     r = _run(tmp_path, 'for e in 5 120 0 40; do spec "$e" "j$e" "job $e" "$W" sh -c "echo j$e >>$W/order"; done\n'
                        'queue_heaviest_first; wait; cat $W/order\n')
     assert r.stdout.split() == ["j120", "j40", "j5", "j0"], r.stdout + r.stderr
 
 
-@linux
 def test_a_heavy_file_runs_split_over_shards_and_every_test_runs_exactly_once(tmp_path):
     proj = tmp_path / "s" / "proj"
     (proj / "t").mkdir(parents=True)
@@ -176,7 +172,6 @@ def test_failure_detail_keeps_the_assertion_text_before_the_tail():
     assert "... 120 more failure lines" in gs.failure_detail(many)
 
 
-@linux
 def test_the_impact_gate_verdict_prints_why_a_guard_shard_failed(tmp_path):
     """Old behaviour (31 Oct, dff9958e): the verdict printed the FAILED lines and the last 15 log lines, sorted with
     the other verdicts, so the guard's assertion text was lost."""

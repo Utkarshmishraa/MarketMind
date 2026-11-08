@@ -7,7 +7,6 @@ from __future__ import annotations
 import importlib.util
 import sys
 
-import pytest
 
 from gate_harness import LINUX, ROOT, gate_text, job_table, run_gate_helpers
 
@@ -16,7 +15,6 @@ _spec = importlib.util.spec_from_file_location("gate_shards", ROOT / "scripts/ga
 gs = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gs)
 
-linux = pytest.mark.skipif(not LINUX, reason="needs bash on Linux (the gate runs in WSL)")
 
 # The suites of the gate as of cce044ac (before T-929), as the gate REGISTERS them: id -> (slot weight, dependencies,
 # the exact command the scheduler runs). T-1496: read from the gate's own job table run with recording stubs
@@ -71,7 +69,6 @@ def test_the_old_desk_jobs_stay_retired():
         assert gone not in GATE, gone
 
 
-@linux
 def test_every_pre_t929_suite_is_registered_with_its_old_command(tmp_path):
     table = job_table(tmp_path)
     for jid, (weight, deps, command) in REGISTRATIONS.items():
@@ -85,7 +82,6 @@ def test_every_pre_t929_suite_is_registered_with_its_old_command(tmp_path):
                                                      "--test", *js)
 
 
-@linux
 def test_a_timing_file_leaves_the_parallel_run_and_runs_serially_with_the_same_args(tmp_path):
     # the parallel part ignores the timing file and the step-0 guard; the serial phase runs the timing file alone with
     # the suite's own args, so the set of tests and their arguments are unchanged
@@ -112,7 +108,6 @@ def test_the_retired_aiad_web_jobs_stay_out_of_the_gate():
     assert not (ROOT / "scripts" / "release-gate-parallel.sh").exists()
 
 
-@linux
 def test_timing_files_and_failed_suite_order_are_unchanged(tmp_path):
     # T-1709: the serial phase is every file marked pytest.mark.timing (tests/ops/architecture/source_scan.py, read by
     # the gate; tests/ops/test_t1709_timing_marker.py checks the wiring); every file the old hand-kept list held still
@@ -126,7 +121,6 @@ def test_timing_files_and_failed_suite_order_are_unchanged(tmp_path):
     assert table.fail_order == FAIL_ORDER and set(FAIL_ORDER) <= set(table.jobs)
 
 
-@linux
 def test_shards_run_the_suite_command_and_only_the_start_order_changes(tmp_path):
     one, three = job_table(tmp_path / "one"), job_table(tmp_path / "three", shards=3)
     label, mia = "orchestrator+replay", "$WORK/core"
@@ -184,7 +178,6 @@ def test_summarize_fails_closed():
     assert gs.summarize(4, [0, 5], [ok[0], ""])[0] == 0
 
 
-@linux
 def test_the_gates_shard_functions_run_exactly_one_collection_and_a_dropped_file_fails(tmp_path):
     # the gate's own shard_plan / shard_run / shard_agg on a small project with real pytest: the shards' verdict is
     # the one collection's count, and a shard that loses a file fails the suite instead of passing with fewer tests
@@ -195,7 +188,7 @@ def test_the_gates_shard_functions_run_exactly_one_collection_and_a_dropped_file
             "import pytest\n"
             f"@pytest.mark.parametrize('v', range({i + 1}))\n"
             "def test_v(v):\n    assert v >= 0\n"
-            "def test_skip():\n    pytest.skip('x')\n", encoding="utf-8")
+            "def test_skip():\n    assert False, 'never run: -k drops it'\n", encoding="utf-8")
     suite = (f'P="{proj}"; PY="{sys.executable}"; A=(-q -p no:cacheprovider -k "not m4 and not skip")\n'
              'shard_plan p "fake suite" "$P" 3 1 "$PY" tests "${A[@]}"\n'
              '[ "${DROP:-0}" = 1 ] && sed -i 1d "$RES/p.shard.1"\n'
@@ -210,7 +203,6 @@ def test_the_gates_shard_functions_run_exactly_one_collection_and_a_dropped_file
     assert (tmp_path / "dropped" / "failed").read_text(encoding="utf-8").split() == ["fake", "suite"]
 
 
-@linux
 def test_shards_of_a_subfolder_suite_find_their_files_under_a_root_pytest_ini(tmp_path):
     # T-2379 put a pytest.ini at the repository root, so pytest names a subfolder suite's files from the root
     # (core/ideas/tests/...) while its shards run inside core/: the plan must name them from the suite's folder

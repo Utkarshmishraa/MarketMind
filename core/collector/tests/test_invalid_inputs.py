@@ -32,6 +32,19 @@ ALL_BAD = UNKNOWN + [INF, -INF, -1, 0]
 ALL_IDS = UNKNOWN_IDS + ["inf", "-inf", "neg", "zero"]
 
 
+def cases(*axes, drop=lambda *combo: False):
+    """The cross product of ``axes`` (each a list of (value, id)) as pytest params, without the combinations ``drop``
+    names: a case whose input is not malformed for that field is never generated (T-3267: no skipped case)."""
+    out = [((), ())]
+    for axis in axes:
+        out = [(vals + (v,), ids + (i,)) for vals, ids in out for v, i in axis]
+    return [pytest.param(*vals, id="-".join(ids)) for vals, ids in out if not drop(*vals)]
+
+
+def named(values, ids=None):
+    return list(zip(values, ids or [str(v) for v in values]))
+
+
 def triggers(ctx, side="CE") -> bool:
     try:
         return evaluate(side, ctx, SymbolState("NIFTY"), R).trigger_ok
@@ -66,13 +79,12 @@ def test_rules_bad_trigger_bar_volume_never_triggers(value):
     assert triggers(bar_with(control(), v=value)) is False, value
 
 
-@pytest.mark.parametrize("value", ALL_BAD, ids=ALL_IDS)
-@pytest.mark.parametrize("field", ["atr14", "ema44", "rsi14", "vol_ma20_prev"])
+# not generated: RSI 0 / -1 / -inf is a legal low reading on the pullback side for the PE mirror (the cross rule
+# decides), and an infinite ATR is covered by the big-candle body rule (no trigger expected either way)
+@pytest.mark.parametrize(("field", "value"), cases(
+    named(["atr14", "ema44", "rsi14", "vol_ma20_prev"]), named(ALL_BAD, ALL_IDS),
+    drop=lambda field, value: (field == "rsi14" and value in (0, -1, -INF)) or (field == "atr14" and value == INF)))
 def test_rules_bad_snapshot_value_never_triggers(field, value):
-    if field == "rsi14" and value in (0, -1, -INF):
-        pytest.skip("RSI 0 / -1 is a legal low reading on the pullback side for the PE mirror; the cross rule decides")
-    if field == "atr14" and value == INF:
-        pytest.skip("infinite ATR is covered by the big-candle body rule; no trigger expected either way")
     assert triggers(snap_last(control(), **{field: value})) is False, (field, value)
 
 
@@ -131,19 +143,21 @@ def test_outcomes_control_clean_walk_scores():
     assert r["status"] == "COMPLETE" and finite_or_none(r)
 
 
-@pytest.mark.parametrize("value", ALL_BAD, ids=ALL_IDS)
-@pytest.mark.parametrize("field", ["entry", "stop"])
-@pytest.mark.parametrize("side", ["CE", "PE"])
+def _loss_side_finite(side, field, value) -> bool:
+    """A finite stop/entry of -1 or 0 on the loss side can be a coherent (if silly) risk of ~100 points: only INF
+    must be refused there, so that case is not a malformed input."""
+    return (isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value in (-1, 0)
+            and ((side == "CE" and field == "stop") or (side == "PE" and field == "entry")))
+
+
+@pytest.mark.parametrize(("side", "field", "value"), cases(
+    named(["CE", "PE"]), named(["entry", "stop"]), named(ALL_BAD, ALL_IDS), drop=_loss_side_finite))
 def test_outcomes_bad_entry_or_stop_is_invalid_risk_or_raises(side, field, value):
     entry, stop = (100.0, 99.0) if side == "CE" else (100.0, 101.0)
     if field == "entry":
         entry = value
     else:
         stop = value
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value in (-1, 0):
-        # a finite stop/entry of -1 or 0 can be a coherent (if silly) risk of ~100 points: only INF must be refused
-        if (side == "CE" and field == "stop") or (side == "PE" and field == "entry"):
-            pytest.skip("finite value on the loss side forms a positive risk")
     try:
         r = outcomes.evaluate(side, entry, stop, DAY_ENTRY, walk_bars(), DAY_EXIT)
     except Exception:    # noqa: BLE001

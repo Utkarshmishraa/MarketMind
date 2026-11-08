@@ -59,7 +59,7 @@ def test_polars_still_imports_under_the_guard():
         import polars
         print("ok", polars.__version__, guard.gpu_evidence(2)["gpu_modules"])
     """)
-    pytest.importorskip("polars")
+    import polars  # noqa: F401
     run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, env=_subprocess_env())
     assert run.stdout.startswith("ok"), run.stderr[-500:]
     assert run.stdout.strip().endswith("[]")

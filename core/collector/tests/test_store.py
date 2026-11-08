@@ -37,8 +37,8 @@ def test_safe_symbol_and_path_layout(tmp_path):
 
 
 def test_bars_roundtrip_and_hive_read_by_duckdb(tmp_path):
-    pytest.importorskip("pyarrow")
-    duckdb = pytest.importorskip("duckdb")
+    import pyarrow  # noqa: F401
+    import duckdb
     st = ParquetStore(tmp_path)
     st.write_bars("NIFTY 50", DAY, bars("NIFTY 50"))
     st.write_bars("RELIANCE", DAY, bars("RELIANCE", base=2500.0))
@@ -62,7 +62,7 @@ def test_bars_roundtrip_and_hive_read_by_duckdb(tmp_path):
 
 
 def test_write_is_atomic_leaves_no_partial_file_and_survives_a_failed_write(tmp_path, monkeypatch):
-    pytest.importorskip("pyarrow")
+    import pyarrow  # noqa: F401
     import pyarrow.parquet as pq
     st = ParquetStore(tmp_path)
     path = st.write_bars("X", DAY, bars("X", n=5))
@@ -82,8 +82,8 @@ def test_write_is_atomic_leaves_no_partial_file_and_survives_a_failed_write(tmp_
 
 
 def test_a_reader_is_never_blocked_or_shown_a_partial_file_while_the_writer_rewrites(tmp_path):
-    pytest.importorskip("pyarrow")
-    duckdb = pytest.importorskip("duckdb")
+    import pyarrow  # noqa: F401
+    import duckdb
     st = ParquetStore(tmp_path)
     st.write_bars("X", DAY, bars("X", n=5))
     stop, errors, counts = threading.Event(), [], []
@@ -110,7 +110,7 @@ def test_a_reader_is_never_blocked_or_shown_a_partial_file_while_the_writer_rewr
 
 
 def test_replace_bars_reconciliation_marks_hist_and_backfills(tmp_path):
-    pytest.importorskip("pyarrow")
+    import pyarrow  # noqa: F401
     st = ParquetStore(tmp_path)
     live = bars("X", n=5)
     st.write_bars("X", DAY, live)
@@ -135,8 +135,8 @@ def ticks_for(syms, n):
 
 
 def test_compact_ticks_is_verified_bounded_and_marks_the_spool(tmp_path):
-    pytest.importorskip("pyarrow")
-    duckdb = pytest.importorskip("duckdb")
+    import pyarrow  # noqa: F401
+    import duckdb
     syms = ["NIFTY 50", "AAA", "BBB"]
     src = ticks_for(syms, 400)
     w = SpoolWriter(tmp_path / "s", fsync_every_s=0)
@@ -159,7 +159,7 @@ def test_compact_ticks_is_verified_bounded_and_marks_the_spool(tmp_path):
 
 
 def test_prune_retention(tmp_path):
-    pytest.importorskip("pyarrow")
+    import pyarrow  # noqa: F401
     st = ParquetStore(tmp_path, retention_days={"bars_1m": 10, "ticks": 2})
     for d in (date(2026, 9, 1), date(2026, 9, 28), date(2026, 10, 5)):
         st.write_bars("X", d, bars("X", n=2))

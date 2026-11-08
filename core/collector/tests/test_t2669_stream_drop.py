@@ -11,7 +11,6 @@ SIMULATED ticker (FakeTicker), fixed clock, no Kite, no network."""
 import asyncio
 import logging
 
-import pytest
 
 from collector import config
 from collector.collector import reconnect_delay
@@ -135,10 +134,10 @@ def test_a_handshake_that_never_answers_is_given_up_and_retried(tmp_path):
 
 
 def test_a_refill_keeps_kites_corrected_minutes_in_the_live_series(tmp_path):
-    pytest.importorskip("pyarrow")
-    pytest.importorskip("polars")
-    pytest.importorskip("duckdb")
-    pytest.importorskip("numba")
+    import pyarrow  # noqa: F401
+    import polars  # noqa: F401
+    import duckdb  # noqa: F401
+    import numba  # noqa: F401
     from types import SimpleNamespace
 
     from collector.tests.test_service import DAY, at

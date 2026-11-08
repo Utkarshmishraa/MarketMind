@@ -102,10 +102,7 @@ def test_refuses_non_utf8_and_hardlinked_files(repo, tmp_path):
     assert "UTF-8" in apply_proposal(repo, {"bin.py": "x"}, {"bin.py": sha256("x")}).errors[0]
     outside = tmp_path / "outside.py"
     outside.write_bytes(b"x = 1\n")
-    try:
-        os.link(outside, repo / "linked.py")
-    except OSError:
-        pytest.skip("hard links unavailable")
+    os.link(outside, repo / "linked.py")
     r = apply_proposal(repo, {"linked.py": "x = 2\n"}, {"linked.py": sha256("x = 1\n")})
     assert not r.ok and outside.read_bytes() == b"x = 1\n"
 
