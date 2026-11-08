@@ -38,6 +38,19 @@ describe('T-3231 research rules card', () => {
     expect(v.night.sentence).toContain('2123 tries counted');
   });
 
+  it('T-3256: a line graded over its no-signal control says the control mean and the edge; a control is no rule', () => {
+    const body = {research_rules: {...BODY.research_rules, rules: [
+      {name: 'XO_EMA_9_21_STOCKS', title: 'EMA 9 crosses EMA 21', state: 'OK', registered: '2026-11-08', tiers: {
+        'day|long|TREND_UP': tier('NO EDGE', 4266, 1.222, 6.9, {graded_on: 'edge over control', control_mean_net_pct: 1.166, edge_over_control_pct: 0.056, edge_t: 0.3}),
+        'day|short|RANGE': tier('NO EDGE', 900, -0.2, -1.1, {graded_on: 'raw mean', edge_over_control_pct: null})}},
+      {name: 'CONTROL_EVERY3_STOCKS', title: 'No signal control', state: 'CONTROL', registered: '2026-11-08', tiers: {}}]}};
+    const v = researchRulesModel(body);
+    const [over, raw] = v.rows;
+    expect(over.sentence).toContain('buying anyway made +1.17% a trade, so the rule adds +0.06% (t 0.30)');
+    expect(raw.sentence).toContain('No no-signal control for this line');
+    expect(v.night.sentence).toContain('1 rule in');
+  });
+
   it('the fired-today list carries the tier and figures and says RESEARCH, not an idea', () => {
     const [f] = researchRulesModel(BODY).fired;
     expect(f).toMatchObject({label: 'NIFTY 50 short', value: 'Small edge'});

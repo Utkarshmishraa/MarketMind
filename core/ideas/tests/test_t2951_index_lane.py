@@ -66,3 +66,14 @@ def test_restamping_keeps_one_lane_value():
     for _ in range(2):
         desk_action.stamp({"items": [card]}, {}, advisory=True)
     assert card["asset_lane"] == "INDEX_OPTION"
+
+
+def test_t3259_a_special_session_says_why_there_are_no_index_options():
+    # Muhurat Sun 8 Nov 2026 14:31 IST: the staged lane does not run on a special session, so the index line names that
+    # (it said "Index options: no setups today yet." before T-3259); a regular day with no index rows still adds nothing.
+    from datetime import datetime
+    from ideas.ideas.series import IST
+    out = desk_action.why_none([], datetime(2026, 11, 8, 14, 31, tzinfo=IST))
+    assert out["by_lane"]["INDEX_OPTION"]["text"] == desk_action.SPECIAL_SESSION_INDEX_TEXT
+    assert "special session" in out["by_lane"]["INDEX_OPTION"]["text"]
+    assert "INDEX_OPTION" not in desk_action.why_none([], T0)["by_lane"]

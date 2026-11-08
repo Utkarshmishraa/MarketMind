@@ -1214,11 +1214,28 @@ class IdeasService:
             # T-225: saving also reads the backtest gate cache (file + SQLite I/O); keep it off the event loop.
             # T-365 (K-003): a live pass observes today only; past-session ideas it re-simulates are context, never
             # new live records (they belong to the replay store) and past-dated events are never routed as alerts.
+            # T-3260: the alert filter's entry quote of every new option entry the cache holds no fresh quote for, read
+            # here on the loop (the save runs in a thread and the quote reads are async), handed to the filter
+            quote_reads = await self._alert_filter_reads(fresh, known, detected)
             created = len(await asyncio.to_thread(self.store.save_ideas, fresh + attached, None, screen, detected,
-                                                  live_session=today))
+                                                  live_session=today, quote_reads=quote_reads))
             self._note_latency(self.store.last_save, detected)
             await asyncio.to_thread(self._record_outcomes, fresh, bars_for)
         return created
+
+    async def _alert_filter_reads(self, fresh: list[Idea], known: set, detected: datetime) -> dict:
+        """T-3260 (Muhurat 8 Nov: SIEMENS and UJJIVANSFB held 'quote could not be read' while market-data quoted both):
+        an INTRADAY option's contract is chosen by rule with no quote read, so the filter's held quote was empty at the
+        save. With the filter on, one waiting read (filter_facts.entry_quotes) of the new option entries' contracts the
+        cache holds no fresh quote for; nothing when the filter is off, in a replay, or for a paper trial."""
+        if self.store.mode == "REPLAY":
+            return {}
+        from ideas.alerts import alert_filter, filter_facts, service as alert_service
+        from ideas.ideas import paper_trials
+        if not (await asyncio.to_thread(alert_service.inbox_tiers) or {}).get("alert_filter"):
+            return {}
+        judged = [i for i in fresh if i.family not in paper_trials.FAMILIES]
+        return await filter_facts.entry_quotes(judged, known, detected, alert_filter.QUOTE_MAX_AGE_S)
 
     def _stamp_market_now(self, fresh: list[Idea], known: set, detected: datetime, params: dict) -> None:
         """T-2689: stamp ideas/ideas/market_now on this pass's new entry events from the session's NIFTY 50 1-minute

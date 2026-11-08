@@ -30,6 +30,12 @@ development, re-read every night:
               library's primary lines scored tonight (each fixed before any outcome). A labelled tilt or ranking input later, scored forward.
   NO EDGE     anything else.
   Walk-forward: a forward record of 30 or more trades with a mean <= 0 lowers the tier by one, said in its reasons.
+  CONTROL (T-3256, owner 8 Nov 2026): a row named CONTROL_* is a no-signal baseline (its detector's ``control``: an entry on every Nth
+  candle, both sides, through the same trade path). It is never graded, never a try and never fires. Every rule row with a matching control
+  (same universe, bar timeframe and the detector's ``control_group``: its timeframes and hold) is graded on its EDGE OVER THE CONTROL in each
+  line: mean, both halves and t are the rule's minus the control's same line (same market type and side); the t is Welch's on the two
+  day-clustered standard errors (conservative: it ignores that both share days). Neighbour readings keep their own after-cost mean (the
+  control runs the primary hold only). A row without a matching control is graded on its raw mean and its basis says "no control".
 p is one-sided from the day-clustered t (normal approximation). There is no Hansen SPA test in the project; Holm over every counted try is the
 stated adjustment for PROVEN (conservative), BH over the registered primary lines for SMALL EDGE.
 
@@ -84,13 +90,18 @@ DELIVERY_NOTIONAL = 100_000.0
 MIN_DEV_BARS = 60
 LAYERS = {"development": "UNDERLYING_REPLAY", "forward": "UNDERLYING_FORWARD"}
 PROVEN, SMALL_EDGE, NO_EDGE = "PROVEN", "SMALL EDGE", "NO EDGE"
+CONTROL_PREFIX, CONTROL = "CONTROL_", "CONTROL"   # T-3256: a no-signal control row's name prefix and its result state
 TIERS = (NO_EDGE, SMALL_EDGE, PROVEN)
 LABEL = ("RESEARCH · NOT CERTIFIED · paper, not advice. Development sessions (holdout never read) and forward sessions after each rule was fixed. "
          "Net after costs (costs.yaml) as % of entry, on the underlying. F&O stocks are today's list, so survivorship is in every stock figure. "
-         "No idea, alert or order comes from a research rule.")
+         "No idea, alert or order comes from a research rule. Rows marked CONTROL are a no-signal baseline (an entry on every Nth candle, same "
+         "stocks, exits and costs), never graded: where a rule has one, its grade is its edge over that control, not its raw mean.")
 TIER_BASIS = (f"PROVEN: n >= {MIN_N}, after-cost mean > 0, t >= {PROVEN_T:g}, both halves > 0, every neighbour reading > 0, Holm p <= {HOLM_ALPHA:g} "
               f"over every try counted. SMALL EDGE: n >= {MIN_N}, mean > 0, t >= {EDGE_T:g}, both halves > 0, most neighbours > 0, BH q <= {BH_Q:g} "
-              f"over tonight's primary lines. A forward record of {MIN_N}+ trades with mean <= 0 lowers the tier one step.")
+              f"over tonight's primary lines. A forward record of {MIN_N}+ trades with mean <= 0 lowers the tier one step. "
+              "Where a rule has a no-signal CONTROL (same universe, timeframe and hold; an entry on every Nth candle), mean, halves and t are "
+              "the rule's EDGE OVER THE CONTROL in the same market type and side (Welch t on day-clustered errors), not its raw mean; "
+              "neighbour readings keep their own mean. A rule without a control is graded on its raw mean (\"no control\").")
 _log = logging.getLogger(__name__)
 
 
@@ -194,6 +205,8 @@ def detector(row: dict) -> Callable[[RuleInput], list[dict]]:
 
 def check_row(row: dict) -> None:
     """T-3249: a detector module's ``check_row(row)`` validates the row's params (no data read); RegistryError naming the row otherwise."""
+    if str(row["name"]).startswith(CONTROL_PREFIX) != is_control(row):
+        raise RegistryError(f"{row['name']}: a CONTROL_* row runs a control detector (no signal), and only a CONTROL_* row does (T-3256)")
     check = getattr(importlib.import_module(str(row["detector"]).split(":", 1)[0]), "check_row", None)
     if check is None:
         return
@@ -201,6 +214,18 @@ def check_row(row: dict) -> None:
         check(row)
     except (KeyError, TypeError, ValueError) as exc:
         raise RegistryError(f"{row['name']}: {exc}") from exc
+
+
+def is_control(row: dict) -> bool:
+    """T-3256: the row's detector is a no-signal control (its ``control`` attribute)."""
+    return bool(getattr(detector(row), "control", False))
+
+
+def control_key(row: dict) -> str | None:
+    """T-3256: what pairs a rule row with its control: universe, bar timeframe and the detector's ``control_group`` (timeframes and hold);
+    None for a detector without one (it is graded on its raw mean, "no control")."""
+    group = getattr(detector(row), "control_group", None)
+    return f"{','.join(sorted(row['universe'] or ()))}|{row['timeframe']}|{group}" if group else None
 
 
 def declared_tries(row: dict) -> list[tuple[str, str]]:
@@ -378,7 +403,25 @@ def priced(row: dict, events: list[dict], costs: dict) -> list[dict]:
 
 def _line(values: list[float], days: list[str]) -> dict:
     from backtest.tools.flag_pole_study import line
-    return line(values, days)
+    out = line(values, days)
+    if out.get("n"):
+        out["se"] = clustered_se(values, days)
+    return out
+
+
+def clustered_se(values: list[float], days: list[str]) -> float | None:
+    """T-3256: the standard error of the mean of per-day means (the day-clustered t's denominator); None with fewer than two days."""
+    per: dict = defaultdict(list)
+    for v, d in zip(values, days):
+        if v is not None and math.isfinite(float(v)):
+            per[d].append(float(v))
+    means = [sum(v) / len(v) for v in per.values()]
+    k = len(means)
+    if k < 2:
+        return None
+    mu = sum(means) / k
+    sd = math.sqrt(sum((m - mu) ** 2 for m in means) / (k - 1))
+    return round(sd / math.sqrt(k), 6)
 
 
 def score(trades: list[dict], half_cut: str | None, market: dict[str, str]) -> dict:
@@ -412,6 +455,34 @@ def one_sided_p(t: float | None) -> float | None:
 
 def _positive(block: dict | None) -> bool:
     return bool(block and block.get("n") and (block.get("mean") or 0) > 0)
+
+
+def _se(block: dict) -> float | None:
+    """A block's day-clustered standard error; from mean / t for a block scored before T-3256 kept it."""
+    if block.get("se") is not None:
+        return float(block["se"])
+    t, mean = block.get("t"), block.get("mean")
+    return abs(float(mean) / float(t)) if t and mean is not None else None
+
+
+def edge_over_control(line: dict, control: dict | None) -> dict | None:
+    """T-3256: the rule line's EDGE OVER the control's same line, shaped as a line for ``tier_of``: ``all`` (the rule's n and days; mean =
+    rule mean minus control mean; t = Welch's on the two day-clustered standard errors) and both halves' differences. None when the control
+    has no trade in this line."""
+    a, c = (line or {}).get("all") or {}, ((control or {}).get("all") or {})
+    if not a.get("n") or not c.get("n") or a.get("mean") is None or c.get("mean") is None:
+        return None
+    diff = float(a["mean"]) - float(c["mean"])
+    se_a, se_c = _se(a), _se(c)
+    se = math.sqrt(se_a ** 2 + se_c ** 2) if se_a is not None and se_c is not None else None
+    t = round(diff / se, 2) if se else None
+    halves = {}
+    for half in ("first", "second"):
+        h, ch = ((line or {}).get("halves") or {}).get(half) or {}, ((control or {}).get("halves") or {}).get(half) or {}
+        ok = h.get("n") and ch.get("n") and h.get("mean") is not None and ch.get("mean") is not None
+        halves[half] = {"n": h.get("n") or 0, "mean": round(float(h["mean"]) - float(ch["mean"]), 3) if ok else None}
+    return {"all": {"n": a["n"], "days": a.get("days"), "mean": round(diff, 3), "t": t, "control_mean": c["mean"], "control_n": c["n"]},
+            "halves": halves}
 
 
 def tier_of(line: dict, neighbours: list[dict], holm_p: float | None, bh_q: float | None, forward: dict | None) -> dict:
@@ -580,8 +651,10 @@ def cells_basis(tries: int, cells: int) -> str:
     return (f"RESEARCH · NOT CERTIFIED. {cells} cells: rule x timeframe x side x market type at signal time (the backtest's regime label: "
             "NIFTY's daily trend as of the previous close, backtest.selection.regime, the gate cells' TREND_UP / RANGE / TREND_DOWN). "
             f"A big search: PROVEN needs Holm p <= {HOLM_ALPHA:g} over EVERY try the library counted ({tries}, every cell x reading x layer "
-            f"included), so a cell needs a very large t; SMALL EDGE needs BH q <= {BH_Q:g} over tonight's primary lines. Net after costs on the "
-            "underlying, paper, not advice.")
+            f"included), so a cell needs a very large t; SMALL EDGE needs BH q <= {BH_Q:g} over tonight's primary lines. A cell with a "
+            "no-signal CONTROL (same universe, timeframe and hold) is graded on its edge over the control's same cell (edge_over_control_pct, "
+            "edge_t), not on its raw mean; control_mean_net_pct is what simply being in the market made. Net after costs on the underlying, "
+            "paper, not advice.")
 
 
 def market_cells(results: list[dict]) -> list[dict]:
@@ -600,22 +673,41 @@ def market_cells(results: list[dict]) -> list[dict]:
             p, f = t.get("primary") or {}, t.get("forward") or {}
             out.append({"rule": r["name"], "line": line, **dict(zip(fields, parts)), "n": p.get("n"), "win_pct": p.get("win_pct"), "mean_net_pct": p.get("mean"),
                         "t": p.get("t"), "tier": t.get("tier"), "holm_p": t.get("holm_p"), "bh_q": t.get("bh_q"),
-                        "neighbours_positive": t.get("neighbours_positive"), "forward_n": f.get("n"), "forward_mean_net_pct": f.get("mean")})
+                        "neighbours_positive": t.get("neighbours_positive"), "forward_n": f.get("n"), "forward_mean_net_pct": f.get("mean"),
+                        "control_mean_net_pct": t.get("control_mean_net_pct"), "edge_over_control_pct": t.get("edge_over_control_pct"),
+                        "edge_t": t.get("edge_t"), "graded_on": t.get("graded_on"), "basis": t.get("basis")})
     order = {PROVEN: 0, SMALL_EDGE: 1, NO_EDGE: 2}
     return sorted(out, key=lambda x: (order.get(x["tier"], 3), x["rule"], x["line"]))
 
 
 # ------------------------------------------------------------------------------------------------- the library's tiers
 
-def tiers(results: list[dict], library_tries: int) -> None:
-    """Adds ``tiers`` to every rule result: per line, its primary's tier (Holm over every counted try, BH over the primary lines)."""
+def tiers(results: list[dict], library_tries: int, controls: dict[str, dict] | None = None) -> None:
+    """Adds ``tiers`` to every rule result: per line, its primary's tier (Holm over every counted try, BH over the primary lines). T-3256: a
+    result whose ``control_key`` names a control in ``controls`` (key -> the control row's result) is graded on its edge over that control's
+    same line (``edge_over_control``); every other line on its raw mean, with the reason in its ``basis``."""
     from backtest.baseline import holm
     from backtest.core.certify import bh_adjusted
-    primary_p = {}
+    controls = controls or {}
+    primary_p, graded = {}, {}
     for r in results:
+        control = controls.get(r.get("control_key")) if r.get("control_key") else None
+        control_lines = ((control or {}).get("development") or {}).get("lines") or {}
         for line, readings in ((r.get("development") or {}).get("lines") or {}).items():
-            if PRIMARY in readings:
-                primary_p[(r["name"], line)] = one_sided_p((readings[PRIMARY].get("all") or {}).get("t"))
+            if PRIMARY not in readings:
+                continue
+            edge = edge_over_control(readings[PRIMARY], (control_lines.get(line) or {}).get(PRIMARY)) if control else None
+            if edge is not None:
+                basis = (f"edge over {control['name']} (no signal: an entry every Nth candle, same line {line}): rule mean minus control mean, "
+                         "Welch t on day-clustered errors")
+            elif control:
+                basis = f"{control['name']} has no trade in this line: graded on the raw mean"
+            elif r.get("control_missing"):
+                basis = f"its control {r['control_missing']} has no result yet: graded on the raw mean"
+            else:
+                basis = "no control: graded on the raw mean"
+            graded[(r["name"], line)] = (edge or readings[PRIMARY], edge, control["name"] if edge is not None else None, basis)
+            primary_p[(r["name"], line)] = one_sided_p((graded[(r["name"], line)][0].get("all") or {}).get("t"))
     every = {**{("try", i): 1.0 for i in range(max(0, library_tries - len(primary_p)))}, **primary_p}
     adjusted = holm(every, HOLM_ALPHA)
     q = bh_adjusted(primary_p) if primary_p else {}
@@ -627,9 +719,13 @@ def tiers(results: list[dict], library_tries: int) -> None:
             key = (r["name"], line)
             neighbours = [(v.get("all") or {}) for k, v in readings.items() if k != PRIMARY]
             fwd = ((r.get("forward") or {}).get("lines") or {}).get(line)
-            got = tier_of(readings[PRIMARY], neighbours, (adjusted.get(key) or (None,))[0], q.get(key), fwd)
+            block, edge, control_name, basis = graded[key]
+            got = tier_of(block, neighbours, (adjusted.get(key) or (None,))[0], q.get(key), fwd)
             got["primary"] = readings[PRIMARY].get("all")
             got["forward"] = (fwd or {}).get("all")
+            e = (edge or {}).get("all") or {}
+            got.update({"graded_on": "edge over control" if edge is not None else "raw mean", "control": control_name, "basis": basis,
+                        "control_mean_net_pct": e.get("control_mean"), "edge_over_control_pct": e.get("mean"), "edge_t": e.get("t")})
             r["tiers"][line] = got
 
 
@@ -649,6 +745,10 @@ def fired_rows(results: list[dict]) -> list[dict]:
 
 
 # ------------------------------------------------------------------------------------------------- the night
+
+def _is_control(name: str | None) -> bool:
+    return str(name or "").startswith(CONTROL_PREFIX)
+
 
 def out_dir(root: Path | None = None) -> Path:
     if root is None:
@@ -698,7 +798,10 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
         try:
             got = run_rule(row, data, costs, session, out, started + budget * 60)
             got["ran_at"] = clock().isoformat(timespec="seconds")
-            trial_ledger.register(trial_rows(row, got["version"], session.isoformat()), ledger)
+            if _is_control(row["name"]):   # T-3256: a control is no rule: never a try, never fired, never graded
+                got.update({"state": CONTROL, "fired": [], "params": row["params"]})
+            else:
+                trial_ledger.register(trial_rows(row, got["version"], session.isoformat()), ledger)
             results.append(got)
             print(f"{row['name']}: {got['seconds']} s, development {'reused' if got['development_reused'] else 'run'}, "
                   f"{len(got['fired'])} fired on {session}", flush=True)
@@ -712,9 +815,20 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
             _log.warning("research_rule_failed rule=%s error=%s", row["name"], type(exc).__name__)
             results.append({"name": row["name"], "title": row["title"], "status": STATUS, "state": "FAILED",
                             "reason": f"{type(exc).__name__}: {exc}", "fired": []})
-    library = sum(study_tries(r["ticket"]) + nightly_tries(ledger, r["name"]) for r in registry["rules"])
-    scored = [r for r in results if r.get("state") in ("OK", "WAITING_BUDGET")]
-    tiers(scored, library)
+    library = sum(study_tries(r["ticket"]) + nightly_tries(ledger, r["name"]) for r in registry["rules"] if not _is_control(r["name"]))
+    keys = {r["name"]: control_key(r) for r in registry["rules"] if not r.get("unavailable")}
+    controls = {keys[r["name"]]: r for r in results
+                if _is_control(r.get("name")) and keys.get(r["name"]) and ((r.get("development") or {}).get("lines"))}
+    registered = {keys[r["name"]]: r["name"] for r in registry["rules"] if _is_control(r["name"]) and keys.get(r["name"])}
+    for k, name in registered.items():   # a control not run tonight (--rule, a failure): its last scored result still serves
+        last = previous.get(name) or {}
+        if k not in controls and (last.get("development") or {}).get("lines"):
+            controls[k] = last
+    scored = [r for r in results if r.get("state") in ("OK", "WAITING_BUDGET") and not _is_control(r.get("name"))]
+    for r in scored:
+        r["control_key"] = keys.get(r["name"])
+        r["control_missing"] = registered.get(r["control_key"]) if r["control_key"] not in controls else None
+    tiers(scored, library, controls)
     fired = fired_rows([r for r in results if r.get("state") == "OK"])
     cells = market_cells(scored)
     body = {"schema": SCHEMA, "label": LABEL, "status": STATUS, "session": session.isoformat(), "built_at": clock().isoformat(timespec="seconds"),
@@ -723,7 +837,9 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
                             "holdout": "never read"},
             "rules": [{k: v for k, v in r.items() if k != "fired"} | {"fired_today": len(r.get("fired") or [])} for r in results],
             "fired": fired, "orders": "none: research rules never make an idea, an alert or an order",
-            "market_cells": cells, "market_cells_basis": cells_basis(library, len(cells))}
+            "market_cells": cells, "market_cells_basis": cells_basis(library, len(cells)),
+            "controls": [{"name": r["name"], "key": k, "state": r.get("state"), "every": (r.get("params") or {}).get("every")}
+                         for k, r in sorted(controls.items())]}
     _write_json(out / "latest.json", body)
     _write_json(out / "fired" / f"{session.isoformat()}.json", {"schema": SCHEMA, "label": "RESEARCH", "session": session.isoformat(), "fired": fired})
     return body
@@ -757,7 +873,8 @@ def _view_of(body: dict | None) -> dict:
                       "fired_today": r.get("fired_today", 0)})
     return {"state": "OK", **{k: body.get(k) for k in ("label", "status", "session", "built_at", "minutes", "budget_minutes", "tries_counted",
                                                         "tier_basis", "development", "fired", "orders")}, "rules": rules,
-            "market_cells": body.get("market_cells") or [], "market_cells_basis": body.get("market_cells_basis")}
+            "market_cells": body.get("market_cells") or [], "market_cells_basis": body.get("market_cells_basis"),
+            "controls": body.get("controls") or []}
 
 
 # ------------------------------------------------------------------------------------------------- entry

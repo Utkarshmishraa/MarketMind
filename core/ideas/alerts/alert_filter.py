@@ -241,10 +241,11 @@ def needs_market(cfg: Mapping) -> bool:
     return bool(wanted_facts(cfg) - own)
 
 
-def apply_in(conn, idea, entry_event, cfg: Mapping, mode: str, now, quote_of, market_of) -> dict | None:
+def apply_in(conn, idea, entry_event, cfg: Mapping, mode: str, now, quote_of, market_of, reads: Mapping | None = None) -> dict | None:
     """Inside the store's transaction, before the idea is written: an idea the filter keeps quiet gets ``notify`` false and its reason, so the store's one silent path records it, logs it and lists it. A decision sticks: an idea
-    that passed stays heard, an idea filtered stays quiet with its first reason. Returns the verdict, or None when it may sound."""
-    from ideas.alerts.filter_facts import contract_facts, gift_fact, quote_facts, results_fact
+    that passed stays heard, an idea filtered stays quiet with its first reason. Returns the verdict, or None when it may sound.
+    ``reads`` (T-3260): the service's pre-save quote reads ({tradingsymbol: (quote, why)}, ``filter_facts.entry_quotes``), used when the held quote is missing or too old; why there was no usable quote is in the held-by words."""
+    from ideas.alerts.filter_facts import contract_facts, decision_quote, gift_fact, quote_facts, results_fact
     if idea.kind != "OPTION" or not idea.contract or not idea.notify:
         return None
     logged = conn.execute("SELECT shown, reason FROM idea_notify_log WHERE idea_id=? AND mode=? ORDER BY rowid", (idea.idea_id, mode)).fetchall()
@@ -260,7 +261,8 @@ def apply_in(conn, idea, entry_event, cfg: Mapping, mode: str, now, quote_of, ma
     at = entry_event.at
     session = at.astimezone(_ist()).date().isoformat()
     facts = contract_facts(idea, at)
-    facts.update(quote_facts(quote_of(facts["tradingsymbol"]), facts["lot"], now, QUOTE_MAX_AGE_S))
+    quote, no_quote = decision_quote(quote_of(facts["tradingsymbol"]), (reads or {}).get(str(facts["tradingsymbol"] or "").upper()), now, QUOTE_MAX_AGE_S)
+    facts.update(quote_facts(quote, facts["lot"], now, QUOTE_MAX_AGE_S))
     facts["agree"] = agreeing_in(conn, mode, session, idea, at)
     direction = 1 if facts["side"] == "CE" else -1
     if needs_market(cfg):
@@ -274,6 +276,8 @@ def apply_in(conn, idea, entry_event, cfg: Mapping, mode: str, now, quote_of, ma
     verdict = judge(facts, state, cfg)
     if verdict is None:
         return None
+    if verdict["code"] == "liquidity_unknown" and no_quote:
+        verdict = {**verdict, "why": f"{verdict['why']} ({no_quote})", "quote": no_quote}
     idea.notify = False
     idea.silent_reasons["*"] = quiet_reason(verdict)
     return verdict
@@ -287,4 +291,5 @@ def _ist():
 def quiet_reason(verdict: Mapping) -> dict:
     """The notify log's row for a filtered idea: the Desk's Why no alert list counts it under this reason."""
     reason = f"{REASON_PREFIX}{verdict['code']}"
-    return {"reason": reason, "cap": None, "why": verdict["why"], "words": reason_words(reason)}
+    words = reason_words(reason)
+    return {"reason": reason, "cap": None, "why": verdict["why"], "words": f"{words} ({verdict['quote']})" if verdict.get("quote") else words}

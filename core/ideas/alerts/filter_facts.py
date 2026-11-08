@@ -278,6 +278,72 @@ def held_quote(tradingsymbol: str | None) -> dict | None:
     return entry[1] if entry and isinstance(entry[1], dict) else None
 
 
+def quote_age_s(raw: Mapping | None, now: datetime) -> float | None:
+    """How far the quote's own exchange time is from ``now``, in seconds, either way (a stamp after ``now`` is as far off as one before it). None: no quote, an unreadable stamp, or a stamp without its zone (never guessed)."""
+    if not isinstance(raw, Mapping):
+        return None
+    try:
+        stamp = datetime.fromisoformat(str(raw.get("timestamp")).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    if stamp.tzinfo is None or now.tzinfo is None:
+        return None
+    return abs((now - stamp).total_seconds())
+
+
+def decision_quote(held: Mapping | None, read: tuple | None, now: datetime, max_age_s: float) -> tuple[Mapping | None, str | None]:
+    """T-3260: the quote the alert filter decides on, and why there is none. The held quote while it is within ``max_age_s`` of ``now``; else the pre-save read's quote (``entry_quotes``); else (None, the read's reason)."""
+    age = quote_age_s(held, now)
+    if age is not None and age <= max_age_s:
+        return held, None
+    quote, why = read if isinstance(read, tuple) and len(read) == 2 else (None, None)
+    if isinstance(quote, Mapping):
+        got = quote_age_s(quote, now)
+        if got is not None and got <= max_age_s:
+            return quote, None
+        return quote, f"the quote read is {got:.0f} s from the alert (limit {max_age_s:.0f} s)" if got is not None else "the quote read has no exchange time"
+    if why:
+        return None, f"quote read failed: {why}"
+    if held is not None:
+        return held, f"the held quote is {age:.0f} s from the alert (limit {max_age_s:.0f} s)" if age is not None else "the held quote has no exchange time"
+    return None, "no quote held and none read"
+
+
+async def entry_quotes(ideas, known_events, now: datetime, max_age_s: float) -> dict[str, tuple[dict | None, str | None]]:
+    """T-3260 (Muhurat 8 Nov: both live ideas held 'liquidity_unknown' while market-data quoted them fine): an INTRADAY option's contract is chosen by rule with no quote read, so at the save the in-memory cache
+    held no live quote for it. Before the store's save, for every option idea that may sound and has a NEW entry event (not in ``known_events``) whose held quote is missing or more than ``max_age_s`` from ``now``,
+    ONE waiting read of those contracts (``liquidity.prefetch_contract_quotes``: the engine stream, then one market-data option-quotes batch, its own <= 3 s timeout and backoff; it also refreshes the cache).
+    Returns {tradingsymbol: (quote, None) or (None, why)} for the store to hand the filter. Never raises: a failed read is (None, its reason) and the filter fails closed on it."""
+    from ideas.ideas import liquidity
+    from ideas.ideas.level_check import ENTRY_TYPES
+    wanted: dict[str, dict] = {}
+    for idea in ideas or []:
+        contract = getattr(idea, "contract", None) or {}
+        symbol = str(contract.get("tradingsymbol") or "").upper()
+        if getattr(idea, "kind", None) != "OPTION" or not getattr(idea, "notify", False) or not symbol or symbol in wanted:
+            continue
+        if not any(e.type in ENTRY_TYPES and e.event_id not in known_events for e in idea.events):
+            continue
+        age = quote_age_s(held_quote(symbol), now)
+        if age is None or age > max_age_s:
+            wanted[symbol] = {**contract, "tradingsymbol": symbol}
+    if not wanted:
+        return {}
+    try:
+        answers = await liquidity.prefetch_contract_quotes(list(wanted.values())) or {}
+    except Exception as exc:  # noqa: BLE001 - a failed read is the reason the filter states, never a crash of the pass
+        _log.warning("alert_filter_quote_read_failed contracts=%d error=%s", len(wanted), type(exc).__name__)
+        return {s: (None, type(exc).__name__) for s in wanted}
+    out: dict[str, tuple[dict | None, str | None]] = {}
+    for symbol in wanted:
+        answer = answers.get(symbol)
+        if not (isinstance(answer, tuple) and len(answer) == 2):
+            answer = await liquidity.fetch_contract_quote(symbol)   # this read's own answer: the backoff or pending reason
+        quote, why = answer
+        out[symbol] = (quote, None) if isinstance(quote, dict) else (None, str(why or "no quote came back"))
+    return out
+
+
 def contract_facts(idea, at: datetime) -> dict:
     """What the idea itself says: who, side, contract, premium, days to expiry, minutes since the session's open, the measured spread class."""
     import shared.session
@@ -303,11 +369,8 @@ def quote_facts(raw: Mapping | None, lot: float, now: datetime, max_age_s: float
     out = {"half_spread": math.nan, "depth_lots": math.nan, "volume_lots": math.nan, "oi_lots": math.nan}
     if not raw or not lot:
         return out
-    try:
-        stamp = datetime.fromisoformat(str(raw.get("timestamp")).replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return out
-    if (now - stamp).total_seconds() > max_age_s:
+    age = quote_age_s(raw, now)   # T-3260: no zone, unreadable, or too far from the alert either way: unknown (a naive stamp used to raise inside the save)
+    if age is None or age > max_age_s:
         return out
     leg = raw.get("leg") or {}
     bid, ask = leg.get("bidprice") or 0, leg.get("askPrice") or 0

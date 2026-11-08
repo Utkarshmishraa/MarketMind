@@ -890,8 +890,20 @@ def why_none(seen: list, now: datetime) -> dict:
         rows = [(item, group) for item, group in todays if (item.get("asset_lane") or asset_lane(item)) == lane]
         if rows:
             lanes[lane] = {**_why_none_of(rows), "label": ASSET_LANE_WORDS[lane]}
+    # T-3259 (Muhurat 8 Nov 2026: the Desk said "Index options: no setups today yet."): on a special session the staged
+    # lane (index option ideas, the NIFTY plan) does not run by design (staged.special_session_skip), so the index line
+    # says that instead of reading like a quiet day.
+    if "INDEX_OPTION" not in lanes:
+        from ideas.ideas.staged import special_session_skip
+        if special_session_skip(today):
+            lanes = {"INDEX_OPTION": {"setups": 0, "ready": 0, "counts": [], "label": ASSET_LANE_WORDS["INDEX_OPTION"],
+                                      "text": SPECIAL_SESSION_INDEX_TEXT}, **lanes}
     out["by_lane"] = lanes
     return out
+
+
+SPECIAL_SESSION_INDEX_TEXT = ("not looked for today: a special session (like Muhurat) does not run the index setup rules, "
+                              "whose 09:45 / 14:30 / 15:00 times are set for regular sessions only")
 
 
 def _why_none_of(rows: list) -> dict:
