@@ -100,7 +100,8 @@ class RuleInput:
     """What a rule's detector reads. ``daily``: day bars (``session``, ``open``, ``high``, ``low``, ``close``, ``volume``), ascending; for an
     intraday rule ``intraday``: {session: that session's bars} and ``bar_minutes``. ``first_signal``: no event (and no outcome) for a signal before
     this day (the forward run's look-back is detection input only). ``readings``: "all" (development: the primary and its neighbours) or
-    "primary" (forward). ``schedule``: shared.session's loaded schedule (intraday rules)."""
+    "primary" (forward). ``schedule``: shared.session's loaded schedule (intraday rules). ``nifty``: {session: NIFTY's bars} of the same span and
+    bar length, only for a row whose params say ``nifty_bars: true`` (a rule that reads NIFTY beside its own symbol, T-3244)."""
     symbol: str
     daily: list
     intraday: dict | None = None
@@ -109,6 +110,7 @@ class RuleInput:
     readings: str = "all"
     params: dict = field(default_factory=dict)
     schedule: Any = None
+    nifty: dict | None = None
 
     def wants(self, reading: str) -> bool:
         return self.readings == "all" or reading == PRIMARY
@@ -155,7 +157,7 @@ def load_registry(path: Path = REGISTRY, strategies: Path = STRATEGIES) -> dict:
         if name in seen or not str(name).replace("_", "").isalnum() or name != str(name).upper():
             raise RegistryError(f"{name}: names are unique UPPER_SNAKE")
         seen.add(name)
-        if not row["universe"] or any(u not in UNIVERSES for u in row["universe"]):
+        if (not row["universe"] and not row.get("unavailable")) or any(u not in UNIVERSES for u in row["universe"] or ()):
             raise RegistryError(f"{name}: universe must be from {UNIVERSES}")
         if row["timeframe"] not in TIMEFRAMES or row["costs"] not in COSTS or row["sides"] not in SIDES:
             raise RegistryError(f"{name}: timeframe {tuple(TIMEFRAMES)}, costs {COSTS}, sides {SIDES}")
@@ -168,6 +170,8 @@ def load_registry(path: Path = REGISTRY, strategies: Path = STRATEGIES) -> dict:
         warm = row["warmup_sessions"]
         if not (warm == "all" or (isinstance(warm, int) and not isinstance(warm, bool) and warm >= 0)):
             raise RegistryError(f"{name}: warmup_sessions is a whole number >= 0 or 'all'")
+        if "unavailable" in row and not (isinstance(row["unavailable"], str) and row["unavailable"].strip()):
+            raise RegistryError(f"{name}: unavailable is the plain reason the rule cannot be evaluated on stored bars")
         reg = row["registered"]
         row = {**row, "registered": reg if isinstance(reg, date) else date.fromisoformat(str(reg)), "params": dict(row.get("params") or {})}
         if row.get("nearest_class") and classes is not None and row["nearest_class"] not in classes:
@@ -195,9 +199,13 @@ def rule_version(row: dict) -> str:
     digest = hashlib.sha256(json.dumps({k: v for k, v in row.items()}, sort_keys=True, default=str).encode())
     if row["preregistration"]:
         digest.update(_lf((STUDIES / row["preregistration"]).read_bytes()))
-    source = getattr(importlib.import_module(str(row["detector"]).split(":", 1)[0]), "__file__", None)
+    module = importlib.import_module(str(row["detector"]).split(":", 1)[0])
+    source = getattr(module, "__file__", None)
     if source:
         digest.update(_lf(Path(source).read_bytes()))
+    extra = getattr(module, "version_of", None)   # T-3244: a detector that reads its rule from a config file hashes that rule too
+    if extra is not None:
+        digest.update(str(extra(row)).encode())
     return digest.hexdigest()[:12]
 
 
@@ -264,7 +272,18 @@ def development_input(row: dict, data: Data, symbol: str) -> RuleInput | None:
             return None
     elif len(daily) < MIN_DEV_BARS:
         return None
-    return RuleInput(symbol, daily, intraday, minutes, None, "all", row["params"], data.schedule)
+    nifty = _nifty(row, data, minutes, lambda d: d.isoformat() in data.development)
+    return RuleInput(symbol, daily, intraday, minutes, None, "all", row["params"], data.schedule, nifty)
+
+
+def _nifty(row: dict, data: Data, minutes: int | None, keep: Callable[[date], bool]) -> dict | None:
+    """NIFTY's bars of the sessions ``keep`` allows (development: development sessions only), for a row that reads them (params
+    ``nifty_bars``, T-3244); None for every other row."""
+    if not (minutes and row["params"].get("nifty_bars")):
+        return None
+    from backtest.core.data import by_session
+    from shared.contracts.kite_names import INDEX_SPOT_NAMES
+    return {d: rows for d, rows in by_session(data.intraday(INDEX_SPOT_NAMES["NIFTY"], minutes)).items() if keep(d)}
 
 
 def forward_input(row: dict, data: Data, symbol: str, session: date) -> RuleInput | None:
@@ -278,12 +297,14 @@ def forward_input(row: dict, data: Data, symbol: str, session: date) -> RuleInpu
     start = 0 if warm == "all" else max(0, first - int(warm))
     minutes = TIMEFRAMES[row["timeframe"]]
     intraday = None
+    since = bars[start].session   # T-3244: an intraday rule's look-back is its warmup sessions too (``first_signal`` still stops any earlier outcome)
     if minutes:
         from backtest.core.data import by_session
-        intraday = {d: rows for d, rows in by_session(data.intraday(symbol, minutes)).items() if reg < d <= session}
-        if not intraday:
+        intraday = {d: rows for d, rows in by_session(data.intraday(symbol, minutes)).items() if since <= d <= session}
+        if not any(d > reg for d in intraday):
             return None
-    return RuleInput(symbol, bars[start:], intraday, minutes, bars[first].session, PRIMARY, row["params"], data.schedule)
+    nifty = _nifty(row, data, minutes, lambda d: since <= d <= session)
+    return RuleInput(symbol, bars[start:], intraday, minutes, bars[first].session, PRIMARY, row["params"], data.schedule, nifty)
 
 
 def market_of(nifty: list) -> dict[str, str]:
@@ -426,12 +447,42 @@ def run_events(row: dict, inputs) -> list[dict]:
     return out
 
 
-def development_block(row: dict, data: Data, costs: dict, market: dict) -> dict:
-    """Every line x reading on development, scored."""
+def rule_symbols(row: dict, data: Data) -> list[str]:
+    """The row's universe; a detector module's ``wants_symbol(row, symbol)`` (T-3244: a watchlist) skips the others before any bar is read."""
+    module = importlib.import_module(str(row["detector"]).split(":", 1)[0])
+    wanted = getattr(module, "wants_symbol", None)
+    return [s for u in row["universe"] for s in data.symbols(u) if wanted is None or wanted(row, s)]
+
+
+class DevelopmentUnfinished(RuntimeError):
+    """T-3244: the night's budget ran out inside a rule's development run; the symbols done are kept and the rest run first next night."""
+
+
+def _symbol_file(folder: Path, symbol: str) -> Path:
+    return folder / ("".join(ch if ch.isalnum() else "_" for ch in symbol) + ".json")
+
+
+def development_block(row: dict, data: Data, costs: dict, market: dict, parts: Path | None = None, key: str | None = None,
+                      deadline: float | None = None) -> dict:
+    """Every line x reading on development, scored. T-3244: with ``parts`` each symbol's events are kept under ``parts`` for this ``key``
+    (rule version and development span), so a rule too heavy for one night's budget (``deadline``, monotonic seconds) finishes over several
+    nights (DevelopmentUnfinished) instead of overrunning the job's timeout."""
     dev = sorted(data.development)
     half_cut = dev[len(dev) // 2] if dev else None
-    symbols = [s for u in row["universe"] for s in data.symbols(u)]
-    events = run_events(row, (development_input(row, data, s) for s in symbols))
+    symbols = rule_symbols(row, data)
+    events: list[dict] = []
+    for done, s in enumerate(symbols):
+        part = _symbol_file(parts, s) if parts is not None else None
+        kept = _read_json(part) if part is not None else None
+        if kept and kept.get("key") == key:
+            events += kept["events"]
+            continue
+        if deadline is not None and _time.monotonic() >= deadline:
+            raise DevelopmentUnfinished(f"development {done}/{len(symbols)} symbols done when tonight's budget ran out: it carries on next night")
+        got = run_events(row, [development_input(row, data, s)])
+        if part is not None:
+            _write_json(part, {"key": key, "events": got})
+        events += got
     trades = priced(row, events, costs)
     groups: dict = defaultdict(list)
     for t in trades:
@@ -445,7 +496,7 @@ def development_block(row: dict, data: Data, costs: dict, market: dict) -> dict:
 
 def forward_block(row: dict, data: Data, costs: dict, market: dict, session: date) -> tuple[dict, list[dict]]:
     """The primary reading after ``registered``, scored, and the session's signals."""
-    symbols = [s for u in row["universe"] for s in data.symbols(u)]
+    symbols = rule_symbols(row, data)
     events = run_events(row, (forward_input(row, data, s, session) for s in symbols))
     trades = priced(row, events, costs)
     lines = {}
@@ -462,7 +513,7 @@ def _dev_key(row: dict, version: str, data: Data) -> str:
     return hashlib.sha256(json.dumps([version, dev[:1], dev[-1:], len(dev), data.holdout_from], default=str).encode()).hexdigest()[:16]
 
 
-def run_rule(row: dict, data: Data, costs: dict, session: date, out_dir: Path) -> dict:
+def run_rule(row: dict, data: Data, costs: dict, session: date, out_dir: Path, deadline: float | None = None) -> dict:
     started = _time.monotonic()
     version = rule_version(row)
     nifty = data.nifty_daily()
@@ -474,8 +525,11 @@ def run_rule(row: dict, data: Data, costs: dict, session: date, out_dir: Path) -
     if cached and cached.get("key") == key:
         dev, reused = cached["development"], True
     else:
-        dev, reused = development_block(row, data, costs, dev_market), False
+        parts = out_dir / "dev" / row["name"]
+        dev, reused = development_block(row, data, costs, dev_market, parts, key, deadline), False
         _write_json(cache_file, {"key": key, "version": version, "development": dev})
+        for part in (parts.glob("*.json") if parts.is_dir() else ()):   # the whole figure is cached now: its per-symbol parts go
+            part.unlink()
     fwd, fired = forward_block(row, data, costs, fwd_market, session)
     return {"name": row["name"], "title": row["title"], "ticket": row["ticket"], "source": row["source"], "preregistration": row["preregistration"],
             "detector": row["detector"], "universe": row["universe"], "timeframe": row["timeframe"], "sides": row["sides"], "costs": row["costs"],
@@ -563,6 +617,11 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
     rows.sort(key=lambda r: ((previous.get(r["name"]) or {}).get("ran_at") or "", r["name"]))
     results, stopped = [], None
     for row in rows:
+        if row.get("unavailable"):   # T-3244: listed so the library is whole, never run: its live rule cannot be evaluated on stored bars
+            results.append({"name": row["name"], "title": row["title"], "ticket": row["ticket"], "status": STATUS, "state": "UNAVAILABLE",
+                            "reason": row["unavailable"], "universe": row["universe"], "timeframe": row["timeframe"], "costs": row["costs"],
+                            "registered": row["registered"].isoformat(), "fired": []})
+            continue
         if stopped is None and results and (_time.monotonic() - started) / 60 >= budget:
             stopped = f"tonight's {budget:g}-minute budget is spent: this rule runs first next night"
         if stopped:
@@ -570,7 +629,7 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
             results.append({**kept, "state": "WAITING_BUDGET", "reason": stopped, "fired": []})
             continue
         try:
-            got = run_rule(row, data, costs, session, out)
+            got = run_rule(row, data, costs, session, out, started + budget * 60)
             got["ran_at"] = clock().isoformat(timespec="seconds")
             trial_ledger.register(trial_rows(row, got["version"], session.isoformat()), ledger)
             results.append(got)
@@ -578,6 +637,10 @@ def night(session: date, data: Data, *, registry: dict, costs: dict, out: Path, 
                   f"{len(got['fired'])} fired on {session}", flush=True)
         except HoldoutReadError:
             raise
+        except DevelopmentUnfinished as exc:   # T-3244: the rest of the library waits too; this rule carries on first next night
+            stopped = f"tonight's {budget:g}-minute budget is spent: this rule runs first next night"
+            kept = previous.get(row["name"]) or {"name": row["name"], "title": row["title"], "status": STATUS}
+            results.append({**kept, "state": "WAITING_BUDGET", "reason": str(exc), "fired": []})
         except Exception as exc:  # noqa: BLE001 - one broken rule is recorded and the library goes on; the job still exits 1
             _log.warning("research_rule_failed rule=%s error=%s", row["name"], type(exc).__name__)
             results.append({"name": row["name"], "title": row["title"], "status": STATUS, "state": "FAILED",
