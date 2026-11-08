@@ -3,7 +3,6 @@
 import {describe, expect, it} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import F from '../lib/desk-logic/desk-format.js';
 
 const read = rel => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
 

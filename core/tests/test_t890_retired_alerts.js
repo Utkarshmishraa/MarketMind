@@ -4,7 +4,6 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const {test} = require('node:test');
 const dashboard = path.join(__dirname, '../web/lib/desk-logic');
-const M = require(path.join(dashboard, 'desk-model.js'));
 const fx = require(path.join(dashboard, 'alerts-fx.js'));
 const NOW = Date.parse('2026-10-16T10:30:00+05:30');
 // T-905 / SSOT-04: the list comes from its one home, config/alerts.yaml retired.events (was a pinned literal)
@@ -16,13 +15,6 @@ const RETIRED = (() => {
 })();
 assert.ok(RETIRED.length >= 7, `retired list read from alerts.yaml: ${RETIRED}`);
 const ev = (type, i) => ({event_id: `r${i}`, event_type: type, event_at: new Date(NOW - 60000).toISOString(), tier: 'critical', position_id: `DAY-${i}`, category: 'PERSONAL_TRADE'});
-
-test('the desk model drops retired personal-limit alerts before grouping (no row, no loose line, no count)', () => {
-  assert.deepEqual([...M.RETIRED_ALERT_TYPES].sort(), [...RETIRED].sort());
-  const live = {event_id: 's1', event_type: 'STOP_HIT', event_at: new Date(NOW - 30000).toISOString(), tier: 'critical', position_id: 'p1'};
-  const groups = M.groupAlerts([...RETIRED.map(ev), live], 300);
-  assert.deepEqual(groups.map(g => g.latest.event_type), ['STOP_HIT']);
-});
 
 test('alerts-fx makes no sound, banner or flash for a retired personal-limit alert; a stop hit still sirens', () => {
   const effects = fx.classify({now: NOW, alerts: RETIRED.map(ev), active: []});

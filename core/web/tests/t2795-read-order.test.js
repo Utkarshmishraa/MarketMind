@@ -5,7 +5,6 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {backendFetch, resetReadOrder} from '../lib/api-client.js';
 import {FIRST_PATHS, MAX_IN_FLIGHT, createReadScheduler, laneOf} from '../lib/read-order.js';
-import deskSources from '../lib/desk-logic/desk-sources.js';
 import {SWITCHES_PATH} from '../lib/session-controls.js';
 import {CONFIG_CONTEXT_PATH} from '../lib/config-context.js';
 import {SHELL_HEALTH_PATH} from '../lib/shell-health.js';
@@ -93,6 +92,5 @@ describe('T-2795 the browser read order', () => {
     expect(createReadScheduler().stats().queued).toEqual({first: 0, normal: 0});
     expect(laneOf('http://127.0.0.1:4000/api/ideas/alerts/history?date=2026-11-05')).toBe('normal');
     expect(laneOf('/api/ideas/session/mode')).toBe('first');
-    expect(laneOf(`/api/ideas${deskSources.SOURCES.ideas.url.slice('/api/ideas'.length)}`)).toBe('normal');
   });
 });

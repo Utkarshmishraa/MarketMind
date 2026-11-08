@@ -34,10 +34,6 @@ describe('M5 one number format: half up and binary-safe, the true minus sign', (
     expect(percentOf(0.523)).toBe('52%');
     expect(fixed(null)).toBe('—');
   });
-  it('Desk Review uses them: the actual R of an exit rounds half up with the true minus sign', () => {
-    const lines = review.outcomeExitLines({exit_reason: 'T1', r_multiple: 1.005, net_rupees_1_lot: -625.4});
-    expect(lines[0].v).toBe('T1 · +1.01 R · ₹ −625 after costs');
-  });
 });
 
 describe('M3 one calendar of exchange days', () => {
@@ -96,7 +92,6 @@ describe('M1 / T-2514 one Kite state behind the header, Health and Kite and acco
       .toBe('NOT_CONFIGURED');
   });
 });
-
 
 describe('M10 one story-to-symbol matcher', () => {
   it('matches mapped stories and raw feed items the same way', () => {

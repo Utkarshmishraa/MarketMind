@@ -16,7 +16,6 @@ import {alertMarker, replayNote} from '../components/chart/display.js';
 import {SideHead, SideNav, sideActive} from '../components/ui/SideNav.tsx';
 
 const require = createRequire(import.meta.url);
-const M = require('../lib/desk-logic/desk-model.js');
 const R = require('../lib/desk-logic/desk-review.js');
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const read = rel => readFileSync(path.join(HERE, '..', rel), 'utf8');
@@ -47,33 +46,6 @@ describe('Part 9 · one left menu, one width', () => {
   });
 });
 
-describe('Part 9 · TEST data', () => {
-  const run = {id: 'r1', session: '2026-10-30', window: {start: '2026-10-30T09:15:00+05:30', end: '2026-10-30T15:30:00+05:30'}};
-  const steps = R.testDaySteps(run.window);
-  it('a run opens at its first row, not at the window start; an empty minute says why with the run day', () => {
-    const body = {items: [], rows_total: 4, first_at: '2026-10-30T04:22:30+00:00', session: run.session};
-    // old code: no first step (the slider stayed at 09:15 with an empty queue and "No TEST rows in this run at this time.")
-    expect(new Date(R.testDayFirstStep(body, steps)).toISOString()).toBe('2026-10-30T04:23:00.000Z');   // 09:53 IST, the minute after the row
-    expect(R.testDayEmpty(body, run, steps[0])).toMatch(/^TEST DATA · HISTORICAL REPLAY · no idea yet at 09:15 IST in the run of .*its first came at 09:52 IST/);
-    expect(R.testDayEmpty({...body, rows_total: 0, first_at: null}, run, steps[0])).toMatch(/recorded no idea/);
-    expect(R.testDayEmpty(body, run, Date.parse('2026-10-30T15:00:00+05:30'))).toMatch(/already decided, lapsed or ended/);
-    expect(R.testDayEmpty({...body, items: [{event_id: 'x'}]}, run, steps[0])).toBe('');
-    expect(R.testDayFirstStep({items: [], rows_total: 0, first_at: null}, steps)).toBeNull();
-  });
-
-  it('with TEST on, the lanes hold only the run rows (live waiting and ended ideas stay off) and the empty line says why', () => {
-    const live = {session: {mode: 'LIVE', calendar_verified: true}, limits: {},
-      monitor: {config: {}, active: [], alerts: [], waiting: [{idea_id: 'LIVE1', symbol: 'LIVECO', status: 'WAITING', created_at: '2026-11-04T04:00:00Z'}],
-        closed_today: {}, queue: {items: [], blocked: [], hard_to_exit: [], held: [], notices: [], watch: []}},
-      testQueue: {items: [], watch: [], blocked: [], held: [], day: null, today: false}};
-    const off = M.buildDesk(live, {now: NOW});
-    expect(off.rows.some(r => r.kind === 'waiting')).toBe(true);
-    const on = M.buildDesk(live, {now: NOW, test: true, testEmpty: 'TEST DATA (SIMULATED) · no idea yet at 09:15 IST'});
-    expect(on.rows.some(r => r.kind === 'waiting')).toBe(false);   // old code: the live waiting idea sat in the TEST lanes
-    expect(on.lanes.find(l => l.id === 'watch').empty).toBe('TEST DATA (SIMULATED) · no idea yet at 09:15 IST');
-  });
-});
-
 describe('Part 9 · an alert opens its chart (one link)', () => {
   it('keeps symbol, contract, strike, type, expiry, timeframe, day and time; the reader gives them back', () => {
     const href = alertChartHref({symbol: 'NIFTY', contract: 'NIFTY26N1025200CE', strike: 25200, optionType: 'ce', expiry: '2026-11-10',
@@ -97,11 +69,4 @@ describe('Part 9 · an alert opens its chart (one link)', () => {
     expect(alertMarker({at: bars[0].time - 60, what: 'x'}, bars)).toBeNull();
   });
 
-  it('Review › Alert history and Review › Today link Charts (old code: no history link; Today went to Price vs OI)', () => {
-    const hist = R.alertsView({items: [{event_at: '2026-11-04T10:20:00+05:30', tier: 'action', event_type: 'ACTIVATED', symbol: 'NIFTY', tradingsymbol: 'NIFTY26N1025200CE'}]}, null);
-    const table = hist.blocks[0];
-    expect(table.headers.at(-1)).toBe('Chart');
-    expect(table.rows[0].at(-1).href).toMatch(/^\/chart\?symbol=NIFTY&kind=index&contract=NIFTY26N1025200CE/);
-    expect(R.momentHref({symbol: 'NIFTY', tradingsymbol: 'NIFTY26N1025200CE', strike: 25200, option_type: 'CE', entry_at: '2026-11-04T10:20:00+05:30'})).toMatch(/^\/chart\?/);
-  });
 });

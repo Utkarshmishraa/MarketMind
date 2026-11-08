@@ -47,15 +47,9 @@ describe('plain words', () => {
 });
 
 describe('Desk parity', () => {
-  it('desk-format.js says the same words as the web (one source)', () => {
-    globalThis.MIA_PLAIN = PLAIN;   // what the Desk page's module script does
-    const F = require(path.join(DASH, 'desk-format.js'));
-    for (const s of ['NO_RECORDED_REPORTS', 'gross: SINCE_ENTRY_FILLS_FIFO_V1 · charges: MIA_ESTIMATE_COSTS_YAML', 'early_exit.yaml time_stop.last_exit_ist', 'UNCALIBRATED'])
-      expect(F.plainText(s)).toBe(plainText(s));
-  });
   it('no Desk source string shows a raw config file or field path in its visible wording', () => {
     // the strings T-1473 rewrote stay rewritten (comments and tooltips are not visible text)
-    const src = ['desk-review.js', 'desk-model.js'].map(f => readFileSync(path.join(DASH, f), 'utf8')).join('\n');
+    const src = ['desk-review.js'].map(f => readFileSync(path.join(DASH, f), 'utf8')).join('\n');
     expect(src).not.toMatch(/'the plan exit time \(early_exit\.yaml time_stop\)/);
     expect(src).not.toMatch(/thresholds are UNCALIBRATED configuration values/);
     expect(src).not.toMatch(/UNCALIBRATED defaults, not alerts/);

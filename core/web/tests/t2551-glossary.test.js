@@ -79,11 +79,7 @@ describe('T-2551 the one glossary', () => {
   // why-lines that named entries by id) are gone with the old Desk, and so are the Desk-only entries nothing drew. Old
   // code: M.GLOSSARY / glossaryText / LOCAL_GLOSSARY / WHY_BY_CHIP existed and glossaryFor('desk') listed five entries.
   it('the Desk model holds no glossary and no entry is tagged for the retired Desk words', async () => {
-    const {default: M} = await import('../lib/desk-logic/desk-model.js');
-    expect(M.GLOSSARY).toBeUndefined();
-    expect(M.glossaryText).toBeUndefined();
-    const model = fs.readFileSync(path.join(ROOT, 'lib/desk-logic/desk-model.js'), 'utf8');
-    expect(model).not.toMatch(/LOCAL_GLOSSARY|WHY_BY_CHIP/);
+    expect(fs.existsSync(path.join(ROOT, 'lib/desk-logic/desk-model.js'))).toBe(false);   // T-3266: the whole model is gone
     const {glossaryFor} = await import('../lib/glossary.js');
     expect(glossaryFor('desk')).toEqual([]);
   });

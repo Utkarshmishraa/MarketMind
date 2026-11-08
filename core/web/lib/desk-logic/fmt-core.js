@@ -1,22 +1,12 @@
 "use strict";
-// T-1724: the few formatters the alert rules (alerts-fx.js) and the test-mode gate (web hooks/useTestMode) need, split out
-// of desk-format.js so the shell's alert code and the Trades / Options pages no longer download the whole Desk formatting
-// file (~45 KB) for three helpers. desk-format.js reads these bindings from here (never a copy) and re-exports them, so its
-// API is unchanged. Pure functions only: no DOM, fetch, storage or clock of their own. Decision support only.
+// T-1724: the few formatters the alert rules (alerts-fx.js, the alert box), the test-mode gate (web hooks/useTestMode)
+// and Trades' per-lot money read (T-3266: desk-format.js, which re-exported them, is deleted with the old Desk). Pure
+// functions only: no DOM, fetch, storage or clock of their own. Decision support only.
 (function () {
-  // the formatters are built once (Intl objects are costly to create); same locales and options as desk-format.js had
+  // the formatters are built once (Intl objects are costly to create)
   const NF_PRICE = new Intl.NumberFormat('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   const num = v => typeof v === 'number' && Number.isFinite(v);
-  const dateOf = value => {
-    if (value === null || value === undefined || value === '') return null;
-    const date = value instanceof Date ? value : new Date(value);
-    return Number.isFinite(date.getTime()) ? date : null;
-  };
   const price = v => num(v) ? NF_PRICE.format(v) : '—';
-  // 8 Oct (live-demo rule): ONE answer to "may this screen show TEST / replay data now?", from GET /api/ideas/test-mode
-  // (the server's session engine + holiday calendar). Missing status, or a live / unverified session: NOT available, and
-  // the reason is shown on the disabled TEST switch. Fails closed: no status means live data only.
-  const TEST_TITLE = 'REPLAY / TEST DATA: recorded sessions only, never forwarded, never approvable. Only outside market hours. Not remembered across reloads.';
   // T-1607: THE test-mode gate of the whole client: {available, enabled, marketLive, label, reason}.
   const TEST_LABEL = 'TEST / HISTORICAL REPLAY';
   function testGate(status) {
@@ -34,6 +24,6 @@
     const l = n(level), e = n(entry), s = n(size);
     return Number.isFinite(l) && Number.isFinite(e) && Number.isFinite(s) ? sign * (l - e) * s : null;
   }
-  const MIA_FMT_CORE = Object.freeze({num, dateOf, price, TEST_TITLE, TEST_LABEL, testGate, moneyFromEntry});
+  const MIA_FMT_CORE = Object.freeze({num, price, TEST_LABEL, testGate, moneyFromEntry});
   module.exports = MIA_FMT_CORE;
 })();

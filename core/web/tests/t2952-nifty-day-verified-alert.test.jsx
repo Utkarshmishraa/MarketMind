@@ -1,17 +1,12 @@
 // @vitest-environment node
-// T-2952 / T-2953 (owner decisions 5 Nov 2026 16:10, multiple choice "Live verification check" and "Verified only
-// alert"): every option card shows the server's "With the NIFTY day: yes / no" check in its Verdict step. T-3092 (owner
-// decision 6 Nov 2026) reverses "Verified only alert": the rail lists every idea's alert, stating its status. Fails on the
-// old code: the Verdict step had no NIFTY day line.
+// T-3092 (owner decision 6 Nov 2026, reversing T-2953 "Verified only alert"): the rail lists every idea's alert, stating
+// its status (the T-2952 NIFTY-day line on the old Desk card went with the old Desk).
 // SIMULATED data, fixed clock; behaviour only, no pixels.
-import {createRequire} from 'node:module';
 import {describe, expect, it, vi} from 'vitest';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/orchestrator', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams('')}));
 const {alertBox} = await import('../components/alerts-global/alert-box');
 
-const require = createRequire(import.meta.url);
-const M = require('../lib/desk-logic/desk-model.js');
 
 const NOW = Date.parse('2026-11-05T05:00:00Z');   // 10:30 IST
 const at = min => new Date(NOW - min * 60000).toISOString();
@@ -25,29 +20,6 @@ const AGAINST = {ok: false, answer: 'no', detail: 'NIFTY -0.35% since the open, 
 AGAINST.text = `With the NIFTY day: no (${AGAINST.detail})`;
 const VERIFIED = card('V1', {desk_action: 'TAKE', why_take: `Type proven · ${WITH.text} · Risk checks pass`, nifty_day: WITH});
 const AGAINST_DAY = card('A1', {desk_action: 'WATCH', not_actionable: 'Not with the NIFTY day', watch_reason: AGAINST.text, nifty_day: AGAINST});
-const src = {session: {mode: 'LIVE', calendar_verified: true}, limits: {},
-  monitor: {config: {}, active: [], waiting: [], alerts: [], queue: {items: [VERIFIED, AGAINST_DAY], blocked: [], hard_to_exit: [], held: [], notices: [], watch: []}}};
-const desk = M.buildDesk(src, {now: NOW});
-const row = id => desk.rows.find(r => r.ideaId === id);
-
-describe('T-2952: With the NIFTY day is a verification line on every option card', () => {
-  it('the against-the-day idea is listed under Being tested on paper with that reason, and its check says no', () => {
-    const watch = desk.lanes.find(l => l.id === 'watch');
-    expect(watch.rows.map(r => r.ideaId)).toContain('A1');
-    expect(row('A1').desk.reason).toBe(AGAINST.text);
-    expect(row('A1').niftyDay).toMatchObject({ok: false, answer: 'no'});
-  });
-  it('the verified idea says yes', () => {
-    expect(desk.lanes.find(l => l.id === 'decide').rows.map(r => r.ideaId)).toEqual(['V1']);
-    expect(row('V1').niftyDay).toMatchObject({ok: true, answer: 'yes'});
-  });
-  it('a card without the server check shows no line (the server already held it)', () => {
-    const plain = M.buildDesk({...src, monitor: {...src.monitor, queue: {...src.monitor.queue, items: [card('P1', {desk_action: 'WATCH', watch_reason: 'x'})]}}}, {now: NOW});
-    const r = plain.rows.find(x => x.ideaId === 'P1');
-    expect(r.niftyDay).toBeNull();
-  });
-});
-
 describe('T-3092: the rail lists every idea and states its status', () => {
   const row = (id, event_type, verification) => ({event_id: `E-${id}`, alert_key: `k-${id}`, event_type, category: 'OPTION_IDEA', tier: 'action', event_at: at(1), idea_id: id, verification});
   it('a not-verified idea alerts and says so; the verified one is distinct', () => {

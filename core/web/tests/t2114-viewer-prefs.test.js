@@ -3,7 +3,6 @@
 // existed, so every assertion below fails on it (the module did not exist).
 import {describe, expect, it} from 'vitest';
 import {FOLD_KEY, ORDER_KEY, applyOrder, moveBy, moveTo, newestTime, readFold, readOrder, writeFold, writeOrder} from '../lib/ui-core/viewer-prefs.js';
-import M from '../lib/desk-logic/desk-model.js';
 import {breakpointFor, gridCols} from '../lib/ui-core/breakpoint.js';
 import {LAYOUT} from '../lib/ui-layout.js';
 

@@ -61,9 +61,8 @@ tiers:
     # a row with a position_id is also about a held position
 
 retired:
-  # T-905 / SSOT-04: the ONE list of retired alert types (no longer produced; stored rows are history). The Desk never
-  # shows, counts, banners or sounds them (desk-model.js RETIRED_ALERT_TYPES is checked against this list by
-  # core/tests/test_t905_alert_types.js), the Tracker labels them "retired rule" (trades/personal_trades.py via
+  # T-905 / SSOT-04: the ONE list of retired alert types (no longer produced; stored rows are history). The Tracker
+  # labels them "retired rule" (trades/personal_trades.py via
   # shared/contracts/alert_types.py), and alert_budget refuses a retired type in any tier.
   # R-083 / T-253: LIMIT_STOP_ADVISED, LIMIT_LOSS_EXIT (the rupee budget is sizing information, never a stop).
   # T-400 / T-882 / T-887 / T-890 (owner 16 Oct 2026: no personal rules): the daily budget and daily loss limit types.

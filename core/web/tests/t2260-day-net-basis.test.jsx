@@ -5,7 +5,6 @@
 // block's previous-close realised / unrealised / total: the Trades day line and realised / gross tiles, the Desk strip
 // facts, the Kite reconcile (carried positions were "not comparable") and the manual journal day summary.
 import { describe, expect, it } from 'vitest';
-import M from '../lib/desk-logic/desk-model.js';
 import { stripFigures } from '../components/personal/model.js';
 import { dayFigures } from '../lib/day-summary.js';
 import { kiteTodayView } from '../lib/journal-view.js';

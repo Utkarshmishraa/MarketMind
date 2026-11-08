@@ -9,7 +9,6 @@ import {strategyLines} from '../components/backtesting/MyStrategyCards.jsx';
 
 const require = createRequire(import.meta.url);
 const FX = require('../lib/desk-logic/alerts-fx.js');
-const M = require('../lib/desk-logic/desk-model.js');
 
 const NOW = Date.parse('2026-11-06T04:59:30Z');
 const FIRED = '2026-11-06T04:59:10.000Z';

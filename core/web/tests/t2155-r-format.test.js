@@ -17,7 +17,4 @@ describe('T-2155 one R formatter, 2 decimals', () => {
     expect(rText(1.005, {unit: false})).toBe(rText(1.005).replace(' R', ''));
     expect([rText(null), rText(undefined, {unknown: 'unknown'}), rText('x')]).toEqual(['R unknown', 'unknown', 'R unknown']);
   });
-  it('the Desk row formatter is the same function', () => {
-    expect(R.rText).toBe(rText);
-  });
 });

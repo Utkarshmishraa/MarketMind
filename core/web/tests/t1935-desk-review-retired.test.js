@@ -14,10 +14,11 @@ const RETIRED = ['paperView', 'paperIdeasUrl', 'paperIdeaTime', 'paperLedgerHref
   'summaryView',   // T-2507: Review > Today is the ideas' outcomes only (design 8.6)
   'outcomesFail', 'quietFail',   // T-2558: a failed Review read is the shared ReadError (components/ui/ReadError)
   'candidatesView', 'CANDIDATE_TEXT',   // 8 Nov 2026: the tuning-candidate search had no producer
-  'HOMES', 'sectionFromSearch'];   // T-3266: the old Desk's Review homes and its ?section= reader went with it
-const DRAWN = ['SECTIONS', 'outcomesView', 'quietView', 'flawsView',
-  'alertsView', 'alertsCsvHref', 'watchingView', 'testDayView', 'testDaySteps', 'testDayLatest', 'testDayNoRun',
-  'testDayBanner', 'TEST_DAY_TEXT'];
+  'HOMES', 'sectionFromSearch',   // T-3266: the old Desk's Review homes and its ?section= reader went with it
+  // T-3266 round 4: the old Desk Review's own views (no page draws them since the Desk is one prepared read)
+  'SECTIONS', 'outcomesView', 'quietView', 'alertsView', 'alertsCsvHref', 'watchingView', 'testDaySteps', 'testDayLatest',
+  'testDayNoRun', 'testDayBanner', 'dayStoryView', 'outcomeExitLines', 'counterfactualSummary', 'spanText'];
+const DRAWN = ['momentHref', 'flawsView', 'testDayView', 'TEST_DAY_TEXT'];   // T-3266: what the Backtest pages still read
 
 describe('desk-review.js retired views (T-1935)', () => {
   it('no longer exports the views nothing draws', () => {

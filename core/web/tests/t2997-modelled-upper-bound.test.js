@@ -8,7 +8,6 @@ import {describe, expect, it} from 'vitest';
 import {familyRows, recentOnlyRows} from '../components/backtesting/families-board';
 
 const require = createRequire(import.meta.url);
-const M = require('../lib/desk-logic/desk-model.js');
 
 const WORDS = 'Modelled option prices: an upper bound (recorded prices lost ₹180 more per trade, likely ₹94 to ₹261)';
 const BOUND = {state: 'UPPER_BOUND', text: WORDS};

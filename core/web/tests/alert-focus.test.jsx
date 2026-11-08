@@ -15,7 +15,6 @@ const { alertBox } = await import('../components/alerts-global/alert-box');
 const { alertButtonView } = await import('../lib/ui-core/rail.js');
 const { AlertsButton } = await import('../components/shell/Strip');
 const require = createRequire(import.meta.url);
-const M = require('../lib/desk-logic/desk-model.js');
 
 const NOW = Date.parse('2026-10-30T05:00:00Z');   // 10:30 IST
 const IDEA = { event_id: 'E-1', status: 'PENDING_APPROVAL', category: 'OPTION_IDEA', segment: 'FNO', event_at: '2026-10-30T04:56:00Z',

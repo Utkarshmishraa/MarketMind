@@ -11,7 +11,6 @@ import {dayLines, strategyLines} from '../components/backtesting/MyStrategyCards
 vi.mock('next/navigation', () => ({usePathname: () => '/orchestrator', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams()}));
 
 const require = createRequire(import.meta.url);
-const M = require('../lib/desk-logic/desk-model.js');
 
 const LINE = 'My strategy, not proven: did not beat the luck test';
 const NOW = Date.parse('2026-11-05T05:00:00Z');
@@ -21,20 +20,6 @@ const card = (id, over = {}) => ({event_id: `E-${id}`, status: 'PENDING_APPROVAL
 const MINE = card('M1', {idea_lines: [LINE, 'Strategy: EMA 9/20 cross, 45 min breakout']});
 const OTHER = card('O1');
 const src = {session: {mode: 'LIVE', calendar_verified: true}, limits: {}, monitor: {config: {}, active: [], waiting: [], alerts: [], queue: {items: [MINE, OTHER], blocked: [], hard_to_exit: []}}};
-
-describe('My strategy on the Desk', () => {
-  const desk = M.buildDesk(src, {now: NOW});
-  const rows = desk.lanes.flatMap(l => l.rows);
-  it('names the setup and keeps the plain line on its row only', () => {
-    const mine = rows.find(r => r.ideaId === 'M1');
-    expect(mine.myStrategy).toBe('EMA 9/20 cross, 45 min breakout');
-    expect(mine.ideaLines[0]).toBe(LINE);
-    expect(rows.find(r => r.ideaId === 'O1').myStrategy).toBeFalsy();
-  });
-  it('is never in Ready - verified on a watch verdict', () => {
-    expect(desk.lanes.find(l => l.id === 'decide').rows.map(r => r.ideaId)).not.toContain('M1');
-  });
-});
 
 describe('a viewer', () => {
   it('gets no row of a My strategy from a stripped read', () => {

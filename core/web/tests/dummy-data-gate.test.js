@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {demoPolicy} from '../lib/test-mode.js';
-import F from '../lib/desk-logic/desk-format.js';
+import F from '../lib/desk-logic/fmt-core.js';
 
 // T-1607: ONE test-mode gate for both Desks and every page; lib/test-mode.js has none of its own. T-1724: it lives in
-// fmt-core.js; desk-format.js re-exports it
+// fmt-core.js
 const {testGate, TEST_LABEL} = F;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -52,10 +52,9 @@ describe('demoPolicy', () => {
 
 describe('screens use the shared gate (no ad-hoc demo rendering)', () => {
   const read = rel => fs.readFileSync(path.join(HERE, '..', rel), 'utf8');
-  it('one gate: lib/test-mode.js defines none; useTestMode reads fmt-core.js testGate, desk-format.js has no copy', () => {
+  it('one gate: lib/test-mode.js defines none; useTestMode reads fmt-core.js testGate', () => {
     expect(read('lib/test-mode.js')).not.toMatch(/function testGate|TEST_LABEL/);
     expect(read('hooks/useTestMode.js')).toMatch(/fmtCore\.testGate\(status\)/);
-    expect(read('lib/desk-logic/desk-format.js')).not.toMatch(/function testGate|const TEST_LABEL =/);
   });
   it('Personal trades v2 withholds DEMO positions through demoPolicy', () => {
     // T-1227: the page's mapper (page-model.js) applies the gate; the container builds lanes only from its posData

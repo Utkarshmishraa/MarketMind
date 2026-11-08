@@ -7,7 +7,6 @@ import {orderedSections, pageOrder, topUrgency, urgencyOf} from '../lib/urgency.
 import ORDER from '../../config/ui/order.json';
 import position from './fixtures/t2085-oct27-position.json';
 
-const M = createRequire(import.meta.url)('../lib/desk-logic/desk-model.js');
 const NOW = Date.parse('2026-10-27T11:05:00+05:30');
 
 const lanes = ids => ids.map(id => ({id, rows: []}));
