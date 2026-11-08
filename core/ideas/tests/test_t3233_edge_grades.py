@@ -74,7 +74,7 @@ def test_the_group_line_names_each_setup_with_its_grade_word(tmp_path):
 
 
 def test_the_card_carries_the_grade_and_the_forward_line(tmp_path, monkeypatch):
-    from ideas.my_strategies_router import view
+    from ideas.backtest_view import my_view as view   # T-3273: the prepared Backtest view builds the My strategies tab
     monkeypatch.setenv(my.CONFIG_ENV, str(REAL))
     body = view(PaperLedger(tmp_path / "none.sqlite3"), {})
     one = next(r for r in body["strategies"] if r["id"] == "late-day-index-calls")
