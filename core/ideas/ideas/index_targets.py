@@ -15,12 +15,15 @@ A configured root without a NSE INDEX row or token is left out (fail closed, log
 from __future__ import annotations
 
 import functools
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
 
 from shared.contracts.kite_names import INDEX_ROOT_ALIASES
+
+_log = logging.getLogger(__name__)
 
 INSTRUMENTS_PATH = Path(__file__).resolve().parents[2] / "config" / "instruments.yaml"
 # T-905 / SSOT-02: the fixed NSE fallback roots (BSE indices come from instruments.yaml) in every alias form from the one
@@ -128,3 +131,14 @@ def index_targets(levels: dict | None, path: Path | None = None) -> tuple[list[I
         targets.append(IndexTarget(root, token, root, root, quote))
     targets.sort(key=lambda t: t.root != "NIFTY")
     return targets, skipped
+
+
+def index_spots(params: dict) -> dict[str, IndexTarget]:
+    """Root name -> index target. An index card is named by its F&O root ("NIFTY"); its bars live under the target's spot
+    name and token ("NIFTY 50"), which the instrument catalogue does not hold (T-3148, T-3160)."""
+    spots = {NIFTY.root: NIFTY}
+    try:
+        spots.update({t.root: t for t in index_targets(params.get("option_levels"))[0]})
+    except Exception:  # noqa: BLE001 - instruments.yaml unreadable: NIFTY 50 only
+        _log.warning("index_targets_unreadable", exc_info=True)
+    return spots

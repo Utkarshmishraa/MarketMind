@@ -305,7 +305,7 @@ def test_the_supertrend_trial_reads_the_seven_days_the_live_pass_reads(monkeypat
                            lambda f, w: None) == []
     got = [h[0].session for h in seen["history"]]
     assert got == [d for d in days if last - timedelta(days=engine.TRIAL_HISTORY_DAYS) <= d < last] and got
-    from ideas.ideas.service import FIVE_MINUTE_WINDOW_DAYS
+    from ideas.ideas.bar_reads import FIVE_MINUTE_WINDOW_DAYS
     assert engine.TRIAL_HISTORY_DAYS == FIVE_MINUTE_WINDOW_DAYS
 
 

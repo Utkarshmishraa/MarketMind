@@ -9,7 +9,8 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from ideas.ideas import liquidity, ws_quotes
-from ideas.ideas.service import IdeasService, stop_watch_incidents
+from ideas.ideas.service import IdeasService
+from ideas.ideas.stop_watch import stop_watch_incidents
 from ideas.ideas.pacing import PassTuning
 import quote_tape
 from quote_tape import DESK_TAPE_FILE, MAX_LINES_PER_DAY, QuoteTape, TapeReplay, book_depth

@@ -24,6 +24,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
+from ideas.ideas import bar_reads
 from ideas.ideas import service as service_module
 from ideas.ideas.barcache import BarCache, BarCacheStore
 from ideas.ideas.series import IST, Bar
@@ -128,7 +129,7 @@ def test_t1429_a_failed_write_is_retried_first_so_the_file_never_has_a_hole(tmp_
             raise OSError("disk busy")
         return real(day, ops)
     monkeypatch.setattr(service.bar_store, "write", flaky)
-    with caplog.at_level(logging.WARNING, logger=service_module.__name__):
+    with caplog.at_level(logging.WARNING, logger=bar_reads.__name__):
         # the 11:00 pass's write fails; the 11:05 pass writes it again IN FRONT of its own merges
         _passes(monkeypatch, [(service, kite, "11:00"), (service, kite, "11:05")])
     assert any("idea_bar_cache_write_failed" in r.getMessage() for r in caplog.records)
