@@ -42,6 +42,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from backtest.sandbox import lane_check
 from backtest.sandbox.run_day import IST, SANDBOX_DB, copy_database, epoch
 
 SCHEMA = "sandbox_report/1"
@@ -591,6 +592,7 @@ def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = No
         diff = compare(sim, live, manifest.get("data_gaps") or [])
         quiet = quiet_windows(live_path, run["events"], start, end)
 
+    lane = lane_block(run_dir)
     sim_counts = Counter(e["stream"] for e in run["events"])
     far = far_from_live(sum(1 for i in sim["ideas"] if i["entered"]),
                         sum(1 for i in live["ideas"] if i["entered"]) if live_path is not None else None)
@@ -605,6 +607,7 @@ def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = No
                 "guard_violations": manifest.get("guard_violations"),
                 "warnings": [*(manifest.get("warnings") or []), *([far] if far else [])]},
         "data_gaps": gap_summary(manifest.get("data_gaps") or []),
+        "option_lane": lane,
         "sim": {"basis": SIM_BASIS, "alerts": [i for i in sim["ideas"] if i["entered"]],
                 "watch_only": [i for i in sim["ideas"] if not i["entered"]],
                 "rule_check": {k: v for k, v in checks.items() if k != "by_idea"},
@@ -623,6 +626,15 @@ def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = No
     (run_dir / REPORT_JSON).write_text(json.dumps(report, indent=1, sort_keys=True, default=str), encoding="utf-8")
     (run_dir / REPORT_MD).write_text(markdown(report), encoding="utf-8")
     return report
+
+
+def lane_block(run_dir: Path) -> dict:
+    """The options alert lane's block (backtest.sandbox.lane_check); one that cannot be built says why and FAILs."""
+    try:
+        return lane_check.block(run_dir)
+    except (OSError, ValueError, KeyError) as exc:
+        return {"state": "ERROR", "result": "FAIL",
+                "fail_reasons": [f"the lane block could not be built: {type(exc).__name__}: {exc}"]}
 
 
 # ----------------------------------------------------------------------------- REPORT.md
@@ -678,6 +690,7 @@ def markdown(report: dict) -> str:
            *[f"**Warning: {w}.**\n" for w in report["run"].get("warnings") or []],
            f"## Data gaps ({gaps['state']}: {gaps['total']}{'; ' + gaps['plain'] if gaps.get('plain') else ''})", ""]
     out += [f"- {k}: {v}" for k, v in gaps["by_kind"].items()] or ["- none"]
+    out += ["", *lane_check.lines(report["option_lane"])]
     out += ["", f"## Trades, stops and targets (SIMULATED, paper)", "",
             f"{t['ideas']} ideas, {t['entered']} entered: **{t['hit_t1']} hit T1 first, {t['hit_stop']} hit the stop "
             f"first, {t['neither']} neither** (other exit), {t['open']} still open. Net after costs "
@@ -763,7 +776,8 @@ def main(argv=None) -> int:
     from ideas import alert_review, paper_ledger, paper_scores, session_outcomes  # noqa: F401
     from ideas.ideas import level_check, my_strategies, store  # noqa: F401
     from backtest import alert_check, baseline, outcomes  # noqa: F401
-    from backtest.sandbox import day_snapshot, guard
+    from backtest.sandbox import day_snapshot, guard, lane_expected, lane_pass  # noqa: F401 - the lane block
+    from ideas import tomorrow_watchlist_read, tomorrow_watchlist_result  # noqa: F401
     allowed = [p for p in (live_db, live_db and day_snapshot.ledger_path(live_db),
                            snapshot and snapshot / day_snapshot.SNAPSHOT_FILE) if p]
     guard.install(run_dir, allowed_ro_paths=allowed)
