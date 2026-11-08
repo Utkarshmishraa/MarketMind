@@ -175,31 +175,6 @@ test('T-1348 audit: a WATCH / WATCH_ONLY / PENDING paper idea with no inbox row 
 // was 33.45). T-1720: the Desk shows the Tracker's one price-state word (live_ticks.position_price `state`; the 1 s feed's
 // price_state): live / last trade / delayed / market closed. Old code: a local wording by source ('delayed (Kite snapshot)',
 // the Tracker's long label), a third wording beside Trades and the quick view.
-test('T-1720: a position price shows the Tracker price-state word (the Charts rail line, shared row model)', () => {
-  const row = over => R.buildDesk(src({monitor: monitor({active: [pos('px', 5, over)]})}), {now: NOW}).byKey.get('pos:px');
-  // T-1762: 'live' only while the answer is fresh (lib/position-price-word.js LIVE_WORD_MAX_S), so the tick carries its time
-  const tick = row({price: {ltp: 110, source: 'KITE_WS_TICK', state: 'live', label: 'live · Kite stream', age_seconds: 1, delayed: false,
-    price_at: new Date(NOW - 1000).toISOString()}});
-  assert.match(tick.line2, /^LTP 110\.00 · live · /); assert.doesNotMatch(tick.line2, /snapshot|delayed/);
-  const last = row({price: {ltp: 110, source: 'KITE_WS_TICK_LAST', state: 'last trade', label: 'last trade 11:20:05 · Kite stream (no trade since)', age_seconds: 40, delayed: true}});
-  assert.match(last.line2, /^LTP 110\.00 · last trade · /);
-  assert.doesNotMatch(last.line2, /snapshot|delayed|no trade since/);   // old code: the Tracker's long label
-  assert.doesNotMatch(last.line2, /STALE|\d+ s\b/);                                  // T-1445: a fresh price shows no age
-  // code review 23 Oct #1: when the server says stale (dead feed, sync too old), the last trade IS STALE
-  const deadLast = row({quote_stale: true, quote_age_seconds: 900, price: {ltp: 110, source: 'KITE_WS_TICK_LAST', state: 'last trade', age_seconds: 900, delayed: true, stale: true}});
-  assert.match(deadLast.line2, /^LTP 110\.00 · STALE · 15 min · last trade · /);
-  const rest = row({price: {ltp: 110, source: 'KITE_REST_POSITIONS', state: 'delayed', label: 'delayed · Kite positions snapshot read 11:19:00', age_seconds: 20, delayed: true}});
-  assert.match(rest.line2, /^LTP 110\.00 · delayed · /);                           // old code: 'delayed (Kite snapshot)'
-  // the 1 s price feed overlay (price_state) wins over the older monitor block
-  assert.equal(trackerPriceWord({price_state: 'last trade', price: {source: 'KITE_REST_POSITIONS', state: 'delayed'}}), 'last trade');
-  assert.equal(trackerPriceWord({price: {source: 'KITE_WS_TICK'}}), '');           // no word sent: none invented from the source
-  // live 23 Oct 17:07 ("9.30 live · Kite stream · Closed"): after the close the word is market closed, never "live"
-  const closedRow = R.buildDesk(src({monitor: monitor({active: [pos('px', 5, {quote_state: 'MARKET_CLOSED', ltp: 9.3, price: {ltp: 9.3, source: 'KITE_WS_TICK', state: 'market closed', age_seconds: 5800}})]})}), {now: NOW}).byKey.get('pos:px');
-  assert.match(closedRow.line2, /^LTP 9\.30 · market closed · /); assert.doesNotMatch(closedRow.line2, /live|market closed · market closed/);
-  // T-1445: stale shows STALE · N min (whole minutes), never a clock that ticks in seconds
-  const stale = row({quote_stale: true, quote_age_seconds: 400, price: {ltp: 110, source: 'KITE_REST_POSITIONS', state: 'delayed', age_seconds: 400, delayed: true}});
-  assert.match(stale.line2, /^LTP 110\.00 · STALE · 6 min · delayed · /);
-});
 
 // T-1572: a held card's numbers arrive in payload.backtest_hold.figures (ideas/ideas/backtest_gate.py hold_record /
 // hold_figures, the shape /monitor?view=desk sends); the line used to read them at the top level and said "backtest numbers

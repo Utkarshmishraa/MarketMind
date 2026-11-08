@@ -35,13 +35,10 @@ describe('T-1752 Desk list routes', () => {
       {idea_id: 'Y-STOP', symbol: 'NIFTY', kind: 'OPTION', status: 'STOP_HIT', opened_session: '2026-10-08', entry_at: y('12:00'),
         events: [{type: 'IDEA', at: y('12:00')}, {type: 'STOP_HIT', at: y('13:10')}], contract: contract(25200), approval: {inbox_status: 'APPROVED'}},
     ];
-    const history = [{event_id: 'H-Y', status: 'APPROVED', category: 'IDEA', decided_at: y('12:01'), event_at: y('12:00'),
-      payload: {idea_id: 'Y-STOP', event_type: 'ACTIVATED', contract: contract(25200)}}];
     const monitor = {view: 'desk', as_of: '2026-10-09T08:40:00+05:30', config: {}, alerts: [], active: [], waiting: [],
       queue: {items: []}, blocked: [], held: [], hard_to_exit: [], notices: [], watch: []};
-    const desk = M.buildDesk({monitor, ideas, history: M.decidedEntriesToday(history, NOW), session: null, limits: {}}, {now: NOW});
+    const desk = M.buildDesk({monitor, ideas, history: [], session: null, limits: {}}, {now: NOW});
     const rows = desk.lanes.flatMap(l => l.rows.map(r => ({lane: l.id, ...r})));
-    expect(M.decidedEntriesToday(history, NOW)).toEqual([]);          // yesterday's decision is not "decided today"
     expect(rows.filter(r => ['Y-WAIT', 'Y-APPR', 'Y-STOP'].includes(r.ideaId) && !r.carried)).toEqual([]);
     expect(rows.filter(r => r.lane === 'ended' || r.lane === 'entrywait')).toEqual([]);
   });

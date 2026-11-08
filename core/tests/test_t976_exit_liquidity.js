@@ -46,14 +46,3 @@ test('a NO_QUOTE card stays BLOCKED and Watch only; an OK card carries no hard-t
   const ok = d.byKey.get('q:OK0');
   assert.ok(!ok.flags.includes('HARD TO EXIT') && !ok.hardToExit);
 });
-
-test('an open option leg (the Charts rail line) shows its exit at the fresh best bid', () => {
-  const pos = {key: 'pI', position_id: 'pI', tradingsymbol: 'IEX26OCT107PE', name: 'SIM IEX OCT 107 PE', exchange: 'NFO', side: 'BUY', quantity: 4350, lots: 1, lot_size: 4350,
-    avg_price: 2.31, ltp: 2.05, quote_age_seconds: 5, opened_at: iso(90), status: 'OPEN', stop: 1.8, current_stop: 1.8, targets: [3.1],
-    exit_value: {basis: 'BEST_BID', price: 1.99, ltp: 2.05, side: 'bid', as_of: iso(0.5), value: 8656.5, vs_ltp: -0.06},
-    exit_liquidity: {facts: facts()}};
-  // T-2507 B2: the trade itself (exit value, exit liquidity) is on Trades; the Desk has no row for it
-  const row = require(path.join(__dirname, '../web/lib/desk-logic/desk-rows.js')).buildDesk(src({}, [pos]), {now: NOW}).byKey.get('pos:pI');
-  assert.match(row.line2, /LTP ₹?2\.05 · exit bid ₹?1\.99/, `old code showed only the LTP: ${row.line2}`);
-  assert.equal(M.buildDesk(src({}, [pos]), {now: NOW}).byKey.has('pos:pI'), false);
-});

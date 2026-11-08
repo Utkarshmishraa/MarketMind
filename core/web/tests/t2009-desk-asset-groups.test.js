@@ -74,13 +74,13 @@ describe('T-2009 the Desk list in two sections, Options then Stocks (equity)', (
       expect(sectionLane(opt, l.id).rows.every(r => R.assetOf(r) === 'option')).toBe(true);
       expect(sectionLane(stk, l.id).rows.every(r => R.assetOf(r) === 'stock')).toBe(true);
     }
-    // T-2507 B2: My trades (the Charts rail's) holds open trades only; the approved stock idea waiting for your buy is
-    // Not takeable now (no server TAKE verdict)
-    expect([sectionLane(opt, 'active').total, sectionLane(stk, 'active').total]).toEqual([1, 1]);
+    // T-3266: no trades lane (open trades live on Trades); the approved stock idea waiting for your buy is Not takeable
+    // now (no server TAKE verdict)
+    expect(desk.lanes.map(l => l.id)).not.toContain('active');
     expect(sectionLane(stk, 'watch').rows.map(r => r.ideaId)).toContain('I-W1');
     expect(sectionLane(opt, 'decide').rows.map(r => r.ideaId)).toEqual(['I-O2', 'I-O1']);
     expect(sectionLane(stk, 'decide').rows.map(r => r.ideaId)).toEqual(['I-S1']);
-    expect([opt.total, stk.total]).toEqual([3, 3]);
+    expect([opt.total, stk.total]).toEqual([2, 2]);   // T-3266: the open trade of each section is no longer a row
     // an empty lane says so in one line: the section's own line when the lane has rows elsewhere, else the lane's line
     expect(sectionLane(opt, 'watch').empty).toBe('No stock option rows here.');   // B2: the waiting stock idea is in this lane
     const onlyOption = R.assetSections([{...lane(desk, 'decide'), rows: lane(desk, 'decide').rows.filter(r => R.assetOf(r) === 'option')}]);

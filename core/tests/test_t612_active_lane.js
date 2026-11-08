@@ -41,18 +41,6 @@ const lane = (d, id) => {
   return sec && sec.id === id ? sec : {...sec, id, rows: sec.rows.filter(r => r.lane === id)};
 };
 
-test('My trades (Charts rail only) = every OPEN position, idea-linked and personal; the Desk lists none; no P&L figure', () => {
-  const r = R.buildDesk(src(), {now: NOW});
-  assert.deepEqual(lane(r, 'active').rows.map(x => x.key).sort(), ['pos:25150', 'pos:25500']);
-  const p = r.byKey.get('pos:25150'), l = r.byKey.get('pos:25500');
-  assert.match(p.line2, / · personal · 1 lot$/); assert.match(l.line2, / · idea · 1 lot$/);
-  for (const x of [p, l]) assert.doesNotMatch(x.line2, /₹/, 'Q3: no P&L figure');
-  assert.deepEqual(p.alerts.map(g => g.latest.event_id), ['stop-personal'], 'the personal position carries its stop alert');
-  const d = M.buildDesk(src(), {now: NOW});
-  assert.equal(d.rows.some(x => x.kind === 'position' || x.kind === 'closed' || x.kind === 'closedGroup'), false, 'no trade on the Desk');
-  assert.deepEqual(d.lanes.map(x => x.id), ['decide', 'watch', 'done']);
-});
-
 test('T-737 every Desk idea lane shows its source trigger or lifecycle timestamp separately from approval/open time', () => {
   const s = src();
   const fired = {idea_id: 'i-L', status: 'ACTIVE', entry_at: iso(55), events: [{type: 'NEW_IDEA', at: iso(60)}, {type: 'STOP_HIT', at: iso(2)}]};
@@ -67,12 +55,5 @@ test('T-737 every Desk idea lane shows its source trigger or lifecycle timestamp
   assert.match(watch.find(r => r.ideaId === 'i-approach').sub, /APPROACHING · approaching since 13:48 IST/);
   assert.match(watch.find(r => r.ideaId === 'i-watch').sub, /WATCHLIST · watching since 13:35 IST/);
   assert.doesNotMatch(watch.find(r => r.ideaId === 'i-watch').sub, /triggered 12:30/);
-});
-
-test('an idea still to approve, waiting or open is never in Ended today', () => {
-  const s = src();
-  s.history.push(hist('H9', 'APPROVED', 30, 28, '', 'i-L'));   // approved and now open as the linked position
-  const d = M.buildDesk(s, {now: NOW});
-  assert.equal(lane(d, 'ended').rows.some(r => r.ideaId === 'i-L'), false);
 });
 

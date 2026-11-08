@@ -19,7 +19,7 @@ before(async () => {
   // T-3266: the shared table is what the Charts Desk list reads (monitor, ideas, history); the old Desk's config and
   // alert-history reads went with it
   for (const [name, s] of Object.entries(SOURCES)) reads[name] = await get(s.url);
-  src = ({...reads, ideas: reads.ideas.items, history: M.decidedEntriesToday(reads.history.items, T0),
+  src = ({...reads, ideas: reads.ideas.items, history: reads.history.items,
     limits: null, alertHistory: []});
   desk = M.buildDesk(src, {now: T0, isAcked: () => false, isSnoozed: () => false});
 });
