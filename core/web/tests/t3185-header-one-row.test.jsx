@@ -10,7 +10,6 @@ import {chipShortWords} from '../components/shell/market-panel.js';
 import StatusChips from '../components/shell/StatusChips.jsx';
 import Strip from '../components/shell/Strip.jsx';
 import {changeCell} from '../components/shell/MarketPanel.jsx';
-import KeepAdvisories, {advisoryParts} from '../components/personal/KeepAdvisories.jsx';
 import {LAYOUT} from '../lib/ui-layout.js';
 
 vi.mock('next/link', () => ({default: ({href, prefetch: _prefetch, children, ...rest}) => <a href={href} {...rest}>{children}</a>}));
@@ -96,25 +95,3 @@ describe('T-3185 the one config holds the widths', () => {
   });
 });
 
-describe('T-3185 Trades words are folded or wrapped, never lost', () => {
-  const LINE = 'Advisory: you re-entered IEX 10 min after a losing exit (exit 14:52, re-entry 15:02; your cool-down preference is 30 min). A fact about your own trades, not advice; nothing is blocked.';
-  it('a folded advisory shows its first clause and keeps every word of the line', () => {
-    const {head, rest} = advisoryParts(LINE);
-    expect(head).toBe('Advisory: you re-entered IEX 10 min after a losing exit');
-    expect(head + rest).toBe(LINE);
-    expect(advisoryParts('One short line')).toEqual({head: 'One short line', rest: ''});
-    const html = renderToStaticMarkup(<KeepAdvisories day={{keep_advisories: [{kind: 'reentry_after_loss', text: LINE}]}} />);
-    expect(html).toContain(`<summary>${head}</summary>`);
-    expect(html).not.toMatch(/<details[^>]* open/);
-    expect(html).toContain('(exit 14:52');
-  });
-  it('the state sits under the name and a level name, a row and the Next event tile wrap', () => {
-    const trades = read('../components/personal/PersonalTrades.module.css').replace(/\s+/g, ' ');
-    expect(trades).toContain('.ohead { display: flex; flex-direction: column;');
-    expect(trades).toContain('.lhead { display: grid; grid-template-rows: 22px; flex: none;');
-    expect(trades).not.toMatch(/\.rLabel \{[^}]*text-overflow/);
-    expect(trades).not.toMatch(/\.lrow > span \{[^}]*text-overflow/);
-    const dash = read('../components/dashboard/Dashboard.module.css').replace(/\s+/g, ' ');
-    expect(dash).toMatch(/data-kpi='event'\] \.ui-kpi-value\) \{[^}]*white-space: normal/);
-  });
-});

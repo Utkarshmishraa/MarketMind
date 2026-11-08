@@ -81,14 +81,15 @@ def test_the_loader_raises_on_a_missing_list(tmp_path):
 
 def test_the_tracker_reads_the_one_list():
     from trades import personal_trades as pt
-    assert pt.retired_event_types() == alert_types.retired_alert_types()
+    from trades import personal_config
+    assert personal_config.retired_event_types() == alert_types.retired_alert_types()
     assert not hasattr(pt, "RETIRED_EVENT_TYPES") and not hasattr(pt, "LEGACY_EVENT_TYPES")   # the copies are gone
 
 
 def test_the_tracker_label_degrades_to_no_label_never_an_error(monkeypatch):
-    from trades import personal_trades as pt
+    from trades import personal_config
 
     def broken(path=None):
         raise alert_types.AlertTypesError("unreadable")
     monkeypatch.setattr(alert_types, "retired_alert_types", broken)
-    assert pt.retired_event_types() == frozenset()
+    assert personal_config.retired_event_types() == frozenset()

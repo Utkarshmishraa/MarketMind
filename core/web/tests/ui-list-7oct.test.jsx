@@ -3,7 +3,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import {renderWithQuery as renderToStaticMarkup} from './support/render-query';
 import KeyValueRows from '../components/ui/KeyValueRows.jsx';
-import ManualTradeJournal from '../components/ManualTradeJournal.jsx';
 import { ALERT_CAP_PATH, alertCapBody, alertCapChoices, buildControls } from '../lib/session-controls.js';
 
 // T-385: the user's UI list of 7 Oct. SIMULATED fixtures; nothing here reaches a service. T-1198: the v1 shell strip,
@@ -101,8 +100,3 @@ describe('4. session control: a real control only where a safe endpoint exists',
   });
 });
 
-describe('5. ManualTradeJournal', () => {
-  it('standalone the journal still shows the Kite section (default unchanged)', () => {
-    expect(renderToStaticMarkup(<ManualTradeJournal session="2026-10-07" />)).toContain('From your Kite account (automatic)');
-  });
-});

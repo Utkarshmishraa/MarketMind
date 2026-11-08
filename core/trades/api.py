@@ -75,7 +75,7 @@ def effective_settings() -> dict[str, Any]:
     """T-1915: registry id -> the value this Tracker process acts on and where it came from (environment or the
     code's default). Safety settings only; no secret, path or account value."""
     from trades.lifecycle import quote_max_age_seconds
-    from trades.personal_trades import PersonalConfig
+    from trades.personal_config import PersonalConfig
     personal = PersonalConfig()
     rows = {"alerts.tracker_quote_age": ("TRACKER_QUOTE_MAX_AGE_SECONDS", quote_max_age_seconds(), "code default"),
             "alerts.personal_quote_age": ("PERSONAL_QUOTE_MAX_AGE_SECONDS", personal.quote_max_age_seconds,
@@ -112,7 +112,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
 
     async def monitor_quotes():
         from trades.monitor import poll_once, QuoteCache
-        from trades.personal_trades import quote_quiet_since
+        from trades.personal_config import quote_quiet_since
         cache = QuoteCache()   # T-374 (M-005): one quote per key per TTL, shared by every tracked item
         base=os.getenv('ORCHESTRATOR_API_BASE_URL','http://127.0.0.1:8001').rstrip('/')
         async with httpx.AsyncClient(timeout=4) as client:
@@ -132,9 +132,12 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
                     supervisor.report("monitor_quotes", error)
                 await asyncio.sleep(2)
 
-    from trades.personal_trades import PersonalTracker, personal_router
+    from trades.personal_trades import PersonalTracker
+    from trades.personal_routes import personal_router
     from trades.pullback_read import pullback_router
     _personal = PersonalTracker(_repo)  # personal trades: the user's own positions, evidence only (PERSONAL)
+    from trades.trades_view import TradesView, trades_view_router
+    _view = TradesView(_personal)   # owner 8 Nov 2026: the Trades page's one prepared read, rebuilt on change
     # T-261 (ADR-2): the Tracker's loops run under the same supervisor as the Orchestrator's: a crash is logged with its
     # traceback, recorded as an Operations incident (worker_failed) and restarted with back-off; heartbeats feed
     # /health/ready. T-2165: the Supervisor is shared plumbing (shared.observability); trades is off the decisions
@@ -162,6 +165,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     async def lifespan(app_: FastAPI):
         _repo.initialize()
         _personal.initialize()   # T-494: run numbered personal-evidence migrations before the read routes start.
+        _view.attach(asyncio.get_running_loop())   # every pass, tick and plan write rebuilds the Trades view
         # T-3082: every minute the free memory glibc holds goes back (shared/memory_trim.py; this service has no pass)
         stop_trim = memory_trim.start_periodic(memory_trim.PERIODIC_SECONDS, "trades")
         supervisor.spawn("deliver_events", deliver_events, max_silence=_LOOP_SILENCE["deliver_events"])
@@ -240,11 +244,10 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     from trades.manual_trades import manual_trades_router
     app.include_router(manual_trades_router(_repo))  # T-166: evidence only, never a trading decision
     app.include_router(personal_router(_personal))  # personal trades: never a decision, never in risk_day
+    app.include_router(trades_view_router(_view))  # owner 8 Nov 2026: the Trades page's one read, from memory
     app.include_router(pullback_router(_personal))  # owner 7 Nov: the Pullback read panel, stored reads only
     from trades.at_open import holdings_router
     app.include_router(holdings_router(_personal))  # T-2959: the holdings at the GIFT NIFTY implied open (RESEARCH)
-    from trades.analytics_router import analytics_router
-    app.include_router(analytics_router(_personal))  # T-353: read-only analytics of the stored personal legs
 
     @app.post("/api/trades")
     async def accept_setup(body: TrackedSetup):
@@ -257,7 +260,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     def _with_price_state(rows: list[dict]) -> list[dict]:
         """Each item with the Tracker's price-state word of its last observation ("market closed" off-market)."""
         from trades.monitor import price_state
-        from trades.personal_trades import quiet_since
+        from trades.personal_config import quiet_since
         now = datetime.now(timezone.utc)
         quiet = quiet_since(now, _personal.cfg)
         return [{**row, "price_state": price_state(row, now, quiet)} for row in rows]

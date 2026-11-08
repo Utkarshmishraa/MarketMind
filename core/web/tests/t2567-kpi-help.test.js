@@ -28,16 +28,15 @@ function problems(text) {
 
 async function strips() {
   const {dashboardKpis, DASHBOARD_KPI_HELP} = await import('../components/dashboard/template.js');
-  const {tradesKpis, historyKpis, TRADES_KPI_HELP} = await import('../components/personal/trades-kpis.jsx');
+  const {totalsKpis, TRADES_KPI_HELP} = await import('../lib/trade-totals.js');
   const {holdingsKpis, HOLDINGS_KPI_HELP} = await import('../components/portfolio/holdings-template.jsx');
   const {optionsKpis, OPTIONS_KPI_HELP} = await import('../components/market-insight/options-model.js');
   const {chartKpis, CHART_KPI_HELP} = await import('../components/chart/chart-kpis.js');
   const {newsKpis, NEWS_KPI_HELP} = await import('../components/ai/news/news-screens.ts');
-  const lanes = {open: [], carried: [], closedToday: [], earlier: []};
   return {
     'T-2567 Dashboard': {help: DASHBOARD_KPI_HELP, tiles: [dashboardKpis({})]},
-    'T-2569 Trades': {help: TRADES_KPI_HELP, tiles: [tradesKpis({day: null, strip: null, lanes: null, ctx: {}, riskDay: null, loading: true}),
-      historyKpis({lanes, ctx: {}, range: {from: '2026-10-26', to: '2026-10-30'}, loading: false})]},
+    'T-2569 Trades': {help: TRADES_KPI_HELP, tiles: [totalsKpis(null, {loading: true}),
+      totalsKpis({state: 'ok', today: {net: -1200, open: 300, trades: 2, won: 1, lost: 1, is_today: true}, week: {net: 900, trades: 5}})]},
     'T-2569 Holdings': {help: HOLDINGS_KPI_HELP, tiles: [holdingsKpis({})]},
     'T-2570 Options': {help: OPTIONS_KPI_HELP, tiles: [optionsKpis({symbol: 'NIFTY', oiQuery: {}})]},
     'T-2571 Charts': {help: CHART_KPI_HELP, tiles: [chartKpis({d: {}, view: {}, staleSeconds: 60}), chartKpis({d: {}, view: {}, staleSeconds: 60, loading: true})]},

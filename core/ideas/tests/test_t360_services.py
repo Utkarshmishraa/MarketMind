@@ -47,7 +47,8 @@ def test_tracker_rejects_a_fill_on_an_unverified_day():
 
 
 def test_personal_trades_session_bounds_follow_the_schedule(monkeypatch):
-    from trades.personal_trades import PersonalConfig, session_bounds
+    from trades.personal_trades import PersonalConfig
+    from trades.personal_config import session_bounds
     for name in ("PERSONAL_SESSION_OPEN_IST", "PERSONAL_SESSION_CLOSE_IST"):   # no operator override from the machine
         monkeypatch.delenv(name, raising=False)
     cfg = PersonalConfig()

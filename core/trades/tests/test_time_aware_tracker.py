@@ -21,6 +21,7 @@ import pytest
 
 from shared.contracts.trades import TrackedSetup
 from trades import monitor
+from trades import personal_config, personal_sync, personal_trades, personal_views
 from trades import personal_trades as pt
 from trades import personal_rules
 from trades.personal_trades import IST, PersonalConfig, PersonalTracker
@@ -71,7 +72,7 @@ def _quote_reads_per_hour(repo, now, passes=30) -> float:
         async with httpx.AsyncClient(transport=httpx.MockTransport(counter.handler)) as client:
             for i in range(passes):
                 at = now + timedelta(seconds=2 * i)
-                quiet = pt.quiet_since(at, cfg)
+                quiet = personal_config.quiet_since(at, cfg)
                 await monitor.poll_once(repo, client, BASE, now=at, quiet=quiet)
     run(go())
     return counter.calls * 1800 / passes
@@ -80,7 +81,7 @@ def _quote_reads_per_hour(repo, now, passes=30) -> float:
 def test_quote_monitor_reads_nothing_while_the_market_is_quiet(tmp_path):
     night = ist(SAT, "02:00")
     repo = _monitored(tmp_path, night)
-    assert pt.quiet_since(night, PersonalConfig()) == ist(FRI, "15:40")
+    assert personal_config.quiet_since(night, PersonalConfig()) == ist(FRI, "15:40")
     # before: 1,800 quote reads an hour per item, each marking the item DATA_DEGRADED
     assert _quote_reads_per_hour(repo, night) == 0
     assert {r["state"] for r in repo.tracked_trades()} == {"ACTIVE"}
@@ -89,7 +90,7 @@ def test_quote_monitor_reads_nothing_while_the_market_is_quiet(tmp_path):
 def test_quote_monitor_still_reads_in_the_session(tmp_path):
     session = ist(FRI, "11:00")
     repo = _monitored(tmp_path, session)
-    assert pt.quiet_since(session, PersonalConfig()) is None
+    assert personal_config.quiet_since(session, PersonalConfig()) is None
     assert _quote_reads_per_hour(repo, session) == 1800   # unchanged: one read per item per pass
 
 
@@ -97,7 +98,7 @@ def test_tracked_items_carry_the_trackers_price_state_word():
     cfg = PersonalConfig()
     night = ist(SAT, "02:00")
     row = {"last_observed_at": ist(FRI, "15:39").isoformat()}
-    assert monitor.price_state(row, night, pt.quiet_since(night, cfg)) == "market closed"
+    assert monitor.price_state(row, night, personal_config.quiet_since(night, cfg)) == "market closed"
     session = ist(FRI, "11:00")
     fresh = {"last_observed_at": (session - timedelta(seconds=5)).isoformat()}
     assert monitor.price_state(fresh, session, None) == "live"
@@ -108,7 +109,10 @@ def test_active_routes_label_the_last_price(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from trades.api import create_app
     repo = _monitored(tmp_path, ist(SAT, "02:00"))
-    monkeypatch.setattr(pt, "quiet_since", lambda now, cfg: ist(FRI, "15:40"))
+    # the tracker is split over modules (owner 9 Nov 2026): every module that calls it reads the patched one
+    for mod in (personal_config, personal_trades, personal_sync, personal_views):
+        if hasattr(mod, "quiet_since"):
+            monkeypatch.setattr(mod, "quiet_since", lambda now, cfg: ist(FRI, "15:40"))
     client = TestClient(create_app(repo))
     assert [i["price_state"] for i in client.get("/api/trades/active").json()["items"]] == ["market closed"]
 

@@ -154,7 +154,7 @@ class OrderRecorder:
         the day's volume can no longer change (time-awareness audit G5 #3: shared.session.bars_final_at with day
         bars = the CM post-close end 16:00 + settle, ~16:05; it was the end of the trading window, 15:40, so the
         post-close session's volume was missing from the "final" figure). Otherwise nothing."""
-        from trades.personal_trades import _local, market_open, positions_final_at, quiet_since
+        from trades.personal_config import _local, market_open, positions_final_at, quiet_since
         now = now or datetime.now(timezone.utc)
         is_open, reason = market_open(now, self.pcfg)
         local = now.astimezone(IST)
@@ -214,7 +214,7 @@ class OrderRecorder:
     async def _tape(self, client, session: str, symbol: str, at: str | None) -> dict | None:
         if not at:
             return None
-        from trades.personal_trades import _local
+        from trades.personal_config import _local
         try:
             _local(self.pcfg.orchestrator_base)
             response = await client.get(f"{self.pcfg.orchestrator_base}{TAPE_BOOK}?session={session}"

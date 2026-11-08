@@ -67,14 +67,14 @@ describe('T-1697 the shell loads only what every page needs', () => {
   // next/dynamic, which did not split its client tabs, so Idea families downloaded Alert review's Desk logic.
   it('Trades and the Dashboard read small shared rules, not another page\'s model', () => {
     const trades = staticClosure('app/personal-trades/page.jsx');
-    expect(trades).toContain('lib/personal-alert.js');
-    expect(trades).toContain('lib/missing-words.js');
-    for (const heavy of ['lib/desk-logic/desk-rows.js', 'lib/desk-logic/desk-format.js', 'components/chart/model.js', 'lib/chart-history.js']) {
+    expect(trades).toContain('lib/trades-view.js');   // owner 8 Nov 2026: the page reads its one view, worked out by the service
+    for (const heavy of ['lib/desk-logic/desk-rows.js', 'lib/desk-logic/desk-format.js', 'lib/desk-logic/desk-model.js',
+      'components/chart/model.js', 'lib/chart-history.js']) {
       expect(trades, heavy).not.toContain(heavy);
     }
     const dashboard = staticClosure('app/dashboard/page.jsx');
     expect(dashboard).toContain('lib/missing-words.js');
-    expect(dashboard).not.toContain('components/personal/model.js');
+    expect(dashboard).not.toContain('components/trades/TradesPage.jsx');
   });
 
   it('Backtest\'s other tabs are split in a client module; its server page calls no next/dynamic', () => {

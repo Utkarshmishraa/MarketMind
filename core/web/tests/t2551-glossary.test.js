@@ -13,7 +13,7 @@ import {fileURLToPath} from 'node:url';
 import {BANNED_CASED, CAPS_CODE, CAPS_OK} from './support/plain-words-guard';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PAGE_DIRS = {dashboard: ['components/dashboard', 'components/shell', 'lib'], trades: ['components/personal', 'lib'],
+const PAGE_DIRS = {dashboard: ['components/dashboard', 'components/shell', 'lib'],
   options: ['components/market-insight', 'lib']};
 const NOT_SOURCES = /(^|\/)(glossary\.js|teach\.js|teaching\.js)$/;
 function sources(dirs) {
@@ -32,7 +32,7 @@ function sources(dirs) {
 describe('T-2551 the one glossary', () => {
   it('has no dead entry: each term is still drawn on its pages', async () => {
     const {GLOSSARY} = await import('../lib/glossary.js');
-    expect(GLOSSARY.length).toBeGreaterThan(20);
+    expect(GLOSSARY.length).toBeGreaterThan(15);   // owner 8-9 Nov: Trades and the Desk explain each figure behind its own ?, so their entries went
     const src = Object.fromEntries(Object.entries(PAGE_DIRS).map(([p, dirs]) => [p, sources(dirs)]));
     const dead = GLOSSARY.filter(g => !g.pages.some(p => g.seen.some(w => src[p].includes(w)))).map(g => g.id);
     expect(dead).toEqual([]);
@@ -71,7 +71,7 @@ describe('T-2551 the one glossary', () => {
 
   it('the old copies are deleted (one source)', async () => {
     expect(fs.existsSync(path.join(ROOT, 'components/dashboard/teaching.js'))).toBe(false);
-    expect(Object.keys(await import('../components/personal/teaching.js'))).not.toContain('GLOSSARY');
+    expect(fs.existsSync(path.join(ROOT, 'components/personal/teaching.js'))).toBe(false);
     expect(Object.keys(await import('../components/market-insight/teach.js'))).not.toContain('GLOSSARY');
   });
 

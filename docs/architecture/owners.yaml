@@ -295,7 +295,7 @@ domains:
           - {path: core/collector/bars.py, reason: *T904, ticket: T-904}
           - {path: core/collector/collector.py, reason: *T904, ticket: T-904}
           - {path: core/collector/service.py, reason: *T904, ticket: T-904}
-          - {path: core/trades/personal_trades.py, reason: *T904, ticket: T-904}
+          - {path: core/trades/personal_config.py, reason: *T904, ticket: T-904}
           - {path: core/web/components/portfolio/PortfolioPage.jsx, reason: *T904, ticket: T-904}
           - {path: core/web/lib/trading-window.js, reason: "browser owner of the session window (T-904)", ticket: T-904}
           - {path: core/web/lib/market-calendar.js, reason: "the web's one reader of the served session days (T-2507 wave 1 merged the market-insight, Checks and Desk copies into it)", ticket: T-2507}
@@ -469,7 +469,6 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
     - {path: core/ideas/ideas/my_strategies.py, imports: backtest, reason: "the owner's named setups run live on the research evaluator itself (backtest.alert_filter), so each runs as it was tested: one cross rule, one Supertrend floor (owner decision 6 Nov 2026)", ticket: T-3144}
     - {path: core/ideas/ideas/picks.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ideas/router/card_annotation.py, imports: backtest, reason: *RL, ticket: T-3004}
-    - {path: core/ideas/ideas/router/links.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/ideas/stock_profile.py, imports: backtest, reason: *RL, ticket: T-3004}
     - {path: core/ideas/market_context.py, imports: market_data, reason: *ID, ticket: T-3004}
     - {path: core/ideas/family_ladder.py, imports: backtest, reason: "the family ladder reads certifications and appends demotions in the gate cache by its one owner (backtest.core.gate_store), as backtest_gate.py does", ticket: T-1589}

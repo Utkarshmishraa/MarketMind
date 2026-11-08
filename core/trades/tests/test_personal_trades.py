@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import uuid
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import unquote
@@ -13,7 +14,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from trades.personal_trades import IST, PREFIX, PersonalConfig, PersonalTracker, market_open, personal_router
+from trades.personal_routes import personal_router
+from trades.personal_trades import IST, PREFIX, PersonalConfig, PersonalTracker, market_open
 from trades.storage import TradeRepository
 
 NOW = datetime(2026, 10, 5, 10, 0, tzinfo=IST)
@@ -153,6 +155,14 @@ def test_open_levels_once_events_deduped_and_delivered(setup):
     assert day["trades_taken"] == 0 and day["daily_loss_rupees"] == 0
 
 
+def stored_idea_link(repo, position_id: str, action: str, idea_id: str | None = None) -> None:
+    """A link event the owner recorded before the link route was retired (owner 9 Nov 2026): stored rows stay read."""
+    with repo.connect() as conn:
+        conn.execute("INSERT INTO personal_idea_link_events(event_id, position_id, action, idea_id, recorded_at) "
+                     "VALUES (?,?,?,?,?)", (uuid.uuid4().hex, position_id, action, idea_id,
+                                           datetime.now(timezone.utc).isoformat()))
+
+
 def test_carry_outcome_and_user_idea_link_survive_tracker_restart(setup):
     tracker, upstream, repo = setup
     run(sync(upstream, tracker, NOW))
@@ -165,7 +175,7 @@ def test_carry_outcome_and_user_idea_link_survive_tracker_restart(setup):
                               "reason": None}
     with repo.connect() as conn:
         tracker._save(conn, position, NOW)
-    tracker.record_idea_link(position["id"], {"action": "LINK", "idea_id": "idea-fixture"})
+    stored_idea_link(repo, position["id"], "LINK", "idea-fixture")
 
     restarted = PersonalTracker(repo, tracker.cfg)
     item = restarted.positions(NOW, "all")["items"][0]
@@ -266,7 +276,7 @@ def test_index_option_leg_gets_its_index_spot(index_setup, underlying, symbol, s
                                              ("RELIANCE", "RELIANCE")])
 def test_underlying_spot_name_is_the_shared_kite_index_map(alias, spot_name):
     from shared.contracts.kite_names import index_spot_name
-    from trades.personal_trades import _signal_engine_symbol
+    from trades.personal_config import _signal_engine_symbol
     assert index_spot_name(alias) == spot_name and _signal_engine_symbol(alias) == spot_name
 
 
@@ -1015,7 +1025,7 @@ def test_t2258_other_services_share_one_positions_build_per_window(setup):
     """Old code: every service read (decisions monitor, risk-day, closed / summary pass-throughs) rebuilt the whole
     body. Now service reads of one filter share one build per PERSONAL_POSITIONS_SHARED_SECONDS (fixed clock); a browser
     read is built for itself; the shared body is the bytes of a per-request build."""
-    from trades.personal_trades import json_bytes
+    from trades.wire import json_bytes
     tracker, upstream, _ = setup
     run(sync(upstream, tracker))
     clock = [1000.0]

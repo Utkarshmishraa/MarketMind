@@ -289,7 +289,7 @@ describe('fact registry (lib/fact-homes.json)', () => {
 // T-2509 W: a fact computed on the server names its backend function; the web module is only its reader
 describe('server-computed facts (T-2509: one computation, on the server)', () => {
   const SERVED = ['readiness', 'readiness-checks', 'kite-health', 'ban-list-health', 'data-freshness',
-    'idea-type-results', 'losing-types'];   // T-993 parts 3 and 5: both computed by core/trades/analytics.py
+    'net-today', 'kite-check'];   // owner 8 Nov 2026: the Trades totals and the check against Kite, the trades service's
   it('name an existing backend module and the function that computes them', () => {
     for (const id of SERVED) {
       const f = FACTS.find(x => x.id === id)!;
@@ -456,8 +456,8 @@ async function kpiStrips(): Promise<Record<string, Array<{label: string}>>> {
   const out: Record<string, Array<{label: string}>> = {};
   const {dashboardKpis} = await import('../components/dashboard/template.js');
   out['/dashboard'] = dashboardKpis({});
-  const {tradesKpis} = await import('../components/personal/trades-kpis.jsx');
-  out['/personal-trades'] = tradesKpis({day: null, strip: null, lanes: null, ctx: {}, riskDay: null, loading: true});
+  const {totalsKpis} = await import('../lib/trade-totals.js');
+  out['/personal-trades'] = totalsKpis(null, {loading: true});
   const {holdingsKpis} = await import('../components/portfolio/holdings-template.jsx');
   out['/portfolio'] = holdingsKpis({});
   const {optionsKpis} = await import('../components/market-insight/options-model.js');

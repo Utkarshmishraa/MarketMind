@@ -1,7 +1,7 @@
 // Owner 7 Nov 2026: the Pullback read panel. Old code: no panel, no alert kinds. Mocked bodies, SIMULATED.
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {PullbackView, answerWords, factRows, modelWords} from '../components/personal/PullbackRead.jsx';
+import {PullbackView, answerWords, factRows, modelWords} from '../components/trades/PullbackRead.jsx';
 import alertsFx from '../lib/desk-logic/alerts-fx.js';
 
 const FACTS = {

@@ -12,7 +12,8 @@ from datetime import date, datetime, timedelta, timezone
 import httpx
 import pytest
 
-from trades import analytics, analytics_router, idea_match
+from trades.tests.test_personal_trades import stored_idea_link
+from trades import analytics, idea_match, view_results
 from trades.personal_trades import PersonalConfig, PersonalTracker
 from trades.storage import TradeRepository
 
@@ -162,17 +163,16 @@ def test_tracker_writes_nothing_when_the_ideas_read_fails(tmp_path):
     assert _rows(t) == {}, "an unreachable ideas service is never an Own call"
 
 
-def test_owner_unlink_wins_and_a_new_link_is_recorded_again(tmp_path):
+def test_a_stored_owner_unlink_or_link_wins_over_the_rule(tmp_path):
     t = _tracker(tmp_path, {"2026-10-29": [_idea("i1", SHOWN), _idea("i2", SHOWN - timedelta(minutes=5),
                                                                      family="VWAP_RECLAIM")]})
     _store_leg(t, "p1", SHOWN + timedelta(minutes=3))
-    t.record_idea_link("p1", {"action": "UNLINK"})
+    _store_leg(t, "p2", SHOWN + timedelta(minutes=3))
+    stored_idea_link(t.repo, "p1", "UNLINK")
+    stored_idea_link(t.repo, "p2", "LINK", "i2")
     asyncio.run(t.match_ideas(SHOWN + timedelta(hours=1)))
     assert (_rows(t)["p1"]["state"], _rows(t)["p1"]["basis"]) == ("OWN_CALL", "USER_UNLINK")
-    t.record_idea_link("p1", {"action": "LINK", "idea_id": "i2"})
-    assert _rows(t) == {}, "the owner's link clears the recorded match"
-    asyncio.run(t.match_ideas(SHOWN + timedelta(hours=1)))
-    assert (_rows(t)["p1"]["idea_id"], _rows(t)["p1"]["basis"]) == ("i2", "USER_LINK")
+    assert (_rows(t)["p2"]["idea_id"], _rows(t)["p2"]["basis"]) == ("i2", "USER_LINK")
 
 
 # ── the read model: net per idea type on the one P&L basis ────────────────────────────────────────────────────────
@@ -189,8 +189,7 @@ def test_read_model_net_per_idea_type_with_own_call_and_not_checked():
     matches = {"a": {"state": "IDEA", "idea_type": "ORB_BREAKOUT"}, "b": {"state": "IDEA", "idea_type": "ORB_BREAKOUT"},
                "c": {"state": "IDEA", "idea_type": "VWAP_RECLAIM"}, "d": {"state": "OWN_CALL", "idea_type": None},
                "e": {"state": "OWN_CALL", "idea_type": None}}
-    body = analytics.report(rows, date(2026, 10, 29), date(2026, 10, 29), "today", "net",
-                            datetime(2026, 10, 29, 12, tzinfo=UTC), idea_matches=matches)["by_idea_type"]
+    body = analytics.by_idea_type(analytics.normalise(rows), matches)
     assert body["rows"] == [
         {"kind": "IDEA", "idea_type": "ORB_BREAKOUT", "trades": 2, "wins": 1, "losses": 1, "net_pnl": 900.0,
          "n_unpriced": 0},
@@ -201,14 +200,13 @@ def test_read_model_net_per_idea_type_with_own_call_and_not_checked():
     assert body["not_checked"] == 1 and body["trades"] == 6
 
 
-def test_analytics_route_reads_the_recorded_matches(tmp_path, monkeypatch):
+def test_the_trades_view_results_read_the_recorded_matches(tmp_path):
     t = _tracker(tmp_path, {"2026-10-29": [_idea("i1", SHOWN)]})
     _store_leg(t, "a", SHOWN + timedelta(minutes=3))
     asyncio.run(t.match_ideas(SHOWN + timedelta(hours=1)))
-    monkeypatch.setattr(t, "closed_trades", lambda start, end: {"items": [_closed("a", 700.0), _closed("z", -100.0)]})
-    body = analytics_router.compute(t, "today", now=datetime(2026, 10, 29, 12, tzinfo=UTC))["by_idea_type"]
-    assert body["rows"][0] == {"kind": "IDEA", "idea_type": "ORB_BREAKOUT", "trades": 1, "wins": 1, "losses": 0,
-                               "net_pnl": 700.0, "n_unpriced": 0}
+    day = date(2026, 10, 29)
+    body = view_results.results(t, [_closed("a", 700.0), _closed("z", -100.0)], day, day, {"losing_types_lookback_days": 60.0})
+    assert body["by_type"][0] == {"kind": "IDEA", "family": "ORB_BREAKOUT", "trades": 1, "won": 1, "lost": 0, "net": 700.0}
     assert body["not_checked"] == 1
 
 

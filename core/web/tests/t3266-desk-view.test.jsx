@@ -129,7 +129,7 @@ describe('the Desk page code', () => {
 
 describe('the one left-menu section shared by the Desk, Trades and Charts', () => {
   it('is the section every one of the three pages draws (no page keeps its own copy)', () => {
-    for (const f of ['components/desk/DeskRows.jsx', 'components/personal/PersonalTrades.jsx', 'components/chart/ChartRail.jsx']) {
+    for (const f of ['components/desk/DeskRows.jsx', 'components/trades/TradesList.jsx', 'components/chart/ChartRail.jsx']) {
       const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
       expect(src, f).toMatch(/import SideSection from '@\/components\/ui\/SideSection'/);
       expect(src, f).toMatch(/<SideSection\b/);

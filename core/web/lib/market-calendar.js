@@ -81,23 +81,6 @@ export function misOfDay(config, iso) {
   return m && m.day === iso && m.special === true && Array.isArray(m.evidence) && m.evidence.length ? m : null;
 }
 
-/** T-2507: the Zerodha MIS square-off time that applies to a leg of `kind` (OPTION, FUTURE or a stock) on `iso`:
- *  on a served special session only that day's own cited answer counts (T-2181; stocks only when both stock times
- *  agree), else the regular-day time the server serves (config/context facts.misFo). {time, special, evidence?} or
- *  {time: null, special, reason}. */
-export function squareOffOf(config, iso, kind) {
-  const special = specialSession(config?.schedule, iso);
-  const fo = ['OPTION', 'FUTURE'].includes(String(kind || '').toUpperCase());
-  if (special) {
-    const day = misOfDay(config, iso);
-    if (!day) return {time: null, special, reason: 'Zerodha has not published the square-off time for this special session'};
-    const time = fo ? day.fo || null : day.cas_stocks && day.cas_stocks === day.non_cas_stocks ? day.cas_stocks : null;
-    return time ? {time, special, evidence: day.evidence[0]} : {time: null, special, reason: 'no square-off time for this kind of leg'};
-  }
-  const time = config?.facts?.misFo || null;
-  return time ? {time, special: null} : {time: null, special: null, reason: 'square-off time not served'};
-}
-
 /** T-2507: days to expiry in plain words from expiryInfo(): "Expires today", "Expires tomorrow", "Expires in 3
  *  sessions", or the date when the session count is not known. Null when the expiry is not known. */
 export function expiryWords(info) {

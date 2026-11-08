@@ -15,7 +15,6 @@ import {getJson} from '@/lib/get-json';
 import {CONFIG_CONTEXT_PATH} from '@/lib/config-context';
 import {SHELL_HEALTH_PATH} from '@/lib/shell-health';
 import {personalPollMs} from '@/lib/personal-poll';
-import {LIVE_PRICES_MS} from '@/components/personal/live-prices';
 import {claimDeskMonitor, monitorPath} from '@/components/alerts-global/monitor-paths';
 
 export const SHELL_MACHINE_PATH = '/api/shell/machine';
@@ -35,15 +34,13 @@ export const QUERY_KEYS = {
   paperToday: ['orchestrator', '/api/ideas/paper-today'] as const,   // T-3068: Backtest > Paper's live card
   aiModel: ['ai-model'] as const,   // T-1221: GET /ai/model on the server (hooks/useAiModel.ts)
   news: (params: Record<string, string | number | boolean>) => ['news', params] as const,
-  // T-1227: Personal trades (hooks/usePersonalTrades.ts) and Market insight (hooks/useMarketInsight.ts); the positions and
-  // prices are datasets (DATASET keys below)
-  personalTrades: (range: {from?: string; to?: string}) => ['tracker-personal-trades', range] as const,
+  // Trades (owner 8 Nov 2026: its one view is hooks/useTradesView.ts) and Market insight (hooks/useMarketInsight.ts); the
+  // positions are a dataset (DATASET keys below)
   personalTrade: (id: string, rev: string) => ['tracker-personal-trades', 'trade', id, rev] as const,   // T-2241: one closed trade's file
-  personalAnalytics: (period: string) => ['tracker-personal-analytics', period] as const,
   kitePositions: ['broker-kite-positions'] as const,
   contractFacts: ['orchestrator-contract-facts'] as const,
   insight: (path: string, params: Record<string, string | number | boolean | null> = {}) => ['market-insight', path, params] as const,
-  // T-1254: Portfolio (hooks/usePortfolio.ts, useHoldings.ts); its trades read reuses personalTrades (same endpoint, one key)
+  // T-1254: Portfolio (hooks/usePortfolio.ts, useHoldings.ts)
   portfolioKiteConnection: ['portfolio-kite-connection'] as const,
   portfolioKiteHoldings: ['portfolio-kite-holdings'] as const,
   portfolioAtOpen: ['portfolio-at-open'] as const,   // T-2959: the holdings at the GIFT NIFTY implied open (trades)
@@ -118,11 +115,10 @@ export const DATASETS = {
   // T-1697: the System pill's lean view of the operations board (app/api/shell/health; System and News read the full board)
   shellHealth: {base: 'next', path: SHELL_HEALTH_PATH, intervalMs: 15_000, timeoutMs: 8_000, offMarketMs: 60_000},
   premarketPlan: {base: 'orchestrator', path: '/api/ideas/premarket-plan', intervalMs: 300_000, timeoutMs: 12_000, rebuildRetry: true},
-  // T-1227: positions every 5 s in session (or, phase unknown, while a position is open), else 15 s; prices every 1 s;
-  // off-market both every 15 min (time-awareness G10 #1: was 5 s + 1 s all night with a carried position)
+  // T-1227: positions every 5 s in session (or, phase unknown, while a position is open), else 15 s;
+  // off-market every 15 min (time-awareness G10 #1: was 5 s + 1 s all night with a carried position)
   personalPositions: {base: 'tracker', path: '/api/trades/personal/positions?status=all',
     intervalMs: (data: unknown) => personalPollMs(data as any)},
-  personalPrices: {base: 'tracker', path: '/api/trades/personal/prices', intervalMs: LIVE_PRICES_MS},
 } as const satisfies Record<string, Dataset>;
 export type DatasetName = keyof typeof DATASETS;
 

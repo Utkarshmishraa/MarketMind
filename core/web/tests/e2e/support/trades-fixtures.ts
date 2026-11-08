@@ -70,14 +70,56 @@ export const KITE_HOLDINGS = [
   {symbol: 'RELIANCE', exchange: 'NSE', quantity: 3, avgPrice: 100, ltp: 125, pnl: 75, dayChangePct: 1.25},
 ];
 
+// Owner 8 Nov 2026 (Trades rebuild): the Trades page's ONE read, the trades service's prepared view
+// (core/trades/trades_view.py, view_parts.py, kite_check.py shapes), SIMULATED, consistent with POSITIONS above.
+const openRow = (p: ReturnType<typeof open>, word: string, target: number | null, help: string | null) => ({
+  id: p.id, name: p.display_name, symbol: p.tradingsymbol, exchange: p.exchange, side: p.side, product: p.product, underlying: p.underlying,
+  qty: p.quantity, lots: p.lots, entry: p.avg_price, now: {price: p.ltp, at: iso(4000), word: 'live', help: 'live · Kite stream (simulated)'},
+  pnl: p.pnl, pnl_pct: p.pnl_pct ?? null, pnl_help: null, stop: p.risk_now?.stop ?? null, target, plan_exit: null,
+  plan: {stop: null, targets: null, exit_at: null, source: null}, opened_at: p.opened_at, carried: false, word, help,
+  keep: word === 'hold' ? {word: 'trail', stop: 6.6, locks: 0, help: 'Hold; move the stop to cost to keep the gain (simulated)'} : null,
+  alert: {type: 'STOP_NEAR', at: iso(60_000), help: 'Near the stop (simulated)'}, gift: {word: 'against', help: 'Against this bought put (simulated)'}});
+const closedRow = (t: ReturnType<typeof closedLeg>) => ({
+  id: t.id, rev: `rev-${t.id}`, name: t.display_name, symbol: t.tradingsymbol, side: t.side, product: t.product, underlying: t.underlying,
+  qty: t.quantity, entry: t.entry_price, exit: t.exit_price, net: t.net_since_entry,
+  pct: Math.round((t.exit_price - t.entry_price) / t.entry_price * 1000) / 10, r: t.r_net, entry_at: t.entry_at, exit_at: t.exit_at,
+  day: t.exit_at.slice(0, 10), word: t.net_since_entry > 0 ? 'won' : 'lost', help: null});
+export const VIEW = {rev: 'sim-1', built_at: iso(2000), full: true, source: 'PERSONAL', label: 'Your trades (simulated)', parts: {
+  open: {state: 'ok', rows: [openRow(OPEN_A, 'hold', 8.7, 'Hold with the stop 4.05 (simulated)'), openRow(OPEN_B, 'no stop', null, 'No stop set')]},
+  closed: {state: 'ok', rows: TRADES.items.map(closedRow).sort((a, b) => b.exit_at.localeCompare(a.exit_at))},
+  totals: {state: 'ok', today: {label: 'Fri 23 Oct', is_today: true, net: -7159, charges: 139, trades: 2, won: 1, lost: 1, open: -220, word: 'live',
+    help: 'live'}, week: {label: 'Week from Mon 19 Oct', from: '2026-10-19', to: '2026-10-23', net: -4409, trades: 4, won: 2, lost: 2, unknown: 0,
+    open: -220, word: 'down', help: 'Closed this week, after charges. Open P&L is apart.'}},
+  kite: {state: 'match', word: 'match', reason: 'Kite and your record agree at the same live prices, before charges.', kite_total: -7020,
+    mm_total: -7020, difference: 0, read_at: iso(11_000), rows: [
+      {symbol: OPEN_A.tradingsymbol, name: OPEN_A.display_name, kite_pnl: 405, kite_qty: 1500, kite_avg: 6.6, mm_pnl: 405, difference: 0, legs: [], word: 'match'},
+      {symbol: OPEN_B.tradingsymbol, name: OPEN_B.display_name, kite_pnl: -625, kite_qty: 625, kite_avg: 23.5, mm_pnl: -625, difference: 0, legs: [], word: 'match'}]},
+  sync: {at: iso(11_000), word: 'ok', market: 'OPEN', help: 'Your trades come from Kite automatically; Sync now reads them at once.'},
+  gift: {state: 'ok', price: 25040, gap_pct: 0.2, at: iso(3_600_000), word: 'up', help: 'GIFT NIFTY implies NIFTY opens about +0.2% (simulated).'},
+  results: {state: 'ok', row: {trades: 4, win_pct: 50, net: -4409, net_partial: -4409, net_unknown: 0, best: 2930.5, worst: -9870, avg_hold_min: 38},
+    by_type: [{kind: 'OWN_CALL', family: null, trades: 4, won: 2, lost: 2, net: -4409}], not_checked: 0,
+    losing: [{kind: 'OWN_CALL', family: null, trades: 4, won: 2, lost: 2, net: -4409}], losing_days: 60,
+    losing_help: 'Only a type whose net is below zero is listed.', help: 'Your closed trades of the last 30 days (simulated).'}}};
+export const EMPTY_VIEW = {...VIEW, rev: 'sim-empty', parts: {...VIEW.parts, open: {state: 'ok', rows: []}, closed: {state: 'ok', rows: []},
+  totals: {state: 'ok', today: {...VIEW.parts.totals.today, net: 0, trades: 0, won: 0, lost: 0, open: 0},
+    week: {...VIEW.parts.totals.week, net: 0, trades: 0, won: 0, lost: 0}},
+  kite: {state: 'not_compared', word: 'not compared', reason: 'Before the open Kite still lists the last session’s closed positions.',
+    kite_total: null, mm_total: null, difference: null, rows: []}}};
+
 /** The shell plus every Trades and Holdings read. `onRequest` sees each backend request (to count reads). */
-export async function mockTrades(page: Page, o: {positions?: unknown; trades?: unknown; riskDay?: unknown; holdings?: unknown; session?: Record<string, unknown> | null; alerts?: unknown; onRequest?: (r: Request) => void} = {}) {
+export async function mockTrades(page: Page, o: {positions?: unknown; trades?: unknown; view?: unknown; riskDay?: unknown; holdings?: unknown; session?: Record<string, unknown> | null; alerts?: unknown; onRequest?: (r: Request) => void} = {}) {
   await mockShell(page, {riskDay: o.riskDay === undefined ? RISK_DAY_T : o.riskDay, session: o.session, alerts: o.alerts, onRequest: o.onRequest});
   const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
+  // the Charts rail and the quick views still read the positions dataset; the Trades page reads only its view
   await page.route('**/api/trades/personal/positions*', r => r.fulfill(json(o.positions === undefined ? POSITIONS : o.positions)));
   await page.route('**/api/trades/personal/closed*', r => r.fulfill(json(o.trades === undefined ? TRADES : o.trades)));
-  await page.route('**/api/trades/personal/prices*', r => r.fulfill(json({items: [], quote: {state: 'LIVE', label: 'live (simulated)'}})));
-  await page.route('**/api/trades/analytics*', r => r.fulfill(json({period: 'month', n: 4, metrics: {}})));
+  await page.route('**/api/trades/personal/view*', r => r.fulfill(json(o.view === undefined ? VIEW : o.view)));
+  // one closed trade's file (the trade journal), read when its row is opened
+  await page.route('**/api/trades/personal/closed/*', r => {
+    const id = decodeURIComponent(new URL(r.request().url()).pathname.split('/').pop() || '');
+    const item = TRADES.items.find(t => t.id === id);
+    return r.fulfill(item ? json({item: {...item, fills: [], fills_reason: 'fills not kept for this simulated trade'}}) : {status: 404, contentType: 'application/json', body: '{"detail":"closed trade not found"}'});
+  });
   await page.route('**/kite/positions', r => r.fulfill(json({net: [], day: []})));
   await page.route('**/zerodha/holdings?*', r => r.fulfill(json(o.holdings === undefined ? KITE_HOLDINGS : o.holdings)));
   // T-2507 C: History > Journal and evening notes (the server's day lists; a spec routes its own notes after this)

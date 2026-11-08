@@ -239,13 +239,13 @@ settings:
     path: losing_types_lookback_days
   default: 60
   label: 'Trade types that lost money: days counted'
-  meaning: 'How many calendar days of your own closed trades the "Trade types that lost you money" checklist on Trades > History > Performance counts (thin contracts, own calls). A display setting only: never blocks, gates or sizes a trade (D-006).'
+  meaning: 'How many calendar days of your own closed trades the "Trade types that lost you money" table on Trades (Results, folded) counts (thin contracts, own calls). A display setting only: never blocks, gates or sizes a trade (D-006).'
   unit: days
   range: '> 0'
   risk_class: DISPLAY
   status: NOT_APPLICABLE
   enforcement: ADVISORY
-  enforcement_evidence: 'trades/personal_rules.py advisory_limits -> trades/analytics_router.py compute -> trades/analytics.py losing_types (served as losing_types in GET /api/trades/analytics); read only to word the Performance checklist.'
+  enforcement_evidence: 'trades/personal_rules.py advisory_limits -> trades/view_results.py results -> trades/analytics.py losing_types (the Trades view''s results part, GET /api/trades/personal/view); read only to word the folded trade-types table.'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'T-993 part 3 (owner brief, 31 Oct 2026). UNCALIBRATED: two months of trades, long enough to hold a record per trade type, chosen for the brief and not derived from his data. Not a market rule; no exchange, SEBI or broker rule sets it. T-1023 (6 Nov 2026): design or operations value: a display window of the owner''s own record; not a market fact to fit; no exchange, SEBI or broker source applies, so NOT_APPLICABLE (was UNCALIBRATED). Value unchanged.'
@@ -9071,5 +9071,11 @@ code_constants:
      reason: "a status value of personal_events.delivered (kept in History, not sent to the alert service): plumbing with no trading value"}
   - {file: core/trades/personal_rules.py, class: DISPLAY, names: ["OWN_PLAN_SOURCE_MAX"],
      reason: "how much is shown on screen (rows, characters): no trading value"}
-  - {file: core/trades/personal_trades.py, class: OPERATIONS, names: ["OFFHOURS_BACKOFF_MAX", "POLL_FLOOR_SECONDS"],
+  - {file: core/trades/personal_config.py, class: OPERATIONS, names: ["OFFHOURS_BACKOFF_MAX", "POLL_FLOOR_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/trades/analytics.py, class: MATH, names: ["RULES"],
+     reason: "owner 9 Nov 2026 (Trades rebuild): the statistics of your own results: the fewest trades a figure needs before it is shown (20 overall, 5 a side) and the bootstrap resamples and fixed seed of its interval; no trading value"}
+  - {file: core/trades/trades_view.py, class: OPERATIONS, names: ["MIN_GAP_SECONDS", "STALE_SECONDS"],
+     reason: "owner 8 Nov 2026 (Trades rebuild): how often the Trades view is rebuilt (at most once a second) and when a served view asks for a rebuild: plumbing with no trading value"}
+  - {file: core/trades/view_parts.py, class: DISPLAY, names: ["CLOSED_DAYS"],
+     reason: "how many calendar days of closed trades the Trades list shows (30, as the page did): no trading value"}

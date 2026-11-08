@@ -5,7 +5,7 @@ import {fixed, signedNumber} from '@/lib/ui-core/money.js';
 import {Loading} from '@/components/ui';
 import EmptyState from '@/components/ui/EmptyState';
 import {ideaContractWords} from '@/lib/chart-history';
-import {positionPriceStatus} from '../personal/live-prices';
+import {positionPriceStatus} from '@/lib/live-prices';
 import {INTERVAL_SECONDS, contractLabel, fmtQty, istHM, lastCandlesRows, readoutText, timeframeLabel} from './model';
 import styles from './LiveChart.module.css';
 

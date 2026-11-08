@@ -20,7 +20,7 @@ from ideas import personal_closed_router, personal_summary_router, pnl_contract
 from shared.contracts import daily_budget
 from ideas.ideas import monitor
 from ideas.ideas.store import IdeaStore
-from trades.personal_trades import personal_router
+from trades.personal_routes import personal_router
 from trades.tests.test_personal_trades import NOW, fill, kite_row, run, scenario, setup, sync  # noqa: F401
 
 

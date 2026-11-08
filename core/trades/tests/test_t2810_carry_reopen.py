@@ -13,7 +13,8 @@ from datetime import datetime
 import pytest
 
 from trades import fills_basis
-from trades.personal_trades import IST, PersonalTracker, carry_still_open
+from trades.personal_trades import IST, PersonalTracker
+from trades.personal_config import carry_still_open
 from trades.tests.test_personal_trades import fill, kite_row
 from trades.tests.test_t2168_carry_in_realised import env, read, stored  # noqa: F401  (fixture)
 

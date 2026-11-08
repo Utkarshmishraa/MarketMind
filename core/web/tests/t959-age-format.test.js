@@ -5,7 +5,6 @@ import {ageLabel} from '../lib/ist-format';
 const FORMATTERS = [
   '../components/dashboard/model.js',
   '../components/market-insight/model.js',
-  '../components/personal/model.js',
   '../components/chart/model.js',
   '../components/alerts-global/model.js',
 ];

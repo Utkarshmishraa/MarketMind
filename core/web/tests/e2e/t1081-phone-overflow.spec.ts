@@ -20,6 +20,17 @@ const POSITION = {
     order_id: 'ORDER-IDENTIFIER-EXTENDED-TO-EXERCISE-PHONE-WIDTH-OVERFLOW-0987654321'}],
   fill_count: 1,
 };
+// Owner 8 Nov 2026 (Trades rebuild): the same leg as a closed trade of the page's one view, and its file with the long ids
+const CLOSED_ROW = {id: 'phone-fill-overflow', rev: 'r1', name: POSITION.display_name, symbol: POSITION.tradingsymbol, side: 'BUY',
+  underlying: 'NIFTY', qty: 50, entry: 120.5, exit: 122.25, net: 67.5, pct: 1.5, r: 0.2, entry_at: AT, exit_at: AT, day: '2026-10-19',
+  word: 'won', help: null};
+const VIEW = {rev: 'phone-1', built_at: AT, full: true, parts: {open: {state: 'ok', rows: []}, closed: {state: 'ok', rows: [CLOSED_ROW]},
+  totals: {state: 'ok', today: {label: 'Mon 19 Oct', is_today: true, net: 67.5, trades: 1, won: 1, lost: 0, open: 0, word: 'live'},
+    week: {label: 'Week from Mon 19 Oct', net: 67.5, trades: 1, won: 1, lost: 0, unknown: 0, word: 'up', help: 'simulated'}},
+  kite: {state: 'not_compared', word: 'not compared', reason: 'simulated phone fixture', kite_total: null, mm_total: null, difference: null, rows: []},
+  sync: {at: AT, word: 'ok', market: 'OPEN', help: 'simulated'}}};
+const FILE = {item: {...POSITION, status: 'CLOSED', entry_price: 120.5, exit_price: 122.25, entry_at: AT, exit_at: AT, net_since_entry: 67.5,
+  gross_since_entry: 87.5, charges_since_entry: 20, review: {checks: []}, events: []}};
 
 const FAMILIES = {
   state: 'OK', config_version: 'phone-fixture',
@@ -40,11 +51,9 @@ async function mockBackends(page: import('@playwright/test').Page) {
   });
 
   // Trades: the long order and trade identifiers reproduce the narrow fills-table case.
-  await page.route('**/api/trades/personal/positions*', route => route.fulfill(json({as_of: AT, items: [POSITION], day: {realised: 0, unrealised: 87.5, open_legs: 1}, sync: {last_ok_sync_at: AT, last_sync_status: 'OK', market: 'OPEN'}})));
-  await page.route('**/api/trades/personal/closed*', route => route.fulfill(json({items: [], totals: null})));
-  await page.route('**/api/trades/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'SIMULATED', label: 'simulated fixture'}})));
+  await page.route('**/api/trades/personal/view*', route => route.fulfill(json(VIEW)));
+  await page.route('**/api/trades/personal/closed/*', route => route.fulfill(json(FILE)));
   await page.route('**/api/ideas/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, realised_net: 0, open_risk: 0, used: 0, legs: []})));
-  await page.route('**/api/trades/analytics*', route => route.fulfill(json({period: {}, coverage: {}, overview: {}, equity: [], calendar: [], fixes: [], behaviour: [], limitations: ['Simulated fixture.']})));
 
   // Insight: use the repository's deterministic mock fixture set; no service or market connection is used.
   await mockInsightContext(page, F.CONTEXT_CONFIG);
@@ -98,14 +107,10 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
   await mockBackends(page);
 
   await page.goto('/personal-trades?trade=phone-fill-overflow');
-  // T-1394 port: the fills table is in the "Fills and orders" card's detail; its title opens the drawer, where the table's
-  // detail rows still fold under their disclosure (T-2115: every card is drawn, the phone stacks them all).
-  await expect(page.locator('[data-card="now"]')).toBeVisible({timeout: 30_000});
-  await page.locator('[data-card="trade"] .ui-card-title').click();
-  await page.locator('.ui-drawer[data-open="true"] details').filter({has: page.getByTestId('fills-table')}).locator('summary').click();
-  await expect(page.getByTestId('fills-table')).toBeVisible();
-  await expectInViewport(page, '[data-testid="fills-table"]', 'Trades fills table');
-  await expectScrollableBox(page, '[data-testid="fills-table"]', 'Trades fills table');
+  // owner 8 Nov 2026: ?trade= opens that closed trade's file; its fills table (time, side, qty, price) fits the phone
+  await expect(page.locator('[data-card="trade"]').getByTestId('closed-file')).toBeVisible({timeout: 30_000});
+  await expect(page.getByTestId('trade-fills')).toBeVisible();
+  await expectInViewport(page, '[data-testid="trade-fills"]', 'Trades fills table');
   await expectNoDocumentOverflow(page, 'Trades');
 
   await page.goto('/market-insight');

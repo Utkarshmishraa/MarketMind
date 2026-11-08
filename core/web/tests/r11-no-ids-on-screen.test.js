@@ -14,10 +14,6 @@ const SKIP = new Set(['lib/ui-layout.js']);
 const ID = /\b(T|R|D|AT|KT)-\d{2,4}\b/;
 const DEV_KEYS = ['T-391.3', 'T-391.BE1', 'T-391.BE2', 'T-391.BE3', 'T-391.BE4', 'T-391.BE5', 'T-391.BE6'];
 const ALLOWED = {
-  'components/personal/model.js': {strings: DEV_KEYS,
-    why: "BACKEND_TICKETS ids are developer lookup keys of the missing backend fields; the screen shows each entry's field and owner words, never the id"},
-  'components/personal/JournalView.jsx': {strings: ['T-391.BE2'],
-    why: "ReconcileBlock looks its BACKEND_TICKETS entry up by this key and shows only the entry's words (the id goes to a data attribute)"},
 };
 
 function scan() {

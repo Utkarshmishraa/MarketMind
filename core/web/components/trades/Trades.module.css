@@ -1,0 +1,61 @@
+/* Owner 8 Nov 2026 (Trades rebuild): the one Trades page. Colours are the shared tokens only (ui-tokens). */
+.scope { color: var(--text); font-family: var(--font-sans); font-size: 14px; line-height: 1.42; height: 100%; min-height: 0; }
+.scope *, .scope *::before, .scope *::after { box-sizing: border-box; }
+:where(.scope) button, :where(.scope) select, :where(.scope) input { font: inherit; color: inherit; }
+.scope input, .scope select { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; min-height: var(--ctl-h); }
+.scope [data-tone='up'] { color: var(--up); }
+.scope [data-tone='down'] { color: var(--down); }
+.scope p[data-tone='act'] { color: var(--act); }
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.dim { color: var(--faint); font-size: 13px; margin: 0; }
+.grow { flex: 1 1 auto; }
+.pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px;
+  font-size: 13px; color: var(--muted); background: var(--panel2); white-space: nowrap; min-height: var(--ctl-h); cursor: pointer; }
+.pill:hover { color: var(--text); }
+
+/* the list: a row is its pick button (name, money, facts) and its end (the status word and the ?) */
+.syncLine { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); padding: 2px 0 6px; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; align-items: start; margin-bottom: 4px; }
+.pick { display: grid; gap: 2px; width: 100%; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+  padding: 4px 8px; cursor: pointer; min-height: var(--row-line); min-width: 0; }
+.pick:hover { background: var(--panel2); }
+.line { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; min-width: 0; }
+.name { font-weight: 700; font-size: 13px; overflow-wrap: break-word; min-width: 0; }
+.facts { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12px; color: var(--muted); }
+.facts small, .line small { color: var(--faint); font-size: 11px; }
+.end { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; padding-top: 4px; }
+
+/* the ? and its one line */
+.help { display: inline-flex; align-items: baseline; gap: 4px; flex-wrap: wrap; }
+.helpButton { min-width: var(--ctl-h); min-height: var(--ctl-h); border: 1px solid var(--line); border-radius: 999px; background: var(--panel2);
+  color: var(--muted); font-size: 12px; line-height: 1; cursor: pointer; padding: 0 6px; }
+.helpLine { font-size: 12px; line-height: 1.4; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+
+/* the cards */
+.fileHead { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 8px; }
+.subHead { margin: 10px 0 4px; font-size: 12px; letter-spacing: .06em; color: var(--faint); text-transform: uppercase; }
+.factRows { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 12px; margin: 0; }
+.factRows div { min-width: 0; }
+.factRows dt { font-size: 12px; color: var(--muted); }
+.factRows dd { margin: 0; overflow-wrap: break-word; }
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.list li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table th, .table td { text-align: left; padding: 2px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+.table small { display: block; color: var(--faint); font-size: 11px; }
+/* a wide table scrolls inside its own box on a phone, never the page (T-1481) */
+.scroll { max-width: 100%; overflow-x: auto; }
+.kiteRow { display: grid; gap: 2px; padding: 4px 0; border-top: 1px solid var(--line); justify-items: start; }
+
+/* evening notes (moved with the card) */
+.panel { min-width: 0; }
+.panel h2 { margin: 0 0 8px; font-size: 13px; color: var(--faint); }
+.noteForm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0; }
+.noteList { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13.5px; }
+.noteShots { margin-top: 8px; font-size: 13px; }
+
+/* T-2604: on a phone (layout.json bp.phone 599 px, or a short landscape screen) the loading line holds the screen until
+   the one view lands, so the cards under the list never sit in view and jump */
+@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+  .listLoading { min-height: 100svh; }
+}

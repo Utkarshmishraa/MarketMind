@@ -25,7 +25,6 @@ from ideas.tests.test_monitor_links import Tracker, at, make_idea, position, sim
 from ideas.tests.test_runtime import make_settings
 
 SYMBOL = "X26OCT100CE"
-REASON = "SIMULATED demo test: risk checks unavailable offline, levels checked by hand"
 
 
 class Clock:
@@ -187,67 +186,6 @@ def test_user_skip_is_never_overwritten_by_auto_link(demo, monkeypatch):
     body = _monitor(c, store).json()
     assert body["active"][0]["link"] is None and store.link(link["link_id"])["state"] == "SKIPPED"
     assert c.post(f"/api/ideas/links/{link['link_id']}/enter", json={"position_id": "kite-2"}).status_code == 409
-
-
-def test_personal_position_can_adopt_one_exact_pending_idea_after_fresh_gates(demo, monkeypatch):
-    c, store, tracker, _, _ = demo
-    idea = make_idea("adopt", SYMBOL, 1)
-    event_id = _entry_event(store.save_ideas([idea]))
-    tracker.items = [position("personal-adopt", SYMBOL, "10:03")]
-
-    from ideas.ideas import liquidity
-
-    async def live_quote(*args, **kwargs):
-        return {"verdict": "OK", "source": "LIVE", "as_of": "2026-10-05T04:35:00+00:00",
-                "bid": 10.0, "ask": 10.1, "ltp": 10.0, "spread_pct": 1.0, "volume_lots": 20,
-                "oi_lots": 500, "lot_size": 100, "reasons": []}
-
-    monkeypatch.setattr(liquidity, "option_quote", live_quote)
-    response = c.post("/api/ideas/links/adopt?mode=live", json={
-        "idea_id": "adopt", "position_id": "personal-adopt", "override_reason": REASON,
-    })
-
-    assert response.status_code == 200, response.text
-    result = response.json()
-    assert result["status"] == "APPROVED" and result["adopted_after_entry"] is True
-    assert result["decision_snapshot"]["adopted_after_entry"] is True
-    assert result["decision_snapshot"]["approved_alert_quality_eligible"] is False
-    assert result["link"]["state"] == "ENTERED" and result["link"]["position_id"] == "personal-adopt"
-    assert result["link"]["link_basis"] == "MANUAL"
-    assert result["link"]["history"][0]["note"].startswith("adopted after entry")
-    assert store.inbox.get(event_id)["status"] == "APPROVED" and len(store.links()) == 1
-    active = _monitor(c, store).json()["active"][0]
-    assert active["link"]["adopted_after_entry"] is True
-    assert active["source_label"] == "Idea · adopted after entry"
-
-
-def test_adoption_refuses_ambiguous_or_nonmatching_personal_positions(demo):
-    c, store, tracker, _, _ = demo
-    store.save_ideas([make_idea("adopt-a", SYMBOL, 1), make_idea("adopt-b", SYMBOL, 1, "10:01")])
-    tracker.items = [position("personal-adopt", SYMBOL, "10:03")]
-    ambiguous = c.post("/api/ideas/links/adopt", json={"idea_id": "adopt-a", "position_id": "personal-adopt"})
-    assert ambiguous.status_code == 409 and "unique" in ambiguous.json()["detail"]
-
-    unmatched = c.post("/api/ideas/links/adopt", json={"idea_id": "adopt-a", "position_id": "missing"})
-    assert unmatched.status_code == 409 and "not open" in unmatched.json()["detail"]
-    assert store.links() == []
-
-
-def test_adoption_refuses_a_hard_gate_block(demo, monkeypatch):
-    c, store, tracker, _, _ = demo
-    event_id = _entry_event(store.save_ideas([make_idea("adopt-blocked", SYMBOL, 1)]))
-    tracker.items = [position("personal-adopt", SYMBOL, "10:03")]
-    from ideas.ideas import liquidity
-
-    async def no_quote(*args, **kwargs):
-        return {"verdict": "UNAVAILABLE", "source": None, "as_of": None, "bid": None, "ask": None,
-                "ltp": None, "spread_pct": None, "volume_lots": None, "oi_lots": None, "lot_size": 100,
-                "reasons": ["simulated missing quote"]}
-
-    monkeypatch.setattr(liquidity, "option_quote", no_quote)
-    response = c.post("/api/ideas/links/adopt", json={"idea_id": "adopt-blocked", "position_id": "personal-adopt"})
-    assert response.status_code == 409 and "Not approvable" in response.json()["detail"]
-    assert store.inbox.get(event_id)["status"] == "PENDING_APPROVAL" and store.links() == []
 
 
 def test_concurrent_approvals_leave_exactly_one_terminal_state(demo):
