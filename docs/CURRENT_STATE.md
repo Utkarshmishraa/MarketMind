@@ -55,9 +55,8 @@
 - T-2646 P1 (todo): Mandate W4: two-layer backtest - Layer A underlying edge (direction, MAE/MFE, hit by horizon, target-before-s…
 - … and 73 more (Development page)
 
-**Waits on the owner** (3; the Development page's Needs you rule):
+**Waits on the owner** (2; the Development page's Needs you rule):
 
-- T-3075 (in review): New paper families can reach PROVEN but never alert or reach owner review: is_trial silences unconditionally;…
 - T-3109 (in review): News story briefing by local RAG (owner 6 Nov): per story what is known from all its reports, related earlier…
 - T-3212 (todo): One pre-registered holdout: 15:15 close entry, and volume 3x plus day and week up plus daily EMA 20 pullback
 
