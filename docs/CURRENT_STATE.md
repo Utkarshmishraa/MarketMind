@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `332aaca3` | 8 Nov 12:49 IST | deploy/gate of 332aaca3, check passed |
-| broker | `332aaca3` | 8 Nov 12:49 IST | deploy/gate of 332aaca3, check passed |
+| ai | `bfd8476b` | 8 Nov 15:55 IST | deploy/gate of bfd8476b, check passed |
+| broker | `bfd8476b` | 8 Nov 15:55 IST | deploy/gate of bfd8476b, check passed |
 | collector | `89e64232` | 8 Nov 10:55 IST | deploy collector 89e64232, check passed |
-| ideas | `066c67bb` | 8 Nov 14:39 IST | hotfix of 066c67bb, check passed |
-| jobs | `332aaca3` | 8 Nov 12:49 IST | deploy/gate of 332aaca3, check passed |
-| market-data | `332aaca3` | 8 Nov 12:49 IST | deploy/gate of 332aaca3, check passed |
-| trades | `332aaca3` | 8 Nov 12:49 IST | deploy/gate of 332aaca3, check passed |
-| web | `332aaca3` | 8 Nov 12:49 IST | deploy/gate of 332aaca3, check passed |
+| ideas | `bfd8476b` | 8 Nov 15:55 IST | deploy/gate of bfd8476b, check passed |
+| jobs | `bfd8476b` | 8 Nov 15:55 IST | deploy/gate of bfd8476b, check passed |
+| market-data | `bfd8476b` | 8 Nov 15:55 IST | deploy/gate of bfd8476b, check passed |
+| trades | `bfd8476b` | 8 Nov 15:55 IST | deploy/gate of bfd8476b, check passed |
+| web | `bfd8476b` | 8 Nov 15:55 IST | deploy/gate of bfd8476b, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 8 Nov 15:55 IST · `bfd8476b` · deployed, check passed · T-3252, T-3256, T-3260
 - 8 Nov 14:39 IST · `066c67bb` · hotfix: ideas, check passed · ideas at 066c67bb; no ticket names this commit
-- 8 Nov 12:49 IST · `332aaca3` · deployed, check passed · T-3249, T-3251, T-3252, T-3259
+- 8 Nov 12:49 IST · `332aaca3` · deployed, check passed · T-3249, T-3251, T-3259
 - 8 Nov 10:55 IST · `89e64232` · collector deployed, check passed · T-2988, T-3112, T-3124, T-3128, T-3248
 - 8 Nov 10:12 IST · `e4e04875` · deployed (web), check passed · web at e4e04875; no ticket names this commit
-- 8 Nov 10:10 IST · `e4e04875` · deployed (ideas), check passed · T-2930, T-3052, T-3054, T-3055, T-3075
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (103):
