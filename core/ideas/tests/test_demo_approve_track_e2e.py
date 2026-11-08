@@ -349,9 +349,9 @@ def _desk_rows(body: dict, now) -> dict:
 
 
 def _desk_model_check(body: dict, now) -> None:
-    """The real /monitor body through the real row models: the linked trade is a My trades row of the shared row model
-    (desk-rows.js: the Charts rail and an alert's trade; T-2507 took the lane off the Desk) tagged with its idea, the
-    idea's T1 / trail / stop updates are on that row with their times, and nothing in the Desk's queue is approvable."""
+    """The real /monitor body through the real row model: the linked trade is no row (T-3266: open trades live on Trades;
+    the Charts rail that listed them is gone), the idea's T1 / trail / stop updates are listed with their times as alerts
+    on no row, and nothing in the Desk's queue is approvable."""
     node = shutil.which("node")
     assert node is not None, "node is needed (the WSL test runner has it)"
     script = """
@@ -363,21 +363,17 @@ let raw = ''; process.stdin.on('data', d => raw += d); process.stdin.on('end', (
   const src = {monitor, ideas: [], history: []};
   const desk = M.buildDesk(src, {now});
   if (desk.lanes.some(l => l.id === 'active')) throw new Error('the Desk shows no My trades lane (T-2507)');
-  const mine = R.buildDesk(src, {now}).lanes.find(l => l.id === 'active').rows;   // open positions (T-612)
-  const out = mine.map(r => ({key: r.key, ideaId: r.ideaId, kind: r.kind, sub: r.sub, chip: r.chip,
-    alerts: r.alerts.map(g => ({type: g.latest.event_type, at: g.latest.event_at, tier: g.tier}))}));
+  const out = R.buildDesk(src, {now}).loose.map(g => ({type: g.latest.event_type, at: g.latest.event_at, tier: g.tier}));
   const ideas = desk.lanes.find(l => l.id === 'decide').rows;   // T-1401: Decide now holds the approvable and the tracked-waiting rows
   const approve = ideas.filter(r => r.lane === 'approve' && r.approvable).map(r => r.key);
-  process.stdout.write(JSON.stringify({mine: out, approve, waiting: ideas.filter(r => r.lane === 'waiting').length}));
+  process.stdout.write(JSON.stringify({loose: out, approve, waiting: ideas.filter(r => r.lane === 'waiting').length}));
 });"""
     done = subprocess.run([node, "-e", script, str(DASH)], input=json.dumps({"monitor": body, "now": now.timestamp() * 1000}),
                           capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
     desk = json.loads(done.stdout)
-    assert len(desk["mine"]) == 1 and desk["waiting"] == 0
-    row = desk["mine"][0]
-    assert row["ideaId"] == "demo" and row["kind"] == "position"
-    types = [a["type"] for a in row["alerts"]]
-    assert {"TRAILING_STOP_HIT", "STOP_TRAILED", "TARGET_1_HIT"} <= set(types), row
-    assert all(a["at"] for a in row["alerts"])                    # every update carries its own time
+    assert desk["waiting"] == 0
+    types = [a["type"] for a in desk["loose"]]
+    assert {"TRAILING_STOP_HIT", "STOP_TRAILED", "TARGET_1_HIT"} <= set(types), desk["loose"]
+    assert all(a["at"] for a in desk["loose"])                    # every update carries its own time
     assert desk["approve"] == []
