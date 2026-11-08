@@ -26,7 +26,7 @@
 - 8 Nov 08:14 IST · `9f472d2c` · deployed (web), check passed · T-3241, T-3242
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (98):
+**Open P0/P1 tickets** (99):
 
 - T-3092 P0 (in review): Every new idea notifies the owner (owner 6 Nov), never blocked by count: flow control on loudness only (top-r…
 - T-3093 P0 (in review): Same-side limit stops blocking (owner 6 Nov): delete the block and re-offer loop; state same-side exposure on…
@@ -53,7 +53,7 @@
 - T-2404 P1 (in review): Target-reached alert arrived 20 min late: POWERGRID 265CE 'T1 reached' shown at 11:02 marked 'LATE: the event…
 - T-2642 P1 (todo): Wed 4 Nov night: MarketMind complete system refinement mandate (owner 1 Nov) - findings to work
 - T-2646 P1 (todo): Mandate W4: two-layer backtest - Layer A underlying edge (direction, MAE/MFE, hit by horizon, target-before-s…
-- … and 73 more (Development page)
+- … and 74 more (Development page)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
