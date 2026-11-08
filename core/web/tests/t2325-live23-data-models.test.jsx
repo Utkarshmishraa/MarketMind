@@ -1,20 +1,10 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {NetKpi} from '../components/personal/Performance.jsx';
 import {readCard, sourceTypeLabel} from '../components/ai/ai-screens';
 import {sessionPoints, timelineSeries} from '../components/market-insight/OiAnalyticsTab.jsx';
 import {BOARD_AI_ON} from './e2e/support/ops-board-fixture';
 
 describe('T-2325 live 23 Oct data models', () => {
-  it('shows partial net P&L with the same 99-of-100 coverage as the browser fixture', () => {
-    const html = renderToStaticMarkup(<NetKpi metric={{
-      value: null, n: 99, n_missing_costs: 1, partial_value: -12345.5,
-    }} />);
-    expect(html).toContain('₹12,345');
-    expect(html).toContain('99 of 100 trades with charges');
-    expect(html).toContain('1 without charges not counted');
-    expect(html).not.toContain('—');
-  });
 
   it('labels each Knowledge source count with the browser fixture values', () => {
     const ai = {...BOARD_AI_ON.ai, knowledge: {

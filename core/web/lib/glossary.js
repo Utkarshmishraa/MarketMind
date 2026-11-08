@@ -1,4 +1,4 @@
-// T-2551 (owner 31 Oct): THE glossary of the trader's pages (Dashboard, Trades, Options): one entry per term, each
+// T-2551 (owner 31 Oct): THE glossary of the trader's pages (Dashboard, Options): one entry per term, each
 // in one or two plain sentences, tagged with the pages that show it. It replaces the copies that lived in
 // components/dashboard/teaching.js, components/personal/teaching.js, components/market-insight/teach.js and (T-2551
 // follow-up) lib/desk-logic/desk-model.js GLOSSARY / LOCAL_GLOSSARY and the ideas service's served term list
@@ -26,27 +26,6 @@ export const GLOSSARY = Object.freeze([
     text: 'Blue is up and orange is down, and the sign is always printed. A colour says how far a price moved, never whether to buy or sell.'},
   {id: 'frozen', term: 'Frozen (closing auction)', pages: ['dashboard', 'options'], seen: ['frozen'],
     text: 'In the closing auction the stocks’ continuous prices stop, so the index stops with them and the official close comes after. Options keep trading, so values built on the index price read not available then.'},
-  // Trades
-  {id: 'trade-r', term: 'trade R', pages: ['trades'], seen: ['trade R', 'Trade R'],
-    text: 'A trade’s result divided by its own planned risk: the gap from entry to the stop recorded at entry, times the quantity. A later stop move never changes it.'},
-  {id: 'fills', term: 'Fills', pages: ['trades'], seen: ['Fills synced'],
-    text: 'Entry, exit and profit come from your executed fills, oldest lots sold first. Kite’s day-average price is never used.'},
-  {id: 'charges', term: 'Charges', pages: ['trades'], seen: ['Charges'],
-    text: 'Brokerage, taxes and exchange fees on each executed order. A partial exit is a new order, so it pays brokerage again.'},
-  {id: 'stop-trail', term: 'Stop and trail', pages: ['trades'], seen: ['trail'],
-    text: 'The rule stop moves towards profit after a target (the trail); your own stop is the one you set. Trade R always uses the stop recorded at entry.'},
-  {id: 'partial-exit', term: 'Partial exit', pages: ['trades'], seen: ['partial'],
-    text: 'Part of a position sold while the rest stays open. Its profit counts in today’s net at once.'},
-  {id: 'square-off', term: 'Square-off and plan exit', pages: ['trades'], seen: ['square-off'],
-    text: 'The plan exit is the time your intraday plan says to be out; the broker closes intraday (MIS) positions itself at its own square-off time. A carried (NRML) position is not squared off.'},
-  {id: 'exit-slip', term: 'Exit slip', pages: ['trades'], seen: ['slip'],
-    text: 'How far past the stop the exit filled, in points, rupees and trade R.'},
-  {id: 'sample', term: 'n and 95% range', pages: ['trades'], seen: ['95%'],
-    text: 'How many trades a figure rests on (n), and the range it would likely fall in with more trades. A rate needs at least 20 trades before it means much.'},
-  {id: 'what-to-fix', term: 'What to fix', pages: ['trades'], seen: ['What to fix'],
-    text: 'Checks of your own habits (adding to a loser, late-day trades and the like), each with how often it happened and what it cost. A check without enough trades says not enough data.'},
-  {id: 'at-stops', term: 'Money at the stops', pages: ['trades'], seen: ['at stops'],
-    text: 'What your open trades lose if every stop fills, charges included. A fact; nothing is blocked.'},
   // Options
   {id: 'kite', term: 'Kite-derived', pages: ['options'], seen: ['Kite-derived'],
     text: 'Every number on this page comes from Kite data, reshaped by the market data service. It is never counted as a second, independent source.'},

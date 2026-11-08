@@ -277,7 +277,7 @@ class LivePriceMixin:
                 and (feed.subscribed is None or tok in feed.subscribed))
 
     def _in_session_today(self, at: datetime, now: datetime) -> bool:
-        from trades.personal_trades import session_bounds
+        from trades.personal_config import session_bounds
         local = at.astimezone(IST)
         if local.date() != now.astimezone(IST).date():
             return False
@@ -287,7 +287,7 @@ class LivePriceMixin:
     def _session_open_at(self, now: datetime) -> datetime | None:
         """Today's (IST) open of the Tracker's fill/quote window (session_bounds: the shared.session schedule). None: no
         session today (callers fail closed)."""
-        from trades.personal_trades import session_bounds
+        from trades.personal_config import session_bounds
         day = now.astimezone(IST).date()
         bounds = session_bounds(self.cfg, day)
         return None if bounds is None else datetime.combine(day, bounds[0], tzinfo=IST)
@@ -389,7 +389,7 @@ class LivePriceMixin:
     # ── tick path ──
     async def on_ticks(self, ticks: dict[int, LiveTick], now: datetime | None = None) -> int:
         """Check stop / target / trail of every open position whose contract ticked. Returns positions checked."""
-        from trades.personal_trades import market_open
+        from trades.personal_config import market_open
         if not ticks:
             return 0
         now = now or datetime.now(UTC)
@@ -425,6 +425,10 @@ class LivePriceMixin:
         async def collect(fresh: dict[int, LiveTick]) -> None:
             dirty.update(fresh)
             wake.set()
+            # owner 8 Nov 2026: the Trades view re-prices its open rows (trades.trades_view, at most once a second)
+            changed = getattr(self, "changed", None)
+            if changed is not None:
+                changed("price")
 
         async def evaluate() -> None:
             while True:
@@ -493,7 +497,7 @@ class LivePriceMixin:
         `stale` is the server's one answer for every reader (the Desk follows it): in the session, a price older than
         the quote age, or any price not live while the last positions sync is older than it (the staleness ceiling).
         After the close the label is the closed session, the last price and its time, never live or stale."""
-        from trades.personal_trades import market_open, session_day
+        from trades.personal_config import market_open, session_day
         tick = self.live_tick(pos.get("instrument_token"), now)
         why = None
         if tick is not None:

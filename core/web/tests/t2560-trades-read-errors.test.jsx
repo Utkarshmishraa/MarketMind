@@ -27,64 +27,26 @@ const face = html => text(html.replace(/<details[^>]*data-part="detail"[\s\S]*?<
 const take = () => shown.splice(0, shown.length);
 
 describe('T-2560 Trades: a failed read is a plain error with a scoped Retry', () => {
-  it('Today: positions and closed trades each say what failed, their last good time and retry only their own read', async () => {
-    const {PersonalTradesView} = await import('../components/personal/PersonalTrades.jsx');
-    const positions = {at: AT, reload: vi.fn()}, trades = {at: null, reload: vi.fn()};
-    take();
-    const html = renderToStaticMarkup(<PersonalTradesView tab="today" loading={false} lanes={EMPTY_LANES} range={{from: '2026-10-30', to: '2026-10-30'}}
-      selectedId={null} viewed={new Set()} errors={{positions: RAW, trades: 'TypeError: Failed to fetch'}} reads={{positions, trades}}
-      strip={{}} ctx={{now: NOW, config: {}}} />);
-    const f = face(html);
-    expect(f).toContain('Could not read your positions');
-    expect(f).toContain('Last good data: 10:58 IST');
-    expect(f).toContain('Could not read your closed trades');
-    expect(f).toContain('No good data read yet.');
-    expect(f).not.toMatch(/HTTP|503|TimeoutError|TypeError/);
-    expect(html).toContain('Details');   // the raw text is kept, folded
-    const calls = take();
-    const pos = calls.find(p => p.what === 'your positions'), closed = calls.find(p => p.what === 'your closed trades');
-    pos.onRetry();
-    expect(positions.reload).toHaveBeenCalledTimes(1);
-    expect(trades.reload).not.toHaveBeenCalled();
-    closed.onRetry();
-    expect(trades.reload).toHaveBeenCalledTimes(1);
-    expect(positions.reload).toHaveBeenCalledTimes(1);
-  });
 
-  it('a closed trade whose file failed retries that file read only', async () => {
-    const {tradeCards} = await import('../components/personal/TradeFile.jsx');
-    const retry = vi.fn();
-    take();
-    const cards = tradeCards({id: 'P9', kind: 'closed', p: {id: 'P9', view: 'list', status: 'CLOSED'}}, {now: NOW, tradeFileError: RAW, tradeFileRetry: retry});
-    const html = renderToStaticMarkup(<>{cards[0].body}</>);
-    expect(face(html)).toContain("Could not read this trade's file");
-    expect(face(html)).not.toMatch(/HTTP|503|TimeoutError/);
-    take().find(p => p.what === "this trade's file").onRetry();
-    expect(retry).toHaveBeenCalledTimes(1);
-  });
 
-  it('Performance, the evening notes and the holdings news each retry their own read', async () => {
-    const {default: Performance} = await import('../components/personal/Performance.jsx');
-    const {EveningNotesView} = await import('../components/personal/EveningNotes.jsx');
+  it('the evening notes and the holdings news each retry their own read', async () => {
+    const {EveningNotesView} = await import('../components/trades/EveningNotes.jsx');
     const {holdingsViewCards} = await import('../components/portfolio/holdings-cards.jsx');
-    const perf = vi.fn(), notes = vi.fn(), news = vi.fn();
+    const notes = vi.fn(), news = vi.fn();
     take();
-    const p = renderToStaticMarkup(<Performance data={null} error={RAW} at={null} onRetry={perf} period="month" noCharts />);
     const n = renderToStaticMarkup(<EveningNotesView notes={[]} notesError={RAW} notesAt={null} onRetryNotes={notes} screenshots={0} />);
     const view = {holdings: [{symbol: 'INFY'}], actNow: [], watch: [], withNews: [], concentration: {largest: null, topThreePct: null, perStock: []}, sectors: [], excluded: 0};
     const card = holdingsViewCards(view, {showRupees: false, kiteAt: null, news: {error: RAW, at: AT, retry: news}}).find(c => c.id === 'hold-news');
     const h = renderToStaticMarkup(<>{card.body}</>);
-    expect(face(p)).toContain('Could not read your results for this period');
     expect(face(n)).toContain("Could not read today's notes");
     expect(face(h)).toContain('Could not read the news on what you hold');
     expect(face(h)).toContain('Last good data: 10:58 IST');
-    for (const html of [p, n, h]) expect(face(html)).not.toMatch(/HTTP|503|TimeoutError/);
+    for (const html of [n, h]) expect(face(html)).not.toMatch(/HTTP|503|TimeoutError/);
     expect(face(h)).not.toContain('No recent news');   // a failed read is never "nothing"
     const calls = take();
-    calls.find(c => c.what === 'your results for this period').onRetry();
     calls.find(c => c.what === "today's notes").onRetry();
     calls.find(c => c.what === 'the news on what you hold').onRetry();
-    expect([perf, notes, news].map(fn => fn.mock.calls.length)).toEqual([1, 1, 1]);
+    expect([notes, news].map(fn => fn.mock.calls.length)).toEqual([1, 1]);
   });
 
   it('the shared ErrorState Retry button calls the read it was given, once per press', async () => {

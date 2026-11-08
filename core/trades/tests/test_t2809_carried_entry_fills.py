@@ -20,7 +20,8 @@ import httpx
 import pytest
 
 from trades import fills_basis
-from trades.personal_trades import FILLS_EARLIER_SESSION, IST, PersonalConfig, PersonalTracker
+from trades.personal_trades import IST, PersonalConfig, PersonalTracker
+from trades.personal_config import FILLS_EARLIER_SESSION
 from trades.storage import TradeRepository
 from trades.tests.test_personal_trades import Upstream, fill, kite_row, run, sync
 

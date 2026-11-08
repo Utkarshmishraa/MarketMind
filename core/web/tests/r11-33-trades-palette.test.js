@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 
-const css = fs.readFileSync(fileURLToPath(new URL('../components/personal/PersonalTrades.module.css', import.meta.url)), 'utf8')
+const css = fs.readFileSync(fileURLToPath(new URL('../components/trades/Trades.module.css', import.meta.url)), 'utf8')
   .replace(/\/\*[\s\S]*?\*\//g, '');
 const tokens = fs.readFileSync(fileURLToPath(new URL('../app/ui-tokens.css', import.meta.url)), 'utf8');
 const shared = [...new Set([...tokens.matchAll(/^\s*(--[A-Za-z0-9-]+):/gm)].map(m => m[1]))];
@@ -17,6 +17,6 @@ describe('R11-33 Trades CSS follows the shared tokens', () => {
   it('never redefines a shared token (a copy would stop following the theme)', () => {
     const redefined = shared.filter(name => new RegExp(`(^|[;{\\s])${name}\\s*:`).test(css));
     expect(redefined).toEqual([]);
-    expect(css).toMatch(/--s1:\s*var\(--panel\)/);
+    expect(css).toMatch(/var\(--panel\)/);   // the shared tokens, read directly
   });
 });

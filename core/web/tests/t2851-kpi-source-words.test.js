@@ -12,12 +12,11 @@ const TEXT_FIELDS = ['source', 'reason', 'change', 'help', 'unit'];
 
 async function strips() {
   const {dashboardKpis} = await import('../components/dashboard/template.js');
-  const {tradesKpis, historyKpis} = await import('../components/personal/trades-kpis.jsx');
+  const {totalsKpis} = await import('../lib/trade-totals.js');
   const {holdingsKpis} = await import('../components/portfolio/holdings-template.jsx');
   const {optionsKpis} = await import('../components/market-insight/options-model.js');
   const {chartKpis} = await import('../components/chart/chart-kpis.js');
   const {newsKpis} = await import('../components/ai/news/news-screens.ts');
-  const lanes = {open: [], carried: [], closedToday: [], earlier: []};
   const day = {day_net: {value: -1200, legs: 2, gross: -900, charges: 300, source: 'config/costs.yaml charges on Kite fills', as_of: '2026-11-05T09:04:00+05:30'},
     kept_today: {state: 'OK', best: 2000, given_back: 800, kept_pct: 60, trades_since: 1, best_at: '2026-11-05T09:01:00+05:30'}};
   const kite = {valued: [{}], allocation: [{}], total: 100000, pnl: -500, pnlPct: -0.5, dayPct: 0.4, dayRs: 400, excluded: 0};
@@ -29,9 +28,10 @@ async function strips() {
     Dashboard: [dashboardKpis({}),
       dashboardKpis({breadth: {advances: 30, declines: 20, quoted: 50}, sectors: [{label: 'Banks', avg: 1}], trend: {value: 'Up'},
         news: {available: true, count: 1, named: ['INFY'], symbols: ['INFY']}, indexAsOf: '2026-11-05T09:04:00+05:30'})],
-    Trades: [tradesKpis({day: null, strip: null, lanes: null, ctx: {}, riskDay: null, loading: true}),
-      tradesKpis({day, strip: {lastSync: '2026-11-05T09:04:00+05:30'}, lanes, ctx: {}, loading: false}),
-      historyKpis({lanes, ctx: {}, range: {from: '2026-10-26', to: '2026-10-30'}, loading: false})],
+    Trades: [totalsKpis(null, {loading: true}),
+      totalsKpis({state: 'ok', today: {net: -1200, open: null, trades: 2, won: 1, lost: 1, label: 'Thu 5 Nov', is_today: false,
+        help: 'Thu 5 Nov close'}, week: {net: null, trades: 3, help: '1 trade this week has no net yet (fills not read).'}}),
+      totalsKpis({state: 'unreadable', reason: 'Today and week totals could not be read: RuntimeError'})],
     Holdings: [holdingsKpis({}), holdingsKpis({kite, kiteAt: '2026-11-05T09:04:00+05:30', needsLook: 1, showRupees: true, closed: false})],
     Options: [optionsKpis({symbol: 'NIFTY', oiQuery: {}}), optionsKpis({symbol: 'NIFTY', oiQuery: {data: oi}})],
     Charts: [chartKpis({d: {}, view: {}, staleSeconds: 60})],

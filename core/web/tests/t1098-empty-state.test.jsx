@@ -7,7 +7,6 @@ import {EmptySessionContext, EmptyState} from '../components/ui/EmptyState';
 import {beforeOpenLine, emptyLine, sessionWords} from '../lib/ui-core/empty-words.js';
 import {holdingsKpis} from '../components/portfolio/holdings-template.jsx';
 import {MoversBody, SectorBars} from '../components/dashboard/parts.jsx';
-import {tradesKpis} from '../components/personal/trades-kpis.jsx';
 import MultiLine from '../components/market-insight/MultiLine.jsx';
 
 const text = html => html.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -95,11 +94,6 @@ describe('call sites draw the shared state (the page copies are gone)', () => {
     expect(text(oneSide)).toContain('No company falling');
   });
 
-  it('Trades KPIs: no fills read yet is waiting for them, with the session words', () => {
-    const net = tradesKpis({day: null, strip: {lastSync: null}, lanes: {open: [], carried: [], closedToday: [], earlier: []}, ctx: {}, session: PRE_OPEN})
-      .find(k => k.id === 'wonlost');
-    expect(net.reason).toBe('Waiting for Kite fills · Expected from 09:15');
-  });
 
   it('Insight charts', () => {
     expect(text(inShell(EARLY, <MultiLine times={[]} series={[]} label="NIFTY PCR" />))).toBe('Waiting for points for NIFTY PCR Expected from 09:15');
@@ -111,7 +105,7 @@ describe('call sites draw the shared state (the page copies are gone)', () => {
 describe('T-2856: one before-the-open state on Trades and Holdings', () => {
   const kite = {valued: [{}], allocation: [{}], total: 100000, pnl: 500, pnlPct: 0.5, dayPct: 0, dayRs: 0, excluded: 0};
   const tile = (session, id) => holdingsKpis({kite, kiteAt: '2026-10-30T09:04:00+05:30', needsLook: 0, showRupees: true, closed: true, session}).find(k => k.id === id);
-  it('Holdings Today and Needs a look wait for today with "Expected from 09:15", as the Trades net does', () => {
+  it('Holdings Today and Needs a look wait for today with "Expected from 09:15", ', () => {
     expect(beforeOpenLine(PRE_OPEN, 'today’s price moves')).toBe('Waiting for today’s price moves · Expected from 09:15');
     for (const s of [PRE_OPEN, EARLY]) {
       expect(tile(s, 'today').value).toBeNull();
@@ -119,8 +113,6 @@ describe('T-2856: one before-the-open state on Trades and Holdings', () => {
       expect(tile(s, 'today').change).toBe('');
       expect(tile(s, 'needs').value).toBeNull();
     }
-    const won = tradesKpis({day: null, strip: null, lanes: null, ctx: {}, loading: false, session: PRE_OPEN}).find(k => k.id === 'wonlost');
-    expect(won.reason).toBe(beforeOpenLine(PRE_OPEN, 'Kite fills'));
   });
   it('in session and after the close the day change shows as it is', () => {
     expect(beforeOpenLine(LIVE, 'x')).toBe('');

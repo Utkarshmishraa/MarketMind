@@ -5,7 +5,8 @@ import {describe, expect, it} from 'vitest';
 const files = [
   'system/accounts/Accounts.module.css',   // the broker accounts card
   'portfolio/PortfolioPage.jsx',
-  'personal/PersonalTrades.module.css',   // R11-33: its own palette copy is gone
+  'trades/Trades.module.css',   // owner 8 Nov 2026: the rebuilt Trades page, shared tokens only
+  'personal/CopyKiteSymbol.module.css',
   'settings/Settings.module.css',   // R11-34
 ];
 

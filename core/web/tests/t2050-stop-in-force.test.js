@@ -8,8 +8,6 @@ import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';
 import {chartKpis} from '../components/chart/chart-kpis.js';
 import { tradeLines } from '../components/chart/trade-marks.js';
-import {entryStopOf, ruleLevels, stopDistance, stopSourceWord} from '../components/personal/model.js';
-import {keyCards, priceLadder} from '../components/personal/plain.js';
 
 const require = createRequire(import.meta.url);
 const {stopInForce} = require('../lib/stop-in-force.js');
@@ -71,16 +69,6 @@ describe('T-2050 one stop in force on every reader', () => {
     expect(titles).toContain('RULE TRAIL 150.60 (not in force)');
   });
 
-  it('Trades: the row and the ladder show the stop in force; a USER_PLAN source is "your stop", not "no stop"', () => {
-    expect(stopDistance(TRADE)).toMatchObject({text: 'Stop 120.00 · 21.1% away', title: 'Your stop in force is ₹120.00 (your broker GTT stop), 21.1% below the price.'});   // owner 5 Nov: the card's stop line
-    expect(keyCards(TRADE, {open: true, now: NOW}).map(c => c.key)).toEqual(['now']);   // T-2788: the stop is the ladder's
-    expect(priceLadder(TRADE, {open: true}).find(r => r.key === 'stop')).toMatchObject({price: 120});
-    expect(priceLadder(TRADE, {open: true}).map(r => r.label)).toEqual(expect.arrayContaining(['Stop', 'Rule trail']));
-    expect(stopSourceWord('USER_PLAN')).toBe('your stop');
-    const own = {...TRADE, level_sources: {...SOURCES, in_force: {stop: 125, source: 'USER_PLAN'}}, risk_now: {stop: 125, stop_source: 'USER_PLAN'}};
-    expect(stopDistance(own).title).toMatch(/^Your stop in force is ₹125\.00 \(your stop\), 17\.8% below the price\.$/);
-    expect(stopDistance(own).text).toMatch(/^Stop 125\.00 · /);
-  });
 });
 
 // Live 29 Oct 03:20 (776ac4f2), RELIANCE NOV 1200 CE (anonymised STKB, the live read's level fields): bought at 32.15
@@ -96,22 +84,3 @@ const STKB = {status: 'OPEN', side: 'BUY', quantity: 1000, avg_price: 32.15, ent
   risk_now: {stop: 38.15, stop_source: 'MIA_RULE', risk_at_stop: null, r_multiple_now: -5.57},
   broker_gtt: {status: 'NO_MATCHING_ACTIVE_EXIT', triggers: []}};
 
-describe('T-2050 live 29 Oct: the Trades rule levels show the stop in force', () => {
-  it('one stop 38.15 (MIA rule) in force; 33.90 is only the stop at entry of trade R', () => {
-    const lv = ruleLevels(STKB);
-    const stops = lv.rows.filter(r => r.key === 'stop' || r.key === 'trail');
-    expect(stops).toHaveLength(1);
-    expect(stops[0]).toMatchObject({key: 'stop', label: 'Stop in force (rule)', value: 38.15});
-    expect(lv.stopText).toBe('Stop in force ₹38.15 (rule)');
-    expect(JSON.stringify(lv)).not.toMatch(/33\.9/);
-    expect(entryStopOf(STKB).stop).toBe(33.9);   // trade R's base, shown as "Stop at entry" only
-  });
-  it('your GTT in force: the tighter MIA trail is the labelled second line; a closed leg keeps its levels at entry', () => {
-    const gtt = {...STKB, level_sources: {...STKB.level_sources, in_force: {stop: 36, source: 'BROKER_GTT'}}};
-    const rows = ruleLevels(gtt).rows.filter(r => r.key === 'stop' || r.key === 'trail');
-    expect(rows.map(r => [r.label, r.value])).toEqual([['Stop in force (GTT)', 36], ['Rule trail (not in force)', 38.15]]);
-    const closed = ruleLevels({...STKB, status: 'CLOSED'});
-    expect(closed.rows[0]).toMatchObject({label: 'Stop (rule)', value: 33.9});
-    expect(closed.stopText).toBe('Rule stop ₹33.90');
-  });
-});

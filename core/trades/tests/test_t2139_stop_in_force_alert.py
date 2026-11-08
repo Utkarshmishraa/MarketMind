@@ -16,7 +16,8 @@ import pytest
 
 from ideas import alert_budget
 from ideas.alerts.facts import from_inbox
-from trades.personal_trades import ALERT_CLASS, MIA_STOP_REACHED, PersonalConfig, PersonalTracker
+from trades.personal_trades import PersonalConfig, PersonalTracker
+from trades.personal_config import ALERT_CLASS, MIA_STOP_REACHED
 from trades.storage import TradeRepository
 from trades.tests.test_personal_trades import NOW, Upstream, run, sync, types
 from trades.tests.test_t400_alerts import Up, env, gtt_stop, open_b, poll  # noqa: F401

@@ -5,8 +5,8 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
 import {renderWithQuery as render} from './support/render-query';
-import {EveningNotesView} from '../components/personal/EveningNotes.jsx';
-import {EVENING_NOTES_HREF, NOTE_CATEGORIES, noteBody, notesOf, saveNoteFlow, screenshotPayload, screenshotSaved} from '../components/personal/evening-notes.js';
+import {EveningNotesView} from '../components/trades/EveningNotes.jsx';
+import {EVENING_NOTES_HREF, NOTE_CATEGORIES, noteBody, notesOf, saveNoteFlow, screenshotPayload, screenshotSaved} from '../components/trades/evening-notes.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = f => readFileSync(path.join(here, f), 'utf8');
@@ -48,12 +48,11 @@ describe('Evening notes card (Trades > History > Journal and evening notes)', ()
     expect(html).toMatch(/<details[^>]*data-part="detail"><summary>Details<\/summary><p[^>]*>server unreachable<\/p>/);
     expect(html).not.toMatch(/0 today/);
   });
-  it('is the Journal of History, with the import last and folded; the link opens it', () => {
-    expect(EVENING_NOTES_HREF).toBe('/personal-trades?tab=history#evening-notes');
-    const journal = read('../components/personal/JournalView.jsx');
-    expect(journal.indexOf('<EveningNotes />')).toBeLessThan(journal.indexOf('<details'));
-    expect(journal).toMatch(/<details[^>]*data-testid="tradebook-import"/);
-    expect(read('../components/personal/PersonalTrades.jsx')).toMatch(/\['journal', 'Journal and evening notes'\]/);
+  it('is a card of Trades; the Dashboard link opens it (owner 8 Nov 2026: the one Trades page)', () => {
+    expect(EVENING_NOTES_HREF).toBe('/personal-trades#evening-notes');
+    const page = read('../components/trades/TradesPage.jsx');
+    expect(page).toMatch(/\{id: 'notes', title: 'Evening notes', body: <EveningNotes \/>\}/);
+    expect(page).toMatch(/getElementById\(EVENING_NOTES_ANCHOR\)/);
   });
 });
 
@@ -86,11 +85,11 @@ describe('Evening notes save (the form rule, saveNoteFlow)', () => {
     expect(sent).toBe(0);
   });
   it('the button follows the saving state; a saved note re-reads the day\'s notes', () => {
-    const view = read('../components/personal/EveningNotes.jsx');
+    const view = read('../components/trades/EveningNotes.jsx');
     expect(view).toMatch(/<button type="submit" className=\{styles\.pill\} disabled=\{saving\}>\{saving \? 'Saving…' : 'Save note'\}<\/button>/);
     expect(view).toMatch(/saveNoteFlow\(\{text, saving\}, \(\) => onSaveNote\(category, symbol, text\), \{setSaving, setText, setMessage\}\)/);
     expect(render(<EveningNotesView notes={[]} onSaveNote={() => {}} onSaveShot={() => {}} />)).toMatch(/<button type="submit"[^>]*>Save note<\/button>/);
-    const hook = read('../hooks/usePersonalTrades.ts');
+    const hook = read('../hooks/useEveningNotes.ts');
     expect(hook).toMatch(/addSessionNote\(text, category\),\s*onSuccess: \(\) => client\.invalidateQueries\(\{queryKey: EVENING_KEYS\.notes\}\)/);
   });
 });

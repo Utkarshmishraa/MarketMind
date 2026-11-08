@@ -6,9 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { marketSession } from '../lib/trading-window.js';
-import { marketSession as ptMarketSession } from '../components/personal/model.js';
 import { isIndiaMarketOpen } from '../components/portfolio/PortfolioPage.jsx';
-import { eventLabel } from '../lib/personal-trades.js';
 import { configContext } from './support/config-context.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -19,9 +17,6 @@ const ist = (day, hm) => Date.parse(`${day}T${hm}:00+05:30`);
 const THU = '2026-10-08', HOLIDAY = '2026-10-20', SAT = '2026-10-10';
 
 describe('T-913 one session check for the whole client', () => {
-  it('Personal trades re-exports the same function (no second copy)', () => {
-    expect(ptMarketSession).toBe(marketSession);
-  });
 
   it('the one session check reads the schedule: 15:35 is still the session, a holiday is a holiday', () => {
     // T-1198: the v1 header fallback (HeaderStatus clockSession) is retired; the check it wrapped is asserted directly.
@@ -50,11 +45,6 @@ describe('T-913 one session check for the whole client', () => {
 });
 
 describe('T-913 retired alert types come from the Tracker, not a client list', () => {
-  it('only the server flag labels an event retired', () => {
-    expect(eventLabel({ type: 'DAILY_LIMIT_REACHED', retired: true })).toBe('Daily limit reached (retired rule)');
-    // old: the client list labelled LIMIT_STOP_ADVISED even when the server (alerts.yaml) did not
-    expect(eventLabel({ type: 'LIMIT_STOP_ADVISED', retired: false })).toBe('Limit stop advised');
-  });
   it('lib/personal-trades.js names no retired type', () => {
     const src = readFileSync(path.join(CLIENT, 'lib/personal-trades.js'), 'utf8');
     expect(src).not.toMatch(/['"`](LIMIT_STOP_ADVISED|LIMIT_LOSS_EXIT|DAILY_LIMIT_\w+|DAILY_BUDGET_\w+)['"`]/);

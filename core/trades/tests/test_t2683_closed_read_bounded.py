@@ -10,6 +10,7 @@ import asyncio
 import json
 from contextlib import contextmanager
 
+from trades.tests.test_personal_trades import stored_idea_link
 from trades.tests.test_t977_order_history import DAY, _store_leg, ist, world  # noqa: F401 (fixture)
 
 LEGS = 30
@@ -26,9 +27,9 @@ def _legs(world):  # noqa: F811
     for n in range(1, LEGS):
         with repo.connect() as conn:
             tracker._save(conn, {**pos, "id": f"iex-{n}"}, ist("12:08:00"))
-    tracker.record_idea_link("iex-3", {"action": "LINK", "idea_id": "idea-42"})
-    tracker.record_idea_link("iex-4", {"action": "LINK", "idea_id": "idea-43"})
-    tracker.record_idea_link("iex-4", {"action": "UNLINK"})
+    stored_idea_link(repo, "iex-3", "LINK", "idea-42")
+    stored_idea_link(repo, "iex-4", "LINK", "idea-43")
+    stored_idea_link(repo, "iex-4", "UNLINK")
     with repo.connect() as conn:
         tracker._emit(conn, {**pos, "id": "iex-5"}, "TARGET_1_HIT", "t1", 2.4, ist("11:50:00"), "T1 hit")
     return repo, tracker

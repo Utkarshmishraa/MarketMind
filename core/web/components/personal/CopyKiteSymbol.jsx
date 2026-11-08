@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { cleanCopyText, copyPlainText } from '@/lib/clipboard';
 import { kiteSymbol } from '@/lib/personal-trades';
-import styles from './TradeParts.module.css';
+import styles from './CopyKiteSymbol.module.css';
 
 // User 5 Oct 2026: every shared trade must be findable in Zerodha without typing. Shows the exact Kite
 // tradingsymbol (e.g. NIFTY26O0622400CE) and copies it; pasting it into Kite's search finds the instrument.

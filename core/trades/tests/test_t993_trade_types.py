@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 
-from trades import analytics, analytics_router, order_history
+from trades import analytics, order_history, view_results
 from trades.personal_rules import advisory_limits
 from trades.personal_trades import PersonalTracker
 
@@ -35,9 +35,12 @@ OWN = {"state": "OWN_CALL", "idea_type": None}
 
 
 def _report(rows, matches, bands, lookback=60, period="month"):
-    start, end = analytics.period_bounds(period, TODAY)
-    return analytics.report(rows, start, end, period, "net", NOW, idea_matches=matches, bands=bands,
-                            losing_lookback_days=lookback)
+    """The two type tables over normalised rows (the Trades view's results part reads them the same way)."""
+    every = analytics.normalise(rows)
+    start = TODAY if period == "today" else TODAY.replace(day=1)
+    window = [t for t in every if start <= t["exit_at"].date() <= TODAY]
+    return {"by_idea_type": analytics.by_idea_type(window, matches),
+            "losing_types": analytics.losing_types(every, matches, bands, lookback, TODAY)}
 
 
 # ── part 3: trade types with a losing record ──────────────────────────────────────────────────────────────────────
@@ -59,7 +62,7 @@ def test_lists_thin_contracts_and_own_calls_with_a_losing_record_over_the_lookba
     assert body["not_checked"] == 0 and body["trades"] == 7
     assert [n["type"] for n in body["not_told"]] == ["BEFORE_TRIGGER"]
     # the period's own figures are untouched by the lookback rows (month = October only)
-    assert _report(rows, matches, bands)["coverage"]["trades"] == 6
+    assert _report(rows, matches, bands)["by_idea_type"]["trades"] == 6
 
 
 def test_a_type_with_a_net_at_or_above_zero_is_not_listed_and_a_not_checked_trade_is_neither_type():
@@ -87,7 +90,7 @@ def test_the_lookback_is_the_one_config_value():
     assert advisory_limits()["losing_types_lookback_days"] == 60.0
 
 
-def test_analytics_route_reads_back_over_the_lookback_with_bands_and_matches(tmp_path, monkeypatch):
+def test_the_trades_view_results_read_back_over_the_lookback_with_bands_and_matches(tmp_path):
     from trades.storage import TradeRepository
     from trades.personal_trades import PersonalConfig
     repo = TradeRepository(tmp_path / "t.sqlite3")
@@ -99,20 +102,12 @@ def test_analytics_route_reads_back_over_the_lookback_with_bands_and_matches(tmp
             conn.execute("INSERT INTO personal_idea_match (position_id, state, idea_id, idea_type, shown_at, entry_at, "
                          "basis, window_minutes, matched_at) VALUES (?,?,?,?,?,?,?,?,?)",
                          (pid, state, None, None, None, None, "RULE", 60.0, NOW.isoformat()))
-    asked = []
     thin = {"status": "AVAILABLE", "entries": [{"liquidity": {"band": "THIN"}}], "exits": []}
-
-    def closed(start, end):
-        asked.append((start, end))
-        return {"items": [{**_closed("a", -400.0), "execution": thin},
-                          {**_closed("b", -100.0, TODAY - timedelta(days=45)), "execution": thin}]}
-    monkeypatch.setattr(t, "closed_trades", closed)
-    monkeypatch.setattr(PersonalTracker, "_adv_limits", {"losing_types_lookback_days": 60.0})
-    body = analytics_router.compute(t, "today", now=NOW)
-    assert asked == [(TODAY - timedelta(days=60), TODAY)], "one read reaching back over the lookback"
-    assert body["coverage"]["trades"] == 1, "the period (today) keeps its own trades"
-    assert {r["type"]: (r["trades"], r["net_pnl"]) for r in body["losing_types"]["rows"]} == \
-        {"OWN_CALL": (2, -500.0), "THIN": (2, -500.0)}
+    legs = [{**_closed("a", -400.0), "execution": thin}, {**_closed("b", -100.0, TODAY - timedelta(days=45)), "execution": thin}]
+    body = view_results.results(t, legs, TODAY - timedelta(days=30), TODAY, {"losing_types_lookback_days": 60.0})
+    assert body["row"]["trades"] == 1, "the 30-day row keeps its own trades"
+    assert {r["kind"]: (r["trades"], r["net"]) for r in body["losing"]} == {"OWN_CALL": (2, -500.0), "THIN": (2, -500.0)}
+    assert body["losing_days"] == 60
 
 
 # ── part 5: the ideas vs own calls scoreboard ─────────────────────────────────────────────────────────────────────

@@ -431,7 +431,7 @@ class PullbackWatch:
     async def _candles(self, client: httpx.AsyncClient, underlying: str, now: datetime):
         """Closed 5 and 15 minute candles of a name from the collector's closed 1-minute bars (no Kite call), read once per
         5-minute candle. None when the collector does not hold the name."""
-        from trades.personal_trades import _signal_engine_symbol
+        from trades.personal_config import _signal_engine_symbol
         mark = bucket_open(now, 5, SESSION_GRID)
         held = self._minutes.get(underlying)
         if held is not None and held[0] == mark:

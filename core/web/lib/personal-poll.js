@@ -5,14 +5,13 @@
 // before; open positions' prices still stream every 1 s), and every 5 s only while the phase is not known and a position
 // is open (a local database read; the Tracker alone talks to Kite, through the server). Time-awareness G10 #1: the phase is the shell's session/mode answer (one
 // source, lib/poll-cadence); off-market hooks/query-core slows every read to OFF_MARKET_POLL_MS; with the phase not
-// known an open position still polls at 5 s. The page's hooks (hooks/usePersonalTrades.ts) pause while the tab is
-// hidden; closed trades re-read every 30 s only in session.
+// known an open position still polls at 5 s. The readers (the Charts rail, the contract quick view: the positions
+// dataset) pause while the tab is hidden. Owner 8 Nov 2026: Trades reads its own prepared view (hooks/useTradesView.ts).
 import {marketPhase} from './poll-cadence';
 import {shellSessionSnapshot} from './shell-session';
 
 export const PERSONAL_POLL_ACTIVE_MS = 5000;
 export const PERSONAL_POLL_IDLE_MS = 15000;
-export const PERSONAL_TRADES_SESSION_POLL_MS = 30_000;
 export function personalPollMs(body, session = shellSessionSnapshot()) {
   const phase = marketPhase(session);
   if (phase !== 'unknown') return PERSONAL_POLL_IDLE_MS;   // in session 15 s; off-market query-core slows it further

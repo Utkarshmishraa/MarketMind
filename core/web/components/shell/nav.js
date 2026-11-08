@@ -32,7 +32,7 @@ export const PAGES = Object.freeze([
 // `localOnly` = only on this PC (the Development board). A page with fewer than two tabs shows none.
 export const PAGE_TABS = Object.freeze({
   // T-1402 (spec 6.3 / 6.4): Trades Today · History · Holdings.
-  trades: [{href: '/personal-trades', label: 'Today'}, {href: '/personal-trades?tab=history', label: 'History', title: 'Earlier trades, performance, journal and import'}, {href: '/portfolio', label: 'Holdings'}],
+  trades: [{href: '/personal-trades', label: 'Today'}, {href: '/portfolio', label: 'Holdings'}],
   // T-1403 P6 / P7 (spec 3.1; T-2507 8.3: Idea types): Backtest Idea types · Paper · Test a day · My strategies; News India · World · Knowledge
   backtest: [{href: '/backtesting', label: 'Idea types'}, {href: '/paper-ledger', label: 'Paper'},
     {href: '/backtesting?tab=alert-review', label: 'Tuning', title: 'Alert review: replay alert flaws and the nightly tuning'},
