@@ -22,6 +22,7 @@ from fastapi import FastAPI, Query
 from market_data import signals as sg
 from market_data.chain import market_session
 from market_data.options import IST, buildup
+from shared.contracts import engine_bars
 from shared.contracts.strikes import atm_from_strikes
 
 DOC = "docs/OPERATIONS.md#insight-computed-analytics"
@@ -89,15 +90,9 @@ def _totals(rows: dict, keep) -> dict | None:
     return out if out["ce_oi"] is not None and out["pe_oi"] is not None else None
 
 
-def _bucket(at: str, interval: int):
-    t = _stamp(at)
-    return (t.date(), (t.hour * 60 + t.minute) // interval)
-
-
-def _label(at: str, interval: int) -> str:
-    t = _stamp(at)
-    m = (t.hour * 60 + t.minute) // interval * interval
-    return f"{m // 60:02d}:{m % 60:02d}"
+def _bucket(at: str, interval: int) -> datetime:
+    """The open of the ``interval`` bucket holding a recorded stamp (IST): T-3248, the one grid owner on the IST clock."""
+    return engine_bars.bucket_open(_stamp(at), interval, engine_bars.CLOCK)
 
 
 def _empty(symbol, day, reason, days, **extra):
@@ -136,11 +131,11 @@ def smart_oi(store, symbol: str, interval: int, day: str | None, range_mode: str
         key = _bucket(h["at"], interval)
         if buckets and buckets[-1][0] == key:
             b = buckets[-1]
-            b[2], b[3], b[4], b[5], b[6] = max(b[2], h["spot"]), min(b[3], h["spot"]), h["spot"], t, h["at"]
+            b[2], b[3], b[4], b[5] = max(b[2], h["spot"]), min(b[3], h["spot"]), h["spot"], t
         else:
-            buckets.append([key, h["spot"], h["spot"], h["spot"], h["spot"], t, h["at"]])
-    for key, o, hi, lo, c, t, at in buckets:
-        label = _label(at, interval)
+            buckets.append([key, h["spot"], h["spot"], h["spot"], h["spot"], t])
+    for key, o, hi, lo, c, t in buckets:
+        label = f"{key:%H:%M}"
         vol = None if t["ce_vol"] is None or t["pe_vol"] is None or prev["ce_vol"] is None or prev["pe_vol"] is None else \
             (t["ce_vol"] + t["pe_vol"]) - (prev["ce_vol"] + prev["pe_vol"])
         candles.append({"time": label, "open": o, "high": hi, "low": lo, "close": c, "volume": vol,
@@ -211,8 +206,8 @@ def buildup_timeline(store, symbol: str, n: int, day: str | None, every: int, cf
     first, timeline = rows.get(heads[0]["id"], {}), []
     for i, h in enumerate(heads[1:], start=1):
         t = _stamp(h["at"])
-        if (t.hour * 60 + t.minute) % every and i != len(heads) - 1:
-            continue
+        if engine_bars.bucket_open(t, every, engine_bars.CLOCK) != t.replace(second=0, microsecond=0) and i != len(heads) - 1:
+            continue                          # not a slot minute (a multiple of ``every`` on the IST clock), nor the last
         cur = rows.get(h["id"], {})
         atm = _atm(h, cur)
         entries, _ = _entries(cur, first, atm, _step(cur), n, mat)
@@ -249,8 +244,8 @@ def price_vs_oi(store, symbol: str, strike: float | None, day: str | None, inter
     for p in pts:
         by_bucket[_bucket(p["at"], interval)] = p
     series = []
-    for p in by_bucket.values():
-        series.append({"time": _label(p["at"], interval), "ce_price": p["ce_price"], "pe_price": p["pe_price"], "ce_oi": p["ce_oi"],
+    for opened, p in by_bucket.items():
+        series.append({"time": f"{opened:%H:%M}", "ce_price": p["ce_price"], "pe_price": p["pe_price"], "ce_oi": p["ce_oi"],
                        "pe_oi": p["pe_oi"], "ce_oi_chg": p["ce_oi"] - base["ce_oi"], "pe_oi_chg": p["pe_oi"] - base["pe_oi"],
                        "straddle_price": round(p["ce_price"] + p["pe_price"], 2), "pcr": sg._ratio(p["pe_oi"], p["ce_oi"])})
     latest = {"straddle_price": series[-1]["straddle_price"], "pcr": series[-1]["pcr"]} if series else {}
