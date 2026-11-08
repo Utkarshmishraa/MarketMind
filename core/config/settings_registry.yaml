@@ -7379,12 +7379,13 @@ settings:
     max_half_spread_pct: 1.5
     min_oi_lots: 100
     min_minutes_left: 15
+    max_retry_closes: 2
     target_delay_s: 10
     hard_delay_s: 20
   label: Options alert lane checks
-  meaning: 'The options alert lane (owner 8 Nov 2026). It watches the evening list''s picks, NIFTY and BANKNIFTY (both sides at the previous session''s high and low) and the live My strategies. A list or index row fires on its first pick_candle_minutes close beyond its level, anchored on the session''s real open. Four checks and nothing else before an alert: (a) a live bid and ask at most quote_max_age_s old (a failed read is tried again on the next close), (b) half the bid-ask spread at most max_half_spread_pct % of the middle, (c) open interest at least min_oi_lots lots, (d) at least min_minutes_left minutes to the F&O close. A failed check is shown on the Desk as Not alerted, with the quote. The alert is due target_delay_s after the candle close; above hard_delay_s a warning is logged.'
+  meaning: 'The options alert lane (owner 8 Nov 2026). It watches the evening list''s picks, NIFTY and BANKNIFTY (both sides at the previous session''s high and low) and the live My strategies. A list or index row fires on its first pick_candle_minutes close beyond its level, anchored on the session''s real open. Four checks and nothing else before an alert: (a) a live bid and ask at most quote_max_age_s old (a failed read is tried again on the next close while the candle is at most max_retry_closes 1-minute closes old, then it ends Not alerted), (b) half the bid-ask spread at most max_half_spread_pct % of the middle, (c) open interest at least min_oi_lots lots, (d) at least min_minutes_left minutes to the F&O close. A failed check is shown on the Desk as Not alerted, with the quote. The alert is due target_delay_s after the candle close; above hard_delay_s a warning is logged.'
   unit: block
-  range: 'pick_candle_minutes 1-60; quote_max_age_s 1-120; max_half_spread_pct 0.05-10; min_oi_lots 0-100000; min_minutes_left 0-120; delays 1-120 s'
+  range: 'pick_candle_minutes 1-60; max_retry_closes 1-10; quote_max_age_s 1-120; max_half_spread_pct 0.05-10; min_oi_lots 0-100000; min_minutes_left 0-120; delays 1-120 s'
   risk_class: TRADING_RULE
   status: UNCALIBRATED
   enforcement: ENFORCED

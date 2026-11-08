@@ -69,7 +69,10 @@ async def run_bar_close(at: datetime, deps: LaneDeps) -> list[LaneResult]:
     triggers = fire.row_triggers(rows, bars_of, at, win, int(cfg["pick_candle_minutes"]), day)
     triggers += fire.strategy_triggers(await deps.signals(at) if settings.live() else [], grades, windows)
     done = deps.recorder.decided(day)
-    fresh = {t.trigger_id: t for t in [*deps.pending.values(), *triggers] if t.trigger_id not in done}
+    fresh: dict = {}
+    for t in [*deps.pending.values(), *triggers]:   # a retried trigger keeps its own candle: the first one seen wins
+        if t.trigger_id not in done:
+            fresh.setdefault(t.trigger_id, t)
     if not fresh:
         return []
     chosen = {}
@@ -88,8 +91,9 @@ async def run_bar_close(at: datetime, deps: LaneDeps) -> list[LaneResult]:
             decision = record.Decision(trigger, record.NO_CONTRACT, "Not alerted: no listed contract", now, 0.0,
                                        strategy=strategy)
         else:
-            verdict = check.judge(answers.get(contract.tradingsymbol.upper()), contract_payload(contract), now,
-                                  win.close, cfg)
+            verdict = check.retry_over(check.judge(answers.get(contract.tradingsymbol.upper()),
+                                                   contract_payload(contract), now, win.close, cfg),
+                                       trigger.bar_close_at, now, cfg)
             decision = _decision(trigger, contract, verdict, now, deps.params, strategy, detail)
         if decision.state == record.RETRY:
             deps.pending[trigger.trigger_id] = trigger
