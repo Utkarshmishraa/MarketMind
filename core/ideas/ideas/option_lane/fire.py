@@ -103,6 +103,12 @@ def row_triggers(rows: list[Row], bars_of: dict[int, list], at: datetime, win: W
     return out
 
 
+def listed_roots(contracts: dict, day: date) -> set[str]:
+    """The option roots with at least one contract listed for ``day`` (expiry on or after it) in the catalogue: an
+    underlying without one cannot be alerted, so the My strategies never judge it (nothing is recorded)."""
+    return {root for root, chain in contracts.items() if any(c.expiry >= day for c in chain or ())}
+
+
 def strategy_triggers(signals: list[dict], grades: dict[str, str], windows: dict[str, tuple | None]) -> list[Trigger]:
     """The triggers of my_strategies.scan's signals. ``grades``: family -> its grade label; ``windows``: family -> its
     entry window (my_strategies.entry_window; None: the day cannot say, no trigger)."""
@@ -119,10 +125,10 @@ def strategy_triggers(signals: list[dict], grades: dict[str, str], windows: dict
         if span is None or not span[0] < close_at <= span[1]:
             continue
         target = signal.get("target_level")
-        # one trigger per signal AND candle: scan repeats one signal id on every later candle of a running trend, and a
-        # signal on a newer candle is a new trigger with its own close (a retried one keeps its candle)
-        out.append(Trigger(stable_id("option_lane", signal.get("session"), MY_STRATEGY, signal["signal_id"],
-                                     close_at.isoformat()),
+        # ONE trigger per signal id and session: scan repeats one signal id (one cross) on every later candle of a
+        # running trend; the trigger's candle is the first one that gave it (the runner keeps the first seen, and a
+        # decided id is never decided again), so a later candle of the same signal adds nothing
+        out.append(Trigger(stable_id("option_lane", signal.get("session"), MY_STRATEGY, signal["signal_id"]),
                            str(signal["symbol"]), str(signal["side"]), family, MY_STRATEGY, None, close_at,
                            float(signal["trigger_close"]), float(signal["invalidation"]), grades.get(family, "Not graded"),
                            float(target) if target is not None else None, dict(signal)))

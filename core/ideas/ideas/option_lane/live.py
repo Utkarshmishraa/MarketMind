@@ -19,6 +19,7 @@ from ideas.clock import IST
 from ideas.ideas import liquidity, my_strategies
 from ideas.ideas.index_targets import index_targets
 from ideas.ideas.option_lane import record, runner
+from ideas.ideas.option_lane.fire import listed_roots
 from ideas.ideas.option_lane.types import LaneDeps
 from shared.contracts.kite_names import INDEX_DAILY_KEYS, INDEX_SPOT_NAMES
 
@@ -116,11 +117,12 @@ class LiveLane:
             return []
         session_start = shared.session.fetch_start(day)
         index_list, _ = index_targets({"index_targets": list(settings.index_roots)})
-        indexes = {t.root: t.token for t in index_list if t.root in contracts or t.root == "NIFTY"}
+        roots = listed_roots(contracts, day)   # an underlying with no contract listed today is never scanned
+        indexes = {t.root: t.token for t in index_list if t.root in roots}
         wanted = [(root, token, True) for root, token in indexes.items()]
         if any(s.universe not in ("index", "other_index", "NIFTY", "BANKNIFTY") for s in live):
             listed = None if any(s.watchlist is None for s in live) else frozenset().union(*(s.watchlist for s in live))
-            wanted += [(s, tokens[s], False) for s in sorted(contracts) if s in tokens and s not in indexes
+            wanted += [(s, tokens[s], False) for s in sorted(roots) if s in tokens and s not in indexes
                        and (listed is None or s.upper() in listed)]
         warm_from = shared.session.fetch_start(day - timedelta(days=settings.warm_days))
         cold = [token for _, token, _ in wanted if (day, token) not in self._warm]

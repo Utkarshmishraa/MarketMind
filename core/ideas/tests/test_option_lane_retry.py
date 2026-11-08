@@ -89,17 +89,41 @@ def _signal(candle_open: str) -> dict:
             "invalidation": 1490.0}
 
 
-def test_a_retried_trigger_keeps_its_own_candle_and_a_newer_candle_is_a_new_trigger(store):
+def test_a_retried_trigger_keeps_its_first_candle_and_the_same_signal_later_adds_nothing(store):
     ages = iter([40.0, 1.0])
     (first,) = asyncio.run(runner.run_bar_close(_at("10:00"), _deps(store, _at("10:00"), ages, rows=False,
                                                                      signals=[_signal("09:59")])))
     assert first.state == "RETRY" and first.bar_close_at.strftime("%H:%M") == "10:00"
-    results = asyncio.run(runner.run_bar_close(_at("10:01"), _deps(store, _at("10:01"), ages, rows=False,
+    (again,) = asyncio.run(runner.run_bar_close(_at("10:01"), _deps(store, _at("10:01"), ages, rows=False,
                                                                      signals=[_signal("10:00")])))
-    by_close = {r.bar_close_at.strftime("%H:%M"): r for r in results}
-    assert set(by_close) == {"10:00", "10:01"}
-    assert by_close["10:00"].state == "ALERTED" and by_close["10:00"].delay_s == 65.0   # from its own 10:00 close
-    assert by_close["10:01"].state == "ALERTED" and by_close["10:01"].delay_s == 5.0
+    assert again.state == "ALERTED" and again.bar_close_at.strftime("%H:%M") == "10:00"
+    assert again.delay_s == 65.0   # from its own first candle, never the later one
+
+
+def test_one_alert_per_signal_over_a_five_candle_running_trend(store):
+    """scan repeats one signal id on every later candle of a running trend (5 Nov NIFTY: 10:00, 10:45, 11:30 ...)."""
+    results = []
+    for close in ("10:00", "10:01", "10:02", "10:03", "10:04"):
+        candle = (datetime.strptime(close, "%H:%M") - timedelta(minutes=1)).strftime("%H:%M")
+        results += asyncio.run(runner.run_bar_close(_at(close), _deps(store, _at(close), itertools.repeat(1.0),
+                                                                        rows=False, signals=[_signal(candle)])))
+    assert [(r.state, r.bar_close_at.strftime("%H:%M")) for r in results] == [("ALERTED", "10:00")]
+    with store.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM option_lane_log").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM ideas").fetchone()[0] == 1
+
+
+def test_an_underlying_with_no_listed_contract_gives_no_trigger(store):
+    """23 and 26 Oct: BAJAJHLDNG had no option listed that day; its My strategy signal is never a decision."""
+    signal = {**_signal("09:59"), "symbol": "BAJAJHLDNG"}
+    deps = _deps(store, _at("10:00"), itertools.repeat(1.0), rows=False, signals=[signal])
+    deps.contracts = {"RELIANCE": CHAIN,
+                      "BAJAJHLDNG": [Contract("BAJAJHLDNG26OCT12000CE", 5, "BAJAJHLDNG", date(2026, 10, 27), 12000.0,
+                                              "CE", 50, 0.05, "NFO")]}   # only an expired contract: none listed today
+    assert asyncio.run(runner.run_bar_close(_at("10:00"), deps)) == []
+    with store.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM option_lane_log").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM notification_inbox").fetchone()[0] == 0
 
 
 def test_a_price_read_is_retried_for_at_most_two_closes_then_not_alerted_without_a_sound(store):
