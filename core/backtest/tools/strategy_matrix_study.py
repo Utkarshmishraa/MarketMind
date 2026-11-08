@@ -26,6 +26,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from shared.contracts import indicators as ind
+from shared.contracts.engine_bars import bucket_open
 
 PREREG = Path(__file__).resolve().parents[1] / "studies" / "t2642_strategy_matrix_preregistration.json"
 LABEL = "RESEARCH · MODELLED option premium (Black-Scholes, VIX_PATH IV) · index only · development sessions only · UNPROVEN"
@@ -189,7 +190,7 @@ def series(d: Data, tf: str) -> Series:
             t0 = d.ts[a]
             buckets: dict = defaultdict(list)
             for i in range(a, z + 1):
-                buckets[int((d.ts[i] - t0) / STEP) // n].append(i)
+                buckets[bucket_open(d.ts[i], 5 * n, t0)].append(i)   # T-2988: the one grid, from the first bar
             for key in sorted(buckets):
                 idx = buckets[key]
                 if len(idx) != n or idx != list(range(idx[0], idx[0] + n)):

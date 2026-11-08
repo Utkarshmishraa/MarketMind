@@ -1,6 +1,8 @@
 """The collector's GET /bars/{token} body (T-1176 contract, ideas/bar_source.py module docstring) and the plain rules every
 reader of those bars shares (T-3051: moved here from ideas.bar_source, because the server's chart reads them too and a
-service may import only its own packages + shared).
+service may import only its own packages + shared), and the ONE 1m -> N-minute resampler of every service but the
+collector (T-2988: ``resample`` / ``bucket_open`` with an explicit grid anchor; the collector's own lane keeps
+collector/bars.py until its off-market deploy, tests/ops/architecture/test_t2988_one_resampler.py PENDING).
 
 No network, no Kite call, no service imports (shared.session only).
 """
@@ -8,15 +10,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from datetime import date, datetime, time, timedelta, timezone
-from typing import NamedTuple, TypeVar
+from typing import NamedTuple
 
 import shared.session
 
 UTC = timezone.utc
 ONE_MINUTE = timedelta(minutes=1)
 ENGINE_MAX_LAG = timedelta(seconds=30)   # UNCALIBRATED: engine flush grace (2 s) plus loop jitter, with margin
-
-Bar = TypeVar("Bar")
 
 
 class MinuteRow(NamedTuple):
@@ -64,17 +64,114 @@ def parse_bars_body(payload) -> tuple[list[MinuteRow], datetime | None, datetime
     return out, covers, through
 
 
-def group_by_bucket(ordered: Iterable[Bar], open_of: Callable[[Bar], datetime],
-                    bucket_of: Callable[[datetime], datetime]) -> list[tuple[datetime, list[Bar]]]:
-    """Minutes (oldest first) -> [(bucket open, its minutes)]. Like Kite, a bucket is built from the minutes that traded
-    (a minute without trades has no 1m bar). Each reader builds its own bar from a group and decides what a bucket that
-    has not ended means for it."""
-    out: list[tuple[datetime, list[Bar]]] = []
-    for bar in ordered:
-        bucket = bucket_of(open_of(bar))
-        if not out or out[-1][0] != bucket:
-            out.append((bucket, []))
-        out[-1][1].append(bar)
+# ----------------------------------------------------------------------------- the one 1m -> N-minute resampler (T-2988)
+# The anchor of the bucket grid, named by every caller. Each former copy had its own (6 Nov service audit F4); each is
+# kept as it was, so no bar moves: golden tests per former copy (ideas/backtest/broker tests test_t2988_*).
+SESSION_GRID = "session_grid"     # shared.session.grid_open: the day's continuous open (a date no era covers: the
+                                  # nearest era's open; no schedule at all: ValueError)
+KNOWN_SESSION = "known_session"   # shared.contracts.kite_history.known_grid_open: as SESSION_GRID, but a pending special
+                                  # session or a date no era covers has no bucket (None: fails closed, T-3149)
+FETCH_START = "fetch_start"       # shared.session.fetch_start: the era's open, 00:00 IST on a date no era covers
+CLOCK = "clock"                   # the IST clock: buckets counted from midnight (minute // N when N divides 60)
+ANCHORS = (SESSION_GRID, KNOWN_SESSION, FETCH_START, CLOCK)   # or an explicit datetime: buckets counted from it
+
+
+class Bucket(NamedTuple):
+    """One N-minute bar folded from its rows. ``at``: the bucket's open, in the time zone of the rows' open times."""
+    at: datetime
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float          # the sum of the rows' volumes (a missing volume counts 0)
+    rows: tuple            # the rows it was built from, in the order given
+
+
+def _grid_start(day: date, anchor, schedule) -> datetime | None:
+    """The aware IST instant ``day``'s bucket grid counts from; None when ``anchor`` gives that day no grid."""
+    if anchor == CLOCK:
+        return datetime.combine(day, time(0, 0), shared.session.IST)
+    if anchor == FETCH_START:
+        return shared.session.fetch_start(day, schedule=schedule).astimezone(shared.session.IST)
+    if anchor == SESSION_GRID:
+        opened = shared.session.grid_open(day, schedule=schedule)
+    elif anchor == KNOWN_SESSION:
+        from shared.contracts.kite_history import known_grid_open   # lazy: kite_history imports this module
+        opened = known_grid_open(day, schedule)
+        if opened is None:
+            return None
+    else:
+        raise ValueError(f"unknown bucket anchor {anchor!r}; one of {ANCHORS} or a datetime")
+    return datetime.combine(day, opened, shared.session.IST)
+
+
+def _floor(at: datetime, step: timedelta, start: datetime) -> datetime:
+    """The open of the ``step`` bucket holding ``at`` on the grid from ``start``, in ``at``'s time zone (naive in, naive
+    out: a naive value is IST wall time)."""
+    if at.tzinfo is None:
+        start = start.replace(tzinfo=None) if start.tzinfo is None else start.astimezone(shared.session.IST).replace(tzinfo=None)
+        return start + step * ((at - start) // step)
+    opened = start + step * ((at - start) // step)
+    return opened.astimezone(at.tzinfo)
+
+
+def bucket_open(at: datetime, minutes: int, anchor, schedule=None) -> datetime | None:
+    """The open of the ``minutes`` bucket holding ``at``, on the grid of ``anchor`` (one of ANCHORS, or a datetime the
+    grid counts from), in ``at``'s time zone. None only for KNOWN_SESSION on a day whose times are not known."""
+    if minutes <= 0:
+        raise ValueError(f"a bucket needs a positive length, got {minutes!r}")
+    step = timedelta(minutes=minutes)
+    if isinstance(anchor, datetime):
+        return _floor(at, step, anchor)
+    day = (at.astimezone(shared.session.IST) if at.tzinfo else at).date()
+    start = _grid_start(day, anchor, schedule)
+    return None if start is None else _floor(at, step, start)
+
+
+def _open_time(row) -> datetime:
+    return row.open_time
+
+
+def resample(rows: Iterable, minutes: int, anchor, *, open_of: Callable[[object], datetime] = _open_time,
+             through: datetime | None = None, row_step: timedelta | None = None, schedule=None) -> list[Bucket]:
+    """THE 1m -> N-minute resampler (T-2988): rows with open/high/low/close/volume -> ``minutes`` buckets on the grid of
+    ``anchor`` (see bucket_open), oldest first.
+
+    * Like Kite, a bucket is built from the rows that traded: a missing minute leaves no gap bar, and rows of one bucket
+      join wherever they sit in the input; inside a bucket they keep the order given (sort first for open / close).
+    * A row whose day has no grid (KNOWN_SESSION on an unknown day) is in no bucket.
+    * ``through``: a bucket whose end (open + minutes) is after it is still forming and is left out; None keeps all.
+    * ``row_step``: a bucket needs every row of its length, one per ``row_step`` from its open (a whole bucket); None
+      allows partial buckets.
+    No clipping at the session close: a caller whose grid is clipped says so itself."""
+    step = timedelta(minutes=minutes)
+    if minutes <= 0:
+        raise ValueError(f"a bucket needs a positive length, got {minutes!r}")
+    fixed = anchor if isinstance(anchor, datetime) else None
+    starts: dict[date, datetime | None] = {}
+    groups: dict[datetime, list] = {}
+    for row in rows:
+        ts = open_of(row)
+        if fixed is not None:
+            start = fixed
+        else:
+            day = (ts.astimezone(shared.session.IST) if ts.tzinfo else ts).date()
+            if day not in starts:
+                starts[day] = _grid_start(day, anchor, schedule)
+            start = starts[day]
+            if start is None:
+                continue
+        groups.setdefault(_floor(ts, step, start), []).append(row)
+    out: list[Bucket] = []
+    for opened in sorted(groups):
+        group = groups[opened]
+        if through is not None and opened + step > through:
+            continue
+        if row_step is not None and (len(group) * row_step != step
+                                     or any(open_of(r) != opened + i * row_step for i, r in enumerate(group))):
+            continue
+        out.append(Bucket(opened, group[0].open, max(r.high for r in group), min(r.low for r in group), group[-1].close,
+                          sum(r.volume or 0 for r in group), tuple(group)))
     return out
 
 

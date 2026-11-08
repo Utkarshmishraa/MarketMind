@@ -18,6 +18,7 @@ from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its fo
 import httpx
 
 import shared.session
+from shared.contracts.engine_bars import CLOCK, resample
 from ideas.ideas import index_plan
 from ideas.ideas.equity import daily_contexts
 from ideas.ideas.messages import render
@@ -134,17 +135,8 @@ def run(sessions: list[date], symbols: list[str], params: dict, options: OptionM
 
 def five_minute_bars(minutes: list[Bar]) -> list[Bar]:
     """1-minute bars resampled to 5-minute bars (open time = the IST 5-minute boundary)."""
-    buckets: dict[datetime, list[Bar]] = {}
-    for bar in minutes:
-        local = bar.ts.astimezone(IST)
-        start = local.replace(minute=local.minute - local.minute % 5, second=0, microsecond=0)
-        buckets.setdefault(start, []).append(bar)
-    out = []
-    for start in sorted(buckets):
-        group = sorted(buckets[start], key=lambda b: b.ts)
-        out.append(Bar(start, group[0].open, max(b.high for b in group), min(b.low for b in group), group[-1].close,
-                       sum(b.volume for b in group)))
-    return out
+    return [Bar(b.at, b.open, b.high, b.low, b.close, b.volume)
+            for b in resample(sorted(minutes, key=lambda b: b.ts), 5, CLOCK, open_of=lambda b: b.ts.astimezone(IST))]
 
 
 def intraday_regimes(sessions: list[date], warmup: int = 260,
