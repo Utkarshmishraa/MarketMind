@@ -116,9 +116,12 @@ def test_a_refusal_by_a_check_keeps_its_quote():
     assert got["status"] == "REFUSED" and got["failed_check"] == "spread" and got["quote"]["half_spread_pct"] == 1.58
 
 
-def test_no_listed_contract_is_a_miss_not_a_check():
+def test_no_eligible_contract_is_counted_apart_never_a_silent_miss():
     rows = [row("NO_CONTRACT", "09:25", words="Not alerted: no listed contract")]
-    assert lc.judge_trigger(EXPECTED, rows, {}, set(), 15)["status"] == "MISSED"
+    got = lc.judge_trigger(EXPECTED, rows, {}, set(), 15)
+    assert got["status"] == "NO_CONTRACT" and got["why"] == "Not alerted: no listed contract"
+    day = lc.verdict([got], [], [], 0, False, 10, 20)
+    assert day["result"] == "PASS" and day["no_contract"] == 1 and day["missed"] == 0
 
 
 # ----------------------------------------------------------------------------- the day

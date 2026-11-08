@@ -110,6 +110,8 @@ def judge_trigger(expected: dict, rows: list[dict], inbox: dict, fired: set, max
                    f"the newest recorded quote was {age:g} s old")
     elif state in ("REFUSED", "RETRY"):   # refused by one of the four checks, its quote on record
         out.update(status="REFUSED", failed_check=failed)
+    elif state in ("NO_CONTRACT", "NO_LEVELS"):   # recorded and shown on the Desk ("Not alerted: ..."), never silent
+        out.update(status=state, why=check.get("words"))
     else:
         out.update(status="MISSED", why=check.get("words"))
     return out
@@ -226,6 +228,7 @@ def verdict(table: list[dict], unexpected: list[dict], outside: list, lane_error
     return {"result": "FAIL" if reasons else "PASS", "fail_reasons": reasons, "expected": len(table),
             "reached": counts.get("REACHED", 0), "refused": dict(sorted(refused.items())),
             "no_tape": counts.get("NO_TAPE", 0), "missed": len(bad), "seen_late": counts.get(SEEN_LATE, 0),
+            "no_contract": counts.get("NO_CONTRACT", 0) + counts.get("NO_LEVELS", 0),
             "judged_on_bars": dict(sorted(Counter(t["outcome"] for t in table if t["status"] == JUDGED_ON_BARS).items())),
             "delay_s": {"p50": p50(delays), "p95": p95_s, "max": worst, "n": len(delays),
                         "target": target_s, "hard": hard_s}}
@@ -331,7 +334,8 @@ def lines(b: dict) -> list[str]:
     refused = ", ".join(f"{CHECK_WORDS.get(k, k)} {v}" for k, v in b["refused"].items()) or "0"
     out += [f"**{b['result']}**" + (": " + "; ".join(b["fail_reasons"]) if b["fail_reasons"] else ""), "",
             f"Expected {b['expected']} | reached {b['reached']} | refused {refused} | judged on bars "
-            f"{_counts(b['judged_on_bars'])} | no tape {b['no_tape']} | seen late {b['seen_late']} | "
+            f"{_counts(b['judged_on_bars'])} | no tape {b['no_tape']} | no eligible contract or levels "
+            f"{b['no_contract']} | seen late {b['seen_late']} | "
             f"missed by the lane {b['missed']} | delay p50 {d['p50']} s, p95 {d['p95']} s, max {d['max']} s (n {d['n']}; limits "
             f"{d['target']:g} / {d['hard']:g} s) | alerts sent {b['alerts_sent']}, outside the window "
             f"{b['outside_window']} | old option lanes' alerts: run {old['run']}, live record {old['live_record']} "
@@ -373,7 +377,7 @@ def table(b: dict) -> str:
     d = b["delay_s"]
     refused = ",".join(f"{k}:{v}" for k, v in b["refused"].items()) or "0"
     return (f"{b['session']} {b['result']:4} expected {b['expected']:3} reached {b['reached']:3} refused {refused:14} "
-            f"on_bars {_counts(b['judged_on_bars']):22} no_tape {b['no_tape']:3} seen_late {b['seen_late']:3} missed {b['missed']:3} | delay p50 {d['p50']} p95 {d['p95']} max {d['max']} | "
+            f"on_bars {_counts(b['judged_on_bars']):22} no_tape {b['no_tape']:3} no_contract {b['no_contract']:2} seen_late {b['seen_late']:3} missed {b['missed']:3} | delay p50 {d['p50']} p95 {d['p95']} max {d['max']} | "
             f"old lanes run {b['old_lane_alerts']['run']} live {b['old_lane_alerts']['live_record']}"
             + (f" | {'; '.join(b['fail_reasons'])}" if b["fail_reasons"] else ""))
 
