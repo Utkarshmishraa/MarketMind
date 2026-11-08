@@ -32,4 +32,3 @@
 .card { border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 10px; background: var(--panel); }
 .link { background: none; border: 0; padding: 0; color: var(--info); font: inherit; cursor: pointer; text-decoration: underline; }
 .stale { color: var(--act); font-weight: 600; }
-.contract[data-verified="false"] { opacity: .7; }

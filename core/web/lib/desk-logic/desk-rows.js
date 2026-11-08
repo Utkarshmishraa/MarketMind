@@ -444,9 +444,6 @@
     const t = tsOf(asOf);
     return {value: row.last, asOf, ageS: t ? Math.max(0, Math.round((now - t) / 1000)) : null};
   }
-  // the staged entry window (GET /ideas/config parameters.staged; never a number of ours)
-  const entryWindowText = staged => (staged && HHMM_RE.test(String(staged.earliest || '')) && HHMM_RE.test(String(staged.idea_expiry || ''))
-    ? `${staged.earliest}–${staged.idea_expiry} IST${HHMM_RE.test(String(staged.latest_watch || '')) ? ` (no new watch after ${staged.latest_watch})` : ''}` : 'not in this answer');
   // T-1357: a card's backtest numbers (payload.backtest_hold, else the gate's own cell); a rate <= 1 is a fraction.
   // T-1572: the server sends the held card's numbers in backtest_hold.figures (backtest_gate.py hold_figures: n,
   // t1_rate, break_even_t1_rate, expectancy, stressed_expectancy, as_of); the top-level keys and the gate cell stay
@@ -669,7 +666,7 @@
       const sym = pay.symbol || c?.underlying || 'spot';
       const idea = pay.idea_id ? (src.ideas || []).find(x => x && x.idea_id === pay.idea_id) || null : null;
       const indexQuote = idx ? indexQuoteOf(ctx.indices, pay.symbol || item.symbol || 'NIFTY', ctx.now) : null;   // T-2394
-      const facts = idx ? null : {premium: prem, spotText: eventSpotText(sym, spot, itemTimeIso(item), ctx.now), window: entryWindowText(ctx.limits?.staged),
+      const facts = idx ? null : {premium: prem, spotText: eventSpotText(sym, spot, itemTimeIso(item), ctx.now),
         targets: (idea?.targets || []).filter(num), stop: num(idea?.stop) ? idea.stop : null, voidAt: num(idea?.underlying_invalidation) ? idea.underlying_invalidation : null, sym};
       out.push(baseRow({key: `watch:${item.event_id}`, lane: 'entrywait', kind: 'watch', group: idx ? 'index' : 'watch', src: item, sortAt: tsOf(itemTimeIso(item)),
         symbol: c ? c.tradingsymbol : null, exchange: c ? (c.exchange || 'NFO') : 'NSE', ideaId: pay.idea_id || null, token: c ? c.instrument_token : null, segment: item.segment || 'FNO',

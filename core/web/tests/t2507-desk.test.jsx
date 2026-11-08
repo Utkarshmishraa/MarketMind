@@ -18,7 +18,6 @@ const V = require('../lib/desk-logic/desk-view.js');
 const REVIEW = require('../lib/desk-logic/desk-review.js');
 const AI = require('../lib/desk-logic/desk-ai.js');
 const {sizeView, marginRequest} = require('../lib/desk-logic/size-view.js');
-const {againstPlan} = require('../lib/desk-logic/against-plan.js');
 
 const NOW = Date.parse('2026-10-28T05:00:00Z');   // Wed 28 Oct 10:30 IST
 const at = min => new Date(NOW - min * 60000).toISOString();
@@ -152,19 +151,6 @@ describe('Size: money needed per lot states limits only and never suggests a siz
   });
 });
 
-describe('Against the plan: one line placing the idea against the day\'s NIFTY plan', () => {
-  const plan = {today: {levels: {bullish_above: 24350, bearish_below: 24180}}};
-  it('a bought call above the calls level agrees; a bought put above the puts level is not yet', () => {
-    expect(againstPlan({underlying: 'NIFTY', optionType: 'CE', side: 'BUY'}, plan, 24410).text).toBe('Plan: calls above 24,350 · now 24,410 · agrees');
-    expect(againstPlan({underlying: 'NIFTY', optionType: 'PE', side: 'BUY'}, plan, 24410)).toMatchObject({state: 'not-yet', text: 'Plan: puts below 24,180 · now 24,410 · not yet'});
-  });
-  it('segment-generic: a sold put leans up; another underlying and a missing plan say so', () => {
-    expect(againstPlan({underlying: 'NIFTY', optionType: 'PE', side: 'SELL'}, plan, 24410).state).toBe('agrees');
-    expect(againstPlan({underlying: 'BANKNIFTY', optionType: 'CE', side: 'BUY'}, plan, 1).state).toBe('other');
-    expect(againstPlan({underlying: 'NIFTY', optionType: 'CE', side: 'BUY'}, null, 1).state).toBe('no-plan');
-  });
-});
-
 describe('lanes and rows', () => {
   it('rows carry days to expiry in the calendar\'s words', () => {
     expect(M.rowView(desk.byKey.get('q:E-T1'), null, false).dte).toEqual({text: 'Expires in 4 sessions', today: false});
@@ -195,10 +181,11 @@ describe('the case: header, Past results, cards in urgency order, phone', () => 
     expect(head.measured).toBeUndefined();
   });
   const ctx = {T, steps, head: V.caseHead(row, steps, T, M.srcBundle(src), {now: NOW}), isAcked: () => false, actions: {}, aiCore: null, test: true,
-    readOnly: true, learn: false, budget: {live_cash: 47000}, riskDay: RISK_DAY, plan: null, indices: null, now: NOW};
+    readOnly: true, learn: false, budget: {live_cash: 47000}, riskDay: RISK_DAY, now: NOW};
   it('cards: act now, watch, information; no Four questions, Money or Market context card', () => {
     const ids = caseCards(row, ctx).map(c => c.id);
-    expect(ids.slice(0, 5)).toEqual(['decision', 'size', 'levels', 'plan', 'past']);
+    expect(ids.slice(0, 4)).toEqual(['decision', 'size', 'levels', 'past']);
+    expect(ids).not.toContain('plan');   // the Against the plan card left with the 09:30 NIFTY plan
     expect(ids).not.toEqual(expect.arrayContaining(['plain', 'money', 'context', 'risk', 'score']));
     const titles = caseCards(row, ctx).map(c => c.title);
     expect(titles.slice(0, 3)).toEqual(['Decision', 'Money needed per lot', 'Trade levels']);
