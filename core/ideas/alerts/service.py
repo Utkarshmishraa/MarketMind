@@ -1132,6 +1132,7 @@ def report_plan_exit_overdue_in(conn: sqlite3.Connection, link: dict, plan_end: 
 
 
 READY_TO_TAKE = "READY_TO_TAKE"   # T-2111: ideas/ideas/desk_action.py (its producer DESK_ACTION)
+LANE_KEY = "option_lane"   # ideas.ideas.option_lane.record.PAYLOAD_KEY (that module loads the lane; this one stays light)
 
 
 def ready_alerts(conn: sqlite3.Connection, session: str) -> dict[str, dict]:
@@ -1153,7 +1154,14 @@ def report_ready_in(conn: sqlite3.Connection, takes: list[dict], now: datetime |
     cfg = load_config()
     counts: dict[str, int] = {}
     for item in takes:
-        if not (item.get("payload") or {}).get("idea_id") or item.get("test"):
+        payload = item.get("payload") or {}
+        if not payload.get("idea_id") or item.get("test"):
+            continue
+        if payload.get(LANE_KEY):
+            # T-3286 (owner 9 Nov 2026: 258 NEW_IDEA and 234 READY_TO_TAKE in one session): an options-lane idea's NEW_IDEA
+            # alert is sent only after its four checks passed, so it already says "take it now"; a READY_TO_TAKE on the
+            # same idea a few seconds later was a second alert for one idea. Its Desk row is unchanged.
+            counts["LANE_ALERTED"] = counts.get("LANE_ALERTED", 0) + 1
             continue
         out = report_in(conn, fact_of(item, now), now, bus, cfg)
         counts[out["decision"]] = counts.get(out["decision"], 0) + 1

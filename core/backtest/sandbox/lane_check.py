@@ -29,7 +29,9 @@ from backtest.sandbox.words import hm as _hm
 from ideas.clock import IST
 
 CHECK_FILE = "lane_check.json"
-FINAL = ("ALERTED", "REFUSED", "NO_CONTRACT", "NO_LEVELS", "MISSED")
+FINAL = ("ALERTED", "REFUSED", "NO_CONTRACT", "NO_LEVELS", "MISSED", "SAME_SIDE")
+SAME_SIDE = "SAME_SIDE"   # T-3286: a My strategy signal on a stock and side already alerted that session joins that alert
+SAME_SIDE_CHECK = "same_side"   # its failed_check in the lane log (stored REFUSED)
 SEEN_LATE = "SEEN_LATE"   # the lane first saw the trigger too long after its candle (its own MISSED decision)
 JUDGED_ON_BARS = "JUDGED_ON_BARS"   # the tape had no quote: judged on price and time from a closed 1-minute bar
 CHECK_WORDS = {"price": "price", "spread": "spread", "oi": "open interest", "time": "time left"}
@@ -88,6 +90,9 @@ def judge_trigger(expected: dict, rows: list[dict], inbox: dict, fired: set, max
     state, failed = first["state"], check.get("failed_check")
     age = quote.get("quote_age_s")
     on_bars = first.get("tape") == "BARS"
+    if state == SAME_SIDE or failed == SAME_SIDE_CHECK:   # joined the session's first My strategy alert: decided, no new alert
+        out.update(status=SAME_SIDE, why=check.get("words"))
+        return out
     if on_bars and state != "ALERTED":   # judged on price and time with the bar price; spread and OI not recorded
         out.update(status=JUDGED_ON_BARS, outcome=f"refused: {CHECK_WORDS.get(failed, failed)}" if failed else state,
                    failed_check=failed)
@@ -229,6 +234,7 @@ def verdict(table: list[dict], unexpected: list[dict], outside: list, lane_error
             "reached": counts.get("REACHED", 0), "refused": dict(sorted(refused.items())),
             "no_tape": counts.get("NO_TAPE", 0), "missed": len(bad), "seen_late": counts.get(SEEN_LATE, 0),
             "no_contract": counts.get("NO_CONTRACT", 0) + counts.get("NO_LEVELS", 0),
+            "same_side": counts.get(SAME_SIDE, 0),
             "judged_on_bars": dict(sorted(Counter(t["outcome"] for t in table if t["status"] == JUDGED_ON_BARS).items())),
             "delay_s": {"p50": p50(delays), "p95": p95_s, "max": worst, "n": len(delays),
                         "target": target_s, "hard": hard_s}}

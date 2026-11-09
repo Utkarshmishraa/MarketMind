@@ -109,12 +109,15 @@ FAR = Contract("SIM26NOV100CE", 1, "SIM", date(2026, 11, 24), 100.0, "CE", 1000)
 WHEN = datetime(2026, 11, 3, 10, 30, tzinfo=IST)
 
 
-def test_a_far_backstop_that_rounds_to_nothing_is_one_tick_never_a_refusal():
-    """A stock at low volatility, 20 ATR below: the mapped premium rounds to zero. Old code: the route said LEVELS and no idea existed."""
+def test_a_far_backstop_that_rounds_to_nothing_is_the_premium_floor_never_a_refusal():
+    """A stock at low volatility, 20 ATR below: the mapped premium rounds to zero. T-3199 old code: the route said LEVELS and no idea
+    existed; T-3286 (owner 9 Nov): then it was a one-tick stop with T1 at twice the entry. Now the rule's premium floor."""
     params = load_params()
     assert premium_levels(3.0, 100.0, 70.0, FAR, WHEN, params) is None            # any other row: unchanged
     levels = premium_levels(3.0, 100.0, 70.0, FAR, WHEN, params, far_backstop=True)
-    assert levels.stop == 0.05 and levels.targets[0] > levels.entry
+    floor = round(3.0 * (1 - params["options"]["min_risk_pct"] / 100) - 0.025, 2)   # rounded down to the tick
+    assert levels.stop == floor and levels.stop > 0.05
+    assert levels.targets[0] == round(3.0 + (3.0 - levels.stop), 2)
 
 
 def test_a_far_backstop_that_still_has_a_price_keeps_it():
