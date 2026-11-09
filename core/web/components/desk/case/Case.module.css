@@ -49,6 +49,3 @@
 .head h3 { margin: 0; font-size: var(--f14); }
 .facts { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .processLesson { display: flex; flex-direction: column; gap: 4px; }
-/* the keys' flash and the tour's target mark any element on the page */
-:global([data-flash="true"]) { outline: 2px solid var(--focus); outline-offset: 2px; }
-:global([data-tour-target="true"]) { outline: 2px dashed var(--focus); outline-offset: 2px; }

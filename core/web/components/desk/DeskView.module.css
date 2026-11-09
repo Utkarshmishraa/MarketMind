@@ -33,3 +33,6 @@
 .facts dt { font-size: var(--f12); color: var(--muted); }
 .facts dd { margin: 0; font-size: var(--f14); font-weight: 600; }
 .tools { display: flex; gap: 6px; justify-content: flex-end; }
+/* owner 9 Nov 2026 (restored keys and tour): the card a key brings into view, and the part the tour explains */
+.root [data-flash="true"] { outline: 2px solid var(--focus); outline-offset: 2px; }
+.root [data-tour-target="true"] { outline: 2px dashed var(--focus); outline-offset: 2px; }
