@@ -19,6 +19,7 @@ import {ClosedFile, OpenFile} from './TradeFile';
 import KiteCheck from './KiteCheck';
 import Results from './Results';
 import Performance from './Performance';
+import TradebookImport from './TradebookImport';
 import PullbackRead from './PullbackRead';
 import EveningNotes from './EveningNotes';
 import {EVENING_NOTES_ANCHOR} from './evening-notes';
@@ -48,7 +49,8 @@ export function tradesCards({view, selected, now, onSetPlan}) {
     ...(parts.results?.state === 'ok' && parts.results.performance
       ? [{id: 'performance', title: 'Performance · last 30 days', w: 2, body: <Performance perf={parts.results.performance} />}] : []),
     {id: 'kite', title: 'Check against Kite', body: <KiteCheck part={parts.kite} />},
-    {id: 'notes', title: 'Evening notes', body: <EveningNotes />}];
+    {id: 'notes', title: 'Evening notes', body: <EveningNotes />},
+    {id: 'import', title: 'Import tradebook', body: <TradebookImport />}];   // T-3285: back from the old journal view
 }
 
 export function TradesView({view, loading, error, now, selectedId, onSelect, onSync, syncing, syncMsg, onSetPlan}) {

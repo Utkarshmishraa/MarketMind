@@ -652,9 +652,7 @@
    "items": [
     {
      "id": "TRD-34",
-     "sel": "data-testid=performance",
-     "absent": true,
-     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): the Performance view left with the History tab; today and this week are the page's totals"
+     "sel": "data-testid=performance"
     },
     {
      "id": "DESK-54",
@@ -671,9 +669,7 @@
    "items": [
     {
      "id": "TRD-35",
-     "sel": "form[aria-label=\"Import Zerodha Console tradebook\"]",
-     "absent": true,
-     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): trades come from Kite automatically; the Console tradebook import left with the journal view"
+     "sel": "form[aria-label=\"Import Zerodha Console tradebook\"]"
     },
     {
      "id": "TRD-36",

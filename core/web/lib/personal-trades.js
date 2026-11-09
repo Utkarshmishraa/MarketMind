@@ -1,7 +1,7 @@
 // Personal trades (user, 5 Oct 2026): the user's own Kite positions and closed trades, tracked by the Trade Tracker.
 // Read-only towards the broker: the browser only talks to MIA services through the same-origin proxy, never to Kite,
 // and nothing here places, modifies or cancels an order. Unknown values render as "—", never 0.
-import { trackerBaseUrl } from './backend-transport';
+import { serverBaseUrl, trackerBaseUrl } from './backend-transport';
 import { formatNumber } from './ui-core/intl-cache.js';
 
 export const DASH = '—';
@@ -151,6 +151,16 @@ async function conditionalCall(fetcher, url, service) {
 export async function getPersonalTrade(id, fetcher) {
   const data = await conditionalCall(fetcher, `${trackerBaseUrl()}/api/trades/personal/closed/${encodeURIComponent(id)}`, 'Your trade record');
   return data?.item || null;
+}
+
+// T-3285 (restored from e2cc54be4^): the Zerodha Console tradebook CSV goes to the server, which parses it server-side;
+// the file is not kept in the browser. Kite's API gives only today's fills; older history comes from this import.
+export async function importTradebook(file, fetcher) {
+  if (!file) throw new Error('Choose the Console tradebook CSV first');
+  const body = new FormData();
+  body.append('file', file, file.name || 'tradebook.csv');
+  // No Content-Type header: the browser sets the multipart boundary.
+  return call(fetcher, `${serverBaseUrl()}/kite/tradebook/import`, { method: 'POST', body }, 'MarketMind server');
 }
 
 export async function syncPersonal(fetcher) {
