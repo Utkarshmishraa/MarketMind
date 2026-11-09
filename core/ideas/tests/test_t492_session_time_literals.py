@@ -138,6 +138,7 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "core/strategy_lab/strategies.py": (1, "G8: first bar must be the 09:15 bar (F5 anchor)"),
     "core/web/app/ui-fixture/fixture.js": (2, "KEEP: fixed fixture data for the UI fixture page (not a rule)"),
     "core/web/components/backtesting/MyStrategies.jsx": (3, "G10: web clock literal or own day rule (audit #10 / G10 items 3-4)"),
+    "core/web/components/trades/history/history-model.js": (1, "G10: web clock literal or own day rule (audit #10 / G10 items 3-4; T-1664: the calendar reads session_days; owner 9 Nov 2026: moved back from personal/model.js with the trading calendar, the grid column of the month's first day)"),
     "core/web/components/chart/display.js": (1, "G10: web clock literal or own day rule (audit #10 / G10 items 3-4)"),
     "core/web/components/shell/Strip.jsx": (1, "KEEP: clock format example in a comment"),
     "core/web/components/ui/KpiStrip.tsx": (1, "KEEP: format example in a comment"),
