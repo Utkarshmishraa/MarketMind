@@ -79,10 +79,13 @@ export function monthsBetween(from, to) {
   return out;
 }
 
+/** A session day ('2026-11-05') as a time inside that IST day (its UTC noon), for the one IST day format. */
+const sessionNoon = day => { const [y, m, d] = String(day).split('-').map(Number); return Date.UTC(y, m - 1, d, 12); };
+
 /** The last sessions' best point, close and amount given back, newest first (old lib/keep-gains.js gaveBackRows). */
 export function gaveBackRows(record) {
   const g = obj(record);
-  const rows = (Array.isArray(g?.rows) ? g.rows : []).filter(obj).map(r => ({key: r.session, date: istDate(`${r.session}T12:00:00+05:30`),
+  const rows = (Array.isArray(g?.rows) ? g.rows : []).filter(obj).map(r => ({key: r.session, date: istDate(sessionNoon(r.session)),
     best: r.recorded ? sentenceMoney(num(r.best)) : 'not recorded',
     close: num(r.close) === null ? 'not kept' : sentenceMoney(num(r.close), {sign: true}),
     gaveBack: r.recorded && num(r.given_back) !== null ? sentenceMoney(num(r.given_back)) : '—'}));

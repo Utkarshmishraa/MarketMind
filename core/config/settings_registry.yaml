@@ -8829,7 +8829,11 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/desk_view.py, class: OPERATIONS, names: ["INFO_ALERTS_MAX", "WHY_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/desk_view_router.py, class: OPERATIONS, names: ["COALESCE_SECONDS", "DESK_LEASE_SECONDS"],
+  - {file: core/ideas/desk_view_router.py, class: OPERATIONS, names: ["COALESCE_SECONDS", "DESK_LEASE_SECONDS", "IDEAS_KEPT"],
+     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/ideas/idea_detail.py, class: OPERATIONS, names: ["EVENTS_MAX"],
+     reason: "owner 9 Nov 2026: how many of an idea's own alerts and status changes its case lists (a display bound; no trading value)"}
+  - {file: core/ideas/desk_ai_explain.py, class: OPERATIONS, names: ["CACHE_MAX", "EXPLAIN_INLINE_WAIT_S", "FAILED_HOLD_S", "GENERATION_QUEUE_MAX", "PENDING_RETRY_S", "PREGEN_AI_FRESH_S", "PREGEN_IDS_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/intraday_regime.py, class: OPERATIONS, names: ["DEFAULTS"],
      reason: "the fallback of ideas.yaml intraday_regime.max_age_minutes when the file cannot be read (the same 15 minutes; a label's age limit, no trading value)"}
@@ -9073,6 +9077,8 @@ code_constants:
      reason: "how much is shown on screen (rows, characters): no trading value"}
   - {file: core/trades/personal_config.py, class: OPERATIONS, names: ["OFFHOURS_BACKOFF_MAX", "POLL_FLOOR_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
+  - {file: core/trades/analytics_review.py, class: MATH, names: ["ADHERENCE_MIN_N"],
+     reason: "owner 9 Nov 2026 (restored): the fewest closed trades a rule's kept share needs before it is read without a note (the old Performance table's 20); statistics of your own results, no trading value"}
   - {file: core/trades/analytics.py, class: MATH, names: ["RULES"],
      reason: "owner 9 Nov 2026 (Trades rebuild): the statistics of your own results: the fewest trades a figure needs before it is shown (20 overall, 5 a side) and the bootstrap resamples and fixed seed of its interval; no trading value"}
   - {file: core/trades/trades_view.py, class: OPERATIONS, names: ["MIN_GAP_SECONDS", "STALE_SECONDS"],

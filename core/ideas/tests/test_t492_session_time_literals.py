@@ -115,6 +115,7 @@ ALLOWED: dict[str, tuple[int, str]] = {
     "core/market_data/gift_nifty.py": (1, "KEEP: NSE IX weekday rule of GIFT NIFTY's own hours (config gift_nifty.yaml hours.weekdays, T-2786); NSE days still come from shared.session"),
     "core/market_data/options.py": (1, "G3: time(15, 30) expiry fallback fails open (audit G3 item 6: return None)"),
     "core/market_events/ban_retry.py": (2, "G8: 16:00 evening cutoff (audit G8 item 7)"),
+    "core/trades/analytics_behaviour.py": (1, "G5: late_day after 14:45 analytics bucket (policy literal, review with G5; owner 9 Nov 2026: back with What to fix)"),
     "core/ideas/ban_list.py": (3, "G8: ban-list evening cutoff 16:00 default (audit G8 item 7: anchor)"),
     "core/ideas/ban_list_router.py": (1, "G8: ban-list evening cutoff 16:00 default (audit G8 item 7)"),
     "core/ideas/ideas/messages.py": (1, "KEEP: 12-hour am/pm formatter (t.hour < 12), not a session time"),

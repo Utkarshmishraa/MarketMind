@@ -28,6 +28,7 @@ from typing import Any
 from ideas import desk_view
 from ideas.desk_view import plain, price
 from ideas.ideas import desk_action
+from shared.contracts import kite_names
 from shared.contracts.numeric import finite_number as _num
 
 EVENTS_MAX = 40
@@ -168,8 +169,8 @@ def plan_card(item: dict, levels: dict | None, index_now: dict | None) -> dict:
     """The idea against the day's index plan (old against-plan.js againstPlan). The plan is now the levels the options
     alert on: an index's last-session high (calls above) and low (puts below)."""
     c, pay = _contract(item), _pay(item)
-    under = str(c.get("underlying") or pay.get("symbol") or item.get("symbol") or "").upper().replace(" ", "")
-    root = {"NIFTY50": "NIFTY", "NIFTYBANK": "BANKNIFTY"}.get(under, under)
+    under = str(c.get("underlying") or pay.get("symbol") or item.get("symbol") or "").upper()
+    root = kite_names.index_root(under) or under
     card = {"id": "plan", "title": "Against the plan"}
     if root not in desk_view.WATCH_ROOTS:
         return {**card, "state": "other", "text": plain(f"The day's plan is for NIFTY and BANKNIFTY; this idea is on "
