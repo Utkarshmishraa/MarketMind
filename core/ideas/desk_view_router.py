@@ -16,6 +16,7 @@ Decision support only: nothing here writes, approves or orders anything.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
@@ -39,9 +40,10 @@ QUIET = frozenset({"desk_view_changed"})   # never enter the view
 class DeskView:
     """The kept Desk view and the one build of it at a time."""
 
-    def __init__(self, latest, bus=None, indices=None) -> None:
+    def __init__(self, latest, bus=None, indices=None, watch=None) -> None:
         self.latest = latest                 # async (key) -> (monitor result, meta)
         self.indices = indices or (lambda: None)   # the last index answer the service already read (no read here)
+        self.watch = watch                   # T-3287: async () -> the Watch band's inputs (desk_view._watch)
         self.bus = bus if bus is not None and hasattr(bus, "add_listener") else None
         self.entry: dict | None = None       # {body, etag, version, inputs, built_at, build_ms}
         self.viewed = -1e18
@@ -97,18 +99,29 @@ class DeskView:
             except Exception as exc:  # noqa: BLE001 - served as "could not be read", retried on the next read
                 detail = getattr(exc, "detail", None) or str(exc) or type(exc).__name__
                 _log.warning("desk_view_monitor_failed reason=%s", detail)
-                return await self._store(None, None, str(detail), keep=False, indices=self.indices())
-            indices = self.indices()
-            inputs = (meta.get("version"), _stamp_of(indices))
+                return await self._store(None, None, str(detail), keep=False, indices=self.indices(),
+                                         watch=await self._watch())
+            indices, watch = self.indices(), await self._watch()
+            inputs = (meta.get("version"), _stamp_of(indices), _watch_stamp(watch))
             if self.entry is not None and self.entry["inputs"] == inputs and meta.get("version"):
                 return self.entry
-            entry = await self._store(result, meta, None, keep=True, indices=indices, inputs=inputs)
+            entry = await self._store(result, meta, None, keep=True, indices=indices, inputs=inputs, watch=watch)
             self._arm_refresh(result)
             return entry
 
-    async def _store(self, result, meta, error, keep: bool, indices=None, inputs=None) -> dict:
+    async def _watch(self) -> dict | None:
+        """T-3287: the Watch band's inputs; a failed read is that part's reason, never a failed Desk."""
+        if self.watch is None:
+            return None
+        try:
+            return await self.watch()
+        except Exception as exc:  # noqa: BLE001 - the Watch band says it could not be read
+            _log.warning("desk_view_watch_failed error=%s", type(exc).__name__)
+            return {"error": f"the watch list could not be read ({type(exc).__name__})"}
+
+    async def _store(self, result, meta, error, keep: bool, indices=None, inputs=None, watch=None) -> dict:
         started = time.perf_counter()
-        body = await asyncio.to_thread(desk_view.build, result, meta, error, indices)
+        body = await asyncio.to_thread(desk_view.build, result, meta, error, indices, watch)
         build_ms = round((time.perf_counter() - started) * 1000, 1)
         built_at = datetime.now(timezone.utc).isoformat()
         raw = json.dumps({**body, "built_at": built_at, "build_ms": build_ms}, separators=(",", ":")).encode()
@@ -138,9 +151,29 @@ def _stamp_of(indices) -> str | None:
     return ((indices or {}).get("orchestrator") or {}).get("received_at") if isinstance(indices, dict) else None
 
 
-def build_router(monitor_snapshot, bus=None, indices=None) -> APIRouter:
+def _watch_stamp(watch) -> str | None:
+    """The Watch band's inputs as one short stamp (a new list answer or new levels make a new view)."""
+    if not isinstance(watch, dict):
+        return None
+    live = watch.get("live") if isinstance(watch.get("live"), dict) else {}
+    kept = {**watch, "live": {k: v for k, v in live.items() if k != "as_of"}}   # the answer's own clock is not a change
+    return hashlib.sha1(json.dumps(kept, sort_keys=True, default=str).encode()).hexdigest()[:12]
+
+
+async def watch_inputs(live_read, store, now: datetime) -> dict:
+    """T-3287: the Watch band's inputs: the index levels of the session in hand (else the next one) as the options lane
+    reads them, and the watchlist-live answer (``live_read``: the premarket router's shared read, one answer for every tab)."""
+    import shared.session
+    from ideas.ideas.option_lane.live import previous_levels
+    from ideas.ideas.series import IST
+    day = shared.session.session_of(now) or shared.session.next_session(now.astimezone(IST).date())
+    levels = await asyncio.to_thread(previous_levels, store, day, desk_view.WATCH_ROOTS)
+    return {"levels": levels, "live": await live_read() if live_read is not None else None}
+
+
+def build_router(monitor_snapshot, bus=None, indices=None, watch=None) -> APIRouter:
     router = APIRouter()
-    view = DeskView(monitor_snapshot.latest, bus, indices)
+    view = DeskView(monitor_snapshot.latest, bus, indices, watch)
     router.desk_view = view
 
     @router.get("/api/ideas/desk/view")

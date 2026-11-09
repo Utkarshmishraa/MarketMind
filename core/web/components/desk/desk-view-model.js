@@ -15,7 +15,8 @@ export const BANDS = Object.freeze([
   {id: 'watch', title: 'Watch', open: true},
   {id: 'info', title: 'Info', open: false},
 ]);
-const PART_WORDS = Object.freeze({ideas: 'Ideas', positions: 'Your positions', alerts: 'Alerts', index: 'Index prices'});
+const PART_WORDS = Object.freeze({ideas: 'Ideas', positions: 'Your positions', alerts: 'Alerts', index: 'Index prices',
+  watch: 'Watch list'});
 
 /** The KPI line as served (numbers only): "Ready 2 · Alerts today 51 · ...". A viewer's stripped read has no owner figures. */
 export function kpiLine(body) {

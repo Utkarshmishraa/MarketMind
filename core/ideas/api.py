@@ -379,9 +379,12 @@ def create_app(
                                       after_refresh=lambda: asyncio.to_thread(config_snapshot.check))
     app.state.nifty_context_source = nifty_source
     app.include_router(ideas_router := build_ideas_router(config, ideas_service, idea_store))
-    from ideas.desk_view_router import build_router as build_desk_view_router   # T-3266: the Desk's one prepared read
+    from ideas.desk_view_router import build_router as build_desk_view_router, watch_inputs   # T-3266: the Desk's one prepared read
+    watch_live: dict = {}   # T-3287: the premarket router's watchlist-live read, set once that router is built below
     app.include_router(build_desk_view_router(ideas_router.monitor_snapshot, getattr(idea_store, "change_bus", None),
-                                              indices=lambda: getattr(market, "last_indices", None)))
+                                              indices=lambda: getattr(market, "last_indices", None),
+                                              watch=lambda: watch_inputs(watch_live.get("read"), idea_store,
+                                                                         datetime.now(timezone.utc))))
     from ideas.signal_router import build_router as build_signal_router  # R-084 signal engine gateway
     app.include_router(signal_gateway := build_signal_router(config, ideas_service, idea_store))
     from ideas.desk_day import build_router as build_desk_day_router; app.include_router(build_desk_day_router(idea_store))   # 8 Oct user decisions: new-idea sound policy, ranked shortlist, NSE calendar
@@ -393,7 +396,8 @@ def create_app(
     from ideas.ask_evidence_router import build_router as build_ask_router; app.include_router(build_ask_router(idea_store, ban_list_store, repo=repo, tracker_url=getattr(config, "trade_tracker_url", None)))   # T-2450 Ask MarketMind: the facts card (no AI, read-only) + the checked AIAD answer
     from ideas.observed_signals_source import build_service as build_observed, kite_bars_fetch; app.state.observed_signals, app.state.observed_bars = build_observed(idea_store), kite_bars_fetch   # T-953: observed signals' outcomes, stored by a worker for the strategy register (T-3266: the board read went with the old Desk)
     from ideas.ideas.picks import PicksService; app.state.picks_service = PicksService(idea_store, ideas_service)   # R-093 picks: the game plan reads them (T-3266: GET /picks went with the old Desk)
-    from ideas.premarket_plan_router import build_router as build_premarket_plan_router; app.include_router(build_premarket_plan_router(repo, idea_store, app.state.picks_service, ban_list_store, market, config))   # T-337 game plan, read-only
+    from ideas.premarket_plan_router import build_router as build_premarket_plan_router; app.include_router(premarket_router := build_premarket_plan_router(repo, idea_store, app.state.picks_service, ban_list_store, market, config))   # T-337 game plan, read-only
+    watch_live["read"] = premarket_router.watchlist_live   # T-3287: the Desk's Watch band
     from ideas.quote_tape_router import build_router as build_quote_tape_router; app.include_router(build_quote_tape_router())   # T-977 recorded book at a moment (Tracker execution facts), read-only
     from ideas.paper_ledger_router import build_router as build_paper_ledger_router; app.include_router(build_paper_ledger_router(config.database_path))   # T-829/T-830 paper ledger (PAPER / SIMULATED), read-only
     from ideas.alert_review_router import build_router as build_alert_review_router; app.include_router(build_alert_review_router(config.database_path))   # T-1343 nightly alert review flaw board (PAPER / SIMULATED), read-only

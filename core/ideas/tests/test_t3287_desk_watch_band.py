@@ -1,0 +1,81 @@
+"""T-3287 (owner 9 Nov 2026): the Desk shows only ideas still to take: a Watch band with the NIFTY / BANKNIFTY levels and
+today's picks before they fire (the watchlist-live answer the Dashboard watchlist reads), Act now for fired ideas, Info
+for the quiet lifecycle rows. Open positions are on Trades except the one Act now line of a held position at its stop.
+Still ONE prepared read. SIMULATED data, fixed instants. Fails on the old code: no Watch band, no watch part, the router
+took no watch inputs."""
+from __future__ import annotations
+
+import asyncio
+import json
+
+from ideas import desk_view, desk_view_router
+from ideas.tests.test_t3266_desk_view import monitor_result
+
+LIVE = {"state": "LIVE", "session_today": True, "as_of": "2026-11-09T04:30:00+00:00", "picks": {
+    "TATAPOWER": {"call": "Bullish", "since": "since Fri close", "pct": 0.8, "price": 365.2, "word": "with the call", "note": "",
+                  "triggers": [{"level": 368.0, "state": "not reached"}]},
+    "INFY": {"call": "Bearish", "since": "since Fri close", "pct": -1.1, "price": 1172.0, "word": "with the call", "note": "",
+             "triggers": [{"level": 1175.0, "state": "crossed, 10:05"}]}}}
+WATCH = {"levels": {"NIFTY": (25120.5, 24890.0), "BANKNIFTY": (58990.0, 58500.25)}, "live": LIVE}
+
+
+def test_the_watch_band_has_the_index_levels_then_todays_picks_before_they_fire():
+    body = desk_view.build(monitor_result(), {"version": "m1"}, None, None, WATCH)
+    watch = [r for r in body["rows"] if r["band"] == "watch"]
+    keys = [r["key"] for r in watch]
+    assert keys[:2] == ["level:NIFTY", "level:BANKNIFTY"] or keys.index("level:NIFTY") < keys.index("pick:TATAPOWER")
+    rows = {r["key"]: r for r in body["rows"]}
+    assert rows["level:NIFTY"]["numbers"] == [{"name": "Above", "value": "25,120.50"}, {"name": "Below", "value": "24,890.00"}]
+    tata = rows["pick:TATAPOWER"]
+    assert tata["band"] == "watch" and tata["status"] == "Watch"
+    assert {n["name"]: n["value"] for n in tata["numbers"]} == {"Level": "368.00", "Now": "365.20", "Move": "+0.8% since Fri close"}
+    assert rows["pick:INFY"]["band"] == "info" and rows["pick:INFY"]["status"] == "Crossed", "a fired pick leaves Watch"
+    assert body["parts"]["watch"] == {"state": "ok"}
+
+
+def test_a_list_for_another_session_shows_only_the_levels_and_an_unread_list_says_why():
+    other = desk_view.build(monitor_result(), None, None, None, {**WATCH, "live": {**LIVE, "session_today": False}})
+    assert not [r for r in other["rows"] if r["key"].startswith("pick:")]
+    assert [r["key"] for r in other["rows"] if r["key"].startswith("level:")] == ["level:NIFTY", "level:BANKNIFTY"]
+    failed = desk_view.build(monitor_result(), None, None, None, {"error": "the watch list could not be read (OSError)"})
+    assert failed["parts"]["watch"] == {"state": "error", "reason": "the watch list could not be read (OSError)"}
+
+
+def test_open_positions_leave_the_desk_except_the_one_at_its_stop():
+    body = desk_view.build(monitor_result(), None, None, None, WATCH)
+    positions = [r for r in body["rows"] if r["kind"] == "position"]
+    assert [(r["key"], r["band"], r["status"]) for r in positions] == [("position:P1", "act", "At stop")]
+    assert not [r for r in body["rows"] if r.get("source") == "PERSONAL" and r["kind"] == "alert"]
+
+
+def test_the_desk_is_still_one_read_and_its_watch_inputs_change_the_view():
+    seen = []
+
+    async def latest(_key):
+        return monitor_result(), {"version": "m1"}
+
+    async def watch():
+        seen.append(1)
+        return WATCH if len(seen) == 1 else {**WATCH, "levels": {"NIFTY": (25200.0, 24890.0)}}
+
+    async def run():
+        view = desk_view_router.DeskView(latest, None, None, watch)
+        first = json.loads((await view.serve())["body"])
+        again = json.loads((await view.serve())["body"])
+        return first, again
+    first, again = asyncio.run(run())
+    assert any(r["key"] == "pick:TATAPOWER" for r in first["rows"])
+    levels = {r["key"]: r["numbers"][0]["value"] for r in again["rows"] if r["key"].startswith("level:")}
+    assert levels == {"level:NIFTY": "25,200.00"}, "new watch inputs make a new view"
+    assert first["version"] != again["version"]
+
+
+def test_a_failing_watch_read_never_fails_the_desk():
+    async def latest(_key):
+        return monitor_result(), {"version": "m1"}
+
+    async def watch():
+        raise OSError("ledger locked")
+
+    body = json.loads(asyncio.run(desk_view_router.DeskView(latest, None, None, watch).serve())["body"])
+    assert body["parts"]["watch"]["state"] == "error" and any(r["band"] == "act" for r in body["rows"])

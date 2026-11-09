@@ -3,11 +3,14 @@
 The Desk page used to make ~18 reads on load and work every row out in the browser (lib/desk-logic, 6 k lines). Now the
 ideas service hands it the rows already worked out, ranked act now / watch / info:
 
-* act now: idea alerts that are Ready (index options first, then stock options, then stocks), open positions whose
-  price is through their stop, and new critical / action alerts of the one alert service (a position's stop or exit);
-* watch: ideas that are not ready yet (with the one reason), approved ideas waiting for your entry, positions with a
-  stale price;
-* info: held ideas, other open positions and alerts already seen.
+* act now: idea alerts that are Ready (index options first, then stock options, then stocks), the one line of a held
+  position whose price is through its stop, and new critical / action alerts that are not about your own position;
+* watch: the NIFTY / BANKNIFTY levels and today's picks before they fire (T-3287), ideas that are not ready yet (with
+  the one reason), approved ideas waiting for your entry;
+* info: picks whose levels have all been crossed and alerts already seen (the quiet lifecycle rows).
+
+T-3287 (owner 9 Nov 2026): the Desk shows the ideas still to take; what you entered (held ideas, open positions, alerts
+on your own position) is on Trades, except a held position at its stop.
 
 Each row is a label, a few numbers, one status word and (behind the page's ?) one short plain line. No ticket numbers,
 internal codes or file names: every served word goes through ``plain``. A part that cannot be built is served as
@@ -32,7 +35,8 @@ from shared.contracts.numeric import finite_number as _num
 ACT, WATCH, INFO = "act", "watch", "info"
 BANDS = (ACT, WATCH, INFO)
 # the Desk's group order inside a band (owner 8 Nov: option alerts first, index then stock; then your positions)
-GROUPS = ("index_option", "stock_option", "stock", "position", "alert", "other")
+GROUPS = ("index_option", "stock_option", "stock", "index_level", "pick", "position", "alert", "other")
+WATCH_ROOTS = ("NIFTY", "BANKNIFTY")   # T-3287: the index levels on the Watch band (the lane's index rows)
 _LANE_GROUP = {desk_action.INDEX_OPTION: "index_option", desk_action.STOCK_OPTION: "stock_option",
                desk_action.STOCK: "stock", desk_action.OTHER: "other"}
 # the queue lane of a row -> (status word, band) when the desk action does not make it Ready
@@ -217,6 +221,46 @@ def alert_row(alert: dict) -> dict:
     return row
 
 
+def index_level_row(root: str, high: float, low: float) -> dict:
+    """T-3287: an index's previous-session high and low, the levels its options alert on when a candle closes past them."""
+    return {"key": f"level:{root}", "band": WATCH, "group": "index_level", "label": root, "status": "Watch",
+            "numbers": _numbers(("Above", price(high)), ("Below", price(low))),
+            "why": "An option alert fires when a candle closes above the high or below the low of the last session.",
+            "at": None, "kind": "level"}
+
+
+def pick_row(symbol: str, live: dict) -> dict:
+    """T-3287: one of today's watchlist picks (GET /premarket-plan/watchlist-live, the Dashboard watchlist's data):
+    Watch while a level of it has not been crossed, Info once every level has (its alert, if any, is an idea row)."""
+    triggers = [t for t in live.get("triggers") or [] if isinstance(t, dict)]
+    open_levels = [t for t in triggers if not str(t.get("state") or "").startswith("crossed")]
+    fired = bool(triggers) and not open_levels
+    pct = _num(live.get("pct"))
+    numbers = _numbers(*((f"Level {i + 1}" if len(open_levels) > 1 else "Level", price(t.get("level")))
+                         for i, t in enumerate(open_levels)),
+                       ("Now", price(live.get("price"))),
+                       ("Move", f"{pct:+.1f}% {plain(live.get('since'))}".strip() if pct is not None else None))
+    why = " · ".join(w for w in (plain(live.get("call")), plain(live.get("note")), plain(live.get("word"))) if w)
+    return {"key": f"pick:{symbol}", "band": INFO if fired else WATCH, "group": "pick", "label": plain(symbol),
+            "status": "Crossed" if fired else "Watch", "numbers": numbers, "why": plain(why, WHY_MAX) or None,
+            "at": None, "kind": "pick"}
+
+
+def _watch(watch: dict | None) -> list[dict]:
+    """T-3287 (owner 9 Nov 2026): the Watch band: the NIFTY / BANKNIFTY levels and today's picks, before they fire.
+    ``watch``: {"levels": {root: (high, low)}, "live": the watchlist-live answer} (desk_view_router builds it)."""
+    if watch is None:
+        raise LookupError("the watch list was not read")
+    if watch.get("error"):
+        raise LookupError(str(watch["error"]))
+    levels = watch.get("levels") or {}
+    rows = [index_level_row(root, *levels[root]) for root in WATCH_ROOTS if root in levels]
+    live = watch.get("live") if isinstance(watch.get("live"), dict) else {}
+    if live.get("session_today") is True:   # only the list made for the session in hand
+        rows += [pick_row(str(sym), p) for sym, p in (live.get("picks") or {}).items() if isinstance(p, dict)]
+    return rows
+
+
 def _part(build, *args) -> tuple[list[dict], dict]:
     """Build one part; a failure is that part's "could not be read" with its reason, never an empty list."""
     try:
@@ -231,21 +275,28 @@ def _ideas(result: dict) -> list[dict]:
     queue = result.get("queue")
     if not isinstance(queue, dict):
         raise ValueError("the monitor build has no idea queue")
-    rows = [idea_row(i, lane) for lane in desk_action.LANES for i in queue.get(lane) or [] if isinstance(i, dict)]
+    # T-3287 (owner 9 Nov 2026): the Desk shows the ideas still to take; an idea you hold ("held") is on Trades
+    rows = [idea_row(i, lane) for lane in desk_action.LANES if lane != "held" for i in queue.get(lane) or []
+            if isinstance(i, dict)]
     rows += [waiting_row(w) for w in result.get("waiting") or [] if isinstance(w, dict)]
     return rows
 
 
 def _positions(result: dict) -> list[dict]:
+    """T-3287 (owner 9 Nov 2026): open positions are on Trades; the Desk keeps only the one Act now line of a held
+    position whose price is through its stop."""
     active = result.get("active")
     if active is None:   # the Tracker read failed: say why, never "no positions"
         raise LookupError(result.get("active_reason") or "your positions were not read")
-    return [position_row(r, result.get("as_of")) for r in active if isinstance(r, dict)]
+    rows = [position_row(r, result.get("as_of")) for r in active if isinstance(r, dict)]
+    return [r for r in rows if r["status"] == "At stop"]
 
 
 def _alerts(result: dict, listed: set) -> list[dict]:
+    # T-3287: an alert on your own position is on Trades (its stop is the positions part's Act now line)
     rows = [alert_row(a) for a in result.get("alerts") or []
             if isinstance(a, dict) and not (a.get("idea_id") and a["idea_id"] in listed)]
+    rows = [r for r in rows if r.get("source") != "PERSONAL"]
     acts = [r for r in rows if r["band"] == ACT]
     rest = sorted((r for r in rows if r["band"] != ACT), key=lambda r: r["at"] or "", reverse=True)
     return acts + rest[:INFO_ALERTS_MAX]
@@ -257,15 +308,18 @@ def rank(rows: list[dict]) -> list[dict]:
     return sorted(newest, key=lambda r: (BANDS.index(r["band"]), GROUPS.index(r["group"])))
 
 
-def build(result: dict | None, meta: dict | None = None, error: str | None = None, indices: Any = None) -> dict:
-    """The Desk view body from one monitor build ``result`` (or the reason it could not be read) and the last index
-    answer the service already holds (``indices``; ideas/desk_view_kpis.py makes the KPI and index lines)."""
+def build(result: dict | None, meta: dict | None = None, error: str | None = None, indices: Any = None,
+          watch: dict | None = None) -> dict:
+    """The Desk view body from one monitor build ``result`` (or the reason it could not be read), the last index
+    answer the service already holds (``indices``; ideas/desk_view_kpis.py makes the KPI and index lines) and the
+    Watch band's inputs (``watch``, T-3287)."""
     from ideas import desk_view_kpis
     index, p_index = desk_view_kpis.index_rows(indices)
+    watching, p_watch = _part(_watch, watch)
     if result is None:
         reason = plain(error or "the ideas service did not answer", WHY_MAX)
         parts = {name: {"state": "error", "reason": reason} for name in ("ideas", "positions", "alerts")}
-        return _body([], {**parts, "index": p_index}, None, meta, [], index)
+        return _body(rank(watching), {**parts, "index": p_index, "watch": p_watch}, None, meta, [], index)
     ideas, p_ideas = _part(_ideas, result)
     positions, p_pos = _part(_positions, result)
     listed = {r["idea_id"] for r in ideas if r.get("idea_id")}
@@ -274,9 +328,9 @@ def build(result: dict | None, meta: dict | None = None, error: str | None = Non
     day = {"text": plain((why_none or {}).get("text")) or None,
            "alert_load": str((result.get("alert_stats") or {}).get("level") or "") or None,
            "as_of": result.get("as_of")}
-    rows = rank([*ideas, *positions, *alerts])
-    return _body(rows, {"ideas": p_ideas, "positions": p_pos, "alerts": p_alerts, "index": p_index}, day, meta,
-                 desk_view_kpis.kpis(result, rows, index), index)
+    rows = rank([*ideas, *positions, *alerts, *watching])
+    return _body(rows, {"ideas": p_ideas, "positions": p_pos, "alerts": p_alerts, "index": p_index, "watch": p_watch},
+                 day, meta, desk_view_kpis.kpis(result, rows, index), index)
 
 
 def _body(rows: list[dict], parts: dict, day: dict | None, meta: dict | None, kpis: list[dict],
