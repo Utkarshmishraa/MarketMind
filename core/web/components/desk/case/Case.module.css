@@ -1,0 +1,53 @@
+/* Owner 9 Nov 2026 (restored): the selected Desk idea's case cards, on the old Desk's own rules (Desk.module.css before
+   the 8 Nov rebuild) for the parts it draws; app tokens only (app/ui-tokens.css). */
+.glyph { grid-area: g; width: 8px; height: 8px; border-radius: 50%; margin-top: 4px; background: transparent; }
+.glyph[data-tier="critical"] { background: var(--crit); }
+.glyph[data-tier="action"] { background: var(--act); }
+.glyph[data-tier="info"] { background: var(--info); }
+.glyph[data-tier="acked"] { border: 1px solid var(--muted); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); display: inline-block; }
+.dot[data-tone="ok"], .dot[data-tone="up"] { background: var(--ok); }
+.dot[data-tone="act"] { background: var(--act); }
+.dot[data-tone="crit"], .dot[data-tone="down"] { background: var(--crit); }
+.note { margin: 0; color: var(--act); }
+.why { margin: 0; color: var(--muted); }
+.state { color: var(--muted); }
+.processForm { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.processForm label { display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: var(--f12); }
+.processForm input, .processForm select, .processForm textarea { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-control); padding: 2px 6px; font: inherit; font-size: var(--f14); resize: vertical; }
+.plainlist, .moneylist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.plainq { display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 0 6px; align-items: baseline; }
+.plainq .dot { margin-top: 3px; }
+.plainqq { color: var(--muted); }
+.plaina { grid-column: 2; color: var(--text); }
+.money { display: flex; justify-content: space-between; gap: 8px; }
+.money[data-tone="crit"] .moneyv { color: var(--crit); }
+.money[data-tone="act"] .moneyv { color: var(--act); }
+.money[data-tone="up"] .moneyv, .money[data-tone="ok"] .moneyv { color: var(--ok); }
+.moneyk { color: var(--muted); }
+.moneyv { font-variant-numeric: tabular-nums; text-align: right; }
+.moneysub { color: var(--muted); }
+.label { margin: 4px 0 0; color: var(--muted); font-size: var(--f12); }
+.facts h4 { margin: 6px 0 2px; font-size: var(--f12); color: var(--muted); font-weight: 600; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.events li { display: grid; grid-template-columns: 3.2em 10px minmax(0, 1fr); gap: 6px; align-items: baseline; }
+.events li > * { grid-area: auto; }   /* live 29 Oct: the shared .glyph's grid-area g moved the dot to an implicit area and squeezed the text into the 10px column (one letter per line) */
+.tm { color: var(--muted); font-variant-numeric: tabular-nums; }
+.ai { white-space: pre-wrap; overflow-wrap: break-word; }
+.notice { margin: 4px 0; }
+.help h3 { margin: var(--space) 0 4px; font-size: var(--f12); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.keys, .gloss { display: grid; gap: 2px; margin: 0; font-size: var(--f12); }
+.keys > div { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: var(--space); }
+.keys dd, .gloss dd { margin: 0; }
+.gloss dt { font-weight: 600; margin-top: 4px; }
+.tour { position: fixed; right: 16px; bottom: 16px; z-index: 40; width: min(360px, calc(100vw - 32px)); padding: 10px 12px; background: var(--panel2);
+  color: var(--text); border: 1px solid var(--focus); border-radius: var(--radius); font-size: var(--f12); box-shadow: 0 4px 16px rgba(0, 0, 0, .35); }
+.tour p { margin: 6px 0; }
+.touracts { display: flex; gap: var(--space); }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 var(--gap); }
+.head h3 { margin: 0; font-size: var(--f14); }
+.facts { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.processLesson { display: flex; flex-direction: column; gap: 4px; }
+[data-flash="true"] { outline: 2px solid var(--focus); outline-offset: 2px; }
+[data-tour-target="true"] { outline: 2px dashed var(--focus); outline-offset: 2px; }

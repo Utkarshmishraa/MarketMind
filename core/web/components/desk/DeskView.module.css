@@ -32,3 +32,4 @@
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: var(--gap); margin: 0; }
 .facts dt { font-size: var(--f12); color: var(--muted); }
 .facts dd { margin: 0; font-size: var(--f14); font-weight: 600; }
+.tools { display: flex; gap: 6px; justify-content: flex-end; }

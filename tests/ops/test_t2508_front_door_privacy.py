@@ -188,7 +188,7 @@ def test_the_personal_reads_are_private_at_their_new_addresses():
         assert classify(address) == "refused", address
     for address in ["/api/ideas/monitor", "/api/ideas/inbox", "/api/ideas/alerts",
                     "/api/ideas/alerts/history", "/api/ideas/day-review",
-                    "/api/ideas/desk/view"]:   # T-3266: the Desk view (the session outcomes went with the old Desk)
+                    "/api/ideas/desk/view", "/api/ideas/desk/idea/E1"]:   # T-3266: the Desk view; owner 9 Nov: the selected idea's case
         assert classify(address) == "stripped", address
     # no old spelling is left in the rule (an old prefix would match nothing and hide a gap)
     blob = json.dumps(ROUTES["private"])

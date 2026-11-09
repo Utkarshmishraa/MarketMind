@@ -43,8 +43,9 @@ OLD_REFUSED = [re.compile(p) for p in (
     r"^/api/broker/(?:finance|wealth/portfolio|ws/portfolio)(?:/|$)",
 )]
 # 8 Nov: + desk/view, new and served stripped from the start (T-3266: the Desk's one prepared read holds the owner's
-# open positions, so a tester gets it with every personal row removed)
-OLD_STRIPPED = re.compile(r"^/api/ideas/api/ideas/((?:monitor|inbox|alerts|alerts/history|session-outcomes|day-review|desk/view)"
+# open positions, so a tester gets it with every personal row removed). Owner 9 Nov: + desk/idea, the selected idea's case,
+# stripped from the start (its sizing reads the owner's account; an owner's own setup is removed whole)
+OLD_STRIPPED = re.compile(r"^/api/ideas/api/ideas/((?:monitor|inbox|alerts|alerts/history|session-outcomes|day-review|desk/view|desk/idea)"
                           r"(?:/[^/]+)?)$")
 OLD_VIEW_ONLY = re.compile(r"/(?:api/ideas/desk/ai/ask|api/ideas/ask(?:/stream)?|knowledge/ask|broker/kite/complete)$")
 OLD_PREFIX = {"broker": "/api/broker", "ideas": "/api/ideas", "trades": "/api/trades"}

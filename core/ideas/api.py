@@ -156,6 +156,9 @@ def create_app(
         idea_store.initialize()
         for create_tables in getattr(app.state, "startup_schema", ()):   # T-948: bookkeeping tables, never made by a GET
             create_tables()
+        bind = getattr(app.state, "desk_ai_bind_loop", None)
+        if bind is not None:   # T-1812: the AI note's pre-generation needs the loop before the first read
+            bind(asyncio.get_running_loop())
         try:   # T-1358: say at startup when this code's backtest version has no results (entry checks without figures)
             from ideas import backtest_version_watch
             await asyncio.to_thread(backtest_version_watch.log_at_startup, idea_store.connect)
@@ -379,15 +382,17 @@ def create_app(
                                       after_refresh=lambda: asyncio.to_thread(config_snapshot.check))
     app.state.nifty_context_source = nifty_source
     app.include_router(ideas_router := build_ideas_router(config, ideas_service, idea_store))
-    from ideas.desk_view_router import build_router as build_desk_view_router, watch_inputs   # T-3266: the Desk's one prepared read
+    from ideas.desk_view_router import build_router as build_desk_view_router, detail_reader as desk_detail_reader, watch_inputs   # T-3266: the Desk's one prepared read
     watch_live: dict = {}   # T-3287: the premarket router's watchlist-live read, set once that router is built below
     app.include_router(build_desk_view_router(ideas_router.monitor_snapshot, getattr(idea_store, "change_bus", None),
                                               indices=lambda: getattr(market, "last_indices", None),
                                               watch=lambda: watch_inputs(watch_live.get("read"), idea_store,
-                                                                         datetime.now(timezone.utc))))
+                                                                         datetime.now(timezone.utc)),
+                                              detail=lambda event_id: desk_detail_reader(ideas_router, event_id)))
     from ideas.signal_router import build_router as build_signal_router  # R-084 signal engine gateway
     app.include_router(signal_gateway := build_signal_router(config, ideas_service, idea_store))
     from ideas.desk_day import build_router as build_desk_day_router; app.include_router(build_desk_day_router(idea_store))   # 8 Oct user decisions: new-idea sound policy, ranked shortlist, NSE calendar
+    from ideas.desk_ai_explain import build_router as build_desk_ai_router; desk_ai = build_desk_ai_router(idea_store); app.state.desk_ai_bind_loop = desk_ai.bind_loop; app.include_router(desk_ai)   # owner 9 Nov (restored): the Desk's AI note on the selected idea, labelled AI, advisory, read-only
     from ideas.personal_closed_router import build_router as build_personal_closed_router; app.include_router(build_personal_closed_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: full closed-leg records for the desk Review card, read-only
     from ideas.personal_summary_router import build_router as build_personal_summary_router; app.include_router(build_personal_summary_router(getattr(config, "trade_tracker_url", None)))   # review S6 (8 Oct): compact read-only personal-trades summary for AIAD's trade desk
     from ideas.service_restart import build_router as build_service_restart_router; app.include_router(build_service_restart_router())   # T-1519: System › Health Restart button: records ONE request for the host watchdog (no Docker here)
