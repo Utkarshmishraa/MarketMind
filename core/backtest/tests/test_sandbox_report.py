@@ -181,7 +181,8 @@ def test_sandbox_report_totals_match_the_fixture(made):
     assert set(sim["by_alert_filter"]) == {"SHOWN", f"HELD: {held['held_reason']}"}
     # the rule check, the gate verdict and the flaw tags of each alert come from the existing code
     both = {a["idea_id"]: a for a in r["sim"]["alerts"]}["BOTH"]
-    assert both["backtest_gate"]["verdict"] == "HOLD" and both["facts"]["reasons"] == ["fixture reason"]
+    # the backtest gate judges stock ideas only (risk.yaml backtest_gate.applies_to): an option alert reads N/A
+    assert both["backtest_gate"]["verdict"] == "N/A" and both["facts"]["reasons"] == ["fixture reason"]
     assert both["rule_check"] and all(c["rule"] and c["verdict"] for c in both["rule_check"])
     assert r["sim"]["rule_check"]["rows"] == sum(len(a["rule_check"]) for a in r["sim"]["alerts"])
     assert both["flaw_tags"] and {t["status"] for t in both["flaw_tags"]} <= {"TAGGED", "CLEAR", "UNAVAILABLE"}

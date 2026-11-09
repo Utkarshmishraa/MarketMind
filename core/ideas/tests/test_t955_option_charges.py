@@ -160,7 +160,7 @@ def test_costs_yaml_has_one_reader_in_the_shared_module():
     from backtest import outcomes
     assert not hasattr(outcomes, "load_costs") and outcomes.costs_for is option_charges.costs_for   # one home
     assert COSTS["config_version"] and "brokerage" in COSTS
-    for rel in ("trades/personal_trades.py", "trades/console_compare.py", "ideas/session_outcomes_router.py",
+    for rel in ("trades/personal_trades.py", "trades/console_compare.py", "ideas/session_outcomes_inputs.py",
                 "ideas/paper_ledger.py", "ideas/session_outcomes.py"):
         text = (MIA / rel).read_text(encoding="utf-8")
         assert not re.search(r"^\s*(from|import)\s+backtest\b", text, re.M), rel

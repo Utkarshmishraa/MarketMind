@@ -91,7 +91,8 @@ def test_t2854_before_the_open_the_closed_label_names_the_previous_session(setup
 
 
 def test_t2854_price_session_is_today_from_the_open_and_the_previous_session_before_it():
-    from trades.personal_trades import PersonalConfig, price_session
+    from trades.personal_trades import PersonalConfig
+    from trades.personal_config import price_session
     cfg = PersonalConfig()
     assert price_session(NOW.replace(day=6, hour=8, minute=0), "2026-10-06", cfg) == "2026-10-05"
     assert price_session(NOW.replace(day=6, hour=9, minute=14), "2026-10-06", cfg) == "2026-10-05"

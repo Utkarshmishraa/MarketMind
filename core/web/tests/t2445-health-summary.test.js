@@ -129,18 +129,19 @@ describe('T-2445 health summary', () => {
 });
 
 describe('T-2445 System tabs', () => {
-  // T-2507 (design 4): five tabs; the old view ids land on their new tab (old code: seven tabs, no redirect)
-  it('five tabs: Health, Kite and accounts, Services and jobs, Storage and settings, AI; old ids redirect', () => {
-    expect(pageTabs('/system', '', true).map(t => t.label).slice(0, 5)).toEqual(['Health', 'Kite and accounts', 'Services and jobs', 'Storage and settings', 'AI']);
-    expect(pageNameFor('/system', 'view=services')).toBe('System · Services and jobs');
-    expect(viewOf('services')).toBe('services');
-    expect(viewOf('settings')).toBe('overview');
-    expect(SYSTEM_VIEWS.map(([id]) => id)).toEqual(expect.arrayContaining(['overview', 'kite', 'services', 'storage']));
-    expect(OLD_VIEWS).toEqual({settings: 'kite', accounts: 'kite', jobs: 'services', checks: 'overview'});
-    expect(redirectFor({view: 'checks'})).toBe('/system');   // Checks retired: its checks are Health items
-    expect(redirectFor({view: 'settings'})).toBe('/system?view=kite');
-    expect(redirectFor({view: 'jobs', kite_error: 'x'})).toBe('/system?view=services&kite_error=x');
-    expect(redirectFor({view: 'services'})).toBeNull();
+  // T-3274: five tabs, one job each; the old view ids land on their new tab
+  it('five tabs: Health, Jobs, Storage, Kite and accounts, Settings (then AI); old ids redirect', () => {
+    expect(pageTabs('/system', '', true).map(t => t.label).slice(0, 6)).toEqual(['Health', 'Jobs', 'Storage', 'Kite and accounts', 'Settings', 'AI']);
+    expect(pageNameFor('/system', 'view=jobs')).toBe('System · Jobs');
+    expect(viewOf('jobs')).toBe('jobs');
+    expect(viewOf('settings')).toBe('settings');
+    expect(viewOf('nope')).toBe('health');
+    expect(SYSTEM_VIEWS.map(([id]) => id)).toEqual(['health', 'jobs', 'storage', 'kite', 'settings']);
+    expect(OLD_VIEWS).toEqual({overview: 'health', services: 'health', accounts: 'kite', checks: 'health'});
+    expect(redirectFor({view: 'checks'})).toBe('/system');
+    expect(redirectFor({view: 'services', kite_error: 'x'})).toBe('/system?kite_error=x');
+    expect(redirectFor({view: 'accounts'})).toBe('/system?view=kite');
+    expect(redirectFor({view: 'jobs'})).toBeNull();
     expect(redirectFor({})).toBeNull();
   });
 });

@@ -5,12 +5,12 @@
 
 /** Per question: why these readings, the Learn line and the glossary terms. */
 export const TEACH = {
-  q1: { why: 'The table lists the open positions at each strike with their change since the previous session; the most crowded strike on each side is shown with its runner-up, over the 20 strikes either side of the price.',
-    learn: 'Open positions show where contracts are open, not who holds them or where the price must turn. Read the gap to the runner-up before trusting the most crowded strike.', terms: ['wall', 'maxpain', 'oi', 'pcr', 'frozen'] },
-  q2: { why: 'Each class pairs the price change and the change in open positions at one strike since the day’s first snapshot (not since the previous session), as the market data service classes it.',
-    learn: 'Short build-up is the price down with open positions up: it fits new selling, but does not prove who traded. One trade can open or close a position for either side, so read the counts on both sides.', terms: ['buildup', 'flow', 'atm'] },
-  q3: { why: 'Bid and ask come from Kite’s market depth in the option chain snapshot; the spread is checked against the option quality limit, which is not yet tested on past data.',
+  q1: { why: 'Open positions per strike, 20 each side, change since the last session; top strike + runner-up.',
+    learn: 'Shows where contracts are open, not who holds them. Check the gap to the runner-up first.', terms: ['wall', 'maxpain', 'oi', 'pcr', 'frozen'] },
+  q2: { why: 'Each class pairs price change and position change at one strike since the day’s first snapshot.',
+    learn: 'Short build-up = price down, positions up: fits new selling, not proof. Read both sides.', terms: ['buildup', 'flow', 'atm'] },
+  q3: { why: 'Bid and ask from Kite’s market depth; the spread limit is not yet tested on past data.',
     learn: 'What one lot costs to enter and exit: the spread per lot first, then the price and the lots traded.', terms: ['spread', 'iv', 'oi'] },
-  ref: { why: 'Material kept for comparison, not used in the session: the original Options rules, computed by the market data service. Their scores and cut-offs are not calibrated and show no measured edge.',
+  ref: { why: 'The original Options rules, kept for comparison only: untested scores, no measured edge.',
     learn: 'A rule match is a condition, not a forecast. Read the reason column, not the score.', terms: ['kite', 'rule', 'flow'] },
 };

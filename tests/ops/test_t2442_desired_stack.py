@@ -8,15 +8,11 @@ watchdog's start or the night rest while a deploy was still checking its result.
 
 Fixed clocks, fake host, temporary folders: no Docker, no process started, no secret read. The PowerShell side (the
 record writer, the lock, the pre-flight, a deploy into a resting stack) is deploy/docker/tests/Test-DesiredStack.ps1,
-run here on Windows."""
+on the gate's Windows script lane (scripts/win-script-tests.sh), with the watchdog's Python reading the same lock."""
 from __future__ import annotations
 
 import importlib.util
 import json
-import os
-import shutil
-import subprocess
-import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -305,61 +301,3 @@ def test_only_mm_writes_the_record_and_every_deploy_path_takes_the_lock():
                if "Set-MmDesiredStack " in p.read_text(encoding="utf-8-sig").replace("function Set-MmDesiredStack", "")]
     assert sorted(p.name for p in writers) == ["mm.ps1"]
     assert "desired.json" not in (DOCKER / "watchdog.py").read_text(encoding="utf-8")   # the watchdog never writes it
-
-
-@pytest.mark.skipif(os.name != "nt" or not shutil.which("powershell.exe"), reason="Windows PowerShell test")
-def test_a_lock_held_by_powershell_is_seen_by_the_watchdog(tmp_path):
-    local = tmp_path / "local-data"
-    ready = tmp_path / "ready"
-    lib = DOCKER / "DesiredStack.ps1"
-    holder = subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
-                               f". '{lib}'; $l = Enter-MmDeployLock -LocalData '{local}' -Action deploy -Sha abcd1234; "
-                               f"Set-Content -LiteralPath '{ready}' -Value ok; Start-Sleep -Seconds 30"])
-    try:
-        deadline = time.time() + 30
-        while not ready.exists() and time.time() < deadline and holder.poll() is None:
-            time.sleep(0.2)
-        assert rc.deploy_lock(local / "deploy-smoke").startswith("deploy abcd1234 (process ")
-    finally:
-        holder.kill()
-        holder.wait()
-    assert rc.deploy_lock(local / "deploy-smoke") == ""                         # its handle closed with the process
-
-
-@pytest.mark.skipif(os.name != "nt" or not shutil.which("powershell.exe"), reason="Windows PowerShell test")
-def test_the_rest_and_a_deploy_never_hold_the_lock_at_once_on_windows(tmp_path):
-    """Review MEDIUM a, on real Windows locks: the rest's Python lock refuses a PowerShell deploy, a PowerShell deploy's
-    lock refuses the rest, and a released lock is taken again."""
-    smoke = tmp_path / "local-data" / "deploy-smoke"
-    lib = DOCKER / "DesiredStack.ps1"
-    lock = rc.acquire_deploy_lock(smoke, "rest", "2026-10-30")
-    try:
-        ps = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
-                             f". '{lib}'; try {{ $l = Enter-MmDeployLock -LocalData '{smoke.parent}' -Action deploy -WaitSeconds 1; 'TOOK' }}"
-                             " catch { $_.Exception.Message }"], capture_output=True, text=True, timeout=120)
-        assert "T-2442: another deploy is running (rest 2026-10-30" in ps.stdout and "TOOK" not in ps.stdout
-    finally:
-        lock.close()
-    assert rc.deploy_lock(smoke) == ""
-    ready = tmp_path / "ready"
-    holder = subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
-                               f". '{lib}'; $l = Enter-MmDeployLock -LocalData '{smoke.parent}' -Action deploy -Sha abcd1234; "
-                               f"Set-Content -LiteralPath '{ready}' -Value ok; Start-Sleep -Seconds 30"])
-    try:
-        deadline = time.time() + 30
-        while not ready.exists() and time.time() < deadline and holder.poll() is None:
-            time.sleep(0.2)
-        with pytest.raises(rc.DeployLockBusy, match="deploy abcd1234"):
-            rc.acquire_deploy_lock(smoke, "rest", "2026-10-30", wait_s=1)
-        assert rc.deploy_lock_state(smoke)["stale"] is False                      # its process is alive
-    finally:
-        holder.kill()
-        holder.wait()
-    rc.acquire_deploy_lock(smoke, "rest", "2026-10-30").close()                 # free again
-
-
-@pytest.mark.skipif(os.name != "nt" or not shutil.which("powershell.exe"), reason="Windows PowerShell test")
-def test_powershell_behaviour():
-    out = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                          str(DOCKER / "tests" / "Test-DesiredStack.ps1")], capture_output=True, text=True, timeout=300)
-    assert out.returncode == 0 and "desired stack: PASSED" in out.stdout, out.stdout[-4000:] + out.stderr[-2000:]

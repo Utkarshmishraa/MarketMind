@@ -6,7 +6,7 @@ import {safeHttpUrl} from '@/lib/safe-url';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
 import AskAbout from '@/components/ask/AskAbout';
-import {atOpenBookTitle, atOpenText} from '@/components/personal/model';
+import {atOpenBookTitle, atOpenText} from '@/lib/at-open-words';
 import {openWords} from '@/components/shell/market-panel.js';   // the one few-words reader of the implied open
 
 const share = (v) => (typeof v === 'number' ? `${fixed(v, 1)}%` : '—');
@@ -56,7 +56,7 @@ export function holdingsViewCards(view, {showRupees, kiteAt, closed = false, new
       ? <ul className="ui-state" data-testid="holdings-news">{view.withNews.flatMap((h) => h.news.slice(0, 2).map((n, i) => <li key={`${h.symbol}-${i}`}>
         <b>{h.symbol}</b> · {safeHttpUrl(n.url) ? <a href={safeHttpUrl(n.url)} target="_blank" rel="noopener noreferrer">{n.title}</a> : n.title}{n.published ? ` · ${n.published}` : ''}</li>))}</ul>
       : <div data-testid="holdings-news-none"><EmptyState title="No recent news on what you hold"
-        reason="No story of the last three days names a stock you hold. A story shows here as soon as the news feed reads one." /></div>});
+        reason="No story in 3 days names a stock you hold" /></div>});
   const {largest, topThreePct, perStock} = view.concentration;
   cards.push({id: 'concentration', title: 'Concentration and sectors', ...base,
     body: <div data-testid="holdings-concentration">

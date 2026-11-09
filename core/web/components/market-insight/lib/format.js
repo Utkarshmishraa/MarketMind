@@ -1,6 +1,7 @@
 // T-387: number formatting for the Market Insight page (T-2507: rupees, signed and fixed numbers are lib/ui-core/money.js). A missing value is always a dash, never 0 (the original UI
 // printed made-up defaults such as PCR 1.0 or conviction 50 when a field was missing; this page does not).
 import {istClock} from '@/lib/ist-format';
+import {plainLabel} from '@/lib/plain-words';
 
 export const DASH = '—';
 
@@ -34,8 +35,8 @@ export function oiChangePct(oi, change) {
   return null;
 }
 
-/** "BUILD UP" style label of a backend enum. */
-export const enumLabel = v => (v ? String(v).replace(/_/g, ' ') : DASH);
+/** A backend enum in words (LONG_BUILDUP -> "Long buildup"): no code on screen (T-3268). */
+export const enumLabel = v => (v ? plainLabel(String(v)) : DASH);
 
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 

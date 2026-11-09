@@ -20,7 +20,7 @@ from ideas.ideas.index_targets import NIFTY as NIFTY_TARGET
 from ideas.ideas.lifecycle import open_idea
 from ideas.ideas.params import load_params
 from ideas.ideas.series import Bar
-from ideas.ideas.service import idea_from_stored
+from ideas.ideas.idea_rows import idea_from_stored
 from ideas.ideas.store import OWN_LEVELS_KEY, IdeaStore
 from ideas.tests.fake_kite import at_ist, build_service
 from ideas.tests.test_t2014_side_cap_and_direction import _config, _screen, store  # noqa: F401

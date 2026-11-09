@@ -400,7 +400,7 @@ else E2E_W=$(( (GATE_JOBS + 1) / 3 )); [ "$E2E_W" -lt 2 ] && E2E_W=2; [ "$E2E_W"
 # T-1665: never more Playwright workers than free memory carries (one per PW_GB_PER_WORKER GB, deploy/ops.conf)
 PW_WORKERS="$(source "$REPO/scripts/heavy-run.sh" && heavy_pw_workers "$PW_WORKERS")"; export PW_WORKERS
 [ "$WEB_ON" = 1 ] && job cliente2e "$E2E_W" "$web_deps" "client e2e" client_e2e
-pysuite server "server" "$WORK/core/broker" tests 1 "$MIA_PY" -q -p no:cacheprovider -k "not native_windows"
+pysuite server "server" "$WORK/core/broker" tests 1 "$MIA_PY" -q -p no:cacheprovider
 i=0
 # core/tests contains JavaScript; its node/browser jobs below own that coverage.
 # Registering it with pytest produced exit 5 (no tests), never Python coverage.

@@ -5,7 +5,8 @@ import { LEVEL_GROUPS_DEFAULT, TREND_LINE_STYLE, ideaLevelsFor, trendBreakMarker
 import { defaultWindow, wireChartInteraction, zoomChart } from '@/lib/chart-interaction';
 import { candlesToPaint, formingToDraw } from '@/components/chart/live-candle';
 import { deriveChart } from '@/components/chart/derive';
-import { resolveView, tradeLines } from '@/components/chart/model';
+import { resolveView } from '@/components/chart/model';
+import { tradeLines } from '@/components/chart/trade-marks';
 import { configContext } from './support/config-context.js';
 
 const T0 = Math.floor(Date.parse('2026-11-06T09:15:00+05:30') / 1000), BAR = 900;

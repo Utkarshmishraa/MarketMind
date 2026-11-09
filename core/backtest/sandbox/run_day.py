@@ -13,8 +13,8 @@ backtest.tools.stage3_compare runs a day both ways and compares them.
 that run's sandbox store as it stopped (no rewind), with a fresh service (empty caches, as after a restart or deploy).
 
 What runs: the LIVE ideas worker's two loops, exactly the code the decisions service runs (ideas.ideas.service
-``IdeasService.fast_pass``: staged option lane, stop watch, NIFTY index plan; ``slow_pass``: equity 15m lane and the
-intraday option lane), on the live pass grid (every 1-minute close + ``bar_settle_s``; the slow loop every
+``IdeasService.fast_pass``: stream leases, stop watch, paper trials; ``slow_pass``: equity 15m lane and the ideas on
+their own stored levels; the options alert lane at every 1-minute close), on the live pass grid (every 1-minute close + ``bar_settle_s``; the slow loop every
 ``slow_interval_s`` close + settle), through the REAL idea store, approval inbox and alert service, writing to a COPY
 of the day's decisions database inside the run folder. Market data is the recorded day only (backtest.sandbox.ports:
 1-minute bars, the quote tape, the instrument catalogue), on a ``SimClock``: every read the engine makes of the time
@@ -38,10 +38,15 @@ idea event, inbox row and alert event the run produced, with its simulated time,
 per pass: sim time, lane, ideas created, wall seconds) and ``manifest.json`` (inputs, versions, the DATA_GAP list,
 duration, peak memory, the sim vs live counts, the fingerprint). Every file says SIMULATED / replay of <date>.
 
+The options alert lane (owner 8 Nov 2026; backtest.sandbox.lane_pass): its own code at every 1-minute close + settle,
+after the fast pass, over the same ports, quotes from the day's tape at that instant (NO_TAPE when the tape has none),
+writing through the sandbox store's inbox and alert service; every decision in ``lane.jsonl``. ``--lanes option_lane``
+runs it alone (backtest.sandbox.lane_check judges it against the recorded tape).
+
 Not run (stated in the manifest): the NIFTY context source (ideas/nifty_context_source.py: its bars come
 from market-data, not the sandbox's ports; its regime is replayed from the recorded snapshots instead), the picks board, the early-exit and
 observed-signal workers (tracker / engine inputs), the end-of-day scan (it runs after the close, for the next day).
-T-1393 (headless candidate mode): ``--override staged.trigger_atr=0.6`` (repeatable) runs the day with changed
+T-1393 (headless candidate mode): ``--override option_levels.stop_atr=0.5`` (repeatable) runs the day with changed
 config/ideas.yaml values. The changed copy is written INTO the run folder (``ideas.override.yaml``) and the engine reads
 it there for this process only; nothing is ever written under core/config (a run folder there is refused), every key must
 already exist in config/ideas.yaml, and the manifest lists the overrides (the run is a SIMULATED candidate, never a rule).
@@ -342,11 +347,9 @@ def fingerprint(events: list[dict]) -> str:
 
 def counts(events: list[dict]) -> dict:
     ideas = {e["idea_id"] for e in events if e["stream"] == "idea_event"}
-    out = {"ideas_touched": len(ideas), "idea_events": {}, "inbox": {}, "alerts_fired": {}, "my_strategy_signals": {}}
+    out = {"ideas_touched": len(ideas), "idea_events": {}, "inbox": {}, "alerts_fired": {}}
     for e in events:
-        if e["stream"] == MY_STREAM:
-            out["my_strategy_signals"][e["family"]] = out["my_strategy_signals"].get(e["family"], 0) + 1
-        elif e["stream"] == "idea_event":
+        if e["stream"] == "idea_event":
             out["idea_events"][e["type"]] = out["idea_events"].get(e["type"], 0) + 1
         elif e["stream"] == "inbox":
             out["inbox"][e["category"]] = out["inbox"].get(e["category"], 0) + 1
@@ -427,43 +430,7 @@ async def _inline(func, /, *args, **kwargs):
     return func(*args, **kwargs)
 
 
-MY_STREAM = "my_strategy_signal"
-
-
-def my_strategy_sink(service, store, recorded: list[dict]):
-    """T-3243: the My strategies pass's sink in the sandbox. Each signal goes through the SAME route live uses
-    (ideas.signal_router accept_my_strategy: window, contract, premium from the recorded bars, levels, risk gate), on the
-    sandbox store and the simulated clock, so an accepted signal becomes a paper idea the fast pass follows to its exit
-    like any system idea. No network (the guard refuses it), no live entry-quote read (the sandbox has no stream: the
-    entry stays MODELLED unless the day's tape priced it), no order. Every signal and the route's answer is appended to
-    ``recorded`` as a SIMULATED event of events.jsonl."""
-    from ideas import clock as clk
-    from ideas.signal_router import build_router
-
-    async def no_live_quote(_contract) -> None:   # a replay never reads a live quote
-        return None
-    gateway = build_router(None, service, store, now=clk.now, entry_quote=no_live_quote)
-
-    async def sink(signal: dict) -> dict:
-        try:
-            answer = await gateway.accept_my_strategy(signal)
-        except Exception as exc:   # recorded as failed; the pass logs it as live does
-            answer = {"status": "failed", "reason": f"{type(exc).__name__}: {exc}"[:300], "idea_id": None}
-            recorded.append(_my_event(signal, answer, clk.now()))
-            raise
-        recorded.append(_my_event(signal, answer, clk.now()))
-        return answer
-    return sink
-
-
-def _my_event(signal: dict, answer: dict, at: datetime) -> dict:
-    bar = signal.get("trigger_bar") or {}
-    return {"stream": MY_STREAM, "label": LABEL, "sim_at": at.astimezone(IST).isoformat(),
-            "signal_id": signal.get("signal_id"), "family": signal.get("family"), "symbol": signal.get("symbol"),
-            "side": signal.get("side"), "tf": bar.get("tf"), "bar_time": bar.get("ts_open"),
-            "trigger_close": signal.get("trigger_close"), "invalidation": signal.get("invalidation"),
-            "target_level": signal.get("target_level"), "status": answer.get("status"),
-            "reason": answer.get("reason"), "idea_id": answer.get("idea_id")}
+LANE_ONLY = "option_lane"   # --lanes: the options alert lane alone (backtest.sandbox.lane_check)
 
 
 class MemoryBudgetExceeded(RuntimeError):
@@ -480,15 +447,32 @@ def rss_mb() -> float | None:
 
 
 def drive(service, clock, grid: list[tuple[datetime, str]], speed: float, log,
-          budget_mb: float | None = None) -> list[dict]:
+          budget_mb: float | None = None, lane=None, lanes: str = "all") -> list[dict]:
     """Run the passes of ``grid``. A run shares the machine with the live stack: past ``budget_mb`` of resident memory
-    it stops after the pass (MemoryBudgetExceeded; the manifest then says ABORTED), it never swaps on."""
+    it stops after the pass (MemoryBudgetExceeded; the manifest then says ABORTED), it never swaps on. ``lane``
+    (lane_pass.LanePass): the options alert lane, run at every 1-minute close after the fast pass; ``lanes`` LANE_ONLY
+    runs it alone (the old lanes' passes are not run). asyncio.to_thread runs inline only while the day runs and is put
+    back afterwards, so a process that drives a day (a test) keeps real worker threads for everything after it."""
+    real_to_thread = asyncio.to_thread
     asyncio.to_thread = _inline
+    try:
+        return _drive(service, clock, grid, speed, log, budget_mb, lane, lanes)
+    finally:
+        asyncio.to_thread = real_to_thread
+
+
+def _drive(service, clock, grid: list[tuple[datetime, str]], speed: float, log,
+           budget_mb: float | None, lane, lanes: str) -> list[dict]:
     passes: list[dict] = []
+    if lanes == LANE_ONLY:
+        grid = [(at, name) for at, name in grid if name == "fast"]
 
     async def run() -> None:
         wall0, sim0 = time.monotonic(), grid[0][0] if grid else None
-        for at, lane in grid:
+        if lane is not None and grid:
+            clock.set(max(clock.now(), grid[0][0]))
+            await lane.warm()
+        for at, name in grid:
             if at > clock.now():
                 clock.set(at)
             if speed > 0:   # pace: ``speed`` simulated seconds per wall second
@@ -497,21 +481,26 @@ def drive(service, clock, grid: list[tuple[datetime, str]], speed: float, log,
                     time.sleep(lag)
             began = time.perf_counter()
             error = None
-            try:
-                created = await (service.fast_pass() if lane == "fast" else service.slow_pass())
-            except Exception as exc:  # noqa: BLE001 - a failed pass is recorded; the live loop also carries on
-                created, error = 0, f"{type(exc).__name__}: {exc}"[:300]
-            mine = getattr(service, "_my_task", None)   # T-3243: the My strategies pass finishes on this pass's clock
-            if mine is not None and not mine.done():
-                await mine
+            created = 0
+            if lanes != LANE_ONLY:
+                try:
+                    created = await (service.fast_pass() if name == "fast" else service.slow_pass())
+                except Exception as exc:  # noqa: BLE001 - a failed pass is recorded; the live loop also carries on
+                    created, error = 0, f"{type(exc).__name__}: {exc}"[:300]
+                mine = getattr(service, "_my_task", None)   # T-3243: the My strategies pass finishes on this pass's clock
+                if mine is not None and not mine.done():
+                    await mine
+            decided = len(await lane.run(at)) if lane is not None and name == "fast" else None
             view = service.state.get("timeliness") or {}
-            keys = FAST_STATE if lane == "fast" else SLOW_STATE
-            row = {"sim_at": at.astimezone(IST).isoformat(), "lane": lane, "created": created,
+            keys = FAST_STATE if name == "fast" else SLOW_STATE
+            row = {"sim_at": at.astimezone(IST).isoformat(), "lane": name, "created": created,
                    "wall_s": round(time.perf_counter() - began, 3), "error": error,
                    "state": {k: view.get(k) for k in keys if k in view}}
             # T-1492: a card that failed inside the pass (P3 isolates it: the pass itself completes), e.g. a store or
             # inbox ValueError on save; the fast pass resets these per pass
-            row["card_errors"] = dict(service.state.get("card_errors") or {}) if lane == "fast" else {}
+            row["card_errors"] = dict(service.state.get("card_errors") or {}) if name == "fast" else {}
+            if decided is not None:
+                row["option_lane_decisions"] = decided
             row["rss_mb"] = rss_mb()
             passes.append(row)
             log(row)
@@ -520,6 +509,18 @@ def drive(service, clock, grid: list[tuple[datetime, str]], speed: float, log,
                                            f"at sim {row['sim_at']}")
     asyncio.run(run())
     return passes
+
+
+def warm_underlyings(bars, catalogue) -> int:
+    """Read the recorded 1-minute files of every F&O underlying and index spot once (the options lane's warm-up)."""
+    from ideas.ideas.index_targets import index_targets
+    roots = sorted({str(r.get("name") or "") for r in catalogue.nfo()} - {""})
+    spots = {bars.names.get(t.token) for t in index_targets({"index_targets": roots})[0]}
+    names = set(roots) | {n for n in spots if n}
+    held = [n for n in sorted(names) if n in bars.tokens]
+    for name in held:
+        bars.recorded.minute(name)
+    return len(held)
 
 
 def resumed_run(args) -> dict | None:
@@ -627,12 +628,13 @@ def run(args) -> dict:
     from ideas.ideas import liquidity, ports  # noqa: F401 - loaded before the fence
     from ideas.ideas.service import IdeasService
     from ideas.ideas.store import IdeaStore
-    from ideas import signal_router  # noqa: F401 - T-3243: the My strategy route, loaded before the fence
-    from ideas.ideas import my_strategies, risk_gate  # noqa: F401
+    from ideas.ideas import my_strategies  # noqa: F401 - the lane's My strategies scan, loaded before the fence
     from backtest import alert_filter  # noqa: F401 - the My strategies evaluator
     from ideas.watch_market import WatchMarket
     from quote_tape import TapeReplay
     from backtest.sandbox import guard
+    from backtest.sandbox.lane_pass import LanePass
+    from ideas.ideas.option_lane import runner as _lane_runner  # noqa: F401 - the options alert lane, before the fence
     from backtest.sandbox.ports import (AFTER_SESSION_NOTE, RecordedBars, ReplayBars, ReplayCatalogue, ReplayQuotes,
                                         TapeOptionBars)
     option_bars = getattr(args, "option_bars", None) or "kite_history"
@@ -643,7 +645,11 @@ def run(args) -> dict:
 
     gate_db = data_dir / "backtest" / "gate.sqlite3"
     os.environ["MIA_BACKTEST_DATA_DIR"] = str(data_dir)   # the gate cache of the recorded day (read-only)
-    fence = guard.install(out, allowed_ro_paths=[gate_db, source_db] + ([resumed["db"]] if resumed else []))
+    from ideas.paper_ledger import ledger_path
+    ledger = Path(args.watchlist_ledger).resolve() if getattr(args, "watchlist_ledger", None) else ledger_path(source_db)
+    ledger = ledger if ledger.is_file() else None   # the evening lists the options lane reads (absent: said in its block)
+    fence = guard.install(out, allowed_ro_paths=[gate_db, source_db] + ([ledger] if ledger else [])
+                          + ([resumed["db"]] if resumed else []))
     import logging
     logging.basicConfig(filename=str(out / "engine.log"), level=logging.WARNING, force=True,
                         format=f"%(asctime)s {LABEL} %(name)s %(levelname)s %(message)s")   # wall time; sim time is in passes
@@ -657,6 +663,8 @@ def run(args) -> dict:
         rewound = {"resumed_from": resumed["run"], "earlier_window": resumed["manifest"]["window"],
                    "earlier_code_commit": (resumed["manifest"].get("versions") or {}).get("code_commit")}
     live = live_counts(source_db, session, start, end)
+    if ledger is not None and not ledger_path(db).exists():   # a copy beside the sandbox store (the ledger's naming rule)
+        copy_database(ledger, ledger_path(db))
 
     clock = SimClock(start, session)
     clk.install(clock)
@@ -680,13 +688,13 @@ def run(args) -> dict:
     ban = BanListStore(db)
     ban.initialize()
     service = IdeasService(None, _Manager(), WatchMarket(_Manager()), store, ban_list=ban)
-    my_signals: list[dict] = []
-    service.my_strategy_sink = my_strategy_sink(service, store, my_signals)   # T-3243: the My strategies pass runs too
     if tape is None:   # T-2013: no recorded option quotes, so strike liquidity cannot be judged: the strike rule alone
         async def _strike_rule_only(*_args, **_kwargs):   # (as backtest), reported below as a DATA_GAP
             return {}
         service._strike_liquidity = _strike_rule_only
     grid = pass_grid(start, end, service.tuning.bar_settle_s, max(1, round(service.tuning.slow_interval_s / 60)))
+    lanes = getattr(args, "lanes", None) or "all"
+    lane = LanePass(service, tape, out, warm_reads=lambda: warm_underlyings(bars, catalogue), bars=bars)
 
     passes_file = (out / "passes.jsonl").open("w", encoding="utf-8")
     passes_file.write(json.dumps({"label": f"{LABEL}: replay of {session}", "schema": SCHEMA}) + "\n")
@@ -699,14 +707,15 @@ def run(args) -> dict:
         passes_file.write(json.dumps(row) + "\n")
         passes_file.flush()
     try:
-        drive(service, clock, grid, float(args.speed or 0), log, args.memory_budget_mb)
+        drive(service, clock, grid, float(args.speed or 0), log, args.memory_budget_mb, lane, lanes)
     except MemoryBudgetExceeded as exc:
         aborted = f"ABORTED_MEMORY_BUDGET: {exc}"
     finally:
         passes_file.close()
+        lane_run = lane.close()
     duration = round(time.monotonic() - began, 1)
 
-    events = sorted(collect(db, start) + my_signals, key=event_order)
+    events = sorted(collect(db, start), key=event_order)
     with (out / "events.jsonl").open("w", encoding="utf-8") as handle:
         handle.write(json.dumps({"label": f"{LABEL}: replay of {session}", "schema": SCHEMA,
                                  "events": len(events)}) + "\n")
@@ -736,9 +745,11 @@ def run(args) -> dict:
                      "config": "as-is (the checkout's config files at run time)" if not overrides else
                      f"the checkout's config files, config/ideas.yaml with the overrides ({OVERRIDE_FILE})",
                      "overrides": overrides},
-        "lanes_run": ["fast_pass (staged option lane, stop watch, NIFTY index plan)",
-                      "slow_pass (equity 15m lane, intraday option lane)",
-                      "my_strategies (config/my_strategies.yaml live rows through the live signal route; T-3243)"],
+        "watchlist_ledger": str(ledger) if ledger else None,
+        "option_lane": lane_run,
+        "lanes_run": ["option_lane (the options alert lane at every 1-minute close + settle; lane.jsonl)"] + (
+            [] if lanes == LANE_ONLY else
+            ["fast_pass (stop watch, paper trials)", "slow_pass (equity 15m lane)"]),
         "lanes_not_run": NOT_RUN,
         "rewind": rewound, "guard": fence, "guard_violations": guard.violations(),
         "passes": {"total": len(passes), "fast": sum(p["lane"] == "fast" for p in passes),
@@ -757,7 +768,7 @@ def run(args) -> dict:
         "sim": sim, "live": live,
         "events": len(events), "fingerprint": fingerprint(events),
         "outputs": {"sandbox_db": SANDBOX_DB, "events": "events.jsonl", "passes": "passes.jsonl",
-                    "engine_log": "engine.log"},
+                    "engine_log": "engine.log", "option_lane": "lane.jsonl"},
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True, default=str), encoding="utf-8")
     return manifest
@@ -784,7 +795,12 @@ def main(argv=None) -> int:
                              "their recorded tick tapes as the stream path builds them")
     parser.add_argument("--override", action="append", metavar="KEY=VALUE",
                         help="T-1393 candidate mode: a config/ideas.yaml value for this run only (repeatable), e.g. "
-                             "staged.trigger_atr=0.6; written to the run folder, never to core/config")
+                             "option_levels.stop_atr=0.5; written to the run folder, never to core/config")
+    parser.add_argument("--lanes", choices=("all", LANE_ONLY), default="all",
+                        help="all (default): every live lane and the options alert lane; option_lane: the options "
+                             "alert lane alone (backtest.sandbox.lane_check)")
+    parser.add_argument("--watchlist-ledger", help="the paper ledger holding the evening lists (default: the one next "
+                                                   "to the decisions database, when there is one)")
     parser.add_argument("--allow-during-freeze", action="store_true",
                         help="tests and tiny fixture runs only: skip the change-freeze refusal")
     args = parser.parse_args(argv)

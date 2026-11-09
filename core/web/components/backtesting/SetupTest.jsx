@@ -9,9 +9,10 @@ import {useEffect, useRef, useState} from 'react';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
 import {Chip, PageLayout} from '@/components/ui';
 import {getJson} from '@/lib/get-json';
-import {deskApi} from '@/components/desk/desk-reads';
+import {deskApi} from '@/lib/desk-shared';
 import {STATE_WORDS, clone, compareChoices, countText, figureText, getAt, heldWords, inUse, isOpen, lineFacts, loosePlaces, numberOf,
   problemFor, rText, rangeText, readAnswer, rupeeText, setAt, toneOf} from './setup-test';
+import {useNamedSetupCards} from './NamedSetups';
 import IdeaChart from './IdeaChart';
 import own from './SetupTest.module.css';
 
@@ -140,7 +141,8 @@ export function runRow(run, onOpen) {
     {run.state === 'DONE' && onOpen ? <button type="button" className={own.pick} onClick={() => onOpen(run.run_id)}>Open</button> : null}</li>;
 }
 
-export default function SetupTest({card = null}) {
+export default function SetupTest({card = null, top = null}) {
+  const namedCards = useNamedSetupCards();   // T-3125: the named setups, each with a way to rerun it here (moved from My strategies, T-3273)
   const client = useQueryClient();
   const form = useQuery({queryKey: ['setup-test-form'], retry: false, refetchOnWindowFocus: false, queryFn: () => getJson(`${deskApi()}/setup-test/form`)});
   const setups = useQuery({queryKey: ['setup-test-setups'], retry: false, refetchOnWindowFocus: false, queryFn: () => getJson(`${deskApi()}/setup-test/setups`)});
@@ -178,7 +180,7 @@ export default function SetupTest({card = null}) {
 
   if (form.error) {
     return <main className={own.screen} data-page="backtest-setup-test"><h1 className="ui-sr">Backtest · Test a setup</h1>
-      <PageLayout label="Backtest · Test a setup" cards={[{id: 'refused', title: 'Test a setup', urgency: 'info', body: <p className={own.say} role="status" data-testid="setup-refused">{form.error.message}</p>}]} /></main>;
+      <PageLayout label="Backtest · Test a setup" top={top} cards={[{id: 'refused', title: 'Test a setup', urgency: 'info', body: <p className={own.say} role="status" data-testid="setup-refused">{form.error.message}</p>}]} /></main>;
   }
   const dateFrom = dates.from ?? body?.date_from ?? '';
   const dateTo = dates.to ?? body?.date_to ?? '';
@@ -254,6 +256,6 @@ export default function SetupTest({card = null}) {
   ];
   return <main className={own.screen} data-page="backtest-setup-test">
     <h1 className="ui-sr">Backtest · Test a setup</h1>
-    <PageLayout label="Backtest · Test a setup" cards={cards} />
+    <PageLayout label="Backtest · Test a setup" top={top} cards={[...cards, ...namedCards]} />
   </main>;
 }

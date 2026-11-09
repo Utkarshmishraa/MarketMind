@@ -1,9 +1,9 @@
 import {test, expect} from './support/test';
 import {mockInsightContext} from './support/config-context';
 import {BASE_URL} from './support/env';
-import {mockDeskList} from './support/chart-fixtures';
 import {expectInside, viewport} from './support/layout-relations';
 import * as F from '../market-insight-fixtures.js';
+import {routeBacktestView} from './support/backtest-view-fixture';
 
 const NOW = new Date('2026-10-19T07:30:00+05:30');
 const AT = NOW.toISOString();
@@ -20,6 +20,17 @@ const POSITION = {
     order_id: 'ORDER-IDENTIFIER-EXTENDED-TO-EXERCISE-PHONE-WIDTH-OVERFLOW-0987654321'}],
   fill_count: 1,
 };
+// Owner 8 Nov 2026 (Trades rebuild): the same leg as a closed trade of the page's one view, and its file with the long ids
+const CLOSED_ROW = {id: 'phone-fill-overflow', rev: 'r1', name: POSITION.display_name, symbol: POSITION.tradingsymbol, side: 'BUY',
+  underlying: 'NIFTY', qty: 50, entry: 120.5, exit: 122.25, net: 67.5, pct: 1.5, r: 0.2, entry_at: AT, exit_at: AT, day: '2026-10-19',
+  word: 'won', help: null};
+const VIEW = {rev: 'phone-1', built_at: AT, full: true, parts: {open: {state: 'ok', rows: []}, closed: {state: 'ok', rows: [CLOSED_ROW]},
+  totals: {state: 'ok', today: {label: 'Mon 19 Oct', is_today: true, net: 67.5, trades: 1, won: 1, lost: 0, open: 0, word: 'live'},
+    week: {label: 'Week from Mon 19 Oct', net: 67.5, trades: 1, won: 1, lost: 0, unknown: 0, word: 'up', help: 'simulated'}},
+  kite: {state: 'not_compared', word: 'not compared', reason: 'simulated phone fixture', kite_total: null, mm_total: null, difference: null, rows: []},
+  sync: {at: AT, word: 'ok', market: 'OPEN', help: 'simulated'}}};
+const FILE = {item: {...POSITION, status: 'CLOSED', entry_price: 120.5, exit_price: 122.25, entry_at: AT, exit_at: AT, net_since_entry: 67.5,
+  gross_since_entry: 87.5, charges_since_entry: 20, review: {checks: []}, events: []}};
 
 const FAMILIES = {
   state: 'OK', config_version: 'phone-fixture',
@@ -40,11 +51,9 @@ async function mockBackends(page: import('@playwright/test').Page) {
   });
 
   // Trades: the long order and trade identifiers reproduce the narrow fills-table case.
-  await page.route('**/api/trades/personal/positions*', route => route.fulfill(json({as_of: AT, items: [POSITION], day: {realised: 0, unrealised: 87.5, open_legs: 1}, sync: {last_ok_sync_at: AT, last_sync_status: 'OK', market: 'OPEN'}})));
-  await page.route('**/api/trades/personal/closed*', route => route.fulfill(json({items: [], totals: null})));
-  await page.route('**/api/trades/personal/prices*', route => route.fulfill(json({items: [], quote: {state: 'SIMULATED', label: 'simulated fixture'}})));
+  await page.route('**/api/trades/personal/view*', route => route.fulfill(json(VIEW)));
+  await page.route('**/api/trades/personal/closed/*', route => route.fulfill(json(FILE)));
   await page.route('**/api/ideas/risk-day*', route => route.fulfill(json({enforcement: 'ADVISORY', blocking: false, realised_net: 0, open_risk: 0, used: 0, legs: []})));
-  await page.route('**/api/trades/analytics*', route => route.fulfill(json({period: {}, coverage: {}, overview: {}, equity: [], calendar: [], fixes: [], behaviour: [], limitations: ['Simulated fixture.']})));
 
   // Insight: use the repository's deterministic mock fixture set; no service or market connection is used.
   await mockInsightContext(page, F.CONTEXT_CONFIG);
@@ -59,7 +68,7 @@ async function mockBackends(page: import('@playwright/test').Page) {
   await page.route('**/api/market-data/confluence/NIFTY*', route => route.fulfill(json(F.CONFLUENCE)));
 
   // Backtest: only fixture results are rendered, and all run / publish requests remain refused.
-  await page.route('**/api/ideas/backtest/families*', route => route.fulfill(json(FAMILIES)));
+  await routeBacktestView(page, FAMILIES);
 
   // Charts: static group labels plus a deliberately long idea label, with empty simulated candles.
   await page.route('**/api/ideas/list*', route => route.fulfill(json({items: [{idea_id: 'phone-idea',
@@ -67,10 +76,9 @@ async function mockBackends(page: import('@playwright/test').Page) {
     opened_session: '2026-10-19', entry_at: AT,
     contract: {display_name: 'NIFTY OCT CONTRACT NAME THAT STAYS LONG ON A PHONE WIDTH', tradingsymbol: 'NIFTY26OCT25200CE', exchange: 'NFO'}}]})));
   await page.route('**/api/trades/personal/positions*', route => route.fulfill(json({items: [POSITION]})));
-  // T-1510: the Charts list is the Desk list (the idea is a Decide now card, the leg a My trades row)
-  await mockDeskList(page, {positions: [POSITION], ideas: [{idea_id: 'phone-idea', status: 'ACTIVE', underlying: 'NIFTY', symbol: 'NIFTY', kind: 'OPTION', entry_at: AT,
-    contract: {display_name: 'NIFTY OCT CONTRACT NAME THAT STAYS LONG ON A PHONE WIDTH', tradingsymbol: 'NIFTY26OCT25200CE', exchange: 'NFO'}}]});
-  await page.route('**/kite/trade-journal*', route => route.fulfill(json({status: 'SIMULATED', as_of: AT, items: []})));
+  // T-3272: the Charts page's one chart view read (no candles: the empty chart state)
+  await page.route(url => /\/zerodha\/chart\/view(\/mine)?$/.test(url.pathname), route => route.fulfill(json({chart: {source: 'SIMULATED', candles: []},
+    underlying: null, alerts: {status: 'AVAILABLE', reason: '', items: []}, journal: {status: 'AVAILABLE', reason: '', items: []}, oi: null})));
   await page.route('**/zerodha/candles/history*', route => route.fulfill(json({source: 'SIMULATED', candles: []})));
 }
 
@@ -99,14 +107,10 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
   await mockBackends(page);
 
   await page.goto('/personal-trades?trade=phone-fill-overflow');
-  // T-1394 port: the fills table is in the "Fills and orders" card's detail; its title opens the drawer, where the table's
-  // detail rows still fold under their disclosure (T-2115: every card is drawn, the phone stacks them all).
-  await expect(page.locator('[data-card="now"]')).toBeVisible({timeout: 30_000});
-  await page.locator('[data-card="trade"] .ui-card-title').click();
-  await page.locator('.ui-drawer[data-open="true"] details').filter({has: page.getByTestId('fills-table')}).locator('summary').click();
-  await expect(page.getByTestId('fills-table')).toBeVisible();
-  await expectInViewport(page, '[data-testid="fills-table"]', 'Trades fills table');
-  await expectScrollableBox(page, '[data-testid="fills-table"]', 'Trades fills table');
+  // owner 8 Nov 2026: ?trade= opens that closed trade's file; its fills table (time, side, qty, price) fits the phone
+  await expect(page.locator('[data-card="trade"]').getByTestId('closed-file')).toBeVisible({timeout: 30_000});
+  await expect(page.getByTestId('trade-fills')).toBeVisible();
+  await expectInViewport(page, '[data-testid="trade-fills"]', 'Trades fills table');
   await expectNoDocumentOverflow(page, 'Trades');
 
   await page.goto('/market-insight');
@@ -127,8 +131,8 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
 
   await page.goto('/backtesting');
   await expect(page.getByTestId('backtest-families')).toBeVisible();
-  // T-2491: one ranked row per family (on a phone it reflows into short lines); its full card is the row's drawer, and
-  // "How to read this" is a drawer from the status bar: all stay inside the phone width
+  // T-3273: one table row per idea type (it scrolls inside its own box on a phone); a row opens its detail in the drawer,
+  // and Details is a drawer from the run line: all stay inside the phone width
   const family = page.getByTestId('backtest-family-row').first();
   await family.scrollIntoViewIfNeeded();
   await expectInViewport(page, '[data-testid="backtest-family-row"]', 'Backtest family row with long figures');
@@ -136,20 +140,20 @@ test('T-1081 phone width: table boxes, Insight popups, Backtest purpose and Char
   await family.click();
   await expectInViewport(page, '.ui-drawer[data-open="true"]', 'Backtest family drawer');
   await page.keyboard.press('Escape');
-  await page.getByTestId('backtest-help').click();
-  await expectInViewport(page, '.ui-drawer[data-open="true"]', 'Backtest how-to drawer');
+  await page.getByTestId('backtest-details').click();   // T-3273: the one Details drawer
+  await expectInViewport(page, '.ui-drawer[data-open="true"]', 'Backtest details drawer');
   await page.keyboard.press('Escape');
   await expectNoDocumentOverflow(page, 'Backtest');
 
   await page.goto('/chart');
-  const decide = page.locator('[data-rail="desk-decide"]');   // T-1510: the Desk list's Ready to take lane
-  await expect(decide).toBeVisible();
-  await expect(decide.locator(':scope > [data-testid="rail-head"]')).toBeVisible();
-  await decide.scrollIntoViewIfNeeded();
-  await expectInViewport(page, '[data-rail="desk-decide"] > [data-testid="rail-head"]', 'Chart Ready to take lane');
+  const mine = page.locator('[data-rail="my-trades"]');   // T-3272: My trades leads the Charts menu
+  await expect(mine).toBeVisible();
+  await expect(mine.locator(':scope > [data-testid="rail-head"]')).toBeVisible();
+  await mine.scrollIntoViewIfNeeded();
+  await expectInViewport(page, '[data-rail="my-trades"] > [data-testid="rail-head"]', 'Chart My trades list');
   const rail = await page.locator('[data-side="rail"]').evaluate(el => ({scrollWidth: el.scrollWidth, clientWidth: el.clientWidth}));
-  expect(rail.scrollWidth, 'the vertically stacked Chart Desk rail fits without horizontal scrolling').toBeLessThanOrEqual(rail.clientWidth + 1);
-  await expect(decide.locator('button').first()).toBeVisible();
-  await expectInViewport(page, '[data-rail="desk-decide"] button > small:last-of-type', 'Chart idea row details');
+  expect(rail.scrollWidth, 'the vertically stacked Charts menu fits without horizontal scrolling').toBeLessThanOrEqual(rail.clientWidth + 1);
+  await expect(mine.locator('button').first()).toBeVisible();
+  await expectInViewport(page, '[data-rail="my-trades"] button > small:last-of-type', 'Chart trade row details');
   await expectNoDocumentOverflow(page, 'Charts');
 });

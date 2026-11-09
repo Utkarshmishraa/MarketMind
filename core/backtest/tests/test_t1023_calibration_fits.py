@@ -183,22 +183,11 @@ def test_tape_quote_keeps_live_kite_only():
     assert cf.tape_quote("not json") is None
 
 
-def test_liquidity_features_and_bad_fill():
+def test_liquidity_features():
     f = cf.liquidity_features({"bid": 9.9, "ask": 10.1, "oi": 50_000, "lot": 50, "strike": 100.0, "index": False})
     assert f["spread_pct"] == pytest.approx(2.0) and f["oi_lots"] == pytest.approx(1000)
     assert f["ticks"] == pytest.approx(1000)                     # Rs 10 / 0.01 tick (strike below 250)
     assert cf.liquidity_features({"bid": 0, "ask": 1.0}) is None
-    assert not cf.bad_fill({"bid": 9.95, "ask": 10.05})          # half-spread 0.5 % <= 1.5 x 0.5 %
-    assert cf.bad_fill({"bid": 9.8, "ask": 10.2})                # 2 % > 0.75 %
-    assert cf.bad_fill({"bid": 0.0, "ask": 10.2})                # one-sided book
-
-
-def test_cut_loss_row_counts_misclassifications():
-    vals, bads = [0.5, 1.0, 2.0, 4.0, None], [False, False, True, True, True]
-    row = cf.cut_loss_row(vals, bads, np.array([0.25, 1.0, 1.5, 3.0, 5.0]), "max")
-    assert list(row) == [2, 0, 0, 1, 2]                          # a missing value predicts bad (right here)
-    row = cf.cut_loss_row([10, 600, None], [True, False, True], np.array([0.0, 500.0]), "min")
-    assert list(row) == [1, 0]
 
 
 def test_take_loss_row_is_minus_the_taken_net():
@@ -234,9 +223,6 @@ def test_old_behaviour_current_values_are_the_config_values():
     import yaml
     ideas = yaml.safe_load((cf.CORE / "config" / "ideas.yaml").read_text(encoding="utf-8"))
     risk = yaml.safe_load((cf.CORE / "config" / "risk.yaml").read_text(encoding="utf-8"))
-    sl = ideas["strike_liquidity"]
-    assert cf.LIQ_CURRENT == {"LIQ_MAX_SPREAD": sl["max_spread_pct"], "LIQ_MIN_OI_LOTS": sl["min_oi_lots"],
-                              "LIQ_MIN_PREMIUM_TICKS": sl["min_premium_ticks"]}
     assert cf.AGE_CURRENT == ideas["monitoring"]["max_entry_age_minutes"]
     assert cf.CHASE_CURRENT == risk["entry"]["max_premium_chase_percent"]
 
@@ -279,8 +265,7 @@ def test_run_2_end_to_end_on_fixed_data_reads_the_holdout_once(tmp_path):
     ideas_db = tmp_path / "data" / "orchestrator-state" / "data" / "ideas-copy.sqlite3"
     rep = cf.run_2(tmp_path / "data", ideas_db, tmp_path / "out", prereg=prereg, log=lambda *_: None)
     assert rep["data"]["ideas_priced"] == 32
-    assert 0.25 <= rep["fits"]["LIQ_MAX_SPREAD"]["fitted"] < 10.0  # TIGHT (0.2 %) good, WIDE (10 %) bad
-    assert rep["fits"]["LIQ_MIN_OI_LOTS"]["fitted"] > 20            # WIDE holds 20 lots
+    assert set(rep["fits"]) == {"CHASE_MAX_PCT", "ENTRY_MAX_AGE_MIN"}   # fit #3 (strike liquidity) is retired
     assert rep["fits"]["ENTRY_MAX_AGE_MIN"]["fitted"] < 20          # the 20- and 25-minute-old ideas lose
     assert all(f["decision"] == "INSUFFICIENT" for f in rep["fits"].values())   # 8 sessions < 40
     assert (tmp_path / "out" / "development.json").is_file()

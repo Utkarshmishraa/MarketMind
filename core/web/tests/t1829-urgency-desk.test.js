@@ -7,7 +7,6 @@ import {orderedSections, pageOrder, topUrgency, urgencyOf} from '../lib/urgency.
 import ORDER from '../../config/ui/order.json';
 import position from './fixtures/t2085-oct27-position.json';
 
-const M = createRequire(import.meta.url)('../lib/desk-logic/desk-model.js');
 const NOW = Date.parse('2026-10-27T11:05:00+05:30');
 
 const lanes = ids => ids.map(id => ({id, rows: []}));
@@ -31,17 +30,4 @@ describe('T-1829 Desk section order', () => {
 
   // T-2507 B2 (lead, 31 Oct 2026): your open trades left the Desk for Trades. A stop on one is still CRITICAL in every
   // phase (the tab title counts it) and its focus opens the trade on Trades; no Desk row carries it.
-  it('a stop alert on your open trade stays CRITICAL in every phase, with no Desk row, and opens the trade on Trades', () => {
-    const openPosition = {...position, position_id: 'p3'};
-    const deskFor = alerts => M.buildDesk({monitor: {view: 'desk', config: {}, active: [openPosition], alerts, waiting: [], queue: {}}, ideas: [], history: []}, {now: NOW});
-    const quiet = deskFor([]);
-    expect(quiet.rows).toEqual([]);
-    expect(topUrgency(quiet.rows.map(row => urgencyOf(row.tier)))).toBe('info');
-    for (const phase of ['preopen', 'session', 'closed']) {
-      const desk = deskFor([{event_id: `stop-${phase}`, event_at: new Date(NOW).toISOString(), event_type: 'STOP_HIT', tier: 'critical', category: 'PERSONAL_TRADE', position_id: 'p3'}]);
-      expect(desk.rows.some(row => row.kind === 'position')).toBe(false);
-      expect(desk.critical).toHaveLength(1);
-      expect(M.tradeFocusHref(M.focusTarget(desk, 'latest', () => false))).toBe('/personal-trades?trade=p3');
-    }
-  });
 });

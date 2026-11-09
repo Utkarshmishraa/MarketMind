@@ -4,11 +4,11 @@ import { describe, expect, it } from 'vitest';
 
 const page = readFileSync(join(__dirname, '..', 'app', 'chart', 'page.jsx'), 'utf8');
 
-describe('Live Chart route composition boundary', () => {
-  it('composes the chart switch and feature view without owning page behavior', () => {
+describe('Charts route composition boundary', () => {
+  it('renders the Charts page and owns no page behaviour', () => {
     expect(page.split(/\r?\n/).length).toBeLessThanOrEqual(15);
-    expect(page).toContain("@/components/chart/ChartSwitch");
-    expect(page).not.toContain('LiveChartV1');
+    expect(page).toContain("@/components/chart/ChartsPage");
+    expect(page).not.toMatch(/ChartSwitch|LiveChart/);
     expect(page).not.toMatch(/\b(?:useState|useEffect|useCallback|fetch)\s*\(/);
   });
 });

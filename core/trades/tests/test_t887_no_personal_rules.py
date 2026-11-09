@@ -11,7 +11,8 @@ import json
 import re
 from datetime import timedelta
 
-from trades.personal_trades import ALERT_CLASS, EVENT_TYPES, PersonalConfig
+from trades.personal_trades import PersonalConfig
+from trades.personal_config import ALERT_CLASS, EVENT_TYPES
 
 from trades.personal_rules import sizing_for
 from trades.tests.test_personal_trades import NOW, fill, kite_row, run, scenario, setup, sync  # noqa: F401

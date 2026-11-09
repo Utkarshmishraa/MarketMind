@@ -13,34 +13,22 @@ costs (backtest/outcomes.py, config/costs.yaml):
 Verdict: PROMOTE_CANDIDATE (every check passes), REJECT (a check fails), INSUFFICIENT_SAMPLE (too few sessions
 or trades to judge). Writes ``promotion_<name>.json`` and ``.md`` under the reports home (backtest.paths.reports_dir).
 
-Two ways to supply results:
+Results come as two precomputed trade ledgers (scoreboard JSON or a list of {session, entry_at, net_rupees, outcome}):
 
-    # A. two precomputed trade ledgers (scoreboard JSON or a list of {session, entry_at, net_rupees, outcome})
     python -m backtest.tools.promote --baseline base.json --candidate cand.json --name stop044
-
-    # B. run the staged-alert engine in-process with candidate overrides (YAML deep-merged over ideas.yaml)
-    python -m backtest.tools.promote --engine staged --overrides cand.yaml --sessions 2026-09-29 ... \\
-        --data-dir /opt/marketmind/mia/replay_lab/data
-
-Gap (documented): mode B covers the staged family only; the equity/intraday option replay (replay_ideas.py) loads
-its parameters from ideas.yaml internally, so other families must use mode A (two replays saved to files).
 """
 from __future__ import annotations
 
 import argparse
 import copy
 import json
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
-from shared.data_dirs import BACKTEST_DATA_DIR   # T-2508: the data keeps its folder (core/replay_lab/data)
 from typing import Any
-
-import yaml
 
 from backtest.paths import reports_dir
 from backtest.splits import calibration_sessions, embargo_sessions, embargoed_split, load_validation, walk_forward
-from backtest.tools.scoreboard import (IST, LAB, PremiumBars, equity_stats, label_trades, load_configs,
-                                         mia_trades)
+from backtest.tools.scoreboard import IST, equity_stats, load_configs
 
 LABELLED = {"T1_BEFORE_STOP", "STOP_FIRST", "NEITHER"}
 VERDICTS = ("PROMOTE_CANDIDATE", "REJECT", "INSUFFICIENT_SAMPLE")
@@ -126,48 +114,13 @@ def evaluate(sessions: list[str], baseline: list[dict], candidate: list[dict], v
             "walk_forward": {"folds": fold_rows, "candidate_not_worse_share": win_share}}
 
 
-# ── engine mode (staged family) ──────────────────────────────────────────────────────────────────────────────
+# ── overrides ──────────────────────────────────────────────────────────────────────────────
 
 def deep_merge(base: dict, overrides: dict) -> dict:
     out = copy.deepcopy(base)
     for key, value in (overrides or {}).items():
         out[key] = deep_merge(out[key], value) if isinstance(value, dict) and isinstance(out.get(key), dict) else value
     return out
-
-
-def _payload(idea) -> dict:
-    from ideas.ideas.store import idea_payload
-    data = idea_payload(idea)
-    data["events"] = [{"event_id": e.event_id, "type": e.type, "at": e.at, "price": e.price, "detail": e.detail}
-                      for e in idea.events]
-    return data
-
-
-def staged_ledger(sessions: list[str], params: dict, data_dir: Path, cfg: dict, population: str) -> list[dict]:
-    """Run the staged engine (read-only caches, no persistence, no downloads) and label its trades."""
-    from ideas.ideas.policy import apply_staged_budget
-    from backtest import staged_replay as sr
-    from backtest.tools import catalogue
-    data = Path(data_dir)
-    sr.DATA, sr.HISTORY, sr.UNIVERSE = data, data / "history", data / "universe"
-    sr.OPTION_MINUTES = data / "universe" / "options_minute"
-    catalogue.CATALOGUE_DIR = data / "catalogue"
-    catalogue._by_underlying.cache_clear()
-    days = [date.fromisoformat(s) for s in sessions]
-    options = sr.OptionMinutes(min(days), max(days), fetch=False)
-    symbols = ["NIFTY 50"] + sorted(p.stem for p in (data / "universe" / "minute").glob("*.json")
-                                    if p.stem in catalogue.option_underlyings())
-    ideas, _ = sr.run(days, symbols, params["staged"], options)
-    sectors_path = data / "catalogue" / "nifty_total_market.json"
-    sectors = {r["symbol"]: r["industry"] for r in json.loads(sectors_path.read_text(encoding="utf-8"))["rows"]} \
-        if sectors_path.exists() else {}
-    apply_staged_budget(ideas, params, sectors)
-    trades = mia_trades([_payload(i) for i in ideas], set(sessions))
-    label_trades(trades, PremiumBars(data), cfg)
-    rows = [{"system": "MIA", "session": t["session"], "notified": t["notified"], "outcome": t["outcome"],
-             "entry_at": t["entry_at"].isoformat() if t["entry_at"] else None,
-             "net_rupees": (t["label"] or {}).get("net_rupees")} for t in trades]
-    return ledger_from(rows, population)
 
 
 # ── report ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -193,8 +146,6 @@ def render(report: dict) -> str:
                          f"{s['worst_trade_rupees']} | {s['max_drawdown_rupees']} |")
     wf = r["walk_forward"]
     lines += ["", f"Walk-forward folds: {len(wf['folds'])} · candidate not worse in {wf['candidate_not_worse_share']} of judged folds"]
-    if report.get("overrides"):
-        lines += ["", "Candidate overrides:", "", "```yaml", yaml.safe_dump(report["overrides"], sort_keys=True).strip(), "```"]
     if report.get("gaps"):
         lines += ["", "Gaps:"] + [f"- {g}" for g in report["gaps"]]
     return "\n".join(lines) + "\n"
@@ -205,39 +156,23 @@ def main() -> None:
     parser.add_argument("--name", default=None)
     parser.add_argument("--baseline", help="ledger/scoreboard JSON for the current config (mode A)")
     parser.add_argument("--candidate", help="ledger/scoreboard JSON for the candidate (mode A)")
-    parser.add_argument("--engine", choices=["staged"], help="mode B: run the engine with --overrides")
-    parser.add_argument("--overrides", help="YAML deep-merged over config/ideas.yaml (mode B)")
     parser.add_argument("--sessions", nargs="*", help="sessions to judge (default: all sessions in the ledgers)")
     parser.add_argument("--population", choices=["notified", "all"], default="notified")
-    parser.add_argument("--data-dir", default=str(BACKTEST_DATA_DIR))
     parser.add_argument("--out", default=str(reports_dir()), help="default: backtest.paths.reports_dir()")
     args = parser.parse_args()
     cfg = load_configs()
     validation = load_validation()
-    gaps, overrides = [], None
-    if args.engine:
-        if not args.overrides or not args.sessions:
-            parser.error("--engine needs --overrides and --sessions")
-        from ideas.ideas.params import load_params
-        current = load_params()
-        overrides = yaml.safe_load(Path(args.overrides).read_text(encoding="utf-8")) or {}
-        candidate_params = deep_merge(current, overrides)
-        sessions = sorted(date.fromisoformat(s).isoformat() for s in args.sessions)
-        baseline = staged_ledger(sessions, current, Path(args.data_dir), cfg, args.population)
-        candidate = staged_ledger(sessions, candidate_params, Path(args.data_dir), cfg, args.population)
-        gaps.append("engine mode covers the staged family only; other families need mode A ledgers")
-        mode = "engine:staged"
-    else:
-        if not args.baseline or not args.candidate:
-            parser.error("give --baseline and --candidate ledgers, or --engine staged --overrides")
-        baseline = ledger_from(json.loads(Path(args.baseline).read_text(encoding="utf-8")), args.population)
-        candidate = ledger_from(json.loads(Path(args.candidate).read_text(encoding="utf-8")), args.population)
-        sessions = sorted(set(args.sessions or []) or {t["session"] for t in baseline + candidate})
-        mode = "ledgers"
+    gaps: list[str] = []
+    if not args.baseline or not args.candidate:
+        parser.error("give --baseline and --candidate ledgers")
+    baseline = ledger_from(json.loads(Path(args.baseline).read_text(encoding="utf-8")), args.population)
+    candidate = ledger_from(json.loads(Path(args.candidate).read_text(encoding="utf-8")), args.population)
+    sessions = sorted(set(args.sessions or []) or {t["session"] for t in baseline + candidate})
+    mode = "ledgers"
     name = args.name or datetime.now(IST).strftime("%Y%m%d_%H%M")
     report = {"name": name, "generated_at": datetime.now(IST).isoformat(), "mode": mode, "population": args.population,
               "sessions": sessions, "config_versions": cfg["versions"], "validation": validation,
-              "overrides": overrides, "gaps": gaps,
+              "gaps": gaps,
               "result": evaluate(sessions, baseline, candidate, validation)}
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

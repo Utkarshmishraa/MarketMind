@@ -1,5 +1,4 @@
 """DF-4 / T-808: Kite WebSocket subscription tiers. Pure rules + the collector's priority eviction (SIMULATED tokens)."""
-import pytest
 
 from collector import tiers as T
 
@@ -57,7 +56,7 @@ def test_a_contract_lease_renewed_as_a_position_is_upgraded(tmp_path):
 
 def test_engine_health_carries_the_tier_report(tmp_path):
     import asyncio
-    pytest.importorskip("pyarrow")
+    import pyarrow  # noqa: F401
     from collector.tests.test_service import at, make_engine
     eng, _, _ = make_engine(tmp_path, [at(10, 0, 5)])
     asyncio.run(eng.start())

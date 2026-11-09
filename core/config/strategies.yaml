@@ -171,9 +171,3 @@ families:
     direction_filter: S1_TSMOM
     ineligible_alignment: [AGAINST]
     vehicle: cash
-  INDEX_LEVELS:
-    class: UNPROVEN                  # D4: NIFTY 09:30 plan; nearest S5 / prior-day-break; informational until backtested
-    mapping: none
-    nearest_class: S5_ORB
-    status: UNPROVEN
-    vehicle: option_buying

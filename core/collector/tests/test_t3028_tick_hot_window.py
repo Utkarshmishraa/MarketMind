@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-pytest.importorskip("pyarrow")
+import pyarrow  # noqa: F401
 
 import shared.session
 from collector.store import ParquetStore

@@ -15,7 +15,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 RUN = ROOT / "scripts" / "wsl-run.sh"
 DROP = ROOT / "deploy" / "docker" / "wsl-cache-drop.sh"
-needs_sh = pytest.mark.skipif(os.name == "nt", reason="needs sh")
 
 TOTAL_KB = 18_000_000
 # 24 Oct 10:20 shape: most free memory in order-2/3 blocks (16/32 KB), below the order-5 reporting size
@@ -40,28 +39,24 @@ def written(vm):
     return (vm / "drop_caches").read_text().strip(), (vm / "compact_memory").read_text().strip()
 
 
-@needs_sh
 def test_stranded_free_memory_drops_slab_and_compacts(tmp_path):
     env, vm = fake_proc(tmp_path, cached_kb=700_000, buddy=FRAGMENTED)   # small page cache: the old rule did nothing
     subprocess.run(["sh", str(DROP)], env=env, check=True)
     assert written(vm) == ("3", "1")
 
 
-@needs_sh
 def test_large_page_cache_still_reclaims(tmp_path):
     env, vm = fake_proc(tmp_path, cached_kb=TOTAL_KB // 3, buddy=WHOLE)
     subprocess.run(["sh", str(DROP)], env=env, check=True)
     assert written(vm) == ("3", "1")
 
 
-@needs_sh
 def test_quiet_machine_is_left_alone(tmp_path):
     env, vm = fake_proc(tmp_path, cached_kb=700_000, buddy=WHOLE)
     subprocess.run(["sh", str(DROP)], env=env, check=True)
     assert written(vm) == ("", "")
 
 
-@needs_sh
 def test_wsl_run_reclaims_after_the_run_and_keeps_the_exit_code(tmp_path):
     env, vm = fake_proc(tmp_path, cached_kb=700_000, buddy=WHOLE)       # --always: no threshold after a run
     script = tmp_path / "s.sh"
@@ -70,7 +65,6 @@ def test_wsl_run_reclaims_after_the_run_and_keeps_the_exit_code(tmp_path):
     assert written(vm) == ("3", "1")
 
 
-@needs_sh
 def test_wsl_run_keep_cache_skips_the_reclaim(tmp_path):
     env, vm = fake_proc(tmp_path, cached_kb=700_000, buddy=WHOLE)
     script = tmp_path / "s.sh"

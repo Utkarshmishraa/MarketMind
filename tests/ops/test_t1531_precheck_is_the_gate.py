@@ -19,7 +19,6 @@ import pytest
 from gate_harness import BASH, GATE_PATH, LINUX, ROOT, fake_repo, gate_text, job_table, recording_bin
 
 GATE = gate_text()
-linux = pytest.mark.skipif(not LINUX, reason="needs bash on Linux (the gate runs in WSL)")
 START = "# ---------------------------------------------------------------- scheduler\n"
 
 
@@ -57,7 +56,6 @@ def _precheck(tmp_path: Path, area: str, gate_rc: int = 0):
     return out, calls, repo
 
 
-@linux
 @pytest.mark.parametrize("area, slots", [("python", 1), ("ops", 1), ("client", 1), ("all", 2)])
 def test_precheck_runs_the_gate_area_and_no_suite_of_its_own(tmp_path, area, slots):
     out, calls, repo = _precheck(tmp_path, area)
@@ -73,7 +71,6 @@ def test_precheck_runs_the_gate_area_and_no_suite_of_its_own(tmp_path, area, slo
     assert own == [], f"precheck runs suites of its own (they belong in the gate's job table): {own}"
 
 
-@linux
 def test_precheck_fails_with_the_gate_and_refuses_an_unknown_area(tmp_path):
     out, calls, _ = _precheck(tmp_path / "red", "python", gate_rc=1)
     assert out.returncode == 1 and "PRECHECK FAILED (python)" in out.stdout and "PASSED" not in out.stdout
@@ -86,7 +83,6 @@ def _registered_ids(tmp_path: Path) -> list[str]:
     return sorted(job_table(tmp_path, shards=8).jobs)
 
 
-@linux
 def test_every_gate_job_has_exactly_one_area_and_every_area_has_suites(tmp_path):
     # the job table itself stops (exit 2, job_table fails) when a job has no area; here: the split is the promised one
     fn = re.search(r"^area_of\(\) \{\n.*?^\}\n", GATE, re.S | re.M)
@@ -105,7 +101,6 @@ def test_every_gate_job_has_exactly_one_area_and_every_area_has_suites(tmp_path)
     assert areas["ops"] == areas["dockerctx"] == areas["winps"] == "ops"
 
 
-@linux
 def test_an_area_run_registers_only_that_areas_jobs(tmp_path):
     every = job_table(tmp_path / "all").jobs
     script = re.search(r"^area_of\(\) \{\n.*?^\}\n", GATE, re.S | re.M).group(0)
@@ -116,7 +111,6 @@ def test_an_area_run_registers_only_that_areas_jobs(tmp_path):
         assert sorted(job_table(tmp_path / area, area=area).jobs) == sorted(i for i in every if area_of[i] == area)
 
 
-@linux
 def test_an_unknown_area_or_a_job_without_area_stops_the_gate():
     bad = subprocess.run([BASH, str(GATE_PATH), "--area", "web", "HEAD"], capture_output=True, text=True, timeout=30)
     assert bad.returncode == 2 and "--area must be client, python, ops or all" in bad.stdout
@@ -142,7 +136,6 @@ def _tail(tmp_path: Path, area: str, jobs: list[tuple[str, str]]):
     return out.returncode, out.stdout + out.stderr
 
 
-@linux
 def test_a_subset_run_never_prints_the_release_verdict_and_stays_fail_closed(tmp_path):
     rc, out = _tail(tmp_path / "a", "python", [("a", 'echo "[PASS] a — 3 passed"')])
     assert rc == 0 and "GATE AREA python PASSED for fake0000" in out and "RELEASE GATE" not in out, out
@@ -152,14 +145,12 @@ def test_a_subset_run_never_prints_the_release_verdict_and_stays_fail_closed(tmp
     assert rc == 1 and "b-no-result" in out, out
 
 
-@linux
 def test_a_run_with_no_suite_fails(tmp_path):
     for area in ("all", "client"):
         rc, out = _tail(tmp_path / area, area, [])
         assert rc == 1 and "no-suites" in out and "PASSED" not in out, out
 
 
-@linux
 def test_the_full_gate_has_no_area_from_the_environment():
     # the pre-push hook runs `release-gate.sh <sha>`: only the command line selects a subset, so a stray variable in
     # the environment can never turn the release gate into a subset run (the gate's own argument handling, run)
@@ -191,7 +182,6 @@ def _pytest_roots(tmp_path: Path) -> list[str]:
             for _, d, target in job_table(tmp_path).pysuites]
 
 
-@linux
 def test_every_python_test_file_is_under_a_gate_pytest_suite(tmp_path):
     roots = _pytest_roots(tmp_path)
     assert "core/backtest/tests" in roots and "core/ideas/tests" in roots and "tests/ops" in roots, roots
@@ -215,7 +205,6 @@ def test_every_shell_and_powershell_test_is_run_by_the_gate():
     assert 'bash "$WORK/scripts/win-script-tests.sh" "$WORK" "$LOGS/windows-script-tests.log" ||' in GATE
 
 
-@linux
 def test_every_node_test_file_is_run_by_the_gate(tmp_path):
     files = _git_files()
     ops = "\n".join((ROOT / f).read_text(encoding="utf-8", errors="replace") for f in files

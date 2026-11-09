@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-fcntl = pytest.importorskip("fcntl")    # cross-process locking is POSIX (the services run in WSL)
+import fcntl    # cross-process locking is POSIX (the services run in WSL)
 
 import kite_limiter  # noqa: E402
 

@@ -59,7 +59,7 @@ def heap_gauge(service) -> dict:
         "rss_mb": _rss_mb(),
         "bar_series": cache["series"], "bars": cache["bars"],
         "bar_pending_ops": len(getattr(service.cache, "_ops", ())),
-        "slow_seen": len(service._slow_seen), "staged_seen": len(service._staged_seen),
+        "slow_seen": len(service._slow_seen),
         "prev_contexts": len(service._prev), "latencies": len(service._latencies),
         "events_memo": len(getattr(store, "_events_memo", ()) or ()),
         "liquidity_cache": len(liquidity.CACHE), "liquidity_chains": liquidity.chains_held(),

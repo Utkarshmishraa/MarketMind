@@ -1,0 +1,158 @@
+"""The parts of the Trades page's one prepared read (owner 8 Nov 2026, Trades rebuild): open positions, today and week
+totals, closed trades and the sync line, each built from what the tracker already serves (``positions`` with status
+all, the closed legs' list facts). Every figure is the tracker's; this module picks and names them, one status word per
+row, and says "not known" with the reason instead of a number it does not have. Pure functions: no I/O, no clock.
+Read-only: nothing here places, modifies or cancels an order."""
+from __future__ import annotations
+
+from datetime import date, timedelta
+from typing import Any
+
+from shared.contracts.session_date import IST
+from trades import view_lines
+from trades.personal_rules import _num, _parse
+
+# the verdict's reason -> the open row's one status word (personal_rules.verdict_for)
+VERDICT_WORDS = {"STOP": "stop hit", "STOP_HIT_RECORDED": "stop hit", "ALL_TARGETS": "targets hit",
+                 "TARGET_REACHED": "target hit", "WITHIN_RULES": "hold", "RULES_BROKEN_ADVISORY": "hold"}
+CLOSED_DAYS = 30   # the closed trades listed: the last 30 calendar days (the list facts of each leg)
+
+
+def _sign(side: Any) -> int:
+    return -1 if str(side or "").upper() == "SELL" else 1
+
+
+def _ist_day(value: Any) -> str | None:
+    at = _parse(value)
+    return at.astimezone(IST).date().isoformat() if at else None
+
+
+def now_block(item: dict) -> dict:
+    """The open row's Now: the live price in session, the last close with its time off-market (the tracker's one
+    price block, position_price); never empty: no price says why."""
+    price = item.get("price") or {}
+    ltp = _num(price.get("ltp")) if price else _num(item.get("ltp"))
+    state = str(price.get("state") or "")
+    if ltp is None:
+        return {"price": None, "at": None, "word": "not known", "help": price.get("label") or "No price read yet."}
+    word = ("last close" if state == "market closed" else "stale" if price.get("stale")
+            else state or "delayed")
+    return {"price": ltp, "at": price.get("price_at") or item.get("price_at"), "word": word,
+            "help": price.get("label") or "Price from your Kite positions read."}
+
+
+def _next_target(item: dict, ltp: float | None) -> float | None:
+    targets = [t for t in (_num(v) for v in ((item.get("levels") or {}).get("targets") or [])) if t is not None]
+    if not targets:
+        return None
+    s = _sign(item.get("side"))
+    ahead = [t for t in targets if ltp is None or s * (t - ltp) > 0]
+    return (min(ahead, key=lambda t: s * t) if ahead else targets[-1])
+
+
+def open_row(item: dict) -> dict:
+    now = now_block(item)
+    risk = item.get("risk_now") or {}
+    levels = item.get("levels") or {}
+    stop = _num(risk.get("stop"))
+    if stop is None:
+        stop = _num(levels.get("current_stop")) if _num(levels.get("current_stop")) is not None else _num(levels.get("stop"))
+    verdict = item.get("verdict") or {}
+    word = ("no stop" if stop is None else "stale" if now["word"] == "stale"
+            else VERDICT_WORDS.get(verdict.get("reason"), "hold"))
+    user = item.get("user_plan") or {}
+    plan = user.get("exit_at")
+    return {"id": item.get("id"), "name": item.get("name") or item.get("tradingsymbol"),
+            "symbol": item.get("tradingsymbol"), "exchange": item.get("exchange"), "side": item.get("side"),
+            "underlying": item.get("underlying"),
+            "product": item.get("product"), "qty": _num(item.get("quantity")), "lots": _num(item.get("lots")),
+            "entry": _num(item.get("avg_price")), "now": now, "pnl": _num(item.get("pnl")),
+            "pnl_pct": _num(item.get("pnl_pct")),
+            "pnl_help": None if _num(item.get("pnl")) is not None else "No price read yet, so no P&L.",
+            "stop": stop, "target": _next_target(item, now["price"]), "plan_exit": plan,
+            "plan": {k: user.get(k) for k in ("stop", "targets", "exit_at", "source")},   # your own plan (the form)
+            "opened_at": item.get("opened_at"), "carried": bool(item.get("carried")), "word": word,
+            # owner 9 Nov 2026: one line each, its sentence behind the ?
+            "keep": view_lines.keep(item), "alert": view_lines.latest_alert(item), "gift": view_lines.gift_leg(item),
+            "help": verdict.get("headline") or (risk.get("text") if stop is None else None)}
+
+
+def closed_row(item: dict) -> dict:
+    entry, exit_ = _num(item.get("entry_price")), _num(item.get("exit_price"))
+    net = _num(item.get("net_since_entry"))
+    pct = (round(_sign(item.get("side")) * (exit_ - entry) / entry * 100, 2)
+           if entry and exit_ is not None else None)
+    # T-2389: shares sold from your holdings are a sale, not a trade with a result to judge
+    word = ("sold from holdings" if item.get("close_kind") == "SOLD_FROM_HOLDINGS" else "not known" if net is None
+            else "won" if net > 0 else "lost" if net < 0 else "flat")
+    return {"id": item.get("id"), "rev": item.get("rev"), "name": item.get("name") or item.get("tradingsymbol"),
+            "symbol": item.get("tradingsymbol"), "side": item.get("side"), "product": item.get("product"),
+            "underlying": item.get("underlying"), "qty": _num(item.get("quantity")), "entry": entry, "exit": exit_, "net": net, "pct": pct,
+            "r": _num(item.get("r_net")) if _num(item.get("r_net")) is not None else _num(item.get("r_multiple")),
+            "entry_at": item.get("entry_at"), "exit_at": item.get("exit_at"), "day": _ist_day(item.get("exit_at")),
+            "word": word,
+            "help": None if net is not None else (item.get("net_since_entry_reason") or "Its fills were not read.")}
+
+
+def week_start(session: str) -> date:
+    """Monday of the week of ``session`` (an ISO session day from the tracker's calendar, shared.session)."""
+    day = date.fromisoformat(session)
+    return day - timedelta(days=day.weekday())
+
+
+def _tally(rows: list[dict]) -> dict:
+    nets = [r["net"] for r in rows]
+    known = [n for n in nets if n is not None]
+    return {"net": round(sum(known), 2) if known or not nets else None, "trades": len(rows),
+            "won": sum(1 for n in known if n > 0), "lost": sum(1 for n in known if n < 0),
+            "unknown": len(nets) - len(known)}
+
+
+def totals(positions: dict, closed: list[dict]) -> dict:
+    """Today (the tracker's one day net of the figures' session) and this week (the legs closed since Monday, net of
+    charges, plus what is open now). One computation, every screen shows these."""
+    day = positions.get("day") or {}
+    view = day.get("view") or {}
+    session = view.get("session") or day.get("date")
+    net = day.get("day_net") or {}
+    open_pnls = [_num(i.get("pnl")) for i in positions.get("items") or [] if str(i.get("status")).upper() == "OPEN"]
+    open_now = None if None in open_pnls else round(sum(open_pnls), 2)
+    today = {"label": view.get("words") or "Today", "is_today": view.get("is_today", True), "net": _num(net.get("value")),
+             "charges": _num(net.get("charges")), "trades": _num(day.get("trades")), "won": _num(day.get("wins")),
+             "lost": _num(day.get("losses")), "open": open_now, "word": _day_word(net),
+             "help": net.get("reason") or net.get("label")}
+    if not session:
+        return {"today": today, "week": {"state": "unreadable", "word": "could not be read",
+                                         "help": "The session of these figures is not known yet."}}
+    start = week_start(session)
+    week_rows = [r for r in closed if r.get("day") and start.isoformat() <= r["day"] <= session]
+    t = _tally(week_rows)
+    week = {"label": f"Week from {start:%a} {start.day} {start:%b}", "from": start.isoformat(), "to": session, **t,
+            "open": open_now, "word": "not known" if t["unknown"] else _money_word(t["net"]),
+            "help": (f"{t['unknown']} {'trades' if t['unknown'] > 1 else 'trade'} this week {'have' if t['unknown'] > 1 else 'has'} "
+                     "no net yet (fills not read)." if t["unknown"] else
+                     "Closed this week, after charges. Open P&L is apart.")}
+    return {"today": today, "week": week}
+
+
+def _money_word(value: float | None) -> str:
+    return "not known" if value is None else "up" if value > 0 else "down" if value < 0 else "flat"
+
+
+def _day_word(net: dict) -> str:
+    state = str(net.get("state") or "")
+    if net.get("value") is None:
+        return "not known"
+    return ("live" if state == "LIVE" else "stale" if net.get("stale") else "closed" if state == "MARKET_CLOSED"
+            else _money_word(_num(net.get("value"))))
+
+
+def sync_line(positions: dict, quote: dict | None = None) -> dict:
+    """When your Kite fills were last read and whether that read worked (the tracker's sync state)."""
+    sync = positions.get("sync") or {}
+    ok_at = sync.get("last_ok_sync_at")
+    status = sync.get("last_sync_status")
+    word = "not read yet" if not ok_at else "ok" if status == "OK" else "failing"
+    return {"at": ok_at, "word": word, "market": sync.get("market"),
+            "help": (sync.get("last_error") or "The last Kite read failed.") if status not in (None, "OK") else
+            "Your trades come from Kite automatically; Sync now reads them at once."}

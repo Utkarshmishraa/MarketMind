@@ -1,7 +1,7 @@
 """T-3148: an index card's confirmation reads its underlying's bars and previous-day levels.
 
 Live 5-6 Nov 2026: all five stored NIFTY entry blocks say 'no completed bar of the underlying' (BANKNIFTY never does): the
-staged target names NIFTY's spot "NIFTY 50" while the idea is named "NIFTY" (index_targets), and BANKNIFTY's target uses
+index target names NIFTY's spot "NIFTY 50" while the idea is named "NIFTY" (index_targets), and BANKNIFTY's target uses
 its root for both. Old code looked the token and the levels up under the idea's name. Also: an index has no slow-lane
 series, so its trend needed the earlier sessions' 5-minute bars warmed. SIMULATED bars, fixed clock, no Kite."""
 from __future__ import annotations
@@ -15,13 +15,14 @@ import pytest
 from ideas.ideas import confirmation as cf
 from ideas.ideas.index_targets import index_targets
 from ideas.ideas.series import IST, Bar
-from ideas.ideas.service import IdeasService, five_minute_start
+from ideas.ideas.bar_reads import five_minute_start
+from ideas.ideas.service import IdeasService
 from shared.contracts.kite_names import index_root
 
 DAY = date(2026, 11, 6)
 AT = datetime(2026, 11, 6, 10, 30, tzinfo=IST)
 PREV = SimpleNamespace(high=100.5, low=90.0)
-PARAMS = {"options": {"risk_free_rate": 0.0552}, "staged": {"index_targets": ["NIFTY", "BANKNIFTY"]}}
+PARAMS = {"options": {"risk_free_rate": 0.0552}, "option_levels": {"index_targets": ["NIFTY", "BANKNIFTY"]}}
 
 
 def rising(first: datetime, n: int, minutes: int) -> list[Bar]:
@@ -57,7 +58,7 @@ def configured() -> list:
 @pytest.mark.parametrize("target", configured(), ids=lambda t: t.root)
 def test_every_configured_index_card_reads_its_bars_and_levels(target):
     """Old code: NIFTY reads no bar at all and no previous-day level; the others pass."""
-    params = {**PARAMS, "staged": {"index_targets": [target.root]}}
+    params = {**PARAMS, "option_levels": {"index_targets": [target.root]}}
     fake = make_fake(target.token, target.symbol, (target.symbol, DAY))
     idea = make_idea(target.root)
     IdeasService._stamp_confirmation(fake, [idea], set(), AT, params)

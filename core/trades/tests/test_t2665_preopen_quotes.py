@@ -13,6 +13,7 @@ import httpx
 
 from shared.contracts.trades import TrackedSetup
 from trades import monitor
+from trades import personal_config
 from trades import personal_trades as pt
 from trades.personal_trades import IST, PersonalConfig
 from trades.storage import TradeRepository
@@ -41,23 +42,23 @@ def _reads(tmp_path, at: datetime) -> tuple[int, set]:
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             await monitor.poll_once(repo, client, "http://localhost:8001", now=at,
-                                    quiet=pt.quote_quiet_since(at, PersonalConfig()))
+                                    quiet=personal_config.quote_quiet_since(at, PersonalConfig()))
     asyncio.run(go())
     return len(calls), {r["state"] for r in repo.tracked_trades()}
 
 
 def test_preopen_reads_no_quote_and_keeps_the_item_active(tmp_path):
     preopen = ist("09:05")
-    assert pt.quiet_since(preopen, PersonalConfig()) is None   # prices move from the pre-open (unchanged rule)
-    assert pt.quote_quiet_since(preopen, PersonalConfig()) == preopen
+    assert personal_config.quiet_since(preopen, PersonalConfig()) is None   # prices move from the pre-open (unchanged rule)
+    assert personal_config.quote_quiet_since(preopen, PersonalConfig()) == preopen
     assert _reads(tmp_path, preopen) == (0, {"ACTIVE"})
 
 
 def test_session_still_reads_and_night_keeps_quiet_since():
-    assert pt.quote_quiet_since(ist("09:15"), PersonalConfig()) is None
-    assert pt.quote_quiet_since(ist("11:00"), PersonalConfig()) is None
+    assert personal_config.quote_quiet_since(ist("09:15"), PersonalConfig()) is None
+    assert personal_config.quote_quiet_since(ist("11:00"), PersonalConfig()) is None
     night = datetime.combine(FRI, time(2, 0), IST)
-    assert pt.quote_quiet_since(night, PersonalConfig()) == pt.quiet_since(night, PersonalConfig())
+    assert personal_config.quote_quiet_since(night, PersonalConfig()) == personal_config.quiet_since(night, PersonalConfig())
 
 
 def test_session_pass_reads_the_quote(tmp_path):

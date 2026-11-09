@@ -1,0 +1,97 @@
+// T-3273 (owner 8 Nov 2026, Backtest rebuild): the words and numbers of the Backtest page from its one prepared read
+// per tab (GET /api/ideas/backtest/view/<tab>, core/ideas/backtest_view.py). Pure: no fetch, no clock of its own;
+// every grade, figure and state is the server's. Labels and numbers on the face, one status word; a sentence only in
+// a row's "?" or its detail. A part the server could not read is said so, with its reason, never shown as empty.
+import {backtestStatus} from '@/lib/ui-core/backtest-status.js';
+import {fixed, percentOf, sentenceMoney} from '@/lib/ui-core/money.js';
+import {istClock, istDate} from '@/lib/ist-format';
+import {registerView} from '@/lib/strategy-register';
+import {familyName} from './model';
+import {GRADE_BADGE} from './my-strategy-model';
+
+const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const count = n => (num(n) === null ? '—' : fixed(n, 0));
+const GRADE_RANK = {PROVEN: 0, 'SMALL EDGE': 1, 'NO EDGE': 2};
+const PART_NAMES = {backtest: 'Nightly backtest', research: 'Research rules', register: 'Rules and live results',
+  curves: 'Equity curves', my_strategies: 'My strategies'};
+
+/** The grade badge {word, tone} of a server grade; an ungraded row is "Not tested". */
+export const gradeBadge = g => GRADE_BADGE[g] || {word: 'Not tested', tone: 'mute'};
+
+/** Tonight's run in one line: {word, tone, text, title}. The backtest's freshness is the one shared wording. */
+export function runLine(run, now = Date.now()) {
+  const bt = run?.backtest || {}, rr = run?.research || {};
+  if (!run) return {word: 'Loading', tone: 'mute', text: '', title: ''};
+  const status = backtestStatus(bt.state === 'UNAVAILABLE' && !bt.freshness ? null : bt.freshness, {now, olderRules: bt.state === 'OLDER_VERSION'});
+  const backtest = bt.finished_at ? `Backtest ${istDate(bt.finished_at)} ${istClock(bt.finished_at)}` : 'Backtest not run';
+  const research = rr.state === 'OK' ? `Research rules ${istDate(rr.built_at) || rr.session}` : 'Research rules could not be read';
+  const problems = [rr.failed ? `${rr.failed} failed` : '', rr.waiting ? `${rr.waiting} wait for the next night` : ''].filter(Boolean).join(', ');
+  const bad = status.kind === 'unavailable' || rr.state !== 'OK' || rr.failed;
+  const word = bad ? 'Check' : status.kind === 'current' && !bt.rebuilding ? 'Done' : status.kind === 'rules' ? 'Rebuilding' : 'Not current';
+  return {word, tone: word === 'Done' ? 'ok' : 'act', text: [backtest, `${research}${problems ? ` (${problems})` : ''}`].join(' · '),
+    title: [status.text, rr.state !== 'OK' ? rr.reason : ''].filter(Boolean).join('. ')};
+}
+
+/** Every part the server could not read: [{key, label, reason}] ("could not be read" with the reason). */
+export function unreadable(parts) {
+  return Object.entries(parts || {}).filter(([, p]) => p && p.state === 'UNAVAILABLE')
+    .map(([key, p]) => ({key, label: PART_NAMES[key] || key, reason: p.reason || 'no reason given'}));
+}
+
+/** One table row per family and side (long run, then recent only), then the families with no backtest: grade first,
+ *  then the after-cost result per trade (best first). */
+export function familyRows(families, runFinished = null) {
+  if (!families || !Array.isArray(families.rows)) return [];
+  const rows = families.rows.map(r => {
+    const net = num(r.expectancy_rs);
+    const grade = r.grade || {};
+    return {key: r.key, family: r.family, side: r.side, name: `${familyName(r.family)} · ${r.side}`, kind: r.kind,
+      grade: grade.grade || null, badge: gradeBadge(grade.grade), why: grade.basis || '', missing: grade.missing || [],
+      trades: count(r.trades), win: num(r.t1_rate) === null ? '—' : percentOf(r.t1_rate), net,
+      result: net === null ? '—' : sentenceMoney(net, {sign: true}), tone: net === null ? 'none' : net > 0 ? 'gain' : net < 0 ? 'loss' : 'none',
+      lastRun: (runFinished && istDate(runFinished)) || '—', raw: r};
+  }).sort((a, b) => (GRADE_RANK[a.grade] ?? 3) - (GRADE_RANK[b.grade] ?? 3) || (b.net ?? -Infinity) - (a.net ?? -Infinity) || a.name.localeCompare(b.name));
+  const untested = (families.untested || []).map(f => ({key: `${f.family}-untested`, family: f.family, side: null, name: familyName(f.family),
+    kind: 'UNTESTED', grade: null, badge: gradeBadge(null), why: f.test_status?.why || '', missing: [], trades: '—', win: '—', net: null,
+    result: '—', tone: 'none', lastRun: '—', raw: {register: f}}));
+  return [...rows, ...untested];
+}
+
+/** The equity curve of one row: cumulative after-cost rupees by month, with its words. */
+export function curveOf(curve, state) {
+  if (!Array.isArray(curve) || !curve.length) {
+    return {points: [], text: state === 'BUILDING' ? 'Being built' : state === 'UNAVAILABLE' ? 'Could not be read' : 'No trades'};
+  }
+  let total = 0;
+  const points = curve.map(m => (total += num(m.net_rupees) ?? 0));
+  const trades = curve.reduce((n, m) => n + (num(m.trades) ?? 0), 0);
+  return {points, text: `${sentenceMoney(total, {sign: true})} over ${count(trades)} trades, ${curve[0].month} to ${curve[curve.length - 1].month}`,
+    total};
+}
+
+/** The paper (live) record of a register row beside the backtest: [{key, label, backtest, live}] rows. */
+export function gapRows(row) {
+  const reg = row.raw?.register;
+  const cell = reg?.live?.headline || (reg?.live?.cells || [])[0] || null;
+  const liveWin = cell && num(cell.hit_rate) !== null ? percentOf(cell.hit_rate) : null;
+  const liveR = cell && num(cell.expectancy_r) !== null ? `${cell.expectancy_r >= 0 ? '+' : ''}${cell.expectancy_r.toFixed(2)} R` : null;
+  const n = cell ? num(cell.n) : null;
+  return [
+    {key: 'trades', label: 'Trades', backtest: row.trades, live: n === null ? '—' : count(n)},
+    {key: 'win', label: 'Win %', backtest: row.win, live: liveWin || (n !== null ? `needs ${count(cell.min_n)}` : '—')},
+    {key: 'result', label: 'A trade after costs', backtest: row.result, live: liveR || '—'},
+  ];
+}
+
+/** The register row of a family for its rules and go-live (lib/strategy-register.js registerView), or null. */
+export function registerRowOf(row) {
+  const reg = row.raw?.register;
+  return reg ? registerView({families: [reg]}).rows[0] || null : null;
+}
+
+/** The families tab's face figures: graded counts (Proven, Small edge, No edge yet). */
+export function gradeCounts(rows) {
+  const by = g => rows.filter(r => r.grade === g).length;
+  return [{key: 'proven', label: 'Proven', value: String(by('PROVEN'))}, {key: 'edge', label: 'Small edge', value: String(by('SMALL EDGE'))},
+    {key: 'none', label: 'No edge yet', value: String(by('NO EDGE'))}, {key: 'untested', label: 'Not tested', value: String(rows.filter(r => !r.grade).length)}];
+}

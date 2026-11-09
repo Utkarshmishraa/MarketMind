@@ -61,9 +61,8 @@ tiers:
     # a row with a position_id is also about a held position
 
 retired:
-  # T-905 / SSOT-04: the ONE list of retired alert types (no longer produced; stored rows are history). The Desk never
-  # shows, counts, banners or sounds them (desk-model.js RETIRED_ALERT_TYPES is checked against this list by
-  # core/tests/test_t905_alert_types.js), the Tracker labels them "retired rule" (trades/personal_trades.py via
+  # T-905 / SSOT-04: the ONE list of retired alert types (no longer produced; stored rows are history). The Tracker
+  # labels them "retired rule" (trades/personal_trades.py via
   # shared/contracts/alert_types.py), and alert_budget refuses a retired type in any tier.
   # R-083 / T-253: LIMIT_STOP_ADVISED, LIMIT_LOSS_EXIT (the rupee budget is sizing information, never a stop).
   # T-400 / T-882 / T-887 / T-890 (owner 16 Oct 2026: no personal rules): the daily budget and daily loss limit types.
@@ -97,32 +96,6 @@ signal_groups:
   # forward result. Replay of 16 stored sessions, 15 Oct - 6 Nov 2026 (one rising month): see the setting's note in settings_registry.yaml. UNCALIBRATED.
   # An invalid block costs the grouping only: every signal is then its own alert.
   window_seconds: 1800
-
-alert_filter:
-  # T-3200 (owner 7 Nov 2026: "try to filter our the alerts and make sure no duplicate contracts, no same side multiple contracts, stock options with good liquidity"; ideas/alerts/alert_filter.py).
-  # ON at level E of the ladder, owner 7 Nov 2026, picking D or E: "user can apply at 15 places-- he just need 5-10 suggestion a day with best probability of win". The lead picked E. Values: local-data/reviews/2026-11-07-system-review/alert-noise-search.txt.
-  # A filtered idea stays in the record, keeps its forward result and shows on the Desk's Why no alert list with its reason in plain words; it only does not sound or notify. Always on with it: one contract once a session, one open alert per stock and side.
-  # A fact not held fails and says it was not known (alert-quality gates fail closed). An invalid block means off: every idea sounds. Filters cut noise; they do not pick winners (the report's random-pick test). UNCALIBRATED.
-  enabled: true
-  rung: "E very strict"             # the ladder option's name: the confidence label's tier
-  # The Desk's Why no alert list states this line while the filter is on. It states the rule in plain words. Figures: backtest.tools.alert_filter_read, 7 Nov: priced, later sessions 52 calls and 0 puts, a rising stretch; every signal, unknown quote passing, all 16 sessions: 134 calls and 23 puts.
-  line: "An alert sounds only when the option is liquid (bid and ask within 3 % of their middle, open interest at least 100 lots) with at least 7 days to expiry, NIFTY has moved at least 0.2 % its way today, the stock is stronger than NIFTY and on the right side of its daily 20 EMA, and the stock's last 15-minute candle has RSI 60 or more its way and volume at least 3 x its usual for that time of day. Staged breakdowns do not alert. A stock must pass every check above; an index option skips two of them, the volume check and the stronger-than-NIFTY check, because an index has no traded volume and no move against NIFTY to read, and must still pass all the others (one alert per contract and per side, liquidity, expiry, NIFTY's move, RSI, the daily 20 EMA side). Expect mostly calls: every signal under this rule across the 16 recorded sessions counts 134 calls and 23 puts, and on the 6 later sessions, a rising stretch, the priced alerts held no put. It is not a rule against puts: a put passes only on a day NIFTY falls 0.2 % and the stock falls more."
-  pick: first                       # first | tightest, among one minute's ideas. The search's E read "tightest"; the live route decides one idea at a time, so live is first in
-  max_open_per_side: 0              # 0 = no market-wide cap
-  index_exempt: [volume_ratio, strength]   # switch names an index option skips (ideas.alerts.alert_filter.load: SWITCHES names, never a liquidity one); who is an index: shared.contracts.kite_names.index_root
-  switches:                         # name: value of ideas.alerts.alert_filter.SWITCHES; spread is required
-    spread: "half-spread <= 3 %"
-    oi: "OI >= 100 lots"
-    dte: "expiry >= 7 days"
-    nifty_side: "NIFTY today with >= 0.2 %"
-    row: "not row STAGED_BREAKDOWN"
-    rsi_candle: "RSI candle >=60"
-    strength: "stronger than NIFTY"
-    stretch: "on the right side of day EMA20"
-    volume_ratio: "volume >= 3 x usual"
-  # Volume, owner 7 Nov 2026, choosing after being told the rising bar acts as a first-5 cap: level E plus volume at least 3 x usual; the rising bar is deleted. Usual = the same 15-minute slot's mean over the last 10 earlier sessions, at least 5 (filter_facts.SymbolView); not known fails, and the quiet list says it was not known.
-  # Measured, backtest.tools.alert_filter_read 7 Nov (16 sessions, one rising month): 9.3 alerts a day, 14.6 on the 6 later sessions (every signal, an unknown quote passing at the measured 88 %; top of the range 9.8 and 15.2). Later sessions, priced alerts: My strategy first target 58 %, R +0.40, Rs +2,080 a lot, n 19; engine 24 %, R 0.00, Rs +1,098, n 33. In-sample: the value was chosen on those same sessions, and no random-pick test backed the choice; the read's own control is not better than random picks of the same size (R p 0.32 and 0.47). UNCALIBRATED.
-  # Index options, owner 7 Nov 2026, chose to exempt them: stocks stay on level E plus volume >= 3 x usual; an index option skips the two checks that cannot be read for an index (volume_ratio, and strength = stronger than NIFTY), listed in index_exempt below. Duplicate contract, one per side, liquidity and every other switch still apply to it. Measured, backtest.tools.alert_filter_read 7 Nov, index options exempt: 11.6 alerts a day, 18.2 on the later sessions; engine 30 %, R +0.10, Rs +1,542 a lot (n 37); 4 priced index alerts, too few to say. UNCALIBRATED.
 
 alert_confidence:
   # T-3200 (owner 7 Nov 2026: "range of confidence"): a label on every option idea alert: how often alerts like it reached the first target before the stop, with its interval, sample, net rupees and sessions (ideas/alerts/alert_confidence.py).
@@ -261,23 +234,3 @@ liquidity_hysteresis:
 alert_clear:
   absent_grace_seconds: 120
 
-# Desk watch (user 9 Oct 2026, live client demo): GET /api/ideas/desk/watch (ideas/desk_watch.py), shown by
-# dashboard/desk-watch.js. PRESENTATION ONLY: the NIFTY bias is context, not a signal (the staged ideas are the alert
-# source, T-409 U1); nothing here approves, sizes, orders or sounds. Every value is UNCALIBRATED (no replay fit yet).
-# An invalid block makes the bias UNAVAILABLE (never a side computed from guessed constants).
-desk_watch:
-  nifty_bias:
-    # The shown side (calls / puts / no clear side) follows the T-409 NIFTY context direction with hysteresis: a new side
-    # must be read on confirm_bars consecutive closed 5-minute buckets AND (calls / puts) the close must have moved at
-    # least band_atr x ATR(5m, 14) beyond the close where the shown side was set. 3 bars = 15 minutes, the same hold the
-    # staged engine already requires for a break (ideas.yaml staged.watch_hold_minutes: 15, fitted on 15 reference
-    # events); 1.0 ATR(5m) = one bar's average true range (Wilder 1978, design source L5), so a single noisy bar cannot
-    # flip it (T-409 design section 3, "noise floor"). A bar that fails the context's data checks breaks the run.
-    confirm_bars: 3
-    band_atr: 1.0
-    bar_minutes: 5          # the context is built on closed Kite 5-minute bars (T-361)
-  rule_contract:
-    confirm_bars: 3         # the rule's strike changes only when the staged chooser names another strike on 3 buckets
-  watchlist:
-    show_from: "08:00"      # IST; shown until ideas.yaml staged.idea_expiry; the entry window is ideas.yaml staged
-    max_rows: 12            # bounds the live-quote reads per poll

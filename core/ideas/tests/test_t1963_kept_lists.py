@@ -139,7 +139,7 @@ def test_ideas_list_answers_the_kept_body_after_an_unrelated_write_and_builds_af
                                                                                             monkeypatch):
     db = tmp_path / "orchestrator.sqlite3"
     t927.seed(db)
-    # 5 Nov: hermetic clock. In a real market session the Desk AI pre-generation (desk_ai_router.pregenerate, T-1790)
+    # 5 Nov: hermetic clock. In a real market session the (now deleted, T-3266) Desk AI pre-generation
     # looks up a new idea through IdeaStore.ideas and the counter took it for a list rebuild (the test failed only when
     # run between 09:15 and 15:40 IST). The list's own reads are what this test counts.
     import ideas.market_context as market_context

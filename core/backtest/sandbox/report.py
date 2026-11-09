@@ -42,6 +42,8 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from backtest.sandbox import lane_check
+from backtest.sandbox.words import hm as _hm
 from backtest.sandbox.run_day import IST, SANDBOX_DB, copy_database, epoch
 
 SCHEMA = "sandbox_report/1"
@@ -289,15 +291,24 @@ MY_BEST_NOTE = ("best = the highest paper net after costs of this one day among 
                 "is INSUFFICIENT_SAMPLE, so it says which worked best today, never that a strategy has an edge")
 
 
-def my_strategies_section(events: list[dict], side: dict, cfg: dict) -> dict:
-    """T-3243: every live My strategy of the run (config/my_strategies.yaml rows, family MY_<ID>): its signals (the
-    run's my_strategy_signal events, with the route's answers) and the paper outcomes of the ideas they opened, through
-    the same group() as the system families; plus the totals and the day's best by paper net. SIMULATED, paper."""
-    from backtest.sandbox.run_day import MY_STREAM
+def lane_signals(run_dir: Path, session: date) -> list[dict]:
+    """The My strategy triggers the options alert lane decided in the run (lane.jsonl), one per trigger: its first
+    decision, with ``status`` = its last decision's state (ALERTED, REFUSED, RETRY, ...)."""
+    from backtest.sandbox.lane_pass import read_lane
+    rows = [r for r in read_lane(run_dir) if r.get("source") == "my_strategy"]
+    if not rows:
+        return []
+    lane_check.trigger_ids(run_dir / SANDBOX_DB, session, rows)
+    return [{**group_[0], "status": group_[-1]["state"]} for group_ in lane_check.chains(rows).values()]
+
+
+def my_strategies_section(signals: list[dict], side: dict, cfg: dict) -> dict:
+    """Every live My strategy of the run (config/my_strategies.yaml rows, family MY_<ID>): its triggers (the options
+    alert lane's decisions, with their final states) and the paper outcomes of the ideas they opened, through the same
+    group() as the system families; plus the totals and the day's best by paper net. SIMULATED, paper."""
     from ideas.ideas import my_strategies
     settings = my_strategies.load()
     rows_by_id = {r["idea_id"]: r for r in side["paper_rows"]}
-    signals = [e for e in events if e.get("stream") == MY_STREAM]
     ideas = [i for i in side["ideas"] if my_strategies.is_mine(i["family"])]
     families = sorted({x.family for x in settings.live()} | {e["family"] for e in signals if e.get("family")}
                       | {i["family"] for i in ideas})
@@ -591,6 +602,7 @@ def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = No
         diff = compare(sim, live, manifest.get("data_gaps") or [])
         quiet = quiet_windows(live_path, run["events"], start, end)
 
+    lane = lane_block(run_dir)
     sim_counts = Counter(e["stream"] for e in run["events"])
     far = far_from_live(sum(1 for i in sim["ideas"] if i["entered"]),
                         sum(1 for i in live["ideas"] if i["entered"]) if live_path is not None else None)
@@ -605,10 +617,12 @@ def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = No
                 "guard_violations": manifest.get("guard_violations"),
                 "warnings": [*(manifest.get("warnings") or []), *([far] if far else [])]},
         "data_gaps": gap_summary(manifest.get("data_gaps") or []),
+        "option_lane": lane,
         "sim": {"basis": SIM_BASIS, "alerts": [i for i in sim["ideas"] if i["entered"]],
                 "watch_only": [i for i in sim["ideas"] if not i["entered"]],
                 "rule_check": {k: v for k, v in checks.items() if k != "by_idea"},
-                "trades": breakdown(sim, cfg), "my_strategies": my_strategies_section(run["events"], sim, cfg),
+                "trades": breakdown(sim, cfg),
+                "my_strategies": my_strategies_section(lane_signals(run_dir, session), sim, cfg),
                 "flaw_tags": {"basis": SIM_BASIS, **(sim["flaw_tags"] or {}),
                                                              "by_tag": flaw_summary(sim["ideas"])},
                 "tape": sim["tape"], "costs": sim["costs"],
@@ -625,11 +639,16 @@ def build(run_dir: Path, live_db: Path | None = None, snapshot: Path | None = No
     return report
 
 
+def lane_block(run_dir: Path) -> dict:
+    """The options alert lane's block (backtest.sandbox.lane_check); one that cannot be built says why and FAILs."""
+    try:
+        return lane_check.block(run_dir)
+    except (OSError, ValueError, KeyError) as exc:
+        return {"state": "ERROR", "result": "FAIL",
+                "fail_reasons": [f"the lane block could not be built: {type(exc).__name__}: {exc}"]}
+
+
 # ----------------------------------------------------------------------------- REPORT.md
-
-def _hm(value) -> str:
-    return datetime.fromisoformat(value).astimezone(IST).strftime("%H:%M:%S") if value else "-"
-
 
 def _rs(value) -> str:
     return "-" if value is None else f"{value:+,.2f}"
@@ -651,8 +670,8 @@ def _group_lines(title: str, groups: dict) -> list[str]:
 
 def _my_lines(my: dict) -> list[str]:
     """T-3243: the My strategies (SIMULATED) table: one row per strategy, then the totals."""
-    out = [f"## My strategies (SIMULATED, paper) - {my['strategies']} strategies, {my['totals']['signals']} signals", "",
-           "| strategy | signals | route answers | entered | hit T1 first | hit stop first | neither | open | "
+    out = [f"## My strategies (SIMULATED, paper) - {my['strategies']} strategies, {my['totals']['signals']} triggers", "",
+           "| strategy | triggers | lane decisions | entered | hit T1 first | hit stop first | neither | open | "
            "net Rs (1 lot, after costs) | per trade | sample |", "|---|---|---|---|---|---|---|---|---|---|---|"]
     for g in [*my["by_strategy"].values(), {**my["totals"], "name": "Total"}]:
         answers = ", ".join(f"{k} {v}" for k, v in g["answers"].items()) or "-"
@@ -678,6 +697,7 @@ def markdown(report: dict) -> str:
            *[f"**Warning: {w}.**\n" for w in report["run"].get("warnings") or []],
            f"## Data gaps ({gaps['state']}: {gaps['total']}{'; ' + gaps['plain'] if gaps.get('plain') else ''})", ""]
     out += [f"- {k}: {v}" for k, v in gaps["by_kind"].items()] or ["- none"]
+    out += ["", *lane_check.lines(report["option_lane"])]
     out += ["", f"## Trades, stops and targets (SIMULATED, paper)", "",
             f"{t['ideas']} ideas, {t['entered']} entered: **{t['hit_t1']} hit T1 first, {t['hit_stop']} hit the stop "
             f"first, {t['neither']} neither** (other exit), {t['open']} still open. Net after costs "
@@ -763,7 +783,8 @@ def main(argv=None) -> int:
     from ideas import alert_review, paper_ledger, paper_scores, session_outcomes  # noqa: F401
     from ideas.ideas import level_check, my_strategies, store  # noqa: F401
     from backtest import alert_check, baseline, outcomes  # noqa: F401
-    from backtest.sandbox import day_snapshot, guard
+    from backtest.sandbox import day_snapshot, guard, lane_expected, lane_pass  # noqa: F401 - the lane block
+    from ideas import tomorrow_watchlist_read, tomorrow_watchlist_result  # noqa: F401
     allowed = [p for p in (live_db, live_db and day_snapshot.ledger_path(live_db),
                            snapshot and snapshot / day_snapshot.SNAPSHOT_FILE) if p]
     guard.install(run_dir, allowed_ro_paths=allowed)

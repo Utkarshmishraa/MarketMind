@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {plainBasis, plainText} from '../components/personal/plain-basis';
+import {plainBasis, plainText} from '../lib/plain-basis';
 
 // T-1433: the Trade Tracker's internal basis labels become one plain sentence; the raw label survives only as a tooltip.
 const CODE = /[A-Z_]{6,}_V\d|risk_inputs\./;

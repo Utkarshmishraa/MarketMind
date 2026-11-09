@@ -15,12 +15,10 @@ import pytest
 import option_charges as oc
 from ideas import paper_ledger as pl
 from ideas import session_outcomes as so
-from ideas.ideas import loss_filters, paper_today
+from ideas.ideas import paper_today, trade_costs
 from ideas.ideas.lifecycle import Idea, IdeaEvent
 from ideas.ideas.messages import net_result, result_line
 from ideas.ideas.series import IST
-from ideas.ideas.staged import StrikeLiquidity, spread_key
-from ideas.ideas.service import stored_spreads
 from quote_tape import DESK_TAPE_FILE, QuoteTape, TapeReplay
 
 COSTS = oc.load_costs()
@@ -136,50 +134,28 @@ def test_finding_6_old_sessions_keep_their_own_basis():
     assert new["slippage_sides"]["exit"]["basis"] == "FRICTION_TABLE" and new["slippage"] < mid["slippage"]
 
 
-# -- finding 1: the cost filter -------------------------------------------------------------------------------------
-def share(**over) -> dict:
-    cfg = {"cost_share": {"max_pct": 7.5}}
-    args = {"at": TRIGGER, "direction": "BULLISH", "entry": 20.0, "t1": 26.0, "lot_size": 700, "market_bars": None,
-            "costs": COSTS, "symbol": "ICICIBANK26NOV1530CE", **over}
-    return loss_filters.verdicts(cfg, **args)["cost_share"]
+# -- finding 1: what a trade pays on a round trip ------------------------------------------------------------------
+SYMBOL_COST = "ICICIBANK26NOV1530CE"
 
 
-def test_the_cost_filter_reads_what_the_trade_pays_and_is_stricter_than_the_old_half_percent():
-    now = share()
-    read = now["cost_read"]
+def cost(spread_pct=None) -> tuple[float, dict]:
+    """(rupees, what they were read on) of a 1-lot round trip 20 -> 26 at the trigger (ideas.ideas.trade_costs)."""
+    return (trade_costs.round_trip_cost(20.0, 26.0, 700, COSTS, None, SYMBOL_COST, at=TRIGGER, spread_pct=spread_pct),
+            trade_costs.cost_basis(20.0, SYMBOL_COST, COSTS, TRIGGER, spread_pct))
+
+
+def test_the_cost_reads_what_the_trade_pays_and_is_more_than_the_old_half_percent():
+    rupees, read = cost()
     assert read["basis"] == "FRICTION_TABLE" and read["n"] >= 300 and read["half_spread_pct"] > 0.5 and read["table"]
-    old_half = oc.round_trip(20.0, 26.0, 700, COSTS, None, "ICICIBANK26NOV1530CE") + (20.0 + 26.0) * 0.5 / 100 * 700
-    assert now["cost_rupees"] > old_half
-    assert now["max_pct"] == 7.5
+    old_half = oc.round_trip(20.0, 26.0, 700, COSTS, None, SYMBOL_COST) + (20.0 + 26.0) * 0.5 / 100 * 700
+    assert rupees > old_half
 
 
 def test_a_live_quote_wins_over_the_table_and_is_labelled():
-    tight, wide = share(spread_pct=1.0), share(spread_pct=4.0)
-    assert tight["cost_read"] == {"basis": "LIVE_QUOTE", "spread_pct": 1.0} and tight["passed"] is True
-    assert wide["cost_read"]["basis"] == "LIVE_QUOTE" and wide["passed"] is False
-    charges = oc.round_trip(20.0, 26.0, 700, COSTS, None, "ICICIBANK26NOV1530CE")
-    assert tight["cost_rupees"] == pytest.approx(charges + (20.0 + 26.0) * 0.5 / 100 * 700, abs=0.02)
-
-
-def test_a_re_derived_activation_keeps_the_spread_it_was_judged_on():
-    seen = []
-
-    class C:
-        tradingsymbol = "ABC26NOV100CE"
-
-    def read(contract, at):
-        seen.append(at)
-        return 1.0 + len(seen)
-    liq = StrikeLiquidity(lambda c: None, live_spread=read)
-    assert liq.spread_at(C, TRIGGER) == 2.0 and liq.spread_at(C, TRIGGER) == 2.0 and len(seen) == 1
-    stored = [{"contract": {"tradingsymbol": "ABC26NOV100CE"},
-               "events": [{"at": TRIGGER.isoformat(), "detail": {loss_filters.DETAIL_KEY: {"checks": {"cost_share": {
-                   "cost_read": {"basis": "LIVE_QUOTE", "spread_pct": 3.5}}}}}},
-                          {"at": (TRIGGER + timedelta(minutes=5)).isoformat(), "detail": {loss_filters.DETAIL_KEY: {"checks": {
-                              "cost_share": {"cost_read": {"basis": "FRICTION_TABLE"}}}}}}]}]
-    kept = stored_spreads(stored)
-    assert kept[spread_key("ABC26NOV100CE", TRIGGER)] == 3.5
-    assert kept[spread_key("ABC26NOV100CE", TRIGGER + timedelta(minutes=5))] is None   # a table verdict stays a table verdict
+    (tight, tight_read), (wide, wide_read) = cost(1.0), cost(4.0)
+    assert tight_read == {"basis": "LIVE_QUOTE", "spread_pct": 1.0} and wide_read["basis"] == "LIVE_QUOTE"
+    charges = oc.round_trip(20.0, 26.0, 700, COSTS, None, SYMBOL_COST)
+    assert tight == pytest.approx(charges + (20.0 + 26.0) * 0.5 / 100 * 700, abs=0.02) and wide > tight
 
 
 # -- findings 7 and 8: stops and targets -----------------------------------------------------------------------------

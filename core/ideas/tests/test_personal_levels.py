@@ -14,7 +14,7 @@ from ideas.ideas.options import Contract
 from ideas.ideas.params import load_params
 from ideas.ideas.router import build_router
 from ideas.ideas.series import IST
-from ideas.ideas.staged import staged_levels
+from ideas.ideas.option_levels import atr_levels
 from ideas.ideas.store import IdeaStore
 
 PARAMS = load_params()
@@ -41,11 +41,11 @@ def option_req(**over) -> dict:
     return req
 
 
-def test_option_levels_reuse_staged_engine_and_label():
+def test_option_levels_reuse_the_atr_levels_and_label():
     out = lv.compute(option_req(), ctx=ctx(), spot=2159.9, spot_source="UNDERLYING_1M_CLOSE_AT_ENTRY",
                      risk=RISK, now=OPENED)
     contract = Contract("APLAPOLLO26OCT2140PE", 0, "APLAPOLLO", date(2026, 10, 27), 2140.0, "PE", 350)
-    stop, targets, vol, invalidation = staged_levels(51.0, 2159.9, contract, OPENED, 45.0, PARAMS["staged"])
+    stop, targets, vol, invalidation = atr_levels(51.0, 2159.9, contract, OPENED, 45.0, PARAMS["option_levels"])
     assert out["status"] == "AVAILABLE" and out["label"] == "Rule levels — decision support, not advice"
     assert out["stop"] == stop and out["targets"] == list(targets) and out["underlying_invalidation"] == invalidation
     assert out["config_version"] == PARAMS["config_version"] and out["inputs"]["implied_vol"] == vol
@@ -67,11 +67,10 @@ def test_trailing_moves_with_the_exit_rule_and_never_down():
     risk_r = 51.0 - stop
     trail = PARAMS["exits"]["trailing"]
     peak = 51.0 + trail["step_r"] * risk_r + 0.5
-    if peak >= targets[0]:
-        pytest.skip("configured step lands beyond T1; nothing to trail before the first target")
-    moved = lv.trailing_step(51.0, stop, targets, PARAMS["staged"], {"peak": peak}, OPENED)
+    assert peak < targets[0], "the configured trailing step lands beyond T1: this case needs a step that trails before T1"
+    moved = lv.trailing_step(51.0, stop, targets, PARAMS, {"peak": peak}, OPENED)
     assert moved["moved"] is True and moved["trailing_stop"] > stop
-    again = lv.trailing_step(51.0, stop, targets, PARAMS["staged"], {**moved["state"], "peak": peak}, OPENED)
+    again = lv.trailing_step(51.0, stop, targets, PARAMS, {**moved["state"], "peak": peak}, OPENED)
     assert again["moved"] is False and again["trailing_stop"] == moved["trailing_stop"]
 
 
@@ -299,7 +298,7 @@ def test_personal_levels_and_expiry_next_day_option_gets_same_day_premium_stop()
     # wide day (ATR 420): the old staged stop is far below the premium floor -> the floor
     out = lv.compute(req, ctx=ctx(symbol="NIFTY_50", close=22750, atr=420.0), spot=22520.0,
                      spot_source="UNDERLYING_1M_CLOSE_AT_ENTRY", risk=RISK, now=opened)
-    old = staged_levels(286.0, 22520.0, contract, opened, 420.0, PARAMS["staged"])
+    old = atr_levels(286.0, 22520.0, contract, opened, 420.0, PARAMS["option_levels"])
     assert old is not None and old[0] < floor - 20          # the old answer: a stop far wider than the floor
     assert out["status"] == "AVAILABLE" and out["horizon"] == "SAME_DAY"
     assert out["stop"] == pytest.approx(floor, abs=0.05) and out["stop"] < 286.0
@@ -309,12 +308,12 @@ def test_personal_levels_and_expiry_next_day_option_gets_same_day_premium_stop()
     # quiet day: a staged stop nearer than the floor is kept (never widened)
     quiet = lv.compute(req, ctx=ctx(symbol="NIFTY_50", close=22750, atr=210.0), spot=22690.0,
                        spot_source="UNDERLYING_1M_CLOSE_AT_ENTRY", risk=RISK, now=opened)
-    near = staged_levels(286.0, 22690.0, contract, opened, 210.0, PARAMS["staged"])
+    near = atr_levels(286.0, 22690.0, contract, opened, 210.0, PARAMS["option_levels"])
     assert near[0] > floor and quiet["stop"] == near[0]
 
 
 @pytest.mark.parametrize("expiry, same_day", [("2026-10-26", True), ("2026-10-28", True), ("2026-10-29", False)])
-def test_personal_levels_and_expiry_floor_is_the_staged_floor(expiry, same_day):
+def test_personal_levels_and_expiry_floor_is_the_option_levels_floor(expiry, same_day):
     """T-2003: fewer sessions to expiry than staged.expiry_floor (3) -> same-day levels; at the floor -> staged."""
     opened = datetime(2026, 10, 26, 10, 0, tzinfo=IST)
     contract = Contract("X", 0, "NIFTY", date.fromisoformat(expiry), 22700.0, "PE", 65)

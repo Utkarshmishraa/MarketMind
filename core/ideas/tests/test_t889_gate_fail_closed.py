@@ -31,7 +31,3 @@ def test_unreadable_config_after_advisory_keeps_advisory_routing(tmp_path, gate_
     assert screen.enforce is False and not screen.held_ideas
 
 
-@pytest.mark.parametrize("last_mode,expected", [(None, "info_only"), ("enforce", "info_only"), ("advisory", None)])
-def test_index_plan_policy_fails_closed(monkeypatch, last_mode, expected):
-    _unreadable(monkeypatch, last_mode)
-    assert backtest_gate.index_plan_policy() == expected

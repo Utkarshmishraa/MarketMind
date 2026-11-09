@@ -95,8 +95,9 @@ export async function getMarketNews({ offset = 0, limit = 60, refresh = false, w
     ...(about ? {about} : {}),
     min_sources: '1',
     offset: String(Math.max(0, Number(offset) || 0)),
-    // a read about named symbols (the News card of your positions and holdings) may hold more than one page of the feed
-    limit: String(Math.max(1, Math.min(about ? 200 : 60, Number(limit) || 60))),
+    // a read about named symbols (the News card of your positions and holdings) may hold more than one page of the feed;
+    // the News page's first read holds two (T-3268: one read on load, not one per page)
+    limit: String(Math.max(1, Math.min(about ? 200 : 120, Number(limit) || 60))),
     refresh: String(Boolean(refresh)),
   });
   const response = await tracedFetch(`/api/broker/news?${params.toString()}`, { cache: 'no-store', signal });
@@ -107,30 +108,24 @@ export async function getMarketNews({ offset = 0, limit = 60, refresh = false, w
   return data;
 }
 
-export async function getBatchOverview() {
-  return aiFetch('/operations/batches');
-}
-
-// T-216: after-close batch failures, UNAVAILABLE sources and a missing F&O ban list (read-only).
-export async function getBatchHealth() {
-  const base=orchestratorBaseUrl();
-  // Windows-mounted candle archives need a cold metadata scan on the first check; allow that
-  // read to finish instead of converting a slow local volume into a false UNAVAILABLE state.
+// T-3273: the Backtest page's one prepared read per tab (ideas/backtest_view.py); My strategies is the owner's only.
+const BACKTEST_VIEW = Object.freeze({
+  families: base => `${base}/api/ideas/backtest/view/families`,
+  'my-strategies': base => `${base}/api/ideas/backtest/view/my-strategies`,
+  'research-rules': base => `${base}/api/ideas/backtest/view/research-rules`,
+  run: base => `${base}/api/ideas/backtest/view/run`,
+});
+export async function getBacktestView(tab, {signal} = {}) {
+  const path = BACKTEST_VIEW[tab];
+  if (!path) throw new Error(`No Backtest tab ${tab}`);
   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),20000);
+  if (signal) signal.addEventListener('abort', () => controller.abort());
   try {
-    const response=await tracedFetch(`${base}/api/ideas/batch-health`,{signal:controller.signal});
-    if(!response.ok)throw new Error('ideas service batch health unavailable');
-    return response.json();
-  } finally {clearTimeout(timer);}
-}
-
-// T-1021: the nightly backtest's per-family results (read-only, from the same gate cache the ideas gate reads).
-export async function getBacktestFamilies() {
-  const base=orchestratorBaseUrl();
-  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),20000);
-  try {
-    const response=await tracedFetch(`${base}/api/ideas/backtest/families`,{signal:controller.signal});
-    if(!response.ok)throw new Error(`Backtest results unavailable (HTTP ${response.status})`);
+    const response=await tracedFetch(path(orchestratorBaseUrl()),{signal:controller.signal});
+    if(!response.ok){
+      let detail='';try{detail=(await response.json())?.detail||'';}catch{/* no body */}
+      throw new Error(typeof detail==='string'&&detail?detail:`the service answered HTTP ${response.status}`);
+    }
     return response.json();
   } finally {clearTimeout(timer);}
 }

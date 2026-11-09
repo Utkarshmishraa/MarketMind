@@ -131,7 +131,7 @@ test('T-1399 Market panel honest states: stale prices, prices not readable, mark
   await page.goto('/backtesting');
   await expect(panel(page)).toHaveAttribute('data-state', 'unreadable');
   await expect(panel(page).getByTestId('market-warn')).toHaveText('Prices not readable yet');
-  await expect(panel(page).getByTestId('market-warn')).toHaveAttribute('title', 'Index prices not readable: Kite session expired');
+  await expect(panel(page).getByTestId('market-warn')).toHaveAttribute('title', 'Index prices could not be read: Kite session expired');
 
   await page.unrouteAll({behavior: 'ignoreErrors'});
   await mockShell(page, {session: {mode: 'CLOSED', session: 'POST_MARKET', trading_day: true, opens_in_seconds: 62000}, indices: indicesBody({ageMs: 3_600_000})});

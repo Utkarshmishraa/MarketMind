@@ -40,14 +40,13 @@ async function expectClosesBothWays(page: Page, button: Locator, note: () => Loc
   await expect(note()).toHaveCount(0);
 }
 
-test('Trades "Why am I seeing this?": Esc and a click outside close it, focus returns, nothing covers it', async ({page}) => {
+test('Trades ? (What this means, owner 8 Nov 2026 rebuild): Esc and a click outside close it, focus returns, nothing covers it', async ({page}) => {
   await mockTrades(page);
   await page.clock.setFixedTime(NOW);
   await page.setViewportSize({width: 1366, height: 768});
   await page.goto('/personal-trades');
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
-  const head = page.getByTestId('trade-head');
-  const button = head.getByRole('button', {name: 'Why am I seeing this?'});
+  const button = page.getByTestId('open-row').first().getByRole('button', {name: 'What this means'});
   await expectClosesBothWays(page, button, () => page.locator('[data-popover-panel][role="note"]'), page.getByTestId('shell-brand'));
 });
 

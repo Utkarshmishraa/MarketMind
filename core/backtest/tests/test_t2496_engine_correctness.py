@@ -152,13 +152,11 @@ def test_a_stop_that_gaps_fills_at_the_open_and_the_managed_exit_uses_the_fill()
 def test_trade_rows_carry_the_fill_and_the_plan():
     contract = Contract("NIFTY26OCT25000CE~MODEL", 1, "NIFTY", date(2026, 10, 13), 25000, "CE", 65)
     bars = [bar(9, 30, 106, 110, 104, 108), bar(9, 35, 108, 112, 101, 103)]
-    row = engine._trade("MODELLED", "5minute", "NIFTY", "STAGED_BREAKOUT", "CE", date(2026, 10, 6),
+    row = engine._trade("MODELLED", "5minute", "NIFTY", "INTRADAY_44EMA_PULLBACK", "CE", date(2026, 10, 6),
                         at(2026, 10, 6, 9, 35), 100.0, 80.0, [140.0], contract, bars, FIVE, COSTS, {}, 1, {},
                         entry_order=STOP, lot_basis="DATED_LOT")
     assert (row["entry"], row["planned_entry"], row["fill_basis"]) == (106, 100.0, "GAP_OPEN")
     assert row["risk_rupees"] == round(26 * 65, 2) and row["lot_size_basis"] == "DATED_LOT"
-    assert engine.staged_order(SimpleNamespace(detail={"condition": "at"})) == MARKET
-    assert engine.staged_order(SimpleNamespace(detail={"condition": "above"})) == STOP
 
 
 # ── 4. dated fees and lot sizes ───────────────────────────────────────────────────────────────────────────────
@@ -228,31 +226,7 @@ def test_modelled_contracts_carry_the_lot_of_their_expiry():
     assert lots[date(2024, 4, 25)] == 50 and lots[date(2024, 5, 2)] == 25
 
 
-# ── staged times in backtest: shared.session anchors resolved per session (T-2500 reader) ─────────────────────
-
-def test_scoreboard_resolves_the_anchored_idea_expiry_per_session():
-    """ideas.yaml staged.idea_expiry is an anchor ('CM_CAS.close-15m'); the scoreboard passed it to
-    time.fromisoformat (ValueError). Resolved by params.staged_time for the session: 15:00 on a 15:15-close day."""
-    from backtest.tools import scoreboard
-    from ideas.ideas.params import load_params
-    day = "2026-10-22"
-    reference = {"staged_alerts": [{"id": "r1", "session": day, "symbol": "NIFTY 50", "stage": "IDEA", "time": "10:00",
-                                    "contract": {"underlying": "NIFTY", "expiry": "2026-10-27", "strike": 25000,
-                                                 "option_type": "CE"},
-                                    "published": {"entry": 100, "stop": 80, "targets": [120]}}]}
-    catalogue = [{"name": "NIFTY", "expiry": "2026-10-27", "strike": 25000, "option_type": "CE",
-                  "tradingsymbol": "NIFTY26OCT25000CE", "lot_size": 65}]
-    late = Bar(at(2026, 10, 22, 15, 5), 99, 101, 98, 100, 10)            # trades the entry only after 15:00
-
-    class Bars:
-        def get(self, symbol):
-            return [late], [late], "1minute"
-
-    staged = load_params()["staged"]
-    assert staged["idea_expiry"] == "CM_CAS.close-15m"
-    out = scoreboard.reference_trades(reference, {day}, catalogue, Bars(), staged)
-    assert out[0]["entered"] is False and out[0]["activation_source"] == "never traded at entry 10:00–15:00"
-
+# ── session-relative times in backtest: shared.session anchors resolved per session (T-2500 reader) ───────────
 
 def test_target_exit_study_risk_cutoff_moves_with_the_session_close():
     """The E1 cut-off was a literal "14:45" (30 minutes before the 15:15 close it was designed on); it is that anchor."""
@@ -263,20 +237,14 @@ def test_target_exit_study_risk_cutoff_moves_with_the_session_close():
     assert tes.after_cutoff(tes.CUTOFF_RISK, at(2026, 12, 8, 14, 50)) is False
 
 
-# ── 5 / 6. INTRADAY coverage: unverified calendar and no volume history ───────────────────────────────────────
+# ── 5 / 6. coverage: no volume history ─────────────────────────────────────────────────────────────────────────
 
 def _bars(day, volume):
     t0 = datetime(day.year, day.month, day.day, 9, 15, tzinfo=IST)
     return [Bar(t0 + timedelta(minutes=5 * i), 100, 101, 99, 100, volume) for i in range(3)]
 
 
-def test_intraday_untestable_reasons():
-    assert engine.intraday_untestable(_bars(date(2019, 6, 3), 0), date(2019, 6, 3)) == engine.NO_VOLUME_HISTORY
-    assert engine.intraday_untestable(_bars(date(2016, 11, 1), 10), date(2016, 11, 1)) == engine.UNVERIFIED_CALENDAR
-    assert engine.intraday_untestable(_bars(date(2019, 6, 3), 10), date(2019, 6, 3)) is None
-
-
-def test_index_intraday_cells_are_reported_not_testable_instead_of_zero_rows(monkeypatch):
+def test_index_44_ema_cells_are_reported_not_testable_instead_of_zero_rows(monkeypatch):
     session = date(2026, 10, 5)
     bars = _bars(session, 0)                                       # Kite index candles: volume 0
     daily = [Bar(datetime(2026, 9, 1, 9, 15, tzinfo=IST) + timedelta(days=k), 24900, 25000, 24800, 24950, 0)
@@ -295,9 +263,9 @@ def test_index_intraday_cells_are_reported_not_testable_instead_of_zero_rows(mon
     monkeypatch.setattr(engine, "daily_contexts", lambda symbol, rows: [SimpleNamespace(session=daily[-1].session,
                                                                                          atr=100)])
     monkeypatch.setattr(engine, "realised_vol", lambda rows, model: 0.25)
-    ctx = SimpleNamespace(cache=Cache(), model=MODEL, config={}, families=set(engine.INTRADAY.values()), horizon=1,
-                          costs={}, labelling={}, lots=1, rate=0.065, params={}, staged={})
+    ctx = SimpleNamespace(cache=Cache(), model=MODEL, config={}, families={engine.ema44.FAMILY}, horizon=1,
+                          costs={}, labelling={}, lots=1, rate=0.065, params={})
     sink: list = []
     assert engine.modelled_trades(ctx, "NIFTY", "5minute", lambda _: None, not_evaluated=sink) == []
     assert sink == [("MODELLED", "NIFTY", "2026-10-05", engine.NO_VOLUME_HISTORY)]
-    assert "futures" in engine.NOT_EVALUATED_REASONS[engine.NO_VOLUME_HISTORY]
+    assert "no volume" in engine.NOT_EVALUATED_REASONS[engine.NO_VOLUME_HISTORY]

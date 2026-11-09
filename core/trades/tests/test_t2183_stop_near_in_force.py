@@ -15,7 +15,7 @@ import httpx
 
 from ideas import alert_budget
 from ideas.alerts.facts import from_inbox
-from trades.personal_trades import MIA_STOP_REACHED
+from trades.personal_config import MIA_STOP_REACHED
 from trades.tests.test_t400_alerts import NOW, Up, env, gtt_stop, open_b, poll, row  # noqa: F401
 
 

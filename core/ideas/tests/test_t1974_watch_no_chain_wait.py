@@ -76,13 +76,3 @@ def test_a_failed_chain_read_held_is_never_served_without_waiting():
         assert got is not None and len(calls) == 2    # asked again and waited: no chain was held
     with clk.use(manual):
         asyncio.run(run())
-
-
-def test_the_watch_reads_its_quote_inside_a_desk_read_and_its_daily_bars_off_the_loop():
-    """The watch's quote goes through build_read and _prev_context runs in a worker thread (source contract)."""
-    import inspect
-
-    from ideas import desk_watch_router
-    src = inspect.getsource(desk_watch_router)
-    assert "with liquidity.build_read():" in src
-    assert 'ideas_service._prev_context("NIFTY 50", today) if' not in src   # old: called on the event loop

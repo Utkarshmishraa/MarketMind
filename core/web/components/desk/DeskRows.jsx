@@ -1,0 +1,44 @@
+'use client';
+// T-3266: the Desk's left menu, the one shared side menu (components/ui/SideNav + SideSection, as Trades and Charts):
+// three sections (Act now, Watch, Info), each row a label, its numbers and ONE status word; the row's one short reason is
+// behind its ? button. Every word comes from the server's Desk view (core/ideas/desk_view.py). Presentation only.
+import {useState} from 'react';
+import {SideNav, sideActive} from '@/components/ui/SideNav';
+import SideSection from '@/components/ui/SideSection';
+import {useFold} from '@/components/ui/use-viewer-prefs';
+import {numbersLine, toneOf} from './desk-view-model';
+import styles from './DeskView.module.css';
+
+export function DeskRow({row, now, selected, onSelect}) {
+  const [why, setWhy] = useState(false);
+  const whyId = `desk-why-${row.key}`;
+  return <li className={styles.item} data-testid="desk-row" data-key={row.key} data-band={row.band} data-group={row.group}>
+    <div className={styles.line}>
+      <button type="button" className={`ui-side-item ${styles.row}`} {...sideActive(selected)} onClick={() => onSelect(row.key)}>
+        <span className={styles.label}>{row.label}</span>
+        <span className={styles.status} data-tone={toneOf(row.status)} data-testid="desk-row-status">{row.status}</span>
+        <span className={styles.numbers} data-testid="desk-row-numbers">{numbersLine(row, now)}</span>
+      </button>
+      {row.why ? <button type="button" className={styles.help} aria-expanded={why} aria-controls={whyId}
+        aria-label={`Why: ${row.label}`} onClick={() => setWhy(w => !w)}>?</button> : null}
+    </div>
+    {row.why && why ? <p id={whyId} className={styles.why} data-testid="desk-row-why">{row.why}</p> : null}
+  </li>;
+}
+
+function Band({band, now, selected, onSelect}) {
+  const [open, toggle] = useFold('desk-view', band.id, band.open);
+  return <SideSection title={band.title} open={open} onToggle={toggle} count={band.rows.length} testid={`desk-band-${band.id}`}
+    rowsId={`desk-band-${band.id}-rows`} data-band={band.id}>
+    {band.rows.length ? <ul className={styles.rows}>
+      {band.rows.map(r => <DeskRow key={r.key} row={r} now={now} selected={selected === r.key} onSelect={onSelect} />)}
+    </ul> : <p className={styles.dim}>{band.id === 'act' ? 'Nothing to act on now.' : 'None.'}</p>}
+  </SideSection>;
+}
+
+export default function DeskRows({sections, now, selected, onSelect, head = null}) {
+  return <SideNav label="Desk list" testid="desk-list">
+    {head}
+    {sections.map(b => <Band key={b.id} band={b} now={now} selected={selected} onSelect={onSelect} />)}
+  </SideNav>;
+}

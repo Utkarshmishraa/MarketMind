@@ -1,0 +1,60 @@
+'use client';
+// System › Health, "is the machine fine, and can I trade?": one prepared read (GET /api/ideas/view/system/health).
+//   KPI strip   Ready to trade · Kite (good until) · Services (n of m up) · Tonight's jobs · Backups · Overall
+//   cards       act now first: Needs fixing, Trading readiness (Kite login and expiry, ban list, calendar, today's data),
+//               each service (state, slow replies, memory, data age, Restart…), data collection, slow pages, Automation,
+//               daily reliability, Safety (backups, incidents), AI, Chrome notifications
+// A part that could not be read says so with its reason. Writes only what the owner presses (the Kite login link,
+// Retry NSE fetch, the ban-list load, a restart request through its drawer). Places, modifies or cancels no order.
+import {useEffect} from 'react';
+import {PageLayout} from '@/components/ui';
+import {useSystemView} from '@/hooks/useSystemView';
+import {useServedSchedule} from '@/hooks/query-core';
+import {useShellSession} from '@/lib/shell-session';
+import {layoutPhase} from '@/lib/poll-cadence';
+import {orderedSections} from '@/lib/urgency';
+import {ChromeChip, ChromeNotifyBody} from './ChromeNotify';
+import {healthAreas, healthKpis, healthSummary} from './health-summary';
+import {readinessCards, useKiteNotice} from './ReadinessCards';
+import {OverallDetail, serviceSectionCards} from './ServiceCards';
+import {slowCard} from './SlowPages';
+import {overallKpi} from './system-screens';
+import styles from './SystemScreens.module.css';
+
+export default function HealthView() {
+  const view = useSystemView('health');
+  const notice = useKiteNotice();
+  const schedule = useServedSchedule();
+  const session = useShellSession();
+  const [board, jobs, storage] = ['board', 'jobs', 'storage'].map(view.part);
+  const summary = healthSummary({board: board.body, batch: jobs.body, storage: storage.body,
+    failed: {board: board.failed && !board.body, storage: storage.failed && !storage.body}, session, schedule});
+  const placed = !view.isPending;
+  const overall = overallKpi({board: board.body, failed: board.failed && !board.body});
+  if (board.body) overall.detail = <OverallDetail board={board.body} />;
+  const kpis = [...healthKpis(summary, placed), overall];
+  // the morning start opens /system#kite: bring the Kite row into view
+  useEffect(() => {
+    if (placed && window.location.hash === '#kite') document.getElementById('kite')?.scrollIntoView({block: 'center'});
+  }, [placed]);
+  // back from the Kite login (its notice): the Kite row is read again at once, not at the board's next build
+  useEffect(() => { if (notice) view.rebuild(['board']).catch(() => view.refetch()); }, [notice]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const onBan = () => view.rebuild(['board']).catch(() => view.refetch());
+  const slow = slowCard(board.body);
+  const cards = placed ? [
+    ...readinessCards({summary, areas: healthAreas(summary), board: board.body, onBan}),
+    ...(slow ? [{...slow, urgency: slow.urgent ? 'act' : 'info'}] : []),
+    ...serviceSectionCards({board, restarts: view.part('restarts'), collection: view.part('collection'), reliability: view.part('reliability')}),
+    {id: 'chrome-notify', title: 'Chrome notifications', urgency: 'info', chip: <ChromeChip />, body: <ChromeNotifyBody />},
+  ] : [];
+  const ordered = orderedSections('system', layoutPhase(session), cards, card => card.urgency);
+  const top = !placed ? <p className="ui-state" role="status" data-testid="health-loading">Checking every part of MarketMind…</p>
+    : view.isError ? <p className="ui-state" role="alert" data-testid="health-failed">{board.reason}</p>
+      : notice ? <p className="ui-state" role="status" data-testid="health-kite-notice">{notice}</p> : null;
+  return (
+    <main className={styles.screen} data-page="system-health" data-system-page>
+      <h1 className="ui-sr">System · Health</h1>
+      <PageLayout label="System · Health" kpis={kpis} cards={ordered} top={top} />
+    </main>
+  );
+}

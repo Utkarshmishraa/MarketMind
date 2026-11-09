@@ -214,6 +214,39 @@ try {
 
     # 6. the one deploy lock: a second deploy, rollback, hotfix or start is refused while one runs, naming it
     Reset
+    # T-3267: the watchdog's side of the same lock, on the host's Windows Python (rest_cycle.py: the rest takes it, the
+    # watchdog reads it), the interpreter mm.ps1 and the watchdog task use (.venv-win, else python on PATH)
+    $winPy = Join-Path $dockerDir '..\..\.venv-win\Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $winPy)) { $winPy = (Get-Command python -ErrorAction SilentlyContinue).Source }
+    Check "the host's Windows Python is found ($winPy)" ([bool]$winPy)
+    $smokeDir = Join-Path $ld 'deploy-smoke'
+    $probe = Join-Path $tmp 'lock_probe.py'
+    Set-Content -LiteralPath $probe -Encoding ascii -Value @'
+import importlib.util, json, sys, time
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("rest_cycle_t3267", sys.argv[1])
+rc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rc)
+smoke = Path(sys.argv[2])
+if sys.argv[3] == "hold":
+    lock = rc.acquire_deploy_lock(smoke, "rest", "2026-10-30")
+    Path(sys.argv[4]).write_text("ok", encoding="ascii")
+    time.sleep(60)
+else:
+    out = {"holder": rc.deploy_lock(smoke), "stale": rc.deploy_lock_state(smoke)["stale"], "busy": "", "took": False}
+    try:
+        rc.acquire_deploy_lock(smoke, "rest", "2026-10-30", wait_s=1).close()
+        out["took"] = True
+    except rc.DeployLockBusy as busy:
+        out["busy"] = str(busy)
+    print(json.dumps(out))
+'@
+    $restCycle = Join-Path $dockerDir 'rest_cycle.py'
+    function Read-PyLock {
+        if (-not $winPy) { return [pscustomobject]@{ holder = 'no Windows Python'; stale = $null; busy = ''; took = $false } }
+        $o = (& $winPy $probe $restCycle $smokeDir 'read' 2>&1 | Out-String)
+        try { return ($o | ConvertFrom-Json) } catch { return [pscustomobject]@{ holder = "unreadable: $o"; stale = $null; busy = ''; took = $false } }
+    }
     $lockFile = (Resolve-Path (Join-Path $dockerDir 'DesiredStack.ps1')).Path
     $ready = Join-Path $tmp 'holder.ready'
     $holder = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
@@ -225,6 +258,9 @@ try {
         try { $null = Enter-MmDeployLock -LocalData $ld -Action 'rollback' -Sha 'bbbb2222' } catch { $msg = $_.Exception.Message }
         Check "a second caller is refused, naming the holder ($msg)" ($msg -like 'T-2442: another deploy is running (deploy aaaa1111 (process*' -and $msg -like "*'rollback' was not started*")
         Check 'the holder is readable while it holds the lock' ((Get-MmDeployLockHolder -LocalData $ld) -like 'deploy aaaa1111*')
+        $py = Read-PyLock
+        Check "the watchdog's Python sees the PowerShell deploy's lock, alive ($($py.holder))" ("$($py.holder)" -like 'deploy aaaa1111 (process *' -and $py.stale -eq $false)
+        Check "the rest's Python lock is refused while that deploy holds it ($($py.busy))" ("$($py.busy)" -like 'deploy aaaa1111*' -and -not $py.took)
         $realPs = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'   # not the stub above
         $head = ((& git -C (Join-Path $dockerDir '..\..') rev-parse HEAD) | Out-String).Trim()
         foreach ($cmd in @(@('deploy', $head), @('rollback', $head, 'web'), @('start-desired'), @('deploy', 'collector', $head))) {
@@ -238,6 +274,19 @@ try {
         $holder.WaitForExit()
     }
     Check 'a holder that died leaves no lock (its handle closed with it)' ((Get-MmDeployLockHolder -LocalData $ld) -eq '')
+    $py = Read-PyLock
+    Check "the watchdog's Python sees no lock either, and the rest takes it ($($py.holder)$($py.busy))" ("$($py.holder)" -eq '' -and $py.took)
+    # the rest holding the lock (Python) refuses a PowerShell deploy, naming the rest
+    $pyReady = Join-Path $tmp 'py-holder.ready'
+    $pyHolder = $null
+    if ($winPy) { $pyHolder = Start-Process $winPy -PassThru -WindowStyle Hidden -ArgumentList @("`"$probe`"", "`"$restCycle`"", "`"$smokeDir`"", 'hold', "`"$pyReady`"") }
+    try {
+        $deadline = (Get-Date).AddSeconds(30)
+        while ($pyHolder -and -not (Test-Path -LiteralPath $pyReady) -and (Get-Date) -lt $deadline -and -not $pyHolder.HasExited) { Start-Sleep -Milliseconds 100 }
+        $msg = ''
+        try { $l = Enter-MmDeployLock -LocalData $ld -Action 'deploy' -Sha 'eeee5555' -WaitSeconds 1; $l.Dispose(); $msg = 'TOOK' } catch { $msg = $_.Exception.Message }
+        Check "a PowerShell deploy is refused while the rest's Python holds the lock ($msg)" ($msg -like 'T-2442: another deploy is running (rest 2026-10-30*')
+    } finally { if ($pyHolder) { if (-not $pyHolder.HasExited) { $pyHolder.Kill() }; $pyHolder.WaitForExit() } }
     $l = Enter-MmDeployLock -LocalData $ld -Action 'deploy' -Sha 'cccc3333'
     Check 'the next caller takes the lock' ($null -ne $l)
     $l.Dispose()

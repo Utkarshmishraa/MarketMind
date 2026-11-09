@@ -4,17 +4,15 @@
 import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';
 import {exactMoney, fixed, moveText, percentOf, roundHalfUp, signedNumber} from '../lib/ui-core/money.js';
-import {addDays, dayLabel, expiryWords, sessionStep, squareOffOf, tradingSessions} from '../lib/market-calendar.js';
+import {addDays, dayLabel, expiryWords, sessionStep, tradingSessions} from '../lib/market-calendar.js';
 import {closingAuctionNote, phaseOf} from '../lib/session-phase.js';
 import * as kiteWords from '../lib/kite-state.js';
 import {kiteItem} from '../lib/readiness.js';
 import {servedReadiness} from './support/served-readiness.js';
-import {accountCash} from '../lib/account-cash.js';
 import {monitorSymbols, storiesAbout, storySymbols} from '../lib/story-match.js';
 import {banListState} from '../lib/ban-list.js';
 import {candleSession} from '../lib/market-day.js';
 import {chainWalls, wallsSummary} from '../lib/option-context.js';
-import {dayNetView} from '../lib/personal-trades.js';
 import {kiteChip} from '../components/shell/market-panel.js';
 import {kiteTabView} from '../components/settings/model.js';
 
@@ -34,10 +32,6 @@ describe('M5 one number format: half up and binary-safe, the true minus sign', (
     expect(moveText(-1.1)).toBe('▼ −1.10%');
     expect(percentOf(0.523)).toBe('52%');
     expect(fixed(null)).toBe('—');
-  });
-  it('Desk Review uses them: the actual R of an exit rounds half up with the true minus sign', () => {
-    const lines = review.outcomeExitLines({exit_reason: 'T1', r_multiple: 1.005, net_rupees_1_lot: -625.4});
-    expect(lines[0].v).toBe('T1 · +1.01 R · ₹ −625 after costs');
   });
 });
 
@@ -98,17 +92,6 @@ describe('M1 / T-2514 one Kite state behind the header, Health and Kite and acco
   });
 });
 
-describe('M14 one account cash reader', () => {
-  it('reads the risk budget and the risk-day account block alike', () => {
-    const budget = {live_cash: null, capital: {live_cash: 41250, live_cash_as_of: '2026-10-08T04:00:00Z', base: 50000, as_of: '2026-10-08T03:46:00Z', opening_balance: 52000}};
-    expect(accountCash(budget)).toMatchObject({cash: 41250, cashAsOf: '2026-10-08T04:00:00Z', base: 50000, baseAsOf: '2026-10-08T03:46:00Z', openingBalance: 52000});
-    expect(accountCash({live_cash: '41250', live_cash_as_of: 'X'})).toMatchObject({cash: 41250, cashAsOf: 'X'});
-    expect(accountCash({unavailable: 'Kite margins not read'})).toMatchObject({cash: null, cashReason: 'Kite margins not read'});
-    expect(accountCash({unavailable: {live_cash: 'no login'}}).cashReason).toBe('no login');
-    expect(accountCash(null)).toMatchObject({read: false, cash: null});
-  });
-});
-
 describe('M10 one story-to-symbol matcher', () => {
   it('matches mapped stories and raw feed items the same way', () => {
     const raw = {title: 'a', tickers: ['tcs', {symbol: 'INFY'}, {ticker: 'bad symbol!'}]};
@@ -154,10 +137,6 @@ describe('M9 one walls reader', () => {
 });
 
 describe('M6 / M7 one day block and one levels reader', () => {
-  it('dayNetView carries the Tracker day block counts (the Dashboard no longer recounts wins from rows)', () => {
-    expect(dayNetView({wins: 2, losses: 1, trades: 3, unrealised: -40, day_net: {value: 10}})).toMatchObject({wins: 2, losses: 1, trades: 3, unrealised: -40});
-    expect(dayNetView(null)).toMatchObject({wins: null, trades: null});
-  });
   it('positionLevels reads the stop in force and keeps your GTT for reference', () => {
     const r = {side: 'BUY', level_sources: {in_force: {stop: 95, source: 'USER_PLAN'}, mia: {stop: 92, targets: [125]}, yours: {gtt_stop: 85}}};
     expect(levels.positionLevels(r)).toMatchObject({stop: 95, source: 'USER_PLAN', targets: [125], yoursText: 'your GTT SL 85.00', unavailable: false});
@@ -184,17 +163,5 @@ describe('expiry words and square-off time (market-calendar)', () => {
     // Mon, expiry Tue
     expect(expiryWords({known: true, isExpiryDay: false, sessionsLeft: 2, todayOpen: true, calendarDaysLeft: 1, label: 'Tue 3 Nov'}))
       .toBe('Expires tomorrow · Tue 3 Nov');
-  });
-  it("uses the served regular-day time, and on a special session only the day's own cited time", () => {
-    const regular = {facts: {misFo: '15:20'}, schedule: {session_days: {special: {}}}};
-    expect(squareOffOf(regular, '2026-11-02', 'OPTION')).toEqual({time: '15:20', special: null});
-    expect(squareOffOf({facts: {}}, '2026-11-02', 'OPTION').time).toBe(null);
-    const muhurat = {name: 'Muhurat'};
-    const cited = {schedule: {session_days: {special: {'2026-11-08': muhurat}}}, facts: {misFo: '15:20', misToday: {
-      day: '2026-11-08', special: true, fo: '19:05', cas_stocks: '19:00', non_cas_stocks: '18:55', evidence: [{title: 'Zerodha notice'}]}}};
-    expect(squareOffOf(cited, '2026-11-08', 'FUTURE')).toMatchObject({time: '19:05', special: muhurat});
-    expect(squareOffOf(cited, '2026-11-08', 'EQUITY')).toMatchObject({time: null});        // stock times disagree
-    const unpublished = {schedule: cited.schedule, facts: {misFo: '15:20'}};
-    expect(squareOffOf(unpublished, '2026-11-08', 'OPTION')).toMatchObject({time: null, special: muhurat});   // never the regular time
   });
 });

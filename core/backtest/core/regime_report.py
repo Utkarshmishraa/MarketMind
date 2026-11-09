@@ -22,7 +22,7 @@ that have LOSS_FILTER rows. Cycle-2 re-entries after a filtered cycle 1 are not 
 
 Regime source:
 * ``intraday`` (default): ``ideas.ideas.regime.classify_regime`` on NIFTY 5-minute candles, the live pass's
-  classifier, through ``backtest.staged_replay.intraday_regimes`` on the backtest cache's own NIFTY 5-minute bars
+  classifier, through ``intraday_regimes`` on the backtest cache's own NIFTY 5-minute bars
   under the data root (T-2272; breadth is not cached: INSUFFICIENT, a REPLAY approximation), at the last completed 5-minute bar closed by the trade's entry time (the previous session's last bar
   before 09:20); mapped to the gate vocabulary by ``ideas.regime_vocab``. Labels with no trend equivalent
   (volatility, uncertain, event risk) and entries without NIFTY 5-minute bars are ``unknown``. No classified bar at
@@ -51,7 +51,7 @@ LAYERS = ("MODELLED|5minute", "MODELLED|minute", "REAL_OPTION|minute", "EQUITY|1
 CURRENT, OLD = "all three filters (in force)", "old rule (no loss filters)"
 TOO_FEW = "too few to judge"
 LOSS_FILTER = "LOSS_FILTER"
-FILTER_NAMES = ("market_agrees", "cost_share", "late_cutoff")   # == ideas.ideas.loss_filters.NAMES
+FILTER_NAMES = ("market_agrees", "cost_share", "late_cutoff")   # the loss filters stored ideas were judged by
 LOOKBACK_DAYS = 4   # calendar days before a session whose last bars give the regime of an entry before 09:20
 
 
@@ -82,9 +82,9 @@ def rule_sets(trades: list[dict], cf: list[dict]) -> dict[str, list[dict]]:
 
 
 def live_canonical(native: str | None) -> str:
-    """A live MarketRegime value in the gate vocabulary (ideas.regime_vocab, through staged_replay)."""
-    from backtest.staged_replay import regime_alignment
-    label = regime_alignment({}, native)[0] if native else None
+    """A live MarketRegime value in the gate vocabulary (ideas.regime_vocab)."""
+    from ideas import regime_vocab
+    label = regime_vocab.to_canonical(native)["canonical"] if native else None
     return label if label in REGIMES else "unknown"
 
 
@@ -113,7 +113,6 @@ class IntradayRegime:
 def intraday_regime(rows: Iterable[dict], five_minute: list) -> IntradayRegime:
     """The live classifier's labels on ``five_minute`` (NIFTY 5-minute bars) for every session of ``rows`` (and the
     days before, for entries before 09:20)."""
-    from backtest.staged_replay import intraday_regimes
     wanted: set[date] = set()
     for row in rows:
         day = date.fromisoformat(str(row["session"]))
@@ -121,6 +120,37 @@ def intraday_regime(rows: Iterable[dict], five_minute: list) -> IntradayRegime:
     print(f"classifying NIFTY 5-minute regimes for {len(wanted)} calendar days ...", file=sys.stderr, flush=True)
     labels = intraday_regimes(sorted(wanted), five_minute=five_minute)
     return IntradayRegime(pair for series in labels.values() for pair in series)
+
+
+def intraday_regimes(sessions: list[date], five_minute: list, warmup: int = 260) -> dict[str, list[tuple[datetime, str]]]:
+    """T-1354 replay: the live regime classifier (ideas.ideas.regime.classify_regime on ideas.indicators
+    compute_snapshot of NIFTY 5-minute candles, as the live pass) at every completed 5-minute bar of ``sessions``, on
+    ``five_minute`` (NIFTY 5-minute bars, T-2272: the backtest's own cache). {session: [(bar close time, MarketRegime
+    value)]}. Breadth is not recorded in the cache, so it is INSUFFICIENT here (the live snapshot also used breadth):
+    a REPLAY approximation."""
+    from ideas.candles import Candle
+    from ideas.indicators import compute_snapshot
+    from ideas.ideas.regime import classify_regime
+    from ideas.ideas.series import IST
+    candles = [Candle(b.ts.astimezone(timezone.utc), (b.ts + timedelta(minutes=5)).astimezone(timezone.utc),
+                      b.open, b.high, b.low, b.close, int(b.volume), True, "5m")
+               for b in sorted(five_minute, key=lambda b: b.ts)]
+    wanted = {d.isoformat() for d in sessions}
+    out: dict[str, list[tuple[datetime, str]]] = {d: [] for d in sorted(wanted)}
+    for index, candle in enumerate(candles):
+        day = candle.open_time.astimezone(IST).date().isoformat()
+        if day not in wanted:
+            continue
+        prefix = candles[max(0, index + 1 - warmup):index + 1]
+        session = [c for c in prefix if c.open_time.astimezone(IST).date().isoformat() == day]
+        tech = compute_snapshot(prefix, "NIFTY", session_candles=session)
+        if tech is None:
+            continue
+        regime = classify_regime(tech.close, tech.ema_20, tech.ema_50, tech.ema_200, tech.supertrend_direction,
+                                 tech.supertrend_crossover, tech.rsi, tech.vwap, tech.atr, tech.atr_pct,
+                                 timestamp=candle.close_time)
+        out[day].append((candle.close_time, regime.regime.value))
+    return out
 
 
 def scored(rows: Iterable[dict]) -> list[dict]:

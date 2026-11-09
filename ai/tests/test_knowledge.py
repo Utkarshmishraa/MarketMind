@@ -175,8 +175,7 @@ def _bm25_corpus(monkeypatch):
 
 @pytest.mark.parametrize("as_of", [None, "2026-10-05T00:00:00Z"])
 def test_search_ranks_by_bm25_not_recency_live_and_point_in_time(corpus, as_of):
-    if not rag._FTS_ENABLED:
-        pytest.skip("SQLite without FTS5")
+    assert rag._FTS_ENABLED, "this SQLite has no FTS5 (the ai image's and the WSL runner's both have it)"
     _bm25_corpus(corpus)
     result = rag.search_knowledge("what is the lot size for options", source_type="evaluation", as_of=as_of)
     ids = [item["documentId"] for item in result["results"]]
@@ -196,8 +195,7 @@ def test_search_ranks_by_bm25_not_recency_live_and_point_in_time(corpus, as_of):
 @pytest.mark.parametrize("as_of", [None, "2026-10-05T00:00:00Z"])
 def test_rare_terms_beat_common_word_overlap(corpus, as_of):
     # Before T-194 every FTS hit got the same score and word overlap (incl. "how/is/the") decided.
-    if not rag._FTS_ENABLED:
-        pytest.skip("SQLite without FTS5")
+    assert rag._FTS_ENABLED, "this SQLite has no FTS5 (the ai image's and the WSL runner's both have it)"
     _doc(corpus, "relevant", "2026-10-01T08:00:00+00:00", "Expiry calendar",
          "Expiry calendar dates come from Kite instruments.", "2026-10-01T07:00:00Z")
     _doc(corpus, "noise", "2026-10-02T08:00:00+00:00", "Data notes",
@@ -209,8 +207,7 @@ def test_rare_terms_beat_common_word_overlap(corpus, as_of):
 
 
 def test_point_in_time_bm25_still_excludes_later_documents(corpus):
-    if not rag._FTS_ENABLED:
-        pytest.skip("SQLite without FTS5")
+    assert rag._FTS_ENABLED, "this SQLite has no FTS5 (the ai image's and the WSL runner's both have it)"
     _bm25_corpus(corpus)
     ids = [r["documentId"] for r in rag.search_knowledge(
         "lot size options", source_type="evaluation", as_of="2026-10-02T00:00:00Z")["results"]]
@@ -225,8 +222,7 @@ def test_fts_match_query_and_bm25_normalization():
 
 
 def test_url_or_date_only_hits_do_not_outrank_text_hits(corpus):
-    if not rag._FTS_ENABLED:
-        pytest.skip("SQLite without FTS5")
+    assert rag._FTS_ENABLED, "this SQLite has no FTS5 (the ai image's and the WSL runner's both have it)"
     corpus.setattr(rag, "_now_iso", lambda: "2026-10-01T08:00:00+00:00")
     rag.ingest_document(source_type="evaluation", source_key="text", title="Expiry calendar",
                         body="Weekly expiry dates come from Kite instruments.", source_name="SIMULATED")

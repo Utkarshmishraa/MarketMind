@@ -5,38 +5,18 @@
 // SIMULATED rows and payloads.
 import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';
-import {familyRows, recentOnlyRows} from '../components/backtesting/families-board';
+import {boundText} from '../components/backtesting/evidence-model';
 
 const require = createRequire(import.meta.url);
-const M = require('../lib/desk-logic/desk-model.js');
 
 const WORDS = 'Modelled option prices: an upper bound (recorded prices lost ₹180 more per trade, likely ₹94 to ₹261)';
 const BOUND = {state: 'UPPER_BOUND', text: WORDS};
 
 describe('T-2997 modelled figures are labelled an upper bound', () => {
-  it('Backtest board: the modelled row carries the words, the real-price row none', () => {
-    const rows = familyRows({families: [
-      {family: 'STAGED_BREAKOUT', side: 'CE', trades: 600, expectancy_rs: 40, certification: 'NOT_CERTIFIED', upper_bound: BOUND},
-      {family: 'INTRADAY_BREAKOUT', side: 'CE', trades: 80, expectancy_rs: 20, certification: 'NOT_CERTIFIED', upper_bound: null}]});
-    const by = Object.fromEntries(rows.map(r => [r.family, r]));
-    expect(by.STAGED_BREAKOUT.bound).toBe(WORDS);
-    expect(by.INTRADAY_BREAKOUT.bound).toBeNull();
-    const recent = recentOnlyRows({recent_only_families: [{family: 'INTRADAY_BREAKDOWN', side: 'PE', trades: 162, sessions: 15,
-      expectancy_rs: 60, certification: 'NOT_CERTIFIED', upper_bound: BOUND}]});
-    expect(recent[0].bound).toBe(WORDS);
-  });
-  it('Desk: the Past results chip says upper bound and its tip gives the benchmark', () => {
-    const item = {payload: {family: 'STAGED_BREAKOUT', backtest_gate: {expectancy: 120, n: 400, as_of: '2026-11-04', upper_bound: BOUND}}};
-    const p = M.pastResults(item);
-    expect(p.text).toBe('Past results +₹120/lot after costs · 400 trades · to Wed 4 Nov · modelled prices, an upper bound');
-    expect(p.tip).toContain(WORDS);
-    expect(p.bound).toBe(WORDS);
-    expect(M.backtestHoldLine({payload: {backtest_hold: {figures: {family: 'STAGED_BREAKOUT', n: 400, t1_rate: 0.4,
-      break_even_t1_rate: 0.5, expectancy: -50, stressed_expectancy: -90, as_of: '2026-11-04', upper_bound: BOUND}}}})).toContain(` · ${WORDS}`);
-  });
-  it('Desk: a real-price figure has no upper-bound words', () => {
-    const p = M.pastResults({payload: {backtest_gate: {expectancy: 120, n: 400, as_of: '2026-11-04', upper_bound: null}}});
-    expect(p.text).not.toMatch(/upper bound/);
-    expect(p.bound).toBeNull();
+  it('Backtest family detail: the modelled row carries the words, the real-price row none', () => {
+    // T-3273: a family's detail shows the server's words of its row (long run or recent only), the same reader
+    expect(boundText({family: 'STAGED_BREAKOUT', side: 'CE', upper_bound: BOUND})).toBe(WORDS);
+    expect(boundText({family: 'INTRADAY_BREAKOUT', side: 'CE', upper_bound: null})).toBeNull();
+    expect(boundText({family: 'INTRADAY_BREAKDOWN', side: 'PE', basis: 'RECENT_ONLY', upper_bound: BOUND})).toBe(WORDS);
   });
 });

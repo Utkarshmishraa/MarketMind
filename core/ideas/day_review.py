@@ -526,9 +526,10 @@ def _ledger_rows(ledger, session: str) -> tuple[dict[str, dict] | None, str | No
     return rows, built_at
 
 
-def _in_own_process(fn, *args):
+def in_own_process(fn, *args):
     """T-2891: ``fn(*args)`` in one short-lived process of its own, so a long read of files holds this service's GIL (and
-    with it the event loop and the passes) for nothing. ``fn`` and its arguments are picklable; a failure raises."""
+    with it the event loop and the passes) for nothing. ``fn`` and its arguments are picklable; a failure raises. Also
+    the Backtest page's equity curves (T-3273, ideas/backtest_view.py)."""
     with ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn")) as pool:
         return pool.submit(fn, *args).result()
 
@@ -539,7 +540,7 @@ def bar_sources(symbols: list, session: date) -> dict:
     build behind it 0.1-0.3 s): the 150 underlyings' bar sources (each a 5-minute and a 1-minute series tail, the gzip
     partitions read whole) were rebuilt every time the body's 60 s window ran out, although for a reviewed session
     they change only when the backtest cache or the recording is written. Same answer; config_cache.memo_by_stat.
-    T-2891: the build runs in a process of its own (_in_own_process). A process that cannot start or fails is logged and
+    T-2891: the build runs in a process of its own (in_own_process). A process that cannot start or fails is logged and
     the read answers from this thread, as before."""
     from backtest.core import data_root, load_config, recorded
     from config_cache import memo_by_stat
@@ -551,7 +552,7 @@ def bar_sources(symbols: list, session: date) -> dict:
 
     def build() -> dict:
         try:
-            return _in_own_process(recorded.session_sources, list(names), session, config)
+            return in_own_process(recorded.session_sources, list(names), session, config)
         except (OSError, RuntimeError, ValueError, TypeError, AttributeError, pickle.PicklingError, BrokenExecutor) as exc:
             _log.warning("day_review_bar_sources_own_process_failed error=%s", type(exc).__name__)
             return recorded.session_sources(list(names), session, config)

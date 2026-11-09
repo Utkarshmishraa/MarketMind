@@ -133,10 +133,10 @@ def test_roll_up_clip_rule_readable():
 @pytest.mark.parametrize("minute,bar5", [((9, 15), (9, 15)), ((9, 19), (9, 15)), ((9, 20), (9, 20)),
                                          ((11, 27), (11, 25)), ((15, 14), (15, 10)), ((14, 22), (14, 20))])
 def test_single_minute_gap_gates_its_five_minute_bar_golden(tmp_path, minute, bar5):
-    pytest.importorskip("pyarrow")
-    pytest.importorskip("polars")
-    pytest.importorskip("duckdb")
-    pytest.importorskip("numba")
+    import pyarrow  # noqa: F401
+    import polars  # noqa: F401
+    import duckdb  # noqa: F401
+    import numba  # noqa: F401
     from collector import service
     from collector.collector import GapEvent
     from collector.tests.test_service import at, make_engine

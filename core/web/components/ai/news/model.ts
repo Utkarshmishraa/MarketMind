@@ -8,9 +8,12 @@ import {istClock, istDate, istDateKey, istDateTime, timestampAge} from '@/lib/is
 import {safeHttpUrl} from '@/lib/safe-url';
 import type {NewsPageBody, NewsStory} from '@/hooks/useNews';
 
-export const NEWS_PAGE_SIZE = 60;   // the server's largest page (lib/api-client getMarketNews clamps to 60)
-/** T-3099: the page opens with two pages of its tab's stories (a full screen of cards); "Load more" adds the next. */
-export const FIRST_OFFSETS: readonly number[] = [0, NEWS_PAGE_SIZE];
+export const NEWS_PAGE_SIZE = 60;   // one "Load more" page
+/** T-3268: the page opens with ONE read of two pages' worth of its tab's stories (a full screen of cards; the server
+ *  pages the AI service itself, lib/api-client getMarketNews allows 120); "Load more" adds 60 at a time after it. */
+export const FIRST_PAGE_SIZE = 2 * NEWS_PAGE_SIZE;
+export const FIRST_OFFSETS: readonly number[] = [0];
+export const pageLimit = (offset: number): number => (offset === 0 ? FIRST_PAGE_SIZE : NEWS_PAGE_SIZE);
 export const WINDOWS = [
   {hours: 72, label: 'Recent · 3 days'},
   {hours: 168, label: '7 days · includes older context'},

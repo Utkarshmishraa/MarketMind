@@ -41,7 +41,7 @@ def at(day: date, hh: int, mm: int = 0, ss: int = 0) -> datetime:
 
 # ------------------------------------------------------------------------------------------------ ban-list slots
 def test_ban_list_slots_fetch_on_trading_days_and_skip_closed_days(monkeypatch):
-    ban = pytest.importorskip("market_events.ban_retry")
+    from market_events import ban_retry as ban
     monkeypatch.delenv("MARKET_EVENTS_BAN_PUSH_URL", raising=False)
     config = {"sources": {"nse_fo_ban": {"evening_cutoff_ist": "16:00"}}}
     trading = mm_policy.session_reader(CONF).may_be_session   # G9: the one session reader
@@ -91,7 +91,8 @@ def test_session_engine_boundaries_before_the_closing_auction(hh, mm, expected):
 
 # ------------------------------------------------------------------------------------------------ picks board
 def picks_mod():
-    return pytest.importorskip("ideas.ideas.picks")
+    from ideas.ideas import picks
+    return picks
 
 
 def test_picks_board_reranks_exactly_at_each_configured_time(tmp_path):
@@ -167,7 +168,7 @@ def test_picks_service_forms_no_board_on_an_nse_holiday(tmp_path):
 
 # ------------------------------------------------------------------------------------------------ ideas worker calendar
 def last_completed(now: datetime) -> date:
-    svc = pytest.importorskip("ideas.ideas.service")
+    from ideas.ideas import service as svc
     from ideas.session import MarketSessionEngine
     return svc.IdeasService.last_completed_session(types.SimpleNamespace(sessions=MarketSessionEngine()), now)
 
@@ -189,8 +190,8 @@ def test_ideas_worker_last_completed_session(now, expected):
 
 # ------------------------------------------------------------------------------------------------ batches (after-close jobs)
 def test_after_close_batches_become_due_at_their_time_and_never_on_closed_days():
-    runner_mod = pytest.importorskip("jobs.runner")
-    jobs = pytest.importorskip("jobs.jobs")
+    from jobs import runner as runner_mod
+    from jobs import jobs
     settings = jobs.load_settings()
     runner = runner_mod.Runner(settings)
     assert settings.jobs, "no batch jobs configured"
@@ -213,9 +214,8 @@ def test_after_close_batches_become_due_at_their_time_and_never_on_closed_days()
 
 # ------------------------------------------------------------------------------------------------ signal engine session + scanner
 def engine_mod():
-    for name in ("pyarrow", "polars", "duckdb", "numba"):
-        pytest.importorskip(name)
-    return pytest.importorskip("collector.service")
+    from collector import service
+    return service
 
 
 def engine_calendar() -> dict:
@@ -311,7 +311,7 @@ def test_engine_session_loop_late_launch_starts_the_session_at_once_and_after_id
     ("pre_cas", 15, 29, True), ("pre_cas", 15, 30, False),   # pre-CAS era: F&O 09:15-15:30, end-exclusive
     ("weekend", 11, 0, False), ("holiday", 11, 0, False)])
 def test_insight_snapshot_recorder_gate(day, hh, mm, expected):
-    chain = pytest.importorskip("market_data.chain")
+    from market_data import chain
     when = PRE_CAS_TRADING if day == "pre_cas" else DAYS[day]
     assert chain.market_session(at(when, hh, mm))["is_market_open"] is expected
 
@@ -320,7 +320,7 @@ def test_insight_snapshot_recorder_gate(day, hh, mm, expected):
 def test_opening_quiet_window_is_off_now_that_the_owner_rule_is_removed():
     # T-874 (owner 16 Oct: no personal rules): the opening no-trade window (and the alert quiet window that followed it)
     # is removed, so no time of day is quiet
-    ab = pytest.importorskip("ideas.alert_budget")
+    from ideas import alert_budget as ab
     cfg = ab.load_config()
     risk = yaml.safe_load((ROOT / "core" / "config" / "risk.yaml").read_text(encoding="utf-8"))
     assert "session_rules" not in risk and cfg["opening_quiet_minutes"] == 0

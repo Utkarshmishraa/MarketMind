@@ -1,5 +1,5 @@
 'use client';
-// T-397 Connection → Zerodha Kite, in three steps (trader review must-fixes 2, 3 and 4; should-fixes on the key hint,
+// Connection → Zerodha Kite, in three steps (trader review must-fixes 2, 3 and 4; should-fixes on the key hint,
 // probe causes, disconnect wording and the new-key warning).
 //   1 Save the API key and secret: the secret is a password field, cleared after saving and never echoed.
 //   2 Open Kite login: Kite returns to the callback, which completes the connection. The request token is never shown,
@@ -17,14 +17,14 @@ import styles from './Settings.module.css';
 export const KITE_TEXT = {
   newKeyWarning: 'Saving a new key and secret ends the current session.',
   disconnect: 'Ends the API session and keeps the key and secret; prices and fills stop until step 2.',
-  disconnectConfirm: 'Disconnect Kite? This ends the API session and keeps the key and secret. Prices, quotes and fills stop until you log in again (step 2).',
+  disconnectConfirm: 'Disconnect Kite? Key and secret stay; prices and fills stop until you log in (step 2).',
   noToken: 'The request token is never shown, kept in the address bar or pasted (it lives only a few minutes).',
 };
 
-/** The redirect URL sentences (the Kite help drawer; T-2532: the step shows the URL and Copy only). */
+/** The redirect URL sentences (the Kite help drawer; the step shows the URL and Copy only). */
 export const redirectText = redirect => [
-  `Redirect URL from this machine's configuration (${redirect?.source || 'not set'}); it must match your Kite app's redirect URL exactly.`,
-  ...(redirect?.url ? [] : [`Set the Kite redirect address on this PC (setting ${redirect?.key || 'MIA_KITE_REDIRECT_URL'}, client environment or /etc/mia/mia.conf) to the redirect URL registered on your Kite app${redirect?.problem ? ` (${redirect.problem})` : ''}. A mismatch makes Kite refuse the login.`]),
+  `Redirect URL on this PC: ${redirect?.url ? 'set' : 'not set'} · must match your Kite app exactly`,
+  ...(redirect?.url ? [] : [`Set this PC’s redirect URL to your Kite app’s${redirect?.problem ? ` (${redirect.problem})` : ''} · a mismatch blocks login`]),
 ];
 
 export function RedirectUrl({redirect, onCopied}) {
@@ -74,7 +74,7 @@ export function DiagnosticsTable({result, status}) {
 }
 
 /** The PC's Kite section (System › Kite and accounts). `state` = kiteTabView(...); `status` = the server's status body
- * (or null). T-2507: no cash line here (cash and the money needed per lot are the Desk Size card's, design 8.1). */
+ * (or null). no cash line here (cash and the money needed per lot are the Desk Size card's, design 8.1). */
 export function KiteConnection({state, status, redirect, onChanged, initialDiag = null}) {
   const [form, setForm] = useState({apiKey: '', apiSecret: ''});
   const [busy, setBusy] = useState('');
@@ -115,9 +115,7 @@ export function KiteConnection({state, status, redirect, onChanged, initialDiag 
     <section className={`${styles.root} ${styles.card}`} aria-labelledby="kite-h">
       <h2 id="kite-h" className={styles.h2}>
         Zerodha Kite connection <Tag tone={state.tone}>{state.tag}</Tag>
-        <Why>Kite gives one session per API key; the live machine owns it, and a login on the development PC logs it out.
-          MarketMind reads only (a read-only tool allowlist; order tools are excluded). Static-IP registration under SEBI&apos;s
-          retail-API framework concerns order APIs: not needed here (no order tools), UNVERIFIED against the circular.</Why>
+        <Why>One session per API key: the live PC owns it · read-only, no order tools · static IP: order APIs only (not checked)</Why>
       </h2>
       <GlanceRows scope="kite" label="Kite session" rows={kiteRows(state, status)} />
 
@@ -172,7 +170,7 @@ export function KiteConnection({state, status, redirect, onChanged, initialDiag 
 
 const LEVEL = {ok: 'info', info: 'info', act: 'watch', crit: 'act'};
 
-/** T-2532: the session facts as glance rows (session, API key, user, when a login ends); each opens its sentence. */
+/** the session facts as glance rows (session, API key, user, when a login ends); each opens its sentence. */
 export function kiteRows(state, status) {
   const hint = String(status?.apiKeyHint || '').replace(/[…·.]+$/u, '');
   return [
@@ -185,14 +183,14 @@ export function kiteRows(state, status) {
   ];
 }
 
-/** T-2532: the Kite card's drawer (its title): every sentence the steps no longer carry on their face. */
+/** the Kite card's drawer (its title): every sentence the steps no longer carry on their face. */
 export function KiteHelp({redirect}) {
   return <div className={styles.stack} data-testid="kite-help">
     <p className={styles.note}>Step 1, API key and secret: from developers.kite.trade. Saved on this machine only; the secret is never shown again. {KITE_TEXT.newKeyWarning}</p>
     {redirectText(redirect).map(line => <p key={line} className={styles.note}>{line}</p>)}
     <p className={styles.note}>Step 2, log in on Kite: opens the Kite login; Kite returns to this PC and the connection completes. {KITE_TEXT.noToken}</p>
     <p className={styles.note}>On a development PC never log in: step 2 is hidden there. A login there logs the live machine out.</p>
-    <p className={styles.note}>Step 3, the permission checks: profile, margins, quote, LTP and historical candles are probed read-only.</p>
+    <p className={styles.note}>Step 3, read-only checks: profile, margins, quote, LTP, historical candles.</p>
     <p className={styles.note}>Disconnect: {KITE_TEXT.disconnect} Asks to confirm.</p>
   </div>;
 }

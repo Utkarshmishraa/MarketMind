@@ -1,0 +1,87 @@
+"""Stage 1: what the lane watches this session (owner 8 Nov 2026).
+
+* The evening watchlist for the session (ideas/tomorrow_watchlist_read: the picks and their levels): a CE above the
+  previous day's high, a PE below its low, on the sides the pick names.
+* The index roots of ``option_lane.index_roots`` (NIFTY, BANKNIFTY), both sides, on the previous session's high and low
+  (a pick of the list on the same root and side keeps the list's level).
+* The live My strategies (my_strategies.load().live()): their candles are judged by my_strategies.scan in fire.py.
+
+A row carries its grade as a label only (the pick's research stage, the strategy's grade): nothing here filters on it.
+Pure: the caller passes the list body, the index rows and the previous session's high and low.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from ideas import tomorrow_watchlist_result as result
+from ideas.tomorrow_watchlist_read import KEY_TO_ROOT
+
+SIDE_OF_WAY = {"up": "CE", "down": "PE"}
+WATCHLIST, INDEX = "watchlist", "index"
+# the family of a level row: the evening list's own names (ideas/tomorrow_watchlist.LEVEL_FAMILY), so the list's
+# record of what fired matches the lane's ideas
+INDEX_FAMILY = {"CE": "STAGED_BREAKOUT", "PE": "STAGED_BREAKDOWN"}
+
+
+@dataclass(frozen=True)
+class Row:
+    root: str            # the option root (NIFTY, BANKNIFTY, a stock)
+    token: int           # the underlying's instrument token (its 1-minute bars)
+    side: str            # CE | PE
+    family: str
+    level: float         # the previous day's high (CE) or low (PE): the candle close must be beyond it
+    grade: str           # a label only
+    source: str          # WATCHLIST | INDEX
+
+
+def _grade(pick_type: dict) -> str:
+    evidence = pick_type.get("evidence") if isinstance(pick_type.get("evidence"), dict) else {}
+    return str(evidence.get("label") or evidence.get("stage") or "Not graded")
+
+
+def pick_rows(body: dict | None, session: str, tokens: dict[str, int], index_tokens: dict[str, int]) -> list[Row]:
+    """The option rows of the evening list built for ``session`` (a list for another session gives none). A stock
+    needs its token in the catalogue; an index root its row in ``index_tokens``."""
+    if not isinstance(body, dict) or body.get("target_session") != session:
+        return []
+    out: list[Row] = []
+    for pick in body.get("picks") or []:
+        if not isinstance(pick, dict):
+            continue
+        root = KEY_TO_ROOT.get(str(pick.get("daily_key") or "")) or str(pick.get("symbol") or "").upper()
+        token = index_tokens.get(root) if root in index_tokens else tokens.get(root)
+        if not root or token is None:
+            continue
+        types = [t for t in pick.get("types") or [] if isinstance(t, dict) and t.get("level") is not None
+                 and str(t.get("kind")) == "OPTION"]
+        for way in result.ways(pick):
+            chosen = next((t for t in types if result.direction(t) == way), None)
+            if chosen is None:
+                continue
+            out.append(Row(root, int(token), SIDE_OF_WAY[way], str(chosen["family"]), float(chosen["level"]),
+                           _grade(chosen), WATCHLIST))
+    return out
+
+
+def index_rows(index_tokens: dict[str, int], prev: dict[str, tuple[float, float]], have: set[tuple[str, str]]) -> list[Row]:
+    """Both sides of every index root with a previous-session (high, low) in ``prev``, unless the list already holds
+    that root and side (``have``)."""
+    out: list[Row] = []
+    for root, token in index_tokens.items():
+        levels = prev.get(root)
+        if levels is None:
+            continue
+        high, low = levels
+        for side, level in (("CE", high), ("PE", low)):
+            if (root, side) not in have:
+                out.append(Row(root, int(token), side, INDEX_FAMILY[side], float(level), "Not graded", INDEX))
+    return out
+
+
+def build(body: dict | None, session: str, tokens: dict[str, int], index_tokens: dict[str, int],
+          prev: dict[str, tuple[float, float]], roots: tuple[str, ...]) -> list[Row]:
+    """Every level row of the session: the list's picks, then the configured index ``roots`` it does not already name
+    (``index_tokens``: every index root the catalogue can quote, for an index pick too)."""
+    picks = pick_rows(body, session, tokens, index_tokens)
+    watched = {r: t for r, t in index_tokens.items() if r in roots}
+    return picks + index_rows(watched, prev, {(r.root, r.side) for r in picks})

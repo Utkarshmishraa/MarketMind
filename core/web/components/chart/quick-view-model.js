@@ -10,8 +10,9 @@ import {ideaIsLive, ideaLevelsFor} from '@/lib/chart-history';
 import {ageChip} from '@/lib/ui-core/age.js';
 import {isoText} from '@/lib/ui-core/fact-format.js';
 import {istDateKey, istDateWeekday} from '@/lib/ist-format.js';
-import {contractLabel, HISTORY_EXCHANGES, tradeLines} from './model';
-import {positionPriceStatus} from '../personal/live-prices';
+import { contractLabel, HISTORY_EXCHANGES } from './model';
+import { tradeLines } from './trade-marks';
+import {positionPriceStatus} from '@/lib/live-prices';
 
 import {num, str, toMs} from './quick-contract';
 

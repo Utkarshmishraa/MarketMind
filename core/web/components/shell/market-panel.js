@@ -77,7 +77,7 @@ export function kiteChip(status, now, phase) {
     if (status?.operationsPending && !status?.operationsError) return {text: 'Kite …', short: 'Kite …', full: 'Reading the Kite status', tone: 'info'};
     return {text: 'Kite not known', short: 'Kite unsure', full: 'The Kite status could not be read (the readiness answer did not arrive)', tone: 'act'};
   }
-  if (k.state === 'dev') return {text: 'Dev PC', short: 'Dev PC', full: `Dev PC, no Kite. ${k.words}: Kite is never logged in here (one login per key would log the live PC out)`, tone: 'info'};
+  if (k.state === 'dev') return {text: 'Dev PC', short: 'Dev PC', full: `Dev PC, no Kite · ${k.words} · never logged in here (it would log the live PC out)`, tone: 'info'};
   if (k.state === 'connected') {
     return {text: `Kite OK until ${KITE_TOKEN.expiresAt}`, short: 'Kite OK', full: `Logged in; good until ${kiteValidUntil(now)} (Kite ends every login then)`, tone: 'ok'};
   }
@@ -143,12 +143,12 @@ export function indicesView(status, now, phase) {
   if (!body && status?.indicesError) {
     state = 'unreadable';
     warn = 'Prices not readable yet';
-    warnTitle = `Index prices not readable: ${status.indicesError}`;
+    warnTitle = `Index prices could not be read: ${status.indicesError}`;
   } else if (!body) state = 'loading';
   else if (status?.indicesError) {
     state = 'stale';
     warn = `Prices not readable since ${istClock(status.indicesAt) || '?'}`;
-    warnTitle = `Index prices not readable since ${istClock(status.indicesAt) || '?'} (${status.indicesError}): the last values are shown greyed`;
+    warnTitle = `Index prices could not be read since ${istClock(status.indicesAt) || '?'} (${status.indicesError}) · last values greyed`;
   } else if (closed) state = 'closed';
   else if (list.some((r) => r.ageState === 'stale')) {
     state = 'stale';

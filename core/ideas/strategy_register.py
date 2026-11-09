@@ -35,19 +35,15 @@ order, an approval, a gate or a size.
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import os
 from pathlib import Path
 from typing import Any, Callable
 
-from fastapi import APIRouter
-
 from config_cache import load_yaml
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the data folders
 from ideas.backtest_summary import certification_of
-from ideas.http_perf import off_loop_json
 
 _log = logging.getLogger(__name__)
 MIA = Path(__file__).resolve().parents[1]
@@ -88,19 +84,12 @@ def _get(tree: Any, dotted: str) -> Any:
 
 # T-3100: why a family's backtest covers the recent sessions only, and what would lift it to the long run (the owner's step
 # is the data; config/backtest.yaml engine.fo_membership and engine.equity.point_in_time_universe say the same).
-_FO_HISTORY = ("the backtest counts a stock session only when that day's F&O list is known: monthly NSE lists from 1 Oct "
-               "2025 (a join or exit can be up to a month off), daily ones from 14 Oct 2026; an index has no volume for "
-               "these rules",
-               "Optional, your call: monthly NSE F&O bhavcopy files before Oct 2025 would reach the development sessions")
 _CM_HISTORY = ("the backtest counts a stock session only when that day's stock universe is known: from 1 Oct 2025 it is "
                "built from our stored day candles (stocks still held today, delisted ones unseen, so it never certifies), "
                "the NIFTY Total Market list from mid-October 2026",
                "Optional, your call: NSE CM bhavcopy files in the backtest data folder cm_bhavcopy would give the full "
                "universe and the long run")
-RECENT_ONLY_WHY = {"INTRADAY_BREAKOUT": _FO_HISTORY, "INTRADAY_BREAKDOWN": _FO_HISTORY,
-                   "BREAKOUT": _CM_HISTORY, "PULLBACK": _CM_HISTORY}
-NO_ENGINE_WHY = {"INDEX_LEVELS": "The NIFTY 09:30 plan has no replay engine, so it cannot be backtested; it stays an "
-                                 "information-only plan, never a take-or-skip idea"}
+RECENT_ONLY_WHY = {"BREAKOUT": _CM_HISTORY, "PULLBACK": _CM_HISTORY}
 LONG_RUN, RECENT, WAITING, NO_TRADES, NO_ENGINE, WATCH_ONLY, SWITCHED_OFF = (
     "LONG_RUN", "RECENT_ONLY", "WAITING_REBUILD", "NO_TRADES", "NO_ENGINE", "WATCHED_ONLY", "SWITCHED_OFF")
 
@@ -152,7 +141,7 @@ def test_status(family: str, kind: str, stage: str, reason: str, btb: dict, shad
         return {"state": NO_TRADES, "short": "Tested, no trades", "why": "The last backtest run gave this type no trade.",
                 "next": "The reasons per session are in the backtest's coverage report.", "next_short": "Look at coverage", "owner": None}
     return {"state": NO_ENGINE, "short": "Cannot be tested yet",
-            "why": NO_ENGINE_WHY.get(family, "It is not part of the nightly backtest."),
+            "why": "It is not part of the nightly backtest.",
             "next": "A replay engine has to be built first.", "next_short": "Needs building", "owner": None}
 
 
@@ -576,30 +565,20 @@ def build(config_dir: Path | None = None, *, scores: Callable[[], dict] | None =
             "note": "Information only: never a gate, an approval, a size or an order."}
 
 
-def build_router(trading_db: "str | Path", idea_store=None, config_dir: Path | None = None) -> APIRouter:
-    from ideas import backtest_summary, family_evidence, paper_scores
+def compute(trading_db: "str | Path", idea_store=None, summary: dict | None = None, config_dir: Path | None = None) -> dict:
+    """T-3273: the register over the Backtest page's kept answer ``summary`` (long-run and recent-only rows, so the
+    page's tabs say the same) and the idea types' stages from the one ladder (T-3075), as the prepared Backtest view
+    (ideas/backtest_view.py) builds it after a change of its inputs."""
+    from ideas import family_evidence, paper_scores
+    from ideas.ideas import card_readiness, type_lifecycle
     from ideas.paper_ledger import PaperLedger, ledger_path
     from ideas.settings_overview import load_registry
-    router = APIRouter()
     ledger = PaperLedger(ledger_path(trading_db))
 
-    def type_stages(summary: dict) -> list[dict]:
-        # T-3075: the one ladder (type_lifecycle, the Backtest page's stages) on the same kept backtest answer
-        from ideas.ideas import card_readiness, type_lifecycle
+    def type_stages() -> list[dict]:
         return type_lifecycle.stages(type_lifecycle.families_of(summary), card_readiness.type_records(trading_db),
                                      type_lifecycle.rule())
-
-    def compute(summary: dict) -> dict:
-        return build(config_dir, scores=lambda: paper_scores.scores_view(ledger), backtest=lambda: summary,
-                     registry=load_registry, evidence=family_evidence.build,
-                     observed=lambda: observed_counts(idea_store.connect if idea_store is not None else None),
-                     research=lambda: research_counts(research_ledger_path(config_dir)),
-                     stages=lambda: type_stages(summary))
-
-    @router.get("/api/ideas/strategy-register")
-    @off_loop_json   # T-2677: the body is encoded off the event loop
-    async def strategy_register():
-        # T-3100: the Backtest page's one kept answer (long-run and recent-only rows), so both pages say the same
-        return await asyncio.to_thread(compute, await backtest_summary.kept_page_summary())
-
-    return router
+    return build(config_dir, scores=lambda: paper_scores.scores_view(ledger), backtest=lambda: summary,
+                 registry=load_registry, evidence=family_evidence.build,
+                 observed=lambda: observed_counts(idea_store.connect if idea_store is not None else None),
+                 research=lambda: research_counts(research_ledger_path(config_dir)), stages=type_stages)

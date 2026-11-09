@@ -267,10 +267,10 @@ describe('fact registry (lib/fact-homes.json)', () => {
   });
   it('covers every fact of design sections 3 and 8.1', () => {
     const must = ['index-price', 'index-day', 'session-state', 'kite-state', 'data-freshness', 'open-risk', 'trade-risk', 'net-today',
-      'room-today', 'cash', 'ideas-ready', 'idea-levels', 'trade-levels', 'open-alerts', 'alert-history', 'option-walls', 'news-stories',
-      'nifty-plan', 'against-plan', 'events', 'sectors-movers', 'backtest-families', 'past-results', 'strategies-register', 'services',
+      'ideas-ready', 'idea-levels', 'trade-levels', 'open-alerts', 'alert-history', 'option-walls', 'news-stories',
+      'events', 'sectors-movers', 'backtest-families', 'past-results', 'strategies-register', 'services',
       'jobs', 'ban-list-load', 'storage', 'ai-state', 'evening-notes', 'readiness', 'previous-day-range', 'chart-high-low', 'idea-outcomes',
-      'paper-results', 'strike-context', 'kite-login', 'service-restart'];
+      'paper-results', 'kite-login', 'service-restart'];   // T-3266: room-today and strike-context went with the old Desk; nifty-plan with the Dashboard card
     expect(FACTS.map(f => f.id)).toEqual(expect.arrayContaining(must));
   });
   it('points every computed fact at a function its module defines', () => {
@@ -288,8 +288,8 @@ describe('fact registry (lib/fact-homes.json)', () => {
 
 // T-2509 W: a fact computed on the server names its backend function; the web module is only its reader
 describe('server-computed facts (T-2509: one computation, on the server)', () => {
-  const SERVED = ['readiness', 'readiness-checks', 'kite-health', 'ban-list-health', 'data-freshness', 'room-today',
-    'idea-type-results', 'losing-types'];   // T-993 parts 3 and 5: both computed by core/trades/analytics.py
+  const SERVED = ['readiness', 'readiness-checks', 'kite-health', 'ban-list-health', 'data-freshness',
+    'net-today', 'kite-check'];   // owner 8 Nov 2026: the Trades totals and the check against Kite, the trades service's
   it('name an existing backend module and the function that computes them', () => {
     for (const id of SERVED) {
       const f = FACTS.find(x => x.id === id)!;
@@ -344,7 +344,7 @@ export const RETIRED_COPIES: Array<[string, string, string]> = [
   ['components/dashboard/model.js', 'breadthView', 'M13: lib/market-day.js breadthView'],
   ['components/dashboard/model.js', 'fromOpen', 'M13: lib/market-day.js fromOpen'],
   ['components/chart/chart-kpis.js', 'sessionOf', 'M13: lib/market-day.js candleSession'],
-  ['components/chart/LiveChartView.jsx', 'sessionFacts', 'M13: lib/market-day.js candleSession'],
+  ['components/chart/ChartsView.jsx', 'sessionFacts', 'M13: lib/market-day.js candleSession'],
   ['lib/desk-logic/desk-rows.js', 'positionLevels', 'M7: lib/position-levels.js positionLevels'],
   ['lib/item-levels.js', 'levelsOfItem', 'M7: lib/position-levels.js levelsOfItem'],
   ['components/market-insight/model.js', 'wallsSummary', 'M9: lib/option-context.js wallsSummary on chainWalls'],
@@ -456,18 +456,15 @@ async function kpiStrips(): Promise<Record<string, Array<{label: string}>>> {
   const out: Record<string, Array<{label: string}>> = {};
   const {dashboardKpis} = await import('../components/dashboard/template.js');
   out['/dashboard'] = dashboardKpis({});
-  const {deskKpis} = await import('../components/desk/desk-kpis.js');
-  out['/orchestrator'] = deskKpis({lanes: []}, {}, Date.parse('2026-10-30T10:00:00+05:30'));
-  const {tradesKpis} = await import('../components/personal/trades-kpis.jsx');
-  out['/personal-trades'] = tradesKpis({day: null, strip: null, lanes: null, ctx: {}, riskDay: null, loading: true});
+  const {totalsKpis} = await import('../lib/trade-totals.js');
+  out['/personal-trades'] = totalsKpis(null, {loading: true});
   const {holdingsKpis} = await import('../components/portfolio/holdings-template.jsx');
   out['/portfolio'] = holdingsKpis({});
   const {optionsKpis} = await import('../components/market-insight/options-model.js');
   out['/market-insight'] = optionsKpis({symbol: 'NIFTY', oiQuery: {}});
   const {chartKpis} = await import('../components/chart/chart-kpis.js');
   out['/chart'] = chartKpis({d: {}, view: {}, staleSeconds: 60});
-  const {familyKpis} = await import('../components/backtesting/backtest-screens.js');
-  out['/backtesting'] = familyKpis({families: null});
+  // T-3273: the Backtest page has no KPI strip (its one table is the answer; tonight's run is one header line)
   const {paperKpis} = await import('../components/paper-ledger/paper-board.js');
   out['/paper-ledger'] = paperKpis({live: null, replay: null});
   const {healthKpis, healthSummary} = await import('../components/system/health-summary.js');
@@ -590,7 +587,7 @@ describe('clear at a glance: KPI strips and card faces', () => {
     const {dashboardKpis} = await import('../components/dashboard/template.js');
     const strips = await kpiStrips();
     for (const code of [...served, 'NEVER_SENT', 'CHOPPY']) {
-      const trend = marketTrend({session_plan: {bias: {value: code, as_of: '2026-10-30T09:00:00+05:30', stale: false,
+      const trend = marketTrend({morning_brief: {bias: {value: code, as_of: '2026-10-30T09:00:00+05:30', stale: false,
         reason: code === 'UNAVAILABLE' ? 'no regime label in the snapshot' : undefined}}}, Date.parse('2026-10-30T10:00:00+05:30'));
       strips[`/dashboard (trend ${code})`] = dashboardKpis({trend}).filter(k => k.id === 'trend');
     }

@@ -8,8 +8,7 @@ disagree". The idea store (the owner of idea state, ``IdeaStore.save_ideas``) is
   fact (the new one on its entry evidence and alert text, the older one on the idea read);
 * the rule itself is the owner's decision (changes to alert rules are approve-first) and ships OFF:
   ``config/ideas.yaml direction_arbiter.rule`` = ``off`` (default) | ``withdraw_older`` (withdraw the older side while it
-  is still PENDING / APPROACHING, labelled; an ACTIVE older side is never withdrawn) | ``hold_newer`` (the newer side's
-  entries are shown as information, not approvable, while the older side is live).
+  is still PENDING / APPROACHING, labelled; an ACTIVE older side is never withdrawn).
 Replay comparison for the owner: docs/reviews/2026-10/t1353-direction-arbiter.md (backtest/tools/direction_rules_study.py).
 """
 from __future__ import annotations
@@ -20,7 +19,7 @@ _log = logging.getLogger(__name__)   # routed to the central Operations collecto
 
 BULLISH, BEARISH = 1, -1
 WORD = {BULLISH: "bullish", BEARISH: "bearish"}
-RULES = ("off", "withdraw_older", "hold_newer")
+RULES = ("off", "withdraw_older")
 DEFAULTS = {"rule": "off"}
 # An idea on the other side counts as live from its post until it ends; a watchlist (WATCH / WATCH_ONLY) is not an idea.
 LIVE_STATUSES = ("PENDING", "APPROACHING", "ACTIVE")
@@ -30,7 +29,7 @@ POST_TYPES = ("IDEA", "NEW_IDEA")
 # APPROACHING at the close) when 1220 PE posted its IDEA at 12:53.
 SINCE_TYPES = ("APPROACHING", "IDEA", "NEW_IDEA")
 CONFLICT_KEY = "direction_conflict"
-WITHDRAWN_OLDER, HELD_NEWER, LABEL_ONLY = "WITHDREW_OLDER", "HELD_NEWER", "LABEL_ONLY"
+WITHDRAWN_OLDER, LABEL_ONLY = "WITHDREW_OLDER", "LABEL_ONLY"
 WITHDRAW_REASON = "an opposite-direction idea on the same underlying posted (direction arbiter, T-1353)"
 
 
@@ -72,16 +71,14 @@ def settings(params: dict | None = None) -> dict:
 def fact(new_word: str, other_word: str, other_label: str, other_hhmm: str | None, new_hhmm: str | None,
          action: str) -> str:
     """Plain conflict text carried by the newer idea."""
-    after = {WITHDRAWN_OLDER: " The older idea was withdrawn (direction arbiter rule).",
-             HELD_NEWER: " This idea is shown as information only while the other is live (direction arbiter rule)."}
+    after = {WITHDRAWN_OLDER: " The older idea was withdrawn (direction arbiter rule)."}
     return (f"CONFLICT: a {other_word} on the same stock ({other_label}) is live since {other_hhmm or '?'}; "
             f"this {new_word} posted at {new_hhmm or '?'}. The two disagree.{after.get(action, '')}")
 
 
 def older_fact(row: dict, hhmm: str | None) -> str:
     """Plain conflict text the older idea carries on the idea read."""
-    after = {WITHDRAWN_OLDER: " This idea was withdrawn (direction arbiter rule).",
-             HELD_NEWER: " The newer idea is shown as information only (direction arbiter rule)."}
+    after = {WITHDRAWN_OLDER: " This idea was withdrawn (direction arbiter rule)."}
     return (f"CONFLICT: a {row['idea_side']} on the same stock ({row['idea_label']}) posted at {hhmm or '?'}; "
             f"the two disagree.{after.get(row['action'], '')}")
 

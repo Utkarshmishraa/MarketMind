@@ -23,13 +23,13 @@ BUDGET = json.loads((Path(__file__).resolve().parents[2] / "config" / "ui" / "pe
 API_P95_MS = BUDGET["apiP95Ms"]["ideas"]
 DESK_REFRESH_MS = BUDGET["pages"]["desk"]["refreshP95Ms"]
 API = "/api/ideas"
-# The Desk's load reads (desk-sources.js SOURCES + the shell's alerts view; T-1645: the React Desk), each read once per poll.
+# The Desk page's reads (T-3266: its one prepared view) and the shell's beside it, each read once per poll; the Charts
+# Desk list's monitor view and lists ride along as the other heavy ideas reads of a page load.
 DESK_READS = [
-    f"{API}/monitor?mode=live&view=desk", f"{API}/monitor?mode=live&view=alerts", f"{API}/picks",
-    f"{API}/observed-signals", f"{API}/premarket-plan", f"{API}/session/mode", f"{API}/risk-budget",
-    f"{API}/risk-day", f"{API}/list?mode=live&limit=400&notified_only=true", f"{API}/list/config",
-    f"{API}/inbox?mode=live&limit=200", f"{API}/test-mode", f"{API}/alerts/history", f"{API}/desk/day-policy",
-    f"{API}/desk/watch", f"{API}/alerts/acks",
+    f"{API}/desk/view", f"{API}/monitor?mode=live&view=alerts", f"{API}/monitor?mode=live&view=desk",
+    f"{API}/premarket-plan", f"{API}/session/mode", f"{API}/risk-budget", f"{API}/risk-day",
+    f"{API}/list?mode=live&limit=400&notified_only=true", f"{API}/inbox?mode=live&limit=200", f"{API}/test-mode",
+    f"{API}/alerts/history", f"{API}/desk/day-policy", f"{API}/alerts/acks",
 ]
 READS_PER_ENDPOINT = 10
 
@@ -63,8 +63,7 @@ def test_desk_load_reads_answer_inside_the_endpoint_budget(realistic):
     assert not over, f"over the {API_P95_MS} ms endpoint budget:\n{report}"
 
 
-HEAVY_LIST_READS = [f"{API}/inbox?mode=live&limit=200", f"{API}/list?mode=live&limit=400&notified_only=true",
-                    f"{API}/session-outcomes"]
+HEAVY_LIST_READS = [f"{API}/inbox?mode=live&limit=200", f"{API}/list?mode=live&limit=400&notified_only=true"]
 
 
 def test_heavy_list_reads_encode_their_body_off_the_event_loop(realistic, monkeypatch):

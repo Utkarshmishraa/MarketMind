@@ -4,13 +4,11 @@ the architecture lane with a plain message naming what to update. Diff = merge b
 '[arch-docs: no change] <reason>' line on every commit that touches the file.
 
 The lane runs on a git archive (no history), so the dev gate writes the branch record from the real repository
-(scripts/arch_docs_check.py record) and names it in MM_ARCH_DIFF; test_this_branch checks that record."""
+(scripts/arch_docs_check.py record) and names it in MM_ARCH_DIFF; scripts/guards.sh checks that record (T-3267: the
+test that read it was skipped wherever no record was handed in)."""
 from __future__ import annotations
 
 import importlib.util
-import json
-import os
-import shutil
 import subprocess
 
 import pytest
@@ -89,7 +87,6 @@ def test_the_skip_needs_a_reason_on_every_commit_that_touches_the_file():
 
 
 @pytest.mark.usefixtures("git_sandbox")
-@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 def test_record_reads_the_branch_since_the_merge_base_with_main(tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -133,13 +130,12 @@ def test_the_dev_gate_hands_the_branch_record_to_the_lane():
     assert len(lane) == 1 and 'MM_ARCH_DIFF="$arch_rec"' in lane[0], lane
 
 
-def test_this_branch():
-    """The real check: the record the dev gate wrote for this push (MM_ARCH_DIFF). Run by hand:
-    python scripts/arch_docs_check.py check --repo ."""
-    path = os.environ.get("MM_ARCH_DIFF")
-    if not path:
-        pytest.skip("no branch record (MM_ARCH_DIFF): the dev gate supplies it; by hand: "
-                    "python scripts/arch_docs_check.py check --repo .")
-    rec = json.loads(open(path, encoding="utf-8").read())
-    found = check.check_record(rec)
-    assert not found, "\n".join(found)
+def test_guards_check_the_branch_record_before_any_test():
+    """The real check of this push: guards.sh runs arch_docs_check.py on MM_ARCH_DIFF and fails the guards on a
+    problem. By hand: python scripts/arch_docs_check.py check --repo ."""
+    guards = (ROOT / "scripts" / "guards.sh").read_text(encoding="utf-8")
+    step = 'if ! "$MIA_PY" "$DIR/scripts/arch_docs_check.py" check --record "$MM_ARCH_DIFF"'
+    assert step in guards and 'if [ -n "${MM_ARCH_DIFF:-}" ]; then' in guards
+    after = guards[guards.index(step):]
+    assert after.index("exit 1") < after.index("pytest")                         # a problem fails before the tests run
+    assert "GUARDS FAILED $LABEL: architecture docs" in after

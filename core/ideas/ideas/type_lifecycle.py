@@ -232,8 +232,8 @@ def rule_text(cfg: dict | None) -> str:
 
 
 def view(trading_db, backtest_source) -> dict:
-    """GET /api/ideas/idea-types/stages: every idea type's stage (``backtest_source``: the backtest page read,
-    ideas/backtest_summary.page_summary, passed by the route so this module never imports the backtest reads; the
+    """Every idea type's stage, for the Backtest page's details drawer (T-3273: ideas/backtest_view.py; ``backtest_source``:
+    the page's kept backtest answer, passed in so this module never imports the backtest reads; the
     paper ledger's type records; the T-2688 rule). Read only."""
     from ideas.ideas import card_readiness
     try:

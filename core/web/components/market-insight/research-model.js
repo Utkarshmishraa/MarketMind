@@ -21,8 +21,8 @@ import {orchestratorBaseUrl} from '@/lib/backend-transport';
 export const RESEARCH_PAGE = 'research';
 export const DEFAULT_SYMBOL = 'NIFTY';
 export const SECTION_TITLES = Object.freeze({ideas: label => `Past ideas on ${label}`, ask: 'Ask about this'});
-export const OPTIONS_INDICES_ONLY = 'Option positions are recorded for the indices only (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY), not for stock options.';
-export const ASK_SLOT_TEXT = 'Ask a question about this symbol: the answer uses only the facts MarketMind holds (shown first) and names its source.';
+export const OPTIONS_INDICES_ONLY = 'Option positions: indices only (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY), no stocks.';
+export const ASK_SLOT_TEXT = 'Ask about this symbol: answers use only the facts shown, with their source.';
 const IDEAS_SHOWN = 8;
 const SYMBOL = /^[A-Z0-9&._-]{1,30}$/;
 

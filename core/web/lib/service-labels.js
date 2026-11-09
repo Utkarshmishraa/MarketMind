@@ -1,4 +1,4 @@
-// One user-facing name for each service, shared by System › Health and Services and jobs. T-2508: the card ids are the
+// One user-facing name for each service, shared by System › Health and Jobs. T-2508: the card ids are the
 // compose service names (broker, ideas, trades, market-data, collector, jobs, ai, web). The server's own health check
 // (GET /session/today "Services", from the ideas service's /health) still names its parts by their health keys
 // (platform, orchestrator, server, insight, tracker, zerodha): those keys map to the same words.

@@ -180,8 +180,9 @@ def test_lifecycle_of_an_idea_you_did_not_approve_is_info(event_type):
 
 
 def test_every_event_type_the_trade_tracker_emits_is_classified():
-    """The Tracker personal event types (trades/personal_trades.py) each land in a deliberate tier."""
-    source = (CONFIG.parent / "trades" / "personal_trades.py").read_text(encoding="utf-8")
+    """The Tracker personal event types (trades/personal_*.py, split into small modules by T-3271) each land in a
+    deliberate tier."""
+    source = "\n".join(p.read_text(encoding="utf-8") for p in sorted((CONFIG.parent / "trades").glob("personal_*.py")))
     emitted = ["STOP_HIT", "STOP_NEAR", "TARGET_1_HIT", "TRAIL_MOVED", "PERSONAL_OPENED", "PERSONAL_CLOSED"]
     assert all(t in source for t in emitted)
     # T-905: the retired types (stored rows only) come from the one list, config/alerts.yaml retired.events

@@ -31,6 +31,9 @@ RISK, _ = risk_config()
 REAL_LAYER = RISK["backtest_gate"]["real_option_layer"]
 PROMOTING_RISK = copy.deepcopy(RISK)
 PROMOTING_RISK["backtest_gate"]["layers"] = {**RISK["backtest_gate"]["layers"], "OPTION": REAL_LAYER}
+# The committed gate applies to EQUITY only (option ideas come from the options alert lane, which no gate holds); the
+# verdict mechanics below are the same for every kind and run on option fixtures, so the TEST config applies to both.
+PROMOTING_RISK["backtest_gate"]["applies_to"] = ["OPTION", "EQUITY"]
 # Pure verdict tests retain explicit annotate-mode coverage; live-path tests use the committed enforce mode.
 ANNOTATE_GATE = {**PROMOTING_RISK["backtest_gate"], "mode": "advisory"}
 # T-878: the drawdown threshold is risk.yaml max_drawdown_r (in R, the trade's own risk), read as is; the T-400
@@ -53,8 +56,17 @@ def published_library(path=None) -> dict:
 
 @pytest.fixture(autouse=True)
 def published_families(monkeypatch):
-    """Every gate test (and every module importing this fixture) reads the TEST library on the live path too."""
+    """Every gate test (and every module importing this fixture) reads the TEST library on the live path too, and a
+    gate that applies to option ideas (the committed one applies to EQUITY only; the mechanics are kind-generic)."""
     monkeypatch.setattr(gate_store, "load_strategies", published_library)
+    real = risk_gate.load_config
+
+    def with_options(*a, **k):
+        config, version = real(*a, **k)
+        config = copy.deepcopy(config)
+        config["backtest_gate"]["applies_to"] = ["OPTION", "EQUITY"]
+        return config, version
+    monkeypatch.setattr(risk_gate, "load_config", with_options)
 
 
 LIBRARY = published_library()
@@ -228,13 +240,6 @@ def test_peer_fallback_shrinks_and_own_trades_can_veto():
     assert too_few["verdict"] == "HOLD" and "INSUFFICIENT_TRADES" in codes(too_few)
 
 
-def test_real_option_layer_vetoes_a_modelled_pass():
-    real = good_cell(layer="REAL_OPTION|minute", n=12, expectancy=-200.0)
-    result = verdict(bun=bundle(real_option=real))
-    assert result["verdict"] == "HOLD" and "REAL_OPTION_CONTRADICTS" in codes(result)
-    assert verdict(bun=bundle(real_option=good_cell(layer="REAL_OPTION|minute", n=3, expectancy=-200.0)))["verdict"] == "ELIGIBLE"
-
-
 def test_the_deleted_shadow_mode_is_refused_as_invalid():
     """T-2351 (D-011 made advisory the one non-holding mode): a config that still says shadow is INVALID_MODE, never
     ELIGIBLE (old code: shadow was a valid mode)."""
@@ -325,8 +330,6 @@ def test_new_entry_event_carries_a_frozen_verdict(tmp_path, gate_root, enforce_p
         assert client.get("/api/ideas/inbox").json()["items"][0]["payload"]["backtest_gate"]["verdict"] == "ELIGIBLE"
         item = client.get("/api/ideas/inbox", params={"view": "full"}).json()["items"][0]
         assert item["payload"]["backtest_gate"] == stored
-        config = client.get("/api/ideas/list/config").json()
-        assert config["backtest_gate"]["mode"] == "enforce" and config["backtest_gate"]["min_trades"] == GATE["min_trades"]
 
 
 def test_no_cache_file_holds_and_nothing_errors(tmp_path, monkeypatch, enforce_policy):

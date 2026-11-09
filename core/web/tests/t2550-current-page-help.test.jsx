@@ -3,8 +3,8 @@ import {renderToStaticMarkup as render} from 'react-dom/server';
 import {PageAbout} from '../components/CardGuide';
 const pages={
 '/dashboard':['Ideas on the Desk','NIFTY plan','Heatmap','Evening recap'],
-'/orchestrator':['Decision','Size','Against the plan','Option strike context'],
-'/personal-trades':['Needs you','Selected trade','Results by idea type','Journal and evening notes'],
+'/orchestrator':['Act now','Watch','Info','price now','NIFTY and BANK NIFTY'],
+'/personal-trades':['Your trades','Last 30 days','Evening notes','Check against Kite'],   // T-3271: the rebuilt Trades cards
 '/portfolio':['Needs a look','Keep an eye on','Concentration'],
 '/market-insight':['Positions by strike','Near-price signals','Find a contract','Expected move by expiry'],
 '/chart':['Trade levels','Chart high-low','Past ideas on this symbol','Open in Trades'],

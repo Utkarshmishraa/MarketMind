@@ -8,10 +8,10 @@ import {CODES, plainText} from '@/lib/plain-words';
 // - Every PCR carries its strike window.
 // - Everything here is Kite-derived (Insight data :8004) and never counts as independent confirmation of Kite.
 
-export const PROVIDER_NOTE = 'Kite via Insight data (:8004). Kite-derived: not independent confirmation of Kite.';
+export const PROVIDER_NOTE = 'From Kite via market data: not an independent check of Kite.';
 export const AGREEMENT_LABEL = 'Agreement index';
-export const AGREEMENT_NOTE = 'Uncalibrated 0-100 measure of how one-sided the rule readings are; not a probability, certainty or conviction.';
-export const SCORE_NOTE = 'Score (uncalibrated): not a probability or conviction.';
+export const AGREEMENT_NOTE = 'How one-sided the rule readings are, 0-100, untested: not a probability.';
+export const SCORE_NOTE = 'Score untested: not a probability.';
 export const RULE_MATCH = 'Rule match (unvalidated)';
 export const DECISION_SUPPORT = 'Decision support only: MarketMind never places, modifies or cancels an order.';
 export const STALE_AFTER_SECONDS = 120;
@@ -77,10 +77,12 @@ export function changeWindowText(entry) {
 
 // T-898 (audit M31): the page's IV is a model value, solved from the option price on spot with no dividend yield.
 export const MODEL_IV_LABEL = 'model IV (spot, no dividend)';
+// the rate's source in words: a config file name is not shown (T-3268)
+const rateSource = src => String(src || '').replace(/[\w/.-]+\.(?:ya?ml|json)\b,?\s*/g, '').replace(/^\((.*)\)$/, '$1').trim() || 'RBI 91-day T-bill';
 export function modelIvNote(basis) {
   const r = typeof basis?.risk_free_rate === 'number' ? `${(basis.risk_free_rate * 100).toFixed(2)} %` : 'the dated rate';
-  return `Black-Scholes on spot, no dividend yield, r = ${r} (${basis?.rate_source || 'config/market_rates.yaml, RBI 91-day T-bill'}). `
-    + "NSE's option-chain IV uses a different rate and will differ.";
+  return `Black-Scholes on spot, no dividend, r = ${r} (${rateSource(basis?.rate_source)}). `
+    + "NSE's chain IV uses another rate.";
 }
 
 // T-898 (audit M25b): a rule outcome is a pattern reading, never "BUY CE 25000" / "SELL PE 24900".

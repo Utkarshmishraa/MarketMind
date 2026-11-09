@@ -34,6 +34,13 @@ IDS = ["None", "nan", "inf", "-inf", "neg", "zero", "str", "bool", "list", "dict
 bad = pytest.mark.parametrize("value", BAD, ids=IDS)
 
 
+def bad_cases(fields=None, *, drop=lambda *combo: False):
+    """BAD (with ``fields`` first when given) as pytest params, without the combinations ``drop`` names: an input that
+    is not malformed for that check is never generated (T-3267: no skipped case)."""
+    combos = [((f, v), f"{f}-{i}") for f in fields for v, i in zip(BAD, IDS)] if fields else         [((v,), i) for v, i in zip(BAD, IDS)]
+    return [pytest.param(*vals, id=i) for vals, i in combos if not drop(*vals)]
+
+
 def finite(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
@@ -228,12 +235,12 @@ def test_picks_bad_index_change_is_neutral_not_a_crash(value):
 from ideas.tests.test_early_exit import RISING, bar as ee_bar, ctx as ee_ctx, row as ee_row  # noqa: E402
 
 
-@bad
-@pytest.mark.parametrize("field", ["anchor_entry", "avg_price", "stop", "current_stop"])
+# not generated: a missing or non-numeric anchor_entry / current_stop falls back to avg_price / stop by design
+@pytest.mark.parametrize(("field", "value"), bad_cases(
+    ["anchor_entry", "avg_price", "stop", "current_stop"],
+    drop=lambda field, value: field in ("anchor_entry", "current_stop") and value in (None, NAN, INF, -INF, "10", True, [], {})))
 def test_early_exit_bad_trade_level_is_not_evaluated(field, value):
     subject = ee_row(9.0, **{field: value})
-    if field in ("anchor_entry", "current_stop") and value in (None, NAN, INF, -INF, "10", True, [], {}):
-        pytest.skip("falls back to avg_price / stop by design")
     trade = ee.trade_from(subject)
     if trade is None:
         return
@@ -320,10 +327,9 @@ def test_liquidity_bad_chain_timestamp_and_source_are_no_quote(value):
         assert q is None or q["verdict"] == "NO_QUOTE", over      # build_quote raising on an unhashable source is caught by option_quote
 
 
-@bad
+# not generated: a finite -1 or 0 is a configured limit, not a malformed one
+@pytest.mark.parametrize("value", bad_cases(drop=lambda value: finite(value) and not isinstance(value, bool)))
 def test_liquidity_bad_limits_never_turn_a_thin_quote_ok(value):
-    if finite(value) and not isinstance(value, bool):
-        pytest.skip("a finite -1 or 0 is a configured limit, not a malformed one")
     thin = leg(totalTradedVolume=5_000)      # 5 lots, far below any sane minimum
     limits = {**LIMITS, "min_option_volume": value}
     q = liquidity.build_quote(chain(ce=thin), CONTRACT, limits, LQ_NOW)
@@ -434,11 +440,10 @@ def test_risk_budget_bad_kite_margins_give_no_base(value):
     assert cap["live_cash"] is None or (finite(cap["live_cash"]) and cap["live_cash"] >= 0)
 
 
-@bad
-@pytest.mark.parametrize("field", ["entry", "stop", "lot_size"])
+# not generated: a bool lot size is a typing slip, item_sizing converts it through _num first
+@pytest.mark.parametrize(("field", "value"), bad_cases(["entry", "stop", "lot_size"],
+                                                       drop=lambda field, value: field == "lot_size" and value is True))
 def test_risk_budget_bad_sizing_input_never_fits(field, value):
-    if field == "lot_size" and value is True:
-        pytest.skip("a bool lot size is a typing slip, item_sizing converts through _num first")
     budget = rb.build_budget(RB_CFG, _capital(100_000.0))
     kw = {"entry": 100.0, "stop": 90.0, "lot_size": 65}
     kw[field] = value
@@ -538,10 +543,9 @@ def test_option_guide_without_a_daily_budget_claims_no_fit():
     assert _no_fit_claimed(g) and g["budget"]["effective"] is None and g["budget"]["reason"]
 
 
-@bad
+# not generated: a bool is a typing slip the upstream filters with _num
+@pytest.mark.parametrize("value", bad_cases(drop=lambda value: isinstance(value, bool)))
 def test_option_guide_lots_fit_never_positive_on_a_malformed_figure(value):
-    if isinstance(value, bool):
-        pytest.skip("bool is a typing slip upstream filters with _num")
     got = _raises_or_blocks(lambda: og._lots_fit(value, 3000.0))
     assert got is None or got <= 0 or (finite(value) and value > 0)
     got = _raises_or_blocks(lambda: og._lots_fit(500.0, value))

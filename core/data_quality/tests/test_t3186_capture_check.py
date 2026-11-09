@@ -6,9 +6,8 @@ from __future__ import annotations
 import json
 from datetime import date, datetime, timedelta
 
-import pytest
 
-pytest.importorskip("pyarrow")
+import pyarrow  # noqa: F401
 
 import shared.session  # noqa: E402
 from collector.store import ParquetStore  # noqa: E402

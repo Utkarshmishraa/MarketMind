@@ -13,8 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import ai_state
-from ideas import aiad_text, desk_ai_router, loopback_url
-from ideas.tests.test_desk_ai_router import Repo, Store
+from ideas import aiad_text, loopback_url
 
 REQ = httpx.Request("POST", "http://ai:8766/v1/intelligence/analyze")
 
@@ -43,13 +42,3 @@ def test_orchestrator_ai_calls_raise_the_off_text(monkeypatch):
     with pytest.raises(aiad_text.AiadUnavailable, match="^AI is off: start it on System$"):
         asyncio.run(aiad_text.answer("why?", {"idea": {}}, "desk_explain"))
 
-
-def test_the_desk_explain_answer_carries_the_plain_off_state():
-    async def stopped(question, evidence, purpose):
-        raise aiad_text.AiadUnavailable(ai_state.AI_OFF_TEXT)
-
-    app = FastAPI()
-    app.include_router(desk_ai_router.build_router(Repo(), Store(), None, answer_fn=stopped, inline_wait_s=2.0))
-    body = TestClient(app).get("/api/ideas/desk/ai/explain", params={"idea_id": "i-1"}).json()
-    assert body == {"available": False, "reason": "AI is off: start it on System", "label": desk_ai_router.LABEL,
-                    "ai_off": True}

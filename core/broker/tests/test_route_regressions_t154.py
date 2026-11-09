@@ -47,4 +47,4 @@ def test_ft34_news_and_quotes_reject_bad_parameters(client):
     """FT-34: negative paging and an invalid quote selection are 422, not 200 / 503."""
     assert client.get("/news?limit=-1").status_code == 422
     assert client.get("/news?offset=-1").status_code == 422
-    assert client.get("/kite/dashboard/quotes?symbols=NOSUCH").status_code == 422
+    assert client.get("/kite/dashboard/universe").status_code == 422   # T-3268: the map's one read needs its index

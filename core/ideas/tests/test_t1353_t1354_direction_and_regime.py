@@ -3,11 +3,11 @@ engine review of 22 Oct 2026. Every idea, contract, regime and price here is SIM
 
 T-1353: DRREDDY 1250 CE and 1220 PE (and INFY, LTM, MANKIND, COFORGE) were both live; the Desk only said "Conflict:
 engines disagree". Now the idea store records the pair and both ideas carry a plain fact (always on); the rule itself
-(withdraw the older pending side, or hold the newer one) is config ``direction_arbiter.rule``, default off.
+(withdraw the older pending side) is config ``direction_arbiter.rule``, default off.
 T-1354: every gate verdict said RANGE|NORMAL_VOL as of the 21 Oct close while the live snapshot said BREAKDOWN_FORMING
 (UNMAPPED). Now BREAKDOWN_FORMING maps to TREND_DOWN (qualifier FORMING); entry events and verdicts carry the current
-regime with its age (stale -> the previous close, labelled); an idea AGAINST the current regime is labelled (always on)
-and held as information only behind ``intraday_regime.hold_against`` (default off).
+regime with its age (stale -> the previous close, labelled); an idea AGAINST the current regime is labelled (a label
+only, nothing is held on it).
 Each test fails on the code before the change."""
 from __future__ import annotations
 
@@ -36,11 +36,10 @@ def store(tmp_path, monkeypatch):
     return s
 
 
-def _config(monkeypatch, rule: str = "off", hold_against: bool = False, max_age: float = 15) -> None:
+def _config(monkeypatch, rule: str = "off", max_age: float = 15) -> None:
     real = ideas_params.load_params()
     monkeypatch.setattr(ideas_params, "load_params", lambda path=None: {
-        **real, "direction_arbiter": {"rule": rule},
-        "intraday_regime": {"max_age_minutes": max_age, "hold_against": hold_against}})
+        **real, "direction_arbiter": {"rule": rule}, "intraday_regime": {"max_age_minutes": max_age}})
 
 
 def _screen(*ideas, trend: str | None = None) -> Screen:
@@ -169,21 +168,13 @@ def test_direction_arbiter_withdraw_older_never_withdraws_an_active_side(store, 
     assert _evidence(store, "dr-pe")[direction_arbiter.CONFLICT_KEY]["action"] == direction_arbiter.LABEL_ONLY
 
 
-def test_direction_arbiter_hold_newer_rule_shows_the_newer_side_as_information(store, monkeypatch):
-    _config(monkeypatch, rule="hold_newer")
-    ce, pe = _ce(), _pe()
-    _save(store, ce, when="10:06")
-    _save(store, ce, pe)
-    assert _inbox(store, "dr-pe")[0][1] == "ALERT_ONLY"               # old: PENDING_APPROVAL
-    assert _status(store, "dr-ce") == "PENDING"
-
-
 def test_direction_arbiter_unknown_rule_reads_as_off():
     assert direction_arbiter.settings({"direction_arbiter": {"rule": False}}) == {"rule": "off"}   # bare YAML off
     assert direction_arbiter.settings({"direction_arbiter": {"rule": "withdraw_older"}}) == {"rule": "withdraw_older"}
+    assert direction_arbiter.settings({"direction_arbiter": {"rule": "hold_newer"}}) == {"rule": "off"}   # the hold is deleted
     shipped = yaml.safe_load((Path(ideas_params.DEFAULT_PATH)).read_text(encoding="utf-8"))
     assert shipped["direction_arbiter"]["rule"] == "off"
-    assert shipped["intraday_regime"]["hold_against"] is True   # T-2014: the direction filter ships on
+    assert "hold_against" not in shipped["intraday_regime"]   # a label only: no regime hold
 
 
 # ── T-1354: the current intraday regime ─────────────────────────────────────────────────────────────────────────────
@@ -207,20 +198,20 @@ def test_intraday_regime_entry_carries_the_current_regime_and_is_labelled_agains
     fact = _evidence(store, "dr-ce")[intraday_regime.INTRADAY_KEY]   # old: no key; only the daily RANGE verdict
     assert fact["regime"]["basis"] == intraday_regime.CURRENT and fact["regime"]["trend"] == "TREND_DOWN"
     assert fact["regime"]["age_minutes"] == 3.0 and fact["regime"]["stale"] is False
-    assert fact["alignment"] == intraday_regime.AGAINST and fact["held"] is False
+    assert fact["alignment"] == intraday_regime.AGAINST and "held" not in fact
     assert fact["label"] == ("AGAINST the market now: NIFTY BREAKDOWN_FORMING (TREND_DOWN) at 12:38, 3 min old; "
                              "this idea is bullish.")
     (etype, status, title), = _inbox(store, "dr-ce")
-    assert status == "PENDING_APPROVAL" and "AGAINST MARKET" in title   # flag off: routing unchanged
+    assert status == "PENDING_APPROVAL" and "AGAINST MARKET" in title   # a label: routing unchanged
 
 
 def test_intraday_regime_a_stale_snapshot_names_the_previous_close(store, monkeypatch):
-    _config(monkeypatch, hold_against=True)
+    _config(monkeypatch)
     store.regime_source = lambda: _snapshot(when="11:50")            # 51 min old
     _save(store, _ce(when="12:40"), when="12:41", trend="RANGE")
     fact = _evidence(store, "dr-ce")[intraday_regime.INTRADAY_KEY]
     assert fact["regime"]["stale"] is True and "51 min old" in fact["regime"]["stale_reason"]
-    assert fact["alignment"] == intraday_regime.UNKNOWN and fact["held"] is False   # stale never holds
+    assert fact["alignment"] == intraday_regime.UNKNOWN
     assert fact["label"] == "Market regime now: unknown (live regime snapshot is 51 min old (limit 15))."
     # the previous close is named where the gate's daily regime lives (the verdict), kept out of the idea (T-225 parity)
     view = intraday_regime.current(_snapshot(when="11:50"), at("12:41"), intraday_regime.DEFAULTS,
@@ -228,15 +219,6 @@ def test_intraday_regime_a_stale_snapshot_names_the_previous_close(store, monkey
     assert view["basis"] == intraday_regime.PREVIOUS_CLOSE and view["previous_session"] == "2026-10-21"
     assert "previous close 2026-10-21 RANGE" in intraday_regime.label("OPTION", "BUY", {"option_type": "CE"}, view,
                                                                       intraday_regime.NEUTRAL)
-
-
-def test_intraday_regime_hold_against_rule_shows_the_entry_as_information(store, monkeypatch):
-    _config(monkeypatch, hold_against=True)
-    store.regime_source = lambda: _snapshot()
-    _save(store, _ce(when="12:40"), when="12:41")
-    _save(store, _pe(when="12:40"), when="12:41")
-    assert _inbox(store, "dr-ce")[0][1] == "ALERT_ONLY" and "(held)" in _inbox(store, "dr-ce")[0][2]
-    assert _inbox(store, "dr-pe")[0][1] == "PENDING_APPROVAL"         # WITH the regime: unchanged
 
 
 def test_intraday_regime_gate_verdict_names_basis_and_current_regime():
@@ -259,8 +241,8 @@ def test_intraday_regime_and_arbiter_blocks_leave_the_gate_cache_version(tmp_pat
     before = gate_store.gate_config_version(folder)
     path = folder / "ideas.yaml"
     raw = path.read_bytes()
-    path.write_bytes(raw.replace(b'rule: "off"', b'rule: "withdraw_older"').replace(b"hold_against: false",
-                                                                                    b"hold_against: true"))
+    path.write_bytes(raw.replace(b'rule: "off"', b'rule: "withdraw_older"').replace(b"max_age_minutes: 15",
+                                                                                    b"max_age_minutes: 20"))
     assert path.read_bytes() != raw
     assert gate_store.gate_config_version(folder) == before                 # routing only: cache stays valid
     assert intraday_regime.current(None, at("10:00") + timedelta(0), intraday_regime.DEFAULTS)["basis"] == "NONE"

@@ -416,6 +416,8 @@ def attach(items: list[dict], estimate: dict, now: datetime, vols: dict | None =
              "read_at": estimate.get("read_at"),   # T-2774: when this service read the estimate (served while refreshed)
              "implied_gap_pct": estimate.get("implied_gap_pct"), "range_pct": estimate.get("range_pct"),
              "summary": estimate.get("summary"), "advisory": "advisory only, never an order",
+             # owner 9 Nov 2026: the GIFT NIFTY price and its time for the Trades view's one GIFT line
+             "gift_ltp": estimate.get("gift_ltp"), "gift_at": estimate.get("gift_at"),
              "rupees": None, "range_rupees": None, "legs_valued": 0, "legs_not_valued": 0, "legs_assumed_beta": 0}
     gap = _num(estimate.get("implied_gap_pct"))
     if block["status"] != "OK" or gap is None:

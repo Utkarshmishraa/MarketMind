@@ -83,17 +83,17 @@ async function mockSlowDashboard(page: Page) {
 }
 
 for (const size of SIZES) {
-  test(`Dashboard at ${size.w} px: Ideas on the Desk and the NIFTY plan are in place from the start, no shift when the reads land`, async ({page}) => {
+  test(`Dashboard at ${size.w} px: Ideas on the Desk and the index cards are in place from the start, no shift when the reads land`, async ({page}) => {
     await watchShift(page);
     await page.clock.setFixedTime(new Date(AT));
     await mockSlowDashboard(page);
     await page.setViewportSize({width: size.w, height: size.h});
     await page.goto('/dashboard');
-    await expect(page.locator('[data-card="niftyplan"] [role="status"]').first()).toBeVisible({timeout: 40_000});
+    await expect(page.locator('[data-card="desk"] [role="status"]').first()).toBeVisible({timeout: 40_000});
     const pendingCards = await page.locator('[data-card]').evaluateAll(els => els.map(e => e.getAttribute('data-card')));
-    expect(pendingCards.slice(0, 2)).toEqual(['desk', 'niftyplan']);
+    expect(pendingCards.slice(0, 2)).toEqual(['desk', 'n50']);
     const pendingParts = await parts(page);
-    await expect(page.locator('[data-card="niftyplan"] [data-testid^="nifty-plan"]').first()).toBeVisible({timeout: 15_000});
+    await expect(page.locator('[data-card="desk"] [data-testid="desk-waiting"]:not(:has([role="status"]))')).toBeVisible({timeout: 15_000});
     await expect(page.locator('[data-card="heat"]')).toBeVisible({timeout: 15_000});
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(1500);
@@ -111,13 +111,12 @@ for (const size of SIZES) {
     await page.clock.setFixedTime(new Date(AT));
     await mockChartBackends(page);
     const late = (ms: number) => async (route: {fallback: () => Promise<void>}) => { await sleep(ms); await route.fallback(); };
-    await page.route('**/api/broker/zerodha/candles/history*', late(1500));
-    await page.route('**/api/ideas/list*', late(1200));
+    await page.route(url => /\/zerodha\/chart\/view(\/mine)?$/.test(url.pathname), late(1500));   // T-3272: the one chart view read
     await page.setViewportSize({width: size.w, height: size.h});
     await page.goto('/chart');
     if (size.w >= 1181) {
       await expect(page.getByTestId('live-chart-context-loading')).toBeVisible({timeout: 40_000});
-      await expect(page.getByTestId('live-chart-context-loading')).toContainText('Trade levels');
+      await expect(page.getByTestId('live-chart-context-loading')).toContainText('Levels');
     }
     await expect(page.getByTestId('live-chart-frame').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 40_000});
     const pendingParts = await parts(page);

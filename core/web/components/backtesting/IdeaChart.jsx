@@ -6,7 +6,7 @@ import {useMemo} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import CandlesChart from '@/components/market-insight/CandlesChart';
 import {getJson} from '@/lib/get-json';
-import {deskApi} from '@/components/desk/desk-reads';
+import {deskApi} from '@/lib/desk-shared';
 import {chartView, levelsWords, rText, rupeeText, volumeWords} from './setup-test';
 import own from './SetupTest.module.css';
 

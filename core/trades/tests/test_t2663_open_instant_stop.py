@@ -10,7 +10,8 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 
-from trades.personal_trades import IST, PersonalConfig, PersonalTracker, _bar_closed_since
+from trades.personal_trades import IST, PersonalConfig, PersonalTracker
+from trades.personal_config import _bar_closed_since
 from trades.storage import TradeRepository
 from trades.tests.test_t400_alerts import Up, fill, row
 

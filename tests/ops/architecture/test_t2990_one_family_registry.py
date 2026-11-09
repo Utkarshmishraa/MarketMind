@@ -40,7 +40,7 @@ CODE_FAMILIES = {
 }
 CODE_FAMILY_SETS = {   # file -> regex of a frozenset literal of families
     Path("core/ideas/ideas/lifecycle.py"): r'^STAGED_FAMILIES = frozenset\(\{([^}]*)\}\)',
-    Path("core/ideas/ideas/service.py"): r'^INTRADAY_OPTION_FAMILIES = frozenset\(\{([^}]*)\}\)',
+    Path("core/ideas/ideas/stop_watch.py"): r'^INTRADAY_OPTION_FAMILIES = frozenset\(\{([^}]*)\}\)',
 }
 RESEARCH_PY = Path("core/ideas/signal_router.py")
 
@@ -53,12 +53,11 @@ NOT_GATED = {
 }
 # config file -> (dotted path, what it holds: "keys" of a map / "list" of names / "field" of each list item, reason)
 PARTIAL_MAPS = {
-    "backtest.yaml": ("engine.families", "list", "the families the replay engine can replay (INDEX_LEVELS has none)"),
+    "backtest.yaml": ("engine.families", "list", "the families the replay engine can replay"),
     "selection.yaml": ("dataset.families", "list", "option families only: the outcome labeller prices premiums"),
     "validation.yaml": ("labelling.family_horizon", "keys", "same-day families; unlisted keep horizon_sessions"),
     "risk_budget.yaml": ("risk_budget.stop_check.setup_timeframe_by_family", "keys",
                          "families whose card bar timeframe is known; unlisted give stop_check UNAVAILABLE"),
-    "ideas.yaml": ("monitoring.link.engine_families_trackable", "keys", "the owner's per engine-family switch (empty = off)"),
     "rule_changelog.yaml": ("entries", "field:family", "one entry per rule-version change of a rule_sets family or a "
                                                        "research strategy"),
 }

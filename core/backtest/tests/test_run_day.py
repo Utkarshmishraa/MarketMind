@@ -141,6 +141,40 @@ def launch(day, out: Path, *extra) -> subprocess.CompletedProcess:
                           cwd=MIA, env=env, capture_output=True, text=True, timeout=600)
 
 
+def lane_decisions(out: Path) -> list[dict]:
+    """The run's options-lane decisions (lane.jsonl), without the measured work seconds (wall time, not a decision)."""
+    from backtest.sandbox.lane_pass import read_lane
+    return [{k: v for k, v in row.items() if k != "work_s"} for row in read_lane(out)]
+
+
+def test_run_day_two_runs_give_the_same_lane_decisions_and_touch_no_source(tmp_path):
+    """The options alert lane on the fixture day, its one setup judgement pinned (test_lane_day.py: a My strategy call
+    signal of the 09:30 candle, alerted at 09:45): two runs give the same lane decisions and Desk rows, and the source
+    store is never written."""
+    import test_lane_day
+    day = make_day(tmp_path, ban_list_loaded=True)
+    write_json(day.data / "universe" / "options_minute" / "NIFTY26OCT22600CE.json",
+               {"symbol": "NIFTY26OCT22600CE", "kind": "OPTION", "instrument_token": 9000, "interval": "minute",
+                "source": "KITE_HISTORICAL", "capture": "FETCHED_AFTER_SESSION", "candles": test_lane_day.premium()})
+    before = (day.db.read_bytes(), day.db.stat().st_mtime_ns)
+    env = {**os.environ, "PYTHONPATH": str(MIA), "PYTHONDONTWRITEBYTECODE": "1", "OPTION_PAPER_ONLY": "false"}
+    runs = []
+    for name in ("one", "two"):
+        out = day.root / name
+        done = subprocess.run([sys.executable, test_lane_day.__file__, "--date", SESSION.isoformat(), "--out", str(out),
+                               "--orchestrator-db", str(day.db), "--data-dir", str(day.data), "--start", "09:15",
+                               "--end", "09:55", "--allow-during-freeze"],
+                              cwd=MIA, env=env, capture_output=True, text=True, timeout=600)
+        assert done.returncode == 0, done.stderr[-3000:]
+        manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+        events = (out / "events.jsonl").read_text(encoding="utf-8").splitlines()
+        runs.append((manifest, events, lane_decisions(out)))
+    (m1, e1, l1), (m2, e2, l2) = runs
+    assert l1 == l2 and any(r["state"] == "ALERTED" for r in l1), l1
+    assert e1 == e2 and m1["fingerprint"] == m2["fingerprint"] and m1["events"] == len(e1) - 1
+    assert (day.db.read_bytes(), day.db.stat().st_mtime_ns) == before   # the source copy is never written
+
+
 def test_run_day_two_runs_give_the_same_events_and_touch_no_source(day):
     before = (day.db.read_bytes(), day.db.stat().st_mtime_ns)
     runs = []
@@ -150,10 +184,9 @@ def test_run_day_two_runs_give_the_same_events_and_touch_no_source(day):
         assert done.returncode == 0, done.stderr[-3000:]
         manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
         events = (out / "events.jsonl").read_text(encoding="utf-8").splitlines()
-        runs.append((manifest, events))
-    (m1, e1), (m2, e2) = runs
-    assert e1 == e2 and m1["fingerprint"] == m2["fingerprint"]
-    assert m1["events"] == len(e1) - 1 > 0
+        runs.append((manifest, events, lane_decisions(out)))
+    (m1, e1, l1), (m2, e2, l2) = runs
+    assert e1 == e2 and l1 == l2 and m1["fingerprint"] == m2["fingerprint"] and m1["events"] == len(e1) - 1
     assert (day.db.read_bytes(), day.db.stat().st_mtime_ns) == before   # the source copy is never written
     # honest labels: every output says SIMULATED / replay of the day
     assert m1["label"].startswith("SIMULATED: replay of 2026-10-22")
@@ -163,14 +196,12 @@ def test_run_day_two_runs_give_the_same_events_and_touch_no_source(day):
     # the live pass grid: the fast loop every 1-minute close + settle, the slow loop every 5-minute close + settle
     assert m1["passes"]["fast"] == 25 and m1["passes"]["slow"] == 5 and not m1["passes"]["failed"]
     assert m1["guard"]["forced_env"] == {"ORCHESTRATOR_ENGINE_BARS": "false"} and m1["guard_violations"] == []
-    # the NIFTY index plan of 09:30 went through the real inbox at its simulated time
+    # every event lies inside the simulated window; the retired 09:30 index plan never comes back
     rows = [json.loads(line) for line in e1[1:]]
-    plan = [r for r in rows if r["stream"] == "inbox" and r["category"] == "INDEX_PLAN"]
-    assert plan and plan[0]["sim_at"] >= "2026-10-22T09:30"
     assert all("2026-10-22T09:15" <= r["sim_at"] <= "2026-10-22T09:39:05" for r in rows)
+    assert not [r for r in rows if r.get("category") == "INDEX_PLAN"] and not m1["sim"]["inbox"].get("INDEX_PLAN")
     # what the record lacks is a DATA_GAP, never CLEAR (no quote tape for this fixture day)
-    assert m1["status"] == "DATA_GAP" and any(g["key"] == "quotes:tape" for g in m1["data_gaps"])
-    assert m1["sim"]["inbox"].get("INDEX_PLAN") == 1 and "live" in m1
+    assert m1["status"] == "DATA_GAP" and any(g["key"] == "quotes:tape" for g in m1["data_gaps"]) and "live" in m1
 
 
 def test_run_day_rewind_cuts_the_copy_back_to_the_start(day, tmp_path):

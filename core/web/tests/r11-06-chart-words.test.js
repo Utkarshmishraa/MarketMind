@@ -5,7 +5,12 @@ import {describe, expect, it} from 'vitest';
 const files = [
   '../components/chart/model.js',
   '../components/chart/chart-kpis.js',
-  '../components/chart/LiveChartView.jsx',
+  '../components/chart/ChartsView.jsx',
+  '../components/chart/ChartCards.jsx',
+  '../components/chart/ChartToolbar.jsx',
+  '../components/chart/ChartRail.jsx',
+  '../components/chart/rail-model.js',
+  '../components/chart/teaching.js',
 ];
 
 describe('R11 chart wording is plain', () => {

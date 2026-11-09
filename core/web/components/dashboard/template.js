@@ -10,12 +10,12 @@ import {monitorSymbols, storiesAbout} from '../../lib/story-match.js';
 /** T-2567: each KPI tile's (?) text, the one place: what the number is and where it comes from, then what to do when it
  *  is amber or red. Plain words only (tests/t2567-kpi-help.test.js). */
 export const DASHBOARD_KPI_HELP = Object.freeze({
-  gap: 'How far NIFTY 50 opened above or below yesterday’s close, in points, from the exchange’s index prices (before the open, the pre-open price). Amber means it opened lower: read the NIFTY plan’s levels before acting on an idea.',
-  trend: 'The market trend of this morning’s plan (up, down or sideways), from the ideas service’s trend check on NIFTY. Amber means the reading is old: check the plan’s time before relying on it.',
-  stocks: 'How many NIFTY 50 companies are up and how many are down now, of those with a price, from the exchange’s index feed. Amber means more are falling than rising: read it as the market’s mood, not a signal.',
-  sectors: 'How many sectors of the selected index are up on average, and which one leads, from company prices. Amber means fewer than half are up: check whether your trades sit in the weak sectors.',
-  event: 'The next market event (a results day, a policy decision or an expiry), from the exchange and central bank calendar the morning plan reads. It is never red; an event close to now can move prices fast, so check your stops before it.',
-  news: 'How many news stories name a stock of your open trades or of an idea waiting on the Desk, from the news feed. It is never red; above zero, read those stories on the News page.',
+  gap: 'NIFTY 50 open vs yesterday’s close, in points, from the exchange. Amber: opened lower.',
+  trend: 'Up, down or sideways, from this morning’s NIFTY plan. Amber: the reading is old.',
+  stocks: 'NIFTY 50 companies up and down now, from the exchange. Amber: more falling than rising.',
+  sectors: 'Sectors up on average and the leader, from company prices. Amber: fewer than half up.',
+  event: 'Next results day, policy decision or expiry, from the exchange calendar. Never red or amber.',
+  news: 'Stories naming your open trades or Desk ideas, from the news feed. Never red or amber.',
 });
 
 const n = v => Number(v);
@@ -91,7 +91,7 @@ export function dashboardKpis(view) {
   return [
     {id: 'gap', label: gapLabel || 'Opening gap', ...gap, asOf: indexAsOf, staleAfterS: stale, closed,
       help: DASHBOARD_KPI_HELP.gap,
-      source: 'NIFTY 50 opening price from the exchange’s index feed (before the open, the pre-open price) against yesterday’s close; the next session from the exchange calendar'},
+      source: 'NIFTY 50 open (pre-open before 9:15) vs yesterday’s close, from the exchange'},
     {id: 'trend', label: 'Market trend', ...trendKpi, asOf: trend.asOf || view.planAsOf || null, staleAfterS: 24 * 3600, help: DASHBOARD_KPI_HELP.trend,
       source: 'This morning’s plan from the ideas service: its trend check on NIFTY'},
     {id: 'stocks', label: 'Stocks up / down', ...stocks, asOf: indexAsOf, staleAfterS: stale, closed, help: DASHBOARD_KPI_HELP.stocks,
@@ -99,7 +99,7 @@ export function dashboardKpis(view) {
     {id: 'sectors', label: 'Sectors up', ...sectorsUp, asOf: view.heatAsOf || null, staleAfterS: stale, closed, help: DASHBOARD_KPI_HELP.sectors,
       source: 'Prices of the selected index’s companies, averaged by sector'},
     {id: 'event', label: 'Next event', ...eventKpi, asOf: view.planAsOf || null, staleAfterS: 24 * 3600, help: DASHBOARD_KPI_HELP.event,
-      source: 'The morning plan’s calendar: the official event calendar, expiries listed by Kite, NSE results, NSE holidays and special sessions (each event names its own source); after the close, the next session’s events'},
+      source: 'Morning plan calendar: events, Kite expiries, NSE results, holidays · after close: next day'},
     {id: 'news', label: 'News on your trades', ...newsKpi, asOf: news.asOf || null, staleAfterS: 900, help: DASHBOARD_KPI_HELP.news,
       source: 'News feed: stories that name your symbols (Desk monitor, open trades and waiting ideas)'},
   ].filter(k => !(k.id === 'trend' && BEFORE_OPEN.has(view.phase?.id)))   // T-2860: before 09:15 the trend is the Morning brief's

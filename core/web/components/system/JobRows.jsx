@@ -1,6 +1,6 @@
 'use client';
-// T-2492 / T-2507 (design 4: Jobs joined Services in System › Services and jobs): one job row and its full record.
-//   row         T-2532 glance row (components/ui/GlanceRows): state dot, the job in plain words, its state; a failure's
+// one job row and its full record.
+// row         glance row (components/ui/GlanceRows): state dot, the job in plain words, its state; a failure's
 //               link (Kite and accounts) beside it
 //   drawer      the row: its full record (what it covers, the incident, what to do, last run, schedule, duration, next
 //               run, the error, the latest result, every recorded run, the source)
@@ -45,7 +45,6 @@ export function JobRecord({row}) {
     <h3 className={styles.sub}>Recorded runs · {job.history?.length || 0}</h3>
     {job.history?.length ? <ul className={styles.causes}>{job.history.map((run, i) => <li key={`${run.at}-${i}`}>{when(run.at)} · {plainText(String(run.status || ''))}</li>)}</ul>
       : <p className={styles.line}>No run history is recorded for this job.</p>}
-    <p className={styles.line}>Source: {job.source || 'not recorded'}</p>
   </div>;
 }
 
@@ -57,7 +56,7 @@ function NoticeRecord({row}) {
   </div>;
 }
 
-/** T-2532: one job as a glance row (dot, name, state); the row opens its full record; a failure's link beside it. */
+/** one job as a glance row (dot, name, state); the row opens its full record; a failure's link beside it. */
 export const jobGlance = row => ({key: row.key, testId: 'job-row', level: row.level, label: row.name, value: row.state, title: row.name,
   sentence: [row.sub, row.todo ? `What to do: ${row.todo}` : null].filter(Boolean).join(' ') || undefined,
   detail: row.job ? <JobRecord row={row} /> : <NoticeRecord row={row} />,
@@ -65,7 +64,7 @@ export const jobGlance = row => ({key: row.key, testId: 'job-row', level: row.le
 
 /** A job card's glance rows (or its empty line); the after-close card ends with when the chain ended. */
 export function jobRowsBody(plan) {
-  const rows = plan.rows.map(jobGlance);
+  const rows = [...plan.rows.map(jobGlance), ...(plan.extraRows || [])];
   if (plan.ended) rows.push({key: 'chain-ended', label: 'Chain ended', value: plan.ended.at, sentence: plan.ended.text, title: 'After-close chain'});
   return rows.length ? <GlanceRows scope={`jobs-${plan.id}`} label={plan.title} rows={rows} testId={`jobs-rows-${plan.id}`} />
     : <p className="ui-state">{plan.empty}</p>;

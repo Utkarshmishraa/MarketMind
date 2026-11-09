@@ -94,9 +94,11 @@ def test_t1328_dashboard_quotes_route_answers_200_when_the_market_data_service_i
     from src.controllers import broker_controller
     app=FastAPI();app.include_router(broker_controller.router)
     market._HELD.clear();monkeypatch.setattr(market,'_marketdata_base_url',lambda:'http://127.0.0.1:1')
-    response=TestClient(app).get('/kite/dashboard/quotes',params=[('symbols','NSE:A')])
+    monkeypatch.setattr(market,'members',lambda symbol:{'members':[{'symbol':'A','provider_symbol':'NSE:A'}],'status':'AVAILABLE','source':'x'})
+    response=TestClient(app).get('/kite/dashboard/universe',params={'symbol':'NIFTY 50'})   # T-3268: the map's one read
     assert response.status_code==200
-    assert response.json()['quotes']==[{'instrument':'NSE:A','status':'PENDING'}] and response.json()['error']
+    batch,=response.json()['quote_batches']
+    assert batch['quotes']==[{'instrument':'NSE:A','status':'PENDING'}] and batch['error']
 
 
 # -- T-2880 (live 5 Nov 10:13: /kite/dashboard/quotes 801 ms p95 against 500 ms: every read waited for market-data) ----

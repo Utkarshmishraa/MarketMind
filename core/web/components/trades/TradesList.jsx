@@ -1,0 +1,101 @@
+'use client';
+// Owner 8 Nov 2026 (Trades rebuild): the left menu of Trades. Open positions first (each: name, P&L in rupees and %, then
+// entry, now, stop, target, quantity and time held, and one status word), then the closed trades newest first (each opens
+// its trade file). Sync now and when your Kite trades were last read sit on top. Presentation only: every figure is the
+// trades service's view.
+import {SideNav, sideActive} from '@/components/ui/SideNav';
+import SideSection from '@/components/ui/SideSection';
+import {useFold} from '@/components/ui/use-viewer-prefs';
+import {rowsOf} from '@/lib/trades-view';
+import Help, {Word} from './Help';
+import {eventName} from '@/lib/personal-trades';
+import {DASH, amount, changePct, heldText, keepText, price, qtyText, tone, whenText, wordTone} from './trades-words';
+import styles from './Trades.module.css';
+
+function PartState({part, what}) {
+  if (!part) return <p className="ui-state" aria-busy="true" data-testid="part-loading">Reading {what}…</p>;
+  if (part.state !== 'ok') return <p className="ui-state" data-tone="act" data-testid="part-unreadable">{part.word || 'could not be read'}: {part.reason}</p>;
+  return null;
+}
+
+export function OpenRow({row, now, selected, onSelect}) {
+  const n = row.now || {};
+  return <div className={styles.row} data-testid="open-row" data-word={row.word}>
+    <button type="button" className={`ui-side-item ${styles.pick}`} {...sideActive(selected)} onClick={() => onSelect(row.id)}>
+      <span className={styles.line}>
+        <b className={styles.name}>{row.name}</b>
+        <b className={styles.num} data-tone={tone(row.pnl)} data-testid="open-pnl">{amount(row.pnl)} <small>{changePct(row.pnl_pct)}</small></b>
+      </span>
+      <span className={styles.facts}>
+        <span>Entry <b className={styles.num}>{price(row.entry)}</b></span>
+        <span data-testid="open-now" data-word={n.word}>Now <b className={styles.num}>{price(n.price)}</b> <small>{n.word}{n.word === 'last close' && n.at ? ` ${whenText(n.at, now)}` : ''}</small></span>
+        <span>Stop <b className={styles.num}>{price(row.stop)}</b></span>
+        <span>Target <b className={styles.num}>{price(row.target)}</b>{row.plan_exit ? <small> exit {row.plan_exit}</small> : null}</span>
+        <span>{qtyText(row)}</span>
+        <span>Held <b className={styles.num}>{heldText(row.opened_at, now)}</b></span>
+      </span>
+      {/* owner 9 Nov 2026: one line each; the sentences are in the trade file behind their ? */}
+      {row.keep ? <span className={styles.facts} data-testid="keep-line">Keep gains: <b>{keepText(row.keep)}</b></span> : null}
+      {row.alert ? <span className={styles.facts} data-testid="alert-line">Alert <b>{eventName(row.alert.type)}</b> {whenText(row.alert.at, now)}</span> : null}
+      {row.gift ? <span className={styles.facts} data-testid="gift-leg">GIFT NIFTY read <b>{row.gift.word}</b></span> : null}
+    </button>
+    <span className={styles.end}><Word word={row.word} tone={wordTone(row.word)} /><Help text={row.help || n.help || row.pnl_help} /></span>
+  </div>;
+}
+
+export function ClosedRow({row, now, selected, onSelect}) {
+  return <div className={styles.row} data-testid="closed-row" data-word={row.word}>
+    <button type="button" className={`ui-side-item ${styles.pick}`} {...sideActive(selected)} onClick={() => onSelect(row.id)}>
+      <span className={styles.line}>
+        <b className={styles.name}>{row.name}</b>
+        <b className={styles.num} data-tone={tone(row.net)}>{amount(row.net)} <small>{changePct(row.pct)}</small></b>
+      </span>
+      <span className={styles.facts}>
+        <span>In <b className={styles.num}>{price(row.entry)}</b></span>
+        <span>Out <b className={styles.num}>{price(row.exit)}</b></span>
+        <span>{row.qty == null ? DASH : `${Math.abs(row.qty)} qty`}</span>
+        <span>{whenText(row.exit_at, now)}</span>
+      </span>
+    </button>
+    <span className={styles.end}><Word word={row.word} tone={wordTone(row.word)} /><Help text={row.help} /></span>
+  </div>;
+}
+
+function Fold({id, title, count, children}) {
+  const [open, toggle] = useFold('trades', id, true);
+  return <SideSection title={title} open={open} onToggle={toggle} count={count} rowsId={`${id}-rows`} testid={id}>{children}</SideSection>;
+}
+
+export default function TradesList({view, error = '', now, selectedId, onSelect, onSync, syncing, syncMsg}) {
+  const parts = view?.parts || {};
+  const open = rowsOf(parts.open), closed = rowsOf(parts.closed);
+  const sync = parts.sync;
+  return <SideNav label="Trades list" testid="trades-list">
+    <div className={styles.syncLine} data-testid="sync-line">
+      <button type="button" className={styles.pill} onClick={onSync} disabled={syncing}>{syncing ? 'Syncing…' : 'Sync now'}</button>
+      <span>Kite read <b className={styles.num}>{sync?.at ? whenText(sync.at, now) : DASH}</b></span>
+      {sync ? <Word word={sync.word} tone={wordTone(sync.word)} /> : null}
+      <Help text={sync?.help || sync?.reason} />
+    </div>
+    {parts.gift?.state === 'ok' ? <div className={styles.syncLine} data-testid="gift-line">
+      <span>GIFT NIFTY <b className={styles.num}>{price(parts.gift.price)}</b></span>
+      <span>open <b className={styles.num}>{changePct(parts.gift.gap_pct)}</b></span>
+      {parts.gift.at ? <span>{whenText(parts.gift.at, now)}</span> : null}
+      <Word word={parts.gift.word} tone={wordTone(parts.gift.word)} /><Help text={parts.gift.help} />
+    </div> : null}
+    {syncMsg ? <p className="ui-state" role="status">{syncMsg}</p> : null}
+    {/* T-2604: until the one view lands the loading line holds the phone's screen, so the arriving list moves nothing in view */}
+    {!view ? (error ? null : <p className={`ui-state ${styles.listLoading}`} aria-busy="true" data-testid="part-loading">Reading your trades…</p>) : <>
+    <Fold id="trades-open" title="Open" count={open.length}>
+      <PartState part={parts.open} what="your open positions" />
+      {open.map(r => <OpenRow key={r.id} row={r} now={now} selected={selectedId === r.id} onSelect={onSelect} />)}
+      {parts.open?.state === 'ok' && !open.length ? <p className="ui-state" data-testid="no-open">No open position</p> : null}
+    </Fold>
+    <Fold id="trades-closed" title="Closed · last 30 days" count={closed.length}>
+      <PartState part={parts.closed} what="your closed trades" />
+      {closed.map(r => <ClosedRow key={r.id} row={r} now={now} selected={selectedId === r.id} onSelect={onSelect} />)}
+      {parts.closed?.state === 'ok' && !closed.length ? <p className="ui-state" data-testid="no-closed">No trade closed in 30 days</p> : null}
+    </Fold>
+    </>}
+  </SideNav>;
+}

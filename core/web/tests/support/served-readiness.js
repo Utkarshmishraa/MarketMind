@@ -3,9 +3,8 @@
 // T-2514: nine items (market data, the start-of-day cash read and the session recorder restored); the kite item carries
 // its `state` (the one Kite reading the header chip and the Kite tab word). T-2532: every item carries its `glance`.
 export const SERVED_IDS = Object.freeze(['kite', 'ban', 'cal', 'data', 'market', 'cash', 'services', 'jobs', 'rec']);
-const FIX = {kite: '/system?view=kite', ban: '/system?view=services', cal: '/system?view=services', data: '/system?view=services',
-  market: '/system?view=services', cash: '/system?view=kite', services: '/system?view=services', jobs: '/system?view=services',
-  rec: '/system?view=services'};
+const FIX = {kite: '/system?view=kite', ban: '/system?view=jobs', cal: '/system?view=jobs', data: '/system',
+  market: '/system', cash: '/system?view=kite', services: '/system', jobs: '/system?view=jobs', rec: '/system'};
 const TITLE = {kite: 'Kite login', ban: 'F&O ban list', cal: 'Session calendar', data: 'Today\'s data', market: 'Market data',
   cash: 'Start-of-day cash read', services: 'Services', jobs: 'Nightly jobs', rec: 'Session recorder'};
 const CALM = {kite: 'Kite OK until 06:00', ban: 'Ban list loaded (3 names)', cal: 'Calendar verified: a trading day', data: 'Data fresh',

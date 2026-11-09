@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { getMarketNews, triggerTickerScan, subscribeLivePricesStream, getBatchHealth } from '../lib/api-client.js';
+import { getMarketNews, triggerTickerScan, subscribeLivePricesStream } from '../lib/api-client.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -56,25 +56,10 @@ describe('api-client domain fetchers', () => {
     vi.useRealTimers();
   });
 
-  it('allows a cold Windows archive health read to finish without the old 8s abort', async () => {
-    vi.useFakeTimers();
-    let finish;
-    vi.stubGlobal('fetch', vi.fn((_url, _init) => new Promise(resolve => {
-      finish = () => resolve({ok: true, headers: {get: () => 'application/json'}, json: async () => ({jobs: []})});
-    })));
-    const pending = getBatchHealth();
-    await Promise.resolve();
-    await vi.advanceTimersByTimeAsync(9000);
-    expect(fetch.mock.calls[0][1].signal.aborted).toBe(false);
-    finish();
-    await expect(pending).resolves.toEqual({jobs: []});
-    vi.useRealTimers();
-  });
-
   it('calls the unfiltered market news proxy with a bounded page size', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ items: [] }) })));
 
-    await getMarketNews({ offset: 60, limit: 100, refresh: true });
+    await getMarketNews({ offset: 60, limit: 500, refresh: true });
 
     const [url, options] = fetch.mock.calls[0];
     const params = new URLSearchParams(url.split('?')[1]);
@@ -85,7 +70,7 @@ describe('api-client domain fetchers', () => {
       include_us_macro: 'true',
       min_sources: '1',
       offset: '60',
-      limit: '60',
+      limit: '120',   // T-3268: the News page's one first read (two pages)
       refresh: 'true',
     });
     expect(options).toEqual(expect.objectContaining({ cache: 'no-store' }));

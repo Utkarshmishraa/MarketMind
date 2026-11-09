@@ -137,6 +137,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         lambda: (shared.MONITOR_REUSE_SECONDS, MONITOR_IDLE_REVALIDATE_SECONDS, MONITOR_PRICE_REFRESH_SECONDS),
         getattr(live, "change_bus", None), slow_seconds=lambda: MONITOR_SLOW_SECONDS,
         wall=lambda: _monitor_clock())   # T-2252: off-market reads served from the kept build (monitor.clock)
+    ctx.monitor_snapshot = monitor_snapshot   # T-3266: the Desk view (ideas/desk_view.py) is built from the same build
 
 
 def _monitor_clock():

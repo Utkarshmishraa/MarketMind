@@ -10,9 +10,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 
 const used = {paper: 0};
-vi.mock('@/hooks/useBacktest', () => ({useBacktestFamilies: () => globalThis.__families}));
 vi.mock('@/components/backtesting/ResearchLoop', () => ({useResearchLoopCard: () => null}));   // T-2733 (own test)
-vi.mock('@/components/backtesting/IdeaTypeStages', () => ({useIdeaTypeStagesCard: () => null}));   // T-2642 Part 8 (own test)
 vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: kind => { used.paper += 1; return globalThis.__paper?.[kind] || {data: undefined, isError: false, isPending: true}; },
   usePaperToday: () => ({data: undefined, isError: false, isPending: true})}));   // T-3068 (own test)
 vi.mock('@/hooks/usePerformance', () => ({usePerformance: () => ({data: undefined, isError: false, isPending: true}),   // T-2642 (own test)
@@ -30,9 +28,7 @@ vi.mock('@/components/ui', () => ({
   </div>,
 }));
 
-import {attention, barPos, certChecklist, certifyRunView, checkFigures, familyRows, rangeScale, recentOnlyRows, statusLine} from '../components/backtesting/families-board';
-import {familyKpis} from '../components/backtesting/backtest-screens';
-import {BacktestFamilies} from '../components/backtesting/BacktestScreens';
+import {certChecklist, certifyRunView, checkFigures} from '../components/backtesting/evidence-model';
 import {familyScoreRows, paperKpis} from '../components/paper-ledger/paper-board';
 import BacktestPaper from '../components/paper-ledger/PaperBoard';
 import {dayStory} from '../components/backtesting/day-review';
@@ -58,55 +54,6 @@ const BODY = {
         {id: 'p', label: 'Day-by-day t-score', kind: 'p', have: 1.234, need: 3}]}]},
 };
 
-describe('one ranked row per family and side', () => {
-  const rows = familyRows(BODY);
-  it('ranks by the long-run figure after costs, best first; a family with no figure comes last as not tested (never a loss)', () => {
-    expect(rows.map(r => r.title)).toEqual(['Staged breakdown · PE', 'Intraday breakout · CE', 'Staged breakout · CE', 'Staged breakout · PE']);
-    expect(rows.map(r => [r.netText, r.tone, r.word])).toEqual([['+₹71', 'gain', 'Makes money'], ['+₹42', 'gain', 'Makes money'],
-      ['−₹153', 'loss', 'Loses money'], ['Not tested', 'none', 'Not tested']]);
-  });
-  // T-2507 (design 8.3): "Certified" reads "Passed all tests"
-  it('carries the last 20 sessions (flagged when below the minimum), trades and a test-result chip with a word', () => {
-    expect(rows[0].recent).toEqual({text: '+₹369', tone: 'gain', few: true});
-    expect(rows[1].recent).toBeNull();
-    expect(rows[0].tradesText).toBe('1,000');
-    expect(rows.map(r => r.cert.word)).toEqual(['Not passed yet', 'Passed all tests', 'Not passed yet', 'Not passed yet']);
-    expect(rows[1].cert.tone).toBe('ok');
-  });
-  it('the range holds the figures the family has (last 20, last 60, long run) on ONE scale shared by every row, zero in the middle', () => {
-    expect(rows[2].points.map(p => [p.id, Math.round(p.v)])).toEqual([['last20', -351], ['last60', -611], ['long', -153]]);
-    expect([Math.round(rows[2].low), Math.round(rows[2].high)]).toEqual([-611, -153]);
-    const max = rangeScale(rows);
-    expect(Math.round(max)).toBe(611);
-    expect(barPos(0, max)).toBe(50);
-    expect(barPos(-max, max)).toBe(0);
-    expect(barPos(max, max)).toBe(100);
-    expect(rangeScale([])).toBeNull();
-  });
-  it('recent windows are left out when the recent read is not OK', () => {
-    const r = familyRows({...BODY, recent: {state: 'UNAVAILABLE'}});
-    expect(r.every(x => x.points.every(p => p.id === 'long'))).toBe(true);
-  });
-});
-
-describe('the KPI strip answers the page in numbers, and nothing of Paper', () => {
-  const by = Object.fromEntries(familyKpis({families: BODY}).map(k => [k.id, k]));
-  it('make money / lose money of the tested, passed all tests with the nearest shortfall, trades, results as of', () => {
-    expect(Object.keys(by)).toEqual(['made', 'lost', 'passed', 'trades', 'through']);
-    expect(Object.values(by).map(k => k.label)).toEqual(['Make money', 'Lose money', 'Passed all tests', 'Trades tested', 'Results as of']);
-    expect(by.made).toMatchObject({value: '2', unit: 'of 3', state: 'ok'});
-    expect(by.lost).toMatchObject({value: '1', unit: 'of 3', state: 'info'});   // T-1535: a past loss is a calm fact
-    expect(by.passed).toMatchObject({value: '1', unit: 'of 4', change: 'nearest misses 2', state: 'ok'});
-    expect(by.through).toMatchObject({value: '30 Oct', change: 'current', state: 'ok'});
-    expect(JSON.stringify(by)).not.toMatch(/paper/i);
-  });
-  it('an empty closest list says none waiting; an unreadable result says why on every KPI', () => {
-    expect(familyKpis({families: {...BODY, closest_to_certified: {state: 'EMPTY', cells: []}}}).find(k => k.id === 'passed').change).toBe('none waiting');
-    expect(familyKpis({families: {state: 'UNAVAILABLE', reason: 'no cache'}}).every(k => k.reason === 'Backtest results unavailable: no cache')).toBe(true);
-    expect(familyKpis({families: undefined}).every(k => k.loading)).toBe(true);
-  });
-});
-
 describe('closest to passing: the missing tests named, a have / need checklist in the drawer', () => {
   it('each failing test in figures by its kind, never a sentence; the card line names the missing tests', () => {
     const v = certChecklist(BODY);
@@ -121,62 +68,6 @@ describe('closest to passing: the missing tests named, a have / need checklist i
     expect(certChecklist({closest_to_certified: {state: 'EMPTY', current: false, cells: []}})).toMatchObject({state: 'empty', old: expect.stringMatching(/older rules/)});
     expect(certChecklist({closest_to_certified: {state: 'UNAVAILABLE', reason: 'not run'}})).toMatchObject({state: 'na', reason: 'not run'});
     expect(certChecklist({}).state).toBe('missing');
-  });
-});
-
-describe('freshness is a KPI and one line; a card only when something is wrong', () => {
-  it('current: the line names the exit judged and the run, and nothing needs a look', () => {
-    expect(statusLine(BODY, () => '30 Oct, 22:45 IST')).toMatchObject({kind: 'current', exit: 'Figures judge the managed exit, after costs', run: 'run 30 Oct, 22:45 IST'});
-    expect(attention(BODY)).toEqual([]);
-  });
-  it('stale, older rules, partial data and missing recent rows each get a short line', () => {
-    expect(attention({...BODY, freshness: {state: 'STALE', stale: true, covered_through: '2026-10-27'}})[0].text).toMatch(/^Backtest results are from 27 Oct/);
-    const older = attention({...BODY, state: 'OLDER_VERSION', older_note: 'Built for rules abc.'});
-    expect(older.map(i => i.id)).toEqual(['rules', 'exit']);
-    expect(older[1].text).toMatch(/now judge the managed exit/);
-    expect(attention({...BODY, freshness: {state: 'PARTIAL', stale: true, covered_through: '2026-10-30', data_coverage: {line: 'option prices short'}}})[0].text).toMatch(/partial: option prices short/);
-    // T-2532: each issue is a glance row (label, short value); the sentence is its drawer
-    expect(attention({...BODY, recent: {state: 'UNAVAILABLE', reason: 'file missing'}})).toEqual([{id: 'recent', label: 'Last 20 / 60 sessions',
-      value: 'Not available', text: 'Last 20 / 60 sessions not available: file missing.'}]);
-    expect(older.map(i => [i.label, i.value])).toEqual([['Results', 'Rules changed'], ['Exit judged', 'May differ']]);
-    expect(statusLine({...BODY, judged_exit: undefined}).exit).toBe('The exit judged is not stated');
-  });
-});
-
-describe('Idea types page: rows, not text cards; nothing of Paper', () => {
-  const ids = html => [...html.matchAll(/data-card="([^"]+)"/g)].map(m => m[1]);
-  // T-2507 (design 8.2): the trend split is each idea type's drawer only; Closest to passing names the missing tests
-  it('current results: the ranked rows (wide) and closest to passing; no trend, summary, how-to or details cards', () => {
-    used.paper = 0;
-    globalThis.__families = {data: BODY, isError: false, status: 'success'};
-    const html = renderToStaticMarkup(<BacktestFamilies />);
-    expect(ids(html)).toEqual(['families', 'closest']);
-    expect(html).toMatch(/data-card="families"[^>]*data-w="2"/);
-    expect((html.match(/data-testid="backtest-family-row"/g) || []).length).toBe(4);
-    expect(html).toContain('Figures judge the managed exit, after costs');
-    expect(html).toContain('data-testid="backtest-help"');
-    // T-2532: a glance row per idea type (how many tests it misses); the names of the missing tests are its sentence
-    expect(html).toMatch(/data-testid="closest-row"[^>]*><button[^>]*title="1\. Staged breakdown · PE · missing: Trades, Net per trade, Day-by-day t-score"[^>]*>.*>1\. Staged breakdown · PE<\/span><b[^>]*>2 tests missing<\/b>/);
-    expect(html).toContain('data-testid="closest-check"');   // the have / need table, in the card's drawer
-    expect(html).not.toMatch(/Long run by market trend|Idea families|Certified|Closest to certified/);
-    expect(html).toContain('Idea types, ranked');
-    expect(html).toContain('Closest to passing');
-    expect(html).not.toMatch(/What works|What does not work|Every idea family in detail|Show the detailed results|Outside calls vs/);
-    expect(used.paper, 'Idea families reads no paper figures').toBe(0);
-    expect(ids(html).length).toBeLessThanOrEqual(10);
-  });
-  it('something wrong: "Needs a look" leads as act now', () => {
-    globalThis.__families = {data: {...BODY, state: 'OLDER_VERSION'}, isError: false, status: 'success'};
-    const html = renderToStaticMarkup(<BacktestFamilies />);
-    expect(ids(html)[0]).toBe('attention');
-    expect(html).toMatch(/data-card="attention" data-urgency="act"/);
-    expect(html).toContain('RULES CHANGED');
-  });
-  it('a failed read says so in one card; an empty run says so', () => {
-    globalThis.__families = {data: undefined, isError: true, error: new Error('HTTP 502'), status: 'error'};
-    expect(renderToStaticMarkup(<BacktestFamilies />)).toContain('NA:HTTP 502');
-    globalThis.__families = {data: {...BODY, state: 'EMPTY', families: []}, isError: false, status: 'success'};
-    expect(renderToStaticMarkup(<BacktestFamilies />)).toContain('The latest run has no idea type results.');
   });
 });
 
@@ -266,7 +157,7 @@ describe('Day review: the day at a glance, nothing the KPIs show', () => {
 
 // T-2870 / T-2871 (live 5 Nov: no holdout sessions, cumulative trials, DSR or PBO anywhere on Backtest) and T-2923 (the
 // recent-sessions-only idea types, summary.recent_only_families, were not shown): two cards beside the long-run table
-describe('the last certification run and the recent-sessions-only idea types', () => {
+describe('the last certification run (T-3273: a section of the Backtest Details drawer)', () => {
   const RUN = {trials: 412, run_trials: 130, fdr_trials: 9, holdout: {from: '2024-04-30', to: '2026-11-04', sessions: 620},
     dsr: {measured: 2, cells: 6, best: 0.62, reason: null}, pbo: {state: 'OK', pbo: 0.4211, splits: 70, trials: 412, reason: null}};
   const RECENT_ONLY = [{family: 'INTRADAY_BREAKDOWN', side: 'PE', basis: 'RECENT_ONLY', trades: 235, expectancy_rs: 233.86, sessions: 13, enough: false,
@@ -287,24 +178,12 @@ describe('the last certification run and the recent-sessions-only idea types', (
     expect(none.rows[3].sentence).toMatch(/not measured: no trial has per-block results/);
     expect(certifyRunView(BODY)).toBeNull();   // an answer without the run figures: no card
   });
-  it('the page: both cards after the long-run table, the recent rows labelled as recent only', () => {
-    globalThis.__families = {data: body, isError: false, status: 'success'};
-    const html = renderToStaticMarkup(<BacktestFamilies />);
-    expect([...html.matchAll(/data-card="([^"]+)"/g)].map(m => m[1])).toEqual(['families', 'recentonly', 'closest', 'certrun']);
-    const recent = html.slice(html.indexOf('data-card="recentonly"'), html.indexOf('data-card="closest"'));
-    expect(recent).toContain('RECENT ONLY');
-    expect(recent).toMatch(/Intraday breakdown · PE/);
-    expect(recent).toContain('235 trades · 13 sessions (needs 200 trades over 40 sessions)');
-    expect(recent).toContain('not a long-run figure');
-    expect(recentOnlyRows(body)[0]).toMatchObject({value: '+₹234 per trade', cert: {word: 'Not passed yet'}});
-    expect(html).toContain('data-testid="backtest-certify-run"');
-    expect(html).toContain('Last certification run 4 Nov');
-  });
 });
 
 describe('every Backtest tab loads on the one layout', () => {
-  it('Test a day, Tuning and My strategies modules load', async () => {
-    for (const load of [() => import('../components/backtesting/BacktestTestDayRuns'), () => import('../components/backtesting/BacktestAlertReview'),
-      () => import('../components/backtesting/MyStrategiesTab')]) expect(typeof (await load()).default).toBe('function');
+  it('T-3273: Families, My strategies, Research rules, Test a day, Test a setup and the Details drawer modules load', async () => {
+    for (const load of [() => import('../components/backtesting/FamiliesTab'), () => import('../components/backtesting/MyStrategiesTab'),
+      () => import('../components/backtesting/ResearchRulesTab'), () => import('../components/backtesting/BacktestTestDayRuns'),
+      () => import('../components/backtesting/SetupTest'), () => import('../components/backtesting/DetailsDrawer')]) expect(typeof (await load()).default).toBe('function');
   });
 });

@@ -1,4 +1,4 @@
-"""Ideas router: the ideas config read and the personal-trade routes (rule levels, positions, Tracker personal
+"""Ideas router: the personal-trade routes (rule levels, positions, Tracker personal
 events) (T-2146: moved out of ideas/router.py build_router unchanged)."""
 from __future__ import annotations
 
@@ -8,54 +8,11 @@ from types import SimpleNamespace
 
 from fastapi import APIRouter, Body, HTTPException
 
-from ideas import clock as clk
-from ideas.ideas.params import STAGED_TIME_KEYS, load_params, staged_time
-from ideas.ideas.series import IST
 from ideas.inbox import ALERT_ONLY
 
 
 def register(router: APIRouter, ctx: SimpleNamespace) -> None:
     config, service, live = ctx.config, ctx.service, ctx.live
-
-    @router.get("/api/ideas/list/config")
-    async def ideas_config():
-        params = load_params()
-        from ideas.ideas.risk_gate import load_config
-        risk, risk_version = load_config()
-        # Limits the approval cards check against; read from risk.yaml, never duplicated in the dashboard.
-        # T-400: there is no rupee ceiling. The per-trade figure is the computed 1R (Kite start-of-day cash x your
-        # risk_pct) and the daily one the computed daily budget; both ADVISORY (D-006), null when unknown.
-        from ideas import guardrails, risk_budget_router
-        guard = guardrails.load()
-        on = guard.get("enabled") is True
-        try:
-            _, budget = await risk_budget_router.current_budget()
-        except Exception:  # noqa: BLE001 - unknown stays unknown
-            budget = {}
-        limits = {"one_r_rupees": budget.get("one_r"), "daily_budget_rupees": budget.get("daily_budget_rupees"),
-                  "risk_pct": budget.get("risk_pct"), "daily_limit_r": budget.get("daily_limit_r"),
-                  "capital_source": budget.get("equity_source"), "unavailable": budget.get("unavailable") or {},
-                  "limits_enforcement": "ADVISORY", "guardrails_enabled": on,
-                  "min_risk_reward": (risk.get("entry") or {}).get("min_risk_reward"),
-                  "rr_basis": (risk.get("entry") or {}).get("rr_basis") or "t1",
-                  "idea_gate": risk.get("idea_gate"), "config_version": risk_version,   # T-2134: no trading mode
-                  # 8 Oct 2026: advisory facts on the desk (D-006, never a gate): trades/day and the last entry time
-                  "max_trades_per_day": guard.get("trades_per_day") if on else None,
-                  "last_entry_time": (risk.get("entry") or {}).get("last_new_entry_time_ist")}
-        # T-225: the backtest gate block (mode advisory: the card shows each event's stored verdict; nothing re-decides it)
-        gate = risk.get("backtest_gate") if isinstance(risk.get("backtest_gate"), dict) else None
-        parameters = {k: v for k, v in params.items() if k != "config_version"}
-        if isinstance(parameters.get("staged"), dict):   # T-2500: staged times are schedule anchors; the page gets today's clock times
-            day, resolved = clk.now(IST).date(), dict(parameters["staged"])
-            for key in STAGED_TIME_KEYS:
-                try:
-                    resolved[key] = staged_time(resolved, key, day).strftime("%H:%M")
-                except ValueError:
-                    resolved[key] = None   # unresolvable: the page says "not in this answer"
-            parameters["staged"] = resolved
-        return {"config_version": params["config_version"], "algorithm_version": params["algorithm_version"],
-                "parameters": parameters, "risk_limits": limits,
-                "backtest_gate": gate}
 
     # ── Personal trades (the user's own broker positions): rule levels + evidence events, decision support only ──
 

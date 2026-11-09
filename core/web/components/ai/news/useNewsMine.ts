@@ -3,7 +3,7 @@
 // key each, so the drawer asks for nothing new). Moved here from NewsBoard so both use the one copy.
 import {useQuery} from '@tanstack/react-query';
 import {getKiteHoldingsResult} from '@/lib/api-client';
-import {kitePositionsQuery} from '@/hooks/usePersonalTrades';
+import {kitePositionsQuery} from '@/hooks/kite-positions';
 import {QUERY_KEYS, useDataset} from '@/hooks/query-core';
 import {holdingSymbols, ideaSymbols, positionSymbols} from './priority';
 

@@ -1,12 +1,14 @@
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {registerCards} from '../components/backtesting/StrategyRegister.jsx';
+import {FamilyRules} from '../components/backtesting/FamilyRules.jsx';
 import {registerView} from '../lib/strategy-register.js';
+import StatusChip from '../components/ui/StatusChip';
+const registerCards = ({data, owner = false}) => registerView(data).rows.map(r => ({id: `register-${r.id}`, title: r.label,
+  chip: <StatusChip {...r.chip} />, body: <FamilyRules row={r} owner={owner} />}));   // T-3273: the register block of a family's detail
 
 // T-3075: a paper trial proven on paper reads as the owner's review on its card (act-now next step), its stage reads
 // "on paper", never a code. SIMULATED fixture, behaviour only. Fails on the old code: no PAPER stage or
 // PROVEN_ON_PAPER chip, so the card read "Not available" with the raw stage code.
-vi.mock('@/hooks/useBacktest', () => ({useStrategyRegister: () => ({data: null, error: null})}));
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 const step = 'Your review: read its paper and backtest evidence and decide whether it may go live';
 const TRIAL = {family: 'TRIAL_NIFTY_ORB60', label: 'NIFTY 60-minute opening range break', kind: 'PAPER_TRIAL', stage: 'PAPER',

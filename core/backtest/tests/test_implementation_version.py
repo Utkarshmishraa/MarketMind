@@ -17,8 +17,8 @@ def source_copy(root):
 def test_strategy_code_change_invalidates_evidence_without_parameter_change(tmp_path):
     source = source_copy(tmp_path / 'source')
     before = gate_store.gate_config_version(source_root=source)
-    staged = source / 'ideas/ideas/staged.py'
-    staged.write_bytes(staged.read_bytes() + b'\nSYNTHETIC_IMPLEMENTATION_REVISION = 1\n')
+    rule = source / 'ideas/ideas/simulate.py'
+    rule.write_bytes(rule.read_bytes() + b'\nSYNTHETIC_IMPLEMENTATION_REVISION = 1\n')
     assert gate_store.gate_config_version(source_root=source) != before
 
 
@@ -30,7 +30,7 @@ def test_relocated_identical_implementation_has_identical_version(tmp_path):
 
 def test_missing_implementation_cannot_validate_old_evidence(tmp_path):
     source = source_copy(tmp_path / 'source')
-    (source / 'ideas/ideas/staged.py').unlink()
+    (source / 'ideas/ideas/simulate.py').unlink()
     with pytest.raises(OSError):
         gate_store.gate_config_version(source_root=source)
 

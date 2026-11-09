@@ -123,8 +123,6 @@ def test_supertrend_matches_the_t875_fixture():
 
 
 def test_adx_and_rsi_atr_match_the_independent_audit_oracle():
-    if not ORACLE.exists():
-        pytest.skip("audit oracle not present in this checkout")
     spec = importlib.util.spec_from_file_location("audit_oracle_c_t958", ORACLE)
     o = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(o)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sqlite3
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 
 import pytest
 
@@ -76,24 +76,12 @@ def test_a_terminal_idea_is_frozen_a_later_trigger_cannot_re_arm_it(tmp_path):
 
 
 def test_a_history_that_disagrees_with_the_record_is_not_written(tmp_path):
-    # Non-staged families: the record stays as recorded (no withdrawal machinery).
+    # Every family: the record stays as recorded (no withdrawal machinery).
     s = store(tmp_path)
     s.save_ideas([make("B", [WATCH, IDEA], "PENDING", family="OTHER")])
     s.save_ideas([make("B", [IDEA, ACTIVATED], "ACTIVE", family="OTHER")])
     assert stored_types(s, "B") == ["WATCHLIST", "IDEA"] and s.idea("B")["status"] == "PENDING"
     assert s.last_save["conflicts"] == ["B"]
-
-
-def test_a_staged_history_that_disagrees_is_withdrawn_and_the_new_derivation_is_saved(tmp_path):
-    # T-361 (H-002, superseding the keep-as-recorded rule for staged ideas): the recorded history is never rewritten
-    # (append-only), it is WITHDRAWN with a reason; this pass's derivation is saved under the successor id.
-    from ideas.ideas.store import successor_id
-    s = store(tmp_path)
-    s.save_ideas([make("B", [WATCH, IDEA], "PENDING")])
-    s.save_ideas([make("B", [IDEA, ACTIVATED], "ACTIVE")])   # different first event: a re-simulation that disagrees
-    assert stored_types(s, "B") == ["WATCHLIST", "IDEA", "IDEA_WITHDRAWN"] and s.idea("B")["status"] == "WITHDRAWN"
-    assert s.last_save["conflicts"] == ["B"]
-    assert stored_types(s, successor_id("B")) == ["IDEA", "ACTIVATED"]
 
 
 def test_a_pass_that_has_seen_fewer_events_changes_nothing(tmp_path):
@@ -143,7 +131,7 @@ def test_the_commit_path_treats_an_unknown_family_as_any_other(tmp_path, monkeyp
     from ideas.tests.fake_kite import build_service
     service, _, _ = build_service(tmp_path, symbols=3, watch=1, monkeypatch=monkeypatch)
     idea = make("G", [("NEW_IDEA", "10:00", 5.1, dict(LEVELS, horizon="OPTION", underlying_invalidation=98.0, score=None))], "ACTIVE", family="SOME_NEW_ENGINE_FAMILY")   # T-3021: the 44 EMA family is paper only now
-    created = asyncio.run(service._commit([idea], [], at("10:01").astimezone(timezone.utc), service.params(), {},
+    created = asyncio.run(service._commit([idea], at("10:01").astimezone(timezone.utc), service.params(),
                                           lambda i: ([], 1)))
     assert created == 1 and service.store.idea("G")["family"] == "SOME_NEW_ENGINE_FAMILY"
 
@@ -317,40 +305,4 @@ def test_ideas_pagination_and_event_modes(tmp_path):
 
 # ── FT-06 index plan ─────────────────────────────────────────────────────────────────────────────────────────
 
-def test_index_plan_names_contracts_or_says_why():
-    from ideas.ideas.options import Contract
-    from ideas.ideas.staged import index_levels, staged_defaults
-    from ideas.tests.test_ideas_engine import ctx
-    prev = ctx(high=22753.25, low=22569.65, close=22716.2, atr=208.63)
-    opening = [Bar(at("09:15"), 22665, 22702, 22659.8, 22700, 0)]
-    params = staged_defaults()
-    none = index_levels("NIFTY", prev, opening, params)
-    assert "contracts" not in none and "catalogue" in none["contract_reasons"]["CE"]
-    ce_only = [Contract(f"N{k}CE", k, "NIFTY", date(2026, 10, 27), float(k), "CE", 75) for k in (22500, 22700)]
-    plan = index_levels("NIFTY", prev, opening, params, ce_only, DAY)
-    assert plan["contracts"]["CE"]["strike"] == 22700.0 and "PE" not in plan["contracts"]
-    assert "no PE contract" in plan["contract_reasons"]["PE"] and "CE" not in plan["contract_reasons"]
-    near = [Contract(f"N{k}PE", k, "NIFTY", DAY + timedelta(days=1), float(k), "PE", 75) for k in (22500, 22700)]
-    assert "trading sessions to expiry" in index_levels("NIFTY", prev, opening, params, near, DAY)["contract_reasons"]["PE"]
 
-
-
-
-def test_t1293_two_derivations_do_not_replace_each_other_on_every_pass(tmp_path):
-    # live 22 Oct COFORGE26NOV2000CE: a live pass (IDEA at 10:02) and a restart re-scan (IDEA + ACTIVATED at 09:45)
-    # withdrew each other's idea 4 times in 15 minutes, each time with new IDEA / ACTIVATED alerts.
-    from ideas.ideas.store import successor_id
-    s = store(tmp_path)
-    first = make("F", [WATCH, IDEA], "PENDING")
-    second = make("F", [IDEA, ACTIVATED], "ACTIVE")
-    s.save_ideas([first])
-    s.save_ideas([second])                       # the one allowed replacement (T-361)
-    assert s.idea("F")["status"] == "WITHDRAWN" and stored_types(s, successor_id("F")) == ["IDEA", "ACTIVATED"]
-    for _ in range(3):                           # the derivations keep alternating
-        s.save_ideas([make("F", [WATCH, IDEA], "PENDING")])
-        s.save_ideas([make("F", [IDEA, ACTIVATED], "ACTIVE")])
-    assert s.idea(successor_id("F"))["status"] == "ACTIVE"   # the alerted successor stays
-    assert s.idea(successor_id(successor_id("F"))) is None    # no third idea for the same setup
-    with s.connect() as conn:
-        withdrawals = conn.execute("SELECT COUNT(*) FROM idea_events WHERE type='IDEA_WITHDRAWN'").fetchone()[0]
-    assert withdrawals == 1

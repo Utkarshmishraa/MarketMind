@@ -10,11 +10,10 @@ import {describe, expect, it, vi} from 'vitest';
 import {readFileSync, readdirSync, statSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {renderToStaticMarkup, renderToString} from 'react-dom/server';
+import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {servedData, servedReadiness} from './support/served-readiness.js';
 import {shellHealth} from '../lib/shell-health.js';
-import {installMiniDom} from './support/mini-dom.js';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/dashboard', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams('')}));
 vi.mock('../components/CardGuide', () => ({default: () => null, PageAbout: () => null}));
@@ -71,22 +70,5 @@ describe('the status chips: once, in the header next to the clock', () => {
     const own = files.filter((f) => /data-chip="(phase|kite|data|ready|risk|alerts)"/.test(readFileSync(f, 'utf8')))
       .map((f) => path.relative(WEB, f).replace(/\\/g, '/'));
     expect(own).toEqual(['components/shell/StatusChips.jsx']);
-  });
-});
-
-describe('the Desk has no Monitored section', () => {
-  it('the Desk draws no Monitored section or summary line', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});   // React's server-render layout-effect notes
-    vi.spyOn(Date, 'now').mockReturnValue(NOW);
-    installMiniDom();
-    Object.assign(globalThis, {innerWidth: 1366, innerHeight: 768,
-      location: {search: '', pathname: '/orchestrator', hostname: '127.0.0.1', origin: 'http://127.0.0.1:4000', href: 'http://127.0.0.1:4000/orchestrator'}});
-    const {default: DeskApp} = await import('../components/desk/DeskApp.jsx');
-    const client = new QueryClient({defaultOptions: {queries: {retry: false}}});
-    const html = renderToString(<QueryClientProvider client={client}><DeskApp /></QueryClientProvider>);
-    expect(html).toContain('data-testid="desk-switch"');   // the Desk's top did render
-    expect(html).not.toMatch(/desk-monitored|monitored-list|Monitored · \d+ in the last/);
-    client.clear();
-    vi.restoreAllMocks();
   });
 });

@@ -191,7 +191,7 @@ export function HeatControls({mode, onMode, choices, more, selected, onSelect}) 
 /** T-1536: the one-line diverging key of the tile colours, drawn with the tiles' own tint (moveTint), capped both ways. */
 export function HeatKey() {
   const cap = HEAT_FULL_PCT, steps = [-cap, -cap / 2, -cap / 8, cap / 8, cap / 2, cap];
-  return <p className={styles.heatKey} data-testid="heat-key" aria-label={`Tile colour: falling orange to rising blue, full colour at ${signedNumber(-cap, 1, " %")} and ${signedNumber(cap, 1, " %")} or more`}>
+  return <p className={styles.heatKey} data-testid="heat-key" aria-label={`Tile colour: falling orange to rising blue, full colour at ${signedNumber(-cap, 1, " %")} / ${signedNumber(cap, 1, " %")}`}>
     <span>{signedNumber(-cap, 1, " %")}</span>
     {steps.slice(0, 3).map(v => <i key={v} style={{background: moveTint(v)}} />)}
     <span>0</span>
@@ -221,7 +221,7 @@ export function HeatBody({universe, groups, mode, onOpen, frozen, fresh}) {
       aria-busy={universe.status === 'SWITCHING' || undefined} aria-label={`${universe.name || 'Index'} companies, price move only`}>
       {!universe.items.length && (universe.status === 'LOADING' ? <p className="ui-state" role="status" aria-label="Loading companies">Loading companies…</p>
         : universe.status === 'DEGRADED'
-          ? <EmptyState state="unavailable" title="Company prices not available" reason="Kite quotes are not available. Reconnect the broker session in System › Kite. No substitute list is shown." />
+          ? <EmptyState state="unavailable" title="Company prices not available" reason="Kite quotes could not be read · log in again on System › Kite" />
           : <EmptyState state="unavailable" title="No company list for this index" reason="There is no verified company list for this index. No substitute list is shown." />)}
       {groups.length > 0 && <div className={styles.heatMap}>{groups.map(g => (
         <div key={g.name || 'all'} className={styles.sector} data-sector={g.name || undefined}>

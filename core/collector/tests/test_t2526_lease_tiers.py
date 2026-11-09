@@ -4,7 +4,6 @@ refused, so a position's D lease is never refused while a C or P lease is held. 
 no network, no order API."""
 import asyncio
 
-import pytest
 
 try:
     from .test_collector import make
@@ -84,7 +83,7 @@ def test_an_evicted_pick_keeps_the_subscription_a_higher_tier_reader_holds(tmp_p
 
 
 def test_the_lease_route_takes_the_pick_tier_and_evicts_through_the_engine(tmp_path):
-    pytest.importorskip("fastapi")
+    import fastapi  # noqa: F401
     try:
         from .test_t1552_contract_bars import at, call, make as make_engine
     except ImportError:                                                 # pragma: no cover

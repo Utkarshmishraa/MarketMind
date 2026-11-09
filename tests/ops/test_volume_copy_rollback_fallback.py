@@ -4,15 +4,15 @@ every after-close copy failed until the next deploy. Volume-Copy.ps1 Invoke-MmVo
 `--volume` only on that refusal and reports it (VolumeArg = $false); any other failure is returned unchanged.
 
 The function block is run with a stub `docker` (a PowerShell function: no Docker, no paths) in pwsh, or in Windows
-PowerShell where it is reachable (Windows, or WSL interop). The source checks run everywhere.
+PowerShell (Windows, or WSL interop on the gate's WSL lane). The source checks run everywhere.
 """
 import json
+import os
 import re
 import shutil
 import subprocess
 from pathlib import Path
 
-import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 PS = ROOT / "deploy" / "docker" / "Volume-Copy.ps1"
@@ -41,8 +41,15 @@ def test_every_after_close_snapshot_goes_through_the_fallback():
     assert "volume_arg_unsupported" in text
 
 
+# the gate's WSL lane reaches Windows PowerShell through interop, the path scripts/win-script-tests.sh uses
+WIN_PS = Path(os.environ.get("GATE_POWERSHELL", "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"))
+
+
 def _shell():
-    return shutil.which("pwsh") or shutil.which("powershell.exe") or shutil.which("powershell")
+    exe = (shutil.which("pwsh") or shutil.which("powershell.exe") or shutil.which("powershell")
+           or (str(WIN_PS) if WIN_PS.exists() else None))
+    assert exe, f"no PowerShell: pwsh, powershell.exe or WSL interop ({WIN_PS}) is needed"
+    return exe
 
 
 STUB = r"""
@@ -81,8 +88,6 @@ $v = Invoke-MmVolumeVerify -RunArgs @('run', '--rm', 'img', 'python', '-m', 'dat
 
 def _run(mode: str) -> dict:
     exe = _shell()
-    if exe is None:
-        pytest.skip("no PowerShell here; the source check still runs")
     script = f"$env:STUB_MODE = '{mode}'\n{STUB}\n{_block()}\n{CALL}"
     r = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", "-"], input=script, capture_output=True,
                        text=True, timeout=120)

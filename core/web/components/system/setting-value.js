@@ -1,4 +1,4 @@
-// T-1069 (owner 19 Oct: "fix the setting section it shows all json data"): the System page printed every block setting
+// the System page printed every block setting
 // as raw JSON ({"mode": "apply", "step_r": 0.5, ...}) and lists of records as a cut-off JSON string. A setting value is
 // now shown as plain words: one "name: value" line per field, lists as their names with a count. Pure; unit-tested.
 

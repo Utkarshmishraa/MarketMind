@@ -26,18 +26,13 @@ PENDING = {
     ("core/backtest/tools/user_conditions_study.py", "resample15"): "adapter: study Bar shape, INDEX open anchor",
     ("core/ideas/ideas/paper_trials.py", "five_minute"): "adapter: ideas Bar shape over engine_bars.resample (CLOCK)",
     ("core/ideas/ideas/paper_trials.py", "resample"): "adapter: position indices over engine_bars.resample (first bar)",
-    ("core/ideas/ideas/staged.py", "_five_minute_highs"): "adapter: (end, high, low) tuples over engine_bars.resample",
-    ("core/ideas/ideas/staged.py", "_five_minute_ohlc"): "adapter: (end, high, low, close) tuples over engine_bars.resample",
     ("core/ideas/ideas/market_now.py", "_buckets"): "adapter: {start, end, high, low} over engine_bars.resample",
     ("core/ideas/ideas/confirmation.py", "bucket_bars"): "adapter: ideas Bar shape over engine_bars.resample (KNOWN_SESSION)",
-    ("core/backtest/staged_replay.py", "five_minute_bars"): "adapter: ideas Bar shape over engine_bars.resample (CLOCK)",
     ("core/ideas/alert_review.py", "five_minute_bars"): "adapter: calls ideas.bar_source.resample",
     ("core/market_data/signals.py", "make_bars"): "adapter: per-minute option-chain SAMPLES (values, not bars) folded by run-length over engine_bars.bucket_open (CLOCK, T-3248)",
 }
 # a clock minute read for something other than building bars (a label, a budget window, a slot key of a profile)
 ALLOWED = {
-    "core/ideas/desk_watch.py": "the 5-minute reading slot of a desk watch (one reading per slot), not a bar",
-    "core/ideas/ideas/policy.py": "a notification budget window (15-minute key), not a bar",
     "core/trades/pullback_replay.py": "counts reads per 15-minute window for a report, not a bar",
     "core/backtest/tools/calibration_fits.py": "picks 5-minute snapshot samples, not a bar",
 }

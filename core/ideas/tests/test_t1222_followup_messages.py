@@ -98,9 +98,10 @@ def test_net_r_not_computed_without_costs_or_for_equity():
 def test_entry_not_triggered_and_no_trade_yet_lines():
     by_type, _ = texts()
     assert NO_TRADE_YET in by_type["WATCHLIST"]
-    from ideas.tests.test_staged_alerts import scenario
-    idea = scenario({"09:15": 4.0, "09:50": 5.0, "10:05": 4.6})[0]
-    expired = idea.events[-1]
+    _, idea = texts()                          # a SIMULATED idea posted at 10:06 ("above 5.10")
+    idea.events = [e for e in idea.events if e.type != "ACTIVATED"]   # the entry never traded
+    idea.status = "EXPIRED"
+    expired = idea.emit("IDEA_EXPIRED", at("15:00"), 5.1)
     text = render(idea, expired)
     assert expired.type == "IDEA_EXPIRED" and "⌛ Entry not triggered" in text and "No trade was opened by this plan" in text
     assert "Result:" not in text

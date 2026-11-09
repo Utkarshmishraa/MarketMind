@@ -25,7 +25,6 @@ GATE = (ROOT / "scripts" / "release-gate.sh").read_text(encoding="utf-8")
 RUN_GATE = ROOT / "scripts" / "run-gate.sh"
 COMMANDS = (ROOT / "docs" / "COMMANDS.md").read_text(encoding="utf-8")
 BASH = shutil.which("bash")
-linux = pytest.mark.skipif(BASH is None or os.name == "nt", reason="needs bash on Linux (the gate runs in WSL)")
 
 START = "# ---------------------------------------------------------------- scheduler\n"
 
@@ -46,13 +45,11 @@ def run_gate_tail(tmp_path: Path, jobs: list[tuple[str, str]]):
     out = subprocess.run([BASH, "-c", script], capture_output=True, text=True, timeout=60)
     return out.returncode, out.stdout + out.stderr
 
-@linux
 def test_gate_fail_closed_passes_when_every_job_reports(tmp_path):
     rc, out = run_gate_tail(tmp_path, [("a", 'echo "[PASS] a — 3 passed"'), ("b", 'echo "[SKIP] b — no tests"')])
     assert rc == 0 and "RELEASE GATE PASSED for fake0000" in out, out
     assert "Jobs reported: 2 of 2 registered" in out
 
-@linux
 def test_gate_fail_closed_a_missing_result_file_is_a_failure(tmp_path):
     # d37fdbf2: the work dir's res/ disappeared mid-run (a /tmp cleanup); the job's marker and failed list are gone
     rc, out = run_gate_tail(tmp_path, [("a", 'echo "[PASS] a — 3 passed"'),
@@ -61,18 +58,15 @@ def test_gate_fail_closed_a_missing_result_file_is_a_failure(tmp_path):
     assert "PASSED" not in out.split("Jobs reported")[-1]
     assert "b-no-result" in out
 
-@linux
 def test_gate_fail_closed_a_fail_line_fails_the_verdict(tmp_path):
     # a suite printed [FAIL] but never recorded its name (the case the old verdict let through)
     rc, out = run_gate_tail(tmp_path, [("a", 'echo "[PASS] a — 3 passed"'), ("b", 'echo "[FAIL] b — 2 failed"')])
     assert rc == 1 and "RELEASE GATE FAILED for fake0000: b-fail-line" in out, out
 
-@linux
 def test_gate_fail_closed_a_suite_that_prints_no_verdict_fails(tmp_path):
     rc, out = run_gate_tail(tmp_path, [("a", 'echo "[PASS] a — 3 passed"'), ("b", "true")])
     assert rc == 1 and "b-no-verdict" in out, out
 
-@linux
 def test_gate_fail_closed_recorded_failures_still_fail(tmp_path):
     rc, out = run_gate_tail(tmp_path, [("a", 'echo "[FAIL] a"; fail a-suite')])
     assert rc == 1 and "RELEASE GATE FAILED for fake0000: a-suite" in out, out
@@ -86,7 +80,6 @@ def test_gate_fail_closed_work_dir_is_off_shared_tmp():
     assert "rm -rf /tmp/release-gate" not in COMMANDS
     assert "run-gate.sh --cleanup" in COMMANDS
 
-@linux
 def test_gate_fail_closed_cleanup_keeps_a_running_gate(tmp_path):
     runs, legacy, shm = tmp_path / "runs", tmp_path / "legacy", tmp_path / "shm"
     for d in (runs, legacy, shm):

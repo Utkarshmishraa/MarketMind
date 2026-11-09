@@ -12,7 +12,6 @@ import pytest
 
 from gate_harness import BASH, LINUX, ROOT
 
-linux = pytest.mark.skipif(not LINUX, reason="needs bash on Linux (the gate runs in WSL)")
 IMPACT = (ROOT / "scripts" / "impact-gate.sh").read_text(encoding="utf-8")
 HOOK = (ROOT / ".githooks" / "pre-push").read_text(encoding="utf-8")
 
@@ -31,11 +30,11 @@ def _tree(tmp_path, ok: bool):
 def _guards(tmp_path, tree, key: str):
     env = {**os.environ, "MIA_PY": sys.executable, "GATE_CACHE": str(tmp_path / "cache"), "GUARDS_JOBS": "1",
            "GUARDS_TREE_KEY": key, "TMPDIR": str(tmp_path)}
+    env.pop("MM_ARCH_DIFF", None)   # MM_ARCH_DIFF is the gate's own branch record (T-3267); a fixture tree has no arch_docs_check.py, so it is not passed on
     return subprocess.run([BASH, str(tree / "scripts" / "guards.sh"), str(tree), "lbl"], capture_output=True,
                           text=True, env=env, timeout=300)
 
 
-@linux
 def test_a_tree_whose_guards_passed_is_not_checked_twice_and_a_failure_is_never_remembered(tmp_path):
     tree = _tree(tmp_path, ok=True)
     first = _guards(tmp_path, tree, "aaaa-1111")
@@ -91,7 +90,6 @@ def _passed(repo, sha):
                           text=True, timeout=60)
 
 
-@pytest.mark.skipif(shutil.which("git") is None or (shutil.which("sh") or BASH) is None, reason="needs git and sh")
 @pytest.mark.usefixtures("git_sandbox")
 def test_a_passed_gate_log_of_the_same_tree_lets_the_push_through(tmp_path):
     repo = _repo(tmp_path)
@@ -108,7 +106,6 @@ def test_a_passed_gate_log_of_the_same_tree_lets_the_push_through(tmp_path):
     assert _passed(repo, _git(repo, "rev-parse", "HEAD")).returncode == 1
 
 
-@pytest.mark.skipif(shutil.which("git") is None or (shutil.which("sh") or BASH) is None, reason="needs git and sh")
 @pytest.mark.usefixtures("git_sandbox")
 def test_a_failed_or_unfinished_gate_of_the_tree_does_not(tmp_path):
     repo = _repo(tmp_path)

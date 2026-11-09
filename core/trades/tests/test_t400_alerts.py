@@ -13,7 +13,8 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 
-from trades.personal_trades import ALERT_CLASS, IST, PersonalConfig, PersonalTracker
+from trades.personal_trades import IST, PersonalConfig, PersonalTracker
+from trades.personal_config import ALERT_CLASS
 from trades.storage import TradeRepository
 
 SYMBOL = "NIFTY2610CE25000"

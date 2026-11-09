@@ -5,7 +5,6 @@ Fixed clock and mocked bars; nothing reads the network."""
 from __future__ import annotations
 
 import asyncio
-import copy
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -15,9 +14,8 @@ import yaml
 from ideas.ideas import card_readiness, my_strategies as my
 from ideas.ideas.lifecycle import HOLD_TO_NEXT_OPEN
 from ideas.ideas.series import IST, Bar
-from ideas.ideas.service import idea_from_stored
 from ideas.signal_router import SignalIn
-from ideas.tests.test_signal_router import CONTRACT, Harness, cfg_file, no_gate_block  # noqa: F401 - fixtures
+from ideas.tests.test_signal_router import Harness, cfg_file, no_gate_block  # noqa: F401 - fixtures
 
 DAY = date(2026, 11, 3)        # a normal Tuesday session
 MUHURAT = date(2026, 11, 8)    # Sun 8 Nov 2026: continuous from 14:20 (NSE/FAOP/76940)
@@ -298,54 +296,12 @@ def route_signal(close: datetime = None, **over) -> dict:
     return {**body, **over}
 
 
-def accept(h, body) -> dict:
-    return asyncio.run(h.accept(body))
-
-
 def make(tmp_path, cfg_file, monkeypatch, clock):  # noqa: F811
-    """A harness whose gateway's in-process entry is reachable, as api.py wires it."""
-    from ideas import signal_router
+    """The signal gateway as api.py builds it."""
     from ideas.ideas.params import load_params
     from ideas.tests.test_signal_router import FakeService
     monkeypatch.setattr(FakeService, "params", lambda self: load_params())
-    built = []
-    real = signal_router.build_router
-
-    def spy(*a, **k):
-        router = real(*a, **k)
-        built.append(router)
-        return router
-    monkeypatch.setattr("ideas.tests.test_signal_router.build_router", spy)
-    h = Harness(tmp_path, cfg_file("observe"), clock=clock)
-    h.accept = built[0].accept_my_strategy
-    return h
-
-
-def test_a_signal_becomes_an_alert_and_card_of_its_own_family_with_the_owner_line(tmp_path, cfg_file, no_gate_block, mine, monkeypatch):  # noqa: F811
-    h = make(tmp_path, cfg_file, monkeypatch, at(date(2026, 10, 6), "10:31"))
-    answer = accept(h, route_signal())
-    assert answer["status"] == "accepted" and answer["idea_id"], answer   # whatever gateway.mode says (observe here)
-    idea = h.live.ideas(limit=5)[0]
-    assert idea["family"] == "MY_TEST" and idea["notify"] is True and idea["reasons"][0] == LINE
-    assert idea["reasons"][1].startswith("Strategy: Test cross")
-    row = h.inbox()[0]
-    pay = row["payload"]
-    assert pay["idea_lines"][:2] == [LINE, "Strategy: Test cross"] and pay["detail"]["my_strategy"]["name"] == "Test cross"
-    assert "MY STRATEGY: Test cross" in row["title"] and LINE in row["message"]
-    assert h.entry_quotes == [CONTRACT.tradingsymbol]   # the forward record's real quote
-    # one signal per cross
-    assert accept(h, route_signal())["status"] == "duplicate" and len(h.live.ideas(limit=5)) == 1
-
-
-def test_a_setups_own_target_and_stop_reach_the_card(tmp_path, cfg_file, no_gate_block, mine, monkeypatch):  # noqa: F811
-    h = make(tmp_path, cfg_file, monkeypatch, at(date(2026, 10, 6), "10:31"))
-    assert accept(h, route_signal(target_level=24800.0))["status"] == "accepted"
-    idea = h.live.ideas(limit=5)[0]
-    assert len(idea["targets"]) == 1 and idea["targets"][0] > idea["entry"]
-    # a plan with no target of its own keeps the route's
-    assert accept(h, route_signal(signal_id="cd" * 16, family="MY_TEST", trigger_bar={"tf": "15m", "ts_open": at(date(2026, 10, 6), "10:16").isoformat(), "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 0}))["status"] == "accepted"
-    rows = {len(i["targets"]) for i in h.live.ideas(limit=5)}
-    assert 1 in rows and max(rows) > 1
+    return Harness(tmp_path, cfg_file("observe"), clock=clock)
 
 
 def test_a_setups_atr_multiples_set_the_signal(tmp_path):
@@ -367,96 +323,10 @@ def test_it_never_reads_ready_the_one_proof_rule_decides_and_it_has_no_backtest(
     assert verdict["proven"] is False
 
 
-def test_the_alert_row_names_the_setup_and_says_not_verified(tmp_path, cfg_file, no_gate_block, mine, monkeypatch):  # noqa: F811
-    from ideas.ideas import desk_action
-    h = make(tmp_path, cfg_file, monkeypatch, at(date(2026, 10, 6), "10:31"))
-    accept(h, route_signal())
-    item = copy.deepcopy(h.inbox()[0])
-    said = desk_action.intake_verification(item)
-    assert said["ready"] is False and said["text"].startswith(LINE)
-    alert = {"event_type": "NEW_IDEA", "idea_id": item["payload"]["idea_id"], "alert_detail": {"verification": said}}
-    desk_action.stamp_alert_verification([alert], {})
-    assert alert["my_strategy"] == "Test cross" and alert["verification"]["ready"] is False
-
-
-def test_flow_control_ranks_it_as_any_idea_never_as_verified(tmp_path, cfg_file, no_gate_block, mine, monkeypatch):  # noqa: F811
-    from ideas.ideas import idea_rank
-    h = make(tmp_path, cfg_file, monkeypatch, at(date(2026, 10, 6), "10:31"))
-    accept(h, route_signal())
-    item = h.inbox()[0]
-    from ideas import alert_budget
-    flow = alert_budget.load_config()["idea_flow"]
-    stamp = idea_rank.fired_stamp(item, item.get("event_at"), "action", flow)
-    assert stamp["inputs"]["verified"] is False   # ranked as any idea, never as verified
-    assert stamp["rank"] == idea_rank.rank_of(stamp["inputs"], flow["rank_weights"])
-
-
-def test_the_same_symbol_and_side_keeps_both_rows_with_the_agree_line(tmp_path, cfg_file, no_gate_block, mine, monkeypatch):  # noqa: F811
-    h = make(tmp_path, cfg_file, monkeypatch, at(date(2026, 10, 6), "10:31"))
-    data = yaml.safe_load(Path(mine).read_text(encoding="utf-8"))
-    data["strategies"].append(strategy_raw(family="MY_OTHER", name="Other cross"))
-    Path(mine).write_text(yaml.safe_dump(data), encoding="utf-8")
-    assert accept(h, route_signal())["status"] == "accepted"
-    assert accept(h, route_signal(family="MY_OTHER", signal_id="cd" * 16))["status"] == "accepted"
-    assert len(h.live.ideas(limit=5)) == 2 and len(h.inbox()) == 2
-    second = next(r for r in h.inbox() if r["payload"]["detail"]["my_strategy"]["family"] == "MY_OTHER")
-    assert any(line.startswith("Another idea type agrees") for line in second["payload"]["idea_lines"])
-
-
-def test_switched_off_stale_a_gap_and_outside_the_window_store_no_idea_and_say_why(tmp_path, cfg_file, no_gate_block, mine, monkeypatch):  # noqa: F811
-    h = make(tmp_path, cfg_file, monkeypatch, at(date(2026, 10, 6), "10:31"))
-    gap = accept(h, route_signal(signal_id="a1" * 16, data_quality={"gap_open": True, "warm": True}))
-    assert gap["status"] == "blocked" and gap["reason"].startswith("DATA_QUALITY_FAILED")
-    old = accept(h, route_signal(close=at(date(2026, 10, 6), "10:00"), signal_id="a2" * 16))
-    assert old["status"] == "blocked" and old["reason"].startswith("STALE")
-    data = yaml.safe_load(Path(mine).read_text(encoding="utf-8"))
-    data["strategies"][0]["status"] = "research"
-    Path(mine).write_text(yaml.safe_dump(data), encoding="utf-8")
-    off = accept(h, route_signal(signal_id="a3" * 16))
-    assert off["status"] == "blocked" and off["reason"].startswith("SWITCHED_OFF")
-    assert h.live.ideas(limit=5) == []
-
-
-def test_outside_the_plan_window_is_refused(tmp_path, cfg_file, no_gate_block, mine, monkeypatch):  # noqa: F811
-    h = make(tmp_path, cfg_file, monkeypatch, at(date(2026, 10, 6), "15:13"))   # plan exit 15:15, 5 minutes before: 15:10 is the last
-    late = accept(h, route_signal(close=at(date(2026, 10, 6), "15:12")))
-    assert late["status"] == "blocked" and late["reason"].startswith("WINDOW")
-
-
 def test_a_post_can_never_claim_to_be_a_my_strategy(tmp_path, cfg_file, no_gate_block, mine, monkeypatch):  # noqa: F811
     h = make(tmp_path, cfg_file, monkeypatch, at(date(2026, 10, 6), "10:31"))
     assert h.post(route_signal()).status_code == 403
     assert h.live.ideas(limit=5) == []
-
-
-def test_it_is_followed_to_its_exit_by_the_own_levels_walk(tmp_path, cfg_file, no_gate_block, mine, monkeypatch):  # noqa: F811
-    h = make(tmp_path, cfg_file, monkeypatch, at(date(2026, 10, 6), "10:31"))
-    accept(h, route_signal())
-    rows = h.live.own_levels_open()
-    assert [r["family"] for r in rows] == ["MY_TEST"] and idea_from_stored(rows[0]).family == "MY_TEST"
-
-
-def test_its_stop_ends_it_and_the_ledger_keeps_a_row_of_its_own_family(tmp_path, cfg_file, no_gate_block, mine, monkeypatch):  # noqa: F811
-    from ideas import paper_ledger as pl
-    from ideas.ideas import own_levels
-    from ideas.ideas.params import load_params
-    from option_charges import load_costs
-    h = make(tmp_path, cfg_file, monkeypatch, at(date(2026, 10, 6), "10:31"))
-    accept(h, route_signal())
-    idea = idea_from_stored(h.live.own_levels_open()[0])
-    start = idea.events[-1].at.replace(second=0, microsecond=0)
-    fall = Bar(start, idea.stop + 1, idea.stop + 2, idea.stop - 2, idea.stop - 1, 100)
-    events = own_levels.advance(idea, [fall], 5, start + timedelta(minutes=10), load_params(), (), None)
-    assert idea.status == "CLOSED" and [e.type for e in events] == ["STOP_HIT"]
-    h.live.save_ideas([idea], None, None, start + timedelta(minutes=10), own_levels=frozenset({idea.idea_id}))
-    assert h.live.own_levels_open() == []
-    ledger = pl.PaperLedger(tmp_path / "ledger.sqlite3")
-    pl.run(h.live, ledger, date(2026, 10, 6), load_costs(), tape_roots=[str(tmp_path / "no-tape")])
-    with ledger.connect() as conn:
-        rows = [dict(r) for r in conn.execute("SELECT * FROM paper_ledger")]
-    assert [r["family"] for r in rows] == ["MY_TEST"]
-    # no recorded quote in this test: kept apart from the result, never a figure
-    assert my.forward_results(rows)["MY_TEST"]["trades"] == 0 and my.forward_results(rows)["MY_TEST"]["unpriced"] == 1
 
 
 # ── forward results and the owner's read ────────────────────────────────────────────────────────────────────────
@@ -476,11 +346,12 @@ def test_forward_results_count_recorded_fills_and_keep_the_rest_apart():
 
 
 def test_a_viewer_gets_no_my_strategies_read(tmp_path, mine):
+    """T-3273: the prepared Backtest view's My strategies tab (ideas/backtest_view.py) is the owner's only."""
     import httpx
     from fastapi import FastAPI
 
+    from ideas.backtest_view import build_router
     from ideas.ideas.store import IdeaStore
-    from ideas.my_strategies_router import build_router
     live = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
     live.initialize()
     app = FastAPI()
@@ -489,11 +360,10 @@ def test_a_viewer_gets_no_my_strategies_read(tmp_path, mine):
     async def get(headers):
         transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 5000))
         async with httpx.AsyncClient(transport=transport, base_url="http://x") as c:
-            return await c.get("/api/ideas/my-strategies", headers=headers)
+            return await c.get("/api/ideas/backtest/view/my-strategies", headers=headers)
     assert asyncio.run(get({})).status_code == 403
-    body = asyncio.run(get({"x-marketmind-owner-read": "1"})).json()
+    body = asyncio.run(get({"x-marketmind-owner-read": "1"})).json()["my_strategies"]
     assert body["line"] == LINE and body["strategies"][0]["family"] == "MY_TEST" and body["strategies"][0]["forward"] is None
-
 
 def _led(family, sym, net_r, rupees, **over):
     return ledger_row(net_r, rupees, family=family, session="2026-11-09", tradingsymbol=sym, symbol=sym[:3], idea_id=f"{family}:{sym}",
@@ -539,8 +409,7 @@ def test_the_front_door_refuses_it_to_a_viewer():
     import re
     root = Path(__file__).resolve().parents[2]
     private = json.loads((root / "web" / "lib" / "front-door-routes.json").read_text(encoding="utf-8"))["private"]
-    assert any(re.search(r["pattern"], "/api/ideas/my-strategies") for r in private["refused"])
-    assert any(re.search(r["pattern"], "/api/ideas/my-strategies/day") for r in private["refused"])
+    assert any(re.search(r["pattern"], "/api/ideas/backtest/view/my-strategies") for r in private["refused"])
 
 
 def test_no_order_call_in_the_module():
@@ -549,85 +418,9 @@ def test_no_order_call_in_the_module():
         assert word not in source
 
 
-# ── the service's pass ──────────────────────────────────────────────────────────────────────────────────────────
-class _Cache:
-    def __init__(self, series):
-        self.series = series
-
-    def bars(self, token, interval, start):
-        return self.series.get((token, interval), [])
-
-
-def _service(series, sink):
-    from types import SimpleNamespace
-
-    from ideas.ideas.service import IdeasService
-
-    async def prefetch(requests, now, urgent, deadline=None):
-        return [True] * len(requests)
-    fake = SimpleNamespace(cache=_Cache(series), _prefetch=prefetch, _my_warm=set(), _my_seen={}, _my_warmed_day=None, state={},
-                           my_strategy_sink=sink, _my_task=None)
-    return fake, IdeasService._my_strategies_pass, IdeasService._start_my_strategies
-
-
-def test_the_pass_sends_each_signal_through_the_route_and_one_failure_stays_its_own(tmp_path):
-    old = history(-1)
-    today = minutes(DAY, "09:15", 15, old[-1].close, 8.0)
-    series = {(tok, "15m"): old for tok in (1, 2, 256265)} | {(tok, "1m"): today for tok in (1, 2, 256265)}
-    sent = []
-
-    async def sink(signal):
-        sent.append(signal["symbol"])
-        if signal["symbol"] == "AAA":
-            raise OSError("disk")
-        return {"status": "accepted"}
-    fake, run, _ = _service(series, sink)
-    contract = type("C", (), {"expiry": date(2026, 11, 24)})
-    loaded = settings(tmp_path, strategy_raw(universe="stock"))
-    out = asyncio.run(run(fake, at(DAY, "09:31"), {"AAA": 1, "BBB": 2}, {"AAA": [contract], "BBB": [contract]}, at(DAY, "09:15"), loaded))
-    assert sent == ["AAA", "BBB"] and out["answers"] == {"failed": 1, "accepted": 1} and out["signals"] == 2
-
-
-def test_the_pass_with_a_data_gap_on_every_series_finishes_and_says_so(tmp_path):
-    async def sink(signal):
-        raise AssertionError("no signal without today's bars")
-    fake, run, _ = _service({}, sink)
-    loaded = settings(tmp_path, strategy_raw())
-    out = asyncio.run(run(fake, at(DAY, "09:31"), {"AAA": 1}, {"AAA": []}, at(DAY, "09:15"), loaded))
-    assert out["signals"] == 0 and out["no_bars_today"] >= 1
-
-
-def test_the_pass_starts_once_to_warm_then_only_after_a_candle_and_never_without_its_route(tmp_path, mine):
-    calls = []
-    fake, _, start = _service({}, None)
-    start(fake, at(DAY, "09:31"), {}, {}, at(DAY, "09:15"))
-    assert fake._my_task is None   # a Test-a-day sandbox has no route
-
-    async def go():
-        async def sink(signal):
-            return {"status": "accepted"}
-        fake.my_strategy_sink = sink
-
-        async def body(*a):
-            calls.append(a[0])
-            fake._my_warmed_day = DAY
-        fake._my_strategies_pass = body
-        for hhmm in ("09:16", "09:20", "09:31"):   # the first warms; 09:20 is not due; 09:31 is
-            start(fake, at(DAY, hhmm), {}, {}, at(DAY, "09:15"))
-            await fake._my_task
-    asyncio.run(go())
-    assert calls == [at(DAY, "09:16"), at(DAY, "09:31")]
 
 
 # ── T-3164: the late-day plan holds to the next open ──────────────────────
-@pytest.fixture
-def mine_held(tmp_path, monkeypatch):
-    path = tmp_path / "my.yaml"
-    data = yaml.safe_load(REAL.read_text(encoding="utf-8"))
-    data["strategies"] = [strategy_raw(config={"hold": {"horizon": "next_open"}})]
-    path.write_text(yaml.safe_dump(data), encoding="utf-8")
-    monkeypatch.setenv(my.CONFIG_ENV, str(path))
-    return path
 
 
 def test_the_owners_two_method_rows_are_the_ones_held_to_the_next_open():
@@ -640,48 +433,6 @@ def test_a_live_row_can_only_follow_a_plan_the_live_engine_knows(tmp_path):
     raw = strategy_raw(config={"hold": {"horizon": "next_close"}})
     with pytest.raises(ValueError, match="same_day or next_open"):
         my._strategy(raw)
-
-
-def test_a_held_idea_passes_the_plan_exit_and_closes_at_the_next_sessions_open(tmp_path, cfg_file, no_gate_block, mine_held, monkeypatch):  # noqa: F811
-    from ideas.ideas import messages, own_levels
-    from ideas.ideas.params import load_params
-    h = make(tmp_path, cfg_file, monkeypatch, at(date(2026, 10, 6), "10:31"))
-    accept(h, route_signal())
-    idea = idea_from_stored(h.live.own_levels_open()[0])
-    assert idea.exit_state[HOLD_TO_NEXT_OPEN] is True
-    entry, stop = idea.entry, idea.stop
-    params = load_params()
-    # past today's plan exit: stays open (old: closed at the plan exit)
-    late = at(date(2026, 10, 6), "15:20")
-    assert own_levels.advance(idea, [Bar(late, entry, entry + 1, stop + 1, entry, 100)], 5, late + timedelta(minutes=5), params, (), None) == []
-    assert idea.status == "ACTIVE"
-    # the next session's first bar: exits at its open
-    opened = at(date(2026, 10, 7), "09:15")
-    events = own_levels.advance(idea, [Bar(opened, entry + 7, entry + 9, entry + 6, entry + 8, 100)], 5,
-                                opened + timedelta(minutes=5), params, (), None)
-    assert idea.status == "CLOSED" and [e.type for e in events] == ["TIME_EXIT"]
-    assert events[0].price == entry + 7 and events[0].detail["next_open"] is True
-    assert "next session's open" in messages.render(idea, events[0])
-
-
-def test_a_held_idea_keeps_its_stop(tmp_path, cfg_file, no_gate_block, mine_held, monkeypatch):  # noqa: F811
-    from ideas.ideas import own_levels
-    from ideas.ideas.params import load_params
-    h = make(tmp_path, cfg_file, monkeypatch, at(date(2026, 10, 6), "10:31"))
-    accept(h, route_signal())
-    idea = idea_from_stored(h.live.own_levels_open()[0])
-    late = at(date(2026, 10, 6), "15:20")
-    fall = Bar(late, idea.stop + 1, idea.stop + 2, idea.stop - 2, idea.stop - 1, 100)
-    assert [e.type for e in own_levels.advance(idea, [fall], 5, late + timedelta(minutes=5), load_params(), (), None)] == ["STOP_HIT"]
-
-
-def test_a_held_setup_may_enter_after_the_plan_exit_and_a_same_day_one_may_not(tmp_path, cfg_file, no_gate_block, mine_held, monkeypatch):  # noqa: F811
-    from ideas.ideas.params import load_params
-    loaded = my.load()
-    day = date(2026, 10, 6)
-    held = my.entry_window(loaded, load_params(), day, loaded.strategies[0])
-    plain = my.entry_window(loaded, load_params(), day)
-    assert plain[1] < at(day, "15:15") < held[1] < at(day, "15:40")
 
 
 def test_a_held_card_is_not_held_back_as_near_the_plan_exit():
@@ -709,12 +460,3 @@ def test_a_bad_expiry_floor_is_refused():
         my._strategy(strategy_raw(min_days_to_expiry=0))
 
 
-def test_a_held_setup_buys_a_contract_past_its_floor_on_the_route(tmp_path, cfg_file, no_gate_block, monkeypatch):  # noqa: F811
-    path = tmp_path / "my.yaml"
-    data = yaml.safe_load(REAL.read_text(encoding="utf-8"))
-    data["strategies"] = [strategy_raw(min_days_to_expiry=400)]
-    path.write_text(yaml.safe_dump(data), encoding="utf-8")
-    monkeypatch.setenv(my.CONFIG_ENV, str(path))
-    h = make(tmp_path, cfg_file, monkeypatch, at(date(2026, 10, 6), "10:31"))
-    out = accept(h, route_signal())
-    assert out["status"] != "accepted" and h.live.ideas(limit=5) == []   # no contract that far out: no idea, never a nearer one

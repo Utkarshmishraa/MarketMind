@@ -9,13 +9,12 @@ import os
 from argparse import Namespace
 from datetime import timedelta, timezone
 
-import pytest
 
 from backtest.sandbox.ports import TapeOptionBars, tape_minutes
 from backtest.tests.test_run_day import MIA, SESSION, ist, make_day, write_json
 from backtest.tools import stage3_compare as S
 
-pytest.importorskip("pyarrow")
+import pyarrow  # noqa: F401
 UTC = timezone.utc
 CE, CE_TOKEN = "NIFTY26OCT22600CE", 9000
 
@@ -129,7 +128,9 @@ def test_compare_runs_the_day_both_ways_and_reports_identical(tmp_path, monkeypa
     manifest_a = json.loads((out / "A_kite_history" / "manifest.json").read_text(encoding="utf-8"))
     bars_a = manifest_a["option_bars"]
     assert (bars_a["source"], bars_a["stream"]) == ("kite_history", {})
-    assert bars_a["fetched_after_session"] == []   # T-3252: none of this fixture's bars came from the after-close fetch
+    # T-3252 label: the fixture's option bars sit in the after-close store; the options lane's replay quote read prices
+    # its contract from them (no quote tape for it), so the run names it as fetched after the session
+    assert bars_a["fetched_after_session"] == ["NIFTY26OCT22600CE"]
 
 
 def test_t3028_a_day_past_the_tick_hot_window_is_rebuilt_from_the_d_archive(tmp_path, monkeypatch):

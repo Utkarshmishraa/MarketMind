@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-pytest.importorskip("fastapi")
+import fastapi  # noqa: F401
 
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient

@@ -10,12 +10,12 @@ import {publishShellSession} from '../lib/shell-session';
 import {datasetQuery, periodOf} from '../hooks/query-core';
 import {liveQueryOptions} from '../lib/use-live-query';
 import {alertsPollMs, ALERTS_POLL_MS} from '../components/alerts-global/model';
-import {kitePositionsQuery} from '../hooks/usePersonalTrades';
+import {kitePositionsQuery} from '../hooks/kite-positions';
+import {OPEN_PERIOD_MS, QUIET_PERIOD_MS} from '../hooks/useTradesView';
 import {INSIGHT_QUERIES} from '../hooks/useMarketInsight';
 import {timelineTicks, timelineWindow} from '../components/market-insight/OiAnalyticsTab.jsx';
 import {configContext} from './support/config-context.js';
 import {testModeRead} from '../hooks/useTestMode';
-import {kiteTodayRead} from '../lib/journal-view';
 
 const require = createRequire(import.meta.url);
 const REVIEW = require('../lib/desk-logic/desk-review.js');
@@ -40,20 +40,20 @@ describe('the one poll cadence (lib/poll-cadence)', () => {
     expect(sessionPeriod(15_000, NIGHT, 60_000)).toBe(60_000);
   });
 
-  it('#1 Trades: prices 1 s and positions 15 s in session, every 15 min at night with a carried position', () => {
-    const prices = datasetQuery('personalPrices'), positions = datasetQuery('personalPositions');
+  it('#1 Trades: its one view 1 s in session with a position open, every 15 min at night (owner 8 Nov 2026)', () => {
+    const positions = datasetQuery('personalPositions');
     const pos = {state: {data: OPEN_POS}};
     at(LIVE);
-    expect(prices.refetchInterval({state: {}})).toBe(1000);
-    expect(positions.refetchInterval(pos)).toBe(15_000);   // lead decision 24 Oct: the load as before
+    expect(sessionPeriod(OPEN_PERIOD_MS)).toBe(1000);
+    expect(sessionPeriod(QUIET_PERIOD_MS)).toBe(15_000);
+    expect(positions.refetchInterval(pos)).toBe(15_000);   // the Charts rail and quick views: the load as before
     expect(kitePositionsQuery().refetchInterval()).toBe(15_000);
     at(NIGHT);
-    expect(prices.refetchInterval({state: {}})).toBe(OFF_MARKET_POLL_MS);   // old: 1000 at any hour
-    expect(positions.refetchInterval(pos)).toBe(OFF_MARKET_POLL_MS);       // old: 5000 with a position open
+    expect(sessionPeriod(OPEN_PERIOD_MS)).toBe(OFF_MARKET_POLL_MS);   // old: 1 s prices at any hour
+    expect(positions.refetchInterval(pos)).toBe(OFF_MARKET_POLL_MS);
     expect(kitePositionsQuery().refetchInterval()).toBe(OFF_MARKET_POLL_MS);   // old: 15 s (a server -> Kite read)
-    // requests an hour of the Trades page's own polls at night: was 3,600 + 720 + 240
-    const perHour = ms => 3_600_000 / ms;
-    expect(perHour(prices.refetchInterval({state: {}})) + perHour(positions.refetchInterval(pos)) + perHour(kitePositionsQuery().refetchInterval())).toBe(12);
+    // the Trades page's own reads an hour at night: one view read every 15 min (was 3,600 + 720 + 240)
+    expect(3_600_000 / sessionPeriod(OPEN_PERIOD_MS)).toBe(4);
   });
 
   it('#10 shell: the phase source and the status lines keep a one-minute floor, the alerts the push-safety period', () => {
@@ -83,15 +83,12 @@ describe('the one poll cadence (lib/poll-cadence)', () => {
     expect(INSIGHT_QUERIES.smartOiDates('NIFTY').refetchInterval).toBe(false);   // a read-once stays read-once
   });
 
-  it('the test-mode gate and the journal Kite-today read are market polls (old: 60 s and 30 s all night)', () => {
+  it('the test-mode gate is a market poll (old: 60 s all night)', () => {
     const testMode = liveQueryOptions(testModeRead());
-    const journal = liveQueryOptions(kiteTodayRead(async () => ({ok: true, json: async () => ({})})));
     at(LIVE);
     expect(testMode.refetchInterval()).toBe(60_000);
-    expect(journal.refetchInterval()).toBe(30_000);
     at(NIGHT);
     expect(testMode.refetchInterval()).toBe(OFF_MARKET_POLL_MS);
-    expect(journal.refetchInterval()).toBe(OFF_MARKET_POLL_MS);
   });
 });
 

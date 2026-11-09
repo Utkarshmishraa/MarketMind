@@ -145,7 +145,6 @@ def _free_port():
         return sock.getsockname()[1]
 
 
-@pytest.mark.skipif(os.name != "posix", reason="SIGTERM delivery is POSIX-only")
 def test_sigterm_with_an_open_event_stream_stops_promptly(tmp_path):
     """A throwaway uvicorn on a free loopback port (never the live :8001) with an SSE client attached."""
     script = tmp_path / "server.py"

@@ -1,5 +1,5 @@
 'use client';
-// T-819 / T-2507: the Research scans drawer of System › Services and jobs (it moved here when System › Checks retired):
+// the Research scans drawer of System › Services and jobs (it moved here when System › Checks retired):
 // run a research scan (MarketMind server scan + the Orchestrator idea scan; progress), the replay test-mode label, and the
 // service health read with the reasons the health response gives. Research never approves, forwards or orders a trade.
 import {useState} from 'react';

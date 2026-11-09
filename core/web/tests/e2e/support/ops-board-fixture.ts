@@ -40,14 +40,14 @@ const header = {
   watchdog: {status: 'OK', observed_at: '2026-10-22T05:29:20Z', age_seconds: 40, reason: null},
   incidents_today: {status: 'WARN', count: 2, needs_human: 1, latest: [{title: 'Insight data restarted (fixture)', at: '2026-10-22T04:12:00Z', needs_human: true}]},
   // T-2509: the two server-built header facts (core/ideas/header_facts.py), shaped as served
-  readiness: {state: 'READY', count: 0, watch_count: 1, worst: {id: 'data', words: 'Capture gap: newest tick 90 s old (limit 60 s)', fix_href: '/system?view=services'},
+  readiness: {state: 'READY', count: 0, watch_count: 1, worst: {id: 'data', words: 'Capture gap: newest tick 90 s old (limit 60 s)', fix_href: '/system'},
     items: [
       {id: 'kite', title: 'Kite login', level: 'info', words: 'Kite OK until 06:00', fix_href: '/system?view=kite', valid_until: '2026-10-23T06:00:00+05:30'},
-      {id: 'ban', title: 'F&O ban list', level: 'info', words: 'Ban list loaded (2 names)', fix_href: '/system?view=services'},
-      {id: 'cal', title: 'Session calendar', level: 'info', words: 'Calendar verified: a trading day', fix_href: '/system?view=services'},
-      {id: 'data', title: "Today's data", level: 'watch', words: 'Capture gap: newest tick 90 s old (limit 60 s)', fix_href: '/system?view=services'},
-      {id: 'services', title: 'Services', level: 'info', words: 'All services answering', fix_href: '/system?view=services'},
-      {id: 'jobs', title: 'Nightly jobs', level: 'info', words: 'Nightly jobs fine', fix_href: '/system?view=services'},
+      {id: 'ban', title: 'F&O ban list', level: 'info', words: 'Ban list loaded (2 names)', fix_href: '/system?view=jobs'},
+      {id: 'cal', title: 'Session calendar', level: 'info', words: 'Calendar verified: a trading day', fix_href: '/system?view=jobs'},
+      {id: 'data', title: "Today's data", level: 'watch', words: 'Capture gap: newest tick 90 s old (limit 60 s)', fix_href: '/system'},
+      {id: 'services', title: 'Services', level: 'info', words: 'All services answering', fix_href: '/system'},
+      {id: 'jobs', title: 'Nightly jobs', level: 'info', words: 'Nightly jobs fine', fix_href: '/system?view=jobs'},
     ]},
   data: {prices_age_seconds: 90, budget_seconds: 60, capture: 'GAP', capture_reason: 'newest tick 90 s old (limit 60 s)', as_of: '2026-10-22T05:29:50Z', market_open: true},
 };

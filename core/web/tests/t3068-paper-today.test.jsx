@@ -2,7 +2,6 @@
 // Paper's top card. Before it the page had only the scores built after the close: no paper-today model, card or Desk
 // link existed. Fixture bodies of GET /api/ideas/paper-today (SIMULATED figures), no clock, no pixels.
 import {describe, expect, it, vi} from 'vitest';
-import {readFileSync} from 'node:fs';
 import {renderToStaticMarkup} from 'react-dom/server';
 
 vi.mock('@/hooks/usePaperLedger', () => ({
@@ -148,12 +147,5 @@ describe('the card', () => {
     globalThis.__today = {error: new Error('503')};
     function Probe() { const c = usePaperTodayCard(); return <i>{c.state}:{c.reason}</i>; }
     expect(renderToStaticMarkup(<Probe />)).toContain('na:Paper trades unavailable: 503');
-  });
-});
-
-describe('the Desk', () => {
-  it('the Being tested on paper tile links to the card', () => {
-    const src = readFileSync(new URL('../components/desk/DeskApp.jsx', import.meta.url), 'utf8');
-    expect(src).toMatch(/k\.id === 'watch'[^\n]*href="\/paper-ledger"[^\n]*Paper trades today/);
   });
 });

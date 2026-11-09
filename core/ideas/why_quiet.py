@@ -25,7 +25,6 @@ GATE_WORDS = {   # the backtest gate's codes in plain words (owner 19 Oct: sensi
     "INSUFFICIENT_SAMPLE": "too few past trades to judge",
 }
 REASON_WORDS = {
-    # T-3200: the alert filter's reasons come from its own table (reason_text below)
     "min_score": "score below the minimum", "session_budget": "the day's alert budget was full",
     "follows_silenced_idea": "follows a held-back idea", "levels_invalid": "levels did not check out",
     "duplicate": "repeat of an alert already shown", "cap": "your daily alert cap was reached",
@@ -38,29 +37,18 @@ REASON_WORDS = {
 
 
 def reason_text(reason: str) -> str:
-    """One held-back reason in plain words, a filter reason from the filter's own table; never a code on screen."""
-    from ideas.alerts import alert_filter
-    return alert_filter.reason_words(reason) or REASON_WORDS.get(reason, reason.replace("_", " "))
+    """One held-back reason in plain words; never a code on screen."""
+    return REASON_WORDS.get(reason, reason.replace("_", " "))
 
 
-def filter_line(cfg: dict | None) -> dict | None:
-    """T-3200: what the Desk says about the alert filter while it is on (None when off, or when the file is invalid and every idea sounds): the level's own line from alerts.yaml."""
-    if not cfg:
-        return None
-    from ideas.alerts import alert_filter
-    level = str(cfg.get("rung") or "the chosen level")
-    return {"level": level, "text": f"The alert filter is on at level {level}. {cfg.get('line') or ''} What it keeps quiet stays recorded here, with its reason.".replace("  ", " ")}
-
-
-# T-2401: the holds a routed entry card can carry, in the order the idea store applies them (IdeaStore.save_ideas: the
-# backtest hold first, then the direction arbiter, the regime rule)
-CARD_HOLDS = ("backtest_hold", "direction_conflict", "regime_against")
+# T-2401: the hold a routed entry card can carry (IdeaStore.save_ideas: the backtest hold)
+CARD_HOLDS = ("backtest_hold",)
 OPEN_CARD = ("PENDING_APPROVAL", "APPROVED", "REJECTED", "LAPSED")   # the card reached the trader as approvable
 
 
 def card_holds(cards: list[dict], quotes: dict[str, str | None]) -> dict[str, str]:
     """Pure (tested): {idea_id: why its entry did not reach the trader as a takeable card}. ``cards``: the session's
-    entry cards {idea_id, status, regime_held, conflict_held, backtest_held}, oldest first; ``quotes``:
+    entry cards {idea_id, status, backtest_held}, oldest first; ``quotes``:
     {idea_id: the quote verdict when its card was first shown}. An idea with a card that reached the trader as
     approvable is held only by its quote (THIN -> liquidity, NO_QUOTE -> quote_pending); otherwise its latest card
     names the rule that kept it information only."""
@@ -79,10 +67,6 @@ def card_holds(cards: list[dict], quotes: dict[str, str | None]) -> dict[str, st
         last = rows[-1]
         if last["status"] == "HELD_BACKTEST" or last.get("backtest_held"):
             out[idea_id] = "backtest_hold"
-        elif last.get("conflict_held"):
-            out[idea_id] = "direction_conflict"
-        elif last.get("regime_held"):
-            out[idea_id] = "regime_against"
         else:
             out[idea_id] = "information_only"
     return out
@@ -103,7 +87,7 @@ def summarize(ideas: list[dict], notify: list[dict], gates: dict[str, dict],
               holds: dict[str, str] | None = None) -> list[dict]:
     """Pure: one row per family from the session's ideas, notify-log rows and latest gate per family (tested).
     T-2401: ``holds`` ({idea_id: reason}, ``card_holds``): an idea routed to the inbox whose card was held
-    (regime, backtest, liquidity, quote) counts as held back by that reason, not as alerted.
+    (backtest, liquidity, quote) counts as held back by that reason, not as alerted.
     T-2913 (owner 5 Nov 12:40: INTRADAY_BREAKOUT 37 ideas vs 63 held back): 'ideas' counts the STORED ideas, but a
     candidate held back before it was stored (a duplicate option, attached to a live idea) is only in the notify log, so
     the row did not add up. ``setups`` = every candidate seen (stored ideas and notify-log ids, once each) and
@@ -214,15 +198,10 @@ def build(store, session: date) -> dict:
     rows = summarize(ideas, notify, gates, holds)
     return {"session": day, "state": "OK" if rows else "EMPTY", "families": rows,
             "by_lane": by_lane(ideas, notify, gates, holds),   # T-2951
-            "as_of": datetime.now(IST).isoformat(), "alert_filter": _filter_now(),
+            "as_of": datetime.now(IST).isoformat(),
             "basis": "Ideas the engine produced on this session, the alerts that reached you and the rules that held the rest "
                      "back (idea_notify_log, and each idea's entry card: market trend, backtest, quote), "
                      "with the latest backtest-gate verdict per family. Read-only."}
-
-
-def _filter_now() -> dict | None:
-    from ideas.alerts import service as alert_service
-    return filter_line((alert_service.inbox_tiers() or {}).get("alert_filter"))
 
 
 def _cards(conn, mode: str, day: str) -> tuple[list[dict], dict[str, str | None]]:
@@ -232,8 +211,6 @@ def _cards(conn, mode: str, day: str) -> tuple[list[dict], dict[str, str | None]
     marks = ",".join("?" * len(ENTRY_TYPES))
     cards = [dict(r) for r in conn.execute(
         f"SELECT {IDEA_ID_EXPR} AS idea_id, status,"
-        " json_extract(payload_json, '$.intraday_regime.held') AS regime_held,"
-        " json_extract(payload_json, '$.direction_conflict.holds_newer') AS conflict_held,"
         " json_extract(payload_json, '$.backtest_hold') IS NOT NULL AS backtest_held"
         f" FROM notification_inbox WHERE {IDEA_ID_EXPR} IN (SELECT idea_id FROM ideas WHERE mode=? AND opened_session=?)"
         f" AND json_extract(payload_json, '$.event_type') IN ({marks})"

@@ -4,40 +4,12 @@ request path. Each failed on the old code. Fixed clock, counters of the expensiv
 rows, no network."""
 from __future__ import annotations
 
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-
-from ideas import session_outcomes as so
-from ideas import session_outcomes_router as sor
 from ideas import startup_warm
-from ideas.ideas import monitor
 
 
-def test_session_outcomes_reuse_the_kept_tracker_positions(monkeypatch):
-    """Old code: every session-outcomes read, even one answered from the kept report, first made its own Tracker
-    positions round trip (up to 5 s while trades was starting). Now the one kept positions answer is shared."""
-    asked = []
-
-    async def tracker(url, timeout):
-        asked.append(url)
-        return {"items": []}, None
-    monkeypatch.setattr(monitor, "tracker_positions", tracker)
-    monkeypatch.setattr(so, "build", lambda store, date, costs, limit, positions=None, positions_reason=None:
-                        {"as_of": "x", "items": [], "summary": {}})
-    monkeypatch.setattr(sor, "_costs", lambda: None)
-    monkeypatch.setattr(sor.clk, "monotonic", lambda: 5000.0)        # one moment: inside every keep window
-    url = "http://tracker.t2216.test"                                # its own key in the shared kept answers
-    app = FastAPI()
-    app.include_router(sor.build_router(store=object(), tracker_url=url))
-    app.state.read_version = lambda: 1
-    with TestClient(app) as client:
-        for _ in range(3):
-            assert client.get("/api/ideas/session-outcomes").status_code == 200
-    assert asked == [url]
-
-
-def test_the_desk_config_and_the_system_batch_health_are_warmed_at_start_up():
-    """Old code: the Desk's config read and the System page's batch-health read were the first reads after a start
-    left cold (1.4 s and 522-583 ms in the browser; 11-58 ms and 74-154 ms warm)."""
-    assert ("config", "/api/ideas/list/config") in startup_warm.DESK_READS
-    assert ("batch_health", "/api/ideas/batch-health") in startup_warm.PAGE_READS
+def test_the_system_batch_health_is_a_prepared_part_and_not_warmed_twice():
+    """T-3274: System's batch-health is built by the System views' own worker (when a job ends), so the start-up warm
+    no longer builds it a second time. Old code: the warm read it on every start."""
+    from ideas.system_view.parts import ROUTES, VIEWS
+    assert all(path != "/api/ideas/batch-health" for _, path in startup_warm.WARM_READS)
+    assert ROUTES["jobs"][0] == "/api/ideas/batch-health" and "jobs" in VIEWS["jobs"]

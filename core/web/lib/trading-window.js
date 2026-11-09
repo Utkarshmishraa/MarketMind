@@ -24,12 +24,6 @@ export function tradingWindow(schedule, isoDay) {
   return {open, close, openText: hmText(open), closeText: hmText(close)};
 }
 
-/** True when 'HH:MM' lies inside the window (both ends inclusive, as the Trade Tracker checks). */
-export function inTradingWindow(hhmm, window) {
-  const t = hm(hhmm);
-  return Number.isFinite(t) && Boolean(window) && t >= window.open && t <= window.close;
-}
-
 // ── market session (owner 17 Oct: "STALE · fills synced 11:08" on a Saturday; T-913: the one client copy) ───────────
 // Whether the exchange session is running, from the session schedule and the NSE holiday calendar the server already
 // sends (the Orchestrator config/context answer, T-1208: config.schedule / config.calendar), by the Dashboard's

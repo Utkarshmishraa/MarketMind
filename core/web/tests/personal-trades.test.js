@@ -1,97 +1,43 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
-  DASH, aggregatePnlContract, defaultRange, displayNameOf, fmtHold,
-  formatStrike, getPersonalPositions, getPersonalTrades, importTradebook, kiteDisplayName, kiteExpiryLabel,
-  ordinal, parseTradingsymbol, sortedEvents, syncPersonal, verdictOf, entriesLine, eventLabel,
+  DASH, displayNameOf, eventName, formatStrike, getPersonalTrade, kiteDisplayName, ordinal, parseTradingsymbol, setPersonalPlan,
+  syncPersonal,
 } from '../lib/personal-trades';
 import { tradeRisk } from '../lib/open-risk.js';
 
-const json = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
-
-describe('formatters', () => {
-  it('shows an unknown hold time as a dash, never 0', () => {
-    expect(fmtHold(undefined)).toBe(DASH);
-  });
-  it('formats hold time', () => {
-    expect(fmtHold(45)).toBe('45m');
-    expect(fmtHold(125)).toBe('2h 05m');
-    expect(fmtHold(1500)).toBe('1d 1h');
-  });
-  it('defaults to the last 30 IST days', () => {
-    const r = defaultRange(Date.parse('2026-10-05T04:00:00Z'));
-    expect(r).toEqual({ from: '2026-09-05', to: '2026-10-05' });
-  });
-});
-
-describe('events', () => {
-  it('sorts events newest first', () => {
-    const ev = sortedEvents([{ type: 'A', at: '2026-10-05T09:20:00+05:30' }, { type: 'B', at: '2026-10-05T10:00:00+05:30' }]);
-    expect(ev.map(e => e.type)).toEqual(['B', 'A']);
-    expect(sortedEvents(undefined)).toEqual([]);
-  });
-});
-
-describe('T-620 P&L contract aggregation', () => {
-  it('keeps square-off charges and returns the source reason when any contract field is unknown', () => {
-    const rows = [
-      {gross_since_entry: 1500, charges_since_entry: 220, net_since_entry: 1280, net_since_entry_basis: 'gross − charges'},
-      {gross_since_entry: 100, charges_since_entry: null, charges_since_entry_reason: 'costs config unavailable', net_since_entry: null, net_since_entry_reason: 'charges unknown'},
-    ];
-    expect(aggregatePnlContract(rows, 'gross_since_entry')).toMatchObject({value: 1600, count: 2});
-    expect(aggregatePnlContract(rows, 'charges_since_entry')).toMatchObject({value: null, reason: 'costs config unavailable'});
-    expect(aggregatePnlContract(rows, 'net_since_entry')).toMatchObject({value: null, reason: 'charges unknown'});
-  });
-
-  it('uses a short reason for an empty day contract and an empty open set', () => {
-    expect(aggregatePnlContract([], 'net_today')).toMatchObject({value: null, reason: 'No trades closed today'});
-    expect(aggregatePnlContract([], 'gross_since_entry')).toMatchObject({value: null, reason: 'No open positions'});
-    expect(aggregatePnlContract([], 'other')).toMatchObject({value: null, reason: 'No contract rows in your trade record'});
-  });
-});
+const json = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body, headers: {get: () => null} });
 
 describe('fetchers', () => {
   // Browser context: the transport resolves to the same-origin proxy paths only when `window` exists.
   beforeAll(() => vi.stubGlobal('window', {}));
   afterAll(() => vi.unstubAllGlobals());
-  it('reads positions through the tracker proxy', async () => {
-    const f = vi.fn(async () => json({ as_of: 'x', items: [{ id: 1 }] }));
-    const r = await getPersonalPositions(f);
-    expect(f.mock.calls[0][0]).toBe('/api/trades/personal/positions?status=open');
-    expect(r).toEqual({ as_of: 'x', items: [{ id: 1 }], day: null, sync: null });
-  });
-  it('defaults missing items to an empty list', async () => {
-    expect(await getPersonalPositions(async () => json({}))).toEqual({ as_of: null, items: [], day: null, sync: null });
-  });
-  it('passes the date range for closed trades', async () => {
-    const f = vi.fn(async () => json({ items: [] }));
-    await getPersonalTrades({ from: '2026-09-05', to: '2026-10-05' }, f);
-    expect(f.mock.calls[0][0]).toBe('/api/trades/personal/closed?from=2026-09-05&to=2026-10-05');
+  it('reads one closed trade file through the tracker proxy', async () => {
+    const f = vi.fn(async () => json({ item: { id: 'c1' } }));
+    expect(await getPersonalTrade('c1', f)).toEqual({ id: 'c1' });
+    expect(f.mock.calls[0][0]).toBe('/api/trades/personal/closed/c1');
   });
   it('surfaces the 503 detail text', async () => {
     const f = async () => json({ detail: 'Kite not logged in on this machine' }, 503);
-    await expect(getPersonalPositions(f)).rejects.toThrow('Kite not logged in on this machine');
+    await expect(getPersonalTrade('c2', f)).rejects.toThrow('Kite not logged in on this machine');
   });
   it('reports an unreachable tracker', async () => {
     await expect(syncPersonal(async () => { throw new TypeError('fetch failed'); })).rejects.toThrow('Your trade record unreachable');
   });
-  it('POSTs sync', async () => {
+  it('POSTs sync and your own plan', async () => {
     const f = vi.fn(async () => json({ status: 'ok' }));
     expect(await syncPersonal(f)).toEqual({ status: 'ok' });
     expect(f.mock.calls[0][1].method).toBe('POST');
+    await setPersonalPlan('o1', { stop: 92 }, f);
+    expect(f.mock.calls[1][0]).toBe('/api/trades/personal/positions/o1/plan');
+    expect(JSON.parse(f.mock.calls[1][1].body)).toEqual({ stop: 92 });
   });
-  it('uploads the tradebook as multipart field "file" to the server', async () => {
-    const f = vi.fn(async () => json({ imported: 3, duplicates: 1, rejected: 0 }));
-    const file = new File(['a,b\n'], 'tradebook.csv', { type: 'text/csv' });
-    const r = await importTradebook(file, f);
-    const [url, init] = f.mock.calls[0];
-    expect(url).toBe('/api/broker/kite/tradebook/import');
-    expect(init.method).toBe('POST');
-    expect(init.body.get('file').name).toBe('tradebook.csv');
-    expect(init.headers).toBeUndefined();
-    expect(r.imported).toBe(3);
-  });
-  it('refuses an import without a file', async () => {
-    await expect(importTradebook(null, vi.fn())).rejects.toThrow('Choose the Console tradebook CSV first');
+});
+
+describe('event names', () => {
+  it('says an event type in words, never the raw constant', () => {
+    expect(eventName('STOP_HIT')).toBe('Stop hit');
+    expect(eventName('PERSONAL_OPENED')).toBe('Personal opened');   // FT-40: no raw enum names
+    expect(eventName(undefined)).toBe(DASH);
   });
 });
 
@@ -130,13 +76,10 @@ describe('Zerodha Kite names', () => {
   it.each(KITE_CASES)('%j -> %s', ([underlying, expiry, strike, optionType, tradingsymbol, monthly], expected) => {
     expect(kiteDisplayName({ underlying, expiry, strike, option_type: optionType, tradingsymbol, monthly })).toBe(expected);
   });
-  it('ordinals, strikes and expiry labels', () => {
+  it('ordinals and strikes', () => {
     expect([1, 2, 3, 4, 10, 11, 12, 13, 14, 20, 21, 22, 23, 24, 30, 31].map(ordinal)).toEqual(['1st', '2nd', '3rd', '4th',
       '10th', '11th', '12th', '13th', '14th', '20th', '21st', '22nd', '23rd', '24th', '30th', '31st']);
     expect([22400.0, 22400, 22.5, 1067.50, 0.05].map(formatStrike)).toEqual(['22400', '22400', '22.5', '1067.5', '0.05']);
-    expect(kiteExpiryLabel('2026-10-06')).toBe('6th Oct');
-    expect(kiteExpiryLabel('2026-10-22')).toBe('22nd Oct');
-    expect(kiteExpiryLabel(null)).toBeNull();
   });
   it('parses Kite tradingsymbols', () => {
     expect(parseTradingsymbol('NFO:NIFTY26O0622400CE')).toEqual({ style: 'WEEKLY', underlying: 'NIFTY', month: 10, day: 6,
@@ -153,26 +96,6 @@ describe('Zerodha Kite names', () => {
     expect(displayNameOf({ tradingsymbol: 'TCS26OCTFUT', kind: 'FUTURE', underlying: 'TCS', expiry: '2026-10-27' })).toBe('TCS OCT FUT');
     expect(displayNameOf({ tradingsymbol: 'INFY', kind: 'EQUITY', underlying: 'INFY' })).toBe('INFY');
     expect(displayNameOf({})).toBe(DASH);
-  });
-});
-
-// R-083 / T-253: the client shows the server verdict and sizing only; there is no client-side advice.
-describe('server verdict, sizing and day summary (no client-side advice)', () => {
-  it('renders the server verdict and ignores positions without one', () => {
-    expect(verdictOf({ verdict: { action: 'HOLD', headline: 'Hold — stop 42.00' } }).action).toBe('HOLD');
-    expect(verdictOf({ verdict: null })).toBeNull();
-    expect(verdictOf({ levels: { stop: 42 }, ltp: 50 })).toBeNull();   // nothing is computed here
-  });
-  it('shows entries today as a count, with no personal limit (T-882)', () => {
-    expect(entriesLine({ entries_today: 7, entries_limit: 2 })).toBe('7 entries today');
-    expect(entriesLine(null)).toBe(DASH);
-  });
-  it('labels retired rule events', () => {
-    // T-913: the Tracker's flag (config/alerts.yaml retired.events) is the one source
-    expect(eventLabel({ type: 'LIMIT_STOP_ADVISED', retired: true })).toBe('Limit stop advised (retired rule)');
-    expect(eventLabel({ type: 'STOP_HIT' })).toBe('Stop hit');
-    expect(eventLabel({ type: 'PERSONAL_OPENED' })).toBe('Personal opened');   // FT-40: no raw enum names
-    expect(eventLabel({})).toBe(DASH);
   });
 });
 

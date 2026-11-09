@@ -22,7 +22,7 @@ from backtest.splits import load_validation
 from ideas.ideas.options import Contract
 from ideas.ideas.params import load_params, plan_exit_spec
 from ideas.ideas.series import IST, Bar
-from ideas.ideas.staged import levels_from_inputs, staged_level_inputs
+from ideas.ideas.option_levels import level_inputs, levels_from_inputs
 from shared.contracts.option_facts import bs_price, implied_vol
 
 DAY = date(2026, 10, 6)
@@ -62,7 +62,7 @@ def test_paper_ledger_still_picks_the_base_of_the_session():
     assert cost_base("2026-10-26")["version"] == "paper_costs/2"
 
 
-def test_the_engine_context_has_one_cost_basis_for_labels_and_the_loss_filter():
+def test_the_engine_context_has_one_cost_basis_for_labels():
     ctx = engine.Context(load_config(), cache=None)
     assert ctx.costs["slippage"]["friction_table"] is True
     assert not hasattr(ctx, "engine_costs")
@@ -128,14 +128,6 @@ def test_a_staged_stop_fills_at_the_next_bar_open_not_the_trigger():
     assert entry_fill(100.0, calm, at(9, 35), timedelta(minutes=5), STOP_NEXT_OPEN)[::2] == (100.0, "TRIGGER_FLOOR")
     # no bar left that day: no fill
     assert entry_fill(100.0, calm[:1], at(9, 35), timedelta(minutes=5), STOP_NEXT_OPEN) is None
-
-
-def test_the_fill_rule_comes_from_config():
-    assert (load_config()["engine"]["fills"] or {})["stop_entry"] == "next_bar_open"
-    ctx = engine.Context(load_config(), cache=None)
-    assert engine.fill_order(STOP, ctx.labelling) == STOP_NEXT_OPEN
-    assert engine.fill_order(MARKET, ctx.labelling) == MARKET
-    assert engine.fill_order(STOP, {"stop_entry": "at_trigger"}) == STOP
 
 
 def test_the_stop_wins_a_bar_touching_both_levels():
@@ -247,15 +239,15 @@ def test_the_holdout_is_scored_once_and_dropped_otherwise(tmp_path):
     assert score(path, {"A": trades}, out, holdout=True)["status"] == REFUSED_SPENT_HOLDOUT
 
 
-# ── 6. staged targets at R multiples of the risk ─────────────────────────────────────────────────────────────────
+# ── 6. option targets at R multiples of the risk ─────────────────────────────────────────────────────────────────
 
-def test_staged_targets_are_owner_r_multiples_of_the_premium_risk():
-    staged = load_params()["staged"]
-    assert staged["targets_r"] == [1.5, 2.0, 2.5]
+def test_option_targets_are_owner_r_multiples_of_the_premium_risk():
+    levels = load_params()["option_levels"]
+    assert levels["targets_r"] == [1.5, 2.0, 2.5]
     contract = Contract("X26OCT1000CE", 1, "X", date(2026, 10, 27), 1000.0, "CE", 100)
     when = at(10, 0)
     entry = round(bs_price(1000.0, 1000.0, 21 / 365, 0.3, 0.06, "CE"), 2)
-    inputs = staged_level_inputs(entry, 1000.0, contract, when, 20.0, staged)
+    inputs = level_inputs(entry, 1000.0, contract, when, 20.0, levels)
     stop, targets, _, _ = levels_from_inputs(inputs)
     risk = entry - stop
     assert targets[0] == pytest.approx(entry + 1.5 * risk, abs=0.05)

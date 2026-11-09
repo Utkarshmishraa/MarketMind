@@ -66,7 +66,7 @@ def test_t2642_every_idea_gets_one_record_with_its_lifecycle_state(tmp_path):
     assert loss["timeframe_minutes"] == 5 and loss["rule_version"] and loss["signal_at"].startswith("2026-10-06T10:20")
     assert loss["entry"] == 5.1 and loss["stop"] == 4.2 and loss["targets"] == [6.0, 6.5, 7.2]
     assert loss["provenance"] == "MODELLED" and loss["entry_fill_basis"] == "FALLBACK"   # no quote: modelled premium
-    assert loss["backtest"]["verdict"] == "HOLD" and loss["confirmations"]["backtest_gate"]["passed"] is False
+    assert loss["backtest"]["verdict"] == "N/A"   # option ideas are not gated (risk.yaml backtest_gate.applies_to)
     assert loss["net_r"] < -1.0 and loss["costs_rupees_1_lot"] > 0 and loss["paper_status"] == "CLOSED"
     assert loss["chart"]["symbol"] == "X" and loss["chart"]["entry_at"] and [s["type"] for s in loss["stages"]] == \
         ["ACTIVATED", "STOP_HIT"]

@@ -82,22 +82,22 @@ export function Q1View({ ctx }) {
   const { walls, frozen, entry } = ctx;
   const st = cardState(ctx.data.oi, ctx);
   const side = w => (w ? `${formatOiLakh(w.oi)} L · ${frozen.frozen ? 'n/a (spot frozen)' : pts(w.distance)}` : 'not reported');
-  const sideTitle = (w, name) => (w ? `${name} ${fmtStrike(w.strike)}: ${lakhs(w.oi)} units (${lotsText(w.oi, ctx.lotSize)}), runner-up ${fmtStrike(w.runnerUp)}, margin ${w.margin ?? DASH}%${w.weak ? ' (WEAK)' : ''}` : undefined);
+  const sideTitle = (w, name) => (w ? `${name} ${fmtStrike(w.strike)}: ${lakhs(w.oi)} units (${lotsText(w.oi, ctx.lotSize)}), runner-up ${fmtStrike(w.runnerUp)}, margin ${w.margin ?? DASH}%${w.weak ? ' (weak)' : ''}` : undefined);
   const facts = [
     { label: 'Put OI max', value: fmtStrike(walls?.put?.strike), sub: side(walls?.put), title: sideTitle(walls?.put, 'Largest put OI') },
-    { label: 'Call OI max', value: <>{fmtStrike(walls?.call?.strike)}{walls?.call?.weak ? <span className={s.weak}>WEAK</span> : null}</>, sub: side(walls?.call),
+    { label: 'Call OI max', value: <>{fmtStrike(walls?.call?.strike)}{walls?.call?.weak ? <span className={s.weak}>weak</span> : null}</>, sub: side(walls?.call),
       title: sideTitle(walls?.call, 'Largest call OI') },
-    { label: 'Max pain', value: isNum(oi.max_pain) ? fmtStrike(oi.max_pain) : DASH, sub: 'descriptive only', title: 'The strike where the summed intrinsic value of all open options at expiry is smallest; no evidence it attracts price.' },
+    { label: 'Max pain', value: isNum(oi.max_pain) ? fmtStrike(oi.max_pain) : DASH, sub: 'descriptive only', title: 'Least total option value at expiry; no evidence it pulls price.' },
     { label: 'Between them', value: isNum(walls?.rangePts) ? `${walls.rangePts} pts` : DASH, sub: 'largest put ↔ call' },
   ];
   return (
     <View answer={<AnswerCard id="q1" ctx={ctx} facts={facts} drawers={['oi']} query={ctx.data.oi} />} side={
       <MiCard name="pcr" title="PCR (OI) by window" st={cardState(ctx.data.atm, ctx)} data={entry || ctx.data.atm?.data} staleAfter={ctx.staleAfter} className={s.grow1}
-        info={`Puts per call over a named strike window; ±20 is the recorded ATM ±20 window. 1.00 = parity, arithmetic, not a signal. The ${fixed(PCR_BAND.bearishBelow, 2)} / ${fixed(PCR_BAND.bullishAbove, 2)} ticks are the page's PCR band: ${UNCALIBRATED}, no primary source; a high PCR can mean put writing or put hedging.`}>
+        info={`Puts per call; ±20 = recorded ATM ±20. 1.00 = parity. Ticks ${fixed(PCR_BAND.bearishBelow, 2)} / ${fixed(PCR_BAND.bullishAbove, 2)}: ${UNCALIBRATED}.`}>
         <PcrGauge entry={entry} oi={oi} />
       </MiCard>}>
       <MiCard name="doi" title="ΔOI by strike" st={st} data={oi} staleAfter={ctx.staleAfter} className={s.grow1}
-        info={`OI change per strike, ATM ±10, in lakh units: ${oi.change_basis || ctx.baselineText}. Calls left bar, puts right bar of each strike; up = added, down = closed. ${walls?.caveat || 'No evidence that the largest-OI strike acts as support or resistance.'}`}>
+        info={`ΔOI per strike, ATM ±10, lakh units, ${oi.change_basis || ctx.baselineText}. Calls left, puts right; up = added.`}>
         <DeltaOiBars rows={ladderRows(ctx.useLastSessionOi ? oi.last_session : oi).reverse()} baselineText={ctx.baselineText} lotSize={ctx.lotSize} />
       </MiCard>
     </View>
@@ -225,7 +225,7 @@ export function Q2View({ ctx }) {
   return (
     <View answer={<AnswerCard id="q2" ctx={ctx} facts={facts} drawers={['lab', 'smartOi']} query={data.atm} />} side={
       <MiCard name="share" className={s.grow1} title="Share of open OI" st={cardState(data.oi, ctx)} data={data.oi?.data} staleAfter={ctx.staleAfter}
-        info="Share of open OI over the recorded ATM ±20 window; OI does not show who wrote or holds a contract. Strike PCR = put OI ÷ call OI at one strike, on a 0.5 to 1.5 scale; 1.00 = parity, not a signal.">
+        info="Share of open OI, ATM ±20. Strike PCR = put ÷ call OI (0.5-1.5); 1.00 = parity, not a signal.">
         <div className={s.share} data-viz="share">
           {pressure ? <>
             <span className={s.shareBar} role="img" aria-label={`calls ${pressure.call_writer_pressure_pct} percent, puts ${pressure.put_writer_pressure_pct} percent of open OI`}>
@@ -237,7 +237,7 @@ export function Q2View({ ctx }) {
         <ScaleRows title="Strike PCR" rows={rows.map(r => [fmtStrike(r.strike), r.strike_pcr])} lo={0.5} hi={1.5} marks={[1]} format={v => fixed(v, 2)} />
       </MiCard>}>
       <MiCard name="buildup" title={`Build-up near the money · ATM ±2 · ${windowText}`} st={cardState(data.atm, ctx)} data={entry || data.atm?.data} staleAfter={ctx.staleAfter}
-        info={`Counts: calls ${countsWords(counts.ce)}; puts ${countsWords(counts.pe)}. Strike PCR = put OI ÷ call OI at that one strike. ΔOI and classes ${windowText} (first recorded snapshot of the day). Build-up = the service's price-vs-OI quadrant: consistent with, not proof of, who traded.`}>
+        info={`Counts: calls ${countsWords(counts.ce)}; puts ${countsWords(counts.pe)}. ΔOI ${windowText}. Build-up fits, not proof.`}>
         <div className={s.bgrid} data-viz="buildup-grid">
           <table className={s.tbl}>
             <thead><tr><th>CE</th><th className={s.k}>Strike</th><th>PE</th><th className={s.n}>Strike PCR</th></tr></thead>
@@ -256,7 +256,7 @@ export function Q2View({ ctx }) {
         </div>
       </MiCard>
       <MiCard name="doi2" className={s.grow1} title={`ΔOI ${windowText} · ATM ±2`} st={cardState(data.atm, ctx)} data={entry || data.atm?.data} staleAfter={ctx.staleAfter}
-        info={`OI change per strike ${windowText}, calls left and puts right, in lakh units. Same window as the build-up classes.`}>
+        info={`ΔOI per strike ${windowText}, lakh units: calls left, puts right.`}>
         <MirrorBars empty={mirrorEmpty} rows={rows.map(r => ({ strike: r.strike, atm: r.strike === entry?.atm_strike, ce: r.call?.oi_chg, pe: r.put?.oi_chg }))} />
       </MiCard>
     </View>
@@ -419,7 +419,7 @@ export function RefView({ ctx }) {
         </div>
       </MiCard>}>
       <MiCard name="rules" className={s.grow1} title="Rule readings · ATM ±2" st={cardState(data.atm, ctx)} data={entry || data.atm?.data} staleAfter={ctx.staleAfter}
-        info={`${SCORE_NOTE} No rule here has a measured edge. A rule match is a condition, not a forecast.${entry?.top_recommendation?.label ? ` Top rule match: ${entry.top_recommendation.strike || ''} (${entry.top_recommendation.label}).` : ''}`}>
+        info={`${SCORE_NOTE} No measured edge; a match is a condition.${entry?.top_recommendation?.label ? ` Top: ${entry.top_recommendation.strike || ''} (${entry.top_recommendation.label}).` : ''}`}>
         <div className={`${s.tblWrap} ${s.fillTable} ${s.ruleTable}`}>
           <table className={s.tbl} data-viz="rules">
             <colgroup><col style={{ width: '24%' }} /><col style={{ width: '32%' }} /><col style={{ width: '18%' }} /><col style={{ width: '26%' }} /></colgroup>
@@ -441,7 +441,7 @@ export function RefView({ ctx }) {
         </div>
       </MiCard>
       <MiCard name="more" title="Reference folds" st={decSt} data={d} staleAfter={ctx.staleAfter}
-      info={`Kept for comparison, not used in the session. MarketMind never trades. Radar weights (uncalibrated): ${Object.keys(weights).length ? Object.entries(weights).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(' · ') : DASH}. Factor scores: ${d.factors ? Object.entries(d.factors).map(([k, v]) => `${k.replace(/_score$/, '').replace(/_/g, ' ')} ${isNum(v) ? v : 'not scored'}`).join(' · ') : DASH}. The rule agreement index is a different number from the flow agreement index.`}>
+      info={`Comparison only, unused in session. Weights (untested): ${Object.keys(weights).length ? Object.entries(weights).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(' · ') : DASH}. Factors: ${d.factors ? Object.entries(d.factors).map(([k, v]) => `${k.replace(/_score$/, '').replace(/_/g, ' ')} ${isNum(v) ? v : 'not scored'}`).join(' · ') : DASH}.`}>
         <p className={s.caveat}>Paper outcomes by rule and gate: <Link href="/paper-ledger">Open paper ledger</Link></p>
         <details className={s.details} data-fold title={`from ${OLD_TAB.signals}`}>
           <summary>Radar score breakdown (reference, {UNCALIBRATED})</summary>

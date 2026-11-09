@@ -1,19 +1,14 @@
-import {ruleStopOn} from '@/lib/ui-core/plain-words.js';
 import {fixed} from '@/lib/ui-core/money.js';   // T-2507: the one price format (was chart/model.js fmtPrice)
 import {ageLabel, ageReading, istClock, istDateKey} from '@/lib/ist-format';
 // T-398 Live chart: pure view model (no DOM, no network) so every rule is unit-tested.
-// Sources: candles  GET {server}/zerodha/candles/history (Kite, cached by the server)
-//          trades   GET {tracker}/api/trades/personal/positions?status=all (legs on the FILLS_FIFO_V1 basis)
-//          fills    GET {server}/kite/trade-journal (the Kite fills the Tracker builds those legs from)
-//          ideas    GET {orchestrator}/api/ideas/list?mode=live
+// Sources: the chart view GET {server}/zerodha/chart/view[/mine] (candles, the pair's underlying, the ideas on the
+//          chart, your fills; ./use-chart-view), trades GET {tracker}/api/trades/personal/positions?status=all
 //          session  config/session_schedule.yaml + market_calendar.json (read on the server, never hard-coded here)
 // Read-only research display: nothing here places, changes or suggests an order.
-import { RANGE_TIMEFRAMES, TIMEFRAMES, RANGES, aggregateWeeks, serverInterval } from '@/lib/chart-history';
+import { TIMEFRAMES, aggregateWeeks, serverInterval } from '@/lib/chart-history';
 import { eraFor, hmText, dayLabel } from '@/lib/market-calendar';
 import { sessionTimes } from '@/lib/session-phase';
 import { chartColor } from '@/lib/chart-palette';
-import stopForce from '@/lib/stop-in-force.js';   // T-2050: the one stop of an open leg
-import { ownTradesFirst } from '@/lib/urgency';   // T-2196: My trades first, the one rule
 import { INDEX_SYMBOLS, INDICES, isIndexSymbol } from './quick-contract';
 
 // T-1697: the index list lives in the light ./quick-contract.js (Trades reads it without this model)
@@ -21,15 +16,14 @@ export {INDEX_SYMBOLS, isIndexSymbol};
 export const INTERVAL_SECONDS = { minute: 60, '5minute': 300, '15minute': 900, '60minute': 3600 };
 export const isIntraday = tf => tf in INTERVAL_SECONDS;
 
-const num = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+export const num = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 export const fmtQty = v => (num(v) === null ? '—' : Math.abs(Number(v)).toLocaleString('en-IN'));
 export const istHM = sec => { const d = Number.isFinite(Number(sec)) ? new Date(Number(sec) * 1000) : null; return d ? (istClock(d) || null) : null; };
 export const istHMS = sec => { const d = Number.isFinite(Number(sec)) ? new Date(Number(sec) * 1000) : null; return d ? (istClock(d, true) || null) : null; };
 export const istDate = sec => { const d = Number.isFinite(Number(sec)) ? new Date(Number(sec) * 1000) : null; return d ? istDateKey(d) : null; };
-const toSec = v => { const t = typeof v === 'number' ? v : Date.parse(v); return Number.isFinite(t) ? Math.floor(t / (typeof v === 'number' && v < 1e11 ? 1 : 1000)) : null; };
 const midnightIst = iso => Math.floor(Date.parse(`${iso}T00:00:00+05:30`) / 1000);
 
-// ── the rail: indices first, then collapsible ideas and personal trades ─────────────────────────────────────────
+// ── a contract's name and what the chart shows for a selection ─────────────────────────────────────────────────
 
 /** "NIFTY 13th w OCT 25200 CE · exp Tue 13 Oct": the Zerodha display name plus the expiry, never a bare strike. */
 export function contractLabel(p) {
@@ -39,45 +33,6 @@ export function contractLabel(p) {
 }
 
 export const isOptionTrade = p => p?.kind === 'OPTION' || p?.option_type === 'CE' || p?.option_type === 'PE';
-
-/**
- * The symbol rail: My trades first (T-2196, the one rule lib/urgency ownTradesFirst), then the rest of the Desk's own
- * lanes (desk-list.deskSections: Ready to take, Watch only, Finished), in the Desk's order with the Desk's rows. T-1510:
- * the Charts page built its own trades and ideas lists and is now the Desk's list. T-2340 (owner 29 Oct): the indices
- * left the rail for the pick bar above the charts (indexPicks).
- */
-export function railModel({ desk = [] } = {}) {
-  return ownTradesFirst('chart', Array.isArray(desk) ? desk : []);
-}
-
-/**
- * The chart a rail row (or a pick-bar index) opens. A trade opens its Tracker leg; a Manual watch row and (T-3235) a
- * Tonight's list or research-rule row its saved chart; a Desk row its own contract (an option idea: the option with its
- * underlying on top) or stock; anything else its index. null: a Desk row with no symbol opens nothing.
- */
-export function railSelection(it) {
-  if (!it) return null;
-  if (it.kind === 'trade') return { kind: 'trade', id: it.id, key: it.key };
-  if (it.kind === 'watch' || it.kind === 'list') return { ...it.selection, key: it.key };
-  if (it.kind === 'desk') {
-    if (!it.symbol) return null;
-    const exchange = String(it.exchange || '').toUpperCase();
-    return { kind: 'stock', symbol: String(it.symbol).toUpperCase(), label: it.label, key: it.key, ideaId: it.ideaId || null, ...(exchange && exchange !== 'NSE' ? { exchange } : {}) };
-  }
-  return { kind: 'index', symbol: it.symbol, key: it.key };
-}
-
-/** T-2340: the index buttons of the pick bar above the charts (same keys as a rail row, so the chosen one is marked). */
-export function indexPicks() {
-  return INDICES.map(i => ({ key: `index:${i.symbol}`, kind: 'index', symbol: i.symbol, label: i.label }));
-}
-
-/** Q2 (review): open on the most recent open trade, else NIFTY. */
-export function defaultSelection(positions) {
-  const open = (Array.isArray(positions) ? positions : []).filter(p => p.status === 'OPEN')
-    .sort((a, b) => String(b.opened_at || '').localeCompare(String(a.opened_at || '')));
-  return open.length ? { kind: 'trade', id: open[0].id } : { kind: 'index', symbol: 'NIFTY' };
-}
 
 /**
  * What the chart shows for a selection. basis: 'premium' (an option leg) | 'contract' | 'spot'.
@@ -140,26 +95,9 @@ export function historyRequest(identity, { timeframe, range, before = null, days
     { interval: serverInterval(timeframe), range, before, days });
 }
 
-// ── timeframes (review must-fix 3): the code's matrix, the reason as visible text ─────────────────────────────────
+// ── timeframes ─────────────────────────────────────────────────────────────────────────────────────────────
 
-const RANGE_LABEL = Object.fromEntries(RANGES.map(r => [r.id, r.label]));
-const WHY_NOT = {
-  minute: 'Kite limits intraday history per request', '5minute': 'Kite limits intraday history per request',
-  '15minute': 'Kite limits intraday history per request', '60minute': 'Kite limits intraday history per request',
-  day: 'a 1D range is a single day candle', week: 'weekly candles are built from day candles over longer ranges',
-};
 export const timeframeLabel = id => (id === 'week' ? '1W (built from daily)' : TIMEFRAMES.find(t => t.id === id)?.label || id);
-
-export function timeframeButtons(range) {
-  const allowed = RANGE_TIMEFRAMES[range] || RANGE_TIMEFRAMES['1D'];
-  return TIMEFRAMES.map(t => {
-    const ok = allowed.includes(t.id);
-    const offered = Object.keys(RANGE_TIMEFRAMES).filter(r => RANGE_TIMEFRAMES[r].includes(t.id)).map(r => RANGE_LABEL[r] || r);
-    return { id: t.id, label: timeframeLabel(t.id), ok,
-      reason: ok ? '' : `${timeframeLabel(t.id)} not offered for ${RANGE_LABEL[range] || range}: ${WHY_NOT[t.id]}; offered for ${offered.join(', ')}.` };
-  });
-}
-export const TIMEFRAME_FOOTNOTE = '3m, 10m and 30m candles exist in Kite but are not offered here.';
 
 // ── forming vs closed (must-fix 4) ────────────────────────────────────────────────────────────────────────────
 
@@ -283,132 +221,6 @@ export function indicatorRules({ indexSeries, timeframe }) {
       : !intraday ? rule(false, 'VWAP is intraday only (it restarts each IST session); not drawn on day or week candles.') : rule(true),
     other: weekly ? rule(false, weeklyReason) : rule(true),
   };
-}
-
-// ── my trade lines and fills (must-fix 1) ─────────────────────────────────────────────────────────────────────
-
-// T-1486: tones are token names (lib/chart-palette.chartColor), resolved per theme when a line is built
-const MINE = {
-  avg: { tone: 'text', lineStyle: 0, lineWidth: 2 }, first: { tone: 'text', lineStyle: 1, lineWidth: 1 },
-  exit: { tone: 'muted', lineStyle: 2, lineWidth: 1 }, stopEntry: { tone: 'crit', lineStyle: 0, lineWidth: 2 },
-  stopNow: { tone: 'crit', lineStyle: 2, lineWidth: 2 }, ownStop: { tone: 'crit', lineStyle: 4, lineWidth: 1 },
-  target: { tone: 'ok', lineStyle: 0, lineWidth: 1 }, inv: { tone: 'crit', lineStyle: 3, lineWidth: 2 },
-};
-export const MINE_STYLES = MINE;
-
-/** The fills of one Tracker leg from the trade journal (same contract and product, inside the leg's time window). */
-export function fillsForTrade(journalItems, trade) {
-  if (!trade || !Array.isArray(journalItems)) return [];
-  const from = trade.opened_at_basis === 'CARRIED_FROM_EARLIER_SESSION' ? null : toSec(trade.opened_at);
-  const to = trade.status === 'CLOSED' ? toSec(trade.closed_at) : null;
-  return journalItems.filter(f => f && f.symbol === trade.tradingsymbol
-      && (!trade.exchange || !f.exchange || f.exchange === trade.exchange)
-      && (!trade.product || !f.product || f.product === trade.product))
-    .map(f => ({ ...f, sec: toSec(f.at) }))
-    .filter(f => f.sec !== null && (from === null || f.sec >= from) && (to === null || f.sec <= to))
-    .sort((a, b) => a.sec - b.sec);
-}
-
-/** Markers at each fill (side, quantity, price, Kite fill time). On the underlying view they sit above/below the bar. */
-export function fillMarkers(fills, candles, trade, { priced = true } = {}) {
-  const list = candles || [];
-  if (!list.length) return [];
-  // T-521: several fills of one side inside one candle used to give one marker each at (almost) the same point, so
-  // their texts were drawn on top of each other and read as doubled text. They are now one marker per candle and side:
-  // total quantity, quantity-weighted average price, fill count and first-last fill time.
-  const groups = new Map();
-  for (const f of fills || []) {
-    let bar = null;
-    for (const c of list) { if (c.time <= f.sec) bar = c; else break; }
-    if (!bar) continue;
-    const k = `${bar.time}|${f.side}`;
-    const g = groups.get(k) || { bar, side: f.side, qty: 0, value: 0, n: 0, first: f.sec, last: f.sec };
-    const q = Number(f.quantity) || 0;
-    g.qty += q; g.value += q * Number(f.price); g.n += 1;
-    g.first = Math.min(g.first, f.sec); g.last = Math.max(g.last, f.sec);
-    g.price = g.qty > 0 ? g.value / g.qty : Number(f.price);
-    groups.set(k, g);
-  }
-  const out = [];
-  for (const { bar, side, qty, n, first, last, price } of groups.values()) {
-    const opening = trade ? side === trade.side : true;
-    const when = n > 1 && last !== first ? `${istHMS(first)}–${istHMS(last)}` : istHMS(first);
-    const text = `${opening ? '' : 'exit '}${side} ${fmtQty(qty)} @ ${n > 1 ? 'avg ' : ''}${fixed(price)}${n > 1 ? ` (${n} fills)` : ''} ${when}`;
-    const buy = side === 'BUY';
-    const f = { price };
-    const color = chartColor(buy ? 'up' : 'down');
-    out.push(priced
-      ? { time: bar.time, position: 'atPriceMiddle', price: Number(f.price), shape: buy ? 'arrowUp' : 'arrowDown', color, text }
-      : { time: bar.time, position: buy ? 'belowBar' : 'aboveBar', shape: buy ? 'arrowUp' : 'arrowDown', color, text: `${text} (premium)` });
-  }
-  return out.sort((a, b) => a.time - b.time);
-}
-
-/**
- * Read-only lines for my trade. Every line comes from a Tracker field; a missing field is not drawn and a note says
- * so (never invented). `basis` 'underlying' draws only the invalidation in underlying points.
- */
-export function tradeLines(trade, fills, { basis = 'premium', journalOk = true } = {}) {
-  const lines = [], notes = [];
-  if (!trade) return { lines, notes };
-  const lv = trade.levels || {};
-  // T-1510 (live f314c097: "MY T1 229.25 / MY STOP AT ENTRY 145.85" where Trades says "MIA's rule stop"): the Tracker's
-  // rule levels (stop, targets, underlying invalidation) are MIA's in every payload; only your fills, your own stop and
-  // your broker GTT are YOUR. Each line says whose it is (owner 'mia' | 'yours'), so the Show menu can switch them apart.
-  const add = (key, title, price, { tone, ...style }) => { const p = num(price); if (p !== null) lines.push({ id: `mine:${key}:${p}`, group: 'mine', owner: /^YOUR\b/.test(title) ? 'yours' : 'mia', title, price: p, color: chartColor(tone), ...style }); };
-  if (basis === 'underlying') {
-    const inv = num(lv.underlying_invalidation);
-    const on = trade.underlying ? String(trade.underlying).toUpperCase() : 'the underlying';
-    if (inv !== null) add('inv', `${ruleStopOn(trade.underlying)} ${fixed(inv)}`, inv, {...MINE.inv, source: `Stop on ${on} from the rule for your trade${trade.tradingsymbol ? ` ${trade.tradingsymbol}` : ''}; not a stop you placed`});
-    else notes.push(`No stop on ${on} in your trade record for this trade: not drawn.`);
-    notes.push('Entry, stop and target lines are premium prices: they are drawn on the contract chart.');
-    return { lines, notes };
-  }
-  const carried = trade.opened_at_basis === 'CARRIED_FROM_EARLIER_SESSION';
-  const carriedTag = carried ? ' · carried · price derived' : '';
-  const opening = (fills || []).filter(f => f.side === trade.side).length;
-  const fillText = journalOk ? `${opening} fill${opening === 1 ? '' : 's'}${carried ? ' today + carried' : ''}` : 'fill count unavailable';
-  const avg = num(trade.avg_price), first = num(trade.anchor_entry);
-  if (trade.status === 'OPEN') {
-    if (avg !== null) add('avg', `YOUR OPEN AVG ${fixed(avg)} (${fillText})${carriedTag}`, avg, MINE.avg);
-    else notes.push('Open average unknown (fills and Kite disagree, or the carried price cannot be derived): not drawn.');
-  } else {
-    const entryAvg = num(trade.entry_price ?? trade.avg_price);
-    if (entryAvg !== null) add('entry', `YOUR ENTRY AVG ${fixed(entryAvg)} (${fillText})${carriedTag}`, entryAvg, MINE.avg);
-    if (num(trade.exit_price) !== null) add('exit', `YOUR EXIT AVG ${fixed(trade.exit_price)}`, trade.exit_price, MINE.exit);
-  }
-  if (first !== null && first !== avg) add('first', `YOUR FIRST ENTRY ${fixed(first)}${carriedTag}`, first, MINE.first);
-  else if (first === null) notes.push('First entry price not in your trade record: anchor not drawn.');
-  // T-1311 (owner 22 Oct: "system should keep its own sl and mine for reference"): the rule's stop and targets are MIA's;
-  // the broker GTT triggers and your own stop are YOUR. T-1529: ONE source, the Tracker's level_sources (every leg, open
-  // or closed, carries it); without it the levels are UNAVAILABLE and nothing is drawn, never a guess from other fields.
-  const src = trade.level_sources && typeof trade.level_sources === 'object' ? trade.level_sources : null;
-  if (!src) {
-    notes.push('Levels UNAVAILABLE (no level block in your trade record): stop and target lines not drawn.');
-    return { lines, notes };
-  }
-  const mia = src.mia || {}, yours = src.yours || {};
-  const owner = 'RULE';
-  // T-2050: the line of the stop IN FORCE (level_sources.in_force: your plan > your GTT > MIA rule) says so; a MIA trail
-  // that is not in force says that too, so no line reads as "the stop" by mistake.
-  const force = src.in_force ? stopForce.stopInForce(trade) : null;
-  const tag = (source, v) => (force && force.stop !== null && force.source === source && force.stop === v ? ' · IN FORCE' : '');
-  const stopEntry = num(mia.initial_stop);
-  if (stopEntry !== null) add('stopEntry', `${owner} STOP AT ENTRY ${fixed(stopEntry)}${tag('MIA_RULE', stopEntry)}`, stopEntry, MINE.stopEntry);
-  else notes.push('No stop recorded at entry in your trade record: not drawn.');
-  const stopNow = num(mia.stop);
-  if (stopNow !== null && stopNow !== stopEntry) {
-    add('stopNow', force?.trail && force.trail.stop === stopNow ? `${force.trail.word.toUpperCase()} ${fixed(stopNow)} (not in force)`
-      : `${owner} STOP NOW ${fixed(stopNow)}${mia.trailed ? ' (trailed)' : ''}${tag('MIA_RULE', stopNow)}`, stopNow, MINE.stopNow);
-  }
-  else if (stopNow === null && trade.status === 'OPEN') notes.push('No current stop in your trade record: not drawn.');
-  const own = num(yours.own_stop);
-  if (own !== null) add('own', `YOUR OWN STOP ${fixed(own)} (your plan)${tag('USER_PLAN', own)}`, own, MINE.ownStop);
-  (Array.isArray(mia.targets) ? mia.targets : []).slice(0, 3).forEach((t, i) => add(`t${i}`, `${owner} T${i + 1} ${fixed(t)}`, t, MINE.target));
-  const gs = num(yours.gtt_stop), gt = num(yours.gtt_target);
-  if (gs !== null) add('gttStop', `YOUR GTT STOP ${fixed(gs)}${tag('BROKER_GTT', gs)}`, gs, MINE.ownStop);
-  if (gt !== null) add('gttTarget', `YOUR GTT TARGET ${fixed(gt)}`, gt, { ...MINE.target, lineStyle: 4 });
-  return { lines, notes };
 }
 
 // ── the last-price age (must-fix 4) ───────────────────────────────────────────────────────────────────────────

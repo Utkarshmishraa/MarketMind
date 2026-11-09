@@ -8,20 +8,18 @@ import {BOARD_AI_ON} from './ops-board-fixture';
 import {AT as DASH_AT, BRIEF_AT, MONITOR, PREMARKET_PLAN, mockBackends as mockDashboard} from './dashboard-fixtures';
 import {AT as CHART_AT, mockBackends as mockChart} from './chart-fixtures';
 import {mockTrades} from './trades-fixtures';
-import {REGISTER} from './strategy-register-fixture';
 import STORAGE from '../../fixtures/t1516-storage-view.json';
 import {mockInsightContext} from './config-context';
 import * as F from '../../market-insight-fixtures.js';
+import {routeBacktestView} from './backtest-view-fixture';
 
 const json = (body: unknown) => ({status: 200, contentType: 'application/json', body: JSON.stringify(body)});
 const iso = (msAgo: number) => new Date(SHELL_NOW.getTime() - msAgo).toISOString();
 
 // ---- page mocks (SIMULATED; shapes as the page specs that own them) ----
-// T-1473 (live 24 Oct: 'Bias TREND_DOWN' on the Dashboard): the regime code the server sends, in the brief and the plan card
+// T-1473 (live 24 Oct: 'Bias TREND_DOWN' on the Dashboard): the regime code the server sends, in the brief
 const TREND_DOWN = {value: 'TREND_DOWN', source: 'Orchestrator regime snapshot', as_of: BRIEF_AT, stale: false};
-const DASH_PLAN = {...PREMARKET_PLAN, morning_brief: {...PREMARKET_PLAN.morning_brief, bias: TREND_DOWN},
-  session_plan: {source: 'Orchestrator inbox (INDEX_PLAN by event id)', as_of: BRIEF_AT, bias: TREND_DOWN, today: null, status: 'UNAVAILABLE',
-    reason: 'no NIFTY plan recorded today yet (it is set at 09:30 IST from the opening 15 minutes)', history: []}};
+const DASH_PLAN = {...PREMARKET_PLAN, morning_brief: {...PREMARKET_PLAN.morning_brief, bias: TREND_DOWN}};
 const NEWS = {items: [
   {id: 'rates', title: 'Rates and currency update (fixture)', url: 'https://publisher.test/rates', source: 'Google News RSS | The Economic Times', publishedAt: iso(20 * 60_000),
     region: 'IN', tickers: ['RELIANCE'], verification: {sourceCount: 3}, indiaImpact: [{channel: 'Rates / currency / capital flows', interpretation: 'Global rates may affect the rupee.'}]},
@@ -71,26 +69,34 @@ export async function mockOptions(page: Page) {
   await page.route('**/api/ideas/contract-facts*', r => r.fulfill(json(F.CONTRACT_FACTS)));
 }
 
+const SETTINGS = {generated_at: iso(1000), settings: [
+  {key: 'engine.mode', label: 'Signal engine mode', value: 'observe', group: 'Safety'},
+  {key: 'ideas.monitoring.quote_stale_seconds', label: 'Quote stale after', value: '60', group: 'Alerts'}]};
+/** T-3274: a System tab's one prepared read (GET /api/ideas/view/system/<view>), its parts from the fixtures above. */
+export function systemView(view: string) {
+  const board = {...BOARD_AI_ON, computed_at: iso(5_000)};
+  const parts: Record<string, Record<string, unknown>> = {
+    health: {board, collection: DATA_COLLECTION, reliability: null, restarts: null, jobs: BATCH, storage: STORAGE},
+    jobs: {jobs: BATCH, server_jobs: OPS_BATCHES}, storage: {storage: STORAGE}, kite: {board},
+    settings: {settings: SETTINGS, test_mode: null, engine: null, alert_cap: null, day_loss: null, switches: null, jobs: BATCH, session_today: null},
+  };
+  const built = iso(5_000);
+  return {schema: 'mm.system_view.v1', view, served_at: iso(1000), parts: Object.fromEntries(Object.entries(parts[view] || {})
+    .map(([name, body]) => [name, {status: 'AVAILABLE', reason: null, built_at: built, age_s: 5, build_ms: 12, body}]))};
+}
+
 export async function mockSystem(page: Page) {
   await mockShell(page);
-  await page.route('**/api/ideas/operations/board', r => r.fulfill(json({...BOARD_AI_ON, computed_at: iso(5_000)})));
-  await page.route('**/api/ideas/batch-health', r => r.fulfill(json(BATCH)));
-  await page.route('**/operations/batches', r => r.fulfill(json(OPS_BATCHES)));
-  await page.route('**/batch/daily', r => r.fulfill(json({items: []})));
+  await page.route('**/api/ideas/operations/board', r => r.fulfill(json({...BOARD_AI_ON, computed_at: iso(5_000)})));   // the shell's own read
+  await page.route('**/api/ideas/view/system/*', r => r.fulfill(json(systemView(new URL(r.request().url()).pathname.split('/').pop() || ''))));
   await page.route('**/system/links', r => r.fulfill(json({items: [{name: 'Orchestrator', status: 'UP', ms: 12}], observed_at: iso(20_000)})));
-  await page.route('**/api/ideas/strategy-register*', r => r.fulfill(json(REGISTER)));
-  await page.route('**/api/ideas/operations/storage', r => r.fulfill(json(STORAGE)));   // T-1516: the service's real answer (fixture)
-  await page.route('**/api/ideas/operations/data-collection', r => r.fulfill(json(DATA_COLLECTION)));   // T-2124 (fixture)
   await page.route('**/ai/model', r => r.fulfill(json({state: 'loaded', checked_at: iso(30_000), models: [{name: 'qwen2.5:7b-instruct'}]})));
-  await page.route('**/api/ideas/settings-overview', r => r.fulfill(json({generated_at: iso(1000), settings: [
-    {key: 'engine.mode', label: 'Signal engine mode', value: 'observe', group: 'Safety'},
-    {key: 'ideas.monitoring.quote_stale_seconds', label: 'Quote stale after', value: '60', group: 'Alerts'}]})));
+  await page.route('**/api/ideas/settings-overview', r => r.fulfill(json(SETTINGS)));   // the Dev board's settings read
 }
 
 export const PAGES: {name: string; path: string; when: Date | string | number; mock: (page: Page) => Promise<void>}[] = [
   {name: 'Dashboard', path: '/dashboard', when: DASH_AT, mock: async page => { await mockDashboard(page, MONITOR, DASH_PLAN as typeof PREMARKET_PLAN); await page.route('**/api/news*', r => r.fulfill(json(NEWS))); }},
   {name: 'Trades › Today', path: '/personal-trades', when: SHELL_NOW, mock: page => mockTrades(page)},
-  {name: 'Trades › History', path: '/personal-trades?tab=history', when: SHELL_NOW, mock: page => mockTrades(page)},
   {name: 'Holdings', path: '/portfolio', when: SHELL_NOW, mock: page => mockTrades(page)},
   {name: 'Charts', path: '/chart', when: CHART_AT, mock: page => mockChart(page)},
   {name: 'News › India', path: '/news', when: SHELL_NOW, mock: async page => {
@@ -103,20 +109,20 @@ export const PAGES: {name: string; path: string; when: Date | string | number; m
     await page.route('**/api/ideas/operations/board', r => r.fulfill(json(BOARD_AI_ON)));
     await page.route(u => /\/api\/broker\/news$/.test(u.pathname), r => r.fulfill(json(NEWS)));
   }},
-  ...['/backtesting', '/backtesting?tab=alert-review', '/backtesting?tab=test-day', '/backtesting?tab=setup-test', '/backtesting?tab=my-strategies', '/paper-ledger'].map(path => ({name: `Backtest ${path}`, path, when: SHELL_NOW, mock: async (page: Page) => {
+  ...['/backtesting', '/backtesting?tab=research-rules', '/backtesting?tab=test-day', '/backtesting?tab=setup-test', '/backtesting?tab=my-strategies', '/paper-ledger'].map(path => ({name: `Backtest ${path}`, path, when: SHELL_NOW, mock: async (page: Page) => {
     await mockShell(page);
-    await page.route('**/api/ideas/backtest/families*', r => r.fulfill(json(FAMILIES)));
+    await routeBacktestView(page, FAMILIES);
     await page.route(u => u.pathname.endsWith('/api/ideas/paper-ledger'), r => r.fulfill(json(PAPER(new URL(r.request().url()).searchParams.get('kind') || 'LIVE'))));
     await page.route(u => u.pathname.endsWith('/api/ideas/paper-today'), r => r.fulfill(json({status: 'OK', basis: 'PAPER', session: '2026-10-30', is_today: false, in_session: false, counts: {}, open: {count: 0}, closed: {count: 0}, rows: []})));   // T-3068
     await page.route('**/api/ideas/test-day/runs*', r => r.fulfill(json({days: ['2026-10-21'], runs: [], label: 'TEST / HISTORICAL REPLAY (SIMULATED)'})));
   }})),
-  ...['/system', '/system?view=kite', '/system?view=services', '/system?view=storage', '/system?tab=ai']
+  ...['/system', '/system?view=jobs', '/system?view=storage', '/system?view=kite', '/system?view=settings', '/system?tab=ai']
     .map(path => ({name: `System ${path}`, path, when: SHELL_NOW, mock: mockSystem})),
-  // T-1645: the Desk is the React Desk (the framed one only at ?desk=old until the 26 Oct live check): an empty SIMULATED
-  // monitor (no rows), every other Desk read left to the safety net (unavailable), as a quiet start of day
+  // T-3266: the Desk is its one view read: an empty SIMULATED view (no rows), as a quiet start of day
   {name: 'Desk', path: '/orchestrator', when: SHELL_NOW, mock: async page => {
     await mockShell(page);
-    await page.route(u => u.pathname.endsWith('/api/ideas/monitor'), r => r.fulfill(json({alerts: [], active: [], queue: {items: []}, view: 'desk'})));
+    await page.route(u => u.pathname.endsWith('/api/ideas/desk/view'), r => r.fulfill(json({view: 'desk', version: 'sim-0', rows: [],
+      parts: {ideas: {state: 'ok'}, positions: {state: 'ok'}, alerts: {state: 'ok'}}, day: {text: 'No setups today yet.'}})));
   }},
 ];
 

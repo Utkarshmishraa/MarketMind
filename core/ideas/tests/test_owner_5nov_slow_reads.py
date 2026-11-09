@@ -80,14 +80,14 @@ def test_day_review_keeps_a_bounded_number_of_session_bodies(tmp_path):
 
 def test_stages_read_after_a_store_write_is_answered_from_the_one_kept_backtest_answer(tmp_path, monkeypatch):
     """Stages (slow list 1.6 s, p50 40 ms): old code read page_summary directly, so the read after a gate-store write
-    waited for the rebuild (builds 2 at its answer); the Backtest page's own read already served its kept answer."""
+    waited for the rebuild (builds 2 at its answer). T-3273: the stages are a part of the prepared Backtest view's
+    Families tab, built over the page's ONE kept backtest answer: a read after a store write is answered at once."""
     import asyncio
 
     import httpx
     from fastapi import FastAPI
 
-    from ideas import backtest_summary as bs
-    from ideas import paper_ledger_router
+    from ideas import backtest_summary as bs, backtest_view
     from ideas.tests.test_t2362_backtest_families_kept import _bump, _run, _setup
     from ideas.ideas import type_lifecycle
     store, state, days, _trades = _setup(tmp_path, monkeypatch)
@@ -95,26 +95,23 @@ def test_stages_read_after_a_store_write_is_answered_from_the_one_kept_backtest_
     real_view = type_lifecycle.view
     monkeypatch.setattr(type_lifecycle, "view", lambda db, source: seen.append(source()) or real_view(db, source))
     app = FastAPI()
-    app.include_router(bs.build_router())
-    app.include_router(paper_ledger_router.build_router(tmp_path / "decisions.sqlite3"))
+    app.include_router(backtest_view.build_router(tmp_path / "decisions.sqlite3"))
+    url = "/api/ideas/backtest/view/families"
 
     async def scenario():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
-            first = await client.get("/api/ideas/idea-types/stages")
-            assert first.status_code == 200 and state["builds"] == 1
-            backtest = (await client.get("/api/ideas/backtest/families")).json()
-            assert state["builds"] == 1 and backtest["families"][0]["expectancy_rs"] == -1.0   # one kept answer
+            first = (await client.get(url)).json()
+            assert state["builds"] == 1 and first["families"]["rows"][0]["expectancy_rs"] == -1.0   # one kept answer
+            assert first["families"]["drawer"]["stages"]["types"] is not None
             _run(store, "v1", days[-1], 5.0)                                # a backtest run writes the store
             _bump(store.path)
-            during = await client.get("/api/ideas/idea-types/stages")
-            assert during.status_code == 200 and during.json() == first.json()
+            during = (await client.get(url)).json()
             # answered from the kept answer (the figures before the write), not from a rebuild it waited for
-            assert seen[-1].get("rebuilding") is True and seen[-1]["families"][0]["expectancy_rs"] == -1.0, \
-                "the stages read waited for the backtest rebuild"
+            assert during["families"]["rows"][0]["expectancy_rs"] == -1.0 and "backtest" in during["rebuilding"],                 "the Families tab waited for the backtest rebuild"
             await asyncio.gather(*list(bs.FAMILIES_KEPT.rebuilding.values()))
             assert state["builds"] == 2                                     # ONE background build
-            await client.get("/api/ideas/idea-types/stages")
-            assert "rebuilding" not in seen[-1] and seen[-1]["families"][0]["expectancy_rs"] == 5.0
+            after = (await client.get(url)).json()
+            assert after["families"]["rows"][0]["expectancy_rs"] == 5.0
     asyncio.run(scenario())
 
 
@@ -136,33 +133,3 @@ def test_the_type_proof_is_judged_once_per_type_per_pass_with_the_same_verdict(m
     facts = [card_readiness.annotate(take_card(), idea, NOW, cfg, None, records, SUPPORTED, proofs) for _ in range(3)]
     assert len(calls) == 1 and all(f == alone for f in facts), alone
 
-
-def test_desk_watch_names_its_steps_so_a_slow_read_says_which_one_waited():
-    """Watch (slow list 3.5 s, p50 187 ms; live probe 2.6-3.1 s on a read after > 60 s with no Desk read, 40-300 ms
-    otherwise): old code sent no Server-Timing, so the operations log could not say which step waited."""
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-
-    from ideas.desk_watch_router import build_router
-    from shared.observability.step_timing import parse_server_timing
-
-    class Repo:
-        def nifty_contexts_for_date(self, day):
-            return []
-
-        def recent_nifty_contexts(self, limit):
-            return []
-
-    class Insight:
-        async def get(self, symbol):
-            return {"available": False, "reason": "INSIGHT_UNREACHABLE"}
-
-    class Settings:
-        freshness_seconds = 60
-
-    app = FastAPI()
-    app.include_router(build_router(Repo(), None, Settings(), None, Insight()))
-    response = TestClient(app).get("/api/ideas/desk/watch")
-    assert response.status_code == 200 and response.json()["rule_contract"]["available"] is False
-    assert list(parse_server_timing(response.headers.get("server-timing"))) == [
-        "bias", "insight", "contract", "why_none", "scanner"]

@@ -132,7 +132,7 @@ def test_a_quiet_contract_the_stream_cannot_vouch_for_still_goes_to_rest(rest):
 def test_every_contract_a_reader_quotes_is_leased():
     """Old code: only ACTIVE ideas were tier D and PENDING / APPROACHING / WATCH tier C; an idea past its first target
     (T1) and a WATCH_ONLY idea were never leased, so their quotes went to Kite REST."""
-    from ideas.ideas.service import ENTRY_PENDING_STATUSES
+    from ideas.ideas.idea_rows import ENTRY_PENDING_STATUSES
     from ideas.ideas.stream_leases import lease_targets
 
     def idea(status, token):

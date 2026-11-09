@@ -34,7 +34,6 @@ const REFUSED = [
   '/api/ideas/personal/summary',
   '/api/ideas/risk-day',
   '/api/ideas/risk-budget',
-  '/api/ideas/desk/ai/debrief?date=2026-10-30',   // T-2498: written from the owner's trades
   '/api/broker/portfolio/holdings',
   '/api/broker/orders',
   '/api/broker/zerodha/positions',
@@ -58,7 +57,7 @@ const STRIPPED = {
   '/api/ideas/inbox/ev-1?mode=live': '/api/private-read/inbox/ev-1',
   '/api/ideas/alerts': '/api/private-read/alerts',
   '/api/ideas/alerts/history?date=2026-10-26': '/api/private-read/alerts/history',
-  '/api/ideas/session-outcomes': '/api/private-read/session-outcomes',
+  '/api/ideas/desk/view': '/api/private-read/desk/view',   // T-3266: the Desk's one read (session outcomes went with the old Desk)
   '/api/ideas/day-review': '/api/private-read/day-review',
 };
 const rewriteOf = (response) => {

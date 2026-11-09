@@ -9,8 +9,6 @@ from pathlib import Path
 
 import pytest
 import yaml
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from ideas import rule_version, strategy_register as sr
 
@@ -203,7 +201,7 @@ def test_build_joins_sources_and_states_every_missing_one():
                                              "t1_rate": 0.41, "certification": "FAILED"}]}
     out = sr.build(scores=lambda: _scores(_cell(current, [0.4, 0.6], family="STAGED_BREAKOUT")),
                    backtest=lambda: backtest, registry=lambda: {"settings": [
-                       {"id": "rules.staged", "status": "UNCALIBRATED", "source": {"kind": "yaml", "file": "core/config/ideas.yaml", "path": "staged"}}]},
+                       {"id": "rules.option_idea_levels", "status": "UNCALIBRATED", "source": {"kind": "yaml", "file": "core/config/ideas.yaml", "path": "options"}}]},
                    evidence=lambda: (_ for _ in ()).throw(OSError("gone")),
                    observed=lambda: {"S01_ORB": {"observed": 3, "outcomes": {"n": 0}}},
                    research=lambda: {"_state": sr.UNAVAILABLE, "_reason": "not mounted"})
@@ -238,7 +236,7 @@ def test_a_rule_change_without_changelog_shows_missing(tmp_path):
                  "research_strategies.yaml", sr.CHANGELOG):
         shutil.copy(CONFIG / name, tmp_path / name)
     ideas = yaml.safe_load((tmp_path / "ideas.yaml").read_text(encoding="utf-8"))
-    ideas["staged"]["index_strike_rule"] = "atm"
+    ideas["exits"]["restart_after_stop"]["after_minutes"] = 99   # an option exit rule: no equity family reads it
     (tmp_path / "ideas.yaml").write_text(yaml.safe_dump(ideas), encoding="utf-8")
     rows = {r["family"]: r for r in sr.build(tmp_path)["families"]}
     assert rows["STAGED_BREAKOUT"]["changelog_state"] == "MISSING"
@@ -248,10 +246,9 @@ def test_a_rule_change_without_changelog_shows_missing(tmp_path):
 
 # ---- contract ----------------------------------------------------------------------------------------------------
 
-def test_route_contract_read_only(tmp_path):
-    app = FastAPI()
-    app.include_router(sr.build_router(tmp_path / "trading.sqlite3"))
-    body = TestClient(app).get("/api/ideas/strategy-register").json()
+def test_compute_contract_read_only(tmp_path):
+    """T-3273: the register is a part of the prepared Backtest view (its route is gone); built from the kept answer."""
+    body = sr.compute(tmp_path / "trading.sqlite3", None, {"state": "UNAVAILABLE", "reason": "no cache"})
     assert body["schema"] == sr.SCHEMA and body["decision_support_only"] is True
     assert {"families", "stage_rule", "trend_basis", "sources", "min_n_source", "changelog_file"} <= set(body)
     assert body["sources"]["paper_ledger"] == sr.UNAVAILABLE   # no ledger file: stated, never zero

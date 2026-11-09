@@ -82,7 +82,7 @@ def close_on(cfg: dict, day: date) -> time:
 
 
 def load_monitoring(params: dict | None = None) -> dict:
-    """The validated `monitoring:` block plus the staged idea cut-off it refers to. Raises MonitoringConfigError."""
+    """The validated `monitoring:` block plus the option idea cut-off (approval_lapse.idea_expiry). Raises MonitoringConfigError."""
     if params is None:
         from ideas.ideas.params import load_params
         try:
@@ -102,9 +102,9 @@ def load_monitoring(params: dict | None = None) -> dict:
                                             clk.now(IST).date(), schedule),
             "session_close_spec": lapse["session_close"],   # T-873: resolved per day by close_on
             "schedule": schedule,   # T-927: the session schedule close_on resolves with (one read per config load)
-            "idea_expiry": _schedule_time((params.get("staged") or {})["idea_expiry"], "staged.idea_expiry",
+            "idea_expiry": _schedule_time(lapse["idea_expiry"], "approval_lapse.idea_expiry",
                                           clk.now(IST).date(), schedule),   # T-2500: a schedule anchor, per day below
-            "idea_expiry_spec": (params.get("staged") or {})["idea_expiry"],
+            "idea_expiry_spec": lapse["idea_expiry"],
             "after_activation": timedelta(minutes=float(lapse["after_activation_minutes"])),
             "stock_sessions": int(lapse["stock_idea_sessions"]),
             "entry_events": set(lapse["entry_events"]), "actionable": set(lapse["actionable_statuses"]),
@@ -161,7 +161,7 @@ def _rule_time(rule: str, cfg: dict, day: date | None = None) -> time:
         if day is None or cfg.get("idea_expiry_spec") is None:
             return cfg["idea_expiry"]
         try:   # T-2500: resolved in the day's era like the session close; the schedule load_monitoring read
-            return _schedule_time(cfg["idea_expiry_spec"], "staged.idea_expiry", day, cfg.get("schedule"))
+            return _schedule_time(cfg["idea_expiry_spec"], "approval_lapse.idea_expiry", day, cfg.get("schedule"))
         except MonitoringConfigError:
             return cfg["idea_expiry"]
     if rule == "session_close":
@@ -1147,8 +1147,7 @@ def _idea_links(store, idea_ids, reads: "_FeedReads | None" = None) -> list[dict
 # expiry and data age, the rolling alert load, the quiet window) is still computed on every build, so each body is
 # identical to one built from fresh reads. A store without a change bus (tests, replay) reads fresh every build.
 FEED_REUSE_MAX_SECONDS = 30.0
-_FEED_QUIET_HINTS = frozenset({"quote_freshness_changed", "nifty_context_recorded", "alert_acked", "observed_changed",
-                               "monitor_changed"})   # never enter these rows (T-1380: monitor_changed is our own push)
+_FEED_QUIET_HINTS = frozenset({"quote_freshness_changed", "alert_acked", "monitor_changed", "desk_view_changed"})   # never enter these rows (T-1380: monitor_changed is our own push)
 _FEED_STATE: dict[str, Any] = {"version": 0, "memo": None}
 _FEED_LOCK = threading.Lock()
 

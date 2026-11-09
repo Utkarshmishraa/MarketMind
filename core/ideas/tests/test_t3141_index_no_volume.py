@@ -16,7 +16,7 @@ from ideas.bar_source import EngineBars, read_candles
 from ideas.candles import IST, NO_TRADED_VOLUME, Candle
 from ideas.ideas import confirmation, market_now
 from ideas.ideas.params import load_params
-from ideas.ideas.service import to_bars
+from ideas.ideas.bar_reads import to_bars
 from ideas.ideas.index_targets import index_tokens
 
 UTC = timezone.utc

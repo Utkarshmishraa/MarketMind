@@ -57,7 +57,7 @@ export const CHECKLIST = {
   // T-1141 (owner 20 Oct): the session state, its IST time and the Kite status are shown once, in the app shell's top bar
   // (tests/shell.test.jsx, e2e t1141-shell-header); the Insight header keeps the pair, its data source and refresh
   header: [['Pair: NIFTY & BANKNIFTY', 'NIFTY · BANK NIFTY'], ['Pair: FINNIFTY & MIDCAP', 'FIN NIFTY · MIDCAP'],   // T-2507 L: the one index picker
-    ['Data source', 'KITE LIVE']],   // T-1402: "Manual refresh" is the app header's Refresh (one place; t1394-shell checks it)
+    ['Data source', 'Live Kite data']],   // T-1402: "Manual refresh" is the app header's Refresh (one place; t1394-shell checks it)
   // T-1402 (T-1394 2.1): the index name, last price, change and % badge live once, in the Market & status panel (t1394-shell)
   // T-2507: the original ticker bar's one field (the index day range) is the Dashboard's (index-day in lib/fact-homes.json)
   atm: [['Title CONTINUOUS LIVE ATM ± 2 SIGNALS & STRIKE MATRIX', 'Live ATM ± 2 signals & strike matrix'], ['LIVE UPDATING (N INDICES)', '2 indices'],
@@ -77,7 +77,7 @@ export const CHECKLIST = {
     ['HIGH CONVICTION filter', 'High score (≥65 or ≤35, not yet tested on past data)'], ['UNDERLYING SPOT', 'underlying spot'], ['(ATM: x)', '(ATM: 25000)'], ['Step / Scope', 'Step: 50 pts | Scope: ATM ± 2'],
     ['OVERALL CORRIDOR CONFLUENCE', 'Overall corridor confluence'], ['score /100', '62.5'], ['PCR | Net ΔOI', 'Net ΔOI: +5.00 L'], ['KEY ANCHORS Strong Support', 'Largest put OI: 24900'],
     ['Strong Resistance', 'Largest call OI: 25200'], ['CE & PE POSITIONING FLOW', 'CE & PE positioning flow'], ['PRICE BEHAVIOUR INDICATORS', 'Price behaviour indicators'],
-    ['AlphaTrend state', 'AlphaTrend: BULLISH'], ['TrendDir strength', 'TrendDir: +0.31'], ['Shonya', 'Shonya / MaxPainGravity: ABOVE'], ['Proximity', 'Proximity / CorridorPosition: 37%'],
+    ['AlphaTrend state', 'AlphaTrend: Bullish'], ['TrendDir strength', 'TrendDir: +0.31'], ['Shonya', 'Shonya / MaxPainGravity: Above'], ['Proximity', 'Proximity / CorridorPosition: 37%'],
     ['STRIKE (ANCHOR) / PRICE / TAG', 'Strike (anchor)'], ['CALL (CE) CONTRACT & POSITIONING', 'Call (CE) contract & positioning'], ['CORRIDOR FLOW', 'Corridor flow'],
     ['PUT (PE) CONTRACT & POSITIONING', 'Put (PE) contract & positioning'], ['PRICE CONFIRMATION (PINESCRIPT)', 'Price confirmation'], ['FINAL CONFLUENCE & VERDICT', 'Final confluence & verdict'],
     ['OI', 'OI'], ['ΔOI', 'ΔOI'], ['LTP', 'LTP'], ['VOL', 'Vol'], ['IV', 'Model IV'], ['FLOW / VIEW', 'Flow / view'], ['ΔDIFF', 'ΔDiff'], ['PCR', 'PCR'], ['ALPHATREND', 'AlphaTrend'],
@@ -131,9 +131,9 @@ export const CHECKLIST = {
     ['OI Chg%', 'OI chg%'], ['OI', 'OI'], ['LTP', 'LTP'], ['Strike', 'Strike'], ['Signal (ATM±2)', 'Signal (ATM±2)'], ['IV', 'model IV (spot, no dividend) (CE / PE)'], ['Max Pain tag', 'Max Pain'],
     ['Buildup short label', 'LB']],
   smartMoney: [['SMART MONEY FLOW', 'OI-change premium flow'], ['LIVE badge', 'KITE · live Kite data'], ['SPOT', 'SPOT: 25,010.5'], ['INSTITUTIONAL CONVICTION', 'Flow agreement index'],
-    ['CONVICTION / 100', 'Agreement index / 100'], ['Bias badge', 'BULLISH'], ['Label', 'Bullish OI-change premium flow'], ['NET CAPITAL FLOW (ATM ± 5)', 'Net classed premium flow'],
+    ['CONVICTION / 100', 'Agreement index / 100'], ['Bias badge', 'Bullish'], ['Label', 'Bullish OI-change premium flow'], ['NET CAPITAL FLOW (ATM ± 5)', 'Net classed premium flow'],
     ['CR NET', '+₹1.25 Cr net'], ['PE WRITING FLOW', 'PE short-buildup premium (consistent with put writing)'], ['CE WRITING FLOW', 'CE short-buildup premium (consistent with call writing)'],
-    ['INST. BIAS', 'Flow bias'], ['DEFENSE WALLS & STRADDLE', 'Largest OI & straddle'], ['RANGE: x PTS', 'RANGE: 300 PTS'], ['PUT SUPPORT FLOOR', 'Largest put OI'],
+    ['INST. BIAS', 'Flow bias'], ['DEFENSE WALLS & STRADDLE', 'Largest OI & straddle'], ['RANGE: x PTS', 'Range: 300 pts'], ['PUT SUPPORT FLOOR', 'Largest put OI'],
     ['CALL RESISTANCE', 'Largest call OI'], ['ATM STRADDLE (decay %)', '₹215.40 (3.2%)']],
 };
 

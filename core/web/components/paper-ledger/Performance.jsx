@@ -56,9 +56,9 @@ export const MATRIX_LEGEND = Object.freeze([
   ['Won', 'share ending positive after costs'],
 ]);
 export const PERFORMANCE_HELP = Object.freeze({
-  performance: 'Every MarketMind idea on paper, by idea type: how many closed and what they made after costs; a row opens its alerts.',
-  checks: 'For each confirmation check: ideas that passed it against all ideas, so you see whether the check adds anything.',
-  summary: 'The research summary built after the close: what worked, what did not, and what changed, by day or week.',
+  performance: 'Paper ideas by type: closed and made after costs · a row opens its alerts',
+  checks: 'Each confirmation check: ideas that passed vs all ideas',
+  summary: 'After-close summary: worked, failed, changed · by day or week',
 });
 export function MatrixLegend() {
   return <dl className={own.legend} data-testid="performance-legend">{MATRIX_LEGEND.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;

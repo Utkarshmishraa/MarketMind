@@ -1,6 +1,6 @@
 """Synthetic broker exit triggers; no live broker calls."""
 from copy import deepcopy
-from trades.personal_trades import broker_gtt_for
+from trades.personal_config import broker_gtt_for
 from trades.personal_rules import stop_in_force
 
 

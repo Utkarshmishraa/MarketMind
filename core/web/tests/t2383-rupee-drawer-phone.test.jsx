@@ -6,18 +6,14 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createRequire } from 'node:module';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 vi.mock('@/components/chart/PairedChart', () => ({ default: () => null }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/orchestrator', useRouter: () => ({ push: () => {} }) }));
 const { sentenceMoney, kpiMoney } = await import('../lib/ui-core/money.js');
-const { deskChartPlace, deskChartDrawer, DESK_CHART_DRAWER } = await import('../components/desk/DeskChart');
 const { alertBox, ideaLevelsLine } = await import('../components/alerts-global/alert-box');
 const { AlertRow } = await import('../components/alerts-global/AlertBox');
-const require = createRequire(import.meta.url);
-const M = require('../lib/desk-logic/desk-model.js');
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const NOW = Date.parse('2026-10-30T05:00:00Z');   // 10:30 IST
@@ -48,26 +44,6 @@ describe('T-2383 (1) money is the rupee sign everywhere', () => {
     const hits = files.flatMap(f => readFileSync(f, 'utf8').split('\n').map((line, i) => [f, i + 1, line])
       .filter(([, , line]) => rs.test(line.replace(/\/\/.*$/, '')))).map(([f, n]) => `${path.relative(web, f)}:${n}`);
     expect(hits).toEqual([]);
-  });
-});
-
-describe('T-2383 (2) a Desk card chart opens in the side drawer', () => {
-  const desk = M.buildDesk({ session: { mode: 'LIVE', calendar_verified: true }, limits: {},
-    monitor: { config: {}, active: [], waiting: [], alerts: [], queue: { items: [IDEA], blocked: [], hard_to_exit: [], held: [], notices: [], watch: [] } } }, { now: NOW });
-  const row = desk.byKey.get('q:E-1');
-
-  it('a live contract opens the quick view (a drawer); in TEST the Desk chart drawer; nothing else', () => {
-    expect(deskChartPlace(row, false)).toBe('quick-view');
-    expect(deskChartPlace(row, true)).toBe('drawer');
-    expect(deskChartPlace(null, false)).toBeNull();
-    expect(deskChartPlace({ ...row, ideaId: null, token: null, test: true }, true)).toBeNull();
-  });
-
-  it('the Desk chart drawer is the wide side drawer (the page stays beside it)', () => {
-    const content = deskChartDrawer(row, true);
-    expect(content.id).toBe(DESK_CHART_DRAWER);
-    expect(content.size).toBe('wide');
-    expect(content.title).toMatch(/chart \(reference only\)$/);
   });
 });
 

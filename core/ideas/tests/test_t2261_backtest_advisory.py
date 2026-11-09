@@ -45,7 +45,6 @@ def test_the_committed_switch_is_advisory_and_holds_nothing():
     assert "advisory" in backtest_gate.MODES and "advisory" not in backtest_gate.HOLDING_MODES
     assert backtest_gate.advisory_mode() is True and backtest_gate.enforce_mode() is False
     assert backtest_gate.enforce_mode({"gate": {"mode": "advisory"}}) is False
-    assert backtest_gate.index_plan_policy() is None
 
 
 def test_advisory_fails_closed_to_the_blocking_rule_when_the_config_is_unreadable():

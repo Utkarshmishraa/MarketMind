@@ -6,5 +6,3 @@ export const UNAVAILABLE = 'not available';
 export const UNKNOWN = 'not known';
 /** The same words as a whole value or the start of a line. */
 export const UNAVAILABLE_VALUE = 'Not available';
-export const UNKNOWN_VALUE = 'Not known';
-export const unavailableText = reason => `${UNAVAILABLE_VALUE}: ${reason}`;

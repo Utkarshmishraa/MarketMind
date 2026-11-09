@@ -246,7 +246,9 @@
     },
     {
      "id": "DASH-37",
-     "sel": "[data-card=\"niftyplan\"]"
+     "sel": "[data-card=\"niftyplan\"]",
+     "absent": true,
+     "retired": "T-3266 (owner 8 Nov 2026): the 09:30 NIFTY index plan is deleted with the old option-alert path; the morning brief keeps the previous-session levels"
     },
     {
      "id": "DASH-38",
@@ -293,7 +295,7 @@
     },
     {
      "id": "DESKW-03",
-     "sel": "[data-testid=\"react-desk\"]"
+     "sel": "[data-testid=\"desk-view\"]"
     },
     {
      "id": "DESKW-03b",
@@ -353,27 +355,37 @@
    "items": [
     {
      "id": "DESK-01",
-     "sel": "[data-testid=\"react-desk\"]"
+     "sel": "[data-testid=\"desk-view\"]"
     },
     {
      "id": "DESK-14",
-     "sel": "role=group[name=\"Live or TEST data\"]"
+     "sel": "role=group[name=\"Live or TEST data\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-18",
-     "sel": "data-testid=desk-help-open"
+     "sel": "data-testid=desk-help-open",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-20",
-     "sel": "data-testid=desk-review-open"
+     "sel": "data-testid=desk-review-open",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-22",
-     "sel": "[data-testid=\"react-desk\"] [data-kpi=\"decide\"]"
+     "sel": "[data-testid=\"react-desk\"] [data-kpi=\"decide\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-24",
-     "sel": "[data-testid=\"react-desk\"] [data-kpi=\"nifty\"]"
+     "sel": "[data-testid=\"react-desk\"] [data-kpi=\"nifty\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-26",
@@ -383,7 +395,9 @@
     },
     {
      "id": "DESK-57",
-     "sel": "[data-testid=\"react-desk\"] [data-kpi=\"watch\"]"
+     "sel": "[data-testid=\"react-desk\"] [data-kpi=\"watch\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-38",
@@ -393,7 +407,9 @@
     },
     {
      "id": "DESK-38b",
-     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"decide\"]"
+     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"decide\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-38e",
@@ -403,7 +419,9 @@
     },
     {
      "id": "DESK-58",
-     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"done\"]"
+     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"done\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-38c",
@@ -419,15 +437,17 @@
     },
     {
      "id": "DESK-38f",
-     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"watch\"]:has-text(\"Being tested on paper\")"
+     "sel": "[data-testid=\"desk-list\"] section[data-lane=\"watch\"]:has-text(\"Being tested on paper\")",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-40",
-     "sel": "[data-testid=\"desk-row\"]"
+     "provenBy": "../t3266-desk-view.test.jsx"
     },
     {
      "id": "DESK-43",
-     "sel": "[data-testid=\"desk-case\"]"
+     "provenBy": "../t3266-desk-view.test.jsx"
     },
     {
      "id": "DESK-06",
@@ -437,31 +457,45 @@
     },
     {
      "id": "DESK-09",
-     "provenBy": "../t2516-desk-states.test.jsx"
+     "sel": "[data-testid=\"react-desk\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-10",
-     "provenBy": "../t2516-desk-states.test.jsx"
+     "sel": "[data-testid=\"react-desk\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-13",
-     "provenBy": "../t2516-desk-states.test.jsx"
+     "sel": "[data-testid=\"react-desk\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-17",
-     "provenBy": "t1607-react-desk-keys.spec.ts"
+     "sel": "[data-testid=\"react-desk\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-21",
-     "provenBy": "../t2516-desk-states.test.jsx"
+     "sel": "[data-testid=\"react-desk\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-28",
-     "provenBy": "../t2516-desk-states.test.jsx"
+     "sel": "[data-testid=\"react-desk\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-31",
-     "provenBy": "../t2516-desk-states.test.jsx"
+     "sel": "[data-testid=\"react-desk\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-41",
@@ -471,7 +505,9 @@
     },
     {
      "id": "DESK-42",
-     "provenBy": "t1607-react-desk-keys.spec.ts"
+     "sel": "[data-testid=\"react-desk\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-02",
@@ -502,46 +538,30 @@
      "id": "DESK-15",
      "sel": "role=button[name=\"Refresh now\"]",
      "absent": true
-    }
-   ]
-  },
-  {
-   "page": "Desk help",
-   "desk": true,
-   "path": "/orchestrator",
-   "steps": [
-    {
-     "click": "data-testid=desk-help-open"
-    }
-   ],
-   "items": [
+    },
     {
      "id": "DESK-18b",
-     "sel": "[data-testid=\"desk-help\"]"
+     "sel": "[data-testid=\"desk-help\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-19",
-     "provenBy": "t1607-react-desk-keys.spec.ts"
+     "sel": "[data-testid=\"react-desk\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     },
     {
      "id": "DESK-42b",
-     "sel": "[data-testid=\"desk-help\"] dl"
-    }
-   ]
-  },
-  {
-   "page": "Desk review",
-   "desk": true,
-   "path": "/orchestrator",
-   "steps": [
-    {
-     "click": "data-testid=desk-review-open"
-    }
-   ],
-   "items": [
+     "sel": "[data-testid=\"desk-help\"] dl",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
+    },
     {
      "id": "DESK-54b",
-     "sel": "role=navigation[name=\"Review sections\"] >> role=button[name=\"Alert history\"]"
+     "sel": "role=navigation[name=\"Review sections\"] >> role=button[name=\"Alert history\"]",
+     "absent": true,
+     "retired": "Owner 8 Nov 2026 Desk rebuild (T-3266): the Desk is one prepared read drawn as ranked rows (act now / watch / info, label + numbers + one status word, the reason behind ?); the old Desk's KPI strip, help sheet, Review drawer, TEST switch, lanes and case cards are deleted with it"
     }
    ]
   },
@@ -552,19 +572,25 @@
    "items": [
     {
      "id": "TRD-01",
-     "sel": "data-testid=pt-page"
+     "sel": "data-testid=trades-page"
     },
     {
      "id": "TRD-11",
-     "sel": "[data-testid=\"shell-header\"] [data-testid=\"page-tabs\"] >> role=link[name=\"History\"]"
+     "sel": "[data-testid=\"shell-header\"] [data-testid=\"page-tabs\"] >> role=link[name=\"History\"]",
+     "absent": true,
+     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): no History tab: the closed trades of the last 30 days are in the one list, each opening its trade file"
     },
     {
      "id": "TRD-12",
-     "sel": "role=group[name=\"Status and filters\"]"
+     "sel": "role=group[name=\"Status and filters\"]",
+     "absent": true,
+     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): no filter chips: each row carries its one status word (stop hit, no stop, hold, won, lost)"
     },
     {
      "id": "TRD-13",
-     "sel": "[data-filter=\"broken\"]"
+     "sel": "[data-filter=\"broken\"]",
+     "absent": true,
+     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): the rule checks are in each closed trade's file (kept / broken per rule)"
     },
     {
      "id": "TRD-14",
@@ -572,19 +598,21 @@
     },
     {
      "id": "TRD-16",
-     "sel": "data-testid=fills-sync"
+     "sel": "data-testid=sync-line"
     },
     {
      "id": "TRD-18",
-     "sel": "data-testid=reconcile-state"
+     "sel": "data-testid=kite-check"
     },
     {
      "id": "TRD-21",
-     "sel": "data-testid=history-link"
+     "sel": "data-testid=history-link",
+     "absent": true,
+     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): no History tab to link to; the closed trades are in the same list"
     },
     {
      "id": "TRD-26",
-     "sel": "[data-card=\"now\"]"
+     "sel": "[data-card=\"trade\"]"
     },
     {
      "id": "TRD-29",
@@ -592,16 +620,28 @@
     },
     {
      "id": "TRD-37",
-     "sel": "role=button[name=\"Why am I seeing this?\"]"
+     "sel": "role=button[name=\"Why am I seeing this?\"]",
+     "absent": true,
+     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): each figure says what it means behind its own ? (What this means)"
+    },
+    {
+     "id": "TRD-40",
+     "sel": "role=button[name=\"What this means\"]"
     },
     {
      "id": "PORT-02",
-     "sel": "[data-card=\"basis\"]"
+     "sel": "data-testid=portfolio-pnl-contract",
+     "absent": true,
+     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): the P&L contract figures (the How the money is counted card) are gone: each figure's line is behind its ?"
     },
     {
      "id": "TRD-22",
      "sel": "data-testid=range",
      "absent": true
+    },
+    {
+     "id": "TRD-39",
+     "sel": "data-testid=evening-notes"
     }
    ]
   },
@@ -609,24 +649,18 @@
    "page": "Trades performance",
    "path": "/personal-trades?tab=history",
    "mock": "trades",
-   "steps": [
-    {
-     "click": "[data-testid=\"history-views\"] >> role=button[name=\"Performance\"]"
-    }
-   ],
    "items": [
     {
-     "id": "TRD-22",
-     "sel": "data-testid=range"
-    },
-    {
      "id": "TRD-34",
-     "sel": "data-testid=performance"
+     "sel": "data-testid=performance",
+     "absent": true,
+     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): the Performance view left with the History tab; today and this week are the page's totals"
     },
     {
      "id": "DESK-54",
      "sel": "role=group[name=\"History view\"] >> role=button[name=\"Selected trade\"]",
-     "note": "T-1281 / T-1923: Your closed trades moved from Desk Review to Trades > History"
+     "absent": true,
+     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): a closed trade opens its file from the one list"
     }
    ]
   },
@@ -634,24 +668,18 @@
    "page": "Trades journal",
    "path": "/personal-trades?tab=history",
    "mock": "trades",
-   "steps": [
-    {
-     "click": "[data-testid=\"history-views\"] >> role=button[name=\"Journal and evening notes\"]"
-    }
-   ],
    "items": [
     {
      "id": "TRD-35",
      "sel": "form[aria-label=\"Import Zerodha Console tradebook\"]",
-     "note": "T-2507 C: last and folded (Import tradebook) in Journal and evening notes; a CSS selector, since a role selector skips a folded form"
+     "absent": true,
+     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): trades come from Kite automatically; the Console tradebook import left with the journal view"
     },
     {
      "id": "TRD-36",
-     "sel": "form[aria-label=\"Record a manual trade\"]"
-    },
-    {
-     "id": "TRD-39",
-     "sel": "data-testid=evening-notes"
+     "sel": "form[aria-label=\"Record a manual trade\"]",
+     "absent": true,
+     "retired": "owner 8 Nov 2026 (Trades rebuild, one page on the trades service view): trades come from Kite automatically; the manual journal left with the journal view"
     }
    ]
   },
@@ -812,11 +840,13 @@
     },
     {
      "id": "CHART-11",
-     "sel": "[data-rail=\"desk-decide\"]"
+     "sel": "[data-rail=\"manual-watch\"]",
+     "note": "T-3272 Charts rebuild (owner 8 Nov 2026): the menu is My trades, Manual watch and the evening lists; the Desk's lanes stay on the Desk"
     },
     {
      "id": "CHART-11b",
-     "sel": "[data-rail=\"desk-active\"]"
+     "sel": "[data-rail=\"my-trades\"]",
+     "note": "T-3272: My trades, from the Tracker's legs (was the Desk list's desk-active lane)"
     },
     {
      "id": "CHART-12",
@@ -950,9 +980,14 @@
    ]
   },
   {
-   "page": "Backtest my strategies",
-   "path": "/backtesting?tab=my-strategies",
+   "page": "Backtest details (your own strategy builder)",
+   "path": "/backtesting",
    "mock": "board",
+   "steps": [
+    {
+     "click": "[data-testid=\"backtest-details\"]"
+    }
+   ],
    "items": [
     {
      "id": "BT-10",
@@ -1031,13 +1066,17 @@
     {
      "id": "SYS-15",
      "sel": "data-testid=health-jobs"
+    },
+    {
+     "id": "SYS-40",
+     "sel": "[data-card^=\"svc-\"]"
     }
    ],
-   "_items": "T-2507 (31 Oct): /system is System › Health (Needs fixing, Trading readiness, Automation, Safety, AI; every before-you-trade check with its fix in the drawer). Checks retired; Kite and accounts, Services and jobs, Storage and settings are the other tabs"
+   "_items": "T-3274 (8 Nov): /system is System › Health from one prepared read (Needs fixing, Trading readiness, each service with Restart, data collection, slow pages, Automation, daily reliability, Safety, AI); Jobs, Storage, Kite and accounts and Settings are the other tabs"
   },
   {
-   "page": "System services",
-   "path": "/system?view=services",
+   "page": "System health: services",
+   "path": "/system",
    "mock": "board",
    "items": [
     {
@@ -1047,8 +1086,8 @@
    ]
   },
   {
-   "page": "System services and jobs: ban list",
-   "path": "/system?view=services",
+   "page": "System jobs: ban list",
+   "path": "/system?view=jobs",
    "mock": "board",
    "items": [
     {
@@ -1059,7 +1098,7 @@
   },
   {
    "page": "System research scans",
-   "path": "/system?view=services",
+   "path": "/system?view=jobs",
    "mock": "board",
    "steps": [
     {
@@ -1075,7 +1114,7 @@
   },
   {
    "page": "System watchdog",
-   "path": "/system?view=services",
+   "path": "/system",
    "mock": "board",
    "steps": [
     {
@@ -1091,7 +1130,7 @@
   },
   {
    "page": "System settings search",
-   "path": "/system?view=storage",
+   "path": "/system?view=settings",
    "mock": "board",
    "items": [
     {
@@ -1102,7 +1141,7 @@
   },
   {
    "page": "System settings",
-   "path": "/system?view=storage",
+   "path": "/system?view=settings",
    "mock": "board",
    "items": [
     {
@@ -1127,6 +1166,40 @@
     {
      "id": "SYS-06b",
      "sel": "data-testid=kite-usage"
+    }
+   ]
+  },
+  {
+   "page": "System jobs",
+   "path": "/system?view=jobs",
+   "mock": "board",
+   "items": [
+    {
+     "id": "SYS-41",
+     "sel": "[data-page=\"system-jobs\"]"
+    },
+    {
+     "id": "SYS-42",
+     "sel": "[data-card=\"jobs-chain\"]"
+    },
+    {
+     "id": "SYS-43",
+     "sel": "[data-kpi=\"ran\"]"
+    }
+   ]
+  },
+  {
+   "page": "System storage",
+   "path": "/system?view=storage",
+   "mock": "board",
+   "items": [
+    {
+     "id": "SYS-44",
+     "sel": "[data-page=\"system-storage\"]"
+    },
+    {
+     "id": "SYS-45",
+     "sel": "[data-card=\"stores-copies\"]"
     }
    ]
   },

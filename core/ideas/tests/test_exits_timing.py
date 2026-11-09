@@ -1,6 +1,5 @@
-"""Exit management, ambiguous bars and entry-timing variants (T-053, T-185, T-186; user point 2, 5 Oct 2026)."""
+"""Exit management and ambiguous bars (T-053, T-186; user point 2, 5 Oct 2026)."""
 import copy
-from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -8,10 +7,7 @@ import pytest
 from ideas.ideas.lifecycle import step_equity, step_option
 from ideas.ideas.messages import render
 from ideas.ideas.params import load_params
-from ideas.ideas.policy import apply_staged_budget
-from ideas.ideas.staged import find_approaching, simulate_staged, staged_defaults
 from ideas.tests.test_ideas_engine import PARAMS, bar, ctx, equity_idea, option_idea
-from ideas.tests.test_staged_alerts import CONTRACTS, PREV, minute_bars
 
 
 def params_with(**exits) -> dict:
@@ -24,13 +20,11 @@ def params_with(**exits) -> dict:
 TRAIL = {"mode": "apply", "step_r": 0.5, "lock_r": 1.0, "max_notices": 2, "tick": 0.05}
 
 
-def test_config_defaults_and_staged_section_share_exit_rules():
+def test_config_defaults_of_the_exit_rules():
     params = load_params()
     assert params["ambiguous_bar_rule"] == "stop_first"
     assert params["exits"]["trailing"]["mode"] in {"off", "apply"}
-    for key in ("ambiguous_bar_rule", "exits", "entry_timing"):
-        assert params["staged"][key] == params[key]
-    assert not params["exits"]["time_stop"]["enabled"] and not params["entry_timing"]["retest"]["enabled"]
+    assert not params["exits"]["time_stop"]["enabled"]
 
 
 def test_ambiguous_option_bar_counts_as_stop_even_when_it_opened_beyond_the_target():
@@ -118,83 +112,3 @@ def test_underlying_invalidation_variant():
     [event] = step_option(idea, bar(22, 48, 49, 46, 47, 1), 5, params, bar(22, 2175, 2190, 2174, 2185, 1))
     assert event.type == "STOP_HIT" and event.detail["reason"] == "UNDERLYING_INVALIDATION" and event.price == 47
     assert "Setup invalidated" in render(idea, event)
-
-
-def staged_params(**timing) -> dict:
-    params = {**staged_defaults(), "loss_filters": {"mode": "off"}}   # entry timing alone (T-1006 filters: own test)
-    params["entry_timing"] = copy.deepcopy(params["entry_timing"])
-    for name, value in timing.items():
-        params["entry_timing"][name].update(value)
-    return params
-
-
-def test_retest_entry_waits_for_the_broken_level_to_hold():
-    # level 100 (previous-day high), ATR 4: band 0.6. Break 09:41, extend to 101.5, retest 100.3 at 10:30, hold.
-    spot = minute_bars({"09:15": 99.0, "09:41": 100.6, "10:00": 101.5, "10:30": 100.3, "10:31": 100.7})
-    premium = minute_bars({"09:15": 4.0, "09:50": 5.0, "10:00": 6.0, "10:30": 4.9, "10:31": 5.2, "11:30": 9.0})
-    params = staged_params(retest={"enabled": True, "within_atr": 0.15, "hold_minutes": 3})
-    ideas = simulate_staged("X", PREV, spot, CONTRACTS, lambda c: premium if c.strike == 105 else [], params)
-    idea = ideas[0]
-    kinds = {e.type: e for e in idea.events}
-    assert kinds["IDEA"].detail["condition"] == "at" and kinds["IDEA"].at.strftime("%H:%M") == "10:34"
-    assert kinds["ACTIVATED"].price == 5.2 and "retest of the broken level" in " ".join(idea.reasons)
-
-
-def test_approaching_notice_precedes_the_watchlist_without_lookahead():
-    # 09:35-09:39: spot 99.8 (0.05 ATR short of 100) on 5x volume; break at 09:41
-    spot = [replace(b, volume=5000) if "09:35" <= b.ts.strftime("%H:%M") < "09:40" else b
-            for b in minute_bars({"09:15": 98.0, "09:35": 99.8, "09:41": 100.6})]
-    premium = minute_bars({"09:15": 4.0, "09:50": 5.0})
-    params = staged_params(approaching={"enabled": True})
-    ideas = simulate_staged("X", PREV, spot, CONTRACTS, lambda c: premium if c.strike == 105 else [], params)
-    types = [e.type for e in ideas[0].events]
-    assert types[:2] == ["APPROACHING", "WATCHLIST"]
-    approach = ideas[0].events[0]
-    assert approach.at.strftime("%H:%M") == "09:40" and approach.detail["distance_atr"] <= 0.25
-    assert "approaching its previous-day high" in render(ideas[0], approach)
-    # the same session cut before the break: the notice exists on its own (no future data needed)
-    early = [b for b in spot if b.ts.strftime("%H:%M") < "09:41"]
-    alone = simulate_staged("X", PREV, early, CONTRACTS, lambda c: premium if c.strike == 105 else [], params)
-    assert [e.type for e in alone[0].events] == ["APPROACHING"] and alone[0].status == "APPROACHING"
-    assert alone[0].idea_id == ideas[0].idea_id and alone[0].events[0].event_id == approach.event_id
-    budget = copy.deepcopy(PARAMS)
-    budget["notifications"]["staged_approaching_per_session"] = 0
-    budget["notifications"]["fno_count_limits"] = True   # the old count limits (user 8 Oct: off in config)
-    apply_staged_budget(alone, budget, {})
-    assert alone[0].events[0].event_id in alone[0].silent_events
-
-
-def test_approaching_index_skips_volume_but_stock_keeps_volume_filter():
-    zero_volume_index = [replace(b, volume=0) for b in minute_bars({"09:15": 99.8}, end="09:29")]
-    low_volume_stock = [replace(b, volume=1) for b in minute_bars({"09:15": 99.8}, end="09:29")]
-    rule = {"volume_window_minutes": 5, "within_atr": 0.25, "volume_ratio": 2.0}
-    params = {"latest_watch": "15:00"}
-
-    index_notice = find_approaching(PREV, zero_volume_index, "CE", rule, params, "NIFTY 50")
-    stock_notice = find_approaching(PREV, low_volume_stock, "CE", rule, params, "MAZDOCK")
-
-    assert index_notice is not None and index_notice[2] <= 0.25 and index_notice[3] is None
-    assert stock_notice is None
-
-
-def test_trailing_notices_follow_the_idea_budget():
-    params = {**staged_defaults(), "loss_filters": {"mode": "off"}}   # trailing alone (T-1006 filters: own test)
-    params["exits"] = copy.deepcopy(params["exits"])
-    params["exits"]["trailing"].update(TRAIL)
-    spot = minute_bars({"09:15": 99.0, "09:41": 100.6})
-    # entry 5.10 (activated 10:21), initial stop 4.35, T1 5.60: the 10:40 high 5.52 is +0.56 R, short of T1
-    premium = minute_bars({"09:15": 4.0, "09:50": 5.0, "10:05": 4.6, "10:10": 4.62, "10:20": 5.2, "10:40": 5.5})
-    ideas = []
-    for symbol in ("A", "B"):
-        for idea in simulate_staged("X", PREV, spot, CONTRACTS, lambda c: premium if c.strike == 105 else [], params):
-            idea.symbol = symbol
-            ideas.append(idea)
-    trailed = [i for i in ideas if any(e.type == "STOP_TRAILED" for e in i.events)]
-    assert len(trailed) == 2
-    limited = {**PARAMS, "notifications": {**PARAMS["notifications"], "fno_count_limits": True}}   # the old limits
-    apply_staged_budget(ideas, limited, {"A": "Auto", "B": "Banks"})
-    a, b = trailed
-    a_trail = next(e for e in a.events if e.type == "STOP_TRAILED")
-    b_trail = next(e for e in b.events if e.type == "STOP_TRAILED")
-    assert a_trail.event_id not in a.silent_events      # notified idea: stop move reaches the inbox
-    assert b_trail.event_id in b.silent_events          # same 15-minute window: idea silenced, so is its trail

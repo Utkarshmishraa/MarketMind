@@ -38,9 +38,15 @@ const ROLE_WORD = {underlying: 'underlying', option: 'option', future: 'future',
  *  `historyStart` (the main chart's first bar) arrives after this pane's first read and was part of the one read's key,
  *  so its arrival re-read the same range before reading the older page. The range read and the older page are two
  *  reads now: the range read never depends on `historyStart`; the older page is read once per (first bar, start). */
-export function usePaneHistory({identity, range, timeframe, historyStart, enabled}) {
+export function usePaneHistory({identity, range, timeframe, historyStart, enabled, given = null}) {
   const {symbol, exchange} = identity || {};
   const dataKey = `${symbol}|${exchange || ''}|${range}|${timeframe}`;
+  // Charts rebuild (owner 8 Nov 2026): the Charts page hands its underlying pane the candles of its one chart view read
+  // (`given`: {body, at, refetch}; body.status UNAVAILABLE + reason when that part failed), so this pane reads nothing
+  const givenData = useMemo(() => (given ? {key: dataKey, candles: cleanHistory(given.body), levels: given.body?.levels || null,
+    index: Boolean(given.body?.is_index), error: given.body?.status === 'UNAVAILABLE' ? given.body.reason || 'unavailable' : given.body?.error || '',
+    source: given.body?.source || given.body?.provider || 'source unavailable', tailPending: given.body?.tail_pending === true} : null), [given, dataKey]);
+  enabled = enabled && !given;
   // T-1510 (live f314c097: the NIFTY pane said "timed out", its read answered 503): a failed read is retried twice with
   // the Charts back-off (5 s, 10 s) before the pane says so, and the pane offers Retry; the last good candles stay drawn.
   const q = useQuery({...liveQueryOptions({key: ['paired-pane-history', symbol, exchange, range, timeframe], enabled: Boolean(enabled && symbol),
@@ -52,9 +58,9 @@ export function usePaneHistory({identity, range, timeframe, historyStart, enable
     // T-3097: in session just after each whole minute, as the main chart; off-market the one slow cadence
     refetchInterval: read => (marketPhase() === 'off' ? sessionPeriod(CANDLE_POLL_MS)
       : nextCandleReadMs(timeframe, {nowMs: Date.now(), phase: marketPhase(), candles: read.state.data?.candles, tailPending: read.state.data?.tailPending}))});
-  const base = q.data && q.data.key === dataKey ? q.data : null;
+  const base = givenData || (q.data && q.data.key === dataKey ? q.data : null);
   const rangeStart = base?.candles[0]?.time;
-  const olderNeeded = Boolean(enabled && symbol && Number.isFinite(historyStart) && Number.isFinite(rangeStart) && historyStart < rangeStart);
+  const olderNeeded = Boolean((enabled || given) && symbol && Number.isFinite(historyStart) && Number.isFinite(rangeStart) && historyStart < rangeStart);
   // closed history before the range: read once for this first bar and start (the range read above polls the forming end)
   const older = useQuery({queryKey: ['paired-pane-older', symbol, exchange, timeframe, rangeStart, historyStart], enabled: olderNeeded,
     staleTime: Infinity, retry: 2, retryDelay: n => historyRetryDelay(n), refetchOnWindowFocus: false,
@@ -63,6 +69,10 @@ export function usePaneHistory({identity, range, timeframe, historyStart, enable
   const olderCandles = olderNeeded ? older.data : null;
   // the older page joins the range's candles (an older page that failed leaves the range drawn, as the main chart does)
   const merged = useMemo(() => (base && olderCandles?.length ? {...base, candles: mergeCandles(olderCandles, base.candles)} : base), [base, olderCandles]);
+  if (given) {
+    const data = merged;
+    return {data, loading: false, error: data.error, refreshError: given.refreshError || '', retrying: false, refetch: given.refetch, at: given.at || null};
+  }
   const error = q.error ? q.error.message || 'unavailable' : '';
   const data = merged;
   return {data, loading: !data && !error, error: data ? data.error : error, refreshError: data ? error : '',
@@ -114,8 +124,8 @@ function PaneFrame({role, identity, word, under, title, timeframe, range, closed
 
 /** A pane that reads its own candles (the other pane of the Charts page, either pane of the quick view). */
 function LoadedPane({role, identity, word, under, title, range, timeframe, historyStart, staleSeconds, times, nowMs, marketClosed, own,
-  indOn, groupsOn, show, timeSync, align, onTimes, paneHeight, compact}) {
-  const hist = usePaneHistory({identity, range, timeframe, historyStart, enabled: true});
+  indOn, groupsOn, show, timeSync, align, onTimes, paneHeight, compact, given = null}) {
+  const hist = usePaneHistory({identity, range, timeframe, historyStart, enabled: true, given});
   const nowSec = Math.floor((nowMs ?? Date.now()) / 1000);
   const closeKnownMin = closeKnownMinFor(identity?.freezeKind ?? null, times);
   const closed = useMemo(() => (hist.data ? closedCandles(hist.data.candles, timeframe, nowSec, {closeKnownMin}).closed : []),
@@ -244,11 +254,12 @@ export default function PairedChart({pair, range = '1D', timeframe = '5minute', 
             </PaneFrame>
           );
         }
-        if (spec) return <GivenPane key={r} role={r} identity={identity} word={wordOf(r)} under={underOf(r)} title={spec.title} range={range} timeframe={timeframe}
+        if (spec && !spec.history) return <GivenPane key={r} role={r} identity={identity} word={wordOf(r)} under={underOf(r)} title={spec.title} range={range} timeframe={timeframe}
           spec={spec} timeSync={sync} align={align} onTimes={onTimes} paneHeight={paneHeight} compact={compact} />;
         return <LoadedPane key={`${r}:${identity.symbol}`} role={r} identity={identity} word={wordOf(r)} under={underOf(r)} range={range} timeframe={timeframe}
           historyStart={historyStart} staleSeconds={staleSeconds} times={times} nowMs={nowMs} marketClosed={marketClosed} own={levels[r] || []}
-          indOn={indOn} groupsOn={groupsOn} show={show} timeSync={sync} align={align} onTimes={onTimes} paneHeight={paneHeight} compact={compact} />;
+          indOn={indOn} groupsOn={groupsOn} show={show} timeSync={sync} align={align} onTimes={onTimes} paneHeight={paneHeight} compact={compact}
+          given={spec?.history || null} />;
       })}
     </div>
   );

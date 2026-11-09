@@ -4,10 +4,8 @@ family with hundreds of recent modelled trades read "no backtest cell", and it c
 nothing here changes a proof rule or a verdict."""
 from __future__ import annotations
 
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
-from ideas import backtest_summary, strategy_register as sr
+from ideas import strategy_register as sr
 
 RECENT_ROW = {"family": "INTRADAY_BREAKOUT", "side": "CE", "basis": "RECENT_ONLY", "trades": 405, "expectancy_rs": 402.87,
               "t1_rate": 0.3, "sessions": 16, "enough": False, "minimum": {"min_trades": 200, "min_sessions": 40},
@@ -20,17 +18,6 @@ SUMMARY = {"state": "OLDER_VERSION", "families": [LONG_ROW], "recent_only_famili
 
 def rows(summary=SUMMARY) -> dict:
     return {r["family"]: r for r in sr.build(backtest=lambda: summary)["families"]}
-
-
-def test_a_recent_only_family_shows_its_figures_and_the_owners_data_step():
-    row = rows()["INTRADAY_BREAKOUT"]
-    assert row["backtest"]["state"] == "RECENT_ONLY"
-    side = row["backtest"]["sides"][0]
-    assert (side["trades"], side["sessions"], side["basis"]) == (405, 16, "RECENT_ONLY")
-    status = row["test_status"]
-    assert status["state"] == sr.RECENT and "recent sessions only" in status["why"]
-    assert "NSE F&O bhavcopy" in status["owner"] and status["owner"] == status["next"]
-    assert row["stage"] == sr.UNCALIBRATED             # a recent-only row never certifies anything
 
 
 def test_each_equity_family_names_the_cash_market_files():
@@ -54,10 +41,8 @@ def test_a_finished_run_without_trades_does_not_blame_the_rebuild():
     assert rows(current)[sr.ENGINE_FAMILY]["test_status"]["state"] == sr.NO_TRADES
 
 
-def test_the_index_plan_says_it_has_no_replay_engine_and_off_says_off():
+def test_a_switched_off_type_says_off():
     got = rows()
-    assert got["INDEX_LEVELS"]["test_status"]["state"] == sr.NO_ENGINE
-    assert "no replay engine" in got["INDEX_LEVELS"]["test_status"]["why"]
     assert got["POSITIONAL_FOLLOWUP"]["test_status"]["state"] == sr.SWITCHED_OFF
 
 
@@ -76,12 +61,8 @@ def test_the_status_text_carries_no_code_or_hash():
         assert "@" not in text and "UNCALIBRATED" not in text and "HOLD" not in text
 
 
-def test_the_route_reads_the_pages_one_kept_answer(tmp_path, monkeypatch):
-    async def kept():
-        return SUMMARY
-    monkeypatch.setattr(backtest_summary, "kept_page_summary", kept)
-    app = FastAPI()
-    app.include_router(sr.build_router(tmp_path / "trading.sqlite3"))
-    body = TestClient(app).get("/api/ideas/strategy-register").json()
+def test_the_register_reads_the_pages_one_kept_answer(tmp_path):
+    """T-3273: the prepared Backtest view builds the register over the page's kept answer (long-run and recent-only)."""
+    body = sr.compute(tmp_path / "trading.sqlite3", None, SUMMARY)
     row = next(r for r in body["families"] if r["family"] == "INTRADAY_BREAKOUT")
     assert row["backtest"]["state"] == "RECENT_ONLY" and row["test_status"]["state"] == sr.RECENT

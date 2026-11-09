@@ -6,9 +6,8 @@ from __future__ import annotations
 
 import json
 
-import pytest
 
-pytest.importorskip("fcntl")    # the shared counts use the same POSIX lock as the slots (the services run in WSL / Linux)
+import fcntl  # noqa: F401 - the shared counts use the same POSIX lock as the slots (the services run in WSL / Linux)
 
 import kite_limiter  # noqa: E402
 

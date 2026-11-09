@@ -21,7 +21,6 @@ SMOKE_SH = ROOT / "scripts" / "post-deploy-smoke.sh"
 MM = ROOT / "scripts" / "mm.ps1"
 ENV_FILE = ROOT / "deploy" / "docker" / "environments.json"   # T-1575: the one list of environments
 ENVS = json.loads(ENV_FILE.read_text(encoding="utf-8"))["environments"]
-NODE = next((p for p in ("/opt/node/bin/node", "/usr/local/bin/node", "/usr/bin/node") if os.path.exists(p)), None)
 FAKE_CJS = """const fs = require('fs'), path = require('path');
 const a = process.argv, out = a[a.indexOf('--out') + 1];
 fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify({argv: a.slice(2), exit: Number(process.env.FAKE_SMOKE_EXIT || 0)}));
@@ -29,7 +28,6 @@ process.exit(Number(process.env.FAKE_SMOKE_EXIT || 0));
 """
 FOLDER = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{8}(-\d+)?$")
 
-pytestmark = pytest.mark.skipif(shutil.which("bash") is None or NODE is None, reason="needs bash and node (WSL)")
 
 
 @pytest.fixture()

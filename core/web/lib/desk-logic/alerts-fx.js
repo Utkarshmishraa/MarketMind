@@ -397,65 +397,6 @@
     state[key] = next;
     return true;
   }
-  // 9 Oct 2026 (user): APPROACHING notices (monitor.queue.items, event_type APPROACHING; never approvable). The first
-  // payload only primes (a reload never chimes); once per notice; TEST rows and lapsed / closed rows never count. Pure.
-  const APPROACH_DONE = /^(LAPSED|EXPIRED|REJECTED|DISMISSED|CLOSED|WITHDRAWN|VOID)/;
-  const approachType = i => String((i && i.payload && i.payload.event_type) || (i && i.event_type) || '').toUpperCase();
-  function approachingIds(items, state) {
-    const ids = (Array.isArray(items) ? items : []).filter(i => i && i.event_id && !i.test && approachType(i) === 'APPROACHING'
-      && !APPROACH_DONE.test(String(i.status || ''))).map(i => String(i.event_id));
-    state.seen = state.seen || new Set();
-    const fresh = state.primed ? ids.filter(id => !state.seen.has(id)) : [];
-    ids.forEach(id => state.seen.add(id));
-    state.primed = true;
-    return fresh;
-  }
-  // Banner tone (2026-10-07 desk review item 3): CRITICAL is URGENT; any warn item (STALE PRICE: stop and target not watched)
-  // is red DANGER, never a green NOTE; green only when every item is good news (target reached). Pure.
-  function bannerTone(items) {
-    const sev = !items.length ? '' : items.some(e => e.severity === 'critical') ? 'critical' : items.some(e => e.severity === 'warn') ? 'danger' : 'good';
-    const label = e => e.severity === 'critical' ? 'URGENT' : e.event === 'QUOTE_STALE' ? 'STALE PRICE' : e.severity === 'warn' ? 'WARNING' : 'NOTE';
-    return {sev, labels: items.map(label)};
-  }
-  // T-888 (lead decision 16 Oct, T-886 spec 11a: one event, one alert). A line of this file (URGENT, NOTE, ...) and a desk
-  // CRITICAL line are the same event when they carry the same event id, or the same position (or idea) and the same event
-  // type within the alert group window (alerts.yaml grouping.window_seconds, 300 s). The desk's CRITICAL line is the higher
-  // severity, so it is the one line shown and its Acknowledge acknowledges both; this file's line is hidden while its flash,
-  // tab title and sound stay (the sound plays once, from here: the siren for a stop). A CRITICAL line is never merged away,
-  // grouped, capped or snoozed. Pure.
-  const MERGE_WINDOW_MS = 300000;
-  function sameEvent(f, d, windowMs = MERGE_WINDOW_MS) {
-    if (!f || !d) return false;
-    const ids = (Array.isArray(d.ids) ? d.ids : []).map(str).concat(str(d.id)).filter(Boolean);
-    if (f.id && ids.includes(str(f.id))) return true;
-    if (!f.type || str(f.type).toUpperCase() !== str(d.type).toUpperCase()) return false;
-    const samePos = Boolean(f.positionId && d.positionId && str(f.positionId) === str(d.positionId));
-    const sameIdea = Boolean(f.ideaId && d.ideaId && str(f.ideaId) === str(d.ideaId));
-    if (!samePos && !sameIdea) return false;
-    const a = num(f.at), b = num(d.at);
-    return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= windowMs;
-  }
-  // fxLines: this file's banner effects [{id, type, positionId, ideaId, at}]; deskCritical: the desk's unacknowledged CRITICAL
-  // groups [{id, ids, type, positionId, ideaId, at}]. Returns byDesk (desk line id -> the merged effect ids) and hidden.
-  function mergeAlertLines(fxLines, deskCritical, windowMs = MERGE_WINDOW_MS) {
-    const byDesk = new Map(), hidden = new Set(), desk = Array.isArray(deskCritical) ? deskCritical : [];
-    for (const f of (Array.isArray(fxLines) ? fxLines : [])) {
-      const d = desk.find(x => sameEvent(f, x, windowMs));
-      if (!d) continue;
-      hidden.add(str(f.id));
-      byDesk.set(str(d.id), [...(byDesk.get(str(d.id)) || []), str(f.id)]);
-    }
-    return {byDesk, hidden};
-  }
-  // T-888: at most `cap` of this file's lines (URGENT / NOTE / STALE PRICE, already in severity order) show; "+N more" opens
-  // the rest. The desk's CRITICAL lines never pass through here. No cap (0 / unset) or expanded: every line. Pure.
-  function capLines(items, cap, expanded) {
-    const list = Array.isArray(items) ? items : [];
-    if (expanded || !(Number(cap) > 0) || list.length <= cap) return {shown: list, more: 0};
-    return {shown: list.slice(0, cap), more: list.length - cap};
-  }
-  // Session modes in which the market is closed (header badge from alert-acks.js); unknown counts as open (fail visible).
-  const marketOpenFor = mode => !['PRE_OPEN', 'CLOSED', 'HOLIDAY'].includes(String(mode || 'UNKNOWN'));
 
   // ── T-394.3 sound ownership (docs/designs/T-394-app-shell.md §5; docs/reviews/2026-10/ux-T-394-review.md must-fix 3) ──
   // Exactly ONE MarketMind tab plays alert sounds: a tab that can sound first (T-3111: `audio`, its AudioContext is running: a
@@ -568,14 +509,6 @@
     }
     return true;
   }
-  // Alert-flow audit 9 Oct 2026: a CRITICAL event whose first siren did not play (coalesced into another critical's siren
-  // inside the 5 s window, or blocked for any other reason) still gets its own bounded repeats. Before, its plays stayed 0,
-  // so its repeats never started and a second stop inside 5 s of the first was never heard on its own. Pure.
-  function armRepeats(rec, eff, played, now) {
-    if (played) rec.plays = 1;
-    if (eff.repeat && (played || eff.severity === 'critical')) { rec.plays = 1; rec.nextRepeat = now + eff.repeat.every_s * 1000; }
-    return rec;
-  }
   // T-3092 (owner 6 Nov 2026: "control the flow but dont block them all"): how loudly ideas arrive, never whether they are
   // listed. Per window (alerts.yaml idea_flow) the rings_per_window ideas shown first (the server's order, not a quality
   // score: on screen 'shown first', never 'best') keep their own sound; a Ready,
@@ -637,9 +570,7 @@
   // T-3114: an effect still open: not resolved, acknowledged, snoozed or too old (plan). Pure.
   const isOpenEffect = e => Boolean(e) && e.visual !== 'none';
   const isBannerEffect = e => Boolean(e) && e.visual !== 'none' && (e.severity === 'critical' || e.event === 'STOP_APPROACHING' || (e.everyEvent === true && e.flow !== 'grouped' && e.flow !== 'joined'));
-  const api = {rowStop, alertId, isBannerEffect, isOpenEffect, PREFS_KEY, readSoundPrefs, soundPrefsValue, soundAction, soundButton, approachingIds, armRepeats, outputBus, toneLength, soundTimes, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, bannerTone, marketOpenFor,
-    SOUND_PRIORITY, COALESCE_MS, coalesce, trySound, istHHMM, applyFlow, groupWords, setupsWords, handledIds,
-    OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, electSoundOwner, createSoundOwner, synth,
-    MERGE_WINDOW_MS, sameEvent, mergeAlertLines, capLines};
+  const api = {rowStop, alertId, isBannerEffect, isOpenEffect, PREFS_KEY, readSoundPrefs, soundPrefsValue, soundAction, soundButton, outputBus, toneLength, soundTimes, CONFIG, DEFAULT_CONFIG, TONES, classify, plan, flashTiming, soundBudget, isLong, istDayOf, SOUND_PRIORITY, COALESCE_MS, coalesce, trySound, istHHMM, applyFlow, groupWords, setupsWords, handledIds,
+    OWNER_PREFIX, OWNER_STALE_MS, OWNER_BEAT_MS, electSoundOwner, createSoundOwner, synth};
   module.exports = api;
 })();

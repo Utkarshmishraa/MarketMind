@@ -144,8 +144,9 @@ def test_the_tracker_reads_no_decisions_code():
     worker supervisor) to shared.observability; personal_trades imports no orchestrator package at all."""
     import re
     from pathlib import Path
-    text = (Path(provenance.__file__).resolve().parents[2] / "trades" / "personal_trades.py").read_text(
-        encoding="utf-8")
+    trades = Path(provenance.__file__).resolve().parents[2] / "trades"
+    # owner 9 Nov 2026: the tracker is personal_trades.py and the modules it was split into (personal_*.py)
+    text = "\n".join(p.read_text(encoding="utf-8") for p in sorted(trades.glob("personal_*.py")))
     assert not re.search(r"^\s*(from|import)\s+ideas\b", text, re.M)
     assert "from shared.observability.provenance import stamp" in text
 

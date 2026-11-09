@@ -13,8 +13,8 @@ import {fileURLToPath} from 'node:url';
 import {BANNED_CASED, CAPS_CODE, CAPS_OK} from './support/plain-words-guard';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PAGE_DIRS = {dashboard: ['components/dashboard', 'components/shell', 'lib'], trades: ['components/personal', 'lib'],
-  options: ['components/market-insight', 'lib'], desk: ['components/desk', 'lib']};
+const PAGE_DIRS = {dashboard: ['components/dashboard', 'components/shell', 'lib'],
+  options: ['components/market-insight', 'lib']};
 const NOT_SOURCES = /(^|\/)(glossary\.js|teach\.js|teaching\.js)$/;
 function sources(dirs) {
   const out = [];
@@ -32,7 +32,7 @@ function sources(dirs) {
 describe('T-2551 the one glossary', () => {
   it('has no dead entry: each term is still drawn on its pages', async () => {
     const {GLOSSARY} = await import('../lib/glossary.js');
-    expect(GLOSSARY.length).toBeGreaterThan(20);
+    expect(GLOSSARY.length).toBeGreaterThan(15);   // owner 8-9 Nov: Trades and the Desk explain each figure behind its own ?, so their entries went
     const src = Object.fromEntries(Object.entries(PAGE_DIRS).map(([p, dirs]) => [p, sources(dirs)]));
     const dead = GLOSSARY.filter(g => !g.pages.some(p => g.seen.some(w => src[p].includes(w)))).map(g => g.id);
     expect(dead).toEqual([]);
@@ -71,26 +71,16 @@ describe('T-2551 the one glossary', () => {
 
   it('the old copies are deleted (one source)', async () => {
     expect(fs.existsSync(path.join(ROOT, 'components/dashboard/teaching.js'))).toBe(false);
-    expect(Object.keys(await import('../components/personal/teaching.js'))).not.toContain('GLOSSARY');
+    expect(fs.existsSync(path.join(ROOT, 'components/personal/teaching.js'))).toBe(false);
     expect(Object.keys(await import('../components/market-insight/teach.js'))).not.toContain('GLOSSARY');
   });
 
-  // T-2551 follow-up (1 Nov): the Desk's two copies (its help-sheet list and the local '?' fallback) and the ideas
-  // service's served term list are gone; the Desk help sheet draws lib/glossary.js. Old code: M.GLOSSARY, glossaryText
-  // and LOCAL_GLOSSARY existed (the served term list's removal is ideas/tests/test_t1359_plain_layer.py's).
-  it('the Desk reads the one glossary: no copy in the Desk model', async () => {
-    const {default: M} = await import('../lib/desk-logic/desk-model.js');
-    expect(M.GLOSSARY).toBeUndefined();
-    expect(M.glossaryText).toBeUndefined();
-    const model = fs.readFileSync(path.join(ROOT, 'lib/desk-logic/desk-model.js'), 'utf8');
-    expect(model).not.toMatch(/LOCAL_GLOSSARY/);
-    const keys = fs.readFileSync(path.join(ROOT, 'components/desk/DeskKeys.jsx'), 'utf8');
-    expect(keys).toMatch(/glossaryFor\('desk'\)/);
-    const {glossaryEntry, glossaryFor} = await import('../lib/glossary.js');
-    expect(glossaryFor('desk').length).toBeGreaterThan(10);
-    // the chip why-lines name glossary entries by id
-    const ids = [...model.matchAll(/^\s+(?:'[^']+'|\w+): \['[^\n]*', '[^\n]*', '([\w-]+)'\],$/gm)].map(m => m[1]);
-    expect(ids.length).toBeGreaterThan(5);
-    for (const id of ids) expect(glossaryEntry(id), id).toBeTruthy();
+  // T-2551 follow-up (1 Nov) / T-3266 round 3: the Desk's copies (its help-sheet list, the local '?' fallback, the chip
+  // why-lines that named entries by id) are gone with the old Desk, and so are the Desk-only entries nothing drew. Old
+  // code: M.GLOSSARY / glossaryText / LOCAL_GLOSSARY / WHY_BY_CHIP existed and glossaryFor('desk') listed five entries.
+  it('the Desk model holds no glossary and no entry is tagged for the retired Desk words', async () => {
+    expect(fs.existsSync(path.join(ROOT, 'lib/desk-logic/desk-model.js'))).toBe(false);   // T-3266: the whole model is gone
+    const {glossaryFor} = await import('../lib/glossary.js');
+    expect(glossaryFor('desk')).toEqual([]);
   });
 });

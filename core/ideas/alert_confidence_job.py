@@ -1,7 +1,7 @@
 """T-3200: the nightly job of the confidence label (ideas/alerts/alert_confidence.py): the seed plus the forward record, into alert_confidence.json beside the paper ledger. The alert reads that file; it states its session count.
 
 Forward record: the paper ledger's closed LIVE option rows priced on a recorded quote, the same rows ``my_strategies.forward_results`` counts. First target before the stop: a target event on the idea's own record. Market regime: NIFTY's closed
-days as stored by the ideas service, as read that morning (``filter_facts.market_regime``). Local data only, no Kite, never a rule or an order.
+days as stored by the ideas service, as read that morning (``ideas.ideas.market_regime``). Local data only, no Kite, never a rule or an order.
 
     python -m ideas.alert_confidence_job --session YYYY-MM-DD
 """
@@ -59,7 +59,7 @@ def main(argv=None) -> int:
     parser.add_argument("--db", default=None)
     parser.add_argument("--ledger", default=None)
     args = parser.parse_args(argv)
-    from ideas.alerts.filter_facts import REGIME_WORDS, market_regime
+    from ideas.ideas.market_regime import REGIME_WORDS, market_regime
     from ideas.config import trading_db_path
     from ideas.ideas.store import IdeaStore
     from ideas.paper_ledger import PaperLedger, ledger_path

@@ -1,0 +1,114 @@
+// The Charts page's side cards and the candle table (presentational, no effects, no network): labels, numbers and one
+// status word; any explanation sits behind its "?" in one line. A part that could not be read says so with its reason.
+import {useState} from 'react';
+import {fixed, signedNumber} from '@/lib/ui-core/money.js';
+import {Loading} from '@/components/ui';
+import EmptyState from '@/components/ui/EmptyState';
+import {ideaContractWords} from '@/lib/chart-history';
+import {positionPriceStatus} from '@/lib/live-prices';
+import {INTERVAL_SECONDS, contractLabel, fmtQty, istHM, lastCandlesRows, readoutText, timeframeLabel} from './model';
+import styles from './LiveChart.module.css';
+
+const LINE_STYLE_CSS = ['solid', 'dotted', 'dashed', 'dashed', 'dotted'];
+
+/** The one "?" of a label: one short line, shown on press. */
+export function Help({text, label}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span className={styles.whyWrap}>
+      <button type="button" className={styles.why} aria-expanded={open} aria-label={`Help: ${label}`} title={label} onClick={() => setOpen(o => !o)}>?</button>
+      {open && <span className={styles.whyText} role="note">{text}</span>}
+    </span>
+  );
+}
+
+/** A part of the chart view that could not be read: "<what> could not be read (<reason>)". */
+export function ReadProblem({text, testid}) {
+  return text ? <p className={styles.reason} role="status" data-testid={testid} data-state="unreadable">{text}</p> : null;
+}
+
+export function LevelsCard({onFocusLevel, lines, mineNotes, hasTrade, show, why, loading = false}) {
+  return (
+    <section className={styles.card} aria-labelledby="live-chart-lv" tabIndex={0}>
+      <h2 id="live-chart-lv" className={styles.cardHead}>Levels <Help label="levels" text={why.levels} /></h2>
+      <ul className={styles.levelList} aria-label="Levels">
+        {lines.map(l => (
+          <li key={l.id} data-group={l.group}>
+            <button type="button" className={styles.levelButton} data-testid="live-chart-level" aria-label={`Focus chart on ${l.title} at ${fixed(l.price)}`} title={l.source || undefined} onClick={() => onFocusLevel(l)}>
+              <i aria-hidden="true" className={styles.swatch} style={{borderTopColor: l.color, borderTopStyle: LINE_STYLE_CSS[l.lineStyle] || 'solid', borderTopWidth: (l.lineWidth || 1) + 1}} />
+              <span className={styles.levelName}><span className={styles.num}>{l.title}</span></span>
+              <span className={styles.levelPrice}>{fixed(l.price)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {lines.length === 0 && loading ? <Loading label="Loading the levels" lines={2} /> : null}
+      {lines.length === 0 && !loading ? <EmptyState title="No levels drawn" reason="Switch a group on in the Lines menu." /> : null}
+      {hasTrade && show?.mine ? mineNotes.map(n => <p key={n} className={styles.reason} data-mine-note>{n}</p>) : null}
+      {hasTrade ? <p className={styles.dim}>Your lines: solid; market levels: grey dashes <Help label="open average and first entry" text={why.average} /></p> : null}
+    </section>
+  );
+}
+
+export function HighLowCard({facts, timeframe, loading = false}) {
+  return (
+    <section className={styles.card} aria-labelledby="live-chart-sess" data-testid="live-chart-session-facts">
+      <h2 id="live-chart-sess" className={styles.cardHead}>High-low</h2>
+      {!facts && loading ? <Loading label="Loading the high-low" lines={2} /> : !facts ? <EmptyState title="No closed candle yet" today /> : (
+        <dl className={`${styles.kv} fit-grid`}>
+          <div><dt>High / low</dt><dd className={styles.num}>{fixed(facts.high)} / {fixed(facts.low)}</dd></div>
+          <div><dt>Range</dt><dd className={styles.num}>{fixed(facts.range)}</dd></div>
+          <div><dt>From open</dt><dd className={styles.num} data-dir={facts.change > 0 ? 'up' : facts.change < 0 ? 'down' : undefined}>
+            {signedNumber(facts.change)}{facts.pct === null ? '' : ` (${signedNumber(facts.pct, 2, '%')})`}</dd></div>
+          <div><dt>Candles</dt><dd className={styles.num}>{facts.candles} · {istHM(facts.firstTime)}–{istHM(facts.lastTime + (INTERVAL_SECONDS[timeframe] || 0))}</dd></div>
+        </dl>
+      )}
+    </section>
+  );
+}
+
+export function IdeasCard({ideas, loading = false, problem = ''}) {
+  return (
+    <section className={styles.card} aria-labelledby="live-chart-ideas" data-testid="live-chart-ideas">
+      <h2 id="live-chart-ideas" className={styles.cardHead}>Ideas on this chart</h2>
+      <ReadProblem text={problem} testid="live-chart-ideas-problem" />
+      {ideas.length ? <ul className={styles.fillList}>
+        {ideas.map(i => <li key={i.idea_id ?? i.id ?? i.symbol}>{i.kind === 'OPTION' ? 'Option' : 'Stock'} · {String(i.status || '').toLowerCase()}
+          {i.underlying_invalidation != null ? ` · stop ${fixed(i.underlying_invalidation)}` : ''}{ideaContractWords(i).name ? ` · ${ideaContractWords(i).name}` : ''}</li>)}
+      </ul> : loading ? <Loading label="Loading the ideas" lines={1} /> : problem ? null : <EmptyState title="No idea on this chart" today />}
+      <p><a href="/orchestrator">Desk ›</a></p>
+    </section>
+  );
+}
+
+/** Your leg on this chart: contract, side, quantity, its price word, and whether its fills could be read. */
+export function TradeCard({trade: t, nowMs, fills = [], journalProblem = ''}) {
+  if (!t) return null;
+  const price = t.status === 'OPEN' && t.price && Number.isFinite(Number(t.price.ltp)) ? positionPriceStatus(t, null, Number.isFinite(nowMs) ? nowMs : Date.now()) : null;
+  return (
+    <section className={styles.card} aria-labelledby="live-chart-on" data-testid="live-chart-your-trade">
+      <h2 id="live-chart-on" className={styles.cardHead}>Your trade</h2>
+      <p className={styles.strong}>{contractLabel(t)} <span className={styles.dim}>{t.side} {fmtQty(t.quantity)} · {t.status === 'OPEN' ? 'open' : 'closed'}</span></p>
+      {price ? <p data-testid="live-chart-position-price">{fixed(t.price.ltp)} <small title={price.title}>{price.text}</small></p> : null}
+      {journalProblem ? <ReadProblem text={journalProblem} testid="live-chart-journal-problem" />
+        : <p className={styles.dim} data-testid="live-chart-fills">Fills {fills.length}</p>}
+      <p><a href="/personal-trades">Trades ›</a></p>
+    </section>
+  );
+}
+
+export function CandleTable({closed, timeframe, indexSeries}) {
+  const rows = lastCandlesRows(closed, 20);
+  return (
+    <div className={styles.tables} data-testid="live-chart-table">
+      <table className={styles.table}>
+        <caption>Last {rows.length} closed candles ({timeframeLabel(timeframe)})</caption>
+        <thead><tr><th scope="col">Time</th><th scope="col">Open</th><th scope="col">High</th><th scope="col">Low</th><th scope="col">Close</th><th scope="col">Volume</th></tr></thead>
+        <tbody>{rows.map(c => (
+          <tr key={c.time}><td>{readoutText(c, timeframe, {index: indexSeries}).split(' · ')[0]}</td><td className={styles.num}>{fixed(c.open)}</td><td className={styles.num}>{fixed(c.high)}</td>
+            <td className={styles.num}>{fixed(c.low)}</td><td className={styles.num}>{fixed(c.close)}</td><td className={styles.num}>{indexSeries ? '—' : fmtQty(c.volume)}</td></tr>
+        ))}</tbody>
+      </table>
+    </div>
+  );
+}

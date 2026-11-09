@@ -53,7 +53,7 @@ function staticGraph(entry) {
 describe('T-2103 the Charts page first bundle', () => {
   it('the chart library and the panels not shown by default stay out of the page first bundle', () => {
     const graph = staticGraph(join(WEB, 'app', 'chart', 'page.jsx'));
-    expect(graph).toContain('components/chart/LiveChart.jsx');            // the walker follows the page
+    expect(graph).toContain('components/chart/ChartsPage.jsx');           // the walker follows the page
     expect(graph).toContain('lib/chart-library.js');
     expect(graph).not.toContain('npm:lightweight-charts');                 // loaded after mount, through the loader
     expect(graph).not.toContain('components/chart/OptionAlertWorkspace.jsx');   // the folded option-alert workspace
@@ -63,36 +63,17 @@ describe('T-2103 the Charts page first bundle', () => {
   // T-2288: the Charts list runs the Desk's row model (desk-rows.js), which required the whole Desk formatting file
   // (desk-format.js: plain-words layer, copy helper, backtest stats, AI chip, served-session walk) for ~25 helpers, so
   // /chart shipped all 66 exports in one chunk. Old code: the page graph reached desk-format.js.
-  it('the Charts list reads the small desk-format-core.js, never the whole Desk formatting file', async () => {
-    const graph = staticGraph(join(WEB, 'app', 'chart', 'page.jsx'));
-    expect(graph).toContain('lib/desk-logic/desk-rows.js');
-    expect(graph).toContain('lib/desk-logic/desk-format-core.js');
-    expect(graph).not.toContain('lib/desk-logic/desk-format.js');
-    // one source: desk-format re-exports the moved helpers (the same answers) and defines none of them again
-    const core = (await import('../lib/desk-logic/desk-format-core.js')).default;
-    const fmt = (await import('../lib/desk-logic/desk-format.js')).default;
-    // T-2507 wave 1: money and signedMoney left both files for lib/ui-core/money.js (one rupee format)
-    for (const k of ['istDay', 'stampAt', 'queueKind', 'gateVerdict', 'approveBlockReason', 'sideLabel', 'tradeSide', 'reviewLines', 'leftText', 'staleAge']) {
-      expect(typeof fmt[k], k).toBe('function');
-    }
-    expect(fmt.money).toBeUndefined(); expect(core.signedMoney).toBeUndefined();
-    expect(fmt.stampAt('2026-10-24T04:05:00Z', Date.parse('2026-10-25T04:00:00Z'))).toBe('24 Oct 09:35');
-    expect(core.sideLabel({option: true, optionType: 'PE'})).toBe(fmt.sideLabel({option: true, optionType: 'PE'}));
-    expect(fmt.gateVerdict({verdict: 'PASS', checks: [{status: 'UNAVAILABLE'}]}).text).toBe('UNAVAILABLE');
-    expect(withoutComments(read(join(WEB, 'lib', 'desk-logic', 'desk-format.js')))).not.toMatch(/NF_MONEY|NF_WHOLE|DT_DAY|function (gateVerdict|tradeSide|sideLabel|reviewLines)|const (money|istDay|stampAt|queueKind) = /);
-    expect('AI_CHIP' in core).toBe(false);
-  });
 
   // T-2103 (next build 31 Oct): the option-chain overlay's read definitions (hooks/useMarketInsight with the Options
   // page's model, labels and relay, ~55 KB of source) shipped with every Charts load though every Option chain switch
   // starts off. Old code: the page graph reached hooks/useMarketInsight.ts and components/market-insight/model.js.
-  it('the option-chain read code loads only when a switch is on', () => {
+  it('the option-chain read code is not on the page: the OI figures come in the one chart view', () => {
     const graph = staticGraph(join(WEB, 'app', 'chart', 'page.jsx'));
     expect(graph).toContain('components/chart/oi-levels.js');             // the switches and their words stay
     expect(graph).not.toContain('hooks/useMarketInsight.ts');
     expect(graph).not.toContain('components/market-insight/model.js');
     expect(graph).not.toContain('components/market-insight/lib/api.js');
-    expect(withoutComments(read(join(WEB, 'components', 'chart', 'LiveChart.jsx')))).toContain("import('@/hooks/useMarketInsight')");
+    expect(withoutComments(read(join(WEB, 'components', 'chart', 'ChartsPage.jsx')))).not.toContain('useMarketInsight');
   });
 
   it('one loader: no namespace or dynamic import of the chart library anywhere else', () => {
@@ -110,7 +91,7 @@ describe('T-2103 the Charts page first bundle', () => {
     expect(JSON.parse(`[${comment[1]}]`)).toEqual([...CHART_LIBRARY_EXPORTS]);
     // a part a chart reads from the loaded library but the loader does not name would be undefined in the build
     const used = new Set();
-    for (const f of ['components/chart/LiveChart.jsx', 'components/market-insight/CandlesChart.jsx']) {
+    for (const f of ['components/chart/use-chart-canvas.js', 'components/market-insight/CandlesChart.jsx']) {
       const src = read(join(WEB, f));
       for (const m of src.matchAll(/\bmod\.([A-Za-z]\w*)/g)) used.add(m[1]);
       for (const m of src.matchAll(/const\s*\{([^}]*)\}\s*=\s*mod\b/g)) m[1].split(',').map(x => x.trim()).filter(Boolean).forEach(x => used.add(x));

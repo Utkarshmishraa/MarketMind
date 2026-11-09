@@ -6,7 +6,7 @@ unanswered, and a series with no trade in it (Kite returns no bar) asked Kite fo
 
 Now: one margin, ``shared.contracts.kite_history.HISTORY_COMPLETE_GRACE_SECONDS`` (core/config/kite_limits.yaml), used by
 market-data's day pieces and the bar cache (the two 10 s literals are gone); and a read counts from when it was SENT
-(its history-limiter grant, ``service.HISTORY_SENT``), not from the pass start. The pass start is unchanged (moving it
+(its history-limiter grant, ``bar_reads.HISTORY_SENT``), not from the pass start. The pass start is unchanged (moving it
 to 10 s made alerts later than the 90 s target: see pacing.bar_settle_s).
 
 Decisions' real bar read (IdeasService._bars + BarCache) over market-data's real day-piece cache (HistoryDays), one fixed
@@ -24,7 +24,7 @@ from shared.contracts import kite_history
 from ideas import bar_source
 from ideas import candles as candles_mod
 from ideas.ideas import barcache
-from ideas.ideas import service as service_mod
+from ideas.ideas import bar_reads
 from ideas.ideas.barcache import BarCache, completed_end
 from ideas.ideas.pacing import PassTuning, next_bar_close
 from ideas.ideas.series import IST, Bar
@@ -61,7 +61,7 @@ class Stack:
 
     async def _orchestrator_history(self, token, interval, start, end, urgent=True, deadline=None):
         self.now += self.queue                              # the limiter grant, as IdeasService._history's slot
-        service_mod.HISTORY_SENT.set(self.now)
+        bar_reads.HISTORY_SENT.set(self.now)
         rows = await self.read("orchestrator-candles", interval, start, end)
         return [Bar(hd.bar_open(r[0]).replace(tzinfo=IST), *r[1:]) for r in rows]
 

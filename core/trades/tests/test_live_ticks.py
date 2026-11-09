@@ -11,6 +11,8 @@ import httpx
 import pytest
 
 from trades import live_ticks, personal_trades
+
+from trades import personal_config, personal_sync, personal_trades, personal_views
 from trades.live_ticks import REST_SOURCE, WS_SOURCE, LiveTick, TickFeed
 from shared.observability.service_token import HEADER, read_token
 
@@ -26,26 +28,26 @@ UTC = timezone.utc
 
 def test_docker_internal_service_dns_is_allowlisted_only_on_private_compose_network(monkeypatch):
     monkeypatch.setenv("MARKETMIND_DOCKER_NETWORK", "1")
-    personal_trades._local("http://broker:8000")
-    personal_trades._local("http://collector:8005")
-    personal_trades._local("http://ideas:8001")
+    personal_config._local("http://broker:8000")
+    personal_config._local("http://collector:8005")
+    personal_config._local("http://ideas:8001")
     with pytest.raises(ValueError):
-        personal_trades._local("http://ideas:8002")
+        personal_config._local("http://ideas:8002")
     with pytest.raises(ValueError):
-        personal_trades._local("http://external@decisions:8001")
+        personal_config._local("http://external@decisions:8001")
     with pytest.raises(ValueError):
-        personal_trades._local("http://other-service:8005")
+        personal_config._local("http://other-service:8005")
     with pytest.raises(ValueError):
-        personal_trades._local("http://collector:9000")
+        personal_config._local("http://collector:9000")
     with pytest.raises(ValueError):
-        personal_trades._local("http://server:8001")
+        personal_config._local("http://server:8001")
     with pytest.raises(ValueError):
-        personal_trades._local("http://broker:8000?external=true")
+        personal_config._local("http://broker:8000?external=true")
     monkeypatch.setenv("MARKETMIND_DOCKER_NETWORK", "0")
     with pytest.raises(ValueError):
-        personal_trades._local("http://collector:8005")
+        personal_config._local("http://collector:8005")
     with pytest.raises(ValueError):
-        personal_trades._local("http://broker:8000")
+        personal_config._local("http://broker:8000")
 
 
 def connected_feed(tokens=(1,)) -> TickFeed:
@@ -176,7 +178,10 @@ def test_tick_to_inbox_within_one_second_through_the_worker(setup, monkeypatch):
     to the inbox in under 1 s (fake engine stream, mocked Orchestrator)."""
     tracker, upstream, _ = setup
     run(sync(upstream, tracker, NOW))
-    monkeypatch.setattr(personal_trades, "market_open", lambda now, cfg: (True, "OPEN"))
+    # the tracker is split over modules (owner 9 Nov 2026): every module that calls it reads the patched one
+    for mod in (personal_config, personal_trades, personal_sync, personal_views):
+        if hasattr(mod, "market_open"):
+            monkeypatch.setattr(mod, "market_open", lambda now, cfg: (True, "OPEN"))
     monkeypatch.setattr(type(tracker), "_quote_ok", lambda self, at, now: at is not None)
     # this test runs on the wall clock: any day, also one with no session (T-2844's "after today's open" has its own tests)
     monkeypatch.setattr(type(tracker), "_session_open_at", lambda self, now: now - timedelta(hours=1))

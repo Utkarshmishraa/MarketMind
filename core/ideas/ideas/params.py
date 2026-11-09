@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from datetime import time
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -8,10 +7,6 @@ from typing import Any
 from config_cache import parse_yaml
 
 DEFAULT_PATH = Path(__file__).resolve().parents[2] / "config" / "ideas.yaml"
-# Top-level blocks the option lifecycle reads; copied into `staged` because the staged engine (and its callers)
-# receive only that section.
-SHARED_WITH_STAGED = ("ambiguous_bar_rule", "exits", "entry_timing", "relative_volume",   # T-876: relative_volume
-                      "plan_exit")   # T-2348: flat by the plan exit (lifecycle.step_option, every option family)
 # T-2348: the ONE plan exit time (early_exit.yaml time_stop.last_exit_ist, a shared.session anchor). The idea lifecycle
 # reads it through params["plan_exit"]["spec"], so the card, the Tracker reminder and the engine's exit are one time.
 EARLY_EXIT_PATH = DEFAULT_PATH.parent / "early_exit.yaml"
@@ -62,10 +57,6 @@ def load_params(path: Path | None = None) -> dict[str, Any]:
     params["config_version"] = config_version(raw)
     if isinstance(params.get("plan_exit"), dict):
         params["plan_exit"] = {**params["plan_exit"], "spec": plan_exit_spec()}
-    if isinstance(params.get("staged"), dict):
-        for key in SHARED_WITH_STAGED:
-            if key in params:
-                params["staged"].setdefault(key, params[key])
     return params
 
 
@@ -88,24 +79,6 @@ def plan_exit_spec(path: Path | None = None) -> str:
     (no code default: the plan exit has one owner)."""
     from config_cache import load_yaml
     return str((load_yaml(path or EARLY_EXIT_PATH) or {})["time_stop"]["last_exit_ist"])
-
-STAGED_TIME_KEYS = ("earliest", "latest_watch", "idea_expiry")
-
-
-def staged_time(staged: dict, key: str, day) -> time:
-    """T-2500: a staged option time (``earliest`` / ``latest_watch`` / ``idea_expiry``) for session ``day``. The value is
-    a shared.session anchor (e.g. 'CM_CAS.open+30m', 'CM_CAS.close-15m') resolved in that day's era, so a special or
-    shortened session moves the window with it; a plain 'HH:MM' stays a labelled policy literal. No value or no
-    schedule row for the day raises ValueError (callers fail closed; no code default)."""
-    import shared.session
-    value = (staged or {}).get(key)
-    if value is None:
-        raise ValueError(f"config/ideas.yaml staged.{key} is not set")
-    resolved = shared.session.resolve_time(value, day)
-    if resolved is None:
-        raise ValueError(f"the session schedule has no time for staged.{key} {value!r} on {day}")
-    return resolved
-
 
 class QuoteAgeNotConfigured(ValueError):
     """ideas.yaml approval_quote.max_quote_age_seconds is missing or not a positive number: callers fail CLOSED."""

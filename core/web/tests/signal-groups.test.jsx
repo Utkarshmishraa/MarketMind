@@ -9,7 +9,6 @@ import {strategyLines} from '../components/backtesting/MyStrategyCards.jsx';
 
 const require = createRequire(import.meta.url);
 const FX = require('../lib/desk-logic/alerts-fx.js');
-const M = require('../lib/desk-logic/desk-model.js');
 
 const NOW = Date.parse('2026-11-06T04:59:30Z');
 const FIRED = '2026-11-06T04:59:10.000Z';
@@ -70,10 +69,5 @@ describe('a plain weight and the day\'s two sides', () => {
     const lines = strategyLines({...base, weight: 'Lost after time decay', backtest: {net_r: 0.287, trades: 254, after_decay_r: -0.144}});
     expect(lines).toContain('Weight: Lost after time decay.');
     expect(lines.join(' ')).toContain('+0.287 R on 254 trades; after modelled time decay -0.144 R.');
-  });
-  it('the Desk says how many signals are long and short, and nothing with none', () => {
-    expect(M.myStrategySides({long: 30, short: 12})).toBe('My strategy signals today: 30 long (calls), 12 short (puts)');
-    expect(M.myStrategySides({long: 0, short: 0})).toBe('');
-    expect(M.myStrategySides(null)).toBe('');
   });
 });

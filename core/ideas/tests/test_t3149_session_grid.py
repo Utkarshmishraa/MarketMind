@@ -15,7 +15,7 @@ import shared.session
 from ideas import bar_source
 from ideas.candles import IST, UTC, Candle
 from ideas.ideas import barcache
-from ideas.ideas.pacing import next_bar_close, seconds_to_next_pass
+from ideas.ideas.pacing import next_bar_close
 from shared.contracts.kite_history import SESSION_GRID_DIFFERS, SESSION_GRID_MATCH, known_grid_open, session_grid_check
 
 MUHURAT = date(2026, 11, 8)
@@ -149,10 +149,6 @@ def test_barcache_counts_no_bar_of_an_unknown_day_and_asks_for_none(pending_day)
 ])
 def test_next_bar_close(now, mins, want):
     assert next_bar_close(now, mins) == want
-
-
-def test_a_pass_waits_for_the_muhurat_close():
-    assert seconds_to_next_pass(at(MUHURAT, 14, 34), 15, 5.0) == 65.0
 
 
 def test_pacing_keeps_the_clock_on_an_unknown_day(pending_day):

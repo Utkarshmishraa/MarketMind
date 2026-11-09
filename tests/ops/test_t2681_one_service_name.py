@@ -33,15 +33,18 @@ OLD_REFUSED = [re.compile(p) for p in (
     r"^/api/ideas/api/ideas/signal-plan(?:/|$)",   # 5 Nov: made owner-only after the move (T-2792 held-contract plan)
     r"^/api/ideas/api/ideas/backtest/go-live(?:/|$)",   # 6 Nov: new, owner-only from the start (T-2873 go-live presses)
     r"^/api/ideas/api/ideas/ideas/why-quiet/day(?:/|$)",   # 6 Nov: new, owner-only from the start (T-3111: names the owner's trades)
-    r"^/api/ideas/api/ideas/my-strategies(?:/|$)",   # 7 Nov: new, owner-only from the start (T-3144 names the owner's strategies)
+    r"^/api/ideas/api/ideas/backtest/view/my-strategies(?:/|$)",   # 7 Nov: new, owner-only from the start (T-3144 names the owner's strategies; T-3273: its prepared tab)
     r"^/api/ideas/api/ideas/setup-test(?:/|$)",   # 6 Nov: new, owner-only from the start (T-3103 Test a setup)
     r"^/api/ideas/api/ideas/alerts/delivery(?:/|$)",   # 6 Nov: new, owner-only from the start (T-3102 Chrome notification record)
+    r"^/api/broker/zerodha/chart/view/mine(?:/|$)",   # 8 Nov: new, owner-only from the start (T-3272: the chart view with the owner's fills)
     r"^/api/broker/(?:portfolio|orders)(?:/|$)",
     r"^/api/broker/zerodha/(?:positions|holdings|orders|trades|margins|funds|profile|portfolio-analysis|portfolios)(?:/|$)",
     r"^/api/broker/broker/kite/(?:positions|orders|trades|trade-journal|margins|gtts)(?:/|$)",
     r"^/api/broker/(?:finance|wealth/portfolio|ws/portfolio)(?:/|$)",
 )]
-OLD_STRIPPED = re.compile(r"^/api/ideas/api/ideas/((?:monitor|inbox|alerts|alerts/history|session-outcomes|day-review)"
+# 8 Nov: + desk/view, new and served stripped from the start (T-3266: the Desk's one prepared read holds the owner's
+# open positions, so a tester gets it with every personal row removed)
+OLD_STRIPPED = re.compile(r"^/api/ideas/api/ideas/((?:monitor|inbox|alerts|alerts/history|session-outcomes|day-review|desk/view)"
                           r"(?:/[^/]+)?)$")
 OLD_VIEW_ONLY = re.compile(r"/(?:api/ideas/desk/ai/ask|api/ideas/ask(?:/stream)?|knowledge/ask|broker/kite/complete)$")
 OLD_PREFIX = {"broker": "/api/broker", "ideas": "/api/ideas", "trades": "/api/trades"}
@@ -133,7 +136,6 @@ def test_every_read_keeps_its_access_class():
 def test_the_personal_reads_moved_with_their_rule():
     pairs = {"/api/trades/api/trades/personal/positions": "/api/trades/personal/positions",
              "/api/ideas/api/ideas/risk-budget": "/api/ideas/risk-budget",
-             "/api/ideas/api/ideas/desk/ai/debrief": "/api/ideas/desk/ai/debrief",
              "/api/broker/broker/kite/positions": "/api/broker/kite/positions",
              "/api/broker/broker/kite/margins": "/api/broker/kite/margins",
              "/api/ideas/api/ideas/monitor": "/api/ideas/monitor",

@@ -24,12 +24,12 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
+from ideas.ideas import bar_reads
 from ideas.ideas import service as service_module
 from ideas.ideas.barcache import BarCache, BarCacheStore
 from ideas.ideas.series import IST, Bar
 from ideas.ideas.pacing import PassTuning
 from ideas.tests.fake_kite import SESSION, at_ist, build_service
-from ideas.tests.test_t1340_option_exit_stop_watch import _fake_options
 
 UTC = timezone.utc
 
@@ -70,40 +70,19 @@ def test_t1429_slow_pass_after_a_restart_asks_kite_only_for_bars_closed_since(tm
     restarted, kite, _ = _service(tmp_path / "a", monkeypatch, path)            # a new process on the same state
     cold, cold_kite, _ = _service(tmp_path / "c", monkeypatch)                  # the old behaviour: memory only
     _passes(monkeypatch, [(first, first_kite, "11:00"),                         # cold: every series from its start
-                          (cold, cold_kite, "11:00"), (restarted, kite, "11:05"), (cold, cold_kite, "11:05")])
+                          (cold, cold_kite, "11:00"), (restarted, kite, "11:15"), (cold, cold_kite, "11:15")])
     assert path.is_file() and first.state["bar_cache"]["written_bars"] > 0
     assert restarted.state["bar_cache"]["restored_series"] == len(first.cache._bars)
-    # old code: a restarted process asks every series again from its first bar (7-day 5m, 21-day 15m windows)
+    # old code: a restarted process asks every series again from its first bar (the 21-day 15m window)
     starts = {(token, interval): start for token, interval, start, _ in first_kite.requests}
     assert kite.requests and all(start > starts[(token, interval)] for token, interval, start, _ in kite.requests)
     assert all(start >= at_ist(SESSION, "10:55") for _, _, start, _ in kite.requests)   # bars closed since 11:00
-    assert not [r for r in kite.requests if r[1] == "15m"]        # no 15m bar closed between 11:00 and 11:05
-    warm_0505 = [r for r in cold_kite.requests if r[3] > at_ist(SESSION, "11:01")]   # what a warm process asks
-    assert sorted(kite.requests) == sorted(warm_0505)
+    assert {r[1] for r in kite.requests} == {"15m"}               # the 11:00-11:15 bar closed since
+    warm_1115 = [r for r in cold_kite.requests if r[3] > at_ist(SESSION, "11:01")]   # what a warm process asks
+    assert sorted(kite.requests) == sorted(warm_1115)
     # each pass reports its own history calls (live check: idea_slow_pass ... history_calls=)
     assert restarted.state["timeliness"]["slow_history_calls"] == kite.count
     assert first.state["timeliness"]["slow_history_calls"] == first_kite.count > kite.count
-
-
-def test_t1429_a_restarted_process_holds_the_same_bars_and_derives_the_same_events(tmp_path, monkeypatch):
-    path = tmp_path / "bars.sqlite3"
-    warm, warm_kite, _ = _service(tmp_path / "warm", monkeypatch)
-    before, kite_a, _ = _service(tmp_path / "restart", monkeypatch, path)
-    after, kite_b, _ = _service(tmp_path / "restart", monkeypatch, path)       # the same state, after a restart
-    for kite in (warm_kite, kite_a, kite_b):
-        kite.breakout = {1, 2, 3}                               # underlyings that trade through the prior-day high
-    # T-1340's stand-in option family: an S000 100 CE idea from the 10:20 bar, stopped on the first premium bar from
-    # 11:00 on (its premium series is fetched, cached, held and topped up through the shared bar cache)
-    monkeypatch.setattr(service_module, "simulate_options", _fake_options)
-    plan = [(warm, warm_kite, "11:00"), (before, kite_a, "11:00")]
-    for at in ("11:05", "11:10", "11:15", "11:20"):
-        plan += [(warm, warm_kite, at), (after, kite_b, at)]
-    _passes(monkeypatch, plan)
-    assert _series(after) == _series(warm)                      # bar for bar, types included
-    assert {e[1] for e in _events(warm)} >= {"NEW_IDEA", "STOP_HIT"}
-    assert _events(after) == _events(warm)
-    warm_after = [r for r in warm_kite.requests if r[3] > at_ist(SESSION, "11:01")]
-    assert sorted(kite_b.requests) == sorted(warm_after)         # the restart cost exactly what a warm process asks
 
 
 def test_t1429_store_round_trip_keeps_types_and_a_new_day_starts_empty(tmp_path):
@@ -150,7 +129,7 @@ def test_t1429_a_failed_write_is_retried_first_so_the_file_never_has_a_hole(tmp_
             raise OSError("disk busy")
         return real(day, ops)
     monkeypatch.setattr(service.bar_store, "write", flaky)
-    with caplog.at_level(logging.WARNING, logger=service_module.__name__):
+    with caplog.at_level(logging.WARNING, logger=bar_reads.__name__):
         # the 11:00 pass's write fails; the 11:05 pass writes it again IN FRONT of its own merges
         _passes(monkeypatch, [(service, kite, "11:00"), (service, kite, "11:05")])
     assert any("idea_bar_cache_write_failed" in r.getMessage() for r in caplog.records)
@@ -222,47 +201,3 @@ def _stale_today_options(symbol, daily, five, sessions, contracts, option_bars, 
     return ["idea"]
 
 
-def test_t1429_a_cached_contract_behind_todays_signal_is_topped_up(tmp_path, monkeypatch):
-    service, kite, names = _service(tmp_path, monkeypatch)
-    monkeypatch.setattr(service_module, "simulate_options", _stale_today_options)
-    ce100 = 100_000 + 1 * 100 + 100 // 5
-    ce105 = 100_000 + 1 * 100 + 105 // 5
-    five_start = service_module.five_minute_start(SESSION)
-    tokens, contracts = asyncio.run(service.catalogue())
-
-    async def run():
-        early = at_ist(SESSION, "10:00").astimezone(UTC)        # a pass at 10:00 cached both contracts
-        await service._prefetch([(tokens["S000"], "5m", five_start), (ce100, "5m", five_start),
-                                 (ce105, "5m", five_start)], early, False)
-        kite.requests.clear()
-        now = at_ist(SESSION, "10:56").astimezone(UTC)
-        await service._prefetch([(tokens["S000"], "5m", five_start)], now, False)
-        return await service._simulate_option_symbol("S000", [], tokens, contracts, five_start, now, 1e12, {})
-    ideas = asyncio.run(run())
-    asked = [r[0] for r in kite.requests if r[1] == "5m"]
-    # old code: the 100 CE stays at its 10:00 bars, the signal is STALE all day (only a restart refreshed it)
-    assert ce100 in asked and ideas == ["idea"]
-    assert asked.count(ce100) == 1 and ce105 not in asked        # an older session's stale premium is final
-
-
-def test_t1429_the_option_lane_tops_up_a_chunks_held_contracts_together_with_its_underlyings(tmp_path, monkeypatch):
-    service, kite, names = _service(tmp_path, monkeypatch)
-    held = {names[i]: {100_000 + (i + 1) * 100 + 100 // 5} for i in range(4)}   # each one's 100 CE is held
-    seen_at_first_simulation: list[set[int]] = []
-
-    def record(symbol, daily, five, sessions, contracts, option_bars, params, notes):
-        if not seen_at_first_simulation:
-            seen_at_first_simulation.append({r[0] for r in kite.requests})
-        return []
-    monkeypatch.setattr(service_module, "simulate_options", record)
-
-    async def run():
-        tokens, contracts = await service.catalogue()
-        now = at_ist(SESSION, "11:00").astimezone(UTC)
-        return await service._option_lane([(n, []) for n in names[:4]], tokens, contracts,
-                                          service_module.five_minute_start(SESSION), now, 1e12, {}, {}, held)
-    _, done, _ = asyncio.run(run())
-    assert done == [True] * 4
-    # old code: only the first symbol's held contract had been asked when the first one was simulated (each symbol's
-    # top-up waited for the limiter in turn, behind the staged lane's urgent hold)
-    assert set().union(*held.values()) <= seen_at_first_simulation[0]

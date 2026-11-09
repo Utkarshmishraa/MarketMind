@@ -1,12 +1,7 @@
 """T-439 (03 V15 part): /api/runtime reports resident memory on Linux from /proc/self/statm."""
-import os
-
-import pytest
-
 from shared.observability.client import linux_rss_bytes
 
 
-@pytest.mark.skipif(not os.path.exists("/proc/self/statm"), reason="Linux only")
 def test_linux_rss_is_a_positive_int():
     rss = linux_rss_bytes()
     assert isinstance(rss, int) and rss > 0

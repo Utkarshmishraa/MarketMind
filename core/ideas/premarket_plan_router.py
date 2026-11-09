@@ -52,7 +52,7 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
     from ideas.alert_budget import ALERTS_CONFIG
     from ideas.ideas import risk_gate
     from ideas.risk_budget_router import current_budget as _budget
-    from ideas.session_outcomes_router import _costs
+    from ideas.session_outcomes_inputs import outcome_costs as _costs
 
     mctx = market_context or mc_mod.shared_context()   # T-966: the one process-wide cache the NIFTY card and watch panel read too
     from ideas.loopback_url import market_data_url, require_loopback
@@ -158,9 +158,6 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
     async def daily():   # T-772: the stored closed daily candles of the indices (no network, no Kite call)
         return {s: await asyncio.to_thread(idea_store.daily_bars, name) for s, name in pp.DAILY_SYMBOLS.items()}
 
-    async def index_plans():   # T-1448: the day's NIFTY plan by its event id (never the paged inbox feed)
-        return await asyncio.to_thread(pp.read_index_plans, idea_store.inbox, clk.now(IST).date())
-
     async def watchlist():   # T-2771: Tomorrow's watchlist (the paper-ledger file, read only)
         from ideas import tomorrow_watchlist_read
         return await asyncio.to_thread(tomorrow_watchlist_read.read_rows, idea_store.database_path,
@@ -169,7 +166,7 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
     async def held_overnight():   # T-3167: the open ideas the plan's block reads for those held to the next open
         return await asyncio.to_thread(idea_store.own_levels_open)
 
-    service = pp.PremarketPlanService({"watchlist": watchlist, "held_overnight": held_overnight, "contexts": contexts, "index_plans": index_plans, "daily": daily, "scanner": scanner, "picks": picks, "indices": indices, "budget": budget,
+    service = pp.PremarketPlanService({"watchlist": watchlist, "held_overnight": held_overnight, "contexts": contexts, "daily": daily, "scanner": scanner, "picks": picks, "indices": indices, "budget": budget,
                                       "mode": mode, "kite_state": kite_state, "go_no_go": go_no_go, "regime": regime, "ban": ban,
                                       "outcomes": outcomes, "static": static},
                                      serve_while_rebuilding_seconds=PLAN_SERVE_STALE_S,   # T-966 / T-1677

@@ -14,10 +14,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from trades import analytics, fills_basis as fb
-from trades.analytics_router import analytics_router, compute
-from trades.personal_trades import IST, PersonalConfig, PersonalTracker, personal_router
+from trades.personal_routes import personal_router
+from trades.personal_trades import IST, PersonalConfig, PersonalTracker
 from trades.storage import TradeRepository
-from fixtures.personal_synth import digest, generate
 from option_charges import load_costs
 
 COSTS = __import__('option_charges').costs_on_base(load_costs(), None)   # T-3132: arithmetic on a fixed percent, not about the measured table
@@ -197,7 +196,7 @@ def test_plan_route_and_cross_site_guard(tracker):
     assert client.post("/api/trades/personal/positions/zz/plan", json={"stop": 95}).status_code == 404
 
 
-# ── analytics (T-353) ───────────────────────────────────────────────────────────────────────────────────────
+# ── analytics (T-353; owner 9 Nov 2026: the Trades view's results part is its one reader) ───────────────────────────────────────────────────────────────────────────────────────
 
 def _t(i, day, hh, mm, pnl, hold=10, lots=1, r=None, cost=40.0):
     e = datetime(2026, 9, day, hh, mm, tzinfo=IST)
@@ -210,8 +209,7 @@ def _t(i, day, hh, mm, pnl, hold=10, lots=1, r=None, cost=40.0):
 def test_metrics_by_hand_small_sample():
     # net P&L in exit order: +500, -200, -300, +100  (gross = net + 40 each)
     rows = [_t(1, 1, 10, 0, 500), _t(2, 1, 11, 0, -200), _t(3, 2, 10, 0, -300), _t(4, 2, 11, 0, 100)]
-    rep = analytics.report(rows, date(2026, 9, 1), date(2026, 9, 30), "month")
-    o = rep["overview"]
+    o = analytics.overview(analytics.normalise(rows))
     assert o["net_pnl"]["value"] == 100.0 and o["gross_pnl"]["value"] == 260.0      # 100 + 4 x 40
     assert o["charges"]["value"] == 160.0
     # drag = 160 / (540 + 160 + 260 + 140) = 160 / 1100 = 14.545 %
@@ -221,72 +219,12 @@ def test_metrics_by_hand_small_sample():
     assert o["win_rate"]["ci95"] == [0.15, 0.85]
     for k in ("expectancy", "profit_factor", "expectancy_r", "avg_win", "payoff_ratio"):
         assert o[k]["value"] is None and o[k]["reason"] == "LOW_SAMPLE" and "min_n" in o[k]
-    # equity 500, 300, 0, 100 ; peak 500 ; max drawdown 0 - 500 = -500 at T3 ; not recovered
-    assert [p["equity"] for p in rep["equity"]] == [500.0, 300.0, 0.0, 100.0]
-    assert o["max_drawdown"]["value"] == -500.0 and o["max_drawdown"]["recovered"] is False
-    assert o["streaks"]["longest_loss"] == 2 and o["streaks"]["current"] == {"kind": "W", "length": 1}
-    assert [c["net_pnl"] for c in rep["calendar"]] == [300.0, -200.0]
-    assert all(f["status"] in ("LOW_SAMPLE", "NOT_MEASURABLE") for f in rep["behaviour"])
-    assert rep["fixes"] == []
+    assert analytics.holding(analytics.normalise(rows))["all"] == {"median": 10.0, "iqr": [10.0, 10.0], "n": 4}
 
 
 def test_net_null_when_any_trade_lacks_costs():
     rows = [_t(1, 1, 10, 0, 500), {**_t(2, 1, 11, 0, -200), "net_pnl": None, "costs": None}]
-    o = analytics.report(rows, date(2026, 9, 1), date(2026, 9, 30), "month")["overview"]
+    o = analytics.overview(analytics.normalise(rows))
     assert o["net_pnl"]["value"] is None and o["net_pnl"]["n_missing_costs"] == 1 and o["n_excluded"] == 1
 
 
-def test_synthetic_generator_is_deterministic():
-    assert digest(generate(seed=3)) == digest(generate(seed=3)) != digest(generate(seed=4))
-
-
-def test_behaviour_checks_find_injected_patterns():
-    rows = generate(seed=11, days=40, revenge=True, opening=True, oversize=True)
-    rep = analytics.report(rows, date(2026, 1, 1), date(2026, 12, 31), "all")
-    by = {f["id"]: f for f in rep["behaviour"]}
-    assert by["REVENGE"]["status"] == "OK" and by["REVENGE"]["n_flagged"] > 0
-    assert by["REVENGE"]["effect"]["expectancy_flagged"] < by["REVENGE"]["effect"]["expectancy_rest"]
-    assert by["OPENING_MINUTES"]["status"] == "OK" and by["OPENING_MINUTES"]["impact_inr"] < 0
-    assert by["AVERAGING_DOWN"]["status"] == "NOT_MEASURABLE"
-    assert 1 <= len(rep["fixes"]) <= 3 and all(f["trades"] for f in rep["fixes"])
-    assert rep["fixes"] == sorted(rep["fixes"], key=lambda f: f["impact_inr"])
-    assert rep["overview"]["expectancy"]["n"] >= 20 and len(rep["overview"]["expectancy"]["ci95"]) == 2
-
-
-def test_period_bounds_and_route(tracker):
-    assert analytics.period_bounds("week", date(2026, 10, 7)) == (date(2026, 10, 5), date(2026, 10, 7))
-    assert analytics.period_bounds("month", date(2026, 10, 7))[0] == date(2026, 10, 1)
-    _store(tracker, _closed_pos("a"))
-    body = compute(tracker, "all", now=datetime(2026, 10, 6, 12, 0, tzinfo=IST))
-    assert body["overview"]["n_trades"] == 1 and body["overview"]["net_pnl"]["value"] == 192.89
-    app = FastAPI()
-    app.include_router(analytics_router(tracker))
-    client = TestClient(app)
-    assert client.get("/api/trades/analytics", params={"period": "all"}).status_code == 200
-    assert client.get("/api/trades/analytics", params={"period": "year"}).status_code == 422
-
-
-def test_trade_number_of_day_and_after_loss_buckets():
-    # T-460: 17 trades on 1 Sep, 10 min apart from 09:30 (each held 5 min); trade 1 loses (exit 09:35).
-    rows = [_t(i + 1, 1, 9 + (30 + 10 * i) // 60, (30 + 10 * i) % 60, -100 if i == 0 else 50, hold=5) for i in range(17)]
-    bd = analytics.report(rows, date(2026, 9, 1), date(2026, 9, 30), "month")["breakdowns"]
-    by_no = {r["key"]: r for r in bd["trade_no_of_day"]}
-    assert [r["key"] for r in bd["trade_no_of_day"]] == ["1-5", "6-15", "16+"]
-    assert by_no["1-5"]["n"] == 5 and by_no["6-15"]["n"] == 10 and by_no["16+"]["n"] == 2
-    assert by_no["16+"]["win_rate"] is None and by_no["16+"]["low_sample"] is True     # small bucket: null, never 0
-    after = {r["key"]: r["n"] for r in bd["after_loss_30m"]}
-    assert after == {"no": 14, "yes": 3}      # trade 1 exits 09:35: trades 2-4 enter 5 / 15 / 25 min later
-
-
-def test_after_loss_needs_the_loss_to_have_exited_first_and_within_30_min():
-    rows = [_t(1, 2, 10, 0, -100, hold=5), _t(2, 2, 10, 40, 50, hold=5),     # 35 min after the losing exit: no
-            _t(3, 2, 11, 0, -80, hold=30), _t(4, 2, 11, 10, 20, hold=5)]     # loss still open at entry: no
-    after = {r["key"]: r["n"] for r in analytics.breakdowns(analytics.normalise(rows))["after_loss_30m"]}
-    assert after == {"no": 4}
-
-
-def test_t2761_the_report_notes_are_plain_words():
-    """T-2761: the notes said "the Trade Tracker's stored personal legs" and "config/costs.yaml" on screen."""
-    notes = " ".join(analytics.report([], date(2026, 9, 1), date(2026, 9, 30), "month")["limitations"])
-    assert "Tracker" not in notes and ".yaml" not in notes and "n_missing_costs" not in notes
-    assert "your recorded trades" in notes

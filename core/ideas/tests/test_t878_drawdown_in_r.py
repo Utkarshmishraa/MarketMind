@@ -37,8 +37,13 @@ def test_committed_drawdown_threshold_is_nine_r_and_never_threshold_missing():
     assert "DRAWDOWN_EXCEEDED" not in rupees
 
 
+def judged(**gate) -> dict:
+    """CONFIG with the subject's kind in applies_to: the drawdown rule is the same for every kind it judges."""
+    return {**CONFIG, "gate": {**CONFIG["gate"], "applies_to": [subject()["kind"]], **gate}}
+
+
 def test_verdict_uses_max_dd_r_against_the_committed_threshold():
-    config = {**CONFIG, "gate": {**CONFIG["gate"], "max_drawdown_r": committed_gate()["max_drawdown_r"]}}
+    config = judged(max_drawdown_r=committed_gate()["max_drawdown_r"])
     held = backtest_gate.evaluate(subject(), EVENT, regime(), bundle(own=good_cell(max_dd_r=12.0)), config)
     assert held["verdict"] == "HOLD" and codes(held) == {"DRAWDOWN_EXCEEDED"} and held["max_dd_r"] == 12.0
     ok = backtest_gate.evaluate(subject(), EVENT, regime(), bundle(own=good_cell(max_dd_r=5.0)), config)
@@ -51,7 +56,7 @@ def test_verdict_uses_max_dd_r_against_the_committed_threshold():
 def test_cell_without_max_dd_r_holds_missing_stat():
     row = good_cell()
     row.pop("max_dd_r")
-    result = backtest_gate.evaluate(subject(), EVENT, regime(), bundle(own=row), CONFIG)
+    result = backtest_gate.evaluate(subject(), EVENT, regime(), bundle(own=row), judged())
     assert result["verdict"] == "HOLD" and "MISSING_STAT" in codes(result)
     assert any(r["detail"] == "max_dd_r missing" for r in result["reasons"])
 
@@ -156,11 +161,10 @@ def test_enforce_mode_unreadable_after_advisory_is_false(fresh_mode, monkeypatch
 def test_unreadable_config_records_no_verdict_and_the_store_screen_does_not_crash(fresh_mode, tmp_path, monkeypatch):
     """The service's enforce branch calls store.backtest_screen: with risk.yaml unreadable nothing raises or approves.
     T-889 (fails closed, was: held nothing): no mode was ever read, so new entry events are held, each with a HOLD
-    verdict (never ELIGIBLE), and the index plan is info only."""
+    verdict (never ELIGIBLE)."""
     monkeypatch.setattr(backtest_gate, "load_settings", _unreadable)
     store = live_store(tmp_path / "live.sqlite3")
     item = idea()
     screen = store.backtest_screen([item])
     assert screen.enforce is True and screen.held_ideas == {item.idea_id}
     assert screen.verdicts and all(v.get("verdict") != "ELIGIBLE" for v in screen.verdicts.values())
-    assert backtest_gate.index_plan_policy() == "info_only"

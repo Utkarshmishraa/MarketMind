@@ -19,15 +19,13 @@ import importlib.util
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-pytestmark = [pytest.mark.usefixtures("git_sandbox"),
-              pytest.mark.skipif(shutil.which("git") is None, reason="needs git")]
+pytestmark = pytest.mark.usefixtures("git_sandbox")
 
 ROOT = Path(__file__).resolve().parents[2]
 OPS = ROOT / "tests" / "ops"
@@ -66,6 +64,7 @@ def decoy(tmp_path):
     env = {**os.environ, "GIT_DIR": str(git_dir), "GIT_WORK_TREE": str(tree), "GIT_COMMON_DIR": str(git_dir),
            "GIT_INDEX_FILE": str(git_dir / "index")}
     env.pop("MARKETMIND_GUARD_GIT_CONFIG", None)
+    env.pop("MM_ARCH_DIFF", None)   # MM_ARCH_DIFF is the gate's own branch record (T-3267); a fixture tree has no arch_docs_check.py, so it is not passed on
     return {"git_dir": git_dir, "config": (git_dir / "config").read_bytes(), "digest": _digest(git_dir), "env": env}
 
 
@@ -93,7 +92,6 @@ def test_strip_and_sandbox_remove_every_redirect(tmp_path):
     assert not {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"} & set(env)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="the incident and the gate run in WSL; the writer tests need bash")
 def test_git_writers_leave_an_inherited_git_dir_untouched(decoy, tmp_path):
     writers = [str(p) for p in _writers()]
     run = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-x", *writers],

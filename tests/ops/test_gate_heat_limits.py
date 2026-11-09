@@ -13,7 +13,6 @@ import pytest
 
 from gate_harness import BASH, LINUX, ROOT
 
-linux = pytest.mark.skipif(not LINUX, reason="needs bash on Linux (the gate runs in WSL)")
 HEAVY = ROOT / "scripts" / "heavy-run.sh"
 GATES = ("scripts/run-gate.sh", "scripts/impact-gate.sh", "scripts/dev-gate.sh", "scripts/guards.sh",
          "scripts/hotfix-check.sh")
@@ -26,14 +25,12 @@ def _heavy(tmp_path, call: str, **env) -> str:
     return out.stdout.strip()
 
 
-@linux
 @pytest.mark.parametrize("cpus, asked, want", [(22, 10, 10), (22, 16, 11), (8, 6, 4), (6, 4, 3), (1, 4, 1), (2, 0, 1),
                                                (12, "x", 6)])
 def test_the_process_count_is_never_more_than_half_the_cpus(tmp_path, cpus, asked, want):
     assert _heavy(tmp_path, f"heavy_cpu_cap {asked}", MM_NPROC=cpus) == str(want)
 
 
-@linux
 @pytest.mark.parametrize("cpus, want", [(12, 3), (16, 4), (22, 5), (8, 2), (2, 2)])
 def test_in_the_freeze_a_gate_uses_a_quarter_of_the_real_cpus(tmp_path, cpus, want):
     """T-2384 (WSL 12 CPUs, was 16): old rule "4 on 16+ CPUs, else 2" read a fixed 16, so 12 CPUs fell to 2."""
@@ -46,7 +43,6 @@ def test_no_gate_sizes_itself_from_a_fixed_cpu_count():
         assert "-ge 16" not in text and "heavy_freeze_jobs" in text, rel
 
 
-@linux
 @pytest.mark.parametrize("wsl_mb, conf, want", [
     (12288, None, "5120 6144"),                       # the 12 GB WSL: deploy/ops.conf 5 / 6 GB
     (16384, None, "5120 6144"),
@@ -75,7 +71,6 @@ def test_every_gate_script_lowers_its_priority_and_the_gates_cap_their_processes
     assert 'heavy_cpu_cap "$GATE_JOBS"' in full
 
 
-@linux
 def test_a_gate_process_runs_at_nice_10_and_a_lower_priority_is_kept(tmp_path):
     t = tmp_path / "tree"
     for rel in ("scripts/guards.sh", "scripts/heavy-run.sh", "scripts/gate_shards.py", "tests/ops/architecture/source_scan.py"):

@@ -264,7 +264,7 @@ def test_the_paper_ledger_records_a_closed_trial_idea_under_its_own_type(tmp_pat
     assert rows[0]["net_r"] is not None
 
 
-def test_the_staged_pass_step_saves_the_trial_ideas_through_the_one_commit():
+def test_the_fast_pass_step_saves_the_trial_ideas_through_the_one_commit():
     """IdeasService._paper_trials on the bars the pass holds: plans, fetches the chosen contract's bars, commits."""
     import asyncio
     from types import SimpleNamespace
@@ -288,7 +288,7 @@ def test_the_staged_pass_step_saves_the_trial_ideas_through_the_one_commit():
     async def lease(picks, params):
         return None
 
-    async def commit(ideas, staged, now, params, sectors, bars_for):
+    async def commit(ideas, now, params, bars_for=None):
         committed.extend(ideas)
         return len(ideas)
 
@@ -304,7 +304,7 @@ def test_the_staged_pass_step_saves_the_trial_ideas_through_the_one_commit():
     assert [r[0] for r in fetched] == [100000 + 24050]          # the chosen contract's 1-minute bars
     trials = fake.state["paper_trials"]["trials"]
     assert trials["T-2960"] == "open" and trials["T-2965"] == "not a gap-down session"
-    assert "not a staged index target" in trials["T-2782"]       # NIFTY BANK not among this pass's targets
+    assert "is not an index followed today" in trials["T-2782"]  # NIFTY BANK not among this pass's targets
     # the next pass with nothing new commits nothing (no whole-day save every minute)
     again = asyncio.run(service.IdeasService._paper_trials(fake, at(DAY, 11, 1), [nifty], {"NIFTY": chain},
                                                          at(DAY, 9, 15), 1e18, PARAMS, None))
@@ -317,6 +317,6 @@ def test_the_trials_find_their_index_by_the_staged_targets_option_root():
 
 
 def test_the_service_keeps_trial_ideas_same_session_only():
-    from ideas.ideas import service
-    assert service.TRIAL_FAMILIES == pt.PAPER_FAMILIES and pt.FAMILIES < pt.PAPER_FAMILIES   # T-3021: the 44 EMA ideas too
+    from ideas.ideas import untracked
+    assert untracked.TRIAL_FAMILIES == pt.PAPER_FAMILIES and pt.FAMILIES < pt.PAPER_FAMILIES   # T-3021: the 44 EMA ideas too
     assert Path(pt.STUDIES / ST.prereg).is_file()

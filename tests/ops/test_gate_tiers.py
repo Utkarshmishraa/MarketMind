@@ -19,7 +19,6 @@ ROOT = Path(__file__).resolve().parents[2]
 HEAVY = ROOT / "scripts" / "heavy-run.sh"
 GATE = (ROOT / "scripts" / "release-gate.sh").read_text(encoding="utf-8")
 BASH = shutil.which("bash")
-linux = pytest.mark.skipif(BASH is None or os.name == "nt", reason="needs bash on Linux (the gate runs in WSL)")
 
 
 def _env(tmp_path: Path, avail_mb: int, conf: str = "GATE_MB_PER_SLOT=750\nGATE_MAX_JOBS=10\nGATE_MEM_RESERVE_MB=2048\nGATE_MIN_FREE_MB=1024\n"):
@@ -28,7 +27,6 @@ def _env(tmp_path: Path, avail_mb: int, conf: str = "GATE_MB_PER_SLOT=750\nGATE_
     return {**os.environ, "MM_OPS_CONF": str(tmp_path / "ops.conf"), "MM_MEMINFO": str(tmp_path / "meminfo")}
 
 
-@linux
 @pytest.mark.parametrize("avail_mb, cap, want", [(10240, 16, 10), (6000, 16, 5), (2048, 16, 3), (40000, 16, 10),
                                                     (6000, 4, 4)])
 def test_gate_slots_fit_free_memory_after_the_reserve(tmp_path, avail_mb, cap, want):
@@ -37,7 +35,6 @@ def test_gate_slots_fit_free_memory_after_the_reserve(tmp_path, avail_mb, cap, w
     assert out.stdout.strip() == str(want)
 
 
-@linux
 @pytest.mark.parametrize("avail_mb, floor, low", [(900, 1024, True), (2000, 1024, False), (100, 0, False)])
 def test_memory_low_below_the_floor_only(tmp_path, avail_mb, floor, low):
     env = _env(tmp_path, avail_mb, f"GATE_MIN_FREE_MB={floor}\n")
@@ -77,12 +74,10 @@ def _schedule(tmp_path: Path, avail_mb: int) -> list[str]:
     return log.read_text().split()
 
 
-@linux
 def test_low_memory_holds_new_jobs_until_a_running_one_ends(tmp_path):
     assert _schedule(tmp_path, 500) == ["A-start", "A-end", "B-start"]
 
 
-@linux
 def test_enough_memory_runs_jobs_side_by_side(tmp_path):
     events = _schedule(tmp_path, 8000)
     assert events.index("B-start") < events.index("A-end"), events

@@ -38,8 +38,8 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
+from ideas import clock as clk
 from ideas.clock import ist_hhmm
-from ideas.ideas import direction_arbiter
 from ideas.ideas.series import IST
 from shared.contracts.money import rupees
 from shared.contracts.numeric import finite_number as _num
@@ -393,7 +393,7 @@ def plan_cost(item: dict, costs: dict | None = None) -> list[int] | None:
     the T1 gain, and the sessions behind the cell read. Numbers only (T-3115: a day holds 180 alert rows; the words are
     lib/position-levels.js ideaCostText). ``costs``: costs.yaml, read once by a list. None: not an option, no T1 yet, or no
     measurement of its own class."""
-    from ideas.ideas import loss_filters
+    from ideas.ideas import trade_costs
     from ideas.risk_budget import load_costs
     if kind_of(item) != "OPTION":
         return None
@@ -405,8 +405,8 @@ def plan_cost(item: dict, costs: dict | None = None) -> list[int] | None:
     contract = pay.get("contract") if isinstance(pay.get("contract"), dict) else {}
     symbol, at = contract.get("underlying") or pay.get("symbol") or item.get("symbol"), item.get("event_at")
     costs = load_costs() if costs is None else costs
-    read = loss_filters.cost_basis(lv["entry"], symbol, costs, at, None)
-    cost = loss_filters.round_trip_cost(lv["entry"], lv["t1"], int(lv["lot"]), costs, contract.get("exchange"), symbol,
+    read = trade_costs.cost_basis(lv["entry"], symbol, costs, at, None)
+    cost = trade_costs.round_trip_cost(lv["entry"], lv["t1"], int(lv["lot"]), costs, contract.get("exchange"), symbol,
                                         _num(contract.get("tick_size")), at=at)
     if cost is None or read.get("basis") != "FRICTION_TABLE" or read.get("sparse"):
         return None
@@ -601,6 +601,8 @@ def _verdict(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
         return watch("Test data: never a trade", None)
     if paper_only.applies(item):
         return watch(paper_only.REASON, "paper_only")
+    if isinstance(pay.get(LANE_KEY), dict):   # T-3266: the options alert lane decides its own rows (four checks)
+        return lane_verdict(item, pay[LANE_KEY], status)
     if lane == "watch":   # an index plan / watchlist row: information, no setup (never counted by why_none)
         return watch("Plan levels only: no entry yet", "watch_card")
     if lane == "notices":
@@ -649,6 +651,30 @@ def _verdict(item: dict, lane: str, advisory: bool) -> tuple[dict, str | None]:
     if risk is not None:
         out["risk_1_lot"] = risk
     return out, "take"
+
+
+LANE_KEY = "option_lane"   # = ideas.ideas.option_lane.record.PAYLOAD_KEY (the lane's facts on its inbox rows)
+LANE_GROUP = {"price": "no_price", "spread": "liquidity", "oi": "liquidity", "time": "too_late"}
+
+
+def lane_verdict(item: dict, facts: dict, status: str, now: datetime | None = None) -> tuple[dict, str | None]:
+    """T-3266 (owner 8 Nov 2026: four trading checks and nothing else): an options alert lane row is Ready to take while
+    its check passed and its entry window is open; a refused row stays Watch with the check's words and quote."""
+    words = str(facts.get("words") or "")
+    label = str(facts.get("label") or "")
+    if facts.get("state") == "MISSED":   # first seen too long after its candle: shown, never a late alert
+        return {"desk_action": WATCH, "watch_reason": words}, "missed"
+    if facts.get("check") != "passed":
+        return {"desk_action": WATCH, "watch_reason": words}, LANE_GROUP.get(str(facts.get("failed_check")), "liquidity")
+    if status != "PENDING_APPROVAL":
+        return {"desk_action": WATCH, "watch_reason": f"Status {status.lower().replace('_', ' ') or 'unknown'}"}, "not_open"
+    try:
+        end = datetime.fromisoformat(str(facts.get("window_end")))
+    except (TypeError, ValueError):
+        return {"desk_action": WATCH, "watch_reason": "Entry window could not be read"}, "too_late"
+    if (now or clk.now()) >= end:
+        return {"desk_action": WATCH, "watch_reason": f"Entry window closed {_hhmm(end.isoformat())}"}, "too_late"
+    return {"desk_action": TAKE, "why_take": " · ".join(p for p in (words, label) if p)}, "take"
 
 
 def _day_words(day: dict) -> dict:
@@ -707,14 +733,10 @@ VERIFIED_ALERT_KINDS = ("IDEA", "NEW_IDEA", "ACTIVATED", READY_KIND)
 def intake_verification(item: dict) -> dict:
     """{ready, text} of a new entry row before its live checks ran (monitor pass): a reason stamped on the row, else
     that the checks have not finished. Never Ready: only the Desk's rule (READY_TO_TAKE) says that."""
-    from ideas.ideas import intraday_regime
     pay = _pay(item)
-    regime, clash = pay.get(intraday_regime.INTRADAY_KEY), pay.get(direction_arbiter.CONFLICT_KEY)
     late = readiness_reason(item)
     reason = ((late[0] if late else "")
               or ("held by the backtest" if pay.get("backtest_hold") is not None else "")
-              or (str(regime.get("label") or "") if isinstance(regime, dict) and regime.get("held") else "")
-              or (str(clash.get("label") or "") if isinstance(clash, dict) and clash.get("holds_newer") else "")
               or CHECKS_RUNNING)
     lines = idea_lines(item)
     return {"ready": False, "text": _with_lines(f"{NOT_VERIFIED}{reason}", lines), **({"lines": lines} if lines else {})}
@@ -890,20 +912,10 @@ def why_none(seen: list, now: datetime) -> dict:
         rows = [(item, group) for item, group in todays if (item.get("asset_lane") or asset_lane(item)) == lane]
         if rows:
             lanes[lane] = {**_why_none_of(rows), "label": ASSET_LANE_WORDS[lane]}
-    # T-3259 (Muhurat 8 Nov 2026: the Desk said "Index options: no setups today yet."): on a special session the staged
-    # lane (index option ideas, the NIFTY plan) does not run by design (staged.special_session_skip), so the index line
-    # says that instead of reading like a quiet day.
-    if "INDEX_OPTION" not in lanes:
-        from ideas.ideas.staged import special_session_skip
-        if special_session_skip(today):
-            lanes = {"INDEX_OPTION": {"setups": 0, "ready": 0, "counts": [], "label": ASSET_LANE_WORDS["INDEX_OPTION"],
-                                      "text": SPECIAL_SESSION_INDEX_TEXT}, **lanes}
     out["by_lane"] = lanes
     return out
 
 
-SPECIAL_SESSION_INDEX_TEXT = ("not looked for today: a special session (like Muhurat) does not run the index setup rules, "
-                              "whose 09:45 / 14:30 / 15:00 times are set for regular sessions only")
 
 
 def _why_none_of(rows: list) -> dict:

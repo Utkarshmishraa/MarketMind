@@ -208,11 +208,9 @@ def test_compose_starts_at_the_session_value_with_memory_capped_and_no_worker_ov
 
 
 def test_the_workers_rule_gives_at_least_ten_off_market_half_in_session_and_fits_the_memory(monkeypatch):
-    sys.path.insert(0, str(ROOT / "core"))
-    try:
-        from backtest.core import incremental as inc
-    finally:
-        sys.path.remove(str(ROOT / "core"))
+    # core stays on the path for the whole test (pytest restores it): the module imports its own helpers when called
+    monkeypatch.syspath_prepend(str(ROOT / "core"))
+    from backtest.core import incremental as inc
     monkeypatch.delenv(inc.WORKERS_ENV, raising=False)
     config = yaml.safe_load((ROOT / "core" / "config" / "backtest.yaml").read_text(encoding="utf-8"))
     off = inc.worker_count(config, WEEKEND.astimezone(timezone.utc), cpus=int(OFF))
@@ -221,12 +219,10 @@ def test_the_workers_rule_gives_at_least_ten_off_market_half_in_session_and_fits
     assert off * 350 <= 6 * 1024                 # about 350 MB a worker (6 Nov rebuild) inside the 6 GB limit
 
 
-def test_raising_max_workers_does_not_move_the_gate_version(tmp_path):
-    sys.path.insert(0, str(ROOT / "core"))
-    try:
-        from backtest.core import gate_store
-    finally:
-        sys.path.remove(str(ROOT / "core"))
+def test_raising_max_workers_does_not_move_the_gate_version(tmp_path, monkeypatch):
+    # core stays on the path for the whole test (pytest restores it): the module imports its own helpers when called
+    monkeypatch.syspath_prepend(str(ROOT / "core"))
+    from backtest.core import gate_store
     folder = tmp_path / "config"
     folder.mkdir()
     for name in gate_store.VERSIONED_CONFIG:

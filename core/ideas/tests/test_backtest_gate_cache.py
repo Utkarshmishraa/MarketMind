@@ -42,7 +42,6 @@ def test_strategy_library_has_evidence_status_and_maps_every_engine_family():
     paper_only = {"INTRADAY_44EMA_PULLBACK", "TRIAL_NIFTY_ORB60", "TRIAL_NIFTY_GAPDOWN_GO", "TRIAL_BANKNIFTY_ST30"}
     assert set(CONFIG["engine"]["families"]) - paper_only <= set(families)
     assert families["STAGED_BREAKOUT"]["status"] == families["STAGED_BREAKDOWN"]["status"] == "UNPROVEN"  # D2
-    assert families["INDEX_LEVELS"]["status"] == "UNPROVEN"                                              # D4
     assert "S6_INTRADAY_MOMENTUM" not in library["classes"]                                                 # D-17 (user, 9 Oct 2026): removed
     assert families["INTRADAY_BREAKOUT"]["class"] == "S5_ORB"
 

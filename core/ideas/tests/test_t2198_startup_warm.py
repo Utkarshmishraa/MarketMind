@@ -26,7 +26,7 @@ from ideas.tests import test_t927_ideas_desk_list as t927
 from ideas.tests.test_runtime import make_settings
 from ideas.tests.test_t566_inbox_diet import seed
 
-DESK_SOURCES = Path(__file__).resolve().parents[2] / "web" / "lib" / "desk-logic" / "desk-sources.js"   # T-2524: the read table
+WEB = Path(__file__).resolve().parents[2] / "web"   # T-3266: the shared read table is hooks/query-core.ts DATASETS
 HISTORY = dict(startup_warm.WARM_READS)["history"]
 IDEAS = dict(startup_warm.WARM_READS)["ideas"]
 
@@ -74,18 +74,28 @@ def test_t2198_switched_off_is_ready_at_once():
 
 def test_t2198_the_warm_reads_are_the_desks_own_reads():
     """The warm asks for exactly what a Desk page load asks for (same query: same cache key)."""
-    text = DESK_SOURCES.read_text(encoding="utf-8")
-    desk = set(re.findall(r"url: `\$\{API_BASE\}(/[^`]+)`", text))
-    assert desk, "the Desk's SOURCES list was not found"
-    for name, path in startup_warm.DESK_READS:
-        assert path.removeprefix("/api/ideas") in desk, f"{name}: {path} is not a Desk read"
+    text = (WEB / "hooks" / "query-core.ts").read_text(encoding="utf-8")
+    desk = {p.removeprefix("/api/ideas") for p in re.findall(r"path: '(/api/ideas/[^']+)'", text)}
+    assert desk, "the DATASETS table was not found"
+    # T-3266: the Desk's one read, named once in the Desk page's model
+    view = (WEB / "components" / "desk" / "desk-view-model.js").read_text(encoding="utf-8")
+    path = re.search(r"DESK_VIEW_PATH = '([^']+)'", view).group(1)
+    assert startup_warm.DESK_READS[0] == ("desk_view", path)
+    web = WEB
+    # the page readers of the warmed reads the shared table does not hold: the Dashboard's plan, the shell's acks
+    code = "\n".join((web / rel).read_text(encoding="utf-8") for rel in (
+        "components/dashboard/useDashboardData.js", "components/alerts-global/model.js"))
+    for name, path in startup_warm.DESK_READS[1:]:   # each is still read by a page (the shared table or a page's own code)
+        bare = path.split("?")[0]
+        assert path.removeprefix("/api/ideas") in desk or bare in code or bare.removeprefix("/api/ideas") in code, \
+            f"{name}: {path} is not a page read"
 
 
 def test_t2361_the_backtesting_families_read_is_warmed_at_start_up_as_its_page_asks():
     """T-2361: the night rest stops the stack, so the first /backtesting read after every start built the families
     answer cold (3.5-8.3 s). The start-up warm asks for it, with the same path as the web client (same kept answer)."""
-    client = (DESK_SOURCES.parents[1] / "api-client.js").read_text(encoding="utf-8")
-    assert ("families", "/api/ideas/backtest/families") in startup_warm.WARM_READS
+    client = (WEB / "lib" / "api-client.js").read_text(encoding="utf-8")
+    assert ("backtest_families", "/api/ideas/backtest/view/families") in startup_warm.WARM_READS
     for name, path in startup_warm.PAGE_READS:
         assert f"${{base}}{path}`" in client, f"{name}: {path} is not the web client's read"
 
@@ -149,7 +159,7 @@ def test_t2198_after_the_start_up_warm_the_first_desk_inbox_and_ideas_reads_buil
 def test_t2584_the_operations_board_is_warmed_as_the_shell_route_asks():
     """T-2584: the header strip's /api/shell/health (web server) forwards ideas' operations board; the warm asks for
     the same path."""
-    route = (DESK_SOURCES.parents[2] / "app" / "api" / "shell" / "health" / "route.js").read_text(encoding="utf-8")
+    route = (WEB / "app" / "api" / "shell" / "health" / "route.js").read_text(encoding="utf-8")
     assert ("ops_board", "/api/ideas/operations/board") in startup_warm.WARM_READS
     for name, path in startup_warm.SHELL_READS:
         assert f"${{serverBackend('ideas')}}{path}`" in route, f"{name}: {path} is not the shell route's read"

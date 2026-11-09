@@ -1,37 +1,29 @@
 """T-375 (audit N-005; defects F-013 / F-002): prefix invariance of every time-series decision path.
 
-Metamorphic property (no Hypothesis, plain loops over seeded fixtures): for the equity pass, the intraday-option pass,
-the staged pass and the picks board, the events decided up to time t must be IDENTICAL when every bar after t is removed,
+Metamorphic property (no Hypothesis, plain loops over seeded fixtures): for the equity pass and the picks board, the events decided up to time t must be IDENTICAL when every bar after t is removed,
 and a run that is only given bars closed by t must never stamp an event later than t. An engine that reads a bar with a
 timestamp beyond t (look-ahead) or decides on a forming bar fails here.
 
 Expected values are not derived from the production logic: the oracle is the engine's own answer on a shorter input.
-Synthetic data: seeded random walks with an injected drift so each path triggers. When a replay cache root is
-readable (backtest.core.data_root: /opt/marketmind/mia/replay_lab/data on the deployed stack), the staged pass
-is also checked read-only on the newest real recorded session of two underlyings; otherwise that test is SKIPPED with
-the reason (never a silent pass). No Kite, no network, no orders.
+Synthetic data: seeded random walks with an injected drift so each path triggers. No Kite, no network, no orders.
+T-3267: the read-only check on a real recorded session is gone: no test runner has a replay cache root (it was skipped
+on every run), and the seeded paths above cover the same property.
 """
 from __future__ import annotations
 
 import math
-import os
 import random
 from datetime import date, datetime, timedelta
 
-import pytest
 
 from ideas.ideas import picks
 from ideas.ideas.equity import DailyContext
-from ideas.ideas.options import Contract
-from shared.contracts.option_facts import bs_price
 from ideas.ideas.params import load_params
 from ideas.ideas.series import IST, Bar
-from ideas.ideas.simulate import simulate_equity, simulate_options
-from ideas.ideas.staged import simulate_staged
+from ideas.ideas.simulate import simulate_equity
 from ideas.tests.test_ideas_engine import ctx as daily_ctx
 
 PARAMS = load_params()
-STAGED = dict(PARAMS["staged"])
 DAY = date(2026, 10, 1)            # a Thursday; the previous context is dated 30 Sep 2026
 OPEN = datetime.combine(DAY, datetime.min.time(), IST).replace(hour=9, minute=15)
 SEEDS = range(6)
@@ -122,123 +114,6 @@ def test_equity_entry_is_decided_on_a_closed_bar_only():
     assert seen >= 3
 
 
-# ── intraday option pass (5-minute underlying bars, Black-Scholes premiums) ───────────────────────────────────────
-
-def option_prev() -> DailyContext:
-    # option_bias -> PE: MACD histogram < 0 and close 101 below EMA9 101.5; previous-day low 98 is the level to break
-    return daily_ctx(symbol="X", session=date(2026, 9, 30), close=101.0, ema9=101.5, macd_hist=-1.0, low=98.0, high=102.0)
-
-
-def option_contracts() -> list[Contract]:
-    return [Contract(f"X26OCT{k}{s}", 1000 + k * 2 + (s == "PE"), "X", date(2026, 10, 27), float(k), s, 100)
-            for k in range(80, 125, 5) for s in ("CE", "PE")]
-
-
-def premium_series(under: list[Bar], contract: Contract, minutes: int) -> list[Bar]:
-    """Premiums implied by the underlying path (flat 25 percent volatility); highs/lows from the underlying extremes."""
-    expiry_close = datetime.combine(contract.expiry, datetime.min.time(), IST).replace(hour=15, minute=30)
-
-    def price(spot: float, when: datetime) -> float:
-        years = (expiry_close - when).total_seconds() / (365 * 86400)
-        return round(bs_price(spot, contract.strike, years, 0.25, 0.065, contract.option_type), 2)
-
-    out = []
-    for b in under:
-        when = b.ts + timedelta(minutes=minutes)
-        hi, lo = (price(b.high, when), price(b.low, when)) if contract.option_type == "CE" else (price(b.low, when), price(b.high, when))
-        out.append(Bar(b.ts, price(b.open, when), max(hi, lo), min(hi, lo), price(b.close, when), b.volume))
-    return out
-
-
-def option_bars(seed: int) -> list[Bar]:
-    # 75 five-minute bars; a downward drift (negative mu) starts after the 30-minute opening range with a volume surge
-    rnd_from = 8 + seed % 6
-    return walk(seed, 100.0, 75, 5, drift_from=rnd_from, drift_bars=10, drift=-0.009, sigma=0.0015, base_volume=1000, surge=8)
-
-
-# T-876: the surge is time-of-day relative volume, so the run carries three earlier sessions of flat 5m volume (the
-# walk's mean 1,500 per bar); they are before DAY, so cutting at a time of DAY never touches them.
-OPTION_HISTORY = [Bar(OPEN - timedelta(days=d) + timedelta(minutes=5 * i), 100.0, 100.1, 99.9, 100.0, 1500)
-                  for d in (3, 2, 1) for i in range(75)]
-
-
-def run_options(under: list[Bar], premiums: dict[int, list[Bar]]):
-    return simulate_options("X", [], OPTION_HISTORY + under, [DAY], option_contracts(), premiums, PARAMS,
-                            contexts=[option_prev()])
-
-
-def test_intraday_option_pass_is_prefix_invariant_on_seeded_paths():
-    signalled = 0
-    for seed in SEEDS:
-        under = option_bars(seed)
-        premiums = {c.instrument_token: premium_series(under, c, 5) for c in option_contracts()}
-        full = events_of(run_options(under, premiums))
-        signalled += bool(full)
-        cuts = sorted({e[2] for e in full}) + [OPEN + timedelta(minutes=5 * k) for k in (6, 12, 30, 60, 75)]
-        for at in cuts:
-            prefix = events_of(run_options(cut(under, at, 5), {k: cut(v, at, 5) for k, v in premiums.items()}))
-            assert_prefix_invariant(full, prefix, at, f"intraday option seed {seed}")
-    assert signalled >= 3, "the fixture must produce a signal on most seeds for the property to mean anything"
-
-
-# ── staged pass (1-minute bars; the live pass passes ``now``) ─────────────────────────────────────────────────────
-
-def staged_prev(first: float) -> DailyContext:
-    return daily_ctx(symbol="X", session=date(2026, 9, 30), open=first, high=first * 1.004, low=first * 0.996,
-                     close=first, atr=first * 0.012, hh20=first * 1.004, ll20=first * 0.996)
-
-
-def staged_bars(seed: int) -> list[Bar]:
-    return walk(seed, 1000.0, 360, 1, drift_from=20 + (seed * 37) % 150, drift_bars=60, drift=0.0006, sigma=0.0012,
-                base_volume=500)
-
-
-def staged_contracts() -> list[Contract]:
-    return [Contract(f"X{k}{s}", 10_000 + k + (s == "PE"), "X", date(2026, 10, 27), float(k), s, 100)
-            for k in range(900, 1101, 10) for s in ("CE", "PE")]
-
-
-def run_staged(under: list[Bar], premiums: dict[int, list[Bar]], now: datetime | None = None):
-    return simulate_staged("X", staged_prev(under[0].open if under else 1000.0), under, staged_contracts(),
-                           lambda c: premiums.get(c.instrument_token, []), STAGED, now=now)
-
-
-def _staged_fixture(seed: int):
-    under = staged_bars(seed)
-    premiums = {c.instrument_token: premium_series(under, c, 1) for c in staged_contracts()}
-    return under, premiums
-
-
-def test_staged_pass_is_prefix_invariant_on_seeded_paths():
-    staged_events = 0
-    for seed in SEEDS:
-        under, premiums = _staged_fixture(seed)
-        full = events_of(run_staged(under, premiums))
-        staged_events += len(full)
-        cuts = sorted({e[2] for e in full}) + [OPEN + timedelta(minutes=m) for m in (45, 120, 200, 300, 359)]
-        for at in cuts:
-            prefix = events_of(run_staged(cut(under, at, 1), {k: cut(v, at, 1) for k, v in premiums.items()}, now=at))
-            assert_prefix_invariant(full, prefix, at, f"staged seed {seed}")
-    assert staged_events >= 3, "the fixture must stage events on some seeds for the property to mean anything"
-
-
-def test_staged_live_walk_never_stamps_the_future_and_matches_the_replay():
-    """The live pass clock walks forward minute by minute (every 7th minute to keep the test fast): nothing it emits is
-    stamped after its clock and every entry-stage event it emits is also in the full-day replay (live == replay)."""
-    for seed in SEEDS:
-        under, premiums = _staged_fixture(seed)
-        full = events_of(run_staged(under, premiums))
-        seen: set[tuple] = set()
-        for m in range(10, 361, 7):
-            now = OPEN + timedelta(minutes=m)
-            live = events_of(run_staged(cut(under, now, 1), {k: cut(v, now, 1) for k, v in premiums.items()}, now=now))
-            for e in live:
-                assert e[2] <= now, f"seed {seed}: live pass at {now:%H:%M} stamped {e[1]} at {e[2]:%H:%M}"
-                if e[1] in {"WATCHLIST", "IDEA", "ACTIVATED", "APPROACHING"}:
-                    assert e in full, f"seed {seed}: live-only entry event {e} (pass clock {now:%H:%M})"
-                seen.add(e)
-
-
 # ── picks board (incremental; the closed 5m bar it confirms on is derived from the bars) ─────────────────────────
 
 def picks_path(seed: int) -> list[Bar]:
@@ -297,62 +172,3 @@ def test_picks_board_is_prefix_invariant_and_confirms_on_closed_bars_only():
             expected = {e for e in full_set if datetime.fromisoformat(e[0]) <= at}
             assert prefix_set == expected, f"picks seed {seed} at {at:%H:%M}: {sorted(prefix_set ^ expected)}"
     assert triggered >= 3, "the fixture must trigger on most seeds for the property to mean anything"
-
-
-# ── real recorded sessions (read-only, when a replay cache root is readable) ─────────────────────────────────────
-
-def _real_sessions():
-    """[(symbol, prev DailyContext, 1m bars of the newest session, option bars by token)] for up to two underlyings."""
-    try:
-        from backtest.core import data_root, load_config
-        from backtest.core.data import Cache
-        from ideas.ideas.equity import daily_contexts
-    except Exception as exc:   # noqa: BLE001
-        pytest.skip(f"backtest.core not importable here: {type(exc).__name__}")
-    try:
-        root = data_root(load_config())
-    except Exception as exc:   # noqa: BLE001
-        pytest.skip(f"backtest config unreadable: {type(exc).__name__}")
-    if root is None:
-        pytest.skip("no replay cache root (data.roots in config/backtest.yaml or MIA_BACKTEST_DATA_DIR): real-session check not run")
-    try:
-        os.listdir(root)
-    except PermissionError:
-        pytest.skip(f"replay cache root {root} is not readable by this user: real-session check not run")
-    cache = Cache(root, load_config())
-    found = []
-    for symbol in cache.underlyings()[:40]:
-        if len(found) == 2:
-            break
-        minute = cache.bars("minute", symbol)
-        daily = cache.daily(symbol)
-        if len(minute) < 300 or len(daily) < 25:
-            continue
-        session = minute[-1].session
-        bars = [b for b in minute if b.session == session]
-        contexts = daily_contexts(symbol, daily)
-        earlier = [c for c in contexts if c.session < session]
-        if not bars or not earlier:
-            continue
-        contracts = cache.contracts().get(symbol) or []
-        found.append((symbol, earlier[-1], bars, contracts, cache))
-    if not found:
-        pytest.skip(f"replay cache root {root} holds no underlying with minute and daily history: real-session check not run")
-    return found
-
-
-def test_staged_pass_is_prefix_invariant_on_real_recorded_sessions():
-    for symbol, prev, bars, contracts, cache in _real_sessions():
-        premiums: dict[str, list[Bar]] = {}
-
-        def option_bars_for(c, _cache=cache, _premiums=premiums):
-            if c.tradingsymbol not in _premiums:
-                _premiums[c.tradingsymbol] = _cache.option_minutes(c.tradingsymbol)
-            return _premiums[c.tradingsymbol]
-
-        full = events_of(simulate_staged(symbol, prev, bars, contracts, option_bars_for, STAGED))
-        cuts = sorted({e[2] for e in full})[:12] + [bars[0].ts + timedelta(minutes=m) for m in (60, 180, 300)]
-        for at in cuts:
-            prefix = events_of(simulate_staged(symbol, prev, cut(bars, at, 1), contracts,
-                                               lambda c: cut(option_bars_for(c), at, 1), STAGED, now=at))
-            assert_prefix_invariant(full, prefix, at, f"real session {symbol} {bars[0].session}")

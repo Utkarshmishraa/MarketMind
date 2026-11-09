@@ -29,11 +29,11 @@ export const NEWS_STALE_AFTER_S = 900;
 /** T-2572: each News KPI tile's (?) text, the one place: what the number is and where it comes from, then what to do when
  *  it is amber or red. Plain words only (tests/t2567-kpi-help.test.js). */
 export const NEWS_KPI_HELP = Object.freeze({
-  yours: 'How many of your open positions and holdings are named in the stories shown, from the news feed matched to your Kite positions and holdings. Amber means at least one: read its stories first.',
-  watch: 'How many stocks in today’s ideas are named in the stories shown, from the news feed. It is never red; read them before you take one of those ideas.',
-  market: 'Stories that name no single stock, such as rates, currency, money flows, sectors or indices, from the news feed. It is never red; they can move the whole market at once.',
-  newest: 'How long ago the newest story shown was published, from the news feed. It is never red; a long gap can mean a quiet market or a slow feed, so check Feed next to it.',
-  feed: 'Whether the news feed is being read and when it last answered, from the news service. Amber or red means the feed has stopped or is late: the stories shown may be old.',
+  yours: 'Your positions and holdings named in stories, from the news feed. Amber: at least one.',
+  watch: 'Stocks of today’s ideas named in stories, from the news feed. Never red or amber.',
+  market: 'Stories on rates, currency, flows, sectors or indices, from the news feed. Never red.',
+  newest: 'Age of the newest story, from the news feed. Never red; a long gap: check Feed.',
+  feed: 'Feed read and last answer, from the news service. Amber or red: stopped or late.',
 });
 
 const IDS = [

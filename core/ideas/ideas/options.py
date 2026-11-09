@@ -1,115 +1,30 @@
-"""Intraday stock-option ideas: daily bias, opening-range break, contract choice and premium levels."""
+"""Option contract choice, expiry helpers and premium levels (the options alert lane, the signal gateway, personal
+levels and the paper trials)."""
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime
 
 import shared.session
 from shared.contracts.option_facts import bs_delta, bs_price, implied_vol   # T-2788: the one Black-Scholes copy
 from shared.contracts.kite_names import kite_display_name, option_exchange
-from ideas.ideas.equity import DailyContext
-from ideas.ideas.rvol import SlotProfile, describe, relative_volume, slot_of
-from ideas.ideas.series import IST, Bar, session_vwap
 
 
-
-OPTION_TICK_FALLBACK = 0.05   # = staged.OPTION_TICK (NSE source there); used only when a contract carries no tick_size
+# T-875: premiums are rounded to the exchange tick, never to a "published premium" ladder. NSE options trade in Rs 0.05
+# ticks (index options; stock options on underlyings at Rs 250 or above) or Rs 0.01 (stock options below Rs 250 since 3 Nov
+# 2025): NSE circular FAOP70382 (https://nsearchives.nseindia.com/content/circulars/FAOP70382.pdf) and the contract
+# specifications (https://www.nseindia.com/static/products-services/equity-derivatives-contract-specifications), read
+# 16 Oct 2026. Every multiple of 0.05 is a valid price under both; the per-contract tick from the instrument master wins.
+OPTION_TICK_FALLBACK = 0.05   # used only when a contract carries no tick_size
 
 
 def round_premium(value: float, *, round_down: bool = False, tick: float | None = None) -> float:
-    """T-875: a premium on the exchange tick (Rs 0.05, see staged.OPTION_TICK for the NSE source); a stop rounds down so it
+    """T-875: a premium on the exchange tick (Rs 0.05, OPTION_TICK_FALLBACK); a stop rounds down so it
     is never tightened (was a 0.05 / 0.5 / 1 'published premium' ladder). T-876: ``tick`` = the contract's own Kite
     tick_size when known; 0.05 is the fallback."""
     step = tick if tick and tick > 0 else OPTION_TICK_FALLBACK
     return round(math.floor(value / step + (1e-9 if round_down else 0.5)) * step, 2)
-
-
-def option_bias(prev: DailyContext) -> str | None:
-    if prev.macd_hist is None or prev.ema9 is None:
-        return None      # T-369: MACD/EMA9 not warmed up yet: no bias
-    if prev.macd_hist < 0 and prev.close < prev.ema9:
-        return "PE"
-    if prev.macd_hist > 0 and prev.close > prev.ema9:
-        return "CE"
-    return None
-
-
-@dataclass(frozen=True)
-class IntradaySignal:
-    symbol: str
-    side: str
-    bar: Bar
-    spot: float
-    invalidation: float
-    opening_high: float
-    opening_low: float
-    prev_high: float
-    prev_low: float
-    vwap: float
-    volume_ratio: float
-    reasons: tuple[str, ...]
-
-    @property
-    def confirmed_at(self) -> datetime:
-        return self.bar.ts + timedelta(minutes=5)
-
-
-def find_intraday_signal(prev: DailyContext, bars: list[Bar], params: dict,
-                         last_entry: time | None = None, profile: SlotProfile | None = None) -> IntradaySignal | None:
-    """First closed 5m bar breaking the opening range and prior-day level beyond VWAP on a volume surge.
-
-    T-876: the surge is TIME-OF-DAY relative volume (the bar's volume / the same 5-minute slot's average over earlier
-    sessions, ``profile`` from ideas.ideas.rvol), as the signal engine scanner defines it; it was the bar / the
-    mean of the session's earlier bars. No profile, or no history for the bar's slot, is "not available": that bar
-    cannot qualify (fails closed), never a fallback to the session mean."""
-    side = option_bias(prev)
-    if side is None or not bars:
-        return None
-    opts = params["options"]
-    session = bars[0].session
-    if last_entry is None:   # T-873: from config (a labelled house value or a schedule anchor), not a code literal
-        # T-905 / D-19: no 14:30 fallback (an old owner value); a missing key is no signal (fail closed)
-        spec = opts.get("last_signal_ist")
-        last_entry = shared.session.resolve_time(spec, session) if spec else None
-        if last_entry is None:
-            return None
-    open_at = shared.session.session_open_at(session)        # T-492: open from the session schedule
-    if open_at is None:
-        return None                                            # no schedule row: no signal (fail closed)
-    range_end = open_at + timedelta(minutes=opts["opening_range_minutes"])
-    opening = [b for b in bars if b.ts < range_end]
-    if not opening:
-        return None
-    or_high, or_low = max(b.high for b in opening), min(b.low for b in opening)
-    vwaps = session_vwap(bars)
-    for index, bar in enumerate(bars):
-        local = bar.ts.astimezone(IST)
-        if bar.ts < range_end or local.time() > last_entry or vwaps[index] is None:
-            continue
-        slot = slot_of(bar.ts, 5)
-        ratio, _unavailable = relative_volume(bar.volume, slot, profile)
-        if ratio is None:
-            continue   # unknown relative volume never passes the volume condition (fail closed)
-        vwap = vwaps[index]
-        if ratio < opts["min_bar_volume_ratio"]:
-            continue
-        surge = f"5m volume {ratio:.1f}x {describe(profile, slot)}"
-        if side == "PE" and bar.close < or_low and bar.close < prev.low and bar.close < vwap:
-            invalidation = max(prev.low, vwap, or_low)
-            reasons = (f"broke below opening-range low {or_low:,.2f} and prior-day low {prev.low:,.2f}",
-                       f"below session VWAP {vwap:,.2f}", surge,
-                       f"daily momentum negative (MACD histogram {prev.macd_hist:,.2f}, close below EMA9)")
-        elif side == "CE" and bar.close > or_high and bar.close > prev.high and bar.close > vwap:
-            invalidation = min(prev.high, vwap, or_high)
-            reasons = (f"broke above opening-range high {or_high:,.2f} and prior-day high {prev.high:,.2f}",
-                       f"above session VWAP {vwap:,.2f}", surge,
-                       f"daily momentum positive (MACD histogram {prev.macd_hist:,.2f}, close above EMA9)")
-        else:
-            continue
-        return IntradaySignal(prev.symbol, side, bar, bar.close, round(invalidation, 2), or_high, or_low,
-                              prev.high, prev.low, round(vwap, 2), round(ratio, 1), reasons)
-    return None
 
 
 @dataclass(frozen=True)

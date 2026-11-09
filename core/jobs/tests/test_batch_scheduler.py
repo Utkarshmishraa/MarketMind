@@ -138,7 +138,7 @@ def test_force_session_and_dry_run(tmp_path):
 
 
 def test_lock_busy_exit_code(tmp_path):
-    fcntl = pytest.importorskip("fcntl")
+    import fcntl
     s = settings_for(tmp_path, [job()])
     lock = open(tmp_path / "state.json.lock", "a+")
     fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)

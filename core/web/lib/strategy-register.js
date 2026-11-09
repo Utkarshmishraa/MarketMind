@@ -5,7 +5,6 @@
 import {plainWords, refsTitle} from '@/components/settings/model';
 import {exactMoney, fixed, percentOf, signedNumber} from '@/lib/ui-core/money.js';
 
-export const REGISTER_PATH = '/api/ideas/strategy-register';
 
 // stage -> StatusChip props (one state per stage).
 const STAGE_CHIP = {

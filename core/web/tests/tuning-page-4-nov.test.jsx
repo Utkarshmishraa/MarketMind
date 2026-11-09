@@ -11,7 +11,6 @@
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {LAYOUT} from '../lib/ui-layout.js';
-import {fillRows, gridCols} from '../lib/ui-core/breakpoint.js';
 import TUNING from './fixtures/tuning-progress-4-nov.json';
 
 const F = vi.hoisted(() => ({cards: null, fill: null, research: null, flaws: null}));
@@ -19,54 +18,44 @@ const read = vi.hoisted(() => data => ({data, isError: false, isPending: false, 
 
 vi.mock('@/components/ui', async (orig) => ({...(await orig()),
   PageLayout: ({cards = [], fill}) => { F.cards = cards; F.fill = fill; return <div>{cards.map(c => <section key={c.id} data-card={c.id}>{c.body}</section>)}</div>; }}));
-vi.mock('@/components/desk/DeskLive', () => ({DeskLiveProvider: ({children}) => children, useDeskLive: () => ({readOnly: true})}));
 vi.mock('@/lib/app-access', async (orig) => ({...(await orig()), useOnThisPc: () => false}));
 vi.mock('@tanstack/react-query', async (orig) => ({...(await orig()), useQuery: ({queryKey}) => {
   const key = queryKey.join('/');
-  return read(/research-loop/.test(key) ? F.research : /flaws/.test(key) ? F.flaws : /alert-candidates/.test(key) ? {candidates: []} : undefined);
+  return read(/research-loop/.test(key) ? F.research : /flaws/.test(key) ? F.flaws : undefined);
 }}));
 
 const flawTag = i => ({tag: `FLAW_${i}`, kind: 'ENTRY', meaning: 'x', chains: {TAGGED: i, CLEAR: 10, UNAVAILABLE: 0},
   tagged: {n: 0}, untagged: {n: 0}, unavailable_reasons: []});
 const FLAWS = {status: 'OK', label: 'PAPER / SIMULATED', sessions: ['2026-11-02', '2026-11-04'], chains: 40,
-  tags: Array.from({length: 8}, (_, i) => flawTag(i + 1)), candidates: {status: 'NONE_OPEN', note: 'none'}, note: 'n', multiple_comparisons: 'm'};
+  tags: Array.from({length: 8}, (_, i) => flawTag(i + 1)), note: 'n', multiple_comparisons: 'm'};
 
+// T-3273: the Tuning tab is gone; its sections are in the Backtest page's Details drawer
 async function page() {
   F.research = TUNING;
   F.flaws = FLAWS;
-  const V = (await import('../components/backtesting/BacktestAlertReview.jsx')).default;
-  return renderToStaticMarkup(<V />);
+  const {TuningSections} = await import('../components/backtesting/DetailsDrawer.jsx');
+  const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
+  return renderToStaticMarkup(<DrawerProvider><TuningSections /></DrawerProvider>);
 }
 
-describe('Backtest > Tuning fills the page with cards', () => {
-  it('at the desktop width the cards fill 2+ columns and every row (no empty side)', async () => {
-    await page();
-    const {w, h} = LAYOUT.viewports.desktop;
-    const cols = gridCols(w, false, LAYOUT, h);
-    expect(cols).toBeGreaterThanOrEqual(2);
-    expect(F.fill).toBe(true);
-    // 5 Nov: no candidate waiting, no card; T-3231: the research rule library's card
-    expect(F.cards.map(c => c.id)).toEqual(['tuning-so-far', 'flaws', 'research-loop', 'research-rules']);
-    const widths = fillRows(F.cards.map(c => c.w || 1), cols);
-    let used = 0;
-    for (const x of widths) used += x;
-    expect(used % cols).toBe(0);   // every row is full: no hole beside the list
+describe('Backtest > Details holds the tuning sections', () => {
+  it('tuning so far, alert flaws and the research loop, in that order', async () => {
+    const html = await page();
+    const at = id => html.indexOf(`data-testid="${id}"`);
+    expect(at('details-tuning')).toBeGreaterThanOrEqual(0);
+    expect(at('details-flaws')).toBeGreaterThan(at('details-tuning'));
+    expect(at('details-research-loop')).toBeGreaterThan(at('details-flaws'));
   });
 
-  it('the Alert flaws list is bounded on the card; all flaws one click away', async () => {
+  it('the Alert flaws list is bounded in its section; all flaws one click away', async () => {
     const html = await page();
-    const flaws = html.slice(html.indexOf('data-card="flaws"'), html.indexOf('data-card="research-loop"'));
+    const flaws = html.slice(html.indexOf('data-testid="details-flaws"'), html.indexOf('data-testid="details-research-loop"'));
     expect([...flaws.matchAll(/data-testid="flaw-FLAW_\d+"/g)].length).toBe(LAYOUT.tuning.flawsInCard);
     expect(flaws).toContain('data-testid="flaws-all"');
     expect(flaws).toContain('All 8 flaws');
     const {boundFlaws} = await import('../components/backtesting/AlertReviewSections.jsx');
     const few = [1, 2];
     expect(boundFlaws(few, 3)).toEqual({rows: few, more: 0});
-  });
-
-  it('every card on the page carries its one-line help', async () => {
-    await page();
-    for (const c of F.cards) expect(typeof c.help === 'string' && c.help.length > 20, c.id).toBe(true);
   });
 });
 

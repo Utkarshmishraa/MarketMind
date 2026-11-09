@@ -11,7 +11,7 @@ import httpx
 import pytest
 import yaml
 
-pytest.importorskip("fastapi")
+import fastapi  # noqa: F401
 
 from collector import bars, collector as col, config as C, service, tiers, warmup
 from collector.collector import Collector, GapEvent, Universe, load_universe

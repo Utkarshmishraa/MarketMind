@@ -11,9 +11,10 @@ if str(MIA) not in sys.path:
 
 import pytest  # noqa: E402
 
-# T-867: many engine tests importorskip the optional stack, so a venv without it "passes" with those tests skipped
-# (the release gate ran test_scanner_service.py as one skip for days). With SIGNAL_ENGINE_REQUIRE_STACK=1 (set by
-# scripts/release-gate.sh) a missing package fails the run before any test is collected.
+# T-867: the release gate once ran test_scanner_service.py as one skip for days (its tests skipped without the optional
+# stack). T-3267: the engine tests import the stack directly, so a venv without it fails; with
+# SIGNAL_ENGINE_REQUIRE_STACK=1 (set by scripts/release-gate.sh) it fails before any test is collected, naming how to
+# provision the venv.
 REQUIRED_STACK = ("pyarrow", "polars", "duckdb", "numba")
 
 
